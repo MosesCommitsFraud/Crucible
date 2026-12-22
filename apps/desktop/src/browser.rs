@@ -6,21 +6,25 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crucible_client::{ScreenBytes, Screening};
-use crucible_kit::{Look, button, icon_button};
 use crucible_proto::{
     BrowserAct, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserTab, PointerButton,
 };
-use crucible_theme::{font, icons, size};
-use rune::{
-    Cursor, El, ImageCache, Key, KeyEvent, Pixels, ScrollSpec, SurfaceFit, TextEdit, Tx, Waker, col, icon,
-    row, spacer, text,
-};
-use rune_kit::{Menu, MenuItem, MenuState, Placement, TextInput};
+use rune::{ImageCache, Key, KeyEvent, Pixels, TextEdit, Tx, Waker};
+use rune_kit::MenuState;
 
 use crate::app::App;
 use crate::link::Whose;
 use crate::others::Thing;
 use crate::vms::Home;
+
+mod address;
+mod bar;
+mod devices;
+mod pane;
+pub mod size;
+
+pub use pane::browser;
+use size::Size;
 
 /// The address bar.
 pub const ADDRESS: &str = "browser-address";
@@ -28,41 +32,39 @@ pub const ADDRESS: &str = "browser-address";
 pub const PAGE: &str = "browser-page";
 /// At most so many lines of a page's console are kept, the newest.
 const MOST_SAID: usize = 200;
-/// The zooms offered, as parts of the page's own size.
-pub const ZOOMS: [f32; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
-
-/// How wide the page takes itself to be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Width {
-    /// As wide as its place.
-    Fit,
-    Phone,
-    Tablet,
-}
-
-impl Width {
-    /// Points of the page, like the common devices of each kind.
-    fn points(self) -> Option<f32> {
-        match self {
-            Self::Fit => None,
-            Self::Phone => Some(390.0),
-            Self::Tablet => Some(820.0),
-        }
-    }
-}
+/// The zooms offered, in percent of the page's own size.
+pub const ZOOMS: [u16; 17] = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 
 /// How the page is looked at. Stays while tabs change.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct View {
-    pub zoom: f32,
-    pub width: Width,
+    /// In percent, one of [`ZOOMS`].
+    pub zoom: u16,
+    /// `None` as large as its place.
+    pub size: Option<Size>,
     /// The colors the page is asked for; `None` as the system has them.
     pub dark: Option<bool>,
 }
 
+impl View {
+    fn times(self) -> f32 {
+        f32::from(self.zoom) / 100.0
+    }
+
+    /// One step larger or smaller.
+    fn zoomed(self, larger: bool) -> Self {
+        let next = if larger {
+            ZOOMS.into_iter().find(|it| *it > self.zoom)
+        } else {
+            ZOOMS.into_iter().rev().find(|it| *it < self.zoom)
+        };
+        Self { zoom: next.unwrap_or(self.zoom), ..self }
+    }
+}
+
 impl Default for View {
     fn default() -> Self {
-        Self { zoom: 1.0, width: Width::Fit, dark: None }
+        Self { zoom: 100, size: None, dark: None }
     }
 }
 
@@ -101,7 +103,13 @@ pub struct Browsing {
     /// Points wide and high of the page, and pixels a point of its pictures.
     pub size: (u32, u32, f32),
     pub view: View,
-    pub view_menu: MenuState,
+    pub menu: MenuState,
+    /// The colors to choose from are open beside the menu.
+    colors: bool,
+    pub devices: MenuState,
+    /// A side of the page's size while it is written, and what the other one stays in proportion to.
+    side: Option<(size::Side, TextEdit)>,
+    keeps_shape: bool,
     /// The page's console is open below it.
     pub console: bool,
     /// Points wide and high of the picture's place, and pixels a point of the window.
@@ -130,7 +138,11 @@ impl Default for Browsing {
             pixels: Pixels::new(),
             size: (800, 600, 1.0),
             view: View::default(),
-            view_menu: MenuState::default(),
+            menu: MenuState::default(),
+            colors: false,
+            devices: MenuState::default(),
+            side: None,
+            keeps_shape: false,
             console: false,
             room: (800.0, 600.0, 1.0),
             at: (0.0, 0.0),
@@ -151,6 +163,15 @@ impl Browsing {
 
     pub fn start(&mut self, waker: Waker) {
         self.cache = Some(Arc::new(ImageCache::new(waker)));
+    }
+
+    /// How many points of the window a point of the page takes. One of its own size fills its place as far as its
+    /// shape lets it.
+    fn shown_at(&self) -> f32 {
+        let fit = self.view.size.map_or(1.0, |it| {
+            (self.room.0 / f32::from(it.width)).min(self.room.1 / f32::from(it.height)).max(0.05)
+        });
+        fit * self.view.times()
     }
 
     pub(crate) fn send(&self, input: &BrowserInput) {
@@ -230,8 +251,8 @@ impl App {
             return;
         }
         let cache = self.browser.cache.take();
-        let size = self.browser.size;
-        self.browser = Browsing { cache, place: place.clone(), size, ..Browsing::default() };
+        let (size, view, room) = (self.browser.size, self.browser.view, self.browser.room);
+        self.browser = Browsing { cache, place: place.clone(), size, view, room, ..Browsing::default() };
         if let (Some(link), Some((home, project))) = (&self.link, place) {
             link.browse(home.as_deref(), project, BrowserAct::List);
         }
@@ -291,9 +312,9 @@ impl App {
     pub fn browser_shown(&mut self, tab: &str, screening: Screening) {
         if self.browser.shown.as_deref() == Some(tab) {
             *self.browser.screening.lock().unwrap_or_else(PoisonError::into_inner) = Some(screening);
-            // A tab begins as wide as its place and in the system's colors.
+            // A tab begins as large as its place and in the system's colors.
             let view = self.browser.view;
-            if view.width != Width::Fit {
+            if view.size.is_some() {
                 self.size_page(true);
             }
             if view.dark.is_some() {
@@ -352,13 +373,26 @@ impl App {
     }
 
     fn go_to_address(&mut self, tx: &mut Tx) {
-        let url = self.browser.address.text.trim().to_owned();
-        if url.is_empty() {
+        let written = self.browser.address.text.trim().to_owned();
+        if written.is_empty() {
             return;
         }
+        let Some(url) = address::resolve(&written, address::DUCKDUCKGO) else {
+            let said = self.texts(self.language.as_deref()).browser_no_address;
+            self.problem = Some(crate::reason::own(&said));
+            return;
+        };
         self.browser.editing = false;
         self.browser.send(&BrowserInput::Go { url });
         tx.focus(PAGE, false);
+    }
+
+    /// The keyboard came to the address bar or left it. What was written there and not gone to is given up.
+    fn at_address(&mut self, inside: bool) {
+        self.browser.editing = inside;
+        if !inside {
+            self.browser_seen();
+        }
     }
 
     /// The place of the picture changed: the page gets the same size.
@@ -367,17 +401,19 @@ impl App {
         self.size_page(false);
     }
 
-    /// The page as large as its place, or as a device, in points of the page at the zoom.
+    /// The page as large as its place or of its own size, in points of the page at the zoom.
     fn size_page(&mut self, always: bool) {
         let browsing = &mut self.browser;
         let ((wide, high, scale), view) = (browsing.room, browsing.view);
-        let wide = view.width.points().unwrap_or(wide / view.zoom);
+        let (wide, high) = view.size.map_or((wide, high), |it| (it.width.into(), it.height.into()));
+        let times = view.times();
         // Chromium draws no sharper than this.
-        let drawn = (scale * view.zoom).clamp(0.5, 2.0);
-        let size = (wide.round().max(1.0) as u32, (high / view.zoom).round().max(1.0) as u32, drawn);
+        let drawn = (scale * browsing.shown_at()).clamp(0.5, 2.0);
+        let points = |it: f32| (it / times).round().max(1.0) as u32;
+        let size = (points(wide), points(high), drawn);
         if always || size != browsing.size {
             browsing.size = size;
-            let mobile = view.width != Width::Fit;
+            let mobile = view.size.is_some_and(|it| it.device.is_some());
             browsing.send(&BrowserInput::Size { width: size.0, height: size.1, scale: drawn, mobile });
         }
     }
@@ -385,20 +421,22 @@ impl App {
     pub fn view_browser(&mut self, view: View) {
         let was = self.browser.view;
         self.browser.view = view;
+        self.browser.side = None;
         if view.dark != was.dark {
             self.browser.send(&BrowserInput::Scheme { dark: view.dark });
         }
-        self.size_page(view.width != was.width);
+        self.size_page(view.size != was.size);
     }
 
     /// From points of the picture's place to points of the page.
     pub(crate) fn in_page(&self, x: f32, y: f32) -> (f32, f32) {
         let browsing = &self.browser;
-        let zoom = browsing.view.zoom;
-        // A page narrower than its place stands in the middle.
-        let shown = browsing.size.0 as f32 * zoom;
-        let left = ((browsing.room.0 - shown) / 2.0).max(0.0);
-        ((x - left) / zoom, y / zoom)
+        let times = browsing.shown_at();
+        // A page smaller than its place stands in the middle.
+        let before = |room: f32, points: u32| ((room - points as f32 * times) / 2.0).max(0.0);
+        let left = before(browsing.room.0, browsing.size.0);
+        let above = before(browsing.room.1, browsing.size.1);
+        ((x - left) / times, (y - above) / times)
     }
 
     fn point_in_page(&mut self, x: f32, y: f32) {
@@ -493,354 +531,6 @@ pub fn input_of(event: &KeyEvent) -> Option<BrowserInput> {
         _ => return None,
     };
     Some(BrowserInput::Key { key: key.into(), code: key.into(), number, modifiers })
-}
-
-/// The browser, beside the chat.
-pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let browsing = &app.browser;
-    let live = lock(&browsing.live);
-    let page = &live.page;
-    let send = |input: BrowserInput| move |app: &mut App| app.browser.send(&input);
-    let shown = browsing.screening.lock().unwrap_or_else(PoisonError::into_inner).is_some();
-    let back = icon_button(look, &icons::ARROW_LEFT, texts.browser_back).key("back");
-    let back = if page.back { back.on_press(send(BrowserInput::Back)) } else { back.disabled(true) };
-    let forward = icon_button(look, &icons::ARROW_RIGHT, texts.browser_forward).key("forward");
-    let forward =
-        if page.forward { forward.on_press(send(BrowserInput::Forward)) } else { forward.disabled(true) };
-    let reload = icon_button(look, &icons::REFRESH, texts.browser_reload).key("reload");
-    let reload = if shown { reload.on_press(send(BrowserInput::Reload)) } else { reload.disabled(true) };
-    let address = TextInput::new(&browsing.address)
-        .label(texts.browser_address)
-        .placeholder(texts.browser_address)
-        .width(None)
-        .on_edit(|app: &mut App| {
-            app.browser.editing = true;
-            &mut app.browser.address
-        })
-        .on_submit(|app: &mut App, tx: &mut Tx| app.go_to_address(tx))
-        .build(&look.theme.kit)
-        .key(ADDRESS)
-        .shrink()
-        .w_full();
-    let new =
-        icon_button(look, &icons::PLUS, texts.browser_new_tab).key("new-tab").on_press(App::new_browser_tab);
-    // Only where agents may use the browser is there something to take over from them.
-    let agents = app.machine.groups_off.as_ref().is_some_and(|off| !off.iter().any(|it| it == "browser"));
-    let control = (agents || browsing.controlled).then(|| {
-        let name = if browsing.controlled { texts.browser_give_control } else { texts.browser_take_control };
-        button(look, name, browsing.controlled, browsing.place.is_some(), App::hold_browser).key("control")
-    });
-    let bar = row()
-        .key("browser-bar")
-        .w_full()
-        .px(8.0)
-        .py(6.0)
-        .gap(4.0)
-        .center_y()
-        .child(back)
-        .child(forward)
-        .child(reload)
-        .child(address)
-        .child(new)
-        .children(said_button(&live.said, look))
-        .child(view_menu(app, look, layer))
-        .children(control);
-    // A thread another agent started has a browser of its own, without the user's logins.
-    let own = browsing.place.as_ref().is_some_and(|(_, (_, thread))| thread.is_some()).then(|| {
-        text(texts.browser_own_profile)
-            .key("own")
-            .font(font::SMALL)
-            .color(theme.muted)
-            .px(12.0)
-            .py(4.0)
-            .wrap()
-    });
-    let held = browsing.controlled.then(|| {
-        text(texts.browser_held).key("held").font(font::SMALL).color(theme.accent).px(12.0).py(4.0).wrap()
-    });
-    let tabs = (browsing.tabs.len() > 1).then(|| {
-        let tabs = browsing.tabs.iter().enumerate().map(|(at, tab)| {
-            let chosen = browsing.shown.as_ref() == Some(&tab.id);
-            let name = if tab.title.is_empty() { tab.url.clone() } else { tab.title.clone() };
-            let (id, closing) = (tab.id.clone(), tab.id.clone());
-            let close = row()
-                .key("close")
-                .size(size::TARGET, size::TARGET)
-                .center()
-                .radius(4.0)
-                .hover_fill(theme.line)
-                .cursor(Cursor::Pointer)
-                .role("button")
-                .label(format!("{}: {name}", texts.browser_close_tab))
-                .help(texts.browser_close_tab)
-                .child(icon(&icons::X, 12.0).color(theme.muted).a11y_hidden())
-                .on_press(move |app: &mut App| app.close_browser_tab(closing.clone()));
-            let tab = row()
-                .key(format!("browser-tab-{at}"))
-                .h(size::ROW)
-                .pl(10.0)
-                .pr(2.0)
-                .gap(6.0)
-                .center_y()
-                .radius(size::CONTROL_RADIUS)
-                .cursor(Cursor::Pointer)
-                .role("tab")
-                .label(name.clone())
-                .a11y_selected(chosen)
-                .focusable(true)
-                .on_press(move |app: &mut App| app.show_browser_tab(id.clone()))
-                .child(text(name).font(font::SMALL).color(theme.text).truncate().max_w(180.0))
-                .child(close);
-            if chosen { crucible_kit::raised(look, tab) } else { tab.hover_fill(theme.raised) }
-        });
-        row()
-            .key("browser-tabs")
-            .w_full()
-            .px(8.0)
-            .gap(4.0)
-            .center_y()
-            .scroll_x()
-            .role("tablist")
-            .label(texts.browser_tabs)
-            .children(tabs)
-    });
-    let said = |key: &str, said: String| {
-        col()
-            .key(key.to_owned())
-            .w_full()
-            .grow(1.0)
-            .center()
-            .px(16.0)
-            .py(16.0)
-            .child(text(said).font(font::UI).color(theme.muted).wrap())
-    };
-    let shown = match (&browsing.failed, &live.ended) {
-        (Some(_), _) if browsing.missing => {
-            let install = if browsing.installing {
-                text(texts.browser_installing).key("installing").font(font::UI).color(theme.muted)
-            } else {
-                button(look, texts.browser_install, true, true, App::install_browser).key("install")
-            };
-            col()
-                .key("missing")
-                .w_full()
-                .grow(1.0)
-                .center()
-                .gap(12.0)
-                .px(24.0)
-                .py(16.0)
-                .child(text(texts.browser_missing).font(font::UI).color(theme.muted).wrap().max_w(420.0))
-                .child(install)
-        }
-        (Some(failed), _) => said("failed", failed.clone()),
-        (None, Some(ended)) if ended.is_empty() => said("ended", texts.browser_gone.to_owned()),
-        (None, Some(ended)) => said("ended", format!("{}: {ended}", texts.browser_gone)),
-        (None, None) => {
-            let (wide, high) = browsing.pixels.size();
-            let scale = browsing.size.2.max(0.5) / browsing.view.zoom;
-            // At the top in the page's own size at the zoom, so that a place on it is a place in the page.
-            let picture = rune::el()
-                .key("picture")
-                .size(wide as f32 / scale, high as f32 / scale)
-                .pixels_fit(&browsing.pixels, SurfaceFit::Fit)
-                .a11y_hidden();
-            let picture = row().key("pictured").w_full().child(spacer()).child(picture).child(spacer());
-            // Around a page narrower than its place, so that its edges show.
-            let around = if browsing.view.width == Width::Fit { theme.card } else { theme.raised };
-            let starting = (wide == 0).then(|| {
-                text(texts.browser_starting)
-                    .key("starting")
-                    .font(font::UI)
-                    .color(theme.muted)
-                    .px(16.0)
-                    .py(16.0)
-            });
-            col()
-                .key(PAGE)
-                .w_full()
-                .grow(1.0)
-                // The picture of the size before must not hold its place open.
-                .min_h(0.0)
-                .min_w(0.0)
-                .clip_rounded(0.0)
-                .fill(around)
-                .role("image")
-                .label(if page.title.is_empty() { texts.browser_page.to_owned() } else { page.title.clone() })
-                .focusable(true)
-                .on_layout_tx(|app: &mut App, [_, _, width, height], tx: &mut Tx| {
-                    app.browser_laid_out(width, height, tx.scale());
-                })
-                .on_pointer_move_local(|app: &mut App, at: rune::PointerEvent, _: &mut Tx| {
-                    app.point_in_page(at.x, at.y);
-                })
-                .on_pressing_change(|app: &mut App, down: bool, tx: &mut Tx| {
-                    if down {
-                        tx.focus(PAGE, false);
-                    }
-                    app.press_in_page(down, PointerButton::Left);
-                })
-                .on_secondary_press(|app: &mut App, _, _: &mut Tx| {
-                    app.press_in_page(true, PointerButton::Right);
-                    app.press_in_page(false, PointerButton::Right);
-                })
-                .on_wheel(|app: &mut App, wheel: rune::WheelEvent, _: &mut Tx| {
-                    let (x, y) = app.in_page(wheel.x, wheel.y);
-                    app.browser.send(&BrowserInput::Wheel { x, y, dx: -wheel.dx, dy: -wheel.dy });
-                    true
-                })
-                .on_key(|app: &mut App, key: &KeyEvent, _: &mut Tx| app.type_in_page(key))
-                .children(starting)
-                .child(picture)
-        }
-    };
-    let console = browsing.console.then(|| console(&live.said, look));
-    col()
-        .key("browser")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .child(bar)
-        .children(own)
-        .children(held)
-        .children(tabs)
-        .child(shown)
-        .children(console)
-}
-
-/// How many warnings and errors the page has, once it has any. Opens its console.
-fn said_button(said: &[BrowserSaid], look: &Look) -> Option<El> {
-    let (theme, texts) = (&look.theme, look.texts);
-    if said.is_empty() {
-        return None;
-    }
-    let errors = said.iter().any(|it| it.level == "error" || it.level == "assert");
-    let ink = if errors { theme.error } else { theme.attention };
-    let sign = if errors { &icons::ALERT_CIRCLE } else { &icons::ALERT_TRIANGLE };
-    Some(
-        row()
-            .key("console")
-            .h(size::TARGET)
-            .px(6.0)
-            .gap(4.0)
-            .center_y()
-            .radius(size::CONTROL_RADIUS)
-            .hover(theme.raised)
-            .cursor(Cursor::Pointer)
-            .role("button")
-            .label(format!("{}: {}", texts.browser_console, said.len()))
-            .help(texts.browser_console)
-            .focusable(true)
-            .on_press(|app: &mut App| app.browser.console = !app.browser.console)
-            .child(icon(sign, 14.0).color(ink).a11y_hidden())
-            .child(text(said.len().to_string()).font(font::SMALL_MEDIUM).color(ink)),
-    )
-}
-
-/// The page's warnings and errors, below it.
-fn console(said: &[BrowserSaid], look: &Look) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let close = icon_button(look, &icons::X, texts.browser_console_close)
-        .key("close-console")
-        .on_press(|app: &mut App| app.browser.console = false);
-    let head = row()
-        .key("head")
-        .w_full()
-        .pl(12.0)
-        .pr(4.0)
-        .center_y()
-        .child(text(texts.browser_console).font(font::SMALL_MEDIUM).color(theme.text))
-        .child(spacer())
-        .child(close);
-    let lines = said.iter().enumerate().map(|(at, it)| {
-        let error = it.level == "error" || it.level == "assert";
-        let (sign, ink) = if error {
-            (&icons::ALERT_CIRCLE, theme.error)
-        } else {
-            (&icons::ALERT_TRIANGLE, theme.attention)
-        };
-        row()
-            .key(format!("said-{at}"))
-            .w_full()
-            .px(12.0)
-            .py(4.0)
-            .gap(8.0)
-            .child(icon(sign, 14.0).color(ink).a11y_hidden().mt(3.0))
-            .child(text(it.text.clone()).font(font::CODE).color(theme.text).wrap().shrink())
-    });
-    let empty = said.is_empty().then(|| {
-        text(texts.browser_console_empty).key("empty").font(font::SMALL).color(theme.muted).px(12.0).py(4.0)
-    });
-    col()
-        .key("browser-console")
-        .role("log")
-        .label(texts.browser_console)
-        .w_full()
-        .h(180.0)
-        .child(row().key("rule").w_full().h(1.0).fill(theme.line))
-        .child(head)
-        .child(
-            col()
-                .key("lines")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec::default())
-                .pb(6.0)
-                .children(empty)
-                .children(lines),
-        )
-}
-
-/// Zoom, width and colors of the page.
-fn view_menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let view = app.browser.view;
-    let trigger = icon_button(look, &icons::DEVICE_DESKTOP, texts.browser_view).key("view");
-    let mut menu = Menu::new("browser-view")
-        .label(texts.browser_view)
-        .trigger(trigger)
-        .placement(Placement::BottomEnd)
-        .boundary(crate::view::BELOW_BAR)
-        .min_width(200.0)
-        .open_state(&app.browser.view_menu, |app: &mut App| &mut app.browser.view_menu)
-        .group_label(texts.browser_zoom);
-    for zoom in ZOOMS {
-        menu = menu.item(
-            MenuItem::new(format!("{} %", (zoom * 100.0).round()))
-                .key(format!("zoom-{}", (zoom * 100.0).round()))
-                .radio((view.zoom - zoom).abs() < 0.01)
-                .on_select(move |app: &mut App| app.view_browser(View { zoom, ..app.browser.view })),
-        );
-    }
-    menu = menu.separator().group_label(texts.browser_width);
-    for (width, name, sign) in [
-        (Width::Fit, texts.browser_width_fit, &icons::DEVICE_DESKTOP),
-        (Width::Phone, texts.browser_phone, &icons::DEVICE_MOBILE),
-        (Width::Tablet, texts.browser_tablet, &icons::DEVICE_TABLET),
-    ] {
-        menu = menu.item(
-            MenuItem::new(name)
-                .key(format!("width-{width:?}").to_lowercase())
-                .lead(icon(sign, size::ICON).color(theme.text))
-                .radio(view.width == width)
-                .on_select(move |app: &mut App| app.view_browser(View { width, ..app.browser.view })),
-        );
-    }
-    menu = menu.separator().group_label(texts.browser_colors);
-    for (dark, name, key) in [
-        (None, texts.browser_colors_system, "system"),
-        (Some(false), texts.browser_light, "light"),
-        (Some(true), texts.browser_dark, "dark"),
-    ] {
-        menu = menu.item(
-            MenuItem::new(name)
-                .key(format!("colors-{key}"))
-                .radio(view.dark == dark)
-                .on_select(move |app: &mut App| app.view_browser(View { dark, ..app.browser.view })),
-        );
-    }
-    menu.build(&theme.kit, layer)
 }
 
 #[cfg(test)]

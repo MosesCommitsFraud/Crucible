@@ -56,6 +56,13 @@ pub static CORNER: Icon = Icon {
     body: r#"<path fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" d="M7 1 1 7M7 4.5 4.5 7"/>"#,
 };
 
+/// Turns a screen the other way. After DevBench, see THIRD_PARTY_NOTICES.md.
+pub static SCREEN_ROTATION: Icon = Icon {
+    name: "screen-rotation",
+    view: 24.0,
+    body: r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7.25" y="7.25" width="9.5" height="9.5" rx="1.4" transform="rotate(-45 12 12)"/><path d="M12.5 2a10 10 0 0 1 8.4 5.4"/><path d="M20.8 3.5v4h-4"/><path d="M11.5 22a10 10 0 0 1-8.4-5.4"/><path d="M3.2 20.5v-4h4"/></g>"#,
+};
+
 /// A filled shape with the edge of a sign cut out of it, and `accent` drawn beside it.
 macro_rules! cut {
     ($($name:ident $id:literal $shape:literal $sign:literal $accent:literal;)*) => {$(

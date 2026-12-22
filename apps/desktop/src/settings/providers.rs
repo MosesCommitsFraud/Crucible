@@ -10,7 +10,7 @@ mod update;
 mod variables;
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{Account, Upkeep};
+use crucible_proto::{Account, ProjectId, Upkeep};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{ControlSize, Switch};
@@ -36,7 +36,7 @@ const VERSION: TextStyle = TextStyle { size: 12.0, line_height: 16.0, ..font::CO
 
 /// `room` is how wide the rows are, and `high` how high the window is.
 pub fn page(app: &App, look: &Look, room: f32, high: f32, layer: &mut Vec<El>) -> Vec<El> {
-    // Nothing here can differ from project to project.
+    // Only whether an account is used can differ from project to project.
     let free = look;
     let look = &Look { fixed: app.scope().map(|_| look.texts.set_for_all), ..look.clone() };
     let upkeep = app.agents.care.upkeep.map(|it| upkeep(app, it, look, layer));
@@ -200,7 +200,7 @@ fn state(app: &App, account: &Account, look: &Look) -> State {
         ink,
     };
     match account.problem.as_deref() {
-        _ if account.off() => is(texts.account_off, None, None),
+        _ if account.off_in(app.scope()) => is(texts.account_off, None, None),
         _ if account.missing => is(texts.program_not_found, Some(texts.program_missing_detail), red),
         Some(_) if account.signed_out => is(texts.signed_out, None, red),
         Some(problem) => is(texts.account_troubled, Some(problem), yellow),
@@ -222,6 +222,31 @@ fn version(account: &Account, look: &Look) -> Option<El> {
     let numbered = said.starts_with(|it: char| it.is_ascii_digit());
     let said = if numbered { format!("v{said}") } else { said.clone() };
     Some(text(said).key("version").font(VERSION).color(look.theme.t.muted_foreground).truncate())
+}
+
+/// That a project says something else, and the way back.
+fn origin(app: &App, account: &Account, project: ProjectId, look: &Look, layer: &mut Vec<El>) -> El {
+    /// Each needs one of its own to be open alone. Nobody has more accounts.
+    const KEYS: [&str; 12] = [
+        "used-0", "used-1", "used-2", "used-3", "used-4", "used-5", "used-6", "used-7", "used-8", "used-9",
+        "used-10", "used-11",
+    ];
+    // The row is changed here, whatever else is fixed.
+    let look = &Look { fixed: None, ..look.clone() };
+    let said = |on: bool| if on { look.texts.on } else { look.texts.off }.to_owned();
+    let at = listed(app).iter().position(|it| it.id == account.id);
+    let sign = at.and_then(|it| KEYS.get(it)).map(|key| scope::Origin {
+        key,
+        own: Some(said(!account.off_in(Some(project)))),
+        all: Some(said(!account.off())),
+        usual: said(true),
+        others: Vec::new(),
+        clear: |_| {},
+    });
+    let sign = sign.map(|it| it.sign(app, look, layer));
+    let id = account.id.clone();
+    let back = move |app: &mut App, _: &mut Tx| app.switch_account_in(project, &id, None);
+    row().key("signs").center_y().children(sign).child(put_back(look, back))
 }
 
 /// One account in the list.
@@ -268,19 +293,26 @@ fn entry(app: &App, account: &Account, chosen: bool, look: &Look, layer: &mut Ve
     let sign = row().key("sign").size(20.0, 20.0).center();
     let sign = sign.child(emblem::named_sign(account, t.card, look, size::ICON));
     let left = row().key("left").grow(1.0).w(0.0).gap(12.0).items_start().child(sign).child(about);
-    let left = if account.off() && !chosen { left.group_opacity(0.6, 1.0) } else { left };
-    let switch = account.setup.is_some().then(|| {
+    let off = account.off_in(app.scope());
+    let left = if off && !chosen { left.group_opacity(0.6, 1.0) } else { left };
+    let switch = account.setup.as_deref().map(|setup| {
         let id = account.id.clone();
-        let switch = Switch::new(!account.off())
+        let project = app.scope();
+        let switch = Switch::new(!off)
             .key("on")
             .label(look.texts.account_on.replacen("{}", &account.name, 1))
             .hide_label()
             .control_size(ControlSize::Regular)
-            .on_toggle(move |app: &mut App| app.switch_account(&id))
+            .on_toggle(move |app: &mut App| match project {
+                Some(project) => app.switch_account_in(project, &id, Some(off)),
+                None => app.switch_account(&id),
+            })
             .build(&look.theme.kit)
             .min_h(size::TARGET)
             .center_y();
-        held(look, switch)
+        let own = project.filter(|it| setup.projects.contains_key(it));
+        let signs = own.map(|project| origin(app, account, project, look, layer));
+        row().key("used").gap(4.0).center_y().children(signs).child(switch)
     });
     let line = row()
         .key(account.id.clone())

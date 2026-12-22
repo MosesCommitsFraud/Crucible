@@ -103,7 +103,7 @@ async fn may(engine: &Engine) -> Result<bool, Failure> {
 async fn theirs(engine: &Engine, provider: &str) -> Result<bool, Failure> {
     let Reply::Accounts { accounts } = engine.accounts().await? else { unreachable!() };
     let named = |it: &Account| it.setup.as_ref().is_some_and(|it| !it.program.is_empty());
-    Ok(accounts.iter().any(|it| it.id == provider && !it.off() && !named(it)))
+    Ok(accounts.iter().any(|it| it.id == provider && !it.unused() && !named(it)))
 }
 
 async fn list(engine: &Engine, installs: &Installs, fresh: bool) -> Result<Vec<Install>, Failure> {

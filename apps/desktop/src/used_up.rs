@@ -17,12 +17,13 @@ impl App {
     /// The other agents that can work while the one at hand cannot, the first one first.
     pub fn instead(&self) -> Vec<&crucible_proto::Account> {
         let Some(account) = self.account() else { return Vec::new() };
+        let project = self.project();
         let others = self.accounts_here().iter().filter(|it| {
             it.id != account.id
                 && it.problem.is_none()
                 && it.same_as.is_none()
                 && !it.missing
-                && !it.off()
+                && !it.off_in(project)
                 && !self.used_up(&it.id)
         });
         others.collect()

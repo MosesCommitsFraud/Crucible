@@ -97,6 +97,15 @@ pub const SCENES: &[Scene] = &[
         app.list_account("claude");
         app.fields_known();
     }),
+    ("providers-project", |app| {
+        two(app);
+        let project = app.state.projects.values().find(|it| it.name == "harbor").map(|it| it.id);
+        app.show_scope(project);
+        let claude = app.accounts[1].id.clone();
+        if let Some(project) = project {
+            app.switch_account_in(project, &claude, Some(false));
+        }
+    }),
     ("providers-color", |app| {
         two(app);
         app.accounts[0].setup =

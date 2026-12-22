@@ -5,7 +5,7 @@ use crucible_theme::icons;
 use rune::{Color, Cursor, El, FocusGroupAxis, IntoPressHandler, ScrollSpec, Tx, col, el, icon, row};
 
 use super::window::faint;
-use super::{Picker, Place, Wish, accounts_for, can_work};
+use super::{Picker, Place, Wish, accounts_for, can_work, place_of};
 use crate::app::App;
 use crate::emblem::account_sign;
 use crate::settings::Page;
@@ -35,7 +35,7 @@ pub fn rail(app: &App, picker: &Picker, look: &Look) -> El {
     };
     let star = icon(&icons::STAR_FILLED, 20.0).color(t.foreground).a11y_hidden();
     let all: Vec<_> = accounts_for(app, picker.wish).collect();
-    let accounts = all.iter().filter(|it| it.expected()).map(|it| {
+    let accounts = all.iter().filter(|it| it.expected(place_of(app, picker.wish))).map(|it| {
         let ready = can_work(app, picker.wish, it);
         let label = match (&it.problem, app.thread().filter(|_| picker.wish == Wish::Message)) {
             (Some(problem), _) => format!("{}: {problem}", it.name),

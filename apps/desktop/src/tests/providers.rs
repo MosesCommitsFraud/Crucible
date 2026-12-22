@@ -292,3 +292,32 @@ fn models_change_places_and_what_was_kept_in_the_window_goes_to_the_daemon() {
         assert_eq!(setup(&window.rt.state).order, ["two", "one"]);
     });
 }
+
+#[test]
+fn an_account_can_be_off_in_one_project_only() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::connected(profile);
+        let root = folder.path().to_owned();
+        window.rt.update(|app, _| app.add_project(&root));
+        window.until(|app| !app.state.projects.is_empty());
+        let project = *window.rt.state.state.projects.keys().next().unwrap();
+        window.rt.update(|app, _| {
+            app.show_page(Page::Agents);
+            app.show_scope(Some(project));
+        });
+        window.settle();
+        let account = window.rt.state.accounts[0].id.clone();
+        window.click(&format!("/{account}/used/on"));
+        let off = |app: &crate::app::App, project| app.accounts[0].off_in(project);
+        assert!(off(&window.rt.state, Some(project)) && !off(&window.rt.state, None));
+        // The daemon keeps it, and the way back is beside the switch.
+        window.rt.update(|app, _| app.check_accounts());
+        window.until(|app| !app.agents.checking);
+        assert!(off(&window.rt.state, Some(project)));
+        window.settle();
+        window.click("/used/signs/reset");
+        assert!(!off(&window.rt.state, Some(project)));
+        assert!(window.rt.state.accounts[0].setup.as_deref().unwrap().projects.is_empty());
+    });
+}

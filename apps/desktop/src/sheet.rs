@@ -43,6 +43,19 @@ impl Sheet<'_> {
         self.show(dialog, look, layer);
     }
 
+    /// The same with a sign before the title.
+    pub fn fill_signed(
+        self,
+        sign: El,
+        press: fn(&mut App, &KeyEvent, &mut Tx) -> bool,
+        look: &Look,
+        layer: &mut Vec<El>,
+    ) {
+        let dialog = Dialog::new(self.key, self.title).on_key(press);
+        let head = self.head_with(Some(sign), self.body.is_some(), look);
+        self.show_below(head, dialog, look, layer);
+    }
+
     /// Like [`Sheet::fill`], but its buttons stand below everything else without a band. They are smaller then.
     pub fn bare(self, look: &Look, layer: &mut Vec<El>) {
         let dialog = Dialog::new(self.key, self.title);
@@ -128,8 +141,13 @@ impl Sheet<'_> {
     }
 
     fn head(&self, more: bool, look: &Look) -> El {
+        self.head_with(None, more, look)
+    }
+
+    fn head_with(&self, sign: Option<El>, more: bool, look: &Look) -> El {
         let t = &look.theme.t;
         let title = text(self.title.to_owned()).key("title").font(font::DIALOG).color(t.foreground);
+        let title = title.wrap().wrap_anywhere().role("heading");
         let why = (!self.why.is_empty()).then(|| {
             let why = text(self.why.to_owned()).key("why").font(font::UI).color(t.muted_foreground);
             why.wrap().wrap_anywhere().selectable(true)
@@ -141,7 +159,12 @@ impl Sheet<'_> {
             .pt(24.0)
             .pb(if more { 12.0 } else { 24.0 })
             .gap(8.0)
-            .child(title.wrap().wrap_anywhere().role("heading"))
+            .child(match sign {
+                Some(sign) => {
+                    row().key("named").w_full().gap(8.0).center_y().child(sign).child(title.shrink())
+                }
+                None => title,
+            })
             .children(why)
     }
 
@@ -155,8 +178,12 @@ impl Sheet<'_> {
             .on_close(self.back)
     }
 
-    fn show(mut self, dialog: Dialog, look: &Look, layer: &mut Vec<El>) {
+    fn show(self, dialog: Dialog, look: &Look, layer: &mut Vec<El>) {
         let head = self.head(self.body.is_some(), look);
+        self.show_below(head, dialog, look, layer);
+    }
+
+    fn show_below(mut self, head: El, dialog: Dialog, look: &Look, layer: &mut Vec<El>) {
         let dialog = self.frame(dialog);
         let body = self.body.take().map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(24.0));
         let dialog = dialog.child(col().w_full().child(head).children(body));

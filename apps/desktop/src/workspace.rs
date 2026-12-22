@@ -74,6 +74,12 @@ impl App {
         (self.apart, self.wished, self.beside) = (false, true, Some(thread));
     }
 
+    /// A new thread works on this branch in a worktree, or in the folder of the project with what is checked out there.
+    pub fn start_on(&mut self, branch: Option<String>) {
+        self.anywhere();
+        (self.apart, self.wished, self.on_branch) = (branch.is_some(), true, branch);
+    }
+
     /// The branch another thread can go on with, in the worktree this one has for it.
     pub fn tree_to_share<'a>(&self, thread: &'a Thread) -> Option<&'a str> {
         thread.branch.as_deref().filter(|_| thread.project.is_some() && thread.gone.is_none())

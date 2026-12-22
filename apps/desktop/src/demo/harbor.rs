@@ -134,6 +134,20 @@ pub const SCENES: &[Scene] = &[
         seed(app);
         app.offer(Of::Branches, &mut Tx::default());
     }),
+    ("harbor-new-pull", |app| {
+        seed(app);
+        app.offer(Of::Branches, &mut Tx::default());
+        app.search_choices("#41");
+    }),
+    ("harbor-checkout", |app| {
+        seed(app);
+        app.start_checkout("41", &mut Tx::default());
+        super::pulls::tell(app, 41);
+    }),
+    ("harbor-checkout-waits", |app| {
+        seed(app);
+        app.start_checkout("41", &mut Tx::default());
+    }),
     ("harbor-palette", |app| {
         show(app, "Sync offline edits on reconnect");
         app.toggle_palette(&mut Tx::default());

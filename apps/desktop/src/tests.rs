@@ -12,6 +12,7 @@ mod bookmarks;
 mod browser;
 mod card;
 mod chat;
+mod checkout;
 mod chores;
 mod cite;
 mod clear;
@@ -96,6 +97,7 @@ use crate::commit::{Act, Did, Onward};
 use crate::files::EditorKind;
 use crate::info::items::Item as Detail;
 use crate::link::{Link, News};
+use crate::making::{Copying, Ended};
 use crate::others::Thing;
 use crate::overview::{self, Grouping, Only, Shelf, Status};
 use crate::picker::Place;
@@ -5425,6 +5427,45 @@ fn projects_are_cloned_and_made_from_the_window() {
         assert_eq!(window.rt.state.problem.take().unwrap().reason, Some(Reason::FolderTaken));
         assert!(dir.path().join("tool/file").exists());
     });
+}
+
+#[test]
+fn a_clone_that_failed_is_tried_again_from_its_notice() {
+    with_daemon(|profile| {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("late.git");
+        let (address, folder) = (from.to_string_lossy().into_owned(), dir.path().join("late"));
+        let folder = folder.to_string_lossy().into_owned();
+        let mut window = Window::connected(profile);
+        window.rt.update(|app, _| app.make(Some(address), folder, None));
+        let failed = texts().copy_failed.replacen("{}", "late", 1);
+        window.until(|app| app.copying.is_empty());
+        window.settle();
+        assert!(window.shows(&failed));
+
+        std::fs::create_dir(&from).unwrap();
+        git(&from, &["init", "--quiet", "--initial-branch", "main"]);
+        git(&from, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        window.click_text(texts().retry);
+        window.until(|app| app.project().is_some() && app.clones.is_empty());
+        window.settle();
+        assert!(!window.shows(&failed));
+    });
+}
+
+#[test]
+fn a_cloned_project_is_opened_from_its_notice() {
+    let mut window = Window::new(|app| *app = scene("cloned"));
+    let project = *window.rt.state.state.projects.keys().next().unwrap();
+    let copying =
+        Copying { address: "https://example.org/kontor.git".into(), folder: "/Projekte/kontor".into() };
+    window.rt.update(|app, _| app.say_of_copy(copying, Ended::There(project)));
+    window.frame();
+    window.frame();
+    window.click_text(texts().open_project);
+    window.settle();
+    assert!(window.rt.state.open.is_none() && window.rt.state.project() == Some(project));
+    assert!(!window.shows("kontor"));
 }
 
 #[test]

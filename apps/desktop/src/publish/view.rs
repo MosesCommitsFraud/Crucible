@@ -21,7 +21,7 @@ const GAP: f32 = 12.0;
 const MONO: TextStyle = TextStyle::new(14.0, 400.0).mono().lh(20.0);
 const MONO_SMALL: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
 
-fn sign(kind: HostKind, side: f32, ink: Color) -> El {
+pub fn sign(kind: HostKind, side: f32, ink: Color) -> El {
     match kind {
         HostKind::Github => icon(&programs::GITHUB, side).color(ink).a11y_hidden(),
         HostKind::Gitlab => marks::GITLAB.build(side),

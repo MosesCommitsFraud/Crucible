@@ -572,6 +572,10 @@ pub struct App {
     pub clones: Vec<Cloning>,
     /// The question where else a project goes, and those that are on their way there.
     pub placing: Option<crate::placing::Placing>,
+    /// The copies that this window began, until they end.
+    pub copying: HashMap<ProjectId, crate::making::Copying>,
+    /// The dialog that gets a pull request for a new thread.
+    pub checkout: Option<crate::checkout::Checkout>,
     pub placed: crate::placing::Placed,
     /// The ports of other computers that are reached from this one.
     pub forwards: crate::forwards::Forwards,
@@ -859,6 +863,8 @@ impl App {
             browser: Default::default(),
             clones: Vec::new(),
             placing: None,
+            copying: HashMap::new(),
+            checkout: None,
             placed: crate::placing::Placed::default(),
             forwards: crate::forwards::Forwards::default(),
             cloned: HashSet::new(),
@@ -1123,6 +1129,7 @@ impl App {
             | self.keep_toasts(tx)
             | self.keep_quitting(tx)
             | self.keep_recent(now, tx)
+            | self.keep_checkout(now, tx)
             | self.keep_typed(tx)
             | self.keep_previews(tx)
             | self.keep_everything(now, tx);
@@ -1347,6 +1354,7 @@ impl App {
                 self.pulls_known(project, asked, found);
             }
             News::PullDetail(project, number, result) => {
+                self.checkout_known(project, number, &result);
                 self.quick_detail_known((project, number), &result);
                 self.linked_pull_known(project, number, &result);
                 self.pull_detail_known(project, number, result);

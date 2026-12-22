@@ -13,6 +13,7 @@ use rune_kit::headless::{ToastEntry, ToastEvent, ToastPage, ToastStack};
 
 use crate::app::App;
 use crate::guides::Run;
+use crate::making::{Copying, Ended, Kind as Made, name_of};
 use crate::notices::{Told, Why};
 
 pub type Toasts = ToastStack<Toast>;
@@ -22,6 +23,7 @@ pub enum Toast {
     Thread(Told),
     Words { title: String, about: Option<String>, tone: Tone },
     Guide { run: Run, tone: Tone },
+    Copy { copying: Copying, ended: Ended },
 }
 
 /// How something ended that no thread is about.
@@ -34,6 +36,8 @@ pub enum Tone {
 
 /// How long one stays, in seconds. The time stands still while the pointer is on them or the window is not used.
 const STAYS: f64 = 5.0;
+/// The same for one that leads to a new project.
+const STAYS_LONG: f64 = 8.0;
 /// How many are seen, the ones behind the first by what they stand out below it.
 const SHOWN: usize = 3;
 const WIDTH: f32 = 360.0;
@@ -73,6 +77,14 @@ impl App {
         let key = format!("guide-{}-{}", run.project, run.number);
         let secs = (tone == Tone::Good).then_some(STAYS);
         self.toasts.step(ToastEvent::Shown { key, options: Toast::Guide { run, tone }, secs, now });
+    }
+
+    /// Says how a copy of a repository ended. One that is not there stays until the user closes it.
+    pub fn say_of_copy(&mut self, copying: Copying, ended: Ended) {
+        let now = self.seconds();
+        let key = format!("copy-{}", copying.folder);
+        let secs = matches!(ended, Ended::There(_)).then_some(STAYS_LONG);
+        self.toasts.step(ToastEvent::Shown { key, options: Toast::Copy { copying, ended }, secs, now });
     }
 
     fn close_toast(&mut self, id: u64) {
@@ -210,10 +222,13 @@ fn surface(id: u64, look: &Look, (width, high): (f32, f32)) -> El {
 }
 
 /// Where its button goes.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Leads {
     Thread(ThreadId),
     Guide(ProjectId, u64),
+    Project(ProjectId),
+    /// The same copy once more.
+    Again(Copying),
 }
 
 /// What one says, and how high it is with that.
@@ -232,14 +247,35 @@ fn content(entry: &ToastEntry<Toast>, look: &Look, width: f32) -> (El, f32) {
                 title => title,
             };
             let leads = (texts.open_thread, Leads::Thread(*thread));
-            (why.text(texts), name.to_owned(), sign(*why, look), Some(leads))
+            (why.text(texts).to_owned(), name.to_owned(), sign(*why, look), Some(leads))
         }
         Toast::Words { title, about, tone } => {
-            (title.as_str(), about.clone().unwrap_or_default(), of(*tone), None)
+            (title.clone(), about.clone().unwrap_or_default(), of(*tone), None)
         }
         Toast::Guide { run, tone } => {
             let (said, name) = run.said(*tone == Tone::Warning, texts);
-            (said, name, of(*tone), Some((texts.open_guide, Leads::Guide(run.project, run.number))))
+            (
+                said.to_owned(),
+                name,
+                of(*tone),
+                Some((texts.open_guide, Leads::Guide(run.project, run.number))),
+            )
+        }
+        Toast::Copy { copying, ended } => {
+            let name = name_of(Made::Clone, &copying.address).unwrap_or_else(|| copying.address.clone());
+            let again = (texts.retry, Leads::Again(copying.clone()));
+            let there = copying.folder.clone();
+            let (said, about, sign, leads) = match ended {
+                Ended::There(project) => {
+                    let open = (texts.open_project, Leads::Project(*project));
+                    (texts.copy_there, there, of(Tone::Good), open)
+                }
+                Ended::Stopped => (texts.copy_stopped, there, (&icons::INFO, t.info), again),
+                Ended::Failed(why) => {
+                    (texts.copy_failed, why.clone(), (&icons::CIRCLE_ALERT, t.destructive), again)
+                }
+            };
+            (said.replacen("{}", &name, 1), about, sign, Some(leads))
         }
     };
     let id = entry.id;
@@ -251,8 +287,10 @@ fn content(entry: &ToastEntry<Toast>, look: &Look, width: f32) -> (El, f32) {
     let act = leads.map(|(words, leads)| {
         let open = move |app: &mut App, _: &mut Tx| {
             app.close_toast(id);
-            match leads {
+            match leads.clone() {
                 Leads::Thread(thread) => app.open_told(thread),
+                Leads::Project(project) => app.new_thread(Some(project)),
+                Leads::Again(it) => app.make(Some(it.address), it.folder, None),
                 Leads::Guide(project, number) => app.open_guide(project, number),
             }
         };
@@ -263,13 +301,13 @@ fn content(entry: &ToastEntry<Toast>, look: &Look, width: f32) -> (El, f32) {
     let lines =
         |it: &str, style: TextStyle, room: f32| rune::text::measure(it, &[], style, Some(room)).1.ceil();
     let about = if name.is_empty() { 0.0 } else { 2.0 + lines(&name, ABOUT, words) };
-    let high = lines(said, TITLE, words - 24.0) + about;
+    let high = lines(&said, TITLE, words - 24.0) + about;
     let head = row()
         .key("head")
         .w_full()
         .gap(8.0)
         .child(row().h(20.0).center_y().child(icon(glyph, size::ICON).color(ink).a11y_hidden()))
-        .child(text(said.to_owned()).key("title").font(TITLE).color(t.foreground).wrap().shrink());
+        .child(text(said).key("title").font(TITLE).color(t.foreground).wrap().shrink());
     let about = (!name.is_empty())
         .then(|| text(name).key("about").font(ABOUT).color(t.muted_foreground).wrap().wrap_anywhere());
     let said = col().key("said").w(words).gap(2.0).child(head).children(about);

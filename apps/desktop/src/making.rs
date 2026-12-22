@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use crucible_client::ClientError;
 use crucible_kit::{KeepsFocus, Look};
 use crucible_proto::{Cloning, Failure, ProjectId, Publish, Reason};
 use crucible_theme::{font, icons, size};
@@ -12,6 +13,7 @@ use crate::app::App;
 use crate::defaults::by_host;
 use crate::handing::Home;
 use crate::others::Thing;
+use crate::reason::said;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -41,6 +43,21 @@ pub fn folder_of(app: &App, address: &str) -> PathBuf {
     app.projects_folder().join(name)
 }
 
+/// Where a copy comes from and where it goes, to begin it again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Copying {
+    pub address: String,
+    pub folder: String,
+}
+
+/// How a copy ended that the user may not have looked at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ended {
+    There(ProjectId),
+    Stopped,
+    Failed(String),
+}
+
 impl App {
     /// Copies the repository into the folder, or starts an empty one there and on a server.
     pub fn make(&mut self, address: Option<String>, folder: String, hosted: Option<Publish>) {
@@ -56,7 +73,8 @@ impl App {
                 let name = name_of(Kind::Empty, folder.rsplit(['/', '\\']).next().unwrap_or_default());
                 let name = name.unwrap_or_else(|| folder.clone());
                 self.clones.push(Cloning { project, name, folder: folder.clone(), percent: 0 });
-                link.clone_project(project, address, folder);
+                link.clone_project(project, address.clone(), folder.clone());
+                self.copying.insert(project, Copying { address, folder });
             }
         }
     }
@@ -85,6 +103,9 @@ impl App {
             self.host_project(project);
         }
         self.hosting.remove(&project);
+        if let Some(copying) = self.copying.remove(&project) {
+            return self.copied(project, copying, result);
+        }
         match result {
             // Whoever works in a thread by now stays there.
             Ok(()) if self.open.is_none() => self.choose_project(Some(project)),
@@ -92,6 +113,24 @@ impl App {
             Err(problem) if problem.reason == Some(Reason::Stopped) => {}
             Err(problem) => self.problem = Some(problem),
         }
+    }
+
+    /// Says how it ended, unless the user sees that anyway.
+    fn copied(&mut self, project: ProjectId, copying: Copying, result: Result<(), Failure>) {
+        let texts = self.texts(self.language.as_deref());
+        let ended = match result {
+            // Whoever works in a thread by now stays there.
+            Ok(()) if self.open.is_none() => return self.choose_project(Some(project)),
+            Ok(()) => Ended::There(project),
+            Err(problem) if problem.reason == Some(Reason::Stopped) => Ended::Stopped,
+            // The copy itself may well go on without this window.
+            Err(problem) if problem == Failure::from(ClientError::Disconnected) => {
+                self.problem = Some(problem);
+                return;
+            }
+            Err(problem) => Ended::Failed(said(&problem, texts)),
+        };
+        self.say_of_copy(copying, ended);
     }
 
     /// Asks how far they are, as long as there are any.

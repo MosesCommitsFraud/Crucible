@@ -17,6 +17,8 @@ use crate::overview;
 const SEARCH: &str = "choice-search";
 /// More rows than this nobody looks through. The search finds the rest.
 const MOST: usize = 100;
+/// A line with two lines of words.
+const TALL: f32 = 52.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Of {
@@ -50,6 +52,8 @@ enum Choice {
     AddProject,
     Branch(String),
     NewBranch(String),
+    /// The pull request that is searched for by its number, its address or a command.
+    Pull(String),
     Language(String),
 }
 
@@ -63,6 +67,14 @@ impl App {
         }
         tx.focus_when_shown(SEARCH, false);
         tx.scroll_into_view(line_key(line));
+    }
+
+    /// What is searched for in the open list.
+    #[cfg(debug_assertions)]
+    pub fn search_choices(&mut self, words: &str) {
+        if let Some(shown) = &mut self.choosing {
+            shown.search = TextEdit::new(words);
+        }
     }
 
     pub fn toggle_choice(&mut self, of: Of, tx: &mut Tx) {
@@ -89,7 +101,9 @@ impl App {
                 // A worktree gets a branch of its own anyway.
                 let new = (!search.is_empty() && !named && !self.starts_apart()).then(|| new_name(search));
                 let new = new.filter(|it| !it.is_empty()).map(Choice::NewBranch);
-                new.into_iter().chain(known.cloned().map(Choice::Branch)).collect()
+                let pull = self.named_pull(search).map(|it| Choice::Pull(it.said));
+                let known = known.cloned().map(Choice::Branch);
+                pull.into_iter().chain(new).chain(known).collect()
             }
             Of::Language(at) => self
                 .languages(at, search, self.settings.texts(self.language.as_deref()))
@@ -111,6 +125,7 @@ impl App {
             }
             Choice::Branch(branch) => self.switch_branch(branch, false),
             Choice::NewBranch(branch) => self.switch_branch(branch, true),
+            Choice::Pull(named) => self.start_checkout(&named, tx),
             Choice::Language(language) => {
                 if let Some(Of::Language(at)) = of {
                     self.choose_language(at, &language);
@@ -188,7 +203,7 @@ fn is_chosen(app: &App, choice: &Choice) -> bool {
         Choice::Language(it) => {
             matches!(&app.choosing, Some(Choosing { of: Of::Language(at), .. }) if app.language_of(*at) == *it)
         }
-        Choice::AddProject | Choice::NewBranch(_) => false,
+        Choice::AddProject | Choice::NewBranch(_) | Choice::Pull(_) => false,
     }
 }
 
@@ -388,6 +403,10 @@ fn line(app: &App, at: usize, choice: &Choice, pointed: bool, look: &Look) -> El
         }
         Choice::Branch(name) => (None, name.clone()),
         Choice::NewBranch(name) => (None, texts.new_ref.replace("{}", name)),
+        Choice::Pull(_) => (
+            Some(crate::checkout::sign(app, app.project(), 14.0, t.muted_foreground)),
+            texts.checkout_pull.to_owned(),
+        ),
         Choice::Language(language) => {
             let sign = language_icon(if language.is_empty() { "txt" } else { language });
             let sign = icon(&sign.icon, 14.0).color(sign.color(look.theme.dark)).a11y_hidden();
@@ -402,7 +421,7 @@ fn line(app: &App, at: usize, choice: &Choice, pointed: bool, look: &Look) -> El
     let line = row()
         .key(line_key(at))
         .w_full()
-        .h(size::STEP)
+        .h(if matches!(choice, Choice::Pull(_)) { TALL } else { size::STEP })
         .px(8.0)
         .gap(8.0)
         .center_y()
@@ -414,7 +433,14 @@ fn line(app: &App, at: usize, choice: &Choice, pointed: bool, look: &Look) -> El
         .a11y_selected(chosen)
         .keeps_focus()
         .children(sign)
-        .child(text(name).key("name").font(font::UI).color(t.foreground).truncate().shrink())
+        .child(match choice {
+            Choice::Pull(named) => {
+                let named = text(named.clone()).key("named").font(font::SMALL).color(t.muted_foreground);
+                let name = text(name).key("name").font(font::UI_MEDIUM).color(t.foreground);
+                col().min_w(0.0).shrink().child(name.truncate()).child(named.truncate())
+            }
+            _ => text(name).key("name").font(font::UI).color(t.foreground).truncate().shrink(),
+        })
         .child(spacer())
         .children(note.map(|it| {
             let small = TextStyle::new(10.0, 400.0).lh(14.0);

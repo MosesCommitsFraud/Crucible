@@ -94,6 +94,13 @@ fn one(app: &App, number: u64) -> (ProjectId, Pull) {
     (*project.expect("it has a project"), pull)
 }
 
+/// What the forge says to a dialog that asks about one of the pull requests.
+pub fn tell(app: &mut App, number: u64) {
+    let (project, pull) = one(app, number);
+    let detail = PullDetail { pull: Some(Box::new(pull)), ..PullDetail::default() };
+    app.hear(News::PullDetail(project, number, Ok(detail)));
+}
+
 /// What the forge says to all that was asked, each project with its own.
 pub fn answer(app: &mut App, all: &[Pull]) {
     for (project, asked) in app.asked_pulls() {

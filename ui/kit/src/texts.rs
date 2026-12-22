@@ -3433,6 +3433,10 @@ texts! {
     signed_out: "Nicht authentifiziert", "Not authenticated";
     is_signed_in: "Angemeldet.", "Signed in.";
     change_login: "Konto wechseln", "Change account";
+    device_detail: "Gerät, das diesen Anbieter ausführt.", "Device that runs this provider.";
+    program_detail: "{} installieren und verwalten.", "Install and manage {}.";
+    program_there: "Installiert.", "Installed.";
+    program_not_there: "Nicht installiert.", "Not installed.";
     set_up_login: "Einrichtung", "Setup";
     email_hidden: "Ausgeblendete E-Mail des Kontos", "Hidden account email";
     show_email: "Klicken, um die E-Mail anzuzeigen", "Click to reveal email";

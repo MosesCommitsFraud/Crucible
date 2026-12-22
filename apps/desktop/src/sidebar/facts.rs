@@ -1,6 +1,6 @@
 //! What there is to show about a thread in its row.
 
-use crucible_proto::{Checks, Project, PullState, Terminal, TerminalPlace, Thread, Time};
+use crucible_proto::{Account, Checks, Project, PullState, Terminal, TerminalPlace, Thread, Time};
 use rune::Icon;
 
 use super::layout::Part;
@@ -29,7 +29,7 @@ pub struct Facts<'a> {
     pub helpers: usize,
     pub pull: Option<(u64, PullState, Checks)>,
     /// Whose agent works in it.
-    pub provider: Option<&'a str>,
+    pub account: Option<&'a Account>,
     pub now: Time,
 }
 
@@ -53,7 +53,7 @@ impl<'a> Facts<'a> {
             terminals: app.terminals.iter().any(here),
             helpers: app.tasks.iter().filter(helps).count(),
             pull: app.list.pulls.get(&id).map(|it| (it.number, it.state, it.checks)),
-            provider: app.account_of(thread).map(|it| it.provider.as_str()),
+            account: app.account_of(thread),
             now: app.now,
         }
     }
@@ -65,7 +65,7 @@ impl<'a> Facts<'a> {
             Part::Step => self.step.is_some(),
             Part::Terminals => self.terminals,
             Part::PullRequest => self.pull.is_some(),
-            Part::Agent => self.provider.is_some(),
+            Part::Agent => self.account.is_some(),
             Part::Subagents => self.helpers > 0,
             Part::Title | Part::ProjectIcon | Part::Environment | Part::Time | Part::Spacer => true,
         }

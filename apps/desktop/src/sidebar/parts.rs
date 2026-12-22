@@ -118,7 +118,8 @@ impl Row<'_> {
             Part::Terminals => facts.terminals.then(|| terminals(look)),
             Part::PullRequest => pull(facts, look),
             Part::Agent => {
-                facts.provider.map(|it| emblem::agent_in(it, look.theme.t.secondary_label, 14.0).opacity(0.6))
+                let ink = look.theme.t.secondary_label;
+                facts.account.map(|it| emblem::thread_sign(self.app, it, ink, look, 14.0))
             }
             Part::Subagents => helpers(facts, look),
             Part::Time => Some(state::slot(facts, 14.0, true, look).shrink()),

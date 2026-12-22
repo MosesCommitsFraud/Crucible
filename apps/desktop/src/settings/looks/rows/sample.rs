@@ -223,7 +223,7 @@ impl Sample {
             terminals: false,
             helpers: self.helpers,
             pull: self.pull.map(|(number, state)| (number, state, Checks::default())),
-            provider: Some(app.accounts.first().map_or("codex", |it| &it.provider)),
+            account: app.accounts.first(),
             now: app.now,
         }
     }

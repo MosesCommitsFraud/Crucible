@@ -1548,6 +1548,13 @@ const OWN: &[Scene] = &[
         codex_limits(app);
         show_usage(app, Topic::Limits);
     }),
+    ("limits-colors", |app| {
+        overview(app);
+        spent(app);
+        codex_limits(app);
+        harbor::colored(app);
+        show_usage(app, Topic::Limits);
+    }),
     ("used-up", |app| {
         conversation(app, TurnState::Finished);
         spent(app);

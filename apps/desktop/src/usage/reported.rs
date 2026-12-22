@@ -1,8 +1,10 @@
 //! The limits of every subscription, as far as the agents' own programs said them. Nothing is guessed or fetched.
 
 use crucible_proto::{Limit, Time};
+use rune::Color;
 
 use super::Computer;
+use crate::agents::coloring::color;
 use crate::app::App;
 
 /// How often accounts that tell their limits only when asked are asked again.
@@ -15,6 +17,8 @@ pub struct Reported<'a> {
     pub account: &'a str,
     pub name: &'a str,
     pub provider: &'a str,
+    /// What the user gave the account to tell it from others.
+    pub color: Option<Color>,
     pub limits: Vec<Limit>,
 }
 
@@ -70,7 +74,8 @@ impl App {
             let asked = found.into_iter().flat_map(|it| &it.limits);
             let more = asked.filter(|it| limits.iter().all(|known: &Limit| known.window != it.window));
             let limits = limits.iter().chain(more).cloned().collect();
-            Reported { home, account, name, provider: found.map_or("", |it| it.provider.as_str()), limits }
+            let (provider, color) = (found.map_or("", |it| it.provider.as_str()), found.and_then(color));
+            Reported { home, account, name, provider, color, limits }
         };
         last.into_iter().map(of).collect()
     }

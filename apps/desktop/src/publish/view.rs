@@ -12,6 +12,7 @@ use rune_kit::{SegmentedControl, TextInput};
 use super::{NAME, Publishing, REMOTE, Step};
 use crate::app::App;
 use crate::sheet::Sheet;
+use crate::steps;
 
 const WIDTH: f32 = 576.0;
 /// Two cards side by side, between the edges of the dialog.
@@ -19,7 +20,6 @@ const CARD: f32 = (WIDTH - 2.0 * 25.0 - GAP) / 2.0;
 const GAP: f32 = 12.0;
 const MONO: TextStyle = TextStyle::new(14.0, 400.0).mono().lh(20.0);
 const MONO_SMALL: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
-const NUMBER: TextStyle = TextStyle::new(14.0, 500.0).lh(20.0);
 
 fn sign(kind: HostKind, side: f32, ink: Color) -> El {
     match kind {
@@ -85,73 +85,21 @@ pub fn dialog(publishing: &Publishing, look: &Look, layer: &mut Vec<El>) {
 
 /// Which steps there are, and which of them is on.
 fn steps(publishing: &Publishing, look: &Look) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let t = &theme.t;
-    let ring = if theme.dark { Color::WHITE.alpha(0.05) } else { Color::BLACK.alpha(0.05) };
-    let all = [
-        (Step::Host, texts.publish_provider, publishing.chosen.map(|it| it.name().to_owned())),
-        (Step::Repository, texts.publish_name, publishing.done.as_ref().map(|it| it.name.clone())),
-        (Step::Summary, texts.publish_summary, None),
+    const ALL: [Step; 3] = [Step::Host, Step::Repository, Step::Summary];
+    let texts = look.texts;
+    let names = [
+        (texts.publish_provider, publishing.chosen.map(|it| it.name().to_owned())),
+        (texts.publish_name, publishing.done.as_ref().map(|it| it.name.clone())),
+        (texts.publish_summary, None),
     ];
-    let step = |(at, (step, named, chosen)): (usize, (Step, &str, Option<String>))| {
-        let (now, past) = (step == publishing.step, step < publishing.step);
-        let number = row().size(20.0, 20.0).center().radius(10.0);
-        let number = if past {
-            let check = icon(&icons::CHECK, 16.0).color(t.primary_foreground);
-            number.fill(t.primary).border(1.0, t.primary).child(check)
-        } else {
-            let (fill, edge, ink) = if now {
-                (t.primary.alpha(0.1), t.primary.alpha(0.3), t.primary)
-            } else if theme.dark {
-                (Color::WHITE.alpha(0.05), Color::WHITE.alpha(0.1), t.muted_foreground)
-            } else {
-                (t.card, Color::BLACK.alpha(0.1), t.muted_foreground)
-            };
-            number.fill(fill).border(1.0, edge).child(text((at + 1).to_string()).font(NUMBER).color(ink))
-        };
-        let chosen = chosen.filter(|_| past);
-        let said = chosen.as_ref().map_or_else(|| named.to_owned(), |it| format!("{named}: {it}"));
-        let ink = if now { t.foreground } else { t.muted_foreground };
-        let label = texts.step_of.replacen("{}", named, 1).replacen("{}", &(at + 1).to_string(), 1);
-        let label = chosen.iter().fold(label, |label, it| format!("{label}, {it}"));
-        let face = row()
-            .key(format!("step-{at}"))
-            .w(0.0)
-            .grow(1.0)
-            .min_w(0.0)
-            .px(10.0)
-            .py(8.0)
-            .gap(8.0)
-            .center_y()
-            .radius(size::CONTROL_RADIUS)
-            .label(label)
-            .child(number.a11y_hidden())
-            .child(text(said).font(font::UI_MEDIUM).color(ink).truncate().min_w(0.0).shrink().a11y_hidden());
-        let face = if now { face.fill(t.card).border(1.0, ring) } else { face };
-        // Once it is done, nothing is left to change.
-        if past && publishing.done.is_none() && publishing.since.is_none() {
-            face.role("button").cursor(Cursor::Pointer).focusable(true).hover_fill(t.card).on_press(
-                move |app: &mut App| {
-                    if let Some(publishing) = app.publishing() {
-                        publishing.step = step;
-                    }
-                },
-            )
-        } else {
-            face.role("listitem")
+    // Once it is done, nothing is left to change.
+    let back = publishing.done.is_none() && publishing.since.is_none();
+    let back = back.then_some(|app: &mut App, at: usize| {
+        if let Some(publishing) = app.publishing() {
+            publishing.step = ALL[at];
         }
-    };
-    row()
-        .key("steps")
-        .w_full()
-        .padding(4.0)
-        .gap(4.0)
-        .radius(size::CARD_RADIUS)
-        .fill(if theme.dark { Color::WHITE.alpha(0.04) } else { t.background })
-        .border(1.0, ring)
-        .role("list")
-        .label(texts.publish_steps)
-        .children(all.into_iter().enumerate().map(step))
+    });
+    steps::steps(&names, publishing.step as usize, back.map(|it| it as fn(&mut App, usize)), look)
 }
 
 fn label(said: &str, look: &Look) -> El {

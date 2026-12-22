@@ -34,7 +34,7 @@ pub fn rail(app: &App, picker: &Picker, look: &Look) -> El {
         }
     };
     let star = icon(&icons::STAR_FILLED, 20.0).color(t.foreground).a11y_hidden();
-    let all = accounts_for(app, picker.wish);
+    let all: Vec<_> = accounts_for(app, picker.wish).collect();
     let accounts = all.iter().filter(|it| it.expected()).map(|it| {
         let ready = can_work(app, picker.wish, it);
         let label = match (&it.problem, app.thread().filter(|_| picker.wish == Wish::Message)) {

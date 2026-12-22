@@ -21,6 +21,44 @@ pub const SCENES: &[Scene] = &[
         two(app);
         states(app);
     }),
+    ("generators-none", |app| {
+        two(app);
+        app.hear(News::Writing(writes()));
+    }),
+    ("generators", generators),
+    ("generator-new", |app| {
+        generators(app);
+        app.generators.form = Some(crate::generators::Form::new());
+    }),
+    ("generator-refused", |app| {
+        generators(app);
+        let mut form = crate::generators::Form::new();
+        form.known = crucible_proto::KNOWN_GENERATORS.len();
+        form.url = TextEdit::new("http://localhost:8080/v1");
+        let said = "could not reach localhost:8080. Check the address and your connection";
+        form.refuse(Failure::new(crucible_proto::FailureKind::Conflict, said));
+        app.generators.form = Some(form);
+    }),
+    ("generator-edit", |app| {
+        generators(app);
+        app.edit_generator("openrouter");
+    }),
+    ("generator-use", |app| {
+        generators(app);
+        let Some(now) = &mut app.writing else { return };
+        now.writing.writer = Some(crucible_proto::Chosen {
+            account: "ollama".into(),
+            model: "qwen3:8b".into(),
+            effort: None,
+            extras: Default::default(),
+        });
+        app.edit_generator("ollama");
+        app.generators.form.as_mut().expect("it was just opened").kept = true;
+    }),
+    ("generator-models", |app| {
+        generators(app);
+        app.list_generator("openrouter");
+    }),
     ("providers-variables", |app| {
         two(app);
         let variable =
@@ -133,6 +171,39 @@ fn two(app: &mut App) {
     app.spending.here.elsewhere = Some(Elsewhere { records: records.collect(), ..Elsewhere::default() });
     app.hear(News::Upkeep(Upkeep::default(), Some(NOW - 3 * MINUTE)));
     app.hear(News::ModelClasses(Vec::new()));
+}
+
+/// Three services that only write, one of them off.
+fn generators(app: &mut App) {
+    use crucible_proto::{Generator, GeneratorKind, Model};
+    two(app);
+    let of = |id: &str, kind, name: &str, url: &str, models: &[(&str, &str)]| Generator {
+        id: id.into(),
+        kind,
+        name: name.into(),
+        url: url.into(),
+        has_key: true,
+        models: models.iter().map(|it| Model::new(it.0, it.1)).collect(),
+        ..Generator::default()
+    };
+    let routed = [
+        ("anthropic/claude-haiku-5.5", "Anthropic: Claude Haiku 5.5"),
+        ("deepseek/deepseek-v4", "DeepSeek: DeepSeek V4"),
+        ("google/gemini-4-flash", "Google: Gemini 4 Flash"),
+        ("google/gemma-4-27b", "Google: Gemma 4 27B"),
+        ("meta-llama/llama-5-scout", "Meta: Llama 5 Scout"),
+        ("mistralai/mistral-small-5", "Mistral: Mistral Small 5"),
+        ("moonshotai/kimi-k3", "MoonshotAI: Kimi K3"),
+        ("openai/gpt-6-luna", "OpenAI: GPT-6 Luna"),
+        ("qwen/qwen4-32b", "Qwen: Qwen4 32B"),
+        ("z-ai/glm-6-air", "Z.AI: GLM 6 Air"),
+    ];
+    let local = [("gemma4:4b", "gemma4:4b"), ("qwen3:8b", "qwen3:8b")];
+    let router = of("openrouter", GeneratorKind::OpenAi, "", "https://openrouter.ai/api/v1", &routed);
+    let local = of("ollama", GeneratorKind::OpenAi, "Studio", "http://studio.local:11434/v1", &local);
+    let claude = of("anthropic", GeneratorKind::Anthropic, "", "https://api.anthropic.com/v1", &[]);
+    let generators = vec![router, local, Generator { off: true, ..claude }];
+    app.hear(News::Writing(crucible_proto::WritingNow { generators, ..writes() }));
 }
 
 /// One of each: outdated, signed out, off, in trouble, and one that is not there.

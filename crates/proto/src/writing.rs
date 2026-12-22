@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::defaults::Chosen;
+use crate::generators::Generator;
 
 /// What commits and pull requests follow.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +82,9 @@ pub struct WritingNow {
     /// The same for commits, pull requests and branches.
     #[serde(default)]
     pub forge_writer: Option<Chosen>,
+    /// The services that can write beside the accounts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub generators: Vec<Generator>,
 }
 
 #[cfg(test)]

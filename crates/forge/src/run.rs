@@ -23,7 +23,16 @@ pub enum Trouble {
     Failed(String),
 }
 
-pub async fn run(mut command: Command, folder: &Path, input: &str) -> Result<Said, Trouble> {
+pub async fn run(command: Command, folder: &Path, input: &str) -> Result<Said, Trouble> {
+    run_for(command, folder, input, PATIENCE).await
+}
+
+pub async fn run_for(
+    mut command: Command,
+    folder: &Path,
+    input: &str,
+    patience: Duration,
+) -> Result<Said, Trouble> {
     command
         .current_dir(folder)
         .stdin(Stdio::piped())
@@ -47,7 +56,7 @@ pub async fn run(mut command: Command, folder: &Path, input: &str) -> Result<Sai
         }
         child.wait_with_output().await
     };
-    let output = tokio::time::timeout(PATIENCE, answer)
+    let output = tokio::time::timeout(patience, answer)
         .await
         .map_err(|_| Trouble::Failed(format!("{name} did not answer")))?
         .map_err(failed)?;

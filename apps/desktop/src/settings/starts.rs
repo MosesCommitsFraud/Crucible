@@ -133,7 +133,8 @@ fn signs(
 
 /// How a model is called, also one that is gone.
 fn called(app: &App, it: &Chosen) -> String {
-    let account = app.accounts_here().iter().find(|account| account.id == it.account);
+    let all = app.accounts_here().iter().chain(&app.generators.accounts);
+    let account = all.into_iter().find(|account| account.id == it.account);
     let model = account.and_then(|account| account.models.iter().find(|model| model.id == it.model));
     model.map_or_else(|| it.model.clone(), |it| it.name.clone())
 }

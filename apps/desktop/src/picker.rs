@@ -120,7 +120,7 @@ impl App {
     fn shows_more(&self) -> Option<bool> {
         let picker = self.picker.as_ref().filter(|it| !it.searches())?;
         let Place::Account(id) = &picker.place else { return None };
-        let of = accounts_for(self, picker.wish).iter().find(|it| it.id == *id)?;
+        let of = accounts_for(self, picker.wish).find(|it| it.id == *id)?;
         let left_out = |it: &Model| is_hidden(self, of, it) && !is_chosen(self, picker.wish, of, it);
         of.models.iter().any(left_out).then_some(picker.all)
     }
@@ -154,7 +154,6 @@ impl App {
         let mut places = vec![Place::Starred];
         places.extend(
             accounts_for(self, picker.wish)
-                .iter()
                 .filter(|it| can_work(self, picker.wish, it))
                 .map(|it| Place::Account(it.id.clone())),
         );
@@ -445,8 +444,10 @@ pub fn can_work(app: &App, wish: Wish, account: &Account) -> bool {
 }
 
 /// The accounts a model can come from. What is set for new threads is about this computer.
-fn accounts_for(app: &App, wish: Wish) -> &[Account] {
-    if wish == Wish::Message { app.accounts_here() } else { &app.accounts }
+fn accounts_for(app: &App, wish: Wish) -> impl Iterator<Item = &Account> {
+    let accounts = if wish == Wish::Message { app.accounts_here() } else { &app.accounts };
+    let generators: &[Account] = if wish.writes() { &app.generators.accounts } else { &[] };
+    accounts.iter().chain(generators)
 }
 
 /// The model that is marked as chosen. Where nothing was set, it is the one there is without that.
@@ -464,7 +465,7 @@ pub fn picked(app: &App, wish: Wish) -> Option<(&Account, &Model)> {
 
 /// Who runs it and what it is, if both are there.
 pub fn find<'a>(app: &'a App, chosen: &Chosen) -> Option<(&'a Account, &'a Model)> {
-    let account = app.accounts.iter().find(|it| it.id == chosen.account)?;
+    let account = app.accounts.iter().chain(&app.generators.accounts).find(|it| it.id == chosen.account)?;
     Some((account, account.models.iter().find(|it| it.id == chosen.model)?))
 }
 
@@ -478,7 +479,7 @@ fn offered<'a>(app: &'a App, wish: Wish, search: &str) -> Vec<(&'a Account, &'a 
 /// All of them, also those the user left out.
 fn found<'a>(app: &'a App, wish: Wish, search: &str) -> Vec<(&'a Account, &'a Model)> {
     let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
-    let accounts = accounts_for(app, wish).iter().filter(|it| can_work(app, wish, it));
+    let accounts = accounts_for(app, wish).filter(|it| can_work(app, wish, it));
     let models = accounts.flat_map(|account| ordered(account).into_iter().map(move |model| (account, model)));
     models
         .filter(|(account, model)| {

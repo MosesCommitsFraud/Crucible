@@ -1,10 +1,11 @@
 //! Asks a server that has no program of its own to ask it, with `curl`, which every system has.
 
 use std::path::Path;
+use std::time::Duration;
 
 use tokio::process::Command;
 
-use crate::run::{Said, Trouble, run};
+use crate::run::{Said, Trouble, run_for};
 
 pub struct Asked<'a> {
     pub method: &'a str,
@@ -24,12 +25,20 @@ pub struct Answer {
 /// A renamed project leads to its new place. More than this is a circle.
 const HOPS: usize = 3;
 
+/// It may be slow, but not this slow.
+const PATIENCE: Duration = Duration::from_secs(20);
+
 /// Follows only what stays on the same server, since the sign-in goes along.
 pub async fn send(asked: Asked<'_>) -> Result<Answer, Trouble> {
+    send_for(asked, PATIENCE).await
+}
+
+/// The same for a server that needs its time.
+pub async fn send_for(asked: Asked<'_>, patience: Duration) -> Result<Answer, Trouble> {
     let mut url = asked.url.to_owned();
     let mut hops = 0;
     loop {
-        let answer = once(&asked, &url).await?;
+        let answer = once(&asked, &url, patience).await?;
         match &answer.leads {
             Some(next) if origin(next) == origin(&url) && hops < HOPS => {
                 (url, hops) = (next.clone(), hops + 1)
@@ -39,16 +48,19 @@ pub async fn send(asked: Asked<'_>) -> Result<Answer, Trouble> {
     }
 }
 
-async fn once(asked: &Asked<'_>, url: &str) -> Result<Answer, Trouble> {
+async fn once(asked: &Asked<'_>, url: &str, patience: Duration) -> Result<Answer, Trouble> {
     let mut command = Command::new("curl");
     // What is asked comes in on the side, since every program can read the arguments.
     command.args(["--disable", "--config", "-"]);
-    let said = run(command, Path::new("."), &config(asked, url)).await?;
+    let config = config(asked, url, patience);
+    // It says itself that it took too long, if it can.
+    let said = run_for(command, Path::new("."), &config, patience + Duration::from_secs(1)).await?;
     read(said)
 }
 
-fn config(asked: &Asked, url: &str) -> String {
-    let mut config = String::from("silent\nshow-error\nproto = \"=http,https\"\nmax-time = 20\n");
+fn config(asked: &Asked, url: &str, patience: Duration) -> String {
+    let mut config = String::from("silent\nshow-error\nproto = \"=http,https\"\n");
+    config.push_str(&format!("max-time = {}\n", patience.as_secs()));
     let mut set = |name: &str, value: &str| config.push_str(&format!("{name} = \"{}\"\n", quoted(value)));
     set("url", url);
     set("request", asked.method);

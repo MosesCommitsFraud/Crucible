@@ -261,8 +261,12 @@ fn written(signs: String, color: Color, side: f32) -> El {
 fn logo(provider: &str) -> (&'static Icon, Option<Color>) {
     match provider {
         "antigravity" => (&icons::ANTIGRAVITY, Some(Color::srgb(ANTIGRAVITY))),
+        "anthropic" => (&icons::ANTHROPIC, None),
         "claude" => (&icons::CLAUDE, Some(Color::srgb(CLAUDE))),
-        "codex" => (&icons::OPENAI, None),
+        "codex" | "openai" => (&icons::OPENAI, None),
+        "ollama" => (&icons::OLLAMA, None),
+        "openrouter" => (&icons::OPENROUTER, None),
+        crucible_proto::OTHER_GENERATOR => (&icons::SERVER, None),
         "fx" => (&icons::FX, None),
         "grok" => (&icons::GROK, None),
         "kiro" => (&icons::KIRO, Some(Color::srgb(KIRO))),
@@ -295,7 +299,8 @@ pub fn agent_grey(provider: &str, ink: Color, side: f32) -> El {
 /// The logo of an account, with two letters of its name where another one has the same logo or it has a color of
 /// its own. It stands on `ground`.
 pub fn account_sign(app: &App, account: &Account, ground: Color, look: &Look, side: f32) -> El {
-    let same = app.accounts_here().iter().filter(|it| it.provider == account.provider && it.expected());
+    let all = app.accounts_here().iter().chain(&app.generators.accounts);
+    let same = all.filter(|it| it.provider == account.provider && it.expected());
     let logo = agent(&account.provider, look, side);
     if same.count() < 2 && color(account).is_none() {
         logo

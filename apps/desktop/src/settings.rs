@@ -27,6 +27,7 @@ mod compact;
 mod diffs;
 mod forges;
 mod general;
+mod generators;
 mod laters;
 mod lines;
 mod looks;

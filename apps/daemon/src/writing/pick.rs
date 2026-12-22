@@ -1,6 +1,6 @@
 //! Which model writes, if the user left that open or their choice cannot work now.
 
-use crucible_proto::{Account, Chosen, ClassModel, Extras, ModelClass};
+use crucible_proto::{Account, Chosen, ClassModel, Extras, KNOWN_GENERATORS, ModelClass, OTHER_GENERATOR};
 
 /// The agents in the order they are asked.
 const AGENTS: [&str; 3] = ["codex", "claude", "opencode"];
@@ -12,6 +12,11 @@ const EFFORT: &str = "low";
 fn ready(account: &Account) -> bool {
     let left = !account.limits.iter().any(|it| it.reached);
     account.capabilities.writes && !account.missing && !account.off() && account.problem.is_none() && left
+}
+
+fn is_generator(account: &Account) -> bool {
+    let known = KNOWN_GENERATORS.iter().map(|it| it.0).chain(["ollama", OTHER_GENERATOR]);
+    known.into_iter().any(|it| it == account.provider)
 }
 
 /// The one the user chose, or else the first cheap one. None rather than one that is not cheap: that is up to the
@@ -26,7 +31,9 @@ pub fn pick(accounts: &[Account], classes: &[ClassModel], chosen: Option<&Chosen
         let effort = effort.filter(|it| model.is_none_or(|model| model.efforts_in(account).contains(it)));
         return Some(Chosen { effort, ..chosen.clone() });
     }
-    let mut ready: Vec<&Account> = accounts.iter().filter(|it| ready(it)).collect();
+    // A service that only writes costs money of its own, so the user has to choose it.
+    let runs = |it: &&Account| ready(it) && !is_generator(it);
+    let mut ready: Vec<&Account> = accounts.iter().filter(runs).collect();
     let rank = |it: &Account| AGENTS.iter().position(|agent| *agent == it.provider).unwrap_or(AGENTS.len());
     ready.sort_by_key(|it| (rank(it), it.own));
     ready.into_iter().find_map(|account| {

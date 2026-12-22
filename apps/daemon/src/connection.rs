@@ -693,6 +693,34 @@ async fn read(
             Call::ModelClasses => engine.model_classes(None).await,
             Call::Writing => engine.writing(None).await,
             Call::SetWriting { writing } => engine.writing(Some(writing)).await,
+            // These ask the service first.
+            Call::KeepGenerator { generator } => {
+                let engine = engine.clone();
+                let look = async move { engine.keep_generator(generator).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::LookAtGenerator { generator: id } => {
+                let engine = engine.clone();
+                looking.spawn(answer(
+                    message.id,
+                    &outgoing,
+                    async move { engine.look_at_generator(&id).await },
+                ));
+                continue;
+            }
+            Call::TryGenerator { generator: id, model } => {
+                let engine = engine.clone();
+                let look = async move { engine.try_generator(&id, &model).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::SwitchGenerator { generator: id, on } => {
+                engine.change_generators(crate::generators::Change::Switch(id, on)).await
+            }
+            Call::RemoveGenerator { generator: id } => {
+                engine.change_generators(crate::generators::Change::Forget(id)).await
+            }
             Call::WriteTitle { thread } => {
                 let engine = engine.clone();
                 looking.spawn(answer(message.id, &outgoing, async move { engine.write_title(thread).await }));

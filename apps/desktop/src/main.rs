@@ -120,6 +120,7 @@ mod views;
 mod vms;
 mod watch;
 mod way;
+mod work_on;
 mod workspace;
 mod worktree;
 mod writing;

@@ -2834,3 +2834,30 @@ async fn an_agent_turns_a_machine_off_only_if_the_user_agrees() {
     app.turn(TurnState::Running).await;
     daemon.stop().await;
 }
+
+#[tokio::test]
+async fn an_agent_hears_with_each_message_where_to_work() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let mut machine = unreachable_machine();
+    machine.agents.run = true;
+    soon(app.client.call(Call::SaveMachine { machine: Box::new(machine) })).await.unwrap();
+    let thread = app.thread;
+    let on = Some(crucible_proto::WorkOn { machine: "atlas".into(), vm: None });
+    for (on, told) in [
+        (None, None),
+        (on.clone(), Some("done on the machine Atlas")),
+        (None, Some("on this computer again")),
+    ] {
+        soon(app.client.run(Command::WorkOn { thread, on })).await.unwrap();
+        app.send("say where").await;
+        app.turn(TurnState::Finished).await;
+        let items = app.conversation().await.items;
+        let last = items.iter().rev().find(|it| matches!(it.kind, ItemKind::Text { .. })).unwrap();
+        let heard = format!("{:?}", last.kind);
+        assert_eq!(heard.contains("Note from the app"), told.is_some(), "{heard}");
+        assert!(told.is_none_or(|it| heard.contains(it)), "{heard}");
+    }
+    daemon.stop().await;
+}

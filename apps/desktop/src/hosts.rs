@@ -14,17 +14,23 @@ use crate::handing::Home;
 use crate::others::Reach;
 use crate::settings::Page;
 
+mod aside;
 mod draft;
 mod editor;
 mod overview;
 mod page;
 mod used;
 
+pub use aside::{changing, popover};
 pub use draft::{At, Draft, Field, Inside, ScreenAt, Tested, VmDraft, VmField};
 pub use page::{dialogs, page};
 
 /// How often the daemon is asked while its machines are on show. It says at once what it knows.
 const WATCHED: Time = 2_000;
+/// The same while something starts or stops there, which the sidebar says.
+const CHANGING: Time = 3_000;
+/// The same while nothing is on show but whether any is on.
+const KNOWN: Time = 30_000;
 
 /// What a call to the daemon was for.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +55,8 @@ pub struct Hosts {
     /// The machine that is to be forgotten, before the user says yes.
     pub removing: Option<(Home, String)>,
     menus: HashMap<String, MenuState>,
+    /// Whether they are on show above the sidebar's button.
+    pub shown: bool,
     asked: Option<Time>,
 }
 
@@ -101,23 +109,39 @@ impl App {
     /// Asks this computer and every other that answers for the machines it looks after.
     pub fn ask_hosts(&mut self) {
         self.hosts.asked = Some((self.clock)());
-        let Some(link) = &self.link else { return };
-        let watched = self.page == Some(Page::Machines);
         let others = self.others.all.iter().filter(|it| it.reach == Reach::Connected);
         for home in std::iter::once(None).chain(others.map(|it| Some(&*it.address))) {
+            self.ask_hosts_of(home);
+        }
+    }
+
+    pub fn ask_hosts_of(&self, home: Option<&str>) {
+        let watched = self.hosts_on_show();
+        if let Some(link) = &self.link {
             link.hosts(home, Call::Machines { watched }, Asked::Look);
         }
     }
 
-    /// Asks again and again while the page is open.
+    fn hosts_on_show(&self) -> bool {
+        self.page == Some(Page::Machines) || self.hosts.shown
+    }
+
+    /// Asks again and again while there are any, and more often while they are on show.
     pub fn watch_hosts(&mut self, now: Time, tx: &mut Tx) {
-        if self.page != Some(Page::Machines) {
+        let mut known = self.hosts.known.values().flatten().peekable();
+        let pace = if self.hosts_on_show() {
+            WATCHED
+        } else if known.peek().is_none() {
             return;
-        }
-        if self.hosts.asked.is_none_or(|it| now.saturating_sub(it) >= WATCHED) {
+        } else if known.any(|it| it.doing.is_some() || !it.vms_doing.is_empty()) {
+            CHANGING
+        } else {
+            KNOWN
+        };
+        if self.hosts.asked.is_none_or(|it| now.saturating_sub(it) >= pace) {
             self.ask_hosts();
         }
-        let next = (self.hosts.asked.unwrap_or(now) + WATCHED).saturating_sub(now).max(1);
+        let next = (self.hosts.asked.unwrap_or(now) + pace).saturating_sub(now).max(1);
         tx.wake_after(Duration::from_millis(next));
     }
 

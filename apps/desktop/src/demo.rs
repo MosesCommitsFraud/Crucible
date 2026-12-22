@@ -3029,6 +3029,8 @@ fn thread(project: ProjectId, title: &str) -> Thread {
         settled: None,
         restored: false,
         moved: false,
+        work_on: None,
+        was_away: false,
         kept: Vec::new(),
         background: Vec::new(),
         unread: false,

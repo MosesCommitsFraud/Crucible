@@ -2,11 +2,13 @@
 //! runs and tells everything there is to know.
 
 use crucible_proto::machine::*;
+use crucible_proto::{Terms, TurnState, WorkOn};
 use rune::TextEdit;
 
 use super::{NOW, Scene};
 use crate::app::App;
 use crate::hosts::{Asked, At, Draft, Field, Inside, ScreenAt, Tested, VmDraft, VmField};
+use crate::others::Reach;
 use crate::settings::Page;
 
 const GB: u64 = 1024 * 1024 * 1024;
@@ -22,6 +24,38 @@ pub const SCENES: &[Scene] = &[
     ("hosts-ends", |app| {
         show(app, vec![asleep(), awake()]);
         app.hosts.asking = Some((None, "atlas".into(), MachineAct::ShutDown));
+    }),
+    ("hosts-aside", |app| {
+        show(app, vec![asleep(), awake()]);
+        app.page = None;
+        app.hosts.shown = true;
+    }),
+    ("hosts-changing", |app| {
+        let (mut home, mut atlas) = (asleep(), awake());
+        home.doing = Some(Doing::Starting);
+        atlas.vms_doing.insert("win11".into(), Doing::Stopping);
+        show(app, vec![home, atlas]);
+        app.page = None;
+    }),
+    ("work-on", |app| {
+        workable(app);
+        app.new_thread(app.state.projects.keys().next().copied());
+    }),
+    ("work-on-thread", |app| {
+        workable(app);
+        super::conversation(app, TurnState::Running);
+        let thread = app.open.expect("a thread is open");
+        let on = WorkOn { machine: "atlas".into(), vm: Some("builder".into()) };
+        if let Some(it) = app.state.threads.get_mut(&thread) {
+            it.work_on = Some(on);
+        }
+    }),
+    ("rules", |app| {
+        super::brought(app);
+        app.page = Some(Page::Threads);
+        let connected = app.others.all.iter_mut().find(|it| it.reach == Reach::Connected);
+        let there = Terms { resume: true, ..app.state.terms };
+        connected.expect("a computer that is connected").terms = Some(there);
     }),
     ("hosts-new", |app| {
         show(app, Vec::new());
@@ -45,6 +79,15 @@ fn show(app: &mut App, machines: Vec<MachineNow>) {
     super::brought(app);
     app.page = Some(Page::Machines);
     app.hosts_said(None, Asked::Look, Ok(crucible_proto::Reply::Machines { machines }));
+}
+
+/// Agents may run commands on one of two machines, and in one of its guests.
+fn workable(app: &mut App) {
+    let mut atlas = awake();
+    atlas.machine.agents.run = true;
+    atlas.machine.vms[1].guest = Some(Guest::default());
+    show(app, vec![asleep(), atlas]);
+    app.page = None;
 }
 
 fn filled() -> Draft {

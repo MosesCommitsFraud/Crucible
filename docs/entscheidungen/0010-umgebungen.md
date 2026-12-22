@@ -93,6 +93,10 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 - „Darauf arbeiten“ fügt eine laufende VM als eigenen Rechner hinzu, über den Rechner, auf dem sie läuft: `server,anna@192.168.122.5`, wie `ssh -J`. Dort kommt derselbe Daemon hin wie auf jeden Rechner, dann gibt es Git, Checkpoints und Terminals. Den Schlüssel der VM fragt der Rechner davor ab, der Nutzer vergleicht ihn wie sonst. Den Benutzernamen schreibt der Nutzer selbst, nur die VM kennt ihn.
 - Der Bildschirm wird zuerst nur gezeigt. Zeiger und Tasten gehen erst an die VM, wenn der Nutzer „Steuerung übernehmen“ drückt, und das Bild hat dann einen farbigen Rand.
 
+## Regeln eines Rechners
+
+Was ein Daemon von selbst tut (weitermachen nach einem Limit, erledigen, wach bleiben), gilt je Rechner. Die Seite „Threads“ zeigt es für alle verbundenen Rechner oder für einen und ändert nur die Regel, die man anfasst. Womit neue Threads anfangen, bleibt eine Einstellung dieses Rechners und gilt für alle, die sein Fenster benutzt.
+
 ## Maschinen
 
 Eine Maschine ist ein Server, den der Nutzer von einem seiner Rechner aus betreut. Anders als eine Umgebung braucht sie keinen Daemon.
@@ -102,6 +106,7 @@ Eine Maschine ist ein Server, den der Nutzer von einem seiner Rechner aus betreu
 - Geweckt, gestartet und ausgeschaltet wird nur auf einen Klick. Vor dem Herunterfahren, Neustarten und harten Ausschalten fragt das Fenster und nennt die VMs, die mit ausgehen.
 - Agenten sehen von einer Maschine nichts, bis der Nutzer es für diese Maschine erlaubt, einzeln für Sehen, Befehle, Ein- und Ausschalten sowie Maus und Tastatur. Der Daemon prüft das bei jedem Aufruf. Vor jedem Herunterfahren, Neustarten und harten Ausschalten durch einen Agenten fragt er im Thread nach, und ohne Antwort geschieht nichts.
 - Hat der Nutzer im Fenster die Steuerung eines Bildschirms übernommen, werden Eingaben von Agenten dort abgelehnt.
+- „Arbeiten auf“ schickt den Agenten eines Threads auf eine Maschine oder eine ihrer VMs. Der Agent läuft weiter auf dem Rechner des Daemons und bekommt mit jeder Nachricht gesagt, wo er arbeiten soll. Darf er dort nichts ausführen oder gibt es die Maschine nicht mehr, soll er es sagen und nicht hier weitermachen.
 - Passwörter für VNC bleiben beim Daemon, in einer Datei, die nur der Nutzer lesen kann. Das Fenster erfährt nur, dass es eines gibt.
 - Die VMs, die libvirt auf den Rechnern selbst verwaltet, stehen auf derselben Seite darunter.
 

@@ -53,7 +53,7 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .child(scope::tools(app, look, layer))
         .children(menu::limits(app, look))
         .child(list::list(app, look))
-        .child(foot::foot(app, look))
+        .child(foot::foot(app, look, layer))
 }
 
 /// The menus of threads and projects, which also open where the list is not shown.

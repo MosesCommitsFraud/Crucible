@@ -1211,3 +1211,18 @@ fn a_thread_is_deleted_with_all_it_has_but_not_while_it_works() {
     assert_eq!(decision.effects, [Effect::Close { thread }, Effect::Forget { thread, folder }]);
     assert_eq!(world.state, State { terms: world.state.terms, ..State::default() });
 }
+
+#[test]
+fn work_can_go_to_a_machine_and_come_back() {
+    let mut world = World::new();
+    let thread = world.thread;
+    let on = |vm: Option<&str>| Some(WorkOn { machine: "atlas".into(), vm: vm.map(str::to_owned) });
+    world.run(Command::WorkOn { thread, on: on(None) });
+    assert_eq!(world.state.threads[&thread].work_on, on(None));
+    world.run(Command::WorkOn { thread, on: on(Some("builder")) });
+    assert_eq!(world.state.threads[&thread].work_on, on(Some("builder")));
+    world.run(Command::WorkOn { thread, on: None });
+    // No agent was told of it so far.
+    let record = &world.state.threads[&thread];
+    assert!(record.work_on.is_none() && !record.was_away);
+}

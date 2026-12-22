@@ -556,6 +556,7 @@ fn about(command: &Command) -> Option<Thing> {
         | C::Rename { thread, .. }
         | C::Configure { thread, .. }
         | C::SetExtras { thread, .. }
+        | C::WorkOn { thread, .. }
         | C::Pin { thread, .. }
         | C::Watch { thread, .. }
         | C::Told { thread, .. }
@@ -730,6 +731,11 @@ impl Link {
             Some(address) => self.wish_of(address, wish),
             None => self.wish(wish),
         }
+    }
+
+    /// For what is no thing of one computer, which [`Link::run`] tells this one.
+    pub fn run_on(&self, home: Option<&str>, command: Command) {
+        self.wish_at(home, Wish::Run(command));
     }
 
     pub fn run(&self, command: Command) {

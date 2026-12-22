@@ -299,6 +299,8 @@ fn settled(project: &Project, tree: &Path, branch: &str) -> Thread {
         settled: Some(1),
         restored: false,
         moved: false,
+        work_on: None,
+        was_away: false,
         kept: Vec::new(),
         background: Vec::new(),
         unread: false,

@@ -2144,6 +2144,11 @@ texts! {
     chosen_by_itself: "Automatisch", "Automatic";
     applies_for: "Einstellungen gelten für", "Applying settings for";
     scope: "Projekt der Einstellungen", "Project scope";
+    scope_environments: "Umgebungsbereich", "Environment scope";
+    applies_across: "auf", "across";
+    applies_on: "auf", "on";
+    mixed_rules: "Unterschiedlich in den ausgewählten Umgebungen.", "Mixed across selected environments.";
+    set_everywhere: "Gilt für alle Umgebungen. Wähle „Alle Umgebungen“, um es zu ändern.", "Applies to all environments. Select All environments to change it.";
     set_for_all: "Gilt für alle Projekte. Wähle „Alle Projekte“, um es zu ändern.", "Applies to all projects. Select All projects to change it.";
     start_model_here: "Modell für neue Threads in diesem Projekt.", "Model for new threads in this project.";
     start_mode_here: "Berechtigungen für neue Threads in diesem Projekt.", "Permissions for new threads in this project.";
@@ -2745,6 +2750,12 @@ texts! {
     vm_screen_connecting: "Verbinde mit dem Bildschirm …", "Connecting to the screen …";
     vm_screen_gone: "Der Bildschirm ist nicht mehr da", "The screen is gone";
     machines: "Maschinen", "Machines";
+    work_on: "Arbeiten auf", "Work on";
+    work_on_place: "Arbeiten auf: {}", "Work on: {}";
+    work_on_gone: "Entfernte Maschine", "Removed machine";
+    work_on_not_allowed: "Agenten dürfen keine Befehle ausführen", "agents may not run commands";
+    work_on_no_guest: "kein Gastzugriff", "no guest access";
+    host_settings: "Maschineneinstellungen", "Machine settings";
     hosts_none: "Füge einen Server hinzu, den Crucible aufwecken und prüfen kann und auf dem es VMs startet, für dich und, wenn du es erlaubst, für Agenten.", "Add a server Crucible can wake, check and run its VMs on, for you and, if you allow it, for agents.";
     host_add: "Maschine hinzufügen", "Add machine";
     host_edit: "Maschine bearbeiten", "Edit machine";

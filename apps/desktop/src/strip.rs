@@ -8,7 +8,7 @@ use rune::{Cursor, El, Icon, icon, row, spacer, text};
 use crate::app::App;
 use crate::modes::{mode, modes};
 use crate::settings::Page;
-use crate::workspace;
+use crate::{work_on, workspace};
 
 /// The words go before the signs do. `width` is that of the page around it.
 pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
@@ -26,6 +26,11 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
     // What does not fit with its words keeps only its sign, the server first.
     let short = server.as_ref().is_some_and(|it| words(&app.name_of(it)) + folder > rest);
     let tight = if server.is_some() { ICON_ONLY } else { 0.0 } + folder > rest;
+    let place = work_on::chosen(app, look).map(|it| words(&it.0));
+    let named = |it: Option<f32>, short| it.map_or(0.0, |wide| if short { ICON_ONLY } else { wide });
+    // The place of the work comes first to lose its words, as it is seldom changed.
+    let server_wide = named(server.as_ref().map(|it| words(&app.name_of(it))), short);
+    let small = server_wide + if tight { ICON_ONLY } else { folder } + GAP + named(place, false) > rest;
     let server = server.map(|home| {
         let name = app.name_of(&home);
         quiet(app.picture_of(&home), &name, short, look)
@@ -42,7 +47,12 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
         .pt(8.0)
         .gap(GAP)
         .center_y()
-        .child(side("where").children(server).children(workspace::folder(app, look, tight, layer)))
+        .child(
+            side("where")
+                .children(server)
+                .children(workspace::folder(app, look, tight, layer))
+                .children(work_on::button(app, look, small, layer)),
+        )
         .child(spacer())
         .child(
             side("how")

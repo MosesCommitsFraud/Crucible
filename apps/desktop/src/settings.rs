@@ -17,6 +17,7 @@ use crate::sure::Sure;
 use crate::themes::Choice;
 use crate::typefaces::{Slot, Typeface};
 
+mod across;
 mod archive;
 mod browser;
 mod chat;

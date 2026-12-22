@@ -21,6 +21,7 @@ pub mod agents;
 mod des;
 mod doing;
 mod input;
+mod note;
 mod remote;
 mod seen;
 mod sight;

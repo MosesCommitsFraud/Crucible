@@ -494,6 +494,8 @@ impl State {
                     settled: None,
                     restored: false,
                     moved: false,
+                    work_on: None,
+                    was_away: false,
                     kept: Vec::new(),
                     background: Vec::new(),
                     unread: false,
@@ -577,6 +579,11 @@ impl State {
                 it.model = model;
                 it.effort = effort;
                 it.mode = mode;
+            }),
+            Command::WorkOn { thread, on } => self.change(thread, |it| {
+                // An agent that was never told of a machine needs no word that it is here.
+                it.was_away |= it.work_on.is_some() && it.native.is_some();
+                it.work_on = on;
             }),
             Command::SetExtras { thread, extras } => self.change(thread, |it| it.extras = extras),
             Command::KeepFiles { thread, turn, keep } => self.change(thread, |it| {

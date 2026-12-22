@@ -22,6 +22,8 @@ const DETAIL: TextStyle = TextStyle { line_height: 18.0, ..font::SMALL };
 /// How large the sign of a server is.
 const MARK: f32 = 18.0;
 
+pub use github::overrides::of_project;
+
 #[derive(Default)]
 pub struct Forges {
     /// What Git says about itself, and the servers.
@@ -32,6 +34,8 @@ pub struct Forges {
     pub open: BTreeSet<String>,
     /// Whether the names of accounts can be read.
     shown: bool,
+    /// The menus that add a rule, by the names of the servers.
+    pub adding: std::collections::HashMap<String, rune_kit::MenuState>,
 }
 
 impl App {
@@ -265,7 +269,8 @@ fn linked(look: &Look, words: &str, ink: Color, link: &str, to: String) -> El {
         .child(name)
         .child(icon(&icons::EXTERNAL_LINK, 12.0).color(front).a11y_hidden())
         .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&to)));
-    row().flex_wrap().gap(4.0).center_y().child(coded(look, words, ink).key("words")).child(link)
+    let words = coded(look, words, ink).key("words").min_w(0.0).shrink();
+    row().w_full().flex_wrap().gap(4.0).center_y().child(words).child(link)
 }
 
 /// The name of an account behind a veil. All of them on the page are lifted together.

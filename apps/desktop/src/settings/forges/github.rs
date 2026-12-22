@@ -1,5 +1,7 @@
 //! What is set for GitHub: a token for each of its servers, and which sign-in of `gh` is used there.
 
+pub mod overrides;
+
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{HostAccount, HostSeen, Service};
 use crucible_theme::{font, icons, size};
@@ -10,10 +12,8 @@ use super::super::lines::{List, held};
 use super::trackers::{field, wrong};
 use super::{account, coded, linked};
 use crate::app::App;
+use crate::rules::Logins;
 use crate::services::{GITHUB, Slot};
-
-/// Choosing nobody means whoever `gh` uses by itself.
-type Chosen = Option<String>;
 
 pub fn details(app: &App, seen: &HostSeen, look: &Look, layer: &mut Vec<El>) -> El {
     let accounts = seen.there().then(|| accounts(app, seen, look, layer));
@@ -94,27 +94,16 @@ fn accounts(app: &App, seen: &HostSeen, look: &Look, layer: &mut Vec<El>) -> El 
     let about = coded(look, texts.choose_accounts, t.muted_foreground).grow(1.0).shrink();
     let head = row().key("head").w_full().gap(12.0).center_y().child(about).child(eye);
     let mut hosts: Vec<&str> = Vec::new();
-    for it in &seen.accounts {
-        if !hosts.contains(&it.host.as_str()) {
-            hosts.push(&it.host);
+    // Rules of a server that nobody is signed in to any more can still be taken away.
+    let ruled =
+        app.state.repos.hosts.iter().filter(|(_, it)| !(it.owners.is_empty() && it.repositories.is_empty()));
+    for host in seen.accounts.iter().map(|it| &it.host).chain(ruled.map(|it| it.0)) {
+        if !hosts.contains(&host.as_str()) {
+            hosts.push(host);
         }
     }
     let hosts: Vec<_> = hosts.into_iter().map(|it| one(app, it, &seen.accounts, look, layer)).collect();
     list.child(head).children(hosts)
-}
-
-fn choose(app: &mut App, host: &str, off: Option<bool>, account: Option<Chosen>) {
-    app.set_repos(|repos| {
-        let choice = repos.hosts.entry(host.to_owned()).or_default();
-        choice.off = off.unwrap_or(choice.off);
-        if let Some(account) = account {
-            choice.account = account;
-        }
-        if !choice.off && choice.account.is_none() {
-            repos.hosts.remove(host);
-        }
-    });
-    app.ask_forges();
 }
 
 /// What can be chosen for one server.
@@ -124,9 +113,8 @@ fn one(app: &App, host: &str, all: &[HostAccount], look: &Look, layer: &mut Vec<
     let choice = app.state.repos.hosts.get(host).cloned().unwrap_or_default();
     let here = || all.iter().filter(|it| it.host == host);
     let own: Vec<_> = here().filter(|it| it.variable.is_empty()).collect();
-    let names: Vec<&str> = own.iter().filter(|it| it.works).map(|it| it.name.as_str()).collect();
-    let active = own.iter().find(|it| it.works && it.active).map(|it| it.name.as_str());
-    let active = active.or(names.first().copied());
+    let logins = Logins::of(host, all, Some(&choice));
+    let (names, active) = (&logins.usable, logins.active);
     let gone = choice.account.as_ref().is_some_and(|it| !names.contains(&it.as_str()));
 
     let title = text(host.to_owned()).key("name").font(font::SMALL_MEDIUM).color(t.foreground);
@@ -140,7 +128,7 @@ fn one(app: &App, host: &str, all: &[HostAccount], look: &Look, layer: &mut Vec<
         .label(texts.use_host.replace("{}", host))
         .hide_label()
         .control_size(ControlSize::Regular)
-        .on_toggle_tx(move |app: &mut App, _: &mut Tx| choose(app, &whose, Some(on), None))
+        .on_toggle_tx(move |app: &mut App, _: &mut Tx| app.change_host(&whose, |it| it.off = on))
         .build(&look.theme.kit)
         .min_h(size::TARGET)
         .center_y();
@@ -171,10 +159,11 @@ fn one(app: &App, host: &str, all: &[HostAccount], look: &Look, layer: &mut Vec<
         };
         let (whose, names) = (host.to_owned(), names.iter().map(|it| (*it).to_owned()).collect::<Vec<_>>());
         let field = list.build(app, look, layer, move |app: &mut App, at, _: &mut Tx| {
-            choose(app, &whose, None, Some(at.checked_sub(1).and_then(|it| names.get(it).cloned())));
+            let who = at.checked_sub(1).and_then(|it| names.get(it).cloned());
+            app.change_host(&whose, |it| it.account = who);
         });
         let field = if choice.off { field.opacity(0.64).inert() } else { field };
-        let words = text(texts.account).font(font::SMALL).color(t.muted_foreground);
+        let words = text(texts.default_account).font(font::SMALL).color(t.muted_foreground);
         row()
             .key("whose")
             .w_full()
@@ -188,7 +177,7 @@ fn one(app: &App, host: &str, all: &[HostAccount], look: &Look, layer: &mut Vec<
     let gone = gone.then(|| {
         let whose = host.to_owned();
         let back = Button::new(texts.use_active_login).kind(Kind::Outline).size(Size::Xs);
-        let back = back.build(look, move |app: &mut App, _: &mut Tx| choose(app, &whose, None, Some(None)));
+        let back = back.build(look, move |app: &mut App| app.change_host(&whose, |it| it.account = None));
         let said = warned(texts.account_gone.to_owned());
         row().key("gone").w_full().gap(12.0).center_y().child(said).child(held(look, back.key("active")))
     });
@@ -199,6 +188,7 @@ fn one(app: &App, host: &str, all: &[HostAccount], look: &Look, layer: &mut Vec<
         let who = account(look, &it.name, shown).my(-4.0);
         row().key(format!("broken-{}", it.name)).w_full().gap(4.0).center_y().child(who).child(said)
     });
+    let overrides = overrides::section(app, host, &logins, look, layer);
     let forced = here().find(|it| !it.variable.is_empty()).map(|it| {
         row().key("forced").w_full().child(warned(texts.account_forced.replace("{}", &it.variable)))
     });
@@ -210,5 +200,6 @@ fn one(app: &App, host: &str, all: &[HostAccount], look: &Look, layer: &mut Vec<
         .children(several)
         .children(gone)
         .children(broken)
+        .children(overrides)
         .children(forced)
 }

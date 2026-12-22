@@ -100,6 +100,7 @@ mod reply;
 mod repos;
 mod restore;
 mod rewind;
+mod rules;
 mod run_on;
 mod runs;
 mod said;

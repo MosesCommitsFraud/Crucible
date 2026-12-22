@@ -120,7 +120,7 @@ async fn github(tokens: &[String]) -> HostSeen {
 
 /// Whose the token is that the user gave Crucible for the server.
 async fn whose(host: &str) -> HostSign {
-    let Ok(known) = known(host).await else { return HostSign::Out };
+    let Ok(known) = known(host, "").await else { return HostSign::Out };
     match ask("gh", &["api", "--hostname", host, "user", "--jq", ".login"], &known).await {
         Some(said) if said.fine => HostSign::In { account: said.out, host: host.into() },
         Some(said) => HostSign::Unknown { said: said.error.lines().next().unwrap_or_default().into() },
@@ -262,8 +262,9 @@ async fn azure() -> HostSeen {
     seen(HostKind::Azure, program, Some(version), sign)
 }
 
-/// What `gh` has to know to ask the server as the user wants it. Nothing where they want nothing of their own.
-pub async fn known(host: &str) -> Result<Known, Failure> {
+/// What `gh` has to know to ask the server for `owner/name` as the user wants it. Nothing where they want nothing of
+/// their own.
+pub async fn known(host: &str, path: &str) -> Result<Known, Failure> {
     let choice = choices().remove(host).unwrap_or_default();
     if choice.off {
         return Err(Reason::HostOff.into());
@@ -271,10 +272,16 @@ pub async fn known(host: &str) -> Result<Known, Failure> {
     let token = match crucible_forge::token(host) {
         Some(token) => Some(token),
         None if of_system(host) => None,
-        None => match choice.account {
-            Some(account) => handed_out(host, &account).await,
-            None => None,
-        },
+        None => {
+            let mut token = None;
+            for account in choice.accounts_for(path) {
+                token = handed_out(host, account).await;
+                if token.is_some() {
+                    break;
+                }
+            }
+            token
+        }
     };
     Ok(token.map(|it| with(host, it)).unwrap_or_default())
 }
@@ -337,9 +344,9 @@ mod tests {
 
     #[tokio::test]
     async fn gh_asks_as_the_user_wants_it() {
-        assert_eq!(known("other.org").await.unwrap(), []);
-        choose(&Choices::from([("off.org".to_owned(), HostChoice { off: true, account: None })]));
-        assert_eq!(known("off.org").await.unwrap_err().reason, Some(Reason::HostOff));
+        assert_eq!(known("other.org", "a/b").await.unwrap(), []);
+        choose(&Choices::from([("off.org".to_owned(), HostChoice { off: true, ..HostChoice::default() })]));
+        assert_eq!(known("off.org", "a/b").await.unwrap_err().reason, Some(Reason::HostOff));
         choose(&Choices::new());
         assert_eq!(with("work.ghe.com", "t".into()), [("GH_TOKEN", "t".to_owned())]);
         let own = [("GH_ENTERPRISE_TOKEN", "t".to_owned()), ("GH_HOST", "git.work.org".to_owned())];
@@ -359,7 +366,7 @@ mod tests {
         assert_eq!((all[0].variable.as_str(), all[2].variable.as_str()), ("", "GH_TOKEN"));
         assert!(accounts("unknown flag: --json").is_none());
 
-        let off = |host: &str| (host.to_owned(), HostChoice { off: true, account: None });
+        let off = |host: &str| (host.to_owned(), HostChoice { off: true, ..HostChoice::default() });
         let who = |choices: &Choices| signed(&all, choices);
         let on = |account: &str, host: &str| HostSign::In { account: account.into(), host: host.into() };
         assert_eq!(who(&Choices::new()), on("robot", "github.com"));

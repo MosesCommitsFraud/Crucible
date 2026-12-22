@@ -50,7 +50,7 @@ impl App {
     }
 
     /// Signs in to another account at once. It gets a name by itself.
-    fn sign_in_anew(&mut self, tx: &mut Tx) {
+    pub fn sign_in_anew(&mut self, tx: &mut Tx) {
         let Some(What::Known(provider)) = self.agents.draft.take().map(|it| it.what) else { return };
         self.add_account(&provider, tx);
     }

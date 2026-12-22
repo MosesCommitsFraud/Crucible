@@ -3153,7 +3153,13 @@ fn work_is_committed_and_pushed_from_the_window() {
 
         // The title is only a suggestion.
         let message = |window: &Window| {
-            window.rt.state.leaving.as_ref().unwrap().message.as_ref().unwrap().text.clone()
+            let app = &window.rt.state;
+            let leaving = app.leaving.as_ref().unwrap();
+            let written = leaving.message.as_ref().map(|it| it.text.clone());
+            written.unwrap_or_else(|| {
+                let (found, ready) = (&leaving.found, app.can_commit());
+                panic!("nothing is written, can commit: {ready}, busy: {}, {found:?}", leaving.busy)
+            })
         };
         window.click("/commit/status/write");
         assert_eq!(message(&window), "say done");
@@ -3297,7 +3303,12 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         window.rt.state.remove_worktree(thread.id);
         window.until(|app| app.unsaved.is_some());
         window.click("/buttons/act");
-        window.until(|app| matches!(app.list.notice, Some(Notice::WorktreeRemoved)));
+        window.until(|app| {
+            let left =
+                || std::fs::read_dir(tree).map(|it| it.flatten().map(|it| it.path()).collect::<Vec<_>>());
+            assert_eq!(app.problem, None, "left in the worktree: {:?}", left());
+            matches!(app.list.notice, Some(Notice::WorktreeRemoved))
+        });
         assert!(!tree.exists() && window.rt.state.storage.worktrees.is_empty());
         assert_eq!(git(folder.path(), &["branch", "--list", &branch]).trim(), branch);
         assert_eq!(window.rt.state.problem, None);

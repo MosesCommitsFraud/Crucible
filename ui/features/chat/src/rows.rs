@@ -278,6 +278,12 @@ pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemI
                 busy = !done;
                 step(&mut rows, id, std::mem::take(&mut first));
             }
+            ItemKind::Said { parent, .. } => {
+                let owner = tasks.iter().find(|it| it.0 == parent);
+                if let Some(Row::Task(_, children)) = owner.map(|it| &mut rows[it.1]) {
+                    children.push(id);
+                }
+            }
             ItemKind::Notice { .. } | ItemKind::Retry(_) => rows.push(Row::Notice(id)),
             ItemKind::Page(_) => rows.push(Row::Page(id)),
             ItemKind::Tool(tool) => {

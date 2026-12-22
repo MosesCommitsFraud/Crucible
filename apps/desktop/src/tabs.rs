@@ -74,6 +74,7 @@ impl App {
     /// Nobody looks after what is not shown.
     fn look_beside(&mut self) {
         self.look_at_aside();
+        self.look_at_helper();
         if self.float().is_some() {
             self.open_browser();
         }
@@ -102,6 +103,7 @@ impl App {
             | Tab::Context
             | Tab::Terminal(_)
             | Tab::Thread(_)
+            | Tab::Helper(_)
             | Tab::Subagents => {}
         }
     }

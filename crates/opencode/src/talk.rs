@@ -352,7 +352,7 @@ impl Talk {
         }
     }
 
-    /// What a subagent does. Only its calls are shown, below the one that began it.
+    /// What a subagent does and says, which is shown below the call that began it.
     fn childs(&mut self, kind: &str, session: &str, data: &Value, step: &mut Step<Ask>) {
         match kind {
             "session.execution.succeeded" | "session.execution.interrupted" | "session.execution.failed" => {
@@ -360,6 +360,13 @@ impl Talk {
             }
             "session.step.ended" | "session.step.failed" | "session.usage.recorded" => {
                 self.spend(data);
+            }
+            "session.text.ended" => {
+                let said = text(&data["text"]).to_owned();
+                if let Some(parent) = self.children.get(session).filter(|_| !said.trim().is_empty()) {
+                    let kind = ItemKind::Said { text: said, parent: parent.clone() };
+                    step.events.push(ProviderEvent::Item { id: ItemId::new(), kind });
+                }
             }
             _ if kind.starts_with("session.tool.") => {
                 let parent = self.children.get(session).cloned();
@@ -604,7 +611,8 @@ impl Talk {
         if self.background.iter().any(|it| it.id == id) {
             return;
         }
-        self.background.push(Background { id: id.into(), title: title.into(), class, since: now() });
+        let call = Some(self.children.get(id).map_or(id, |it| it).to_owned());
+        self.background.push(Background { id: id.into(), call, title: title.into(), class, since: now() });
         step.events.push(ProviderEvent::Background(self.background.clone()));
     }
 

@@ -658,6 +658,7 @@ fn what_the_agent_brings_along_stays_with_the_turn() {
 fn what_goes_on_in_the_background_is_known_and_ends_with_the_session() {
     let mut world = World::new();
     let mut tasks = vec![Background {
+        call: None,
         id: "b1".into(),
         title: "npm run dev".into(),
         class: ToolClass::Command,

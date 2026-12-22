@@ -136,7 +136,7 @@ pub fn pane(app: &App, look: &Look) -> El {
     page.child(scrolled).child(foot)
 }
 
-fn account_of<'a>(app: &'a App, thread: &Thread) -> Option<&'a Account> {
+pub fn account_of<'a>(app: &'a App, thread: &Thread) -> Option<&'a Account> {
     app.accounts.iter().find(|it| it.id == thread.account)
 }
 
@@ -321,14 +321,18 @@ fn task(app: &App, thread: &Thread, at: At, deep: usize, look: &Look) -> El {
         .child(over)
 }
 
-/// One that the agent keeps to itself. There is no thread to open.
+/// One that the agent keeps to itself. It has no thread, only what is known of its work.
 fn helper(agent: &Agent<'_>, provider: Option<&str>, look: &Look) -> El {
-    let at = of_tool(agent.state);
+    let (at, item) = (of_tool(agent.state), agent.item);
     let step = agent.step.map(|it| small(it.to_owned(), look).key("step").truncate().shrink());
     let face = face(provider, at, look);
     line(face, agent.task, trailing(at, agent.took, look), step.into_iter().collect(), 0, look)
         .key(format!("agent-{}", agent.call))
-        .role("listitem")
-        .label(agent.task.to_owned())
+        .hover(look.theme.t.accent.alpha(look.theme.t.accent.a * 0.6))
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("button")
+        .label(look.texts.open_task.replacen("{}", agent.task, 1))
         .help(agent.task.to_owned())
+        .on_press(move |app: &mut App| app.open_helper(item))
 }

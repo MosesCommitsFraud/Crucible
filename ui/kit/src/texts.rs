@@ -1626,6 +1626,17 @@ texts! {
     steered_detail: "Hat die aktive Runde umgelenkt", "Steered the active turn";
     steer_unread: "Umlenkung · wartet darauf, gelesen zu werden", "Steer · waiting to be read";
     steer_unread_detail: "Wartet darauf, dass der Agent dies liest. Er liest Umlenkungen zwischen Schritten, nachdem ein laufender Befehl beendet ist.", "Waiting for the agent to read this. It reads steers between steps, after a running command finishes.";
+    subagent: "Subagent", "Subagent";
+    open_subagent: "Subagent öffnen", "Open subagent";
+    runs_on_its_own: "Läuft eigenständig", "Runs on its own";
+    background_title: "Hintergrundarbeit", "Background work";
+    background_details: "Details", "Details";
+    background_waits: "Wartet", "Waiting";
+    background_runs: "Läuft", "Running";
+    background_command: "Befehl", "Command";
+    kind_subagent: "Subagent", "subagent";
+    kind_command: "Befehl", "command";
+    kind_task: "Hintergrundaufgabe", "background task";
     resume_thread: "Thread fortsetzen", "Resume thread";
     steer: "Nachricht zum Umlenken senden", "Steer message";
     stop: "Generierung stoppen", "Stop generation";

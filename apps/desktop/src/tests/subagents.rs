@@ -1,5 +1,6 @@
 //! Everyone who works for a thread, in a tab beside it.
 
+use crucible_proto::ItemKind;
 use rune::Key;
 
 use super::{Window, scene, texts};
@@ -34,6 +35,48 @@ fn everyone_who_works_for_a_thread_stands_below_who_gave_the_task() {
     window.click(&format!("/task-{}/over/main", nested.0));
     window.settle();
     assert_eq!(window.rt.state.open, Some(nested.0));
+}
+
+#[test]
+fn a_subagent_of_the_agent_itself_is_read_in_a_tab() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-background-details"));
+    window.settle();
+    assert!(window.shows(texts().background_title));
+    window.click("/open");
+    window.settle();
+    let app = &window.rt.state;
+    let Tab::Helper(item) = app.panel.shown else { panic!("another tab is shown") };
+    assert!(!app.background, "the window closes");
+    let work = app.chat.of_agent(item).unwrap();
+    let texts_of = |kind: &ItemKind| match kind {
+        ItemKind::User { text, .. } | ItemKind::Text { text } => Some(text.clone()),
+        _ => None,
+    };
+    let said: Vec<String> = work.items.iter().filter_map(|it| texts_of(&it.kind)).collect();
+    assert!(said[0].starts_with("Read `src/queue.ts`") && said[1].starts_with("I start"), "{said:?}");
+    assert!(window.shows(texts().runs_on_its_own));
+
+    // It is listed among those who work for the thread, which leads to it as well.
+    window.rt.update(|app, _| app.show_beside(Tab::Subagents));
+    window.settle();
+    window.click("/agent-toolu_review");
+    window.settle();
+    assert_eq!(window.rt.state.panel.shown, Tab::Helper(item));
+}
+
+#[test]
+fn the_background_work_closes_with_its_last_task() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-backgrounds"));
+    window.settle();
+    window.click("/actions/details");
+    window.settle();
+    assert!(window.shows(texts().background_title));
+    window.rt.update(|app, _| {
+        let open = app.open.unwrap();
+        app.state.threads.get_mut(&open).unwrap().background.clear();
+    });
+    window.settle();
+    assert!(!window.shows(texts().background_title));
 }
 
 #[test]

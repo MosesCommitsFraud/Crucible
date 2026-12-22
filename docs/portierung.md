@@ -126,7 +126,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
   - Abläufe aus mehreren Agenten mit ihren Phasen
   - Dateien an der Antwort auf eine Frage des Agenten
   - nach langer Pause fragen, ob Claude Code das Gespräch vorher zusammenfassen soll („Context compacted after … idle“)
-  - der vollständige Verlauf eines Subagenten, den der Anbieter selbst startet, und die Seite „Details“ zu Hintergrundarbeit
+  - auf der Seite „Details“ zu Hintergrundarbeit die laufende Ausgabe eines Befehls von Claude Code. Es schreibt sie in eine Datei und meldet nur das Ende.
 
 Bewusst weggelassen:
 

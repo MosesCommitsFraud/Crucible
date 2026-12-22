@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crucible_proto::{ProjectId, TerminalId, ThreadId, TurnId};
+use crucible_proto::{ItemId, ProjectId, TerminalId, ThreadId, TurnId};
 use serde::{Deserialize, Serialize};
 
 use super::Name;
@@ -27,6 +27,8 @@ pub enum Tab {
     Terminal(TerminalId),
     /// A side chat, or a thread that an agent gave a task.
     Thread(ThreadId),
+    /// A subagent that has no thread of its own, by its call.
+    Helper(ItemId),
     /// The pull requests and the issues of the project, and one of them.
     Pulls,
     Issues,

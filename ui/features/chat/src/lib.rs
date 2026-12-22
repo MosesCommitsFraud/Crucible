@@ -482,6 +482,8 @@ pub struct Access<S> {
     pub offer_link: fn(&mut S, Link, PointerPress),
     /// Sends the message of a turn again that failed before it began. `true` goes without what failed.
     pub retry: fn(&mut S, TurnId, bool),
+    /// Shows the whole work of a subagent.
+    pub open_agent: fn(&mut S, ItemId, &mut Tx),
     /// The skills the user may name in a message.
     pub skills: fn(&S) -> &[Skill],
     /// Opens the ways to copy a table.

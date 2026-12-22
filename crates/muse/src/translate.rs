@@ -253,6 +253,7 @@ impl Translator {
             if tool.state == ToolState::Done {
                 self.beyond.push(Background {
                     id: name.clone(),
+                    call: Some(tool.call.clone()),
                     title: tool.title.clone(),
                     class: tool.class,
                     since: 0,

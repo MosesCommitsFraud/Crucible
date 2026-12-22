@@ -148,10 +148,10 @@ fn agent(agent: &Agent<'_>, look: &Look) -> El {
     };
     let small = |it: String| text(it).font(font::TINY).color(theme.t.muted_foreground);
     let time = agent.took.map(|it| small(duration(texts, it)).key("time"));
-    bare(mark)
+    let item = agent.item;
+    pressed(bare(mark), format!("{}: {state}", agent.task), look)
         .key(agent.call.to_owned())
-        .role("listitem")
-        .label(format!("{}: {state}", agent.task))
+        .on_press(move |app: &mut App| app.open_helper(item))
         .help(agent.task.to_owned())
         .child(name(agent.task, look).shrink())
         .child(spacer())

@@ -396,6 +396,12 @@ fn a_subagent_shows_its_calls_below_its_own() {
     let step =
         tell(&mut talk, "session.tool.progress", json!({ "id": "c", "metadata": { "sessionID": "ses_2" } }));
     assert_eq!(tool(&step.events[0]).parent.as_deref(), Some("c"));
+    let words = json!({ "sessionID": "ses_2", "assistantMessageID": "m", "ordinal": 0, "text": "I look." });
+    let step = tell(&mut talk, "session.text.ended", words);
+    let [ProviderEvent::Item { kind: ItemKind::Said { text, parent }, .. }] = &step.events[..] else {
+        panic!("{step:?}")
+    };
+    assert_eq!((text.as_str(), parent.as_str()), ("I look.", "c"));
     let tokens = json!({ "input": 10, "output": 5, "reasoning": 0, "cache": { "read": 0, "write": 0 } });
     let used = json!({ "sessionID": "ses_2", "cost": 0.25, "tokens": tokens });
     assert_eq!(tell(&mut talk, "session.step.ended", used).events, [], "the context is another one");

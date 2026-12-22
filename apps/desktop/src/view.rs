@@ -46,6 +46,7 @@ pub const CHAT: Access<App> = Access {
     follow: App::follow_link,
     offer_link: App::offer_link,
     retry: App::retry,
+    open_agent: |app, item, _| app.open_helper(item),
     skills: App::known_skills,
     copy_table: App::offer_table,
     enlarge_diagram: |app, source| app.enlarged_diagram = Some(source),
@@ -185,6 +186,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     settings::picture_dialog(app, &look, &mut layer);
     settings::rows_dialog(app, &look, &mut layer);
     moving::dialog(app, &look, &mut layer);
+    crate::background::dialog(app, &look, &mut layer);
     moving::project::dialog(app, &look, &mut layer);
     crate::handing::dialog(app, &look, &mut layer);
     crate::screen::dialog(app, &look, cx.window_size(), &mut layer);

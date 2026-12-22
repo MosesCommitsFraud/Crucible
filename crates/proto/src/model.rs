@@ -1296,6 +1296,9 @@ pub enum TerminalPlace {
 pub struct Background {
     /// The provider's name for it.
     pub id: String,
+    /// The call that began it, where that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
     pub title: String,
     #[serde(default)]
     pub class: ToolClass,
@@ -1791,6 +1794,12 @@ pub enum ItemKind {
         done: bool,
     },
     Tool(Tool),
+    /// What a subagent said. That goes to the agent that asked it, not to the user.
+    Said {
+        text: String,
+        /// The call of the subagent.
+        parent: String,
+    },
     /// Something the user should know about the session, such as a compaction.
     Notice {
         text: String,

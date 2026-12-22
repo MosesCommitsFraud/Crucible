@@ -1,0 +1,221 @@
+//! What the window itself says at its top right for a few seconds, about threads other than the open one. The
+//! stack and its measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
+
+use std::time::Duration;
+
+use crucible_kit::{Button, Kind, Look, Size};
+use crucible_theme::{font, icons, size};
+use rune::{
+    Color, El, Icon, LiveRegion, Shadow, Spring, TextStyle, Transition, Tx, col, el, icon, row, text,
+};
+use rune_kit::headless::{ToastEntry, ToastEvent, ToastPage, ToastStack};
+
+use crate::app::App;
+use crate::notices::{Told, Why};
+
+pub type Toasts = ToastStack<Told>;
+
+/// How long one stays, in seconds. The time stands still while the pointer is on them or the window is not used.
+const STAYS: f64 = 5.0;
+/// How many are seen, the ones behind the first by what they stand out below it.
+const SHOWN: usize = 3;
+const WIDTH: f32 = 360.0;
+/// From the edge of the window.
+const INSET: f32 = 32.0;
+/// Between two of an open stack, and what one of a closed stack stands out.
+const APART: f32 = 12.0;
+/// What each one of a closed stack is smaller than the one in front of it.
+const SHRINKS: f32 = 0.1;
+const EDGE: f32 = 1.0;
+const PAD: [f32; 3] = [14.0, 12.0, 24.0];
+const TITLE: TextStyle = font::UI_MEDIUM;
+const ABOUT: TextStyle = font::UI;
+
+impl App {
+    fn seconds(&self) -> f64 {
+        std::time::Duration::from_millis((self.clock)()).as_secs_f64()
+    }
+
+    pub fn show_toast(&mut self, told: Told) {
+        let now = self.seconds();
+        // One thread has one at a time.
+        let key = told.thread.to_string();
+        self.toasts.step(ToastEvent::Shown { key, options: told, secs: Some(STAYS), now });
+    }
+
+    fn close_toast(&mut self, id: u64) {
+        let now = self.seconds();
+        self.toasts.step(ToastEvent::Dismissed { id: Some(id), now });
+    }
+
+    fn point_at_toasts(&mut self, inside: bool) {
+        let now = self.seconds();
+        let event = if inside { ToastEvent::PointerOver { now } } else { ToastEvent::PointerLeft { now } };
+        self.toasts.step(event);
+    }
+
+    pub fn hold_toasts(&mut self, seen: bool) {
+        let page = if seen { ToastPage::Shown } else { ToastPage::Hidden };
+        let now = self.seconds();
+        self.toasts.step(ToastEvent::Page { page, now });
+    }
+
+    /// Takes away those whose time is over or whose thread is in front of the user by now. Says whether any was.
+    pub fn keep_toasts(&mut self, tx: &mut Tx) -> bool {
+        let before = self.toasts.entries().len();
+        if before == 0 {
+            return false;
+        }
+        let now = self.seconds();
+        let over = |it: &&ToastEntry<Told>| {
+            let thread = it.options.thread;
+            !self.settings.notices.inside || self.sees(thread) || !self.state.threads.contains_key(&thread)
+        };
+        let over: Vec<u64> = self.toasts.entries().iter().filter(over).map(|it| it.id).collect();
+        for id in over {
+            self.toasts.step(ToastEvent::Dismissed { id: Some(id), now });
+        }
+        self.toasts.step(ToastEvent::Tick { now });
+        if let Some(due) = self.toasts.next_due() {
+            tx.wake_after(Duration::from_secs_f64((due - now).max(0.0)));
+        }
+        self.toasts.entries().len() != before
+    }
+}
+
+fn sign(why: Why, look: &Look) -> (&'static Icon, Color) {
+    let t = &look.theme.t;
+    match why {
+        Why::Done => (&icons::CIRCLE_CHECK, t.success),
+        Why::Permission => (&icons::SHIELD_QUESTION_MARK, t.warning),
+        Why::Question => (&icons::MESSAGE_CIRCLE_QUESTION_MARK, t.info),
+        Why::Limit => (&icons::CIRCLE_ALERT, t.warning),
+        Why::Failed | Why::Interrupted => (&icons::CIRCLE_ALERT, t.destructive),
+    }
+}
+
+/// `wide` is how wide the window is.
+pub fn stack(app: &App, look: &Look, wide: f32, layer: &mut Vec<El>) {
+    let entries = app.toasts.entries();
+    if entries.is_empty() {
+        return;
+    }
+    let open = app.toasts.stack().expanded();
+    let width = WIDTH.min(wide - 2.0 * INSET);
+    let mut toasts = Vec::with_capacity(SHOWN);
+    let (mut below, mut first) = (0.0, 0.0);
+    for (at, entry) in entries.iter().rev().take(SHOWN).enumerate() {
+        let (content, own) = content(entry, look, width);
+        if at == 0 {
+            first = own;
+        }
+        let deep = at as f32;
+        let (high, top, scale) = if open {
+            (own, below, 1.0)
+        } else {
+            // It shrinks about its middle, and only its lower edge is to stand out.
+            let shrinks = deep * SHRINKS;
+            (first, deep * APART + shrinks * first / 2.0, 1.0 - shrinks)
+        };
+        below = if open { below + own + APART } else { first + deep * APART };
+        // Those behind the first say and do nothing until the stack opens.
+        let behind = !open && at > 0;
+        let content = content.opacity(if behind { 0.0 } else { 1.0 });
+        let toast = surface(entry.id, look, (width, high)).absolute(0.0, top).scale(scale).child(content);
+        toasts.push(if behind { toast.inert() } else { toast });
+    }
+    // The first one lies above the others.
+    toasts.reverse();
+    let high = if open { below - APART } else { below };
+    layer.push(
+        col()
+            .key("toasts")
+            .role("region")
+            .label(look.texts.notices)
+            .absolute(wide - INSET - width, size::BAR + INSET)
+            .size(width, high)
+            .motion(Spring::new(0.5, 0.0))
+            .on_hover_change(|app: &mut App, inside, _: &mut Tx| app.point_at_toasts(inside))
+            .on_focus_within_change(|app: &mut App, inside, _: &mut Tx| app.point_at_toasts(inside))
+            .children(toasts),
+    );
+}
+
+fn surface(id: u64, look: &Look, (width, high): (f32, f32)) -> El {
+    let t = &look.theme.t;
+    let glass = look.theme.kit.metrics.popup_backdrop;
+    let (blur, share) = glass.map_or((0.0, 1.0), |it| (it.sigma, it.fill_alpha));
+    let below = |y: f32, blur: f32, spread: f32| Shadow {
+        y,
+        blur,
+        spread,
+        color: Color::BLACK.alpha(0.25),
+        ..Shadow::default()
+    };
+    let close = Button::sign(&icons::X, look.texts.dismiss_notice)
+        .kind(Kind::Glass)
+        .size(Size::Xs)
+        .sign_size(12.0)
+        .build(look, move |app: &mut App| app.close_toast(id))
+        .key("close")
+        .absolute(width - 18.0 - EDGE, -6.0);
+    let there = Transition::offset(WIDTH + INSET, 0.0).combined(Transition::opacity());
+    el().key(format!("toast-{id}"))
+        .role("status")
+        .live_region(LiveRegion::Polite)
+        .size(width, high)
+        .radius(size::CONTROL_RADIUS)
+        .fill(t.popover.alpha(t.popover.a * share))
+        .backdrop_blur(blur)
+        .border(EDGE, t.border)
+        .box_shadow(below(20.0, 25.0, -5.0))
+        .box_shadow(below(8.0, 10.0, -6.0))
+        .transition(there)
+        .child(close)
+}
+
+/// What one says, and how high it is with that.
+fn content(entry: &ToastEntry<Told>, look: &Look, width: f32) -> (El, f32) {
+    let (texts, t) = (look.texts, &look.theme.t);
+    let Told { thread, title, why } = &entry.options;
+    let (id, thread) = (entry.id, *thread);
+    let name = if title.is_empty() { texts.new_thread } else { title };
+    let act = Button::new(texts.open_thread).kind(Kind::Main).size(Size::Xs).build(
+        look,
+        move |app: &mut App, _: &mut Tx| {
+            app.close_toast(id);
+            app.open_told(thread);
+        },
+    );
+    /// Around the words of the button.
+    const BUTTON: f32 = 16.0 + 2.0;
+    let taken = rune::text::measure(texts.open_thread, &[], font::SMALL_MEDIUM, None).0.ceil() + BUTTON;
+    let [left, top, right] = PAD;
+    let words = width - 2.0 * EDGE - left - right - 6.0 - taken;
+    let lines =
+        |it: &str, style: TextStyle, room: f32| rune::text::measure(it, &[], style, Some(room)).1.ceil();
+    let said = why.text(texts);
+    let high = lines(said, TITLE, words - 24.0) + 2.0 + lines(name, ABOUT, words);
+    let (glyph, ink) = sign(*why, look);
+    let head = row()
+        .key("head")
+        .w_full()
+        .gap(8.0)
+        .child(row().h(20.0).center_y().child(icon(glyph, size::ICON).color(ink).a11y_hidden()))
+        .child(text(said).key("title").font(TITLE).color(t.foreground).wrap().shrink());
+    let about = text(name.to_owned()).key("about").font(ABOUT).color(t.muted_foreground).wrap();
+    let said = col().key("said").w(words).gap(2.0).child(head).child(about.wrap_anywhere());
+    let content = row()
+        .key("content")
+        .w_full()
+        .h_full()
+        .pl(left)
+        .py(top)
+        .pr(right)
+        .gap(6.0)
+        .center_y()
+        .justify_between()
+        .child(said)
+        .child(act.key("open"));
+    (content, high + 2.0 * (top + EDGE))
+}

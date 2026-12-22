@@ -41,7 +41,7 @@ pub struct Inbox {
 pub enum Heard {
     /// Never what was said: others may see the screen.
     Notice { id: String, title: String, why: NoticeWhy },
-    /// How many are unread, for the sign of the program.
+    /// How many are unread, and how many threads were told of, for the sign of the program.
     Unread(u32),
 }
 
@@ -109,10 +109,10 @@ impl App {
         }
     }
 
-    fn count_unread(&self) {
-        let Some(Ok(notices)) = &self.inbox.known else { return };
+    pub fn count_unread(&self) {
+        let known = self.inbox.known.as_ref().and_then(|it| it.as_ref().ok());
         if let Some(herald) = &self.herald {
-            let unread = notices.iter().filter(|it| it.unread).count();
+            let unread = known.map_or(0, |it| it.iter().filter(|it| it.unread).count()) + self.unseen.len();
             herald(Heard::Unread(u32::try_from(unread).unwrap_or(u32::MAX)));
         }
     }

@@ -10,7 +10,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::aloud::Aloud;
 use crate::notices::Wanted;
 use crate::overview::Below;
+use crate::quitting::Quits;
 use crate::sending::{Follows, Sends};
+use crate::sure::Sure;
 use crate::themes::Choice;
 use crate::typefaces::{Slot, Typeface};
 
@@ -24,7 +26,7 @@ mod search;
 mod sidebar;
 mod window;
 
-pub use lines::{choice, group, led, line, pick, setting};
+pub use lines::{Pick, choice, group, led, line, pick, setting};
 pub use looks::Folds;
 pub use pages::Page;
 #[cfg(test)]
@@ -88,6 +90,11 @@ pub struct Settings {
     pub least_free: u64,
     pub most_builds: u64,
     pub notices: Wanted,
+    /// What asks before it goes out of the way.
+    pub sure: Sure,
+    /// What the keys that quit the program take.
+    pub quits: Quits,
+    pub hours: Hours,
     /// The empty field says what could come next.
     pub suggests: bool,
     /// Which keys send a message.
@@ -169,6 +176,9 @@ impl Default for Settings {
             least_free: 50,
             most_builds: 50,
             notices: Wanted::default(),
+            sure: Sure::default(),
+            quits: Quits::default(),
+            hours: Hours::default(),
             suggests: true,
             sends: Sends::default(),
             follows: Follows::default(),
@@ -197,6 +207,33 @@ pub enum Language {
 }
 
 const LANGUAGES: [Language; 3] = [Language::System, Language::German, Language::English];
+
+/// How the time of day is written.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hours {
+    /// Like the system, or like the language as long as nobody asked the system.
+    #[default]
+    System,
+    Twelve,
+    TwentyFour,
+}
+
+const HOURS: [Hours; 3] = [Hours::System, Hours::Twelve, Hours::TwentyFour];
+
+impl crate::app::App {
+    /// The texts of the chosen language, with the time of day as it is to be written. `system` is the language the
+    /// system asks for.
+    pub fn texts(&self, system: Option<&str>) -> &'static Texts {
+        let texts = self.settings.texts(system);
+        match (self.settings.hours, self.hour_cycle) {
+            (Hours::Twelve, _) => texts.in_halves(true),
+            (Hours::TwentyFour, _) => texts.in_halves(false),
+            (Hours::System, Some(cycle)) => texts.in_halves(!cycle.is_24_hour()),
+            (Hours::System, None) => texts,
+        }
+    }
+}
 
 /// The language the window was last drawn in, for what is said outside of it.
 static SPOKEN: AtomicU8 = AtomicU8::new(0);
@@ -237,7 +274,7 @@ impl Brightness {
 
 impl Settings {
     /// The texts of the chosen language. `system` is the one the system asks for.
-    pub fn texts(&self, system: Option<&str>) -> &'static Texts {
+    fn texts(&self, system: Option<&str>) -> &'static Texts {
         SPOKEN.store(self.language as u8, Ordering::Relaxed);
         self.language.texts(system)
     }

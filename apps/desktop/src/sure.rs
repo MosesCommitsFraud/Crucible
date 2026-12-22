@@ -1,0 +1,164 @@
+//! What asks before something goes out of the way, each as far as the user wants to be asked.
+
+use crucible_kit::Look;
+use crucible_proto::{TerminalId, ThreadId};
+use rune::El;
+use serde::{Deserialize, Serialize};
+
+use crate::app::App;
+use crate::confirm::Confirm;
+use crate::settings::setting;
+
+/// What the user wants to be asked before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sure {
+    pub unpin: bool,
+    pub archive: bool,
+    pub delete: bool,
+    pub terminal: bool,
+}
+
+impl Default for Sure {
+    fn default() -> Self {
+        Self { unpin: false, archive: false, delete: true, terminal: true }
+    }
+}
+
+/// What the user is asked right now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Doubt {
+    Unpin(Vec<ThreadId>),
+    Archive(Vec<ThreadId>),
+    Terminal(TerminalId),
+}
+
+impl App {
+    /// Pins a thread, or unpins it once the user is sure.
+    pub fn pin(&mut self, thread: ThreadId) {
+        if self.state.threads.get(&thread).is_some_and(|it| it.pinned) {
+            self.unpin_all(vec![thread]);
+        } else {
+            self.turn_pin(thread);
+        }
+    }
+
+    pub fn unpin_all(&mut self, threads: Vec<ThreadId>) {
+        if self.settings.sure.unpin && !threads.is_empty() {
+            self.doubt = Some(Doubt::Unpin(threads));
+        } else {
+            threads.into_iter().for_each(|it| self.turn_pin(it));
+        }
+    }
+
+    pub fn archive(&mut self, thread: ThreadId) {
+        self.archive_all(vec![thread]);
+    }
+
+    pub fn archive_all(&mut self, threads: Vec<ThreadId>) {
+        if self.settings.sure.archive && !threads.is_empty() {
+            self.doubt = Some(Doubt::Archive(threads));
+        } else {
+            self.put_in_archive(threads);
+        }
+    }
+
+    /// One whose program is over has nothing to lose.
+    pub fn close_terminal(&mut self, id: TerminalId) {
+        let runs = self.terminals.iter().any(|it| it.id == id && !it.ended);
+        if runs && self.settings.sure.terminal {
+            self.doubt = Some(Doubt::Terminal(id));
+        } else {
+            self.end_terminal(id);
+        }
+    }
+
+    fn sure(&mut self) {
+        match self.doubt.take() {
+            Some(Doubt::Unpin(threads)) => {
+                // One of them may have been unpinned in another window meanwhile.
+                let pinned = |it: &ThreadId| self.state.threads.get(it).is_some_and(|it| it.pinned);
+                let threads: Vec<_> = threads.into_iter().filter(pinned).collect();
+                threads.into_iter().for_each(|it| self.turn_pin(it));
+            }
+            Some(Doubt::Archive(threads)) => self.put_in_archive(threads),
+            Some(Doubt::Terminal(id)) => self.end_terminal(id),
+            None => {}
+        }
+    }
+}
+
+pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
+    let texts = look.texts;
+    let about = |threads: &[ThreadId], one: &str, more: fn(usize) -> String| match threads {
+        [thread] => {
+            let title = app.state.threads.get(thread).map_or("", |it| &it.title);
+            one.replace("{}", if title.is_empty() { texts.new_thread } else { title })
+        }
+        _ => more(threads.len()),
+    };
+    let (title, why, harmless) = match &app.doubt {
+        None => return,
+        Some(Doubt::Unpin(threads)) => {
+            let title = about(threads, texts.unpin_named, texts.unpin_threads);
+            (title, if threads.len() == 1 { texts.unpin_why } else { texts.unpin_all_why }, true)
+        }
+        Some(Doubt::Archive(threads)) => {
+            let title = about(threads, texts.archive_named, texts.archive_threads);
+            (title, if threads.len() == 1 { texts.archive_why } else { texts.archive_all_why }, true)
+        }
+        Some(Doubt::Terminal(id)) => {
+            (texts.close_named.replace("{}", &app.terminal_name(*id, texts)), texts.close_terminal_why, false)
+        }
+    };
+    Confirm {
+        key: "sure",
+        title: &title,
+        why,
+        lines: Vec::new(),
+        cancel: (texts.cancel, |app: &mut App| app.doubt = None),
+        act: Some((texts.confirm, App::sure)),
+        harmless,
+    }
+    .show(look, layer);
+}
+
+/// What the user wants to be asked before.
+pub fn rows(app: &App, look: &Look) -> Vec<El> {
+    let (texts, now, usual) = (look.texts, app.settings.sure, Sure::default());
+    let line = |key: &'static str, name: &str, detail: &str, now: bool, usual: bool, choose| {
+        let state = (Some(usize::from(now)), Some(usize::from(usual)));
+        setting(look, key, name, Some(detail), &[texts.off, texts.on], state, choose)
+    };
+    vec![
+        line("unpin", texts.asks_unpin, texts.asks_unpin_detail, now.unpin, usual.unpin, |app, at, _| {
+            app.settings.sure.unpin = at == 1;
+        }),
+        line(
+            "archive",
+            texts.asks_archive,
+            texts.asks_archive_detail,
+            now.archive,
+            usual.archive,
+            |app, at, _| app.settings.sure.archive = at == 1,
+        ),
+        line(
+            "delete",
+            texts.asks_delete,
+            texts.asks_delete_detail,
+            now.delete,
+            usual.delete,
+            |app, at, _| {
+                app.settings.sure.delete = at == 1;
+            },
+        ),
+        line(
+            "terminal",
+            texts.asks_terminal,
+            texts.asks_terminal_detail,
+            now.terminal,
+            usual.terminal,
+            |app, at, _| app.settings.sure.terminal = at == 1,
+        ),
+    ]
+}

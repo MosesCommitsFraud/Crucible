@@ -196,7 +196,7 @@ impl App {
     /// Also if the user gave up. Only the program knows how far they got.
     pub fn end_signing(&mut self) {
         if let Some(signing) = self.agents.signing.take() {
-            self.close_terminal(signing.terminal);
+            self.end_terminal(signing.terminal);
             self.agents.given_up = signing.fresh.then_some(signing.account);
             self.check_accounts();
         }

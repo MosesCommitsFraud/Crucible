@@ -392,6 +392,8 @@ pub struct App {
     pub snoozing: Option<Custom>,
     /// What the user is asked before threads are deleted.
     pub deleting: Option<Deleting>,
+    /// What the user is to be sure about first.
+    pub doubt: Option<crate::sure::Doubt>,
     /// The threads that are deleted as soon as something else is done.
     pub doomed: HashMap<ThreadId, Doom>,
     pub going_back: Option<GoingBack>,
@@ -424,6 +426,12 @@ pub struct App {
     /// Whether the user works in this window.
     pub focused: bool,
     pub teller: Option<Teller>,
+    /// The threads the system tells of, until the user is back at the window.
+    pub unseen: HashSet<ThreadId>,
+    pub toasts: crate::toasts::Toasts,
+    pub quitting: crate::quitting::Quitting,
+    /// How the system writes the time of day. Unknown without a real window.
+    pub hour_cycle: Option<rune::HourCycle>,
     /// How large the window was last drawn. The view reads the size of the window in points of that.
     pub drawn: Cell<f32>,
 }
@@ -556,6 +564,7 @@ impl App {
             unsaved: None,
             snoozing: None,
             deleting: None,
+            doubt: None,
             doomed: HashMap::new(),
             going_back: None,
             leaving: None,
@@ -579,6 +588,10 @@ impl App {
             seen_failed: None,
             focused: true,
             teller: None,
+            unseen: HashSet::new(),
+            toasts: crate::toasts::Toasts::default(),
+            quitting: crate::quitting::Quitting::default(),
+            hour_cycle: None,
         };
         app.settle_changes();
         app
@@ -694,7 +707,7 @@ impl App {
         let filtered = self.chat.show_calls(self.settings.calls);
         let now = (self.clock)();
         let problem = self.problem.is_some();
-        let forgot = self.forget_notice(now, tx);
+        let forgot = self.forget_notice(now, tx) | self.keep_toasts(tx) | self.keep_quitting(tx);
         match self.memory.as_mut().map(|it| it.pause(now)) {
             Some(Some(pause)) => tx.wake_after(Duration::from_millis(pause)),
             Some(None) => self.save(),
@@ -1170,8 +1183,15 @@ impl App {
             self.look_at_files();
             self.look_at_project();
             self.look_at_shortcuts();
+            self.hour_cycle = self.hour_cycle.map(|_| rune::system_hour_cycle());
         }
         self.focused = focused;
+        self.hold_toasts(focused);
+        if focused {
+            self.forget_unseen();
+        } else {
+            self.stop_quitting();
+        }
     }
 
     /// Takes over what was changed in the file of the shortcuts.
@@ -1731,7 +1751,7 @@ impl App {
         self.project = Some(id);
     }
 
-    pub fn pin(&mut self, thread: ThreadId) {
+    pub fn turn_pin(&mut self, thread: ThreadId) {
         if let Some(pinned) = self.state.threads.get(&thread).map(|it| it.pinned) {
             self.run(Command::Pin { thread, pinned: !pinned });
         }
@@ -1802,12 +1822,8 @@ impl App {
         }
     }
 
-    pub fn archive(&mut self, thread: ThreadId) {
-        self.archive_all(vec![thread]);
-    }
-
     /// They come back together, too.
-    pub fn archive_all(&mut self, threads: Vec<ThreadId>) {
+    pub fn put_in_archive(&mut self, threads: Vec<ThreadId>) {
         let before = |it: ThreadId| Some((it, self.state.threads.get(&it)?.state));
         let before: Vec<_> = threads.into_iter().filter_map(before).collect();
         for (thread, _) in &before {

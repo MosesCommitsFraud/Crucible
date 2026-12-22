@@ -116,10 +116,9 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Browser, tx))
         .child(icon(&icons::WORLD, size::ICON).color(theme.muted).a11y_hidden())
         .child(text(texts.browser).font(font::UI).color(theme.text));
-    let terminals = app.tab_terminals().enumerate().map(|(at, it)| {
+    let terminals = app.tab_terminals().map(|it| {
         let id = it.id;
-        let name =
-            if it.title.is_empty() { format!("{} {}", texts.terminal, at + 1) } else { it.title.clone() };
+        let name = app.terminal_name(id, texts);
         let shared = matches!(it.place, TerminalPlace::Project { .. });
         let mark = if shared { &icons::FOLDER } else { &icons::TERMINAL_2 };
         let close = row()

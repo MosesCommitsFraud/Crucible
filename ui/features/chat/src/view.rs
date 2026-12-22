@@ -157,6 +157,7 @@ impl<S: 'static> Rows<'_, S> {
             Row::Steps(ids) => self.steps(state, shown.key(), ids),
             Row::Todo(id) => self.step(state, *id, false),
             Row::Task(id, children) => self.task(*id, children),
+            Row::Flow(id) => self.flow(*id),
             Row::Notice(id) => self.notice(state, *id),
             Row::Page(id) => self.page(state, *id, self.wide),
             Row::Compacts(turn) => self.compacts(*turn),

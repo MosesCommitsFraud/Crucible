@@ -15,6 +15,7 @@ use crucible_proto::{
 use serde_json::{Map, Value, json};
 
 use crate::aside::Aside;
+use crate::flows::{self, Flows};
 use crate::goal::{self, Pursuit};
 use crate::todos::Todos;
 use crate::{limits, models, protocol, returning, tools};
@@ -83,6 +84,7 @@ pub struct Translator {
     /// Those, and the calls that began them and others.
     tasks: Vec<Background>,
     begun: HashMap<String, String>,
+    flows: Flows,
     /// Steering messages Claude has not taken yet. It goes on with them after the result.
     steers: HashSet<String>,
     /// The calls such a message may wait for.
@@ -293,11 +295,21 @@ impl Translator {
                     return;
                 }
                 self.begun.insert(id.into(), call.into());
+                // It takes the place of the call, unless a subagent began it.
+                if line["task_type"] == flows::TASK
+                    && self.calls.get(call).is_some_and(|it| it.1.parent.is_none())
+                    && let Some((item, tool)) = self.calls.remove(call)
+                {
+                    self.aside.ends(call);
+                    step.events.push(self.flows.begin(line, item, &tool.input));
+                }
                 if let Some(task) = self.tasks.iter_mut().find(|it| it.id == id && it.call.is_none()) {
                     task.call = Some(call.into());
                     step.events.push(ProviderEvent::Background(self.tasks.clone()));
                 }
             }
+            "task_progress" => step.events.extend(self.flows.goes_on(line)),
+            "task_updated" | "task_notification" => step.events.extend(self.flows.ends(line)),
             // Always the whole list of what is under way.
             "background_tasks_changed" => {
                 let tasks = line["tasks"].as_array().into_iter().flatten();

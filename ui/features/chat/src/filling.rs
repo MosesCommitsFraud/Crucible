@@ -136,6 +136,9 @@ fn of_item(item: &Item) -> Vec<(Part, Piece<'_>)> {
             let name = if tool.title.is_empty() { &tool.name } else { &tool.title };
             vec![piece(part, name, tokens)]
         }
+        ItemKind::Flow(flow) => {
+            vec![piece(Part::Subagents, &flow.name, estimate(flow.script.len(), CODE))]
+        }
         _ => Vec::new(),
     }
 }

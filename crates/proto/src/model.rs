@@ -1845,6 +1845,8 @@ pub enum ItemKind {
     },
     Page(HtmlPage),
     Retry(Retry),
+    /// Goes on when its turn is over, for as long as the session lives.
+    Flow(crate::Flow),
     #[serde(other)]
     Unknown,
 }

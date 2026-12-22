@@ -485,6 +485,11 @@ pub const SCENES: &[Scene] = &[
         helped(app);
         app.background = true;
     }),
+    ("harbor-workflow", |app| {
+        background(app, 1);
+        flow(app);
+        app.chat.open_all();
+    }),
     ("harbor-helper", |app| {
         background(app, 3);
         let item = helped(app);
@@ -1535,6 +1540,59 @@ fn helped(app: &mut App) -> ItemId {
         it.call = Some(task.into());
     }
     first
+}
+
+/// A workflow in its second phase.
+fn flow(app: &mut App) {
+    let last = app.chat.items().last().expect("it was asked").clone();
+    let agent = |index, phase, name: &str, state, times: (Option<u64>, Option<u64>), said: &str| FlowAgent {
+        index,
+        name: name.into(),
+        phase: Some(phase),
+        model: Some("claude-sonnet-5-6".into()),
+        attempt: 1,
+        state,
+        started: times.0.map(|it| NOW - it),
+        ended: times.1.map(|it| NOW - it),
+        task: said.into(),
+        result: String::new(),
+    };
+    let (run, done, failed) = (ToolState::Running, ToolState::Done, ToolState::Failed);
+    let phases = ["Read", "Check"].into_iter().zip(1..);
+    let script = "export const meta = {\n  name: 'audit-queue',\n  description: 'Look for lost edits',\n};\n\n\
+        phase('Read');\nconst places = await parallel([\n  () => agent('Read src/queue.ts'),\n  \
+        () => agent('Read src/sync.ts'),\n  () => agent('Read the tests'),\n]);\n\nphase('Check');\n\
+        return await pipeline(places.filter(Boolean), (it) => agent(`Check ${it}`));\n";
+    let flow = Flow {
+        call: "toolu_flow".into(),
+        name: "audit-queue".into(),
+        about: "Look for edits that get lost on reconnect".into(),
+        script: script.into(),
+        phases: phases.map(|(title, index)| FlowPhase { index, title: title.into() }).collect(),
+        agents: vec![
+            agent(1, 1, "queue", Some(done), (Some(190_000), Some(121_000)), "`drain` keeps the order."),
+            agent(2, 1, "sync", Some(done), (Some(190_000), Some(96_000)), "Two places write to the queue."),
+            agent(3, 1, "tests", Some(failed), (Some(190_000), Some(150_000)), "The model did not answer."),
+            agent(
+                4,
+                2,
+                "check:queue",
+                Some(run),
+                (Some(64_000), None),
+                "Check that no edit overtakes another.",
+            ),
+            agent(5, 2, "check:sync", None, (None, None), "Check both places that write."),
+        ],
+        state: run,
+    };
+    let item = Item {
+        id: ItemId::new(),
+        kind: ItemKind::Flow(flow),
+        started: Some(NOW - 192_000),
+        ended: None,
+        ..last
+    };
+    app.hear(Update::Event { seq: 90, event: Event::Item(item) }.into());
 }
 
 /// An answer with a diagram and a command to run.

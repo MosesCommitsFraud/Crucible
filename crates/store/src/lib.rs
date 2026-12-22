@@ -1,7 +1,7 @@
 //! Crucible's state in SQLite. One process writes; a decision's events, records, receipt and effects are
 //! stored in one transaction, so after a crash all of it is there or none of it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use crucible_core::{Decision, Effect, State};
@@ -117,6 +117,9 @@ impl Store {
         });
         let active: Vec<ThreadId> =
             state.turns.values().filter(|turn| turn.state.is_active()).map(|turn| turn.thread).collect();
+        // A workflow goes on in the background.
+        let busy = state.threads.values().filter(|it| !it.background.is_empty()).map(|it| it.id);
+        let active: BTreeSet<_> = active.into_iter().chain(busy).collect();
         for thread in active {
             for item in self.items(thread)? {
                 state.apply(&Event::Item(item));

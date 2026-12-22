@@ -2,6 +2,7 @@
 //! directions; it keeps its own login, settings and limits.
 
 mod aside;
+mod flows;
 mod goal;
 mod history;
 mod install;

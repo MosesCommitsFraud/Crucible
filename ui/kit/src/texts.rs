@@ -1476,6 +1476,10 @@ texts! {
     needs_input: "Wartet auf Eingabe", "Needs input";
     agent_runs: "Läuft", "Running";
     agent_ran: "Fertig", "Completed";
+    workflow: "Workflow", "Workflow";
+    workflow_waits: "Wartet", "Queued";
+    no_agents_yet: "Noch keine Agenten", "No agents yet";
+    show_full_script: "Vollständiges Skript anzeigen", "Show full script";
     agents_working: "{} arbeiten", "{} working";
     agents_done: "{} fertig", "{} done";
     agents_failed: "{} fehlgeschlagen", "{} failed";
@@ -4401,6 +4405,7 @@ texts! {
     closed_pulls: ("1 Pull Request geschlossen", "{n} Pull Requests geschlossen"), ("Closed 1 pull request", "Closed {n} pull requests");
     tools_allowed: ("1 immer erlaubt", "{n} immer erlaubt"), ("1 always allowed", "{n} always allowed");
     merge_behind_by: ("Diesem Branch fehlt {n} Commit von {{base}}.", "Diesem Branch fehlen {n} Commits von {{base}}."), ("This branch is out-of-date with {{base}} by {n} commit.", "This branch is out-of-date with {{base}} by {n} commits.");
+    flow_agents: ("1 Agent", "{n} Agenten"), ("1 agent", "{n} agents");
     subagents_count: ("1 Subagent", "{n} Subagenten"), ("1 subagent", "{n} subagents");
     settled_talks: ("Erledigtes Gespräch", "{n} erledigte Gespräche"), ("Resolved conversation", "{n} resolved conversations");
     discussion_size: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");

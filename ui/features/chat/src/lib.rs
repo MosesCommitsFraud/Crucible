@@ -7,6 +7,7 @@ mod callout;
 mod excerpt;
 mod filling;
 mod find;
+mod flow;
 mod message;
 mod minimap;
 mod named;

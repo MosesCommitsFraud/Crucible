@@ -239,6 +239,11 @@ enum Message {
         change: Option<McpChange>,
         reply: oneshot::Sender<Answered>,
     },
+    /// With `change`, keeps or forgets a token first.
+    Services {
+        change: Option<crate::services::Change>,
+        reply: oneshot::Sender<Answered>,
+    },
     TeamTemplates {
         change: Option<TemplateChange>,
         reply: oneshot::Sender<Answered>,
@@ -1631,6 +1636,17 @@ impl Engine {
         self.ask(|reply| Message::McpSetups { change, reply }).await
     }
 
+    pub async fn services(&self, change: Option<crate::services::Change>) -> Answered {
+        self.ask(|reply| Message::Services { change, reply }).await
+    }
+
+    /// Keeps the token unless the service refuses it.
+    pub async fn sign_in_to(&self, key: crucible_proto::ServiceKey) -> Answered {
+        let key = crate::services::checked(key)?;
+        let name = crucible_forge::owner(&key).await?;
+        self.services(Some(crate::services::Change::Keep(key, name))).await
+    }
+
     pub async fn team_templates(&self, change: Option<TemplateChange>) -> Answered {
         self.ask(|reply| Message::TeamTemplates { change, reply }).await
     }
@@ -1746,6 +1762,7 @@ struct Worker {
     classes: crate::classes::Classes,
     choices: crate::writing::Choices,
     setups: crate::setups::Setups,
+    services: crate::services::Services,
     templates: crate::templates::Templates,
     found: Found,
     /// When old checkpoints were looked for.
@@ -1856,6 +1873,7 @@ pub fn start(
         classes: crate::classes::Classes::open(profile),
         choices: crate::writing::Choices::open(profile),
         setups: crate::setups::Setups::open(profile),
+        services: crate::services::Services::open(profile),
         templates: crate::templates::Templates::open(profile),
         tidied: None,
         pulls: HashMap::new(),
@@ -2119,6 +2137,10 @@ impl Worker {
                 };
                 let servers = self.setups.all().to_vec();
                 let _ = reply.send(done.map(|()| Reply::McpSetups { servers }));
+            }
+            Message::Services { change, reply } => {
+                let done = change.map_or(Ok(()), |it| self.services.change(it));
+                let _ = reply.send(done.map(|()| Reply::Services { services: self.services.all() }));
             }
             Message::ModelClasses { set, reply } => {
                 let Reply::Accounts { accounts } = self.accounts() else { unreachable!() };

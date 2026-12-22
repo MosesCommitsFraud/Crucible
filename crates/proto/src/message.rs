@@ -11,8 +11,9 @@ use crate::model::{
     IssueDetail, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, McpSetup,
     Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel,
     Plugin, Program, Pull, PullDetail, PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft,
-    Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent, Step, TaskLink, Team,
-    TeamTemplate, Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
+    Repository, Run, RunAct, RunDetail, Said, Section, Server, Service, ServiceKey, SignedIn, Skill, Span,
+    Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms,
+    WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::writing::{Writing, WritingNow};
@@ -425,6 +426,16 @@ pub enum Call {
         name: String,
         #[serde(default)]
         project: Option<ProjectId>,
+    },
+    /// The services Crucible has a token of the user for. Answered with [`Reply::Services`], as all calls about them.
+    Services,
+    /// Keeps the token unless the service refuses it, in place of one from before.
+    SignInTo {
+        key: ServiceKey,
+    },
+    /// Forgets the token. The service still knows it.
+    SignOutOf {
+        service: Service,
     },
     /// The user's own team templates. Answered with [`Reply::TeamTemplates`], as all calls about them.
     TeamTemplates,
@@ -978,6 +989,9 @@ pub enum Reply {
     McpSetups {
         servers: Vec<McpSetup>,
     },
+    Services {
+        services: Vec<SignedIn>,
+    },
     TeamTemplates {
         templates: Vec<TeamTemplate>,
     },
@@ -1115,7 +1129,9 @@ reasons! {
     NoForgejoLogin NotAllowed "sign in with `fj auth login` or `gt auth login` first",
     NoAzureProgram NotFound "the Azure CLI (az) is not installed",
     NoAzureLogin NotAllowed "sign in to Azure DevOps with `az login` first",
-    NoForge NotFound "this repository has no server on GitHub, GitLab, Forgejo, Gitea or Azure DevOps",
+    BadToken Invalid "this is no token",
+    NoBitbucketKey NotAllowed "Bitbucket needs a token of yours, or does not take the one it has",
+    NoForge NotFound "this repository has no server on GitHub, GitLab, Forgejo, Gitea, Bitbucket or Azure DevOps",
     NotOffered Invalid "the server of this project does not offer that",
     PullMoved Conflict "the pull request has changed since",
     NoServer Conflict "this repository has no server to push to",
@@ -1267,6 +1283,15 @@ mod tests {
                 server: McpSetup { name: "docs".into(), command: "docs-mcp".into(), ..McpSetup::default() },
             },
             Call::RemoveMcp { name: "docs".into(), project: None },
+            Call::Services,
+            Call::SignInTo {
+                key: ServiceKey {
+                    service: Service::Bitbucket,
+                    user: "anna@example.org".into(),
+                    token: "t0".into(),
+                },
+            },
+            Call::SignOutOf { service: Service::Bitbucket },
             Call::ModelClass {
                 account: "claude-1".into(),
                 model: "claude-haiku-5-5".into(),

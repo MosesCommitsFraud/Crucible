@@ -302,7 +302,9 @@ texts! {
     because_no_forgejo_login: "Crucible nutzt für diesen Server die Anmeldung der Forgejo CLI (fj) oder der Gitea CLI (gt), und keine von beiden hat eine. Melde dich im Terminal mit „fj auth login“ oder „gt auth login“ an.", "For this server Crucible uses the sign-in of the Forgejo CLI (fj) or the Gitea CLI (gt), and neither has one. Sign in with “fj auth login” or “gt auth login” in a terminal.";
     because_no_azure_program: "Für Projekte auf Azure DevOps braucht Crucible die Azure CLI (az). Einstellungen, Versionsverwaltung sagt, wie man sie installiert.", "Crucible needs the Azure CLI (az) for projects on Azure DevOps. Settings, Source control says how to install it.";
     because_no_azure_login: "Azure DevOps nimmt die Anmeldung nicht an. Melde dich mit „az login“ im Terminal an, mit einem Konto, das zu der Organisation gehört.", "Azure DevOps does not accept the sign-in. Sign in with “az login” in a terminal, with an account that belongs to the organization.";
-    because_no_forge: "Dieses Projekt hat keinen Server bei GitHub, GitLab, Forgejo, Gitea oder Azure DevOps.", "This project has no server on GitHub, GitLab, Forgejo, Gitea or Azure DevOps.";
+    because_no_bitbucket_key: "Für Projekte auf Bitbucket braucht Crucible ein gültiges Token von dir. Du gibst es in den Einstellungen unter Versionsverwaltung ein.", "Crucible needs a valid token of yours for projects on Bitbucket. Enter it in the settings under Source control.";
+    because_bad_token: "Das ist kein Token. Kopiere es noch einmal ganz, ohne Leerzeichen.", "This is no token. Copy it again as a whole, without spaces.";
+    because_no_forge: "Dieses Projekt hat keinen Server bei GitHub, GitLab, Forgejo, Gitea, Bitbucket oder Azure DevOps.", "This project has no server on GitHub, GitLab, Forgejo, Gitea, Bitbucket or Azure DevOps.";
     because_not_offered: "Der Server dieses Projekts bietet das nicht an.", "The server of this project does not offer that.";
     because_pull_moved: "Der Pull Request hat sich inzwischen geändert. Lade ihn neu und sieh ihn dir noch einmal an.", "The pull request has changed since. Load it again and take another look.";
     create_pull: "PR erstellen", "Create PR";
@@ -1556,6 +1558,16 @@ texts! {
     environments: "Umgebungen", "Environments";
     reset: "Zurücksetzen", "Reset";
     programs: "Programme", "Programs";
+    services: "Dienste mit Token", "Services with a token";
+    service_signed_in: "Angemeldet", "Signed in";
+    service_kept: "Token hinterlegt. Wem es gehört, sagt der Dienst nicht.", "Token stored. The service does not say whose it is.";
+    service_sign_out: "Token entfernen", "Remove token";
+    service_new_token: "Token erstellen", "Create a token";
+    service_user: "E-Mail des Kontos", "Email of the account";
+    service_token: "Token", "Token";
+    bitbucket_detail: "Bitbucket hat kein eigenes Programm. Crucible fragt es mit einem Token von dir nach Pull Requests und Pipelines.", "Bitbucket has no program of its own. Crucible asks it for pull requests and pipelines with a token of yours.";
+    bitbucket_user_detail: "Leer lassen für ein Token, das zu einem Repository, einem Projekt oder einem Workspace gehört.", "Leave this empty for a token that belongs to a repository, a project or a workspace.";
+    bitbucket_token_detail: "Es braucht Lesen und Schreiben für Repositories, Pull Requests und Pipelines, dazu Lesen für Konto und Workspace. Es bleibt auf diesem Rechner.", "It needs read and write access to repositories, pull requests and pipelines, and read access to the account and the workspace. It stays on this computer.";
     git_detail: "Commits, Branches und Worktrees gehen über das installierte Git, mit deinen Hooks, Einstellungen und Anmeldungen.", "Commits, branches and worktrees go through the installed Git, with your hooks, settings and sign-ins.";
     gh_detail: "Das Programm von GitHub für Issues und Pull Requests. Agenten nutzen es im Thread.", "GitHub's own program for issues and pull requests. Agents use it in a thread.";
     fj_detail: "Das Programm für Codeberg und andere Server mit Forgejo. Crucible nutzt seine Anmeldung.", "The program for Codeberg and other servers with Forgejo. Crucible uses its sign-in.";
@@ -1563,9 +1575,6 @@ texts! {
     az_detail: "Das Programm von Azure. Crucible nutzt seine Anmeldung für Azure DevOps.", "Azure's own program. Crucible uses its sign-in for Azure DevOps.";
     glab_detail: "Das Programm von GitLab für Issues, Merge Requests und Pipelines.", "GitLab's own program for issues, merge requests and pipelines.";
     not_installed: "Nicht gefunden", "Not found";
-    issues_and_pulls: "Issues und Pull Requests", "Issues and pull requests";
-    hosting_unknown: "Issues fehlen noch", "Issues are still missing";
-    hosting_detail: "Committen, pushen, einen Pull Request erstellen und mergen geht unter den Änderungen eines Threads. Issues bearbeitet der Agent mit den Programmen oben.", "Commit, push, create a pull request and merge it below the changes of a thread. For issues the agent uses the programs above.";
     this_machine: "Dieser Rechner", "This computer";
     this_machine_detail: "Hier laufen der Daemon, die Agenten und die Terminals.", "The daemon, the agents and the terminals run here.";
     shell: "Shell", "Shell";

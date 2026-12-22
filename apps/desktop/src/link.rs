@@ -67,6 +67,8 @@ pub enum News {
     ModelClasses(Vec<crucible_proto::ClassModel>),
     /// The MCP servers set up in Crucible, or why a change of them failed.
     Mcp(Result<Vec<crucible_proto::McpSetup>, Failure>),
+    /// The services there is a token for, or why a change of them failed.
+    Services(Result<Vec<crucible_proto::SignedIn>, Failure>),
     Listening(ThreadId, Vec<Listening>),
     KnownProjects(Vec<KnownProject>),
     /// What a thread changed, or why that is not known.
@@ -226,6 +228,7 @@ enum Wish {
     AccountTasks(Option<(String, Option<u32>)>),
     ModelClasses(Option<(String, String, Option<crucible_proto::ModelClass>)>),
     Mcp(Call),
+    Services(Call),
     LocalModel(String, crucible_proto::ModelAct),
     Llama(Option<crucible_proto::LlamaStart>),
     Tasks,
@@ -690,6 +693,11 @@ impl Link {
     /// One of the calls about MCP servers set up in Crucible, answered with [`News::Mcp`].
     pub fn mcp(&self, call: Call) {
         self.wish(Wish::Mcp(call));
+    }
+
+    /// One of the calls about services with a token, answered with [`News::Services`].
+    pub fn services(&self, call: Call) {
+        self.wish(Wish::Services(call));
     }
 
     /// Answered with [`News::ModelClasses`], after putting a model into a class if one is named.
@@ -1989,6 +1997,16 @@ async fn serve(
                             Ok(Reply::McpSetups { servers }) => News::Mcp(Ok(servers)),
                             Ok(_) => News::Mcp(Err(Reason::Unknown.into())),
                             Err(error) => News::Mcp(Err(error.into())),
+                        });
+                    });
+                }
+                Some(Wish::Services(call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(match client.call(call).await {
+                            Ok(Reply::Services { services }) => News::Services(Ok(services)),
+                            Ok(_) => News::Services(Err(Reason::Unknown.into())),
+                            Err(error) => News::Services(Err(error.into())),
                         });
                     });
                 }

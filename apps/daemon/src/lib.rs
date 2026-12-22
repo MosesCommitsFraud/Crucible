@@ -33,6 +33,7 @@ mod releases;
 mod runs;
 mod said;
 mod servers;
+mod services;
 mod setup;
 mod setups;
 mod storage;

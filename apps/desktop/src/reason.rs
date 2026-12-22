@@ -32,6 +32,8 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::NoForgejoLogin) => texts.because_no_forgejo_login,
         Some(Reason::NoAzureProgram) => texts.because_no_azure_program,
         Some(Reason::NoAzureLogin) => texts.because_no_azure_login,
+        Some(Reason::NoBitbucketKey) => texts.because_no_bitbucket_key,
+        Some(Reason::BadToken) => texts.because_bad_token,
         Some(Reason::NoForge) => texts.because_no_forge,
         Some(Reason::NotOffered) => texts.because_not_offered,
         Some(Reason::PullMoved) => texts.because_pull_moved,

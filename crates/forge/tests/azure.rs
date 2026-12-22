@@ -2,8 +2,9 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod server;
+
 use std::path::Path;
-use std::sync::{Arc, Mutex};
 
 use crucible_forge::Azure;
 use crucible_proto::{
@@ -11,76 +12,33 @@ use crucible_proto::{
     PullFacet, PullState, Reason, Reviewed, RunAct, RunState, Verdict,
 };
 use serde_json::{Value, json};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use server::{Server, said};
 
-struct Server {
+const HEADER: &str = "Authorization: Bearer pass";
+
+struct Stand {
     azure: Azure,
     base: String,
-    asked: Arc<Mutex<Vec<(String, Value)>>>,
+    server: Server,
 }
 
-/// Knows an answer to each of these questions, and to no other.
-async fn server(answers: Vec<(String, Value)>) -> Server {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}/work", listener.local_addr().unwrap());
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let log = asked.clone();
-    tokio::spawn(async move {
-        loop {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut said = Vec::new();
-            let (head, body) = loop {
-                let mut part = [0; 4096];
-                let length = stream.read(&mut part).await.unwrap();
-                said.extend_from_slice(&part[..length]);
-                let text = String::from_utf8_lossy(&said).into_owned();
-                let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
-                let length = head.lines().find_map(|it| it.strip_prefix("Content-Length: "));
-                if body.len() >= length.map_or(0, |it| it.parse().unwrap()) {
-                    break (head.to_owned(), body.to_owned());
-                }
-            };
-            assert!(head.contains("Authorization: Bearer pass"), "{head}");
-            let mut line = head.lines().next().unwrap().split(' ');
-            let (method, path) = (line.next().unwrap(), line.next().unwrap());
-            let body: Value = serde_json::from_str(&body).unwrap_or_default();
-            let patches = head.contains("Content-Type: application/json-patch+json");
-            assert_eq!(patches, body.is_array(), "{head}");
-            // Everything but this comes with a version, which is of no interest.
-            let path = path.strip_prefix("/work/").unwrap();
-            let path = path.strip_suffix("api-version=7.1").unwrap_or(path).trim_end_matches(['?', '&']);
-            let question = format!("{method} {path}").replace("My%20App/_apis/git/repositories/app", "{R}");
-            let question = question.replace("My%20App/_apis", "{P}");
-            log.lock().unwrap().push((question.clone(), body));
-            let answer = answers.iter().find(|it| it.0 == question);
-            let status = if answer.is_some() { "200 OK" } else { "404 Not Found" };
-            let missing = json!({ "message": format!("TF401019: no {question}") });
-            let said = match answer.map_or(&missing, |it| &it.1) {
-                Value::String(said) => said.clone(),
-                said => said.to_string(),
-            };
-            let length = said.len();
-            let answer =
-                format!("HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{said}");
-            stream.write_all(answer.as_bytes()).await.unwrap();
-        }
-    });
-    let header = "Authorization: Bearer pass".to_owned();
-    let azure = Azure::through(base.clone(), header, Path::new("."), "My App", "app");
-    Server { azure, base, asked }
+async fn server(answers: Vec<(String, Value)>) -> Stand {
+    let short = |path: &str| {
+        // Everything but this comes with a version, which is of no interest.
+        let path = path.strip_prefix("/work/").unwrap();
+        let path = path.strip_suffix("api-version=7.1").unwrap_or(path).trim_end_matches(['?', '&']);
+        path.replace("My%20App/_apis/git/repositories/app", "{R}").replace("My%20App/_apis", "{P}")
+    };
+    let server = Server::new(answers, HEADER, short).await;
+    let base = format!("{}/work", server.base);
+    let azure = Azure::through(base.clone(), HEADER.into(), Path::new("."), "My App", "app");
+    Stand { azure, base, server }
 }
 
-impl Server {
-    /// What changed something: how, where and with what.
+impl Stand {
     fn changed(&self) -> Vec<(String, Value)> {
-        let asked = self.asked.lock().unwrap();
-        asked.iter().filter(|it| !it.0.starts_with("GET")).cloned().collect()
+        self.server.changed()
     }
-}
-
-fn said(asked: &str, said: Value) -> (String, Value) {
-    (asked.to_owned(), said)
 }
 
 fn all(of: Value) -> Value {
@@ -397,7 +355,7 @@ async fn git_compares_what_the_last_push_changed() {
     let round = |id: u64, head: &str| json!({ "id": id, "commonRefCommit": { "commitId": commits[0] }, "sourceRefCommit": { "commitId": head } });
     let rounds = all(json!([round(2, &commits[2]), round(1, &commits[1])]));
     let server = server(vec![said("GET {R}/pullrequests/7/iterations", rounds)]).await;
-    let azure = Azure::through(server.base, "Authorization: Bearer pass".into(), there, "My App", "app");
+    let azure = Azure::through(server.base, HEADER.into(), there, "My App", "app");
     let changes = azure.diff(7).await.unwrap();
     assert!(changes.patch.contains("-one\n+three\n") && !changes.cut, "{}", changes.patch);
 }
@@ -573,6 +531,6 @@ async fn work_items_are_issues() {
 async fn what_the_server_says_is_told() {
     let server = server(Vec::new()).await;
     let failure = server.azure.ready(7).await.unwrap_err();
-    assert!(failure.message.contains("TF401019"), "{failure:?}");
+    assert!(failure.message.contains("nothing at PATCH"), "{failure:?}");
     assert_eq!(server.azure.releases().await.unwrap_err().reason, Some(Reason::NotOffered));
 }

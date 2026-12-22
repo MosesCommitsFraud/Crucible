@@ -69,6 +69,7 @@ mod runs;
 mod said;
 mod screen;
 mod sending;
+mod services;
 mod settings;
 mod settled;
 mod sheet;

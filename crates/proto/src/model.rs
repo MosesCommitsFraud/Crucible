@@ -2711,6 +2711,36 @@ pub struct ClassModel {
     pub class: ModelClass,
 }
 
+/// A service for pull requests or issues that no program on the computer signs in to. The user gives Crucible a token
+/// for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Service {
+    Bitbucket,
+}
+
+impl Service {
+    pub const ALL: [Self; 1] = [Self::Bitbucket];
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceKey {
+    pub service: Service,
+    /// The address of the account, where the token belongs to a person.
+    #[serde(default)]
+    pub user: String,
+    pub token: String,
+}
+
+/// A service the daemon has a token for, which it keeps to itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedIn {
+    pub service: Service,
+    /// What the service calls whoever the token belongs to. Empty if it does not say.
+    #[serde(default)]
+    pub name: String,
+}
+
 /// An MCP server set up in Crucible, for the sessions of one project or, without one, of all.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpSetup {

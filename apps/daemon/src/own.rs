@@ -251,7 +251,7 @@ pub fn tools() -> Vec<OwnTool> {
         },
         OwnTool {
             name: PULLS.into(),
-            description: "List the pull requests of this thread's project on GitHub, GitLab, Forgejo or Azure DevOps with their checks. Reads only."
+            description: "List the pull requests of this thread's project on GitHub, GitLab, Forgejo, Bitbucket or Azure DevOps with their checks. Reads only."
                 .into(),
             schema: json!({
                 "type": "object",

@@ -46,8 +46,12 @@ impl Remote {
         let path = path.trim_matches('/');
         let path = path.strip_suffix(".git").unwrap_or(path);
         let host = host.to_lowercase();
-        // Where a firewall lets only pages through, GitLab also takes the shell under this name.
-        let host = if host == "altssh.gitlab.com" { "gitlab.com".into() } else { host };
+        // Where a firewall lets only pages through, these also take the shell under another name.
+        let host = match host.as_str() {
+            "altssh.gitlab.com" => "gitlab.com".into(),
+            "altssh.bitbucket.org" => "bitbucket.org".into(),
+            _ => host,
+        };
         (!host.is_empty() && path.contains('/')).then(|| Self { host, path: path.to_owned(), way })
     }
 

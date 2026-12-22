@@ -1070,6 +1070,7 @@ const OWN: &[Scene] = &[
             Installed { id: "az".into(), version: None },
         ];
         app.hear(News::Machine(Ok((status, tools))));
+        app.hear(News::Services(Ok(Vec::new())));
         app.page = Some(Page::SourceControl);
     }),
     ("about", |app| {

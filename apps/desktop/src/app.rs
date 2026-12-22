@@ -1121,6 +1121,7 @@ impl App {
             News::OtherAccounts(address, accounts) => self.accounts_known_of(&address, accounts),
             News::OtherLoad(address, load) => self.load_known_of(&address, load.ok()),
             News::Looked(host, found) => self.looked(&host, found),
+            News::Renewed(address, result) => self.renewed(&address, result),
             News::Keys(host, keys) => self.keys_known(&host, keys),
             News::Folder(address, path, folder) => {
                 self.folder_known(address.as_deref(), &path, folder);

@@ -37,7 +37,7 @@ impl App {
     /// Not if it is newer, so that two installations do not take turns.
     fn daemon_is_old(&self) -> bool {
         let version = self.daemon.version.as_deref().and_then(numbers);
-        let own = numbers(env!("CARGO_PKG_VERSION"));
+        let own = numbers(OWN);
         match version {
             None => false,
             // `None` is less than any time: one that does not say it is from before.
@@ -69,7 +69,10 @@ impl App {
     }
 }
 
-fn numbers(version: &str) -> Option<Vec<u64>> {
+/// The version of this window and of the daemon that comes with it.
+pub const OWN: &str = env!("CARGO_PKG_VERSION");
+
+pub fn numbers(version: &str) -> Option<Vec<u64>> {
     version.split(['-', '+']).next()?.split('.').map(|it| it.parse().ok()).collect()
 }
 

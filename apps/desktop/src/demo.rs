@@ -1279,6 +1279,13 @@ const OWN: &[Scene] = &[
         app.environments.picked = Some(crate::environments::Node::Computer(Some("anna@server".into())));
         app.page = Some(Page::Environments);
     }),
+    ("environments-old", |app| {
+        machines(app);
+        app.environments.kept.listed = true;
+        let met = Update::Met { version: "0.0.0".into(), built: None };
+        app.hear(News::Other("anna@server".into(), Box::new(met)));
+        app.page = Some(Page::Environments);
+    }),
     ("environments-menu", |app| {
         machines(app);
         app.environments.kept.listed = true;

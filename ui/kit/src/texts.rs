@@ -3425,6 +3425,16 @@ texts! {
     machine_ends: "Der Rechner beendet beim Abmelden alles, auch Agenten. Das verhindert dort: loginctl enable-linger", "The computer ends everything when you sign out, agents too. This prevents it there: loginctl enable-linger";
     machine_install: "Einrichten", "Set up";
     machine_install_why: "Crucible ist dort noch nicht. Es kommt in deinen Benutzerordner, ohne Root und ohne offenen Port.", "Crucible is not there yet. It goes into your home folder, without root and without an open port.";
+    update_again: "Erneut aktualisieren", "Retry update";
+    update_all: "Alle aktualisieren", "Update all";
+    update_from_to: "Update verfügbar: {} → {}", "Update available: {} → {}";
+    renew_loading: "Wird übertragen…", "Copying…";
+    renew_restarting: "Wird neu gestartet…", "Restarting…";
+    renewed: "{} aktualisiert", "{} updated";
+    renewed_to: "Wieder verbunden mit Version {}.", "Reconnected on version {}.";
+    renew_still_old: "Dort läuft noch die alte Version. Ist ein anderer Crucible-Dienst installiert, aktualisiere ihn auf dem Rechner selbst.", "The old version still runs there. If another Crucible service is installed, update it on that machine.";
+    renew_title: "{} aktualisieren?", "Update {}?";
+    renew_why: "Crucible überträgt seinen Hintergrunddienst über SSH und startet ihn dort neu.", "Crucible copies its background service over SSH and restarts it there.";
     machine_by_hand: "Für dieses System hat Crucible hier kein Programm dabei. Installiere Crucible dort und prüfe dann neu.", "Crucible has no program for this system here. Install Crucible there, then check again.";
     remove_machine_why: "Er verschwindet nur aus diesem Fenster. Seine Projekte, Threads und Agenten bleiben, wie sie sind.", "It only leaves this window. Its projects, threads and agents stay as they are.";
     no_folders: "Keine Ordner", "No folders";
@@ -3641,6 +3651,7 @@ texts! {
     files_along: ("1 Datei geändert", "{n} Dateien geändert"), ("1 file changed", "{n} files changed");
     files_more: ("und 1 weitere", "und {n} weitere"), ("and 1 more", "and {n} more");
     vm_cpus: ("1 CPU", "{n} CPUs"), ("1 CPU", "{n} CPUs");
+    terminals_end: ("1 offenes Terminal endet.", "{n} offene Terminals enden."), ("1 open terminal ends.", "{n} open terminals end.");
     turns_broken_off: ("1 Agent arbeitet dort gerade und bricht ab.", "{n} Agenten arbeiten dort gerade und brechen ab."), ("1 agent works there now and stops.", "{n} agents work there now and stop.");
     terminals_open: ("1 Terminal", "{n} Terminals"), ("1 terminal", "{n} terminals");
     messages_waiting: ("1 Nachricht wartet", "{n} Nachrichten warten"), ("1 message waits", "{n} messages wait");

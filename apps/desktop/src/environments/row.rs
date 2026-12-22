@@ -8,7 +8,7 @@ use crucible_theme::{font, icons, size};
 use rune::{El, Icon, col, icon, row, text};
 use rune_kit::{ControlSize, Menu, MenuEntry, MenuItem, Placement, Switch};
 
-use super::{SHAPES, named, picture, reached};
+use super::{SHAPES, named, picture, reached, renew};
 use crate::app::App;
 use crate::handing::Home;
 use crate::others::Reach;
@@ -30,7 +30,11 @@ pub fn about(app: &App, home: &Home, look: &Look) -> String {
     };
     let reach = app.reach_of(home);
     let version = version.filter(|_| reach == Reach::Connected);
-    let parts = [Some(way(home, texts)), Some(reached(&reach, texts)), version];
+    // That it does not answer for a moment is part of it.
+    let restarts = home.as_ref().and_then(|it| app.others.get(it)?.renewal.as_ref());
+    let restarts = matches!(restarts, Some(renew::Renewal::Restarting { .. }));
+    let said = if restarts { texts.host_restarting.to_owned() } else { reached(&reach, texts) };
+    let parts = [Some(way(home, texts)), Some(said), version];
     parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
@@ -42,6 +46,10 @@ pub fn line(app: &App, home: &Home, look: &Look, layer: &mut Vec<El>) -> El {
     let dim = |it: El| if off { it.opacity(0.6) } else { it };
     let sign = icon(app.picture_of(home), 16.0).key("sign").color(t.muted_foreground).a11y_hidden();
     let about = about(app, home, look);
+    let behind = home.as_ref().and_then(|it| app.behind(it));
+    let help = std::iter::once(about.clone()).chain(behind.map(|it| renew::available(it, texts)));
+    let help = help.collect::<Vec<_>>().join("\n");
+    let renewal = home.as_ref().and_then(|it| app.others.get(it)?.renewal.as_ref());
     let words = col()
         .key("words")
         .w(0.0)
@@ -53,8 +61,9 @@ pub fn line(app: &App, home: &Home, look: &Look, layer: &mut Vec<El>) -> El {
                 .font(font::SMALL)
                 .color(t.muted_foreground)
                 .truncate()
-                .help(about),
-        );
+                .help(help),
+        )
+        .children(renewal.map(|it| renew::progress(it, look)));
     let switch = home.clone().map(|address| {
         Switch::new(!off)
             .key("switch")
@@ -66,7 +75,14 @@ pub fn line(app: &App, home: &Home, look: &Look, layer: &mut Vec<El>) -> El {
             .min_h(size::TARGET)
             .center_y()
     });
-    let ends = row().key("ends").gap(4.0).center_y().children(switch).child(more(app, home, look, layer));
+    let renew = home.as_ref().and_then(|it| renew::button(app, it, look));
+    let ends = row()
+        .key("ends")
+        .gap(4.0)
+        .center_y()
+        .children(renew)
+        .children(switch)
+        .child(more(app, home, look, layer));
     let place = home.as_deref().map_or("this".to_owned(), |it| it.replace('/', "-"));
     row()
         .key(format!("environment-{place}"))

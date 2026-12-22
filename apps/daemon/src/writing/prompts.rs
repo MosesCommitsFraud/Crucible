@@ -11,7 +11,7 @@ const MESSAGE: usize = 8_000;
 const FILES: usize = 4_000;
 
 /// What the user wants, under a heading of its own.
-fn wishes(heading: &str, words: &str) -> String {
+pub fn wishes(heading: &str, words: &str) -> String {
     match words.trim() {
         "" => String::new(),
         words => format!("\n\n{heading}\n{}", end(words, WISHES)),

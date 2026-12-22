@@ -335,3 +335,82 @@ async fn nobody_has_to_wait_for_a_name() {
     let asked = yard.place.asked();
     assert_eq!(asked.iter().filter(|it| it.purpose == Purpose::Branch).count(), 1);
 }
+
+#[tokio::test]
+async fn a_commit_without_a_message_says_what_changed() {
+    let yard = Yard::new(Duration::ZERO, |it| match it.purpose {
+        Purpose::Commit if it.prompt.text.contains("+secret") => anyhow::bail!("status 403"),
+        Purpose::Commit => Ok(json!({ "subject": "Add a page.", "body": "- one\n- two" })),
+        _ => anyhow::bail!("not asked here"),
+    })
+    .await;
+    let engine = &yard.place.engine;
+    let thread = yard.thread(|_| "work".into(), "say one").await;
+    let tree = Path::new(&thread.workdir);
+    git(&yard.root, &["config", "user.name", "Test"]);
+    git(&yard.root, &["config", "user.email", "test@example.invalid"]);
+    git(&yard.root, &["config", "commit.gpgsign", "false"]);
+    let last = || git(tree, &["log", "-1", "--format=%B"]).trim().to_owned();
+
+    std::fs::write(tree.join("page"), "hello").unwrap();
+    assert!(engine.commit(thread.id, " ", false).await.is_err(), "nobody asked for a message");
+    engine.commit(thread.id, " ", true).await.unwrap();
+    assert_eq!(last(), "Add a page\n\n- one\n- two");
+    let asked = |yard: &Yard| -> Vec<String> {
+        let asked = yard.place.asked().into_iter().filter(|it| it.purpose == Purpose::Commit);
+        asked.map(|it| it.prompt.text).collect()
+    };
+    let first = asked(&yard).remove(0);
+    assert!(first.contains("from this repository:\nfirst\n\nBranch: work\n"), "{first}");
+    assert!(first.contains("Staged files:\nA\tpage\n") && first.contains("+hello"));
+
+    std::fs::write(tree.join("page"), "mine").unwrap();
+    engine.commit(thread.id, "My own words", true).await.unwrap();
+    assert_eq!((last().as_str(), asked(&yard).len()), ("My own words", 1));
+    // Without a model it is called like the thread, and nothing is said about that.
+    std::fs::write(tree.join("page"), "secret").unwrap();
+    engine.commit(thread.id, "", true).await.unwrap();
+    assert_eq!((last().as_str(), asked(&yard).len()), ("say one", 2));
+}
+
+#[tokio::test]
+async fn a_pull_request_is_described_by_what_its_branch_changes() {
+    let yard = Yard::new(Duration::ZERO, |it| match it.purpose {
+        Purpose::Pull if it.prompt.text.contains("+secret") => anyhow::bail!("status 403"),
+        Purpose::Pull => Ok(json!({ "title": "Add a page\n", "body": "## Why\nIt was missing." })),
+        _ => anyhow::bail!("not asked here"),
+    })
+    .await;
+    let engine = &yard.place.engine;
+    let server = yard.place.dir.path().join("server");
+    std::fs::create_dir(&server).unwrap();
+    git(&server, &["init", "--quiet", "--bare"]);
+    std::fs::write(yard.root.join("pull_request_template.md"), "## Why\n<!-- say it -->").unwrap();
+    git(&yard.root, &["add", "."]);
+    git(&yard.root, &["commit", "--quiet", "--message", "Add a form"]);
+    git(&yard.root, &["remote", "add", "origin", &server.to_string_lossy()]);
+    git(&yard.root, &["push", "--quiet", "origin", "main"]);
+    let thread = yard.thread(|end| format!("crucible/issue-7-page-{end}"), "say one").await;
+    let tree = Path::new(&thread.workdir);
+    let commit = |content: &str, title: &str| {
+        std::fs::write(tree.join("page"), content).unwrap();
+        git(tree, &["add", "."]);
+        git(tree, &["commit", "--quiet", "--message", title]);
+    };
+    let words = async || {
+        let Ok(Reply::Outgoing { outgoing: Some(found) }) = engine.outgoing(thread.id).await else {
+            panic!()
+        };
+        engine.pull_words(thread.id, tree, &found).await.unwrap()
+    };
+    commit("hello", "Begin");
+    let (title, body) = words().await;
+    assert_eq!((title.as_str(), body.as_str()), ("Add a page", "Closes #7\n\n## Why\nIt was missing."));
+    let asked = yard.place.asked().into_iter().rfind(|it| it.purpose == Purpose::Pull).unwrap().prompt.text;
+    assert!(asked.contains("change request template:\n## Why\n<!-- say it -->"), "{asked}");
+    assert!(asked.contains("USER:\nsay one\n\nASSISTANT:\none") && asked.contains("Base branch: main\n"));
+    assert!(asked.contains(" Begin\n\nDiff stat:\n page | 1 +") && asked.contains("+hello"));
+
+    commit("secret", "Go on");
+    assert_eq!(words().await, ("say one".into(), "Closes #7\n\n- Begin\n- Go on".into()));
+}

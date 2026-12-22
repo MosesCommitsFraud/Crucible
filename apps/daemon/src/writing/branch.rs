@@ -64,14 +64,17 @@ fn prefixed(prefix: &str, name: &str) -> String {
     parts.join("/")
 }
 
+/// The issue that a client named the branch for.
+pub fn issue(branch: &str) -> Option<u64> {
+    let (number, _) = branch.strip_prefix(OWN)?.strip_prefix("issue-")?.split_once('-')?;
+    number.parse().ok()
+}
+
 /// Whether nobody chose this name: a client made it up from the first message. One that says which issue it is for
 /// stays as it is, because the pull request closes that one.
 pub fn made_up(branch: &str, thread: ThreadId) -> bool {
     let id = thread.to_string();
-    let issue = |rest: &str| {
-        rest.strip_prefix("issue-").is_some_and(|it| it.starts_with(|it: char| it.is_ascii_digit()))
-    };
-    branch.strip_prefix(OWN).is_some_and(|it| it.ends_with(&id[id.len() - 6..]) && !issue(it))
+    branch.strip_prefix(OWN).is_some_and(|it| it.ends_with(&id[id.len() - 6..])) && issue(branch).is_none()
 }
 
 /// The made up name with the prefix that the user chose, which stays if no model can say it better.
@@ -138,6 +141,10 @@ mod tests {
             assert!(!made_up(&other, thread), "{other}");
         }
         assert!(made_up(&format!("crucible/issue-tracker-{end}"), thread));
+        assert_eq!(
+            (issue("crucible/issue-7-crash"), issue("feature/issue-7-x"), issue("crucible/issue-7")),
+            (Some(7), None, None)
+        );
         assert_eq!(plain(&own, &ways(Naming::Prefix, "me")), format!("me/fix-it-{end}"));
         assert_eq!(plain(&own, &ways(Naming::Kind, "me")), own);
     }

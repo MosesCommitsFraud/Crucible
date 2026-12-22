@@ -10,7 +10,9 @@ mod outgoing;
 mod revision;
 mod search;
 mod steps;
+mod summary;
 mod sync;
+mod template;
 
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
@@ -31,7 +33,9 @@ pub use outgoing::{Commit, Outgoing, beyond, branch, commit_all, credits_agent, 
 pub use revision::{Kind, Named, file_at, files_at, names, resolve};
 pub use search::{Line, search};
 pub use steps::{Step, go_back, steps};
+pub use summary::{Summary, branch_summary, recent_titles, uncommitted_summary};
 pub use sync::{Tracking, bring, fetch, sync, tracking};
+pub use template::pull_template;
 
 /// The branch a folder is on, if it belongs to a repository.
 #[derive(Clone, Debug, PartialEq, Eq)]

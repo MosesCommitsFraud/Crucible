@@ -420,6 +420,8 @@ pub struct App {
     pub storage: Storage,
     pub spending: Spending,
     pub machine: Machine,
+    /// How short texts are written. `None` as long as the daemon has not said it, also if it cannot.
+    pub writing: Option<crucible_proto::WritingNow>,
     /// MCP servers set up in Crucible.
     pub set_up: crate::mcp::Mcp,
     pub services: crate::services::Services,
@@ -601,6 +603,7 @@ impl App {
             storage: Storage::default(),
             spending: Spending::default(),
             machine: Machine::default(),
+            writing: None,
             set_up: crate::mcp::Mcp::default(),
             services: crate::services::Services::default(),
             templates: crate::templates::Templates::default(),
@@ -846,6 +849,7 @@ impl App {
             News::Hand(answer) => self.handed(answer),
             News::Vms(home, answer, acted) => self.vms_known(home, answer, acted),
             News::ToolGroups(off) => self.machine.groups_off = Some(off),
+            News::Writing(now) => self.writing = Some(now),
             News::AccountTasks(limits) => self.agents.task_limits = Some(limits),
             News::ModelClasses(classes) => self.agents.classes = Some(classes),
             News::Mcp(Ok(servers)) => (self.set_up.list, self.set_up.failed) = (Some(servers), None),

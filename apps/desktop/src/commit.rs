@@ -74,9 +74,14 @@ impl App {
         }
     }
 
-    /// Starts with the thread's title, which says what it was about.
+    /// Whether a model writes what is left empty.
+    fn writes(&self) -> bool {
+        self.writing.as_ref().is_some_and(|it| it.forge_writer.is_some())
+    }
+
+    /// Starts with the thread's title, which says what it was about, unless a model finds something better.
     fn write_message(&mut self, tx: &mut Tx) {
-        let title = self.thread().map(|it| it.title.clone()).unwrap_or_default();
+        let title = self.thread().filter(|_| !self.writes()).map(|it| it.title.clone()).unwrap_or_default();
         if let Some(leaving) = &mut self.leaving {
             leaving.message = Some(TextEdit::new(&title));
             tx.focus_when_shown(FIELD, false);
@@ -84,16 +89,14 @@ impl App {
     }
 
     fn commit(&mut self, push: bool) {
-        let ready = self.can_commit();
+        let (ready, writes) = (self.can_commit(), self.writes());
         let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving) else {
             return;
         };
-        let Some(message) = leaving.message.as_ref().map(|it| it.text.trim()).filter(|it| !it.is_empty())
-        else {
-            return;
-        };
+        let message = leaving.message.as_ref().map(|it| it.text.trim());
+        let Some(message) = message.filter(|it| writes || !it.is_empty()) else { return };
         if ready {
-            link.commit(thread, message.to_owned(), push);
+            link.commit(thread, message.to_owned(), push, writes);
             leaving.busy = true;
         }
     }
@@ -113,8 +116,17 @@ impl App {
         self.turn_to(Tab::Changes);
     }
 
-    /// A single commit already says what it is about. Several are listed below the thread's title.
+    /// A single commit already says what it is about. Several are listed below the thread's title. If a model
+    /// writes, all of that is its work.
     pub fn start_pull(&mut self, tx: &mut Tx) {
+        if self.writes() {
+            self.show_changes();
+            if let Some(leaving) = &mut self.leaving {
+                leaving.pull = Some(Writing::default());
+                tx.focus_when_shown(TITLE, false);
+            }
+            return;
+        }
         let title = self.thread().map(|it| it.title.clone()).unwrap_or_default();
         // On GitHub this links the pull request with the issue the branch was started for.
         let closes = self.thread().and_then(|it| it.branch.as_deref()).and_then(crate::branch::issue);
@@ -143,13 +155,15 @@ impl App {
         if !self.can_open_pull() {
             return;
         }
+        let writes = self.writes();
         let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving) else {
             return;
         };
-        let Some(pull) = leaving.pull.as_ref().filter(|it| !it.title.text.trim().is_empty()) else { return };
+        let named = |it: &&Writing| writes || !it.title.text.trim().is_empty();
+        let Some(pull) = leaving.pull.as_ref().filter(named) else { return };
         if !leaving.busy {
             let (title, body) = (pull.title.text.trim().to_owned(), pull.body.text.trim().to_owned());
-            link.open_pull(thread, title, body, pull.draft);
+            link.open_pull(thread, title, body, pull.draft, writes);
             leaving.busy = true;
         }
     }
@@ -222,7 +236,7 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
     let unpushed = if found.remote.is_some() { found.commits.len() } else { 0 };
     if leaving.message.is_none() {
         if let Some(writing) = leaving.pull.as_ref().filter(|_| app.can_open_pull()) {
-            return Some(opening(leaving, writing, look));
+            return Some(opening(leaving, writing, app.writes(), look));
         }
         if let (Some(how), Some(pull)) = (leaving.merging, app.unmerged_pull()) {
             return Some(merging(leaving, how, pull, look));
@@ -249,11 +263,12 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
     let pushed_large = (unpushed > 0).then(|| in_commits(found, look)).flatten();
     let can_commit = app.can_commit();
     if let Some(message) = &leaving.message {
-        let written = can_commit && !message.text.trim().is_empty();
+        let writes = app.writes();
+        let written = can_commit && (writes || !message.text.trim().is_empty());
         let input = TextArea::new(message)
             .plain()
             .label(texts.commit_message)
-            .placeholder(texts.commit_message)
+            .placeholder(if writes { texts.written_if_empty } else { texts.commit_message })
             .auto_grow(1, 8)
             .width(None)
             .on_edit(App::message)
@@ -418,14 +433,15 @@ fn step(look: &Look, leaving: &Leaving, parts: Vec<El>, before: Option<El>, afte
 }
 
 /// Writing a pull request.
-fn opening(leaving: &Leaving, writing: &Writing, look: &Look) -> El {
+fn opening(leaving: &Leaving, writing: &Writing, writes: bool, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let framed = |input: El| {
         let frame = row().w_full().px(8.0).py(4.0).radius(size::CONTROL_RADIUS).border(1.0, theme.line);
         frame.child(input.grow(1.0))
     };
     let field = |edit: &TextEdit, label: &str| {
-        TextArea::new(edit).plain().label(label).placeholder(label).width(None)
+        let hint = if writes { format!("{label}. {}", texts.written_if_empty) } else { label.to_owned() };
+        TextArea::new(edit).plain().label(label).placeholder(hint).width(None)
     };
     let title = field(&writing.title, texts.pull_title)
         .auto_grow(1, 3)
@@ -452,7 +468,7 @@ fn opening(leaving: &Leaving, writing: &Writing, look: &Look) -> El {
         .build(&theme.kit)
         .min_h(size::TARGET)
         .center_y();
-    let written = !leaving.busy && !writing.title.text.trim().is_empty();
+    let written = !leaving.busy && (writes || !writing.title.text.trim().is_empty());
     let open = button(look, texts.create, true, written, App::open_pull).key("open");
     step(look, leaving, vec![way, framed(title), framed(body)], Some(draft), vec![open])
 }

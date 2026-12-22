@@ -15,6 +15,7 @@ mod theme_editor;
 mod theme_search;
 mod themes;
 mod usage;
+mod writing;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

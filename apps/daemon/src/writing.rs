@@ -2,6 +2,7 @@
 //! before if there is no model that can, or if it fails.
 
 pub mod branch;
+pub mod forge;
 mod limit;
 mod pick;
 pub mod prompts;
@@ -26,8 +27,9 @@ const PAUSE: Duration = Duration::from_secs(2);
 /// The most images that go along.
 const IMAGES: usize = 4;
 /// The most of a conversation, and of one message in it, that a new title is made from.
-const SAID: usize = 8_000;
-const EACH: usize = 2_000;
+pub const FOR_TITLE: (usize, usize) = (8_000, 2_000);
+/// The same for a pull request.
+pub const FOR_PULL: (usize, usize) = (16_000, 4_000);
 
 /// Where the programs run. They find nothing there. It is always the same folder, because some keep notes about each
 /// one they ran in.
@@ -105,6 +107,22 @@ impl Desk {
         Ok(branch::written(answer["branch"].as_str().context("the answer has no branch")?, writing))
     }
 
+    /// The message for a commit, if the model found one.
+    pub async fn commit(&self, prompt: String, conventional: bool) -> Result<Option<String>> {
+        let prompt = Prompt { text: prompt, ..Prompt::default() };
+        let answer = self.ask(Purpose::Commit, prompt, &["subject", "body"]).await?;
+        let subject = answer["subject"].as_str().context("the answer has no subject")?;
+        Ok(forge::commit(subject, answer["body"].as_str().unwrap_or_default(), conventional))
+    }
+
+    /// The title and the description of a pull request.
+    pub async fn pull(&self, prompt: String) -> Result<(Option<String>, String)> {
+        let prompt = Prompt { text: prompt, ..Prompt::default() };
+        let answer = self.ask(Purpose::Pull, prompt, &["title", "body"]).await?;
+        let title = answer["title"].as_str().context("the answer has no title")?;
+        Ok((forge::title(title), forge::unsigned(answer["body"].as_str().unwrap_or_default())))
+    }
+
     /// The title of a new thread. Nobody waits for it, so it may take another try.
     pub async fn first_title(
         &self,
@@ -143,7 +161,7 @@ fn images(attachments: &[Attachment]) -> Vec<crucible_agent::prompt::Image> {
 }
 
 /// What was said in a thread, as far as it says what the thread is about.
-pub fn said(conversation: &Conversation) -> String {
+pub fn said(conversation: &Conversation, (most, each): (usize, usize)) -> String {
     let said: Vec<(bool, String)> = conversation
         .items
         .iter()
@@ -159,7 +177,7 @@ pub fn said(conversation: &Conversation) -> String {
         })
         .filter(|it| !it.1.trim().is_empty())
         .collect();
-    if said.is_empty() { String::new() } else { limit::conversation(&said, SAID, EACH) }
+    if said.is_empty() { String::new() } else { limit::conversation(&said, most, each) }
 }
 
 #[cfg(test)]

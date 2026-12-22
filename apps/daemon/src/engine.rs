@@ -267,6 +267,10 @@ enum Message {
         thread: ThreadId,
         reply: oneshot::Sender<Result<writing::Retitling, Failure>>,
     },
+    Describing {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<writing::Describing, Failure>>,
+    },
     /// A title was written for a thread that was called `before`.
     Titled {
         thread: ThreadId,
@@ -1013,9 +1017,17 @@ impl Engine {
     }
 
     /// Pushes first, because the forge can only show what it has.
-    pub async fn open_pull(&self, thread: ThreadId, title: &str, body: &str, draft: bool) -> Answered {
-        let title = title.trim();
-        if title.is_empty() {
+    /// With `write`, an empty title or description is written from what the branch changes.
+    pub async fn open_pull(
+        &self,
+        thread: ThreadId,
+        title: &str,
+        body: &str,
+        draft: bool,
+        write: bool,
+    ) -> Answered {
+        let (title, body) = (title.trim(), body.trim());
+        if title.is_empty() && !write {
             return Err(Failure::new(FailureKind::Invalid, "a pull request needs a title"));
         }
         if crucible_git::credits_agent(body) || crucible_git::credits_agent(title) {
@@ -1024,6 +1036,13 @@ impl Engine {
         self.push(thread).await?;
         let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
         let found = place.outgoing().await.map_err(refused)?.unwrap_or_default();
+        let written = if write && (title.is_empty() || body.is_empty()) && found.onto.is_some() {
+            self.pull_words(thread, &place.folder, &found).await?
+        } else {
+            Default::default()
+        };
+        let title = if title.is_empty() { written.0.as_str() } else { title };
+        let body = if body.is_empty() { written.1.as_str() } else { body };
         let branch = found.branch.ok_or(Reason::NoBranch)?;
         let onto = found.onto.ok_or(Reason::NoBranch)?;
         crate::forge::open(&place.folder, &branch, &onto, title, body, draft).await?;
@@ -1044,7 +1063,16 @@ impl Engine {
         Ok(seen(&place).await)
     }
 
-    pub async fn commit(&self, thread: ThreadId, message: &str) -> Answered {
+    /// With `write`, an empty message is written from what changed.
+    pub async fn commit(&self, thread: ThreadId, message: &str, write: bool) -> Answered {
+        let written = if write && message.trim().is_empty() {
+            // The next turn does not wait for the words, only for the commit.
+            let folder = self.resting(thread).await?.0.folder;
+            Some(self.commit_message(thread, &folder).await?)
+        } else {
+            None
+        };
+        let message = written.as_deref().unwrap_or(message);
         let (place, _held) = self.resting(thread).await?;
         let done = crucible_git::commit_all(&place.folder, message).await;
         done.map_err(refused)?;
@@ -2181,6 +2209,9 @@ impl Worker {
             }
             Message::Retitling { thread, reply } => {
                 let _ = reply.send(self.retitling(thread));
+            }
+            Message::Describing { thread, reply } => {
+                let _ = reply.send(self.describing(thread));
             }
             Message::Titled { thread, before, title } => self.titled(thread, &before, title),
             Message::AccountTasks { set, reply } => {

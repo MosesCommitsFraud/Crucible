@@ -3265,6 +3265,8 @@ texts! {
     install_why: "Crucible führt diesen Befehl auf dem Rechner aus, auf dem die Agenten laufen.", "Crucible runs this command on the computer the agents run on.";
     update_asked: "{} aktualisieren?", "Update {}?";
     update_why: "Crucible führt diesen Befehl auf dem Rechner aus, auf dem die Agenten laufen. Solange beginnt mit diesem Agenten keine Runde.", "Crucible runs this command on the computer the agents run on. No turn starts with this agent until it is done.";
+    auto_update: "Anbieter-CLIs automatisch aktualisieren", "Automatically update provider CLIs";
+    auto_update_detail: "Neuere Anbieter-CLIs installieren, wenn kein Agent arbeitet. Erfordert Update-Prüfungen für Anbieter; fixierte oder manuell installierte CLIs bleiben unverändert.", "Install newer provider CLIs when no agent is working. Needs provider update checks; pinned or manually installed CLIs are left alone.";
     checks_every: "Intervall der Anbieter-Zustandsprüfung", "Provider health check interval";
     checks_every_detail: "Anbieterstatus, Versionen und Modelle im Hintergrund aktualisieren. 0 deaktiviert das.", "Refresh provider status, versions, and models in the background. Set to 0 to disable.";
     checks_updates: "Update-Prüfungen für Anbieter", "Provider update checks";

@@ -161,7 +161,9 @@ async fn a_program_is_only_replaced_while_nothing_works_with_it() {
     tokio::time::sleep(ROUND).await;
     provider.busy.store(true, Ordering::SeqCst);
     assert_eq!(engine.hold("scripted", true).await, Err(Reason::AgentWorks.into()));
+    assert_eq!(engine.rests().await, Ok(false));
     provider.busy.store(false, Ordering::SeqCst);
+    assert_eq!(engine.rests().await, Ok(true));
 
     // The resting session lets go of the program, and no other takes it meanwhile.
     engine.hold("scripted", true).await.unwrap();

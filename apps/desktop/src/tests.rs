@@ -5872,6 +5872,7 @@ fn every_line_the_search_of_the_settings_leads_to_exists() {
             app.show_page(page);
             app.forges.known = scene("source-control").forges.known;
             app.services.list = Some(Vec::new());
+            app.agents.care.upkeep = Some(Default::default());
             for (_, line) in crate::settings::leads(app, texts()).iter().filter(|it| it.0 == page) {
                 app.unfold_setting(line);
             }

@@ -970,7 +970,7 @@ pub struct Terminal {
 }
 
 /// The program of an agent.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Install {
     pub provider: String,
     pub name: String,
@@ -2004,11 +2004,13 @@ pub struct Upkeep {
     pub every: u32,
     /// Asks their makers for newer versions.
     pub updates: bool,
+    /// Installs those too, while no agent works. This one goes on without a window.
+    pub installs: bool,
 }
 
 impl Default for Upkeep {
     fn default() -> Self {
-        Self { every: 300, updates: true }
+        Self { every: 300, updates: true, installs: false }
     }
 }
 

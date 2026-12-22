@@ -161,6 +161,9 @@ enum Message {
         setup: AccountSetup,
         reply: oneshot::Sender<Result<Option<Arc<dyn Provider>>, Failure>>,
     },
+    Rests {
+        reply: oneshot::Sender<Result<bool, Failure>>,
+    },
     Upkeep {
         set: Option<Upkeep>,
         reply: oneshot::Sender<Answered>,
@@ -624,6 +627,11 @@ impl Engine {
     pub async fn programs(&self) -> Result<Vec<Account>, Failure> {
         let providers = self.ask(|reply| Message::Providers { reply }).await?;
         Ok(providers.values().map(|it| it.account()).filter(|it| it.id == it.provider).collect())
+    }
+
+    /// Whether no thread works, whichever agent it has.
+    pub async fn rests(&self) -> Result<bool, Failure> {
+        self.ask(|reply| Message::Rests { reply }).await
     }
 
     /// Ends the resting sessions of this provider and starts no others until it is let go again. Refused while a
@@ -2439,6 +2447,9 @@ impl Worker {
             }
             Message::SetUpAccount { account, setup, reply } => {
                 let _ = reply.send(self.set_up_account(&account, setup));
+            }
+            Message::Rests { reply } => {
+                let _ = reply.send(Ok(!self.state.threads.keys().any(|it| self.works(it))));
             }
             Message::Upkeep { set, reply } => {
                 let done = set.map_or(Ok(()), |it| self.tuning.set_upkeep(it));

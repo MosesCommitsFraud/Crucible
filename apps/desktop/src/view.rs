@@ -171,6 +171,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     crate::settings::tool_dialogs(app, &look, &mut layer);
     crate::settings::chores_dialog(app, &look, &mut layer);
     worktree::dialog(app, &look, &mut layer);
+    crate::plan::save::dialog(app, &look, &mut layer);
     deleting::dialog(app, &look, &mut layer);
     sure::dialog(app, &look, &mut layer);
     crate::updates::sign::question(app, &look, &mut layer);

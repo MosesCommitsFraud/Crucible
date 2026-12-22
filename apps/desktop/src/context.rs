@@ -125,35 +125,6 @@ fn share(tokens: u64, of: u64) -> f32 {
     tokens as f32 / of.max(1) as f32
 }
 
-/// The ring in the header that fills up with the conversation and leads to what it is made of.
-pub fn ring(app: &App, look: &Look) -> Option<El> {
-    let (theme, texts) = (&look.theme, look.texts);
-    let filling = app.chat.filling()?;
-    let full = full(&filling)?;
-    let said = format!("{}: {}", texts.context, amount(&filling, texts));
-    let ring = ProgressCircle::new(full)
-        .size(16.0)
-        .color(level_color(full, look))
-        .track_color(theme.muted.alpha(0.25))
-        .build(&theme.kit)
-        .a11y_hidden();
-    Some(
-        row()
-            .key("context")
-            .size(size::ROW, size::ROW)
-            .center()
-            .radius(size::CONTROL_RADIUS)
-            .hover_fill(theme.raised)
-            .cursor(Cursor::Pointer)
-            .role("button")
-            .label(said.clone())
-            .help(said)
-            .keeps_focus()
-            .child(ring)
-            .on_press(App::toggle_context),
-    )
-}
-
 /// `None` as long as nobody said how much fits.
 fn full(filling: &Filling<'_>) -> Option<f32> {
     let size = filling.context.size.filter(|it| *it > 0)?;

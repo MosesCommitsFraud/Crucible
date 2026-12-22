@@ -14,7 +14,7 @@ use crucible_client::Update;
 const HOUR: Time = 60 * MINUTE;
 const DAY: Time = 24 * HOUR;
 
-pub const SCENES: [Scene; 28] = [
+pub const SCENES: [Scene; 29] = [
     ("harbor", |app| show(app, "Sync offline edits on reconnect")),
     ("harbor-work", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -27,6 +27,10 @@ pub const SCENES: [Scene; 28] = [
     ("harbor-working", |app| show(app, "Dark mode for the notes editor")),
     ("harbor-failed", |app| show(app, "Upgrade to Node 24")),
     ("harbor-new", |app| seed(app)),
+    ("harbor-empty", |app| {
+        seed(app);
+        (app.state.threads, app.state.projects, app.project) = Default::default();
+    }),
     ("harbor-new-project", |app| {
         seed(app);
         app.offer(Of::Projects, &mut Tx::default());

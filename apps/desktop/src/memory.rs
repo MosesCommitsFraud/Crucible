@@ -39,6 +39,10 @@ pub struct Kept {
     /// The projects whose threads the list shows, or none if it shows all.
     pub scope: Vec<ProjectId>,
     pub narrow: bool,
+    /// How wide the list is, unless it is as wide as at first.
+    pub wide: Option<f32>,
+    /// The threads whose infos do not stand beside the chat.
+    pub bare: BTreeSet<ThreadId>,
     /// The page for the first start was left.
     pub started: bool,
     /// The changes beside the chat: whether they are shown, how wide and in how many columns.

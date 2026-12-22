@@ -1,7 +1,7 @@
 //! What there is to know about the open thread: where it works, what it changed, what is still to do and who
 //! else works on it. A column beside the chat, or a menu where there is no room for one.
 
-use crucible_chat::{Agent, Mark, Todo};
+use crucible_chat::{Agent, Mark, Todo, gutter};
 use crucible_kit::{
     KeepsFocus, Look, Texts, change_bars, counts, duration, file_name, icon_button, meter, working,
 };
@@ -14,13 +14,35 @@ use crate::app::App;
 use crate::emblem::agent as sign;
 use crate::{picker, pull};
 
-/// Whether the column fits beside the chat on a card this wide.
-pub fn fits(app: &App, room: f32) -> bool {
-    app.open.is_some() && !app.reviewing && room >= size::INFO_FROM
+/// What stays free between the lines of the chat and the box.
+const CLEAR: f32 = 32.0;
+/// The lines of the chat get no narrower beside it.
+const LINES: f32 = 640.0;
+
+/// Whether the box fits beside the lines of a chat this wide.
+pub fn fits(pane: f32) -> bool {
+    lines_end(pane) - gutter(pane) >= LINES
 }
 
-/// A box of its own at the side of the chat, as high as what is in it.
-pub fn column(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+/// Whether the user wants it beside the open thread.
+pub fn shown(app: &App) -> bool {
+    app.open.is_some_and(|it| !app.bare.contains(&it))
+}
+
+fn lines_end(pane: f32) -> f32 {
+    pane - size::INFO - size::INFO_GAP - CLEAR
+}
+
+/// How much of the pane the chat is centred in, so that its lines, at most `most` wide, end before the box. That is
+/// all of it as long as they do anyway.
+pub fn lane(pane: f32, most: f32) -> f32 {
+    let (side, end) = (gutter(pane), lines_end(pane));
+    let lines = most.min(end - side);
+    2.0 * ((pane - lines) / 2.0).min(end - lines) + lines
+}
+
+/// A box of its own above the right side of a chat this wide and high, as high as what is in it.
+pub fn column(app: &App, look: &Look, pane: f32, high: f32, layer: &mut Vec<El>) -> El {
     let theme = &look.theme;
     let content = col().key("scroll").w_full().min_h(0.0).shrink().scroll(ScrollSpec::default());
     let card = col()
@@ -35,11 +57,16 @@ pub fn column(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .role("complementary")
         .label(look.texts.info)
         .child(content.child(sections(app, look, layer)));
-    col().key("info-side").w(size::INFO + size::INFO_GAP).h_full().pb(size::INFO_GAP).child(card)
+    col()
+        .key("info-side")
+        .absolute(pane - size::INFO - size::INFO_GAP, size::INFO_GAP)
+        .w(size::INFO)
+        .h((high - 2.0 * size::INFO_GAP).max(0.0))
+        .child(card)
 }
 
-/// The button for the menu, and the menu while it is open.
-pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+/// The same as a menu at `button`, where there is no room beside the chat.
+pub fn menu(app: &App, look: &Look, button: El, layer: &mut Vec<El>) -> El {
     // What it opens in turn lies above it.
     let mut above = Vec::new();
     let content = col()
@@ -52,11 +79,7 @@ pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .child(sections(app, look, &mut above));
     let menu = Popover::new("info-menu")
         .label(look.texts.info)
-        .trigger(crucible_kit::toggled(
-            look,
-            icon_button(look, &icons::INFO_CIRCLE, look.texts.info).on_press(App::toggle_info),
-            app.info,
-        ))
+        .trigger(button)
         .open(app.info)
         .on_close(|app: &mut App| app.info = false)
         .close_on_escape(true)

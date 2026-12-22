@@ -213,9 +213,13 @@ impl App {
         self.show_tab(Tab::Terminal(all[to]), tx);
     }
 
+    pub fn shows_terminal(&self) -> bool {
+        self.beside() && matches!(self.tab, Tab::Terminal(_))
+    }
+
     /// Shows the last terminal or a new one, or goes back to only the chat.
     pub fn toggle_terminal(&mut self, tx: &mut Tx) {
-        if self.reviewing && matches!(self.tab, Tab::Terminal(_)) {
+        if self.shows_terminal() {
             self.close_beside();
             return;
         }

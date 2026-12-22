@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod chat;
+mod frame;
 mod notices;
 mod rows;
 mod speed;
@@ -2761,6 +2762,8 @@ fn what_was_typed_is_there_again_after_a_restart() {
     window.rt.state.list.grouping = Grouping::Flat;
     window.rt.state.list.only.projects = vec![project];
     window.rt.state.sidebar = false;
+    window.rt.state.list.edge.wide = Some(300.0);
+    window.rt.state.bare.insert(thread);
     // Saved on its own, without closing the window.
     let start = Instant::now();
     while !std::fs::read_to_string(&file).is_ok_and(|it| it.contains("for this one")) {
@@ -2777,7 +2780,8 @@ fn what_was_typed_is_there_again_after_a_restart() {
     // The scene makes its projects anew, so this one is no place to be in any more.
     assert_eq!(window.rt.state.list.only.projects, [project]);
     assert_eq!(window.rt.state.place(), None);
-    assert!(!window.rt.state.sidebar);
+    assert!(!window.rt.state.sidebar && window.rt.state.bare.contains(&thread));
+    assert_eq!(window.rt.state.list.edge.wide, Some(300.0));
     window.rt.state.open(thread);
     assert_eq!(window.rt.state.draft().text, "for this one");
     assert_eq!(window.rt.state.problem, None);
@@ -3261,7 +3265,7 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         window.rt.state.ignore_space(false);
         window.send("say done");
         window.until(|app| app.review.totals() == Some((2, 0)));
-        window.click("/header/changes");
+        window.click("/header/panels/right-panel");
         assert!(window.shows("Alle Änderungen") || window.shows("All changes"));
         // Files begin closed until the user wants it otherwise.
         assert!(window.shows("notes") && !window.shows("three"));
@@ -3310,7 +3314,7 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
 
         // What changes while nobody works is seen the next time the changes are opened.
         std::fs::write(folder.path().join("new"), "file\n").unwrap();
-        window.click("/tabs/close");
+        window.click("/tabs/panels/right-panel");
         window.command('d');
         window.until(|app| app.review.totals() == Some((3, 0)));
         window.click("/bar/split");
@@ -3381,7 +3385,7 @@ fn a_narrow_chat_drops_words_before_buttons() {
     };
     assert_eq!(shown(1000.0), (true, true));
     assert_eq!(shown(760.0), (true, true));
-    assert_eq!(shown(680.0), (true, false));
+    assert_eq!(shown(640.0), (true, false));
 }
 
 #[test]
@@ -3395,7 +3399,7 @@ fn the_changes_cover_the_chat_if_there_is_no_room_for_both() {
     assert!((400.0..500.0).contains(&beside), "{beside}");
     let (covered, mut window) = chat((1000.0, 700.0));
     assert!(covered > 650.0, "{covered}");
-    window.click("/tabs/close");
+    window.click("/tabs/panels/right-panel");
     assert!(!window.rt.state.reviewing);
     window.command('d');
     assert!(window.rt.state.reviewing);
@@ -4778,7 +4782,7 @@ fn what_was_said_is_found_and_shown_where_it_was() {
 fn a_thread_without_a_project_gets_an_empty_folder() {
     with_daemon(|profile| {
         let mut window = Window::connected(profile);
-        window.click("/aside/without");
+        window.click("/without-project");
         window.settle();
         assert!(window.rt.state.free && window.shows(texts().question_free));
         window.send("say done");
@@ -6239,14 +6243,14 @@ fn the_palette_opens_the_pull_request_only_where_there_is_one() {
 }
 
 #[test]
-fn the_ring_leads_to_what_fills_the_context_and_from_there_to_the_chat() {
+fn the_infos_lead_to_what_fills_the_context_and_from_there_to_the_chat() {
     let mut window = Window::sized((1400.0, 1300.0), |app| {
         *app = scene("context");
         app.toggle_context();
         app.inspected.open = None;
     });
     assert!(!window.rt.state.reviewing);
-    window.click("header/context");
+    window.click("/runner/lines/context");
     assert!(window.rt.state.reviewing && window.rt.state.tab == Tab::Context);
     assert!(window.shows(texts().outside_conversation));
     assert!(!window.shows("release-notes"));
@@ -6285,7 +6289,9 @@ fn the_ring_leads_to_what_fills_the_context_and_from_there_to_the_chat() {
     app.open(other);
     assert_eq!(app.tab, Tab::Context);
     assert_eq!(app.inspected.open, None);
-    window.click("header/context");
+    window.settle();
+    window.click("/tabs/panels/right-panel");
+    assert!(!window.rt.state.reviewing);
 }
 
 #[test]
@@ -6381,6 +6387,7 @@ fn a_conversation_goes_back_to_a_message_and_forks_there() {
         let mut window = Window::connected(profile);
         window.until(|app| !app.accounts.is_empty());
         window.rt.update(|app, _| app.free = true);
+        window.settle();
         for text in ["say first answer", "say second answer"] {
             window.send(text);
             window

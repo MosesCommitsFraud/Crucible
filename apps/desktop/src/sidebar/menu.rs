@@ -138,9 +138,10 @@ fn snooze(app: &App, look: &Look, name: impl Into<String>, threads: Vec<ThreadId
 }
 
 impl App {
-    fn close_menu(&mut self) {
+    pub fn close_menu(&mut self) {
         self.list.menu = None;
         self.list.project_menu = None;
         self.list.submenu = None;
+        self.head.menu = false;
     }
 }

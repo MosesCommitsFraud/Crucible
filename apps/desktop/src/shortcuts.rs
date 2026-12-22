@@ -281,7 +281,7 @@ impl Shortcut {
             Self::UsageMonth => app.show_period(Period::Month),
             Self::UsageQuarter => app.show_period(Period::Quarter),
             Self::Sidebar => app.sidebar = !app.sidebar,
-            Self::RightPanel => app.toggle_review(),
+            Self::RightPanel => app.toggle_beside(),
             Self::CloseRight => app.close_beside(),
             Self::Changes => app.toggle_changes(),
             Self::Files => app.toggle_files(),

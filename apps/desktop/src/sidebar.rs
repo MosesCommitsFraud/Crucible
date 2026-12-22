@@ -8,6 +8,7 @@ use crate::app::App;
 use crate::reason::own;
 
 mod card;
+mod edge;
 mod folder;
 mod foot;
 mod head;
@@ -17,8 +18,10 @@ mod row;
 mod scope;
 mod state;
 
+pub use edge::{Edge, edge, shown, width};
 pub use head::{signs, toggle};
 pub use menu::{LEAD as MENU_LEAD, Submenu, item as menu_item};
+pub use row::titled as title_of;
 pub use scope::Scope;
 
 /// How wide the ring of the keyboard is on a row of a list, and how far inside its edge. A list gives its rows
@@ -28,7 +31,7 @@ const RING: (f32, f32) = (2.0, -2.0);
 
 /// `lights` is what the window's own buttons take at the left.
 pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Option<El> {
-    if !app.sidebar {
+    if !shown(app) {
         return None;
     }
     let t = &look.theme.t;
@@ -41,17 +44,10 @@ pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Opti
         .child(head::head(app, look, lights))
         .child(full(app, look, layer).key("full").w_full().grow(1.0).min_h(0.0));
     let edge = el().key("edge").w(1.0).h_full().fill(t.sidebar_border);
-    Some(row().key("sidebar").w(size::SIDEBAR).h_full().fill(t.sidebar).child(column).child(edge))
-}
-
-/// How much of the window it takes.
-pub fn width(app: &App) -> f32 {
-    if app.sidebar { size::SIDEBAR } else { 0.0 }
+    Some(row().key("sidebar").w(width(app)).h_full().fill(t.sidebar).child(column).child(edge))
 }
 
 fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    layer.extend(menu::thread_menu(app, look));
-    layer.extend(menu::project_menu(app, look));
     crate::making::menu(app, look, layer);
     card::card(app, look, layer);
     col()
@@ -59,6 +55,12 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(menu::limits(app, look))
         .child(list::list(app, look))
         .child(foot::foot(app, look))
+}
+
+/// The menus of threads and projects, which also open where the list is not shown.
+pub fn menus(app: &App, look: &Look, layer: &mut Vec<El>) {
+    layer.extend(menu::thread_menu(app, look));
+    layer.extend(menu::project_menu(app, look));
 }
 
 /// The pictures of the sidebar are a little weaker than its words.

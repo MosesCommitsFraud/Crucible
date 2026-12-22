@@ -52,7 +52,7 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
                 .px(13.0)
                 .pt(13.0)
                 .pb(if asks { 12.0 } else { 4.0 })
-                .child(input(app, look, layer)),
+                .child(input(app, look, layer).opacity(if app.held() { 0.65 } else { 1.0 })),
         )
         .children(pasted::chips(app, look, layer))
         .child(row().key("foot").w_full().px(9.0).pb(9.0).child(actions));
@@ -125,6 +125,7 @@ fn input(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             // With this one it would only lose the keyboard.
             let stops = key.key == Key::Escape;
             decides
+                || app.held_key(key)
                 || takes
                 || app.menu_key(key, texts, tx)
                 || app.stash_key(key, tx)
@@ -147,6 +148,7 @@ fn hint(app: &App, texts: &Texts) -> &'static str {
             texts.type_answer
         }
         Some(RequestKind::Question { .. }) => texts.own_answer,
+        Some(_) if app.refuses_with_words() => texts.instead_feedback,
         Some(_) => texts.instead,
         None => match app.next_step(texts) {
             Some(step) => step,
@@ -160,16 +162,21 @@ fn hint(app: &App, texts: &Texts) -> &'static str {
 fn controls(app: &App, look: &Look) -> El {
     let texts = look.texts;
     let working = app.open.is_some() && app.chat.working();
+    if app.held() {
+        let sign = crucible_kit::working(look, look.theme.t.muted_foreground);
+        return row().key("controls").center_y().child(round(texts.held, size::SEND, None, sign).key("send"));
+    }
     let place = row().key("controls").center_y();
+    let can = app.can_send() || app.can_hold();
     if app.open.is_some_and(|it| app.changing(it).is_some()) {
         let says = (texts.update_queued, &icons::CHECK);
-        return place.child(send(look, says, app.can_send(), |app: &mut App| app.send()));
+        return place.child(send(look, says, can, |app: &mut App| app.send()));
     }
     if app.can_resume() {
         let says = (texts.resume_thread, &icons::PLAYER_PLAY_FILLED);
         return place.child(send(look, says, true, |app: &mut App| app.send()));
     }
-    if working && !app.can_send() {
+    if working && !can {
         return place.child(stop(look, size::SEND, |app: &mut App| app.stop()));
     }
     let asleep = app.elsewhere().and_then(App::wakeable).is_some();
@@ -184,7 +191,7 @@ fn controls(app: &App, look: &Look) -> El {
     } else {
         (texts.queue, &icons::LIST_PLUS)
     };
-    let mut send = send(look, (says, glyph), app.can_send(), |app: &mut App| app.send());
+    let mut send = send(look, (says, glyph), can, |app: &mut App| app.send());
     if let Some(blocked) = app.keys_block(texts) {
         send = send.label(blocked).help(blocked);
     } else if let Some(help) = compacts {

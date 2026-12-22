@@ -88,7 +88,7 @@ impl App {
         if self.asked().is_some() {
             return needs.then_some(Enter::Send(Delivery::Queue));
         }
-        if self.can_send() {
+        if self.can_send() || self.can_hold() {
             return Some(if mods.shift { Enter::Nothing } else { Enter::Send(self.delivery(false)) });
         }
         Some(self.first_waiting().map_or(Enter::Nothing, Enter::Now))

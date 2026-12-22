@@ -206,6 +206,7 @@ impl App {
             let whole = !self.settings.fits_images;
             link.attach(self.attach_as(), given, self.project().map(Thing::Project), whole);
             self.attached.entry(self.open).or_default().pending += 1;
+            self.stop_holding(self.open);
         }
     }
 
@@ -228,8 +229,12 @@ impl App {
         attached.pending = attached.pending.saturating_sub(1);
         match result {
             Ok(attachment) => self.add(draft, attachment),
-            Err(problem) => self.problem = Some(problem),
+            Err(problem) => {
+                self.problem = Some(problem);
+                self.stop_holding(draft);
+            }
         }
+        self.send_held(draft);
     }
 
     pub fn add(&mut self, draft: Option<ThreadId>, attachment: Attachment) {
@@ -242,6 +247,7 @@ impl App {
     fn detach(&mut self, path: &str) {
         if let Some(attached) = self.attached.get_mut(&self.open) {
             attached.files.retain(|it| it.path != path);
+            self.stop_holding(self.open);
         }
     }
 

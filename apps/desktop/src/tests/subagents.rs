@@ -42,7 +42,7 @@ fn a_subagent_of_the_agent_itself_is_read_in_a_tab() {
     let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-background-details"));
     window.settle();
     assert!(window.shows(texts().background_title));
-    window.click("/open");
+    window.press_on("the button", |it| it.path.contains("/work-b2/") && it.path.ends_with("/open"));
     window.settle();
     let app = &window.rt.state;
     let Tab::Helper(item) = app.panel.shown else { panic!("another tab is shown") };

@@ -103,6 +103,21 @@ pub fn told_apart(themes: Vec<(Theme, String)>) -> Vec<Theme> {
     kept
 }
 
+/// What tells the themes of a collection apart: their names without the words all begin with.
+pub fn variants(names: &[String]) -> Vec<String> {
+    let words: Vec<Vec<&str>> = names.iter().map(|it| it.split_whitespace().collect()).collect();
+    let Some(first) = words.first() else { return Vec::new() };
+    let shared = |at: &usize| words.iter().all(|it| it.get(*at).is_some_and(|it| same(it, first[*at])));
+    let shared = (0..first.len()).take_while(shared).count();
+    // Where one name is all of what they share, its last word is still said.
+    let shared = if shared == first.len() { shared.saturating_sub(1) } else { shared };
+    let short = |(words, name): (&Vec<&str>, &String)| match words.get(shared..) {
+        Some([]) | None => name.clone(),
+        Some(rest) => rest.join(" "),
+    };
+    words.iter().zip(names).map(short).collect()
+}
+
 /// Makes one theme of a light and a dark one that are called the same but for that.
 pub fn paired(themes: Vec<Theme>) -> Vec<Theme> {
     let mut groups: Vec<(Option<String>, Vec<Theme>)> = Vec::new();
@@ -197,6 +212,16 @@ mod tests {
         assert_eq!(copy(Some("dracula.json"), &["dracula"]).as_deref(), Some("Dracula (1)"));
         assert_eq!(copy(Some("ocean.json"), &["dracula", "dracula-1"]).as_deref(), Some("Dracula (2)"));
         assert_eq!(super::copy(&dracula, None, |_| true), None);
+    }
+
+    #[test]
+    fn variants_are_called_by_what_differs() {
+        let short = |names: &[&str]| variants(&names.iter().map(|it| it.to_string()).collect::<Vec<_>>());
+        assert_eq!(short(&["Quiet Day", "quiet Night Soft"]), ["Day", "Night Soft"]);
+        assert_eq!(short(&["Quiet", "Quiet Night"]), ["Quiet", "Quiet Night"]);
+        assert_eq!(short(&["Quiet Day", "Quiet Day Soft"]), ["Day", "Day Soft"]);
+        assert_eq!(short(&["Day", "Night"]), ["Day", "Night"]);
+        assert_eq!(short(&["Quiet Day", "Quiet Day"]), ["Day", "Day"]);
     }
 
     #[test]

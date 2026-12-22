@@ -62,6 +62,19 @@ pub fn sample(app: &App, choice: Choice, dark: bool) -> Option<Sample> {
     }
 }
 
+/// The balls of a theme for a tile, light first.
+pub fn small_balls(app: &App, choice: Choice, look: &Look) -> El {
+    let balls = [false, true].into_iter().filter_map(|dark| Some((dark, sample(app, choice, dark)?)));
+    let boxes = balls.map(|(dark, it)| shrunk(look, it, dark, 44.0, 0.75));
+    row().min_h(48.0).gap(4.0).center().children(boxes)
+}
+
+/// A ball at a part of its size, in the middle of a square with sides of `side`.
+pub fn shrunk(look: &Look, it: Sample, dark: bool, side: f32, share: f32) -> El {
+    let from = (side - BALL) / 2.0;
+    el().size(side, side).child(ball(look, it, dark).absolute(from, from).scale(share))
+}
+
 /// A small window `wide` points wide. With two samples each has one half of it.
 pub fn window(look: &Look, wide: f32, samples: &[Sample]) -> El {
     let t = &look.theme.t;

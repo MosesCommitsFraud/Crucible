@@ -61,6 +61,28 @@ const THEME: &str = r##"{
 }
 "##;
 
+/// Themes of one extension.
+fn collection(app: &mut App) {
+    let shades = [
+        ("Quiet Day", "light", "#f7f5f0", "#b4552d"),
+        ("Quiet Fog", "light", "#eef1f4", "#2f6f9f"),
+        ("Quiet Night", "dark", "#14161b", "#8fb4ff"),
+        ("Quiet Dusk", "dark", "#1d1622", "#e08fb0"),
+        ("Quiet Wood", "dark", "#17201a", "#8fce9b"),
+        ("Quiet Coal", "dark", "#101010", "#e0b56a"),
+    ];
+    for (name, appearance, canvas, accent) in shades {
+        let theme = serde_json::json!({
+            "version": 1, "name": name, "appearance": appearance, "canvas": canvas, "accent": accent,
+            "colors": {"canvas": canvas, "accent": accent},
+            "collection": {"id": "open-vsx:demo.quiet", "label": "Quiet"},
+        });
+        app.themes.adding = Some(themes::Adding::of(&theme.to_string()));
+        app.take_theme(&crucible_kit::ENGLISH);
+    }
+    app.settings.theme = themes::both(Named::Crucible);
+}
+
 /// What a contrast theme asks for: window, text, the selection and the writing on it, and the edge of a button.
 pub fn contrast(
     window: u32,
@@ -855,6 +877,18 @@ const OWN: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.new_theme(true);
         app.mix(crucible_theme::Role::Accent);
+    }),
+    ("theme-variants", |app| {
+        overview(app);
+        app.page = Some(Page::Appearance);
+        collection(app);
+        app.choose_variant(3, true);
+    }),
+    ("theme-variants-remove", |app| {
+        overview(app);
+        app.page = Some(Page::Appearance);
+        collection(app);
+        app.ask_to_remove(1);
     }),
     ("theme-add", |app| {
         overview(app);

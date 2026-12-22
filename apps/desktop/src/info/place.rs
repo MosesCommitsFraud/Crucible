@@ -184,20 +184,8 @@ pub fn scripts(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     split("act", main, menu, open, look)
 }
 
-/// The lines about where the thread works.
-pub fn lines(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
-    use super::items::Item;
-    let wants = |item| app.settings.details.has(item);
-    let mut lines = Vec::new();
-    if wants(Item::Environment) {
-        lines.push(row().key("where").w_full().child(environment(app, look, layer).grow(1.0)));
-        lines.extend(crate::work_on::line(app, look, layer));
-    }
-    if wants(Item::OpenIn) && app.own_folder().is_some() {
-        lines.push(open_in(app, look, layer));
-    }
-    if wants(Item::Scripts) && app.acts_in().is_some() {
-        lines.push(scripts(app, look, layer));
-    }
-    lines
+/// Where it works, and what can be said about that.
+pub fn whereabouts(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+    let line = row().key("where").w_full().child(environment(app, look, layer).grow(1.0));
+    std::iter::once(line).chain(crate::work_on::line(app, look, layer)).collect()
 }

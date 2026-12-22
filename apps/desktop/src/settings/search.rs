@@ -50,6 +50,7 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Appearance, "interface/rows/same-panel", texts.same_panel),
         (Page::Appearance, "interface/rows/chat-width", texts.chat_width),
         (Page::Appearance, "interface/rows/page-width", texts.page_width),
+        (Page::Appearance, "interface/rows/thread-details", texts.info),
         (Page::Appearance, "interface/rows/thread-rows", texts.thread_rows),
         (Page::Appearance, "interface/rows/size", texts.size),
         (Page::Appearance, "interface/rows/effort", texts.effort_display),

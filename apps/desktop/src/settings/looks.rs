@@ -8,6 +8,7 @@ use super::group;
 use crate::app::App;
 
 mod amount;
+mod details;
 pub mod fold;
 mod interface;
 mod library;

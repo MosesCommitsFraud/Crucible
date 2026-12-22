@@ -2,12 +2,14 @@
 //! else the user wants to see. A card beside the chat, or a menu where there is no room for one. It is that of
 //! DevBench, see THIRD_PARTY_NOTICES.md.
 
+mod blocks;
 mod git;
 mod going;
 pub mod items;
 mod lineage;
 pub mod lines;
 mod meters;
+pub mod order;
 pub mod place;
 mod tasks;
 
@@ -17,12 +19,13 @@ use crucible_chat::GUTTER;
 use crucible_kit::{Look, Texts};
 use crucible_proto::Time;
 use crucible_theme::size;
-use rune::{El, PointerPress, ScrollSpec, col, el};
+use rune::{El, PointerPress, ScrollSpec, col};
 use rune_kit::{MenuState, Placement, Popover};
 
 use crate::app::App;
 use crate::header;
 use items::Item;
+use order::Block;
 
 /// What stays free between the lines of the chat and the card.
 const CLEAR: f32 = 32.0;
@@ -32,8 +35,13 @@ const LINES: f32 = 640.0;
 /// What is open in the card, and where.
 #[derive(Default)]
 pub struct Details {
+    /// In which order it shows what it does.
+    pub order: order::Order,
+    moving: blocks::Moving,
     /// Where the menu was opened that says what the card shows.
     choosing: Option<PointerPress>,
+    /// The same menu in the settings.
+    pub chooser: MenuState,
     /// And the one with the path of the folder.
     path: Option<PointerPress>,
     /// Where the line stands that opens the first of them.
@@ -151,45 +159,42 @@ pub fn menu(app: &App, look: &Look, button: El, layer: &mut Vec<El>) -> El {
 }
 
 fn sections(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let wants = |item| app.settings.details.has(item);
-    let mut parts = vec![
-        lines::section("place", place::lines(app, look, layer)),
-        lines::section("git", git::lines(app, look, layer)),
-    ];
-    if app.open.is_some() {
-        if wants(Item::Servers) {
-            parts.extend(going::sections(app, look));
-        }
-        if wants(Item::Lineage) {
-            parts.push(lineage::threads(app, look));
-        }
-        if wants(Item::Team) {
-            parts.push(lineage::team(app, look, layer));
-        }
-        if wants(Item::Tasks) {
-            parts.push(tasks::part(app, look));
-        }
-    }
-    if wants(Item::Usage) {
-        parts.push(meters::usage(app, look));
-    }
-    if wants(Item::Context) {
-        parts.push(meters::context(app, look));
-    }
-    if wants(Item::MachineLoad) {
-        parts.push(meters::load(app, look));
-    }
-    if parts.iter().all(Option::is_none) {
-        parts.push(lines::section("nothing", vec![items::nothing(look)]));
+    let blocks = app.details.order.all().into_iter();
+    let blocks: Vec<_> =
+        blocks.map(|it| (it, content(app, it, look, layer))).filter(|it| !it.1.is_empty()).collect();
+    items::menu(app, look, layer);
+    if blocks.is_empty() {
+        let nothing = lines::section("nothing", vec![items::nothing(look)]);
+        return col().key("sections").w_full().children(nothing);
     }
     place::path_menu(app, look, layer);
-    items::menu(app, look, layer);
-    let edge = look.theme.t.border;
-    let edge = edge.alpha(edge.a * 0.65);
-    let line = |at: usize| el().key(format!("line-{at}")).w_full().h(1.0).fill(edge);
-    let parts = parts.into_iter().flatten().enumerate();
-    let parts = parts.flat_map(|(at, part)| (at > 0).then(|| line(at)).into_iter().chain([part]));
-    col().key("sections").w_full().children(parts)
+    blocks::sections(app, blocks, look)
+}
+
+/// What a block shows, if there is anything.
+fn content(app: &App, block: Block, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+    let wants = |item| app.settings.details.has(item);
+    let open = app.open.is_some();
+    let part = match block {
+        Block::Environment if wants(Item::Environment) => return place::whereabouts(app, look, layer),
+        Block::Branch if wants(Item::Branch) => return git::about_branch(app, look, layer),
+        Block::Git => return git::steps(app, look, layer),
+        Block::OpenIn if wants(Item::OpenIn) && app.own_folder().is_some() => {
+            Some(place::open_in(app, look, layer))
+        }
+        Block::Scripts if wants(Item::Scripts) && app.acts_in().is_some() => {
+            Some(place::scripts(app, look, layer))
+        }
+        Block::Servers if open && wants(Item::Servers) => going::part(app, look),
+        Block::Lineage if open && wants(Item::Lineage) => lineage::threads(app, look),
+        Block::Team if open && wants(Item::Team) => lineage::team(app, look, layer),
+        Block::Tasks if open && wants(Item::Tasks) => tasks::part(app, look),
+        Block::Usage if wants(Item::Usage) => meters::usage(app, look),
+        Block::Context if wants(Item::Context) => meters::context(app, look),
+        Block::MachineLoad if wants(Item::MachineLoad) => meters::load(app, look),
+        _ => None,
+    };
+    part.into_iter().collect()
 }
 
 /// As short as it can be said: `950`, `123k` or `1.2M`.

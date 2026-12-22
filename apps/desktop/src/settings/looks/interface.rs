@@ -132,6 +132,7 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         panel,
         width,
         pages,
+        super::details::line(app, look, layer),
         super::rows::line(app, look),
         size,
         effort,

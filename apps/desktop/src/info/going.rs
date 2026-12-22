@@ -5,7 +5,7 @@ use crucible_proto::{Background, Time};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, text};
 
-use super::lines::{bare, faint, heading, section, sign};
+use super::lines::{bare, divider, faint, heading, section, sign};
 use crate::app::App;
 
 /// Something that runs, where it can be reached, and how it is ended.
@@ -20,18 +20,21 @@ struct Going {
     stop: Box<dyn Fn(&mut App)>,
 }
 
-pub fn sections(app: &App, look: &Look) -> [Option<El>; 2] {
+pub fn part(app: &App, look: &Look) -> Option<El> {
     let texts = look.texts;
     let going = going(app, look);
     let (servers, others): (Vec<_>, Vec<_>) = going.into_iter().partition(|it| !it.ports.is_empty());
     let servers: Vec<El> = servers.into_iter().flat_map(|it| served(it, look)).collect();
     let others: Vec<El> = others.into_iter().map(|it| other(it, look)).collect();
-    [("servers", texts.servers, servers), ("background", texts.in_background, others)].map(
-        |(key, name, lines)| {
-            let heading = (!lines.is_empty()).then(|| heading(name, None, look));
-            section(key, heading.into_iter().chain(lines).collect())
-        },
-    )
+    let part = |key, name, lines: Vec<El>| {
+        let heading = (!lines.is_empty()).then(|| heading(name, None, look));
+        section(key, heading.into_iter().chain(lines).collect())
+    };
+    let servers = part("servers", texts.servers, servers);
+    let others = part("background", texts.in_background, others);
+    let line = (servers.is_some() && others.is_some()).then(|| divider(look).key("line"));
+    let parts: Vec<El> = servers.into_iter().chain(line).chain(others).collect();
+    (!parts.is_empty()).then(|| col().w_full().children(parts))
 }
 
 fn going(app: &App, look: &Look) -> Vec<Going> {

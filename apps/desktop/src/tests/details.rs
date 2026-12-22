@@ -12,13 +12,14 @@ fn the_card_shows_what_was_chosen_and_goes_back_to_the_usual() {
     let there = |window: &Window, part: &str| {
         window.rt.elements().iter().any(|it| it.path.ends_with(&format!("/sections/{part}")))
     };
-    assert!(there(&window, "place") && there(&window, "git") && !there(&window, "context"));
+    let context = "block-context";
+    assert!(there(&window, "place") && there(&window, "git") && !there(&window, context));
     window.rt.update(|app, _| app.details.choose(PointerPress { x: 1200.0, y: 100.0 }));
     window.settle();
     window.click("/group0/context");
     window.settle();
     // The menu stays open for more.
-    assert!(there(&window, "context"));
+    assert!(there(&window, context));
     for part in ["environment", "openin", "scripts"] {
         window.click(&format!("/group0/{part}"));
         window.settle();
@@ -27,8 +28,92 @@ fn the_card_shows_what_was_chosen_and_goes_back_to_the_usual() {
     window.click("/rows/usual");
     window.settle();
     assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/rows/usual")));
-    assert!(there(&window, "place") && !there(&window, "context"));
+    assert!(there(&window, "place") && !there(&window, context));
     assert!(window.rt.state.settings.details.is_usual());
+}
+
+/// The blocks that the card shows, from top to bottom.
+fn blocks(window: &Window) -> Vec<String> {
+    let name = |it: &ElementInfo| Some(it.path.rsplit_once("/block-")?.1.to_owned());
+    window.rt.elements().iter().filter_map(name).filter(|it| !it.contains('/')).collect()
+}
+
+#[test]
+fn the_blocks_of_the_card_go_where_they_are_dragged() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor"));
+    window.settle();
+    assert_eq!(blocks(&window)[..5], ["environment", "openin", "scripts", "branch", "git"]);
+    let there = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
+    window.drag_and("/move-git", "/block-environment", 0.1, |window| {
+        assert!(there(window, "/block-environment/goes-here"));
+        assert_eq!(blocks(window)[0], "environment", "nothing moves before it is let go");
+    });
+    assert!(!there(&window, "/goes-here"));
+    assert_eq!(blocks(&window)[..5], ["git", "environment", "openin", "scripts", "branch"]);
+    // It has a section of its own now, apart from the branch.
+    assert!(there(&window, "/sections/git/block-git") && there(&window, "/sections/git-branch/block-branch"));
+
+    // That is there again after a restart, and goes with the way back to the usual.
+    let kept = window.rt.state.kept().details;
+    assert_eq!(kept, window.rt.state.details.order);
+    assert!(!kept.is_usual());
+    window.click_secondary("/block-git");
+    window.click("/rows/usual");
+    window.settle();
+    assert_eq!(blocks(&window)[0], "environment");
+}
+
+#[test]
+fn the_keyboard_moves_a_block_of_the_card() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor"));
+    window.rt.update(|_, tx| tx.focus("move-environment", true));
+    window.settle();
+    // An arrow alone does nothing.
+    window.press(Key::Down);
+    window.press(Key::Enter);
+    window.press(Key::Down);
+    window.press(Key::Escape);
+    window.settle();
+    assert_eq!(blocks(&window)[..2], ["environment", "openin"]);
+    window.press(Key::Text(" ".into()));
+    window.press(Key::Down);
+    window.press(Key::Down);
+    window.press(Key::Up);
+    window.press(Key::Enter);
+    window.settle();
+    assert_eq!(blocks(&window)[..3], ["openin", "environment", "scripts"]);
+    // The focus went along.
+    window.press(Key::Enter);
+    window.press(Key::Up);
+    window.press(Key::Enter);
+    window.settle();
+    assert!(window.rt.state.details.order.is_usual());
+}
+
+#[test]
+fn the_settings_say_how_much_the_card_shows() {
+    let mut window = Window::sized((1280.0, 2600.0), |app| {
+        *app = scene("harbor");
+        app.show_page(Page::Appearance);
+    });
+    let count = |shown: usize| {
+        texts().details_shown.replacen("{}", &shown.to_string(), 1).replacen(
+            "{}",
+            &Detail::ALL.len().to_string(),
+            1,
+        )
+    };
+    window.settle();
+    assert!(window.shows(&count(8)));
+    window.click_text(&count(8));
+    window.settle();
+    window.click("/group0/usage");
+    window.click("/group0/tasks");
+    window.settle();
+    assert!(window.shows(&count(10)) && window.rt.state.settings.details.has(Detail::Usage));
+    window.click("/rows/usual");
+    window.settle();
+    assert!(window.shows(&count(8)) && window.rt.state.has_usual_details());
 }
 
 #[test]

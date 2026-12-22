@@ -296,6 +296,7 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
     if let Some(thread) = app.open {
         crate::approval::menus(app, look, thread, layer);
     }
+    crate::beneath::menus(app, look, layer);
     crate::aside::menus(app, look, layer);
     crate::table::menu(app, look, layer);
     let dock = col()

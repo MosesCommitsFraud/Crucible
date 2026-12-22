@@ -122,7 +122,7 @@ impl App {
     }
 
     /// Checks it out in the folder of the project.
-    fn switch_branch(&mut self, branch: String, create: bool) {
+    pub fn switch_branch(&mut self, branch: String, create: bool) {
         let on = self.repository_in_front().and_then(|it| it.branch.as_ref());
         if let (Some(project), Some(link)) = (self.in_front(), &self.link)
             && on != Some(&branch)

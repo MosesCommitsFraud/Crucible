@@ -3248,6 +3248,7 @@ fn thread(project: ProjectId, title: &str) -> Thread {
         forked: None,
         merged: Vec::new(),
         came: None,
+        ran_on: None,
         brought: None,
         remote: None,
         native: None,

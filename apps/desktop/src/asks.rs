@@ -182,7 +182,8 @@ impl App {
     }
 
     pub fn answer(&mut self, request: RequestId, answer: Answer) {
-        if let Some(thread) = self.open {
+        // Also one of a thread that is shown beside the open one, or that began for it.
+        if let Some(thread) = self.state.requests.get(&request).map(|it| it.thread) {
             self.run(Command::Answer { thread, request, answer });
         }
     }

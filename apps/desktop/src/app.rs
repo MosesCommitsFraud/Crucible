@@ -350,6 +350,7 @@ pub struct App {
     loading: Option<Loading>,
     /// The threads whose next message begins a new session.
     pub cleared: HashSet<ThreadId>,
+    pub drifts: crate::drifted::Drifts,
     /// The waiting messages that are in the field, by their threads.
     pub changes: HashMap<ThreadId, Change>,
     /// What was typed but not sent, for each thread and for the new one.
@@ -687,6 +688,7 @@ impl App {
             open: None,
             loading: None,
             cleared: HashSet::new(),
+            drifts: crate::drifted::Drifts::default(),
             changes: HashMap::new(),
             drafts: HashMap::new(),
             stash: Stash::default(),

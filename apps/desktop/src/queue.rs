@@ -8,8 +8,8 @@ use rune::{El, Tx, col, icon, row, text};
 use crate::app::App;
 use crate::approval::cards;
 use crate::attach::shown;
-use crate::background;
 use crate::shortcuts::Shortcut;
+use crate::{background, beneath};
 
 pub mod change;
 
@@ -29,6 +29,7 @@ pub fn queue(app: &App, look: &Look) -> Vec<El> {
         .into_iter()
         .chain(app.open.into_iter().flat_map(|it| cards(app, look, it)))
         .chain(list)
+        .chain(beneath::line(app, look))
         .chain(background::lines(app, look))
         .collect()
 }

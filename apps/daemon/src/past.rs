@@ -193,6 +193,7 @@ fn story(account: &Account, past: Past, project: ProjectId, root: &Path, now: Ti
         forked: None,
         merged: Vec::new(),
         came: None,
+        ran_on: None,
         brought: Some(now),
         work_on: None,
         was_away: false,

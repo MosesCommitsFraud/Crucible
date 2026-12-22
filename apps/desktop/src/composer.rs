@@ -66,7 +66,8 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
     let wide = (width - 2.0 * side).min(look.chat);
     layer.extend(menus::card(app, look, FIELD, wide).or_else(|| stash::card(app, look, FIELD, wide)));
     let place = strip::strip(app, look, width, layer);
-    col().key("composer").w_full().child(above(app, look, question, field)).children(place)
+    let beneath = crate::beneath::approvals(app, look);
+    col().key("composer").w_full().children(beneath).child(above(app, look, question, field)).children(place)
 }
 
 /// The box around what is written.

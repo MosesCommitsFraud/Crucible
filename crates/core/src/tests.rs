@@ -1357,6 +1357,17 @@ fn work_can_go_to_a_machine_and_come_back() {
 }
 
 #[test]
+fn a_thread_knows_the_branch_it_last_worked_on() {
+    let mut world = World::new();
+    let (thread, updated) = (world.thread, world.record().updated);
+    world.now += 5;
+    let ran = |branch: &str| Input::RanOn { thread, branch: Some(branch.into()) };
+    world.input(ran("main")).unwrap();
+    assert_eq!((world.record().ran_on.as_deref(), world.record().updated), (Some("main"), updated));
+    assert!(world.input(ran("main")).unwrap().events.is_empty());
+}
+
+#[test]
 fn a_conversation_is_brought_in_once() {
     let mut world = World::new();
     let id = ThreadId::new();

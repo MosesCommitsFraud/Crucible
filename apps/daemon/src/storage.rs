@@ -366,6 +366,7 @@ mod tests {
             forked: None,
             merged: Vec::new(),
             came: None,
+            ran_on: None,
             brought: None,
             remote: None,
             native: None,

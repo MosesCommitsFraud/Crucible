@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crucible_kit::Look;
-use crucible_proto::{Failure, ProjectId, Pull, PullOptions, PullQuery, PullTraits, Reason, Time};
+use crucible_proto::{Failure, LinkKey, ProjectId, Pull, PullOptions, PullQuery, PullTraits, Reason, Time};
 use rune::{TextEdit, Tx};
 use rune_kit::MenuState;
 use serde::{Deserialize, Serialize};
@@ -530,6 +530,15 @@ impl App {
         let number = keeper::number(address)?;
         let project = self.project_at(keeper::place(address))?;
         self.issues_of(project).source.is_none().then_some((project, number))
+    }
+
+    /// The pull request or the issue behind an address, if a project here has its repository.
+    pub fn link_at(&self, address: &str) -> Option<LinkKey> {
+        let pull = self.pull_at(address).map(|(project, number)| LinkKey { project, issue: false, number });
+        pull.or_else(|| {
+            let (project, number) = self.issue_at(address)?;
+            Some(LinkKey { project, issue: true, number })
+        })
     }
 
     /// The first project here with this repository on this host.

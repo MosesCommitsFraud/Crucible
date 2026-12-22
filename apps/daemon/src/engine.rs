@@ -587,6 +587,7 @@ pub struct Engine {
     terminals: Terminals,
     profile: Profile,
     elsewhere: elsewhere::Shared,
+    quotas: crate::quotas::Shared,
     browsers: crate::browser::Browsers,
     machines: crate::machines::Machines,
     found: Found,
@@ -805,6 +806,24 @@ impl Engine {
 
     pub async fn prices(&self, set: Option<Prices>) -> Answered {
         self.ask(|reply| Message::Prices { set, reply }).await
+    }
+
+    /// The servers that say what is left of quotas, once they were asked if `read`.
+    pub async fn quotas(&self, read: bool) -> Answered {
+        if read {
+            self.quotas.read(now()).await;
+        }
+        Ok(Reply::Quotas { sources: self.quotas.all() })
+    }
+
+    pub async fn add_quota(&self, label: &str, url: &str, token: &str) -> Answered {
+        self.quotas.add(label, url, token)?;
+        self.quotas(true).await
+    }
+
+    pub async fn remove_quota(&self, id: &str) -> Answered {
+        self.quotas.remove(id)?;
+        self.quotas(false).await
     }
 
     /// Like [`Self::check_accounts`], but only for what is left of the limits.
@@ -2372,6 +2391,7 @@ struct Worker {
     found: Found,
     ways: underway::Ways,
     guides: Arc<guides::Guides>,
+    quotas: crate::quotas::Shared,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -2453,10 +2473,12 @@ pub fn start(
     let found = Found::default();
     let ways = underway::Ways::default();
     let guides = Arc::new(guides::Guides::open(profile));
+    let quotas = Arc::new(crate::quotas::Quotas::open(profile));
     let mut worker = Worker {
         found: found.clone(),
         guides: guides.clone(),
         ways: ways.clone(),
+        quotas: quotas.clone(),
         browsers: browsers.clone(),
         machines: machines.clone(),
         confirming: HashMap::new(),
@@ -2558,6 +2580,7 @@ pub fn start(
         secrets,
         within: None,
         registry,
+        quotas,
     };
     engine.look_after_secrets();
     Ok((engine, stopped))
@@ -4413,6 +4436,7 @@ impl Worker {
             terminals,
             profile: self.profile.clone(),
             elsewhere: self.elsewhere.clone(),
+            quotas: self.quotas.clone(),
             browsers,
             machines: self.machines.clone(),
             found: self.found.clone(),

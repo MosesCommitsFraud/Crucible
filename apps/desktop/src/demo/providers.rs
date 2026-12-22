@@ -18,6 +18,14 @@ const SIGNED_OUT: &str = "OpenCode is not signed in";
 
 pub const SCENES: &[Scene] = &[
     ("harbor-providers", |app| two(app)),
+    ("providers-quotas", |app| {
+        two(app);
+        app.hear(News::Quotas(None, Ok(super::usage::quotas())));
+    }),
+    ("providers-quota-adding", |app| {
+        two(app);
+        app.agents.quotas.adding = Some(Default::default());
+    }),
     ("providers-states", |app| {
         two(app);
         states(app);

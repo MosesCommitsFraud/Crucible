@@ -145,6 +145,7 @@ Bewusst weggelassen:
 - [x] Issues aller Projekte auf einer Seite, eines neben der Liste, mit Anlegen und „Daran arbeiten“ (offen: Threads mit einem Issue verknüpfen). Weggelassen: mehrere Herkünfte für ein Projekt. Projekt und Nummer benennen in Crucible überall ein Issue, bei mehreren Trackern wäre das nicht mehr eindeutig.
 - [x] Beide Listen, ein Pull Request und ein Issue auch als Reiter rechts neben dem Chat (offen: „Verknüpftes“, die Pull Requests und Issues, die zu einem Thread gehören)
 - [x] Nutzung mit Kosten, Tokens und Limits, dazu eigene Preise für Modelle
+- [x] „Usage providers“: Server, die sagen, was von Kontingenten übrig ist, unten auf der Seite „Anbieter“ und bei den Limits. Weggelassen: Hubs von CLIProxyAPI, denn sie arbeiten mit den Zugangsdaten der Anbieter, und Crucible fragt nach [0009](entscheidungen/0009-vorbilder.md) nur deren eigene Programme. Ebenfalls weggelassen: eine Quelle aus- statt wegschalten. Offen: das Token aus 1Password holen.
 
 ### 7. Einstellungen und Bedienung
 

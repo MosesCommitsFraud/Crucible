@@ -18,9 +18,10 @@ use crate::model::{
     IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local,
     Logged, McpFound, McpSetup, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct,
     Outgoing, Overview, Parcel, Plugin, Prices, Program, ProjectFolder, Pull, PullAct, PullDetail, PullEdit,
-    PullOptions, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section,
-    Server, Service, ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate, Terminal,
-    TerminalPlace, Touched, TrackedFolder, Tracking, Underway, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
+    PullOptions, QuotaSource, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said,
+    Section, Server, Service, ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate,
+    Terminal, TerminalPlace, Touched, TrackedFolder, Tracking, Underway, Upkeep, Verdict, VmAct, Vms,
+    WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::model::{ForgeHost, Publish, Published};
@@ -104,6 +105,24 @@ pub enum Call {
     /// Changes that, for what was used before as well. Answered with [`Reply::Prices`].
     SetPrices {
         prices: Prices,
+    },
+    /// The servers that say what is left of quotas. With `read` all of them are asked first. Answered with
+    /// [`Reply::Quotas`], as all calls about them.
+    Quotas {
+        #[serde(default)]
+        read: bool,
+    },
+    /// Takes the place of the one with the same address, and asks it.
+    AddQuota {
+        #[serde(default)]
+        label: String,
+        url: String,
+        /// May be empty.
+        #[serde(default)]
+        token: String,
+    },
+    RemoveQuota {
+        source: String,
     },
     /// Ends what works with the account and has its program forget the login. Answers like
     /// [`Call::CheckAccounts`].
@@ -1414,6 +1433,9 @@ pub enum Reply {
         installs: Vec<Install>,
     },
     Prices(Prices),
+    Quotas {
+        sources: Vec<QuotaSource>,
+    },
     Upkeep {
         upkeep: Upkeep,
         /// When the programs were looked at the last time.
@@ -1519,6 +1541,7 @@ reasons! {
     BadWindow Invalid "a conversation is summed up after 100000 to 1000000 tokens",
     BadPrices Invalid "a price is below nothing, or models count as each other",
     NoSecret Conflict "this secret could not be read. Check the settings of the secret provider and that it is unlocked",
+    BadEndpoint Invalid "this is not the address of a server",
     BadVariable Invalid "a variable needs a name of its own without spaces or =",
     AccountUsed Conflict "archive the account's threads first",
     KnownProject Conflict "this folder is already a project",
@@ -1713,6 +1736,9 @@ mod tests {
             Call::Prices,
             Call::SetPrices { prices: Prices::default() },
             Call::SetUpkeep { upkeep: Upkeep { every: 0, updates: false, installs: true } },
+            Call::Quotas { read: true },
+            Call::AddQuota { label: String::new(), url: "https://quota.example".into(), token: "t".into() },
+            Call::RemoveQuota { source: "quota.example".into() },
             Call::SwitchServer { account: "codex-1".into(), name: "docs".into(), on: false },
             Call::SwitchSkill { account: "claude-1".into(), name: "deploy".into(), on: false },
             Call::PauseAgents { paused: true },

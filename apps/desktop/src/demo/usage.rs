@@ -13,6 +13,10 @@ pub const SCENES: &[Scene] = &[
     ("harbor-usage-tokens", |app| used(app, Topic::Tokens)),
     ("harbor-usage-limits", limits),
     ("harbor-usage-prices", prices),
+    ("harbor-usage-quotas", |app| {
+        limits(app);
+        app.hear(News::Quotas(None, Ok(quotas())));
+    }),
 ];
 
 /// 21 December 2026, at noon.
@@ -93,6 +97,28 @@ fn used(app: &mut App, topic: Topic) {
     app.hear(News::Elsewhere(None, Ok(Elsewhere { records: records.to_vec(), uses })));
     app.show_usage(topic);
     app.page = Some(Page::Usage);
+}
+
+/// One that says something and one that cannot be read.
+pub fn quotas() -> Vec<QuotaSource> {
+    let window = |name: &str, used, resets| QuotaWindow { name: name.into(), used, resets };
+    let accounts = vec![
+        QuotaAccount {
+            name: "Team".into(),
+            windows: vec![
+                window("Daily", 0.35, Some(NOW + 6 * HOUR)),
+                window("Monthly", 0.62, Some(NOW + 9 * DAY)),
+            ],
+        },
+        QuotaAccount { name: "Personal".into(), windows: vec![window("Monthly", 0.08, None)] },
+    ];
+    let source = |id: &str, label: &str, accounts: Vec<_>| QuotaSource {
+        id: id.into(),
+        label: label.into(),
+        url: format!("https://{id}/v1/quota"),
+        read: Some(QuotaReading { at: NOW, failed: accounts.is_empty(), accounts }),
+    };
+    vec![source("quota.harbor.local", "Gateway", accounts), source("spare.harbor.local", "", Vec::new())]
 }
 
 /// The window with the prices of the user, where one line cannot be kept.

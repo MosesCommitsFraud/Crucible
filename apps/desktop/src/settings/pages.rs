@@ -230,6 +230,9 @@ impl App {
                 self.look_at_extensions();
                 self.ask_care(false);
                 self.ask_secret_stores();
+                if let Some(link) = &self.link {
+                    link.quotas(None, crucible_proto::Call::Quotas { read: false });
+                }
             }
             Page::Usage => self.ask_spent(),
             Page::Secrets => self.ask_secret_stores(),

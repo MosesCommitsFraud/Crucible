@@ -243,6 +243,8 @@ pub enum News {
     Left(ThreadId, Result<Option<Outgoing>, Failure>),
     Storage(Result<Measured, Failure>),
     /// What the turns used.
+    /// The servers of a computer that say what is left of quotas.
+    Quotas(Option<Arc<str>>, Result<Vec<crucible_proto::QuotaSource>, Failure>),
     /// What the user says models cost on a computer.
     Prices(Option<Arc<str>>, Result<Prices, Failure>),
     Spent(Option<Arc<str>>, Result<Spent, Failure>),
@@ -449,6 +451,7 @@ enum Wish {
     Storage,
     /// Since then.
     Prices(Option<Prices>),
+    Quotas(Call),
     Spent(Time),
     Elsewhere(Time, Option<(String, bool)>),
     Machine,
@@ -667,6 +670,7 @@ fn from_other(address: Arc<str>, report: Report) -> Report {
             News::Clones(None, clones) => News::Clones(Some(address.clone()), clones),
             News::Vms(None, vms, acted) => News::Vms(Some(address.clone()), vms, acted),
             News::Hosts(None, asked, said) => News::Hosts(Some(address.clone()), asked, said),
+            News::Quotas(None, quotas) => News::Quotas(Some(address.clone()), quotas),
             News::Prices(None, prices) => News::Prices(Some(address.clone()), prices),
             News::Spent(None, spent) => News::Spent(Some(address.clone()), spent),
             News::Elsewhere(None, spent) => News::Elsewhere(Some(address.clone()), spent),
@@ -1373,6 +1377,11 @@ impl Link {
     /// `home` is the address of another computer.
     pub fn spent(&self, home: Option<&str>, since: Time) {
         self.wish_at(home, Wish::Spent(since));
+    }
+
+    /// One of the calls about servers that say what is left of quotas, answered with [`News::Quotas`].
+    pub fn quotas(&self, home: Option<&str>, call: Call) {
+        self.wish_at(home, Wish::Quotas(call));
     }
 
     /// Changes them before that, if there are any. Answered with [`News::Prices`].
@@ -2195,6 +2204,16 @@ async fn serve(
                         };
                         report(News::Machine(match known.await {
                             Ok(known) => known,
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::Quotas(call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Quotas(None, match client.call(call).await {
+                            Ok(Reply::Quotas { sources }) => Ok(sources),
+                            Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         }));
                     });

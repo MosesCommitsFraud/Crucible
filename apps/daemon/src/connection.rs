@@ -387,6 +387,18 @@ async fn read(
             Call::SetUpkeep { upkeep } => engine.upkeep(Some(upkeep)).await,
             Call::Prices => engine.prices(None).await,
             Call::SetPrices { prices } => engine.prices(Some(prices)).await,
+            Call::Quotas { read } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.quotas(read).await });
+                continue;
+            }
+            Call::AddQuota { label, url, token } => {
+                let engine = engine.clone();
+                let add = async move { engine.add_quota(&label, &url, &token).await };
+                later(message.id, &outgoing, add);
+                continue;
+            }
+            Call::RemoveQuota { source } => engine.remove_quota(&source).await,
             Call::SignOutAccount { account } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move { engine.sign_out_account(account).await });

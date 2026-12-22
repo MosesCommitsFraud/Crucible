@@ -1332,6 +1332,44 @@ pub struct SpentTurn {
     pub limits: Vec<Limit>,
 }
 
+/// A server the user added that says what is left of quotas. A window never hears of its token.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuotaSource {
+    pub id: String,
+    /// What the user calls it. May be empty.
+    #[serde(default)]
+    pub label: String,
+    pub url: String,
+    /// What it said last, if it was asked since the daemon started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<QuotaReading>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuotaReading {
+    pub at: Time,
+    #[serde(default)]
+    pub accounts: Vec<QuotaAccount>,
+    /// It could not be read, or said something else.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub failed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuotaAccount {
+    pub name: String,
+    pub windows: Vec<QuotaWindow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuotaWindow {
+    pub name: String,
+    /// The part of it used, 1 being all of it.
+    pub used: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets: Option<Time>,
+}
+
 /// What the user says models cost. Each is named as the agents name it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

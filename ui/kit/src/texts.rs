@@ -2727,6 +2727,10 @@ texts! {
     tokens_cache_read: "Aus dem Cache", "Cache read";
     tokens_cache_write: "In den Cache", "Cache write";
     tokens_output: "Ausgabe", "Output";
+    tokens_thinking: "Nachdenken", "Thinking";
+    tokens_other_output: "Übrige Ausgabe", "Other output";
+    savings_unknown: "Nicht bekannt", "Unavailable";
+    partial_amount: "{} (teilweise)", "{} (partial)";
     limits: "Limits", "Limits";
     usage_by_effort: "Nutzung nach Aufwand", "Usage by effort";
     usage_by_project: "Nutzung nach Projekt", "Usage by project";
@@ -3547,6 +3551,11 @@ texts! {
     show_log: "Log", "Log";
     review_comment: "Kommentieren", "Comment";
     review_approve: "Freigeben", "Approve";
+    approve_sure: "Wirklich freigeben?", "Confirm approve?";
+    approving: "Wird freigegeben …", "Approving...";
+    you_approved: "Du hast freigegeben", "You approved";
+    review_submitted: "Review abgeschickt", "Review submitted";
+    approval_only_advises: "Ohne Schreibrecht ist deine Freigabe zu sehen, zählt aber nicht zu den nötigen Reviews.", "Without write access, your approval is visible but doesn't count toward required reviews.";
     review_request_changes: "Änderungen nötig", "Request changes";
     review_summary: "Zusammenfassung des Reviews", "Summary of the review";
     review_send: "Review abschicken", "Submit review";
@@ -4273,6 +4282,7 @@ texts! {
     hidden: ("1 ausgeblendet", "{n} ausgeblendet"), ("1 hidden", "{n} hidden");
     replies: ("1 Antwort", "{n} Antworten"), ("1 reply", "{n} replies");
     authors: ("1 Person", "{n} Personen"), ("1 author", "{n} authors");
+    approvals: ("1 Freigabe", "{n} Freigaben"), ("1 approval", "{n} approvals");
     commits_count: ("1 Commit", "{n} Commits"), ("1 commit", "{n} commits");
     labels_count: ("1 Label", "{n} Labels"), ("1 label", "{n} labels");
     projects_count: ("1 Projekt", "{n} Projekte"), ("1 project", "{n} projects");

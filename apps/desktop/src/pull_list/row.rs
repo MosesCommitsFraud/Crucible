@@ -45,7 +45,7 @@ pub fn check_sign(look: &Look, state: CheckState) -> (&'static Icon, Color, &'st
     }
 }
 
-fn review_sign(look: &Look, review: Reviewed) -> (&'static Icon, Color) {
+pub fn review_sign(look: &Look, review: Reviewed) -> (&'static Icon, Color) {
     let muted = look.theme.t.muted_foreground;
     match review {
         Reviewed::Approved => (&icons::USER_CHECK, good(look)),

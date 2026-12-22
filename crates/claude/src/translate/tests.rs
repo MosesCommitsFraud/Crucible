@@ -285,12 +285,13 @@ fn an_mcp_server_asks_through_claude() {
 #[test]
 fn a_turn_ends_as_finished_failed_or_stopped() {
     let mut run = Run::new();
-    let usage = json!({ "input_tokens": 5, "output_tokens": 7, "cache_read_input_tokens": 11 });
+    let thought = json!({ "thinking_tokens": 4 });
+    let usage = json!({ "input_tokens": 5, "output_tokens": 7, "output_tokens_details": thought, "cache_read_input_tokens": 11 });
     let events = run.result(json!({ "usage": usage, "total_cost_usd": 0.5 }));
     let (how, used) = ended(&events);
     assert_eq!(
-        (how, used.input, used.output, used.cache_read, used.cost),
-        (&Ended::Finished, 5, 7, 11, Some(0.5))
+        (how, used.input, used.output, used.thinking, used.cache_read, used.cost),
+        (&Ended::Finished, 5, 7, 4, 11, Some(0.5))
     );
 
     run.0.send("m2", &"again".into());

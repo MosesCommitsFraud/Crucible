@@ -300,7 +300,7 @@ fn unknown_requests_get_an_error() {
 #[test]
 fn a_turn_ends_as_finished_failed_or_stopped() {
     let usage = |input, cached, output, total| {
-        let last = json!({ "inputTokens": input, "cachedInputTokens": cached, "outputTokens": output, "totalTokens": input + output });
+        let last = json!({ "inputTokens": input, "cachedInputTokens": cached, "outputTokens": output, "reasoningOutputTokens": output / 2, "totalTokens": input + output });
         json!({ "tokenUsage": { "last": last, "total": { "totalTokens": total }, "modelContextWindow": 1000 } })
     };
     let mut codex = working();
@@ -308,7 +308,7 @@ fn a_turn_ends_as_finished_failed_or_stopped() {
     note(&mut codex, "thread/tokenUsage/updated", usage(100, 80, 5, 105));
     note(&mut codex, "thread/tokenUsage/updated", usage(50, 0, 1, 156));
     let context = Some(Context { used: 51, size: Some(1000), compacts: None });
-    let usage = Usage { input: 70, output: 6, cache_read: 80, context, ..Usage::default() };
+    let usage = Usage { input: 70, output: 6, thinking: 2, cache_read: 80, context, ..Usage::default() };
     let ended = ProviderEvent::TurnEnded { how: Ended::Finished, usage: Some(usage) };
     assert_eq!(complete(&mut codex, "u1", "completed").events, [ended]);
     assert_eq!(how(&complete(&mut working(), "u1", "failed")), Some(&Ended::Failed("no luck".into())));

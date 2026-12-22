@@ -1376,6 +1376,9 @@ pub struct SpentTurn {
     /// In tokens. What was read from the cache and written to it is not part of `input`.
     pub input: u64,
     pub output: u64,
+    /// The part of `output` that nobody reads, where the agent says so.
+    #[serde(default)]
+    pub thinking: u64,
     #[serde(default)]
     pub cache_read: u64,
     #[serde(default)]
@@ -1501,6 +1504,8 @@ pub struct Use {
     /// As in [`SpentTurn`].
     pub input: u64,
     pub output: u64,
+    #[serde(default)]
+    pub thinking: u64,
     pub cache_read: u64,
     pub cache_write: u64,
     /// At the prices of the API, in US dollars. Unknown for a model without a known price.
@@ -1586,6 +1591,9 @@ pub struct Usage {
     pub input: u64,
     #[serde(default)]
     pub output: u64,
+    /// The part of `output` that nobody reads, where the agent says so.
+    #[serde(default)]
+    pub thinking: u64,
     #[serde(default)]
     pub cache_read: u64,
     #[serde(default)]
@@ -3399,6 +3407,9 @@ pub struct PullDetail {
     pub commits: Vec<PullCommit>,
     #[serde(default)]
     pub can: PullCan,
+    /// The user's name there, where it is known which review is theirs.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub me: String,
 }
 
 /// A commit of a pull request.
@@ -3439,6 +3450,9 @@ pub struct PullCan {
     /// Runs of its checks wait until somebody of the repository allows them.
     #[serde(default)]
     pub allow_runs: bool,
+    /// An approval of theirs is seen, but it does not count.
+    #[serde(default)]
+    pub only_advises: bool,
     /// Whether those of the repository may push to its branch, where the user may say so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maintainers: Option<bool>,

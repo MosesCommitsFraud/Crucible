@@ -181,6 +181,7 @@ impl Forgejo {
             files: said["changed_files"].as_u64().unwrap_or_default(),
             commits: commits.map(|it| list(&it).iter().filter_map(commit).collect()).unwrap_or_default(),
             can: self.can(&said, settings.as_ref().ok(), &me).await,
+            me: me.clone(),
             ..PullDetail::default()
         };
         detail.remarks = list(&comments.unwrap_or_default()).iter().filter_map(remark).collect();

@@ -400,6 +400,7 @@ impl Translator {
         let used = |names: &[&str]| names.iter().find_map(|it| usage[*it].as_u64()).unwrap_or(0);
         self.used.input += used(&["inputTokens"]);
         self.used.output += used(&["outputTokens"]) + used(&["thoughtTokens"]);
+        self.used.thinking += used(&["thoughtTokens"]);
         self.used.cache_read += used(&["cachedReadTokens", "cacheReadTokens"]);
         self.used.cache_write += used(&["cachedWriteTokens", "cacheWriteTokens"]);
     }

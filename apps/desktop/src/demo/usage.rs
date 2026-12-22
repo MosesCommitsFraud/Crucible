@@ -78,6 +78,7 @@ fn used(app: &mut App, topic: Topic) {
                     cache_read: kind(73_000_000),
                     cache_write: kind(5_580_000),
                     output: kind(2_550_000),
+                    thinking: kind(80_000),
                     cost,
                     sessions: vec![day * 2 + u64::from(account == "codex")],
                     ..Use::default()

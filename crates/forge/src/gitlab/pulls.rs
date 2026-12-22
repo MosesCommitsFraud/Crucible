@@ -174,6 +174,7 @@ impl GitLab {
             commits.map(|it| list(&it).iter().rev().filter_map(commit).collect()).unwrap_or_default();
         let settings = settings.ok();
         detail.can = self.can(&said, settings.as_ref(), &me).await;
+        detail.me.clone_from(&me);
         if let Some(url) = address(&said["web_url"]) {
             let remarks = detail.remarks.iter_mut();
             for it in remarks.chain(detail.discussions.iter_mut().flat_map(|it| &mut it.remarks)) {

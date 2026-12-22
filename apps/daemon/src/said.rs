@@ -50,6 +50,7 @@ pub async fn spent(
             let tokens = Tokens {
                 input: usage.input,
                 output: usage.output,
+                thinking: usage.thinking,
                 cache_read: usage.cache_read,
                 cache_write: usage.cache_write,
                 cache_long: 0,
@@ -64,6 +65,7 @@ pub async fn spent(
                 at: turn.started,
                 input: usage.input,
                 output: usage.output,
+                thinking: usage.thinking,
                 cache_read: usage.cache_read,
                 cache_write: usage.cache_write,
                 cost,

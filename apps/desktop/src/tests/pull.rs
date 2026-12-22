@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::desk::{Field, On};
+use crate::pull_page::approve::Approval;
 use crate::pulls::{PullTab, Start};
 
 const NODE: &str = "Upgrade to Node 24";
@@ -132,7 +133,8 @@ fn a_review_of_a_pull_request_is_written_beside_its_changes() {
     assert!(window.shows(texts.review_send) && !window.rt.state.can_send_review());
     window.click("/pull-verdict-trigger");
     window.settle();
-    window.click_text(texts.review_approve);
+    let approve = |it: &ElementInfo| it.text.as_deref() == Some(texts.review_approve);
+    window.press_on("the choice", |it| approve(it) && !it.path.contains("/acts/"));
     window.settle();
     assert!(window.rt.state.pulls.verdict == Verdict::Approve && window.rt.state.can_send_review());
     window.rt.update(|app, _| {
@@ -258,6 +260,68 @@ fn reviewers_assignees_labels_and_the_milestone_are_chosen_on_the_page_of_a_pull
     window.rt.update(|app, _| app.choose_facet(On::Pull, PullFacet::Milestone));
     window.settle();
     assert!(window.shows(texts.facet_milestone));
+}
+
+#[test]
+fn a_pull_request_of_somebody_else_is_approved_from_its_head() {
+    let texts = texts();
+    let mut window = shown("harbor-pull");
+    assert!(window.shows(texts.review_approve) && window.shows(texts.review_refused));
+    window.click("/acts/approve");
+    window.settle();
+    assert!(window.shows(texts.approve_sure) && window.rt.state.pulls.approval == Approval::None);
+
+    // It is said until the pull request was read again, which knows of the review.
+    let (project, number) = viewed(&window);
+    window.rt.update(|app, _| {
+        app.pulls.approval = Approval::Sending;
+        app.reviewed(project, number, Ok(()));
+    });
+    window.settle();
+    assert!(window.shows(texts.you_approved));
+    let detail = window.rt.state.pulls.known().unwrap().clone();
+    let own = |at| Remark {
+        author: detail.me.clone(),
+        at,
+        review: Some(Reviewed::Approved),
+        reviews: true,
+        ..Remark::default()
+    };
+    let newest = detail.commits[0].at;
+    let mut known = |at| {
+        let mut detail = detail.clone();
+        detail.remarks.push(own(at));
+        window.rt.update(|app, _| app.pull_detail_known(project, number, Ok(detail)));
+        window.settle();
+        window.shows(texts.you_approved)
+    };
+    assert!(known(newest + 1));
+    assert!(!known(newest - 1), "it was before the newest commit");
+
+    // What was begun is finished where it is written.
+    window.rt.update(|app, _| app.pulls.summary = TextEdit::new("Nice"));
+    window.settle();
+    window.click("/acts/approve");
+    window.settle();
+    assert!(window.rt.state.pulls.composing && window.rt.state.pulls.reviews);
+
+    // Nobody approves of their own.
+    assert_eq!(count(&shown("harbor-pull-page"), "/acts/approve"), 0);
+}
+
+#[test]
+fn a_commit_that_is_as_old_as_its_pull_request_comes_after_it() {
+    // The words to the reviews need some room.
+    let mut window = Window::sized((1800.0, 820.0), |app| *app = scene("harbor-pull-timeline"));
+    window.rt.state.settings.language = Language::English;
+    window.settle();
+    let top = |part: &str| {
+        let elements = window.rt.elements();
+        let found = elements.iter().find(|it| it.path.contains(part));
+        found.map(|it| it.rect[1]).unwrap_or_else(|| panic!("no {part}"))
+    };
+    assert!(top("/commit-") < top("/opened"), "the newest is first");
+    assert!(window.shows("Changes requested"));
 }
 
 #[test]

@@ -79,6 +79,8 @@ struct Line {
     #[serde(default)]
     output: u64,
     #[serde(default)]
+    thinking: u64,
+    #[serde(default)]
     cache_read: u64,
     #[serde(default)]
     cache_write: u64,
@@ -104,6 +106,7 @@ impl Line {
             folder: it.folder.as_deref().map(str::to_owned),
             input: it.tokens.input,
             output: it.tokens.output,
+            thinking: it.tokens.thinking,
             cache_read: it.tokens.cache_read,
             cache_write: it.tokens.cache_write,
             cache_long: it.tokens.cache_long,
@@ -117,6 +120,7 @@ impl Line {
         let tokens = Tokens {
             input: self.input,
             output: self.output,
+            thinking: self.thinking,
             cache_read: self.cache_read,
             cache_write: self.cache_write,
             cache_long: self.cache_long,
@@ -346,6 +350,7 @@ impl Reading {
             sum.turns += answer.asked;
             sum.input += answer.tokens.input;
             sum.output += answer.tokens.output;
+            sum.thinking += answer.tokens.thinking;
             sum.cache_read += answer.tokens.cache_read;
             sum.cache_write += answer.tokens.cache_write;
             let (cost, kinds) = prices::answer(prices, &source.history, &named, answer);

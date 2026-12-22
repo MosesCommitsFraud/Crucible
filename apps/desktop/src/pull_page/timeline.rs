@@ -3,9 +3,9 @@
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{Discussion, Pull, PullCommit, PullDetail, PullState, Remark, Time};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, TextStyle, Tx, col, el, icon, row, spacer, text};
+use rune::{Color, Cursor, El, Icon, TextStyle, Tx, col, el, icon, row, spacer, text};
 
-use super::people::newest_commit;
+use super::people::{approvals, decision, decision_words, newest_commit};
 use super::remarks::{self, Outcome, Said};
 use super::{SIDE, line, scrolls, small, summary, who};
 use crate::app::App;
@@ -13,6 +13,7 @@ use crate::desk::reactions::reactions;
 use crate::desk::{On, words};
 use crate::overview;
 use crate::pull_list::filters::face;
+use crate::pull_list::row::good;
 
 const WIDEST: f32 = 768.0;
 /// Where what happened starts, right of the line with the signs.
@@ -47,10 +48,11 @@ fn events<'a>(pull: &'a Pull, detail: &'a PullDetail, oldest: bool) -> Vec<Event
         };
         all.push((first.at, event));
     }
+    all.extend(detail.commits.iter().rev().map(|it| (it.at, Event::Commit(it))));
+    // What is as old as the pull request itself came after it.
     if pull.created > 0 {
         all.push((pull.created, Event::Opened(&pull.author)));
     }
-    all.extend(detail.commits.iter().rev().map(|it| (it.at, Event::Commit(it))));
     all.sort_by_key(|it| std::cmp::Reverse(it.0));
     if oldest {
         all.reverse();
@@ -403,12 +405,15 @@ fn talk(app: &App, it: &Discussion, look: &Look, layer: &mut Vec<El>) -> El {
 
 /// How wide both counts get with the gap after them.
 const COUNTS: f32 = 80.0;
+/// What stands between the counts, and the picture of a decision with its gap.
+const DOT: f32 = 16.0;
+const GLYPH: f32 = 18.0;
 
 /// How much there is, and in which order, as far as there is room beside the tabs.
-pub fn counts(app: &App, detail: &PullDetail, look: &Look, room: f32) -> El {
+pub fn counts(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, room: f32) -> El {
     let (muted, texts) = (look.theme.t.muted_foreground, look.texts);
     let said: usize = Said::all(detail).iter().map(Said::count).sum();
-    let count = |key: &str, glyph: &'static Icon, count: usize, words: String| {
+    let count = |key: &str, glyph: &'static Icon, count: usize, words: String, color: Color| {
         row()
             .key(key.to_owned())
             .gap(4.0)
@@ -416,22 +421,46 @@ pub fn counts(app: &App, detail: &PullDetail, look: &Look, room: f32) -> El {
             .role("img")
             .label(words.clone())
             .help(words)
-            .child(icon(glyph, 12.0).color(muted).a11y_hidden())
-            .child(text(count.to_string()).font(TINY).color(muted))
+            .child(icon(glyph, 12.0).color(color).a11y_hidden())
+            .child(text(count.to_string()).font(TINY).color(color))
     };
+    let approve = approvals(detail);
+    let decided = match pull.review {
+        Some(it) => {
+            let shown = decision(it, TINY, muted, look);
+            let words = rune::text::measure(decision_words(it, look), &[], TINY, None).0;
+            Some((shown, GLYPH + words))
+        }
+        None if approve > 0 => {
+            let color = good(look);
+            let shown = count("approvals", &icons::CHECK, approve, (texts.approvals)(approve), color);
+            Some((shown, GLYPH + 8.0))
+        }
+        None => None,
+    };
+    let named = COUNTS + summary::order_wide(app.pulls.oldest_event, look);
+    // What the reviews come to is left out first.
+    let decided = decided.filter(|it| room >= named + DOT + it.1);
+    let dot = || text("·").font(TINY).color(muted.alpha(muted.a * 0.5)).a11y_hidden();
     let counts = (room >= COUNTS + size::TARGET).then(|| {
         let commits = detail.commits.len();
         row()
             .key("counts")
             .gap(6.0)
             .center_y()
-            .child(count("comments", &icons::MESSAGE_SQUARE, said, (texts.comments)(said)))
-            .child(text("·").font(TINY).color(muted.alpha(muted.a * 0.5)).a11y_hidden())
-            .child(count("commits", &icons::GIT_COMMIT_HORIZONTAL, commits, (texts.commits_count)(commits)))
+            .child(count("comments", &icons::MESSAGE_SQUARE, said, (texts.comments)(said), muted))
+            .child(dot())
+            .child(count(
+                "commits",
+                &icons::GIT_COMMIT_HORIZONTAL,
+                commits,
+                (texts.commits_count)(commits),
+                muted,
+            ))
+            .children(decided.map(|it| row().key("decided").gap(6.0).center_y().child(dot()).child(it.0)))
     });
     let words = [texts.show_oldest_activity, texts.show_newest_activity];
-    let named = room >= COUNTS + summary::order_wide(app.pulls.oldest_event, look);
-    let order = summary::order(app.pulls.oldest_event, named, words, look, |app| {
+    let order = summary::order(app.pulls.oldest_event, room >= named, words, look, |app| {
         app.pulls.oldest_event = !app.pulls.oldest_event;
     });
     row().key("beside").gap(8.0).center_y().children(counts).child(order)

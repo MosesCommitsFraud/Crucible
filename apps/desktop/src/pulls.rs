@@ -15,6 +15,7 @@ use rune_kit::{Markdown, MarkdownStyle, MenuState};
 use crate::app::{App, Notice};
 use crate::desk::{Desk, On};
 use crate::project::{Listed, hint};
+use crate::pull_page::approve::Approval;
 use crate::pull_page::asks::About;
 use crate::pull_page::inline;
 use crate::reason;
@@ -52,6 +53,7 @@ pub struct Pulls {
     pub verdict: Verdict,
     pub summary: TextEdit,
     pub sending: bool,
+    pub approval: Approval,
     /// The comment that is being written.
     pub comment: TextEdit,
     /// The field for either is open, and is the one for the review.
@@ -115,6 +117,7 @@ impl PullTab {
 pub enum Armed {
     Merge,
     Auto,
+    Approve,
     /// The same from the menu.
     MergeNow,
     AutoNow,
@@ -239,6 +242,9 @@ impl App {
             Err(failure) if self.pulls.known().is_some() => self.problem = Some(failure),
             result => self.pulls.detail = Some(result),
         }
+        if self.pulls.approval == Approval::Given {
+            self.pulls.approval = Approval::None;
+        }
         if self.guide_now().is_none() {
             self.look_at_guide();
         }
@@ -300,7 +306,7 @@ impl App {
     }
 
     /// The commit that a merge and a review are of: the one the user looked at.
-    fn seen_head(&self) -> Option<String> {
+    pub fn seen_head(&self) -> Option<String> {
         self.pulls.seen.clone().filter(|it| !it.is_empty()).or(self.viewed_pull().map(|it| it.head.clone()))
     }
 
@@ -389,6 +395,18 @@ impl App {
             return;
         }
         self.pulls.sending = false;
+        if std::mem::take(&mut self.pulls.approval) == Approval::Sending {
+            // What was begun meanwhile is still to be sent.
+            match done {
+                Ok(()) => {
+                    self.pulls.approval = Approval::Given;
+                    self.put_away(Notice::Reviewed);
+                }
+                Err(failure) => self.problem = Some(failure),
+            }
+            self.refresh_pull();
+            return;
+        }
         match done {
             Ok(()) => {
                 self.pulls.files.set_comments(Vec::new());

@@ -458,11 +458,12 @@ impl Talk {
     fn spend(&mut self, data: &Value) -> u64 {
         let tokens = &data["tokens"];
         let count = |it: &Value| it.as_f64().unwrap_or(0.0) as u64;
-        let (input, output) =
-            (count(&tokens["input"]), count(&tokens["output"]) + count(&tokens["reasoning"]));
+        let thinking = count(&tokens["reasoning"]);
+        let (input, output) = (count(&tokens["input"]), count(&tokens["output"]) + thinking);
         let (read, write) = (count(&tokens["cache"]["read"]), count(&tokens["cache"]["write"]));
         self.usage.input += input;
         self.usage.output += output;
+        self.usage.thinking += thinking;
         self.usage.cache_read += read;
         self.usage.cache_write += write;
         if let Some(cost) = data["cost"].as_f64().filter(|it| *it > 0.0) {

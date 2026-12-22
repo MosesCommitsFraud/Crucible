@@ -47,6 +47,7 @@ mod emblem;
 mod enlarged;
 mod environments;
 mod everything;
+mod faces;
 mod field;
 mod files;
 mod first;
@@ -139,6 +140,7 @@ mod storage;
 mod strain;
 mod strip;
 mod subagents;
+mod suggest;
 mod sure;
 mod sync;
 mod table;
@@ -197,7 +199,8 @@ fn window() -> Window<App> {
             app.emblems.start(waker.clone());
             app.math.set_waker(waker.clone());
             app.previews.start(waker.clone());
-            app.theme_port.start(waker);
+            app.theme_port.start(waker.clone());
+            faces::start(waker);
             app.language = rune::system_languages().into_iter().next();
             #[cfg(debug_assertions)]
             if let Some(language) = demo::language() {

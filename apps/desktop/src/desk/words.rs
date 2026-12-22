@@ -11,7 +11,7 @@ use super::{Field, On, numbers};
 use crate::app::App;
 
 const BODY: TextStyle = TextStyle::new(14.0, 400.0).lh(22.75);
-const FIELD: &str = "desk-text-field";
+pub const FIELD: &str = "desk-text-field";
 pub const TITLE: &str = "desk-title-field";
 /// From how long on a remark is cut, until it is unfolded.
 const LONG: usize = 2_000;
@@ -105,6 +105,9 @@ pub fn editor(app: &App, on: On, look: &Look, label: &str, example: &str) -> El 
             .return_inserts_newline(true)
             .on_edit(move |app: &mut App| app.desk_mut(on).words())
             .on_key_preview(move |app: &mut App, key: &KeyEvent, _: &mut Tx| {
+                if on == On::Pull && app.completing_key(key) {
+                    return true;
+                }
                 if is_send(key) {
                     app.save_writing(on);
                     return true;

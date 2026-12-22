@@ -11,7 +11,7 @@ use crate::app::App;
 use crate::others::Thing;
 use crate::overview;
 use crate::pull_list::filters::face;
-use crate::pull_list::row::{chip, good, shade, titled};
+use crate::pull_list::row::{chip, good, titled, violet};
 
 /// From how wide a line on there is room for its labels.
 const LABELS: f32 = 576.0;
@@ -26,10 +26,7 @@ pub fn sign(issue: &Issue, look: &Look) -> (&'static Icon, Color, &'static str) 
         Issue { closed: false, .. } => (&icons::CIRCLE_DOT, good(look), texts.pulls_open),
         Issue { duplicate: true, .. } => (&icons::CIRCLE_SLASH, grey, texts.issue_duplicate),
         Issue { not_planned: true, .. } => (&icons::CIRCLE_SLASH, grey, texts.issue_not_planned),
-        _ => {
-            let violet = shade(look, (0xc4_b4_ff, 0.9), (0x7f_22_fe, 1.0));
-            (&icons::CIRCLE_CHECK, violet, texts.issue_done)
-        }
+        _ => (&icons::CIRCLE_CHECK, violet(look), texts.issue_done),
     }
 }
 

@@ -47,6 +47,11 @@ pub fn notice(notice: &Notice, app: &App, look: &Look) -> El {
         Notice::WorktreeRemoved => (texts.worktree_removed.to_owned(), false),
         Notice::Reverted => (texts.revert_opened.to_owned(), false),
         Notice::Reviewed => (texts.review_submitted.to_owned(), false),
+        Notice::ClosedPulls { closed, all } if closed == all => ((texts.closed_pulls)(*all), false),
+        Notice::ClosedPulls { closed, all } => {
+            let said = texts.closed_some.replacen("{}", &closed.to_string(), 1);
+            (said.replacen("{}", &all.to_string(), 1), false)
+        }
         Notice::Moved => (texts.moved.to_owned(), false),
         Notice::Restored(..) => (texts.restored.to_owned(), true),
         Notice::Discarded(..) => (texts.discarded.to_owned(), true),

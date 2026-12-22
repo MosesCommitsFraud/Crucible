@@ -3708,6 +3708,43 @@ pub struct PullOptions {
     pub tags: Vec<Label>,
 }
 
+/// What the forge is searched for while the user writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Suggest {
+    /// Who can be mentioned.
+    People,
+    Labels,
+    /// What a text refers to by its number after this sign, `#` or the `!` of GitLab.
+    References(char),
+}
+
+/// What the forge found, the best first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Suggested {
+    pub people: Vec<Person>,
+    pub labels: Vec<Label>,
+    pub references: Vec<Reference>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    pub login: String,
+    /// What they call themselves, if that is something else.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+}
+
+/// An issue or a pull request that a text can refer to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reference {
+    pub number: u64,
+    pub title: String,
+    pub pull: bool,
+    /// An issue is open or closed.
+    pub state: PullState,
+}
+
 /// What of a pull request is changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PullFacet {

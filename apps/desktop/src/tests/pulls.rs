@@ -259,6 +259,72 @@ fn shift_offers_what_can_be_done_with_a_pull_request_at_once() {
 }
 
 #[test]
+fn a_name_and_a_number_are_completed_in_a_comment() {
+    let mut window = Window::sized((1280.0, 820.0), |app| *app = scene("harbor-pull-comment"));
+    window.settle();
+    let texts = texts();
+    let project = window.rt.state.pulls.viewing.unwrap().0;
+    let person = |login: &str| Person { login: login.into(), name: String::new() };
+    let people = Suggested { people: vec![person("tomas"), person("mia")], ..Suggested::default() };
+    window.rt.update(move |app, _| app.suggested(project, Suggest::People, "", Ok(people.clone())));
+    window.click("/pull-composer-field");
+    window.settle();
+    window.press(Key::Text("Thanks @mi".into()));
+    window.settle();
+    assert!(window.shows("mia"));
+    window.press(Key::Enter);
+    window.settle();
+    assert_eq!(window.rt.state.pulls.comment.text, "Thanks @mia ");
+    assert!(window.rt.state.completes().is_none());
+    // Escape closes the list, and not what it stands in.
+    window.press(Key::Text("@t".into()));
+    window.settle();
+    assert!(window.rt.state.completes().is_some());
+    window.press(Key::Escape);
+    window.settle();
+    assert!(window.rt.state.completes().is_none() && window.rt.state.pulls.composing);
+    // A forge that does not know the sign offers nothing.
+    let refused = Err(Reason::NotOffered.into());
+    window.rt.update(move |app, _| app.suggested(project, Suggest::References('#'), "", refused.clone()));
+    window.press(Key::Text(" #1".into()));
+    window.settle();
+    assert!(window.rt.state.completes().is_none() && !window.shows(texts.searching));
+}
+
+#[test]
+fn dragging_from_the_button_of_a_line_closes_all_it_goes_over() {
+    let mut window = listed();
+    window.rt.update(|app, _| app.pull_list.quick.held = true);
+    window.settle();
+    let buttons = |window: &Window| {
+        let all = window.rt.elements().into_iter();
+        let mut all: Vec<_> =
+            all.filter(|it| !it.exiting && it.path.ends_with("/deeds/close")).map(|it| it.rect).collect();
+        all.sort_by(|a, b| a[1].total_cmp(&b[1]));
+        all
+    };
+    let over = |window: &Window| window.rt.state.pull_list.quick.sweep.as_ref().map(|it| it.over.len());
+    let [x, y, wide, high] = buttons(&window)[0];
+    let (x, y) = (x + wide / 2.0, y + high / 2.0);
+    let next = buttons(&window)[1][1] + high / 2.0;
+    window.rt.pointer_move(x, y);
+    window.rt.pointer_down(x, y);
+    window.rt.pointer_move(x + 2.0, y);
+    window.settle();
+    assert_eq!(over(&window), None);
+    // The pointer may leave the lines at the side.
+    window.rt.pointer_move(x - 300.0, next);
+    window.settle();
+    assert_eq!(over(&window), Some(2));
+    window.rt.pointer_move(x, y);
+    window.settle();
+    assert_eq!(over(&window), Some(1));
+    window.rt.pointer_up(x, y);
+    window.settle();
+    assert_eq!(over(&window), None);
+}
+
+#[test]
 fn how_many_lines_differ_says_what_they_are_for() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 820.0), |app| *app = scene("harbor-pulls-lines"));

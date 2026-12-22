@@ -1,7 +1,7 @@
 use crucible_kit::{Button, Kind, Look, Size, Texts, explorer, placeholder};
 use crucible_proto::Section;
 use crucible_theme::{font, size};
-use rune::{El, Tx, col, row, spacer, text};
+use rune::{El, KeyEvent, Tx, col, row, spacer, text};
 use rune_kit::diff::{DiffLabel, DiffRowKind, DiffView, FileStatus};
 
 use crate::rows::{Paper, gaps, lines};
@@ -43,6 +43,8 @@ pub struct Access<S> {
     pub talk: Option<fn(&S, &str, &Look) -> El>,
     /// The user marked the file at this path as viewed, or as not viewed.
     pub ticked: Option<fn(&mut S, &str, bool)>,
+    /// A key goes to the field for a comment. Whether it was for something else, such as a list of names.
+    pub typed: Option<fn(&mut S, &KeyEvent) -> bool>,
     /// What stands between the bar and the files.
     pub above: Option<Above<S>>,
 }

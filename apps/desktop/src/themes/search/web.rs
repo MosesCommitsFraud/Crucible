@@ -1,4 +1,4 @@
-//! Asks for pages of Open VSX with `curl`, which every system has.
+//! Asks for pages, such as those of Open VSX, with `curl`, which every system has.
 
 use std::io::{ErrorKind, Read};
 use std::process::{Command, Stdio};

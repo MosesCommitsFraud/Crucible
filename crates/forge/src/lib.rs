@@ -25,7 +25,7 @@ use std::path::Path;
 use crucible_proto::{
     Changes, Discussing, Failure, Guard, Issue, IssueAct, IssueDetail, IssueQuery, LineRemark, MergeAct,
     Pull, PullAct, PullDetail, PullEdit, PullOptions, PullQuery, Reason, Release, ReleaseDetail,
-    ReleaseDraft, Run, RunAct, RunDetail, Verdict,
+    ReleaseDraft, Run, RunAct, RunDetail, Suggest, Suggested, Verdict,
 };
 
 pub use azure::Azure;
@@ -161,6 +161,15 @@ impl Forge {
             return Err(Reason::Unknown.into());
         }
         pass!(self.merge(number, head, act, strip))
+    }
+
+    /// What the user may mean who writes `words`. Not every forge can be asked for everything.
+    pub async fn suggest(&self, what: Suggest, words: &str) -> Result<Suggested, Failure> {
+        match self {
+            Self::GitLab(it) => it.suggest(what, words).await,
+            Self::Forgejo(it) => it.suggest(what).await,
+            Self::Azure(_) | Self::Bitbucket(_) => Err(Reason::NotOffered.into()),
+        }
     }
 
     pub async fn options(&self) -> Result<PullOptions, Failure> {

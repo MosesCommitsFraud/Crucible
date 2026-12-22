@@ -31,6 +31,11 @@ pub fn good(look: &Look) -> Color {
     shade(look, (0x5e_e9_b5, 0.9), (0x00_99_66, 1.0))
 }
 
+/// What is done.
+pub fn violet(look: &Look) -> Color {
+    shade(look, (0xc4_b4_ff, 0.9), (0x7f_22_fe, 1.0))
+}
+
 pub fn waits(look: &Look) -> Color {
     shade(look, (0xff_b9_00, 0.9), (0xe1_71_00, 1.0))
 }
@@ -245,7 +250,7 @@ pub fn line(app: &App, entry: &Entry, words: &str, (room, narrow): (f32, bool), 
     // Beside a chat, what is open has a tab of its own.
     let shown = app.board.is_some() && app.pulls.viewing == Some((project, number));
     let face = row()
-        .key(format!("pull-{project}-{number}"))
+        .key(super::sweep::key((project, number)))
         .w_full()
         .px(12.0)
         .py(10.0)

@@ -927,7 +927,16 @@ texts! {
     merge: "Mergen", "Merge";
     reopen: "Wieder öffnen", "Reopen";
     quick_actions: "Schnellaktionen für Pull Request", "Quick actions for pull request";
-    close_at_once: "Sofort schließen", "Close immediately";
+    close_at_once: "Sofort schließen, oder über mehrere Zeilen ziehen, um sie alle zu schließen", "Close immediately, or drag across rows to close several";
+    mention_user: "Jemanden erwähnen", "Mention a user";
+    searching_users: "Personen werden gesucht …", "Searching users...";
+    users_not_searched: "Auf dem Server konnten keine Personen gesucht werden", "Couldn't search users on the host";
+    no_users_match: "Niemand passt dazu", "No matching users";
+    reference_item: "Auf ein Issue oder einen Pull Request verweisen", "Reference an issue or change request";
+    searching: "Wird gesucht …", "Searching...";
+    host_not_searched: "Auf dem Server konnte nicht gesucht werden", "Couldn't search the host";
+    no_references_match: "Kein Issue und kein Pull Request passt dazu", "No matching issues or change requests";
+    closed_some: "{} von {} Pull Requests geschlossen", "Closed {} of {} pull requests";
     merge_at_once: "Sofort mergen", "Merge immediately";
     ready_at_once: "Sofort als bereit zum Review markieren", "Ready for review immediately";
     reopen_at_once: "Sofort wieder öffnen", "Reopen immediately";
@@ -4370,6 +4379,7 @@ texts! {
 
     #counts
     results_count: ("1 Ergebnis", "{n} Ergebnisse"), ("1 result", "{n} results");
+    closed_pulls: ("1 Pull Request geschlossen", "{n} Pull Requests geschlossen"), ("Closed 1 pull request", "Closed {n} pull requests");
     tools_allowed: ("1 immer erlaubt", "{n} immer erlaubt"), ("1 always allowed", "{n} always allowed");
     merge_behind_by: ("Diesem Branch fehlt {n} Commit von {{base}}.", "Diesem Branch fehlen {n} Commits von {{base}}."), ("This branch is out-of-date with {{base}} by {n} commit.", "This branch is out-of-date with {{base}} by {n} commits.");
     subagents_count: ("1 Subagent", "{n} Subagenten"), ("1 subagent", "{n} subagents");

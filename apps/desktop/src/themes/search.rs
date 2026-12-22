@@ -23,7 +23,7 @@ mod web;
 pub use market::Extension;
 use market::Sort;
 pub use view::{FIELD, fault, or_a_file, question, section};
-use web::{Curl, Stop, Web};
+pub use web::{Curl, Stop, Web};
 
 /// How long the user has to stop writing before it searches.
 const PAUSE: Duration = Duration::from_millis(350);

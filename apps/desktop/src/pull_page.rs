@@ -6,13 +6,13 @@ mod artifacts;
 pub mod asks;
 mod checks;
 mod code;
-mod compose;
+pub mod compose;
 mod guide;
 mod head;
 pub mod inline;
 mod log;
 mod people;
-mod remarks;
+pub mod remarks;
 mod summary;
 mod timeline;
 
@@ -55,6 +55,7 @@ pub fn page(app: &App, look: &Look, [wide, high]: [f32; 2], layer: &mut Vec<El>)
         (PullTab::Artifacts, Some(Ok(_))) => artifacts::artifacts(app, pull, look),
     };
     let compose = known.map(|it| compose::compose(app, pull, it, look, [wide, high], layer));
+    crate::suggest::popup::popup(app, look, layer);
     page.child(head::head(app, pull, known, look, wide, layer))
         .children(code::moved(app, pull, look))
         .child(tabs(app, pull, known, look, wide))

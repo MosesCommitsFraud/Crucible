@@ -138,6 +138,7 @@ const FILES: crucible_diff::Access<App> = crucible_diff::Access {
     piece: None,
     talk: None,
     ticked: None,
+    typed: None,
     above: None,
 };
 

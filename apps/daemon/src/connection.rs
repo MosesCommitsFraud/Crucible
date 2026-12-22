@@ -692,6 +692,12 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
+            Call::Suggest { project, what, words } => {
+                let engine = engine.clone();
+                let send = async move { engine.suggest(project, what, words).await };
+                looking.spawn(answer(message.id, &outgoing, send));
+                continue;
+            }
             Call::PullOptions { project } => {
                 let engine = engine.clone();
                 looking.spawn(answer(

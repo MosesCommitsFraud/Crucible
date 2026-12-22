@@ -32,6 +32,7 @@ pub(super) const FILES: Access<App> = Access {
     piece: None,
     talk: Some(inline::talk),
     ticked: Some(App::tick_pull_file),
+    typed: Some(App::completing_key),
     above: Some(inline::elsewhere),
 };
 

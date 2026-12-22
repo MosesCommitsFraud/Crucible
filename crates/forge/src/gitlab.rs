@@ -4,6 +4,7 @@ mod issues;
 mod pulls;
 mod releases;
 mod runs;
+mod suggest;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

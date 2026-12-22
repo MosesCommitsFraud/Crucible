@@ -22,8 +22,8 @@ use crate::model::{
     NoticeAct, Outgoing, Overview, Parcel, Plugin, Prices, Program, ProjectFolder, Pull, PullAct,
     PullArtifacts, PullDetail, PullEdit, PullOptions, QuotaSource, Release, ReleaseDetail, ReleaseDraft,
     Repository, Run, RunAct, RunDetail, Said, Section, Server, Service, ServiceKey, SignedIn, Skill, Span,
-    Spent, Step, Strictly, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace, ToolLeave, Touched,
-    TrackedFolder, Tracking, Underway, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
+    Spent, Step, Strictly, Suggest, Suggested, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace,
+    ToolLeave, Touched, TrackedFolder, Tracking, Underway, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::model::{ForgeHost, Publish, Published};
@@ -450,6 +450,13 @@ pub enum Call {
     /// Who and what a pull request of the project's repository can be given.
     PullOptions {
         project: ProjectId,
+    },
+    /// Looks on the forge for what the user is writing about. Answered with [`Reply::Suggested`].
+    Suggest {
+        project: ProjectId,
+        what: Suggest,
+        /// The first ones without any.
+        words: String,
     },
     /// Answered with [`Reply::Done`].
     EditPull {
@@ -1391,6 +1398,7 @@ pub enum Reply {
         branch: String,
     },
     PullOptions(PullOptions),
+    Suggested(Suggested),
     /// The end of it, where the failure is.
     CheckLog {
         log: String,
@@ -2091,6 +2099,7 @@ mod tests {
             },
             Call::PullDetail { project: ProjectId::new(), number: 7 },
             Call::PullOptions { project: ProjectId::new() },
+            Call::Suggest { project: ProjectId::new(), what: Suggest::References('#'), words: "fix".into() },
             Call::EditPull {
                 project: ProjectId::new(),
                 number: 7,

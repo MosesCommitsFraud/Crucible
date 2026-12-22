@@ -2,7 +2,7 @@
 
 use crucible_kit::{Button, Kind, Look, Size, Texts, button, well};
 use crucible_theme::{font, icons};
-use rune::{Cursor, El, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
+use rune::{Cursor, El, KeyEvent, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
 use rune_kit::TextArea;
 use rune_kit::diff::{Annotation, DiffRowMeta, DiffState, LineRange, LineRef, Side};
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,8 @@ use crate::Review;
 use crate::rows::Paper;
 use crate::view::Access;
 
-const FIELD: &str = "comment-field";
+/// The field for a comment on lines.
+pub const FIELD: &str = "comment-field";
 const WRITING: &str = "writing";
 /// Before what a talk is known by, so that it is not taken for the place of a comment.
 const TALK: &str = "talk-";
@@ -227,6 +228,15 @@ impl Review {
         }
     }
 
+    /// The comment that is being written.
+    pub fn written(&self) -> Option<&TextEdit> {
+        self.writing.as_ref().map(|it| &it.field)
+    }
+
+    pub fn written_mut(&mut self) -> Option<&mut TextEdit> {
+        self.writing.as_mut().map(|it| &mut it.field)
+    }
+
     fn field(&mut self) -> &mut TextEdit {
         match &mut self.writing {
             Some(writing) => &mut writing.field,
@@ -332,6 +342,9 @@ fn field<S: 'static>(field: &TextEdit, look: &Look, access: Access<S>) -> El {
         .return_inserts_newline(true)
         .on_edit(move |state: &mut S| write(state).field())
         .on_submit(move |state: &mut S, _| write(state).finish())
+        .on_key_preview(move |state: &mut S, key: &KeyEvent, _: &mut Tx| {
+            access.typed.is_some_and(|typed| typed(state, key))
+        })
         .build(&theme.kit)
         .key(FIELD);
     let ring = theme.t.ring;

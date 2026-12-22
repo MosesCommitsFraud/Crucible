@@ -25,7 +25,7 @@ use rune_kit::MenuState;
 use rune_kit::diff::{self, DiffMode, DiffRowMeta, DiffState, FileDiff, FileStatus, LineKind, Side};
 
 use comments::Writing;
-pub use comments::{Comment, Talk, message};
+pub use comments::{Comment, FIELD, Talk, message};
 use find::Finding;
 pub use kinds::Kinds;
 use passing::Passing;

@@ -652,9 +652,10 @@ impl Engine {
         // Git may take its time, so the engine does not wait for it.
         let found = crucible_git::repository(&root).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
-        // The address itself may hold a password.
         let address = crucible_git::origin(&root).await.ok().flatten();
-        let home = address.and_then(|it| crucible_forge::Remote::read(&it));
+        let home = address.as_deref().and_then(crucible_forge::Remote::read);
+        // A folder of this computer is nothing to another one, and the address may hold a password.
+        let address = address.filter(|_| home.is_some()).map(|it| crucible_forge::without_login(&it));
         let home = home.map(|it| format!("{}/{}", it.host, it.path));
         Ok(Reply::Repository {
             fresh: found.is_none() && crucible_git::in_repository(&root),
@@ -664,6 +665,7 @@ impl Engine {
                 servers: it.servers,
                 home,
                 within: Some(it.within),
+                address,
             }),
         })
     }

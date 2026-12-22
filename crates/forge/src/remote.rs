@@ -61,9 +61,38 @@ impl Remote {
     }
 }
 
+/// An address as it can be told to others: without a password, and without a token in the place of a name. `ssh` needs
+/// the name of the user.
+pub fn without_login(address: &str) -> String {
+    let address = address.trim();
+    let Some((scheme, rest)) = address.split_once("://") else { return address.to_owned() };
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let (login, host) = host.rsplit_once('@').map_or((None, host), |(login, host)| (Some(login), host));
+    let shell = matches!(scheme, "ssh" | "git+ssh" | "ssh+git");
+    let name = login.and_then(|it| it.split(':').next()).filter(|it| shell && !it.is_empty());
+    let path = if shell { path } else { path.split(['?', '#']).next().unwrap_or_default() };
+    match name {
+        Some(name) => format!("{scheme}://{name}@{host}/{path}"),
+        None => format!("{scheme}://{host}/{path}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_login_is_left_out_of_an_address() {
+        for (address, said) in [
+            ("https://me:secret@a.b/c/d.git", "https://a.b/c/d.git"),
+            ("https://token@a.b:8443/c/d?private_token=x", "https://a.b:8443/c/d"),
+            ("https://odd@name:se@a.b/c/d", "https://a.b/c/d"),
+            ("ssh://git:secret@a.b:22/c/d.git", "ssh://git@a.b:22/c/d.git"),
+            ("git@a.b:c/d.git", "git@a.b:c/d.git"),
+        ] {
+            assert_eq!(without_login(address), said);
+        }
+    }
 
     #[test]
     fn an_address_is_read_as_git_takes_it() {

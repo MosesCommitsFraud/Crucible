@@ -1,7 +1,7 @@
 //! Projects that are being cloned. They go on without a window.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crucible_proto::{Cloning, Command, CommandId, Failure, ProjectId, Reason, Reply};
@@ -24,22 +24,28 @@ pub struct Begun {
     project: ProjectId,
     name: String,
     folder: PathBuf,
+    /// The project itself, which is the folder or one in it.
+    root: PathBuf,
     stop: Arc<Notify>,
 }
 
 impl Clones {
     /// From now on, it is in the list.
-    pub fn begin(&self, project: ProjectId, folder: String) -> Result<Begun, Failure> {
+    pub fn begin(&self, project: ProjectId, folder: String, within: &str) -> Result<Begun, Failure> {
+        if !Path::new(within).components().all(|it| matches!(it, Component::Normal(_))) {
+            return Err(Reason::NoFolder.into());
+        }
         let stop = Arc::new(Notify::new());
         let path = PathBuf::from(&folder);
-        let name = name(&path);
+        let root = if within.is_empty() { path.clone() } else { path.join(within) };
+        let name = name(&root);
         let mut running = self.running();
         if running.values().any(|it| it.about.folder == folder) {
             return Err(Reason::FolderTaken.into());
         }
         let about = Cloning { project, name: name.clone(), folder, percent: 0 };
         running.insert(project, Running { about, stop: stop.clone() });
-        Ok(Begun { clones: self.clone(), project, name, folder: path, stop })
+        Ok(Begun { clones: self.clone(), project, name, folder: path, root, stop })
     }
 
     pub fn stop(&self, project: ProjectId) -> Result<Reply, Failure> {
@@ -69,7 +75,9 @@ impl Begun {
         let cloned = crucible_git::clone(address, &self.folder, report, self.stop.notified()).await;
         // It leaves the list last, so that it is never missing from both.
         match cloned {
-            Ok(()) => add(&engine, self.project, self.name.clone(), &self.folder).await,
+            // What is checked out may not have that folder.
+            Ok(()) if !self.root.is_dir() => Err(Reason::NoFolder.into()),
+            Ok(()) => add(&engine, self.project, self.name.clone(), &self.root).await,
             Err(error) => Err(refused(error)),
         }
     }

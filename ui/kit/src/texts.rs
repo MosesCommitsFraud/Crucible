@@ -1127,6 +1127,7 @@ texts! {
     because_stash_full: "Die Ablage ist voll. Stell einen Prompt wieder her oder lösche einen.", "The stash is full. Restore or delete a prompt to make room.";
     because_other_machine: "Die Datei liegt auf einem anderen Rechner.", "The file is on another computer.";
     because_no_image: "Das ist kein Bild, das Agenten sehen können", "This is not an image that agents can see";
+    because_too_large_to_copy: "Diese Datei ist zu groß zum Kopieren", "This file is too large to copy";
     because_too_large: "Dieses Bild ist zu groß", "This image is too large";
     because_bad_machine: "Mit diesen Angaben lässt sich die Maschine nicht erreichen.", "This description of a machine cannot be used.";
     because_no_machine: "Diese Maschine gibt es nicht mehr.", "This machine no longer exists.";

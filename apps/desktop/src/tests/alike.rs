@@ -23,6 +23,7 @@ fn learn(app: &mut App, project: ProjectId, home: &str, within: &str) {
         servers: Vec::new(),
         home: Some(home.into()),
         within: Some(within.into()),
+        address: None,
     };
     app.hear(News::Repository(project, Some(repository), false));
 }

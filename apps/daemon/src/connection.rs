@@ -220,6 +220,27 @@ async fn read(
                 });
                 continue;
             }
+            Call::IgnoredFiles { project, words } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    files::ignored(engine.folder(TerminalPlace::Project { project }).await?, &words).await
+                });
+                continue;
+            }
+            Call::TakeFile { project, path } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    files::take(engine.folder(TerminalPlace::Project { project }).await?, path).await
+                });
+                continue;
+            }
+            Call::PlaceFile { project, path, data } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    files::put(engine.folder(TerminalPlace::Project { project }).await?, path, data.0).await
+                });
+                continue;
+            }
             Call::Search { thread, words } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move {
@@ -936,8 +957,8 @@ async fn read(
                     Err(failure) => Err(failure),
                 }
             }
-            Call::CloneProject { project, address, folder } => {
-                let (engine, begun) = (engine.clone(), clones.begin(project, folder));
+            Call::CloneProject { project, address, folder, within } => {
+                let (engine, begun) = (engine.clone(), clones.begin(project, folder, &within));
                 later(message.id, &outgoing, async move { begun?.run(engine, &address).await });
                 continue;
             }

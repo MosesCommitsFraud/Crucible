@@ -3,12 +3,14 @@
 use std::collections::VecDeque;
 use std::fs;
 use std::hash::{Hash, Hasher};
-use std::io::{ErrorKind, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
-use crucible_proto::{Content, Failure, FailureKind, Files, Found, FoundLine, Reason, Reply};
+use crucible_proto::{
+    Blob, Content, Failure, FailureKind, Files, Found, FoundLine, IgnoredFile, Reason, Reply,
+};
 
 /// Nobody looks through more.
 const MOST: usize = 50_000;
@@ -80,6 +82,67 @@ pub async fn read(folder: PathBuf, path: String) -> Result<Reply, Failure> {
             Ok(text) if !text.contains('\0') => Content::Text { text, version },
             _ => Content::Binary { bytes: size, version },
         }))
+    })
+    .await
+}
+
+/// The small ones that Git ignores, with their size. What is in them is not read.
+pub async fn ignored(folder: PathBuf, words: &str) -> Result<Reply, Failure> {
+    let paths = crucible_git::ignored_files(&folder).await.map_err(|error| internal(&error))?;
+    let words = words.trim().to_lowercase();
+    blocking(move || {
+        let mut files = Vec::new();
+        for path in paths.into_iter().filter(|it| it.to_lowercase().contains(&words)) {
+            // A link may lead to what is no part of the project.
+            let Ok(known) = fs::symlink_metadata(folder.join(&path)) else { continue };
+            if !known.is_file() {
+                continue;
+            }
+            if files.len() == IgnoredFile::MOST {
+                return Ok(Reply::Ignored { files, cut: true });
+            }
+            files.push(IgnoredFile { path, bytes: known.len() });
+        }
+        Ok(Reply::Ignored { files, cut: false })
+    })
+    .await
+}
+
+/// All of a small file, to copy it.
+pub async fn take(folder: PathBuf, path: String) -> Result<Reply, Failure> {
+    blocking(move || {
+        let path = inside(&folder, &path)?;
+        let mut data = Vec::new();
+        let file = fs::File::open(&path).map_err(gone)?;
+        file.take(IgnoredFile::LARGEST + 1).read_to_end(&mut data).map_err(gone)?;
+        if data.len() as u64 > IgnoredFile::LARGEST {
+            return Err(Reason::TooLargeToCopy.into());
+        }
+        Ok(Reply::Taken { data: Blob(data) })
+    })
+    .await
+}
+
+/// A copy from another computer. It takes the place of nothing.
+pub async fn put(folder: PathBuf, path: String, data: Vec<u8>) -> Result<Reply, Failure> {
+    blocking(move || {
+        if data.len() as u64 > IgnoredFile::LARGEST {
+            return Err(Reason::TooLargeToCopy.into());
+        }
+        let path = place(&folder, &path)?;
+        make_room(&path)?;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // It may hold passwords.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = options.open(&path).map_err(taken)?;
+        if let Err(error) = file.write_all(&data) {
+            drop(file);
+            let _ = fs::remove_file(&path);
+            return Err(internal(&error.into()));
+        }
+        Ok(Reply::Done)
     })
     .await
 }
@@ -294,6 +357,23 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "two");
         fs::remove_file(&path).unwrap();
         assert_eq!(reason(save("three", &version).await), Some(Reason::NoFile));
+    }
+
+    #[tokio::test]
+    async fn a_file_is_copied_whole_and_over_nothing() {
+        let (from, to) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        fs::write(from.path().join(".env"), [0xef, 0xbb, 0xbf, b'A', 0xff]).unwrap();
+        fs::write(from.path().join("dump"), vec![0; IgnoredFile::LARGEST as usize + 1]).unwrap();
+        let took = take(from.path().to_owned(), ".env".into()).await.unwrap();
+        let Reply::Taken { data } = took else { panic!("{took:?}") };
+        assert_eq!(reason(take(from.path().to_owned(), "dump".into()).await), Some(Reason::TooLargeToCopy));
+        assert_eq!(reason(take(from.path().to_owned(), "../x".into()).await), Some(Reason::NoFile));
+        let put = |path: &str, data: &[u8]| put(to.path().to_owned(), path.into(), data.to_vec());
+        put("web/.env", &data.0).await.unwrap();
+        assert_eq!(fs::read(to.path().join("web/.env")).unwrap(), data.0);
+        assert_eq!(reason(put("web/.env", b"other").await), Some(Reason::FileExists));
+        assert_eq!(fs::read(to.path().join("web/.env")).unwrap(), data.0);
+        assert_eq!(reason(put("../out", b"x").await), Some(Reason::NoFile));
     }
 
     #[tokio::test]

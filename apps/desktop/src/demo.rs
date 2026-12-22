@@ -3150,6 +3150,7 @@ fn overview(app: &mut App) {
             servers: vec!["origin".into()],
             home: Some("github.com/example/crucible".into()),
             within: Some(String::new()),
+            address: None,
         }),
     );
     app.hear(News::from(Update::Snapshot {

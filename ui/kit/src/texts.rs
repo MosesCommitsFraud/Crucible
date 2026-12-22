@@ -1462,6 +1462,11 @@ texts! {
     open_file_with: "Öffnen mit", "Open with";
     open_preview: "Vorschau öffnen", "Open preview";
     show_markdown: "Gerendertes Markdown anzeigen", "Show rendered markdown";
+    show_table: "Tabelle anzeigen", "Show table";
+    show_source: "Quelltext anzeigen", "Show source";
+    no_diagram: "Dieses Diagramm lässt sich nicht zeichnen. Sieh dir den Mermaid-Quelltext an.", "This diagram cannot be drawn. Show Mermaid source to inspect it.";
+    show_diagram_source: "Mermaid-Quelltext anzeigen", "Show Mermaid source";
+    show_rendered_diagram: "Gerendertes Diagramm anzeigen", "Show rendered diagram";
     show_markdown_source: "Markdown-Quelltext anzeigen", "Show markdown source";
     wrap_file: "Zeilenumbruch aktivieren", "Enable word wrap";
     no_wrap_file: "Zeilenumbruch deaktivieren", "Disable word wrap";

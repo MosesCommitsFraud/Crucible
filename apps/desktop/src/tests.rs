@@ -5059,6 +5059,36 @@ fn a_release_is_read_and_its_form_is_filled_from_it() {
 }
 
 #[test]
+fn tables_and_diagrams_are_shown_as_such_or_as_text() {
+    let texts = texts();
+    let labelled = |window: &Window, name: &str| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.label.as_deref() == Some(name))
+    };
+    let mut window = Window::new(|app| *app = scene("file-table"));
+    window.settle();
+    assert!(window.shows("name") && window.shows("Müller, Anna"));
+    assert!(!window.shows("1,\"Müller, Anna\",37.5"));
+    // The lines far below are not built before somebody scrolls there.
+    assert!(!window.shows("400"));
+    window.click("/file-bar/rendered");
+    window.settle();
+    assert!(labelled(&window, texts.show_table) && !labelled(&window, texts.show_source));
+    window.click("/file-bar/rendered");
+    window.settle();
+    assert!(labelled(&window, texts.show_source));
+    // What is looked for is found in the text.
+    window.command('f');
+    window.settle();
+    assert!(labelled(&window, texts.show_table));
+
+    let mut window = Window::new(|app| *app = scene("file-diagram"));
+    window.settle();
+    window.press_on("the diagram", |it| it.label.as_deref() == Some(texts.expand_diagram));
+    window.settle();
+    assert!(window.rt.state.enlarged_diagram.is_some());
+}
+
+#[test]
 fn the_files_of_a_tag_are_read_on_a_page_of_their_own() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

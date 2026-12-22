@@ -2,7 +2,6 @@
 
 mod asking;
 mod attached;
-mod diagram;
 mod filling;
 mod find;
 mod message;
@@ -29,7 +28,6 @@ use crucible_proto::{
 use rune::{Image, Tx};
 use rune_kit::diff::{self, DiffState};
 
-pub use diagram::diagram;
 pub use filling::{Bucket, Filling, Level, Part, Piece};
 pub use find::find_bar;
 pub use minimap::minimap;

@@ -39,6 +39,18 @@ pub fn tree_item<D>(theme: &Theme, node: &FileNode<D>) -> TreeItem {
     item.icon(&sign.icon).icon_color(sign.color(theme.dark))
 }
 
+/// How wide the tree is.
+fn beside(room: f32, wide: Option<f32>, share: f32) -> (f32, f32) {
+    let usual = (room * share).clamp(NARROWEST, USUAL);
+    let most = (room - REST).max(usual).min(WIDEST);
+    (wide.unwrap_or(usual).clamp(NARROWEST, most), most)
+}
+
+/// What [`explorer`] leaves for the files.
+pub fn left_for_files(room: f32, wide: Option<f32>, share: f32) -> f32 {
+    room - beside(room, wide, share).0
+}
+
 /// The files at the left and the tree at the right, `wide` if the user made it so. `share` is how much of the room
 /// it takes at most until then.
 pub fn explorer<S: 'static>(
@@ -49,9 +61,7 @@ pub fn explorer<S: 'static>(
     tree: El,
     resize: impl Fn(&mut S, Option<f32>) + Clone + 'static,
 ) -> El {
-    let usual = (room * share).clamp(NARROWEST, USUAL);
-    let most = (room - REST).max(usual).min(WIDEST);
-    let wide = wide.unwrap_or(usual).clamp(NARROWEST, most);
+    let (wide, most) = beside(room, wide, share);
     let again = resize.clone();
     SplitPane::horizontal(1.0 - wide / room.max(1.0), files, tree)
         .key("beside")

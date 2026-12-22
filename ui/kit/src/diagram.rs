@@ -1,4 +1,4 @@
-//! Diagrams that an answer describes with Mermaid, in the colours of the window.
+//! Diagrams that are described with Mermaid, in the colours of the window.
 
 use crucible_theme::Theme;
 use rune_kit::mermaid::{Drawing, Hover, diagram_style, render_drawing};

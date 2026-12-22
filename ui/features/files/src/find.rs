@@ -33,6 +33,8 @@ impl Browser {
         let Some(page) = self.page() else { return tx.focus_when_shown(crate::view::NAMES, true) };
         let (from, marked) = (page.edit.focus.min(page.edit.anchor), page.edit.selected());
         let marked = Some(marked).filter(|it| !it.is_empty() && !it.contains('\n')).map(TextEdit::new);
+        // What is found is marked in the text.
+        self.at_line = true;
         let finding = self.finding.get_or_insert_default();
         finding.from = from;
         if let Some(marked) = marked {

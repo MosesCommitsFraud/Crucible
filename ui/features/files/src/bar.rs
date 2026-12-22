@@ -7,7 +7,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Tx, icon, row, text};
 use rune_kit::{Menu, MenuItem, Placement};
 
-use crate::habits::is_markdown;
+use crate::habits::Reads;
 use crate::view::{Access, Programs};
 use crate::{Browser, crumbs};
 
@@ -50,16 +50,15 @@ pub(crate) fn bar<S: 'static>(
         .key("quote")
         .border(1.0, theme.line)
     });
-    let turn = open.filter(|it| is_markdown(it)).map(|_| {
-        let (glyph, said) = if rendered {
-            (&icons::CODE_XML, texts.show_markdown_source)
-        } else {
-            (&icons::EYE, texts.show_markdown)
+    let turn = browser.reads().map(|it| {
+        let (source, reads) = match it {
+            Reads::Markdown => (texts.show_markdown_source, texts.show_markdown),
+            Reads::Diagram => (texts.show_diagram_source, texts.show_rendered_diagram),
+            Reads::Table(_) => (texts.show_source, texts.show_table),
         };
-        sign_toggle(look, glyph, said, rendered, move |state: &mut S| {
-            write(state).habits.rendered = !rendered;
-        })
-        .key("rendered")
+        let (glyph, said) = if rendered { (&icons::CODE_XML, source) } else { (&icons::EYE, reads) };
+        sign_toggle(look, glyph, said, rendered, move |state: &mut S| write(state).render(!rendered))
+            .key("rendered")
     });
     let wraps = browser.wrap.unwrap_or(look.wrap);
     let wrap = page.filter(|_| !rendered).map(|_| {

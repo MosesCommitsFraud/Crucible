@@ -823,6 +823,19 @@ const OWN: &[Scene] = &[
     }),
     ("files", |app| files(app, None)),
     ("file", |app| files(app, Some("src/log/writer.rs"))),
+    ("file-table", |app| {
+        let line = |it: usize| format!("{it},\"Müller, Anna\",{}.5,Berlin,,ok\n", it * 37 % 101);
+        let lines: String = (1..=400).map(line).collect();
+        written(
+            app,
+            "tests/readings.csv",
+            &format!("id,name,value,place,,\"what was said about it\"\n{lines}"),
+        );
+    }),
+    ("file-diagram", |app| {
+        let source = "flowchart LR\n  Editor --> Queue[Write queue]\n  Queue -->|online| Server\n  Queue -->|offline| Disk";
+        written(app, "docs/sync.mmd", source);
+    }),
     ("file-newer", |app| {
         files(app, None);
         let mine = Edit { text: WRITER.replace("8 * 1024", "4 * 1024"), version: "1".into(), saving: None };
@@ -3241,6 +3254,14 @@ impl Drop for Writer {
     }
 }
 "#;
+
+/// This file is open, with this in it.
+fn written(app: &mut App, path: &str, text: &str) {
+    files(app, None);
+    app.open_file(path, None, &mut Tx::default());
+    let content = Content::Text { text: text.into(), version: "1".into() };
+    app.hear(News::File(app.open.expect("just opened"), path.into(), 0, Ok(content)));
+}
 
 fn files(app: &mut App, shown: Option<&str>) {
     conversation(app, TurnState::Finished);

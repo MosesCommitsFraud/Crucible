@@ -1,23 +1,34 @@
 //! What is in the open file.
 
-use crucible_kit::{Look, button, placeholder, split_path};
+use crucible_kit::{Look, button, diagram, placeholder, split_path};
 use crucible_theme::{Theme, font, icons, size};
 use rune::{
-    Align, Color, El, Key, KeyEvent, ScrollSpec, SurfaceFit, TextHighlight, Tx, col, el, icon, row, text,
+    Align, Color, Cursor, El, Key, KeyEvent, ScrollSpec, SurfaceFit, TextHighlight, Tx, col, el, icon, row,
+    text,
 };
 use rune_kit::code_editor::CodeEditor;
 use rune_kit::syntax::lang_for_path;
 use rune_kit::{GutterLineFill, Kit};
 
+use crate::habits::Reads;
 use crate::view::Access;
-use crate::{Browser, CODE, Other, Text, find};
+use crate::{Browser, CODE, Other, Text, find, table};
 
-pub(crate) fn page<S: 'static>(state: &S, path: &str, look: &Look, access: Access<S>) -> El {
+/// `room` is how wide it is.
+pub(crate) fn page<S: 'static>(state: &S, path: &str, room: f32, look: &Look, access: Access<S>) -> El {
     let browser = (access.read)(state);
     let texts = look.texts;
     let page = browser.texts.get(path);
     let shown = match (page, &browser.other) {
-        (Some(page), _) if browser.is_rendered() => rendered(path, page, look),
+        (Some(page), _) if browser.is_rendered() => match browser.reads() {
+            Some(Reads::Table(between)) => {
+                let written = &page.edit.text;
+                let table = browser.table.of(path, page.edit.content_revision(), written, between);
+                table::table::<S>(path, split_path(path).1, table, look)
+            }
+            Some(Reads::Diagram) => drawn(path, page, room, look, access),
+            _ => rendered(path, page, look),
+        },
         (Some(page), _) => code(path, page, browser, look, access),
         (None, Some(Other::Binary(version))) => picture(state, look, access, path, version)
             .unwrap_or_else(|| placeholder(look, texts.file_binary)),
@@ -129,6 +140,35 @@ fn rendered(path: &str, page: &Text, look: &Look) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec::default())
         .child(row().key("middle").w_full().justify_center().child(said))
+}
+
+/// A diagram, smaller where it has less room than it needs. Without one, its text is still there.
+fn drawn<S: 'static>(path: &str, page: &Text, room: f32, look: &Look, access: Access<S>) -> El {
+    const AROUND: f32 = 24.0;
+    let source = page.edit.text.clone();
+    let room = [(room - 2.0 * AROUND).max(1.0), f32::INFINITY];
+    let Some(drawn) = diagram(&look.theme, &source, room) else {
+        return placeholder(look, look.texts.no_diagram);
+    };
+    let drawn = row()
+        .key("drawn")
+        .w_full()
+        .justify_center()
+        .radius(6.0)
+        .cursor(Cursor::ZoomIn)
+        .role("button")
+        .label(look.texts.expand_diagram)
+        .focusable(true)
+        .on_press(move |state: &mut S| (access.enlarge_diagram)(state, source.clone()))
+        .child(drawn.el);
+    col()
+        .key(format!("drawn-{path}"))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .padding(AROUND)
+        .scroll(ScrollSpec::default())
+        .child(drawn)
 }
 
 /// The file was changed by someone else too, and the user has to choose.

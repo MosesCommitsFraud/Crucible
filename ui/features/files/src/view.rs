@@ -1,6 +1,6 @@
 //! The tree and the open file, next to each other.
 
-use crucible_kit::{Look, explorer};
+use crucible_kit::{Look, explorer, left_for_files};
 use crucible_theme::font;
 use rune::{El, Image, Tx, col, row, text};
 
@@ -49,6 +49,8 @@ pub struct Access<S> {
     pub trash: fn(&mut S, &str, &mut Tx),
     /// The file as an image, if it is one. With another version it has to be loaded again.
     pub picture: fn(&S, &str, &str) -> Option<Image>,
+    /// Shows a diagram in the whole window.
+    pub enlarge_diagram: fn(&mut S, String),
     /// Puts a part of the file into the message that is being written.
     pub quote: fn(&mut S, Quote, &mut Tx),
     /// Says in the language of the app why a file cannot be read.
@@ -82,8 +84,10 @@ pub fn browser<S: 'static>(
     let shown = match browser.open.as_deref() {
         None => browse::pane(state, look, access),
         Some(path) => {
-            let page = page::page(state, path, look, access);
-            if browser.habits.alone || crumbs::is_foreign(path) {
+            let alone = browser.habits.alone || crumbs::is_foreign(path);
+            let left = if alone { room } else { left_for_files(room, browser.habits.wide, SHARE) };
+            let page = page::page(state, path, left, look, access);
+            if alone {
                 page
             } else {
                 let tree = browse::pane(state, look, access);

@@ -28,10 +28,6 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
 /// Light and dark, and all themes.
 fn colors(app: &App, look: &Look, room: f32) -> El {
     let title = text(look.texts.color_scheme).key("title").font(font::SECTION).color(look.theme.t.foreground);
-    let fault = app.themes.fault(look.texts).map(|it| {
-        let words = text(it).key("fault").font(font::SMALL).color(look.theme.error).wrap();
-        row().w_full().px(16.0).child(words)
-    });
     col()
         .key("looks")
         .w_full()
@@ -40,6 +36,5 @@ fn colors(app: &App, look: &Look, room: f32) -> El {
         .child(row().key("scheme-head").w_full().h(28.0).px(16.0).center_y().child(title))
         .child(schemes::tiles(app, look, room))
         .child(library::head(look))
-        .children(fault)
         .child(library::cards(app, look, room))
 }

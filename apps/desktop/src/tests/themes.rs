@@ -8,7 +8,7 @@ use crate::app::App;
 
 use crate::memory::Kept;
 use crate::settings::{Page, Settings};
-use crate::themes::{Choice, both};
+use crate::themes::{Adding, Choice, both};
 
 #[test]
 fn a_theme_of_ones_own_is_made_shared_and_kept() {
@@ -33,27 +33,24 @@ fn a_theme_of_ones_own_is_made_shared_and_kept() {
     let written = std::fs::read_to_string(&file).unwrap();
     assert!(written.contains("\"sidebar\": \"#21362b\"") && !written.contains("\"number\""), "{written}");
 
-    let import = |window: &mut Window, path: &std::path::Path| {
-        let path = path.to_owned();
-        window.rt.update(move |app, _| app.import_theme(&path));
-        window.settle();
-    };
-    import(&mut window, &file);
+    // The same file can be added beside it.
+    window.rt.update(move |app, _| {
+        app.themes.adding = Some(Adding::of(&written));
+        app.take_theme(texts());
+    });
+    window.settle();
+    window.click("/twins/buttons/both");
+    window.settle();
+    window.click("/2/foot");
     assert_eq!(*window.rt.state.settings.theme.of(true), Choice::Own(2));
     assert_eq!(window.rt.state.colors(true), *Named::Grove.colors(true));
-    for (name, content) in [("a", "{}".into()), ("b", written.replace("#21362b", "green"))] {
-        let path = folder.path().join(name);
-        std::fs::write(&path, content).unwrap();
-        import(&mut window, &path);
-        assert_eq!(*window.rt.state.settings.theme.of(true), Choice::Own(2));
-    }
     window.rt.state.save();
 
     let mut next = App::new();
     next.remember(folder.path()).unwrap();
     assert_eq!(next.colors(true), *Named::Grove.colors(true));
     assert_eq!(next.themes.own.len(), 2);
-    assert_eq!(next.themes.own[1].theme.name, "Moos");
+    assert_eq!(next.themes.own[1].theme.name, "Moos (1)");
 
     window.click("/2/foot/acts/remove");
     window.settle();

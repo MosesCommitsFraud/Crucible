@@ -1,0 +1,150 @@
+file dark
+editor.background #171717
+editor.foreground #d4d4d4
+foreground #d4d4d4
+sideBar.background #101010
+sideBar.foreground #8a8a8a
+sideBar.border #1d1d1d
+focusBorder #69b1ff
+button.background #69b1ff
+button.foreground #171717
+input.border #2c2c2c
+input.placeholderForeground #525252
+terminal.background #101010
+terminal.foreground #8a8a8a
+list.hoverBackground #1f3e5e59
+list.activeSelectionBackground #1f3e5e99
+gives dark
+171717 171717 171717 eaeff4 343a40 292d32 eaeff4 343a40
+181b1e 202326 26292d d4d4d4 86898b 3a3f44 2c2c2c 69b1ff
+69b1ff 171717 293037 eaeff4 21262b 898e93 878b8f 86898b
+86898b fb414a ff6467 3b1e1f fe9a00 ffb900 3c2c13 273645
+eaeff4 323a42 1c2e42 eaeff4 363f49 eaeff4 69b1ff 171717
+594d71 1d1f22 eaeff4 405060 d4d4d4 738495 241523 101010
+8a8a8a 8d9297 2a3035 15202b 15202b 192c3f 1d1d1d 101010
+8a8a8a 273645 3c454d 4b4f53 616569
+file dark
+editor.background #101010
+gives dark
+101010 101010 101010 eaeef8 2c313c 21252c eaeef8 2d313b
+111319 191b21 1e2127 eaeef8 828489 323640 3e434f 346bf1
+346bf1 fffaff 212735 eaeef8 191e27 828690 81848c 828489
+828489 fb414a ff6467 361819 fe9a00 ffb900 36260d 17223d
+eaeef8 2a3140 282e3e eaeef8 2e3647 eaeef8 346bf1 fffaff
+574060 16181c eaeef8 384563 fffaff 697899 000000 171a22
+eaeef8 878b94 232730 1d222e 252c3b 293142 333944 101010
+eaeef8 17223d 343b4b 43464c 585c63
+file open
+editor.background #fafafa
+gives light
+fafafa fafafa fafafa 14161b d5d9e4 e6e9f1 14161b d8dce6
+f3f5fb e7e9ef dfe1e7 14161b 6f7174 cfd3dc c1c6d0 1b4ed8
+1b4ed8 ffffff e0e6f4 14161b e9edf6 676a71 66686d 6f7174
+6f7174 e80325 c10007 faeaea a76400 b94c00 faf2e6 cdd8f3
+14161b d6dceb d9e0ef 14161b d2d9e9 14161b 1b4ed8 ffffff
+cbafd4 eceef3 14161b a8b2cc 241523 727b94 000000 e8ebf4
+14161b 65686e dfe3ec e1e6f2 d6dceb d2d9e9 ced3dd fafafa
+14161b cdd8f3 ccd3e1 c3c6cb b0b3b8
+file light
+editor.background #f2e5bc
+button.background #45858880
+input.background #45858880
+input.border #928374
+editorWarning.foreground #b57614
+editorError.foreground #fb4934
+gives light
+f2e5bc f2e5bc f2e5bc 161711 c5c6b9 d5d6cd 161711 c8c9be
+e0e1da d5d6cf cdcdc6 161711 696451 bebfb5 928374 9bb5a2
+9bb5a2 241523 d2d3c3 161711 d8d9ce 5d5e56 5b5c56 696451
+696451 cd1400 c10007 f3d6b1 915b00 a74400 f3dfad cfd2b2
+161711 c8cab8 cbcdbc 161711 c5c7b4 161711 9bb5a2 241523
+93c2a9 dadad5 161711 9fa283 241523 6a6c4f fffaff d6d7ce
+161711 5a5b54 cecfc5 d2d3c5 c8cab8 c5c7b4 bec0b3 f2e5bc
+161711 cfd2b2 bec0af b2b2ac 9fa099
+file dark
+editor.background #202020
+editor.findMatchBackground #33669980
+editor.findMatchForeground #ffffffcc
+editor.findMatchHighlightBackground #ffcc0040
+editor.findMatchHighlightForeground #ffffff
+focusBorder #00000000
+button.background #4d9375
+errorForeground #ff000000
+scrollbarSlider.background #ffffff20
+terminal.selectionBackground #4d937555
+gives dark
+202020 202020 202020 ebf0ee 3f4542 313835 ebf0ee 3d4642
+202523 292e2b 2f3432 ebf0ee 8e908f 454a48 525855 4d9375
+4d9375 000000 343b38 ebf0ee 2b302e 939896 919694 8e908f
+8e908f fb414a ff6467 432527 fe9a00 ffb900 44341b 293731
+ebf0ee 3e4542 3b433f ebf0ee 424b47 ebf0ee 4d9375 000000
+265b69 262a28 ebf0ee 584b18 ffffff 2a435d d4d9df 262d2a
+ebf0ee 979d9a 333b37 2f3533 38403d 3d4642 474d4a 202020
+ebf0ee 293731 2f463c 3c3c3c 6b716f
+file dark
+editor.background #101010
+editor.foreground #f5f5f5
+sideBar.background #fafafa
+terminal.background #fbfbfb
+list.hoverBackground #00000010
+list.inactiveSelectionBackground #00000020
+menu.background #181818
+panel.border #ffffff14
+textCodeBlock.background #ffffff0a
+gives dark
+101010 101010 101010 eaeef8 2c313c 21252c eaeef8 2d313b
+111319 191b21 181818 f5f5f5 828489 232323 3e434f 346bf1
+346bf1 fffaff 212735 eaeef8 191e27 828690 81848c 828489
+828489 fb414a ff6467 361819 fe9a00 ffb900 36260d 17223d
+eaeef8 2a3140 0f0f0f eaeef8 2e3647 eaeef8 346bf1 fffaff
+574060 191919 eaeef8 384563 f5f5f5 697899 000000 fafafa
+000000 878b94 232730 eaeaea dbdbdb 293142 333944 fbfbfb
+000000 17223d 343b4b 43464c 585c63
+file hc-black
+editor.background #000000
+focusBorder #111111
+editorWidget.background #111111
+button.background #4d9375
+editorCursor.foreground #fc0
+descriptionForeground #ccc
+gives dark
+000000 000000 000000 ebf0ed 060a08 010302 ebf0ed 050b08
+111111 111111 010201 ebf0ed cccccc 0a0e0c 141a17 4d9375
+4d9375 000000 010403 ebf0ed 000101 747775 ffffff 7b7d7c
+7b7d7c fb414a ff6467 280a0c fe9a00 ffb900 291900 0f1d17
+ebf0ed 050b08 040906 ebf0ed 080f0c ebf0ed 4d9375 000000
+1b525f 000100 ebf0ed 101e18 fffaff 3c4c45 fffaff 000100
+ebf0ed 7b7e7c 010403 010201 030705 050b08 0c110e 000000
+ebf0ed ffcc00 0c1310 171c1a 2a2f2d
+file dark
+editor.background color(display-p3 0.039216 0.039216 0.039216)
+editor.foreground color(display-p3 0.980392 0.980392 0.980392)
+focusBorder color(display-p3 0.308664 0.645271 1.000000)
+editor.selectionBackground color(display-p3 0.308664 0.645271 1.000000 / 0.300000)
+gives dark
+0a0a0a 0a0a0a 0a0a0a e8f0f6 222b33 181f24 e8f0f6 232b32
+090e11 111619 161b1f fafafa 7d8285 283037 333d45 1ba7ff
+1ba7ff 000000 16222b e8f0f6 10181e 7a8288 7a8185 7d8285
+7d8285 fb414a ff6467 311314 fe9a00 ffb900 312108 0d293b
+e8f0f6 1e2c36 1c2933 e8f0f6 22313c e8f0f6 1ba7ff 000000
+4a4569 0e1215 e8f0f6 264255 fafafa 577489 fafafa 0e151a
+e8f0f6 80888d 1a2227 121d25 192731 1d2c37 29333a 0a0a0a
+e8f0f6 0d293b 0f3953 3a3f43 4f5559
+file hc-light
+editor.background #fafafa
+editor.findMatchBackground #ffffcc
+editor.findMatchForeground #ffffff
+editor.findMatchHighlightBackground #101020
+editor.findMatchHighlightForeground #111111
+button.background #808080
+button.foreground #888888
+editor.foreground #eeeeee
+gives light
+fafafa fafafa fafafa 161616 d9d9d9 ece9e2 161616 e0dcd3
+f7f5ef ebe9e4 e3e1db 161616 717171 d2d2d2 c6c6c6 808080
+808080 000000 e6e6e6 161616 ededed 6a6a6a 696866 717171
+717171 e80325 c10007 faeaea a76400 b94c00 faf2e6 e2e2e2
+161616 dcdcdc dfdfdf 161616 d9d9d9 161616 808080 000000
+a7c5a0 f0eeea 161616 101020 ffffff ffffcc 000000 eeebe3
+161616 696864 e6e3da e6e6e6 dcdcdc d9d9d9 d2d2d2 fafafa
+161616 e2e2e2 d2d2d2 c8c6c0 b4b2ad

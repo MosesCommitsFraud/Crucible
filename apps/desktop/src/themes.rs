@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crucible_kit::{Look, Texts};
 use crucible_theme::{Both, Colors, Named, Tokens};
-use rune::El;
+use rune::{El, FileDialogOptions};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -12,19 +12,21 @@ use crate::app::App;
 use crate::confirm::Confirm;
 use crate::reason::own;
 
+mod adding;
 mod draft;
 mod families;
 mod file;
 mod mixer;
+mod names;
 mod panel;
+mod vscode;
 
+pub use adding::Adding;
 use draft::Draft;
-use file::{Fault, Theme};
+use file::Theme;
 pub use mixer::lifted;
 pub use panel::{NAME, panel};
 
-/// No theme is anywhere near as large, in bytes.
-const LARGEST: u64 = 256 * 1024;
 /// Under which a theme that is kept has its number, beside what is in a file.
 const NUMBER: &str = "number";
 
@@ -40,6 +42,11 @@ impl Default for Choice {
     fn default() -> Self {
         Self::Named(Named::default())
     }
+}
+
+/// Offers only files that may hold a theme.
+pub fn json() -> FileDialogOptions {
+    FileDialogOptions { filters: vec![("JSON".into(), vec!["json".into()])], ..Default::default() }
 }
 
 /// The same theme for light and dark.
@@ -94,8 +101,8 @@ pub struct Themes {
     unknown: Vec<Value>,
     /// The one that is being made or changed.
     pub draft: Option<Draft>,
-    /// Why the chosen file is no theme.
-    fault: Option<Fault>,
+    /// While the user takes up others.
+    pub adding: Option<Adding>,
     /// The one it asks about before it goes.
     pub deleting: Option<u32>,
 }
@@ -127,6 +134,11 @@ impl Themes {
         id
     }
 
+    /// Whether there is one with this key.
+    fn has(&self, key: &str) -> bool {
+        self.own.iter().any(|it| it.theme.key == key)
+    }
+
     pub fn find(&self, id: u32) -> Option<&Own> {
         self.own.iter().find(|it| it.id == id)
     }
@@ -140,10 +152,6 @@ impl Themes {
             Choice::Named(it) => it.name().into(),
             Choice::Own(id) => self.find(id).map(|it| it.called(texts)).unwrap_or_default(),
         }
-    }
-
-    pub fn fault(&self, texts: &Texts) -> Option<String> {
-        self.fault.as_ref().map(|it| it.said(texts))
     }
 
     /// A theme in one version, if it has it.
@@ -186,7 +194,6 @@ impl App {
         if self.themes.half(choice, dark).is_some() {
             *self.settings.theme.of_mut(dark) = choice;
         }
-        self.themes.fault = None;
     }
 
     fn delete_theme(&mut self) {
@@ -196,21 +203,6 @@ impl App {
             *self.settings.theme.of_mut(dark) = self.theme_of(dark);
         }
         self.themes.draft.take_if(|it| it.of == Some(id));
-    }
-
-    pub fn import_theme(&mut self, path: &Path) {
-        let content = std::fs::metadata(path).and_then(|it| match it.len() {
-            ..=LARGEST => std::fs::read(path),
-            _ => Ok(Vec::new()),
-        });
-        match content.map(|it| Theme::read(&String::from_utf8_lossy(&it))) {
-            Ok(Ok(theme)) => {
-                let id = self.themes.add(None, theme);
-                self.choose_theme(Choice::Own(id));
-            }
-            Ok(Err(fault)) => self.themes.fault = Some(fault),
-            Err(error) => self.problem = Some(own(&error)),
-        }
     }
 
     pub fn export_theme(&mut self, id: u32, path: &Path, texts: &Texts) {
@@ -224,7 +216,10 @@ impl App {
     }
 }
 
-pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
+pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
+    if let Some(it) = &app.themes.adding {
+        adding::dialog(app, it, look, layer);
+    }
     let Some(id) = app.themes.deleting else { return };
     let texts = look.texts;
     Confirm {

@@ -113,6 +113,8 @@ fn function(code: &str) -> Option<Tone> {
     };
     let mut parts: Vec<&str> =
         inside.split(|it: char| it == ',' || it.is_whitespace()).filter(|it| !it.is_empty()).collect();
+    // `color(display-p3 1 0.5 0)` names its space first.
+    let space = (name.trim() == "color" && !parts.is_empty()).then(|| parts.remove(0));
     let alpha = alpha.or_else(|| (parts.len() == 4).then(|| parts.pop()).flatten());
     let alpha = alpha.map_or(Some(1.0), |it| part(it, 1.0))?.clamp(0.0, 1.0);
     let [a, b, c] = parts.try_into().ok()?;
@@ -123,6 +125,14 @@ fn function(code: &str) -> Option<Tone> {
         "oklab" => {
             let (a, b, l) = (part(b, 0.4)?, part(c, 0.4)?, part(a, 1.0)?);
             Lch { l: l.clamp(0.0, 1.0), c: a.hypot(b), h: b.atan2(a).to_degrees() }.rgb()
+        }
+        "color" => {
+            let color = [part(a, 1.0)?, part(b, 1.0)?, part(c, 1.0)?];
+            match space? {
+                "srgb" => Srgb(color.map(|it| it * 255.0)),
+                "display-p3" => Srgb::of_p3(color),
+                _ => return None,
+            }
         }
         _ => return None,
     };
@@ -186,6 +196,10 @@ mod tests {
             ("oklch(0.627955 0.257704 29.234)", "#ff0000"),
             ("oklch(62.7955% none none)", "#888888"),
             ("oklab(0.627955 0.224863 0.125846)", "#ff0000"),
+            ("color(srgb 0.2 0.4 60%)", "#336699"),
+            ("color(display-p3 1 1 1 / 50%)", "#ffffff80"),
+            ("color(display-p3 0.5 0.5 0.5)", "#808080"),
+            ("color(display-p3 0.2 0.4 0.6)", "#1b689d"),
             ("  WHITE ", "#ffffff"),
             ("transparent", "#00000000"),
         ] {
@@ -199,6 +213,7 @@ mod tests {
             ["", "#", "#12", "#12345", "#+1f1f1", "#äää", "red-ish", "rgb(1 2)", "rgb(1 2 3", "rgb(a b c)"]
                 .into_iter()
                 .chain(["var(--x)", "oklch(from red l c h)", "hsl(nan 1 1)", "1f1f1f"])
+                .chain(["color()", "color(srgb 1 1)", "color(rec2020 1 1 1)"])
         {
             assert!(code.parse::<Tone>().is_err(), "{code}");
         }

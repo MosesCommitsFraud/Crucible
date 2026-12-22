@@ -46,6 +46,21 @@ pub type Scene = (&'static str, fn(&mut App));
 /// What the three buttons of a window take on Windows.
 pub const BUTTONS: f32 = 3.0 * rune::Titlebar::CAPTION_BUTTON_WIDTH;
 
+/// The file of a theme.
+const THEME: &str = r##"{
+  "version": 1,
+  "name": "Aurora",
+  "appearance": "dark",
+  "managed": true,
+  "canvas": "#101820",
+  "accent": "#5eead4",
+  "colors": {
+    "canvas": "#101820",
+    "accent": "#5eead4"
+  }
+}
+"##;
+
 /// What a contrast theme asks for: window, text, the selection and the writing on it, and the edge of a button.
 pub fn contrast(
     window: u32,
@@ -839,6 +854,25 @@ const OWN: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.new_theme(true);
         app.mix(crucible_theme::Role::Accent);
+    }),
+    ("theme-add", |app| {
+        overview(app);
+        app.page = Some(Page::Appearance);
+        app.themes.adding = Some(themes::Adding::default());
+    }),
+    ("theme-add-wrong", |app| {
+        overview(app);
+        app.page = Some(Page::Appearance);
+        app.themes.adding = Some(themes::Adding::of(&THEME.replace("\"canvas\"", "\"window\"")));
+        app.take_theme(&crucible_kit::ENGLISH);
+    }),
+    ("theme-add-twin", |app| {
+        overview(app);
+        app.page = Some(Page::Appearance);
+        for _ in 0..2 {
+            app.themes.adding = Some(themes::Adding::of(THEME));
+            app.take_theme(&crucible_kit::ENGLISH);
+        }
     }),
     ("start", |app| {
         overview(app);

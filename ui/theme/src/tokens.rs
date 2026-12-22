@@ -45,7 +45,6 @@ pub struct Tokens {
     pub prose: Color,
     /// A file or a folder that is named in a text.
     pub mention: Color,
-    /// Around the field where messages are written.
     /// Where a message is written, which covers the window as much as the user wants.
     pub composer: Color,
     pub composer_edge: Color,

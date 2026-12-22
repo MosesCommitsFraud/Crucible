@@ -4348,7 +4348,7 @@ impl Worker {
         self.run(CommandId::new(), Command::Rename { thread: child, title: title.to_owned() })?;
         let parent_title = if parent.title.is_empty() { "(no title)" } else { &parent.title };
         crate::own::hop(&mut self.hops, from, child)?;
-        let text = crate::own::task(parent_title, from, task);
+        let text = crucible_proto::task_from(parent_title, from, task);
         let send = Command::Send {
             thread: child,
             text,
@@ -4531,7 +4531,7 @@ impl Worker {
     fn relay(&mut self, from: ThreadId, to: ThreadId, text: &str, urgent: bool) -> Result<String, Failure> {
         let title = crate::own::peer(&self.state, from, to)?;
         let hops = crate::own::hop(&mut self.hops, from, to)?;
-        let text = crate::own::from_agent(&title, from, text);
+        let text = crucible_proto::from_agent(&title, from, text);
         if self.quiet.paused() {
             self.quiet.hold(crate::quiet::Held { from, to, text })?;
             return Ok(
@@ -4723,7 +4723,7 @@ impl Worker {
         for text in found.said {
             let send = Command::Send {
                 thread,
-                text,
+                text: crucible_proto::from_crucible(&text),
                 attachments: Vec::new(),
                 delivery: crucible_proto::Delivery::Queue,
             };

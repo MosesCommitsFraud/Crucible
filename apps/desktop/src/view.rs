@@ -47,6 +47,7 @@ pub const CHAT: Access<App> = Access {
     offer_link: App::offer_link,
     retry: App::retry,
     open_agent: |app, item, _| app.open_helper(item),
+    title_of: |app, thread| app.state.threads.get(&thread).map(|it| it.title.as_str()),
     skills: App::known_skills,
     logo: App::logo_of,
     copy_table: App::offer_table,

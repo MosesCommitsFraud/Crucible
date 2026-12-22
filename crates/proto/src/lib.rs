@@ -27,6 +27,7 @@ pub mod pulls;
 pub mod quotes;
 pub mod repos;
 pub mod secrets;
+mod senders;
 pub mod strain;
 pub mod terminal;
 pub mod trees;
@@ -66,6 +67,7 @@ pub use quotes::{
 };
 pub use repos::{MergeWay, OwnRepos, Repos};
 pub use secrets::{SecretReference, SecretStore, SecretStoreChange};
+pub use senders::{Sender, from_agent, from_crucible, question_from, sender_of, task_from, without_sender};
 pub use terminal::TerminalData;
 pub use trees::{Clearing, Keep, OwnClearing, OwnTrees, Submodules, Trees};
 pub use wishes::{MOST_FIELDS, SecretEnd, SecretField, SecretWish, ended_secret, secret_ended};

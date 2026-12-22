@@ -475,6 +475,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("harbor-steered", steered),
     ("harbor-long", long),
+    ("harbor-senders", senders),
     ("harbor-held", |app| {
         show(app, "Sync offline edits on reconnect");
         app.draft_mut().insert("The banner should look like this.");
@@ -1396,6 +1397,27 @@ fn named(app: &mut App, sign: &str) {
     let kind = ItemKind::User { text: text.into(), attachments: Vec::new() };
     let more = Item { id: ItemId::new(), turn, kind, ..asked };
     app.hear(Update::Event { seq: 9, event: Event::Item(more) }.into());
+}
+
+/// What another agent and Crucible itself sent, and one that still waits.
+fn senders(app: &mut App) {
+    show(app, "Dark mode for the notes editor");
+    let last = app.chat.items().last().expect("it was asked").clone();
+    let other = app.state.threads.values().find(|it| it.title.starts_with("Sync offline"));
+    let (other, title) = other.map(|it| (it.id, it.title.clone())).expect("it is there");
+    let asked =
+        "The editor keeps its colours in `theme.css` now.\n\nPlease use those for the selection, too.";
+    let news =
+        "Pull request #42 has conflicts with main. Bring the branch up to date with it and resolve them.";
+    let said = [from_agent(&title, other, asked), from_crucible(news)];
+    for (at, text) in said.into_iter().enumerate() {
+        let kind = ItemKind::User { text, attachments: Vec::new() };
+        let more = Item { id: ItemId::new(), kind, started: Some(NOW), ended: Some(NOW), ..last };
+        app.hear(Update::Event { seq: 90 + at as u64, event: Event::Item(more) }.into());
+    }
+    let thread = app.open.and_then(|it| app.state.threads.get_mut(&it)).expect("it is open");
+    let text = from_agent(&title, other, "The migration is through, so go on.");
+    thread.queue = vec![Queued { turn: TurnId::new(), text, attachments: Vec::new(), fresh: false }];
 }
 
 /// Asked for with much text, which the timeline folds.

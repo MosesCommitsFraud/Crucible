@@ -61,6 +61,7 @@ mod placing;
 mod ports;
 mod searching;
 mod secrets;
+mod senders;
 mod sending;
 mod sliding;
 mod speed;

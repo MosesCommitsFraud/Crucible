@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use crucible_core::State;
 use crucible_proto::{
     Conversation, Failure, FailureKind, ItemKind, LinkedItem, MOST_FIELDS, OwnTool, Reason, SecretField,
-    SecretWish, ThreadId, ThreadState, is_key_name, without_quotes,
+    SecretWish, ThreadId, ThreadState, is_key_name, question_from, without_quotes,
 };
 use serde_json::json;
 
@@ -664,19 +664,6 @@ pub fn hop(hops: &mut HashMap<ThreadId, u8>, from: ThreadId, to: ThreadId) -> Re
     Ok(next)
 }
 
-/// The message as the other agent gets it, so that it never takes it for one of the user.
-pub fn from_agent(title: &str, from: ThreadId, text: &str) -> String {
-    format!("Message from the agent of the thread \"{title}\" (id {from}), not from the user:\n\n{text}")
-}
-
-/// The task as the subagent gets it.
-pub fn task(title: &str, from: ThreadId, task: &str) -> String {
-    format!(
-        "Task from the agent of the thread \"{title}\" (id {from}), not from the user. When it is done, \
-         report the result with the tool task_report.\n\n{task}"
-    )
-}
-
 /// The tasks of a thread, one a line.
 pub fn tasks(state: &State, children: &[ThreadId]) -> String {
     let lines: Vec<String> = children
@@ -702,10 +689,7 @@ pub fn advice(title: &str, asker: ThreadId, said: &str, question: &str, first: b
     } else {
         ""
     };
-    format!(
-        "{how}Question from the agent of the thread \"{title}\" (id {asker}). Its newest messages:\n\n{said}\n\n\
-         Question: {question}"
-    )
+    format!("{how}{}", question_from(title, asker, said, question))
 }
 
 /// What the advisor said after the last question to it.

@@ -3262,6 +3262,8 @@ texts! {
     told_started: "Im Hintergrund gestartet", "Started in background";
     told_interrupted: "Thread unterbrochen", "Thread interrupted";
     open_thread: "Thread öffnen", "Open thread";
+    sent_by_crucible: "Von Crucible gesendet", "Sent by Crucible";
+    agent_sender: "Agent", "Agent";
     dismiss_notice: "Mitteilung schließen", "Dismiss notification";
     thread_notices: "Mitteilungen zu Threads", "Thread notifications";
     thread_notices_detail: "Dein System meldet sich, wenn ein Thread fertig ist, fehlschlägt oder eine Eingabe oder Freigabe braucht. Das gilt für dieses Gerät, solange Crucible offen ist.", "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while Crucible is open.";

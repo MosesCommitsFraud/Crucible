@@ -44,6 +44,7 @@ mod pull;
 mod pulls;
 mod queue;
 mod repos;
+mod resuming;
 mod rows;
 
 mod placing;

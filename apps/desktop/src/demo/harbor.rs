@@ -390,6 +390,14 @@ pub const SCENES: &[Scene] = &[
             app.ask_to_relocate(thread);
         }
     }),
+    ("harbor-stopped", |app| {
+        show(app, "Sync offline edits on reconnect");
+        let Some(id) = app.open else { return };
+        if let (Some(thread), Some(turn)) = (app.state.threads.get_mut(&id), app.state.turns.get_mut(&id)) {
+            thread.native = Some("it had begun".into());
+            turn.state = TurnState::Stopped;
+        }
+    }),
     ("harbor-folder-gone", |app| {
         show(app, "Sync offline edits on reconnect");
         // One without a worktree, which would be made anew.

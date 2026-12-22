@@ -165,6 +165,10 @@ fn controls(app: &App, look: &Look) -> El {
         let says = (texts.update_queued, &icons::CHECK);
         return place.child(send(look, says, app.can_send(), |app: &mut App| app.send()));
     }
+    if app.can_resume() {
+        let says = (texts.resume_thread, &icons::PLAYER_PLAY_FILLED);
+        return place.child(send(look, says, true, |app: &mut App| app.send()));
+    }
     if working && !app.can_send() {
         return place.child(stop(look, size::SEND, |app: &mut App| app.stop()));
     }

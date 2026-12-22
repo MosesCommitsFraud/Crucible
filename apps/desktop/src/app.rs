@@ -2185,8 +2185,28 @@ impl App {
             Some(_) if self.question().is_some() => self.is_answered(),
             _ => self.written(),
         };
-        let decided = self.untrusted().is_none() && self.undecided().is_none();
-        ready && decided && written && !self.attaching()
+        ready && self.permitted() && written && !self.attaching()
+    }
+
+    /// Whether nothing has to be allowed before an agent may work here.
+    fn permitted(&self) -> bool {
+        self.untrusted().is_none() && self.undecided().is_none()
+    }
+
+    /// Goes on with a turn that was stopped, as long as nothing else is written.
+    pub fn can_resume(&self) -> bool {
+        self.going_on().is_some()
+    }
+
+    fn going_on(&self) -> Option<Command> {
+        let thread =
+            self.thread().filter(|it| it.gone.is_none() && it.came.as_ref().is_none_or(|it| it.open))?;
+        let (id, begun) = (thread.id, self.written() || self.reply().is_some() || self.attaching());
+        let other = begun || self.cleared.contains(&id) || self.changing(id).is_some();
+        if other || self.lost_folder().is_some() || !self.permitted() {
+            return None;
+        }
+        self.state.carry_on(id)
     }
 
     /// Whether there is anything where the user writes.
@@ -2212,6 +2232,10 @@ impl App {
     }
 
     pub fn send_as(&mut self, delivery: Delivery) {
+        if let Some(go_on) = self.going_on() {
+            self.problem = None;
+            return self.run(go_on);
+        }
         if !self.can_send() {
             return;
         }

@@ -7212,7 +7212,7 @@ fn probe_what_a_shell_leaves_on_the_screen() {
         }
         false
     }
-    fn one(all: &Seen) {
+    fn one(all: &Seen, wide: usize) {
         with_daemon(|profile| {
             let folder = tempfile::tempdir().unwrap();
             let name = folder.path().file_name().unwrap().to_string_lossy().into_owned();
@@ -7230,6 +7230,12 @@ fn probe_what_a_shell_leaves_on_the_screen() {
                 let room = window.rt.state.pane.as_ref().and_then(|it| it.1.room());
                 seen.push(format!("{at} {room:?} {:?}", text.trim_end().replace(&name, "DIR")));
             };
+            if cfg!(unix) {
+                window.press(Key::Text(format!("PS1='{}$ '; clear", "x".repeat(wide - 2))));
+                window.press(Key::Enter);
+                std::thread::sleep(Duration::from_secs(2));
+                window.settle();
+            }
             note(&window, "typing");
             window.press(Key::Text("echo one".into()));
             window.press(Key::Enter);
@@ -7249,22 +7255,20 @@ fn probe_what_a_shell_leaves_on_the_screen() {
             window.settle();
             found.push(look(&mut window, 0) || on_screen(&window.rt.state, "\none\n"));
             note(&window, "later");
-            let key = if found == [true; 3] {
-                "fine".to_owned()
-            } else {
-                format!("{found:?}\n{}", seen.join("\n"))
-            };
+            let key = format!("prompt of {wide:03}, found {found:?}");
             let mut all = all.lock().unwrap();
-            if key == "fine" && !all.contains_key("fine") {
-                all.insert(format!("a fine one\n{}", seen.join("\n")), 1);
+            if !all.contains_key(&key) {
+                all.insert(format!("{key}, like this\n{}", seen.join("\n")), 1);
             }
             *all.entry(key).or_default() += 1;
         });
     }
     let all = Seen::default();
     std::thread::scope(|scope| {
-        for _ in 0..6 {
-            scope.spawn(|| (0..8).for_each(|_| one(&all)));
+        for worker in 0..5 {
+            let all = &all;
+            let widths = [40, 51, 52, 53, 60, 71, 72, 73, 81, 110];
+            scope.spawn(move || (0..10).for_each(|at| one(all, widths[(worker * 2 + at) % 10])));
         }
     });
     let shell = std::env::var("SHELL");

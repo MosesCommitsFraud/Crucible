@@ -1560,6 +1560,7 @@ texts! {
     programs: "Programme", "Programs";
     services: "Dienste mit Token", "Services with a token";
     service_signed_in: "Angemeldet", "Signed in";
+    service_kept: "Token hinterlegt. Wem es gehört, sagt der Dienst nicht.", "Token stored. The service does not say whose it is.";
     service_sign_out: "Token entfernen", "Remove token";
     service_new_token: "Token erstellen", "Create a token";
     service_user: "E-Mail des Kontos", "Email of the account";

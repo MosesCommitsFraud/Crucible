@@ -429,7 +429,7 @@ pub enum Call {
     },
     /// The services Crucible has a token of the user for. Answered with [`Reply::Services`], as all calls about them.
     Services,
-    /// Keeps the token if the service takes it, in place of one from before.
+    /// Keeps the token unless the service refuses it, in place of one from before.
     SignInTo {
         key: ServiceKey,
     },

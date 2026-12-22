@@ -118,20 +118,37 @@ impl Bitbucket {
     }
 }
 
-/// Whose key it is. A token of a repository belongs to nobody, and the server does not say more about it.
+/// Whose key it is. Empty where the server does not say.
 pub async fn owner(key: &ServiceKey) -> Result<String, Failure> {
-    let said = send(&format!("{SERVER}/user"), &keys::header(key), "GET", None).await?;
-    Ok(name(&read(&said.text)?))
+    whose(key, ask(&format!("{SERVER}/user"), &keys::header(key), "GET", None).await?)
+}
+
+/// A key may lack the right to ask this. One of a repository belongs to nobody, and is refused here with the same
+/// words as a wrong one, so only the first pull request tells.
+fn whose(key: &ServiceKey, answer: Answer) -> Result<String, Failure> {
+    match answer.status {
+        403 => Ok(String::new()),
+        401 if key.user.is_empty() => Ok(String::new()),
+        _ => Ok(name(&read(&taken(answer)?.text)?)),
+    }
 }
 
 async fn send(url: &str, header: &str, method: &str, body: Option<&Value>) -> Result<Answer, Failure> {
+    taken(ask(url, header, method, body).await?)
+}
+
+async fn ask(url: &str, header: &str, method: &str, body: Option<&Value>) -> Result<Answer, Failure> {
     let headers = [header.to_owned(), "Accept: application/json, text/plain, */*".to_owned()];
     let body = body.map(Value::to_string);
     let asked = Asked { method, url, headers: &headers, body: body.as_deref() };
-    let answer = web::send(asked).await.map_err(|trouble| match trouble {
+    web::send(asked).await.map_err(|trouble| match trouble {
         Trouble::Missing => failed("curl is missing"),
         Trouble::Failed(said) => failed(format!("Bitbucket: {said}")),
-    })?;
+    })
+}
+
+/// Why it was refused, if it was.
+fn taken(answer: Answer) -> Result<Answer, Failure> {
     match answer.status {
         200..=399 => Ok(answer),
         401 => Err(Reason::NoBitbucketKey.into()),
@@ -155,4 +172,23 @@ fn read(said: &str) -> Result<Value, Failure> {
 fn name(person: &Value) -> String {
     let names = [&person["nickname"], &person["display_name"]];
     names.into_iter().find_map(Value::as_str).unwrap_or_default().to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_token_of_a_person_can_be_told_to_be_wrong() {
+        let key =
+            |user: &str| ServiceKey { service: Service::Bitbucket, user: user.into(), token: "t".into() };
+        let whose = |user: &str, status, text: &str| {
+            whose(&key(user), Answer { status, text: text.into(), leads: None }).map_err(|it| it.reason)
+        };
+        assert_eq!(whose("a@b.org", 200, r#"{ "nickname": "anna" }"#), Ok("anna".into()));
+        assert_eq!(whose("a@b.org", 401, "{}"), Err(Some(Reason::NoBitbucketKey)));
+        assert_eq!(whose("a@b.org", 403, "{}"), Ok(String::new()));
+        assert_eq!(whose("", 401, "{}"), Ok(String::new()));
+        assert_eq!(whose("", 502, ""), Err(None));
+    }
 }

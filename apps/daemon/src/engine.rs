@@ -1640,7 +1640,7 @@ impl Engine {
         self.ask(|reply| Message::Services { change, reply }).await
     }
 
-    /// Keeps the token only if the service takes it.
+    /// Keeps the token unless the service refuses it.
     pub async fn sign_in_to(&self, key: crucible_proto::ServiceKey) -> Answered {
         let key = crate::services::checked(key)?;
         let name = crucible_forge::owner(&key).await?;

@@ -100,7 +100,7 @@ fn of(app: &App, service: Service, look: &Look) -> Vec<El> {
     let known = known(service, look);
     let signed = state.list.as_ref().and_then(|it| it.iter().find(|it| it.service == service));
     let detail = match signed {
-        Some(it) if it.name.is_empty() => texts.service_signed_in.to_owned(),
+        Some(it) if it.name.is_empty() => texts.service_kept.to_owned(),
         Some(it) => format!("{} · {}", texts.service_signed_in, it.name),
         None => known.detail.to_owned(),
     };

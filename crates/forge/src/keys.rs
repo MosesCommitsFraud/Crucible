@@ -20,7 +20,7 @@ pub fn key(service: Service) -> Option<ServiceKey> {
     known.iter().find(|it| it.service == service).cloned()
 }
 
-/// Asks the service whose key it is. Empty if it takes the key and does not say.
+/// Asks the service whose key it is. Empty if it does not say.
 pub async fn owner(key: &ServiceKey) -> Result<String, Failure> {
     match key.service {
         Service::Bitbucket => bitbucket::owner(key).await,

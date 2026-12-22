@@ -23,6 +23,7 @@ mod browser;
 mod chat;
 mod checkouts;
 mod chores;
+mod compact;
 mod diffs;
 mod forges;
 mod general;

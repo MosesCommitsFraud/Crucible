@@ -153,6 +153,8 @@ fn controls(app: &App, look: &Look) -> El {
         return place.child(stop(look, size::SEND, |app: &mut App| app.stop()));
     }
     let asleep = app.elsewhere().and_then(App::wakeable).is_some();
+    let compacts = app.compactable().filter(|_| app.compacts_first());
+    let compacts = compacts.map(|it| texts.compact_says.replacen("{}", &crate::info::tokens(it, texts), 1));
     let (says, glyph): (_, &'static Icon) = if asleep {
         (texts.wake_and_send, &icons::ARROW_UP)
     } else if !working || app.asked().is_some() {
@@ -162,7 +164,11 @@ fn controls(app: &App, look: &Look) -> El {
     } else {
         (texts.queue, &icons::LIST_PLUS)
     };
-    place.child(send(look, (says, glyph), app.can_send(), |app: &mut App| app.send()))
+    let mut send = send(look, (says, glyph), app.can_send(), |app: &mut App| app.send());
+    if let Some(help) = compacts {
+        send = send.label(texts.compact_and_send).help(help);
+    }
+    place.gap(8.0).children(crate::compact::toggle(app, look)).child(send)
 }
 
 pub fn send(look: &Look, (says, glyph): (&str, &'static Icon), can: bool, act: fn(&mut App)) -> El {

@@ -23,6 +23,7 @@ mod broken;
 mod browser;
 mod choice;
 mod commit;
+mod compact;
 mod composer;
 mod confirm;
 mod context;

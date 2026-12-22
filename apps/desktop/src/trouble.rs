@@ -19,7 +19,8 @@ impl App {
             return Some(said(problem, look.texts));
         }
         let turn = self.state.turns.get(&self.open?)?;
-        let news = turn.state == TurnState::Failed && self.seen_failed != Some(turn.id);
+        // The line of one that sums up says it by itself.
+        let news = turn.state == TurnState::Failed && self.seen_failed != Some(turn.id) && !turn.compacts;
         turn.error.clone().filter(|_| news)
     }
 

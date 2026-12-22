@@ -87,6 +87,7 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Threads, "settling/rows/merged", texts.settles_merged),
         (Page::Threads, "settling/rows/idle", texts.settles_idle),
         (Page::Threads, "background/rows/chores", texts.chores),
+        (Page::Agents, "upkeep/rows/compact-idle", texts.compact_idle),
         (Page::Threads, "background/rows/carry-on", texts.carries_on),
         (Page::Threads, "background/rows/awake", texts.stays_awake),
         (Page::Threads, "new-projects/rows/adds-in", texts.adds_in),

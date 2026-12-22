@@ -404,6 +404,24 @@ fn background_work_is_known_until_the_list_is_empty() {
 }
 
 #[test]
+fn a_turn_says_for_how_long_the_provider_keeps_the_conversation() {
+    let mut run = Run::new();
+    let mut kept = |written: Value| {
+        run.0.send("next", &"go on".into());
+        let usage = json!({ "input_tokens": 10, "cache_creation": written });
+        let message = json!({ "id": "a", "model": "opus", "usage": usage });
+        run.stream(json!({ "type": "message_start", "message": message }));
+        let events = run.result(json!({}));
+        ended(&events).1.kept.map(|it| (it - crucible_agent::now() - 1).div_euclid(60_000) + 1)
+    };
+    assert_eq!(kept(json!({})), None);
+    assert_eq!(kept(json!({ "ephemeral_5m_input_tokens": 9 })), Some(5));
+    assert_eq!(kept(json!({ "ephemeral_1h_input_tokens": 9, "ephemeral_5m_input_tokens": 0 })), Some(60));
+    // One that only reads keeps it as long again.
+    assert_eq!(kept(json!({ "ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0 })), Some(60));
+}
+
+#[test]
 fn a_turn_says_how_full_the_context_is() {
     let mut run = Run::new();
     let usage =

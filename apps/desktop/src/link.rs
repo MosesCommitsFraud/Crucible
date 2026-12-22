@@ -562,6 +562,7 @@ fn about(command: &Command) -> Option<Thing> {
         C::CreateThread { project, .. } => Thing::Project((*project)?),
         C::SetTerms { .. } | C::SetDefaults { .. } | C::SetTrees { .. } | C::SetRepos { .. } => return None,
         C::Send { thread, .. }
+        | C::Compact { thread, .. }
         | C::GoBack { thread, .. }
         | C::Fork { thread, .. }
         | C::Unqueue { thread, .. }

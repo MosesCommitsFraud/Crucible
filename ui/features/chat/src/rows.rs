@@ -50,6 +50,8 @@ pub(crate) enum Row {
     Task(ItemId, Vec<ItemId>),
     Notice(ItemId),
     Page(ItemId),
+    /// A turn that only sums up the conversation, and that nobody asked for.
+    Compacts(TurnId),
     /// From here on, the agent worked without a message.
     OnItsOwn(TurnId),
     /// What a turn did on the way to its answer, or only what it did after a message that came in between.
@@ -77,6 +79,7 @@ impl Row {
             Self::Since(turn) => format!("since-{turn}"),
             Self::Ended(turn) => format!("ended-{turn}"),
             Self::OnItsOwn(turn) => format!("own-{turn}"),
+            Self::Compacts(turn) => format!("compacts-{turn}"),
             Self::Worked(turn, after) => worked(*turn, *after),
         }
     }
@@ -89,9 +92,12 @@ impl Row {
             }
             Self::Steps(ids) => ids.contains(&item),
             Self::Task(id, children) => *id == item || children.contains(&item),
-            Self::OnItsOwn(_) | Self::Worked(..) | Self::Since(_) | Self::Working(_) | Self::Ended(_) => {
-                false
-            }
+            Self::OnItsOwn(_)
+            | Self::Compacts(_)
+            | Self::Worked(..)
+            | Self::Since(_)
+            | Self::Working(_)
+            | Self::Ended(_) => false,
         }
     }
 
@@ -113,6 +119,7 @@ impl Row {
             | Self::Since(turn)
             | Self::Ended(turn)
             | Self::OnItsOwn(turn)
+            | Self::Compacts(turn)
             | Self::Worked(turn, _) => Some(*turn),
         }
     }
@@ -170,7 +177,15 @@ fn fold_turn(group: Vec<Row>, turn: TurnId, opened: impl Fn(&str) -> bool, shown
     let start = group[..end].iter().rposition(|it| !is_answer(it)).map_or(0, |it| it + 1);
     let stays = |place: usize, row: &Row| {
         (start..end).contains(&place)
-            || matches!(row, Row::User(_) | Row::OnItsOwn(_) | Row::Ended(_) | Row::Notice(_) | Row::Page(_))
+            || matches!(
+                row,
+                Row::User(_)
+                    | Row::OnItsOwn(_)
+                    | Row::Compacts(_)
+                    | Row::Ended(_)
+                    | Row::Notice(_)
+                    | Row::Page(_)
+            )
     };
     // What the user wrote last, unless the turn began with it, and whether the way from there has its line yet.
     let (mut after, mut folded) = (None, false);
@@ -221,6 +236,7 @@ pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemI
     let active = conversation.turns.last().filter(|it| it.state.is_active()).map(|it| it.id);
     // Where the turn under way begins, or goes on after a message that came in between.
     let mut since = None;
+    let mut sums_up = false;
     // No step was shown in the turn yet.
     let mut first = true;
 
@@ -229,13 +245,20 @@ pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemI
         if starts_turn {
             while turns.peek().is_some_and(|turn| turn.id != item.turn) {
                 let turn = turns.next().expect("just seen");
-                end(&mut rows, turn.id, turn.state);
+                end(&mut rows, turn);
             }
-            rows.extend(turns.peek().filter(|it| it.on_its_own).map(|it| Row::OnItsOwn(it.id)));
+            sums_up = turns.peek().is_some_and(|it| only_compacts(it));
+            let begins = if sums_up { Row::Compacts } else { Row::OnItsOwn };
+            rows.extend(turns.peek().filter(|it| it.on_its_own).map(|it| begins(it.id)));
             since = (active == Some(item.turn)).then_some(rows.len());
             first = true;
         }
         busy = false;
+        // Its one line says it all.
+        if sums_up {
+            since = None;
+            continue;
+        }
         let id = item.id;
         if calls.hides(&item.kind, last.contains(&id)) {
             continue;
@@ -283,10 +306,12 @@ pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemI
     }
     for turn in turns {
         match turn.state {
-            TurnState::Starting | TurnState::Running | TurnState::Stopping if !busy => {
+            TurnState::Starting | TurnState::Running | TurnState::Stopping
+                if !busy && !only_compacts(turn) =>
+            {
                 rows.push(Row::Working(turn.id))
             }
-            state => end(&mut rows, turn.id, state),
+            _ => end(&mut rows, turn),
         }
     }
     rows
@@ -299,8 +324,13 @@ fn step(rows: &mut Vec<Row>, id: ItemId, starts_turn: bool) {
     }
 }
 
-fn end(rows: &mut Vec<Row>, turn: TurnId, state: TurnState) {
-    if matches!(state, TurnState::Failed | TurnState::Interrupted | TurnState::Stopped) {
-        rows.push(Row::Ended(turn));
+fn end(rows: &mut Vec<Row>, turn: &Turn) {
+    let short = matches!(turn.state, TurnState::Failed | TurnState::Interrupted | TurnState::Stopped);
+    if short && !only_compacts(turn) {
+        rows.push(Row::Ended(turn.id));
     }
+}
+
+fn only_compacts(turn: &Turn) -> bool {
+    turn.on_its_own && turn.compacts
 }

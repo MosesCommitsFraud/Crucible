@@ -382,7 +382,7 @@ impl App {
         self.look_at_front();
     }
 
-    /// Nothing half done is committed.
+    /// Also while an agent works.
     pub fn can_commit(&self) -> bool {
         self.side_in_front().can_commit()
     }

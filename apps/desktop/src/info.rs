@@ -3,6 +3,7 @@
 //! DevBench, see THIRD_PARTY_NOTICES.md.
 
 mod blocks;
+mod fit;
 mod git;
 mod going;
 pub mod items;
@@ -11,6 +12,7 @@ pub mod lines;
 mod meters;
 pub mod order;
 pub mod place;
+pub mod pull;
 mod repositories;
 mod tasks;
 
@@ -25,6 +27,7 @@ use rune_kit::{MenuState, Placement, Popover};
 
 use crate::app::App;
 use crate::header;
+use fit::Density;
 use items::Item;
 use order::Block;
 
@@ -32,6 +35,8 @@ use order::Block;
 const CLEAR: f32 = 32.0;
 /// The lines of the chat get no narrower beside it.
 const LINES: f32 = 640.0;
+/// What a menu leaves free of the height of the chat.
+const ABOVE_MENU: f32 = 52.0;
 
 /// What is open in the card, and where.
 #[derive(Default)]
@@ -54,6 +59,11 @@ pub struct Details {
     /// The whole list of what is to do is shown, and the agents that are done.
     all_tasks: bool,
     previous: bool,
+    fit: fit::Fit,
+    /// The pull request of the thread, with its checks.
+    pub own: pull::Own,
+    /// How much height there is for the card.
+    pub room: Cell<f32>,
     /// How high the card is.
     high: Cell<f32>,
     /// There is no card while a new thread is written.
@@ -65,6 +75,11 @@ pub struct Details {
 /// Whether the card fits beside the lines of a chat this wide.
 pub fn fits(pane: f32) -> bool {
     lines_end(pane) - GUTTER >= LINES
+}
+
+/// Whether a chat this high has room for it.
+pub fn has_height(high: f32) -> bool {
+    high - 2.0 * size::INFO_GAP >= fit::LEAST
 }
 
 /// Whether there is a thread it can be about.
@@ -107,6 +122,7 @@ pub fn high(app: &App) -> f32 {
 /// The card above the right side of a chat this wide and high, as high as what is in it.
 pub fn column(app: &App, look: &Look, pane: f32, high: f32, layer: &mut Vec<El>) -> El {
     let t = &look.theme.t;
+    let room = (high - 2.0 * size::INFO_GAP).max(0.0);
     let glass = look.theme.kit.metrics.popup_backdrop;
     let (blur, share) = glass.map_or((0.0, 1.0), |it| (it.sigma, it.fill_alpha));
     let content = col().key("scroll").w_full().min_h(0.0).shrink().scroll(ScrollSpec::default());
@@ -124,12 +140,12 @@ pub fn column(app: &App, look: &Look, pane: f32, high: f32, layer: &mut Vec<El>)
         .border(1.0, t.foreground.alpha(t.foreground.a * 0.1))
         .role("region")
         .label(look.texts.info)
-        .child(content.child(sections(app, look, layer)));
+        .child(content.child(sections(app, look, room - 2.0, layer)));
     col()
         .key("info-side")
         .absolute(pane - size::INFO - size::INFO_GAP, size::INFO_GAP)
         .w(size::INFO)
-        .h((high - 2.0 * size::INFO_GAP).max(0.0))
+        .h(room)
         .child(items::chosen_on(card.on_layout_tx(|app: &mut App, [_, _, _, high], tx| {
             if app.details.high.replace(high) == high {
                 tx.live_only();
@@ -151,14 +167,15 @@ pub fn menu(app: &App, look: &Look, button: El, layer: &mut Vec<El>) -> El {
         .padding(0.0)
         .width(size::INFO);
     if app.info {
+        let room = (app.details.room.get() - ABOVE_MENU).max(0.0);
         let content = col()
             .key("info")
             .w_full()
-            .max_h(480.0)
+            .max_h(room)
             .min_h(0.0)
             .shrink()
             .scroll(ScrollSpec::default())
-            .child(sections(app, look, &mut above));
+            .child(sections(app, look, room, &mut above));
         menu = menu.child(items::chosen_on(content));
     }
     let menu = menu.build(&look.theme.kit, layer);
@@ -166,38 +183,50 @@ pub fn menu(app: &App, look: &Look, button: El, layer: &mut Vec<El>) -> El {
     menu
 }
 
-fn sections(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let blocks = app.details.order.all().into_iter();
+fn sections(app: &App, look: &Look, high: f32, layer: &mut Vec<El>) -> El {
+    let details = &app.details;
+    details.fit.choose(high, (app.open, details.order.clone(), app.settings.details));
+    let density = details.fit.density();
+    let blocks = details.order.all().into_iter();
     let blocks: Vec<_> =
-        blocks.map(|it| (it, content(app, it, look, layer))).filter(|it| !it.1.is_empty()).collect();
+        blocks.map(|it| (it, content(app, it, density, look, layer))).filter(|it| !it.1.is_empty()).collect();
     items::menu(app, look, layer);
     if blocks.is_empty() {
         let nothing = lines::section("nothing", vec![items::nothing(look)]);
         return col().key("sections").w_full().children(nothing);
     }
     place::path_menu(app, look, layer);
-    blocks::sections(app, blocks, look)
+    fit::whole(app, col().w_full().child(blocks::sections(app, blocks, density, look)))
 }
 
 /// What a block shows, if there is anything.
-fn content(app: &App, block: Block, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+fn content(app: &App, block: Block, density: Density, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+    let full = density == Density::Full;
     let wants = |item| app.settings.details.has(item);
     let open = app.open.is_some();
     let part = match block {
-        Block::Environment if wants(Item::Environment) => return place::whereabouts(app, look, layer),
+        Block::Environment if full && wants(Item::Environment) => {
+            return place::whereabouts(app, look, layer);
+        }
         Block::Branch if wants(Item::Branch) => return git::about_branch(app, look, layer),
-        Block::Git => return git::steps(app, look, layer),
-        Block::Repositories if wants(Item::GitActions) => return repositories::part(app, look, layer),
-        Block::OpenIn if wants(Item::OpenIn) && app.own_folder().is_some() => {
+        Block::Git => return git::steps(app, !full, look, layer),
+        Block::Repositories if density != Density::Essential && wants(Item::GitActions) => {
+            return repositories::part(app, look, layer);
+        }
+        Block::OpenIn
+            if density != Density::Essential && wants(Item::OpenIn) && app.own_folder().is_some() =>
+        {
             Some(place::open_in(app, look, layer))
         }
         Block::Scripts if wants(Item::Scripts) && app.acts_in().is_some() => {
             Some(place::scripts(app, look, layer))
         }
-        Block::Servers if open && wants(Item::Servers) => going::part(app, look),
-        Block::Lineage if open && wants(Item::Lineage) => lineage::threads(app, look),
-        Block::Team if open && wants(Item::Team) => lineage::team(app, look, layer),
-        Block::Tasks if open && wants(Item::Tasks) => tasks::part(app, look),
+        Block::Servers if full && open && wants(Item::Servers) => going::part(app, look),
+        Block::Lineage if full && open && wants(Item::Lineage) => {
+            lineage::threads(app, look).map(|it| fit::list(app, "lineage", it))
+        }
+        Block::Team if full && open && wants(Item::Team) => lineage::team(app, look, layer),
+        Block::Tasks if open && wants(Item::Tasks) => tasks::part(app, !full, look),
         Block::Usage if wants(Item::Usage) => meters::usage(app, look),
         Block::Context if wants(Item::Context) => meters::context(app, look),
         Block::MachineLoad if wants(Item::MachineLoad) => meters::load(app, look),

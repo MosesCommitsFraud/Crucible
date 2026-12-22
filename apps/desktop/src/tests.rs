@@ -10,6 +10,7 @@ mod aside;
 mod beneath;
 mod bookmarks;
 mod browser;
+mod card;
 mod chat;
 mod chores;
 mod cite;

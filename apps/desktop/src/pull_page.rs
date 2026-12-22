@@ -214,7 +214,7 @@ pub fn has_log(check: &Check) -> bool {
 }
 
 /// How the checks went, in a few words.
-fn describe(checks: &[Check], look: &Look) -> String {
+pub fn describe(checks: &[Check], look: &Look) -> String {
     let texts = look.texts;
     let of = |words: &str, some: usize| {
         words.replacen("{}", &some.to_string(), 1).replacen("{}", &checks.len().to_string(), 1)

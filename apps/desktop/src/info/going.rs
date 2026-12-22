@@ -11,6 +11,9 @@ use super::lines::{bare, divider, faint, heading, section, sign};
 use crate::app::App;
 use crate::forwards::Then;
 
+/// More servers than these push nothing out of the card.
+const COUNTED: usize = 4;
+
 /// Something that runs, where it can be reached, and how it is ended.
 struct Going {
     key: String,
@@ -27,7 +30,11 @@ pub fn part(app: &App, look: &Look) -> Option<El> {
     let texts = look.texts;
     let going = going(app, look);
     let (servers, others): (Vec<_>, Vec<_>) = going.into_iter().partition(|it| !it.ports.is_empty());
-    let servers: Vec<El> = servers.into_iter().flat_map(|it| served(app, it, look)).collect();
+    let mut servers: Vec<El> = servers.into_iter().flat_map(|it| served(app, it, look)).collect();
+    if servers.len() > COUNTED {
+        let more = col().key("more").w_full().children(servers.split_off(COUNTED));
+        servers.push(super::fit::list(app, "servers", more));
+    }
     let others: Vec<El> = others.into_iter().map(|it| other(it, look)).collect();
     let part = |key, name, lines: Vec<El>| {
         let heading = (!lines.is_empty()).then(|| heading(name, None, look));

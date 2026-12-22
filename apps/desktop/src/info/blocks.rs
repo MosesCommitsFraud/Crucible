@@ -9,6 +9,7 @@ use rune::{
 };
 use rune::{col, el, icon, row, text};
 
+use super::fit::Density;
 use super::lines::{LABEL, divider, ink, section};
 use super::order::{Block, Group};
 use crate::app::App;
@@ -30,7 +31,7 @@ pub struct Moving {
 }
 
 /// Those that show something, in the order the user chose.
-pub fn sections(app: &App, blocks: Vec<(Block, Vec<El>)>, look: &Look) -> El {
+pub fn sections(app: &App, blocks: Vec<(Block, Vec<El>)>, density: Density, look: &Look) -> El {
     let shown: Vec<Block> = blocks.iter().map(|it| it.0).collect();
     let mut runs: Vec<(Option<Group>, Block, Vec<El>)> = Vec::new();
     for (block, content) in blocks {
@@ -44,7 +45,9 @@ pub fn sections(app: &App, blocks: Vec<(Block, Vec<El>)>, look: &Look) -> El {
     let mut met = Vec::new();
     let mut parts = Vec::new();
     for (at, (group, first, mut run)) in runs.into_iter().enumerate() {
-        parts.extend((at > 0).then(|| line(at)));
+        // Where there is little room, nothing stands between the place and Git.
+        let apart = density == Density::Full || group != Some(Group::Git);
+        parts.extend((at > 0 && apart).then(|| line(at)));
         let Some(group) = group else {
             parts.append(&mut run);
             continue;

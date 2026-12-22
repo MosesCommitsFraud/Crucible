@@ -5,13 +5,13 @@ use crucible_kit::Look;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, ScrollSpec, col, icon, row, text};
 
-use super::lines::{faint, heading, section};
+use super::lines::{faint, heading, ink, section};
 use crate::app::App;
 
 /// More than this is scrolled.
 const HIGH: f32 = 192.0;
 
-pub fn part(app: &App, look: &Look) -> Option<El> {
+pub fn part(app: &App, short: bool, look: &Look) -> Option<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     let todos = app.chat.todos();
     if todos.is_empty() {
@@ -19,9 +19,27 @@ pub fn part(app: &App, look: &Look) -> Option<El> {
     }
     let all = app.details.all_tasks;
     let done = todos.iter().filter(|it| it.mark == Mark::Done).count();
+    let color = if done == todos.len() { look.theme.added } else { t.muted_foreground };
+    let count = text(format!("{done}/{}", todos.len())).key("count").font(font::TINY_MEDIUM).color(color);
+    let of = |mark| todos.iter().position(|it| it.mark == mark);
+    let current = of(Mark::Current).or(of(Mark::Open));
+    if short {
+        let now = current.map_or(texts.all_done.to_owned(), |it| todos[it].text.replace('`', ""));
+        let word = |it: String, ink| text(it).font(font::SMALL).color(ink);
+        let line = row()
+            .key("now")
+            .w_full()
+            .h(24.0)
+            .px(10.0)
+            .gap(8.0)
+            .center_y()
+            .child(word(texts.tasks.to_owned(), t.muted_foreground))
+            .child(word(now, ink(look)).key("text").truncate().w(0.0).grow(1.0))
+            .child(count);
+        return section("tasks", vec![line]);
+    }
     let said = if all { texts.collapse_tasks } else { texts.expand_tasks };
     let said = said.replacen("{}", &done.to_string(), 1).replacen("{}", &todos.len().to_string(), 1);
-    let color = if done == todos.len() { look.theme.added } else { t.muted_foreground };
     let chevron = if all { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
     let more = row()
         .key("fold")
@@ -37,11 +55,9 @@ pub fn part(app: &App, look: &Look) -> Option<El> {
         .label(said)
         .expanded(all)
         .focusable(true)
-        .child(text(format!("{done}/{}", todos.len())).key("count").font(font::TINY_MEDIUM).color(color))
+        .child(count)
         .child(icon(chevron, 12.0).color(t.muted_foreground).a11y_hidden())
         .on_press(|app: &mut App| app.details.all_tasks = !app.details.all_tasks);
-    let of = |mark| todos.iter().position(|it| it.mark == mark);
-    let current = of(Mark::Current).or(of(Mark::Open));
     let shown = todos.iter().enumerate().filter(|(at, _)| all || Some(*at) == current);
     let list = col()
         .key("list")
@@ -54,7 +70,7 @@ pub fn part(app: &App, look: &Look) -> Option<El> {
             let ink = t.muted_foreground.alpha(t.muted_foreground.a * 0.6);
             row().key("none").px(10.0).py(4.0).child(text(texts.all_done).font(font::SMALL).color(ink))
         }));
-    section("tasks", vec![heading(texts.tasks, Some(more), look), list])
+    section("tasks", vec![heading(texts.tasks, Some(more), look), super::fit::list(app, "tasks", list)])
 }
 
 fn todo(todo: &Todo<'_>, look: &Look) -> El {

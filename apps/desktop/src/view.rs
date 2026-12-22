@@ -233,15 +233,17 @@ fn chat(
     slide: Slide,
     layer: &mut Vec<El>,
 ) -> El {
-    app.roomy.set(info::fits(wide));
-    let column = info::fits(wide) && info::is_there(app) && info::shown(app);
-    let width = if column { info::lane(wide, look.chat) } else { wide };
     let below = terminals::high(app, look, high);
     let rest = high - below;
+    let room = rest - look.bar;
+    app.details.room.set(room);
+    app.roomy.set(info::fits(wide) && info::has_height(room));
+    let column = app.roomy.get() && info::is_there(app) && info::shown(app);
+    let width = if column { info::lane(wide, look.chat) } else { wide };
     let body = main(app, look, width, rest, layer);
     let head = header(app, look, lights, buttons, layer);
     let body = if column {
-        let info = info::column(app, look, wide, rest - look.bar, layer);
+        let info = info::column(app, look, wide, room, layer);
         let body = col().key("lane").w(width).h_full().child(body);
         row().key("with-info").w_full().grow(1.0).min_h(0.0).child(body).child(info)
     } else {

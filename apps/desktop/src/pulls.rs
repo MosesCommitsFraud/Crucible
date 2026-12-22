@@ -216,6 +216,9 @@ impl App {
         number: u64,
         result: Result<PullDetail, Failure>,
     ) {
+        if let Ok(detail) = &result {
+            self.own_pull_known(project, number, detail);
+        }
         if !self.is_in_sight(project, number) {
             return;
         }

@@ -292,6 +292,16 @@ pub const SCENES: &[Scene] = &[
         show(app, "Sync offline edits on reconnect");
         app.details.git.open();
     }),
+    ("harbor-details-checks", |app| {
+        show(app, "Fix the flaky checkout test");
+        super::pull::fails(app);
+        app.details.own.list();
+    }),
+    ("harbor-details-resolve", |app| {
+        show(app, "Fix the flaky checkout test");
+        super::pull::fails(app);
+        app.pull.as_mut().expect("it has one").1.conflicts = true;
+    }),
     ("harbor-details-open", |app| {
         show(app, "Sync offline edits on reconnect");
         app.editor_menu.open();

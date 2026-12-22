@@ -86,7 +86,7 @@ fn repository(app: &App, shown: &Shown, look: &Look, layer: &mut Vec<El>) -> El 
         .child(words)
         .on_press(move |app: &mut App| app.unfold_repository(&path));
     let body = open.then(|| {
-        let pull = side.pull.map(|it| git::pull_request(side, it, look));
+        let pull = side.pull.map(|it| super::pull::row_of(side, it, look, layer));
         let steps = git::actions(side, look, layer);
         let path = shown.path.clone();
         let leave = shown.pinned.then(|| {

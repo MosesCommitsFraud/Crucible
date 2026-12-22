@@ -1,9 +1,11 @@
-//! Files and skills in a message stand there by their name with a sign. Each remembers how it is written in full.
+//! Files, skills and kept keys in a message stand there by their name with a sign. Each remembers how it is written in full.
 
 use std::ops::Range;
 
 use crucible_kit::{Look, split_path};
-use crucible_proto::{FileQuote, NamedThread, Quote, Skill, file_quotes_in, quotes_in, threads_in};
+use crucible_proto::{
+    FileQuote, KeptKey, NamedThread, Quote, Skill, file_quotes_in, kept_keys_in, quotes_in, threads_in,
+};
 use crucible_theme::{file_icon, icons};
 use rune::{Color, PillStyle, Pixels, TextEdit};
 
@@ -49,6 +51,11 @@ pub fn thread(written: &str) -> Option<NamedThread> {
     threads_in(written).pop().map(|it| it.1)
 }
 
+/// The key in a file that it names.
+pub fn key(written: &str) -> Option<KeptKey> {
+    kept_keys_in(written).pop().map(|it| it.1)
+}
+
 fn cut(words: &str) -> String {
     let short: String = words.chars().take(SHOWN).collect();
     if short.len() < words.len() { format!("{}…", short.trim_end()) } else { short }
@@ -69,6 +76,9 @@ fn label(written: &str) -> String {
             format!("{name} L{first}\u{2013}L{last}")
         };
     }
+    if let Some(key) = key(written) {
+        return key.name;
+    }
     match path(written) {
         Some(path) => split_path(path.trim_end_matches('/')).1.into(),
         None => written.trim_start_matches('$').into(),
@@ -85,7 +95,8 @@ fn named(text: &str, skills: &[Skill]) -> Vec<Range<usize>> {
     let quotes = quotes_in(text).into_iter().map(|it| it.0);
     let threads = threads_in(text).into_iter().map(|it| it.0);
     let files = file_quotes_in(text).into_iter().map(|it| it.0);
-    let links: Vec<_> = quotes.chain(threads).chain(files).collect();
+    let keys = kept_keys_in(text).into_iter().map(|it| it.0);
+    let links: Vec<_> = quotes.chain(threads).chain(files).chain(keys).collect();
     let mut found = links.clone();
     for line in lines(text).iter().filter(|it| !matches!(it.kind, Kind::Code | Kind::Fence { .. })) {
         let mut at = line.start;
@@ -166,6 +177,9 @@ pub fn look(written: &str, look: &Look) -> PillStyle {
     if written.starts_with('[') {
         return bare.fg(t.muted_foreground).icon(&icons::QUOTE);
     }
+    if key(written).is_some() {
+        return bare.fg(t.success).icon(&icons::LOCK);
+    }
     match path(written) {
         Some(path) if path.ends_with('/') => bare.fg(t.mention).icon(&icons::FOLDER),
         Some(_) => bare.fg(t.mention),
@@ -201,6 +215,14 @@ mod tests {
         let edit = edit(said, &skills());
         assert_eq!(edit.text, "Look at a_b.rs and x.md with review now");
         assert_eq!(source(&edit), said);
+    }
+
+    #[test]
+    fn a_kept_key_stands_there_by_its_name() {
+        let file = format!("/srv/crucible/secrets/files/{}", "0f".repeat(16));
+        let said = format!("Use {} now", KeptKey { name: "MY_KEY".into(), file }.written());
+        let edit = edit(said.clone(), &[]);
+        assert_eq!((edit.text.as_str(), source(&edit)), ("Use MY_KEY now", said));
     }
 
     #[test]

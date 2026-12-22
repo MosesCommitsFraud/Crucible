@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use crucible_kit::tex::{self, Fence, Passed, closes, fenced, lines};
 use crucible_kit::{Place, split_path};
+use crucible_proto::{KeptKey, kept_keys_in};
 use rune_kit::markdown::{InputEdit, InputTransform};
 
 use crate::callout;
@@ -13,6 +14,8 @@ use crate::callout;
 pub(crate) const TABLE: &str = "table-to-copy";
 /// Where the name of a skill leads.
 pub(crate) const SKILL: &str = "skill:";
+/// The same for a key that is kept in a file, which leads nowhere.
+pub(crate) const KEY: &str = "key:";
 
 /// Who wrote a text, since only the user names files with `@` and skills with `$`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -46,14 +49,16 @@ fn without_formulas(text: &str, own: Vec<InputEdit>) -> Vec<InputEdit> {
     all
 }
 
-/// Whether the user names any file or skill in it.
+/// Whether the user names any file, skill or key in it.
 pub(crate) fn names_any(text: &str, skills: &[(String, String)]) -> bool {
     let named = || Writer::User(skills.iter().map(|it| it.0.clone()).collect());
-    text.contains(['@', '$']) && !edits(text, &named(), false).is_empty()
+    let may = text.contains(['@', '$']) || !kept_keys_in(text).is_empty();
+    may && !edits(text, &named(), false).is_empty()
 }
 
 fn edits(text: &str, writer: &Writer, tables: bool) -> Vec<InputEdit> {
     let mut found = Vec::new();
+    let keys = if *writer == Writer::Agent { Vec::new() } else { kept_keys_in(text) };
     let mut lines = lines(text).peekable();
     let mut fence = Fence::default();
     while let Some(line) = lines.next() {
@@ -73,7 +78,7 @@ fn edits(text: &str, writer: &Writer, tables: bool) -> Vec<InputEdit> {
             set_apart(text, line.start..end, TABLE, &mut found);
             continue;
         }
-        in_line(text, line, writer, &mut found);
+        in_line(text, line, writer, &keys, &mut found);
     }
     found
 }
@@ -147,11 +152,22 @@ fn longest_wave(text: &str) -> usize {
     text.split(|it| it != '~').map(str::len).max().unwrap_or(0)
 }
 
-fn in_line(text: &str, line: Range<usize>, writer: &Writer, found: &mut Vec<InputEdit>) {
+fn in_line(
+    text: &str,
+    line: Range<usize>,
+    writer: &Writer,
+    keys: &[(Range<usize>, KeptKey)],
+    found: &mut Vec<InputEdit>,
+) {
     let mut at = line.start;
     let mut before = None;
     while let Some(letter) = text[at..line.end].chars().next() {
         let start = at;
+        if let Some((range, key)) = keys.iter().find(|it| it.0.start == start) {
+            found.push(InputEdit::new(range.clone(), link(&key.name, &format!("{KEY}{}", key.name))));
+            (at, before) = (range.end, Some(')'));
+            continue;
+        }
         let begins = before.is_none_or(|it: char| it.is_whitespace() || it == '(');
         before = Some(letter);
         at += letter.len_utf8();
@@ -259,6 +275,15 @@ mod tests {
             assert_eq!(shown(same), same);
         }
         assert!(names_any("a @b/c", &[]) && !names_any("a $review", &[]));
+    }
+
+    #[test]
+    fn a_kept_key_is_only_named() {
+        let file = format!("/srv/crucible/secrets/files/{}", "0f".repeat(16));
+        let said = format!("Use {} now", KeptKey { name: "MY_KEY".into(), file }.written());
+        let user = Writer::User(Vec::new());
+        assert_eq!(shown(&said, &user, true), "Use [MY\\_KEY](<key:MY_KEY>) now");
+        assert!(names_any(&said, &[]) && !shown(&said, &Writer::Agent, true).contains(KEY));
     }
 
     #[test]

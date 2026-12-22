@@ -615,6 +615,7 @@ pub struct Engine {
     found: Found,
     ways: underway::Ways,
     secrets: crate::secrets::Secrets,
+    key_files: crate::secrets::files::KeyFiles,
     signing: crate::signing::SignIns,
     guides: Arc<guides::Guides>,
     /// Another repository of the project that this is about, by its path.
@@ -2607,6 +2608,7 @@ pub fn start(
     let (live, _) = broadcast::channel(LIVE_EVENTS);
     let logins = Logins::open(profile, &mut providers)?;
     let secrets = crate::secrets::Secrets::open(profile);
+    let key_files = crate::secrets::files::KeyFiles::new(profile);
     let signing = crate::signing::SignIns::open(profile);
     let registry = Arc::new(crate::registry::Registry::new(profile));
     let tuning = Tuning::open(profile, &providers, &secrets)?;
@@ -2732,12 +2734,14 @@ pub fn start(
         ways,
         guides,
         secrets,
+        key_files: key_files.clone(),
         signing,
         within: None,
         registry,
         quotas,
     };
     engine.look_after_secrets();
+    tokio::spawn(key_files.look_after());
     Ok((engine, stopped))
 }
 
@@ -4713,6 +4717,7 @@ impl Worker {
             found: self.found.clone(),
             ways: self.ways.clone(),
             secrets: self.secrets.clone(),
+            key_files: crate::secrets::files::KeyFiles::new(&self.profile),
             signing: self.signing.clone(),
             guides: self.guides.clone(),
             within: None,

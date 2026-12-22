@@ -22,10 +22,11 @@ pub enum Own {
     Goal,
     Clear,
     Worktree,
+    Secret,
 }
 
 impl Own {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Model,
         Self::Effort,
         Self::Mode,
@@ -38,6 +39,7 @@ impl Own {
         Self::Goal,
         Self::Clear,
         Self::Worktree,
+        Self::Secret,
     ];
 
     pub fn name(self) -> &'static str {
@@ -54,6 +56,7 @@ impl Own {
             Self::Goal => "goal",
             Self::Clear => "clear",
             Self::Worktree => "worktree",
+            Self::Secret => "secret",
         }
     }
 
@@ -72,6 +75,7 @@ impl Own {
             Self::Clear => texts.slash_clear,
             Self::Worktree if app.thread().is_some_and(|it| it.branch.is_some()) => texts.move_to_folder,
             Self::Worktree => texts.move_to_worktree,
+            Self::Secret => texts.slash_secret,
         }
     }
 }
@@ -87,6 +91,7 @@ impl App {
             Own::Redo => self.rewound().is_some(),
             Own::Side | Own::Btw => self.can_ask_aside(),
             Own::Clear => self.can_clear(),
+            Own::Secret => self.can_add_key(),
             Own::Fork => self.forks() && !self.chat.asked().is_empty(),
             // Claude Code lists its own.
             Own::Goal => self.account().is_some_and(|it| it.provider == "codex"),
@@ -118,6 +123,7 @@ impl App {
             }
             (Own::Redo, _) => self.bring_back(),
             (Own::Clear, _) => self.clear_session(),
+            (Own::Secret, _) => self.add_key(tx),
             (Own::Fork, _) => self.fork(None),
             // What they need is written behind them.
             (Own::Side | Own::Btw | Own::Goal, _) | (Own::Worktree | Own::Compact, None) => {}

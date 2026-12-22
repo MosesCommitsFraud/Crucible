@@ -659,6 +659,7 @@ pub struct App {
     pub table: crate::table::Table,
     /// The failed turn whose error was put away.
     pub seen_failed: Option<TurnId>,
+    pub pasted: crate::pasted::Pasted,
     /// Whether the user works in this window.
     pub focused: bool,
     pub teller: Option<Teller>,
@@ -935,6 +936,7 @@ impl App {
             asks: Asks::default(),
             table: Default::default(),
             seen_failed: None,
+            pasted: Default::default(),
             focused: true,
             teller: None,
             unseen: HashSet::new(),
@@ -1344,6 +1346,7 @@ impl App {
             News::McpSign(number, answer) => self.mcp_signs_said(number, answer),
             News::SecretStores(answer) => self.secret_stores_known(answer),
             News::SecretChecked(secret, answer) => self.secret_checked(&secret, answer),
+            News::KeyKept(draft, number, answer) => self.key_kept(draft, number, answer),
             News::Services(answer) => self.services_known(answer),
             News::Generators(number, answer) => self.generators_said(number, answer),
             News::Registry(number, answer) => self.registry_said(number, answer),
@@ -1889,6 +1892,7 @@ impl App {
     pub fn forget_draft(&mut self, thread: ThreadId) {
         self.drafts.remove(&Some(thread));
         self.attached.remove(&Some(thread));
+        self.pasted.forget(Some(thread));
         self.changes.remove(&thread);
         self.cleared.remove(&thread);
     }
@@ -2257,7 +2261,7 @@ impl App {
             Some(_) if self.question().is_some() => self.is_answered(),
             _ => self.written(),
         };
-        ready && self.permitted() && written && !self.attaching()
+        ready && self.permitted() && written && !self.attaching() && self.waiting_keys().is_empty()
     }
 
     /// Whether nothing has to be allowed before an agent may work here.
@@ -2273,7 +2277,8 @@ impl App {
     fn going_on(&self) -> Option<Command> {
         let thread =
             self.thread().filter(|it| it.gone.is_none() && it.came.as_ref().is_none_or(|it| it.open))?;
-        let (id, begun) = (thread.id, self.written() || self.reply().is_some() || self.attaching());
+        let coming = self.attaching() || !self.waiting_keys().is_empty();
+        let (id, begun) = (thread.id, self.written() || self.reply().is_some() || coming);
         let other = begun || self.cleared.contains(&id) || self.changing(id).is_some();
         if other || self.lost_folder().is_some() || !self.permitted() {
             return None;

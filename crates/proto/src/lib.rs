@@ -20,6 +20,7 @@ pub mod message;
 pub mod model;
 pub mod named;
 pub mod pages;
+mod pasted;
 pub mod profiles;
 pub mod pulls;
 pub mod quotes;
@@ -50,6 +51,9 @@ pub use named::skills_in;
 pub use pages::{
     Asking, BrowserAnswer, BrowserAsk, BrowserChoice, BrowserChoices, BrowserColors, BrowserDownload,
     BrowserIcon, BrowserPointer, BrowserWish, FilePiece, GivenFile,
+};
+pub use pasted::{
+    FoundKey, KeptKey, LONGEST_KEY, is_key_name, kept_keys_in, key_in, keys_in, with_key_names,
 };
 pub use profiles::{BrowserProfile, Cookies};
 pub use pulls::*;

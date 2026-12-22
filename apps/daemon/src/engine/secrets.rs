@@ -30,6 +30,18 @@ impl Engine {
         Ok(Reply::Done)
     }
 
+    /// Keeps it, or what is read in its place, in a file for the commands of an agent.
+    pub async fn keep_key(&self, key: String, from: Option<SecretReference>) -> Answered {
+        let key = match &from {
+            Some(from) => self.secrets.get(from).await?,
+            None => key,
+        };
+        let files = self.key_files.clone();
+        let kept = tokio::task::spawn_blocking(move || files.keep(&key)).await;
+        let file = kept.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))??;
+        Ok(Reply::KeyKept { file })
+    }
+
     pub(super) fn look_after_secrets(&self) {
         let engine = self.clone();
         tokio::spawn(async move {

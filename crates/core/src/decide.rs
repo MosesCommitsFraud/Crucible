@@ -7,7 +7,7 @@ use crucible_proto::{
     FRESH, Failure, FailureKind, GoalWish, Gone, HandoverId, Item, ItemId, ItemKind, Linked, Merged, Origin,
     Point, Project, ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Rewound, Thread,
     ThreadId, ThreadState, Time, TrackedFolder, Trees, Turn, TurnId, TurnState, Usage, Using, Watching,
-    without_quotes,
+    with_key_names, without_quotes,
 };
 
 use serde::{Deserialize, Serialize};
@@ -1403,6 +1403,7 @@ fn said(thread: ThreadId, turn: TurnId, (text, attachments): Message) -> Item {
 
 /// The first line of a message, cut at a word.
 fn title(text: &str) -> String {
+    let text = with_key_names(text);
     let line = text.trim().lines().next().unwrap_or_default().trim();
     if line.chars().count() <= TITLE_LENGTH {
         return line.into();

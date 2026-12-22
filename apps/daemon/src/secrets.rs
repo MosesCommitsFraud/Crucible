@@ -1,6 +1,8 @@
 //! Reads secrets that stay in a password manager. What was read is kept as long as the daemon runs, also that
 //! something could not be, so that nobody is asked to unlock it again and again.
 
+pub mod files;
+
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::path::PathBuf;

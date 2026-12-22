@@ -1,13 +1,13 @@
 //! Text with Markdown, as both sides write it.
 
 use crucible_kit::{Button, Kind, Link, Look, Place, Size, diagram, is_web};
-use crucible_theme::{file_icon, icons, language_icon};
+use crucible_theme::{Tokens, file_icon, icons, language_icon};
 use rune::{Color, Cursor, El, Icon, InlineBox, LinkPaint, Span, Tx, col, icon, row, spacer};
 use rune_kit::markdown::{self, CodeFrame, DiagramFrame, Dialect, InlineDecorations};
 use rune_kit::{Case, Highlight, Markdown, MarkdownStyle};
 
 use crate::callout::{self, CALLOUT};
-use crate::named::{self, SKILL, TABLE, Writer};
+use crate::named::{self, KEY, SKILL, TABLE, Writer};
 use crate::run::command;
 use crate::table::longest_run;
 use crate::view::Rows;
@@ -107,7 +107,7 @@ impl<S: 'static> Written<S> {
             found.into_iter().map(move |it| (it, paint.clone()))
         });
         let skills = self.skills.clone().unwrap_or_default();
-        let mine = !skills.is_empty();
+        let (mine, user) = (!skills.is_empty(), self.skills.is_some());
         let shown = Markdown::new(said)
             // The frame around the code has the look of the block.
             .style(self.style.clone().code_block(Color::TRANSPARENT, Color::TRANSPARENT))
@@ -115,19 +115,21 @@ impl<S: 'static> Written<S> {
             .selectable(true)
             .scroll_wide(true)
             // Agents may quote anything, so nothing else opens.
-            .link_targets(move |url| mentioned(url).is_some() || (mine && url.starts_with(SKILL)))
+            .link_targets(move |url| {
+                mentioned(url).is_some() || (mine && url.starts_with(SKILL)) || (user && url.starts_with(KEY))
+            })
             .link_help(move |url| {
                 let named = url.strip_prefix(SKILL)?;
                 skills.iter().find(|it| it.0 == named).map(|it| it.1.clone()).filter(|it| !it.is_empty())
             })
             .link_style(move |url| {
-                let ink = sign_ink(url, t.mention, t.skill)?;
+                let ink = sign_ink(url, &t)?;
                 let look = Span::default().color(ink).weight(500.0).underline(Color::TRANSPARENT);
                 Some((look, LinkPaint::new().color(ink)))
             })
             .on_inline_text(move |ctx, _| {
                 let signs = ctx.links().iter().filter_map(|(from, _, url)| {
-                    let ink = sign_ink(url, t.mention, t.skill)?;
+                    let ink = sign_ink(url, &t)?;
                     let sign = match mentioned(url) {
                         Some(Link::Thread(_)) => (&icons::MESSAGES_SQUARE, ink),
                         Some(Link::File(place)) if place.path.ends_with(['/', '\\']) => (&icons::FOLDER, ink),
@@ -135,6 +137,7 @@ impl<S: 'static> Written<S> {
                             let sign = file_icon(&place.path);
                             (&sign.icon, sign.color(dark))
                         }
+                        None if url.starts_with(KEY) => (&icons::LOCK, ink),
                         _ => (&icons::BOX, ink),
                     };
                     Some((*from, sign))
@@ -330,12 +333,13 @@ fn table_key(id: &str, index: usize) -> String {
     format!("table-{id}-{index}")
 }
 
-/// Files and skills have a sign before their name and a colour of their own.
-fn sign_ink(url: &str, mention: Color, skill: Color) -> Option<Color> {
+/// Files, skills and keys have a sign before their name and a colour of their own.
+fn sign_ink(url: &str, t: &Tokens) -> Option<Color> {
     match mentioned(url) {
-        Some(Link::File(_) | Link::Thread(_)) => Some(mention),
+        Some(Link::File(_) | Link::Thread(_)) => Some(t.mention),
         Some(Link::Web(_)) => None,
-        None => url.starts_with(SKILL).then_some(skill),
+        None if url.starts_with(KEY) => Some(t.success),
+        None => url.starts_with(SKILL).then_some(t.skill),
     }
 }
 

@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::attach::{attached, blind};
 use crate::banner::above;
 use crate::picker::picker;
-use crate::{field, menus, modes, stash, strip};
+use crate::{field, menus, modes, pasted, stash, strip};
 
 const FIELD: &str = "composer-field";
 /// How many lines the field shows before it scrolls.
@@ -26,14 +26,8 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
         .h(if asks { size::STEP } else { size::SEND })
         .gap(8.0)
         .center_y()
-        .child(
-            Button::sign(&icons::PAPERCLIP, look.texts.attach)
-                .kind(Kind::GhostMuted)
-                .size(Size::Sm)
-                .help(look.texts.attach)
-                .build(look, |app: &mut App, tx: &mut Tx| app.pick_files(tx))
-                .key("attach"),
-        )
+        .child(pasted::attach(app, look, layer))
+        .children(pasted::secure(app, look))
         .child(spacer())
         .child(
             row()
@@ -60,6 +54,7 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
                 .pb(if asks { 12.0 } else { 4.0 })
                 .child(input(app, look, layer)),
         )
+        .children(pasted::chips(app, look, layer))
         .child(row().key("foot").w_full().px(9.0).pb(9.0).child(actions));
     let field = face(look, app.dropping).key(FIELD).child(field);
     let side = crate::info::side(app);
@@ -190,7 +185,9 @@ fn controls(app: &App, look: &Look) -> El {
         (texts.queue, &icons::LIST_PLUS)
     };
     let mut send = send(look, (says, glyph), app.can_send(), |app: &mut App| app.send());
-    if let Some(help) = compacts {
+    if let Some(blocked) = app.keys_block(texts) {
+        send = send.label(blocked).help(blocked);
+    } else if let Some(help) = compacts {
         send = send.label(texts.compact_and_send).help(help);
     }
     place.gap(8.0).children(crate::compact::toggle(app, look)).child(send)

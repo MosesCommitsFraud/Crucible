@@ -543,3 +543,20 @@ fn a_server_that_tells_quotas_is_added_read_and_removed() {
         window.until(|app| app.spending.here.quotas.is_empty());
     });
 }
+
+#[test]
+fn the_token_for_quotas_is_read_from_a_place_that_can_be_one() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("providers-quota-secret"));
+    window.settle();
+    let act = |window: &Window| !window.rt.state.agents.quotas.adding.as_ref().unwrap().is_ready();
+    assert!(!act(&window) && !window.shows(texts.bad_secret_reference));
+    window.click("/quota-place");
+    window.command('a');
+    window.press(Key::Text("Gateway".into()));
+    window.settle();
+    assert!(act(&window) && window.shows(texts.bad_secret_reference));
+    window.choose("quota-token-source", 0);
+    window.settle();
+    assert!(!act(&window) && !window.shows(texts.bad_secret_reference));
+}

@@ -3,8 +3,10 @@
 use std::path::PathBuf;
 
 use crucible_client::Profile;
-use crucible_proto::{Failure, FailureKind, Reason, Service, ServiceKey, SignedIn};
+use crucible_proto::{Failure, FailureKind, Reason, SecretReference, Service, ServiceKey, SignedIn};
 use serde::{Deserialize, Serialize};
+
+use crate::secrets::{Known, Secrets};
 
 const FILE: &str = "services.json";
 
@@ -23,20 +25,20 @@ struct Kept {
     name: String,
 }
 
-#[derive(Default)]
 pub struct Services {
-    path: Option<PathBuf>,
+    path: PathBuf,
     all: Vec<Kept>,
+    secrets: Secrets,
 }
 
 impl Services {
-    pub fn open(profile: &Profile) -> Self {
+    pub fn open(profile: &Profile, secrets: &Secrets) -> Self {
         let path = profile.data().join(FILE);
         let all: Vec<Kept> = crate::private::read(&path)
             .ok()
             .and_then(|it| serde_json::from_slice(&it).ok())
             .unwrap_or_default();
-        let services = Self { path: Some(path), all };
+        let services = Self { path, all, secrets: secrets.clone() };
         services.tell();
         services
     }
@@ -47,13 +49,18 @@ impl Services {
 
     pub fn change(&mut self, change: Change) -> Result<(), Failure> {
         let mut all = self.all.clone();
+        let bare = |key: ServiceKey| match &key.token_from {
+            Some(_) => ServiceKey { token: String::new(), ..key },
+            None => key,
+        };
         let place = |all: &[Kept], service, id: &str| {
             all.iter().position(|it| it.key.service == service && it.key.id == id)
         };
         match change {
+            // What is read from somewhere is not written down here.
             Change::Keep(key, name) => match place(&all, key.service, &key.id) {
-                Some(at) => all[at] = Kept { key, name },
-                None => all.push(Kept { key, name }),
+                Some(at) => all[at] = Kept { key: bare(key), name },
+                None => all.push(Kept { key: bare(key), name }),
             },
             Change::Forget(service, id) => {
                 if let Some(at) = place(&all, service, &id) {
@@ -61,25 +68,57 @@ impl Services {
                 }
             }
         }
+        self.keep(all)
+    }
+
+    /// The tokens that have to be read from somewhere.
+    pub fn wanted(&self) -> impl Iterator<Item = &SecretReference> {
+        self.all.iter().filter_map(|it| it.key.token_from.as_ref())
+    }
+
+    /// Nobody is signed in with what was read from there any more.
+    pub fn forget_secrets(&mut self, store: &str) -> Result<(), Failure> {
+        let reads = |it: &Kept| it.key.token_from.as_ref().is_some_and(|it| it.store == store);
+        if self.all.iter().any(reads) {
+            self.keep(self.all.iter().filter(|it| !reads(it)).cloned().collect())?;
+        }
+        Ok(())
+    }
+
+    /// One whose token was not read yet is left out.
+    pub fn tell(&self) {
+        let known = |it: &Kept| match &it.key.token_from {
+            None => Some(it.key.clone()),
+            Some(from) => match self.secrets.known(from) {
+                Known::Is(token) => Some(ServiceKey { token: token.trim().to_owned(), ..it.key.clone() }),
+                Known::Unread | Known::Refused => None,
+            },
+        };
+        crucible_forge::know(self.all.iter().filter_map(known).collect());
+    }
+
+    fn keep(&mut self, all: Vec<Kept>) -> Result<(), Failure> {
         self.write(&all).map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
         self.all = all;
         self.tell();
         Ok(())
     }
 
-    fn tell(&self) {
-        crucible_forge::know(self.all.iter().map(|it| it.key.clone()).collect());
-    }
-
     fn write(&self, all: &[Kept]) -> std::io::Result<()> {
-        let Some(path) = &self.path else { return Ok(()) };
-        crate::private::write(path, &serde_json::to_vec_pretty(all)?)
+        crate::private::write(&self.path, &serde_json::to_vec_pretty(all)?)
     }
 }
 
 fn signed_in(kept: &Kept) -> SignedIn {
     let Kept { key, name } = kept;
-    SignedIn { service: key.service, id: key.id.clone(), site: key.site.clone(), name: name.clone() }
+    SignedIn {
+        service: key.service,
+        id: key.id.clone(),
+        site: key.site.clone(),
+        name: name.clone(),
+        user: key.user.clone(),
+        token_from: key.token_from.clone(),
+    }
 }
 
 /// The name of a server as `gh` has it, however it was written.
@@ -91,6 +130,14 @@ fn server(site: &str) -> Option<String> {
         .then(|| site.to_owned())
 }
 
+/// The same with its token, which may be read from somewhere else.
+pub async fn opened(key: ServiceKey, secrets: &Secrets) -> Result<ServiceKey, Failure> {
+    let Some(from) = &key.token_from else { return checked(key) };
+    // It was changed there if it was refused before, so what was read earlier does not count.
+    let token = secrets.check(from).await?;
+    checked(ServiceKey { token, ..key })
+}
+
 /// A token as it was pasted, without what would end up as a line of its own in the request.
 pub fn checked(key: ServiceKey) -> Result<ServiceKey, Failure> {
     let (user, token) = (key.user.trim(), key.token.trim());
@@ -99,12 +146,12 @@ pub fn checked(key: ServiceKey) -> Result<ServiceKey, Failure> {
         Service::Github => server(&key.site).ok_or(Reason::NoHost)?,
         _ => String::new(),
     };
-    let id = if key.service == Service::Github { site.clone() } else { key.id };
+    let id = if key.service == Service::Github { site.clone() } else { key.id.clone() };
     let fine = |it: &str| it.bytes().all(|it| it.is_ascii_graphic());
     if token.is_empty() || !fine(token) || !fine(user) || user.contains(':') {
         return Err(Reason::BadToken.into());
     }
-    Ok(ServiceKey { service: key.service, id, site, user: user.to_owned(), token: token.to_owned() })
+    Ok(ServiceKey { id, site, user: user.to_owned(), token: token.to_owned(), ..key })
 }
 
 #[cfg(test)]
@@ -118,6 +165,7 @@ mod tests {
             site: String::new(),
             user: user.into(),
             token: token.into(),
+            token_from: None,
         }
     }
 
@@ -125,7 +173,8 @@ mod tests {
     fn tokens_are_kept_and_a_window_learns_only_whose_they_are() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join(FILE);
-        let mut services = Services { path: Some(path.clone()), all: Vec::new() };
+        let (secrets, _) = crate::secrets::tests::stand_in(folder.path());
+        let mut services = Services { path: path.clone(), all: Vec::new(), secrets };
         services.change(Change::Keep(key("a@b.org", "one"), "Anna".into())).unwrap();
         services.change(Change::Keep(key("", "two"), String::new())).unwrap();
         let all = services.all();
@@ -142,6 +191,30 @@ mod tests {
         services.change(Change::Forget(Service::Bitbucket, "2".into())).unwrap();
         assert!(services.all().is_empty());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[]");
+    }
+
+    #[tokio::test]
+    async fn a_token_from_a_password_manager_is_never_written_down() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(FILE);
+        let (secrets, _) = crate::secrets::tests::stand_in(folder.path());
+        let from = |path: &str| {
+            let place = SecretReference { store: "work".into(), path: format!("op://a/b/{path}") };
+            ServiceKey { token_from: Some(place), ..key("", "") }
+        };
+        assert_eq!(opened(from("gone"), &secrets).await.unwrap_err().reason, Some(Reason::NoSecret));
+        let read = opened(from("key"), &secrets).await.unwrap();
+        assert_eq!(read.token, "s3cret");
+        let mut services = Services { path: path.clone(), all: Vec::new(), secrets };
+        services.change(Change::Keep(read, "Anna".into())).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("s3cret"));
+        assert_eq!(services.all()[0].token_from, from("key").token_from);
+        assert_eq!(services.wanted().count(), 1);
+        // Once the account of the password manager is gone, nobody is signed in with it.
+        services.forget_secrets("home").unwrap();
+        assert_eq!(services.all().len(), 1);
+        services.forget_secrets("work").unwrap();
+        assert!(services.all().is_empty());
     }
 
     #[test]

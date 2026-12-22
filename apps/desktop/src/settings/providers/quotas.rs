@@ -1,7 +1,7 @@
 //! The servers that say what is left of quotas, and the window in which one is added.
 
 use crucible_kit::{Button, Kind, Look, Size, ground};
-use crucible_proto::{Call, Failure, QuotaSource};
+use crucible_proto::{Call, Failure, QuotaSource, SecretReference};
 use crucible_theme::{font, icons};
 use rune::{El, TextEdit, Tx, col, row, text};
 use rune_kit::TextInput;
@@ -9,7 +9,9 @@ use rune_kit::TextInput;
 use crate::app::App;
 use crate::confirm::Confirm;
 use crate::reason;
+use crate::secrets::Source;
 use crate::settings::lines::{card, headed, held, line};
+use crate::settings::secrets::source;
 use crate::sheet::Sheet;
 use crate::usage::quota_name;
 
@@ -18,10 +20,14 @@ use crate::usage::quota_name;
 pub struct Adding {
     url: TextEdit,
     token: TextEdit,
+    from: Source,
     label: TextEdit,
     busy: bool,
-    wrong: Option<([String; 3], Failure)>,
+    wrong: Option<(Written, Failure)>,
 }
+
+/// The name, the address and the token, and where that is read from instead.
+type Written = ([String; 3], Option<SecretReference>);
 
 #[derive(Default)]
 pub struct Asked {
@@ -94,6 +100,8 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
         .show(look, layer);
     }
     let Some(adding) = &app.agents.quotas.adding else { return };
+    // The choice opens over the dialog.
+    let mut lists = Vec::new();
     let t = &look.theme.t;
     let field = |key: &'static str,
                  label: &str,
@@ -101,7 +109,6 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
                  secret: bool,
                  written,
                  of: fn(&mut Adding) -> &mut TextEdit| {
-        let name = text(label.to_owned()).font(font::UI_MEDIUM).color(t.foreground);
         let input = TextInput::new(written)
             .label(label)
             .placeholder(hint)
@@ -110,8 +117,33 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
             .on_submit(|app: &mut App, _: &mut Tx| app.add_quota());
         let input = if secret { input.secure() } else { input };
         let input = input.build(&look.theme.kit).key(key).w_full().h(32.0).fill(ground(look));
-        col().w_full().gap(6.0).child(name).child(input.border(1.0, t.input))
+        input.border(1.0, t.input)
     };
+    let named = |name: &str, field: El| {
+        let name = text(name.to_owned()).font(font::UI_MEDIUM).color(t.foreground);
+        col().w_full().gap(6.0).child(name).child(field)
+    };
+    let store = adding.from.store.as_deref();
+    let picked = source::offered(app, store).then(|| {
+        let choose = |app: &mut App, store: Option<String>, tx: &mut Tx| {
+            tx.focus_when_shown(if store.is_some() { "quota-place" } else { "quota-token" }, false);
+            app.agents.quotas.adding.get_or_insert_default().from.store = store;
+        };
+        source::pick(app, look, "quota-token-source".into(), texts.quota_token, store, choose, &mut lists)
+    });
+    let secret = if store.is_some() {
+        let label = texts.secret_reference_of.replacen("{}", texts.quota_token, 1);
+        let hint = "op://vault/item/field";
+        field("quota-place", &label, hint, false, &adding.from.place, |it| &mut it.from.place)
+    } else {
+        field("quota-token", texts.quota_token, "", true, &adding.token, |it| &mut it.token)
+    };
+    let secret = row().w_full().gap(6.0).center_y().children(picked).child(secret.w(0.0).grow(1.0));
+    let misplaced = adding.from.misplaced().then(|| {
+        let said = text(texts.bad_secret_reference).key("misplaced").font(font::SMALL);
+        said.color(t.destructive_foreground).wrap().role("alert")
+    });
+    let secret = col().w_full().gap(4.0).child(secret).children(misplaced);
     let place = app.name_of(&None);
     // Once something else is written, it is no longer about that.
     let wrong = adding.wrong.as_ref().filter(|it| it.0 == adding.written()).map(|(_, it)| {
@@ -121,23 +153,24 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     let fields = col()
         .w_full()
         .gap(16.0)
-        .child(field(
-            "quota-url",
+        .child(named(
             texts.quota_url,
-            "https://quota.example.com/v1",
-            false,
-            &adding.url,
-            |it| &mut it.url,
+            field("quota-url", texts.quota_url, "https://quota.example.com/v1", false, &adding.url, |it| {
+                &mut it.url
+            }),
         ))
-        .child(field("quota-token", texts.quota_token, "", true, &adding.token, |it| &mut it.token))
-        .child(field("quota-label", texts.quota_label, texts.quota_label_hint, false, &adding.label, |it| {
-            &mut it.label
-        }))
+        .child(named(texts.quota_token, secret))
+        .child(named(
+            texts.quota_label,
+            field("quota-label", texts.quota_label, texts.quota_label_hint, false, &adding.label, |it| {
+                &mut it.label
+            }),
+        ))
         .children(wrong);
     let back = |app: &mut App| app.agents.quotas.adding = None;
     let cancel = Button::new(texts.cancel).kind(Kind::Outline).build(look, back);
-    let ready = !adding.busy && !adding.url.text.trim().is_empty();
-    let act = Button::new(texts.add_source).kind(Kind::Main).enabled(ready).build(look, App::add_quota);
+    let act =
+        Button::new(texts.add_source).kind(Kind::Main).enabled(adding.is_ready()).build(look, App::add_quota);
     Sheet {
         key: "add-quota-source",
         title: texts.add_quota_title,
@@ -148,23 +181,40 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
         back,
     }
     .bare(look, layer);
+    layer.extend(lists);
 }
 
 impl Adding {
-    fn written(&self) -> [String; 3] {
-        [&self.label, &self.url, &self.token].map(|it| it.text.clone())
+    #[cfg(debug_assertions)]
+    pub fn reading(url: &str, from: SecretReference) -> Self {
+        Self { url: TextEdit::new(url), from: Source::of(Some(&from)), ..Self::default() }
+    }
+
+    /// The token may be missing, but not the place it should be read from.
+    pub fn is_ready(&self) -> bool {
+        let placed = self.from.reference().is_none_or(|it| it.is_fine());
+        !self.busy && !self.url.text.trim().is_empty() && placed
+    }
+
+    fn written(&self) -> Written {
+        let from = self.from.reference();
+        let mut all = [&self.label, &self.url, &self.token].map(|it| it.text.clone());
+        if from.is_some() {
+            all[2].clear();
+        }
+        (all, from)
     }
 }
 
 impl App {
     fn add_quota(&mut self) {
         let (Some(adding), Some(link)) = (&mut self.agents.quotas.adding, &self.link) else { return };
-        if adding.busy || adding.url.text.trim().is_empty() {
+        if !adding.is_ready() {
             return;
         }
         adding.busy = true;
-        let [label, url, token] = adding.written();
-        link.quotas(None, Call::AddQuota { label, url, token });
+        let ([label, url, token], token_from) = adding.written();
+        link.quotas(None, Call::AddQuota { label, url, token, token_from });
     }
 
     /// Whether the one being added was taken. Other answers come in between.

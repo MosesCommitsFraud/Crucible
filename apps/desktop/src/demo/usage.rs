@@ -117,6 +117,7 @@ pub fn quotas() -> Vec<QuotaSource> {
         id: id.into(),
         label: label.into(),
         url: format!("https://{id}/v1/quota"),
+        token_from: None,
         read: Some(QuotaReading { at: NOW, failed: accounts.is_empty(), accounts }),
     };
     vec![source("quota.harbor.local", "Gateway", accounts), source("spare.harbor.local", "", Vec::new())]

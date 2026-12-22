@@ -120,6 +120,9 @@ pub enum Call {
         /// May be empty.
         #[serde(default)]
         token: String,
+        /// Where the token is read from instead.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token_from: Option<SecretReference>,
     },
     RemoveQuota {
         source: String,
@@ -1823,7 +1826,12 @@ mod tests {
             Call::SetPrices { prices: Prices::default() },
             Call::SetUpkeep { upkeep: Upkeep { every: 0, updates: false, installs: true } },
             Call::Quotas { read: true },
-            Call::AddQuota { label: String::new(), url: "https://quota.example".into(), token: "t".into() },
+            Call::AddQuota {
+                label: String::new(),
+                url: "https://quota.example".into(),
+                token: "t".into(),
+                token_from: None,
+            },
             Call::RemoveQuota { source: "quota.example".into() },
             Call::SwitchServer { account: "codex-1".into(), name: "docs".into(), on: false },
             Call::SwitchSkill { account: "claude-1".into(), name: "deploy".into(), on: false },
@@ -1880,6 +1888,7 @@ mod tests {
                     site: "acme".into(),
                     user: "anna@example.org".into(),
                     token: "t0".into(),
+                    token_from: None,
                 },
             },
             Call::SignOutOf { service: Service::Bitbucket, account: String::new() },

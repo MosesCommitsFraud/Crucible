@@ -83,6 +83,7 @@ impl Engine {
 
 impl Worker {
     pub(super) fn secrets_read(&mut self) -> Vec<Arc<dyn Provider>> {
+        self.services.tell();
         let mut new = Vec::new();
         for (account, setup) in self.tuning.told_again() {
             if let Some(provider) = self.providers.get(&account).cloned() {
@@ -97,6 +98,8 @@ impl Worker {
     /// Nothing is read from it any more.
     pub(super) fn forget_secrets(&mut self, store: &str) -> Result<(), Failure> {
         self.tuning.forget_secrets(store)?;
-        self.generators.forget_secrets(store)
+        self.generators.forget_secrets(store)?;
+        self.services.forget_secrets(store)?;
+        self.quotas.forget_secrets(store)
     }
 }

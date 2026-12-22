@@ -187,6 +187,7 @@ mod tests {
             site: String::new(),
             user: user.into(),
             token: "t".into(),
+            token_from: None,
         };
         let whose = |user: &str, status, text: &str| {
             whose(&key(user), Answer { status, text: text.into(), leads: None, challenge: None })

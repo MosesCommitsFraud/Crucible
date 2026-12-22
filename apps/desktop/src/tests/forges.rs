@@ -49,8 +49,14 @@ fn bitbucket_takes_a_token_and_says_why_it_does_not() {
     window.settle();
     assert!(window.shows(texts.because_no_bitbucket_key));
     assert_eq!(window.rt.state.services.form(&own.form).token.text, " t0k ");
-    let signed =
-        SignedIn { service: Service::Bitbucket, id: String::new(), site: String::new(), name: "Anna".into() };
+    let signed = SignedIn {
+        service: Service::Bitbucket,
+        id: String::new(),
+        site: String::new(),
+        name: "Anna".into(),
+        user: String::new(),
+        token_from: None,
+    };
     window.rt.update(|app, _| {
         app.services.busy = Some(own.form.clone());
         app.hear(News::Services(Ok(vec![signed])));
@@ -80,6 +86,28 @@ fn jira_wants_to_know_where_it_is() {
         app.sign_in_to(&slot);
     });
     assert_eq!(missing(&window), texts().account_email);
+}
+
+/// What a password manager has is not typed, and not asked for again only because its field is left.
+#[test]
+fn a_token_can_lie_in_a_password_manager() {
+    let texts = texts();
+    let mut window = page("servers-secrets");
+    assert!(window.shows("op://Private/Linear/credential"));
+    let slot = Slot::new(Service::Linear, "");
+    let from = |window: &Window| window.rt.state.services.form(&slot.form).from;
+    window.rt.update(|app, _| app.services.form_mut(&slot.form).from.place = rune::TextEdit::new("Linear"));
+    window.settle();
+    assert!(window.shows(texts.bad_secret_reference));
+    assert!(from(&window).misplaced() && !from(&window).is_ready(&rune::TextEdit::new("typed")));
+    // Removing the account of the password manager says what stops working.
+    let uses = window.rt.state.secret_uses("work", texts);
+    assert!(uses.iter().any(|it| it.starts_with("Linear")) && uses.iter().any(|it| it.starts_with("GitHub")));
+    // Typed here again, the field is empty.
+    window.choose("token-source-linear", 0);
+    window.settle();
+    assert_eq!(from(&window).store, None);
+    assert!(!window.shows(texts.bad_secret_reference));
 }
 
 #[test]
@@ -120,7 +148,14 @@ fn a_project_takes_its_issues_from_a_team() {
         let from = IssueSource { service: Service::Linear, account: String::new(), place: "WEB".into() };
         let place = crucible_proto::IssuePlace { source: from.clone(), name: "Website".into() };
         let name = "Anna".to_owned();
-        let signed = SignedIn { service: Service::Linear, id: String::new(), site: String::new(), name };
+        let signed = SignedIn {
+            service: Service::Linear,
+            id: String::new(),
+            site: String::new(),
+            name,
+            user: String::new(),
+            token_from: None,
+        };
         window.rt.update(|app, _| {
             app.services.list = Some(vec![signed]);
             app.services.places = vec![place];

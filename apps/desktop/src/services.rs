@@ -7,6 +7,7 @@ use crucible_proto::{Call, Failure, IssuePlace, Service, ServiceKey, SignedIn};
 use rune::TextEdit;
 
 use crate::app::App;
+use crate::secrets::Source;
 
 /// The server of GitHub everybody can use.
 pub const GITHUB: &str = "github.com";
@@ -32,6 +33,8 @@ pub struct Form {
     pub site: TextEdit,
     pub user: TextEdit,
     pub token: TextEdit,
+    /// Where the token is read from instead.
+    pub from: Source,
 }
 
 pub enum Wrong {
@@ -96,7 +99,19 @@ impl Services {
                 .find(|it| Slot::new(it.service, &it.id).form == form)
                 .map_or("", |it| &it.site),
         };
-        Form { site: TextEdit::new(site), ..Form::default() }
+        let own = |it: &&SignedIn| match it.service {
+            Service::Github => form == "github" && it.id == GITHUB,
+            Service::Bitbucket if !it.user.is_empty() => form == BITBUCKET_API,
+            service => Slot::new(service, &it.id).form == form,
+        };
+        // Only what can be read again without the user is of use without its token.
+        let kept = self.list.iter().flatten().find(own).filter(|it| it.token_from.is_some());
+        Form {
+            site: TextEdit::new(site),
+            user: TextEdit::new(kept.map_or("", |it| &it.user)),
+            from: Source::of(kept.and_then(|it| it.token_from.as_ref())),
+            ..Form::default()
+        }
     }
 
     pub fn form(&self, form: &str) -> Form {
@@ -161,7 +176,9 @@ impl App {
         let form = self.services.form(&slot.form);
         let said = |it: &TextEdit| it.text.trim().to_owned();
         let (site, user, token) = (said(&form.site), said(&form.user), said(&form.token));
-        if token.is_empty() || self.services.is_busy() {
+        let user = if slot.needs_user() { user } else { String::new() };
+        let token_from = form.from.reference();
+        if !form.from.is_ready(&form.token) || self.services.is_busy() {
             return;
         }
         let missing: Option<fn(&Texts) -> &'static str> = match slot.service {
@@ -175,17 +192,26 @@ impl App {
             self.services.wrong = Some((slot.form.clone(), Wrong::Missing(missing)));
             return;
         }
-        let user = if slot.needs_user() { user } else { String::new() };
-        let key = ServiceKey { service: slot.service, id: slot.id.clone(), site, user, token };
+        let token = if token_from.is_some() { String::new() } else { token };
+        let key = ServiceKey { service: slot.service, id: slot.id.clone(), site, user, token, token_from };
         if let Some(link) = &self.link {
             link.services(Call::SignInTo { key });
             (self.services.busy, self.services.wrong) = (Some(slot.form.clone()), None);
         }
     }
 
-    /// When the field is left. What the service refused once is not sent again before it is changed.
+    /// When the field is left. What the service refused once is not sent again before it is changed, and what is
+    /// read from a password manager already is not read again.
     pub fn leave_token(&mut self, slot: &Slot) {
-        if self.services.wrong.as_ref().is_none_or(|it| it.0 != slot.form) {
+        let form = self.services.form(&slot.form);
+        let place = form.from.reference();
+        let own = |it: &SignedIn| it.service == slot.service && it.id == slot.id;
+        let user = form.user.text.trim();
+        let same = |it: &SignedIn| {
+            own(it) && it.site == form.site.text.trim() && it.user == user && it.token_from == place
+        };
+        let kept = place.is_some() && self.services.list.iter().flatten().any(same);
+        if !kept && self.services.wrong.as_ref().is_none_or(|it| it.0 != slot.form) {
             self.sign_in_to(slot);
         }
     }

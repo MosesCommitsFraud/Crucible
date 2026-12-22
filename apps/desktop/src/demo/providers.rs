@@ -26,6 +26,17 @@ pub const SCENES: &[Scene] = &[
         two(app);
         app.agents.quotas.adding = Some(Default::default());
     }),
+    ("providers-quota-secret", |app| {
+        two(app);
+        app.secrets.stores = Some(two_stores());
+        app.agents.quotas.adding = Some(crate::settings::providers::quotas::Adding::reading(
+            "https://quota.harbor.local/v1/quota",
+            crucible_proto::SecretReference {
+                store: "work".into(),
+                path: "op://Private/Gateway/credential".into(),
+            },
+        ));
+    }),
     ("providers-states", |app| {
         two(app);
         states(app);
@@ -409,7 +420,7 @@ fn broken(app: &mut App) {
     }
 }
 
-fn two_stores() -> Vec<crucible_proto::SecretStore> {
+pub fn two_stores() -> Vec<crucible_proto::SecretStore> {
     let store = |id: &str, name: &str, account: &str| crucible_proto::SecretStore {
         id: id.into(),
         name: name.into(),

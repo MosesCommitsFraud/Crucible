@@ -2841,6 +2841,7 @@ async fn a_service_is_signed_in_to_only_with_a_token() {
         site: String::new(),
         user: String::new(),
         token: "two lines\nhere".into(),
+        token_from: None,
     };
     assert_eq!(refused(soon(app.client.call(Call::SignInTo { key })).await), Some(Reason::BadToken));
     assert_eq!(names(Call::Services).await, ["Anna"]);

@@ -35,7 +35,7 @@ mod looks;
 mod pages;
 mod picture;
 mod projects;
-mod providers;
+pub mod providers;
 mod repos;
 mod scope;
 mod search;

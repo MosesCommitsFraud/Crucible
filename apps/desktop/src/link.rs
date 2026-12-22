@@ -20,8 +20,8 @@ use crucible_proto::{
     ProjectFolder, ProjectId, Publish, Published, Pull, PullAct, PullArtifacts, PullDetail, PullEdit,
     PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository,
     RequestId, Run, RunAct, RunDetail, Said, SecretReference, SecretStore, SecretStoreChange, Section,
-    Server, Skill, Span, Spent, Strictly, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, ToolLeave,
-    Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing, WritingNow,
+    Server, Skill, Span, Spent, Strictly, Suggest, Suggested, TerminalData, TerminalId, TerminalPlace,
+    ThreadId, Time, ToolLeave, Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing, WritingNow,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -254,6 +254,8 @@ pub enum News {
     /// The pull request and the discussion on it.
     Discussed(ProjectId, u64, String, Result<(), Failure>),
     PullOptions(ProjectId, Result<PullOptions, Failure>),
+    /// What was found for these words.
+    Suggested(ProjectId, Suggest, String, Result<Suggested, Failure>),
     PullEdited(ProjectId, u64, Result<(), Failure>),
     /// The pull request and what was done about its merge.
     MergedOnPage(ProjectId, u64, MergeAct, Result<(), Failure>),
@@ -481,6 +483,7 @@ enum Wish {
     ReviewPull(ProjectId, u64, String, Verdict, String, Vec<LineRemark>),
     Discuss(ProjectId, u64, String, Discussing),
     PullOptions(ProjectId),
+    Suggest(ProjectId, Suggest, String),
     EditPull(ProjectId, u64, PullEdit),
     /// The pull request, its last commit and what is done about its merge.
     MergeOnPage(ProjectId, u64, String, MergeAct),
@@ -632,6 +635,7 @@ impl Wish {
             | Self::ReviewPull(it, ..)
             | Self::Discuss(it, ..)
             | Self::PullOptions(it)
+            | Self::Suggest(it, ..)
             | Self::EditPull(it, ..)
             | Self::MergeOnPage(it, ..) => Some(Thing::Project(*it)),
             Self::Issues(it, ..)
@@ -1236,6 +1240,11 @@ impl Link {
     /// Answered with [`News::PullOptions`].
     pub fn pull_options(&self, project: ProjectId) {
         self.wish(Wish::PullOptions(project));
+    }
+
+    /// Answered with [`News::Suggested`].
+    pub fn suggest(&self, project: ProjectId, what: Suggest, words: String) {
+        self.wish(Wish::Suggest(project, what, words));
     }
 
     /// Answered with [`News::PullEdited`].
@@ -1898,6 +1907,18 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::PullOptions(project, found));
+                    });
+                }
+                Some(Wish::Suggest(project, what, words)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::Suggest { project, what, words: words.clone() };
+                        let found = match client.call(call).await {
+                            Ok(Reply::Suggested(found)) => Ok(found),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Suggested(project, what, words, found));
                     });
                 }
                 Some(Wish::EditPull(project, number, edit)) => {

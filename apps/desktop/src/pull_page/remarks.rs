@@ -16,6 +16,9 @@ use crate::pull_list::filters::face;
 use crate::pull_list::row::good;
 use crate::pulls::Start;
 
+/// The field for an answer.
+pub const ANSWER: &str = "answer";
+
 /// How a review decided.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -123,6 +126,9 @@ pub fn answer(app: &App, it: &Discussion, look: &Look) -> Option<El> {
         .return_inserts_newline(true)
         .on_edit(App::discussion_answer)
         .on_key_preview(|app: &mut App, key: &KeyEvent, _: &mut Tx| {
+            if app.completing_key(key) {
+                return true;
+            }
             if words::is_send(key) {
                 app.send_answer();
                 return true;
@@ -130,7 +136,7 @@ pub fn answer(app: &App, it: &Discussion, look: &Look) -> Option<El> {
             key.key == Key::Escape && app.pulls.discussing.is_none() && app.pulls.answering.take().is_some()
         })
         .build(&look.theme.kit)
-        .key("answer");
+        .key(ANSWER);
     let cancel = Button::new(texts.cancel).kind(Kind::Ghost).size(Size::Xs).enabled(!busy);
     let can = !busy && !said.text.trim().is_empty();
     let send = Button::new(texts.discussion_answer).size(Size::Xs).enabled(can);

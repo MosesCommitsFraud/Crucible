@@ -141,6 +141,11 @@ pub enum Notice {
     Reverted,
     /// A pull request was approved.
     Reviewed,
+    /// Pull requests were closed together, and not all of them could be.
+    ClosedPulls {
+        closed: usize,
+        all: usize,
+    },
     /// A thread works somewhere else now.
     Moved,
     /// The files went back, and how they were before that.
@@ -171,6 +176,7 @@ impl Notice {
                 | Self::Dropped(_)
                 | Self::Reverted
                 | Self::Reviewed
+                | Self::ClosedPulls { .. }
         )
     }
 
@@ -211,6 +217,7 @@ impl Notice {
             Self::WorktreeRemoved
             | Self::Reverted
             | Self::Reviewed
+            | Self::ClosedPulls { .. }
             | Self::Moved
             | Self::NotKept
             | Self::NotQueued { .. } => false,
@@ -406,6 +413,7 @@ pub struct App {
     pub pictures: Pictures,
     pub previews: crate::previews::Previews,
     pub emblems: Emblems,
+    pub suggestions: crate::suggest::Suggestions,
     pub math: rune_kit::math::Client,
     /// The image that is shown in full size.
     pub enlarged: Option<Enlarged>,
@@ -793,6 +801,7 @@ impl App {
             previews: Default::default(),
             pictures: Pictures::default(),
             emblems: Emblems::default(),
+            suggestions: crate::suggest::Suggestions::default(),
             math: rune_kit::math::Client::default(),
             dropping: false,
             dropping_folders: false,
@@ -1212,6 +1221,7 @@ impl App {
         self.keep_lists(now, tx);
         self.keep_guides(now, tx);
         self.keep_links(now, tx);
+        self.keep_suggesting(now, tx);
         self.recall_load(now, tx);
         self.watch_strain(now, tx);
         self.watch_hosts(now, tx);
@@ -1230,7 +1240,10 @@ impl App {
         }
         tx.wake_after(Duration::from_millis(pace - now % pace));
         // Not only if nothing else is new, since it takes note of them.
-        let arrived = self.pictures.arrived() | self.emblems.arrived() | self.hear_of_themes(tx);
+        let arrived = self.pictures.arrived()
+            | self.emblems.arrived()
+            | crate::faces::arrived()
+            | self.hear_of_themes(tx);
         // A formula is drawn somewhere else, and takes the place of its source once it is there.
         arrived
             || self.math.changed()
@@ -1394,11 +1407,13 @@ impl App {
             News::Uncommitted(thread, found) => self.uncommitted_known(thread, found),
             News::Pull(thread, pull, missing) => self.pulled(thread, pull, missing),
             News::Pulls(project, asked, found) => {
+                self.saw_pulls(found.as_ref().map_or(&[], |it| &it.pulls));
                 self.namable_pulls(project, &asked, &found);
                 self.pulls_known(project, asked, found);
             }
             News::PullDetail(project, number, result) => {
                 self.checkout_known(project, number, &result);
+                self.saw_pull(project, &result);
                 self.quick_detail_known((project, number), &result);
                 self.linked_pull_known(project, number, &result);
                 self.pull_detail_known(project, number, result);
@@ -1430,8 +1445,12 @@ impl App {
             News::ActedOnRun(project, run, done) => self.acted_on_run(project, run, done),
             News::Inbox(all, participating, found) => self.inbox_known(all, participating, found),
             News::NoticeChanged(done) => self.notice_changed(done),
-            News::Issues(of, asked, found) => self.issues_known(&of, asked, found),
+            News::Issues(of, asked, found) => {
+                self.saw_issues(of.project, found.as_ref().map_or(&[], |it| &it.issues));
+                self.issues_known(&of, asked, found);
+            }
             News::IssueDetail(of, number, found) => {
+                self.saw_issue(of.project, &found);
                 self.linked_issue_known(&of, number, &found);
                 self.issue_detail_known(&of, number, found);
             }
@@ -1450,9 +1469,15 @@ impl App {
             }
             News::Reviewed(project, number, done) => self.reviewed(project, number, done),
             News::PullOptions(project, found) => {
+                self.saw_people(project, &found);
                 self.pull_choices_known(project, found.as_ref().ok());
                 self.issue_choices_known(project, found.as_ref().ok());
                 self.pull_options_known(project, &found);
+            }
+            News::Suggested(project, what, words, found) => {
+                let people = found.iter().flat_map(|it| &it.people);
+                self.seen_in(project, people.map(|it| &it.login));
+                self.suggested(project, what, &words, found);
             }
             News::PullEdited(project, number, done) => self.pull_edited(project, number, done),
             News::MergedOnPage(project, number, act, done) => self.merged_on_page(project, number, act, done),
@@ -2713,6 +2738,7 @@ impl App {
                 Notice::WorktreeRemoved
                 | Notice::Reverted
                 | Notice::Reviewed
+                | Notice::ClosedPulls { .. }
                 | Notice::Moved
                 | Notice::NotKept
                 | Notice::NotQueued { .. },

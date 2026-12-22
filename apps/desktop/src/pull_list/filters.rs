@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{Label, PullState, PullTraits, ReviewWanted};
+use crucible_proto::{Label, ProjectId, PullState, PullTraits, ReviewWanted, Suggest, Suggested};
 use crucible_theme::{font, icons, size};
-use rune::{Color, El, Icon, TextEdit, Tx, col, el, icon, row, text};
+use rune::{Color, El, Icon, SurfaceFit, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Menu, MenuEntry, MenuItem, MenuState, Placement, TextInput};
 
 use super::order::{Part, Sort, State};
@@ -375,14 +375,43 @@ pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 
 /// A line of the menu with more of them beside it.
 fn part(app: &App, name: &'static str, sign: El, value: String, lines: Vec<MenuEntry>) -> MenuItem {
+    searched(app, (name, None), sign, value, lines)
+}
+
+/// The same for one whose lines the forge can be searched for.
+fn searched(
+    app: &App,
+    (name, of): (&'static str, Option<Suggest>),
+    sign: El,
+    value: String,
+    lines: Vec<MenuEntry>,
+) -> MenuItem {
     let open = app.pull_list.part == Some(name);
     let item = MenuItem::new(name).key(name).lead(lead(sign)).shortcut(value);
     item.submenu(lines, open).on_submenu_tx(move |app: &mut App, open, tx: &mut Tx| {
         app.pull_list.open_part(name, open, tx);
         if open {
+            app.pull_list.part_of = of;
             app.look_at_pull_options();
         }
     })
+}
+
+impl App {
+    /// Where the forge is searched for what the user writes above people or labels, and for what.
+    pub fn filter_looks_for(&self) -> Option<(Vec<ProjectId>, Suggest, String)> {
+        let list = &self.pull_list;
+        let of = list.part_of.filter(|_| list.part.is_some() && menu_state(self, FILTERS).is_open())?;
+        Some((self.pull_places().collect(), of, list.part_search.text.clone()))
+    }
+
+    /// What it has found, and whether there may be more.
+    fn filter_suggestions(&self) -> (Vec<&Suggested>, bool) {
+        let Some((projects, of, words)) = self.filter_looks_for() else { return (Vec::new(), false) };
+        let known: Vec<_> = projects.iter().map(|it| self.suggestions.known(*it, of, &words)).collect();
+        let asking = self.link.is_some() && known.iter().any(|it| it.asking);
+        (known.into_iter().flat_map(|it| it.all).collect(), asking)
+    }
 }
 
 impl PullList {
@@ -403,7 +432,7 @@ const SEARCH: &str = "filter-search";
 
 /// The field above people and labels.
 fn search(app: &App, name: &'static str, look: &Look) -> MenuEntry {
-    let waits = app.pull_list.options.values().any(Option::is_none);
+    let waits = app.pull_list.options.values().any(Option::is_none) || app.filter_suggestions().1;
     search_line(&app.pull_list.part_search, SEARCH, name, waits, look, |app| &mut app.pull_list.part_search)
 }
 
@@ -448,9 +477,13 @@ pub fn nobody(words: &str) -> MenuEntry {
     MenuEntry::item(MenuItem::new(words).key("none").aria_disabled(true))
 }
 
-/// A round picture with the first letter of a name.
+/// The round picture of somebody, or the first letter of their name.
 pub fn face(look: &Look, login: &str, side: f32) -> El {
     let t = &look.theme.t;
+    if let Some(image) = crate::faces::of(login) {
+        let place = row().size(side, side).fill(t.muted).clip_rounded(side / 2.0).a11y_hidden();
+        return place.pixels_fit(image.pixels(), SurfaceFit::Fill);
+    }
     let letter: String = login.chars().next().unwrap_or('?').to_uppercase().collect();
     let style = rune::TextStyle::new(10.0, 500.0).lh(side);
     let letter = text(letter).font(style).color(t.muted_foreground);
@@ -471,7 +504,9 @@ fn authors(app: &App, traits: &PullTraits, look: &Look) -> MenuItem {
     let mut all: Vec<_> = known.into_values().filter(|it| it.1 > 0).collect();
     all.sort_by_key(|it| std::cmp::Reverse((it.2, it.1)));
     let people = app.pull_list.options.values().flatten().flat_map(|it| &it.people);
-    for name in people {
+    let (found, _) = app.filter_suggestions();
+    let found = found.iter().flat_map(|it| &it.people).map(|it| &it.login);
+    for name in people.chain(found) {
         if !all.iter().any(|it| it.0.eq_ignore_ascii_case(name)) {
             all.push((name.clone(), 0, 0));
         }
@@ -509,8 +544,8 @@ fn authors(app: &App, traits: &PullTraits, look: &Look) -> MenuItem {
         MenuEntry::item(item.selected(on).on_select(choose(Some(name))))
     }));
     let value = traits.author.clone().unwrap_or_else(|| texts.anyone.to_owned());
-    part(app, texts.filter_by_author, sign(look, &icons::USER_ROUND), value, lines)
-        .submenu_min_width(SEARCHED)
+    let of = (texts.filter_by_author, Some(Suggest::People));
+    searched(app, of, sign(look, &icons::USER_ROUND), value, lines).submenu_min_width(SEARCHED)
 }
 
 pub fn label_color(look: &Look, label: &Label) -> Color {
@@ -531,7 +566,9 @@ fn labels(app: &App, traits: &PullTraits, look: &Look) -> MenuItem {
     all.sort_by_key(|it| std::cmp::Reverse(it.1));
     let offered = app.pull_list.options.values().flatten().flat_map(|it| it.tags.iter().cloned());
     let named = chosen.iter().map(|name| Label { name: name.clone(), ..Label::default() });
-    for label in offered.chain(named) {
+    let (found, _) = app.filter_suggestions();
+    let found = found.iter().flat_map(|it| it.labels.iter().cloned());
+    for label in offered.chain(named).chain(found) {
         if !all.iter().any(|it| it.0.name.eq_ignore_ascii_case(&label.name)) {
             all.push((label, 0));
         }
@@ -566,5 +603,6 @@ fn labels(app: &App, traits: &PullTraits, look: &Look) -> MenuItem {
     }));
     let value =
         if chosen.is_empty() { texts.any_label.to_owned() } else { (texts.some_selected)(chosen.len()) };
-    part(app, texts.filter_by_labels, sign(look, &icons::TAG), value, lines).submenu_min_width(SEARCHED)
+    let of = (texts.filter_by_labels, Some(Suggest::Labels));
+    searched(app, of, sign(look, &icons::TAG), value, lines).submenu_min_width(SEARCHED)
 }

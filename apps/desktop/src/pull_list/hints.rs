@@ -4,7 +4,7 @@ use crucible_diff::Kinds;
 use crucible_kit::{Button, Kind, Look, Size, spinner};
 use crucible_proto::{Check, Pull, PullState};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, ScrollSpec, TextStyle, Tx, col, row, text};
+use rune::{Cursor, Drag, El, ScrollSpec, TextStyle, Tx, col, row, text};
 use rune_kit::{HoverCard, Placement, Popover};
 
 use super::order::outcome;
@@ -65,10 +65,12 @@ pub fn listing(words: El, of: Of, said: &str, look: &Look) -> El {
 /// What can be done at once with the pull request of a line, while Shift is held.
 pub fn deeds(app: &App, of: Of, state: PullState, look: &Look) -> Option<El> {
     let (texts, quick) = (look.texts, &app.pull_list.quick);
-    let (all, busy) = (Deed::all(state), quick.does(of));
+    let (all, busy) = (Deed::all(state), quick.does(of) || quick.sweeps(of));
     if all.is_empty() || !(quick.held || busy) {
         return None;
     }
+    // A button that cannot be pressed would let go of the pointer that goes over the lines.
+    let holds = quick.sweep.as_ref().is_some_and(|it| it.from == of);
     let buttons = all.iter().map(|deed| {
         let deed = *deed;
         let (name, why, glyph) = match deed {
@@ -77,7 +79,7 @@ pub fn deeds(app: &App, of: Of, state: PullState, look: &Look) -> Option<El> {
             Deed::Ready => (texts.pull_ready, texts.ready_at_once, &icons::GIT_PULL_REQUEST_ARROW),
             Deed::Reopen => (texts.reopen, texts.reopen_at_once, &icons::GIT_PULL_REQUEST_ARROW),
         };
-        let button = Button::new(name).size(Size::Xs).help(why).enabled(!busy);
+        let button = Button::new(name).size(Size::Xs).help(why).enabled(!busy || holds);
         let button = button.kind(if deed == Deed::Close { Kind::DestructiveOutline } else { Kind::Outline });
         let button = if busy {
             button.before(spinner(look, 12.0, look.theme.t.muted_foreground))
@@ -85,7 +87,11 @@ pub fn deeds(app: &App, of: Of, state: PullState, look: &Look) -> Option<El> {
             button.glyph(glyph).sign_size(12.0)
         };
         let button = button.build(look, move |app: &mut App| app.do_quickly(of, deed));
-        button.key(format!("{deed:?}").to_lowercase())
+        let button = button.key(format!("{deed:?}").to_lowercase());
+        if deed != Deed::Close {
+            return button;
+        }
+        button.on_drag(move |app: &mut App, drag: &mut Drag, tx: &mut Tx| app.sweep(of, drag, tx))
     });
     let said = format!("{} #{}", texts.quick_actions, of.1);
     // Between the button of the line and these there is a little more room than between its parts.

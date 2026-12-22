@@ -12,7 +12,7 @@ use crate::desk::words;
 use crate::pulls::Armed;
 use crate::views::GAP;
 
-const FIELD: &str = "pull-composer-field";
+pub const FIELD: &str = "pull-composer-field";
 const SIDE: f32 = 32.0;
 
 fn verdicts(pull: &Pull) -> &'static [Verdict] {
@@ -133,6 +133,9 @@ fn field(
         .return_inserts_newline(true)
         .on_edit(edit)
         .on_key_preview(move |app: &mut App, key: &KeyEvent, _: &mut Tx| {
+            if app.completing_key(key) {
+                return true;
+            }
             let sends = words::is_send(key);
             if sends {
                 send(app);

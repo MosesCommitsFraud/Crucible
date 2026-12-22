@@ -1393,6 +1393,16 @@ impl Engine {
         Ok(Reply::Done)
     }
 
+    pub async fn suggest(
+        &self,
+        project: ProjectId,
+        what: crucible_proto::Suggest,
+        words: String,
+    ) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::Suggested(crate::forge::suggest(&root, what, words.trim()).await?))
+    }
+
     pub async fn pull_options(&self, project: ProjectId) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         Ok(Reply::PullOptions(crate::forge::options(&root).await?))

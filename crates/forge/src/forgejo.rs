@@ -6,6 +6,7 @@ mod pulls;
 mod releases;
 mod runs;
 mod sign_in;
+mod suggest;
 
 use std::path::{Path, PathBuf};
 

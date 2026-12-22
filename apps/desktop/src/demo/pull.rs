@@ -1,6 +1,7 @@
 //! One of the pull requests in [`pulls`](super::pulls), on each of its tabs.
 
 use crucible_proto::*;
+use rune::TextEdit;
 
 use super::harbor::{HOUR, show};
 use super::pulls::{all, answer, listed};
@@ -78,6 +79,8 @@ pub const SCENES: &[Scene] = &[
         flaky(app);
         app.pulls.composing = true;
     }),
+    ("harbor-pull-mention", |app| completing(app, "Thanks @m", Suggest::People)),
+    ("harbor-pull-refer", |app| completing(app, "Follows #", Suggest::References('#'))),
     ("harbor-pull-review", |app| {
         upgrade(app, PullTab::Code);
         app.pulls.files.set_comments(vec![super::remark_on_line()]);
@@ -473,4 +476,27 @@ fn guided(app: &mut App, written: bool) {
     if written {
         app.go_to_stop(1);
     }
+}
+
+/// A comment is being written, and the forge has found what may be meant.
+fn completing(app: &mut App, words: &str, what: Suggest) {
+    flaky(app);
+    app.pulls.composing = true;
+    app.pulls.comment = TextEdit::new(words);
+    app.pulls.comment.focused = true;
+    let person = |login: &str, name: &str| Person { login: login.into(), name: name.into() };
+    let reference = |number, title: &str, pull, state| Reference { number, title: title.into(), pull, state };
+    let mut found = Suggested::default();
+    if what == Suggest::People {
+        found.people = vec![person("mara", "Mara Lind"), person("tomas", "Tomas Berg"), person("emil", "")];
+    } else {
+        found.references = vec![
+            reference(41, "Dark mode for the notes editor", true, PullState::Open),
+            reference(38, "Export notes as CSV", true, PullState::Merged),
+            reference(35, "Notes lose their order after a sync", false, PullState::Open),
+            reference(29, "The checkout test is flaky", false, PullState::Closed),
+        ];
+    }
+    let project = viewed(app).0;
+    app.suggested(project, what, "", Ok(found));
 }

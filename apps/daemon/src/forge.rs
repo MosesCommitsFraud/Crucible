@@ -29,6 +29,7 @@ mod artifacts;
 mod list;
 mod runs;
 mod seen;
+mod suggest;
 mod take;
 
 pub(crate) use about::remark;
@@ -346,6 +347,18 @@ pub async fn options(folder: &Path) -> Result<PullOptions, Failure> {
         milestones: milestones.map(|it| list(&it, "title")).unwrap_or_default(),
         tags: list::labels(&labels),
     })
+}
+
+/// What the user may mean who writes `words`.
+pub async fn suggest(
+    folder: &Path,
+    what: crucible_proto::Suggest,
+    words: &str,
+) -> Result<crucible_proto::Suggested, Failure> {
+    match Forge::of(folder).await {
+        Some(it) => it.suggest(what, words).await,
+        None => suggest::suggest(folder, what, words).await,
+    }
 }
 
 /// Gives the pull request a reviewer, an assignee, a label or a milestone, or takes it away.

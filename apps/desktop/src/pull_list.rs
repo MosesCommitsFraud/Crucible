@@ -6,7 +6,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crucible_kit::Look;
-use crucible_proto::{Failure, LinkKey, ProjectId, Pull, PullOptions, PullQuery, PullTraits, Reason, Time};
+use crucible_proto::{
+    Failure, LinkKey, ProjectId, Pull, PullOptions, PullQuery, PullTraits, Reason, Suggest, Time,
+};
 use rune::{TextEdit, Tx};
 use rune_kit::MenuState;
 use serde::{Deserialize, Serialize};
@@ -29,6 +31,7 @@ pub mod page;
 mod query;
 pub mod quick;
 pub mod row;
+mod sweep;
 
 pub use beside::{PULLS_BESIDE, beside};
 use order::{Entry, Group, Part, Sort};
@@ -178,6 +181,8 @@ pub struct PullList {
     /// Which part of the filters is open beside its line, and what is looked for in it.
     part: Option<&'static str>,
     part_search: TextEdit,
+    /// What the forge is searched for with that.
+    part_of: Option<Suggest>,
     /// Whom and what the forge offers to filter by, once it was asked.
     options: BTreeMap<ProjectId, Option<PullOptions>>,
     /// The list was scrolled, so that the bar above it holds what matters most.

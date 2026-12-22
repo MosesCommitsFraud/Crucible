@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crucible_diff::Kinds;
 use crucible_proto::{Failure, MergeAct, ProjectId, Pull, PullAct, PullDetail, PullState, Reason, Time};
 
+use super::sweep::{Batch, Sweep};
 use crate::app::App;
 
 pub type Of = (ProjectId, u64);
@@ -53,6 +54,8 @@ pub struct Quick {
     pub pointed: Option<(Place, Of)>,
     /// What the changed lines are for, as of when the pull request was changed last. `None` while it is asked for.
     kinds: HashMap<Of, (Time, Option<Kinds>)>,
+    pub sweep: Option<Sweep>,
+    pub batch: Batch,
 }
 
 impl Quick {
@@ -117,7 +120,11 @@ impl App {
 
     /// `state` is what it came to. The page hears of it by itself.
     pub fn quick_done(&mut self, of: Of, state: Option<PullState>, done: &Result<(), Failure>) {
-        if !self.pull_list.quick.done(of) || self.pulls.viewing == Some(of) {
+        let here = self.pull_list.quick.done(of);
+        if here {
+            self.swept(of, done.is_ok());
+        }
+        if !here || self.pulls.viewing == Some(of) {
             return;
         }
         match (done, state) {

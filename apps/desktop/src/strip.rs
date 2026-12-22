@@ -70,11 +70,7 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Option<
                 .children(work_on::button(app, look, small, layer)),
         )
         .child(spacer())
-        .child(
-            side("how")
-                .children(workspace::branch(app, look, !worded, layer))
-                .children(modes),
-        );
+        .child(side("how").children(workspace::branch(app, look, !worded, layer)).children(modes));
     Some(line)
 }
 

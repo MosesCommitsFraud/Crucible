@@ -168,6 +168,7 @@ shortcuts! {
         [("mod+alt+enter", "composerFocus && !draftThreadRoute")];
     SendAndNext "composer.sendAndNextThread" Composer key_send_and_next
         [("mod+enter", "composerFocus && !draftThreadRoute && !turnRunning")];
+    Cite "chat.citeSelection" Composer key_cite [];
     Stash "composer.stash" Composer key_stash [("mod+s", NO_SHELL)];
     Model "modelPicker.toggle" Composer key_model [("mod+shift+m", NO_SHELL)];
     CloseTerminal "terminal.close" Terminal key_terminal_close [("mod+w", SHELL)];
@@ -279,6 +280,7 @@ impl Shortcut {
             Self::NextMessage | Self::PreviousMessage => app.looks_at_chat(),
             Self::Allow | Self::Deny => app.decides().is_some(),
             Self::EditQueued => app.last_waiting().is_some(),
+            Self::Cite => app.can_cite(),
             Self::SendBehind => app.open.is_none() && app.can_send(),
             Self::SendAndNew => app.sends_and_goes(),
             Self::SendAndNext => app.sends_and_goes() && !app.chat.working(),
@@ -375,6 +377,7 @@ impl Shortcut {
             Self::SendBehind => app.send_behind(tx),
             Self::SendAndNew => app.send_and_new(tx),
             Self::SendAndNext => app.send_and_next(),
+            Self::Cite => app.cite(tx),
             Self::Stash => app.stash_draft(tx),
             Self::Find if app.looks_beside() => app.find_beside(tx),
             Self::Find if app.board == Some(Board::Pulls) => app.search_pulls(tx),

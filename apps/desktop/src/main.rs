@@ -22,6 +22,7 @@ mod branch;
 mod broken;
 mod browser;
 mod choice;
+mod cite;
 mod clear;
 mod commit;
 mod compact;

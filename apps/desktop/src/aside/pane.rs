@@ -29,6 +29,8 @@ const ASIDE: Access<App> = Access {
     can_rewind: |_, _| false,
     can_fork: |_, _| false,
     shows_changes: |_| false,
+    has_answer: App::has_answer,
+    show_answer: App::show_answer,
     follow,
     retry: App::retry_aside,
     run: |app, command, tx| {
@@ -160,6 +162,11 @@ fn composer(app: &App, look: &Look, thread: &Thread) -> El {
         .label(texts.message)
         .placeholder(texts.message_aside, t.muted_foreground)
         .on_edit(move |app: &mut App| app.drafts.entry(Some(id)).or_insert_with(|| TextEdit::new("")))
+        .on_pill_press(|app: &mut App, id, _, tx| {
+            let Some(quote) = field::chips::quote(id) else { return false };
+            app.show_answer(quote.item, tx);
+            true
+        })
         .on_submit(|app: &mut App, _| app.send_aside(app.delivery_aside(false)));
     let input = col()
         .key("write")

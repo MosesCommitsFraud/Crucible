@@ -15,7 +15,7 @@ mod progress;
 mod prose;
 mod rows;
 mod run;
-
+mod select;
 mod steps;
 mod table;
 mod task;
@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use crucible_kit::{Link, Look, Texts};
 use crucible_proto::{
     Attachment, Conversation, Event, HtmlPage, Item, ItemId, ItemKind, Skill, ThreadId, Tool, ToolState,
-    TurnId,
+    TurnId, cited_quotes,
 };
 use rune::{Image, Tx};
 use rune_kit::diff::{self, DiffState};
@@ -42,6 +42,7 @@ pub use progress::{Agent, Mark, Todo};
 pub use prose::prose;
 pub use rows::Calls;
 use rows::Row;
+pub use select::{End, Selected};
 pub use table::{Copied, copied};
 pub use view::{After, Around, GUTTER, transcript};
 
@@ -62,6 +63,7 @@ pub struct Chat {
     /// The turn the user went back to. It and all after it are not shown.
     rewound: Option<TurnId>,
     finding: Option<find::Finding>,
+    selected: Option<Selected>,
     /// The end of the conversation is out of sight.
     far: bool,
     calls: Calls,
@@ -87,7 +89,7 @@ impl Chat {
         Self { place: Some(place), ..Self::default() }
     }
 
-    fn place(&self) -> &'static str {
+    pub fn place(&self) -> &'static str {
         self.place.unwrap_or("transcript")
     }
 
@@ -386,8 +388,8 @@ impl Chat {
         let mut speaker = "";
         for item in self.items() {
             let (who, said) = match &item.kind {
-                ItemKind::User { text, .. } => (you, text.trim()),
-                ItemKind::Text { text } => (agent, text.trim()),
+                ItemKind::User { text, .. } => (you, cited_quotes(text)),
+                ItemKind::Text { text } => (agent, text.trim().to_owned()),
                 _ => continue,
             };
             if said.is_empty() {
@@ -398,7 +400,7 @@ impl Chat {
                 parts.push(format!("**{who}**"));
                 speaker = who;
             }
-            parts.push(said.to_owned());
+            parts.push(said);
         }
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
@@ -453,6 +455,9 @@ pub struct Access<S> {
     pub picture: fn(&S, &str) -> Option<Image>,
     /// Shows it in full size.
     pub enlarge: fn(&mut S, Attachment),
+    /// Whether an answer that a message quotes can be shown.
+    pub has_answer: fn(&S, ItemId) -> bool,
+    pub show_answer: fn(&mut S, ItemId, &mut Tx),
     /// Shows a file or an address that is mentioned.
     pub follow: fn(&mut S, Link, &mut Tx),
     /// Sends the message of a turn again that failed before it began. `true` goes without what failed.

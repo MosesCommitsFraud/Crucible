@@ -37,6 +37,7 @@ pub const SCENES: &[Scene] = &[
     ("harbor-math", formulas),
     ("harbor-side", |app| side_chat(app, false)),
     ("harbor-side-asked", |app| side_chat(app, true)),
+    ("harbor-quote", quoted),
     ("harbor-approval", |app| show(app, "Rate limit the public search endpoint")),
     ("harbor-question", |app| show(app, "Speed up zsh startup")),
     ("harbor-plan", |app| show(app, "Cache search results")),
@@ -1058,6 +1059,27 @@ fn formulas(app: &mut App) {
 }
 
 /// A side chat in its tab, new or with a question in it.
+/// A message that refers to a part of an answer, and one more that is being written.
+fn quoted(app: &mut App) {
+    show(app, "Sync offline edits on reconnect");
+    let items = app.chat.items();
+    let answer = items.iter().rev().find_map(|it| match &it.kind {
+        ItemKind::Text { text } => Some((it.id, text.clone())),
+        _ => None,
+    });
+    let (item, text) = answer.expect("it was answered");
+    let text: String = text.lines().next().unwrap_or_default().chars().filter(|it| *it != '`').collect();
+    let quote = Quote { item, text }.written();
+    let asked =
+        items.iter().find(|it| matches!(it.kind, ItemKind::User { .. })).expect("it was asked").clone();
+    let text = format!("{quote} Does that also hold when two devices come back at the same time?");
+    let kind = ItemKind::User { text, attachments: Vec::new() };
+    let (thread, turn) = (asked.thread, items[items.len() - 1].turn);
+    let more = Item { id: ItemId::new(), thread, turn, kind, ..asked };
+    app.hear(Update::Event { seq: 9, event: Event::Item(more) }.into());
+    app.rewrite(format!("And what about {quote} on a slow line?"));
+}
+
 fn side_chat(app: &mut App, asked: bool) {
     show(app, "Sync offline edits on reconnect");
     let open = app.thread().expect("it is shown").clone();

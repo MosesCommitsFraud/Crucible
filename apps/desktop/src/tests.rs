@@ -11,6 +11,7 @@ mod bookmarks;
 mod browser;
 mod chat;
 mod chores;
+mod cite;
 mod clear;
 mod compact;
 mod context;

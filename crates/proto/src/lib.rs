@@ -17,6 +17,7 @@ pub mod named;
 pub mod pages;
 pub mod profiles;
 pub mod pulls;
+pub mod quotes;
 pub mod repos;
 pub mod terminal;
 pub mod trees;
@@ -40,6 +41,7 @@ pub use pages::{
 };
 pub use profiles::{BrowserProfile, Cookies};
 pub use pulls::*;
+pub use quotes::{LONGEST_QUOTE, Quote, beside_quotes, cited_quotes, quotes_in, told_quotes, without_quotes};
 pub use repos::{MergeWay, OwnRepos, Repos};
 pub use terminal::TerminalData;
 pub use trees::{Clearing, Keep, OwnClearing, OwnTrees, Submodules, Trees};

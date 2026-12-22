@@ -180,27 +180,25 @@ async fn a_program_is_only_replaced_while_nothing_works_with_it() {
     stopped.await.unwrap();
 }
 
-#[tokio::test]
-async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
-    let dir = tempfile::tempdir().unwrap();
-    let (root, profile) = (dir.path().join("project"), Profile::new(dir.path().join("data")));
-    let git = |folder: &Path, arguments: &[&str]| {
-        let identity =
-            ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"];
-        let mut command = std::process::Command::new("git");
-        let output = command.arg("-C").arg(folder).args(identity).args(arguments).output().unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        String::from_utf8_lossy(&output.stdout).into_owned()
-    };
-    std::fs::create_dir(&root).unwrap();
-    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
-    std::fs::write(root.join(".gitignore"), ".env\n").unwrap();
-    git(&root, &["add", "."]);
-    git(&root, &["commit", "--quiet", "--message", "first"]);
-    let tree = profile.worktrees().join("one");
-    crucible_git::add_worktree(&root, &tree, "work", None).await.unwrap();
+fn git(folder: &Path, arguments: &[&str]) -> String {
+    let identity =
+        ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"];
+    let mut command = std::process::Command::new("git");
+    let output = command.arg("-C").arg(folder).args(identity).args(arguments).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
 
-    let project = Project {
+fn repository(root: &Path) {
+    std::fs::create_dir(root).unwrap();
+    git(root, &["init", "--quiet", "--initial-branch", "main"]);
+    std::fs::write(root.join(".gitignore"), ".env\n").unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "--quiet", "--message", "first"]);
+}
+
+fn project(root: &Path) -> Project {
+    Project {
         id: ProjectId::new(),
         name: "p".into(),
         root: root.to_string_lossy().into_owned(),
@@ -209,8 +207,12 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
         keep_builds: false,
         actions: Vec::new(),
         setup: None,
-    };
-    let thread = Thread {
+    }
+}
+
+/// A thread with a worktree of its own.
+fn settled(project: &Project, tree: &Path, branch: &str) -> Thread {
+    Thread {
         id: ThreadId::new(),
         project: Some(project.id),
         title: "t".into(),
@@ -220,7 +222,7 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
         extras: Default::default(),
         mode: Mode::default(),
         workdir: tree.to_string_lossy().into_owned(),
-        branch: Some("work".into()),
+        branch: Some(branch.into()),
         base: None,
         origin: None,
         state: ThreadState::Settled,
@@ -245,7 +247,19 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
         generation: 0,
         created: 0,
         updated: 0,
-    };
+    }
+}
+
+#[tokio::test]
+async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, profile) = (dir.path().join("project"), Profile::new(dir.path().join("data")));
+    repository(&root);
+    let tree = profile.worktrees().join("one");
+    crucible_git::add_worktree(&root, &tree, "work", None).await.unwrap();
+
+    let project = project(&root);
+    let thread = settled(&project, &tree, "work");
     let place = TerminalPlace::Thread { thread: thread.id };
     let mut store = Store::in_memory().unwrap();
     let events = vec![Event::Project(project), Event::Thread(thread.clone())];
@@ -303,6 +317,52 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
     engine.run(CommandId::new(), Command::DeleteThread { thread: thread.id }).await.unwrap();
     assert!(soon(&|| kept().is_empty()).await);
     assert_eq!(git(&root, &["branch", "--list", "work"]).trim_matches(['+', ' ', '\n']), "work");
+    engine.shut_down().await;
+    stopped.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_worktree_goes_right_after_another_thread_was_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, profile) = (dir.path().join("project"), Profile::new(dir.path().join("data")));
+    repository(&root);
+    let project = project(&root);
+    let mut threads = Vec::new();
+    for name in ["one", "two", "three"] {
+        let tree = profile.worktrees().join(name);
+        crucible_git::add_worktree(&root, &tree, name, None).await.unwrap();
+        threads.push(settled(&project, &tree, name));
+    }
+    let [deleted, next, last] = threads.try_into().unwrap();
+    git(&root, &["update-ref", &format!("{PREFIX}{}/kept", deleted.id), "HEAD"]);
+    let mut store = Store::in_memory().unwrap();
+    let mut events = vec![Event::Project(project)];
+    events.extend([&deleted, &next, &last].map(|it| Event::Thread(it.clone())));
+    store.commit(1, None, &Decision { events, ..Decision::default() }).unwrap();
+    let providers: Providers = BTreeMap::from([("scripted".into(), Arc::new(Scripted) as Arc<dyn Provider>)]);
+    let attachments = Attachments::new(profile.attachments());
+    let (engine, stopped) =
+        start(opened(store), providers, &profile, attachments, Terminals::new(), None).unwrap();
+
+    engine.run(CommandId::new(), Command::DeleteThread { thread: deleted.id }).await.unwrap();
+    engine.remove_worktree(next.id, false).await.unwrap();
+    assert!(!Path::new(&next.workdir).exists());
+
+    // However long the other one takes, up to a limit.
+    let placing = engine.ask(|reply| Message::Owners { reply }).await.unwrap().placing;
+    let held = placing.lock_owned().await;
+    tokio::time::pause();
+    let refused = engine.remove_worktree(last.id, false).await.unwrap_err();
+    assert_eq!(refused.reason, Some(Reason::Placing));
+    tokio::time::resume();
+    let removed = async { engine.remove_worktree(last.id, false).await };
+    let freed = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(Path::new(&last.workdir).exists());
+        drop(held);
+    };
+    tokio::join!(removed, freed).0.unwrap();
+    assert!(!Path::new(&last.workdir).exists());
     engine.shut_down().await;
     stopped.await.unwrap();
 }

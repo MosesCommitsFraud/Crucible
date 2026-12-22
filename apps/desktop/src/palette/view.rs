@@ -1,0 +1,384 @@
+//! How the palette looks. Its measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
+
+use crucible_kit::{Button, Kind, Look, Size, keycaps};
+use crucible_proto::{Command, ThreadId};
+use crucible_theme::{font, icons, size};
+use rune::{
+    Color, Cursor, El, Icon, KeyEvent, ScrollSpec, Span, Transition, Tx, col, el, icon, rich, row, text,
+};
+use rune_kit::TextInput;
+use rune_kit::headless::Dialog;
+
+use super::items::{Below, Does, End, Item, Sign, Why};
+use super::{Palette, SEARCH, search};
+use crate::app::App;
+use crate::emblem::{self, emblem};
+use crate::others::Thing;
+use crate::overview;
+use crate::said;
+use crate::settings::tiny_balls;
+
+const WIDTH: f32 = 576.0;
+const HEIGHT: f32 = 420.0;
+const BESIDE: f32 = 16.0;
+/// What a line has beside its words: the edges, the picture and the room between.
+const AROUND: f32 = 58.0;
+const SIGN: f32 = 12.0;
+
+/// `room` is the size of the window, and `bar` how high its own buttons reach where it has any.
+pub fn palette(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Vec<El>) {
+    let Some(palette) = &app.palette else { return };
+    let (t, texts, glass) = (&look.theme.t, look.texts, &look.theme.glass);
+    let above_bar = if bar > 0.0 { bar + 8.0 } else { 0.0 };
+    let (above, below) = if room.0 >= 640.0 {
+        let above = (room.1 * 0.25).min(room.1 * 0.9 - HEIGHT).max(room.1 * 0.1);
+        (above.max(above_bar), room.1 * 0.1)
+    } else {
+        let around = (room.1 * 0.04).max(16.0);
+        (around.max(above_bar), around)
+    };
+    let wide = (room.0 - 2.0 * BESIDE).min(WIDTH);
+    let high = (room.1 - above - below).min(HEIGHT);
+    let edge = if look.theme.dark { Color::WHITE.alpha(0.08) } else { t.foreground.alpha(0.10) };
+    let surface = col()
+        .w(wide)
+        .max_h(high)
+        .radius(size::DIALOG_RADIUS)
+        .fill(t.background.alpha(glass.fill_alpha))
+        .backdrop_blur(glass.sigma)
+        .border(1.0, edge);
+    let surface = look.theme.kit.elevation.overlay.iter().fold(surface, |it, shade| it.box_shadow(*shade));
+    // Whatever is cut at the round corners has no shadow of its own.
+    let inside = col()
+        .key("inside")
+        .w_full()
+        .max_h(high)
+        .min_h(0.0)
+        .padding(1.0)
+        .clip_rounded(size::DIALOG_RADIUS)
+        .child(field(palette, look))
+        .child(lines(app, palette, wide, look))
+        .child(footer(palette, look));
+    Dialog::new("palette")
+        .open(true)
+        .content_key("palette")
+        .label(texts.palette)
+        .on_close(|app: &mut App| app.palette = None)
+        .scrim(el().fill(t.backdrop).backdrop_blur(4.0).transition(Transition::opacity()))
+        .layer_box(col().px(BESIDE).pt(above).pb(below).items_center())
+        .content(surface.transition(Transition::none()).child(inside))
+        .build(layer);
+}
+
+/// What is typed, after a picture or the way back.
+fn field(palette: &Palette, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let first = palette.way.is_empty();
+    let mut kit = look.theme.kit.clone();
+    kit.c.text_faint = t.muted_foreground;
+    let field = TextInput::new(&palette.search)
+        .plain()
+        .label(texts.palette)
+        .placeholder(if first { texts.palette_find } else { texts.palette_search })
+        .text_style(font::UI)
+        .width(None)
+        .on_edit(|app: &mut App| match &mut app.palette {
+            Some(palette) => &mut palette.search,
+            None => &mut app.list.search,
+        })
+        .on_change(|app: &mut App, _| app.palette_typed())
+        .on_key_preview(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| app.palette_key(key, texts, tx))
+        .build(&kit)
+        .key(SEARCH);
+    let sign = |glyph| icon(glyph, size::ICON).color(t.muted_foreground).opacity(0.8);
+    let lead = if first {
+        row().key("sign").ml(1.0).child(sign(&icons::SEARCH)).a11y_hidden()
+    } else {
+        let back = |app: &mut App, tx: &mut Tx| {
+            app.palette_back();
+            tx.focus(SEARCH, false);
+        };
+        row()
+            .key("back")
+            .mx(-4.0)
+            .size(24.0, 24.0)
+            .center()
+            .radius(size::SMALL_RADIUS)
+            .hover(t.accent)
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(texts.back)
+            .help(texts.back)
+            .child(sign(&icons::ARROW_LEFT))
+            .on_press(back)
+    };
+    row()
+        .key("search")
+        .w_full()
+        .h(48.0)
+        .pl(17.0)
+        .pr(9.0)
+        .center_y()
+        .child(lead)
+        .child(row().key("text").ml(-3.0).grow(1.0).min_w(0.0).child(field))
+}
+
+fn lines(app: &App, palette: &Palette, wide: f32, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let groups = search::groups(app, palette, texts);
+    let mut children = Vec::new();
+    let mut at = 0;
+    for (group, it) in groups.into_iter().enumerate() {
+        let above = if group > 0 { 6.0 } else { 0.0 };
+        let name = text(it.name).font(font::SMALL_MEDIUM).color(t.muted_foreground);
+        let name = row().w_full().px(8.0).py(6.0).child(name);
+        children.push(col().key(format!("name-{group}")).w_full().pt(above).child(name));
+        for item in it.items {
+            children.push(line(app, item, at, at == palette.line, wide, look));
+            at += 1;
+        }
+    }
+    if at == 0 {
+        let only_actions = palette.search.text.trim_start().starts_with('>');
+        let said = if only_actions { texts.palette_no_action } else { texts.palette_nothing };
+        let said = text(said).font(font::UI).color(t.muted_foreground);
+        children.push(row().key("nothing").w_full().px(8.0).py(32.0).justify_center().child(said));
+    }
+    let list = col()
+        .key("entries")
+        .w_full()
+        .min_h(0.0)
+        .shrink()
+        .padding(8.0)
+        .scroll(ScrollSpec::default())
+        .scroll_edge_fade(24.0)
+        .role("listbox")
+        .label(texts.palette)
+        .children(children);
+    // Another list, or another search in it, begins at its top.
+    let of = format!("{:?} {}", palette.view(), palette.search.text);
+    col().key(of).w_full().min_h(0.0).shrink().child(list)
+}
+
+fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let faint = t.muted_foreground.alpha(t.muted_foreground.a * 0.7);
+    let project = |id| app.state.projects.get(&id);
+    let sign = match item.sign {
+        Sign::Project(id) => project(id).map(|it| emblem(app, it, look, size::ICON)),
+        Sign::Glyph(it) => Some(icon(it, size::ICON).color(t.muted_foreground).a11y_hidden()),
+    };
+    let strong = item.strong.map(|(from, to)| vec![Span::new(from, to).bold()]);
+    let title = rich(item.title.clone(), strong.unwrap_or_default());
+    let title = title.key("title").font(font::UI).color(t.foreground).truncate().shrink();
+    let about = item.about.as_ref().map(|it| {
+        let said = text(it.clone()).key("about").font(font::SMALL).color(faint).truncate().shrink();
+        said.max_w((wide - AROUND) * 0.45)
+    });
+    let first = row().key("first").w_full().min_w(0.0).gap(6.0).center_y().child(title).children(about);
+    let second = item.below.as_ref().map(|it| below(app, it, faint, look));
+    let high = second.is_some();
+    let words = col().key("words").grow(1.0).min_w(0.0).child(first).children(second);
+    let end = end(app, &item.end, pointed, faint, look);
+    let keys = item.shortcut.and_then(|it| app.shortcuts.keycaps(it, texts));
+    let opens = matches!(item.does, Does::Open(_)).then(|| icon(&icons::CHEVRON_RIGHT, size::ICON).color(faint).mr(-2.0).a11y_hidden());
+    let (label, does) = (item.title.clone(), item.does.clone());
+    let line = row()
+        .key(item.key.clone())
+        .w_full()
+        .min_h(32.0)
+        .px(8.0)
+        .py(6.0)
+        .gap(8.0)
+        .radius(size::CONTROL_RADIUS)
+        .role("option")
+        .label(label)
+        .a11y_selected(pointed)
+        .child(col().key("sign").size(size::ICON, 20.0).justify_center().self_start().children(sign))
+        .child(words)
+        .children(end)
+        .children(opens.or_else(|| keys.map(|it| keycaps(look, &it).key("keys"))))
+        .on_hover_change(move |app: &mut App, inside, _| {
+            if inside {
+                app.point_in_palette(at);
+            }
+        });
+    let line = if high { line.min_h(48.0).center_y() } else { line.center_y() };
+    let line = if pointed { line.fill(t.foreground.alpha(0.08)) } else { line };
+    if item.off {
+        return line.opacity(0.64).disabled(true);
+    }
+    line.cursor(Cursor::Pointer).on_press(move |app: &mut App, tx: &mut Tx| {
+        app.follow(does.clone(), texts, tx);
+    })
+}
+
+fn end(app: &App, end: &End, pointed: bool, faint: Color, look: &Look) -> Option<El> {
+    let texts = look.texts;
+    let small = |it: &str| text(it.to_owned()).font(font::SMALL).color(faint);
+    Some(match end {
+        End::Nothing => return None,
+        End::When(it) => small(it).key("time"),
+        End::Current => small(texts.current).key("current"),
+        End::Theme(choice, on) => row()
+            .key("theme")
+            .gap(8.0)
+            .center_y()
+            .children(on.then(|| small(texts.current).key("current")))
+            .child(tiny_balls(app, *choice, look)),
+        End::Pin(project, pinned) => {
+            if !pinned && !pointed {
+                return None;
+            }
+            let (id, on) = (*project, !pinned);
+            let name = app.state.projects.get(project).map_or("", |it| it.name.as_str());
+            let said = if on { texts.pin_it } else { texts.unpin_it }.replace("{}", name);
+            let glyph = if on { &icons::PIN } else { &icons::PIN_OFF };
+            Button::sign(glyph, &said)
+                .kind(Kind::GhostMuted)
+                .size(Size::Xs)
+                .help(&said)
+                .build(look, move |app: &mut App| {
+                    app.run(Command::PinProject { project: id, pinned: on });
+                })
+                .key("pin")
+        }
+    })
+}
+
+/// What a second line is made of, with dots between.
+struct Parts<'a> {
+    look: &'a Look,
+    faint: Color,
+    parts: Vec<El>,
+}
+
+impl Parts<'_> {
+    fn add(&mut self, part: El) {
+        if !self.parts.is_empty() {
+            let t = &self.look.theme.t;
+            let dot = text("·").font(font::SMALL).color(t.muted_foreground.alpha(t.muted_foreground.a * 0.5));
+            self.parts.push(dot.key(format!("dot-{}", self.parts.len())).a11y_hidden());
+        }
+        self.parts.push(part);
+    }
+
+    fn words(&self, key: &str, said: &str) -> El {
+        text(said.to_owned()).key(key.to_owned()).font(font::SMALL).color(self.faint).truncate().shrink()
+    }
+
+    fn sign(&self, glyph: &'static Icon) -> El {
+        icon(glyph, SIGN).color(self.faint).a11y_hidden()
+    }
+
+    fn row(self) -> El {
+        row().key("below").w_full().h(16.0).min_w(0.0).gap(4.0).center_y().children(self.parts)
+    }
+}
+
+fn below(app: &App, below: &Below, faint: Color, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let mut parts = Parts { look, faint, parts: Vec::new() };
+    match below {
+        Below::Place(id, current) => {
+            let Some(project) = app.state.projects.get(id) else { return parts.row() };
+            if *current {
+                parts.add(parts.words("current", texts.current));
+            }
+            let machine = app.machine_of(Thing::Project(*id));
+            parts.add(parts.words("machine", machine.unwrap_or(texts.on_this_machine)));
+            parts.add(parts.words("path", &project.root));
+            parts.row()
+        }
+        Below::Thread(id, why) => match why {
+            Some(Why { of, text: said }) => found(app, &format!("{of}:"), faint, said, look),
+            None => about(app, *id, parts),
+        },
+        Below::Said(said, own) => {
+            let (who, ink) =
+                if *own { (texts.you_wrote, t.info_foreground) } else { (texts.agent_wrote, t.success_foreground) };
+            found(app, who, ink, said, look)
+        }
+    }
+}
+
+/// The project of a thread, its computer, its branch, its agent and whether it is open.
+fn about(app: &App, id: ThreadId, mut parts: Parts) -> El {
+    let (look, texts) = (parts.look, parts.look.texts);
+    let Some(thread) = app.state.threads.get(&id) else { return parts.row() };
+    if let Some(project) = overview::project(app, thread) {
+        let name = parts.words("project", &project.name);
+        let sign = emblem(app, project, look, SIGN);
+        parts.add(row().key("in").min_w(0.0).shrink().gap(4.0).center_y().child(sign).child(name));
+    }
+    let machine = app.machine_of(Thing::Thread(id)).unwrap_or(texts.on_this_machine);
+    parts.add(parts.words("machine", machine));
+    if let Some(branch) = &thread.branch {
+        let sign = parts.sign(&icons::FOLDER_GIT_2);
+        let name = parts.words("name", branch);
+        parts.add(row().key("branch").min_w(0.0).shrink().gap(4.0).center_y().child(sign).child(name));
+    }
+    if let Some(account) = app.account_of(thread) {
+        let ink = look.theme.t.muted_foreground;
+        parts.add(emblem::agent_in(&account.provider, ink, SIGN).opacity(0.7).label(account.name.clone()));
+    }
+    if app.open == Some(id) {
+        parts.add(parts.words("open", texts.current_thread));
+    }
+    parts.row()
+}
+
+/// Where the words are, with who said it or what it is before it.
+fn found(app: &App, who: &str, ink: Color, said: &str, look: &Look) -> El {
+    let t = &look.theme.t;
+    let words = app.palette.as_ref().map_or("", |it| it.search.text.trim());
+    let marks = said::marks(words, said).into_iter();
+    let spans: Vec<_> = marks.map(|it| Span::new(it.start, it.end).bold().color(t.foreground)).collect();
+    let said = rich(said.to_owned(), spans)
+        .key("said")
+        .font(font::SMALL)
+        .color(t.muted_foreground.alpha(t.muted_foreground.a * 0.85))
+        .truncate()
+        .shrink();
+    let who = text(who.to_owned()).key("who").font(font::SMALL).color(ink);
+    row().key("below").w_full().h(16.0).min_w(0.0).gap(3.5).center_y().child(who).child(said)
+}
+
+/// What the keys do.
+fn footer(palette: &Palette, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let cap = || row().h(20.0).min_w(20.0).px(4.0).center().radius(size::SMALL_RADIUS).fill(t.foreground.alpha(0.08));
+    let arrow = |key: &str, glyph| cap().key(key.to_owned()).child(icon(glyph, SIGN).color(t.foreground));
+    let named = |name: &str| {
+        cap().key("cap").child(text(name.to_owned()).font(font::SMALL_MEDIUM).color(t.foreground))
+    };
+    let does = |key: &str, caps: Vec<El>, does: &str| {
+        let words = text(does.to_owned()).key("does").font(font::UI_MEDIUM).color(t.muted_foreground);
+        row().key(key.to_owned()).gap(4.0).center_y().children(caps).child(words)
+    };
+    let arrows = vec![arrow("up", &icons::ARROW_UP), arrow("down", &icons::ARROW_DOWN)];
+    let back = (!palette.way.is_empty()).then(|| does("back", vec![named(texts.key_backspace)], texts.back));
+    let looks = (palette.asked && palette.words().is_some()).then(|| {
+        text(texts.searching_messages).key("searching").font(font::SMALL_MEDIUM).color(t.muted_foreground)
+    });
+    row()
+        .key("footer")
+        .w_full()
+        .h(41.0)
+        .px(16.0)
+        .center_y()
+        .justify_between()
+        .fill(t.foreground.alpha(0.025))
+        .border_sides([1.0, 0.0, 0.0, 0.0], t.foreground.alpha(0.07))
+        .child(
+            row()
+                .key("keys")
+                .gap(12.0)
+                .center_y()
+                .child(does("move", arrows, texts.navigate))
+                .child(does("take", vec![named(texts.key_enter)], texts.select))
+                .children(back)
+                .child(does("close", vec![named("Esc")], texts.close)),
+        )
+        .children(looks)
+}

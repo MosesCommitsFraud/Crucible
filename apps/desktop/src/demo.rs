@@ -466,6 +466,7 @@ const OWN: &[Scene] = &[
             thread: threads[thread],
             item: ItemId::new(),
             text: text.into(),
+            own: false,
         };
         let lines = vec![
             line(0, "…im nächsten Log geleert."),
@@ -580,10 +581,7 @@ const OWN: &[Scene] = &[
     ("palette-pulls", |app| {
         overview(app);
         some_pulls(app, None);
-        app.toggle_palette(&mut Tx::default());
-        if let Some(palette) = &mut app.palette {
-            palette.tab = crate::palette::Tab::Pulls;
-        }
+        looking_for(app, "pull");
     }),
     ("finding", |app| {
         conversation(app, TurnState::Finished);
@@ -596,10 +594,7 @@ const OWN: &[Scene] = &[
     }),
     ("palette-actions", |app| {
         conversation(app, TurnState::Finished);
-        app.toggle_palette(&mut Tx::default());
-        if let Some(palette) = &mut app.palette {
-            palette.tab = crate::palette::Tab::Actions;
-        }
+        looking_for(app, ">");
     }),
     ("next-step", |app| {
         conversation(app, TurnState::Finished);
@@ -2955,6 +2950,14 @@ fn more_accounts(app: &mut App) {
 }
 
 /// A thread that nothing has happened to yet.
+/// The palette with these words in it.
+fn looking_for(app: &mut App, words: &str) {
+    app.toggle_palette(&mut Tx::default());
+    if let Some(palette) = &mut app.palette {
+        palette.search = TextEdit::new(words);
+    }
+}
+
 fn thread(project: ProjectId, title: &str) -> Thread {
     Thread {
         id: ThreadId::new(),

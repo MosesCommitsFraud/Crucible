@@ -294,6 +294,8 @@ pub struct Hit {
     pub thread: ThreadId,
     pub item: ItemId,
     pub text: String,
+    /// Whether the user wrote it.
+    pub own: bool,
 }
 
 /// The latest `most` messages and answers with all of the words, however they are capitalized, and whether
@@ -314,7 +316,7 @@ pub fn search(
     }
     let db = reading(path)?;
     let mut query = db.prepare(
-        "SELECT thread, id, data ->> 'text' FROM items
+        "SELECT thread, id, data ->> 'text', data ->> 'kind' = 'user' FROM items
          WHERE data ->> 'kind' IN ('user', 'text') ORDER BY position DESC",
     )?;
     let mut rows = query.query([])?;
@@ -340,7 +342,7 @@ pub fn search(
             return Ok((hits, true));
         }
         let id: String = row.get(1)?;
-        hits.push(Hit { thread: parsed(&thread)?, item: parsed(&id)?, text });
+        hits.push(Hit { thread: parsed(&thread)?, item: parsed(&id)?, text, own: row.get(3)? });
     }
     Ok((hits, cut))
 }

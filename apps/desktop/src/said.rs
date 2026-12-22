@@ -27,6 +27,8 @@ pub enum Seeker {
     List(Only),
     /// The page of the settled threads.
     Settled,
+    /// The palette.
+    Palette,
 }
 
 impl App {
@@ -55,6 +57,7 @@ impl App {
         let only = match seeker {
             Seeker::List(only) => only,
             Seeker::Settled => return self.settled_found(words, said),
+            Seeker::Palette => return self.palette_found(words, said),
         };
         self.list.hits = Hits { asked: false, found: Some((words, only, said)) };
         // The user may have typed on.
@@ -66,6 +69,7 @@ impl App {
         self.list.hits = Hits::default();
         self.search_said();
         self.settled_lost();
+        self.palette_lost();
     }
 
     /// Opens the thread where this was said. The conversation may have to be loaded first.

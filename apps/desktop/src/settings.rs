@@ -39,12 +39,13 @@ mod writing;
 
 pub use laters::Laters;
 pub use lines::{List, Pick, card, group, headed, led, line, panel, pick, setting};
-pub use looks::{Folds, small_balls};
+pub use looks::{Folds, small_balls, tiny_balls};
 pub use pages::Page;
 pub use picture::{Picturing, dialog as picture_dialog};
 pub use providers::dialogs as provider_dialogs;
 #[cfg(test)]
 pub use search::leads;
+pub use search::{Place, places};
 pub use window::window;
 pub use writing::{branches, commits};
 

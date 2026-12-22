@@ -17,7 +17,7 @@ mod typography;
 mod variants;
 
 pub use fold::Folds;
-pub use preview::small_balls;
+pub use preview::{small_balls, tiny_balls};
 
 pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
     vec![

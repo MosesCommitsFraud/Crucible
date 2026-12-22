@@ -14,6 +14,8 @@ pub use page::{Binding, page};
 pub use rules::Shortcuts;
 
 use crate::app::App;
+use crate::palette::View;
+use crate::picker::Wish;
 use crate::settings::Page;
 use crate::tabs::Tab;
 use crate::terminals::Spot;
@@ -135,6 +137,7 @@ shortcuts! {
     Info "threadPanel.toggle" Threads key_info [("mod+shift+b", NO_SHELL)];
     Find "chat.find" Threads key_find [("mod+f", "!terminalFocus && !previewFocus")];
     NewThread "chat.new" Threads key_new [("mod+n", NO_SHELL), ("mod+shift+o", NO_SHELL)];
+    NewHere "chat.newLocal" Threads key_new_here [("mod+shift+n", NO_SHELL)];
     NewFree "chat.newWithoutProject" Threads key_new_free [("mod+alt+n", NO_SHELL)];
     NextMessage "message.next" Threads key_next_message [("alt+down", NO_SHELL)];
     PreviousMessage "message.previous" Threads key_previous_message [("alt+up", NO_SHELL)];
@@ -143,6 +146,8 @@ shortcuts! {
     NextThread "thread.next" Threads key_next_thread [("mod+shift+]", "")];
     Pin "thread.pin" Threads key_pin [("mod+shift+p", NO_SHELL)];
     PreviousThread "thread.previous" Threads key_previous_thread [("mod+shift+[", "")];
+    Retitle "thread.regenerateTitle" Threads key_retitle [];
+    CopyThread "thread.copyReference" Threads key_copy_thread [("mod+shift+c", NO_SHELL)];
     Settle "thread.settle" Threads key_settle [("mod+shift+s", NO_SHELL)];
     Stop "thread.stop" Threads key_stop [];
     Effort "composer.effort" Composer key_effort [("mod+shift+e", NO_SHELL)];
@@ -165,6 +170,8 @@ shortcuts! {
     Save "file.save" Preview key_save [("mod+s", "filesOpen && !terminalFocus && !composerFocus")];
     Browser "preview.toggle" Preview key_browser [("mod+shift+j", "")];
     Brightness "appearance.cycle" Appearance key_brightness [("mod+alt+shift+a", NO_SHELL)];
+    Theme "theme.select" Appearance key_theme [("mod+alt+a", NO_SHELL)];
+    ThemeEditor "themeEditor.toggle" Appearance key_theme_editor [("mod+alt+shift+t", "")];
     // Without Shift too, where the plus needs it.
     Larger "zoom.in" Appearance key_larger [("mod+plus", "!previewFocus"), ("mod+=", "!previewFocus")];
     Smaller "zoom.out" Appearance key_smaller [("mod+minus", "!previewFocus")];
@@ -240,6 +247,8 @@ impl Shortcut {
                 app.shown_terminal().is_some()
             }
             Self::Settle => app.can_settle(),
+            Self::CopyThread => app.open.is_some() && !app.chat.items().is_empty(),
+            Self::Retitle => app.open.is_some() && app.writer(Wish::Writer).is_some(),
             Self::Stop => app.chat.working(),
             Self::Find => app.looks_beside() || app.looks_at_chat() || app.board == Some(Board::Pulls),
             Self::Save => app.beside() && app.panel.shown == Tab::Files,
@@ -254,15 +263,20 @@ impl Shortcut {
     fn run(self, app: &mut App, tx: &mut Tx) {
         match self {
             Self::Palette => app.toggle_palette(tx),
-            Self::NewThread => {
+            Self::NewThread => app.ask_where(tx),
+            Self::NewHere => {
                 app.new_thread(None);
                 app.write(tx);
             }
-            Self::NewFree => {
-                app.new_thread(None);
-                app.choose_project(None);
-                app.write(tx);
+            Self::NewFree => app.new_free_thread(tx),
+            Self::CopyThread => app.copy_thread(app.spoken(), tx),
+            Self::Retitle => {
+                if let Some(thread) = app.open {
+                    app.write_title(thread);
+                }
             }
+            Self::Theme => app.open_palette(Some(View::Themes), tx),
+            Self::ThemeEditor => app.toggle_theme_editor(),
             Self::Settle => app.settle_open(),
             Self::Pin => {
                 if let Some(thread) = app.open {
@@ -401,6 +415,11 @@ impl App {
         let Some(found) = self.shortcuts.all().rev().find(fits).map(|it| it.of) else { return false };
         found.run(self, tx);
         true
+    }
+
+    /// Whether these keys are those of a shortcut, wherever the keyboard is.
+    pub fn means(&self, key: &KeyEvent, of: Shortcut, tx: &Tx) -> bool {
+        self.shortcuts.all().any(|it| it.of == of && it.keys.matches_tx(key, tx))
     }
 
     /// Before a terminal gets its keys, those that are meant for the window while one has the keyboard.

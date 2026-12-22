@@ -8,6 +8,7 @@ use super::{MINUTE, NOW, Scene, overview, picture, plain};
 use crate::app::{App, Setup};
 use crate::choice::Of;
 use crate::link::{News, PullsAsked, PullsFound};
+use crate::palette::View;
 use crate::settings::Page;
 use crate::sidebar::Submenu;
 use crate::stash::Stashed;
@@ -61,6 +62,18 @@ pub const SCENES: &[Scene] = &[
     ("harbor-palette", |app| {
         show(app, "Sync offline edits on reconnect");
         app.toggle_palette(&mut Tx::default());
+    }),
+    ("harbor-palette-search", |app| {
+        show(app, "Sync offline edits on reconnect");
+        super::looking_for(app, "sync");
+    }),
+    ("harbor-palette-projects", |app| {
+        seed(app);
+        app.open_palette(Some(View::Where), &mut Tx::default());
+    }),
+    ("harbor-palette-themes", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.open_palette(Some(View::Themes), &mut Tx::default());
     }),
     ("harbor-diff", |app| diff(app, false)),
     ("harbor-diff-open", |app| diff(app, true)),

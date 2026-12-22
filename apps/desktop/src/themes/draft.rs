@@ -227,6 +227,16 @@ impl App {
         self.begin_theme(self.theme_of(dark), String::new(), dark);
     }
 
+    /// Changes the theme in use, or begins a new one where that is not the user's own.
+    pub fn toggle_theme_editor(&mut self) {
+        let dark = self.dark.get();
+        match self.theme_of(dark) {
+            _ if self.themes.draft.is_some() => self.close_draft(),
+            Choice::Own(id) => self.edit_theme(id, dark),
+            Choice::Named(_) => self.new_theme(dark),
+        }
+    }
+
     pub fn copy_theme(&mut self, choice: Choice, dark: bool, texts: &Texts) {
         let name = texts.copy_of.replace("{}", &self.themes.name(choice, texts));
         self.begin_theme(choice, name, dark);

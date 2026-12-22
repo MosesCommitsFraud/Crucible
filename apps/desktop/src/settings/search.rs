@@ -11,14 +11,14 @@ use crate::{overview, shortcuts};
 pub(super) const SEARCH: &str = "settings-search";
 
 /// Something that can be set, with the page it is on and the key of its line there, if it has one.
-pub(super) struct Place {
+pub struct Place {
     pub page: Page,
     pub name: String,
     pub line: Option<String>,
 }
 
 /// Everything the search knows.
-fn places(app: &App, texts: &Texts) -> Vec<Place> {
+pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
     let fixed = [
         (Page::General, "wanted/rows/notices", texts.thread_notices),
         (Page::General, "wanted/rows/notices-inside", texts.notices_inside),
@@ -179,7 +179,7 @@ pub(super) fn found(app: &App, texts: &Texts) -> Vec<Place> {
 }
 
 impl App {
-    pub(super) fn go_to_setting(&mut self, page: Page, line: Option<String>, tx: &mut Tx) {
+    pub fn go_to_setting(&mut self, page: Page, line: Option<String>, tx: &mut Tx) {
         self.stop_searching_settings();
         if page == Page::Projects || page == Page::Storage {
             self.show_scope(None);

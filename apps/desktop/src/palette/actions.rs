@@ -1,0 +1,243 @@
+//! Everything the window can do right now.
+
+use crucible_kit::Texts;
+use crucible_theme::icons;
+
+use super::View;
+use super::items::Item;
+use super::{places, thread};
+use crate::app::App;
+use crate::making::Kind;
+use crate::overview::{Grouping, Only};
+use crate::picker::efforts_of;
+use crate::project::Listed;
+use crate::settings::Page;
+use crate::shortcuts::Shortcut;
+use crate::sidebar::pick_project;
+use crate::usage::{Cause, Topic};
+
+/// In the order of the reference, and after that what only Crucible has.
+pub fn actions(app: &App, texts: &Texts) -> Vec<Item> {
+    let mut items = starting(app, texts);
+    if let Some(open) = app.thread() {
+        items.extend(thread::talk(app, open, texts));
+        items.extend(thread::items(app, open, texts));
+        let find = Item::act("find-contents", &icons::TEXT_SEARCH, texts.find_in_project, |app, _, tx| {
+            app.find_contents(tx);
+        });
+        items.push(find.keys(Shortcut::FindContents).also(&[texts.find_contents]));
+    }
+    items.extend(adding(texts));
+    items.extend(looks(texts));
+    items.extend(pages(app, texts));
+    items.extend(places::settings_of_project(app, texts));
+    items.extend(answering(app, texts));
+    items.extend(lists(app, texts));
+    items.extend(panels(app, texts));
+    items.extend(going(app, texts));
+    items.extend(own(app));
+    items
+}
+
+fn starting(app: &App, texts: &Texts) -> Vec<Item> {
+    let here = app.project().and_then(|it| app.state.projects.get(&it));
+    let new = match here {
+        Some(project) => {
+            let id = project.id;
+            let new = Item::act("new", &icons::SQUARE_PEN, "", move |app, _, tx| {
+                app.new_thread(Some(id));
+                app.write(tx);
+            });
+            new.naming(texts.new_thread_in, &project.name).also(&[texts.new_thread])
+        }
+        None => Item::act("new", &icons::SQUARE_PEN, texts.new_thread, |app, _, tx| {
+            app.new_thread(None);
+            app.write(tx);
+        }),
+    };
+    let free = Item::act("new-free", &icons::SQUARE_PEN, texts.new_thread_free, |app, _, tx| {
+        app.new_free_thread(tx);
+    });
+    let which = Item::opens("new-in", &icons::SQUARE_PEN, texts.new_thread_where, View::Where);
+    let which = (!app.state.projects.is_empty()).then_some(which);
+    [new.keys(Shortcut::NewHere)].into_iter().chain(which).chain([free.keys(Shortcut::NewFree)]).collect()
+}
+
+fn adding(texts: &Texts) -> [Item; 3] {
+    [
+        Item::act("create-project", &icons::FOLDER_GIT_2, texts.create_project, |app, _, tx| {
+            app.make_project(Kind::Empty, tx);
+        }),
+        Item::act("add-project", &icons::FOLDER_PLUS, texts.add_project, |_, _, tx| pick_project(tx)),
+        Item::act("clone-project", &icons::LINK, texts.clone_project, |app, _, tx| {
+            app.make_project(Kind::Clone, tx);
+        }),
+    ]
+}
+
+fn looks(texts: &Texts) -> [Item; 3] {
+    [
+        Item::opens("themes", &icons::PALETTE, texts.change_theme, View::Themes)
+            .keys(Shortcut::Theme)
+            .also(&[texts.themes, texts.appearance]),
+        Item::opens("brightness", &icons::MONITOR, texts.change_brightness, View::Brightness)
+            .keys(Shortcut::Brightness)
+            .also(&[texts.light, texts.dark, texts.like_system]),
+        Item::act("theme-editor", &icons::PALETTE, texts.toggle_theme_editor, |app, _, _| {
+            app.toggle_theme_editor();
+        })
+        .keys(Shortcut::ThemeEditor),
+    ]
+}
+
+fn pages(app: &App, texts: &Texts) -> Vec<Item> {
+    let page = |key: &str, glyph, name, page| Item::act(key, glyph, name, move |app, _, _| app.show_page(page));
+    let mut items = vec![Item::act("pulls", &icons::GIT_PULL_REQUEST, texts.open_pulls, |app, _, tx| {
+        app.go_to_pulls(tx);
+    })];
+    if app.in_front().is_some() {
+        items.push(list("issues", &icons::CIRCLE_DOT, texts.open_issues, Listed::Issues));
+        items.push(Item::act("new-issue", &icons::CIRCLE_DOT, texts.issue_new, |app, _, _| {
+            app.show_issues();
+            app.write_issue();
+        }));
+    }
+    items.push(Item::act("settled", &icons::HISTORY, texts.open_settled, |app, _, _| app.show_settled()));
+    if app.in_front().is_some() {
+        items.push(list("runs", &icons::WORKFLOW, texts.open_runs, Listed::Runs));
+    }
+    items.push(page("usage", &icons::GAUGE, texts.open_usage, Page::Usage).keys(Shortcut::Usage));
+    let settings =
+        Item::act("settings", &icons::SETTINGS, texts.open_settings, |app, _, _| app.toggle_settings());
+    items.push(settings.keys(Shortcut::Settings));
+    items
+}
+
+/// What answers next.
+fn answering(app: &App, texts: &Texts) -> Vec<Item> {
+    let mut items = Vec::new();
+    if app.account().is_some_and(|it| !it.models.is_empty()) {
+        let model = Item::act("model", &icons::BOT, texts.change_model, |app, _, tx| app.pick(tx));
+        items.push(model.keys(Shortcut::Model));
+    }
+    if !efforts_of(app).is_empty() {
+        let effort = Item::act("effort", &icons::BRAIN, texts.change_effort, |app, _, tx| app.pick_effort(tx));
+        items.push(effort.keys(Shortcut::Effort));
+    }
+    items
+}
+
+fn list(key: &str, glyph: &'static rune::Icon, name: &str, listed: Listed) -> Item {
+    Item::act(key, glyph, name, move |app, _, _| {
+        app.new_thread(app.in_front());
+        app.list_on_page(listed);
+    })
+}
+
+/// What else there is of the project, and what waits elsewhere.
+fn lists(app: &App, texts: &Texts) -> Vec<Item> {
+    let mut items = Vec::new();
+    if app.in_front().is_some() {
+        items.extend([
+            list("history", &icons::GIT_COMMIT_HORIZONTAL, texts.history, Listed::History),
+            list("names", &icons::TAG, texts.names, Listed::Names),
+            list("releases", &icons::PACKAGE, texts.releases, Listed::Releases),
+            list("scripts", &icons::PLAY, texts.project_actions, Listed::Actions),
+        ]);
+    }
+    if app.can_sync() {
+        // Nobody else may have the branch yet.
+        let alone = app.sync.tracking.as_ref().is_some_and(|it| it.upstream.is_none());
+        let name = if alone { texts.sync_publish } else { texts.sync };
+        items.push(Item::act("sync", &icons::REFRESH_CW, name, |app, _, _| app.sync_project()));
+    }
+    let by = |key: &str, name, cause: Cause| {
+        Item::act(key, &icons::CHART_NO_AXES_COLUMN, name, move |app, _, _| {
+            app.spending.cause = cause;
+            if app.spending.shown.topic == Topic::Limits {
+                app.show_usage(Topic::Cost);
+            }
+            app.show_page(Page::Usage);
+        })
+    };
+    items.extend([
+        Item::act("inbox", &icons::INBOX, texts.inbox, |app, _, _| app.toggle_inbox()),
+        by("usage-by-effort", texts.usage_by_effort, Cause::Effort),
+        by("usage-by-project", texts.usage_by_project, Cause::Project),
+        by("usage-by-thread", texts.usage_by_thread, Cause::Thread),
+        Item::act("environments", &icons::SERVER, texts.environments, |app, _, _| {
+            app.show_page(Page::Environments);
+        }),
+    ]);
+    items
+}
+
+fn panels(app: &App, texts: &Texts) -> Vec<Item> {
+    let mut items = vec![
+        Item::act("sidebar", &icons::PANEL_LEFT, texts.toggle_sidebar, |app, _, _| app.sidebar = !app.sidebar)
+            .keys(Shortcut::Sidebar),
+    ];
+    if app.open.is_some() {
+        items.extend([
+            Item::act("changes", &icons::PANEL_RIGHT, texts.toggle_changes, |app, _, _| app.toggle_changes())
+                .keys(Shortcut::Changes),
+            Item::act("files", &icons::FOLDER, texts.toggle_files, |app, _, _| app.toggle_files())
+                .keys(Shortcut::Files),
+            Item::act("terminal", &icons::SQUARE_TERMINAL, texts.toggle_terminal, |app, _, tx| {
+                app.toggle_terminal(tx);
+            })
+            .keys(Shortcut::Terminal),
+        ]);
+    }
+    items
+}
+
+/// Where one was, and what the list shows.
+fn going(app: &App, texts: &Texts) -> Vec<Item> {
+    let mut items = Vec::new();
+    if app.can_go_to_last() {
+        items.push(Item::act("back", &icons::ARROW_LEFT, texts.go_back, |app, _, _| app.go_to_last()));
+    }
+    if app.can_go_to_next() {
+        items.push(Item::act("forward", &icons::ARROW_RIGHT, texts.go_forward, |app, _, _| app.go_to_next()));
+    }
+    if app.project().is_some_and(|it| !app.read_of(it).is_empty()) {
+        items.push(Item::act("settle-read", &icons::CHECK_CHECK, texts.settle_read, |app, _, _| {
+            if let Some(project) = app.project() {
+                app.settle_all(app.read_of(project));
+            }
+        }));
+    }
+    let (name, other) = match app.list.grouping {
+        Grouping::Project => (texts.ungroup, Grouping::Flat),
+        Grouping::Flat => (texts.group_by_project, Grouping::Project),
+    };
+    items.push(Item::act("group", &icons::LIST_FILTER, name, move |app, _, _| {
+        (app.sidebar, app.list.grouping) = (true, other);
+    }));
+    let only = &app.list.only.account;
+    if only.is_some() {
+        items.push(Item::act("all-agents", &icons::BOT, texts.all_agents, |app, _, _| {
+            app.limit(Only { account: None, ..app.list.only.clone() });
+        }));
+    }
+    let others = app.accounts.iter().filter(|it| app.accounts.len() > 1 && only.as_ref() != Some(&it.id));
+    items.extend(others.map(|it| {
+        let (id, name) = (it.id.clone(), texts.only_agent.replace("{}", &it.name));
+        Item::act(format!("only-{id}"), &icons::BOT, name, move |app, _, _| {
+            app.sidebar = true;
+            app.limit(Only { account: Some(id.clone()), ..app.list.only.clone() });
+        })
+    }));
+    items
+}
+
+/// The scripts of the project.
+fn own(app: &App) -> impl Iterator<Item = Item> {
+    app.actions().iter().enumerate().map(|(at, it)| {
+        let run = Item::act(format!("script-{at}"), &icons::TERMINAL, &*it.name, move |app, _, tx| {
+            app.run_action(at, tx);
+        });
+        run.about(&*it.command)
+    })
+}

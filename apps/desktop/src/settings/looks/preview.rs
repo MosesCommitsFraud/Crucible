@@ -69,6 +69,13 @@ pub fn small_balls(app: &App, choice: Choice, look: &Look) -> El {
     row().min_h(48.0).gap(4.0).center().children(boxes)
 }
 
+/// The same for the end of a line.
+pub fn tiny_balls(app: &App, choice: Choice, look: &Look) -> El {
+    let balls = [false, true].into_iter().filter_map(|dark| Some((dark, sample(app, choice, dark)?)));
+    let boxes = balls.map(|(dark, it)| shrunk(look, it, dark, 12.0, 12.0 / (BALL - 4.0)));
+    row().gap(4.0).center_y().a11y_hidden().children(boxes)
+}
+
 /// A ball at a part of its size, in the middle of a square with sides of `side`.
 pub fn shrunk(look: &Look, it: Sample, dark: bool, side: f32, share: f32) -> El {
     let from = (side - BALL) / 2.0;

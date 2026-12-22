@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use crucible_agent::elicit::{self, Elicited};
 use crucible_agent::process::Step;
@@ -12,6 +13,7 @@ use crucible_proto::{
 };
 use serde_json::{Map, Value, json};
 
+use crate::aside::Aside;
 use crate::todos::Todos;
 use crate::{limits, models, protocol, tools};
 
@@ -69,6 +71,10 @@ pub struct Translator {
     pub background: bool,
     /// Steering messages Claude has not taken yet. It goes on with them after the result.
     steers: HashSet<String>,
+    /// The calls such a message may wait for.
+    pub aside: Aside,
+    /// The message that is being streamed.
+    message: String,
     /// The last message of this turn, by the name Claude Code goes on from it with.
     said: Option<String>,
     usage: Usage,
@@ -118,6 +124,11 @@ impl Translator {
         protocol::user(uuid, message, true)
     }
 
+    /// Whether a message of the user waits until Claude is done with a call, which nobody has to let through first.
+    pub fn waits_for_call(&self) -> bool {
+        !self.steers.is_empty() && self.asks.is_empty()
+    }
+
     pub fn interrupt(&mut self, id: &str) -> String {
         self.interrupted = true;
         self.steers.clear();
@@ -127,6 +138,7 @@ impl Translator {
     /// The line that answers a request, unless it was withdrawn.
     pub fn answer(&mut self, native: &str, answer: &Answer) -> Option<String> {
         let ask = self.asks.remove(native);
+        self.aside.starts(Instant::now());
         if let Some(asked) = ask.as_ref().and_then(|it| it.elicited.as_ref()) {
             // A stop is not a no.
             let reply = if self.interrupted { elicit::unseen() } else { asked.reply(answer) };
@@ -195,6 +207,7 @@ impl Translator {
                 let setup = setup(&line["response"]["response"], &self.workdir);
                 step.events.extend((!setup.is_empty()).then_some(ProviderEvent::Setup(setup)));
             }
+            "control_response" => self.aside.hears(&line["response"]),
             _ => {}
         }
         step
@@ -266,7 +279,8 @@ impl Translator {
                 }
                 self.blocks.clear();
                 let message = &event["message"];
-                self.streamed.insert(text(&message["id"]).to_owned());
+                text(&message["id"]).clone_into(&mut self.message);
+                self.streamed.insert(self.message.clone());
                 let read = |key: &str| message["usage"][key].as_u64().unwrap_or(0);
                 self.context = read("input_tokens")
                     + read("cache_read_input_tokens")
@@ -351,6 +365,7 @@ impl Translator {
                     if self.calls.contains_key(call) {
                         self.describe(call, &block["input"], step);
                     } else if !streamed {
+                        text(&message["id"]).clone_into(&mut self.message);
                         self.call(call, text(&block["name"]), &block["input"], parent, step);
                     }
                 }
@@ -378,6 +393,10 @@ impl Translator {
         };
         let id = ItemId::new();
         step.events.push(ProviderEvent::Item { id, kind: ItemKind::Tool(tool.clone()) });
+        // What a subagent calls goes on by itself.
+        if parent.is_none() {
+            self.aside.begins(call, &self.message, tool.class, Instant::now());
+        }
         self.calls.insert(call.into(), (id, tool));
     }
 
@@ -398,6 +417,7 @@ impl Translator {
         let Some(blocks) = line["message"]["content"].as_array() else { return };
         let results = blocks.iter().filter(|block| block["type"] == "tool_result");
         for block in results {
+            self.aside.ends(text(&block["tool_use_id"]));
             let Some((id, mut tool)) = self.calls.remove(text(&block["tool_use_id"])) else { continue };
             let failed = block["is_error"] == true;
             tool.state = if failed { ToolState::Failed } else { ToolState::Done };
@@ -444,6 +464,7 @@ impl Translator {
         self.asks.clear();
         // Calls that are still open go on in the background or were cut off; the daemon closes them.
         self.calls.clear();
+        self.aside.clear();
         self.usage.limits = self.limits.clone();
         let usage = Some(std::mem::take(&mut self.usage));
         step.events.push(match self.own.take() {

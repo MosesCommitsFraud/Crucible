@@ -38,6 +38,7 @@ fn main() {
     }
     let resumed = arguments.iter().position(|it| it == "--resume").map(|at| arguments[at + 1].clone());
     let session = resumed.unwrap_or_else(|| "fresh".into());
+    let mut waiting = None;
     for line in std::io::stdin().lock().lines() {
         let line: Value = serde_json::from_str(&line.unwrap()).unwrap();
         match line["type"].as_str().unwrap() {
@@ -56,6 +57,18 @@ fn main() {
             "control_request" if line["request"]["subtype"] == "interrupt" => {
                 result(true, "aborted_streaming")
             }
+            // The command goes on in the background, so the message that waits is read.
+            "control_request" if line["request"]["subtype"] == "background_tasks" => {
+                let call = &line["request"]["tool_use_id"];
+                let response = json!({ "subtype": "success", "request_id": line["request_id"], "response": { "backgrounded": true } });
+                say(json!({ "type": "control_response", "response": response }));
+                let done =
+                    json!([{ "type": "tool_result", "tool_use_id": call, "content": "in the background" }]);
+                say(json!({ "type": "user", "message": { "content": done } }));
+                say(waiting.take().unwrap());
+                text("read");
+                result(false, "completed");
+            }
             "control_request" => {
                 let response =
                     json!({ "subtype": "error", "request_id": line["request_id"], "error": "unknown" });
@@ -73,6 +86,11 @@ fn main() {
                         say(json!({ "type": "control_request", "request_id": "r1", "request": request }));
                     }
                     "hang" => text("working"),
+                    "long" => {
+                        let call = json!({ "type": "tool_use", "id": "c1", "name": "Bash", "input": { "command": "make" } });
+                        say(json!({ "type": "assistant", "message": { "id": "m1", "content": [call] } }));
+                    }
+                    "hurry" => waiting = Some(line),
                     // Started by the agent, so it has to end with it.
                     "child" => {
                         let program = std::env::current_exe().unwrap();

@@ -96,6 +96,15 @@ async fn several_turns_share_one_process() {
     assert_eq!(run.exit().await, None);
 }
 
+#[tokio::test]
+async fn a_message_does_not_wait_for_a_long_command() {
+    let mut run = open(&fake(), &spec());
+    run.session.send("long".into()).unwrap();
+    run.until(|event| matches!(event, ProviderEvent::Item { kind: ItemKind::Tool(_), .. })).await;
+    run.session.steer("hurry".into()).unwrap();
+    assert_eq!(run.turn().await, ("read".into(), Ended::Finished));
+}
+
 #[test]
 fn models_and_limits_are_known_before_the_first_session() {
     let folder = tempfile::tempdir().unwrap();

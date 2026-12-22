@@ -8,7 +8,7 @@ use rune::{Color, Cursor, El, FileDialogOptions, TextEdit, TextStyle, Tx, col, i
 use rune_kit::{ControlSize, Switch, TextInput};
 
 use super::lines::{line_with, put_back};
-use super::{group, line, scope, starts};
+use super::{checkouts, group, line, scope, starts};
 use crate::actions::{said_keys, view::glyph};
 use crate::app::App;
 use crate::emblem::emblem;
@@ -114,13 +114,18 @@ fn import(look: &Look) -> El {
 fn one(app: &App, project: &Project, look: &Look, layer: &mut Vec<El>, sentence: El) -> Vec<El> {
     let texts = look.texts;
     let threads = vec![starts::model(app, Wish::Start, look, layer), starts::apart(app, look, layer)];
-    let about =
-        vec![name(app, look), picture(app, project, look), pin(project, look), archive(project, look)];
+    let about = vec![
+        name(app, look),
+        picture(app, project, look),
+        pin(app, project, look),
+        archive(app, project, look),
+    ];
     let groups = [
         group(look, "about-project", None, about),
         group(look, "new-threads", Some(texts.new_threads), threads),
         group(look, "own-actions", Some(texts.actions), actions(project, look)),
         group(look, "worktrees", Some(texts.worktrees), vec![worktrees(project, look)]),
+        group(look, "checkouts", Some(texts.checkouts), checkouts::rows(app, project, look, layer)),
         group(look, "danger", Some(texts.danger), danger(app, project, look)),
     ];
     [sentence, hint(look)].into_iter().chain(groups.map(|it| it.pb(APART))).collect()
@@ -202,22 +207,26 @@ fn picture(app: &App, project: &Project, look: &Look) -> El {
     line_with(look, texts.project_icon, Some(&said), reset).key("icon").child(fields)
 }
 
-fn pin(project: &Project, look: &Look) -> El {
-    let (id, on) = (project.id, project.pinned);
+fn pin(app: &App, project: &Project, look: &Look) -> El {
+    let (id, on) = (project.id, app.is_pinned(project.id));
     let switch = Switch::new(on)
         .key("choice")
         .label(look.texts.pin)
         .hide_label()
         .control_size(ControlSize::Regular)
-        .on_toggle(move |app: &mut App| app.run(Command::PinProject { project: id, pinned: !on }))
+        .on_toggle(move |app: &mut App| {
+            app.run_for_alike(id, |project| Command::PinProject { project, pinned: !on });
+        })
         .build(&look.theme.kit)
         .min_h(size::TARGET)
         .center_y();
     line(look, look.texts.pin, Some(look.texts.pin_project_detail)).key("pin").child(switch)
 }
 
-fn archive(project: &Project, look: &Look) -> El {
-    let (texts, id, archived) = (look.texts, project.id, project.archived);
+fn archive(app: &App, project: &Project, look: &Look) -> El {
+    let (texts, id) = (look.texts, project.id);
+    // It is offered as long as one of them is.
+    let archived = app.alike(id).iter().all(|it| it.archived);
     let (detail, act) = if archived {
         (texts.project_archived_detail, texts.unarchive)
     } else {
@@ -227,7 +236,7 @@ fn archive(project: &Project, look: &Look) -> El {
         .kind(Kind::Outline)
         .size(Size::Sm)
         .build(look, move |app: &mut App| {
-            app.run(Command::ArchiveProject { project: id, archived: !archived });
+            app.run_for_alike(id, |project| Command::ArchiveProject { project, archived: !archived });
         })
         .key("archive");
     line(look, texts.archive, Some(detail)).key("archiving").child(act)

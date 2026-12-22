@@ -266,6 +266,7 @@ impl App {
                 other.reach = Reach::Connected;
                 self.ask_accounts_of(address);
                 self.ask_hosts_of(Some(address));
+                self.ask_kin();
                 self.resumed(Some(address));
             }
             Update::Snapshot { overview, .. } => {
@@ -274,6 +275,7 @@ impl App {
                 self.take_over(Some(address), overview);
                 self.ask_accounts_of(address);
                 self.ask_hosts_of(Some(address));
+                self.ask_kin();
                 self.refreshed(Some(address));
             }
             Update::Event { seq, event } => {

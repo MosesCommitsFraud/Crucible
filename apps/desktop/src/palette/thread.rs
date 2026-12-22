@@ -74,11 +74,12 @@ pub fn items(app: &App, thread: &Thread, texts: &Texts) -> Vec<Item> {
         items.push(there.also(&[texts.hand_over_thread]));
     }
     if let Some(project) = overview::project(app, thread) {
-        let (only, all) = (project.id, app.list.only.projects == [project.id]);
+        let only = app.first_of(project.id);
+        let all = app.scoped() == [only];
         let name = if all {
             texts.show_all_projects.to_owned()
         } else {
-            texts.filter_by.replacen("{}", &project.name, 1)
+            texts.filter_by.replacen("{}", &app.title_of(project), 1)
         };
         items.push(Item::act("filter", &icons::FOLDER_TREE, name, move |app, _, _| {
             app.limit_to(if all { Vec::new() } else { vec![only] });

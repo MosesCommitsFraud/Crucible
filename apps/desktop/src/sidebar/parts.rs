@@ -109,7 +109,8 @@ impl Row<'_> {
             }
             Part::ProjectIcon => Some(sign(self.app, facts, 16.0, look)),
             Part::ProjectName => {
-                facts.project.map(|it| small(&it.name, look).key("project").truncate().shrink())
+                let name = self.app.title_of(facts.project?);
+                Some(small(&name, look).key("project").truncate().shrink())
             }
             Part::Environment => place("machine", facts.machine.0, &facts.machine.1),
             Part::Branch => place("branch", &icons::GIT_BRANCH, facts.branch?),

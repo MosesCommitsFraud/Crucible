@@ -89,11 +89,11 @@ pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 
 fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
-    let chosen: Vec<_> = app.scoped().filter_map(|it| app.state.projects.get(&it)).collect();
+    let chosen: Vec<_> = app.scoped().iter().filter_map(|it| app.state.projects.get(it)).collect();
     let label = if chosen.is_empty() {
         texts.projects.to_owned()
     } else {
-        let names: Vec<_> = chosen.iter().map(|it| it.name.as_str()).collect();
+        let names: Vec<_> = chosen.iter().map(|it| app.title_of(it)).collect();
         format!("{}: {}", texts.projects, names.join(", "))
     };
     let trigger = button(&icons::LIST_FILTER, &label, look, SIDE, size::ICON).key("scope");
@@ -200,10 +200,11 @@ fn entry(app: &App, entry: Entry, at: usize, pointed: bool, look: &Look) -> El {
         Entry::Project(id) => app.state.projects.get(&id),
         _ => None,
     };
+    let title = project.map(|it| app.title_of(it)).unwrap_or_default();
     let (sign, name, chosen) = match (entry, project) {
         (Entry::Add, _) => (sign(&icons::FOLDER_PLUS), texts.add_project, false),
-        (_, Some(it)) => (emblem(app, it, look, size::ICON), &*it.name, app.scoped().any(|id| id == it.id)),
-        _ => (sign(&icons::FOLDER), texts.all_projects, app.scoped().next().is_none()),
+        (_, Some(it)) => (emblem(app, it, look, size::ICON), &*title, app.scoped().contains(&it.id)),
+        _ => (sign(&icons::FOLDER), texts.all_projects, app.scoped().is_empty()),
     };
     let badge = chosen.then(|| {
         let check = icon(&icons::CHECK, 8.0).color(t.primary_foreground);
@@ -265,8 +266,15 @@ impl App {
     }
 
     /// The projects the list is limited to, or none if it shows all of them.
-    pub fn scoped(&self) -> impl Iterator<Item = ProjectId> {
-        self.list.only.projects.iter().copied().filter(|it| self.state.projects.contains_key(it))
+    pub fn scoped(&self) -> Vec<ProjectId> {
+        let mut scoped = Vec::new();
+        for id in self.list.only.projects.iter().filter(|it| self.state.projects.contains_key(it)) {
+            let first = self.first_of(*id);
+            if !scoped.contains(&first) {
+                scoped.push(first);
+            }
+        }
+        scoped
     }
 
     pub fn toggle_scope(&mut self, tx: &mut Tx) {
@@ -274,7 +282,7 @@ impl App {
             return;
         }
         let mut scope = Scope::default();
-        let first = self.scoped().next().map_or(Entry::All, Entry::Project);
+        let first = self.scoped().first().map_or(Entry::All, |it| Entry::Project(*it));
         scope.line = self.scope_entries(&scope).iter().position(|it| *it == first).unwrap_or(0);
         self.list.scope = Some(scope);
         tx.focus_when_shown(FIELD, false);
@@ -283,7 +291,7 @@ impl App {
     fn scope_entries(&self, scope: &Scope) -> Vec<Entry> {
         let words = scope.search.text.trim().to_lowercase();
         let projects = overview::offered(self).into_iter();
-        let projects = projects.filter(|it| it.name.to_lowercase().contains(&words));
+        let projects = projects.filter(|it| self.title_of(it).to_lowercase().contains(&words));
         let fixed = words.is_empty().then_some([Entry::Add, Entry::All]);
         fixed.into_iter().flatten().chain(projects.map(|it| Entry::Project(it.id))).collect()
     }
@@ -322,7 +330,7 @@ impl App {
             Entry::Add => self.add_project_from(tx),
             Entry::All => self.limit_to(Vec::new()),
             Entry::Project(project) if more => {
-                let mut projects: Vec<_> = self.scoped().collect();
+                let mut projects = self.scoped();
                 match projects.iter().position(|it| *it == project) {
                     Some(at) => _ = projects.remove(at),
                     None => projects.push(project),

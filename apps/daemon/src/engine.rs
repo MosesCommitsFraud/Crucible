@@ -576,6 +576,7 @@ impl Engine {
                 branches: it.branches,
                 servers: it.servers,
                 home,
+                within: Some(it.within),
             }),
         })
     }

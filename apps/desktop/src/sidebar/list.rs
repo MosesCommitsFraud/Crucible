@@ -135,7 +135,7 @@ fn no_projects(look: &Look) -> El {
 
 /// No thread is active, in all projects or in those the list is limited to.
 fn nobody(app: &App, look: &Look) -> El {
-    if app.scoped().next().is_none() {
+    if app.scoped().is_empty() {
         return nothing(look, look.texts.no_threads).key("empty");
     }
     let all = small(look, None, look.texts.show_all_projects).key("all-projects");

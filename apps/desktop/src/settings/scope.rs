@@ -126,7 +126,7 @@ pub fn sentence(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 pub fn whole(app: &App, look: &Look, more: Option<El>, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let project = app.scope().and_then(|it| app.state.projects.get(&it));
-    let name = project.map_or(texts.all_projects, |it| it.name.as_str()).to_owned();
+    let name = project.map_or_else(|| texts.all_projects.to_owned(), |it| app.told_apart(it));
     let open = app.popped == Some(PROJECTS);
     let key_of = |it: Option<ProjectId>| it.map_or("scope-all".to_owned(), |it| format!("scope-{it}"));
     let projects = crate::overview::projects(app);
@@ -158,7 +158,7 @@ pub fn whole(app: &App, look: &Look, more: Option<El>, layer: &mut Vec<El>) -> E
         let shown: Vec<_> = projects
             .iter()
             .filter(|it| has(&it.name) || has(&it.root))
-            .map(|it| line(Some(it.id), Some(emblem(app, it, look, 14.0)), &it.name))
+            .map(|it| line(Some(it.id), Some(emblem(app, it, look, 14.0)), &app.told_apart(it)))
             .collect();
         let nothing = (all.is_none() && shown.is_empty()).then(|| {
             text(texts.no_matches).key("nothing").font(font::SMALL).color(t.muted_foreground).px(8.0).py(8.0)

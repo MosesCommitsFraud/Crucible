@@ -21,6 +21,7 @@ mod across;
 mod archive;
 mod browser;
 mod chat;
+mod checkouts;
 mod chores;
 mod diffs;
 mod forges;
@@ -180,6 +181,8 @@ pub struct Settings {
     pub opens_changes: bool,
     /// Threads that work are folded away where the sidebar is one list.
     pub folds_working: bool,
+    /// Projects that are the same repository are one in the sidebar and where one chooses a project.
+    pub joins_projects: bool,
     /// What the card with the details of a thread shows, as far as that was chosen.
     #[serde(skip_serializing_if = "crate::info::items::Items::is_usual")]
     pub details: crate::info::items::Items,
@@ -284,6 +287,7 @@ impl Default for Settings {
             browsing: Default::default(),
             opens_changes: false,
             folds_working: true,
+            joins_projects: true,
             details: Default::default(),
             editor: None,
         }

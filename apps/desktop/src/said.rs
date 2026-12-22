@@ -34,7 +34,7 @@ pub enum Seeker {
 impl App {
     /// Asks for what the user looks for, unless an answer is still on its way.
     pub fn search_said(&mut self) {
-        let (words, only) = (self.list.search.text.trim(), &self.list.only);
+        let (words, only) = (self.list.search.text.trim(), &self.limits());
         let hits = &mut self.list.hits;
         if words.is_empty() {
             hits.found = None;

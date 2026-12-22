@@ -391,8 +391,8 @@ fn end(app: &App, end: &End, pointed: bool, faint: Color, look: &Look) -> Option
                 return None;
             }
             let (id, on) = (*project, !pinned);
-            let name = app.state.projects.get(project).map_or("", |it| it.name.as_str());
-            let said = if on { texts.pin_it } else { texts.unpin_it }.replace("{}", name);
+            let name = app.state.projects.get(project).map(|it| app.title_of(it)).unwrap_or_default();
+            let said = if on { texts.pin_it } else { texts.unpin_it }.replace("{}", &name);
             let glyph = if on { &icons::PIN } else { &icons::PIN_OFF };
             Button::sign(glyph, &said)
                 .kind(Kind::GhostMuted)

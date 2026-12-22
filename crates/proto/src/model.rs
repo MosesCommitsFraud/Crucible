@@ -3317,6 +3317,10 @@ pub struct Repository {
     /// Where its pages are, such as `github.com/owner/name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home: Option<String>,
+    /// The folder of the project in it, with `/` between its parts. It is empty if the project is all of it, and
+    /// `None` from a daemon that does not say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub within: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

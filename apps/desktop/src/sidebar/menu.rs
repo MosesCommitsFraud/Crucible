@@ -68,7 +68,7 @@ impl App {
         match shelf(self, thread) {
             Shelf::Active => {
                 if let Some(project) = thread.project {
-                    self.list.closed.remove(&project);
+                    self.fold_project(project, false);
                 }
             }
             Shelf::Snoozed => self.list.snoozed = true,

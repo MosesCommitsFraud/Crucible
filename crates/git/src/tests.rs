@@ -31,7 +31,12 @@ async fn folders_know_their_branch() {
     say(dir.path(), &["checkout", "--quiet", "--detach"]).await;
     assert_eq!(
         repository(dir.path()).await.unwrap(),
-        Some(Repository { branch: None, branches: vec!["main".into()], servers: Vec::new() })
+        Some(Repository {
+            branch: None,
+            branches: vec!["main".into()],
+            servers: Vec::new(),
+            within: String::new()
+        })
     );
 }
 

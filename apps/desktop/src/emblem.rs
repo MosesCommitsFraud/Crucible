@@ -212,6 +212,17 @@ fn folders(folder: &Path) -> Vec<PathBuf> {
 /// Square, `side` points wide. Its project is named next to it.
 pub fn emblem(app: &App, project: &Project, look: &Look, side: f32) -> El {
     let place = row().key("emblem").size(side, side).center().a11y_hidden();
+    // Without one of its own it has that of another one of the same repository.
+    let picture = |it: &Project| match it.icon {
+        Some(ProjectIcon::File { .. }) | None => {
+            app.others.homes.of(Thing::Project(it.id)).is_none() && app.emblems.get(it).is_some()
+        }
+        Some(_) => true,
+    };
+    let project = Some(project)
+        .filter(|it| picture(it))
+        .or_else(|| app.alike(project.id).into_iter().find(|it| picture(it)))
+        .unwrap_or(project);
     match &project.icon {
         Some(ProjectIcon::Icon { name, color }) => {
             let glyph = icon_named(name).unwrap_or(&icons::FOLDER_CODE);

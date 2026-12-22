@@ -61,13 +61,13 @@ fn question(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
             .child(choice(app, Of::Projects, choose, look, layer))
             .child(words("said", texts.question_none));
     };
+    let title = app.title_of(project);
     let (before, after) = texts.question_in.split_once("{}").unwrap_or((texts.question_in, ""));
     let long = |said: &str, font| rune::text::measure(said, &[], font, None).0.ceil();
-    let needs =
-        long(before.trim_end(), QUESTION) + GAP + long(&project.name, PROJECT) + long(after, QUESTION);
+    let needs = long(before.trim_end(), QUESTION) + GAP + long(&title, PROJECT) + long(after, QUESTION);
     let beside =
         width + sidebar::width(app) >= INLINE && needs <= (width - 2.0 * size::PAGE_SIDE).min(look.chat);
-    let name = project_name(&project.name, if beside { PROJECT } else { PROJECT_BELOW }, look);
+    let name = project_name(&title, if beside { PROJECT } else { PROJECT_BELOW }, look);
     let name = choice(app, Of::Projects, name, look, layer);
     if beside {
         let name = row().key("name").child(name).child(words("after", after));

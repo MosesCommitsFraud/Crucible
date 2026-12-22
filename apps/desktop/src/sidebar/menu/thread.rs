@@ -100,11 +100,12 @@ fn changing(app: &App, thread: &Thread, look: &Look) -> Vec<MenuItem> {
         lines.push(does(there, id, App::ask_to_hand_over));
     }
     if let Some(project) = overview::project(app, thread) {
-        let (only, all) = (project.id, app.list.only.projects == [project.id]);
+        let only = app.first_of(project.id);
+        let all = app.scoped() == [only];
         let name = if all {
             texts.show_all_projects.to_owned()
         } else {
-            texts.filter_by.replacen("{}", &project.name, 1)
+            texts.filter_by.replacen("{}", &app.title_of(project), 1)
         };
         lines.push(item(look, &icons::FOLDER_TREE, name, "filter").on_select(move |app: &mut App| {
             app.close_menu();

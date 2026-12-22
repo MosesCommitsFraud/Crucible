@@ -3,12 +3,13 @@
 use crucible_chat::GUTTER;
 use crucible_kit::Look;
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, Tx, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, Tx, el, icon, row, spacer, text};
 
 use crate::app::App;
 use crate::modes::{mode, modes};
+use crate::others::Thing;
 use crate::settings::Page;
-use crate::{work_on, workspace};
+use crate::{run_on, work_on, workspace};
 
 /// Whether it stands there: always in a new thread, later only if the user wants that.
 fn stays(app: &App) -> bool {
@@ -27,7 +28,10 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Option<
     let room = (width - 2.0 * side).min(look.chat) - 2.0 * SIDE;
     let words = |said: &str| CHIP + rune::text::measure(said, &[], font::SMALL, None).0.ceil();
     let worded = room >= size::CHAT_TIGHTER;
-    let server = app.elsewhere().map(|it| Some(it.address.clone()));
+    let chosen = app.project().filter(|_| !run_on::places(app).is_empty());
+    let chosen = chosen.map(|it| app.home_of(Thing::Project(it)));
+    let chooses_server = chosen.is_some();
+    let server = chosen.or_else(|| app.elsewhere().map(|it| Some(it.address.clone())));
     let chooses = workspace::has_choice(app);
     let folder = if chooses { words(&workspace::folder_words(app, look)) } else { 0.0 };
     // The branch may lose its end.
@@ -46,7 +50,9 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Option<
     // The place of the work comes first to lose its words, as it is seldom changed.
     let server_wide = named(server.as_ref().map(|it| words(&app.name_of(it))), short);
     let small = server_wide + if tight { ICON_ONLY } else { folder } + GAP + named(place, false) > rest;
-    let server = server.map(|home| {
+    let run_on = run_on::button(app, look, short, layer);
+    // What cannot be chosen is still said, and leads to what can be set about it.
+    let server = server.filter(|_| !chooses_server).map(|home| {
         let name = app.name_of(&home);
         quiet(app.picture_of(&home), &name, short, look)
             .key("machine")
@@ -65,13 +71,20 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Option<
         .center_y()
         .child(
             side("where")
+                .children(run_on)
                 .children(server)
+                .children((chooses_server && chooses).then(|| rule(look)))
                 .children(workspace::folder(app, look, tight, layer))
                 .children(work_on::button(app, look, small, layer)),
         )
         .child(spacer())
         .child(side("how").children(workspace::branch(app, look, !worded, layer)).children(modes));
     Some(line)
+}
+
+/// Between the computer and the folder on it.
+fn rule(look: &Look) -> El {
+    el().key("rule").w(1.0).h(14.0).fill(look.theme.t.border).a11y_hidden()
 }
 
 const SIDE: f32 = 8.0;

@@ -51,37 +51,41 @@ pub fn said(app: &App, line: &SaidLine, texts: &Texts) -> Option<Item> {
 }
 
 /// Goes on where the user last was in a project, or begins there.
-pub fn project(project: &Project) -> Item {
+pub fn project(app: &App, project: &Project) -> Item {
     let id = project.id;
-    let mut item = Item::act(format!("project-{id}"), &icons::FOLDER, &*project.name, move |app, _, tx| {
-        let last = app.state.threads.values().filter(|it| it.project == Some(id));
+    let name = app.title_of(project);
+    let mut item = Item::act(format!("project-{id}"), &icons::FOLDER, name, move |app, _, tx| {
+        let own = |it: &&Thread| it.project.is_some_and(|it| app.is_same(it, id));
+        let last = app.state.threads.values().filter(own);
         let last = last.filter(|it| shelf(app, it) == Shelf::Active).max_by_key(|it| it.updated);
         match last.map(|it| it.id) {
             Some(thread) => app.go_to(thread),
-            None => app.new_thread(Some(id)),
+            None => app.new_thread(Some(app.starts_in(id))),
         }
         app.write(tx);
     });
     item.sign = Sign::Project(id);
-    item.below(Below::Place(id, false)).end(End::Pin(id, project.pinned))
+    item.below(Below::Place(app.starts_in(id), false)).end(End::Pin(id, app.is_pinned(id)))
 }
 
-/// The projects to begin in: the pinned ones, the one in front, then the others.
+/// The projects to begin in: the pinned ones, the one in front, then the others. Of those that are one it is the
+/// one a new thread starts in.
 pub fn order(app: &App) -> Vec<ProjectId> {
     let here = app.project();
-    let mut projects = overview::offered(app);
-    projects.sort_by_key(|it| (!it.pinned, Some(it.id) != here));
-    projects.into_iter().map(|it| it.id).collect()
+    let offered = overview::offered(app).into_iter();
+    let mut projects: Vec<_> = offered.map(|it| app.starts_in(it.id)).collect();
+    projects.sort_by_key(|it| (!app.is_pinned(*it), Some(*it) != here));
+    projects
 }
 
 /// Where a new thread can work. Whoever pins a project here finds it where it was, so the order is that of `known`.
 pub fn begin_in(app: &App, known: &[ProjectId], texts: &Texts) -> Vec<Item> {
     let here = app.project();
     let projects: Vec<_> = known.iter().filter_map(|it| app.state.projects.get(it)).collect();
-    let pinned = projects.iter().filter(|it| it.pinned).count();
+    let pinned = projects.iter().filter(|it| app.is_pinned(it.id)).count();
     let numbers = (1..=9).map(Some).chain(std::iter::repeat(None));
     let begin = |(it, number): (&Project, Option<u8>)| {
-        let item = project(it).below(Below::Place(it.id, here == Some(it.id)));
+        let item = project(app, it).below(Below::Place(it.id, here == Some(it.id)));
         let id = it.id;
         let begin = Item::act(format!("new-in-{id}"), &icons::FOLDER, "", move |app, _, tx| {
             app.new_thread(Some(id));
@@ -134,11 +138,11 @@ pub fn brightness(app: &App, texts: &Texts) -> Vec<Item> {
 /// What can be set for the project in front.
 pub fn settings_of_project(app: &App, texts: &Texts) -> Vec<Item> {
     let Some(project) = app.project().and_then(|it| app.state.projects.get(&it)) else { return Vec::new() };
-    let (id, pinned) = (project.id, project.pinned);
+    let (id, pinned) = (project.id, app.is_pinned(project.id));
     let (glyph, name) =
         if pinned { (&icons::PIN_OFF, texts.unpin_project) } else { (&icons::PIN, texts.pin_project) };
     let pin = Item::act("pin-project", glyph, name, move |app, _, _| {
-        app.run(Command::PinProject { project: id, pinned: !pinned });
+        app.run_for_alike(id, |project| Command::PinProject { project, pinned: !pinned });
     });
     let set = Item::act("project-settings", &icons::SETTINGS, texts.project_settings, move |app, _, _| {
         app.show_scope(Some(id));

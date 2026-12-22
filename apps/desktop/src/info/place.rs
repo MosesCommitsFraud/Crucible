@@ -2,7 +2,7 @@
 
 use crucible_kit::Look;
 use crucible_theme::{icons, programs, size};
-use rune::{El, Icon, Key, KeyEvent, Tx, icon, row, spacer, text};
+use rune::{El, Icon, Key, KeyEvent, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Menu, MenuEntry, MenuItem, Placement, Popover};
 
 use super::lines::{LABEL, WIDE, bare, item, line, more, pressed, select, sign, signed, split, title};
@@ -68,7 +68,11 @@ pub fn environment(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         })
         .on_close(|app: &mut App| app.details.folders = false);
     if open {
-        popover = popover.child(workspace::folders(app, look));
+        let above = crate::run_on::list(app, look).map(|it| {
+            let rule = el().key("rule").w_full().h(1.0).fill(t.border).a11y_hidden();
+            col().key("above").w_full().child(it).child(row().w_full().py(4.0).child(rule))
+        });
+        popover = popover.child(col().w_full().children(above).child(workspace::folders(app, look)));
     }
     popover.build(&look.theme.kit, layer)
 }

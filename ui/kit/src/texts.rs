@@ -57,6 +57,10 @@ texts! {
     go_to_file: "Gehe zu Datei", "Go to file";
     palette_files: "Dateien durchsuchen…", "Search files…";
     take_file: "Datei öffnen", "Open file";
+    search_pictures: "Bilddateien suchen…", "Search image files…";
+    indexing_project: "Projektdateien werden indiziert…", "Indexing project files…";
+    no_matching_pictures: "Keine passenden Bilddateien.", "No matching image files.";
+    no_pictures_found: "Keine Bilddateien gefunden.", "No image files found.";
     no_matching_files: "Keine passenden Dateien.", "No matching files.";
     no_files_found: "Keine Dateien gefunden.", "No files found.";
     indexing_files: "Dateien im Arbeitsbereich werden indiziert…", "Indexing workspace files…";

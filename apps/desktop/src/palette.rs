@@ -6,6 +6,7 @@ pub mod adding;
 mod files;
 mod hosts;
 mod items;
+mod pictures;
 mod places;
 pub mod rank;
 mod search;
@@ -41,6 +42,8 @@ pub struct Palette {
     line: Option<usize>,
     /// Whether it was opened for its first list alone, and closes with it.
     alone: bool,
+    /// The pictures of the project whose icon is chosen, once they are known.
+    pictures: Option<Vec<String>>,
     pub adding: Adding,
     /// Whether the messages are being looked through.
     asked: bool,
@@ -70,6 +73,8 @@ pub enum View {
     /// Where the copy of a repository will be.
     Target,
     Files,
+    /// Those of a project, for its icon.
+    Pictures(ProjectId),
 }
 
 impl Palette {
@@ -115,6 +120,7 @@ fn list(app: &App, view: View, texts: &Texts) -> Group {
         View::Target => (texts.clone_where, adding::folders(app)),
         View::Address(_) => ("", Vec::new()),
         View::Files => return files::group(app),
+        View::Pictures(project) => return pictures::group(app, project),
     };
     Group { name: name.into(), items }
 }
@@ -130,7 +136,7 @@ impl App {
     pub fn open_palette(&mut self, view: Option<View>, tx: &mut Tx) {
         self.picker = None;
         let projects = places::order(self);
-        let alone = view == Some(View::Files);
+        let alone = matches!(view, Some(View::Files | View::Pictures(_)));
         self.palette = Some(Palette { projects, alone, line: Some(0), ..Palette::default() });
         self.look_at_waiting_pulls();
         if let Some(view) = view {
@@ -145,8 +151,10 @@ impl App {
         let Some(palette) = &mut self.palette else { return };
         palette.way.push((view, std::mem::replace(&mut palette.search, begins)));
         palette.line = palette.first_line();
-        if view == View::Files {
-            self.look_at_namable();
+        match view {
+            View::Files => self.look_at_namable(),
+            View::Pictures(project) => self.look_for_pictures(project),
+            _ => {}
         }
         self.look_in_folder();
         tx.focus(SEARCH, false);
@@ -281,6 +289,7 @@ impl App {
             palette.line = palette.first_line();
             palette.adding.taken = false;
         }
+        self.load_pictures();
         self.look_in_folder();
         self.look_through_messages();
     }

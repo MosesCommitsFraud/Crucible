@@ -4,7 +4,7 @@
 use crucible_kit::{Button, Kind, Look, Size, empty_page, ground};
 use crucible_proto::{Command, Project, ProjectAction, ProjectIcon, ProjectId, Thread, ThreadState};
 use crucible_theme::{HUES, font, icons, size};
-use rune::{Color, Cursor, El, FileDialogOptions, TextEdit, TextStyle, Tx, col, icon, row, text};
+use rune::{Color, Cursor, El, TextEdit, TextStyle, Tx, col, icon, row, text};
 use rune_kit::{ControlSize, Switch, TextInput};
 
 use super::lines::{line_with, put_back};
@@ -14,7 +14,6 @@ use crate::app::App;
 use crate::emblem::emblem;
 use crate::others::Thing;
 use crate::picker::Wish;
-use crate::reason::own;
 
 /// Between two parts. The other pages have a little more.
 const APART: f32 = 24.0;
@@ -41,25 +40,6 @@ impl App {
         } else if name != *known {
             self.run(Command::RenameProject { project, name });
         }
-    }
-
-    fn pick_icon_file(&mut self, name: &str, tx: &mut Tx) {
-        let Some(project) = self.scope() else { return };
-        let root = std::path::PathBuf::from(&self.state.projects[&project].root);
-        let kinds = ["svg", "png", "ico", "jpg", "jpeg", "webp", "gif"].map(str::to_owned).to_vec();
-        let options = FileDialogOptions {
-            directory: Some(root.clone()),
-            filters: vec![(name.to_owned(), kinds)],
-            ..FileDialogOptions::default()
-        };
-        tx.open_file(options, move |app: &mut App, chosen, _| match chosen {
-            Ok(Some(path)) => {
-                let path = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().into_owned();
-                app.run(Command::SetIcon { project, icon: Some(ProjectIcon::File { path }) });
-            }
-            Ok(None) => {}
-            Err(error) => app.problem = Some(own(&error)),
-        });
     }
 }
 
@@ -190,7 +170,6 @@ fn picture(app: &App, project: &Project, look: &Look) -> El {
     let reset = project.icon.is_some().then(|| put_back(look, back));
     let outline = |name| Button::new(name).kind(Kind::Outline).size(Size::Sm);
     let choose = outline(texts.choose_icon).build(look, |app: &mut App, tx: &mut Tx| app.pick_icon(tx));
-    let images = texts.images;
     // Only from this computer: another one cannot be looked through from here.
     let file = app
         .others
@@ -199,7 +178,7 @@ fn picture(app: &App, project: &Project, look: &Look) -> El {
         .is_none()
         .then(|| {
             outline(texts.choose_file)
-                .build(look, move |app: &mut App, tx: &mut Tx| app.pick_icon_file(images, tx))
+                .build(look, move |app: &mut App, tx: &mut Tx| app.choose_picture(id, tx))
         })
         .map(|it| it.key("choose-file"));
     let fields = row().key("fields").gap(8.0).center_y().child(emblem(app, project, look, 24.0));

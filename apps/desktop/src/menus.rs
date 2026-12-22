@@ -167,6 +167,7 @@ impl App {
     }
 
     pub fn mentionable(&mut self, place: TerminalPlace, paths: Vec<String>) {
+        self.pictures_known(place, &paths);
         if self.mention_place() == Some(place) {
             self.menus.files = Some((place, paths));
         }

@@ -4,8 +4,8 @@ use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, keycaps};
 use crucible_proto::{Command, Thread, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Color, Cursor, El, Icon, KeyEvent, ScrollSpec, Span, TextStyle, Transition, Tx, col, el, icon, rich, row,
-    text,
+    Color, Cursor, El, Icon, KeyEvent, ScrollSpec, Span, SurfaceFit, TextStyle, Transition, Tx, col, el,
+    icon, rich, row, text,
 };
 use rune_kit::TextInput;
 use rune_kit::headless::Dialog;
@@ -28,6 +28,8 @@ const BESIDE: f32 = 16.0;
 /// What a line has beside its words: the edges, the picture and the room between.
 const AROUND: f32 = 58.0;
 const SIGN: f32 = 12.0;
+/// One of those to choose an icon from.
+const PICTURE: f32 = 32.0;
 const STATE: TextStyle = TextStyle::new(10.0, 400.0).lh(14.0);
 /// In a narrower window the state of a thread is only a dot.
 const WORDS: f32 = 768.0;
@@ -81,7 +83,7 @@ pub fn palette(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut V
 /// What is typed, after a picture or the way back.
 fn field(app: &App, palette: &Palette, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let first = palette.way.is_empty() || palette.view() == Some(View::Files);
+    let first = palette.way.is_empty() || palette.alone;
     let wanted = match palette.view() {
         None => texts.palette_find,
         Some(View::Name) => texts.new_project_name,
@@ -89,6 +91,7 @@ fn field(app: &App, palette: &Palette, look: &Look) -> El {
         Some(View::Address(Some(host))) => &adding::named(texts.host_address, host.name(), hosts::hint(host)),
         Some(View::Folder | View::Target) => texts.path_of_project,
         Some(View::Files) => texts.palette_files,
+        Some(View::Pictures(_)) => texts.search_pictures,
         Some(_) => texts.palette_search,
     };
     let mut kit = look.theme.kit.clone();
@@ -237,6 +240,11 @@ fn nothing(app: &App, palette: &Palette, look: &Look) -> String {
             Some(_) if typed => texts.no_matching_files,
             Some(_) => texts.no_files_found,
         },
+        Some(View::Pictures(_)) => match palette.pictures {
+            None => texts.indexing_project,
+            Some(_) if typed => texts.no_matching_pictures,
+            Some(_) => texts.no_pictures_found,
+        },
         Some(View::Target) => texts.clone_target_first,
         _ if makes_folder(palette) => texts.creates_folder,
         _ if palette.browses() => texts.no_folders,
@@ -299,6 +307,17 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
         Sign::Glyph(it) => Some(icon(it, size::ICON).color(t.muted_foreground).a11y_hidden()),
         Sign::Host(it) => Some(hosts::mark(it, look)),
         Sign::File(it) => Some(icon(&it.icon, size::ICON).color(it.color(look.theme.dark)).a11y_hidden()),
+        Sign::Picture(id, kind) => {
+            let path = project(id).map(|it| std::path::Path::new(&it.root).join(&item.key));
+            let picture = path.and_then(|it| app.emblems.loaded(&it));
+            Some(picture.map_or_else(
+                || icon(&kind.icon, size::ICON).color(kind.color(look.theme.dark)).a11y_hidden(),
+                |it| {
+                    let place = row().size(PICTURE, PICTURE).clip_rounded(4.0).a11y_hidden();
+                    place.pixels_fit(it.pixels(), SurfaceFit::Fit)
+                },
+            ))
+        }
     };
     let strong = item.strong.map(|(from, to)| vec![Span::new(from, to).bold()]);
     // What was not looked for is quieter than what was.
@@ -326,6 +345,11 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
     let keys = item.shortcut.and_then(|it| app.shortcuts.keycaps(it, texts));
     let opens = matches!(item.does, Does::Open(_))
         .then(|| icon(&icons::CHEVRON_RIGHT, size::ICON).color(faint).mr(-2.0).a11y_hidden());
+    let lead = if matches!(item.sign, Sign::Picture(..)) {
+        row().key("sign").size(PICTURE, PICTURE).center().children(sign)
+    } else {
+        col().key("sign").size(size::ICON, 20.0).justify_center().self_start().children(sign)
+    };
     let (label, does) = (item.title.clone(), item.does.clone());
     let line = row()
         .key(item.key.clone())
@@ -338,7 +362,7 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
         .role("option")
         .label(label)
         .a11y_selected(pointed)
-        .child(col().key("sign").size(size::ICON, 20.0).justify_center().self_start().children(sign))
+        .child(lead)
         .child(words)
         .children(end)
         .children(keys.map(|it| keycaps(look, &it).key("keys")))
@@ -511,9 +535,11 @@ fn found(app: &App, who: &str, ink: Color, said: &str, look: &Look) -> El {
 fn footer(app: &App, palette: &Palette, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let first = palette.way.is_empty();
-    let files = palette.view() == Some(View::Files);
+    let files = palette.alone;
+    let pictures = matches!(palette.view(), Some(View::Pictures(_)));
     let take = match palette.view() {
         Some(View::Files) => Some(texts.take_file),
+        Some(View::Pictures(_)) => Some(texts.choose_icon),
         Some(View::Name) if palette.line.is_none() => Some(texts.create),
         Some(View::Address(_)) => Some(texts.go_on),
         // The button beside the path says what comes of it.
@@ -534,7 +560,8 @@ fn footer(app: &App, palette: &Palette, look: &Look) -> El {
     let arrows = vec![arrow("up", &icons::ARROW_UP), arrow("down", &icons::ARROW_DOWN)];
     let back = (!first && !files).then(|| does("back", vec![named(texts.key_backspace)], texts.back));
     let program = EditorKind::Folder.name(texts);
-    let own = (palette.browses() && palette.adding.machine.is_none()).then(|| {
+    let images = texts.images;
+    let own = (pictures || palette.browses() && palette.adding.machine.is_none()).then(|| {
         let words = texts.open_with.replace("{}", program);
         let words = text(words.clone())
             .key("words")
@@ -552,7 +579,9 @@ fn footer(app: &App, palette: &Palette, look: &Look) -> El {
             .label(label)
             .keeps_focus()
             .child(words)
-            .on_press(|app: &mut App, tx: &mut Tx| app.pick_in_system(tx))
+            .on_press(move |app: &mut App, tx: &mut Tx| {
+                if pictures { app.choose_picture_in_system(images, tx) } else { app.pick_in_system(tx) }
+            })
     });
     let looks = (palette.asked && palette.words().is_some()).then(|| {
         text(texts.searching_messages).key("searching").font(font::SMALL_MEDIUM).color(t.muted_foreground)

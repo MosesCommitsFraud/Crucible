@@ -1,5 +1,18 @@
 //! What a changed file is for, as far as its path tells.
 
+/// The lines added and taken away in files of each [`Kind`], in its order.
+pub type Kinds = [(u64, u64); 5];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Code,
+    Tests,
+    /// What only tests need, or what they left.
+    Mocks,
+    Generated,
+    Docs,
+}
+
 /// Folders and names that hold what tests need or what they left.
 const SUPPORT: [&str; 10] = [
     "__fixtures__",
@@ -58,8 +71,12 @@ pub(crate) fn is_generated(path: &str) -> bool {
 
 /// A test, or something that only tests need.
 pub(crate) fn is_test(path: &str) -> bool {
+    matches!(kind(path), Kind::Tests | Kind::Mocks)
+}
+
+pub(crate) fn kind(path: &str) -> Kind {
     if is_generated(path) {
-        return false;
+        return Kind::Generated;
     }
     let (folders, name) = parts(path);
     let own = path.rsplit('/').next().unwrap_or(path);
@@ -67,21 +84,24 @@ pub(crate) fn is_test(path: &str) -> bool {
     let mut words = name.rsplit('.');
     let (end, before) = (words.next().unwrap_or_default(), words.next());
     let stem = before.map_or(name.as_str(), |_| &name[..name.len() - end.len() - 1]);
-    let marks = ["test", "spec", "e2e", "eval", "stories", "test-d", "spec-d"];
+    let marked = |all: &[&str]| before.is_some_and(|it| all.contains(&it)) && stem.contains('.');
     let supports = ["mock", "mocks", "fixture", "fixtures", "stub", "stubs", "fake", "fakes"];
-    let marked = before.is_some_and(|it| marks.contains(&it) || supports.contains(&it)) && stem.contains('.');
-    let ended = ["_test", "_tests", "_spec"].iter().any(|it| stem.ends_with(it));
+    if marked(&supports) || end == "snap" || is_support(own) || inside(&SUPPORT) {
+        return Kind::Mocks;
+    }
+    let ended = before.is_some() && ["_test", "_tests", "_spec"].iter().any(|it| stem.ends_with(it));
     let python = end == "py" && (name.starts_with("test_") || name == "conftest.py");
     let setup = name.starts_with("vitest.setup.") || name.starts_with("jest.setup.");
-    marked
-        || (before.is_some() && ended)
-        || python
-        || setup
-        || end == "snap"
-        || is_class(own)
-        || is_support(own)
-        || inside(&SUPPORT)
-        || inside(&TESTS)
+    let tests = ["test", "spec", "e2e", "eval", "stories", "test-d", "spec-d"];
+    if marked(&tests) || ended || python || setup || is_class(own) || inside(&TESTS) {
+        return Kind::Tests;
+    }
+    // Some plain texts are read by programs.
+    let read = ["cmakelists", "robots", "llms"].contains(&stem)
+        || stem.starts_with("requirements")
+        || stem.starts_with("constraints");
+    let prose = ["md", "mdx", "markdown", "rst", "adoc"].contains(&end) || end == "txt" && !read;
+    if before.is_some() && prose { Kind::Docs } else { Kind::Code }
 }
 
 /// `FooTest.java` is a test, `Latest.java` is not.
@@ -135,6 +155,9 @@ mod tests {
             assert!(!is_test(path), "{path}");
         }
         assert!(is_generated("Cargo.lock") && is_generated("a/b.min.js") && is_generated("web/app.js.map"));
+        assert!(["src/__mocks__/a.ts", "a.snap"].iter().all(|it| kind(it) == Kind::Mocks));
+        assert!(["docs/plan.md", "NOTES.txt"].iter().all(|it| kind(it) == Kind::Docs));
+        assert!(["requirements-dev.txt", "md", "src/a.rs"].iter().all(|it| kind(it) == Kind::Code));
         assert!(!is_generated("src/map.ts") && !is_test("tests/pnpm-lock.yaml"));
     }
 }

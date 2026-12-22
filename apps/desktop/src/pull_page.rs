@@ -110,7 +110,7 @@ fn standing(checks: &[Check], look: &Look) -> El {
 
 /// How a check stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stand {
+pub enum Stand {
     Failed,
     Cancelled,
     Waits,
@@ -121,7 +121,7 @@ enum Stand {
 }
 
 impl Stand {
-    fn of(check: &Check) -> Self {
+    pub fn of(check: &Check) -> Self {
         match (check.exact, check.state) {
             (Some(CheckEnd::Skipped), _) => Self::Skipped,
             (Some(CheckEnd::Cancelled), _) => Self::Cancelled,
@@ -137,6 +137,10 @@ impl Stand {
         matches!(self, Self::Failed | Self::Cancelled)
     }
 
+    pub fn is_done(self) -> bool {
+        matches!(self, Self::Passed | Self::Skipped | Self::Neutral)
+    }
+
     /// What needs somebody comes first.
     fn rank(self) -> usize {
         match self {
@@ -147,7 +151,7 @@ impl Stand {
         }
     }
 
-    fn words(self, look: &Look) -> &'static str {
+    pub fn words(self, look: &Look) -> &'static str {
         let texts = look.texts;
         match self {
             Self::Failed => texts.check_is_failed,
@@ -160,7 +164,7 @@ impl Stand {
         }
     }
 
-    fn sign(self, look: &Look) -> El {
+    pub fn sign(self, look: &Look) -> El {
         let t = &look.theme.t;
         let faint = t.muted_foreground.alpha(t.muted_foreground.a * 0.7);
         let (glyph, color) = match self {
@@ -180,7 +184,7 @@ impl Stand {
 }
 
 /// Those that need somebody first.
-fn ordered(checks: &[Check]) -> Vec<&Check> {
+pub fn ordered(checks: &[Check]) -> Vec<&Check> {
     let mut all: Vec<&Check> = checks.iter().collect();
     all.sort_by_key(|it| Stand::of(it).rank());
     all

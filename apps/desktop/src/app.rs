@@ -1135,7 +1135,11 @@ impl App {
                 self.namable_pulls(project, &asked, &found);
                 self.pulls_known(project, asked, found);
             }
-            News::PullDetail(project, number, result) => self.pull_detail_known(project, number, result),
+            News::PullDetail(project, number, result) => {
+                self.quick_detail_known((project, number), &result);
+                self.pull_detail_known(project, number, result);
+            }
+            News::PullKinds(project, number, kinds) => self.pull_kinds_known((project, number), kinds),
             News::CheckLog(url, log) => {
                 self.run_log_known(&url, log.clone());
                 self.log_known(&url, log);

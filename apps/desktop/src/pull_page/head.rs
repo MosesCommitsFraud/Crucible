@@ -12,7 +12,8 @@ use crate::desk::{Field, On, words};
 use crate::overview;
 use crate::pull::signs;
 use crate::pull_list::filters::face;
-use crate::pull_list::order;
+use crate::pull_list::quick::Place;
+use crate::pull_list::{hints, order};
 
 const NAME: TextStyle = TextStyle::new(16.0, 600.0).lh(22.0);
 const CODE: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
@@ -216,11 +217,11 @@ fn branches(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, la
         .children(known.then_some(arrow.key("arrow")))
         .children(known.then_some(head))
         .child(spacer())
-        .child(size_of(pull, detail, look))
+        .child(size_of(app, pull, detail, look))
 }
 
 /// How many files and lines it changes.
-fn size_of(pull: &Pull, detail: Option<&PullDetail>, look: &Look) -> El {
+fn size_of(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look) -> El {
     let (theme, muted) = (&look.theme, look.theme.t.muted_foreground);
     let files = detail.map(|it| it.files).filter(|it| *it > 0).map(|it| {
         let said = (look.texts.files_changed_in)(usize::try_from(it).unwrap_or(usize::MAX));
@@ -234,12 +235,15 @@ fn size_of(pull: &Pull, detail: Option<&PullDetail>, look: &Look) -> El {
     let count = |sign: &str, lines: u64, color| {
         text(format!("{sign}{lines}")).key(sign.to_owned()).font(CODE).color(color)
     };
-    let lines = row()
-        .key("lines")
-        .gap(4.0)
-        .center_y()
-        .child(count("+", pull.added, super::grown(look)))
-        .child(count("−", pull.removed, theme.diff_dots.1));
+    let lines = row().gap(4.0).center_y().child(count("+", pull.added, super::grown(look))).child(count(
+        "−",
+        pull.removed,
+        theme.diff_dots.1,
+    ));
+    let lines = match app.pulls.viewing {
+        Some(of) => hints::counted(lines, Place::Page, of, pull),
+        None => lines.key("lines"),
+    };
     row().key("size").gap(8.0).center_y().children(files).child(lines)
 }
 
@@ -320,5 +324,5 @@ fn condensed(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look) -
         .child(arrow.key("arrow"))
         .child(branch("head", &pull.branch))
         .child(spacer())
-        .child(size_of(pull, detail, look))
+        .child(size_of(app, pull, detail, look))
 }

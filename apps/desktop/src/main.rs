@@ -174,6 +174,7 @@ fn window() -> Window<App> {
     let window = window.on_key_up_capture(App::key_let_go).on_quit_key(App::quit_menu_key);
     let window = window.on_modifiers(|app, mods, _| {
         app.number_threads(mods.cmd && !mods.shift && !mods.alt);
+        app.pull_list.quick.held = mods.shift && !mods.cmd && !mods.ctrl && !mods.alt && !mods.logo;
         for (_, pane) in app.panes() {
             pane.link_with(mods.cmd);
         }

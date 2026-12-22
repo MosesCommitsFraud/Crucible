@@ -448,6 +448,8 @@ impl App {
         act: MergeAct,
         done: Result<(), Failure>,
     ) {
+        let merged = matches!(act, MergeAct::Merge { .. }).then_some(PullState::Merged);
+        self.quick_done((project, number), merged, &done);
         if !self.is_in_sight(project, number) {
             return;
         }
@@ -483,6 +485,12 @@ impl App {
     }
 
     pub fn pull_acted(&mut self, project: ProjectId, number: u64, act: &PullAct, done: Result<(), Failure>) {
+        let state = match act {
+            PullAct::Close { .. } => Some(PullState::Closed),
+            PullAct::Reopen { .. } | PullAct::Ready => Some(PullState::Open),
+            _ => None,
+        };
+        self.quick_done((project, number), state, &done);
         if !self.is_in_sight(project, number) {
             return;
         }

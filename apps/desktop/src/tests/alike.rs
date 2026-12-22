@@ -188,7 +188,7 @@ fn the_list_shows_only_some_computers() {
     assert_eq!(homes(&window), [None, server.clone()]);
     window.rt.update(move |app, _| app.limit_to(vec![here]));
     window.settle();
-    window.click("/tools/scope");
+    window.click("/tools/scope-trigger/scope");
     window.settle();
     // Nothing is chosen by the key that unfolds the computers.
     window.click("/filter/computers");
@@ -198,7 +198,7 @@ fn the_list_shows_only_some_computers() {
     window.settle();
     assert_eq!(homes(&window), [None]);
     let name = window.rt.state.name_of(&None);
-    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/tools/scope/limited")));
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/tools/scope-trigger/scope/limited")));
     assert!(window.shows(&name));
     assert_eq!(window.rt.state.scoped(), [here], "it is also on the other one");
 
@@ -237,7 +237,7 @@ fn a_project_is_pinned_and_set_from_the_filter() {
     let (app, ..) = ready();
     let mut window = Window::sized((1280.0, 800.0), move |it| *it = app);
     window.settle();
-    window.click("/tools/scope");
+    window.click("/tools/scope-trigger/scope");
     window.settle();
     let has = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
     assert!(!has(&window, "/scope-2/acts/pin") && has(&window, "/scope-2/badge"));

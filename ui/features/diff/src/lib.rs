@@ -397,6 +397,11 @@ impl Review {
         self.naming == 0.0 || self.naming >= bar::ROOMY
     }
 
+    /// Whether there is hardly room for one of them.
+    pub fn names_neither(&self) -> bool {
+        self.naming != 0.0 && self.naming < bar::TIGHT
+    }
+
     pub fn ignores_space(&self) -> bool {
         self.ignore_space
     }

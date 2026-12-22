@@ -6,6 +6,7 @@ use crucible_theme::icons;
 use rune::{Color, El, Icon, icon};
 
 use crate::app::App;
+use crate::beyond::Side;
 use crate::commit::{Did, Step};
 
 /// How often it is asked again while the thread is open. Each time asks a server.
@@ -16,13 +17,15 @@ const MOST: usize = 500;
 impl App {
     /// Asks the forge, through the daemon, about the open thread's branch.
     pub fn look_at_pull(&self) {
-        if let (Some(thread), Some(link)) = (self.open, &self.link) {
+        if let (Some(thread), Some(link)) = (self.spot(), &self.link) {
             link.pull(thread);
         }
     }
 
     pub fn pulled(&mut self, thread: ThreadId, pull: Option<Pull>, missing: bool) {
         match &pull {
+            // The list shows what came of the thread's own branch.
+            _ if self.is_beyond() => {}
             Some(pull) => _ = self.list.pulls.insert(thread, pull.clone()),
             // What was not found because nobody could ask says nothing.
             None if missing => _ = self.list.pulls.remove(&thread),
@@ -69,30 +72,48 @@ impl App {
         }
         if here {
             // It was pushed for that.
-            self.look_at_changes();
+            self.look_at_front();
         }
     }
 
-    /// Whether the open thread's branch has commits for another one and no pull request with them yet.
+    /// The repository that something is asked about, which is the thread's own otherwise.
+    pub fn side_in_front(&self) -> Side<'_> {
+        self.side(self.front())
+    }
+
     pub fn can_open_pull(&self) -> bool {
-        let Some(found) = self.leaving.as_ref().map(|it| &it.found) else { return false };
-        let free = match self.shown_pull() {
-            Some(pull) => pull.state == PullState::Closed,
-            None => self.open.is_some() && self.no_pull == self.open,
-        };
+        self.side_in_front().can_open_pull()
+    }
+
+    /// The pull request of the open thread, if it can still be merged.
+    pub fn unmerged_pull(&self) -> Option<&Pull> {
+        self.side_in_front().unmerged_pull()
+    }
+
+    /// The pull request of the open thread, as it was last seen.
+    pub fn shown_pull(&self) -> Option<&Pull> {
+        self.side_in_front().pull
+    }
+}
+
+impl<'a> Side<'a> {
+    /// Whether the branch has commits for another one and no pull request with them yet.
+    pub fn can_open_pull(self) -> bool {
+        let Some(found) = self.leaving.map(|it| &it.found) else { return false };
+        let free = self.pull.map_or(self.no_pull, |it| it.state == PullState::Closed);
         free && found.onto.is_some()
             && !found.beyond.is_empty()
             && !found.beyond.iter().any(|it| it.credits_agent)
     }
 
-    /// The pull request of the open thread, if it can still be merged.
-    pub fn unmerged_pull(&self) -> Option<&Pull> {
-        self.shown_pull().filter(|it| matches!(it.state, PullState::Open | PullState::Draft))
+    pub fn unmerged_pull(self) -> Option<&'a Pull> {
+        self.pull.filter(|it| matches!(it.state, PullState::Open | PullState::Draft))
     }
 
-    /// The pull request of the open thread, as it was last seen.
-    pub fn shown_pull(&self) -> Option<&Pull> {
-        self.pull.as_ref().filter(|(thread, _)| self.open == Some(*thread)).map(|(_, it)| it)
+    /// Nothing half done is committed.
+    pub fn can_commit(self) -> bool {
+        let rests = self.app.open.is_some_and(|it| self.app.state.active_turn(it).is_none());
+        rests && self.leaving.is_some_and(|it| !it.busy())
     }
 }
 

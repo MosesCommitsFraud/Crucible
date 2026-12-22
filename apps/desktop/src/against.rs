@@ -12,6 +12,7 @@ use crate::app::App;
 use crate::overview::ago;
 
 pub use view::bar;
+pub(crate) use view::head_and_arrow;
 
 /// The field that searches the branches.
 const SEARCH: &str = "against-search";
@@ -103,23 +104,36 @@ impl App {
 
     /// What the menu of the changes has besides the usual ones.
     pub fn offered_changes(&self, texts: &'static Texts) -> Offers {
-        let now = (self.clock)();
-        let Some(found) = self.compared() else { return Offers::default() };
         let page = self.repository_in_front().and_then(|it| it.home.as_deref());
+        self.offered_with(self.compared(), page, texts)
+    }
+
+    /// The commits are those of the repository that is shown, the turns those of the thread.
+    pub fn offered_with(
+        &self,
+        found: Option<&Compared>,
+        page: Option<&str>,
+        texts: &'static Texts,
+    ) -> Offers {
+        let now = (self.clock)();
         let page = |id: &str| page.map(|it| format!("https://{it}/commit/{id}"));
-        let commits = found.commits.iter().map(|it| PastCommit {
-            id: it.id.clone(),
-            title: it.title.clone(),
-            when: ago(it.at, now, texts),
-            page: page(&it.id),
+        let commits = found.map(|it| it.commits.iter()).map(|all| {
+            all.map(|it| PastCommit {
+                id: it.id.clone(),
+                title: it.title.clone(),
+                when: ago(it.at, now, texts),
+                page: page(&it.id),
+            })
+            .collect()
         });
+        let kept_turns = self.compared().map_or(&[][..], |it| &it.turns);
         let turns = self.chat.ended_turns();
-        let kept = turns.into_iter().filter(|it| found.turns.contains(&it.0));
+        let kept = turns.into_iter().filter(|it| kept_turns.contains(&it.0));
         let turns = kept.map(|(id, number, at)| (id, number, crucible_kit::clock(texts, at, now)));
         Offers {
             turns: turns.collect::<Vec<_>>().into_iter().rev().collect(),
-            commits: Some(commits.collect()),
-            more: found.more,
+            commits,
+            more: found.is_some_and(|it| it.more),
         }
     }
 

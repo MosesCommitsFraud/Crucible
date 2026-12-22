@@ -40,6 +40,9 @@ impl App {
         if let (Some(project), Some(link)) = (self.scope(), &self.link) {
             link.setup(project);
         }
+        if let Some(project) = self.scope() {
+            self.look_at_tracked(project);
+        }
     }
 
     /// What the project shown says itself.

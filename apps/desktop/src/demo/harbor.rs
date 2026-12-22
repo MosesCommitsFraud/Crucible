@@ -923,6 +923,7 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
         setup: None,
         folder: None,
         keep_builds: false,
+        tracked: Vec::new(),
         actions: (name == "harbor")
             .then(|| ProjectAction {
                 name: "Dev server".into(),

@@ -112,6 +112,15 @@ pub struct Leaving {
 }
 
 impl Leaving {
+    /// Whether a dialog about it is open.
+    pub fn asks(&self) -> bool {
+        self.commit.is_some()
+            || self.asked.is_some()
+            || self.pull.is_some()
+            || self.merging.is_some()
+            || self.publish.is_some()
+    }
+
     pub fn busy(&self) -> bool {
         self.doing.is_some()
     }
@@ -229,6 +238,7 @@ impl App {
         // The first commit makes something of the repository that worktrees and branches can start from.
         if let (Ok(Some(found)), Some(link)) = (&result, &self.link)
             && !found.fresh
+            && !self.is_beyond()
             && let Some(project) = self.state.threads.get(&thread).and_then(|it| it.project)
             && self.repositories.get(&project).is_some_and(Option::is_none)
         {
@@ -248,7 +258,7 @@ impl App {
             Err(problem) => self.problem = Some(problem),
         }
         if self.open == Some(thread) {
-            self.look_at_changes();
+            self.look_at_front();
         }
     }
 
@@ -314,7 +324,7 @@ impl App {
     /// Says whether it is on its way.
     fn commit(&mut self, part: Part, onward: Onward) -> bool {
         let (ready, since) = (self.can_commit(), (self.clock)());
-        let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving) else {
+        let (Some(thread), Some(link), Some(leaving)) = (self.spot(), &self.link, &mut self.leaving) else {
             return false;
         };
         if ready {
@@ -327,7 +337,7 @@ impl App {
 
     fn push_and(&mut self, onward: Onward) {
         let since = (self.clock)();
-        if let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving)
+        if let (Some(thread), Some(link), Some(leaving)) = (self.spot(), &self.link, &mut self.leaving)
             && !leaving.busy()
         {
             link.push(thread);
@@ -338,7 +348,7 @@ impl App {
 
     fn catch_up(&mut self) {
         let since = (self.clock)();
-        if let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving)
+        if let (Some(thread), Some(link), Some(leaving)) = (self.spot(), &self.link, &mut self.leaving)
             && !leaving.busy()
         {
             link.catch_up(thread);
@@ -369,13 +379,12 @@ impl App {
             }
             Err(problem) => self.problem = Some(problem),
         }
-        self.look_at_changes();
+        self.look_at_front();
     }
 
     /// Nothing half done is committed.
     pub fn can_commit(&self) -> bool {
-        let rests = self.open.is_some_and(|it| self.state.active_turn(it).is_none());
-        rests && self.leaving.as_ref().is_some_and(|it| !it.busy())
+        self.side_in_front().can_commit()
     }
 }
 

@@ -32,7 +32,7 @@ impl Part {
 
 impl Engine {
     pub async fn uncommitted(&self, thread: ThreadId) -> Answered {
-        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let place = self.place(thread, None).await?;
         let found = crucible_git::touched(&place.folder).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
         let files = found.into_iter().map(|it| Touched { path: it.path, lines: it.lines }).collect();
@@ -59,7 +59,7 @@ impl Engine {
                 go_back(folder, was.as_deref(), &branch).await;
                 return Err(refused(error));
             }
-            if let Some(was) = was {
+            if let Some(was) = was.filter(|_| self.within.is_none()) {
                 // Only a thread with a branch of its own takes note of it.
                 let _ = self.inbox.send(Message::Branched { thread, was, branch }).await;
             }

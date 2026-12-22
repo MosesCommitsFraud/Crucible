@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use anyhow::Result;
 use crucible_client::ssh::{Found as Brought, Host, Keys, Trouble, program_for};
@@ -24,6 +23,8 @@ use crucible_proto::{
 };
 use tokio::sync::mpsc;
 
+pub use self::repository::Spot;
+use self::repository::{Ask, Asker};
 use crate::attach::plain;
 use crate::commit::Part;
 use crate::hosts::Asked;
@@ -32,7 +33,10 @@ use crate::preparing::Known;
 use crate::reason::own;
 use crate::said::Seeker;
 use crate::screen::Shown;
+use crate::tracked::Listed;
 use crate::worktree::Tree;
+
+pub mod repository;
 
 /// Which pull requests of a project are wanted, and how many at most.
 #[derive(Clone, Debug, PartialEq)]
@@ -88,9 +92,12 @@ pub enum News {
     Folder(Option<Arc<str>>, String, Result<Folder, Failure>),
     /// The last is whether there is one without a commit yet.
     Repository(ProjectId, Option<Repository>, bool),
+    ProjectFolders(ProjectId, Listed),
     Initialized(ProjectId, Result<(Option<Repository>, bool), Failure>),
     /// What the commit or push of a thread is at.
     Underway(ThreadId, Underway),
+    /// The same about another repository of the thread's project.
+    Within(String, Box<News>),
     /// It works somewhere else now, or why not.
     MovedThread(ThreadId, Result<(), Failure>),
     Relocated(ThreadId, Result<(), Failure>),
@@ -322,6 +329,7 @@ enum Wish {
     Accounts(Call),
     Repository(ProjectId),
     InitRepository(ProjectId),
+    ProjectFolders(ProjectId),
     Switch(ProjectId, String, bool),
     Setup(ProjectId),
     Skills(String, Option<ProjectId>),
@@ -369,14 +377,10 @@ enum Wish {
     /// Makes the thread's worktree usable as it is, and then runs this.
     SkipSetup(ThreadId, Command),
     Worth(ThreadId, TurnId),
-    Changes(ThreadId, Span, bool, Option<String>),
-    Compared(ThreadId, Option<String>),
     RemoveWorktree(Tree, bool),
     ChangesSince(ThreadId, Kept),
     Discard(ThreadId, Option<Kept>, Vec<String>, Option<Section>, Option<String>),
     Restore(ThreadId, Kept),
-    Outgoing(ThreadId, u64, bool),
-    Pull(ThreadId),
     Pulls(ProjectId, PullsAsked),
     PullDetail(ProjectId, u64),
     Guide(ProjectId, String),
@@ -419,15 +423,9 @@ enum Wish {
     EditPull(ProjectId, u64, PullEdit),
     /// The pull request, its last commit and what is done about its merge.
     MergeOnPage(ProjectId, u64, String, MergeAct),
-    /// One of the calls that do something with a pull request.
-    ActOnPull(ThreadId, Call),
-    /// Whether it is also pushed, and whether an empty message is written by a model.
-    Commit(ThreadId, Part, bool),
-    CatchUp(ThreadId),
+    /// About one repository of a thread.
+    About(Spot, Ask),
     ForgeHosts(ThreadId),
-    Publish(ThreadId, Publish),
-    Uncommitted(ThreadId),
-    Push(ThreadId),
     Storage,
     /// Since then.
     Prices(Option<Prices>),
@@ -470,10 +468,7 @@ pub enum Given {
     File(PathBuf),
     Pasted(Vec<u8>),
 }
-
 /// What the daemon takes with one message is 16 MiB, and a third of that is lost to the encoding.
-/// How often it is asked what a commit is at.
-const WATCH: Duration = Duration::from_millis(250);
 const LARGEST: usize = 11 * 1024 * 1024;
 
 pub type Report = Arc<dyn Fn(News) + Send + Sync>;
@@ -503,27 +498,19 @@ impl Wish {
             | Self::MoveThreadTo(it, _)
             | Self::LoadToCopy(it)
             | Self::DrawPage(it, _)
-            | Self::Changes(it, ..)
             | Self::Worth(it, _)
             | Self::RemoveWorktree(Tree::Of(it), _)
             | Self::ChangesSince(it, _)
             | Self::Discard(it, ..)
             | Self::Restore(it, _)
-            | Self::Outgoing(it, ..)
-            | Self::Uncommitted(it)
-            | Self::CatchUp(it)
             | Self::ForgeHosts(it)
-            | Self::Publish(it, _)
-            | Self::Pull(it)
-            | Self::ActOnPull(it, _)
-            | Self::Commit(it, ..)
-            | Self::Push(it)
             | Self::Files(it)
             | Self::Search(it, _)
             | Self::ChangeFile(it, _)
             | Self::File(it, ..)
             | Self::SaveFile(it, _)
             | Self::Attach(Some(it), ..) => Some(Thing::Thread(*it)),
+            Self::About(it, _) => Some(Thing::Thread(it.thread)),
             Self::Repository(it)
             | Self::Switch(it, ..)
             | Self::Setup(it)
@@ -595,6 +582,7 @@ fn about(command: &Command) -> Option<Thing> {
         | C::PinProject { project, .. }
         | C::ArchiveProject { project, .. }
         | C::KeepBuilds { project, .. }
+        | C::TrackFolders { project, .. }
         | C::TakeIssues { project, .. }
         | C::SetActions { project, .. }
         | C::ShareActions { project }
@@ -1021,13 +1009,13 @@ impl Link {
     }
 
     /// `against` is the branch they are compared to, unless the daemon chooses it.
-    pub fn changes(&self, thread: ThreadId, span: Span, ignore_space: bool, against: Option<String>) {
-        self.wish(Wish::Changes(thread, span, ignore_space, against));
+    pub fn changes(&self, at: impl Into<Spot>, span: Span, ignore_space: bool, against: Option<String>) {
+        self.about(at, Ask::Changes(span, ignore_space, against));
     }
 
     /// Answered with [`News::Compared`].
-    pub fn compared(&self, thread: ThreadId, against: Option<String>) {
-        self.wish(Wish::Compared(thread, against));
+    pub fn compared(&self, at: impl Into<Spot>, against: Option<String>) {
+        self.about(at, Ask::Compared(against));
     }
 
     /// Answered with [`News::Worth`].
@@ -1054,12 +1042,12 @@ impl Link {
         self.wish(Wish::Discard(thread, since, paths, section, against));
     }
 
-    pub fn outgoing(&self, thread: ThreadId, asked: u64, fetch: bool) {
-        self.wish(Wish::Outgoing(thread, asked, fetch));
+    pub fn outgoing(&self, at: impl Into<Spot>, asked: u64, fetch: bool) {
+        self.about(at, Ask::Outgoing(asked, fetch));
     }
 
-    pub fn pull(&self, thread: ThreadId) {
-        self.wish(Wish::Pull(thread));
+    pub fn pull(&self, at: impl Into<Spot>) {
+        self.about(at, Ask::Pull);
     }
 
     /// Answered with [`News::Pulls`].
@@ -1270,27 +1258,30 @@ impl Link {
     }
 
     /// With `write`, a model writes what is empty.
-    pub fn open_pull(&self, thread: ThreadId, title: String, body: String, draft: bool, write: bool) {
-        self.wish(Wish::ActOnPull(thread, Call::OpenPull { thread, title, body, draft, write }));
+    pub fn open_pull(&self, at: Spot, title: String, body: String, draft: bool, write: bool) {
+        let thread = at.thread;
+        self.about(at, Ask::OnPull(Box::new(Call::OpenPull { thread, title, body, draft, write })));
     }
 
-    pub fn ready_pull(&self, thread: ThreadId, number: u64) {
-        self.wish(Wish::ActOnPull(thread, Call::ReadyPull { thread, number }));
+    pub fn ready_pull(&self, at: Spot, number: u64) {
+        let thread = at.thread;
+        self.about(at, Ask::OnPull(Box::new(Call::ReadyPull { thread, number })));
     }
 
     /// `head` is the last commit that the person saw.
-    pub fn merge_pull(&self, thread: ThreadId, number: u64, head: String, how: Merging) {
-        self.wish(Wish::ActOnPull(thread, Call::MergePull { thread, number, head, how }));
+    pub fn merge_pull(&self, at: Spot, number: u64, head: String, how: Merging) {
+        let thread = at.thread;
+        self.about(at, Ask::OnPull(Box::new(Call::MergePull { thread, number, head, how })));
     }
 
     /// With `write`, a model writes the message if it is empty.
-    pub fn commit(&self, thread: ThreadId, part: Part, push: bool) {
-        self.wish(Wish::Commit(thread, part, push));
+    pub fn commit(&self, at: impl Into<Spot>, part: Part, push: bool) {
+        self.about(at, Ask::Commit(part, push));
     }
 
     /// Answered with [`News::CaughtUp`].
-    pub fn catch_up(&self, thread: ThreadId) {
-        self.wish(Wish::CatchUp(thread));
+    pub fn catch_up(&self, at: impl Into<Spot>) {
+        self.about(at, Ask::CatchUp);
     }
 
     /// Those of the computer this thread is on. Answered with [`News::ForgeHosts`].
@@ -1299,13 +1290,13 @@ impl Link {
     }
 
     /// Answered with [`News::Published`].
-    pub fn publish(&self, thread: ThreadId, publish: Publish) {
-        self.wish(Wish::Publish(thread, publish));
+    pub fn publish(&self, at: impl Into<Spot>, publish: Publish) {
+        self.about(at, Ask::Publish(publish));
     }
 
     /// Answered with [`News::Uncommitted`].
-    pub fn uncommitted(&self, thread: ThreadId) {
-        self.wish(Wish::Uncommitted(thread));
+    pub fn uncommitted(&self, at: impl Into<Spot>) {
+        self.about(at, Ask::Uncommitted);
     }
 
     pub fn storage(&self) {
@@ -1349,8 +1340,13 @@ impl Link {
         self.wish(Wish::InitRepository(project));
     }
 
-    pub fn push(&self, thread: ThreadId) {
-        self.wish(Wish::Push(thread));
+    /// Answered with [`News::ProjectFolders`].
+    pub fn project_folders(&self, project: ProjectId) {
+        self.wish(Wish::ProjectFolders(project));
+    }
+
+    pub fn push(&self, at: impl Into<Spot>) {
+        self.about(at, Ask::Push);
     }
 
     /// `discard` also removes what is not saved.
@@ -1481,6 +1477,10 @@ impl Link {
     /// For news that do not come from the daemon's answers.
     pub fn report(&self) -> Report {
         self.report.clone()
+    }
+
+    fn about(&self, at: impl Into<Spot>, ask: Ask) {
+        self.wish(Wish::About(at.into(), ask));
     }
 
     fn wish(&self, wish: Wish) {
@@ -1619,24 +1619,6 @@ async fn serve(
                     ask(&client, call, &report, move |reply| match reply {
                         Reply::Restored { before } => Some(News::Discarded { thread, paths, since, before }),
                         _ => None,
-                    });
-                }
-                Some(Wish::Outgoing(thread, asked, fetch)) => {
-                    let (client, report) = (client.clone(), report.clone());
-                    tokio::spawn(async move {
-                        // The changes already say if Git does not answer.
-                        if let Ok(found) = leave(&client, Call::Outgoing { thread, fetch }).await {
-                            report(News::Outgoing(thread, asked, found));
-                        }
-                    });
-                }
-                Some(Wish::Pull(thread)) => {
-                    let (client, report) = (client.clone(), report.clone());
-                    tokio::spawn(async move {
-                        // Without an answer it stays as it was.
-                        if let Ok(Reply::Pull { pull, missing }) = client.call(Call::Pull { thread }).await {
-                            report(News::Pull(thread, pull.map(|it| *it), missing));
-                        }
                     });
                 }
                 Some(Wish::Pulls(project, asked)) => {
@@ -2084,26 +2066,6 @@ async fn serve(
                         report(News::CheckLog(url, found));
                     });
                 }
-                Some(Wish::ActOnPull(thread, call)) => {
-                    let (client, report) = (client.clone(), report.clone());
-                    tokio::spawn(async move {
-                        report(News::Pulled(thread, match client.call(call).await {
-                            Ok(Reply::Pull { pull, .. }) => Ok(pull.map(|it| *it)),
-                            Ok(_) => Err(Reason::Unknown.into()),
-                            Err(error) => Err(error.into()),
-                        }));
-                    });
-                }
-                Some(Wish::CatchUp(thread)) => {
-                    let (client, report) = (client.clone(), report.clone());
-                    tokio::spawn(async move {
-                        report(News::CaughtUp(thread, match client.call(Call::CatchUp { thread }).await {
-                            Ok(Reply::CaughtUp { taken, outgoing }) => Ok((taken, outgoing)),
-                            Ok(_) => Err(Reason::Unknown.into()),
-                            Err(error) => Err(error.into()),
-                        }));
-                    });
-                }
                 Some(Wish::ForgeHosts(_)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
@@ -2112,48 +2074,6 @@ async fn serve(
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         }));
-                    });
-                }
-                Some(Wish::Publish(thread, publish)) => {
-                    let (client, report) = (client.clone(), report.clone());
-                    tokio::spawn(async move {
-                        let call = Call::Publish { thread, publish };
-                        report(News::Published(thread, match client.call(call).await {
-                            Ok(Reply::Published { published }) => Ok(published),
-                            Ok(_) => Err(Reason::Unknown.into()),
-                            Err(error) => Err(error.into()),
-                        }));
-                    });
-                }
-                Some(Wish::Uncommitted(thread)) => {
-                    let (client, report) = (client.clone(), report.clone());
-                    tokio::spawn(async move {
-                        report(News::Uncommitted(thread, match client.call(Call::Uncommitted { thread }).await {
-                            Ok(Reply::Uncommitted { files }) => Ok(files),
-                            Ok(_) => Err(Reason::Unknown.into()),
-                            Err(error) => Err(error.into()),
-                        }));
-                    });
-                }
-                Some(Wish::Commit(thread, part, push)) => {
-                    let (client, report) = (client.clone(), report.clone());
-                    tokio::spawn(async move {
-                        let Part { message, paths, apart } = part;
-                        let write = message.is_empty();
-                        // A daemon that is older only knows the whole.
-                        let call = if paths.is_none() && !apart {
-                            Call::Commit { thread, message, write }
-                        } else {
-                            Call::CommitPart { thread, message, write, paths, apart }
-                        };
-                        let mut result = watched(&client, thread, &report, leave(&client, call)).await;
-                        if push && let Ok(found) = &result {
-                            // It stays committed, also if the server refuses it.
-                            report(News::Committed(thread, found.clone()));
-                            let push = leave(&client, Call::Push { thread });
-                            result = watched(&client, thread, &report, push).await;
-                        }
-                        report(News::Left(thread, result));
                     });
                 }
                 Some(Wish::Storage) => {
@@ -2401,13 +2321,6 @@ async fn serve(
                         report(News::Cleaned(path, cleaned.map(drop).map_err(Failure::from)));
                     });
                 }
-                Some(Wish::Push(thread)) => {
-                    let (client, report) = (client.clone(), report.clone());
-                    tokio::spawn(async move {
-                        let push = leave(&client, Call::Push { thread });
-                        report(News::Left(thread, watched(&client, thread, &report, push).await));
-                    });
-                }
                 Some(Wish::RemoveWorktree(tree, discard)) => {
                     let (client, report) = (client.clone(), report.clone());
                     let call = match tree.clone() {
@@ -2442,6 +2355,14 @@ async fn serve(
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         }));
+                    });
+                }
+                Some(Wish::ProjectFolders(project)) => {
+                    ask(&client, Call::ProjectFolders { project }, &report, move |reply| match reply {
+                        Reply::ProjectFolders { folders, offered, .. } => {
+                            Some(News::ProjectFolders(project, Listed { folders, offered }))
+                        }
+                        _ => None,
                     });
                 }
                 Some(Wish::Switch(project, branch, create)) => {
@@ -2860,27 +2781,9 @@ async fn serve(
                         report(News::Worth(thread, turn, changes));
                     });
                 }
-                Some(Wish::Compared(thread, against)) => {
-                    let (client, report) = (client.clone(), report.clone());
-                    tokio::spawn(async move {
-                        report(News::Compared(thread, match client.call(Call::Compared { thread, against }).await {
-                            Ok(Reply::Compared { compared }) => Ok(compared),
-                            Ok(_) => Ok(None),
-                            Err(error) => Err(error.into()),
-                        }));
-                    });
-                }
-                Some(Wish::Changes(thread, span, ignore_space, against)) => {
-                    let (client, report) = (client.clone(), report.clone());
-                    tokio::spawn(async move {
-                        // Always answered, because the window asks again only after an answer.
-                        let call = Call::Changes { thread, span, ignore_space, against };
-                        report(News::Changes(thread, match client.call(call).await {
-                            Ok(Reply::Changes { changes }) => Ok(changes),
-                            Ok(_) => Ok(None),
-                            Err(error) => Err(error.into()),
-                        }));
-                    });
+                Some(Wish::About(spot, ask)) => {
+                    let asker = Asker { client: client.clone(), spot };
+                    tokio::spawn(repository::serve(asker, ask, report.clone()));
                 }
             },
         }
@@ -2956,37 +2859,6 @@ async fn attach(client: &Client, given: Given, whole: bool, far: bool) -> Result
             readable(file).filter(|_| failure.reason == Some(Reason::NoImage)).ok_or(failure)
         }
     }
-}
-
-async fn leave(client: &Client, call: Call) -> Result<Option<Outgoing>, Failure> {
-    match client.call(call).await {
-        Ok(Reply::Outgoing { outgoing }) => Ok(outgoing),
-        Ok(_) => Ok(None),
-        Err(error) => Err(error.into()),
-    }
-}
-
-/// Tells what the commit or push is at while it runs.
-async fn watched<T>(client: &Client, thread: ThreadId, report: &Report, runs: impl Future<Output = T>) -> T {
-    let watch = async {
-        let mut last = Underway::default();
-        // A daemon that is older does not know.
-        while let Ok(Reply::Underway { underway }) = client.call(Call::Underway { thread }).await {
-            let new = underway.unwrap_or_default();
-            if new != last {
-                report(News::Underway(thread, new.clone()));
-                last = new;
-            }
-            tokio::time::sleep(WATCH).await;
-        }
-        std::future::pending::<()>().await
-    };
-    let done = tokio::select! {
-        done = runs => done,
-        () = watch => unreachable!("it goes on until the other ends"),
-    };
-    report(News::Underway(thread, Underway::default()));
-    done
 }
 
 /// Whether nothing is missing if the connection is lost before the answer: the window asks again once it is back,

@@ -81,7 +81,9 @@ fn content(app: &App, look: &Look, lights: f32, buttons: f32, end: Option<El>, l
     let shown = match app.panel.shown {
         Tab::New => page::page(app, look, layer),
         Tab::Changes => {
-            let changes = review(app, look, crate::view::REVIEW, layer).grow(1.0).shrink().min_h(0.0);
+            let access =
+                if app.beyond.looks() { crate::beyond::changes::REVIEW } else { crate::view::REVIEW };
+            let changes = review(app, look, access, layer).grow(1.0).shrink().min_h(0.0);
             col().w_full().grow(1.0).min_h(0.0).child(changes)
         }
         Tab::Files | Tab::File(_) => files::files(app, look, layer),

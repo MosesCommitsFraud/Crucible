@@ -221,6 +221,7 @@ impl App {
 
     /// What a turn changed, or the same file among all changes of the thread: an older turn's may be gone by now.
     pub fn show_changes_of(&mut self, turn: TurnId, path: Option<&str>, tx: &mut Tx) {
+        self.leave_looked();
         self.show_beside(Tab::Changes);
         if let Some(path) = path {
             if self.review.source() != &Source::Thread {

@@ -143,7 +143,7 @@ impl App {
             }
         }
         if self.open == Some(thread) {
-            self.look_at_changes();
+            self.look_at_front();
         }
     }
 
@@ -191,7 +191,7 @@ impl App {
 
     fn send_publish(&mut self) {
         let since = (self.clock)();
-        let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving) else {
+        let (Some(thread), Some(link), Some(leaving)) = (self.spot(), &self.link, &mut self.leaving) else {
             return;
         };
         let Some(publishing) = leaving.publish.as_mut().filter(|it| it.is_ready()) else { return };

@@ -19,10 +19,11 @@ use crucible_proto::{
     Account, AccountSetup, Answer, Attachment, Blob, COMPACT, Changes, Chores, Cleared, Command, CommandId,
     Commit, Content, Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId, HtmlPage, IssueAct,
     IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept, LargeFile, LineRemark, Listening, Logged,
-    Measured, Merging, NameKind, Named, NoticeAct, Outgoing, Prices, ProjectAction, ProjectId, PullQuery,
-    PullState, Reason, ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind, SecretReference,
-    Section, Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolClass,
-    Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup, told_quotes,
+    Measured, Merging, NameKind, Named, NoticeAct, Outgoing, Prices, Project, ProjectAction, ProjectId,
+    PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind,
+    SecretReference, Section, Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied,
+    Time, ToolClass, TrackedFolder, Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup,
+    told_quotes,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -275,6 +276,10 @@ enum Message {
         id: HandoverId,
         thread: ThreadId,
         reply: oneshot::Sender<Result<handover::Unpacking, Failure>>,
+    },
+    Project {
+        project: ProjectId,
+        reply: oneshot::Sender<Result<Project, Failure>>,
     },
     Root {
         project: ProjectId,
@@ -580,6 +585,8 @@ pub struct Engine {
     ways: underway::Ways,
     secrets: crate::secrets::Secrets,
     guides: Arc<guides::Guides>,
+    /// Another repository of the project that this is about, by its path.
+    within: Option<String>,
 }
 
 /// The seldom tools each thread found with `find_tools`, until the daemon stops.
@@ -594,6 +601,25 @@ impl Engine {
         let (reply, answer) = oneshot::channel();
         self.inbox.send(message(reply)).await.map_err(|_| gone())?;
         answer.await.map_err(|_| gone())?
+    }
+
+    /// The same for another repository of the project.
+    pub fn within(&self, repository: String) -> Self {
+        Self { within: Some(repository), ..self.clone() }
+    }
+
+    async fn place(&self, thread: ThreadId, turn: Option<TurnId>) -> Result<Place, Failure> {
+        let place = self.ask(|reply| Message::Place { thread, turn, reply }).await?;
+        match &self.within {
+            Some(repository) => place.within(repository.clone()).await,
+            None => Ok(place),
+        }
+    }
+
+    pub async fn project_folders(&self, project: ProjectId) -> Answered {
+        let project = self.ask(|reply| Message::Project { project, reply }).await?;
+        let looked = tokio::task::spawn_blocking(move || crate::tracked::list(&project)).await;
+        looked.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?
     }
 
     pub async fn run(&self, id: CommandId, command: Command) -> Answered {
@@ -656,9 +682,7 @@ impl Engine {
     /// Where a terminal starts.
     pub async fn folder(&self, place: TerminalPlace) -> Result<PathBuf, Failure> {
         let folder = match place {
-            TerminalPlace::Thread { thread } => {
-                self.ask(|reply| Message::Place { thread, turn: None, reply }).await?.folder
-            }
+            TerminalPlace::Thread { thread } => self.place(thread, None).await?.folder,
             TerminalPlace::Project { project } => self.ask(|reply| Message::Root { project, reply }).await?,
             TerminalPlace::Machine => std::env::home_dir().unwrap_or_else(std::env::temp_dir),
         };
@@ -823,7 +847,7 @@ impl Engine {
         against: Option<&str>,
     ) -> Answered {
         let turn = if let Span::Turn { turn } = span { Some(turn) } else { None };
-        let place = self.ask(|reply| Message::Place { thread, turn, reply }).await?;
+        let place = self.place(thread, turn).await?;
         let found = place.changes(&span, ignore_space, against).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
         Ok(Reply::Changes {
@@ -832,7 +856,7 @@ impl Engine {
     }
 
     pub async fn changes_since(&self, thread: ThreadId, since: Kept) -> Answered {
-        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let place = self.place(thread, None).await?;
         let found = place.changes_since(&kept(thread, since)).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
         let changes = match found {
@@ -893,7 +917,7 @@ impl Engine {
 
     /// The thread's folder while nobody works in it. Until the guards are dropped, messages for it wait.
     async fn resting(&self, thread: ThreadId) -> Result<(Place, Guards), Failure> {
-        let place = async || self.ask(|reply| Message::Place { thread, turn: None, reply }).await;
+        let place = async || self.place(thread, None).await;
         let busy = || Failure::from(Reason::Running);
         let found = place().await?;
         if found.busy {
@@ -909,7 +933,7 @@ impl Engine {
     }
 
     pub async fn outgoing(&self, thread: ThreadId, fetch: bool) -> Answered {
-        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let place = self.place(thread, None).await?;
         // No turn waits for the server.
         if fetch
             && !self.waits().await?
@@ -932,7 +956,7 @@ impl Engine {
 
     /// What the forge says about the branch of the thread's folder.
     pub async fn pull(&self, thread: ThreadId) -> Answered {
-        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let place = self.place(thread, None).await?;
         Ok(seen(&place).await)
     }
 
@@ -1303,7 +1327,7 @@ impl Engine {
             return Err(Reason::CreditsAgent.into());
         }
         self.push(thread).await?;
-        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let place = self.place(thread, None).await?;
         let found = place.outgoing().await.map_err(refused)?.unwrap_or_default();
         let written = if write && (title.is_empty() || body.is_empty()) && found.onto.is_some() {
             self.pull_words(thread, &place.folder, &found).await?
@@ -1319,14 +1343,14 @@ impl Engine {
     }
 
     pub async fn ready_pull(&self, thread: ThreadId, number: u64) -> Answered {
-        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let place = self.place(thread, None).await?;
         place.allowed()?;
         crate::forge::ready(&place.folder, number).await?;
         Ok(seen(&place).await)
     }
 
     pub async fn merge_pull(&self, thread: ThreadId, number: u64, head: &str, how: Merging) -> Answered {
-        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let place = self.place(thread, None).await?;
         place.allowed()?;
         // A thread may have none.
         let project = self.ask(|reply| Message::ProjectOf { thread, reply }).await.ok();
@@ -1336,7 +1360,7 @@ impl Engine {
     }
 
     pub async fn push(&self, thread: ThreadId) -> Answered {
-        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let place = self.place(thread, None).await?;
         let mut held = Vec::new();
         for keeping in place.allowed()? {
             held.push(keeping.lock_owned().await);
@@ -1690,7 +1714,7 @@ impl Engine {
         tool: &str,
         arguments: &serde_json::Value,
     ) -> Result<String, Failure> {
-        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let place = self.place(thread, None).await?;
         let html = crate::html::given(arguments, &place.folder)?;
         if tool == crate::html::PREVIEW {
             let shots = self.profile.data().join("browser-pictures");
@@ -2493,6 +2517,7 @@ pub fn start(
         ways,
         guides,
         secrets,
+        within: None,
     };
     engine.look_after_secrets();
     Ok((engine, stopped))
@@ -2629,6 +2654,11 @@ impl Worker {
                     users.map(|it| engine.keeping.entry(it.id).or_default().clone()).collect()
                 };
                 let found = self.state.threads.get(&thread).cloned().map(|it| Place {
+                    tracked: it
+                        .project
+                        .and_then(|it| self.state.projects.get(&it))
+                        .map(|it| it.tracked.clone())
+                        .unwrap_or_default(),
                     turn,
                     busy: self.state.threads.values().any(|other| {
                         other.workdir == it.workdir && self.state.active_turn(other.id).is_some()
@@ -2687,6 +2717,10 @@ impl Worker {
             Message::Roots { reply } => {
                 let all = self.state.projects.values().map(|it| (it.id, PathBuf::from(&it.root)));
                 let _ = reply.send(Ok(all.collect()));
+            }
+            Message::Project { project, reply } => {
+                let _ =
+                    reply.send(self.state.projects.get(&project).cloned().ok_or(Reason::NoProject.into()));
             }
             Message::Root { project, reply } => {
                 let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));
@@ -4317,6 +4351,7 @@ impl Worker {
             ways: self.ways.clone(),
             secrets: self.secrets.clone(),
             guides: self.guides.clone(),
+            within: None,
         }
     }
 
@@ -4431,6 +4466,8 @@ struct Place {
     trusted: bool,
     /// Held while something in the folder changes or is kept, so that the next turn in there waits for it.
     keeping: Vec<Arc<Mutex<()>>>,
+    /// Folders the user added to the project.
+    tracked: Vec<TrackedFolder>,
 }
 
 struct Checkout {
@@ -4469,6 +4506,21 @@ fn identity(folder: &Path) -> Option<String> {
 }
 
 impl Place {
+    /// Another repository of the project, if it has this one.
+    async fn within(self, path: String) -> Result<Self, Failure> {
+        // No state of the others is kept with a turn, and a worktree has only the files of its own repository.
+        if self.turn.is_some() || self.repository.is_some() {
+            return Err(Reason::NotOffered.into());
+        }
+        let look = move || {
+            let is_one = crate::tracked::has(&self.folder, &self.tracked, &path);
+            is_one.then(|| Self { folder: path.into(), base: None, ..self })
+        };
+        let looked = tokio::task::spawn_blocking(look).await;
+        let looked = looked.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
+        looked.ok_or_else(|| Reason::NoFolder.into())
+    }
+
     /// What the next turn waits for, if Git may run the project's hooks.
     fn allowed(&self) -> Result<Vec<Arc<Mutex<()>>>, Failure> {
         if !self.trusted {

@@ -320,6 +320,7 @@ mod tests {
             trusted: true,
             folder: None,
             keep_builds: false,
+            tracked: Vec::new(),
             actions: Vec::new(),
             own_actions: false,
             setup: None,

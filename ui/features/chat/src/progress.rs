@@ -30,13 +30,24 @@ pub struct Agent<'a> {
 }
 
 impl Chat {
-    /// The agent's list of things to do as it is now. Empty once everything was done in an earlier turn.
     /// Whether the agent has changed a file itself in this conversation.
     pub fn has_edited(&self) -> bool {
         let edits = |it: &Item| matches!(&it.kind, ItemKind::Tool(tool) if tool.class == ToolClass::Edit && tool.state == ToolState::Done);
         self.conversation.as_ref().is_some_and(|it| it.1.items.iter().any(edits))
     }
 
+    /// What the agent changed itself, as its tools call the files, the last first.
+    pub fn edited(&self) -> impl Iterator<Item = &str> {
+        let items = self.conversation.as_ref().map(|it| &it.1.items);
+        items.into_iter().flat_map(|it| it.iter().rev()).filter_map(|it| match &it.kind {
+            ItemKind::Tool(tool) if tool.class == ToolClass::Edit && tool.state == ToolState::Done => {
+                Some(tool.title.as_str())
+            }
+            _ => None,
+        })
+    }
+
+    /// The agent's list of things to do as it is now. Empty once everything was done in an earlier turn.
     pub fn todos(&self) -> Vec<Todo<'_>> {
         let found = self.items().iter().rev().find_map(|item| match &item.kind {
             ItemKind::Tool(tool) if tool.class == ToolClass::Todo && tool.parent.is_none() => {

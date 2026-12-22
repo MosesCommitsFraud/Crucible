@@ -14,6 +14,7 @@ pub enum Block {
     Scripts,
     Branch,
     Git,
+    Repositories,
     Servers,
     Lineage,
     Team,
@@ -31,12 +32,13 @@ pub enum Group {
 }
 
 impl Block {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Environment,
         Self::OpenIn,
         Self::Scripts,
         Self::Branch,
         Self::Git,
+        Self::Repositories,
         Self::Servers,
         Self::Lineage,
         Self::Team,
@@ -49,7 +51,7 @@ impl Block {
     pub fn group(self) -> Option<Group> {
         match self {
             Self::Environment | Self::OpenIn | Self::Scripts => Some(Group::Place),
-            Self::Branch | Self::Git => Some(Group::Git),
+            Self::Branch | Self::Git | Self::Repositories => Some(Group::Git),
             _ => None,
         }
     }
@@ -61,6 +63,7 @@ impl Block {
             Self::Scripts => texts.project_actions,
             Self::Branch => texts.show_branch,
             Self::Git => texts.show_git,
+            Self::Repositories => texts.repositories,
             Self::Servers => texts.servers,
             Self::Lineage => texts.lineage,
             Self::Team => texts.show_team,
@@ -147,7 +150,7 @@ mod tests {
         let all = order.all();
         assert_eq!(all.len(), Block::ALL.len());
         assert_eq!(all[..3], [Block::Environment, Block::OpenIn, Block::Scripts]);
-        assert_eq!(all[3..6], [Block::Git, Block::Servers, Block::Lineage]);
-        assert_eq!(all[10..], [Block::Branch, Block::MachineLoad]);
+        assert_eq!(all[3..6], [Block::Git, Block::Repositories, Block::Servers]);
+        assert_eq!(all[11..], [Block::Branch, Block::MachineLoad]);
     }
 }

@@ -6,7 +6,7 @@ use crucible_proto::{
     Answer, Attachment, COMPACT, COMPACTS_FIRST, COMPACTS_IDLE, Came, Command, Conversation, Delivery, Event,
     FRESH, Failure, FailureKind, Gone, HandoverId, Item, ItemId, ItemKind, Merged, Origin, Point, Project,
     ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Rewound, Thread, ThreadId, ThreadState,
-    Time, Trees, Turn, TurnId, TurnState, Usage, Using, Watching, without_quotes,
+    Time, TrackedFolder, Trees, Turn, TurnId, TurnState, Usage, Using, Watching, without_quotes,
 };
 
 use serde::{Deserialize, Serialize};
@@ -389,6 +389,7 @@ impl State {
                     trusted: false,
                     folder: None,
                     keep_builds: false,
+                    tracked: Vec::new(),
                     actions: Vec::new(),
                     own_actions: false,
                     setup: None,
@@ -441,6 +442,13 @@ impl State {
             }
             Command::KeepBuilds { project, keep } => {
                 let project = Project { keep_builds: keep, ..self.project(project)?.clone() };
+                Ok(Decision::event(Event::Project(project)))
+            }
+            Command::TrackFolders { project, folders } => {
+                if !TrackedFolder::are_usable(&folders) {
+                    return Err(invalid("a folder needs a path of its own and a name"));
+                }
+                let project = Project { tracked: folders, ..self.project(project)?.clone() };
                 Ok(Decision::event(Event::Project(project)))
             }
             Command::TakeIssues { project, from } => {

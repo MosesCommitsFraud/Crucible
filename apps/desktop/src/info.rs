@@ -11,6 +11,7 @@ pub mod lines;
 mod meters;
 pub mod order;
 pub mod place;
+mod repositories;
 mod tasks;
 
 use std::cell::Cell;
@@ -186,6 +187,7 @@ fn content(app: &App, block: Block, look: &Look, layer: &mut Vec<El>) -> Vec<El>
         Block::Environment if wants(Item::Environment) => return place::whereabouts(app, look, layer),
         Block::Branch if wants(Item::Branch) => return git::about_branch(app, look, layer),
         Block::Git => return git::steps(app, look, layer),
+        Block::Repositories if wants(Item::GitActions) => return repositories::part(app, look, layer),
         Block::OpenIn if wants(Item::OpenIn) && app.own_folder().is_some() => {
             Some(place::open_in(app, look, layer))
         }

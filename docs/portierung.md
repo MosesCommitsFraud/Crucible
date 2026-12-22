@@ -115,8 +115,8 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 - [x] Diffs mit Dateibaum, Kommentaren und Verwerfen
 - [x] Commit, Push, Pull Request, Repository veröffentlichen
-- [ ] Mehrere Repositories je Projekt
-- [x] Dateien mit Editor und Vorschau, Terminal unten und rechts, Projektaktionen, auch für alle Projekte (offen: Vorschau von HTML, PDF, Office, Ton, Video, Schriften und Notebooks, Aktionen aus einer Datei des Projekts)
+- [x] Mehrere Repositories je Projekt: in den Einstellungen des Projekts hinzufügen, in den Infos zum Thread sehen, committen und pushen, ihre Änderungen und Commits rechts. Welche ein Thread geändert hat, steht aus den Datei-Werkzeugen des Agenten fest; was ein Befehl im Terminal ändert, zählt nicht, so ein Repository fügt man dort von Hand hinzu. Weggelassen: ein eigener Worktree je Repository für einen Thread und damit die Wahl des Standard-Branches je Repository (Crucible kennt einen Ordner je Thread), die Änderungen eines einzelnen Turns in den anderen Repositories (ein Turn merkt sich nur den Stand des eigenen), Verwerfen und Zurückholen dort, die Vergleichsbasis dort wählen, und dem Agenten die weiteren Ordner mitgeben.
+- [x] Dateien mit Editor und Vorschau, Terminal unten und rechts, Projektaktionen, auch für alle Projekte (offen: Vorschau von HTML, PDF, Office, Ton, Video, Schriften und Notebooks). Weggelassen: Aktionen aus einer Datei des Projekts, denn die Vorbilder lesen dafür nur ihre eigene Datei und keine, die andere Programme schreiben
 
 ### 6. Pull Requests, Issues, Nutzung
 

@@ -2,7 +2,7 @@
 //! finds first are those of T3 Code and DevBench, see THIRD_PARTY_NOTICES.md.
 
 mod actions;
-mod adding;
+pub mod adding;
 mod files;
 mod hosts;
 mod items;

@@ -190,6 +190,8 @@ fn story(account: &Account, past: Past, project: ProjectId, root: &Path, now: Ti
         side: None,
         ahead: false,
         gone: None,
+        forked: None,
+        merged: Vec::new(),
         came: None,
         brought: Some(now),
         work_on: None,

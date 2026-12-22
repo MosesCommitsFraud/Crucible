@@ -402,6 +402,8 @@ fn settled(project: &Project, tree: &Path, branch: &str) -> Thread {
         side: None,
         ahead: false,
         gone: None,
+        forked: None,
+        merged: Vec::new(),
         came: None,
         brought: None,
         remote: None,

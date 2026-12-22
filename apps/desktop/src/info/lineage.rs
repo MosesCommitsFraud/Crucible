@@ -2,12 +2,12 @@
 
 use crucible_chat::Agent;
 use crucible_kit::{Look, duration, working};
-use crucible_proto::{Team, ThreadId, ToolState};
+use crucible_proto::{Team, Thread, ThreadId, ToolState};
 use crucible_theme::{font, icons, size};
-use rune::{El, Icon, Tx, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, Tx, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, Placement, Switch};
 
-use super::lines::{NOTE, WIDE, bare, heading, line, name, pressed, section, sign};
+use super::lines::{NOTE, WIDE, bare, faint, heading, line, name, pressed, section, sign, split};
 use crate::app::App;
 
 /// The threads and the subagents around the open one. Those that are done are folded away.
@@ -34,6 +34,10 @@ pub fn threads(app: &App, look: &Look) -> Option<El> {
         .map(|it| thread(*it, None, &icons::CORNER_LEFT_UP, "from".into()).help(texts.task_given));
     let beside = app.thread().and_then(|it| it.side).filter(|it| app.state.threads.contains_key(it));
     let beside = beside.map(|it| thread(it, None, &icons::CORNER_LEFT_UP, "beside".into()));
+    let from = app.branched_from().map(|it| {
+        let line = thread(it.id, None, &icons::GIT_FORK, "origin".into());
+        split("branched-from", line, merge_back(app, it, look), false, look)
+    });
     let mut given: Vec<ThreadId> = app.tasks.iter().filter(|it| *it.1 == open).map(|it| *it.0).collect();
     given.sort();
     let (busy, done): (Vec<_>, Vec<_>) = given.into_iter().partition(|it| works(*it));
@@ -41,7 +45,9 @@ pub fn threads(app: &App, look: &Look) -> Option<El> {
     let agents = app.chat.agents(app.now);
     let (now, before): (Vec<_>, Vec<_>) = agents.iter().partition(|it| it.state == ToolState::Running);
     let count = busy.len() + now.len();
-    let mut lines: Vec<El> = parent.into_iter().chain(beside).collect();
+    let mut lines: Vec<El> = parent.into_iter().chain(from).chain(beside).collect();
+    let branches = crate::bringing_back::branches(app, open).into_iter();
+    lines.extend(branches.map(|it| thread(it, None, &icons::GIT_FORK, format!("branch-{it}"))));
     lines.extend(busy.into_iter().map(task));
     lines.extend(now.iter().map(|it| agent(it, look)));
     let previous = done.len() + before.len();
@@ -74,6 +80,29 @@ pub fn threads(app: &App, look: &Look) -> Option<El> {
         count => texts.lineage_running.replacen("{}", &count.to_string(), 1),
     };
     section("lineage", std::iter::once(heading(&said, None, look)).chain(lines).collect())
+}
+
+/// At the end of the line of the thread that the open one branched off from.
+fn merge_back(app: &App, to: &Thread, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let title = crate::aside::title(app, to, look);
+    let face = row()
+        .key("merge-back")
+        .size(size::DETAIL, size::DETAIL)
+        .center()
+        .radius(size::CONTROL_RADIUS)
+        .role("button")
+        .label(texts.merge_back_to.replacen("{}", title, 1))
+        .child(icon(&icons::GIT_MERGE, 12.0).color(t.muted_foreground).a11y_hidden());
+    if !app.can_merge_back() {
+        let face = face.opacity(0.64).cursor(Cursor::NotAllowed).disabled(true);
+        return face.help(texts.merge_back_later);
+    }
+    face.hover_fill(faint(look))
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .help(texts.merge_back_help.replacen("{}", title, 1))
+        .on_press(App::merge_back)
 }
 
 fn running(look: &Look) -> El {

@@ -97,3 +97,14 @@ fn when_conversations_are_summed_up_is_a_choice() {
         window.until(|app| app.state.terms.idle == Idle::Returning);
     });
 }
+
+#[test]
+fn a_new_session_has_nothing_to_sum_up() {
+    let mut window = Window::new(|app| *app = scene("compact"));
+    window.settle();
+    assert!(window.rt.state.compactable().is_some());
+    window.rt.update(|app, _| app.rewrite(""));
+    window.send("/clear");
+    window.settle();
+    assert!(window.shows(texts().clears) && window.rt.state.compactable().is_none());
+}

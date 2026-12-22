@@ -43,7 +43,7 @@ fn the_keys_that_send_are_a_choice() {
 
     // Without words it is about what waits.
     let mut app = scene("working");
-    let waiting = Queued { turn: TurnId::new(), text: "next".into(), attachments: Vec::new() };
+    let waiting = Queued { turn: TurnId::new(), text: "next".into(), attachments: Vec::new(), fresh: false };
     let thread = app.open.unwrap();
     app.state.threads.get_mut(&thread).unwrap().queue = vec![waiting.clone()];
     assert_eq!(app.enter(control), Some(Enter::Now(waiting.turn)));

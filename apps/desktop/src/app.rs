@@ -344,6 +344,8 @@ pub struct App {
     /// The open thread, or `None` while a new one is being written.
     pub open: Option<ThreadId>,
     loading: Option<Loading>,
+    /// The threads whose next message begins a new session.
+    pub cleared: HashSet<ThreadId>,
     /// The waiting messages that are in the field, by their threads.
     pub changes: HashMap<ThreadId, Change>,
     /// What was typed but not sent, for each thread and for the new one.
@@ -669,6 +671,7 @@ impl App {
             head: Head::default(),
             open: None,
             loading: None,
+            cleared: HashSet::new(),
             changes: HashMap::new(),
             drafts: HashMap::new(),
             stash: Stash::default(),
@@ -1664,6 +1667,7 @@ impl App {
         self.drafts.remove(&Some(thread));
         self.attached.remove(&Some(thread));
         self.changes.remove(&thread);
+        self.cleared.remove(&thread);
     }
 
     /// As a reminder. An open thread is read, so this is for the others.
@@ -2054,6 +2058,13 @@ impl App {
             self.take_draft(self.open);
             return self.save();
         }
+        if text == "/clear" && self.attached().is_empty() && self.can_clear() {
+            self.clear_session();
+            self.take_draft(self.open);
+            return self.save();
+        }
+        let cleared = self.open.is_some_and(|it| self.cleared.remove(&it));
+        let delivery = if cleared { Delivery::Fresh } else { delivery };
         let mut others = Vec::new();
         let thread = match self.open {
             Some(thread) => thread,
@@ -2084,7 +2095,7 @@ impl App {
             let (text, attachments) = (text.clone(), attachments.clone());
             self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
         }
-        let delivery = if self.compact_first(thread) { Delivery::Queue } else { delivery };
+        let delivery = if !cleared && self.compact_first(thread) { Delivery::Queue } else { delivery };
         self.run(Command::Send { thread, text, attachments, delivery });
         self.take_draft(Some(thread));
         self.save();

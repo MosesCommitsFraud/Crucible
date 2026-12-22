@@ -180,7 +180,7 @@ fn composer(app: &App, look: &Look, thread: &Thread) -> El {
             _ if changing => (texts.update_queued, &icons::CHECK),
             _ if !works => (texts.send, &icons::ARROW_UP),
             Delivery::Steer => (texts.steer, &icons::CORNER_UP_RIGHT),
-            Delivery::Queue => (texts.queue, &icons::LIST_PLUS),
+            Delivery::Queue | Delivery::Fresh => (texts.queue, &icons::LIST_PLUS),
         };
         composer::send(look, says, app.can_send_aside(), |app: &mut App| {
             app.send_aside(app.delivery_aside(false));

@@ -102,7 +102,14 @@ fn nobody_hears_of_what_is_out_of_the_way() {
         |it| it.state = ThreadState::Archived,
         |it| it.snoozed_until = Some(Time::MAX),
         // It goes on by itself.
-        |it| it.queue.push(Queued { turn: TurnId::new(), text: "go on".into(), attachments: Vec::new() }),
+        |it| {
+            it.queue.push(Queued {
+                turn: TurnId::new(),
+                text: "go on".into(),
+                attachments: Vec::new(),
+                fresh: false,
+            })
+        },
     ];
     for it in quiet {
         let before = change(&mut app, it);

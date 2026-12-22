@@ -21,7 +21,7 @@ impl App {
     /// The first message that waits, if it can go to the agent while that works.
     pub fn first_waiting(&self) -> Option<TurnId> {
         let thread = self.thread().filter(|it| self.steers() && self.changing(it.id).is_none())?;
-        thread.queue.first().map(|it| it.turn)
+        thread.queue.first().filter(|it| !it.fresh).map(|it| it.turn)
     }
 
     /// The message that was written last of those that wait, if it can go back to the field.
@@ -103,7 +103,8 @@ impl App {
         let Some(change) = self.changes.remove(&thread) else { return false };
         let (turn, written) = (change.turn, self.in_field(thread));
         let (text, attachments) = written.clone();
-        if now {
+        // A new session cannot begin inside a turn.
+        if now && !self.queued(turn).is_some_and(|it| it.1.fresh) {
             self.run(Command::Unqueue { thread, turn });
             self.run(Command::Send { thread, text, attachments, delivery: Delivery::Steer });
         } else if written != change.was {

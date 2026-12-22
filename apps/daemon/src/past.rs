@@ -137,6 +137,7 @@ fn story(account: &Account, past: Past, project: ProjectId, root: &Path, now: Ti
                 on_its_own: !said.user,
                 shared: false,
                 compacts: false,
+                fresh: false,
                 using: None,
                 at: None,
             });

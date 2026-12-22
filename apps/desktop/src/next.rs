@@ -13,7 +13,7 @@ impl App {
         if !self.settings.suggests
             || self.written()
             || self.asked().is_some()
-            || self.open.is_some_and(|it| self.changing(it).is_some())
+            || self.open.is_some_and(|it| self.changing(it).is_some() || self.cleared.contains(&it))
         {
             return None;
         }

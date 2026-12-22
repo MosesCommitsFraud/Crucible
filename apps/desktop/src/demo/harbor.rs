@@ -44,6 +44,10 @@ pub const SCENES: &[Scene] = &[
     ("harbor-failed", |app| show(app, "Upgrade to Node 24")),
     ("harbor-background", |app| background(app, 1)),
     ("harbor-backgrounds", |app| background(app, 3)),
+    ("harbor-context", |app| {
+        show(app, "Dark mode for the notes editor");
+        app.settings.keeps_context = true;
+    }),
     ("harbor-sent", sent),
     ("harbor-new", |app| seed(app)),
     ("harbor-empty", |app| {

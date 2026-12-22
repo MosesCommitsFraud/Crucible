@@ -84,7 +84,16 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         step: 25,
         place: |app| &mut app.settings.slides,
     };
-    let more = vec![slides.row(look, Some(sample(app, look)))];
+    let context = setting(
+        look,
+        "context",
+        texts.keeps_context,
+        Some(texts.keeps_context_detail),
+        &[texts.off, texts.on],
+        (Some(now.keeps_context.into()), Some(usual.keeps_context.into())),
+        |app, at, _| app.settings.keeps_context = at == 1,
+    );
+    let more = vec![slides.row(look, Some(sample(app, look))), context];
     let more = fold(app, look, more, |it| &mut it.interface);
     let formulas = setting(
         look,

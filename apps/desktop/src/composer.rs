@@ -62,7 +62,7 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
     let side = if app.open.is_some() { GUTTER } else { size::PAGE_SIDE };
     let wide = (width - 2.0 * side).min(look.chat);
     layer.extend(menus::card(app, look, FIELD, wide).or_else(|| stash::card(app, look, FIELD, wide)));
-    let place = app.open.is_none().then(|| strip::strip(app, look, width, layer));
+    let place = strip::strip(app, look, width, layer);
     col().key("composer").w_full().child(above(app, look, question, field)).children(place)
 }
 

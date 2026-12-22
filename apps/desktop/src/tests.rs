@@ -7,6 +7,7 @@ mod archive;
 mod aside;
 mod browser;
 mod chat;
+mod context;
 mod defaults;
 mod details;
 mod environments;

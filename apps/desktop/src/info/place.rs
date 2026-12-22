@@ -46,7 +46,7 @@ pub fn environment(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let said = workspace::folder_words(app, look);
     let line = line(super::lines::ink(look)).child(place(workspace::sign(app.apart)));
     let trigger = select(line, texts.workspace.to_owned(), open, look)
-        .description(said)
+        .description(said.clone())
         .help(said)
         .expanded(open)
         .on_press(|app: &mut App, tx: &mut Tx| {

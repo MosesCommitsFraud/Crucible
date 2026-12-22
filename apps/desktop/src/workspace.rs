@@ -7,7 +7,7 @@ use rune_kit::{Placement, Popover};
 
 use crate::app::App;
 use crate::choice::{Of, choice};
-use crate::strip::quiet;
+use crate::strip::{fixed, own_branch, quiet};
 
 impl App {
     /// The branch a new thread starts from.
@@ -21,13 +21,27 @@ pub fn sign(apart: bool) -> &'static Icon {
     if apart { &icons::FOLDER_GIT_2 } else { &icons::FOLDER }
 }
 
-/// What the button for the folder says.
-pub fn folder_words(app: &App, look: &Look) -> &'static str {
-    if app.apart { look.texts.new_worktree } else { look.texts.current_checkout }
+/// What is said about the folder.
+pub fn folder_words(app: &App, look: &Look) -> String {
+    let texts = look.texts;
+    let said = match app.thread() {
+        Some(thread) if thread.branch.is_some() => {
+            let last = thread.workdir.rsplit(['/', '\\']).find(|it| !it.is_empty());
+            return last.unwrap_or(&thread.workdir).to_owned();
+        }
+        Some(_) => texts.local_checkout,
+        None if app.apart => texts.new_worktree,
+        None => texts.current_checkout,
+    };
+    said.to_owned()
 }
 
 /// What the button for the branch says.
 pub fn branch_words(app: &App, look: &Look) -> String {
+    if let Some(thread) = app.thread() {
+        let on = || app.repository_in_front()?.branch.clone();
+        return thread.branch.clone().or_else(on).unwrap_or_else(|| look.texts.select_ref.to_owned());
+    }
     if let Some(branch) = app.on_branch.as_ref().filter(|_| app.apart) {
         return branch.clone();
     }
@@ -40,21 +54,29 @@ pub fn branch_words(app: &App, look: &Look) -> String {
 
 /// Whether there is a choice: only a repository has worktrees and branches.
 pub fn has_choice(app: &App) -> bool {
+    if let Some(thread) = app.thread() {
+        return thread.branch.is_some() || app.repository_in_front().is_some();
+    }
     app.origin.is_none() && app.repository().is_some()
 }
 
 pub fn folder(app: &App, look: &Look, short: bool, layer: &mut Vec<El>) -> Option<El> {
     let texts = look.texts;
-    if app.origin.is_some() {
+    if let Some(thread) = app.thread().filter(|_| has_choice(app)) {
+        let glyph = if thread.branch.is_some() { &icons::FOLDER_GIT } else { &icons::FOLDER };
+        let said = folder_words(app, look);
+        return Some(fixed(glyph, &said, short, look).key("workspace").help(thread.workdir.clone()));
+    }
+    if app.open.is_none() && app.origin.is_some() {
         return Some(earlier(look));
     }
     if !has_choice(app) {
         return None;
     }
     let said = folder_words(app, look);
-    let trigger = quiet(sign(app.apart), said, short, look)
+    let trigger = quiet(sign(app.apart), &said, short, look)
         .label(texts.workspace)
-        .description(said)
+        .description(said.clone())
         .help(said)
         .expanded(app.folders)
         .on_press(|app: &mut App, tx: &mut Tx| {
@@ -148,6 +170,9 @@ pub fn branch(app: &App, look: &Look, short: bool, layer: &mut Vec<El>) -> Optio
         return None;
     }
     let said = branch_words(app, look);
+    if app.thread().is_some_and(|it| it.branch.is_some()) {
+        return Some(own_branch(&said, short, look));
+    }
     let trigger = quiet(&icons::GIT_BRANCH, &said, short, look)
         .label(look.texts.branch_is.replace("{}", &said))
         .help(said)

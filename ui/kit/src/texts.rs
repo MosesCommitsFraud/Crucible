@@ -1011,6 +1011,9 @@ texts! {
     ref_remote: "Remote", "remote";
     workspace: "Arbeitsbereich", "Workspace";
     current_checkout: "Aktueller Checkout", "Current checkout";
+    local_checkout: "Lokaler Checkout", "Local checkout";
+    keeps_context: "Kontext im Eingabefeld", "Composer context";
+    keeps_context_detail: "Branch- und Worktree-Steuerelemente nach dem Start eines Threads unter dem Eingabefeld behalten.", "Keep branch and worktree controls below the composer after a thread starts.";
     new_worktree: "Neuer Worktree", "New worktree";
 
     without_project: "Kein Projekt", "No project";

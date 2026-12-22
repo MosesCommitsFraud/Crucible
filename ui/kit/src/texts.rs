@@ -1541,10 +1541,11 @@ texts! {
     no_file: "Keine passenden Dateien oder Ordner.", "No matching files or folders.";
     searching_files: "Dateien im Arbeitsbereich werden durchsucht...", "Searching workspace files...";
     no_pulls_here: "Für dieses Projekt sind keine Pull Requests verfügbar.", "Pull requests are not available for this project.";
-    searching_pulls: "Pull Request wird gesucht...", "Finding pull request...";
+    issues_and_pulls: "Issues und Pull Requests", "Issues and pull requests";
+    searching_pulls: "Issues und Pull Requests werden gesucht …", "Finding issues and pull requests...";
     pulls_unreadable: "Die Pull Requests dieses Projekts konnten nicht gelesen werden.", "Pull requests could not be read for this project.";
-    no_pulls_in_repo: "In diesem Repository wurden keine Pull Requests gefunden.", "No pull requests found in this repository.";
-    no_pull_like: "Kein Pull Request passt zu {}.", "No pull request matches {}.";
+    no_pulls_in_repo: "In diesem Projekt wurden keine Issues oder Pull Requests gefunden.", "No issues or pull requests found in this project.";
+    no_pull_like: "Kein Issue und kein Pull Request passt zu {}.", "No issue or pull request matches {}.";
     runs_command: "Anbieterbefehl ausführen", "Run provider command";
     runs_skill: "Anbieter-Skill ausführen", "Run provider skill";
     source_app: "App", "App";

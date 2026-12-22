@@ -1477,6 +1477,7 @@ impl App {
             News::NoticeChanged(done) => self.notice_changed(done),
             News::Issues(of, asked, found) => {
                 self.saw_issues(of.project, found.as_ref().map_or(&[], |it| &it.issues));
+                self.namable_issues(&of, &asked, &found);
                 self.issues_known(&of, asked, found);
             }
             News::IssueDetail(of, number, found) => {

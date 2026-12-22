@@ -1,31 +1,26 @@
 //! What the word at the caret offers: commands after a slash, files after an at sign, skills after a dollar sign and
-//! pull requests after a number sign.
+//! issues and pull requests after a number sign.
 
 mod card;
+mod forge;
 mod named;
 mod own;
 mod search;
 
 use crucible_kit::Texts;
 use crucible_proto::{
-    Failure, NamedMachine, NamedModel, NamedThread, ProjectId, Pull, PullQuery, Skill, TerminalPlace,
-    ThreadId, ThreadState,
+    NamedMachine, NamedModel, NamedThread, ProjectId, Skill, TerminalPlace, ThreadId, ThreadState,
 };
 use rune::{Key, KeyEvent, Tx};
 
 use crate::app::App;
 use crate::field::chips;
-use crate::link::{PullsAsked, PullsFound};
 
 pub use card::{INSET, card, from_behind};
 pub use own::Own;
 
 /// More files than these are found by writing on.
 const MOST: usize = 50;
-/// So many pull requests are asked for.
-const MANY: u16 = 50;
-/// The same as [`MOST`] for pull requests.
-const PULLS: usize = 12;
 const THREADS: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +50,8 @@ pub enum Offer {
     File(String),
     Folder(String),
     Pull(u64),
+    /// By what it is called, such as `#12` or `ENG-12`.
+    Issue(String),
     Thread(ThreadId),
     /// One that the agent may use, by its id.
     Machine(String),
@@ -68,21 +65,12 @@ pub enum Offer {
 pub struct Menus {
     /// The files, and whose they are. They are asked for again with every at sign.
     files: Option<(TerminalPlace, Vec<String>)>,
-    pulls: Pulls,
+    forge: forge::Forge,
     line: usize,
     /// The word when the line was chosen. Another one starts at the first line.
     word: String,
     /// Which list was closed, by where its sign is.
     closed: Option<(Sign, usize)>,
-}
-
-#[derive(Default)]
-struct Pulls {
-    of: Option<ProjectId>,
-    /// Those that wait and those that ended come one after the other.
-    awaited: u8,
-    known: Vec<Pull>,
-    failed: bool,
 }
 
 /// What an amount consists of, such as `$20k` or `$5-10/month`.
@@ -202,50 +190,17 @@ impl App {
 
     /// Asks for what a sign offers as soon as it is written, since it may have changed.
     fn look_at_offers(&mut self, sign: Sign) {
-        let Some(link) = &self.link else { return };
+        if self.link.is_none() {
+            return;
+        }
         match sign {
             Sign::Command | Sign::Skill => self.look_at_skills(),
             Sign::File => {
                 self.look_at_namable();
                 self.ask_hosts_of(self.home_here().as_deref());
+                self.ask_forge();
             }
-            Sign::Pull => {
-                let Some(project) = self.named_project() else { return };
-                if self.menus.pulls.awaited == 0 {
-                    for query in [PullQuery::open(), PullQuery::ended()] {
-                        link.pulls(project, PullsAsked { query, most: MANY });
-                    }
-                    let known = std::mem::take(&mut self.menus.pulls);
-                    let known = if known.of == Some(project) { known.known } else { Vec::new() };
-                    self.menus.pulls = Pulls { of: Some(project), awaited: 2, known, failed: false };
-                }
-            }
-        }
-    }
-
-    pub fn namable_pulls(
-        &mut self,
-        project: ProjectId,
-        asked: &PullsAsked,
-        result: &Result<PullsFound, Failure>,
-    ) {
-        let ended = asked.query == PullQuery::ended();
-        if !ended && asked.query != PullQuery::open() {
-            return;
-        }
-        let pulls = &mut self.menus.pulls;
-        if *pulls.of.get_or_insert(project) != project {
-            return;
-        }
-        pulls.awaited = pulls.awaited.saturating_sub(1);
-        match result {
-            Ok(found) => {
-                pulls.known.retain(|it| !found.pulls.iter().any(|new| new.number == it.number));
-                // Those that wait come first.
-                let at = if ended { pulls.known.len() } else { 0 };
-                pulls.known.splice(at..at, found.pulls.iter().cloned());
-            }
-            Err(_) => pulls.failed = true,
+            Sign::Pull => self.ask_forge(),
         }
     }
 
@@ -259,18 +214,11 @@ impl App {
                 all.extend(self.machines_like(&word));
                 all.extend(self.models_like(&word));
                 all.extend(self.projects_like(&word));
+                all.extend(self.few_of_forge(&word));
                 all.extend(self.namable_files().into_iter().flat_map(|it| search::files(it, &word, MOST)));
                 all
             }
-            Sign::Pull => {
-                let pulls = &self.menus.pulls;
-                let known = pulls.known.iter().filter(|_| pulls.of == self.named_project());
-                let known = known.filter(|it| {
-                    let number = it.number.to_string();
-                    number.starts_with(&word) || it.title.to_lowercase().contains(&word)
-                });
-                known.take(PULLS).map(|it| Offer::Pull(it.number)).collect()
-            }
+            Sign::Pull => self.of_forge(&word),
         }
     }
 
@@ -379,6 +327,11 @@ impl App {
             Offer::Skill(at) => skill(*at).map_or_else(String::new, |it| format!("${} ", it.name)),
             Offer::File(path) | Offer::Folder(path) => chips::file(path) + " ",
             Offer::Pull(number) => format!("#{number} "),
+            // The agent finds one of another service only by its address.
+            Offer::Issue(called) => match self.menus.forge.issue(called) {
+                Some(it) if !it.key.is_empty() && !it.url.is_empty() => format!("[{called}]({}) ", it.url),
+                _ => format!("{called} "),
+            },
             Offer::Thread(id) => {
                 let title = self.state.threads.get(id).map(|it| it.title.clone()).unwrap_or_default();
                 // An answer is given in plain words.
@@ -407,7 +360,7 @@ impl App {
                 chips::file(&format!("{}/", root.trim_end_matches('/'))) + " "
             }
         };
-        let chip = !matches!(offer, Offer::Own(_) | Offer::Command(_) | Offer::Pull(_));
+        let chip = !matches!(offer, Offer::Own(_) | Offer::Command(_) | Offer::Pull(_) | Offer::Issue(_));
         // An answer is given in plain words.
         let chip = chip && self.question().is_none();
         let draft = self.draft_mut();

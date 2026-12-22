@@ -1,9 +1,11 @@
 //! Keys that send a message and lead on to somewhere else.
 
+use crucible_proto::{Queued, TurnId};
 use rune::{Key, KeyEvent, Mods};
 
 use super::{Window, scene, texts};
 use crate::sending::Sends;
+use crate::shortcuts::Shortcut;
 
 fn send(window: &mut Window, mods: Mods) {
     window.press(Key::Text("Look at the log".into()));
@@ -72,4 +74,35 @@ fn a_thread_at_rest_is_left_with_what_was_sent() {
     assert!(window.rt.state.draft().text.is_empty());
     send(&mut window, Mods { shift: true, ..control() });
     assert_ne!(window.rt.state.open, before);
+}
+
+#[test]
+fn a_shortcut_sends_the_other_way_while_the_agent_works() {
+    let sent = |sends, words: &str, mods: Mods, waits: bool| {
+        let mut window = Window::new(|app| *app = scene("working"));
+        window.rt.update(|app, tx| {
+            app.settings.sends = sends;
+            if waits {
+                let turn = TurnId::new();
+                let one = Queued { turn, text: "next".into(), attachments: Vec::new(), fresh: false };
+                app.state.threads.get_mut(&app.open.unwrap()).unwrap().queue = vec![one];
+            }
+            app.draft_mut().insert(words);
+            app.write(tx);
+        });
+        window.settle();
+        let mut found = None;
+        let key = KeyEvent { key: Key::Enter, mods };
+        window.rt.update(|app, tx| found = app.sends_with(&key, tx));
+        found
+    };
+    let both = Mods { shift: true, ..control() };
+    assert_eq!(sent(Sends::Enter, "one", Mods::default(), false), None);
+    assert_eq!(sent(Sends::Enter, "one", control(), true), Some(Shortcut::SendOther));
+    assert_eq!(sent(Sends::Enter, "one", both, true), Some(Shortcut::SendQueued));
+    assert_eq!(sent(Sends::Enter, "one", both, false), None);
+    // Where the control key is what sends, the other way takes Shift as well.
+    assert_eq!(sent(Sends::WithControl, "one", control(), true), None);
+    assert_eq!(sent(Sends::WithControl, "one", both, true), Some(Shortcut::SendOther));
+    assert_eq!(sent(Sends::WithControl, "", both, true), Some(Shortcut::SendQueued));
 }

@@ -74,8 +74,8 @@ impl App {
         if steers && wanted { Delivery::Steer } else { Delivery::Queue }
     }
 
-    /// What Enter does where it is more than to send. With the control key a message goes the other way; where that
-    /// key is what sends, the other way takes Shift as well. In an empty field it is about the first one that waits.
+    /// What Enter does where it is more than to send, if no shortcut has it. In an empty field the control key is
+    /// about the first message that waits.
     pub fn enter(&self, mods: Mods) -> Option<Enter> {
         if mods.alt {
             return None;
@@ -89,7 +89,7 @@ impl App {
             return needs.then_some(Enter::Send(Delivery::Queue));
         }
         if self.can_send() {
-            return Some(Enter::Send(self.delivery(!needs || mods.shift)));
+            return Some(if mods.shift { Enter::Nothing } else { Enter::Send(self.delivery(false)) });
         }
         Some(self.first_waiting().map_or(Enter::Nothing, Enter::Now))
     }
@@ -141,26 +141,23 @@ impl App {
         self.move_on(&[thread]);
     }
 
-    /// Whether these keys send a message and lead on to somewhere else. Where the control key is what sends, they
-    /// take Shift as well.
-    fn goes_on(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
+    /// The shortcut that sends with these keys in another way than Enter does. Where the control key is what sends,
+    /// it takes Shift as well.
+    pub fn sends_with(&self, key: &KeyEvent, tx: &Tx) -> Option<Shortcut> {
+        let control = (key.mods.ctrl || key.mods.cmd) && !key.mods.alt;
         let mut asked = key.clone();
-        if self.needs_control() && (key.mods.ctrl || key.mods.cmd) && !key.mods.alt {
-            if !key.mods.shift {
-                return false;
-            }
-            asked.mods.shift = false;
-        }
-        let all = [Shortcut::SendBehind, Shortcut::SendAndNew, Shortcut::SendAndNext];
-        let Some(it) = all.into_iter().find(|it| it.works(self) && self.means(&asked, *it, tx)) else {
-            return false;
-        };
-        it.run(self, tx);
-        true
+        let shifted = self.needs_control() && control;
+        asked.mods.shift &= !shifted;
+        let all = [Shortcut::SendOther, Shortcut::SendBehind, Shortcut::SendAndNew, Shortcut::SendAndNext];
+        let mut all = all.into_iter().filter(|_| !shifted || key.mods.shift);
+        let found = all.find(|it| it.works(self) && self.means(&asked, *it, tx));
+        let queued = Shortcut::SendQueued;
+        found.or_else(|| Some(queued).filter(|it| it.works(self) && self.means(key, *it, tx)))
     }
 
     pub fn enter_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
-        if self.goes_on(key, tx) {
+        if let Some(shortcut) = self.sends_with(key, tx) {
+            shortcut.run(self, tx);
             return true;
         }
         if key.key != Key::Enter {

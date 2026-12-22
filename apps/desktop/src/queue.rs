@@ -99,7 +99,7 @@ fn queued(app: &App, thread: &Thread, waiting: &Queued, first: bool, steers: boo
     let actions = if changing {
         actions.children(leaves(thread, look))
     } else {
-        let now = (steers && !waiting.fresh).then(|| now(turn, first, look));
+        let now = (steers && !waiting.fresh).then(|| now(app, turn, first, look));
         actions.children(moves(thread, turn, look)).children(now).children(changes(app, thread, turn, look))
     };
     col()
@@ -149,10 +149,10 @@ fn moves(thread: &Thread, turn: TurnId, look: &Look) -> Option<El> {
     several.then(|| row().key("moves").group_opacity(0.0, 1.0).child(way(true)).child(way(false)))
 }
 
-fn now(turn: TurnId, first: bool, look: &Look) -> El {
+fn now(app: &App, turn: TurnId, first: bool, look: &Look) -> El {
     let texts = look.texts;
-    let caps = [texts.key_ctrl.to_owned(), "↵".to_owned()];
-    let keys = first.then(|| keycaps(look, &caps).key("keys").a11y_hidden());
+    let keys = app.shortcuts.keycaps(Shortcut::SendQueued, texts).filter(|_| first);
+    let keys = keys.map(|it| keycaps(look, &it).key("keys").a11y_hidden());
     Button::new(texts.send_now)
         .kind(Kind::GhostMuted)
         .size(Size::Xs)

@@ -152,6 +152,7 @@ shortcuts! {
     CopyThread "thread.copyReference" Threads key_copy_thread [("mod+shift+c", NO_SHELL)];
     Settle "thread.settle" Threads key_settle [("mod+shift+s", NO_SHELL)];
     Stop "thread.stop" Threads key_stop [];
+    SendQueued "thread.steerQueuedMessage" Composer key_send_queued [("mod+shift+enter", "!terminalFocus")];
     EditQueued "thread.editQueuedMessage" Composer key_edit_queued [("alt+up", "composerFocus")];
     Workspace "composer.workspace" Composer key_workspace [("mod+shift+x", NO_SHELL)];
     SharedTree "composer.previousWorktree" Composer key_shared_tree [("mod+shift+l", NO_SHELL)];
@@ -162,6 +163,8 @@ shortcuts! {
         [("ctrl+shift+,", "!terminalFocus && !previewFocus && (!editableFocus || composerFocus)")];
     MoreEffort "composer.increaseEffort" Composer key_more_effort
         [("ctrl+shift+.", "!terminalFocus && !previewFocus && (!editableFocus || composerFocus)")];
+    SendOther "composer.sendAlternate" Composer key_send_other
+        [("mod+enter", "composerFocus && turnRunning")];
     SendBehind "composer.sendBackground" Composer key_send_behind
         [("mod+enter", "composerFocus && draftThreadRoute"), ("mod+alt+enter", "composerFocus && draftThreadRoute")];
     SendAndNew "composer.sendAndNewThread" Composer key_send_and_new
@@ -279,9 +282,11 @@ impl Shortcut {
             Self::NextProject | Self::PreviousProject => !app.state.projects.is_empty(),
             Self::NextMessage | Self::PreviousMessage => app.looks_at_chat(),
             Self::Allow | Self::Deny => app.decides().is_some(),
+            Self::SendQueued => app.first_waiting().is_some(),
             Self::EditQueued => app.last_waiting().is_some(),
             Self::Cite => app.can_cite(),
             Self::SendBehind => app.open.is_none() && app.can_send(),
+            Self::SendOther => app.sends_and_goes() && app.chat.working(),
             Self::SendAndNew => app.sends_and_goes(),
             Self::SendAndNext => app.sends_and_goes() && !app.chat.working(),
             Self::LessEffort | Self::MoreEffort => {
@@ -375,6 +380,8 @@ impl Shortcut {
                 app.write(tx);
             }
             Self::SendBehind => app.send_behind(tx),
+            Self::SendOther => app.send_as(app.delivery(true)),
+            Self::SendQueued => app.first_waiting().into_iter().for_each(|it| app.send_now(it)),
             Self::SendAndNew => app.send_and_new(tx),
             Self::SendAndNext => app.send_and_next(),
             Self::Cite => app.cite(tx),

@@ -2693,11 +2693,13 @@ texts! {
     key_branches: "Eingabefeld: Branch", "Composer: Branch";
     key_mode: "Eingabefeld: Modus", "Composer: Mode";
     key_effort: "Eingabefeld: Aufwand", "Composer: Effort";
+    key_send_queued: "Warteschlange: Erste eingereihte Nachricht senden", "Queue: Send First Queued Message";
     key_edit_queued: "Warteschlange: Letzte eingereihte Nachricht bearbeiten", "Queue: Edit Last Queued Message";
     key_less_effort: "Eingabefeld: Aufwand verringern", "Composer: Decrease Effort";
     key_more_effort: "Eingabefeld: Aufwand erhöhen", "Composer: Increase Effort";
     key_send_behind: "Eingabefeld: Im Hintergrund starten", "Composer: Start in Background";
     key_send_and_new: "Eingabefeld: Senden und neuen Thread starten", "Composer: Send and Start New Thread";
+    key_send_other: "Eingabefeld: Gegenteilige Aktion (Einreihen oder Umlenken)", "Composer: Opposite Queue or Steer Action";
     key_send_and_next: "Eingabefeld: Senden und zum nächsten Thread wechseln", "Composer: Send and Go to Next Thread";
     key_stash: "Eingabefeld: Ablegen", "Composer: Stash";
     key_model: "Modellauswahl: Ein- und ausblenden", "Model Picker: Toggle";

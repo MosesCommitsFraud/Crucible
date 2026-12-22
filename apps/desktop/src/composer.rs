@@ -1,17 +1,16 @@
 //! Where messages are written, with the model they go to.
 
 use crucible_chat::gutter;
-use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, Texts};
+use crucible_kit::{Button, KeepsFocus, Kind, Link, Look, Place, Size, Texts};
 use crucible_proto::{Delivery, RequestKind};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, Key, KeyEvent, Shadow, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{TextArea, TextAreaMetrics};
+use rune::{Color, Cursor, El, Icon, Key, KeyEvent, Shadow, Tx, auto_grow, col, el, icon, row, spacer, text};
 
 use crate::app::App;
 use crate::attach::{attached, blind};
 use crate::banner::above;
 use crate::picker::picker;
-use crate::{menus, strip};
+use crate::{field, menus, strip};
 
 const FIELD: &str = "composer-field";
 /// How many lines the field shows before it scrolls.
@@ -58,7 +57,7 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
                 .px(13.0)
                 .pt(13.0)
                 .pb(if asks { 12.0 } else { 4.0 })
-                .child(input(app, look)),
+                .child(input(app, look, layer)),
         )
         .child(row().key("foot").w_full().px(9.0).pb(9.0).child(actions));
     // On a light ground a shadow lifts it, on a dark one the light on its upper edge.
@@ -81,22 +80,27 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
     col().key("composer").w_full().child(above(app, look, question, field)).children(place)
 }
 
-fn input(app: &App, look: &Look) -> El {
+fn input(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
-    let mut kit = look.theme.kit.clone();
-    kit.metrics.text_area = Some(TextAreaMetrics { style: look.theme.fonts.prompt, padding: 4.0 });
-    kit.c.text_faint = look.theme.t.muted_foreground;
-    let input = TextArea::new(app.draft())
-        .plain()
+    let input = field::field(app, look, layer)
         .label(texts.message)
-        .placeholder(hint(app, texts))
-        .auto_grow(LINES.0, LINES.1)
-        .width(None)
+        .placeholder(hint(app, texts), look.theme.t.muted_foreground)
         .on_edit(App::draft_mut)
         .on_submit(|app: &mut App, _| app.send())
-        .on_input_paste(|app: &mut App, content, _| app.paste(content))
-        .build(&kit)
+        .on_pill_press(|app: &mut App, id, _, tx| {
+            let Some(path) = field::chips::path(id).filter(|_| app.open.is_some()) else { return false };
+            let place = Place { path: path.to_owned(), line: None };
+            app.follow_link(Link::File(place), tx);
+            true
+        })
+        .on_input_paste(|app: &mut App, content, _| app.paste(content));
+    let input = col()
         .key("input")
+        .w_full()
+        .py(4.0)
+        .px(4.0 - field::EDGE)
+        .role("textbox")
+        .child(auto_grow(input, LINES.0, LINES.1))
         .on_key_preview(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| {
             let takes = key.key == Key::Tab && !key.mods.shift && app.take_next_step(texts);
             // The field would take the keys that decide a permission for its own, so they are asked first.
@@ -106,6 +110,7 @@ fn input(app: &App, look: &Look) -> El {
                 || app.menu_key(key, texts, tx)
                 || app.choose_by_key(key, true, tx)
                 || app.recall_key(key)
+                || app.markdown_key(key)
                 || app.enter_key(key)
         });
     row().key("text").grow(1.0).min_w(0.0).child(input)

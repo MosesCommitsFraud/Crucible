@@ -1,13 +1,14 @@
-//! A list to search, over the button that opens it: the projects, and the branches of one.
+//! A list to search, over the button that opens it: the projects, the branches of one, and languages of code.
 
 use crucible_kit::{KeepsFocus, Look, Texts};
 use crucible_proto::ProjectId;
-use crucible_theme::{font, icons, size};
+use crucible_theme::{font, icons, language_icon, size};
 use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{Placement, Popover, TextInput};
 
 use crate::app::App;
 use crate::emblem::emblem;
+use crate::field::code;
 use crate::overview;
 use crate::sidebar::pick_project;
 
@@ -19,6 +20,8 @@ const MOST: usize = 100;
 pub enum Of {
     Projects,
     Branches,
+    /// Of the block of code at this place in the message.
+    Language(usize),
 }
 
 /// The one that is open.
@@ -43,6 +46,7 @@ enum Choice {
     AddProject,
     Branch(String),
     NewBranch(String),
+    Language(String),
 }
 
 impl App {
@@ -54,6 +58,7 @@ impl App {
             shown.line = line;
         }
         tx.focus_when_shown(SEARCH, false);
+        tx.scroll_into_view(line_key(line));
     }
 
     fn toggle_choice(&mut self, of: Of, tx: &mut Tx) {
@@ -82,12 +87,17 @@ impl App {
                 let new = new.filter(|it| !it.is_empty()).map(Choice::NewBranch);
                 new.into_iter().chain(known.cloned().map(Choice::Branch)).collect()
             }
+            Of::Language(at) => self
+                .languages(at, search, self.settings.texts(self.language.as_deref()))
+                .into_iter()
+                .map(Choice::Language)
+                .collect(),
         }
     }
 
     fn take_choice(&mut self, line: usize, tx: &mut Tx) {
         let Some(choice) = self.choices().get(line).cloned() else { return };
-        self.choosing = None;
+        let of = self.choosing.take().map(|it| it.of);
         self.write(tx);
         match choice {
             Choice::Project(project) => self.choose_project(Some(project)),
@@ -95,6 +105,11 @@ impl App {
             Choice::Branch(branch) if self.apart => self.base = Some(branch),
             Choice::Branch(branch) => self.switch_branch(branch, false),
             Choice::NewBranch(branch) => self.switch_branch(branch, true),
+            Choice::Language(language) => {
+                if let Some(Of::Language(at)) = of {
+                    self.choose_language(at, &language);
+                }
+            }
         }
     }
 
@@ -141,6 +156,9 @@ fn is_chosen(app: &App, choice: &Choice) -> bool {
     match choice {
         Choice::Project(id) => app.project() == Some(*id),
         Choice::Branch(name) => app.start_branch() == Some(name),
+        Choice::Language(it) => {
+            matches!(&app.choosing, Some(Choosing { of: Of::Language(at), .. }) if app.language_of(*at) == *it)
+        }
         Choice::AddProject | Choice::NewBranch(_) => false,
     }
 }
@@ -156,6 +174,7 @@ pub fn choice(app: &App, of: Of, trigger: El, look: &Look, layer: &mut Vec<El>) 
     let (key, label, wide, placement) = match of {
         Of::Projects => ("projects", texts.search_projects, 288.0, Placement::Bottom),
         Of::Branches => ("branches", texts.search_refs, 320.0, Placement::TopEnd),
+        Of::Language(_) => ("languages", texts.search_languages, 224.0, Placement::TopStart),
     };
     let label = label.trim_end_matches('.');
     let trigger = trigger
@@ -182,6 +201,7 @@ fn body(app: &App, shown: &Choosing, look: &Look) -> El {
     let (words, none) = match shown.of {
         Of::Projects => (texts.search_projects, texts.no_such_project),
         Of::Branches => (texts.search_refs, texts.no_such_ref),
+        Of::Language(_) => (texts.search_languages, texts.no_such_language),
     };
     let label = words.trim_end_matches('.');
     let field = TextInput::new(&shown.search)
@@ -205,7 +225,7 @@ fn body(app: &App, shown: &Choosing, look: &Look) -> El {
     let list = col()
         .key("list")
         .w_full()
-        .max_h(224.0)
+        .max_h(if matches!(shown.of, Of::Language(_)) { 320.0 } else { 224.0 })
         .min_h(0.0)
         .shrink()
         .px(4.0)
@@ -266,6 +286,11 @@ fn line(app: &App, at: usize, choice: &Choice, pointed: bool, look: &Look) -> El
         }
         Choice::Branch(name) => (None, name.clone()),
         Choice::NewBranch(name) => (None, texts.new_ref.replace("{}", name)),
+        Choice::Language(language) => {
+            let sign = language_icon(if language.is_empty() { "txt" } else { language });
+            let sign = icon(&sign.icon, 14.0).color(sign.color(look.theme.dark)).a11y_hidden();
+            (Some(sign), code::name(language, texts))
+        }
     };
     let note = match choice {
         Choice::Branch(name) => note(app, name, texts),
@@ -294,6 +319,10 @@ fn line(app: &App, at: usize, choice: &Choice, pointed: bool, look: &Look) -> El
             text(it).key("note").font(small).color(t.muted_foreground.alpha(t.muted_foreground.a * 0.45))
         }))
         .on_press(move |app: &mut App, tx: &mut Tx| app.take_choice(at, tx));
+    let tick = chosen && matches!(choice, Choice::Language(_));
+    let line = line.children(
+        tick.then(|| icon(&icons::CHECK, 16.0).key("tick").color(t.muted_foreground).a11y_hidden()),
+    );
     match (pointed, chosen) {
         (true, _) => line.fill(t.foreground.alpha(0.09)),
         (false, true) => line.fill(t.foreground.alpha(0.06)),

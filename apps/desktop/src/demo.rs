@@ -148,7 +148,7 @@ pub fn language() -> Option<Language> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const PARTS: [&[Scene]; 4] = [OWN, &harbor::SCENES, &pulls::SCENES, &usage::SCENES];
+    const PARTS: [&[Scene]; 4] = [OWN, harbor::SCENES, pulls::SCENES, usage::SCENES];
     const COUNT: usize = OWN.len() + harbor::SCENES.len() + pulls::SCENES.len() + usage::SCENES.len();
     const ALL: [Scene; COUNT] = {
         let (mut all, mut at, mut part) = ([OWN[0]; COUNT], 0, 0);

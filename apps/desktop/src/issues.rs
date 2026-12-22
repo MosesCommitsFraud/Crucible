@@ -295,7 +295,7 @@ impl App {
         self.listed = None;
         self.new_thread(self.issues.of);
         (self.apart, self.wished) = (true, true);
-        *self.draft_mut() = TextEdit::new(said);
+        self.rewrite(said);
         tx.focus_when_shown("write", true);
     }
 

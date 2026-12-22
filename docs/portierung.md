@@ -97,7 +97,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 ### 4. Chat
 
-- [ ] Zuerst ein Versuch: Eingabefeld mit Markdown und Chips in Rune. Davon hängt der Rest des Eingabefelds ab.
+- [x] Zuerst ein Versuch: Eingabefeld mit Markdown und Chips in Rune. Davon hängt der Rest des Eingabefelds ab.
 - [ ] Verlauf: Nachrichten, Gedanken, Gruppen von Werkzeugen, geänderte Dateien, Plan, Tabellen, Formeln, Mermaid, Bilder
 - [ ] Eingabefeld: `/`, `@`, `#`, `$`, Anhänge, Warteschlange, Steuern, abgelegte Entwürfe
 - [ ] Auswahl von Modell, Aufwand und Rechten, Auswahl von Rechner, Branch und Worktree
@@ -160,7 +160,7 @@ Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie
 
 | Risiko | Umgang |
 |---|---|
-| Das Eingabefeld von T3 Code blendet Markdown-Zeichen aus. Ob Rune das kann, ist nicht geprüft. | Versuch am Anfang von Schritt 4, sonst sichtbare Zeichen |
+| Das Eingabefeld von T3 Code blendet Markdown-Zeichen aus. | Rune kann das auch. Nur die Zeilen eines Codeblocks sind so hoch wie die anderen. |
 | Vorschau von Office, PDF und EPUB hängt an Web-Bibliotheken | zuletzt in Schritt 5, notfalls im Browser öffnen |
 | Milchglas hinter Flächen | in Schritt 2 prüfen, sonst deckende Farbe |
 | Der Umfang ist sehr groß. Allein die Oberfläche von T3 Code hat rund 1.600 Dateien. | Reihenfolge nach täglichem Nutzen, ab Schritt 4 im Alltag benutzen |

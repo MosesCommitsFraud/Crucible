@@ -181,7 +181,7 @@ impl App {
         // Text processors also offer a picture of the text.
         match content.image().filter(|_| content.text().is_empty()) {
             Some(image) => self.attach(Given::Pasted(image.png().to_vec())),
-            None => return false,
+            None => return self.paste_text(content.text()),
         }
         true
     }

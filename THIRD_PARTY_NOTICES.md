@@ -235,6 +235,10 @@ Rune brings another as a fallback, under the same license:
 |---|---|
 | IBM Plex Mono | © 2017 IBM Corp. with Reserved Font Name "Plex" |
 
+## Kladde
+
+`apps/desktop/src/field/inline.rs` comes from `crates/composer` of [Kladde](https://github.com/MosesCommitsFraud/kladde-gpui) at commit `1e32051`. That repository belongs to the author of Crucible and has no licence file of its own. It reads marks as the composer of T3 Code does, whose licence is above.
+
 ## Logos of the agents
 
 The logos of Claude, OpenAI, OpenCode, fx, Grok, Kiro, Antigravity, Pi and Meta in `ui/theme/src/icons.rs` are trademarks of their owners. Crucible shows them only to say which agent is meant. It belongs to none of them and is not endorsed by them. The outlines are those of [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0) for Claude and OpenAI, and of [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, Copyright (c) 2023 LobeHub) for OpenCode and Antigravity. Those of fx, Grok, Kiro, Pi and Meta come from T3 Code, scaled to the size of the others.

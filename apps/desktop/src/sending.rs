@@ -5,6 +5,7 @@ use rune::{Key, KeyEvent, Mods};
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
+use crate::field::keys;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -83,7 +84,10 @@ impl App {
         }
         let Some(enter) = self.enter(key.mods) else { return false };
         match enter {
-            Enter::Line => self.draft_mut().insert("\n"),
+            Enter::Line => match self.settings.rich_text {
+                true => keys::new_line(self.draft_mut()),
+                false => self.draft_mut().insert("\n"),
+            },
             Enter::Send(delivery) => self.send_as(delivery),
             Enter::Now(waiting) => self.send_now(waiting),
             Enter::Nothing => {}

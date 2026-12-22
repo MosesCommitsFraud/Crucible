@@ -8,7 +8,7 @@ use crate::link::News;
 use crate::settings::Page;
 use crate::usage::Topic;
 
-pub const SCENES: [Scene; 3] = [
+pub const SCENES: &[Scene] = &[
     ("harbor-usage-cost", |app| used(app, Topic::Cost)),
     ("harbor-usage-tokens", |app| used(app, Topic::Tokens)),
     ("harbor-usage-limits", limits),

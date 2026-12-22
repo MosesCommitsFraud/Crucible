@@ -31,7 +31,7 @@ impl App {
         {
             return false;
         }
-        let written = self.draft().text.clone();
+        let written = self.written_text();
         let at = match &self.recalled {
             Some((thread, at, shown)) if *thread == self.open && *shown == written => Some(*at),
             _ => None,
@@ -53,7 +53,7 @@ impl App {
             (false, None) => return false,
         };
         let Some(text) = said.get(next) else { return at.is_some() };
-        let mut edit = TextEdit::new(text);
+        let mut edit = self.editing(text);
         edit.focused = self.draft().focused;
         *self.draft_mut() = edit;
         self.recalled = Some((self.open, next, text.clone()));

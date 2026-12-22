@@ -1,7 +1,10 @@
 //! A sign for each kind of file, by its name. The shapes and colours are those of Pierre's file tree and of T3 Code,
 //! see THIRD_PARTY_NOTICES.md.
 
-use rune::{Color, Icon};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use rune::{Color, Icon, Pixels};
 
 /// A shape and its colour on a light and on a dark ground.
 #[derive(Debug)]
@@ -14,6 +17,25 @@ pub struct FileIcon {
 impl FileIcon {
     pub fn color(&self, dark: bool) -> Color {
         Color::srgb(if dark { self.dark } else { self.light })
+    }
+
+    /// The shape in its colour as a picture, for places that draw a sign in the colour of the words beside it.
+    pub fn picture(&self, dark: bool) -> Option<Pixels> {
+        /// Enough for a sign as high as text, also where a point is two pixels.
+        const SIDE: u32 = 28;
+        thread_local! {
+            static KNOWN: RefCell<HashMap<(&'static str, bool), Option<Pixels>>> = RefCell::default();
+        }
+        let draw = || {
+            let ink = format!("#{:06x}", if dark { self.dark } else { self.light });
+            let (view, body) = (self.icon.view, self.icon.body.replace("currentColor", &ink));
+            let whole = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {view} {view}">{body}</svg>"#
+            );
+            let (wide, high, drawn) = rune::image::svg_rgba(whole.as_bytes(), SIDE).ok()?;
+            Some(Pixels::from_rgba(wide, high, drawn))
+        };
+        KNOWN.with_borrow_mut(|known| known.entry((self.icon.name, dark)).or_insert_with(draw).clone())
     }
 }
 

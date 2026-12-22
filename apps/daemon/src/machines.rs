@@ -2,7 +2,7 @@
 //! machines and screens. Nothing is asked of a machine that the user did not describe, and nothing is started there
 //! unless the user presses for it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::{Ipv4Addr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -17,9 +17,13 @@ use crucible_proto::{Failure, FailureKind, Reason};
 use tokio::process::Child;
 use tokio::task::JoinSet;
 
+pub mod agents;
 mod des;
 mod doing;
+mod input;
+mod remote;
 mod seen;
+mod sight;
 mod ssh;
 mod vnc;
 mod ways;
@@ -42,6 +46,11 @@ const WAKING: Duration = Duration::from_secs(180);
 const POWER: Duration = Duration::from_secs(ways::VMS_GO as u64 + 30);
 const ACT: Duration = Duration::from_secs(60);
 const SCREEN: Duration = Duration::from_secs(20);
+/// How long after its last action an agent still counts as using a screen.
+const USES: Duration = Duration::from_secs(10);
+
+/// A screen: of a machine, and of which of its virtual machines.
+pub type Spot = (String, Option<String>);
 
 /// The machines, and what is known of each. All connections and agents share them.
 #[derive(Clone)]
@@ -55,6 +64,28 @@ struct Inner {
     all: Vec<Machine>,
     /// By the id of the machine.
     known: HashMap<String, Known>,
+    /// The screens whose mouse and keyboard users have, and how many windows.
+    held: HashMap<Spot, usize>,
+    /// When agents last did something on a screen.
+    used: BTreeMap<Spot, Instant>,
+}
+
+/// The user has the mouse and keyboard of a screen until this is dropped.
+pub struct Held {
+    machines: Machines,
+    spot: Spot,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut inner = self.machines.lock();
+        if let Some(count) = inner.held.get_mut(&self.spot) {
+            *count -= 1;
+            if *count == 0 {
+                inner.held.remove(&self.spot);
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -96,7 +127,7 @@ impl Machines {
             .unwrap_or_default();
         // The file may have been written by hand.
         let all = all.into_iter().filter(|it| it.wrong().is_none()).collect();
-        Self { path: Some(path), inner: Arc::new(Mutex::new(Inner { all, known: HashMap::new() })) }
+        Self { path: Some(path), inner: Arc::new(Mutex::new(Inner { all, ..Inner::default() })) }
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -273,6 +304,23 @@ impl Machines {
         Err(Reason::StillAsleep.into())
     }
 
+    pub fn hold(&self, spot: Spot) -> Held {
+        *self.lock().held.entry(spot.clone()).or_default() += 1;
+        Held { machines: self.clone(), spot }
+    }
+
+    /// Notes that an agent does something on a screen, unless the user has it.
+    fn agent_uses(&self, spot: &Spot) -> Result<(), Failure> {
+        let mut inner = self.lock();
+        if inner.held.contains_key(spot) {
+            let said =
+                "The user has taken control of this screen. Wait until they give it back, or ask them.";
+            return Err(Failure::new(FailureKind::Conflict, said));
+        }
+        inner.used.insert(spot.clone(), Instant::now());
+        Ok(())
+    }
+
     /// A connection to a screen, already signed in. The daemon opens no port for it.
     pub async fn screen(&self, id: &str, vm: Option<&str>) -> Result<Child, Failure> {
         let screen = {
@@ -327,6 +375,12 @@ impl Inner {
                 seen: known.and_then(|it| it.seen.clone()),
                 doing: known.and_then(|it| still(it.begun.as_ref()?)),
                 vms_doing: vms.filter_map(|(id, it)| Some((id.clone(), still(it)?))).collect(),
+                agent_uses: self
+                    .used
+                    .iter()
+                    .filter(|((id, _), at)| *id == machine.id && now.duration_since(**at) < USES)
+                    .map(|((_, vm), _)| vm.clone())
+                    .collect(),
                 machine: machine.clone().veiled(),
             }
         };
@@ -508,6 +562,13 @@ mod tests {
             ssh: SshWay { target: id.into(), ..SshWay::default() },
             screen: Some(ScreenWay { password: Password::Is("secret".into()), ..ScreenWay::default() }),
             ..Machine::default()
+        }
+    }
+
+    impl Machines {
+        /// Machines that are not kept.
+        pub fn in_memory() -> Self {
+            Self { path: None, inner: Arc::default() }
         }
     }
 

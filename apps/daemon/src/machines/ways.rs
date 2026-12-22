@@ -228,6 +228,11 @@ pub fn act(it: &Machine, vm: &MachineVm, act: VmPower) -> String {
     format!("{} {act} {}", virsh(it), quoted(&vm.domain))
 }
 
+/// The address of a virtual machine that runs, for one the user gave none.
+pub fn address_of(it: &Machine, vm: &MachineVm) -> String {
+    address(it, &quoted(&vm.domain))
+}
+
 /// Where libvirt shows the screen of a virtual machine.
 pub fn display(it: &Machine, vm: &MachineVm) -> String {
     format!("{} domdisplay --type vnc {}", virsh(it), quoted(&vm.domain))

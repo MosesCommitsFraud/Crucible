@@ -2738,3 +2738,64 @@ async fn a_thread_leads_a_team() {
     };
     assert_eq!((teams, templated), (vec![(app.thread, Team::Frugal)], Vec::new()));
 }
+
+/// A machine that nothing answers for, which agents may turn off.
+fn unreachable_machine() -> crucible_proto::machine::Machine {
+    use crucible_proto::machine::{AgentAccess, Machine, SshWay};
+    Machine {
+        id: "atlas".into(),
+        name: "Atlas".into(),
+        ssh: SshWay { target: "nobody@crucible.invalid".into(), ..SshWay::default() },
+        agents: AgentAccess { power: true, ..AgentAccess::default() },
+        ..Machine::default()
+    }
+}
+
+#[tokio::test]
+async fn an_agent_turns_a_machine_off_only_if_the_user_agrees() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let thread = app.thread;
+    app.send("crucible").await;
+    app.turn(TurnState::Finished).await;
+    let token = app.token().await;
+    let listed = async || match soon(app.client.call(Call::OwnTools { token: token.clone() })).await.unwrap()
+    {
+        Reply::OwnTools { tools } => tools.into_iter().map(|it| it.name).collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    };
+    assert!(!listed().await.contains(&"machine_power".to_owned()));
+    let save = Call::SaveMachine { machine: Box::new(unreachable_machine()) };
+    soon(app.client.call(save)).await.unwrap();
+    let names = listed().await;
+    assert!(names.contains(&"machine_power".to_owned()) && !names.contains(&"machine_run".to_owned()));
+    let client = app.client.clone();
+    let off = move || {
+        let arguments = serde_json::json!({ "machine": "atlas", "act": "shut_down" });
+        let call = Call::UseTool { token: token.clone(), name: "machine_power".into(), arguments };
+        let client = client.clone();
+        tokio::spawn(async move { client.call(call).await })
+    };
+    // Between turns nobody would see the question.
+    let Reply::Used { text, failed: true } = soon(off()).await.unwrap().unwrap() else { panic!() };
+    assert!(text.contains("running turn"), "{text}");
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    let used = off();
+    let request = app
+        .until(|update| match update {
+            Update::Event { event: Event::RequestOpened(request), .. } => Some(request.clone()),
+            _ => None,
+        })
+        .await;
+    let RequestKind::Permission { title, lasting, .. } = &request.kind else { panic!("{request:?}") };
+    assert_eq!((title.as_str(), *lasting), ("Shut down Atlas and the virtual machines running on it", false));
+    let deny = Answer::Deny { reason: "not now".into() };
+    soon(app.client.run(Command::Answer { thread, request: request.id, answer: deny })).await.unwrap();
+    let Reply::Used { text, failed: true } = soon(used).await.unwrap().unwrap() else { panic!() };
+    assert_eq!(text, "The user declined: not now");
+    // The turn goes on as before.
+    app.turn(TurnState::Running).await;
+    daemon.stop().await;
+}

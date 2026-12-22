@@ -127,6 +127,12 @@ pub fn take(
 }
 
 impl App {
+    /// Whether an agent does something on this screen right now.
+    fn agent_uses(&self, screen: &Screen) -> bool {
+        let Shown::Host { machine, vm, .. } = &screen.shown else { return false };
+        self.host(&screen.home, machine).is_some_and(|it| it.agent_uses.contains(vm))
+    }
+
     pub fn open_screen(&mut self, home: Home, shown: Shown) {
         let Some(link) = &self.link else { return };
         let Some(cache) = self.screens.cache.clone() else { return };
@@ -147,6 +153,7 @@ impl App {
     /// The link started it.
     pub fn screening(&mut self, shown: &Shown, screening: Screening) {
         if let Some(screen) = self.screen.as_ref().filter(|it| it.shown == *shown) {
+            screening.hold(screen.control);
             *screen.screening.lock().unwrap_or_else(PoisonError::into_inner) = Some(screening);
         }
     }
@@ -158,6 +165,9 @@ impl App {
     fn take_control(&mut self, tx: &mut Tx) {
         if let Some(screen) = &mut self.screen {
             screen.control = !screen.control;
+            if let Some(it) = &*screen.screening.lock().unwrap_or_else(PoisonError::into_inner) {
+                it.hold(screen.control);
+            }
             if screen.control {
                 tx.focus_when_shown(PICTURE, false);
             }
@@ -327,36 +337,37 @@ pub fn dialog(app: &App, look: &Look, window: (f32, f32), layer: &mut Vec<El>) {
         row().key("connecting").role("status").label(texts.vm_screen_connecting).child(working(look, white))
     });
     let word = if screen.control { texts.vm_give_control } else { texts.vm_take_control };
-    let bar =
-        row()
-            .key("bar")
-            .w_full()
-            .h(BAR)
-            .pl(12.0)
-            .pr(12.0 + SIGN + 4.0)
-            .gap(8.0)
-            .center_y()
-            .border_sides([0.0, 0.0, 1.0, 0.0], t.border.alpha(t.border.a * 0.6))
-            .child(icon(&icons::MONITOR, 14.0).key("sign").color(t.muted_foreground).a11y_hidden())
-            .child(text(label).key("name").w(0.0).grow(1.0).font(font::SMALL).color(t.foreground).truncate())
-            .children(screen.control.then(|| {
-                text(texts.vm_control_taken).key("taken").font(font::SMALL).color(t.muted_foreground)
-            }))
-            .children(screen.control.then(|| {
-                Button::new("Ctrl+Alt+Del")
-                    .kind(Kind::GhostMuted)
-                    .size(Size::Compact)
-                    .build(look, App::press_ctrl_alt_del)
-                    .key("ctrl-alt-del")
-            }))
-            .child(
-                Button::new(word)
-                    .kind(Kind::Outline)
-                    .size(Size::Compact)
-                    .enabled(is_loaded && live.ended.is_none())
-                    .build(look, App::take_control)
-                    .key("control"),
-            );
+    let status = match screen.control {
+        true => Some(texts.vm_control_taken),
+        false => app.agent_uses(screen).then_some(texts.screen_used_by_agent),
+    };
+    let bar = row()
+        .key("bar")
+        .w_full()
+        .h(BAR)
+        .pl(12.0)
+        .pr(12.0 + SIGN + 4.0)
+        .gap(8.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.border.alpha(t.border.a * 0.6))
+        .child(icon(&icons::MONITOR, 14.0).key("sign").color(t.muted_foreground).a11y_hidden())
+        .child(text(label).key("name").w(0.0).grow(1.0).font(font::SMALL).color(t.foreground).truncate())
+        .children(status.map(|it| text(it).key("taken").font(font::SMALL).color(t.muted_foreground)))
+        .children(screen.control.then(|| {
+            Button::new("Ctrl+Alt+Del")
+                .kind(Kind::GhostMuted)
+                .size(Size::Compact)
+                .build(look, App::press_ctrl_alt_del)
+                .key("ctrl-alt-del")
+        }))
+        .child(
+            Button::new(word)
+                .kind(Kind::Outline)
+                .size(Size::Compact)
+                .enabled(is_loaded && live.ended.is_none())
+                .build(look, App::take_control)
+                .key("control"),
+        );
     let close = Button::sign(&icons::X, texts.close).kind(Kind::GhostMuted).size(Size::Xs);
     let close = close.build(look, App::close_screen).key("close").absolute(width - SIGN - 9.0, 7.0);
     let ground = col()

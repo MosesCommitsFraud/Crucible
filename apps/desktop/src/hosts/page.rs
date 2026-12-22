@@ -1,7 +1,7 @@
 //! The settings page with the machines each computer looks after, and what is asked before something ends there.
 
-use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::machine::{Machine, MachineAct, MachineNow, VmPower, VmRuns};
+use crucible_kit::{Button, Kind, Look, Size, Texts};
+use crucible_proto::machine::{AgentAccess, Machine, MachineAct, MachineNow, VmPower, VmRuns};
 use crucible_theme::{font, icons};
 use rune::{El, row, spacer, text};
 use rune_kit::MenuItem;
@@ -63,9 +63,25 @@ fn line(app: &App, home: &Home, now: &MachineNow, look: &Look, layer: &mut Vec<E
         .key("remove")
         .danger(true)
         .on_select(move |app: &mut App| app.hosts.removing = Some((of.clone(), id.clone())));
-    let more = More { about: now.machine.ssh.target.clone(), buttons: vec![edit], items: vec![remove] };
+    let about = format!("{} · {}", now.machine.ssh.target, allowed(now.machine.agents, texts));
+    let more = More { about, buttons: vec![edit], items: vec![remove] };
     let machine = overview(app, home, now, Some(more), look, layer);
     row().key(format!("line-{}", now.machine.id)).w_full().px(16.0).py(12.0).child(machine)
+}
+
+/// What agents may do with it, in a few words.
+fn allowed(may: AgentAccess, texts: &Texts) -> String {
+    let all = [
+        (may.see, texts.host_sees),
+        (may.run, texts.host_runs),
+        (may.power, texts.host_powers),
+        (may.control, texts.host_controls),
+    ];
+    let all: Vec<&str> = all.iter().filter(|it| it.0).map(|it| it.1).collect();
+    if all.is_empty() {
+        return texts.host_agents_none.to_owned();
+    }
+    texts.host_agents_may.replacen("{}", &all.join(", "), 1)
 }
 
 pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {

@@ -7,6 +7,7 @@ use rune::TextEdit;
 use super::{Window, scene, texts};
 use crate::hosts::{Asked, At, Field, State, Tested, VmField};
 use crate::link::News;
+use crate::screen::{Screen, Shown};
 
 fn page(name: &'static str) -> Window {
     let mut window = Window::sized((1280.0, 1600.0), move |app| *app = scene(name));
@@ -157,4 +158,41 @@ fn the_screen_gets_the_keys_once_the_user_takes_control() {
     window.settle();
     assert!(window.rt.state.screen.as_ref().unwrap().control && has(&window, "ctrl-alt-del"));
     assert!(focused(&window).ends_with("/machine-picture"), "{}", focused(&window));
+}
+
+#[test]
+fn agents_may_do_with_a_machine_only_what_is_switched_on() {
+    let texts = texts();
+    let mut window = page("hosts-tested");
+    let may = |window: &Window| window.rt.state.hosts.editing.as_ref().unwrap().agents;
+    assert!(!may(&window).any());
+    window.press_on("power", |it| it.path.contains("/agents/power/switch") && it.focusable);
+    window.settle();
+    assert!(may(&window).power && !may(&window).see && !may(&window).run && !may(&window).control);
+    let machine = window.rt.state.hosts.editing.as_ref().unwrap().machine(&[]).unwrap();
+    assert!(machine.agents.power);
+    // The list says it in a few words.
+    let mut window = page("hosts");
+    assert!(window.shows(texts.host_agents_none));
+    window.rt.update(|app, _| {
+        app.hosts.known.get_mut(&None).unwrap()[0].machine.agents = machine.agents;
+    });
+    window.settle();
+    assert!(window.shows(&texts.host_agents_may.replacen("{}", texts.host_powers, 1)));
+}
+
+#[test]
+fn a_screen_says_that_an_agent_uses_it() {
+    let mut window = page("hosts");
+    window.rt.update(|app, _| {
+        let shown = Shown::Host { machine: "atlas".into(), vm: None, name: "Atlas".into() };
+        app.screen = Some(Screen::still(None, shown, rune::Pixels::new()));
+    });
+    window.settle();
+    assert!(!window.shows(texts().screen_used_by_agent));
+    window.rt.update(|app, _| {
+        app.hosts.known.get_mut(&None).unwrap()[1].agent_uses = vec![None];
+    });
+    window.settle();
+    assert!(window.shows(texts().screen_used_by_agent));
 }

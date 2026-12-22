@@ -53,6 +53,7 @@ fn filled() -> Draft {
     let mut vm = VmDraft::default();
     (vm.inside, vm.screen) = (Inside::Windows, ScreenAt::Guest);
     draft.vms.push(vm);
+    (draft.agents.see, draft.agents.run) = (true, true);
     for (at, said) in [
         (At::Own(Field::Name), "Home server"),
         (At::Own(Field::Target), "anna@127.0.0.1"),

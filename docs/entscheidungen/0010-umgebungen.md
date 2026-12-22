@@ -100,6 +100,8 @@ Eine Maschine ist ein Server, den der Nutzer von einem seiner Rechner aus betreu
 - Der Daemon des Rechners, zu dem sie gehört, fragt sie mit dem `ssh` des Systems, mit Schlüssel und ohne Rückfragen. Er öffnet dafür keinen Port und installiert dort nichts.
 - Gefragt wird alle vier Sekunden, solange jemand die Seite ansieht, sonst alle 30 Sekunden. Was nicht antwortet, wird alle zehn Sekunden versucht. Ohne Maschinen fragt er nie.
 - Geweckt, gestartet und ausgeschaltet wird nur auf einen Klick. Vor dem Herunterfahren, Neustarten und harten Ausschalten fragt das Fenster und nennt die VMs, die mit ausgehen.
+- Agenten sehen von einer Maschine nichts, bis der Nutzer es für diese Maschine erlaubt, einzeln für Sehen, Befehle, Ein- und Ausschalten sowie Maus und Tastatur. Der Daemon prüft das bei jedem Aufruf. Vor jedem Herunterfahren, Neustarten und harten Ausschalten durch einen Agenten fragt er im Thread nach, und ohne Antwort geschieht nichts.
+- Hat der Nutzer im Fenster die Steuerung eines Bildschirms übernommen, werden Eingaben von Agenten dort abgelehnt.
 - Passwörter für VNC bleiben beim Daemon, in einer Datei, die nur der Nutzer lesen kann. Das Fenster erfährt nur, dass es eines gibt.
 - Die VMs, die libvirt auf den Rechnern selbst verwaltet, stehen auf derselben Seite darunter.
 

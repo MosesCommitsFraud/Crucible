@@ -760,6 +760,7 @@ texts! {
     tools_agents_detail: "Einander schreiben und Aufgaben an Subagenten geben.", "Write to each other and give tasks to subagents.";
     tools_machine: "Rechner", "Computer";
     tools_machine_detail: "Lesen, wie es dem Daemon geht.", "Read how the daemon is doing.";
+    tools_machines_detail: "Die Server auf der Seite „Maschinen“ benutzen, soweit du es dort für jeden erlaubst.", "Use the servers on the “Machines” page, as far as you allow it for each of them there.";
     tools_models_detail: "Grafikkarten und lokale Modelle lesen.", "Read graphics cards and local models.";
     tools_model_control: "Lokale Modelle steuern", "Control local models";
     tools_forge_write: "Issues und Pull Requests ändern", "Change issues and pull requests";
@@ -2574,7 +2575,7 @@ texts! {
     vm_screen_connecting: "Verbinde mit dem Bildschirm …", "Connecting to the screen …";
     vm_screen_gone: "Der Bildschirm ist nicht mehr da", "The screen is gone";
     machines: "Maschinen", "Machines";
-    hosts_none: "Füge einen Server hinzu, den Crucible aufwecken und prüfen kann und auf dem es VMs startet.", "Add a server Crucible can wake, check and run its VMs on.";
+    hosts_none: "Füge einen Server hinzu, den Crucible aufwecken und prüfen kann und auf dem es VMs startet, für dich und, wenn du es erlaubst, für Agenten.", "Add a server Crucible can wake, check and run its VMs on, for you and, if you allow it, for agents.";
     host_add: "Maschine hinzufügen", "Add machine";
     host_edit: "Maschine bearbeiten", "Edit machine";
     host_save: "Maschine speichern", "Save machine";
@@ -2634,6 +2635,22 @@ texts! {
     host_restarting: "Startet neu", "Restarting";
     vm_crashed: "Abgestürzt", "Crashed";
     vm_suspended: "Im Ruhezustand", "Suspended";
+    host_agents: "Zugriff für Agenten", "Agent access";
+    host_agents_why: "Standardmäßig aus. Sobald eine dieser Optionen an ist, bekommen Agenten in dieser Umgebung in ihrer nächsten Sitzung die Werkzeuge für Maschinen.", "Off by default. Agents in this environment get the machine tools in their next session once any of these is on.";
+    host_may_see: "Sehen", "See it";
+    host_may_see_why: "Sie auflisten, ihren Status lesen und Bilder von ihrem Bildschirm und denen ihrer VMs machen.", "List it, read its status and take screenshots of it and its VMs.";
+    host_may_run: "Befehle ausführen", "Run commands";
+    host_may_run_why: "Shell-Befehle auf ihr und in ihren VMs ausführen, als ihr SSH-Benutzer.", "Run shell commands on it and inside its VMs, as its SSH user.";
+    host_may_power: "Ein- und ausschalten", "Power it on and off";
+    host_may_power_why: "Sie aufwecken und ihre VMs starten. Jedes Herunterfahren, Neustarten und harte Ausschalten bestätigst du.", "Wake it and start its VMs. You approve each shutdown, restart and force off.";
+    host_may_control: "Maus und Tastatur bedienen", "Use mouse and keyboard";
+    host_may_control_why: "Auf ihrem Bildschirm und denen ihrer VMs klicken, tippen und Tasten drücken. Du kannst im Bildschirmfenster jederzeit die Steuerung übernehmen. Bilder nach dem Handeln brauchen zusätzlich „Sehen“.", "Click, type and press keys on its screen and its VMs' screens. You can take control in the viewer at any time. Screenshots after acting also need See it.";
+    host_agents_none: "Agenten: kein Zugriff", "Agents: no access";
+    host_agents_may: "Agenten: {}", "Agents: {}";
+    host_sees: "sehen", "see";
+    host_runs: "Befehle ausführen", "run commands";
+    host_powers: "ein- und ausschalten", "power";
+    host_controls: "Maus und Tastatur", "mouse and keyboard";
     host_check: "Status prüfen", "Check status";
     host_up: "läuft seit {}", "up {}";
     host_show_screen: "Bildschirm von {} zeigen", "Show the screen of {}";
@@ -2798,6 +2815,7 @@ texts! {
     browser_held: "Du steuerst. Agenten warten, bis du sie abgibst.", "You are in control. Agents wait until you give it back.";
     vm_take_control: "Steuerung übernehmen", "Take control";
     vm_give_control: "Steuerung abgeben", "Release control";
+    screen_used_by_agent: "Ein Agent bedient ihn", "An agent is using it";
     vm_control_taken: "Du hast die Steuerung", "You are in control";
     vm_reboot: "Neu starten", "Restart";
     vm_shut_down: "Herunterfahren", "Shut down";

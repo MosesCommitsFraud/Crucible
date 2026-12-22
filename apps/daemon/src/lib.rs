@@ -70,7 +70,6 @@ use crate::clones::Clones;
 use crate::connection::Common;
 use crate::engine::Engine;
 use crate::installs::Installs;
-use crate::machines::Machines;
 use crate::terminals::Terminals;
 
 /// How long the last daemon's lock may outlive it. A program it started just before its end holds the lock too,
@@ -172,7 +171,7 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     )?;
     log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
     let closing = tokio::spawn(close_left(engine.clone(), terminals.clone()));
-    let browsers = engine.browsers();
+    let (browsers, machines) = (engine.browsers(), engine.machines());
     let common = Common {
         engine,
         browsers,
@@ -180,7 +179,7 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
         attachments,
         clones: Clones::default(),
         installs: Installs::default(),
-        machines: Machines::open(&home.profile),
+        machines,
         profile: home.profile.clone(),
     };
     let mut connections = JoinSet::new();

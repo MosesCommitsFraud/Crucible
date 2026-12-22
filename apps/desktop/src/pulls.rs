@@ -1,22 +1,31 @@
-//! One pull request on the page of the pull requests: what it says, how it went and what it changes.
+//! One pull request beside the list of them: what is known of it, and what the user does with it.
+
+use std::collections::HashSet;
+use std::time::Duration;
 
 use crucible_diff::Review;
-use crucible_kit::{Look, button, icon_button, working};
+use crucible_kit::{Look, button, working};
 use crucible_proto::{
-    Changes, CheckState, Discussing, Discussion, Failure, LineRemark, MergeAct, MergeState, Merging,
-    ProjectId, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState, Remark, Reviewed, ThreadId,
-    ThreadState, Verdict,
+    Changes, Discussing, Failure, LineRemark, MergeAct, Merging, ProjectId, Pull, PullAct, PullDetail,
+    PullEdit, PullFacet, PullOptions, PullState, Remark, Reviewed, ThreadId, ThreadState, Time, Verdict,
 };
-use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{Checkbox, Markdown, Placement, Popover, SegmentedControl, TextArea};
+use crucible_theme::{font, size};
+use rune::{El, TextEdit, Tx, col, row, text};
+use rune_kit::{Markdown, MarkdownStyle, MenuState};
 
 use crate::app::App;
 use crate::overview;
 use crate::project::{Listed, hint};
-use crate::pull::signs;
+use crate::pull_page::asks::About;
 use crate::reason;
-use crate::way::Board;
+
+/// How long a press waits for the second one that confirms it, and how long it says that something was copied.
+const SURE: Time = 3_000;
+const COPIED: Time = 2_000;
+/// From how far down on the name of the pull request is out of sight, and how much there has to be below. The head
+/// gets lower then, and without this much it would grow back at once.
+const PASSED: f32 = 24.0;
+const ENOUGH: f32 = 160.0;
 
 #[derive(Default)]
 pub struct Pulls {
@@ -24,126 +33,321 @@ pub struct Pulls {
     pub viewing: Option<(ProjectId, u64)>,
     pub detail: Option<Result<PullDetail, Failure>>,
     pub tab: PullTab,
+    /// It has all of the page, without the list.
+    pub large: bool,
+    /// How wide the user made it.
+    pub wide: Option<f32>,
+    pub scrolled: bool,
     /// What it changes, and the user's comments on it.
     pub files: Review,
     files_asked: bool,
     pub files_failed: Option<Failure>,
+    /// The newest commit when the changes were asked for. A review and a merge are of this one.
+    pub seen: Option<String>,
+    /// What one of its commits changes, in place of all of it.
+    pub commit: Option<String>,
+    pub commit_files: Review,
+    /// The file to go to once the changes are there.
+    seeks: Option<String>,
     /// The review that is being written, beside the comments on the lines.
     pub verdict: Verdict,
     pub summary: TextEdit,
     pub sending: bool,
-    pub sent: Option<Result<(), Failure>>,
-    /// The log that is unfolded, by the address of its check. `None` while it is asked for.
+    /// The comment that is being written.
+    pub comment: TextEdit,
+    /// The field for either is open, and is the one for the review.
+    pub composing: bool,
+    pub reviews: bool,
+    /// The check that was chosen, by its name.
+    pub check: Option<String>,
+    /// The log of the check in sight, by the address of the check. `None` while it is asked for.
     pub log: Option<(String, Option<Result<String, Failure>>)>,
-    /// Settled discussions are shown too.
-    pub settled_too: bool,
+    pub whole_log: bool,
+    /// What was folded or unfolded against how it is at first.
+    pub turned: HashSet<String>,
+    /// Remarks of programs are left out, and what is settled or was set aside.
+    pub no_bots: bool,
+    pub no_settled: bool,
+    /// The oldest come first, among the comments and in the timeline.
+    pub oldest: bool,
+    pub oldest_event: bool,
+    /// How many more times ten comments are shown.
+    pub further: usize,
     /// The discussion that is being answered, and the answer.
     pub answering: Option<(String, TextEdit)>,
     /// The discussion whose change is on its way.
     pub discussing: Option<String>,
-    /// Why the last change of a discussion failed.
-    pub discussed: Option<(String, Failure)>,
     /// Who and what pull requests of the project can be given, once asked.
     pub options: Option<Result<PullOptions, Failure>>,
-    /// What of the pull request is being chosen.
+    /// What of the pull request is being chosen, and what is looked for among it.
     pub choosing: Option<PullFacet>,
+    pub looks_for: TextEdit,
+    /// The line of the list that the keys are on.
+    pub line: usize,
     /// A change is on its way.
     pub editing: bool,
-    pub edit_failed: Option<Failure>,
     /// The way of merging that is chosen, instead of the user's usual one.
     pub way: Option<Merging>,
-    /// Its branch is kept after the merge.
-    pub keep_branch: bool,
-    /// The merge is asked for, and waits for the user to say yes.
-    pub confirming: bool,
     /// What is done about the merge, while it is on its way.
     pub merging: Option<MergeAct>,
-    pub merge_failed: Option<Failure>,
+    /// Anything else that is on its way.
+    pub acting: Option<PullAct>,
+    /// What waits for a second press, and since when.
+    armed: Option<(Armed, Time)>,
+    /// What is being written anew, and whether it is shown as it will look.
+    pub writing: Option<(Field, TextEdit)>,
+    pub preview: bool,
+    /// The remark that gets a reaction.
+    pub reacting: Option<String>,
+    copied: Option<(String, Time)>,
+    pub menus: [MenuState; 5],
+    /// What stands behind its base is explained.
+    pub behind: bool,
+    /// Its branch is being brought here, and what the thread on it is told.
+    pub starting: Option<(Start, String)>,
+    /// The branch just came, and the field of the new thread is to get the keys.
+    pub brought: bool,
 }
 
 /// What the page of a pull request shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PullTab {
     #[default]
-    Talk,
+    Summary,
+    Timeline,
+    Code,
     Checks,
-    Files,
 }
 
-const FILES: crucible_diff::Access<App> = crucible_diff::Access {
-    read: |app| &app.pulls.files,
-    write: |app| &mut app.pulls.files,
-    choose: |_, _| {},
-    refresh: |_| {},
-    ignore_space: |app, ignore| app.pulls.files.ignore_space(ignore),
-    shared: |_| false,
-    can_discard: |_| false,
-    discard: |_, _, _| {},
-    open_file: |_, _, _, _| {},
-    send: App::pull_comments_to_agent,
-    thread: false,
-    file_history: None,
-};
+impl PullTab {
+    pub const ALL: [Self; 4] = [Self::Summary, Self::Timeline, Self::Code, Self::Checks];
+}
+
+/// What is only done after a second press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Armed {
+    Merge,
+    Auto,
+    /// The same from the menu.
+    MergeNow,
+    AutoNow,
+    Close,
+    CloseSaying,
+    Branch,
+}
+
+/// A text of the pull request that can be written anew.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Field {
+    Title,
+    Body,
+    Remark(String),
+}
+
+/// Where a thread about the pull request works.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// It only reads, wherever the project is.
+    Ask,
+    /// On the branch, in a worktree.
+    Work,
+    /// On the branch, in the folder of the project.
+    Here,
+}
+
+impl Pulls {
+    /// What is known of it, once it is.
+    pub fn known(&self) -> Option<&PullDetail> {
+        self.detail.as_ref()?.as_ref().ok()
+    }
+
+    /// Whether a part is unfolded that is so at first or not.
+    pub fn is_open(&self, part: &str, at_first: bool) -> bool {
+        self.turned.contains(part) != at_first
+    }
+
+    pub fn turn(&mut self, part: &str) {
+        if !self.turned.remove(part) {
+            self.turned.insert(part.to_owned());
+        }
+    }
+}
 
 impl App {
-    /// Shows a pull request on the page.
+    /// Shows a pull request beside the list.
     pub fn view_pull(&mut self, project: ProjectId, number: u64) {
+        let before = std::mem::take(&mut self.pulls);
         // Who and what one can choose of is the same in the whole project.
-        let options =
-            self.pulls.options.take().filter(|_| self.pulls.viewing.is_some_and(|it| it.0 == project));
-        let files = self.new_review();
-        self.pulls = Pulls { viewing: Some((project, number)), files, options, ..Pulls::default() };
+        let options = before.options.filter(|_| before.viewing.is_some_and(|it| it.0 == project));
+        self.pulls = Pulls {
+            viewing: Some((project, number)),
+            files: self.unfolded_review(),
+            commit_files: self.unfolded_review(),
+            options,
+            large: before.large,
+            wide: before.wide,
+            no_bots: before.no_bots,
+            no_settled: before.no_settled,
+            ..Pulls::default()
+        };
         if let Some(link) = &self.link {
             link.pull_detail(project, number);
         }
     }
 
+    /// Who reads the changes of others wants to see all of them.
+    fn unfolded_review(&self) -> Review {
+        let mut review = self.new_review();
+        review.fold_new(false);
+        review
+    }
+
     /// The one in sight, as it was seen last.
     pub fn viewed_pull(&self) -> Option<&Pull> {
         let (project, number) = self.pulls.viewing?;
-        let detail = self.pulls.detail.as_ref().and_then(|it| it.as_ref().ok());
-        let own = detail.and_then(|it| it.pull.as_deref());
+        let own = self.pulls.known().and_then(|it| it.pull.as_deref());
         own.into_iter().chain(self.pull_list.pull(project, number)).max_by_key(|it| it.updated)
     }
 
     pub fn leave_pull(&mut self) {
-        self.pulls.viewing = None;
+        (self.pulls.viewing, self.pulls.large) = (None, false);
+    }
+
+    /// Asks again for all that is known of it.
+    pub fn refresh_pull(&mut self) {
+        let Some((project, number)) = self.pulls.viewing else { return };
+        if self.pulls.detail.as_ref().is_some_and(Result::is_err) {
+            self.pulls.detail = None;
+        }
+        if let Some(link) = &self.link {
+            link.pull_detail(project, number);
+        }
+        self.look_at_pulls();
+    }
+
+    fn is_in_sight(&self, project: ProjectId, number: u64) -> bool {
+        self.pulls.viewing == Some((project, number))
+    }
+
+    pub fn pull_detail_known(
+        &mut self,
+        project: ProjectId,
+        number: u64,
+        result: Result<PullDetail, Failure>,
+    ) {
+        if !self.is_in_sight(project, number) {
+            return;
+        }
+        // What is there says more than that it could not be read again.
+        match result {
+            Err(failure) if self.pulls.known().is_some() => self.problem = Some(failure),
+            result => self.pulls.detail = Some(result),
+        }
+        self.look_at_check();
     }
 
     pub fn show_pull_tab(&mut self, tab: PullTab) {
-        self.pulls.tab = tab;
-        if tab != PullTab::Files || self.pulls.files_asked {
-            return;
+        (self.pulls.tab, self.pulls.scrolled) = (tab, false);
+        match tab {
+            PullTab::Code if !self.pulls.files_asked => self.look_at_pull_files(),
+            PullTab::Checks => self.look_at_check(),
+            _ => {}
         }
+    }
+
+    /// The page was scrolled this far, of so much that there is.
+    pub fn scrolled_pull(&mut self, at: f32, most: f32) {
+        self.pulls.scrolled = if self.pulls.scrolled { at > 0.0 } else { at > PASSED && most > ENOUGH };
+    }
+
+    /// Asks what it changes, as it is now.
+    pub fn look_at_pull_files(&mut self) {
+        self.pulls.seen = self.viewed_pull().map(|it| it.head.clone());
         if let (Some((project, number)), Some(link)) = (self.pulls.viewing, &self.link) {
-            link.pull_diff(project, number);
+            link.pull_diff(project, number, None);
             self.pulls.files_asked = true;
         }
     }
 
-    pub fn pull_diff_known(&mut self, project: ProjectId, number: u64, found: Result<Changes, Failure>) {
-        if self.pulls.viewing != Some((project, number)) {
+    /// The same for what could not be read.
+    pub fn read_pull_files_again(&mut self) {
+        self.pulls.files_failed = None;
+        match self.pulls.commit.take() {
+            Some(commit) => self.show_pull_commit(Some(commit)),
+            None => self.look_at_pull_files(),
+        }
+    }
+
+    /// The commit that a merge and a review are of: the one the user looked at.
+    fn seen_head(&self) -> Option<String> {
+        self.pulls.seen.clone().filter(|it| !it.is_empty()).or(self.viewed_pull().map(|it| it.head.clone()))
+    }
+
+    /// Shows what one commit changes, or again all of it.
+    pub fn show_pull_commit(&mut self, commit: Option<String>) {
+        self.show_pull_tab(PullTab::Code);
+        if self.pulls.commit == commit {
+            return;
+        }
+        self.pulls.commit.clone_from(&commit);
+        self.pulls.files_failed = None;
+        self.pulls.commit_files = self.unfolded_review();
+        if let (Some(commit), Some((project, number)), Some(link)) = (commit, self.pulls.viewing, &self.link)
+        {
+            link.pull_diff(project, number, Some(commit));
+        }
+    }
+
+    pub fn pull_diff_known(
+        &mut self,
+        project: ProjectId,
+        number: u64,
+        commit: Option<&str>,
+        found: Result<Changes, Failure>,
+    ) {
+        let other = commit.is_some() && self.pulls.commit.as_deref() != commit;
+        if !self.is_in_sight(project, number) || other {
             return;
         }
         match found {
             Ok(changes) => {
-                self.pulls.files.show(Some(changes));
+                let files =
+                    if commit.is_some() { &mut self.pulls.commit_files } else { &mut self.pulls.files };
+                files.show(Some(changes));
                 self.pulls.files_failed = None;
             }
             Err(failure) => self.pulls.files_failed = Some(failure),
         }
     }
 
-    /// Whether what is written makes a review. Only a approval may say nothing.
+    /// Shows a file of the changes, once they are there.
+    pub fn seek_file(&mut self, path: String) {
+        self.show_pull_commit(None);
+        self.pulls.seeks = Some(path);
+    }
+
+    /// Goes to the file that is looked for. Is called whenever something changed.
+    pub fn seek_in_pull(&mut self, tx: &mut Tx) {
+        if self.pulls.seeks.is_none() || self.pulls.files.totals().is_none() {
+            return;
+        }
+        let path = self.pulls.seeks.take();
+        let place = self.pulls.files.files().position(|it| Some(it.0) == path.as_deref());
+        if let Some(place) = place {
+            self.pulls.files.go_to(place, tx);
+        }
+    }
+
+    /// Whether what is written makes a review. Only an approval may say nothing.
     pub fn can_send_review(&self) -> bool {
         let said = !self.pulls.summary.text.trim().is_empty() || !self.pulls.files.comments().is_empty();
         !self.pulls.sending && (said || self.pulls.verdict == Verdict::Approve)
     }
 
-    /// Sends the comments on the lines with the summary to GitHub, as of the commit that was looked at.
+    /// Sends the comments on the lines with the summary, as of the commit that was looked at.
     pub fn send_review(&mut self) {
         let Some((project, number)) = self.pulls.viewing.filter(|_| self.can_send_review()) else { return };
-        let (Some(pull), Some(link)) = (self.viewed_pull(), &self.link) else { return };
+        let (Some(head), Some(link)) = (self.seen_head(), &self.link) else { return };
         let remarks = self.pulls.files.comments().into_iter().map(|it| LineRemark {
             path: it.path,
             removed: it.removed,
@@ -152,35 +356,35 @@ impl App {
             text: it.text,
         });
         let body = self.pulls.summary.text.trim().to_owned();
-        link.review_pull(project, number, pull.head.clone(), self.pulls.verdict, body, remarks.collect());
-        (self.pulls.sending, self.pulls.sent) = (true, None);
+        link.review_pull(project, number, head, self.pulls.verdict, body, remarks.collect());
+        self.pulls.sending = true;
     }
 
     pub fn reviewed(&mut self, project: ProjectId, number: u64, done: Result<(), Failure>) {
-        if self.pulls.viewing != Some((project, number)) {
+        if !self.is_in_sight(project, number) {
             return;
         }
         self.pulls.sending = false;
-        if done.is_ok() {
-            self.pulls.files.set_comments(Vec::new());
-            self.pulls.summary = TextEdit::new("");
-            // What was said is there now.
-            if let Some(link) = &self.link {
-                link.pull_detail(project, number);
+        match done {
+            Ok(()) => {
+                self.pulls.files.set_comments(Vec::new());
+                self.pulls.summary = TextEdit::new("");
+                self.pulls.composing = false;
             }
-            self.look_at_pulls();
+            // What was written stays, to be sent again.
+            Err(failure) => self.problem = Some(failure),
         }
-        self.pulls.sent = Some(done);
+        self.refresh_pull();
     }
 
     /// Opens the field for an answer under a discussion.
-    fn answer_discussion(&mut self, discussion: String, tx: &mut Tx) {
+    pub fn answer_discussion(&mut self, discussion: String, tx: &mut Tx) {
         let scope = format!("answer-{discussion}");
         self.pulls.answering = Some((discussion, TextEdit::new("")));
         tx.focus_when_shown_in(scope, "answer", false);
     }
 
-    fn discussion_answer(&mut self) -> &mut TextEdit {
+    pub fn discussion_answer(&mut self) -> &mut TextEdit {
         &mut self.pulls.answering.get_or_insert_with(|| (String::new(), TextEdit::new(""))).1
     }
 
@@ -191,10 +395,10 @@ impl App {
         }
         let (Some((project, number)), Some(link)) = (self.pulls.viewing, &self.link) else { return };
         link.discuss(project, number, discussion.clone(), act);
-        (self.pulls.discussing, self.pulls.discussed) = (Some(discussion), None);
+        self.pulls.discussing = Some(discussion);
     }
 
-    fn send_answer(&mut self) {
+    pub fn send_answer(&mut self) {
         let Some((discussion, said)) = &self.pulls.answering else { return };
         let said = said.text.trim().to_owned();
         if !said.is_empty() {
@@ -209,22 +413,18 @@ impl App {
         discussion: &str,
         done: Result<(), Failure>,
     ) {
-        if self.pulls.viewing != Some((project, number)) {
+        if !self.is_in_sight(project, number) {
             return;
         }
         self.pulls.discussing = None;
         match done {
             Ok(()) => {
-                self.pulls.discussed = None;
                 if self.pulls.answering.as_ref().is_some_and(|it| it.0 == discussion) {
                     self.pulls.answering = None;
                 }
-                // What changed is there now.
-                if let Some(link) = &self.link {
-                    link.pull_detail(project, number);
-                }
+                self.refresh_pull();
             }
-            Err(failure) => self.pulls.discussed = Some((discussion.to_owned(), failure)),
+            Err(failure) => self.problem = Some(failure),
         }
     }
 
@@ -234,7 +434,7 @@ impl App {
             self.pulls.choosing = None;
             return;
         }
-        self.pulls.choosing = Some(facet);
+        (self.pulls.choosing, self.pulls.looks_for, self.pulls.line) = (Some(facet), TextEdit::new(""), 0);
         if self.pulls.options.as_ref().is_none_or(Result::is_err)
             && let (Some((project, _)), Some(link)) = (self.pulls.viewing, &self.link)
         {
@@ -256,7 +456,7 @@ impl App {
         }
         let (Some((project, number)), Some(link)) = (self.pulls.viewing, &self.link) else { return };
         link.edit_pull(project, number, PullEdit { facet, name, on });
-        (self.pulls.editing, self.pulls.edit_failed) = (true, None);
+        self.pulls.editing = true;
         // One milestone only, so the choice is made.
         if facet == PullFacet::Milestone {
             self.pulls.choosing = None;
@@ -264,17 +464,13 @@ impl App {
     }
 
     pub fn pull_edited(&mut self, project: ProjectId, number: u64, done: Result<(), Failure>) {
-        if self.pulls.viewing != Some((project, number)) {
+        if !self.is_in_sight(project, number) {
             return;
         }
         self.pulls.editing = false;
         match done {
-            Ok(()) => {
-                if let Some(link) = &self.link {
-                    link.pull_detail(project, number);
-                }
-            }
-            Err(failure) => self.pulls.edit_failed = Some(failure),
+            Ok(()) => self.refresh_pull(),
+            Err(failure) => self.problem = Some(failure),
         }
     }
 
@@ -284,9 +480,9 @@ impl App {
             return;
         }
         let (Some((project, number)), Some(link)) = (self.pulls.viewing, &self.link) else { return };
-        let Some(pull) = self.viewed_pull() else { return };
-        link.merge_on_page(project, number, pull.head.clone(), act);
-        (self.pulls.merging, self.pulls.merge_failed, self.pulls.confirming) = (Some(act), None, false);
+        let Some(head) = self.seen_head() else { return };
+        link.merge_on_page(project, number, head, act);
+        self.pulls.merging = Some(act);
     }
 
     pub fn merged_on_page(
@@ -296,41 +492,163 @@ impl App {
         act: MergeAct,
         done: Result<(), Failure>,
     ) {
-        if self.pulls.viewing != Some((project, number)) {
+        if !self.is_in_sight(project, number) {
             return;
         }
         self.pulls.merging = None;
         if let Err(failure) = done {
-            self.pulls.merge_failed = Some(failure);
+            self.problem = Some(failure);
             return;
         }
-        // A merged one is not among those that wait any more, and its page stays until the user leaves it.
+        // Its page stays until the user leaves it.
         if let MergeAct::Merge { .. } = act {
-            self.pull_list.change(project, number, |it| it.state = PullState::Merged);
-            let detail = self.pulls.detail.as_mut().and_then(|it| it.as_mut().ok());
-            if let Some(pull) = detail.and_then(|it| it.pull.as_mut()) {
-                pull.state = PullState::Merged;
-            }
+            self.change_pull(project, number, |it| it.state = PullState::Merged);
         }
-        if let Some(link) = &self.link {
-            link.pull_detail(project, number);
-        }
-        self.look_at_pulls();
+        self.refresh_pull();
     }
 
-    fn summary(&mut self) -> &mut TextEdit {
+    /// Shows at once what came of something, before the forge is asked again.
+    fn change_pull(&mut self, project: ProjectId, number: u64, change: impl Fn(&mut Pull)) {
+        self.pull_list.change(project, number, &change);
+        let detail = self.pulls.detail.as_mut().and_then(|it| it.as_mut().ok());
+        if let Some(pull) = detail.and_then(|it| it.pull.as_mut()) {
+            change(pull);
+        }
+    }
+
+    /// Does anything else with the pull request on its page.
+    pub fn act_on_pull(&mut self, act: PullAct) {
+        if self.pulls.acting.is_some() {
+            return;
+        }
+        let (Some((project, number)), Some(link)) = (self.pulls.viewing, &self.link) else { return };
+        link.act_on_page(project, number, act.clone());
+        self.pulls.acting = Some(act);
+    }
+
+    pub fn pull_acted(&mut self, project: ProjectId, number: u64, act: &PullAct, done: Result<(), Failure>) {
+        if !self.is_in_sight(project, number) {
+            return;
+        }
+        self.pulls.acting = None;
+        if let Err(failure) = done {
+            self.problem = Some(failure);
+            // It may have been done in part, or somebody else was faster.
+            self.refresh_pull();
+            return;
+        }
+        match act {
+            PullAct::Comment { .. } => self.commented(),
+            PullAct::Close { body } | PullAct::Reopen { body } => {
+                if !body.is_empty() {
+                    self.commented();
+                }
+                let closed = matches!(act, PullAct::Close { .. });
+                let state = if closed { PullState::Closed } else { PullState::Open };
+                self.change_pull(project, number, |it| it.state = state);
+            }
+            PullAct::Ready => self.change_pull(project, number, |it| it.state = PullState::Open),
+            PullAct::Draft => self.change_pull(project, number, |it| it.state = PullState::Draft),
+            PullAct::Rename { title } => {
+                self.pulls.writing = None;
+                self.change_pull(project, number, |it| it.title.clone_from(title));
+            }
+            PullAct::Describe { body } => {
+                self.pulls.writing = None;
+                if let Some(Ok(detail)) = &mut self.pulls.detail {
+                    detail.body.clone_from(body);
+                }
+            }
+            PullAct::Reword { .. } => self.pulls.writing = None,
+            PullAct::React { .. } | PullAct::Rerun { .. } | PullAct::DeleteBranch => {}
+        }
+        self.refresh_pull();
+    }
+
+    fn commented(&mut self) {
+        (self.pulls.comment, self.pulls.composing) = (TextEdit::new(""), false);
+    }
+
+    /// Whether this waits for its second press.
+    pub fn pull_armed(&self, it: Armed) -> bool {
+        self.pulls.armed.is_some_and(|(armed, at)| armed == it && (self.clock)().saturating_sub(at) < SURE)
+    }
+
+    /// The first press only asks. Says whether this was the second.
+    pub fn arm_pull(&mut self, it: Armed, tx: &mut Tx) -> bool {
+        if self.pull_armed(it) {
+            self.pulls.armed = None;
+            return true;
+        }
+        self.pulls.armed = Some((it, (self.clock)()));
+        tx.wake_after(Duration::from_millis(SURE));
+        false
+    }
+
+    pub fn pull_copied(&self, whole: &str) -> bool {
+        let copied = self.pulls.copied.as_ref();
+        copied.is_some_and(|it| it.0 == whole && (self.clock)().saturating_sub(it.1) < COPIED)
+    }
+
+    pub fn copy_from_pull(&mut self, whole: String, tx: &mut Tx) {
+        tx.copy(whole.clone());
+        self.pulls.copied = Some((whole, (self.clock)()));
+        tx.wake_after(Duration::from_millis(COPIED));
+    }
+
+    /// Opens the field to write something anew.
+    pub fn write_on_pull(&mut self, field: Field, now: &str) {
+        (self.pulls.writing, self.pulls.preview) = (Some((field, TextEdit::new(now))), false);
+    }
+
+    pub fn pull_writing(&mut self) -> &mut TextEdit {
+        &mut self.pulls.writing.get_or_insert_with(|| (Field::Body, TextEdit::new(""))).1
+    }
+
+    /// Only the description may be empty.
+    pub fn can_save_pull_writing(&self) -> bool {
+        let Some((field, words)) = &self.pulls.writing else { return false };
+        self.pulls.acting.is_none() && (*field == Field::Body || !words.text.trim().is_empty())
+    }
+
+    pub fn save_pull_writing(&mut self) {
+        if !self.can_save_pull_writing() {
+            return;
+        }
+        let Some((field, words)) = &self.pulls.writing else { return };
+        let body = words.text.clone();
+        let act = match field {
+            Field::Title => PullAct::Rename { title: body.trim().to_owned() },
+            Field::Body => PullAct::Describe { body },
+            Field::Remark(id) => PullAct::Reword { remark: id.clone(), body },
+        };
+        self.act_on_pull(act);
+    }
+
+    pub fn pull_summary(&mut self) -> &mut TextEdit {
         &mut self.pulls.summary
     }
 
+    pub fn pull_comment(&mut self) -> &mut TextEdit {
+        &mut self.pulls.comment
+    }
+
+    pub fn send_pull_comment(&mut self) {
+        let body = self.pulls.comment.text.trim().to_owned();
+        if !body.is_empty() {
+            self.act_on_pull(PullAct::Comment { body });
+        }
+    }
+
     /// The comments on its changes go into the field of a new thread of the project. The user sends them.
-    fn pull_comments_to_agent(&mut self, texts: &'static crucible_kit::Texts) {
+    pub fn pull_comments_to_agent(&mut self, texts: &'static crucible_kit::Texts) {
         let comments = self.pulls.files.comments();
         let Some((project, number)) = self.pulls.viewing.filter(|_| !comments.is_empty()) else { return };
         let asked = texts.pull_comments_for_agent.replacen("{}", &number.to_string(), 1);
         let written = format!("{asked}\n\n{}", crucible_diff::message(&comments, texts));
         self.pulls.files.set_comments(Vec::new());
         self.new_thread(Some(project));
-        self.rewrite(written);
+        *self.draft_mut() = TextEdit::new(&written);
     }
 
     pub fn show_issues(&mut self) {
@@ -347,27 +665,31 @@ impl App {
         self.look_at_issues();
     }
 
-    pub fn pull_detail_known(
-        &mut self,
-        project: ProjectId,
-        number: u64,
-        result: Result<PullDetail, Failure>,
-    ) {
-        if self.pulls.viewing == Some((project, number)) {
-            self.pulls.detail = Some(result);
+    /// Asks for the log of the check in sight, if it has one and it is not known yet.
+    pub fn look_at_check(&mut self) {
+        if self.pulls.tab != PullTab::Checks {
+            return;
+        }
+        let url = crate::pull_page::chosen_check(self).filter(|it| crate::pull_page::has_log(it));
+        let Some(url) = url.and_then(|it| it.url.clone()) else {
+            self.pulls.log = None;
+            return;
+        };
+        if self.pulls.log.as_ref().is_none_or(|it| it.0 != url) {
+            self.read_log(url);
         }
     }
 
-    /// Shows the log of a check, or folds it again.
-    fn toggle_log(&mut self, url: String) {
-        if self.pulls.log.as_ref().is_some_and(|it| it.0 == url) {
-            self.pulls.log = None;
-            return;
-        }
+    pub fn read_log(&mut self, url: String) {
         if let (Some((project, _)), Some(link)) = (self.pulls.viewing, &self.link) {
             link.check_log(project, url.clone());
             self.pulls.log = Some((url, None));
         }
+    }
+
+    pub fn show_check(&mut self, name: String) {
+        (self.pulls.check, self.pulls.whole_log) = (Some(name), false);
+        self.show_pull_tab(PullTab::Checks);
     }
 
     pub fn log_known(&mut self, url: &str, log: Result<String, Failure>) {
@@ -378,14 +700,65 @@ impl App {
 
     /// Puts for a new thread of the project what failed into its field, for an agent to find out why. The user sends it.
     pub(crate) fn hand_over(&mut self, written: &str, tx: &mut Tx) {
-        let viewing = self.pulls.viewing.filter(|_| self.board == Some(Board::Pulls));
-        self.new_thread(viewing.map(|it| it.0).or(self.project()));
-        self.rewrite(written);
-        tx.focus_when_shown_in("composer", "input", false);
+        self.new_thread(self.project());
+        *self.draft_mut() = TextEdit::new(written);
+        self.write(tx);
+    }
+
+    /// The same about the pull request on its page, where the thread is to work.
+    pub fn hand_pull_over(&mut self, start: Start, write: impl Fn(&About) -> String, tx: &mut Tx) {
+        if self.pulls.starting.is_some() {
+            return;
+        }
+        let (Some((project, number)), Some(pull)) = (self.pulls.viewing, self.viewed_pull()) else { return };
+        let written = write(&About { pull, detail: self.pulls.known() });
+        let there = self.thread_on(&pull.branch).filter(|_| start == Start::Work);
+        if let Some(thread) = there {
+            self.go_to(thread);
+            if !written.is_empty() {
+                self.write_again(written, Vec::new());
+            }
+            return self.write(tx);
+        }
+        if start == Start::Ask {
+            self.new_thread(Some(project));
+            *self.draft_mut() = TextEdit::new(&written);
+            return self.write(tx);
+        }
+        let Some(link) = &self.link else { return };
+        link.take_pull(project, number, start == Start::Here);
+        self.pulls.starting = Some((start, written));
+    }
+
+    /// Its branch is here now, so a thread can work on it.
+    pub fn pull_taken(&mut self, project: ProjectId, number: u64, taken: Result<String, Failure>) {
+        if !self.is_in_sight(project, number) {
+            return;
+        }
+        let Some((start, written)) = self.pulls.starting.take() else { return };
+        let branch = match taken {
+            Ok(branch) => branch,
+            Err(failure) => {
+                self.problem = Some(failure);
+                return;
+            }
+        };
+        // Who went on to something else meanwhile stays there.
+        if !self.beside_pulls() {
+            return;
+        }
+        self.new_thread(Some(project));
+        let apart = start == Start::Work;
+        (self.apart, self.wished) = (apart, true);
+        self.on_branch = apart.then_some(branch);
+        self.pulls.brought = true;
+        if !written.is_empty() {
+            *self.draft_mut() = TextEdit::new(&written);
+        }
     }
 
     /// The thread that works on the branch of a pull request, rather one that is not put away.
-    fn thread_on(&self, branch: &str) -> Option<ThreadId> {
+    pub fn thread_on(&self, branch: &str) -> Option<ThreadId> {
         let project = self.pulls.viewing?.0;
         let on = |it: &&crucible_proto::Thread| {
             it.project == Some(project) && it.branch.as_deref() == Some(branch)
@@ -395,673 +768,9 @@ impl App {
     }
 }
 
-fn body(detail: &PullDetail, look: &Look) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let body = match detail.body.trim() {
-        "" => text(texts.no_description).font(font::UI).color(theme.muted),
-        body => written("body", body, look),
-    };
-    body.key("body")
-}
-
-fn checks(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
-    let (theme, texts) = (&look.theme, look.texts);
-    let (_, number) = app.pulls.viewing?;
-    {
-        if detail.checks.is_empty() {
-            return None;
-        }
-        let checks = detail.checks.iter().enumerate().map(|(at, it)| {
-            let (mark, said) = match it.state {
-                CheckState::Passed => (icon(&icons::CHECK, 14.0).color(theme.added), texts.check_passed),
-                CheckState::Failed => (icon(&icons::X, 14.0).color(theme.error), texts.check_failed),
-                CheckState::Pending => {
-                    (icon(&icons::CIRCLE, 10.0).color(theme.attention), texts.check_pending)
-                }
-            };
-            let line = row()
-                .key(format!("check-{at}"))
-                .w_full()
-                .min_h(size::TARGET)
-                .gap(8.0)
-                .center_y()
-                .radius(size::CONTROL_RADIUS)
-                .child(row().size(size::ICON, size::ICON).center().child(mark.a11y_hidden()))
-                .child(text(it.name.clone()).font(font::UI).color(theme.text).truncate().shrink());
-            let actions =
-                (it.url.as_deref().is_some_and(is_job) && it.state == CheckState::Failed).then(|| {
-                    let url = it.url.clone().unwrap_or_default();
-                    let open = app.pulls.log.as_ref().is_some_and(|it| it.0 == url);
-                    let name = if open { texts.hide_log } else { texts.show_log };
-                    button(look, name, false, true, move |app: &mut App| app.toggle_log(url.clone()))
-                        .key("log")
-                });
-            let line = match it.url.clone() {
-                Some(url) => line
-                    .role("link")
-                    .label(format!("{}: {said}", it.name))
-                    .help(texts.pull_open_in_browser)
-                    .hover(theme.raised)
-                    .cursor(Cursor::Pointer)
-                    .focusable(true)
-                    .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&url))),
-                None => line.label(format!("{}: {said}", it.name)),
-            };
-            let line = row()
-                .key(format!("check-{at}"))
-                .w_full()
-                .gap(8.0)
-                .center_y()
-                .child(line.key("line").w(0.0).grow(1.0));
-            let shown = app.pulls.log.as_ref().filter(|log| Some(&log.0) == it.url.as_ref());
-            let asked = texts.fix_check.replacen("{}", &it.name, 1).replacen("{}", &number.to_string(), 1);
-            let log = shown.map(|(_, log)| log_view(log.as_ref(), asked, look));
-            col().key(format!("check-{at}")).w_full().gap(6.0).child(line.children(actions)).children(log)
-        });
-        Some(part("checks", texts.checks, checks.collect(), look))
-    }
-}
-
-/// A pull request on a page of its own: what was said, its checks and what it changes.
-/// A `low` window gets a smaller title.
-pub fn page(app: &App, look: &Look, low: bool, layer: &mut Vec<El>) -> Option<El> {
-    let (_, number) = app.pulls.viewing.filter(|_| app.board == Some(Board::Pulls))?;
-    let pull = app.viewed_pull()?;
-    let (theme, texts) = (&look.theme, look.texts);
-    let back = row()
-        .key("back")
-        .h(size::ROW)
-        .px(8.0)
-        .gap(6.0)
-        .center_y()
-        .radius(size::CONTROL_RADIUS)
-        .hover_fill(theme.raised)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(format!("{}: {}", texts.back, texts.pull_requests))
-        .focusable(true)
-        .child(icon(&icons::ARROW_LEFT, 14.0).color(theme.muted).a11y_hidden())
-        .child(text(texts.pull_requests).font(font::UI).color(theme.muted))
-        .on_press(App::leave_pull);
-    let big = if low { font::TITLE } else { font::QUESTION };
-    let title = row()
-        .key("title")
-        .w_full()
-        .gap(10.0)
-        .child(text(pull.title.clone()).key("name").font(big).color(theme.text).shrink())
-        .child(text(format!("#{number}")).key("number").font(big).color(theme.muted));
-    let (glyph, color, _, _) = signs(pull, look);
-    let label = match pull.state {
-        PullState::Open => texts.pull_open,
-        PullState::Draft => texts.pull_draft,
-        PullState::Merged => texts.pull_merged,
-        PullState::Closed => texts.pull_closed,
-    };
-    let author = (!pull.author.is_empty())
-        .then(|| text(pull.author.clone()).key("author").font(font::SMALL).color(theme.muted));
-    // Where it goes, from where, each to be copied.
-    let branches = (!pull.branch.is_empty()).then(|| {
-        row()
-            .key("branches")
-            .gap(4.0)
-            .center_y()
-            .min_w(0.0)
-            .shrink()
-            .child(branch_chip("base", &pull.base, look))
-            .child(icon(&icons::ARROW_LEFT, 12.0).color(theme.muted).a11y_hidden())
-            .child(branch_chip("head", &pull.branch, look))
-    });
-    let state = row()
-        .key("state")
-        .h(26.0)
-        .px(8.0)
-        .gap(6.0)
-        .center_y()
-        .radius(13.0)
-        .fill(theme.raised)
-        .child(icon(glyph, 14.0).color(color).a11y_hidden())
-        .child(text(label).font(font::SMALL_MEDIUM).color(color));
-    let size = [(pull.added, "+", theme.added), (pull.removed, "−", theme.removed)]
-        .map(|(n, sign, color)| text(format!("{sign}{n}")).key(sign).font(font::SMALL_MEDIUM).color(color));
-    let stat = row().key("diffstat").gap(6.0).center_y().children(size).child(diffstat_bar(pull, look));
-    let url = pull.url.clone();
-    let browse = button(look, texts.in_browser, false, true, move |_: &mut App, tx: &mut Tx| {
-        drop(tx.open_url(&url));
-    })
-    .key("browse");
-    let thread = app.thread_on(&pull.branch).map(|id| {
-        button(look, texts.go_to_thread, true, true, move |app: &mut App| app.go_to(id)).key("thread")
-    });
-    // On the right, and when there is no room, together below.
-    let actions = row()
-        .key("actions")
-        .gap(10.0)
-        .center_y()
-        .grow(1.0)
-        .justify_end()
-        .flex_wrap()
-        .children(checks_summary(pull, look))
-        .child(browse)
-        .children(thread);
-    let meta = row()
-        .key("meta")
-        .w_full()
-        .gap(10.0)
-        .center_y()
-        .flex_wrap()
-        .child(state)
-        .children(author)
-        .children(branches)
-        .child(stat)
-        .child(actions);
-    let detail = app.pulls.detail.as_ref();
-    let known = detail.and_then(|it| it.as_ref().ok());
-    let counted = |n: usize| (n > 0).then(|| n.to_string());
-    let files = app.pulls.files.files().len();
-    let tabs = [
-        (
-            PullTab::Talk,
-            texts.conversation,
-            "talk",
-            known.and_then(|it| counted(said(it).len() + it.discussions.len())),
-        ),
-        (PullTab::Checks, texts.checks, "checks", known.and_then(|it| counted(it.checks.len()))),
-        (PullTab::Files, texts.pull_files, "files", counted(files)),
-    ]
-    .map(|(tab, name, key, count)| {
-        let shown = app.pulls.tab == tab;
-        let color = if shown { theme.text } else { theme.muted };
-        let face = row()
-            .key(format!("{key}-tab"))
-            .h(size::ROW)
-            .px(10.0)
-            .gap(6.0)
-            .center_y()
-            .radius(size::CONTROL_RADIUS)
-            .cursor(Cursor::Pointer)
-            .role("tab")
-            .label(name.to_owned())
-            .a11y_selected(shown)
-            .focusable(true)
-            .child(text(name.to_owned()).font(font::UI_MEDIUM).color(color))
-            .children(count.map(|it| text(it).key("count").font(font::SMALL).color(theme.muted)))
-            .on_press(move |app: &mut App| app.show_pull_tab(tab));
-        if shown { crucible_kit::raised(look, face) } else { face.hover_fill(theme.raised) }
-    });
-    let tabs = row().key("tabs").w_full().gap(2.0).role("tablist").children(tabs);
-    let head = col()
-        .key("head")
-        .w_full()
-        .gap(10.0)
-        .px(24.0)
-        .pt(12.0)
-        .pb(8.0)
-        .child(back)
-        .child(title)
-        .child(meta)
-        .child(tabs);
-    let waiting = || row().key("waiting").px(24.0).py(24.0).child(working(look, theme.muted));
-    let body = match (app.pulls.tab, detail) {
-        (PullTab::Files, _) => match (&app.pulls.files_failed, app.pulls.files.totals()) {
-            (Some(failure), _) => {
-                col().key("failed").px(24.0).child(hint(&reason::said(failure, texts), look).px(0.0))
-            }
-            (None, None) => waiting(),
-            (None, Some(_)) => {
-                let changes = crucible_diff::review(app, look, FILES, layer).grow(1.0).min_h(0.0);
-                col().key("files").w_full().grow(1.0).min_h(0.0).child(changes).child(reviewing(app, look))
-            }
-        },
-        (_, None) => waiting(),
-        (_, Some(Err(failure))) => {
-            col().key("failed").px(24.0).child(hint(&reason::said(failure, texts), look).px(0.0))
-        }
-        (tab, Some(Ok(detail))) => {
-            let parts: Vec<El> = match tab {
-                PullTab::Checks => checks(app, detail, look).into_iter().collect(),
-                _ => talk(app, detail, look, layer),
-            };
-            let parts =
-                col().key("parts").w_full().max_w(look.chat).px(24.0).py(12.0).gap(16.0).children(parts);
-            let parts = row().key("middle").w_full().justify_center().child(parts);
-            col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec::default()).child(parts)
-        }
-    };
-    let body = body.key("body");
-    Some(
-        col()
-            .key("pull-page")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .child(head)
-            .child(row().key("rule").w_full().h(1.0).fill(theme.line))
-            .child(body),
-    )
-}
-
-/// What is said of the pull request as a whole. Remarks on lines are in their discussions, where those are known.
-fn said(detail: &PullDetail) -> Vec<&Remark> {
-    let known = !detail.discussions.is_empty();
-    detail.remarks.iter().filter(|it| !known || it.on.is_none()).collect()
-}
-
-/// The page's talk: the description, what is said of the whole, and the discussions on lines.
-fn talk(app: &App, detail: &PullDetail, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
-    let mut parts = vec![facets(app, detail, look, layer), body(detail, look)];
-    let said = said(detail);
-    if !said.is_empty() {
-        let rows = said.into_iter().enumerate().map(|(at, it)| remark(app, at, it, look)).collect();
-        parts.push(part("remarks", look.texts.remarks, rows, look).gap(12.0));
-    }
-    parts.extend(discussions(app, detail, look));
-    parts.extend(merge_box(app, detail, look));
-    parts
-}
-
-/// What stands between the pull request and its merge, and the merge itself.
-fn merge_box(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
-    let (theme, texts) = (&look.theme, look.texts);
-    let (pull, (_, number)) = (app.viewed_pull()?, app.pulls.viewing?);
-    let merge = detail.merge.as_ref().filter(|_| matches!(pull.state, PullState::Open | PullState::Draft))?;
-    let busy = app.pulls.merging.is_some();
-    let way = app.pulls.way.or_else(|| app.usual_merge(app.pulls.viewing.map(|it| it.0)));
-    let way = way.filter(|it| merge.ways.contains(it)).or(merge.ways.first().copied())?;
-    let (said, color) = match merge.state {
-        MergeState::Clean => (texts.merge_clean.to_owned(), theme.added),
-        MergeState::Unstable => (texts.merge_unstable.to_owned(), theme.attention),
-        MergeState::Blocked => (texts.merge_blocked.to_owned(), theme.error),
-        MergeState::Behind => (texts.merge_behind.replacen("{}", &pull.base, 1), theme.attention),
-        MergeState::Conflicts => (texts.pull_conflicts.replacen("{}", &pull.base, 1), theme.error),
-        MergeState::Draft => (texts.merge_draft.to_owned(), theme.muted),
-        MergeState::Unknown => (texts.merge_unknown.to_owned(), theme.muted),
-    };
-    let name = |it: Merging| match it {
-        Merging::Squash => texts.merge_squash,
-        Merging::Merge => texts.merge_commit,
-        Merging::Rebase => texts.merge_rebase,
-    };
-    let mut notes = vec![text(said).key("state").font(font::UI).color(color).wrap()];
-    if merge.queued {
-        notes.push(text(texts.merge_queued).key("queued").font(font::SMALL).color(theme.muted).wrap());
-    }
-    if let Some(auto) = merge.auto {
-        let said = texts.merge_auto_on.replacen("{}", name(auto), 1);
-        notes.push(text(said).key("auto").font(font::SMALL).color(theme.muted).wrap());
-    }
-    if let Some(failure) = &app.pulls.merge_failed {
-        let said = reason::said(failure, texts);
-        notes.push(text(said).key("failed").font(font::SMALL).color(theme.error).wrap());
-    }
-    let can_merge = matches!(merge.state, MergeState::Clean | MergeState::Unstable) && merge.auto.is_none();
-    let mut actions: Vec<El> = Vec::new();
-    if merge.auto.is_some() {
-        actions.push(
-            button(look, texts.merge_auto_off, false, !busy, |app: &mut App| {
-                app.merge_on_page(MergeAct::StopAuto);
-            })
-            .key("stop-auto"),
-        );
-    }
-    if merge.state == MergeState::Behind && merge.can_update {
-        actions.push(
-            button(look, texts.update_branch, false, !busy, |app: &mut App| {
-                app.merge_on_page(MergeAct::Update)
-            })
-            .key("update"),
-        );
-    }
-    if merge.auto.is_none() && merge.can_auto && !can_merge && merge.state != MergeState::Conflicts {
-        actions.push(
-            button(look, texts.merge_auto, false, !busy, move |app: &mut App| {
-                app.merge_on_page(MergeAct::Auto(way));
-            })
-            .key("auto"),
-        );
-    }
-    let mut parts = notes;
-    if can_merge {
-        if merge.ways.len() > 1 {
-            let names: Vec<&str> = merge.ways.iter().map(|it| name(*it)).collect();
-            let ways = merge.ways.clone();
-            let chosen = ways.iter().position(|it| *it == way);
-            let how = SegmentedControl::new(&names, chosen)
-                .key("how")
-                .label(texts.merge)
-                .fit()
-                .look(theme.segmented())
-                .on_pick(move |app: &mut App, at, _| {
-                    app.pulls.way = ways.get(at).copied();
-                    app.last_merge = app.pulls.way;
-                })
-                .build(&theme.kit);
-            parts.push(row().key("ways").child(how));
-        }
-        let delete = !merge.foreign && !merge.deletes_branch;
-        if delete {
-            let keep = app.pulls.keep_branch;
-            let said = text(texts.delete_branch_after).font(font::SMALL_MEDIUM).color(theme.text);
-            parts.push(
-                Checkbox::new(!keep)
-                    .label(texts.delete_branch_after)
-                    .label_with(|_, _| said)
-                    .gap(7.0)
-                    .on_toggle(|app: &mut App| app.pulls.keep_branch = !app.pulls.keep_branch)
-                    .build(&theme.kit)
-                    .key("delete-branch")
-                    .min_h(size::TARGET)
-                    .center_y(),
-            );
-        }
-        let act = MergeAct::Merge { how: way, delete: delete && !app.pulls.keep_branch };
-        if app.pulls.confirming {
-            let question =
-                texts.merge_into.replacen("{}", &format!("#{number}"), 1).replacen("{}", &pull.base, 1);
-            parts.push(text(question).key("question").font(font::UI).color(theme.text).wrap());
-            actions.push(
-                button(look, texts.cancel, false, !busy, |app: &mut App| app.pulls.confirming = false)
-                    .key("cancel"),
-            );
-            actions.push(
-                button(look, texts.merge, true, !busy, move |app: &mut App| app.merge_on_page(act))
-                    .key("merge"),
-            );
-        } else {
-            actions.push(
-                button(look, texts.merge, true, !busy, |app: &mut App| app.pulls.confirming = true)
-                    .key("merge"),
-            );
-        }
-    }
-    if busy {
-        actions.insert(0, working(look, theme.muted));
-    }
-    if !actions.is_empty() {
-        parts.push(
-            row()
-                .key("merge-actions")
-                .w_full()
-                .gap(8.0)
-                .center_y()
-                .justify_end()
-                .flex_wrap()
-                .children(actions),
-        );
-    }
-    let rows = vec![col().key("rows").w_full().gap(10.0).children(parts)];
-    Some(part("merge", texts.merge, rows, look))
-}
-
-/// Who reviews it and is assigned, its labels and its milestone, each to be changed.
-fn facets(app: &App, detail: &PullDetail, look: &Look, layer: &mut Vec<El>) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let all = [
-        (PullFacet::Reviewers, texts.facet_reviewers, "reviewers", detail.reviewers.clone()),
-        (PullFacet::Assignees, texts.facet_assignees, "assignees", detail.assignees.clone()),
-        (PullFacet::Labels, texts.facet_labels, "labels", detail.labels.clone()),
-        (
-            PullFacet::Milestone,
-            texts.facet_milestone,
-            "milestone",
-            detail.milestone.clone().into_iter().collect(),
-        ),
-    ];
-    let rows: Vec<El> = all
-        .into_iter()
-        .map(|(facet, name, key, chosen)| {
-            let label = text(name).key("name").font(font::SMALL).color(theme.muted).w(110.0);
-            let chips = chosen.iter().map(|it| {
-                let gone = it.clone();
-                let remove = icon_button(look, &icons::X, &texts.facet_remove.replacen("{}", it, 1))
-                    .key("remove")
-                    .on_press(move |app: &mut App| app.edit_pull(facet, gone.clone(), false));
-                row()
-                    .key(format!("chip-{it}"))
-                    .h(28.0)
-                    .pl(8.0)
-                    .gap(2.0)
-                    .center_y()
-                    .radius(14.0)
-                    .fill(theme.raised)
-                    .child(text(it.clone()).font(font::SMALL).color(theme.text).truncate().shrink())
-                    .child(remove.size(size::TARGET, size::TARGET))
-            });
-            let none = chosen
-                .is_empty()
-                .then(|| text(texts.facet_none).key("none").font(font::SMALL).color(theme.muted));
-            let change = texts.facet_change.replacen("{}", name, 1);
-            let trigger = icon_button(look, &icons::PLUS, &change)
-                .key("change")
-                .on_press(move |app: &mut App| app.choose_facet(facet));
-            let open = app.pulls.choosing == Some(facet);
-            let mut popover = Popover::new(format!("choose-{key}"))
-                .trigger(trigger)
-                .label(&change)
-                .open(open)
-                .on_close(|app: &mut App| app.pulls.choosing = None)
-                .close_on_escape(true)
-                .placement(Placement::BottomStart)
-                .width(260.0);
-            if open {
-                popover = popover.child(choices(app, facet, &chosen, look));
-            }
-            row()
-                .key(key)
-                .w_full()
-                .min_h(size::TARGET)
-                .gap(6.0)
-                .center_y()
-                .flex_wrap()
-                .child(label)
-                .children(none)
-                .children(chips)
-                .child(popover.build(&theme.kit, layer))
-        })
-        .collect();
-    let failed = app.pulls.edit_failed.as_ref().map(|failure| {
-        text(reason::said(failure, texts)).key("failed").font(font::SMALL).color(theme.error).wrap()
-    });
-    col()
-        .key("facets")
-        .w_full()
-        .gap(2.0)
-        .children(rows)
-        .children(app.pulls.editing.then(|| row().key("editing").child(working(look, theme.muted))))
-        .children(failed)
-}
-
-/// What can be chosen, those chosen marked. A press gives it or takes it away.
-fn choices(app: &App, facet: PullFacet, chosen: &[String], look: &Look) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let options = match &app.pulls.options {
-        None => return col().key("choices").px(12.0).py(12.0).child(working(look, theme.muted)),
-        Some(Err(failure)) => {
-            return col()
-                .key("choices")
-                .px(12.0)
-                .py(12.0)
-                .child(text(reason::said(failure, texts)).font(font::SMALL).color(theme.error).wrap());
-        }
-        Some(Ok(options)) => options,
-    };
-    let names = match facet {
-        PullFacet::Reviewers | PullFacet::Assignees => &options.people,
-        PullFacet::Labels => &options.labels,
-        PullFacet::Milestone => &options.milestones,
-    };
-    // Those chosen that the options do not hold, such as a team, can still be taken away.
-    let mut all: Vec<&String> = chosen.iter().filter(|it| !names.contains(it)).collect();
-    all.extend(names);
-    if all.is_empty() {
-        return col()
-            .key("choices")
-            .px(12.0)
-            .py(12.0)
-            .child(text(texts.facet_nothing).font(font::SMALL).color(theme.muted));
-    }
-    let rows = all.into_iter().enumerate().map(|(at, name)| {
-        let on = chosen.contains(name);
-        let given = name.clone();
-        let mark =
-            row().size(16.0, 16.0).center().children(on.then(|| icon(&icons::CHECK, 14.0).color(theme.text)));
-        row()
-            .key(format!("choice-{at}"))
-            .w_full()
-            .h(size::ROW)
-            .px(8.0)
-            .gap(8.0)
-            .center_y()
-            .radius(size::CONTROL_RADIUS)
-            .hover_fill(theme.raised)
-            .cursor(Cursor::Pointer)
-            .role("option")
-            .a11y_selected(on)
-            .label(name.clone())
-            .focusable(true)
-            .child(mark.a11y_hidden())
-            .child(text(name.clone()).font(font::UI).color(theme.text).truncate().shrink())
-            .on_press(move |app: &mut App| app.edit_pull(facet, given.clone(), !on))
-    });
-    col()
-        .key("choices")
-        .w_full()
-        .px(4.0)
-        .py(4.0)
-        .max_h(280.0)
-        .scroll(rune::ScrollSpec::default())
-        .children(rows.collect::<Vec<_>>())
-}
-
-fn discussions(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
-    if detail.discussions.is_empty() {
-        return None;
-    }
-    let (theme, texts) = (&look.theme, look.texts);
-    let names = [texts.discussions_open, texts.discussions_all];
-    let chosen = usize::from(app.pulls.settled_too);
-    let shown = SegmentedControl::new(&names, Some(chosen))
-        .key("shown")
-        .label(texts.discussions_shown)
-        .width(None)
-        .look(theme.segmented())
-        .on_pick(|app: &mut App, at, _| app.pulls.settled_too = at == 1)
-        .build(&theme.kit);
-    let name = text(texts.discussions).key("name").font(font::UI_MEDIUM).color(theme.text);
-    let head = row()
-        .key("head")
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(name)
-        .child(spacer())
-        .child(row().key("shown-box").w(180.0).child(shown));
-    let shown: Vec<_> = detail.discussions.iter().filter(|it| app.pulls.settled_too || !it.settled).collect();
-    let rows: Vec<El> = if shown.is_empty() {
-        vec![text(texts.discussions_all_settled).key("none").font(font::SMALL).color(theme.muted)]
-    } else {
-        shown.into_iter().map(|it| discussion(app, it, look)).collect()
-    };
-    Some(col().key("discussions").w_full().gap(12.0).child(head).children(rows))
-}
-
-fn discussion(app: &App, discussion: &Discussion, look: &Look) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let id = discussion.id.clone();
-    let small = |it: &str, color| text(it.to_owned()).font(font::SMALL).color(color);
-    let place = format!("{}:{}", discussion.path, discussion.line);
-    let place = text(place).key("place").font(font::CODE).color(theme.muted).truncate().shrink();
-    let head = row()
-        .key("head")
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(place)
-        .children(
-            discussion.outdated.then(|| small(texts.discussion_outdated, theme.attention).key("outdated")),
-        )
-        .children(discussion.settled.then(|| small(texts.discussion_settled, theme.added).key("settled")));
-    let said = discussion.remarks.iter().enumerate().map(|(at, it)| {
-        let mut it = it.clone();
-        it.on = None;
-        remark(app, at, &it, look)
-    });
-    let busy = app.pulls.discussing.as_ref() == Some(&discussion.id);
-    let answering = app.pulls.answering.as_ref().filter(|it| it.0 == discussion.id);
-    let answer = answering.map(|(_, said)| {
-        let field = TextArea::new(said)
-            .plain()
-            .label(texts.discussion_answer_field)
-            .placeholder(texts.discussion_answer_field)
-            .width(None)
-            .auto_grow(1, 6)
-            .on_edit(App::discussion_answer)
-            .build(&theme.kit)
-            .key("answer");
-        let field = row()
-            .key(format!("answer-{}", discussion.id))
-            .w_full()
-            .px(8.0)
-            .py(4.0)
-            .radius(size::CONTROL_RADIUS)
-            .border(1.0, theme.line)
-            .child(field.grow(1.0));
-        let can = !busy && !said.text.trim().is_empty();
-        let cancel = button(look, texts.cancel, false, true, |app: &mut App| app.pulls.answering = None);
-        let send = button(look, texts.send, true, can, App::send_answer);
-        let line = row()
-            .key("answer-line")
-            .w_full()
-            .gap(8.0)
-            .child(spacer())
-            .child(cancel.key("cancel"))
-            .child(send.key("send"));
-        col().key("answering").w_full().gap(6.0).child(field).child(line)
-    });
-    let settle = if discussion.settled {
-        (texts.discussion_reopen, Discussing::Reopen)
-    } else {
-        (texts.discussion_settle, Discussing::Settle)
-    };
-    let to_answer = (answering.is_none()).then(|| {
-        let id = id.clone();
-        button(look, texts.discussion_answer, false, !busy, move |app: &mut App, tx: &mut Tx| {
-            app.answer_discussion(id.clone(), tx)
-        })
-        .key("to-answer")
-    });
-    let (name, act) = settle;
-    let settle = button(look, name, false, !busy, move |app: &mut App| app.discuss(id.clone(), act.clone()))
-        .key("settle");
-    let acts = row()
-        .key("acts")
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(spacer())
-        .children(busy.then(|| working(look, theme.muted)))
-        .children(to_answer)
-        .child(settle);
-    let failed = app.pulls.discussed.as_ref().filter(|it| it.0 == discussion.id).map(|(_, failure)| {
-        text(reason::said(failure, texts)).key("failed").font(font::SMALL).color(theme.error).wrap()
-    });
-    col()
-        .key(format!("discussion-{}", discussion.id))
-        .w_full()
-        .gap(8.0)
-        .px(12.0)
-        .py(12.0)
-        .radius(size::CONTROL_RADIUS)
-        .border(1.0, theme.line)
-        .child(head)
-        .children(said)
-        .children(answer)
-        .child(acts)
-        .children(failed)
-}
-
 /// Whether the address leads to a job of a workflow, of a pipeline on GitLab or to a build on Azure DevOps or Bitbucket,
 /// which have a log.
-fn is_job(url: &str) -> bool {
+pub(crate) fn is_job(url: &str) -> bool {
     let actions = url.contains("/actions/runs/") && (url.contains("/job/") || url.contains("/jobs/"));
     let pipeline = url.starts_with("https://bitbucket.org/") && url.contains("/pipelines/");
     let others = ["/-/jobs/", "/_build/results?"].iter().any(|it| url.contains(it));
@@ -1101,84 +810,6 @@ pub(crate) fn log_view(log: Option<&Result<String, Failure>>, asked: String, loo
     col().key("log").w_full().pl(size::ICON + 8.0).child(body)
 }
 
-/// What the user says of the whole, how, and the button that sends it with the comments on the lines.
-fn reviewing(app: &App, look: &Look) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let pulls = &app.pulls;
-    let summary = TextArea::new(&pulls.summary)
-        .plain()
-        .label(texts.review_summary)
-        .placeholder(texts.review_summary)
-        .width(None)
-        .auto_grow(1, 6)
-        .on_edit(App::summary)
-        .build(&theme.kit)
-        .key("summary");
-    let summary = row()
-        .key("summary-frame")
-        .w_full()
-        .px(8.0)
-        .py(4.0)
-        .radius(size::CONTROL_RADIUS)
-        .border(1.0, theme.line)
-        .child(summary.grow(1.0));
-    let verdicts = [Verdict::Comment, Verdict::Approve, Verdict::RequestChanges];
-    let names = [texts.review_comment, texts.review_approve, texts.review_request_changes];
-    let chosen = verdicts.iter().position(|it| *it == pulls.verdict);
-    let verdict = SegmentedControl::new(&names, chosen)
-        .key("verdict")
-        .label(texts.review_kind)
-        .width(None)
-        .look(theme.segmented())
-        .on_pick(move |app: &mut App, at, _| app.pulls.verdict = verdicts[at])
-        .build(&theme.kit);
-    let comments = pulls.files.comments().len();
-    let count = (comments > 0)
-        .then(|| text((texts.comments)(comments)).key("count").font(font::UI).color(theme.muted));
-    let to_agent = (comments > 0).then(|| {
-        button(look, texts.review_to_agent, false, true, move |app: &mut App| {
-            app.pull_comments_to_agent(texts)
-        })
-        .key("to-agent")
-    });
-    let send = button(look, texts.review_send, true, app.can_send_review(), App::send_review).key("send");
-    let verdict = row().key("verdict-row").w_full().max_w(480.0).child(verdict);
-    let line = row()
-        .key("line")
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .flex_wrap()
-        .child(spacer())
-        .children(pulls.sending.then(|| working(look, theme.muted)))
-        .children(count)
-        .children(to_agent)
-        .child(send);
-    let said = match &pulls.sent {
-        Some(Ok(())) => Some(text(texts.review_sent).font(font::SMALL).color(theme.added)),
-        Some(Err(failure)) => {
-            Some(text(reason::said(failure, texts)).font(font::SMALL).color(theme.error).wrap())
-        }
-        None => None,
-    };
-    col()
-        .key("review")
-        .w_full()
-        .px(16.0)
-        .py(10.0)
-        .gap(8.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], theme.line)
-        .child(summary)
-        .child(verdict)
-        .child(line)
-        .children(said.map(|it| it.key("said")))
-}
-
-fn part(key: &str, name: &str, rows: Vec<El>, look: &Look) -> El {
-    let name = text(name.to_owned()).key("name").font(font::UI_MEDIUM).color(look.theme.text);
-    col().key(key.to_owned()).w_full().gap(4.0).child(name).children(rows)
-}
-
 pub(crate) fn remark(app: &App, at: usize, remark: &Remark, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let review = remark.review.map(|it| match it {
@@ -1205,12 +836,17 @@ pub(crate) fn remark(app: &App, at: usize, remark: &Remark, look: &Look) -> El {
 
 /// What somebody wrote there. Others may have written it, so only pages of the web open from it.
 pub(crate) fn written(key: &str, said: &str, look: &Look) -> El {
+    styled(key, said, look.theme.markdown().body_font(font::UI), look)
+}
+
+/// The same in this style.
+pub(crate) fn styled(key: &str, said: &str, style: MarkdownStyle, look: &Look) -> El {
     let web = |url: &str| url.starts_with("https://") || url.starts_with("http://");
     Markdown::new(said)
         .key(format!("md-{key}"))
         .selectable(true)
         .scroll_wide(true)
-        .style(look.theme.markdown().body_font(font::UI))
+        .style(style)
         .link_targets(web)
         .on_link_tx(move |_: &mut App, url, tx: &mut Tx| {
             if web(url) {
@@ -1218,80 +854,4 @@ pub(crate) fn written(key: &str, said: &str, look: &Look) -> El {
             }
         })
         .build(&look.theme.kit)
-}
-
-/// A branch in code letters, with a button that copies its name.
-fn branch_chip(key: &str, name: &str, look: &Look) -> El {
-    let theme = &look.theme;
-    let whole = name.to_owned();
-    let copy = icon_button(look, &icons::COPY, look.texts.copy_branch)
-        .key("copy")
-        .on_press(move |_: &mut App, tx: &mut Tx| tx.copy(whole.clone()));
-    row()
-        .key(key.to_owned())
-        .h(26.0)
-        .pl(8.0)
-        .gap(2.0)
-        .center_y()
-        .min_w(0.0)
-        .shrink()
-        .radius(13.0)
-        .fill(theme.raised)
-        .child(icon(&icons::GIT_BRANCH, 12.0).color(theme.muted).a11y_hidden())
-        .child(
-            text(name.to_owned()).key("name").font(font::CODE).color(theme.text).truncate().shrink().pl(4.0),
-        )
-        .child(copy)
-}
-
-/// Five squares that say how much of the change is added and how much removed.
-fn diffstat_bar(pull: &Pull, look: &Look) -> El {
-    let theme = &look.theme;
-    let all = pull.added + pull.removed;
-    let added = (pull.added * 5 + all / 2).checked_div(all).map(|it| it.min(5));
-    let removed = added.map_or(0, |it| 5 - it);
-    let added = added.unwrap_or(0);
-    let square = |at: u64| {
-        let color = if at < added {
-            theme.added
-        } else if at < added + removed {
-            theme.removed
-        } else {
-            theme.line
-        };
-        el().size(7.0, 7.0).radius(1.5).fill(color)
-    };
-    row().key("bar").gap(2.0).center_y().a11y_hidden().children((0..5).map(square))
-}
-
-/// How the checks went, the worst first, as a way to them.
-fn checks_summary(pull: &Pull, look: &Look) -> Option<El> {
-    let (theme, texts) = (&look.theme, look.texts);
-    let checks = pull.checks;
-    let (glyph, color, said) = if checks.failed > 0 {
-        (&icons::X, theme.error, (texts.checks_failed)(checks.failed as usize))
-    } else if checks.pending > 0 {
-        (&icons::CIRCLE, theme.attention, (texts.checks_pending)(checks.pending as usize))
-    } else if checks.passed > 0 {
-        (&icons::CHECK, theme.added, (texts.checks_passed)(checks.passed as usize))
-    } else {
-        return None;
-    };
-    Some(
-        row()
-            .key("checks-summary")
-            .h(size::AROUND)
-            .px(8.0)
-            .gap(6.0)
-            .center_y()
-            .radius(size::CONTROL_RADIUS)
-            .hover_fill(theme.raised)
-            .cursor(Cursor::Pointer)
-            .role("button")
-            .label(said.clone())
-            .focusable(true)
-            .child(icon(glyph, 14.0).color(color).a11y_hidden())
-            .child(text(said).font(font::SMALL_MEDIUM).color(color))
-            .on_press(|app: &mut App| app.show_pull_tab(PullTab::Checks)),
-    )
 }

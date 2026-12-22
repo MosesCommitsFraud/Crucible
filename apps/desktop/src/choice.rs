@@ -104,7 +104,9 @@ impl App {
         match choice {
             Choice::Project(project) => self.choose_project(Some(project)),
             Choice::AddProject => pick_project(tx),
-            Choice::Branch(branch) if self.starts_apart() => self.base = Some(branch),
+            Choice::Branch(branch) if self.starts_apart() => {
+                (self.base, self.on_branch) = (Some(branch), None);
+            }
             Choice::Branch(branch) => self.switch_branch(branch, false),
             Choice::NewBranch(branch) => self.switch_branch(branch, true),
             Choice::Language(language) => {

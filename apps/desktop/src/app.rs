@@ -297,6 +297,8 @@ pub struct App {
     pub apart: bool,
     /// Whose earlier files the new thread starts with. It then always gets a worktree of its own.
     pub origin: Option<Origin>,
+    /// The branch that is here already and that the new thread goes on with in a worktree of its own.
+    pub on_branch: Option<String>,
     /// What the user wrote before, for where they go on from soon.
     pub coming: Option<Coming>,
     /// Accounts and models that get the same task, each in a thread and a worktree of its own.
@@ -565,6 +567,7 @@ impl App {
             also: Vec::new(),
             base: None,
             origin: None,
+            on_branch: None,
             coming: None,
             folders: false,
             choosing: None,
@@ -824,6 +827,7 @@ impl App {
             tx.wake_after(Duration::from_millis(rest.max(1)));
         }
         let problem = self.problem.is_some();
+        self.seek_in_pull(tx);
         let forgot = self.forget_notice(now, tx)
             | self.keep_did(now, tx)
             | self.keep_toasts(tx)
@@ -880,6 +884,9 @@ impl App {
     /// What [`hear`](Self::hear) does, in a window that can scroll to what has come.
     pub fn hear_in(&mut self, news: News, tx: &mut Tx) {
         self.hear(news);
+        if std::mem::take(&mut self.pulls.brought) {
+            self.write(tx);
+        }
         self.go_onward();
         self.chat.arrive(tx);
     }
@@ -981,7 +988,11 @@ impl App {
                 self.run_log_known(&url, log.clone());
                 self.log_known(&url, log);
             }
-            News::PullDiff(project, number, found) => self.pull_diff_known(project, number, found),
+            News::PullDiff(project, number, commit, found) => {
+                self.pull_diff_known(project, number, commit.as_deref(), found);
+            }
+            News::PullActed(project, number, act, done) => self.pull_acted(project, number, &act, done),
+            News::PullTaken(project, number, taken) => self.pull_taken(project, number, taken),
             News::History(project, file, found) => self.history_known(project, file.as_deref(), found),
             News::Steps(project, found) => self.steps_known(project, found),
             News::Blame(project, file, found) => self.blame_known(project, &file, found),
@@ -1583,7 +1594,7 @@ impl App {
         self.board = None;
         self.project = wanted.filter(|it| self.state.projects.contains_key(it));
         (self.open, self.listed) = (None, None);
-        self.origin = None;
+        (self.origin, self.on_branch) = (None, None);
         self.wished = false;
         self.start_as_set();
         self.look_at_project();
@@ -1600,7 +1611,7 @@ impl App {
     pub fn choose_project(&mut self, project: Option<ProjectId>) {
         if self.project() != project {
             self.base = None;
-            self.origin = None;
+            (self.origin, self.on_branch) = (None, None);
         }
         self.free = project.is_none();
         self.project = project;
@@ -1781,7 +1792,7 @@ impl App {
         }
         self.problem = None;
         self.also.clear();
-        self.origin = None;
+        (self.origin, self.on_branch) = (None, None);
         let attachments = self.attached.remove(&self.open).map(|it| it.files).unwrap_or_default();
         for thread in others {
             let (text, attachments) = (text.clone(), attachments.clone());
@@ -1818,6 +1829,7 @@ impl App {
         };
         let id = ThreadId::new();
         let apart = self.origin.is_some() || self.apart && self.repository().is_some();
+        let on = self.on_branch.clone().filter(|_| self.origin.is_none());
         self.run(Command::CreateThread {
             id,
             project,
@@ -1826,8 +1838,8 @@ impl App {
             model: setup.model.clone(),
             effort: setup.effort.clone(),
             mode: setup.mode,
-            branch: apart.then(|| branch::name(text, id)),
-            base: self.base().filter(|_| self.apart && self.origin.is_none()).cloned(),
+            base: self.base().filter(|_| self.apart && self.origin.is_none() && on.is_none()).cloned(),
+            branch: apart.then(|| on.unwrap_or_else(|| branch::name(text, id))),
             origin: self.origin,
         });
         if !setup.extras.is_empty() {

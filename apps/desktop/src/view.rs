@@ -51,6 +51,8 @@ pub const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     send: App::send_comments,
     thread: true,
     file_history: None,
+    start: None,
+    can_comment: true,
 };
 
 /// The window below the row of its own buttons. What opens at a button stays inside it: those buttons lie above
@@ -104,9 +106,14 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let room = cx.window_size().0 - sidebar::width(app);
     let stands = tabs::place(app, cx.window_size().0, room);
     // The panel in its place leaves nothing of the chat to be seen.
-    let chat = (stands != tabs::Place::Alone).then(|| {
-        chat(app, &look, tabs::width(stands, room), cx.window_size().1, (lights, buttons), &mut layer)
-    });
+    let width =
+        if app.beside_pulls() { crate::pull_page::beside(app, room) } else { tabs::width(stands, room) };
+    let mut chat = (stands != tabs::Place::Alone)
+        .then(|| chat(app, &look, width, cx.window_size().1, (lights, buttons), &mut layer));
+    if app.beside_pulls() {
+        let frame = crate::pull_page::Frame { lights, buttons, high: cx.window_size().1 };
+        chat = chat.map(|list| crate::pull_page::split(app, &look, list, room, &frame, &mut layer));
+    }
     let panel = tabs::body(app, &look, stands, (cx.window_size().0, room), (lights, buttons), &mut layer);
     let card = col().key("card").grow(1.0).min_w(0.0).min_h(0.0).h_full().fill(look.theme.card).child(
         if app.breakage.is_some() {
@@ -250,9 +257,6 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
         return page;
     }
     if let Some(page) = crate::inbox::page(app, look) {
-        return page;
-    }
-    if let Some(page) = crate::pulls::page(app, look, high < project::LOW, layer) {
         return page;
     }
     if let Some(page) = crate::pull_list::page(app, look, width, layer) {

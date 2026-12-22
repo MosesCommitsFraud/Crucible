@@ -31,7 +31,14 @@ pub struct Access<S> {
     pub thread: bool,
     /// Shows the commits that changed the file at this path, where there are commits to show.
     pub file_history: Option<fn(&mut S, &str)>,
+    /// What stands first in the bar, for changes that are chosen otherwise. The bar has an edge below then.
+    pub start: Option<Start<S>>,
+    /// Whether something can be written about lines.
+    pub can_comment: bool,
 }
+
+/// Draws the start of the bar.
+pub type Start<S> = fn(&S, &Look, &mut Vec<El>) -> El;
 
 impl<S> Clone for Access<S> {
     fn clone(&self) -> Self {
@@ -47,7 +54,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
     let note = |words: &str| placeholder(look, words);
     let comments = review.comments().len();
     let comments = (comments > 0 && access.thread).then(|| comments::bar(comments, look, access.send));
-    let pane = col().w_full().h_full().min_w(0.0).child(bar::bar(review, look, access, layer));
+    let pane = col().w_full().h_full().min_w(0.0).child(bar::bar(state, look, access, layer));
     let cut = match &review.found {
         Found::Nothing => {
             return pane.child(note(match review.source() {
@@ -157,7 +164,11 @@ fn list<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
         }
     })
     // The buttons of the rows do this for the pointer, and this is for the keys.
-    .on_comment(move |state: &mut S, lines, tx| (access.write)(state).comment_on(lines, tx))
+    .on_comment(move |state: &mut S, lines, tx| {
+        if access.can_comment {
+            (access.write)(state).comment_on(lines, tx);
+        }
+    })
     .file_header(move |state: &S, file, closed| {
         head::head((access.read)(state), file, closed, &headers, access, (access.can_discard)(state))
     })

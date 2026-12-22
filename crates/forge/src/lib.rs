@@ -119,6 +119,15 @@ impl Forge {
         pass!(self.ready(number))
     }
 
+    /// Under which name the server keeps a pull request whose branch is in another repository.
+    pub fn pull_ref(&self, number: u64) -> Option<String> {
+        match self {
+            Self::GitLab(_) => Some(format!("refs/merge-requests/{number}/head")),
+            Self::Forgejo(_) => Some(format!("refs/pull/{number}/head")),
+            Self::Azure(_) | Self::Bitbucket(_) => None,
+        }
+    }
+
     /// Does with it what `can` of its [`PullDetail`] allows.
     pub async fn act_on_pull(&self, number: u64, act: &PullAct) -> Result<(), Failure> {
         let empty = match act {

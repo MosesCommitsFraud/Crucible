@@ -13,6 +13,7 @@ mod notices;
 mod panel;
 mod projects;
 mod providers;
+mod pull;
 mod pulls;
 mod repos;
 mod rows;
@@ -6107,13 +6108,16 @@ fn what_is_pressed_is_large_enough_to_hit() {
                 matches!(it.role, "button" | "link" | "tab" | "checkbox" | "switch" | "menuitem" | "radio");
             // A line of code is lower than a target, and what stands in one is as high as the line.
             let in_code = it.path.contains("/rows/") || it.path.contains("/line/gutter/");
+            // A link among words is as high as their line.
+            let in_words = it.role == "link" && it.path.contains("/md-");
             // The kit draws the button that closes a dialog, alone in its corner.
             let of_kit = it.path.ends_with("-dialog/header/close");
             // In a small window the marks have only what is beside the conversation.
             let marks = it.path.ends_with("/rail/turns");
             let [_, _, wide, high] = it.rect;
             let least = size::TARGET - 0.5;
-            if pressed && !in_code && !of_kit && !marks && (wide < least || high < least) {
+            let of_others = in_code || in_words || of_kit || marks;
+            if pressed && !of_others && (wide < least || high < least) {
                 let end: Vec<_> = it.path.rsplit('/').take(2).collect();
                 found.insert(format!("{name}: {} {wide:.0}x{high:.0} {}", it.role, end.join(" in ")));
             }
@@ -6717,100 +6721,6 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
 }
 
 #[test]
-fn a_pull_request_has_a_page_with_what_was_said_its_checks_and_files() {
-    let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("pulls"));
-    window.settle();
-    let project = window.rt.state.project().unwrap();
-    window.click(&format!("/pull-{project}-42"));
-    window.settle();
-    assert_eq!(window.rt.state.pulls.viewing, Some((project, 42)));
-    let detail = |body: &str| Ok(PullDetail { body: body.into(), ..PullDetail::default() });
-    window.rt.update(|app, _| app.pull_detail_known(project, 41, detail("about another one")));
-    window.settle();
-    assert!(!window.shows("about another one"));
-    window.rt.update(|app, _| app.pull_detail_known(project, 42, detail("why it is so")));
-    window.settle();
-    assert!(window.shows("why it is so"));
-
-    let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("pull-page"));
-    window.settle();
-    assert!(window.shows("#42") && window.shows("Does this also hold if the disk is full?"));
-    assert!(!window.shows("Daemon and CLI (macos-latest)"));
-    window.click("/pull-page/head/tabs/checks-tab");
-    window.settle();
-    assert!(
-        window.shows("Daemon and CLI (macos-latest)")
-            && !window.shows("Does this also hold if the disk is full?")
-    );
-    let project = window.rt.state.pulls.viewing.unwrap().0;
-    // Without a daemon the files are not asked for, and nothing else comes in their place.
-    window.click("/pull-page/head/tabs/files-tab");
-    window.settle();
-    assert_eq!(window.rt.state.pulls.tab, crate::pulls::PullTab::Files);
-    let changes = Changes { patch: crate::demo::CHANGES.into(), ..Changes::default() };
-    window.rt.update(|app, _| app.pull_diff_known(project, 41, Ok(changes.clone())));
-    window.settle();
-    assert!(window.rt.state.pulls.files.totals().is_none());
-    window.rt.update(|app, _| app.pull_diff_known(project, 42, Ok(changes)));
-    window.settle();
-    assert!(window.rt.state.pulls.files.totals().is_some());
-    // Only the changes of a thread can be chosen from.
-    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/sources-trigger")));
-    window.click("/pull-page/head/back");
-    window.settle();
-    assert_eq!(window.rt.state.pulls.viewing, None);
-    assert!(window.shows("Keep what was typed"));
-}
-
-#[test]
-fn the_head_of_a_pull_request_copies_its_branches_and_leads_to_its_checks() {
-    let clipboard = rune::clipboard::memory();
-    let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("pull-page"));
-    window.rt.use_clipboard(&clipboard);
-    window.settle();
-    let meta = "/pull-page/head/meta";
-    window.click(&format!("{meta}/branches/head/copy"));
-    assert_eq!(clipboard.text().unwrap().as_str(), "fix/logger-flush");
-    window.click(&format!("{meta}/branches/base/copy"));
-    assert_eq!(clipboard.text().unwrap().as_str(), "main");
-    assert!(window.shows(&(texts().checks_failed)(1)));
-    window.click(&format!("{meta}/actions/checks-summary"));
-    window.settle();
-    assert_eq!(window.rt.state.pulls.tab, crate::pulls::PullTab::Checks);
-}
-
-#[test]
-fn a_review_of_a_pull_request_is_written_beside_its_changes() {
-    let texts = texts();
-    let mut window = Window::sized((1280.0, 900.0), |app| *app = scene("pull-files"));
-    window.settle();
-    // With nothing said only an approval can be sent.
-    assert!(window.shows(texts.review_send) && !window.rt.state.can_send_review());
-    window.rt.update(|app, _| app.pulls.verdict = Verdict::Approve);
-    assert!(window.rt.state.can_send_review());
-    window.rt.update(|app, _| {
-        app.pulls.verdict = Verdict::Comment;
-        app.pulls.files.set_comments(vec![crate::demo::remark_on_line()]);
-    });
-    window.settle();
-    assert!(window.rt.state.can_send_review() && window.shows(&(texts.comments)(1)));
-    // Without a link to the daemon nothing goes out.
-    window.click("/review/line/send");
-    window.settle();
-    assert!(!window.rt.state.pulls.sending);
-    let project = window.rt.state.pulls.viewing.unwrap().0;
-    window.rt.update(|app, _| app.reviewed(project, 41, Ok(())));
-    window.settle();
-    assert!(!window.shows(texts.review_sent));
-    window.rt.update(|app, _| app.reviewed(project, 42, Err(Reason::NoForgeLogin.into())));
-    window.settle();
-    assert_eq!(window.rt.state.pulls.files.comments().len(), 1);
-    window.rt.update(|app, _| app.reviewed(project, 42, Ok(())));
-    window.settle();
-    assert!(window.shows(texts.review_sent) && window.rt.state.pulls.files.comments().is_empty());
-}
-
-#[test]
 fn the_runs_of_workflows_show_their_jobs_and_a_failed_one_goes_to_an_agent() {
     let texts = texts();
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("runs"));
@@ -6848,130 +6758,6 @@ fn the_runs_of_workflows_show_their_jobs_and_a_failed_one_goes_to_an_agent() {
 }
 
 #[test]
-fn discussions_on_lines_are_answered_and_settled_on_the_page_of_a_pull_request() {
-    let texts = texts();
-    let mut window = Window::sized((1280.0, 1200.0), |app| *app = scene("pull-page"));
-    window.settle();
-    // Settled ones wait behind the filter, and a remark on a line is said only in its discussion.
-    assert!(window.shows("Good catch") && !window.shows("flush_on_exit"));
-    let said = |window: &Window, text: &str| {
-        window
-            .rt
-            .elements()
-            .iter()
-            .filter(|it| it.text.as_deref().is_some_and(|it| it.contains(text)))
-            .count()
-    };
-    assert_eq!(said(&window, "Flush before the lock goes."), 1);
-    window.rt.update(|app, _| app.pulls.settled_too = true);
-    window.settle();
-    assert!(window.shows("flush_on_exit") && window.shows(texts.discussion_reopen));
-
-    window.click("/discussion-T1/acts/to-answer");
-    window.settle();
-    assert_eq!(window.rt.state.pulls.answering.as_ref().map(|it| it.0.as_str()), Some("T1"));
-    window.rt.key(KeyEvent::from(Key::Text("Moved.".into())));
-    window.settle();
-    assert_eq!(window.rt.state.pulls.answering.as_ref().unwrap().1.text, "Moved.");
-    let project = window.rt.state.pulls.viewing.unwrap().0;
-    window.rt.update(|app, _| app.discussed(project, 42, "T1", Err(Reason::NoForgeLogin.into())));
-    window.settle();
-    // What failed is said there, and the answer stays to be sent again.
-    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/discussion-T1/failed")));
-    assert!(window.rt.state.pulls.answering.is_some());
-    window.rt.update(|app, _| app.discussed(project, 42, "T1", Ok(())));
-    window.settle();
-    assert!(window.rt.state.pulls.answering.is_none() && window.rt.state.pulls.discussed.is_none());
-}
-
-#[test]
-fn reviewers_assignees_labels_and_the_milestone_are_chosen_on_the_page_of_a_pull_request() {
-    let texts = texts();
-    let mut window = Window::sized((1280.0, 1200.0), |app| *app = scene("pull-page"));
-    window.settle();
-    assert!(window.shows(texts.facet_reviewers) && window.shows("v0.5") && window.shows(texts.facet_none));
-    // Without a link to the daemon the options are not asked for, and the choice still opens.
-    window.click("/facets/labels/choose-labels-trigger/change");
-    window.settle();
-    assert_eq!(window.rt.state.pulls.choosing, Some(PullFacet::Labels));
-    let project = window.rt.state.pulls.viewing.unwrap().0;
-    let options = PullOptions {
-        people: vec!["ana".into(), "bob".into()],
-        labels: vec!["docs".into(), "bug".into()],
-        milestones: vec!["v0.5".into()],
-        ..PullOptions::default()
-    };
-    window.rt.update(|app, _| app.pull_options_known(project, Ok(options)));
-    window.settle();
-    assert!(window.shows("docs"));
-    window.click_text("docs");
-    window.settle();
-    // Nothing went out, so nothing waits.
-    assert!(!window.rt.state.pulls.editing);
-    window.rt.update(|app, _| app.pulls.editing = true);
-    window.rt.update(|app, _| app.pull_edited(project, 42, Err(Reason::NoForgeLogin.into())));
-    window.settle();
-    assert!(!window.rt.state.pulls.editing);
-    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/facets/failed")));
-}
-
-#[test]
-fn a_pull_request_is_merged_from_its_page_after_the_user_says_yes() {
-    let texts = texts();
-    let mut window = Window::sized((1280.0, 1600.0), |app| *app = scene("pull-page"));
-    window.settle();
-    assert!(window.shows(texts.merge_clean) && window.shows(texts.delete_branch_after));
-    // A merge is not taken back, so the first click only asks.
-    window.click("/rows/merge-actions/merge");
-    window.settle();
-    assert!(window.rt.state.pulls.confirming);
-    assert!(window.shows(&texts.merge_into.replacen("{}", "#42", 1).replacen("{}", "main", 1)));
-    window.click("/rows/merge-actions/cancel");
-    window.settle();
-    assert!(!window.rt.state.pulls.confirming);
-    // Its branch is kept if the user says so.
-    window.click_text(texts.delete_branch_after);
-    window.settle();
-    assert!(window.rt.state.pulls.keep_branch);
-    // What comes back from the daemon: a failure is said, a merge leaves the page as merged.
-    let project = window.rt.state.pulls.viewing.unwrap().0;
-    let act = MergeAct::Merge { how: Merging::Squash, delete: false };
-    window.rt.update(|app, _| app.pulls.merging = Some(act));
-    window.rt.update(|app, _| app.merged_on_page(project, 42, act, Err(Reason::NoForgeLogin.into())));
-    window.settle();
-    assert!(window.rt.state.pulls.merging.is_none());
-    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/merge/rows/failed")));
-    window.rt.update(|app, _| app.merged_on_page(project, 42, act, Ok(())));
-    window.settle();
-    assert!(window.shows(texts.pull_merged) && !window.shows(texts.merge_clean));
-    // Blocked, it can only be merged by itself, and behind, its branch can be updated.
-    window.rt.update(|app, _| {
-        app.pull_list.change(project, 42, |it| it.state = PullState::Open);
-        if let Some(Ok(detail)) = &mut app.pulls.detail
-            && let Some(merge) = &mut detail.merge
-        {
-            (merge.state, merge.can_update) = (MergeState::Behind, true);
-        }
-    });
-    window.settle();
-    assert!(
-        window.shows(texts.update_branch)
-            && window.shows(texts.merge_auto)
-            && !window.shows(texts.merge_clean)
-    );
-    window.rt.update(|app, _| {
-        if let Some(Ok(detail)) = &mut app.pulls.detail
-            && let Some(merge) = &mut detail.merge
-        {
-            (merge.state, merge.auto) = (MergeState::Blocked, Some(Merging::Rebase));
-        }
-    });
-    window.settle();
-    assert!(window.shows(&texts.merge_auto_on.replacen("{}", texts.merge_rebase, 1)));
-    assert!(window.shows(texts.merge_auto_off) && !window.shows(texts.update_branch));
-}
-
-#[test]
 fn a_branch_that_github_guards_is_named_before_anything_is_committed() {
     let texts = texts();
     let mut window = Window::sized((1200.0, 800.0), |app| *app = scene("commit-guarded"));
@@ -6991,34 +6777,6 @@ fn a_branch_that_github_guards_is_named_before_anything_is_committed() {
     });
     window.settle();
     assert!(!window.shows(&texts.guarded_protected.replacen("{}", "main", 1)));
-}
-
-#[test]
-fn the_log_of_a_failed_check_is_shown_and_handed_to_an_agent() {
-    let texts = texts();
-    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pull-page"));
-    window.settle();
-    window.click("/pull-page/head/tabs/checks-tab");
-    window.settle();
-    // Only the failed check of GitHub Actions has one.
-    assert!(window.shows(texts.show_log));
-    window.click("/check-0/log");
-    window.settle();
-    // Without a link to the daemon nothing is asked, and nothing waits.
-    assert!(window.rt.state.pulls.log.is_none());
-
-    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls-log"));
-    window.settle();
-    assert!(window.shows(texts.hide_log) && window.shows(texts.fix_with_agent));
-    window.rt.update(|app, _| app.log_known("https://other", Ok("not this".into())));
-    window.settle();
-    assert!(!window.shows("not this"));
-    window.click("/found/buttons/fix");
-    window.settle();
-    let draft = window.rt.state.draft().text.clone();
-    assert!(draft.contains("Daemon and CLI (windows-latest)") && draft.contains("#42"), "{draft}");
-    assert!(draft.contains("Process completed with exit code 101."));
-    assert!(window.rt.state.open.is_none() && window.rt.state.page.is_none());
 }
 
 #[test]

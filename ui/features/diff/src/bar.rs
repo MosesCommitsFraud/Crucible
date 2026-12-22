@@ -13,8 +13,8 @@ const MOST_COMMITS: usize = 20;
 const WIDEST_MENU: f32 = 420.0;
 const HIGH: f32 = 28.0;
 
-pub(crate) fn bar<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
-    let (texts, write) = (look.texts, access.write);
+pub(crate) fn bar<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
+    let (texts, write, review) = (look.texts, access.write, (access.read)(state));
     let some = !review.every.is_empty();
     let sign = |glyph, said, press: fn(&mut Review)| {
         Button::sign(glyph, said)
@@ -57,35 +57,58 @@ pub(crate) fn bar<S: 'static>(review: &Review, look: &Look, access: Access<S>, l
         .kind(Kind::GhostMuted)
         .sign_size(14.0)
         .build(look, move |state: &mut S| (access.refresh)(state));
-    row()
-        .key("bar")
-        .w_full()
-        .h(HIGH + 12.0)
-        .pb(12.0)
-        .px(8.0)
-        .gap(8.0)
-        .center_y()
-        .children(access.thread.then(|| scope(review, look, access, layer)))
-        .children((!access.thread && some).then(|| {
-            let seen = [review.count_viewed(), review.diff.files().len()].map(|it| it.to_string());
-            let words = seen.iter().fold(texts.viewed_of.to_owned(), |words, it| words.replacen("{}", it, 1));
-            text(words).key("seen").font(font::SMALL).color(look.theme.muted)
-        }))
+    let border = look.theme.t.border;
+    let bar = row().key("bar").w_full().h(HIGH + 12.0).gap(8.0).center_y();
+    let bar = match access.start {
+        Some(start) => bar
+            .px(16.0)
+            .border_sides([0.0, 0.0, 1.0, 0.0], border.alpha(border.a * 0.6))
+            .child(start(state, look, layer))
+            .children(some.then(|| files(review, look))),
+        None => bar.pb(12.0).px(8.0),
+    };
+    bar.children(access.thread.then(|| scope(review, look, access, layer)))
+        .children(
+            (!access.thread && some && access.start.is_none())
+                .then(|| text(seen(review, look)).key("seen").font(font::SMALL).color(look.theme.muted)),
+        )
         .child(spacer())
-        .children(totals(review, look))
+        .children(if access.start.is_none() { totals(review, look) } else { None })
         .child(
             row()
                 .key("ways")
                 .gap(4.0)
                 .center_y()
                 .children(access.thread.then(|| refresh.key("refresh")))
-                .children(some.then_some(folds))
+                .children((some && access.start.is_none()).then_some(folds.clone()))
                 .child(layout)
                 .child(wrap.key("wrap"))
                 .children(access.thread.then(|| space.key("space")))
                 .children((tests > 0).then(|| tested.key("tests")))
+                .children((some && access.start.is_some()).then_some(folds))
                 .children(some.then(|| tree.key("tree"))),
         )
+}
+
+fn seen(review: &Review, look: &Look) -> String {
+    let seen = [review.count_viewed(), review.diff.files().len()].map(|it| it.to_string());
+    seen.iter().fold(look.texts.viewed_of.to_owned(), |words, it| words.replacen("{}", it, 1))
+}
+
+/// How many files there are, and how many of them were viewed.
+fn files(review: &Review, look: &Look) -> El {
+    let muted = look.theme.t.muted_foreground;
+    let small = |said: String, color| text(said).font(font::even(font::SMALL)).color(color);
+    row()
+        .key("files")
+        .ml(4.0)
+        .min_w(0.0)
+        .shrink()
+        .gap(6.0)
+        .center_y()
+        .child(small((look.texts.files)(review.diff.files().len()), muted).key("count"))
+        .child(small("·".to_owned(), muted.alpha(muted.a * 0.5)).a11y_hidden())
+        .child(small(seen(review, look), muted).key("seen").truncate().shrink())
 }
 
 /// How many lines all of them add and remove.

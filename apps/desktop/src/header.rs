@@ -78,7 +78,7 @@ pub fn header(app: &App, look: &Look, lights: f32, buttons: f32, layer: &mut Vec
     let start = if sidebar::shown(app) { 20.0 } else { sidebar::signs(lights) };
     // Beside the chat stands the panel then, with the other buttons and those of the window.
     let beside = app.beside();
-    let end = if beside { INSET } else { inset(buttons) };
+    let end = if beside || app.beside_pulls() { INSET } else { inset(buttons) };
     let line = row()
         .key("header")
         .w_full()

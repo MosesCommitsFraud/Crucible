@@ -16,8 +16,10 @@ use crate::pull::signs;
 const LABELS: [f32; 2] = [576.0, 768.0];
 /// What stands beside the second line.
 const BESIDE: f32 = 48.0;
+/// From how much room on the author has a name there.
+const WORDS: f32 = 320.0;
 
-fn shade(look: &Look, dark: (u32, f32), light: (u32, f32)) -> Color {
+pub fn shade(look: &Look, dark: (u32, f32), light: (u32, f32)) -> Color {
     let (color, alpha) = if look.theme.dark { dark } else { light };
     Color::srgb(color).alpha(alpha)
 }
@@ -124,8 +126,8 @@ pub fn line(app: &App, entry: &Entry, words: &str, room: f32, look: &Look) -> El
         .child(text(format!("#{number}")).key("number").font(font::SMALL.mono()).color(t.muted_foreground))
         .child(text(pull.title.clone()).key("title").font(font::UI).color(t.foreground).truncate().shrink())
         .child(row().key("signals").gap(4.0).center_y().children(signals))
-        .child(spacer())
-        .children(changes);
+        .child(row().key("end").grow(1.0).justify_end().children(changes));
+    let roomy = room - BESIDE >= WORDS;
     let elsewhere = !words.is_empty() && order::score(pull, words) <= ELSEWHERE;
     let elsewhere = elsewhere.then(|| {
         let glass = icon(&icons::SEARCH, 12.0).color(t.muted_foreground).a11y_hidden();
@@ -138,7 +140,7 @@ pub fn line(app: &App, entry: &Entry, words: &str, room: f32, look: &Look) -> El
             .radius(8.0)
             .border(1.0, t.border.alpha(t.border.a * 0.6))
             .child(glass)
-            .child(said.color(t.muted_foreground))
+            .children(roomy.then(|| said.color(t.muted_foreground)))
     });
     let author = if pull.author.is_empty() { "ghost" } else { &pull.author };
     let author = row()
@@ -147,7 +149,8 @@ pub fn line(app: &App, entry: &Entry, words: &str, room: f32, look: &Look) -> El
         .gap(4.0)
         .center_y()
         .child(face(look, author, 14.0))
-        .child(small(author.to_owned()).key("name").truncate().shrink());
+        .label(author.to_owned())
+        .children(roomy.then(|| small(author.to_owned()).key("name").truncate().shrink()));
     let repository = small(order::place(&pull.url).1.to_owned()).key("repository").truncate().shrink();
     let machine = (!app.others.all.is_empty()).then(|| {
         small(app.name_of(&app.home_of(Thing::Project(project))))

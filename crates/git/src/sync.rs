@@ -150,6 +150,28 @@ async fn usual(folder: &Path, remote: &str) -> Result<Option<String>> {
     Ok(None)
 }
 
+/// Gives what the server has under the whole name `from` a branch here that is called `own`. One that is here
+/// already goes on to it if nothing was added to it, and else stays as it is. What is checked out never changes.
+pub async fn take_branch(folder: &Path, from: &str, own: &str) -> Result<()> {
+    ensure!(
+        from.starts_with("refs/") && !own.is_empty() && !own.starts_with('-'),
+        "there is no branch {own}"
+    );
+    let server = remote(folder, "").await?.context("no server to ask")?;
+    let there = format!("refs/remotes/{server}/{own}");
+    let ask = format!("+{from}:{there}");
+    done(run(folder, ["fetch", "--quiet", "--no-tags", "--", &server, &ask]).await?)?;
+    let here = format!("refs/heads/{own}");
+    if run(folder, ["show-ref", "--verify", "--quiet", &here]).await?.status.success() {
+        // Git refuses where the branch has commits of its own or is checked out.
+        run(folder, ["fetch", "--quiet", "--no-write-fetch-head", ".", &format!("{there}:{here}")]).await?;
+        return Ok(());
+    }
+    // Only a branch of the same name can be pushed to and followed.
+    let follow = if from == here { "--track" } else { "--no-track" };
+    done(run(folder, ["branch", "--quiet", follow, "--", own, &there]).await?)
+}
+
 /// Fetches, takes what the server has if nothing here is in its way, and pushes what it does not have. A branch
 /// that is not on a server yet is put there. Branches that went apart stay as they are, since only a merge or a
 /// rebase brings them together, and that is the user's choice.

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, sign_toggle};
+use crucible_kit::{Button, KeepsFocus, Kind, Look, Size};
 use crucible_theme::{font, icons};
 use rune::{Color, Cursor, El, Icon, PointerPress, Tx, el, icon, row, spacer, text};
 use rune_kit::diff::{FileDiff, FileStatus, LineKind};
@@ -75,6 +75,49 @@ pub(crate) fn sums(look: &Look, added: usize, removed: usize) -> El {
         .label(said_sums(look, added, removed))
         .child(sum("added", format!("+{added}"), theme.added))
         .child(sum("removed", format!("-{removed}"), theme.removed))
+}
+
+/// The same, as they stand in front of a [`check`].
+fn small_sums(look: &Look, added: usize, removed: usize) -> El {
+    let mono = rune::TextStyle { size: 11.0, line_height: 16.0, ..look.theme.fonts.code };
+    let sum =
+        |key: &'static str, words: String, ink| text(words).key(key).font(mono).color(ink).a11y_hidden();
+    row()
+        .key("sums")
+        .gap(4.0)
+        .center_y()
+        .role("group")
+        .label(said_sums(look, added, removed))
+        .child(sum("added", format!("+{added}"), look.theme.added))
+        .child(sum("removed", format!("−{removed}"), look.theme.diff_dots.1))
+}
+
+/// Says that the user has seen the file.
+fn check(on: bool, look: &Look) -> El {
+    let t = &look.theme.t;
+    let (edge, ground) = match (on, look.theme.dark) {
+        (true, _) => (t.primary, t.primary),
+        (false, true) => (t.input, t.input.alpha(t.input.a * 0.32)),
+        (false, false) => (t.input, t.background),
+    };
+    let tick = on.then(|| icon(&icons::CHECK, 12.0).color(t.primary_foreground).a11y_hidden());
+    let square = row().size(16.0, 16.0).center().radius(4.0).border(1.0, edge).fill(ground).children(tick);
+    row()
+        .key("viewed")
+        .h(24.0)
+        .pl(4.0)
+        .mr(18.0)
+        .gap(6.0)
+        .center_y()
+        .cursor(Cursor::Pointer)
+        .role("checkbox")
+        .label(look.texts.viewed)
+        .checked(on)
+        .keeps_focus()
+        .focusable(true)
+        .focus_ring(2.0, 0.0, look.focus)
+        .child(square)
+        .child(text(look.texts.viewed).font(font::TINY).color(t.muted_foreground).a11y_hidden())
 }
 
 /// A picture on a ground of 20 that only shows under the pointer. It is hit in a larger one.
@@ -169,16 +212,8 @@ pub(crate) fn head<S: 'static>(
         let sign = icon(&icons::UNDO_2, 12.0).color(t.muted_foreground).group_color(t.foreground);
         sign_button(look, sign, texts.discard_changes).key("discard").group_opacity(0.0, 1.0).on_press(press)
     });
-    let viewed = (!access.thread).then(|| {
-        let viewed = review.is_viewed(file);
-        let (glyph, said) = if viewed {
-            (&icons::CIRCLE_CHECK, texts.mark_unviewed)
-        } else {
-            (&icons::CIRCLE, texts.mark_viewed)
-        };
-        sign_toggle(look, glyph, said, viewed, move |state: &mut S| write(state).view(file, !viewed))
-            .key("viewed")
-    });
+    let viewed = review.is_viewed(file);
+    let view = move |state: &mut S| write(state).view(file, !viewed);
     row()
         .w_full()
         .h_full()
@@ -203,8 +238,9 @@ pub(crate) fn head<S: 'static>(
         .child(copy)
         .children(discard)
         .child(spacer())
-        .child(sums(look, it.additions(), it.deletions()))
-        .children(viewed)
+        .children(access.thread.then(|| sums(look, it.additions(), it.deletions())))
+        .children((!access.thread).then(|| small_sums(look, it.additions(), it.deletions())))
+        .children((!access.thread).then(|| check(viewed, look).on_press(view)))
         .on_press(move |state: &mut S| write(state).fold(file))
         .on_secondary_press(move |state: &mut S, press: PointerPress, _: &mut Tx| {
             write(state).offer_file(file, press);
@@ -232,13 +268,16 @@ pub(crate) fn menu<S: 'static>(
     if let Offered::Line { row, at } = offered {
         let at = *at;
         line = row.new_line.map(|it| it as usize).or(line);
-        menu =
-            menu.item(MenuItem::new(texts.comment).key("comment").icon(&icons::MESSAGE_CIRCLE).on_select_tx(
-                move |state: &mut S, tx: &mut Tx| {
-                    close(state);
-                    write(state).comment_at(file, at, tx);
-                },
-            ));
+        if access.can_comment {
+            menu = menu.item(
+                MenuItem::new(texts.comment).key("comment").icon(&icons::MESSAGE_CIRCLE).on_select_tx(
+                    move |state: &mut S, tx: &mut Tx| {
+                        close(state);
+                        write(state).comment_at(file, at, tx);
+                    },
+                ),
+            );
+        }
     }
     if let Some(path) = it.new_path.clone().filter(|_| access.thread) {
         menu = menu.item(

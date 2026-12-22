@@ -1,0 +1,411 @@
+//! One pull request beside the list of them.
+
+use super::*;
+use crate::pulls::{Field, PullTab, Start};
+
+const NODE: &str = "Upgrade to Node 24";
+const COMMIT: &str = "1b0c665";
+
+fn shown(name: &str) -> Window {
+    let mut window = Window::sized((1280.0, 820.0), |app| *app = scene(name));
+    window.settle();
+    window
+}
+
+fn viewed(window: &Window) -> (ProjectId, u64) {
+    window.rt.state.pulls.viewing.expect("one is in sight")
+}
+
+fn count(window: &Window, end: &str) -> usize {
+    window.rt.elements().iter().filter(|it| !it.exiting && it.path.ends_with(end)).count()
+}
+
+fn no_login() -> Failure {
+    Reason::NoForgeLogin.into()
+}
+
+#[test]
+fn a_pull_request_opens_beside_the_list_and_shows_what_is_known_of_it() {
+    let texts = texts();
+    let mut window = shown("harbor-pulls-page");
+    window.press_on(NODE, |it| it.path.ends_with("/first/title") && it.text.as_deref() == Some(NODE));
+    window.settle();
+    let (project, number) = viewed(&window);
+    assert_eq!(number, 17);
+    // What the list knows is there at once, and the list stays.
+    assert!(count(&window, "/pull-page/head") == 1 && count(&window, "/first/title") == 4);
+    let said = |body: &str| Ok(PullDetail { body: body.into(), ..PullDetail::default() });
+    window.rt.update(|app, _| app.pull_detail_known(project, 41, said("about another one")));
+    window.settle();
+    assert!(!window.shows("about another one"));
+    window.rt.update(|app, _| app.pull_detail_known(project, 17, said("why it is so")));
+    window.settle();
+    assert!(window.shows("why it is so") && window.shows(texts.no_comments));
+    // What could not be read again does not take away what is there.
+    window.rt.update(|app, _| app.pull_detail_known(project, 17, Err(no_login())));
+    window.settle();
+    assert!(window.shows("why it is so") && window.rt.state.problem.take().is_some());
+
+    window.click("/strip/size");
+    window.settle();
+    assert!(window.rt.state.pulls.large && count(&window, "/first/title") == 0);
+    window.click("/strip/away");
+    window.settle();
+    assert!(window.rt.state.pulls.viewing.is_none() && count(&window, "/first/title") == 4);
+}
+
+#[test]
+fn a_pull_request_that_cannot_be_read_is_asked_for_again() {
+    let texts = texts();
+    let mut window = shown("harbor-pull-failed");
+    assert_eq!(count(&window, "/unavailable"), 1);
+    window.click_text(texts.retry);
+    window.settle();
+    assert!(window.rt.state.pulls.detail.is_none() && count(&window, "/unavailable") == 0);
+}
+
+#[test]
+fn the_changes_of_a_pull_request_come_when_its_code_is_looked_at() {
+    let mut window = shown("harbor-pull");
+    let (project, number) = viewed(&window);
+    window.click("/pull-tab-2");
+    window.settle();
+    assert_eq!(window.rt.state.pulls.tab, PullTab::Code);
+    let changes = || Changes { patch: crate::demo::CHANGES.into(), ..Changes::default() };
+    window.rt.update(|app, _| app.pull_diff_known(project, 41, None, Ok(changes())));
+    assert!(window.rt.state.pulls.files.totals().is_none());
+    window.rt.update(|app, _| app.pull_diff_known(project, number, None, Ok(changes())));
+    window.settle();
+    let all = window.rt.state.pulls.files.totals().unwrap();
+    // One commit is looked at apart, without taking away the changes of all of them.
+    window.click("/pull-scope-trigger");
+    window.settle();
+    window.click_text(COMMIT);
+    window.settle();
+    let commit = window.rt.state.pulls.commit.clone().unwrap();
+    window.rt.update(|app, _| app.pull_diff_known(project, number, Some("another"), Err(no_login())));
+    assert!(window.rt.state.pulls.files_failed.is_none());
+    window.rt.update(|app, _| app.pull_diff_known(project, number, Some(&commit), Ok(changes())));
+    window.settle();
+    let app = &window.rt.state;
+    assert_eq!((app.pulls.files.totals(), app.pulls.commit_files.totals()), (Some(all), Some(all)));
+}
+
+#[test]
+fn a_file_of_a_pull_request_is_marked_as_viewed() {
+    let mut window = shown("harbor-pull-code");
+    let texts = texts();
+    let of = |seen: &str| texts.viewed_of.replacen("{}", seen, 1).replacen("{}", "1", 1);
+    assert!(window.shows(&of("0")) && window.shows("24"));
+    window.press_on("viewed", |it| it.role == "checkbox" && it.label.as_deref() == Some(texts.viewed));
+    window.settle();
+    assert!(window.shows(&of("1")));
+    // It is folded then.
+    assert!(!window.rt.elements().iter().any(|it| it.text.as_deref() == Some("24")));
+}
+
+#[test]
+fn the_head_of_a_pull_request_copies_its_branch_and_what_checks_it_out() {
+    let clipboard = rune::clipboard::memory();
+    let mut window = shown("harbor-pull");
+    window.rt.use_clipboard(&clipboard);
+    window.click("/about/branches/head");
+    assert_eq!(clipboard.text().unwrap().as_str(), "chore/node-24");
+    window.click("/about/meta/command");
+    assert_eq!(clipboard.text().unwrap().as_str(), "gh pr checkout 17");
+    window.click("/pull-more-trigger");
+    window.settle();
+    window.click_text(texts().copy_pull_number);
+    assert_eq!(clipboard.text().unwrap().as_str(), "#17");
+}
+
+#[test]
+fn a_review_of_a_pull_request_is_written_beside_its_changes() {
+    let texts = texts();
+    let mut window = shown("harbor-pull-code");
+    window.click("/pull-composer-trigger");
+    window.settle();
+    window.click("/composer-mode-1");
+    window.settle();
+    // With nothing said only an approval can be sent.
+    assert!(window.shows(texts.review_send) && !window.rt.state.can_send_review());
+    window.click("/pull-verdict-trigger");
+    window.settle();
+    window.click_text(texts.review_approve);
+    window.settle();
+    assert!(window.rt.state.pulls.verdict == Verdict::Approve && window.rt.state.can_send_review());
+    window.rt.update(|app, _| {
+        app.pulls.verdict = Verdict::Comment;
+        app.pulls.files.set_comments(vec![crate::demo::remark_on_line()]);
+    });
+    window.settle();
+    assert!(window.rt.state.can_send_review());
+    assert!(window.shows(&texts.review_of.replacen("{}", "1", 1)));
+    // Without a link to the daemon nothing goes out.
+    window.click("/review/acts/ends/send");
+    window.settle();
+    assert!(!window.rt.state.pulls.sending);
+    let (project, number) = viewed(&window);
+    window.rt.update(|app, _| app.reviewed(project, 41, Ok(())));
+    assert!(window.rt.state.pulls.composing);
+    window.rt.update(|app, _| app.reviewed(project, number, Err(no_login())));
+    window.settle();
+    assert_eq!(window.rt.state.pulls.files.comments().len(), 1);
+    assert!(window.rt.state.problem.is_some());
+    window.rt.update(|app, _| app.reviewed(project, number, Ok(())));
+    window.settle();
+    assert!(!window.rt.state.pulls.composing && window.rt.state.pulls.files.comments().is_empty());
+}
+
+#[test]
+fn nobody_decides_about_their_own_pull_request() {
+    let mut window = shown("harbor-pull-comment");
+    window.click("/composer-mode-1");
+    window.settle();
+    assert!(window.shows(texts().review_own) && count(&window, "/pull-verdict-trigger") == 0);
+}
+
+#[test]
+fn a_comment_is_written_and_may_close_the_pull_request() {
+    let texts = texts();
+    let mut window = shown("harbor-pull");
+    window.click("/pull-composer-trigger");
+    window.settle();
+    window.press(Key::Text("Not needed any more.".into()));
+    window.settle();
+    assert_eq!(window.rt.state.pulls.comment.text, "Not needed any more.");
+    window.click("/comment/acts/ending");
+    window.settle();
+    assert!(window.shows(texts.close_sure));
+    // What the daemon did with it is shown before the forge is asked again.
+    let (project, number) = viewed(&window);
+    let act = PullAct::Close { body: "Not needed any more.".into() };
+    window.rt.update(|app, _| app.pull_acted(project, number, &act, Err(no_login())));
+    assert_eq!(window.rt.state.pulls.comment.text, "Not needed any more.");
+    window.rt.update(|app, _| app.pull_acted(project, number, &act, Ok(())));
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.pulls.comment.text.is_empty() && !app.pulls.composing);
+    assert_eq!(app.viewed_pull().unwrap().state, PullState::Closed);
+    assert!(window.shows(texts.pulls_closed) && count(&window, "/pull-places-trigger") == 0);
+}
+
+#[test]
+fn discussions_on_lines_are_answered_and_settled_on_the_page_of_a_pull_request() {
+    let mut window = shown("harbor-pull-talks");
+    let asks = |window: &Window| {
+        let known = window.rt.state.pulls.known().unwrap();
+        known.discussions.iter().map(|it| it.id.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(asks(&window), ["d1", "d2"]);
+    assert!(window.shows("This one still says") && window.shows("Good catch"));
+    window.press_on("answer", |it| it.path.ends_with("/to-answer"));
+    window.settle();
+    assert_eq!(window.rt.state.pulls.answering.as_ref().map(|it| it.0.as_str()), Some("d1"));
+    window.press(Key::Text("Moved.".into()));
+    window.settle();
+    assert_eq!(window.rt.state.pulls.answering.as_ref().unwrap().1.text, "Moved.");
+    let (project, number) = viewed(&window);
+    window.rt.update(|app, _| app.discussed(project, number, "d1", Err(no_login())));
+    window.settle();
+    // The answer stays to be sent again.
+    assert!(window.rt.state.problem.is_some() && window.rt.state.pulls.answering.is_some());
+    window.rt.update(|app, _| app.discussed(project, number, "d1", Ok(())));
+    window.settle();
+    assert!(window.rt.state.pulls.answering.is_none() && window.rt.state.pulls.discussing.is_none());
+}
+
+#[test]
+fn what_is_settled_is_left_out_of_the_comments_if_the_user_likes_that() {
+    let texts = texts();
+    let mut window = shown("harbor-pull-talks");
+    assert!(!window.shows(&(texts.hidden)(1)));
+    window.click("/pull-comments-trigger");
+    window.settle();
+    window.click_text(texts.settled_comments);
+    window.settle();
+    assert!(window.rt.state.pulls.no_settled && window.shows(&(texts.hidden)(1)));
+    // The next one is shown the same way.
+    let (project, _) = viewed(&window);
+    window.rt.update(|app, _| app.view_pull(project, 12));
+    assert!(window.rt.state.pulls.no_settled);
+}
+
+#[test]
+fn reviewers_assignees_labels_and_the_milestone_are_chosen_on_the_page_of_a_pull_request() {
+    let texts = texts();
+    let mut window = shown("harbor-pull-labels");
+    assert!(window.shows(texts.facet_reviewers) && window.shows("good first issue"));
+    assert!(!window.shows(texts.facet_milestone));
+    for _ in 0..2 {
+        window.click("/choose-Labels-trigger");
+        window.settle();
+    }
+    window.press(Key::Text("goo".into()));
+    window.settle();
+    // Those that do not fit are gone, besides the one that it has.
+    assert_eq!((count(&window, "/facet-0/name"), count(&window, "/facet-1/name")), (1, 0));
+    // Nothing goes out without a link to the daemon, so nothing waits.
+    window.press(Key::Enter);
+    window.settle();
+    assert!(!window.rt.state.pulls.editing);
+    let (project, number) = viewed(&window);
+    window.rt.update(|app, _| app.pulls.editing = true);
+    window.rt.update(|app, _| app.pull_edited(project, number, Err(no_login())));
+    assert!(!window.rt.state.pulls.editing && window.rt.state.problem.take().is_some());
+    // One that is not set is chosen from the menu, and stands on the page meanwhile.
+    window.rt.update(|app, _| app.choose_facet(PullFacet::Milestone));
+    window.settle();
+    assert!(window.shows(texts.facet_milestone));
+}
+
+#[test]
+fn a_pull_request_is_merged_by_a_second_press() {
+    let texts = texts();
+    let mut window = shown("harbor-pull");
+    window.click("/acts/first");
+    window.settle();
+    assert!(window.shows(texts.merge_sure) && window.rt.state.pulls.merging.is_none());
+    let (project, number) = viewed(&window);
+    let act = MergeAct::Merge { how: Merging::Squash, delete: false };
+    window.rt.update(|app, _| app.pulls.merging = Some(act));
+    window.rt.update(|app, _| app.merged_on_page(project, number, act, Err(no_login())));
+    assert!(window.rt.state.pulls.merging.is_none() && window.rt.state.problem.take().is_some());
+    window.rt.update(|app, _| app.merged_on_page(project, number, act, Ok(())));
+    window.settle();
+    assert!(window.shows(texts.pulls_merged) && count(&window, "/acts/first") == 0);
+    // Its branch is all that is left to do away with.
+    window.click("/pull-more-trigger");
+    window.settle();
+    assert!(window.shows(texts.delete_branch) && !window.shows(texts.close_pull));
+}
+
+#[test]
+fn what_comes_next_depends_on_how_the_pull_request_stands() {
+    let texts = texts();
+    let mut window = shown("harbor-pull");
+    let mut first = |change: fn(&mut MergeBox, &mut Vec<Check>)| {
+        window.rt.update(|app, _| {
+            let Some(Ok(detail)) = &mut app.pulls.detail else { panic!("it is there") };
+            let merge = detail.merge.as_mut().expect("it is open");
+            **merge = MergeBox { ways: vec![Merging::Squash], ..MergeBox::default() };
+            change(merge, &mut detail.checks);
+        });
+        window.settle();
+        let elements = window.rt.elements();
+        let words =
+            elements.iter().filter(|it| it.path.contains("/acts/first")).find_map(|it| it.text.clone());
+        words.unwrap_or_default()
+    };
+    assert_eq!(first(|it, _| it.state = MergeState::Conflicts), texts.resolve_conflicts);
+    assert_eq!(first(|it, _| it.can_auto = true), texts.merge_auto);
+    assert_eq!(first(|it, _| it.auto = Some(Merging::Rebase)), texts.merge_waits);
+    assert_eq!(first(|it, _| it.queued = true), texts.merge_is_queued);
+    let passed = |it: &mut MergeBox, checks: &mut Vec<Check>| {
+        it.can_auto = true;
+        checks.iter_mut().for_each(|it| it.state = CheckState::Passed);
+    };
+    assert_eq!(first(passed), texts.merge);
+    assert_eq!(first(|it, _| (it.state, it.can_update) = (MergeState::Behind, true)), texts.merge);
+    window.click("/pull-behind-trigger");
+    window.settle();
+    assert!(window.shows(texts.update_branch));
+}
+
+#[test]
+fn the_log_of_a_failed_check_is_shown_and_handed_to_an_agent() {
+    let texts = texts();
+    let mut window = shown("harbor-pull-log");
+    // Only where it failed, with the numbers of its lines.
+    assert!(window.shows("error TS2322") && !window.shows("Current runner version"));
+    assert!(window.shows("src/server.ts:41"));
+    window.rt.update(|app, _| app.log_known("https://other", Ok("not this".into())));
+    window.settle();
+    assert!(!window.shows("not this"));
+    window.click_text(texts.show_whole_log);
+    window.settle();
+    assert!(window.shows("Current runner version"));
+    // One of its own that did not fail says so, without a log to hand over.
+    window.click("/check-1");
+    window.settle();
+    assert!(window.rt.state.pulls.check.as_deref() == Some("test") && count(&window, "/acts/fix") == 0);
+
+    // The thread that is on its branch already gets it, to be sent by the user.
+    let mut window = shown("harbor-pull-log");
+    let there = window.rt.state.thread_on("chore/node-24").unwrap();
+    window.click("/check/acts/fix");
+    window.settle();
+    assert_eq!(window.rt.state.open, Some(there));
+    let draft = window.rt.state.draft().text.clone();
+    assert!(draft.contains("typecheck") && draft.contains("#17"), "{draft}");
+    assert!(draft.contains("Process completed with exit code 2."), "{draft}");
+}
+
+#[test]
+fn a_thread_works_on_the_branch_of_a_pull_request_once_it_is_here() {
+    let mut window = shown("harbor-pull");
+    let (project, number) = viewed(&window);
+    let start = |window: &mut Window, start| {
+        window.rt.update(|app, _| app.pulls.starting = Some((start, "Look at this.".into())));
+    };
+    start(&mut window, Start::Work);
+    window.rt.update(|app, _| app.pull_taken(project, number, Err(no_login())));
+    assert!(window.rt.state.beside_pulls() && window.rt.state.problem.take().is_some());
+    start(&mut window, Start::Work);
+    let taken = crate::link::News::PullTaken(project, number, Ok("chore/node-24".into()));
+    window.rt.update(|app, tx| app.hear_in(taken, tx));
+    window.settle();
+    // What is written goes into its field.
+    window.press(Key::Text("!".into()));
+    let app = &window.rt.state;
+    assert!(!app.beside_pulls() && app.open.is_none() && app.apart);
+    assert_eq!(app.on_branch.as_deref(), Some("chore/node-24"));
+    assert_eq!(app.draft().text.replace('!', ""), "Look at this.");
+    assert!(app.draft().text.contains('!'));
+    // The branch belongs to that draft alone.
+    window.rt.update(|app, _| app.new_thread(Some(project)));
+    assert!(window.rt.state.on_branch.is_none());
+}
+
+#[test]
+fn who_went_on_meanwhile_is_not_brought_back_to_the_pull_request() {
+    let mut window = shown("harbor-pull");
+    let (project, number) = viewed(&window);
+    let thread = *window.rt.state.state.threads.keys().next().unwrap();
+    window.rt.update(|app, _| app.pulls.starting = Some((Start::Work, String::new())));
+    window.rt.update(|app, _| app.go_to(thread));
+    window.rt.update(|app, _| app.pull_taken(project, number, Ok("chore/node-24".into())));
+    assert_eq!((window.rt.state.open, &window.rt.state.on_branch), (Some(thread), &None));
+}
+
+#[test]
+fn the_name_and_the_description_are_written_anew() {
+    let texts = texts();
+    let mut window = shown("harbor-pull-editing");
+    let (project, number) = viewed(&window);
+    window.click_text(texts.markdown_preview);
+    window.settle();
+    assert!(window.rt.state.pulls.preview && window.shows("Runs 200 times"));
+    window.rt.update(|app, _| *app.pull_writing() = rune::TextEdit::new(""));
+    // A description may be empty, a name may not.
+    assert!(window.rt.state.can_save_pull_writing());
+    window.rt.update(|app, _| app.write_on_pull(Field::Title, ""));
+    assert!(!window.rt.state.can_save_pull_writing());
+    let act = PullAct::Rename { title: "Wait for the checkout".into() };
+    window.rt.update(|app, _| app.pull_acted(project, number, &act, Ok(())));
+    window.settle();
+    // The list knows it as well.
+    assert!(window.rt.state.pulls.writing.is_none());
+    assert!(count(&window, "/first/title") > 0 && window.shows("Wait for the checkout"));
+    assert!(!window.shows("Remove the sleep from the checkout test"));
+}
+
+#[test]
+fn new_commits_are_said_before_a_merge_of_older_ones() {
+    let texts = texts();
+    let mut window = shown("harbor-pull-moved");
+    assert!(window.shows("5eadbee"));
+    window.click_text(texts.load_commits);
+    window.settle();
+    assert!(!window.shows("5eadbee"));
+}

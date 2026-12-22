@@ -1071,6 +1071,11 @@ impl Engine {
         Ok(Reply::Done)
     }
 
+    pub async fn take_pull(&self, project: ProjectId, number: u64, switch: bool) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::PullBranch { branch: crate::forge::take(&root, number, switch).await? })
+    }
+
     pub async fn review_pull(
         &self,
         project: ProjectId,

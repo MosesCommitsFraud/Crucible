@@ -58,7 +58,7 @@ pub const SCENES: &[Scene] = &[
     }),
 ];
 
-fn listed(app: &mut App) {
+pub fn listed(app: &mut App) {
     seed(app);
     app.show_pulls();
     answer(app, &all());

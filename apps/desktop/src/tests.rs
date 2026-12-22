@@ -43,6 +43,7 @@ use rune::{
 
 use crate::app::{App, Connection, Notice, clock};
 use crate::attach::plain;
+use crate::commit::{Act, Did, Onward};
 use crate::files::EditorKind;
 use crate::info::items::Item as Detail;
 use crate::link::{Link, News};
@@ -1271,13 +1272,14 @@ fn files_that_github_refuses_are_named_before_the_commit() {
     let texts = texts();
     let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));
     let window = Window::new(|app| *app = scene("commit-large"));
-    assert!(has(&window, "/large/refused") && has(&window, "/large/warned"));
+    assert!(has(&window, "/refused") && has(&window, "/warned"));
     assert!(window.shows(&format!("{} assets/intro.mp4 (182 MB)", texts.large_refused)));
-    // In commits only what GitHub refuses, as nothing else stops the push.
-    assert!(window.shows(&format!("{} assets/intro.mp4 (182 MB)", texts.large_in_commits)));
+    // In commits only what GitHub refuses, which keeps the push from starting.
+    let kept = crate::commit::kept(window.rt.state.leaving.as_ref().unwrap(), texts);
+    assert_eq!(kept, Some(format!("{} assets/intro.mp4 (182 MB)", texts.large_in_commits)));
     // Without such files, nothing is said.
-    let window = Window::new(|app| *app = scene("commit"));
-    assert!(!has(&window, "/large/"));
+    let window = Window::new(|app| *app = scene("commit-message"));
+    assert!(!has(&window, "/refused") && !has(&window, "/warned"));
 }
 
 #[test]
@@ -3166,34 +3168,43 @@ fn work_is_committed_and_pushed_from_the_window() {
         window.send("say done");
         window.until(|app| app.thread().is_some_and(|it| !it.title.is_empty()) && !app.chat.working());
         std::fs::write(folder.path().join("idea"), "one\n").unwrap();
+        std::fs::write(folder.path().join("other"), "two\n").unwrap();
         window.rt.state.toggle_review();
         window.until(|app| app.leaving.as_ref().is_some_and(|it| it.found.uncommitted));
 
-        // The title is only a suggestion.
-        let message = |window: &Window| {
-            let app = &window.rt.state;
-            let leaving = app.leaving.as_ref().unwrap();
-            let written = leaving.message.as_ref().map(|it| it.text.clone());
-            written.unwrap_or_else(|| {
-                let (found, ready) = (&leaving.found, app.can_commit());
-                panic!("nothing is written, can commit: {ready}, busy: {}, {found:?}", leaving.busy)
-            })
-        };
-        window.click("/commit/status/write");
-        assert_eq!(message(&window), "say done");
+        // Only one of the files goes along, with a message of the user's own.
+        window.rt.update(App::start_commit);
+        let files = |app: &App| Some(app.leaving.as_ref()?.commit.as_ref()?.files.as_ref()?.len());
+        window.until(|app| files(app) == Some(2));
         window.rt.settle_all();
         window.frame();
-        window.rt.key(KeyEvent::from(Key::Text(" now".into())));
-        window.frame();
-        let wanted = message(&window);
-        assert!(wanted.contains(" now"), "{wanted}");
-        window.click("/commit/actions/both");
+        window.press(Key::Text("Keep an idea".into()));
+        window.click("/files/edit");
+        window.settle();
+        window.click("/file-other/take");
+        window.settle();
+        window.click("/buttons/act");
+        let rests = |app: &App| app.leaving.as_ref().is_some_and(|it| !it.busy());
+        window.until(|app| rests(app) && app.leaving.as_ref().unwrap().found.commits.len() == 1);
+        let leaving = window.rt.state.leaving.as_ref().unwrap();
+        assert!(leaving.found.uncommitted && leaving.commit.is_none());
+        assert_eq!(leaving.found.commits[0].title, "Keep an idea");
+        assert!(matches!(&leaving.did, Some((Did::Committed(it), _)) if it.title == "Keep an idea"));
+
+        // The rest goes to the branch that everyone works from only after a question, and without a model it is
+        // called like the thread.
+        window.rt.update(|app, _| app.take_step(Act::Commit(Onward::Push)));
+        window.settle();
+        assert!(window.shows(texts().commit_push_usual) && rests(&window.rt.state));
+        window.click("/buttons/there");
         window.until(|app| {
-            let leaving = app.leaving.as_ref().unwrap();
-            !leaving.busy && !leaving.found.uncommitted && leaving.found.commits.is_empty()
+            let found = &app.leaving.as_ref().unwrap().found;
+            rests(app) && !found.uncommitted && found.commits.is_empty()
         });
-        let there = git(server.path(), &["log", "-1", "--format=%an: %s", "main"]);
-        assert_eq!(there.trim(), format!("Test: {wanted}"));
+        let there = git(server.path(), &["log", "-2", "--format=%an: %s", "main"]);
+        assert_eq!(there.trim(), "Test: say done\nTest: Keep an idea");
+        let did = window.rt.state.leaving.as_ref().unwrap().did.clone();
+        assert!(matches!(did, Some((Did::Pushed(Some(_), to), _)) if to == "origin/main"));
 
         // A commit can be looked at by itself, and so can what follows it, which can go back to it.
         std::fs::write(folder.path().join("idea"), "one\ntwo\nthree\n").unwrap();
@@ -3222,7 +3233,7 @@ fn an_older_answer_does_not_take_away_the_message_of_a_commit() {
     let thread = window.rt.state.open.unwrap();
     let open = window.rt.state.leaving.as_ref().unwrap().found.clone();
     let committed = Outgoing { uncommitted: false, ..open.clone() };
-    let written = |window: &Window| window.rt.state.leaving.as_ref().unwrap().message.is_some();
+    let written = |window: &Window| window.rt.state.leaving.as_ref().unwrap().commit.is_some();
     window.rt.update(|app, _| app.hear(News::Outgoing(thread, 2, Some(open))));
     window.rt.update(|app, _| app.hear(News::Outgoing(thread, 1, Some(committed.clone()))));
     assert!(written(&window) && window.rt.state.leaving.as_ref().unwrap().found.uncommitted);
@@ -4460,7 +4471,8 @@ fn files_are_read_changed_and_saved_beside_the_chat() {
         assert!(window.rt.state.files.edits().is_empty());
         window.wait("the file", |_| std::fs::read_to_string(&file).unwrap().contains("half "));
         window.rt.state.open(thread);
-        assert!(window.rt.state.files.edits().is_empty());
+        // The file is written a moment before the window hears of it.
+        window.until(|app| app.files.edits().is_empty());
     });
 }
 
@@ -6350,11 +6362,12 @@ fn the_box_beside_the_chat_leads_to_editor_action_and_commit() {
 
     let mut window = open(None);
     assert!(window.shows("#42") && window.shows("Show the pull request"));
-    window.click("/git/main");
+    window.click("/git-actions-trigger");
     window.settle();
-    let app = &window.rt.state;
-    assert!(app.reviewing && app.tab == Tab::Changes);
-    assert!(app.leaving.as_ref().is_some_and(|it| it.message.is_some()));
+    window.click("/rows/commit");
+    window.settle();
+    assert!(window.shows(texts.commit_changes));
+    assert!(window.rt.state.leaving.as_ref().is_some_and(|it| it.commit.is_some()));
 }
 
 #[test]
@@ -6539,45 +6552,44 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
     let has = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
     let mut window = Window::new(|app| *app = scene("pull-next"));
     window.settle();
-    assert!(window.shows(&(texts.without_pull)(1)));
-    window.click("/commit/status/pull");
+    assert!(window.shows(texts.create_pull));
+    window.rt.update(App::start_pull);
     window.settle();
     let title = |app: &App| app.leaving.as_ref()?.pull.as_ref().map(|it| it.title.text.clone());
     let only = window.rt.state.leaving.as_ref().unwrap().found.beyond[0].title.clone();
     assert_eq!(title(&window.rt.state), Some(only), "a single commit says what it is about");
     window.press(Key::Text("Fix: ".into()));
     assert!(title(&window.rt.state).unwrap().contains("Fix: "), "the title has the keyboard");
-    window.click("/actions/cancel");
+    window.click("/buttons/cancel");
     window.settle();
-    assert!(!has(&window, "/actions/open") && window.shows(&(texts.without_pull)(1)));
+    assert_eq!(title(&window.rt.state), None);
 
     // A branch started for an issue closes it, which links them on the forge.
     window.rt.update(|app, _| {
         let thread = app.open.unwrap();
         app.state.threads.get_mut(&thread).unwrap().branch = Some("crucible/issue-7-crash-a1b2c3".into());
     });
-    window.click("/commit/status/pull");
+    window.rt.update(App::start_pull);
     window.settle();
     let body = window.rt.state.leaving.as_ref().unwrap().pull.as_ref().unwrap().body.text.clone();
     assert_eq!(body, "Closes #7");
-    window.click("/actions/cancel");
+    window.click("/buttons/cancel");
     window.settle();
 
     // Nobody is asked to open one that the forge would not take, or that names an agent as an author.
     window.rt.update(|app, _| app.no_pull = None);
-    window.settle();
-    assert!(!has(&window, "/commit/status/pull"));
+    window.rt.update(App::start_pull);
+    assert_eq!(title(&window.rt.state), None);
     window.rt.update(|app, _| {
         app.no_pull = app.open;
         app.leaving.as_mut().unwrap().found.beyond[0].credits_agent = true;
     });
-    window.settle();
-    assert!(!has(&window, "/commit/status/pull"));
+    window.rt.update(App::start_pull);
+    assert_eq!(title(&window.rt.state), None);
 
     // An open one is merged after a question, a draft is made ready first.
     let mut window = Window::new(|app| *app = scene("pull-waiting"));
-    window.settle();
-    window.click("/commit/status/merge");
+    window.rt.update(|app, _| app.start_merge());
     window.settle();
     assert!(window.shows(&(texts.checks_failed)(1)) && window.shows(texts.merge_squash));
     window.click_text(texts.merge_rebase);
@@ -6588,11 +6600,11 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
     let merged = Pull { state: PullState::Merged, ..pull.clone() };
     window.rt.update(|app, _| app.acted_on_pull(thread, Ok(Some(merged.clone()))));
     window.settle();
-    assert!(!has(&window, "/commit") && window.rt.state.leaving.as_ref().unwrap().merging.is_none());
+    assert!(!has(&window, "/state/next") && window.rt.state.leaving.as_ref().unwrap().merging.is_none());
     let draft = Pull { state: PullState::Draft, ..pull };
     window.rt.update(|app, _| app.pulled(thread, Some(draft.clone()), false));
     window.settle();
-    assert!(window.shows(texts.pull_ready) && !has(&window, "/commit/status/merge"));
+    assert!(window.shows(texts.make_ready) && has(&window, "/state/next"));
 }
 
 #[test]
@@ -6856,8 +6868,6 @@ fn a_branch_that_github_guards_is_named_before_anything_is_committed() {
     let mut window = Window::sized((1200.0, 800.0), |app| *app = scene("commit-guarded"));
     window.settle();
     assert!(window.shows(&texts.guarded_pulls_only.replacen("{}", "main", 1)));
-    // The thread has a branch of its own already, so there is nowhere else to go.
-    assert!(!window.shows(texts.guarded_branch_off));
     window.rt.update(|app, _| {
         if let Some(leaving) = &mut app.leaving {
             leaving.found.guarded = Some(Guard { pulls_only: false });

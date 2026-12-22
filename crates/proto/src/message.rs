@@ -13,7 +13,7 @@ use crate::model::{
     Overview, Parcel, Plugin, Program, Pull, PullAct, PullDetail, PullEdit, PullOptions, Release,
     ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service,
     ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace,
-    Tracking, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
+    Touched, Tracking, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::pulls::PullQuery;
@@ -371,6 +371,23 @@ pub enum Call {
         /// An empty message is written from what changed.
         #[serde(default)]
         write: bool,
+    },
+    /// The files of the thread's folder that a commit would take.
+    Uncommitted {
+        thread: ThreadId,
+    },
+    /// Like [`Call::Commit`], but only these files, or on a branch of its own.
+    CommitPart {
+        thread: ThreadId,
+        message: String,
+        #[serde(default)]
+        write: bool,
+        /// `None` takes all of them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        paths: Option<Vec<String>>,
+        /// First makes a branch that is named after the message and goes there.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        apart: bool,
     },
     /// Pushes the branch of the thread's folder, never by force. Refused if a commit names an agent as an author.
     Push {
@@ -873,6 +890,10 @@ pub enum Reply {
     /// The files are back. How they were until now was kept as this.
     Restored {
         before: Kept,
+    },
+    /// The files that differ from the last commit, by their paths.
+    Uncommitted {
+        files: Vec<Touched>,
     },
     /// Also the answer to a commit and a push, as it is after them. `None` without a Git repository or while the
     /// thread's worktree does not exist.
@@ -1516,6 +1537,14 @@ mod tests {
             Call::Changes { thread, span: Span::Commit { id: "1f".into() }, ignore_space: true },
             Call::Commit { thread, message: "Add a file".into(), write: false },
             Call::Commit { thread, message: String::new(), write: true },
+            Call::Uncommitted { thread },
+            Call::CommitPart {
+                thread,
+                message: "Add a file".into(),
+                write: false,
+                paths: Some(vec!["src/main.rs".into()]),
+                apart: true,
+            },
             Call::Push { thread },
             Call::Storage,
             Call::LastStorage,

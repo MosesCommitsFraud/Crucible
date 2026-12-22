@@ -2132,6 +2132,16 @@ pub struct Outgoing {
     pub github: bool,
 }
 
+/// A file that differs from the last commit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Touched {
+    /// From the top of the repository.
+    pub path: String,
+    /// The lines that came and went. `None` if it is no text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<(u32, u32)>,
+}
+
 /// A branch on the forge that does not take every push.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Guard {

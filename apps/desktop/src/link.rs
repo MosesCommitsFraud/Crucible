@@ -15,12 +15,13 @@ use crucible_proto::{
     IssueTemplate, Kept, KnownProject, LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named,
     Notice, NoticeAct, Outgoing, Program, ProjectId, Pull, PullDetail, PullEdit, PullOptions, PullQuery,
     PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said,
-    Section, Server, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict,
-    WorktreeSetup, Writing, WritingNow,
+    Section, Server, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Touched,
+    Verdict, WorktreeSetup, Writing, WritingNow,
 };
 use tokio::sync::mpsc;
 
 use crate::attach::plain;
+use crate::commit::Part;
 use crate::others::{Homes, Thing};
 use crate::preparing::Known;
 use crate::reason::own;
@@ -105,6 +106,8 @@ pub enum News {
     Outgoing(ThreadId, u64, Option<Outgoing>),
     /// The same after a commit whose push is still under way.
     Committed(ThreadId, Option<Outgoing>),
+    /// The files that a commit in the folder of a thread would take.
+    Uncommitted(ThreadId, Result<Vec<Touched>, Failure>),
     /// The pull request of a thread's branch, if there is one the forge knows.
     /// And whether the forge says that there is none.
     Pull(ThreadId, Option<Pull>, bool),
@@ -327,7 +330,8 @@ enum Wish {
     /// One of the calls that do something with a pull request.
     ActOnPull(ThreadId, Call),
     /// Whether it is also pushed, and whether an empty message is written by a model.
-    Commit(ThreadId, String, bool, bool),
+    Commit(ThreadId, Part, bool),
+    Uncommitted(ThreadId),
     Push(ThreadId),
     Storage,
     /// Since then.
@@ -402,6 +406,7 @@ impl Wish {
             | Self::Discard(it, ..)
             | Self::Restore(it, _)
             | Self::Outgoing(it, _)
+            | Self::Uncommitted(it)
             | Self::Pull(it)
             | Self::ActOnPull(it, _)
             | Self::Commit(it, ..)
@@ -1044,8 +1049,13 @@ impl Link {
     }
 
     /// With `write`, a model writes the message if it is empty.
-    pub fn commit(&self, thread: ThreadId, message: String, push: bool, write: bool) {
-        self.wish(Wish::Commit(thread, message, push, write));
+    pub fn commit(&self, thread: ThreadId, part: Part, push: bool) {
+        self.wish(Wish::Commit(thread, part, push));
+    }
+
+    /// Answered with [`News::Uncommitted`].
+    pub fn uncommitted(&self, thread: ThreadId) {
+        self.wish(Wish::Uncommitted(thread));
     }
 
     pub fn storage(&self) {
@@ -1746,10 +1756,28 @@ async fn serve(
                         }));
                     });
                 }
-                Some(Wish::Commit(thread, message, push, write)) => {
+                Some(Wish::Uncommitted(thread)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let mut result = leave(&client, Call::Commit { thread, message, write }).await;
+                        report(News::Uncommitted(thread, match client.call(Call::Uncommitted { thread }).await {
+                            Ok(Reply::Uncommitted { files }) => Ok(files),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::Commit(thread, part, push)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let Part { message, paths, apart } = part;
+                        let write = message.is_empty();
+                        // A daemon that is older only knows the whole.
+                        let call = if paths.is_none() && !apart {
+                            Call::Commit { thread, message, write }
+                        } else {
+                            Call::CommitPart { thread, message, write, paths, apart }
+                        };
+                        let mut result = leave(&client, call).await;
                         if push && let Ok(found) = &result {
                             // It stays committed, also if the server refuses it.
                             report(News::Committed(thread, found.clone()));

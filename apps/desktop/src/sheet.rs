@@ -33,22 +33,32 @@ impl Sheet<'_> {
         self.show(dialog, look, layer);
     }
 
-    fn show(self, dialog: Dialog, look: &Look, layer: &mut Vec<El>) {
+    /// Like [`Sheet::fill`], but its buttons stand below everything else without a band. They are smaller then.
+    pub fn bare(mut self, look: &Look, layer: &mut Vec<El>) {
+        let buttons = row().key("buttons").w_full().px(24.0).py(16.0).gap(8.0).justify_end().flex_wrap();
+        let buttons = buttons.children(std::mem::take(&mut self.buttons));
+        let body = self.body.take().map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(4.0));
+        let head = self.head(body.is_some(), look);
+        let content = col().w_full().child(head).children(body).child(buttons);
+        self.frame(Dialog::new(self.key, self.title)).child(content).build(&look.theme.kit, layer);
+    }
+
+    fn head(&self, more: bool, look: &Look) -> El {
         let t = &look.theme.t;
         let title = text(self.title.to_owned()).key("title").font(font::DIALOG).color(t.foreground);
         let why = text(self.why.to_owned()).key("why").font(font::UI).color(t.muted_foreground);
-        let head = col()
+        col()
             .key("head")
             .w_full()
             .px(24.0)
             .pt(24.0)
-            .pb(if self.body.is_some() { 12.0 } else { 24.0 })
+            .pb(if more { 12.0 } else { 24.0 })
             .gap(8.0)
             .child(title.wrap().wrap_anywhere().role("heading"))
-            .child(why.wrap().wrap_anywhere().selectable(true));
-        let body = self.body.map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(24.0));
-        // The band is closer around its buttons than a dialog is around everything else.
-        let buttons = row().key("buttons").w_full().my(-8.0).gap(8.0).justify_end().children(self.buttons);
+            .child(why.wrap().wrap_anywhere().selectable(true))
+    }
+
+    fn frame(&self, dialog: Dialog) -> Dialog {
         dialog
             .header(false)
             .layer_margin(size::DIALOG_MARGIN)
@@ -56,6 +66,16 @@ impl Sheet<'_> {
             .width(self.width)
             .fit()
             .on_close(self.back)
+    }
+
+    fn show(self, dialog: Dialog, look: &Look, layer: &mut Vec<El>) {
+        let t = &look.theme.t;
+        let head = self.head(self.body.is_some(), look);
+        let dialog = self.frame(dialog);
+        let body = self.body.map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(24.0));
+        // The band is closer around its buttons than a dialog is around everything else.
+        let buttons = row().key("buttons").w_full().my(-8.0).gap(8.0).justify_end().children(self.buttons);
+        dialog
             .child(col().w_full().child(head).children(body))
             .footer(buttons)
             .footer_fill(t.muted.alpha(t.muted.a * 0.72))

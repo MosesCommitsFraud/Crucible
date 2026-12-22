@@ -41,9 +41,9 @@ impl Describing {
         Manner::of(&self.writing, folder, claude).await
     }
 
-    async fn commit(&self, folder: &Path) -> Result<String> {
+    async fn commit(&self, folder: &Path, paths: Option<&[String]>) -> Result<String> {
         let desk = self.desk.as_ref().context("no model can write")?;
-        let changes = crucible_git::uncommitted_summary(folder).await?;
+        let changes = crucible_git::uncommitted_summary(folder, paths).await?;
         anyhow::ensure!(!changes.files.is_empty(), "nothing has changed");
         let (branch, manner) = (crucible_git::branch(folder).await?, self.manner(folder).await);
         let prompt = forge::commit_prompt(branch.as_deref(), &manner, &changes);
@@ -165,9 +165,14 @@ impl Engine {
     }
 
     /// The message for what is not committed in the thread's folder. The title of the thread, if no model finds one.
-    pub(super) async fn commit_message(&self, thread: ThreadId, folder: &Path) -> Result<String, Failure> {
+    pub(super) async fn commit_message(
+        &self,
+        thread: ThreadId,
+        folder: &Path,
+        paths: Option<&[String]>,
+    ) -> Result<String, Failure> {
         let describing = self.describing(thread).await?;
-        Ok(describing.commit(folder).await.unwrap_or_else(|error| {
+        Ok(describing.commit(folder, paths).await.unwrap_or_else(|error| {
             log::info!("a commit is called like its thread: {error:#}");
             Some(describing.title)
                 .filter(|it| !it.is_empty())

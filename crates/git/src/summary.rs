@@ -19,10 +19,14 @@ pub struct Summary {
 const PLAIN: [&str; 4] = ["-c", "core.quotePath=false", "-c", "diff.relative=false"];
 const PATCH: [&str; 5] = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--minimal"];
 
-/// What [`commit_all`](crate::commit_all) would take. Changes nothing, not even Git's index.
-pub async fn uncommitted_summary(folder: &Path) -> Result<Summary> {
+/// What [`commit_all`](crate::commit_all) would take, or [`commit_some`](crate::commit_some) with these paths.
+/// Changes nothing, not even Git's index.
+pub async fn uncommitted_summary(folder: &Path, paths: Option<&[String]>) -> Result<Summary> {
     let scratch = Scratch::new(folder).await?.without_a_trace().await?;
-    scratch.add().await?;
+    match paths {
+        Some(paths) => scratch.add_some(paths).await?,
+        None => scratch.add().await?,
+    }
     let read = async |arguments: &[&str]| {
         let output = scratch.run(&[&PLAIN[..], arguments].concat()).await?;
         let said = String::from_utf8_lossy(&output.stdout).trim_end().to_owned();
@@ -72,13 +76,15 @@ mod tests {
     async fn a_summary_has_new_files_and_leaves_no_trace() {
         let dir = tempfile::tempdir().unwrap();
         repository_in(dir.path()).await;
-        assert_eq!(uncommitted_summary(dir.path()).await.unwrap(), Summary::default());
+        assert_eq!(uncommitted_summary(dir.path(), None).await.unwrap(), Summary::default());
         std::fs::write(dir.path().join("file"), "two").unwrap();
         std::fs::write(dir.path().join("grün"), "new").unwrap();
         let before = say(dir.path(), &["status", "--porcelain"]).await;
-        let found = uncommitted_summary(dir.path()).await.unwrap();
+        let found = uncommitted_summary(dir.path(), None).await.unwrap();
         assert_eq!(found.files, "M\tfile\nA\tgrün");
         assert!(found.patch.contains("+two") && found.patch.contains("+new"));
+        let one = uncommitted_summary(dir.path(), Some(&["grün".to_owned()])).await.unwrap();
+        assert_eq!(one.files, "A\tgrün");
         assert_eq!(say(dir.path(), &["status", "--porcelain"]).await, before);
     }
 

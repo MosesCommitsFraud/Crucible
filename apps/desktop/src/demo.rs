@@ -20,7 +20,7 @@ use crate::agents::Signing;
 use crate::app::{App, Connection, Notice, Setup};
 use crate::attach::{Attached, plain};
 use crate::choice::Of;
-use crate::commit::{Leaving, Writing};
+use crate::commit::{Act, Committing, Leaving, Onward, Writing};
 use crate::files::{Editor, EditorKind};
 use crate::link::{News, PullsFound};
 use crate::making::Kind;
@@ -1451,26 +1451,27 @@ const OWN: &[Scene] = &[
         app.leaving = Some(Leaving { found: outgoing(false), ..Leaving::default() });
     }),
     ("commit-message", |app| {
-        conversation(app, TurnState::Finished);
-        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
-        app.reviewing = true;
-        let message = Some(TextEdit::new("Pufferung im Logger prüfen"));
-        app.leaving = Some(Leaving { found: outgoing(true), message, ..Leaving::default() });
+        committing(app, false);
+        if let Some(committing) = app.leaving.as_mut().and_then(|it| it.commit.as_mut()) {
+            committing.message = TextEdit::new("Pufferung im Logger prüfen");
+        }
     }),
-    ("commit-empty", |app| {
+    ("commit-files", |app| {
+        committing(app, true);
+        if let Some(leaving) = &mut app.leaving {
+            (leaving.found.branch, leaving.found.onto) = (Some("main".into()), None);
+        }
+    }),
+    ("commit-usual", |app| {
         conversation(app, TurnState::Finished);
-        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
-        app.reviewing = true;
-        app.writing = Some(writes());
-        let message = Some(TextEdit::new(""));
-        app.leaving = Some(Leaving { found: outgoing(true), message, ..Leaving::default() });
+        let found = Outgoing { branch: Some("main".into()), onto: None, ..outgoing(false) };
+        app.leaving = Some(Leaving { found, asked: Some(Act::Commit(Onward::Push)), ..Leaving::default() });
     }),
     ("commit-large", |app| {
-        conversation(app, TurnState::Finished);
-        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
-        app.reviewing = true;
-        let found = Outgoing { large: large_files(), pushed_large: large_files(), ..outgoing(false) };
-        app.leaving = Some(Leaving { found, ..Leaving::default() });
+        committing(app, false);
+        if let Some(leaving) = &mut app.leaving {
+            (leaving.found.large, leaving.found.pushed_large) = (large_files(), large_files());
+        }
     }),
     ("commit-guarded", |app| {
         conversation(app, TurnState::Finished);
@@ -1484,7 +1485,7 @@ const OWN: &[Scene] = &[
             guarded,
             ..outgoing(false)
         };
-        app.leaving = Some(Leaving { found, ..Leaving::default() });
+        app.leaving = Some(Leaving { found, asked: Some(Act::Commit(Onward::Push)), ..Leaving::default() });
     }),
     ("pulls", |app| {
         overview(app);
@@ -2562,6 +2563,21 @@ fn outgoing(signed: bool) -> Outgoing {
     }
 }
 
+/// A commit is written, or its files are chosen.
+fn committing(app: &mut App, choosing: bool) {
+    conversation(app, TurnState::Finished);
+    let file = |path: &str, lines| Touched { path: path.into(), lines };
+    let files = vec![
+        file("apps/desktop/src/log/a_folder_that_is_deep/with_a_long_name/writer.rs", Some((42, 7))),
+        file("assets/log.png", None),
+        file("src/log/writer.rs", Some((3, 1))),
+        file("tests/log.rs", Some((18, 0))),
+    ];
+    let without = if choosing { ["assets/log.png".to_owned()].into() } else { Default::default() };
+    let commit = Committing { files: Some(files), without, choosing, ..Committing::default() };
+    app.leaving = Some(Leaving { found: outgoing(false), commit: Some(commit), ..Leaving::default() });
+}
+
 /// A cheap model is ready to write short texts.
 fn writes() -> crucible_proto::WritingNow {
     let writer = crucible_proto::Chosen {
@@ -2585,8 +2601,6 @@ pub fn large_files() -> Vec<LargeFile> {
 /// Everything is on the server.
 fn pushed(app: &mut App) {
     conversation(app, TurnState::Finished);
-    app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
-    app.reviewing = true;
     let found = Outgoing { uncommitted: false, commits: Vec::new(), ..outgoing(false) };
     app.leaving = Some(Leaving { found, ..Leaving::default() });
     app.no_pull = app.open;

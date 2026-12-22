@@ -19,7 +19,7 @@ use tokio::task::{AbortHandle, JoinSet};
 
 use crate::attachments::Attachments;
 use crate::clones::Clones;
-use crate::engine::{self, Engine, Subscription};
+use crate::engine::{self, Engine, Part, Subscription};
 use crate::folders;
 use crate::installs::Installs;
 use crate::terminals::{Starts, Terminals, View};
@@ -156,7 +156,19 @@ async fn read(
         let result = match message.call {
             Call::Commit { thread, message: text, write } => {
                 let engine = engine.clone();
-                later(message.id, &outgoing, async move { engine.commit(thread, &text, write).await });
+                let part = Part { message: text, write, paths: None, apart: false };
+                later(message.id, &outgoing, async move { engine.commit(thread, part).await });
+                continue;
+            }
+            Call::CommitPart { thread, message: text, write, paths, apart } => {
+                let engine = engine.clone();
+                let part = Part { message: text, write, paths, apart };
+                later(message.id, &outgoing, async move { engine.commit(thread, part).await });
+                continue;
+            }
+            Call::Uncommitted { thread } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.uncommitted(thread).await }));
                 continue;
             }
             Call::Attach { name, data } => {

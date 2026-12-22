@@ -156,6 +156,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     deleting::dialog(app, &look, &mut layer);
     sure::dialog(app, &look, &mut layer);
     snooze::dialog(app, &look, &mut layer);
+    commit::dialogs(app, &look, &mut layer);
     restore::dialog(app, &look, &mut layer);
     storage::dialog(app, &look, &mut layer);
     themes::dialogs(app, &look, cx.window_size().0, &mut layer);
@@ -200,7 +201,7 @@ fn bar(app: &App) -> (f32, bool) {
 fn beside(app: &App, look: &Look, chat: El, room: f32, buttons: f32, layer: &mut Vec<El>) -> El {
     let changes = |layer: &mut Vec<El>| {
         let changes = review(app, look, REVIEW, layer).grow(1.0).shrink().min_h(0.0);
-        col().w_full().grow(1.0).min_h(0.0).child(changes).children(commit::bar(app, look))
+        col().w_full().grow(1.0).min_h(0.0).child(changes)
     };
     let beside = tabs::beside(app, look, buttons, changes, layer);
     SplitPane::horizontal(1.0 - app.workspace / room, chat, beside)

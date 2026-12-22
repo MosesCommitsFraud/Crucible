@@ -132,6 +132,7 @@ enum Action {
     HandOver,
     RemoveWorktree,
     OpenPull,
+    WritePull,
     List(Listed),
     Sync,
     Inbox,
@@ -254,6 +255,7 @@ impl App {
             (Entry::Action(Action::Move), Some(thread)) => self.ask_to_move(thread),
             (Entry::Action(Action::HandOver), Some(thread)) => self.ask_to_hand_over(thread),
             (Entry::Action(Action::RemoveWorktree), Some(thread)) => self.remove_worktree(thread),
+            (Entry::Action(Action::WritePull), _) => self.start_pull(tx),
             (Entry::Action(Action::OpenPull), _) => {
                 if let Some(pull) = self.shown_pull() {
                     drop(tx.open_url(&pull.url));
@@ -379,6 +381,9 @@ fn actions(app: &App) -> Vec<Action> {
         if app.shown_pull().is_some() {
             actions.push(Action::OpenPull);
         }
+        if app.can_open_pull() {
+            actions.push(Action::WritePull);
+        }
         actions.extend([
             Action::ToggleReview,
             Action::ToggleFiles,
@@ -456,6 +461,7 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
         Action::Group if other_grouping(app) == Grouping::Flat => (&icons::LIST_FILTER, texts.ungroup),
         Action::Group => (&icons::LIST_FILTER, texts.group_by_project),
         Action::AllAgents => (&icons::ROBOT, texts.all_agents),
+        Action::WritePull => (&icons::GIT_PULL_REQUEST, texts.write_pull),
         Action::OpenPull => (&icons::GIT_PULL_REQUEST, texts.open_pull),
         Action::CopyAnswer => (&icons::COPY, texts.copy_answer),
         Action::KeepFiles => {

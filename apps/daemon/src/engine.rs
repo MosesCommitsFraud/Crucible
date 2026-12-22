@@ -1138,22 +1138,6 @@ impl Engine {
         Ok(seen(&place).await)
     }
 
-    /// With `write`, an empty message is written from what changed.
-    pub async fn commit(&self, thread: ThreadId, message: &str, write: bool) -> Answered {
-        let written = if write && message.trim().is_empty() {
-            // The next turn does not wait for the words, only for the commit.
-            let folder = self.resting(thread).await?.0.folder;
-            Some(self.commit_message(thread, &folder).await?)
-        } else {
-            None
-        };
-        let message = written.as_deref().unwrap_or(message);
-        let (place, _held) = self.resting(thread).await?;
-        let done = crucible_git::commit_all(&place.folder, message).await;
-        done.map_err(refused)?;
-        self.outgoing(thread).await
-    }
-
     pub async fn push(&self, thread: ThreadId) -> Answered {
         let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
         let mut held = Vec::new();
@@ -4127,6 +4111,8 @@ fn tracked(it: crucible_git::Tracking) -> crucible_proto::Tracking {
     crucible_proto::Tracking { branch: it.branch, upstream: it.upstream, ahead: it.ahead, behind: it.behind }
 }
 
+mod commit;
+pub use commit::Part;
 mod handover;
 #[cfg(test)]
 mod tests;

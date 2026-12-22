@@ -7,6 +7,7 @@ mod handover;
 mod history;
 mod naming;
 mod outgoing;
+mod picking;
 mod revision;
 mod search;
 mod steps;
@@ -28,8 +29,9 @@ pub use blame::{Chunk, blame};
 pub use clone::{clone, create};
 pub use handover::{Packed, pack, unpack};
 pub use history::{Logged, history};
-pub use naming::{free_name, has_branch, rename};
+pub use naming::{drop_branch, free_name, has_branch, rename};
 pub use outgoing::{Commit, Outgoing, beyond, branch, commit_all, credits_agent, origin, outgoing, push};
+pub use picking::{Touched, commit_some, touched};
 pub use revision::{Kind, Named, file_at, files_at, names, resolve};
 pub use search::{Line, search};
 pub use steps::{Step, go_back, steps};
@@ -437,12 +439,19 @@ impl<'a> Scratch<'a> {
         Ok(self)
     }
 
-    async fn run(&self, arguments: &[&str]) -> Result<Output> {
+    /// Git, working with this copy.
+    fn git(&self) -> Command {
         let mut command = git(self.folder);
-        command.env("GIT_INDEX_FILE", &self.index).args(arguments);
+        command.env("GIT_INDEX_FILE", &self.index);
         if let Some((own, known)) = &self.objects {
             command.env("GIT_OBJECT_DIRECTORY", own).env("GIT_ALTERNATE_OBJECT_DIRECTORIES", known);
         }
+        command
+    }
+
+    async fn run(&self, arguments: &[&str]) -> Result<Output> {
+        let mut command = self.git();
+        command.args(arguments);
         finished(command).await
     }
 

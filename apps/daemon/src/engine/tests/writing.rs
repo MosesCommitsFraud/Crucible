@@ -272,6 +272,10 @@ fn answered(question: &Question, branch: &str) -> Result<Value> {
     }
 }
 
+fn all(message: &str, write: bool) -> Part {
+    Part { message: message.into(), write, paths: None, apart: false }
+}
+
 #[tokio::test]
 async fn a_new_worktree_gets_a_branch_with_a_name_that_fits() {
     let yard = Yard::new(Duration::ZERO, |it| answered(it, "Fix the Login")).await;
@@ -353,8 +357,8 @@ async fn a_commit_without_a_message_says_what_changed() {
     let last = || git(tree, &["log", "-1", "--format=%B"]).trim().to_owned();
 
     std::fs::write(tree.join("page"), "hello").unwrap();
-    assert!(engine.commit(thread.id, " ", false).await.is_err(), "nobody asked for a message");
-    engine.commit(thread.id, " ", true).await.unwrap();
+    assert!(engine.commit(thread.id, all(" ", false)).await.is_err(), "nobody asked for a message");
+    engine.commit(thread.id, all(" ", true)).await.unwrap();
     assert_eq!(last(), "Add a page\n\n- one\n- two");
     let asked = |yard: &Yard| -> Vec<String> {
         let asked = yard.place.asked().into_iter().filter(|it| it.purpose == Purpose::Commit);
@@ -365,11 +369,11 @@ async fn a_commit_without_a_message_says_what_changed() {
     assert!(first.contains("Staged files:\nA\tpage\n") && first.contains("+hello"));
 
     std::fs::write(tree.join("page"), "mine").unwrap();
-    engine.commit(thread.id, "My own words", true).await.unwrap();
+    engine.commit(thread.id, all("My own words", true)).await.unwrap();
     assert_eq!((last().as_str(), asked(&yard).len()), ("My own words", 1));
     // Without a model it is called like the thread, and nothing is said about that.
     std::fs::write(tree.join("page"), "secret").unwrap();
-    engine.commit(thread.id, "", true).await.unwrap();
+    engine.commit(thread.id, all("", true)).await.unwrap();
     assert_eq!((last().as_str(), asked(&yard).len()), ("say one", 2));
 }
 

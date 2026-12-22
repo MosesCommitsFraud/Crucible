@@ -45,6 +45,10 @@ pub fn popup(app: &App, look: &Look, layer: &mut Vec<El>) {
         })
         .on_close(App::close_completions)
         .build(&look.theme.kit, layer);
+    // It takes presses so that none goes through, which would be read out as a button without a name.
+    if let Some(surface) = layer.pop() {
+        layer.push(surface.role("group"));
+    }
 }
 
 fn item(at: usize, offer: &Offer, look: &Look) -> PopupItem {

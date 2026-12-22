@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use crucible_core::State;
 use crucible_proto::{
-    Conversation, Failure, FailureKind, ItemKind, MOST_FIELDS, OwnTool, Reason, SecretField, SecretWish,
-    ThreadId, ThreadState, is_key_name, without_quotes,
+    Conversation, Failure, FailureKind, ItemKind, LinkedItem, MOST_FIELDS, OwnTool, Reason, SecretField,
+    SecretWish, ThreadId, ThreadState, is_key_name, without_quotes,
 };
 use serde_json::json;
 
@@ -91,6 +91,11 @@ pub const ISSUE_CREATE: &str = "create_issue";
 pub const COMMENT: &str = "comment";
 pub const ISSUE_CLOSE: &str = "close_issue";
 
+pub const PULL_LINK: &str = "link_pull_request";
+pub const PULL_UNLINK: &str = "unlink_pull_request";
+pub const ISSUE_LINK: &str = "link_issue";
+pub const ISSUE_UNLINK: &str = "unlink_issue";
+
 pub const MODEL_LOAD: &str = "model_load";
 pub const MODEL_UNLOAD: &str = "model_unload";
 pub const LLAMA_START: &str = "llama_server_start";
@@ -150,6 +155,7 @@ pub fn group(tool: &str) -> &'static str {
         tool if crate::browser::TOOLS.contains(&tool) => "browser",
         tool if crate::machines::agents::ALL.contains(&tool) => "machines",
         ISSUES | ISSUE | PULLS | PULL | CHECK_LOG => "forge",
+        PULL_LINK | PULL_UNLINK | ISSUE_LINK | ISSUE_UNLINK => "forge",
         ISSUE_CREATE | COMMENT | ISSUE_CLOSE => "forge-write",
         _ => "agents",
     }
@@ -159,6 +165,15 @@ pub fn group(tool: &str) -> &'static str {
 pub const MOST_HOPS: u8 = 8;
 /// How many of the newest messages `agent_read` gives.
 const NEWEST: usize = 10;
+
+fn linking(name: &str, description: &str) -> OwnTool {
+    let schema = json!({
+        "type": "object",
+        "properties": { "number": { "type": "integer" } },
+        "required": ["number"],
+    });
+    OwnTool { name: name.into(), description: description.into(), schema }
+}
 
 /// The tools, as the agent sees them.
 pub fn tools() -> Vec<OwnTool> {
@@ -327,6 +342,18 @@ pub fn tools() -> Vec<OwnTool> {
                 "required": ["number"],
             }),
         },
+        linking(
+            PULL_LINK,
+            "Link a pull request of this thread's project to this thread, so that the user sees it beside the \
+             thread. The one of the thread's branch is there without that.",
+        ),
+        linking(PULL_UNLINK, "Remove the link to a pull request from this thread. The pull request stays as it is."),
+        linking(
+            ISSUE_LINK,
+            "Link an issue of this thread's project to this thread, so that the user sees it beside the thread. \
+             Link every issue you work on or open. The number of ENG-12 is 12.",
+        ),
+        linking(ISSUE_UNLINK, "Remove the link to an issue from this thread. The issue stays as it is."),
         OwnTool {
             name: STORAGE.into(),
             description: "Measure how much room is free where the projects are, and the build folders of this \
@@ -541,6 +568,10 @@ pub fn told(state: &State, id: ThreadId, tool: &str) -> Result<String, Failure> 
             said.extend(thread.branch.as_ref().map(|it| format!("Branch: {it}")));
             said.push(format!("Folder: {}", thread.workdir));
             said.push(format!("State: {}", name(thread.state)));
+            said.extend(thread.links.iter().map(|it| match &it.item {
+                LinkedItem::Pull(it) => format!("Linked pull request: #{} {}", it.number, it.title),
+                LinkedItem::Issue(it) => format!("Linked issue: #{} {}", it.number, it.title),
+            }));
             Ok(said.join("\n"))
         }
         SIBLINGS => {

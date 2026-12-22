@@ -19,11 +19,11 @@ use crucible_proto::{
     Account, AccountSetup, AcpSource, Answer, Attachment, Blob, COMPACT, Changes, Chores, Cleared, Command,
     CommandId, Commit, Content, Cookies, Discussing, Event, Failure, FailureKind, Files, FolderState,
     HandoverId, HtmlPage, IssueAct, IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept, LargeFile,
-    LineRemark, Listening, Logged, McpSetup, McpState, Measured, Merging, NameKind, Named, NoticeAct,
-    Outgoing, Prices, Project, ProjectAction, ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply,
-    Repos, Repository, RequestId, RequestKind, SecretReference, SecretWish, Section, Server, Skill, Span,
-    Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolClass, ToolLeave, TrackedFolder,
-    Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup, told_quotes,
+    LineRemark, LinkKey, LinkedItem, Listening, Logged, McpSetup, McpState, Measured, Merging, NameKind,
+    Named, NoticeAct, Outgoing, Prices, Project, ProjectAction, ProjectId, PullQuery, PullState, Reason,
+    ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind, SecretReference, SecretWish, Section,
+    Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolClass,
+    ToolLeave, TrackedFolder, Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup, told_quotes,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -2027,6 +2027,10 @@ impl Engine {
             | crate::own::PULLS
             | crate::own::PULL
             | crate::own::CHECK_LOG
+            | crate::own::PULL_LINK
+            | crate::own::PULL_UNLINK
+            | crate::own::ISSUE_LINK
+            | crate::own::ISSUE_UNLINK
             | crate::own::ISSUE_CREATE
             | crate::own::COMMENT
             | crate::own::ISSUE_CLOSE => self.forge_tool(thread, &name, &arguments).await,
@@ -2228,6 +2232,25 @@ impl Engine {
                 let act = IssueAct::Close { not_planned: flag("not_planned"), duplicate: false };
                 crate::issues::change(&place, number, &act).await?;
                 Ok(format!("Issue {} is closed.", place.called(number)))
+            }
+            crate::own::PULL_LINK => {
+                let number = number()?;
+                let pull = crate::forge::detail(&root, number).await?.pull.ok_or(Reason::Unknown)?;
+                let item = LinkedItem::Pull(pull);
+                self.run(CommandId::new(), Command::Link { thread, project, item }).await?;
+                Ok(format!("Pull request #{number} is linked to this thread."))
+            }
+            crate::own::ISSUE_LINK => {
+                let (number, place) = (number()?, place().await?);
+                let issue = crate::issues::detail(&place, number).await?.issue.ok_or(Reason::Unknown)?;
+                let item = LinkedItem::Issue(issue);
+                self.run(CommandId::new(), Command::Link { thread, project, item }).await?;
+                Ok(format!("Issue {} is linked to this thread.", place.called(number)))
+            }
+            crate::own::PULL_UNLINK | crate::own::ISSUE_UNLINK => {
+                let link = LinkKey { project, issue: name == crate::own::ISSUE_UNLINK, number: number()? };
+                self.run(CommandId::new(), Command::Unlink { thread, link }).await?;
+                Ok(format!("Number {} is not linked to this thread.", link.number))
             }
             _ => {
                 let number = number()?;

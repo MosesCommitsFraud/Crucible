@@ -113,6 +113,20 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Eingabefeld: `/`, `@`, `#`, `$`, Anhänge, Warteschlange, Steuern, abgelegte Entwürfe (offen: Rechner, Modelle und Projekte unter `@`)
 - [x] Auswahl von Modell, Aufwand und Rechten, Auswahl von Rechner, Branch und Worktree
 - [x] Freigaben, Fragen, Subagenten, Seitenchats, Bearbeiten und Abzweigen, Suche im Thread
+- [ ] Noch offen:
+  - an einer gesteuerten Nachricht zeigen, ob der Agent sie schon gelesen hat
+  - Ziele von Codex (`/goal`) und Abläufe aus mehreren Agenten mit ihren Phasen
+  - der vollständige Verlauf eines Subagenten, den der Anbieter selbst startet, und die Seite „Details“ zu Hintergrundarbeit
+  - Threads auf verknüpften Rechnern und die Anfragen der Agenten dazu
+  - Videos in Antworten und Anhängen
+
+Bewusst weggelassen:
+
+- „Stopp erzwingen“: Der Daemon beendet einen Agenten selbst, wenn er zehn Sekunden nach Stopp noch läuft.
+- Spracheingabe und Vorlesen, `/feedback` von Codex, die Anfrage an den Administrator bei einem Limit des Unternehmens.
+- Apps von MCP-Servern im Verlauf. Sie brauchen eine laufende Webseite, Seiten sind in Crucible Bilder.
+- „Link zum Prompt kopieren“: Der Link führt auf eine Seite des Anbieters der Vorlage.
+- Grenzen für abgelegte Entwürfe und Meldungen über Zwischenablage, Speicher und Hochladen im Browser. Crucible legt Entwürfe als Dateien ab und läuft nicht im Browser.
 
 ### 5. Code
 

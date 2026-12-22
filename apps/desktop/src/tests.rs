@@ -110,8 +110,16 @@ impl Window {
                 break;
             }
             let problem = self.rt.state.problem.as_ref();
+            let terminal = || {
+                let app = &self.rt.state;
+                app.shown_terminal().and_then(|it| app.seen.pane(it.id)).map(|it| it.text())
+            };
             // A busy machine needs long to start a shell.
-            assert!(start.elapsed() < Duration::from_secs(60), "it took too long, problem: {problem:?}");
+            assert!(
+                start.elapsed() < Duration::from_secs(60),
+                "it took too long, problem: {problem:?}, terminal: {:?}",
+                terminal()
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
         self.frame();

@@ -607,6 +607,74 @@ texts! {
     pull_summary: "Zusammenfassung", "Summary";
     pull_timeline: "Verlauf", "Timeline";
     pull_code: "Code", "Code";
+    pull_guide: "Leitfaden", "Guide";
+    guide_tour: "Review-Tour", "Review tour";
+    no_guide: "Noch kein Review-Leitfaden", "No review guide yet";
+    no_guide_detail: "Ein Leitfaden ist ein Rundgang durch die Änderung: Halte im Code in Lesereihenfolge, mit den Entscheidungen, die nur ein Maintainer treffen kann.",
+        "A guide is a tour of the change: stops through the code in reading order, with the calls only a maintainer can make.";
+    write_guide: "Leitfaden schreiben", "Write guide";
+    rewrite_guide: "Leitfaden neu schreiben", "Rewrite guide";
+    rewrite: "Neu schreiben", "Rewrite";
+    guide_is_written: "Leitfaden wird geschrieben...", "Writing guide...";
+    guide_writing: "Review-Leitfaden wird geschrieben", "Writing a review guide";
+    guide_writing_detail: "Ein Agent liest die Änderung. Bei einer großen dauert das einige Minuten. Du kannst weggehen und erfährst, wenn er fertig ist.",
+        "An agent is reading the change. A large one takes a few minutes. You can leave; you will be told when it is ready.";
+    guide_reading: "Die Änderung wird gelesen...", "Reading the change...";
+    guide_not_written: "Review-Leitfaden konnte nicht geschrieben werden", "Could not write a review guide";
+    guide_check_model: "Prüfe das Modell für Review-Leitfäden unter Einstellungen → Versionskontrolle & Issues.",
+        "Check the review guide model in Settings → Source control & issues.";
+    guide_rewriting: "Dieser Leitfaden wird neu geschrieben. Du erfährst, wenn der neue fertig ist.",
+        "Rewriting this guide. You will be told when the new one is ready.";
+    guide_not_rewritten: "Dieser Leitfaden konnte nicht neu geschrieben werden. Prüfe das Modell für Review-Leitfäden unter Einstellungen → Versionskontrolle & Issues.",
+        "Could not rewrite this guide. Check the review guide model in Settings → Source control & issues.";
+    guide_is_old: "Vor dem letzten Push geschrieben.", "Written before the latest push.";
+    guide_no_diff: "Die Änderungen konnten nicht geladen werden, daher fehlen Auszüge: {}",
+        "The diff could not be loaded, so excerpts are missing: {}";
+    guide_empty: "Diese Änderung hat keine Dateien für eine Tour.", "This change has no files to tour.";
+    guide_ready: "Review-Leitfaden bereit", "Review guide ready";
+    guide_failed: "Review-Leitfaden fehlgeschlagen", "Review guide failed";
+    open_guide: "Leitfaden öffnen", "Open guide";
+    technical_details: "Technische Details", "Technical details";
+    stops_read: "{} von {} gelesen", "{} of {} read";
+    stop_is_read: "Halt {}, gelesen", "Stop {}, read";
+    stop_of: "Halt {} von {}", "Stop {} of {}";
+    previous_stop: "Vorheriger Halt", "Previous stop";
+    next_stop: "Nächster Halt", "Next stop";
+    stop_after: "Weiter: {}", "Next: {}";
+    look_closely: "Genau hinsehen", "Look closely";
+    stop_without_code: "Kontext, kein Code", "Context, no code";
+    weighs_tradeoff: "Ein Zielkonflikt zum Abwägen", "A tradeoff to weigh";
+    weighs_contract: "Ein Vertrag zum Prüfen", "A contract to check";
+    weighs_product: "Eine Produktentscheidung", "A product call";
+    weighs_risk: "Ein Risiko zum Einschätzen", "A risk to judge";
+    weighs_accessibility: "Eine Entscheidung zur Barrierefreiheit", "An accessibility call";
+    stop_notes: "Notizen zu diesem Halt", "Notes on this stop";
+    stop_files_only: "Dateien in diesem Halt", "Files in this stop";
+    stop_files_too: "Auch in diesem Halt", "Also in this stop";
+    stop_questions: "Fragen zum Nachdenken", "Questions to consider";
+    ask_agent_this: "Agenten fragen: {}", "Ask an agent: {}";
+    ask_about_stop: "Zu diesem Halt fragen", "Ask about this stop";
+    finish_review: "Review abschließen", "Finish review";
+    path_loading: "{} wird geladen...", "Loading {}...";
+    diff_loading: "Die Änderungen werden geladen...", "Loading the diff...";
+    file_not_there: "Diese Datei ist nicht in den geladenen Änderungen.", "This file is not in the loaded diff.";
+    lines_not_there: "{} Zeilen {}-{} sind nicht in den geladenen Änderungen.", "{} lines {}-{} are not in the loaded diff.";
+    showing_lines: "{} von {} Diff-Zeilen angezeigt", "showing {} of {} diff lines";
+    showing_removed: "entfernter Code, {} von {} Diff-Zeilen angezeigt", "removed code, showing {} of {} diff lines";
+    open_code: "In Code öffnen", "Open in Code";
+    open_in_code: "{} in Code öffnen", "Open {} in Code";
+    review_guides: "Review-Leitfäden (Beta)", "Review guides (beta)";
+    review_guides_detail: "Fügt Pull Requests einen Tab mit einem Leitfaden hinzu. Ein Agent erklärt die Änderungen und weist auf Entscheidungen hin, die ein Review brauchen.",
+        "Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.";
+    guide_writer: "Modell für Review-Leitfäden", "Review guide model";
+    guide_writer_detail: "Muss ein Coding-Agent sein: Er liest den Pull Request über viele Schritte. Aus nimmt das Modell für Texte, oder Codex oder Claude, wenn dieses nur Text schreibt.",
+        "Must be a coding agent: it reads the pull request over many steps. Off uses the writer model, or Codex or Claude if that model is a text generator.";
+    guide_writer_own: "Eigenes Modell für Review-Leitfäden verwenden", "Use a separate review guide model";
+    guide_words: "Anweisungen für Review-Leitfäden", "Review guide instructions";
+    guide_words_detail: "Deine Vorlieben für Review-Leitfäden: was zuerst kommt, was Raum bekommt und was wegfällt. Format und Umfang bleiben gleich.",
+        "Your preferences for review guides: what to show first, dwell on, or skip. The guide's format and coverage stay the same.";
+    guide_words_hint: "Zeig Schnittstellen vor ihrer Umsetzung. Lass Testdateien weg, wenn sie kein Verhalten ändern. Fass jeden Halt in zwei Sätzen zusammen.",
+        "Show service interfaces before implementations. Skip test files unless they change behavior. Keep summaries to two sentences.";
     pull_tabs: "Tabs des Pull Requests", "Pull request tabs";
     check_is_failed: "Fehlgeschlagen", "Failed";
     check_is_waiting: "Wartet auf jemanden", "Action required";
@@ -3660,6 +3728,7 @@ texts! {
     lines_below: ("1 Zeile darunter zeigen", "{n} Zeilen darunter zeigen"), ("Expand 1 line down", "Expand {n} lines down");
     show_hidden_tests: ("1 ausgeblendete Testdatei anzeigen", "{n} ausgeblendete Testdateien anzeigen"), ("Show 1 hidden test file", "Show {n} hidden test files");
     tests_hidden: ("1 Testdatei ausgeblendet", "{n} Testdateien ausgeblendet"), ("1 test file hidden", "{n} test files hidden");
+    stop_note_count: ("1 Notiz", "{n} Notizen"), ("1 note", "{n} notes");
     additions: ("1 neue Zeile", "{n} neue Zeilen"), ("1 addition", "{n} additions");
     deletions: ("1 entfernte Zeile", "{n} entfernte Zeilen"), ("1 deletion", "{n} deletions");
     files_edited: ("1 Datei geändert", "{n} Dateien geändert"), ("Changed 1 file", "Changed {n} files");

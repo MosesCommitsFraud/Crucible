@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use crucible_acp::tools::text;
-use crucible_agent::question::{PATIENCE, Question, object};
+use crucible_agent::question::{Question, object};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -57,7 +57,7 @@ async fn in_session(place: &Place, news: &mut mpsc::Receiver<Value>, question: &
             }
         }
     };
-    let written = tokio::time::timeout(PATIENCE - TIDYING * 2, written).await;
+    let written = tokio::time::timeout(question.purpose.patience() - TIDYING * 2, written).await;
     let _ = tokio::time::timeout(TIDYING, ask("DELETE", path, None)).await;
     written.unwrap_or_else(|_| bail!("OpenCode takes too long to answer"))
 }

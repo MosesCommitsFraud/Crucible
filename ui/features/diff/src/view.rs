@@ -5,7 +5,7 @@ use rune::{El, Tx, col, row, spacer, text};
 use rune_kit::diff::{DiffLabel, DiffRowKind, DiffView, FileStatus};
 
 use crate::rows::{Paper, gaps, lines};
-use crate::{Found, Review, Scopes, Source, bar, comments, find, head, tree};
+use crate::{Found, Review, Scopes, Source, bar, comments, find, head, pieces, tree};
 
 /// How the view finds its state within the window's, and what it cannot do by itself.
 pub struct Access<S> {
@@ -37,6 +37,8 @@ pub struct Access<S> {
     pub scopes: Option<Scopes<S>>,
     /// Whether something can be written about lines.
     pub can_comment: bool,
+    /// Only this one of the [pieces](Review::set_pieces) is shown.
+    pub piece: Option<usize>,
 }
 
 /// Draws the start of the bar.
@@ -49,6 +51,22 @@ impl<S> Clone for Access<S> {
 }
 
 impl<S> Copy for Access<S> {}
+
+impl<S> Access<S> {
+    /// The piece that is shown, or everything. Comments always belong to everything.
+    pub(crate) fn shown<'a>(&self, state: &'a S) -> &'a Review {
+        let review = (self.read)(state);
+        self.piece.and_then(|it| review.pieces.get(it)).map_or(review, |it| &it.review)
+    }
+
+    pub(crate) fn shown_mut<'a>(&self, state: &'a mut S) -> &'a mut Review {
+        let review = (self.write)(state);
+        match self.piece.filter(|it| *it < review.pieces.len()) {
+            Some(it) => &mut review.pieces[it].review,
+            None => review,
+        }
+    }
+}
 
 /// All changes below a bar with what can be done about them.
 pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
@@ -135,32 +153,46 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
 
 /// The files with their lines, as far as they are in sight.
 fn list<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let (rows, headers) = (look.clone(), look.clone());
-    let paper = Paper::new(look, (access.read)(state));
-    let along = (access.read)(state).along.0.clone();
+    let headers = look.clone();
+    lined(state, look, access)
+        .header_height(head::HIGH)
+        .file_header(move |state: &S, file, closed| {
+            head::head(access.shown(state), file, closed, &headers, access, (access.can_discard)(state))
+        })
+        .build(state, &look.theme.kit)
+        .label(look.texts.changes)
+}
+
+/// Draws the rows with what was said about them, without the headers of the files.
+pub(crate) fn lined<S: 'static>(state: &S, look: &Look, access: Access<S>) -> DiffView<S> {
+    let (theme, texts, rows) = (&look.theme, look.texts, look.clone());
+    let paper = Paper::new(look, access.shown(state));
+    let along = access.shown(state).along.0.clone();
     DiffView::new(
-        move |state: &S| &(access.read)(state).diff,
-        move |state: &mut S| &mut (access.write)(state).diff,
+        move |state: &S| &access.shown(state).diff,
+        move |state: &mut S| &mut access.shown_mut(state).diff,
     )
     .key("changes")
     .focusable(true)
     .look(theme.diff)
     .syntax_theme(theme.syntax)
-    .header_height(head::HIGH)
     .on_scroll_offset(move |at| {
         along.set([-at.offset[0], 0.0]);
     })
     .decorate_row(move |state: &S, row, el| {
-        let review = (access.read)(state);
+        let review = access.shown(state);
         match row.kind {
             DiffRowKind::Line => {
                 let line = lines::line(review, row, &rows, &paper, access);
-                match comments::notes(review, row, &rows, &paper, access) {
-                    Some(notes) => col().w_full().child(line.key("line")).child(notes),
-                    None => line,
+                let marks = pieces::marks(state, row, &rows, access);
+                let notes = comments::notes((access.read)(state), review, row, &rows, &paper, access);
+                match (marks, notes) {
+                    (None, None) => line,
+                    (marks, notes) => col().w_full().child(line.key("line")).children(marks).children(notes),
                 }
             }
+            // What is above an excerpt may have changed as well.
+            DiffRowKind::Gap(_) if pieces::is_excerpt(state, access) => col(),
             DiffRowKind::Gap(gap) => gaps::gap(review, row.file, gap, &rows, &paper, access),
             _ => el,
         }
@@ -168,11 +200,8 @@ fn list<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
     // The buttons of the rows do this for the pointer, and this is for the keys.
     .on_comment(move |state: &mut S, lines, tx| {
         if access.can_comment {
-            (access.write)(state).comment_on(lines, tx);
+            (access.write)(state).comment_on(access.piece, lines, tx);
         }
-    })
-    .file_header(move |state: &S, file, closed| {
-        head::head((access.read)(state), file, closed, &headers, access, (access.can_discard)(state))
     })
     .labels(move |label| {
         Some(match label {
@@ -190,8 +219,6 @@ fn list<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
             _ => return None,
         })
     })
-    .build(state, &theme.kit)
-    .label(texts.changes)
 }
 
 /// Changes that are only looked at, as high as they are.

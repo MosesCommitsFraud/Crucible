@@ -227,6 +227,11 @@ pub const SCENES: &[Scene] = &[
             (it.style, it.forge_writer) = (Style::Own, super::writes().writer);
         });
     }),
+    ("harbor-commits-guides", |app| {
+        writing(app, Page::SourceControl, |it| {
+            (it.guides, it.guide_writer) = (true, super::writes().writer);
+        });
+    }),
     ("harbor-branches", |app| writing(app, Page::Storage, |_| {})),
     ("harbor-branches-kind", |app| writing(app, Page::Storage, |it| it.naming = Naming::Kind)),
     ("harbor-branches-own", |app| writing(app, Page::Storage, |it| it.naming = Naming::Own)),

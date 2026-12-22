@@ -3,6 +3,7 @@
 
 pub mod branch;
 pub mod forge;
+pub mod guide;
 mod limit;
 mod pick;
 pub mod prompts;
@@ -12,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use crucible_agent::question::{PATIENCE, Purpose, Question};
+use crucible_agent::question::{Purpose, Question};
 use crucible_agent::{Prompt, Provider};
 use crucible_client::Profile;
 use crucible_proto::{
@@ -77,16 +78,21 @@ pub struct Desk {
 impl Desk {
     /// Asks for an object with these texts.
     async fn ask(&self, purpose: Purpose, prompt: Prompt, keys: &[&str]) -> Result<Value> {
-        std::fs::create_dir_all(&self.folder).context("the folder for written texts cannot be made")?;
         let texts: serde_json::Map<String, Value> =
             keys.iter().map(|it| ((*it).to_owned(), json!({ "type": "string" }))).collect();
         let shape = json!({
             "type": "object", "properties": texts, "required": keys, "additionalProperties": false,
         });
+        self.shaped(purpose, prompt, shape).await
+    }
+
+    /// Asks for an object of this shape.
+    async fn shaped(&self, purpose: Purpose, prompt: Prompt, shape: Value) -> Result<Value> {
+        std::fs::create_dir_all(&self.folder).context("the folder for written texts cannot be made")?;
         let Chosen { model, effort, .. } = self.writer.clone();
         let question = Question { purpose, prompt, shape, folder: self.folder.clone(), model, effort };
         let answer = self.provider.question(question).context("this account cannot write texts")?;
-        tokio::time::timeout(PATIENCE, answer).await.context("the model takes too long")?
+        tokio::time::timeout(purpose.patience(), answer).await.context("the model takes too long")?
     }
 
     /// A title, if the model found one.

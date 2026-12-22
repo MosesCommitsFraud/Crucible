@@ -92,6 +92,34 @@ pub const SCENES: &[Scene] = &[
         upgrade(app, PullTab::Code);
         app.pulls.seen = Some("5eadbee1".into());
     }),
+    ("harbor-pull-guide", |app| guided(app, true)),
+    ("harbor-pull-guide-large", |app| {
+        guided(app, true);
+        app.pulls.desk.large = true;
+    }),
+    ("harbor-pull-guide-files", |app| {
+        guided(app, true);
+        app.go_to_stop(2);
+        app.guides.open.insert("docs/build.md".into());
+    }),
+    ("harbor-pull-guide-old", |app| {
+        guided(app, true);
+        app.hear(News::Guide(address(app), Box::new(GuideNow { guide: Some(told("0ld")), run: None })));
+        app.go_to_stop(1);
+    }),
+    ("harbor-pull-guide-none", |app| guided(app, false)),
+    ("harbor-pull-guide-writing", |app| {
+        guided(app, false);
+        let run = GuideRun::Running { head: COMMIT.into(), since: NOW };
+        app.hear(News::Guide(address(app), Box::new(GuideNow { guide: None, run: Some(run) })));
+    }),
+    ("harbor-pull-guide-failed", |app| {
+        guided(app, false);
+        let said = "Claude Code ended with 1: You've hit your limit. It resets at 16:00.".into();
+        let run = GuideRun::Failed { head: COMMIT.into(), at: NOW, said };
+        app.hear(News::Guide(address(app), Box::new(GuideNow { guide: None, run: Some(run) })));
+        app.guides.details = true;
+    }),
     ("harbor-pull-loading", |app| {
         listed(app);
         view(app, 17);
@@ -253,4 +281,96 @@ fn talks(detail: &mut PullDetail) {
         Reaction { kind: ReactionKind::ThumbsUp, count: 2, mine: true },
         Reaction { kind: ReactionKind::Eyes, count: 1, mine: false },
     ];
+}
+
+const BUILD: &str = "diff --git a/src/images/build.ts b/src/images/build.ts\n--- a/src/images/build.ts\n\
+    +++ b/src/images/build.ts\n@@ -8,9 +8,13 @@ import { run } from \"../run\";\n \n export interface BuildOptions {\n   tag: string;\n\
+    -  node: string;\n+  /** The major version, as in .node-version. */\n+  node: number;\n+  push?: boolean;\n }\n \n\
+     \x20export async function build(options: BuildOptions) {\n-  await run(\"docker\", [\"build\", \"-t\", options.tag, \".\"]);\n\
+    +  const base = `node:${options.node}-alpine`;\n+  const args = [\"build\", \"--build-arg\", `BASE=${base}`, \"-t\", options.tag, \".\"];\n\
+    +  await run(\"docker\", args);\n }\n\
+    diff --git a/docs/build.md b/docs/build.md\n--- a/docs/build.md\n+++ b/docs/build.md\n@@ -3,3 +3,3 @@\n \n\
+    -The images use Node 22.\n+The images use the version in `.node-version`.\n \n";
+
+fn address(app: &App) -> String {
+    app.viewed_pull().expect("it is known").url.clone()
+}
+
+fn told(head: &str) -> Guide {
+    let shown = |removed, from, to, caption: &str| Excerpt {
+        path: "src/images/build.ts".into(),
+        removed,
+        from,
+        to,
+        caption: caption.into(),
+    };
+    let note = |line, title: &str, body: &str| Note {
+        path: "src/images/build.ts".into(),
+        line,
+        title: title.into(),
+        body: body.into(),
+    };
+    let covered = |path: &str, note: &str| Covered { path: path.into(), note: note.into() };
+    let stops = vec![
+        Stop {
+            title: "One file says which Node is used".into(),
+            summary: "Until now the version stood in three places. The service, the CI images and the docs \
+                      now follow `.node-version`, so the next upgrade is one line."
+                .into(),
+            files: vec![covered(".node-version", "22 becomes 24")],
+            ..Stop::default()
+        },
+        Stop {
+            title: "The image build takes the version as a number".into(),
+            summary:
+                "`BuildOptions.node` was a string that nobody read. It is a number now and chooses the base \
+                      image, so a build without it no longer compiles."
+                    .into(),
+            attention: Some(Attention {
+                kind: Weighs::Contract,
+                note:
+                    "Every caller of `build` has to pass a number. Scripts outside of this repository break."
+                        .into(),
+            }),
+            excerpts: vec![
+                shown(false, 11, 13, "The options every caller passes"),
+                shown(false, 17, 19, "How the base image is chosen"),
+            ],
+            notes: vec![
+                note(
+                    12,
+                    "Only the major version",
+                    "The images are tagged `node:24-alpine`, never with a patch version.",
+                ),
+                note(17, "Alpine stays", "The size of the image is why."),
+            ],
+            questions: vec!["Why is the version passed in and not read from `.node-version` here?".into()],
+            ..Stop::default()
+        },
+        Stop {
+            title: "Docs follow".into(),
+            summary: "Checked that no other page names a version.".into(),
+            files: vec![covered("docs/build.md", "names the file instead of the version")],
+            ..Stop::default()
+        },
+    ];
+    Guide { head: head.into(), at: NOW - 20 * MINUTE, writer: None, stops }
+}
+
+/// The user wants guides, and there is one if `written`.
+fn guided(app: &mut App, written: bool) {
+    let mut writes = super::writes();
+    writes.writing.guides = true;
+    app.writing = Some(writes);
+    upgrade(app, PullTab::Guide);
+    let (project, number) = viewed(app);
+    let patch = format!("{PATCH}{BUILD}");
+    let head = app.viewed_pull().expect("it is known").head.clone();
+    app.pulls.seen = Some(head.clone());
+    app.pull_diff_known(project, number, None, Ok(Changes { patch, ..Changes::default() }));
+    let guide = written.then(|| told(&head));
+    app.hear(News::Guide(address(app), Box::new(GuideNow { guide, run: None })));
+    if written {
+        app.go_to_stop(1);
+    }
 }

@@ -8,6 +8,7 @@ mod kinds;
 mod order;
 mod passing;
 mod pick;
+mod pieces;
 mod rows;
 mod scope;
 mod spaces;
@@ -29,6 +30,8 @@ use find::Finding;
 pub use kinds::Kinds;
 use passing::Passing;
 use pick::{Offered, Pull};
+use pieces::Piece;
+pub use pieces::{Cut, Mark, excerpt, sign, whole_file};
 pub use scope::{Offers, PastCommit, Scopes};
 pub use tree::Aside;
 pub use view::{Access, review, still};
@@ -167,6 +170,9 @@ pub struct Review {
     /// Whose menu is open, and where.
     offered: Option<(Offered, PointerPress)>,
     passing: Option<Passing>,
+    pieces: Vec<Piece>,
+    /// Tells a piece from those before it, as their rows are kept under the same names. The whole has none.
+    serial: u64,
 }
 
 impl Review {
@@ -204,6 +210,7 @@ impl Review {
             }
         }
         self.found = Found::Changes(changes);
+        self.cut_again();
         self.annotate();
     }
 

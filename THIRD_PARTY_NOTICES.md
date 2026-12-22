@@ -134,6 +134,8 @@ How a folder of Codex shares everything but the login with another one in `crate
 
 How files with one record per line are shown as a table in `ui/features/files/src/table.rs` follows `apps/web/src/components/files/VirtualTablePreview.tsx` and `packages/shared/src/delimitedPreview.ts`, and the dialog for the actions of a project in `apps/desktop/src/actions/view.rs` follows `apps/web/src/components/ProjectScriptsControl.tsx`, both of DevBench at commit `1699841f`.
 
+The guides through pull requests come from DevBench at commit `4f372a281c7`: what a model is told and how its answer is put in order in `apps/daemon/src/writing/guide.rs` and `apps/daemon/src/writing/guide/shape.rs` (`apps/server/src/pullRequest/pullRequestReviewGuideInput.ts`, `pullRequestReviewGuideNormalize.ts` and `PullRequestReviewGuideService.ts`), and the measures, the words and the way through the stops in `apps/desktop/src/guides.rs`, `apps/desktop/src/pull_page/guide` and `ui/features/diff/src/pieces.rs` (`apps/web/src/components/pullRequest/guide` and `packages/client-runtime/src/reviewGuideTour.ts`).
+
 A pull request beside that page, in `apps/desktop/src/pull_page`, follows the files next to it (`apps/web/src/components/pullRequest`) at commit `1699841f`, which also say what an agent is told about it (`pullRequestDetail.logic.ts`) and how the part of a log is found where a check failed (`pullRequestCheckLog.logic.ts`).
 
 When changes and the pull request of a thread open beside the chat by themselves, in `apps/desktop/src/tabs/eager.rs`, follows `apps/web/src/hooks/useProactivePanels.ts` there at commit `1699841f`.

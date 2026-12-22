@@ -71,6 +71,12 @@ pub struct Writing {
     pub naming_words: String,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub projects: BTreeMap<ProjectId, OwnNaming>,
+    /// An agent may write guides through pull requests.
+    pub guides: bool,
+    /// Another one for those.
+    pub guide_writer: Option<Chosen>,
+    /// What the user wants of them.
+    pub guide_words: String,
 }
 
 impl Default for Writing {
@@ -86,6 +92,9 @@ impl Default for Writing {
             prefix: "crucible".into(),
             naming_words: String::new(),
             projects: BTreeMap::new(),
+            guides: false,
+            guide_writer: None,
+            guide_words: String::new(),
         }
     }
 }
@@ -116,6 +125,9 @@ pub struct WritingNow {
     /// The services that can write beside the accounts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub generators: Vec<Generator>,
+    /// The same for guides.
+    #[serde(default)]
+    pub guide_writer: Option<Chosen>,
 }
 
 #[cfg(test)]

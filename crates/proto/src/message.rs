@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::Time;
 use crate::blob::Blob;
 use crate::generators::Generator;
+use crate::guides::GuideNow;
 use crate::hosts::HostSeen;
 use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::issues::IssueQuery;
@@ -576,6 +577,16 @@ pub enum Call {
     /// Writes the title of a thread anew. Answered with [`Reply::Done`] once it is there.
     WriteTitle {
         thread: ThreadId,
+    },
+    /// The guide through the changes of the pull request at this address. Answered with [`Reply::Guide`].
+    Guide {
+        url: String,
+    },
+    /// Has an agent write one for a pull request of the project, which takes minutes. Answered with
+    /// [`Reply::Guide`] once it began.
+    WriteGuide {
+        project: ProjectId,
+        number: u64,
     },
     /// The MCP servers set up in Crucible. Answered with [`Reply::McpSetups`], as all calls about them.
     McpSetups,
@@ -1272,6 +1283,7 @@ pub enum Reply {
         classes: Vec<ClassModel>,
     },
     Writing(Box<WritingNow>),
+    Guide(Box<GuideNow>),
     McpSetups {
         servers: Vec<McpSetup>,
     },
@@ -1624,6 +1636,8 @@ mod tests {
             Call::RemoveGenerator { generator: "openai".into() },
             Call::TryGenerator { generator: "openai".into(), model: "small".into() },
             Call::WriteTitle { thread: ThreadId::new() },
+            Call::Guide { url: "https://github.com/a/b/pull/7".into() },
+            Call::WriteGuide { project: ProjectId::new(), number: 7 },
             Call::McpSetups,
             Call::McpFound,
             Call::Team { thread: ThreadId::new(), team: Some(Team::Balanced), template: None },

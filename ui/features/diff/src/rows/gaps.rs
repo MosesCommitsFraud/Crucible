@@ -58,7 +58,7 @@ pub(crate) fn gap<S: 'static>(
             .child(icon(glyph, 16.0).key("sign").color(shades.gap_text).group_color(shades.gap_text_on))
             .on_press(move |state: &mut S, tx: &mut Tx| {
                 let how = if tx.mods().shift { Expand::All } else { how };
-                (access.write)(state).diff.expand(file, gap, how);
+                access.shown_mut(state).diff.expand(file, gap, how);
             })
     });
     let ways = opens.then(|| col().key("ways").w(wide).h_full().gap(1.0).children(ways.collect::<Vec<_>>()));
@@ -67,7 +67,7 @@ pub(crate) fn gap<S: 'static>(
     let said = if opens {
         said.cursor(Cursor::Pointer).role("button").label(words).on_press(
             move |state: &mut S, tx: &mut Tx| {
-                let diff = &mut (access.write)(state).diff;
+                let diff = &mut access.shown_mut(state).diff;
                 if tx.mods().shift {
                     diff.expand(file, gap, Expand::All);
                 } else {

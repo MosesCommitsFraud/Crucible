@@ -1,6 +1,6 @@
 //! With which model, and in whose words, titles, branches, commits and pull requests are written.
 
-use crucible_kit::{Look, ground};
+use crucible_kit::{Look, Texts, ground};
 use crucible_proto::{Naming, Style, Writing};
 use crucible_theme::{font, size};
 use rune::{El, Tx, col, row};
@@ -65,34 +65,83 @@ pub fn commits(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     );
     let rows = vec![
         col().key("style").w_full().child(style).children(words),
-        fold(app, look, vec![templates, forge_writer(app, look, layer)], |it| &mut it.commits),
+        fold(app, look, vec![templates, separate(app, FORGE, look, layer)], |it| &mut it.commits),
+        guides(app, look),
     ];
+    let own = now.guides.then(|| {
+        let words = Field {
+            say: Say::Guides,
+            key: "guide-words",
+            name: texts.guide_words,
+            detail: texts.guide_words_detail,
+            hint: texts.guide_words_hint,
+        };
+        [separate(app, GUIDES, look, layer), words.row(app, look)]
+    });
+    let rows = rows.into_iter().chain(own.into_iter().flatten()).collect();
     Some(group(look, "commits", Some(texts.commits_and_pulls), rows))
 }
 
-/// The model for all that goes to the forge, if it is not the one for titles.
-fn forge_writer(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let texts = look.texts;
-    let on = app.default_model(Wish::ForgeWriter).is_some();
-    let usual = app.writer(Wish::Writer).cloned();
-    let model = on.then(|| starts::fields(app, Wish::ForgeWriter, texts.forge_writer, look, layer).gap(8.0));
+/// Whether an agent may write guides through pull requests.
+fn guides(app: &App, look: &Look) -> El {
+    let (texts, on) = (look.texts, app.guides_on());
+    setting(
+        look,
+        "guides",
+        texts.review_guides,
+        Some(texts.review_guides_detail),
+        &[texts.off, texts.on],
+        (Some(on.into()), Some(0)),
+        |app, at, _| app.set_writing(|it| it.guides = at == 1),
+    )
+}
+
+/// A model for some of the texts, if it is not the one for the others.
+#[derive(Clone, Copy)]
+struct Separate {
+    wish: Wish,
+    /// Who writes them otherwise.
+    usual: Wish,
+    key: &'static str,
+    said: fn(&Texts) -> [&'static str; 3],
+}
+
+/// All that goes to the forge.
+const FORGE: Separate = Separate {
+    wish: Wish::ForgeWriter,
+    usual: Wish::Writer,
+    key: "forge-writer",
+    said: |it| [it.forge_writer, it.forge_writer_detail, it.forge_writer_own],
+};
+
+const GUIDES: Separate = Separate {
+    wish: Wish::GuideWriter,
+    usual: Wish::GuideWriter,
+    key: "guide-writer",
+    said: |it| [it.guide_writer, it.guide_writer_detail, it.guide_writer_own],
+};
+
+fn separate(app: &App, it: Separate, look: &Look, layer: &mut Vec<El>) -> El {
+    let Separate { wish, usual, key, said } = it;
+    let [name, detail, own] = said(look.texts);
+    let on = app.default_model(wish).is_some();
+    let usual = app.writer(usual).cloned();
+    let model = on.then(|| starts::fields(app, wish, name, look, layer).gap(8.0));
     let switch = Switch::new(on)
         .key("own")
-        .label(texts.forge_writer_own)
+        .label(own)
         .hide_label()
         .control_size(ControlSize::Regular)
         .disabled(!on && usual.is_none())
         .on_toggle(move |app: &mut App| {
             let own = usual.clone().filter(|_| !on);
-            app.choose_default(Wish::ForgeWriter, own);
+            app.choose_default(wish, own);
         })
         .build(&look.theme.kit)
         .min_h(size::TARGET)
         .center_y();
     let fields = row().key("all").gap(8.0).center_y().flex_wrap().justify_end();
-    line_with(look, texts.forge_writer, Some(texts.forge_writer_detail), None)
-        .key("forge-writer")
-        .child(fields.children(model).child(switch))
+    line_with(look, name, Some(detail), None).key(key).child(fields.children(model).child(switch))
 }
 
 /// How the branch of a new worktree is named.

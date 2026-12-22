@@ -2316,6 +2316,9 @@ pub struct Capabilities {
     /// Can be asked for a short text apart from any thread, such as a title.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub writes: bool,
+    /// Can look into a folder for that and is sure to change nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub studies: bool,
 }
 
 /// The files of a thread from before one of its turns.

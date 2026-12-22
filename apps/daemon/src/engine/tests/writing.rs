@@ -21,7 +21,7 @@ struct Author {
 impl Provider for Author {
     fn account(&self) -> Account {
         let mut account = Scripted.account();
-        account.capabilities.writes = true;
+        (account.capabilities.writes, account.capabilities.studies) = (true, true);
         account.models = vec![Model::new("mini", "Mini")];
         account
     }
@@ -41,15 +41,15 @@ impl Provider for Author {
 }
 
 /// A daemon with one thread.
-struct Place {
-    dir: tempfile::TempDir,
+pub(super) struct Place {
+    pub dir: tempfile::TempDir,
     author: Arc<Author>,
-    engine: Engine,
+    pub engine: Engine,
     thread: ThreadId,
 }
 
 impl Place {
-    async fn new(
+    pub async fn new(
         slow: Duration,
         script: impl Fn(&Question) -> Result<Value> + Send + Sync + 'static,
     ) -> Self {
@@ -84,7 +84,7 @@ impl Place {
         overview.threads.into_iter().find(|it| it.id == self.thread).unwrap().title
     }
 
-    fn asked(&self) -> Vec<Question> {
+    pub fn asked(&self) -> Vec<Question> {
         self.author.asked.lock().unwrap().clone()
     }
 }

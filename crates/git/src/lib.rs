@@ -15,6 +15,7 @@ mod remotes;
 mod revision;
 mod search;
 mod steps;
+mod study;
 mod summary;
 mod sync;
 mod template;
@@ -41,10 +42,11 @@ pub use outgoing::{
     Commit, Outgoing, beyond, branch, commit_all, fit_to_push, origin, outgoing, push, push_first,
 };
 pub use picking::{Touched, commit_some, touched};
-pub use remotes::add_remote;
+pub use remotes::{add_remote, remotes};
 pub use revision::{Kind, Named, file_at, files_at, names, resolve};
 pub use search::{Line, search};
 pub use steps::{Step, go_back, steps};
+pub use study::{Differing, Part, Study, Wanted};
 pub use summary::{Summary, branch_summary, recent_titles, uncommitted_summary};
 pub use sync::{Tracking, bring, catch_up, fetch, forward, server_tip, sync, take_branch, tracking};
 pub use template::pull_template;

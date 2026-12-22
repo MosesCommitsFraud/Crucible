@@ -14,7 +14,7 @@ use crucible_proto::Prices;
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Compared, Content, Conversation, Cookies,
-    Discussing, Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found, Issue, IssueAct,
+    Discussing, Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found, GuideNow, Issue, IssueAct,
     IssueDetail, IssuePlace, IssueQuery, IssueSource, IssueTemplate, Kept, KnownProject, LineRemark,
     Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId,
     Publish, Published, Pull, PullAct, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich, Reason,
@@ -124,7 +124,11 @@ pub enum News {
     Templates(Result<Vec<crucible_proto::TeamTemplate>, Failure>),
     ToolGroups(Vec<String>),
     /// How short texts are written, and by which model.
-    Writing(WritingNow),
+    Writing(Box<WritingNow>),
+    /// What there is for the pull request at this address.
+    Guide(String, Box<GuideNow>),
+    /// Whether writing one began.
+    GuideBegun(ProjectId, u64, Result<Box<GuideNow>, Failure>),
     AccountTasks(std::collections::BTreeMap<String, u32>),
     ModelClasses(Vec<crucible_proto::ClassModel>),
     Installs(Vec<crucible_proto::Install>),
@@ -375,6 +379,8 @@ enum Wish {
     Pull(ThreadId),
     Pulls(ProjectId, PullsAsked),
     PullDetail(ProjectId, u64),
+    Guide(ProjectId, String),
+    WriteGuide(ProjectId, u64),
     CheckLog(ProjectId, String),
     PullDiff(ProjectId, u64, Option<String>),
     PullKinds(ProjectId, u64),
@@ -525,6 +531,8 @@ impl Wish {
             | Self::SaveSetup(it, _)
             | Self::Pulls(it, _)
             | Self::PullDetail(it, _)
+            | Self::WriteGuide(it, _)
+            | Self::Guide(it, _)
             | Self::CheckLog(it, _)
             | Self::PullDiff(it, ..)
             | Self::PullKinds(it, _)
@@ -1061,6 +1069,16 @@ impl Link {
 
     pub fn pull_detail(&self, project: ProjectId, number: u64) {
         self.wish(Wish::PullDetail(project, number));
+    }
+
+    /// Answered with [`News::Guide`], unless it fails.
+    pub fn guide(&self, project: ProjectId, url: String) {
+        self.wish(Wish::Guide(project, url));
+    }
+
+    /// Answered with [`News::GuideBegun`].
+    pub fn write_guide(&self, project: ProjectId, number: u64) {
+        self.wish(Wish::WriteGuide(project, number));
     }
 
     /// Answered with [`News::Reviewed`].
@@ -1645,6 +1663,26 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::PullDetail(project, number, found));
+                    });
+                }
+                Some(Wish::Guide(_, url)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        // An older daemon knows of none.
+                        if let Ok(Reply::Guide(now)) = client.call(Call::Guide { url: url.clone() }).await {
+                            report(News::Guide(url, now));
+                        }
+                    });
+                }
+                Some(Wish::WriteGuide(project, number)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let begun = match client.call(Call::WriteGuide { project, number }).await {
+                            Ok(Reply::Guide(now)) => Ok(now),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::GuideBegun(project, number, begun));
                     });
                 }
                 Some(Wish::ReviewPull(project, number, head, verdict, body, remarks)) => {
@@ -2466,7 +2504,7 @@ async fn serve(
                 Some(Wish::Writing(set)) => {
                     let call = set.map_or(Call::Writing, |writing| Call::SetWriting { writing });
                     ask(&client, call, &report, |reply| match reply {
-                        Reply::Writing(now) => Some(News::Writing(*now)),
+                        Reply::Writing(now) => Some(News::Writing(now)),
                         _ => None,
                     });
                 }

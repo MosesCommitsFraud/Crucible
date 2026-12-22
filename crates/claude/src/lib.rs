@@ -171,8 +171,10 @@ impl Provider for Claude {
     }
 
     fn question(&self, question: Question) -> Option<Answering> {
-        let (program, environment) = (self.program.path()?, self.environment());
-        Some(Box::pin(async move { question::answer(&program, &environment, &question).await }))
+        let (program, environment, folder) = (self.program.path()?, self.environment(), self.folder());
+        Some(Box::pin(
+            async move { question::answer(&program, &environment, folder.as_deref(), &question).await },
+        ))
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
@@ -221,6 +223,7 @@ fn undetected(installed: bool) -> Account {
             modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full],
             efforts: models::EFFORTS.map(str::to_owned).to_vec(),
             writes: true,
+            studies: true,
         },
         // Aliases every version knows, until a session has reported the real list.
         models: vec![

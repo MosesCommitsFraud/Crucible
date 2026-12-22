@@ -51,8 +51,9 @@ impl Review {
         self.diff.selection().filter(holds).unwrap_or(LineRange::line(file, at))
     }
 
-    pub(crate) fn comment_at(&mut self, file: usize, at: LineRef, tx: &mut Tx) {
-        self.comment_on(self.lines_at(file, at), tx);
+    pub(crate) fn comment_at(&mut self, piece: Option<usize>, file: usize, at: LineRef, tx: &mut Tx) {
+        let shown = piece.and_then(|it| self.pieces.get(it)).map_or(&*self, |it| &it.review);
+        self.comment_on(piece, shown.lines_at(file, at), tx);
     }
 
     pub(crate) fn pull_number(

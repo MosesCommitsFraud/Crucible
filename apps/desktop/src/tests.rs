@@ -24,6 +24,7 @@ mod floating;
 mod forges;
 mod frame;
 mod generators;
+mod guides;
 mod hosts;
 mod html;
 mod issues;

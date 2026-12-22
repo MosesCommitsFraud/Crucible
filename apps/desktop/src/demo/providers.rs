@@ -23,7 +23,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("generators-none", |app| {
         two(app);
-        app.hear(News::Writing(writes()));
+        app.hear(News::Writing(Box::new(writes())));
     }),
     ("generators", generators),
     ("generator-new", |app| {
@@ -260,7 +260,7 @@ fn generators(app: &mut App) {
     let local = of("ollama", GeneratorKind::OpenAi, "Studio", "http://studio.local:11434/v1", &local);
     let claude = of("anthropic", GeneratorKind::Anthropic, "", "https://api.anthropic.com/v1", &[]);
     let generators = vec![router, local, Generator { off: true, ..claude }];
-    app.hear(News::Writing(crucible_proto::WritingNow { generators, ..writes() }));
+    app.hear(News::Writing(Box::new(crucible_proto::WritingNow { generators, ..writes() })));
 }
 
 /// One of each: outdated, signed out, off, in trouble, and one that is not there.

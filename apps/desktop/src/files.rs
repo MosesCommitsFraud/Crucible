@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crucible_files::{Access, Change, Programs, Quote, browser};
+use crucible_files::{Access, Change, Programs, browser};
 use crucible_kit::{Link, Look, Place, Texts, split_path};
 use crucible_proto::{Attachment, Content, Failure, Files, Found, Reason, ThreadId};
 use rune::{El, FileDialogOptions, Tx};
@@ -61,10 +61,6 @@ const FILES: Access<App> = Access {
     preview: previews::preview,
     browse: Some(previews::page::browse),
     enlarge_diagram: |app, source| app.enlarged_diagram = Some(source),
-    quote: |app, Quote { path, lines: (first, last), text }, tx| {
-        let lines = if first == last { first.to_string() } else { format!("{first}-{last}") };
-        app.quote(&format!("`{path}:{lines}`\n"), &text, tx);
-    },
     said,
     writable: true,
 };
@@ -387,13 +383,13 @@ impl App {
         project.or_else(folder).unwrap_or_default()
     }
 
-    /// Writes the open file somewhere else too.
-    fn keep_copy(&mut self, tx: &mut Tx) {
-        let Some(path) = self.files.opened() else { return };
+    /// Writes a file somewhere else too.
+    fn keep_copy(&mut self, path: &str, tx: &mut Tx) {
         let name = split_path(path).1.to_owned();
         let from = self.full_path(path).filter(|_| self.elsewhere().is_none());
         // What is typed here counts, and what is no text is taken as it is.
-        let text = self.files.opened_text().map(str::to_owned);
+        let open = self.files.opened() == Some(path);
+        let text = self.files.opened_text().filter(|_| open).map(str::to_owned);
         let options = FileDialogOptions { file_name: Some(name), ..FileDialogOptions::default() };
         tx.save_file(options, move |app: &mut App, chosen, _| {
             let done = match (chosen, text, from) {

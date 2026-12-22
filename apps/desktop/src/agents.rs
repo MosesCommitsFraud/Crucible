@@ -30,7 +30,6 @@ const SIGN_IN: Access<App> = Access {
     read: |app| app.agents.signing.as_ref()?.pane.as_ref().map(|it| &it.1),
     write: |app| app.agents.signing.as_mut()?.pane.as_mut().map(|it| &mut it.1),
     // There is no message it could go into.
-    quote: |_, _, _| {},
     ..TERMINAL
 };
 

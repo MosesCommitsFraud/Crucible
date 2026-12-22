@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use crucible_kit::{Look, split_path};
-use crucible_proto::{NamedThread, Quote, Skill, quotes_in, threads_in};
+use crucible_proto::{FileQuote, NamedThread, Quote, Skill, file_quotes_in, quotes_in, threads_in};
 use crucible_theme::{file_icon, icons};
 use rune::{Color, PillStyle, Pixels, TextEdit};
 
@@ -39,6 +39,11 @@ pub fn quote(written: &str) -> Option<Quote> {
     quotes_in(written).pop().map(|it| it.1)
 }
 
+/// The lines of a file that it stands for.
+pub fn file_quote(written: &str) -> Option<FileQuote> {
+    file_quotes_in(written).pop().map(|it| it.1)
+}
+
 /// The thread that it names.
 pub fn thread(written: &str) -> Option<NamedThread> {
     threads_in(written).pop().map(|it| it.1)
@@ -56,6 +61,14 @@ fn label(written: &str) -> String {
     if let Some(quote) = quote(written) {
         return cut(&quote.line());
     }
+    if let Some(FileQuote { path, lines: (first, last), .. }) = file_quote(written) {
+        let name = split_path(&path).1;
+        return if first == last {
+            format!("{name} L{first}")
+        } else {
+            format!("{name} L{first}\u{2013}L{last}")
+        };
+    }
     match path(written) {
         Some(path) => split_path(path.trim_end_matches('/')).1.into(),
         None => written.trim_start_matches('$').into(),
@@ -70,7 +83,9 @@ pub fn put(edit: &mut TextEdit, range: Range<usize>, written: &str) {
 /// Where files, skills, threads and answers are named in a text. The word has to be over, or it may still become another.
 fn named(text: &str, skills: &[Skill]) -> Vec<Range<usize>> {
     let quotes = quotes_in(text).into_iter().map(|it| it.0);
-    let links: Vec<_> = quotes.chain(threads_in(text).into_iter().map(|it| it.0)).collect();
+    let threads = threads_in(text).into_iter().map(|it| it.0);
+    let files = file_quotes_in(text).into_iter().map(|it| it.0);
+    let links: Vec<_> = quotes.chain(threads).chain(files).collect();
     let mut found = links.clone();
     for line in lines(text).iter().filter(|it| !matches!(it.kind, Kind::Code | Kind::Fence { .. })) {
         let mut at = line.start;

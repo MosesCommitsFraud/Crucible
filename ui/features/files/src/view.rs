@@ -6,7 +6,7 @@ use crucible_kit::{Look, explorer, left_for_files};
 use crucible_theme::font;
 use rune::{El, Image, PointerPress, Tx, col, row, text};
 
-use crate::{Browser, Change, Quote, bar, browse, crumbs, manage, page};
+use crate::{Browser, Change, bar, browse, crumbs, manage, page};
 
 /// The field that looks for a file.
 pub(crate) const NAMES: &str = "find-a-file";
@@ -37,7 +37,7 @@ pub struct Access<S> {
     /// Reads the tree and the open file again. `None` where they stay as they are.
     pub refresh: Option<fn(&mut S)>,
     /// Asks where to keep a copy of the open file.
-    pub keep_copy: Option<fn(&mut S, &mut Tx)>,
+    pub keep_copy: Option<fn(&mut S, &str, &mut Tx)>,
     /// Opens a file with the program at this place, or with the usual one.
     pub open_with: fn(&mut S, &str, Option<usize>, &mut Tx),
     /// Shows a file in its folder.
@@ -65,8 +65,6 @@ pub struct Access<S> {
     pub browse: Option<fn(&mut S, &str, &mut Tx)>,
     /// Shows a diagram in the whole window.
     pub enlarge_diagram: fn(&mut S, String),
-    /// Puts a part of the file into the message that is being written.
-    pub quote: fn(&mut S, Quote, &mut Tx),
     /// Says in the language of the app why a file cannot be read.
     pub said: fn(&crucible_proto::Failure, &'static crucible_kit::Texts) -> String,
     /// Whether the files may be changed. Without, they can only be read, and only their names are searched.

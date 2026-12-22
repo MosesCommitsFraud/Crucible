@@ -182,6 +182,13 @@ fn about<S: 'static>(
                 .on_submenu(move |state: &mut S, open| write(state).managing.programs = open),
         );
     }
+    if !browser.tree.is_branch(path) && access.keep_copy.is_some() {
+        all.push(item(texts.download_file, "download", |state, path, access, tx| {
+            if let Some(keep) = access.keep_copy {
+                keep(state, path, tx);
+            }
+        }));
+    }
     all.push(item(texts.copy_path, "copy-path", |state, path, access, tx| {
         tx.copy((access.full_path)(state, path));
     }));

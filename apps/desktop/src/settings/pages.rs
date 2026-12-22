@@ -6,7 +6,7 @@ use rune::{El, Icon, TextEdit};
 
 use super::{browser, chat, diffs, general, looks, projects, repos, threads, trees};
 use crate::app::App;
-use crate::{about, access, agents, environments, local, machine, shortcuts, usage};
+use crate::{about, access, agents, environments, local, shortcuts, usage};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Page {

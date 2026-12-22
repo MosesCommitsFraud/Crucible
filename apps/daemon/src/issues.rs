@@ -124,8 +124,13 @@ fn link(said: &Value) -> Option<IssueLink> {
 
 /// The templates in the project's folder. Forms in YAML need fields of their own and are left out.
 pub fn templates(root: &Path) -> Vec<IssueTemplate> {
-    // GitHub's place, and GitLab's.
-    let folders = [root.join(".github").join("ISSUE_TEMPLATE"), root.join(".gitlab").join("issue_templates")];
+    let places = [
+        (".github", "ISSUE_TEMPLATE"),
+        (".gitlab", "issue_templates"),
+        (".forgejo", "ISSUE_TEMPLATE"),
+        (".gitea", "ISSUE_TEMPLATE"),
+    ];
+    let folders = places.map(|it| root.join(it.0).join(it.1));
     let mut found = Vec::new();
     for entry in folders.iter().filter_map(|it| std::fs::read_dir(it).ok()).flatten().flatten() {
         let path = entry.path();

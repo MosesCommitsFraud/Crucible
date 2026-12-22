@@ -1,13 +1,15 @@
-//! Pull requests, issues, pipelines and releases on servers other than GitHub, each through its own program.
+//! Pull requests, issues, pipelines and releases on servers other than GitHub, each with the sign-in of its own program.
 //!
 //! What a server calls a merge request is a pull request here, as everywhere in Crucible.
 
+mod forgejo;
 mod gitlab;
 mod known;
 mod patch;
 mod read;
 mod remote;
 mod run;
+mod web;
 
 use std::path::Path;
 
@@ -17,12 +19,15 @@ use crucible_proto::{
     Verdict,
 };
 
+pub use forgejo::{Forgejo, SignIn, Who};
 pub use gitlab::GitLab;
-pub use remote::Remote;
+pub use remote::{Remote, Way};
 
 /// The server a project is on.
 pub enum Forge {
     GitLab(GitLab),
+    /// And Gitea.
+    Forgejo(Forgejo),
 }
 
 /// Passes a call on to the server in question.
@@ -30,6 +35,7 @@ macro_rules! pass {
     ($self:ident.$($call:tt)+) => {
         match $self {
             Self::GitLab(it) => it.$($call)+.await,
+            Self::Forgejo(it) => it.$($call)+.await,
         }
     };
 }
@@ -41,6 +47,9 @@ impl Forge {
         let remote = Remote::read(&address)?;
         match known::kind(&remote).await? {
             known::Kind::GitLab => Some(Self::GitLab(GitLab::new(folder, &remote))),
+            known::Kind::Forgejo => {
+                Some(Self::Forgejo(Forgejo::new(folder, &remote, forgejo::sign_in(&remote).await)))
+            }
         }
     }
 

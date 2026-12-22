@@ -1,0 +1,163 @@
+//! Asks a server that has no program of its own to ask it, with `curl`, which every system has.
+
+use std::path::Path;
+
+use tokio::process::Command;
+
+use crate::run::{Said, Trouble, run};
+
+pub struct Asked<'a> {
+    pub method: &'a str,
+    pub url: &'a str,
+    /// Such as `Authorization: token …`.
+    pub headers: &'a [String],
+    pub body: Option<&'a str>,
+}
+
+pub struct Answer {
+    pub status: u16,
+    pub text: String,
+}
+
+/// A renamed project leads to its new place. More than this is a circle.
+const HOPS: usize = 3;
+
+/// Follows only what stays on the same server, since the sign-in goes along.
+pub async fn send(asked: Asked<'_>) -> Result<Answer, Trouble> {
+    let mut url = asked.url.to_owned();
+    let mut hops = 0;
+    loop {
+        let (answer, next) = once(&asked, &url).await?;
+        if next.is_empty() || origin(&next) != origin(&url) || hops == HOPS {
+            return Ok(answer);
+        }
+        (url, hops) = (next, hops + 1);
+    }
+}
+
+async fn once(asked: &Asked<'_>, url: &str) -> Result<(Answer, String), Trouble> {
+    let mut command = Command::new("curl");
+    // What is asked comes in on the side, since every program can read the arguments.
+    command.args(["--disable", "--config", "-"]);
+    let said = run(command, Path::new("."), &config(asked, url)).await?;
+    read(said)
+}
+
+fn config(asked: &Asked, url: &str) -> String {
+    let mut config = String::from("silent\nshow-error\nproto = \"=http,https\"\nmax-time = 20\n");
+    let mut set = |name: &str, value: &str| config.push_str(&format!("{name} = \"{}\"\n", quoted(value)));
+    set("url", url);
+    set("request", asked.method);
+    // After the answer, on a line of its own.
+    set("write-out", "\n%{http_code} %{redirect_url}");
+    for header in asked.headers {
+        set("header", header);
+    }
+    if let Some(body) = asked.body {
+        set("header", "Content-Type: application/json");
+        set("data-raw", body);
+    }
+    config
+}
+
+fn quoted(said: &str) -> String {
+    let said = said.replace('\\', "\\\\").replace('"', "\\\"");
+    said.replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
+}
+
+fn read(said: Said) -> Result<(Answer, String), Trouble> {
+    let failed = || Trouble::Failed(said.error.trim().to_owned());
+    if !said.fine {
+        return Err(failed());
+    }
+    let (text, end) = said.out.rsplit_once('\n').ok_or_else(failed)?;
+    let (status, next) = end.split_once(' ').unwrap_or((end, ""));
+    let status = status.parse().map_err(|_| failed())?;
+    Ok((Answer { status, text: text.to_owned() }, next.to_owned()))
+}
+
+/// The server with its scheme, `https://host`.
+pub fn origin(url: &str) -> Option<&str> {
+    let start = url.find("://")? + 3;
+    let end = url[start..].find(['/', '?', '#']).map_or(url.len(), |it| start + it);
+    Some(&url[..end])
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    /// Answers each request with the next of `answers`, and gives what was asked.
+    async fn server(answers: Vec<String>) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            let mut asked = Vec::new();
+            for answer in answers {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut said = Vec::new();
+                loop {
+                    let mut part = [0; 4096];
+                    let length = stream.read(&mut part).await.unwrap();
+                    said.extend_from_slice(&part[..length]);
+                    let text = String::from_utf8_lossy(&said).into_owned();
+                    let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
+                    let head = head.to_lowercase();
+                    let length = head.lines().find_map(|it| it.strip_prefix("content-length: "));
+                    if body.len() >= length.map_or(0, |it| it.parse().unwrap()) {
+                        break;
+                    }
+                }
+                stream.write_all(answer.as_bytes()).await.unwrap();
+                asked.push(String::from_utf8(said).unwrap());
+            }
+            asked
+        });
+        (base, task)
+    }
+
+    fn answer(status: &str, more: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\n{more}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    #[tokio::test]
+    async fn it_sends_a_body_as_it_is_and_follows_a_rename() {
+        let moved = answer("307 Temporary Redirect", "Location: /new\r\n", "");
+        let (base, task) = server(vec![moved, answer("201 Created", "", "{\"a\":\n1}")]).await;
+        let headers = ["Authorization: token abc".to_owned()];
+        let body = r#"{"body":"@file \"quoted\" back\\slash\nnext ü"}"#;
+        let url = format!("{base}/old");
+        let asked = Asked { method: "POST", url: &url, headers: &headers, body: Some(body) };
+        let Ok(answer) = send(asked).await else { panic!("no answer") };
+        assert_eq!((answer.status, answer.text.as_str()), (201, "{\"a\":\n1}"));
+        let asked = task.await.unwrap();
+        assert!(asked[0].starts_with("POST /old ") && asked[1].starts_with("POST /new "));
+        for it in &asked {
+            assert!(it.contains("Authorization: token abc\r\n") && it.ends_with(body), "{it}");
+        }
+    }
+
+    #[tokio::test]
+    async fn it_does_not_follow_to_another_server() {
+        let away = answer("302 Found", "Location: http://127.0.0.1:1/x\r\n", "gone");
+        let (base, _task) = server(vec![away]).await;
+        let Ok(answer) = send(Asked { method: "GET", url: &base, headers: &[], body: None }).await else {
+            panic!("no answer")
+        };
+        assert_eq!((answer.status, answer.text.as_str()), (302, "gone"));
+    }
+
+    #[test]
+    fn a_server_is_told_by_its_scheme_and_its_name() {
+        assert_eq!(origin("https://a.b:8/c?d"), Some("https://a.b:8"));
+        assert_eq!(origin("https://a.b"), Some("https://a.b"));
+        assert_ne!(origin("https://a.b.evil/c"), origin("https://a.b/c"));
+        assert_eq!(origin("/c"), None);
+    }
+}

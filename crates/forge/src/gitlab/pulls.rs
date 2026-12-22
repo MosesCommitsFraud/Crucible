@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{ALL, GitLab, MOST};
 use crate::patch::{self, File};
-use crate::read::{each, instant, list, log, long, part, query, text};
+use crate::read::{each, finished, instant, list, log, long, part, query, spoken, text};
 
 /// What a list shows of each. Old versions know neither the counts of a pipeline nor the lines of all at once, so
 /// those are asked for apart.
@@ -162,7 +162,7 @@ impl GitLab {
     pub async fn ready(&self, number: u64) -> Result<(), Failure> {
         let said = self.ask(&self.one(number, "")).await?;
         let title = said["title"].as_str().unwrap_or_default();
-        let title = json!({ "title": finished(title) });
+        let title = json!({ "title": finished(title, &DRAFT) });
         self.send("PUT", &self.one(number, ""), &title).await.map(drop)
     }
 
@@ -302,6 +302,8 @@ impl GitLab {
         Ok(log(&said.lines().filter_map(traced).collect::<Vec<_>>().join("\n")))
     }
 }
+
+const DRAFT: [&str; 5] = ["Draft:", "[Draft]", "(Draft)", "WIP:", "[WIP]"];
 
 const JOIN: &str = "mutation($path: ID!, $number: String!, $people: [String!]!) { mergeRequestSetReviewers(input: \
     { projectPath: $path, iid: $number, reviewerUsernames: $people, operationMode: APPEND }) { errors } }";
@@ -493,18 +495,6 @@ fn merge_box(said: &Value, settings: &Value) -> MergeBox {
     }
 }
 
-/// The title without the words that make a draft of it.
-fn finished(title: &str) -> &str {
-    let mut title = title.trim();
-    loop {
-        let starts = |it: &&str| title.get(..it.len()).is_some_and(|start| start.eq_ignore_ascii_case(it));
-        match ["Draft:", "[Draft]", "(Draft)", "WIP:", "[WIP]"].iter().find(|it| starts(it)) {
-            Some(it) => title = title[it.len()..].trim_start(),
-            None => return title,
-        }
-    }
-}
-
 /// A remark on lines, as of the commits that `refs` names. GitLab wants to know the last of them on both sides.
 fn place(patch: &str, refs: &Value, remark: &LineRemark) -> Option<Value> {
     let line = patch::line(patch, &remark.path, remark.removed, remark.to)?;
@@ -518,14 +508,7 @@ fn place(patch: &str, refs: &Value, remark: &LineRemark) -> Option<Value> {
             position[side] = line.into();
         }
     }
-    let lines = remark.to.saturating_sub(remark.from) + 1;
-    // The remark hangs on one line, so it says itself how far it goes, as a suggestion does.
-    let body = if lines > 1 {
-        format!("L{}-L{}: {}", remark.from, remark.to, remark.text)
-    } else {
-        remark.text.clone()
-    };
-    Some(json!({ "body": body, "position": position }))
+    Some(json!({ "body": spoken(remark), "position": position }))
 }
 
 /// The project and the number of the job in the address of a check.

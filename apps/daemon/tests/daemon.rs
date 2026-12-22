@@ -2113,7 +2113,7 @@ async fn the_programs_for_source_control_are_named() {
     let Reply::Tools { tools } = soon(app.client.call(Call::Tools)).await.unwrap() else {
         panic!("another answer");
     };
-    assert_eq!(tools.iter().map(|it| it.id.as_str()).collect::<Vec<_>>(), ["git", "gh", "glab"]);
+    assert_eq!(tools.iter().map(|it| it.id.as_str()).collect::<Vec<_>>(), ["git", "gh", "glab", "fj", "gt"]);
     // The tests themselves need Git.
     assert!(tools[0].version.is_some());
     daemon.stop().await;

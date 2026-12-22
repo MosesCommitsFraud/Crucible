@@ -287,7 +287,8 @@ texts! {
     because_no_forge_login: "Melde dich zuerst mit „gh auth login“ im Terminal bei GitHub an.", "Sign in to GitHub with “gh auth login” in a terminal first.";
     because_no_gitlab_program: "Für Projekte auf GitLab braucht Crucible die GitLab CLI (glab). Einstellungen, Versionsverwaltung sagt, wie man sie installiert.", "Crucible needs the GitLab CLI (glab) for projects on GitLab. Settings, Source control says how to install it.";
     because_no_gitlab_login: "Melde dich zuerst mit „glab auth login“ im Terminal bei GitLab an.", "Sign in to GitLab with “glab auth login” in a terminal first.";
-    because_no_forge: "Dieses Projekt hat keinen Server bei GitHub oder GitLab.", "This project has no server on GitHub or GitLab.";
+    because_no_forgejo_login: "Crucible nutzt für diesen Server die Anmeldung der Forgejo CLI (fj) oder der Gitea CLI (gt), und keine von beiden hat eine. Melde dich im Terminal mit „fj auth login“ oder „gt auth login“ an.", "For this server Crucible uses the sign-in of the Forgejo CLI (fj) or the Gitea CLI (gt), and neither has one. Sign in with “fj auth login” or “gt auth login” in a terminal.";
+    because_no_forge: "Dieses Projekt hat keinen Server bei GitHub, GitLab, Forgejo oder Gitea.", "This project has no server on GitHub, GitLab, Forgejo or Gitea.";
     because_not_offered: "Der Server dieses Projekts bietet das nicht an.", "The server of this project does not offer that.";
     because_pull_moved: "Der Pull Request hat sich inzwischen geändert. Lade ihn neu und sieh ihn dir noch einmal an.", "The pull request has changed since. Load it again and take another look.";
     create_pull: "PR erstellen", "Create PR";
@@ -1483,6 +1484,8 @@ texts! {
     programs: "Programme", "Programs";
     git_detail: "Commits, Branches und Worktrees gehen über das installierte Git, mit deinen Hooks, Einstellungen und Anmeldungen.", "Commits, branches and worktrees go through the installed Git, with your hooks, settings and sign-ins.";
     gh_detail: "Das Programm von GitHub für Issues und Pull Requests. Agenten nutzen es im Thread.", "GitHub's own program for issues and pull requests. Agents use it in a thread.";
+    fj_detail: "Das Programm für Codeberg und andere Server mit Forgejo. Crucible nutzt seine Anmeldung.", "The program for Codeberg and other servers with Forgejo. Crucible uses its sign-in.";
+    gt_detail: "Das Programm von Gitea. Es geht auch für Forgejo.", "Gitea's own program. It works for Forgejo too.";
     glab_detail: "Das Programm von GitLab für Issues, Merge Requests und Pipelines.", "GitLab's own program for issues, merge requests and pipelines.";
     not_installed: "Nicht gefunden", "Not found";
     issues_and_pulls: "Issues und Pull Requests", "Issues and pull requests";

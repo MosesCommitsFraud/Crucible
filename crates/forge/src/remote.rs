@@ -6,20 +6,31 @@ pub struct Remote {
     /// With the port, if a page of it has one.
     pub host: String,
     pub path: String,
+    pub way: Way,
+}
+
+/// How Git gets there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Https,
+    /// `http`, as servers at home often have it.
+    Plain,
+    Shell,
 }
 
 impl Remote {
     /// Takes what Git takes: `https://host/path.git`, `ssh://git@host:22/path` and `git@host:path`.
     pub fn read(address: &str) -> Option<Self> {
         let address = address.trim();
-        let (host, path) = match address.split_once("://") {
+        let (host, path, way) = match address.split_once("://") {
             Some((scheme, rest)) => {
                 let (host, path) = rest.split_once('/')?;
                 let host = host.rsplit('@').next()?;
                 match scheme {
-                    "https" | "http" => (host, path),
+                    "https" => (host, path, Way::Https),
+                    "http" => (host, path, Way::Plain),
                     // The port is that of the shell, not of the pages.
-                    "ssh" | "git+ssh" => (host.split(':').next()?, path),
+                    "ssh" | "git+ssh" => (host.split(':').next()?, path, Way::Shell),
                     _ => return None,
                 }
             }
@@ -29,7 +40,7 @@ impl Remote {
                 if host.len() < 2 || host.contains(['/', '\\']) || path.starts_with('\\') {
                     return None;
                 }
-                (host.rsplit('@').next()?, path)
+                (host.rsplit('@').next()?, path, Way::Shell)
             }
         };
         let path = path.trim_matches('/');
@@ -37,7 +48,7 @@ impl Remote {
         let host = host.to_lowercase();
         // Where a firewall lets only pages through, GitLab also takes the shell under this name.
         let host = if host == "altssh.gitlab.com" { "gitlab.com".into() } else { host };
-        (!host.is_empty() && path.contains('/')).then(|| Self { host, path: path.to_owned() })
+        (!host.is_empty() && path.contains('/')).then(|| Self { host, path: path.to_owned(), way })
     }
 
     /// The host without its port.

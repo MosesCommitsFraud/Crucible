@@ -28,6 +28,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::NoForgeLogin) => texts.because_no_forge_login,
         Some(Reason::NoGitlabProgram) => texts.because_no_gitlab_program,
         Some(Reason::NoGitlabLogin) => texts.because_no_gitlab_login,
+        Some(Reason::NoForgejoLogin) => texts.because_no_forgejo_login,
         Some(Reason::NoForge) => texts.because_no_forge,
         Some(Reason::NotOffered) => texts.because_not_offered,
         Some(Reason::PullMoved) => texts.because_pull_moved,

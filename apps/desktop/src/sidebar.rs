@@ -28,7 +28,7 @@ pub use layout::{Below, Layout};
 pub use menu::{LEAD as MENU_LEAD, Submenu, item as menu_item};
 pub use row::titled as title_of;
 pub use scope::Scope;
-pub use state::word as state_word;
+pub use state::{slot as state_slot, word as state_word};
 
 /// How wide the ring of the keyboard is on a row of a list, and how far inside its edge. A list gives its rows
 /// none, and the look of a row under the pointer alone does not show on the row that is chosen. Inside, so that

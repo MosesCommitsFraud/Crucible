@@ -94,6 +94,7 @@ mod queue;
 mod quitting;
 mod reason;
 mod recall;
+mod recent;
 mod reference;
 mod releases;
 mod reply;

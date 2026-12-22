@@ -171,6 +171,9 @@ shortcuts! {
     NextThread "thread.next" Threads key_next_thread [("mod+shift+]", ""), ("ctrl+tab", "")];
     Pin "thread.pin" Threads key_pin [("mod+shift+p", NO_SHELL)];
     PreviousThread "thread.previous" Threads key_previous_thread [("mod+shift+[", ""), ("ctrl+shift+tab", "")];
+    NextRecent "thread.recent.next" Threads key_next_recent [];
+    PreviousRecent "thread.recent.previous" Threads key_previous_recent [];
+    TurnRead "thread.toggleRead" Threads key_turn_read [];
     Retitle "thread.regenerateTitle" Threads key_retitle [];
     CopyThread "thread.copyReference" Threads key_copy_thread [("mod+shift+c", NO_SHELL)];
     Undo "thread.undo" Threads key_undo [("mod+z", "!terminalFocus && !editableFocus")];
@@ -318,6 +321,11 @@ impl Shortcut {
             Self::ReopenClosed => !app.closed_tabs.is_empty() && app.palette.is_none(),
             Self::Undo => app.can_undo() && app.palette.is_none() && app.picker.is_none(),
             Self::CopyThread => app.reference(app.spoken()).is_some(),
+            Self::NextRecent | Self::PreviousRecent => app.palette.is_none(),
+            Self::TurnRead => {
+                let thread = app.thread();
+                thread.is_some_and(|it| it.unread || app.can_mark_unread(it.id))
+            }
             Self::Retitle => app.open.is_some() && app.writer(Wish::Writer).is_some(),
             Self::Stop => app.open.is_some() && app.chat.working() && !app.covered() && !app.list.marks.any(),
             Self::Back => app.can_go_to_last(),
@@ -371,6 +379,13 @@ impl Shortcut {
             }
             Self::NewFree => app.new_free_thread(tx),
             Self::CopyThread => app.copy_reference(tx),
+            Self::NextRecent => app.look_at_recent(true, tx),
+            Self::PreviousRecent => app.look_at_recent(false, tx),
+            Self::TurnRead => {
+                if let Some(thread) = app.open {
+                    app.turn_read(thread);
+                }
+            }
             Self::Retitle => {
                 if let Some(thread) = app.open {
                     app.write_title(thread);
@@ -562,8 +577,20 @@ impl App {
                 && it.of.works(self)
         };
         let Some(found) = self.shortcuts.all().rev().find(fits).map(|it| it.of) else { return false };
+        self.recents.held = key.mods.ctrl;
         found.run(self, tx);
         true
+    }
+
+    /// Whether these keys go on or back in the list of recent threads.
+    pub fn steps_recent(&self, key: &KeyEvent, tx: &Tx) -> Option<bool> {
+        let of =
+            self.shortcuts.all().rev().filter(|it| it.keys.matches_tx(key, tx)).find_map(|it| match it.of {
+                Shortcut::NextRecent => Some(true),
+                Shortcut::PreviousRecent => Some(false),
+                _ => None,
+            });
+        of.or((key.key == Key::Tab).then_some(!key.mods.shift))
     }
 
     /// Whether something lies above the chat that the keys are about.

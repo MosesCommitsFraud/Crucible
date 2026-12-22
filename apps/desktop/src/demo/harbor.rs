@@ -136,6 +136,10 @@ pub const SCENES: &[Scene] = &[
         show(app, "Sync offline edits on reconnect");
         app.toggle_palette(&mut Tx::default());
     }),
+    ("harbor-recent", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.show_recent();
+    }),
     ("harbor-palette-search", |app| {
         show(app, "Sync offline edits on reconnect");
         super::looking_for(app, "sync");

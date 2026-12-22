@@ -6,7 +6,7 @@ use std::time::Duration;
 use crucible_kit::{Look, Texts};
 use crucible_proto::Time;
 use rune::{
-    Chord, ChordKey, ChordMod, Color, El, Key, KeyEvent, KeyPlatform, LiveRegion, QuitKeyEvent,
+    Chord, ChordKey, ChordMod, Color, El, Key, KeyEvent, KeyPlatform, LiveRegion, Modifier, QuitKeyEvent,
     QuitKeyResponse, Shadow, TextStyle, Transition, Tx, row, text,
 };
 use serde::{Deserialize, Serialize};
@@ -131,7 +131,8 @@ impl App {
     pub fn first_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
         // The framework has its own way through the window with this one.
         let steps = key.key == Key::Function(6) && !self.binding.is_waiting();
-        self.quit_key(key, tx)
+        self.recent_key(key, tx)
+            || self.quit_key(key, tx)
             || self.undo_key(key, tx)
             || steps && self.shortcut_key(key, tx)
             || self.terminal_key(key, tx)
@@ -164,6 +165,9 @@ impl App {
         };
         if q && self.quitting.let_go((self.clock)()) {
             tx.quit();
+        }
+        if matches!(key.key, Key::Modifier { modifier: Modifier::ControlLeft | Modifier::ControlRight, .. }) {
+            self.take_recent(tx);
         }
         false
     }

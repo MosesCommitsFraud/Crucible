@@ -7,6 +7,7 @@ use rune_kit::MenuItem;
 
 use super::{harmful, item, snooze};
 use crate::app::App;
+use crate::picker::Wish;
 
 fn counted(name: &str, count: usize) -> String {
     format!("{name} ({count})")
@@ -41,6 +42,15 @@ pub fn lines(app: &App, look: &Look) -> Vec<MenuItem> {
     }
     if all.iter().all(|it| app.can_snooze(*it)) {
         lines.push(snooze(app, look, counted(texts.snooze, all.len()), all.clone()));
+    }
+    if app.writer(Wish::Writer).is_some() {
+        let ready = those(&|it| !app.retitling.contains(&it));
+        let (name, count) = match ready.len() {
+            0 => (texts.new_title_comes, all.len()),
+            some => (texts.new_titles, some),
+        };
+        let retitle = item(look, &icons::REFRESH, counted(name, count), "retitle").disabled(ready.is_empty());
+        lines.push(does(retitle, ready, |app, all| all.into_iter().for_each(|it| app.write_title(it))));
     }
     let unread = those(&|it| app.can_mark_unread(it));
     if !unread.is_empty() {

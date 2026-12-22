@@ -132,3 +132,68 @@ fn the_list_of_computers_opens_with_keys() {
     window.rt.update(|app, _| app.next_place_to_run());
     assert!(window.rt.state.project() != before && window.rt.state.wished);
 }
+
+#[test]
+fn control_held_with_the_keys_goes_through_the_recent_threads() {
+    let dir = tempfile::tempdir().unwrap();
+    let keys = r#"[
+        { "key": "ctrl+tab", "command": "thread.recent.next" },
+        { "key": "ctrl+shift+tab", "command": "thread.recent.previous" },
+        { "key": "f7", "command": "thread.recent.next" }
+    ]"#;
+    std::fs::write(dir.path().join("keybindings.json"), keys).unwrap();
+    let mut window = Window::sized((1440.0, 900.0), |app| {
+        *app = scene("harbor");
+        app.remember(dir.path()).unwrap();
+    });
+    window.settle();
+    let threads: Vec<_> = window.rt.state.state.threads.values().take(3).map(|it| it.id).collect();
+    for thread in &threads {
+        window.rt.update({
+            let thread = *thread;
+            move |app, _| app.go_to(thread)
+        });
+    }
+    let [one, two, three] = threads[..] else { panic!("too few threads") };
+    let (hold, back) = (Mods { ctrl: true, ..main_key() }, Mods { shift: true, ctrl: true, ..main_key() });
+    let let_go = |window: &mut Window| {
+        let key = Key::Modifier { modifier: rune::Modifier::ControlLeft, pressed: false };
+        window.rt.key_up(KeyEvent { key, mods: Mods::NONE });
+        window.settle();
+    };
+    let listed = |window: &Window| window.rt.elements().iter().any(|it| it.path.contains("/recent-list/"));
+
+    // A tap goes to the one before, and the next one back.
+    held(&mut window, Key::Tab, hold);
+    let_go(&mut window);
+    assert_eq!(window.rt.state.open, Some(two));
+    held(&mut window, Key::Tab, hold);
+    let_go(&mut window);
+    assert_eq!(window.rt.state.open, Some(three));
+
+    // Held, it lists them, and each press goes on.
+    held(&mut window, Key::Tab, hold);
+    held(&mut window, Key::Tab, hold);
+    assert!(listed(&window) && window.shows(texts().release_to_open));
+    assert_eq!(window.rt.state.open, Some(three), "nothing opens before the keys are let go");
+    let_go(&mut window);
+    assert!(!listed(&window));
+    assert_eq!(window.rt.state.open, Some(one));
+
+    // The other way begins with the one that was left longest ago.
+    held(&mut window, Key::Tab, back);
+    let_go(&mut window);
+    assert_eq!(window.rt.state.open, Some(two));
+    held(&mut window, Key::Tab, hold);
+    held(&mut window, Key::Tab, hold);
+    window.press(Key::Escape);
+    window.settle();
+    assert!(!listed(&window));
+    let_go(&mut window);
+    assert_eq!(window.rt.state.open, Some(two));
+
+    // Other keys have no list, as nothing says when they are let go.
+    window.press(Key::Function(7));
+    window.settle();
+    assert_eq!(window.rt.state.open, Some(one));
+}

@@ -408,6 +408,7 @@ enum Wish {
     Hosts(Box<Call>, Asked),
     /// Calls the cards of a computer that sleeps, and tries to reach it again and again while it starts.
     Wake(Vec<String>),
+    ReachAgain,
     Power(bool),
     Listening(ThreadId),
     KnownProjects,
@@ -849,6 +850,11 @@ impl Link {
     /// Wakes another computer by the addresses of its network cards.
     pub fn wake(&self, address: &str, cards: Vec<String>) {
         self.wish_of(address, Wish::Wake(cards));
+    }
+
+    /// Tries to reach another computer at once.
+    pub fn reach_again(&self, address: &str) {
+        self.wish_of(address, Wish::ReachAgain);
     }
 
     fn wish_of(&self, address: &str, wish: Wish) {
@@ -2917,6 +2923,7 @@ async fn serve(
                         }
                     });
                 }
+                Some(Wish::ReachAgain) => client.retry(),
                 Some(Wish::Wake(cards)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {

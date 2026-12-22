@@ -1,7 +1,7 @@
 //! The computers that threads work on, as the user sees them: what each is called, its picture, and whether it is in
 //! use. How they are reached is in [`crate::others`].
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crucible_kit::Texts;
@@ -16,6 +16,7 @@ use crate::handing::Home;
 use crate::others::{Other, Reach, Thing};
 
 pub mod balance;
+mod diagnosis;
 pub mod join;
 mod map;
 mod page;
@@ -79,6 +80,8 @@ pub struct Environments {
     pub spread: balance::Spread,
     /// Those that would get a newer daemon, while the user is asked whether what runs there may end.
     pub renewing: Vec<Arc<str>>,
+    /// Those that do not answer and whose details are open.
+    pub diagnosed: BTreeSet<Arc<str>>,
     weighing: Option<balance::Weighing>,
 }
 

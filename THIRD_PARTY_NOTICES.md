@@ -168,6 +168,8 @@ The page of the environments in `apps/desktop/src/environments` follows `apps/we
 
 That a thread goes to another computer once its turn has ended in `apps/desktop/src/handing/later.rs` follows `apps/web/src/components/chat/ThreadHandoffBanner.tsx` and `ThreadHandoffDialog.tsx` of DevBench at commit `4f372a281c7`: when it goes, what keeps it here and the words.
 
+Why a computer cannot be reached in `apps/desktop/src/environments/diagnosis.rs` follows `packages/client-runtime/src/connection/diagnosis.ts` and `apps/web/src/components/settings/ConnectionDiagnosisDetails.tsx` of DevBench at commit `4f372a281c7` in how it is laid out, what is copied and its words. The steps of the way are those of SSH.
+
 The ports of other computers in `crates/client/src/forward.rs`, `apps/desktop/src/forwards.rs` and `apps/desktop/src/palette/ports.rs` follow `apps/desktop/src/preview/LoopbackTunnel.ts`, `apps/web/src/state/portForwards.ts`, `CommandPalettePortForwardItems.tsx` and `ThreadServersPanel.tsx` of T3 Code at commit `21ade2d3701`: that a way which leads back to this computer is noticed, which port is taken here, where one begins and ends them, and their words.
 
 When the keys take back what was put away last instead of what was written, and how that is said at the foot of the list, in `apps/desktop/src/sidebar/notice.rs` follows `apps/web/src/hooks/showThreadUndoNotice.ts` and `apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx` there, and the dialog that moves a thread to another project in `apps/desktop/src/moving/project.rs` follows `apps/web/src/components/chat/ThreadWorkspaceDialog.tsx` in its words and its measures.

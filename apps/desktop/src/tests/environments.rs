@@ -361,3 +361,29 @@ fn what_runs_on_a_computer_does_not_end_for_an_update_without_asking() {
     assert!(window.rt.state.environments.renewing.is_empty());
     assert_eq!(window.rt.state.others.get("anna@server").unwrap().renewal, None);
 }
+
+#[test]
+fn a_computer_that_does_not_answer_says_why_and_is_tried_again() {
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 900.0), |app| *app = scene("environments-lost"));
+    window.settle();
+    let of = |it: &str| it.replace("{}", "laptop");
+    assert!(window.shows(&of(texts.host_silent)) && window.shows(&of(texts.try_awake)));
+    assert!(window.shows("ssh: connect to host laptop port 22: Connection timed out"));
+    window.click("/diagnosis/state/details");
+    window.settle();
+    assert!(!window.shows(&of(texts.try_awake)));
+    window.click("/diagnosis/state/details");
+    window.settle();
+    window.click("/acts/retry");
+    window.settle();
+    assert!(window.rt.state.others.get("laptop").unwrap().reach == Reach::Connecting);
+    assert!(!window.shows(&of(texts.host_silent)));
+    // Tried again in vain, for another reason.
+    let reason = "bash: line 1: crucibled: command not found".into();
+    let gone = Box::new(Update::Disconnected { reason });
+    window.rt.update(|app, _| app.hear(News::Other("laptop".into(), gone)));
+    window.settle();
+    assert!(window.shows(&of(texts.daemon_silent)));
+    assert_eq!(window.rt.state.others.get("laptop").unwrap().tries, 2);
+}

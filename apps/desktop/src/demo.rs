@@ -1366,6 +1366,12 @@ const OWN: &[Scene] = &[
         app.choose_shape(&server, Shape::Linux);
         app.environments.menus.entry(server).or_default().open();
     }),
+    ("environments-lost", |app| {
+        machines(app);
+        app.environments.kept.listed = true;
+        app.environments.diagnosed.insert("laptop".into());
+        app.page = Some(Page::Environments);
+    }),
     ("environments-balance", |app| {
         machines(app);
         app.environments.kept.listed = true;

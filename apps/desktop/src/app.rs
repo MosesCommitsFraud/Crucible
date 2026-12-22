@@ -413,6 +413,8 @@ pub struct App {
     pub link_menu: Option<crate::link_menu::LinkMenu>,
     pub lost: crate::lost::Lost,
     pub helper: crate::helper::Helper,
+    /// The message that waits for its images.
+    pub held: Option<crate::held::Held>,
     /// Whether the dialog about the work in the background is open.
     pub background: bool,
     /// What describes the diagram that is.
@@ -779,6 +781,7 @@ impl App {
             link_menu: None,
             lost: crate::lost::Lost::default(),
             helper: crate::helper::Helper::default(),
+            held: None,
             background: false,
             enlarged_diagram: None,
             enlarged_page: None,
@@ -2270,6 +2273,15 @@ impl App {
     }
 
     pub fn can_send(&self) -> bool {
+        self.sendable() && !self.attaching()
+    }
+
+    /// Whether only its images keep a message from being sent. An answer to the agent does not wait for any.
+    pub fn can_hold(&self) -> bool {
+        self.attaching() && self.asked().is_none() && !self.held() && self.sendable()
+    }
+
+    fn sendable(&self) -> bool {
         let ready = match self.open {
             Some(_) if self.lost_folder().is_some() => false,
             // Nothing new happens in a thread that is away or on its way.
@@ -2281,9 +2293,9 @@ impl App {
         let written = match self.asked() {
             // Files are no answer.
             Some(_) if self.question().is_some() => self.is_answered(),
-            _ => self.written(),
+            _ => self.written() || self.attaching(),
         };
-        ready && self.permitted() && written && !self.attaching() && self.waiting_keys().is_empty()
+        ready && self.permitted() && written && self.waiting_keys().is_empty()
     }
 
     /// Whether nothing has to be allowed before an agent may work here.
@@ -2334,6 +2346,9 @@ impl App {
         if let Some(go_on) = self.going_on() {
             self.problem = None;
             return self.run(go_on);
+        }
+        if self.can_hold() {
+            return self.hold(delivery);
         }
         if !self.can_send() {
             return;

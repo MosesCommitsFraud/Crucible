@@ -5,7 +5,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, El, Icon, col, icon, row, text};
 
 use crate::app::App;
-use crate::{bringing_back, clear, drifted, handing, limited, reply, rewind, stash, used_up};
+use crate::{bringing_back, clear, drifted, handing, held, limited, reply, rewind, stash, used_up};
 
 /// How far the card stands in from the sides of the field.
 const INSET: f32 = 22.0;
@@ -24,6 +24,7 @@ pub fn above(app: &App, look: &Look, asks: Option<El>, field: El) -> El {
         clear::bar(app, look),
         bringing_back::bar(app, look),
         reply::bar(app, look),
+        held::bar(app, look),
         drifted::bar(app, look),
         asks,
     ];

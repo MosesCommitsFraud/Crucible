@@ -189,6 +189,11 @@ impl App {
     }
 
     /// Words instead of a button: a refusal with what to do instead.
+    /// Whether what is written goes to the agent with the refusal, not as a message after it.
+    pub fn refuses_with_words(&self) -> bool {
+        self.account().is_some_and(|it| it.provider == "claude") && self.attached().is_empty()
+    }
+
     pub fn refuse_in_words(&mut self, request: RequestId) {
         let Some(thread) = self.open else { return };
         let words = self.take_draft(self.open);

@@ -462,6 +462,12 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("harbor-steered", steered),
+    ("harbor-held", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.draft_mut().insert("The banner should look like this.");
+        app.attached.entry(app.open).or_default().pending = 2;
+        app.send();
+    }),
     ("harbor-background-details", |app| {
         background(app, 3);
         helped(app);

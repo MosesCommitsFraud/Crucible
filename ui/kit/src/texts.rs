@@ -1680,6 +1680,11 @@ texts! {
     edit: "Bearbeiten", "Edit";
     remove: "Entfernen", "Remove";
 
+    instead_feedback: "Sende Feedback, um diese Anfrage abzulehnen", "Send feedback to decline this request";
+    held: "Wird gesendet, sobald bereit", "Sending when ready";
+    held_for_image: "Wird gesendet, sobald das Bild bereit ist", "Sending once image is ready";
+    held_for_images: "Wird gesendet, sobald {} Bilder bereit sind", "Sending once {} images are ready";
+    held_hint: "Zum Abbrechen bearbeiten oder Esc drücken", "Edit or press Esc to cancel";
     instead: "Sende eine Nachricht, um abzulehnen und den Agenten umzulenken", "Send a message to decline and redirect the agent";
     own_answer: "Gib deine eigene Antwort ein oder lass das Feld leer, um die ausgewählte Option zu verwenden", "Type your own answer, or leave this blank to use the selected option";
     awaits_answer: "Eingabe angefordert", "Input requested";

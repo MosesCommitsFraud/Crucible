@@ -5,6 +5,7 @@ use crucible_proto::{Thread, Time};
 use crucible_theme::{font, icons};
 use rune::{Color, El, Icon, icon, row, text};
 
+use super::facts::Facts;
 use crate::app::App;
 use crate::overview::{self, Status};
 
@@ -30,29 +31,42 @@ pub fn word(app: &App, thread: &Thread, look: &Look) -> Option<(&'static str, Co
 }
 
 /// Its state, or when something happened last. `lasts` says how long it works already.
-pub fn slot(app: &App, thread: &Thread, side: f32, lasts: bool, look: &Look) -> El {
-    let t = &look.theme.t;
-    let status = overview::status(app, thread);
-    let place = row().key("state").gap(4.0).center_y().a11y_hidden();
+pub fn slot(facts: &Facts, side: f32, lasts: bool, look: &Look) -> El {
+    let place = place();
+    if let Some(signs) = signs(facts, side, lasts, look) {
+        return place.children(signs);
+    }
+    let Status::Idle(since) = facts.status else { return place };
+    let said = overview::short(since, facts.now).unwrap_or_else(|| look.texts.just_now.to_owned());
+    place.child(text(said).key("time").font(font::SMALL).color(look.theme.t.secondary_label))
+}
+
+/// Only its state, if there is one.
+pub fn only(facts: &Facts, side: f32, look: &Look) -> El {
+    place().children(signs(facts, side, true, look).into_iter().flatten())
+}
+
+fn place() -> El {
+    row().key("state").gap(4.0).center_y().a11y_hidden()
+}
+
+/// A picture of its state, a word for it, and how long that lasts already.
+fn signs(facts: &Facts, side: f32, lasts: bool, look: &Look) -> Option<Vec<El>> {
     let word = |said: String, color: Color| text(said).font(font::SMALL_MEDIUM).color(color);
-    if let Some((glyph, said, color)) = sign(status, thread.unread, look) {
-        let time = match status {
-            Status::Working(since) if lasts => Some(overview::lasting(since, app.now)),
-            _ => None,
-        };
-        return place
-            .child(icon(glyph, side).key("glyph").color(color))
-            .child(word(said.to_owned(), color).key("word"))
-            .children(time.map(|it| word(it, color).key("time")));
+    let glyph = |it, color: Color| icon(it, side).key("glyph").color(color);
+    if let Some((sign, said, color)) = sign(facts.status, facts.unread, look) {
+        let mut signs = vec![glyph(sign, color), word(said.to_owned(), color).key("word")];
+        if let Status::Working(since) = facts.status
+            && lasts
+        {
+            signs.push(word(overview::lasting(since, facts.now), color).key("time"));
+        }
+        return Some(signs);
     }
-    let Status::Idle(since) = status else { return place };
-    if app.open != Some(thread.id) && overview::woke(app, thread) {
-        let color = t.warning_foreground;
-        let glyph = icon(&icons::ALARM_CLOCK, side).key("glyph").color(color);
-        return place.child(glyph).child(word(look.texts.woke.to_owned(), color).key("word"));
-    }
-    let said = overview::short(since, app.now).unwrap_or_else(|| look.texts.just_now.to_owned());
-    place.child(text(said).key("time").font(font::SMALL).color(t.secondary_label))
+    let color = look.theme.t.warning_foreground;
+    facts
+        .woke
+        .then(|| vec![glyph(&icons::ALARM_CLOCK, color), word(look.texts.woke.to_owned(), color).key("word")])
 }
 
 /// The threads a folder holds back, as one dot: what needs the user first, then news, then who works.

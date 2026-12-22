@@ -119,7 +119,7 @@ impl App {
 
     fn restore_settings(&mut self) {
         self.settings = Settings::default();
-        (self.list.grouping, self.list.order) = Default::default();
+        (self.list.grouping, self.list.order, self.list.layout) = Default::default();
         self.restoring_settings = false;
     }
 }
@@ -136,7 +136,7 @@ fn header(app: &App, page: Page, look: &Look, wide: f32, layer: &mut Vec<El>) ->
     // The one of the usage holds its choices too.
     let (said, gap) =
         if page == Page::Usage { (vec![usage::header(app, look, wide, layer)], 4.0) } else { (way(), 12.0) };
-    let list = (app.list.grouping, app.list.order) != Default::default();
+    let list = (app.list.grouping, app.list.order) != Default::default() || !app.list.layout.is_usual();
     let changed = list || app.settings != Settings::default();
     let restore = (page == Page::General).then(|| {
         Button::new(texts.restore_settings)

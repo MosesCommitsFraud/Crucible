@@ -37,16 +37,29 @@ impl Sheet<'_> {
     /// Like [`Sheet::fill`], but its buttons stand below everything else without a band. They are smaller then.
     pub fn bare(self, look: &Look, layer: &mut Vec<El>) {
         let dialog = Dialog::new(self.key, self.title);
-        self.show_bare(dialog, look, layer);
+        self.low(dialog, None, look, layer);
     }
 
     /// The same, but a press beside it does not close it.
     pub fn kept(self, look: &Look, layer: &mut Vec<El>) {
         let dialog = Dialog::new(self.key, self.title).click_outside(false);
-        self.show_bare(dialog, look, layer);
+        self.low(dialog, None, look, layer);
     }
 
-    fn show_bare(mut self, dialog: Dialog, look: &Look, layer: &mut Vec<El>) {
+    /// Like [`Sheet::bare`], and a sign at its corner closes it.
+    pub fn closable(self, look: &Look, layer: &mut Vec<El>) {
+        let close = self.sign(look);
+        let dialog = Dialog::new(self.key, self.title);
+        self.low(dialog, Some(close), look, layer);
+    }
+
+    fn sign(&self, look: &Look) -> El {
+        let close = Button::sign(&icons::X, look.texts.close).kind(Kind::GhostMuted).build(look, self.back);
+        // Where the window is too narrow for the dialog, the corner is further left.
+        row().key("corner").absolute(0.0, 9.0).w_full().pr(13.0).justify_end().child(close.key("close"))
+    }
+
+    fn low(mut self, dialog: Dialog, close: Option<El>, look: &Look, layer: &mut Vec<El>) {
         let buttons = row().key("buttons").w_full().px(24.0).py(16.0).gap(8.0).justify_end().flex_wrap();
         let buttons = buttons.children(std::mem::take(&mut self.buttons));
         let body = self.body.take().map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(4.0));
@@ -55,15 +68,14 @@ impl Sheet<'_> {
         let part =
             |it| col().key("part").w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(it);
         let content = col().w_full().shrink().min_h(0.0).child(head).children(body.map(part)).child(buttons);
+        let content = content.children(close);
         self.frame(dialog).child(content).build(&look.theme.kit, layer);
     }
 
     /// Has more to fill in than may fit: the head stays while the rest scrolls, and a sign at its corner closes it.
     pub fn long(mut self, look: &Look, layer: &mut Vec<El>) {
-        const SIGN: f32 = 32.0;
+        let close = self.sign(look);
         let body = self.body.take().map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(24.0));
-        let close = Button::sign(&icons::X, look.texts.close).kind(Kind::GhostMuted).build(look, self.back);
-        let close = close.key("close").absolute(self.width - SIGN - 9.0, 9.0);
         let scrolls = col().key("scrolls").w_full().shrink().min_h(0.0).scroll(ScrollSpec::default());
         let head = self.head(true, look);
         let content =

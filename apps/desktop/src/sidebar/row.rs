@@ -3,17 +3,17 @@
 use std::time::Duration;
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{Terminal, TerminalPlace, Thread, ThreadId};
+use crucible_proto::{Thread, ThreadId};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, Tx, col, el, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, Tx, col, el, icon, row, text};
 use rune_kit::TextInput;
 
-use super::{RING, menu, state};
+use super::facts::Facts;
+use super::layout::{Layout, Part};
+use super::{RING, menu, parts, state};
 use crate::app::App;
-use crate::emblem::{self, emblem};
-use crate::others::Thing;
-use crate::overview::{self, Below, Shelf, Status};
-use crate::{pull, snooze};
+use crate::overview::{self, Shelf};
+use crate::snooze;
 
 /// Where the title starts, below the name of its project.
 const NESTED: f32 = 36.0;
@@ -29,27 +29,15 @@ pub fn anchor(thread: ThreadId) -> String {
 
 /// How high the row of a thread below its project is.
 pub fn high(app: &App) -> f32 {
-    if app.settings.below == Below::Nothing { size::THREAD_LOW } else { size::THREAD }
-}
-
-/// Whether nothing asks for a look at it, so that it steps back behind the others.
-fn recedes(app: &App, thread: &Thread) -> bool {
-    if app.open == Some(thread.id) || app.list.marks.has(thread.id) {
-        return false;
-    }
-    match overview::status(app, thread) {
-        Status::Working(_) => true,
-        Status::Question | Status::Plan | Status::Limited | Status::Failed => false,
-        Status::Permission | Status::Idle(_) => !thread.unread && !overview::woke(app, thread),
-    }
+    if app.settings.two_lines { size::THREAD } else { size::THREAD_LOW }
 }
 
 /// The surface of a row with all that a press on it does.
-fn surface(app: &App, thread: &Thread, face: El, look: &Look) -> El {
+fn surface(app: &App, thread: &Thread, facts: &Facts, face: El, look: &Look) -> El {
     let (t, id) = (&look.theme.t, thread.id);
     let open = app.open == Some(id);
     let marked = app.list.marks.has(id);
-    let said = state::describe(overview::status(app, thread), thread.unread, app.now, look);
+    let said = state::describe(facts.status, thread.unread, facts.now, look);
     let face = face.key(id.to_string()).w_full().radius(size::SMALL_ROW_RADIUS);
     // A press belongs to the field now.
     if app.list.renaming.as_ref().is_some_and(|it| it.0 == id) {
@@ -67,19 +55,7 @@ fn surface(app: &App, thread: &Thread, face: El, look: &Look) -> El {
         .on_hover_change(move |app: &mut App, inside, _| app.point_at_thread(id, inside))
         .on_press(move |app: &mut App, tx: &mut Tx| app.press_thread(id, tx.mods()))
         .on_secondary_press(move |app: &mut App, at, _| app.list.menu = Some((id, at)));
-    let face = match (open, marked) {
-        (true, _) => face.fill(t.row_active),
-        (false, true) => face.fill(t.row_selected),
-        (false, false) => face.hover(t.row_hover),
-    };
-    // White on almost white needs an edge.
-    let face = if (open || marked) && !look.theme.dark {
-        face.border(1.0, t.sidebar_border.alpha(t.sidebar_border.a * 0.7))
-    } else {
-        face
-    };
-    let works = recedes(app, thread) && matches!(overview::status(app, thread), Status::Working(_));
-    let face = if works { face.group_opacity(0.7, 1.0) } else { face };
+    let face = lit(face, facts, open, look);
     face.child(el().key(anchor(id)).absolute(0.0, 0.0).w_full().h_full())
 }
 
@@ -87,45 +63,48 @@ pub fn titled<'a>(thread: &'a Thread, look: &Look) -> &'a str {
     if thread.title.is_empty() { look.texts.new_thread } else { &thread.title }
 }
 
-fn title(app: &App, thread: &Thread, look: &Look) -> El {
-    if let Some(field) = rename(app, thread, look) {
-        return field;
-    }
-    let ink = look.theme.t.sidebar_foreground;
-    let title = text(titled(thread, look).to_owned()).key("title").truncate().grow(1.0).shrink();
-    if recedes(app, thread) {
-        title.font(font::UI).color(ink.alpha(0.75)).group_color(ink)
+/// The ground of a row, by whether its thread is open or chosen.
+pub fn lit(face: El, facts: &Facts, open: bool, look: &Look) -> El {
+    let t = &look.theme.t;
+    let face = match (open, facts.lit) {
+        (true, _) => face.fill(t.row_active),
+        (false, true) => face.fill(t.row_selected),
+        (false, false) => face.hover(t.row_hover),
+    };
+    // White on almost white needs an edge.
+    let face = if facts.lit && !look.theme.dark {
+        face.border(1.0, t.sidebar_border.alpha(t.sidebar_border.a * 0.7))
     } else {
-        title.font(font::UI_MEDIUM).color(ink)
-    }
-}
-
-fn pin(look: &Look) -> El {
-    let color = look.theme.t.sidebar_muted.alpha(0.65);
-    icon(&icons::PIN, 12.0).key("pinned").color(color).label(look.texts.pin)
+        face
+    };
+    if parts::faint(facts) { face.group_opacity(0.7, 1.0) } else { face }
 }
 
 /// What a row shows at its right end, and what takes its place under the pointer.
 fn end(app: &App, thread: &Thread, shown: El, look: &Look) -> El {
     let id = thread.id;
-    let place = row().key("end").h(24.0).min_w(32.0).justify_end().center_y();
     let number = app.list.numbered.iter().position(|it| *it == id);
     if let Some(at) = number {
         let number = text((at + 1).to_string()).key("number").font(font::SMALL_MEDIUM);
-        return place.child(number.color(look.theme.t.sidebar_foreground).a11y_hidden());
+        return place().child(number.color(look.theme.t.sidebar_foreground).a11y_hidden());
     }
     let renamed = app.list.renaming.as_ref().is_some_and(|it| it.0 == id);
-    let Some((glyph, side, label, act)) = action(app, thread, look).filter(|_| !renamed) else {
-        return place.child(shown);
-    };
-    // The menu of the row holds what it does, so Tab passes it by.
-    let button = Button::sign(glyph, label)
-        .kind(Kind::GhostMuted)
-        .size(Size::Xs)
-        .sign_size(side)
-        .build(look, move |app: &mut App| act(app, id))
-        .key("aside")
-        .tab_index(-1);
+    let act = action(app, thread, look).filter(|_| !renamed);
+    let button = act.map(|(glyph, side, label, act)| {
+        aside(glyph, label).sign_size(side).build(look, move |app: &mut App| act(app, id))
+    });
+    swaps(shown, button)
+}
+
+/// The button that takes the place of what the end of a row shows.
+pub fn aside<'a>(glyph: &'static Icon, label: &'a str) -> Button<'a> {
+    Button::sign(glyph, label).kind(Kind::GhostMuted).size(Size::Xs)
+}
+
+/// The end of a row, with a button in its place under the pointer.
+pub fn swaps(shown: El, button: Option<El>) -> El {
+    let place = place();
+    let Some(button) = button else { return place.child(shown) };
     let over = row()
         .key("over")
         .absolute(0.0, 0.0)
@@ -134,8 +113,13 @@ fn end(app: &App, thread: &Thread, shown: El, look: &Look) -> El {
         .justify_end()
         .center_y()
         .group_opacity(0.0, 1.0)
-        .child(button.mr(-6.0));
+        // The menu of the row holds what it does, so Tab passes it by.
+        .child(button.key("aside").tab_index(-1).mr(-6.0));
     place.child(shown.group_opacity(1.0, 0.0)).child(over)
+}
+
+fn place() -> El {
+    row().key("end").h(24.0).min_w(32.0).justify_end().center_y()
 }
 
 type Act = (&'static Icon, f32, &'static str, fn(&mut App, ThreadId));
@@ -154,62 +138,48 @@ fn action(app: &App, thread: &Thread, look: &Look) -> Option<Act> {
 
 /// Below its project.
 pub fn nested(app: &App, thread: &Thread, look: &Look) -> El {
-    let first =
-        row().key("top").w_full().h(24.0).gap(10.0).center_y().child(title(app, thread, look)).child(end(
-            app,
-            thread,
-            state::slot(app, thread, 12.0, false, look),
-            look,
-        ));
-    let face = col().h(high(app)).pl(NESTED).pr(10.0).justify_center().gap(2.0);
-    let second = (app.settings.below != Below::Nothing).then(|| about(app, thread, look));
-    surface(app, thread, face, look).child(first).children(second)
+    let (facts, layout) = (Facts::of(app, thread), &app.list.layout);
+    let title = rename(app, thread, look).unwrap_or_else(|| parts::title(&facts, false, look));
+    let end = end(app, thread, state::slot(&facts, 12.0, false, look), look);
+    let first = row().key("top").w_full().h(24.0).gap(10.0).center_y().child(title);
+    let face = col().pl(NESTED).pr(10.0).justify_center().gap(2.0);
+    let face = if app.settings.two_lines {
+        let (beside, below) = parts::nested(app, &facts, layout, look);
+        let high = if below.is_some() { size::THREAD } else { size::THREAD_LOW };
+        face.h(high).child(first.children(beside).child(end)).children(below)
+    } else {
+        face.h(size::THREAD_LOW).child(first.children(programs(&facts, layout, look)).child(end))
+    };
+    surface(app, thread, &facts, face, look)
+}
+
+/// Where a row has only one line, it still says that something runs, unless the user hid that.
+fn programs(facts: &Facts, layout: &Layout, look: &Look) -> Option<El> {
+    (facts.terminals && layout.has(Part::Terminals)).then(|| parts::terminals(look))
 }
 
 /// With its project, for a place that does not say it.
 pub fn card(app: &App, thread: &Thread, look: &Look) -> El {
-    let t = &look.theme.t;
-    let project = overview::project(app, thread);
-    let first = row()
-        .key("top")
-        .w_full()
-        .h(16.0)
-        .gap(6.0)
-        .center_y()
-        .child(sign(app, thread, 16.0, look))
-        .children(thread.pinned.then(|| pin(look)))
-        .children(project.map(|it| {
-            text(it.name.clone())
-                .key("project")
-                .font(font::SMALL)
-                .color(t.secondary_label)
-                .truncate()
-                .shrink()
-        }))
-        .child(spacer())
-        .child(end(app, thread, state::slot(app, thread, 14.0, true, look), look));
-    let face = col().h(size::THREAD_CARD).px(10.0).pt(10.0).pb(8.0);
-    surface(app, thread, face, look)
-        .child(first)
-        .child(row().key("second").w_full().h(20.0).mt(6.0).child(title(app, thread, look)))
-        .child(about(app, thread, look).mt(2.0))
+    let facts = Facts::of(app, thread);
+    let end = |shown| end(app, thread, shown, look);
+    let face = parts::card(app, &facts, &app.list.layout, rename(app, thread, look), end, look);
+    surface(app, thread, &facts, face, look)
 }
 
 /// One line for what was put away or found.
 pub fn slim(app: &App, thread: &Thread, look: &Look) -> El {
-    let t = &look.theme.t;
+    let (t, facts) = (&look.theme.t, Facts::of(app, thread));
     let shelf = overview::shelf(app, thread);
     let away = shelf != Shelf::Active && app.open != Some(thread.id);
-    let sign = sign(app, thread, 16.0, look);
+    let sign = parts::sign(app, &facts, 16.0, look);
     let sign = if away { sign.grayscale(1.0).group_opacity(0.4, 1.0) } else { sign };
-    let title = if let Some(field) = rename(app, thread, look) {
-        field
-    } else if away {
-        let title = text(titled(thread, look).to_owned()).key("title").font(font::UI);
-        title.color(t.secondary_label).group_color(t.sidebar_foreground).truncate().grow(1.0).shrink()
-    } else {
-        title(app, thread, look)
-    };
+    let title = rename(app, thread, look).unwrap_or_else(|| {
+        let title = parts::title(&facts, false, look);
+        if !away {
+            return title;
+        }
+        title.font(font::UI).color(t.secondary_label).group_color(t.sidebar_foreground)
+    });
     let shown = match thread.snoozed_until.filter(|_| shelf == Shelf::Snoozed) {
         Some(until) => {
             let left = snooze::left(until, app.now);
@@ -221,77 +191,19 @@ pub fn slim(app: &App, thread: &Thread, look: &Look) -> El {
                 .child(icon(&icons::ALARM_CLOCK, 12.0).color(t.info_foreground))
                 .child(text(left).key("time").font(font::SMALL).color(t.info_foreground))
         }
-        None => state::slot(app, thread, 12.0, false, look),
+        None => state::slot(&facts, 12.0, false, look),
     };
-    surface(app, thread, row().h(size::THREAD_LOW).px(10.0).gap(10.0).center_y(), look)
+    let face = row()
+        .h(size::THREAD_LOW)
+        .px(10.0)
+        .gap(10.0)
+        .center_y()
         .child(sign)
         .child(title)
-        .children(thread.pinned.then(|| pin(look)))
-        .child(end(app, thread, shown, look))
-}
-
-/// What the project of a thread is recognised by.
-fn sign(app: &App, thread: &Thread, side: f32, look: &Look) -> El {
-    match overview::project(app, thread) {
-        Some(project) => emblem(app, project, look, side),
-        None => icon(&icons::FOLDER, side).color(super::quiet(look)).a11y_hidden(),
-    }
-}
-
-/// The line below the title: where it works, or what the user wants there instead, and what belongs to it.
-fn about(app: &App, thread: &Thread, look: &Look) -> El {
-    let t = &look.theme.t;
-    let machine = || {
-        let home = app.home_of(Thing::Thread(thread.id));
-        (app.picture_of(&home), app.name_of(&home))
-    };
-    let place = || match thread.branch.clone() {
-        Some(branch) => (&icons::GIT_BRANCH, branch),
-        None => machine(),
-    };
-    let (glyph, said) = match app.settings.below {
-        Below::Nothing | Below::Machine => machine(),
-        Below::Branch => place(),
-        Below::Step => match app.list.steps.get(&thread.id) {
-            Some(step) => (&icons::LIST_DETAILS, step.clone()),
-            None => place(),
-        },
-    };
-    let small = |said: String| text(said).font(font::SMALL).color(t.secondary_label);
-    let here = |it: &&Terminal| it.place == TerminalPlace::Thread { thread: thread.id } && !it.ended;
-    let running = app.terminals.iter().filter(here).count();
-    let terminals = (running > 0).then(|| {
-        let sign = icon(&icons::SQUARE_TERMINAL, 14.0).color(t.success_foreground);
-        row().key("terminals").center_y().label(look.texts.terminal).child(sign)
-    });
-    let helpers =
-        app.tasks.iter().filter(|(of, giver)| **giver == thread.id && app.state.active_turn(**of).is_some());
-    let helpers = helpers.count();
-    let helpers = (helpers > 0).then(|| {
-        let sign = icon(&icons::BOT, 14.0).color(t.muted_foreground).a11y_hidden();
-        row().key("helpers").gap(4.0).center_y().child(sign).child(small(helpers.to_string()))
-    });
-    let pull = app.list.pulls.get(&thread.id).map(|it| {
-        let (glyph, color, _, label) = pull::signs(it, look);
-        let number = text(it.number.to_string()).font(font::SMALL).color(color).a11y_hidden();
-        let sign = icon(glyph, 12.0).color(color).a11y_hidden();
-        row().key("pull").gap(2.0).center_y().label(label).child(sign).child(number)
-    });
-    let agent =
-        app.account_of(thread).map(|it| emblem::agent_in(&it.provider, t.secondary_label, 14.0).opacity(0.6));
-    row()
-        .key("about")
-        .w_full()
-        .h(16.0)
-        .gap(6.0)
-        .center_y()
-        .child(icon(glyph, 14.0).key("sign").color(t.muted_foreground).a11y_hidden())
-        .child(small(said).key("below").truncate().shrink())
-        .child(spacer())
-        .children(terminals)
-        .children(helpers)
-        .children(pull)
-        .children(agent)
+        .children(thread.pinned.then(|| parts::pin(look)))
+        .children(programs(&facts, &app.list.layout, look))
+        .child(end(app, thread, shown, look));
+    surface(app, thread, &facts, face, look)
 }
 
 /// The field for another name, in the place of the title. The rest of the row stays as it was.

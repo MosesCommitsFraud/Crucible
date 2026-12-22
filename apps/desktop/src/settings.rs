@@ -10,9 +10,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::aloud::Aloud;
 use crate::aside::Beside;
 use crate::notices::Wanted;
-use crate::overview::Below;
 use crate::quitting::Quits;
 use crate::sending::{Follows, Sends};
+use crate::sidebar::Below;
 use crate::sure::Sure;
 use crate::themes::Choice;
 use crate::typefaces::{Slot, Typeface};
@@ -48,6 +48,7 @@ pub use browser::{Clearing, ProfilesWritten};
 pub use forges::Forges;
 pub use laters::Laters;
 pub use lines::{List, Pick, card, group, headed, led, line, line_with, panel, pick, setting};
+pub use looks::rows::{Arranging, dialog as rows_dialog};
 pub use looks::{Folds, small_balls, tiny_balls};
 pub use pages::Page;
 pub use picture::{Picturing, dialog as picture_dialog};
@@ -117,8 +118,11 @@ pub struct Settings {
     pub thin_letters: bool,
     /// Long lines of code go on in the next one.
     pub wrap: bool,
-    #[serde(rename = "second_line")]
-    pub below: Below,
+    /// The threads in a folder have a line below their title.
+    pub two_lines: bool,
+    /// What an older window wrote about that line.
+    #[serde(rename = "second_line", skip_serializing)]
+    pub below: Option<Below>,
     /// Gigabytes. With less free space, or more build folders in one project, the sidebar says so.
     pub least_free: u64,
     pub most_builds: u64,
@@ -232,7 +236,8 @@ impl Default for Settings {
             terminal_size: 12,
             thin_letters: true,
             wrap: true,
-            below: Below::default(),
+            two_lines: true,
+            below: None,
             least_free: 50,
             most_builds: 50,
             notices: Wanted::default(),

@@ -12,6 +12,7 @@ pub mod fold;
 mod interface;
 mod library;
 mod preview;
+pub mod rows;
 mod schemes;
 mod typography;
 mod variants;

@@ -1,0 +1,83 @@
+//! What there is to show about a thread in its row.
+
+use crucible_proto::{Checks, Project, PullState, Terminal, TerminalPlace, Thread, Time};
+use rune::Icon;
+
+use super::layout::Part;
+use crate::app::App;
+use crate::others::Thing;
+use crate::overview::{self, Status};
+
+pub struct Facts<'a> {
+    /// Empty for a new one.
+    pub title: &'a str,
+    pub pinned: bool,
+    pub unread: bool,
+    pub branch: Option<&'a str>,
+    pub project: Option<&'a Project>,
+    pub status: Status,
+    /// It was put off and is back, and nobody looked at it since.
+    pub woke: bool,
+    /// It is the open one, or chosen together with others.
+    pub lit: bool,
+    pub machine: (&'static Icon, String),
+    /// What its agent did last.
+    pub step: Option<&'a str>,
+    /// A program runs in a terminal of its own.
+    pub terminals: bool,
+    /// How many threads work for it.
+    pub helpers: usize,
+    pub pull: Option<(u64, PullState, Checks)>,
+    /// Whose agent works in it.
+    pub provider: Option<&'a str>,
+    pub now: Time,
+}
+
+impl<'a> Facts<'a> {
+    pub fn of(app: &'a App, thread: &'a Thread) -> Self {
+        let id = thread.id;
+        let home = app.home_of(Thing::Thread(id));
+        let here = |it: &Terminal| it.place == TerminalPlace::Thread { thread: id } && !it.ended;
+        let helps = |(of, giver): &(&_, &_)| **giver == id && app.state.active_turn(**of).is_some();
+        Self {
+            title: &thread.title,
+            pinned: thread.pinned,
+            unread: thread.unread,
+            branch: thread.branch.as_deref(),
+            project: overview::project(app, thread),
+            status: overview::status(app, thread),
+            woke: app.open != Some(id) && overview::woke(app, thread),
+            lit: app.open == Some(id) || app.list.marks.has(id),
+            machine: (app.picture_of(&home), app.name_of(&home)),
+            step: app.list.steps.get(&id).map(String::as_str),
+            terminals: app.terminals.iter().any(here),
+            helpers: app.tasks.iter().filter(helps).count(),
+            pull: app.list.pulls.get(&id).map(|it| (it.number, it.state, it.checks)),
+            provider: app.account_of(thread).map(|it| it.provider.as_str()),
+            now: app.now,
+        }
+    }
+
+    pub fn has(&self, part: Part) -> bool {
+        match part {
+            Part::ProjectName => self.project.is_some(),
+            Part::Branch => self.branch.is_some(),
+            Part::Step => self.step.is_some(),
+            Part::Terminals => self.terminals,
+            Part::PullRequest => self.pull.is_some(),
+            Part::Agent => self.provider.is_some(),
+            Part::Subagents => self.helpers > 0,
+            Part::Title | Part::ProjectIcon | Part::Environment | Part::Time | Part::Spacer => true,
+        }
+    }
+
+    /// Whether nothing asks for a look at it, so that it steps back behind the others.
+    pub fn recedes(&self) -> bool {
+        !self.lit
+            && match self.status {
+                Status::Working(_) => true,
+                Status::Question | Status::Plan | Status::Limited | Status::Failed => false,
+                Status::Permission | Status::Idle(_) => !self.unread && !self.woke,
+            }
+    }
+}

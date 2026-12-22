@@ -132,6 +132,8 @@ A pull request beside that page, in `apps/desktop/src/pull_page`, follows the fi
 
 When changes open beside the chat by themselves, in `apps/desktop/src/tabs/eager.rs`, follows `apps/web/src/hooks/useProactivePanels.ts` there at commit `1699841f`.
 
+What a thread's row in the sidebar shows and where, in `apps/desktop/src/sidebar/layout.rs`, `apps/desktop/src/sidebar/parts.rs` and `apps/desktop/src/settings/looks/rows`, follows `packages/client-runtime/src/threadRowLayout.ts`, `apps/web/src/components/sidebar/SidebarThreadRow.tsx`, and `SidebarRowLayoutRow.tsx` and `sidebarRowPreviewThreads.ts` in `apps/web/src/components/settings` there at commit `4f372a28`. The titles and branches of its sample threads come from there too.
+
 The steps that publish a repository in `apps/desktop/src/publish` follow `apps/web/src/components/GitActionsControl.tsx` at commit `1699841f`.
 
 The page of the issues in `apps/desktop/src/issue_list`, one of them beside it in `apps/desktop/src/issue_page` and what both share with a pull request in `apps/desktop/src/desk` follow `apps/web/src/components/issue` at the same commit in their measures, their words, how issues are grouped and what an agent is told about one (`issueChatContext.ts`). Both lists beside a chat, in `apps/desktop/src/tabs/lists.rs`, follow `apps/web/src/components/ProjectListPanel.tsx`. The code is new.

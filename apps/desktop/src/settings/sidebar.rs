@@ -7,11 +7,8 @@ use rune_kit::{Menu, MenuItem, Placement};
 use super::lines::{FIELD, line_with, put_back};
 use super::{Settings, pick, setting};
 use crate::app::App;
-use crate::overview::{Below, Grouping, Order};
+use crate::overview::{Grouping, Order};
 use crate::sidebar::{Way, Ways};
-
-/// What can stand in the second line.
-const BELOW: [Below; 3] = [Below::Machine, Below::Branch, Below::Step];
 
 pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (texts, now, usual) = (look.texts, app.settings, Settings::default());
@@ -26,8 +23,18 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         (Some(folders.into()), None),
         |app, at, _| app.list.grouping = if at == 1 { Grouping::Project } else { Grouping::Flat },
     );
-    let inner = if folders { second_line(app, look, layer) } else { Vec::new() };
-    let boring = nested(look, boring, inner);
+    let two_lines = folders.then(|| {
+        setting(
+            look,
+            "two-lines",
+            texts.two_lines,
+            Some(texts.two_lines_detail),
+            &switch,
+            (Some(now.two_lines.into()), Some(usual.two_lines.into())),
+            |app, at, _| app.settings.two_lines = at == 1,
+        )
+    });
+    let boring = nested(look, boring, two_lines.into_iter().collect());
     let order = pick(
         app,
         look,
@@ -75,32 +82,6 @@ fn links(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     line_with(look, texts.ways_shown, Some(texts.ways_shown_detail), reset)
         .key("ways")
         .child(menu.build(&look.theme.kit, layer))
-}
-
-/// Whether the threads of a folder have one, and what stands in it.
-fn second_line(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
-    let (texts, below) = (look.texts, app.settings.below);
-    let two = setting(
-        look,
-        "two-lines",
-        texts.two_lines,
-        Some(texts.two_lines_detail),
-        &[texts.off, texts.on],
-        (Some((below != Below::Nothing).into()), None),
-        |app, at, _| app.settings.below = if at == 1 { Below::Machine } else { Below::Nothing },
-    );
-    let what = BELOW.iter().position(|it| *it == below).map(|at| {
-        pick(
-            app,
-            look,
-            layer,
-            "below",
-            (texts.second_line, None),
-            (&[texts.machine_below, texts.branch_below, texts.last_step], Some(at), 0),
-            |app, at, _| app.settings.below = BELOW[at.min(BELOW.len() - 1)],
-        )
-    });
-    std::iter::once(two).chain(what).collect()
 }
 
 /// A row with others below it that only count while it is on.

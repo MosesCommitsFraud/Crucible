@@ -124,7 +124,9 @@ fn input(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             let between = key.mods.alt && matches!(key.key, Key::Up | Key::Down);
             // With this one it would only lose the keyboard.
             let stops = key.key == Key::Escape;
-            decides
+            // The menu with the infos lies above, but leaves the keyboard here.
+            (stops && std::mem::take(&mut app.info))
+                || decides
                 || app.held_key(key)
                 || takes
                 || app.menu_key(key, texts, tx)

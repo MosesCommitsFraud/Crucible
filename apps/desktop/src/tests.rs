@@ -77,6 +77,7 @@ mod themes;
 mod timeline;
 mod tools;
 mod trees;
+mod typing;
 mod unsent;
 mod usage;
 mod writing;

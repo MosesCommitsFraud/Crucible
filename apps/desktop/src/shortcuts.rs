@@ -594,7 +594,7 @@ impl App {
     }
 
     /// Whether something lies above the chat that the keys are about.
-    fn covered(&self) -> bool {
+    pub fn covered(&self) -> bool {
         self.page.is_some() || self.palette.is_some() || self.board.is_some()
     }
 
@@ -653,7 +653,7 @@ impl App {
         self.in_terminal() && self.palette.is_none() && self.shortcut_key(key, tx)
     }
 
-    fn in_terminal(&self) -> bool {
+    pub fn in_terminal(&self) -> bool {
         let signing = self.agents.signing.as_ref().and_then(|it| it.pane.as_ref());
         self.seen.focused().is_some() || signing.is_some_and(|it| it.1.is_focused())
     }

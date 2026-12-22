@@ -406,6 +406,10 @@ pub struct App {
     /// New threads that were begun and not sent.
     pub unsent: Drafts,
     pub aside: Aside,
+    /// Another thread was opened, and the keyboard has to go there.
+    pub entered: bool,
+    /// The terminal the user typed in when leaving a thread.
+    pub typed_in: HashMap<ThreadId, TerminalId>,
     /// An earlier message shown in the field: in which thread, how far back and as it was put there.
     pub recalled: Option<(Option<ThreadId>, usize, String)>,
     blank: TextEdit,
@@ -784,6 +788,8 @@ impl App {
             stash: Stash::default(),
             unsent: Drafts::new(clock()),
             aside: Aside::default(),
+            entered: false,
+            typed_in: HashMap::new(),
             recalled: None,
             blank: TextEdit::new(""),
             attached: HashMap::new(),
@@ -1160,6 +1166,7 @@ impl App {
         self.keep_bookmark(tx);
         let went_on = self.go_on(tx);
         self.speak(tx);
+        self.enter_thread(tx);
         self.focus_aside(tx);
         let filtered =
             self.chat.show_calls(self.settings.calls) | self.aside.chat.show_calls(self.settings.calls);
@@ -2085,6 +2092,7 @@ impl App {
         self.note_search();
         self.board = None;
         self.open = Some(thread);
+        self.entered = true;
         self.list.reveal = true;
         let project = self.thread().and_then(|it| it.project);
         if let Some(project) = project {
@@ -2142,6 +2150,7 @@ impl App {
 
     /// Puts away what belongs to the open thread.
     fn leave(&mut self) {
+        self.leave_terminal();
         self.note_stop();
         self.leave_unsent();
         self.leave_head();

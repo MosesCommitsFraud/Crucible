@@ -118,6 +118,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Zuerst ein Versuch: Eingabefeld mit Markdown und Chips in Rune. Davon hängt der Rest des Eingabefelds ab.
 - [x] Verlauf: Nachrichten, Gedanken, Gruppen von Werkzeugen, geänderte Dateien, Plan, Tabellen, Formeln, Mermaid, Hinweiskästen, Bilder, Videos und Ton (Player in der Antwort, Kacheln für angehängte Videos)
 - [x] Eingabefeld: `/`, `@`, `#`, `$`, Anhänge, Warteschlange, Steuern, abgelegte Entwürfe. Unter `@` stehen auch Threads, Rechner, Modelle und Projekte.
+- [x] Wer einen Thread öffnet, schreibt sofort in seine Nachricht, oder in das Terminal, aus dem er ihn verlassen hat. Getipptes und Eingefügtes, das sonst niemand nimmt, landet am Ende der Nachricht, und wer ins Fenster zurückkommt, schreibt dort weiter
 - [x] Auswahl von Modell, Aufwand und Rechten, Auswahl von Rechner, Branch und Worktree
 - [x] Unter der Maus nennt die Zeile „Kontext“ die genauen Zahlen und, bei Claude Code, ab wann er von selbst komprimiert. Lange Ausgaben von Befehlen lassen sich in der Höhe ziehen. Fragt Claude Code oder Codex einen Anbieter erneut, der nicht antwortet, steht das im Verlauf, mit Zahl, Grund und Wartezeit
 - [x] Freigaben, Fragen, Subagenten, Seitenchats, Bearbeiten und Abzweigen, Suche im Thread

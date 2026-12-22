@@ -5,6 +5,7 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -1344,6 +1345,20 @@ pub struct Found {
     /// There are more.
     #[serde(default)]
     pub cut: bool,
+    /// Nothing was looked for, as the words are no regular expression.
+    #[serde(default)]
+    pub invalid: bool,
+}
+
+/// What counts as the same words. By default they may be capitalized in any way and be a part of others.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Strictly {
+    pub case: bool,
+    /// Not within a longer word.
+    pub whole: bool,
+    /// They are a regular expression.
+    pub pattern: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1354,6 +1369,9 @@ pub struct FoundLine {
     pub line: usize,
     /// Without the space around it. Of a long line only what is around the words.
     pub text: String,
+    /// Where in this text the words are, in bytes.
+    #[serde(default)]
+    pub marks: Vec<Range<usize>>,
 }
 
 /// Messages and answers with what was looked for, the latest first.

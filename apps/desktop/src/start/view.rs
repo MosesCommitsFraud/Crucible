@@ -162,10 +162,28 @@ fn agents(app: &App, look: &Look, machine: &str, wide: bool) -> El {
             let rest = (pair.len() < columns).then(|| el().grow(1.0).w(0.0));
             row().key(pair[0].1.id.clone()).w_full().gap(32.0).children(cells).children(rest)
         });
-        col().key("others").w_full().children(rows)
+        col().key("others").w_full().children(rows).child(registry(app, look))
     });
     let there = there.into_iter().map(|(state, it)| agent(app, it, state, false, look));
     col().children(there).children(checking).children(more).children(grid)
+}
+
+/// The way to agents that Crucible does not know by itself.
+fn registry(app: &App, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let about = format!("{}: {}", texts.browse, texts.more_in_registry);
+    let browse = Button::new(texts.browse).said(&about);
+    let browse = browse.kind(Kind::Outline).size(Size::Xs).enabled(app.link.is_some());
+    let said = text(texts.more_in_registry).key("said").font(font::UI).color(t.muted_foreground);
+    row()
+        .key("registry")
+        .w_full()
+        .min_h(36.0)
+        .gap(GAP)
+        .center_y()
+        .child(lead(icon(&icons::TERMINAL_2, 16.0).color(t.muted_foreground).a11y_hidden()))
+        .child(said.wrap().w(0.0).grow(1.0))
+        .child(browse.build(look, App::browse_registry).key("act"))
 }
 
 /// An agent with what can be done about it. `small` is one that could be added.

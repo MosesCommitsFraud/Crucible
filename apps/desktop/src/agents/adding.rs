@@ -278,6 +278,12 @@ impl App {
         self.agents.draft = Some(Draft::new(What::Known(first)));
     }
 
+    /// Shows the agents of the registry at once.
+    pub fn browse_registry(&mut self, tx: &mut Tx) {
+        self.choose_provider(tx);
+        self.unfold_providers();
+    }
+
     /// Shows what few need, or hides it. Only then is the registry asked for anything.
     pub fn unfold_providers(&mut self) {
         let Some(draft) = &mut self.agents.draft else { return };

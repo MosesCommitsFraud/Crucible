@@ -215,7 +215,7 @@ texts! {
     palette_no_action: "Keine passenden Aktionen.", "No matching actions.";
     navigate: "Navigieren", "Navigate";
     select: "Auswählen", "Select";
-    searching_messages: "Nachrichten werden durchsucht…", "Searching messages…";
+    searching_messages: "Thread-Nachrichten werden durchsucht…", "Searching thread messages…";
     recent_searches: "Letzte Suchen", "Recent searches";
     forget_searches: "Suchverlauf löschen", "Clear search history";
     clear_thread_search: "Suche nach Threads leeren", "Clear thread search";
@@ -2000,7 +2000,13 @@ texts! {
     files_loading: "Dateien werden geladen…", "Loading files…";
     files_cut: "Es gibt noch mehr. Gezeigt werden nur die ersten Dateien.", "There is more. Only the first files are shown.";
     find_contents: "Inhalte der Dateien durchsuchen", "Search in all files";
-    found_cut: "Es gibt noch mehr Treffer. Genauere Wörter helfen.", "There are more hits. More precise words help.";
+    match_case: "Groß-/Kleinschreibung beachten", "Match case";
+    match_whole: "Nur ganzes Wort", "Match whole word";
+    match_pattern: "Regulären Ausdruck verwenden", "Use regular expression";
+    invalid_pattern: "Ungültiger regulärer Ausdruck", "Invalid regular expression";
+    type_to_search: "Tippe, um dein Projekt zu durchsuchen.", "Type to search across your project.";
+    no_results: "Keine Ergebnisse gefunden.", "No results found.";
+    results_in: "{} in {}", "{} in {}";
     new_file: "Neue Datei", "New file";
     to_trash: "In den Papierkorb", "Move to trash";
     find_in_terminal: "Im Terminal suchen", "Search in the terminal";
@@ -4112,6 +4118,8 @@ texts! {
     step_identity: "Identität", "Identity";
     step_config: "Konfiguration", "Config";
     more_providers: "Weitere Anbieter", "More providers";
+    more_in_registry: "Weitere Agenten in der ACP Registry", "More agents in the ACP Registry";
+    browse: "Durchsuchen", "Browse";
     or_registry: "Oder aus der ACP Registry wählen", "Or choose from ACP Registry";
     search_registry_label: "ACP Registry durchsuchen", "Search ACP Registry";
     search_registry: "Registry durchsuchen", "Search registry";
@@ -4349,6 +4357,7 @@ texts! {
     seconds: "Sekunden", "seconds";
 
     #counts
+    results_count: ("1 Ergebnis", "{n} Ergebnisse"), ("1 result", "{n} results");
     tools_allowed: ("1 immer erlaubt", "{n} immer erlaubt"), ("1 always allowed", "{n} always allowed");
     merge_behind_by: ("Diesem Branch fehlt {n} Commit von {{base}}.", "Diesem Branch fehlen {n} Commits von {{base}}."), ("This branch is out-of-date with {{base}} by {n} commit.", "This branch is out-of-date with {{base}} by {n} commits.");
     subagents_count: ("1 Subagent", "{n} Subagenten"), ("1 subagent", "{n} subagents");

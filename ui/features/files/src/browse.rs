@@ -117,6 +117,7 @@ fn head<S: 'static>(browser: &Browser, look: &Look, access: Access<S>, project: 
         .radius(8.0)
         .focus_within_ring(2.0, -2.0, ring)
         .child(field.w(0.0).grow(1.0))
+        .children(inside.then(|| contents::options(browser, look, access)))
         .children(names);
     let folds = (!inside && browser.has_folders()).then(|| {
         let open = browser.all_open();

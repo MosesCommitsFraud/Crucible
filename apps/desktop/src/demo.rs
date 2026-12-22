@@ -959,7 +959,12 @@ const OWN: &[Scene] = &[
         files(app, None);
         app.files.close();
         app.files.look_everywhere("log");
-        let line = |path: &str, line, text: &str| FoundLine { path: path.into(), line, text: text.into() };
+        let line = |path: &str, line, text: &str| FoundLine {
+            path: path.into(),
+            line,
+            text: text.into(),
+            marks: text.to_lowercase().match_indices("log").map(|(at, it)| at..at + it.len()).collect(),
+        };
         let lines = vec![
             line("docs/aufbau.md", 12, "Der Logger schreibt in Blöcken und leert sie am Ende."),
             line("src/log/mod.rs", 3, "pub mod writer; // the only one who touches the log"),
@@ -968,7 +973,8 @@ const OWN: &[Scene] = &[
             line("src/main.rs", 5, "let log = Writer::open(\"app.log\");"),
             line("src/main.rs", 6, "ExitCode::from(run(&log))"),
         ];
-        app.files.found("log".into(), crucible_proto::Found { lines, cut: true });
+        let found = crucible_proto::Found { lines, cut: true, invalid: false };
+        app.files.found("log".into(), Default::default(), found);
     }),
     ("files-wide", |app| {
         files(app, Some("src/log/writer.rs"));

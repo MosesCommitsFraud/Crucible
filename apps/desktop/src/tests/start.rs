@@ -34,6 +34,16 @@ fn the_first_start_comes_once_and_needs_no_agent() {
 }
 
 #[test]
+fn the_registry_has_more_agents() {
+    let mut window = Window::new(|app| *app = scene("start-empty"));
+    assert!(window.shows(texts().more_in_registry) && !window.shows(texts().search_registry_label));
+    window.rt.update(App::browse_registry);
+    window.settle();
+    assert!(window.shows(texts().add_provider) || window.rt.state.agents.draft.is_some());
+    assert!(window.rt.state.agents.draft.as_ref().is_some_and(|it| it.more));
+}
+
+#[test]
 fn nothing_is_read_before_the_user_asks() {
     let mut window = Window::new(|app| *app = scene("harbor-welcome"));
     assert!(window.shows(texts().find_projects) && window.shows(texts().start_now));

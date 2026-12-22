@@ -57,7 +57,6 @@ mod next;
 mod notices;
 mod others;
 mod overview;
-mod own_tools;
 mod palette;
 mod picker;
 mod plan;

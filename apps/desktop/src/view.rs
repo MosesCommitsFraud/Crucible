@@ -137,6 +137,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     crate::handing::dialog(app, &look, &mut layer);
     crate::screen::dialog(app, &look, &mut layer);
     agents::dialogs(app, &look, &mut layer);
+    crate::settings::tool_dialogs(app, &look, &mut layer);
     worktree::dialog(app, &look, &mut layer);
     deleting::dialog(app, &look, &mut layer);
     sure::dialog(app, &look, &mut layer);

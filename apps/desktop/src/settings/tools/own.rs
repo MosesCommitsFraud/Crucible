@@ -1,16 +1,18 @@
 //! The tools of Crucible that agents get, in groups that can be switched off.
 
 use crucible_kit::Look;
-use crucible_theme::{font, size};
-use rune::{El, text};
-use rune_kit::Switch;
+use crucible_theme::size;
+use rune::El;
+use rune_kit::{ControlSize, Switch};
 
+use super::super::line;
+use super::super::lines::{card, headed, held};
+use super::head;
 use crate::app::App;
-use crate::settings::{group, line};
 
 /// A switch for each group of Crucible's own tools.
 pub fn switches(app: &App, look: &Look) -> Option<El> {
-    let (theme, texts) = (&look.theme, look.texts);
+    let texts = look.texts;
     let off = app.machine.groups_off.as_ref()?;
     let groups = [
         ("threads", texts.tools_threads, texts.tools_threads_detail),
@@ -24,24 +26,19 @@ pub fn switches(app: &App, look: &Look) -> Option<El> {
         ("forge", texts.tools_forge, texts.tools_forge_detail),
         ("forge-write", texts.tools_forge_write, texts.tools_forge_write_detail),
     ];
-    let about = text(texts.own_tools_detail)
-        .key("about")
-        .font(font::SMALL)
-        .color(theme.muted)
-        .wrap()
-        .px(14.0)
-        .py(10.0);
     let rows = groups.into_iter().map(|(id, name, detail)| {
         let on = !off.iter().any(|it| it == id);
         let switch = Switch::new(on)
             .key("switch")
             .label(name)
             .hide_label()
+            .control_size(ControlSize::Regular)
             .on_toggle(move |app: &mut App| app.switch_tool_group(id, !on))
-            .build(&theme.kit)
+            .build(&look.theme.kit)
             .min_h(size::TARGET)
             .center_y();
-        line(look, name, Some(detail)).child(switch).key(id)
+        line(look, name, Some(detail)).key(id).child(held(look, switch))
     });
-    Some(group(look, "own-tools", Some(texts.own_tools), std::iter::once(about).chain(rows).collect()))
+    let head = head(look, texts.own_tools, texts.own_tools_detail, None);
+    Some(headed("own-tools", head, card(look, rows.collect())))
 }

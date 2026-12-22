@@ -96,6 +96,7 @@ pub enum News {
     Upkeep(crucible_proto::Upkeep, Option<Time>),
     /// The MCP servers set up in Crucible, or why a change of them failed.
     Mcp(Result<Vec<crucible_proto::McpSetup>, Failure>),
+    McpFound(Result<Vec<crucible_proto::McpFound>, Failure>),
     /// The services there is a token for, or why a change of them failed.
     Services(Result<Vec<crucible_proto::SignedIn>, Failure>),
     Listening(ThreadId, Vec<Listening>),
@@ -775,7 +776,7 @@ impl Link {
         self.wish(Wish::Templates(call));
     }
 
-    /// One of the calls about MCP servers set up in Crucible, answered with [`News::Mcp`].
+    /// One of the calls about MCP servers set up in Crucible, answered with [`News::Mcp`] or [`News::McpFound`].
     pub fn mcp(&self, call: Call) {
         self.wish(Wish::Mcp(call));
     }
@@ -2209,9 +2210,12 @@ async fn serve(
                 }
                 Some(Wish::Mcp(call)) => {
                     let (client, report) = (client.clone(), report.clone());
+                    let finds = matches!(call, Call::McpFound);
                     tokio::spawn(async move {
                         report(match client.call(call).await {
                             Ok(Reply::McpSetups { servers }) => News::Mcp(Ok(servers)),
+                            Ok(Reply::McpFound { servers }) => News::McpFound(Ok(servers)),
+                            Err(error) if finds => News::McpFound(Err(error.into())),
                             Ok(_) => News::Mcp(Err(Reason::Unknown.into())),
                             Err(error) => News::Mcp(Err(error.into())),
                         });

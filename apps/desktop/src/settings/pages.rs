@@ -152,7 +152,7 @@ impl Page {
             Self::Diffs => diffs::page(app, look, layer),
             Self::Shortcuts => shortcuts::page(app, look, room, layer),
             Self::Agents => providers::page(app, look, room, high, layer),
-            Self::Mcp => crate::mcp::page(app, look),
+            Self::Mcp => super::tools::page(app, look, layer),
             Self::Threads => threads::page(app, look, layer),
             Self::Browser => browser::page(app, look, layer),
             Self::Teams => crate::templates::page(app, look),
@@ -216,6 +216,7 @@ impl App {
             Page::Environments | Page::Access | Page::Local => self.ask_machine(),
             Page::Mcp => {
                 self.look_at_mcp();
+                self.find_mcp();
                 self.ask_machine();
             }
             Page::Browser => {

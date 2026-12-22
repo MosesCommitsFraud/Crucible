@@ -974,16 +974,13 @@ impl App {
             News::Upkeep(upkeep, checked) => {
                 (self.agents.care.upkeep, self.agents.care.checked) = (Some(upkeep), checked);
             }
-            News::Mcp(Ok(servers)) => (self.set_up.list, self.set_up.failed) = (Some(servers), None),
+            News::Mcp(answer) => self.mcp_known(answer),
+            News::McpFound(answer) => self.set_up.found = Some(answer),
             News::Services(answer) => self.services_known(answer),
             News::Templates(Ok(list)) => (self.templates.list, self.templates.failed) = (Some(list), None),
             News::Templates(Err(failure)) => {
                 self.templates.failed = Some(failure);
                 self.look_at_templates();
-            }
-            News::Mcp(Err(failure)) => {
-                self.set_up.failed = Some(failure);
-                self.look_at_mcp();
             }
             News::Tasks(tasks, advised, teams, templated) => {
                 self.templated = templated.into_iter().collect();

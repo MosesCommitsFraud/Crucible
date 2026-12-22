@@ -286,6 +286,10 @@ enum Message {
         change: Option<McpChange>,
         reply: oneshot::Sender<Answered>,
     },
+    /// Where the agents have their own settings about MCP servers.
+    McpHomes {
+        reply: oneshot::Sender<Result<crate::setups::found::Homes, Failure>>,
+    },
     /// With `change`, keeps or forgets a token first.
     Services {
         change: Option<crate::services::Change>,
@@ -1910,6 +1914,14 @@ impl Engine {
         self.ask(|reply| Message::McpSetups { change, reply }).await
     }
 
+    /// What the agents have in their own settings.
+    pub async fn mcp_found(&self) -> Answered {
+        let homes = self.ask(|reply| Message::McpHomes { reply }).await?;
+        let found = tokio::task::spawn_blocking(move || crate::setups::found::found(&homes)).await;
+        let servers = found.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
+        Ok(Reply::McpFound { servers })
+    }
+
     pub async fn services(&self, change: Option<crate::services::Change>) -> Answered {
         self.ask(|reply| Message::Services { change, reply }).await
     }
@@ -2463,8 +2475,16 @@ impl Worker {
                     Some(McpChange::Remove(name, project)) => self.setups.remove(&name, project),
                     None => Ok(()),
                 };
-                let servers = self.setups.all().to_vec();
+                let servers = self.setups.told();
                 let _ = reply.send(done.map(|()| Reply::McpSetups { servers }));
+            }
+            Message::McpHomes { reply } => {
+                let _ = reply.send(Ok(crate::setups::found::Homes {
+                    user: std::env::home_dir().unwrap_or_else(std::env::temp_dir),
+                    claude: self.tuning.home("claude"),
+                    codex: self.tuning.home("codex"),
+                    variable: |it| std::env::var(it).ok(),
+                }));
             }
             Message::Services { change, reply } => {
                 let done = change.map_or(Ok(()), |it| self.services.change(it));
@@ -3817,7 +3837,7 @@ impl Worker {
             mode: thread.mode,
             off: self.off.of(&thread.account),
             crucible,
-            servers: self.setups.of(thread.project),
+            servers: self.setups.ready(thread.project),
         };
         let provider: Option<Arc<dyn Provider>> = self.providers.get(&thread.account).cloned();
         let off = self.tuning.off(&thread.account);

@@ -10,8 +10,8 @@ use crate::model::{
     Account, AccountSetup, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Content,
     Conversation, Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Installed, Issue,
     IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local,
-    Logged, McpSetup, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing,
-    Overview, Parcel, Plugin, Program, Pull, PullAct, PullDetail, PullEdit, PullOptions, Release,
+    Logged, McpFound, McpSetup, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct,
+    Outgoing, Overview, Parcel, Plugin, Program, Pull, PullAct, PullDetail, PullEdit, PullOptions, Release,
     ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service,
     ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace,
     Touched, Tracking, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
@@ -478,6 +478,8 @@ pub enum Call {
     },
     /// The MCP servers set up in Crucible. Answered with [`Reply::McpSetups`], as all calls about them.
     McpSetups,
+    /// The MCP servers that the agents have in their own settings. Answered with [`Reply::McpFound`].
+    McpFound,
     /// Adds the server, or replaces the one of the same name for the same project.
     SetUpMcp {
         server: McpSetup,
@@ -1108,6 +1110,9 @@ pub enum Reply {
     McpSetups {
         servers: Vec<McpSetup>,
     },
+    McpFound {
+        servers: Vec<McpFound>,
+    },
     Services {
         services: Vec<SignedIn>,
     },
@@ -1418,6 +1423,7 @@ mod tests {
             Call::SetWriting { writing: Writing::default() },
             Call::WriteTitle { thread: ThreadId::new() },
             Call::McpSetups,
+            Call::McpFound,
             Call::Team { thread: ThreadId::new(), team: Some(Team::Balanced), template: None },
             Call::TeamTemplates,
             Call::SaveTeamTemplate {

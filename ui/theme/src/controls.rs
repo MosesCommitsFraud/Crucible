@@ -2,9 +2,9 @@
 
 use rune::{Color, TextStyle};
 use rune_kit::{
-    BadgeMetrics, ButtonMetrics, BySize, ControlSize, DialogMetrics, FieldMetrics, FocusRingMetrics,
-    IconButtonMetrics, KeybindMetrics, Kit, MenuMetrics, PopoverMetrics, PopupBackdrop, PopupRowMetrics,
-    SegmentedLook, SegmentedMetrics, SelectMetrics, SwitchLook, SwitchMetrics,
+    BadgeMetrics, ButtonMetrics, BySize, CheckboxColors, ControlSize, DialogMetrics, FieldMetrics,
+    FocusRingMetrics, IconButtonMetrics, KeybindMetrics, Kit, MenuMetrics, PopoverMetrics, PopupBackdrop,
+    PopupRowMetrics, SegmentedLook, SegmentedMetrics, SelectMetrics, SwitchLook, SwitchMetrics,
 };
 
 use crate::{LEGIBLE, Tokens, above_all, floating, font, icons, size};
@@ -117,6 +117,16 @@ fn measures(kit: &mut Kit, t: &Tokens, dark: bool) {
         track_border: 0.0,
         track_border_off: Color::TRANSPARENT,
         track_border_on: Color::TRANSPARENT,
+    });
+    kit.metrics.checkbox = Some(CheckboxColors {
+        fill: t.primary,
+        border: t.primary,
+        mark: t.primary_foreground,
+        unchecked_fill: Some(if dark { t.input.alpha(t.input.a * 0.32) } else { t.background }),
+        unchecked_border: Some(t.input),
+        size: 16.0,
+        radius: 4.0,
+        border_width: 1.0,
     });
     kit.metrics.field = Some(FieldMetrics {
         height: 28.0,

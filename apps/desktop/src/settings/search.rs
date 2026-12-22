@@ -129,7 +129,7 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Access, "access/rows/address", texts.ssh_address),
         (Page::Local, "local", texts.local_models),
         (Page::Local, "gpus", texts.graphics_cards),
-        (Page::Mcp, "add", texts.mcp_set_new),
+        (Page::Mcp, "servers/head/top/add", texts.mcp_add),
         (Page::Teams, "add", texts.team_template_new),
         (Page::About, "head/which/version", texts.version),
         (Page::About, "about/rows/license", texts.license),

@@ -130,7 +130,7 @@ The editor of themes in `apps/desktop/src/themes` follows the same folder in its
 
 The browser beside the chat in `apps/desktop/src/browser` follows `apps/web/src/components/preview` and `apps/web/src/browser` in its measures, its words, its list of devices and what counts as an address. The sign that turns a page in `ui/theme/src/icons.rs` is `ScreenRotationIcon.tsx` there.
 
-The page of the agents in `apps/desktop/src/settings/providers` follows `ProviderSettingsPanel.tsx` and the files beside it in the same folder, at commit `1699841f`, in its measures and its words. The code is new.
+The page of the agents in `apps/desktop/src/settings/providers` follows `ProviderSettingsPanel.tsx` and the files beside it in the same folder, at commit `1699841f`, in its measures and its words. So does the page of the MCP servers in `apps/desktop/src/settings/tools` with `ToolsSettingsPanel.tsx`, `McpServerDialog.tsx` and `mcpServerForm.logic.ts`. Which settings of the agents `apps/daemon/src/setups/found.rs` reads, and what it takes from them, follows `AgentMcpServers.ts` and `resolveAgentTools.ts` there. The code is new.
 
 The page of the environments in `apps/desktop/src/environments` follows `apps/web/src/components/settings` (`ConnectionsSettings.tsx`, `EnvironmentsMap.tsx`, `environmentsMap.logic.ts`) at the same commit: the measures of the map, how it is fitted, its words, the list and the dialog that adds one, and (from `LoadBalancingSettings.tsx` and `packages/client-runtime/src/load-balancing.ts`) how new threads are spread over them. So does the page about remote access in `apps/desktop/src/access.rs`. The pictures of a mini PC and a workstation in `ui/theme/src/icons.rs` are those of `EnvironmentMachineIcon.tsx`.
 

@@ -120,7 +120,7 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
     let head =
         text(texts.team_templates_detail).key("head").font(font::UI).color(theme.muted).wrap().pb(12.0);
     let place = |project: Option<ProjectId>| match project {
-        None => texts.mcp_set_everywhere.to_owned(),
+        None => texts.all_projects.to_owned(),
         Some(id) => app.state.projects.get(&id).map_or_else(|| id.to_string(), |it| it.name.clone()),
     };
     let kinds = [texts.kind_search, texts.kind_light, texts.kind_normal, texts.kind_hard];
@@ -201,13 +201,12 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
     );
     add.push(line(look, texts.team_template_advisor, None).key("advisor").child(advisor));
     if let Some(project) = app.project() {
-        let names = [texts.mcp_set_everywhere.to_owned(), place(Some(project))];
+        let names = [texts.all_projects.to_owned(), place(Some(project))];
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let here =
-            choice("choice", texts.mcp_set_where, &names, usize::from(app.templates.here), |app, at| {
-                app.templates.here = at == 1;
-            });
-        add.push(line(look, texts.mcp_set_where, None).key("where").child(here));
+        let here = choice("choice", texts.for_which, &names, usize::from(app.templates.here), |app, at| {
+            app.templates.here = at == 1;
+        });
+        add.push(line(look, texts.for_which, None).key("where").child(here));
     }
     let ready = typed(&app.templates, None).is_some();
     let go = button(look, texts.save, false, ready, App::save_template).key("save");

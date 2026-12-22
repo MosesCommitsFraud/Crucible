@@ -1,13 +1,14 @@
 //! On which computer a new thread starts, for a project that is on several of them. The words and the order are those of
 //! DevBench, see THIRD_PARTY_NOTICES.md.
 
-use crucible_kit::Look;
+use crucible_kit::{Look, Texts};
 use crucible_proto::ProjectId;
-use crucible_theme::{font, size};
-use rune::{Color, Cursor, El, FocusGroupAxis, Key, KeyEvent, Tx, col, icon, row, text};
+use crucible_theme::{font, icons, size};
+use rune::{Color, Cursor, El, FocusGroupAxis, Icon, Key, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::{Placement, Popover};
 
 use crate::app::App;
+use crate::environments::balance::Spread;
 use crate::others::Thing;
 use crate::strip::quiet;
 
@@ -23,6 +24,23 @@ pub fn places(app: &App) -> Vec<ProjectId> {
     places
 }
 
+/// What the user chose: a computer, or that it is left to Crucible.
+pub fn chosen(app: &App, texts: &Texts) -> Option<(&'static Icon, String)> {
+    let project = app.project().filter(|_| !places(app).is_empty())?;
+    let spread = match app.environments.spread {
+        Spread::No => {
+            let home = app.home_of(Thing::Project(project));
+            return Some((app.picture_of(&home), app.name_of(&home)));
+        }
+        _ if app.is_weighing() => texts.balance_looking,
+        Spread::Yes => texts.balance_auto,
+        Spread::Nowhere => texts.balance_nowhere,
+    };
+    Some((&icons::SCALE, spread.to_owned()))
+}
+
+const AUTO: &str = "run-on-auto";
+
 fn line_key(project: ProjectId) -> String {
     format!("run-on-{project}")
 }
@@ -30,6 +48,7 @@ fn line_key(project: ProjectId) -> String {
 impl App {
     fn run_on(&mut self, project: ProjectId) {
         self.choosing_place = None;
+        self.environments.spread = Spread::No;
         if self.project() != Some(project) {
             self.choose_project(Some(project));
         }
@@ -41,10 +60,11 @@ impl App {
 /// The button below the field, with the list it opens.
 pub fn button(app: &App, look: &Look, short: bool, layer: &mut Vec<El>) -> Option<El> {
     let texts = look.texts;
-    let project = app.project().filter(|_| !places(app).is_empty())?;
-    let home = app.home_of(Thing::Project(project));
-    let (name, open) = (app.name_of(&home), app.choosing_place == Some(MENU));
-    let trigger = quiet(app.picture_of(&home), &name, short, look)
+    let project = app.project()?;
+    let (glyph, name) = chosen(app, texts)?;
+    let open = app.choosing_place == Some(MENU);
+    let begins = if app.environments.spread == Spread::No { line_key(project) } else { AUTO.to_owned() };
+    let trigger = quiet(glyph, &name, short, look)
         .key(MENU)
         .label(texts.run_on)
         .description(name.clone())
@@ -52,7 +72,7 @@ pub fn button(app: &App, look: &Look, short: bool, layer: &mut Vec<El>) -> Optio
         .expanded(open)
         .on_press(move |app: &mut App, tx: &mut Tx| {
             app.choosing_place = (!open).then_some(MENU);
-            tx.focus_when_shown(line_key(project), true);
+            tx.focus_when_shown(begins.clone(), true);
         });
     let mut popover = Popover::new("run-on-menu")
         .trigger(trigger)
@@ -79,12 +99,11 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
     if places.is_empty() {
         return None;
     }
-    let lines = places.into_iter().map(|project| {
-        let home = app.home_of(Thing::Project(project));
-        let (name, on) = (app.name_of(&home), app.project() == Some(project));
+    let spread = app.environments.spread != Spread::No;
+    let line = |key: String, glyph: &'static Icon, name: String, on: bool| {
         let lit = t.foreground.alpha(0.08);
         row()
-            .key(line_key(project))
+            .key(key)
             .w_full()
             .h(29.0)
             .px(8.0)
@@ -99,13 +118,27 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
             .label(name.clone())
             .focusable(true)
             .focus_ring(2.0, -2.0, t.ring)
-            .child(icon(app.picture_of(&home), 12.0).color(t.muted_foreground).a11y_hidden())
-            .child(text(name).font(font::UI).color(t.foreground).truncate().shrink())
-            .on_press(move |app: &mut App, tx: &mut Tx| {
+            .child(icon(glyph, 12.0).color(t.muted_foreground).a11y_hidden())
+            .child(text(name).key("said").font(font::UI).color(t.foreground).truncate().shrink())
+    };
+    let auto = app.environments.kept.balanced.then(|| {
+        let name = chosen(app, texts).filter(|_| spread).map_or(texts.balance_auto.to_owned(), |it| it.1);
+        line(AUTO.into(), &icons::SCALE, name, spread).on_press(|app: &mut App, tx: &mut Tx| {
+            app.details.folders = false;
+            app.balance_again();
+            app.write(tx);
+        })
+    });
+    let lines = places.into_iter().map(|project| {
+        let home = app.home_of(Thing::Project(project));
+        let on = !spread && app.project() == Some(project);
+        line(line_key(project), app.picture_of(&home), app.name_of(&home), on).on_press(
+            move |app: &mut App, tx: &mut Tx| {
                 app.details.folders = false;
                 app.run_on(project);
                 app.write(tx);
-            })
+            },
+        )
     });
     let title = text(texts.run_on).font(font::SMALL_MEDIUM).color(t.muted_foreground);
     let lines = col()
@@ -115,6 +148,7 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
         .label(texts.run_on)
         .focus_group()
         .focus_group_axis(FocusGroupAxis::Both)
+        .children(auto)
         .children(lines);
     let title = row().key("title").h(28.0).px(8.0).center_y().child(title);
     Some(col().key("run-on-list").w_full().child(title).child(lines))

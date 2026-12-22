@@ -1,6 +1,6 @@
 //! One repository on two computers, which is one project.
 
-use crucible_proto::{ProjectId, Repository};
+use crucible_proto::{Load, ProjectId, Repository};
 
 use super::Scene;
 use crate::app::App;
@@ -19,6 +19,17 @@ pub const SCENES: &[Scene] = &[
     ("joined-run-on", |app| {
         let (here, _) = joined(app);
         app.new_thread(Some(here));
+        app.choosing_place = Some("run-on");
+    }),
+    ("joined-auto", |app| {
+        let (here, _) = joined(app);
+        app.environments.kept.balanced = true;
+        app.new_thread(Some(here));
+        let load = |cpu| Load { cpus: 8, cpu, memory_used: 20, memory_total: 100, ..Load::default() };
+        for address in app.others.all.iter().map(|it| it.address.clone()).collect::<Vec<_>>() {
+            app.hear(News::OtherLoad(address, Ok(load(10))));
+        }
+        app.hear(News::Load(Ok(load(80))));
         app.choosing_place = Some("run-on");
     }),
     ("joined-details", |app| {

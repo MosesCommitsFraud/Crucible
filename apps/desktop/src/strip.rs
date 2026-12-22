@@ -7,7 +7,6 @@ use rune::{Cursor, El, Icon, Tx, el, icon, row, spacer, text};
 
 use crate::app::App;
 use crate::modes::{mode, modes};
-use crate::others::Thing;
 use crate::settings::Page;
 use crate::{run_on, work_on, workspace};
 
@@ -28,10 +27,10 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Option<
     let room = (width - 2.0 * side).min(look.chat) - 2.0 * SIDE;
     let words = |said: &str| CHIP + rune::text::measure(said, &[], font::SMALL, None).0.ceil();
     let worded = room >= size::CHAT_TIGHTER;
-    let chosen = app.project().filter(|_| !run_on::places(app).is_empty());
-    let chosen = chosen.map(|it| app.home_of(Thing::Project(it)));
+    let chosen = run_on::chosen(app, texts).map(|it| it.1);
     let chooses_server = chosen.is_some();
-    let server = chosen.or_else(|| app.elsewhere().map(|it| Some(it.address.clone())));
+    let server = app.elsewhere().filter(|_| !chooses_server).map(|it| Some(it.address.clone()));
+    let named_server = chosen.or_else(|| server.as_ref().map(|it| app.name_of(it)));
     let chooses = workspace::has_choice(app);
     let folder = if chooses { words(&workspace::folder_words(app, look)) } else { 0.0 };
     // The branch may lose its end.
@@ -43,16 +42,16 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Option<
     };
     let rest = room - 4.0 * GAP - branch - mode;
     // What does not fit with its words keeps only its sign, the server first.
-    let short = server.as_ref().is_some_and(|it| words(&app.name_of(it)) + folder > rest);
-    let tight = if server.is_some() { ICON_ONLY } else { 0.0 } + folder > rest;
+    let short = named_server.as_ref().is_some_and(|it| words(it) + folder > rest);
+    let tight = if named_server.is_some() { ICON_ONLY } else { 0.0 } + folder > rest;
     let place = work_on::chosen(app, look).map(|it| words(&it.0));
     let named = |it: Option<f32>, short| it.map_or(0.0, |wide| if short { ICON_ONLY } else { wide });
     // The place of the work comes first to lose its words, as it is seldom changed.
-    let server_wide = named(server.as_ref().map(|it| words(&app.name_of(it))), short);
+    let server_wide = named(named_server.as_deref().map(words), short);
     let small = server_wide + if tight { ICON_ONLY } else { folder } + GAP + named(place, false) > rest;
     let run_on = run_on::button(app, look, short, layer);
     // What cannot be chosen is still said, and leads to what can be set about it.
-    let server = server.filter(|_| !chooses_server).map(|home| {
+    let server = server.map(|home| {
         let name = app.name_of(&home);
         quiet(app.picture_of(&home), &name, short, look)
             .key("machine")

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::App;
 use crate::handing::Home;
 use crate::others::{Reach, Thing};
+use crate::toasts::Tone;
 
 /// How gladly a computer is taken, compared with the others.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,9 +38,22 @@ impl Liking {
 pub struct Weighing {
     /// Where it would start otherwise.
     project: ProjectId,
+    /// The user asked for it, whatever else they chose before.
+    asked: bool,
     /// Those that were not heard yet.
     waiting: Vec<Home>,
     heard: Vec<(Home, Load)>,
+}
+
+/// Whether the computer of the new thread is left to Crucible.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Spread {
+    /// The user chose one, or there is nothing to choose from.
+    #[default]
+    No,
+    Yes,
+    /// It should be, but none of them can take it.
+    Nowhere,
 }
 
 /// How much room there is. `None` if nothing more fits.
@@ -64,13 +78,37 @@ impl App {
         self.change_own(home, |it| it.share = share);
     }
 
-    /// Asks how busy the computers are that `project` could start on. What they say is taken by [`Self::weighed`].
+    /// Leaves it to Crucible after the user chose a computer. What else they chose for the thread stays, but a branch
+    /// is one of the computer it was chosen on.
+    pub fn balance_again(&mut self) {
+        self.choosing_place = None;
+        if !self.attached().is_empty() {
+            let texts = self.texts(self.language.as_deref());
+            let (title, about) = (texts.balance_attached.into(), Some(texts.balance_attached_why.into()));
+            return self.say(title, about, Tone::Warning);
+        }
+        (self.origin, self.on_branch, self.base) = (None, None, None);
+        self.weigh_for(true);
+    }
+
+    /// The new thread is still on its way to a computer.
+    pub fn is_weighing(&self) -> bool {
+        self.environments.weighing.as_ref().is_some_and(|it| !it.waiting.is_empty())
+    }
+
+    /// Asks how busy the computers are that a new thread could start on, if it is not said where it does. What they
+    /// say is taken by [`Self::weighed`].
     pub fn weigh(&mut self) {
-        self.environments.weighing = None;
+        self.weigh_for(false);
+    }
+
+    fn weigh_for(&mut self, asked: bool) {
+        (self.environments.weighing, self.environments.spread) = (None, Spread::No);
         let Some(project) = self.project() else { return };
         if !self.environments.kept.balanced || self.others.all.is_empty() {
             return;
         }
+        self.environments.spread = Spread::Yes;
         let waiting: Vec<Home> =
             self.homes().into_iter().filter(|it| self.reach_of(it) == Reach::Connected).collect();
         if let Some(link) = &self.link {
@@ -84,7 +122,7 @@ impl App {
             let all = self.state.projects.values().filter(|it| !it.archived).map(|it| it.id);
             all.filter(|it| !self.repositories.contains_key(it)).for_each(|it| link.repository(it));
         }
-        self.environments.weighing = Some(Weighing { project, waiting, heard: Vec::new() });
+        self.environments.weighing = Some(Weighing { project, asked, waiting, heard: Vec::new() });
     }
 
     /// What a computer said about itself, or that it says nothing.
@@ -100,14 +138,17 @@ impl App {
     /// may move again while it is still open which projects are the same.
     pub fn settle_weighing(&mut self) {
         let Some(weighing) = &self.environments.weighing else { return };
-        if self.open.is_some() || self.project() != Some(weighing.project) || self.decided() {
-            self.environments.weighing = None;
+        let decided = !weighing.asked && self.decided();
+        if self.open.is_some() || self.project() != Some(weighing.project) || decided {
+            (self.environments.weighing, self.environments.spread) = (None, Spread::No);
             return;
         }
         if !weighing.waiting.is_empty() {
             return;
         }
-        let best = self.roomiest_project(weighing).filter(|it| *it != weighing.project);
+        let best = self.roomiest_project(weighing);
+        let spread = if best.is_some() { Spread::Yes } else { Spread::Nowhere };
+        let best = best.filter(|it| *it != weighing.project);
         let mut all = self.state.projects.values().filter(|it| !it.archived);
         let known = all.all(|it| self.repositories.contains_key(&it.id));
         if let Some(best) = best {
@@ -116,6 +157,7 @@ impl App {
             }
             self.choose_project(Some(best));
         }
+        self.environments.spread = spread;
         if known {
             self.environments.weighing = None;
         }

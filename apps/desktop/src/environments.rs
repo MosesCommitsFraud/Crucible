@@ -75,6 +75,7 @@ pub struct Environments {
     pub renaming: Option<(Home, TextEdit)>,
     /// The settings about how threads are spread are open.
     pub shares: bool,
+    pub spread: balance::Spread,
     weighing: Option<balance::Weighing>,
 }
 

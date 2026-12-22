@@ -3029,7 +3029,7 @@ impl Worker {
         setup: AccountSetup,
     ) -> Result<Option<Arc<dyn Provider>>, Failure> {
         let provider = self.providers.get(account).ok_or(Reason::NoAccount)?.clone();
-        let off = setup.off;
+        let off = setup.unused();
         let Some(told) = self.tuning.set(account, setup)? else { return Ok(None) };
         provider.set_up(told);
         // Those at rest go on with the new setup. One that works keeps the old one until it rests.

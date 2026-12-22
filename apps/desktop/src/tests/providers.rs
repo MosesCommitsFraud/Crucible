@@ -88,7 +88,7 @@ fn an_account_is_named_set_up_and_switched_off() {
             window.rt.elements().iter().any(|it| it.text.as_deref().is_some_and(|it| it.contains("s3cret")));
         assert!(!said, "it is not shown again");
 
-        window.click("/scripted/on");
+        window.click("/scripted/used/on");
         window.until(|app| app.accounts[0].off());
         window.settle();
         window.until_shown(texts().account_off);

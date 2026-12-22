@@ -10,6 +10,7 @@ use crate::remote::Remote;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    Azure,
     GitLab,
     Forgejo,
 }
@@ -42,7 +43,9 @@ pub async fn kind(remote: &Remote) -> Option<Kind> {
 
 fn by_name(name: &str) -> Option<Kind> {
     let part = |wanted: &str| name.split('.').any(|it| it == wanted);
-    if part("gitlab") {
+    if ["dev.azure.com", "ssh.dev.azure.com"].contains(&name) || name.ends_with(".visualstudio.com") {
+        Some(Kind::Azure)
+    } else if part("gitlab") {
         Some(Kind::GitLab)
     } else if part("codeberg") || part("forgejo") || part("gitea") {
         Some(Kind::Forgejo)
@@ -63,6 +66,12 @@ mod tests {
         for host in ["codeberg.org", "gitea.com", "forgejo.work.org"] {
             assert_eq!(by_name(host), Some(Kind::Forgejo), "{host}");
         }
-        assert_eq!(by_name("notgitlab.org"), None);
+        for host in ["dev.azure.com", "ssh.dev.azure.com", "vs-ssh.visualstudio.com", "work.visualstudio.com"]
+        {
+            assert_eq!(by_name(host), Some(Kind::Azure), "{host}");
+        }
+        for host in ["notgitlab.org", "dev.azure.com.evil.org"] {
+            assert_eq!(by_name(host), None, "{host}");
+        }
     }
 }

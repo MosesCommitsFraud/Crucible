@@ -391,6 +391,7 @@ dependencies = [
 name = "crucible-forge"
 version = "0.0.1"
 dependencies = [
+ "base64",
  "crucible-git",
  "crucible-proto",
  "serde_json",

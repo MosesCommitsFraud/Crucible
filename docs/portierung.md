@@ -134,7 +134,8 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [ ] CLIs aus der App installieren, anmelden und aktualisieren. Der Daemon kann es (`crates/install`), die Knöpfe kommen mit den Einstellungen.
 - [x] GitLab über `glab`, auch auf eigenen Servern: Merge Requests, Issues, Pipelines und Releases. Nur gegen ein nachgestelltes `glab` geprüft. Es fehlen der Posteingang und die Notizen für ein Release, Entwürfe und Vorabversionen kennt GitLab nicht.
 - [x] Forgejo und Gitea mit der Anmeldung von `fj` oder `gt`: Pull Requests, Issues, Läufe, Releases. Geprüft gegen ein nachgestelltes `gt`, die Formen der Antworten auch an öffentlichen Projekten. Zeilenkommentare lassen sich über die Schnittstelle weder beantworten noch erledigen.
-- [ ] Bitbucket und Azure DevOps, Linear, Jira und 1Password
+- [x] Azure DevOps mit der Anmeldung von `az` oder dem Schlüssel in `AZURE_DEVOPS_EXT_PAT`: Pull Requests mit den Regeln des Zielbranches, Work Items als Issues, Builds. Geprüft gegen einen nachgestellten Server, Builds und Work-Item-Arten auch an öffentlichen Projekten. Releases gibt es dort nicht, der Server im eigenen Haus fehlt.
+- [ ] Bitbucket, Linear, Jira und 1Password
 
 Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie dazu.
 

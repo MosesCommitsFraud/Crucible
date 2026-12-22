@@ -84,7 +84,7 @@ The themes in `ui/theme/src/builtin.rs` come from `packages/shared/src/themePale
 
 `crates/acp` follows how `packages/provider-acp`, `packages/provider-fx` and `packages/provider-kiro` at the same commit drive agents over the Agent Client Protocol, and `apps/server/src/provider/acp/Antigravity*.ts` for what Antigravity adds. What Grok Build adds follows `packages/provider-grok` as it was before commit `2576936451f`. The code is new. The recorded sessions in `crates/acp/fixtures` are shortened from those in `apps/server/testkit/fixtures`.
 
-`crates/forge` follows how `packages/source-control-gitlab` at the same commit asks GitLab through `glab`, and how `packages/source-control-forgejo` asks Forgejo and Gitea with the sign-ins of `fj` and `gt`. The code is new.
+`crates/forge` follows how `packages/source-control-gitlab` at the same commit asks GitLab through `glab`, and how `packages/source-control-forgejo` asks Forgejo and Gitea with the sign-ins of `fj` and `gt`. How it reads the rules of a branch and the work items of Azure DevOps follows `packages/source-control-azure-devops`. The code is new.
 
 `crates/install` follows how `packages/provider-core/src/server/maintenanceResolver.ts` and the drivers of the providers at the same commit tell where a program came from and what updates it. The code is new.
 

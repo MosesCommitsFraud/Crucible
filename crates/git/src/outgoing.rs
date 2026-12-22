@@ -225,7 +225,7 @@ async fn followed(folder: &Path) -> Result<Option<String>> {
 }
 
 /// The same choice as Git's: what the user set, then `origin`, then the only one there is.
-async fn remote(folder: &Path, branch: &str) -> Result<Option<String>> {
+pub(crate) async fn remote(folder: &Path, branch: &str) -> Result<Option<String>> {
     for key in [
         format!("branch.{branch}.pushRemote"),
         "remote.pushDefault".into(),

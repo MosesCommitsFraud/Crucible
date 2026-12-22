@@ -167,7 +167,7 @@ struct Known {
     guide: &'static str,
 }
 
-const PROGRAMS: [Known; 5] = [
+const PROGRAMS: [Known; 6] = [
     Known {
         id: "git",
         name: "Git",
@@ -192,6 +192,12 @@ const PROGRAMS: [Known; 5] = [
         name: "Gitea CLI",
         detail: |texts| texts.gt_detail,
         guide: "https://gitea.com/gitea/cli",
+    },
+    Known {
+        id: "az",
+        name: "Azure CLI",
+        detail: |texts| texts.az_detail,
+        guide: "https://learn.microsoft.com/cli/azure/install-azure-cli",
     },
 ];
 

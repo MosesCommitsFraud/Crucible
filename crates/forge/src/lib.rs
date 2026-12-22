@@ -2,8 +2,10 @@
 //!
 //! What a server calls a merge request is a pull request here, as everywhere in Crucible.
 
+mod azure;
 mod forgejo;
 mod gitlab;
+mod html;
 mod known;
 mod patch;
 mod read;
@@ -19,6 +21,7 @@ use crucible_proto::{
     Verdict,
 };
 
+pub use azure::Azure;
 pub use forgejo::{Forgejo, SignIn, Who};
 pub use gitlab::GitLab;
 pub use remote::{Remote, Way};
@@ -28,6 +31,7 @@ pub enum Forge {
     GitLab(GitLab),
     /// And Gitea.
     Forgejo(Forgejo),
+    Azure(Azure),
 }
 
 /// Passes a call on to the server in question.
@@ -36,6 +40,7 @@ macro_rules! pass {
         match $self {
             Self::GitLab(it) => it.$($call)+.await,
             Self::Forgejo(it) => it.$($call)+.await,
+            Self::Azure(it) => it.$($call)+.await,
         }
     };
 }
@@ -46,6 +51,7 @@ impl Forge {
         let address = crucible_git::origin(folder).await.ok()??;
         let remote = Remote::read(&address)?;
         match known::kind(&remote).await? {
+            known::Kind::Azure => Azure::new(folder, &remote).map(Self::Azure),
             known::Kind::GitLab => Some(Self::GitLab(GitLab::new(folder, &remote))),
             known::Kind::Forgejo => {
                 Some(Self::Forgejo(Forgejo::new(folder, &remote, forgejo::sign_in(&remote).await)))

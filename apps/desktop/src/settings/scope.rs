@@ -134,11 +134,12 @@ pub fn all_first(line: El, look: &Look) -> [El; 2] {
 
 /// The sentence above a page whose settings can differ from project to project.
 pub fn sentence(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    whole(app, look, None, layer)
+    let here = super::across::here(app, look, layer);
+    whole(app, look, here, layer)
 }
 
-/// The same with `more` at its end.
-pub fn whole(app: &App, look: &Look, more: Option<El>, layer: &mut Vec<El>) -> El {
+/// The same with `on`, which says for which computers.
+pub fn whole(app: &App, look: &Look, on: El, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let project = app.scope().and_then(|it| app.state.projects.get(&it));
     let name = project.map_or_else(|| texts.all_projects.to_owned(), |it| app.told_apart(it));
@@ -215,7 +216,7 @@ pub fn whole(app: &App, look: &Look, more: Option<El>, layer: &mut Vec<El>) -> E
         .flex_wrap()
         .child(words)
         .child(field)
-        .children(more)
+        .child(on)
 }
 
 /// Where the value of a setting comes from.

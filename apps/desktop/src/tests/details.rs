@@ -291,3 +291,53 @@ fn a_computer_is_asked_how_busy_it_is_only_while_that_is_shown() {
     assert_eq!(ask(&mut window, 104_000), Some(100_000));
     assert_eq!(ask(&mut window, 105_000), Some(105_000));
 }
+
+#[test]
+fn a_failed_check_or_a_conflict_becomes_a_task_for_the_thread() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-failed"));
+    window.settle();
+    let label = |window: &Window| {
+        let elements = window.rt.elements();
+        let pill = elements.iter().find(|it| it.path.ends_with("/state/next"));
+        pill.and_then(|it| it.label.clone()).unwrap_or_default()
+    };
+    assert!(label(&window).starts_with(texts().fix_it));
+    window.click("/state/next");
+    window.settle();
+    let written = window.rt.state.written_text();
+    assert!(
+        written.starts_with("Fix the actionable findings on PR #17.") && written.contains("checks failed")
+    );
+
+    window.rt.update(|app, _| {
+        app.rewrite(String::new());
+        app.pull.as_mut().expect("a pull request").1.conflicts = true;
+    });
+    window.settle();
+    assert!(label(&window).starts_with(texts().resolve));
+    window.click("/state/next");
+    window.settle();
+    assert!(window.rt.state.written_text().contains("conflicts with its base branch"));
+
+    // While checks run, there is nothing to do.
+    window.rt.update(|app, _| {
+        let pull = &mut app.pull.as_mut().expect("a pull request").1;
+        (pull.conflicts, pull.checks.failed, pull.checks.pending) = (false, 0, 1);
+    });
+    window.settle();
+    assert_eq!(label(&window), "");
+}
+
+#[test]
+fn a_watched_pull_request_shows_an_eye() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-failed"));
+    let eye = |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/state/watched"));
+    window.settle();
+    assert!(!eye(&window));
+    window.rt.update(|app, _| {
+        let open = app.open.expect("a thread");
+        app.state.threads.get_mut(&open).expect("a thread").watching = Some(Default::default());
+    });
+    window.settle();
+    assert!(eye(&window));
+}

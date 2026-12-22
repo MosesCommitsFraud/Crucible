@@ -69,15 +69,23 @@ impl App {
     }
 }
 
-/// The second half of the sentence above the page, once more than one computer is connected.
-pub fn environments(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    let (t, texts) = (&look.theme.t, look.texts);
+/// The second half of the sentence above the page: which computer is chosen, or all of them.
+pub fn environments(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let all = app.ruled();
     if app.scope().is_some() || all.len() < 2 {
-        return None;
+        return here(app, look, layer);
     }
+    half(app, look, &all, app.scope_home(), layer)
+}
+
+/// The same where the settings are those of this computer alone.
+pub fn here(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    half(app, look, &[None], Some(None), layer)
+}
+
+fn half(app: &App, look: &Look, all: &[Home], chosen: Option<Home>, layer: &mut Vec<El>) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
     let picture = |it: &Home| icon(app.picture_of(it), 14.0).color(t.muted_foreground).a11y_hidden();
-    let chosen = app.scope_home();
     let name = chosen.as_ref().map_or(texts.all_environments.to_owned(), |it| app.name_of(it));
     let open = app.popped == Some(ENVIRONMENTS);
     let first = key(chosen.as_ref());
@@ -97,18 +105,19 @@ pub fn environments(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
             let line = choice(name, picture, it == chosen, look).key(key(it.as_ref()));
             line.on_press(move |app: &mut App| app.show_scope_home(it.clone()))
         };
+        let every = (all.len() > 1).then(|| all_first(line(None, None, texts.all_environments), look));
         let list = col()
             .key("environments")
             .w_full()
             .focus_group()
             .focus_group_axis(FocusGroupAxis::Vertical)
             .no_focus_follows()
-            .children(all_first(line(None, None, texts.all_environments), look))
+            .children(every.into_iter().flatten())
             .children(all.iter().map(|it| line(Some(it.clone()), Some(picture(it)), &app.name_of(it))));
         popover = popover.child(list);
     }
     let word = if chosen.is_some() { texts.applies_on } else { texts.applies_across };
     let word = text(word).key("words").font(font::UI).color(t.muted_foreground);
     let half = row().key("across").min_w(0.0).gap(6.0).center_y().min_h(size::TARGET);
-    Some(half.child(word).child(popover.build(&look.theme.kit, layer)))
+    half.child(word).child(popover.build(&look.theme.kit, layer))
 }

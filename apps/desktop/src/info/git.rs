@@ -1,7 +1,7 @@
 //! The branch of a thread, its pull request, what Git can do next, and how much was changed.
 
 use crucible_kit::{Look, Texts, duration, working};
-use crucible_proto::{Commit, Pull, PullState, Underway};
+use crucible_proto::{Command, Commit, Pull, PullState, Underway};
 use crucible_theme::{font, icons, programs, size};
 use rune::{Cursor, El, Icon, LiveRegion, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{Menu, MenuState, Placement};
@@ -15,6 +15,7 @@ use crate::app::App;
 use crate::beyond::Side;
 use crate::choice::{Of, choice};
 use crate::commit::{Act, Did, Doing, Onward, Step};
+use crate::pull_page::asks;
 use crate::tabs::Tab;
 use crate::{commit, pull, workspace};
 
@@ -75,17 +76,43 @@ fn branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     Some(row().key("branch").w_full().child(choice(app, Of::Beside, trigger, look, layer).grow(1.0)))
 }
 
+/// What an open pull request needs next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Next {
+    Resolve,
+    Ready,
+    Fix,
+    Merge,
+}
+
+impl Next {
+    /// Nothing is left to do while checks run.
+    fn of(pull: &Pull) -> Option<Self> {
+        match pull.state {
+            PullState::Draft | PullState::Open if pull.conflicts => Some(Self::Resolve),
+            PullState::Draft => Some(Self::Ready),
+            PullState::Open if pull.checks.failed > 0 => Some(Self::Fix),
+            PullState::Open => (pull.checks.pending == 0).then_some(Self::Merge),
+            _ => None,
+        }
+    }
+}
+
 /// What a press beside the pull request does next with it.
 fn next(side: Side<'_>, pull: &Pull, look: &Look) -> Option<El> {
     let texts = look.texts;
     let free = side.leaving.is_some_and(|it| !it.busy());
-    let ready = pull.state == PullState::Open && !pull.conflicts && pull.checks.failed == 0;
-    let said = match pull.state {
-        PullState::Draft => texts.make_ready,
-        _ if ready => texts.merge,
-        _ => return None,
+    let act = Next::of(pull)?;
+    let (said, help) = match act {
+        Next::Resolve => (texts.resolve, texts.resolve_here),
+        Next::Ready => (texts.make_ready, ""),
+        Next::Fix => (texts.fix_it, texts.fix_checks_here),
+        Next::Merge => (texts.merge, ""),
     };
-    let (rest, over) = (faint(look), faint(look));
+    let red = act == Next::Fix;
+    let tint = look.theme.t.destructive;
+    let (rest, over) = if red { (tint.alpha(0.08), tint.alpha(0.08)) } else { (faint(look), faint(look)) };
+    let ink = if red { look.theme.error } else { ink(look) };
     let face = row().h(20.0).px(6.0).center().radius(size::SMALL_ROW_RADIUS).fill(rest);
     let face = face.group_fill(over.alpha(over.a * 1.5));
     // It is hit a little above and below what is seen of it.
@@ -99,11 +126,45 @@ fn next(side: Side<'_>, pull: &Pull, look: &Look) -> Option<El> {
         .label(format!("{said}: #{}", pull.number))
         .focusable(true)
         .hover_group()
-        .child(face.child(text(said).font(font::SMALL_MEDIUM).color(ink(look))));
-    let draft = pull.state == PullState::Draft;
-    free.then(|| {
-        pill.on_press(in_it(side, move |app| if draft { app.ready_pull() } else { app.start_merge() }))
+        .child(face.child(text(said).font(font::SMALL_MEDIUM).color(ink)));
+    let pill = if help.is_empty() { pill } else { pill.help(help) };
+    let asks = matches!(act, Next::Resolve | Next::Fix);
+    let within = side.within.map(str::to_owned);
+    (free || asks).then(|| {
+        pill.on_press(move |app: &mut App, tx: &mut Tx| {
+            let within = within.as_deref();
+            match act {
+                Next::Ready => app.at(within, App::ready_pull),
+                Next::Merge => app.at(within, App::start_merge),
+                Next::Resolve => app.ask_about_own_pull(within, asks::conflicts, tx),
+                Next::Fix => app.ask_about_own_pull(within, asks::findings, tx),
+            }
+        })
     })
+}
+
+/// That the agent is woken by what happens to it, and the way to end that.
+fn watched(app: &App, pull: &Pull, look: &Look) -> Option<El> {
+    let open = matches!(pull.state, PullState::Open | PullState::Draft);
+    let thread = app.thread().filter(|it| open && it.watching.is_some())?.id;
+    let (ink, texts) = (look.theme.t.muted_foreground, look.texts);
+    let sign = |glyph, rest, over| {
+        let sign = icon(glyph, 14.0).color(ink).a11y_hidden();
+        row().pin(Some(5.0), None, None, Some(3.0)).group_opacity(rest, over).child(sign)
+    };
+    let eye = row()
+        .key("watched")
+        .size(20.0, size::TARGET)
+        .my((20.0 - size::TARGET) / 2.0)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(texts.stop_watching.replacen("{}", &pull.number.to_string(), 1))
+        .help(texts.is_watched)
+        .focusable(true)
+        .hover_group()
+        .child(sign(&icons::EYE, 1.0, 0.0))
+        .child(sign(&icons::EYE_OFF, 0.0, 1.0));
+    Some(eye.on_press(move |app: &mut App| app.run(Command::Watch { thread, on: false })))
 }
 
 /// Its title, which leads to it, and below that how it stands.
@@ -167,6 +228,7 @@ pub fn pull_request(side: Side<'_>, pull: &Pull, look: &Look) -> El {
             row().key("checks").gap(4.0).center_y().child(sign).children(failed).a11y_hidden()
         }))
         .child(spacer())
+        .children(own.then(|| watched(side.app, pull, look)).flatten())
         .children(next(side, pull, look));
     col().key("pull").w_full().pb(6.0).child(head).child(state)
 }

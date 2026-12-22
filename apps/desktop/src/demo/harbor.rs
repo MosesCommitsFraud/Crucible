@@ -60,6 +60,10 @@ pub const SCENES: &[Scene] = &[
     ("harbor-approval", |app| show(app, "Rate limit the public search endpoint")),
     ("harbor-question", |app| show(app, "Speed up zsh startup")),
     ("harbor-plan", |app| show(app, "Cache search results")),
+    ("harbor-drop", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.dropping = true;
+    }),
     ("harbor-plan-save", |app| {
         show(app, "Cache search results");
         let id = app.asked().map(|it| it.id);

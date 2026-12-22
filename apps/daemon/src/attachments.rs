@@ -1,4 +1,4 @@
-//! Images that were given to messages. They are kept beside the database, since what was pasted is nowhere else
+//! Images and files that were given to messages. They are kept beside the database, since what was pasted is nowhere else
 //! and other files may change or go.
 
 use std::collections::HashSet;
@@ -20,6 +20,8 @@ const BYTES: usize = 3_500_000;
 const WHOLE: usize = 10 * 1024 * 1024;
 /// Against images that are small as a file and huge in memory.
 const MEMORY: u64 = 512 * 1024 * 1024;
+/// How much of a name is kept, in letters.
+const LONGEST: usize = 80;
 /// How long one is kept that no message has. It may still belong to a draft.
 const GRACE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
@@ -34,16 +36,28 @@ impl Attachments {
     }
 
     /// Takes an image, smaller if some providers would not take it like this, or if `whole` only if none would.
-    pub async fn keep(&self, name: String, bytes: Vec<u8>, whole: bool) -> Result<Reply, Failure> {
+    /// With `file` also what is none, as it is.
+    pub async fn keep(
+        &self,
+        name: String,
+        bytes: Vec<u8>,
+        whole: bool,
+        file: bool,
+    ) -> Result<Reply, Failure> {
         let folder = self.folder.clone();
         let kept = tokio::task::spawn_blocking(move || {
-            let (bytes, kind) = fitting(bytes, whole).ok_or_else(|| Failure::from(Reason::NoImage))?;
-            let path = folder.join(format!("{}.{kind}", ItemId::new()));
+            let unlike = if file { Some(bytes.clone()) } else { None };
+            let (bytes, end, image) = match (fitting(bytes, whole), unlike) {
+                (Some((bytes, kind)), _) => (bytes, format!(".{kind}"), true),
+                (None, Some(bytes)) => (bytes, format!("-{}", plain(&name)), false),
+                (None, None) => return Err(Reason::NoImage.into()),
+            };
+            let path = folder.join(format!("{}{end}", ItemId::new()));
             write(&folder, &path, &bytes)
                 .map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
             let path = path.to_str().context("this path has no text").map(str::to_owned);
             let path = path.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
-            Ok(Reply::Attached { attachment: Attachment { name, path, image: true } })
+            Ok(Reply::Attached { attachment: Attachment { name, path, image } })
         });
         kept.await.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?
     }
@@ -68,6 +82,13 @@ impl Attachments {
         }
         Ok(count)
     }
+}
+
+/// A name that every system takes. The agent sees it, and its end says what the file is.
+fn plain(name: &str) -> String {
+    let fine = |it: char| if it.is_alphanumeric() || "-_.".contains(it) { it } else { '-' };
+    let name: String = name.chars().rev().take(LONGEST).map(fine).collect();
+    name.chars().rev().collect::<String>().trim_end_matches('.').to_owned()
 }
 
 fn write(folder: &Path, path: &Path, bytes: &[u8]) -> Result<()> {
@@ -130,6 +151,13 @@ mod tests {
         let image = RgbaImage::from_fn(width, height, pixel);
         DynamicImage::from(image).write_to(&mut bytes, ImageFormat::Png).unwrap();
         bytes.into_inner()
+    }
+
+    #[test]
+    fn a_name_fits_every_system() {
+        assert_eq!(plain("notes: day 1.txt"), "notes--day-1.txt");
+        assert_eq!(plain("../../a\\b."), "..-..-a-b");
+        assert_eq!(plain(&("x".repeat(200) + ".txt")).len(), LONGEST);
     }
 
     #[test]

@@ -940,6 +940,9 @@ pub enum Call {
         /// Only what no provider takes is made smaller.
         #[serde(default)]
         whole: bool,
+        /// What is no image is kept too, for the agent to read.
+        #[serde(default)]
+        file: bool,
     },
     /// Copies a repository to a folder that does not exist yet, and adds it as a project. Answered once it is
     /// there. It goes on without this client, and [`Call::Clones`] says how far it is.

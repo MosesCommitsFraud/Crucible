@@ -13,6 +13,7 @@ use rune::{Color, El, LinkPaint, Span, TextEdit, Tx, col, row, text};
 use rune_kit::{Markdown, MarkdownStyle, MenuState};
 
 use crate::app::{App, Notice};
+use crate::artifacts::Artifacts;
 use crate::desk::{Desk, On};
 use crate::project::{Listed, hint};
 use crate::pull_page::approve::Approval;
@@ -64,6 +65,7 @@ pub struct Pulls {
     /// The log of the check in sight, by the address of the check. `None` while it is asked for.
     pub log: Option<(String, Option<Result<String, Failure>>)>,
     pub whole_log: bool,
+    pub artifacts: Artifacts,
     /// Remarks of programs are left out, and what is settled or was set aside.
     pub no_bots: bool,
     pub no_settled: bool,
@@ -106,10 +108,13 @@ pub enum PullTab {
     /// Only while the user wants guides.
     Guide,
     Checks,
+    /// Only where the server has them.
+    Artifacts,
 }
 
 impl PullTab {
-    pub const ALL: [Self; 5] = [Self::Summary, Self::Timeline, Self::Code, Self::Guide, Self::Checks];
+    pub const ALL: [Self; 6] =
+        [Self::Summary, Self::Timeline, Self::Code, Self::Guide, Self::Checks, Self::Artifacts];
 }
 
 /// What is only done after a second press.
@@ -251,6 +256,7 @@ impl App {
         self.place_talks();
         self.place_ticks();
         self.look_at_check();
+        self.look_at_artifacts();
     }
 
     /// The talks stand below their lines in the changes, too.
@@ -278,6 +284,7 @@ impl App {
                 self.cut_guide();
             }
             PullTab::Checks => self.look_at_check(),
+            PullTab::Artifacts => self.look_at_artifacts(),
             _ => {}
         }
     }

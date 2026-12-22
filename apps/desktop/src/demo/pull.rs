@@ -56,6 +56,9 @@ pub const SCENES: &[Scene] = &[
         upgrade(app, PullTab::Checks);
         app.pulls.log = Some((JOB.into(), Some(Ok(LOG.into()))));
     }),
+    ("harbor-pull-artifacts", |app| reported(app, reports(), Some(1))),
+    ("harbor-pull-artifacts-html", |app| reported(app, reports(), Some(2))),
+    ("harbor-pull-artifacts-none", |app| reported(app, PullArtifacts::default(), None)),
     ("harbor-pull-page", flaky),
     ("harbor-pull-tab", beside),
     ("harbor-pulls-tab", |app| {
@@ -210,6 +213,7 @@ const CAN: PullCan = PullCan {
     revert: true,
     allow_runs: false,
     only_advises: false,
+    artifacts: false,
     maintainers: None,
 };
 
@@ -254,6 +258,36 @@ fn upgrade(app: &mut App, tab: PullTab) {
         app.pulls.files.set_split(false);
         app.pull_diff_known(project, number, None, Ok(Changes { patch: PATCH.into(), ..Changes::default() }));
     }
+}
+
+/// What programs put beside it, with one of them open.
+fn reported(app: &mut App, found: PullArtifacts, open: Option<u64>) {
+    upgrade(app, PullTab::Summary);
+    if let Some(Ok(detail)) = &mut app.pulls.detail {
+        detail.can.artifacts = true;
+    }
+    app.show_pull_tab(PullTab::Artifacts);
+    app.pulls.artifacts.known = Some(Ok(found));
+    app.pulls.artifacts.open = open;
+}
+
+fn reports() -> PullArtifacts {
+    let one = |number, name: &str, body: Option<ArtifactBody>| PullArtifact {
+        number,
+        name: name.into(),
+        author: "harbor-ci".into(),
+        commit: COMMIT.into(),
+        body,
+    };
+    let size = "## Bundle size\n\n| File | Before | After |\n| --- | --- | --- |\n| app.js | 212 kB | 209 kB |\n\n\
+                The image got **3 kB** smaller.";
+    let page = "<!doctype html>\n<title>Coverage</title>\n<h1>Coverage</h1>\n<p>91.4 % of the lines, 0.2 more than before.</p>\n";
+    let all = vec![
+        one(1, "Bundle size", Some(ArtifactBody::Markdown(size.into()))),
+        one(2, "Coverage", Some(ArtifactBody::Html(page.into()))),
+        one(3, "Full test log", None),
+    ];
+    PullArtifacts { all, more: true }
 }
 
 /// The user's own, which is ready.

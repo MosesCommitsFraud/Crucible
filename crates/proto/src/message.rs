@@ -17,11 +17,11 @@ use crate::model::{
     Content, Conversation, Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Issue,
     IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local,
     Logged, McpFound, McpSetup, McpState, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice,
-    NoticeAct, Outgoing, Overview, Parcel, Plugin, Prices, Program, ProjectFolder, Pull, PullAct, PullDetail,
-    PullEdit, PullOptions, QuotaSource, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct,
-    RunDetail, Said, Section, Server, Service, ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink,
-    Team, TeamTemplate, Terminal, TerminalPlace, ToolLeave, Touched, TrackedFolder, Tracking, Underway,
-    Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
+    NoticeAct, Outgoing, Overview, Parcel, Plugin, Prices, Program, ProjectFolder, Pull, PullAct,
+    PullArtifacts, PullDetail, PullEdit, PullOptions, QuotaSource, Release, ReleaseDetail, ReleaseDraft,
+    Repository, Run, RunAct, RunDetail, Said, Section, Server, Service, ServiceKey, SignedIn, Skill, Span,
+    Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace, ToolLeave, Touched, TrackedFolder,
+    Tracking, Underway, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::model::{ForgeHost, Publish, Published};
@@ -473,6 +473,13 @@ pub enum Call {
     CheckLog {
         project: ProjectId,
         url: String,
+    },
+    /// What was put beside a pull request for its commit `head`, a few at a time. The first page is 1.
+    PullArtifacts {
+        project: ProjectId,
+        number: u64,
+        head: String,
+        page: u32,
     },
     /// Pushes the branch of the thread's folder and opens a pull request for it.
     OpenPull {
@@ -1370,6 +1377,7 @@ pub enum Reply {
     CheckLog {
         log: String,
     },
+    PullArtifacts(PullArtifacts),
     /// What is not saved, so nothing was removed. Empty if the worktree is gone.
     RemovedWorktree {
         #[serde(default)]
@@ -2114,6 +2122,7 @@ mod tests {
                 project: ProjectId::new(),
                 url: "https://github.com/o/r/actions/runs/1/job/2".into(),
             },
+            Call::PullArtifacts { project: ProjectId::new(), number: 7, head: "c0ffee".into(), page: 1 },
             Call::MergePull { thread, number: 7, head: "c0ffee".into(), how: Merging::Squash },
             Call::Changes {
                 thread,

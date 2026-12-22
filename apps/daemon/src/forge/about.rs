@@ -53,6 +53,8 @@ pub fn add(detail: &mut PullDetail, said: &Value) {
         // Known only once the runs are looked for.
         allow_runs: false,
         only_advises: !writes,
+        // Servers of companies do not have them.
+        artifacts: detail.pull.as_ref().is_some_and(|it| it.url.starts_with("https://github.com/")),
         maintainers: (!ended
             && ["viewerDidAuthor", "isCrossRepository"].iter().all(|it| yes(it))
             && pull["headRepositoryOwner"]["__typename"] == "User"

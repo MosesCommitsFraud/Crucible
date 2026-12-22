@@ -1394,6 +1394,9 @@ impl App {
                 self.run_log_known(&url, log.clone());
                 self.log_known(&url, log);
             }
+            News::PullArtifacts(project, number, page, found) => {
+                self.pull_artifacts_known((project, number), &page, found);
+            }
             News::PullDiff(project, number, commit, found) => {
                 self.pull_diff_known(project, number, commit.as_deref(), found);
             }

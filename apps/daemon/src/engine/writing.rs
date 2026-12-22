@@ -1,17 +1,19 @@
 //! Which threads get texts that a model wrote, and what becomes of them.
 
+use std::path::Path;
 use std::pin::pin;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use crucible_agent::scripted;
 use crucible_proto::{
-    Account, Attachment, COMPACT, Command, CommandId, Failure, FailureKind, ModelClass, Reason, Reply,
-    ThreadId, Writer, Writing, WritingNow,
+    Account, Attachment, COMPACT, Command, CommandId, Failure, FailureKind, ModelClass, Outgoing, Reason,
+    Reply, ThreadId, Writer, Writing, WritingNow,
 };
 use tokio::sync::{Mutex, Notify};
 
 use super::{Answered, Engine, Message, Report, Worker, Worktree, internal};
+use crate::writing::forge::{self, Manner};
 use crate::writing::{self, Desk, prompts};
 
 /// The agent waits for the name of its branch, so it may not take long.
@@ -22,6 +24,46 @@ pub struct Retitling {
     desk: Desk,
     about: prompts::Title,
     before: String,
+}
+
+/// What it takes to write about the work of a thread.
+pub struct Describing {
+    desk: Option<Desk>,
+    writing: Writing,
+    /// What the thread is called.
+    title: String,
+    said: String,
+}
+
+impl Describing {
+    async fn manner(&self, folder: &Path) -> Manner {
+        let claude = self.desk.as_ref().is_some_and(|it| it.provider.account().provider == "claude");
+        Manner::of(&self.writing, folder, claude).await
+    }
+
+    async fn commit(&self, folder: &Path) -> Result<String> {
+        let desk = self.desk.as_ref().context("no model can write")?;
+        let changes = crucible_git::uncommitted_summary(folder).await?;
+        anyhow::ensure!(!changes.files.is_empty(), "nothing has changed");
+        let (branch, manner) = (crucible_git::branch(folder).await?, self.manner(folder).await);
+        let prompt = forge::commit_prompt(branch.as_deref(), &manner, &changes);
+        desk.commit(prompt, manner.conventional).await?.context("the model has no message for it")
+    }
+
+    async fn pull(&self, folder: &Path, remote: &str, branch: &str, onto: &str) -> Result<(String, String)> {
+        let desk = self.desk.as_ref().context("no model can write")?;
+        let changes = crucible_git::branch_summary(folder, remote, onto).await?;
+        let base = format!("refs/remotes/{remote}/{onto}");
+        let template = if self.writing.templates {
+            crucible_git::pull_template(folder, &base).await.unwrap_or_default()
+        } else {
+            None
+        };
+        let (branch, onto, said) = (branch.to_owned(), onto.to_owned(), self.said.clone());
+        let pull = forge::Pull { branch, onto, changes, template, said };
+        let (title, body) = desk.pull(forge::pull_prompt(&pull, &self.manner(folder).await)).await?;
+        Ok((title.context("the model has no title for it")?, body))
+    }
 }
 
 /// How the branch of a new worktree is named after the first message.
@@ -117,7 +159,55 @@ impl Engine {
     }
 }
 
+impl Engine {
+    async fn describing(&self, thread: ThreadId) -> Result<Describing, Failure> {
+        self.ask(|reply| Message::Describing { thread, reply }).await
+    }
+
+    /// The message for what is not committed in the thread's folder. The title of the thread, if no model finds one.
+    pub(super) async fn commit_message(&self, thread: ThreadId, folder: &Path) -> Result<String, Failure> {
+        let describing = self.describing(thread).await?;
+        Ok(describing.commit(folder).await.unwrap_or_else(|error| {
+            log::info!("a commit is called like its thread: {error:#}");
+            Some(describing.title)
+                .filter(|it| !it.is_empty())
+                .unwrap_or_else(|| "Update project files".into())
+        }))
+    }
+
+    /// The title and the description for what is on the thread's branch. Without a model, what the commits say.
+    pub(super) async fn pull_words(
+        &self,
+        thread: ThreadId,
+        folder: &Path,
+        found: &Outgoing,
+    ) -> Result<(String, String), Failure> {
+        let describing = self.describing(thread).await?;
+        let known = |it: &Option<String>| it.clone().unwrap_or_default();
+        let (remote, branch, onto) = (known(&found.remote), known(&found.branch), known(&found.onto));
+        let written = describing.pull(folder, &remote, &branch, &onto).await;
+        let (title, body) = written.unwrap_or_else(|error| {
+            log::info!("a pull request is called like its thread: {error:#}");
+            match found.beyond.as_slice() {
+                [only] => (only.title.clone(), String::new()),
+                all => {
+                    let lines: Vec<_> = all.iter().rev().map(|it| format!("- {}", it.title)).collect();
+                    (describing.title, lines.join("\n"))
+                }
+            }
+        });
+        Ok((title, forge::closing(body, writing::branch::issue(&branch))))
+    }
+}
+
 impl Worker {
+    pub(super) fn describing(&self, thread: ThreadId) -> Result<Describing, Failure> {
+        let title = self.state.threads.get(&thread).ok_or(Reason::NoThread)?.title.clone();
+        let conversation = self.store.conversation(thread).map_err(|error| internal(&error))?;
+        let said = writing::said(&conversation, writing::FOR_PULL);
+        Ok(Describing { desk: self.desk(thread, true), writing: self.choices.now().clone(), title, said })
+    }
+
     pub(super) fn writing(&mut self, set: Option<Writing>) -> Answered {
         if let Some(writing) = set {
             self.choices.set(writing)?;
@@ -211,7 +301,7 @@ impl Worker {
     pub(super) fn retitling(&self, thread: ThreadId) -> Result<Retitling, Failure> {
         let before = self.state.threads.get(&thread).ok_or(Reason::NoThread)?.title.clone();
         let conversation = self.store.conversation(thread).map_err(|error| internal(&error))?;
-        let said = writing::said(&conversation);
+        let said = writing::said(&conversation, writing::FOR_TITLE);
         if said.is_empty() {
             return Err(Failure::new(FailureKind::Conflict, "nothing was said in this thread yet"));
         }

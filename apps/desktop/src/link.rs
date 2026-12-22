@@ -15,7 +15,7 @@ use crucible_proto::{
     KnownProject, LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct,
     Outgoing, Program, ProjectId, Pull, PullDetail, PullEdit, PullOptions, Reason, Release, ReleaseDetail,
     ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent,
-    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup,
+    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Verdict, WorktreeSetup, Writing, WritingNow,
 };
 use tokio::sync::mpsc;
 
@@ -63,6 +63,8 @@ pub enum News {
     /// The user's own team templates, or why a change of them failed.
     Templates(Result<Vec<crucible_proto::TeamTemplate>, Failure>),
     ToolGroups(Vec<String>),
+    /// How short texts are written, and by which model.
+    Writing(WritingNow),
     AccountTasks(std::collections::BTreeMap<String, u32>),
     ModelClasses(Vec<crucible_proto::ClassModel>),
     /// The MCP servers set up in Crucible, or why a change of them failed.
@@ -235,6 +237,7 @@ enum Wish {
     Llama(Option<crucible_proto::LlamaStart>),
     Tasks,
     ToolGroups(Option<(String, bool)>),
+    Writing(Option<Writing>),
     Local,
     Load,
     Hand(Call),
@@ -294,8 +297,8 @@ enum Wish {
     MergeOnPage(ProjectId, u64, String, MergeAct),
     /// One of the calls that do something with a pull request.
     ActOnPull(ThreadId, Call),
-    /// Whether it is also pushed.
-    Commit(ThreadId, String, bool),
+    /// Whether it is also pushed, and whether an empty message is written by a model.
+    Commit(ThreadId, String, bool, bool),
     Push(ThreadId),
     Storage,
     /// Since then.
@@ -670,6 +673,12 @@ impl Link {
         self.wish(Wish::SwitchSkill(account, name, on));
     }
 
+    /// Answered with [`News::Writing`], after changing it if there is something to change. A daemon that does not
+    /// know it says nothing.
+    pub fn writing(&self, set: Option<Writing>) {
+        self.wish(Wish::Writing(set));
+    }
+
     /// Answered with [`News::ToolGroups`], after switching one if it is named.
     pub fn tool_groups(&self, switch: Option<(String, bool)>) {
         self.wish(Wish::ToolGroups(switch));
@@ -979,8 +988,9 @@ impl Link {
         self.wish(Wish::CheckLog(project, url));
     }
 
-    pub fn open_pull(&self, thread: ThreadId, title: String, body: String, draft: bool) {
-        self.wish(Wish::ActOnPull(thread, Call::OpenPull { thread, title, body, draft }));
+    /// With `write`, a model writes what is empty.
+    pub fn open_pull(&self, thread: ThreadId, title: String, body: String, draft: bool, write: bool) {
+        self.wish(Wish::ActOnPull(thread, Call::OpenPull { thread, title, body, draft, write }));
     }
 
     pub fn ready_pull(&self, thread: ThreadId, number: u64) {
@@ -992,8 +1002,9 @@ impl Link {
         self.wish(Wish::ActOnPull(thread, Call::MergePull { thread, number, head, how }));
     }
 
-    pub fn commit(&self, thread: ThreadId, message: String, push: bool) {
-        self.wish(Wish::Commit(thread, message, push));
+    /// With `write`, a model writes the message if it is empty.
+    pub fn commit(&self, thread: ThreadId, message: String, push: bool, write: bool) {
+        self.wish(Wish::Commit(thread, message, push, write));
     }
 
     pub fn storage(&self) {
@@ -1684,10 +1695,10 @@ async fn serve(
                         }));
                     });
                 }
-                Some(Wish::Commit(thread, message, push)) => {
+                Some(Wish::Commit(thread, message, push, write)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let mut result = leave(&client, Call::Commit { thread, message }).await;
+                        let mut result = leave(&client, Call::Commit { thread, message, write }).await;
                         if push && let Ok(found) = &result {
                             // It stays committed, also if the server refuses it.
                             report(News::Outgoing(thread, found.clone()));
@@ -1963,6 +1974,13 @@ async fn serve(
                             report(News::Problem(error.into()));
                         }
                         ask(&client, Call::Listening { thread }, &report, move |it| listening(thread, it));
+                    });
+                }
+                Some(Wish::Writing(set)) => {
+                    let call = set.map_or(Call::Writing, |writing| Call::SetWriting { writing });
+                    ask(&client, call, &report, |reply| match reply {
+                        Reply::Writing(now) => Some(News::Writing(*now)),
+                        _ => None,
                     });
                 }
                 Some(Wish::ToolGroups(switch)) => {

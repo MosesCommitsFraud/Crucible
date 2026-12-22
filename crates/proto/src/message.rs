@@ -320,6 +320,9 @@ pub enum Call {
         body: String,
         #[serde(default)]
         draft: bool,
+        /// A title or a description that is empty is written from what the branch changes.
+        #[serde(default)]
+        write: bool,
     },
     /// A draft is ready for others to look at.
     ReadyPull {
@@ -338,6 +341,9 @@ pub enum Call {
     Commit {
         thread: ThreadId,
         message: String,
+        /// An empty message is written from what changed.
+        #[serde(default)]
+        write: bool,
     },
     /// Pushes the branch of the thread's folder, never by force. Refused if a commit names an agent as an author.
     Push {
@@ -1348,7 +1354,13 @@ mod tests {
             },
             Call::Outgoing { thread },
             Call::Pull { thread },
-            Call::OpenPull { thread, title: "Add a file".into(), body: "Why".into(), draft: true },
+            Call::OpenPull {
+                thread,
+                title: "Add a file".into(),
+                body: "Why".into(),
+                draft: true,
+                write: false,
+            },
             Call::ReadyPull { thread, number: 7 },
             Call::Pulls { project: ProjectId::new(), ended: true },
             Call::Names { project: ProjectId::new() },
@@ -1437,7 +1449,8 @@ mod tests {
             },
             Call::MergePull { thread, number: 7, head: "c0ffee".into(), how: Merging::Squash },
             Call::Changes { thread, span: Span::Commit { id: "1f".into() }, ignore_space: true },
-            Call::Commit { thread, message: "Add a file".into() },
+            Call::Commit { thread, message: "Add a file".into(), write: false },
+            Call::Commit { thread, message: String::new(), write: true },
             Call::Push { thread },
             Call::Storage,
             Call::LastStorage,

@@ -1081,7 +1081,7 @@ async fn work_is_committed_at_rest_and_pushed() {
     app.send("wait").await;
     app.turn(TurnState::Running).await;
     std::fs::write(tree.join("new"), "").unwrap();
-    let commit = || Call::Commit { thread, message: "Add a file".into() };
+    let commit = || Call::Commit { thread, message: "Add a file".into(), write: false };
     assert!(matches!(ask(&app, commit()).await, Err(ClientError::Refused(_))));
     soon(app.client.run(Command::Stop { thread })).await.unwrap();
     app.turn(TurnState::Stopped).await;
@@ -1135,6 +1135,7 @@ async fn work_is_committed_at_rest_and_pushed() {
         title: title.into(),
         body: body.into(),
         draft: false,
+        write: false,
     };
     assert!(soon(app.client.call(open(" ", ""))).await.is_err());
     let signed = open("Add a file", "Co-Authored-By: Claude <noreply@example.invalid>");

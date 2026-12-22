@@ -1485,6 +1485,14 @@ const OWN: &[Scene] = &[
         let message = Some(TextEdit::new("Pufferung im Logger prüfen"));
         app.leaving = Some(Leaving { found: outgoing(true), message, ..Leaving::default() });
     }),
+    ("commit-empty", |app| {
+        conversation(app, TurnState::Finished);
+        app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
+        app.reviewing = true;
+        app.writing = Some(writes());
+        let message = Some(TextEdit::new(""));
+        app.leaving = Some(Leaving { found: outgoing(true), message, ..Leaving::default() });
+    }),
     ("commit-large", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
@@ -1694,6 +1702,11 @@ const OWN: &[Scene] = &[
             ("Logger beim Beenden leeren", "Die letzten Zeilen gingen beim Beenden verloren.");
         let writing = Writing { title: TextEdit::new(title), body: TextEdit::new(body), draft: false };
         app.leaving.as_mut().expect("there is something").pull = Some(writing);
+    }),
+    ("pull-empty", |app| {
+        pushed(app);
+        app.writing = Some(writes());
+        app.leaving.as_mut().expect("there is something").pull = Some(Writing::default());
     }),
     ("pull-waiting", |app| {
         pushed(app);
@@ -2488,6 +2501,17 @@ fn outgoing(signed: bool) -> Outgoing {
         pushed_large: Vec::new(),
         guarded: None,
     }
+}
+
+/// A cheap model is ready to write short texts.
+fn writes() -> crucible_proto::WritingNow {
+    let writer = crucible_proto::Writer {
+        account: "codex".into(),
+        model: "gpt-6-luna".into(),
+        effort: Some("low".into()),
+    };
+    let writer = Some(writer);
+    crucible_proto::WritingNow { forge_writer: writer.clone(), writer, ..Default::default() }
 }
 
 /// One file that GitHub refuses and one that it warns about.

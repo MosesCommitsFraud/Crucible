@@ -2,7 +2,7 @@
 
 use super::*;
 
-async fn say(folder: &Path, arguments: &[&str]) -> String {
+pub(crate) async fn say(folder: &Path, arguments: &[&str]) -> String {
     let output = run(folder, arguments).await.unwrap();
     assert!(output.status.success(), "{}", text(&output.stderr));
     text(&output.stdout)

@@ -335,6 +335,7 @@ texts! {
     merge_commit: "Merge-Commit", "Merge commit";
     merge_rebase: "Rebase", "Rebase";
     commit_message: "Nachricht zum Commit", "Commit message";
+    written_if_empty: "Leer lassen, um automatisch schreiben zu lassen", "Leave empty to auto-generate";
     commit_signed: "Dieser Commit nennt einen Agenten als Autor und wird nicht gepusht:", "This commit names an agent as an author and is not pushed:";
     push: "Pushen", "Push";
     uncommitted: "Nicht committet", "Not committed";

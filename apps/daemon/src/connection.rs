@@ -154,9 +154,9 @@ async fn read(
             while looking.join_next().await.is_some() {}
         }
         let result = match message.call {
-            Call::Commit { thread, message: text } => {
+            Call::Commit { thread, message: text, write } => {
                 let engine = engine.clone();
-                later(message.id, &outgoing, async move { engine.commit(thread, &text).await });
+                later(message.id, &outgoing, async move { engine.commit(thread, &text, write).await });
                 continue;
             }
             Call::Attach { name, data } => {
@@ -257,13 +257,11 @@ async fn read(
                 later(message.id, &outgoing, async move { engine.push(thread).await });
                 continue;
             }
-            Call::OpenPull { thread, title, body, draft } => {
+            Call::OpenPull { thread, title, body, draft, write } => {
                 let engine = engine.clone();
-                later(
-                    message.id,
-                    &outgoing,
-                    async move { engine.open_pull(thread, &title, &body, draft).await },
-                );
+                later(message.id, &outgoing, async move {
+                    engine.open_pull(thread, &title, &body, draft, write).await
+                });
                 continue;
             }
             Call::ReadyPull { thread, number } => {

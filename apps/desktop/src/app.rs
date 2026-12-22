@@ -540,6 +540,9 @@ pub struct App {
     /// The profile the browser has beside a thread, where it is not the usual one.
     pub profiles: HashMap<ThreadId, crucible_proto::Cookies>,
     pub clones: Vec<Cloning>,
+    /// The question where else a project goes, and those that are on their way there.
+    pub placing: Option<crate::placing::Placing>,
+    pub placed: crate::placing::Placed,
     /// Those that ended since the window is connected. A list that was on its way may still name them.
     pub cloned: HashSet<ProjectId>,
     /// What would be lost with a worktree, until the user decided.
@@ -811,6 +814,8 @@ impl App {
             own_screens: Default::default(),
             browser: Default::default(),
             clones: Vec::new(),
+            placing: None,
+            placed: crate::placing::Placed::default(),
             cloned: HashSet::new(),
             unsaved: None,
             snoozing: None,
@@ -1334,7 +1339,9 @@ impl App {
             News::FileChanged(thread, change, result) => self.file_changed(thread, change, result),
             News::Found(thread, words, result) => self.contents_found(thread, words, result),
             News::Said(words, seeker, result) => self.said_found(words, seeker, result),
-            News::Clones(clones) => self.clones_known(clones),
+            News::Clones(home, clones) => self.clones_known(&home, clones),
+            News::Ignored(project, words, listed) => self.ignored_known(project, words, listed),
+            News::Placed(project, result) => self.placed(project, result),
             News::Made(project, result) => self.made(project, result),
             News::Mentionable(place, paths) => self.mentionable(place, paths),
             News::Files(thread, result) => self.files_listed(thread, result),
@@ -1376,7 +1383,7 @@ impl App {
         if let Some(link) = &self.link {
             link.accounts(Call::Accounts);
             link.programs();
-            link.clones();
+            link.clones(None);
         }
         self.storage.asked = None;
         self.recall_storage();

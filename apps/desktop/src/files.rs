@@ -142,7 +142,7 @@ impl App {
     }
 
     /// Shows a folder in the tab that shows its file.
-    fn go_to_folder(&mut self, path: &str, tx: &mut Tx) {
+    pub fn go_to_folder(&mut self, path: &str, tx: &mut Tx) {
         self.files.go_to_folder(path, tx);
         let tab = if path.is_empty() { Tab::Files } else { Tab::File(Name::of(&format!("{path}/"))) };
         self.panel.turn_into(tab);
@@ -161,7 +161,7 @@ impl App {
     }
 
     /// The tabs of a file that is gone. In its place stand the others.
-    fn drop_file_tabs(&mut self, gone: &str) {
+    pub fn drop_file_tabs(&mut self, gone: &str) {
         let within = |tab: &Tab| match tab {
             Tab::File(name) => {
                 name.text().strip_prefix(gone).is_some_and(|it| it.is_empty() || it.starts_with('/'))

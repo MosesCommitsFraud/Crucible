@@ -293,12 +293,13 @@ fn ends(
         .radius(size::SMALL_RADIUS)
         .hover_fill(t.muted)
         .child(icon(&icons::X, SIGN).color(t.foreground).a11y_hidden());
-    // Easier to hit than it looks.
+    // Easier to hit than it looks, but only to the left, as a short name begins right after it.
     let close = row()
         .key("close")
-        .absolute(-4.0, -4.0)
+        .absolute(-6.0, -4.0)
         .size(size::TARGET, size::TARGET)
-        .center()
+        .pl(6.0)
+        .center_y()
         .group_opacity(0.0, 1.0)
         .cursor(Cursor::Pointer)
         .role("button")

@@ -4,7 +4,6 @@ use crucible_proto::ItemKind;
 use rune::Key;
 
 use super::{Window, scene, texts};
-use crate::tabs::Tab;
 
 #[test]
 fn a_file_the_user_names_leads_there() {
@@ -15,7 +14,7 @@ fn a_file_the_user_names_leads_there() {
     window.click_text("checkout-plan.pdf");
     window.settle();
     let app = &window.rt.state;
-    assert!(app.beside() && app.panel.shown == Tab::Files);
+    assert!(app.beside() && app.panel.shown.is_files());
 }
 
 #[test]

@@ -5,7 +5,6 @@ use rune::Key;
 
 use super::{Window, scene, texts, with_daemon};
 use crate::app::App;
-use crate::tabs::Tab;
 
 #[test]
 fn a_folder_is_written_and_added_or_made() {
@@ -95,7 +94,7 @@ fn a_file_is_found_by_its_letters_and_opened() {
     window.press(Key::Enter);
     window.settle();
     let app = &window.rt.state;
-    assert!(app.palette.is_none() && app.panel.shown == Tab::Files);
+    assert!(app.palette.is_none() && app.panel.shown.is_files());
     assert_eq!(app.files.opened(), Some("src/queue.ts"));
     // It was opened alone, so it closes at once.
     window.command('p');

@@ -21,7 +21,7 @@ impl Browsing {
         let page = self.tabs.iter().find(|it| it.id == id)?;
         let named = !page.title.trim().is_empty() && page.title != "about:blank";
         let name = if named { &page.title } else { super::visits::host(&page.url) };
-        Some(name).filter(|_| named || page.url.contains("://"))
+        (named || page.url.contains("://")).then_some(name)
     }
 
     fn has(&self, id: &str) -> bool {

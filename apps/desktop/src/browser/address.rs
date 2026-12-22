@@ -37,6 +37,19 @@ pub fn resolve(written: &str, search: &str) -> Option<String> {
     Some(fill(search, written))
 }
 
+/// The address of a file on the computer of the browser.
+pub fn file_address(path: &str) -> String {
+    let encode = |path: &str| encoded(path, b"-_.~/:");
+    if path.starts_with('/') {
+        return format!("file://{}", encode(path));
+    }
+    let path = path.replace('\\', "/");
+    match path.strip_prefix("//") {
+        Some(share) => format!("file://{}", encode(share)),
+        None => format!("file:///{}", encode(&path)),
+    }
+}
+
 /// What stands before the first colon, if it can be a scheme.
 fn scheme(written: &str) -> Option<String> {
     let (name, _) = written.split_once(':')?;
@@ -54,15 +67,20 @@ fn is_host(host: &str) -> bool {
 
 /// Puts words into the address of a search, as `encodeURIComponent` writes them.
 fn fill(search: &str, words: &str) -> String {
+    search.replace("%s", &encoded(words, b"-_.!~*'()"))
+}
+
+/// Everything but letters, digits and what is in `plain`, as numbers.
+fn encoded(words: &str, plain: &[u8]) -> String {
     let mut written = String::with_capacity(words.len());
     for byte in words.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+        if byte.is_ascii_alphanumeric() || plain.contains(&byte) {
             written.push(char::from(byte));
         } else {
             written.push_str(&format!("%{byte:02X}"));
         }
     }
-    search.replace("%s", &written)
+    written
 }
 
 #[cfg(test)]
@@ -70,6 +88,13 @@ mod tests {
     use super::*;
 
     const DUCKDUCKGO: &str = "https://duckduckgo.com/?q=%s";
+
+    #[test]
+    fn a_file_has_an_address() {
+        assert_eq!(file_address("/srv/a b/x#1.html"), "file:///srv/a%20b/x%231.html");
+        assert_eq!(file_address(r"C:\a\b.pdf"), "file:///C:/a/b.pdf");
+        assert_eq!(file_address(r"\\box\a.html"), "file://box/a.html");
+    }
 
     #[test]
     fn addresses_are_told_from_words_to_search_for() {

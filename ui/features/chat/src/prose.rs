@@ -93,7 +93,7 @@ impl<S: 'static> Written<S> {
     /// `tables` says whether they are set apart.
     fn markdown(&self, said: &str, tables: bool) -> Markdown {
         let theme = &self.look.theme;
-        let (follow, dark, t) = (self.access.follow, theme.dark, theme.t);
+        let (follow, offer, dark, t) = (self.access.follow, self.access.offer_link, theme.dark, theme.t);
         let writer = self
             .skills
             .as_ref()
@@ -151,6 +151,12 @@ impl<S: 'static> Written<S> {
             .on_link_tx(move |state: &mut S, url, tx: &mut Tx| {
                 if let Some(link) = mentioned(url) {
                     follow(state, link, tx);
+                }
+            })
+            .on_link_secondary_key(0)
+            .on_link_secondary(move |state: &mut S, url, at, _| {
+                if let Some(link) = mentioned(url) {
+                    offer(state, link, at);
                 }
             });
         match marks {

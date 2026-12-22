@@ -64,6 +64,7 @@ mod issue_page;
 mod issues;
 mod limited;
 mod link;
+mod link_menu;
 mod local;
 mod machine;
 mod making;

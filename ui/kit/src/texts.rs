@@ -2213,6 +2213,8 @@ texts! {
     copy_relative_path: "Relativen Pfad kopieren", "Copy relative path";
     open_in_viewer: "Im Dateibetrachter öffnen", "Open in file viewer";
     preview_named: "Vorschau von {}", "Preview {}";
+    preview_media: "Medienvorschau", "Preview media";
+    open_in_own_browser: "Im integrierten Browser öffnen", "Open in integrated browser";
     file_explorer: "Datei-Explorer", "File Explorer";
     files_program: "Dateien", "Files";
     choose_editor: "Editor wählen", "Choose editor";

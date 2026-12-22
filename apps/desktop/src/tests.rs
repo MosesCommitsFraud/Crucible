@@ -32,6 +32,7 @@ mod hosts;
 mod html;
 mod issues;
 mod keys;
+mod links;
 mod lists;
 mod notices;
 mod panel;

@@ -35,6 +35,11 @@ const ASIDE: Access<App> = Access {
     has_answer: App::has_answer,
     show_answer: App::show_answer,
     follow,
+    offer_link: |app, link, at| {
+        if let Some(root) = app.aside().map(|it| it.workdir.clone()) {
+            app.offer_link_in(&root, link, at);
+        }
+    },
     retry: App::retry_aside,
     run: |app, command, tx| {
         settle_in(app, tx);

@@ -371,6 +371,7 @@ pub struct App {
     /// The image that is shown in full size.
     pub enlarged: Option<Enlarged>,
     pub picture_menu: Option<crate::picture_menu::PictureMenu>,
+    pub link_menu: Option<crate::link_menu::LinkMenu>,
     /// What describes the diagram that is.
     pub enlarged_diagram: Option<String>,
     pub enlarged_page: Option<crate::html::Enlarged>,
@@ -715,6 +716,7 @@ impl App {
             attached: HashMap::new(),
             enlarged: None,
             picture_menu: None,
+            link_menu: None,
             enlarged_diagram: None,
             enlarged_page: None,
             pages: crate::html::Pages::default(),

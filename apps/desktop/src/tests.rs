@@ -110,7 +110,10 @@ impl Window {
                 break;
             }
             let problem = self.rt.state.problem.as_ref();
-            let terminal = || self.rt.state.pane.as_ref().map(|it| it.1.text());
+            let terminal = || {
+                let app = &self.rt.state;
+                app.shown_terminal().and_then(|it| app.seen.pane(it.id)).map(|it| it.text())
+            };
             // A busy machine needs long to start a shell.
             assert!(
                 start.elapsed() < Duration::from_secs(60),

@@ -67,6 +67,10 @@ fn a_terminal_runs_below_the_chat() {
         window.rt.update(|app, _| app.settings.code_size = 13);
         window.settle();
         assert_eq!(room(window), before);
+        // A shell draws its prompt again for each size, and one that was broken in two may take the line above it
+        // along. So what is looked for later is written after that.
+        enter(window, "echo two");
+        window.until(|app| on_screen(app, "\ntwo\n"));
 
         // It goes on while it is hidden, and the message has the keyboard again.
         window.command('j');
@@ -75,13 +79,13 @@ fn a_terminal_runs_below_the_chat() {
         window.press(Key::Text("more".into()));
         assert_eq!(window.rt.state.draft().text, "more");
         window.command('j');
-        window.until(|app| on_screen(app, "\none\n"));
+        window.until(|app| on_screen(app, "\ntwo\n"));
 
         // A second one has a screen of its own, and the first one comes back when it is closed.
         window.settle();
         window.click("/panes/tools/new");
         let second = until_there(window, 2);
-        assert!(second != first && !on_screen(&window.rt.state, "\none\n"));
+        assert!(second != first && !on_screen(&window.rt.state, "\ntwo\n"));
         window.click(&format!("/line-{second}/ends/close"));
         window.settle();
         window.click("/buttons/act");
@@ -89,7 +93,7 @@ fn a_terminal_runs_below_the_chat() {
         assert_eq!(window.rt.state.shown_terminal().unwrap().id, first);
 
         // Its program decides when it ends. Without one there is nothing below the chat.
-        window.until(|app| on_screen(app, "\none\n"));
+        window.until(|app| on_screen(app, "\ntwo\n"));
         window.settle();
         window.click("/screen");
         enter(window, "exit");

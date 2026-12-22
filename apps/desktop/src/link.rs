@@ -10,14 +10,14 @@ use crucible_client::{Client, ClientError, Profile, Route, Sink, Update, Watchin
 use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Cookies, Discussing,
-    Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found, Issue, IssueAct, IssueDetail,
-    IssuePlace, IssueQuery, IssueSource, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Logged,
-    Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId, Publish, Published,
-    Pull, PullAct, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail,
-    ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent,
-    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Touched, TurnId, Verdict, WorktreeSetup,
-    Writing, WritingNow,
+    Account, Attachment, Blob, Call, Changes, Cloning, Command, Compared, Content, Conversation, Cookies,
+    Discussing, Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found, Issue, IssueAct,
+    IssueDetail, IssuePlace, IssueQuery, IssueSource, IssueTemplate, Kept, KnownProject, LineRemark,
+    Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId,
+    Publish, Published, Pull, PullAct, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich, Reason,
+    Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, Section, Server,
+    Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Touched, TurnId, Verdict,
+    WorktreeSetup, Writing, WritingNow,
 };
 use tokio::sync::mpsc;
 
@@ -126,6 +126,7 @@ pub enum News {
     Changes(ThreadId, Result<Option<Changes>, Failure>),
     /// What one turn changed, if that is known.
     Worth(ThreadId, TurnId, Option<Changes>),
+    Compared(ThreadId, Result<Option<Compared>, Failure>),
     /// What differs now from a state that was kept, or nothing if it was not.
     ChangesSince(ThreadId, Kept, Option<Changes>),
     /// What of a thread's work has not left its folder yet, with the number of the question.
@@ -326,11 +327,12 @@ enum Wish {
     MoveThread(ThreadId, Option<String>, bool),
     /// Makes the thread's worktree usable as it is, and then runs this.
     SkipSetup(ThreadId, Command),
-    Changes(ThreadId, Span, bool),
     Worth(ThreadId, TurnId),
+    Changes(ThreadId, Span, bool, Option<String>),
+    Compared(ThreadId, Option<String>),
     RemoveWorktree(Tree, bool),
     ChangesSince(ThreadId, Kept),
-    Discard(ThreadId, Option<Kept>, Vec<String>, Option<Section>),
+    Discard(ThreadId, Option<Kept>, Vec<String>, Option<Section>, Option<String>),
     Restore(ThreadId, Kept),
     Outgoing(ThreadId, u64, bool),
     Pull(ThreadId),
@@ -913,8 +915,14 @@ impl Link {
         self.wish(Wish::SkipSetup(thread, then));
     }
 
-    pub fn changes(&self, thread: ThreadId, span: Span, ignore_space: bool) {
-        self.wish(Wish::Changes(thread, span, ignore_space));
+    /// `against` is the branch they are compared to, unless the daemon chooses it.
+    pub fn changes(&self, thread: ThreadId, span: Span, ignore_space: bool, against: Option<String>) {
+        self.wish(Wish::Changes(thread, span, ignore_space, against));
+    }
+
+    /// Answered with [`News::Compared`].
+    pub fn compared(&self, thread: ThreadId, against: Option<String>) {
+        self.wish(Wish::Compared(thread, against));
     }
 
     /// Answered with [`News::Worth`].
@@ -936,8 +944,9 @@ impl Link {
         since: Option<Kept>,
         paths: Vec<String>,
         section: Option<Section>,
+        against: Option<String>,
     ) {
-        self.wish(Wish::Discard(thread, since, paths, section));
+        self.wish(Wish::Discard(thread, since, paths, section, against));
     }
 
     pub fn outgoing(&self, thread: ThreadId, asked: u64, fetch: bool) {
@@ -1454,8 +1463,8 @@ async fn serve(
                         _ => None,
                     });
                 }
-                Some(Wish::Discard(thread, since, paths, section)) => {
-                    let call = Call::Discard { thread, since, paths: paths.clone(), section };
+                Some(Wish::Discard(thread, since, paths, section, against)) => {
+                    let call = Call::Discard { thread, since, paths: paths.clone(), section, against };
                     ask(&client, call, &report, move |reply| match reply {
                         Reply::Restored { before } => Some(News::Discarded { thread, paths, since, before }),
                         _ => None,
@@ -2561,7 +2570,7 @@ async fn serve(
                 Some(Wish::Worth(thread, turn)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let call = Call::Changes { thread, span: Span::Turn { turn }, ignore_space: false };
+                        let call = Call::Changes { thread, span: Span::Turn { turn }, ignore_space: false, against: None };
                         let changes = match client.call(call).await {
                             Ok(Reply::Changes { changes }) => changes,
                             // Nobody asked for them, so nobody is told either.
@@ -2570,11 +2579,22 @@ async fn serve(
                         report(News::Worth(thread, turn, changes));
                     });
                 }
-                Some(Wish::Changes(thread, span, ignore_space)) => {
+                Some(Wish::Compared(thread, against)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Compared(thread, match client.call(Call::Compared { thread, against }).await {
+                            Ok(Reply::Compared { compared }) => Ok(compared),
+                            Ok(_) => Ok(None),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::Changes(thread, span, ignore_space, against)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         // Always answered, because the window asks again only after an answer.
-                        report(News::Changes(thread, match client.call(Call::Changes { thread, span, ignore_space }).await {
+                        let call = Call::Changes { thread, span, ignore_space, against };
+                        report(News::Changes(thread, match client.call(call).await {
                             Ok(Reply::Changes { changes }) => Ok(changes),
                             Ok(_) => Ok(None),
                             Err(error) => Err(error.into()),

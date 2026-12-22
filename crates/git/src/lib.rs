@@ -3,6 +3,7 @@
 
 mod blame;
 mod clone;
+mod comparing;
 mod credits;
 mod handover;
 mod history;
@@ -29,6 +30,7 @@ use tokio::process::Command;
 
 pub use blame::{Chunk, blame};
 pub use clone::{clone, create};
+pub use comparing::{Base, Beyond, base, beyond_base};
 pub use credits::{credits_agent, without_credits};
 pub use handover::{Packed, pack, unpack};
 pub use history::{Logged, history};

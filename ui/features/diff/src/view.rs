@@ -5,7 +5,7 @@ use rune::{El, Tx, col, row, spacer, text};
 use rune_kit::diff::{DiffLabel, DiffRowKind, DiffView, FileStatus};
 
 use crate::rows::{Paper, gaps, lines};
-use crate::{Found, Review, Source, bar, comments, find, head, tree};
+use crate::{Found, Review, Scopes, Source, bar, comments, find, head, tree};
 
 /// How the view finds its state within the window's, and what it cannot do by itself.
 pub struct Access<S> {
@@ -33,6 +33,8 @@ pub struct Access<S> {
     pub file_history: Option<fn(&mut S, &str)>,
     /// What stands first in the bar, for changes that are chosen otherwise. The bar has an edge below then.
     pub start: Option<Start<S>>,
+    /// What else can be shown, and what it is compared to, if that is up to the user.
+    pub scopes: Option<Scopes<S>>,
     /// Whether something can be written about lines.
     pub can_comment: bool,
 }
@@ -59,7 +61,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
         Found::Nothing => {
             return pane.child(note(match review.source() {
                 Source::Thread => texts.changes_loading,
-                Source::LastTurn => texts.turn_loading,
+                Source::LastTurn | Source::Turn { .. } => texts.turn_loading,
                 Source::Uncommitted => texts.uncommitted_loading,
                 Source::Commit(_) => texts.commit_loading,
             }));
@@ -67,7 +69,7 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
         Found::NoRepository => {
             let reason = match review.source() {
                 Source::Thread | Source::Uncommitted => texts.no_repository,
-                Source::LastTurn => texts.turn_not_kept,
+                Source::LastTurn | Source::Turn { .. } => texts.turn_not_kept,
                 Source::Commit(_) => texts.commit_gone,
             };
             return pane.child(note(reason)).children(comments);

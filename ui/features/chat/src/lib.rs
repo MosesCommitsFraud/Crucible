@@ -312,6 +312,13 @@ impl Chat {
         turns.iter().filter(|it| !it.on_its_own).map(|it| it.id).collect()
     }
 
+    /// The turns that ended, the oldest first: which one of the thread each is, counted from one, and when it ended.
+    pub fn ended_turns(&self) -> Vec<(TurnId, usize, crucible_proto::Time)> {
+        let turns = self.conversation.as_ref().map_or(&[][..], |it| &it.1.turns);
+        let counted = turns.iter().filter(|it| !it.compacts).zip(1..);
+        counted.filter_map(|(it, number)| Some((it.id, number, it.ended?))).collect()
+    }
+
     /// The turn after this one.
     pub fn after(&self, turn: TurnId) -> Option<TurnId> {
         let turns = &self.conversation.as_ref()?.1.turns;

@@ -1018,6 +1018,50 @@ async fn a_branch_is_synced_only_forward() {
 }
 
 #[tokio::test]
+async fn work_is_compared_to_the_branch_that_is_meant() {
+    let dir = tempfile::tempdir().unwrap();
+    let [root, server, tree] = ["project", "server", "tree"].map(|it| dir.path().join(it));
+    for folder in [&root, &server] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    repository_in(&root).await;
+    let new =
+        ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--quiet", "--allow-empty"];
+    let commit = async |folder: &Path, title: &str| {
+        say(folder, &[&new[..], &["--message", title]].concat()).await;
+    };
+    let titles = async |base: &Base, most| {
+        let found = beyond_base(&root, base, most).await.unwrap();
+        (found.commits.into_iter().map(|it| it.title).collect::<Vec<_>>(), found.more)
+    };
+    // Without a server only what is not committed counts.
+    let alone = base(&root, None, None, None).await.unwrap();
+    assert_eq!(alone, Base { name: None, commit: "HEAD".into() });
+    assert_eq!(titles(&alone, 9).await, (Vec::new(), false));
+
+    say(&server, &["init", "--quiet", "--bare", "--initial-branch", "main"]).await;
+    say(&root, &["remote", "add", "origin", &server.to_string_lossy()]).await;
+    say(&root, &["push", "--quiet", "--set-upstream", "origin", "main"]).await;
+    commit(&root, "two").await;
+    commit(&root, "three").await;
+    let usual = base(&root, None, None, None).await.unwrap();
+    assert_eq!(usual.name.as_deref(), Some("origin/main"));
+    assert_eq!(titles(&usual, 9).await, (vec!["three".to_owned(), "two".to_owned()], false));
+    assert_eq!(titles(&usual, 1).await, (vec!["three".to_owned()], true));
+
+    // A worktree has the branch it began at, or what the project's folder is on, or the one that is chosen.
+    say(&root, &["branch", "old", "origin/main"]).await;
+    let path = tree.to_string_lossy().into_owned();
+    say(&root, &["worktree", "add", "--quiet", "-b", "work", &path]).await;
+    let named = async |start, against| base(&tree, Some(&root), start, against).await.map(|it| it.name);
+    assert_eq!(named(None, None).await.unwrap().as_deref(), Some("main"));
+    assert_eq!(named(Some("old"), None).await.unwrap().as_deref(), Some("old"));
+    assert_eq!(named(Some("gone"), None).await.unwrap().as_deref(), Some("main"));
+    assert_eq!(named(None, Some("origin/main")).await.unwrap().as_deref(), Some("origin/main"));
+    assert!(named(None, Some("gone")).await.is_err());
+}
+
+#[tokio::test]
 async fn a_branch_only_takes_what_its_server_has() {
     let dir = tempfile::tempdir().unwrap();
     let [root, server, other] = ["project", "server", "other"].map(|it| dir.path().join(it));

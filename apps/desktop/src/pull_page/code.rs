@@ -27,6 +27,7 @@ const FILES: Access<App> = Access {
     thread: false,
     file_history: None,
     start: Some(scope),
+    scopes: None,
     can_comment: true,
 };
 

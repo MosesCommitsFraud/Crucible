@@ -6,7 +6,8 @@ use anyhow::Result;
 
 use crate::{done, run};
 
-const FORMAT: &str = "--format=%H%x1f%s%x1f%an%x1f%at%x1f%D%x1f%P%x1e";
+/// What [`listed`] reads.
+pub(crate) const FORMAT: &str = "--format=%H%x1f%s%x1f%an%x1f%at%x1f%D%x1f%P%x1e";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Logged {
@@ -36,9 +37,13 @@ pub async fn history(folder: &Path, most: usize, file: Option<&str>) -> Result<V
     arguments.extend(["HEAD", "--"]);
     arguments.extend(file);
     let log = run(folder, arguments).await?;
-    let found = String::from_utf8_lossy(&log.stdout).split('\x1e').filter_map(logged).collect();
+    let found = listed(&log.stdout);
     done(log)?;
     Ok(found)
+}
+
+pub(crate) fn listed(log: &[u8]) -> Vec<Logged> {
+    String::from_utf8_lossy(log).split('\x1e').filter_map(logged).collect()
 }
 
 fn logged(entry: &str) -> Option<Logged> {

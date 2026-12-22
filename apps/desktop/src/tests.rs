@@ -7009,3 +7009,38 @@ fn a_real_browser_shows_its_page_and_takes_the_pointer_and_the_keys() {
         window.until(|app| app.browser.tabs.len() >= 2);
     });
 }
+
+#[test]
+fn any_turn_or_commit_is_chosen_and_changes_are_compared_to_any_branch() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("changes-choice"));
+    window.settle();
+    window.click("/choose-turn");
+    window.settle();
+    window.click("/turn-13");
+    window.settle();
+    let source = |window: &Window| window.rt.state.review.source().clone();
+    assert!(matches!(source(&window), Source::Turn { number: 13, .. }));
+    assert!(window.shows(&texts.turn_number.replacen("{}", "13", 1)));
+
+    window.click("/sources-trigger/#0");
+    window.settle();
+    window.click("/choose-commit");
+    window.settle();
+    window.click("/0a77b21fd4938ce1b65c");
+    window.settle();
+    assert!(matches!(source(&window), Source::Commit(it) if it.title == "Benennt den Schreiber um"));
+
+    window.click("/sources-trigger/#0");
+    window.settle();
+    window.click("/rows/thread");
+    window.settle();
+    window.click("/against-trigger/#0");
+    window.settle();
+    window.press(Key::Text("nex".into()));
+    window.settle();
+    window.press(Key::Enter);
+    window.settle();
+    assert_eq!(window.rt.state.against().map(String::as_str), Some("next"));
+    assert!(!window.shows(texts.base_remote));
+}

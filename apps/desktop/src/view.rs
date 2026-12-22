@@ -6,6 +6,7 @@ use crucible_proto::Project;
 use crucible_theme::{Theme, font, size};
 use rune::{Cx, El, Titlebar, col, el, row, text};
 
+use crate::against;
 use crate::app::App;
 use crate::attach;
 use crate::header::header;
@@ -50,6 +51,7 @@ pub const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     open_file: App::open_file,
     send: App::send_comments,
     thread: true,
+    scopes: Some(crucible_diff::Scopes { offers: App::offered_changes, against: against::bar }),
     file_history: None,
     start: None,
     can_comment: true,

@@ -9,6 +9,7 @@ mod order;
 mod passing;
 mod pick;
 mod rows;
+mod scope;
 mod tree;
 mod view;
 mod viewed;
@@ -16,7 +17,7 @@ mod viewed;
 use std::collections::HashMap;
 use std::ops::Range;
 
-use crucible_proto::{Changes, Commit, Section};
+use crucible_proto::{Changes, Commit, Section, TurnId};
 use rune::{Live, PointerPress, TextEdit, Tx};
 use rune_kit::MenuState;
 use rune_kit::diff::{self, DiffMode, DiffRowMeta, DiffState, FileDiff, FileStatus, LineKind, Side};
@@ -26,6 +27,7 @@ pub use comments::{Comment, message};
 use find::Finding;
 use passing::Passing;
 use pick::{Offered, Pull};
+pub use scope::{Offers, PastCommit, Scopes};
 pub use tree::Aside;
 pub use view::{Access, review, still};
 
@@ -66,6 +68,11 @@ pub enum Source {
     Thread,
     /// Only what happened during its last turn.
     LastTurn,
+    /// What happened during an earlier one, which is the `number`th of the thread.
+    Turn {
+        turn: TurnId,
+        number: usize,
+    },
     /// What differs from the last commit.
     Uncommitted,
     Commit(Commit),
@@ -113,8 +120,6 @@ pub struct Review {
     /// By the file and the first line of each.
     sections: HashMap<(usize, Side, u32), Place>,
     source: Source,
-    /// Those that can be chosen, the newest first.
-    commits: Vec<Commit>,
     /// Lines that differ only in spaces are not shown.
     ignore_space: bool,
     /// Files begin closed.
@@ -137,6 +142,8 @@ pub struct Review {
     /// How wide all of it is, and the list without the tree.
     room: f32,
     wide: f32,
+    /// The room for what is shown and what it is compared to.
+    naming: f32,
     /// How far the code of both halves is shifted while lines do not go on in the next one.
     along: Along,
     /// The side that lines are copied from.
@@ -152,11 +159,10 @@ impl Review {
     pub fn show(&mut self, changes: Option<Changes>) {
         let Some(changes) = changes else {
             let (comments, source) = (self.comments(), self.source.clone());
-            let commits = std::mem::take(&mut self.commits);
             let viewed = std::mem::take(&mut self.viewed);
             self.clear();
             self.viewed = viewed;
-            (self.source, self.commits) = (source, commits);
+            self.source = source;
             self.set_comments(comments);
             self.found = Found::NoRepository;
             return;
@@ -342,11 +348,6 @@ impl Review {
         &self.source
     }
 
-    /// The commits to choose from. One that is shown stays, even if it is no longer among them.
-    pub fn offer(&mut self, commits: &[Commit]) {
-        self.commits = commits.to_vec();
-    }
-
     /// Opens the menu to choose another.
     pub fn open_sources(&mut self) {
         self.sources.open();
@@ -363,6 +364,11 @@ impl Review {
             self.set_files(Vec::new());
             self.annotate();
         }
+    }
+
+    /// Whether what is compared has room for both names.
+    pub fn names_both(&self) -> bool {
+        self.naming == 0.0 || self.naming >= bar::ROOMY
     }
 
     pub fn ignores_space(&self) -> bool {

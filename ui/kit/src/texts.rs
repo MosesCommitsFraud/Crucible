@@ -1235,8 +1235,19 @@ texts! {
     reject_plan: "Weiter planen", "Keep planning";
 
     changes: "Änderungen", "Changes";
-    changes_turn: "Letzter Turn", "Latest turn";
-    changes_uncommitted: "Nicht committet", "Uncommitted";
+    changes_turn: "Letzte Runde", "Latest turn";
+    turn_menu: "Runde", "Turn";
+    turn_number: "Runde {}", "Turn {}";
+    commits_loading: "Commits werden geladen …", "Loading commits...";
+    commits_none: "Keine Commits auf diesem Branch.", "No commits on this branch.";
+    commit_open: "Commit {} öffnen", "Open commit {}";
+    base_automatic: "Automatisch", "Automatic";
+    change_base: "Vergleichsziel ändern. Aktuell {}", "Change comparison target. Currently {}";
+    base_branch: "Branch", "Branch";
+    base_remote: "Remote", "Remote";
+    base_remote_only: "Nur Remote", "Remote only";
+    base_use_remote: "Remote-Version von {} verwenden", "Use remote version of {}";
+    changes_uncommitted: "Lokal", "Uncommitted";
     commit_gone: "Diesen Commit gibt es nicht mehr.", "This commit is gone.";
     names: "Branches & Tags", "Branches & tags";
     names_loading: "Branches und Tags werden gelesen", "Reading the branches and tags";
@@ -3098,6 +3109,7 @@ texts! {
     turns: ("1 Anfrage", "{n} Anfragen"), ("1 request", "{n} requests");
     threads_known: ("1 Thread", "{n} Threads"), ("1 thread", "{n} threads");
     turns_running: ("1 Agent arbeitet", "{n} Agenten arbeiten"), ("1 agent at work", "{n} agents at work");
+    commits_latest: ("Der letzte Commit", "Die letzten {n} Commits"), ("Showing latest commit", "Showing latest {n} commits");
     commits_along: ("1 Commit", "{n} Commits"), ("1 commit", "{n} commits");
     files_along: ("1 Datei geändert", "{n} Dateien geändert"), ("1 file changed", "{n} files changed");
     files_more: ("und 1 weitere", "und {n} weitere"), ("and 1 more", "and {n} more");

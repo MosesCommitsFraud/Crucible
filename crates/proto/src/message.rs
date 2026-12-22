@@ -9,10 +9,10 @@ use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::issues::IssueQuery;
 use crate::machine::{Machine, MachineAct, MachineNow, MachineSeen};
 use crate::model::{
-    Account, AccountSetup, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Content,
-    Conversation, Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Issue, IssueAct,
-    IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged,
-    McpFound, McpSetup, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct,
+    Account, AccountSetup, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Compared,
+    Content, Conversation, Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Issue,
+    IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local,
+    Logged, McpFound, McpSetup, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct,
     Outgoing, Overview, Parcel, Plugin, Program, Pull, PullAct, PullDetail, PullEdit, PullOptions, Release,
     ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service,
     ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace,
@@ -92,8 +92,9 @@ pub enum Call {
         #[serde(default)]
         create: bool,
     },
-    /// What a thread changed: in its own worktree since it branched off, in the project's folder since the last
-    /// commit. Others who work in the same folder are in there too. With `span`, only a part of it.
+    /// What a thread changed, committed or not: in its own worktree since it branched off, in the project's folder
+    /// beyond the usual branch of its server, or without one since the last commit. Others who work in the same
+    /// folder are in there too. With `span`, only a part of it.
     Changes {
         thread: ThreadId,
         #[serde(default)]
@@ -101,6 +102,17 @@ pub enum Call {
         /// Lines that differ only in spaces count as the same.
         #[serde(default)]
         ignore_space: bool,
+        /// Everything is counted from what the thread has in common with this one of the
+        /// [`Repository::branches`] instead.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        against: Option<String>,
+    },
+    /// What [`Call::Changes`] compares, and which turns and commits can be looked at by themselves. Answered with
+    /// [`Reply::Compared`].
+    Compared {
+        thread: ThreadId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        against: Option<String>,
     },
     /// How the files of a thread differ now from a state that was kept. Going back to it undoes this.
     ChangesSince {
@@ -125,6 +137,9 @@ pub enum Call {
         paths: Vec<String>,
         #[serde(default)]
         section: Option<Section>,
+        /// As in [`Call::Changes`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        against: Option<String>,
     },
     /// What of a thread's folder is not committed or not on the server yet.
     Outgoing {
@@ -977,6 +992,11 @@ pub enum Reply {
         #[serde(default)]
         changes: Option<Changes>,
     },
+    /// `None` without a Git repository, or while the thread's worktree does not exist.
+    Compared {
+        #[serde(default)]
+        compared: Option<Compared>,
+    },
     /// The files are back. How they were until now was kept as this.
     Restored {
         before: Kept,
@@ -1562,6 +1582,7 @@ mod tests {
                 since: None,
                 paths: vec!["file".into()],
                 section: Some(Section::default()),
+                against: None,
             },
             Call::Outgoing { thread, fetch: true },
             Call::CatchUp { thread },
@@ -1704,7 +1725,14 @@ mod tests {
                 url: "https://github.com/o/r/actions/runs/1/job/2".into(),
             },
             Call::MergePull { thread, number: 7, head: "c0ffee".into(), how: Merging::Squash },
-            Call::Changes { thread, span: Span::Commit { id: "1f".into() }, ignore_space: true },
+            Call::Changes {
+                thread,
+                span: Span::Commit { id: "1f".into() },
+                ignore_space: true,
+                against: None,
+            },
+            Call::Changes { thread, span: Span::All, ignore_space: false, against: Some("main".into()) },
+            Call::Compared { thread, against: Some("origin/main".into()) },
             Call::Commit { thread, message: "Add a file".into(), write: false },
             Call::Commit { thread, message: String::new(), write: true },
             Call::Uncommitted { thread },

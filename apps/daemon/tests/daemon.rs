@@ -531,6 +531,7 @@ async fn a_thread_works_in_a_worktree_of_its_own() {
             thread: app.thread,
             span: Span::All,
             ignore_space: false,
+            against: None,
         }))
         .await
         .unwrap()
@@ -550,9 +551,14 @@ async fn a_thread_works_in_a_worktree_of_its_own() {
     }
     let nothing = Reply::Changes { changes: None };
     assert_eq!(
-        soon(app.client.call(Call::Changes { thread: app.thread, span: Span::All, ignore_space: false }))
-            .await
-            .unwrap(),
+        soon(app.client.call(Call::Changes {
+            thread: app.thread,
+            span: Span::All,
+            ignore_space: false,
+            against: None
+        }))
+        .await
+        .unwrap(),
         nothing
     );
     assert_eq!(git(&root, &["branch", "--show-current"]), "main");
@@ -844,7 +850,12 @@ async fn a_turn_knows_its_own_changes_also_after_others() {
     let mut app = App::open(&profile).await;
     let tree = on_a_branch(&mut app, &root).await;
     let patch = async |app: &App, turn| {
-        let call = Call::Changes { thread: app.thread, span: Span::Turn { turn }, ignore_space: false };
+        let call = Call::Changes {
+            thread: app.thread,
+            span: Span::Turn { turn },
+            ignore_space: false,
+            against: None,
+        };
         match soon(app.client.call(call)).await.unwrap() {
             Reply::Changes { changes } => changes.map(|it| it.patch),
             other => panic!("{other:?}"),
@@ -896,6 +907,25 @@ async fn a_turn_knows_its_own_changes_also_after_others() {
     assert!(patch(&app, own.id).await.unwrap().contains("b/alone"));
     soon(app.client.run(Command::Stop { thread: app.thread })).await.unwrap();
     app.turn(TurnState::Stopped).await;
+    // Both can be chosen, beside the commits, which are counted from another branch if the user wants that.
+    git(&root, &["branch", "old"]);
+    let new =
+        ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--quiet", "--allow-empty"];
+    git(&tree, &[&new[..], &["--message", "More"]].concat());
+    let compared = async |against: Option<&str>| {
+        let call = Call::Compared { thread: app.thread, against: against.map(str::to_owned) };
+        match soon(app.client.call(call)).await {
+            Ok(Reply::Compared { compared: Some(it) }) => it,
+            other => panic!("{other:?}"),
+        }
+    };
+    let found = compared(None).await;
+    assert_eq!((found.head.as_deref(), found.base.as_deref()), (Some("crucible/work"), Some("main")));
+    assert_eq!(found.commits.iter().map(|it| it.title.as_str()).collect::<Vec<_>>(), ["More"]);
+    assert!(found.turns.contains(&first) && found.turns.contains(&second) && !found.more);
+    assert_eq!(compared(Some("old")).await.base.as_deref(), Some("old"));
+    let gone = Call::Compared { thread: app.thread, against: Some("gone".into()) };
+    assert!(matches!(soon(app.client.call(gone)).await, Err(ClientError::Refused(_))));
     daemon.stop().await;
 }
 
@@ -992,7 +1022,8 @@ async fn files_go_back_to_before_a_turn_only_at_rest_and_never_for_good() {
 
     // Only one file, and the same way back.
     let discard = async |since, section| {
-        let call = Call::Discard { thread: app.thread, since, paths: vec!["mine".into()], section };
+        let call =
+            Call::Discard { thread: app.thread, since, paths: vec!["mine".into()], section, against: None };
         soon(app.client.call(call)).await
     };
     let Reply::Restored { before } = discard(None, None).await.unwrap() else { panic!() };
@@ -1185,9 +1216,14 @@ async fn work_is_committed_at_rest_and_pushed() {
     // The commit is one part of the thread's changes, and what came after it another.
     let commit = found.commits[0].id.clone();
     std::fs::write(tree.join("later"), "later\n").unwrap();
-    let part = async |span| match soon(app.client.call(Call::Changes { thread, span, ignore_space: false }))
-        .await
-        .unwrap()
+    let part = async |span| match soon(app.client.call(Call::Changes {
+        thread,
+        span,
+        ignore_space: false,
+        against: None,
+    }))
+    .await
+    .unwrap()
     {
         Reply::Changes { changes } => {
             changes.map(|it| (it.patch.contains("b/new"), it.patch.contains("b/later")))
@@ -1359,7 +1395,8 @@ async fn a_look_at_a_repository_keeps_only_its_folder_waiting() {
         soon(waits).await;
         // Only the look that is at it already is held up.
         git(&root, &["config", "--unset", "core.fsmonitor"]);
-        let call = Call::Discard { thread, since: None, paths: vec!["mine".into()], section: None };
+        let call =
+            Call::Discard { thread, since: None, paths: vec!["mine".into()], section: None, against: None };
         let discarding = app.client.call(call);
         tokio::pin!(discarding);
         // Long enough to do it, were it not waiting.

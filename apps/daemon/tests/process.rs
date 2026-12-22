@@ -12,6 +12,8 @@ fn start(profile: &Profile) -> Child {
     Process::new(env!("CARGO_BIN_EXE_crucibled"))
         .env("CRUCIBLE_DATA", profile.data())
         .env("CRUCIBLE_SCRIPTED", "1")
+        // Cargo sets it for the tests. Nobody does for the users.
+        .env_remove("RUST_MIN_STACK")
         .stdin(Stdio::null())
         .spawn()
         .unwrap()

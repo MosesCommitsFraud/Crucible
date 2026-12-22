@@ -153,6 +153,8 @@ pub enum News {
     /// The MCP servers set up in Crucible, or why a change of them failed.
     Mcp(Result<Vec<crucible_proto::McpSetup>, Failure>),
     McpFound(Result<Vec<crucible_proto::McpFound>, Failure>),
+    /// The answer to the call of this number.
+    McpSign(u64, Result<Reply, Failure>),
     /// The accounts of a password manager to read from, or why a change of them failed.
     SecretStores(Result<Vec<SecretStore>, Failure>),
     /// Whether a secret could be read.
@@ -373,6 +375,7 @@ enum Wish {
     InstallProgram(String),
     Upkeep(Option<crucible_proto::Upkeep>),
     Mcp(Call),
+    McpSign(u64, Call),
     Secrets(Option<SecretStoreChange>),
     CheckSecret(SecretReference),
     Services(Call),
@@ -951,6 +954,11 @@ impl Link {
     /// One of the calls about the user's own team templates, answered with [`News::Templates`].
     pub fn templates(&self, call: Call) {
         self.wish(Wish::Templates(call));
+    }
+
+    /// One of the calls about signing in to MCP servers, answered with [`News::McpSign`] and the same number.
+    pub fn mcp_sign(&self, number: u64, call: Call) {
+        self.wish(Wish::McpSign(number, call));
     }
 
     /// One of the calls about MCP servers set up in Crucible, answered with [`News::Mcp`] or [`News::McpFound`].
@@ -2685,6 +2693,12 @@ async fn serve(
                             Ok(_) => News::Mcp(Err(Reason::Unknown.into())),
                             Err(error) => News::Mcp(Err(error.into())),
                         });
+                    });
+                }
+                Some(Wish::McpSign(number, call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::McpSign(number, client.call(call).await.map_err(Into::into)));
                     });
                 }
                 Some(Wish::Secrets(change)) => {

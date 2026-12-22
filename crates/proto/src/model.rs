@@ -3897,6 +3897,45 @@ pub struct McpSetup {
     /// It is kept, but no agent gets it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub off: bool,
+    /// Who Crucible is to the server that signs the user in, if it cannot introduce itself there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<McpClient>,
+}
+
+/// A client that the user registered by themselves.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpClient {
+    pub id: String,
+    /// Empty where a window gets it. What it sends back empty stays as it is while `kept` is set.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub secret: String,
+    /// There is a secret.
+    #[serde(default)]
+    pub kept: bool,
+    /// Who signs the user in, if it is not the server itself.
+    #[serde(default)]
+    pub issuer: String,
+    /// Where tokens come from, if it is another server than the issuer.
+    #[serde(default)]
+    pub tokens: String,
+}
+
+/// How the user stands with an MCP server over HTTP.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpSign {
+    In,
+    Out,
+    /// It asks for no sign-in, or has a token of its own.
+    Fine,
+    Unreachable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpState {
+    pub name: String,
+    pub project: Option<ProjectId>,
+    pub sign: McpSign,
 }
 
 impl McpSetup {

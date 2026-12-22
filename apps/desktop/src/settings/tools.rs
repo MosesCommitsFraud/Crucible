@@ -4,9 +4,10 @@
 mod dialog;
 mod found;
 mod own;
+mod signing;
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::McpSetup;
+use crucible_proto::{McpSetup, McpSign};
 use crucible_theme::{font, icons, size};
 use rune::{El, TextStyle, col, icon, row, spacer, text};
 use rune_kit::{ControlSize, Menu, MenuItem, Placement, Switch};
@@ -28,6 +29,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
 
 pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     dialog::dialog(app, look, layer);
+    signing::dialog(app, look, layer);
     let texts = look.texts;
     let Some((name, _)) = &app.set_up.removing else { return };
     Confirm {
@@ -121,7 +123,9 @@ fn own_server(app: &App, known: &McpSetup, look: &Look, layer: &mut Vec<El>) -> 
     let project = known.project.and_then(|it| app.state.projects.get(&it));
     let only = project.map(|it| texts.mcp_only_in.replacen("{}", &it.name, 1));
     let off = known.off.then(|| texts.mcp_off.to_owned());
-    let note: Vec<String> = off.into_iter().chain(only).collect();
+    let away = signing::sign_of(app, known) == Some(McpSign::Unreachable);
+    let away = away.then(|| texts.mcp_unreachable.to_owned());
+    let note: Vec<String> = off.into_iter().chain(away).chain(only).collect();
     let note = (!note.is_empty()).then(|| quiet(look, note.join(" ")));
 
     let switched = which.clone();
@@ -152,7 +156,13 @@ fn own_server(app: &App, known: &McpSetup, look: &Look, layer: &mut Vec<El>) -> 
                 .on_select(move |app: &mut App| app.set_up.removing = Some(removed.clone())),
         )
         .build(&look.theme.kit, layer);
-    let control = row().key("control").gap(6.0).center_y().child(switch).child(menu);
+    let control = row()
+        .key("control")
+        .gap(6.0)
+        .center_y()
+        .children(signing::act(app, known, look))
+        .child(switch)
+        .child(menu);
     // What is for all projects is changed there. A project can only have its own of the same name.
     let fixed = (app.scope().is_some() && known.project.is_none()).then_some(texts.set_for_all);
     let look = Look { fixed, ..look.clone() };

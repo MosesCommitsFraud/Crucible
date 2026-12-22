@@ -1,9 +1,10 @@
 //! The page about the MCP servers, with nothing on it and with some of everything.
 
-use crucible_proto::{McpFound, McpSetup, McpSource, ToolLeave};
+use crucible_proto::{McpFound, McpSetup, McpSign, McpSource, ToolLeave};
 
 use super::*;
 use crate::mcp::Which;
+use crate::mcp::signing::{Signing, Step};
 
 pub const SCENES: &[Scene] = &[
     ("harbor-tools", |app| {
@@ -39,11 +40,48 @@ pub const SCENES: &[Scene] = &[
         let leave = |tool: &str| ToolLeave { project, account: "codex".into(), tool: tool.into() };
         app.machine.leaves = vec![leave("start_thread"), leave("send_message")];
     }),
+    ("mcp-signs", |app| signs(app)),
+    ("mcp-sign-in", |app| {
+        signs(app);
+        let which: Which = ("notes".into(), None);
+        app.set_up.signs.open =
+            Some(Signing::at(which, "https://login.example.com/authorize?client_id=crucible"));
+    }),
+    ("mcp-sign-in-failed", |app| {
+        signs(app);
+        let mut open = Signing::at(("notes".into(), None), "https://login.example.com/authorize");
+        open.step = Step::Failed(crucible_proto::Reason::McpOtherAddress.into());
+        app.set_up.signs.address = TextEdit::new("https://notes.example.com");
+        app.set_up.signs.open = Some(open);
+    }),
+    ("mcp-client", |app| {
+        some(app);
+        app.add_mcp();
+        if let Some(form) = &mut app.set_up.form {
+            (form.http, form.client.own) = (true, true);
+            form.name = TextEdit::new("drive");
+            form.url = TextEdit::new("https://drive.example.com/mcp");
+        }
+    }),
     ("mcp-unread", |app| {
         some(app);
         app.hear(News::McpFound(Err(crucible_proto::Reason::Stopping.into())));
     }),
 ];
+
+/// Servers with every kind of sign-in.
+fn signs(app: &mut App) {
+    some(app);
+    let web = |name: &str| McpSetup {
+        name: name.into(),
+        url: Some(format!("https://{name}.example.com/mcp")),
+        ..McpSetup::default()
+    };
+    app.hear(News::Mcp(Ok(vec![web("design"), web("notes"), web("search"), web("wiki")])));
+    let all = [McpSign::In, McpSign::Out, McpSign::Unreachable, McpSign::Fine];
+    let names = ["design", "notes", "search", "wiki"].map(|it| (it.to_owned(), None));
+    app.set_up.signs.known = names.into_iter().zip(all).collect();
+}
 
 fn tracker() -> Which {
     ("tracker".into(), None)

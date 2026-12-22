@@ -20,6 +20,8 @@ pub struct Answer {
     pub text: String,
     /// Another server that has it, which was not asked, since it must not see the sign-in.
     pub leads: Option<String>,
+    /// What it wants to see from someone who has not signed in.
+    pub challenge: Option<String>,
 }
 
 /// A renamed project leads to its new place. More than this is a circle.
@@ -64,8 +66,9 @@ fn config(asked: &Asked, url: &str, patience: Duration) -> String {
     let mut set = |name: &str, value: &str| config.push_str(&format!("{name} = \"{}\"\n", quoted(value)));
     set("url", url);
     set("request", asked.method);
+    let head = asked.method == "HEAD";
     // After the answer, on a line of its own.
-    set("write-out", "\n%{http_code} %{redirect_url}");
+    set("write-out", "\n%{http_code} %{redirect_url}\n%header{www-authenticate}");
     for header in asked.headers {
         set("header", header);
     }
@@ -74,6 +77,10 @@ fn config(asked: &Asked, url: &str, patience: Duration) -> String {
             set("header", "Content-Type: application/json");
         }
         set("data-raw", body);
+    }
+    if head {
+        // Otherwise it waits for a body that never comes.
+        config.push_str("head\n");
     }
     config
 }
@@ -88,11 +95,14 @@ fn read(said: Said) -> Result<Answer, Trouble> {
     if !said.fine {
         return Err(failed());
     }
-    let (text, end) = said.out.rsplit_once('\n').ok_or_else(failed)?;
+    let (rest, challenge) = said.out.rsplit_once('\n').ok_or_else(failed)?;
+    let (text, end) = rest.rsplit_once('\n').ok_or_else(failed)?;
     let (status, next) = end.split_once(' ').unwrap_or((end, ""));
     let status = status.parse().map_err(|_| failed())?;
     let leads = Some(next.to_owned()).filter(|it| !it.is_empty());
-    Ok(Answer { status, text: text.to_owned(), leads })
+    // A `curl` before 7.84 does not know how to say it, and repeats what it was asked.
+    let challenge = Some(challenge.trim().to_owned()).filter(|it| !it.is_empty() && !it.starts_with('%'));
+    Ok(Answer { status, text: text.to_owned(), leads, challenge })
 }
 
 /// The server with its scheme, `https://host`.
@@ -171,6 +181,24 @@ mod tests {
         };
         assert_eq!((answer.status, answer.text.as_str()), (302, "gone"));
         assert_eq!(answer.leads.as_deref(), Some("http://127.0.0.1:1/x"));
+    }
+
+    #[tokio::test]
+    async fn it_says_what_a_server_wants_to_see() {
+        let (base, _task) = server(vec![
+            answer("401 Unauthorized", "WWW-Authenticate: Bearer realm=\"x\"\r\n", "no\n"),
+            answer("405 Method Not Allowed", "", ""),
+        ])
+        .await;
+        let ask = async |method| {
+            let answer = send(Asked { method, url: &base, headers: &[], body: None }).await;
+            answer.unwrap_or_else(|_| panic!("no answer"))
+        };
+        let refused = ask("GET").await;
+        assert_eq!((refused.status, refused.text.as_str()), (401, "no\n"));
+        assert_eq!(refused.challenge.as_deref(), Some("Bearer realm=\"x\""));
+        let head = ask("HEAD").await;
+        assert_eq!((head.status, head.challenge), (405, None));
     }
 
     #[test]

@@ -1,9 +1,11 @@
 //! MCP servers set up in Crucible: for all projects or one, and given to every agent with its session. The agents' own
 //! settings stay as they are; what stands there can be taken over. The page is in the settings.
 
+pub mod signing;
+
 use std::collections::{HashMap, HashSet};
 
-use crucible_proto::{Call, Failure, McpFound, McpSetup, ProjectId};
+use crucible_proto::{Call, Failure, McpClient, McpFound, McpSetup, ProjectId};
 use rune::TextEdit;
 use rune_kit::MenuState;
 
@@ -28,6 +30,7 @@ pub struct Mcp {
     pub removing: Option<Which>,
     pub form: Option<Form>,
     pub failed: Option<Failure>,
+    pub signs: signing::Signs,
 }
 
 #[derive(Default)]
@@ -51,6 +54,7 @@ pub struct Form {
     pub args: TextEdit,
     pub url: TextEdit,
     pub rows: Vec<Row>,
+    pub client: Client,
     /// What it was before.
     old: McpSetup,
     /// Whether what is wrong is said.
@@ -60,8 +64,55 @@ pub struct Form {
     pub failed: Option<Failure>,
 }
 
+/// Who Crucible is where it cannot introduce itself.
+#[derive(Default)]
+pub struct Client {
+    /// The user registered it.
+    pub own: bool,
+    pub id: TextEdit,
+    pub secret: TextEdit,
+    /// The daemon has a secret that is not told.
+    pub kept: bool,
+    pub issuer: TextEdit,
+    pub tokens: TextEdit,
+}
+
+impl Client {
+    fn of(known: Option<&McpClient>) -> Self {
+        let Some(known) = known else { return Self::default() };
+        Self {
+            own: true,
+            id: TextEdit::new(known.id.clone()),
+            secret: TextEdit::default(),
+            kept: known.kept,
+            issuer: TextEdit::new(known.issuer.clone()),
+            tokens: TextEdit::new(known.tokens.clone()),
+        }
+    }
+
+    fn said(&self) -> McpClient {
+        let of = |it: &TextEdit| it.text.trim().to_owned();
+        McpClient {
+            id: of(&self.id),
+            secret: of(&self.secret),
+            kept: self.kept,
+            issuer: of(&self.issuer),
+            tokens: of(&self.tokens),
+        }
+    }
+}
+
+/// Whether it can be the address of a server.
+fn is_address(url: &str) -> bool {
+    let host = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
+    host.is_some_and(|it| !it.is_empty() && !it.starts_with('/') && !it.contains(' '))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wrong {
+    Client,
+    Issuer,
+    Tokens,
     Name,
     Taken,
     Command,
@@ -91,6 +142,7 @@ impl Form {
             command: TextEdit::new(server.command.clone()),
             args: TextEdit::new(server.args.join("\n")),
             url: TextEdit::new(server.url.clone().unwrap_or_default()),
+            client: Client::of(server.client.as_ref()),
             old: server,
             ..Self::default()
         }
@@ -120,8 +172,7 @@ impl Form {
         if self.http && url.is_empty() {
             return Some(Wrong::NoAddress);
         }
-        let host = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
-        if self.http && !host.is_some_and(|it| !it.is_empty() && !it.starts_with('/') && !it.contains(' ')) {
+        if self.http && !is_address(url) {
             return Some(Wrong::Address);
         }
         if !self.http && self.command.text.trim().is_empty() {
@@ -140,6 +191,16 @@ impl Form {
             if row.secret && !row.kept && row.value.text.is_empty() {
                 return Some(Wrong::RowValue(at));
             }
+        }
+        if self.http && self.client.own {
+            let client = self.client.said();
+            let bad = |it: &str| !it.is_empty() && !is_address(it);
+            return match () {
+                () if client.id.is_empty() => Some(Wrong::Client),
+                () if bad(&client.issuer) => Some(Wrong::Issuer),
+                () if bad(&client.tokens) => Some(Wrong::Tokens),
+                () => None,
+            };
         }
         None
     }
@@ -165,6 +226,7 @@ impl Form {
             headers,
             secrets: self.rows.iter().filter(|it| it.secret).map(name).collect(),
             off: self.old.off,
+            client: (self.http && self.client.own).then(|| self.client.said()),
         }
     }
 }
@@ -261,6 +323,7 @@ impl App {
                     state.form = None;
                 }
                 (state.list, state.failed) = (Some(list), None);
+                self.look_at_signs(false);
             }
             Err(failure) => {
                 match asked {
@@ -325,7 +388,9 @@ impl App {
             return;
         }
         form.asking = linked;
+        let new = !matches!(form.way, Way::Edit);
         let server = form.server();
+        self.set_up.signs.next = (new && server.url.is_some()).then(|| (server.name.clone(), server.project));
         if !linked {
             self.set_up.form = None;
         }
@@ -338,6 +403,10 @@ impl App {
             let mut told = server.clone();
             let secret = |it: &&mut (String, String)| server.secrets.contains(&it.0);
             told.env.iter_mut().chain(&mut told.headers).filter(secret).for_each(|it| it.1.clear());
+            if let Some(client) = &mut told.client {
+                client.kept |= !client.secret.is_empty();
+                client.secret.clear();
+            }
             match list.iter_mut().find(|it| it.name == server.name && it.project == server.project) {
                 Some(known) => *known = told,
                 None => list.push(told),

@@ -33,9 +33,18 @@ impl Setups {
             let mut told = it.clone();
             let secret = |value: &&mut (String, String)| it.secrets.contains(&value.0);
             told.env.iter_mut().chain(&mut told.headers).filter(secret).for_each(|it| it.1.clear());
+            if let Some(client) = &mut told.client {
+                client.kept = !client.secret.is_empty();
+                client.secret.clear();
+            }
             told
         };
         self.all.iter().map(told).collect()
+    }
+
+    /// All of them with their secrets, for what the daemon does itself.
+    pub fn all(&self) -> &[McpSetup] {
+        &self.all
     }
 
     /// Those for a session in `project`, with what they need from the daemon's own environment. One that needs
@@ -79,6 +88,12 @@ impl Setups {
                 let mut known = old.env.iter().chain(&old.headers);
                 let known = known.find(|known| known.0 == it.0 && old.secrets.contains(&known.0));
                 it.1 = known.map(|it| it.1.clone()).unwrap_or_default();
+            }
+            if let (Some(client), Some(old)) = (&mut server.client, &old.client)
+                && client.kept
+                && client.secret.is_empty()
+            {
+                client.secret = old.secret.clone();
             }
         }
         check(&server)?;
@@ -146,6 +161,9 @@ fn check(server: &McpSetup) -> Result<(), Failure> {
         }
         Some(_) if !server.command.is_empty() => {
             invalid("a server has a program or an address, not both".into())
+        }
+        _ if server.client.as_ref().is_some_and(|it| it.id.trim().is_empty()) => {
+            invalid("a client needs an ID".into())
         }
         None if server.command.trim().is_empty() => invalid("a server needs a program or an address".into()),
         _ => {

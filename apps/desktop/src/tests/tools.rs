@@ -145,3 +145,38 @@ fn a_project_shows_only_the_tools_allowed_in_it() {
     window.settle();
     assert!(window.shows("start_thread") && !window.shows("send_message"));
 }
+
+#[test]
+fn a_server_says_how_the_user_stands_with_it() {
+    let texts = texts();
+    let mut window = Window::sized(TALL, |app| *app = scene("mcp-signs"));
+    window.settle();
+    let has = |window: &Window, end: &str| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(end))
+    };
+    assert!(has(&window, "/design/control/sign-out") && has(&window, "/notes/control/sign-in"));
+    assert!(has(&window, "/search/control/check") && window.shows(texts.mcp_unreachable));
+    assert!(!has(&window, "/wiki/control/sign-in") && !has(&window, "/wiki/control/sign-out"));
+}
+
+#[test]
+fn a_client_of_ones_own_needs_an_id_and_real_addresses() {
+    let texts = texts();
+    let mut window = Window::sized(TALL, |app| *app = scene("mcp-client"));
+    window.settle();
+    window.click("/buttons/act");
+    window.settle();
+    assert!(window.shows(texts.mcp_client_missing));
+    fill(&mut window, |form| {
+        form.client.id = TextEdit::new("crucible-1");
+        form.client.secret = TextEdit::new("hush");
+        form.client.issuer = TextEdit::new("login.example.com");
+    });
+    assert!(window.shows(texts.mcp_url_wrong));
+    fill(&mut window, |form| form.client.issuer = TextEdit::new("https://login.example.com"));
+    window.click("/buttons/act");
+    window.settle();
+    let kept = servers(&window).last().unwrap().client.clone().unwrap();
+    assert_eq!((kept.id.as_str(), kept.issuer.as_str()), ("crucible-1", "https://login.example.com"));
+    assert!(kept.kept && kept.secret.is_empty(), "the window does not keep what is secret");
+}

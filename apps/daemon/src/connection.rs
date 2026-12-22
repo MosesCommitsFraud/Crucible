@@ -849,6 +849,29 @@ async fn read(
                 continue;
             }
             Call::McpSetups => engine.mcp_setups(None).await,
+            Call::McpStates { fresh } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.mcp_states(fresh).await }));
+                continue;
+            }
+            Call::McpSignIn { name, project } => {
+                let engine = engine.clone();
+                let page = async move { engine.mcp_sign_in(&name, project).await };
+                looking.spawn(answer(message.id, &outgoing, page));
+                continue;
+            }
+            Call::McpSignedIn { name, project, address } => {
+                let engine = engine.clone();
+                let done = async move { engine.mcp_signed_in(&name, project, &address).await };
+                looking.spawn(answer(message.id, &outgoing, done));
+                continue;
+            }
+            Call::McpSignOut { name, project } => {
+                let engine = engine.clone();
+                let done = async move { engine.mcp_sign_out(&name, project).await };
+                looking.spawn(answer(message.id, &outgoing, done));
+                continue;
+            }
             Call::McpFound => {
                 let engine = engine.clone();
                 looking.spawn(answer(message.id, &outgoing, async move { engine.mcp_found().await }));

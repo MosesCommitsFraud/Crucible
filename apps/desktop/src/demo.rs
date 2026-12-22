@@ -1525,6 +1525,18 @@ const OWN: &[Scene] = &[
         app.open(thread);
         app.ask_to_hand_over(thread);
     }),
+    ("hand-over-later", |app| {
+        machines(app);
+        let working = app
+            .state
+            .threads
+            .keys()
+            .copied()
+            .find(|it| app.state.active_turn(*it).is_some() && app.can_hand_over(*it));
+        let Some(thread) = working else { return };
+        app.open(thread);
+        app.ask_to_hand_over(thread);
+    }),
     ("hand-over-check", |app| {
         machines(app);
         let Some(thread) = resting(app) else { return };

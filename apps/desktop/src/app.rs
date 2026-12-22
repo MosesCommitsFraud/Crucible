@@ -560,6 +560,8 @@ pub struct App {
     pub recents: crate::recent::Recents,
     /// A thread on its way to another computer.
     pub handing: Option<crate::handing::Handing>,
+    /// Threads that go when their turn ends.
+    pub handing_later: Vec<crate::handing::Handing>,
     /// The virtual machines of each computer.
     pub vms: crate::vms::Machines,
     /// The screen of a virtual machine that is open.
@@ -856,6 +858,7 @@ impl App {
             becoming: Vec::new(),
             recents: crate::recent::Recents::default(),
             handing: None,
+            handing_later: Vec::new(),
             vms: Default::default(),
             screen: None,
             screens: Default::default(),
@@ -1213,6 +1216,7 @@ impl App {
         self.show_forwarded(tx);
         self.browser_heard(tx);
         self.go_onward();
+        self.hand_over_now();
         self.chat.arrive(tx);
         self.focus_aside(tx);
     }
@@ -2305,7 +2309,10 @@ impl App {
         let delivery = if cleared { Delivery::Fresh } else { delivery };
         let mut others = Vec::new();
         let thread = match self.open {
-            Some(thread) => thread,
+            Some(thread) => {
+                self.keep_here(thread);
+                thread
+            }
             None => {
                 if !self.wished {
                     self.take_fallback();
@@ -2356,6 +2363,7 @@ impl App {
             return;
         };
         let text = self.review.message(texts);
+        self.keep_here(thread);
         self.run(Command::Send { thread, text, attachments: Vec::new(), delivery: Delivery::Queue });
         self.review.set_comments(Vec::new());
         self.save();

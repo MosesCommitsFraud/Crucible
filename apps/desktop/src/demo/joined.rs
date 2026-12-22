@@ -72,6 +72,17 @@ pub const SCENES: &[Scene] = &[
             ],
         ));
     }),
+    ("hand-over-bring", |app| {
+        let project = alone(app);
+        let thread = app
+            .state
+            .threads
+            .values()
+            .find(|it| it.project == Some(project) && app.state.active_turn(it.id).is_none());
+        let Some(thread) = thread.map(|it| it.id) else { return };
+        app.open(thread);
+        app.ask_to_hand_over(thread);
+    }),
     ("ports", |app| {
         serving(app);
     }),

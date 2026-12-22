@@ -1,12 +1,14 @@
 //! Handing a thread over to another computer. The window carries it from one daemon to the other, in four steps:
 //! the source locks and packs it, the target unpacks it locked, the source gives it up, the target opens it.
 
+mod later;
+
 use std::sync::Arc;
 
-use crucible_kit::{Look, button, chips, word, working};
+use crucible_kit::{Button, Kind, Look, Size, button, chips, word, working};
 use crucible_proto::{Call, Failure, HandoverId, Parcel, ProjectId, Reply, Thread, ThreadId};
 use crucible_theme::{font, icons};
-use rune::{El, TextEdit, col, row, spacer, text};
+use rune::{El, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::{Dialog, TextArea};
 
 use crate::app::App;
@@ -71,14 +73,12 @@ impl App {
         here.into_iter().chain(others).filter(|it| it != except).collect()
     }
 
-    /// Only at rest, in a project, and with somewhere to go.
+    /// Only in a project and with somewhere to go. While the agent works, it goes when the turn ends.
     pub fn can_hand_over(&self, thread: ThreadId) -> bool {
         let Some(it) = self.state.threads.get(&thread) else { return false };
         let free = it.gone.is_none() && it.came.as_ref().is_none_or(|it| it.open);
         let from = self.home_of(Thing::Thread(thread));
-        free && it.project.is_some()
-            && self.state.active_turn(thread).is_none()
-            && !self.reachable(&from).is_empty()
+        free && it.project.is_some() && !self.reachable(&from).is_empty()
     }
 
     pub fn ask_to_hand_over(&mut self, thread: ThreadId) {
@@ -134,6 +134,21 @@ impl App {
         accounts.iter().map(|it| it.id.clone()).collect()
     }
 
+    /// Whether the project of the thread can be brought to where the thread is to go.
+    fn could_bring(&self, handing: &Handing) -> Option<(ProjectId, Home)> {
+        let project = self.state.threads.get(&handing.thread)?.project?;
+        let to = handing.to.clone()?;
+        self.could_place(project).contains(&to).then_some((project, to))
+    }
+
+    /// The question about the project comes first. After that the thread can go there.
+    fn bring_project(&mut self, tx: &mut Tx) {
+        let Some((project, to)) = self.handing.as_ref().and_then(|it| self.could_bring(it)) else { return };
+        self.stop_handing();
+        self.ask_to_place(project, tx);
+        self.place_on(to);
+    }
+
     fn hand(&self, home: &Home, call: Call) {
         if let Some(link) = &self.link {
             link.hand(home.as_deref(), call);
@@ -149,6 +164,9 @@ impl App {
     }
 
     fn pack_up(&mut self) {
+        if self.hand_over_later() {
+            return;
+        }
         let Some(handing) = self.handing.as_mut().filter(|it| it.to.is_some() && it.project.is_some()) else {
             return;
         };
@@ -277,6 +295,9 @@ pub fn here() -> String {
 
 /// What the composer shows in place of the field while a thread is away or on its way.
 pub fn bar(app: &App, look: &Look) -> Option<El> {
+    if let Some(later) = later::bar(app, look) {
+        return Some(later);
+    }
     let texts = look.texts;
     let thread = app.thread()?;
     let busy = app.handing.as_ref().is_some_and(|it| it.thread == thread.id);
@@ -344,7 +365,12 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
                 .child(muted("why", texts.hand_over_detail.to_owned()))
                 .children(choices(app, handing, look));
             let ready = handing.to.is_some() && handing.project.is_some() && handing.account.is_some();
-            act = Some(button(look, texts.hand_over_look, true, ready, App::pack_up).key("act"));
+            let waits = later::waits(app, handing);
+            if waits {
+                body = body.child(muted("later", texts.hand_over_later_detail.to_owned()));
+            }
+            let act_on = if waits { texts.hand_over_later } else { texts.hand_over_look };
+            act = Some(button(look, act_on, true, ready, App::pack_up).key("act"));
         }
         Step::Packing => {
             body = body.child(
@@ -442,9 +468,13 @@ fn choices(app: &App, handing: &Handing, look: &Look) -> Vec<El> {
         })
         .key("project")
     };
-    all.push(
-        col().key("into").gap(6.0).child(label("project-label", texts.hand_over_project)).child(project),
-    );
+    // Another repository would be refused there.
+    let bring = app.could_bring(handing).map(|_| {
+        let bring = Button::new(texts.bring_project).kind(Kind::Outline).size(Size::Sm);
+        row().key("bringing").child(bring.build(look, App::bring_project).key("bring"))
+    });
+    let into = col().key("into").gap(6.0).child(label("project-label", texts.hand_over_project));
+    all.push(into.child(project).children(bring));
     let accounts = app.accounts_on(home);
     let names: Vec<String> = accounts
         .iter()

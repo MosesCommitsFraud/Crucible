@@ -6,8 +6,9 @@ use crucible_theme::{font, icons, size};
 use rune::{El, TextStyle, Tx, col, row, text};
 use rune_kit::TextInput;
 
-use super::super::lines::{held, line, line_with, put_back, ruled};
-use super::{dot, models, state, update, variables, version};
+use super::super::lines::{held, line, line_drawn, line_with, put_back, ruled};
+use super::super::veil::veiled;
+use super::{coloring, dot, models, state, update, variables, version};
 use crate::agents::care::{self, Part, fields};
 use crate::agents::{extensions, tasks};
 use crate::app::App;
@@ -19,7 +20,7 @@ const FIELD: f32 = 224.0;
 
 pub fn all(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let texts = look.texts;
-    let about = [status(app, account, look), name(app, account, look)];
+    let about = [status(app, account, look), name(app, account, look, layer)];
     let about = about.into_iter().chain(access(app, account, look)).collect();
     let title = |it: &str| {
         let words = text(it.to_owned()).key("title").font(font::SECTION).color(look.theme.t.foreground);
@@ -27,8 +28,9 @@ pub fn all(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> Ve
     };
     let head = head(app, account, look, layer);
     let mut all = vec![section(look, "about", head, about)];
-    // Nothing is left to do for the program's own login once it is there.
-    let done = account.signs_in && !account.own && account.problem.is_none() && account.same_as.is_none();
+    // Nothing is left to do for a login that the user has in a terminal as well, once it is there.
+    let theirs = !account.own && ["claude", "codex"].contains(&account.provider.as_str());
+    let done = account.signs_in && theirs && account.problem.is_none() && account.same_as.is_none();
     if !done {
         all.push(section(look, "login", title(texts.set_up_login), vec![login(app, account, look)]));
     }
@@ -55,7 +57,7 @@ pub fn section(look: &Look, key: &str, head: El, rows: Vec<El>) -> El {
 fn head(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let sign = row().key("sign").size(20.0, 20.0).center();
-    let sign = sign.child(emblem::account_sign(app, account, look, size::ICON));
+    let sign = sign.child(emblem::named_sign(account, t.card, look, size::ICON));
     let name = text(account.name.clone()).key("title").font(font::SECTION).color(t.foreground).truncate();
     let id = account.id.clone();
     let changed = account.setup.as_deref().is_some_and(|it| {
@@ -98,15 +100,37 @@ fn status(app: &App, account: &Account, look: &Look) -> El {
     let same = account.same_as.is_some() && account.problem.is_none();
     let more =
         state.more.into_iter().chain(unchecked).chain(same.then(|| texts.same_login_detail.to_owned()));
-    let said = more.fold(state.said, |said, it| format!("{said} · {it}"));
-    let words = text(said).key("detail").font(WORDS).color(t.muted_foreground).wrap().wrap_anywhere();
-    let words = words.selectable(true).shrink();
-    let dot = state.ink.map(|it| row().key("dot-place").h(18.0).center_y().child(dot(it)));
-    let said = row().key("said").w_full().gap(6.0).items_start().children(dot).child(words);
+    let words = |it: String| {
+        let words = text(it).key("detail").font(WORDS).color(t.muted_foreground).wrap().wrap_anywhere();
+        words.selectable(true).shrink()
+    };
+    let fine = account.problem.is_none() && account.same_as.is_none() && !account.off();
+    let said = match account.email.as_deref().filter(|_| fine) {
+        Some(email) => {
+            let first = text(texts.authenticated_as).key("as").font(WORDS).color(t.muted_foreground);
+            let rest: Vec<_> = account.plan.clone().into_iter().chain(more).collect();
+            let rest = (!rest.is_empty()).then(|| words(format!("· {}", rest.join(" · "))));
+            let line = row().key("said").w_full().flex_wrap().gap(6.0).center_y();
+            // Its target is higher than the line.
+            line.min_h(19.0).child(first).child(whose(app, email, look).my(-3.0)).children(rest)
+        }
+        None => {
+            let words = words(more.fold(state.said, |said, it| format!("{said} · {it}")));
+            let dot = state.ink.map(|it| row().key("dot-place").h(18.0).center_y().child(dot(it)));
+            row().key("said").w_full().gap(6.0).items_start().children(dot).child(words)
+        }
+    };
     let title = text(texts.status).key("name").font(font::UI_MEDIUM).color(t.foreground);
     let act = update::act(app, account, false, look);
     let act = act.map(|it| it.key("act").w_full().pt(4.0));
     col().key("status").w_full().px(16.0).py(12.0).gap(4.0).child(title).child(said).children(act)
+}
+
+/// Whose login it is, once somebody wants to read that.
+fn whose(app: &App, email: &str, look: &Look) -> El {
+    let texts = look.texts;
+    let words = [texts.email_hidden, texts.show_email, texts.hide_email];
+    veiled(look, email, app.agents.email_shown, words, |app| app.agents.email_shown = !app.agents.email_shown)
 }
 
 /// A field for one part of what is typed about the account.
@@ -132,10 +156,13 @@ pub fn field(app: &App, account: &Account, look: &Look, part: Part, name: &str, 
     })
 }
 
-fn name(app: &App, account: &Account, look: &Look) -> El {
+fn name(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> El {
     let usual = provider_name(&account.provider, look);
     let field = field(app, account, look, Part::Name, look.texts.display_name, &usual);
-    line(look, look.texts.display_name, None).key("name").child(held(look, field.w(FIELD)))
+    let field = held(look, field.w(FIELD));
+    let accent = account.setup.is_some().then(|| coloring::button(app, account, look, layer));
+    let both = row().key("both").gap(8.0).center_y().children(accent).child(field);
+    line(look, look.texts.display_name, None).key("name").child(both)
 }
 
 /// What can be done with its login. The program itself signs the user in.
@@ -157,7 +184,22 @@ fn login(app: &App, account: &Account, look: &Look) -> El {
         .enabled(app.link.is_some() && !account.missing && !account.off())
         .build(look, move |app: &mut App, tx: &mut Tx| app.start_signing(&id, tx))
         .key("sign-in");
-    line(look, texts.account, Some(detail)).key("account").child(held(look, act))
+    let id = account.id.clone();
+    let leave = account.signs_out.then(|| {
+        let leave = Button::new(texts.sign_out).kind(Kind::Ghost).size(Size::Sm);
+        let leave = leave.enabled(app.link.is_some() && !app.agents.checking);
+        leave.build(look, move |app: &mut App| app.agents.leaving = Some(id.clone())).key("sign-out")
+    });
+    let acts = row().key("acts").gap(6.0).center_y().child(held(look, act));
+    let acts = acts.children(leave.map(|it| held(look, it)));
+    let Some(email) = account.email.as_deref().filter(|_| !out) else {
+        return line(look, texts.account, Some(detail)).key("account").child(acts);
+    };
+    let first = text(texts.signed_in_as).key("as").font(font::SMALL).color(look.theme.t.muted_foreground);
+    let whose = row().key("whose").flex_wrap().gap(6.0).center_y().child(first);
+    line_drawn(look, texts.account, Some(whose.child(self::whose(app, email, look).my(-3.0))), None, None)
+        .key("account")
+        .child(acts)
 }
 
 /// How its program is started.

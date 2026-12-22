@@ -2,6 +2,7 @@
 //! after their programs. The measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
 
 mod adding;
+mod coloring;
 mod detail;
 mod models;
 mod update;
@@ -261,7 +262,7 @@ fn entry(app: &App, account: &Account, chosen: bool, look: &Look, layer: &mut Ve
         .child(named)
         .child(row().key("states").w_full().gap(6.0).items_start().children(dot).child(words));
     let sign = row().key("sign").size(20.0, 20.0).center();
-    let sign = sign.child(emblem::account_sign(app, account, look, size::ICON));
+    let sign = sign.child(emblem::named_sign(account, t.card, look, size::ICON));
     let left = row().key("left").grow(1.0).w(0.0).gap(12.0).items_start().child(sign).child(about);
     let left = if account.off() && !chosen { left.group_opacity(0.6, 1.0) } else { left };
     let switch = account.setup.is_some().then(|| {

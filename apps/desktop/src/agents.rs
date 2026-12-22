@@ -1,6 +1,7 @@
 //! The agents' accounts: which there are, signing in, and more of the same agent. Their page is in the settings.
 
 pub mod care;
+pub mod coloring;
 pub mod extensions;
 
 use std::collections::HashMap;
@@ -68,6 +69,11 @@ pub struct Agents {
     /// The list of classes of each model.
     pub classing: HashMap<(String, String), MenuState>,
     pub care: care::Care,
+    pub coloring: Option<coloring::Coloring>,
+    /// The mail address of the account on the page can be read.
+    pub email_shown: bool,
+    /// The account that is about to be signed out.
+    pub leaving: Option<String>,
     /// The account that was added and then not signed in to. It goes again, unless it is signed in after all.
     pub given_up: Option<String>,
     /// The account that is about to be removed.
@@ -154,6 +160,13 @@ impl App {
     fn remove_account(&mut self) {
         if let (Some(account), Some(link)) = (self.agents.removing.take(), &self.link) {
             link.accounts(Call::RemoveAccount { account });
+        }
+    }
+
+    fn sign_out(&mut self) {
+        if let (Some(account), Some(link)) = (self.agents.leaving.take(), &self.link) {
+            self.agents.checking = true;
+            link.accounts(Call::SignOutAccount { account });
         }
     }
 
@@ -417,6 +430,19 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
             lines: Vec::new(),
             cancel: (texts.cancel, |app: &mut App| app.agents.removing = None),
             act: Some((texts.remove_account, App::remove_account)),
+            harmless: false,
+        }
+        .show(look, layer);
+    }
+    let leaving = app.agents.leaving.as_ref();
+    if let Some(account) = leaving.and_then(|id| app.accounts.iter().find(|it| it.id == *id)) {
+        Confirm {
+            key: "sign-out",
+            title: &texts.sign_out_of.replacen("{}", &account.name, 1),
+            why: texts.sign_out_detail,
+            lines: Vec::new(),
+            cancel: (texts.cancel, |app: &mut App| app.agents.leaving = None),
+            act: Some((texts.sign_out, App::sign_out)),
             harmless: false,
         }
         .show(look, layer);

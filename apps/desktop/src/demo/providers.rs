@@ -27,6 +27,27 @@ pub const SCENES: &[Scene] = &[
         }));
         app.fields_known();
     }),
+    ("providers-account", |app| {
+        two(app);
+        let work = Account {
+            id: "codex-1".into(),
+            name: "Work".into(),
+            own: true,
+            email: Some("developer@example.com".into()),
+            signs_out: true,
+            setup: Some(Box::new(AccountSetup { color: "#2563eb".into(), ..AccountSetup::default() })),
+            ..app.accounts[0].clone()
+        };
+        app.accounts.push(work);
+        app.list_account("codex-1");
+    }),
+    ("providers-color", |app| {
+        two(app);
+        app.accounts[0].setup =
+            Some(Box::new(AccountSetup { color: "#16a34a".into(), ..AccountSetup::default() }));
+        let codex = app.accounts[0].id.clone();
+        app.toggle_coloring(&codex);
+    }),
     ("providers-update", |app| {
         two(app);
         states(app);
@@ -82,6 +103,7 @@ fn two(app: &mut App) {
         let codex = it.id == "codex";
         it.version = Some(if codex { "0.178.0" } else { "2.1.330" }.into());
         it.plan = Some(if codex { "ChatGPT Pro 200 Subscription" } else { "Claude Max Subscription" }.into());
+        it.email = codex.then(|| "dev@harbor.local".into());
         it.setup = Some(Default::default());
         if let Some(model) = it.models.first_mut() {
             model.offers = vec![Offer { extra: Extra::Speed, choices: Vec::new() }];

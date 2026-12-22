@@ -36,6 +36,8 @@ pub struct Found {
     pub who: Option<u64>,
     /// See [`Account::plan`](crucible_proto::Account::plan).
     pub plan: Option<String>,
+    /// Whose login it is, for the user to see.
+    pub email: Option<String>,
     /// Empty if it did not say.
     pub models: Vec<Model>,
     /// Empty for older versions and with an API key.
@@ -46,13 +48,13 @@ pub fn inspect(program: &Path, environment: &Environment) -> Found {
     let Some(version) = ask(program, &["--version"], environment) else {
         return Found { problem: Some("Claude Code does not start".into()), ..Found::default() };
     };
-    // Fails when signed out but still answers. Older versions cannot tell; then the first turn shows whether the login works. The answer also
-    // names the account, which is nobody's business here: only whether it is the same as another.
+    // Fails when signed out but still answers. Older versions cannot tell; then the first turn shows whether the login works.
     let login: Option<Value> =
         ask(program, &["auth", "status"], environment).and_then(|answer| serde_json::from_str(&answer).ok());
     let signed_out = login.as_ref().is_some_and(|it| it["loggedIn"] == false);
     let plan = login.as_ref().and_then(|it| it["subscriptionType"].as_str()).map(plan);
     // One person may belong to several organizations, each with limits of its own.
+    let email = login.as_ref().and_then(|it| it["email"].as_str()).map(str::to_owned);
     let who = login.and_then(|it| process::who(it["email"].as_str(), it["orgId"].as_str()));
     let (models, limits) = if signed_out { Default::default() } else { question(program, environment) };
     Found {
@@ -60,6 +62,7 @@ pub fn inspect(program: &Path, environment: &Environment) -> Found {
         problem: signed_out.then(|| "Claude Code is not signed in".into()),
         who: who.filter(|_| !signed_out),
         plan: plan.filter(|_| !signed_out),
+        email: email.filter(|_| !signed_out),
         models,
         limits,
     }

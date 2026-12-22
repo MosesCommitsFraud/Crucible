@@ -88,7 +88,7 @@ pub fn window(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Ve
     dialog
         .content_key("settings")
         .label(if alone { look.texts.usage } else { look.texts.settings })
-        .on_close(App::close_settings)
+        .on_close(App::leave_settings)
         .on_key(App::settings_key)
         .scrim(el().fill(t.backdrop).backdrop_blur(4.0).transition(Transition::opacity()))
         .layer_box(col().px(around).pt(above).pb(around).center())
@@ -110,6 +110,13 @@ pub fn window(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Ve
 }
 
 impl App {
+    /// What is open above the page goes first.
+    fn leave_settings(&mut self) {
+        if self.agents.coloring.take().is_none() && self.popped.take().is_none() {
+            self.close_settings();
+        }
+    }
+
     fn restore_settings(&mut self) {
         self.settings = Settings::default();
         (self.list.grouping, self.list.order) = Default::default();

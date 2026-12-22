@@ -37,6 +37,8 @@ pub struct Found {
     pub who: Option<u64>,
     /// See [`Account::plan`](crucible_proto::Account::plan).
     pub plan: Option<String>,
+    /// Whose login it is, for the user to see.
+    pub email: Option<String>,
     pub models: Vec<Model>,
     pub efforts: Vec<String>,
     /// How much of the subscription is used. Empty for older versions and accounts with an API key.
@@ -50,7 +52,6 @@ pub fn inspect(program: &Path, environment: &Environment) -> Found {
     let answers = question(program, environment).unwrap_or_default();
     let none = Value::Null;
     let models = answers.get(&MODELS).unwrap_or(&none);
-    // The answer also names the account, which is nobody's business here: only whether it is the same as another.
     let login = answers.get(&ACCOUNT).unwrap_or(&none);
     let signed_out = login["requiresOpenaiAuth"] == true && login["account"].is_null();
     let mut limits = Vec::new();
@@ -60,6 +61,7 @@ pub fn inspect(program: &Path, environment: &Environment) -> Found {
         problem: signed_out.then(|| "Codex is not signed in".into()),
         who: process::who(login["account"]["email"].as_str(), login["account"]["planType"].as_str()),
         plan: plan(&login["account"]).map(str::to_owned),
+        email: login["account"]["email"].as_str().map(str::to_owned),
         models: protocol::models(models),
         efforts: protocol::efforts(models),
         limits,

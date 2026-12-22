@@ -219,7 +219,7 @@ fn model(app: &App, look: &Look, thread: &Thread) -> El {
         .shrink()
         .gap(6.0)
         .center_y()
-        .children(account.map(|it| account_sign(app, it, look, 16.0)))
+        .children(account.map(|it| account_sign(app, it, t.background, look, 16.0)))
         .child(word(name, t.foreground.alpha(0.8)).truncate().shrink())
         .children(effort.map(|it| word(it, t.muted_foreground).ml(-2.0)))
 }

@@ -53,7 +53,12 @@ pub fn rail(app: &App, picker: &Picker, look: &Look) -> El {
             let left = texts.limit_left.replacen("{}", &left, 1);
             format!("{label}\n{left} ({})", usage::named(&limit, texts))
         });
-        place(Place::Account(it.id.clone()), label, account_sign(app, it, look, 20.0), ready)
+        place(
+            Place::Account(it.id.clone()),
+            label,
+            account_sign(app, it, t.popover.mix(t.muted, 0.3), look, 20.0),
+            ready,
+        )
     });
     let places = col()
         .key("places")

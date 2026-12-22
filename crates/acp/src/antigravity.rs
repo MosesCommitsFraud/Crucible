@@ -34,6 +34,7 @@ pub static KIND: Kind = Kind {
     variables: &[("AGY_CLI_DISABLE_AUTO_UPDATE", "true")],
     modes: &[Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full],
     sign_in: &["acp", "--login"],
+    sign_out: &[],
     agent: || Box::new(Antigravity::default()),
     look,
 };

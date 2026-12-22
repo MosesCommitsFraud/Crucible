@@ -8,8 +8,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use crucible_kit::Look;
 use crucible_proto::{Account, Project, ProjectIcon};
 use crucible_theme::{icon_named, icons, size};
-use rune::{Color, El, Icon, Image, ImageCache, SurfaceFit, TextStyle, Waker, icon, row, text};
+use rune::{Color, El, Icon, Image, ImageCache, Shadow, SurfaceFit, TextStyle, Waker, icon, row, text};
 
+use crate::agents::coloring::color;
 use crate::app::App;
 use crate::others::Thing;
 
@@ -272,38 +273,73 @@ pub fn agent_in(provider: &str, ink: Color, side: f32) -> El {
     icon(glyph, side).key("agent").color(color).a11y_hidden()
 }
 
-/// The logo of an account, with two letters of its name where another one has the same logo.
-pub fn account_sign(app: &App, account: &Account, look: &Look, side: f32) -> El {
-    let t = &look.theme.t;
-    let logo = agent(&account.provider, look, side);
+/// The logo of an account, with two letters of its name where another one has the same logo or it has a color of
+/// its own. It stands on `ground`.
+pub fn account_sign(app: &App, account: &Account, ground: Color, look: &Look, side: f32) -> El {
     let same = app.accounts_here().iter().filter(|it| it.provider == account.provider && it.expected());
-    if same.count() < 2 {
-        return logo;
+    let logo = agent(&account.provider, look, side);
+    if same.count() < 2 && color(account).is_none() {
+        logo
+    } else {
+        tagged(logo, account, ground, look, side)
     }
-    let mut words = account.name.split_whitespace().filter_map(|it| it.chars().next());
-    let letters: String = match (words.next(), words.next()) {
-        (Some(first), Some(second)) => [first, second].into_iter().collect(),
-        _ => account.name.chars().take(2).collect(),
+}
+
+/// The same, where its name stands beside it: only its color says more then.
+pub fn named_sign(account: &Account, ground: Color, look: &Look, side: f32) -> El {
+    let logo = agent(&account.provider, look, side);
+    if color(account).is_none() { logo } else { tagged(logo, account, ground, look, side) }
+}
+
+/// With letters in the corner of the logo.
+fn tagged(logo: El, account: &Account, ground: Color, look: &Look, side: f32) -> El {
+    /// How far it goes beyond the logo.
+    const BEYOND: f32 = 2.0;
+    let t = &look.theme.t;
+    let (fill, ink) = match color(account) {
+        Some(it) => (it, if it.luminance() > 0.179 { Color::BLACK } else { Color::WHITE }),
+        None => (t.card, t.muted_foreground),
     };
-    let large = side >= 18.0;
-    let small = TextStyle::new(if large { 10.0 } else { 9.0 }, 700.0).tracking(0.25);
+    let shade = Shadow { y: 1.0, blur: 3.0, color: Color::BLACK.alpha(0.1), ..Shadow::default() };
     let tag = row()
         .key("letters")
-        .h(if large { 13.0 } else { 12.0 })
-        .px(if large { 3.0 } else { 2.5 })
+        .h(12.0)
+        .min_w(12.0)
+        .px(3.0)
         .center()
-        .radius(4.0)
-        .fill(t.background.mix(t.foreground, if look.theme.dark { 0.24 } else { 0.1 }))
-        .child(text(letters.to_uppercase()).font(small).color(t.foreground))
-        .a11y_hidden();
-    // Beside a small logo it takes room of its own, as it would hide most of it.
-    if large {
-        let corner =
-            row().key("corner").absolute(0.0, 0.0).w(side + 2.0).h(side + 4.0).justify_end().items_end();
-        row().key("agent").size(side, side).child(logo).child(corner.child(tag))
-    } else {
-        row().key("agent").h(side).items_end().child(logo).child(tag.ml(-4.0).mb(-3.0))
+        .radius(6.0)
+        .fill(fill)
+        .border(1.0, ground)
+        .box_shadow(shade)
+        .child(text(initials(&account.name)).font(TextStyle::new(7.0, 600.0).lh(7.0)).color(ink));
+    let room = side + BEYOND;
+    let corner = row().key("corner").absolute(0.0, 0.0).size(room, room).justify_end().items_end().child(tag);
+    row().key("agent").size(side, side).child(logo).child(corner.a11y_hidden())
+}
+
+/// Where the first two words of a name begin, or its first two letters if it is only one.
+fn initials(name: &str) -> String {
+    let apart = |it: char| it.is_whitespace() || it.is_ascii_punctuation() && it != '\'';
+    let split = |it: &str| -> Vec<String> {
+        let words = it.split(apart).map(|it| it.trim_matches('\'').to_owned());
+        words.filter(|it| !it.is_empty()).collect()
+    };
+    let mut words = split(name);
+    if let [only] = &words[..] {
+        let mut humps = String::new();
+        for it in only.chars() {
+            if it.is_uppercase() && humps.ends_with(char::is_lowercase) {
+                humps.push(' ');
+            }
+            humps.push(it);
+        }
+        words = split(&humps);
     }
+    let letters: String = match &words[..] {
+        [only] => only.chars().take(2).collect(),
+        words => words.iter().take(2).filter_map(|it| it.chars().next()).collect(),
+    };
+    letters.to_uppercase()
 }
 
 #[cfg(test)]
@@ -353,6 +389,22 @@ mod tests {
         ];
         for (name, letters) in cases {
             assert_eq!(super::letters(name), letters, "{name}");
+        }
+    }
+
+    #[test]
+    fn an_account_is_told_apart_by_its_words() {
+        let cases = [
+            ("Codex (hub)", "CH"),
+            ("Theo's Codex", "TC"),
+            ("ClaudeProx", "CP"),
+            ("ClaudeProx Work", "CW"),
+            ("work", "WO"),
+            ("Büro", "BÜ"),
+            ("...", ""),
+        ];
+        for (name, letters) in cases {
+            assert_eq!(initials(name), letters, "{name}");
         }
     }
 

@@ -39,6 +39,7 @@ mod starts;
 mod threads;
 mod tools;
 mod trees;
+mod veil;
 mod window;
 mod writing;
 

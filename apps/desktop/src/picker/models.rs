@@ -139,7 +139,7 @@ fn line(app: &App, picker: &Picker, at: usize, account: &Account, model: &Model,
         .label(format!("{}, {}", model.name, account.name))
         .a11y_selected(chosen)
         .keeps_focus()
-        .child(account_sign(app, account, look, 16.0))
+        .child(account_sign(app, account, t.popover, look, 16.0))
         .child(text(model.name.clone()).key("name").font(name).color(t.foreground).truncate().shrink())
         .children(
             chosen.then(|| icon(&icons::CHECK, 14.0).key("chosen").color(t.muted_foreground).a11y_hidden()),

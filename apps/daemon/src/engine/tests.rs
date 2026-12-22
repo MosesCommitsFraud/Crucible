@@ -240,6 +240,88 @@ async fn an_account_that_is_switched_off_does_nothing_until_it_is_on_again() {
     stopped.await.unwrap();
 }
 
+/// Its login is a file, which its program deletes to forget it.
+struct Known(Watched, PathBuf);
+
+impl Provider for Known {
+    fn account(&self) -> Account {
+        let there = self.1.exists();
+        let problem = (!there).then(|| "Scripted is not signed in".to_owned());
+        Account { email: there.then(|| "me@example.com".into()), problem, ..Scripted.account() }
+    }
+
+    fn sign_out(&self) -> Option<SignIn> {
+        let (program, line) = if cfg!(windows) {
+            ("cmd.exe", ["/C", "del %LOGIN%"])
+        } else {
+            ("/bin/sh", ["-c", "rm \"$LOGIN\""])
+        };
+        Some(SignIn {
+            program: program.into(),
+            arguments: line.map(str::to_owned).to_vec(),
+            environment: vec![("LOGIN".into(), self.1.clone().into())],
+        })
+    }
+
+    fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
+        self.0.open(spec, events)
+    }
+}
+
+#[tokio::test]
+async fn signing_out_ends_what_works_with_the_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let login = dir.path().join("login");
+    std::fs::write(&login, "secret").unwrap();
+    let provider = Arc::new(Known(Watched::default(), login.clone()));
+    let providers: Providers = BTreeMap::from([("scripted".into(), provider.clone() as Arc<dyn Provider>)]);
+    let attachments = Attachments::new(dir.path().join("attachments"));
+    let profile = Profile::new(dir.path().to_owned());
+    let store = opened(Store::in_memory().unwrap());
+    let (engine, stopped) = start(store, providers, &profile, attachments, Terminals::new(), None).unwrap();
+    let account = async || {
+        let Ok(Reply::Accounts { mut accounts }) = engine.accounts().await else { panic!("no accounts") };
+        accounts.remove(0)
+    };
+    let before = account().await;
+    assert!(before.signs_out && before.email.as_deref() == Some("me@example.com"));
+    let thread = ThreadId::new();
+    let create = Command::CreateThread {
+        id: thread,
+        project: None,
+        account: "scripted".into(),
+        workdir: dir.path().to_string_lossy().into_owned(),
+        model: None,
+        effort: None,
+        mode: Mode::Supervised,
+        branch: None,
+        base: None,
+        origin: None,
+    };
+    engine.run(CommandId::new(), create).await.unwrap();
+    let send =
+        Command::Send { thread, text: "wait".into(), attachments: Vec::new(), delivery: Delivery::Queue };
+    engine.run(CommandId::new(), send).await.unwrap();
+    assert_eq!(provider.0.opened.load(Ordering::SeqCst), 1);
+
+    // Its color is nothing that its program has to know.
+    let color = |it: &str| AccountSetup { color: it.into(), ..AccountSetup::default() };
+    assert!(engine.set_up_account("scripted".into(), color("#25g3eb")).await.is_err());
+    engine.set_up_account("scripted".into(), color("#2563eb")).await.unwrap();
+    assert_eq!(account().await.setup.unwrap().color, "#2563eb");
+
+    engine.sign_out_account("scripted".into()).await.unwrap();
+    assert_eq!(provider.0.ended.load(Ordering::SeqCst), 1);
+    let after = account().await;
+    assert!(!login.exists() && after.signed_out && !after.signs_out && after.email.is_none());
+    // Its agent is not held any longer, and a failure is said.
+    let failed = engine.sign_out_account("scripted".into()).await;
+    assert!(cfg!(windows) || failed.is_err());
+
+    engine.shut_down().await;
+    stopped.await.unwrap();
+}
+
 fn git(folder: &Path, arguments: &[&str]) -> String {
     let identity =
         ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"];

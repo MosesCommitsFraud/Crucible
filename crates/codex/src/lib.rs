@@ -85,6 +85,7 @@ impl Codex {
         account.problem = found.problem;
         account.who = found.who;
         account.plan = found.plan;
+        account.email = found.email;
         if !found.models.is_empty() {
             account.models = found.models;
         }
@@ -121,6 +122,11 @@ impl Provider for Codex {
 
     fn sign_in(&self) -> Option<SignIn> {
         let arguments = vec!["login".to_owned()];
+        Some(SignIn { program: self.program.path()?, arguments, environment: self.environment() })
+    }
+
+    fn sign_out(&self) -> Option<SignIn> {
+        let arguments = vec!["logout".to_owned()];
         Some(SignIn { program: self.program.path()?, arguments, environment: self.environment() })
     }
 
@@ -198,6 +204,8 @@ fn undetected(installed: bool) -> Account {
         same_as: None,
         signed_out: false,
         plan: None,
+        email: None,
+        signs_out: false,
         setup: None,
         problem: (!installed).then(|| MISSING.into()),
         capabilities: Capabilities {

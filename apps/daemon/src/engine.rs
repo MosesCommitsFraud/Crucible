@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, anyhow};
 use crucible_agent::process::MARK;
-use crucible_agent::{Crucible, Ended, Prompt, Provider, ProviderEvent, Session, SessionSpec, catalog};
+use crucible_agent::{
+    Crucible, Ended, Prompt, Provider, ProviderEvent, Session, SessionSpec, SignIn, catalog,
+};
 use crucible_client::Profile;
 use crucible_core::{Context, Effect, Input, State};
 use crucible_git::Keeping;
@@ -101,6 +103,9 @@ confirmed it:",
     "Work only here from now on.)",
 ];
 
+/// Whose login is to go, and how its program forgets it.
+type Leaving = Result<(Arc<dyn Provider>, SignIn), Failure>;
+
 enum Message {
     /// Whether the agent of the thread may change anything outside of it.
     MayChange {
@@ -146,6 +151,11 @@ enum Message {
     RemoveAccount {
         account: String,
         reply: oneshot::Sender<Answered>,
+    },
+    /// Ends what works with the account, and holds its agent until [`Message::Hold`] lets it go.
+    SignOut {
+        account: String,
+        reply: oneshot::Sender<Leaving>,
     },
     SetUpAccount {
         account: String,
@@ -592,6 +602,17 @@ impl Engine {
 
     pub async fn remove_account(&self, account: String) -> Answered {
         self.ask(|reply| Message::RemoveAccount { account, reply }).await
+    }
+
+    pub async fn sign_out_account(&self, account: String) -> Answered {
+        let (provider, how) = self.ask(|reply| Message::SignOut { account, reply }).await?;
+        let done = crucible_agent::process::run_alone(how).await;
+        let agent = provider.account().provider;
+        let look = tokio::task::spawn_blocking(move || provider.check()).await;
+        self.hold(&agent, false).await?;
+        look.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
+        done.map_err(|error| Failure::new(FailureKind::Internal, format!("could not sign out: {error:#}")))?;
+        self.accounts().await
     }
 
     /// The accounts of the programs themselves, as they were last looked at.
@@ -2415,6 +2436,9 @@ impl Worker {
             Message::RemoveAccount { account, reply } => {
                 let _ = reply.send(self.remove_account(&account));
             }
+            Message::SignOut { account, reply } => {
+                let _ = reply.send(self.sign_out(&account));
+            }
             Message::Hold { provider, held, reply } => {
                 let _ = reply.send(self.hold(provider, held));
             }
@@ -2830,7 +2854,8 @@ impl Worker {
     fn accounts(&self) -> Reply {
         let account = |it: &Arc<dyn Provider>| {
             let account = it.account();
-            self.tuning.dress(Account { unchecked: catalog::unchecked(&account), ..account })
+            let signs_out = account.email.is_some() && account.problem.is_none() && it.sign_out().is_some();
+            self.tuning.dress(Account { unchecked: catalog::unchecked(&account), signs_out, ..account })
         };
         let mut accounts: Vec<_> = self.providers.values().map(account).collect();
         // The first one is what a new window begins with.
@@ -2863,7 +2888,8 @@ impl Worker {
     ) -> Result<Option<Arc<dyn Provider>>, Failure> {
         let provider = self.providers.get(account).ok_or(Reason::NoAccount)?.clone();
         let off = setup.off;
-        provider.set_up(self.tuning.set(account, setup)?);
+        let Some(told) = self.tuning.set(account, setup)? else { return Ok(None) };
+        provider.set_up(told);
         // Those at rest go on with the new setup. One that works keeps the old one until it rests.
         let rests = |id: &&ThreadId| {
             let uses = self.state.threads.get(id).is_some_and(|it| it.account == account);
@@ -2893,6 +2919,25 @@ impl Worker {
         open.into_iter().for_each(|id| self.close(id));
         self.held.insert(provider);
         Ok(())
+    }
+
+    /// Returns how its program forgets the login. Until then nothing starts with the agent.
+    fn sign_out(&mut self, account: &str) -> Leaving {
+        let provider = self.providers.get(account).ok_or(Reason::NoAccount)?.clone();
+        let how = provider.sign_out().ok_or(Reason::NoAccount)?;
+        if !self.held.insert(provider.account().provider) {
+            return Err(Reason::AgentWorks.into());
+        }
+        let uses = |id: &ThreadId| self.state.threads.get(id).is_some_and(|it| it.account == account);
+        let open: Vec<ThreadId> = self.sessions.keys().copied().filter(uses).collect();
+        for thread in open {
+            if self.works(&thread) {
+                self.check(thread, Err(anyhow!("the account was signed out")));
+            } else {
+                self.close(thread);
+            }
+        }
+        Ok((provider, how))
     }
 
     fn provider_of(&self, thread: ThreadId) -> Option<String> {

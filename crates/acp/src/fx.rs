@@ -18,6 +18,7 @@ pub static KIND: Kind = Kind {
     variables: &[],
     modes: &[Mode::Supervised, Mode::Automatic, Mode::Full],
     sign_in: &["login"],
+    sign_out: &[],
     agent: || Box::new(Fx),
     look,
 };

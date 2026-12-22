@@ -199,24 +199,27 @@ impl Window {
             let it = elements.into_iter().find(|it| !it.exiting && found(it));
             let it = it.unwrap_or_else(|| panic!("no {what}"));
             let [x, y, width, height] = it.rect;
-            (it.path, x + width / 2.0, y + height / 2.0)
+            let (x, y) = (x + width / 2.0, y + height / 2.0);
+            let [_, top, _, high] = it.visible;
+            (it.path, x, y, !(top..top + high).contains(&y))
         };
-        let (path, mut x, mut y) = place(self);
+        let (path, mut x, mut y, out) = place(self);
         let page = self.rt.elements().into_iter().find(|it| {
             !it.exiting && it.path.ends_with("/page") && path.starts_with(&format!("{}/place/", it.path))
         });
         let page = page.map(|it| it.rect);
         let hidden = |y: f32| page.is_some_and(|[_, top, _, high]| !(top..top + high).contains(&y));
-        if hidden(y) {
+        // What scrolls inside the page may hide it as well.
+        if hidden(y) || page.is_some() && out {
             self.rt.update(move |_, tx| tx.scroll_into_view(path));
             self.settle();
-            (_, x, y) = place(self);
+            (_, x, y, _) = place(self);
         }
         // It stands in a list of its own, and the page has to go on, too.
         if let Some([left, top, _, high]) = page.filter(|_| hidden(y)) {
             self.rt.wheel(left + 4.0, top + 4.0, top + high / 2.0 - y);
             self.settle();
-            (_, x, y) = place(self);
+            (_, x, y, _) = place(self);
         }
         self.press_at(x, y);
     }
@@ -2571,7 +2574,7 @@ fn another_account_is_added_signed_in_and_removed() {
         assert_eq!(window.rt.state.accounts.len(), 2);
         window.settle();
         // The new account is the one whose details are shown.
-        window.click("/name/field/account-name");
+        window.click("/field/account-name");
         window.settle();
         window.command('a');
         window.press(Key::Text("Work".into()));
@@ -2603,7 +2606,7 @@ fn another_account_is_added_signed_in_and_removed() {
         window.settle();
         window.click(&format!("/all/{account}"));
         window.frame();
-        window.click("/account/sign-in");
+        window.click("/account/acts/sign-in");
         assert!(window.rt.state.agents.signing.is_some());
         let said = format!("signed in to {account}");
         // On Windows the program says next that it waits for a key, and throws away one from before that.
@@ -5730,7 +5733,7 @@ fn an_account_shows_its_details_beside_the_list() {
     window.click(&format!("/all/{work}"));
     window.settle();
     assert!(has(&window, "/about/rows/status") && has(&window, "/about/rows/name"));
-    assert!(has(&window, "/login/rows/account/sign-in") && has(&window, "/tail/remove"));
+    assert!(has(&window, "/login/rows/account/acts/sign-in") && has(&window, "/tail/remove"));
     // A model leaves the choice with its switch.
     let models = window.rt.state.accounts.iter().find(|it| it.id == work).unwrap().models.clone();
     window.click(&format!("/model-{work}-{}/choice", models[0].id));

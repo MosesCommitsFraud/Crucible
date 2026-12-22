@@ -4471,7 +4471,8 @@ fn files_are_read_changed_and_saved_beside_the_chat() {
         assert!(window.rt.state.files.edits().is_empty());
         window.wait("the file", |_| std::fs::read_to_string(&file).unwrap().contains("half "));
         window.rt.state.open(thread);
-        assert!(window.rt.state.files.edits().is_empty());
+        // The file is written a moment before the window hears of it.
+        window.until(|app| app.files.edits().is_empty());
     });
 }
 

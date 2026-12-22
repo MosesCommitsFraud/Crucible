@@ -41,6 +41,8 @@ pub struct Access<S> {
     pub piece: Option<usize>,
     /// Draws a [`Talk`](crate::Talk) below its line.
     pub talk: Option<fn(&S, &str, &Look) -> El>,
+    /// The user marked the file at this path as viewed, or as not viewed.
+    pub ticked: Option<fn(&mut S, &str, bool)>,
     /// What stands between the bar and the files.
     pub above: Option<Above<S>>,
 }

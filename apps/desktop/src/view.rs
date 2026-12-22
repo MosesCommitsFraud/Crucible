@@ -76,6 +76,7 @@ pub const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     can_comment: true,
     piece: None,
     talk: None,
+    ticked: None,
     above: None,
 };
 

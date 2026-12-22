@@ -3376,6 +3376,9 @@ pub struct PullDetail {
     /// The talks on lines of the changes, in the order of the files.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub discussions: Vec<Discussion>,
+    /// The files that the user marked as viewed. `None` if the forge does not keep that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewed: Option<Vec<String>>,
     /// Who is asked for a review and has not given one yet.
     #[serde(default)]
     pub reviewers: Vec<String>,
@@ -3483,6 +3486,11 @@ pub enum PullAct {
     Revert,
     /// Lets the runs of its checks begin that wait for somebody of the repository.
     AllowRuns,
+    /// Marks a file of its changes as viewed, or as not viewed.
+    Seen {
+        path: String,
+        seen: bool,
+    },
     /// Says whether those of the repository may push to its branch.
     Maintainers {
         may: bool,

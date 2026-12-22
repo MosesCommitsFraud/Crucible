@@ -27,6 +27,7 @@ mod about;
 mod acts;
 mod list;
 mod runs;
+mod seen;
 mod take;
 
 pub(crate) use about::remark;
@@ -94,8 +95,14 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
             ask(folder, &asked).await
         }
     };
-    let (talks, merge, about, behind) =
-        tokio::join!(graph(DISCUSSIONS), graph(MERGE), graph(about::QUERY), behind(folder, number));
+    let (talks, merge, about, behind, seen) = tokio::join!(
+        graph(DISCUSSIONS),
+        graph(MERGE),
+        graph(about::QUERY),
+        behind(folder, number),
+        seen::seen(folder, number)
+    );
+    detail.viewed = seen;
     if let Ok(said) = talks {
         detail.discussions = discussions(&said);
         let lines = detail.discussions.iter().flat_map(|it| it.remarks.iter().cloned());

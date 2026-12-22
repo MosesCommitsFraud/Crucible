@@ -295,6 +295,7 @@ impl Forgejo {
             | PullAct::Rerun { .. }
             | PullAct::Revert
             | PullAct::AllowRuns
+            | PullAct::Seen { .. }
             | PullAct::Maintainers { .. } => {
                 return Err(Reason::NotOffered.into());
             }

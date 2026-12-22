@@ -30,6 +30,7 @@ use crate::aside::Aside;
 use crate::asks::Asks;
 use crate::attach::{Attached, Pictures};
 use crate::beginnings::Beginnings;
+use crate::begun::Begun;
 use crate::beyond::Beyond;
 use crate::bookmarks::Bookmarks;
 use crate::branch;
@@ -323,6 +324,8 @@ pub struct App {
     comments: HashMap<ThreadId, Vec<Comment>>,
     /// The files that the user has seen in them.
     viewed: HashMap<ThreadId, Vec<u64>>,
+    /// The same of pull requests, with the comments on them.
+    pub begun: Vec<Begun>,
     looking: Option<Looking>,
     pub terminals: Vec<Terminal>,
     /// What stands beside the chat of the open thread, and of the others.
@@ -711,6 +714,7 @@ impl App {
             review: Review::new(Settings::default().wrap),
             comments: HashMap::new(),
             viewed: HashMap::new(),
+            begun: Vec::new(),
             looking: None,
             terminals: Vec::new(),
             panel: Panel::default(),
@@ -1013,6 +1017,7 @@ impl App {
         self.themes = Themes::read(kept.themes);
         self.comments.extend(kept.comments);
         self.viewed.extend(kept.viewed);
+        self.begun = kept.begun;
         self.edits.extend(kept.edits);
         self.start.wanted = !kept.started;
         self.memory = Some(memory);
@@ -1094,6 +1099,7 @@ impl App {
                 let there = self.beyond.pins.iter().filter(|it| self.state.threads.contains_key(it.0));
                 there.map(|(thread, all)| (*thread, all.clone())).collect()
             },
+            begun: self.begun_pulls(),
             comments: {
                 let open = || self.review.comments().into_iter().chain(self.comments_beyond()).collect();
                 let open = self.open.map(|it| (it, open()));

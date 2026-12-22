@@ -36,6 +36,18 @@ impl Review {
         self.viewed = viewed;
     }
 
+    /// The files at these paths count as seen, and no others.
+    pub fn tick(&mut self, paths: Vec<String>) {
+        self.ticks = paths;
+        for file in 0..self.prints.len() {
+            let path = self.diff.files()[file].path();
+            let seen = self.ticks.iter().any(|it| it == path);
+            if seen != self.is_viewed(file) {
+                self.see(file, seen);
+            }
+        }
+    }
+
     pub(crate) fn is_viewed(&self, file: usize) -> bool {
         self.prints.get(file).is_some_and(|it| self.viewed.contains(it))
     }
@@ -46,8 +58,16 @@ impl Review {
         self.prints.iter().filter(|it| viewed.contains(it)).count()
     }
 
+    /// The user marks a file. Says which one it is.
+    pub(crate) fn view(&mut self, file: usize, viewed: bool) -> String {
+        let path = self.diff.files().get(file).map(|it| it.path().to_owned()).unwrap_or_default();
+        self.ticks.retain(|it| *it != path);
+        self.see(file, viewed);
+        path
+    }
+
     /// What was seen makes room for the rest.
-    pub(crate) fn view(&mut self, file: usize, viewed: bool) {
+    fn see(&mut self, file: usize, viewed: bool) {
         let Some(print) = self.prints.get(file).copied() else { return };
         self.viewed.retain(|it| *it != print);
         if viewed {

@@ -13,6 +13,7 @@ use crucible_proto::{Attachment, ProjectId, ThreadId, Time, TrackedFolder};
 use serde::{Deserialize, Serialize};
 
 use crate::alike::{Kin, Rule};
+use crate::begun::Begun;
 use crate::overview::{Grouping, Order};
 use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
@@ -122,6 +123,8 @@ pub struct Kept {
     pub bases: BTreeMap<ThreadId, String>,
     /// The other repositories of the project that the user added to a thread.
     pub repositories: BTreeMap<ThreadId, Vec<TrackedFolder>>,
+    /// Reviews of pull requests that were not sent.
+    pub begun: Vec<Begun>,
     /// What was typed into files and not saved.
     pub edits: BTreeMap<ThreadId, BTreeMap<String, Edit>>,
 }

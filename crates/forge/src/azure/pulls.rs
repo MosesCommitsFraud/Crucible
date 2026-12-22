@@ -276,6 +276,7 @@ impl Azure {
             | PullAct::DeleteBranch
             | PullAct::Revert
             | PullAct::AllowRuns
+            | PullAct::Seen { .. }
             | PullAct::Maintainers { .. } => return Err(Reason::NotOffered.into()),
         };
         self.send("PATCH", &path, &asked).await.map(drop)

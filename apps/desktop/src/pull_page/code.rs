@@ -31,6 +31,7 @@ pub(super) const FILES: Access<App> = Access {
     can_comment: true,
     piece: None,
     talk: Some(inline::talk),
+    ticked: Some(App::tick_pull_file),
     above: Some(inline::elsewhere),
 };
 
@@ -39,6 +40,7 @@ const COMMIT: Access<App> = Access {
     read: |app| &app.pulls.commit_files,
     write: |app| &mut app.pulls.commit_files,
     can_comment: false,
+    ticked: None,
     ..FILES
 };
 

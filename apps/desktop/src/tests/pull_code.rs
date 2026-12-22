@@ -89,3 +89,43 @@ fn whether_maintainers_may_push_is_said_and_changed() {
     window.rt.update(|app, _| app.pull_acted(project, number, &PullAct::Maintainers { may: false }, Ok(())));
     assert_eq!(window.rt.state.pulls.known().map(|it| it.can.maintainers), Some(Some(false)));
 }
+
+#[test]
+fn files_viewed_on_the_server_are_viewed_here_and_the_other_way_round() {
+    let mut window = shown("harbor-pull-code");
+    let path = ".node-version";
+    let seen = |window: &Window| window.rt.state.pulls.files.viewed().len();
+    let (project, number) = viewed(&window);
+    let detail = |window: &Window| window.rt.state.pulls.known().unwrap().clone();
+    let known = PullDetail { viewed: Some(vec![path.into()]), ..detail(&window) };
+    window.rt.update(|app, _| app.pull_detail_known(project, number, Ok(known)));
+    window.settle();
+    assert_eq!(seen(&window), 1);
+    // The server is told, and what it refuses is taken back.
+    window.press_on("viewed", |it| it.role == "checkbox" && it.label.as_deref() == Some(texts().viewed));
+    window.settle();
+    assert_eq!((seen(&window), detail(&window).viewed), (0, Some(Vec::new())));
+    window.rt.update(|app, _| app.pull_file_ticked(path, false, true));
+    window.settle();
+    assert_eq!((seen(&window), detail(&window).viewed), (1, Some(vec![path.into()])));
+}
+
+#[test]
+fn a_review_that_was_not_sent_is_there_again() {
+    let mut window = shown("harbor-pull-review");
+    let (project, number) = viewed(&window);
+    window.rt.update(|app, _| app.pulls.summary = TextEdit::new("Almost."));
+    let comments = window.rt.state.pulls.files.comments();
+    assert!(!comments.is_empty());
+    window.rt.update(|app, _| app.view_pull(project, number + 1));
+    assert!(window.rt.state.pulls.files.comments().is_empty());
+    assert!(window.rt.state.pulls.summary.text.is_empty());
+    // It is written down and read again as it was.
+    let kept = serde_json::to_string(&window.rt.state.begun_pulls()).unwrap();
+    window.rt.update(|app, _| {
+        app.begun = serde_json::from_str(&kept).unwrap();
+        app.view_pull(project, number);
+    });
+    assert_eq!(window.rt.state.pulls.files.comments(), comments);
+    assert_eq!(window.rt.state.pulls.summary.text, "Almost.");
+}

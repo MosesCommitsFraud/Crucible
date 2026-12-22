@@ -51,6 +51,11 @@ pub enum Input {
         project: ProjectId,
         folder: String,
     },
+    /// What the folder of a thread is on, now that it works there.
+    RanOn {
+        thread: ThreadId,
+        branch: Option<String>,
+    },
     /// The files of a thread at rest went back to an earlier state.
     Restored {
         thread: ThreadId,
@@ -268,6 +273,10 @@ impl State {
             }
             Input::Branched { thread, was, branch } => match &self.thread(thread)?.branch {
                 Some(now) if *now == was => self.change(thread, |it| it.branch = Some(branch)),
+                _ => Ok(Decision::default()),
+            },
+            Input::RanOn { thread, branch } => match self.thread(thread)? {
+                it if it.ran_on != branch => self.change(thread, |it| it.ran_on = branch),
                 _ => Ok(Decision::default()),
             },
             // An agent without a session has seen no files yet.
@@ -562,6 +571,7 @@ impl State {
                     forked: None,
                     merged: Vec::new(),
                     came: None,
+                    ran_on: None,
                     brought: None,
                     remote,
                     generation: 0,
@@ -860,6 +870,7 @@ impl State {
             forked: (!side).then_some(from),
             merged: Vec::new(),
             came: None,
+            ran_on: None,
             brought: None,
             remote: None,
             generation: 0,

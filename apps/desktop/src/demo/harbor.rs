@@ -71,6 +71,23 @@ pub const SCENES: &[Scene] = &[
     }),
     ("harbor-working", |app| show(app, "Dark mode for the notes editor")),
     ("harbor-failed", |app| show(app, "Upgrade to Node 24")),
+    ("harbor-beneath", |app| {
+        show(app, "Dark mode for the notes editor");
+        let open = app.open.expect("it is shown");
+        for title in ["Rate limit the public search endpoint", "Speed up zsh startup"] {
+            let child = app.state.threads.values().find(|it| it.title == title).map(|it| it.id);
+            app.tasks.extend(child.map(|it| (it, open)));
+        }
+    }),
+    ("harbor-drifted", |app| {
+        show(app, "Sync offline edits on reconnect");
+        let open = app.open.expect("it is shown");
+        let project = app.thread().and_then(|it| it.project).expect("it belongs to a project");
+        let root = app.state.projects[&project].root.clone();
+        let thread = app.state.threads.get_mut(&open).expect("it is shown");
+        (thread.branch, thread.workdir, thread.ran_on) = (None, root, Some("crucible/offline-sync".into()));
+        app.draft_mut().insert("Go on with the next step");
+    }),
     ("harbor-background", |app| background(app, 1)),
     ("harbor-backgrounds", |app| background(app, 3)),
     ("harbor-page", |app| drop(page(app))),

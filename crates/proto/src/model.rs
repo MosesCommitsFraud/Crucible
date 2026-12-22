@@ -1047,6 +1047,9 @@ pub struct Thread {
     /// What was brought back from threads that branched off here, and the agent was not told yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub merged: Vec<Merged>,
+    /// The branch its folder was on when it last worked there, if it has none of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran_on: Option<String>,
     /// When it was brought in from the records of the agent's program, where it began.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brought: Option<Time>,

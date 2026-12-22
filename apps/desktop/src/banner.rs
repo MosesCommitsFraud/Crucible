@@ -5,7 +5,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, El, Icon, col, icon, row, text};
 
 use crate::app::App;
-use crate::{bringing_back, clear, handing, limited, rewind, stash, used_up};
+use crate::{bringing_back, clear, drifted, handing, limited, rewind, stash, used_up};
 
 /// How far the card stands in from the sides of the field.
 const INSET: f32 = 22.0;
@@ -23,6 +23,7 @@ pub fn above(app: &App, look: &Look, asks: Option<El>, field: El) -> El {
         handing::bar(app, look),
         clear::bar(app, look),
         bringing_back::bar(app, look),
+        drifted::bar(app, look),
         asks,
     ];
     let mut notes = notes.into_iter().flatten().peekable();
@@ -94,7 +95,7 @@ pub fn told(look: &Look, sign: (&'static Icon, Color), said: String, detail: Str
     )
 }
 
-fn line((glyph, ink): (&'static Icon, Color), said: Vec<El>, acts: Vec<El>) -> El {
+pub fn line((glyph, ink): (&'static Icon, Color), said: Vec<El>, acts: Vec<El>) -> El {
     row()
         .w_full()
         .min_h(size::TARGET)

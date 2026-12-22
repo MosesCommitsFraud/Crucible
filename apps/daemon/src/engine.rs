@@ -236,6 +236,11 @@ enum Message {
     LastStorage {
         reply: oneshot::Sender<Answered>,
     },
+    /// What the folder of a thread is on.
+    RanOn {
+        thread: ThreadId,
+        branch: Option<String>,
+    },
     /// The files went back to an earlier state.
     Restored {
         thread: ThreadId,
@@ -3051,6 +3056,9 @@ impl Worker {
             Message::LastStorage { reply } => {
                 let _ = reply.send(Ok(Reply::Storage(self.measured.clone())));
             }
+            Message::RanOn { thread, branch } => {
+                let _ = self.step(None, Input::RanOn { thread, branch });
+            }
             Message::Restored { thread, reply } => {
                 let _ = reply.send(self.restored(thread));
             }
@@ -3674,6 +3682,9 @@ impl Worker {
         if !crucible_git::in_repository(&folder) {
             return;
         }
+        // One in a worktree of its own stays on the branch of that.
+        let known = self.state.threads.get(&thread);
+        let inbox = known.filter(|it| it.branch.is_none()).map(|_| self.inbox.clone());
         let keeping = self.keeping.entry(thread).or_default().clone();
         let held = match keeping.clone().try_lock_owned() {
             Ok(held) => Some(held),
@@ -3689,6 +3700,11 @@ impl Worker {
             };
             keep(&folder, &checkpoint(thread, id, moment)).await;
             drop(held);
+            if let Some(inbox) = inbox
+                && let Ok(branch) = crucible_git::branch(&folder).await
+            {
+                let _ = inbox.send(Message::RanOn { thread, branch }).await;
+            }
         });
     }
 

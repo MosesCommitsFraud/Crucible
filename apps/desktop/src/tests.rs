@@ -7,6 +7,7 @@ mod alike;
 mod archive;
 mod arranging;
 mod aside;
+mod beneath;
 mod bookmarks;
 mod browser;
 mod chat;

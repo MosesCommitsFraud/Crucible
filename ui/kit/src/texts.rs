@@ -1457,6 +1457,18 @@ texts! {
     long_paste: "Großer eingefügter Text als {} angehängt", "Large paste attached as {}";
     long_paste_detail: "{size} · Mit {keys} bleibt großer eingefügter Text im Text.", "{size} · Use {keys} to keep a large paste inline.";
     drop_to_attach: "Dateien zum Anhängen ablegen", "Drop files to attach";
+    branch_drifted: "Branch geändert von", "Branch changed from";
+    branch_drifted_help: "Dieser Thread lief zuletzt auf {was}. Beim Senden geht es auf {now} weiter.", "This thread last ran on {was}. Sending will continue on {now}.";
+    branch_restore: "Branch wiederherstellen", "Restore branch";
+    branch_drift_dismiss: "Hinweis zur Branch-Änderung schließen", "Dismiss branch change notice";
+    one_needs_input: "{} wartet auf Eingabe", "{} needs input";
+    one_needs_approval: "{} wartet auf Genehmigung", "{} needs approval";
+    need_input: "{} warten auf Eingabe", "{} need input";
+    need_approval: "{} warten auf Genehmigung", "{} need approval";
+    need_you: "{} brauchen dich", "{} need you";
+    approval_from: "Genehmigung nötig für {}", "Approval needed from {}";
+    open_approval: "Genehmigung öffnen", "Open approval";
+    open_question: "Frage öffnen", "Open question";
     attach: "Dateien anhängen", "Attach files";
     is_blind: "kann keine Bilder sehen", "cannot see images";
     queue: "Nachricht einreihen", "Queue message";
@@ -3795,6 +3807,9 @@ texts! {
     tools_count: ("1 Werkzeug", "{n} Werkzeuge"), ("1 tool", "{n} tools");
     taken_back: ("1 Nachricht zurückgenommen", "{n} Nachrichten zurückgenommen"), ("1 message taken back", "{n} messages taken back");
     in_background_agents: ("1 Subagent", "{n} Subagents"), ("1 subagent", "{n} subagents");
+    subagents_wait: ("Subagent", "{n} Subagenten"), ("Subagent", "{n} subagents");
+    side_chats_wait: ("Nebenchat", "{n} Nebenchats"), ("Side chat", "{n} side chats");
+    threads_wait: ("Thread", "{n} Threads"), ("Thread", "{n} threads");
     in_background_commands: ("1 Befehl", "{n} Befehle"), ("1 command", "{n} commands");
     in_background_others: ("1 Hintergrundaufgabe", "{n} Hintergrundaufgaben"), ("1 background task", "{n} background tasks");
     show_all_queued: ("1 eingereihte Nachricht anzeigen", "Alle {n} eingereihten Nachrichten anzeigen"), ("Show 1 queued message", "Show all {n} queued");

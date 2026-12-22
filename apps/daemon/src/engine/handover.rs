@@ -173,6 +173,7 @@ impl Engine {
             forked: None,
             merged: Vec::new(),
             came: Some(Came { id: parcel.handover, from, open: false, story }),
+            ran_on: None,
             brought: None,
             generation: 0,
             created: now,

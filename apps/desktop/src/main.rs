@@ -18,6 +18,7 @@ mod attach;
 mod background;
 mod banner;
 mod beginnings;
+mod beneath;
 mod beyond;
 mod bookmarks;
 mod branch;
@@ -38,6 +39,7 @@ mod deleting;
 #[cfg(debug_assertions)]
 mod demo;
 mod desk;
+mod drifted;
 mod emblem;
 mod environments;
 mod field;

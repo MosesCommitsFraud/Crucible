@@ -143,13 +143,18 @@ pub struct Written {
     pub search: TextEdit,
     pub devices: MenuState,
     side: Option<(Side, TextEdit)>,
+    pub profiles: crate::settings::ProfilesWritten,
+    pub clearing: Vec<crate::settings::Clearing>,
 }
 
 impl App {
     /// The page of the settings opens.
     pub fn write_browser_wishes(&mut self) {
-        self.browser_written =
-            Written { search: TextEdit::new(self.settings.browsing.search.0), ..Written::default() };
+        self.browser_written = Written {
+            search: TextEdit::new(self.settings.browsing.search.0),
+            clearing: std::mem::take(&mut self.browser_written.clearing),
+            ..Written::default()
+        };
     }
 
     pub fn keep_search(&mut self) {

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use crucible_client::{ScreenBytes, Screening};
 use crucible_proto::{
-    BrowserAct, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserTab, PointerButton,
+    BrowserAct, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserTab, Cookies, PointerButton,
 };
 use rune::{ImageCache, Key, KeyEvent, Pixels, TextEdit, Tx, Waker};
 use rune_kit::MenuState;
@@ -112,6 +112,8 @@ pub struct Browsing {
     pub menu: MenuState,
     /// The colors to choose from are open beside the menu.
     colors: bool,
+    /// The same for the profiles.
+    profiles: bool,
     pub devices: MenuState,
     /// A side of the page's size while it is written, and what the other one stays in proportion to.
     side: Option<(size::Side, TextEdit)>,
@@ -147,6 +149,7 @@ impl Default for Browsing {
             views: HashMap::new(),
             menu: MenuState::default(),
             colors: false,
+            profiles: false,
             devices: MenuState::default(),
             side: None,
             keeps_shape: false,
@@ -264,7 +267,45 @@ impl App {
         let shared =
             self.machine.groups_off.as_ref().is_some_and(|off| !off.iter().any(|it| it == "browser-logins"));
         let own = self.tasks.contains_key(&thread.id) && !shared;
-        Some((self.home_of(Thing::Thread(thread.id)), (thread.project, own.then_some(thread.id))))
+        let profile = self.profiles.get(&thread.id).copied();
+        Some((self.home_of(Thing::Thread(thread.id)), (thread.project, own.then_some(thread.id), profile)))
+    }
+
+    /// The profile that is used beside the open thread.
+    fn profile_beside(&self) -> Cookies {
+        let chosen = self.thread().and_then(|it| self.profiles.get(&it.id)).copied();
+        chosen.unwrap_or_else(|| self.usual_profile())
+    }
+
+    /// Shows the browser with another profile beside the open thread.
+    pub fn browse_as(&mut self, profile: Cookies) {
+        let Some(thread) = self.thread().map(|it| it.id) else { return };
+        if profile == self.usual_profile() {
+            self.profiles.remove(&thread);
+        } else {
+            self.profiles.insert(thread, profile);
+        }
+        self.open_browser();
+    }
+
+    /// What the profile kept is deleted and its browser ended. Where it was shown, an empty one starts, or another if
+    /// the profile is gone too.
+    pub fn browser_profile_emptied(&mut self, profile: Cookies, removed: bool) {
+        let shown = self.profile_beside() == profile;
+        if removed {
+            self.profiles.retain(|_, it| *it != profile);
+        }
+        if shown {
+            self.browse_anew();
+        }
+    }
+
+    /// The browser that is shown is another one from now on.
+    pub fn browse_anew(&mut self) {
+        self.browser.place = None;
+        if self.beside() && self.panel.shown == crate::tabs::Tab::Browser {
+            self.open_browser();
+        }
     }
 
     /// Shows the browser of the open thread's project, started if it is not yet.

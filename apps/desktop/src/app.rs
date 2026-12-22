@@ -432,6 +432,8 @@ pub struct App {
     pub screen: Option<crate::screen::Screen>,
     pub screens: crate::screen::Screens,
     pub browser: crate::browser::Browsing,
+    /// The profile the browser has beside a thread, where it is not the usual one.
+    pub profiles: HashMap<ThreadId, crucible_proto::Cookies>,
     pub clones: Vec<Cloning>,
     /// Those that ended since the window is connected. A list that was on its way may still name them.
     pub cloned: HashSet<ProjectId>,
@@ -622,6 +624,7 @@ impl App {
             laters: Default::default(),
             folder: TextEdit::new(""),
             browser_written: Default::default(),
+            profiles: HashMap::new(),
             popped: None,
             scope: None,
             scope_search: TextEdit::new(""),
@@ -1079,6 +1082,7 @@ impl App {
             News::RestoredDatabase(result) => self.restored_database(result),
             // Being here is enough: the window is drawn again.
             News::Drawn => self.browser_seen(),
+            News::ProfileCleared(profile, done) => self.profile_cleared(profile, done),
             News::Browsed(home, tabs) => self.browsed(home, tabs),
             News::BrowserShown(tab, shown) => self.browser_shown(&tab, shown),
             News::Screening(vm, screening) => self.screening(&vm, screening),

@@ -4148,7 +4148,7 @@ fn a_thread_another_agent_started_has_a_browser_of_its_own() {
         app.show_tab(Tab::Browser, tx);
     });
     window.settle();
-    assert_eq!(window.rt.state.browser.place.as_ref().map(|(_, (_, thread))| *thread), Some(Some(child)));
+    assert_eq!(window.rt.state.browser.place.as_ref().map(|(_, (_, thread, _))| *thread), Some(Some(child)));
     assert!(window.shows(texts().browser_own_profile));
     // Once the user shares the logins, it uses the project's.
     window.rt.update(|app, tx| {
@@ -4157,7 +4157,7 @@ fn a_thread_another_agent_started_has_a_browser_of_its_own() {
         app.open_browser();
     });
     window.settle();
-    assert_eq!(window.rt.state.browser.place.as_ref().map(|(_, (_, thread))| *thread), Some(None));
+    assert_eq!(window.rt.state.browser.place.as_ref().map(|(_, (_, thread, _))| *thread), Some(None));
     assert!(!window.shows(texts().browser_own_profile));
 }
 

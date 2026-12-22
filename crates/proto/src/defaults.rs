@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::ProjectId;
+use crate::ids::{ProfileId, ProjectId};
 use crate::model::{Extras, Mode};
+use crate::profiles::{BrowserProfile, Cookies};
 
 /// A model, who runs it and what it was told.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +90,12 @@ pub struct Defaults {
     pub folder: String,
     /// Copies of repositories go into folders named after their host and owner.
     pub by_host: bool,
+    /// The profiles of the browser the user made.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<BrowserProfile>,
+    /// The one of them that agents and new browsers use instead of [`Cookies::Usual`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<ProfileId>,
 }
 
 impl Default for Defaults {
@@ -108,6 +115,8 @@ impl Default for Defaults {
             ],
             folder: String::new(),
             by_host: false,
+            profiles: Vec::new(),
+            profile: None,
         }
     }
 }
@@ -125,11 +134,20 @@ impl Defaults {
         }
     }
 
+    /// The profile that agents and new browsers use.
+    pub fn usual_profile(&self) -> Cookies {
+        let known = |id: &ProfileId| self.profiles.iter().any(|it| it.id == *id);
+        self.profile.filter(known).map_or(Cookies::Usual, Cookies::Named)
+    }
+
     /// Without what no window offers, whoever sent it.
     pub fn sound(mut self) -> Self {
         self.later.truncate(Later::MOST);
         self.later = self.later.into_iter().map(Later::sound).collect();
         self.projects.retain(|_, it| *it != Start::default());
+        self.profiles = self.profiles.into_iter().filter_map(BrowserProfile::sound).collect();
+        self.profiles.truncate(BrowserProfile::MOST);
+        self.profile = self.profile.filter(|id| self.profiles.iter().any(|it| it.id == *id));
         self
     }
 }
@@ -159,6 +177,13 @@ mod tests {
         assert_eq!(sound.later.len(), Later::MOST);
         assert_eq!(sound.later[..2], [Later::After(1), Later::At(Day::Friday, 24 * 60 - 1)]);
         assert!(sound.projects.is_empty());
+        let profile = |name: &str| BrowserProfile { id: ProfileId::new(), name: name.into() };
+        let profiles = vec![profile(" Work \u{7}"), profile("  "), profile(&"x".repeat(99))];
+        let gone = Some(profiles[1].id);
+        let odd = Defaults { profiles, profile: gone, ..Defaults::default() }.sound();
+        assert_eq!(odd.profiles[0].name, "Work");
+        assert_eq!(odd.profiles[1].name.len(), BrowserProfile::LONGEST);
+        assert_eq!((odd.profiles.len(), odd.usual_profile()), (2, Cookies::Usual));
         assert_eq!(Defaults::default().sound(), Defaults::default());
     }
 

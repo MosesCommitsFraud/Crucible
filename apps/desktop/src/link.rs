@@ -10,13 +10,13 @@ use crucible_client::{Client, ClientError, Profile, Route, Sink, Update, Watchin
 use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Discussing, Elsewhere,
-    Failure, Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail, IssuePlace, IssueSource,
-    IssueTemplate, Kept, KnownProject, LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named,
-    Notice, NoticeAct, Outgoing, Program, ProjectId, Pull, PullAct, PullDetail, PullEdit, PullOptions,
-    PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct,
-    RunDetail, Said, Section, Server, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId,
-    Time, Touched, Verdict, WorktreeSetup, Writing, WritingNow,
+    Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Cookies, Discussing,
+    Elsewhere, Failure, FailureKind, Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail,
+    IssuePlace, IssueSource, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Logged, Measured,
+    MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId, Pull, PullAct, PullDetail,
+    PullEdit, PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply,
+    Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent, TerminalData, TerminalId,
+    TerminalPlace, ThreadId, Time, Touched, Verdict, WorktreeSetup, Writing, WritingNow,
 };
 use tokio::sync::mpsc;
 
@@ -198,6 +198,8 @@ pub enum News {
     Screening(String, crucible_client::Screening),
     /// The tabs of a browser on a computer, `None` for this one.
     /// With the tab that was just opened.
+    /// One computer deleted what the profile kept, or could not.
+    ProfileCleared(Cookies, bool),
     Browsed(Option<Arc<str>>, Result<(Vec<crucible_proto::BrowserTab>, Option<String>), Failure>),
     /// A tab of a browser is shown until this is dropped.
     BrowserShown(String, crucible_client::Screening),
@@ -238,8 +240,8 @@ impl From<Update> for News {
     }
 }
 
-/// Whose browser: a project's, and the thread that has one of its own.
-pub type Whose = (Option<ProjectId>, Option<ThreadId>);
+/// Whose browser: a project's, and the thread that has one of its own. Without a profile, it is the one agents use.
+pub type Whose = (Option<ProjectId>, Option<ThreadId>, Option<Cookies>);
 
 enum Wish {
     /// Also connects to this computer, and does there what comes in.
@@ -366,6 +368,7 @@ enum Wish {
     Watch(TerminalId, Sink),
     Screen(String, crucible_client::ScreenSink),
     Browse(Whose, crucible_proto::BrowserAct),
+    ClearProfile(Cookies),
     BrowserTab(Whose, String, (u32, u32, f32), crucible_client::ScreenSink),
     /// The last is where the new thread will be.
     Attach(Option<ThreadId>, Given, Option<Thing>),
@@ -625,6 +628,15 @@ impl Link {
         match home {
             Some(address) => self.wish_of(address, wish),
             None => self.wish(wish),
+        }
+    }
+
+    /// Deletes what a profile of the browser kept on `home`, `None` for this computer. Answered with
+    /// [`News::ProfileCleared`].
+    pub fn clear_profile(&self, home: Option<&str>, profile: Cookies) {
+        match home {
+            Some(address) => self.wish_of(address, Wish::ClearProfile(profile)),
+            None => self.wish(Wish::ClearProfile(profile)),
         }
     }
 
@@ -1970,10 +1982,19 @@ async fn serve(
                     let screening = client.browser(whose, &tab, size, sink);
                     report(News::BrowserShown(tab, screening));
                 }
-                Some(Wish::Browse((project, thread), act)) => {
+                Some(Wish::ClearProfile(profile)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let tabs = match client.call(Call::Browse { project, thread, act }).await {
+                        let done = client.call(Call::ClearProfile { profile }).await.map_err(Failure::from);
+                        // An older daemon does not know what that is, and so keeps no such profile.
+                        let done = done.map_or_else(|it| it.kind == FailureKind::Invalid, |_| true);
+                        report(News::ProfileCleared(profile, done));
+                    });
+                }
+                Some(Wish::Browse((project, thread, profile), act)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let tabs = match client.call(Call::Browse { project, thread, profile, act }).await {
                             Ok(Reply::Browser { tabs, opened }) => Ok((tabs, opened)),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),

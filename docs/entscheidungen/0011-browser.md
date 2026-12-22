@@ -17,6 +17,7 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 
 - Jedes Projekt hat einen Browser im Daemon des Rechners, auf dem seine Threads arbeiten. `localhost` meint deshalb immer den Rechner des Agenten, auch auf einem Server.
 - Jeder Browser hat sein eigenes Profil bei den Daten von Crucible, je Projekt. Anmeldungen bleiben bis zum nächsten Mal, mischen sich aber nicht zwischen Projekten.
+- Daneben gibt es Profile mit Namen und Inkognito. Ein Profil mit Namen gilt in allen Projekten; ohne eines bleibt es beim Profil des Projekts. Welches üblich ist, weiß der Daemon, weil auch Agenten es benutzen. Für einen Thread lässt sich im Menü ein anderes wählen. Inkognito wird gelöscht, sobald sein Browser anhält. Wer ein Profil entfernt oder leert, tut das auf allen verbundenen Rechnern, und der Eintrag verschwindet erst, wenn jeder gelöscht hat.
 - Crucible nimmt ein installiertes Chromium, Chrome oder Edge, oder das aus `CRUCIBLE_CHROMIUM`. Ist keins da, steht das im Tab.
 - Der Browser startet beim ersten Öffnen und läuft weiter, solange der Daemon läuft.
 

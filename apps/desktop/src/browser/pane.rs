@@ -18,7 +18,7 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let shown = browsing.screening.lock().unwrap_or_else(PoisonError::into_inner).is_some();
     let head = bar::bar(app, page, &live.said, shown, look, layer);
     // A thread another agent started has a browser of its own, without the user's logins.
-    let own = browsing.place.as_ref().is_some_and(|(_, (_, thread))| thread.is_some()).then(|| {
+    let own = browsing.place.as_ref().is_some_and(|(_, whose)| whose.1.is_some()).then(|| {
         text(texts.browser_own_profile)
             .key("own")
             .font(font::SMALL)

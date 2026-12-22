@@ -50,6 +50,7 @@ pub struct Common {
     pub clones: Clones,
     pub installs: Installs,
     pub browsers: crate::browser::Browsers,
+    pub machines: crate::machines::Machines,
     pub profile: Profile,
 }
 
@@ -92,7 +93,7 @@ async fn read(
     wants_terminals: bool,
     outgoing: mpsc::Sender<Out>,
 ) -> Result<End, ConnectionError> {
-    let Common { engine, terminals, attachments, clones, installs, browsers, profile } = common;
+    let Common { engine, terminals, attachments, clones, installs, browsers, machines, profile } = common;
     let mut forwarding: Option<Pin<Box<dyn Future<Output = ()> + Send>>> = None;
     let mut views: BTreeMap<u32, (Arc<View>, AbortHandle)> = BTreeMap::new();
     // What the client sends to the screens it watches. Dropping one ends its relay.
@@ -832,9 +833,55 @@ async fn read(
                     let stream = tokio::net::TcpStream::connect(address).await.map_err(|it| {
                         Failure::new(FailureKind::NotFound, format!("the screen of {vm}: {it}"))
                     })?;
-                    tokio::spawn(relay(stream, Channel(channel), taken, outgoing_));
+                    let (from, to) = stream.into_split();
+                    tokio::spawn(relay(from, to, Start::default(), Channel(channel), taken, outgoing_));
                     Ok(Reply::Done)
                 }));
+                continue;
+            }
+            Call::WatchMachineScreen { channel, .. }
+                if channel == Channel::CONTROL.0
+                    || views.contains_key(&channel)
+                    || screens.contains_key(&channel) =>
+            {
+                Err(Failure::new(FailureKind::Invalid, "this channel is taken"))
+            }
+            Call::WatchMachineScreen { machine, vm, channel } => {
+                let (input, taken) = mpsc::unbounded_channel();
+                screens.insert(channel, input);
+                let (machines, outgoing_) = (machines.clone(), outgoing.downgrade());
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    let mut screen = machines.screen(&machine, vm.as_deref()).await?;
+                    let (from, to) = (screen.stdout.take(), screen.stdin.take());
+                    let (from, to) = from.zip(to).ok_or(Reason::NoMachineScreen)?;
+                    tokio::spawn(async move {
+                        relay(from, to, Start::SIGNED_IN, Channel(channel), taken, outgoing_).await;
+                        let _ = screen.kill().await;
+                    });
+                    Ok(Reply::Done)
+                }));
+                continue;
+            }
+            Call::Machines { watched } => Ok(Reply::Machines { machines: machines.all(watched) }),
+            Call::SaveMachine { machine } => {
+                machines.save(*machine).map(|()| Reply::Machines { machines: machines.all(true) })
+            }
+            Call::RemoveMachine { id } => {
+                machines.remove(&id).map(|()| Reply::Machines { machines: machines.all(true) })
+            }
+            Call::TryMachine { machine } => {
+                let machines = machines.clone();
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    Ok(Reply::MachineSeen(Box::new(machines.try_out(*machine).await?)))
+                }));
+                continue;
+            }
+            Call::MachineAct { id, act } => {
+                let machines = machines.clone();
+                later(message.id, &outgoing, async move {
+                    machines.act(&id, act).await?;
+                    Ok(Reply::Machines { machines: machines.all(true) })
+                });
                 continue;
             }
             Call::Browse { project, thread, act } => {
@@ -962,16 +1009,35 @@ fn request_id(frame: &Frame) -> Option<u64> {
     frame.parse::<Id>().ok().map(|it| it.id)
 }
 
+/// What the client is told and may answer before the server of a screen hears anything.
+#[derive(Clone, Copy, Default)]
+struct Start {
+    says: &'static [u8],
+    hears: usize,
+}
+
+impl Start {
+    /// The daemon signed in already.
+    const SIGNED_IN: Self = Self { says: crate::machines::WELCOME, hears: crate::machines::ANSWERED };
+}
+
 /// Passes the bytes of a screen both ways until either side ends. Then an empty frame tells the client.
 /// Holds on to the connection only weakly, so that it does not keep it open.
 async fn relay(
-    stream: tokio::net::TcpStream,
+    mut from: impl tokio::io::AsyncRead + Unpin,
+    mut to: impl tokio::io::AsyncWrite + Unpin,
+    Start { says, mut hears }: Start,
     channel: Channel,
     mut taken: mpsc::UnboundedReceiver<Vec<u8>>,
     outgoing: mpsc::WeakSender<Out>,
 ) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let (mut from, mut to) = stream.into_split();
+    if !says.is_empty() {
+        let Some(outgoing) = outgoing.upgrade() else { return };
+        if outgoing.send(Out::Frame(Frame { channel, payload: says.to_vec() })).await.is_err() {
+            return;
+        }
+    }
     let mut buffer = vec![0; 64 * 1024];
     loop {
         tokio::select! {
@@ -988,7 +1054,9 @@ async fn relay(
             }
             sent = taken.recv() => match sent {
                 Some(bytes) if !bytes.is_empty() => {
-                    if to.write_all(&bytes).await.is_err() {
+                    let answers = hears.min(bytes.len());
+                    hears -= answers;
+                    if to.write_all(&bytes[answers..]).await.is_err() || to.flush().await.is_err() {
                         return;
                     }
                 }
@@ -1070,7 +1138,9 @@ mod tests {
         let (mut screen, _) = listener.accept().await.unwrap();
         let (outgoing, mut sent) = mpsc::channel(8);
         let (input, taken) = mpsc::unbounded_channel();
-        let relaying = tokio::spawn(relay(stream, Channel(7), taken, outgoing.downgrade()));
+        let (from, to) = stream.into_split();
+        let start = Start::default();
+        let relaying = tokio::spawn(relay(from, to, start, Channel(7), taken, outgoing.downgrade()));
         screen.write_all(b"RFB 003.008\n").await.unwrap();
         let Some(Out::Frame(frame)) = sent.recv().await else { panic!("no frame") };
         assert_eq!((frame.channel, frame.payload.as_slice()), (Channel(7), &b"RFB 003.008\n"[..]));
@@ -1085,13 +1155,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_screen_the_daemon_signed_in_to_looks_like_one_without_a_password() {
+        let (near, mut screen) = tokio::io::duplex(1024);
+        let (from, to) = tokio::io::split(near);
+        let (outgoing, mut sent) = mpsc::channel(8);
+        let (input, taken) = mpsc::unbounded_channel();
+        tokio::spawn(relay(from, to, Start::SIGNED_IN, Channel(7), taken, outgoing.downgrade()));
+        let Some(Out::Frame(frame)) = sent.recv().await else { panic!("no frame") };
+        assert_eq!(frame.payload, crate::machines::WELCOME);
+        // Its version, its choice and that it shares the screen, however they are cut.
+        input.send(b"RFB 003.0".to_vec()).unwrap();
+        input.send(b"08\n\x01\x01rest".to_vec()).unwrap();
+        let mut heard = [0; 5];
+        screen.read_exact(&mut heard).await.unwrap();
+        assert_eq!(&heard, b"\x01rest");
+    }
+
+    #[tokio::test]
     async fn a_screen_nobody_watches_any_more_lets_go() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let stream = tokio::net::TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
         let (_screen, _) = listener.accept().await.unwrap();
         let (outgoing, _sent) = mpsc::channel(8);
         let (input, taken) = mpsc::unbounded_channel::<Vec<u8>>();
-        let relaying = tokio::spawn(relay(stream, Channel(7), taken, outgoing.downgrade()));
+        let (from, to) = stream.into_split();
+        let start = Start::default();
+        let relaying = tokio::spawn(relay(from, to, start, Channel(7), taken, outgoing.downgrade()));
         drop(input);
         tokio::time::timeout(std::time::Duration::from_secs(5), relaying).await.unwrap().unwrap();
     }

@@ -548,6 +548,7 @@ name = "crucibled"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "base64",
  "crucible-acp",
  "crucible-agent",
  "crucible-browser",

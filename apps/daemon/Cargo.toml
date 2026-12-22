@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+base64.workspace = true
 crucible-acp.workspace = true
 crucible-agent.workspace = true
 crucible-browser.workspace = true

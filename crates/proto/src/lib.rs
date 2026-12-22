@@ -6,6 +6,7 @@ pub mod defaults;
 pub mod frame;
 pub mod hello;
 pub mod ids;
+pub mod machine;
 pub mod message;
 pub mod model;
 pub mod named;

@@ -10,7 +10,6 @@ use rune_kit::{Placement, Popover, TextInput};
 use crate::app::{App, Setup};
 use crate::composer::control;
 use crate::emblem::agent;
-use crate::limits::used;
 use crate::shortcuts::caps;
 use crate::usage;
 
@@ -598,18 +597,20 @@ fn rail(app: &App, picker: &Picker, look: &Look) -> El {
         };
         // How close it is to its limit, as far as it said.
         let now = (app.clock)();
-        let left = app.settings.limits_left;
         let limit = app.tightest(&it.id);
         let label = match &limit {
             Some(limit) => {
-                let said = if left { texts.limits_left } else { texts.limits_used };
-                let percent = usage::percent(used(limit), left);
-                format!("{label}\n{said}: {percent} ({})", usage::named(limit, texts))
+                let left = usage::percent(usage::left(limit, now), texts);
+                format!(
+                    "{label}\n{} ({})",
+                    texts.limit_left.replacen("{}", &left, 1),
+                    usage::named(limit, texts)
+                )
             }
             None => label,
         };
         let share = limit.as_ref().map(|limit| {
-            let bar = meter(look, usage::fill(used(limit), left), usage::color(limit, now, look));
+            let bar = meter(look, usage::left(limit, now) as f32 / 100.0, usage::color(limit, now, look));
             el().key("limit").absolute(7.0, 31.0).w(22.0).child(bar).a11y_hidden()
         });
         // Several accounts of one agent have the same logo.

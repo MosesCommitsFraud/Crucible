@@ -46,6 +46,8 @@ pub struct Kept {
     pub workspace: Option<f32>,
     pub split: bool,
     pub settings: Settings,
+    /// What the page of the usage shows.
+    pub usage: crate::usage::Shown,
     /// Read here only where the file of their own is still missing.
     #[serde(skip_serializing)]
     pub shortcuts: Shortcuts,

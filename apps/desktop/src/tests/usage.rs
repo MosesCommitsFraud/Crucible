@@ -1,0 +1,450 @@
+//! The page of the usage: what is counted, for whom, and where its lines lead.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use crucible_agent::Provider;
+use crucible_agent::scripted::Scripted;
+use crucible_client::Profile;
+use crucible_proto::{Limit, ProjectId, SpentTurn, Using};
+use rune::Key;
+
+use super::{Window, scene, texts, with_agent, with_daemon};
+use crate::app::App;
+use crate::overview;
+use crate::settings::{Language, Page};
+use crate::usage::{Cause, Period, Topic};
+
+/// How many lines the table has below its head.
+fn rows(window: &Window) -> usize {
+    let elements = window.rt.elements();
+    let row = |path: &str| path.rsplit('/').next().is_some_and(|it| it.starts_with("cause-"));
+    elements.iter().filter(|it| !it.exiting && it.path.contains("/breakdown/table/") && row(&it.path)).count()
+}
+
+fn there(window: &Window, end: &str) -> bool {
+    window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(end))
+}
+
+fn tall(name: &'static str) -> Window {
+    let mut window = Window::sized((1280.0, 2400.0), |app| *app = scene(name));
+    window.settle();
+    window
+}
+
+#[test]
+fn a_model_without_a_price_is_said_to_have_none() {
+    let mut window = Window::sized((1280.0, 2400.0), |app| {
+        *app = scene("usage");
+        let (_, turns) = app.spending.here.known.as_mut().unwrap();
+        turns.iter_mut().for_each(|it| it.cost = None);
+    });
+    window.settle();
+    assert!(window.shows(texts().price_unknown));
+    assert!(there(&window, "/sum/about/unpriced"), "the sum says what it leaves out");
+    // Tokens leave nothing out.
+    window.rt.update(|app, _| app.show_usage(Topic::Tokens));
+    window.settle();
+    assert!(!there(&window, "/sum/about/unpriced"));
+}
+
+#[test]
+fn a_line_that_leads_somewhere_says_what_it_used() {
+    // The window takes the language of the system, so the test says which one it compares.
+    for (language, tokens) in [(Language::German, " Mio."), (Language::English, "M")] {
+        let mut window = Window::sized((1280.0, 2400.0), |app| {
+            *app = scene("usage-threads");
+            app.settings.language = language;
+        });
+        window.settle();
+        let elements = window.rt.elements();
+        let rows = elements.iter().filter(|it| it.role == "button" && it.path.contains("/cause-"));
+        let said: Vec<_> = rows.filter_map(|it| it.label.clone()).collect();
+        assert!(said.len() > 3, "{said:?}");
+        // The name first, as it stands there, then what it cost, its share and its tokens.
+        assert!(said.iter().all(|it| it.split(", ").count() >= 4), "{said:?}");
+        assert!(said[0].starts_with("Seitenleiste lässt sich nicht verschieben, "), "{said:?}");
+        assert!(said[0].ends_with(tokens), "{said:?}");
+    }
+}
+
+#[test]
+fn usage_is_told_apart_by_model_and_by_time() {
+    let mut window = tall("usage");
+    let texts = texts();
+    assert!(window.shows("Claude Code") && window.shows("Codex") && window.shows(texts.cost_by_type));
+    let models = rows(&window);
+    assert!(models >= 3);
+    window.click("/split/split-1");
+    window.settle();
+    assert_eq!((window.rt.state.spending.cause, rows(&window)), (Cause::Time, 0));
+    let days = |window: &Window| {
+        let elements = window.rt.elements();
+        elements.iter().filter(|it| !it.exiting && it.path.ends_with("/when")).count()
+    };
+    assert!(days(&window) > 20, "a line for each day something happened");
+    window.click("/period/period-0");
+    window.settle();
+    assert_eq!(window.rt.state.spending.shown.period, Period::Day);
+    assert!(window.shows(texts.hour) && days(&window) <= 25);
+    window.click("/topic/topic-1");
+    window.settle();
+    assert_eq!(window.rt.state.spending.shown.topic, Topic::Tokens);
+    assert!(window.shows(texts.hourly_tokens) && !window.shows(texts.cost_by_type));
+}
+
+#[test]
+fn plain_letters_lead_through_the_page_and_stop_below_what_covers_it() {
+    let mut window = tall("usage");
+    let topic = |window: &Window| window.rt.state.spending.shown.topic;
+    for (key, to) in [("t", Topic::Tokens), ("l", Topic::Limits), ("c", Topic::Cost)] {
+        window.press(Key::Text(key.into()));
+        window.settle();
+        assert_eq!(topic(&window), to);
+    }
+    // A model in a window of its own covers the page.
+    window.click("/breakdown/table/cause-0");
+    window.settle();
+    assert!(window.shows(texts().cache_hit));
+    window.press(Key::Text("t".into()));
+    window.settle();
+    assert_eq!(topic(&window), Topic::Cost);
+    window.press(Key::Escape);
+    window.settle();
+    assert!(window.rt.state.spending.open.is_none() && window.rt.state.page == Some(Page::Usage));
+}
+
+#[test]
+fn a_provider_that_is_left_out_is_not_counted_and_stays_so() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = Window::sized((1280.0, 2400.0), |app| {
+        *app = scene("usage");
+        app.remember(folder.path()).unwrap();
+        app.show_usage(Topic::Cost);
+    });
+    window.settle();
+    let codex = |window: &Window| there(window, "/left/agent-codex");
+    assert!(codex(&window));
+    window.click("/agents");
+    window.settle();
+    window.press_on("the agent in the menu", |it| {
+        it.path.ends_with("/agent-codex") && it.role.starts_with("menuitem")
+    });
+    window.settle();
+    assert!(!codex(&window) && window.rt.state.spending.shown.hidden.contains("codex"));
+    window.rt.update(|app, _| app.save());
+    let mut next = App::new();
+    next.remember(folder.path()).unwrap();
+    assert_eq!(next.spending.shown, window.rt.state.spending.shown);
+}
+
+#[test]
+fn a_thread_and_a_project_are_gone_to_from_what_they_used() {
+    let mut window = tall("usage-threads");
+    assert!(rows(&window) > 3);
+    window.click("/breakdown/table/cause-0");
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.page.is_none() && app.open.is_some());
+
+    let mut window = Window::sized((1280.0, 620.0), |app| {
+        *app = scene("usage");
+        // Many projects, and those that used something stand last, below what the list shows.
+        let known: Vec<ProjectId> = overview::projects(app).iter().map(|it| it.id).collect();
+        let one = app.state.projects[&known[0]].clone();
+        let mut order = Vec::new();
+        for number in 0..24 {
+            let id = ProjectId::new();
+            let name = format!("project {number}");
+            app.state.projects.insert(id, crucible_proto::Project { id, name, ..one.clone() });
+            order.push(id);
+        }
+        order.extend(known);
+        app.list.projects = order;
+        app.list.order = overview::Order::Own;
+        app.spending.cause = Cause::Project;
+    });
+    window.settle();
+    window.rt.update(|_, tx| tx.scroll_into_view("cause-0"));
+    window.settle();
+    window.click("/breakdown/table/cause-0");
+    window.settle();
+    let chosen = window.rt.state.in_front().expect("the row led to its project");
+    let place = overview::projects(&window.rt.state).iter().position(|it| it.id == chosen);
+    assert!(place.is_some_and(|it| it >= 24), "{place:?}");
+    let room = window.rect("projects", |it| it.path.ends_with("/column/full/threads"));
+    let tile = window.rect("heading", |it| it.path.ends_with(&format!("/{chosen}/heading")));
+    assert!(tile[1] >= room[1] && tile[1] + tile[3] <= room[1] + room[3], "{tile:?} in {room:?}");
+}
+
+#[test]
+fn usage_counts_a_turn_towards_the_model_it_was_asked_with() {
+    let mut window = tall("usage");
+    let before = rows(&window);
+    // One turn was asked with a model that no thread has now.
+    let set = |window: &mut Window, using: Option<Using>| {
+        window.rt.update(|app, _| {
+            app.spending.here.known.as_mut().unwrap().1.last_mut().unwrap().using = using;
+        });
+        window.settle();
+    };
+    set(&mut window, Some(Using { model: Some("another".to_owned()), effort: None }));
+    assert_eq!(rows(&window), before + 1);
+    // One from before its model was kept goes with its thread.
+    set(&mut window, None);
+    assert_eq!(rows(&window), before);
+    // The same goes for how hard it was asked to think.
+    window.rt.update(|app, _| app.spending.cause = Cause::Effort);
+    window.settle();
+    let before = rows(&window);
+    set(&mut window, Some(Using { model: None, effort: Some("unheard".to_owned()) }));
+    assert_eq!(rows(&window), before + 1);
+    assert!(window.shows("unheard"));
+}
+
+#[test]
+fn the_choices_of_the_usage_stay_whole_and_apart_in_every_window() {
+    for width in [1280.0, 960.0, 720.0] {
+        for topic in Topic::ALL {
+            let mut window = Window::sized((width, 2400.0), |app| {
+                *app = scene("usage");
+                app.settings.language = Language::German;
+                app.show_usage(topic);
+            });
+            window.settle();
+            let mut parts: Vec<[f32; 4]> = window
+                .rt
+                .elements()
+                .iter()
+                .filter(|it| !it.exiting)
+                .filter(|it| {
+                    let end = it.path.rsplit('/').next().unwrap_or_default();
+                    it.path.contains("/main/bar/")
+                        && ["name", "computers", "agents", "period", "topic", "again", "close"].contains(&end)
+                })
+                .map(|it| it.rect)
+                .collect();
+            parts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            assert!(parts.len() >= 6, "{width} {topic:?}: {parts:?}");
+            assert!(
+                parts.windows(2).all(|it| it[1][0] >= it[0][0] + it[0][2]),
+                "{width} {topic:?}: {parts:?}"
+            );
+            assert!(parts.iter().all(|it| it[0] >= 0.0 && it[0] + it[2] <= width), "{width}: {parts:?}");
+        }
+    }
+}
+
+#[test]
+fn usage_without_any_says_so() {
+    let window = tall("usage-empty");
+    assert!(window.shows(texts().no_activity));
+}
+
+#[test]
+fn what_a_thread_used_is_asked_from_the_daemon() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.new_thread();
+        window.send("say one two three");
+        window
+            .until(|app| app.open.is_some_and(|it| app.state.turns.contains_key(&it)) && !app.chat.working());
+        let thread = window.rt.state.open.unwrap();
+        window.click("/ways/usage");
+        window.rt.update(|app, _| app.show_usage(Topic::Cost));
+        window.until(|app| app.spending.here.known.as_ref().is_some_and(|it| !it.1.is_empty()));
+        assert_eq!(window.rt.state.page, Some(Page::Usage));
+        let (_, turns) = window.rt.state.spending.here.known.clone().unwrap();
+        assert!(turns.iter().all(|it| it.thread == thread && it.input > 0));
+        window.settle();
+        // The scripted agent names no price, and the page does not make one up.
+        assert!(there(&window, "/sum/about/unpriced"));
+    });
+}
+
+#[test]
+fn the_usage_shows_the_limits_a_subscription_reported_last() {
+    let mut window = tall("limits");
+    let texts = texts();
+    let percent = |it: u8| format!("{it}{}", texts.percent);
+    assert!(window.shows(texts.limit_five_hours) && window.shows(&percent(16)) && window.shows(&percent(54)));
+    assert!(window.shows(&format!("{} · Opus", texts.limit_week)));
+    // Long after, the windows have started over, and what was reported then is not shown as now.
+    window.rt.update(|app, _| app.clock = || 1_800_691_200_000);
+    window.settle();
+    assert!(window.shows(&percent(100)) && !window.shows(&percent(16)));
+    // Where no agent reported any, the page says so.
+    window.rt.update(|app, _| {
+        let turns = &mut app.spending.here.known.as_mut().unwrap().1;
+        turns.iter_mut().for_each(|it| it.limits.clear());
+        app.accounts.iter_mut().for_each(|it| it.limits.clear());
+    });
+    window.settle();
+    assert!(window.shows(texts.limits_unknown) && !window.shows(texts.limit_five_hours));
+}
+
+#[test]
+fn several_accounts_of_one_agent_share_a_window() {
+    let mut window = Window::sized((1280.0, 2400.0), |app| {
+        *app = scene("limits");
+        let codex = app.accounts.iter().find(|it| it.id == "codex").unwrap().clone();
+        let mut other = crucible_proto::Account { id: "codex-2".into(), name: "Work".into(), ..codex };
+        other.limits[0].used = Some(0.52);
+        app.accounts.push(other);
+    });
+    window.settle();
+    let texts = texts();
+    // The middle of 88 and 48, with a bar for each of them.
+    assert!(window.shows(&format!("68{}", texts.percent)) && window.shows("Work"));
+    window.rect("the second bar", |it| it.path.ends_with("/codex-0/bars/bar-1"));
+}
+
+#[test]
+fn what_an_account_said_last_about_its_limits_counts() {
+    let mut app = scene("limits");
+    let codex =
+        |app: &App| app.reported().into_iter().find(|it| it.account == "codex").map(|it| it.limits[0].used);
+    assert_eq!(codex(&app), Some(Some(0.12)));
+    // A turn after it was looked at said something newer.
+    let thread = app.state.threads.values().find(|it| it.account == "codex").map(|it| it.id);
+    let thread = thread.expect("one is with Codex");
+    let at = app.accounts.iter().find(|it| it.id == "codex").unwrap().limits_at.unwrap() + 1;
+    let limit = Limit {
+        window: "five_hour".into(),
+        lasts: None,
+        used: Some(0.5),
+        resets: None,
+        warned: false,
+        reached: false,
+    };
+    let turns = &mut app.spending.here.known.as_mut().unwrap().1;
+    turns.push(SpentTurn { thread, at, limits: vec![limit], ..turns[0].clone() });
+    assert_eq!(codex(&app), Some(Some(0.5)));
+    // It did not name the week, which is still known from before.
+    assert!(app.reported().iter().any(|it| it.account == "codex" && it.limits.len() == 2));
+    // Without anything said, nothing is shown.
+    app.spending.here.known = None;
+    app.accounts.iter_mut().for_each(|it| it.limits.clear());
+    assert!(app.reported().is_empty());
+}
+
+#[test]
+fn limits_that_are_told_only_when_asked_are_asked_again_now_and_then() {
+    use crate::usage::reported::AGAIN;
+    let mut app = scene("limits");
+    let start = 1_000_000;
+    app.recall_limits(start);
+    assert_eq!(app.limits_asked, Some(start), "the start asks anyway");
+    app.recall_limits(start + AGAIN - 1);
+    assert_eq!(app.limits_asked, Some(start));
+    app.recall_limits(start + AGAIN);
+    assert_eq!(app.limits_asked, Some(start + AGAIN));
+    // Without such an account there is nothing to ask.
+    let mut app = scene("limits");
+    app.accounts.iter_mut().for_each(|it| it.limits_at = None);
+    app.recall_limits(start);
+    assert_eq!(app.limits_asked, None);
+}
+
+#[test]
+fn what_ran_without_crucible_is_counted_once_it_is_allowed() {
+    let texts = texts();
+    let mut window = tall("usage-ask");
+    assert!(window.shows(texts.elsewhere_ask) && window.shows(texts.elsewhere_detail));
+    assert!(!there(&window, "/overview"), "the question comes first");
+    // The limits need no records.
+    window.rt.update(|app, _| app.show_usage(Topic::Limits));
+    window.settle();
+    assert!(!window.shows(texts.elsewhere_ask) && window.shows(texts.limit_five_hours));
+
+    let mut window = tall("usage-elsewhere");
+    assert!(!window.shows(texts.elsewhere_ask) && there(&window, "/overview"));
+    // A folder without a project stands for itself, and one in a project counts for it.
+    assert!(window.shows("werkstatt") && window.shows("crucible"));
+    for (cause, shown) in [(Cause::Model, "claude-opus-5-5"), (Cause::Thread, texts.elsewhere)] {
+        window.rt.update(|app, _| app.spending.cause = cause);
+        window.settle();
+        let elements = window.rt.elements();
+        let mut rows = elements.iter().filter(|it| it.path.contains("/breakdown/table/cause-"));
+        assert!(rows.any(|it| it.text.as_deref() == Some(shown)), "{shown}");
+    }
+}
+
+/// The scripted agent with records of its own.
+struct Recorded(PathBuf);
+
+impl Provider for Recorded {
+    fn account(&self) -> crucible_proto::Account {
+        Scripted.account()
+    }
+
+    fn history(&self) -> Option<crucible_agent::history::History> {
+        use crucible_agent::history::{Answer, Found, History, Reader, Tokens, key};
+        struct Lines;
+        impl Reader for Lines {
+            fn marks(&self) -> &'static [&'static str] {
+                &["answer"]
+            }
+
+            fn read(&mut self, line: &str, found: &mut Found) {
+                let at = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64 - 60_000;
+                let tokens = Tokens { output: 70, ..Tokens::default() };
+                let (session, model) = ("s".into(), "claude-opus-5-5".into());
+                let (effort, folder) = (None, Some("/code/elsewhere".into()));
+                found.add(Answer {
+                    key: key(line),
+                    session,
+                    at,
+                    model,
+                    effort,
+                    folder,
+                    tokens,
+                    fast: false,
+                    cost: None,
+                    asked: 1,
+                });
+            }
+        }
+        Some(History { folders: vec![self.0.clone()], reader: || Box::new(Lines), price: |_| Some(2.0) })
+    }
+
+    fn open(
+        &self,
+        spec: &crucible_agent::SessionSpec,
+        events: crucible_agent::Events,
+    ) -> anyhow::Result<Box<dyn crucible_agent::Session>> {
+        Scripted.open(spec, events)
+    }
+}
+
+#[test]
+fn records_are_read_when_the_person_allows_it_and_no_longer_when_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("records");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("one.jsonl"), "answer 1\nanswer 2\n").unwrap();
+    with_agent(Profile::new(dir.path().join("data")), Arc::new(Recorded(folder)), |profile| {
+        let mut window = Window::connected(profile);
+        window.click("/ways/usage");
+        window.rt.update(|app, _| app.show_usage(Topic::Cost));
+        window.until(|app| !app.accounts.is_empty() && app.spending.here.elsewhere.is_some());
+        window.settle();
+        let uses = |app: &App| app.spending.here.elsewhere.as_ref().map_or(0, |it| it.uses.len());
+        assert_eq!(uses(&window.rt.state), 0, "nobody allowed it");
+        assert!(there(&window, "/of-scripted/switch") || there(&window, "/of-scripted/choice"));
+        window.click("/answer/allow");
+        window.until(|app| uses(app) == 1);
+        window.settle();
+        assert!(window.shows("claude-opus-5-5"));
+        let sum = &window.rt.state.spending.here.elsewhere.as_ref().unwrap().uses[0];
+        assert_eq!((sum.turns, sum.output, sum.cost), (2, 140, Some(4.0)));
+        // From now on the settings of the agent have a switch for it.
+        window.rt.update(|app, _| app.show_page(Page::Agents));
+        window.settle();
+        window.click("/usage-access/choice");
+        window.until(|app| uses(app) == 0);
+        let records = &window.rt.state.spending.here.elsewhere.as_ref().unwrap().records;
+        assert_eq!(records[0].allowed, Some(false));
+    });
+}

@@ -13,9 +13,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use crucible_agent::history::{Answer, Conversation, History, Tokens};
+use crucible_agent::history::{Answer, Conversation, History, Tokens, key};
 use crucible_client::Profile;
-use crucible_proto::{Elsewhere, Failure, FailureKind, Records, Time, Use};
+use crucible_proto::{Elsewhere, Failure, FailureKind, KindCosts, Records, Time, Use};
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "elsewhere.json";
@@ -303,8 +303,9 @@ impl Reading {
             answers.extend(said.map(|it| (*source, it)));
         }
         // A conversation that goes on from another one repeats it. What Crucible had comes first, so that a copy
-        // of it does not count either.
-        answers.sort_by_key(|(_, it)| (!own.contains(&*it.session), it.at));
+        // of it does not count either. A copy says the same time, so the name decides, always in the same way.
+        let place = |it: &Answer| (!own.contains(&*it.session), it.at);
+        answers.sort_by(|(_, a), (_, b)| place(a).cmp(&place(b)).then_with(|| a.session.cmp(&b.session)));
         let mut seen = HashSet::new();
         let mut uses: BTreeMap<_, Use> = BTreeMap::new();
         for (source, answer) in answers {
@@ -318,6 +319,7 @@ impl Reading {
                 effort: answer.effort.as_deref().map(str::to_owned),
                 folder: answer.folder.as_deref().map(str::to_owned),
                 cost: Some(0.0),
+                kinds: Some(KindCosts::default()),
                 ..Use::default()
             });
             sum.at = answer.at;
@@ -326,7 +328,20 @@ impl Reading {
             sum.output += answer.tokens.output;
             sum.cache_read += answer.tokens.cache_read;
             sum.cache_write += answer.tokens.cache_write;
-            sum.cost = sum.cost.zip((source.history.price)(answer)).map(|(one, other)| one + other);
+            let cost = (source.history.price)(answer);
+            let kinds = cost.and_then(|it| source.history.kinds(&answer.model, &answer.tokens, Some(it)));
+            sum.cost = sum.cost.zip(cost).map(|(one, other)| one + other);
+            sum.kinds = sum.kinds.zip(kinds).map(|(one, other)| KindCosts {
+                input: one.input + other.input,
+                output: one.output + other.output,
+                cache_read: one.cache_read + other.cache_read,
+                cache_write: one.cache_write + other.cache_write,
+                saved: one.saved + other.saved,
+            });
+            let session = key(&answer.session);
+            if !sum.sessions.contains(&session) {
+                sum.sessions.push(session);
+            }
         }
         uses.into_values().collect()
     }
@@ -419,7 +434,14 @@ mod tests {
         };
         reading.allow("one", true).unwrap();
         let both = [(hour(50) + 9, 2, 20, Some(1.0)), (hour(52), 1, 10, None), (hour(52), 1, 10, Some(0.5))];
-        assert_eq!(said(&reading.spent(&sources, &own, hour(1))), both);
+        let spent = reading.spent(&sources, &own, hour(1));
+        assert_eq!(said(&spent), both);
+        // Both of the first hour were in the same conversation, and one of the second in another.
+        let sessions: Vec<_> = spent.uses.iter().map(|it| it.sessions.clone()).collect();
+        assert_eq!(
+            (sessions[0].len(), sessions[2] == sessions[0], sessions[1] == sessions[0]),
+            (1, true, false)
+        );
 
         // One grows, and one is gone but still counts. All of it and the choice are still known after a restart,
         // also once the records are gone.

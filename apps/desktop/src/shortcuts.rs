@@ -16,6 +16,7 @@ pub use rules::Shortcuts;
 use crate::app::App;
 use crate::settings::Page;
 use crate::tabs::Tab;
+use crate::usage::{Period, Topic};
 
 /// Keys and when they work, or always if that is empty.
 type Usual = &'static [(&'static str, &'static str)];
@@ -114,6 +115,7 @@ const JUMP: &str = "!modelPickerOpen";
 /// A shell needs these keys itself.
 const NO_SHELL: &str = "!terminalFocus";
 const SHELL: &str = "terminalFocus";
+const USAGE: &str = "usagePageOpen";
 
 shortcuts! {
     Palette "commandPalette.toggle" Navigation key_palette [("mod+k", NO_SHELL)];
@@ -162,6 +164,13 @@ shortcuts! {
     Smaller "zoom.out" Appearance key_smaller [("mod+minus", "!previewFocus")];
     NormalSize "zoom.reset" Appearance key_normal_size [("mod+0", "!previewFocus")];
     Usage "usage.open" Other key_usage [("mod+u", NO_SHELL)];
+    UsageCost "usage.cost" Other key_usage_cost [("c", USAGE)];
+    UsageTokens "usage.tokens" Other key_usage_tokens [("t", USAGE)];
+    UsageLimits "usage.limits" Other key_usage_limits [("l", USAGE)];
+    UsageDay "usage.period.day" Other key_usage_day [("mod+shift+1", USAGE)];
+    UsageWeek "usage.period.week" Other key_usage_week [("mod+shift+2", USAGE)];
+    UsageMonth "usage.period.month" Other key_usage_month [("mod+shift+3", USAGE)];
+    UsageQuarter "usage.period.quarter" Other key_usage_quarter [("mod+shift+4", USAGE)];
 }
 
 impl Shortcut {
@@ -264,6 +273,13 @@ impl Shortcut {
             Self::Settings => app.toggle_settings(),
             Self::Usage if app.page == Some(Page::Usage) => app.close_settings(),
             Self::Usage => app.show_page(Page::Usage),
+            Self::UsageCost => app.show_usage(Topic::Cost),
+            Self::UsageTokens => app.show_usage(Topic::Tokens),
+            Self::UsageLimits => app.show_usage(Topic::Limits),
+            Self::UsageDay => app.show_period(Period::Day),
+            Self::UsageWeek => app.show_period(Period::Week),
+            Self::UsageMonth => app.show_period(Period::Month),
+            Self::UsageQuarter => app.show_period(Period::Quarter),
             Self::Sidebar => app.sidebar = !app.sidebar,
             Self::RightPanel => app.toggle_review(),
             Self::CloseRight => app.close_beside(),
@@ -403,7 +419,11 @@ impl App {
             "turnRunning" => self.open.is_some() && self.chat.working(),
             "requestPending" => self.decides().is_some(),
             "settingsOpen" => self.page.is_some_and(|it| it != Page::Usage),
-            "usagePageOpen" => self.page == Some(Page::Usage),
+            // Its plain letters are for the page alone, not for what lies above it.
+            "usagePageOpen" => {
+                let covered = self.palette.is_some() || self.spending.open.is_some() || tx.text_focused();
+                self.page == Some(Page::Usage) && !covered
+            }
             _ => false,
         }
     }

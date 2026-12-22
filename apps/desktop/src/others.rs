@@ -244,7 +244,8 @@ impl App {
         }
     }
 
-    fn ask_accounts_of(&self, address: &str) {
+    fn ask_accounts_of(&mut self, address: &str) {
+        self.ask_spent_of(Some(address));
         if let Some(link) = &self.link {
             link.accounts_of(address);
             link.load_of(address);

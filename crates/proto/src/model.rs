@@ -924,12 +924,26 @@ pub struct SpentTurn {
     /// What the API would charge, in US dollars. Unknown if the provider does not say.
     #[serde(default)]
     pub cost: Option<f64>,
+    /// What of it each kind of token cost, where the prices of the model are known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinds: Option<KindCosts>,
     /// See [`Turn::using`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub using: Option<Using>,
     /// See [`Usage::limits`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<Limit>,
+}
+
+/// What tokens cost by their kind, in US dollars.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct KindCosts {
+    pub input: f64,
+    pub output: f64,
+    pub cache_read: f64,
+    pub cache_write: f64,
+    /// How much more it would have been had nothing been read from the cache. Not part of the cost.
+    pub saved: f64,
 }
 
 /// What the agents used outside Crucible, as their own records say.
@@ -971,6 +985,12 @@ pub struct Use {
     /// At the prices of the API, in US dollars. Unknown for a model without a known price.
     #[serde(default)]
     pub cost: Option<f64>,
+    /// As in [`SpentTurn`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinds: Option<KindCosts>,
+    /// One number for each conversation it was in, only to count them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sessions: Vec<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

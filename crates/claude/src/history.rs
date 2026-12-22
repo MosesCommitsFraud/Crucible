@@ -44,7 +44,10 @@ pub fn price(answer: &Answer) -> Option<f64> {
     let model = answer.model.split('[').next()?;
     let is_date = |it: &str| it.len() == 8 && it.bytes().all(|it| it.is_ascii_digit());
     let model = model.rsplit_once('-').filter(|it| is_date(it.1)).map_or(model, |it| it.0);
-    let [input, short, long, read, output] = PRICES.iter().find(|it| it.0 == model)?.1;
+    // `opus` alone is the newest one, which comes first.
+    let newest = |it: &str| it.split('-').nth(1) == Some(model);
+    let (model, [input, short, long, read, output]) =
+        *PRICES.iter().find(|it| it.0 == model).or_else(|| PRICES.iter().find(|it| newest(it.0)))?;
     let tokens = &answer.tokens;
     let kept = tokens.cache_long.min(tokens.cache_write);
     let sum = tokens.input as f64 * input
@@ -205,6 +208,7 @@ impl Reader for Claude {
 
 #[cfg(test)]
 mod tests {
+    use crucible_agent::history::History;
     use serde_json::{Value, json};
 
     use super::*;
@@ -276,5 +280,22 @@ mod tests {
         let long = Tokens { input: 200_000, ..Tokens::default() };
         assert_eq!(cost("claude-haiku-5-5", false, long), Some(100_000));
         assert_eq!(price(&Answer { cost: Some(0.5), ..answer.clone() }), Some(0.5));
+        assert_eq!(cost("sonnet", false, output), Some(10_000_000), "the newest");
+        assert_eq!(cost("claude", false, output), None);
+    }
+
+    #[test]
+    fn each_kind_of_token_has_its_part_of_the_cost() {
+        let history = History { folders: Vec::new(), reader: || Box::new(Claude::default()), price };
+        let tokens = Tokens { input: 1_000_000, output: 200_000, cache_read: 5_000_000, ..Tokens::default() };
+        let of = |cost| history.kinds("claude-opus-5-5", &tokens, cost).unwrap();
+        let rounded = |it: f64| (it * 1000.0).round() / 1000.0;
+        let known = of(None);
+        assert_eq!([known.input, known.output, known.cache_read].map(rounded), [4.0, 4.0, 1.0]);
+        assert_eq!((known.cache_write, rounded(known.saved)), (0.0, 19.0));
+        // What the agent said it cost is split the same way.
+        let said = of(Some(18.0));
+        assert_eq!([said.input, said.output, said.cache_read].map(rounded), [8.0, 8.0, 2.0]);
+        assert_eq!(history.kinds("claude-unheard-of-9", &tokens, Some(1.0)), None);
     }
 }

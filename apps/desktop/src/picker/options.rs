@@ -109,6 +109,22 @@ pub fn speeds(app: &App) -> Option<Group> {
     offer(current(app)?, Extra::Speed)
 }
 
+/// These are more than another step, so bars alone would not say it.
+const ABOVE: [&str; 4] = ["max", "ultra", "ultracode", "persistent"];
+
+/// How many bars are full for one of these choices, and how many there are. More than there are for one above them
+/// all, and none where they would say nothing.
+pub fn bars(choices: &[Option<String>], chosen: usize) -> Option<(usize, usize)> {
+    let above = |it: &str| ABOVE.contains(&it);
+    let steps: Vec<_> = choices.iter().flatten().filter(|it| !above(it)).collect();
+    let now = choices.get(chosen)?.as_ref()?;
+    if !(2..=7).contains(&steps.len()) {
+        return None;
+    }
+    let level = if above(now) { steps.len() + 1 } else { steps.iter().position(|it| *it == now)? + 1 };
+    Some((level, steps.len()))
+}
+
 pub fn effort_name(effort: Option<&str>, texts: &Texts) -> String {
     match effort {
         None => texts.effort_default.into(),
@@ -120,5 +136,23 @@ pub fn effort_name(effort: Option<&str>, texts: &Texts) -> String {
         Some("ultra") => texts.effort_ultra.into(),
         Some("persistent") => texts.effort_persistent.into(),
         Some(other) => other.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bars;
+
+    #[test]
+    fn bars_count_the_usual_steps() {
+        let of = |names: &[&str]| {
+            std::iter::once(None).chain(names.iter().map(|it| Some((*it).to_owned()))).collect::<Vec<_>>()
+        };
+        let five = of(&["low", "medium", "high", "xhigh", "max"]);
+        assert_eq!(bars(&five, 0), None, "left to the agent");
+        assert_eq!(bars(&five, 1), Some((1, 4)));
+        assert_eq!(bars(&five, 4), Some((4, 4)));
+        assert_eq!(bars(&five, 5), Some((5, 4)), "above them all");
+        assert_eq!(bars(&of(&["high"]), 1), None);
     }
 }

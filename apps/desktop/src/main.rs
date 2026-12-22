@@ -90,6 +90,7 @@ mod settled;
 mod sheet;
 mod shortcuts;
 mod sidebar;
+mod sliding;
 mod snooze;
 mod sorting;
 mod sounds;

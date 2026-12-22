@@ -12,6 +12,7 @@ use crate::app::App;
 #[derive(Clone, Copy, Default)]
 pub struct Folds {
     pub fonts: bool,
+    pub interface: bool,
     pub composer: bool,
     pub browser: bool,
     pub writing: bool,

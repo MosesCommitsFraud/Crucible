@@ -10,8 +10,8 @@ mod window;
 
 use crucible_kit::Look;
 use crucible_proto::{Account, Chosen, Extra, Model};
-use crucible_theme::{font, size};
-use rune::{El, Key, KeyEvent, Keybind, TextEdit, Tx, el, row, text};
+use crucible_theme::font;
+use rune::{Color, El, Key, KeyEvent, Keybind, TextEdit, Tx, el, row, text};
 
 use crate::app::{App, Setup};
 
@@ -547,22 +547,19 @@ pub fn short_name(name: &str) -> &str {
     short.filter(names).unwrap_or(name)
 }
 
+/// The highest of the bars.
+const HIGHEST: f32 = 12.0;
+
 /// Bars that fill up with the effort. None of them does where it is left to the agent.
-pub fn strength(level: usize, most: usize, look: &Look) -> El {
-    let theme = &look.theme;
+pub fn strength(level: usize, most: usize, ink: Color) -> El {
+    // Steps of whole points stay sharp, from about half of the height up.
+    let step = (HIGHEST / 2.0 / most.saturating_sub(1).max(1) as f32).round().max(1.0);
     let bars = (1..=most).map(|bar| {
-        let high = 4.0 + 8.0 * bar as f32 / most as f32;
-        let fill = if bar <= level { theme.text } else { theme.muted.alpha(0.35) };
-        el().key(bar.to_string()).size(2.0, high).radius(1.0).fill(fill)
+        let high = HIGHEST - (most - bar) as f32 * step;
+        let fill = if bar <= level { ink } else { ink.alpha(ink.a * 0.4) };
+        el().key(bar.to_string()).size(2.0, high).fill(fill)
     });
-    row()
-        .size(size::ICON, size::ICON)
-        .pb(2.0)
-        .gap(1.0)
-        .justify_center()
-        .items_end()
-        .children(bars)
-        .a11y_hidden()
+    row().h(HIGHEST + 2.0).pb(2.0).gap(2.0).items_end().children(bars).a11y_hidden()
 }
 
 /// A heading in a list of choices.

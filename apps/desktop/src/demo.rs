@@ -1446,7 +1446,7 @@ const OWN: &[Scene] = &[
         overview(app);
         app.page = Some(Page::Appearance);
         app.settings.chat_width = crate::settings::ChatWidth::Wide;
-        app.settings.lively = true;
+        app.settings.slides = 200;
         app.settings.size = 110;
     }),
     ("usage", |app| {

@@ -88,7 +88,10 @@ pub struct Settings {
     pub chat_width: ChatWidth,
     /// Formulas in messages and files are drawn.
     pub math: bool,
-    pub lively: bool,
+    /// How long the sides of the window take to open and close, in milliseconds.
+    pub slides: u16,
+    /// The effort beside the name of the model is shown as bars, not as a word.
+    pub effort_bars: bool,
     /// Code shows signs such as `!=` as one.
     pub ligatures: bool,
     /// What the interface is written in, else the font that comes with Crucible.
@@ -200,7 +203,8 @@ impl Default for Settings {
             size: 100,
             chat_width: ChatWidth::default(),
             math: false,
-            lively: false,
+            slides: 0,
+            effort_bars: false,
             ligatures: false,
             font: Typeface::default(),
             code_font: Typeface::default(),
@@ -441,7 +445,7 @@ impl Settings {
 
     /// How things move. The system's wish for less motion comes before either.
     pub fn motion(&self) -> Spring {
-        if self.lively { Spring::new(0.30, 0.25) } else { Spring::new(0.22, 0.0) }
+        Spring::new(0.22, 0.0)
     }
 
     /// The next size up or down, or the same at the end.

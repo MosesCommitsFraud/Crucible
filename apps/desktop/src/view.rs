@@ -4,11 +4,12 @@ use crucible_chat::{Access, After, Around, GUTTER, find_bar, minimap, transcript
 use crucible_kit::{Look, button};
 use crucible_proto::Project;
 use crucible_theme::{Theme, font, size};
-use rune::{Cx, El, Titlebar, col, el, row, text};
+use rune::{Cx, Edge, El, Titlebar, col, el, row, text};
 
 use crate::app::App;
 use crate::attach;
 use crate::header::header;
+use crate::sliding::{Drawn, Slide};
 use crate::{
     actions, agents, broken, commit, composer, deleting, desk, environments, hero, info, moving, palette,
     preparing, project, quitting, restore, settings, sidebar, snooze, start, storage, sure, tabs, terminals,
@@ -103,6 +104,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         (None, None) => (taken.leading, taken.trailing),
     };
     let mut layer = Vec::new();
+    let slide = app.slide(drawn(app, cx.window_size()));
     app.wide.set(cx.window_size().0);
     let room = cx.window_size().0 - sidebar::width(app);
     let stands = tabs::place(app, cx.window_size().0, room);
@@ -110,12 +112,16 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let width =
         app.beside_list().map_or_else(|| tabs::width(stands, room), |it| desk::panel::beside(app, it, room));
     let mut chat = (stands != tabs::Place::Alone)
-        .then(|| chat(app, &look, width, cx.window_size().1, (lights, buttons), &mut layer));
+        .then(|| chat(app, &look, width, cx.window_size().1, (lights, buttons), slide, &mut layer));
     if let Some(on) = app.beside_list() {
         let frame = desk::panel::Frame { lights, buttons, high: cx.window_size().1 };
         chat = chat.map(|list| desk::panel::split(app, (on, room), &look, list, &frame, &mut layer));
     }
     let panel = tabs::body(app, &look, stands, (cx.window_size().0, room), (lights, buttons), &mut layer);
+    let panel = match stands {
+        tabs::Place::Alone => panel,
+        _ => slide.beside("panel-place", Edge::Trailing, room - width, panel),
+    };
     let card = col().key("card").grow(1.0).min_w(0.0).min_h(0.0).h_full().fill(look.theme.card).child(
         if app.breakage.is_some() {
             broken::page(app, &look)
@@ -152,6 +158,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     toasts::stack(app, &look, cx.window_size().0, &mut layer);
     quitting::hint(app, &look, cx.window_size(), &mut layer);
     let (wide, high) = cx.window_size();
+    let sidebar = sidebar::sidebar(app, &look, lights, &mut layer);
     let below = el().key(BELOW_BAR).absolute(0.0, look.bar).size(wide, (high - look.bar).max(0.0));
     let window = row()
         .key("window")
@@ -161,7 +168,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .fill(look.theme.frame)
         .motion(app.settings.motion())
         .child(below)
-        .children(sidebar::sidebar(app, &look, lights, &mut layer))
+        .children(slide.beside("sidebar-place", Edge::Leading, sidebar::width(app), sidebar))
         .child(card)
         // Above both, as they stay where they are when the sidebar goes.
         .child(sidebar::edge(app, &look, high))
@@ -180,6 +187,7 @@ fn chat(
     wide: f32,
     high: f32,
     (lights, buttons): (f32, f32),
+    slide: Slide,
     layer: &mut Vec<El>,
 ) -> El {
     app.roomy.set(info::fits(wide));
@@ -196,7 +204,7 @@ fn chat(
     } else {
         body
     };
-    col()
+    let whole = col()
         .key("chat")
         .on_drop_files(|app: &mut App, files, _| app.attach_files(files))
         .on_drop_hover(|app: &mut App, over, _| app.dropping = over)
@@ -206,8 +214,26 @@ fn chat(
         .min_h(0.0)
         .child(head)
         .child(body)
-        .children(terminals::drawer(app, look, below))
-        .children(crate::trouble::banner(app, look, width))
+        .children(slide.below("drawer-place", below, terminals::drawer(app, look, below)))
+        .children(crate::trouble::banner(app, look, width));
+    slide.beside_it(whole, wide)
+}
+
+/// What decides how the window is divided.
+fn drawn(app: &App, (wide, high): (f32, f32)) -> Drawn {
+    let rack = app.rack();
+    Drawn {
+        open: [sidebar::shown(app), app.beside(), rack.is_some_and(|it| it.open)],
+        sizes: [
+            wide,
+            high,
+            sidebar::wide(app),
+            app.panel.wide.unwrap_or_default(),
+            rack.and_then(|it| it.high).unwrap_or_default(),
+        ],
+        thread: app.open,
+        ..Drawn::default()
+    }
 }
 
 /// How high the row at the top of the window is, and whether the system draws its buttons into it. Windows has

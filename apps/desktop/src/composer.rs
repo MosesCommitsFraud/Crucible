@@ -142,6 +142,10 @@ fn controls(app: &App, look: &Look) -> El {
     let texts = look.texts;
     let working = app.open.is_some() && app.chat.working();
     let place = row().key("controls").center_y();
+    if app.open.is_some_and(|it| app.changing(it).is_some()) {
+        let says = (texts.update_queued, &icons::CHECK);
+        return place.child(send(look, says, app.can_send(), |app: &mut App| app.send()));
+    }
     if working && !app.can_send() {
         return place.child(stop(look, size::SEND, |app: &mut App| app.stop()));
     }

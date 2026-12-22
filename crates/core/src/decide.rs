@@ -521,6 +521,23 @@ impl State {
             Command::Unqueue { thread, turn } => {
                 self.change(thread, |it| it.queue.retain(|queued| queued.turn != turn))
             }
+            Command::ChangeQueued { thread, turn, text, attachments } => {
+                if text.trim().is_empty() && attachments.is_empty() {
+                    return Err(invalid("the message is empty"));
+                }
+                let at = self.queued(thread, turn)?;
+                self.change(thread, |it| it.queue[at] = Queued { turn, text, attachments })
+            }
+            Command::MoveQueued { thread, turn, before } => {
+                let at = self.queued(thread, turn)?;
+                let next = before.map(|it| self.queued(thread, it)).transpose()?;
+                self.change(thread, |it| {
+                    let moved = it.queue.remove(at);
+                    // Whatever stood behind it has moved up by one.
+                    let to = next.map_or(it.queue.len(), |next| next - usize::from(next > at));
+                    it.queue.insert(to, moved);
+                })
+            }
             Command::Answer { thread, request, answer } => {
                 let request = self
                     .requests
@@ -639,6 +656,12 @@ impl State {
             effects.push(Effect::Forget { thread: id, folder });
         }
         Ok(Decision { events: vec![Event::ThreadRemoved(id)], effects })
+    }
+
+    /// At which place a message waits. It may have been sent a moment ago.
+    fn queued(&self, thread: ThreadId, turn: TurnId) -> Result<usize, Failure> {
+        let at = self.thread(thread)?.queue.iter().position(|it| it.turn == turn);
+        at.ok_or_else(|| Failure::from(Reason::NotQueued))
     }
 
     fn project(&self, id: ProjectId) -> Result<&Project, Failure> {

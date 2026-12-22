@@ -10,7 +10,11 @@ use crate::app::App;
 impl App {
     /// `None` while something is written, the agent works or waits, and if nothing obvious is left to do.
     pub fn next_step(&self, texts: &Texts) -> Option<&'static str> {
-        if !self.settings.suggests || self.written() || self.asked().is_some() {
+        if !self.settings.suggests
+            || self.written()
+            || self.asked().is_some()
+            || self.open.is_some_and(|it| self.changing(it).is_some())
+        {
             return None;
         }
         match self.state.turns.get(&self.open?)?.state {

@@ -172,6 +172,37 @@ fn messages_queue_while_a_turn_runs_and_start_when_it_finished() {
 }
 
 #[test]
+fn a_waiting_message_changes_and_moves_without_leaving_the_queue() {
+    let mut world = World::new();
+    let thread = world.thread;
+    for text in ["one", "two", "three", "four"] {
+        world.send(text);
+    }
+    let said = |world: &World| world.record().queue.iter().map(|it| it.text.clone()).collect::<Vec<_>>();
+    let [two, three, four] = [0, 1, 2].map(|at| world.record().queue[at].turn);
+    world.run(Command::ChangeQueued { thread, turn: three, text: "3".into(), attachments: Vec::new() });
+    assert_eq!(said(&world), ["two", "3", "four"]);
+    world.run(Command::MoveQueued { thread, turn: four, before: Some(two) });
+    assert_eq!(said(&world), ["four", "two", "3"]);
+    world.run(Command::MoveQueued { thread, turn: four, before: Some(three) });
+    assert_eq!(said(&world), ["two", "four", "3"]);
+    world.run(Command::MoveQueued { thread, turn: two, before: None });
+    assert_eq!(said(&world), ["four", "3", "two"]);
+    world.run(Command::MoveQueued { thread, turn: four, before: Some(four) });
+    assert_eq!(said(&world), ["four", "3", "two"]);
+
+    let empty = Command::ChangeQueued { thread, turn: two, text: " ".into(), attachments: Vec::new() };
+    assert_eq!(world.refused(empty), FailureKind::Invalid);
+    world.report(finished());
+    let late = Command::ChangeQueued { thread, turn: four, text: "4".into(), attachments: Vec::new() };
+    assert_eq!(world.refused(late), FailureKind::Conflict);
+    assert_eq!(
+        world.refused(Command::MoveQueued { thread, turn: four, before: None }),
+        FailureKind::Conflict
+    );
+}
+
+#[test]
 fn a_stopped_turn_never_starts_queued_messages() {
     let mut world = World::new();
     world.send("one");

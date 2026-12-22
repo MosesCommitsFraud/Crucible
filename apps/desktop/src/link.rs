@@ -548,6 +548,8 @@ fn about(command: &Command) -> Option<Thing> {
         | C::GoBack { thread, .. }
         | C::Fork { thread, .. }
         | C::Unqueue { thread, .. }
+        | C::ChangeQueued { thread, .. }
+        | C::MoveQueued { thread, .. }
         | C::Answer { thread, .. }
         | C::Stop { thread }
         | C::StopBackground { thread, .. }

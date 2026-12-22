@@ -30,7 +30,7 @@ pub struct Aside {
     /// A side chat the daemon still makes, and what is said in it first.
     coming: Option<Coming>,
     /// Whether the user wants to write in it as soon as it is there.
-    focus: bool,
+    pub focus: bool,
 }
 
 struct Coming {
@@ -194,19 +194,12 @@ impl App {
         }
     }
 
-    /// Puts a message into the draft of that thread, above what is there now.
-    pub fn write_aside(&mut self, thread: ThreadId, mut text: String) {
-        let written = self.drafts.entry(Some(thread)).or_insert_with(|| TextEdit::new(""));
-        if !written.text.trim().is_empty() {
-            text = format!("{text}\n\n{}", written.text.trim());
-        }
-        *written = TextEdit::new(&text);
-        self.aside.focus = true;
-        self.save();
-    }
-
     pub fn send_aside(&mut self, delivery: Delivery) {
         let Some(thread) = self.aside().map(|it| it.id).filter(|_| self.can_send_aside()) else { return };
+        let now = delivery == Delivery::Steer && self.delivery_aside(false) != Delivery::Steer;
+        if self.finish_change(thread, now) {
+            return;
+        }
         let Some(written) = self.drafts.get_mut(&Some(thread)) else { return };
         let text = written.text.trim().to_owned();
         let focused = written.focused;

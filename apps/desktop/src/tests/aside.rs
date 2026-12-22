@@ -44,7 +44,7 @@ fn a_question_is_asked_beside_the_conversation() {
         assert!(window.rt.state.state.threads.contains_key(&side.id), "something was said in it");
         assert!(window.rt.state.panel.at(Tab::Thread(side.id)).is_none());
 
-        // What is sent while the agent works waits there, and comes back into that field.
+        // What is sent while the agent works waits there, and can be changed in that field.
         window.rt.update(|app, _| app.open_aside(side.id, Mods::default()));
         window.until(|app| answer(app).is_some());
         window.settle();
@@ -57,9 +57,13 @@ fn a_question_is_asked_beside_the_conversation() {
         window.settle();
         let queued = window.rt.state.aside().unwrap().queue[0].turn;
         window.click(&format!("/queue/{queued}/actions/edit"));
-        window.until(|app| app.aside().is_some_and(|it| it.queue.is_empty()));
+        window.settle();
         assert_eq!(window.rt.state.drafts[&Some(side.id)].text, "say later");
         assert_eq!(window.rt.state.draft().text, "");
+        window.press(Key::Text(" on".into()));
+        window.press(Key::Enter);
+        window.until(|app| app.aside().is_some_and(|it| it.queue[0].text == "say later on"));
+        assert_eq!(window.rt.state.drafts[&Some(side.id)].text, "");
         window.rt.update(|app, _| app.stop_thread(side.id));
         window.until(|app| !app.aside.chat.working());
 

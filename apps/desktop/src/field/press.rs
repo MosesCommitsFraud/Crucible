@@ -33,7 +33,7 @@ impl App {
 
     /// The drafts as they are kept.
     pub fn draft_of(&self, thread: Option<ThreadId>) -> Option<String> {
-        self.drafts.get(&thread).map(chips::source).filter(|it| !it.trim().is_empty())
+        self.own_draft(thread).map(chips::source).filter(|it| !it.trim().is_empty())
     }
 
     /// What the keys do to Markdown. The rest is for the field.

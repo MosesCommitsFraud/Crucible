@@ -80,6 +80,9 @@ impl App {
         self.recalled = None;
         self.attached.remove(&self.open);
         self.rewrite("");
+        if let Some(thread) = self.open {
+            self.drop_changed(thread);
+        }
         self.write(tx);
     }
 

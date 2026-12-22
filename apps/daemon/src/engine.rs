@@ -12,7 +12,7 @@ use crucible_agent::{
     Crucible, Ended, Prompt, Provider, ProviderEvent, Session, SessionSpec, SignIn, catalog,
 };
 use crucible_client::Profile;
-use crucible_core::{Context, Effect, Input, State};
+use crucible_core::{Context, Effect, Goals, Input, State};
 use crucible_git::Keeping;
 use crucible_proto::message::Status;
 use crucible_proto::{
@@ -3624,7 +3624,7 @@ impl Worker {
 
     fn step(&mut self, command: Option<(CommandId, Command)>, input: Input) -> Result<u64, Failure> {
         let now = now();
-        let context = Context { now, steer: self.can_steer(&input) };
+        let context = Context { now, steer: self.can_steer(&input), goals: self.goals(&input) };
         // What was done before Crucible left nothing to compare with.
         let brought = matches!(input, Input::Brought { .. });
         let decision = self.state.decide(context, input)?;
@@ -3686,6 +3686,18 @@ impl Worker {
         let Input::Command(Command::Send { thread, .. }) = input else { return false };
         let account = self.state.threads.get(thread).and_then(|thread| self.providers.get(&thread.account));
         account.is_some_and(|provider| provider.account().capabilities.steer)
+    }
+
+    fn goals(&self, input: &Input) -> Goals {
+        let (Input::Command(Command::Send { thread, .. }) | Input::Provider { thread, .. }) = input else {
+            return Goals::default();
+        };
+        let account = self.state.threads.get(thread).and_then(|it| self.providers.get(&it.account));
+        match account.map(|it| it.account().provider).as_deref() {
+            Some("codex") => Goals::Always,
+            Some("claude") => Goals::Resting,
+            _ => Goals::Unknown,
+        }
     }
 
     fn subscribe(&mut self, after: Option<u64>) -> Result<(Reply, Subscription), Failure> {
@@ -4641,6 +4653,7 @@ impl Worker {
             off: self.off.of(&thread.account),
             crucible,
             servers: self.signing.fill(self.setups.ready(thread.project)),
+            goal: thread.goal.clone(),
         };
         // A token was made new meanwhile. That is no reason to stop what runs.
         let works = self.state.active_turn(id).is_some_and(|it| it.state != TurnState::Starting);

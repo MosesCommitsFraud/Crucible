@@ -195,6 +195,7 @@ mod tests {
             off: Vec::new(),
             crucible: None,
             servers: Vec::new(),
+            goal: None,
         };
         let has =
             |arguments: &[String], wanted: &[&str]| arguments.windows(wanted.len()).any(|it| it == wanted);

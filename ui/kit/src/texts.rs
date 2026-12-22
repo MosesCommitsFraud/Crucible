@@ -277,6 +277,7 @@ texts! {
     show_all: "Alle anzeigen", "Show all";
     needs_you: "Braucht dich", "Needs you";
     works: "Arbeitet", "Working";
+    works_on_goal: "Ziel", "Goal";
     rests: "Ruht", "Idle";
     unread: "Fertig, noch nicht gelesen", "Done, not read yet";
     in_work: "In Arbeit", "Working";
@@ -932,6 +933,7 @@ texts! {
     because_no_writer: "Kein angemeldeter Anbieter hat ein günstiges Modell für kurze Texte. Du kannst in den Einstellungen eins wählen.", "No signed-in provider has a cheap model for short texts. You can choose one in the settings.";
     because_known_project: "Dieser Ordner ist schon ein Projekt.", "This folder is already a project.";
     because_threads_left: "Archiviere zuerst die Threads des Projekts.", "Archive the project's threads first.";
+    because_goal_stays: "Ziele von Claude Code lassen sich nicht pausieren oder fortsetzen. Sende /goal clear, um das Ziel zu entfernen.", "Claude goals cannot be paused or resumed. Send /goal clear to remove the goal.";
     because_closed: "Diese Anfrage ist nicht mehr offen.", "This request is no longer open.";
     because_session_ended: "Die Sitzung, die gefragt hat, ist beendet.", "The session that asked has ended.";
     because_nothing_runs: "Es läuft gerade nichts.", "Nothing is running.";
@@ -1554,6 +1556,17 @@ texts! {
     stop: "Generierung stoppen", "Stop generation";
     stop_background: "Stoppen", "Stop";
     goes_on: "Läuft · ", "Running · ";
+    goal_pursued: "Verfolgt das Ziel", "Pursuing goal";
+    goal_set: "Ziel festgelegt", "Goal set";
+    goal_paused: "Ziel pausiert", "Goal paused";
+    goal_blocked: "Ziel blockiert", "Goal blocked";
+    goal_limited: "Ziel hat ein Nutzungslimit erreicht", "Goal hit a usage limit";
+    goal_spent: "Ziel hat sein Token-Budget erreicht", "Goal reached its token budget";
+    goal_reached: "Ziel erreicht", "Goal complete";
+    goal_tokens: "{} Tokens", "{} tokens";
+    goal_tokens_of: "{} / {} Tokens", "{} / {} tokens";
+    resume_goal: "Fortsetzen", "Resume";
+    clear_goal: "Löschen", "Clear";
     several_go_on: "Führt {} aus", "Running {}";
     and_more: "{} weitere", "{} more";
     queued: "Eingereihte Nachricht", "Queued message";
@@ -2560,6 +2573,7 @@ texts! {
     slash_model: "Antwortmodell für diesen Thread wechseln", "Switch response model for this thread";
     slash_effort: "Festlegen, wie gründlich das Modell nachdenkt", "Choose how hard the model thinks";
     slash_mode: "Festlegen, wann der Agent fragt", "Choose when the agent asks";
+    slash_goal: "Ein Ziel setzen, an dem der Agent arbeitet, bis es erreicht ist. Oder pause, resume, clear", "Set a goal the agent keeps working toward until it is done. Or pause, resume, clear";
     slash_compact: "Unterhaltung zusammenfassen und Kontext freigeben", "Summarize the conversation and reduce context usage";
     usage: "Nutzung", "Usage";
     last_day: "Letzte 24 Std.", "Past 24h";
@@ -4092,6 +4106,7 @@ texts! {
     review_pull_pending: ("Pull Request prüfen, 1 Kommentar wartet", "Pull Request prüfen, {n} Kommentare warten"), ("Review pull request, 1 comment pending", "Review pull request, {n} comments pending");
     tools_count: ("1 Werkzeug", "{n} Werkzeuge"), ("1 tool", "{n} tools");
     taken_back: ("1 Nachricht zurückgenommen", "{n} Nachrichten zurückgenommen"), ("1 message taken back", "{n} messages taken back");
+    goal_checks: ("1 Prüfung", "{n} Prüfungen"), ("1 check", "{n} checks");
     in_background_agents: ("1 Subagent", "{n} Subagents"), ("1 subagent", "{n} subagents");
     subagents_wait: ("Subagent", "{n} Subagenten"), ("Subagent", "{n} subagents");
     side_chats_wait: ("Nebenchat", "{n} Nebenchats"), ("Side chat", "{n} side chats");

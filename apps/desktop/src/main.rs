@@ -51,6 +51,7 @@ mod forwards;
 #[cfg(debug_assertions)]
 mod gallery;
 mod generators;
+mod goal;
 mod guides;
 mod handing;
 mod header;

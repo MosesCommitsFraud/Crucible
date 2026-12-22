@@ -211,6 +211,7 @@ impl Sample {
             unread: matches!(self.state, State::Done),
             branch: self.branch,
             project: Some(&projects[usize::from(self.site)]),
+            goal: false,
             status: match self.state {
                 State::Works | State::Waits => Status::Working(since),
                 State::Asks => Status::Question,

@@ -7,11 +7,12 @@ use crucible_agent::elicit::{self, Elicited};
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, inside};
 use crucible_proto::{
-    Answer, COMPACT, Choice, Context, Extra, ItemId, ItemKind, Limit, Mode, Question, RequestId, RequestKind,
-    Server, Time, ToolClass, Usage,
+    Answer, COMPACT, Choice, Context, Extra, Goal, GoalState, GoalWish, ItemId, ItemKind, Limit, Mode,
+    NO_GOAL, Question, RequestId, RequestKind, Server, Time, ToolClass, TurnId, Usage,
 };
 use serde_json::{Map, Value, json};
 
+use crate::goal;
 use crate::items::{self, text};
 use crate::protocol::{self, FIRST_ID, INITIALIZE, LIMITS, MODELS, SERVERS, SKILLS, THREAD};
 
@@ -31,6 +32,22 @@ enum Wants {
     Elicited(Elicited),
 }
 
+/// What was asked of Codex about the goal, while the user waits for nothing else.
+enum Asked {
+    /// What the goal is, before this is done to it.
+    Goal(GoalWish),
+    /// To drop it.
+    Cleared,
+    /// To change it. The message is what a turn starts with then.
+    Changed(Option<Prompt>),
+    /// To go on with it in the turn that has just begun.
+    Goes,
+    /// To rest it, because the user stopped.
+    Rests,
+    /// What the goal is, before the first message of a session that had one.
+    Before,
+}
+
 pub struct Translator {
     spec: SessionSpec,
     next: u64,
@@ -39,6 +56,8 @@ pub struct Translator {
     early: Vec<Prompt>,
     /// Whether the user waits for the end of a turn.
     open: bool,
+    /// Codex began the running turn by itself.
+    own: Option<TurnId>,
     /// The running turn. Codex names it a moment after it was asked for.
     turn: Option<String>,
     starting: Option<u64>,
@@ -62,11 +81,25 @@ pub struct Translator {
     /// The limits of the subscription, as reported last.
     limits: Vec<Limit>,
     servers: Vec<Server>,
+    goal: Option<Goal>,
+    /// The goal as it was reported last. While it is being set, it goes through states nobody needs to see.
+    told: Option<Goal>,
+    asked: Option<(u64, Asked)>,
+    /// The goal is to go on as soon as a turn runs, so that Codex does not begin one of its own before.
+    starts: bool,
+    /// The turn is over, but Codex begins the next one for the goal right away. For the user it is the same.
+    holds: bool,
 }
 
 impl Translator {
     pub fn new(spec: SessionSpec) -> Self {
         Self {
+            goal: spec.goal.clone(),
+            told: spec.goal.clone(),
+            asked: None,
+            starts: false,
+            holds: false,
+            own: None,
             spec,
             next: FIRST_ID,
             native: None,
@@ -146,9 +179,12 @@ impl Translator {
                     if self.interrupted && self.open {
                         self.early.clear();
                         self.finish(Ended::Stopped, step);
-                    } else if !self.early.is_empty() {
-                        let message = Prompt::join(std::mem::take(&mut self.early));
-                        step.replies.push(self.turn(&message));
+                    } else if self.spec.native.is_some() && self.active() {
+                        // Codex goes on with it by itself, and says so before it answers this.
+                        let ask = self.ask("thread/goal/get", &json!({ "threadId": native }), Asked::Before);
+                        step.replies.push(ask);
+                    } else {
+                        self.begin(step);
                     }
                 }
                 _ => step.fatal = Some(error.unwrap_or("Codex did not open a thread").into()),
@@ -157,7 +193,12 @@ impl Translator {
                 self.starting = None;
                 match error {
                     Some(error) => self.finish(Ended::Failed(error.into()), step),
-                    None => self.started(text(&line["result"]["turn"]["id"]), step),
+                    None => self.started(text(&line["result"]["turn"]["id"]), true, step),
+                }
+            }
+            _ if self.asked.as_ref().is_some_and(|it| it.0 == id) => {
+                if let Some((_, asked)) = self.asked.take() {
+                    self.heard(asked, error, &line["result"], step);
                 }
             }
             _ => {
@@ -171,17 +212,56 @@ impl Translator {
         }
     }
 
-    /// Said twice: in the answer to the request and as a notification.
-    fn started(&mut self, turn: &str, step: &mut Step) {
-        if turn.is_empty() || self.turn.as_deref() == Some(turn) || !self.open {
+    /// The messages that waited for the thread.
+    fn begin(&mut self, step: &mut Step) {
+        if self.early.is_empty() {
             return;
         }
+        let wish = goal::wish(&self.early[0]).filter(|_| self.early.len() == 1);
+        let message = Prompt::join(std::mem::take(&mut self.early));
+        step.replies.push(match wish {
+            Some(wish) => self.look(wish),
+            None => self.turn(&message),
+        });
+    }
+
+    /// Said twice: in the `answer` to the request and as a notification. A message that Codex took into a turn of its
+    /// own is only named in the answer, so the notification is what counts.
+    fn started(&mut self, turn: &str, answer: bool, step: &mut Step) {
+        if turn.is_empty() || self.turn.as_deref() == Some(turn) || (answer && self.turn.is_some()) {
+            return;
+        }
+        if !self.open {
+            if answer {
+                return;
+            }
+            if self.interrupted {
+                step.replies.push(self.stop(turn));
+                return;
+            }
+            let own = TurnId::new();
+            self.open = true;
+            self.own = Some(own);
+            self.usage = Usage::default();
+            step.events.push(ProviderEvent::OwnTurn { turn: own });
+        }
         self.turn = Some(turn.into());
+        self.holds = false;
         step.events.push(ProviderEvent::Working);
         step.events.push(ProviderEvent::Reached { at: turn.into() });
         if self.interrupted {
+            self.starts = false;
             step.replies.push(self.stop(turn));
-        } else if !self.late.is_empty() {
+            return;
+        }
+        if std::mem::take(&mut self.starts) {
+            step.replies.push(self.go());
+            if let Some(goal) = &mut self.goal {
+                goal.state = GoalState::Active;
+            }
+            self.tell(step);
+        }
+        if !self.late.is_empty() {
             let message = Prompt::join(std::mem::take(&mut self.late));
             step.replies.extend(self.steer(message));
         }
@@ -198,7 +278,9 @@ impl Translator {
             return;
         }
         match method {
-            "turn/started" => self.started(text(&params["turn"]["id"]), step),
+            "turn/started" => self.started(text(&params["turn"]["id"]), false, step),
+            "thread/goal/updated" => self.know(goal::read(&params["goal"]), step),
+            "thread/goal/cleared" => self.know(None, step),
             "turn/completed" => self.completed(&params["turn"], step),
             "item/started" => self.item(&params["item"], false, step),
             "item/completed" => self.item(&params["item"], true, step),
@@ -299,6 +381,8 @@ impl Translator {
                 let message = Prompt::join(std::mem::take(&mut self.late));
                 step.replies.push(self.turn(&message));
             }
+            // Codex goes on in a moment.
+            Some(Ended::Finished) if self.active() => self.holds = true,
             Some(how) => self.finish(how, step),
             None => {}
         }
@@ -308,13 +392,200 @@ impl Translator {
         self.open = false;
         self.turn = None;
         self.ended = None;
+        // What a stop does to the goal is still to be heard.
+        self.asked.take_if(|it| !matches!(it.1, Asked::Rests));
+        (self.starts, self.holds) = (false, false);
+        self.tell(step);
         self.late.clear();
         self.items.clear();
         self.changes.clear();
         self.asks.clear();
         self.usage.limits = self.limits.clone();
         let usage = Some(std::mem::take(&mut self.usage));
-        step.events.push(ProviderEvent::TurnEnded { how, usage });
+        step.events.push(match self.own.take() {
+            Some(turn) => ProviderEvent::OwnTurnEnded { turn, how, usage },
+            None => ProviderEvent::TurnEnded { how, usage },
+        });
+    }
+
+    /// Whether Codex works toward a goal, and so goes on after its turn.
+    fn active(&self) -> bool {
+        self.goal.as_ref().is_some_and(|it| it.state == GoalState::Active)
+    }
+
+    fn ask(&mut self, method: &str, params: &Value, asked: Asked) -> String {
+        let id = self.id();
+        self.asked = Some((id, asked));
+        protocol::request(id, method, params)
+    }
+
+    /// Does something to the goal. What it is has to be known first.
+    fn look(&mut self, wish: GoalWish) -> String {
+        self.ask("thread/goal/get", &json!({ "threadId": self.native }), Asked::Goal(wish))
+    }
+
+    fn know(&mut self, goal: Option<Goal>, step: &mut Step) {
+        self.goal = goal;
+        // Between the change and the turn it is not what the user asked for yet.
+        if self.starts || matches!(self.asked, Some((_, Asked::Changed(Some(_)) | Asked::Goes))) {
+            return;
+        }
+        self.tell(step);
+        if self.holds && !self.active() {
+            let how = if self.interrupted { Ended::Stopped } else { Ended::Finished };
+            self.finish(how, step);
+        }
+    }
+
+    fn tell(&mut self, step: &mut Step) {
+        if self.goal != self.told {
+            self.told.clone_from(&self.goal);
+            step.events.push(ProviderEvent::Goal(self.goal.clone()));
+        }
+    }
+
+    /// Ends the turn that a wish began, unless Codex works on something in it.
+    fn answered(&mut self, said: Option<String>, step: &mut Step) {
+        if let Some(text) = said {
+            let id = ItemId::new();
+            step.events.push(ProviderEvent::Item { id, kind: ItemKind::Notice { text } });
+        }
+        if self.open && self.turn.is_none() && !self.holds {
+            let how = if self.interrupted { Ended::Stopped } else { Ended::Finished };
+            self.finish(how, step);
+        }
+    }
+
+    fn heard(&mut self, asked: Asked, error: Option<&str>, result: &Value, step: &mut Step) {
+        if let Some(error) = error {
+            match asked {
+                // It is asked again with the next message.
+                Asked::Before => self.begin(step),
+                Asked::Goes | Asked::Rests => {
+                    log::warn!("Codex: the goal: {error}");
+                    if let Some(goal) = &mut self.goal {
+                        goal.state = GoalState::Paused;
+                    }
+                    self.rest(self.goal.clone(), step);
+                }
+                _ if self.turn.is_some() => self.answered(Some(error.to_owned()), step),
+                _ => self.finish(Ended::Failed(error.to_owned()), step),
+            }
+            return;
+        }
+        match asked {
+            Asked::Before => {
+                self.know(goal::read(&result["goal"]), step);
+                if self.interrupted {
+                    self.early.clear();
+                }
+                if self.interrupted && self.turn.is_none() {
+                    self.finish(Ended::Stopped, step);
+                } else if self.turn.is_none() {
+                    self.begin(step);
+                } else if !self.early.is_empty() {
+                    let message = Prompt::join(std::mem::take(&mut self.early));
+                    step.replies.extend(self.steer(message));
+                }
+            }
+            Asked::Goal(wish) => {
+                self.know(goal::read(&result["goal"]), step);
+                if self.interrupted && self.turn.is_none() {
+                    return self.finish(Ended::Stopped, step);
+                }
+                self.fulfil(wish, step);
+            }
+            Asked::Cleared => {
+                self.know(None, step);
+                let said = (result["cleared"] == false).then(|| NO_GOAL.to_owned());
+                self.answered(said, step);
+            }
+            Asked::Changed(message) => {
+                self.goal = goal::read(&result["goal"]);
+                match message {
+                    _ if self.interrupted && self.turn.is_none() => self.finish(Ended::Stopped, step),
+                    // Codex was faster with a turn of its own.
+                    Some(message) if self.turn.is_some() => {
+                        step.replies.extend(self.steer(message));
+                        step.replies.push(self.go());
+                    }
+                    Some(message) => {
+                        (self.starts, self.holds) = (true, false);
+                        step.replies.push(self.turn(&message));
+                    }
+                    None => {
+                        self.tell(step);
+                        self.answered(None, step);
+                    }
+                }
+            }
+            Asked::Goes | Asked::Rests => self.rest(goal::read(&result["goal"]), step),
+        }
+    }
+
+    /// What became of the goal after it was to go on or to rest. A stop may have waited for nothing else.
+    fn rest(&mut self, goal: Option<Goal>, step: &mut Step) {
+        self.know(goal, step);
+        if self.open && self.interrupted && self.turn.is_none() && self.starting.is_none() {
+            self.finish(Ended::Stopped, step);
+        }
+    }
+
+    fn go(&mut self) -> String {
+        let params = goal::change(self.native.as_deref(), None, "active");
+        self.ask("thread/goal/set", &params, Asked::Goes)
+    }
+
+    /// The goal is known now.
+    fn fulfil(&mut self, wish: GoalWish, step: &mut Step) {
+        let native = self.native.clone();
+        let native = native.as_deref();
+        let runs = self.turn.is_some();
+        match (wish, self.goal.clone()) {
+            (GoalWish::Show, Some(goal)) => self.answered(Some(goal::describe(&goal)), step),
+            (GoalWish::Show | GoalWish::Pause | GoalWish::Resume, None) => {
+                self.answered(Some(NO_GOAL.to_owned()), step);
+            }
+            (GoalWish::Clear, _) => {
+                let clear = json!({ "threadId": native, "origin": "user" });
+                step.replies.push(self.ask("thread/goal/clear", &clear, Asked::Cleared));
+            }
+            (GoalWish::Pause, Some(_)) => {
+                let params = goal::change(native, None, "paused");
+                step.replies.push(self.ask("thread/goal/set", &params, Asked::Changed(None)));
+            }
+            // The turn that runs already is followed by the next one.
+            (GoalWish::Resume, Some(_)) if runs => {
+                let params = goal::change(native, None, "active");
+                step.replies.push(self.ask("thread/goal/set", &params, Asked::Changed(None)));
+            }
+            (GoalWish::Resume, Some(_)) => {
+                (self.starts, self.holds) = (true, false);
+                step.replies.push(self.turn(&Prompt::default()));
+            }
+            (GoalWish::Set(objective), known) => {
+                if let Some(why) = goal::refused(&objective) {
+                    return match runs {
+                        true => self.answered(Some(why), step),
+                        false => self.finish(Ended::Failed(why), step),
+                    };
+                }
+                if known.is_some() {
+                    // Else what the last one took would count for this one.
+                    let clear = json!({ "threadId": native, "origin": "user" });
+                    let id = self.id();
+                    step.replies.push(protocol::request(id, "thread/goal/clear", &clear));
+                }
+                let message: Prompt = goal::starts(&objective).as_str().into();
+                let state = if runs { "active" } else { "paused" };
+                let params = goal::change(native, Some(&objective), state);
+                let then = (!runs).then(|| message.clone());
+                step.replies.push(self.ask("thread/goal/set", &params, Asked::Changed(then)));
+                if runs {
+                    step.replies.extend(self.steer(message));
+                }
+            }
+        }
     }
 
     fn count(&mut self, report: &Value, step: &mut Step) {
@@ -426,6 +697,14 @@ impl Dialect for Translator {
             self.early.push(message);
             return Vec::new();
         }
+        // Codex went on by itself a moment before. The message goes into what it does there.
+        if self.own.take().is_some() && self.turn.is_some() {
+            return self.steer(message);
+        }
+        self.holds = false;
+        if let Some(wish) = goal::wish(&message) {
+            return vec![self.look(wish)];
+        }
         vec![self.turn(&message)]
     }
 
@@ -433,6 +712,14 @@ impl Dialect for Translator {
         if self.native.is_none() {
             self.early.push(message);
             return Vec::new();
+        }
+        if let Some(wish) = goal::wish(&message).filter(|_| self.turn.is_some() || self.holds) {
+            return vec![self.look(wish)];
+        }
+        if self.holds {
+            // It need not wait for what Codex begins next.
+            self.holds = false;
+            return vec![self.turn(&message)];
         }
         let Some(turn) = self.turn.clone() else {
             self.late.push(message);
@@ -486,11 +773,16 @@ impl Dialect for Translator {
         self.interrupted = true;
         self.steers.clear();
         self.late.clear();
-        match self.turn.clone() {
-            Some(turn) => vec![self.stop(&turn)],
-            // As soon as it is known.
-            None => Vec::new(),
+        let mut lines = Vec::new();
+        if self.active() {
+            // Before the turn ends, else Codex begins the next one.
+            let params = goal::change(self.native.as_deref(), None, "paused");
+            lines.push(self.ask("thread/goal/set", &params, Asked::Rests));
         }
+        // Without one, as soon as it is known.
+        let turn = self.turn.clone();
+        lines.extend(turn.map(|it| self.stop(&it)));
+        lines
     }
 
     fn read(&mut self, line: &str) -> Step {

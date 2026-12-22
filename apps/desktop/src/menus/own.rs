@@ -19,12 +19,13 @@ pub enum Own {
     Undo,
     Redo,
     Compact,
+    Goal,
     Clear,
     Worktree,
 }
 
 impl Own {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Model,
         Self::Effort,
         Self::Mode,
@@ -34,6 +35,7 @@ impl Own {
         Self::Undo,
         Self::Redo,
         Self::Compact,
+        Self::Goal,
         Self::Clear,
         Self::Worktree,
     ];
@@ -49,6 +51,7 @@ impl Own {
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::Compact => "compact",
+            Self::Goal => "goal",
             Self::Clear => "clear",
             Self::Worktree => "worktree",
         }
@@ -65,6 +68,7 @@ impl Own {
             Self::Undo => texts.slash_undo,
             Self::Redo => texts.slash_redo,
             Self::Compact => texts.slash_compact,
+            Self::Goal => texts.slash_goal,
             Self::Clear => texts.slash_clear,
             Self::Worktree if app.thread().is_some_and(|it| it.branch.is_some()) => texts.move_to_folder,
             Self::Worktree => texts.move_to_worktree,
@@ -84,6 +88,8 @@ impl App {
             Own::Side | Own::Btw => self.can_ask_aside(),
             Own::Clear => self.can_clear(),
             Own::Fork => self.forks() && !self.chat.asked().is_empty(),
+            // Claude Code lists its own.
+            Own::Goal => self.account().is_some_and(|it| it.provider == "codex"),
             // Without a session there is nothing to shorten.
             Own::Compact => self.thread().is_some_and(|it| it.native.is_some()) && self.untrusted().is_none(),
         }
@@ -113,8 +119,8 @@ impl App {
             (Own::Redo, _) => self.bring_back(),
             (Own::Clear, _) => self.clear_session(),
             (Own::Fork, _) => self.fork(None),
-            // Their question is written behind them.
-            (Own::Side | Own::Btw, _) | (Own::Worktree | Own::Compact, None) => {}
+            // What they need is written behind them.
+            (Own::Side | Own::Btw | Own::Goal, _) | (Own::Worktree | Own::Compact, None) => {}
         }
     }
 }

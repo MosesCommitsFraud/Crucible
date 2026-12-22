@@ -18,6 +18,7 @@ fn spec(mode: Mode) -> SessionSpec {
         off: Vec::new(),
         crucible: None,
         servers: Vec::new(),
+        goal: None,
     }
 }
 

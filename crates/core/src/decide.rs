@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 use crucible_proto::{
     Answer, Attachment, COMPACT, COMPACTS_FIRST, COMPACTS_IDLE, Came, Command, Conversation, Delivery, Event,
-    FRESH, Failure, FailureKind, Gone, HandoverId, Item, ItemId, ItemKind, Merged, Origin, Point, Project,
-    ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Rewound, Thread, ThreadId, ThreadState,
-    Time, TrackedFolder, Trees, Turn, TurnId, TurnState, Usage, Using, Watching, without_quotes,
+    FRESH, Failure, FailureKind, GoalWish, Gone, HandoverId, Item, ItemId, ItemKind, Merged, Origin, Point,
+    Project, ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Rewound, Thread, ThreadId,
+    ThreadState, Time, TrackedFolder, Trees, Turn, TurnId, TurnState, Usage, Using, Watching, without_quotes,
 };
 
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,19 @@ pub struct Context {
     pub now: Time,
     /// The thread's provider takes messages into a running turn.
     pub steer: bool,
+    pub goals: Goals,
+}
+
+/// How a thread's provider takes a message about its goal, see [`GoalWish`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Goals {
+    /// Like any other message.
+    #[default]
+    Unknown,
+    /// Only while it rests, and it cannot pause one.
+    Resting,
+    /// At any time.
+    Always,
 }
 
 #[derive(Clone, Debug)]
@@ -248,7 +261,7 @@ impl State {
                 for id in self.active_threads() {
                     let Some(thread) = self.threads.get(&id) else { continue };
                     let next = without_session(thread);
-                    self.end_turn(&mut decision, context.now, next, TurnState::Interrupted, None, None);
+                    self.end_turn(&mut decision, context, next, TurnState::Interrupted, None, None);
                 }
                 let idle = self.threads.values().filter(|it| self.active_turn(it.id).is_none());
                 let left = idle.filter(|it| !it.background.is_empty());
@@ -583,6 +596,7 @@ impl State {
                     was_away: false,
                     kept: Vec::new(),
                     background: Vec::new(),
+                    goal: None,
                     unread: false,
                     queue: Vec::new(),
                     native: None,
@@ -789,6 +803,11 @@ impl State {
         {
             return Err(Failure::from(Reason::Untrusted));
         }
+        let wish = GoalWish::read(&message.0).filter(|_| message.1.is_empty());
+        let wish = wish.filter(|_| context.goals == Goals::Resting);
+        if matches!(wish, Some(GoalWish::Pause | GoalWish::Resume)) {
+            return Err(Failure::from(Reason::GoalStays));
+        }
         let Some(turn) = self.active_turn(id) else {
             let mut decision = Decision::default();
             let thread = cut(&mut decision, thread.clone());
@@ -798,6 +817,18 @@ impl State {
         };
         // A turn that starts has no agent yet who could be told something.
         let listens = matches!(turn.state, TurnState::Running | TurnState::Waiting);
+        if wish.is_some() {
+            // The work toward a goal ends only with the goal, so waiting for that would be waiting forever.
+            let text = message.0;
+            let mut decision = self.change(id, |it| {
+                let queued = Queued { turn: TurnId::new(), text, attachments: Vec::new(), fresh: false };
+                it.queue.insert(0, queued);
+            })?;
+            let stop = self.command(context, Command::Stop { thread: id })?;
+            decision.events.extend(stop.events);
+            decision.effects.extend(stop.effects);
+            return Ok(decision);
+        }
         if delivery == Delivery::Steer && context.steer && listens && !turn.compacts {
             let item = said(id, turn.id, message.clone());
             let (text, attachments) = message;
@@ -893,6 +924,7 @@ impl State {
             unread: false,
             queue: Vec::new(),
             background: Vec::new(),
+            goal: None,
             native: None,
             from: point,
             rewound: None,
@@ -1100,7 +1132,7 @@ impl State {
             ProviderEvent::TurnEnded { how, usage } => {
                 let Some(turn) = turn else { return decision };
                 let (state, error) = outcome(turn, how);
-                self.end_turn(&mut decision, context.now, thread.clone(), state, error, usage);
+                self.end_turn(&mut decision, context, thread.clone(), state, error, usage);
             }
             ProviderEvent::OwnTurn { turn: own } => {
                 // The user was faster. What the agent does now is shown as a part of their turn.
@@ -1122,7 +1154,7 @@ impl State {
             ProviderEvent::OwnTurnEnded { turn: own, how, usage } => {
                 let Some(turn) = turn.filter(|it| it.id == own) else { return decision };
                 let (state, error) = outcome(turn, how);
-                self.end_turn(&mut decision, context.now, thread.clone(), state, error, usage);
+                self.end_turn(&mut decision, context, thread.clone(), state, error, usage);
             }
             ProviderEvent::Skills(_) | ProviderEvent::Servers(_) | ProviderEvent::Plugins(_) => {}
             ProviderEvent::Background(mut background) => {
@@ -1134,14 +1166,19 @@ impl State {
                     decision.events.push(Event::Thread(Thread { background, ..thread.clone() }));
                 }
             }
+            ProviderEvent::Goal(goal) => {
+                if thread.goal != goal {
+                    decision.events.push(Event::Thread(Thread { goal, ..thread.clone() }));
+                }
+            }
             ProviderEvent::Exited { error } => {
                 let next = without_session(thread);
                 match turn.map(|turn| turn.state) {
                     Some(TurnState::Stopping) => {
-                        self.end_turn(&mut decision, context.now, next, TurnState::Stopped, None, None);
+                        self.end_turn(&mut decision, context, next, TurnState::Stopped, None, None);
                     }
                     Some(_) => {
-                        self.end_turn(&mut decision, context.now, next, TurnState::Interrupted, error, None)
+                        self.end_turn(&mut decision, context, next, TurnState::Interrupted, error, None)
                     }
                     None => decision.events.push(Event::Thread(next)),
                 }
@@ -1154,13 +1191,14 @@ impl State {
     fn end_turn(
         &self,
         decision: &mut Decision,
-        now: Time,
+        context: Context,
         mut thread: Thread,
         state: TurnState,
         error: Option<String>,
         usage: Option<Usage>,
     ) {
         let Some(turn) = self.active_turn(thread.id) else { return };
+        let now = context.now;
         self.close_requests(decision, thread.id);
         let open = self.open_items.values().filter(|item| item.thread == thread.id);
         decision.events.extend(open.map(|item| Event::Item(closed(item.clone(), state, now))));
@@ -1171,7 +1209,11 @@ impl State {
         decision.events.push(Event::Turn(Turn { state, ended: Some(now), error, usage, ..turn.clone() }));
         thread.unread = true;
         thread.updated = now;
-        if state == TurnState::Finished && !thread.queue.is_empty() {
+        // One about the goal is what the turn was stopped for.
+        let asks = state == TurnState::Stopped
+            && context.goals == Goals::Resting
+            && thread.queue.first().is_some_and(|it| GoalWish::read(&it.text).is_some());
+        if (state == TurnState::Finished || asks) && !thread.queue.is_empty() {
             let next = thread.queue.remove(0);
             start_turn(decision, now, thread, next.turn, (next.text, next.attachments), next.fresh);
         } else {
@@ -1203,7 +1245,7 @@ fn cut(decision: &mut Decision, thread: Thread) -> Thread {
     decision.effects.push(Effect::Close { thread: thread.id });
     // Files that went back meanwhile are told of already.
     let ahead = !thread.restored;
-    Thread { native: None, from: to, rewound: None, ahead, ..without_session(&thread) }
+    Thread { native: None, from: to, rewound: None, ahead, goal: None, ..without_session(&thread) }
 }
 
 /// Where the conversation stood before a turn, or at its end. `None` if there was nothing yet.
@@ -1262,7 +1304,7 @@ fn start_turn(
         decision.effects.push(Effect::Close { thread: id });
         // It finds the files as they are, so there is nothing to tell about them.
         let known = Thread { ahead: false, restored: false, moved: false, ..without_session(&thread) };
-        thread = Thread { native: None, from: None, ..known };
+        thread = Thread { native: None, from: None, goal: None, ..known };
     }
     if thread.title.is_empty() {
         // An image alone has only its name.

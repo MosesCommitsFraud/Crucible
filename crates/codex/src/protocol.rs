@@ -282,6 +282,7 @@ mod tests {
             off: vec!["docs".into()],
             crucible: None,
             servers: Vec::new(),
+            goal: None,
         };
         let sent: Value = serde_json::from_str(&thread(&spec)).unwrap();
         assert_eq!(sent["params"]["config"], json!({ "mcp_servers.docs.enabled": false }));

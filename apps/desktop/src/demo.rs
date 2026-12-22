@@ -3326,6 +3326,7 @@ fn thread(project: ProjectId, title: &str) -> Thread {
         was_away: false,
         kept: Vec::new(),
         background: Vec::new(),
+        goal: None,
         unread: false,
         queue: Vec::new(),
         from: None,

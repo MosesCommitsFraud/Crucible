@@ -18,6 +18,8 @@ pub struct Facts<'a> {
     pub status: Status,
     /// Something was written in it and not sent, which its field shows if it is open.
     pub unsent: bool,
+    /// It works until its goal is reached.
+    pub goal: bool,
     /// It was put off and is back, and nobody looked at it since.
     pub woke: bool,
     /// It is the open one, or chosen together with others.
@@ -49,6 +51,7 @@ impl<'a> Facts<'a> {
             project: overview::project(app, thread),
             status: overview::status(app, thread),
             unsent: app.open != Some(id) && app.has_unsent(id),
+            goal: crate::goal::pursued(thread),
             woke: app.open != Some(id) && overview::woke(app, thread),
             lit: app.open == Some(id) || app.list.marks.has(id),
             machine: (app.picture_of(&home), app.name_of(&home)),

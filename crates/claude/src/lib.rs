@@ -2,6 +2,7 @@
 //! directions; it keeps its own login, settings and limits.
 
 mod aside;
+mod goal;
 mod history;
 mod install;
 mod limits;
@@ -25,6 +26,8 @@ use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec,
 use crucible_proto::{Account, Capabilities, Limit, Mode, Model, Skill, SkillSource};
 
 pub use install::find;
+
+use goal::Pursuit;
 use translate::Translator;
 
 const MISSING: &str = "Claude Code is not installed";
@@ -179,7 +182,8 @@ impl Provider for Claude {
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
         let program = self.program.path().context(MISSING)?;
-        let translator = Translator::new(spec.workdir.clone(), &self.account.lock().limits);
+        let goal = Pursuit::new(spec.goal.clone());
+        let translator = Translator::new(spec.workdir.clone(), &self.account.lock().limits, goal);
         let mut command = process::command(&program, spec);
         command.args(self.program.arguments()).envs(self.environment()).env(MARK, &spec.thread);
         start(command, "Claude Code", translator, events, self.account.clone())

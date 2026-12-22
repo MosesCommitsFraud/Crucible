@@ -46,6 +46,8 @@ pub struct SessionSpec {
     pub crucible: Option<Crucible>,
     /// The MCP servers set up in Crucible for this thread's project.
     pub servers: Vec<crucible_proto::McpSetup>,
+    /// What the thread works toward, as it was known last.
+    pub goal: Option<crucible_proto::Goal>,
 }
 
 /// A server set up in Crucible as an agent that reads MCP servers as JSON starts it, with its name.
@@ -113,7 +115,7 @@ impl SessionSpec {
     /// Whether a session opened with `self` can go on under `wanted`. Where it started is not a setting:
     /// the native id only appears once the session runs.
     pub fn serves(&self, wanted: &Self) -> bool {
-        let settings = |spec: &Self| Self { native: None, from: None, ..spec.clone() };
+        let settings = |spec: &Self| Self { native: None, from: None, goal: None, ..spec.clone() };
         settings(self) == settings(wanted)
     }
 }

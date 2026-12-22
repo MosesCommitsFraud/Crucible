@@ -1,6 +1,6 @@
 use crucible_proto::*;
 
-use crate::{Context, Decision, Effect, Ended, Input, ProviderEvent, State};
+use crate::{Context, Decision, Effect, Ended, Goals, Input, ProviderEvent, State};
 
 const DAY: Time = 24 * 60 * 60 * 1000;
 /// What is set unless the user changes it.
@@ -12,12 +12,13 @@ struct World {
     thread: ThreadId,
     now: Time,
     steer: bool,
+    goals: Goals,
 }
 
 impl World {
     fn new() -> Self {
         let thread = ThreadId::new();
-        let mut world = Self { state: State::default(), thread, now: 1, steer: false };
+        let mut world = Self { state: State::default(), thread, now: 1, steer: false, goals: Goals::Unknown };
         world.run(Command::CreateThread {
             id: thread,
             project: None,
@@ -37,7 +38,8 @@ impl World {
 
     fn input(&mut self, input: Input) -> Result<Decision, Failure> {
         self.now += 1;
-        let decision = self.state.decide(Context { now: self.now, steer: self.steer }, input)?;
+        let context = Context { now: self.now, steer: self.steer, goals: self.goals };
+        let decision = self.state.decide(context, input)?;
         for event in &decision.events {
             self.state.apply(event);
         }
@@ -1450,4 +1452,45 @@ fn leave_for_good_is_only_given_where_it_is_offered() {
         matches!(&effects[..], [Effect::Remember { tool, .. }, Effect::Answer { answer: Answer::Allow, .. }]
         if tool == "start_thread")
     );
+}
+
+#[test]
+fn a_goal_is_kept_and_a_message_about_it_stops_who_cannot_hear_it_meanwhile() {
+    let mut world = World::new();
+    let goal = Goal {
+        objective: "all tests pass".into(),
+        state: GoalState::Active,
+        tokens: None,
+        budget: None,
+        seconds: None,
+        checks: Some(1),
+    };
+    world.send("/goal all tests pass");
+    world.report(ProviderEvent::Goal(Some(goal.clone())));
+    assert_eq!(world.record().goal, Some(goal.clone()));
+    assert_eq!(world.report(ProviderEvent::Goal(Some(goal))), Decision::default());
+    world.report(ProviderEvent::Working);
+
+    // Who takes it as any other message gets it later.
+    let queued = world.send("/goal clear");
+    assert!(queued.effects.is_empty());
+    let turn = world.record().queue[0].turn;
+    world.run(Command::Unqueue { thread: world.thread, turn });
+
+    world.goals = Goals::Resting;
+    world.send("and the docs");
+    let stopped = world.send("/goal clear");
+    assert!(matches!(stopped.effects[..], [Effect::Interrupt { .. }]));
+    let ended = world.report(ProviderEvent::TurnEnded { how: Ended::Stopped, usage: None });
+    assert!(matches!(&ended.effects[..], [Effect::Deliver { text, .. }] if text == "/goal clear"));
+    let pause = Command::Send {
+        thread: world.thread,
+        text: "/goal pause".into(),
+        attachments: Vec::new(),
+        delivery: Delivery::Queue,
+    };
+    assert_eq!(world.input(Input::Command(pause)).unwrap_err().reason, Some(Reason::GoalStays));
+    // Another message that waits does not go on after a stop.
+    world.run(Command::Stop { thread: world.thread });
+    assert!(world.report(ProviderEvent::TurnEnded { how: Ended::Stopped, usage: None }).effects.is_empty());
 }

@@ -1030,6 +1030,8 @@ pub struct Thread {
     /// What the agent started and goes on without a turn. It ends with the session.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub background: Vec<Background>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<crate::Goal>,
     /// The provider's own session, to resume it.
     #[serde(default)]
     pub native: Option<String>,

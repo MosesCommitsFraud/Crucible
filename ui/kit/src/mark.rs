@@ -136,8 +136,8 @@ pub fn centered(words: &str, style: TextStyle, color: Color, room: f32) -> El {
     col().center().role("group").label(words.to_owned()).children(lines)
 }
 
-/// What a region shows that has nothing in it: a sign on three cards, what is missing and what may come.
-pub fn empty(look: &Look, glyph: &'static Icon, title: &str, words: &str, more: Option<El>) -> El {
+/// A sign on three cards.
+fn media(look: &Look, glyph: &'static Icon) -> El {
     let t = &look.theme.t;
     let card = |key: &str| {
         row().key(key.to_owned()).size(36.0, 36.0).center().radius(6.0).fill(t.card).border(1.0, t.border)
@@ -147,12 +147,32 @@ pub fn empty(look: &Look, glyph: &'static Icon, title: &str, words: &str, more: 
     };
     let soft = Shadow { y: 1.0, blur: 3.0, color: Color::BLACK.alpha(0.05), ..Shadow::default() };
     let front = card("front").box_shadow(soft).child(icon(glyph, 18.0).color(t.foreground).a11y_hidden());
-    let media = row()
+    row()
         .key("media")
         .size(36.0, 36.0)
         .child(behind("left", -5.0, -10.0))
         .child(behind("right", 5.0, 10.0))
-        .child(front);
+        .child(front)
+}
+
+/// What a whole page shows that has nothing in it, and what can be done about that.
+pub fn empty_page(look: &Look, glyph: &'static Icon, title: &str, words: &str, more: Option<El>) -> El {
+    const WIDE: f32 = 480.0;
+    let t = &look.theme.t;
+    let words = col()
+        .key("words")
+        .max_w(WIDE)
+        .center()
+        .gap(6.0)
+        .child(centered(title, font::HEADING, t.foreground, WIDE).key("title"))
+        .child(centered(words, font::UI, t.muted_foreground, WIDE).key("said"));
+    let empty = col().key("empty").w_full().center().gap(28.0).child(media(look, glyph));
+    empty.child(words).children(more)
+}
+
+/// What a region shows that has nothing in it: a sign on three cards, what is missing and what may come.
+pub fn empty(look: &Look, glyph: &'static Icon, title: &str, words: &str, more: Option<El>) -> El {
+    let t = &look.theme.t;
     let words = (!words.is_empty()).then(|| centered(words, font::UI, t.muted_foreground, EMPTY).key("said"));
     col()
         .key("empty")
@@ -161,7 +181,7 @@ pub fn empty(look: &Look, glyph: &'static Icon, title: &str, words: &str, more: 
         .center()
         .gap(24.0)
         .padding(48.0)
-        .child(media)
+        .child(media(look, glyph))
         .child(
             col()
                 .key("words")

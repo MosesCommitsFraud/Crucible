@@ -25,7 +25,7 @@ fn archived(app: &App) -> &Thread {
 fn the_page_about_the_archive_says_when_nothing_is_there() {
     let texts = texts();
     let window = page(|app| app.state.threads.retain(|_, it| it.state != ThreadState::Archived));
-    assert!(window.shows(texts.no_archived) && window.shows(texts.no_archived_detail));
+    assert!(window.shows(texts.no_archived) && window.shows(texts.archive_a_thread));
 }
 
 #[test]
@@ -90,4 +90,46 @@ fn a_project_shows_only_its_own_and_long_lists_come_in_portions() {
     window.settle();
     assert_eq!(rows(&window), 0);
     assert!(window.shows(texts().no_archived));
+}
+
+#[test]
+fn archived_threads_are_searched() {
+    let mut window = page(|_| {});
+    let (id, title) = {
+        let it = archived(&window.rt.state);
+        (it.id, it.title.clone())
+    };
+    let shown = |window: &Window| {
+        let line = format!("/thread-{id}");
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(&line))
+    };
+    let search = |window: &mut Window, words: &str| {
+        window.rt.update(|_, tx| tx.focus("archive-search", true));
+        window.settle();
+        window.command('a');
+        window.press(Key::Text(words.into()));
+        window.settle();
+    };
+    let word = title.split(' ').find(|it| it.len() > 5).expect("a long word");
+    search(&mut window, word);
+    assert!(shown(&window));
+    // One letter too many is a mistake in writing.
+    search(&mut window, &format!("{word}e"));
+    assert!(shown(&window));
+    search(&mut window, "nothing like this");
+    assert!(!shown(&window) && window.shows(texts().no_archived_found));
+    window.click("/search/clear");
+    window.settle();
+    assert!(shown(&window));
+
+    let project = archived(&window.rt.state).project.unwrap();
+    let name = window.rt.state.state.projects[&project].name.clone();
+    search(&mut window, &name);
+    assert!(shown(&window));
+    window.press(Key::Escape);
+    window.settle();
+    assert!(
+        window.rt.state.page.is_some()
+            && !window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/search/clear"))
+    );
 }

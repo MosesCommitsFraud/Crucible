@@ -29,7 +29,9 @@ pub use dropdown::dropdown;
 pub use explorer::{explorer, left_for_files, tree_item, tree_style};
 pub use file::{change_bars, counts, file_name, file_sign, said_counts, split_path};
 pub use link::{Link, Place, is_web, link_at};
-pub use mark::{EMPTY, alert, alert_button, centered, empty, keycaps, separator, skeleton, spinner};
+pub use mark::{
+    EMPTY, alert, alert_button, centered, empty, empty_page, keycaps, separator, skeleton, spinner,
+};
 pub use segments::Segments;
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};

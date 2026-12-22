@@ -175,6 +175,12 @@ texts! {
     new_thread_on: "Neuer Thread auf {}", "New thread on {}";
     new_thread_in: "Neuer Thread in {}", "New thread in {}";
     no_projects: "Noch keine Projekte", "No projects yet";
+    no_threads_in_these: "Noch keine Threads in diesen Projekten", "No threads in these projects yet";
+    none_active_in: "Keine aktiven Threads in {}", "No active threads in {}";
+    none_active_in_these: "Keine aktiven Threads in diesen Projekten", "No active threads in these projects";
+    drop_folders: "Ordner ablegen, um Projekte hinzuzufügen", "Drop folders to add projects";
+    only_folders: "Nur Ordner können als Projekte hinzugefügt werden", "Only folders can be added as projects";
+    drop_on_thread: "Lege Dateien auf einem Thread ab, um sie anzuhängen.", "Drop files on a thread to attach them.";
     no_threads_in: "Noch keine Threads in {}", "No threads in {} yet";
     no_threads_found: "Keine Threads gefunden", "No threads found";
     settled_threads: "Erledigte Threads", "Settled threads";

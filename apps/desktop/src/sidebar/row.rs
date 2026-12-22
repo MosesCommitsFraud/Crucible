@@ -54,6 +54,7 @@ fn surface(app: &App, thread: &Thread, facts: &Facts, face: El, look: &Look) -> 
         .hover_delays(CARD_AFTER, CARD_FOR)
         .on_hover_change(move |app: &mut App, inside, _| app.point_at_thread(id, inside))
         .on_press(move |app: &mut App, tx: &mut Tx| app.press_thread(id, tx.mods()))
+        .on_drop_files(move |app: &mut App, files, _| app.hand_files(id, files))
         .on_secondary_press(move |app: &mut App, at, _| app.list.menu = Some((id, at)));
     let face = lit(face, facts, open, look);
     face.child(el().key(anchor(id)).absolute(0.0, 0.0).w_full().h_full())

@@ -101,6 +101,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Projektordner, Threads mit zwei Zeilen, Zustände, Karte am Zeiger, Menüs, Anheften, Zurückstellen, Erledigen, Seite der erledigten Threads
 - [x] Threads in ein anderes Projekt verschieben, Projekte aus ihrem Menü anheften, das Letzte mit Strg+Z zurücknehmen
 - [x] Threads ohne Projekt in ein Projekt umwandeln: Ihr Ordner wird zu dem des Projekts.
+- [x] Ordner auf die Seitenleiste ziehen macht sie zu Projekten. Dateien, die auf einer Zeile abgelegt werden, kommen in die nächste Nachricht dieses Threads
 - [x] Karte mit den Infos zum Thread, mit den Schritten von Git
 - [x] Hinweis unten in der Seitenleiste, wenn ein Rechner zu wenig Arbeitsspeicher oder Platz hat oder überlastet ist. Unter Windows meldet er wie im Vorbild nur den Platz. Weggelassen: die größten Agenten darin und an ihren Threads, denn der Daemon misst nicht je Agent. Unter macOS färbt sich nur der Balken für den Arbeitsspeicher.
 - [x] Rechte Seite mit Reitern, auch für jede Datei und jede Seite des Browsers, und Geschlossenes mit Strg+Umschalt+T wieder öffnen. Anders als im Vorbild gehören die Seiten des Browsers zum Projekt und nicht zum Thread: Es gibt einen Browser je Projekt, jeder Thread, der ihn zeigt, hat alle seine Seiten als Reiter, und wer eine schließt, schließt sie für alle (offen: das Bild der Webseite im Reiter)

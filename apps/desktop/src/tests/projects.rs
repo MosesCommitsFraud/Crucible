@@ -189,3 +189,58 @@ fn the_folder_of_a_thread_without_a_project_can_become_one() {
         assert!(window.shows(texts().project_created));
     });
 }
+
+#[test]
+fn folders_dropped_on_the_sidebar_become_projects_and_files_go_to_a_thread() {
+    with_daemon(|profile| {
+        let (first, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut window = Window::in_project(profile, first.path());
+        window.send("say done");
+        window.until(|app| app.open.is_some() && !app.chat.working());
+        let id = window.rt.state.open.unwrap();
+        let notes = first.path().join("notes.md");
+        std::fs::write(&notes, "text").unwrap();
+        window.settle();
+
+        let [x, y, width, high] = window.rect("the sidebar", |it| it.path.ends_with("/sidebar/column"));
+        let over = Some((x + width / 2.0, y + high * 0.7));
+        window.rt.drag_files(vec![other.path().to_owned()], over);
+        window.until(|app| app.dropping_folders);
+        window.settle();
+        assert!(window.shows(texts().drop_folders));
+        window.rt.drop_files(vec![other.path().to_owned(), notes.clone()], over);
+        window.until(|app| app.state.projects.len() == 2);
+        window.settle();
+        assert!(!window.rt.state.dropping_folders && window.shows(texts().only_folders));
+        assert!(window.rt.state.open.is_none());
+
+        let [x, y, ..] = window.rect("the thread", |it| it.path.ends_with(&format!("/{id}")));
+        window.rt.drop_files(vec![notes], Some((x + 20.0, y + 10.0)));
+        window.until(|app| app.open == Some(id) && app.attached().len() == 1);
+        assert_eq!(window.rt.state.problem, None);
+    });
+}
+
+#[test]
+fn a_list_limited_to_projects_says_why_it_is_empty() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor"));
+    let [first, second] = {
+        let mut projects = window.rt.state.state.projects.values();
+        [(); 2].map(|()| projects.next().map(|it| (it.id, it.name.clone())).unwrap())
+    };
+    window.rt.update({
+        let only = vec![first.0];
+        move |app, _| {
+            app.state.threads.clear();
+            app.open = None;
+            // In folders every project has a line of its own.
+            app.list.grouping = crate::overview::Grouping::Flat;
+            app.limit_to(only);
+        }
+    });
+    window.settle();
+    assert!(window.shows(&texts().no_threads_in.replacen("{}", &first.1, 1)));
+    window.rt.update(move |app, _| app.limit_to(vec![first.0, second.0]));
+    window.settle();
+    assert!(window.shows(texts().no_threads_in_these));
+}

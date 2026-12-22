@@ -135,13 +135,22 @@ fn no_projects(look: &Look) -> El {
 
 /// No thread is active, in all projects or in those the list is limited to.
 fn nobody(app: &App, look: &Look) -> El {
-    if app.scoped().is_empty() {
-        return nothing(look, look.texts.no_threads).key("empty");
+    let (scoped, texts) = (app.scoped(), look.texts);
+    if scoped.is_empty() {
+        return nothing(look, texts.no_threads).key("empty");
     }
+    // Settled ones may well be there.
+    let settled = !overview::threads(app, Shelf::Settled).is_empty();
+    let one = scoped.first().filter(|_| scoped.len() == 1).and_then(|it| app.state.projects.get(it));
+    let one = one.map(|it| app.title_of(it));
+    let said = match (one, settled) {
+        (Some(it), true) => texts.none_active_in.replacen("{}", &it, 1),
+        (Some(it), false) => texts.no_threads_in.replacen("{}", &it, 1),
+        (None, true) => texts.none_active_in_these.to_owned(),
+        (None, false) => texts.no_threads_in_these.to_owned(),
+    };
     let all = small(look, None, look.texts.show_all_projects).key("all-projects");
-    nothing(look, look.texts.no_threads)
-        .key("empty")
-        .child(all.on_press(|app: &mut App| app.limit_to(Vec::new())))
+    nothing(look, &said).key("empty").child(all.on_press(|app: &mut App| app.limit_to(Vec::new())))
 }
 
 /// A sentence in the place of the list.

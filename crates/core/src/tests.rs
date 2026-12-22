@@ -832,6 +832,30 @@ fn only_a_resting_thread_on_its_own_branch_is_settled_by_its_pull_request() {
     assert!(settles(&|it| it.state.terms.settle = 0));
 }
 
+#[test]
+fn a_worktree_goes_only_where_nobody_works_and_the_user_wants_it() {
+    const DAY: Time = 24 * 60 * 60 * 1000;
+    let due = |rules: Clearing, prepare: &dyn Fn(&mut World)| {
+        let mut world = World::new();
+        let thread = world.state.threads.get_mut(&world.thread).unwrap();
+        (thread.branch, thread.workdir) = (Some("work".into()), "/trees/one".into());
+        thread.updated = 10 * DAY;
+        world.state.trees.clearing = rules;
+        prepare(&mut world);
+        world.state.resting_worktrees(13 * DAY).iter().map(|it| it.due).collect::<Vec<_>>()
+    };
+    let idle = |days| Clearing { idle: Some(days), ..Clearing::default() };
+    assert_eq!(due(Clearing::default(), &|_| {}), [false]);
+    assert_eq!((due(idle(3), &|_| {}), due(idle(4), &|_| {})), (vec![true], vec![false]));
+    assert!(due(idle(3), &|it| drop(it.send("go on"))).is_empty());
+    let settled = Clearing { settled: Some(0), ..Clearing::default() };
+    assert_eq!(due(settled, &|_| {}), [false]);
+    let settle = |it: &mut World| it.state.threads.get_mut(&it.thread).unwrap().state = ThreadState::Settled;
+    assert_eq!(due(settled, &settle), [true]);
+    // Without a branch of its own, the folder is the user's.
+    assert!(due(idle(1), &|it| it.state.threads.get_mut(&it.thread).unwrap().branch = None).is_empty());
+}
+
 /// The turn of the thread fails, with a limit that is reached until then.
 fn limited(world: &mut World, resets: Time) -> TurnId {
     world.send("work");

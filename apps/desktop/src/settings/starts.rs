@@ -1,7 +1,7 @@
 //! What new projects and new threads start with.
 
 use crucible_kit::{Look, field_after, ground};
-use crucible_proto::{Chosen, Defaults, Mode};
+use crucible_proto::{Chosen, Defaults, Mode, Start};
 use crucible_theme::font;
 use rune::{Color, Cursor, El, FocusGroupAxis, Tx, col, icon, row, text};
 use rune_kit::{Placement, Popover, TextInput};
@@ -91,11 +91,8 @@ pub fn apart(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         own: said(own.as_ref().and_then(|it| it.apart)),
         all: said(defaults.start.apart),
         usual: choices[0].to_owned(),
-        said: |_, it, look| {
-            it.apart
-                .map(|it| if it { look.texts.new_worktree } else { look.texts.current_checkout }.to_owned())
-        },
-        clear: |it| it.apart = None,
+        others: app.others_say(&defaults.projects, |it| said(it.apart)),
+        clear: |app| each(app, |it| it.apart = None),
     };
     let set = own.as_ref().map_or(defaults.start.apart, |it| it.apart).is_some();
     let detail = if own.is_some() { texts.start_apart_here } else { texts.start_apart_detail };
@@ -113,13 +110,23 @@ pub fn apart(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         let own = app.scope().is_some();
         app.change_start(|it| it.apart = (own || at == 1).then_some(at == 1));
     });
-    let signs = signs(app, look, layer, origin, set);
+    let signs = signs(app, look, layer, origin, set, |it| it.apart = None);
     line_with(look, texts.workspace, Some(detail), Some(signs)).key("start-apart").hover_group().child(field)
 }
 
+fn each(app: &mut App, change: fn(&mut Start)) {
+    app.set_defaults(|it| it.projects.values_mut().for_each(change));
+}
+
 /// Where a value comes from, and the way back to the one that would be there without it.
-fn signs(app: &App, look: &Look, layer: &mut Vec<El>, origin: Origin, set: bool) -> El {
-    let clear = origin.clear;
+fn signs(
+    app: &App,
+    look: &Look,
+    layer: &mut Vec<El>,
+    origin: Origin,
+    set: bool,
+    clear: fn(&mut Start),
+) -> El {
     let reset = set.then(|| put_back(look, move |app, _| app.change_start(clear)));
     row().key("signs").gap(6.0).center_y().child(origin.sign(app, look, layer)).children(reset)
 }
@@ -152,10 +159,10 @@ pub fn model(app: &App, wish: Wish, look: &Look, layer: &mut Vec<El>) -> El {
             own: own.and_then(|it| it.model).map(|it| called(app, &it)),
             all: defaults.start.model.as_ref().map(|it| called(app, it)),
             usual: texts.chosen_by_itself.to_owned(),
-            said: |app, it, _| it.model.as_ref().map(|it| called(app, it)),
-            clear: |it| it.model = None,
+            others: app.others_say(&defaults.projects, |it| it.model.as_ref().map(|it| called(app, it))),
+            clear: |app| each(app, |it| it.model = None),
         };
-        Some(signs(app, look, layer, origin, set))
+        Some(signs(app, look, layer, origin, set, |it| it.model = None))
     };
     let said = if wish.writes() { texts.writer_gone } else { texts.start_model_gone };
     // The model is saved, but nobody is there to run it.
@@ -210,12 +217,12 @@ pub fn mode(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         own: own.as_ref().and_then(|it| it.mode).map(said),
         all: defaults.start.mode.map(said),
         usual: said(Mode::default()),
-        said: |_, it, look| it.mode.map(|it| modes::mode(it, look.texts).0.to_owned()),
-        clear: |it| it.mode = None,
+        others: app.others_say(&defaults.projects, |it| it.mode.map(said)),
+        clear: |app| each(app, |it| it.mode = None),
     };
     let set = own.as_ref().map_or(defaults.start.mode, |it| it.mode).is_some();
     let detail = if own.is_some() { texts.start_mode_here } else { texts.start_mode_detail };
-    let signs = signs(app, look, layer, origin, set);
+    let signs = signs(app, look, layer, origin, set, |it| it.mode = None);
     let open = app.popped == Some(MODE);
     let key_of = |mode: Mode| format!("{MODE}-{mode:?}").to_lowercase();
     let sign = |mode| icon(modes::sign(mode), 14.0).color(t.muted_foreground).a11y_hidden();

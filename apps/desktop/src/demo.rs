@@ -1119,6 +1119,12 @@ const OWN: &[Scene] = &[
         app.page = Some(Page::Storage);
         build_folders(app);
     }),
+    ("storage-space", |app| {
+        overview(app);
+        app.page = Some(Page::Storage);
+        app.folds.space = true;
+        build_folders(app);
+    }),
     ("source-control", |app| {
         overview(app);
         let status = Status {
@@ -1486,6 +1492,7 @@ const OWN: &[Scene] = &[
     ("storage-delete", |app| {
         overview(app);
         app.page = Some(Page::Storage);
+        app.folds.space = true;
         build_folders(app);
         app.storage.asking = true;
     }),
@@ -2057,7 +2064,9 @@ fn build_folders(app: &mut App) {
     let (database, attachments) = (182_000_000, 24_000_000);
     let own = OwnData { database, backups: 540_000_000, attachments, folders: 3_000_000, logs: 1_200_000 };
     let (at, free) = (Some((app.clock)()), Some(212_000_000_000));
-    let measured = Measured { at, folders, worktrees, own, free, tidied, states };
+    let cleared = Cleared { at: NOW - 5 * 60 * MINUTE, removed: 1, kept: 1, bytes: 12_300_000_000 };
+    let cleared = Some(Box::new(cleared));
+    let measured = Measured { at, folders, worktrees, own, free, tidied, cleared, states };
     app.hear(News::Storage(Ok(measured)));
 }
 

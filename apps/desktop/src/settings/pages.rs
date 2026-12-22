@@ -4,9 +4,9 @@ use crucible_kit::{Look, Texts};
 use crucible_theme::icons;
 use rune::{El, Icon, TextEdit};
 
-use super::{chat, diffs, general, looks, projects, threads};
+use super::{chat, diffs, general, looks, projects, threads, trees};
 use crate::app::App;
-use crate::{about, agents, machine, shortcuts, storage, usage};
+use crate::{about, agents, machine, shortcuts, usage};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Page {
@@ -137,7 +137,7 @@ impl Page {
             Self::Teams => crate::templates::page(app, look),
             Self::Projects => projects::page(app, look, layer),
             Self::SourceControl => machine::source_control(app, look, layer),
-            Self::Storage => storage::page(app, look, room, layer),
+            Self::Storage => trees::page(app, look, room, layer),
             Self::Environments => machine::environments(app, look, layer),
             Self::About => about::page(app, look),
             Self::Usage => usage::page(app, look, room, layer),

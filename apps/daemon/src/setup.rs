@@ -8,7 +8,8 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail, ensure};
 use crucible_agent::ProviderEvent;
 use crucible_agent::process::Shell;
-use crucible_proto::{FoundSetup, ItemId, ItemKind, Tool, ToolClass, ToolState, WorktreeSetup};
+use crucible_git::Keeping;
+use crucible_proto::{FoundSetup, ItemId, ItemKind, Submodules, Tool, ToolClass, ToolState, WorktreeSetup};
 use tokio::sync::{Notify, mpsc};
 
 use crate::engine::Report;
@@ -158,23 +159,10 @@ pub async fn run(
     stop: &Notify,
 ) -> Result<()> {
     let Some(setup) = read(repository)? else { return Ok(()) };
-    let id = ItemId::new();
-    let step = |state, output: &str| ProviderEvent::Item {
-        id,
-        kind: ItemKind::Tool(Tool {
-            call: id.to_string(),
-            name: "setup".into(),
-            class: ToolClass::Command,
-            title: if setup.setup.is_empty() { FILE.into() } else { setup.setup.clone() },
-            input: serde_json::Value::Null,
-            output: output.into(),
-            diff: None,
-            state,
-            parent: None,
-        }),
-    };
+    let line = if setup.setup.is_empty() { FILE } else { &setup.setup };
+    let step = Step { id: ItemId::new(), name: "setup", line, report };
     if agreed != Some(&setup) {
-        report.say(step(ToolState::Cancelled, "")).await;
+        step.say(ToolState::Cancelled, "").await;
         return Ok(());
     }
     for name in &setup.copy {
@@ -185,32 +173,76 @@ pub async fn run(
     if setup.setup.is_empty() {
         return Ok(());
     }
-    report.say(step(ToolState::Running, "")).await;
-    let (said, mut heard) = mpsc::channel(64);
-    let mut shell = Shell::start(&setup.setup, folder, &[(PROJECT, repository)], said)?;
-    let mut output = String::new();
-    let mut shown = 0;
-    let listen = async {
-        while let Some(mut text) = heard.recv().await {
-            while let Ok(more) = heard.try_recv() {
-                text.push_str(&more);
-            }
-            output.push_str(&text);
-            if shown + text.len() <= LONGEST_OUTPUT {
-                shown += text.len();
-                report.say(ProviderEvent::Append { id, text }).await;
-            }
-            shorten(&mut output, 2 * LONGEST_OUTPUT);
-        }
+    step.run(folder, &[(PROJECT, repository)], stop).await
+}
+
+/// Gets the repositories that belong into this one, as the user wants it. Shows it as a step.
+pub async fn submodules(folder: &Path, which: Submodules, report: &Report, stop: &Notify) -> Result<()> {
+    let line = match which {
+        Submodules::All => "git submodule update --init --recursive",
+        Submodules::Top => "git submodule update --init",
+        Submodules::None => return Ok(()),
     };
-    let status = tokio::select! {
-        (status, ()) = async { tokio::join!(shell.wait(), listen) } => status,
-        () = stop.notified() => bail!(Failed),
-    };
-    shorten(&mut output, LONGEST_OUTPUT);
-    let good = status.is_ok_and(|it| it.success());
-    report.say(step(if good { ToolState::Done } else { ToolState::Failed }, &output)).await;
-    if good { Ok(()) } else { Err(Failed.into()) }
+    if !folder.join(".gitmodules").exists() {
+        return Ok(());
+    }
+    let step = Step { id: ItemId::new(), name: "submodules", line, report };
+    // Nobody could answer.
+    step.run(folder, &[("GIT_TERMINAL_PROMPT", Path::new("0"))], stop).await
+}
+
+/// A command in a new worktree that the user sees as a step of the turn.
+struct Step<'a> {
+    id: ItemId,
+    name: &'a str,
+    line: &'a str,
+    report: &'a Report,
+}
+
+impl Step<'_> {
+    async fn say(&self, state: ToolState, output: &str) {
+        let kind = ItemKind::Tool(Tool {
+            call: self.id.to_string(),
+            name: self.name.into(),
+            class: ToolClass::Command,
+            title: self.line.into(),
+            input: serde_json::Value::Null,
+            output: output.into(),
+            diff: None,
+            state,
+            parent: None,
+        });
+        self.report.say(ProviderEvent::Item { id: self.id, kind }).await;
+    }
+
+    async fn run(&self, folder: &Path, variables: &[(&str, &Path)], stop: &Notify) -> Result<()> {
+        self.say(ToolState::Running, "").await;
+        let (said, mut heard) = mpsc::channel(64);
+        let mut shell = Shell::start(self.line, folder, variables, said)?;
+        let mut output = String::new();
+        let mut shown = 0;
+        let listen = async {
+            while let Some(mut text) = heard.recv().await {
+                while let Ok(more) = heard.try_recv() {
+                    text.push_str(&more);
+                }
+                output.push_str(&text);
+                if shown + text.len() <= LONGEST_OUTPUT {
+                    shown += text.len();
+                    self.report.say(ProviderEvent::Append { id: self.id, text }).await;
+                }
+                shorten(&mut output, 2 * LONGEST_OUTPUT);
+            }
+        };
+        let status = tokio::select! {
+            (status, ()) = async { tokio::join!(shell.wait(), listen) } => status,
+            () = stop.notified() => bail!(Failed),
+        };
+        shorten(&mut output, LONGEST_OUTPUT);
+        let good = status.is_ok_and(|it| it.success());
+        self.say(if good { ToolState::Done } else { ToolState::Failed }, &output).await;
+        if good { Ok(()) } else { Err(Failed.into()) }
+    }
 }
 
 /// Keeps the end.
@@ -256,8 +288,17 @@ fn copy(repository: &Path, folder: &Path, name: &str) -> Result<()> {
 }
 
 /// What would be lost with the worktree, besides files that are still the same in the project.
-pub async fn unsaved(repository: &Path, folder: &Path, setup: Option<&WorktreeSetup>) -> Result<Vec<String>> {
-    let mut unsaved = crucible_git::unsaved(folder).await?;
+/// With `keeping`, only what is lost of that.
+pub async fn unsaved(
+    repository: &Path,
+    folder: &Path,
+    setup: Option<&WorktreeSetup>,
+    keeping: Option<Keeping>,
+) -> Result<Vec<String>> {
+    let mut unsaved = match keeping {
+        Some(it) => crucible_git::unsaved_but(folder, it).await?,
+        None => crucible_git::unsaved(folder).await?,
+    };
     let copies = copies(repository, folder, setup);
     unsaved.retain(|name| !copies.contains(&folder.join(name)));
     Ok(unsaved)

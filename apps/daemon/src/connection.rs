@@ -247,6 +247,11 @@ async fn read(
                 later(message.id, &outgoing, async move { engine.storage().await });
                 continue;
             }
+            Call::Clear => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.clear().await });
+                continue;
+            }
             Call::CleanStorage { path } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move { engine.clean_storage(path.into()).await });

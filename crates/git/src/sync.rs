@@ -1,6 +1,7 @@
 //! How the checked-out branch stands to its branch on the server, and bringing the two together.
 
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 
@@ -49,6 +50,45 @@ pub async fn fetch(folder: &Path) -> Result<()> {
         bail!(refusal);
     }
     done(fetched)
+}
+
+/// What the server has now of a branch, or of the one the folder is on: of the one it follows there, or else of the
+/// one with its name. `None` if there is none, or the server cannot be asked and never was.
+pub async fn server_tip(folder: &Path, branch: Option<&str>) -> Result<Option<String>> {
+    /// Somebody waits for it.
+    const PATIENCE: Duration = Duration::from_secs(20);
+    let branch = match branch {
+        Some(it) => it.to_owned(),
+        None => {
+            let head = run(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]).await?;
+            if !head.status.success() {
+                return Ok(None);
+            }
+            text(&head.stdout)
+        }
+    };
+    let format = "--format=%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)%00";
+    let found = run(folder, ["for-each-ref", format, &format!("refs/heads/{branch}")]).await?;
+    let said = text(&found.stdout);
+    done(found)?;
+    let mut said = said.split('\0');
+    let [Some(remote), Some(theirs), Some(ours)] = [said.next(), said.next(), said.next()] else {
+        return Ok(None);
+    };
+    let (remote, theirs, ours) = match remote {
+        // It follows another branch here.
+        "." => return Ok(None),
+        "" => ("origin", format!("refs/heads/{branch}"), format!("refs/remotes/origin/{branch}")),
+        _ => (remote, theirs.to_owned(), ours.to_owned()),
+    };
+    if !run(folder, ["remote", "get-url", remote]).await?.status.success() {
+        return Ok(None);
+    }
+    let what = format!("+{theirs}:{ours}");
+    // Without an answer, what is known from the last time has to do.
+    let _ = tokio::time::timeout(PATIENCE, run(folder, ["fetch", "--quiet", remote, &what])).await;
+    let tip = run(folder, ["rev-parse", "--verify", "--quiet", &format!("{ours}^{{commit}}")]).await?;
+    Ok(tip.status.success().then(|| text(&tip.stdout)))
 }
 
 /// Makes sure that a commit is here. If it is not, the server is asked for it under each of these names, one after

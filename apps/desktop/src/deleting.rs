@@ -39,12 +39,21 @@ impl App {
         let Some(Deleting::Threads(threads)) = self.deleting.take() else { return };
         self.list.marks.clear();
         self.move_on(&threads);
-        let (last, others): (Vec<_>, Vec<_>) =
-            threads.iter().copied().partition(|it| self.is_last_in_worktree(*it, &threads));
+        let (last, others): (Vec<_>, Vec<_>) = threads
+            .iter()
+            .copied()
+            .partition(|it| !self.clears_deleted(*it) && self.is_last_in_worktree(*it, &threads));
         for thread in others {
             self.delete(thread, false);
         }
         self.deleting = (!last.is_empty()).then(|| Deleting::Trees(last.into()));
+    }
+
+    /// Whether the daemon removes the worktree of a thread on its own, so that nobody has to be asked.
+    fn clears_deleted(&self, thread: ThreadId) -> bool {
+        let project = self.state.threads.get(&thread).and_then(|it| it.project);
+        let here = self.home_of(crate::others::Thing::Thread(thread)).is_none();
+        here && self.state.trees.of(project).2.deleted
     }
 
     /// Whether the thread has a worktree in which nobody works but it and those that go with it.

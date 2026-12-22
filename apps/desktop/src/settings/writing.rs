@@ -117,7 +117,7 @@ pub fn branches(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let note = (now.naming == Naming::Kind).then_some(texts.naming_kind_detail);
     let naming = line_noted(look, texts.branch_naming, Some(texts.branch_naming_detail), note, reset)
         .key("naming")
-        .child(naming);
+        .child(held(look, naming));
     let more = match now.naming {
         Naming::Prefix => Some(prefix(app, look)),
         Naming::Kind => None,
@@ -152,7 +152,7 @@ fn prefix(app: &App, look: &Look) -> El {
         .border(1.0, look.theme.t.input);
     line_with(look, texts.branch_prefix, Some(texts.branch_prefix_detail), reset)
         .key("prefix")
-        .child(kept(field, Say::Prefix))
+        .child(held(look, kept(field, Say::Prefix)))
 }
 
 fn reset(app: &App, look: &Look, say: Say) -> Option<El> {

@@ -22,6 +22,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::NoWorktree) => texts.because_no_worktree,
         Some(Reason::Placing) => texts.because_placing,
         Some(Reason::NoFolder) => texts.because_no_folder,
+        Some(Reason::NoWholePath) => texts.because_no_whole_path,
         Some(Reason::Stopping) => texts.because_stopping,
         Some(Reason::Merging) => texts.because_merging,
         Some(Reason::CreditsAgent) => texts.because_credits_agent,

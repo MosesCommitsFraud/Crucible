@@ -2,7 +2,7 @@
 
 use crucible_kit::Look;
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, col, el, icon, row, text};
+use rune::{Cursor, El, Tx, col, el, icon, row, text};
 
 use super::{button, hint, sentence};
 use crate::app::{App, Connection, Notice};
@@ -14,10 +14,14 @@ const SIDE: f32 = 32.0;
 
 pub fn foot(app: &App, look: &Look) -> El {
     let warned = app.storage_warning(look.texts).map(|it| {
-        sentence(&icons::ALERT_TRIANGLE, &it, look)
-            .key("storage-warning")
-            .help(look.texts.storage)
-            .on_press(|app: &mut App| app.show_page(Page::Storage))
+        sentence(&icons::ALERT_TRIANGLE, &it, look).key("storage-warning").help(look.texts.storage).on_press(
+            |app: &mut App, tx: &mut Tx| {
+                app.show_scope(None);
+                app.show_page(Page::Storage);
+                app.folds.space = true;
+                tx.scroll_into_view("space");
+            },
+        )
     });
     col()
         .key("foot")

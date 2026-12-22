@@ -34,7 +34,7 @@ pub use revision::{Kind, Named, file_at, files_at, names, resolve};
 pub use search::{Line, search};
 pub use steps::{Step, go_back, steps};
 pub use summary::{Summary, branch_summary, recent_titles, uncommitted_summary};
-pub use sync::{Tracking, bring, fetch, sync, tracking};
+pub use sync::{Tracking, bring, fetch, server_tip, sync, tracking};
 pub use template::pull_template;
 
 /// The branch a folder is on, if it belongs to a repository.
@@ -229,19 +229,98 @@ async fn make_worktree(
 /// What would be lost with this worktree: files that are not committed, also ignored ones such as `.env`, and
 /// commits that no branch has. Empty if nothing would.
 pub async fn unsaved(folder: &Path) -> Result<Vec<String>> {
-    let output = run(folder, ["status", "--porcelain=v1", "-z", "--ignored", "--no-renames"]).await?;
-    if !output.status.success() {
-        done(output)?;
-        return Ok(Vec::new());
+    let files = status(folder).await?.into_iter().map(|it| it.1);
+    Ok(files.chain(on_no_branch(folder).await?).collect())
+}
+
+/// Like [`status`], for the repositories inside this one that belong to it, whose files Git only sums up. Their commits
+/// that no server has go with the worktree too, as it has copies of its own.
+async fn inside(folder: &Path) -> Result<(Vec<(String, String)>, Vec<String>)> {
+    const LOOK: &str = r#"echo ">$displaypath"; git status --porcelain=v1 --ignored --no-renames;
+        git rev-list --branches HEAD --not --remotes --tags"#;
+    let (mut files, mut commits) = (Vec::new(), Vec::new());
+    if !folder.join(".gitmodules").exists() {
+        return Ok((files, commits));
     }
-    let files = String::from_utf8_lossy(&output.stdout);
-    // Each entry is two letters for its state, a space and the path.
-    let mut unsaved: Vec<String> =
-        files.split('\0').filter_map(|it| it.get(3..)).map(str::to_owned).collect();
+    let output = run(folder, ["submodule", "foreach", "--quiet", "--recursive", LOOK]).await?;
+    let said = String::from_utf8_lossy(&output.stdout).into_owned();
+    done(output)?;
+    let mut place = String::new();
+    for line in said.lines() {
+        if let Some(path) = line.strip_prefix('>') {
+            place = path.to_owned();
+        } else if matches!(line.len(), 40 | 64) && line.bytes().all(|it| it.is_ascii_hexdigit()) {
+            commits.push(format!("commit {line} in {place}"));
+        } else if let (Some(state), Some(path)) = (line.get(..2), line.get(3..)) {
+            files.push((state.to_owned(), format!("{place}/{}", path.trim_matches('"'))));
+        }
+    }
+    Ok((files, commits))
+}
+
+/// What no commit has, each with two letters for its state.
+async fn status(folder: &Path) -> Result<Vec<(String, String)>> {
+    let output = run(folder, ["status", "--porcelain=v1", "-z", "--ignored", "--no-renames"]).await?;
+    let files = String::from_utf8_lossy(&output.stdout).into_owned();
+    done(output)?;
+    let entries = files.split('\0').filter_map(|it| Some((it.get(..2)?.to_owned(), it.get(3..)?.to_owned())));
+    Ok(entries.chain(inside(folder).await?.0).collect())
+}
+
+async fn on_no_branch(folder: &Path) -> Result<Vec<String>> {
     let lost = run(folder, ["rev-list", "HEAD", "--not", "--branches", "--remotes", "--tags"]).await?;
-    unsaved.extend(text(&lost.stdout).lines().map(|it| format!("commit {it}")));
+    let commits = text(&lost.stdout).lines().map(|it| format!("commit {it}")).collect();
     done(lost)?;
-    Ok(unsaved)
+    let commits: Vec<String> = commits;
+    Ok(commits.into_iter().chain(inside(folder).await?.1).collect())
+}
+
+/// Which files keep a worktree from being removed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keeping {
+    /// All that no commit has, except packages that can be fetched again.
+    Any,
+    /// Not those that Git ignores.
+    Changes,
+    /// Only those that Git knows.
+    Tracked,
+}
+
+/// Like [`unsaved`], but files that do not matter to the user are left out.
+pub async fn unsaved_but(folder: &Path, keeping: Keeping) -> Result<Vec<String>> {
+    let matters = |state: &str, path: &str| match keeping {
+        Keeping::Any => !path.split('/').any(|it| it == "node_modules"),
+        Keeping::Changes => state != "!!",
+        Keeping::Tracked => !matches!(state, "!!" | "??"),
+    };
+    let mut unsaved = status(folder).await?;
+    unsaved.retain(|(state, path)| matters(state, path));
+    Ok(unsaved.into_iter().map(|it| it.1).chain(on_no_branch(folder).await?).collect())
+}
+
+/// Whether nothing was committed in a worktree that is not where work on it began anyway: at the branch `base`, at
+/// what `repository` is on, or at the main branch of the server.
+pub async fn adds_nothing(repository: &Path, folder: &Path, base: Option<&str>) -> Result<bool> {
+    let mut known: Vec<String> = Vec::new();
+    if let Some(base) = base {
+        known.extend(tip(repository, base).await?);
+    }
+    for name in ["HEAD", "refs/remotes/origin/HEAD"] {
+        let found =
+            run(repository, ["rev-parse", "--verify", "--quiet", &format!("{name}^{{commit}}")]).await?;
+        known.extend(found.status.success().then(|| text(&found.stdout)));
+    }
+    let arguments = ["rev-list", "--max-count=1", "HEAD", "--not"].map(str::to_owned);
+    let beyond = run(folder, arguments.into_iter().chain(known)).await?;
+    let nothing = text(&beyond.stdout).is_empty();
+    done(beyond)?;
+    Ok(nothing)
+}
+
+/// The commit a folder is on.
+pub async fn head(folder: &Path) -> Result<Option<String>> {
+    let found = run(folder, ["rev-parse", "--verify", "--quiet", "HEAD"]).await?;
+    Ok(found.status.success().then(|| text(&found.stdout)))
 }
 
 /// All files of a folder that Git does not ignore, sorted, or `None` if it is in no repository.
@@ -272,7 +351,8 @@ pub async fn remove_worktree(repository: &Path, folder: &Path, discard: bool) ->
         }
     }
     let mut arguments: Vec<&OsStr> = vec!["worktree".as_ref(), "remove".as_ref()];
-    if discard {
+    // Git never removes one with other repositories in it on its own. That nothing is lost was looked at above.
+    if discard || folder.join(".gitmodules").exists() {
         arguments.push("--force".as_ref());
     }
     arguments.push(folder.as_os_str());

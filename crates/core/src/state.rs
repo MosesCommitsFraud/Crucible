@@ -3,8 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_proto::{
-    Command, Defaults, Delivery, Event, Item, ItemId, ItemKind, Overview, Project, ProjectId, Request,
-    RequestId, Terms, Thread, ThreadId, ThreadState, Time, ToolState, Turn, TurnId, TurnState,
+    Clearing, Command, Defaults, Delivery, Event, Item, ItemId, ItemKind, Overview, Project, ProjectId,
+    Request, RequestId, Terms, Thread, ThreadId, ThreadState, Time, ToolState, Trees, Turn, TurnId,
+    TurnState,
 };
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -18,6 +19,20 @@ pub struct State {
     pub open_items: BTreeMap<ItemId, Item>,
     pub terms: Terms,
     pub defaults: Box<Defaults>,
+    pub trees: Box<Trees>,
+}
+
+/// A worktree of threads in which nobody works or waits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resting<'a> {
+    pub folder: &'a str,
+    pub threads: Vec<ThreadId>,
+    /// When somebody last did something there.
+    pub used: Time,
+    /// What the user wants of it.
+    pub rules: Clearing,
+    /// It has rested long enough to go.
+    pub due: bool,
 }
 
 /// Whether so many days are over since then. With zero they never are.
@@ -61,6 +76,52 @@ impl State {
             unused.remove(project.root.as_str());
         }
         unused
+    }
+
+    /// The threads' own worktrees that could go.
+    pub fn resting_worktrees(&self, now: Time) -> Vec<Resting<'_>> {
+        let passed = |days: u32, since: Time| {
+            now.saturating_sub(since) >= Time::from(days).saturating_mul(24 * 60 * 60 * 1000)
+        };
+        let rests = |it: &Thread| {
+            it.queue.is_empty()
+                && it.background.is_empty()
+                && it.gone.is_none()
+                && self.active_turn(it.id).is_none()
+                && self.requests_of(it.id).next().is_none()
+                && !self.resumes(it.id).is_some_and(|it| it.1)
+        };
+        let mut folders: BTreeMap<&str, Vec<&Thread>> = BTreeMap::new();
+        for thread in self.threads.values() {
+            folders.entry(&thread.workdir).or_default().push(thread);
+        }
+        for project in self.projects.values() {
+            folders.remove(project.root.as_str());
+        }
+        let own = folders
+            .into_iter()
+            .filter(|(_, it)| it.iter().any(|it| it.branch.is_some()) && it.iter().all(|it| rests(it)));
+        let resting = own.map(|(folder, threads)| {
+            let rules = self.trees.of(threads.iter().find_map(|it| it.project)).2;
+            let used = threads.iter().map(|it| it.updated.max(it.revived.unwrap_or_default())).max();
+            let used = used.unwrap_or_default();
+            let done = threads.iter().all(|it| it.state != ThreadState::Active);
+            // Settled before this was remembered, its last work has to do.
+            let settled = threads.iter().map(|it| it.settled.unwrap_or(it.updated)).max().filter(|_| done);
+            let due = rules.idle.is_some_and(|it| passed(it, used))
+                || rules.settled.zip(settled).is_some_and(|(days, since)| passed(days, since));
+            Resting { folder, threads: threads.iter().map(|it| it.id).collect(), used, rules, due }
+        });
+        resting.collect()
+    }
+
+    /// Whether the thread's worktree goes with it, as nobody else works there and the user wants that.
+    pub fn takes_worktree(&self, thread: ThreadId) -> bool {
+        self.threads.get(&thread).is_some_and(|it| {
+            it.branch.is_some()
+                && self.trees.of(it.project).2.deleted
+                && !self.threads.values().any(|other| other.id != it.id && other.workdir == it.workdir)
+        })
     }
 
     /// Threads that nobody needed for a long time. Never one that works, waits for the user or a message, or
@@ -164,6 +225,7 @@ impl State {
             open_items: BTreeMap::new(),
             terms: overview.terms,
             defaults: overview.defaults,
+            trees: overview.trees,
         }
     }
 
@@ -175,6 +237,7 @@ impl State {
             requests: self.requests.values().cloned().collect(),
             terms: self.terms,
             defaults: self.defaults.clone(),
+            trees: self.trees.clone(),
         }
     }
 
@@ -197,6 +260,7 @@ impl State {
             }
             Event::Terms(terms) => self.terms = *terms,
             Event::Defaults(defaults) => self.defaults.clone_from(defaults),
+            Event::Trees(trees) => self.trees.clone_from(trees),
             Event::Thread(thread) => {
                 self.threads.insert(thread.id, thread.clone());
             }

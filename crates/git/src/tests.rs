@@ -830,6 +830,81 @@ async fn a_worktree_starts_at_the_chosen_branch() {
 }
 
 #[tokio::test]
+async fn the_server_is_asked_for_the_branch_that_is_followed_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let [root, server, other] = ["project", "server", "other"].map(|it| dir.path().join(it));
+    std::fs::create_dir(&root).unwrap();
+    repository_in(&root).await;
+    let at = |it: &Path| it.to_string_lossy().into_owned();
+    assert_eq!(server_tip(&root, None).await.unwrap(), None);
+    for (from, to, bare) in [(&root, &server, true), (&server, &other, false)] {
+        let kind = if bare { "--bare" } else { "--no-local" };
+        say(dir.path(), &["clone", "--quiet", kind, &at(from), &at(to)]).await;
+    }
+    say(&root, &["remote", "add", "origin", &at(&server)]).await;
+    for (name, value) in [("user.name", "Test"), ("user.email", "test@example.invalid")] {
+        say(&other, &["config", name, value]).await;
+    }
+    let step = async |branch: &str| {
+        say(&other, &["checkout", "--quiet", "-B", branch]).await;
+        say(&other, &["commit", "--quiet", "--allow-empty", "--message", branch]).await;
+        say(&other, &["push", "--quiet", "origin", branch]).await;
+        say(&other, &["rev-parse", "HEAD"]).await
+    };
+    // It follows none, so the one with its name counts.
+    let main = step("main").await;
+    assert_eq!(server_tip(&root, None).await.unwrap(), Some(main.clone()));
+    let next = step("next").await;
+    say(&root, &["fetch", "--quiet"]).await;
+    say(&root, &["branch", "--quiet", "--track", "mine", "origin/next"]).await;
+    assert_eq!(server_tip(&root, Some("mine")).await.unwrap(), Some(next));
+    // Where the server does not answer, what is known has to do.
+    std::fs::rename(&server, dir.path().join("away")).unwrap();
+    assert_eq!(server_tip(&root, Some("main")).await.unwrap(), Some(main));
+    for none in ["gone", "--all"] {
+        assert_eq!(server_tip(&root, Some(none)).await.unwrap(), None);
+    }
+}
+
+#[tokio::test]
+async fn what_is_in_repositories_inside_a_worktree_is_not_lost_either() {
+    let dir = tempfile::tempdir().unwrap();
+    let [root, part, tree] = ["project", "part", "tree"].map(|it| dir.path().join(it));
+    for folder in [&root, &part] {
+        std::fs::create_dir(folder).unwrap();
+        repository_in(folder).await;
+    }
+    std::fs::write(part.join(".gitignore"), ".env\n").unwrap();
+    say(&part, &["add", "."]).await;
+    say(&part, &["commit", "--quiet", "--message", "ignore"]).await;
+    let file = ["-c", "protocol.file.allow=always", "submodule"];
+    let part = part.to_string_lossy().into_owned();
+    say(&root, &[&file[..], &["--quiet", "add", &part, "lib"]].concat()).await;
+    say(&root, &["commit", "--quiet", "--all", "--message", "part"]).await;
+    add_worktree(&root, &tree, "work", None).await.unwrap();
+    assert!(adds_nothing(&root, &tree, None).await.unwrap());
+    say(&tree, &[&file[..], &["--quiet", "update", "--init"]].concat()).await;
+    assert_eq!(unsaved(&tree).await.unwrap(), [""; 0]);
+
+    let lib = tree.join("lib");
+    std::fs::write(lib.join(".env"), "secret").unwrap();
+    assert_eq!(unsaved(&tree).await.unwrap(), ["lib/.env"]);
+    assert_eq!(remove_worktree(&root, &tree, false).await.unwrap(), ["lib/.env"]);
+    assert!(unsaved_but(&tree, Keeping::Changes).await.unwrap().is_empty());
+    for (name, value) in [("user.name", "Test"), ("user.email", "test@example.invalid")] {
+        say(&lib, &["config", name, value]).await;
+    }
+    say(&lib, &["commit", "--quiet", "--allow-empty", "--message", "only here"]).await;
+    say(&tree, &["add", "lib"]).await;
+    say(&tree, &["commit", "--quiet", "--message", "newer"]).await;
+    assert!(!adds_nothing(&root, &tree, None).await.unwrap());
+    let lost = unsaved_but(&tree, Keeping::Tracked).await.unwrap();
+    assert!(lost.len() == 1 && lost[0].starts_with("commit ") && lost[0].ends_with(" in lib"), "{lost:?}");
+    remove_worktree(&root, &tree, true).await.unwrap();
+    assert!(!tree.exists());
+}
+
+#[tokio::test]
 async fn a_branch_is_synced_only_forward() {
     let dir = tempfile::tempdir().unwrap();
     let [root, server, other] = ["project", "server", "other"].map(|it| dir.path().join(it));

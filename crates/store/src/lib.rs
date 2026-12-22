@@ -20,6 +20,11 @@ const MIGRATIONS: &[&str] = &[
     // Turns the user went back from. They are no longer shown, but what they used stays counted.
     "ALTER TABLE turns ADD COLUMN cut INTEGER NOT NULL DEFAULT 0;",
     "CREATE TABLE defaults (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;",
+    // Whether whole worktrees go was one of the terms before.
+    "CREATE TABLE trees (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;
+     INSERT INTO trees SELECT 'all',
+         json_object('clearing', json_object('settled', json_extract(data, '$.clean'), 'keep', 'any'))
+     FROM terms WHERE json_extract(data, '$.worktrees') AND json_extract(data, '$.clean') > 0;",
 ];
 /// How many events a reconnecting client can catch up on.
 const EVENT_WINDOW: u64 = 20_000;
@@ -106,6 +111,7 @@ impl Store {
             requests: self.all("SELECT data FROM requests ORDER BY id")?,
             terms: self.all("SELECT data FROM terms")?.pop().unwrap_or_default(),
             defaults: self.all("SELECT data FROM defaults")?.pop().unwrap_or_default(),
+            trees: self.all("SELECT data FROM trees")?.pop().unwrap_or_default(),
         });
         let active: Vec<ThreadId> =
             state.turns.values().filter(|turn| turn.state.is_active()).map(|turn| turn.thread).collect();
@@ -411,6 +417,7 @@ fn write(tx: &Transaction<'_>, event: &Event) -> Result<()> {
         Event::ProjectRemoved(project) => delete(tx, "projects", &project.to_string()),
         Event::Terms(terms) => upsert(tx, "terms", "all", terms),
         Event::Defaults(defaults) => upsert(tx, "defaults", "all", defaults),
+        Event::Trees(trees) => upsert(tx, "trees", "all", trees),
         Event::Thread(thread) => upsert(tx, "threads", &thread.id.to_string(), thread),
         Event::ThreadRemoved(thread) => forget(tx, &thread.to_string()),
         Event::Turn(turn) => upsert_in_thread(tx, "turns", &turn.id.to_string(), turn.thread, turn),

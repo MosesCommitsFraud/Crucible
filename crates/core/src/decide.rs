@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use crucible_proto::{
     Answer, Attachment, COMPACT, Came, Command, Conversation, Delivery, Event, Failure, FailureKind, Gone,
     HandoverId, Item, ItemId, ItemKind, Origin, Point, Project, ProjectAction, ProjectId, Queued, Reason,
-    Request, RequestKind, Rewound, Thread, ThreadId, ThreadState, Time, Turn, TurnId, TurnState, Usage,
-    Using, Watching,
+    Request, RequestKind, Rewound, Thread, ThreadId, ThreadState, Time, Trees, Turn, TurnId, TurnState,
+    Usage, Using, Watching,
 };
 
 use serde::{Deserialize, Serialize};
@@ -433,6 +433,12 @@ impl State {
             Command::SetTerms { terms } => Ok(Decision::event(Event::Terms(terms))),
             Command::SetDefaults { defaults } => {
                 Ok(Decision::event(Event::Defaults(Box::new(defaults.sound()))))
+            }
+            Command::SetTrees { trees } => {
+                if !Trees::is_place(trees.folder.trim()) {
+                    return Err(Failure::from(Reason::NoWholePath));
+                }
+                Ok(Decision::event(Event::Trees(Box::new(self.trees.followed_by(*trees)))))
             }
             Command::CreateThread {
                 id,

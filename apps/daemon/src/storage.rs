@@ -9,7 +9,8 @@ use anyhow::{Context, Result};
 use crucible_client::Profile;
 use crucible_core::State;
 use crucible_proto::{
-    BuildFolder, Failure, FailureKind, Measured, OwnData, ProjectId, Reason, ThreadId, Tidied, Time, Worktree,
+    BuildFolder, Clearing, Failure, FailureKind, Measured, OwnData, ProjectId, Reason, ThreadId, Tidied,
+    Time, Worktree,
 };
 use tokio::sync::Mutex;
 
@@ -29,22 +30,32 @@ pub struct Owner {
 /// Every place where a build folder may belong to, as of now.
 pub struct Owners {
     folders: BTreeMap<PathBuf, Owner>,
-    /// Where the worktrees are. Some may be left over from threads that are gone.
-    worktrees: PathBuf,
+    /// Where the worktrees are, the daemon's own folder first. Some may be left over from threads that are gone.
+    places: Vec<PathBuf>,
+    roots: BTreeSet<PathBuf>,
     /// Worktrees whose threads have all been done for a while.
     pub unused: BTreeSet<PathBuf>,
-    /// Whether the user wants those to go as a whole.
-    pub leave: bool,
+    /// Those in which nobody works now, with what the user wants of them.
+    pub resting: BTreeMap<PathBuf, Rest>,
     /// Held while a worktree is made or removed.
     pub placing: Arc<Mutex<()>>,
     /// What the next turns of the threads wait for.
     pub keeping: BTreeMap<ThreadId, Arc<Mutex<()>>>,
 }
 
+/// A worktree that could go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rest {
+    pub used: Time,
+    pub rules: Clearing,
+    /// It has rested long enough.
+    pub due: bool,
+}
+
 impl Owners {
     pub fn new(
         state: &State,
-        worktrees: &Path,
+        places: Vec<PathBuf>,
         placing: Arc<Mutex<()>>,
         now: Time,
         mut keeping: impl FnMut(ThreadId) -> Arc<Mutex<()>>,
@@ -66,11 +77,16 @@ impl Owners {
             }
         }
         let unused = state.unused_worktrees(now).into_iter().map(PathBuf::from);
-        let unused = unused.filter(|it| it.starts_with(worktrees)).collect();
+        let within = |it: &Path| it.parent().is_some_and(|it| places.iter().any(|place| place == it));
+        let unused = unused.filter(|it| within(it)).collect();
+        let resting = state.resting_worktrees(now).into_iter().filter(|it| within(Path::new(it.folder)));
+        let resting = resting
+            .map(|it| (PathBuf::from(it.folder), Rest { used: it.used, rules: it.rules, due: it.due }))
+            .collect();
+        let roots = state.projects.values().map(|it| PathBuf::from(&it.root)).collect();
         let keeping =
             folders.values().flat_map(|it| it.threads.clone()).map(|it| (it, keeping(it))).collect();
-        let leave = state.terms.worktrees;
-        Self { folders, worktrees: worktrees.to_owned(), placing, keeping, unused, leave }
+        Self { folders, places, roots, placing, keeping, unused, resting }
     }
 
     pub fn threads(&self, folder: &Path) -> &[ThreadId] {
@@ -84,12 +100,28 @@ impl Owners {
     }
 
     fn with_leftovers(mut self) -> Self {
-        for entry in std::fs::read_dir(&self.worktrees).into_iter().flatten().flatten() {
-            if entry.file_type().is_ok_and(|it| it.is_dir()) {
-                self.folders.entry(entry.path()).or_default();
+        for place in self.places.clone() {
+            for entry in std::fs::read_dir(&place).into_iter().flatten().flatten() {
+                if entry.file_type().is_ok_and(|it| it.is_dir()) && self.may_be_ours(&entry.path()) {
+                    self.folders.entry(entry.path()).or_default();
+                }
             }
         }
         self
+    }
+
+    /// Whether what is in one of the places can be a worktree of Crucible's. A folder that the user chose for them may
+    /// have others in it.
+    fn may_be_ours(&self, folder: &Path) -> bool {
+        folder.parent() == self.places.first().map(PathBuf::as_path)
+            || crucible_git::own_folder(folder)
+                .is_some_and(|it| self.roots.iter().any(|root| it.starts_with(root)))
+    }
+
+    /// Whether it is where worktrees are, and no project.
+    fn is_worktree(&self, folder: &Path) -> bool {
+        folder.parent().is_some_and(|it| self.places.iter().any(|place| place == it))
+            && !self.roots.contains(folder)
     }
 
     /// Searches and measures, which can take minutes. The largest comes first.
@@ -120,7 +152,7 @@ impl Owners {
         });
         let mut folders: Vec<BuildFolder> = measured.collect();
         folders.sort_by_key(|it| std::cmp::Reverse(it.bytes));
-        let trees = owners.folders.iter().filter(|(it, _)| it.starts_with(&owners.worktrees) && it.is_dir());
+        let trees = owners.folders.iter().filter(|(it, _)| owners.is_worktree(it) && it.is_dir());
         let mut worktrees: Vec<Worktree> = trees
             .map(|(folder, about)| {
                 let rest = crucible_disk::size_without(folder, &found);
@@ -133,7 +165,7 @@ impl Owners {
             })
             .collect();
         worktrees.sort_by_key(|it| std::cmp::Reverse(it.bytes));
-        let places = owners.folders.keys().chain([&owners.worktrees]);
+        let places = owners.folders.keys().chain(&owners.places);
         let free = places.filter_map(|it| crucible_disk::free(it)).min();
         Measured { folders, worktrees, free, ..Measured::default() }
     }
@@ -142,7 +174,11 @@ impl Owners {
     pub fn is_left_over(&self, folder: &Path) -> bool {
         let known = self.folders.keys().any(|it| it.starts_with(folder));
         let plain = || std::fs::symlink_metadata(folder).is_ok_and(|it| it.is_dir());
-        folder.parent() == Some(&self.worktrees) && folder.file_name().is_some() && !known && plain()
+        self.is_worktree(folder)
+            && folder.file_name().is_some()
+            && !known
+            && plain()
+            && self.may_be_ours(folder)
     }
 
     /// Deletes one and says how much it took. The caller makes sure that nobody starts to work there.
@@ -328,8 +364,10 @@ mod tests {
             requests: Vec::new(),
             terms: Terms::default(),
             defaults: Default::default(),
+            trees: Default::default(),
         });
-        let owners = |now| Owners::new(&state, &worktrees, Arc::default(), now, |_| Arc::default());
+        let owners =
+            |now| Owners::new(&state, vec![worktrees.clone()], Arc::default(), now, |_| Arc::default());
         assert!(owners(3 * DAY).clean(&own, true).is_err() && own.exists());
         for other in [&theirs, &left] {
             assert!(owners(6 * DAY).clean(other, true).is_err() && other.exists());

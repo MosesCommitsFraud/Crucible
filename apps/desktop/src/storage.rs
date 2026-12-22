@@ -1,16 +1,16 @@
-//! The settings page about build folders: what takes space, and deleting what is not needed.
+//! What takes how much space, and deleting build folders and worktrees by hand. It is a part of a settings page.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_kit::{Look, Texts, button, icon_button, working};
 use crucible_proto::{
-    BuildFolder, Failure, Measured, OwnData, ProjectId, SavedStates, Terms, ThreadId, ThreadState, Tidied,
+    BuildFolder, Cleared, Failure, Measured, OwnData, ProjectId, SavedStates, ThreadId, ThreadState, Tidied,
     Time, Worktree,
 };
 use crucible_theme::{font, icons, size};
-use rune::{El, Tx, col, el, row, spacer, text};
-use rune_kit::{Checkbox, SegmentedControl, Select, SelectOption, SelectState, Switch};
+use rune::{El, col, el, row, spacer, text};
+use rune_kit::{Checkbox, SegmentedControl, Select, SelectOption, SelectState};
 
 use crate::app::App;
 use crate::confirm::Confirm;
@@ -24,9 +24,6 @@ const PACE: Time = 60 * 60 * 1000;
 const GIGABYTE: u64 = 1_000_000_000;
 /// Below or above how many gigabytes the app says something. Zero is never.
 const LIMITS: [u64; 4] = [25, 50, 100, 0];
-/// After how many days something is tidied up. Zero is never.
-const CLEAN: [u32; 4] = [1, 3, 14, 0];
-const FORGET: [u32; 4] = [7, 30, 90, 0];
 
 /// What comes first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,6 +47,10 @@ pub struct Storage {
     pub free: Option<u64>,
     /// What the daemon deleted on its own, or why it did not.
     pub tidied: Vec<Tidied>,
+    /// When it last looked for that, and what came of it.
+    pub cleared: Option<Cleared>,
+    /// It does so right now, because the user wants it.
+    pub clearing: bool,
     /// What there is to go back to.
     pub states: SavedStates,
     /// When the daemon was last asked what it knows.
@@ -148,6 +149,7 @@ impl App {
         self.storage.measured = found.at;
         self.storage.free = found.free;
         self.storage.tidied = found.tidied;
+        self.storage.cleared = found.cleared.map(|it| *it);
         self.storage.states = found.states;
     }
 
@@ -225,9 +227,8 @@ pub fn page(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Vec<El> 
     let note = |said: String| text(said).font(font::UI).color(theme.muted).wrap();
     // What can be set does not depend on what is found.
     let Some(folders) = &storage.folders else {
-        let wait = row().key("wait").pb(24.0).gap(8.0).center_y().child(working(look, theme.muted));
+        let wait = row().key("wait").px(16.0).pb(24.0).gap(8.0).center_y().child(working(look, theme.muted));
         let mut page = vec![wait.child(note(texts.measuring.into()).shrink())];
-        page.extend(settings::branches(app, look, layer));
         page.extend(rules(app, look));
         return page;
     };
@@ -241,6 +242,7 @@ pub fn page(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Vec<El> 
     let head = row()
         .key("head")
         .w_full()
+        .px(16.0)
         .pb(12.0)
         .gap(8.0)
         .center_y()
@@ -255,9 +257,9 @@ pub fn page(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Vec<El> 
         .children(storage.measuring.then(|| working(look, theme.muted)))
         .child(again)
         .child(delete.key("delete"));
-    let mut page = vec![note(texts.builds_detail.into()).key("detail").pb(16.0), head];
+    let mut page = vec![note(texts.builds_detail.into()).key("detail").px(16.0).pb(6.0), head];
     if folders.is_empty() {
-        page.push(note(texts.no_builds.into()).key("none"));
+        page.push(note(texts.no_builds.into()).key("none").px(16.0).pb(32.0));
     } else {
         page.push(sorting(app, look, layer));
     }
@@ -267,12 +269,11 @@ pub fn page(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Vec<El> 
         page.push(settings::group(look, "builds", None, lines));
     }
     page.extend(worktrees(app, look));
-    page.extend(settings::branches(app, look, layer));
     page.extend(rules(app, look));
     page
 }
 
-/// When to warn, what to tidy up, and what Crucible itself takes.
+/// When to warn, and what Crucible itself takes.
 fn rules(app: &App, look: &Look) -> Vec<El> {
     let (theme, texts, storage) = (&look.theme, look.texts, &app.storage);
     let choices = LIMITS.map(|it| if it == 0 { texts.never.into() } else { format!("{it} GB") });
@@ -298,7 +299,6 @@ fn rules(app: &App, look: &Look) -> Vec<El> {
         |app, choice, _| app.settings.most_builds = LIMITS[choice.min(LIMITS.len() - 1)],
     );
     let mut page = vec![settings::group(look, "warnings", Some(texts.warnings), vec![least, most])];
-    page.extend(tidying(app, look));
     let own = storage.own;
     let own = [
         ("database", texts.own_database, own.database),
@@ -352,10 +352,9 @@ fn worktrees(app: &App, look: &Look) -> Vec<El> {
     let heading = col()
         .key("worktrees")
         .w_full()
-        .px(14.0)
-        .pb(8.0)
+        .px(16.0)
         .gap(2.0)
-        .child(text(texts.worktrees).font(font::SMALL_MEDIUM).color(theme.muted))
+        .child(text(texts.worktrees).font(font::SECTION).color(theme.text))
         .child(text(texts.worktrees_detail).font(font::SMALL).color(theme.muted).wrap());
     let lines = trees.iter().map(|it| {
         let (name, state) = about(app, (it.project, &it.path, &it.threads), texts);
@@ -385,29 +384,10 @@ fn worktrees(app: &App, look: &Look) -> Vec<El> {
     vec![heading, settings::group(look, "trees", None, lines.collect())]
 }
 
-/// What the daemon does on its own. It knows the same for every window.
-fn tidying(app: &App, look: &Look) -> Vec<El> {
-    let (theme, texts, terms) = (&look.theme, look.texts, app.state.terms);
-    let days = |key: &str,
-                name: &str,
-                detail: &str,
-                choices: [u32; 4],
-                now: u32,
-                choose: fn(&mut App, usize, &mut Tx)| {
-        let names = choices.map(|it| if it == 0 { texts.never.into() } else { (texts.days)(it as usize) });
-        let names = names.each_ref().map(String::as_str);
-        setting(
-            look,
-            key,
-            name,
-            Some(detail),
-            &names,
-            (choices.iter().position(|it| *it == now), None),
-            choose,
-        )
-    };
+/// What letting go of saved states means, and how much there is of them.
+pub fn states_said(app: &App, texts: &Texts) -> String {
     let states = app.storage.states;
-    let forget = match states.oldest.filter(|_| states.count > 0) {
+    match states.oldest.filter(|_| states.count > 0) {
         Some(oldest) => {
             let age = overview::span(oldest, app.now).unwrap_or_else(|| texts.now.into());
             let kept = if states.kept > 0 {
@@ -419,59 +399,10 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
             if states.bytes > 0 {
                 count = format!("{count} ({} {})", texts.about, bytes(states.bytes, texts));
             }
-            format!("{} {count}, {} {age}.{kept}", texts.forget_detail, texts.oldest_state)
+            format!("{} {count}, {} {age}.{kept}", texts.clears_states_detail, texts.oldest_state)
         }
-        None => texts.forget_detail.to_owned(),
-    };
-    let mut rows = vec![
-        days("forget", texts.forget_after, &forget, FORGET, terms.forget, |app, choice, _| {
-            app.set_terms(Terms { forget: FORGET[choice.min(FORGET.len() - 1)], ..app.state.terms });
-        }),
-        days("clean", texts.clean_after, texts.clean_detail, CLEAN, terms.clean, |app, choice, _| {
-            app.set_terms(Terms { clean: CLEAN[choice.min(CLEAN.len() - 1)], ..app.state.terms });
-        }),
-    ];
-    if terms.clean > 0 {
-        let switch = Switch::new(terms.worktrees)
-            .key("switch")
-            .label(texts.leave_worktrees)
-            .hide_label()
-            .on_toggle(move |app: &mut App| app.set_terms(Terms { worktrees: !terms.worktrees, ..terms }))
-            .build(&theme.kit)
-            .min_h(size::TARGET)
-            .center_y();
-        let line = settings::line(look, texts.leave_worktrees, Some(texts.leave_detail));
-        rows.push(line.key("leave-worktrees").child(switch));
+        None => texts.clears_states_detail.to_owned(),
     }
-    let projects = overview::projects(app).into_iter().filter(|_| terms.clean > 0);
-    rows.extend(projects.map(|project| {
-        let (id, cleans) = (project.id, !project.keep_builds);
-        let switch = Switch::new(cleans)
-            .key("switch")
-            .label(format!("{}: {}", project.name, texts.clean_project))
-            .hide_label()
-            .on_toggle(move |app: &mut App| app.keep_builds(id, cleans))
-            .build(&theme.kit)
-            .min_h(size::TARGET)
-            .center_y();
-        settings::line(look, &project.name, Some(texts.clean_project)).key(id.to_string()).child(switch)
-    }));
-    let mut groups = vec![settings::group(look, "tidying", Some(texts.tidying), rows)];
-    let tidied: Vec<El> = (app.storage.tidied.iter().enumerate().map(|(index, it)| {
-        let what = match &it.kept {
-            Some(kept) => format!("{}: {}", texts.stays, said(kept, texts)),
-            None => format!("{}: {}", texts.deleted, bytes(it.bytes, texts)),
-        };
-        let when = overview::span(it.at, app.now).unwrap_or_else(|| texts.now.into());
-        settings::line(look, &it.path, Some(&what))
-            .key(format!("tidied-{index}"))
-            .child(text(when).key("when").font(font::SMALL).color(theme.muted))
-    }))
-    .collect();
-    if !tidied.is_empty() {
-        groups.push(settings::group(look, "tidied", Some(texts.tidied), tidied));
-    }
-    groups
 }
 
 /// From how wide a page on the lines of folders also have a bar of their size. Below, the names keep that room.

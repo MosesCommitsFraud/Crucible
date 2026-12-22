@@ -24,7 +24,10 @@ pub fn queue(app: &App, look: &Look) -> Vec<El> {
         let sign = icon(&icons::MESSAGE_CIRCLE, size::ICON).color(t.muted_foreground).a11y_hidden();
         row().key("waits").w_full().h(size::STEP).px(6.0).gap(10.0).center_y().child(sign).child(words)
     });
+    let below = waits.is_some() || app.open.is_some_and(|it| app.to_decide(it).next().is_some());
     let list = app.thread().and_then(|it| waiting(app, it, app.first_waiting(), app.steers(), look));
+    // Each line of the conversation brings its own space below.
+    let list = list.map(|it| it.pt(if below { 10.0 } else { 0.0 }).pb(10.0));
     waits
         .into_iter()
         .chain(app.open.into_iter().flat_map(|it| cards(app, look, it)))
@@ -56,7 +59,7 @@ pub fn waiting(app: &App, thread: &Thread, first: Option<TurnId>, steers: bool, 
                 .key("more")
                 .expanded(app.all_waiting)
         });
-        col().key("queue").w_full().pt(16.0).gap(12.0).items_end().children(messages).children(more)
+        col().key("queue").w_full().gap(12.0).items_end().children(messages).children(more)
     })
 }
 

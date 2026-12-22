@@ -332,6 +332,8 @@ async fn read(
             }
             Call::Upkeep => engine.upkeep(None).await,
             Call::SetUpkeep { upkeep } => engine.upkeep(Some(upkeep)).await,
+            Call::Prices => engine.prices(None).await,
+            Call::SetPrices { prices } => engine.prices(Some(prices)).await,
             Call::SignOutAccount { account } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move { engine.sign_out_account(account).await });

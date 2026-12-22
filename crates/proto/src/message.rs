@@ -14,8 +14,8 @@ use crate::model::{
     Content, Conversation, Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Issue,
     IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local,
     Logged, McpFound, McpSetup, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct,
-    Outgoing, Overview, Parcel, Plugin, Program, Pull, PullAct, PullDetail, PullEdit, PullOptions, Release,
-    ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service,
+    Outgoing, Overview, Parcel, Plugin, Prices, Program, Pull, PullAct, PullDetail, PullEdit, PullOptions,
+    Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service,
     ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace,
     Touched, Tracking, Underway, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
 };
@@ -76,6 +76,12 @@ pub enum Call {
     /// Changes that. Answered with [`Reply::Upkeep`].
     SetUpkeep {
         upkeep: Upkeep,
+    },
+    /// What the user says models cost. Answered with [`Reply::Prices`].
+    Prices,
+    /// Changes that, for what was used before as well. Answered with [`Reply::Prices`].
+    SetPrices {
+        prices: Prices,
     },
     /// Ends what works with the account and has its program forget the login. Answers like
     /// [`Call::CheckAccounts`].
@@ -1309,6 +1315,7 @@ pub enum Reply {
     Installs {
         installs: Vec<Install>,
     },
+    Prices(Prices),
     Upkeep {
         upkeep: Upkeep,
         /// When the programs were looked at the last time.
@@ -1400,6 +1407,7 @@ reasons! {
     AccountOff Conflict "this account is switched off in the settings",
     BadArguments Invalid "a quotation mark in the launch arguments is not closed",
     BadWindow Invalid "a conversation is summed up after 100000 to 1000000 tokens",
+    BadPrices Invalid "a price is below nothing, or models count as each other",
     BadVariable Invalid "a variable needs a name of its own without spaces or =",
     AccountUsed Conflict "archive the account's threads first",
     KnownProject Conflict "this folder is already a project",
@@ -1573,6 +1581,8 @@ mod tests {
                 },
             },
             Call::Upkeep,
+            Call::Prices,
+            Call::SetPrices { prices: Prices::default() },
             Call::SetUpkeep { upkeep: Upkeep { every: 0, updates: false, installs: true } },
             Call::SwitchServer { account: "codex-1".into(), name: "docs".into(), on: false },
             Call::SwitchSkill { account: "claude-1".into(), name: "deploy".into(), on: false },

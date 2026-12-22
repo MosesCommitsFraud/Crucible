@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crucible_kit::{Look, Texts};
-use crucible_proto::{Account, ProjectId, ThreadId};
+use crucible_proto::{Account, ProjectId, ThreadId, priced_name};
 use crucible_theme::{icons, size};
 use rune::{El, el, icon, row};
 
@@ -58,7 +58,8 @@ pub fn of(app: &App, used: &Used, cause: Cause, texts: &Texts) -> By {
         // A turn from before its model and effort were kept counts towards what its thread has now.
         (Cause::Model | Cause::Time, _) => {
             let now = || thread.and_then(|it| it.model.as_ref());
-            let model = turn.using.as_ref().map_or_else(now, |it| it.model.as_ref());
+            let own = || turn.using.as_ref().map_or_else(now, |it| it.model.as_ref());
+            let model = turn.counts_as.as_ref().or_else(own);
             By::Model(provider, model_name(used.account, model.map(String::as_str), texts))
         }
         (_, None) => By::Gone,
@@ -76,30 +77,11 @@ fn project_at(app: &App, folder: &str) -> Option<ProjectId> {
     around.max_by_key(|it| it.root.len()).map(|it| it.id)
 }
 
-/// The name of a model in the prices of its maker. Claude Code calls the same one `opus`, `claude-opus-5-5[1m]` and
-/// `claude-opus-5-5-20261001`.
+/// The name of a model in the prices of its maker.
 pub fn model_name(account: Option<&Account>, model: Option<&str>, texts: &Texts) -> String {
-    let Some(model) = model else { return texts.usual_model.to_owned() };
-    let base = model.split('[').next().unwrap_or(model);
-    if let Some((name, date)) = base.rsplit_once('-')
-        && base.starts_with("claude-")
-        && date.len() == 8
-        && date.bytes().all(|it| it.is_ascii_digit())
-    {
-        return name.to_owned();
-    }
-    let claude = account.is_some_and(|it| it.provider == "claude");
-    let known = account.and_then(|it| it.models.iter().find(|it| it.id == model || it.id == base));
-    // The list of the agent says which one a short name stands for, such as "Opus 5.5".
-    let version = |name: &str| {
-        let (family, version) = name.split_once(' ')?;
-        let version = version.split(' ').next()?;
-        let numbers = version.split('.').all(|it| !it.is_empty() && it.bytes().all(|it| it.is_ascii_digit()));
-        numbers.then(|| format!("claude-{}-{}", family.to_lowercase(), version.replace('.', "-")))
-    };
-    match known {
-        Some(it) if claude && !base.starts_with("claude-") => version(&it.name).unwrap_or(base.to_owned()),
-        _ => base.to_owned(),
+    match model {
+        Some(model) => priced_name(account, model).into_owned(),
+        None => texts.usual_model.to_owned(),
     }
 }
 

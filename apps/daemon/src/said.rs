@@ -4,10 +4,11 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use crucible_agent::history::{History, Tokens};
-use crucible_proto::{Failure, Reply, Said, SaidLine, Spent, SpentTurn, ThreadId, Time};
+use crucible_proto::{Account, Failure, Prices, Reply, Said, SaidLine, Spent, SpentTurn, ThreadId, Time};
 use crucible_store::Hit;
 
 use crate::files::{Part, around, blocking, internal};
+use crate::prices::{self, Named};
 
 /// Nobody looks through more messages with the same words, and not through more of the same thread.
 const MOST: (usize, usize) = (100, 3);
@@ -28,11 +29,12 @@ pub async fn search(database: PathBuf, words: &str, among: Option<Vec<ThreadId>>
 
 /// What every turn since then used. The window adds it up, because it knows the threads and their projects.
 ///
-/// `histories` know the prices, by the account they belong to. A turn whose agent named none costs what the API
-/// would charge.
+/// `histories` know what the API charges, by the account they belong to, which a turn costs whose agent named
+/// nothing. `prices` are those of the user.
 pub async fn spent(
     database: PathBuf,
-    histories: HashMap<String, History>,
+    histories: HashMap<String, (Account, History)>,
+    prices: Prices,
     since: Time,
 ) -> Result<Reply, Failure> {
     blocking(move || {
@@ -52,8 +54,11 @@ pub async fn spent(
                 cache_write: usage.cache_write,
                 cache_long: 0,
             };
-            let history = agent.and_then(|it| histories.get(&it.0));
-            let kinds = history.zip(model).and_then(|(it, model)| it.kinds(model, &tokens, usage.cost));
+            let source = agent.and_then(|it| histories.get(&it.0));
+            let model = model.map(|it| Named::of(source.map(|it| &it.0), it));
+            let history = source.map(|it| &it.1);
+            let (cost, kinds) = prices::turn(&prices, history, model.as_ref(), &tokens, usage.cost);
+            let counts_as = model.and_then(|it| it.counts_as(&prices)).map(str::to_owned);
             Some(SpentTurn {
                 thread: turn.thread,
                 at: turn.started,
@@ -61,8 +66,9 @@ pub async fn spent(
                 output: usage.output,
                 cache_read: usage.cache_read,
                 cache_write: usage.cache_write,
-                cost: usage.cost.or(kinds.map(|it| it.input + it.output + it.cache_read + it.cache_write)),
+                cost,
                 kinds,
+                counts_as,
                 using: turn.using,
                 limits: usage.limits,
             })

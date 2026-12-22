@@ -2095,6 +2095,7 @@ fn spent(app: &mut App) {
                     }),
                     limits: Vec::new(),
                     kinds: None,
+                    counts_as: None,
                 });
             }
         }

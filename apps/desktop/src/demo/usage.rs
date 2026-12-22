@@ -12,6 +12,7 @@ pub const SCENES: &[Scene] = &[
     ("harbor-usage-cost", |app| used(app, Topic::Cost)),
     ("harbor-usage-tokens", |app| used(app, Topic::Tokens)),
     ("harbor-usage-limits", limits),
+    ("harbor-usage-prices", prices),
 ];
 
 /// 21 December 2026, at noon.
@@ -92,6 +93,19 @@ fn used(app: &mut App, topic: Topic) {
     app.hear(News::Elsewhere(None, Ok(Elsewhere { records: records.to_vec(), uses })));
     app.show_usage(topic);
     app.page = Some(Page::Usage);
+}
+
+/// The window with the prices of the user, where one line cannot be kept.
+fn prices(app: &mut App) {
+    used(app, Topic::Cost);
+    app.edit_prices(Some("gpt-6.3-astra".into()));
+    let price = |input, output, cache_read| Price { input, output, cache_read, cache_write: None };
+    let own = [("claude-sonnet-5-6", price(2.0, 10.0, Some(0.2))), ("glm-5.2", price(0.6, 2.2, None))];
+    let kept = Prices {
+        own: own.map(|(model, it)| (model.to_owned(), it)).into(),
+        counts_as: [("codex-auto-review".to_owned(), "gpt-6.2-sol".to_owned())].into(),
+    };
+    app.hear(News::Prices(None, Ok(kept)));
 }
 
 fn limits(app: &mut App) {

@@ -56,7 +56,19 @@ pub fn dialog(app: &App, used: &[Used], slots: &Slots, measure: Measure, look: &
         .filter_map(|(at, it)| Some(kinds(&sum, it, look)?.key(format!("kinds-{at}")).w(0.0).grow(1.0)));
     let without = (sum.unpriced_tokens > 0).then(|| {
         let words = texts.tokens_without_price.replacen("{}", &count(sum.unpriced_tokens, texts), 1);
-        text(words).key("without").font(font::SMALL).color(t.muted_foreground).wrap()
+        let words = text(words).key("without").font(font::SMALL).color(t.muted_foreground);
+        let model = model.clone();
+        let price = Button::new(texts.set_price).kind(Kind::Main).build(look, move |app: &mut App| {
+            app.spending.open = None;
+            app.edit_prices(Some(model.clone()));
+        });
+        row()
+            .key("unpriced")
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .child(words.wrap().w(0.0).grow(1.0))
+            .child(price.key("set-price"))
     });
     let close = Button::sign(&icons::X, texts.close)
         .kind(Kind::GhostMuted)

@@ -202,6 +202,7 @@ mod tests {
         let limits = Vec::new();
         SpentTurn {
             using: None,
+            counts_as: None,
             thread,
             at,
             input: tokens,

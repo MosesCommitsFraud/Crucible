@@ -9,9 +9,9 @@ use rune_kit::{Placement, Popover};
 use super::lines::{LABEL, faint, ink};
 use crate::app::App;
 use crate::beyond::Side;
+use crate::pull;
 use crate::pull_page::{Stand, asks, describe, ordered};
 use crate::toasts::Tone;
-use crate::{pull, pulls};
 
 /// More checks than this are scrolled.
 const HIGH: f32 = 256.0;

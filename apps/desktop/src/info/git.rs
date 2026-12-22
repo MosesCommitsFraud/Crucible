@@ -1,22 +1,22 @@
 //! The branch of a thread, its pull request, what Git can do next, and how much was changed.
 
 use crucible_kit::{Look, Texts, duration, working};
-use crucible_proto::{Commit, Pull, PullState, Underway};
+use crucible_proto::{Commit, PullState, Underway};
 use crucible_theme::{font, icons, programs, size};
-use rune::{Cursor, El, Icon, LiveRegion, TextStyle, Tx, col, icon, row, spacer, text};
+use rune::{El, Icon, LiveRegion, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{Menu, MenuState, Placement};
 
 use super::items::Item;
 use super::lines::{
-    LABEL, NOTE, WIDE, bare, closed_more, faint, ink, item, line, more, pressed, select, sign, signed, split,
-    title, waiting,
+    NOTE, WIDE, bare, closed_more, faint, item, line, more, pressed, select, sign, signed, split, title,
+    waiting,
 };
 use crate::app::App;
 use crate::beyond::Side;
 use crate::choice::{Of, choice};
 use crate::commit::{Act, Did, Doing, Onward, Step};
 use crate::tabs::Tab;
-use crate::{commit, pull, workspace};
+use crate::{commit, workspace};
 
 const COUNT: TextStyle = TextStyle::new(13.0, 500.0).mono().lh(20.0);
 

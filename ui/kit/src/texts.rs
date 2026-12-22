@@ -630,6 +630,7 @@ texts! {
     because_building: "Dort läuft gerade ein Build.", "A build is running.";
     because_mounted: "Darin ist ein anderes Laufwerk eingehängt.", "Another drive is mounted in it.";
     because_tracked: "Darin liegen Dateien, die Git verfolgt.", "It contains files that Git tracks.";
+    because_stash_full: "Die Ablage ist voll. Stell einen Prompt wieder her oder lösche einen.", "The stash is full. Restore or delete a prompt to make room.";
     because_other_machine: "Die Datei liegt auf einem anderen Rechner.", "The file is on another computer.";
     because_no_image: "Das ist kein Bild, das Agenten sehen können", "This is not an image that agents can see";
     because_too_large: "Dieses Bild ist zu groß", "This image is too large";
@@ -776,6 +777,14 @@ texts! {
     go_to_message: "Zur Nachricht springen: {}", "Jump to message: {}";
     user_message: "Benutzernachricht", "User message";
     some_file: "Datei", "File";
+    stash: "Ablage", "Stash";
+    open_stash: "Abgelegte Prompts: {}. Ablage öffnen.", "Stashed prompts: {}. Open stash.";
+    close_stash: "Ablage schließen", "Close stash";
+    stashed_prompts: "Abgelegte Prompts", "Stashed prompts";
+    restore_stashed: "Abgelegten Prompt wiederherstellen: {}", "Restore stashed prompt: {}";
+    delete_stashed: "Abgelegten Prompt löschen", "Delete stashed prompt";
+    nothing_stashed: "Noch nichts abgelegt.", "Nothing stashed yet.";
+    how_to_stash: "Drück {} mit einem Prompt im Eingabefeld, um ihn abzulegen.", "Press {} with a prompt in the composer to stash it.";
     previous_turn: "Vorherige Runde", "Previous turn";
     next_turn: "Nächste Runde", "Next turn";
     wrap_lines: "Zeilen umbrechen", "Wrap lines";
@@ -1904,6 +1913,7 @@ texts! {
     key_stop: "Thread: Anhalten", "Thread: Stop";
     key_jump: "Thread: Springen zu", "Thread: Jump:";
     key_effort: "Eingabefeld: Aufwand", "Composer: Effort";
+    key_stash: "Eingabefeld: Ablegen", "Composer: Stash";
     key_model: "Modellauswahl: Ein- und ausblenden", "Model Picker: Toggle";
     key_terminal_close: "Terminal: Schließen", "Terminal: Close";
     key_terminal_new: "Terminal: Neu", "Terminal: New";
@@ -2190,6 +2200,7 @@ texts! {
     more_threads: ("1 weiterer", "{n} weitere anzeigen"), ("1 more", "show {n} more");
     last_days: ("Letzter Tag", "Letzte {n} Tage"), ("Last day", "Last {n} days");
     before_days: ("Älter als 1 Tag", "Älter als {n} Tage"), ("Older than 1 day", "Older than {n} days");
+    only_attached: ("(1 Anhang)", "({n} Anhänge)"), ("(1 attachment)", "({n} attachments)");
     minutes_since: ("vor 1 Min.", "vor {n} Min."), ("1m ago", "{n}m ago");
     hours_since: ("vor 1 Std.", "vor {n} Std."), ("1h ago", "{n}h ago");
     merges_loaded: ("1 Merge geladen", "{n} Merges geladen"), ("1 merge loaded", "{n} merges loaded");

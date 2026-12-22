@@ -5,7 +5,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, El, Icon, col, icon, row, text};
 
 use crate::app::App;
-use crate::{handing, limited, rewind, used_up};
+use crate::{handing, limited, rewind, stash, used_up};
 
 /// How far the card stands in from the sides of the field.
 const INSET: f32 = 22.0;
@@ -24,9 +24,21 @@ pub fn above(app: &App, look: &Look, asks: Option<El>, field: El) -> El {
         asks,
     ];
     let mut notes = notes.into_iter().flatten().peekable();
-    if notes.peek().is_none() {
+    let stash = stash::badge(app, look).map(|it| {
+        col()
+            .key("stash-place")
+            .px(4.0)
+            .pt(5.0)
+            .pb(5.0 + BEHIND)
+            .radius(size::MESSAGE_RADIUS)
+            .fill(look.theme.composer)
+            .border(1.0, t.composer_edge)
+            .child(it)
+    });
+    if notes.peek().is_none() && stash.is_none() {
         return field;
     }
+    let any = notes.peek().is_some();
     let notes = notes.enumerate().map(|(at, it)| {
         let edge = if at == 0 { 0.0 } else { 1.0 };
         col()
@@ -38,13 +50,15 @@ pub fn above(app: &App, look: &Look, asks: Option<El>, field: El) -> El {
     });
     let card = col()
         .key("notes")
-        .w_full()
+        .w(0.0)
+        .grow(1.0)
         .pb(BEHIND)
         .radius(size::MESSAGE_RADIUS)
         .fill(look.theme.composer)
         .border(1.0, t.composer_edge)
         .children(notes);
-    let card = row().key("notes-place").w_full().px(INSET).mb(-BEHIND).child(card);
+    let place = row().key("notes-place").w_full().px(INSET).mb(-BEHIND).gap(4.0).items_end().justify_end();
+    let card = place.children(any.then_some(card)).children(stash);
     col().key("field-place").w_full().child(card).child(field)
 }
 

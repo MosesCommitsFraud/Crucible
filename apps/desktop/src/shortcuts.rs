@@ -144,6 +144,7 @@ shortcuts! {
     Settle "thread.settle" Threads key_settle [("mod+shift+s", NO_SHELL)];
     Stop "thread.stop" Threads key_stop [];
     Effort "composer.effort" Composer key_effort [("mod+shift+e", NO_SHELL)];
+    Stash "composer.stash" Composer key_stash [("mod+s", NO_SHELL)];
     Model "modelPicker.toggle" Composer key_model [("mod+shift+m", NO_SHELL)];
     CloseTerminal "terminal.close" Terminal key_terminal_close [("mod+w", SHELL)];
     NewTerminal "terminal.new" Terminal key_terminal_new [("mod+n", SHELL)];
@@ -159,7 +160,7 @@ shortcuts! {
     SplitTerminal "terminal.splitVertical" Terminal key_terminal_split [("mod+shift+d", SHELL)];
     Terminal "terminal.toggle" Terminal key_terminal [("mod+j", "")];
     Changes "diff.toggle" Preview key_changes [("mod+d", NO_SHELL)];
-    Save "file.save" Preview key_save [("mod+s", "filesOpen && !terminalFocus")];
+    Save "file.save" Preview key_save [("mod+s", "filesOpen && !terminalFocus && !composerFocus")];
     Browser "preview.toggle" Preview key_browser [("mod+shift+j", "")];
     Brightness "appearance.cycle" Appearance key_brightness [("mod+alt+shift+a", NO_SHELL)];
     // Without Shift too, where the plus needs it.
@@ -243,7 +244,7 @@ impl Shortcut {
             Self::NextProject | Self::PreviousProject => !app.state.projects.is_empty(),
             Self::NextMessage | Self::PreviousMessage => app.looks_at_chat(),
             Self::Allow | Self::Deny => app.decides().is_some(),
-            Self::Model | Self::Effort => app.page.is_none() && app.palette.is_none(),
+            Self::Model | Self::Effort | Self::Stash => app.page.is_none() && app.palette.is_none(),
             _ => true,
         }
     }
@@ -309,6 +310,7 @@ impl Shortcut {
             Self::Model if app.picker.is_some() => app.picker = None,
             Self::Model => app.pick(tx),
             Self::Effort => app.pick_effort(tx),
+            Self::Stash => app.stash_draft(tx),
             Self::Find if app.looks_beside() => app.find_beside(tx),
             Self::Find if app.board == Some(Board::Pulls) => app.search_pulls(tx),
             Self::Find => app.chat.find(tx),

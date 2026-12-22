@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::pull;
 
 /// How far the card stands in from the sides of the field.
-const INSET: f32 = 22.0;
+pub const INSET: f32 = 22.0;
 /// How much of the list shows without scrolling.
 const HEIGHT: f32 = 288.0;
 const PAD: f32 = 8.0;
@@ -50,6 +50,11 @@ pub fn card(app: &App, look: &Look, field: &str, width: f32) -> Option<El> {
             .scroll_edge_fade(24.0)
             .children(lines)
     };
+    Some(from_behind(look, field, width, inside))
+}
+
+/// A card of this width that comes out from behind the field, which covers its lower edge.
+pub fn from_behind(look: &Look, field: &str, width: f32, inside: El) -> El {
     let t = &look.theme.t;
     let round = size::MESSAGE_RADIUS;
     let card = col()
@@ -61,7 +66,7 @@ pub fn card(app: &App, look: &Look, field: &str, width: f32) -> Option<El> {
         .backdrop_blur(16.0)
         .border_sides([1.0, 1.0, 0.0, 1.0], t.composer_edge)
         .child(inside);
-    Some(card.anchored_fit(field, Side::Top, Align::Center, 0.0).anchored_flip(false))
+    card.anchored_fit(field, Side::Top, Align::Center, 0.0).anchored_flip(false)
 }
 
 /// Why nothing is offered.

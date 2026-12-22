@@ -10,6 +10,7 @@ use crate::choice::Of;
 use crate::link::{News, PullsAsked, PullsFound};
 use crate::settings::Page;
 use crate::sidebar::Submenu;
+use crate::stash::Stashed;
 use crucible_client::Update;
 
 pub const HOUR: Time = 60 * MINUTE;
@@ -147,6 +148,11 @@ pub const SCENES: &[Scene] = &[
     ("harbor-delete", |app| {
         show(app, "Sync offline edits on reconnect");
         app.ask_to_delete(titled(app, "Fix the flaky checkout test").into_iter().collect());
+    }),
+    ("harbor-stash", stashed),
+    ("harbor-stash-open", |app| {
+        stashed(app);
+        app.toggle_stash();
     }),
     ("harbor-models", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -902,6 +908,14 @@ fn background(app: &mut App, count: usize) {
         ("b3", "npm run dev", ToolClass::Command, 720_000),
     ];
     thread.background = tasks.into_iter().take(count).map(task).collect();
+}
+
+/// Two drafts put aside, one of them with files.
+fn stashed(app: &mut App) {
+    show(app, "Sync offline edits on reconnect");
+    let texts = ["Add a test for two tabs", "Open a pull request and mention that the last write wins."];
+    let kept = texts.map(|text| Stashed { text: text.into(), at: NOW, ..Stashed::default() });
+    app.stash.kept = kept.to_vec();
 }
 
 /// Messages with images, files and names of files and skills.

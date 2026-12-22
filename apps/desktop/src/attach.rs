@@ -159,7 +159,7 @@ impl App {
         }
     }
 
-    fn add(&mut self, draft: Option<ThreadId>, attachment: Attachment) {
+    pub fn add(&mut self, draft: Option<ThreadId>, attachment: Attachment) {
         let files = &mut self.attached.entry(draft).or_default().files;
         if !files.iter().any(|it| it.path == attachment.path) {
             files.push(attachment);

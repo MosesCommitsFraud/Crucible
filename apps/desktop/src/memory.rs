@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::overview::{Grouping, Order};
 use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
+use crate::stash::Stashed;
 use crate::terminals::Rack;
 
 const FILE: &str = "window.json";
@@ -31,6 +32,8 @@ pub struct Kept {
     pub drafts: BTreeMap<ThreadId, String>,
     pub attached: Vec<Attachment>,
     pub attached_to: BTreeMap<ThreadId, Vec<Attachment>>,
+    /// Drafts put aside.
+    pub stash: Vec<Stashed>,
     pub grouping: Grouping,
     pub closed: BTreeSet<ProjectId>,
     pub order: Option<Order>,

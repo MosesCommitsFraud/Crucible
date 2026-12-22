@@ -60,10 +60,13 @@ fn a_reopened_database_holds_the_same_state() {
     let path = dir.path().join("state.db");
     let mut world = World::new(Store::open(&path).unwrap());
     world.step(Input::Command(Command::SetTerms {
-        terms: Terms { settle: 0, clean: 9, worktrees: true, forget: 1, ..Terms::default() },
+        terms: Terms { settle: 0, clean: 9, forget: 1, ..Terms::default() },
     }));
     world.step(Input::Command(Command::SetDefaults {
         defaults: Box::new(Defaults { folder: "~/code".into(), ..Defaults::default() }),
+    }));
+    world.step(Input::Command(Command::SetTrees {
+        trees: Box::new(Trees { remote: false, ..Trees::default() }),
     }));
     world.send("hello");
     let thought = ItemId::new();
@@ -187,6 +190,26 @@ fn an_older_database_is_brought_up_to_date() {
     assert_eq!(Store::open(&path).unwrap().load().unwrap(), State::default());
     assert_eq!(outdated(&path).unwrap(), None);
     assert_eq!(outdated(&dir.path().join("none.db")).unwrap(), None);
+}
+
+#[test]
+fn who_let_whole_worktrees_go_still_does() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, said, settled) in [
+        ("on", r#"{"clean":3,"worktrees":true}"#, Some(3)),
+        ("off", r#"{"clean":3,"worktrees":false}"#, None),
+        ("never", r#"{"clean":0,"worktrees":true}"#, None),
+    ] {
+        let path = dir.path().join(name);
+        let old = Connection::open(&path).unwrap();
+        MIGRATIONS[..4].iter().for_each(|it| old.execute_batch(it).unwrap());
+        old.execute("INSERT INTO terms VALUES ('all', ?1)", [said]).unwrap();
+        old.pragma_update(None, "user_version", 4).unwrap();
+        drop(old);
+        let trees = Store::open(&path).unwrap().load().unwrap().trees;
+        assert_eq!(trees.clearing.settled, settled, "{name}");
+        assert_eq!(trees.clearing.keep == Keep::Any, settled.is_some());
+    }
 }
 
 #[test]

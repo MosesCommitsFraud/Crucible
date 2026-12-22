@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use crucible_browser::{Browser, Event, Frame, fetch};
@@ -24,8 +25,7 @@ pub use agents::{ALL as TOOLS, tools as agent_tools};
 const DRAWN: f64 = 2.0;
 /// A browser that nobody watched or used this long stops. It starts again, with its logins, when it is needed.
 const IDLE: Duration = Duration::from_secs(15 * 60);
-/// Pictures for agents are kept this long.
-const SHOTS_KEPT: Duration = Duration::from_secs(24 * 60 * 60);
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// So often is looked for both.
 const TIDY: Duration = Duration::from_secs(60);
 
@@ -54,6 +54,8 @@ pub struct Browsers {
     used: Arc<Mutex<HashMap<Place, String>>>,
     /// Where pictures for agents go.
     shots: PathBuf,
+    /// For how many days. Zero is forever.
+    shots_kept: Arc<AtomicU32>,
     /// The browsers the user controls now, which agents wait for.
     held: Arc<std::sync::Mutex<std::collections::HashSet<Place>>>,
     /// When each browser was last used, and how many tabs of it a window watches now.
@@ -89,6 +91,7 @@ impl Browsers {
             running: Arc::default(),
             used: Arc::default(),
             shots,
+            shots_kept: Arc::new(AtomicU32::new(1)),
             held: Arc::default(),
             used_at: Arc::default(),
             installing: Arc::default(),
@@ -110,6 +113,11 @@ impl Browsers {
         });
     }
 
+    /// After so many days pictures for agents go. Without a number they stay.
+    pub fn keep_shots(&self, days: Option<u32>) {
+        self.shots_kept.store(days.unwrap_or_default(), Ordering::Relaxed);
+    }
+
     async fn tidy(&self, now: Instant, today: SystemTime) {
         let idle: Vec<_> = self
             .used_at()
@@ -125,10 +133,12 @@ impl Browsers {
                 browser.close().await;
             }
         }
-        let Ok(shots) = std::fs::read_dir(&self.shots) else { return };
+        let days = self.shots_kept.load(Ordering::Relaxed);
+        let kept = DAY * days;
+        let Some(Ok(shots)) = (days > 0).then(|| std::fs::read_dir(&self.shots)) else { return };
         for shot in shots.flatten() {
             let made = shot.metadata().and_then(|it| it.modified());
-            if made.is_ok_and(|made| today.duration_since(made).is_ok_and(|age| age >= SHOTS_KEPT)) {
+            if made.is_ok_and(|made| today.duration_since(made).is_ok_and(|age| age >= kept)) {
                 let _ = std::fs::remove_file(shot.path());
             }
         }
@@ -700,7 +710,7 @@ mod tests {
         browsers.tidy(start + IDLE / 2, SystemTime::now()).await;
         assert_eq!(browsers.used_at().len(), 2);
         assert!(shots.join("tab-1.png").exists());
-        browsers.tidy(start + IDLE, SystemTime::now() + SHOTS_KEPT).await;
+        browsers.tidy(start + IDLE, SystemTime::now() + DAY).await;
         // What a window watches stays, however long.
         assert_eq!(browsers.used_at().keys().copied().collect::<Vec<_>>(), vec![watched]);
         assert!(!shots.join("tab-1.png").exists());

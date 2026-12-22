@@ -20,6 +20,7 @@ mod theme_editor;
 mod theme_search;
 mod themes;
 mod timeline;
+mod trees;
 mod usage;
 mod writing;
 
@@ -3084,7 +3085,7 @@ fn a_full_drive_or_a_large_project_is_pointed_out() {
 
 #[test]
 fn only_what_is_shown_is_deleted() {
-    let mut window = Window::sized((1280.0, 2000.0), |app| *app = scene("storage"));
+    let mut window = Window::sized((1280.0, 2000.0), |app| *app = scene("storage-space"));
     assert_eq!(window.rt.state.storage.picked().count(), 2);
     let top = |window: &Window, path: &str| window.rect(path, |it| it.text.as_deref() == Some(path))[1];
     let (large, small) = ("/data/worktrees/crucible-0/target", "/data/worktrees/website-1f2e3d4c/target");
@@ -3115,6 +3116,7 @@ fn a_build_folder_is_deleted_only_after_asking() {
         std::fs::write(target.join(".rustc_info.json"), "{}").unwrap();
         let mut window = Window::in_project(profile, folder.path());
         window.rt.state.show_page(Page::Storage);
+        window.rt.state.folds.space = true;
         window.until(|app| app.storage.folders.as_ref().is_some_and(|it| it.len() == 1));
         // The user builds in the project's folder too, so it is not suggested.
         assert!(window.rt.state.storage.chosen.is_empty());
@@ -3129,8 +3131,8 @@ fn a_build_folder_is_deleted_only_after_asking() {
 
         // The daemon keeps when it does that on its own.
         let project = *window.rt.state.state.projects.keys().next().unwrap();
-        window.click("/leave-worktrees/switch");
-        window.until(|app| app.state.terms.worktrees);
+        window.click("/clearing/rows/deleted/choice");
+        window.until(|app| app.state.trees.clearing.deleted);
         window.rt.state.keep_builds(project, true);
         window.rt.state.set_terms(Terms { clean: 0, ..Terms::default() });
         window.until(|app| app.state.terms.clean == 0 && app.state.projects[&project].keep_builds);
@@ -3304,6 +3306,7 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         // What is not saved is shown before it is lost.
         std::fs::write(tree.join("draft"), "").unwrap();
         window.rt.state.show_page(Page::Storage);
+        window.rt.state.folds.space = true;
         window.until(|app| app.storage.worktrees.len() == 1);
         window.click("/action/remove");
         window.until(|app| app.unsaved.is_some());
@@ -6200,7 +6203,7 @@ fn everything_to_press_is_big_enough_to_hit() {
     // The one that puts a setting back has as much room around it, and so has the one that says where it comes from. A text field is hit over the whole field, the audit measures only its line. The strip of the hue comes
     // from the kit at a fixed height, and the marks beside a conversation have only what is free there. The parts of a time stand in one field, and only some languages have the last.
     let time = ["snooze-time-hour", "snooze-time-minute", "snooze-time-period"];
-    let signs = ["origin-model", "origin-mode", "origin-apart"];
+    let signs = ["origin-model", "origin-mode", "origin-apart", "origin-remote", "origin-submodules"];
     let spared = [&["comment", "way-0", "way-1", "hue", "reset", "turns"][..], &signs, &time].concat();
     let mut found = Vec::new();
     // The gallery also shows the smallest size there is, which only stands where nothing else is near.

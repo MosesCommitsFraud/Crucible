@@ -82,7 +82,20 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Threads, "behaviour/rows/suggests", texts.next_step),
         (Page::Storage, "warnings/rows/least-free", texts.warn_free),
         (Page::Storage, "warnings/rows/most-builds", texts.warn_builds),
-        (Page::Storage, "tidying", texts.tidying),
+        (Page::Storage, "creation/rows/place", texts.trees_place),
+        (Page::Storage, "creation/rows/remote", texts.trees_remote),
+        (Page::Storage, "creation/rows/more/submodules", texts.trees_submodules),
+        (Page::Storage, "clearing/rows/deleted", texts.clears_deleted),
+        (Page::Storage, "clearing/rows/merged", texts.clears_merged),
+        (Page::Storage, "clearing/rows/idle", texts.clears_idle),
+        (Page::Storage, "clearing/rows/more/settled", texts.clears_settled),
+        (Page::Storage, "clearing/rows/more/unchanged", texts.clears_unchanged),
+        (Page::Storage, "clearing/rows/more/keep", texts.clears_keep),
+        (Page::Storage, "clearing/rows/more/builds", texts.clears_builds),
+        (Page::Storage, "artifacts/rows/shots", texts.clears_shots),
+        (Page::Storage, "artifacts/rows/logs", texts.clears_logs),
+        (Page::Storage, "artifacts/rows/states", texts.clears_states),
+        (Page::Storage, "clear/rows/now", texts.clear_now),
         (Page::Storage, "own", texts.own_data),
         (Page::SourceControl, "programs/rows/git", "Git"),
         (Page::SourceControl, "programs/rows/gh", "GitHub CLI"),
@@ -147,7 +160,7 @@ pub(super) fn found(app: &App, texts: &Texts) -> Vec<Place> {
 impl App {
     pub(super) fn go_to_setting(&mut self, page: Page, line: Option<String>, tx: &mut Tx) {
         self.stop_searching_settings();
-        if page == Page::Projects {
+        if page == Page::Projects || page == Page::Storage {
             self.show_scope(None);
         }
         self.show_page(page);
@@ -163,6 +176,9 @@ impl App {
         self.folds.writing |= line.starts_with("writing/rows/more/");
         self.folds.commits |= line.starts_with("commits/rows/more/");
         self.folds.composer |= line.starts_with("composer/rows/more/");
+        self.folds.creation |= line.starts_with("creation/rows/more/");
+        self.folds.clearing |= line.starts_with("clearing/rows/more/");
+        self.folds.space |= ["warnings/", "own"].iter().any(|it| line.starts_with(it));
         // These are there only while each font is set for itself.
         self.settings.fonts_apart |= ["type/rows/prompt-font", "type/rows/terminal-font"].contains(&line);
     }

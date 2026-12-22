@@ -30,6 +30,7 @@ mod search;
 mod sidebar;
 mod starts;
 mod threads;
+mod trees;
 mod window;
 mod writing;
 

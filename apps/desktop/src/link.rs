@@ -166,6 +166,8 @@ pub enum News {
     Machine(Result<(Status, Vec<Installed>), Failure>),
     /// What was measured last, without asking for it now.
     LastStorage(Measured),
+    /// What came of tidying up right now.
+    Cleared(Result<Measured, Failure>),
     /// A build folder is gone, or why it is not.
     Cleaned(String, Result<(), Failure>),
     /// The files of a thread went back, and how they were before that.
@@ -333,6 +335,7 @@ enum Wish {
     Elsewhere(Time, Option<(String, bool)>),
     Machine,
     LastStorage,
+    ClearStorage,
     CleanStorage(String),
     /// With a program, one of the project's actions or an account that signs in.
     OpenTerminal(TerminalId, TerminalPlace, (u16, u16), [Option<String>; 4]),
@@ -479,7 +482,7 @@ fn about(command: &Command) -> Option<Thing> {
         | C::SetActions { project, .. }
         | C::AgreeToSetup { project, .. } => Thing::Project(*project),
         C::CreateThread { project, .. } => Thing::Project((*project)?),
-        C::SetTerms { .. } | C::SetDefaults { .. } => return None,
+        C::SetTerms { .. } | C::SetDefaults { .. } | C::SetTrees { .. } => return None,
         C::Send { thread, .. }
         | C::GoBack { thread, .. }
         | C::Fork { thread, .. }
@@ -1047,6 +1050,11 @@ impl Link {
 
     pub fn storage(&self) {
         self.wish(Wish::Storage);
+    }
+
+    /// Does what the rules for tidying up say.
+    pub fn clear_storage(&self) {
+        self.wish(Wish::ClearStorage);
     }
 
     pub fn last_storage(&self) {
@@ -1754,6 +1762,16 @@ async fn serve(
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         report(News::Storage(match client.call(Call::Storage).await {
+                            Ok(Reply::Storage(found)) => Ok(found),
+                            Ok(_) => Ok(Measured::default()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::ClearStorage) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Cleared(match client.call(Call::Clear).await {
                             Ok(Reply::Storage(found)) => Ok(found),
                             Ok(_) => Ok(Measured::default()),
                             Err(error) => Err(error.into()),

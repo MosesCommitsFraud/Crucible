@@ -166,9 +166,23 @@ pub struct Origin {
     pub own: Option<String>,
     pub all: Option<String>,
     pub usual: String,
-    /// The value of a project that says something itself.
-    pub said: fn(&App, &Start, &Look) -> Option<String>,
-    pub clear: fn(&mut Start),
+    /// The projects that say something else, while all are shown.
+    pub others: Vec<(ProjectId, String)>,
+    /// Makes them all say nothing.
+    pub clear: fn(&mut App),
+}
+
+impl App {
+    /// What [`Origin`] shows of other projects, from what each of them says.
+    pub fn others_say<'a, T: 'a>(
+        &self,
+        all: impl IntoIterator<Item = (&'a ProjectId, &'a T)>,
+        said: impl Fn(&T) -> Option<String>,
+    ) -> Vec<(ProjectId, String)> {
+        let shown =
+            all.into_iter().filter(|(id, _)| self.scope().is_none() && self.state.projects.contains_key(id));
+        shown.filter_map(|(id, it)| Some((*id, said(it)?))).collect()
+    }
 }
 
 impl Origin {
@@ -176,12 +190,8 @@ impl Origin {
     pub fn sign(self, app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         let (t, texts) = (&look.theme.t, look.texts);
         let (key, clear, scoped) = (self.key, self.clear, app.scope().is_some());
-        let others: Vec<_> = app.state.defaults.projects.iter().filter(|_| !scoped).collect();
-        let others = others.into_iter().filter_map(|(id, start)| {
-            let project = app.state.projects.get(id)?;
-            Some((*id, project.name.clone(), (self.said)(app, start, look)?))
-        });
-        let others: Vec<_> = others.collect();
+        let named = |id: &ProjectId| app.state.projects.get(id).map(|it| it.name.clone()).unwrap_or_default();
+        let others: Vec<_> = self.others.into_iter().map(|(id, said)| (id, named(&id), said)).collect();
         let summary = match (&self.own, &self.all) {
             (Some(_), _) => texts.origin_own,
             (None, _) if scoped => texts.origin_inherited,
@@ -254,7 +264,7 @@ impl Origin {
                 let all = Button::new(reset).kind(Kind::GhostMuted).size(Size::Micro);
                 let all = all.build(look, move |app: &mut App| {
                     app.popped = None;
-                    app.set_defaults(|it| it.projects.values_mut().for_each(clear));
+                    clear(app);
                 });
                 let head = text(texts.overridden_by).font(font::SMALL).color(t.muted_foreground).grow(1.0);
                 let head = row().key("head").w_full().px(8.0).center_y().child(head).child(all.key("all"));

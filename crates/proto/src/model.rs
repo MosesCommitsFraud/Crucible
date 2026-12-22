@@ -12,6 +12,7 @@ use crate::Blob;
 use crate::defaults::Defaults;
 use crate::ids::{HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
 use crate::message::Failure;
+use crate::trees::Trees;
 
 /// Milliseconds since the Unix epoch.
 pub type Time = u64;
@@ -623,8 +624,6 @@ pub struct Terms {
     pub keep_pulls: bool,
     /// Once every thread in a worktree is done, its build folders are no longer needed.
     pub clean: u32,
-    /// And neither is the worktree itself, if nothing unsaved is in it.
-    pub worktrees: bool,
     /// How files once were is forgotten.
     pub forget: u32,
     /// A thread that the limit of a subscription stopped goes on once that starts over. The user can say otherwise
@@ -645,7 +644,6 @@ impl Default for Terms {
             merged: true,
             keep_pulls: false,
             clean: 3,
-            worktrees: false,
             forget: 30,
             resume: false,
             put_off: false,
@@ -1545,6 +1543,10 @@ pub enum Command {
     SetDefaults {
         defaults: Box<Defaults>,
     },
+    /// All of it at once. Where worktrees were before is only for the daemon to say.
+    SetTrees {
+        trees: Box<Trees>,
+    },
     CreateThread {
         id: ThreadId,
         #[serde(default)]
@@ -1688,6 +1690,7 @@ pub enum Event {
     ProjectRemoved(ProjectId),
     Terms(Terms),
     Defaults(Box<Defaults>),
+    Trees(Box<Trees>),
     Thread(Thread),
     ThreadRemoved(ThreadId),
     Turn(Turn),
@@ -1722,6 +1725,8 @@ pub struct Overview {
     pub terms: Terms,
     #[serde(default)]
     pub defaults: Box<Defaults>,
+    #[serde(default)]
+    pub trees: Box<Trees>,
 }
 
 /// One conversation as of event `seq`.
@@ -2010,6 +2015,9 @@ pub struct Measured {
     /// What Crucible did on its own since the daemon started, the latest first.
     #[serde(default)]
     pub tidied: Vec<Tidied>,
+    /// When it last looked for what nobody needs, and what came of it.
+    #[serde(default)]
+    pub cleared: Option<Box<Cleared>>,
     /// The states of the files that were saved for going back.
     #[serde(default)]
     pub states: SavedStates,
@@ -2025,6 +2033,16 @@ pub struct SavedStates {
     pub kept: usize,
     /// About how much would be free without them, where Git can tell.
     #[serde(default)]
+    pub bytes: u64,
+}
+
+/// What came of looking for folders that nobody needs any more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cleared {
+    pub at: Time,
+    pub removed: usize,
+    pub kept: usize,
+    /// How much became free.
     pub bytes: u64,
 }
 

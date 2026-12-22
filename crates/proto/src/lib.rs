@@ -11,6 +11,7 @@ pub mod model;
 pub mod named;
 pub mod pulls;
 pub mod terminal;
+pub mod trees;
 pub mod writing;
 
 pub use blob::Blob;
@@ -23,4 +24,5 @@ pub use model::*;
 pub use named::skills_in;
 pub use pulls::*;
 pub use terminal::TerminalData;
+pub use trees::{Clearing, Keep, OwnClearing, OwnTrees, Submodules, Trees};
 pub use writing::{Naming, Style, Writing, WritingNow};

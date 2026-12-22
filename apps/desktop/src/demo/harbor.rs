@@ -112,6 +112,32 @@ pub const SCENES: &[Scene] = &[
     ("harbor-branches", |app| writing(app, Page::Storage, |_| {})),
     ("harbor-branches-kind", |app| writing(app, Page::Storage, |it| it.naming = Naming::Kind)),
     ("harbor-branches-own", |app| writing(app, Page::Storage, |it| it.naming = Naming::Own)),
+    ("harbor-trees", |app| {
+        writing(app, Page::Storage, |_| {});
+        (app.folds.creation, app.folds.clearing) = (true, true);
+        let news = |name: &str, bytes, kept: Option<Reason>| Tidied {
+            at: NOW - 5 * HOUR,
+            path: format!("/data/worktrees/harbor/{name}"),
+            bytes,
+            kept: kept.map(Failure::from),
+        };
+        app.storage.tidied =
+            vec![news("export-csv", 0, Some(Reason::Unsaved)), news("dark-mode", 812_000_000, None)];
+        app.storage.cleared = Some(Cleared { at: NOW - 5 * HOUR, removed: 1, kept: 1, bytes: 812_000_000 });
+        app.folds.last_run = true;
+        app.state.trees.clearing = Clearing { deleted: true, idle: Some(14), ..Clearing::default() };
+    }),
+    ("harbor-trees-project", |app| {
+        writing(app, Page::Storage, |_| {});
+        let project = app.state.projects.values().find(|it| it.name == "harbor").map(|it| it.id);
+        app.show_scope(project);
+        let rules = Clearing { merged: true, ..Clearing::default() };
+        if let Some(project) = project {
+            app.change_own_trees(project, |it| {
+                (it.remote, it.clearing) = (Some(false), Some(OwnClearing::Rules(rules)));
+            });
+        }
+    }),
     ("harbor-hover", |app| {
         show(app, "Sync offline edits on reconnect");
         app.list.pointed = titled(app, "Fix the flaky checkout test");

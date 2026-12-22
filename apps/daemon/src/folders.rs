@@ -23,7 +23,8 @@ pub fn look(path: &str, home: Option<&Path>) -> Result<Folder, Failure> {
     Ok(Folder { path: written(&place), above: place.parent().map(written), folders })
 }
 
-fn place(path: &str, home: Option<&Path>) -> Option<PathBuf> {
+/// The whole path that somebody wrote.
+pub fn place(path: &str, home: Option<&Path>) -> Option<PathBuf> {
     let path = path.trim();
     let place = match path.strip_prefix('~') {
         _ if path.is_empty() => home?.to_owned(),

@@ -71,17 +71,8 @@ pub fn setting(
         .map(|usual| put_back(look, move |app, tx| choose(app, usual, tx)));
     // Nobody reads two words to see whether something is on.
     if *choices == [look.texts.off, look.texts.on] {
-        let on = chosen == Some(1);
-        let switch = Switch::new(on)
-            .key("choice")
-            .label(name)
-            .hide_label()
-            .control_size(ControlSize::Regular)
-            .on_toggle_tx(move |app: &mut App, tx: &mut Tx| choose(app, usize::from(!on), tx))
-            .build(&look.theme.kit)
-            .min_h(size::TARGET)
-            .center_y();
-        return line_with(look, name, detail, reset).key(key.to_owned()).child(held(look, switch));
+        let switch = switch(look, name, chosen == Some(1), choose);
+        return line_with(look, name, detail, reset).key(key.to_owned()).child(switch);
     }
     let control = SegmentedControl::new(choices, chosen)
         .key("choice")
@@ -91,6 +82,25 @@ pub fn setting(
         .on_pick(choose)
         .build(&look.theme.kit);
     line_with(look, name, detail, reset).key(key.to_owned()).child(held(look, control))
+}
+
+/// It is put on with 1 and off with 0.
+pub(super) fn switch(
+    look: &Look,
+    name: &str,
+    on: bool,
+    choose: impl Fn(&mut App, usize, &mut Tx) + 'static,
+) -> El {
+    let switch = Switch::new(on)
+        .key("choice")
+        .label(name)
+        .hide_label()
+        .control_size(ControlSize::Regular)
+        .on_toggle_tx(move |app: &mut App, tx: &mut Tx| choose(app, usize::from(!on), tx))
+        .build(&look.theme.kit)
+        .min_h(size::TARGET)
+        .center_y();
+    held(look, switch)
 }
 
 /// Something with choices that open as a list below a field. `key` has to be the only one of its kind in the window.

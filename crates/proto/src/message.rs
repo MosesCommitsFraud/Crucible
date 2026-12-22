@@ -623,6 +623,8 @@ pub enum Call {
     CleanStorage {
         path: String,
     },
+    /// Removes at once what the user wants removed on its own. Answered with what is known then.
+    Clear,
     /// What can run in a terminal.
     Programs,
     /// Which programs for source control are installed.
@@ -1170,6 +1172,7 @@ reasons! {
     NoWorktree Conflict "this thread has no worktree of its own",
     Placing Conflict "another worktree is being made or removed",
     NoFolder NotFound "this thread's folder does not exist",
+    NoWholePath Invalid "a whole path is needed, such as D:\\worktrees or ~/worktrees",
     Stopping Internal "the daemon is stopping",
     Merging Conflict "finish or abort the merge in this folder first",
     CreditsAgent Conflict "the message names an agent as an author",
@@ -1516,6 +1519,7 @@ mod tests {
             Call::Push { thread },
             Call::Storage,
             Call::LastStorage,
+            Call::Clear,
             Call::CleanStorage { path: "/project/target".into() },
             Call::RemoveLeftover { path: "/worktrees/one".into(), discard: true },
             Call::OpenTerminal {

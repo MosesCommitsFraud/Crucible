@@ -97,6 +97,7 @@ mod terminals;
 mod tests;
 mod themes;
 mod toasts;
+mod trees;
 mod trouble;
 mod typefaces;
 mod usage;

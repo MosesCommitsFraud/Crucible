@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use crucible_agent::Events;
 use crucible_agent::scripted::Scripted;
 use crucible_core::Decision;
-use crucible_proto::{Account, Answer, Delivery, Mode, Project, TerminalId, Terms, Thread};
+use crucible_proto::{Account, Answer, Clearing, Delivery, Mode, Project, TerminalId, Thread};
 
 use super::*;
 
@@ -342,11 +342,19 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
     };
 
     assert_eq!(tidied().await, None, "only if the user wants that");
-    let terms = Terms { worktrees: true, ..Terms::default() };
-    engine.run(CommandId::new(), Command::SetTerms { terms }).await.unwrap();
+    let set = async |clearing: Clearing| {
+        let trees = Box::new(Trees { clearing, ..Trees::default() });
+        engine.run(CommandId::new(), Command::SetTrees { trees }).await.unwrap();
+    };
+    let rules = Clearing { settled: Some(3), keep: Keep::Any, ..Clearing::default() };
+    set(rules).await;
     std::fs::write(tree.join(".env"), "secret").unwrap();
     assert_eq!(tidied().await, Some(Some(Reason::Unsaved)));
-    std::fs::remove_file(tree.join(".env")).unwrap();
+    // What Git ignores does not matter to everybody, but new files do.
+    set(Clearing { keep: Keep::Changes, ..rules }).await;
+    std::fs::write(tree.join("new.txt"), "new").unwrap();
+    assert_eq!(tidied().await, Some(Some(Reason::Unsaved)));
+    std::fs::remove_file(tree.join("new.txt")).unwrap();
     let open = TerminalId::new();
     terminals.open(open, place, tree.clone(), (80, 24), None, Starts::Shell).unwrap();
     assert_eq!(tidied().await, Some(Some(Reason::Open)));
@@ -382,6 +390,110 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
     engine.run(CommandId::new(), Command::DeleteThread { thread: thread.id }).await.unwrap();
     assert!(soon(&|| kept().is_empty()).await);
     assert_eq!(git(&root, &["branch", "--list", "work"]).trim_matches(['+', ' ', '\n']), "work");
+    engine.shut_down().await;
+    stopped.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_worktree_is_made_where_the_user_wants_it_and_goes_with_its_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let [root, server, other, place] = ["project", "server", "other", "trees"].map(|it| dir.path().join(it));
+    let profile = Profile::new(dir.path().join("data"));
+    repository(&root);
+    let at = |it: &Path| it.to_string_lossy().into_owned();
+    git(dir.path(), &["clone", "--quiet", "--bare", &at(&root), &at(&server)]);
+    git(&root, &["remote", "add", "origin", &at(&server)]);
+    // Somebody else went on meanwhile.
+    git(dir.path(), &["clone", "--quiet", &at(&server), &at(&other)]);
+    std::fs::write(other.join("new.txt"), "new").unwrap();
+    git(&other, &["add", "."]);
+    git(&other, &["commit", "--quiet", "--message", "second"]);
+    git(&other, &["push", "--quiet"]);
+
+    let project = project(&root);
+    let mut store = Store::in_memory().unwrap();
+    let events = vec![Event::Project(project.clone())];
+    store.commit(1, None, &Decision { events, ..Decision::default() }).unwrap();
+    let providers: Providers = BTreeMap::from([("scripted".into(), Arc::new(Scripted) as Arc<dyn Provider>)]);
+    let attachments = Attachments::new(profile.attachments());
+    let (engine, stopped) =
+        start(opened(store), providers, &profile, attachments, Terminals::new(), None).unwrap();
+    let set = async |folder: String| {
+        let clearing = Clearing { deleted: true, ..Clearing::default() };
+        let trees = Box::new(Trees { folder, clearing, ..Trees::default() });
+        engine.run(CommandId::new(), Command::SetTrees { trees }).await
+    };
+    assert_eq!(set("trees".into()).await.unwrap_err().reason, Some(Reason::NoWholePath));
+    set(at(&place)).await.unwrap();
+
+    let mut live = engine.subscribe(None).await.unwrap().1;
+    let mut begin = async |branch: &str| {
+        let thread = ThreadId::new();
+        let create = Command::CreateThread {
+            id: thread,
+            project: Some(project.id),
+            account: "scripted".into(),
+            workdir: at(&root),
+            model: None,
+            effort: None,
+            mode: Mode::Supervised,
+            branch: Some(branch.into()),
+            base: None,
+            origin: None,
+        };
+        engine.run(CommandId::new(), create).await.unwrap();
+        let (text, delivery) = ("say back".into(), Delivery::Queue);
+        let message = Command::Send { thread, text, attachments: Vec::new(), delivery };
+        engine.run(CommandId::new(), message).await.unwrap();
+        let mut folder = None;
+        let ended = async {
+            loop {
+                match live.live.recv().await.unwrap().1 {
+                    Event::Thread(it) if it.id == thread => folder = Some(PathBuf::from(it.workdir)),
+                    Event::Turn(turn) if turn.ended.is_some() => break,
+                    _ => {}
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(60), ended).await.expect("the turn did not end");
+        (thread, folder.unwrap())
+    };
+    let (thread, tree) = begin("work").await;
+    assert_eq!(tree.parent(), Some(place.as_path()));
+    assert!(tree.join("new.txt").exists() && !root.join("new.txt").exists());
+    let gone = async |tree: &Path| {
+        for _ in 0..600 {
+            if !tree.exists() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    };
+    engine.run(CommandId::new(), Command::DeleteThread { thread }).await.unwrap();
+    assert!(gone(&tree).await);
+
+    // One with something new in it stays, and so does what else is in a folder of the user's.
+    let (thread, tree) = begin("more").await;
+    std::fs::write(tree.join("mine.txt"), "mine").unwrap();
+    std::fs::create_dir(place.join("photos")).unwrap();
+    engine.run(CommandId::new(), Command::DeleteThread { thread }).await.unwrap();
+    let told = async {
+        loop {
+            let Reply::Storage(found) = engine.last_storage().await.unwrap() else { unreachable!() };
+            let news = found.tidied.into_iter().find(|it| Path::new(&it.path) == tree);
+            match news {
+                Some(it) => break it,
+                None => tokio::time::sleep(Duration::from_millis(20)).await,
+            }
+        }
+    };
+    let told = tokio::time::timeout(Duration::from_secs(60), told).await.unwrap();
+    assert_eq!(told.kept.and_then(|it| it.reason), Some(Reason::Unsaved));
+    assert!(tree.join("mine.txt").exists());
+    assert!(engine.remove_leftover(&place.join("photos"), true).await.is_err());
+    engine.remove_leftover(&tree, true).await.unwrap();
+    assert!(!tree.exists() && place.join("photos").exists());
     engine.shut_down().await;
     stopped.await.unwrap();
 }

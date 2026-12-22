@@ -11,14 +11,15 @@ use crucible_agent::process::MARK;
 use crucible_agent::{Crucible, Ended, Prompt, Provider, ProviderEvent, Session, SessionSpec, catalog};
 use crucible_client::Profile;
 use crucible_core::{Context, Effect, Input, State};
+use crucible_git::Keeping;
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, AccountSetup, Attachment, Blob, COMPACT, Changes, Command, CommandId, Commit, Content,
-    Discussing, Event, Failure, FailureKind, Files, HandoverId, IssueAct, ItemId, Kept, LargeFile,
+    Account, AccountSetup, Attachment, Blob, COMPACT, Changes, Cleared, Command, CommandId, Commit, Content,
+    Discussing, Event, Failure, FailureKind, Files, HandoverId, IssueAct, ItemId, Keep, Kept, LargeFile,
     LineRemark, Listening, Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction,
     ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply, Repository, Section, Server, Skill, Span,
-    TerminalPlace, ThreadId, ThreadState, Tidied, Time, Turn, TurnId, TurnState, Upkeep, Verdict,
-    WorktreeSetup,
+    Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Trees, Turn, TurnId, TurnState, Upkeep,
+    Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -36,7 +37,7 @@ use crate::known;
 use crate::logins::Logins;
 use crate::said;
 use crate::setup;
-use crate::storage::{Owners, own, refused, remember};
+use crate::storage::{Owners, Rest, own, refused, remember};
 use crate::terminals::{Starts, Terminals};
 use crate::tuning::Tuning;
 
@@ -154,6 +155,7 @@ enum Message {
     },
     Measured(Measured),
     Tidied(Tidied),
+    Cleared(Cleared),
     /// Where checkpoints may be.
     Tidying {
         reply: oneshot::Sender<Result<Tidying, Failure>>,
@@ -218,6 +220,9 @@ enum Message {
         reply: oneshot::Sender<Result<ProjectId, Failure>>,
     },
     /// The folders of all projects.
+    Trees {
+        reply: oneshot::Sender<Result<Box<Trees>, Failure>>,
+    },
     Roots {
         reply: oneshot::Sender<Result<Vec<(ProjectId, PathBuf)>, Failure>>,
     },
@@ -1176,54 +1181,151 @@ impl Engine {
         self.ask(|reply| Message::LastStorage { reply }).await
     }
 
-    /// Deletes the build folders in worktrees that nobody has needed for a while, or the whole worktrees.
+    /// Removes what the user wants removed on its own, right now.
+    pub async fn clear(&self) -> Answered {
+        self.clean_unused().await;
+        self.last_storage().await
+    }
+
+    /// Deletes the build folders in worktrees that nobody has needed for a while, whole worktrees that the user does not
+    /// want to keep any longer, and old logs.
     async fn clean_unused(&self) {
+        let mut done = Vec::new();
+        self.clean_builds(&mut done).await;
+        self.clean_worktrees(None, &mut done).await;
+        done.extend(self.clean_logs().await);
+        let kept = done.iter().filter(|it| it.kept.is_some()).count();
+        let bytes = done.iter().map(|it| it.bytes).sum();
+        let cleared = Cleared { at: now(), removed: done.len() - kept, kept, bytes };
+        let _ = self.inbox.send(Message::Cleared(cleared)).await;
+    }
+
+    async fn tell_tidied(&self, path: &Path, result: Result<u64, Failure>, done: &mut Vec<Tidied>) {
+        let (bytes, kept) = match result {
+            Ok(bytes) => (bytes, None),
+            Err(failure) => {
+                log::info!("a folder stays: {failure}");
+                (0, Some(failure))
+            }
+        };
+        let tidied = Tidied { at: now(), path: path.to_string_lossy().into_owned(), bytes, kept };
+        done.push(tidied.clone());
+        let _ = self.inbox.send(Message::Tidied(tidied)).await;
+    }
+
+    async fn clean_logs(&self) -> Option<Tidied> {
+        let trees = self.ask(|reply| Message::Trees { reply }).await.ok()?;
+        let old = self.profile.log().with_extension("old.log");
+        let about = std::fs::metadata(&old).ok()?;
+        let age = about.modified().ok()?.elapsed().ok()?;
+        if age < TIDY * trees.logs? {
+            return None;
+        }
+        let mut done = Vec::new();
+        let gone = std::fs::remove_file(&old).map(|()| about.len());
+        self.tell_tidied(
+            &old,
+            gone.map_err(|error| Failure::new(FailureKind::Internal, error.to_string())),
+            &mut done,
+        )
+        .await;
+        done.pop()
+    }
+
+    /// Whether the rules say that a worktree goes, as far as only the repository or the forge can tell.
+    async fn is_spent(&self, worktree: &Path, about: &Rest, threads: &[ThreadId]) -> bool {
+        /// One that was just made has no commits either.
+        const SETTLES: Time = 60 * 60 * 1000;
+        if about.due {
+            return true;
+        }
+        let rules = about.rules;
+        if !rules.unchanged && !rules.merged || now().saturating_sub(about.used) < SETTLES {
+            return false;
+        }
+        let Some(thread) = threads.first() else { return false };
+        let Ok(place) = self.ask(|reply| Message::Place { thread: *thread, turn: None, reply }).await else {
+            return false;
+        };
+        let Some(repository) = place.repository else { return false };
+        let adds_nothing = crucible_git::adds_nothing(&repository, worktree, place.base.as_deref());
+        let adds_nothing = adds_nothing.await.unwrap_or(false);
+        if rules.unchanged && adds_nothing {
+            return true;
+        }
+        let head = crucible_git::head(worktree).await.ok().flatten();
+        rules.merged
+            && match crate::forge::pull(worktree).await {
+                // Commits that came after it are in no other place.
+                crate::forge::Seen::Pull(pull) => {
+                    pull.state == PullState::Merged && (adds_nothing || head.as_ref() == Some(&pull.head))
+                }
+                _ => false,
+            }
+    }
+
+    /// Removes the worktrees that the user does not want to keep any longer, or only this one if it is one of them.
+    async fn clean_worktrees(&self, only: Option<&Path>, done: &mut Vec<Tidied>) {
+        let Ok(owners) = self.ask(|reply| Message::Owners { reply }).await else { return };
+        let resting = owners.resting.iter().filter(|(it, about)| about.rules.is_on() && it.is_dir());
+        for (worktree, about) in resting.filter(|it| only.is_none_or(|only| only == it.0)) {
+            let threads = owners.threads(worktree);
+            if self.is_spent(worktree, about, threads).await {
+                let left = self.leave(worktree, threads, keeping(about.rules.keep)).await;
+                self.tell_tidied(worktree, left, done).await;
+            }
+        }
+    }
+
+    /// Removes the worktree of a thread that the user deleted, unless something would be lost.
+    async fn drop_worktree(&self, thread: ThreadId, worktree: Worktree, keep: Keep) {
+        let dropped = async {
+            let size = size_of(&worktree.folder).await?;
+            let placing = self.ask(|reply| Message::Owners { reply }).await?.placing;
+            let _held = placing.lock_owned().await;
+            let owners = self.ask(|reply| Message::Owners { reply }).await?;
+            if !owners.threads(&worktree.folder).is_empty() {
+                return Err(Failure::from(Reason::Working));
+            }
+            if self.terminals.used(TerminalPlace::Thread { thread }) {
+                return Err(Failure::from(Reason::Open));
+            }
+            let unsaved = worktree.remove(Lose::Unless(keeping(keep))).await;
+            if unsaved.map_err(refused)?.is_empty() { Ok(size) } else { Err(Failure::from(Reason::Unsaved)) }
+        };
+        let dropped = dropped.await;
+        self.tell_tidied(&worktree.folder, dropped, &mut Vec::new()).await;
+    }
+
+    async fn clean_builds(&self, done: &mut Vec<Tidied>) {
         let Ok(owners) = self.ask(|reply| Message::Owners { reply }).await else { return };
         for worktree in owners.unused.iter().filter(|it| it.is_dir()) {
             let folder = worktree.clone();
             let found = tokio::task::spawn_blocking(move || crucible_disk::build_folders(&folder)).await;
             for path in found.unwrap_or_default() {
-                let name = path.to_string_lossy().into_owned();
-                let (bytes, kept) = match self.clean(path, true).await {
-                    Ok(Reply::Cleaned { bytes }) => (bytes, None),
+                let cleaned = match self.clean(path.clone(), true).await {
+                    Ok(Reply::Cleaned { bytes }) => Ok(bytes),
                     Ok(_) => continue,
-                    Err(failure) => {
-                        log::info!("a build folder stays: {failure}");
-                        (0, Some(failure))
-                    }
+                    Err(failure) => Err(failure),
                 };
-                let tidied = Tidied { at: now(), path: name, bytes, kept };
-                let _ = self.inbox.send(Message::Tidied(tidied)).await;
-            }
-            if owners.leave {
-                let name = worktree.to_string_lossy().into_owned();
-                let (bytes, kept) = match self.leave(worktree, owners.threads(worktree)).await {
-                    Ok(bytes) => (bytes, None),
-                    Err(failure) => {
-                        log::info!("a worktree stays: {failure}");
-                        (0, Some(failure))
-                    }
-                };
-                let _ = self.inbox.send(Message::Tidied(Tidied { at: now(), path: name, bytes, kept })).await;
+                self.tell_tidied(&path, cleaned, done).await;
             }
         }
     }
 
     /// Removes a worktree that nobody needs any more, unless something would be lost, and says how much it took.
-    async fn leave(&self, folder: &Path, threads: &[ThreadId]) -> Result<u64, Failure> {
+    async fn leave(&self, folder: &Path, threads: &[ThreadId], keeping: Keeping) -> Result<u64, Failure> {
         let thread = *threads.first().ok_or(Failure::from(Reason::NoWorktree))?;
-        let measured = folder.to_owned();
-        let size = tokio::task::spawn_blocking(move || crucible_disk::size(&measured)).await;
-        let bytes = size.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?.bytes;
+        let bytes = size_of(folder).await?;
         let (worktree, _held) = self.released(thread).await?;
         // Somebody may have come back to it while this waited.
-        if !self.ask(|reply| Message::Owners { reply }).await?.unused.contains(folder) {
+        if !self.ask(|reply| Message::Owners { reply }).await?.resting.contains_key(folder) {
             return Err(Failure::from(Reason::Working));
         }
         if threads.iter().any(|it| self.terminals.used(TerminalPlace::Thread { thread: *it })) {
             return Err(Failure::from(Reason::Open));
         }
-        let unsaved = worktree.remove(false).await;
+        let unsaved = worktree.remove(Lose::Unless(keeping)).await;
         if unsaved.map_err(refused)?.is_empty() { Ok(bytes) } else { Err(Failure::from(Reason::Unsaved)) }
     }
 
@@ -1722,7 +1824,8 @@ impl Engine {
         if !worktree.folder.exists() {
             return Ok(Reply::RemovedWorktree { unsaved: Vec::new() });
         }
-        worktree.remove(discard).await.map(|unsaved| Reply::RemovedWorktree { unsaved }).map_err(refused)
+        let lose = if discard { Lose::Anything } else { Lose::Nothing };
+        worktree.remove(lose).await.map(|unsaved| Reply::RemovedWorktree { unsaved }).map_err(refused)
     }
 
     pub async fn status(&self) -> Answered {
@@ -1964,6 +2067,7 @@ pub fn start(
         profile.data().join("browser"),
         profile.data().join("browser-pictures"),
     );
+    browsers.keep_shots(state.trees.shots);
     browsers.keep_tidy();
     let found = Found::default();
     let mut worker = Worker {
@@ -2174,9 +2278,9 @@ impl Worker {
                 let _ = reply.send(found.ok_or_else(missing));
             }
             Message::Owners { reply } => {
+                let (places, placing) = (self.places(), self.placing.clone());
                 let keeping = |it| self.keeping.entry(it).or_default().clone();
-                let placing = self.placing.clone();
-                let _ = reply.send(Ok(Owners::new(&self.state, &self.worktrees, placing, now(), keeping)));
+                let _ = reply.send(Ok(Owners::new(&self.state, places, placing, now(), keeping)));
             }
             Message::Action { place, name, reply } => {
                 let project = match place {
@@ -2189,6 +2293,9 @@ impl Worker {
                 let project = project.and_then(|it| self.state.projects.get(&it));
                 let found = project.and_then(|it| it.actions.iter().find(|it| it.name == name));
                 let _ = reply.send(found.cloned().ok_or(Reason::NoAction.into()));
+            }
+            Message::Trees { reply } => {
+                let _ = reply.send(Ok(self.state.trees.clone()));
             }
             Message::Roots { reply } => {
                 let all = self.state.projects.values().map(|it| (it.id, PathBuf::from(&it.root)));
@@ -2426,9 +2533,10 @@ impl Worker {
             }
             Message::Measured(measured) => {
                 let tidied = std::mem::take(&mut self.measured.tidied);
-                self.measured = Measured { tidied, ..measured };
+                self.measured = Measured { tidied, cleared: self.measured.cleared.take(), ..measured };
             }
             Message::Tidied(tidied) => remember(&mut self.measured.tidied, tidied),
+            Message::Cleared(cleared) => self.measured.cleared = Some(Box::new(cleared)),
             Message::Tidying { reply } => {
                 let _ = reply.send(Ok(Tidying::new(&self.state)));
             }
@@ -2472,7 +2580,17 @@ impl Worker {
                     self.report(thread, event);
                 }
             }
-            Message::PullEnded { thread, ended } => self.settle_merged(thread, ended),
+            Message::PullEnded { thread, ended } => {
+                self.settle_merged(thread, ended);
+                let it = self.state.threads.get(&thread);
+                let goes = it.filter(|it| self.state.trees.of(it.project).2.merged);
+                if let Some(folder) = goes.map(|it| PathBuf::from(&it.workdir)) {
+                    let engine = self.engine();
+                    tokio::spawn(async move {
+                        engine.clean_worktrees(Some(&folder), &mut Vec::new()).await;
+                    });
+                }
+            }
             Message::PullSeen { thread, open } => drop(self.open_pulls.insert(thread, open)),
             Message::Watched { thread, found } => self.tell_watched(thread, found),
             Message::Round => {
@@ -2614,7 +2732,23 @@ impl Worker {
             }
             _ => Input::Command(placed),
         };
+        let going = match &command {
+            Command::DeleteThread { thread } if self.state.takes_worktree(*thread) => {
+                let project = self.state.threads.get(thread).and_then(|it| it.project);
+                let keep = self.state.trees.of(project).2.keep;
+                self.own_worktree(*thread).filter(|it| it.folder.is_dir()).map(|it| (*thread, it, keep))
+            }
+            _ => None,
+        };
+        let sets_trees = matches!(command, Command::SetTrees { .. });
         let seq = self.step(Some((id, command)), input)?;
+        if let Some((thread, worktree, keep)) = going {
+            let engine = self.engine();
+            tokio::spawn(async move { engine.drop_worktree(thread, worktree, keep).await });
+        }
+        if sets_trees {
+            self.browsers.keep_shots(self.state.trees.shots);
+        }
         match trust {
             Some((project, true)) => self.look_at(project)?,
             Some((project, false)) => {
@@ -2656,7 +2790,20 @@ impl Worker {
         let name = root.file_name().unwrap_or_default().to_string_lossy();
         // The end of an id is random, its start is the time.
         let id = thread.to_string();
-        self.worktrees.join(format!("{name}-{}", &id[id.len() - 8..]))
+        let place = self.place_of(&self.state.trees.folder);
+        place.unwrap_or_else(|| self.worktrees.clone()).join(format!("{name}-{}", &id[id.len() - 8..]))
+    }
+
+    fn place_of(&self, written: &str) -> Option<PathBuf> {
+        let written = Some(written).filter(|it| !it.is_empty())?;
+        crate::folders::place(written, std::env::home_dir().as_deref())
+    }
+
+    /// Everywhere the threads' own worktrees are or were made, this daemon's own folder first.
+    fn places(&self) -> Vec<PathBuf> {
+        let trees = &self.state.trees;
+        let chosen = [&trees.folder].into_iter().chain(&trees.former).filter_map(|it| self.place_of(it));
+        [self.worktrees.clone()].into_iter().chain(chosen).collect()
     }
 
     /// Ends the session of a thread that goes on elsewhere. Nobody may work where its files come from or go.
@@ -2679,6 +2826,9 @@ impl Worker {
             base: None,
             origin: None,
             setup: project.setup.clone(),
+            // It goes on with what is here.
+            remote: false,
+            submodules: self.state.trees.of(Some(project.id)).1,
         });
         let to = tree.as_ref().map_or(&root, |it| &it.folder);
         let near = |it: &Path| it == from || it == to;
@@ -3011,9 +3161,14 @@ impl Worker {
     }
 
     fn worktree(&self, thread: ThreadId) -> Option<Worktree> {
+        // A task goes on with what whoever gave it has, which may not be on the server.
+        let given = self.tasks.parent_of(thread).is_some();
         let thread = self.state.threads.get(&thread)?;
         let project = self.state.projects.get(&thread.project?)?;
+        let (remote, submodules, _) = self.state.trees.of(Some(project.id));
         Some(Worktree {
+            remote: remote && !given,
+            submodules,
             repository: PathBuf::from(&project.root),
             setup: project.setup.clone(),
             folder: PathBuf::from(&thread.workdir),
@@ -3030,9 +3185,15 @@ impl Worker {
             .filter(|it| !it.made() || setup::is_pending(&it.folder) || self.placing.try_lock().is_err())
     }
 
+    /// The thread's worktree, if it is one that Crucible made.
+    fn own_worktree(&self, thread: ThreadId) -> Option<Worktree> {
+        let places = self.places();
+        self.worktree(thread).filter(|it| places.iter().any(|place| it.folder.starts_with(place)))
+    }
+
     /// Ends the idle sessions in a thread's worktree, so that nobody changes anything in it.
     fn release(&mut self, thread: ThreadId) -> Result<Released, Failure> {
-        let worktree = self.worktree(thread).filter(|it| it.folder.starts_with(&self.worktrees));
+        let worktree = self.own_worktree(thread);
         let worktree = worktree.ok_or_else(|| Failure::from(Reason::NoWorktree))?;
         let users = self.state.threads.values().filter(|it| Path::new(&it.workdir) == worktree.folder);
         let users: Vec<ThreadId> = users.map(|it| it.id).collect();
@@ -3797,6 +3958,32 @@ struct Worktree {
     origin: Option<String>,
     /// What the user agreed to.
     setup: Option<WorktreeSetup>,
+    /// A new one starts at what the server has.
+    remote: bool,
+    submodules: Submodules,
+}
+
+/// What may be lost with a worktree.
+#[derive(Clone, Copy, Debug)]
+enum Lose {
+    Nothing,
+    /// All but what matters to the user.
+    Unless(Keeping),
+    Anything,
+}
+
+fn keeping(keep: Keep) -> Keeping {
+    match keep {
+        Keep::Any => Keeping::Any,
+        Keep::Changes => Keeping::Changes,
+        Keep::Tracked => Keeping::Tracked,
+    }
+}
+
+async fn size_of(folder: &Path) -> Result<u64, Failure> {
+    let folder = folder.to_owned();
+    let size = tokio::task::spawn_blocking(move || crucible_disk::size(&folder)).await;
+    Ok(size.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?.bytes)
 }
 
 impl Worktree {
@@ -3806,14 +3993,16 @@ impl Worktree {
 
     /// Makes it, and makes it ready. What failed or was stopped there begins again the next time.
     async fn prepare(&self, placing: &Mutex<()>, report: &Report, stop: &Notify) -> Result<()> {
+        let start = if self.made() { None } else { self.start().await };
         {
             let _held = placing.lock().await;
             if !self.made() {
-                self.make().await?;
+                self.make(start.as_deref()).await?;
                 setup::begin(&self.folder)?;
             }
         }
         if setup::is_pending(&self.folder) {
+            setup::submodules(&self.folder, self.submodules, report, stop).await?;
             setup::run(&self.repository, &self.folder, self.setup.as_ref(), report, stop).await?;
             setup::finish(&self.folder);
         }
@@ -3827,7 +4016,7 @@ impl Worktree {
         let new = !self.made();
         if let Some(from) = from {
             if new {
-                self.make().await?;
+                self.make(None).await?;
                 setup::begin(&self.folder)?;
             }
             if let Err(error) = crucible_git::carry(from, &self.folder).await {
@@ -3846,12 +4035,17 @@ impl Worktree {
     }
 
     /// Removes it, or says what would be lost.
-    async fn remove(&self, discard: bool) -> Result<Vec<String>> {
+    async fn remove(&self, lose: Lose) -> Result<Vec<String>> {
         let Self { repository, folder, setup, .. } = self;
         // The cleanup takes a moment, and may leave something itself.
         for cleaned in [false, true] {
-            if !discard {
-                let unsaved = setup::unsaved(repository, folder, setup.as_ref()).await?;
+            let keeping = match lose {
+                Lose::Nothing => Some(None),
+                Lose::Unless(keeping) => Some(Some(keeping)),
+                Lose::Anything => None,
+            };
+            if let Some(keeping) = keeping {
+                let unsaved = setup::unsaved(repository, folder, setup.as_ref(), keeping).await?;
                 if !unsaved.is_empty() {
                     return Ok(unsaved);
                 }
@@ -3861,17 +4055,27 @@ impl Worktree {
             }
         }
         setup::remove_copies(repository, folder, setup.as_ref());
-        crucible_git::remove_worktree(repository, folder, discard).await
+        crucible_git::remove_worktree(repository, folder, !matches!(lose, Lose::Nothing)).await
     }
 
-    async fn make(&self) -> Result<()> {
+    /// The commit a new one starts at, if the server has it. Asking takes a moment.
+    async fn start(&self) -> Option<String> {
+        let known = crucible_git::has_branch(&self.repository, &self.branch).await.unwrap_or(true);
+        if !self.remote || self.origin.is_some() || known {
+            return None;
+        }
+        let tip = crucible_git::server_tip(&self.repository, self.base.as_deref()).await;
+        tip.inspect_err(|error| log::info!("a worktree starts at what is here: {error:#}")).ok().flatten()
+    }
+
+    async fn make(&self, start: Option<&str>) -> Result<()> {
         if self.made() {
             return Ok(());
         }
         let Self { repository, folder, branch, base, origin, .. } = self;
         match origin {
             Some(origin) => crucible_git::add_worktree_from(repository, folder, branch, origin).await,
-            None => crucible_git::add_worktree(repository, folder, branch, base.as_deref()).await,
+            None => crucible_git::add_worktree(repository, folder, branch, start.or(base.as_deref())).await,
         }
     }
 }

@@ -363,6 +363,11 @@ pub struct App {
     pub folds: crate::settings::Folds,
     /// What is written into the field for the days until a thread settles.
     pub settle_days: rune_kit::NumberFieldState,
+    /// The fields for how many days something is kept.
+    pub days: std::collections::HashMap<crate::trees::After, rune_kit::NumberFieldState>,
+    pub draft_days: Option<crate::trees::Draft>,
+    /// The field for where new worktrees are made.
+    pub trees_folder: TextEdit,
     /// The lines of the times a thread can be put off to.
     pub laters: crate::settings::Laters,
     /// The folder that is typed for new projects.
@@ -589,6 +594,9 @@ impl App {
             typefaces: crate::typefaces::Choosing::default(),
             folds: crate::settings::Folds::default(),
             settle_days: rune_kit::NumberFieldState::empty(),
+            days: Default::default(),
+            draft_days: None,
+            trees_folder: TextEdit::new(""),
             laters: Default::default(),
             folder: TextEdit::new(""),
             popped: None,
@@ -888,6 +896,7 @@ impl App {
             News::RemovedWorktree(tree, result) => self.removed_worktree(tree, result),
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
             News::Storage(result) => self.storage_measured(result),
+            News::Cleared(result) => self.storage_cleared(result),
             News::Spent(home, result) => self.spent_known(home, result),
             News::Elsewhere(home, result) => self.elsewhere_known(home, result),
             News::Machine(result) => self.machine_known(result),
@@ -1056,6 +1065,7 @@ impl App {
                 self.breakage = None;
                 self.take_over(None, overview);
                 self.defaults_known();
+                self.trees_known();
                 self.name_known();
                 self.look_up();
                 self.look_at_start();
@@ -1128,6 +1138,7 @@ impl App {
         self.state.apply(&event);
         match &event {
             Event::Defaults(_) => self.defaults_known(),
+            Event::Trees(_) => self.trees_known(),
             Event::Project(_) => self.name_known(),
             _ => {}
         }

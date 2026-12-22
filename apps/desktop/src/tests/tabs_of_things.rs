@@ -208,7 +208,10 @@ fn the_keys_copy_what_stands_beside_the_chat() {
     // The palette names it, and still has the thread.
     window.command('k');
     window.settle();
-    window.press(Key::Text(">copy".into()));
+    // The word both have in common, which is the first or the last one.
+    let both = [texts().copy_file_path, texts().copy_this_thread].map(|it| it.split(' ').collect::<Vec<_>>());
+    let word = both[0].iter().find(|it| both[1].contains(it)).unwrap();
+    window.press(Key::Text(format!(">{word}")));
     window.settle();
     let has = |part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));
     assert!(has("copy-reference") && has("copy-thread"));

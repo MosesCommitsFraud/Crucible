@@ -1,5 +1,7 @@
 //! Which tabs the panel at the right of a thread has. Every thread has its own.
 
+use std::collections::BTreeSet;
+
 use crucible_proto::{ProjectId, TerminalId, ThreadId, TurnId};
 use serde::{Deserialize, Serialize};
 
@@ -49,6 +51,12 @@ pub struct Panel {
     /// The last turn whose changes were to open by themselves.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offered: Option<TurnId>,
+    /// The last pull request that was to open by itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offered_pull: Option<u64>,
+    /// Those who work for the thread and were to be shown by themselves.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub offered_helpers: BTreeSet<String>,
 }
 
 impl Tab {

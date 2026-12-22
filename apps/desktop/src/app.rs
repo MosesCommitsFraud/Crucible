@@ -1232,7 +1232,7 @@ impl App {
 
     pub fn hear(&mut self, news: News) {
         self.keep_writing(|app| app.learn_here(news));
-        self.offer_changes();
+        self.offer_beside();
         self.replace_daemon();
     }
 
@@ -1537,6 +1537,11 @@ impl App {
     /// Whether what is open belongs to this computer, `None` for the one of the window.
     fn is_at(&self, machine: Option<&Arc<str>>) -> bool {
         self.open.is_none_or(|it| self.others.homes.of(Thing::Thread(it)).as_ref() == machine)
+    }
+
+    /// Whether the conversation of the open thread is still to come.
+    pub fn is_loading(&self) -> bool {
+        self.loading.is_some()
     }
 
     /// The connection is there again, and nothing was missed but answers.
@@ -2014,7 +2019,7 @@ impl App {
         self.load();
         self.look_at_changes();
         self.take_panel_out();
-        self.offer_changes();
+        self.offer_beside();
         self.look_at_project();
         self.look_at_programs();
         self.look_at_pull();

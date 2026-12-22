@@ -148,7 +148,7 @@ The guides through pull requests come from DevBench at commit `4f372a281c7`: wha
 
 A pull request beside that page, in `apps/desktop/src/pull_page`, follows the files next to it (`apps/web/src/components/pullRequest`) at commit `1699841f`, which also say what an agent is told about it (`pullRequestDetail.logic.ts`) and how the part of a log is found where a check failed (`pullRequestCheckLog.logic.ts`).
 
-When changes and the pull request of a thread open beside the chat by themselves, in `apps/desktop/src/tabs/eager.rs`, follows `apps/web/src/hooks/useProactivePanels.ts` there at commit `1699841f`.
+When who works for a thread, its pull request and changes open beside the chat by themselves, in `apps/desktop/src/tabs/eager.rs`, follows `apps/web/src/hooks/useProactivePanels.ts` there at commit `1699841f`.
 
 What a thread's row in the sidebar shows and where, in `apps/desktop/src/sidebar/layout.rs`, `apps/desktop/src/sidebar/parts.rs` and `apps/desktop/src/settings/looks/rows`, follows `packages/client-runtime/src/threadRowLayout.ts`, `apps/web/src/components/sidebar/SidebarThreadRow.tsx`, and `SidebarRowLayoutRow.tsx` and `sidebarRowPreviewThreads.ts` in `apps/web/src/components/settings` there at commit `4f372a28`. The titles and branches of its sample threads come from there too.
 

@@ -174,7 +174,10 @@ fn the_folder_of_a_thread_without_a_project_can_become_one() {
         window.rt.update(|app, _| app.free = true);
         window.settle();
         window.send("hello");
-        window.until(|app| app.thread().is_some_and(|it| app.state.active_turn(it.id).is_none()));
+        // Before its turn begins it has no title and no active turn either.
+        window.until(|app| {
+            app.thread().is_some_and(|it| !it.title.is_empty() && app.state.active_turn(it.id).is_none())
+        });
         let (id, folder) = window.rt.state.thread().map(|it| (it.id, it.workdir.clone())).unwrap();
         assert!(window.rt.state.can_become_project(id));
         window.rt.update(move |app, _| app.become_project(id));

@@ -1,7 +1,7 @@
 //! The page about projects: all of them in a list, or what one is called, how it looks and what belongs to it. The
 //! measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
 
-use crucible_kit::{Button, Kind, Look, Size, ground};
+use crucible_kit::{Button, Kind, Look, Size, empty_page, ground};
 use crucible_proto::{Command, Project, ProjectAction, ProjectIcon, ProjectId, Thread, ThreadState};
 use crucible_theme::{HUES, font, icons, size};
 use rune::{Color, Cursor, El, FileDialogOptions, TextEdit, TextStyle, Tx, col, icon, row, text};
@@ -18,6 +18,8 @@ use crate::reason::own;
 
 /// Between two parts. The other pages have a little more.
 const APART: f32 = 24.0;
+/// Between the parts below what can be chosen.
+const BELOW: f32 = 16.0;
 /// Of the field with the name.
 const NAME: f32 = 256.0;
 
@@ -64,9 +66,12 @@ impl App {
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     let projects = crate::overview::projects(app);
-    let words = |it: &str| text(it.to_owned()).font(font::UI).color(t.muted_foreground).wrap();
+    let add = Button::new(texts.add_project).glyph(&icons::FOLDER_PLUS).kind(Kind::Outline).size(Size::Sm);
+    let add = add.build(look, |app: &mut App, tx: &mut Tx| app.add_project_from(tx)).key("add");
     if projects.is_empty() {
-        return vec![words(texts.first_project).key("none"), import(look)];
+        let none =
+            empty_page(look, &icons::FOLDER_OPEN, texts.no_projects_here, texts.first_project, Some(add));
+        return vec![none.key("none").pb(BELOW), import(look)];
     }
     let sentence = scope::sentence(app, look, layer).pb(APART);
     if let Some(project) = app.scope().and_then(|it| app.state.projects.get(&it)) {
@@ -74,9 +79,10 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     }
     let rows = projects.into_iter().map(|project| {
         let id = project.id;
-        let path = text(project.root.clone()).font(font::SMALL).color(t.muted_foreground).truncate();
-        let name = text(project.name.clone()).font(font::UI_MEDIUM).color(t.foreground).truncate();
-        let about = col().grow(1.0).min_w(0.0).child(name).child(path);
+        let path = text(project.root.clone()).font(font::SMALL).color(t.muted_foreground);
+        let name = text(project.name.clone()).font(font::UI_MEDIUM).color(t.foreground);
+        let about = row().grow(1.0).min_w(0.0).gap(8.0).center_y();
+        let about = about.child(name.truncate().shrink()).child(path.truncate().shrink());
         let arrow = icon(&icons::CHEVRON_RIGHT, size::ICON).color(t.muted_foreground).a11y_hidden();
         row()
             .key(id.to_string())
@@ -97,9 +103,11 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             .child(arrow)
             .on_press(move |app: &mut App| app.show_scope(Some(id)))
     });
-    let list = group(look, "all", None, rows.collect());
-    let choose = row().w_full().px(16.0).child(words(texts.choose_to_manage));
-    vec![sentence, import(look), col().key("list").w_full().gap(12.0).child(choose).child(list)]
+    let list = group(look, "all", Some(texts.your_projects), rows.collect());
+    let (title, words) = (texts.choose_project, texts.choose_to_manage);
+    let choose =
+        empty_page(look, &icons::FOLDER_OPEN, title, words, Some(add)).key("choose").pt(8.0).pb(BELOW);
+    vec![sentence, choose, import(look).pb(BELOW), list]
 }
 
 /// Leads back to the page of the first start.

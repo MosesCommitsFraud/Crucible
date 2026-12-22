@@ -397,7 +397,13 @@ texts! {
     archive_page: "Archiv", "Archive";
     archived_threads: "Archivierte Threads", "Archived threads";
     no_archived: "Keine archivierten Threads", "No archived threads";
-    no_archived_detail: "Archivierte Threads erscheinen hier.", "Archived threads will appear here.";
+    no_archived_detail: "Threads, die du archivierst, bleiben hier und können jederzeit wiederhergestellt werden.", "Threads you archive stay here and can be restored at any time.";
+    archive_a_thread: "Einen Thread archivieren", "Archive a thread";
+    archive_a_thread_detail: "Über sein Menü in der Seitenleiste.", "From its menu in the sidebar.";
+    archive_settled_detail: "Aus „Erledigt“ entfernt.", "Cleared from Settled.";
+    search_archived: "Archivierte Threads durchsuchen", "Search archived threads";
+    no_archived_found: "Keine passenden archivierten Threads", "No matching archived threads";
+    no_archived_found_detail: "Versuch einen anderen Titel, ein anderes Projekt oder einen anderen Rechner.", "Try another title, project, or environment.";
     archived_when: "Archiviert {}", "Archived {}";
     created_when: "Erstellt {}", "Created {}";
     unarchive_named: "{} aus dem Archiv holen", "Unarchive {}";
@@ -2335,7 +2341,8 @@ texts! {
     adds_in_detail: "Leer lassen, um „~/“ zu verwenden, wenn sich der Dialog „Projekt hinzufügen“ öffnet.", "Leave empty to use \"~/\" when the Add Project browser opens.";
     clones_by_host: "In Host-Ordner klonen", "Clone into host folders";
     clones_by_host_detail: "Klone landen unter github.com/owner/repo im Ordner oben, wie bei ghq.", "Clones go to github.com/owner/repo under the folder above, like ghq.";
-    choose_to_manage: "Wähle ein Projekt, um Name, Symbol und Aktionen zu verwalten.", "Choose a project to manage its name, icon and actions.";
+    your_projects: "Deine Projekte", "Your projects";
+    choose_to_manage: "Wähle ein Projekt, um Name, Symbol, Kopien und Aktionen zu verwalten.", "Choose a project to manage its name, icon, checkouts and actions.";
     other_pages: "Du findest eine Einstellung nicht? Lass das Projekt oben ausgewählt und wechsle auf eine andere Seite der Einstellungen.", "Can't find a setting? Keep this project picked above and hop to any other settings page.";
     name: "Name", "Name";
     project_name_detail: "Der Name des Projekts in der Seitenleiste und in den Listen der Threads.", "The name of this project in the sidebar and thread lists.";

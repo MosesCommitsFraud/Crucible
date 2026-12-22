@@ -3,11 +3,11 @@
 
 use std::cmp::Reverse;
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::{Button, Kind, Look, Size, Texts, empty_page, well};
 use crucible_proto::{ProjectId, Thread, ThreadId, ThreadState};
-use crucible_theme::{font, icons};
-use rune::{El, PointerPress, TextStyle, Tx, col, el, icon, row, text};
-use rune_kit::{MenuItem, context_menu};
+use crucible_theme::{font, icons, size};
+use rune::{El, Icon, PointerPress, TextEdit, Tx, col, el, icon, row, text};
+use rune_kit::{MenuItem, TextInput, context_menu};
 
 use super::lines::{card, headed, line};
 use super::scope;
@@ -15,9 +15,13 @@ use crate::app::App;
 use crate::emblem::emblem;
 use crate::others::Thing;
 use crate::overview::{self, ago};
+use crate::palette::rank::{Class, Field, Query};
 
 /// So many are shown at first, and so many more at a time.
 const PORTION: usize = 50;
+
+/// What of the window is not for the page while there is nothing in it.
+const AROUND: f32 = 264.0;
 
 /// What the page keeps while it is open.
 #[derive(Default)]
@@ -26,6 +30,7 @@ pub struct Archive {
     pub menu: Option<(ThreadId, PointerPress)>,
     /// How many portions there are beyond the first.
     more: usize,
+    search: TextEdit,
 }
 
 type Act = fn(&mut App, ThreadId);
@@ -56,17 +61,66 @@ fn sorted(app: &App) -> Vec<(Option<ProjectId>, Vec<&Thread>)> {
     all.map(of).filter(|it| !it.1.is_empty()).collect()
 }
 
-pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+/// Those that have the words. The name of a project stands for all of its threads. Mistakes in writing are only
+/// overlooked in a project where nothing else fits.
+fn matching<'a>(
+    app: &App,
+    texts: &Texts,
+    search: &str,
+    project: Option<ProjectId>,
+    threads: &[&'a Thread],
+) -> Vec<&'a Thread> {
+    let project = project.and_then(|it| app.state.projects.get(&it));
+    let name = project.map_or(texts.without_project, |it| it.name.as_str());
+    let has = |it: &str| it.to_lowercase().contains(&search.to_lowercase());
+    if has(name) || project.is_some_and(|it| has(&it.root)) {
+        return threads.to_vec();
+    }
+    let query = Query::new(search);
+    let fit = |it: &Thread, query: &Query| {
+        let machine = app.machine_of(Thing::Thread(it.id)).unwrap_or_default();
+        let branch = it.branch.as_deref().unwrap_or_default();
+        let fields = [
+            Field { inside: true, ..Field::new(&it.title, 1.0) },
+            Field::new(name, 0.5),
+            Field { inside: true, ..Field::new(branch, 0.5) },
+            Field::new(machine, 0.5),
+        ];
+        query.fit(&fields).map(|it| it.class)
+    };
+    let fine: Vec<_> = threads.iter().copied().filter(|it| fit(it, &query).is_some()).collect();
+    if fine.iter().any(|it| fit(it, &query) > Some(Class::Loose)) {
+        return fine;
+    }
+    let query = query.overlooking_typos();
+    threads.iter().copied().filter(|it| fit(it, &query).is_some()).collect()
+}
+
+/// `high` is how high the window is.
+pub fn page(app: &App, look: &Look, high: f32, layer: &mut Vec<El>) -> Vec<El> {
     let texts = look.texts;
     let mut page = vec![scope::sentence(app, look, layer)];
-    let groups = sorted(app);
+    let mut groups = sorted(app);
     if groups.is_empty() {
-        page.push(super::group(look, "archive", Some(texts.archived_threads), vec![nothing(look)]));
+        page.push(nothing(look).min_h((high - AROUND).max(0.0)));
         return page;
     }
     let machine = |it: &Thread| app.machine_of(Thing::Thread(it.id));
     let first = machine(groups[0].1[0]);
     let several = groups.iter().flat_map(|it| &it.1).any(|it| machine(it) != first);
+    page.push(col().key("searched").w_full().pb(32.0).child(search(app, look)));
+    let search = app.archive.search.text.trim();
+    if !search.is_empty() {
+        for (project, threads) in &mut groups {
+            *threads = matching(app, texts, search, *project, threads);
+        }
+        groups.retain(|it| !it.1.is_empty());
+    }
+    if groups.is_empty() {
+        let (title, words) = (texts.no_archived_found, texts.no_archived_found_detail);
+        page.push(empty_page(look, &icons::SEARCH, title, words, None).key("no-match").py(48.0));
+        return page;
+    }
     let count: usize = groups.iter().map(|it| it.1.len()).sum();
     let mut room = PORTION * (app.archive.more + 1);
     for (at, (project, threads)) in groups.into_iter().enumerate() {
@@ -100,15 +154,69 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     page
 }
 
+/// What the page is for, while there is nothing in it.
 fn nothing(look: &Look) -> El {
-    /// As below the name of a line.
-    const DETAIL: TextStyle = TextStyle { line_height: 18.0, ..font::SMALL };
     let (t, texts) = (&look.theme.t, look.texts);
-    let sign = icon(&icons::ARCHIVE, 14.0).color(t.muted_foreground).a11y_hidden();
-    let name = text(texts.no_archived).key("name").font(font::UI_MEDIUM).color(t.foreground);
-    let detail = text(texts.no_archived_detail).key("detail").font(DETAIL).color(t.muted_foreground).wrap();
-    let head = row().h(20.0).gap(8.0).center_y().child(sign).child(name);
-    col().key("nothing").w_full().px(16.0).py(12.0).gap(6.0).child(head).child(detail)
+    let tile = |key: &'static str, glyph: &'static Icon, name: &'static str, words: &'static str| {
+        let sign = icon(glyph, 14.0).color(t.muted_foreground).a11y_hidden();
+        let name = text(name).key("name").font(font::UI).color(t.foreground).truncate().shrink();
+        let words = text(words).key("words").font(font::SMALL).color(t.muted_foreground).wrap();
+        col()
+            .key(key)
+            .w(0.0)
+            .grow(1.0)
+            .padding(12.0)
+            .gap(4.0)
+            .radius(size::CARD_RADIUS)
+            .fill(t.card.alpha(t.card.a * 0.4))
+            .border(1.0, t.border.alpha(t.border.a * 0.6))
+            .child(row().w_full().gap(8.0).center_y().child(sign).child(name))
+            .child(words)
+    };
+    let how = tile("how", &icons::ARCHIVE, texts.archive_a_thread, texts.archive_a_thread_detail);
+    let settled = tile("settled", &icons::CHECK_CHECK, texts.settled_threads, texts.archive_settled_detail);
+    let tiles = row().key("tiles").w_full().max_w(420.0).gap(12.0).items_stretch().child(how).child(settled);
+    empty_page(look, &icons::ARCHIVE, texts.no_archived, texts.no_archived_detail, Some(tiles))
+        .key("archive")
+        .pt(80.0)
+}
+
+fn search(app: &App, look: &Look) -> El {
+    let (t, texts, typed) = (&look.theme.t, look.texts, &app.archive.search);
+    let clear = |app: &mut App, tx: &mut Tx| {
+        app.archive.search = TextEdit::new("");
+        app.archive.more = 0;
+        tx.focus("archive-search", false);
+    };
+    let field = TextInput::new(typed)
+        .plain()
+        .label(texts.search_archived)
+        .placeholder(texts.search_archived)
+        .text_style(font::UI)
+        .width(None)
+        .on_edit(|app: &mut App| {
+            app.archive.more = 0;
+            &mut app.archive.search
+        })
+        .build(&look.theme.kit)
+        .key("archive-search");
+    let glass =
+        icon(&icons::SEARCH, size::ICON).color(t.foreground.alpha(t.foreground.a * 0.8)).a11y_hidden();
+    let well = well(look)
+        .key("search")
+        .w_full()
+        .h(32.0)
+        .pl(9.0)
+        .pr(4.0)
+        .focus_within_ring(3.0, 0.0, t.ring.alpha(t.ring.a * 0.24))
+        .child(glass)
+        .child(row().key("text").ml(-3.0).grow(1.0).min_w(0.0).child(field));
+    if typed.text.is_empty() {
+        return well;
+    }
+    let button =
+        Button::sign(&icons::X, texts.clear_search).kind(Kind::GhostMuted).size(Size::Micro).sign_size(12.0);
+    well.child(button.build(look, clear).key("clear")).on_escape(clear)
 }
 
 fn entry(app: &App, thread: &Thread, place: Option<&str>, look: &Look) -> El {

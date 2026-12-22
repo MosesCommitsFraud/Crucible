@@ -7,7 +7,7 @@ mod files;
 mod hosts;
 mod items;
 mod places;
-mod rank;
+pub mod rank;
 mod search;
 mod thread;
 mod view;

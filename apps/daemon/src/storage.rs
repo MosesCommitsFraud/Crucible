@@ -363,6 +363,7 @@ mod tests {
             gone: None,
             came: None,
             brought: None,
+            remote: None,
             native: None,
             generation: 0,
             created: 0,

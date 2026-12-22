@@ -20,6 +20,8 @@ fn create(thread: ThreadId) -> Command {
         branch: None,
         base: None,
         origin: None,
+        beside: None,
+        remote: None,
         model: None,
         effort: None,
         mode: Mode::Supervised,

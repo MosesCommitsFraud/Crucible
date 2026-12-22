@@ -169,6 +169,7 @@ fn story(account: &Account, past: Past, project: ProjectId, root: &Path, now: Ti
         branch: None,
         base: None,
         origin: None,
+        remote: None,
         state: ThreadState::Settled,
         pinned: false,
         watching: None,

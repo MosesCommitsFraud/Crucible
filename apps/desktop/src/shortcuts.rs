@@ -14,6 +14,7 @@ pub use page::{Binding, page};
 pub use rules::Shortcuts;
 
 use crate::app::App;
+use crate::choice::Of;
 use crate::palette::View;
 use crate::picker::Wish;
 use crate::settings::Page;
@@ -180,6 +181,10 @@ shortcuts! {
     EditQueued "thread.editQueuedMessage" Composer key_edit_queued [("alt+up", "composerFocus")];
     Host "composer.host" Composer key_host [("mod+shift+h", NO_SHELL)];
     NextHost "composer.cycleHost" Composer key_next_host [];
+    Workspace "composer.workspace" Composer key_workspace [("mod+shift+x", NO_SHELL)];
+    SharedTree "composer.previousWorktree" Composer key_shared_tree [("mod+shift+l", NO_SHELL)];
+    Branches "composer.branch" Composer key_branches [("mod+shift+g", NO_SHELL)];
+    Mode "composer.mode" Composer key_mode [("mod+shift+a", NO_SHELL)];
     Effort "composer.effort" Composer key_effort [("mod+shift+e", NO_SHELL)];
     Stash "composer.stash" Composer key_stash [("mod+s", NO_SHELL)];
     Model "modelPicker.toggle" Composer key_model [("mod+shift+m", NO_SHELL)];
@@ -320,7 +325,12 @@ impl Shortcut {
             Self::NextMessage | Self::PreviousMessage => app.looks_at_chat(),
             Self::Allow | Self::Deny => app.decides().is_some(),
             Self::EditQueued => app.last_waiting().is_some(),
-            Self::Model | Self::Effort | Self::Stash => app.page.is_none() && app.palette.is_none(),
+            Self::Model | Self::Effort | Self::Mode | Self::Stash => {
+                app.page.is_none() && app.palette.is_none()
+            }
+            Self::Workspace => app.starts_somewhere(),
+            Self::Branches => app.starts_somewhere() && app.shared_tree().is_none(),
+            Self::SharedTree => app.starts_somewhere() && app.previous_tree().is_some(),
             _ => true,
         }
     }
@@ -418,6 +428,13 @@ impl Shortcut {
             Self::Model if app.picker.is_some() => app.picker = None,
             Self::Model => app.pick(tx),
             Self::Effort => app.pick_effort(tx),
+            Self::Mode => app.toggle_modes(tx),
+            Self::Workspace => app.toggle_folders(tx),
+            Self::Branches => app.toggle_choice(Of::Branches, tx),
+            Self::SharedTree => {
+                app.share_tree();
+                app.write(tx);
+            }
             Self::Stash => app.stash_draft(tx),
             Self::Find if app.looks_beside() => app.find_beside(tx),
             Self::Find if app.board == Some(Board::Pulls) => app.search_pulls(tx),

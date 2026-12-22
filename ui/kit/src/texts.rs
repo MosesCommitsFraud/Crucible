@@ -1131,6 +1131,10 @@ texts! {
     no_such_ref: "Keine Refs gefunden.", "No refs found.";
     new_ref: "Neue Ref „{}“ erstellen", "Create new ref \"{}\"";
     select_ref: "Ref auswählen", "Select ref";
+    from_ref_remote: "Von {} (Remote)", "From {} (remote)";
+    starts_remote: "Worktree vom Remote starten", "Start worktree from remote";
+    current_worktree: "Aktueller Worktree", "Current worktree";
+    previous_worktree: "Vorheriger Worktree", "Previous worktree";
     from_ref: "Von {}", "From {}";
     branch_is: "Branch: {}", "Branch: {}";
     ref_current: "aktuell", "current";
@@ -2733,6 +2737,10 @@ texts! {
     key_settle: "Thread: Erledigen", "Thread: Settle";
     key_stop: "Thread: Anhalten", "Thread: Stop";
     key_jump: "Thread: Springen zu", "Thread: Jump:";
+    key_workspace: "Eingabefeld: Arbeitsbereich", "Composer: Workspace";
+    key_shared_tree: "Eingabefeld: Vorheriger Worktree", "Composer: Previous Worktree";
+    key_branches: "Eingabefeld: Branch", "Composer: Branch";
+    key_mode: "Eingabefeld: Modus", "Composer: Mode";
     key_effort: "Eingabefeld: Aufwand", "Composer: Effort";
     key_edit_queued: "Warteschlange: Letzte eingereihte Nachricht bearbeiten", "Queue: Edit Last Queued Message";
     key_stash: "Eingabefeld: Ablegen", "Composer: Stash";

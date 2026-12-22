@@ -22,7 +22,7 @@ impl App {
         tx.focus_when_shown(key_of(mode), true);
     }
 
-    fn toggle_modes(&mut self, tx: &mut Tx) {
+    pub fn toggle_modes(&mut self, tx: &mut Tx) {
         if self.modes.take().is_none() {
             self.open_modes(tx);
         }

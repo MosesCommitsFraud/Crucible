@@ -16,6 +16,7 @@ fn sign(status: Status, unread: bool, look: &Look) -> Option<(&'static Icon, &'s
         Status::Permission => (&icons::SHIELD_ALERT_FILLED, texts.status_permission, t.warning_foreground),
         Status::Question => (&icons::CIRCLE_HELP_FILLED, texts.status_question, t.question_foreground),
         Status::Plan => (&icons::USER_ALERT_FILLED, texts.needs_you, t.warning_foreground),
+        Status::Limited => (&icons::CIRCLE_ALERT_FILLED, texts.limited, t.warning_foreground),
         Status::Failed => (&icons::CIRCLE_ALERT_FILLED, texts.status_failed, t.destructive_foreground),
         Status::Working(_) => (&icons::CIRCLE_DASHED, texts.works, t.info_foreground),
         Status::Idle(_) if unread => (&icons::CIRCLE_CHECK_FILLED, texts.status_done, t.success_foreground),
@@ -55,7 +56,7 @@ pub fn dot(app: &App, threads: &[&Thread], look: &Look) -> Option<(Color, &'stat
     let has = |wanted: fn(Status, bool) -> bool| {
         threads.iter().any(|it| wanted(overview::status(app, it), it.unread))
     };
-    if has(|it, _| it.waits()) {
+    if has(|it, _| it.waits() || it == Status::Limited) {
         Some((t.warning, texts.needs_you))
     } else if has(|it, _| it == Status::Failed) {
         Some((t.destructive, texts.status_failed))
@@ -72,6 +73,7 @@ pub fn describe(status: Status, unread: bool, now: Time, look: &Look) -> String 
         Status::Permission => return texts.status_permission.into(),
         Status::Question => return texts.status_question.into(),
         Status::Plan => return texts.needs_you.into(),
+        Status::Limited => return texts.limit_stopped.into(),
         Status::Failed => return texts.status_failed.into(),
         Status::Working(since) => (texts.works, since),
         Status::Idle(since) => (if unread { texts.unread } else { texts.rests }, since),

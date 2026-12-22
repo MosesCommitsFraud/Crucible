@@ -6106,6 +6106,53 @@ fn an_agent_that_used_up_its_limit_offers_the_others() {
 }
 
 #[test]
+fn a_thread_that_a_limit_stopped_can_wait_for_it() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let texts = texts();
+        window.send("limit 3600000");
+        window.until(|app| app.thread().is_some_and(|it| overview::status(app, it) == Status::Limited));
+        window.settle();
+        assert!(window.shows(texts.limit_stopped) && window.shows(texts.resume_at_reset));
+        window.click("/stopped/both/acts/resume");
+        window.until(|app| app.thread().is_some_and(|it| it.resumes.is_some_and(|it| it.1)));
+        window.settle();
+        assert!(window.shows(texts.resume_not));
+        window.click("/stopped/both/acts/snooze");
+        window.until(|app| app.thread().is_some_and(|it| it.snoozed_until.is_some()));
+        window.settle();
+        window.click("/stopped/both/acts/snooze");
+        window.until(|app| app.thread().is_some_and(|it| it.snoozed_until.is_none()));
+        window.click("/stopped/both/acts/resume");
+        window.until(|app| app.thread().is_some_and(|it| it.resumes.is_some_and(|it| !it.1)));
+    });
+}
+
+#[test]
+fn what_threads_do_by_themselves_is_set_for_every_window() {
+    with_daemon(|profile| {
+        let mut window = Window::connected(profile);
+        window.rt.update(|app, _| app.show_page(Page::Threads));
+        window.settle();
+        window.click("/limits/rows/resume/choice");
+        window.until(|app| app.state.terms.resume);
+        window.click("/settling/rows/days/field");
+        window.command('a');
+        window.press(Key::Text("200".into()));
+        window.press(Key::Enter);
+        // More than that is not offered.
+        window.until(|app| app.state.terms.settle == 90);
+        window.click("/settling/rows/idle/choice");
+        window.until(|app| app.state.terms.settle == 0);
+        window.settle();
+        assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/settling/rows/keep-pulls")));
+        let second = Window::connected(profile);
+        assert!(second.rt.state.state.terms.resume);
+    });
+}
+
+#[test]
 fn a_new_thread_takes_another_agent_at_a_limit_only_where_that_is_wanted() {
     for wanted in [false, true] {
         let mut app = scene("used-up");
@@ -6182,7 +6229,8 @@ fn everything_to_press_is_big_enough_to_hit() {
         }
         let small = window.rt.a11y_audit_with(&rune::A11yAuditOptions::new()).into_iter();
         for it in small.filter(|it| {
-            it.rule == SmallTarget && !it.role.contains("input") && !it.role.contains("combo-box")
+            let field = ["input", "combo-box", "spin-button"].iter().any(|role| it.role.contains(role));
+            it.rule == SmallTarget && !field
         }) {
             let key = it.key.as_deref().unwrap_or("-");
             if !spared.contains(&key) {

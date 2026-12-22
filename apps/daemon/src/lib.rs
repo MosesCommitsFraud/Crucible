@@ -1,9 +1,11 @@
 //! The Crucible daemon. One engine owns the state; connections and providers only send it messages.
 
 mod attachments;
+mod awake;
 mod backups;
 mod broken;
 mod browser;
+mod carry;
 mod classes;
 mod clones;
 mod connection;

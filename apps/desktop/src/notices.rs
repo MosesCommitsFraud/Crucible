@@ -189,7 +189,9 @@ impl App {
                             || thread.snoozed_until.is_some_and(|it| it > (self.clock)());
                         (!goes_on && !away).then_some(Why::Done)
                     }
-                    TurnState::Failed if self.used_up(&thread.account) => Some(Why::Limit),
+                    TurnState::Failed if turn.stopped_by().is_some() || self.used_up(&thread.account) => {
+                        Some(Why::Limit)
+                    }
                     TurnState::Failed => Some(Why::Failed),
                     TurnState::Interrupted => Some(Why::Interrupted),
                     _ => None,

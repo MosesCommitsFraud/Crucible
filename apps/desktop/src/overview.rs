@@ -20,6 +20,8 @@ pub enum Status {
     Plan,
     /// Since when the agent works.
     Working(Time),
+    /// The subscription is used up for now.
+    Limited,
     Failed,
     /// Since when nothing happens.
     Idle(Time),
@@ -116,6 +118,7 @@ pub fn status(app: &App, thread: &Thread) -> Status {
     }
     match state.turns.get(&thread.id) {
         Some(turn) if turn.state.is_active() => Status::Working(turn.started),
+        Some(turn) if turn.stopped_by().is_some() => Status::Limited,
         Some(Turn { state: TurnState::Failed, .. }) => Status::Failed,
         Some(Turn { ended: Some(ended), .. }) => Status::Idle(*ended),
         _ => Status::Idle(thread.updated),

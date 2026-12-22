@@ -15,9 +15,9 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, COMPACT, Changes, Command, CommandId, Commit, Content, Discussing, Event,
     Failure, FailureKind, Files, HandoverId, IssueAct, ItemId, Kept, LargeFile, LineRemark, Listening,
-    Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction, ProjectId, Reason,
-    ReleaseDraft, Reply, Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId, ThreadState,
-    Tidied, Time, Turn, TurnId, Verdict, WorktreeSetup,
+    Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction, ProjectId, PullState,
+    Reason, ReleaseDraft, Reply, Repository, Section, Server, Skill, Span, TerminalPlace, ThreadId,
+    ThreadState, Tidied, Time, Turn, TurnId, TurnState, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -26,7 +26,9 @@ use tokio::time::Instant;
 
 use crate::Providers;
 use crate::attachments::Attachments;
+use crate::awake::Awake;
 use crate::backups;
+use crate::carry::Carry;
 use crate::elsewhere;
 use crate::expiry::{PREFIX, Tidying};
 use crate::known;
@@ -343,6 +345,11 @@ enum Message {
     PullEnded {
         thread: ThreadId,
         ended: Option<Time>,
+    },
+    /// Whether there is a pull request for a resting thread's branch that is still open.
+    PullSeen {
+        thread: ThreadId,
+        open: bool,
     },
     /// A watched pull request has news for the thread's agent.
     Watched {
@@ -1707,12 +1714,16 @@ struct Worker {
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
     pulls: HashMap<ThreadId, Instant>,
+    /// Whether it had an open one then.
+    open_pulls: HashMap<ThreadId, bool>,
     /// When the forge was last asked about a watched pull request.
     watched: HashMap<ThreadId, Instant>,
     /// What the build folders took last.
     measured: Measured,
     /// A turn ended after that was measured.
     worked: bool,
+    carry: Carry,
+    awake: Awake,
 }
 
 /// Says of each account whose login another one before it has too. The agent's own login comes before added ones.
@@ -1808,15 +1819,20 @@ pub fn start(
         templates: crate::templates::Templates::open(profile),
         tidied: None,
         pulls: HashMap::new(),
+        open_pulls: HashMap::new(),
         watched: HashMap::new(),
         measured: Measured::default(),
         worked: false,
+        carry: Carry::open(profile),
+        awake: Awake::new(),
     };
     let unclear = worker.store.take_unclear()?;
     if !unclear.is_empty() {
         log::warn!("{} effects of the last run were not confirmed and are not repeated", unclear.len());
     }
+    let cut = worker.state.cut_short();
     worker.step(None, Input::Recover).map_err(anyhow::Error::from).context("could not recover")?;
+    let cut = worker.carry.take(cut, now());
     let rounds = sender.clone();
     tokio::spawn(async move {
         loop {
@@ -1828,12 +1844,16 @@ pub fn start(
     });
     let (done, stopped) = oneshot::channel();
     tokio::spawn(async move {
+        worker.go_on(&cut);
         while let Some(message) = receiver.recv().await {
             if matches!(message, Message::ShutDown) {
                 break;
             }
             worker.handle(message);
+            worker.stay_awake();
         }
+        let cut = worker.state.cut_short();
+        worker.carry.keep(cut);
         worker.sessions.values_mut().for_each(|open| open.session.kill());
         // Turns that were running are shown as interrupted, also if nobody starts the daemon again.
         let _ = worker.step(None, Input::Recover);
@@ -1860,7 +1880,11 @@ impl Worker {
                         let _ = self.run(CommandId::new(), Command::Stop { thread: child });
                     }
                 }
+                let resumes = matches!(command, Command::Resume { .. });
                 let _ = reply.send(self.run(id, command));
+                if resumes {
+                    self.after_limits();
+                }
             }
             Message::Subscribe { after, reply } => {
                 let _ = reply.send(self.subscribe(after));
@@ -2199,9 +2223,11 @@ impl Worker {
                 }
             }
             Message::PullEnded { thread, ended } => self.settle_merged(thread, ended),
+            Message::PullSeen { thread, open } => drop(self.open_pulls.insert(thread, open)),
             Message::Watched { thread, found } => self.tell_watched(thread, found),
             Message::Round => {
                 self.rest();
+                self.after_limits();
                 self.settle();
                 self.watch_pulls();
                 self.look_at_watched();
@@ -3000,7 +3026,7 @@ impl Worker {
     fn settle(&mut self) {
         for thread in self.state.stale(now()) {
             // The agent may have started something that goes on without a turn.
-            if self.sessions.get(&thread).is_some_and(|it| it.session.busy()) {
+            if self.sessions.get(&thread).is_some_and(|it| it.session.busy()) || self.has_pull(thread) {
                 continue;
             }
             let settle = Command::SetState { thread, state: ThreadState::Settled };
@@ -3009,6 +3035,41 @@ impl Worker {
                 Err(failure) => log::warn!("thread {thread}: {failure}"),
             }
         }
+    }
+
+    /// Whether a pull request keeps the thread from settling. As long as nobody knows, it might.
+    fn has_pull(&self, thread: ThreadId) -> bool {
+        self.state.terms.keep_pulls
+            && self.state.threads.get(&thread).is_some_and(|it| it.branch.is_some())
+            && self.open_pulls.get(&thread).copied().unwrap_or(true)
+    }
+
+    /// Puts off the threads that a limit stopped, and goes on with them once it starts over.
+    fn after_limits(&mut self) {
+        for command in self.state.after_limits(now()) {
+            log::info!("after a limit: {command:?}");
+            if let Err(failure) = self.step(None, Input::Command(command)) {
+                log::warn!("after a limit: {failure}");
+            }
+        }
+    }
+
+    /// Goes on with the turns that ended with the last daemon.
+    fn go_on(&mut self, cut: &[(ThreadId, TurnId)]) {
+        for command in self.state.go_on(cut, now()) {
+            let Command::Send { thread, .. } = command else { continue };
+            log::info!("thread {thread}: goes on after the daemon was away");
+            self.carry.went_on(thread, now());
+            if let Err(failure) = self.step(None, Input::Command(command)) {
+                log::warn!("thread {thread}: {failure}");
+            }
+        }
+    }
+
+    fn stay_awake(&self) {
+        // One that waits for the user does nothing until somebody is there.
+        let works = |it: &Turn| it.state.is_active() && it.state != TurnState::Waiting;
+        self.awake.want(self.state.terms.awake && self.state.turns.values().any(works));
     }
 
     /// Asks the forge, now and then, whether the pull request of a resting thread's own branch is merged or closed.
@@ -3024,16 +3085,25 @@ impl Worker {
         }
         let known: std::collections::HashSet<_> = self.state.threads.keys().copied().collect();
         self.pulls.retain(|it, _| known.contains(it));
+        self.open_pulls.retain(|it, _| known.contains(it));
+        let merged = self.state.terms.merged;
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
             for (thread, folder) in asked {
                 if !folder.exists() {
                     continue;
                 }
-                let crate::forge::Seen::Pull(pull) = crate::forge::pull(&folder).await else { continue };
-                if matches!(pull.state, crucible_proto::PullState::Merged | crucible_proto::PullState::Closed)
-                {
-                    let _ = inbox.send(Message::PullEnded { thread, ended: pull.ended }).await;
+                let pull = match crate::forge::pull(&folder).await {
+                    crate::forge::Seen::Pull(pull) => Some(pull),
+                    crate::forge::Seen::Missing => None,
+                    crate::forge::Seen::Unknown => continue,
+                };
+                let state = pull.as_ref().map(|it| it.state);
+                let open = matches!(state, Some(PullState::Open | PullState::Draft));
+                let _ = inbox.send(Message::PullSeen { thread, open }).await;
+                if state == Some(PullState::Closed) || merged && state == Some(PullState::Merged) {
+                    let ended = pull.and_then(|it| it.ended);
+                    let _ = inbox.send(Message::PullEnded { thread, ended }).await;
                 }
             }
         });

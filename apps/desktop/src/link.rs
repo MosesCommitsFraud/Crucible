@@ -452,6 +452,7 @@ fn about(command: &Command) -> Option<Thing> {
         | C::Told { thread, .. }
         | C::KeepFiles { thread, .. }
         | C::Snooze { thread, .. }
+        | C::Resume { thread, .. }
         | C::SetState { thread, .. }
         | C::MarkRead { thread }
         | C::MarkUnread { thread }

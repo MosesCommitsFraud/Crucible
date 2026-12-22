@@ -24,6 +24,7 @@ mod looks;
 mod pages;
 mod search;
 mod sidebar;
+mod threads;
 mod window;
 
 pub use lines::{Pick, choice, group, led, line, pick, setting};

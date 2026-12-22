@@ -229,6 +229,7 @@ fn settled(project: &Project, tree: &Path, branch: &str) -> Thread {
         pinned: false,
         watching: None,
         snoozed_until: None,
+        resumes: None,
         stays: false,
         revived: None,
         settled: Some(1),

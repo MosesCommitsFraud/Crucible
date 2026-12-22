@@ -2,7 +2,7 @@
 //! without using up a plan. Each line of a message is a step:
 //!
 //! `think <text>`, `say <text>`, `tool <command>`, `ask <command>`, `wait` (until stopped), `ignore stops`,
-//! `slowly <text>` (100 words a second), `fail <error>`, `crash`, `crucible` (says the token of Crucible's own
+//! `slowly <text>` (100 words a second), `limit <milliseconds>` (until it starts over), `fail <error>`, `crash`, `crucible` (says the token of Crucible's own
 //! tools). Any other line is repeated as the answer.
 
 use std::sync::Arc;
@@ -10,12 +10,12 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use crucible_proto::{
-    Account, Answer, Background, Capabilities, ItemId, ItemKind, Mode, RequestId, RequestKind, Skill, Tool,
-    ToolClass, ToolState, TurnId, Usage,
+    Account, Answer, Background, Capabilities, ItemId, ItemKind, Limit, Mode, RequestId, RequestKind, Skill,
+    Time, Tool, ToolClass, ToolState, TurnId, Usage,
 };
 use tokio::sync::mpsc;
 
-use crate::{Ended, Events, Login, Prompt, Provider, ProviderEvent, Session, SessionSpec, SignIn};
+use crate::{Ended, Events, Login, Prompt, Provider, ProviderEvent, Session, SessionSpec, SignIn, now};
 
 pub struct Scripted;
 
@@ -84,8 +84,16 @@ impl Provider for Scripted {
         let native = spec.native.clone().unwrap_or_else(|| ItemId::new().to_string());
         let from = spec.native.is_none().then(|| spec.from.clone()).flatten().map(|it| it.at);
         let token = spec.crucible.as_ref().map(|it| it.token.clone());
-        let actor =
-            Actor { events, inbox, ignores_stops: false, background: Vec::new(), later: None, from, token };
+        let actor = Actor {
+            events,
+            inbox,
+            ignores_stops: false,
+            background: Vec::new(),
+            later: None,
+            from,
+            token,
+            limits: Vec::new(),
+        };
         tokio::spawn(actor.run(native));
         Ok(Box::new(Handle { calls }))
     }
@@ -149,6 +157,8 @@ struct Actor {
     from: Option<String>,
     /// For Crucible's own tools.
     token: Option<String>,
+    /// What stopped the turn at hand.
+    limits: Vec<Limit>,
 }
 
 /// Why a turn's steps stopped early.
@@ -183,7 +193,8 @@ impl Actor {
                         Err(Cut::Gone(error)) => break error,
                     };
                     let words = text.split_whitespace().count() as u64;
-                    let usage = Usage { input: words, output: words, ..Usage::default() };
+                    let limits = std::mem::take(&mut self.limits);
+                    let usage = Usage { input: words, output: words, limits, ..Usage::default() };
                     self.emit(ProviderEvent::TurnEnded { how, usage: Some(usage) }).await;
                     if let Some(text) = self.later.take() {
                         let turn = TurnId::new();
@@ -255,6 +266,18 @@ impl Actor {
                     self.emit(ProviderEvent::Skills(vec![skill])).await;
                 }
                 "ignore" => self.ignores_stops = true,
+                "limit" => {
+                    let resets = now() + rest.parse::<Time>().unwrap_or(0);
+                    self.limits = vec![Limit {
+                        window: "five_hour".into(),
+                        lasts: Some(300),
+                        used: Some(1.0),
+                        resets: Some(resets),
+                        warned: false,
+                        reached: true,
+                    }];
+                    return Err(Cut::Ended(Ended::Failed("the limit is reached".into())));
+                }
                 "fail" => return Err(Cut::Ended(Ended::Failed(rest.into()))),
                 "crash" => return Err(Cut::Gone(Some("the process ended unexpectedly".into()))),
                 "slowly" => self.say(rest, Duration::from_millis(10)).await,

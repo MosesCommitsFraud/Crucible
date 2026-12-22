@@ -24,12 +24,12 @@ fn marks(text: &str, word: &str) -> Option<Vec<(usize, usize)>> {
     Some(marks)
 }
 
-fn name(path: &str) -> &str {
+pub(super) fn name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
 /// Whole pieces of a name first, then of the path, then single letters. Short paths come before long ones.
-fn found<'a>(paths: &'a [String], word: &str) -> Vec<(&'a str, Marks)> {
+pub(super) fn found<'a>(paths: &'a [String], word: &str) -> Vec<(&'a str, Marks)> {
     let word: String = word.split_whitespace().collect::<String>().replace('\\', "/").to_ascii_lowercase();
     if word.is_empty() {
         let mut all: Vec<&str> = paths.iter().map(String::as_str).collect();

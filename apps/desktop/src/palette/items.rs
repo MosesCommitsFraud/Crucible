@@ -51,6 +51,8 @@ pub enum Sign {
     Glyph(&'static Icon),
     Project(ProjectId),
     File(&'static FileIcon),
+    /// The picture whose path the item has as its key, and what stands there until it is loaded.
+    Picture(ProjectId, &'static FileIcon),
     /// The mark of a server.
     Host(HostKind),
 }

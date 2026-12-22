@@ -112,6 +112,28 @@ impl Emblems {
         self.images.get(&key).filter(|it| it.is_ready() && it.error().is_none())
     }
 
+    /// Pictures of a project, wherever they are in it.
+    pub fn load(&self, paths: Vec<PathBuf>) {
+        let Some((_, waker)) = &self.start else { return };
+        let mut asked = self.asked.borrow_mut();
+        let new: Vec<_> =
+            paths.into_iter().filter(|it| asked.insert(it.to_string_lossy().into_owned())).collect();
+        if new.is_empty() {
+            return;
+        }
+        let (found, waker) = (self.found.0.clone(), waker.clone());
+        std::thread::spawn(move || {
+            for path in new.into_iter().filter(|it| it.metadata().is_ok_and(|it| is_small(&it))) {
+                let _ = found.send((path.to_string_lossy().into_owned(), Some(path)));
+            }
+            waker();
+        });
+    }
+
+    pub fn loaded(&self, path: &Path) -> Option<&Image> {
+        self.images.get(path.to_string_lossy().as_ref()).filter(|it| it.is_ready() && it.error().is_none())
+    }
+
     /// Whether there is one more to show.
     pub fn arrived(&mut self) -> bool {
         if let Some((cache, _)) = &self.start {

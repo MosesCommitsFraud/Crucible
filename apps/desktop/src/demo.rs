@@ -471,6 +471,19 @@ const OWN: &[Scene] = &[
         let project = app.state.projects.values().find(|it| it.name == "website").map(|it| it.id);
         app.show_scope(project);
     }),
+    ("settings-project-pictures", |app| {
+        overview(app);
+        app.page = Some(Page::Projects);
+        let project = app.state.projects.values().find(|it| it.name == "crucible");
+        let (project, root) = project.map(|it| (it.id, it.root.clone())).expect("it is there");
+        app.show_scope(Some(project));
+        app.choose_picture(project, &mut rune::Tx::default());
+        let own = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.crucible/icon.svg");
+        let logo = std::path::Path::new(&root).join("assets/logo.svg");
+        app.emblems.show(&logo.to_string_lossy(), Some(own.into()));
+        let paths = ["assets/logo.svg", "docs/screenshot.png", "web/public/favicon.ico", "README.md"];
+        app.pictures_known(TerminalPlace::Project { project }, &paths.map(str::to_owned));
+    }),
     ("settings-project-setup", |app| {
         setup(app, true);
         app.page = Some(Page::Projects);

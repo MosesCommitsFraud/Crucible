@@ -5215,6 +5215,28 @@ fn the_settings_of_a_project_show_what_it_runs_for_worktrees() {
 }
 
 #[test]
+fn the_icon_of_a_project_is_chosen_from_its_pictures() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(folder.path().join("art")).unwrap();
+        for it in ["art/logo.png", "art/mark.svg", "notes.txt"] {
+            std::fs::write(folder.path().join(it), "x").unwrap();
+        }
+        let mut window = Window::in_project(profile, folder.path());
+        let project = window.rt.state.project().unwrap();
+        window.rt.update(|app, tx| app.choose_picture(project, tx));
+        window.wait("pictures", |window| window.shows("mark.svg"));
+        assert!(window.shows("logo.png") && !window.shows("notes.txt"));
+        window.press(Key::Text("mark".into()));
+        window.settle();
+        assert!(!window.shows("logo.png"));
+        window.press(Key::Enter);
+        let chosen = Some(ProjectIcon::File { path: "art/mark.svg".into() });
+        window.until(|app| app.palette.is_none() && app.state.projects[&project].icon == chosen);
+    });
+}
+
+#[test]
 fn new_worktrees_are_set_up_only_as_agreed() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

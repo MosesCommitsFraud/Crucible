@@ -20,7 +20,7 @@ const HALF: f32 = 7.0 * 86_400_000.0;
 
 /// Everything that fits. With `>` before the words these are only the actions.
 pub fn groups(app: &App, palette: &Palette, texts: &'static Texts) -> Vec<Group> {
-    if palette.writes() || palette.view() == Some(View::Files) {
+    if palette.writes() || matches!(palette.view(), Some(View::Files | View::Pictures(_))) {
         let list = super::list(app, palette.view().unwrap_or(View::Folder), texts);
         return Vec::from_iter((!list.items.is_empty()).then_some(list));
     }

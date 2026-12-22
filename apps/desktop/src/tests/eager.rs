@@ -1,6 +1,6 @@
-//! The pull request of a thread, which opens by itself if the user wants that.
+//! What opens by itself beside a thread if the user wants that: who works for it, and its pull request.
 
-use crucible_proto::{Pull, ThreadId};
+use crucible_proto::{Pull, ThreadId, Turn, TurnId, TurnState};
 
 use super::*;
 
@@ -46,10 +46,11 @@ fn the_pull_request_of_a_thread_opens_once_it_is_known() {
     seen(&mut window, first, 7);
     seen(&mut window, first, 8);
     assert_eq!(beside(&window), None);
-    // Its tab is still there, so it stays closed for whoever comes back.
+    // It also stays closed for whoever comes back, even without its tab.
+    window.rt.update(|app, _| app.panel.tabs.clear());
     window.rt.update(move |app, _| app.open(other));
     window.rt.update(move |app, _| app.open(first));
-    seen(&mut window, first, 7);
+    seen(&mut window, first, 8);
     assert_eq!(beside(&window), None);
 }
 
@@ -73,4 +74,58 @@ fn the_one_in_sight_gives_way_to_a_newer_one_of_the_same_branch() {
     seen(&mut window, first, 7);
     seen(&mut window, first, 9);
     assert_eq!(beside(&window), Some(9));
+}
+
+/// Another one of the project gets a task from this thread, and is at it unless `state` says that it is done.
+fn helps(window: &mut Window, of: ThreadId, at: usize, state: TurnState) -> ThreadId {
+    let mut others: Vec<_> = window.rt.state.state.threads.keys().copied().filter(|it| *it != of).collect();
+    others.sort();
+    let helper = others[at];
+    window.rt.update(move |app, _| {
+        app.state.requests.retain(|_, it| it.thread != helper);
+        let known = app.state.turns.values().next().expect("somebody worked").clone();
+        app.state.turns.insert(helper, Turn { id: TurnId::new(), thread: helper, state, ..known });
+        app.tasks.insert(helper, of);
+        app.offer_beside();
+    });
+    window.settle();
+    helper
+}
+
+fn shown(window: &Window) -> Option<Tab> {
+    let app = &window.rt.state;
+    app.panel.open.then_some(app.panel.shown)
+}
+
+#[test]
+fn whoever_works_for_a_thread_is_shown_before_its_pull_request() {
+    let (mut window, first, _) = window(true);
+    let helper = helps(&mut window, first, 0, TurnState::Running);
+    assert_eq!(shown(&window), Some(Tab::Subagents));
+    seen(&mut window, first, 7);
+    assert_eq!(shown(&window), Some(Tab::Subagents));
+    let there = |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/sign/busy"));
+    assert!(there(&window));
+    helps(&mut window, first, 0, TurnState::Finished);
+    assert!(!there(&window) && beside(&window) == Some(7));
+
+    // The same one again is nothing new, but another one is, also for whoever has closed the panel.
+    window.rt.update(|app, _| app.close_beside());
+    assert_eq!(helps(&mut window, first, 0, TurnState::Running), helper);
+    assert_eq!(shown(&window), None);
+    helps(&mut window, first, 1, TurnState::Running);
+    assert_eq!(shown(&window), Some(Tab::Subagents));
+}
+
+#[test]
+fn whoever_works_for_a_thread_does_not_cover_what_the_user_chose() {
+    let (mut window, first, other) = window(true);
+    window.rt.update(|app, _| app.show_beside(Tab::Files));
+    helps(&mut window, first, 0, TurnState::Running);
+    assert_eq!(shown(&window), Some(Tab::Files));
+    // They were offered, so they are not for whoever comes back either.
+    window.rt.update(move |app, _| app.open(other));
+    window.rt.update(move |app, _| app.open(first));
+    window.settle();
+    assert_eq!(shown(&window), Some(Tab::Files));
 }

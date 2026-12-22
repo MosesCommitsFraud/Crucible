@@ -34,7 +34,7 @@ impl App {
         if self.open == Some(thread) {
             self.pull = pull.map(|it| (thread, it));
             self.no_pull = missing.then_some(thread);
-            self.offer_pull();
+            self.offer_beside();
             self.look_into_pull();
         }
     }

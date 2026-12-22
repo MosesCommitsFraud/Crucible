@@ -1,7 +1,7 @@
 //! Everyone who works for the open thread, in a tab beside it.
 
 use crucible_chat::Agent;
-use crucible_kit::{Button, Kind, Look, Size, duration, empty, spinner};
+use crucible_kit::{Button, Kind, Look, Size, Texts, duration, empty, spinner};
 use crucible_proto::{Account, Thread, ThreadId, Time, ToolState, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, ScrollSpec, Tx, col, el, icon, row, spacer, text};
@@ -27,6 +27,24 @@ enum At {
     Stopped,
 }
 
+/// Why someone is not done, the most urgent last.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Busy {
+    Works,
+    Question,
+    Permission,
+}
+
+impl Busy {
+    pub fn name(self, texts: &Texts) -> &'static str {
+        match self {
+            Self::Works => texts.agent_runs,
+            Self::Question => texts.needs_input,
+            Self::Permission => texts.needs_approval,
+        }
+    }
+}
+
 impl App {
     /// Those with a task from this thread and those with one from them, each below who gave it.
     fn working_for(&self, thread: ThreadId) -> Vec<(ThreadId, usize)> {
@@ -44,6 +62,35 @@ impl App {
             waiting.extend(given.into_iter().rev().map(|it| (it, deep + 1)));
         }
         found
+    }
+
+    /// Who works for the open thread or did, and whether they still do.
+    pub fn helpers(&self) -> Vec<(String, bool)> {
+        let given = self.tasks.iter().filter(|it| Some(*it.1) == self.open);
+        let given = given.filter_map(|it| self.state.threads.get(it.0));
+        let given = given.map(|it| (it.id.to_string(), self.sign_of(it).is_some()));
+        let own = self.chat.all_agents(self.now).into_iter();
+        given.chain(own.map(|it| (it.call.to_owned(), it.state == ToolState::Running))).collect()
+    }
+
+    /// What someone at work says at the sign of a tab.
+    pub fn sign_of(&self, thread: &Thread) -> Option<Busy> {
+        match status(self, thread) {
+            Status::Permission | Status::Plan => Some(Busy::Permission),
+            Status::Question => Some(Busy::Question),
+            Status::Working(_) => Some(Busy::Works),
+            _ => None,
+        }
+    }
+
+    /// The most urgent of all who work for the open thread.
+    pub fn busy_helpers(&self) -> Option<Busy> {
+        let open = self.open?;
+        let threads = self.working_for(open).into_iter();
+        let threads = threads.filter_map(|it| self.sign_of(self.state.threads.get(&it.0)?));
+        let own = self.chat.all_agents(self.now);
+        let own = own.iter().filter(|it| it.state == ToolState::Running).map(|_| Busy::Works);
+        threads.chain(own).max()
     }
 
     /// Whether anyone works for the open thread or did.

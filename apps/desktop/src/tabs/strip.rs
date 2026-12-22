@@ -14,6 +14,7 @@ use crate::app::App;
 use crate::pull::signs;
 use crate::shortcuts::Shortcut;
 use crate::sidebar::menu_item;
+use crate::subagents::Busy;
 use crate::{aside, header, sidebar};
 
 const TAB: f32 = 24.0;
@@ -141,6 +142,8 @@ struct Face {
     picture: Option<Pixels>,
     /// Something in it is not saved.
     pending: bool,
+    /// Someone works there.
+    busy: Option<Busy>,
 }
 
 fn face(app: &App, look: &Look, tab: Tab) -> Face {
@@ -153,6 +156,7 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
         help: None,
         picture: None,
         pending: false,
+        busy: None,
     };
     match tab {
         Tab::Changes => of("changes-tab", Surface::Changes),
@@ -181,7 +185,7 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
         },
         Tab::Pulls => of("pulls-tab", Surface::Pulls),
         Tab::Issues => of("issues-tab", Surface::Issues),
-        Tab::Subagents => of("subagents-tab", Surface::Subagents),
+        Tab::Subagents => Face { busy: app.busy_helpers(), ..of("subagents-tab", Surface::Subagents) },
         Tab::Links => of("links-tab", Surface::Links),
         Tab::Pull(project, number) => {
             let signs = app.known_pull(project, number).map(|it| signs(it, look)).map(|it| (it.0, it.1));
@@ -208,6 +212,7 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
             Face {
                 sign: if side { &icons::MESSAGES_SQUARE } else { &icons::BOT },
                 name: thread.map_or(texts.side_chat, |it| aside::title(app, it, look)).to_owned(),
+                busy: thread.and_then(|it| app.sign_of(it)),
                 ..of(&format!("thread-{id}"), Surface::Side)
             }
         }
@@ -227,7 +232,7 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
 
 fn tab(app: &App, look: &Look, tab: Tab) -> El {
     let t = &look.theme.t;
-    let Face { key, sign, ink: own, name, help, picture, pending } = face(app, look, tab);
+    let Face { key, sign, ink: own, name, help, picture, pending, busy } = face(app, look, tab);
     let (shown, picked) = (app.panel.shown == tab, app.picked().contains(&tab));
     let ink = if shown || picked { t.foreground } else { t.muted_foreground };
     let drawn = match picture {
@@ -249,7 +254,7 @@ fn tab(app: &App, look: &Look, tab: Tab) -> El {
         .hover_group()
         .cursor(Cursor::Pointer)
         .role("tab")
-        .label(name.clone())
+        .label(busy.map_or_else(|| name.clone(), |it| format!("{name}, {}", it.name(look.texts))))
         .help(help)
         .a11y_selected(shown || picked)
         .focusable(true)
@@ -259,9 +264,13 @@ fn tab(app: &App, look: &Look, tab: Tab) -> El {
         })
         .on_middle_press(move |app: &mut App| app.close_tabs(vec![tab]))
         .on_secondary_press(move |app: &mut App, at, _| app.strip.menu = Some((tab, at)))
-        .child(ends(look, drawn, &name, own.unwrap_or(ink), pending, move |app: &mut App| {
-            app.close_tabs(vec![tab])
-        }))
+        .child(ends(
+            look,
+            drawn,
+            &name,
+            dot(look, pending, busy, own.unwrap_or(ink)),
+            move |app: &mut App| app.close_tabs(vec![tab]),
+        ))
         .child(text(name).font(font::SMALL).color(ink).group_color(t.foreground).truncate().shrink());
     let chip = carried(app, tab, chip);
     if picked {
@@ -279,18 +288,20 @@ fn tab(app: &App, look: &Look, tab: Tab) -> El {
     })
 }
 
-/// What the tab holds as a picture, which closes it while the pointer is on the tab.
-fn ends(
-    look: &Look,
-    sign: El,
-    name: &str,
-    ink: Color,
-    pending: bool,
-    close: impl Fn(&mut App) + 'static,
-) -> El {
+/// At a corner of the sign, while something in the tab is not saved or someone works there.
+fn dot(look: &Look, pending: bool, busy: Option<Busy>, ink: Color) -> Option<El> {
     let t = &look.theme.t;
-    let dot = pending
-        .then(|| el().key("unsaved").absolute(8.5, 8.5).size(6.0, 6.0).radius(3.0).fill(ink).a11y_hidden());
+    let (key, x, y, ink) = match busy {
+        Some(it) => ("busy", 8.0, -2.0, if it == Busy::Works { t.muted_foreground } else { t.info }),
+        None if pending => ("unsaved", 8.5, 8.5, ink),
+        None => return None,
+    };
+    Some(el().key(key).absolute(x, y).size(6.0, 6.0).radius(3.0).fill(ink).a11y_hidden())
+}
+
+/// What the tab holds as a picture, which closes it while the pointer is on the tab.
+fn ends(look: &Look, sign: El, name: &str, dot: Option<El>, close: impl Fn(&mut App) + 'static) -> El {
+    let t = &look.theme.t;
     let face =
         row().key("sign").absolute(2.0, 2.0).group_opacity(1.0, 0.0).child(sign.a11y_hidden()).children(dot);
     let said = look.texts.close_thing.replace("{}", name);

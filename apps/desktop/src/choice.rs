@@ -96,7 +96,11 @@ impl App {
             }
             Of::Branches | Of::Beside => {
                 let Some(found) = self.repository_in_front() else { return Vec::new() };
-                let known = found.branches.iter().filter(|it| fits(it)).take(MOST);
+                // The one in front comes first and the usual one next, the rest as the daemon has them.
+                let mut known: Vec<&String> = found.branches.iter().filter(|it| fits(it)).collect();
+                known
+                    .sort_by_key(|it| (self.branch_in_front() != Some(it), found.usual.as_ref() != Some(it)));
+                let known = known.into_iter().take(MOST);
                 let named = found.branches.iter().any(|it| it == search);
                 // A worktree gets a branch of its own anyway.
                 let new = (!search.is_empty() && !named && !self.starts_apart()).then(|| new_name(search));

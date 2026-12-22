@@ -25,6 +25,7 @@ mod load;
 mod local;
 pub mod logfile;
 mod logins;
+mod machines;
 mod own;
 mod power;
 mod private;
@@ -69,6 +70,7 @@ use crate::clones::Clones;
 use crate::connection::Common;
 use crate::engine::Engine;
 use crate::installs::Installs;
+use crate::machines::Machines;
 use crate::terminals::Terminals;
 
 /// How long the last daemon's lock may outlive it. A program it started just before its end holds the lock too,
@@ -178,6 +180,7 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
         attachments,
         clones: Clones::default(),
         installs: Installs::default(),
+        machines: Machines::open(&home.profile),
         profile: home.profile.clone(),
     };
     let mut connections = JoinSet::new();

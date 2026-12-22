@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::Time;
 use crate::blob::Blob;
 use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
+use crate::machine::{Machine, MachineAct, MachineNow, MachineSeen};
 use crate::model::{
     Account, AccountSetup, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Content,
     Conversation, Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Installed, Issue,
@@ -585,6 +586,29 @@ pub enum Call {
         vm: String,
         act: VmAct,
     },
+    /// The servers that are looked after from this computer over SSH, as far as they are known now. Looks at those
+    /// whose turn it is, more often if they are `watched`. Answered with [`Reply::Machines`].
+    Machines {
+        watched: bool,
+    },
+    /// Adds a machine, or takes the place of the one with its id. Answered with [`Reply::Machines`].
+    SaveMachine {
+        machine: Box<Machine>,
+    },
+    /// Forgets a machine. Nothing happens on it. Answered with [`Reply::Machines`].
+    RemoveMachine {
+        id: String,
+    },
+    /// Looks at a machine that may not be saved yet. Answered with [`Reply::MachineSeen`].
+    TryMachine {
+        machine: Box<Machine>,
+    },
+    /// Does something with a machine or one of its virtual machines. Answered with [`Reply::Machines`] once it is
+    /// begun, and a machine that is woken once it answers.
+    MachineAct {
+        id: String,
+        act: MachineAct,
+    },
     /// Shuts this computer down, or starts it again. Answered with [`Reply::Done`] once its system took that on.
     Power {
         restart: bool,
@@ -686,6 +710,13 @@ pub enum Call {
     /// connected.
     WatchScreen {
         vm: String,
+        channel: u32,
+    },
+    /// The same for the screen of a machine, or of one of its virtual machines. The daemon signs in to it, so its
+    /// password stays there. Ended with [`Call::UnwatchScreen`].
+    WatchMachineScreen {
+        machine: String,
+        vm: Option<String>,
         channel: u32,
     },
     UnwatchScreen {
@@ -1019,6 +1050,10 @@ pub enum Reply {
         thread: ThreadId,
     },
     Vms(Vms),
+    Machines {
+        machines: Vec<MachineNow>,
+    },
+    MachineSeen(Box<MachineSeen>),
     Browser {
         tabs: Vec<BrowserTab>,
         /// The tab that was just opened, to be shown.
@@ -1237,6 +1272,11 @@ reasons! {
     NoLog Invalid "this check has no log here",
     NoImage Invalid "this is not an image that agents can see",
     TooLarge Invalid "this image is too large",
+    BadMachine Invalid "this description of a machine cannot be used",
+    NoMachine NotFound "this machine is not known",
+    NoMachineScreen NotFound "no VNC server was found there",
+    StillAsleep Conflict "the machine was called, but did not answer over SSH in three minutes",
+    NoAnswer Conflict "the machine did not answer in time",
     NoTerminal NotFound "this terminal does not exist",
     TooManyTerminals Conflict "close a terminal first",
     NoProgram NotFound "this program is not installed here",
@@ -1409,6 +1449,15 @@ mod tests {
             Call::Arrived { thread: ThreadId::new(), handover: HandoverId::new() },
             Call::Vms,
             Call::VmAct { vm: "builder".into(), act: VmAct::Revert { snapshot: "clean".into() } },
+            Call::Machines { watched: true },
+            Call::SaveMachine { machine: Box::default() },
+            Call::RemoveMachine { id: "atlas".into() },
+            Call::TryMachine { machine: Box::default() },
+            Call::MachineAct {
+                id: "atlas".into(),
+                act: MachineAct::Vm { vm: "win".into(), act: crate::machine::VmPower::Reboot },
+            },
+            Call::WatchMachineScreen { machine: "atlas".into(), vm: Some("win".into()), channel: 5 },
             Call::Power { restart: true },
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },

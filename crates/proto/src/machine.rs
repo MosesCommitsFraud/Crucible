@@ -1,0 +1,596 @@
+//! Servers that are looked after from here over SSH: whether they are on, what they use, their virtual machines and
+//! their screens.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::Time;
+
+/// The machines of the system, not those of a user.
+pub const LIBVIRT: &str = "qemu:///system";
+pub const BROADCAST: &str = "255.255.255.255";
+pub const WAKE_PORT: u16 = 9;
+/// Where a VNC server in a guest listens if nothing else is said.
+pub const VNC_PORT: u16 = 5900;
+
+/// A server as the user described it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Machine {
+    /// Letters, digits, `-` and `_`. It stays while the name changes.
+    pub id: String,
+    pub name: String,
+    pub ssh: SshWay,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake: Option<WakeWay>,
+    /// Where libvirt is there, or [`LIBVIRT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub libvirt: Option<String>,
+    /// Its own desktop. What is left out is found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<ScreenWay>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vms: Vec<MachineVm>,
+    #[serde(default)]
+    pub agents: AgentAccess,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SshWay {
+    /// `user@host`, or a name from the SSH settings of the computer the daemon runs on.
+    pub target: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    /// The file with the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// The computer to go through.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jump: Option<String>,
+}
+
+/// How it is woken over the network.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WakeWay {
+    pub mac: String,
+    /// Or [`BROADCAST`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub broadcast: Option<String>,
+    /// Or [`WAKE_PORT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+}
+
+/// Where a VNC server listens, as the machine sees it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenWay {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub password: Password,
+}
+
+/// A password goes to the daemon and never comes back.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Password {
+    #[default]
+    None,
+    /// The one the daemon has.
+    Kept,
+    Is(String),
+}
+
+impl fmt::Debug for Password {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::None => "None",
+            Self::Kept => "Kept",
+            Self::Is(_) => "Is(…)",
+        })
+    }
+}
+
+/// A virtual machine that the user wants to see and use.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineVm {
+    pub id: String,
+    pub name: String,
+    /// What libvirt calls it.
+    pub domain: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest: Option<Guest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<VmScreen>,
+}
+
+/// The SSH server inside of a virtual machine, reached through the machine it runs on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Guest {
+    #[serde(default)]
+    pub windows: bool,
+    /// As the machine sees it. libvirt is asked if it is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VmScreen {
+    /// A VNC server inside of the guest, rather than the screen that libvirt shows.
+    #[serde(default)]
+    pub inside: bool,
+    #[serde(flatten)]
+    pub way: ScreenWay,
+}
+
+/// What agents may do with a machine and its virtual machines: nothing, unless the user allows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentAccess {
+    /// Its state and pictures of its screens.
+    pub see: bool,
+    /// Commands and files.
+    pub run: bool,
+    pub power: bool,
+    /// The pointer and the keys of its screens.
+    pub control: bool,
+}
+
+impl AgentAccess {
+    pub fn any(self) -> bool {
+        self.see || self.run || self.power || self.control
+    }
+}
+
+/// What of a description cannot be used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Wrong {
+    Id,
+    Name,
+    Target,
+    Key,
+    Jump,
+    Mac,
+    Broadcast,
+    Libvirt,
+    ScreenHost,
+    VmName,
+    Domain,
+    GuestAddress,
+    GuestUser,
+    #[serde(other)]
+    Port,
+}
+
+impl Machine {
+    /// The first thing that cannot be used. What it says goes into command lines, so nothing passes that `ssh` or a
+    /// shell would read as something else.
+    pub fn wrong(&self) -> Option<Wrong> {
+        let own = [
+            (id(&self.id), Wrong::Id),
+            (line(&self.name), Wrong::Name),
+            (destination(&self.ssh.target), Wrong::Target),
+            (ok(&self.ssh.port, |it| *it > 0), Wrong::Port),
+            (ok(&self.ssh.key, |it| key(it)), Wrong::Key),
+            (ok(&self.ssh.jump, |it| destination(it)), Wrong::Jump),
+            (ok(&self.wake, |it| mac(&it.mac).is_some()), Wrong::Mac),
+            (
+                ok(&self.wake, |it| ok(&it.broadcast, |it| it.parse::<std::net::Ipv4Addr>().is_ok())),
+                Wrong::Broadcast,
+            ),
+            (ok(&self.wake, |it| ok(&it.port, |it| *it > 0)), Wrong::Port),
+            (ok(&self.libvirt, |it| uri(it)), Wrong::Libvirt),
+            (ok(&self.screen, |it| ok(&it.host, |it| host(it))), Wrong::ScreenHost),
+            (ok(&self.screen, |it| ok(&it.port, |it| *it > 0)), Wrong::Port),
+        ];
+        let twice =
+            self.vms.iter().enumerate().any(|(at, it)| self.vms[..at].iter().any(|to| to.id == it.id));
+        let own = own.into_iter().chain([(!twice, Wrong::Id)]).find(|it| !it.0).map(|it| it.1);
+        own.or_else(|| self.vms.iter().find_map(MachineVm::wrong))
+    }
+
+    /// As a window may see it.
+    pub fn veiled(mut self) -> Self {
+        let vms = self.vms.iter_mut().filter_map(|it| Some(&mut it.screen.as_mut()?.way.password));
+        let own = self.screen.iter_mut().map(|it| &mut it.password);
+        for password in own.chain(vms).filter(|it| matches!(it, Password::Is(_))) {
+            *password = Password::Kept;
+        }
+        self
+    }
+
+    /// Puts the passwords back that a window left as they were.
+    pub fn unveiled(mut self, before: Option<&Self>) -> Self {
+        let known = |password: Option<&Password>| match password {
+            Some(Password::Is(it)) => Password::Is(it.clone()),
+            _ => Password::None,
+        };
+        if let Some(screen) = self.screen.as_mut().filter(|it| it.password == Password::Kept) {
+            screen.password = known(before.and_then(|it| Some(&it.screen.as_ref()?.password)));
+        }
+        for vm in &mut self.vms {
+            let Some(screen) = vm.screen.as_mut().filter(|it| it.way.password == Password::Kept) else {
+                continue;
+            };
+            let old = before.and_then(|it| it.vms.iter().find(|it| it.id == vm.id));
+            screen.way.password = known(old.and_then(|it| Some(&it.screen.as_ref()?.way.password)));
+        }
+        self
+    }
+}
+
+impl MachineVm {
+    fn wrong(&self) -> Option<Wrong> {
+        let all = [
+            (id(&self.id), Wrong::Id),
+            (line(&self.name), Wrong::VmName),
+            (
+                !self.domain.starts_with('-')
+                    && line(&self.domain)
+                    && !self.domain.contains(char::is_whitespace),
+                Wrong::Domain,
+            ),
+            (ok(&self.guest, |it| ok(&it.address, |it| destination(it))), Wrong::GuestAddress),
+            (ok(&self.guest, |it| ok(&it.user, |it| user(it))), Wrong::GuestUser),
+            (ok(&self.guest, |it| ok(&it.port, |it| *it > 0)), Wrong::Port),
+            (ok(&self.guest, |it| ok(&it.key, |it| key(it))), Wrong::Key),
+            (ok(&self.screen, |it| ok(&it.way.host, |it| host(it))), Wrong::ScreenHost),
+            (ok(&self.screen, |it| ok(&it.way.port, |it| *it > 0)), Wrong::Port),
+        ];
+        all.into_iter().find(|it| !it.0).map(|it| it.1)
+    }
+}
+
+/// What is left out is fine.
+fn ok<T>(it: &Option<T>, check: impl Fn(&T) -> bool) -> bool {
+    it.as_ref().is_none_or(check)
+}
+
+fn id(it: &str) -> bool {
+    let signs = it.bytes().all(|it| it.is_ascii_alphanumeric() || it == b'-' || it == b'_');
+    (1..=64).contains(&it.len()) && signs && !it.starts_with(['-', '_'])
+}
+
+fn line(it: &str) -> bool {
+    !it.trim().is_empty() && it.len() <= 200 && !it.contains(char::is_control)
+}
+
+/// A name from the SSH settings, `user@host`, or an address with brackets.
+fn destination(it: &str) -> bool {
+    let fine = it.bytes().all(|it| it.is_ascii_alphanumeric() || b"_.@:%[]-".contains(&it));
+    (1..=253).contains(&it.len()) && fine && !it.starts_with('-')
+}
+
+fn user(it: &str) -> bool {
+    let fine = it.bytes().all(|it| it.is_ascii_alphanumeric() || b"_.-".contains(&it));
+    (1..=64).contains(&it.len()) && fine && !it.starts_with('-')
+}
+
+/// A path may have spaces, but nothing that a shell acts on.
+fn key(it: &str) -> bool {
+    line(it) && !it.starts_with('-') && !it.contains(['"', '\'', '`', '$', ';', '|', '&', '<', '>', '%'])
+}
+
+fn uri(it: &str) -> bool {
+    let Some((scheme, rest)) = it.split_once("://") else { return false };
+    let signs =
+        scheme.bytes().all(|it| it.is_ascii_lowercase() || it.is_ascii_digit() || b"+.-".contains(&it));
+    signs
+        && scheme.starts_with(|it: char| it.is_ascii_lowercase())
+        && !rest.contains(|it: char| it.is_whitespace() || it.is_control() || it == '\'' || it == '"')
+}
+
+/// The name of a computer, or an address, the newer kind in brackets.
+fn host(it: &str) -> bool {
+    if let Some(inner) = it.strip_prefix('[').and_then(|it| it.strip_suffix(']')) {
+        return inner.parse::<std::net::Ipv6Addr>().is_ok();
+    }
+    let part = |it: &str| {
+        !it.is_empty()
+            && it.bytes().all(|it| it.is_ascii_alphanumeric() || it == b'-')
+            && !it.starts_with('-')
+            && !it.ends_with('-')
+    };
+    it.len() <= 253 && it.split('.').all(part)
+}
+
+/// The six bytes in `00:00:5E:00:53:01`, with other signs between them or none.
+pub fn mac(it: &str) -> Option<[u8; 6]> {
+    let it = it.trim();
+    if !it.bytes().all(|it| it.is_ascii_hexdigit() || b":.- ".contains(&it)) {
+        return None;
+    }
+    let digits: Vec<u8> = it.chars().filter_map(|it| it.to_digit(16)).map(|it| it as u8).collect();
+    let bytes: Vec<u8> = digits.chunks(2).map(|it| it.iter().fold(0, |all, it| all << 4 | it)).collect();
+    (digits.len() == 12).then(|| bytes.try_into().ok()).flatten()
+}
+
+/// A machine and what is known of it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MachineNow {
+    pub machine: Machine,
+    /// What was found at the last look, if there was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<MachineSeen>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<Doing>,
+    /// By the id of the virtual machine.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub vms_doing: BTreeMap<String, Doing>,
+}
+
+/// Something that was started and is not done yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Doing {
+    Starting,
+    Stopping,
+    #[serde(other)]
+    Restarting,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answers {
+    Yes,
+    /// Nothing is at that address: it is off, asleep or not in the network.
+    #[default]
+    No,
+    /// It is there, but the look at it failed.
+    #[serde(other)]
+    Badly,
+}
+
+/// What a look at a machine found.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MachineSeen {
+    pub at: Time,
+    pub answers: Answers,
+    /// Why it does not answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<HostSeen>,
+    /// Why there are no virtual machines to see.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_libvirt: Option<String>,
+    /// Those the user described first, then all others.
+    #[serde(default)]
+    pub vms: Vec<VmSeen>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HostSeen {
+    pub name: String,
+    pub system: String,
+    /// Seconds since it started.
+    pub up: u64,
+    /// The port of a VNC server that shows no virtual machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<u16>,
+    #[serde(default)]
+    pub used: Used,
+}
+
+/// What of a computer is in use. What could not be read is left out.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Used {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpus: Option<u32>,
+    /// All processors together, from 0 to 100.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_free: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk_free: Option<u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cards: Vec<CardUsed>,
+}
+
+/// A graphics card.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CardUsed {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub busy: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_used: Option<u64>,
+    /// In degrees Celsius.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warm: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VmRuns {
+    Running,
+    Paused,
+    Off,
+    Stopping,
+    Crashed,
+    Asleep,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct VmSeen {
+    pub domain: String,
+    /// `None` for one that the user did not describe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub runs: VmRuns,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// It shows a screen, from libvirt or from a server inside of it.
+    #[serde(default)]
+    pub screen: FoundScreen,
+    #[serde(default)]
+    pub used: Used,
+    /// Whether the guest let the daemon in. `None` if no way in is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub let_in: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FoundScreen {
+    Libvirt,
+    /// The port of a VNC server inside of the guest.
+    Inside(u16),
+    #[default]
+    #[serde(other)]
+    None,
+}
+
+/// What is done to a machine.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MachineAct {
+    /// Looks at it now.
+    Look,
+    /// Wakes it and waits until it answers.
+    Wake,
+    /// Its virtual machines are shut down first.
+    ShutDown,
+    Restart,
+    Vm {
+        vm: String,
+        act: VmPower,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VmPower {
+    Start,
+    /// Asks the guest.
+    ShutDown,
+    Reboot,
+    /// Pulls the plug.
+    PowerOff,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn machine() -> Machine {
+        Machine {
+            id: "server".into(),
+            name: "Home server".into(),
+            ssh: SshWay { target: "anna@server".into(), ..SshWay::default() },
+            vms: vec![MachineVm {
+                id: "win11".into(),
+                name: "Windows 11".into(),
+                domain: "win11".into(),
+                ..MachineVm::default()
+            }],
+            ..Machine::default()
+        }
+    }
+
+    #[test]
+    fn nothing_passes_that_a_shell_would_read_as_something_else() {
+        assert_eq!(machine().wrong(), None);
+        type Change = fn(&mut Machine);
+        let changes: [(Change, Wrong); 14] = [
+            (|it| it.id = "a/b".into(), Wrong::Id),
+            (|it| it.name = " ".into(), Wrong::Name),
+            (|it| it.ssh.target = "-oProxyCommand=x".into(), Wrong::Target),
+            (|it| it.ssh.target = "a b".into(), Wrong::Target),
+            (|it| it.ssh.target = "a;reboot".into(), Wrong::Target),
+            (|it| it.ssh.port = Some(0), Wrong::Port),
+            (|it| it.ssh.key = Some("~/.ssh/$(x)".into()), Wrong::Key),
+            (|it| it.ssh.jump = Some("-J".into()), Wrong::Jump),
+            (|it| it.libvirt = Some("qemu:///it's".into()), Wrong::Libvirt),
+            (|it| it.wake = Some(WakeWay { mac: "00:11".into(), ..WakeWay::default() }), Wrong::Mac),
+            (
+                |it| it.screen = Some(ScreenWay { host: Some("a -b".into()), ..ScreenWay::default() }),
+                Wrong::ScreenHost,
+            ),
+            (|it| it.vms[0].domain = "-c".into(), Wrong::Domain),
+            (
+                |it| it.vms[0].guest = Some(Guest { user: Some("a@b".into()), ..Guest::default() }),
+                Wrong::GuestUser,
+            ),
+            (|it| it.vms.push(it.vms[0].clone()), Wrong::Id),
+        ];
+        for (change, wrong) in changes {
+            let mut it = machine();
+            change(&mut it);
+            assert_eq!(it.wrong(), Some(wrong), "{it:?}");
+        }
+        let mut fine = machine();
+        fine.ssh.key = Some("C:/Users/Anna B/.ssh/id_ed25519".into());
+        fine.ssh.target = "anna@[2001:db8::1]".into();
+        fine.screen =
+            Some(ScreenWay { host: Some("[::1]".into()), port: Some(5901), ..ScreenWay::default() });
+        assert_eq!(fine.wrong(), None);
+    }
+
+    #[test]
+    fn an_address_of_a_card_is_read_however_it_is_written() {
+        let bytes = Some([0, 0, 0x5e, 0, 0x53, 1]);
+        for written in ["00:00:5E:00:53:01", "00-00-5e-00-53-01", "0000.5E00.5301", " 00005E005301 "] {
+            assert_eq!(mac(written), bytes, "{written}");
+        }
+        for written in ["", "00:00:5E:00:53", "00:00:5E:00:53:0g", "00:00:5E:00:53:01:02"] {
+            assert_eq!(mac(written), None, "{written}");
+        }
+    }
+
+    #[test]
+    fn a_password_stays_with_the_daemon() {
+        let way = |password| ScreenWay { password, ..ScreenWay::default() };
+        let mut kept = machine();
+        kept.screen = Some(way(Password::Is("secret".into())));
+        kept.vms[0].screen = Some(VmScreen { inside: true, way: way(Password::Is("other".into())) });
+        let seen = kept.clone().veiled();
+        let said = serde_json::to_string(&seen).unwrap();
+        assert!(!said.contains("secret") && !said.contains("other"), "{said}");
+        assert!(!format!("{kept:?}").contains("secret"));
+        assert_eq!(seen.clone().unveiled(Some(&kept)), kept);
+        // One that is new, taken away, or of a machine nobody knows.
+        let mut changed = seen.clone();
+        changed.screen = Some(way(Password::Is("new".into())));
+        changed.vms[0].screen = Some(VmScreen { inside: true, way: way(Password::None) });
+        assert_eq!(changed.clone().unveiled(Some(&kept)), changed);
+        assert_eq!(seen.unveiled(None).screen, Some(way(Password::None)));
+    }
+
+    #[test]
+    fn a_machine_survives_its_way_and_needs_little() {
+        let json = r#"{"id":"a","name":"A","ssh":{"target":"a"}}"#;
+        let least: Machine = serde_json::from_str(json).unwrap();
+        assert!(!least.agents.any());
+        assert_eq!(least.wrong(), None);
+        let mut all = machine();
+        all.vms[0].screen = Some(VmScreen { inside: true, way: ScreenWay::default() });
+        all.vms[0].guest = Some(Guest { windows: true, ..Guest::default() });
+        assert_eq!(serde_json::from_str::<Machine>(&serde_json::to_string(&all).unwrap()).unwrap(), all);
+        let found = [FoundScreen::Libvirt, FoundScreen::Inside(5901), FoundScreen::None];
+        let said = serde_json::to_string(&found).unwrap();
+        assert_eq!(serde_json::from_str::<[FoundScreen; 3]>(&said).unwrap(), found);
+    }
+}

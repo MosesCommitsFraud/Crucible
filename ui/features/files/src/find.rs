@@ -104,7 +104,7 @@ impl Browser {
         let first = finding.current.saturating_sub(AROUND);
         let near = finding.hits.iter().enumerate().skip(first).take(2 * AROUND);
         near.map(|(at, hit)| {
-            let mark = look.theme.kit.find_highlight(hit.clone(), at == finding.current);
+            let mark = look.theme.found.highlight(hit.clone(), at == finding.current);
             if at == finding.current { mark.key(HIT) } else { mark }
         })
         .collect()

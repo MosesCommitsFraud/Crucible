@@ -274,5 +274,14 @@ impl Colors {
     }
 }
 
+impl Role {
+    /// This one and what follows from it.
+    pub fn family(self) -> impl Iterator<Item = Self> {
+        let before = Colors::opaque([0x01_02_03; Self::COUNT]);
+        let after = before.with_family(self, rgb(0xfe_dc_ba).into());
+        Self::ALL.into_iter().filter(move |it| after.get(*it) != before.get(*it))
+    }
+}
+
 #[cfg(test)]
 mod tests;

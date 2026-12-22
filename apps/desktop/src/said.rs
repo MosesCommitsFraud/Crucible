@@ -120,7 +120,7 @@ fn line(app: &App, hit: &SaidLine, words: &str, look: &Look) -> Option<El> {
                 .font(font::UI)
                 .color(theme.frame_text)
                 .truncate()
-                .text_highlights(marks.into_iter().map(|it| theme.kit.find_highlight(it, false))),
+                .text_highlights(marks.into_iter().map(|it| theme.found.highlight(it, false))),
         )
         .child(text(title.to_owned()).key("title").font(font::SMALL).color(theme.frame_muted).truncate())
         .on_press(move |app: &mut App, tx: &mut Tx| app.open_said(thread, item, tx));

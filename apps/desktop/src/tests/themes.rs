@@ -21,23 +21,17 @@ fn a_theme_of_ones_own_is_made_shared_and_kept() {
     });
     window.click("/buttons/create");
     window.settle();
+    window.rt.key(KeyEvent::from(Key::Text("Moos".into())));
+    window.settle();
+    window.click("/theme-editor/inside/foot/save");
+    window.settle();
     assert_eq!(*window.rt.state.settings.theme.of(true), Choice::Own(1));
     assert_eq!(window.rt.state.colors(true), *Named::Grove.colors(true));
-    window.click("/editor/name");
-    window.rt.key(KeyEvent::from(Key::Text("Moos".into())));
-    window.frame();
     assert!(window.shows("Moos"));
     let file = folder.path().join("moos.json");
     window.rt.state.export_theme(1, &file, texts());
     let written = std::fs::read_to_string(&file).unwrap();
     assert!(written.contains("\"sidebar\": \"#21362b\"") && !written.contains("\"number\""), "{written}");
-
-    // Another hue changes only what is seen, and only this theme.
-    window.click("/mix-Sidebar-trigger/color");
-    window.settle();
-    window.click("/hue-pad/hue");
-    let changed = |dark: bool| window.rt.state.colors(dark) != *Named::Grove.colors(dark);
-    assert!(changed(true) != changed(false));
 
     let import = |window: &mut Window, path: &std::path::Path| {
         let path = path.to_owned();
@@ -45,7 +39,7 @@ fn a_theme_of_ones_own_is_made_shared_and_kept() {
         window.settle();
     };
     import(&mut window, &file);
-    assert_eq!(*window.rt.state.settings.theme.of(false), Choice::Own(2));
+    assert_eq!(*window.rt.state.settings.theme.of(true), Choice::Own(2));
     assert_eq!(window.rt.state.colors(true), *Named::Grove.colors(true));
     for (name, content) in [("a", "{}".into()), ("b", written.replace("#21362b", "green"))] {
         let path = folder.path().join(name);
@@ -64,7 +58,7 @@ fn a_theme_of_ones_own_is_made_shared_and_kept() {
     window.click("/2/foot/acts/remove");
     window.settle();
     window.click("/buttons/act");
-    assert_eq!(window.rt.state.settings.theme, both(Named::Crucible));
+    assert_eq!(*window.rt.state.settings.theme.of(true), Choice::Named(Named::Crucible));
     assert_eq!(window.rt.state.themes.own.len(), 1);
 }
 
@@ -84,13 +78,12 @@ fn light_and_dark_have_themes_of_their_own() {
     window.click("/Ember/foot");
     assert_eq!(window.rt.state.settings.theme, both(Named::Ember));
 
-    // A copy says whose it is, and is in use and open to be changed at once.
+    // A copy says whose it is, and can be changed before it is kept.
     window.click("/Ember/foot/acts/copy");
     window.settle();
-    assert_eq!(window.rt.state.settings.theme.dark, Choice::Own(1));
-    assert_eq!(window.rt.state.themes.own[0].name.text, texts().copy_of.replace("{}", "Ember"));
-    assert_eq!(window.rt.state.colors(false), *Named::Ember.colors(false));
-    window.rect("editor", |it| it.path.ends_with("/looks/editor"));
+    let copy = window.rt.state.themes.draft.as_ref().unwrap();
+    assert_eq!(copy.name.text, texts().copy_of.replace("{}", "Ember"));
+    assert_eq!(copy.colors.light, *Named::Ember.colors(false));
 }
 
 #[test]

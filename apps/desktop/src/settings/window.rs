@@ -82,8 +82,10 @@ pub fn window(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Ve
     // What covers the page comes after it, and the page keeps its place.
     let covers = narrow && (app.page_searching || !app.page_search.text.trim().is_empty());
     let (list, over) = if covers { (Some(el().w(RAIL)), list) } else { (list, None) };
-    Dialog::new("settings")
-        .open(true)
+    let dialog = Dialog::new("settings").open(true);
+    // The editor of a theme lies above it and can be used at the same time.
+    let dialog = if app.themes.draft.is_some() { dialog.modal_scope("window") } else { dialog };
+    dialog
         .content_key("settings")
         .label(if alone { look.texts.usage } else { look.texts.settings })
         .on_close(App::close_settings)

@@ -35,7 +35,7 @@ pub fn above(app: &App, look: &Look, asks: Option<El>, field: El) -> El {
         .w_full()
         .pb(BEHIND)
         .radius(size::MESSAGE_RADIUS)
-        .fill(t.background.mix(t.card, 0.8))
+        .fill(look.theme.composer)
         .border(1.0, t.composer_edge)
         .children(notes);
     let card = row().key("notes-place").w_full().px(INSET).mb(-BEHIND).child(card);

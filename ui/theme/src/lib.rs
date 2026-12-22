@@ -18,7 +18,7 @@ use rune::{Color, Family, Shadow, TextStyle};
 use rune_kit::diff::DiffLook;
 use rune_kit::markdown::MarkdownStyle;
 use rune_kit::syntax::SyntaxTheme;
-use rune_kit::{Kit, PaletteFocus, PaletteSeed, SegmentedLook};
+use rune_kit::{FindHighlightColors, Kit, PaletteFocus, PaletteSeed, PopupBackdrop, SegmentedLook};
 
 pub use builtin::Named;
 use controls::shape;
@@ -271,6 +271,12 @@ pub struct Theme {
     pub panel: Color,
     /// Where something is written.
     pub field: Color,
+    /// Where a message is written, as it is seen on the window.
+    pub composer: Color,
+    /// How a tool above the window covers it, and how much it blurs it.
+    pub glass: PopupBackdrop,
+    /// The marks of a search.
+    pub found: FindHighlightColors,
     pub primary: Color,
     pub on_primary: Color,
     /// The colour of the theme as ink: work under way, news and links.
@@ -412,6 +418,8 @@ impl Theme {
             metrics.popover.map(|it| rune_kit::PopoverMetrics { border_color: Some(edge), ..it });
         metrics.dialog = metrics.dialog.map(|it| rune_kit::DialogMetrics { border_color: Some(edge), ..it });
         metrics.popup_backdrop = None;
+        theme.glass = PopupBackdrop::NONE;
+        theme.found = theme.kit.find_highlight_colors();
         theme
     }
 
@@ -473,6 +481,16 @@ impl Theme {
             ),
             panel: t.card,
             field: relief.top,
+            composer: t.background.mix(over(t.composer).color(), f32::from(wishes.glass.min(100)) / 100.0),
+            glass: controls::glass(dark, wishes.glass),
+            found: FindHighlightColors {
+                bg: t.found,
+                fg: Some(t.found_foreground),
+                ring: None,
+                current_bg: t.found_now,
+                current_fg: Some(t.found_now_foreground),
+                current_ring: None,
+            },
             primary: t.primary,
             on_primary: t.primary_foreground,
             accent,
@@ -556,6 +574,12 @@ impl Theme {
             .code_block_text(self.text)
             .syntax_theme(self.syntax)
             .diff(self.added, self.removed)
+            .highlight_bg(self.found.bg)
+            .highlight_fg(self.found.fg)
+            .highlight_ring(self.found.ring)
+            .highlight_current_bg(self.found.current_bg)
+            .highlight_current_fg(self.found.current_fg)
+            .highlight_current_ring(self.found.current_ring)
     }
 }
 

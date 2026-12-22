@@ -74,7 +74,7 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
         .key("box")
         .w_full()
         .radius(size::MESSAGE_RADIUS)
-        .fill(t.background.mix(t.card, 0.8))
+        .fill(look.theme.composer)
         .border(1.0, if app.dropping { t.primary } else { t.composer_edge })
         .box_shadow(relief)
         .children(slash::list(app, look))

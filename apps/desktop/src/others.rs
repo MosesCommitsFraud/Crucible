@@ -65,6 +65,8 @@ pub enum Reach {
 pub struct Other {
     pub address: Arc<str>,
     pub reach: Reach,
+    /// How often it was tried in vain since it was there last.
+    pub tries: u32,
     pub accounts: Vec<Account>,
     /// The programs of its agents, once its daemon said them.
     pub installs: Vec<crucible_proto::Install>,
@@ -186,6 +188,7 @@ impl App {
         self.others.all.push(Other {
             address,
             reach,
+            tries: 0,
             accounts: Vec::new(),
             installs: Vec::new(),
             terms: None,
@@ -277,18 +280,19 @@ impl App {
             Update::Broken(broken) => other.reach = Reach::Lost(broken.detail),
             Update::Disconnected { reason } => {
                 other.reach = Reach::Lost(reason);
+                other.tries += 1;
                 self.renewal_goes_on(address, None);
             }
             Update::Terminals { terminals } => self.terminals_of(Some(address), terminals),
             Update::Resumed => {
-                other.reach = Reach::Connected;
+                (other.reach, other.tries) = (Reach::Connected, 0);
                 self.ask_accounts_of(address);
                 self.ask_hosts_of(Some(address));
                 self.ask_kin();
                 self.resumed(Some(address));
             }
             Update::Snapshot { overview, .. } => {
-                other.reach = Reach::Connected;
+                (other.reach, other.tries) = (Reach::Connected, 0);
                 other.terms = Some(overview.terms);
                 other.defaults = overview.defaults.clone();
                 self.take_over(Some(address), overview);

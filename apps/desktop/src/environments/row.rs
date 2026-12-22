@@ -8,7 +8,7 @@ use crucible_theme::{font, icons, size};
 use rune::{El, Icon, col, icon, row, text};
 use rune_kit::{ControlSize, Menu, MenuEntry, MenuItem, Placement, Switch};
 
-use super::{SHAPES, named, picture, reached, renew};
+use super::{SHAPES, diagnosis, named, picture, reached, renew};
 use crate::app::App;
 use crate::handing::Home;
 use crate::others::Reach;
@@ -33,7 +33,12 @@ pub fn about(app: &App, home: &Home, look: &Look) -> String {
     // That it does not answer for a moment is part of it.
     let restarts = home.as_ref().and_then(|it| app.others.get(it)?.renewal.as_ref());
     let restarts = matches!(restarts, Some(renew::Renewal::Restarting { .. }));
-    let said = if restarts { texts.host_restarting.to_owned() } else { reached(&reach, texts) };
+    let said = match &reach {
+        _ if restarts => texts.host_restarting.to_owned(),
+        // Why stands below.
+        Reach::Lost(_) => texts.machine_lost.to_owned(),
+        it => reached(it, texts),
+    };
     let parts = [Some(way(home, texts)), Some(said), version];
     parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
@@ -50,6 +55,10 @@ pub fn line(app: &App, home: &Home, look: &Look, layer: &mut Vec<El>) -> El {
     let help = std::iter::once(about.clone()).chain(behind.map(|it| renew::available(it, texts)));
     let help = help.collect::<Vec<_>>().join("\n");
     let renewal = home.as_ref().and_then(|it| app.others.get(it)?.renewal.as_ref());
+    // While it gets a newer daemon, it is away for a good reason.
+    let lost = home.as_ref().and_then(|it| app.others.get(it)).filter(|_| renewal.is_none());
+    let why = lost.and_then(|it| diagnosis::below(app, it, look));
+    let tall = why.is_some();
     let words = col()
         .key("words")
         .w(0.0)
@@ -63,7 +72,8 @@ pub fn line(app: &App, home: &Home, look: &Look, layer: &mut Vec<El>) -> El {
                 .truncate()
                 .help(help),
         )
-        .children(renewal.map(|it| renew::progress(it, look)));
+        .children(renewal.map(|it| renew::progress(it, look)))
+        .children(why);
     let switch = home.clone().map(|address| {
         Switch::new(!off)
             .key("switch")
@@ -84,16 +94,10 @@ pub fn line(app: &App, home: &Home, look: &Look, layer: &mut Vec<El>) -> El {
         .children(switch)
         .child(more(app, home, look, layer));
     let place = home.as_deref().map_or("this".to_owned(), |it| it.replace('/', "-"));
-    row()
-        .key(format!("environment-{place}"))
-        .w_full()
-        .px(16.0)
-        .py(10.0)
-        .gap(12.0)
-        .center_y()
-        .child(dim(sign))
-        .child(dim(words))
-        .child(ends)
+    // Next to what is said about it, the sign and the switch stay with the name.
+    let line = row().key(format!("environment-{place}")).w_full().px(16.0).py(10.0).gap(12.0);
+    let line = if tall { line.items_start() } else { line.center_y() };
+    line.child(dim(sign)).child(dim(words)).child(ends)
 }
 
 /// The menu behind the three dots.

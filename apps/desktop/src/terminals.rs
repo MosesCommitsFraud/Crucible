@@ -1,43 +1,84 @@
-//! The terminals of the open thread and of its project.
+//! The terminals of the open thread and of its project, below the chat and beside it.
 
-use crucible_kit::{Look, Texts, icon_button};
-use crucible_proto::{Terminal, TerminalId, TerminalPlace};
+mod drawer;
+mod groups;
+
+use crucible_kit::Texts;
+use crucible_proto::{Terminal, TerminalId, TerminalPlace, ThreadId};
 use crucible_terminal::{Access, Pane, SCREEN};
-use crucible_theme::{font, icons, size};
-use rune::{El, Ime, Tx, col, row, spacer, text};
-use rune_kit::SplitPane;
+use rune::{Ime, Tx};
 
 use crate::app::App;
 use crate::link::News;
 use crate::others::Thing;
 use crate::tabs::Tab;
+use crate::{header, terminals::groups::MOST};
 
-const UPPER: &str = "terminal";
-const LOWER: &str = "below";
-/// Neither of two terminals is less high than this.
-const HALF_MIN: f32 = 90.0;
+pub use drawer::{drawer, high, panes};
+pub use groups::{Group, Shelf, Spot};
+
 /// Until the first one was drawn.
 const ROOM: (u16, u16) = (80, 24);
 
-pub const TERMINAL: Access<App> = Access {
-    key: UPPER,
-    read: |app| app.pane.as_ref().map(|it| &it.1),
-    write: |app| app.pane.as_mut().map(|it| &mut it.1),
-    quote: |app, words, tx| app.quote("", &words, tx),
-    follow: App::follow_link,
-};
-const BELOW: Access<App> = Access {
-    key: LOWER,
-    read: |app| app.below.as_ref().map(|it| &it.1),
-    write: |app| app.below.as_mut().map(|it| &mut it.1),
-    ..TERMINAL
-};
+/// The terminals that are seen: first the places for those below the chat, then for those beside it. One that is only
+/// being opened has no pane yet. Each keeps its place as long as it is seen, and with it the keyboard.
+#[derive(Default)]
+pub struct Screens([Option<(TerminalId, Option<Pane>)>; 2 * MOST]);
+
+impl Screens {
+    fn at(&self, id: TerminalId) -> Option<usize> {
+        self.0.iter().position(|it| it.as_ref().is_some_and(|it| it.0 == id))
+    }
+
+    pub fn pane(&self, id: TerminalId) -> Option<&Pane> {
+        self.0.iter().flatten().find(|it| it.0 == id)?.1.as_ref()
+    }
+
+    pub fn pane_mut(&mut self, id: TerminalId) -> Option<&mut Pane> {
+        self.0.iter_mut().flatten().find(|it| it.0 == id)?.1.as_mut()
+    }
+
+    fn focused(&self) -> Option<TerminalId> {
+        self.0.iter().flatten().find(|it| it.1.as_ref().is_some_and(Pane::is_focused)).map(|it| it.0)
+    }
+}
+
+/// The access to one of the places.
+const fn place<const AT: usize>(key: &'static str) -> Access<App> {
+    Access {
+        key,
+        read: |app| app.screens.0[AT].as_ref()?.1.as_ref(),
+        write: |app| app.screens.0[AT].as_mut()?.1.as_mut(),
+        quote: |app, words, tx| app.quote("", &words, tx),
+        follow: App::follow_link,
+    }
+}
+
+const PLACES: [Access<App>; 2 * MOST] = [
+    place::<0>("terminal-1"),
+    place::<1>("terminal-2"),
+    place::<2>("terminal-3"),
+    place::<3>("terminal-4"),
+    place::<4>("terminal-5"),
+    place::<5>("terminal-6"),
+    place::<6>("terminal-7"),
+    place::<7>("terminal-8"),
+];
+pub const TERMINAL: Access<App> = PLACES[0];
 
 impl App {
-    /// Where a terminal for all threads of the open one's project is.
+    /// Where a terminal for all threads of the project at hand is.
     pub fn project_place(&self) -> Option<TerminalPlace> {
-        let project = self.thread()?.project.filter(|it| self.state.projects.contains_key(it))?;
+        let project = self.in_front().filter(|it| self.state.projects.contains_key(it))?;
         Some(TerminalPlace::Project { project })
+    }
+
+    /// Where one opens: in the open thread, or in the project a new one is written for.
+    pub fn terminal_place(&self) -> Option<TerminalPlace> {
+        match self.open {
+            Some(thread) => Some(TerminalPlace::Thread { thread }),
+            None => self.project_place().filter(|_| header::starts(self)),
+        }
     }
 
     /// Those of the project and then those of the open thread, in the order they were opened.
@@ -47,101 +88,153 @@ impl App {
         within(self.project_place()).chain(within(self.open.map(|thread| TerminalPlace::Thread { thread })))
     }
 
-    /// Those that have a tab: all but the lower ones of two.
-    pub fn tab_terminals(&self) -> impl DoubleEndedIterator<Item = &Terminal> {
-        self.own_terminals().filter(|it| !self.halves.values().any(|lower| *lower == it.id))
+    pub fn shelf(&self) -> Option<&Shelf> {
+        let place = self.terminal_place()?;
+        self.shelves.iter().find(|it| it.place == place)
     }
 
-    /// What a terminal is called: what its program calls itself, else its place among the tabs.
+    fn shelf_mut(&mut self) -> Option<&mut Shelf> {
+        let place = self.terminal_place()?;
+        let at = self.shelves.iter().position(|it| it.place == place).unwrap_or_else(|| {
+            self.shelves.push(Shelf::new(place));
+            self.shelves.len() - 1
+        });
+        self.shelves.get_mut(at)
+    }
+
+    /// What a terminal is called: what its program calls itself, else its number.
     pub fn terminal_name(&self, id: TerminalId, texts: &Texts) -> String {
         let title = self.terminals.iter().find(|it| it.id == id).map_or("", |it| &it.title);
-        match self.tab_terminals().position(|it| it.id == id) {
+        match self.own_terminals().position(|it| it.id == id) {
             _ if !title.is_empty() => title.to_owned(),
             Some(at) => format!("{} {}", texts.terminal, at + 1),
             None => texts.terminal.to_owned(),
         }
     }
 
-    /// The terminals that are shown, the upper one first and that for signing in last.
-    pub fn panes(&mut self) -> impl Iterator<Item = &mut (TerminalId, Pane)> {
+    /// The terminals that are seen, and that for signing in last.
+    pub fn panes(&mut self) -> impl Iterator<Item = (TerminalId, &mut Pane)> {
         let signing = self.agents.signing.as_mut().and_then(|it| it.pane.as_mut());
-        self.pane.iter_mut().chain(&mut self.below).chain(signing)
+        let signing = signing.map(|(id, pane)| (*id, pane));
+        let seen = self.screens.0.iter_mut().flatten().filter_map(|(id, pane)| Some((*id, pane.as_mut()?)));
+        seen.chain(signing)
+    }
+
+    /// The group that is seen there.
+    pub fn group(&self, spot: Spot) -> Option<&Group> {
+        let shelf = self.shelf()?;
+        match (spot, self.tab) {
+            (Spot::Below, _) => shelf.below().filter(|_| shelf.open),
+            (Spot::Beside, Tab::Terminal(id)) => shelf.of(id).filter(|_| self.beside()),
+            _ => None,
+        }
+    }
+
+    /// Which of both the keys are for: the one with the keyboard, or else the one that is there.
+    pub fn terminals_at_hand(&self) -> Option<Spot> {
+        let holds = |spot: &Spot| {
+            let focused = self.screens.focused();
+            self.group(*spot).is_some_and(|it| focused.is_none_or(|focused| it.ids.contains(&focused)))
+        };
+        [Spot::Below, Spot::Beside].into_iter().find(holds)
     }
 
     pub fn shown_terminal(&self) -> Option<&Terminal> {
-        let Tab::Terminal(id) = self.tab else { return None };
-        self.own_terminals().find(|it| self.reviewing && it.id == id)
+        let active = self.group(self.terminals_at_hand()?)?.active;
+        self.own_terminals().find(|it| it.id == active)
     }
 
     pub fn terminals_changed(&mut self, terminals: Vec<Terminal>) {
-        // Where the closed one was.
-        let place = self.tab_terminals().position(|it| Tab::Terminal(it.id) == self.tab);
         self.terminals = terminals;
         self.look_at_signing();
         let known = |id: &TerminalId| self.terminals.iter().any(|it| it.id == *id);
-        self.opening = self.opening.filter(|it| !known(it));
-        let left = if let Tab::Terminal(id) = self.tab { self.halves.get(&id).copied() } else { None };
-        self.halves.retain(|upper, lower| known(upper) && (known(lower) || self.opening == Some(*lower)));
-        if self.opening.is_some_and(|it| Tab::Terminal(it) == self.tab) {
-            return;
-        }
-        if let Some(place) = place.filter(|_| self.shown_terminal().is_none()) {
-            // The other half of the tab stays where it was.
-            let left = left.filter(|it| self.own_terminals().any(|known| known.id == *it));
-            let near = || self.tab_terminals().nth(place.saturating_sub(1)).map(|it| it.id);
-            let near = left.or_else(near);
-            return self.turn_to(near.map_or(Tab::Changes, Tab::Terminal));
-        }
+        self.opening.retain(|it| !known(it));
         self.look_at_terminal();
     }
 
     pub fn terminal_failed(&mut self, id: TerminalId) {
-        self.opening = self.opening.filter(|it| *it != id);
+        self.opening.retain(|it| *it != id);
         self.agents.signing.take_if(|it| it.terminal == id);
-        self.halves.retain(|_, lower| *lower != id);
-        if self.tab == Tab::Terminal(id) {
-            let last = self.tab_terminals().next_back().map(|it| it.id);
-            self.turn_to(last.map_or(Tab::Changes, Tab::Terminal));
+        self.look_at_terminal();
+    }
+
+    /// Gives every terminal of this place a group, and takes those out that are gone.
+    fn sort_terminals(&mut self) {
+        let Some(place) = self.terminal_place() else { return };
+        let home = Thing::at(place).and_then(|it| self.others.homes.of(it));
+        if !self.heard_terminals.contains(&home) {
+            // Those that were there before may still come.
+            return;
         }
+        let mut known: Vec<_> = self.own_terminals().map(|it| it.id).collect();
+        known.extend(&self.opening);
+        // One without terminals and without a wish has nothing to say.
+        let has = self.shelf().is_some();
+        let Some(shelf) = self.shelf_mut().filter(|_| has || !known.is_empty()) else { return };
+        // Those being opened were given a place when they were asked for.
+        known.retain(|it| shelf.of(*it).is_some() || self.terminals.iter().any(|known| known.id == *it));
+        shelf.sort(&known);
     }
 
-    fn lower_terminal(&self) -> Option<&Terminal> {
-        let lower = self.halves.get(&self.shown_terminal()?.id)?;
-        self.own_terminals().find(|it| it.id == *lower)
-    }
-
-    /// Follows the terminals that are shown, and only those.
+    /// Follows the terminals that are seen, and only those.
     pub fn look_at_terminal(&mut self) {
-        let shown = self.shown_terminal().map(|it| it.id);
-        let below = self.lower_terminal().map(|it| it.id);
-        let mut known: Vec<_> = self.pane.take().into_iter().chain(self.below.take()).collect();
-        let mut follow = |id: TerminalId| match known.iter().position(|it| it.0 == id) {
-            Some(at) => known.swap_remove(at),
-            None => self.follow_terminal(id),
+        let tab = match self.tab {
+            Tab::Terminal(id) => self.shelf().and_then(|shelf| {
+                let at = shelf.groups(Spot::Beside).iter().position(|it| it.ids.contains(&id))?;
+                Some((at, shelf.groups(Spot::Beside)[at].ids.clone()))
+            }),
+            _ => None,
         };
-        let (shown, below) = (shown.map(&mut follow), below.map(&mut follow));
-        (self.pane, self.below) = (shown, below);
+        self.sort_terminals();
+        if let (Tab::Terminal(id), Some(shelf)) = (self.tab, self.shelf())
+            && shelf.of(id).is_none()
+        {
+            let tabs = shelf.groups(Spot::Beside);
+            let (at, ids) = tab.unwrap_or_default();
+            // The others of the tab stay where they are. Without them, the tab next to it is shown.
+            let left = tabs.iter().find(|it| it.ids.iter().any(|it| ids.contains(it)));
+            let near = left.or_else(|| tabs.get(at.saturating_sub(1)));
+            self.tab = near.map_or(Tab::Changes, |it| Tab::Terminal(it.active));
+            if self.tab == Tab::Changes && self.reviewing {
+                self.look_at_changes();
+            }
+        }
+        let mut screens = std::mem::take(&mut self.screens);
+        for (places, spot) in screens.0.chunks_mut(MOST).zip([Spot::Below, Spot::Beside]) {
+            let ids = self.group(spot).map_or(&[][..], |it| &it.ids);
+            for place in &mut *places {
+                place.take_if(|it| !ids.contains(&it.0));
+            }
+            for id in ids {
+                let there = places.iter().flatten().any(|it| it.0 == *id);
+                if let Some(free) = places.iter_mut().find(|it| !there && it.is_none()) {
+                    *free = Some((*id, None));
+                }
+            }
+            for (id, pane) in places.iter_mut().flatten() {
+                if pane.is_none() && self.own_terminals().any(|it| it.id == *id) {
+                    *pane = Some(self.follow_terminal(*id));
+                }
+            }
+        }
+        self.screens = screens;
     }
 
     /// From now on, what this terminal shows comes in.
-    pub fn follow_terminal(&self, id: TerminalId) -> (TerminalId, Pane) {
+    pub fn follow_terminal(&self, id: TerminalId) -> Pane {
         let pane = Pane::default();
         if let Some(link) = &self.link {
             let report = link.report();
             link.watch(id, pane.sink(move || report(News::Drawn)));
         }
-        (id, pane)
+        pane
     }
 
-    /// Runs the program with this id in the thread's folder, or the user's own shell.
-    pub fn open_terminal(&mut self, program: Option<String>, tx: &mut Tx) {
-        if let Some(thread) = self.open {
-            self.open_terminal_in(TerminalPlace::Thread { thread }, program, tx);
+    /// Runs the program with this id in the folder at hand, or the user's own shell.
+    pub fn open_terminal(&mut self, program: Option<String>, spot: Spot, tx: &mut Tx) {
+        if let Some(place) = self.terminal_place() {
+            self.start_in(place, program, None, spot, tx);
         }
-    }
-
-    pub fn open_terminal_in(&mut self, place: TerminalPlace, program: Option<String>, tx: &mut Tx) {
-        self.start_in(place, program, None, tx);
     }
 
     /// With a program, one of the project's actions or the user's own shell.
@@ -150,19 +243,33 @@ impl App {
         place: TerminalPlace,
         program: Option<String>,
         action: Option<String>,
+        spot: Spot,
         tx: &mut Tx,
     ) {
+        let room = self.group(spot).and_then(|it| self.screens.pane(it.active)?.room());
+        let Some(id) = self.ask_for_terminal(place, program, action, room.unwrap_or(ROOM)) else { return };
+        let Some(shelf) = self.shelf_mut() else { return };
+        shelf.add(id, spot);
+        self.type_in(id, tx);
+    }
+
+    fn ask_for_terminal(
+        &mut self,
+        place: TerminalPlace,
+        program: Option<String>,
+        action: Option<String>,
+        room: (u16, u16),
+    ) -> Option<TerminalId> {
         // An action is written for the shell of the system, wherever the project is.
         // The one that was chosen is of this computer.
         let here = Thing::at(place).is_none_or(|it| self.others.homes.of(it).is_none());
         let shell = || (here && action.is_none()).then(|| self.own_shell()).flatten();
         let program = program.or_else(shell);
-        let Some(link) = &self.link else { return };
+        let link = self.link.as_ref()?;
         let id = TerminalId::new();
-        let room = self.pane.as_ref().and_then(|it| it.1.room()).unwrap_or(ROOM);
         link.open_terminal(id, place, room, program, action, None);
-        self.opening = Some(id);
-        self.show_tab(Tab::Terminal(id), tx);
+        self.opening.push(id);
+        Some(id)
     }
 
     /// The shell the user chose, while the daemon still knows it. Until it says what there is, it is tried.
@@ -171,30 +278,61 @@ impl App {
         self.shell.clone().filter(|id| self.programs.is_empty() || known(id))
     }
 
-    /// Whether there is room for another one in this tab.
+    /// Shows this one and gives it the keyboard.
+    pub fn type_in(&mut self, id: TerminalId, tx: &mut Tx) {
+        let Some(shelf) = self.shelf_mut() else { return };
+        shelf.activate(id);
+        if shelf.groups(Spot::Beside).iter().any(|it| it.ids.contains(&id)) {
+            self.show_tab(Tab::Terminal(id));
+        } else {
+            shelf.open = true;
+            self.look_at_terminal();
+        }
+        if let Some(at) = self.screens.at(id) {
+            tx.focus_when_shown_in(PLACES[at].key, SCREEN, false);
+        }
+    }
+
+    /// The user went into one by themself.
+    fn entered(&mut self, id: TerminalId) {
+        if let Some(shelf) = self.shelf_mut() {
+            shelf.activate(id);
+        }
+    }
+
+    /// Whether there is room for another one next to the one at hand.
     pub fn can_split(&self) -> bool {
-        self.link.is_some() && self.shown_terminal().is_some_and(|it| !self.halves.contains_key(&it.id))
+        self.link.is_some() && self.shown_terminal().is_some() && self.terminals_at_hand().is_some_and(|it| self.splits(it))
     }
 
-    /// Opens another one in the same folder, below the one that is shown.
-    pub fn split_terminal(&mut self, tx: &mut Tx) {
-        let Some((upper, place)) = self.shown_terminal().map(|it| (it.id, it.place)) else { return };
-        let Some(link) = self.link.as_ref().filter(|_| !self.halves.contains_key(&upper)) else { return };
-        let id = TerminalId::new();
-        let (columns, rows) = self.pane.as_ref().and_then(|it| it.1.room()).unwrap_or(ROOM);
-        let here = Thing::at(place).is_none_or(|it| self.others.homes.of(it).is_none());
-        let shell = self.own_shell().filter(|_| here);
-        link.open_terminal(id, place, (columns, (rows / 2).max(1)), shell, None, None);
-        self.halves.insert(upper, id);
-        self.opening = Some(id);
-        tx.focus_when_shown_in(LOWER, SCREEN, false);
+    fn splits(&self, spot: Spot) -> bool {
+        self.group(spot).is_some_and(|it| !it.is_full())
     }
 
-    /// Looks for something in the terminal that has the keyboard, or else in the upper one.
+    /// Opens another one in the same folder, below the one that is shown or next to it.
+    pub fn split_terminal(&mut self, spot: Spot, stacked: bool, tx: &mut Tx) {
+        let Some(active) = self.group(spot).filter(|it| !it.is_full()).map(|it| it.active) else { return };
+        let Some(place) = self.own_terminals().find(|it| it.id == active).map(|it| it.place) else { return };
+        let (columns, rows) = self.screens.pane(active).and_then(Pane::room).unwrap_or(ROOM);
+        let room = if stacked { (columns, (rows / 2).max(1)) } else { ((columns / 2).max(1), rows) };
+        let Some(id) = self.ask_for_terminal(place, None, None, room) else { return };
+        if let Some(shelf) = self.shelf_mut() {
+            shelf.split(active, id, stacked);
+        }
+        self.type_in(id, tx);
+    }
+
+    /// Whether the terminal with the keyboard can be looked in.
+    pub fn in_own_terminal(&self) -> bool {
+        self.screens.focused().is_some()
+    }
+
+    /// Looks for something in the terminal that has the keyboard, or else in the one at hand.
     pub fn find_in_terminal(&mut self, tx: &mut Tx) {
-        let lower = self.below.as_mut().filter(|it| it.1.is_focused()).map(|it| (it, LOWER));
-        if let Some(((_, pane), key)) = lower.or(self.pane.as_mut().map(|it| (it, UPPER))) {
-            pane.find(key, tx);
+        let id = self.screens.focused().or_else(|| self.shown_terminal().map(|it| it.id));
+        let Some(at) = id.and_then(|it| self.screens.at(it)) else { return };
+        if let Some(pane) = (PLACES[at].write)(self) {
+            pane.find(PLACES[at].key, tx);
         }
     }
 
@@ -204,29 +342,40 @@ impl App {
         }
     }
 
-    /// The terminal of the next tab, or of the one before.
+    /// The next terminal at this place, or the one before.
     pub fn step_terminal(&mut self, next: bool, tx: &mut Tx) {
-        let Some(shown) = self.shown_terminal().map(|it| it.id) else { return };
-        let all: Vec<_> = self.tab_terminals().map(|it| it.id).collect();
-        let Some(at) = all.iter().position(|it| *it == shown) else { return };
+        let Some((spot, shelf)) = self.terminals_at_hand().zip(self.shelf()) else { return };
+        let Some(active) = self.group(spot).map(|it| it.active) else { return };
+        let all: Vec<_> = shelf.groups(spot).iter().flat_map(|it| &it.ids).copied().collect();
+        let Some(at) = all.iter().position(|it| *it == active) else { return };
         let to = if next { at + 1 } else { at + all.len() - 1 } % all.len();
-        self.show_tab(Tab::Terminal(all[to]), tx);
+        self.type_in(all[to], tx);
     }
 
+    /// Whether there are terminals below the chat.
     pub fn shows_terminal(&self) -> bool {
-        self.beside() && matches!(self.tab, Tab::Terminal(_))
+        self.shelf().is_some_and(|it| it.open)
     }
 
-    /// Shows the last terminal or a new one, or goes back to only the chat.
+    /// Shows the terminals below the chat, with a first one if there is none, or hides them. They go on.
     pub fn toggle_terminal(&mut self, tx: &mut Tx) {
-        if self.shows_terminal() {
-            self.close_beside();
-            return;
+        let Some(shelf) = self.shelf_mut() else { return };
+        if shelf.open {
+            shelf.open = false;
+            self.look_at_terminal();
+            return self.write(tx);
         }
-        let known = self.tab_terminals().next_back().map(|it| it.id);
-        match known {
-            Some(id) => self.show_tab(Tab::Terminal(id), tx),
-            None => self.open_terminal(None, tx),
+        match shelf.below().map(|it| it.active) {
+            Some(id) => self.type_in(id, tx),
+            None => self.open_terminal(None, Spot::Below, tx),
+        }
+    }
+
+    /// A new thread goes on with what stood below its first message.
+    pub fn move_terminals(&mut self, thread: ThreadId) {
+        let Some(place) = self.terminal_place() else { return };
+        if let Some(shelf) = self.shelves.iter_mut().find(|it| it.place == place) {
+            shelf.place = TerminalPlace::Thread { thread };
         }
     }
 
@@ -254,40 +403,4 @@ impl App {
         // Other fields have the same key.
         tx.focus_when_shown_in("composer", "input", false);
     }
-}
-
-/// The terminals that are shown, below the tabs.
-pub fn terminal(app: &App, look: &Look) -> El {
-    let ended = |it: Option<&Terminal>| it.filter(|it| it.ended).map(|it| it.code);
-    let upper = crucible_terminal::terminal(app, look, TERMINAL, ended(app.shown_terminal()));
-    let Some(known) = app.lower_terminal() else { return upper };
-    let (id, texts) = (known.id, look.texts);
-    let name = if known.title.is_empty() { texts.terminal } else { &known.title };
-    let head = row()
-        .key("head")
-        .w_full()
-        .pl(18.0)
-        .pr(8.0)
-        .pt(4.0)
-        .gap(8.0)
-        .center_y()
-        .min_h(size::ROW)
-        .child(text(name.to_owned()).font(font::UI).color(look.theme.muted).truncate())
-        .child(spacer())
-        .child(
-            icon_button(look, &icons::X, texts.close)
-                .key("close")
-                .on_press(move |app: &mut App| app.close_terminal(id)),
-        );
-    let lower = crucible_terminal::terminal(app, look, BELOW, ended(Some(known)));
-    let lower = col().key("lower").w_full().h_full().child(head).child(lower);
-    let both = SplitPane::vertical(app.half, upper.h_full(), lower)
-        .key("halves")
-        .min_sizes(HALF_MIN, HALF_MIN)
-        .divider_color(look.theme.line)
-        .label(texts.resize)
-        .on_change(|app: &mut App, ratio| app.half = ratio)
-        .on_double_press(|app: &mut App| app.half = 0.5)
-        .build(&look.theme.kit);
-    col().key("both").w_full().grow(1.0).min_h(0.0).child(both)
 }

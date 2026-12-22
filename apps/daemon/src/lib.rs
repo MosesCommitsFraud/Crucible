@@ -33,6 +33,7 @@ mod machines;
 mod own;
 mod past;
 mod power;
+mod prices;
 mod private;
 mod programs;
 mod quiet;

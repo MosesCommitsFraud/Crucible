@@ -3,6 +3,7 @@
 //! Changes are additive. New optional fields have defaults, and kinds a client does not know yet are read
 //! as `Unknown` where they are only displayed.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -1230,9 +1231,33 @@ pub struct SpentTurn {
     /// See [`Turn::using`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub using: Option<Using>,
+    /// The model that its own counts as, where the user says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts_as: Option<String>,
     /// See [`Usage::limits`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<Limit>,
+}
+
+/// What the user says models cost. Each is named as the agents name it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prices {
+    pub own: BTreeMap<String, Price>,
+    /// Models whose use counts as that of another one.
+    pub counts_as: BTreeMap<String, String>,
+}
+
+/// In US dollars for a million tokens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Price {
+    pub input: f64,
+    pub output: f64,
+    /// As much as the input if nobody says so. The same goes for what is written to the cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write: Option<f64>,
 }
 
 /// What tokens cost by their kind, in US dollars.
@@ -2087,6 +2112,31 @@ impl Account {
     pub fn expected(&self, project: Option<ProjectId>) -> bool {
         (self.common() || !self.missing) && !self.off_in(project)
     }
+}
+
+/// The name of a model in the prices of its maker. Claude Code calls the same one `opus`, `claude-opus-5-5[1m]` and
+/// `claude-opus-5-5-20261001`.
+pub fn priced_name<'a>(account: Option<&Account>, model: &'a str) -> Cow<'a, str> {
+    let base = model.split('[').next().unwrap_or(model);
+    if let Some((name, date)) = base.rsplit_once('-')
+        && base.starts_with("claude-")
+        && date.len() == 8
+        && date.bytes().all(|it| it.is_ascii_digit())
+    {
+        return name.into();
+    }
+    if base.starts_with("claude-") || account.is_none_or(|it| it.provider != "claude") {
+        return base.into();
+    }
+    // The list of the agent says which one a short name stands for, such as "Opus 5.5".
+    let version = |name: &str| {
+        let (family, version) = name.split_once(' ')?;
+        let version = version.split(' ').next()?;
+        let numbers = version.split('.').all(|it| !it.is_empty() && it.bytes().all(|it| it.is_ascii_digit()));
+        numbers.then(|| format!("claude-{}-{}", family.to_lowercase(), version.replace('.', "-")))
+    };
+    let known = account.and_then(|it| it.models.iter().find(|it| it.id == model || it.id == base));
+    known.and_then(|it| version(&it.name)).map_or(base.into(), Cow::Owned)
 }
 
 /// How the user wants an account to be, and its program to be started. What is empty is as usual.

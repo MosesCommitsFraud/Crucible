@@ -15,8 +15,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 use crucible_agent::history::{Answer, Conversation, History, Tokens, key};
 use crucible_client::Profile;
-use crucible_proto::{Elsewhere, Failure, FailureKind, KindCosts, Records, Time, Use};
+use crucible_proto::{Account, Elsewhere, Failure, FailureKind, KindCosts, Prices, Records, Time, Use};
 use serde::{Deserialize, Serialize};
+
+use crate::prices::{self, Named};
 
 const FILE: &str = "elsewhere.json";
 /// The answers that were read, one a line. A later line of the same answer is its newer state.
@@ -30,6 +32,8 @@ const READERS: usize = 4;
 /// An account with the records of its program.
 pub struct Source {
     pub account: String,
+    /// What is known of it, for the names of its models.
+    pub about: Account,
     pub history: History,
 }
 
@@ -235,7 +239,13 @@ impl Reading {
     }
 
     /// Everything since then, without the conversations that Crucible had itself.
-    pub fn spent(&mut self, sources: &[Source], own: &HashMap<String, Time>, since: Time) -> Elsewhere {
+    pub fn spent(
+        &mut self,
+        sources: &[Source],
+        own: &HashMap<String, Time>,
+        prices: &Prices,
+        since: Time,
+    ) -> Elsewhere {
         let records = sources.iter().map(|it| Records {
             account: it.account.clone(),
             folders: it.history.folders.iter().map(|it| it.to_string_lossy().into()).collect(),
@@ -246,7 +256,7 @@ impl Reading {
             sources.iter().filter(|it| self.allowed.get(&it.account) == Some(&true)).collect();
         self.read(&allowed, since);
         self.keep();
-        Elsewhere { records, uses: self.sum(&allowed, own, since) }
+        Elsewhere { records, uses: self.sum(&allowed, own, prices, since) }
     }
 
     /// Looks for files that are new or have grown, and reads what was added.
@@ -295,7 +305,13 @@ impl Reading {
         });
     }
 
-    fn sum(&self, sources: &[&Source], own: &HashMap<String, Time>, since: Time) -> Vec<Use> {
+    fn sum(
+        &self,
+        sources: &[&Source],
+        own: &HashMap<String, Time>,
+        prices: &Prices,
+        since: Time,
+    ) -> Vec<Use> {
         let mut answers: Vec<(&Source, &Answer)> = Vec::new();
         for source in sources {
             let kept = self.kept.iter().filter(|(place, _)| place.0 == source.account);
@@ -314,10 +330,12 @@ impl Reading {
             if !seen.insert((&source.account, answer.key)) || ours(answer) {
                 continue;
             }
-            let place = (answer.at / HOUR, &source.account, &answer.model, &answer.effort, &answer.folder);
+            let named = Named::of(Some(&source.about), &answer.model);
+            let model = named.counts_as(prices).unwrap_or(&answer.model);
+            let place = (answer.at / HOUR, &source.account, model, &answer.effort, &answer.folder);
             let sum = uses.entry(place).or_insert_with(|| Use {
                 account: source.account.clone(),
-                model: answer.model.to_string(),
+                model: model.to_owned(),
                 effort: answer.effort.as_deref().map(str::to_owned),
                 folder: answer.folder.as_deref().map(str::to_owned),
                 cost: Some(0.0),
@@ -330,8 +348,7 @@ impl Reading {
             sum.output += answer.tokens.output;
             sum.cache_read += answer.tokens.cache_read;
             sum.cache_write += answer.tokens.cache_write;
-            let cost = (source.history.price)(answer);
-            let kinds = cost.and_then(|it| source.history.kinds(&answer.model, &answer.tokens, Some(it)));
+            let (cost, kinds) = prices::answer(prices, &source.history, &named, answer);
             sum.cost = sum.cost.zip(cost).map(|(one, other)| one + other);
             sum.kinds = sum.kinds.zip(kinds).map(|(one, other)| KindCosts {
                 input: one.input + other.input,
@@ -426,10 +443,10 @@ mod tests {
             price: |it| (&*it.model == "m").then_some(0.5),
             teller: None,
         };
-        let sources = [Source { account: "one".into(), history }];
+        let sources = [Source { account: "one".into(), about: Account::default(), history }];
         let own = HashMap::from([("own".to_owned(), 0)]);
         let mut reading = Reading::open(&profile, hour(60)).unwrap();
-        let spent = reading.spent(&sources, &own, hour(1));
+        let spent = reading.spent(&sources, &own, &Prices::default(), hour(1));
         assert_eq!((spent.records[0].allowed, spent.uses.len(), reading.known.len()), (None, 0, 0));
 
         let said = |it: &Elsewhere| -> Vec<(Time, u32, u64, Option<f64>)> {
@@ -437,7 +454,7 @@ mod tests {
         };
         reading.allow("one", true).unwrap();
         let both = [(hour(50) + 9, 2, 20, Some(1.0)), (hour(52), 1, 10, None), (hour(52), 1, 10, Some(0.5))];
-        let spent = reading.spent(&sources, &own, hour(1));
+        let spent = reading.spent(&sources, &own, &Prices::default(), hour(1));
         assert_eq!(said(&spent), both);
         // Both of the first hour were in the same conversation, and one of the second in another.
         let sessions: Vec<_> = spent.uses.iter().map(|it| it.sessions.clone()).collect();
@@ -451,30 +468,33 @@ mod tests {
         std::fs::write(folder.join("one.jsonl"), format!("{first}s e {} m\n", hour(53))).unwrap();
         std::fs::remove_file(folder.join("deep/two.jsonl")).unwrap();
         let later = [(hour(52), 1, 10, None), (hour(52), 1, 10, Some(0.5)), (hour(53), 1, 10, Some(0.5))];
-        assert_eq!(said(&reading.spent(&sources, &own, hour(52))), later);
+        assert_eq!(said(&reading.spent(&sources, &own, &Prices::default(), hour(52))), later);
         let mut reading = Reading::open(&profile, hour(60)).unwrap();
-        assert_eq!(said(&reading.spent(&sources, &own, hour(52))), later);
+        assert_eq!(said(&reading.spent(&sources, &own, &Prices::default(), hour(52))), later);
         std::fs::remove_dir_all(&folder).unwrap();
         let mut reading = Reading::open(&profile, hour(60)).unwrap();
-        assert_eq!(said(&reading.spent(&sources, &own, hour(52))), later);
+        assert_eq!(said(&reading.spent(&sources, &own, &Prices::default(), hour(52))), later);
         // What was said is not kept.
         let kept = std::fs::read_to_string(profile.data().join(KEPT)).unwrap();
         assert!(kept.lines().count() >= 5 && !kept.contains("one.jsonl"), "{kept}");
 
         // Long ago is forgotten.
         let mut reading = Reading::open(&profile, hour(53) + KEEP + 1).unwrap();
-        assert_eq!(reading.spent(&sources, &own, 0).uses.len(), 0);
+        assert_eq!(reading.spent(&sources, &own, &Prices::default(), 0).uses.len(), 0);
         let mut reading = Reading::open(&profile, hour(60)).unwrap();
-        assert_eq!(said(&reading.spent(&sources, &own, hour(52))), []);
+        assert_eq!(said(&reading.spent(&sources, &own, &Prices::default(), hour(52))), []);
 
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("one.jsonl"), &first).unwrap();
-        reading.spent(&sources, &own, hour(1));
+        reading.spent(&sources, &own, &Prices::default(), hour(1));
         reading.allow("one", false).unwrap();
-        assert_eq!((reading.spent(&sources, &own, 0).uses.len(), reading.known.len()), (0, 0));
+        assert_eq!(
+            (reading.spent(&sources, &own, &Prices::default(), 0).uses.len(), reading.known.len()),
+            (0, 0)
+        );
         let mut reading = Reading::open(&profile, hour(60)).unwrap();
         reading.allow("one", true).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
-        assert_eq!(reading.spent(&sources, &own, 0).uses.len(), 0);
+        assert_eq!(reading.spent(&sources, &own, &Prices::default(), 0).uses.len(), 0);
     }
 }

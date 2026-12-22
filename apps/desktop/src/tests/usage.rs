@@ -459,3 +459,37 @@ fn records_are_read_when_the_person_allows_it_and_no_longer_when_not() {
         assert_eq!(records[0].allowed, Some(false));
     });
 }
+
+#[test]
+fn what_a_model_costs_is_said_by_the_user() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("records");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("one.jsonl"), "answer 1\nanswer 2\n").unwrap();
+    with_agent(Profile::new(dir.path().join("data")), Arc::new(Recorded(folder)), |profile| {
+        let mut window = Window::connected(profile);
+        window.click("/ways/usage");
+        window.rt.update(|app, _| app.show_usage(Topic::Cost));
+        window.until(|app| !app.accounts.is_empty() && app.spending.here.elsewhere.is_some());
+        window.settle();
+        window.click("/answer/allow");
+        let sum = |app: &App| {
+            let uses = &app.spending.here.elsewhere.as_ref()?.uses;
+            uses.first().map(|it| (it.model.clone(), it.cost))
+        };
+        window.until(|app| sum(app).is_some());
+        window.rt.update(|app, _| app.edit_prices(Some("claude-opus-5-5".into())));
+        window.wait("the line for it", |it| there(it, "/rate-0"));
+        window.settle();
+        for (field, words) in [("/rate-0", "0"), ("/rate-1", "1000000")] {
+            window.click(field);
+            window.press(Key::Text(words.into()));
+        }
+        window.settle();
+        window.click("/save");
+        window.until(|app| sum(app).is_some_and(|it| it.1 != Some(4.0)));
+        assert_eq!(sum(&window.rt.state).unwrap(), ("claude-opus-5-5".into(), Some(140.0)));
+        window.settle();
+        assert!(window.shows(texts().prices_saved));
+    });
+}

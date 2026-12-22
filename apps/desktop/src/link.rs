@@ -10,6 +10,7 @@ use crucible_client::ssh::{Found as Brought, Host, Keys, Trouble};
 use crucible_client::{Client, ClientError, Profile, Route, Sink, Update, Watching};
 use crucible_diff::{Kinds, by_kind};
 use crucible_files::{Change, Save};
+use crucible_proto::Prices;
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Compared, Content, Conversation, Cookies,
@@ -217,6 +218,8 @@ pub enum News {
     Left(ThreadId, Result<Option<Outgoing>, Failure>),
     Storage(Result<Measured, Failure>),
     /// What the turns used.
+    /// What the user says models cost on a computer.
+    Prices(Option<Arc<str>>, Result<Prices, Failure>),
     Spent(Option<Arc<str>>, Result<Spent, Failure>),
     /// The same for what ran without Crucible.
     Elsewhere(Option<Arc<str>>, Result<Elsewhere, Failure>),
@@ -412,6 +415,7 @@ enum Wish {
     Push(ThreadId),
     Storage,
     /// Since then.
+    Prices(Option<Prices>),
     Spent(Time),
     Elsewhere(Time, Option<(String, bool)>),
     Machine,
@@ -617,6 +621,7 @@ fn from_other(address: Arc<str>, report: Report) -> Report {
             News::Load(load) => News::OtherLoad(address.clone(), load),
             News::Vms(None, vms, acted) => News::Vms(Some(address.clone()), vms, acted),
             News::Hosts(None, asked, said) => News::Hosts(Some(address.clone()), asked, said),
+            News::Prices(None, prices) => News::Prices(Some(address.clone()), prices),
             News::Spent(None, spent) => News::Spent(Some(address.clone()), spent),
             News::Elsewhere(None, spent) => News::Elsewhere(Some(address.clone()), spent),
             News::Browsed(None, tabs) => News::Browsed(Some(address.clone()), tabs),
@@ -1285,6 +1290,11 @@ impl Link {
     /// `home` is the address of another computer.
     pub fn spent(&self, home: Option<&str>, since: Time) {
         self.wish_at(home, Wish::Spent(since));
+    }
+
+    /// Changes them before that, if there are any. Answered with [`News::Prices`].
+    pub fn prices(&self, home: Option<&str>, set: Option<Prices>) {
+        self.wish_at(home, Wish::Prices(set));
     }
 
     /// Before that allows or forbids to read the records of an account, if it is named.
@@ -2098,6 +2108,17 @@ async fn serve(
                         };
                         report(News::Machine(match known.await {
                             Ok(known) => known,
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::Prices(set)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    let call = set.map_or(Call::Prices, |prices| Call::SetPrices { prices });
+                    tokio::spawn(async move {
+                        report(News::Prices(None, match client.call(call).await {
+                            Ok(Reply::Prices(prices)) => Ok(prices),
+                            Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         }));
                     });

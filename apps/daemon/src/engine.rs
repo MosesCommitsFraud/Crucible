@@ -19,10 +19,10 @@ use crucible_proto::{
     Account, AccountSetup, Answer, Attachment, Blob, COMPACT, Changes, Chores, Cleared, Command, CommandId,
     Commit, Content, Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId, HtmlPage, IssueAct,
     IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept, LargeFile, LineRemark, Listening, Logged,
-    Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction, ProjectId, PullQuery, PullState,
-    Reason, ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind, Section, Server, Skill, Span,
-    Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolClass, Trees, Turn, TurnId,
-    TurnState, Upkeep, Verdict, WorktreeSetup,
+    Measured, Merging, NameKind, Named, NoticeAct, Outgoing, Prices, ProjectAction, ProjectId, PullQuery,
+    PullState, Reason, ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind, Section, Server,
+    Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolClass, Trees, Turn,
+    TurnId, TurnState, Upkeep, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -168,6 +168,10 @@ enum Message {
     },
     Rests {
         reply: oneshot::Sender<Result<bool, Failure>>,
+    },
+    Prices {
+        set: Option<Prices>,
+        reply: oneshot::Sender<Answered>,
     },
     Upkeep {
         set: Option<Upkeep>,
@@ -711,6 +715,10 @@ impl Engine {
         self.ask(|reply| Message::Upkeep { set, reply }).await
     }
 
+    pub async fn prices(&self, set: Option<Prices>) -> Answered {
+        self.ask(|reply| Message::Prices { set, reply }).await
+    }
+
     /// Like [`Self::check_accounts`], but only for what is left of the limits.
     pub async fn check_limits(&self) -> Answered {
         let providers = self.ask(|reply| Message::Providers { reply }).await?;
@@ -727,19 +735,23 @@ impl Engine {
     /// What the turns in Crucible used since then.
     pub async fn spent(&self, since: Time) -> Answered {
         let providers = self.ask(|reply| Message::Providers { reply }).await?;
-        let histories = providers.into_iter().filter_map(|(id, it)| Some((id, it.history()?))).collect();
-        said::spent(self.profile.database(), histories, since).await
+        let histories =
+            providers.into_iter().filter_map(|(id, it)| Some((id, (it.account(), it.history()?))));
+        let histories = histories.collect();
+        let Reply::Prices(prices) = self.prices(None).await? else { unreachable!() };
+        said::spent(self.profile.database(), histories, prices, since).await
     }
 
     /// What the agents used without Crucible. Accounts that only Crucible uses have nothing to say about that.
     pub async fn spent_elsewhere(&self, since: Time, allow: Option<(String, bool)>) -> Answered {
         let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let Reply::Prices(prices) = self.prices(None).await? else { unreachable!() };
         let (reading, database) = (self.elsewhere.clone(), self.profile.database());
         let look = move || {
             let others = providers.into_values().map(|it| (it.account(), it));
             let others = others.filter(|(account, _)| !account.own && !account.missing);
             let sources = others.filter_map(|(it, provider)| {
-                Some(elsewhere::Source { account: it.id, history: provider.history()? })
+                Some(elsewhere::Source { account: it.id.clone(), about: it, history: provider.history()? })
             });
             let sources: Vec<_> = sources.collect();
             let own = crucible_store::natives(&database).map_err(|it| internal(&it))?;
@@ -750,7 +762,7 @@ impl Engine {
                 }
                 reading.allow(&account, allowed)?;
             }
-            Ok(Reply::SpentElsewhere(reading.spent(&sources, &own, since)))
+            Ok(Reply::SpentElsewhere(reading.spent(&sources, &own, &prices, since)))
         };
         let spent = tokio::task::spawn_blocking(look).await;
         spent.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?
@@ -2520,6 +2532,10 @@ impl Worker {
             }
             Message::Rests { reply } => {
                 let _ = reply.send(Ok(!self.state.threads.keys().any(|it| self.works(it))));
+            }
+            Message::Prices { set, reply } => {
+                let done = set.map_or(Ok(()), |it| self.tuning.set_prices(it));
+                let _ = reply.send(done.map(|()| Reply::Prices(self.tuning.prices())));
             }
             Message::Upkeep { set, reply } => {
                 let done = set.map_or(Ok(()), |it| self.tuning.set_upkeep(it));

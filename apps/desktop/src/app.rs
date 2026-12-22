@@ -1138,6 +1138,7 @@ impl App {
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
             News::Storage(result) => self.storage_measured(result),
             News::Cleared(result) => self.storage_cleared(result),
+            News::Prices(home, result) => self.prices_known(home, result),
             News::Spent(home, result) => self.spent_known(home, result),
             News::Elsewhere(home, result) => self.elsewhere_known(home, result),
             News::Machine(result) => self.machine_known(result),

@@ -9,7 +9,8 @@ use anyhow::{Context, Result};
 use crucible_agent::Setup;
 use crucible_client::Profile;
 use crucible_proto::{
-    Account, AccountSetup, Failure, FailureKind, Idle, Model, ProjectId, Reason, Time, Upkeep, Variable,
+    Account, AccountSetup, Failure, FailureKind, Idle, Model, Prices, ProjectId, Reason, Time, Upkeep,
+    Variable,
 };
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +25,7 @@ struct Kept {
     /// What the agents' own logins are called instead. Accounts that were added have a name anyway.
     names: BTreeMap<String, String>,
     upkeep: Upkeep,
+    prices: Prices,
 }
 
 pub struct Tuning {
@@ -133,6 +135,15 @@ impl Tuning {
 
     pub fn set_upkeep(&mut self, upkeep: Upkeep) -> Result<(), Failure> {
         self.change(|kept| kept.upkeep = upkeep)
+    }
+
+    pub fn prices(&self) -> Prices {
+        self.kept.prices.clone()
+    }
+
+    pub fn set_prices(&mut self, prices: Prices) -> Result<(), Failure> {
+        crate::prices::check(&prices)?;
+        self.change(|kept| kept.prices = prices)
     }
 
     pub fn begin(&mut self) {

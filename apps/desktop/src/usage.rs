@@ -10,6 +10,7 @@ mod header;
 pub mod limits;
 mod model;
 mod overview;
+mod prices;
 pub mod reported;
 mod sums;
 
@@ -165,6 +166,8 @@ pub struct Spending {
     pointed: Option<chart::Pointed>,
     /// The model whose own window is open.
     pub open: Option<causes::By>,
+    /// What models cost, while the user changes it.
+    prices: Option<prices::Editing>,
     /// The agents that are not to be allowed, while the page asks for it.
     denied: BTreeSet<(Home, String)>,
     /// The window of a subscription the pointer is on.
@@ -354,6 +357,7 @@ impl App {
 pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
     let texts = look.texts;
     let topic = app.spending.shown.topic;
+    prices::dialog(app, look, layer);
     let note = |said: String| {
         text(said).key("note").font(font::UI).color(look.theme.t.muted_foreground).wrap().w_full()
     };

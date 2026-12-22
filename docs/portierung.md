@@ -123,7 +123,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Ein Pull Request neben der Liste, mit Übersicht, Verlauf, Code, Checks samt Logs und „Beheben“ (offen: Diskussionen im Code, Ansicht für ein geführtes Review). Weggelassen: Stapel von Pull Requests, denn kein Vergleichsbild zeigt einen.
 - [x] Issues aller Projekte auf einer Seite, eines neben der Liste, mit Anlegen und „Daran arbeiten“ (offen: Threads mit einem Issue verknüpfen). Weggelassen: mehrere Herkünfte für ein Projekt. Projekt und Nummer benennen in Crucible überall ein Issue, bei mehreren Trackern wäre das nicht mehr eindeutig.
 - [x] Beide Listen, ein Pull Request und ein Issue auch als Reiter rechts neben dem Chat (offen: „Verknüpftes“, die Pull Requests und Issues, die zu einem Thread gehören)
-- [x] Nutzung mit Kosten, Tokens und Limits (offen: eigene Preise für Modelle)
+- [x] Nutzung mit Kosten, Tokens und Limits, dazu eigene Preise für Modelle
 
 ### 7. Einstellungen und Bedienung
 

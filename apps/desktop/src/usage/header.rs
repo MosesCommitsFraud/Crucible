@@ -259,6 +259,10 @@ fn computers(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             }
         }));
     }
+    let prices = MenuItem::new(texts.model_prices)
+        .key("prices")
+        .lead(crate::pull_list::filters::sign(look, &icons::SLIDERS_HORIZONTAL));
+    menu = menu.separator().item(prices.on_select(|app: &mut App| app.edit_prices(None)));
     menu.build(&look.theme.kit, layer)
 }
 

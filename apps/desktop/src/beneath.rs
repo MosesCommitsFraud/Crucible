@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use crucible_kit::{KeepsFocus, Look};
-use crucible_proto::{RequestKind, ThreadId};
+use crucible_proto::ThreadId;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, ScrollSpec, Tx, col, icon, row, text};
 
@@ -35,7 +35,7 @@ impl App {
 
     fn need(&self, thread: ThreadId) -> Option<Need> {
         let first = self.state.requests_of(thread).next()?;
-        let question = matches!(first.kind, RequestKind::Question { .. });
+        let question = first.kind.wants_input();
         Some(if question { Need::Answer } else { Need::Approval })
     }
 
@@ -79,7 +79,7 @@ pub fn menus(app: &App, look: &Look, layer: &mut Vec<El>) {
 
 /// Which of them wait, at the end of the conversation. Not while the open thread itself waits.
 pub fn line(app: &App, look: &Look) -> Option<El> {
-    if app.asked().is_some() {
+    if app.open.is_some_and(|it| app.state.requests_of(it).next().is_some()) {
         return None;
     }
     let waiting = app.waiting_beneath();

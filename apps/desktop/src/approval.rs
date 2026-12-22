@@ -1,4 +1,4 @@
-//! A permission the agent waits for, as a card at the end of the conversation.
+//! What the agent waits for, as a card at the end of the conversation.
 
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{Answer, Request, RequestId, RequestKind, ThreadId, ToolClass};
@@ -9,11 +9,13 @@ use rune_kit::{Menu, MenuItem, Placement};
 use crate::app::App;
 use crate::plan;
 use crate::shortcuts::Shortcut;
+use crate::wishes;
 
 /// All that wait, in the order they were asked.
 pub fn cards(app: &App, look: &Look, thread: ThreadId) -> impl Iterator<Item = El> {
     app.to_decide(thread).map(|it| match &it.kind {
         RequestKind::Plan { plan } => plan::card(app, look, it.id, plan),
+        RequestKind::Secret(_) => wishes::card(app, look, it),
         _ => card(app, look, it),
     })
 }
@@ -24,6 +26,7 @@ pub fn menus(app: &App, look: &Look, thread: ThreadId, layer: &mut Vec<El>) {
         match &it.kind {
             RequestKind::Plan { plan } => drop(plan::menu(app, look, it.id, plan, layer)),
             RequestKind::Permission { .. } => drop(more(app, look, it, layer)),
+            RequestKind::Secret(_) => wishes::menus(app, look, it, layer),
             RequestKind::Question { .. } => {}
         }
     }

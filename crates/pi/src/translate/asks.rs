@@ -30,7 +30,7 @@ impl Ask {
             &self.native,
             match answer {
                 Answer::Allow | Answer::AllowSession | Answer::AllowAlways => json!({ "confirmed": true }),
-                Answer::Deny { .. } => json!({ "confirmed": false }),
+                Answer::Deny { .. } | Answer::Saved { .. } => json!({ "confirmed": false }),
                 Answer::Choices { choices } => match choices.first().and_then(|it| it.first()) {
                     Some(value) => json!({ "value": value }),
                     None => json!({ "cancelled": true }),

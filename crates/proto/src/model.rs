@@ -1944,6 +1944,15 @@ pub enum RequestKind {
     Plan {
         plan: String,
     },
+    /// Answered with [`Call::AnswerSecret`](crate::Call::AnswerSecret), or declined like the others.
+    Secret(crate::SecretWish),
+}
+
+impl RequestKind {
+    /// Whether the agent wants to be told something, and not only whether it may.
+    pub fn wants_input(&self) -> bool {
+        matches!(self, Self::Question { .. } | Self::Secret(_))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1987,6 +1996,10 @@ pub enum Answer {
     /// One entry per question, with the chosen labels or the user's own words.
     Choices {
         choices: Vec<Vec<String>>,
+    },
+    /// Where the daemon has put the values that were asked for, by the names of the fields.
+    Saved {
+        files: std::collections::BTreeMap<String, String>,
     },
 }
 

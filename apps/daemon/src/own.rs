@@ -5,7 +5,8 @@ use std::collections::HashMap;
 
 use crucible_core::State;
 use crucible_proto::{
-    Conversation, Failure, FailureKind, ItemKind, OwnTool, Reason, ThreadId, ThreadState, without_quotes,
+    Conversation, Failure, FailureKind, ItemKind, MOST_FIELDS, OwnTool, Reason, SecretField, SecretWish,
+    ThreadId, ThreadState, is_key_name, without_quotes,
 };
 use serde_json::json;
 
@@ -20,6 +21,7 @@ pub const TASK_CANCEL: &str = "task_cancel";
 pub const TASK_REPORT: &str = "task_report";
 pub const ACCOUNTS: &str = "list_accounts";
 pub const ADVISOR: &str = "advisor_ask";
+pub const SECRET: &str = "request_secret";
 
 /// How often an agent may ask its advisor before the user writes again.
 pub const MOST_ADVICE: u8 = 3;
@@ -137,7 +139,7 @@ pub fn off_in(mut off: Vec<String>, browser: Option<bool>) -> Vec<String> {
 /// The group a tool belongs to.
 pub fn group(tool: &str) -> &'static str {
     match tool {
-        RENAME | ABOUT | SIBLINGS | FIND => "threads",
+        RENAME | ABOUT | SIBLINGS | FIND | SECRET => "threads",
         tool if crate::html::TOOLS.contains(&tool) => "threads",
         MACHINE => "machine",
         MODELS => "models",
@@ -193,6 +195,40 @@ pub fn tools() -> Vec<OwnTool> {
             name: SIBLINGS.into(),
             description: "List the other threads of this project with their id, state and branch.".into(),
             schema: none.clone(),
+        },
+        OwnTool {
+            name: SECRET.into(),
+            description: "Ask the user for a password, key or code in a private card, one value for each input. \
+                          Open it instead of offering it, and never ask for a secret in the conversation. You get \
+                          a file with the value, never the value: read it only inside a command, such as \
+                          `tool login \"$(cat <file>)\"`, and never print it. It is deleted after 24 hours."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "label": { "type": "string", "description": "The title of the card, such as GitHub webhook secret" },
+                    "reason": { "type": "string", "description": "What it is for and where to get it. A link goes into url" },
+                    "url": { "type": "string", "description": "The page to sign in or to get the value" },
+                    "placeholder": { "type": "string" },
+                    "fields": {
+                        "type": "array",
+                        "maxItems": MOST_FIELDS,
+                        "description": "Several values in one card, such as an address and a password. You get files by their names",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": { "type": "string", "description": "Letters, digits and _" },
+                                "label": { "type": "string" },
+                                "placeholder": { "type": "string" },
+                                "secret": { "type": "boolean", "description": "false shows what is typed, such as an address" },
+                                "optional": { "type": "boolean" },
+                            },
+                            "required": ["name", "label"],
+                        },
+                    },
+                },
+                "required": ["label", "reason"],
+            }),
         },
         OwnTool {
             name: MACHINE.into(),
@@ -525,6 +561,39 @@ pub fn told(state: &State, id: ThreadId, tool: &str) -> Result<String, Failure> 
             format!("there is no tool called {tool}"),
         )),
     }
+}
+
+/// What an agent asks the user for, if it can be asked like this.
+pub fn secret_wish(arguments: &serde_json::Value) -> Result<SecretWish, Failure> {
+    let wrong = |said: &str| Failure::new(FailureKind::Invalid, said);
+    let said = |of: &serde_json::Value, key: &str| {
+        of[key].as_str().map(str::trim).filter(|it| !it.is_empty()).map(str::to_owned)
+    };
+    let needs =
+        |of: &serde_json::Value, key: &str| said(of, key).ok_or_else(|| wrong(&format!("{key} is missing")));
+    let url = said(arguments, "url");
+    if url.as_ref().is_some_and(|it| !(it.starts_with("https://") || it.starts_with("http://"))) {
+        return Err(wrong("url has to begin with https:// or http://"));
+    }
+    let mut fields: Vec<SecretField> = Vec::new();
+    for it in arguments["fields"].as_array().into_iter().flatten() {
+        let field = SecretField {
+            name: needs(it, "name")?,
+            label: needs(it, "label")?,
+            placeholder: said(it, "placeholder"),
+            plain: it["secret"] == false,
+            optional: it["optional"] == true,
+        };
+        if !is_key_name(&field.name) || fields.iter().any(|other| other.name == field.name) {
+            return Err(wrong("each field needs a name of its own of letters, digits and _"));
+        }
+        fields.push(field);
+    }
+    if fields.len() > MOST_FIELDS {
+        return Err(wrong("these are too many fields"));
+    }
+    let (label, reason) = (needs(arguments, "label")?, needs(arguments, "reason")?);
+    Ok(SecretWish { label, reason, url, placeholder: said(arguments, "placeholder"), fields })
 }
 
 /// The thread that the agent names, from the text of its id.

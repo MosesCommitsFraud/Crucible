@@ -18,10 +18,10 @@ use crucible_proto::{
     IssueAct, IssueDetail, IssuePlace, IssueQuery, IssueSource, IssueTemplate, Kept, KnownProject,
     LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program,
     ProjectFolder, ProjectId, Publish, Published, Pull, PullAct, PullArtifacts, PullDetail, PullEdit,
-    PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run,
-    RunAct, RunDetail, Said, SecretReference, SecretStore, SecretStoreChange, Section, Server, Skill, Span,
-    Spent, Strictly, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, ToolLeave, Touched, TurnId,
-    Underway, Verdict, WorktreeSetup, Writing, WritingNow,
+    PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository,
+    RequestId, Run, RunAct, RunDetail, Said, SecretReference, SecretStore, SecretStoreChange, Section,
+    Server, Skill, Span, Spent, Strictly, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, ToolLeave,
+    Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing, WritingNow,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -168,6 +168,8 @@ pub enum News {
     SecretChecked(SecretReference, Result<(), Failure>),
     /// The file of a key for a message, by its number there.
     KeyKept(Option<ThreadId>, u64, Result<String, Failure>),
+    /// Whether the agent got what it asked for.
+    SecretGiven(RequestId, Result<(), Failure>),
     /// The services there is a token for, or why a change of them failed.
     Services(Result<Vec<crucible_proto::SignedIn>, Failure>),
     /// To what was asked with that number.
@@ -398,6 +400,7 @@ enum Wish {
     CheckSecret(SecretReference),
     /// For the message to this thread, or for a new one at this place, by its number there.
     KeepKey(Option<ThreadId>, u64, Call, Option<Thing>),
+    GiveSecret(ThreadId, RequestId, Call),
     Services(Call),
     Generators(u64, Call),
     Registry(u64, Call),
@@ -587,6 +590,7 @@ impl Wish {
             | Self::SaveFile(it, _)
             | Self::WriteFile(it, ..)
             | Self::KeepKey(Some(it), ..)
+            | Self::GiveSecret(it, ..)
             | Self::Attach(Some(it), ..) => Some(Thing::Thread(*it)),
             Self::About(it, _) => Some(Thing::Thread(it.thread)),
             Self::Repository(it)
@@ -1013,6 +1017,11 @@ impl Link {
     /// Answered with [`News::KeyKept`]. A new thread will be at `place`.
     pub fn keep_key(&self, draft: Option<ThreadId>, number: u64, call: Call, place: Option<Thing>) {
         self.wish(Wish::KeepKey(draft, number, call, place));
+    }
+
+    /// Answered with [`News::SecretGiven`].
+    pub fn give_secret(&self, thread: ThreadId, request: RequestId, call: Call) {
+        self.wish(Wish::GiveSecret(thread, request, call));
     }
 
     pub fn check_secret(&self, secret: SecretReference) {
@@ -2833,6 +2842,13 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::KeyKept(draft, number, answer));
+                    });
+                }
+                Some(Wish::GiveSecret(_, request, call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let answer = client.call(call).await.map(drop).map_err(Into::into);
+                        report(News::SecretGiven(request, answer));
                     });
                 }
                 Some(Wish::Services(call)) => {

@@ -140,6 +140,13 @@ impl App {
             return false;
         }
         let Some((keys, rest)) = keys_in(pasted) else { return false };
+        // An agent may be waiting for just this one.
+        if let [key] = keys.as_slice()
+            && rest.trim().is_empty()
+            && self.fill_wish(&key.value)
+        {
+            return true;
+        }
         for key in keys {
             self.pasted.put(self.open, key);
         }

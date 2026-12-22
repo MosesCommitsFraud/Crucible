@@ -1,9 +1,11 @@
 //! Keys that are pasted into a message: they wait, the daemon keeps them, and the message only names their files.
 
-use crucible_proto::kept_keys_in;
+use crucible_client::Update;
+use crucible_proto::{Event, Request, RequestId, RequestKind, SecretWish, TurnId, kept_keys_in};
 use rune::ClipboardContent;
 
 use super::{Window, scene, texts, with_daemon};
+use crate::link::News;
 
 fn there(window: &Window, end: &str) -> bool {
     window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(end))
@@ -110,4 +112,69 @@ fn no_key_that_waits_is_written_down() {
     let app = &window.rt.state;
     let drafts = app.draft_of(app.open).unwrap_or_default();
     assert!(!drafts.contains("made-up") && !app.written_text().contains("made-up"));
+}
+
+/// The agent of the open thread asks for something.
+fn wants(window: &mut Window, wish: SecretWish) -> RequestId {
+    let app = &mut window.rt.state;
+    let (id, thread) = (RequestId::new(), app.open.expect("a thread is open"));
+    let kind = RequestKind::Secret(wish);
+    let request = Request { id, thread, turn: TurnId::new(), generation: 1, native: "1".into(), kind };
+    let event = Event::RequestOpened(request);
+    window.rt.update(move |app, _| app.hear(News::from(Update::Event { seq: 90, event })));
+    window.settle();
+    id
+}
+
+#[test]
+fn an_agent_gets_what_it_asks_for_only_from_the_card() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("secret-wish"));
+    window.settle();
+    assert!(window.shows("GitHub webhook secret") && window.shows(texts.save_secret));
+    // What is written meanwhile is a message, and no key decides about it.
+    assert!(window.rt.state.asked().is_none() && window.rt.state.decides().is_none());
+    window.rt.update(|app, _| assert!(app.fill_wish("made-up")));
+    window.settle();
+    let id = window.rt.state.state.requests.values().next().unwrap().id;
+    assert!(!window.rt.state.wishes.is_shown(id, ""));
+    window.click("/see");
+    window.settle();
+    assert!(window.rt.state.wishes.is_shown(id, ""));
+    // There is no other place for a second one.
+    window.rt.update(|app, _| assert!(!app.fill_wish("another")));
+    window.click("/access");
+    window.settle();
+    assert!(window.shows(texts.keys_kept_apart));
+}
+
+#[test]
+fn a_pasted_key_goes_to_the_agent_that_waits_for_it() {
+    with_daemon(|profile| {
+        let texts = texts();
+        let mut window = Window::connected(profile);
+        window.rt.update(|app, tx| {
+            app.free = true;
+            app.write(tx);
+            app.rewrite("say hello".to_owned());
+            app.send();
+        });
+        window.until(|app| {
+            app.open.is_some_and(|it| app.state.threads.contains_key(&it)) && !app.chat.working()
+        });
+        let request = wants(&mut window, crate::demo::pasted::hook());
+        window.rt.update(|app, _| assert!(app.paste(&ClipboardContent::new(key()))));
+        window.settle();
+        assert!(window.rt.state.waiting_keys().is_empty() && window.rt.state.written_text().is_empty());
+        // The daemon knows of no such request, so what was typed stays for another try.
+        window.click("/buttons/save");
+        window.wait("the refusal", |window| window.shows(texts.secret_not_given));
+        window.rt.update(|app, _| assert!(!app.fill_wish("another")));
+        let thread = window.rt.state.open.unwrap();
+        window.rt.update(move |app, _| {
+            app.hear(News::from(Update::Event { seq: 91, event: Event::RequestClosed { thread, request } }))
+        });
+        window.settle();
+        assert!(!window.shows(texts.save_secret));
+    });
 }

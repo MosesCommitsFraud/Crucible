@@ -1025,6 +1025,7 @@ impl State {
                 questions.len() == choices.len()
             }
             (RequestKind::Permission { .. } | RequestKind::Plan { .. }, Answer::Allow) => true,
+            (RequestKind::Secret(_), Answer::Saved { .. }) => true,
             (RequestKind::Permission { lasting, .. }, Answer::AllowSession) => *lasting,
             // Only a project can keep it.
             (RequestKind::Permission { always, .. }, Answer::AllowAlways) => {

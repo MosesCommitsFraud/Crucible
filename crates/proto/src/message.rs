@@ -1,5 +1,7 @@
 //! Control messages after the handshake.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::Time;
@@ -8,7 +10,7 @@ use crate::blob::Blob;
 use crate::generators::Generator;
 use crate::guides::GuideNow;
 use crate::hosts::HostSeen;
-use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
+use crate::ids::{CommandId, HandoverId, ProjectId, RequestId, TerminalId, ThreadId};
 use crate::issues::IssueQuery;
 use crate::machine::{Machine, MachineAct, MachineNow, MachineSeen};
 use crate::model::IgnoredFile;
@@ -552,7 +554,7 @@ pub enum Call {
         path: String,
         width: u32,
         #[serde(default)]
-        colors: std::collections::BTreeMap<String, String>,
+        colors: BTreeMap<String, String>,
         #[serde(default)]
         dark: bool,
         /// It is a file of the user, with its full path, and drawn like any browser shows it.
@@ -714,6 +716,16 @@ pub enum Call {
     KeepKey {
         #[serde(default)]
         key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<SecretReference>,
+    },
+    /// Gives the agent of a thread what it asked for: files with the values, by the names of the fields. With `from`,
+    /// the single value is read there.
+    AnswerSecret {
+        thread: ThreadId,
+        request: RequestId,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        values: BTreeMap<String, String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<SecretReference>,
     },
@@ -1445,7 +1457,7 @@ pub enum Reply {
     },
     /// How many subagents of each limited account may work at once.
     AccountTasks {
-        limits: std::collections::BTreeMap<String, u32>,
+        limits: BTreeMap<String, u32>,
     },
     ModelClasses {
         classes: Vec<ClassModel>,
@@ -1889,6 +1901,12 @@ mod tests {
             Call::KeepKey {
                 key: String::new(),
                 from: Some(SecretReference { store: "work".into(), path: "op://a/b/c".into() }),
+            },
+            Call::AnswerSecret {
+                thread: ThreadId::new(),
+                request: RequestId::new(),
+                values: BTreeMap::from([("user".into(), "u".into())]),
+                from: None,
             },
             Call::Services,
             Call::SignInTo {

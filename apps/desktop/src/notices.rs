@@ -2,7 +2,7 @@
 //! the window. What is told and when follows T3 Code and DevBench, see THIRD_PARTY_NOTICES.md.
 
 use crucible_kit::{Look, Texts};
-use crucible_proto::{Event, RequestKind, ThreadId, TurnState};
+use crucible_proto::{Event, ThreadId, TurnState};
 use rune::El;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -183,7 +183,7 @@ impl App {
     fn notice(&self, event: &Event) -> Option<Told> {
         let (thread, why) = match event {
             Event::RequestOpened(request) => {
-                let asks = matches!(request.kind, RequestKind::Question { .. });
+                let asks = request.kind.wants_input();
                 // What another agent asks for is answered where the user talks to the one that started it.
                 let thread = self.tasks.get(&request.thread).copied().unwrap_or(request.thread);
                 (thread, if asks { Why::Question } else { Why::Permission })

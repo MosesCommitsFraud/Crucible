@@ -162,6 +162,7 @@ mod views;
 mod vms;
 mod watch;
 mod way;
+mod wishes;
 mod work_on;
 mod workspace;
 mod worktree;

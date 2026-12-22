@@ -50,7 +50,7 @@ mod harbor;
 mod hosts;
 mod issues;
 pub mod joined;
-mod pasted;
+pub mod pasted;
 pub mod previews;
 mod providers;
 mod pull;

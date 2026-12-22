@@ -176,7 +176,7 @@ impl Translator {
                 ask.input["answers"] = answers.into();
                 protocol::allow(native, &ask.input)
             }
-            (Answer::Choices { .. }, Some(_)) => {
+            (Answer::Choices { .. } | Answer::Saved { .. }, Some(_)) => {
                 protocol::deny(native, "The answer did not fit the question.")
             }
             (_, None) => return None,

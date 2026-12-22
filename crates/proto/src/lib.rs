@@ -29,7 +29,8 @@ pub mod secrets;
 pub mod strain;
 pub mod terminal;
 pub mod trees;
-pub mod writing;
+pub mod wishes;
+mod writing;
 
 pub use acp::*;
 pub use action::{ActionSign, ProjectAction};
@@ -65,4 +66,5 @@ pub use repos::{MergeWay, OwnRepos, Repos};
 pub use secrets::{SecretReference, SecretStore, SecretStoreChange};
 pub use terminal::TerminalData;
 pub use trees::{Clearing, Keep, OwnClearing, OwnTrees, Submodules, Trees};
+pub use wishes::{MOST_FIELDS, SecretEnd, SecretField, SecretWish, ended_secret, secret_ended};
 pub use writing::{Naming, OwnWriting, Style, Writers, Writing, WritingNow};

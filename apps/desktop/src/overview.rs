@@ -97,7 +97,7 @@ pub enum Shelf {
 
 pub fn asked(request: &Request) -> Status {
     match request.kind {
-        RequestKind::Question { .. } => Status::Question,
+        _ if request.kind.wants_input() => Status::Question,
         RequestKind::Plan { .. } => Status::Plan,
         _ => Status::Permission,
     }

@@ -203,7 +203,7 @@ fn more(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .item(entry(look.texts.terminal, "own", None));
     let menu = app.project_place().into_iter().fold(menu, |menu, place| {
         menu.item(MenuItem::new(look.texts.project_terminal).key("project").on_select_tx(
-            move |app: &mut App, tx: &mut Tx| drop(app.start_in(place, None, None, Spot::Beside, tx)),
+            move |app: &mut App, tx: &mut Tx| { _ = app.start_in(place, None, None, Spot::Beside, tx) },
         ))
     });
     let menu = if app.thread().is_some_and(|it| it.project.is_some()) {

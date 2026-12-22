@@ -965,7 +965,9 @@ fn diagram(app: &mut App) {
     let conversation = held.iter().find(|it| it.0 == id).map(|it| it.1.clone());
     let mut conversation = conversation.expect("it was said");
     if let Some(ItemKind::Text { text }) = conversation.items.iter_mut().map(|it| &mut it.kind).next_back() {
-        *text = format!("The queue works like this:\n\n```mermaid\n{SYNC_DRAWN}```\n\nTry it:\n\n```sh\npnpm test\n```");
+        *text = format!(
+            "The queue works like this:\n\n```mermaid\n{SYNC_DRAWN}```\n\nTry it:\n\n```sh\npnpm test\n```"
+        );
     }
     app.open(id);
     app.hear(News::Conversation(id, conversation));

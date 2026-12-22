@@ -60,7 +60,8 @@ impl<S: 'static> Rows<'_, S> {
         let sources = self.chat.turned(&sources_of(id));
         let found = found.map(|it| (it.0.to_owned(), it.1));
         let key = (self.look.theme.dark, id.to_owned(), found.clone());
-        let written = Written { look: self.look.clone(), access: self.access, style, skills, found, wide: self.wide };
+        let written =
+            Written { look: self.look.clone(), access: self.access, style, skills, found, wide: self.wide };
         let diagram_key = (key.clone(), self.wide.to_bits(), wrap, turned.clone(), sources.clone());
         let diagram = written.diagram_frame(id, wrap, turned.clone(), sources);
         written
@@ -181,7 +182,9 @@ impl<S: 'static> Written<S> {
                 return own.table(&id, code.index, code.source);
             }
             let mut buttons = vec![own.wrap(&turned, code.index, code.wrapped)];
-            if !code.open && let Some(command) = command(code.language.unwrap_or_default(), code.source) {
+            if !code.open
+                && let Some(command) = command(code.language.unwrap_or_default(), code.source)
+            {
                 let run = own.access.run;
                 let button = code_button(&icons::PLAY, own.look.texts.run_in_terminal);
                 let press = move |state: &mut S, tx: &mut Tx| run(state, &command, tx);

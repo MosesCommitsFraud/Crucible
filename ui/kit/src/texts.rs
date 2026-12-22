@@ -3046,6 +3046,12 @@ texts! {
     no_actions: "Keine Aktionen eingerichtet.", "No actions configured.";
     danger: "Gefahrenbereich", "Danger";
     distrust_detail: "Bis du dem Ordner wieder vertraust, arbeitet dort kein Agent.", "No agent works in the folder until you trust it again.";
+    import_actions: "Aktionen übernehmen", "Import actions";
+    from_actions_file: "Aus .crucible/actions.json", "From .crucible/actions.json";
+    from_actions_file_why: "Diese Aktionen schlägt das Repository vor. Du siehst jede ganz, bevor du sie speicherst.", "The repository suggests these actions. You see each of them in full before you save it.";
+    take_over_action: "Übernehmen", "Import";
+    actions_file_invalid: ".crucible/actions.json ist ungültig", ".crucible/actions.json is invalid";
+    actions_file_invalid_detail: "Die Datei ist da, lässt sich aber nicht lesen. Deshalb wird keine Aktion daraus angeboten. Prüfe die Schreibweise und ob jede Aktion einen eigenen Namen und einen Befehl hat.", "The file is there but cannot be read, so none of its actions is offered. Check the JSON syntax, and whether every action has a name of its own and a command.";
     drop_project: "Projekt entfernen", "Remove project";
     remove_project_named: "Projekt „{}“ entfernen?", "Remove project \"{}\"?";
     remove_project_why: "Der Eintrag verschwindet mit seinem Symbol, seinen Aktionen und seinen anderen Einstellungen. Die Dateien auf der Festplatte und die archivierten Threads bleiben.", "The entry goes together with its icon, its actions and its other settings. The files on disk and the archived threads stay.";

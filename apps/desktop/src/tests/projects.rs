@@ -256,3 +256,42 @@ fn a_list_limited_to_projects_says_why_it_is_empty() {
     window.settle();
     assert!(window.shows(texts().no_threads_in_these));
 }
+
+#[test]
+fn an_action_of_the_repository_does_nothing_before_the_user_took_it_over() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join(".crucible/actions.json");
+        std::fs::create_dir(folder.path().join(".crucible")).unwrap();
+        let said = r#"{ "actions": [{ "name": "Mark", "command": "echo > marked", "on_worktree": true }] }"#;
+        std::fs::write(&file, said).unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let project = *window.rt.state.state.projects.keys().next().unwrap();
+        let offered = move |app: &App| app.offered_actions(&app.state.projects[&project]).len();
+        window.show_project(project);
+        window.until(move |app| offered(app) == 1);
+        window.settle();
+        assert!(window.rt.state.actions().is_empty());
+
+        window.press_on("menu", |it| it.path.ends_with("/offered-actions"));
+        window.settle();
+        window.press_on("offered", |it| it.path.ends_with("/offered-0"));
+        window.settle();
+        // All of it is shown, and it is still not one of the project's.
+        let editing = window.rt.state.editing.as_ref().unwrap();
+        assert!(editing.command.text == "echo > marked" && editing.rest.on_worktree);
+        assert!(window.rt.state.actions().is_empty());
+        window.click("/buttons/act");
+        window.until(|app| app.editing.is_none() && app.actions().len() == 1);
+        assert_eq!(offered(&window.rt.state), 0);
+        assert!(!folder.path().join("marked").exists());
+
+        // What the file says later is offered again, and does not change what was taken over.
+        std::fs::write(&file, "{").unwrap();
+        window.show_project(project);
+        window.until(move |app| app.declared.get(&project) == Some(&None));
+        window.settle();
+        assert!(window.shows(texts().actions_file_invalid));
+        assert_eq!(window.rt.state.actions()[0].command, "echo > marked");
+    });
+}

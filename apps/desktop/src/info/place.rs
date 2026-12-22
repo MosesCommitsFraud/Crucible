@@ -1,7 +1,8 @@
 //! Where a thread works or will work, in which program its folder is opened, and the scripts of its project.
 
 use crucible_kit::Look;
-use crucible_theme::{icons, programs, size};
+use crucible_proto::ProjectAction;
+use crucible_theme::{font, icons, programs, size};
 use rune::{El, Icon, Key, KeyEvent, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Menu, MenuEntry, MenuItem, Placement, Popover};
 
@@ -141,16 +142,23 @@ pub fn open_in(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 /// Starts the first script of the project, with the others in a menu.
 pub fn scripts(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
-    let Some(first) = app.actions().first() else {
-        return pressed(line(&icons::PLUS, texts.add_action, look), texts.add_action.into(), look)
-            .key("act")
-            .on_press(|app: &mut App, tx: &mut Tx| app.edit_own_action(None, tx));
+    let offered = offered(app, look);
+    let first = app.actions().first();
+    let main = match first {
+        None => pressed(line(&icons::PLUS, texts.add_action, look), texts.add_action.into(), look)
+            .on_press(|app: &mut App, tx: &mut Tx| app.edit_own_action(None, tx)),
+        Some(first) => {
+            let said = texts.run_script.replacen("{}", &first.name, 1);
+            let face =
+                bare(sign(glyph(first.sign), look)).child(title(&first.name, look).truncate().shrink());
+            pressed(face, said, look)
+                .help(first.command.clone())
+                .on_press(|app: &mut App, tx: &mut Tx| app.run_action(0, tx))
+        }
     };
-    let said = texts.run_script.replacen("{}", &first.name, 1);
-    let face = bare(sign(glyph(first.sign), look)).child(title(&first.name, look).truncate().shrink());
-    let main = pressed(face, said, look)
-        .help(first.command.clone())
-        .on_press(|app: &mut App, tx: &mut Tx| app.run_action(0, tx));
+    if first.is_none() && offered.is_empty() {
+        return main.key("act");
+    }
     let open = app.action_menu.is_open();
     let menu = Menu::new("actions")
         .label(texts.script_actions)
@@ -178,11 +186,30 @@ pub fn scripts(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let edit =
         item(texts.edit_actions, sign(&icons::SETTINGS, look)).key("edit").submenu_entries(edited.collect());
     let add = item(texts.add_action, sign(&icons::PLUS, look)).key("add");
-    let menu = menu
-        .item(edit)
-        .item(add.on_select_tx(|app: &mut App, tx: &mut Tx| app.edit_own_action(None, tx)))
-        .build(&look.theme.kit, layer);
+    let menu = if first.is_some() { menu.item(edit) } else { menu };
+    let menu = menu.item(add.on_select_tx(|app: &mut App, tx: &mut Tx| app.edit_own_action(None, tx)));
+    let menu = if offered.is_empty() { menu } else { menu.custom(from_file(look)) };
+    let menu = offered.into_iter().fold(menu, Menu::item).build(&look.theme.kit, layer);
     split("act", main, menu, open, look)
+}
+
+/// What the file of the project at hand offers. It is shown in full before it is taken over.
+fn offered(app: &App, look: &Look) -> Vec<MenuItem> {
+    let Some(project) = app.acts_in() else { return Vec::new() };
+    let id = project.id;
+    let one = |(at, it): (usize, &ProjectAction)| {
+        let taken = it.clone();
+        let item = item(&it.name, sign(glyph(it.sign), look)).key(format!("offered-{at}"));
+        item.shortcut(look.texts.take_over_action)
+            .on_select_tx(move |app: &mut App, tx: &mut Tx| app.take_action(id, taken.clone(), tx))
+    };
+    app.offered_actions(project).into_iter().enumerate().map(one).collect()
+}
+
+fn from_file(look: &Look) -> El {
+    let said =
+        text(look.texts.from_actions_file).font(font::SMALL_MEDIUM).color(look.theme.t.muted_foreground);
+    row().key("from-file").w_full().px(8.0).pt(8.0).pb(4.0).child(said)
 }
 
 /// Where it works, and what can be said about that.

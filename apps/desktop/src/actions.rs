@@ -165,6 +165,24 @@ impl App {
         }
     }
 
+    /// What the project's file offers and the project does not have yet.
+    pub fn offered_actions(&self, project: &Project) -> Vec<&ProjectAction> {
+        let known = self.actions_of(project);
+        let has = |it: &ProjectAction| {
+            let same = |own: &ProjectAction| own.name.to_lowercase() == it.name.to_lowercase();
+            known.iter().any(|own| own.command == it.command || same(own))
+        };
+        let offered = self.declared.get(&project.id).and_then(Option::as_deref).unwrap_or_default();
+        offered.iter().filter(|it| !has(it)).collect()
+    }
+
+    /// Shows all of it in the dialog first. It is the user's own once it is saved there, and only then it can run.
+    pub fn take_action(&mut self, project: ProjectId, offered: ProjectAction, tx: &mut Tx) {
+        let texts = self.texts(self.language.as_deref());
+        self.editing = Some(Editing::new(Some(project), None, offered, texts));
+        tx.focus_when_shown(view::NAME, false);
+    }
+
     pub fn save_action(&mut self) {
         let Some(project) = self.editing.as_ref().map(|it| it.project) else { return };
         let Some(mut all) = self.actions_for(project).map(<[_]>::to_vec) else { return };

@@ -764,6 +764,7 @@ async fn read(
                 engine.switch_thread(thread, branch, create).await
             }
             Call::WorktreeSetup { project } => engine.worktree_setup(project).await,
+            Call::DeclaredActions { project } => engine.declared_actions(project).await,
             Call::SaveWorktreeSetup { project, setup } => engine.save_worktree_setup(project, setup).await,
             Call::Listening { thread } => {
                 later(message.id, &outgoing, engine::listening(thread));

@@ -289,6 +289,7 @@ Einstellungen → Projekte, je Projekt:
 - Befehle aus dem Repo laufen erst, wenn der Ordner vertraut ist. Ändern sie sich, fragt Crucible erneut und zeigt den Unterschied.
 - Schlägt der Befehl fehl, steht das als Zeile im Thread: „Erneut versuchen“ oder ohne Einrichtung weiterarbeiten.
 - Vorhandene Einrichtungsdateien anderer Programme werden erkannt und zur Übernahme angeboten, nie ungefragt ausgeführt.
+- Aktionen kann ein Repository in `.crucible/actions.json` vorschlagen: `{ "actions": [{ "name": "Test", "command": "cargo test", "sign": "test" }] }`, mit denselben Feldern, die der Dialog hat (`page`, `opens_page`, `on_worktree`, `first`, `on_settle`, `ends`). Sie tun nichts, bis der Nutzer eine im Dialog gesehen und gespeichert hat. Danach ist sie seine eigene, und eine Änderung an der Datei ändert sie nicht.
 
 **Thread verschieben**
 

@@ -316,6 +316,8 @@ Rune brings another as a fallback, under the same license:
 
 That files of a thread on another computer are shown like those here in `apps/desktop/src/afar.rs` and `apps/desktop/src/previews/afar.rs` follows `apps/web/src/components/files/FilePreviewPanel.tsx` and `useFileDownload.ts` of DevBench at commit `4f372a281c7`. How they get here is Crucible's own.
 
+That the actions a repository declares are offered for taking over in `apps/desktop/src/settings/projects.rs` and `apps/desktop/src/info/place.rs` follows `apps/web/src/components/settings/ProjectActionsSettings.tsx` and `ProjectScriptsControl.tsx` of DevBench at commit `4f372a281c7`. The file and how it is read are Crucible's own.
+
 ## Formulas
 
 What draws formulas comes with Rune as a module that runs in a sandbox. It holds [RaTeX](https://github.com/erweixin/RaTeX) 0.1.16 under the MIT License and `unicode-normalization` 0.1.26 under the MIT License or Apache License 2.0, and the Unicode License v3.

@@ -115,6 +115,8 @@ pub enum News {
     ToCopy(ThreadId, Conversation),
     /// How the project wants new worktrees made ready.
     Setup(ProjectId, Known),
+    /// What the project's file offers. `None` if it cannot be used.
+    Declared(ProjectId, Option<Vec<ProjectAction>>),
     /// A page of a conversation as pictures, and how high it is.
     PageDrawn(crate::html::Asked, Result<(Vec<Blob>, u32), Failure>),
     Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>, Vec<crucible_proto::Plugin>),
@@ -389,6 +391,7 @@ enum Wish {
     Clonable(ProjectId),
     Switch(ProjectId, String, bool),
     Setup(ProjectId),
+    Declared(ProjectId),
     Skills(String, Option<ProjectId>),
     SwitchServer(String, String, bool),
     SwitchSkill(String, String, bool),
@@ -616,6 +619,7 @@ impl Wish {
             | Self::MoveProject(it, _)
             | Self::Switch(it, ..)
             | Self::Setup(it)
+            | Self::Declared(it)
             | Self::Skills(_, Some(it))
             | Self::SaveSetup(it, _)
             | Self::Pulls(it, _)
@@ -935,6 +939,11 @@ impl Link {
 
     pub fn switch(&self, project: ProjectId, branch: String, create: bool) {
         self.wish(Wish::Switch(project, branch, create));
+    }
+
+    /// Answered with [`News::Declared`].
+    pub fn declared(&self, project: ProjectId) {
+        self.wish(Wish::Declared(project));
     }
 
     /// Answered with [`News::Setup`].
@@ -2752,6 +2761,17 @@ async fn serve(
                 Some(Wish::Switch(project, branch, create)) => {
                     let call = Call::Switch { project, branch, create };
                     ask(&client, call, &report, move |it| repository(project, it));
+                }
+                Some(Wish::Declared(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        // An older daemon offers none, which is nothing to tell the user.
+                        if let Ok(Reply::DeclaredActions { actions, invalid }) =
+                            client.call(Call::DeclaredActions { project }).await
+                        {
+                            report(News::Declared(project, (!invalid).then_some(actions)));
+                        }
+                    });
                 }
                 Some(Wish::Setup(project)) => {
                     ask(&client, Call::WorktreeSetup { project }, &report, move |it| setup(project, it));

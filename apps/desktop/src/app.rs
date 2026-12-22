@@ -384,6 +384,7 @@ pub struct App {
     /// The choice of a team for the open thread.
     pub team_menu: MenuState,
     pub action_menu: MenuState,
+    pub offered_menu: MenuState,
     pub way_menu: MenuState,
     /// What can run in a terminal besides the user's own shell.
     pub programs: Vec<Program>,
@@ -620,6 +621,8 @@ pub struct App {
     pub editing: Option<Editing>,
     /// How the projects want new worktrees made ready, as far as it is known.
     pub setups: HashMap<ProjectId, Known>,
+    /// What the files of the projects offer, or `None` for one that cannot be used.
+    pub declared: HashMap<ProjectId, Option<Vec<ProjectAction>>>,
     /// What the user does not want to run in new worktrees, until the app ends.
     pub declined: HashMap<ProjectId, WorktreeSetup>,
     pub preparing: Option<Preparing>,
@@ -802,6 +805,7 @@ impl App {
             editor_menu: MenuState::new(),
             team_menu: MenuState::new(),
             action_menu: MenuState::new(),
+            offered_menu: MenuState::new(),
             way_menu: MenuState::new(),
             programs: Vec::new(),
             opening: Vec::new(),
@@ -945,6 +949,7 @@ impl App {
             area: None,
             editing: None,
             setups: HashMap::new(),
+            declared: HashMap::new(),
             skills: HashMap::new(),
             mcp: HashMap::new(),
             plugins: HashMap::new(),
@@ -1388,6 +1393,7 @@ impl App {
             News::Rehomed(result) => self.rehomed(result),
             News::Stands(thread, path, found) => self.folder_seen(thread, path, found),
             News::Setup(project, known) => self.setup_known(project, known),
+            News::Declared(project, actions) => drop(self.declared.insert(project, actions)),
             News::PageDrawn(asked, drawn) => self.page_drawn(asked, drawn),
             News::AgentSessions(asked, answer) => self.sessions_known(asked, answer),
             News::KnownProjects(projects) => self.projects_found(projects),
@@ -2362,6 +2368,9 @@ impl App {
         if let (Some(project), Some(link)) = (project, &self.link) {
             link.repository(project);
             link.setup(project);
+        }
+        if let (Some(project), Some(link)) = (self.in_front(), &self.link) {
+            link.declared(project);
         }
     }
 

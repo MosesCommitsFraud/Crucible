@@ -632,6 +632,28 @@ const OWN: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.edit_own_action(None, &mut Tx::default());
     }),
+    ("actions-offered", |app| {
+        overview(app);
+        app.page = Some(Page::Projects);
+        let project = app.state.projects.values().find(|it| it.name == "website").map(|it| it.id);
+        app.show_scope(project);
+        offer_actions(app, project.expect("it is there"));
+        app.offered_menu.open();
+    }),
+    ("actions-invalid", |app| {
+        overview(app);
+        app.page = Some(Page::Projects);
+        let project = app.state.projects.values().find(|it| it.name == "website").map(|it| it.id);
+        app.show_scope(project);
+        app.hear(News::Declared(project.expect("it is there"), None));
+    }),
+    ("actions-offered-here", |app| {
+        conversation(app, TurnState::Finished);
+        app.info = true;
+        let project = app.acts_in().expect("it has one").id;
+        offer_actions(app, project);
+        app.action_menu.open();
+    }),
     ("action-known", |app| {
         conversation(app, TurnState::Finished);
         app.edit_own_action(Some(1), &mut Tx::default());
@@ -3573,6 +3595,23 @@ fn written(app: &mut App, path: &str, text: &str) {
     app.open_file(path, None, &mut Tx::default());
     let content = Content::Text { text: text.into(), version: "1".into() };
     app.hear(News::File(app.open.expect("just opened"), path.into(), 0, Ok(content)));
+}
+
+/// What the file of a project offers.
+fn offer_actions(app: &mut App, project: ProjectId) {
+    let one = |name: &str, command: &str, sign| ProjectAction {
+        name: name.into(),
+        command: command.into(),
+        sign,
+        ..ProjectAction::default()
+    };
+    let start = ProjectAction { on_worktree: true, ..one("Install", "pnpm install", ActionSign::Configure) };
+    let all = vec![
+        one("Preview", "pnpm build && pnpm preview --port 4173", ActionSign::Play),
+        one("Check types", "pnpm tsc --noEmit", ActionSign::Lint),
+        start,
+    ];
+    app.hear(News::Declared(project, Some(all)));
 }
 
 fn files(app: &mut App, shown: Option<&str>) {

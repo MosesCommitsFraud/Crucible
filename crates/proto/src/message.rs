@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Time;
 use crate::acp::{AcpListed, AcpSource};
+use crate::action::ProjectAction;
 use crate::blob::Blob;
 use crate::generators::Generator;
 use crate::guides::GuideNow;
@@ -576,6 +577,11 @@ pub enum Call {
     },
     /// How the project's file says that new worktrees are made ready.
     WorktreeSetup {
+        project: ProjectId,
+    },
+    /// The actions that the project offers in a file of its own. None of them does anything until the user has taken
+    /// it over. Answered with [`Reply::DeclaredActions`].
+    DeclaredActions {
         project: ProjectId,
     },
     /// Writes that file, and lets it run. Refused if the project is not trusted.
@@ -1454,6 +1460,12 @@ pub enum Reply {
         pictures: Vec<Blob>,
         height: u32,
     },
+    DeclaredActions {
+        actions: Vec<ProjectAction>,
+        /// The file is there, but cannot be used.
+        #[serde(default)]
+        invalid: bool,
+    },
     WorktreeSetup {
         #[serde(default)]
         setup: Option<WorktreeSetup>,
@@ -2250,6 +2262,7 @@ mod tests {
                 server: Some("docs".into()),
             },
             Call::Programs,
+            Call::DeclaredActions { project: ProjectId::new() },
             Call::ReachRepository { address: "https://example.com/a/b.git".into() },
             Call::Folder { path: "~/code".into() },
             Call::Hosts,

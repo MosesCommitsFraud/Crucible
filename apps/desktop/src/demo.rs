@@ -766,7 +766,7 @@ const OWN: &[Scene] = &[
         app.files.set_edits([("src/log/writer.rs".to_owned(), mine)].into());
         app.open_file("src/log/writer.rs", None, &mut Tx::default());
         let content = Content::Text { text: WRITER.into(), version: "2".into() };
-        app.hear(News::File(app.open.expect("just opened"), "src/log/writer.rs".into(), Ok(content)));
+        app.hear(News::File(app.open.expect("just opened"), "src/log/writer.rs".into(), 0, Ok(content)));
     }),
     ("files-menu", |app| {
         files(app, None);
@@ -781,7 +781,7 @@ const OWN: &[Scene] = &[
         // Its full path, since the folder of the thread is made up.
         app.open_file(&image, None, &mut Tx::default());
         let content = Content::Binary { bytes: 1, version: "1".into() };
-        app.hear(News::File(app.open.expect("just opened"), image, Ok(content)));
+        app.hear(News::File(app.open.expect("just opened"), image, 0, Ok(content)));
     }),
     ("file-quote", |app| {
         files(app, Some("src/log/writer.rs"));
@@ -3027,7 +3027,7 @@ fn files(app: &mut App, shown: Option<&str>) {
     app.open_file(shown.unwrap_or("src/main.rs"), shown.map(|_| 20), &mut Tx::default());
     let content = Content::Text { text: WRITER.into(), version: "1".into() };
     match shown {
-        Some(path) => app.hear(News::File(app.open.expect("just opened"), path.into(), Ok(content))),
+        Some(path) => app.hear(News::File(app.open.expect("just opened"), path.into(), 0, Ok(content))),
         None => app.files.close(),
     }
 }

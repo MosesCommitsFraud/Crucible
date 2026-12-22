@@ -4578,13 +4578,36 @@ fn the_chat_and_the_changes_lead_to_a_file() {
 }
 
 #[test]
+fn an_older_read_does_not_ask_again_which_text_to_keep() {
+    let mut window = Window::new(|app| *app = scene("file"));
+    let asked = |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/newer/mine"));
+    let read = |window: &mut Window, number, text: &str| {
+        let content = Content::Text { text: text.into(), version: text.into() };
+        let path = "src/log/writer.rs".to_owned();
+        window.rt.update(|app, _| app.hear(News::File(app.open.unwrap(), path, number, Ok(content))));
+        window.settle();
+    };
+    window.settle();
+    let [x, y, ..] = window.rect("the code", |it| it.path.ends_with("/code-pane/input"));
+    window.press_at(x + 80.0, y + 40.0);
+    window.press(Key::Text("mine".into()));
+    read(&mut window, 2, "theirs");
+    assert!(asked(&window));
+    window.click("/newer/mine");
+    read(&mut window, 1, "before");
+    assert!(!asked(&window));
+    read(&mut window, 3, "theirs again");
+    assert!(asked(&window));
+}
+
+#[test]
 fn a_large_file_is_still_fast() {
     let text: String =
         (0..40_000).map(|it| format!("    let value_{it} = compute({it}); // a line\n")).collect();
     let mut window = Window::new(|app| {
         *app = scene("file");
         let content = Content::Text { text, version: "9".into() };
-        app.hear(News::File(app.open.unwrap(), "src/log/writer.rs".into(), Ok(content)));
+        app.hear(News::File(app.open.unwrap(), "src/log/writer.rs".into(), 0, Ok(content)));
     });
     window.settle();
     let [x, y, ..] =
@@ -5358,7 +5381,7 @@ fn a_search_leads_through_the_open_file() {
     let mut window = Window::new(|app| {
         *app = scene("file");
         let content = Content::Text { text, version: "9".into() };
-        app.hear(News::File(app.open.unwrap(), "src/log/writer.rs".into(), Ok(content)));
+        app.hear(News::File(app.open.unwrap(), "src/log/writer.rs".into(), 0, Ok(content)));
     });
     window.settle();
     let top = |window: &Window| {

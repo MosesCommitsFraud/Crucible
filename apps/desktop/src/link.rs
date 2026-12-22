@@ -210,8 +210,8 @@ pub enum News {
     Found(ThreadId, String, Result<Found, Failure>),
     /// Where these words were said.
     Said(String, Seeker, Result<Said, Failure>),
-    /// What is in a file, or why that is not known.
-    File(ThreadId, String, Result<Content, Failure>),
+    /// What is in a file, or why that is not known, with the number of the question.
+    File(ThreadId, String, u64, Result<Content, Failure>),
     /// The version of a file after it was written, or why it was not.
     SavedFile(ThreadId, String, Result<String, Failure>),
     /// The terminal that is shown has something new.
@@ -356,7 +356,7 @@ enum Wish {
     /// In these threads, if it is limited.
     SearchThreads(String, Seeker, Option<Vec<ThreadId>>),
     ChangeFile(ThreadId, Change),
-    File(ThreadId, String),
+    File(ThreadId, String, u64),
     SaveFile(ThreadId, Save),
 }
 
@@ -406,7 +406,7 @@ impl Wish {
             | Self::Files(it)
             | Self::Search(it, _)
             | Self::ChangeFile(it, _)
-            | Self::File(it, _)
+            | Self::File(it, ..)
             | Self::SaveFile(it, _)
             | Self::Attach(Some(it), ..) => Some(Thing::Thread(*it)),
             Self::Repository(it)
@@ -1174,8 +1174,8 @@ impl Link {
         self.wish(Wish::Files(thread));
     }
 
-    pub fn file(&self, thread: ThreadId, path: String) {
-        self.wish(Wish::File(thread, path));
+    pub fn file(&self, thread: ThreadId, path: String, asked: u64) {
+        self.wish(Wish::File(thread, path, asked));
     }
 
     pub fn change_file(&self, thread: ThreadId, change: Change) {
@@ -1935,7 +1935,7 @@ async fn serve(
                         report(News::Said(words, seeker, said));
                     });
                 }
-                Some(Wish::File(thread, path)) => {
+                Some(Wish::File(thread, path, asked)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         let content = match client.call(Call::File { thread, path: path.clone() }).await {
@@ -1943,7 +1943,7 @@ async fn serve(
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };
-                        report(News::File(thread, path, content));
+                        report(News::File(thread, path, asked, content));
                     });
                 }
                 Some(Wish::SaveFile(thread, Save { path, text, version })) => {

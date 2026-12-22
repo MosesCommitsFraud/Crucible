@@ -100,7 +100,7 @@ pub fn groups(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             VmAct::Revert { .. } => (texts.vm_revert, texts.vm_revert_why, texts.vm_revert),
             _ => (texts.vm_delete_snapshot, texts.vm_delete_snapshot_why, texts.delete),
         };
-        let place = home.as_deref().unwrap_or(texts.this_machine);
+        let place = app.name_of(home);
         let title = match act {
             VmAct::Revert { snapshot } | VmAct::DeleteSnapshot { snapshot } => {
                 format!("{title}: {vm} · {snapshot} ({place})")
@@ -127,7 +127,7 @@ pub fn groups(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         .map(|(home, listed)| {
             let title = match home {
                 None => texts.vms.to_owned(),
-                Some(address) => format!("{} · {address}", texts.vms),
+                Some(_) => format!("{} · {}", texts.vms, app.name_of(home)),
             };
             let mut rows: Vec<El> = match listed {
                 Ok([]) => vec![line(look, texts.no_vms, None).key("none")],

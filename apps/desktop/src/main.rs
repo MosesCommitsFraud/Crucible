@@ -4,6 +4,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod about;
+mod access;
 mod actions;
 mod agents;
 mod aloud;
@@ -27,6 +28,7 @@ mod deleting;
 #[cfg(debug_assertions)]
 mod demo;
 mod emblem;
+mod environments;
 mod field;
 mod files;
 mod first;
@@ -41,6 +43,7 @@ mod info;
 mod issues;
 mod limited;
 mod link;
+mod local;
 mod machine;
 mod making;
 mod marks;
@@ -53,6 +56,7 @@ mod next;
 mod notices;
 mod others;
 mod overview;
+mod own_tools;
 mod palette;
 mod picker;
 mod plan;

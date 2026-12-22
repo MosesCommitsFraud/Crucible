@@ -40,17 +40,15 @@ pub fn card(app: &App, look: &Look, layer: &mut Vec<El>) {
         let sign = emblem::agent_in(&of.provider, t.muted_foreground, 12.0).opacity(0.6);
         line("model", sign, model.to_owned(), false)
     });
-    let (machine, of) = match app.machine_of(Thing::Thread(thread.id)) {
-        Some(other) => (&icons::SERVER, other),
-        None => (&icons::MONITOR, app.here.as_str()),
-    };
+    let home = app.home_of(Thing::Thread(thread.id));
+    let (machine, of) = (app.picture_of(&home), app.name_of(&home));
     let title = text(title.to_owned()).key("title").font(TITLE).color(t.foreground).wrap();
     let lines = col()
         .key("lines")
         .w_full()
         .gap(6.0)
         .children(project.map(|it| line("project", emblem(app, it, look, 12.0), it.name.clone(), false)))
-        .child(line("machine", sign(machine), of.to_owned(), false))
+        .child(line("machine", sign(machine), of, false))
         .children(branch.map(|it| line("branch", sign(&icons::GIT_BRANCH), it, true)))
         .children(folder.flatten().map(|it| line("folder", sign(&icons::FOLDER_GIT_2), it.to_owned(), true)))
         .children(model);

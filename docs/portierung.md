@@ -147,6 +147,9 @@ Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie
 
 ### 9. Maschinen, Browser, Updates
 
+- [x] Umgebungen als Karte und Liste mit eigenem Namen und Symbol, zum Ausschalten, und die Seite „Fernzugriff“. Weggelassen, weil der Daemon keinen Port öffnet und keinen anderen Daemon kennt: Netzwerkzugriff, Tailscale, Links zum Koppeln, autorisierte Clients, die MCP-Adresse und Verknüpfungen zwischen Rechnern.
+- [ ] Neue Threads auf den Rechner legen, der am wenigsten zu tun hat
+- [ ] Die Seite „Geheimnisse“. Sie kennt nur 1Password und kommt mit ihm.
 - [ ] Maschinen, VMs und Bildschirme wie in DevBench, Auswahl „Arbeiten auf“
 - [ ] Browser mit Profilen, Größen und Anmerkungen, Geräte
 - [ ] Updates der App. Bisher gibt es keine.

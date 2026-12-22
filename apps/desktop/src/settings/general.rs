@@ -3,8 +3,9 @@
 
 use crucible_kit::Look;
 use rune::El;
+use rune_kit::{Select, SelectOption};
 
-use super::{HOURS, LANGUAGES, Pick, Settings, group};
+use super::{HOURS, LANGUAGES, Pick, Settings, group, line};
 use crate::app::App;
 use crate::quitting::{self, QUITS};
 use crate::{notices, sure};
@@ -57,5 +58,24 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         group(look, "list", Some(texts.sidebar), super::sidebar::rows(app, look, layer)),
         group(look, "sure", Some(texts.confirmations), sure),
         group(look, "speech", Some(texts.display), vec![language, hours]),
+        group(look, "terminal", Some(texts.terminal), vec![shell(app, look, layer).key("shell")]),
     ]
+}
+
+/// What a new terminal starts here. Only shells: an agent has a terminal of its own.
+fn shell(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    /// Instead of the id of a program.
+    const SYSTEM: &str = "system";
+    let texts = look.texts;
+    let shells = app.programs.iter().filter(|it| !it.agent);
+    let mut options = vec![SelectOption::new(SYSTEM, texts.shell_of_system)];
+    options.extend(shells.map(|it| SelectOption::new(it.id.clone(), it.name.clone())));
+    let chosen = app.own_shell().unwrap_or_else(|| SYSTEM.to_owned());
+    let choice = Select::options("choice", options)
+        .label(texts.shell)
+        .current(Some(&chosen))
+        .open_state(&app.machine.shells, |app: &mut App| &mut app.machine.shells)
+        .on_choose(|app: &mut App, id, _| app.shell = (id != SYSTEM).then(|| id.to_owned()))
+        .build(&look.theme.kit, layer);
+    line(look, texts.shell, Some(texts.shell_detail)).child(choice)
 }

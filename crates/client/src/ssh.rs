@@ -72,6 +72,33 @@ pub struct Found {
     pub ends: bool,
 }
 
+/// The computers that the user's own SSH knows by name, to choose from. Nothing is asked of any of them.
+pub fn names() -> Vec<String> {
+    let Some(folder) = std::env::home_dir().map(|it| it.join(".ssh")) else { return Vec::new() };
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap_or_default();
+    named(&read("config"), &read("known_hosts"))
+}
+
+/// Those with an entry of their own first, then those whose key is known. Patterns and hashed names say nothing.
+fn named(settings: &str, known: &str) -> Vec<String> {
+    let own = settings.lines().filter_map(|it| {
+        let (word, rest) = it.trim().split_once([' ', '\t', '='])?;
+        word.eq_ignore_ascii_case("host").then_some(rest)
+    });
+    let own = own
+        .flat_map(|it| it.trim_matches(['=', ' ', '\t']).split_whitespace())
+        .map(|it| it.trim_matches('"'));
+    let seen = known.lines().filter(|it| !it.starts_with(['#', '@', '|']));
+    let seen = seen.filter_map(|it| it.split_whitespace().next()).flat_map(|it| it.split(','));
+    let mut names: Vec<String> = Vec::new();
+    for name in own.chain(seen).filter(|it| !it.contains(['*', '?', '!', '[']) && Host::parse(it).is_some()) {
+        if !names.iter().any(|it| it == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
 impl std::fmt::Display for Host {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for jump in &self.jumps {
@@ -437,6 +464,15 @@ mod tests {
         assert!(named.jumps);
         assert_eq!(named.known("10.0.0.2 ssh-ed25519 AAAA").unwrap(), "box ssh-ed25519 AAAA\n");
         assert_eq!(print("256 SHA256:abc 10.0.0.2 (ED25519)").unwrap(), "SHA256:abc (ED25519)");
+    }
+
+    #[test]
+    fn the_names_of_the_users_own_ssh_are_offered_once() {
+        let settings =
+            "Host server nas\n  HostName 10.0.0.2\nhost = \"box\"\nHost *.lan !gate *\n  User anna\n";
+        let known = "# note\nserver,10.0.0.2 ssh-ed25519 A\n|1|x|y ssh-rsa B\n[git]:2222 ssh-rsa C\n";
+        assert_eq!(named(settings, known), ["server", "nas", "box", "10.0.0.2"]);
+        assert!(named("", "").is_empty());
     }
 
     #[test]

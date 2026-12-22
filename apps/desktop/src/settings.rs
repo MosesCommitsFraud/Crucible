@@ -35,7 +35,7 @@ mod window;
 mod writing;
 
 pub use laters::Laters;
-pub use lines::{Pick, choice, group, led, line, pick, setting};
+pub use lines::{Pick, card, choice, group, headed, led, line, panel, pick, setting};
 pub use looks::{Folds, small_balls};
 pub use pages::Page;
 pub use picture::{Picturing, dialog as picture_dialog};

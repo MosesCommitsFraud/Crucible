@@ -96,5 +96,7 @@ pub fn all_details(app: &mut App) {
         disk_total: 3670 * GB,
         up: 3600,
         wake: Vec::new(),
+        cpus: 24,
+        shape: Some(crucible_proto::Shape::Desktop),
     });
 }

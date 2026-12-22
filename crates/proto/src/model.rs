@@ -191,6 +191,28 @@ pub struct Load {
     /// The hardware addresses of its network cards, such as `a8:a1:59:12:34:56`, for Wake-on-LAN.
     #[serde(default)]
     pub wake: Vec<String>,
+    /// How many processors it has, or 0 from a daemon that does not say it.
+    #[serde(default)]
+    pub cpus: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<Shape>,
+}
+
+/// What a computer is, for the picture beside its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Shape {
+    Server,
+    /// Rented somewhere.
+    Cloud,
+    /// Linux inside Windows, too.
+    Linux,
+    Desktop,
+    Laptop,
+    Small,
+    Workstation,
+    #[serde(other)]
+    Other,
 }
 
 /// What happens to a model of Ollama.

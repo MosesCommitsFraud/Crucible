@@ -2,7 +2,7 @@
 //! do.
 
 use crucible_kit::Look;
-use crucible_theme::{font, icons, size};
+use crucible_theme::{font, size};
 use rune::{Cursor, El, Icon, icon, row, spacer, text};
 
 use crate::app::App;
@@ -16,7 +16,7 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
     let room = (width - 2.0 * size::PAGE_SIDE).min(look.chat) - 2.0 * SIDE;
     let words = |said: &str| CHIP + rune::text::measure(said, &[], font::SMALL, None).0.ceil();
     let worded = room >= size::CHAT_TIGHTER;
-    let server = app.elsewhere().map(|it| it.address.to_string());
+    let server = app.elsewhere().map(|it| Some(it.address.clone()));
     let chooses = workspace::has_choice(app);
     let folder = if chooses { words(workspace::folder_words(app, look)) } else { 0.0 };
     // The branch may lose its end.
@@ -24,12 +24,13 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
     let mode = if worded { words(mode(app.setup().mode, texts).0) } else { ICON_ONLY };
     let rest = room - 4.0 * GAP - branch - mode;
     // What does not fit with its words keeps only its sign, the server first.
-    let short = server.as_ref().is_some_and(|it| words(it) + folder > rest);
+    let short = server.as_ref().is_some_and(|it| words(&app.name_of(it)) + folder > rest);
     let tight = if server.is_some() { ICON_ONLY } else { 0.0 } + folder > rest;
-    let server = server.map(|it| {
-        quiet(&icons::SERVER, &it, short, look)
+    let server = server.map(|home| {
+        let name = app.name_of(&home);
+        quiet(app.picture_of(&home), &name, short, look)
             .key("machine")
-            .help(format!("{it}\n{}", texts.environments))
+            .help(format!("{name}\n{}", texts.environments))
             .on_press(|app: &mut App| app.page = Some(Page::Environments))
     });
     let side = |key: &str| row().key(key.to_owned()).min_w(0.0).shrink().gap(GAP).center_y();

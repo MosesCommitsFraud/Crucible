@@ -11,11 +11,10 @@ use rune_kit::SplitPane;
 use crate::app::App;
 use crate::attach;
 use crate::header::header;
-use crate::others;
 use crate::{
-    actions, agents, broken, commit, composer, deleting, hero, info, making, moving, palette, preparing,
-    project, quitting, restore, settings, sidebar, snooze, start, storage, sure, tabs, terminals, themes,
-    toasts, worktree,
+    actions, agents, broken, commit, composer, deleting, environments, hero, info, making, moving, palette,
+    preparing, project, quitting, restore, settings, sidebar, snooze, start, storage, sure, tabs, terminals,
+    themes, toasts, worktree,
 };
 
 pub const CHAT: Access<App> = Access {
@@ -143,7 +142,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     themes::panel(app, &look, cx.window_size(), &mut layer);
     palette::palette(app, &look, &mut layer);
     making::dialog(app, &look, &mut layer);
-    others::dialogs(app, &look, &mut layer);
+    environments::dialogs(app, &look, &mut layer);
     actions::dialog(app, &look, &mut layer);
     preparing::dialog(app, &look, &mut layer);
     settings::picture_dialog(app, &look, &mut layer);

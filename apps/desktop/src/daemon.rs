@@ -1,7 +1,7 @@
 //! After an update the old daemon still runs, because it outlives its windows. This changes to the new one: by itself
 //! if nothing runs in the old one, otherwise when the user asks for it.
 
-use crucible_kit::Look;
+use crucible_kit::{Button, Kind, Look, Size, Texts};
 use crucible_proto::Time;
 use crucible_theme::icons;
 use rune::El;
@@ -73,18 +73,29 @@ fn numbers(version: &str) -> Option<Vec<u64>> {
     version.split(['-', '+']).next()?.split('.').map(|it| it.parse().ok()).collect()
 }
 
-/// Offers the new one, or says what it waits for. A second press takes that back.
+/// The words that offer the new one, or say what it waits for.
+fn offer(app: &App, texts: &Texts) -> Option<&'static str> {
+    let old = app.daemon_is_old() && app.connection == Connection::Connected;
+    old.then_some(if app.daemon.leaving { texts.starts_new } else { texts.start_new })
+}
+
+/// A second press takes it back.
+fn change(app: &mut App) {
+    app.daemon.leaving = !app.daemon.leaving;
+    app.replace_daemon();
+}
+
 pub fn outdated(app: &App, look: &Look) -> Option<El> {
-    let texts = look.texts;
-    let said = if app.daemon.leaving { texts.starts_new } else { texts.start_new };
-    (app.daemon_is_old() && app.connection == Connection::Connected).then(|| {
-        sentence(&icons::REFRESH, said, look).key("outdated").help(texts.start_new_why).on_press(
-            |app: &mut App| {
-                app.daemon.leaving = !app.daemon.leaving;
-                app.replace_daemon();
-            },
-        )
-    })
+    let said = offer(app, look.texts)?;
+    let sentence = sentence(&icons::REFRESH, said, look).key("outdated");
+    Some(sentence.help(look.texts.start_new_why).on_press(change))
+}
+
+/// The same as a button.
+pub fn replaces(app: &App, look: &Look) -> Option<El> {
+    let said = offer(app, look.texts)?;
+    let button = Button::new(said).kind(Kind::Outline).size(Size::Sm).help(look.texts.start_new_why);
+    Some(button.build(look, change).key("newer"))
 }
 
 #[cfg(test)]

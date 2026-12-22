@@ -19,8 +19,22 @@ pub(super) const FIELD: f32 = 176.0;
 /// What choosing something does: the place of what was chosen among all there is.
 type Choose = fn(&mut App, usize, &mut Tx);
 
-/// Rows that belong together, below what they are about.
-pub fn group(look: &Look, key: &str, title: Option<&str>, rows: Vec<El>) -> El {
+/// The box that rows lie in.
+pub fn panel(look: &Look) -> El {
+    let t = &look.theme.t;
+    col()
+        .key("rows")
+        .w_full()
+        .padding(1.0)
+        .radius(size::CARD_RADIUS)
+        .clip_rounded(size::CARD_RADIUS)
+        .fill(t.card.alpha(t.card.a * 0.4))
+        .border(1.0, t.border.alpha(t.border.a * 0.6))
+        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: Color::BLACK.alpha(0.05), ..Shadow::default() })
+}
+
+/// Rows with a line between each two.
+pub fn card(look: &Look, rows: Vec<El>) -> El {
     let t = &look.theme.t;
     let mut parts = Vec::with_capacity(rows.len() * 2);
     for it in rows {
@@ -30,21 +44,26 @@ pub fn group(look: &Look, key: &str, title: Option<&str>, rows: Vec<El>) -> El {
         }
         parts.push(it);
     }
+    panel(look).children(parts)
+}
+
+/// A group whose first line is more than a title.
+pub fn headed(key: &str, head: El, rows: El) -> El {
+    col().key(key.to_owned()).w_full().pb(32.0).gap(10.0).child(head).child(rows)
+}
+
+/// Rows that belong together, below what they are about.
+pub fn group(look: &Look, key: &str, title: Option<&str>, rows: Vec<El>) -> El {
     let title = title.map(|it| {
-        let words = text(it.to_owned()).key("title").font(font::SECTION).color(t.foreground).wrap();
+        let words =
+            text(it.to_owned()).key("title").font(font::SECTION).color(look.theme.t.foreground).wrap();
         row().key("head").w_full().min_h(28.0).px(16.0).center_y().child(words)
     });
-    let rows = col()
-        .key("rows")
-        .w_full()
-        .padding(1.0)
-        .radius(size::CARD_RADIUS)
-        .clip_rounded(size::CARD_RADIUS)
-        .fill(t.card.alpha(t.card.a * 0.4))
-        .border(1.0, t.border.alpha(t.border.a * 0.6))
-        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: Color::BLACK.alpha(0.05), ..Shadow::default() })
-        .children(parts);
-    col().key(key.to_owned()).w_full().pb(32.0).gap(10.0).children(title).child(rows)
+    let rows = card(look, rows);
+    match title {
+        Some(title) => headed(key, title, rows),
+        None => col().key(key.to_owned()).w_full().pb(32.0).child(rows),
+    }
 }
 
 /// A button that puts back what was changed. It stands behind the name of what it is about.

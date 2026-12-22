@@ -7,12 +7,15 @@ mod bitbucket;
 mod forgejo;
 mod gitlab;
 mod html;
+mod jira;
 mod keys;
 mod known;
+mod linear;
 mod patch;
 mod read;
 mod remote;
 mod run;
+mod tracker;
 mod web;
 
 use std::path::Path;
@@ -27,8 +30,11 @@ pub use azure::Azure;
 pub use bitbucket::Bitbucket;
 pub use forgejo::{Forgejo, SignIn, Who};
 pub use gitlab::GitLab;
+pub use jira::{Jira, site};
 pub use keys::{know, owner};
+pub use linear::Linear;
 pub use remote::{Remote, Way};
+pub use tracker::{Tracker, places};
 
 /// The server a project is on.
 pub enum Forge {
@@ -133,6 +139,11 @@ impl Forge {
     }
 
     /// Whether the server guards the branch, and how.
+    /// Says something about a pull request as a whole.
+    pub async fn comment(&self, number: u64, body: &str) -> Result<(), Failure> {
+        pass!(self.comment(number, body))
+    }
+
     pub async fn guard(&self, branch: &str) -> Option<Guard> {
         pass!(self.guard(branch))
     }

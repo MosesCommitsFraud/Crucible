@@ -209,6 +209,7 @@ fn project(root: &Path) -> Project {
         keep_builds: false,
         actions: Vec::new(),
         setup: None,
+        issues: None,
     }
 }
 

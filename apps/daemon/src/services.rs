@@ -80,11 +80,15 @@ impl Services {
 /// A token as it was pasted, without what would end up as a line of its own in the request.
 pub fn checked(key: ServiceKey) -> Result<ServiceKey, Failure> {
     let (user, token) = (key.user.trim(), key.token.trim());
+    let site = match key.service {
+        Service::Jira => crucible_forge::site(&key.site).ok_or(Reason::NoJiraSite)?,
+        _ => String::new(),
+    };
     let fine = |it: &str| it.bytes().all(|it| it.is_ascii_graphic());
     if token.is_empty() || !fine(token) || !fine(user) || user.contains(':') {
         return Err(Reason::BadToken.into());
     }
-    Ok(ServiceKey { service: key.service, user: user.to_owned(), token: token.to_owned() })
+    Ok(ServiceKey { service: key.service, site, user: user.to_owned(), token: token.to_owned() })
 }
 
 #[cfg(test)]
@@ -92,7 +96,12 @@ mod tests {
     use super::*;
 
     fn key(user: &str, token: &str) -> ServiceKey {
-        ServiceKey { service: Service::Bitbucket, user: user.into(), token: token.into() }
+        ServiceKey {
+            service: Service::Bitbucket,
+            site: String::new(),
+            user: user.into(),
+            token: token.into(),
+        }
     }
 
     #[test]
@@ -120,5 +129,9 @@ mod tests {
                 "{user} {token}"
             );
         }
+        let jira =
+            |site: &str| ServiceKey { service: Service::Jira, site: site.into(), ..key("a@b.org", "t") };
+        assert_eq!(checked(jira("acme")).unwrap().site, "https://acme.atlassian.net");
+        assert_eq!(checked(jira("http://acme.org")).unwrap_err().reason, Some(Reason::NoJiraSite));
     }
 }

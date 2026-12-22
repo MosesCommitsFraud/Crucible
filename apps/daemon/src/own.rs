@@ -231,7 +231,7 @@ pub fn tools() -> Vec<OwnTool> {
         },
         OwnTool {
             name: ISSUES.into(),
-            description: "List the issues of this thread's project on GitHub, GitLab, Forgejo or Azure DevOps, the newest first. Reads only.".into(),
+            description: "List the issues of this thread's project, the newest first, from where it has them: GitHub, GitLab, Forgejo, Azure DevOps, Linear or Jira. Reads only.".into(),
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -242,7 +242,8 @@ pub fn tools() -> Vec<OwnTool> {
         },
         OwnTool {
             name: ISSUE.into(),
-            description: "Read an issue of this thread's project with its comments. Reads only.".into(),
+            description: "Read an issue of this thread's project with its comments. The number of ENG-12 is 12.                           Reads only."
+                .into(),
             schema: json!({
                 "type": "object",
                 "properties": { "number": { "type": "integer" } },
@@ -334,7 +335,11 @@ pub fn tools() -> Vec<OwnTool> {
                 .into(),
             schema: json!({
                 "type": "object",
-                "properties": { "number": { "type": "integer" }, "body": { "type": "string" } },
+                "properties": {
+                    "number": { "type": "integer" },
+                    "body": { "type": "string" },
+                    "pull_request": { "type": "boolean", "description": "Whether it is the number of a pull request. An issue may have the same one" },
+                },
                 "required": ["number", "body"],
             }),
         },
@@ -712,7 +717,13 @@ pub fn issues(found: &[crucible_proto::Issue]) -> String {
             } else {
                 ""
             };
-            format!("#{} {}{labels}{closed}, by {}, {} comments", it.number, it.title, it.author, it.comments)
+            format!(
+                "{} {}{labels}{closed}, by {}, {} comments",
+                it.called(),
+                it.title,
+                it.author,
+                it.comments
+            )
         })
         .collect();
     lines.join("\n")
@@ -727,10 +738,11 @@ fn remarks(said: &mut Vec<String>, remarks: &[crucible_proto::Remark]) {
 }
 
 pub fn issue(number: u64, found: &crucible_proto::IssueDetail) -> String {
-    let title = found.issue.as_ref().map(|it| it.title.as_str()).unwrap_or_default();
-    let mut said = vec![format!("#{number} {title}"), String::new(), found.body.trim().to_owned()];
+    let title = found.issue.as_ref();
+    let title = title.map_or_else(|| format!("#{number}"), |it| format!("{} {}", it.called(), it.title));
+    let mut said = vec![title, String::new(), found.body.trim().to_owned()];
     if let Some(parent) = &found.parent {
-        said.push(format!("\nPart of #{}.", parent.number));
+        said.push(format!("\nPart of {}.", parent.called()));
     }
     remarks(&mut said, &found.remarks);
     said.join("\n")

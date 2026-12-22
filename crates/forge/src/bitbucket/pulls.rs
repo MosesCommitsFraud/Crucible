@@ -197,6 +197,11 @@ impl Bitbucket {
     }
 
     /// There is no review as a whole, so its parts are sent one after the other, the verdict last.
+    pub async fn comment(&self, number: u64, body: &str) -> Result<(), Failure> {
+        let said = json!({ "content": { "raw": body } });
+        self.send("POST", &self.one(number, "/comments"), &said).await.map(drop)
+    }
+
     pub async fn review(
         &self,
         number: u64,

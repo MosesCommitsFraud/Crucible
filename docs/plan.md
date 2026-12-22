@@ -64,7 +64,6 @@ Weitere Anbieter (über ACP), weitere Git-Hoster, Workflows, Sprachdiktat, Plugi
 
 ### Nicht geplant
 
-- Linear und Jira
 - Telemetrie
 - Cloud-Dienst oder Konto bei Crucible
 - Mehrbenutzerbetrieb

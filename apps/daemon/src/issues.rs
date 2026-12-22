@@ -1,10 +1,10 @@
 //! The issues of a project on its forge, read and changed through `gh` like everything else there.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use crucible_forge::Forge;
+use crucible_forge::{Forge, Tracker};
 use crucible_proto::{
-    Failure, FailureKind, Issue, IssueAct, IssueDetail, IssueLink, IssueTemplate, Reason, Remark,
+    Failure, FailureKind, Issue, IssueAct, IssueDetail, IssueLink, IssueSource, IssueTemplate, Reason, Remark,
 };
 use serde_json::Value;
 
@@ -16,8 +16,30 @@ const MOST: &str = "50";
 const LONGEST: usize = 60_000;
 const FIELDS: &str = "number,title,state,stateReason,author,labels,comments,updatedAt,url";
 
+/// Where the issues of a project are.
+pub struct Place {
+    pub root: PathBuf,
+    /// A team or project of a service, instead of the server of the repository.
+    pub source: Option<IssueSource>,
+}
+
+impl Place {
+    fn tracker(&self) -> Option<Tracker> {
+        self.source.as_ref().and_then(Tracker::of)
+    }
+
+    /// What one with this number is called there.
+    pub fn called(&self, number: u64) -> String {
+        self.source.as_ref().map_or_else(|| format!("#{number}"), |it| format!("{}-{number}", it.place))
+    }
+}
+
 /// Those that are open, or closed, the ones updated last first.
-pub async fn list(folder: &Path, closed: bool, search: &str) -> Result<Vec<Issue>, Failure> {
+pub async fn list(place: &Place, closed: bool, search: &str) -> Result<Vec<Issue>, Failure> {
+    if let Some(it) = place.tracker() {
+        return it.issues(closed, search).await;
+    }
+    let folder = place.root.as_path();
     if let Some(it) = Forge::of(folder).await {
         return it.issues(closed, search).await;
     }
@@ -65,10 +87,15 @@ fn read(said: &Value) -> Option<Issue> {
         updated: said["updatedAt"].as_str().and_then(instant),
         url: text(&said["url"]),
         pinned: false,
+        key: String::new(),
     })
 }
 
-pub async fn detail(folder: &Path, number: u64) -> Result<IssueDetail, Failure> {
+pub async fn detail(place: &Place, number: u64) -> Result<IssueDetail, Failure> {
+    if let Some(it) = place.tracker() {
+        return it.issue(number).await;
+    }
+    let folder = place.root.as_path();
     if let Some(it) = Forge::of(folder).await {
         return it.issue(number).await;
     }
@@ -119,18 +146,23 @@ fn link(said: &Value) -> Option<IssueLink> {
             str::to_owned,
         ),
         url: String::new(),
+        key: String::new(),
     })
 }
 
-/// The templates in the project's folder. Forms in YAML need fields of their own and are left out.
-pub fn templates(root: &Path) -> Vec<IssueTemplate> {
+/// The templates in the project's folder, which are for the server of the repository. Forms in YAML need fields of
+/// their own and are left out.
+pub fn templates(place: &Place) -> Vec<IssueTemplate> {
+    if place.source.is_some() {
+        return Vec::new();
+    }
     let places = [
         (".github", "ISSUE_TEMPLATE"),
         (".gitlab", "issue_templates"),
         (".forgejo", "ISSUE_TEMPLATE"),
         (".gitea", "ISSUE_TEMPLATE"),
     ];
-    let folders = places.map(|it| root.join(it.0).join(it.1));
+    let folders = places.map(|it| place.root.join(it.0).join(it.1));
     let mut found = Vec::new();
     for entry in folders.iter().filter_map(|it| std::fs::read_dir(it).ok()).flatten().flatten() {
         let path = entry.path();
@@ -186,7 +218,11 @@ fn read_detail(said: &Value) -> IssueDetail {
 }
 
 /// Makes one, and says its number.
-pub async fn create(folder: &Path, title: &str, body: &str) -> Result<u64, Failure> {
+pub async fn create(place: &Place, title: &str, body: &str) -> Result<u64, Failure> {
+    if let Some(it) = place.tracker() {
+        return it.create_issue(title, body).await;
+    }
+    let folder = place.root.as_path();
     if let Some(it) = Forge::of(folder).await {
         return it.create_issue(title, body).await;
     }
@@ -201,7 +237,11 @@ pub async fn create(folder: &Path, title: &str, body: &str) -> Result<u64, Failu
     made["number"].as_u64().ok_or_else(|| Failure::new(FailureKind::Internal, "gh: no number"))
 }
 
-pub async fn change(folder: &Path, number: u64, what: &IssueAct) -> Result<(), Failure> {
+pub async fn change(place: &Place, number: u64, what: &IssueAct) -> Result<(), Failure> {
+    if let Some(it) = place.tracker() {
+        return it.change_issue(number, what).await;
+    }
+    let folder = place.root.as_path();
     if let Some(it) = Forge::of(folder).await {
         return it.change_issue(number, what).await;
     }

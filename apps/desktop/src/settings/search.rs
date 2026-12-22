@@ -82,6 +82,8 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::SourceControl, "programs/rows/gt", "Gitea CLI"),
         (Page::SourceControl, "programs/rows/az", "Azure CLI"),
         (Page::SourceControl, "services/rows/Bitbucket", "Bitbucket"),
+        (Page::SourceControl, "services/rows/Linear", "Linear"),
+        (Page::SourceControl, "services/rows/Jira", "Jira"),
         (Page::Environments, "here", texts.this_machine),
         (Page::Environments, "others", texts.other_machines),
         (Page::Mcp, "add", texts.mcp_set_new),

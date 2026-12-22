@@ -67,6 +67,7 @@ fn issue(said: &Value) -> Option<Issue> {
         updated: instant(&said["updated_at"]),
         url: text(&said["html_url"]),
         pinned: said["pin_order"].as_u64().is_some_and(|it| it > 0),
+        key: String::new(),
     })
 }
 
@@ -90,5 +91,6 @@ fn link(said: &Value, own: &str) -> Option<IssueLink> {
         closed: said["state"] == "closed",
         repository: if repository.eq_ignore_ascii_case(own) { "" } else { repository }.to_owned(),
         url: text(&said["html_url"]),
+        key: String::new(),
     })
 }

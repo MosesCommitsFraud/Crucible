@@ -180,8 +180,12 @@ mod tests {
 
     #[test]
     fn only_the_token_of_a_person_can_be_told_to_be_wrong() {
-        let key =
-            |user: &str| ServiceKey { service: Service::Bitbucket, user: user.into(), token: "t".into() };
+        let key = |user: &str| ServiceKey {
+            service: Service::Bitbucket,
+            site: String::new(),
+            user: user.into(),
+            token: "t".into(),
+        };
         let whose = |user: &str, status, text: &str| {
             whose(&key(user), Answer { status, text: text.into(), leads: None }).map_err(|it| it.reason)
         };

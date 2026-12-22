@@ -96,6 +96,7 @@ impl Azure {
             updated: instant(&fields["System.ChangedDate"]),
             url: self.item_page(number),
             pinned: false,
+            key: String::new(),
         })
     }
 
@@ -223,5 +224,6 @@ fn link(it: Issue) -> IssueLink {
         closed: it.closed,
         repository: String::new(),
         url: it.url,
+        key: it.key,
     }
 }

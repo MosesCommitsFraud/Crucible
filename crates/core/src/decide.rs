@@ -360,6 +360,7 @@ impl State {
                     keep_builds: false,
                     actions: Vec::new(),
                     setup: None,
+                    issues: None,
                 })))
             }
             Command::TrustProject { project, trusted } => {
@@ -382,6 +383,10 @@ impl State {
             }
             Command::KeepBuilds { project, keep } => {
                 let project = Project { keep_builds: keep, ..self.project(project)?.clone() };
+                Ok(Decision::event(Event::Project(project)))
+            }
+            Command::TakeIssues { project, from } => {
+                let project = Project { issues: from, ..self.project(project)?.clone() };
                 Ok(Decision::event(Event::Project(project)))
             }
             Command::SetActions { project, actions } => {

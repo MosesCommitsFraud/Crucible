@@ -138,7 +138,8 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Forgejo und Gitea mit der Anmeldung von `fj` oder `gt`: Pull Requests, Issues, Läufe, Releases. Geprüft gegen ein nachgestelltes `gt`, die Formen der Antworten auch an öffentlichen Projekten. Zeilenkommentare lassen sich über die Schnittstelle weder beantworten noch erledigen.
 - [x] Azure DevOps mit der Anmeldung von `az` oder dem Schlüssel in `AZURE_DEVOPS_EXT_PAT`: Pull Requests mit den Regeln des Zielbranches, Work Items als Issues, Builds. Geprüft gegen einen nachgestellten Server, Builds und Work-Item-Arten auch an öffentlichen Projekten. Releases gibt es dort nicht, der Server im eigenen Haus fehlt.
 - [x] Bitbucket in der Cloud mit einem Token, das du in den Einstellungen unter Versionsverwaltung eingibst: Pull Requests und Pipelines. Geprüft gegen einen nachgestellten Server, die Formen der Antworten auch an einem öffentlichen Projekt. Der Server im eigenen Haus fehlt.
-- [ ] Linear, Jira und 1Password
+- [x] Issues aus Linear oder Jira Cloud statt aus dem Repository, je Projekt gewählt, mit einem Schlüssel oder Token aus den Einstellungen. Lesen, anlegen, kommentieren, schließen und wieder öffnen. Geprüft gegen nachgestellte Server, die Anfragen an Linear auch gegen dessen Schema. Labels, zugewiesene Personen und Vorlagen fehlen.
+- [ ] 1Password
 
 Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie dazu.
 

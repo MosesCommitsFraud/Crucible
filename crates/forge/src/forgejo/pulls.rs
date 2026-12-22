@@ -302,6 +302,11 @@ impl Forgejo {
         Err(Reason::NotOffered.into())
     }
 
+    pub async fn comment(&self, number: u64, body: &str) -> Result<(), Failure> {
+        let path = self.at(&format!("issues/{number}/comments"));
+        self.send("POST", &path, &json!({ "body": body })).await.map(drop)
+    }
+
     pub async fn review(
         &self,
         number: u64,

@@ -17,6 +17,7 @@ test = false
 base64.workspace = true
 crucible-git.workspace = true
 crucible-proto.workspace = true
+pulldown-cmark.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 

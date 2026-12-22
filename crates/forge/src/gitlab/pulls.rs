@@ -255,6 +255,10 @@ impl GitLab {
 
     /// GitLab has no review as a whole, so its parts are sent one after the other. Approving comes last, so that a
     /// review that was sent only in part never approves.
+    pub async fn comment(&self, number: u64, body: &str) -> Result<(), Failure> {
+        self.send("POST", &self.one(number, "/notes"), &json!({ "body": body })).await.map(drop)
+    }
+
     pub async fn review(
         &self,
         number: u64,

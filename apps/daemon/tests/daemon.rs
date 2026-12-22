@@ -2175,7 +2175,12 @@ async fn a_service_is_signed_in_to_only_with_a_token() {
     };
     assert_eq!(names(Call::Services).await, ["Anna"]);
     let service = crucible_proto::Service::Bitbucket;
-    let key = crucible_proto::ServiceKey { service, user: String::new(), token: "two lines\nhere".into() };
+    let key = crucible_proto::ServiceKey {
+        service,
+        site: String::new(),
+        user: String::new(),
+        token: "two lines\nhere".into(),
+    };
     assert_eq!(refused(soon(app.client.call(Call::SignInTo { key })).await), Some(Reason::BadToken));
     assert_eq!(names(Call::Services).await, ["Anna"]);
     assert!(names(Call::SignOutOf { service }).await.is_empty());

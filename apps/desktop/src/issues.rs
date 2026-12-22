@@ -2,7 +2,10 @@
 //! and a form for a new one. Work on one starts as a thread with a worktree of its own.
 
 use crucible_kit::{KeepsFocus, Look, button, chips, icon_button, placeholder, working};
-use crucible_proto::{Failure, Issue, IssueAct, IssueDetail, IssueLink, IssueTemplate, ProjectId};
+use crucible_proto::{
+    Command, Failure, Issue, IssueAct, IssueDetail, IssueLink, IssuePlace, IssueSource, IssueTemplate,
+    ProjectId,
+};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextEdit, Tx, col, icon, row, spacer, text};
 use rune_kit::{TextArea, TextInput};
@@ -11,11 +14,15 @@ use crate::app::App;
 use crate::overview;
 use crate::project::{Listed, hint};
 use crate::reason::said;
+use crate::settings::Pick;
 
 /// What is known of the issues of the project in sight, and what the user writes about them.
 #[derive(Default)]
 pub struct Issues {
     of: Option<ProjectId>,
+    /// Where they are, if not at the server of the repository, and where else they could be.
+    source: Option<IssueSource>,
+    places: Vec<IssuePlace>,
     /// Those that were closed, instead of those that are open.
     pub closed: bool,
     pub search: TextEdit,
@@ -44,10 +51,34 @@ impl App {
         if self.listed != Some(Listed::Issues) || self.open.is_some() {
             return;
         }
-        if self.issues.of != project {
-            self.issues = Issues { of: project, closed: self.issues.closed, ..Issues::default() };
+        let source = project.and_then(|it| self.state.projects.get(&it)).and_then(|it| it.issues.clone());
+        if self.issues.of != project || self.issues.source != source {
+            let same = self.issues.of == project;
+            let places = if same { std::mem::take(&mut self.issues.places) } else { Vec::new() };
+            let closed = self.issues.closed;
+            self.issues = Issues { of: project, source, places, closed, ..Issues::default() };
+            self.ask_for_places();
         }
         self.ask_for_issues();
+    }
+
+    pub fn ask_for_places(&self) {
+        if let (Some(project), Some(link)) = (self.issues.of, &self.link)
+            && self.reaches_forge()
+        {
+            link.issue_places(project);
+        }
+    }
+
+    pub fn issue_places_known(&mut self, project: ProjectId, places: Vec<IssuePlace>) {
+        if self.issues.of == Some(project) {
+            self.issues.places = places;
+        }
+    }
+
+    /// Then the numbers at the server of the repository mean others than those shown here.
+    pub fn has_issues_elsewhere(&self, project: ProjectId) -> bool {
+        self.state.projects.get(&project).is_some_and(|it| it.issues.is_some())
     }
 
     fn ask_for_issues(&mut self) {
@@ -248,7 +279,7 @@ impl App {
         let body =
             self.issues.detail.as_ref().and_then(|it| it.1.as_ref().ok()).map(|it| it.body.trim().to_owned());
         // The branch is named after the first line, and so a pull request from it knows which issue it closes.
-        let mut said = format!("Issue #{}: {}", issue.number, issue.title);
+        let mut said = format!("Issue {}: {}", issue.called(), issue.title);
         if let Some(body) = body.filter(|it| !it.is_empty()) {
             said.push_str(&format!("\n\n{body}"));
         }
@@ -269,7 +300,42 @@ impl App {
     }
 }
 
-pub fn list(app: &App, look: &Look) -> El {
+/// Lets the user choose where the issues of the project are, once there is a choice.
+fn source(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    let issues = &app.issues;
+    let (project, own) = (issues.of?, issues.source.as_ref());
+    if issues.places.is_empty() && own.is_none() {
+        return None;
+    }
+    let named = |it: &IssueSource, name: &str| format!("{} · {name}", crate::services::name(it.service));
+    let mut choices = vec![(None, look.texts.issue_source_own.to_owned())];
+    choices.extend(issues.places.iter().map(|it| (Some(it.source.clone()), named(&it.source, &it.name))));
+    // The service may not say so any more, or not yet.
+    if let Some(own) = own.filter(|own| issues.places.iter().all(|it| it.source != **own)) {
+        choices.push((Some(own.clone()), named(own, &own.place)));
+    }
+    let (sources, names): (Vec<_>, Vec<_>) = choices.into_iter().unzip();
+    let chosen = sources.iter().position(|it| it.as_ref() == own);
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let pick = Pick {
+        key: "issue-source",
+        name: look.texts.issue_source,
+        detail: None,
+        choices: &names,
+        chosen,
+        usual: 0,
+        wide: 0.0,
+        picture: None,
+    };
+    let choose = move |app: &mut App, at: usize, _: &mut Tx| {
+        if let Some(from) = sources.get(at) {
+            app.run(Command::TakeIssues { project, from: from.clone() });
+        }
+    };
+    Some(pick.field(app, look, layer, choose))
+}
+
+pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let issues = &app.issues;
     let shown = issues.known.as_ref().and_then(|it| it.as_ref().ok()).map(Vec::len);
@@ -279,10 +345,12 @@ pub fn list(app: &App, look: &Look) -> El {
         move |app: &mut App| app.turn_issues(at == 1)
     })
     .key("state");
+    // Only the server of a repository knows words such as `label:`.
+    let what = if issues.source.is_some() { texts.search } else { texts.issues_search };
     let search = TextInput::new(&issues.search)
         .plain()
-        .label(texts.issues_search)
-        .placeholder(texts.issues_search)
+        .label(what)
+        .placeholder(what)
         .width(None)
         .on_edit(App::search_issues)
         .on_submit(|app: &mut App, _| app.ask_for_issues())
@@ -309,6 +377,7 @@ pub fn list(app: &App, look: &Look) -> El {
         .center_y()
         .flex_wrap()
         .child(state)
+        .children(source(app, look, layer))
         .child(search)
         .children(issues.asking.then(|| working(look, theme.muted)))
         .child(
@@ -363,14 +432,14 @@ fn entry(app: &App, issue: &Issue, look: &Look) -> El {
         .hover_fill(theme.raised)
         .cursor(Cursor::Pointer)
         .role("button")
-        .label(format!("#{number} {}", issue.title))
+        .label(format!("{} {}", issue.called(), issue.title))
         .focusable(true)
         .child(sign(issue, look))
         .children(
             issue.pinned.then(|| icon(&icons::PIN, 14.0).key("pinned").color(theme.muted).a11y_hidden()),
         )
         .child(text(issue.title.clone()).key("title").font(font::UI).color(theme.text).shrink().truncate())
-        .child(text(format!("#{number}")).key("number").font(font::SMALL).color(theme.muted))
+        .child(text(issue.called()).key("number").font(font::SMALL).color(theme.muted))
         .children(labels(issue, look))
         .child(spacer())
         .children((issue.comments > 0).then(|| {
@@ -484,7 +553,7 @@ fn shown_issue(app: &App, look: &Look, low: bool) -> Option<El> {
             .w_full()
             .gap(10.0)
             .child(text(issue.title.clone()).key("name").font(big).color(theme.text).wrap().shrink())
-            .child(text(format!("#{}", issue.number)).key("number").font(big).color(theme.muted)),
+            .child(text(issue.called()).key("number").font(big).color(theme.muted)),
     };
     let state = match (issue.closed, issue.not_planned) {
         (false, _) => texts.pulls_open,
@@ -593,11 +662,8 @@ fn linked(app: &App, detail: &IssueDetail, look: &Look) -> Option<El> {
         let url = if it.url.starts_with("https://") { it.url.clone() } else { usual() };
         let glyph = if it.closed { &icons::CHECK } else { &icons::CIRCLE_DOT };
         let color = if it.closed { theme.accent } else { theme.added };
-        let named = if here {
-            format!("#{number} {}", it.title)
-        } else {
-            format!("{}#{number} {}", it.repository, it.title)
-        };
+        let called = if here && it.key.is_empty() { format!("#{number}") } else { it.called() };
+        let named = format!("{called} {}", it.title);
         row()
             .key(key)
             .h(size::ROW)

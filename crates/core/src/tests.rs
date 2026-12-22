@@ -572,6 +572,11 @@ fn the_user_decides_when_crucible_tidies_up() {
     world.run(Command::KeepBuilds { project, keep: true });
     assert_eq!(unused(&world), 0);
     world.run(Command::KeepBuilds { project, keep: false });
+    let from = Some(IssueSource { service: Service::Linear, place: "ENG".into() });
+    world.run(Command::TakeIssues { project, from: from.clone() });
+    assert_eq!(world.state.projects[&project].issues, from);
+    world.run(Command::TakeIssues { project, from: None });
+    assert_eq!(world.state.projects[&project].issues, None);
     let action = |name: &str, command: &str| ProjectAction { name: name.into(), command: command.into() };
     let actions = vec![action("Test", "cargo test"), action("Start", "cargo run")];
     world.run(Command::SetActions { project, actions: actions.clone() });

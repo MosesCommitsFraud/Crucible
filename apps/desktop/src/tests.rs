@@ -16,6 +16,7 @@ mod forges;
 mod frame;
 mod hosts;
 mod issues;
+mod lists;
 mod notices;
 mod panel;
 mod projects;
@@ -247,6 +248,12 @@ impl Window {
         let found = |it: &ElementInfo| it.role == "option" && it.label.as_deref() == Some(name);
         let [x, y, width, height] = self.rect(name, found);
         self.press_at(x + width / 2.0, y + height / 2.0);
+    }
+
+    /// Presses an entry of an open menu.
+    fn click_entry(&mut self, name: &str) {
+        self.press_on(name, |it| it.role.starts_with("menuitem") && it.label.as_deref() == Some(name));
+        self.settle();
     }
 
     fn click_text(&mut self, text: &str) {

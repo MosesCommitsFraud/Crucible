@@ -63,6 +63,7 @@ const BESIDE: &[(&str, &str)] = &[
     ("harbor-pulls-page", "pull-requests"),
     ("harbor-pulls-filter", "pull-requests-filter"),
     ("harbor-panel", "panel-neu"),
+    ("harbor-pull-tab", "panel-pr"),
     ("harbor-panel-terminal", "panel-terminal"),
     ("harbor-question", "frage"),
     ("harbor-rename", "zeile-umbenennen"),

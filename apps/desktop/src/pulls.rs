@@ -165,8 +165,17 @@ impl App {
     /// The one in sight, as it was seen last.
     pub fn viewed_pull(&self) -> Option<&Pull> {
         let (project, number) = self.pulls.viewing?;
-        let own = self.pulls.known().and_then(|it| it.pull.as_deref());
-        own.into_iter().chain(self.pull_list.pull(project, number)).max_by_key(|it| it.updated)
+        self.known_pull(project, number)
+    }
+
+    /// What is known of any, whether it is in sight or not.
+    pub fn known_pull(&self, project: ProjectId, number: u64) -> Option<&Pull> {
+        let viewed = self.pulls.known().filter(|_| self.pulls.viewing == Some((project, number)));
+        let viewed = viewed.and_then(|it| it.pull.as_deref());
+        // That of the thread is known before anything was asked about it.
+        let own = self.shown_pull().filter(|it| it.number == number && self.project() == Some(project));
+        let listed = self.pull_list.pull(project, number);
+        own.into_iter().chain(listed).chain(viewed).max_by_key(|it| it.updated)
     }
 
     pub fn leave_pull(&mut self) {
@@ -557,6 +566,9 @@ impl App {
         let asked = texts.pull_comments_for_agent.replacen("{}", &number.to_string(), 1);
         let written = format!("{asked}\n\n{}", crucible_diff::message(&comments, texts));
         self.pulls.files.set_comments(Vec::new());
+        if self.pull_beside_chat() {
+            return self.add_below(&written);
+        }
         self.new_thread(Some(project));
         *self.draft_mut() = TextEdit::new(&written);
     }
@@ -616,6 +628,9 @@ impl App {
         }
         let (Some((project, number)), Some(pull)) = (self.pulls.viewing, self.viewed_pull()) else { return };
         let written = write(&About { pull, detail: self.pulls.known() });
+        if self.pull_beside_chat() && !written.is_empty() {
+            return self.tell_chat(&written, tx);
+        }
         let there = self.thread_on(&pull.branch).filter(|_| start == Start::Work);
         if let Some(thread) = there {
             self.go_to(thread);
@@ -648,7 +663,7 @@ impl App {
             }
         };
         // Who went on to something else meanwhile stays there.
-        if self.beside_list() != Some(On::Pull) {
+        if self.beside_list() != Some(On::Pull) && !self.pull_beside_chat() {
             return;
         }
         self.new_thread(Some(project));

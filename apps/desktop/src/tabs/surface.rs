@@ -13,11 +13,24 @@ pub enum Surface {
     Terminal,
     Files,
     Changes,
+    /// The one of the thread's branch.
+    Pull,
+    Pulls,
+    Issues,
     Side,
 }
 
 impl Surface {
-    pub const ALL: [Self; 5] = [Self::Browser, Self::Terminal, Self::Files, Self::Changes, Self::Side];
+    pub const ALL: [Self; 8] = [
+        Self::Browser,
+        Self::Terminal,
+        Self::Files,
+        Self::Changes,
+        Self::Pull,
+        Self::Pulls,
+        Self::Issues,
+        Self::Side,
+    ];
 
     pub fn name(self, texts: &'static Texts) -> &'static str {
         match self {
@@ -25,6 +38,9 @@ impl Surface {
             Self::Terminal => texts.terminal,
             Self::Files => texts.files_tab,
             Self::Changes => texts.diff,
+            Self::Pull => texts.pull_request,
+            Self::Pulls => texts.pull_requests,
+            Self::Issues => texts.issues,
             Self::Side => texts.side_chat,
         }
     }
@@ -35,6 +51,8 @@ impl Surface {
             Self::Terminal => &icons::SQUARE_TERMINAL,
             Self::Files => &icons::FILES,
             Self::Changes => &icons::FILE_DIFF,
+            Self::Pull | Self::Pulls => &icons::GIT_PULL_REQUEST_ARROW,
+            Self::Issues => &icons::CIRCLE_DOT,
             Self::Side => &icons::MESSAGES_SQUARE,
         }
     }
@@ -46,6 +64,9 @@ impl Surface {
             Self::Terminal => 'T',
             Self::Files => 'F',
             Self::Changes => 'D',
+            Self::Pull => 'P',
+            Self::Pulls => 'R',
+            Self::Issues => 'I',
             Self::Side => 'S',
         }
     }
@@ -53,6 +74,8 @@ impl Surface {
     pub fn works(self, app: &App) -> bool {
         match self {
             Self::Changes => !app.review.lacks_repository(),
+            Self::Pull => app.shown_pull().is_some() && app.project().is_some(),
+            Self::Pulls | Self::Issues => app.project().is_some(),
             Self::Side => app.can_ask_aside(),
             Self::Browser | Self::Terminal | Self::Files => true,
         }
@@ -61,6 +84,8 @@ impl Surface {
     pub fn why_not(self, texts: &'static Texts) -> Option<&'static str> {
         match self {
             Self::Changes => Some(texts.only_in_repositories),
+            Self::Pull => Some(texts.no_pull_on_branch),
+            Self::Pulls | Self::Issues => Some(texts.only_in_projects),
             Self::Side => Some(texts.after_first_message),
             Self::Browser | Self::Terminal | Self::Files => None,
         }

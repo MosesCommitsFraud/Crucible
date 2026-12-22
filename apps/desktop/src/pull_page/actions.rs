@@ -54,8 +54,16 @@ pub fn actions(
         .center_y()
         .children(private)
         .children(first(app, pull, detail, look, wide >= 480.0))
-        .children(waits_for_all(pull).then(|| places(app, pull, look, wide >= 560.0, layer)))
+        .children(
+            (waits_for_all(pull) && !is_own(app)).then(|| places(app, pull, look, wide >= 560.0, layer)),
+        )
         .child(more(app, pull, detail, look, layer))
+}
+
+/// Whether the chat beside it works on its branch already.
+fn is_own(app: &App) -> bool {
+    let own = app.project().zip(app.shown_pull().map(|it| it.number));
+    app.pull_beside_chat() && own.is_some() && own == app.pulls.viewing
 }
 
 fn waits_for_all(pull: &Pull) -> bool {
@@ -181,7 +189,7 @@ fn more(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, layer:
         .item(item(&icons::REFRESH_CW, texts.reload).on_select(App::refresh_pull));
     let menu = match detail {
         Some(detail) => {
-            let menu = agent_items(menu, pull, detail, look, item);
+            let menu = agent_items(app, menu, pull, detail, look, item);
             let menu = merge_items(app, menu, pull, detail, look);
             facet_items(menu, look)
         }
@@ -209,6 +217,7 @@ fn more(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, layer:
 }
 
 fn agent_items(
+    app: &App,
     menu: Menu,
     pull: &Pull,
     detail: &PullDetail,
@@ -227,7 +236,8 @@ fn agent_items(
     if !waits_for_all(pull) || !asks::has_findings(detail) {
         return menu;
     }
-    menu.item(hand(item(&icons::HAMMER, texts.fix_findings), Start::Work, asks::findings))
+    let fix = if app.pull_beside_chat() { texts.fix_findings_here } else { texts.fix_findings };
+    menu.item(hand(item(&icons::HAMMER, fix), Start::Work, asks::findings))
 }
 
 /// What a second press confirms.

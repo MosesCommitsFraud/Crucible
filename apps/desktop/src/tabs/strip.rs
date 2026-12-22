@@ -1,16 +1,17 @@
 //! The row of the tabs above what the shown one holds.
 
 use crucible_kit::{Button, KeepsFocus, Kind, Look, Size};
-use crucible_proto::TerminalPlace;
+use crucible_proto::{Issue, TerminalPlace};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Cursor, DragPayload, El, Icon, Mods, PayloadHover, PointerEvent, ScrollPos, Tx, el, icon, row, spacer,
-    text,
+    Color, Cursor, DragPayload, El, Icon, Mods, PayloadHover, PointerEvent, ScrollPos, Tx, el, icon, row,
+    spacer, text,
 };
 use rune_kit::{Menu, MenuItem, context_menu};
 
 use super::{Surface, Tab, page};
 use crate::app::App;
+use crate::pull::signs;
 use crate::shortcuts::Shortcut;
 use crate::sidebar::menu_item;
 use crate::{aside, header, sidebar};
@@ -132,6 +133,8 @@ fn add(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 struct Face {
     key: String,
     sign: &'static Icon,
+    /// Its colour, unless it is that of the words.
+    ink: Option<Color>,
     name: String,
     help: Option<&'static str>,
     /// Something in it is not saved.
@@ -143,6 +146,7 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
     let of = |key: &str, surface: Surface| Face {
         key: key.to_owned(),
         sign: surface.sign(),
+        ink: None,
         name: surface.name(texts).to_owned(),
         help: None,
         pending: false,
@@ -156,6 +160,27 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
             name: texts.context.to_owned(),
             ..of("context-tab", Surface::Files)
         },
+        Tab::Pulls => of("pulls-tab", Surface::Pulls),
+        Tab::Issues => of("issues-tab", Surface::Issues),
+        Tab::Pull(project, number) => {
+            let signs = app.known_pull(project, number).map(|it| signs(it, look)).map(|it| (it.0, it.1));
+            Face {
+                sign: signs.map_or(Surface::Pull.sign(), |it| it.0),
+                ink: signs.map(|it| it.1),
+                name: format!("#{number}"),
+                ..of(&format!("pull-{project}-{number}"), Surface::Pull)
+            }
+        }
+        Tab::Issue(project, number) => {
+            let issue = app.known_issue(project, number);
+            let sign = issue.map(|it| crate::issue_list::row::sign(it, look));
+            Face {
+                sign: sign.map_or(Surface::Issues.sign(), |it| it.0),
+                ink: sign.map(|it| it.1),
+                name: issue.map_or_else(|| format!("#{number}"), Issue::called),
+                ..of(&format!("issue-{project}-{number}"), Surface::Issues)
+            }
+        }
         Tab::Thread(id) => {
             let thread = app.state.threads.get(&id);
             let side = thread.is_none_or(|it| app.is_side_chat(it));
@@ -181,7 +206,7 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
 
 fn tab(app: &App, look: &Look, tab: Tab) -> El {
     let t = &look.theme.t;
-    let Face { key, sign, name, help, pending } = face(app, look, tab);
+    let Face { key, sign, ink: own, name, help, pending } = face(app, look, tab);
     let (shown, picked) = (app.panel.shown == tab, app.picked().contains(&tab));
     let ink = if shown || picked { t.foreground } else { t.muted_foreground };
     let help = help.map_or_else(|| name.clone(), |it| format!("{name}\n{it}"));
@@ -207,7 +232,9 @@ fn tab(app: &App, look: &Look, tab: Tab) -> El {
         })
         .on_middle_press(move |app: &mut App| app.close_tabs(vec![tab]))
         .on_secondary_press(move |app: &mut App, at, _| app.strip.menu = Some((tab, at)))
-        .child(ends(look, sign, &name, ink, pending, move |app: &mut App| app.close_tabs(vec![tab])))
+        .child(ends(look, sign, &name, own.unwrap_or(ink), pending, move |app: &mut App| {
+            app.close_tabs(vec![tab])
+        }))
         .child(text(name).font(font::SMALL).color(ink).group_color(t.foreground).truncate().shrink());
     let chip = carried(app, tab, chip);
     if picked {
@@ -230,7 +257,7 @@ fn ends(
     look: &Look,
     sign: &'static Icon,
     name: &str,
-    ink: rune::Color,
+    ink: Color,
     pending: bool,
     close: impl Fn(&mut App) + 'static,
 ) -> El {

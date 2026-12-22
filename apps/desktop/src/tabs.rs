@@ -1,6 +1,7 @@
 //! What is beside the chat: tabs of the open thread and its project, one of which is shown.
 
 mod eager;
+pub mod lists;
 mod page;
 mod panel;
 mod place;
@@ -75,7 +76,15 @@ impl App {
             Tab::Changes => self.look_at_changes(),
             Tab::Files => self.look_at_files(),
             Tab::Browser => self.open_browser(),
-            Tab::New | Tab::Context | Tab::Terminal(_) | Tab::Thread(_) => {}
+            Tab::Pulls => self.look_at_pulls_beside(),
+            Tab::Issues => self.look_at_issues_beside(),
+            Tab::Pull(project, number) if self.pulls.viewing != Some((project, number)) => {
+                self.view_pull(project, number);
+            }
+            Tab::Issue(project, number) if self.issues.viewing != Some((project, number)) => {
+                self.view_issue(project, number);
+            }
+            Tab::Pull(..) | Tab::Issue(..) | Tab::New | Tab::Context | Tab::Terminal(_) | Tab::Thread(_) => {}
         }
     }
 
@@ -141,8 +150,51 @@ impl App {
             Surface::Browser => self.show_beside(Tab::Browser),
             Surface::Files => self.show_beside(Tab::Files),
             Surface::Changes => self.show_beside(Tab::Changes),
+            Surface::Pull => self.open_own_pull(),
+            Surface::Pulls => self.show_beside(Tab::Pulls),
+            Surface::Issues => self.show_beside(Tab::Issues),
             Surface::Side => self.ask_aside(""),
         }
+    }
+
+    /// The pull request of the thread's branch.
+    pub fn open_own_pull(&mut self) {
+        let number = self.shown_pull().map(|it| it.number);
+        if let (Some(project), Some(number)) = (self.project(), number) {
+            self.show_beside(Tab::Pull(project, number));
+        }
+    }
+
+    /// The same where the user likes to open it. Held while clicking, the command key leads out in any case.
+    pub fn follow_own_pull(&mut self, tx: &mut Tx) {
+        if self.settings.opens_pulls && !tx.mods().cmd {
+            self.open_own_pull();
+        } else if let Some(it) = self.shown_pull() {
+            drop(tx.open_url(&it.url));
+        }
+    }
+
+    /// Whether the pull request, or the issue, in sight stands beside a chat, which gets what an agent is to do.
+    pub fn pull_beside_chat(&self) -> bool {
+        self.board.is_none() && self.beside() && matches!(self.panel.shown, Tab::Pull(..))
+    }
+
+    pub fn issue_beside_chat(&self) -> bool {
+        self.board.is_none() && self.beside() && matches!(self.panel.shown, Tab::Issue(..))
+    }
+
+    /// Adds this below what is written for the chat. The user sends it.
+    pub fn tell_chat(&mut self, words: &str, tx: &mut Tx) {
+        self.add_below(words);
+        // Other fields have the same key.
+        tx.focus_when_shown_in("composer", "input", false);
+    }
+
+    pub fn add_below(&mut self, words: &str) {
+        let before = self.written_text();
+        let before = before.trim_end();
+        let apart = if before.is_empty() { "" } else { "\n\n" };
+        self.rewrite(format!("{before}{apart}{words}"));
     }
 
     /// The menu of what there is to open.
@@ -260,6 +312,7 @@ impl App {
     pub fn put_panel_away(&mut self) {
         let panel = std::mem::take(&mut self.panel);
         self.eager = Eager::default();
+        self.put_lists_away(self.open);
         self.strip = Strip::default();
         if let Some(thread) = self.open.filter(|_| panel.is_worth_keeping()) {
             self.panels.insert(thread, panel);
@@ -270,6 +323,7 @@ impl App {
         if let Some(panel) = self.open.and_then(|it| self.panels.remove(&it)) {
             self.panel = panel;
         }
+        self.take_lists_out();
         self.look_beside();
     }
 }

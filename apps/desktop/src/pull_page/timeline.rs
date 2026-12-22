@@ -244,6 +244,8 @@ fn card(app: &App, it: &Remark, talk: Option<&Discussion>, look: &Look, layer: &
         .center_y()
         .child(name(&it.author, look))
         .child(small(said, t.muted_foreground).key("what"));
+    let chat = Button::sign(&icons::MESSAGE_SQUARE_PLUS, look.texts.add_to_chat);
+    let chat = chat.kind(Kind::GhostMuted).size(Size::Xs).sign_size(12.0);
     let words = col().key("words").grow(1.0).w(0.0).gap(4.0).child(above).child(when(app, it.at, TINY, look));
     let head = row()
         .key("head")
@@ -251,6 +253,7 @@ fn card(app: &App, it: &Remark, talk: Option<&Discussion>, look: &Look, layer: &
         .gap(8.0)
         .center_y()
         .child(words)
+        .children(remarks::to_chat(app, it, talk, chat, look))
         .children(talk.map(|it| remarks::settle(app, it, look)))
         .children(reactions(app, On::Pull, it, look, layer))
         .children(to_host(it, look));

@@ -92,7 +92,8 @@ fn check(app: &App, at: usize, it: &Check, look: &Look) -> El {
         .on_press(move |app: &mut App| app.show_check(name.clone()));
     let fix = stand.failed().then(|| {
         let (it, busy) = (it.clone(), app.pulls.starting.is_some());
-        let fix = quiet(look.texts.fix_it, &icons::HAMMER).enabled(!busy);
+        let words = if app.pull_beside_chat() { look.texts.fix_here } else { look.texts.fix_it };
+        let fix = quiet(words, &icons::HAMMER).enabled(!busy);
         fix.build(look, move |app: &mut App, tx: &mut Tx| {
             app.hand_pull_over(Start::Work, |about| asks::check(about, &it, None), tx);
         })

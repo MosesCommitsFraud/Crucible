@@ -2,13 +2,14 @@
 
 use crucible_proto::*;
 
-use super::harbor::HOUR;
-use super::pulls::{all, listed};
+use super::harbor::{HOUR, show};
+use super::pulls::{all, answer, listed};
 use super::{MINUTE, NOW, Scene};
 use crate::app::App;
 use crate::desk::{Field, On};
 use crate::link::News;
 use crate::pulls::{PullTab, Pulls};
+use crate::tabs::Tab;
 
 const COMMIT: &str = "1b0c6653813448b4f38ce64e9f8f1b7515da59a6";
 const PATCH: &str = "diff --git a/.node-version b/.node-version\nindex 2bd5a0a..a45fd52 100644\n--- a/.node-version\n\
@@ -41,6 +42,12 @@ pub const SCENES: &[Scene] = &[
         app.pulls.log = Some((JOB.into(), Some(Ok(LOG.into()))));
     }),
     ("harbor-pull-page", flaky),
+    ("harbor-pull-tab", beside),
+    ("harbor-pulls-tab", |app| {
+        beside(app);
+        app.show_beside(Tab::Pulls);
+        answer(app, &all());
+    }),
     ("harbor-pull-large", |app| {
         flaky(app);
         app.pulls.desk.large = true;
@@ -191,6 +198,18 @@ fn upgrade(app: &mut App, tab: PullTab) {
 fn flaky(app: &mut App) {
     listed(app);
     view(app, 41);
+    slept(app);
+}
+
+/// The same as a tab beside the thread that works on it.
+fn beside(app: &mut App) {
+    show(app, "Fix the flaky checkout test");
+    app.open_own_pull();
+    slept(app);
+}
+
+/// What is known of the one that is in sight then.
+fn slept(app: &mut App) {
     let (project, number) = viewed(app);
     let approved = Remark {
         review: Some(Reviewed::Approved),
@@ -198,7 +217,9 @@ fn flaky(app: &mut App) {
         ..remark("r2", "sam-okafor", NOW - 51 * MINUTE, "Works here as well.")
     };
     let said = remark("c2", "sam-okafor", NOW - HOUR, "Nice find. This one failed for me twice last week.");
+    let pull = all().into_iter().find(|it| it.number == number).map(Box::new);
     let detail = PullDetail {
+        pull,
         body: "The test slept for 50 ms while its time limit was 45 ms.\n\n- Removes the sleep\n- Runs 200 times in a \
                row without a failure\n\nCloses #37"
             .into(),

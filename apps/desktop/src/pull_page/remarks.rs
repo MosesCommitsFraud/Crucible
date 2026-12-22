@@ -148,9 +148,27 @@ pub fn answer(app: &App, it: &Discussion, look: &Look) -> Option<El> {
 /// Gives a finding of a review to an agent.
 fn fix(app: &App, look: &Look, write: impl Fn(&asks::About) -> String + 'static) -> El {
     let busy = app.pulls.starting.is_some();
-    let words = if busy { look.texts.preparing } else { look.texts.fix_in_thread };
+    let words = match app.pull_beside_chat() {
+        _ if busy => look.texts.preparing,
+        true => look.texts.fix_it,
+        false => look.texts.fix_in_thread,
+    };
     let fix = quiet(words, &icons::HAMMER).enabled(!busy);
     fix.build(look, move |app: &mut App, tx: &mut Tx| app.hand_pull_over(Start::Work, &write, tx)).key("fix")
+}
+
+/// Quotes it, with the talk it opened, in the message to the chat beside it.
+pub fn to_chat(app: &App, it: &Remark, talk: Option<&Discussion>, button: Button, look: &Look) -> Option<El> {
+    let says = |it: &Remark| !it.body.trim().is_empty();
+    let has_words = talk.map_or_else(|| says(it), |it| it.remarks.iter().any(says));
+    if !app.pull_beside_chat() || !has_words {
+        return None;
+    }
+    let (it, talk) = (it.clone(), talk.cloned());
+    let tell = move |app: &mut App, tx: &mut Tx| {
+        app.hand_pull_over(Start::Ask, |about| asks::said(about, &it, talk.as_ref()), tx);
+    };
+    Some(button.build(look, tell).key("to-chat"))
 }
 
 /// Who said it, and when, as a way to it on the server.
@@ -231,6 +249,7 @@ fn card(
         }
         None => None,
     };
+    let chat = to_chat(app, it, talk, quiet(texts.add_to_chat, &icons::MESSAGE_SQUARE_PLUS), look);
     // The reactions stand a little higher than the rest.
     let head = row()
         .key("head")
@@ -245,6 +264,7 @@ fn card(
         .child(spacer())
         .children(said.map(|it| it.mt(8.0)))
         .children(fix.map(|it| it.mt(3.0)))
+        .children(chat.map(|it| it.mt(3.0)))
         .children(talk.and_then(|it| to_answer(app, it, look)).map(|it| it.mt(3.0)))
         .children(talk.map(|it| settle(app, it, look).mt(3.0)))
         .children(reactions(app, On::Pull, it, look, layer));

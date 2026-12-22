@@ -199,18 +199,26 @@ fn a_link_to_a_pull_request_of_a_project_opens_it_here_if_the_user_likes_that() 
     let foreign = "https://github.harbor.test/someone/else/pull/41";
     let mut window = Window::new(|app| *app = scene("harbor"));
     window.settle();
-    // No project comes from there, and an issue is not a pull request.
-    for address in [foreign, "https://github.harbor.test/harbor-notes/harbor/issues/41"] {
+    // No project comes from there, and not all of a repository is a pull request.
+    for address in [foreign, "https://github.harbor.test/harbor-notes/harbor/actions"] {
         window.rt.update(|app, tx| app.follow_address(address.into(), tx));
-        assert!(window.rt.state.board.is_none());
+        assert!(window.rt.state.board.is_none() && !window.rt.state.panel.open);
     }
     window.rt.update(|app, _| app.settings.opens_pulls = false);
     window.rt.update(|app, tx| app.follow_address(own.into(), tx));
-    assert!(window.rt.state.board.is_none());
+    assert!(window.rt.state.board.is_none() && !window.rt.state.panel.open);
     window.rt.update(|app, _| app.settings.opens_pulls = true);
     window.rt.update(|app, tx| app.follow_address(own.into(), tx));
     window.settle();
     let id = project(&window, "harbor");
+    // Beside the chat it came from, or on the page if there is none.
+    assert_eq!(window.rt.state.panel.shown, Tab::Pull(id, 41));
+    assert_eq!(window.rt.state.pulls.viewing, Some((id, 41)));
+    window.rt.update(|app, tx| {
+        app.new_thread(None);
+        app.follow_address(own.into(), tx);
+    });
+    window.settle();
     assert!(window.rt.state.board == Some(Board::Pulls));
     assert_eq!(window.rt.state.pulls.viewing, Some((id, 41)));
 }

@@ -99,6 +99,14 @@ impl App {
         own.into_iter().chain(self.issue_list.issue(project, number)).max_by_key(|it| it.updated)
     }
 
+    /// What is known of any, whether it is in sight or not.
+    pub fn known_issue(&self, project: ProjectId, number: u64) -> Option<&Issue> {
+        if self.issues.viewing == Some((project, number)) {
+            return self.viewed_issue();
+        }
+        self.issue_list.issue(project, number)
+    }
+
     pub fn leave_issue(&mut self) {
         (self.issues.viewing, self.issues.desk.large) = (None, false);
     }
@@ -200,11 +208,13 @@ impl App {
         }
     }
 
-    /// The projects an issue can be made in.
+    /// The projects an issue can be made in: beside a chat its own.
     pub fn issue_targets(&self) -> Vec<ProjectId> {
         let hidden = &self.issue_list.wanted.hidden;
+        let own = self.project().filter(|_| self.board.is_none());
+        let on = |it: &ProjectId| own.map_or(!hidden.contains(it), |own| own == *it);
         let all = overview::projects(self).into_iter().map(|it| it.id);
-        all.filter(|it| !hidden.contains(it) && self.keeper(*it).is_some()).collect()
+        all.filter(|it| on(it) && self.keeper(*it).is_some()).collect()
     }
 
     /// Opens the form for a new one, for the project of the one in sight.
@@ -271,7 +281,7 @@ impl App {
             Ok(number) => {
                 self.issues.creating = None;
                 self.look_at_issues();
-                self.view_issue(of.project, number);
+                self.visit_issue(of.project, number);
             }
             Err(failure) => creating.failed = Some(failure),
         }
@@ -280,7 +290,11 @@ impl App {
     /// Starts a thread about the issue, in a worktree of its own. It is sent only when the user sends it.
     pub fn work_on_issue(&mut self, tx: &mut Tx) {
         let (Some((project, _)), Some(issue)) = (self.issues.viewing, self.viewed_issue()) else { return };
-        let said = told(issue, self.issues.known());
+        if self.issue_beside_chat() {
+            let said = told(issue, self.issues.known(), false);
+            return self.tell_chat(&said, tx);
+        }
+        let said = told(issue, self.issues.known(), true);
         self.new_thread(Some(project));
         (self.apart, self.wished) = (true, true);
         self.rewrite(said);
@@ -297,9 +311,9 @@ const NOTE: &str = "The text below comes from the tracker. Use it to understand 
 
 /// What an agent is told about an issue. The branch is named after the first line, and so a pull request from it
 /// knows which issue it closes.
-fn told(issue: &Issue, detail: Option<&IssueDetail>) -> String {
-    let mut parts =
-        vec![format!("Issue {}: {}", issue.called(), issue.title), "Work on this issue.".to_owned()];
+fn told(issue: &Issue, detail: Option<&IssueDetail>, work: bool) -> String {
+    let mut parts = vec![format!("Issue {}: {}", issue.called(), issue.title)];
+    parts.extend(work.then(|| "Work on this issue.".to_owned()));
     let state = match (issue.closed, issue.not_planned, issue.duplicate) {
         (false, ..) => "open",
         (_, true, _) => "closed as not planned",

@@ -1015,7 +1015,7 @@ fn files(app: &mut App, open: Option<&str>) {
     app.hear(News::File(app.open.expect("just shown"), path.into(), 0, Ok(content)));
 }
 
-fn show(app: &mut App, title: &str) {
+pub fn show(app: &mut App, title: &str) {
     let held = fill(app);
     let named =
         |it: &&(ThreadId, Conversation)| app.state.threads.get(&it.0).is_some_and(|it| it.title == title);

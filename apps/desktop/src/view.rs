@@ -108,6 +108,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let mut layer = Vec::new();
     let slide = app.slide(drawn(app, cx.window_size()));
     app.wide.set(cx.window_size().0);
+    app.tall.set(cx.window_size().1);
     let room = cx.window_size().0 - sidebar::width(app);
     let stands = tabs::place(app, cx.window_size().0, room);
     // The panel in its place leaves nothing of the chat to be seen.

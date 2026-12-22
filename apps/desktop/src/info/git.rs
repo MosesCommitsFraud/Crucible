@@ -96,7 +96,8 @@ fn next(app: &App, pull: &Pull, look: &Look) -> Option<El> {
 fn pull_request(app: &App, pull: &Pull, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let (glyph, color, _, label) = pull::signs(pull, look);
-    let url = pull.url.clone();
+    let help = if app.settings.opens_pulls { "" } else { texts.pull_open_in_browser };
+    let help = format!("{}\n{help}", pull.title).trim_end().to_owned();
     let title = text(pull.title.clone()).key("title").font(LABEL.lh(18.0)).color(ink(look));
     let head = row()
         .key("head")
@@ -112,11 +113,11 @@ fn pull_request(app: &App, pull: &Pull, look: &Look) -> El {
         .cursor(Cursor::Pointer)
         .role("link")
         .label(format!("{label}: {}", pull.title))
-        .help(format!("{}\n{}", pull.title, texts.pull_open_in_browser))
+        .help(help)
         .focusable(true)
         .child(row().h(18.0).center_y().child(icon(glyph, size::ICON).color(color).a11y_hidden()))
         .child(title.wrap().max_lines(2).grow(1.0).shrink().min_w(0.0).a11y_hidden())
-        .on_press(move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&url)));
+        .on_press(App::follow_own_pull);
     let checks = pull.checks;
     let tone = |state| pull::tone(state, look);
     let checked = if checks.failed > 0 {

@@ -5,7 +5,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, El, Icon, col, icon, row, text};
 
 use crate::app::App;
-use crate::{handing, rewind, used_up};
+use crate::{handing, limited, rewind, used_up};
 
 /// How far the card stands in from the sides of the field.
 const INSET: f32 = 22.0;
@@ -16,7 +16,13 @@ const BEHIND: f32 = size::MESSAGE_RADIUS + 1.0;
 pub fn above(app: &App, look: &Look, asks: Option<El>, field: El) -> El {
     let t = &look.theme.t;
     let missing = crate::hero::missing(app, look);
-    let notes = [missing, used_up::bar(app, look), rewind::bar(app, look), handing::bar(app, look), asks];
+    let notes = [
+        missing,
+        limited::bar(app, look).or_else(|| used_up::bar(app, look)),
+        rewind::bar(app, look),
+        handing::bar(app, look),
+        asks,
+    ];
     let mut notes = notes.into_iter().flatten().peekable();
     if notes.peek().is_none() {
         return field;
@@ -43,7 +49,36 @@ pub fn above(app: &App, look: &Look, asks: Option<El>, field: El) -> El {
 }
 
 /// One line on that card: a sign, what is said and what can be done about it.
-pub fn note(look: &Look, (glyph, ink): (&'static Icon, Color), said: String, acts: Vec<El>) -> El {
+pub fn note(look: &Look, sign: (&'static Icon, Color), said: String, acts: Vec<El>) -> El {
+    let said = text(said).key("said").font(font::SMALL_MEDIUM).color(look.theme.t.foreground).wrap();
+    line(sign, vec![said.w(0.0).grow(1.0)], acts)
+}
+
+/// The same with something about it behind what is said. What can be done goes below both where there is no room.
+pub fn told(look: &Look, sign: (&'static Icon, Color), said: String, detail: String, acts: Vec<El>) -> El {
+    /// Less of the detail than this says nothing.
+    const LEAST: f32 = 120.0;
+    let t = &look.theme.t;
+    let need = rune::text::measure(&said, &[], font::SMALL_MEDIUM, None).0.ceil();
+    let said = text(said).key("said").font(font::SMALL_MEDIUM).color(t.foreground).truncate().shrink();
+    let detail = text(detail).key("detail").font(font::SMALL).color(t.muted_foreground).truncate();
+    let words = row()
+        .key("words")
+        .min_w(need + LEAST)
+        .w(0.0)
+        .grow(1.0)
+        .gap(8.0)
+        .child(said)
+        .child(detail.w(0.0).grow(1.0));
+    let acts = row().key("acts").gap(12.0).px(4.0).center_y().flex_wrap().children(acts);
+    line(
+        sign,
+        vec![row().key("both").w(0.0).grow(1.0).gap(4.0).center_y().flex_wrap().child(words).child(acts)],
+        vec![],
+    )
+}
+
+fn line((glyph, ink): (&'static Icon, Color), said: Vec<El>, acts: Vec<El>) -> El {
     row()
         .w_full()
         .min_h(size::TARGET)
@@ -57,15 +92,7 @@ pub fn note(look: &Look, (glyph, ink): (&'static Icon, Color), said: String, act
                 .center()
                 .child(icon(glyph, 12.0).color(ink).a11y_hidden()),
         )
-        .child(
-            text(said)
-                .key("said")
-                .font(font::SMALL_MEDIUM)
-                .color(look.theme.t.foreground)
-                .wrap()
-                .w(0.0)
-                .grow(1.0),
-        )
+        .children(said)
         .children(acts)
 }
 

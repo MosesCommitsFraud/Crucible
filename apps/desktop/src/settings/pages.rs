@@ -4,7 +4,7 @@ use crucible_kit::{Look, Texts};
 use crucible_theme::icons;
 use rune::{El, Icon, TextEdit};
 
-use super::{chat, diffs, general, looks};
+use super::{chat, diffs, general, looks, threads};
 use crate::app::App;
 use crate::{about, agents, machine, preparing, shortcuts, storage, usage};
 
@@ -133,7 +133,7 @@ impl Page {
             Self::Shortcuts => shortcuts::page(app, look, room, layer),
             Self::Agents => agents::page(app, look, room),
             Self::Mcp => crate::mcp::page(app, look),
-            Self::Threads => general::threads(app, look),
+            Self::Threads => threads::page(app, look),
             Self::Teams => crate::templates::page(app, look),
             Self::Projects => preparing::page(app, look),
             Self::SourceControl => machine::source_control(app, look),

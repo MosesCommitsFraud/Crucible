@@ -96,7 +96,9 @@ impl State {
         let mut commands = Vec::new();
         for thread in self.threads.values() {
             let Some((resets, resumes)) = self.resumes(thread.id) else { continue };
-            let ended = self.turns.get(&thread.id).and_then(|it| it.ended);
+            let turn = self.turns.get(&thread.id);
+            let ended = turn.and_then(|it| it.ended);
+            let asked = thread.resumes.is_some_and(|it| it.1 && turn.is_some_and(|turn| turn.id == it.0));
             let away = thread.snoozed_until.is_some_and(|it| it > now);
             if thread.state != ThreadState::Active
                 || thread.gone.is_some()
@@ -110,7 +112,7 @@ impl State {
                 if self.terms.put_off && thread.snoozed_until.is_none() && thread.revived <= ended {
                     commands.push(Command::Snooze { thread: thread.id, until: Some(resets) });
                 }
-            } else if resumes && now - resets <= OVERDUE {
+            } else if resumes && (now - resets <= OVERDUE || asked) {
                 commands.push(carry_on(thread.id, "Continue where you left off."));
             }
         }

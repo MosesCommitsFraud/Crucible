@@ -349,6 +349,8 @@ pub struct App {
     pub typefaces: crate::typefaces::Choosing,
     /// The rows of the settings that are folded out.
     pub folds: crate::settings::Folds,
+    /// What is written into the field for the days until a thread settles.
+    pub settle_days: rune_kit::NumberFieldState,
     /// The page with every part of the kit, for pictures of it.
     #[cfg(debug_assertions)]
     pub gallery: bool,
@@ -537,6 +539,7 @@ impl App {
             herald: None,
             typefaces: crate::typefaces::Choosing::default(),
             folds: crate::settings::Folds::default(),
+            settle_days: rune_kit::NumberFieldState::empty(),
             #[cfg(debug_assertions)]
             gallery: false,
             picker: None,

@@ -215,6 +215,42 @@ async fn a_restarted_daemon_shows_the_turn_as_interrupted_and_continues_on_reque
 }
 
 #[tokio::test]
+async fn a_turn_that_ended_with_the_daemon_goes_on_by_itself() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    daemon.stop().await;
+
+    let daemon = Daemon::start(&profile);
+    app.turn(TurnState::Finished).await;
+    let turns = app.conversation().await.turns;
+    assert_eq!(
+        turns.iter().map(|it| it.state).collect::<Vec<_>>(),
+        [TurnState::Interrupted, TurnState::Finished]
+    );
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_thread_that_a_limit_stopped_goes_on_once_it_is_over() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    app.send("limit 200").await;
+    app.turn(TurnState::Failed).await;
+    let turn = app.conversation().await.turns[0].id;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let resume = Command::Resume { thread: app.thread, turn, resumes: true };
+    soon(app.client.run(resume.clone())).await.unwrap();
+    app.turn(TurnState::Finished).await;
+    assert_eq!(app.conversation().await.turns.len(), 2);
+    assert!(soon(app.client.run(resume)).await.is_err(), "another turn is the last one now");
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn closing_the_app_leaves_the_turn_running() {
     let (_dir, profile) = profile();
     let daemon = Daemon::start(&profile);

@@ -1880,7 +1880,11 @@ impl Worker {
                         let _ = self.run(CommandId::new(), Command::Stop { thread: child });
                     }
                 }
+                let resumes = matches!(command, Command::Resume { .. });
                 let _ = reply.send(self.run(id, command));
+                if resumes {
+                    self.after_limits();
+                }
             }
             Message::Subscribe { after, reply } => {
                 let _ = reply.send(self.subscribe(after));

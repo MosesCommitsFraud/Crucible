@@ -39,7 +39,7 @@ fn recedes(app: &App, thread: &Thread) -> bool {
     }
     match overview::status(app, thread) {
         Status::Working(_) => true,
-        Status::Question | Status::Plan | Status::Failed => false,
+        Status::Question | Status::Plan | Status::Limited | Status::Failed => false,
         Status::Permission | Status::Idle(_) => !thread.unread && !overview::woke(app, thread),
     }
 }

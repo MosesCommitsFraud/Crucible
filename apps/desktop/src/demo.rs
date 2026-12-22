@@ -1304,6 +1304,18 @@ const OWN: &[Scene] = &[
         used_up(app);
         app.buttons = Some(BUTTONS);
     }),
+    ("limit-stopped", |app| {
+        conversation(app, TurnState::Failed);
+        limited(app, false);
+    }),
+    ("limit-resumes", |app| {
+        conversation(app, TurnState::Failed);
+        limited(app, true);
+    }),
+    ("settings-threads", |app| {
+        overview(app);
+        app.page = Some(Page::Threads);
+    }),
     ("picker-limits", |app| {
         overview(app);
         spent(app);
@@ -1782,6 +1794,23 @@ fn codex_limits(app: &mut App) {
         window("seven_day", 10_080, 0.46, NOW + 5 * 24 * 60 * MINUTE),
     ];
     codex.limits_at = Some(NOW - 20 * MINUTE);
+}
+
+/// The open thread was stopped by a limit that starts over in some hours.
+fn limited(app: &mut App, resumes: bool) {
+    let thread = app.open.expect("a thread is open");
+    let limit = Limit {
+        window: "five_hour".into(),
+        lasts: Some(300),
+        used: Some(1.0),
+        resets: Some(NOW + 170 * MINUTE),
+        warned: false,
+        reached: true,
+    };
+    let turn = app.state.turns.get_mut(&thread).expect("it has a turn");
+    turn.usage = Some(crucible_proto::Usage { limits: vec![limit], ..turn.usage.take().unwrap_or_default() });
+    let turn = turn.id;
+    app.state.threads.get_mut(&thread).expect("it is there").resumes = Some((turn, resumes));
 }
 
 /// Claude Code has used up its five hours: its last turn said so.

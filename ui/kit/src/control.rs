@@ -499,13 +499,18 @@ pub fn badge(look: &Look, tone: Tone, words: &str, small: bool) -> El {
 
 /// The ground of everything something is written into or chosen in.
 pub fn well(look: &Look) -> El {
-    let (theme, t) = (&look.theme, &look.theme.t);
     row()
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .fill(if theme.dark { t.input.alpha(t.input.a * 0.32) } else { t.background })
-        .border(1.0, t.input)
+        .fill(ground(look))
+        .border(1.0, look.theme.t.input)
         .box_shadow(Shadow { y: 1.0, blur: 2.0, color: Color::BLACK.alpha(0.05), ..Shadow::default() })
+}
+
+/// Only its colour, for what brings a shape of its own.
+pub fn ground(look: &Look) -> Color {
+    let t = &look.theme.t;
+    if look.theme.dark { t.input.alpha(t.input.a * 0.32) } else { t.background }
 }
 
 /// The closed face of a list of choices: what is chosen, and an arrow.

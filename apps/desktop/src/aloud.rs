@@ -162,6 +162,7 @@ impl App {
             Status::Permission => texts.says_permission,
             Status::Question | Status::Plan => texts.says_input,
             Status::Working(_) => texts.says_working,
+            Status::Limited => texts.limit_stopped,
             Status::Failed => texts.failed,
             Status::Idle(_) => return place,
         };

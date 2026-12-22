@@ -25,7 +25,6 @@ const GIGABYTE: u64 = 1_000_000_000;
 /// Below or above how many gigabytes the app says something. Zero is never.
 const LIMITS: [u64; 4] = [25, 50, 100, 0];
 /// After how many days something is tidied up. Zero is never.
-const SETTLE: [u32; 4] = [3, 7, 30, 0];
 const CLEAN: [u32; 4] = [1, 3, 14, 0];
 const FORGET: [u32; 4] = [7, 30, 90, 0];
 
@@ -423,9 +422,6 @@ fn tidying(app: &App, look: &Look) -> Vec<El> {
         None => texts.forget_detail.to_owned(),
     };
     let mut rows = vec![
-        days("settle", texts.settle_after, texts.settle_detail, SETTLE, terms.settle, |app, choice, _| {
-            app.set_terms(Terms { settle: SETTLE[choice.min(SETTLE.len() - 1)], ..app.state.terms });
-        }),
         days("forget", texts.forget_after, &forget, FORGET, terms.forget, |app, choice, _| {
             app.set_terms(Terms { forget: FORGET[choice.min(FORGET.len() - 1)], ..app.state.terms });
         }),

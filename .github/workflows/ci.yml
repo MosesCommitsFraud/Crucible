@@ -28,6 +28,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: rules
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all -- --check
       - run: cargo xtask deps verify
       - run: cargo xtask beitraege
@@ -35,7 +36,8 @@ jobs:
   core:
     name: Daemon and CLI (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Without a cache Windows needs about half an hour, and only a job that ends well keeps one.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -45,5 +47,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # All caches share 10 GB. Those of the branches would push out the one of main, which every branch reads.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked

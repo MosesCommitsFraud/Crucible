@@ -207,6 +207,7 @@ impl Sample {
         };
         Facts {
             title: title(self.title, texts),
+            thread: None,
             pinned: self.pinned,
             unread: matches!(self.state, State::Done),
             branch: self.branch,
@@ -227,6 +228,7 @@ impl Sample {
             terminals: false,
             helpers: self.helpers,
             pull: self.pull.map(|(number, state)| (number, state, Checks::default())),
+            issues: Vec::new(),
             account: app.accounts.first(),
             now: app.now,
         }

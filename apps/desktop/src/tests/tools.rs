@@ -203,7 +203,7 @@ fn an_answer_for_a_dialog_that_is_gone_changes_nothing() {
 fn a_server_that_wants_a_sign_in_gets_it_from_the_conversation() {
     let mut window = Window::new(|app| *app = scene("mcp-sign-in-wanted"));
     window.settle();
-    assert!(window.shows("MCP server notes needs a sign-in"));
+    assert!(window.shows(&texts().server_wants_sign_in.replacen("{}", "notes", 1)));
     window.click("/sign-in");
     // One that is not set up in Crucible belongs to the agent, whose program signs in.
     assert!(window.rt.state.set_up.signs.wanted.is_some() && window.rt.state.agents.signing.is_none());

@@ -177,3 +177,32 @@ fn the_palette_links_the_open_thread_and_shows_what_it_is_linked_to() {
     choose(&mut window, texts().show_linked_items);
     assert!(!window.rt.state.beside());
 }
+
+#[test]
+fn the_row_of_a_thread_shows_its_issues_and_opens_them() {
+    let mut window = shown("harbor-links");
+    let thread = window.rt.state.open.unwrap();
+    window.rt.update(|app, _| app.close_beside());
+    window.settle();
+    let badge = format!("/{thread}/about/issues");
+    let label = |window: &Window| {
+        let found = window.rt.elements().into_iter().find(|it| !it.exiting && it.path.ends_with(&badge));
+        found.and_then(|it| it.label).unwrap_or_default()
+    };
+    assert!(label(&window).contains("#44") && label(&window).ends_with(texts().pulls_open));
+    // Several are counted.
+    window.rt.update(|app, _| {
+        let thread = app.state.threads.get_mut(&thread).unwrap();
+        let mut other = thread.links.iter().find(|it| it.key().issue).unwrap().clone();
+        let LinkedItem::Issue(issue) = &mut other.item else { unreachable!() };
+        (issue.number, issue.closed) = (45, true);
+        thread.links.push(other);
+        app.open = None;
+    });
+    window.settle();
+    assert_eq!(label(&window), format!("{}: 2", texts().linked_issues));
+    window.click(&badge);
+    window.settle();
+    assert_eq!(window.rt.state.open, Some(thread));
+    assert!(window.rt.state.beside() && window.rt.state.panel.shown == Tab::Links);
+}

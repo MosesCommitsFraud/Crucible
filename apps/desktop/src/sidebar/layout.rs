@@ -16,6 +16,8 @@ pub enum Part {
     Step,
     Terminals,
     PullRequest,
+    /// Those it is linked to.
+    Issues,
     Agent,
     Subagents,
     /// When something happened last, or its state.
@@ -24,7 +26,7 @@ pub enum Part {
     Spacer,
 }
 
-const NAMES: [(Part, &str); 12] = [
+const NAMES: [(Part, &str); 13] = [
     (Part::Title, "title"),
     (Part::ProjectIcon, "projectIcon"),
     (Part::ProjectName, "projectName"),
@@ -33,6 +35,7 @@ const NAMES: [(Part, &str); 12] = [
     (Part::Step, "step"),
     (Part::Terminals, "terminals"),
     (Part::PullRequest, "pullRequest"),
+    (Part::Issues, "issues"),
     (Part::Agent, "agents"),
     (Part::Subagents, "subagents"),
     (Part::Time, "time"),
@@ -136,7 +139,7 @@ pub struct Layout {
 const USUAL: [&[&str]; 4] = [
     &["projectIcon", "projectName", "spacer", "time"],
     &["title"],
-    &["environment", "spacer", "terminals", "subagents", "pullRequest", "agents"],
+    &["environment", "spacer", "terminals", "subagents", "pullRequest", "issues", "agents"],
     &["branch", "step"],
 ];
 

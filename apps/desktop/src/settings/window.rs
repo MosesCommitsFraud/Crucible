@@ -108,6 +108,7 @@ pub fn window(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Ve
 impl App {
     fn restore_settings(&mut self) {
         self.settings = Settings::default();
+        (self.list.grouping, self.list.order) = Default::default();
         self.restoring_settings = false;
     }
 }
@@ -121,7 +122,8 @@ fn header(app: &App, page: Page, look: &Look) -> El {
         let slash = text("/").key("slash").font(font::UI).color(t.muted_foreground).a11y_hidden();
         [word("settings", texts.settings, t.muted_foreground), slash]
     });
-    let changed = app.settings != Settings::default();
+    let list = (app.list.grouping, app.list.order) != Default::default();
+    let changed = list || app.settings != Settings::default();
     let restore = (page == Page::General).then(|| {
         Button::new(texts.restore_settings)
             .kind(Kind::Ghost)

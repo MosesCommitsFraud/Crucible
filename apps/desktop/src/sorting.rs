@@ -9,7 +9,7 @@ use crucible_proto::{ProjectId, Thread, ThreadId};
 use rune::{DragPayload, El, PayloadHover, PointerEvent, Tx, col, el};
 
 use crate::app::App;
-use crate::overview::{self, Shelf, shelf};
+use crate::overview::{self, Order, Shelf, shelf};
 
 /// What is being dragged, or where it would go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +34,14 @@ fn put<T: Copy + PartialEq>(all: &[T], moved: T, target: Option<T>, below: bool)
 }
 
 impl App {
+    /// The user's own order begins as the projects stand.
+    pub fn order_projects(&mut self, order: Order) {
+        if order == Order::Own && self.list.projects.is_empty() {
+            self.list.projects = overview::projects(self).iter().map(|it| it.id).collect();
+        }
+        self.list.order = order;
+    }
+
     /// Whether the row that is dragged now could go there.
     pub fn drags_to(&self, target: Row) -> bool {
         self.list.dragged.is_some_and(|moved| self.can_move(moved, target))
@@ -64,6 +72,7 @@ impl App {
             (Row::Project(moved), Row::Project(target)) => {
                 let all: Vec<_> = overview::projects(self).iter().map(|it| it.id).collect();
                 self.list.projects = put(&all, moved, Some(target), below);
+                self.list.order = Order::Own;
             }
             (Row::Thread(moved), _) => {
                 let (target, on) = match target {

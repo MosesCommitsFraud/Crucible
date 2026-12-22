@@ -346,10 +346,10 @@ const OWN: &[Scene] = &[
         app.settings.below = Below::Branch;
         app.number_threads(true);
     }),
-    ("by-status", |app| {
+    ("one-list", |app| {
         conversation(app, TurnState::Waiting);
         approval(app);
-        app.list.grouping = Grouping::Status;
+        app.list.grouping = Grouping::Flat;
         app.list.snoozed = true;
         app.list.settled = true;
     }),

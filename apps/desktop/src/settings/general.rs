@@ -7,35 +7,9 @@ use rune::El;
 use super::{LANGUAGES, Settings, group, pick, setting};
 use crate::app::App;
 use crate::notices;
-use crate::overview::{Below, Grouping};
-
-const BELOW: [Below; 4] = [Below::Nothing, Below::Machine, Below::Branch, Below::Step];
 
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
-    let (texts, now, usual) = (look.texts, app.settings, Settings::default());
-    let place = |it: Below| BELOW.iter().position(|below| *below == it);
-    let grouping = pick(
-        app,
-        look,
-        layer,
-        "grouping",
-        (texts.group_threads, None),
-        (&[texts.by_project, texts.by_status], Some((app.list.grouping == Grouping::Status).into()), 0),
-        |app, at, _| app.list.grouping = if at == 1 { Grouping::Status } else { Grouping::Project },
-    );
-    let below = pick(
-        app,
-        look,
-        layer,
-        "below",
-        (texts.second_line, None),
-        (
-            &[texts.nothing_below, texts.machine_below, texts.branch_below, texts.last_step],
-            place(now.below),
-            place(usual.below).unwrap_or_default(),
-        ),
-        |app, at, _| app.settings.below = BELOW[at.min(BELOW.len() - 1)],
-    );
+    let (texts, now) = (look.texts, app.settings);
     let language = pick(
         app,
         look,
@@ -47,7 +21,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     );
     vec![
         group(look, "wanted", Some(texts.notices), notices::rows(app, look)),
-        group(look, "list", Some(texts.sidebar), vec![grouping, below]),
+        group(look, "list", Some(texts.sidebar), super::sidebar::rows(app, look, layer)),
         group(look, "speech", Some(texts.display), vec![language]),
     ]
 }

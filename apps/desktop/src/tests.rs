@@ -1724,7 +1724,7 @@ fn rings(window: &Window) -> Vec<String> {
 
 #[test]
 fn every_row_of_the_list_the_keyboard_is_on_stands_out() {
-    for name in ["windows", "windows-project", "by-status", "archived", "two-lines", "settled"] {
+    for name in ["windows", "windows-project", "one-list", "archived", "two-lines", "settled"] {
         let mut window = Window::new(|app| *app = scene(name));
         window.settle();
         let focused = |window: &Window| window.rt.elements().into_iter().find(|it| it.focused);
@@ -2005,17 +2005,19 @@ fn events_that_arrive_while_a_conversation_loads_are_kept() {
 
 #[test]
 fn a_thread_has_one_state() {
-    let app = scene("by-status");
+    let app = scene("one-list");
     let status = |title| overview::status(&app, titled(&app, title));
     assert_eq!(status("Pufferung"), Status::Permission);
     assert_eq!(status("Kontaktformular"), Status::Failed);
     assert!(matches!(status("Startseite"), Status::Working(_)));
     assert!(matches!(status("Abhängigkeiten"), Status::Idle(_)));
-    let titles = overview::by_status(&app)
-        .map(|it| it.iter().map(|it| it.title.split(' ').next().unwrap()).collect::<Vec<_>>());
-    assert_eq!(titles[0], ["Pufferung", "Kontaktformular"]);
-    assert_eq!(titles[1], ["Startseite"]);
-    assert_eq!(titles[2], ["Seitenleiste", "Abhängigkeiten"]);
+    // Without what is pinned, only what the user can go on with stands in the list, what works on its own is folded away.
+    let (waiting, working) = overview::inbox(&app);
+    let titles = |it: Vec<&Thread>| {
+        it.into_iter().map(|it| it.title.split(' ').next().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!(titles(waiting), ["Seitenleiste", "Abhängigkeiten", "Kontaktformular"]);
+    assert_eq!(titles(working), ["Startseite"]);
 }
 
 #[test]
@@ -2265,7 +2267,7 @@ fn projects_and_threads_are_sorted_by_dragging() {
 }
 
 #[test]
-fn threads_are_grouped_by_their_state_from_the_palette() {
+fn threads_are_shown_in_one_list_from_the_palette() {
     let mut window = Window::new(|app| *app = scene("permission"));
     let has = |window: &Window, path: &str| window.rt.elements().iter().any(|it| it.path.ends_with(path));
     let choose = |window: &mut Window, name: &str| {
@@ -2276,9 +2278,9 @@ fn threads_are_grouped_by_their_state_from_the_palette() {
         window.press(Key::Enter);
         window.settle();
     };
-    choose(&mut window, texts().group_by_status);
-    assert_eq!(window.rt.state.list.grouping, Grouping::Status);
-    assert!(has(&window, "/needs-you/heading") && has(&window, "/works/heading"));
+    choose(&mut window, texts().ungroup);
+    assert_eq!(window.rt.state.list.grouping, Grouping::Flat);
+    assert!(has(&window, "/threads/inbox/rows") && has(&window, "/working/heading"));
     choose(&mut window, texts().group_by_project);
     assert_eq!(window.rt.state.list.grouping, Grouping::Project);
 
@@ -2738,7 +2740,7 @@ fn what_was_typed_is_there_again_after_a_restart() {
     window.rt.state.open(thread);
     *window.rt.state.draft_mut() = TextEdit::new("for this one");
     window.rt.state.list.closed.insert(project);
-    window.rt.state.list.grouping = Grouping::Status;
+    window.rt.state.list.grouping = Grouping::Flat;
     window.rt.state.list.only.projects = vec![project];
     window.rt.state.sidebar = false;
     // Saved on its own, without closing the window.
@@ -2753,7 +2755,7 @@ fn what_was_typed_is_there_again_after_a_restart() {
     let mut window = remembering();
     assert_eq!(window.rt.state.draft().text, "for a new thread");
     assert!(window.rt.state.list.closed.contains(&project));
-    assert_eq!(window.rt.state.list.grouping, Grouping::Status);
+    assert_eq!(window.rt.state.list.grouping, Grouping::Flat);
     // The scene makes its projects anew, so this one is no place to be in any more.
     assert_eq!(window.rt.state.list.only.projects, [project]);
     assert_eq!(window.rt.state.place(), None);
@@ -3393,7 +3395,7 @@ fn the_interface_speaks_the_language_that_is_chosen() {
         assert!(window.shows("Deutsch") && window.shows("English"));
         window.click(&format!("/language-choice-option-{choice}"));
         window.settle();
-        assert!(window.shows(texts.group_threads) && !window.shows(other.group_threads));
+        assert!(window.shows(texts.project_order) && !window.shows(other.project_order));
     }
     // It is a setting like the others: kept, and found by the search.
     let kept = serde_json::to_string(&window.rt.state.settings).unwrap();
@@ -3413,7 +3415,7 @@ fn settings_take_effect_at_once_and_are_kept() {
     assert_eq!(dock(&window), 736.0);
     window.command(',');
     assert!(window.shows("System"));
-    window.choose("grouping", 1);
+    window.click("/grouping/choice");
     window.click("/group-General/Appearance");
     window.settle();
     window.click("/scheme/light");
@@ -3437,7 +3439,7 @@ fn settings_take_effect_at_once_and_are_kept() {
         }
     );
     assert!(!settings.dark(true));
-    assert_eq!(window.rt.state.list.grouping, Grouping::Status);
+    assert_eq!(window.rt.state.list.grouping, Grouping::Flat);
 
     // What lies on top closes first.
     window.command('k');
@@ -3461,7 +3463,7 @@ fn settings_take_effect_at_once_and_are_kept() {
     let mut next = App::new();
     next.remember(dir.path()).unwrap();
     assert_eq!(next.settings, window.rt.state.settings);
-    assert_eq!(next.list.grouping, Grouping::Status);
+    assert_eq!(next.list.grouping, Grouping::Flat);
 }
 
 #[test]
@@ -3674,7 +3676,9 @@ fn threads_have_a_second_line_and_open_with_their_number() {
 
     window.command(',');
     window.settle();
-    window.choose("below", 2);
+    window.click("/two-lines/choice");
+    window.settle();
+    window.choose("below", 1);
     assert_eq!(window.rt.state.settings.below, Below::Branch);
     window.press(Key::Escape);
     window.settle();
@@ -5928,6 +5932,7 @@ fn a_project_gone_to_from_its_usage_is_in_sight_in_the_list() {
         }
         order.extend(known);
         app.list.projects = order;
+        app.list.order = overview::Order::Own;
         app.spending.cause = Cause::Project;
     });
     window.settle();

@@ -14,7 +14,7 @@ use crucible_client::Update;
 const HOUR: Time = 60 * MINUTE;
 const DAY: Time = 24 * HOUR;
 
-pub const SCENES: [Scene; 24] = [
+pub const SCENES: [Scene; 25] = [
     ("harbor", |app| show(app, "Sync offline edits on reconnect")),
     ("harbor-work", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -56,6 +56,10 @@ pub const SCENES: [Scene; 24] = [
         app.list.pointed = titled(app, "Fix the flaky checkout test");
     }),
     ("harbor-menu", |app| thread_menu(app, None)),
+    ("harbor-flat", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.list.grouping = overview::Grouping::Flat;
+    }),
     ("harbor-settled", |app| {
         show(app, "Sync offline edits on reconnect");
         app.show_settled();

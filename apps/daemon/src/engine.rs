@@ -1104,7 +1104,18 @@ impl Engine {
 
     /// The thread's own worktree at rest. Until the guards are dropped, messages for it wait.
     async fn released(&self, thread: ThreadId) -> Result<(Worktree, Guards), Failure> {
-        let (worktree, held, keeping) = self.ask(|reply| Message::Release { thread, reply }).await?;
+        /// Another worktree is made or removed in a moment, so the user need not ask again.
+        const PATIENCE: Duration = Duration::from_secs(5);
+        const PACE: Duration = Duration::from_millis(100);
+        let start = Instant::now();
+        let (worktree, held, keeping) = loop {
+            match self.ask(|reply| Message::Release { thread, reply }).await {
+                Err(it) if it.reason == Some(Reason::Placing) && start.elapsed() < PATIENCE => {
+                    tokio::time::sleep(PACE).await;
+                }
+                released => break released?,
+            }
+        };
         let mut guards = vec![held];
         // The last turn may have ended just now.
         for it in keeping {

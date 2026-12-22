@@ -109,14 +109,12 @@ texts! {
     actions: "Aktionen", "Actions";
     in_threads: "In Gesprächen", "In conversations";
     nothing_found: "Nichts gefunden", "Nothing found";
-    by_project: "Nach Projekt", "By project";
-    by_status: "Nach Zustand", "By state";
     agent: "Agent", "Agent";
     all_projects: "Alle Projekte", "All projects";
     all_agents: "Threads aller Agenten zeigen", "Show the threads of all agents";
     only_agent: "Nur Threads mit {}", "Only threads with {}";
     group_by_project: "Threads nach Projekt gruppieren", "Group threads by project";
-    group_by_status: "Threads nach Zustand gruppieren", "Group threads by state";
+    ungroup: "Threads in einer Liste zeigen", "Show threads in one list";
     machine_below: "Computer", "Computer";
     only: "Nur", "Only";
     show_all: "Alle anzeigen", "Show all";
@@ -124,8 +122,19 @@ texts! {
     works: "Arbeitet", "Working";
     rests: "Ruht", "Idle";
     unread: "Fertig, noch nicht gelesen", "Done, not read yet";
-    second_line: "Zweite Zeile je Thread", "Second line of each thread";
-    nothing_below: "Aus", "Off";
+    second_line: "Zweite Zeile", "Second line";
+    in_work: "In Arbeit", "Working";
+    boring_sidebar: "Schlichte Seitenleiste (nach Projekt gruppieren)", "Boring sidebar (group by project)";
+    boring_sidebar_detail: "Threads in der Seitenleiste in Projektordnern gruppieren. Angeheftete Threads bleiben oben, Zurückgestellte und Erledigte bleiben unter den Ordnern.", "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.";
+    two_lines: "Zweizeilige Ordnerzeilen", "Two-line folder rows";
+    two_lines_detail: "Ordner-Threads in zwei Zeilen anzeigen: der Titel, darunter, was du hier wählst.", "Show folder threads on two lines: the title, then what you choose here.";
+    project_order: "Projektreihenfolge", "Project order";
+    project_order_detail: "Reihenfolge der Projekte in der Projektauswahl der Seitenleiste und in der Befehlspalette.", "Order of projects in the sidebar project picker and command palette.";
+    last_message: "Letzte eigene Nachricht", "Last user message";
+    created_at: "Erstellungsdatum", "Created at";
+    manual: "Manuell", "Manual";
+    working_section: "Bereich „In Arbeit“", "Working section";
+    working_section_detail: "Laufende und überwachende Threads im Bereich „In Arbeit“ bündeln. Sie rücken im Posteingang wieder nach oben, sobald sie dich brauchen. Projektordner haben keinen Bereich „In Arbeit“.", "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. Project folders have no Working section.";
     branch_below: "Branch", "Branch";
     last_step: "Letzter Schritt", "Last step";
     snoozed: "Zurückgestellt", "Snoozed";
@@ -1006,7 +1015,6 @@ texts! {
     motion_detail: "Ist im System weniger Bewegung eingestellt, gilt das immer.", "If the system is set to reduce motion, that always applies.";
     calm: "Ruhig", "Calm";
     lively: "Lebendig", "Lively";
-    group_threads: "Threads gruppieren", "Group threads";
 
     comment: "Kommentieren", "Comment";
     comment_lines: "Diese Zeilen kommentieren", "Comment on these lines";

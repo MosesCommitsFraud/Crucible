@@ -342,5 +342,14 @@ fn upkeep(app: &App, now: Upkeep, look: &Look) -> El {
             app.ask_care(false);
         },
     );
-    group(look, "upkeep", Some(texts.advanced), vec![every, updates])
+    let installs = setting(
+        look,
+        "installs",
+        texts.auto_update,
+        Some(texts.auto_update_detail),
+        &[texts.off, texts.on],
+        (Some(now.installs.into()), Some(usual.installs.into())),
+        |app, at, _: &mut Tx| app.set_upkeep(|it| it.installs = at == 1),
+    );
+    group(look, "upkeep", Some(texts.advanced), vec![installs, every, updates])
 }

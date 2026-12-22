@@ -1514,7 +1514,7 @@ mod tests {
                 },
             },
             Call::Upkeep,
-            Call::SetUpkeep { upkeep: Upkeep { every: 0, updates: false } },
+            Call::SetUpkeep { upkeep: Upkeep { every: 0, updates: false, installs: true } },
             Call::SwitchServer { account: "codex-1".into(), name: "docs".into(), on: false },
             Call::SwitchSkill { account: "claude-1".into(), name: "deploy".into(), on: false },
             Call::PauseAgents { paused: true },

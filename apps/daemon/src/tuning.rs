@@ -272,7 +272,7 @@ mod tests {
         assert!(!tuning.due());
         tuning.begun = Instant::now().checked_sub(Duration::from_secs(301)).unwrap();
         assert!(tuning.due());
-        tuning.set_upkeep(Upkeep { every: 0, updates: true }).unwrap();
+        tuning.set_upkeep(Upkeep { every: 0, ..Upkeep::default() }).unwrap();
         assert!(!tuning.due());
     }
 }

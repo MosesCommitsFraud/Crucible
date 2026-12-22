@@ -204,3 +204,22 @@ fn whose_login_it_is_is_only_read_after_a_press_and_signing_out_is_asked_first()
     window.settle();
     assert!(window.rt.state.agents.leaving.is_none());
 }
+
+#[test]
+fn programs_are_only_updated_by_themselves_once_the_user_wants_that() {
+    with_daemon(|profile| {
+        let mut window = Window::connected(profile);
+        window.rt.update(|app, _| app.show_page(Page::Agents));
+        window.until(|app| app.agents.care.upkeep.is_some());
+        window.settle();
+        let on = |app: &crate::app::App| app.agents.care.upkeep.is_some_and(|it| it.installs);
+        assert!(!on(&window.rt.state));
+        window.click("/upkeep/rows/installs/choice");
+        // The daemon keeps it.
+        window.rt.update(|app, _| {
+            app.agents.care.upkeep = None;
+            app.ask_care(false);
+        });
+        window.until(on);
+    });
+}

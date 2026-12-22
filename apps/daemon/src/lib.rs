@@ -34,6 +34,7 @@ mod private;
 mod programs;
 mod quiet;
 mod releases;
+mod renewing;
 mod runs;
 mod said;
 mod servers;
@@ -183,6 +184,7 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
         machines,
         profile: home.profile.clone(),
     };
+    let renewing = tokio::spawn(renewing::renew(common.engine.clone(), common.installs.clone()));
     let mut connections = JoinSet::new();
     let terminated = terminated();
     tokio::pin!(terminated);
@@ -221,6 +223,7 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     // An open connection keeps the pipe's name on Windows, and the next daemon needs it.
     connections.shutdown().await;
     closing.abort();
+    renewing.abort();
     common.terminals.close_all();
     #[cfg(unix)]
     let _ = fs::remove_file(home.profile.endpoint());

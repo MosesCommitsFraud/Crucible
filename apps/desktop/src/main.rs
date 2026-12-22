@@ -269,6 +269,11 @@ fn install() {
     cli::run_if_asked_with_product(|| Some(product()), data);
 }
 
+/// A still or a scripted run without a window keeps away from what the user has.
+fn profile() -> anyhow::Result<Option<Profile>> {
+    if rune::is_headless() { Profile::named() } else { Profile::from_environment().map(Some) }
+}
+
 fn main() {
     #[cfg(windows)]
     install();
@@ -279,9 +284,14 @@ fn main() {
     hear_clicks(handle.clone());
     window
         .on_ready(move |_| {
+            let profile = match profile() {
+                Ok(None) => return,
+                Ok(Some(profile)) => Ok(profile),
+                Err(error) => Err(error),
+            };
             let news = handle.clone();
             handle.update(move |app, tx| {
-                let link = Profile::from_environment().and_then(|profile| {
+                let link = profile.and_then(|profile| {
                     if let Err(error) = app.remember(profile.data()) {
                         app.problem = Some(reason::own(&error));
                     }

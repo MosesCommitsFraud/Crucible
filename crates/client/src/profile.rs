@@ -17,9 +17,15 @@ impl Profile {
         Self { data: data.into() }
     }
 
+    /// The folder that was named for this run. None where it would be the one of the user.
+    pub fn named() -> Result<Option<Self>> {
+        let data = std::env::var_os(DATA).filter(|it| !it.is_empty());
+        Ok(data.map(std::path::absolute).transpose()?.map(Self::new))
+    }
+
     pub fn from_environment() -> Result<Self> {
-        if let Some(data) = std::env::var_os(DATA).filter(|it| !it.is_empty()) {
-            return Ok(Self::new(std::path::absolute(data)?));
+        if let Some(named) = Self::named()? {
+            return Ok(named);
         }
         let base = local_data(|name| std::env::var_os(name).map(PathBuf::from), std::env::home_dir());
         Ok(Self::new(base.context("this system has no folder for application data")?.join("Crucible")))

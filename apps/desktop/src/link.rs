@@ -2206,7 +2206,7 @@ async fn serve(
                 Some(Wish::MakeProject(project, address, folder)) => {
                     let (client, report) = (client.clone(), report.clone());
                     let call = match address {
-                        Some(address) => Call::CloneProject { project, address, folder },
+                        Some(address) => Call::CloneProject { project, address, folder, within: String::new() },
                         None => Call::CreateProject { project, folder },
                     };
                     tokio::spawn(async move {

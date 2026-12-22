@@ -41,6 +41,24 @@ async fn folders_know_their_branch() {
 }
 
 #[tokio::test]
+async fn ignored_files_are_found_without_what_is_in_ignored_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    repository_in(dir.path()).await;
+    let web = dir.path().join("web");
+    std::fs::create_dir_all(web.join("node_modules/a")).unwrap();
+    std::fs::write(dir.path().join(".gitignore"), ".env*\n*.log\nnode_modules/\n").unwrap();
+    for name in [".env", "web/.env.local", "web/ü.log", "web/node_modules/a/.env", "web/new"] {
+        std::fs::write(dir.path().join(name), "x").unwrap();
+    }
+    // Git looks only into folders that have something of the project.
+    assert_eq!(ignored_files(dir.path()).await.unwrap(), [".env"]);
+    say(dir.path(), &["add", "web/new"]).await;
+    assert_eq!(ignored_files(dir.path()).await.unwrap(), [".env", "web/.env.local", "web/ü.log"]);
+    // For a project that is only a part of the repository they are named from there.
+    assert_eq!(ignored_files(&web).await.unwrap(), [".env.local", "ü.log"]);
+}
+
+#[tokio::test]
 async fn a_worktree_keeps_its_branch_when_its_folder_is_gone() {
     let dir = tempfile::tempdir().unwrap();
     let (root, tree) = (dir.path().join("project"), dir.path().join("trees/one"));

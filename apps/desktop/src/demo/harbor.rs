@@ -1043,6 +1043,7 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
             servers: vec!["origin".into()],
             home: (at == 0).then(|| "github.harbor.test/harbor-notes/harbor".into()),
             within: None,
+            address: None,
         };
         app.repositories.insert(project.id, Some(found));
     }

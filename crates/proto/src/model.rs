@@ -3619,6 +3619,24 @@ pub struct Repository {
     /// `None` from a daemon that does not say it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub within: Option<String>,
+    /// What another computer can clone it from, without any login that was in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+}
+
+/// A file of a project that Git ignores, such as `.env`. What is in it is only read if the user wants a copy.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IgnoredFile {
+    /// Within the project, with `/`.
+    pub path: String,
+    pub bytes: u64,
+}
+
+impl IgnoredFile {
+    /// Larger ones are not taken to another computer.
+    pub const LARGEST: u64 = 1024 * 1024;
+    /// So many are listed at most, and taken along.
+    pub const MOST: usize = 200;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

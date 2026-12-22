@@ -11,6 +11,7 @@ use crate::hosts::HostSeen;
 use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::issues::IssueQuery;
 use crate::machine::{Machine, MachineAct, MachineNow, MachineSeen};
+use crate::model::IgnoredFile;
 use crate::model::{
     Account, AccountSetup, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Compared,
     Content, Conversation, Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Issue,
@@ -950,6 +951,27 @@ pub enum Call {
         project: ProjectId,
         address: String,
         folder: String,
+        /// The folder in it that is the project, if it is not all of it.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        within: String,
+    },
+    /// The files of a project that Git ignores, without folders that it ignores as a whole. Only those with these
+    /// words in their path, if there are any. Answered with [`Reply::Ignored`].
+    IgnoredFiles {
+        project: ProjectId,
+        #[serde(default)]
+        words: String,
+    },
+    /// All of one small file of a project, to copy it. Answered with [`Reply::Taken`].
+    TakeFile {
+        project: ProjectId,
+        path: String,
+    },
+    /// Puts a file into a project. Refused if there is one already.
+    PlaceFile {
+        project: ProjectId,
+        path: String,
+        data: Blob,
     },
     /// Nothing of it stays.
     StopClone {
@@ -1393,6 +1415,15 @@ pub enum Reply {
         checked: Option<Time>,
     },
     Files(Files),
+    Ignored {
+        files: Vec<IgnoredFile>,
+        /// There are more.
+        #[serde(default)]
+        cut: bool,
+    },
+    Taken {
+        data: Blob,
+    },
     Found(Found),
     Said(Said),
     Spent(Spent),
@@ -1545,6 +1576,7 @@ reasons! {
     StashFull Invalid "no more drafts can be put aside",
     NoLog Invalid "this check has no log here",
     NoImage Invalid "this is not an image that agents can see",
+    TooLargeToCopy Invalid "this file is too large to copy",
     TooLarge Invalid "this image is too large",
     BadMachine Invalid "this description of a machine cannot be used",
     NoMachine NotFound "this machine is not known",
@@ -1963,7 +1995,15 @@ mod tests {
             Call::Programs,
             Call::Folder { path: "~/code".into() },
             Call::Hosts,
-            Call::CloneProject { project: ProjectId::new(), address: "a".into(), folder: "/b".into() },
+            Call::CloneProject {
+                project: ProjectId::new(),
+                address: "a".into(),
+                folder: "/b".into(),
+                within: "web".into(),
+            },
+            Call::IgnoredFiles { project: ProjectId::new(), words: "env".into() },
+            Call::TakeFile { project: ProjectId::new(), path: ".env".into() },
+            Call::PlaceFile { project: ProjectId::new(), path: ".env".into(), data: Blob(vec![1]) },
             Call::StopClone { project: ProjectId::new() },
             Call::Clones,
             Call::Installs { fresh: true },

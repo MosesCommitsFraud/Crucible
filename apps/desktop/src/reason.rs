@@ -98,6 +98,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::OtherMachine) => texts.because_other_machine,
         Some(Reason::StashFull) => texts.because_stash_full,
         Some(Reason::NoImage) => texts.because_no_image,
+        Some(Reason::TooLargeToCopy) => texts.because_too_large_to_copy,
         Some(Reason::TooLarge) => texts.because_too_large,
         Some(Reason::BadMachine) => texts.because_bad_machine,
         Some(Reason::NoMachine) => texts.because_no_machine,

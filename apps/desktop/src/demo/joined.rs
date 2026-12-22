@@ -65,6 +65,7 @@ pub fn joined(app: &mut App) -> (ProjectId, ProjectId) {
             servers: vec!["origin".into()],
             home,
             within: Some(String::new()),
+            address: None,
         };
         app.hear(News::Repository(id, Some(repository), false));
     }

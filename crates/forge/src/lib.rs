@@ -36,7 +36,7 @@ pub use jira::{Jira, site};
 pub use keys::{any_token, know, owner, token};
 pub use linear::Linear;
 pub use making::{Made, hosts, make};
-pub use remote::{Remote, Way};
+pub use remote::{Remote, Way, without_login};
 pub use tracker::{Tracker, places};
 
 /// The server a project is on.

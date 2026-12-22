@@ -359,6 +359,19 @@ pub async fn files(folder: &Path) -> Result<Option<Vec<String>>> {
     Ok(Some(found.into_iter().collect()))
 }
 
+/// The files of a folder that Git ignores, sorted. Folders that it ignores as a whole are left out, since what is in
+/// them can be made again. So are folders that it knows nothing of yet.
+pub async fn ignored_files(folder: &Path) -> Result<Vec<String>> {
+    let kinds = ["--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory", "-z"];
+    let output = run(folder, ["ls-files"].iter().chain(&kinds)).await?;
+    let names = String::from_utf8_lossy(&output.stdout).into_owned();
+    done(output)?;
+    let mut files: Vec<_> =
+        names.split_terminator('\0').filter(|it| !it.ends_with('/')).map(str::to_owned).collect();
+    files.sort();
+    Ok(files)
+}
+
 /// Removes a worktree and keeps its branch. Returns what is not saved, and then removes nothing unless
 /// `discard` says that it may be lost.
 pub async fn remove_worktree(repository: &Path, folder: &Path, discard: bool) -> Result<Vec<String>> {

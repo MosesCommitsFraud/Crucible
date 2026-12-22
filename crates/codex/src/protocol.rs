@@ -2,8 +2,10 @@
 //! add kinds and fields.
 
 use crucible_agent::{Prompt, SessionSpec};
-use crucible_proto::{Extra, Mode, Model, Offer, Pick, Server, ServerState, Skill};
+use crucible_proto::{Extra, Mode, Model, Offer, Pick, Server, ServerState, Skill, SkillSource};
 use serde_json::{Value, json};
+
+use crate::items::text;
 
 /// Ids of the requests every session starts with. Later ones count up from [`FIRST_ID`].
 pub const INITIALIZE: u64 = 0;
@@ -46,6 +48,16 @@ pub fn list_skills(spec: &SessionSpec) -> String {
     request(SKILLS, "skills/list", &json!({ "cwds": [spec.workdir] }))
 }
 
+pub fn skill(name: &str, source: SkillSource) -> Skill {
+    Skill {
+        name: name.to_owned(),
+        detail: String::new(),
+        text: format!("${name}"),
+        switched_off: false,
+        source: Some(source),
+    }
+}
+
 /// The ones that are switched on.
 pub fn skills(result: &Value) -> Vec<Skill> {
     let skills = listed(result).filter_map(|it| it["skills"].as_array()).flatten();
@@ -53,7 +65,15 @@ pub fn skills(result: &Value) -> Vec<Skill> {
         let name = it["name"].as_str()?;
         let detail = it["interface"]["shortDescription"].as_str().or(it["description"].as_str());
         let detail = detail.unwrap_or_default().to_owned();
-        Some(Skill { name: name.into(), detail, text: format!("${name}"), switched_off: false })
+        let plugin = text(&it["path"]).replace('\\', "/").contains("/plugins/");
+        let source = match text(&it["scope"]) {
+            _ if plugin => SkillSource::App,
+            "user" => SkillSource::Personal,
+            "repo" => SkillSource::Repo,
+            "system" => SkillSource::System,
+            _ => SkillSource::Other,
+        };
+        Some(Skill { detail, ..skill(name, source) })
     });
     skills.collect()
 }
@@ -307,7 +327,7 @@ mod tests {
     #[test]
     fn images_go_by_their_path() {
         let image = Image { path: "/i.png".into(), media: "image/png", data: Blob(vec![1]) };
-        let mut prompt = Prompt { text: "look".into(), images: vec![image] };
+        let mut prompt = Prompt { images: vec![image], ..Prompt::from("look") };
         let shown = json!({ "type": "localImage", "path": "/i.png" });
         assert_eq!(input(&prompt), json!([{ "type": "text", "text": "look" }, shown]));
         prompt.text.clear();

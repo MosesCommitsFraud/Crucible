@@ -553,7 +553,7 @@ fn every_scene_fits_the_smallest_window() {
             rt.settle_all();
             rt.frame(1.0);
             let elements = rt.elements();
-            for key in ["/composer/box", "/controls/send", "/controls/stop", "/yes", "/trust-yes"] {
+            for key in ["/composer-field", "/controls/send", "/controls/stop", "/yes", "/trust-yes"] {
                 for element in elements.iter().filter(|it| it.path.ends_with(key)) {
                     let [x, y, width, height] = element.rect;
                     // The page of a new thread scrolls.
@@ -1413,7 +1413,7 @@ fn a_click_on_a_button_leaves_the_keyboard_in_the_field() {
     let focused = |window: &Window| {
         window.rt.elements().iter().find(|it| it.focused).map(|it| it.path.clone()).unwrap_or_default()
     };
-    window.click("/composer/box/write");
+    window.click("/composer-field/write");
     window.frame();
     let field = focused(&window);
     assert!(field.contains("/composer/"), "{field}");
@@ -2896,7 +2896,7 @@ fn the_palette_is_limited_by_its_tabs() {
     // Tab leads from everything to the threads and on to the projects.
     window.press(Key::Tab);
     window.settle();
-    assert!(window.shows("Kontaktformular") && !window.shows(texts().slash_model_detail));
+    assert!(window.shows("Kontaktformular") && !window.shows(texts().change_model));
     window.press(Key::Tab);
     window.press(Key::Text("website".into()));
     window.press(Key::Enter);
@@ -2928,7 +2928,7 @@ fn the_field_of_a_new_thread_stands_where_the_window_has_room() {
         let mut window = Window::sized((1100.0, high), |app| *app = scene("project"));
         window.settle();
         let question = window.rect("the question", |it| it.path.ends_with("/question"));
-        let field = window.rect("the field", |it| it.path.ends_with("/composer/box"));
+        let field = window.rect("the field", |it| it.path.ends_with("/composer-field"));
         assert!(question[1] + question[3] < field[1], "the question is right above the field");
         field[1]
     };
@@ -3492,7 +3492,7 @@ fn settings_take_effect_at_once_and_are_kept() {
 #[test]
 fn the_composer_keeps_its_height_until_more_is_written() {
     let mut window = Window::new(|app| *app = scene("conversation"));
-    let box_of = |window: &Window| window.rect("box", |it| it.path.ends_with("/composer/box"));
+    let box_of = |window: &Window| window.rect("box", |it| it.path.ends_with("/composer-field"));
     let [_, top, _, height] = box_of(&window);
     window.click("/line/text/input");
     for word in ["Und", " weiter"] {
@@ -3600,7 +3600,7 @@ fn the_composer_stays_in_place_when_the_repository_is_known() {
             *app = scene("new");
             prepare(app);
         });
-        window.rect("box", |it| it.path.ends_with("/composer/box"))[1]
+        window.rect("box", |it| it.path.ends_with("/composer-field"))[1]
     };
     let known = top(|_| {});
     assert_eq!(top(|app| app.repositories.clear()), known);
@@ -5645,7 +5645,7 @@ fn a_slash_offers_commands() {
     let written = |window: &Window| window.rt.state.draft().text.clone();
     let lines = |window: &Window| {
         let elements = window.rt.elements();
-        let is_line = |key: &str| key.rsplit('/').next().is_some_and(|it| it.starts_with("slash-"));
+        let is_line = |key: &str| key.rsplit('/').next().is_some_and(|it| it.starts_with("offer-"));
         elements.iter().filter(|it| !it.exiting && is_line(&it.path)).count()
     };
     window.click("/line/text/input");
@@ -5949,9 +5949,9 @@ fn a_skill_goes_into_the_message() {
     window.click("/line/text/input");
     window.press(Key::Text("review".into()));
     window.press(Key::Enter);
-    assert_eq!(written(&window), "/code-review ");
+    assert_eq!(written(&window), "$code-review ");
     window.press(Key::Text("main".into()));
-    assert_eq!(written(&window), "/code-review main");
+    assert_eq!(written(&window), "$code-review main");
 }
 
 #[test]
@@ -6390,11 +6390,11 @@ fn files_are_named_in_a_message() {
     let mut window = Window::new(|app| *app = scene("mention"));
     window.settle();
     let offered = |window: &Window| {
-        let line = |it: &&ElementInfo| it.role == "option" && it.path.contains("/mentions/");
+        let line = |it: &&ElementInfo| it.role == "option" && it.path.contains("/menu/");
         window.rt.elements().iter().filter(line).filter_map(|it| it.label.clone()).collect::<Vec<_>>()
     };
-    assert_eq!(offered(&window)[0], "docs/log.md");
-    assert_eq!(offered(&window).len(), 4, "not the one outside of that folder");
+    let found = ["src/log/", "docs/log.md", "src/log/mod.rs", "src/log/tests.rs", "src/log/writer.rs"];
+    assert_eq!(offered(&window), found, "not the one outside of that folder");
     window.click("/line/text/input");
     window.rt.state.draft_mut().set_caret("Warum leert @log".len());
     window.press(Key::Text("/w".into()));
@@ -6417,8 +6417,53 @@ fn files_are_named_in_a_message() {
         window.press(Key::Text(typed.into()));
     }
     window.settle();
-    window.click("/mentions/lines/mention-0");
+    window.click("/menu/lines/offer-0");
     assert!(window.rt.state.draft().text.ends_with(" @src/main.rs "));
+}
+
+#[test]
+fn skills_and_pull_requests_are_named_in_the_middle_of_a_message() {
+    let mut window = Window::new(|app| *app = scene("harbor-commands"));
+    let offered = |window: &mut Window| {
+        window.settle();
+        let line = |it: &&ElementInfo| it.role == "option" && it.path.contains("/menu/");
+        window.rt.elements().iter().filter(line).filter_map(|it| it.label.clone()).collect::<Vec<_>>()
+    };
+    let write = |window: &mut Window, text: &str| {
+        window.rt.state.draft_mut().replace_text("");
+        window.press(Key::Text(text.into()));
+    };
+    window.click("/line/text/input");
+    // Commands open a message, skills go anywhere.
+    let all = offered(&mut window);
+    assert!(all.contains(&"/review".into()) && all.contains(&"release-notes".into()), "{all:?}");
+    write(&mut window, "Then /rel");
+    assert_eq!(offered(&mut window), ["release-notes"]);
+    write(&mut window, "/re");
+    assert_eq!(offered(&mut window)[..2], ["/review", "/security-review"]);
+    window.rt.state.settings.skills_in_slash = false;
+    write(&mut window, "/re");
+    assert!(!offered(&mut window).contains(&"release-notes".into()));
+
+    write(&mut window, "Look with $contr");
+    assert_eq!(offered(&mut window), ["check-contrast"]);
+    window.press(Key::Tab);
+    assert_eq!(window.rt.state.draft().text, "Look with $check-contrast ");
+    window.press(Key::Text("at #sett".into()));
+    assert_eq!(offered(&mut window), ["#42"]);
+    window.press(Key::Enter);
+    assert_eq!(window.rt.state.draft().text, "Look with $check-contrast at #42 ");
+    assert!(offered(&mut window).is_empty());
+
+    // What fits nothing is said, and Enter belongs to the message again.
+    window.press(Key::Text("$nothing".into()));
+    window.settle();
+    assert!(window.shows(texts().no_skill));
+    // The arrows go around.
+    write(&mut window, "$");
+    window.press(Key::Up);
+    window.press(Key::Enter);
+    assert_eq!(window.rt.state.draft().text, "$release-notes ");
 }
 
 /// All the agent said in the open thread. The scripted one also reads out what the app tells it.

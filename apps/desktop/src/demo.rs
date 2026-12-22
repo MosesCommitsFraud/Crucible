@@ -597,6 +597,7 @@ const OWN: &[Scene] = &[
             detail: detail.into(),
             text: format!("/{name}"),
             switched_off: false,
+            source: Some(SkillSource::Personal),
         };
         let skills = vec![
             skill("release-notes", "Writes the notes of a release from its commits\nand more"),
@@ -992,6 +993,7 @@ const OWN: &[Scene] = &[
             detail: detail.into(),
             text: format!("/{name}"),
             switched_off: false,
+            source: Some(SkillSource::Personal),
         };
         let skills = vec![skill("release-notes", "Writes the notes of a release"), skill("review", "")];
         let plugin = |name: &str, off| crucible_proto::Plugin {

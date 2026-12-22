@@ -9,13 +9,14 @@ pub mod process;
 pub mod prompt;
 pub mod question;
 pub mod scripted;
+pub mod skills;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Result;
 pub use crucible_core::{Ended, ProviderEvent};
-use crucible_proto::{Account, Answer, Extras, Mode, Point, Time};
+use crucible_proto::{Account, Answer, Extras, Mode, Point, Skill, Time};
 pub use prompt::Prompt;
 use tokio::sync::mpsc;
 
@@ -160,6 +161,11 @@ pub trait Provider: Send + Sync {
     /// Its own records of the conversations it had, if they can be read. Asking for them reads nothing.
     fn history(&self) -> Option<history::History> {
         None
+    }
+
+    /// The skills it would have in `root`, as far as they lie in folders. This starts nothing.
+    fn skills(&self, _root: Option<&Path>) -> Vec<Skill> {
+        Vec::new()
     }
 
     /// The same program with another login, if it can have more than one.

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use crucible_acp::tools::text;
 use crucible_agent::process::Step;
 use crucible_agent::{Prompt, ProviderEvent};
-use crucible_proto::{COMPACT, Skill};
+use crucible_proto::{COMPACT, Skill, SkillSource};
 use serde_json::{Value, json};
 
 use super::{Translator, Want};
@@ -167,6 +167,7 @@ fn skills(commands: &Value) -> Vec<Skill> {
             detail: detail.into(),
             text: format!("/{command}"),
             switched_off: false,
+            source: command.starts_with("skill:").then_some(SkillSource::Other),
         })
     });
     // The user finds that one under its own name.

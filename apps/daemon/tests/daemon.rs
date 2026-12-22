@@ -2369,6 +2369,11 @@ async fn what_an_agent_can_do_is_kept_for_its_project() {
     app.send("skill notes").await;
     app.turn(TurnState::Finished).await;
     assert_eq!(skills(&app, "scripted", None).await, ["/notes"]);
+    // The user names it with a dollar sign, the agent gets it the way it wants it.
+    app.send("say Take $notes for $20").await;
+    app.turn(TurnState::Finished).await;
+    let items = app.conversation().await.items;
+    assert!(items.iter().any(|it| it.kind == ItemKind::Text { text: "Take /notes for $20".into() }));
     assert!(skills(&app, "scripted", Some(ProjectId::new())).await.is_empty());
     assert!(skills(&app, "another", None).await.is_empty());
     drop(daemon);

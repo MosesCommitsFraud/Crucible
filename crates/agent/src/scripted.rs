@@ -11,7 +11,7 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use crucible_proto::{
     Account, Answer, Background, Capabilities, ItemId, ItemKind, Limit, Mode, RequestId, RequestKind, Skill,
-    Time, Tool, ToolClass, ToolState, TurnId, Usage,
+    SkillSource, Time, Tool, ToolClass, ToolState, TurnId, Usage,
 };
 use tokio::sync::mpsc;
 
@@ -180,7 +180,7 @@ impl Actor {
         self.emit(ProviderEvent::Session { native }).await;
         let error = loop {
             match self.inbox.recv().await {
-                Some(Call::Send(Prompt { text, images })) => {
+                Some(Call::Send(Prompt { text, images, .. })) => {
                     self.emit(ProviderEvent::Working).await;
                     self.emit(ProviderEvent::Reached { at: format!("after {text}") }).await;
                     for image in images {
@@ -265,6 +265,7 @@ impl Actor {
                         detail: String::new(),
                         text: format!("/{rest}"),
                         switched_off: false,
+                        source: Some(SkillSource::Personal),
                     };
                     self.emit(ProviderEvent::Skills(vec![skill])).await;
                 }

@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use crucible_proto::{Extras, Mode, Skill, Tool, ToolState};
+use crucible_proto::{Extras, Mode, Skill, SkillSource, Tool, ToolState};
 
 use super::*;
 use crucible_proto::ServerState;
@@ -381,6 +381,7 @@ fn skills_are_reported_unless_they_are_switched_off() {
         |name: &str, enabled: bool| json!({ "name": name, "description": "Long", "enabled": enabled });
     let mut pdf = skill("pdf:pdf", true);
     pdf["interface"] = json!({ "shortDescription": "Short" });
+    pdf["scope"] = "user".into();
     let data = json!([{ "cwd": "/work", "errors": [], "skills": [pdf, skill("off", false)] }]);
     let step = read(&mut codex, json!({ "id": SKILLS, "result": { "data": data } }));
     let skill = Skill {
@@ -388,6 +389,7 @@ fn skills_are_reported_unless_they_are_switched_off() {
         detail: "Short".into(),
         text: "$pdf:pdf".into(),
         switched_off: false,
+        source: Some(SkillSource::Personal),
     };
     assert_eq!(step.events, [ProviderEvent::Skills(vec![skill])]);
     assert!(read(&mut codex, json!({ "id": SKILLS, "error": { "message": "?" } })).events.is_empty());

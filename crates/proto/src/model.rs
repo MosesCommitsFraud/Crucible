@@ -94,6 +94,24 @@ pub struct Skill {
     /// The user switched it off in Crucible, for the agent's sessions from then on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub switched_off: bool,
+    /// Whose it is. Without one it is a command of the agent, which only works at the start of a message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SkillSource>,
+}
+
+/// Where a skill comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillSource {
+    /// Comes with a plugin.
+    App,
+    Repo,
+    Project,
+    Personal,
+    /// Comes with the agent.
+    System,
+    #[serde(other)]
+    Other,
 }
 
 /// A task that the agent of one thread gave to a subagent in another.

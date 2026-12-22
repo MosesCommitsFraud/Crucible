@@ -288,6 +288,10 @@ enum Message {
         of: (String, Option<ProjectId>),
         reply: oneshot::Sender<Answered>,
     },
+    SkillsInFolders {
+        of: (String, Option<ProjectId>),
+        skills: Vec<Skill>,
+    },
     SwitchServer {
         account: String,
         name: String,
@@ -1183,6 +1187,17 @@ impl Engine {
     }
 
     pub async fn skills(&self, account: String, project: Option<ProjectId>) -> Answered {
+        let root = match project {
+            Some(project) => self.ask(|reply| Message::Root { project, reply }).await.ok(),
+            None => None,
+        };
+        let provider = self.ask(|reply| Message::Providers { reply }).await?.get(&account).cloned();
+        if let Some(provider) = provider {
+            let look = tokio::task::spawn_blocking(move || provider.skills(root.as_deref()));
+            let of = (account.clone(), project);
+            let skills = look.await.unwrap_or_default();
+            let _ = self.inbox.send(Message::SkillsInFolders { of, skills }).await;
+        }
         self.ask(|reply| Message::Skills { of: (account, project), reply }).await
     }
 
@@ -1708,6 +1723,8 @@ struct Worker {
     keeping: HashMap<ThreadId, Arc<Mutex<()>>>,
     /// What agents can do, by account and project. Only as long as the daemon runs, sessions say it again.
     skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
+    /// Those that were found without a session, until one says more.
+    skills_in_folders: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
     servers: HashMap<(String, Option<ProjectId>), Vec<Server>>,
     plugins: HashMap<(String, Option<ProjectId>), Vec<crucible_proto::Plugin>>,
     /// The MCP servers the user switched off, by account. Kept in a file of the profile.
@@ -1824,6 +1841,7 @@ pub fn start(
         preparing: HashMap::new(),
         keeping: HashMap::new(),
         skills: HashMap::new(),
+        skills_in_folders: HashMap::new(),
         servers: HashMap::new(),
         plugins: HashMap::new(),
         off: crate::servers::Off::open(profile),
@@ -2061,8 +2079,11 @@ impl Worker {
                 }
             }
             Message::Provider { thread, instance, event } => self.provider(thread, instance, event),
+            Message::SkillsInFolders { of, skills } => {
+                self.skills_in_folders.insert(of, skills);
+            }
             Message::Skills { of, reply } => {
-                let skills = self.off.mark_skills(&of.0, self.skills.get(&of).cloned().unwrap_or_default());
+                let skills = self.off.mark_skills(&of.0, self.known_skills(&of).to_vec());
                 let servers = self.servers.get(&of).cloned().unwrap_or_default();
                 let servers = self.off.mark(&of.0, servers);
                 let plugins =
@@ -2601,7 +2622,7 @@ impl Worker {
                 return;
             }
             Effect::Steer { thread, text, attachments } => {
-                let prompt = Prompt::new(&text, &attachments);
+                let prompt = self.prompt(thread, &text, &attachments);
                 (thread, prompt.and_then(|it| self.existing(thread, |session| session.steer(it))))
             }
             Effect::Answer { thread, native, answer } => {
@@ -2674,6 +2695,16 @@ impl Worker {
         users.into_iter().try_for_each(|thread| self.step(None, Input::Restored { thread }).map(drop))
     }
 
+    fn known_skills(&self, of: &(String, Option<ProjectId>)) -> &[Skill] {
+        self.skills.get(of).or_else(|| self.skills_in_folders.get(of)).map_or(&[], Vec::as_slice)
+    }
+
+    fn prompt(&self, thread: ThreadId, text: &str, attachments: &[Attachment]) -> anyhow::Result<Prompt> {
+        let of = self.state.threads.get(&thread).map(|it| (it.account.clone(), it.project));
+        let known = of.map_or(&[][..], |it| self.known_skills(&it));
+        Ok(Prompt::new(text, attachments)?.call(known))
+    }
+
     fn deliver(&mut self, thread: ThreadId, text: &str, attachments: &[Attachment]) {
         let known = self.state.threads.get(&thread);
         let restored = known.is_some_and(|it| it.restored);
@@ -2682,7 +2713,7 @@ impl Worker {
         let came = known.and_then(|it| it.came.as_ref()).and_then(|it| it.story.clone());
         let compacts = text.trim() == COMPACT;
         // At the end, since a message may begin with a command of the provider.
-        let prompt = Prompt::new(text, attachments).map(|mut it| {
+        let prompt = self.prompt(thread, text, attachments).map(|mut it| {
             if compacts {
                 return it;
             }

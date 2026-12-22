@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crucible_agent::process::Step;
 use crucible_agent::{Crucible, Ended, Prompt, ProviderEvent, SKILL};
-use crucible_proto::Skill;
+use crucible_proto::{Skill, SkillSource};
 use serde_json::{Value, json};
 
 use super::{About, Talk, text};
@@ -99,7 +99,8 @@ impl Talk {
                     let id = it["id"].as_str()?;
                     // Its rules go by the id, and so does the user.
                     let named = json!({ "name": id, "description": it["description"] });
-                    let skill = Skill { switched_off: off(id), ..skill(&named)? };
+                    let source = Some(SkillSource::Other);
+                    let skill = Skill { switched_off: off(id), source, ..skill(&named)? };
                     Some((id.to_owned(), skill))
                 });
                 self.skills = skills.collect();
@@ -234,5 +235,5 @@ fn listed(answer: &Value) -> impl Iterator<Item = &Value> {
 fn skill(it: &Value) -> Option<Skill> {
     let name = it["name"].as_str()?.to_owned();
     let (detail, text) = (text(&it["description"]).to_owned(), format!("/{name}"));
-    Some(Skill { name, detail, text, switched_off: false })
+    Some(Skill { name, detail, text, switched_off: false, source: None })
 }

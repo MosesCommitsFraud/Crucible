@@ -116,6 +116,7 @@ mod tests {
         let mut off = Off::open(&Profile::new(dir.path()));
         off.switch("claude-1", "skill:deploy", false).unwrap();
         let skill = |name: &str| Skill {
+            source: None,
             name: name.into(),
             detail: String::new(),
             text: format!("/{name}"),

@@ -462,7 +462,7 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
         Action::CopyThread => (&icons::MESSAGE, texts.copy_thread),
         Action::Find => (&icons::SEARCH, texts.find_in_thread),
         Action::Rename => (&icons::PENCIL, texts.rename_thread),
-        Action::Model => (&icons::ROBOT, texts.slash_model_detail),
+        Action::Model => (&icons::ROBOT, texts.change_model),
         Action::Effort => (&icons::BRAIN, texts.change_effort),
         Action::AddProject => (&icons::FOLDER_PLUS, texts.add_project),
         Action::CloneProject => (&icons::GIT_BRANCH, texts.clone_project),

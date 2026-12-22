@@ -20,6 +20,7 @@ use crate::pull_page::approve::Approval;
 use crate::pull_page::asks::About;
 use crate::pull_page::inline;
 use crate::reason;
+use crate::toasts::Tone;
 
 /// How long a press waits for the second one that confirms it, and how long it says that something was copied.
 const SURE: Time = 3_000;
@@ -180,6 +181,7 @@ impl App {
         let mut review = self.new_review();
         review.fold_new(false);
         review.hide_space(self.settings.hides_space);
+        review.sees_excerpts();
         review
     }
 
@@ -354,6 +356,41 @@ impl App {
                 self.place_ticks();
             }
             Err(failure) => self.pulls.files_failed = Some(failure),
+        }
+    }
+
+    /// The commit whose changes are shown.
+    fn shown_commit(&self) -> Option<String> {
+        self.pulls.commit.clone().or_else(|| self.seen_head())
+    }
+
+    /// Asks for a file as a whole, to show more of it than the lines around its changes.
+    pub fn fetch_pull_file(&mut self, path: &str) {
+        if let (Some((project, number)), Some(commit), Some(link)) =
+            (self.pulls.viewing, self.shown_commit(), &self.link)
+        {
+            link.pull_file(project, number, commit, path.to_owned());
+        }
+    }
+
+    /// Shows more of it, or says why there is no more.
+    pub fn pull_text_known(&mut self, commit: &str, path: &str, found: &Result<Option<String>, Failure>) {
+        if self.shown_commit().as_deref() != Some(commit) {
+            return;
+        }
+        let texts = self.texts(self.language.as_deref());
+        let files = match self.pulls.commit {
+            Some(_) => &mut self.pulls.commit_files,
+            None => &mut self.pulls.files,
+        };
+        let text = found.as_ref().ok().and_then(|it| it.as_deref());
+        if files.set_text(path, text) {
+            let about = match found {
+                Ok(Some(_)) => Some(texts.file_moved_on.to_owned()),
+                Ok(None) => None,
+                Err(failure) => Some(reason::said(failure, texts)),
+            };
+            self.say(texts.no_more_context.to_owned(), about, Tone::Warning);
         }
     }
 

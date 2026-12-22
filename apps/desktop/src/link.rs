@@ -253,8 +253,8 @@ pub enum News {
     FilesAt(ProjectId, String, Result<(Option<String>, Files), Failure>),
     /// For the commit and the path.
     FileAt(ProjectId, String, String, Result<(Option<Content>, Option<Blob>), Failure>),
-    /// The commit, the path in it and the text.
-    PullFile(String, String, String),
+    /// The commit, the path in it and the text, `None` for a file that has none.
+    PullFile(String, String, Result<Option<String>, Failure>),
     Reviewed(ProjectId, u64, Result<(), Failure>),
     /// The pull request and the discussion on it.
     Discussed(ProjectId, u64, String, Result<(), Failure>),
@@ -1429,7 +1429,7 @@ impl Link {
         self.wish(Wish::FileAt(project, commit, path));
     }
 
-    /// What a file holds at the last commit of a pull request. Answered with [`News::PullFile`] if it is a text.
+    /// What a file holds at the last commit of a pull request. Answered with [`News::PullFile`].
     pub fn pull_file(&self, project: ProjectId, number: u64, commit: String, path: String) {
         self.wish(Wish::PullFile(project, number, commit, path));
     }
@@ -2316,12 +2316,15 @@ async fn serve(
                     tokio::spawn(async move {
                         let pull = Some(number);
                         let call = Call::FileAt { project, commit: commit.clone(), path: path.clone(), pull };
-                        // Without it, the lines around an excerpt stay hidden, and nothing else is missing.
-                        if let Ok(Reply::FileAt { content: Some(Content::Text { text, .. }), .. }) =
-                            client.call(call).await
-                        {
-                            report(News::PullFile(commit, path, text));
-                        }
+                        let found = match client.call(call).await {
+                            Ok(Reply::FileAt { content: Some(Content::Text { text, .. }), .. }) => {
+                                Ok(Some(text))
+                            }
+                            Ok(Reply::FileAt { .. }) => Ok(None),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::PullFile(commit, path, found));
                     });
                 }
                 Some(Wish::CheckLog(project, url)) => {

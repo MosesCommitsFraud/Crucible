@@ -3,7 +3,7 @@
 use crucible_kit::Look;
 use crucible_theme::{font, icons};
 use rune::{Cursor, El, Icon, Tx, col, icon, row, text};
-use rune_kit::diff::{DiffState, Expand};
+use rune_kit::diff::{DiffState, Expand, FileStatus};
 
 use super::{EDGE, Paper};
 use crate::Review;
@@ -18,6 +18,33 @@ const FEW: u32 = 20;
 /// Which lines a press on one of its buttons shows, and what that button is called.
 type Way = (Expand, &'static Icon, String);
 
+/// Whether there may be lines after the last change that nobody asked for yet.
+pub(crate) fn may_go_on<S>(review: &Review, file: usize, access: Access<S>) -> bool {
+    let Some(it) = review.diff.files().get(file).filter(|_| access.fetch.is_some()) else { return false };
+    let both = matches!(it.status, FileStatus::Modified | FileStatus::Renamed);
+    both && !it.hunks.is_empty() && review.diff.hidden(file, it.hunks.len()).is_none()
+}
+
+/// What stands below the last line then.
+pub(crate) fn end<S: 'static>(
+    review: &Review,
+    file: usize,
+    look: &Look,
+    paper: &Paper,
+    access: Access<S>,
+) -> El {
+    let hunks = review.diff.files().get(file).map_or(0, |it| it.hunks.len());
+    gap(review, file, hunks, look, paper, access)
+}
+
+/// Asks for the whole file, whose lines show once they are there.
+fn fetch<S>(state: &mut S, file: usize, access: Access<S>) {
+    let path = access.shown(state).diff.files().get(file).map(|it| it.path().to_owned());
+    if let (Some(ask), Some(path)) = (access.fetch, path) {
+        ask(state, &path);
+    }
+}
+
 pub(crate) fn gap<S: 'static>(
     review: &Review,
     file: usize,
@@ -27,18 +54,19 @@ pub(crate) fn gap<S: 'static>(
     access: Access<S>,
 ) -> El {
     let (shades, texts, diff) = (&paper.shades, look.texts, &review.diff);
-    let hidden = diff.hidden(file, gap).unwrap_or(0);
+    let known = diff.hidden(file, gap);
+    let hidden = known.unwrap_or(FEW);
     let hunks = diff.files().get(file).map_or(0, |it| it.hunks.len());
     // Above it is nothing, or an empty hunk that only counts lines.
     let first = move |diff: &DiffState| {
         gap == 0 || diff.files().get(file).is_some_and(|it| it.hunks[gap - 1].lines.is_empty())
     };
-    let words = (texts.unchanged_lines)(hidden as usize);
+    let words = known.map_or(texts.more_context.to_owned(), |it| (texts.unchanged_lines)(it as usize));
     let some = hidden.min(FEW) as usize;
     let above = || (Expand::Up, &icons::LINES_ABOVE, (texts.lines_above)(some));
     let below = || (Expand::Down, &icons::LINES_BELOW, (texts.lines_below)(some));
     let ways: Vec<Way> = match gap {
-        _ if !diff.can_expand(file) => Vec::new(),
+        _ if !diff.can_expand(file) && access.fetch.is_none() => Vec::new(),
         _ if first(diff) => vec![above()],
         _ if gap == hunks => vec![below()],
         _ if hidden <= FEW => vec![(Expand::All, &icons::LINES_ALL, texts.lines_all.to_owned())],
@@ -62,7 +90,9 @@ pub(crate) fn gap<S: 'static>(
             .child(icon(glyph, 16.0).key("sign").color(shades.gap_text).group_color(shades.gap_text_on))
             .on_press(move |state: &mut S, tx: &mut Tx| {
                 let how = if tx.mods().shift { Expand::All } else { how };
-                access.shown_mut(state).diff.expand(file, gap, how);
+                if access.shown_mut(state).diff.request_expand(file, gap, how) {
+                    fetch(state, file, access);
+                }
             })
     });
     let ways = opens.then(|| col().key("ways").w(wide).h_full().gap(1.0).children(ways.collect::<Vec<_>>()));
@@ -72,12 +102,15 @@ pub(crate) fn gap<S: 'static>(
         said.cursor(Cursor::Pointer).role("button").label(words).on_press(
             move |state: &mut S, tx: &mut Tx| {
                 let diff = &mut access.shown_mut(state).diff;
-                if tx.mods().shift {
-                    diff.expand(file, gap, Expand::All);
+                let lacks = if tx.mods().shift {
+                    diff.request_expand(file, gap, Expand::All)
                 } else if first(diff) {
-                    diff.expand(file, gap, Expand::Up);
+                    diff.request_expand(file, gap, Expand::Up)
                 } else {
-                    diff.request_expand_around(file, gap);
+                    diff.request_expand_around(file, gap)
+                };
+                if lacks {
+                    fetch(state, file, access);
                 }
             },
         )

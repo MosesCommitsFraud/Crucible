@@ -15,6 +15,7 @@ mod spaces;
 mod tree;
 mod view;
 mod viewed;
+mod whole;
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -142,6 +143,8 @@ pub struct Review {
     hides_space: bool,
     /// Files begin closed.
     folded: bool,
+    /// The changes come with only a few of the lines around them.
+    excerpts: bool,
     sources: MenuState,
     aside: Aside,
     /// The files that are shown, as a tree.
@@ -220,7 +223,7 @@ impl Review {
 
     /// Takes the files of a patch in the order they are read best, without those that are left out.
     fn sort(&mut self, patch: &str) {
-        let mut files = diff::parse_folded(patch, CONTEXT);
+        let mut files = self.parse(patch);
         if self.hides_space {
             files.iter_mut().for_each(spaces::hide);
         }
@@ -322,6 +325,7 @@ impl Review {
             ignore_space: self.ignore_space,
             hides_space: self.hides_space,
             folded: self.folded,
+            excerpts: self.excerpts,
             aside: self.aside,
             ..Self::new(self.wraps())
         };

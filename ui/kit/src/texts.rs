@@ -2153,6 +2153,9 @@ texts! {
     only_moved: "Nur verschoben", "Only moved";
     mode_changed: "Nur die Dateirechte sind anders", "Only the file mode changed";
     empty_file: "Leere Datei", "Empty file";
+    more_context: "Vielleicht gibt es weitere unveränderte Zeilen", "More unchanged context may be available";
+    no_more_context: "Weitere Zeilen konnten nicht geladen werden", "Could not load more lines";
+    file_moved_on: "Diese Datei hat sich geändert, seit die Änderungen geladen wurden. Lade sie neu, um mehr davon zu sehen.", "This file changed since the diff was loaded. Refresh the diff to expand it.";
     file_added: "Neu", "Added";
     file_deleted: "Gelöscht", "Deleted";
     file_modified: "Geändert", "Modified";

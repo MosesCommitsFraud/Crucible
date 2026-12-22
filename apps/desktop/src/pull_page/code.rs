@@ -34,6 +34,7 @@ pub(super) const FILES: Access<App> = Access {
     ticked: Some(App::tick_pull_file),
     typed: Some(App::completing_key),
     above: Some(inline::elsewhere),
+    fetch: Some(App::fetch_pull_file),
 };
 
 /// A comment stands on a line of the whole, so none are written here.

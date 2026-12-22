@@ -1494,7 +1494,13 @@ impl App {
             News::ReleaseChanged(project, saved, done) => self.release_changed(project, saved, done),
             News::ReleaseNotes(project, found) => self.release_notes_known(project, found),
             News::FilesAt(project, at, found) => self.stand_known(project, &at, found),
-            News::PullFile(commit, path, text) => self.pull_file_known(&commit, path, text),
+            News::PullFile(commit, path, found) => {
+                self.pull_text_known(&commit, &path, &found);
+                // Without it, the lines around an excerpt stay hidden, and nothing else is missing.
+                if let Ok(Some(text)) = found {
+                    self.pull_file_known(&commit, path, text);
+                }
+            }
             News::FileAt(project, commit, path, found) => {
                 self.stand_file_known(project, &commit, &path, found)
             }

@@ -1,11 +1,12 @@
 //! Projects that are the same repository are one.
 
-use crucible_proto::{ProjectId, Repository};
+use crucible_proto::{Load, ProjectId, Repository};
 
 use super::{Window, scene, texts};
 use crate::alike::Rule;
 use crate::app::App;
 use crate::demo::joined;
+use crate::environments::balance::Spread;
 use crate::link::News;
 use crate::overview;
 
@@ -109,6 +110,48 @@ fn the_computer_of_a_new_thread_is_chosen_below_the_field() {
     let app = &window.rt.state;
     assert_eq!((app.project(), app.choosing_place), (Some(there), None));
     assert!(app.wished, "it does not move to another computer by itself");
+}
+
+#[test]
+fn the_computer_of_a_new_thread_can_be_left_to_crucible() {
+    let mut window = Window::sized((1280.0, 820.0), |app| *app = scene("joined-auto"));
+    window.settle();
+    let spread = |window: &Window| window.rt.state.environments.spread;
+    let [here, there] = window.rt.state.places_of(window.rt.state.project().unwrap())[..] else { panic!() };
+    // The server had more room.
+    assert_eq!((window.rt.state.project(), spread(&window)), (Some(there), Spread::Yes));
+    assert!(window.shows(texts().balance_auto));
+    window.click(&format!("/run-on-{here}"));
+    window.settle();
+    assert_eq!((window.rt.state.project(), spread(&window)), (Some(here), Spread::No));
+    assert!(!window.shows(texts().balance_auto));
+
+    // The model that was chosen meanwhile does not keep it here if the user asks for it.
+    window.press_on("the computer", |it| it.path.ends_with("/run-on"));
+    window.settle();
+    window.click("/run-on-auto");
+    window.settle();
+    assert!(window.shows(texts().balance_looking));
+    let load = |cpu| Load { cpus: 8, cpu, memory_used: 20, memory_total: 100, ..Load::default() };
+    window.rt.update(|app, _| {
+        for address in app.others.all.iter().map(|it| it.address.clone()).collect::<Vec<_>>() {
+            app.hear(News::OtherLoad(address, Ok(load(10))));
+        }
+        app.hear(News::Load(Ok(load(80))));
+    });
+    window.settle();
+    assert_eq!((window.rt.state.project(), spread(&window)), (Some(there), Spread::Yes));
+
+    // None has room.
+    window.rt.update(|app, _| {
+        app.balance_again();
+        for address in app.others.all.iter().map(|it| it.address.clone()).collect::<Vec<_>>() {
+            app.hear(News::OtherLoad(address, Ok(load(99))));
+        }
+        app.hear(News::Load(Ok(load(99))));
+    });
+    window.settle();
+    assert!(spread(&window) == Spread::Nowhere && window.shows(texts().balance_nowhere));
 }
 
 #[test]

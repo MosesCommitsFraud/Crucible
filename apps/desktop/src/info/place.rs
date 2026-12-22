@@ -19,8 +19,9 @@ const COMPUTER: f32 = 18.0;
 pub fn environment(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let home = app.elsewhere().map(|it| it.address.clone());
-    let name = app.name_of(&home);
-    let computer = icon(app.picture_of(&home), COMPUTER).key("sign").color(t.muted_foreground).a11y_hidden();
+    let chosen = crate::run_on::chosen(app, texts);
+    let (glyph, name) = chosen.unwrap_or_else(|| (app.picture_of(&home), app.name_of(&home)));
+    let computer = icon(glyph, COMPUTER).key("sign").color(t.muted_foreground).a11y_hidden();
     let place =
         |glyph: &'static Icon| icon(glyph, size::ICON).key("place").color(t.muted_foreground).a11y_hidden();
     let line = |ink| {

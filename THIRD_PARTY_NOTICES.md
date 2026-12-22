@@ -215,6 +215,8 @@ SOFTWARE.
 
 How the icon of a page is found and drawn in `apps/daemon/src/browser/icon.rs` and `icon.js` follows `apps/desktop/src/preview/FaviconCapture.ts` and `rasterizeFavicon.js` of T3 Code at commit `21ade2d3701`, and the recent searches in `apps/desktop/src/sidebar/scope.rs` follow `apps/web/src/components/sidebar/SidebarThreadHeader.tsx` of DevBench at commit `1699841f`. The code is new.
 
+What a page of its own size is dragged by in `apps/desktop/src/browser/edges.rs` follows `BrowserViewportResizeHandles.tsx`, `useBrowserViewportResize.ts` and `browserViewportLayout.ts` in `apps/web/src/browser` of T3 Code at commit `21ade2d3701` in its measures, its steps and its words.
+
 The kinds of callouts, their signs and colours in `ui/features/chat/src/callout.rs` follow `apps/web/src/components/ChatMarkdown.tsx`, `apps/web/src/markdown/wordsHast.ts` and `packages/shared/src/markdownGithubAlerts.ts` of DevBench at commit `1699841f`. The code is new.
 
 ## OpenCode

@@ -3896,6 +3896,12 @@ texts! {
     browser_standard: "Standard", "Standard";
     browser_page_width: "Viewport-Breite", "Viewport width";
     browser_page_height: "Viewport-Höhe", "Viewport height";
+    browser_edge_left: "Browser-Viewport am linken Rand skalieren", "Resize browser viewport from left edge";
+    browser_edge_right: "Browser-Viewport am rechten Rand skalieren", "Resize browser viewport from right edge";
+    browser_edge_below: "Browser-Viewport am unteren Rand skalieren", "Resize browser viewport from bottom edge";
+    browser_corner_left: "Browser-Viewport an der unteren linken Ecke skalieren", "Resize browser viewport from bottom-left corner";
+    browser_corner_right: "Browser-Viewport an der unteren rechten Ecke skalieren", "Resize browser viewport from bottom-right corner";
+    browser_edge_keys: "{}. Größe mit den Pfeiltasten ändern.", "{}. Use arrow keys to resize.";
     browser_shape_keep: "Seitenverhältnis sperren", "Lock aspect ratio";
     browser_shape_free: "Seitenverhältnis entsperren", "Unlock aspect ratio";
     browser_landscape: "Ins Querformat drehen", "Rotate to landscape";

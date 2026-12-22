@@ -7211,10 +7211,12 @@ fn a_page_gets_a_size_of_its_own() {
     window.settle();
     let points = |window: &Window| (window.rt.state.browser.size.0, window.rt.state.browser.size.1);
     assert_eq!(points(&window), (375, 667));
-    // It stands in the middle of its place, as large as fits, and a press on its corner is on the page's.
+    // It stands in the middle of its place, no larger than it is, and a press on its corner is on the page's. Its
+    // edges have some room below it.
     let place = window.rect("page", |it| it.path.ends_with(PAGE));
-    let shown = place[3] / 667.0;
-    let (x, y) = window.rt.state.in_page((place[2] - 375.0 * shown) / 2.0, 0.0);
+    let shown = ((place[3] - 10.0) / 667.0).min(1.0);
+    let (x, y) =
+        window.rt.state.in_page((place[2] - 375.0 * shown) / 2.0, (place[3] - 10.0 - 667.0 * shown) / 2.0);
     assert!(x.abs() < 0.5 && y.abs() < 0.5, "{x} {y}");
     window.click("/browser-devices/turn");
     window.settle();

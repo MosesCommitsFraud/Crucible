@@ -3,9 +3,11 @@
 
 use crucible_kit::Link;
 use crucible_proto::Cookies;
-use rune::{Key, Mods};
+use rune::{Key, KeyEvent, Mods};
 
 use super::{Window, scene, texts};
+use crate::browser::View;
+use crate::browser::size::Size;
 use crate::browser::wishes::Engine;
 use crate::settings::Page;
 
@@ -288,4 +290,71 @@ fn the_keyboard_comes_out_of_a_page() {
     window.rt.key(rune::KeyEvent { key: Key::Escape, mods: Mods { shift: true, ..Mods::default() } });
     window.settle();
     assert!(at(&window, crate::browser::ADDRESS));
+}
+
+/// A page as large as a small phone, with room around it.
+fn phone() -> Window {
+    let mut window = Window::sized((1440.0, 1200.0), |app| *app = scene("browser"));
+    window.settle();
+    window.rt.update(|app, _| app.view_browser(View { size: Size::of(0), ..app.browser.view }));
+    window.settle();
+    window
+}
+
+fn sides(window: &Window) -> (u16, u16) {
+    window.rt.state.browser.view.size.map(|it| (it.width, it.height)).unwrap()
+}
+
+fn pull(window: &mut Window, edge: &str, (dx, dy): (f32, f32)) {
+    let [x, y, wide, high] = window.rect(edge, |it| it.path.ends_with(edge));
+    let (x, y) = (x + wide / 2.0, y + high / 2.0);
+    window.rt.pointer_move(x, y);
+    window.rt.pointer_down(x, y);
+    window.frame();
+    window.rt.pointer_move(x + dx, y + dy);
+    window.frame();
+    window.rt.pointer_up(x + dx, y + dy);
+    window.settle();
+}
+
+#[test]
+fn a_page_is_dragged_larger_at_its_edges() {
+    let mut window = phone();
+    // It stays in the middle, so that both sides move.
+    pull(&mut window, "/edge-right", (-20.0, 30.0));
+    assert_eq!(sides(&window), (335, 667));
+    pull(&mut window, "/edge-left", (-10.0, 0.0));
+    assert_eq!(sides(&window), (355, 667));
+    pull(&mut window, "/corner-left", (10.0, -30.0));
+    assert_eq!(sides(&window), (335, 607));
+    let right = window.rect("the right edge", |it| it.path.ends_with("/edge-right"));
+    let place = window.rect("the page", |it| it.path.ends_with(crate::browser::PAGE));
+    let middle = place[0] + place[2] / 2.0;
+    assert!((right[0] + 4.0 - middle - 335.0 / 2.0).abs() < 1.0, "{right:?} {place:?}");
+
+    window.rt.state.browser.keep_shape(true);
+    pull(&mut window, "/edge-below", (0.0, 30.0));
+    let (wide, high) = sides(&window);
+    assert_eq!(high, 667);
+    assert!((f32::from(wide) / f32::from(high) - 335.0 / 607.0).abs() < 0.01);
+}
+
+#[test]
+fn the_arrows_make_a_page_larger_at_the_edge_with_the_keyboard() {
+    let mut window = phone();
+    let at = |window: &mut Window, edge: &'static str| window.rt.update(move |_, tx| tx.focus(edge, true));
+    at(&mut window, "edge-left");
+    window.press(Key::Left);
+    window.press(Key::Down);
+    assert_eq!(sides(&window), (385, 667));
+    at(&mut window, "corner-right");
+    let shift = Mods { shift: true, ..Mods::default() };
+    window.rt.key(KeyEvent { key: Key::Down, mods: shift });
+    window.press(Key::Right);
+    window.settle();
+    assert_eq!(sides(&window), (395, 717));
+    // One that fills its place has no edges.
+    window.rt.update(|app, _| app.view_browser(View { size: None, ..app.browser.view }));
+    window.settle();
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/edge-left")));
 }

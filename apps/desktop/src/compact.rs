@@ -32,12 +32,17 @@ fn stale(state: &State, thread: ThreadId, claude: bool, now: Time) -> Option<u64
 impl App {
     /// How many tokens the next message would make the agent read again, if they are to be summed up first.
     pub fn compactable(&self) -> Option<u64> {
-        let thread = self.open.filter(|_| self.state.terms.idle == Idle::Returning)?;
+        let thread = self.open?;
         if self.changing(thread).is_some() || self.asked().is_some() {
             return None;
         }
         let account = &self.state.threads.get(&thread)?.account;
-        let claude = self.accounts.iter().any(|it| it.id == *account && it.provider == "claude");
+        let account = self.accounts.iter().find(|it| it.id == *account);
+        let own = account.and_then(|it| it.setup.as_deref()?.idle);
+        if own.unwrap_or(self.state.terms.idle) != Idle::Returning {
+            return None;
+        }
+        let claude = account.is_some_and(|it| it.provider == "claude");
         stale(&self.state, thread, claude, (self.clock)())
     }
 

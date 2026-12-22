@@ -58,6 +58,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::Diverged) => texts.because_diverged,
         Some(Reason::NoFile) => texts.because_no_file,
         Some(Reason::AccountOff) => texts.because_account_off,
+        Some(Reason::BadWindow) => texts.because_bad_window,
         Some(Reason::BadArguments) => texts.because_bad_arguments,
         Some(Reason::BadVariable) => texts.because_bad_variable,
         Some(Reason::AccountUsed) => texts.because_account_used,

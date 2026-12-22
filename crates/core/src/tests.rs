@@ -769,15 +769,16 @@ fn the_conversation_is_summed_up_without_a_message() {
     world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: full(1_000_000) });
 
     // Shortly before it is forgotten, if the user wants that, and once.
-    assert_eq!(world.state.to_compact(990_000), []);
+    assert_eq!(world.state.to_compact(990_000, |_| None), []);
     world.state.terms.idle = Idle::Expiring;
-    assert_eq!(world.state.to_compact(500_000), []);
-    assert_eq!(world.state.to_compact(1_000_000), [], "it is too late");
-    assert_eq!(world.state.to_compact(990_000), std::slice::from_ref(&idle));
+    assert_eq!(world.state.to_compact(500_000, |_| None), []);
+    assert_eq!(world.state.to_compact(1_000_000, |_| None), [], "it is too late");
+    assert_eq!(world.state.to_compact(990_000, |_| None), std::slice::from_ref(&idle));
+    assert_eq!(world.state.to_compact(990_000, |_| Some(Idle::Never)), [], "the account has its own rule");
     world.run(idle);
-    assert_eq!(world.state.to_compact(990_000), []);
+    assert_eq!(world.state.to_compact(990_000, |_| None), []);
     world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: full(1_000_000) });
-    assert_eq!(world.state.to_compact(990_000), []);
+    assert_eq!(world.state.to_compact(990_000, |_| None), []);
 }
 
 #[test]

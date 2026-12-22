@@ -1,6 +1,6 @@
 //! Summing up conversations that nothing happened in for a while.
 
-use crucible_proto::{COMPACT, Context, Idle, ItemKind, TurnState, Usage};
+use crucible_proto::{AccountSetup, COMPACT, Context, Idle, ItemKind, TurnState, Usage};
 use rune::TextEdit;
 
 use super::{Window, scene, texts, with_daemon};
@@ -71,6 +71,16 @@ fn the_user_can_keep_everything_and_switch_it_off() {
     window.rt.update(|app, _| app.state.terms.idle = Idle::Never);
     window.settle();
     assert!(!there(&window, "/controls/compact"));
+
+    // An account can have a rule of its own.
+    window.rt.update(|app, _| {
+        let account = app.accounts.iter_mut().find(|it| it.provider == "claude").unwrap();
+        account.setup =
+            Some(Box::new(AccountSetup { idle: Some(Idle::Returning), ..AccountSetup::default() }));
+        *app.draft_mut() = TextEdit::new("Go on");
+    });
+    window.settle();
+    assert!(there(&window, "/controls/compact"));
 }
 
 #[test]

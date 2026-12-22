@@ -88,6 +88,15 @@ pub const SCENES: &[Scene] = &[
         app.accounts.push(work);
         app.list_account("codex-1");
     }),
+    ("providers-claude", |app| {
+        two(app);
+        let claude = app.accounts.iter_mut().find(|it| it.id == "claude").expect("it is there");
+        let setup =
+            AccountSetup { window: "400000".into(), idle: Some(Default::default()), ..Default::default() };
+        claude.setup = Some(Box::new(setup));
+        app.list_account("claude");
+        app.fields_known();
+    }),
     ("providers-color", |app| {
         two(app);
         app.accounts[0].setup =

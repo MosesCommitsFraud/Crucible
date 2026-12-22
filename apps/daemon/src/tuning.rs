@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use crucible_agent::Setup;
 use crucible_client::Profile;
-use crucible_proto::{Account, AccountSetup, Failure, FailureKind, Model, Reason, Time, Upkeep, Variable};
+use crucible_proto::{
+    Account, AccountSetup, Failure, FailureKind, Idle, Model, Reason, Time, Upkeep, Variable,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::Providers;
@@ -114,6 +116,11 @@ impl Tuning {
         (!home.is_empty()).then(|| crucible_agent::process::expanded(home))
     }
 
+    /// When its idle conversations are summed up, if that is set for it alone.
+    pub fn idle(&self, account: &str) -> Option<Idle> {
+        self.kept.accounts.get(account)?.idle
+    }
+
     pub fn upkeep(&self) -> Upkeep {
         self.kept.upkeep
     }
@@ -143,6 +150,9 @@ impl Tuning {
     }
 }
 
+/// Where Claude Code looks for how many tokens a conversation may take.
+const WINDOW: &str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+
 fn check(setup: &AccountSetup) -> Result<(), Failure> {
     let fine = |(at, it): (usize, &Variable)| {
         let own = setup.variables[..at].iter().all(|before| before.name != it.name);
@@ -152,6 +162,9 @@ fn check(setup: &AccountSetup) -> Result<(), Failure> {
     };
     if !setup.variables.iter().enumerate().all(fine) {
         return Err(Reason::BadVariable.into());
+    }
+    if !setup.window_fits() {
+        return Err(Reason::BadWindow.into());
     }
     let color = |it: &str| it.len() == 6 && it.bytes().all(|it| it.is_ascii_hexdigit());
     if !setup.color.is_empty() && !setup.color.strip_prefix('#').is_some_and(color) {
@@ -170,12 +183,15 @@ fn check(setup: &AccountSetup) -> Result<(), Failure> {
 
 fn told(setup: &AccountSetup) -> Setup {
     let filled = |it: &str| Some(it.trim().to_owned()).filter(|it| !it.is_empty());
+    let named = setup.variables.iter().map(|it| (it.name.clone(), it.value.clone()));
+    // After the others, since the field says it more clearly.
+    let window = filled(&setup.window).map(|it| (WINDOW.to_owned(), it));
     Setup {
         program: filled(&setup.program),
         home: filled(&setup.home).map(PathBuf::from),
         shadow: filled(&setup.shadow).map(PathBuf::from),
         arguments: words(&setup.arguments).unwrap_or_default(),
-        variables: setup.variables.iter().map(|it| (it.name.clone(), it.value.clone())).collect(),
+        variables: named.chain(window).collect(),
     }
 }
 
@@ -291,6 +307,14 @@ mod tests {
             let setup = AccountSetup { variables: variables.collect(), ..AccountSetup::default() };
             assert_eq!(tuning.set("a", setup).unwrap_err().reason, Some(Reason::BadVariable));
         }
+        for (window, fits) in
+            [("", true), ("300000", true), ("99999", false), ("+200000", false), ("many", false)]
+        {
+            let setup = AccountSetup { window: window.into(), ..AccountSetup::default() };
+            assert_eq!(check(&setup).is_ok(), fits, "{window}");
+        }
+        let setup = AccountSetup { window: "300000".into(), ..AccountSetup::default() };
+        assert_eq!(told(&setup).variables, [(WINDOW.to_owned(), "300000".to_owned())]);
         let setup = AccountSetup { arguments: "\"".into(), ..AccountSetup::default() };
         assert_eq!(tuning.set("a", setup).unwrap_err().reason, Some(Reason::BadArguments));
     }

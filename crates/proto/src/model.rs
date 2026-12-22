@@ -2084,9 +2084,22 @@ pub struct AccountSetup {
     pub starred: Vec<String>,
     /// The models as they are listed. Others come after these.
     pub order: Vec<String>,
+    /// It sums up a conversation once that takes this many tokens, or empty for when it does so by itself.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub window: String,
+    /// When its conversations are summed up that nothing happened in for a while, if not as set for all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle: Option<Idle>,
 }
 
 impl AccountSetup {
+    /// Whether [`AccountSetup::window`] is something Claude Code takes.
+    pub fn window_fits(&self) -> bool {
+        let digits = self.window.bytes().all(|it| it.is_ascii_digit());
+        self.window.is_empty()
+            || digits && self.window.parse().is_ok_and(|it: u32| (100_000..=1_000_000).contains(&it))
+    }
+
     /// Without what is chosen about its models.
     pub fn plain(&self) -> Self {
         let none = Self::default();

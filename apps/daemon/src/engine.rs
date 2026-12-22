@@ -3933,7 +3933,7 @@ impl Worker {
 
     /// Sums up conversations before their providers forget them, if the user wants that.
     fn compact(&mut self) {
-        for command in self.state.to_compact(now()) {
+        for command in self.state.to_compact(now(), |it| self.tuning.idle(it)) {
             log::info!("before it is forgotten: {command:?}");
             if let Err(failure) = self.step(None, Input::Command(command)) {
                 log::warn!("before it is forgotten: {failure}");

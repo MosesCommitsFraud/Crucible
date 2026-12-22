@@ -239,7 +239,7 @@ impl Actor {
                     self.emit(ProviderEvent::Item { id, kind: thought(true) }).await;
                 }
                 "tool" => self.tool(rest, ToolState::Done).await,
-                "ask" => {
+                "ask" | "leave" => {
                     let native = ItemId::new().to_string();
                     let kind = RequestKind::Permission {
                         tool: "Shell".into(),
@@ -247,6 +247,7 @@ impl Actor {
                         title: rest.into(),
                         input: Default::default(),
                         lasting: true,
+                        always: (step == "leave").then(|| rest.into()),
                     };
                     let id = RequestId::new();
                     self.emit(ProviderEvent::RequestOpened { id, native: native.clone(), kind }).await;

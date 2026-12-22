@@ -136,6 +136,11 @@ pub enum Effect {
         native: String,
         answer: Answer,
     },
+    /// From now on the agents of the thread's account may use this tool of Crucible in its project without asking.
+    Remember {
+        thread: ThreadId,
+        tool: String,
+    },
     Interrupt {
         thread: ThreadId,
         turn: TurnId,
@@ -938,6 +943,10 @@ impl State {
             }
             (RequestKind::Permission { .. } | RequestKind::Plan { .. }, Answer::Allow) => true,
             (RequestKind::Permission { lasting, .. }, Answer::AllowSession) => *lasting,
+            // Only a project can keep it.
+            (RequestKind::Permission { always, .. }, Answer::AllowAlways) => {
+                always.is_some() && thread.project.is_some()
+            }
             _ => false,
         };
         if !fits {
@@ -945,6 +954,14 @@ impl State {
         }
         let mut decision = Decision::event(Event::RequestClosed { thread: thread.id, request: request.id });
         self.resume_if_answered(&mut decision, request);
+        // To the agent it is a yes to this one call.
+        let answer = match (answer, &request.kind) {
+            (Answer::AllowAlways, RequestKind::Permission { always: Some(tool), .. }) => {
+                decision.effects.push(Effect::Remember { thread: thread.id, tool: tool.clone() });
+                Answer::Allow
+            }
+            (answer, _) => answer,
+        };
         decision.effects.push(Effect::Answer { thread: thread.id, native: request.native.clone(), answer });
         Ok(decision)
     }

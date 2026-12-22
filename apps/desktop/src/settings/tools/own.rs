@@ -1,12 +1,14 @@
 //! The tools of Crucible that agents get, in groups that can be switched off.
 
-use crucible_kit::Look;
+use crucible_kit::{Button, Kind, Look, Size};
+use crucible_proto::ToolLeave;
 use crucible_theme::size;
-use rune::El;
+use rune::{El, row};
 use rune_kit::{ControlSize, Switch};
 
 use super::super::line;
 use super::super::lines::{card, headed, held};
+use super::super::looks::fold::folded;
 use super::head;
 use crate::app::App;
 
@@ -42,4 +44,33 @@ pub fn switches(app: &App, look: &Look) -> Option<El> {
     });
     let head = head(look, texts.own_tools, texts.own_tools_detail, None);
     Some(headed("own-tools", head, card(look, rows.collect())))
+}
+
+/// The tools that may be used without asking, until that is taken back.
+pub fn allowed(app: &App, look: &Look) -> Option<El> {
+    let texts = look.texts;
+    let scope = app.scope();
+    let shown = app.machine.leaves.iter().filter(|it| scope.is_none_or(|scope| it.project == scope));
+    let shown: Vec<&ToolLeave> = shown.collect();
+    if shown.is_empty() {
+        return None;
+    }
+    let one = |(at, it): (usize, &&ToolLeave)| {
+        let project = app.state.projects.get(&it.project).map(|it| it.name.clone()).unwrap_or_default();
+        let account = app.accounts.iter().find(|known| known.id == it.account);
+        let account = account.map_or(&it.account, |it| &it.name);
+        let detail = format!("{project} · {account}");
+        let said = format!("{} · {detail}", texts.revoke_tool.replacen("{}", &it.tool, 1));
+        let button = Button::new(texts.revoke).said(&said).kind(Kind::Outline).size(Size::Sm);
+        let one = vec![(*it).clone()];
+        let button = button.build(look, move |app: &mut App| app.revoke_tools(one.clone())).key("revoke");
+        line(look, &it.tool, Some(&detail)).key(format!("leave-{at}")).child(button)
+    };
+    let mut rows: Vec<El> = shown.iter().enumerate().map(one).collect();
+    let all: Vec<ToolLeave> = shown.iter().map(|it| (*it).clone()).collect();
+    let summary = (texts.tools_allowed)(all.len());
+    let reset = Button::new(texts.reset_all).kind(Kind::Ghost).size(Size::Sm);
+    let reset = reset.build(look, move |app: &mut App| app.revoke_tools(all.clone())).key("reset");
+    rows.push(row().key("all").w_full().px(16.0).py(8.0).justify_end().child(reset));
+    Some(folded(app, look, ("tools-allowed", texts.own_tools, &summary), rows, |it| &mut it.leaves))
 }

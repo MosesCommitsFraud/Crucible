@@ -1,6 +1,6 @@
 //! The page about the MCP servers, with nothing on it and with some of everything.
 
-use crucible_proto::{McpFound, McpSetup, McpSource};
+use crucible_proto::{McpFound, McpSetup, McpSource, ToolLeave};
 
 use super::*;
 use crate::mcp::Which;
@@ -31,6 +31,13 @@ pub const SCENES: &[Scene] = &[
     ("mcp-remove", |app| {
         some(app);
         app.set_up.removing = Some(tracker());
+    }),
+    ("tools-allowed", |app| {
+        some(app);
+        app.folds.leaves = true;
+        let project = app.project().expect("the overview has one");
+        let leave = |tool: &str| ToolLeave { project, account: "codex".into(), tool: tool.into() };
+        app.machine.leaves = vec![leave("start_thread"), leave("send_message")];
     }),
     ("mcp-unread", |app| {
         some(app);

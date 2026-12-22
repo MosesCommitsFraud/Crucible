@@ -19,8 +19,8 @@ use crucible_proto::{
     ProjectId, Publish, Published, Pull, PullAct, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich,
     Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said,
     SecretReference, SecretStore, SecretStoreChange, Section, Server, Skill, Span, Spent, TerminalData,
-    TerminalId, TerminalPlace, ThreadId, Time, Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing,
-    WritingNow,
+    TerminalId, TerminalPlace, ThreadId, Time, ToolLeave, Touched, TurnId, Underway, Verdict, WorktreeSetup,
+    Writing, WritingNow,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -132,7 +132,7 @@ pub enum News {
     ),
     /// The user's own team templates, or why a change of them failed.
     Templates(Result<Vec<crucible_proto::TeamTemplate>, Failure>),
-    ToolGroups(Vec<String>),
+    ToolGroups(Vec<String>, Vec<ToolLeave>),
     /// How short texts are written, and by which model.
     Writing(Box<WritingNow>),
     /// What there is for the pull request at this address.
@@ -376,6 +376,7 @@ enum Wish {
     Llama(Option<crucible_proto::LlamaStart>),
     Tasks,
     ToolGroups(Option<(String, bool)>),
+    RevokeTools(Vec<ToolLeave>),
     Writing(Option<Writing>),
     Local,
     Load,
@@ -908,6 +909,11 @@ impl Link {
     /// Answered with [`News::Retitled`].
     pub fn write_title(&self, thread: ThreadId) {
         self.wish(Wish::WriteTitle(thread));
+    }
+
+    /// Answered with [`News::ToolGroups`].
+    pub fn revoke_tools(&self, leaves: Vec<ToolLeave>) {
+        self.wish(Wish::RevokeTools(leaves));
     }
 
     /// Answered with [`News::ToolGroups`], after switching one if it is named.
@@ -2590,7 +2596,13 @@ async fn serve(
                         None => Call::ToolGroups,
                     };
                     ask(&client, call, &report, |reply| match reply {
-                        Reply::ToolGroups { off } => Some(News::ToolGroups(off)),
+                        Reply::ToolGroups { off, leaves } => Some(News::ToolGroups(off, leaves)),
+                        _ => None,
+                    });
+                }
+                Some(Wish::RevokeTools(leaves)) => {
+                    ask(&client, Call::RevokeTools { leaves }, &report, |reply| match reply {
+                        Reply::ToolGroups { off, leaves } => Some(News::ToolGroups(off, leaves)),
                         _ => None,
                     });
                 }

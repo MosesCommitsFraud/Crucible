@@ -154,7 +154,7 @@ impl Translator {
                 protocol::deny(native, "The user refused this.")
             }
             (Answer::Deny { reason }, _) => protocol::deny(native, reason),
-            (Answer::Allow, Some(ask)) => protocol::allow(native, &ask.input),
+            (Answer::Allow | Answer::AllowAlways, Some(ask)) => protocol::allow(native, &ask.input),
             (Answer::AllowSession, Some(ask)) => protocol::allow_like(native, &ask.input, &ask.rules),
             (Answer::Choices { choices }, Some(mut ask)) if ask.questions => {
                 let questions = ask.input["questions"].as_array().into_iter().flatten();
@@ -538,6 +538,7 @@ impl Translator {
                 title: tools::title(&input, &self.workdir),
                 input: input.clone(),
                 lasting: true,
+                always: None,
             },
         };
         let id = RequestId::new();

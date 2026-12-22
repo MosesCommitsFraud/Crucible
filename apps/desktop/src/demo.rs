@@ -2070,7 +2070,7 @@ fn brought(app: &mut App) {
         })),
     };
     app.hear(News::Local(Ok(local)));
-    app.hear(News::ToolGroups(vec!["models".into()]));
+    app.hear(News::ToolGroups(vec!["models".into()], Vec::new()));
     app.hear(News::AccountTasks([("codex".to_owned(), 2)].into()));
     let program = |id: &str, name: &str, agent| Program { id: id.into(), name: name.into(), agent };
     app.programs = vec![
@@ -3033,6 +3033,7 @@ fn approval(app: &mut App) {
             title: "cargo test --workspace --locked".into(),
             input: serde_json::json!({ "description": "Alle Tests nach der Änderung ausführen" }),
             lasting: true,
+            always: None,
         },
     );
 }

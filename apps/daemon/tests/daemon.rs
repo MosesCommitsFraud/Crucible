@@ -2169,7 +2169,8 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
                 "model-control".into(),
                 "threads".into(),
                 "vm-control".into(),
-            ]
+            ],
+            leaves: Vec::new(),
         }
     );
     let Reply::OwnTools { tools } =
@@ -2192,7 +2193,8 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
                 "forge-write".into(),
                 "model-control".into(),
                 "vm-control".into(),
-            ]
+            ],
+            leaves: Vec::new(),
         }
     );
     let Reply::Used { text, failed: false } =
@@ -3278,5 +3280,49 @@ async fn an_agent_hears_with_each_message_where_to_work() {
         assert_eq!(heard.contains("Note from the app"), told.is_some(), "{heard}");
         assert!(told.is_none_or(|it| heard.contains(it)), "{heard}");
     }
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_tool_allowed_for_good_in_a_project_is_not_asked_about_again() {
+    let (dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let (project, thread) = (ProjectId::new(), ThreadId::new());
+    let root = dir.path().to_string_lossy().into_owned();
+    let add = Command::AddProject { id: project, name: "p".into(), root: root.clone() };
+    soon(app.client.run(add)).await.unwrap();
+    soon(app.client.run(Command::TrustProject { project, trusted: true })).await.unwrap();
+    let mut create = create(thread);
+    if let Command::CreateThread { project: of, workdir, .. } = &mut create {
+        (*of, *workdir) = (Some(project), root);
+    }
+    soon(app.client.run(create)).await.unwrap();
+    app.thread = thread;
+
+    app.send("leave start_thread\nsay started").await;
+    let request = app
+        .until(|update| match update {
+            Update::Event { event: Event::RequestOpened(request), .. } => Some(request.id),
+            _ => None,
+        })
+        .await;
+    let answer = Command::Answer { thread, request, answer: Answer::AllowAlways };
+    soon(app.client.run(answer)).await.unwrap();
+    app.turn(TurnState::Finished).await;
+    let leaves = |reply| match reply {
+        Reply::ToolGroups { leaves, .. } => leaves,
+        other => panic!("{other:?}"),
+    };
+    let given = leaves(soon(app.client.call(Call::ToolGroups)).await.unwrap());
+    assert_eq!(given, [ToolLeave { project, account: "scripted".into(), tool: "start_thread".into() }]);
+
+    // It would wait here for good if it asked.
+    app.send("leave start_thread\nsay again").await;
+    app.turn(TurnState::Finished).await;
+    let left = leaves(soon(app.client.call(Call::RevokeTools { leaves: given })).await.unwrap());
+    assert!(left.is_empty());
+    app.send("leave start_thread\nsay once more").await;
+    app.turn(TurnState::Waiting).await;
     daemon.stop().await;
 }

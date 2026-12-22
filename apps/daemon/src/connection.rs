@@ -896,6 +896,7 @@ async fn read(
                 continue;
             }
             Call::ToolGroups => engine.tool_groups(None).await,
+            Call::RevokeTools { leaves } => engine.revoke_tools(leaves).await,
             Call::SwitchToolGroup { group, on } => engine.tool_groups(Some((group, on))).await,
             Call::LocalModel { model, act } => {
                 looking.spawn(answer(message.id, &outgoing, async move {

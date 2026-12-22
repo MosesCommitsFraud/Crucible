@@ -22,6 +22,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let mut page =
         vec![scope::sentence(app, look, layer), servers(app, look, layer), found::group(app, look, layer)];
     page.extend(own::switches(app, look));
+    page.extend(own::allowed(app, look));
     page
 }
 

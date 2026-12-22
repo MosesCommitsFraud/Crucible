@@ -4,7 +4,7 @@ use rune::PointerPress;
 
 use super::*;
 use crate::commit::{Committing, Doing, Step};
-use crucible_proto::Reason;
+use crucible_proto::{Reason, Underway};
 
 #[test]
 fn the_card_shows_what_was_chosen_and_goes_back_to_the_usual() {
@@ -164,6 +164,37 @@ fn choosing_a_program_for_folders_opens_nothing() {
     // The one of the system is always there.
     window.rt.update(|app, _| app.editors.clear());
     assert_eq!(window.rt.state.opens_in(), EditorKind::Folder);
+}
+
+#[test]
+fn a_folder_without_git_offers_to_begin_with_it() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("git-init"));
+    window.settle();
+    assert!(window.shows(texts().git_initialize));
+    let project = window.rt.state.in_front().unwrap();
+    window.rt.update(|app, tx| app.hear_in(News::Initialized(project, Ok((None, true))), tx));
+    window.settle();
+    assert!(!window.shows(texts().git_initialize));
+    // Somebody else took it away again.
+    window.rt.update(|app, tx| app.hear_in(News::Repository(project, None, false), tx));
+    window.settle();
+    assert!(window.shows(texts().git_initialize));
+}
+
+#[test]
+fn what_a_hook_says_is_shown_while_it_runs() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("git-hook"));
+    window.settle();
+    let hook = texts().doing_hook.replacen("{}", "pre-commit", 1);
+    assert!(window.shows(&hook) && !window.shows(texts().doing_commit));
+    let thread = window.rt.state.open.unwrap();
+    let way = Underway { writing: true, ..Underway::default() };
+    window.rt.update(|app, tx| app.hear_in(News::Underway(thread, way), tx));
+    window.settle();
+    assert!(window.shows(texts().doing_message) && !window.shows(&hook));
+    window.rt.update(|app, tx| app.hear_in(News::Underway(thread, Underway::default()), tx));
+    window.settle();
+    assert!(window.shows(texts().doing_commit));
 }
 
 #[test]

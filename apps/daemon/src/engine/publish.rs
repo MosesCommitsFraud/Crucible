@@ -30,7 +30,7 @@ impl Engine {
         let address = if asked.ssh { &made.ssh } else { &made.https };
         let remote = crucible_git::add_remote(folder, &asked.remote, address).await.map_err(refused)?;
         // The repository is there now, so a push that fails is no reason to make another one.
-        let pushed = crucible_git::push_first(folder, &remote, &branch).await;
+        let pushed = crucible_git::push_first(folder, &remote, &branch, &crucible_git::nobody).await;
         let problem = pushed.err().map(refused);
         let Made { name, page, .. } = made;
         Ok(Reply::Published { published: Published { name, page, remote, branch, problem } })

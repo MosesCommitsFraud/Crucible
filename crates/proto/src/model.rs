@@ -2411,6 +2411,23 @@ pub struct Outgoing {
     /// The project is on GitHub.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub github: bool,
+    /// The repository has no commit at all yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
+}
+
+/// What a commit or a push of a thread is at. All of it is empty while Git itself works.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Underway {
+    /// The message is being written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub writing: bool,
+    /// The user's hook that runs, such as `pre-commit`, and since when.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook: Option<(String, Time)>,
+    /// The line said last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
 }
 
 /// A file that differs from the last commit.

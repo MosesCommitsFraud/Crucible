@@ -5,7 +5,8 @@ use std::path::Path;
 use anyhow::{Result, bail, ensure};
 
 use crate::credits::{credits_agent, names_agent};
-use crate::{Refusal, done, run, text};
+use crate::hooks::{Ear, heard};
+use crate::{Refusal, done, git, head, run, text};
 
 /// GitHub warns about files from this size on, and refuses them from twice as much.
 pub const LARGE: u64 = 50 * 1024 * 1024;
@@ -31,6 +32,8 @@ pub struct Outgoing {
     /// The same in commits that are not on the server. GitHub refuses a push with one of them even if a later
     /// commit removed it.
     pub pushed_large: Vec<(String, u64)>,
+    /// The repository has no commit at all yet.
+    pub fresh: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +52,10 @@ pub async fn outgoing(folder: &Path) -> Result<Outgoing> {
     let Some(branch) = branch(folder).await? else {
         return Ok(Outgoing { uncommitted, large, ..Outgoing::default() });
     };
+    if head(folder).await?.is_none() {
+        let remote = remote(folder, &branch).await?;
+        return Ok(Outgoing { uncommitted, large, remote, fresh: true, ..Outgoing::default() });
+    }
     // Without an upstream nothing of this branch is known to be on the server, only what other branches share with it.
     let upstream = followed(folder).await?;
     let behind = match &upstream {
@@ -69,7 +76,7 @@ pub async fn outgoing(folder: &Path) -> Result<Outgoing> {
         _ => Vec::new(),
     };
     let upstream = upstream.map(|it| it.strip_prefix("refs/remotes/").unwrap_or(&it).to_owned());
-    Ok(Outgoing { uncommitted, commits, remote, upstream, behind, large, pushed_large })
+    Ok(Outgoing { uncommitted, commits, remote, upstream, behind, large, pushed_large, fresh: false })
 }
 
 async fn count(folder: &Path, range: &str) -> Result<usize> {
@@ -173,22 +180,26 @@ pub async fn beyond(
 }
 
 /// Commits everything in the folder that is not ignored, and what was staged before. The user's hooks run, and Git names the user as the author.
-pub async fn commit_all(folder: &Path, message: &str) -> Result<()> {
+pub async fn commit_all(folder: &Path, message: &str, ear: Ear<'_>) -> Result<()> {
     let message = message.trim();
     ensure!(!message.is_empty(), "a commit needs a message");
     ensure!(!credits_agent(message), Refusal::CreditsAgent);
     done(run(folder, ["add", "--all", "--", "."]).await?)?;
-    done(run(folder, ["commit", "--quiet", "-m", message]).await?)
+    let mut command = git(folder);
+    command.args(["commit", "--quiet", "-m", message]);
+    done(heard(command, None, ear).await?)
 }
 
 /// Pushes the branch that is checked out, and never by force. A new one is followed from then on.
-pub async fn push(folder: &Path) -> Result<()> {
+pub async fn push(folder: &Path, ear: Ear<'_>) -> Result<()> {
     let branch = branch(folder).await?.ok_or(Refusal::NoBranch)?;
     let remote = fit_to_push(folder).await?.remote.ok_or(Refusal::NoServer)?;
     if followed(folder).await?.is_none() {
-        return push_first(folder, &remote, &branch).await;
+        return push_first(folder, &remote, &branch, ear).await;
     }
-    went(run(folder, ["push", "--quiet"]).await?)
+    let mut command = git(folder);
+    command.args(["push", "--quiet"]);
+    went(heard(command, None, ear).await?)
 }
 
 /// What is not on a server yet, unless some of it must not go there.
@@ -201,9 +212,11 @@ pub async fn fit_to_push(folder: &Path) -> Result<Outgoing> {
 }
 
 /// Puts a branch on this server, and lets it follow what it is there from now on.
-pub async fn push_first(folder: &Path, remote: &str, branch: &str) -> Result<()> {
+pub async fn push_first(folder: &Path, remote: &str, branch: &str, ear: Ear<'_>) -> Result<()> {
     let name = format!("refs/heads/{branch}:refs/heads/{branch}");
-    went(run(folder, ["push", "--quiet", "--set-upstream", remote, &name]).await?)
+    let mut command = git(folder);
+    command.args(["push", "--quiet", "--set-upstream", remote, &name]);
+    went(heard(command, None, ear).await?)
 }
 
 fn went(pushed: std::process::Output) -> Result<()> {

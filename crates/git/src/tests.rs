@@ -728,20 +728,20 @@ async fn work_is_committed_and_pushed_in_the_users_name_only() {
     repository_in(&root).await;
     add_worktree(&root, &tree, "work", None).await.unwrap();
     assert_eq!(outgoing(&tree).await.unwrap().remote, None);
-    assert!(push(&tree).await.unwrap_err().to_string().contains("no server"));
+    assert!(push(&tree, &nobody).await.unwrap_err().to_string().contains("no server"));
 
     say(&root, &["remote", "add", "origin", &server.to_string_lossy()]).await;
     say(&root, &["push", "--quiet", "origin", "main"]).await;
     std::fs::write(tree.join("new"), "").unwrap();
     let found = outgoing(&tree).await.unwrap();
     assert_eq!((found.uncommitted, found.commits.len()), (true, 0));
-    assert!(commit_all(&tree, " ").await.is_err());
-    commit_all(&tree, "Add a file\n\nFor a reason").await.unwrap();
+    assert!(commit_all(&tree, " ", &nobody).await.is_err());
+    commit_all(&tree, "Add a file\n\nFor a reason", &nobody).await.unwrap();
     let found = outgoing(&tree).await.unwrap();
     assert_eq!((found.uncommitted, found.remote.as_deref()), (false, Some("origin")));
     assert_eq!(found.commits.iter().map(|it| it.title.as_str()).collect::<Vec<_>>(), ["Add a file"]);
     assert_eq!(say(&tree, &["log", "-1", "--format=%an"]).await, "Test");
-    push(&tree).await.unwrap();
+    push(&tree, &nobody).await.unwrap();
     assert_eq!(outgoing(&tree).await.unwrap().commits, []);
     // Large files are named before they are committed, the largest first, and small ones are not.
     let sized =
@@ -759,9 +759,9 @@ async fn work_is_committed_and_pushed_in_the_users_name_only() {
     assert_eq!(outgoing(&tree).await.unwrap().large, []);
     // Once committed, it still goes with the push, even when the next commit removes it.
     sized("warned", crate::outgoing::LARGE);
-    commit_all(&tree, "Add a large file").await.unwrap();
+    commit_all(&tree, "Add a large file", &nobody).await.unwrap();
     std::fs::remove_file(tree.join("warned")).unwrap();
-    commit_all(&tree, "Remove it again").await.unwrap();
+    commit_all(&tree, "Remove it again", &nobody).await.unwrap();
     let found = outgoing(&tree).await.unwrap();
     assert_eq!(found.large, []);
     assert_eq!(found.pushed_large, [("warned".to_owned(), crate::outgoing::LARGE)]);
@@ -781,12 +781,12 @@ async fn work_is_committed_and_pushed_in_the_users_name_only() {
 
     // An agent that commits by itself may sign.
     let signed = "More\n\nCo-Authored-By: Claude <noreply@example.invalid>";
-    assert!(commit_all(&tree, signed).await.is_err());
+    assert!(commit_all(&tree, signed, &nobody).await.is_err());
     say(&tree, &["commit", "--quiet", "--allow-empty", "--message", signed]).await;
     assert!(outgoing(&tree).await.unwrap().commits[0].credits_agent);
-    assert!(push(&tree).await.unwrap_err().to_string().contains("More"));
+    assert!(push(&tree, &nobody).await.unwrap_err().to_string().contains("More"));
     say(&tree, &["commit", "--quiet", "--amend", "--allow-empty", "--message", "Explain Claude Code"]).await;
-    push(&tree).await.unwrap();
+    push(&tree, &nobody).await.unwrap();
     let there = say(&server, &["log", "--format=%s", "work"]).await;
     assert_eq!(there, "Explain Claude Code\nAdd a file\nfirst");
 }
@@ -800,10 +800,10 @@ async fn nothing_on_the_server_is_overwritten() {
     say(&server, &["init", "--quiet", "--bare"]).await;
     repository_in(&root).await;
     say(&root, &["remote", "add", "origin", &server.to_string_lossy()]).await;
-    push(&root).await.unwrap();
+    push(&root, &nobody).await.unwrap();
     let pushed = say(&server, &["rev-parse", "main"]).await;
     say(&root, &["commit", "--quiet", "--amend", "--message", "other"]).await;
-    assert!(push(&root).await.is_err());
+    assert!(push(&root, &nobody).await.is_err());
     assert_eq!(say(&server, &["rev-parse", "main"]).await, pushed);
 }
 
@@ -817,7 +817,7 @@ async fn a_commit_takes_nothing_from_beside_the_folder() {
     assert!(!outgoing(&part).await.unwrap().uncommitted);
     std::fs::write(part.join("new"), "").unwrap();
     assert!(outgoing(&part).await.unwrap().uncommitted);
-    commit_all(&part, "Add a file").await.unwrap();
+    commit_all(&part, "Add a file", &nobody).await.unwrap();
     assert!(!outgoing(&part).await.unwrap().uncommitted);
     assert_eq!(say(root, &["status", "--porcelain"]).await, "?? beside");
 }
@@ -1080,7 +1080,7 @@ async fn a_branch_only_takes_what_its_server_has() {
     assert_eq!(add_remote(&root, "other", &address).await.unwrap(), "origin", "it is known already");
     assert_eq!(add_remote(&root, "origin", "elsewhere").await.unwrap(), "origin-1");
     assert!(add_remote(&root, "origin", "--upload-pack=x").await.is_err());
-    push_first(&root, "origin", "main").await.unwrap();
+    push_first(&root, "origin", "main", &nobody).await.unwrap();
 
     say(dir.path(), &["clone", "--quiet", &address, &other.to_string_lossy()]).await;
     let new =
@@ -1485,4 +1485,23 @@ async fn work_without_commits_of_its_own_moves_too_and_a_start_nobody_knows_is_r
     let unknown = Packed { base: "0123456789abcdef0123456789abcdef01234567".into(), ..packed };
     let refused = unpack(&there, &dir.path().join("tree-unknown"), "other", &unknown).await.unwrap_err();
     assert_eq!(refused.downcast_ref::<Refusal>(), Some(&Refusal::NoStart));
+}
+
+#[tokio::test]
+async fn a_folder_becomes_a_repository_that_takes_its_first_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    init(dir.path()).await.unwrap();
+    assert_eq!(repository(dir.path()).await.unwrap(), None);
+    std::fs::write(dir.path().join("file"), "one").unwrap();
+    std::fs::write(dir.path().join("other"), "two").unwrap();
+    let found = outgoing(dir.path()).await.unwrap();
+    assert!(found.fresh && found.uncommitted && found.commits.is_empty(), "{found:?}");
+    assert_eq!(touched(dir.path()).await.unwrap().len(), 2);
+    for (name, value) in [("user.name", "Test"), ("user.email", "test@example.invalid")] {
+        say(dir.path(), &["config", name, value]).await;
+    }
+    commit_some(dir.path(), "Add a file", &["file".to_owned()], &nobody).await.unwrap();
+    let found = outgoing(dir.path()).await.unwrap();
+    assert!(!found.fresh && found.uncommitted && found.commits.len() == 1, "{found:?}");
+    assert!(init(&dir.path().join("missing")).await.is_err());
 }

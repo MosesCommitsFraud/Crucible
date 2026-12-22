@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 
+use crate::hooks::nobody;
 use crate::outgoing::remote;
 use crate::{Refusal, done, push, run, text};
 
@@ -196,7 +197,7 @@ pub async fn sync(folder: &Path) -> Result<Option<Tracking>> {
     catch_up(folder).await?;
     let Some(now) = tracking(folder).await? else { bail!(Refusal::NoBranch) };
     if now.upstream.is_none() || now.ahead > 0 {
-        push(folder).await?;
+        push(folder, &nobody).await?;
     }
     tracking(folder).await
 }

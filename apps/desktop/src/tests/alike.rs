@@ -23,7 +23,7 @@ fn learn(app: &mut App, project: ProjectId, home: &str, within: &str) {
         home: Some(home.into()),
         within: Some(within.into()),
     };
-    app.hear(News::Repository(project, Some(repository)));
+    app.hear(News::Repository(project, Some(repository), false));
 }
 
 #[test]

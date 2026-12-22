@@ -20,7 +20,7 @@ use crate::agents::Signing;
 use crate::app::{App, Connection, Notice, Setup};
 use crate::attach::{Attached, plain};
 use crate::choice::Of;
-use crate::commit::{Act, Committing, Leaving, Onward, Writing};
+use crate::commit::{self, Act, Committing, Doing, Leaving, Onward, Writing};
 use crate::environments::balance::Liking;
 use crate::files::{Editor, EditorKind};
 use crate::link::{News, PullsFound};
@@ -1645,6 +1645,24 @@ const OWN: &[Scene] = &[
         let found = Outgoing { branch: Some("main".into()), onto: None, ..outgoing(false) };
         app.leaving = Some(Leaving { found, asked: Some(Act::Commit(Onward::Push)), ..Leaving::default() });
     }),
+    ("git-init", |app| {
+        conversation(app, TurnState::Finished);
+        let project = app.in_front().expect("the thread is in one");
+        app.repository_known(project, None, false);
+        let thread = app.open.and_then(|it| app.state.threads.get_mut(&it)).expect("it is shown");
+        (thread.branch, thread.base) = (None, None);
+        app.leaving = None;
+    }),
+    ("git-hook", |app| {
+        conversation(app, TurnState::Finished);
+        let way = Underway {
+            hook: Some(("pre-commit".into(), NOW - 12_000)),
+            said: Some("Checking src/logger.rs, src/main.rs and 14 other files with clippy".into()),
+            ..Underway::default()
+        };
+        let doing = Some(Doing { step: commit::Step::Commit, since: NOW - 14_000 });
+        app.leaving = Some(Leaving { found: outgoing(false), doing, way, ..Leaving::default() });
+    }),
     ("git-behind", |app| behind(app, false)),
     ("git-apart", |app| behind(app, true)),
     ("git-detached", |app| {
@@ -2580,6 +2598,7 @@ fn outgoing(signed: bool) -> Outgoing {
         pushed_large: Vec::new(),
         guarded: None,
         github: true,
+        fresh: false,
     }
 }
 

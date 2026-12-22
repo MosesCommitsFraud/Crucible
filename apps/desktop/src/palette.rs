@@ -9,6 +9,7 @@ mod hosts;
 mod items;
 mod pictures;
 mod places;
+mod ports;
 pub mod rank;
 mod search;
 mod thread;
@@ -80,6 +81,10 @@ pub enum View {
     Files,
     /// Those of a project, for its icon.
     Pictures(ProjectId),
+    /// The ports of other computers that are reached from here.
+    Ports,
+    /// One of them, by its number here.
+    Port(u16),
 }
 
 impl Palette {
@@ -125,6 +130,11 @@ fn list(app: &App, view: View, texts: &Texts) -> Group {
         View::Target => (texts.clone_where, adding::folders(app)),
         View::Address(_) => ("", Vec::new()),
         View::Files => return files::group(app),
+        View::Ports => {
+            let known = ports::groups(app, texts).into_iter().flat_map(|it| it.items);
+            (texts.ports, known.filter(|it| !it.off).collect())
+        }
+        View::Port(here) => ("", ports::of_one(app, here, texts)),
         View::Pictures(project) => return pictures::group(app, project),
     };
     Group { name: name.into(), items }

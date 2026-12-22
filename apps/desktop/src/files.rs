@@ -311,7 +311,7 @@ impl App {
     pub fn follow_link(&mut self, link: Link, tx: &mut Tx) {
         match link {
             // Held while clicking, the command key leads out in any case.
-            Link::Web(address) if tx.mods().cmd => drop(tx.open_url(&address)),
+            Link::Web(address) if tx.mods().cmd => self.open_outside(&address, tx),
             Link::Web(address) => self.follow_address(address, tx),
             Link::Thread(id) => self.open_named(id.parse().ok(), tx),
             Link::File(Place { path, line }) => {

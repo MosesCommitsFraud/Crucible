@@ -2,6 +2,7 @@
 
 mod client;
 pub mod connection;
+pub mod forward;
 mod launch;
 #[cfg(windows)]
 pub mod owner;

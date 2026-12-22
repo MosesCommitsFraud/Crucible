@@ -109,6 +109,7 @@ fn field(app: &App, palette: &Palette, look: &Look) -> El {
         Some(View::Rehome(_)) => texts.choose_workspace,
         Some(View::Files) => texts.palette_files,
         Some(View::Pictures(_)) => texts.search_pictures,
+        Some(View::Ports) => texts.port_type,
         Some(_) => texts.palette_search,
     };
     let mut kit = look.theme.kit.clone();

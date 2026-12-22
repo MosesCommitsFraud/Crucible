@@ -137,24 +137,18 @@ impl Host {
 
     /// The call of `ssh` that runs `line` there. Keys that were confirmed in Crucible are in `known`.
     fn ssh(&self, known: &Path, line: &str) -> Vec<OsString> {
-        // Backslashes would be read as something else inside of the quotes.
-        let known = known.to_string_lossy().replace('\\', "/");
-        let hosts = format!("UserKnownHostsFile=~/.ssh/known_hosts ~/.ssh/known_hosts2 \"{known}\"");
-        let mut call: Vec<OsString> = ["ssh", "-T", "-x"].map(Into::into).into();
-        for option in [
-            "BatchMode=yes",
-            "StrictHostKeyChecking=yes",
-            "ConnectTimeout=10",
-            "ServerAliveInterval=15",
-            "ServerAliveCountMax=3",
-            "ClearAllForwardings=yes",
-            "ForwardAgent=no",
-            &hosts,
-        ] {
-            call.extend(["-o".into(), option.into()]);
-        }
+        let mut call = settings(known);
         self.named(&mut call);
         call.push(line.into());
+        call
+    }
+
+    /// The call of `ssh` whose input and output go to `port` there, as only programs on that computer reach it.
+    /// Nothing runs there, and what the user's own settings forward is left out.
+    pub fn dial(&self, known: &Path, port: u16) -> Vec<OsString> {
+        let mut call = settings(known);
+        call.extend(["-W".into(), format!("localhost:{port}").into()]);
+        self.named(&mut call);
         call
     }
 
@@ -219,6 +213,27 @@ impl Host {
         through.jumps = before.to_vec();
         Some(through)
     }
+}
+
+/// `ssh` as it is always called: it asks nothing, trusts nobody new and forwards nothing by itself.
+fn settings(known: &Path) -> Vec<OsString> {
+    // Backslashes would be read as something else inside of the quotes.
+    let known = known.to_string_lossy().replace('\\', "/");
+    let hosts = format!("UserKnownHostsFile=~/.ssh/known_hosts ~/.ssh/known_hosts2 \"{known}\"");
+    let mut call: Vec<OsString> = ["ssh", "-T", "-x"].map(Into::into).into();
+    for option in [
+        "BatchMode=yes",
+        "StrictHostKeyChecking=yes",
+        "ConnectTimeout=10",
+        "ServerAliveInterval=15",
+        "ServerAliveCountMax=3",
+        "ClearAllForwardings=yes",
+        "ForwardAgent=no",
+        &hosts,
+    ] {
+        call.extend(["-o".into(), option.into()]);
+    }
+    call
 }
 
 impl Keys {
@@ -437,6 +452,19 @@ mod tests {
         assert!(call.iter().any(|it| it.ends_with("\"C:/a b/known\"")));
         assert_eq!(call[call.len() - 3..][..2], ["--", "server"]);
         assert!(call.last().unwrap().ends_with("exec \"$p\" relay'"));
+    }
+
+    #[test]
+    fn a_port_is_dialled_without_running_anything() {
+        let call = Host::parse("gate,anna@server:2222").unwrap().dial(Path::new("known"), 5173);
+        let call: Vec<_> = call.iter().map(|it| it.to_str().unwrap()).collect();
+        assert!(call.contains(&"BatchMode=yes") && call.contains(&"ClearAllForwardings=yes"));
+        let to = call.iter().position(|it| *it == "-W").unwrap();
+        assert_eq!(
+            call[to..],
+            ["-W", "localhost:5173", "-J", "gate", "-p", "2222", "--", "anna@server"],
+            "nothing after the name, which would be run there"
+        );
     }
 
     #[test]

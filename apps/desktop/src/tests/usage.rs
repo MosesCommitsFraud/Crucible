@@ -480,6 +480,8 @@ fn what_a_model_costs_is_said_by_the_user() {
         window.until(|app| sum(app).is_some());
         window.rt.update(|app, _| app.edit_prices(Some("claude-opus-5-5".into())));
         window.wait("the line for it", |it| there(it, "/rate-0"));
+        // Nothing can be saved before the computer said what it keeps.
+        window.until(App::prices_told);
         window.settle();
         for (field, words) in [("/rate-0", "0"), ("/rate-1", "1000000")] {
             window.click(field);

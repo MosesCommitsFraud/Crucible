@@ -113,9 +113,16 @@ impl Owners {
     /// Whether what is in one of the places can be a worktree of Crucible's. A folder that the user chose for them may
     /// have others in it.
     fn may_be_ours(&self, folder: &Path) -> bool {
-        folder.parent() == self.places.first().map(PathBuf::as_path)
-            || crucible_git::own_folder(folder)
-                .is_some_and(|it| self.roots.iter().any(|root| it.starts_with(root)))
+        if folder.parent() == self.places.first().map(PathBuf::as_path) {
+            return true;
+        }
+        let Some(own) = crucible_git::own_folder(folder) else { return false };
+        // Git writes down where the repository really is, but the user may have opened it through a link.
+        let real = own.canonicalize().ok();
+        let is_real = |root: &Path| {
+            real.as_ref().is_some_and(|own| root.canonicalize().is_ok_and(|root| own.starts_with(root)))
+        };
+        self.roots.iter().any(|root| own.starts_with(root) || is_real(root))
     }
 
     /// Whether it is where worktrees are, and no project.

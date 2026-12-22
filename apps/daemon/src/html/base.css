@@ -1,0 +1,25 @@
+/* Follows packages/shared/src/htmlRender/base.css of T3 Code. The ground stays clear, so that the window shows. */
+html {
+  box-sizing: border-box;
+  padding: 8px;
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+html::-webkit-scrollbar {
+  display: none;
+}
+
+body {
+  margin: 0;
+}
+
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--font-mono);
+}

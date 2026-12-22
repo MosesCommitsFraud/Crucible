@@ -25,6 +25,9 @@ const KEPT: (f32, f32) = (340.0, 2.0);
 /// The same for an image that is looked at by itself.
 const LARGE: (f32, f32) = (1600.0, 2.0);
 
+/// So many parts of pages are kept as images.
+const MOST_PARTS: usize = 24;
+
 /// What belongs to a draft, besides its text.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Attached {
@@ -45,6 +48,8 @@ pub struct Pictures {
     enlarged: RefCell<Option<(String, Image)>>,
     /// One that is not a file here, by what it is known as.
     held: RefCell<Option<(String, Image)>>,
+    /// Parts of the pages in the conversation, by the drawing they are of.
+    parts: RefCell<HashMap<String, Image>>,
     /// How many of them had arrived when the window was last told.
     arrived: usize,
 }
@@ -79,6 +84,18 @@ impl Pictures {
         Some(held.get_or_insert_with(load).1.clone())
     }
 
+    /// Part of a page, from its bytes.
+    pub fn part(&self, key: &str, bytes: &std::sync::Arc<[u8]>) -> Option<Image> {
+        let cache = self.cache.as_ref()?;
+        let mut parts = self.parts.borrow_mut();
+        // Each takes much memory. Those in sight come back at once.
+        if parts.len() >= MOST_PARTS && !parts.contains_key(key) {
+            parts.clear();
+        }
+        let load = || cache.load_scaled(bytes.clone(), LARGE.0, LARGE.1);
+        Some(parts.entry(key.to_owned()).or_insert_with(load).clone())
+    }
+
     pub fn enlarged(&self, path: &str) -> Option<Image> {
         let cache = self.cache.as_ref()?;
         let mut enlarged = self.enlarged.borrow_mut();
@@ -93,7 +110,9 @@ impl Pictures {
         let large = self.large.get_mut().iter().map(|it| &it.2);
         let enlarged = self.enlarged.get_mut().iter().map(|it| &it.1);
         let held = self.held.get_mut().iter().map(|it| &it.1);
-        let arrived = shown.chain(large).chain(enlarged).chain(held).filter(|it| it.is_ready()).count();
+        let parts = self.parts.get_mut().values();
+        let arrived =
+            shown.chain(parts).chain(large).chain(enlarged).chain(held).filter(|it| it.is_ready()).count();
         std::mem::replace(&mut self.arrived, arrived) != arrived
     }
 
@@ -101,6 +120,7 @@ impl Pictures {
         self.shown.get_mut().clear();
         self.large.get_mut().take();
         self.enlarged.get_mut().take();
+        self.parts.get_mut().clear();
     }
 }
 

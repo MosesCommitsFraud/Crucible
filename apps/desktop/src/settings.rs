@@ -89,6 +89,8 @@ pub struct Settings {
     /// Earlier versions only knew whether it is wide.
     #[serde(alias = "wide", deserialize_with = "chat_width")]
     pub chat_width: ChatWidth,
+    /// How wide pages of HTML may be in a chat.
+    pub page_width: PageWidth,
     /// What stands below the field of a new thread stays there.
     pub keeps_context: bool,
     /// Formulas in messages and files are drawn.
@@ -193,6 +195,17 @@ pub enum ChatWidth {
     Full,
 }
 
+/// How wide a page may be that an agent drew for the chat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PageWidth {
+    /// As the messages.
+    #[default]
+    Chat,
+    Wide,
+    Full,
+}
+
 fn chat_width<'de, D: Deserializer<'de>>(from: D) -> Result<ChatWidth, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -221,6 +234,7 @@ impl Default for Settings {
             glass: 80,
             size: 100,
             chat_width: ChatWidth::default(),
+            page_width: PageWidth::default(),
             keeps_context: false,
             math: false,
             slides: 0,
@@ -460,6 +474,16 @@ impl Settings {
     /// The smallest window grows and shrinks with the text, so that the same fits into it at every size.
     pub fn smallest(&self) -> (f32, f32) {
         (SMALLEST.0 * self.zoom(), SMALLEST.1 * self.zoom())
+    }
+
+    /// How wide a page is in a chat with so much room.
+    pub fn page_lane(&self, room: f32) -> f32 {
+        let chat = self.chat().min(room);
+        match self.page_width {
+            PageWidth::Chat => chat,
+            PageWidth::Wide => size::CHAT_WIDE.min(room).max(chat),
+            PageWidth::Full => room,
+        }
     }
 
     pub fn chat(&self) -> f32 {

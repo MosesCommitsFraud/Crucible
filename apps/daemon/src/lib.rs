@@ -17,6 +17,7 @@ mod folders;
 mod forge;
 mod groups;
 mod hosts;
+mod html;
 mod inbox;
 mod installs;
 mod issues;

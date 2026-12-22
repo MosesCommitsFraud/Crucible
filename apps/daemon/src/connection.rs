@@ -175,6 +175,15 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, async move { engine.uncommitted(thread).await }));
                 continue;
             }
+            Call::DrawPage { path, width, colors, dark } => {
+                let engine = engine.clone();
+                later(
+                    message.id,
+                    &outgoing,
+                    async move { engine.draw_page((&path, width), &colors, dark).await },
+                );
+                continue;
+            }
             Call::Attach { name, data, whole } => {
                 let attachments = attachments.clone();
                 later(message.id, &outgoing, async move { attachments.keep(name, data.0, whole).await });
@@ -798,7 +807,8 @@ async fn read(
             Call::OwnTools { token } => engine.own_tools(token).await,
             // These take minutes, or wait for the user, and stop with the agent that asked.
             Call::UseTool { token, name, arguments }
-                if crate::machines::agents::ALL.contains(&name.as_str()) =>
+                if crate::machines::agents::ALL.contains(&name.as_str())
+                    || crate::html::TOOLS.contains(&name.as_str()) =>
             {
                 let engine = engine.clone();
                 looking.spawn(answer(message.id, &outgoing, async move {

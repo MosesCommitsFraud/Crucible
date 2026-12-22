@@ -226,8 +226,13 @@ impl Store {
             ItemKind::User { attachments, .. } => Some(attachments),
             _ => None,
         });
+        let pages: Vec<Item> = self.all("SELECT data FROM items WHERE data LIKE '%\"kind\":\"page\"%'")?;
+        let pages = pages.into_iter().filter_map(|it| match it.kind {
+            ItemKind::Page(page) => Some(page.path),
+            _ => None,
+        });
         let waiting = threads.into_iter().flat_map(|it| it.queue).map(|it| it.attachments);
-        Ok(sent.chain(waiting).flatten().map(|it| it.path).collect())
+        Ok(sent.chain(waiting).flatten().map(|it| it.path).chain(pages).collect())
     }
 
     fn items(&self, thread: ThreadId) -> Result<Vec<Item>> {

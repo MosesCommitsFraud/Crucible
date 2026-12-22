@@ -1534,6 +1534,11 @@ texts! {
     find_in_file: "In der Datei suchen", "Search in the file";
     tab_leaves: "Tab verlässt den Text", "Tab leaves the text";
     open_file: "Datei öffnen", "Open the file";
+    page_unavailable: "{} kann nicht geladen werden", "Unable to load {}";
+    open_full_screen: "Vollbild öffnen", "Open full screen";
+    page_width: "Breite der HTML-Vorschau", "HTML preview width";
+    page_width_detail: "Lässt HTML-Vorschauen in einem Chat breiter werden als die Nachrichten, die zentriert bleiben.", "Let HTML previews in a chat grow wider than its messages, which stay centered.";
+    as_chat: "Wie Chat", "Match chat";
     open_outside: "Im Bildprogramm öffnen", "Open in the image viewer";
     open_with: "In {} öffnen", "Open in {}";
     copy_branch: "Branch kopieren", "Copy the branch";

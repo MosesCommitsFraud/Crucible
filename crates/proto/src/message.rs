@@ -458,6 +458,16 @@ pub enum Call {
         #[serde(default)]
         discard: bool,
     },
+    /// Draws a page of a conversation as wide as it is shown. `path` is that of its [`crate::HtmlPage`], and
+    /// `colors` are values of CSS by the names that pages know them by.
+    DrawPage {
+        path: String,
+        width: u32,
+        #[serde(default)]
+        colors: std::collections::BTreeMap<String, String>,
+        #[serde(default)]
+        dark: bool,
+    },
     /// How the project's file says that new worktrees are made ready.
     WorktreeSetup {
         project: ProjectId,
@@ -1130,6 +1140,11 @@ pub enum Reply {
     RemovedWorktree {
         #[serde(default)]
         unsaved: Vec<String>,
+    },
+    /// The PNGs of a page from the top down, each 1000 points of it high and with two pixels to a point.
+    PageDrawn {
+        pictures: Vec<Blob>,
+        height: u32,
     },
     WorktreeSetup {
         #[serde(default)]

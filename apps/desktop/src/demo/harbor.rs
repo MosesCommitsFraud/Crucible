@@ -44,6 +44,11 @@ pub const SCENES: &[Scene] = &[
     ("harbor-failed", |app| show(app, "Upgrade to Node 24")),
     ("harbor-background", |app| background(app, 1)),
     ("harbor-backgrounds", |app| background(app, 3)),
+    ("harbor-page", |app| drop(page(app))),
+    ("harbor-page-full", |app| {
+        let page = page(app);
+        app.enlarged_page = Some(crate::html::Enlarged { page, zoom: 100 });
+    }),
     ("harbor-context", |app| {
         show(app, "Dark mode for the notes editor");
         app.settings.keeps_context = true;
@@ -1121,6 +1126,44 @@ fn answered(app: &mut App, answer: String) {
     }
     app.open(id);
     app.hear(News::Conversation(id, conversation));
+}
+
+/// A chart the agent drew above its answer.
+fn page(app: &mut App) -> HtmlPage {
+    let held = fill(app);
+    let id = titled(app, "Fix the flaky checkout test").expect("it is one of the threads");
+    let conversation = held.iter().find(|it| it.0 == id).map(|it| it.1.clone());
+    let mut conversation = conversation.expect("it was said");
+    let page = HtmlPage { title: "Runs of the checkout test".into(), path: "chart.html".into(), height: 240 };
+    let last = conversation.items.last().expect("there is an answer").clone();
+    let drawn = Item { id: ItemId::new(), kind: ItemKind::Page(page.clone()), ..last };
+    conversation.items.insert(conversation.items.len() - 1, drawn);
+    app.open(id);
+    app.hear(News::Conversation(id, conversation));
+    let (wide, high) = (1456, 480);
+    let shade = |(x, y): (u32, u32)| {
+        let (bar, inside) = (x / 182, (24..158).contains(&(x % 182)));
+        let top = high - 40 - [60, 110, 90, 200, 260, 220, 330, 400][bar as usize % 8];
+        match (inside && (top..high - 40).contains(&y), y == high - 40) {
+            (true, _) => [52, 107, 241, 255],
+            (_, true) => [130, 130, 130, 255],
+            _ => [0; 4],
+        }
+    };
+    let pixels: Vec<u8> = (0..high).flat_map(|y| (0..wide).map(move |x| (x, y))).flat_map(shade).collect();
+    let image = rune::ClipboardImage::from_rgba(wide, high, &pixels).expect("it has a size");
+    app.pictures.start(std::sync::Arc::new(|| {}));
+    let asked = crate::html::Asked {
+        path: page.path.clone(),
+        width: 728,
+        colors: Default::default(),
+        dark: true,
+        mark: 1,
+    };
+    let bytes = image.png().to_vec();
+    let _ = app.pictures.part("1-0", &bytes.clone().into()).map(|it| it.wait().is_ok());
+    app.page_drawn(asked, Ok((vec![Blob(bytes)], 240)));
+    page
 }
 
 /// Two drafts put aside, one of them with files.

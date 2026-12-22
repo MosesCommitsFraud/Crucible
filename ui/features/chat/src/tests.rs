@@ -1,7 +1,7 @@
 use crucible_kit::{ENGLISH, GERMAN};
 use crucible_proto::{
-    Context, Conversation, Event, Item, ItemId, ItemKind, RequestId, ThreadId, Tool, ToolClass, ToolState,
-    Turn, TurnId, TurnState, Usage,
+    Context, Conversation, Event, HtmlPage, Item, ItemId, ItemKind, RequestId, ThreadId, Tool, ToolClass,
+    ToolState, Turn, TurnId, TurnState, Usage,
 };
 
 use crate::filling::heading;
@@ -337,6 +337,25 @@ fn an_answer_is_found_only_by_what_it_shows() {
     assert_eq!(found(&mut chat, "example.org"), [false, false]);
     assert_eq!(found(&mut chat, "**bold"), [false, false]);
     assert_eq!(found(&mut chat, "bold words"), [false, true]);
+}
+
+#[test]
+fn a_page_stays_in_sight_and_takes_the_place_of_its_step() {
+    let mut talk = Talk::new();
+    let turn = talk.turn(TurnState::Finished);
+    let asked = talk.add(user("draw it"));
+    let failed =
+        Tool { name: "mcp__crucible__html_render".into(), ..tool("a", ToolClass::Other, ToolState::Failed) };
+    talk.add(ItemKind::Tool(failed.clone()));
+    talk.add(ItemKind::Tool(Tool { call: "b".into(), state: ToolState::Done, ..failed }));
+    let page = HtmlPage { title: "Chart".into(), path: "chart.html".into(), height: 200 };
+    let page = talk.add(ItemKind::Page(page));
+    let done = talk.add(answer("done"));
+    let all = rows(&talk.conversation, Calls::All, None);
+    assert_eq!(all.len(), 4, "only the attempt that failed is a step");
+    let of = |it: ItemId| talk.conversation.items.iter().find(|item| item.id == it).map(|it| it.turn);
+    let folded = fold(all, &talk.conversation.turns, of, |_| false);
+    assert_eq!(folded, [Row::User(asked), Row::Worked(turn, None), Row::Page(page), Row::Answer(done)]);
 }
 
 #[test]

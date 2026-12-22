@@ -13,18 +13,20 @@ use crucible_proto::{
     ThreadId, Videos,
 };
 use serde_json::{Value, json};
-use tokio::sync::{Mutex, broadcast, mpsc};
+use tokio::sync::{Mutex, Semaphore, broadcast, mpsc};
 
 use crate::connection::Out;
 
 mod acts;
 mod agents;
 mod asks;
+mod drawn;
 mod hands;
 mod page;
 mod record;
 mod stays;
 mod tools;
+pub use drawn::Drawn;
 use page::{Heard, Page, Reach, Told};
 use record::Recording;
 use stays::Dialogs;
@@ -48,6 +50,8 @@ pub enum Place {
     /// The same for all projects.
     Named(ProfileId),
     Incognito,
+    /// For pages that agents wrote. Nobody sees it.
+    Pages,
 }
 
 impl Place {
@@ -103,6 +107,8 @@ pub struct Browsers {
     wishes: Arc<std::sync::Mutex<HashMap<String, BrowserWish>>>,
     /// The tabs that windows show now, each as often as it is.
     seen: Seen,
+    /// So many pages are drawn at once.
+    drawing: Arc<Semaphore>,
 }
 
 type Seen = Arc<std::sync::Mutex<Vec<String>>>;
@@ -184,6 +190,7 @@ impl Browsers {
             videos: Arc::default(),
             wishes: Arc::default(),
             seen: Arc::default(),
+            drawing: Arc::new(Semaphore::new(2)),
         }
     }
 
@@ -241,6 +248,15 @@ impl Browsers {
         }
     }
 
+    /// Whether there is a Chromium to start.
+    pub fn is_there(&self) -> bool {
+        self.found().is_some()
+    }
+
+    fn found(&self) -> Option<PathBuf> {
+        crucible_browser::find().or_else(|| fetch::installed(&self.program()))
+    }
+
     /// The browser of `project`, started if it does not run.
     async fn of(&self, place: Place) -> Result<Arc<Browser>, Failure> {
         let mut running = self.running.lock().await;
@@ -248,20 +264,16 @@ impl Browsers {
         if let Some(browser) = running.get(&place).filter(|it| !it.is_gone()) {
             return Ok(browser.clone());
         }
-        let program =
-            crucible_browser::find().or_else(|| fetch::installed(&self.program())).ok_or_else(|| {
-                Failure::new(
-                    FailureKind::NotFound,
-                    "no Chromium, Chrome or Edge is installed on this computer",
-                )
-            })?;
+        let program = self.found().ok_or_else(|| {
+            Failure::new(FailureKind::NotFound, "no Chromium, Chrome or Edge is installed on this computer")
+        })?;
         // The others get a folder that goes with them.
         let folder = match place {
             Place::Project(project) => {
                 Some(self.folder.join(project.map_or_else(|| "none".to_owned(), |it| it.to_string())))
             }
             Place::Named(id) => Some(self.folder.join(PROFILES).join(id.to_string())),
-            Place::Own(_) | Place::Incognito => None,
+            Place::Own(_) | Place::Incognito | Place::Pages => None,
         };
         let browser = Browser::launch_in(&program, DRAWN, folder.as_deref()).await.map_err(failed)?;
         let browser = Arc::new(browser);

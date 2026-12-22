@@ -134,6 +134,7 @@ pub fn off_in(mut off: Vec<String>, browser: Option<bool>) -> Vec<String> {
 pub fn group(tool: &str) -> &'static str {
     match tool {
         RENAME | ABOUT | SIBLINGS | FIND => "threads",
+        tool if crate::html::TOOLS.contains(&tool) => "threads",
         MACHINE => "machine",
         MODELS => "models",
         VMS => "vms",

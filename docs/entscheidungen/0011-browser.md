@@ -24,18 +24,19 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 
 **Abgeleitet:**
 
-- Ein Tab „Browser“ neben Änderungen, Dateien und Kontext. Oben Zurück, Vor, Neu laden, die Adresse und ein neuer Tab. Hat der Browser mehrere Tabs, stehen sie darunter.
-- Die Seite bekommt genau die Größe ihres Platzes und die Pixeldichte des Fensters, höchstens 2. Das Bild steht oben links in Punkten der Seite, so ist ein Punkt im Bild derselbe Punkt in der Seite.
-- Eine Adresse ohne Schema wird für `localhost`, `127.0.0.1` und `*.localhost` zu `http://`, sonst zu `https://`.
+- Ein Tab „Browser“ neben Änderungen, Dateien und Kontext. Oben Zurück, Vor, Neu laden (oder Stoppen, solange die Seite lädt), die Adresse und das Menü „Mehr“ mit neuem Tab, hartem Neuladen, Konsole, Erscheinungsbild, Zoom und dem Löschen von Cookies und Cache. Hat der Browser mehrere Tabs, stehen sie darunter.
+- Die Seite bekommt genau die Größe ihres Platzes und die Pixeldichte des Fensters, höchstens 2. Das Bild steht oben in der Mitte in Punkten der Seite, so ist ein Punkt im Bild derselbe Punkt in der Seite.
+- Eine Adresse ohne Schema wird für `localhost`, `127.0.0.1` und `*.localhost` zu `http://`, sonst zu `https://`. Was keine Adresse ist, sucht DuckDuckGo. Was kein Tab zeigen kann, etwa `mailto:`, öffnet sich nicht, und `javascript:` auch nicht: Ein eingefügtes Skript liefe sonst als die offene Seite.
 - Ein Druck auf die Seite gibt ihr die Tastatur. Text geht als Text hinein, andere Tasten mit ihren Namen im Web, Kürzel mit ihren Modifikatoren. Das Rad scrollt die Seite.
 - Bilder kommen als JPEG mit Qualität 80, wie in S4 gemessen.
 - Ist auf dem Rechner des Threads kein Chromium, Chrome oder Edge, bietet der Tab an, eine eigene Kopie zu laden. Erst auf Knopfdruck, nie von selbst, denn es sind gut 100 MB.
 - Geladen wird Chrome for Testing ohne Fenster in einer festen Version. Vor dem Entpacken wird die SHA-256 geprüft. Google veröffentlicht keine, deshalb sind sie aus den Downloads berechnet und mit dem MD5 aus Googles Speicher abgeglichen. Eine neue Version kommt mit einer neuen Version von Crucible.
 - Für Laden und Entpacken nutzt Crucible die Programme des Systems (`curl`, `tar` oder `unzip`), keine eigene HTTP-Bibliothek.
 - Warnungen und Fehler der Seite, auch fehlgeschlagene Anfragen, zählt ein Knopf in der Leiste, sobald es welche gibt. Er öffnet die Konsole unter der Seite. Eine neu geladene Seite fängt leer an. Was vor dem Zeigen kam, schickt Chromium nach. Einfache Logs zeigt das Fenster nicht, die Agenten bekommen sie mit `browser_console`.
-- Ein Menü „Ansicht“ in der Leiste stellt Zoom (50 bis 200 %), Breite (wie der Platz, Telefon mit 390 Punkten, Tablet mit 820) und Farben (wie das System, hell, dunkel) ein. Die Einstellung gilt für alle Tabs und bleibt beim Wechsel.
+- Der Zoom geht von 25 bis 500 %, in den Stufen eines Browsers. Das Erscheinungsbild ist wie das System, hell oder dunkel. Beides gilt für alle Tabs und bleibt beim Wechsel.
+- Die Gerätesymbolleiste gibt der Seite eine eigene Größe: ein Gerät aus der Liste oder freie Maße von 240 bis 3840 Punkten. Die Seite steht dann in der Mitte vor einer etwas abgesetzten Fläche und wird verkleinert, bis sie ganz zu sehen ist.
 - Zoom macht die Seite in ihren eigenen Punkten kleiner und zeichnet sie entsprechend größer. Der Platz bleibt gefüllt, und Chromium zeichnet scharf bis zur doppelten Dichte.
-- Als Telefon oder Tablet hält sich die Seite für ein Gerät mit Berührung und steht in der Mitte vor einer etwas abgesetzten Fläche. Eine Seite ohne `viewport`-Angabe legt sich dann 980 Punkte breit an, wie auf einem echten Telefon.
+- Als Gerät aus der Liste hält sich die Seite für eins mit Berührung. Eine Seite ohne `viewport`-Angabe legt sich dann 980 Punkte breit an, wie auf einem echten Telefon.
 - Ein Port, den ein Programm des Threads öffnet, öffnet sich in einem neuen Tab dieses Browsers und nicht im Browser des Systems. Dort wäre `localhost` dieser Rechner und nicht der des Threads.
 - Öffnet ein Agent einen Tab, sieht ihn das Fenster sofort in der Reihe der Tabs.
 - Den Titel einer Seite meldet die Seite selbst, sobald er sich ändert. Chromium meldet ihn nicht zuverlässig, wenn ein Skript ihn setzt.

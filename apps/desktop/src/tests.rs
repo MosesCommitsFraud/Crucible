@@ -7105,36 +7105,77 @@ fn the_browser_shows_its_page_beside_the_chat_and_gives_it_that_size() {
     assert!(near(width, page[2]) && near(height, page[3]), "{width} {height} in {page:?}");
     let elements = window.rt.elements();
     let button = |name: &str| {
-        let path = format!("/browser-bar/{name}");
+        let path = format!("/browser-bar/steps/{name}");
         elements.iter().find(|it| it.path.ends_with(&path)).unwrap_or_else(|| panic!("no {name}")).disabled
     };
     // The page came from another, and nothing came after it.
     assert!(!button("back") && button("forward"));
     assert!(window.shows("http://localhost:5173/settings"));
     assert!(window.shows("Writer"));
+    // A press on the address takes all of it, so that another can be written at once.
+    window.click("/address/written");
+    window.settle();
+    window.press(Key::Text("localhost:3000".into()));
+    assert_eq!(window.rt.state.browser.address.text, "localhost:3000");
+    // What was not gone to is given up with the keyboard.
+    window.click("/chat");
+    window.settle();
+    assert!(window.shows("http://localhost:5173/settings"));
     // Agents may not use it, so there is nothing to take over.
     assert!(!window.shows(texts().browser_take_control));
     window.rt.update(|app, _| app.machine.groups_off = Some(Vec::new()));
     window.settle();
-    window.click("/browser-bar/control");
+    window.click("/browser-control/control");
     window.settle();
     assert!(window.rt.state.browser.controlled && window.shows(texts().browser_held));
-    // As a phone: the page is that wide, stands in the middle, and a press at its left edge is at 0.
-    window.click("/browser-bar/browser-view-trigger");
+}
+
+#[test]
+fn a_page_gets_a_size_of_its_own() {
+    use crate::browser::{PAGE, View};
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("browser"));
     window.settle();
-    assert!(window.shows(texts().browser_dark) && window.shows("125 %"));
-    window.click("/width-phone");
+    window.click("/browser-bar/browser-more-trigger");
     window.settle();
-    assert_eq!(window.rt.state.browser.size.0, 390);
-    let place = window.rect("page", |it| it.path.ends_with(crate::browser::PAGE));
-    let (x, _) = window.rt.state.in_page((place[2] - 390.0) / 2.0, 10.0);
-    assert!(x.abs() < 0.5, "{x}");
+    window.click("/changes/larger");
+    window.settle();
+    // The menu stays for the next step.
+    assert!(window.shows("110 %"));
+    window.click("/changes/usual");
+    window.click("/devices");
+    window.settle();
+    assert!(window.shows(texts().browser_responsive));
+    window.click("/browser-device-trigger");
+    window.settle();
+    window.click("/device-0");
+    window.settle();
+    let points = |window: &Window| (window.rt.state.browser.size.0, window.rt.state.browser.size.1);
+    assert_eq!(points(&window), (375, 667));
+    // It stands in the middle of its place, as large as fits, and a press on its corner is on the page's.
+    let place = window.rect("page", |it| it.path.ends_with(PAGE));
+    let shown = place[3] / 667.0;
+    let (x, y) = window.rt.state.in_page((place[2] - 375.0 * shown) / 2.0, 0.0);
+    assert!(x.abs() < 0.5 && y.abs() < 0.5, "{x} {y}");
+    window.click("/browser-devices/turn");
+    window.settle();
+    assert_eq!(points(&window), (667, 375));
+    // A side that is written counts once it is done. The other follows while the shape is kept.
+    window.click("/browser-devices/shape");
+    window.click("/width-well/width");
+    window.command('a');
+    window.press(Key::Text("1334".into()));
+    window.settle();
+    assert_eq!(points(&window), (667, 375));
+    window.press(Key::Enter);
+    window.settle();
+    assert_eq!(points(&window), (1334, 750));
+    window.click("/browser-devices/close");
+    window.settle();
     // At twice the size, the page has half the points.
-    window.rt.update(|app, _| {
-        app.view_browser(crate::browser::View { zoom: 2.0, ..crate::browser::View::default() })
-    });
+    window.rt.update(|app, _| app.view_browser(View { zoom: 200, ..View::default() }));
     window.settle();
-    assert_eq!(window.rt.state.browser.size.0, (place[2] / 2.0).round() as u32);
+    let place = window.rect("page", |it| it.path.ends_with(PAGE));
+    assert_eq!(points(&window).0, (place[2] / 2.0).round() as u32);
 }
 
 /// Needs a Chromium: `cargo test -p crucible-desktop -- --ignored a_real_browser`.
@@ -7151,14 +7192,14 @@ fn a_real_browser_shows_its_page_and_takes_the_pointer_and_the_keys() {
         window.until(|app| app.browser.pixels.size().0 > 0);
         let title = |app: &App| app.browser.live.lock().unwrap().page.title.clone();
         window.rt.update(|app, _| app.browser.address = rune::TextEdit::new(""));
-        window.click("/browser-address");
+        window.click("/address/written");
         let page = "data:text/html,<title>Ready</title><body style='margin:0;height:100vh' \
                     onmousedown=\"document.title='Pressed'\" onkeydown=\"document.title='Key '+event.key\">";
         window.rt.key(KeyEvent::from(Key::Text(page.into())));
         window.frame();
         window.rt.key(KeyEvent::from(Key::Enter));
         window.until(|app| title(app) == "Ready");
-        assert!(window.rt.state.browser.address.text.starts_with("data:text/html"));
+        window.until(|app| app.browser.address.text.starts_with("data:text/html"));
         window.click(&format!("/{}", crate::browser::PAGE));
         window.until(|app| title(app) == "Pressed");
         window.rt.key(KeyEvent::from(Key::Enter));
@@ -7173,10 +7214,11 @@ fn a_real_browser_shows_its_page_and_takes_the_pointer_and_the_keys() {
         window.rt.update(move |app, _| app.browser.send(&BrowserInput::Go { url: told.into() }));
         window.until(|app| title(app).ends_with(" 0"));
         let wide = window.rt.state.browser.size.0;
-        let phone = crate::browser::View { width: crate::browser::Width::Phone, dark: Some(true), zoom: 1.0 };
+        let size = crate::browser::size::Size::of(2);
+        let phone = crate::browser::View { size, dark: Some(true), zoom: 100 };
         window.rt.update(move |app, _| app.view_browser(phone));
         window.until(|app| title(app) == "390 dark 5");
-        let fit = crate::browser::View { width: crate::browser::Width::Fit, dark: Some(false), zoom: 2.0 };
+        let fit = crate::browser::View { size: None, dark: Some(false), zoom: 200 };
         window.rt.update(move |app, _| app.view_browser(fit));
         window.until(|app| title(app).ends_with(" light 0"));
         let seen: u32 = title(&window.rt.state).split(' ').next().unwrap().parse().unwrap();

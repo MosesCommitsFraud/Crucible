@@ -467,6 +467,16 @@ impl Page {
             BrowserInput::Reload => {
                 self.call("Page.reload", json!({})).await?;
             }
+            BrowserInput::ReloadAll => {
+                self.call("Page.reload", json!({ "ignoreCache": true })).await?;
+            }
+            BrowserInput::Stop => {
+                self.call("Page.stopLoading", json!({})).await?;
+            }
+            BrowserInput::Forget { cookies } => {
+                let what = if cookies { "Network.clearBrowserCookies" } else { "Network.clearBrowserCache" };
+                self.call(what, json!({})).await?;
+            }
         }
         Ok(())
     }

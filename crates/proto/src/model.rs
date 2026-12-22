@@ -372,6 +372,14 @@ pub enum BrowserInput {
     Back,
     Forward,
     Reload,
+    /// Loads everything anew, also what the browser kept.
+    ReloadAll,
+    /// Stops loading.
+    Stop,
+    /// Deletes the cookies or what else the whole browser kept of the web, not only of this page.
+    Forget {
+        cookies: bool,
+    },
 }
 
 impl BrowserInput {

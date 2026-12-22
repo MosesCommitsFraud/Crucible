@@ -1265,11 +1265,16 @@ const OWN: &[Scene] = &[
             Some(crate::screen::Screen::still(Some("anna@server".into()), "builder", "builder", pixels));
     }),
     ("browser", |app| browsing(app, 600)),
-    ("browser-view", |app| {
+    ("browser-menu", |app| {
+        browsing(app, 600);
+        app.browser.menu.open();
+    }),
+    ("browser-devices", |app| {
         browsing(app, 390);
-        app.browser.view = crate::browser::View { width: crate::browser::Width::Phone, ..Default::default() };
-        app.browser.size.0 = 390;
-        app.browser.view_menu.open();
+        let size = crate::browser::size::Size::of(2);
+        app.browser.view = crate::browser::View { size, ..Default::default() };
+        app.browser.size = (390, 844, 1.0);
+        app.browser.devices.open();
     }),
     ("browser-missing", |app| {
         browsing(app, 600);

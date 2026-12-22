@@ -1,0 +1,117 @@
+//! The page of the usage with the same numbers as in the pictures of the app it is modelled on.
+
+use crucible_proto::*;
+
+use super::{MINUTE, Scene, harbor};
+use crate::app::App;
+use crate::link::News;
+use crate::settings::Page;
+use crate::usage::Topic;
+
+pub const SCENES: [Scene; 3] = [
+    ("harbor-usage-cost", |app| used(app, Topic::Cost)),
+    ("harbor-usage-tokens", |app| used(app, Topic::Tokens)),
+    ("harbor-usage-limits", limits),
+];
+
+/// 21 December 2026, at noon.
+const NOW: Time = 1_797_854_400_000;
+const HOUR: Time = 60 * MINUTE;
+const DAY: Time = 24 * HOUR;
+
+/// How much of the cost and of the tokens of Claude Code, and of those of Codex, fell on each of thirty days.
+const DAYS: [(u64, u64, u64); 30] = [
+    (15, 28, 11),
+    (121, 191, 60),
+    (67, 109, 42),
+    (134, 209, 84),
+    (133, 208, 77),
+    (130, 185, 66),
+    (18, 26, 12),
+    (16, 19, 9),
+    (85, 151, 55),
+    (125, 204, 64),
+    (58, 93, 30),
+    (131, 205, 64),
+    (105, 149, 61),
+    (24, 38, 13),
+    (14, 32, 13),
+    (153, 193, 85),
+    (97, 136, 58),
+    (70, 99, 39),
+    (54, 104, 37),
+    (56, 81, 32),
+    (21, 29, 14),
+    (22, 25, 13),
+    (63, 111, 46),
+    (93, 149, 46),
+    (92, 147, 52),
+    (138, 247, 88),
+    (135, 198, 83),
+    (22, 26, 14),
+    (19, 29, 10),
+    (98, 139, 46),
+];
+
+fn used(app: &mut App, topic: Topic) {
+    harbor::seed(app);
+    app.clock = || NOW;
+    let part = |all: u64, of: u64, whole: u64| (all as f64 * of as f64 / whole as f64) as u64;
+    let whole = DAYS.iter().fold((0, 0, 0), |sum, it| (sum.0 + it.0, sum.1 + it.1, sum.2 + it.2));
+    let mut uses = Vec::new();
+    for (day, (cost, claude, codex)) in (0..).zip(DAYS) {
+        let mut add =
+            |account: &str, model: &str, cost: Option<f64>, (of, whole): (u64, u64), tokens: u64| {
+                // Of a hundred million tokens, how many were of which kind.
+                let kind = |share: u64| part(tokens, of * share, whole * 100_000_000);
+                uses.push(Use {
+                    account: account.into(),
+                    at: NOW - (29 - day) * DAY - 3 * HOUR,
+                    model: model.into(),
+                    turns: 4,
+                    input: kind(18_870_000),
+                    cache_read: kind(73_000_000),
+                    cache_write: kind(5_580_000),
+                    output: kind(2_550_000),
+                    cost,
+                    sessions: vec![day * 2 + u64::from(account == "codex")],
+                    ..Use::default()
+                });
+            };
+        let cost = |all: f64| Some(all * cost as f64 / whole.0 as f64);
+        add("claude", "claude-opus-5-6", cost(156.46), (claude, whole.1), 24_000_000);
+        add("claude", "claude-sonnet-5-6", cost(75.38), (claude, whole.1), 11_600_000);
+        add("codex", "gpt-6.3-astra", None, (codex, whole.2), 13_300_000);
+    }
+    let records = ["claude", "codex"].map(|it| Records {
+        account: it.into(),
+        folders: Vec::new(),
+        allowed: Some(true),
+    });
+    app.hear(News::Spent(None, Ok(Spent::default())));
+    app.hear(News::Elsewhere(None, Ok(Elsewhere { records: records.to_vec(), uses })));
+    app.show_usage(topic);
+    app.page = Some(Page::Usage);
+}
+
+fn limits(app: &mut App) {
+    used(app, Topic::Limits);
+    let window = |window: &str, minutes: Time, left: f64, resets: Time| Limit {
+        window: window.into(),
+        lasts: Some(minutes * MINUTE),
+        used: Some(1.0 - left),
+        resets: Some(NOW + resets),
+        warned: false,
+        reached: false,
+    };
+    let said = [
+        ("codex", (0.76, 3 * HOUR - 1), (0.53, 3 * DAY + 18 * HOUR - 1)),
+        ("claude", (0.62, 2 * HOUR + 24 * MINUTE), (0.39, 3 * DAY + 5 * HOUR - 1)),
+    ];
+    for (id, session, week) in said {
+        let Some(account) = app.accounts.iter_mut().find(|it| it.id == id) else { continue };
+        account.limits =
+            vec![window("five_hour", 300, session.0, session.1), window("seven_day", 10_080, week.0, week.1)];
+        account.limits_at = Some(NOW - 2 * MINUTE);
+    }
+}

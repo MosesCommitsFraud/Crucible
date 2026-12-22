@@ -112,7 +112,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 - [ ] Pull Requests mit Übersicht, Verlauf, Code, Checks samt Logs und „Beheben“
 - [ ] Issues mit Anlegen und „Daran arbeiten“, beide Listen auch als Reiter rechts
-- [ ] Nutzung mit Kosten, Tokens und Limits
+- [x] Nutzung mit Kosten, Tokens und Limits (offen: eigene Preise für Modelle)
 
 ### 7. Einstellungen und Bedienung
 

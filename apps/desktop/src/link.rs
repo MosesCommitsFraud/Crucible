@@ -127,9 +127,9 @@ pub enum News {
     Left(ThreadId, Result<Option<Outgoing>, Failure>),
     Storage(Result<Measured, Failure>),
     /// What the turns used.
-    Spent(Result<Spent, Failure>),
+    Spent(Option<Arc<str>>, Result<Spent, Failure>),
     /// The same for what ran without Crucible.
-    Elsewhere(Result<Elsewhere, Failure>),
+    Elsewhere(Option<Arc<str>>, Result<Elsewhere, Failure>),
     /// The daemon about itself, and the programs for source control.
     Machine(Result<(Status, Vec<Installed>), Failure>),
     /// What was measured last, without asking for it now.
@@ -469,6 +469,8 @@ fn from_other(address: Arc<str>, report: Report) -> Report {
             News::Accounts(accounts) => News::OtherAccounts(address.clone(), accounts),
             News::Load(load) => News::OtherLoad(address.clone(), load),
             News::Vms(None, vms, acted) => News::Vms(Some(address.clone()), vms, acted),
+            News::Spent(None, spent) => News::Spent(Some(address.clone()), spent),
+            News::Elsewhere(None, spent) => News::Elsewhere(Some(address.clone()), spent),
             News::Browsed(None, tabs) => News::Browsed(Some(address.clone()), tabs),
             news => news,
         });
@@ -595,6 +597,13 @@ impl Link {
         // It may have been removed since.
         if let Some(wishes) = self.others().get(address) {
             let _ = wishes.send(wish);
+        }
+    }
+
+    fn wish_at(&self, home: Option<&str>, wish: Wish) {
+        match home {
+            Some(address) => self.wish_of(address, wish),
+            None => self.wish(wish),
         }
     }
 
@@ -980,13 +989,14 @@ impl Link {
         self.wish(Wish::Machine);
     }
 
-    pub fn spent(&self, since: Time) {
-        self.wish(Wish::Spent(since));
+    /// `home` is the address of another computer.
+    pub fn spent(&self, home: Option<&str>, since: Time) {
+        self.wish_at(home, Wish::Spent(since));
     }
 
     /// Before that allows or forbids to read the records of an account, if it is named.
-    pub fn elsewhere(&self, since: Time, allow: Option<(String, bool)>) {
-        self.wish(Wish::Elsewhere(since, allow));
+    pub fn elsewhere(&self, home: Option<&str>, since: Time, allow: Option<(String, bool)>) {
+        self.wish_at(home, Wish::Elsewhere(since, allow));
     }
 
     pub fn clean_storage(&self, path: String) {
@@ -1689,7 +1699,7 @@ async fn serve(
                 Some(Wish::Spent(since)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        report(News::Spent(match client.call(Call::Spent { since }).await {
+                        report(News::Spent(None, match client.call(Call::Spent { since }).await {
                             Ok(Reply::Spent(spent)) => Ok(spent),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
@@ -1703,7 +1713,7 @@ async fn serve(
                         None => Call::SpentElsewhere { since },
                     };
                     tokio::spawn(async move {
-                        report(News::Elsewhere(match client.call(call).await {
+                        report(News::Elsewhere(None, match client.call(call).await {
                             Ok(Reply::SpentElsewhere(spent)) => Ok(spent),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),

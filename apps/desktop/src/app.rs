@@ -616,6 +616,7 @@ impl App {
         self.review.set_split(kept.split);
         self.settings = kept.settings;
         self.settle_changes();
+        self.spending.shown = kept.usage;
         self.shortcuts = kept.shortcuts;
         self.shell = kept.shell;
         self.hidden = kept.hidden;
@@ -651,6 +652,7 @@ impl App {
             workspace: (self.workspace != size::WORKSPACE).then_some(self.workspace),
             split: self.review.is_split(),
             settings: self.settings,
+            usage: self.spending.shown.clone(),
             shortcuts: self.shortcuts.clone(),
             shell: self.shell.clone(),
             machines: self.others.all.iter().map(|it| it.address.to_string()).collect(),
@@ -776,8 +778,8 @@ impl App {
             News::RemovedWorktree(tree, result) => self.removed_worktree(tree, result),
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
             News::Storage(result) => self.storage_measured(result),
-            News::Spent(result) => self.spent_known(result),
-            News::Elsewhere(result) => self.elsewhere_known(result),
+            News::Spent(home, result) => self.spent_known(home, result),
+            News::Elsewhere(home, result) => self.elsewhere_known(home, result),
             News::Machine(result) => self.machine_known(result),
             News::Local(result) => (self.machine.local, self.machine.acting) = (Some(result), None),
             News::LocalFailed(failure) => {

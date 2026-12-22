@@ -197,8 +197,8 @@ async fn read(
                 continue;
             }
             Call::Spent { since } => {
-                let database = profile.database();
-                later(message.id, &outgoing, async move { said::spent(database, since).await });
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.spent(since).await });
                 continue;
             }
             Call::SpentElsewhere { since } => {

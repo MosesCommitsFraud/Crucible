@@ -13,6 +13,7 @@ use super::search::{Place, SEARCH, found};
 use super::{Page, Settings};
 use crate::app::App;
 use crate::confirm::Confirm;
+use crate::usage;
 
 const LARGEST: (f32, f32) = (1280.0, 960.0);
 /// From this width of the window on there is more room around it.
@@ -41,7 +42,8 @@ pub fn window(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Ve
     };
     // What opens from a row lies above the window it is in.
     let mut above_all = Vec::new();
-    let rows = (wide - 2.0 - navigation - 2.0 * BESIDE).min(ROWS);
+    let widest = if alone { usage::WIDE } else { ROWS };
+    let rows = (wide - 2.0 - navigation - 2.0 * BESIDE).min(widest);
     let content = col().key("content").w(rows).children(page.rows(app, look, rows, &mut above_all));
     let scrolled = col()
         .key("page")
@@ -55,7 +57,7 @@ pub fn window(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Ve
         .grow(1.0)
         .min_w(0.0)
         .h_full()
-        .child(header(app, page, look))
+        .child(header(app, page, look, wide, &mut above_all))
         // Every page begins at its top.
         .child(col().key(format!("{page:?}")).w_full().grow(1.0).min_h(0.0).child(scrolled));
     let shade = Color::BLACK.alpha(0.4);
@@ -114,14 +116,17 @@ impl App {
 }
 
 /// Says where one is.
-fn header(app: &App, page: Page, look: &Look) -> El {
+fn header(app: &App, page: Page, look: &Look, wide: f32, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let word = |key: &str, it: &str, ink| text(it.to_owned()).key(key).font(font::UI_MEDIUM).color(ink);
-    let name = word("name", page.name(texts), t.foreground).truncate();
-    let way = (page != Page::Usage).then(|| {
+    let way = || {
         let slash = text("/").key("slash").font(font::UI).color(t.muted_foreground).a11y_hidden();
-        [word("settings", texts.settings, t.muted_foreground), slash]
-    });
+        let name = word("name", page.name(texts), t.foreground).truncate().shrink();
+        vec![word("settings", texts.settings, t.muted_foreground), slash, name, spacer()]
+    };
+    // The one of the usage holds its choices too.
+    let (said, gap) =
+        if page == Page::Usage { (vec![usage::header(app, look, wide, layer)], 4.0) } else { (way(), 12.0) };
     let list = (app.list.grouping, app.list.order) != Default::default();
     let changed = list || app.settings != Settings::default();
     let restore = (page == Page::General).then(|| {
@@ -143,12 +148,10 @@ fn header(app: &App, page: Page, look: &Look) -> El {
         .h(size::HEADER)
         .pl(20.0)
         .pr(8.0)
-        .gap(12.0)
+        .gap(gap)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
-        .children(way.into_iter().flatten())
-        .child(name.shrink())
-        .child(spacer())
+        .children(said)
         .children(restore)
         .child(close)
 }

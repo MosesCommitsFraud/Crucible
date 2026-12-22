@@ -5,6 +5,7 @@ mod control;
 mod file;
 mod link;
 mod mark;
+mod segments;
 mod step;
 mod texts;
 mod time;
@@ -19,6 +20,7 @@ pub use control::{Button, Kind, Size, ToggleKind, Tone, badge, field, field_afte
 pub use file::{change_bars, counts, file_name, file_sign, said_counts, split_path};
 pub use link::{Link, Place, is_web, link_at};
 pub use mark::{alert, alert_button, empty, keycaps, separator, skeleton, spinner};
+pub use segments::Segments;
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};
 pub use time::{clock, duration, on_the_clock};

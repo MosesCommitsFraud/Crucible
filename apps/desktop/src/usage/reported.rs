@@ -2,6 +2,7 @@
 
 use crucible_proto::{Limit, Time};
 
+use super::Computer;
 use crate::app::App;
 
 /// How often accounts that tell their limits only when asked are asked again.
@@ -9,8 +10,11 @@ pub const AGAIN: Time = 10 * 60_000;
 
 /// What an account said last about its limits.
 pub struct Reported<'a> {
+    /// The address of its computer if it is not this one.
+    pub home: Option<&'a str>,
     pub account: &'a str,
     pub name: &'a str,
+    pub provider: &'a str,
     pub limits: Vec<Limit>,
 }
 
@@ -33,14 +37,23 @@ impl App {
     /// What each account said last about its limits, in a turn or when its program was looked at. A turn may not name
     /// every window. The account closest to a limit comes first.
     pub fn reported(&self) -> Vec<Reported<'_>> {
+        let now = (self.clock)();
+        let mut reported: Vec<_> = self.shown_places().flat_map(|it| self.reported_by(&it)).collect();
+        let closeness = |it: &Reported| tightest(&it.limits, now).map_or(-1.0, used);
+        reported.sort_by(|a, b| closeness(b).total_cmp(&closeness(a)));
+        reported
+    }
+
+    fn reported_by<'a>(&'a self, place: &Computer<'a>) -> Vec<Reported<'a>> {
+        let Computer { address: home, accounts, counted, .. } = *place;
         let mut last: Vec<(&str, Time, &[Limit])> = Vec::new();
-        let turns = self.spending.known.iter().flat_map(|it| &it.1).filter(|it| !it.limits.is_empty());
+        let turns = counted.and_then(|it| it.known.as_ref()).into_iter().flat_map(|it| &it.1);
+        let turns = turns.filter(|it| !it.limits.is_empty());
         let from_turns = turns.filter_map(|turn| {
             let account = self.state.threads.get(&turn.thread)?.account.as_str();
             Some((account, turn.at, turn.limits.as_slice()))
         });
-        let from_accounts = self
-            .accounts
+        let from_accounts = accounts
             .iter()
             .filter(|it| !it.limits.is_empty())
             .filter_map(|it| Some((it.id.as_str(), it.limits_at?, it.limits.as_slice())));
@@ -51,27 +64,23 @@ impl App {
                 None => last.push((account, at, limits)),
             }
         }
-        let now = (self.clock)();
-        let mut reported: Vec<Reported> = last
-            .into_iter()
-            .map(|(account, _, limits)| {
-                let found = self.accounts.iter().find(|it| it.id == account);
-                let asked = found.into_iter().flat_map(|it| &it.limits);
-                let more = asked.filter(|it| limits.iter().all(|known| known.window != it.window));
-                let limits = limits.iter().chain(more).cloned().collect();
-                Reported { account, name: found.map_or(account, |it| it.name.as_str()), limits }
-            })
-            .collect();
-        let closeness = |it: &Reported| tightest(&it.limits, now).map_or(-1.0, used);
-        reported.sort_by(|a, b| closeness(b).total_cmp(&closeness(a)));
-        reported
+        let of = |(account, _, limits): (&'a str, Time, &'a [Limit])| {
+            let found = accounts.iter().find(|it| it.id == account);
+            let name = found.map_or(account, |it| it.name.as_str());
+            let asked = found.into_iter().flat_map(|it| &it.limits);
+            let more = asked.filter(|it| limits.iter().all(|known: &Limit| known.window != it.window));
+            let limits = limits.iter().chain(more).cloned().collect();
+            Reported { home, account, name, provider: found.map_or("", |it| it.provider.as_str()), limits }
+        };
+        last.into_iter().map(of).collect()
     }
 }
 
 impl App {
     /// The window of an account that is closest to its limit, as last said, if any has not started over since.
     pub fn tightest(&self, account: &str) -> Option<Limit> {
-        let reported = self.reported();
+        let here = self.places().next()?;
+        let reported = self.reported_by(&here);
         let found = reported.iter().find(|it| it.account == account)?;
         tightest(&found.limits, (self.clock)()).cloned()
     }

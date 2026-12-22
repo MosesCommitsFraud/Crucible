@@ -28,7 +28,7 @@ pub fn duration(texts: &Texts, took: u64) -> String {
     parts.collect::<Vec<_>>().join(" ")
 }
 
-/// When something was, on the clock of the user: the time for today, else with the day before it.
+/// When something was or will be, on the clock of the user: the time for today, else with the day before it.
 pub fn clock(texts: &Texts, at: u64, now: u64) -> String {
     clock_in(texts, at, now, LocalTime::at)
 }
@@ -42,7 +42,8 @@ fn clock_in(texts: &Texts, at: u64, now: u64, zone: fn(i64) -> LocalTime) -> Str
     let (then, today) = (read(at), read(now));
     let time = on_the_clock(texts, then.hour, then.minute);
     match day(now, today) - day(at, then) {
-        ..=0 => time,
+        0 => time,
+        -1 => texts.tomorrow_at.replace("{}", &time),
         1 => texts.yesterday_at.replace("{}", &time),
         _ => {
             let form = if then.year == today.year { texts.short_date } else { texts.whole_date };
@@ -93,5 +94,8 @@ mod tests {
         assert_eq!(of(11), ["yesterday at 10:04 PM", "gestern um 22:04"]);
         assert_eq!(of(45), ["2/27 12:04 PM", "27.2. 12:04"]);
         assert_eq!(of(60 * 24), ["12/31/2025 9:04 AM", "31.12.2025 09:04"]);
+        let ahead =
+            |hours: u64| clock_in(&ENGLISH, now + hours * HOUR, now, |it| LocalTime::at_offset(it, 0));
+        assert_eq!([ahead(3), ahead(20), ahead(50)], ["12:00 PM", "tomorrow at 5:00 AM", "3/3 11:00 AM"]);
     }
 }

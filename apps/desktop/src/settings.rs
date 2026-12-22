@@ -106,8 +106,6 @@ pub struct Settings {
     pub folds_files: bool,
     /// Changes are blue and orange instead of green and red.
     pub blue_orange: bool,
-    /// The limits of the subscriptions say what is left of them rather than what is used.
-    pub limits_left: bool,
     /// A new thread whose agent has used up its limit starts with another one that can work.
     pub switch_on_limit: bool,
     /// Threads that work are folded away where the sidebar is one list.
@@ -180,7 +178,6 @@ impl Default for Settings {
             hides_space: true,
             folds_files: true,
             blue_orange: false,
-            limits_left: false,
             folds_working: true,
             switch_on_limit: false,
             editor: None,

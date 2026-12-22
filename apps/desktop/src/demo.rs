@@ -34,10 +34,11 @@ use crate::settings::{Language, Page};
 use crate::sorting::Row;
 use crate::tabs::Tab;
 use crate::themes;
-use crate::usage::{Cause, Measure, Period};
+use crate::usage::{Cause, Topic};
 use crate::worktree::{Tree, Unsaved};
 
 mod harbor;
+mod usage;
 
 pub type Scene = (&'static str, fn(&mut App));
 
@@ -107,11 +108,18 @@ pub fn language() -> Option<Language> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const ALL: [Scene; OWN.len() + harbor::SCENES.len()] = {
-        let mut all = [OWN[0]; OWN.len() + harbor::SCENES.len()];
+    const HARBOR: usize = OWN.len() + harbor::SCENES.len();
+    const ALL: [Scene; HARBOR + usage::SCENES.len()] = {
+        let mut all = [OWN[0]; HARBOR + usage::SCENES.len()];
         let mut at = 0;
         while at < all.len() {
-            all[at] = if at < OWN.len() { OWN[at] } else { harbor::SCENES[at - OWN.len()] };
+            all[at] = if at < OWN.len() {
+                OWN[at]
+            } else if at < HARBOR {
+                harbor::SCENES[at - OWN.len()]
+            } else {
+                usage::SCENES[at - HARBOR]
+            };
             at += 1;
         }
         all
@@ -1245,20 +1253,13 @@ const OWN: &[Scene] = &[
     ("usage", |app| {
         overview(app);
         spent(app);
-        app.page = Some(Page::Usage);
+        show_usage(app, Topic::Cost);
     }),
     ("limits", |app| {
         overview(app);
         spent(app);
         codex_limits(app);
-        app.page = Some(Page::Usage);
-    }),
-    ("limits-left", |app| {
-        overview(app);
-        spent(app);
-        codex_limits(app);
-        app.settings.limits_left = true;
-        app.page = Some(Page::Usage);
+        show_usage(app, Topic::Limits);
     }),
     ("used-up", |app| {
         conversation(app, TurnState::Finished);
@@ -1277,39 +1278,37 @@ const OWN: &[Scene] = &[
         overview(app);
         spent(app);
         elsewhere(app, None);
-        app.page = Some(Page::Usage);
+        show_usage(app, Topic::Cost);
     }),
     ("usage-elsewhere", |app| {
         overview(app);
         spent(app);
         elsewhere(app, Some(true));
-        app.page = Some(Page::Usage);
+        show_usage(app, Topic::Cost);
         app.spending.cause = Cause::Project;
     }),
     ("usage-effort", |app| {
         overview(app);
         spent(app);
         app.spending.cause = Cause::Effort;
-        app.page = Some(Page::Usage);
+        show_usage(app, Topic::Cost);
     }),
     ("windows-usage", |app| {
         overview(app);
         spent(app);
-        app.page = Some(Page::Usage);
+        show_usage(app, Topic::Cost);
         app.buttons = Some(BUTTONS);
     }),
     ("usage-threads", |app| {
         overview(app);
         spent(app);
-        app.page = Some(Page::Usage);
-        app.spending.period = Period::Month;
-        app.spending.measure = Some(Measure::Tokens);
         app.spending.cause = Cause::Thread;
+        show_usage(app, Topic::Tokens);
     }),
     ("usage-empty", |app| {
         overview(app);
-        app.hear(News::Spent(Ok(Spent::default())));
-        app.page = Some(Page::Usage);
+        app.hear(News::Spent(None, Ok(Spent::default())));
+        show_usage(app, Topic::Cost);
     }),
     ("storage-warning", |app| {
         overview(app);
@@ -1651,6 +1650,11 @@ fn joining(app: &mut App, step: Step) {
     app.others.joining = Some(Joining { said: TextEdit::new("anna@server"), step });
 }
 
+fn show_usage(app: &mut App, topic: Topic) {
+    app.show_usage(topic);
+    app.page = Some(Page::Usage);
+}
+
 /// Three months of work, more of it lately. One agent does not say what it costs.
 fn spent(app: &mut App) {
     let threads: Vec<_> = app.state.threads.values_mut().collect();
@@ -1699,6 +1703,7 @@ fn spent(app: &mut App) {
                             .or_else(|| thread.effort.clone()),
                     }),
                     limits: Vec::new(),
+                    kinds: None,
                 });
             }
         }
@@ -1722,7 +1727,7 @@ fn spent(app: &mut App) {
             window("seven_day_opus", 0.12, NOW + 3 * 24 * 60 * MINUTE),
         ];
     }
-    app.hear(News::Spent(Ok(Spent { turns })));
+    app.hear(News::Spent(None, Ok(Spent { turns })));
 }
 
 /// What Codex said about its subscription when it was looked at, twenty minutes ago.
@@ -1745,7 +1750,7 @@ fn codex_limits(app: &mut App) {
 
 /// Claude Code has used up its five hours: its last turn said so.
 fn used_up(app: &mut App) {
-    let turns = &mut app.spending.known.as_mut().expect("spent first").1;
+    let turns = &mut app.spending.here.known.as_mut().expect("spent first").1;
     let claude = turns.iter_mut().rev().find(|it| !it.limits.is_empty()).expect("a turn said its limits");
     let five = claude.limits.iter_mut().find(|it| it.window == "five_hour").expect("it has five hours");
     five.used = Some(1.0);
@@ -1774,6 +1779,8 @@ fn elsewhere(app: &mut App, allowed: Option<bool>) {
         cache_read: size * 90_000,
         cache_write: size * 5_000,
         cost: Some(size as f64 * 0.7),
+        sessions: vec![hours],
+        kinds: None,
     };
     let uses = vec![
         one(100, "claude", "claude-opus-5-5", &root, 30),
@@ -1782,7 +1789,7 @@ fn elsewhere(app: &mut App, allowed: Option<bool>) {
         one(4, "claude", "claude-opus-5-5", &root, 12),
     ];
     let uses = if allowed == Some(true) { uses } else { Vec::new() };
-    app.hear(News::Elsewhere(Ok(Elsewhere { records: records.to_vec(), uses })));
+    app.hear(News::Elsewhere(None, Ok(Elsewhere { records: records.to_vec(), uses })));
 }
 
 fn build_folders(app: &mut App) {

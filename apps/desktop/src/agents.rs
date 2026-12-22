@@ -421,9 +421,10 @@ fn detail(app: &App, account: &Account, look: &Look, room: f32) -> Vec<El> {
         );
     }
 
+    let state = [program, usable].into_iter().chain(crate::usage::access(app, account, look));
     let mut all = vec![
         title,
-        group(look, "state", Some(texts.status), vec![program, usable]),
+        group(look, "state", Some(texts.status), state.collect()),
         group(look, "login", Some(texts.account), login),
     ];
     if !account.models.is_empty() {

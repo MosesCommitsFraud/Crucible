@@ -1,7 +1,9 @@
 //! Finds what was said in all threads, and what they used.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
+use crucible_agent::history::{History, Tokens};
 use crucible_proto::{Failure, Reply, Said, SaidLine, Spent, SpentTurn, ThreadId, Time};
 use crucible_store::Hit;
 
@@ -25,11 +27,33 @@ pub async fn search(database: PathBuf, words: &str, among: Option<Vec<ThreadId>>
 }
 
 /// What every turn since then used. The window adds it up, because it knows the threads and their projects.
-pub async fn spent(database: PathBuf, since: Time) -> Result<Reply, Failure> {
+///
+/// `histories` know the prices, by the account they belong to. A turn whose agent named none costs what the API
+/// would charge.
+pub async fn spent(
+    database: PathBuf,
+    histories: HashMap<String, History>,
+    since: Time,
+) -> Result<Reply, Failure> {
     blocking(move || {
         let turns = crucible_store::spent(&database, since).map_err(|error| internal(&error.into()))?;
+        let agents = crucible_store::agents(&database).map_err(|error| internal(&error.into()))?;
         let turns = turns.into_iter().filter_map(|turn| {
             let usage = turn.usage?;
+            let agent = agents.get(&turn.thread);
+            let model = match &turn.using {
+                Some(using) => using.model.as_deref(),
+                None => agent.and_then(|it| it.1.as_deref()),
+            };
+            let tokens = Tokens {
+                input: usage.input,
+                output: usage.output,
+                cache_read: usage.cache_read,
+                cache_write: usage.cache_write,
+                cache_long: 0,
+            };
+            let history = agent.and_then(|it| histories.get(&it.0));
+            let kinds = history.zip(model).and_then(|(it, model)| it.kinds(model, &tokens, usage.cost));
             Some(SpentTurn {
                 thread: turn.thread,
                 at: turn.started,
@@ -37,7 +61,8 @@ pub async fn spent(database: PathBuf, since: Time) -> Result<Reply, Failure> {
                 output: usage.output,
                 cache_read: usage.cache_read,
                 cache_write: usage.cache_write,
-                cost: usage.cost,
+                cost: usage.cost.or(kinds.map(|it| it.input + it.output + it.cache_read + it.cache_write)),
+                kinds,
                 using: turn.using,
                 limits: usage.limits,
             })

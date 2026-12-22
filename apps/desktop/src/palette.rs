@@ -15,6 +15,7 @@ use crate::project::Listed;
 use crate::settings::Page;
 use crate::shortcuts::Shortcut;
 use crate::sidebar::pick_project;
+use crate::usage::{Cause, Topic};
 
 const WIDTH: f32 = 560.0;
 const HEIGHT: f32 = 400.0;
@@ -134,6 +135,8 @@ enum Action {
     Sync,
     Inbox,
     Usage,
+    /// Told apart by something the page has no choice for.
+    UsageBy(Cause),
     Environments,
     Back,
     Forward,
@@ -260,6 +263,13 @@ impl App {
             (Entry::Action(Action::Sync), _) => self.sync_project(),
             (Entry::Action(Action::Inbox), _) => self.toggle_inbox(),
             (Entry::Action(Action::Usage), _) => self.show_page(Page::Usage),
+            (Entry::Action(Action::UsageBy(cause)), _) => {
+                self.spending.cause = cause;
+                if self.spending.shown.topic == Topic::Limits {
+                    self.show_usage(Topic::Cost);
+                }
+                self.show_page(Page::Usage);
+            }
             (Entry::Action(Action::Environments), _) => self.show_page(Page::Environments),
             (Entry::Action(Action::Back), _) => self.go_to_last(),
             (Entry::Action(Action::Forward), _) => self.go_to_next(),
@@ -399,6 +409,9 @@ fn actions(app: &App) -> Vec<Action> {
         Action::Settled,
         Action::Inbox,
         Action::Usage,
+        Action::UsageBy(Cause::Effort),
+        Action::UsageBy(Cause::Project),
+        Action::UsageBy(Cause::Thread),
         Action::Environments,
         Action::Group,
         Action::AddProject,
@@ -431,6 +444,9 @@ fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'stati
         Action::Sync => (&icons::REFRESH, texts.sync),
         Action::Inbox => (&icons::INBOX, texts.inbox),
         Action::Usage => (&icons::CHART_BAR, texts.usage),
+        Action::UsageBy(Cause::Effort) => (&icons::CHART_BAR, texts.usage_by_effort),
+        Action::UsageBy(Cause::Project) => (&icons::CHART_BAR, texts.usage_by_project),
+        Action::UsageBy(_) => (&icons::CHART_BAR, texts.usage_by_thread),
         Action::Environments => (&icons::SERVER, texts.environments),
         Action::Back => (&icons::ARROW_LEFT, texts.go_back),
         Action::Forward => (&icons::ARROW_RIGHT, texts.go_forward),

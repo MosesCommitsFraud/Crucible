@@ -9,7 +9,7 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crucible_proto::Time;
+use crucible_proto::{KindCosts, Time};
 
 /// Where a provider's program keeps its conversations, and how they are read.
 #[derive(Clone)]
@@ -19,6 +19,39 @@ pub struct History {
     pub reader: fn() -> Box<dyn Reader>,
     /// What the API would charge for an answer, in US dollars, if its model has a known price.
     pub price: fn(&Answer) -> Option<f64>,
+}
+
+impl History {
+    /// What tokens of a model cost by their kind, for `cost` in all or, where nobody named that, at its prices.
+    pub fn kinds(&self, model: &str, tokens: &Tokens, cost: Option<f64>) -> Option<KindCosts> {
+        // Few enough that no price for a long prompt applies.
+        const FEW: u64 = 1000;
+        let each = |tokens: Tokens| {
+            let (session, model) = ("".into(), model.into());
+            let (key, at, effort, folder, fast, cost, asked) = (0, 0, None, None, false, None, 0);
+            let answer = Answer { key, session, at, model, effort, folder, tokens, fast, cost, asked };
+            (self.price)(&answer).map(|it| it / FEW as f64)
+        };
+        let none = Tokens::default();
+        let input = each(Tokens { input: FEW, ..none })?;
+        let known = KindCosts {
+            input: tokens.input as f64 * input,
+            output: tokens.output as f64 * each(Tokens { output: FEW, ..none })?,
+            cache_read: tokens.cache_read as f64 * each(Tokens { cache_read: FEW, ..none })?,
+            cache_write: tokens.cache_write as f64 * each(Tokens { cache_write: FEW, ..none })?,
+            saved: 0.0,
+        };
+        let saved = tokens.cache_read as f64 * input - known.cache_read;
+        let sum = known.input + known.output + known.cache_read + known.cache_write;
+        let scale = cost.filter(|_| sum > 0.0).map_or(1.0, |it| it / sum);
+        Some(KindCosts {
+            input: known.input * scale,
+            output: known.output * scale,
+            cache_read: known.cache_read * scale,
+            cache_write: known.cache_write * scale,
+            saved: saved * scale,
+        })
+    }
 }
 
 /// Reads one conversation from its beginning, and later what was added to it.

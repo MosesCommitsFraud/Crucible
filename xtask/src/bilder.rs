@@ -34,6 +34,9 @@ const BESIDE: &[(&str, &str)] = &[
     ("harbor-settings", "einstellungen-appearance"),
     ("harbor-settled", "erledigt"),
     ("harbor-snooze", "zeile-schlummern"),
+    ("harbor-usage-cost", "nutzung-cost"),
+    ("harbor-usage-limits", "nutzung-limits"),
+    ("harbor-usage-tokens", "nutzung-tokens"),
     ("harbor-work", "gespraech-arbeit"),
     ("harbor-working", "laeuft"),
 ];

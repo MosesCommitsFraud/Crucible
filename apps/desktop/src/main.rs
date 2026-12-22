@@ -34,7 +34,6 @@ mod history;
 mod inbox;
 mod info;
 mod issues;
-mod limits;
 mod link;
 mod machine;
 mod making;

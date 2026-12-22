@@ -352,6 +352,19 @@ pub fn spent(path: &Path, since: Time) -> Result<Vec<Turn>> {
     Ok(turns)
 }
 
+/// The account and the model of every thread.
+pub fn agents(path: &Path) -> Result<HashMap<ThreadId, (String, Option<String>)>> {
+    let db = reading(path)?;
+    let mut query = db.prepare("SELECT id, data ->> 'account', data ->> 'model' FROM threads")?;
+    let mut agents = HashMap::new();
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        let account: Option<String> = row.get(1)?;
+        agents.insert(parsed(&row.get::<_, String>(0)?)?, (account.unwrap_or_default(), row.get(2)?));
+    }
+    Ok(agents)
+}
+
 /// The providers' ids of all conversations that threads had, also those that were taken back.
 pub fn natives(path: &Path) -> Result<HashSet<String>> {
     let db = reading(path)?;

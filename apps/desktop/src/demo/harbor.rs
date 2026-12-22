@@ -640,7 +640,7 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
     held
 }
 
-fn seed(app: &mut App) {
+pub fn seed(app: &mut App) {
     fill(app);
 }
 

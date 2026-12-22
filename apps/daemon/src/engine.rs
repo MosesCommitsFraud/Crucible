@@ -31,6 +31,7 @@ use crate::elsewhere;
 use crate::expiry::{PREFIX, Tidying};
 use crate::known;
 use crate::logins::Logins;
+use crate::said;
 use crate::setup;
 use crate::storage::{Owners, own, refused, remember};
 use crate::terminals::{Starts, Terminals};
@@ -508,6 +509,13 @@ impl Engine {
         let projects = tokio::task::spawn_blocking(look).await;
         let projects = projects.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
         Ok(Reply::KnownProjects { projects })
+    }
+
+    /// What the turns in Crucible used since then.
+    pub async fn spent(&self, since: Time) -> Answered {
+        let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let histories = providers.into_iter().filter_map(|(id, it)| Some((id, it.history()?))).collect();
+        said::spent(self.profile.database(), histories, since).await
     }
 
     /// What the agents used without Crucible. Accounts that only Crucible uses have nothing to say about that.

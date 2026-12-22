@@ -140,7 +140,7 @@ impl Page {
             Self::Storage => storage::page(app, look, room, layer),
             Self::Environments => machine::environments(app, look, layer),
             Self::About => about::page(app, look),
-            Self::Usage => usage::page(app, look, room),
+            Self::Usage => usage::page(app, look, room, layer),
         }
     }
 }

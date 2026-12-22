@@ -14,7 +14,10 @@ use crucible_client::Update;
 const HOUR: Time = 60 * MINUTE;
 const DAY: Time = 24 * HOUR;
 
-pub const SCENES: [Scene; 34] = [
+/// What the thread that syncs edits has changed.
+const PATCH: &str = include_str!("harbor.patch");
+
+pub const SCENES: [Scene; 36] = [
     ("harbor", |app| show(app, "Sync offline edits on reconnect")),
     ("harbor-work", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -47,9 +50,11 @@ pub const SCENES: [Scene; 34] = [
         show(app, "Sync offline edits on reconnect");
         app.toggle_palette(&mut Tx::default());
     }),
-    ("harbor-diff", |app| {
-        show(app, "Sync offline edits on reconnect");
-        app.toggle_changes();
+    ("harbor-diff", |app| diff(app, false)),
+    ("harbor-diff-open", |app| diff(app, true)),
+    ("harbor-diff-split", |app| {
+        diff(app, true);
+        app.review.set_split(true);
     }),
     ("harbor-terminal", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -746,6 +751,15 @@ pub fn seed(app: &mut App) {
     fill(app);
     app.account = Some("codex".into());
     app.configure(Setup { effort: Some("medium".into()), mode: Mode::Full, ..app.setup() });
+}
+
+/// The changes beside the thread that made them.
+fn diff(app: &mut App, open: bool) {
+    show(app, "Sync offline edits on reconnect");
+    app.toggle_changes();
+    app.review.fold_new(!open);
+    app.review.show(Some(Changes { patch: PATCH.into(), ..Changes::default() }));
+    app.workspace = if open { 1024.0 } else { app.workspace };
 }
 
 fn show(app: &mut App, title: &str) {

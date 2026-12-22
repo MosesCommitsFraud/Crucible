@@ -41,6 +41,7 @@ const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     read: |app| &app.review,
     write: |app| &mut app.review,
     choose: App::choose_changes,
+    refresh: App::look_at_changes,
     ignore_space: App::ignore_space,
     shared: App::shares_changes,
     can_discard: App::can_discard,

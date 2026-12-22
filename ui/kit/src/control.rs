@@ -446,6 +446,30 @@ pub fn toggle<M>(
     face.on_press(on_press)
 }
 
+/// A small one with only a picture, which says what a press does while the pointer rests on it.
+pub fn sign_toggle<M>(
+    look: &Look,
+    glyph: &'static Icon,
+    said: &str,
+    on: bool,
+    on_press: impl IntoPressHandler<M>,
+) -> El {
+    let t = &look.theme.t;
+    let face = row()
+        .size(28.0, 28.0)
+        .center()
+        .radius(size::CONTROL_RADIUS)
+        .role("button")
+        .label(said.to_owned())
+        .help(said.to_owned())
+        .a11y_selected(on)
+        .cursor(Cursor::Pointer)
+        .keeps_focus()
+        .child(icon(glyph, 14.0).key("sign").color(t.foreground.alpha(0.80)).a11y_hidden());
+    let face = if on { face.fill(t.accent) } else { face.hover_fill(t.accent) };
+    face.on_press(on_press)
+}
+
 /// What a badge or an alert says about what it stands at.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tone {

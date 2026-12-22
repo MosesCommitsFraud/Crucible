@@ -1,13 +1,14 @@
 //! Notes on changed lines. They are collected and go to the agent together.
 
-use crucible_kit::{Look, Texts, button, icon_button};
-use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, TextEdit, Tx, col, row, spacer, text};
+use crucible_kit::{Button, Kind, Look, Size, Texts, button, well};
+use crucible_theme::{font, icons};
+use rune::{Cursor, El, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
 use rune_kit::TextArea;
-use rune_kit::diff::{Annotation, DiffState, LineRange, LineRef, Side};
+use rune_kit::diff::{Annotation, DiffRowMeta, DiffState, LineRange, LineRef, Side};
 use serde::{Deserialize, Serialize};
 
 use crate::Review;
+use crate::rows::Paper;
 use crate::view::Access;
 
 const FIELD: &str = "comment-field";
@@ -183,23 +184,39 @@ impl Review {
     }
 }
 
-/// The comment, or the field for the one that is being written.
-pub(crate) fn note<S: 'static>(review: &Review, id: &str, look: &Look, access: Access<S>) -> El {
-    let theme = &look.theme;
-    let frame = |inside: El| {
-        // As wide as it reads well, however long the lines of code are.
-        row().w_full().px(12.0).py(8.0).fill(theme.card).child(
-            inside
-                .w_full()
-                .max_w(560.0)
-                .shrink()
-                .radius(size::CONTROL_RADIUS)
-                .border(1.0, theme.line)
-                .fill(theme.card),
-        )
+/// What was said about the lines of a row, and the field for what is being written there.
+pub(crate) fn notes<S: 'static>(
+    review: &Review,
+    row_: DiffRowMeta,
+    look: &Look,
+    paper: &Paper,
+    access: Access<S>,
+) -> Option<El> {
+    let of = |side: Side, number: Option<u32>| {
+        let at = LineRef::new(side, number?);
+        let own = review.diff.annotations().iter().filter(|it| it.file == row_.file && it.at == at);
+        let notes = own.map(|it| note(review, &it.id, look, access)).collect::<Vec<_>>();
+        (!notes.is_empty()).then(|| col().key(if side == Side::Old { "old" } else { "new" }).children(notes))
     };
+    let (old, new) = (of(Side::Old, row_.old_line), of(Side::New, row_.new_line));
+    if old.is_none() && new.is_none() {
+        return None;
+    }
+    let below = row().key("notes").w_full().items_start();
+    let below = if review.is_split() && review.diff.single_column(row_.file).is_none() {
+        let half = |it: Option<El>| it.unwrap_or_else(col).w(0.0).grow(1.0);
+        below.gap(2.0).child(half(old)).child(half(new))
+    } else {
+        below.child(col().key("all").w(0.0).grow(1.0).children(old).children(new))
+    };
+    Some(if paper.wide > 0.0 { below.w(paper.wide).sticky_left(0.0) } else { below })
+}
+
+/// The comment, or the field for the one that is being written.
+fn note<S: 'static>(review: &Review, id: &str, look: &Look, access: Access<S>) -> El {
+    let (theme, t) = (&look.theme, &look.theme.t);
     if id == WRITING {
-        return review.writing.as_ref().map_or_else(row, |it| frame(field(&it.field, look, access)));
+        return review.writing.as_ref().map_or_else(row, |it| field(&it.field, look, access));
     }
     let found = id.parse().ok().and_then(|place: usize| Some((place, review.comments.get(place)?)));
     let Some((place, comment)) = found else { return row() };
@@ -212,62 +229,100 @@ pub(crate) fn note<S: 'static>(review: &Review, id: &str, look: &Look, access: A
         .color(theme.text)
         .wrap()
         .wrap_anywhere()
-        .grow(1.0)
-        .shrink()
-        .py(5.0);
+        .selectable(true);
     let edit = move |state: &mut S, tx: &mut Tx| (access.write)(state).edit(place, tx);
-    let remove = icon_button(look, &icons::X, look.texts.remove)
+    let remove = Button::sign(&icons::TRASH_2, look.texts.delete_comment)
+        .kind(Kind::GhostMuted)
+        .size(Size::Xs)
+        .build(look, move |state: &mut S| (access.write)(state).remove(place))
         .key("remove")
-        .on_press(move |state: &mut S| (access.write)(state).remove(place));
-    let comment = row()
+        .group_opacity(0.0, 1.0);
+    row()
         .key(format!("comment-{place}"))
-        .pl(12.0)
-        .pr(4.0)
-        .py(4.0)
-        .gap(8.0)
+        .w_full()
+        .px(12.0)
+        .py(10.0)
+        .gap(10.0)
+        .items_start()
+        .fill(theme.shades.ground)
+        .child(el().key("ground").absolute(0.0, 0.0).w_full().h_full().fill(t.primary.alpha(0.045)))
+        .child(el().key("edge").absolute(0.0, 0.0).w(2.0).h_full().fill(t.primary.alpha(0.55)))
+        .hover_group()
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{}: {}", look.texts.edit, comment.text))
         .focusable(true)
         .on_press(edit)
-        .child(col().key("body").grow(1.0).shrink().pt(5.0).children(changed).child(said.pt(0.0)))
-        .child(remove);
-    frame(comment)
+        .child(
+            row()
+                .key("sign")
+                .h(20.0)
+                .center_y()
+                .child(icon(&icons::MESSAGE_CIRCLE, 14.0).color(t.primary.alpha(0.7)).a11y_hidden()),
+        )
+        .child(col().key("body").w(0.0).grow(1.0).children(changed).child(said))
+        .child(remove)
 }
 
 fn field<S: 'static>(field: &TextEdit, look: &Look, access: Access<S>) -> El {
-    let texts = look.texts;
-    let write = access.write;
+    let (theme, texts, write) = (&look.theme, look.texts, access.write);
     let input = TextArea::new(field)
         .plain()
         .label(texts.comment)
         .placeholder(texts.comment_hint)
         .auto_grow(2, 10)
         .width(None)
+        .return_inserts_newline(true)
         .on_edit(move |state: &mut S| write(state).field())
         .on_submit(move |state: &mut S, _| write(state).finish())
-        .build(&look.theme.kit)
+        .build(&theme.kit)
         .key(FIELD);
+    let ring = theme.t.ring;
+    let input = well(look)
+        .key("well")
+        .w_full()
+        .min_h(66.0)
+        .items_start()
+        .focus_within_ring(3.0, 0.0, ring.alpha(ring.a * 0.24))
+        .child(input.w(0.0).grow(1.0));
     let ready = !field.text.trim().is_empty();
+    let control = if cfg!(target_os = "macos") { "⌘" } else { texts.key_ctrl };
     let actions = row()
         .key("actions")
         .w_full()
-        .gap(4.0)
+        .gap(6.0)
+        .center_y()
+        .child(
+            text(texts.comment_keys.replace("{}", control))
+                .key("keys")
+                .font(TextStyle::new(10.0, 400.0).lh(14.0))
+                .color(theme.muted)
+                .truncate()
+                .shrink(),
+        )
         .child(spacer())
         .child(
-            button(look, texts.discard, false, true, move |state: &mut S| write(state).cancel())
+            Button::new(texts.cancel)
+                .kind(Kind::GhostMuted)
+                .size(Size::Xs)
+                .build(look, move |state: &mut S| write(state).cancel())
                 .key("discard"),
         )
         .child(
-            button(look, texts.comment, true, ready, move |state: &mut S| write(state).finish())
+            Button::new(texts.comment)
+                .kind(Kind::Main)
+                .size(Size::Xs)
+                .enabled(ready)
+                .build(look, move |state: &mut S| write(state).finish())
                 .key("finish"),
         );
     col()
         .key("write")
-        .px(8.0)
-        .pt(6.0)
-        .pb(8.0)
-        .gap(4.0)
+        .w_full()
+        .px(12.0)
+        .py(8.0)
+        .gap(6.0)
+        .fill(theme.shades.ground)
         .child(input)
         .child(actions)
         .on_escape(move |state: &mut S, _| write(state).cancel())

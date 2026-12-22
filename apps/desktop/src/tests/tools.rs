@@ -103,7 +103,7 @@ fn the_daemon_keeps_the_secret_of_a_server() {
                 name: TextEdit::new("Authorization"),
                 value: TextEdit::new("Bearer s3cret"),
                 secret: true,
-                kept: false,
+                ..Default::default()
             }];
         });
         window.rt.update(|app, _| app.keep_mcp());

@@ -738,6 +738,17 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, async move { engine.write_title(thread).await }));
                 continue;
             }
+            Call::SecretStores { change } => engine.secret_stores(change).await,
+            Call::CheckSecret { secret } => {
+                let engine = engine.clone();
+                // Somebody may have to unlock it first.
+                looking.spawn(answer(
+                    message.id,
+                    &outgoing,
+                    async move { engine.check_secret(secret).await },
+                ));
+                continue;
+            }
             Call::Services => engine.services(None).await,
             Call::SignInTo { key } => {
                 let engine = engine.clone();

@@ -559,6 +559,7 @@ pub struct App {
     pub retitling: HashSet<ThreadId>,
     /// MCP servers set up in Crucible.
     pub set_up: crate::mcp::Mcp,
+    pub secrets: crate::secrets::Secrets,
     pub services: crate::services::Services,
     pub forges: crate::settings::Forges,
     pub archive: crate::settings::Archive,
@@ -800,6 +801,7 @@ impl App {
             writing: None,
             said: Default::default(),
             generators: Default::default(),
+            secrets: Default::default(),
             retitling: HashSet::new(),
             set_up: crate::mcp::Mcp::default(),
             services: crate::services::Services::default(),
@@ -1169,6 +1171,8 @@ impl App {
             }
             News::Mcp(answer) => self.mcp_known(answer),
             News::McpFound(answer) => self.set_up.found = Some(answer),
+            News::SecretStores(answer) => self.secret_stores_known(answer),
+            News::SecretChecked(secret, answer) => self.secret_checked(&secret, answer),
             News::Services(answer) => self.services_known(answer),
             News::Generators(number, answer) => self.generators_said(number, answer),
             News::Forges(answer) => self.forges_known(answer),

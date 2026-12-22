@@ -61,7 +61,9 @@ async fn most_services_are_asked_as_openai_is() {
         model: "small".into(),
         effort: None,
     };
-    let answer = Writer(mine).question(question).unwrap().await.unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let (secrets, _) = crate::secrets::tests::stand_in(folder.path());
+    let answer = Writer(mine, secrets).question(question).unwrap().await.unwrap();
     assert_eq!(answer["title"], "A \"b\"");
     let asked = task.await.unwrap();
     assert!(asked[0].starts_with("GET /v1/models ") && asked[1].starts_with("POST /v1/chat/completions "));
@@ -110,7 +112,8 @@ async fn a_service_that_does_not_want_to_says_why() {
 fn a_key_stays_here_and_goes_only_where_it_was_meant_for() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join(FILE);
-    let mut all = Generators { path: path.clone(), all: Vec::new() };
+    let (secrets, _) = crate::secrets::tests::stand_in(folder.path());
+    let mut all = Generators { path: path.clone(), all: Vec::new(), secrets };
     let wanted = Generator {
         id: String::new(),
         ..generator(GeneratorKind::OpenAi, "https://api.openai.com/v1/".into())
@@ -132,10 +135,36 @@ fn a_key_stays_here_and_goes_only_where_it_was_meant_for() {
     }
     assert!(all.complete(Generator { key: "a\nHost: b".into(), ..wanted }, |_| false).is_err());
 
+    // Read from elsewhere, it is not kept here at all.
+    let from = Some(crate::secrets::tests::at("key"));
+    let read =
+        all.complete(Generator { key_from: from.clone(), ..all.shown().remove(0) }, |_| false).unwrap();
+    assert!(read.key.is_empty() && read.key_from == from);
+    all.change(Change::Keep(read)).unwrap();
+    assert!(all.shown()[0].has_key && !std::fs::read_to_string(&path).unwrap().contains("k3y"));
+    all.forget_secrets("work").unwrap();
+    assert!(!all.shown()[0].has_key);
+    all.change(Change::Keep(again)).unwrap();
+
     all.change(Change::Switch("openai-2".into(), false)).unwrap();
     assert!(all.provider("openai-2").is_none() && all.accounts().all(|it| it.off()));
     let read: Vec<Generator> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!((read.len(), read[0].key.as_str()), (1, "k3y"));
     all.change(Change::Forget("openai-2".into())).unwrap();
     assert!(all.shown().is_empty() && !std::fs::read_to_string(&path).unwrap().contains("k3y"));
+}
+
+#[tokio::test]
+async fn a_key_from_elsewhere_is_read_when_it_is_needed() {
+    let folder = tempfile::tempdir().unwrap();
+    let (secrets, asked) = crate::secrets::tests::stand_in(folder.path());
+    let of = |path| Generator {
+        key: String::new(),
+        key_from: Some(crate::secrets::tests::at(path)),
+        ..generator(GeneratorKind::OpenAi, "http://localhost/v1".into())
+    };
+    assert_eq!(opened(&of("key"), &secrets).await.unwrap().key, "s3cret");
+    assert_eq!(opened(&of("key"), &secrets).await.unwrap().key, "s3cret");
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(opened(&of("locked"), &secrets).await.unwrap_err().reason, Some(Reason::NoSecret));
 }

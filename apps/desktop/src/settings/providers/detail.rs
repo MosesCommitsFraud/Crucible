@@ -36,7 +36,7 @@ pub fn all(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> Ve
     }
     if account.setup.is_some() {
         all.push(section(look, "runtime", title(texts.runtime), runtime(app, account, look, layer)));
-        all.push(variables::section(app, account, look, title(texts.environment)));
+        all.push(variables::section(app, account, look, title(texts.environment), layer));
     }
     all.push(models::section(app, account, look, title(texts.models), layer));
     let servers = extensions::servers(app, account, look);

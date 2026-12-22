@@ -155,7 +155,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Azure DevOps mit der Anmeldung von `az` oder dem Schlüssel in `AZURE_DEVOPS_EXT_PAT`: Pull Requests mit den Regeln des Zielbranches, Work Items als Issues, Builds. Geprüft gegen einen nachgestellten Server, Builds und Work-Item-Arten auch an öffentlichen Projekten. Releases gibt es dort nicht, der Server im eigenen Haus fehlt.
 - [x] Bitbucket in der Cloud mit einem Token, das du in den Einstellungen unter Versionsverwaltung eingibst: Pull Requests und Pipelines. Geprüft gegen einen nachgestellten Server, die Formen der Antworten auch an einem öffentlichen Projekt. Der Server im eigenen Haus fehlt.
 - [x] Issues aus Linear oder Jira Cloud statt aus dem Repository, je Projekt gewählt, mit einem Schlüssel oder Token aus den Einstellungen. Lesen, anlegen, kommentieren, schließen und wieder öffnen. Geprüft gegen nachgestellte Server, die Anfragen an Linear auch gegen dessen Schema. Labels, zugewiesene Personen und Vorlagen fehlen.
-- [ ] 1Password
+- [x] 1Password: geheime Variablen eines Anbieters und die Schlüssel der Dienste für kurze Texte liest der Daemon über `op`, statt sie zu speichern. Geprüft nur gegen einen Ersatz für `op`. Es fehlen die Tokens der Versionsverwaltung, von Linear und Jira, die Werte von MCP-Servern, Passwörter von Maschinen und die Karte, mit der ein Agent um ein Geheimnis bittet.
 
 Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie dazu.
 
@@ -164,7 +164,7 @@ Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie
 - [x] Umgebungen als Karte und Liste mit eigenem Namen und Symbol, zum Ausschalten, und die Seite „Fernzugriff“. Weggelassen, weil der Daemon keinen Port öffnet und keinen anderen Daemon kennt: Netzwerkzugriff, Tailscale, Links zum Koppeln, autorisierte Clients, die MCP-Adresse und Verknüpfungen zwischen Rechnern.
 - [x] Neue Threads in Projekten, die es auf mehreren Rechnern gibt, starten auf dem mit dem meisten Platz, wenn du es einschaltest. Entschieden wird beim Öffnen des Threads, nicht noch einmal beim Senden. Weggelassen: Pull Requests über die Anmeldung eines anderen Rechners lesen. Jeder Rechner fragt nur mit seiner eigenen.
 - [x] Dasselbe Repository auf mehreren Rechnern oder in mehreren Ordnern ist ein Projekt: ein Ordner in der Seitenleiste, ein Eintrag im Filter, in der Projektwahl und in der Befehlspalette. Unter dem Eingabefeld wählst du den Rechner. Abschalten geht für alle oder je Checkout auf der Seite des Projekts. Weggelassen: ein Projekt von dort auf einen weiteren Rechner klonen. In den Einstellungen steht weiter jeder Checkout für sich, weil Crucible Einstellungen je Projekt speichert.
-- [ ] Die Seite „Geheimnisse“. Sie kennt nur 1Password und kommt mit ihm.
+- [x] Die Seite „Geheimnisse“ mit den Konten von 1Password. Vor dem Entfernen nennt sie, was daraus liest.
 - [x] Die Seite „Maschinen“: Server, die der Daemon per SSH aufweckt, prüft und herunterfährt, mit ihren VMs und Bildschirmen. Ein Bildschirm lässt sich in ein eigenes Fenster holen, das auch den ganzen Monitor füllt.
 - [x] Maschinen für Agenten freigeben, je Maschine einzeln: sehen, Befehle ausführen, ein- und ausschalten, Maus und Tastatur. Bilder von VMs ohne VNC-Server macht `virsh screenshot`. Maus und Tastatur brauchen einen.
 - [x] Der Überblick über die Maschinen in der Seitenleiste und die Auswahl „Arbeiten auf“ für neue und offene Threads.

@@ -27,6 +27,9 @@ pub struct Generator {
     /// It never leaves the daemon. An empty one from a window leaves the one that is there, for the same address.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub key: String,
+    /// Where the key is read from instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_from: Option<crate::SecretReference>,
     pub has_key: bool,
     pub off: bool,
     /// Those it had when it was last asked.

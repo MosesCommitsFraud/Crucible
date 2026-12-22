@@ -39,6 +39,7 @@ mod repos;
 mod scope;
 mod search;
 mod seconds;
+pub mod secrets;
 mod sidebar;
 mod starts;
 mod threads;

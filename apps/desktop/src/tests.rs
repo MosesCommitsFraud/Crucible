@@ -37,6 +37,7 @@ mod queue;
 mod repos;
 mod rows;
 
+mod secrets;
 mod sliding;
 mod speed;
 mod start;

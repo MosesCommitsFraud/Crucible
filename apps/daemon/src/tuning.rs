@@ -9,12 +9,13 @@ use anyhow::{Context, Result};
 use crucible_agent::Setup;
 use crucible_client::Profile;
 use crucible_proto::{
-    Account, AccountSetup, Failure, FailureKind, Idle, Model, Prices, ProjectId, Reason, Time, Upkeep,
-    Variable,
+    Account, AccountSetup, Failure, FailureKind, Idle, Model, Prices, ProjectId, Reason, SecretReference,
+    Time, Upkeep, Variable,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::Providers;
+use crate::secrets::{Known, Secrets};
 
 const FILE: &str = "providers.json";
 
@@ -34,11 +35,14 @@ pub struct Tuning {
     /// When the programs were last begun to be looked at, and when that was over.
     begun: Instant,
     pub checked: Option<Time>,
+    secrets: Secrets,
+    /// What the providers of accounts with secrets from elsewhere were told last.
+    last: BTreeMap<String, Setup>,
 }
 
 impl Tuning {
     /// Also tells the `providers` what they need of it.
-    pub fn open(profile: &Profile, providers: &Providers) -> Result<Self> {
+    pub fn open(profile: &Profile, providers: &Providers, secrets: &Secrets) -> Result<Self> {
         let path = profile.data().join(FILE);
         let kept: Kept = match crate::private::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).context("providers.json cannot be read")?,
@@ -47,13 +51,14 @@ impl Tuning {
         };
         for (id, setup) in &kept.accounts {
             if let Some(provider) = providers.get(id) {
-                provider.set_up(told(setup));
+                provider.set_up(told(setup, secrets));
                 let provider = provider.clone();
                 // It was already looked at without this.
                 std::thread::spawn(move || provider.check());
             }
         }
-        Ok(Self { path, kept, begun: Instant::now(), checked: None })
+        let (secrets, last) = (secrets.clone(), BTreeMap::new());
+        Ok(Self { path, kept, begun: Instant::now(), checked: None, secrets, last })
     }
 
     /// Whether nothing starts with it in `project`.
@@ -66,16 +71,61 @@ impl Tuning {
         self.kept.accounts.get(account).is_some_and(AccountSetup::unused)
     }
 
+    /// The secrets that accounts in use read from elsewhere.
+    pub fn wanted(&self) -> Vec<SecretReference> {
+        self.kept.accounts.values().filter(|it| !it.unused()).flat_map(references).cloned().collect()
+    }
+
+    /// What the providers need to know anew since more secrets were read.
+    pub fn told_again(&mut self) -> Vec<(String, Setup)> {
+        let reads = self.kept.accounts.iter().filter(|it| references(it.1).next().is_some());
+        let now: BTreeMap<_, _> = reads.map(|(id, setup)| (id.clone(), told(setup, &self.secrets))).collect();
+        let last = std::mem::replace(&mut self.last, now);
+        let new = self.last.iter().filter(|(id, setup)| last.get(*id) != Some(setup));
+        new.map(|(id, setup)| (id.clone(), setup.clone())).collect()
+    }
+
+    /// Why an account cannot start yet, if one of its secrets was not read.
+    pub fn lacks(&self, account: &str) -> Option<String> {
+        self.kept.accounts.get(account)?.variables.iter().find_map(|it| {
+            let from = it.from.as_ref()?;
+            let store = self.secrets.called(&from.store);
+            match self.secrets.known(from) {
+                Known::Is(_) => None,
+                Known::Unread => Some(format!("{} is still being read from {store}", it.name)),
+                Known::Refused => Some(format!(
+                    "{} could not be read from {store}. Check its settings and that it is unlocked",
+                    it.name
+                )),
+            }
+        })
+    }
+
+    /// Takes away the variables that read from there.
+    pub fn forget_secrets(&mut self, store: &str) -> Result<(), Failure> {
+        let reads = |it: &Variable| it.from.as_ref().is_some_and(|it| it.store == store);
+        if !self.kept.accounts.values().flat_map(|it| &it.variables).any(reads) {
+            return Ok(());
+        }
+        self.change(|kept| {
+            for setup in kept.accounts.values_mut() {
+                setup.variables.retain(|it| !reads(it));
+            }
+        })
+    }
+
     /// The account as a window sees it.
     pub fn dress(&self, account: Account) -> Account {
         let mut setup = self.kept.accounts.get(&account.id).cloned().unwrap_or_default();
         setup.variables.iter_mut().filter(|it| it.secret).for_each(|it| it.value.clear());
-        let name = self.kept.names.get(&account.id).cloned().unwrap_or(account.name);
+        let name = self.kept.names.get(&account.id).cloned().unwrap_or_else(|| account.name.clone());
         // All of them say it in these words.
-        let mut models = account.models;
+        let mut models = account.models.clone();
         let own = setup.models.iter().filter(|own| models.iter().all(|it| it.id != own.id));
         let own: Vec<Model> = own.map(|it| Model { custom: true, ..it.clone() }).collect();
         models.extend(own);
+        let problem = self.lacks(&account.id).filter(|_| !setup.unused());
+        let account = Account { problem: problem.or(account.problem), ..account };
         let signed_out = account.problem.as_deref().is_some_and(|it| it.contains("is not signed in"));
         Account { name, signed_out, models, setup: Some(Box::new(setup)), ..account }
     }
@@ -86,13 +136,16 @@ impl Tuning {
         for it in &mut setup.variables {
             it.name = it.name.trim().to_owned();
             let before = known.variables.iter().find(|known| known.secret && known.name == it.name);
-            if let Some(before) = before.filter(|_| it.secret && it.value.is_empty()) {
+            if it.from.is_some() {
+                (it.secret, it.value) = (true, String::new());
+            } else if let Some(before) = before.filter(|_| it.secret && it.value.is_empty()) {
                 it.value.clone_from(&before.value);
             }
         }
         check(&setup)?;
-        let now = told(&setup);
-        let new = now != told(&known) || setup.unused() != known.unused();
+        let now = told(&setup, &self.secrets);
+        let elsewhere = !references(&setup).eq(references(&known));
+        let new = elsewhere || now != told(&known, &self.secrets) || setup.unused() != known.unused();
         self.change(|kept| {
             if setup == AccountSetup::default() {
                 kept.accounts.remove(account);
@@ -176,6 +229,7 @@ fn check(setup: &AccountSetup) -> Result<(), Failure> {
         own && !it.name.is_empty()
             && !it.name.contains(|it: char| it == '=' || it == '\0' || it.is_whitespace())
             && !it.value.contains('\0')
+            && it.from.as_ref().is_none_or(SecretReference::is_fine)
     };
     if !setup.variables.iter().enumerate().all(fine) {
         return Err(Reason::BadVariable.into());
@@ -198,9 +252,21 @@ fn check(setup: &AccountSetup) -> Result<(), Failure> {
     words(&setup.arguments).map(drop).ok_or(Reason::BadArguments.into())
 }
 
-fn told(setup: &AccountSetup) -> Setup {
+fn references(setup: &AccountSetup) -> impl Iterator<Item = &SecretReference> {
+    setup.variables.iter().filter_map(|it| it.from.as_ref())
+}
+
+/// Without the variables that were not read yet. Nothing starts with the account until then.
+fn told(setup: &AccountSetup, secrets: &Secrets) -> Setup {
+    let value = |it: &Variable| match &it.from {
+        None => Some(it.value.clone()),
+        Some(from) => match secrets.known(from) {
+            Known::Is(secret) => Some(secret),
+            Known::Unread | Known::Refused => None,
+        },
+    };
     let filled = |it: &str| Some(it.trim().to_owned()).filter(|it| !it.is_empty());
-    let named = setup.variables.iter().map(|it| (it.name.clone(), it.value.clone()));
+    let named = setup.variables.iter().filter_map(|it| Some((it.name.clone(), value(it)?)));
     // After the others, since the field says it more clearly.
     let window = filled(&setup.window).map(|it| (WINDOW.to_owned(), it));
     Setup {
@@ -272,11 +338,15 @@ mod tests {
         let profile = Profile::new(dir.path());
         let told = Arc::new(Told::default());
         let providers = Providers::from([("scripted".into(), told.clone() as Arc<dyn Provider>)]);
-        let mut tuning = Tuning::open(&profile, &providers).unwrap();
+        let mut tuning = Tuning::open(&profile, &providers, &Secrets::open(&profile)).unwrap();
         assert!(told.0.lock().unwrap().is_none());
 
-        let variable =
-            |name: &str, value: &str, secret| Variable { name: name.into(), value: value.into(), secret };
+        let variable = |name: &str, value: &str, secret| Variable {
+            name: name.into(),
+            value: value.into(),
+            secret,
+            from: None,
+        };
         let variables = vec![variable("KEY", "hush", true), variable("BASE", "url", false)];
         let setup = AccountSetup { program: " ~/x ".into(), variables, ..AccountSetup::default() };
         tuning.set("scripted", setup).unwrap();
@@ -291,7 +361,7 @@ mod tests {
             tuning.set("scripted", setup).unwrap().unwrap().variables[0],
             ("KEY".into(), "hush".into())
         );
-        let tuning = Tuning::open(&profile, &providers).unwrap();
+        let tuning = Tuning::open(&profile, &providers, &Secrets::open(&profile)).unwrap();
         assert!(tuning.off("scripted", None));
         let told = told.0.lock().unwrap().take().unwrap();
         assert_eq!(told.program.as_deref(), Some("~/x"));
@@ -301,7 +371,12 @@ mod tests {
     #[test]
     fn models_the_agent_does_not_name_are_offered_with_the_others() {
         let dir = tempfile::tempdir().unwrap();
-        let mut tuning = Tuning::open(&Profile::new(dir.path()), &Providers::new()).unwrap();
+        let mut tuning = Tuning::open(
+            &Profile::new(dir.path()),
+            &Providers::new(),
+            &Secrets::open(&Profile::new(dir.path())),
+        )
+        .unwrap();
         let models = |ids: &[&str]| ids.iter().map(|it| Model::new(*it, *it)).collect::<Vec<_>>();
         let setup = |ids: &[&str]| AccountSetup { models: models(ids), ..AccountSetup::default() };
         // The agent needs not know, so its sessions go on.
@@ -318,7 +393,12 @@ mod tests {
     #[test]
     fn a_project_can_say_something_else_than_the_rest() {
         let dir = tempfile::tempdir().unwrap();
-        let mut tuning = Tuning::open(&Profile::new(dir.path()), &Providers::new()).unwrap();
+        let mut tuning = Tuning::open(
+            &Profile::new(dir.path()),
+            &Providers::new(),
+            &Secrets::open(&Profile::new(dir.path())),
+        )
+        .unwrap();
         let (one, other) = (ProjectId::new(), ProjectId::new());
         let setup = |off, on| AccountSetup { off, projects: [(one, on)].into(), ..AccountSetup::default() };
         tuning.set("a", setup(false, false)).unwrap();
@@ -331,10 +411,51 @@ mod tests {
         assert!(!tuning.off("a", Some(one)) && tuning.off("a", None) && !tuning.unused("a"));
     }
 
+    #[tokio::test]
+    async fn a_secret_from_elsewhere_is_told_once_it_was_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let (secrets, _) = crate::secrets::tests::stand_in(dir.path());
+        let mut tuning = Tuning::open(&Profile::new(dir.path()), &Providers::new(), &secrets).unwrap();
+        let from = |path| Some(crate::secrets::tests::at(path));
+        let variable = |path| Variable { name: "KEY".into(), from: from(path), ..Variable::default() };
+        let setup = |path| AccountSetup { variables: vec![variable(path)], ..AccountSetup::default() };
+        let told = tuning.set("a", setup("key")).unwrap().unwrap();
+        assert!(
+            told.variables.is_empty() && tuning.lacks("a").unwrap().contains("still being read from Work")
+        );
+        secrets.read(&tuning.wanted()).await;
+        assert!(tuning.lacks("a").is_none());
+        let [(account, told)] = &tuning.told_again()[..] else { panic!("one account") };
+        assert_eq!((account.as_str(), told.variables.clone()), ("a", vec![("KEY".into(), "s3cret".into())]));
+        assert!(tuning.told_again().is_empty(), "it knows that already");
+        let shown = tuning.dress(Account { id: "a".into(), ..Account::default() });
+        let shown = &shown.setup.unwrap().variables[0];
+        assert!(shown.value.is_empty() && shown.secret && shown.from == from("key"));
+        // The secret itself is written nowhere.
+        assert!(
+            !std::fs::read_to_string(dir.path().join("data").join(FILE))
+                .unwrap_or_default()
+                .contains("s3cret")
+        );
+
+        assert!(tuning.set("a", setup("locked")).unwrap().is_some());
+        secrets.read(&tuning.wanted()).await;
+        let shown = tuning.dress(Account { id: "a".into(), ..Account::default() });
+        assert!(shown.problem.unwrap().contains("could not be read from Work"));
+        assert!(tuning.set("a", setup("{{x}}")).is_err());
+        tuning.forget_secrets("work").unwrap();
+        assert!(tuning.wanted().is_empty() && tuning.lacks("a").is_none());
+    }
+
     #[test]
     fn what_no_program_could_take_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let mut tuning = Tuning::open(&Profile::new(dir.path()), &Providers::new()).unwrap();
+        let mut tuning = Tuning::open(
+            &Profile::new(dir.path()),
+            &Providers::new(),
+            &Secrets::open(&Profile::new(dir.path())),
+        )
+        .unwrap();
         for names in [vec![""], vec!["A=B"], vec!["A", "A"], vec!["A B"]] {
             let variables = names.into_iter().map(|it| Variable { name: it.into(), ..Variable::default() });
             let setup = AccountSetup { variables: variables.collect(), ..AccountSetup::default() };
@@ -347,7 +468,7 @@ mod tests {
             assert_eq!(check(&setup).is_ok(), fits, "{window}");
         }
         let setup = AccountSetup { window: "300000".into(), ..AccountSetup::default() };
-        assert_eq!(told(&setup).variables, [(WINDOW.to_owned(), "300000".to_owned())]);
+        assert_eq!(told(&setup, &tuning.secrets).variables, [(WINDOW.to_owned(), "300000".to_owned())]);
         let setup = AccountSetup { arguments: "\"".into(), ..AccountSetup::default() };
         assert_eq!(tuning.set("a", setup).unwrap_err().reason, Some(Reason::BadArguments));
     }
@@ -355,7 +476,12 @@ mod tests {
     #[test]
     fn programs_are_only_looked_at_by_itself_if_wanted() {
         let dir = tempfile::tempdir().unwrap();
-        let mut tuning = Tuning::open(&Profile::new(dir.path()), &Providers::new()).unwrap();
+        let mut tuning = Tuning::open(
+            &Profile::new(dir.path()),
+            &Providers::new(),
+            &Secrets::open(&Profile::new(dir.path())),
+        )
+        .unwrap();
         assert!(!tuning.due());
         tuning.begun = Instant::now().checked_sub(Duration::from_secs(301)).unwrap();
         assert!(tuning.due());

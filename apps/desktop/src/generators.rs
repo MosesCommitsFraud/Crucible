@@ -1,6 +1,8 @@
 //! Services that only write short texts, and what the user does with them in the settings.
 
-use crucible_proto::{Account, Call, Failure, Generator, GeneratorKind, KNOWN_GENERATORS, WritingNow};
+use crucible_proto::{
+    Account, Call, Failure, Generator, GeneratorKind, KNOWN_GENERATORS, SecretReference, WritingNow,
+};
 use rune::{TextEdit, Tx};
 use rune_kit::MenuState;
 
@@ -9,6 +11,8 @@ use crate::picker::Wish;
 
 /// The field for the key, where one begins, and the one for the address where that is not known.
 pub const KEY: &str = "generator-key";
+/// Where the key is read from.
+pub const PLACE: &str = "generator-key-place";
 pub const URL: &str = "generator-url";
 
 #[derive(Default)]
@@ -33,6 +37,9 @@ pub struct Form {
     pub known: usize,
     pub url: TextEdit,
     pub key: TextEdit,
+    /// The account of a password manager that has the key instead, and where it lies there.
+    pub store: Option<String>,
+    pub place: TextEdit,
     pub name: TextEdit,
     /// It is kept, and what it is used for comes now.
     pub kept: bool,
@@ -73,6 +80,8 @@ impl Form {
             known: 0,
             url: TextEdit::default(),
             key: TextEdit::default(),
+            store: None,
+            place: TextEdit::default(),
             name: TextEdit::default(),
             kept: false,
             asked: None,
@@ -106,6 +115,15 @@ impl Form {
         self.before.is_none() && self.known < KNOWN_GENERATORS.len()
     }
 
+    pub fn key_from(&self) -> Option<SecretReference> {
+        let path = self.place.text.trim().to_owned();
+        self.store.clone().map(|store| SecretReference { store, path })
+    }
+
+    pub fn misplaced(&self) -> bool {
+        self.key_from().is_some_and(|it| !it.path.is_empty() && !it.is_fine())
+    }
+
     /// What there is so far.
     pub fn written(&self) -> Generator {
         let said = |it: &TextEdit| it.text.trim().to_owned();
@@ -123,7 +141,8 @@ impl Form {
             url,
             off,
             name: said(&self.name),
-            key: said(&self.key),
+            key: if self.store.is_some() { String::new() } else { said(&self.key) },
+            key_from: self.key_from(),
             ..Generator::default()
         }
     }
@@ -132,7 +151,11 @@ impl Form {
         let written = self.written();
         let begins = |it: &str| written.url.strip_prefix(it).is_some_and(|rest| !rest.is_empty());
         let address = begins("http://") || begins("https://");
-        !self.is_busy() && address && !(self.wants_key() && written.key.is_empty())
+        let key = match &written.key_from {
+            Some(from) => from.is_fine(),
+            None => !(self.wants_key() && written.key.is_empty()),
+        };
+        !self.is_busy() && address && key
     }
 
     pub fn trial(&self, account: &str, model: &str) -> Option<&Trial> {
@@ -193,6 +216,12 @@ impl App {
         tx.focus_when_shown(KEY, false);
     }
 
+    pub fn choose_key_source(&mut self, store: Option<String>, tx: &mut Tx) {
+        let Some(form) = self.generators.form.as_mut().filter(|it| !it.is_busy()) else { return };
+        tx.focus_when_shown(if store.is_some() { PLACE } else { KEY }, false);
+        form.store = store;
+    }
+
     pub fn choose_service(&mut self, known: usize, tx: &mut Tx) {
         let Some(form) = self.generators.form.as_mut().filter(|it| !it.is_busy()) else { return };
         form.known = known;
@@ -206,6 +235,8 @@ impl App {
             id: before.id.clone(),
             url: TextEdit::new(before.url.clone()),
             name: TextEdit::new(before.name.clone()),
+            place: TextEdit::new(before.key_from.as_ref().map(|it| it.path.clone()).unwrap_or_default()),
+            store: before.key_from.as_ref().map(|it| it.store.clone()),
             before: Some(before),
             ..Form::new()
         });

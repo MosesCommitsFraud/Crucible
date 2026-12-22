@@ -15,6 +15,18 @@ const WIDEST: f32 = 368.0;
 
 /// Shows `field`, which is `wide`, and below it the list while that is open.
 pub fn dropdown(look: &Look, select: Select, field: El, wide: f32, layer: &mut Vec<El>) -> El {
+    pictured(look, select, field, wide, |_| None, layer)
+}
+
+/// The same with a picture in front of each choice.
+pub fn pictured(
+    look: &Look,
+    select: Select,
+    field: El,
+    wide: f32,
+    picture: impl Fn(usize) -> Option<El> + 'static,
+    layer: &mut Vec<El>,
+) -> El {
     let (kit, t) = (&look.theme.kit, &look.theme.t);
     let glass = kit.metrics.popup_backdrop.unwrap_or(rune_kit::PopupBackdrop::NONE);
     let ground = glass.fill.unwrap_or(t.popover.alpha(t.popover.a * glass.fill_alpha));
@@ -33,16 +45,17 @@ pub fn dropdown(look: &Look, select: Select, field: El, wide: f32, layer: &mut V
         .trigger(field)
         .surface(kit.elevate(surface, &kit.elevation.floating))
         .rows_container(col().key("rows").w_full().padding(PAD).items_stretch())
-        .render_option(move |it| line(&it, on, near, ink))
+        .render_option(move |it| line(&it, picture(it.index), on, near, ink))
         .transition(Transition::opacity())
         .build_with(layer, |rows| {
             col().key("scrolled").w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(rows)
         })
 }
 
-fn line(it: &SelectOptionState<'_>, on: Color, near: Color, ink: Color) -> El {
+fn line(it: &SelectOptionState<'_>, picture: Option<El>, on: Color, near: Color, ink: Color) -> El {
     let words = text(it.label.to_owned()).key("label").font(font::UI).color(ink).truncate().shrink();
-    let line = row().h(LINE).px(8.0).center_y().radius(4.0).child(words.a11y_hidden());
+    let line =
+        row().h(LINE).px(8.0).center_y().radius(4.0).gap(6.0).children(picture).child(words.a11y_hidden());
     if it.disabled {
         return line.opacity(0.64);
     }

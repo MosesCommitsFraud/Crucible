@@ -2212,6 +2212,9 @@ pub struct Variable {
     pub value: String,
     #[serde(default)]
     pub secret: bool,
+    /// Where it is read from. It has no value of its own then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<crate::SecretReference>,
 }
 
 /// How the daemon looks after the programs of the agents by itself, while a window is open.

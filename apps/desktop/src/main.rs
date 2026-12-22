@@ -93,6 +93,7 @@ mod run_on;
 mod runs;
 mod said;
 mod screen;
+mod secrets;
 mod sending;
 mod services;
 mod settings;

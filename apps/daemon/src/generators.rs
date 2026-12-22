@@ -13,6 +13,8 @@ use crucible_forge::web::{Asked, send_for};
 use crucible_proto::{Account, Failure, FailureKind, Generator, GeneratorKind, Model, Reason};
 use serde_json::{Value, json};
 
+use crate::secrets::Secrets;
+
 const FILE: &str = "generators.json";
 const LISTING: Duration = Duration::from_secs(25);
 const WRITING: Duration = Duration::from_secs(120);
@@ -35,20 +37,24 @@ pub enum Change {
 pub struct Generators {
     path: PathBuf,
     all: Vec<Generator>,
+    secrets: Secrets,
 }
 
 impl Generators {
-    pub fn open(profile: &Profile) -> Self {
+    pub fn open(profile: &Profile, secrets: &Secrets) -> Self {
         let path = profile.data().join(FILE);
         let read = crate::private::read(&path).ok();
         let all = read.and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default();
-        Self { path, all }
+        Self { path, all, secrets: secrets.clone() }
     }
 
     /// As a window may see them.
     pub fn shown(&self) -> Vec<Generator> {
-        let shown =
-            |it: &Generator| Generator { has_key: !it.key.is_empty(), key: String::new(), ..it.clone() };
+        let shown = |it: &Generator| Generator {
+            has_key: !it.key.is_empty() || it.key_from.is_some(),
+            key: String::new(),
+            ..it.clone()
+        };
         self.all.iter().map(shown).collect()
     }
 
@@ -63,7 +69,7 @@ impl Generators {
     /// One that can be asked now.
     pub fn provider(&self, id: &str) -> Option<Arc<dyn Provider>> {
         let found = self.all.iter().find(|it| it.id == id && !it.off)?;
-        Some(Arc::new(Writer(found.clone())))
+        Some(Arc::new(Writer(found.clone(), self.secrets.clone())))
     }
 
     /// What a window wants to keep, as it was meant: with the key from before, and with an id that is not `taken`.
@@ -71,7 +77,9 @@ impl Generators {
         let mut new = checked(wanted)?;
         match self.all.iter().find(|it| it.id == new.id) {
             // The key goes nowhere but where it was meant for.
-            Some(before) if new.key.is_empty() && before.url == new.url => new.key.clone_from(&before.key),
+            Some(before) if new.key.is_empty() && new.key_from.is_none() && before.url == new.url => {
+                new.key.clone_from(&before.key)
+            }
             Some(_) => {}
             None => {
                 let base = new.brand();
@@ -95,6 +103,19 @@ impl Generators {
             }
             Change::Forget(id) => all.retain(|it| it.id != id),
         }
+        self.keep(all)
+    }
+
+    /// Takes away the keys that are read from there.
+    pub fn forget_secrets(&mut self, store: &str) -> Result<(), Failure> {
+        let mut all = self.all.clone();
+        for it in &mut all {
+            it.key_from.take_if(|it| it.store == store);
+        }
+        if all == self.all { Ok(()) } else { self.keep(all) }
+    }
+
+    fn keep(&mut self, all: Vec<Generator>) -> Result<(), Failure> {
         let internal = |error: String| Failure::new(FailureKind::Internal, error);
         let written = serde_json::to_vec_pretty(&all).map_err(|error| internal(error.to_string()))?;
         crate::private::write(&self.path, &written).map_err(|error| internal(error.to_string()))?;
@@ -110,12 +131,25 @@ fn checked(it: Generator) -> Result<Generator, Failure> {
     if !rest.is_some_and(|it| !it.is_empty() && fine(it) && !it.contains(['@', '?', '#'])) {
         return Err(Reason::BadAddress.into());
     }
-    let key = it.key.trim().to_owned();
+    if it.key_from.as_ref().is_some_and(|it| !it.is_fine()) {
+        return Err(Reason::NoSecret.into());
+    }
+    let key = if it.key_from.is_some() { String::new() } else { it.key.trim().to_owned() };
     // It becomes a line of the request.
     if !fine(&key) {
         return Err(Reason::BadToken.into());
     }
     Ok(Generator { url, key, name: it.name.trim().to_owned(), has_key: false, ..it })
+}
+
+/// The same with its key, wherever that is.
+pub async fn opened(of: &Generator, secrets: &Secrets) -> Result<Generator, Failure> {
+    let Some(from) = &of.key_from else { return Ok(of.clone()) };
+    let key = secrets.get(from).await?.trim().to_owned();
+    if !key.bytes().all(|it| it.is_ascii_graphic()) {
+        return Err(Reason::BadToken.into());
+    }
+    Ok(Generator { key, ..of.clone() })
 }
 
 /// What went wrong, in words for whoever set it up.
@@ -224,7 +258,7 @@ pub async fn write(of: &Generator, model: &str, said: &str) -> Result<String> {
 }
 
 /// Stands where an account stands that is asked for a short text.
-struct Writer(Generator);
+struct Writer(Generator, Secrets);
 
 impl Provider for Writer {
     fn account(&self) -> Account {
@@ -233,8 +267,9 @@ impl Provider for Writer {
 
     /// Without the images: what is asked for can be told from the words.
     fn question(&self, question: Question) -> Option<Answering> {
-        let of = self.0.clone();
+        let (of, secrets) = (self.0.clone(), self.1.clone());
         Some(Box::pin(async move {
+            let of = opened(&of, &secrets).await.map_err(|it| anyhow::anyhow!(it.message))?;
             let said = format!(
                 "{}\n\nAnswer with nothing but a JSON object that follows this JSON Schema:\n{}",
                 question.prompt.text, question.shape

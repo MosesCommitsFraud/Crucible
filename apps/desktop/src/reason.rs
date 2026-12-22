@@ -61,6 +61,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::BadWindow) => texts.because_bad_window,
         Some(Reason::BadArguments) => texts.because_bad_arguments,
         Some(Reason::BadPrices) => texts.because_bad_prices,
+        Some(Reason::NoSecret) => texts.because_no_secret,
         Some(Reason::BadVariable) => texts.because_bad_variable,
         Some(Reason::AccountUsed) => texts.because_account_used,
         Some(Reason::Updating) => texts.because_updating,

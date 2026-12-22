@@ -76,7 +76,7 @@ impl App {
         let fits = |name: &str| name.to_lowercase().contains(&search.to_lowercase());
         match shown.of {
             Of::Projects => {
-                let known = overview::projects(self).into_iter().filter(|it| fits(&it.name));
+                let known = overview::offered(self).into_iter().filter(|it| fits(&it.name));
                 let add = search.is_empty().then_some(Choice::AddProject);
                 known.map(|it| Choice::Project(it.id)).chain(add).collect()
             }

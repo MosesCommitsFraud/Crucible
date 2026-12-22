@@ -210,6 +210,9 @@ fn project(root: &Path) -> Project {
         actions: Vec::new(),
         setup: None,
         issues: None,
+        icon: None,
+        pinned: false,
+        archived: false,
     }
 }
 

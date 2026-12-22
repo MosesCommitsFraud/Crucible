@@ -310,7 +310,7 @@ fn entries(app: &App, palette: &Palette) -> Vec<Entry> {
         words.iter().all(|word| name.contains(word))
     });
     let own = own.map(|(index, _)| Entry::Project(index));
-    let places = overview::projects(app).into_iter().filter(|it| {
+    let places = overview::offered(app).into_iter().filter(|it| {
         let name = it.name.to_lowercase();
         words.iter().all(|word| name.contains(word))
     });

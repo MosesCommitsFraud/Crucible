@@ -56,7 +56,7 @@ use crate::reason::own;
 use crate::restore::GoingBack;
 use crate::rewind::Coming;
 use crate::said::Hits;
-use crate::settings::{Page, Settings};
+use crate::settings::{Page, Picturing, Settings};
 use crate::shortcuts::{Binding, Shortcuts};
 use crate::sidebar::{Edge, Scope, Submenu};
 use crate::snooze::Custom;
@@ -369,6 +369,9 @@ pub struct App {
     /// The project whose settings are shown, instead of those of all.
     pub scope: Option<ProjectId>,
     pub scope_search: TextEdit,
+    /// The name of that project while the user writes it.
+    pub project_name: TextEdit,
+    pub picturing: Option<Picturing>,
     /// The user chose something for the new thread that is being written.
     pub wished: bool,
     /// The model that the fallback stands in for in a new thread.
@@ -582,6 +585,8 @@ impl App {
             popped: None,
             scope: None,
             scope_search: TextEdit::new(""),
+            project_name: TextEdit::new(""),
+            picturing: None,
             wished: false,
             stands_in: None,
             #[cfg(debug_assertions)]
@@ -1028,6 +1033,7 @@ impl App {
                 self.breakage = None;
                 self.take_over(None, overview);
                 self.defaults_known();
+                self.name_known();
                 self.look_up();
                 self.look_at_start();
                 self.refreshed(None);
@@ -1097,8 +1103,10 @@ impl App {
             self.thread_is_gone(*thread);
         }
         self.state.apply(&event);
-        if matches!(&event, Event::Defaults(_)) {
-            self.defaults_known();
+        match &event {
+            Event::Defaults(_) => self.defaults_known(),
+            Event::Project(_) => self.name_known(),
+            _ => {}
         }
         if let Event::Turn(turn) = &event
             && !turn.state.is_active()

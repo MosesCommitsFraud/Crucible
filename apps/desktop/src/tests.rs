@@ -8,6 +8,7 @@ mod details;
 mod field;
 mod frame;
 mod notices;
+mod projects;
 mod pulls;
 mod rows;
 mod speed;
@@ -207,9 +208,11 @@ impl Window {
 
     /// Where a project is set up.
     fn show_project(&mut self, project: ProjectId) {
-        self.rt.update(|app, _| app.show_page(Page::Projects));
+        self.rt.update(|app, _| {
+            app.show_scope(Some(project));
+            app.show_page(Page::Projects);
+        });
         self.settle();
-        assert!(self.rt.elements().iter().any(|it| it.path.ends_with(&format!("/{project}"))));
     }
 
     /// An entry of a list that opened.
@@ -3045,6 +3048,9 @@ fn a_full_drive_or_a_large_project_is_pointed_out() {
         actions: Vec::new(),
         setup: None,
         issues: None,
+        icon: None,
+        pinned: false,
+        archived: false,
     };
     let folder = BuildFolder {
         path: "/p/target".into(),

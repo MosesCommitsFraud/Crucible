@@ -144,10 +144,11 @@ fn rest(app: &App, thread: &Thread, look: &Look) -> Vec<MenuItem> {
     }
     ways.push(copies(&icons::HASH, texts.thread_id, "copy-id", thread.id.to_string()));
     let mut lines = vec![more(app, item(look, &icons::COPY, texts.copy, "copy"), Submenu::Copy, ways)];
-    if thread.project.is_some() {
+    if let Some(project) = thread.project {
         lines.push(item(look, &icons::SETTINGS, texts.project_settings, "project").on_select(
-            |app: &mut App| {
+            move |app: &mut App| {
                 app.close_menu();
+                app.show_scope(Some(project));
                 app.show_page(Page::Projects);
             },
         ));

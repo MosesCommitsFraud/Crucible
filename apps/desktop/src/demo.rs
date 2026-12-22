@@ -401,6 +401,12 @@ const OWN: &[Scene] = &[
         overview(app);
         app.page = Some(Page::Projects);
     }),
+    ("settings-project", |app| {
+        overview(app);
+        app.page = Some(Page::Projects);
+        let project = app.state.projects.values().find(|it| it.name == "website").map(|it| it.id);
+        app.show_scope(project);
+    }),
     ("branch-off", |app| {
         conversation(app, TurnState::Finished);
         let (thread, turn) = (app.open.expect("it is shown"), app.chat.items()[0].turn);
@@ -2742,6 +2748,9 @@ fn overview(app: &mut App) {
         root: format!("/work/{name}"),
         trusted: true,
         issues: None,
+        icon: None,
+        pinned: false,
+        archived: false,
         setup: None,
         folder: None,
         keep_builds: name == "website",

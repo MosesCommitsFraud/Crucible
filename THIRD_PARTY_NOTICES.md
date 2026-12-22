@@ -32,7 +32,7 @@ SOFTWARE.
 
 ## Lucide
 
-The icons in `ui/theme/src/lucide.rs` come from [Lucide](https://github.com/lucide-icons/lucide) 0.564.0.
+The icons in `ui/theme/src/lucide.rs` and `ui/theme/assets/lucide.txt` come from [Lucide](https://github.com/lucide-icons/lucide) 0.564.0.
 
 ```text
 ISC License

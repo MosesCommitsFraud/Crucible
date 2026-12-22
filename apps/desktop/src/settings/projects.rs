@@ -1,0 +1,298 @@
+//! The page about projects: all of them in a list, or what one is called, how it looks and what belongs to it. The
+//! measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
+
+use crucible_kit::{Button, Kind, Look, Size, ground};
+use crucible_proto::{Command, Project, ProjectAction, ProjectIcon, Thread, ThreadState};
+use crucible_theme::{HUES, font, icons, size};
+use rune::{Color, Cursor, El, FileDialogOptions, Keybind, TextEdit, TextStyle, Tx, col, icon, row, text};
+use rune_kit::{ControlSize, Switch, TextInput};
+
+use super::lines::{line_with, put_back};
+use super::{group, line, scope, starts};
+use crate::actions::action_keys;
+use crate::app::App;
+use crate::emblem::emblem;
+use crate::others::Thing;
+use crate::picker::Wish;
+use crate::reason::own;
+
+/// Between two parts. The other pages have a little more.
+const APART: f32 = 24.0;
+/// Of the field with the name.
+const NAME: f32 = 256.0;
+
+impl App {
+    /// The name of the project shown, as long as nobody is changing it here.
+    pub fn name_known(&mut self) {
+        if !self.project_name.focused {
+            let name = self.scope().map(|it| self.state.projects[&it].name.clone());
+            self.project_name = TextEdit::new(name.unwrap_or_default());
+        }
+    }
+
+    fn keep_name(&mut self) {
+        let Some(project) = self.scope() else { return };
+        let name = self.project_name.text.trim().to_owned();
+        let known = &self.state.projects[&project].name;
+        if name.is_empty() {
+            self.project_name = TextEdit::new(known.clone());
+        } else if name != *known {
+            self.run(Command::RenameProject { project, name });
+        }
+    }
+
+    fn pick_icon_file(&mut self, name: &str, tx: &mut Tx) {
+        let Some(project) = self.scope() else { return };
+        let root = std::path::PathBuf::from(&self.state.projects[&project].root);
+        let kinds = ["svg", "png", "ico", "jpg", "jpeg", "webp", "gif"].map(str::to_owned).to_vec();
+        let options = FileDialogOptions {
+            directory: Some(root.clone()),
+            filters: vec![(name.to_owned(), kinds)],
+            ..FileDialogOptions::default()
+        };
+        tx.open_file(options, move |app: &mut App, chosen, _| match chosen {
+            Ok(Some(path)) => {
+                let path = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().into_owned();
+                app.run(Command::SetIcon { project, icon: Some(ProjectIcon::File { path }) });
+            }
+            Ok(None) => {}
+            Err(error) => app.problem = Some(own(&error)),
+        });
+    }
+}
+
+pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let projects = crate::overview::projects(app);
+    let words = |it: &str| text(it.to_owned()).font(font::UI).color(t.muted_foreground).wrap();
+    if projects.is_empty() {
+        return vec![words(texts.first_project).key("none")];
+    }
+    let sentence = scope::sentence(app, look, layer).pb(APART);
+    if let Some(project) = app.scope().and_then(|it| app.state.projects.get(&it)) {
+        return one(app, project, look, layer, sentence);
+    }
+    let rows = projects.into_iter().map(|project| {
+        let id = project.id;
+        let path = text(project.root.clone()).font(font::SMALL).color(t.muted_foreground).truncate();
+        let name = text(project.name.clone()).font(font::UI_MEDIUM).color(t.foreground).truncate();
+        let about = col().grow(1.0).min_w(0.0).child(name).child(path);
+        let arrow = icon(&icons::CHEVRON_RIGHT, size::ICON).color(t.muted_foreground).a11y_hidden();
+        row()
+            .key(id.to_string())
+            .w_full()
+            .px(16.0)
+            .py(12.0)
+            .gap(12.0)
+            .center_y()
+            .cursor(Cursor::Pointer)
+            .hover(t.accent.alpha(t.accent.a * 0.5))
+            .role("button")
+            .label(project.name.clone())
+            .focusable(true)
+            .no_focus_ring()
+            .focus_highlight(t.accent)
+            .child(emblem(app, project, look, size::ICON))
+            .child(about)
+            .child(arrow)
+            .on_press(move |app: &mut App| app.show_scope(Some(id)))
+    });
+    let list = group(look, "all", None, rows.collect());
+    let choose = row().w_full().px(16.0).child(words(texts.choose_to_manage));
+    vec![sentence, col().key("list").w_full().gap(12.0).child(choose).child(list)]
+}
+
+fn one(app: &App, project: &Project, look: &Look, layer: &mut Vec<El>, sentence: El) -> Vec<El> {
+    let texts = look.texts;
+    let threads = vec![starts::model(app, Wish::Start, look, layer), starts::apart(app, look, layer)];
+    let about =
+        vec![name(app, look), picture(app, project, look), pin(project, look), archive(project, look)];
+    let groups = [
+        group(look, "about-project", None, about),
+        group(look, "new-threads", Some(texts.new_threads), threads),
+        group(look, "own-actions", Some(texts.actions), actions(project, look)),
+        group(look, "worktrees", Some(texts.worktrees), vec![worktrees(project, look)]),
+        group(look, "danger", Some(texts.danger), danger(app, project, look)),
+    ];
+    [sentence, hint(look)].into_iter().chain(groups.map(|it| it.pb(APART))).collect()
+}
+
+/// Where the other settings of the project are.
+fn hint(look: &Look) -> El {
+    let t = &look.theme.t;
+    let said =
+        text(look.texts.other_pages).font(font::UI).color(t.muted_foreground).wrap().grow(1.0).shrink();
+    let sign = icon(&icons::INFO, size::ICON).color(t.info).a11y_hidden();
+    let around = row()
+        .w_full()
+        .px(15.0)
+        .py(13.0)
+        .gap(8.0)
+        .center_y()
+        .radius(size::CARD_RADIUS)
+        .fill(t.info.alpha(0.04))
+        .border(1.0, t.info.alpha(0.32))
+        .child(sign)
+        .child(said);
+    row().key("hint").w_full().pb(APART).child(around)
+}
+
+fn name(app: &App, look: &Look) -> El {
+    let texts = look.texts;
+    let field = TextInput::new(&app.project_name)
+        .label(texts.project_name)
+        .on_edit(|app: &mut App| &mut app.project_name)
+        .on_submit(|app: &mut App, _| app.keep_name())
+        .build(&look.theme.kit)
+        .key("project-name")
+        .w(NAME)
+        .h(28.0)
+        .fill(ground(look))
+        .border(1.0, look.theme.t.input);
+    // What was typed counts as soon as one is somewhere else.
+    let field =
+        row().key("field").child(field).on_focus_within_change(|app: &mut App, within, _: &mut Tx| {
+            if !within {
+                app.keep_name();
+            }
+        });
+    line(look, texts.name, Some(texts.project_name_detail)).key("name").child(field)
+}
+
+fn picture(app: &App, project: &Project, look: &Look) -> El {
+    let (id, texts) = (project.id, look.texts);
+    let hue = |color: &str| {
+        let at = HUES.iter().position(|it| it.0 == color).unwrap_or(0);
+        texts.hue_names.split(',').nth(at).unwrap_or_default().to_owned()
+    };
+    let said = match &project.icon {
+        None => texts.chosen_by_itself.to_owned(),
+        Some(ProjectIcon::Icon { name, color }) => format!("{name} · {}", hue(color)),
+        Some(ProjectIcon::Letters { text, color }) => format!("{text} · {}", hue(color)),
+        Some(ProjectIcon::Emoji { emoji }) => emoji.clone(),
+        Some(ProjectIcon::File { path }) => path.clone(),
+    };
+    let back = move |app: &mut App, _: &mut Tx| app.run(Command::SetIcon { project: id, icon: None });
+    let reset = project.icon.is_some().then(|| put_back(look, back));
+    let outline = |name| Button::new(name).kind(Kind::Outline).size(Size::Sm);
+    let choose = outline(texts.choose_icon).build(look, |app: &mut App, tx: &mut Tx| app.pick_icon(tx));
+    let images = texts.images;
+    // Only from this computer: another one cannot be looked through from here.
+    let file = app
+        .others
+        .homes
+        .of(Thing::Project(id))
+        .is_none()
+        .then(|| {
+            outline(texts.choose_file)
+                .build(look, move |app: &mut App, tx: &mut Tx| app.pick_icon_file(images, tx))
+        })
+        .map(|it| it.key("choose-file"));
+    let fields = row().key("fields").gap(8.0).center_y().child(emblem(app, project, look, 24.0));
+    let fields = fields.child(choose.key("choose-icon")).children(file);
+    line_with(look, texts.project_icon, Some(&said), reset).key("icon").child(fields)
+}
+
+fn pin(project: &Project, look: &Look) -> El {
+    let (id, on) = (project.id, project.pinned);
+    let switch = Switch::new(on)
+        .key("choice")
+        .label(look.texts.pin)
+        .hide_label()
+        .control_size(ControlSize::Regular)
+        .on_toggle(move |app: &mut App| app.run(Command::PinProject { project: id, pinned: !on }))
+        .build(&look.theme.kit)
+        .min_h(size::TARGET)
+        .center_y();
+    line(look, look.texts.pin, Some(look.texts.pin_project_detail)).key("pin").child(switch)
+}
+
+fn archive(project: &Project, look: &Look) -> El {
+    let (texts, id, archived) = (look.texts, project.id, project.archived);
+    let (detail, act) = if archived {
+        (texts.project_archived_detail, texts.unarchive)
+    } else {
+        (texts.archive_project_detail, texts.archive)
+    };
+    let act = Button::new(act)
+        .kind(Kind::Outline)
+        .size(Size::Sm)
+        .build(look, move |app: &mut App| {
+            app.run(Command::ArchiveProject { project: id, archived: !archived });
+        })
+        .key("archive");
+    line(look, texts.archive, Some(detail)).key("archiving").child(act)
+}
+
+fn actions(project: &Project, look: &Look) -> Vec<El> {
+    let (t, texts, id) = (&look.theme.t, look.texts, project.id);
+    let add = Button::new(if project.actions.is_empty() { texts.add_action } else { texts.edit_actions })
+        .kind(Kind::Outline)
+        .size(Size::Xs)
+        .glyph(if project.actions.is_empty() { &icons::PLUS } else { &icons::SETTINGS })
+        .build(look, move |app: &mut App, tx: &mut Tx| app.edit_actions(id, tx))
+        .key("edit-actions");
+    let head = line(look, texts.actions, Some(texts.actions_about)).key("head").child(add);
+    let none = project.actions.is_empty().then(|| {
+        let said = text(texts.no_actions).font(font::UI).color(t.muted_foreground);
+        row().key("none").w_full().px(16.0).py(8.0).child(said)
+    });
+    let action = |(at, it): (usize, &ProjectAction)| {
+        const COMMAND: TextStyle = TextStyle { size: 12.0, line_height: 18.0, ..font::CODE };
+        let sign = icon(&icons::PLAY, size::ICON).color(t.muted_foreground).a11y_hidden();
+        let name = text(it.name.clone()).font(font::UI_MEDIUM).color(t.foreground).truncate();
+        let command = text(it.command.clone()).font(COMMAND).color(t.muted_foreground).truncate();
+        let name = row().w_full().gap(8.0).center_y().child(sign).child(name.shrink());
+        let about = col().grow(1.0).min_w(0.0).gap(4.0).child(name).child(command);
+        let keys = (at < 9).then(|| {
+            let keys = Keybind::new(&action_keys(at + 1)).label();
+            text(keys).font(font::SMALL).color(t.muted_foreground)
+        });
+        row()
+            .key(format!("action-{at}"))
+            .w_full()
+            .px(16.0)
+            .py(8.0)
+            .gap(12.0)
+            .center_y()
+            .child(about)
+            .children(keys)
+    };
+    [head].into_iter().chain(none).chain(project.actions.iter().enumerate().map(action)).collect()
+}
+
+fn worktrees(project: &Project, look: &Look) -> El {
+    let (texts, id) = (look.texts, project.id);
+    let edit = Button::new(texts.edit)
+        .kind(Kind::Outline)
+        .size(Size::Sm)
+        .enabled(project.trusted)
+        .build(look, move |app: &mut App, tx: &mut Tx| app.edit_setup(id, tx))
+        .key("edit-setup");
+    line(look, texts.worktree_setup, Some(texts.setup_detail)).key("setup").child(edit)
+}
+
+fn danger(app: &App, project: &Project, look: &Look) -> Vec<El> {
+    let (texts, id) = (look.texts, project.id);
+    let red = |name| Button::new(name).kind(Kind::DestructiveOutline).size(Size::Sm);
+    let distrust = project.trusted.then(|| {
+        let act = red(texts.distrust).build(look, move |app: &mut App| app.distrust(id)).key("distrust");
+        line(look, texts.distrust, Some(texts.distrust_detail)).key("trust").child(act)
+    });
+    // The threads in it would have nowhere to be.
+    let used = |it: &Thread| it.project == Some(id) && it.state != ThreadState::Archived;
+    let empty = !app.state.threads.values().any(used);
+    let detail = if empty { texts.remove_project_detail } else { texts.remove_project_used };
+    let remove = red(texts.drop_project)
+        .glyph(&icons::TRASH_2)
+        .enabled(empty)
+        .build(look, move |app: &mut App| app.remove_project(id))
+        .key("remove");
+    let remove = line(look, texts.drop_project, Some(detail)).key("removing").child(remove);
+    distrust.into_iter().chain([remove]).collect()
+}
+
+/// A colour a little behind its own, for the rim of something chosen.
+pub(super) fn rim(color: Color) -> Color {
+    color.alpha(color.a * 0.64)
+}

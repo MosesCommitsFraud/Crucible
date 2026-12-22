@@ -37,6 +37,55 @@ pub struct Project {
     pub setup: Option<WorktreeSetup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issues: Option<IssueSource>,
+    /// What it is recognised by, if the user chose something.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<ProjectIcon>,
+    /// Comes first where one chooses a project.
+    #[serde(default)]
+    pub pinned: bool,
+    /// Is not offered where one chooses a project. Its threads stay where they are.
+    #[serde(default)]
+    pub archived: bool,
+}
+
+/// A picture that the user chose for a project. Colours have the names of `crucible_theme::HUES`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProjectIcon {
+    /// One of the set that the interface has its icons from.
+    Icon {
+        name: String,
+        color: String,
+    },
+    /// One or two signs.
+    Letters {
+        text: String,
+        color: String,
+    },
+    Emoji {
+        emoji: String,
+    },
+    /// Below the project's folder, or a whole path.
+    File {
+        path: String,
+    },
+}
+
+impl ProjectIcon {
+    /// Whether it can be drawn, as far as that is known without looking for a file.
+    pub fn is_usable(&self) -> bool {
+        let word = |it: &str| {
+            let fits = |it: char| it.is_ascii_lowercase() || it.is_ascii_digit() || it == '-';
+            (1..=60).contains(&it.len()) && it.chars().all(fits)
+        };
+        let short = |it: &str, most| !it.trim().is_empty() && it.len() <= most;
+        match self {
+            Self::Icon { name, color } => word(name) && word(color),
+            Self::Letters { text, color } => short(text, 16) && word(color),
+            Self::Emoji { emoji } => short(emoji, 64),
+            Self::File { path } => short(path, 4096),
+        }
+    }
 }
 
 /// How a new worktree of a project is made ready. Kept in `.crucible/worktree.json`, for everyone who works on it.
@@ -1440,6 +1489,24 @@ pub enum Command {
     },
     RemoveProject {
         project: ProjectId,
+    },
+    RenameProject {
+        project: ProjectId,
+        name: String,
+    },
+    /// Without one it is recognised by what is in its folder, or by its name.
+    SetIcon {
+        project: ProjectId,
+        #[serde(default)]
+        icon: Option<ProjectIcon>,
+    },
+    PinProject {
+        project: ProjectId,
+        pinned: bool,
+    },
+    ArchiveProject {
+        project: ProjectId,
+        archived: bool,
     },
     KeepBuilds {
         project: ProjectId,

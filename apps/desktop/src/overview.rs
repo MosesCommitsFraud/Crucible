@@ -293,6 +293,14 @@ pub fn projects(app: &App) -> Vec<&Project> {
     projects
 }
 
+/// Those that one can choose from, the pinned ones first.
+pub fn offered(app: &App) -> Vec<&Project> {
+    let mut projects = projects(app);
+    projects.retain(|it| !it.archived);
+    projects.sort_by_key(|it| !it.pinned);
+    projects
+}
+
 /// Those that have something to list. One without threads is there while the list is limited to it, or while a
 /// thread is written for it.
 pub fn shown_projects(app: &App) -> Vec<&Project> {

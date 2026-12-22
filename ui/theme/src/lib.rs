@@ -4,6 +4,7 @@ mod builtin;
 mod controls;
 mod css;
 mod eight;
+mod every;
 mod filetypes;
 pub mod fonts;
 mod generate;
@@ -28,6 +29,7 @@ pub use builtin::Named;
 use controls::shape;
 pub use css::Tone;
 pub use eight::Eight;
+pub use every::{icon_named, icons_with};
 pub use filetypes::{FileIcon, file_icon, language_icon};
 pub use palette::{Both, CLEAR, LEGIBLE, Rgb};
 use palette::{CODE, TERMINAL};
@@ -56,6 +58,28 @@ const NAMES: [(u32, u32); 18] = [
     (0xed6bff, 0xc800de),
     (0xfb64b6, 0xe60076),
     (0xff637e, 0xec003f),
+];
+
+/// What the same colours are called, and how they look on their own.
+pub const HUES: [(&str, u32); 18] = [
+    ("gray", 0x6a7282),
+    ("red", 0xfb2c36),
+    ("orange", 0xff6900),
+    ("amber", 0xfe9a00),
+    ("yellow", 0xf0b100),
+    ("lime", 0x7ccf00),
+    ("green", 0x00c950),
+    ("emerald", 0x00bc7d),
+    ("teal", 0x00bba7),
+    ("cyan", 0x00b8db),
+    ("sky", 0x00a6f4),
+    ("blue", 0x2b7fff),
+    ("indigo", 0x615fff),
+    ("violet", 0x8e51ff),
+    ("purple", 0xad46ff),
+    ("fuchsia", 0xe12afb),
+    ("pink", 0xf6339a),
+    ("rose", 0xff2056),
 ];
 
 /// Distances in points.
@@ -370,6 +394,13 @@ pub struct Terminal {
     pub back: [u8; 3],
 }
 
+/// Which of the [`HUES`] stays with a name.
+pub fn hue_of(name: &str) -> &'static str {
+    let name = name.trim().to_lowercase();
+    let name = if name.is_empty() { "project" } else { &name };
+    HUES[name.chars().fold(0, |at, it| (at * 31 + it as usize) % HUES.len())].0
+}
+
 impl Theme {
     pub fn new(t: &Tokens, dark: bool, wishes: Wishes) -> Self {
         Self::held(t.contrasted(dark, wishes.contrast), dark, wishes, LEGIBLE)
@@ -526,9 +557,12 @@ impl Theme {
 
     /// A colour that stays with a name.
     pub fn named(&self, name: &str) -> Color {
-        let name = name.trim().to_lowercase();
-        let name = if name.is_empty() { "project" } else { &name };
-        let at = name.chars().fold(0, |at, it| (at * 31 + it as usize) % NAMES.len());
+        self.hue(hue_of(name))
+    }
+
+    /// The colour that is called so in [`HUES`].
+    pub fn hue(&self, name: &str) -> Color {
+        let at = HUES.iter().position(|it| it.0 == name).unwrap_or(0);
         Color::srgb(if self.dark { NAMES[at].0 } else { NAMES[at].1 })
     }
 

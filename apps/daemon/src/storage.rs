@@ -280,6 +280,9 @@ mod tests {
             actions: Vec::new(),
             setup: None,
             issues: None,
+            icon: None,
+            pinned: false,
+            archived: false,
         };
         let thread = Thread {
             id: ThreadId::new(),

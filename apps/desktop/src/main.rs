@@ -68,6 +68,7 @@ mod issues;
 mod limited;
 mod link;
 mod link_menu;
+mod links;
 mod local;
 mod lost;
 mod machine;

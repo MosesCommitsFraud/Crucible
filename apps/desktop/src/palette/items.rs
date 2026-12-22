@@ -63,6 +63,8 @@ pub enum Below {
     Place(ProjectId, bool),
     /// Where a thread is, or why it was found if its title does not say so.
     Thread(ThreadId, Option<Why>),
+    /// The name of a project.
+    Name(String),
     /// What was said in a thread, and whether the user said it.
     Said(String, bool),
 }
@@ -81,6 +83,8 @@ pub enum End {
     When(String),
     /// Whether it is in use.
     Current,
+    /// It is linked already.
+    Linked,
     /// A theme, and whether it is in use.
     Theme(Choice, bool),
     /// A box, and whether it is ticked.

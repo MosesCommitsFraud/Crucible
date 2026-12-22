@@ -344,6 +344,7 @@ mod tests {
             origin: None,
             state: ThreadState::Settled,
             pinned: false,
+            links: Vec::new(),
             watching: None,
             snoozed_until: None,
             resumes: None,

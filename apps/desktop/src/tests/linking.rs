@@ -1,0 +1,179 @@
+//! Pull requests and issues that threads are linked to.
+
+use super::*;
+use crate::link::{IssuesFound, PullsFound};
+use crucible_proto::{LinkKey, LinkedItem};
+
+fn shown(name: &'static str) -> Window {
+    let mut window = Window::sized((1440.0, 900.0), move |app| *app = scene(name));
+    window.settle();
+    window
+}
+
+fn there(window: &Window, end: &str) -> bool {
+    window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(end))
+}
+
+fn issue(title: &str) -> Issue {
+    Issue {
+        number: 7,
+        title: title.into(),
+        url: "https://github.com/a/b/issues/7".into(),
+        ..Issue::default()
+    }
+}
+
+#[test]
+fn a_thread_shows_what_it_is_linked_to() {
+    let window = shown("harbor-links");
+    let texts = texts();
+    let project = window.rt.state.project().unwrap();
+    for (kind, number) in [("issue", 44), ("pull", 42), ("pull", 38)] {
+        assert!(there(&window, &format!("/line-{kind}-{project}-{number}")), "{kind} {number}");
+    }
+    let counts = format!("{} · {}", (texts.pulls_open_count)(2), (texts.linked_count)(2));
+    assert!(window.shows(&counts));
+
+    let mut window = shown("harbor-links-none");
+    assert!(window.shows(texts.no_links));
+    window.click("/links/link");
+    window.settle();
+    assert!(window.rt.state.links.linking.is_some());
+}
+
+#[test]
+fn the_card_of_a_thread_shows_the_first_link_and_the_rest_when_asked() {
+    let mut window = shown("harbor-links");
+    window.rt.update(|app, _| app.close_beside());
+    window.settle();
+    let project = window.rt.state.project().unwrap();
+    assert!(there(&window, &format!("/linked-issue-{project}-44")));
+    let last = format!("/linked-pull-{project}-38");
+    assert!(!there(&window, &last));
+    window.click("/more-pulls");
+    window.settle();
+    assert!(there(&window, &last));
+}
+
+/// A window with a project and one thread that is open.
+fn with_thread(test: impl FnOnce(&mut Window, ProjectId, ThreadId)) {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.rt.state.issue_list.held = true;
+        let project = window.rt.state.project().unwrap();
+        window.send("say one");
+        window.until(|app| app.thread().is_some() && !app.chat.working());
+        let thread = window.rt.state.open.unwrap();
+        test(&mut window, project, thread);
+    });
+}
+
+fn links(app: &App, thread: ThreadId) -> Vec<(LinkKey, String)> {
+    let links = app.state.threads[&thread].links.iter();
+    let title = |it: &LinkedItem| match it {
+        LinkedItem::Pull(it) => it.title.clone(),
+        LinkedItem::Issue(it) => it.title.clone(),
+    };
+    links.map(|it| (it.key(), title(&it.item))).collect()
+}
+
+#[test]
+fn an_issue_is_linked_to_a_thread_and_seen_in_both() {
+    with_thread(|window, project, thread| {
+        let key = LinkKey { project, issue: true, number: 7 };
+        window.rt.update(|app, _| app.show_issues());
+        window.rt.update(|app, _| {
+            let (of, asked) =
+                app.asked_issues().into_iter().find(|it| it.0.project == project).expect("it is asked");
+            let found = IssuesFound { issues: vec![issue("Crash on start")], more: false };
+            app.hear(News::Issues(of, asked, Ok(found)));
+            app.view_issue(project, 7);
+        });
+        window.settle();
+        // On the page the user chooses a thread.
+        window.click("/crumbs/link");
+        window.settle();
+        window.click(&format!("/entries/{thread}"));
+        window.until(|app| app.is_linked(thread, key));
+        assert_eq!(links(&window.rt.state, thread), [(key, "Crash on start".to_owned())]);
+        window.settle();
+        assert!(there(window, "/crumbs/linked-from"));
+
+        // Whoever looks at it again keeps what it is called now.
+        window.rt.update(|app, _| {
+            let detail =
+                IssueDetail { issue: Some(Box::new(issue("Crash at once"))), ..IssueDetail::default() };
+            app.hear(News::IssueDetail(app.issues_of(project), 7, Ok(detail)));
+        });
+        window.until(|app| links(app, thread)[0].1 == "Crash at once");
+
+        // Beside the chat the same button takes the link away.
+        window.rt.update(|app, _| {
+            app.go_to(thread);
+            app.visit_issue(project, 7);
+        });
+        window.settle();
+        window.click("/crumbs/link");
+        window.until(|app| links(app, thread).is_empty());
+    });
+}
+
+#[test]
+fn a_pull_request_is_linked_by_its_number() {
+    with_thread(|window, project, thread| {
+        window.rt.update(|app, tx| app.ask_for_link(tx));
+        window.settle();
+        let texts = texts();
+        window.press(Key::Text("seven".into()));
+        window.settle();
+        assert!(window.shows(texts.link_pull_form));
+        window.command('a');
+        window.press(Key::Text("#7".into()));
+        window.settle();
+        assert!(!window.shows(texts.link_pull_form));
+        // There is no server that could know one.
+        window.click("/buttons/act");
+        window.wait("why not", |window| there(window, "/wrong"));
+        assert!(links(&window.rt.state, thread).is_empty());
+
+        let pull = Pull { number: 7, title: "Faster start".into(), ..Pull::default() };
+        window.rt.update(|app, _| {
+            app.show_pulls();
+            let (_, asked) =
+                app.asked_pulls().into_iter().find(|it| it.0 == project).expect("it is asked for");
+            app.hear(News::Pulls(project, asked, Ok(PullsFound { pulls: vec![pull], more: false })));
+            app.go_to(thread);
+        });
+        window.settle();
+        window.click("/buttons/act");
+        let key = LinkKey { project, issue: false, number: 7 };
+        window.until(|app| links(app, thread) == [(key, "Faster start".to_owned())]);
+        assert!(window.rt.state.links.linking.is_none());
+    });
+}
+
+#[test]
+fn the_palette_links_the_open_thread_and_shows_what_it_is_linked_to() {
+    let mut window = shown("harbor-links");
+    window.rt.update(|app, _| app.close_beside());
+    window.settle();
+    let choose = |window: &mut Window, name: &str| {
+        window.command('k');
+        window.settle();
+        window.press(Key::Text(name.into()));
+        window.settle();
+        window.press(Key::Enter);
+        window.settle();
+    };
+    choose(&mut window, texts().show_linked_items);
+    assert!(window.rt.state.beside() && window.rt.state.panel.shown == Tab::Links);
+    choose(&mut window, texts().link_pull_to_thread);
+    assert!(window.rt.state.links.linking.is_some());
+
+    // Without a link there is nothing to show.
+    let mut window = shown("harbor-links-none");
+    window.rt.update(|app, _| app.close_beside());
+    choose(&mut window, texts().show_linked_items);
+    assert!(!window.rt.state.beside());
+}

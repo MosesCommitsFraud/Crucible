@@ -12,6 +12,7 @@ use crate::picker::Wish;
 use crate::reference::Reference;
 use crate::shortcuts::Shortcut;
 use crate::snooze;
+use crate::tabs::Tab;
 
 /// Something that happens to the thread and nothing else.
 fn does(
@@ -41,6 +42,21 @@ pub fn restart(app: &App, thread: &Thread, texts: &Texts) -> Item {
     });
     let busy = app.state.active_turn(id).is_some();
     item.also(&[texts.skills, texts.plugins, "MCP", "reset", "reload"]).off(busy)
+}
+
+/// What it is linked to.
+pub fn links(app: &App, texts: &Texts) -> [Item; 2] {
+    let link = Item::act("link-pull", &icons::LINK_2, texts.link_pull_to_thread, |app, _, tx| {
+        app.ask_for_link(tx);
+    });
+    let show = Item::act("linked-items", &icons::LINK_2, texts.show_linked_items, |app, _, _| {
+        app.show_beside(Tab::Links);
+    });
+    let none = app.own_links().next().is_none() && app.branch_link().is_none();
+    [
+        link.also(&[texts.pull_requests, "pr", "attach"]),
+        show.also(&[texts.pull_requests, texts.issues, texts.linked, "prs"]).off(none),
+    ]
 }
 
 /// What is said in it.

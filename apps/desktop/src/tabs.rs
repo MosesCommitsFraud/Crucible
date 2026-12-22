@@ -93,7 +93,8 @@ impl App {
             Tab::Issue(project, number) if self.issues.viewing != Some((project, number)) => {
                 self.view_issue(project, number);
             }
-            Tab::Pull(..)
+            Tab::Links
+            | Tab::Pull(..)
             | Tab::Issue(..)
             | Tab::New
             | Tab::Context
@@ -170,6 +171,7 @@ impl App {
             Surface::Pulls => self.show_beside(Tab::Pulls),
             Surface::Issues => self.show_beside(Tab::Issues),
             Surface::Subagents => self.show_beside(Tab::Subagents),
+            Surface::Links => self.show_beside(Tab::Links),
             Surface::Side => self.ask_aside(""),
         }
     }

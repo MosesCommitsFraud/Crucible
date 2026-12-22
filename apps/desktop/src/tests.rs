@@ -33,6 +33,7 @@ mod hosts;
 mod html;
 mod issues;
 mod keys;
+mod linking;
 mod links;
 mod lists;
 mod lost;

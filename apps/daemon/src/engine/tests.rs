@@ -393,6 +393,7 @@ fn settled(project: &Project, tree: &Path, branch: &str) -> Thread {
         origin: None,
         state: ThreadState::Settled,
         pinned: false,
+        links: Vec::new(),
         watching: None,
         snoozed_until: None,
         resumes: None,

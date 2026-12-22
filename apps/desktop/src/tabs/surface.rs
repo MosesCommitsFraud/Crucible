@@ -15,6 +15,7 @@ pub enum Surface {
     Changes,
     /// The one of the thread's branch.
     Pull,
+    Links,
     Pulls,
     Issues,
     Subagents,
@@ -22,12 +23,13 @@ pub enum Surface {
 }
 
 impl Surface {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Browser,
         Self::Terminal,
         Self::Files,
         Self::Changes,
         Self::Pull,
+        Self::Links,
         Self::Pulls,
         Self::Issues,
         Self::Subagents,
@@ -41,6 +43,7 @@ impl Surface {
             Self::Files => texts.files_tab,
             Self::Changes => texts.diff,
             Self::Pull => texts.pull_request,
+            Self::Links => texts.linked_items,
             Self::Pulls => texts.pull_requests,
             Self::Issues => texts.issues,
             Self::Subagents => texts.subagents,
@@ -55,6 +58,7 @@ impl Surface {
             Self::Files => &icons::FILES,
             Self::Changes => &icons::FILE_DIFF,
             Self::Pull | Self::Pulls => &icons::GIT_PULL_REQUEST_ARROW,
+            Self::Links => &icons::LINK_2,
             Self::Issues => &icons::CIRCLE_DOT,
             Self::Subagents => &icons::BOT,
             Self::Side => &icons::MESSAGES_SQUARE,
@@ -69,6 +73,7 @@ impl Surface {
             Self::Files => 'F',
             Self::Changes => 'D',
             Self::Pull => 'P',
+            Self::Links => 'L',
             Self::Pulls => 'R',
             Self::Issues => 'I',
             Self::Subagents => 'A',
@@ -80,6 +85,7 @@ impl Surface {
         match self {
             Self::Changes => !app.review.lacks_repository(),
             Self::Pull => app.shown_pull().is_some() && app.project().is_some(),
+            Self::Links => app.thread().is_some(),
             Self::Pulls | Self::Issues => app.project().is_some(),
             Self::Subagents => app.has_subagents(),
             Self::Side => app.can_ask_aside(),
@@ -93,7 +99,7 @@ impl Surface {
             Self::Pull => Some(texts.no_pull_on_branch),
             Self::Pulls | Self::Issues => Some(texts.only_in_projects),
             Self::Subagents => Some(texts.no_subagents_here),
-            Self::Side => Some(texts.after_first_message),
+            Self::Links | Self::Side => Some(texts.after_first_message),
             Self::Browser | Self::Terminal | Self::Files => None,
         }
     }

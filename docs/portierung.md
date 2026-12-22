@@ -156,8 +156,8 @@ Bewusst weggelassen:
 - [x] Pull Requests aller Projekte auf einer Seite, mit Suche, Filtern, gespeicherten Ansichten, Links aus Gesprächen und Schnellaktionen mit Shift (offen: Bilder der Verfasser, mehrere in einem Zug schließen)
 - [x] Ein Pull Request neben der Liste, mit Übersicht, Verlauf, Code, Checks samt Logs und „Beheben“ (offen: Diskussionen im Code). Weggelassen: Stapel von Pull Requests, denn kein Vergleichsbild zeigt einen.
 - [x] Review-Leitfäden (Beta): Ein Coding-Agent liest den Pull Request in einem eigenen Checkout, ohne etwas ändern zu können, und schreibt einen Rundgang mit Halten, Auszügen, Notizen und Fragen. An- und abschalten, Modell und Anweisungen stehen in den Einstellungen unter Versionskontrolle. Claude Code und Codex können sie schreiben. Offen: eigene Werte je Projekt, Werkzeuge für Agenten, um Leitfäden zu lesen und zu schreiben, gestapelte Pull Requests im Auftrag, ausgelassene Zeilen in einem Auszug aufklappen, Code zu einem veralteten Leitfaden zeigen und den Fortschritt über einen Neustart behalten.
-- [x] Issues aller Projekte auf einer Seite, eines neben der Liste, mit Anlegen und „Daran arbeiten“ (offen: Threads mit einem Issue verknüpfen). Weggelassen: mehrere Herkünfte für ein Projekt. Projekt und Nummer benennen in Crucible überall ein Issue, bei mehreren Trackern wäre das nicht mehr eindeutig.
-- [x] Beide Listen, ein Pull Request und ein Issue auch als Reiter rechts neben dem Chat (offen: „Verknüpftes“, die Pull Requests und Issues, die zu einem Thread gehören)
+- [x] Issues aller Projekte auf einer Seite, eines neben der Liste, mit Anlegen und „Daran arbeiten“. Threads lassen sich mit Issues und Pull Requests verknüpfen. Weggelassen: mehrere Herkünfte für ein Projekt. Projekt und Nummer benennen in Crucible überall ein Issue, bei mehreren Trackern wäre das nicht mehr eindeutig.
+- [x] Beide Listen, ein Pull Request und ein Issue auch als Reiter rechts neben dem Chat, dazu „Verknüpftes“, die Pull Requests und Issues, die zu einem Thread gehören
 - [x] Nutzung mit Kosten, Tokens und Limits, dazu eigene Preise für Modelle
 - [x] „Usage providers“: Server, die sagen, was von Kontingenten übrig ist, unten auf der Seite „Anbieter“ und bei den Limits. Weggelassen: Hubs von CLIProxyAPI, denn sie arbeiten mit den Zugangsdaten der Anbieter, und Crucible fragt nach [0009](entscheidungen/0009-vorbilder.md) nur deren eigene Programme. Ebenfalls weggelassen: eine Quelle aus- statt wegschalten. Offen: das Token aus 1Password holen.
 
@@ -176,7 +176,6 @@ Bewusst weggelassen:
 
 | Befehl oder Schritt der Vorlage | Warum er fehlt |
 |---|---|
-| Threads mit Pull Requests und Issues verknüpfen, Verknüpftes anzeigen | kommt, wenn Threads sich verknüpfen lassen |
 | Link zu einem Prompt kopieren | Crucible müsste sich im System für eigene Links anmelden und einen Link an das Fenster geben, das schon offen ist. Ein Link von außen füllt dann ein Eingabefeld, dafür braucht es eine Rückfrage. Das lohnt erst, wenn Crucible verteilt wird. |
 | Mit einem Gast teilen | braucht die Cloud von T3 |
 | WSL-Ordner öffnen | Crucible behandelt WSL als eigenen Rechner |

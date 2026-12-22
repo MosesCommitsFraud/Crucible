@@ -530,6 +530,30 @@ fn the_files_of_a_turn_are_kept_once_until_they_are_not() {
 }
 
 #[test]
+fn a_linked_pull_request_is_linked_once_and_kept_as_last_seen() {
+    let mut world = World::new();
+    let (thread, project) = (world.thread, ProjectId::new());
+    let pull = |title: &str| {
+        LinkedItem::Pull(Box::new(Pull { number: 7, title: title.to_owned(), ..Pull::default() }))
+    };
+    let link = |title: &str| Command::Link { thread, project, item: pull(title) };
+    world.refused(link("Before"));
+    world.run(Command::AddProject { id: project, name: "notes".into(), root: "/notes".into() });
+    world.run(link("Before"));
+    let since = world.state.threads[&thread].links[0].at;
+    world.now += 10;
+    world.run(link("After"));
+    let links = world.state.threads[&thread].links.clone();
+    assert_eq!(links, [Linked { project, item: pull("After"), at: since }]);
+
+    let key = links[0].key();
+    world.run(Command::Unlink { thread, link: LinkKey { issue: true, ..key } });
+    assert_eq!(world.state.threads[&thread].links.len(), 1, "an issue may have the same number");
+    world.run(Command::Unlink { thread, link: key });
+    assert!(world.state.threads[&thread].links.is_empty());
+}
+
+#[test]
 fn only_threads_that_nobody_needs_are_stale() {
     let stale = |prepare: &dyn Fn(&mut World)| {
         let mut world = World::new();

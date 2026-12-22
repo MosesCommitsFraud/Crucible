@@ -50,7 +50,7 @@ pub fn groups(app: &App, palette: &Palette, texts: &'static Texts) -> Vec<Group>
         let name = super::list(app, view, texts).name;
         let found = best(vec![Kind { name, ..kind }]);
         // What this list does not have may be on the first one.
-        if !found.is_empty() {
+        if !found.is_empty() || view.stands_alone() {
             return found;
         }
     }

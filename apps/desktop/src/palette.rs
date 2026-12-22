@@ -18,7 +18,7 @@ pub mod view;
 use std::sync::Arc;
 
 use crucible_kit::Texts;
-use crucible_proto::{Command, HostKind, ProjectId, Said, ThreadId};
+use crucible_proto::{Command, HostKind, LinkKey, ProjectId, Said, ThreadId};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 
 use crate::app::App;
@@ -85,6 +85,17 @@ pub enum View {
     Ports,
     /// One of them, by its number here.
     Port(u16),
+    /// The thread that something is linked to.
+    LinkTo(LinkKey),
+    /// The threads that are linked to it.
+    LinkedFrom(LinkKey),
+}
+
+impl View {
+    /// There is no way from it to other lists.
+    fn stands_alone(self) -> bool {
+        matches!(self, Self::Files | Self::Pictures(_) | Self::LinkTo(_) | Self::LinkedFrom(_))
+    }
 }
 
 impl Palette {
@@ -136,6 +147,8 @@ fn list(app: &App, view: View, texts: &Texts) -> Group {
         }
         View::Port(here) => ("", ports::of_one(app, here, texts)),
         View::Pictures(project) => return pictures::group(app, project),
+        View::LinkTo(link) => ("", places::linkable(app, link, texts)),
+        View::LinkedFrom(link) => (texts.linked_threads, places::linked(app, link, texts)),
     };
     Group { name: name.into(), items }
 }
@@ -154,7 +167,7 @@ impl App {
             self.keep_area(tx);
         }
         let projects = places::order(self);
-        let alone = matches!(view, Some(View::Files | View::Pictures(_)));
+        let alone = view.is_some_and(View::stands_alone);
         self.palette = Some(Palette { projects, alone, line: Some(0), ..Palette::default() });
         self.look_at_waiting_pulls();
         if let Some(view) = view {

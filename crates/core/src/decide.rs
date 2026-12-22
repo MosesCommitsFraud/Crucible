@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 
 use crucible_proto::{
     Answer, Attachment, COMPACT, COMPACTS_FIRST, COMPACTS_IDLE, Came, Command, Conversation, Delivery, Event,
-    FRESH, Failure, FailureKind, GoalWish, Gone, HandoverId, Item, ItemId, ItemKind, Merged, Origin, Point,
-    Project, ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Rewound, Thread, ThreadId,
-    ThreadState, Time, TrackedFolder, Trees, Turn, TurnId, TurnState, Usage, Using, Watching, without_quotes,
+    FRESH, Failure, FailureKind, GoalWish, Gone, HandoverId, Item, ItemId, ItemKind, Linked, Merged, Origin,
+    Point, Project, ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Rewound, Thread,
+    ThreadId, ThreadState, Time, TrackedFolder, Trees, Turn, TurnId, TurnState, Usage, Using, Watching,
+    without_quotes,
 };
 
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,8 @@ use crate::provider::{Ended, ProviderEvent};
 use crate::state::{State, closed, is_open};
 
 const TITLE_LENGTH: usize = 60;
+/// All links are sent with every change of their thread.
+const MOST_LINKS: usize = 200;
 
 /// What the decision needs to know from outside.
 #[derive(Clone, Copy, Debug, Default)]
@@ -600,6 +603,7 @@ impl State {
                     settled: None,
                     restored: false,
                     moved: false,
+                    links: Vec::new(),
                     work_on: None,
                     was_away: false,
                     kept: Vec::new(),
@@ -763,6 +767,26 @@ impl State {
             }
             Command::MarkRead { thread } => self.change(thread, |it| it.unread = false),
             Command::MarkUnread { thread } => self.change(thread, |it| it.unread = true),
+            Command::Link { thread, project, item } => {
+                if !self.projects.contains_key(&project) {
+                    return Err(invalid("there is no such project"));
+                }
+                let mut link = Linked { project, item, at: context.now };
+                let known = self.thread(thread)?.links.iter().position(|it| it.key() == link.key());
+                if known.is_none() && self.thread(thread)?.links.len() >= MOST_LINKS {
+                    return Err(invalid("the thread has too many links"));
+                }
+                self.change(thread, |it| match known {
+                    Some(at) => {
+                        link.at = it.links[at].at;
+                        it.links[at] = link;
+                    }
+                    None => it.links.push(link),
+                })
+            }
+            Command::Unlink { thread, link } => {
+                self.change(thread, |it| it.links.retain(|it| it.key() != link))
+            }
             Command::SettleAlone { thread, on } => self.change(thread, |it| it.stays = !on),
             Command::Restart { thread } => {
                 let id = self.thread(thread)?.id;

@@ -4,7 +4,7 @@ use crucible_kit::{Button, Kind, Look, Segments, Size};
 use crucible_proto::Remark;
 use crucible_theme::{icons, size};
 use rune::{El, IntoPressHandler, Key, KeyEvent, TextStyle, Tx, col, row};
-use rune_kit::{TextArea, TextInput};
+use rune_kit::{Markdown, TextArea, TextInput};
 
 use super::panel::{line, small};
 use super::{Field, On, numbers};
@@ -130,10 +130,20 @@ pub fn editor(app: &App, on: On, look: &Look, label: &str, example: &str) -> El 
 
 /// Markdown of others, as it reads on this page.
 pub fn body(app: &App, on: On, key: &str, said: &str, look: &Look) -> El {
+    prose(app, on, key, said, look).build(&look.theme.kit)
+}
+
+/// The description of a pull request, whose tasks can be ticked.
+pub fn tasks(app: &App, key: &str, said: &str, look: &Look) -> El {
+    let ticked = |app: &mut App, _: &str, at, done| app.tick_task(at, done);
+    prose(app, On::Pull, key, said, look).on_task(ticked).build(&look.theme.kit)
+}
+
+fn prose(app: &App, on: On, key: &str, said: &str, look: &Look) -> Markdown {
     let page = app.desk_page(on);
     let color = look.theme.t.foreground;
     let style = look.theme.markdown().body_font(BODY).text(color.alpha(color.a * 0.9));
-    crate::pulls::styled(key, &numbers::linked(said, page), style, look)
+    crate::pulls::written(key, &numbers::linked(said, page), style, look)
 }
 
 /// The words of a remark, or the field to change them.

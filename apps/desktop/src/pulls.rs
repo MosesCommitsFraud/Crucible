@@ -9,8 +9,8 @@ use crucible_proto::{
     PullEdit, PullFacet, PullState, ThreadId, ThreadState, Time, Verdict,
 };
 use crucible_theme::{font, size};
-use rune::{El, TextEdit, Tx, col, row, text};
-use rune_kit::{MarkdownStyle, MenuState};
+use rune::{Color, El, LinkPaint, Span, TextEdit, Tx, col, row, text};
+use rune_kit::{Markdown, MarkdownStyle, MenuState};
 
 use crate::app::App;
 use crate::desk::{Desk, On};
@@ -159,7 +159,14 @@ impl App {
     fn unfolded_review(&self) -> Review {
         let mut review = self.new_review();
         review.fold_new(false);
+        review.hide_space(self.settings.hides_space);
         review
+    }
+
+    /// Whether lines that differ only in spaces are left out, of all changes and of those of one commit.
+    pub fn hide_pull_space(&mut self, hide: bool) {
+        self.pulls.files.hide_space(hide);
+        self.pulls.commit_files.hide_space(hide);
     }
 
     /// The one in sight, as it was seen last.
@@ -261,6 +268,7 @@ impl App {
         self.pulls.commit.clone_from(&commit);
         self.pulls.files_failed = None;
         self.pulls.commit_files = self.unfolded_review();
+        self.pulls.commit_files.hide_space(self.pulls.files.ignores_space());
         if let (Some(commit), Some((project, number)), Some(link)) = (commit, self.pulls.viewing, &self.link)
         {
             link.pull_diff(project, number, Some(commit));
@@ -730,16 +738,21 @@ pub(crate) fn log_view(log: Option<&Result<String, Failure>>, asked: String, loo
 }
 
 /// What somebody wrote there. Others may have written it, so only pages of the web open from it.
-pub(crate) fn styled(key: &str, said: &str, style: MarkdownStyle, look: &Look) -> El {
+pub(crate) fn written(key: &str, said: &str, style: MarkdownStyle, look: &Look) -> Markdown {
+    let ink = look.theme.t.info_foreground;
     let web = |url: &str| url.starts_with("https://") || url.starts_with("http://");
     look.markdown(said)
         .key(format!("md-{key}"))
         .style(style)
         .link_targets(web)
-        .on_link_tx(move |_: &mut App, url, tx: &mut Tx| {
+        // The line is only there under the pointer.
+        .link_style(move |_| {
+            let rest = Span::default().color(ink).underline(Color::TRANSPARENT);
+            Some((rest, LinkPaint::new().underline(ink)))
+        })
+        .on_link_tx(move |app: &mut App, url, tx: &mut Tx| {
             if web(url) {
-                drop(tx.open_url(url));
+                app.follow_address(url.to_owned(), tx);
             }
         })
-        .build(&look.theme.kit)
 }

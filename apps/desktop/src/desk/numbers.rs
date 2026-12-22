@@ -29,6 +29,21 @@ pub fn linked<'a>(said: &'a str, page: &str) -> Cow<'a, str> {
     out.into()
 }
 
+/// Where in what was written stands what is at `at` once its numbers are links. It has to be before the first of
+/// them in its line.
+pub fn origin(said: &str, page: &str, at: usize) -> usize {
+    let (mut start, mut before) = (0, 0);
+    for line in said.split_inclusive('\n') {
+        let end = start + line.len();
+        let after = linked(&said[..end], page).len();
+        if at < after {
+            return end.min(start + (at - before));
+        }
+        (start, before) = (end, after);
+    }
+    said.len()
+}
+
 fn of_line(line: &str, repository: &str, out: &mut String) {
     // Within code and within the words or the address of a link they stay as they are.
     let (mut code, mut brackets) = (false, 0_u32);
@@ -68,7 +83,7 @@ fn of_line(line: &str, repository: &str, out: &mut String) {
 
 #[cfg(test)]
 mod tests {
-    use super::linked;
+    use super::{linked, origin};
 
     const PAGE: &str = "https://github.com/a/b/pull/7";
 
@@ -77,6 +92,15 @@ mod tests {
         assert_eq!(linked("Closes #37.", PAGE), "Closes [#37](https://github.com/a/b/issues/37).");
         assert_eq!(linked("(#1, #2)", PAGE).matches("/issues/").count(), 2);
         assert_eq!(linked("ä #4", PAGE), "ä [#4](https://github.com/a/b/issues/4)");
+    }
+
+    #[test]
+    fn a_place_is_found_again_among_links() {
+        let said = "Closes #37 and #4\n\n- [ ] a #5\n- [ ] b\n";
+        let shown = linked(said, PAGE);
+        for (shown, place) in shown.match_indices("[ ]").zip(said.match_indices("[ ]")) {
+            assert_eq!(origin(said, PAGE, shown.0), place.0);
+        }
     }
 
     #[test]

@@ -185,6 +185,19 @@ impl App {
         }
     }
 
+    /// Ticks a task in the description of the pull request, or takes the tick away. `at` is where it stands as shown.
+    pub fn tick_task(&mut self, at: usize, done: bool) {
+        let Some(detail) = self.pulls.known().filter(|it| it.can.edit) else { return };
+        let mut body = detail.body.clone();
+        let above = body.len() - body.trim_start().len();
+        let at = above + numbers::origin(body.trim(), self.desk_page(On::Pull), at);
+        let is_task = body.get(at..at + 3).is_some_and(|it| it.starts_with('[') && it.ends_with(']'));
+        if is_task && !self.is_acting(On::Pull) {
+            body.replace_range(at + 1..at + 2, if done { "x" } else { " " });
+            self.act_on_pull(PullAct::Describe { body });
+        }
+    }
+
     pub fn react(&mut self, at: On, remark: String, kind: ReactionKind, on: bool) {
         self.desk_mut(at).reacting = None;
         match at {

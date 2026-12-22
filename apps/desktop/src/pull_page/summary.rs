@@ -52,7 +52,11 @@ fn description(app: &App, detail: &PullDetail, look: &Look) -> El {
         }
         let said = detail.body.trim();
         let said = if said.is_empty() { format!("_{}_", texts.pull_no_description) } else { said.to_owned() };
-        vec![col().w_full().min_h(24.0).child(words::body(app, On::Pull, "description", &said, look))]
+        let said = match detail.can.edit {
+            true => words::tasks(app, "description", &said, look),
+            false => words::body(app, On::Pull, "description", &said, look),
+        };
+        vec![col().w_full().min_h(24.0).child(said)]
     })
 }
 

@@ -18,7 +18,7 @@ const FILES: Access<App> = Access {
     write: |app| &mut app.pulls.files,
     choose: |_, _| {},
     refresh: |_| {},
-    ignore_space: |app, ignore| app.pulls.files.ignore_space(ignore),
+    ignore_space: App::hide_pull_space,
     shared: |_| false,
     can_discard: |_| false,
     discard: |_, _, _| {},
@@ -35,7 +35,6 @@ const FILES: Access<App> = Access {
 const COMMIT: Access<App> = Access {
     read: |app| &app.pulls.commit_files,
     write: |app| &mut app.pulls.commit_files,
-    ignore_space: |app, ignore| app.pulls.commit_files.ignore_space(ignore),
     can_comment: false,
     ..FILES
 };

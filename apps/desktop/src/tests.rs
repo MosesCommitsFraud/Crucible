@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod chat;
+mod defaults;
 mod frame;
 mod notices;
 mod rows;
@@ -5976,20 +5977,6 @@ fn what_threads_do_by_themselves_is_set_for_every_window() {
         let second = Window::connected(profile);
         assert!(second.rt.state.state.terms.resume);
     });
-}
-
-#[test]
-fn a_new_thread_takes_another_agent_at_a_limit_only_where_that_is_wanted() {
-    for wanted in [false, true] {
-        let mut app = scene("used-up");
-        let project = app.thread().and_then(|it| it.project);
-        app.new_thread(project);
-        app.account = Some("claude".into());
-        app.settings.switch_on_limit = wanted;
-        app.switch_if_used_up();
-        let now = app.account().map(|it| it.id.clone());
-        assert_eq!(now.as_deref(), Some(if wanted { "codex" } else { "claude" }));
-    }
 }
 
 #[test]

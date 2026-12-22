@@ -270,6 +270,8 @@ impl App {
             Err(failure) => counted.failed = Some(failure),
         }
         self.spending.refreshing &= self.spending.busy();
+        // The limits are among that.
+        self.start_again();
     }
 
     /// Asks once in a while, and soon after a turn ended.

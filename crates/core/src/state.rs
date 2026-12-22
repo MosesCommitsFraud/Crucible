@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_proto::{
-    Command, Delivery, Event, Item, ItemId, ItemKind, Overview, Project, ProjectId, Request, RequestId,
-    Terms, Thread, ThreadId, ThreadState, Time, ToolState, Turn, TurnId, TurnState,
+    Command, Defaults, Delivery, Event, Item, ItemId, ItemKind, Overview, Project, ProjectId, Request,
+    RequestId, Terms, Thread, ThreadId, ThreadState, Time, ToolState, Turn, TurnId, TurnState,
 };
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -17,6 +17,7 @@ pub struct State {
     /// Items that still change: running tools and unfinished thoughts.
     pub open_items: BTreeMap<ItemId, Item>,
     pub terms: Terms,
+    pub defaults: Box<Defaults>,
 }
 
 /// Whether so many days are over since then. With zero they never are.
@@ -162,6 +163,7 @@ impl State {
             requests: overview.requests.into_iter().map(|it| (it.id, it)).collect(),
             open_items: BTreeMap::new(),
             terms: overview.terms,
+            defaults: overview.defaults,
         }
     }
 
@@ -172,6 +174,7 @@ impl State {
             turns: self.turns.values().cloned().collect(),
             requests: self.requests.values().cloned().collect(),
             terms: self.terms,
+            defaults: self.defaults.clone(),
         }
     }
 
@@ -193,6 +196,7 @@ impl State {
                 self.projects.remove(project);
             }
             Event::Terms(terms) => self.terms = *terms,
+            Event::Defaults(defaults) => self.defaults.clone_from(defaults),
             Event::Thread(thread) => {
                 self.threads.insert(thread.id, thread.clone());
             }

@@ -19,14 +19,17 @@ use crate::typefaces::{Slot, Typeface};
 mod chat;
 mod diffs;
 mod general;
+mod laters;
 mod lines;
 mod looks;
 mod pages;
 mod search;
 mod sidebar;
+mod starts;
 mod threads;
 mod window;
 
+pub use laters::Laters;
 pub use lines::{Pick, choice, group, led, line, pick, setting};
 pub use looks::{Folds, small_balls};
 pub use pages::Page;
@@ -106,6 +109,7 @@ pub struct Settings {
     pub follows: Follows,
     /// Which of the agent's steps the chat shows.
     pub calls: crucible_chat::Calls,
+    pub pace: crucible_chat::Pace,
     /// What a screen reader hears from the open thread.
     pub aloud: Aloud,
     /// The title of the window begins with where the thread stands.
@@ -116,8 +120,6 @@ pub struct Settings {
     pub folds_files: bool,
     /// Changes are blue and orange instead of green and red.
     pub blue_orange: bool,
-    /// A new thread whose agent has used up its limit starts with another one that can work.
-    pub switch_on_limit: bool,
     /// Threads that work are folded away where the sidebar is one list.
     pub folds_working: bool,
     /// The editor that folders were opened in last.
@@ -187,13 +189,13 @@ impl Default for Settings {
             skills_in_slash: true,
             follows: Follows::default(),
             calls: crucible_chat::Calls::default(),
+            pace: crucible_chat::Pace::default(),
             aloud: Aloud::default(),
             title_says: false,
             hides_space: true,
             folds_files: true,
             blue_orange: false,
             folds_working: true,
-            switch_on_limit: false,
             editor: None,
         }
     }

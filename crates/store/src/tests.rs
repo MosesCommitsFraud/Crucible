@@ -62,6 +62,9 @@ fn a_reopened_database_holds_the_same_state() {
     world.step(Input::Command(Command::SetTerms {
         terms: Terms { settle: 0, clean: 9, worktrees: true, forget: 1, ..Terms::default() },
     }));
+    world.step(Input::Command(Command::SetDefaults {
+        defaults: Box::new(Defaults { folder: "~/code".into(), ..Defaults::default() }),
+    }));
     world.send("hello");
     let thought = ItemId::new();
     world.report(ProviderEvent::Item {

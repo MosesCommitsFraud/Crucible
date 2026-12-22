@@ -5,19 +5,33 @@ mod column;
 mod models;
 mod options;
 mod rail;
+mod traits;
 mod window;
 
 use crucible_kit::Look;
-use crucible_proto::{Account, Extra, Model};
+use crucible_proto::{Account, Chosen, Extra, Model};
 use crucible_theme::{font, size};
 use rune::{El, Key, KeyEvent, Keybind, TextEdit, Tx, el, row, text};
 
 use crate::app::{App, Setup};
 
 pub use options::{effort_name, efforts_of};
-pub use window::picker;
+pub use traits::traits;
+pub use window::{model_field, picker};
 
 const SEARCH: &str = "model-search";
+
+/// What a model is chosen for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wish {
+    /// The open thread, or the new one that is being written.
+    #[default]
+    Message,
+    /// New threads from now on.
+    Start,
+    /// New threads while the account of that one cannot work.
+    Fallback,
+}
 
 /// Whose models are listed while nothing is searched for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,6 +42,7 @@ pub enum Place {
 
 /// The open window.
 pub struct Picker {
+    wish: Wish,
     search: TextEdit,
     place: Place,
     /// Those the user left out are listed too.
@@ -57,17 +72,26 @@ impl Picker {
 
 impl App {
     pub fn pick(&mut self, tx: &mut Tx) {
-        let Some(place) = self.account().map(|it| Place::Account(it.id.clone())) else { return };
+        self.pick_for(Wish::Message, tx);
+    }
+
+    fn pick_for(&mut self, wish: Wish, tx: &mut Tx) {
+        let Some(place) = picked(self, wish).map(|it| Place::Account(it.0.id.clone())) else { return };
         let search = TextEdit::new("");
         self.picker =
-            Some(Picker { search, place, all: false, menu: None, line: 0, searched: String::new() });
+            Some(Picker { wish, search, place, all: false, menu: None, line: 0, searched: String::new() });
         self.point_at_chosen();
         tx.focus_when_shown(SEARCH, false);
     }
 
+    /// What the open window chooses a model for.
+    pub fn picks_for(&self) -> Option<Wish> {
+        self.picker.as_ref().map(|it| it.wish)
+    }
+
     /// The same window, with the keyboard at what the model can be told.
     pub fn pick_effort(&mut self, tx: &mut Tx) {
-        if self.picker.is_none() {
+        if self.picks_for() != Some(Wish::Message) {
             self.pick(tx);
         }
         self.go_aside(tx);
@@ -85,8 +109,9 @@ impl App {
     fn shows_more(&self) -> Option<bool> {
         let picker = self.picker.as_ref().filter(|it| !it.searches())?;
         let Place::Account(id) = &picker.place else { return None };
-        let of = self.accounts_here().iter().find(|it| it.id == *id)?;
-        of.models.iter().any(|it| is_hidden(self, of, it) && !is_chosen(self, of, it)).then_some(picker.all)
+        let of = accounts_for(self, picker.wish).iter().find(|it| it.id == *id)?;
+        let left_out = |it: &Model| is_hidden(self, of, it) && !is_chosen(self, picker.wish, of, it);
+        of.models.iter().any(left_out).then_some(picker.all)
     }
 
     fn toggle_all(&mut self) {
@@ -98,7 +123,8 @@ impl App {
     }
 
     fn point_at_chosen(&mut self) {
-        let chosen = self.listed().iter().position(|it| is_chosen(self, it.0, it.1));
+        let wish = self.picks_for().unwrap_or_default();
+        let chosen = self.listed().iter().position(|it| is_chosen(self, wish, it.0, it.1));
         self.point(chosen.unwrap_or(0));
     }
 
@@ -116,9 +142,9 @@ impl App {
         let Some(picker) = &self.picker else { return };
         let mut places = vec![Place::Starred];
         places.extend(
-            self.accounts_here()
+            accounts_for(self, picker.wish)
                 .iter()
-                .filter(|it| can_work(self, it))
+                .filter(|it| can_work(self, picker.wish, it))
                 .map(|it| Place::Account(it.id.clone())),
         );
         let at = places.iter().position(|it| *it == picker.place).unwrap_or(0);
@@ -147,6 +173,7 @@ impl App {
         if self.open.is_some() {
             self.new_thread(project);
         }
+        self.stands_in = None;
         let usual =
             project.and_then(|it| self.usual.get(&it)).filter(|it| it.0 == account).map(|it| it.1.clone());
         let found = self.accounts_here().iter().find(|it| it.id == account);
@@ -157,20 +184,7 @@ impl App {
         }
     }
 
-    /// A new thread of a project starts with the agent and model chosen there last, if that agent can work.
-    pub fn take_usual(&mut self) {
-        if self.open.is_some() {
-            return;
-        }
-        let Some((account, model)) = self.project.and_then(|it| self.usual.get(&it)).cloned() else { return };
-        let works =
-            self.accounts_here().iter().find(|it| it.id == account).is_some_and(|it| can_work(self, it));
-        if works {
-            self.choose_model(&account, &model);
-        }
-    }
-
-    fn choose_model(&mut self, account: &str, model: &str) {
+    pub fn choose_model(&mut self, account: &str, model: &str) {
         if self.open.is_none() {
             self.account = Some(account.to_owned());
             if let Some(project) = self.project {
@@ -193,8 +207,8 @@ impl App {
         if !self.takes_others() || !self.apart {
             return Vec::new();
         }
-        let offered = offered(self, "").into_iter().filter(|it| self.gets_too(it.0, it.1));
-        let others = offered.filter(|it| !is_chosen(self, it.0, it.1));
+        let offered = offered(self, Wish::Message, "").into_iter().filter(|it| self.gets_too(it.0, it.1));
+        let others = offered.filter(|it| !is_chosen(self, Wish::Message, it.0, it.1));
         others.map(|(account, model)| (account, with_model(self.setup(), account, &model.id))).collect()
     }
 
@@ -205,14 +219,14 @@ impl App {
     /// Gives the task to the model in this line too, or not any more. One of them always gets it.
     fn toggle_other(&mut self, line: usize) {
         let Some((account, model)) = self.listed().get(line).copied() else { return };
-        if !self.takes_others() {
+        if !self.takes_others() || self.picks_for() != Some(Wish::Message) {
             return;
         }
-        let chosen = is_chosen(self, account, model);
+        let chosen = is_chosen(self, Wish::Message, account, model);
         let other = (account.id.clone(), model.id.clone());
         if !self.apart {
             self.also.clear();
-            self.apart = true;
+            (self.apart, self.wished) = (true, true);
         }
         if chosen {
             if !self.also.is_empty() {
@@ -264,8 +278,9 @@ impl App {
             Key::Left if empty && bare => tx.focus_when_shown(rail::key_of(&picker.place), true),
             Key::Right if end && bare => {
                 // The choices are those of the chosen model, so the one the keys are on becomes that.
-                let new = self.listed().get(line).is_some_and(|it| !is_chosen(self, it.0, it.1));
-                if new { self.take(line, tx) } else { self.go_aside(tx) }
+                let wish = picker.wish;
+                let new = self.listed().get(line).is_some_and(|it| !is_chosen(self, wish, it.0, it.1));
+                if new && wish == Wish::Message { self.take(line, tx) } else { self.go_aside(tx) }
             }
             Key::Up | Key::Down => {
                 let line = if key.key == Key::Up { line.saturating_sub(1) } else { (line + 1).min(last) };
@@ -311,6 +326,9 @@ impl App {
 
     /// Puts the keyboard on what is chosen in the column, if the model can be told anything.
     fn go_aside(&mut self, tx: &mut Tx) {
+        if self.picks_for() != Some(Wish::Message) {
+            return;
+        }
         let first = options::reasoning(self).or_else(|| options::others(self).into_iter().next());
         if let Some(group) = first {
             let chosen = &group.choices[group.chosen(&self.setup())];
@@ -328,7 +346,7 @@ impl App {
         let all = group.choices.iter().skip(after).chain(group.choices.iter().take(after));
         let found = all
             .into_iter()
-            .find(|it| group.name(self, it.as_deref(), texts).to_lowercase().starts_with(&start));
+            .find(|it| group.name(current(self), it.as_deref(), texts).to_lowercase().starts_with(&start));
         if let Some(found) = found {
             tx.focus_when_shown(group.line_key(found.as_ref()), true);
         }
@@ -360,6 +378,12 @@ impl App {
 
     /// The window stays, for what this model can be told.
     fn take(&mut self, line: usize, tx: &mut Tx) {
+        let wish = self.picks_for().unwrap_or_default();
+        if wish != Wish::Message {
+            let chosen = self.listed().get(line).map(|it| as_told(self, wish, it.0, &it.1.id));
+            self.choose_default(wish, chosen);
+            return self.close_picker();
+        }
         let chosen = self.listed().get(line).map(|it| (it.0.id.clone(), it.1.id.clone()));
         let Some((account, model)) = chosen else { return };
         self.also.clear();
@@ -379,7 +403,7 @@ fn line_keys(number: usize) -> String {
 }
 
 /// The same way to work with another model, as far as its agent can do that.
-fn with_model(mut setup: Setup, account: &Account, model: &str) -> Setup {
+pub fn with_model(mut setup: Setup, account: &Account, model: &str) -> Setup {
     let found = account.models.iter().find(|it| it.id == model);
     let efforts = found.map(|it| it.efforts_in(account));
     setup.extras = found.map(|it| it.takes(setup.extras)).unwrap_or_default();
@@ -391,26 +415,63 @@ fn with_model(mut setup: Setup, account: &Account, model: &str) -> Setup {
     setup
 }
 
+/// A model with what was chosen for that wish before, as far as it can be told that.
+fn as_told(app: &App, wish: Wish, account: &Account, model: &str) -> Chosen {
+    let before = app.default_model(wish).cloned();
+    let (effort, extras) = before.map(|it| (it.effort, it.extras)).unwrap_or_default();
+    let setup = with_model(Setup { effort, extras, ..Setup::default() }, account, model);
+    Chosen {
+        account: account.id.clone(),
+        model: model.to_owned(),
+        effort: setup.effort,
+        extras: setup.extras,
+    }
+}
+
 /// Whether the next message can go there. A thread stays with its agent.
-fn can_work(app: &App, account: &Account) -> bool {
-    match app.thread() {
+pub fn can_work(app: &App, wish: Wish, account: &Account) -> bool {
+    match app.thread().filter(|_| wish == Wish::Message) {
         Some(thread) => account.id == thread.account,
         // The same login twice would only list every model twice.
         None => account.problem.is_none() && account.same_as.is_none(),
     }
 }
 
+/// The accounts a model can come from. What is set for new threads is about this computer.
+fn accounts_for(app: &App, wish: Wish) -> &[Account] {
+    if wish == Wish::Message { app.accounts_here() } else { &app.accounts }
+}
+
+/// The model that is marked as chosen. Where nothing was set, it is the one there is without that.
+pub fn picked(app: &App, wish: Wish) -> Option<(&Account, &Model)> {
+    if wish == Wish::Message {
+        return app.account().zip(current(app));
+    }
+    let start = || app.default_model(Wish::Start);
+    let set = app.default_model(wish).or_else(start).and_then(|it| find(app, it));
+    set.or_else(|| {
+        let first = app.accounts.iter().find(|it| can_work(app, wish, it) && !it.models.is_empty())?;
+        Some((first, &first.models[0]))
+    })
+}
+
+/// Who runs it and what it is, if both are there.
+pub fn find<'a>(app: &'a App, chosen: &Chosen) -> Option<(&'a Account, &'a Model)> {
+    let account = app.accounts.iter().find(|it| it.id == chosen.account)?;
+    Some((account, account.models.iter().find(|it| it.id == chosen.model)?))
+}
+
 /// The models that can be chosen, with who runs them.
-fn offered<'a>(app: &'a App, search: &str) -> Vec<(&'a Account, &'a Model)> {
+fn offered<'a>(app: &'a App, wish: Wish, search: &str) -> Vec<(&'a Account, &'a Model)> {
     // What is in use is always there.
-    let shown = |it: &(&Account, &Model)| !is_hidden(app, it.0, it.1) || is_chosen(app, it.0, it.1);
-    found(app, search).into_iter().filter(shown).collect()
+    let shown = |it: &(&Account, &Model)| !is_hidden(app, it.0, it.1) || is_chosen(app, wish, it.0, it.1);
+    found(app, wish, search).into_iter().filter(shown).collect()
 }
 
 /// All of them, also those the user left out.
-fn found<'a>(app: &'a App, search: &str) -> Vec<(&'a Account, &'a Model)> {
+fn found<'a>(app: &'a App, wish: Wish, search: &str) -> Vec<(&'a Account, &'a Model)> {
     let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
-    let accounts = app.accounts_here().iter().filter(|it| can_work(app, it));
+    let accounts = accounts_for(app, wish).iter().filter(|it| can_work(app, wish, it));
     let models = accounts.flat_map(|account| account.models.iter().map(move |model| (account, model)));
     models
         .filter(|(account, model)| {
@@ -423,18 +484,18 @@ fn found<'a>(app: &'a App, search: &str) -> Vec<(&'a Account, &'a Model)> {
 /// What the window lists. A search goes through every agent. The favourites of an agent come first, and what was left
 /// out last.
 fn listed<'a>(app: &'a App, picker: &Picker) -> Vec<(&'a Account, &'a Model)> {
-    let search = picker.search.text.trim();
+    let (wish, search) = (picker.wish, picker.search.text.trim());
     let Place::Account(id) = &picker.place else {
-        let all = offered(app, search);
+        let all = offered(app, wish, search);
         return all.into_iter().filter(|it| picker.searches() || is_starred(app, it.0, it.1)).collect();
     };
     if picker.searches() {
-        return offered(app, search);
+        return offered(app, wish, search);
     }
-    let mut models = if picker.all { found(app, search) } else { offered(app, search) };
+    let mut models = if picker.all { found(app, wish, search) } else { offered(app, wish, search) };
     models.retain(|it| it.0.id == *id);
     models.sort_by_key(|it| {
-        let left_out = is_hidden(app, it.0, it.1) && !is_chosen(app, it.0, it.1);
+        let left_out = is_hidden(app, it.0, it.1) && !is_chosen(app, wish, it.0, it.1);
         (left_out, !is_starred(app, it.0, it.1))
     });
     models
@@ -455,8 +516,8 @@ pub fn current(app: &App) -> Option<&Model> {
     models.iter().find(|it| Some(&it.id) == chosen.as_ref()).or(models.first())
 }
 
-fn is_chosen(app: &App, account: &Account, model: &Model) -> bool {
-    app.account().is_some_and(|it| it.id == account.id) && current(app).is_some_and(|it| it.id == model.id)
+fn is_chosen(app: &App, wish: Wish, account: &Account, model: &Model) -> bool {
+    picked(app, wish).is_some_and(|it| it.0.id == account.id && it.1.id == model.id)
 }
 
 fn line_key(line: usize) -> String {

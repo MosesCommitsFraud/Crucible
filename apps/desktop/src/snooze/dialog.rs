@@ -220,7 +220,7 @@ fn written(date: DateValue, texts: &Texts) -> String {
 }
 
 /// The calendar in the language of the window.
-fn labels(texts: &'static Texts) -> DateLabels {
+pub fn labels(texts: &'static Texts) -> DateLabels {
     fn split<const N: usize>(all: &'static str) -> [&'static str; N] {
         let mut names = all.split(' ');
         std::array::from_fn(|_| names.next().unwrap_or_default())

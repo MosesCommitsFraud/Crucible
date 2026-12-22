@@ -355,6 +355,16 @@ pub struct App {
     pub folds: crate::settings::Folds,
     /// What is written into the field for the days until a thread settles.
     pub settle_days: rune_kit::NumberFieldState,
+    /// The lines of the times a thread can be put off to.
+    pub laters: crate::settings::Laters,
+    /// The folder that is typed for new projects.
+    pub folder: TextEdit,
+    /// Which small window of the settings is open.
+    pub popped: Option<&'static str>,
+    /// The user chose something for the new thread that is being written.
+    pub wished: bool,
+    /// The model that the fallback stands in for in a new thread.
+    pub stands_in: Option<crucible_proto::Chosen>,
     /// The page with every part of the kit, for pictures of it.
     #[cfg(debug_assertions)]
     pub gallery: bool,
@@ -550,6 +560,11 @@ impl App {
             typefaces: crate::typefaces::Choosing::default(),
             folds: crate::settings::Folds::default(),
             settle_days: rune_kit::NumberFieldState::empty(),
+            laters: Default::default(),
+            folder: TextEdit::new(""),
+            popped: None,
+            wished: false,
+            stands_in: None,
             #[cfg(debug_assertions)]
             gallery: false,
             picker: None,
@@ -727,6 +742,10 @@ impl App {
         self.speak(tx);
         let filtered = self.chat.show_calls(self.settings.calls);
         let now = (self.clock)();
+        let (written, rest) = self.chat.keep_pace(self.settings.pace, now);
+        if let Some(rest) = rest {
+            tx.wake_after(Duration::from_millis(rest.max(1)));
+        }
         let problem = self.problem.is_some();
         let forgot = self.forget_notice(now, tx) | self.keep_toasts(tx) | self.keep_quitting(tx);
         let reviews = [&mut self.review, &mut self.pulls.files, &mut self.history.files];
@@ -769,7 +788,7 @@ impl App {
         tx.wake_after(Duration::from_millis(pace - now % pace));
         // Not only if nothing else is new, since it takes note of them.
         let arrived = self.pictures.arrived() | self.emblems.arrived();
-        arrived || due || went_on || forgot || filtered || problem != self.problem.is_some()
+        arrived || due || went_on || forgot || filtered || written || problem != self.problem.is_some()
     }
 
     /// What [`hear`](Self::hear) does, in a window that can scroll to what has come.
@@ -966,6 +985,7 @@ impl App {
                 self.connection = Connection::Connected;
                 self.breakage = None;
                 self.take_over(None, overview);
+                self.defaults_known();
                 self.look_up();
                 self.look_at_start();
                 self.refreshed(None);
@@ -1035,6 +1055,9 @@ impl App {
             self.thread_is_gone(*thread);
         }
         self.state.apply(&event);
+        if matches!(&event, Event::Defaults(_)) {
+            self.defaults_known();
+        }
         if let Event::Turn(turn) = &event
             && !turn.state.is_active()
         {
@@ -1452,7 +1475,8 @@ impl App {
         self.project = wanted.filter(|it| self.state.projects.contains_key(it));
         (self.open, self.listed) = (None, None);
         self.origin = None;
-        self.take_usual();
+        self.wished = false;
+        self.start_as_set();
         self.look_at_project();
         self.look_at_terminal();
     }
@@ -1471,7 +1495,7 @@ impl App {
         self.free = project.is_none();
         self.project = project;
         self.widen(project);
-        self.take_usual();
+        self.start_again();
         self.look_at_project();
         self.look_at_terminal();
     }
@@ -1620,7 +1644,9 @@ impl App {
         let thread = match self.open {
             Some(thread) => thread,
             None => {
-                self.switch_if_used_up();
+                if !self.wished {
+                    self.take_fallback();
+                }
                 // Without words, the thread is named after what came with it.
                 let name = if text.is_empty() { &self.attached()[0].name } else { &text };
                 let Some(account) = self.account() else { return };
@@ -1721,7 +1747,10 @@ impl App {
                 }
                 self.run(Command::Configure { thread, model, effort, mode });
             }
-            None => self.setup = setup,
+            None => {
+                self.setup = setup;
+                (self.wished, self.stands_in) = (true, None);
+            }
         }
     }
 

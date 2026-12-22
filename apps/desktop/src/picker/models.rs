@@ -7,7 +7,7 @@ use rune::{Cursor, El, Keybind, Mods, ScrollSpec, TextStyle, Tx, col, icon, row,
 use rune_kit::TextInput;
 
 use super::window::faint;
-use super::{Picker, Place, SEARCH, is_chosen, is_starred, line_key, line_keys};
+use super::{Picker, Place, SEARCH, Wish, is_chosen, is_starred, line_key, line_keys};
 use crate::app::App;
 use crate::choice;
 use crate::emblem::account_sign;
@@ -93,7 +93,8 @@ pub fn models(app: &App, picker: &Picker, look: &Look) -> El {
 fn line(app: &App, picker: &Picker, at: usize, account: &Account, model: &Model, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let pointed = picker.search.focused && picker.at() == at;
-    let chosen = is_chosen(app, account, model) || app.gets_too(account, model);
+    let message = picker.wish == Wish::Message;
+    let chosen = is_chosen(app, picker.wish, account, model) || message && app.gets_too(account, model);
     let starred = is_starred(app, account, model);
     let (glyph, ink, label) = if starred {
         (&icons::STAR_FILLED, t.warning, texts.unstar)
@@ -118,7 +119,7 @@ fn line(app: &App, picker: &Picker, at: usize, account: &Account, model: &Model,
         .keeps_focus()
         .child(if always || pointed { sign } else { sign.group_opacity(0.0, 1.0) })
         .on_press(move |app: &mut App| app.star(&of.0, &of.1));
-    let keys = (at < 9).then(|| {
+    let keys = (at < 9 && message).then(|| {
         let keys = caps(&Keybind::new(&line_keys(at + 1)), texts).unwrap_or_default();
         row().key("keys").child(keycaps(look, &[keys.join("+")])).a11y_hidden()
     });

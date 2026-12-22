@@ -164,7 +164,7 @@ fn a_thread_is_out_of_sight_until_its_time_and_comes_back_marked() {
 
         // The window looks at the clock once a minute.
         let now = clock() - 60_000;
-        choose(&mut window, two, &["snooze", "hour"]);
+        choose(&mut window, two, &["snooze", "after-60"]);
         window.until(|app| snoozed(app, two).is_some());
         let until = snoozed(&window.rt.state, two).unwrap();
         assert!((now + HOUR..=clock() + HOUR).contains(&until), "{until}");

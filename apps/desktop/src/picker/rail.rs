@@ -5,7 +5,7 @@ use crucible_theme::icons;
 use rune::{Color, Cursor, El, FocusGroupAxis, IntoPressHandler, ScrollSpec, Tx, col, el, icon, row};
 
 use super::window::faint;
-use super::{Picker, Place, can_work};
+use super::{Picker, Place, Wish, accounts_for, can_work};
 use crate::app::App;
 use crate::emblem::account_sign;
 use crate::settings::Page;
@@ -34,14 +34,14 @@ pub fn rail(app: &App, picker: &Picker, look: &Look) -> El {
         }
     };
     let star = icon(&icons::STAR_FILLED, 20.0).color(t.foreground).a11y_hidden();
-    let accounts = app.accounts_here().iter().filter(|it| it.expected()).map(|it| {
-        let ready = can_work(app, it);
-        let label = match (&it.problem, app.thread()) {
+    let all = accounts_for(app, picker.wish);
+    let accounts = all.iter().filter(|it| it.expected()).map(|it| {
+        let ready = can_work(app, picker.wish, it);
+        let label = match (&it.problem, app.thread().filter(|_| picker.wish == Wish::Message)) {
             (Some(problem), _) => format!("{}: {problem}", it.name),
             (None, Some(_)) if !ready => texts.stays_with_agent.replace("{}", &it.name),
             (None, None) if !ready => {
-                let with =
-                    it.same_as.as_ref().and_then(|id| app.accounts_here().iter().find(|it| it.id == *id));
+                let with = it.same_as.as_ref().and_then(|id| all.iter().find(|it| it.id == *id));
                 let with = with.map(|it| texts.same_login.replace("{}", &it.name)).unwrap_or_default();
                 format!("{}\n{with}", it.name)
             }

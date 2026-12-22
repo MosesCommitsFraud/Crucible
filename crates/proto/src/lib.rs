@@ -2,6 +2,7 @@
 //! data model they carry. This crate does no input or output.
 
 pub mod blob;
+pub mod defaults;
 pub mod frame;
 pub mod hello;
 pub mod ids;
@@ -12,6 +13,7 @@ pub mod terminal;
 pub mod writing;
 
 pub use blob::Blob;
+pub use defaults::{Chosen, Day, Defaults, Later, Start};
 pub use frame::{Channel, Decoder, Frame, FrameError};
 pub use hello::{Hello, Incompatible, PROTOCOL};
 pub use ids::{CommandId, HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};

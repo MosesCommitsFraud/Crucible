@@ -108,6 +108,7 @@ impl App {
                 link.accounts(Call::RemoveAccount { account });
             }
         }
+        self.start_again();
     }
 
     pub fn check_accounts(&mut self) {

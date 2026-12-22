@@ -713,7 +713,7 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
             servers: vec!["origin".into()],
         }),
     );
-    let overview = Overview { projects, threads, turns, requests, terms: Terms::default() };
+    let overview = Overview { projects, threads, turns, requests, ..Overview::default() };
     app.hear(News::from(Update::Snapshot { seq: 0, overview }));
     // Drawn without the buttons of a window, as the pictures are.
     app.buttons = Some(0.0);

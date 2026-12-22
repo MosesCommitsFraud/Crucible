@@ -17,6 +17,8 @@ pub struct Asked<'a> {
 pub struct Answer {
     pub status: u16,
     pub text: String,
+    /// Another server that has it, which was not asked, since it must not see the sign-in.
+    pub leads: Option<String>,
 }
 
 /// A renamed project leads to its new place. More than this is a circle.
@@ -27,15 +29,17 @@ pub async fn send(asked: Asked<'_>) -> Result<Answer, Trouble> {
     let mut url = asked.url.to_owned();
     let mut hops = 0;
     loop {
-        let (answer, next) = once(&asked, &url).await?;
-        if next.is_empty() || origin(&next) != origin(&url) || hops == HOPS {
-            return Ok(answer);
+        let answer = once(&asked, &url).await?;
+        match &answer.leads {
+            Some(next) if origin(next) == origin(&url) && hops < HOPS => {
+                (url, hops) = (next.clone(), hops + 1)
+            }
+            _ => return Ok(answer),
         }
-        (url, hops) = (next, hops + 1);
     }
 }
 
-async fn once(asked: &Asked<'_>, url: &str) -> Result<(Answer, String), Trouble> {
+async fn once(asked: &Asked<'_>, url: &str) -> Result<Answer, Trouble> {
     let mut command = Command::new("curl");
     // What is asked comes in on the side, since every program can read the arguments.
     command.args(["--disable", "--config", "-"]);
@@ -67,7 +71,7 @@ fn quoted(said: &str) -> String {
     said.replace('\n', "\\n").replace('\r', "\\r").replace('\t', "\\t")
 }
 
-fn read(said: Said) -> Result<(Answer, String), Trouble> {
+fn read(said: Said) -> Result<Answer, Trouble> {
     let failed = || Trouble::Failed(said.error.trim().to_owned());
     if !said.fine {
         return Err(failed());
@@ -75,7 +79,8 @@ fn read(said: Said) -> Result<(Answer, String), Trouble> {
     let (text, end) = said.out.rsplit_once('\n').ok_or_else(failed)?;
     let (status, next) = end.split_once(' ').unwrap_or((end, ""));
     let status = status.parse().map_err(|_| failed())?;
-    Ok((Answer { status, text: text.to_owned() }, next.to_owned()))
+    let leads = Some(next.to_owned()).filter(|it| !it.is_empty());
+    Ok(Answer { status, text: text.to_owned(), leads })
 }
 
 /// The server with its scheme, `https://host`.
@@ -153,6 +158,7 @@ mod tests {
             panic!("no answer")
         };
         assert_eq!((answer.status, answer.text.as_str()), (302, "gone"));
+        assert_eq!(answer.leads.as_deref(), Some("http://127.0.0.1:1/x"));
     }
 
     #[test]

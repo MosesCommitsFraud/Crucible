@@ -232,12 +232,7 @@ pub fn source_control(app: &App, look: &Look) -> Vec<El> {
     let programs = programs.chain(failed).collect();
     vec![
         group(look, "programs", Some(texts.programs), programs),
-        group(
-            look,
-            "hosting",
-            Some(texts.issues_and_pulls),
-            vec![line(look, texts.hosting_unknown, Some(texts.hosting_detail)).key("state")],
-        ),
+        group(look, "services", Some(texts.services), crate::services::rows(app, look)),
     ]
 }
 

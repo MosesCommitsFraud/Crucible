@@ -173,7 +173,11 @@ impl App {
             Page::Storage => self.measure_storage(),
             Page::Agents => self.look_at_extensions(),
             Page::Usage => self.ask_spent(),
-            Page::SourceControl | Page::Environments => self.ask_machine(),
+            Page::SourceControl => {
+                self.ask_machine();
+                self.look_at_services();
+            }
+            Page::Environments => self.ask_machine(),
             Page::Mcp => self.look_at_mcp(),
             Page::Teams => self.look_at_templates(),
             _ => {}

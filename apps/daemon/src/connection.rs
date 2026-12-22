@@ -618,6 +618,17 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, async move { engine.write_title(thread).await }));
                 continue;
             }
+            Call::Services => engine.services(None).await,
+            Call::SignInTo { key } => {
+                let engine = engine.clone();
+                // It asks the service first.
+                let look = async move { engine.sign_in_to(key).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::SignOutOf { service } => {
+                engine.services(Some(crate::services::Change::Forget(service))).await
+            }
             Call::McpSetups => engine.mcp_setups(None).await,
             Call::SetUpMcp { server } => {
                 engine.mcp_setups(Some(crate::engine::McpChange::Set(Box::new(server)))).await

@@ -1,0 +1,158 @@
+//! Bitbucket in the cloud. No program of its own asks it, so the user gives Crucible a token.
+
+mod pipelines;
+mod pulls;
+
+use crucible_proto::{
+    Failure, Issue, IssueAct, IssueDetail, Reason, Release, ReleaseDetail, ReleaseDraft, Service, ServiceKey,
+};
+use serde_json::Value;
+
+use crate::keys;
+use crate::read::{failed, list, part};
+use crate::remote::Remote;
+use crate::run::Trouble;
+use crate::web::{self, Answer, Asked};
+
+const SERVER: &str = "https://api.bitbucket.org/2.0";
+/// It gives an empty page for more than this.
+const PAGE: usize = 50;
+/// So many pages of one list are asked for.
+const PAGES: usize = 6;
+
+pub struct Bitbucket {
+    base: String,
+    workspace: String,
+    repository: String,
+    /// The header that says who asks, or `None` to take the one of the user's token.
+    header: Option<String>,
+}
+
+impl Bitbucket {
+    /// `None` if the address leads elsewhere on that server.
+    pub fn new(remote: &Remote) -> Option<Self> {
+        let (workspace, repository) = remote.path.split_once('/').filter(|it| !it.1.contains('/'))?;
+        Some(Self { header: None, ..Self::through(SERVER.into(), String::new(), workspace, repository) })
+    }
+
+    /// Asks this server, with this header.
+    pub fn through(base: String, header: String, workspace: &str, repository: &str) -> Self {
+        Self { base, workspace: workspace.into(), repository: repository.into(), header: Some(header) }
+    }
+
+    /// The address of something in the repository.
+    fn at(&self, rest: &str) -> String {
+        format!("repositories/{}/{}/{rest}", part(&self.workspace), part(&self.repository))
+    }
+
+    /// The page of something in the repository.
+    fn page(&self, rest: &str) -> String {
+        format!("https://bitbucket.org/{}/{}/{rest}", self.workspace, self.repository)
+    }
+
+    async fn say(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Answer, Failure> {
+        let header = match &self.header {
+            Some(header) => header.clone(),
+            None => keys::header(&keys::key(Service::Bitbucket).ok_or(Reason::NoBitbucketKey)?),
+        };
+        send(&format!("{}/{path}", self.base), &header, method, body).await
+    }
+
+    async fn ask(&self, path: &str) -> Result<Value, Failure> {
+        read(&self.say("GET", path, None).await?.text)
+    }
+
+    /// A list, with the pages that follow it.
+    async fn all(&self, path: &str) -> Result<Vec<Value>, Failure> {
+        let sign = if path.contains('?') { '&' } else { '?' };
+        let mut path = format!("{path}{sign}pagelen={PAGE}");
+        let mut all = Vec::new();
+        for _ in 0..PAGES {
+            let mut said = self.ask(&path).await?;
+            all.extend(list(&said["values"].take()).iter().cloned());
+            // Only on the same server, since the token goes along.
+            let next = said["next"].as_str().and_then(|it| it.strip_prefix(&self.base)?.strip_prefix('/'));
+            match next {
+                Some(next) => path = next.to_owned(),
+                None => break,
+            }
+        }
+        Ok(all)
+    }
+
+    async fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, Failure> {
+        read(&self.say(method, path, Some(body)).await?.text)
+    }
+
+    /// Atlassian closes the issues of Bitbucket. Those of a project are in Jira.
+    pub async fn issues(&self, _: bool, _: &str) -> Result<Vec<Issue>, Failure> {
+        Err(Reason::NotOffered.into())
+    }
+
+    pub async fn issue(&self, _: u64) -> Result<IssueDetail, Failure> {
+        Err(Reason::NotOffered.into())
+    }
+
+    pub async fn create_issue(&self, _: &str, _: &str) -> Result<u64, Failure> {
+        Err(Reason::NotOffered.into())
+    }
+
+    pub async fn change_issue(&self, _: u64, _: &IssueAct) -> Result<(), Failure> {
+        Err(Reason::NotOffered.into())
+    }
+
+    pub async fn releases(&self) -> Result<Vec<Release>, Failure> {
+        Err(Reason::NotOffered.into())
+    }
+
+    pub async fn release(&self, _: &str) -> Result<ReleaseDetail, Failure> {
+        Err(Reason::NotOffered.into())
+    }
+
+    pub async fn save_release(&self, _: Option<&str>, _: &ReleaseDraft) -> Result<(), Failure> {
+        Err(Reason::NotOffered.into())
+    }
+
+    pub async fn delete_release(&self, _: &str) -> Result<(), Failure> {
+        Err(Reason::NotOffered.into())
+    }
+}
+
+/// Whose key it is. A token of a repository belongs to nobody, and the server does not say more about it.
+pub async fn owner(key: &ServiceKey) -> Result<String, Failure> {
+    let said = send(&format!("{SERVER}/user"), &keys::header(key), "GET", None).await?;
+    Ok(name(&read(&said.text)?))
+}
+
+async fn send(url: &str, header: &str, method: &str, body: Option<&Value>) -> Result<Answer, Failure> {
+    let headers = [header.to_owned(), "Accept: application/json, text/plain, */*".to_owned()];
+    let body = body.map(Value::to_string);
+    let asked = Asked { method, url, headers: &headers, body: body.as_deref() };
+    let answer = web::send(asked).await.map_err(|trouble| match trouble {
+        Trouble::Missing => failed("curl is missing"),
+        Trouble::Failed(said) => failed(format!("Bitbucket: {said}")),
+    })?;
+    match answer.status {
+        200..=399 => Ok(answer),
+        401 => Err(Reason::NoBitbucketKey.into()),
+        status => {
+            let said: Value = serde_json::from_str(&answer.text).unwrap_or_default();
+            let why =
+                said["error"]["message"].as_str().map_or_else(|| format!("HTTP {status}"), str::to_owned);
+            Err(failed(format!("Bitbucket: {why}")))
+        }
+    }
+}
+
+fn read(said: &str) -> Result<Value, Failure> {
+    if said.trim().is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_str(said).map_err(|error| failed(format!("Bitbucket: {error}")))
+}
+
+/// Apps have only the long name.
+fn name(person: &Value) -> String {
+    let names = [&person["nickname"], &person["display_name"]];
+    names.into_iter().find_map(Value::as_str).unwrap_or_default().to_owned()
+}

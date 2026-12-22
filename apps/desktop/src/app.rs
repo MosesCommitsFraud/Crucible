@@ -412,6 +412,7 @@ pub struct App {
     pub machine: Machine,
     /// MCP servers set up in Crucible.
     pub set_up: crate::mcp::Mcp,
+    pub services: crate::services::Services,
     /// The user's own team templates.
     pub templates: crate::templates::Templates,
     pub sidebar: bool,
@@ -585,6 +586,7 @@ impl App {
             spending: Spending::default(),
             machine: Machine::default(),
             set_up: crate::mcp::Mcp::default(),
+            services: crate::services::Services::default(),
             templates: crate::templates::Templates::default(),
             sidebar: true,
             settings: Settings::default(),
@@ -822,6 +824,7 @@ impl App {
             News::AccountTasks(limits) => self.agents.task_limits = Some(limits),
             News::ModelClasses(classes) => self.agents.classes = Some(classes),
             News::Mcp(Ok(servers)) => (self.set_up.list, self.set_up.failed) = (Some(servers), None),
+            News::Services(answer) => self.services_known(answer),
             News::Templates(Ok(list)) => (self.templates.list, self.templates.failed) = (Some(list), None),
             News::Templates(Err(failure)) => {
                 self.templates.failed = Some(failure);

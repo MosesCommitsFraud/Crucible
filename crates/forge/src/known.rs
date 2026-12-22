@@ -11,6 +11,7 @@ use crate::remote::Remote;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Azure,
+    Bitbucket,
     GitLab,
     Forgejo,
 }
@@ -45,6 +46,8 @@ fn by_name(name: &str) -> Option<Kind> {
     let part = |wanted: &str| name.split('.').any(|it| it == wanted);
     if ["dev.azure.com", "ssh.dev.azure.com"].contains(&name) || name.ends_with(".visualstudio.com") {
         Some(Kind::Azure)
+    } else if name == "bitbucket.org" {
+        Some(Kind::Bitbucket)
     } else if part("gitlab") {
         Some(Kind::GitLab)
     } else if part("codeberg") || part("forgejo") || part("gitea") {
@@ -70,6 +73,7 @@ mod tests {
         {
             assert_eq!(by_name(host), Some(Kind::Azure), "{host}");
         }
+        assert_eq!(by_name("bitbucket.org"), Some(Kind::Bitbucket));
         for host in ["notgitlab.org", "dev.azure.com.evil.org"] {
             assert_eq!(by_name(host), None, "{host}");
         }

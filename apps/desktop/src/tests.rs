@@ -948,6 +948,35 @@ fn an_mcp_server_is_set_up_and_removed() {
 }
 
 #[test]
+fn a_service_takes_a_token_and_says_whose_it_is() {
+    use crucible_proto::{Reason, Service, SignedIn};
+    let texts = texts();
+    let mut window = Window::sized((1100.0, 1600.0), |app| *app = scene("source-control"));
+    window.settle();
+    assert!(window.shows(texts.bitbucket_detail) && !window.shows(texts.bitbucket_token_detail));
+    window.click("/Bitbucket/line/act");
+    window.settle();
+    assert!(window.shows(texts.bitbucket_token_detail));
+    window.rt.update(|app, _| app.services.token = rune::TextEdit::new(" t0k "));
+    window.settle();
+    window.click("/services/rows/end/go");
+    window.settle();
+    assert!(window.rt.state.services.asking);
+    // The service refuses it, so what was typed stays.
+    window.rt.update(|app, _| app.hear(News::Services(Err(Reason::NoBitbucketKey.into()))));
+    window.settle();
+    assert!(window.shows(texts.because_no_bitbucket_key));
+    assert_eq!(window.rt.state.services.token.text, " t0k ");
+    window.click("/services/rows/end/go");
+    let signed = SignedIn { service: Service::Bitbucket, name: "Anna".into() };
+    window.rt.update(|app, _| app.hear(News::Services(Ok(vec![signed]))));
+    window.settle();
+    assert!(window.shows(&format!("{} · Anna", texts.service_signed_in)));
+    assert!(!window.shows(texts.bitbucket_token_detail) && window.shows(texts.service_sign_out));
+    assert!(window.rt.state.services.token.text.is_empty());
+}
+
+#[test]
 fn a_model_is_put_into_a_class() {
     let texts = texts();
     let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("agents"));

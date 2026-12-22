@@ -2110,10 +2110,6 @@ async fn files_of_a_thread_are_listed_read_and_saved() {
     let project = ProjectId::new();
     let worktree = branch_in(&mut app, &root, project).await;
     let thread = app.thread;
-    let refused = |result: Result<Reply, ClientError>| match result {
-        Err(ClientError::Refused(failure)) => failure.reason,
-        other => panic!("{other:?}"),
-    };
     // Its worktree is only made with the first message.
     assert_eq!(refused(soon(app.client.call(Call::Files { thread })).await), Some(Reason::NoFolder));
     let of_project = soon(app.client.call(Call::ProjectFiles { project })).await.unwrap();
@@ -2155,6 +2151,34 @@ async fn the_programs_for_source_control_are_named() {
     );
     // The tests themselves need Git.
     assert!(tools[0].version.is_some());
+    daemon.stop().await;
+}
+
+fn refused(result: Result<Reply, ClientError>) -> Option<Reason> {
+    match result {
+        Err(ClientError::Refused(failure)) => failure.reason,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_service_is_signed_in_to_only_with_a_token() {
+    let (_dir, profile) = profile();
+    std::fs::create_dir_all(profile.data()).unwrap();
+    let kept = r#"[{ "service": "bitbucket", "token": "t0", "name": "Anna" }]"#;
+    std::fs::write(profile.data().join("services.json"), kept).unwrap();
+    let daemon = Daemon::start(&profile);
+    let app = App::open(&profile).await;
+    let names = async |call| match soon(app.client.call(call)).await.unwrap() {
+        Reply::Services { services } => services.into_iter().map(|it| it.name).collect::<Vec<_>>(),
+        _ => panic!("another answer"),
+    };
+    assert_eq!(names(Call::Services).await, ["Anna"]);
+    let service = crucible_proto::Service::Bitbucket;
+    let key = crucible_proto::ServiceKey { service, user: String::new(), token: "two lines\nhere".into() };
+    assert_eq!(refused(soon(app.client.call(Call::SignInTo { key })).await), Some(Reason::BadToken));
+    assert_eq!(names(Call::Services).await, ["Anna"]);
+    assert!(names(Call::SignOutOf { service }).await.is_empty());
     daemon.stop().await;
 }
 

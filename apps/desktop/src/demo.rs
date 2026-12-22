@@ -444,8 +444,11 @@ const OWN: &[Scene] = &[
             extra,
             choices: ids.iter().map(|it| pick(it)).collect(),
         };
-        app.accounts[0].models[0].offers =
-            vec![offer(Extra::Speed, &["fast"]), offer(Extra::Thinking, &["off"])];
+        app.accounts[0].models[0].offers = vec![
+            offer(Extra::Speed, &["fast"]),
+            offer(Extra::Thinking, &["off"]),
+            offer(Extra::Window, &["1m"]),
+        ];
         let extras = [(Extra::Speed, "fast".to_owned())].into();
         app.configure(Setup { effort: Some("high".into()), extras, ..app.setup() });
         app.pick_effort(&mut Tx::default());

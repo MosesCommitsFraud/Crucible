@@ -63,6 +63,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let zoom = app.settings.zoom_in(cx.system_text_scale(), room);
     app.drawn.set(zoom);
     cx.zoom(zoom);
+    // Enter presses whatever button has the keyboard, on every system.
+    cx.press_on_return();
     let (bar, own_buttons) = bar(app);
     if own_buttons {
         cx.titlebar_height(bar * zoom);

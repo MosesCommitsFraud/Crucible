@@ -9,7 +9,6 @@ use rune_kit::{TextArea, TextAreaMetrics};
 use crate::app::App;
 use crate::attach::{attached, blind};
 use crate::banner::above;
-use crate::modes::modes;
 use crate::picker::picker;
 use crate::{mention, slash, strip};
 
@@ -38,16 +37,12 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
                 .key("attach"),
         )
         .child(spacer())
-        .child(
-            row()
-                .key("setup")
-                .min_w(0.0)
-                .shrink()
-                .gap(2.0)
-                .center_y()
-                .children(picker(app, look, width >= size::CHAT_TIGHTER, layer))
-                .children(app.open.map(|_| modes(app, look, width >= size::CHAT_TIGHTER, layer))),
-        )
+        .child(row().key("setup").min_w(0.0).shrink().gap(2.0).center_y().children(picker(
+            app,
+            look,
+            width >= size::CHAT_TIGHTER,
+            layer,
+        )))
         .child(if asks { answers(app, look) } else { controls(app, look) });
     let field = col()
         .key("write")

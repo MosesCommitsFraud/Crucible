@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use crucible_kit::Look;
-use crucible_proto::Project;
+use crucible_proto::{Account, Project};
 use crucible_theme::{icons, size};
 use rune::{Color, El, Icon, Image, ImageCache, SurfaceFit, TextStyle, Waker, icon, row, text};
 
@@ -240,6 +240,40 @@ pub fn agent_in(provider: &str, ink: Color, side: f32) -> El {
     let (glyph, color) = logo(provider);
     let color = color.unwrap_or(ink);
     icon(glyph, side).key("agent").color(color).a11y_hidden()
+}
+
+/// The logo of an account, with two letters of its name where another one has the same logo.
+pub fn account_sign(app: &App, account: &Account, look: &Look, side: f32) -> El {
+    let t = &look.theme.t;
+    let logo = agent(&account.provider, look, side);
+    let same = app.accounts_here().iter().filter(|it| it.provider == account.provider && it.expected());
+    if same.count() < 2 {
+        return logo;
+    }
+    let mut words = account.name.split_whitespace().filter_map(|it| it.chars().next());
+    let letters: String = match (words.next(), words.next()) {
+        (Some(first), Some(second)) => [first, second].into_iter().collect(),
+        _ => account.name.chars().take(2).collect(),
+    };
+    let large = side >= 18.0;
+    let small = TextStyle::new(if large { 10.0 } else { 9.0 }, 700.0).tracking(0.25);
+    let tag = row()
+        .key("letters")
+        .h(if large { 13.0 } else { 12.0 })
+        .px(if large { 3.0 } else { 2.5 })
+        .center()
+        .radius(4.0)
+        .fill(t.background.mix(t.foreground, if look.theme.dark { 0.24 } else { 0.1 }))
+        .child(text(letters.to_uppercase()).font(small).color(t.foreground))
+        .a11y_hidden();
+    // Beside a small logo it takes room of its own, as it would hide most of it.
+    if large {
+        let corner =
+            row().key("corner").absolute(0.0, 0.0).w(side + 2.0).h(side + 4.0).justify_end().items_end();
+        row().key("agent").size(side, side).child(logo).child(corner.child(tag))
+    } else {
+        row().key("agent").h(side).items_end().child(logo).child(tag.ml(-4.0).mb(-3.0))
+    }
 }
 
 /// What an agent without a colour of its own stands on, in a dark window as in a light one.

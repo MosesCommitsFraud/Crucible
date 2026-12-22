@@ -7,13 +7,16 @@ use rune::{Cursor, El, FocusGroupAxis, FocusGroupMove, Icon, Key, KeyEvent, Tx, 
 use rune_kit::{Placement, Popover};
 
 use crate::app::{App, Setup};
-use crate::composer::control;
 use crate::strip::quiet;
 
 const ALL: [Mode; 5] = [Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full];
 
 impl App {
     pub fn open_modes(&mut self, tx: &mut Tx) {
+        // In a thread they are at the bottom of the window with the models.
+        if self.open.is_some() && self.picker.is_none() {
+            self.pick(tx);
+        }
         let mode = self.setup().mode;
         self.modes = Some(mode);
         tx.focus_when_shown(key_of(mode), true);
@@ -44,36 +47,54 @@ fn key_of(mode: Mode) -> String {
     format!("mode-{mode:?}").to_lowercase()
 }
 
+/// The button below the field of a new thread.
 pub fn modes(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
     let current = app.setup().mode;
-    let said = mode(current, texts).0;
-    // Beside the model it is a button like that one, below the field a line among others.
-    let trigger = if app.open.is_some() {
-        control(look)
-            .pl(7.0)
-            .child(icon(sign(current), size::ICON).key("sign").color(t.muted_foreground).a11y_hidden())
-            .children(worded.then(|| {
-                text(said)
-                    .key("word")
-                    .font(font::UI_MEDIUM)
-                    .color(t.foreground.alpha(0.8))
-                    .truncate()
-                    .shrink()
-            }))
-    } else {
-        quiet(sign(current), said, !worded, look)
+    let trigger = quiet(sign(current), mode(current, look.texts).0, !worded, look);
+    // At the bottom of the window with the models there is a second one.
+    menu("modes", trigger, app.picker.is_none(), app, look, layer)
+}
+
+/// The button at the bottom of the window with the models.
+pub fn in_picker(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let t = &look.theme.t;
+    let current = app.setup().mode;
+    let small = |glyph: &'static Icon, side: f32| {
+        icon(glyph, side).color(t.muted_foreground).group_color(t.foreground).a11y_hidden()
     };
+    let said = text(mode(current, look.texts).0).key("word").font(font::SMALL).color(t.muted_foreground);
+    let trigger = row()
+        .h(size::STEP)
+        .px(8.0)
+        .gap(6.0)
+        .center_y()
+        .radius(6.0)
+        .hover_group()
+        .hover(t.foreground.alpha(0.09))
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .focusable(true)
+        .child(small(sign(current), 14.0))
+        .child(said.group_color(t.foreground))
+        .child(small(&icons::CHEVRON_UP, 12.0));
+    let trigger = if app.modes.is_some() { trigger.fill(t.foreground.alpha(0.09)) } else { trigger };
+    menu("rights", trigger, true, app, look, layer)
+}
+
+fn menu(key: &'static str, trigger: El, here: bool, app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
+    let (said, detail) = mode(app.setup().mode, texts);
     let label = format!("{}: {said}", texts.mode);
+    let shown = app.modes.filter(|_| here);
     let trigger = trigger
         .label(label.clone())
-        .help(format!("{label}. {}", mode(current, texts).1))
-        .expanded(app.modes.is_some())
+        .help(format!("{label}. {detail}"))
+        .expanded(shown.is_some())
         .on_press(|app: &mut App, tx: &mut Tx| app.toggle_modes(tx));
-    let mut popover = Popover::new("modes")
+    let mut popover = Popover::new(key)
         .trigger(trigger)
         .label(texts.mode)
-        .open(app.modes.is_some())
+        .open(shown.is_some())
         .placement(Placement::TopEnd)
         .boundary(crate::view::BELOW_BAR)
         .padding(0.0)
@@ -83,7 +104,7 @@ pub fn modes(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> El {
             key.key == Key::Escape && app.modes.take().is_some()
         })
         .on_close(|app: &mut App| app.modes = None);
-    if let Some(shown) = app.modes {
+    if let Some(shown) = shown {
         popover = popover.child(body(app, shown, look));
     }
     popover.build(&look.theme.kit, layer)

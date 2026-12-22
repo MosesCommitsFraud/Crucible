@@ -288,6 +288,13 @@ async fn read(
                 });
                 continue;
             }
+            Call::FilePart { thread, path, from } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    files::part(engine.folder_of(thread).await?, path, from).await
+                });
+                continue;
+            }
             Call::CreateFile { thread, path } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move {

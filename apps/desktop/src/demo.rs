@@ -948,6 +948,25 @@ const OWN: &[Scene] = &[
         app.files.close();
         app.files.not_listed(Reason::NoFolder.into());
     }),
+    ("file-afar", |app| {
+        previews::afar(app);
+        let path = previews::open_afar(app, "docs/board.png");
+        let image = std::fs::read(picture("Bildschirmfoto.png", (960, 600)).path).expect("it was just made");
+        app.afar.bring(&path, Ok(&image));
+        app.pictures.start(Arc::new(|| {}));
+        let file = app.file_here(&path, Some("1"), crate::afar::OPENED).expect("it is here");
+        let _ = app.pictures.large(&file, "1").map(|it| it.wait().is_ok());
+    }),
+    ("file-coming", |app| {
+        previews::afar(app);
+        let path = previews::open_afar(app, "docs/walkthrough.mp4");
+        app.afar.went(&path, 12_400_000, 41_000_000);
+    }),
+    ("file-unfetched", |app| {
+        previews::afar(app);
+        let path = previews::open_afar(app, "docs/report.pdf");
+        app.afar.bring(&path, Err(Failure::from(Reason::NoFile).into()));
+    }),
     ("file-sound", |app| previews::open(app, "interview.wav", &previews::silence(83))),
     ("file-pdf", |app| previews::open(app, "report.pdf", &previews::document(3))),
     ("file-font", |app| previews::open(app, "display.ttf", crucible_theme::fonts::FILES[0])),

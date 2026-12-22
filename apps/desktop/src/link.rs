@@ -40,6 +40,7 @@ use crate::tracked::Listed;
 use crate::worktree::Tree;
 
 pub mod copy;
+pub mod fetch;
 pub mod repository;
 
 /// Which pull requests of a project are wanted, and how many at most.
@@ -345,6 +346,10 @@ pub enum News {
     /// The version of a file after it was written, or why it was not.
     SavedFile(ThreadId, String, Result<String, Failure>),
     WrittenFile(ThreadId, String, Result<(), Failure>),
+    /// A file is on its way here, by its number.
+    Fetching(u64),
+    /// How large it is, or why it is not here.
+    Fetched(u64, Result<u64, fetch::Unfetched>),
     /// The terminal that is shown has something new.
     Drawn,
     /// Something the user asked for did not work.
@@ -536,6 +541,7 @@ enum Wish {
     SearchThreads(String, Seeker, Option<Vec<ThreadId>>),
     ChangeFile(ThreadId, Change),
     File(ThreadId, String, u64),
+    Fetch(ThreadId, fetch::Fetch),
     SaveFile(ThreadId, Save),
     /// A new file with this text.
     WriteFile(ThreadId, String, String),
@@ -596,6 +602,7 @@ impl Wish {
             | Self::Search(it, ..)
             | Self::ChangeFile(it, _)
             | Self::File(it, ..)
+            | Self::Fetch(it, _)
             | Self::SaveFile(it, _)
             | Self::WriteFile(it, ..)
             | Self::KeepKey(Some(it), ..)
@@ -1687,6 +1694,11 @@ impl Link {
         self.wish(Wish::File(thread, path, asked));
     }
 
+    /// Answered with [`News::Fetched`].
+    pub fn fetch(&self, fetch: fetch::Fetch) {
+        self.wish(Wish::Fetch(fetch.thread, fetch));
+    }
+
     pub fn change_file(&self, thread: ThreadId, change: Change) {
         self.wish(Wish::ChangeFile(thread, change));
     }
@@ -2650,6 +2662,11 @@ async fn serve(
                         };
                         report(News::File(thread, path, asked, content));
                     });
+                }
+                Some(Wish::Fetch(_, fetch)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    let ask = async move |call| client.call(call).await.map_err(Failure::from);
+                    tokio::spawn(fetch::fetch(fetch, ask, report));
                 }
                 Some(Wish::WriteFile(thread, path, text)) => {
                     let (client, report) = (client.clone(), report.clone());

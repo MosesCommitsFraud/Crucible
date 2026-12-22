@@ -1,13 +1,14 @@
 //! What can be done with an image, wherever it is shown.
 
-use std::path::{MAIN_SEPARATOR_STR, Path};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 
 use crucible_kit::{Look, split_path};
-use crucible_proto::Attachment;
+use crucible_proto::{Attachment, Reason};
 use crucible_theme::icons;
-use rune::{El, FileDialogOptions, Icon, PointerPress, Tx, el};
+use rune::{El, FileDialogOptions, Icon, Image, PointerPress, Tx, el};
 use rune_kit::{MenuItem, context_menu};
 
+use crate::afar::{OPENED, joined};
 use crate::app::App;
 use crate::attach::can_show;
 use crate::reason::own;
@@ -33,20 +34,31 @@ impl App {
         }
     }
 
+    /// An image in full size, by its whole path.
+    pub fn enlarged_picture(&self, path: &str) -> Option<Image> {
+        self.pictures.enlarged(&self.file_here(path, None, OPENED)?.to_string_lossy())
+    }
+
     /// The path of a file from the folder of the open thread, if it is in there.
     fn path_inside(&self, path: &str) -> Option<String> {
+        if self.elsewhere().is_some() {
+            return self.whose_file(path).filter(|it| Some(it.0) == self.open).map(|it| it.1);
+        }
         let inside = Path::new(path).strip_prefix(&self.thread()?.workdir).ok()?;
         Some(inside.to_string_lossy().into_owned())
     }
 
     fn save_picture(&mut self, from: String, tx: &mut Tx) {
+        let there = self.elsewhere().map(|_| self.whose_file(&from));
         let name = Some(split_path(&from).1.to_owned());
         let options = FileDialogOptions { file_name: name, ..FileDialogOptions::default() };
         tx.save_file(options, move |app: &mut App, chosen, _| {
-            let done = match chosen {
-                Ok(Some(to)) => std::fs::copy(from, to).map(drop).map_err(|error| own(&error)),
-                Ok(None) => Ok(()),
-                Err(error) => Err(own(&error)),
+            let done = match (chosen, there) {
+                (Ok(Some(to)), Some(Some((thread, inside)))) => return app.bring_copy(thread, inside, to),
+                (Ok(Some(_)), Some(None)) => Err(Reason::NoFile.into()),
+                (Ok(Some(to)), None) => std::fs::copy(from, to).map(drop).map_err(|error| own(&error)),
+                (Ok(None), _) => Ok(()),
+                (Err(error), _) => Err(own(&error)),
             };
             if let Err(problem) = done {
                 app.problem = Some(problem);
@@ -55,13 +67,20 @@ impl App {
     }
 }
 
-/// The image that an answer names, in the folder `root`, unless that is on another computer.
-pub fn image_at(app: &App, root: &str, source: &str) -> Option<Attachment> {
-    if app.elsewhere().is_some() {
-        return None;
-    }
+/// The whole path of a file that an answer names, in the folder `root` of the thread. On another computer only
+/// one that lies in there.
+pub fn named_file(app: &App, root: &str, source: &str) -> Option<PathBuf> {
     let path = crucible_kit::Place::read(source)?.path;
-    let path = Path::new(root).join(path.replace('/', MAIN_SEPARATOR_STR));
+    if app.elsewhere().is_none() {
+        return Some(Path::new(root).join(path.replace('/', MAIN_SEPARATOR_STR)));
+    }
+    let path = joined(root, &path);
+    app.whose_file(&path).map(|_| path.into())
+}
+
+/// The image that an answer names, in the folder `root`.
+pub fn image_at(app: &App, root: &str, source: &str) -> Option<Attachment> {
+    let path = named_file(app, root, source)?;
     can_show(&path).then(|| Attachment { image: true, ..crate::attach::plain(&path) })
 }
 
@@ -77,7 +96,8 @@ pub fn overlay(app: &App, look: &Look, layer: &mut Vec<El>) {
     let Some(menu) = &app.picture_menu else { return };
     let texts = look.texts;
     let inside = app.path_inside(&menu.path);
-    let shown = app.pictures.enlarged(&menu.path);
+    let here = app.elsewhere().is_none();
+    let shown = app.enlarged_picture(&menu.path);
     let [copied, saved, outside] = [0; 3].map(|_| menu.path.clone());
     let mut items =
         vec![item("path", &icons::COPY, texts.copy_whole_path, move |_, tx| tx.copy(copied.clone()))];
@@ -99,8 +119,11 @@ pub fn overlay(app: &App, look: &Look, layer: &mut Vec<El>) {
                 tx.copy_image(image);
             }
         }),
-        item("open", &icons::EXTERNAL_LINK, texts.open_outside, move |_, tx| drop(tx.open_path(&outside))),
     ]);
+    if here {
+        let opens = move |_: &mut App, tx: &mut Tx| drop(tx.open_path(&outside));
+        items.push(item("open", &icons::EXTERNAL_LINK, texts.open_outside, opens));
+    }
     items
         .into_iter()
         .fold(context_menu("image-menu", el(), Some(menu.at)).label(texts.more), |menu, it| menu.item(it))

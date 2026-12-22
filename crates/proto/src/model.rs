@@ -1655,6 +1655,21 @@ pub enum Content {
     },
 }
 
+/// Part of a file, for a window on another computer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FilePart {
+    pub data: Blob,
+    /// How large all of the file is.
+    pub bytes: u64,
+    /// With another one, the parts do not belong together.
+    pub version: String,
+}
+
+impl FilePart {
+    /// No part is larger. What else the two computers have to say passes between the parts.
+    pub const LARGEST: usize = 512 * 1024;
+}
+
 /// Something the user gave to a message.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attachment {

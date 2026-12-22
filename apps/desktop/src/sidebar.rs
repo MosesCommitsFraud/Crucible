@@ -16,6 +16,7 @@ mod head;
 pub mod layout;
 mod list;
 mod menu;
+mod notice;
 pub mod parts;
 pub mod row;
 mod scope;

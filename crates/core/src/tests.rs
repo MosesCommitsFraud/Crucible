@@ -683,8 +683,8 @@ fn a_branch_gets_another_name_only_if_the_thread_is_still_on_it() {
     };
     let (first, second) = (branched("one", "two"), branched("two", "three"));
     assert_eq!(world.input(first.clone()).unwrap(), Decision::default(), "it has none");
-    let (thread, workdir) = (world.thread, "/tree".into());
-    world.input(Input::Moved { thread, workdir, branch: Some("one".into()) }).unwrap();
+    let (thread, project, workdir) = (world.thread, world.record().project, "/tree".into());
+    world.input(Input::Moved { thread, project, workdir, branch: Some("one".into()) }).unwrap();
     world.send("a turn may run meanwhile");
     world.input(first.clone()).unwrap();
     assert_eq!(world.input(first).unwrap(), Decision::default());

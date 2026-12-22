@@ -81,6 +81,29 @@ pub struct TableShown {
     pub source: String,
 }
 
+/// What was said on both sides, as Markdown. `you` and `agent` is what they are called.
+pub fn written(items: &[Item], you: &str, agent: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    let mut speaker = "";
+    for item in items {
+        let (who, said) = match &item.kind {
+            ItemKind::User { text, .. } => (you, text.trim()),
+            ItemKind::Text { text } => (agent, text.trim()),
+            _ => continue,
+        };
+        if said.is_empty() {
+            continue;
+        }
+        // An agent says several things in a row.
+        if who != speaker || who == you {
+            parts.push(format!("**{who}**"));
+            speaker = who;
+        }
+        parts.push(said.to_owned());
+    }
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
 impl Chat {
     /// One that can stand in the window beside another.
     pub fn named(place: &'static str) -> Self {
@@ -378,29 +401,6 @@ impl Chat {
             _ => None,
         };
         self.items().iter().rev().find_map(said).filter(|_| !self.working())
-    }
-
-    /// What was said on both sides, as Markdown. `you` and `agent` is what they are called.
-    pub fn written(&self, you: &str, agent: &str) -> Option<String> {
-        let mut parts = Vec::new();
-        let mut speaker = "";
-        for item in self.items() {
-            let (who, said) = match &item.kind {
-                ItemKind::User { text, .. } => (you, text.trim()),
-                ItemKind::Text { text } => (agent, text.trim()),
-                _ => continue,
-            };
-            if said.is_empty() {
-                continue;
-            }
-            // An agent says several things in a row.
-            if who != speaker || who == you {
-                parts.push(format!("**{who}**"));
-                speaker = who;
-            }
-            parts.push(said.to_owned());
-        }
-        (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
 
     /// Shows everything there is, for stills.

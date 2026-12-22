@@ -816,6 +816,59 @@ async fn a_thread_moves_to_a_worktree_and_back_with_its_changes() {
 }
 
 #[tokio::test]
+async fn a_thread_moves_to_another_project_and_leaves_its_files() {
+    let (dir, profile) = profile();
+    let (root, next) = (dir.path().join("project"), dir.path().join("next"));
+    for folder in [&root, &next] {
+        std::fs::create_dir(folder).unwrap();
+        git(folder, &["init", "--quiet", "--initial-branch", "main"]);
+        git(folder, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    }
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let (from, to) = (ProjectId::new(), ProjectId::new());
+    let tree = branch_in(&mut app, &root, from).await;
+    let written = next.to_string_lossy().into_owned();
+    let add = Command::AddProject { id: to, name: "next".into(), root: written.clone() };
+    soon(app.client.run(add)).await.unwrap();
+    let trust = Command::TrustProject { project: to, trusted: true };
+    soon(app.client.run(trust)).await.unwrap();
+    app.send("say done").await;
+    app.turn(TurnState::Finished).await;
+
+    let id = app.thread;
+    let go =
+        async |app: &App, project| soon(app.client.call(Call::MoveThreadTo { thread: id, project })).await;
+    let arrived = async |app: &mut App, project: Option<ProjectId>| {
+        app.until(|update| match update {
+            Update::Event { event: Event::Thread(it), .. } if it.id == id && it.project == project => {
+                Some((std::path::PathBuf::from(&it.workdir), it.branch.clone(), it.moved))
+            }
+            _ => None,
+        })
+        .await
+    };
+    std::fs::write(tree.join("idea"), "one").unwrap();
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    assert_eq!(crucible_proto::Failure::from(go(&app, Some(to)).await.unwrap_err()).reason, Some(Reason::Running));
+    soon(app.client.run(Command::Stop { thread: id })).await.unwrap();
+    app.turn(TurnState::Stopped).await;
+
+    go(&app, Some(to)).await.unwrap();
+    assert_eq!(arrived(&mut app, Some(to)).await, (next.clone(), None, true));
+    assert!(tree.join("idea").exists() && !next.join("idea").exists());
+    assert!(go(&app, Some(to)).await.is_err(), "it is there already");
+    app.send("say done").await;
+    app.turn(TurnState::Finished).await;
+
+    go(&app, None).await.unwrap();
+    let (folder, branch, _) = arrived(&mut app, None).await;
+    assert_eq!((branch, folder.read_dir().unwrap().count()), (None, 0));
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn trust_stays_with_the_folder_it_was_given_to() {
     let (dir, profile) = profile();
     let (root, away) = (dir.path().join("project"), dir.path().join("away"));

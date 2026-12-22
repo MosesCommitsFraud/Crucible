@@ -149,6 +149,7 @@ shortcuts! {
     PreviousThread "thread.previous" Threads key_previous_thread [("mod+shift+[", "")];
     Retitle "thread.regenerateTitle" Threads key_retitle [];
     CopyThread "thread.copyReference" Threads key_copy_thread [("mod+shift+c", NO_SHELL)];
+    Undo "thread.undo" Threads key_undo [("mod+z", "!terminalFocus && !editableFocus")];
     Settle "thread.settle" Threads key_settle [("mod+shift+s", NO_SHELL)];
     Stop "thread.stop" Threads key_stop [];
     EditQueued "thread.editQueuedMessage" Composer key_edit_queued [("alt+up", "composerFocus")];
@@ -251,6 +252,7 @@ impl Shortcut {
                 app.shown_terminal().is_some()
             }
             Self::Settle => app.can_settle(),
+            Self::Undo => app.can_undo() && app.palette.is_none() && app.picker.is_none(),
             Self::CopyThread => app.open.is_some() && !app.chat.items().is_empty(),
             Self::Retitle => app.open.is_some() && app.writer(Wish::Writer).is_some(),
             Self::Stop => app.chat.working(),
@@ -279,7 +281,11 @@ impl Shortcut {
                 app.write(tx);
             }
             Self::NewFree => app.new_free_thread(tx),
-            Self::CopyThread => app.copy_thread(app.spoken(), tx),
+            Self::CopyThread => {
+                if let Some(thread) = app.open {
+                    app.copy_thread(thread, tx);
+                }
+            }
             Self::Retitle => {
                 if let Some(thread) = app.open {
                     app.write_title(thread);
@@ -288,6 +294,7 @@ impl Shortcut {
             Self::Theme => app.open_palette(Some(View::Themes), tx),
             Self::ThemeEditor => app.toggle_theme_editor(),
             Self::Settle => app.settle_open(),
+            Self::Undo => app.undo(),
             Self::Pin => {
                 if let Some(thread) = app.open {
                     app.pin(thread);
@@ -467,7 +474,8 @@ impl App {
             "rightPanelOpen" => beside,
             "composerFocus" => tx.focus_within("composer"),
             "composerEmpty" => self.draft().text.trim().is_empty(),
-            "editableFocus" => tx.text_focused(),
+            // What was just put away comes back first, even from a field.
+            "editableFocus" => tx.text_focused() && !self.claims_undo(),
             "modelPickerOpen" => self.picker.is_some(),
             "threadOpen" => self.open.is_some(),
             "draftThreadRoute" => self.open.is_none(),

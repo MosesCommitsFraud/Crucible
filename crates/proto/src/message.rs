@@ -750,6 +750,13 @@ pub enum Call {
         /// Whether what is not committed is also there afterwards. Refused if it does not fit.
         carry: bool,
     },
+    /// Lets a thread at rest go on in the folder of another project, or without one in an empty folder of its own.
+    /// All files stay where they are.
+    MoveThreadTo {
+        thread: ThreadId,
+        #[serde(default)]
+        project: Option<ProjectId>,
+    },
     /// The same for a worktree whose threads are gone.
     RemoveLeftover {
         path: String,

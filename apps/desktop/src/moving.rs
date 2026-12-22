@@ -1,5 +1,7 @@
 //! Moving a thread between the project's folder and a worktree of its own.
 
+pub mod project;
+
 use crucible_kit::{Look, button};
 use crucible_proto::{Failure, ThreadId};
 use crucible_theme::font;

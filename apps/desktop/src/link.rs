@@ -85,6 +85,9 @@ pub enum News {
     Repository(ProjectId, Option<Repository>),
     /// It works somewhere else now, or why not.
     MovedThread(ThreadId, Result<(), Failure>),
+    Relocated(ThreadId, Result<(), Failure>),
+    /// The conversation of a thread that is to be copied.
+    ToCopy(ThreadId, Conversation),
     /// How the project wants new worktrees made ready.
     Setup(ProjectId, Known),
     /// A page of a conversation as pictures, and how high it is.
@@ -338,6 +341,8 @@ enum Wish {
     EndProgram(ThreadId, u32, Time),
     SaveSetup(ProjectId, WorktreeSetup),
     MoveThread(ThreadId, Option<String>, bool),
+    MoveThreadTo(ThreadId, Option<ProjectId>),
+    LoadToCopy(ThreadId),
     DrawPage(ThreadId, crate::html::Asked),
     /// Makes the thread's worktree usable as it is, and then runs this.
     SkipSetup(ThreadId, Command),
@@ -468,6 +473,8 @@ impl Wish {
             | Self::EndProgram(it, ..)
             | Self::WriteTitle(it)
             | Self::MoveThread(it, ..)
+            | Self::MoveThreadTo(it, _)
+            | Self::LoadToCopy(it)
             | Self::DrawPage(it, _)
             | Self::Changes(it, ..)
             | Self::Worth(it, _)
@@ -957,6 +964,15 @@ impl Link {
     /// To a worktree on this branch, or to the project's folder.
     pub fn move_thread(&self, thread: ThreadId, branch: Option<String>, carry: bool) {
         self.wish(Wish::MoveThread(thread, branch, carry));
+    }
+
+    /// To another project, or to none.
+    pub fn move_thread_to(&self, thread: ThreadId, project: Option<ProjectId>) {
+        self.wish(Wish::MoveThreadTo(thread, project));
+    }
+
+    pub fn load_to_copy(&self, thread: ThreadId) {
+        self.wish(Wish::LoadToCopy(thread));
     }
 
     pub fn skip_setup(&self, thread: ThreadId, then: Command) {
@@ -2668,6 +2684,17 @@ async fn serve(
                         report(News::MovedThread(thread, moved.map(drop).map_err(Failure::from)));
                     });
                 }
+                Some(Wish::MoveThreadTo(thread, project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let moved = client.call(Call::MoveThreadTo { thread, project }).await;
+                        report(News::Relocated(thread, moved.map(drop).map_err(Failure::from)));
+                    });
+                }
+                Some(Wish::LoadToCopy(thread)) => ask(&client, Call::Conversation { thread }, &report, move |it| match it {
+                    Reply::Conversation(conversation) => Some(News::ToCopy(thread, conversation)),
+                    _ => None,
+                }),
                 Some(Wish::SkipSetup(thread, then)) => {
                     let (client, report, commands) = (client.clone(), report.clone(), commands.clone());
                     tokio::spawn(async move {

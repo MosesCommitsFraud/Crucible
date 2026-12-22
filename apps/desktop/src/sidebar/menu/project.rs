@@ -1,6 +1,7 @@
 //! The menu of a project.
 
 use crucible_kit::Look;
+use crucible_proto::Command;
 use crucible_theme::icons;
 use rune::{El, el};
 use rune_kit::context_menu;
@@ -26,6 +27,13 @@ pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
             app.close_menu();
             tx.copy(root.clone());
         });
+    let pinned = app.is_pinned(id);
+    let (glyph, name) =
+        if pinned { (&icons::PIN_OFF, texts.unpin_project) } else { (&icons::PIN, texts.pin_project) };
+    let pin = item(look, glyph, name, "pin").on_select(move |app: &mut App| {
+        app.close_menu();
+        app.run_for_alike(id, |project| Command::PinProject { project, pinned: !pinned });
+    });
     let settings =
         item(look, &icons::SETTINGS, texts.project_settings, "settings").on_select(move |app: &mut App| {
             app.close_menu();
@@ -33,7 +41,7 @@ pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
             app.show_page(Page::Projects);
         });
     let menu = context_menu("project-menu", el(), Some(at)).label(texts.more).on_close(App::close_menu);
-    [new, copy, settings]
+    [new, copy, pin, settings]
         .into_iter()
         .fold(menu, |menu, it| menu.item(it))
         .build_overlay(&look.theme.kit, &mut layer);

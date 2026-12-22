@@ -53,6 +53,8 @@ pub enum Input {
     /// A thread at rest works in this folder from now on, perhaps on a branch of its own.
     Moved {
         thread: ThreadId,
+        /// The one it belongs to now.
+        project: Option<ProjectId>,
         workdir: String,
         branch: Option<String>,
     },
@@ -243,8 +245,11 @@ impl State {
                 let setup = project.setup.clone().filter(|_| trusted);
                 Ok(Decision::event(Event::Project(Project { trusted, folder, setup, ..project.clone() })))
             }
-            Input::Moved { thread, workdir, branch } => {
+            Input::Moved { thread, project, workdir, branch } => {
                 free(self.thread(thread)?)?;
+                if let Some(project) = project {
+                    self.project(project)?;
+                }
                 if self.active_turn(thread).is_some() {
                     return Err(Failure::from(Reason::Running));
                 }
@@ -252,6 +257,7 @@ impl State {
                     // An agent without a session knows no other folder.
                     it.moved |= it.native.is_some() && it.workdir != workdir;
                     (it.workdir, it.branch, it.base, it.origin) = (workdir, branch, None, None);
+                    it.project = project;
                 })
             }
             Input::Branched { thread, was, branch } => match &self.thread(thread)?.branch {

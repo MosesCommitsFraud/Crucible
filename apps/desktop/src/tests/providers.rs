@@ -1,0 +1,144 @@
+//! The page about the agents: which are listed, how one is set up, and what is asked before a program is changed.
+
+use crucible_proto::{AccountSetup, Variable};
+use rune::Key;
+
+use super::{Window, scene, texts, with_daemon};
+use crate::settings::Page;
+
+fn there(window: &Window, end: &str) -> bool {
+    window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(end))
+}
+
+#[test]
+fn an_update_is_only_run_once_the_user_saw_its_command() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("providers-states"));
+    window.settle();
+    window.click("/all/codex/left/about/named/update-codex-true-trigger/update");
+    window.settle();
+    let running = |window: &Window| window.rt.state.installing();
+    assert!(window.shows(&texts.update_brings.replacen("{}", "v0.179.2", 1)));
+    window.rt.update(|app, _| app.agents.care.asking = Some("codex".into()));
+    window.settle();
+    assert!(window.shows("npm install -g @openai/codex@latest") && !running(&window));
+    window.click("/buttons/cancel");
+    window.settle();
+    assert!(!running(&window) && !there(&window, "/buttons/act"));
+    window.rt.update(|app, _| app.agents.care.asking = Some("codex".into()));
+    window.settle();
+    window.click("/buttons/act");
+    window.settle();
+    assert!(running(&window) && window.shows(texts.is_updating));
+}
+
+#[test]
+fn an_agent_that_is_missing_is_found_where_one_is_added() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("providers-states"));
+    window.settle();
+    assert!(there(&window, "/all/kiro") && !there(&window, "/all/opencode"));
+    window.click("/head/named/add");
+    window.settle();
+    window.click("/agent-opencode");
+    window.settle();
+    assert!(window.shows(texts.program_missing_detail));
+    // Without a daemon the button waits, so the page is shown as it would.
+    window.rt.update(|app, _| {
+        app.agents.choosing = None;
+        app.list_account("opencode");
+    });
+    window.settle();
+    assert!(there(&window, "/all/opencode") && window.shows(texts.install));
+}
+
+#[test]
+fn an_account_is_named_set_up_and_switched_off() {
+    with_daemon(|profile| {
+        let mut window = Window::connected(profile);
+        window.rt.update(|app, _| app.show_page(Page::Agents));
+        window.until(|app| app.agents.care.upkeep.is_some());
+        window.settle();
+        let write = |window: &mut Window, field: &str, words: &str| {
+            window.click(field);
+            window.settle();
+            window.command('a');
+            window.press(Key::Text(words.into()));
+            window.press(Key::Enter);
+        };
+        let setup = |app: &crate::app::App| app.accounts[0].setup.as_deref().cloned().unwrap_or_default();
+        write(&mut window, "/account-name", "Mine");
+        window.until(|app| app.accounts[0].name == "Mine");
+        window.settle();
+        write(&mut window, "/account-arguments", "--quick");
+        window.until(|app| setup(app).arguments == "--quick");
+
+        window.settle();
+        window.click("/about/more");
+        window.settle();
+        write(&mut window, "/account-variable(0)", "API_KEY");
+        write(&mut window, "/account-value(0)", "s3cret");
+        // What the daemon tells of it is that it is there.
+        let kept = Variable { name: "API_KEY".into(), value: String::new(), secret: true };
+        window.until(|app| setup(app).variables == [kept.clone()]);
+        window.settle();
+        let said =
+            window.rt.elements().iter().any(|it| it.text.as_deref().is_some_and(|it| it.contains("s3cret")));
+        assert!(!said, "it is not shown again");
+
+        window.click("/scripted/on");
+        window.until(|app| app.accounts[0].off());
+        window.settle();
+        assert!(window.shows(texts().account_off));
+        window.click("/tail/reset");
+        // Whether it is on is not put back with the rest.
+        window.until(|app| setup(app) == AccountSetup { off: true, ..AccountSetup::default() });
+        window.until(|app| app.accounts[0].name != "Mine");
+    });
+}
+
+#[test]
+fn the_keyboard_brings_what_it_comes_to_into_sight() {
+    let mut window = Window::new(|app| *app = scene("harbor-providers"));
+    window.settle();
+    let focused = |window: &Window| window.rt.elements().into_iter().find(|it| it.focused);
+    for _ in 0..80 {
+        window.press(Key::Tab);
+        window.settle();
+        let Some(it) = focused(&window).filter(|it| it.path.contains("/both/detail/")) else { continue };
+        assert!(it.visible[3] > 0.0, "{} at {:?} is out of sight", it.path, it.rect);
+        if it.path.contains("/models/") && it.path.ends_with("/choice") {
+            return;
+        }
+    }
+    panic!("the keyboard never came to the models");
+}
+
+#[test]
+fn a_model_that_is_switched_off_keeps_its_place_until_the_list_is_opened_again() {
+    let mut window = Window::new(|app| *app = scene("harbor-providers"));
+    window.settle();
+    let models = window.rt.state.accounts[0].models.clone();
+    let top = |window: &Window, at: usize| {
+        let end = format!("/list/model-codex-{}", models[at].id);
+        assert!(
+            there(window, &end),
+            "{:#?}",
+            window
+                .rt
+                .elements()
+                .iter()
+                .filter(|it| it.path.contains("/model-codex"))
+                .map(|it| it.path.clone())
+                .collect::<Vec<_>>()
+        );
+        window.rect("a model", |it| it.path.ends_with(&end))[1]
+    };
+    window.click(&format!("/model-codex-{}/choice", models[0].id));
+    window.settle();
+    assert!(window.rt.state.hidden.contains(&("codex".to_owned(), models[0].id.clone())));
+    assert!(top(&window, 0) < top(&window, 1));
+    window.rt.update(|app, _| app.list_account("codex"));
+    window.settle();
+    assert!(top(&window, 0) > top(&window, 1), "it stands with the hidden ones now");
+}

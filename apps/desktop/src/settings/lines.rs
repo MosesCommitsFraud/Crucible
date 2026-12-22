@@ -37,16 +37,7 @@ pub fn panel(look: &Look) -> El {
 
 /// Rows with a line between each two.
 pub fn card(look: &Look, rows: Vec<El>) -> El {
-    let t = &look.theme.t;
-    let mut parts = Vec::with_capacity(rows.len() * 2);
-    for it in rows {
-        if !parts.is_empty() {
-            let line = el().key(format!("line-{}", parts.len())).w_full().h(1.0);
-            parts.push(line.fill(t.border.alpha(t.border.a * 0.5)).a11y_hidden());
-        }
-        parts.push(it);
-    }
-    panel(look).children(parts)
+    panel(look).children(ruled(look, rows))
 }
 
 /// A group whose first line is more than a title.
@@ -66,6 +57,20 @@ pub fn group(look: &Look, key: &str, title: Option<&str>, rows: Vec<El>) -> El {
         Some(title) => headed(key, title, rows),
         None => col().key(key.to_owned()).w_full().pb(32.0).child(rows),
     }
+}
+
+/// With a line between each two of them.
+pub(super) fn ruled(look: &Look, rows: Vec<El>) -> Vec<El> {
+    let t = &look.theme.t;
+    let mut parts = Vec::with_capacity(rows.len() * 2);
+    for it in rows {
+        if !parts.is_empty() {
+            let line = el().key(format!("line-{}", parts.len())).w_full().h(1.0);
+            parts.push(line.fill(t.border.alpha(t.border.a * 0.5)).a11y_hidden());
+        }
+        parts.push(it);
+    }
+    parts
 }
 
 /// A button that puts back what was changed. It stands behind the name of what it is about.
@@ -286,40 +291,6 @@ pub(super) fn line_noted(
         .children(detail)
         .children(note);
     row().w_full().px(16.0).py(12.0).gap(12.0).center_y().justify_between().flex_wrap().child(about)
-}
-
-/// A choice between a few things: in one row where they fit in `room`, else as chips that wrap onto more rows, so
-/// that no name is cut off.
-pub fn choice(
-    look: &Look,
-    key: &str,
-    label: &str,
-    names: &[&str],
-    at: usize,
-    room: f32,
-    pick: impl Fn(&mut App, usize) + Clone + 'static,
-) -> El {
-    let theme = &look.theme;
-    let need: f32 = names
-        .iter()
-        .map(|it| rune::text::measure(it, &[], font::UI_MEDIUM, None).0.ceil() + 26.0)
-        .sum::<f32>()
-        + 4.0;
-    if need <= room {
-        return SegmentedControl::new(names, Some(at))
-            .key(key.to_owned())
-            .label(label)
-            .fit()
-            .look(theme.segmented())
-            .on_pick(move |app: &mut App, at, _| pick(app, at))
-            .build(&theme.kit);
-    }
-    let options: Vec<(&str, Option<usize>)> = names.iter().map(|it| (*it, None)).collect();
-    crucible_kit::chips(look, label, &options, at, move |at| {
-        let pick = pick.clone();
-        move |app: &mut App| pick(app, at)
-    })
-    .key(key.to_owned())
 }
 
 /// A small picture beside words, as the navigation has them.

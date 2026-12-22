@@ -42,6 +42,7 @@ use crate::worktree::{Tree, Unsaved};
 
 mod branches;
 mod harbor;
+mod providers;
 mod pulls;
 mod usage;
 
@@ -150,8 +151,15 @@ pub fn language() -> Option<Language> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const PARTS: [&[Scene]; 4] = [OWN, harbor::SCENES, pulls::SCENES, usage::SCENES];
-    const COUNT: usize = OWN.len() + harbor::SCENES.len() + pulls::SCENES.len() + usage::SCENES.len();
+    const PARTS: [&[Scene]; 5] = [OWN, harbor::SCENES, providers::SCENES, pulls::SCENES, usage::SCENES];
+    const COUNT: usize = {
+        let (mut count, mut at) = (0, 0);
+        while at < PARTS.len() {
+            count += PARTS[at].len();
+            at += 1;
+        }
+        count
+    };
     const ALL: [Scene; COUNT] = {
         let (mut all, mut at, mut part) = ([OWN[0]; COUNT], 0, 0);
         while part < PARTS.len() {

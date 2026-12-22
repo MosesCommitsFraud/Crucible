@@ -147,7 +147,9 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
     let pages = Page::ALL.map(|it| at(it, it.name(texts), None));
     let fixed =
         fixed.into_iter().chain(written).map(|(page, line, name)| at(page, name, Some(line.to_owned())));
-    let accounts = app.accounts.iter().map(|it| at(Page::Agents, &it.name, Some(format!("all/{}", it.id))));
+    let accounts = crate::agents::listed(app)
+        .into_iter()
+        .map(|it| at(Page::Agents, &it.name, Some(format!("all/{}", it.id))));
     let projects = overview::projects(app).into_iter();
     let projects = projects.map(|it| at(Page::Projects, &it.name, Some(format!("rows/{}", it.id))));
     let keys =

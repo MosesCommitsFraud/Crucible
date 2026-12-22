@@ -45,9 +45,14 @@ fn rank(provider: &str) -> usize {
     PROVIDERS.iter().position(|it| it.0 == provider).unwrap_or(PROVIDERS.len())
 }
 
+/// What an agent is called, whatever its accounts are.
+pub fn known_name(provider: &str) -> Option<&'static str> {
+    PROVIDERS.iter().find(|it| it.0 == provider).map(|it| it.1)
+}
+
 pub fn provider_name(provider: &str, look: &Look) -> String {
-    match PROVIDERS.iter().find(|it| it.0 == provider) {
-        Some(it) => it.1.to_owned(),
+    match known_name(provider) {
+        Some(it) => it.to_owned(),
         None if provider.is_empty() => look.texts.deleted_threads.to_owned(),
         None => provider.to_owned(),
     }

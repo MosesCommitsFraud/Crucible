@@ -4,9 +4,9 @@ use crucible_kit::{Look, Texts};
 use crucible_theme::icons;
 use rune::{El, Icon, TextEdit};
 
-use super::{browser, chat, diffs, general, looks, projects, repos, threads, trees};
+use super::{browser, chat, diffs, general, looks, projects, providers, repos, threads, trees};
 use crate::app::App;
-use crate::{about, access, agents, environments, local, shortcuts, usage};
+use crate::{about, access, environments, local, shortcuts, usage};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Page {
@@ -137,15 +137,21 @@ impl Page {
         }
     }
 
-    /// `room` is how wide its rows are.
-    pub(super) fn rows(self, app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
+    /// `room` is how wide its rows are, and `high` how high the window is.
+    pub(super) fn rows(
+        self,
+        app: &App,
+        look: &Look,
+        (room, high): (f32, f32),
+        layer: &mut Vec<El>,
+    ) -> Vec<El> {
         match self {
             Self::General => general::page(app, look, layer),
             Self::Appearance => looks::page(app, look, room, layer),
             Self::Chat => chat::page(app, look, layer),
             Self::Diffs => diffs::page(app, look, layer),
             Self::Shortcuts => shortcuts::page(app, look, room, layer),
-            Self::Agents => agents::page(app, look, room),
+            Self::Agents => providers::page(app, look, room, high, layer),
             Self::Mcp => crate::mcp::page(app, look),
             Self::Threads => threads::page(app, look, layer),
             Self::Browser => browser::page(app, look, layer),
@@ -196,7 +202,12 @@ impl App {
                 self.ask_machine();
             }
             Page::Storage => self.measure_storage(),
-            Page::Agents => self.look_at_extensions(),
+            Page::Agents => {
+                self.agents.placed.clear();
+                self.fields_known();
+                self.look_at_extensions();
+                self.ask_care(false);
+            }
             Page::Usage => self.ask_spent(),
             Page::SourceControl => {
                 self.ask_machine();

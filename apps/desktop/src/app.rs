@@ -839,8 +839,8 @@ impl App {
             || self.thread().is_some_and(|it| !it.background.is_empty());
         let pulling = self.pulling();
         let leaves = self.leaving.as_ref().is_some_and(Leaving::busy);
-        let pace = if overview::working(self).next().is_some() || !self.clones.is_empty() || pulling || leaves
-        {
+        let busy = !self.clones.is_empty() || pulling || leaves || self.installing();
+        let pace = if busy || overview::working(self).next().is_some() {
             1000
         } else if runs {
             PROGRAMS
@@ -863,6 +863,7 @@ impl App {
             self.recall_spent();
             self.recall_limits(now);
             self.watch_clones();
+            self.watch_installs();
             if pulling && let Some(link) = &self.link {
                 link.local();
             }
@@ -941,6 +942,10 @@ impl App {
             }
             News::AccountTasks(limits) => self.agents.task_limits = Some(limits),
             News::ModelClasses(classes) => self.agents.classes = Some(classes),
+            News::Installs(installs) => self.agents.care.installs = installs,
+            News::Upkeep(upkeep, checked) => {
+                (self.agents.care.upkeep, self.agents.care.checked) = (Some(upkeep), checked);
+            }
             News::Mcp(Ok(servers)) => (self.set_up.list, self.set_up.failed) = (Some(servers), None),
             News::Services(answer) => self.services_known(answer),
             News::Templates(Ok(list)) => (self.templates.list, self.templates.failed) = (Some(list), None),

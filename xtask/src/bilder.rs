@@ -27,6 +27,8 @@ const BESIDE: &[(&str, &str)] = &[
     ("harbor-diff", "panel-diff"),
     ("harbor-diff-open", "panel-diff-offen"),
     ("harbor-diff-split", "panel-diff-geteilt"),
+    ("harbor-files-tab", "panel-dateien"),
+    ("harbor-file", "panel-datei"),
     ("harbor-draft", "eingabe-text"),
     ("harbor-written", "eingabe-markdown"),
     ("harbor-written-lists", "eingabe-listen"),

@@ -2,10 +2,12 @@
 
 use crucible_kit::{Look, split_path};
 use rune::{El, PointerPress, Tx, el};
-use rune_kit::{FileNode, MenuItem, context_menu};
+use rune_kit::{FileNode, MenuEntry, MenuItem, context_menu};
 
 use crate::Browser;
-use crate::view::Access;
+use crate::bar::entries;
+use crate::habits::is_markdown;
+use crate::view::{Access, Programs};
 
 /// The name of a new file while the user is writing it.
 const NEW: &str = "…";
@@ -23,7 +25,17 @@ pub enum Change {
 
 /// Where the menu is, and the file or folder it is about.
 #[derive(Default)]
-pub(crate) struct Menu(pub Option<(Option<String>, PointerPress)>);
+pub(crate) struct Menu {
+    at: Option<(Option<String>, PointerPress)>,
+    /// The programs that can open it are shown beside the menu.
+    programs: bool,
+}
+
+impl Menu {
+    pub fn show(&mut self, path: Option<String>, at: PointerPress) {
+        *self = Self { at: Some((path, at)), programs: false };
+    }
+}
 
 fn join(folder: &str, name: &str) -> String {
     if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") }
@@ -74,6 +86,9 @@ impl Browser {
         self.texts =
             std::mem::take(&mut self.texts).into_iter().map(|(path, it)| (place(path), it)).collect();
         self.open = self.open.take().map(place);
+        if let Some(open) = &self.open {
+            self.trail.clone_from(open);
+        }
     }
 
     /// A file or folder is gone, because the user wanted that.
@@ -86,21 +101,33 @@ impl Browser {
 
     /// As if the user had opened the menu of this file.
     pub fn open_menu(&mut self, path: &str, at: PointerPress) {
-        self.managing.0 = Some((Some(path.to_owned()), at));
+        self.managing.show(Some(path.to_owned()), at);
     }
 }
 
-pub(crate) fn menu<S: 'static>(browser: &Browser, look: &Look, access: Access<S>, layer: &mut Vec<El>) {
-    let Some((path, at)) = &browser.managing.0 else { return };
+pub(crate) fn menu<S: 'static>(
+    state: &S,
+    look: &Look,
+    access: Access<S>,
+    programs: Option<&Programs<'_>>,
+    layer: &mut Vec<El>,
+) {
+    let browser = (access.read)(state);
+    let Some((path, at)) = &browser.managing.at else { return };
     let (texts, write) = (look.texts, access.write);
-    let close = move |state: &mut S| write(state).managing.0 = None;
+    let close = move |state: &mut S| write(state).managing.at = None;
+    let mut menu = context_menu("file-menu", el(), Some(*at)).label(texts.more).on_close(close);
+    if let Some(path) = path {
+        for item in about(state, path, look, access, programs) {
+            menu = menu.item(item);
+        }
+        menu = menu.separator();
+    }
     let here = path.clone();
-    let mut menu = context_menu("file-menu", el(), Some(*at)).label(texts.more).on_close(close).item(
-        MenuItem::new(texts.new_file).key("new-file").on_select(move |state: &mut S| {
-            close(state);
-            write(state).begin_new(here.as_deref());
-        }),
-    );
+    menu = menu.item(MenuItem::new(texts.new_file).key("new-file").on_select(move |state: &mut S| {
+        close(state);
+        write(state).begin_new(here.as_deref());
+    }));
     if let Some(path) = path {
         let (named, gone) = (path.clone(), path.clone());
         menu = menu
@@ -117,6 +144,54 @@ pub(crate) fn menu<S: 'static>(browser: &Browser, look: &Look, access: Access<S>
             ));
     }
     menu.build_overlay(&look.theme.kit, layer);
+}
+
+/// What can be done with a file or folder without changing it.
+fn about<S: 'static>(
+    state: &S,
+    path: &str,
+    look: &Look,
+    access: Access<S>,
+    programs: Option<&Programs<'_>>,
+) -> Vec<MenuItem> {
+    let (texts, write) = (look.texts, access.write);
+    let browser = (access.read)(state);
+    let item = |name: &str, key: &str, act: fn(&mut S, &str, Access<S>, &mut Tx)| {
+        let path = path.to_owned();
+        MenuItem::new(name).key(key).on_select_tx(move |state: &mut S, tx: &mut Tx| {
+            write(state).managing.at = None;
+            act(state, &path, access, tx);
+        })
+    };
+    let mut all = Vec::new();
+    if !browser.tree.is_branch(path) && is_markdown(path) {
+        all.push(item(texts.open_preview, "preview", |state, path, access, tx| {
+            (access.write)(state).habits.rendered = true;
+            (access.open)(state, path, None, tx);
+        }));
+    }
+    if let Some(programs) = programs {
+        let with = entries(path, look, access, programs);
+        let with = with
+            .into_iter()
+            .map(|it| MenuEntry::item(it.on_select(move |state: &mut S| write(state).managing.at = None)));
+        all.push(
+            MenuItem::new(texts.open_file_with)
+                .key("open-with")
+                .submenu(with.collect(), browser.managing.programs)
+                .on_submenu(move |state: &mut S, open| write(state).managing.programs = open),
+        );
+    }
+    all.push(item(texts.copy_path, "copy-path", |state, path, access, tx| {
+        tx.copy((access.full_path)(state, path));
+    }));
+    all.push(item(texts.copy_mention, "copy-mention", |_, path, access, tx| {
+        tx.copy((access.mention)(path));
+    }));
+    all.push(item(texts.add_to_chat, "add-to-chat", |state, path, access, tx| {
+        (access.add_to_chat)(state, path, tx);
+    }));
+    all
 }
 
 #[cfg(test)]

@@ -313,7 +313,7 @@ impl Shortcut {
             Self::Find if app.board == Some(Board::Pulls) => app.search_pulls(tx),
             Self::Find => app.chat.find(tx),
             Self::FindContents => app.find_contents(tx),
-            Self::Save => app.save_file(),
+            Self::Save => app.save_files(),
             Self::Brightness => app.settings.brightness = app.settings.brightness.next(),
             Self::Larger | Self::Smaller | Self::NormalSize => {
                 match self {

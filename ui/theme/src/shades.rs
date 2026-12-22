@@ -34,6 +34,8 @@ pub struct Shades {
     pub added: Shade,
     pub removed: Shade,
     pub picked: Shade,
+    /// The line of a file that the cursor is in. Its number is the one of what is chosen.
+    pub here: Color,
     /// Where the other half has a line and this one has none: behind the missing number, and the lines across the rest.
     pub empty: Color,
     pub hatch: Color,
@@ -83,6 +85,7 @@ impl Shades {
             added: shade(added, added[0]),
             removed: shade(removed, removed[0]),
             picked: shade([PICKED; 2], through_lab(pole, PICKED, pick(0.75, 0.65))),
+            here: through_lab(ground, PICKED, 0.15).color(),
             empty: through_lab(ground, context, pick(0.45, 0.90)).color(),
             hatch: ground.under(text, 0.10).color(),
             gap: ground.under(text, 0.03).color(),

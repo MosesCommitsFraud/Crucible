@@ -8,7 +8,7 @@ pub mod items;
 mod lineage;
 mod lines;
 mod meters;
-mod place;
+pub mod place;
 mod tasks;
 
 use std::cell::Cell;

@@ -64,6 +64,8 @@ pub const SCENES: &[Scene] = &[
         diff(app, true);
         app.review.set_split(true);
     }),
+    ("harbor-files-tab", |app| files(app, None)),
+    ("harbor-file", |app| files(app, Some("src/queue.ts"))),
     ("harbor-terminal", |app| {
         show(app, "Sync offline edits on reconnect");
         let thread = app.open.expect("it was shown");
@@ -839,6 +841,38 @@ fn diff(app: &mut App, open: bool) {
     app.toggle_changes();
     app.review.fold_new(!open);
     app.workspace = if open { 1024.0 } else { app.workspace };
+}
+
+/// The files of the project, and one of them open as the changes made it.
+fn files(app: &mut App, open: Option<&str>) {
+    show(app, "Sync offline edits on reconnect");
+    app.toggle_files();
+    let paths = [
+        "docs/sync.md",
+        "src/checkout/form.ts",
+        "src/editor.ts",
+        "src/main.ts",
+        "src/queue.ts",
+        "src/sync.ts",
+        "src/theme.css",
+        "tests/queue.test.ts",
+        ".gitignore",
+        "index.html",
+        "package.json",
+        "README.md",
+    ];
+    app.files.list(Files { paths: paths.map(str::to_owned).to_vec(), cut: false });
+    let Some(path) = open else { return };
+    app.open_file(path, None, &mut Tx::default());
+    let new = PATCH.split("diff --git").find(|it| it.contains(&format!("b/{path}"))).unwrap_or_default();
+    let text: String = new
+        .lines()
+        .skip_while(|it| !it.starts_with("@@"))
+        .filter_map(|it| it.strip_prefix('+'))
+        .flat_map(|it| [it, "\n"])
+        .collect();
+    let content = Content::Text { text, version: "1".into() };
+    app.hear(News::File(app.open.expect("just shown"), path.into(), Ok(content)));
 }
 
 fn show(app: &mut App, title: &str) {

@@ -1,8 +1,14 @@
 //! The files of a thread: all of them as a tree, and one to look at and change a little.
 
+mod bar;
+mod browse;
 mod contents;
+mod crumbs;
 mod find;
+mod habits;
 mod manage;
+mod page;
+mod saving;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,8 +18,9 @@ use rune::{TextEdit, Tx};
 use rune_kit::{FileNode, FileTree, MenuState, TreeModel};
 use serde::{Deserialize, Serialize};
 
+pub use habits::Habits;
 pub use manage::Change;
-pub use view::{Access, browser};
+pub use view::{Access, Programs, browser};
 
 const CODE: &str = "file-text";
 
@@ -49,6 +56,11 @@ pub struct Browser {
     tree: TreeModel<FileNode<()>>,
     search: TextEdit,
     open: Option<String>,
+    /// The folder that is gone to, while no file is open.
+    folder: Option<String>,
+    /// The way in the bar, which may go further in than what is shown.
+    trail: String,
+    menus: crumbs::Menus,
     /// The open one, and all others with something that is not saved.
     texts: BTreeMap<String, Text>,
     /// Why the open one is not shown.
@@ -62,8 +74,13 @@ pub struct Browser {
     leaving: bool,
     contents: contents::Contents,
     managing: manage::Menu,
-    /// Markdown is shown as it reads, and not as text.
-    pub rendered: bool,
+    habits: Habits,
+    /// Whether lines are wrapped here, once the user said so.
+    wrap: Option<bool>,
+    /// Until when a sign says that something was copied.
+    copied: Option<f64>,
+    /// When something was typed last that is not on its way to its file.
+    typed: Option<f64>,
 }
 
 enum Other {
@@ -94,8 +111,9 @@ impl Text {
 }
 
 impl Browser {
+    /// Forgets the files, but not how the user likes to see them.
     pub fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self { habits: self.habits, ..Self::default() };
     }
 
     /// Folders that are open stay open.
@@ -182,7 +200,9 @@ impl Browser {
     /// Shows a file, at this line counted from 1. It has to be read after this.
     pub fn open(&mut self, path: &str, line: Option<usize>, tx: &mut Tx) {
         self.close();
-        self.open = Some(path.to_owned());
+        (self.open, self.folder) = (Some(path.to_owned()), None);
+        self.trail = path.to_owned();
+        self.close_menus();
         self.line = line;
         self.tree.reveal(path, tx);
         self.go_to_line();
@@ -195,6 +215,7 @@ impl Browser {
     /// Back to the tree. What is not saved is kept.
     pub fn close(&mut self) {
         (self.open, self.other, self.line) = (None, None, None);
+        (self.folder, self.copied) = (None, None);
         self.finding = None;
         self.texts.retain(|_, it| it.changed() || it.saving.is_some());
         self.tree.clear_selection();
@@ -213,10 +234,10 @@ impl Browser {
                 let (text, crlf) = unix(text);
                 let page = match known {
                     Some(page) => page,
-                    None if open => self.texts.entry(path.to_owned()).or_insert_with(|| Text {
-                        edit: TextEdit::new(text.clone()),
-                        saved: Some(text.clone()),
-                        ..Text::default()
+                    None if open => self.texts.entry(path.to_owned()).or_insert_with(|| {
+                        let mut edit = TextEdit::new(text.clone());
+                        edit.set_caret(0);
+                        Text { edit, saved: Some(text.clone()), ..Text::default() }
                     }),
                     None => return,
                 };
@@ -251,53 +272,6 @@ impl Browser {
             let start = std::iter::once(0).chain(breaks).take(line.max(1)).last().unwrap_or_default();
             page.edit.set_caret(start);
         }
-    }
-
-    /// The open file as it should be written, if there is anything to write.
-    pub fn save(&mut self) -> Option<Save> {
-        let path = self.open.clone()?;
-        let page = self.texts.get_mut(&path)?;
-        if !page.changed() || page.saved.is_none() || page.newer.is_some() || page.saving.is_some() {
-            return None;
-        }
-        let text = page.edit.text.clone();
-        page.saving = Some(text.clone());
-        let text = if page.crlf { text.replace('\n', "\r\n") } else { text };
-        Some(Save { path, text, version: page.version.clone() })
-    }
-
-    /// The daemon wrote a file and knows its version now, or could not. Either way, it has to be read again.
-    pub fn saved(&mut self, path: &str, version: Option<&String>) {
-        let Some(page) = self.texts.get_mut(path) else { return };
-        let sent = page.saving.take();
-        if let Some(version) = version {
-            (page.saved, page.version) = (sent, version.clone());
-        }
-    }
-
-    /// Decides between what is in the file and what is written here.
-    fn settle(&mut self, mine: bool) {
-        let Some(page) = self.open.as_ref().and_then(|it| self.texts.get_mut(it)) else { return };
-        if let Some((text, version)) = page.newer.take() {
-            if !mine {
-                page.edit = TextEdit::new(text.clone());
-            }
-            (page.saved, page.version) = (Some(text), version);
-        }
-        self.look();
-    }
-
-    /// Everything that is not saved.
-    pub fn edits(&self) -> BTreeMap<String, Edit> {
-        let changed = self.texts.iter().filter(|it| it.1.changed());
-        let edit = |it: &Text| Edit { text: it.edit.text.clone(), version: it.version.clone() };
-        changed.map(|(path, it)| (path.clone(), edit(it))).collect()
-    }
-
-    /// Takes up what was not saved before.
-    pub fn set_edits(&mut self, edits: BTreeMap<String, Edit>) {
-        let text = |it: Edit| Text { edit: TextEdit::new(it.text), version: it.version, ..Text::default() };
-        self.texts = edits.into_iter().map(|(path, it)| (path, text(it))).collect();
     }
 }
 
@@ -390,14 +364,14 @@ mod tests {
     #[test]
     fn only_what_was_changed_is_saved_and_once() {
         let mut browser = opened("one\r\ntwo\r\n");
-        assert_eq!(browser.save(), None);
+        assert_eq!(browser.save(), []);
         assert_eq!(shown(&browser), "one\ntwo\n");
         write(&mut browser, "one\n2\n");
         let save = Save { path: "a".into(), text: "one\r\n2\r\n".into(), version: "1".into() };
-        assert_eq!(browser.save(), Some(save));
-        assert_eq!(browser.save(), None, "it is on its way");
+        assert_eq!(browser.save(), [save]);
+        assert_eq!(browser.save(), [], "it is on its way");
         browser.saved("a", Some(&"2".into()));
-        assert!(browser.edits().is_empty() && browser.save().is_none());
+        assert!(browser.edits().is_empty() && browser.save().is_empty());
         // Nothing is lost if it did not work.
         write(&mut browser, "3");
         browser.save();
@@ -414,13 +388,13 @@ mod tests {
 
         write(&mut browser, "mine");
         browser.read("a", text("theirs", "3"));
-        assert_eq!(browser.save(), None);
+        assert_eq!(browser.save(), []);
         assert_eq!(shown(&browser), "mine");
-        browser.settle(true);
-        assert_eq!(browser.save().map(|it| (it.text, it.version)), Some(("mine".into(), "3".into())));
+        browser.settle(true, &mut Tx::default());
+        assert_eq!(browser.save().pop().map(|it| (it.text, it.version)), Some(("mine".into(), "3".into())));
         browser.saved("a", None);
         browser.read("a", text("theirs again", "4"));
-        browser.settle(false);
+        browser.settle(false, &mut Tx::default());
         assert_eq!((shown(&browser), browser.edits().len()), ("theirs again", 0));
         // A file that is gone takes nothing with it.
         write(&mut browser, "mine");
@@ -441,7 +415,7 @@ mod tests {
             let mut browser = Browser::default();
             browser.set_edits(edits.clone());
             browser.open("a", None, &mut Tx::default());
-            assert_eq!(browser.save(), None, "it is not known yet what is in the file");
+            assert_eq!(browser.save(), [], "it is not known yet what is in the file");
             browser.read("a", text("one", version));
             assert_eq!(shown(&browser), "mine");
             assert_eq!(browser.texts["a"].newer.is_some(), newer);

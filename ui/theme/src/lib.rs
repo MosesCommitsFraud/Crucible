@@ -327,6 +327,8 @@ pub struct Theme {
     pub diff: DiffLook,
     /// The same colours for the rows drawn here.
     pub shades: Shades,
+    /// Those of a file that is open.
+    pub page: Shades,
     pub terminal: Terminal,
     pub fonts: Fonts,
 }
@@ -549,6 +551,7 @@ impl Theme {
             diff,
             // Where a whole panel shows changes, they lie on the ground of the window.
             shades: shades(window),
+            page: shades(over(t.code)),
             fonts: wishes.fonts,
             kit,
             t,

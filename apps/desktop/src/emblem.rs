@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use crucible_kit::Look;
 use crucible_proto::{Account, Project, ProjectIcon};
 use crucible_theme::{icon_named, icons, size};
-use rune::{Color, El, Icon, Image, ImageCache, Shadow, SurfaceFit, TextStyle, Waker, icon, row, text};
+use rune::{Color, El, Icon, Image, ImageCache, Shadow, SurfaceFit, TextStyle, Waker, el, icon, row, text};
 
 use crate::agents::coloring::color;
 use crate::app::App;
@@ -299,15 +299,33 @@ pub fn agent_grey(provider: &str, ink: Color, side: f32) -> El {
 /// The logo of an account, with two letters of its name where another one has the same logo or it has a color of
 /// its own. It stands on `ground`.
 pub fn account_sign(app: &App, account: &Account, ground: Color, look: &Look, side: f32) -> El {
+    let logo = agent(&account.provider, look, side);
+    if told_apart(app, account) { tagged(logo, account, ground, look, side) } else { logo }
+}
+
+/// Whether the logo alone does not say which account it is.
+pub fn told_apart(app: &App, account: &Account) -> bool {
     let all = app.accounts_here().iter().chain(&app.generators.accounts);
     let project = app.project();
     let same = all.filter(|it| it.provider == account.provider && it.expected(project));
-    let logo = agent(&account.provider, look, side);
-    if same.count() < 2 && color(account).is_none() {
-        logo
-    } else {
-        tagged(logo, account, ground, look, side)
-    }
+    color(account).is_some() || same.count() > 1
+}
+
+/// The sign of whose thread it is in the list, quieter than elsewhere.
+pub fn thread_sign(app: &App, account: &Account, ink: Color, look: &Look, side: f32) -> El {
+    let logo = agent_in(&account.provider, ink, side).opacity(0.6);
+    if told_apart(app, account) { tagged(logo, account, look.theme.t.card, look, side) } else { logo }
+}
+
+/// The same where the name of the account is said beside it.
+pub fn dotted_sign(app: &App, account: &Account, ink: Color, look: &Look, side: f32) -> El {
+    /// The color of the account, in the corner of the logo.
+    const DOT: f32 = 8.0;
+    let logo = agent_in(&account.provider, ink, side).opacity(0.6);
+    let Some(color) = color(account).filter(|_| told_apart(app, account)) else { return logo };
+    let dot = el().size(DOT, DOT).radius(DOT / 2.0).fill(color).border(1.0, look.theme.t.card);
+    let at = side - DOT;
+    row().key("agent").size(side, side).child(logo).child(dot.absolute(at, at).key("color").a11y_hidden())
 }
 
 /// The same, where its name stands beside it: only its color says more then.

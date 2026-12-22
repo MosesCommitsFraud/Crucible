@@ -321,3 +321,35 @@ fn an_account_can_be_off_in_one_project_only() {
         assert!(window.rt.state.accounts[0].setup.as_deref().unwrap().projects.is_empty());
     });
 }
+
+fn lettered(window: &Window) -> bool {
+    window.rt.elements().iter().any(|it| it.path.ends_with("/agent/corner/letters"))
+}
+
+#[test]
+fn the_color_of_an_account_goes_with_its_threads() {
+    let mut window = Window::new(|app| *app = scene("harbor-providers"));
+    window.rt.state.page = None;
+    window.settle();
+    assert!(!lettered(&window));
+    let mut window = Window::new(|app| *app = scene("harbor-colors"));
+    window.settle();
+    assert!(lettered(&window));
+    let name = window.rt.state.accounts[1].name.clone();
+    assert!(window.shows(&format!(" · {name}")));
+}
+
+#[test]
+fn the_setup_says_where_the_program_runs_and_whether_it_is_there() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("harbor-providers"));
+    window.settle();
+    assert!(window.shows(texts.device_detail) && window.shows(texts.program_there));
+    // A program of the user's own is not Crucible's to install.
+    window.rt.update(|app, _| {
+        let setup = app.accounts[0].setup.get_or_insert_default();
+        setup.program = "/opt/codex".into();
+    });
+    window.settle();
+    assert!(!window.shows(texts.device_detail) && window.shows(texts.account));
+}

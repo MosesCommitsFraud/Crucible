@@ -246,6 +246,11 @@ pub const SCENES: &[Scene] = &[
         show(app, "Sync offline edits on reconnect");
         app.list.pointed = titled(app, "Fix the flaky checkout test");
     }),
+    ("harbor-colors", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.list.pointed = titled(app, "Fix the flaky checkout test");
+        colored(app);
+    }),
     ("harbor-menu", |app| thread_menu(app, None)),
     ("harbor-flat", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -1272,4 +1277,11 @@ fn writing(app: &mut App, page: Page, change: fn(&mut Writing)) {
     app.set_writing(change);
     (app.folds.writing, app.folds.commits) = (true, true);
     app.page = Some(page);
+}
+
+/// Every account has a color of its own.
+pub fn colored(app: &mut App) {
+    for (account, color) in app.accounts.iter_mut().zip(["#16a34a", "#db2777", "#2563eb"]) {
+        account.setup.get_or_insert_default().color = color.into();
+    }
 }

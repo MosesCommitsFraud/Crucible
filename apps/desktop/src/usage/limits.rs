@@ -239,6 +239,7 @@ fn card(
     let bars = pool.members.iter().enumerate().map(|(at, (account, limit))| {
         let name = (many > 1.0).then_some(account.name);
         let high = if roomy { 32.0 } else { 20.0 };
+        let color = account.color.unwrap_or(color);
         let bar = bar(limit, name, color, (now, taken), high, roomy, look);
         let key = format!("{key}-{at}");
         let open = app.spending.limit.as_deref() == Some(&key);

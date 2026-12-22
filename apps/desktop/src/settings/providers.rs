@@ -6,6 +6,7 @@ mod coloring;
 mod custom;
 mod detail;
 mod models;
+mod setup;
 mod update;
 mod variables;
 

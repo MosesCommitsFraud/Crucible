@@ -6,9 +6,9 @@ use crucible_theme::{font, icons, size};
 use rune::{El, TextStyle, Tx, col, row, text};
 use rune_kit::TextInput;
 
-use super::super::lines::{held, line, line_drawn, line_with, put_back, ruled};
+use super::super::lines::{held, line, line_with, put_back, ruled};
 use super::super::veil::veiled;
-use super::{coloring, dot, models, state, update, variables, version};
+use super::{coloring, dot, models, setup, state, update, variables, version};
 use crate::agents::care::{self, Part, fields};
 use crate::agents::{extensions, tasks};
 use crate::app::App;
@@ -28,12 +28,7 @@ pub fn all(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> Ve
     };
     let head = head(app, account, look, layer);
     let mut all = vec![section(look, "about", head, about)];
-    // Nothing is left to do for a login that the user has in a terminal as well, once it is there.
-    let theirs = !account.own && ["claude", "codex"].contains(&account.provider.as_str());
-    let done = account.signs_in && theirs && account.problem.is_none() && account.same_as.is_none();
-    if !done {
-        all.push(section(look, "login", title(texts.set_up_login), vec![login(app, account, look)]));
-    }
+    all.push(section(look, "login", title(texts.set_up_login), setup::rows(app, account, look)));
     if account.setup.is_some() {
         all.push(section(look, "runtime", title(texts.runtime), runtime(app, account, look, layer)));
         all.push(variables::section(app, account, look, title(texts.environment), layer));
@@ -121,13 +116,16 @@ fn status(app: &App, account: &Account, look: &Look) -> El {
         }
     };
     let title = text(texts.status).key("name").font(font::UI_MEDIUM).color(t.foreground);
-    let act = update::act(app, account, false, look);
+    // What installs it stands below.
+    let act =
+        (!(account.missing && setup::managed(app, account))).then(|| update::act(app, account, false, look));
+    let act = act.flatten();
     let act = act.map(|it| it.key("act").w_full().pt(4.0));
     col().key("status").w_full().px(16.0).py(12.0).gap(4.0).child(title).child(said).children(act)
 }
 
 /// Whose login it is, once somebody wants to read that.
-fn whose(app: &App, email: &str, look: &Look) -> El {
+pub fn whose(app: &App, email: &str, look: &Look) -> El {
     let texts = look.texts;
     let words = [texts.email_hidden, texts.show_email, texts.hide_email];
     veiled(look, email, app.agents.email_shown, words, |app| app.agents.email_shown = !app.agents.email_shown)
@@ -163,43 +161,6 @@ fn name(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> El {
     let accent = account.setup.is_some().then(|| coloring::button(app, account, look, layer));
     let both = row().key("both").gap(8.0).center_y().children(accent).child(field);
     line(look, look.texts.display_name, None).key("name").child(both)
-}
-
-/// What can be done with its login. The program itself signs the user in.
-fn login(app: &App, account: &Account, look: &Look) -> El {
-    let texts = look.texts;
-    if !account.signs_in {
-        return line(look, texts.account, Some(texts.own_login_detail)).key("own-login");
-    }
-    let out = account.signed_out || account.problem.is_some();
-    let (detail, act) = match () {
-        () if account.missing => (texts.program_missing_detail, texts.sign_in),
-        () if out => (texts.sign_in_detail, texts.sign_in),
-        () => (texts.is_signed_in, texts.change_login),
-    };
-    let id = account.id.clone();
-    let act = Button::new(act)
-        .kind(Kind::Outline)
-        .size(Size::Sm)
-        .enabled(app.link.is_some() && !account.missing && !account.off())
-        .build(look, move |app: &mut App, tx: &mut Tx| app.start_signing(&id, tx))
-        .key("sign-in");
-    let id = account.id.clone();
-    let leave = account.signs_out.then(|| {
-        let leave = Button::new(texts.sign_out).kind(Kind::Ghost).size(Size::Sm);
-        let leave = leave.enabled(app.link.is_some() && !app.agents.checking);
-        leave.build(look, move |app: &mut App| app.agents.leaving = Some(id.clone())).key("sign-out")
-    });
-    let acts = row().key("acts").gap(6.0).center_y().child(held(look, act));
-    let acts = acts.children(leave.map(|it| held(look, it)));
-    let Some(email) = account.email.as_deref().filter(|_| !out) else {
-        return line(look, texts.account, Some(detail)).key("account").child(acts);
-    };
-    let first = text(texts.signed_in_as).key("as").font(font::SMALL).color(look.theme.t.muted_foreground);
-    let whose = row().key("whose").flex_wrap().gap(6.0).center_y().child(first);
-    line_drawn(look, texts.account, Some(whose.child(self::whose(app, email, look).my(-3.0))), None, None)
-        .key("account")
-        .child(acts)
 }
 
 /// How its program is started.

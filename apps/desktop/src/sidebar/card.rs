@@ -37,8 +37,12 @@ pub fn card(app: &App, look: &Look, layer: &mut Vec<El>) {
     let model = app.account_of(thread).map(|of| {
         let model = thread.model.as_ref().and_then(|id| of.models.iter().find(|it| it.id == *id));
         let model = model.or(of.models.first()).map_or(of.name.as_str(), |it| it.name.as_str());
-        let sign = emblem::agent_in(&of.provider, t.muted_foreground, 12.0).opacity(0.6);
-        line("model", sign, model.to_owned(), false)
+        let sign = emblem::dotted_sign(app, of, t.muted_foreground, look, 12.0);
+        let said = match emblem::told_apart(app, of) {
+            true => format!("{model} · {}", of.name),
+            false => model.to_owned(),
+        };
+        line("model", sign, said, false)
     });
     let home = app.home_of(Thing::Thread(thread.id));
     let (machine, of) = (app.picture_of(&home), app.name_of(&home));

@@ -17,6 +17,7 @@ mod compact;
 mod context;
 mod defaults;
 mod details;
+mod eager;
 mod environments;
 mod field;
 mod floating;

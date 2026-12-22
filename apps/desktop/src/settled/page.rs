@@ -20,7 +20,8 @@ const WIDEST: f32 = 1164.0;
 /// The filters whose menus open.
 const PROJECT: usize = 0;
 const PERIOD: usize = 1;
-const MACHINE: usize = 2;
+const PULL: usize = 2;
+const MACHINE: usize = 3;
 
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     if app.board != Some(Board::Settled) {
@@ -104,7 +105,7 @@ fn filters(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         })
     };
     let bar = row().key("filters").w_full().gap(8.0).center_y().flex_wrap().child(search);
-    let bar = bar.child(projects(app, look, layer)).child(periods(app, look, layer));
+    let bar = bar.child(projects(app, look, layer)).child(periods(app, look, layer)).child(pulls(app, look, layer));
     bar.children((!app.others.all.is_empty()).then(|| machines(app, look, layer)))
 }
 
@@ -170,6 +171,21 @@ fn periods(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     filter(app, look, layer, (PERIOD, texts.filter_period), options.collect())
 }
 
+fn pulls(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
+    let all: [(&'static Icon, _, _); 3] = [
+        (&icons::LAYERS, texts.any_pull, None),
+        (&icons::GIT_PULL_REQUEST_ARROW, texts.with_pull, Some(true)),
+        (&icons::CIRCLE_SLASH, texts.without_pull, Some(false)),
+    ];
+    let options = all.into_iter().enumerate().map(|(at, (glyph, name, with))| {
+        let item = menu_item(look, glyph, name, &at.to_string());
+        let change: Change = Box::new(move |page| page.pull = with);
+        (item, name.to_owned(), app.settled.pull == with, change)
+    });
+    filter(app, look, layer, (PULL, texts.filter_pull), options.collect())
+}
+
 fn machines(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     let others = app.others.all.iter().map(|it| {
@@ -193,6 +209,7 @@ fn nothing(app: &App, look: &Look) -> El {
     let (texts, page) = (look.texts, &app.settled);
     let filtered = !page.search.text.trim().is_empty()
         || page.project.is_some()
+        || page.pull.is_some()
         || page.machine != Machine::Any
         || page.period != Period::Any;
     if !filtered {
@@ -201,7 +218,7 @@ fn nothing(app: &App, look: &Look) -> El {
     let clear = Button::new(texts.clear_filters).kind(Kind::Outline).build(look, |app: &mut App| {
         app.settled.search = Default::default();
         app.limit_settled(|page| {
-            (page.project, page.machine, page.period) = Default::default();
+            (page.project, page.machine, page.period, page.pull) = Default::default();
         });
     });
     empty(look, &icons::HISTORY, texts.none_match, "", Some(clear.key("clear")))

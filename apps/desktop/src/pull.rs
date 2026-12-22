@@ -10,6 +10,8 @@ use crate::commit::{Did, Step};
 
 /// How often it is asked again while the thread is open. Each time asks a server.
 pub const AGAIN: Time = 60_000;
+/// Of how many threads they are kept.
+const MOST: usize = 500;
 
 impl App {
     /// Asks the forge, through the daemon, about the open thread's branch.
@@ -29,7 +31,17 @@ impl App {
         if self.open == Some(thread) {
             self.pull = pull.map(|it| (thread, it));
             self.no_pull = missing.then_some(thread);
+            self.offer_pull();
         }
+    }
+
+    /// What the next window goes on with, as only an open thread's is asked about.
+    pub fn seen_pulls(&self) -> Vec<(ThreadId, Pull)> {
+        let seen = self.list.pulls.iter().map(|(thread, pull)| (*thread, pull.clone()));
+        let mut seen: Vec<_> = seen.collect();
+        seen.sort_by_key(|(thread, pull)| (std::cmp::Reverse(pull.updated), *thread));
+        seen.truncate(MOST);
+        seen
     }
 
     /// Opening, merging or making one ready ended.

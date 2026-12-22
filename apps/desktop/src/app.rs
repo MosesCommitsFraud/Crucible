@@ -876,6 +876,8 @@ impl App {
         self.list.order = kept.order.unwrap_or(dragged);
         self.list.projects = kept.projects;
         self.list.pins = kept.pins;
+        (self.list.snoozed, self.list.settled) = (kept.snoozed, kept.settled);
+        self.list.pulls.extend(kept.seen_pulls);
         self.list.only.projects = kept.scope;
         self.list.kin = kept.kin.into_iter().collect();
         self.list.rules = kept.rules.into_iter().collect();
@@ -937,6 +939,9 @@ impl App {
             order: Some(self.list.order),
             projects: self.list.projects.clone(),
             pins: self.list.pins.clone(),
+            snoozed: self.list.snoozed,
+            settled: self.list.settled,
+            seen_pulls: self.seen_pulls(),
             scope: self.scoped(),
             kin: self.list.kin.iter().map(|(id, it)| (*id, it.clone())).collect(),
             rules: self.list.rules.iter().map(|(id, it)| (*id, *it)).collect(),

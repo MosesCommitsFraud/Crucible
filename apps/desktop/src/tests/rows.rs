@@ -383,12 +383,43 @@ fn the_filters_of_the_settled_threads_leave_what_they_name() {
     window.settle();
     assert_eq!(listed(&window), 3);
 
+    // One of them has a pull request.
+    let thread = crate::settled::listed(&window.rt.state).0[0].thread.id;
+    window.rt.update(move |app, _| {
+        app.list.pulls.clear();
+        app.list.pulls.insert(thread, crucible_proto::Pull { number: 7, ..Default::default() });
+    });
+    for (choice, left) in [("1", 1), ("2", 2), ("0", 3)] {
+        window.click("/settled-by-2-trigger");
+        window.settle();
+        window.click(&format!("/rows/{choice}"));
+        window.settle();
+        assert_eq!(listed(&window), left);
+    }
+
     let project = window.rt.state.state.projects.values().find(|it| it.name == "harbor").unwrap().id;
     window.click("/settled-by-0-trigger");
     window.settle();
     window.click(&format!("/rows/{project}"));
     window.settle();
     assert_eq!(listed(&window), 1);
+}
+
+#[test]
+fn open_shelves_and_seen_pull_requests_are_there_after_a_restart() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = Window::new(|app| {
+        *app = scene("harbor");
+        app.remember(folder.path()).unwrap();
+    });
+    window.settle();
+    assert!(!window.rt.state.list.pulls.is_empty() && !window.rt.state.list.settled);
+    window.click("/settled/heading");
+    window.rt.update(|app, _| app.save());
+    let mut later = App::new();
+    later.remember(folder.path()).unwrap();
+    assert_eq!((later.list.settled, later.list.snoozed), (true, false));
+    assert_eq!(later.list.pulls, window.rt.state.list.pulls);
 }
 
 #[test]

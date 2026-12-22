@@ -174,6 +174,10 @@ texts! {
     filter_period: "Nach Zeitpunkt der Erledigung filtern", "Filter by time settled";
     filter_machine: "Nach Rechner filtern", "Filter by machine";
     any_time: "Jederzeit", "Any time";
+    filter_pull: "Nach Pull Request filtern", "Filter by pull request";
+    any_pull: "Mit oder ohne PR", "With or without a PR";
+    with_pull: "Mit PR", "With a PR";
+    without_pull: "Ohne PR", "Without a PR";
     all_machines: "Alle Rechner", "All machines";
     none_match: "Keine passenden Threads", "No matching threads";
     none_settled: "Keine erledigten Threads", "No settled threads";
@@ -543,8 +547,8 @@ texts! {
     view_unnamed: "Gib der Ansicht einen Namen.", "Enter a name for this view.";
     view_too_long: "Nimm höchstens {} Zeichen.", "Use {} characters or fewer.";
     view_taken: "Eine Ansicht mit diesem Namen gibt es schon.", "A view with this name already exists.";
-    eager_changes: "Änderungs-Panel proaktiv öffnen", "Open changes panel proactively";
-    eager_changes_detail: "„Änderungen“ bei Bearbeitungen an mindestens 3 Dateien oder 50 Zeilen öffnen.", "Open Changes for edits to at least 3 files or 50 lines.";
+    eager_changes: "Pull Requests und Änderungen proaktiv öffnen", "Open pull requests and changes panels proactively";
+    eager_changes_detail: "Den Pull Request des Threads zuerst öffnen. Andernfalls „Änderungen“ bei Bearbeitungen an mindestens 3 Dateien oder 50 Zeilen öffnen.", "Open the thread's pull request first. Otherwise, open Changes for edits to at least 3 files or 50 lines.";
     pull_links: "Pull Requests in Crucible öffnen", "Open pull requests in Crucible";
     pull_links_detail: "Ein Klick auf den Link zu einem Pull Request öffnet ihn in Crucible. Schalte das aus, um solche Links wie jeden anderen Link auf deinem Git-Host zu öffnen.", "Clicking a pull request link opens it in Crucible. Turn off to open pull request links like any other link, on your git host.";
     pulls_open: "Offen", "Open";

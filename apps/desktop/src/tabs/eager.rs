@@ -1,4 +1,4 @@
-//! The changes of a turn that open by themselves once it is done, if the user wants that.
+//! The pull request of a thread and the changes of a turn, which open by themselves if the user wants that.
 
 use crucible_diff::{Review, Source};
 use crucible_proto::{Changes, ThreadId, TurnId, TurnState};
@@ -13,6 +13,9 @@ const LINES: usize = 50;
 /// What is known of the open thread.
 #[derive(Debug, Default)]
 pub struct Eager {
+    thread: Option<ThreadId>,
+    /// The pull request that was seen since the thread was opened.
+    pull: Option<u64>,
     /// The last turn that was seen.
     turn: Option<TurnId>,
     /// The user opened, chose or closed something since it began.
@@ -31,13 +34,42 @@ impl App {
     pub fn offer_changes(&mut self) {
         let Some(turn) = self.open.and_then(|it| self.state.turns.get(&it)) else { return };
         let (id, thread, done) = (turn.id, turn.thread, turn.state == TurnState::Finished);
+        self.watch_for(thread);
         if self.eager.turn != Some(id) {
-            self.eager = Eager { turn: Some(id), ..Eager::default() };
+            (self.eager.turn, self.eager.acted, self.eager.asked) = (Some(id), false, false);
         }
         let wanted = self.settings.opens_changes && done && self.panel.offered != Some(id);
         if let Some(link) = self.link.as_ref().filter(|_| wanted && !self.eager.asked) {
             self.eager.asked = true;
             link.worth(thread, id);
+        }
+    }
+
+    /// What was done and seen in another thread does not count here.
+    fn watch_for(&mut self, thread: ThreadId) {
+        if self.eager.thread != Some(thread) {
+            self.eager = Eager { thread: Some(thread), ..Eager::default() };
+        }
+    }
+
+    /// Opens the pull request of the thread once it is known. If its branch got another one, that takes the place
+    /// of the one in sight.
+    pub fn offer_pull(&mut self) {
+        let number = self.shown_pull().map(|it| it.number);
+        let (Some(thread), Some(project), Some(number)) = (self.open, self.project(), number) else { return };
+        self.watch_for(thread);
+        let before = self.eager.pull.replace(number);
+        if self.eager.acted || before == Some(number) {
+            return;
+        }
+        let tab = Tab::Pull(project, number);
+        let follows = before.is_some_and(|it| self.panel.open && self.panel.shown == Tab::Pull(project, it));
+        let covers = self.wide.get() <= place::NARROW;
+        // One that is there already stays where the user left it.
+        let opens = self.settings.opens_changes && !covers && !self.panel.tabs.contains(&tab);
+        if follows || opens {
+            self.show_beside(tab);
+            self.eager.acted = false;
         }
     }
 
@@ -48,7 +80,9 @@ impl App {
         }
         // It is not offered again to whoever comes back to the thread.
         self.panel.offered = Some(turn);
-        let there = self.panel.open && self.panel.shown == Tab::Changes;
+        let there = self.panel.open && matches!(self.panel.shown, Tab::Changes | Tab::Pull(..) | Tab::Pulls);
+        // A pull request shows them, too, and opens by itself.
+        let there = there || self.shown_pull().is_some();
         let covers = self.wide.get() <= place::NARROW;
         if self.eager.acted || there || covers || !changes.is_some_and(is_worth_it) {
             return;

@@ -19,13 +19,16 @@ use crate::{commit, pull, workspace};
 
 const COUNT: TextStyle = TextStyle::new(13.0, 500.0).mono().lh(20.0);
 
-pub fn lines(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+/// The branch and its pull request.
+pub fn about_branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+    let pull = app.shown_pull().map(|it| pull_request(app, it, look));
+    branch(app, look, layer).into_iter().chain(pull).collect()
+}
+
+/// What Git can do, and what was changed.
+pub fn steps(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let wants = |item| app.settings.details.has(item);
     let mut lines = Vec::new();
-    if wants(Item::Branch) {
-        lines.extend(branch(app, look, layer));
-        lines.extend(app.shown_pull().map(|it| pull_request(app, it, look)));
-    }
     if wants(Item::GitActions) {
         lines.extend(actions(app, look, layer));
     }

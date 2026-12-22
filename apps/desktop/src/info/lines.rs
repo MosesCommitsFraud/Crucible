@@ -28,6 +28,12 @@ pub fn section(key: &str, lines: Vec<El>) -> Option<El> {
     (!lines.is_empty()).then(|| section().children(lines))
 }
 
+/// Between two sections.
+pub fn divider(look: &Look) -> El {
+    let edge = look.theme.t.border;
+    rune::el().w_full().h(1.0).fill(edge.alpha(edge.a * 0.65))
+}
+
 /// What the lines below it are about, and at its end something to do with all of them.
 pub fn heading(said: &str, end: Option<El>, look: &Look) -> El {
     let word = text(said.to_owned()).font(font::TINY_MEDIUM).color(look.theme.t.muted_foreground);

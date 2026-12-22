@@ -62,6 +62,8 @@ pub struct Kept {
     pub files: Habits,
     pub settings: Settings,
     pub rows: crate::sidebar::Layout,
+    /// In which order the card with the details of a thread shows what it does.
+    pub details: crate::info::order::Order,
     /// The pages looked at last in the browser.
     pub visits: crate::browser::visits::Visits,
     /// What the page of the usage shows.

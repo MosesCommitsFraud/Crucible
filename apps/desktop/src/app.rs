@@ -820,6 +820,7 @@ impl App {
         self.files.set_habits(kept.files);
         self.settings = kept.settings;
         self.list.layout = kept.rows;
+        self.details.order = kept.details;
         if let Some(below) = self.settings.below.take() {
             self.settings.two_lines = below != Below::Nothing;
             self.list.layout = Layout::after(below);
@@ -881,6 +882,7 @@ impl App {
             files: self.files.habits(),
             settings: self.settings,
             rows: self.list.layout.clone(),
+            details: self.details.order.clone(),
             usage: self.spending.shown.clone(),
             pulls: self.pull_list.wanted.clone(),
             pull_views: self.pull_list.views.kept.clone(),

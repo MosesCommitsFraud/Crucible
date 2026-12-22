@@ -5,11 +5,12 @@ use std::collections::BTreeMap;
 use crucible_kit::{Look, Texts};
 use crucible_theme::icons;
 use rune::{El, PointerPress, el};
-use rune_kit::{MenuItem, context_menu};
+use rune_kit::{Menu, MenuItem, MenuState, context_menu};
 use serde::{Deserialize, Serialize};
 
 use super::Details;
 use super::lines::{line, pressed};
+use super::order::Order;
 use crate::app::App;
 
 /// The names are written down in the settings.
@@ -144,12 +145,16 @@ pub fn nothing(look: &Look) -> El {
 
 pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) {
     let Some(at) = app.details.choosing else { return };
-    let texts = look.texts;
     let menu = context_menu("details-items", el(), Some(at))
-        .label(texts.show_in_details)
-        .on_close(|app: &mut App| app.details.choosing = None)
-        .group_label(texts.show_in_details);
-    let menu = Item::ALL.into_iter().fold(menu, |menu, item| {
+        .label(look.texts.show_in_details)
+        .on_close(|app: &mut App| app.details.choosing = None);
+    choices(app, menu, look).build_overlay(&look.theme.kit, layer);
+}
+
+/// What can be shown, and the way back to the usual.
+pub fn choices(app: &App, menu: Menu, look: &Look) -> Menu {
+    let texts = look.texts;
+    let menu = Item::ALL.into_iter().fold(menu.group_label(texts.show_in_details), |menu, item| {
         let on = app.settings.details.has(item);
         let choice = MenuItem::new(item.name(texts))
             .key(format!("{item:?}").to_lowercase())
@@ -157,11 +162,19 @@ pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) {
             .close_on_select(false);
         menu.item(choice.on_select(move |app: &mut App| app.settings.details.set(item, !on)))
     });
-    let usual = MenuItem::new(texts.keys_reset).key("usual").aria_disabled(app.settings.details.is_usual());
-    menu.separator()
-        .item(usual.on_select(|app: &mut App| {
-            app.details.choosing = None;
-            app.settings.details = Items::default();
-        }))
-        .build_overlay(&look.theme.kit, layer);
+    let usual = MenuItem::new(texts.keys_reset).key("usual").aria_disabled(app.has_usual_details());
+    menu.separator().item(usual.on_select(App::reset_details))
+}
+
+impl App {
+    pub fn has_usual_details(&self) -> bool {
+        self.settings.details.is_usual() && self.details.order.is_usual()
+    }
+
+    pub fn reset_details(&mut self) {
+        self.details.choosing = None;
+        self.details.chooser = MenuState::default();
+        self.details.order = Order::default();
+        self.settings.details = Items::default();
+    }
 }

@@ -809,6 +809,8 @@ texts! {
     skill_personal: "Persönlicher Skill", "Personal Skill";
     skill_system: "System-Skill", "System Skill";
     skill_other: "Anbieter-Skill", "Provider Skill";
+    rich_text: "Rich-Text-Eingabefeld", "Rich text composer";
+    rich_text_detail: "Formatiertes Markdown beim Tippen anzeigen.", "Show formatted Markdown as you type.";
     skills_in_slash: "Skills im Slash-Menü anzeigen", "Show skills in slash menu";
     skills_in_slash_detail: "Skills auch im /-Befehlsmenü anzeigen. Skills erscheinen immer, wenn du $ tippst.", "Also include skills in the / command menu. Skills always appear when you type $.";
     send: "Nachricht senden", "Submit message";

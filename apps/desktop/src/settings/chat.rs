@@ -22,6 +22,15 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let control = if cfg!(target_os = "macos") { "⌘" } else { texts.key_ctrl };
     let named = |form: &str| form.replace("{}", control);
     let (in_one, always) = (named(texts.send_with_lines), named(texts.send_always));
+    let rich = setting(
+        look,
+        "rich-text",
+        texts.rich_text,
+        Some(texts.rich_text_detail),
+        &[texts.off, texts.on],
+        (Some(now.rich_text.into()), Some(usual.rich_text.into())),
+        |app, at, _| app.settings.rich_text = at == 1,
+    );
     let sends = Pick {
         key: "sends",
         name: texts.send_shortcut,
@@ -98,7 +107,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         |app, at, _| app.settings.title_says = at == 1,
     );
     vec![
-        group(look, "composer", Some(texts.composer), vec![sends, more]),
+        group(look, "composer", Some(texts.composer), vec![rich, sends, more]),
         group(look, "follow-ups", Some(texts.follow_ups), vec![follows]),
         group(look, "activity", Some(texts.activity), vec![calls]),
         group(look, "screen-reader", Some(texts.screen_reader), vec![aloud, title]),

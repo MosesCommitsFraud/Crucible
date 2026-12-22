@@ -17,7 +17,7 @@ const DAY: Time = 24 * HOUR;
 /// What the thread that syncs edits has changed.
 const PATCH: &str = include_str!("harbor.patch");
 
-pub const SCENES: [Scene; 37] = [
+pub const SCENES: [Scene; 39] = [
     ("harbor", |app| show(app, "Sync offline edits on reconnect")),
     ("harbor-work", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -128,11 +128,21 @@ pub const SCENES: [Scene; 37] = [
         show(app, "Sync offline edits on reconnect");
         *app.draft_mut() = TextEdit::new("Open a pull request.\nMention that the last write wins.");
     }),
+    ("harbor-written", |app| writes(app, WRITTEN)),
+    ("harbor-written-code", |app| writes(app, WRITTEN_CODE)),
     ("harbor-commands", |app| asks(app, "/")),
     ("harbor-files", |app| asks(app, "@")),
     ("harbor-skills", |app| asks(app, "$")),
     ("harbor-pulls", |app| asks(app, "#")),
 ];
+
+/// A message that is being written.
+fn writes(app: &mut App, words: &str) {
+    show(app, "Sync offline edits on reconnect");
+    let mut edit = TextEdit::new(words);
+    edit.focused = true;
+    *app.draft_mut() = edit;
+}
 
 /// What the agent can do and which files there are, with a sign that asks for some of it.
 fn asks(app: &mut App, sign: &str) {
@@ -270,6 +280,25 @@ fn with_state(mut item: (Time, Time, ItemKind), state: ToolState) -> (Time, Time
 fn choice(label: &str, description: &str) -> Choice {
     Choice { label: label.into(), description: description.into() }
 }
+
+const WRITTEN: &str = "## Reconnect
+Keep **the last write**, *never* ~~drop~~ a row of `edits`.
+- Queue edits
+- Replay them
+
+1. Read the log
+2. Write it
+
+- [ ] Tests
+- [x] Notes";
+
+const WRITTEN_CODE: &str = "As the issue says:
+> The last edit is lost
+
+```ts
+const last = edits.at(-1);
+```
+Then **open";
 
 const SYNCED: &str = "Offline edits now survive a reload and sync when the connection returns.
 

@@ -104,6 +104,8 @@ pub struct Settings {
     pub suggests: bool,
     /// Which keys send a message.
     pub sends: Sends,
+    /// Whether Markdown is drawn as it will look while it is written.
+    pub rich_text: bool,
     /// Whether a slash offers skills beside the commands.
     pub skills_in_slash: bool,
     /// What happens to a message for an agent that works.
@@ -189,6 +191,7 @@ impl Default for Settings {
             hours: Hours::default(),
             suggests: true,
             sends: Sends::default(),
+            rich_text: true,
             skills_in_slash: true,
             follows: Follows::default(),
             calls: crucible_chat::Calls::default(),

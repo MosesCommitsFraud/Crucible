@@ -4,14 +4,13 @@ use crucible_chat::gutter;
 use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, Texts};
 use crucible_proto::{Delivery, RequestKind};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, Key, KeyEvent, Shadow, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{TextArea, TextAreaMetrics};
+use rune::{Color, Cursor, El, Icon, Key, KeyEvent, Shadow, Tx, auto_grow, col, el, icon, row, spacer, text};
 
 use crate::app::App;
 use crate::attach::{attached, blind};
 use crate::banner::above;
 use crate::picker::picker;
-use crate::{menus, strip};
+use crate::{field, menus, strip};
 
 const FIELD: &str = "composer-field";
 /// How many lines the field shows before it scrolls.
@@ -83,20 +82,18 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
 
 fn input(app: &App, look: &Look) -> El {
     let texts = look.texts;
-    let mut kit = look.theme.kit.clone();
-    kit.metrics.text_area = Some(TextAreaMetrics { style: look.theme.fonts.prompt, padding: 4.0 });
-    kit.c.text_faint = look.theme.t.muted_foreground;
-    let input = TextArea::new(app.draft())
-        .plain()
+    let input = field::field(app.draft(), look, app.settings.rich_text)
         .label(texts.message)
-        .placeholder(hint(app, texts))
-        .auto_grow(LINES.0, LINES.1)
-        .width(None)
+        .placeholder(hint(app, texts), look.theme.t.muted_foreground)
         .on_edit(App::draft_mut)
         .on_submit(|app: &mut App, _| app.send())
-        .on_input_paste(|app: &mut App, content, _| app.paste(content))
-        .build(&kit)
+        .on_input_paste(|app: &mut App, content, _| app.paste(content));
+    let input = col()
         .key("input")
+        .w_full()
+        .padding(4.0)
+        .role("textbox")
+        .child(auto_grow(input, LINES.0, LINES.1))
         .on_key_preview(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| {
             let takes = key.key == Key::Tab && !key.mods.shift && app.take_next_step(texts);
             // The field would take the keys that decide a permission for its own, so they are asked first.

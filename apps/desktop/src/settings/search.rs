@@ -53,6 +53,7 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Appearance, "type/rows/more/ligatures", texts.ligatures),
         #[cfg(target_os = "macos")]
         (Page::Appearance, "type/rows/more/smoothing", texts.font_smoothing),
+        (Page::Chat, "composer/rows/rich-text", texts.rich_text),
         (Page::Chat, "composer/rows/sends", texts.send_shortcut),
         (Page::Chat, "composer/rows/more/skills", texts.skills_in_slash),
         (Page::Chat, "follow-ups/rows/follows", texts.follow_up),

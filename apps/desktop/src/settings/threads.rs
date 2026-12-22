@@ -125,7 +125,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         group(look, "snooze", Some(texts.snooze), vec![laters::laters(app, look, layer)]),
         group(look, "limits", Some(texts.usage_limits), rows(&limits)),
         group(look, "settling", Some(texts.settling), settling),
-        group(look, "writing", Some(texts.text_generation), writing::titles(app, look, pace, layer)),
+        group(look, "writing", Some(texts.text_generation), writing::titles(app, free, look, pace, layer)),
         group(look, "background", Some(texts.background_work), between),
         group(look, "behaviour", Some(texts.behaviour), own(app, look)),
     ]

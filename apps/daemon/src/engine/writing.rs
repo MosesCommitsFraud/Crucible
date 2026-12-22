@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use crucible_agent::scripted;
 use crucible_proto::{
     Account, Attachment, COMPACT, Chosen, Command, CommandId, Failure, FailureKind, Generator, ModelClass,
-    Outgoing, ProjectId, Reason, Reply, ThreadId, Writing, WritingNow,
+    Outgoing, ProjectId, Reason, Reply, ThreadId, Writers, Writing, WritingNow,
 };
 use tokio::sync::{Mutex, Notify};
 
@@ -238,10 +238,11 @@ impl Engine {
 
 impl Worker {
     pub(super) fn describing(&self, thread: ThreadId) -> Result<Describing, Failure> {
-        let title = self.state.threads.get(&thread).ok_or(Reason::NoThread)?.title.clone();
+        let of = self.state.threads.get(&thread).ok_or(Reason::NoThread)?;
+        let (title, writing) = (of.title.clone(), self.choices.now().of(of.project));
         let conversation = self.store.conversation(thread).map_err(|error| internal(&error))?;
         let said = writing::said(&conversation, writing::FOR_PULL);
-        Ok(Describing { desk: self.desk(thread, true), writing: self.choices.now().clone(), title, said })
+        Ok(Describing { desk: self.desk(thread, true), writing, title, said })
     }
 
     pub(super) fn writing(&mut self, set: Option<Writing>) -> Answered {
@@ -249,13 +250,24 @@ impl Worker {
             self.choices.set(writing)?;
         }
         let writing = self.choices.now().clone();
-        let accounts = self.writers(None);
-        let pick = |chosen: Option<&Chosen>| writing::pick(&accounts, &self.classes.of(&accounts), chosen);
-        let writer = pick(writing.writer.as_ref());
-        let forge_writer = pick(writing.forge_writer.as_ref().or(writing.writer.as_ref()));
-        let guide_writer = self.guide_writer(None);
+        let Writers { writer, forge_writer, guide_writer } = self.writers_now(&writing, None);
+        let projects = writing.projects.keys();
+        let projects =
+            projects.map(|it| (*it, self.writers_now(&writing.of(Some(*it)), Some(*it)))).collect();
         let generators = self.generators.shown();
-        Ok(Reply::Writing(Box::new(WritingNow { writing, writer, forge_writer, guide_writer, generators })))
+        let now = WritingNow { writing, writer, forge_writer, guide_writer, generators, projects };
+        Ok(Reply::Writing(Box::new(now)))
+    }
+
+    /// `writing` is how it is for the project.
+    fn writers_now(&self, writing: &Writing, project: Option<ProjectId>) -> Writers {
+        let accounts = self.writers(project);
+        let pick = |chosen: Option<&Chosen>| writing::pick(&accounts, &self.classes.of(&accounts), chosen);
+        Writers {
+            writer: pick(writing.writer.as_ref()),
+            forge_writer: pick(writing.forge_writer.as_ref().or(writing.writer.as_ref())),
+            guide_writer: self.guide_writer(project),
+        }
     }
 
     /// The accounts, without those whose program is being replaced, and the services that only write.
@@ -274,7 +286,7 @@ impl Worker {
         if accounts.iter().any(|it| it.id == of.account && it.provider == scripted::NAME) {
             accounts.retain(|it| it.provider == scripted::NAME);
         }
-        let (classes, writing) = (self.classes.of(&accounts), self.choices.now());
+        let (classes, writing) = (self.classes.of(&accounts), self.choices.now().of(of.project));
         let chosen = writing.forge_writer.as_ref().filter(|_| forge).or(writing.writer.as_ref());
         // Whoever works with a model on their own computer does not expect their words to leave it.
         let local = |it: &crucible_proto::ClassModel| {
@@ -306,10 +318,11 @@ impl Worker {
     }
 
     fn about(&self, thread: ThreadId) -> prompts::Title {
-        let project = self.state.threads.get(&thread).and_then(|it| self.state.projects.get(&it.project?));
+        let id = self.state.threads.get(&thread).and_then(|it| it.project);
+        let project = id.and_then(|it| self.state.projects.get(&it));
         prompts::Title {
             project: project.map(|it| it.name.clone()),
-            wishes: self.choices.now().titles.clone(),
+            wishes: self.choices.now().of(id).titles,
             ..prompts::Title::default()
         }
     }

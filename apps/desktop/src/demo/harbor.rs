@@ -336,6 +336,14 @@ pub const SCENES: &[Scene] = &[
             (it.style, it.forge_writer) = (Style::Own, super::writes().writer);
         });
     }),
+    ("harbor-commits-project", |app| {
+        writing(app, Page::SourceControl, |_| {});
+        app.scope = crate::overview::projects(app).first().map(|it| it.id);
+        app.change_own_writing(|it| {
+            it.style = Some(Style::Own);
+            it.style_words = Some("One line, in the present tense.".into());
+        });
+    }),
     ("harbor-commits-guides", |app| {
         writing(app, Page::SourceControl, |it| {
             (it.guides, it.guide_writer) = (true, super::writes().writer);

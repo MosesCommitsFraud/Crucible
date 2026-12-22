@@ -3,7 +3,7 @@
 use std::sync::Mutex;
 
 use crucible_agent::question::{Answering, Purpose, Question};
-use crucible_proto::{Model, Naming, OwnNaming, Writing};
+use crucible_proto::{Model, Naming, OwnWriting, Writing};
 use serde_json::{Value, json};
 
 use super::*;
@@ -316,7 +316,7 @@ async fn the_users_way_of_naming_holds_without_a_model_too() {
     let thread = yard.thread(made_up, "say one").await;
     let end = &thread.id.to_string()[30..];
     assert_eq!(thread.branch.unwrap(), format!("me/work/say-one-{end}"));
-    let own = OwnNaming { prefix: Some("team".into()), ..OwnNaming::default() };
+    let own = OwnWriting { prefix: Some("team".into()), ..OwnWriting::default() };
     let projects = [(yard.project, own)].into();
     let writing = Writing { projects, ..ways(Naming::Prefix, "me") };
     yard.place.engine.writing(Some(writing)).await.unwrap();
@@ -386,6 +386,20 @@ async fn a_commit_without_a_message_says_what_changed() {
     std::fs::write(tree.join("page"), "secret").unwrap();
     engine.commit(thread.id, all("", true)).await.unwrap();
     assert_eq!((last().as_str(), asked(&yard).len()), ("say one", 2));
+
+    // What only this project wants counts for it alone.
+    let own = OwnWriting {
+        style: Some(crucible_proto::Style::Own),
+        style_words: Some("Always rhyme.".into()),
+        ..OwnWriting::default()
+    };
+    let writing = Writing { projects: [(yard.project, own)].into(), ..Writing::default() };
+    let Ok(Reply::Writing(now)) = engine.writing(Some(writing)).await else { panic!() };
+    assert_eq!(now.projects.keys().collect::<Vec<_>>(), [&yard.project]);
+    assert!(now.projects[&yard.project].forge_writer.is_some());
+    std::fs::write(tree.join("page"), "again").unwrap();
+    engine.commit(thread.id, all("", true)).await.unwrap();
+    assert!(asked(&yard)[2].contains("Always rhyme."));
 }
 
 #[tokio::test]

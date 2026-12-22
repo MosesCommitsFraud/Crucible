@@ -2943,6 +2943,7 @@ texts! {
     streams_whole_detail: "Der Text erscheint, sobald der Agent seine Runde beendet hat.", "Text appears once the agent finishes its turn.";
     streams_pieces: "Fertige Absätze anzeigen", "Show finished paragraphs";
     streams_pieces_detail: "Jeder Absatz oder Codeblock erscheint, sobald er vollständig ist.", "Each paragraph or code block appears as soon as it is complete.";
+    no_words: "Keine", "None";
     writer_model: "Modell für Textgenerierung", "Text generation model";
     writer_model_detail: "Für Titel von Threads und andere erzeugte Texte. Die Versionsverwaltung hat eine eigene Einstellung. Textgeneratoren von der Seite „Anbieter“ erscheinen ebenfalls hier.", "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.";
     no_writers: "Keine Anbieter für Textgenerierung verfügbar.", "No text generation providers available.";

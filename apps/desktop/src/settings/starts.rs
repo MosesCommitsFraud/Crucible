@@ -132,7 +132,7 @@ fn signs(
 }
 
 /// How a model is called, also one that is gone.
-fn called(app: &App, it: &Chosen) -> String {
+pub(super) fn called(app: &App, it: &Chosen) -> String {
     let all = app.accounts_here().iter().chain(&app.generators.accounts);
     let account = all.into_iter().find(|account| account.id == it.account);
     let model = account.and_then(|account| account.models.iter().find(|model| model.id == it.model));
@@ -150,7 +150,9 @@ pub fn model(app: &App, wish: Wish, look: &Look, layer: &mut Vec<El>) -> El {
         _ if set => ("start-model", texts.model, texts.start_model_detail),
         _ => ("start-model", texts.model, texts.start_model_automatic),
     };
-    let reset = if wish == Wish::Fallback || wish.writes() {
+    let reset = if wish.writes() {
+        Some(super::writing::model_signs(app, wish, look, layer))
+    } else if wish == Wish::Fallback {
         set.then(|| put_back(look, move |app, _| app.choose_default(wish, None)))
     } else {
         let own = app.own_start();

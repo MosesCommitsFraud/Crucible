@@ -157,19 +157,19 @@ fn holds(address: &str, url: &str) -> bool {
 
 impl Worker {
     pub(super) fn guiding(&self, project: ProjectId) -> Result<Guiding, Failure> {
-        let writing = self.choices.now();
+        let writing = self.choices.now().of(Some(project));
         if !writing.guides {
             return Err(Failure::new(FailureKind::Conflict, "guides through pull requests are off"));
         }
         let writer = self.guide_writer(Some(project)).ok_or(Reason::NoWriter)?;
         let provider = self.providers.get(&writer.account).ok_or(Reason::NoWriter)?.clone();
         let desk = Desk { provider, writer, folder: writing::folder(&self.profile) };
-        Ok(Guiding { desk, wishes: writing.guide_words.clone() })
+        Ok(Guiding { desk, wishes: writing.guide_words })
     }
 
     /// The agent for them. Whoever writes everything else may not be able to look into a folder.
     pub(super) fn guide_writer(&self, project: Option<ProjectId>) -> Option<crucible_proto::Chosen> {
-        let (mut accounts, writing) = (self.writers(project), self.choices.now());
+        let (mut accounts, writing) = (self.writers(project), self.choices.now().of(project));
         accounts.retain(|it| it.capabilities.studies);
         let chosen = writing.guide_writer.as_ref();
         let chosen = chosen.or(writing.forge_writer.as_ref()).or(writing.writer.as_ref());

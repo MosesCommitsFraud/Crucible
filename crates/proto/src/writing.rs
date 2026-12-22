@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::defaults::Chosen;
 use crate::generators::Generator;
@@ -37,16 +37,39 @@ pub enum Naming {
     Prefix,
 }
 
-/// How a project names branches differently. What is left open is as it is for all projects.
+/// What a project does differently. What is left open is as it is for all projects.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct OwnNaming {
+pub struct OwnWriting {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub writer: Option<Chosen>,
+    /// `Some(None)` takes the model for everything else, even if all other projects have another one.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "given")]
+    pub forge_writer: Option<Option<Chosen>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub titles: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<Style>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style_words: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub templates: Option<bool>,
+    /// The same as for `forge_writer`.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "given")]
+    pub guide_writer: Option<Option<Chosen>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guide_words: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub naming: Option<Naming>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prefix: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub naming_words: Option<String>,
+}
+
+/// Nothing at all is something else than a `null`.
+fn given<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Option<Chosen>>, D::Error> {
+    Option::deserialize(from).map(Some)
 }
 
 /// What the user chose for them. Kept by the daemon, so that it holds for every window.
@@ -70,7 +93,7 @@ pub struct Writing {
     /// For [`Naming::Own`].
     pub naming_words: String,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub projects: BTreeMap<ProjectId, OwnNaming>,
+    pub projects: BTreeMap<ProjectId, OwnWriting>,
     /// An agent may write guides through pull requests.
     pub guides: bool,
     /// Another one for those.
@@ -104,6 +127,14 @@ impl Writing {
     pub fn of(&self, project: Option<ProjectId>) -> Self {
         let mut all = self.clone();
         if let Some(own) = project.and_then(|it| self.projects.get(&it)).cloned() {
+            all.writer = own.writer.or(all.writer);
+            all.forge_writer = own.forge_writer.unwrap_or(all.forge_writer);
+            all.titles = own.titles.unwrap_or(all.titles);
+            all.style = own.style.unwrap_or(all.style);
+            all.style_words = own.style_words.unwrap_or(all.style_words);
+            all.templates = own.templates.unwrap_or(all.templates);
+            all.guide_writer = own.guide_writer.unwrap_or(all.guide_writer);
+            all.guide_words = own.guide_words.unwrap_or(all.guide_words);
             all.naming = own.naming.unwrap_or(all.naming);
             all.prefix = own.prefix.unwrap_or(all.prefix);
             all.naming_words = own.naming_words.unwrap_or(all.naming_words);
@@ -128,6 +159,18 @@ pub struct WritingNow {
     /// The same for guides.
     #[serde(default)]
     pub guide_writer: Option<Chosen>,
+    /// The same three for the projects that say something themselves.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub projects: BTreeMap<ProjectId, Writers>,
+}
+
+/// The models that write now.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Writers {
+    pub writer: Option<Chosen>,
+    pub forge_writer: Option<Chosen>,
+    pub guide_writer: Option<Chosen>,
 }
 
 #[cfg(test)]
@@ -138,11 +181,25 @@ mod tests {
     fn a_project_names_branches_as_it_says_and_else_like_all() {
         let project = ProjectId::new();
         let mut all = Writing { naming_words: "short".into(), ..Writing::default() };
-        let own = OwnNaming { prefix: Some(String::new()), ..OwnNaming::default() };
+        let own = OwnWriting { prefix: Some(String::new()), ..OwnWriting::default() };
         all.projects.insert(project, own);
         let here = all.of(Some(project));
         assert_eq!((here.naming, &here.prefix[..], &here.naming_words[..]), (Naming::Prefix, "", "short"));
         assert_eq!(all.of(Some(ProjectId::new())).prefix, "crucible");
+        // It takes the model for everything else, while the others have another one.
+        let chosen = |model: &str| Chosen {
+            account: "one".into(),
+            model: model.into(),
+            effort: None,
+            extras: Default::default(),
+        };
+        all.forge_writer = Some(chosen("large"));
+        assert_eq!(all.of(Some(project)).forge_writer, all.forge_writer);
+        let own =
+            OwnWriting { forge_writer: Some(None), writer: Some(chosen("small")), ..OwnWriting::default() };
+        all.projects.insert(project, own);
+        let here = all.of(Some(project));
+        assert_eq!((here.forge_writer, here.writer), (None, Some(chosen("small"))));
         let written = serde_json::to_string(&all).unwrap();
         assert_eq!(serde_json::from_str::<Writing>(&written).unwrap(), all);
     }

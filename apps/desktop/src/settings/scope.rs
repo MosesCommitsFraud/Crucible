@@ -24,7 +24,7 @@ impl App {
 
     pub fn show_scope(&mut self, project: Option<ProjectId>) {
         // What was typed is for the one that was shown until now.
-        for say in [Say::Prefix, Say::Naming] {
+        for say in Say::ALL {
             if self.said.get(say).focused {
                 self.keep_said(say);
                 self.said.edit(say).focused = false;

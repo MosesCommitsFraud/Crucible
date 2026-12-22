@@ -6463,25 +6463,12 @@ fn everything_to_press_is_big_enough_to_hit() {
     // The one that puts a setting back has as much room around it, and so has the one that says where it comes from. A text field is hit over the whole field, the audit measures only its line. The strip of the hue comes
     // from the kit at a fixed height, and the marks beside a conversation have only what is free there. The parts of a time stand in one field, and only some languages have the last.
     let time = ["snooze-time-hour", "snooze-time-minute", "snooze-time-period"];
-    let signs = [
-        "origin-model",
-        "origin-mode",
-        "origin-apart",
-        "origin-remote",
-        "origin-submodules",
-        "origin-browser",
-        "origin-pull",
-        "origin-strip",
-        "origin-way",
-        "origin-naming",
-        "used-1",
-    ];
     // What is done with a model stands in its line, up to four signs beside each other, and the lines are higher.
     let models = ["model-up", "model-down", "model-edit", "model-remove"];
     // Alone beside the name of a large image, and the lower edge of an output, which the keyboard moves as well.
     let captions = ["draw-on-it", "add-it", "height"];
     let spared =
-        [&["comment", "way-0", "way-1", "hue", "reset", "turns"][..], &signs, &time, &models, &captions]
+        [&["comment", "way-0", "way-1", "hue", "reset", "turns", "used-1"][..], &time, &models, &captions]
             .concat();
     let mut found = Vec::new();
     // The gallery also shows the smallest size there is, which only stands where nothing else is near.
@@ -6497,7 +6484,7 @@ fn everything_to_press_is_big_enough_to_hit() {
         }) {
             let key = it.key.as_deref().unwrap_or("-");
             // The grip of a block has only the edge of its card, and the keyboard moves the block as well.
-            if !spared.contains(&key) && !key.starts_with("move-") {
+            if !spared.contains(&key) && !key.starts_with("origin-") && !key.starts_with("move-") {
                 found.push(format!("{name}: {} {key} {}", it.role, it.detail));
             }
         }

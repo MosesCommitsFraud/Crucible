@@ -56,4 +56,4 @@ pub use repos::{MergeWay, OwnRepos, Repos};
 pub use secrets::{SecretReference, SecretStore, SecretStoreChange};
 pub use terminal::TerminalData;
 pub use trees::{Clearing, Keep, OwnClearing, OwnTrees, Submodules, Trees};
-pub use writing::{Naming, OwnNaming, Style, Writing, WritingNow};
+pub use writing::{Naming, OwnWriting, Style, Writers, Writing, WritingNow};

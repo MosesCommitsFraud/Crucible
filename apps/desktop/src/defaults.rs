@@ -29,16 +29,14 @@ impl App {
         self.start_again();
     }
 
-    /// The one for new threads is that of the project whose settings are shown.
+    /// Those for new threads and for short texts are those of the project whose settings are shown.
     pub fn default_model(&self, wish: Wish) -> Option<&Chosen> {
         let own = self.scope().and_then(|it| self.state.defaults.projects.get(&it));
         match wish {
             Wish::Message => None,
             Wish::Start => own.and_then(|it| it.model.as_ref()).or(self.state.defaults.start.model.as_ref()),
             Wish::Fallback => self.state.defaults.fallback.as_ref(),
-            Wish::Writer => self.writing.as_ref()?.writing.writer.as_ref(),
-            Wish::ForgeWriter => self.writing.as_ref()?.writing.forge_writer.as_ref(),
-            Wish::GuideWriter => self.writing.as_ref()?.writing.guide_writer.as_ref(),
+            Wish::Writer | Wish::ForgeWriter | Wish::GuideWriter => self.chosen_writer(wish),
         }
     }
 
@@ -48,9 +46,7 @@ impl App {
             Wish::Message => {}
             Wish::Start => self.change_start(|it| it.model = chosen),
             Wish::Fallback => self.set_defaults(|it| it.fallback = chosen),
-            Wish::Writer => self.set_writing(|it| it.writer = chosen),
-            Wish::ForgeWriter => self.set_writing(|it| it.forge_writer = chosen),
-            Wish::GuideWriter => self.set_writing(|it| it.guide_writer = chosen),
+            Wish::Writer | Wish::ForgeWriter | Wish::GuideWriter => self.choose_writer(wish, chosen),
         }
     }
 

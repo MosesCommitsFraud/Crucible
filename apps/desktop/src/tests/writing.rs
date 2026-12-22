@@ -2,7 +2,7 @@
 
 use crucible_agent::question::{Answering, Purpose, Question};
 use crucible_agent::{Events, Session, SessionSpec};
-use crucible_proto::{Naming, Style, Writing};
+use crucible_proto::{Chosen, Naming, Style, Writing};
 use serde_json::json;
 
 use super::*;
@@ -112,7 +112,7 @@ fn the_model_for_short_texts_is_one_that_can_write() {
     let writer = chosen(&window).writer.clone().expect("the user chose one");
     assert_eq!(now(&window), (writer.account, writer.model.clone()));
     assert_ne!(writer.model, "gpt-6-luna");
-    window.click("/writer-model/about/named/reset");
+    window.click("/writer-model/about/named/signs/reset");
     window.settle();
     assert_eq!(chosen(&window).writer, None);
 }
@@ -138,7 +138,7 @@ fn a_branch_is_named_as_the_user_wants_it() {
     assert_eq!(window.rt.state.said.get(Say::Prefix).text, "crucible");
     say(&mut window, Say::Prefix, "");
     assert_eq!(chosen(&window).prefix, "");
-    window.click("/prefix/about/named/reset");
+    window.click("/prefix/about/named/signs/reset");
     window.settle();
     assert_eq!(chosen(&window).prefix, "crucible");
     window.rt.update(|app, _| app.set_writing(|it| it.naming = Naming::Own));
@@ -170,7 +170,7 @@ fn a_project_names_its_branches_as_it_says() {
     assert_eq!((prefix(&window, one), prefix(&window, other)), ("mine".into(), "crucible".into()));
     assert_eq!(window.rt.state.said.get(Say::Prefix).text, "crucible");
     show(&mut window, Some(one));
-    window.click("/prefix/about/named/reset");
+    window.click("/prefix/about/named/signs/reset");
     window.settle();
     assert!(chosen(&window).projects.is_empty());
 }
@@ -190,11 +190,51 @@ fn a_daemon_that_does_not_write_has_nothing_to_set() {
 }
 
 #[test]
-fn a_project_has_no_words_of_its_own_for_titles() {
+fn a_project_writes_with_its_own_model_and_words() {
     let mut window = page("harbor-writing");
-    window.rt.update(|app, _| app.show_scope(app.state.projects.keys().next().copied()));
+    let mut ids = window.rt.state.state.projects.keys().copied();
+    let (one, other) = (ids.next().unwrap(), ids.next().unwrap());
+    let show = |window: &mut Window, page, project| {
+        window.rt.update(|app, _| {
+            app.show_page(page);
+            app.show_scope(project);
+        });
+        window.settle();
+    };
+    show(&mut window, Page::Threads, Some(one));
+    say(&mut window, Say::Titles, "In French");
+    let model =
+        |app: &App, name: &str| Chosen { model: name.into(), ..app.writer(Wish::Writer).unwrap().clone() };
+    window.rt.update(|app, _| app.choose_default(Wish::Writer, Some(model(app, "own"))));
+    show(&mut window, Page::SourceControl, Some(one));
+    window.rt.update(|app, _| app.change_own_writing(|it| it.style = Some(Style::Own)));
     window.settle();
-    assert!(there(&window, "/writer-model/fixed") && there(&window, "/say/fixed"));
+    assert!(there(&window, "/style/say") && there(&window, "/guides/fixed"));
+    say(&mut window, Say::Style, "Rhyme");
+    let of = |window: &Window, id| chosen(window).of(Some(id));
+    let here = of(&window, one);
+    assert_eq!((&here.titles[..], here.style, &here.style_words[..]), ("In French", Style::Own, "Rhyme"));
+    assert_eq!(here.writer.unwrap().model, "own");
+    assert_eq!(window.rt.state.writer(Wish::ForgeWriter).unwrap().model, "own");
+    assert_eq!(Writing { projects: Default::default(), ..of(&window, other) }, Writing::default());
+
+    // One of its own for all is not that of the project if it says so.
+    show(&mut window, Page::SourceControl, None);
+    window.rt.update(|app, _| app.choose_default(Wish::ForgeWriter, Some(model(app, "large"))));
+    show(&mut window, Page::SourceControl, Some(one));
+    assert_eq!(window.rt.state.writer(Wish::ForgeWriter).unwrap().model, "large");
+    window.rt.update(|app, _| app.choose_default(Wish::ForgeWriter, None));
+    window.settle();
+    assert_eq!(window.rt.state.writer(Wish::ForgeWriter).unwrap().model, "own");
+    window.rt.update(|app, _| app.unchoose_writer(Wish::ForgeWriter));
+    assert_eq!(window.rt.state.default_model(Wish::ForgeWriter).unwrap().model, "large");
+    show(&mut window, Page::Threads, Some(one));
+    window.click("/writer-model/about/named/signs/reset");
+    window.settle();
+    window.click("/title-words/line/about/named/signs/reset");
+    window.settle();
+    let here = of(&window, one);
+    assert_eq!((here.writer, &here.titles[..]), (None, ""));
 }
 
 #[test]

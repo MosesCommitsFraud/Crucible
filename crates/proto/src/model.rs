@@ -2435,6 +2435,124 @@ pub struct PullDetail {
     /// What stands between it and its merge, once the forge says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge: Option<Box<MergeBox>>,
+    /// How many files it changes, or none if the forge does not say.
+    #[serde(default)]
+    pub files: u64,
+    /// The oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commits: Vec<PullCommit>,
+    #[serde(default)]
+    pub can: PullCan,
+}
+
+/// A commit of a pull request.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullCommit {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub at: Time,
+    #[serde(default)]
+    pub added: u64,
+    #[serde(default)]
+    pub removed: u64,
+}
+
+/// What the user may do with a pull request beside merging it. A daemon that does not know says no to all of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PullCan {
+    pub comment: bool,
+    /// Give it another title or description.
+    pub edit: bool,
+    pub close: bool,
+    pub reopen: bool,
+    /// Make a draft of it.
+    pub draft: bool,
+    /// Let the job of a check run again.
+    pub rerun: bool,
+    /// Delete its branch, which still is there.
+    pub delete_branch: bool,
+    /// See what one of its commits changes.
+    pub commits: bool,
+}
+
+/// What is done with a pull request from its page, apart from merging it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PullAct {
+    Comment {
+        body: String,
+    },
+    /// Closes it without a merge, and says something before if there is something to say.
+    Close {
+        #[serde(default)]
+        body: String,
+    },
+    Reopen {
+        #[serde(default)]
+        body: String,
+    },
+    Ready,
+    Draft,
+    Rename {
+        title: String,
+    },
+    Describe {
+        body: String,
+    },
+    /// Changes what a remark says.
+    Reword {
+        remark: String,
+        body: String,
+    },
+    React {
+        remark: String,
+        kind: ReactionKind,
+        on: bool,
+    },
+    /// Runs the job at the address of a check again.
+    Rerun {
+        url: String,
+    },
+    DeleteBranch,
+}
+
+/// What people can answer without words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum ReactionKind {
+    ThumbsUp,
+    ThumbsDown,
+    Laugh,
+    Hooray,
+    Confused,
+    Heart,
+    Rocket,
+    Eyes,
+}
+
+impl ReactionKind {
+    pub const ALL: [Self; 8] = [
+        Self::ThumbsUp,
+        Self::ThumbsDown,
+        Self::Laugh,
+        Self::Hooray,
+        Self::Confused,
+        Self::Heart,
+        Self::Rocket,
+        Self::Eyes,
+    ];
+}
+
+/// How many answered a remark in this way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reaction {
+    pub kind: ReactionKind,
+    pub count: u32,
+    /// The user is one of them.
+    #[serde(default)]
+    pub mine: bool,
 }
 
 /// What stands between a pull request and its merge, and how it can be merged.
@@ -2561,6 +2679,19 @@ pub struct Check {
     pub state: CheckState,
     #[serde(default)]
     pub url: Option<String>,
+    /// How it stands, where that says more than the state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact: Option<CheckEnd>,
+}
+
+/// How a check stands that neither just passed nor just failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CheckEnd {
+    Skipped,
+    Cancelled,
+    Neutral,
+    /// Somebody has to do something before it goes on.
+    Waits,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -2570,7 +2701,7 @@ pub enum CheckState {
     Passed,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Remark {
     pub author: String,
     #[serde(default)]
@@ -2582,6 +2713,26 @@ pub struct Remark {
     /// The file and line it is about, for a remark on lines of the changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<(String, u32)>,
+    /// How the forge knows it, to change it or to react to it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// It came with a review.
+    #[serde(default)]
+    pub reviews: bool,
+    /// It is a review that somebody set aside.
+    #[serde(default)]
+    pub dismissed: bool,
+    /// A program wrote it.
+    #[serde(default)]
+    pub bot: bool,
+    #[serde(default)]
+    pub can_edit: bool,
+    #[serde(default)]
+    pub can_react: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<Reaction>,
 }
 
 /// What a review says of a pull request as a whole.

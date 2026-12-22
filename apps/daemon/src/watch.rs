@@ -119,11 +119,11 @@ mod tests {
     }
 
     fn failed(name: &str, url: Option<&str>) -> Check {
-        Check { name: name.into(), state: CheckState::Failed, url: url.map(Into::into) }
+        Check { name: name.into(), state: CheckState::Failed, url: url.map(Into::into), exact: None }
     }
 
     fn remark(at: Time, body: &str, review: Option<Reviewed>) -> Remark {
-        Remark { author: "ana".into(), at, body: body.into(), review, on: None }
+        Remark { author: "ana".into(), at, body: body.into(), review, ..Remark::default() }
     }
 
     /// What it would note, as the next look would see it.

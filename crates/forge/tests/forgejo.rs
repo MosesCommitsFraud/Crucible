@@ -4,8 +4,8 @@
 
 use crucible_forge::{Forge, Forgejo, Remote, SignIn, Who};
 use crucible_proto::{
-    CheckState, Checks, IssueAct, LineRemark, MergeAct, MergeState, Merging, PullEdit, PullFacet, PullQuery,
-    PullRole, PullState, PullWhich, Reason, ReleaseDraft, Reviewed, RunAct, RunState, Verdict,
+    CheckState, Checks, IssueAct, LineRemark, MergeAct, MergeState, Merging, PullAct, PullEdit, PullFacet,
+    PullQuery, PullRole, PullState, PullWhich, Reason, ReleaseDraft, Reviewed, RunAct, RunState, Verdict,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -393,4 +393,36 @@ async fn without_a_sign_in_it_says_so() {
     let remote = Remote::read("git@codeberg.org:team/app.git").unwrap();
     let forge = Forge::Forgejo(Forgejo::new(folder.path(), &remote, None));
     assert_eq!(forge.runs().await.unwrap_err().reason, Some(Reason::NoForgejoLogin));
+}
+
+#[tokio::test]
+async fn commits_are_told_and_a_pull_request_is_closed_and_its_branch_deleted() {
+    let commit = json!({ "sha": "c1", "author": null, "stats": { "additions": 2, "deletions": 1 },
+        "commit": { "message": "Fix it\n\nWhy", "author": { "name": "Ben" }, "committer": { "date": "2026-12-20T09:03:12Z" } } });
+    let mut ended = pull(7, "Fix it", "closed", "team/app");
+    ended["changed_files"] = 3.into();
+    let server = server(json!([
+        said("GET {P}/pulls/7", ended),
+        said("GET {P}/pulls/7/commits?limit=50", json!([commit])),
+        said("GET {P}", json!({ "permissions": { "push": true } })),
+        said("GET {P}/branches/fix", json!({ "name": "fix" })),
+        said("PATCH {P}/pulls/7", json!({})),
+        said("DELETE {P}/branches/fix", json!("")),
+        said("GET {P}/git/commits/c1.diff", json!("diff --git a/a b/a\n")),
+    ]));
+    let detail = server.forgejo.pull_detail(7).await.unwrap();
+    let commit = &detail.commits[0];
+    assert_eq!((commit.title.as_str(), commit.author.as_str(), commit.added), ("Fix it", "Ben", 2));
+    assert!(detail.files == 3 && detail.can.reopen && detail.can.delete_branch && !detail.can.close);
+    assert_eq!(server.forgejo.commit_diff("c1").await.unwrap().patch, "diff --git a/a b/a\n");
+    let act = async |act| server.forgejo.act_on_pull(7, &act).await;
+    act(PullAct::Draft).await.unwrap();
+    act(PullAct::Close { body: String::new() }).await.unwrap();
+    act(PullAct::DeleteBranch).await.unwrap();
+    let rerun = act(PullAct::Rerun { url: "https://work.org/x".into() }).await;
+    assert_eq!(rerun.unwrap_err().reason, Some(Reason::NotOffered));
+    let changed = server.changed();
+    assert_eq!(changed[0].1, json!({ "title": "WIP: Fix it" }));
+    assert_eq!(changed[1], ("PATCH {P}/pulls/7".into(), json!({ "state": "closed" })));
+    assert_eq!(changed[2].0, "DELETE {P}/branches/fix");
 }

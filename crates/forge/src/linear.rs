@@ -93,8 +93,7 @@ impl Linear {
                 author: who(&it["user"], &it["botActor"]),
                 at: instant(&it["createdAt"]).unwrap_or_default(),
                 body: long(&it["body"]),
-                review: None,
-                on: None,
+                ..Remark::default()
             })
             .filter(|it| !it.body.trim().is_empty())
             .collect();

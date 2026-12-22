@@ -2242,8 +2242,7 @@ fn issues(app: &mut App, open: bool) {
         author: author.into(),
         at: NOW - minutes * MINUTE,
         body: body.into(),
-        review: None,
-        on: None,
+        ..Remark::default()
     };
     let detail = IssueDetail {
         body: "Dragging the edge of the sidebar does nothing on **Wayland**.\n\n1. Open a project\n2. Drag the edge".into(),
@@ -2421,14 +2420,18 @@ fn some_pulls(app: &mut App, open: Option<u64>) {
     }
     let Some(number) = open else { return };
     app.view_pull(project, number);
-    let check =
-        |name: &str, state| Check { name: name.into(), state, url: Some("https://example.org/1".into()) };
+    let check = |name: &str, state| Check {
+        name: name.into(),
+        state,
+        url: Some("https://example.org/1".into()),
+        exact: None,
+    };
     let remark = |author: &str, body: &str, hours_ago, review| Remark {
         author: author.into(),
         at: hours(hours_ago),
         body: body.into(),
         review,
-        on: None,
+        ..Remark::default()
     };
     let detail = PullDetail {
         body: "The last lines were lost when the program ended.\n\n- Flush the writer on exit\n- Test with `cargo test log`".into(),

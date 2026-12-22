@@ -1,9 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
 use crucible_proto::{
-    Changes, Check, CheckState, Checks, Discussing, Discussion, Failure, Guard, LineRemark, MergeAct,
-    MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullQuery, PullRole,
-    PullState, PullWhich, Reason, Remark, Reviewed, Verdict,
+    Changes, Check, CheckEnd, CheckState, Checks, Discussing, Discussion, Failure, Guard, LineRemark,
+    MergeAct, MergeBox, MergeState, Merging, Pull, PullAct, PullCan, PullCommit, PullDetail, PullEdit,
+    PullFacet, PullOptions, PullQuery, PullRole, PullState, PullWhich, Reason, Remark, Reviewed, Verdict,
 };
 use serde_json::{Value, json};
 
@@ -125,21 +125,29 @@ impl Bitbucket {
     pub async fn pull_detail(&self, number: u64) -> Result<PullDetail, Failure> {
         // The ways to merge are only told if asked for.
         let one = self.one(number, "?fields=%2Bdestination.branch.merge_strategies");
-        let talk = self.one(number, "/comments");
-        let (said, talk, checks, conflicts) = tokio::join!(
+        let (talk, commits) = (self.one(number, "/comments"), self.one(number, "/commits"));
+        let (said, talk, commits, checks, conflicts) = tokio::join!(
             self.ask(&one),
             self.all(&talk),
+            self.all(&commits),
             self.checks(number),
             self.conflicts(number, PullState::Open),
         );
         let (said, talk, checks) = (said?, talk.unwrap_or_default(), checks.unwrap_or_default());
+        let me = self.known_me().await;
         let mut detail = PullDetail {
             body: long(&said["description"]),
             reviewers: list(&said["reviewers"]).iter().map(name).collect(),
             merge: Some(Box::new(merge_box(&said, &checks, conflicts))),
             checks,
-            pull: read_listed(&said, &self.known_me().await).map(Box::new),
+            pull: read_listed(&said, &me).map(Box::new),
+            commits: commits.unwrap_or_default().iter().rev().filter_map(commit).collect(),
+            can: can(&said),
             ..PullDetail::default()
+        };
+        let remark = |it: &Value| {
+            let own = !me.is_empty() && it["user"]["uuid"] == me;
+            remark(it).map(|it| Remark { can_edit: own, ..it })
         };
         detail.remarks = talk.iter().filter_map(remark).collect();
         detail.remarks.extend(list(&said["participants"]).iter().filter_map(vote));
@@ -150,6 +158,34 @@ impl Bitbucket {
 
     pub async fn diff(&self, number: u64) -> Result<Changes, Failure> {
         Ok(patch::bounded(self.say("GET", &self.one(number, "/diff"), None).await?.text))
+    }
+
+    pub async fn commit_diff(&self, commit: &str) -> Result<Changes, Failure> {
+        Ok(patch::bounded(self.say("GET", &self.at(&format!("diff/{}", part(commit))), None).await?.text))
+    }
+
+    pub async fn act_on_pull(&self, number: u64, act: &PullAct) -> Result<(), Failure> {
+        let asked = match act {
+            PullAct::Close { .. } => {
+                return self.say("POST", &self.one(number, "/decline"), None).await.map(drop);
+            }
+            PullAct::Draft => json!({ "draft": true }),
+            PullAct::Rename { title } => json!({ "title": title.trim() }),
+            PullAct::Describe { body } => json!({ "description": body }),
+            PullAct::Reword { remark, body } => {
+                let comment = self.one(number, &format!("/comments/{}", part(remark)));
+                let said = json!({ "content": { "raw": body } });
+                return self.send("PUT", &comment, &said).await.map(drop);
+            }
+            // One that was declined stays so.
+            PullAct::Reopen { .. }
+            | PullAct::Comment { .. }
+            | PullAct::Ready
+            | PullAct::React { .. }
+            | PullAct::Rerun { .. }
+            | PullAct::DeleteBranch => return Err(Reason::NotOffered.into()),
+        };
+        self.send("PUT", &self.one(number, ""), &asked).await.map(drop)
     }
 
     pub async fn open(
@@ -238,12 +274,12 @@ impl Bitbucket {
         .map(drop)
     }
 
-    /// There is no review as a whole, so its parts are sent one after the other, the verdict last.
     pub async fn comment(&self, number: u64, body: &str) -> Result<(), Failure> {
         let said = json!({ "content": { "raw": body } });
         self.send("POST", &self.one(number, "/comments"), &said).await.map(drop)
     }
 
+    /// There is no review as a whole, so its parts are sent one after the other, the verdict last.
     pub async fn review(
         &self,
         number: u64,
@@ -336,6 +372,33 @@ fn reviewed(people: &Value) -> Option<Reviewed> {
     }
 }
 
+/// It does not say what somebody may do, and refuses what they may not.
+fn can(said: &Value) -> PullCan {
+    let open = said["state"] == "OPEN";
+    PullCan {
+        comment: true,
+        edit: open,
+        close: open,
+        draft: open && said["draft"] != true,
+        commits: true,
+        ..PullCan::default()
+    }
+}
+
+fn commit(said: &Value) -> Option<PullCommit> {
+    let author = &said["author"];
+    let known = name(&author["user"]);
+    // Without an account there is only what Git knows, such as `Ana <ana@a.example>`.
+    let raw = author["raw"].as_str().and_then(|it| it.split(" <").next()).unwrap_or_default();
+    Some(PullCommit {
+        id: said["hash"].as_str()?.to_owned(),
+        title: text(&said["message"]).lines().next().unwrap_or_default().to_owned(),
+        author: if known.is_empty() { raw.to_owned() } else { known },
+        at: instant(&said["date"]).unwrap_or_default(),
+        ..PullCommit::default()
+    })
+}
+
 fn status(said: &Value) -> Option<Check> {
     let names = [&said["name"], &said["key"]];
     Some(Check {
@@ -346,6 +409,7 @@ fn status(said: &Value) -> Option<Check> {
             _ => CheckState::Failed,
         },
         url: said["url"].as_str().filter(|it| it.starts_with("https://")).map(str::to_owned),
+        exact: (said["state"] == "STOPPED").then_some(CheckEnd::Cancelled),
     })
 }
 
@@ -397,8 +461,13 @@ fn remark(said: &Value) -> Option<Remark> {
         author: name(&said["user"]),
         at: instant(&said["created_on"]).unwrap_or_default(),
         body,
-        review: None,
         on: place(said),
+        id: said["id"].as_u64().map(|it| it.to_string()).unwrap_or_default(),
+        url: said["links"]["html"]["href"]
+            .as_str()
+            .filter(|it| it.starts_with("https://"))
+            .map(str::to_owned),
+        ..Remark::default()
     })
 }
 
@@ -409,7 +478,7 @@ fn vote(said: &Value) -> Option<Remark> {
         _ => return None,
     };
     let at = instant(&said["participated_on"]).unwrap_or_default();
-    Some(Remark { author: name(&said["user"]), at, body: String::new(), review: Some(review), on: None })
+    Some(Remark { author: name(&said["user"]), at, review: Some(review), reviews: true, ..Remark::default() })
 }
 
 fn place(said: &Value) -> Option<(String, u32)> {

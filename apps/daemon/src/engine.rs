@@ -907,7 +907,7 @@ impl Engine {
 
     pub async fn pull_detail(&self, project: ProjectId, number: u64) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        Ok(Reply::PullDetail(crate::forge::detail(&root, number).await?))
+        Ok(Reply::PullDetail(Box::new(crate::forge::detail(&root, number).await?)))
     }
 
     pub async fn history(&self, project: ProjectId, file: Option<&str>) -> Answered {
@@ -972,9 +972,20 @@ impl Engine {
         Ok(Reply::Changes { changes: Some(changes) })
     }
 
-    pub async fn pull_diff(&self, project: ProjectId, number: u64) -> Answered {
+    pub async fn pull_diff(&self, project: ProjectId, number: u64, commit: Option<String>) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        Ok(Reply::Changes { changes: Some(crate::forge::diff(&root, number).await?) })
+        Ok(Reply::Changes { changes: Some(crate::forge::diff(&root, number, commit.as_deref()).await?) })
+    }
+
+    pub async fn act_on_pull(
+        &self,
+        project: ProjectId,
+        number: u64,
+        act: crucible_proto::PullAct,
+    ) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::forge::act_on_pull(&root, number, &act).await?;
+        Ok(Reply::Done)
     }
 
     pub async fn review_pull(

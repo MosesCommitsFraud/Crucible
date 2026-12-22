@@ -1,7 +1,7 @@
 use crucible_proto::{
-    Changes, Check, CheckState, Checks, Discussing, Failure, Guard, LineRemark, MergeAct, MergeBox,
-    MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullQuery, PullRole, PullState,
-    PullWhich, Reason, Remark, Reviewed, Verdict,
+    Changes, Check, CheckEnd, CheckState, Checks, Discussing, Failure, Guard, LineRemark, MergeAct, MergeBox,
+    MergeState, Merging, Pull, PullAct, PullCan, PullCommit, PullDetail, PullEdit, PullFacet, PullOptions,
+    PullQuery, PullRole, PullState, PullWhich, Reason, Remark, Reviewed, Verdict,
 };
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
@@ -138,7 +138,8 @@ impl Forgejo {
                 "failure" | "error" => CheckState::Failed,
                 _ => CheckState::Pending,
             };
-            Some(Check { name: text(&it["context"]), state, url: self.address(&it["target_url"]) })
+            let exact = (it["status"] == "skipped").then_some(CheckEnd::Skipped);
+            Some(Check { name: text(&it["context"]), state, url: self.address(&it["target_url"]), exact })
         };
         let mut checks: Vec<_> = list(&said["statuses"]).iter().filter_map(check).collect();
         checks.sort_by_key(|it| it.state);
@@ -151,9 +152,15 @@ impl Forgejo {
             self.issue_at(number, "/comments"),
             self.one(number, &format!("/reviews?{MOST}")),
             self.at(""),
+            self.one(number, &format!("/commits?{MOST}")),
         ];
-        let (said, comments, reviews, settings) =
-            tokio::join!(self.ask(&paths[0]), self.ask(&paths[1]), self.ask(&paths[2]), self.ask(&paths[3]));
+        let (said, comments, reviews, settings, commits) = tokio::join!(
+            self.ask(&paths[0]),
+            self.ask(&paths[1]),
+            self.ask(&paths[2]),
+            self.ask(&paths[3]),
+            self.ask(&paths[4])
+        );
         let said = said?;
         let open = said["state"] == "open";
         let reviews = reviews.unwrap_or_default();
@@ -171,9 +178,15 @@ impl Forgejo {
             labels: each(&said["labels"], "name"),
             milestone: said["milestone"]["title"].as_str().map(str::to_owned),
             checks: checks.unwrap_or_default(),
+            files: said["changed_files"].as_u64().unwrap_or_default(),
+            commits: commits.map(|it| list(&it).iter().filter_map(commit).collect()).unwrap_or_default(),
+            can: self.can(&said, settings.as_ref().ok(), &me).await,
             ..PullDetail::default()
         };
         detail.remarks = list(&comments.unwrap_or_default()).iter().filter_map(remark).collect();
+        for it in &mut detail.remarks {
+            it.can_edit = !me.is_empty() && it.author == me;
+        }
         detail.remarks.extend(list(&reviews).iter().filter_map(review));
         // They cannot be answered or settled from here, so they are no discussions.
         detail.remarks.extend(on_lines);
@@ -198,7 +211,9 @@ impl Forgejo {
             remarks.extend(list(&said).iter().filter_map(|it| {
                 let line = ["position", "original_position"].into_iter().filter_map(|name| it[name].as_u64());
                 let line = line.into_iter().find(|it| *it > 0)?;
-                Some(Remark { on: Some((text(&it["path"]), u32::try_from(line).ok()?)), ..remark(it)? })
+                let on = Some((text(&it["path"]), u32::try_from(line).ok()?));
+                // It is changed in another way than one on the whole, which has its number elsewhere.
+                Some(Remark { on, id: String::new(), ..remark(it)? })
             }));
         }
         remarks
@@ -226,6 +241,58 @@ impl Forgejo {
 
     pub async fn diff(&self, number: u64) -> Result<Changes, Failure> {
         Ok(patch::bounded(self.say("GET", &self.one(number, ".diff"), None).await?))
+    }
+
+    pub async fn commit_diff(&self, commit: &str) -> Result<Changes, Failure> {
+        let path = self.at(&format!("git/commits/{}.diff", part(commit)));
+        Ok(patch::bounded(self.say("GET", &path, None).await?))
+    }
+
+    async fn can(&self, said: &Value, settings: Option<&Value>, me: &str) -> PullCan {
+        let writes = settings.is_some_and(|it| it["permissions"]["push"] == true);
+        let may = writes || !me.is_empty() && said["user"]["login"] == me;
+        let (open, merged) = (said["state"] == "open", said["merged"] == true);
+        let own = said["head"]["repo"]["full_name"] == said["base"]["repo"]["full_name"];
+        let branch = in_path(&text(&said["head"]["ref"]));
+        PullCan {
+            comment: said["is_locked"] != true || writes,
+            edit: may,
+            close: may && open,
+            reopen: may && !open && !merged,
+            draft: may && open && said["draft"] != true,
+            rerun: false,
+            delete_branch: writes
+                && !open
+                && own
+                && self.ask(&self.at(&format!("branches/{branch}"))).await.is_ok(),
+            commits: true,
+        }
+    }
+
+    pub async fn act_on_pull(&self, number: u64, act: &PullAct) -> Result<(), Failure> {
+        let path = self.one(number, "");
+        let asked = match act {
+            PullAct::Close { .. } => json!({ "state": "closed" }),
+            PullAct::Reopen { .. } => json!({ "state": "open" }),
+            PullAct::Draft => {
+                let title = text(&self.ask(&path).await?["title"]);
+                json!({ "title": format!("WIP: {}", finished(&title, &DRAFT)) })
+            }
+            PullAct::Rename { title } => json!({ "title": title.trim() }),
+            PullAct::Describe { body } => json!({ "body": body }),
+            PullAct::Reword { remark, body } => {
+                let comment = self.at(&format!("issues/comments/{}", part(remark)));
+                return self.send("PATCH", &comment, &json!({ "body": body })).await.map(drop);
+            }
+            PullAct::DeleteBranch => {
+                let branch = in_path(&text(&self.ask(&path).await?["head"]["ref"]));
+                return self.say("DELETE", &self.at(&format!("branches/{branch}")), None).await.map(drop);
+            }
+            PullAct::Comment { .. } | PullAct::Ready | PullAct::React { .. } | PullAct::Rerun { .. } => {
+                return Err(Reason::NotOffered.into());
+            }
+        };
+        self.send("PATCH", &path, &asked).await.map(drop)
     }
 
     pub async fn open(
@@ -389,8 +456,7 @@ impl Forgejo {
     }
 
     pub async fn guard(&self, branch: &str) -> Option<Guard> {
-        let branch = branch.split('/').map(part).collect::<Vec<_>>().join("/");
-        let said = self.ask(&self.at(&format!("branches/{branch}"))).await.ok()?;
+        let said = self.ask(&self.at(&format!("branches/{}", in_path(branch)))).await.ok()?;
         (said["protected"] == true).then(|| Guard { pulls_only: said["user_can_push"] == false })
     }
 
@@ -406,6 +472,24 @@ impl Forgejo {
         let said = self.say("GET", &self.at(&format!("actions/jobs/{job}/logs")), None).await?;
         Ok(log(&said.lines().map(untimed).collect::<Vec<_>>().join("\n")))
     }
+}
+
+/// The slashes of a branch stay in its address.
+fn in_path(branch: &str) -> String {
+    branch.split('/').map(part).collect::<Vec<_>>().join("/")
+}
+
+fn commit(said: &Value) -> Option<PullCommit> {
+    let (commit, lines) = (&said["commit"], &said["stats"]);
+    let author = said["author"]["login"].as_str().or(commit["author"]["name"].as_str());
+    Some(PullCommit {
+        id: said["sha"].as_str()?.to_owned(),
+        title: text(&commit["message"]).lines().next().unwrap_or_default().to_owned(),
+        author: author.unwrap_or_default().to_owned(),
+        at: instant(&commit["committer"]["date"]).or_else(|| instant(&said["created"])).unwrap_or_default(),
+        added: lines["additions"].as_u64().unwrap_or_default(),
+        removed: lines["deletions"].as_u64().unwrap_or_default(),
+    })
 }
 
 fn counted(checks: &[Check]) -> Checks {
@@ -444,12 +528,15 @@ fn review(said: &Value) -> Option<Remark> {
         _ => return None,
     };
     let body = long(&said["body"]);
+    let dismissed = said["dismissed"] == true && verdict.is_some();
     (verdict.is_some() || !body.trim().is_empty()).then(|| Remark {
         author: text(&said["user"]["login"]),
         at: instant(&said["submitted_at"]).unwrap_or_default(),
         body,
-        review: verdict,
-        on: None,
+        review: verdict.filter(|_| !dismissed),
+        dismissed,
+        reviews: true,
+        ..Remark::default()
     })
 }
 

@@ -1350,7 +1350,7 @@ async fn serve(
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         let found = match client.call(Call::PullDetail { project, number }).await {
-                            Ok(Reply::PullDetail(detail)) => Ok(detail),
+                            Ok(Reply::PullDetail(detail)) => Ok(*detail),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };
@@ -1468,7 +1468,7 @@ async fn serve(
                 Some(Wish::PullDiff(project, number)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let found = match client.call(Call::PullDiff { project, number }).await {
+                        let found = match client.call(Call::PullDiff { project, number, commit: None }).await {
                             Ok(Reply::Changes { changes: Some(changes) }) => Ok(changes),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),

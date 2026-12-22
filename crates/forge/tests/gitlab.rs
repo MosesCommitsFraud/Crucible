@@ -4,8 +4,8 @@
 
 use crucible_forge::{Forge, GitLab, Remote};
 use crucible_proto::{
-    CheckState, Checks, Discussing, IssueAct, LineRemark, MergeAct, MergeState, Merging, PullEdit, PullFacet,
-    PullQuery, PullState, PullTraits, Reason, ReleaseDraft, Reviewed, RunAct, RunState, Verdict,
+    CheckState, Checks, Discussing, IssueAct, LineRemark, MergeAct, MergeState, Merging, PullAct, PullEdit,
+    PullFacet, PullQuery, PullState, PullTraits, Reason, ReleaseDraft, Reviewed, RunAct, RunState, Verdict,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -439,4 +439,68 @@ async fn a_project_says_itself_which_server_it_is_on() {
         git(&["remote", "set-url", "origin", address]);
         assert!(Forge::of(folder.path()).await.is_none(), "{address}");
     }
+}
+
+#[tokio::test]
+async fn commits_and_what_one_may_do_are_told() {
+    let commit = |id: &str| json!({ "id": id, "title": "Fix it", "author_name": "Ben", "committed_date": "2026-12-20T09:03:12Z" });
+    let mut request = merge_request();
+    request["state"] = "opened".into();
+    request["changes_count"] = "1000+".into();
+    request["web_url"] = "https://gitlab.work.org/team/app/-/merge_requests/7".into();
+    let settings =
+        json!({ "permissions": { "project_access": null, "group_access": { "access_level": 30 } } });
+    let change = json!({ "old_path": "a.rs", "new_path": "a.rs", "diff": "@@ -1 +1 @@\n-a\n+b\n" });
+    let server = server(json!([
+        said("GET user", json!({ "username": "ben" })),
+        said("GET {P}/merge_requests/7", request),
+        said("GET {P}/merge_requests/7/discussions?per_page=100", talks()),
+        // The newest comes first.
+        said("GET {P}/merge_requests/7/commits?per_page=100", json!([commit("c2"), commit("c1")])),
+        said("GET {P}", settings),
+        said("GET {P}/repository/commits/c1/diff?per_page=100", json!([change])),
+    ]));
+    let detail = server.gitlab.pull_detail(7).await.unwrap();
+    let ids: Vec<_> = detail.commits.iter().map(|it| it.id.as_str()).collect();
+    assert_eq!((ids, detail.files), (vec!["c1", "c2"], 1000));
+    let can = detail.can;
+    assert!(can.close && can.edit && can.rerun && can.commits && !can.reopen && !can.delete_branch);
+    let own = &detail.discussions[0].remarks[0];
+    assert!(own.can_edit && own.url.as_ref().unwrap().ends_with("/merge_requests/7#note_1"));
+    assert!(server.gitlab.commit_diff("c1").await.unwrap().patch.ends_with("-a\n+b\n"));
+}
+
+#[tokio::test]
+async fn it_is_closed_renamed_and_run_again() {
+    let server = server(json!([
+        said("GET {P}/merge_requests/7", merge_request()),
+        said("PUT {P}/merge_requests/7", json!({})),
+        said("POST {P}/merge_requests/7/notes", json!({})),
+        said("PUT {P}/merge_requests/7/notes/3", json!({})),
+        said("POST {P}/jobs/61/retry", json!({})),
+    ]));
+    let folder = server.folder.path();
+    let remote = Remote::read("git@gitlab.work.org:team/app.git").unwrap();
+    let forge = Forge::GitLab(GitLab::through(env!("CARGO_BIN_EXE_fake-forge").into(), folder, &remote));
+    let act = async |act| forge.act_on_pull(7, &act).await;
+    act(PullAct::Close { body: "Not now".into() }).await.unwrap();
+    act(PullAct::Reopen { body: String::new() }).await.unwrap();
+    act(PullAct::Draft).await.unwrap();
+    act(PullAct::Reword { remark: "3".into(), body: "Better".into() }).await.unwrap();
+    let url = "https://gitlab.work.org/team/app/-/jobs/61";
+    act(PullAct::Rerun { url: url.into() }).await.unwrap();
+    assert!(act(PullAct::Rename { title: " ".into() }).await.is_err());
+    let changed = server.changed();
+    let told: Vec<_> = changed.iter().map(|it| (it.0.split("}/").nth(1).unwrap(), &it.1)).collect();
+    assert_eq!(
+        told,
+        [
+            ("merge_requests/7/notes", &json!({ "body": "Not now" })),
+            ("merge_requests/7", &json!({ "state_event": "close" })),
+            ("merge_requests/7", &json!({ "state_event": "reopen" })),
+            ("merge_requests/7", &json!({ "title": "Draft: Fix it" })),
+            ("merge_requests/7/notes/3", &json!({ "body": "Better" })),
+            ("jobs/61/retry", &Value::Null),
+        ]
+    );
 }

@@ -22,7 +22,7 @@ mod web;
 use std::path::Path;
 
 use crucible_proto::{
-    Changes, Discussing, Failure, Guard, Issue, IssueAct, IssueDetail, LineRemark, MergeAct, Pull,
+    Changes, Discussing, Failure, Guard, Issue, IssueAct, IssueDetail, LineRemark, MergeAct, Pull, PullAct,
     PullDetail, PullEdit, PullOptions, PullQuery, Reason, Release, ReleaseDetail, ReleaseDraft, Run, RunAct,
     RunDetail, Verdict,
 };
@@ -104,8 +104,34 @@ impl Forge {
         pass!(self.open(branch, onto, title, body, draft))
     }
 
+    /// What one commit of a pull request changes.
+    pub async fn commit_diff(&self, commit: &str) -> Result<Changes, Failure> {
+        pass!(self.commit_diff(commit))
+    }
+
     pub async fn ready(&self, number: u64) -> Result<(), Failure> {
         pass!(self.ready(number))
+    }
+
+    /// Does with it what `can` of its [`PullDetail`] allows.
+    pub async fn act_on_pull(&self, number: u64, act: &PullAct) -> Result<(), Failure> {
+        let empty = match act {
+            PullAct::Comment { body } | PullAct::Reword { body, .. } => body.trim().is_empty(),
+            PullAct::Rename { title } => title.trim().is_empty(),
+            _ => false,
+        };
+        if empty {
+            return Err(Reason::Unknown.into());
+        }
+        match act {
+            PullAct::Comment { body } => return self.comment(number, body).await,
+            PullAct::Ready => return self.ready(number).await,
+            PullAct::Close { body } | PullAct::Reopen { body } if !body.trim().is_empty() => {
+                self.comment(number, body).await?;
+            }
+            _ => {}
+        }
+        pass!(self.act_on_pull(number, act))
     }
 
     /// Only while `head` is its last commit, so that nothing is merged that nobody saw.
@@ -139,12 +165,12 @@ impl Forge {
         pass!(self.review(number, head, verdict, body, remarks))
     }
 
-    /// Whether the server guards the branch, and how.
     /// Says something about a pull request as a whole.
     pub async fn comment(&self, number: u64, body: &str) -> Result<(), Failure> {
         pass!(self.comment(number, body))
     }
 
+    /// Whether the server guards the branch, and how.
     pub async fn guard(&self, branch: &str) -> Option<Guard> {
         pass!(self.guard(branch))
     }

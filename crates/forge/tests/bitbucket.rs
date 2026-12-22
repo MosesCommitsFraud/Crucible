@@ -6,7 +6,7 @@ mod server;
 
 use crucible_forge::Bitbucket;
 use crucible_proto::{
-    CheckState, Checks, Discussing, LineRemark, MergeAct, MergeState, Merging, PullEdit, PullFacet,
+    CheckState, Checks, Discussing, LineRemark, MergeAct, MergeState, Merging, PullAct, PullEdit, PullFacet,
     PullQuery, PullRole, PullState, Reason, Reviewed, RunAct, RunState, Verdict,
 };
 use serde_json::{Value, json};
@@ -296,4 +296,33 @@ async fn what_the_server_says_is_told() {
     assert!(failure.message.contains("nothing at PUT {P}/pullrequests/7"), "{failure:?}");
     assert_eq!(bitbucket.issues(false, "").await.unwrap_err().reason, Some(Reason::NotOffered));
     assert!(bitbucket.guard("main").await.is_none());
+}
+
+#[tokio::test]
+async fn it_is_declined_and_described_and_its_commits_are_told() {
+    let commit = |id: &str| {
+        json!({ "hash": id, "message": "Fix it\n", "date": "2026-12-20T09:03:12+00:00",
+                "author": { "raw": "Ben <ben@work.org>" } })
+    };
+    let (bitbucket, server) = bitbucket(vec![
+        said(
+            "GET {P}/pullrequests/7?fields=%2Bdestination.branch.merge_strategies",
+            pull(7, "OPEN", "team/app"),
+        ),
+        said("GET {P}/pullrequests/7/commits?pagelen=50", all(json!([commit("c2"), commit("c1")]))),
+        said("POST {P}/pullrequests/7/decline", json!({})),
+        said("PUT {P}/pullrequests/7", json!({})),
+        said("GET {P}/diff/c1", json!("diff --git a/a b/a\n")),
+    ])
+    .await;
+    let detail = bitbucket.pull_detail(7).await.unwrap();
+    let commits: Vec<_> = detail.commits.iter().map(|it| (it.id.as_str(), it.author.as_str())).collect();
+    assert_eq!(commits, [("c1", "Ben"), ("c2", "Ben")]);
+    assert!(detail.can.close && detail.can.commits && !detail.can.reopen);
+    assert_eq!(bitbucket.commit_diff("c1").await.unwrap().patch, "diff --git a/a b/a\n");
+    bitbucket.act_on_pull(7, &PullAct::Describe { body: "Why".into() }).await.unwrap();
+    bitbucket.act_on_pull(7, &PullAct::Close { body: String::new() }).await.unwrap();
+    let changed = server.changed();
+    assert_eq!(changed[0].1, json!({ "description": "Why" }));
+    assert_eq!(changed[1].0, "POST {P}/pullrequests/7/decline");
 }

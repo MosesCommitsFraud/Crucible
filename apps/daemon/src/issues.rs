@@ -208,8 +208,7 @@ fn read_detail(said: &Value) -> IssueDetail {
             author: it["author"]["login"].as_str().unwrap_or_default().to_owned(),
             at: it["createdAt"].as_str().and_then(instant).unwrap_or_default(),
             body: cut(&it["body"]),
-            review: None,
-            on: None,
+            ..Remark::default()
         })
         .filter(|it| !it.body.trim().is_empty())
         .collect();

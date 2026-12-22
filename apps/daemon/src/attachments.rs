@@ -16,6 +16,8 @@ use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, Rgb, R
 /// Providers refuse more than this, and then the whole conversation may be stuck.
 const SIDE: u32 = 2000;
 const BYTES: usize = 3_500_000;
+/// What is kept as it is where the user wants that.
+const WHOLE: usize = 10 * 1024 * 1024;
 /// Against images that are small as a file and huge in memory.
 const MEMORY: u64 = 512 * 1024 * 1024;
 /// How long one is kept that no message has. It may still belong to a draft.
@@ -31,11 +33,11 @@ impl Attachments {
         Self { folder }
     }
 
-    /// Takes an image, smaller if providers would not take it like this.
-    pub async fn keep(&self, name: String, bytes: Vec<u8>) -> Result<Reply, Failure> {
+    /// Takes an image, smaller if some providers would not take it like this, or if `whole` only if none would.
+    pub async fn keep(&self, name: String, bytes: Vec<u8>, whole: bool) -> Result<Reply, Failure> {
         let folder = self.folder.clone();
         let kept = tokio::task::spawn_blocking(move || {
-            let (bytes, kind) = fitting(bytes).ok_or_else(|| Failure::from(Reason::NoImage))?;
+            let (bytes, kind) = fitting(bytes, whole).ok_or_else(|| Failure::from(Reason::NoImage))?;
             let path = folder.join(format!("{}.{kind}", ItemId::new()));
             write(&folder, &path, &bytes)
                 .map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
@@ -74,7 +76,7 @@ fn write(folder: &Path, path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 /// The image as providers take it, and how its file ends. `None` if it is none.
-fn fitting(bytes: Vec<u8>) -> Option<(Vec<u8>, &'static str)> {
+fn fitting(bytes: Vec<u8>, whole: bool) -> Option<(Vec<u8>, &'static str)> {
     let kind = media(&bytes)?.strip_prefix("image/")?;
     let mut reader = ImageReader::with_format(Cursor::new(&bytes), ImageFormat::from_extension(kind)?);
     let mut limits = Limits::default();
@@ -85,7 +87,8 @@ fn fitting(bytes: Vec<u8>) -> Option<(Vec<u8>, &'static str)> {
     let turned = decoder.orientation().ok()?;
     // Also decodes one that stays as it is: what is broken should be refused here, and not by the provider.
     let mut image = DynamicImage::from_decoder(decoder).ok()?;
-    if width.max(height) <= SIDE && bytes.len() <= BYTES {
+    let fits = width.max(height) <= SIDE && bytes.len() <= BYTES;
+    if fits || whole && bytes.len() <= WHOLE {
         return Some((bytes, kind));
     }
     image.apply_orientation(turned);
@@ -132,8 +135,8 @@ mod tests {
     #[test]
     fn images_become_small_enough() {
         let small = png(20, 10, |_, _| Rgba([1, 2, 3, 255]));
-        assert_eq!(fitting(small.clone()), Some((small.clone(), "png")));
-        let (wide, kind) = fitting(png(4000, 10, |_, _| Rgba([1, 2, 3, 0]))).unwrap();
+        assert_eq!(fitting(small.clone(), false), Some((small.clone(), "png")));
+        let (wide, kind) = fitting(png(4000, 10, |_, _| Rgba([1, 2, 3, 0])), false).unwrap();
         let wide = image::load_from_memory(&wide).unwrap();
         assert_eq!((kind, wide.width(), wide.height()), ("png", 2000, 5));
         // Nothing repeats, so it does not get smaller as a PNG.
@@ -141,11 +144,18 @@ mod tests {
             let it = (x * 2000 + y).wrapping_mul(2_654_435_761).rotate_left(7).wrapping_mul(1_597_334_677);
             Rgba([(it >> 24) as u8, (it >> 16) as u8, (it >> 8) as u8, 255])
         };
-        let (bytes, kind) = fitting(png(1200, 1200, noise)).unwrap();
+        let (bytes, kind) = fitting(png(1200, 1200, noise), false).unwrap();
         assert!(kind == "jpeg" && bytes.len() <= BYTES, "{kind}, {}", bytes.len());
 
-        assert_eq!(fitting(b"no image".to_vec()), None);
-        assert_eq!(fitting(small[..small.len() / 2].to_vec()), None);
+        assert_eq!(fitting(b"no image".to_vec(), false), None);
+        assert_eq!(fitting(small[..small.len() / 2].to_vec(), false), None);
+    }
+
+    #[test]
+    fn images_stay_as_they_are_where_that_is_wanted() {
+        let wide = png(4000, 10, |_, _| Rgba([1, 2, 3, 255]));
+        assert_eq!(fitting(wide.clone(), true), Some((wide, "png")));
+        assert_eq!(fitting(b"no image".to_vec(), true), None);
     }
 
     #[test]

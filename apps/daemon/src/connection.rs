@@ -175,9 +175,9 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, async move { engine.uncommitted(thread).await }));
                 continue;
             }
-            Call::Attach { name, data } => {
+            Call::Attach { name, data, whole } => {
                 let attachments = attachments.clone();
-                later(message.id, &outgoing, async move { attachments.keep(name, data.0).await });
+                later(message.id, &outgoing, async move { attachments.keep(name, data.0, whole).await });
                 continue;
             }
             Call::Files { thread } => {

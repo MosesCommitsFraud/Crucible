@@ -5,6 +5,7 @@ use crucible_theme::{font, size};
 use rune::{Color, Cursor, El, Icon, col, el, icon, row, text};
 
 use crate::app::App;
+pub use foot::{Way, Ways};
 
 mod card;
 mod edge;

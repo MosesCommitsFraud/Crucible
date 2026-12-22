@@ -144,7 +144,8 @@ impl App {
 
     fn attach(&mut self, given: Given) {
         if let Some(link) = &self.link {
-            link.attach(self.open, given, self.project().map(Thing::Project));
+            let whole = !self.settings.fits_images;
+            link.attach(self.open, given, self.project().map(Thing::Project), whole);
             self.attached.entry(self.open).or_default().pending += 1;
         }
     }

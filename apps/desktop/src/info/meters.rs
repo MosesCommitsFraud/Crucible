@@ -67,23 +67,26 @@ fn tone(look: &Look, error: bool, warning: bool, usual: Color) -> Color {
     }
 }
 
-/// The windows of the account the thread works with. Each says what is left of it, and its mark what would be if
-/// all of it was used evenly.
+/// The windows of the account the thread works with. Each says what is left of it, or what is
+/// used where the user wants that, and its mark what would be if all of it was used evenly.
 pub fn usage(app: &App, look: &Look) -> Option<El> {
     let texts = look.texts;
     let now = (app.clock)();
     let account = app.account()?.id.clone();
+    let used = app.settings.shows_used;
     let meters = app.limits_of(&account).into_iter().map(|limit| {
         let left = limits::left(&limit, now) as f32;
+        let shown = limits::shown(f64::from(left), used) as f32;
+        let words = if used { texts.percent_used } else { texts.percent_left };
         let name = limits::named(&limit, texts);
         Meter {
             key: limit.window.clone(),
-            said: format!("{name}: {}", texts.percent_left.replacen("{}", &left.to_string(), 1)),
+            said: format!("{name}: {}", words.replacen("{}", &shown.to_string(), 1)),
             name,
-            full: Some(left),
-            tick: limits::elapsed(&limit, now).map(|it| (100.0 - it * 100.0) as f32),
+            full: Some(shown),
+            tick: limits::elapsed(&limit, now).map(|it| limits::shown(100.0 - it * 100.0, used) as f32),
             color: tone(look, left <= 10.0, left <= 20.0, ink(look)),
-            value: percent(left, texts),
+            value: percent(shown, texts),
             press: Some(|app, _| {
                 app.info = false;
                 app.show_usage(Topic::Limits);

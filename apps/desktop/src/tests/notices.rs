@@ -112,6 +112,11 @@ fn nobody_hears_of_what_is_out_of_the_way() {
         assert_eq!(said.take().len(), 1, "that needs the user");
         app.state.threads.insert(thread, before);
     }
+    app.settings.notices.needed = true;
+    work.end(&mut app, TurnState::Finished);
+    assert!(said.take().is_empty(), "nobody has to do anything");
+    work.end(&mut app, TurnState::Failed);
+    assert_eq!(said.take().len(), 1);
     app.settings.notices.threads = Tells::Off;
     work.end(&mut app, TurnState::Failed);
     assert!(said.take().is_empty());
@@ -156,10 +161,10 @@ fn a_sound_is_heard_whatever_the_user_looks_at() {
 fn whoever_wanted_no_notices_still_hears_none() {
     let read = |file: &str| serde_json::from_str::<Settings>(file).unwrap().notices;
     let none = r#"{"notices":{"done":false,"asks":false,"failed":false,"forge":false}}"#;
-    assert_eq!(read(none), Wanted { threads: Tells::Off, inside: false, forge: false });
+    assert_eq!(read(none), Wanted { threads: Tells::Off, needed: false, inside: false, forge: false });
     assert_eq!(read(r#"{"notices":{"done":false,"asks":true,"failed":true}}"#), Wanted::default());
     let now = Settings {
-        notices: Wanted { threads: Tells::Both, inside: true, forge: false },
+        notices: Wanted { threads: Tells::Both, needed: false, inside: true, forge: false },
         ..Settings::default()
     };
     assert_eq!(read(&serde_json::to_string(&now).unwrap()), now.notices);

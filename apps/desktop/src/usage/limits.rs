@@ -79,6 +79,11 @@ pub fn left(limit: &Limit, now: Time) -> f64 {
     if over { 100.0 } else { (100.0 - used(limit) * 100.0).round().clamp(0.0, 100.0) }
 }
 
+/// How full a bar is that shows what is left, or what is `used`.
+pub fn shown(left: f64, used: bool) -> f64 {
+    if used { 100.0 - left } else { left }
+}
+
 /// How the use compares with the time that is over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pace {
@@ -180,7 +185,7 @@ fn card(
     layer: &mut Vec<El>,
 ) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let many = pool.members.len() as f64;
+    let (many, taken) = (pool.members.len() as f64, app.settings.shows_used);
     let whole = (pool.members.iter().map(|it| left(it.1, now)).sum::<f64>() / many).round();
     let timed: Vec<_> = pool
         .members
@@ -203,13 +208,22 @@ fn card(
         .key("left")
         .items_end()
         .gap(8.0)
-        .child(text(whole_percent(whole, texts)).key("percent").font(font::even(LEFT)).color(t.foreground))
+        .child(
+            text(whole_percent(shown(whole, taken), texts))
+                .key("percent")
+                .font(font::even(LEFT))
+                .color(t.foreground),
+        )
         .child(
             row()
                 .pb(2.0)
                 .gap(8.0)
                 .center_y()
-                .child(text(texts.limits_left).font(font::UI).color(t.muted_foreground))
+                .child(
+                    text(if taken { texts.limits_used } else { texts.limits_left })
+                        .font(font::UI)
+                        .color(t.muted_foreground),
+                )
                 .children(pace.map(|it| it.sign(look))),
         );
     let about = col()
@@ -224,7 +238,8 @@ fn card(
     let roomy = wide >= WORDS;
     let bars = pool.members.iter().enumerate().map(|(at, (account, limit))| {
         let name = (many > 1.0).then_some(account.name);
-        let bar = bar(limit, name, color, now, if roomy { 32.0 } else { 20.0 }, roomy, look);
+        let high = if roomy { 32.0 } else { 20.0 };
+        let bar = bar(limit, name, color, (now, taken), high, roomy, look);
         let key = format!("{key}-{at}");
         let open = app.spending.limit.as_deref() == Some(&key);
         let hovered = key.clone();
@@ -241,7 +256,7 @@ fn card(
             .gutter(6.0)
             .width(322.0)
             .open(open);
-        let card = if open { card.child(details(account, limit, now, look)) } else { card };
+        let card = if open { card.child(details(account, limit, (now, taken), look)) } else { card };
         col().key(format!("bar-{at}")).w(0.0).grow(1.0).child(card.build(&look.theme.kit, layer))
     });
     let bars = row().key("bars").gap(4.0).children(bars.collect::<Vec<_>>());
@@ -255,27 +270,28 @@ fn card(
         .child(if narrow { bars.w_full() } else { bars.w(0.0).grow(1.0) })
 }
 
-/// A bar as full as what is left, with a line where it would be if it were used evenly.
+/// A bar as full as what is left, or what is `used`, with a line where it would be if it were used evenly.
 fn bar(
     limit: &Limit,
     name: Option<&str>,
     color: Color,
-    now: Time,
+    (now, used): (Time, bool),
     high: f32,
     roomy: bool,
     look: &Look,
 ) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let part = left(limit, now) as f32 / 100.0;
+    let part = shown(left(limit, now), used) as f32 / 100.0;
     // In whole percent, as it is said.
     let time_left = elapsed(limit, now).map(|it| (100.0 - it as f32 * 100.0).round() / 100.0);
+    let even = time_left.map(|it| if used { 1.0 - it } else { it });
     let resets = limit.resets.filter(|it| *it > now);
     // Not even once it starts over does a bar without an end get fuller.
     let stripes = resets.is_some();
     let (ground, tick) = (t.muted, t.foreground);
     let drawn = canvas_with(move |[wide, high], _| {
         // The line stands in a gap of its own.
-        let at = time_left.map(|it| (it * wide).clamp(3.0, wide - 3.0));
+        let at = even.map(|it| (it * wide).clamp(3.0, wide - 3.0));
         let pieces = match at {
             Some(at) => vec![(0.0, at - 3.0), (at + 3.0, wide)],
             None => vec![(0.0, wide)],
@@ -285,7 +301,9 @@ fn bar(
         for (from, to) in pieces {
             shape = shape.rect([from, 0.0, to - from, high], ground);
             if stripes {
-                shape = striped(shape, (from.max(full), to), high, color.alpha(color.a * 0.2));
+                // They are where it will be fuller, or emptier.
+                let again = if used { (from, to.min(full)) } else { (from.max(full), to) };
+                shape = striped(shape, again, high, color.alpha(color.a * 0.2));
             }
             let fill = color.alpha(color.a * 0.35);
             if full > to {
@@ -296,7 +314,7 @@ fn bar(
         }
         shape
     });
-    let mark = time_left.map(|it| {
+    let mark = even.map(|it| {
         let line = canvas_with(move |[wide, high], _| {
             let at = (it * wide).clamp(3.0, wide - 3.0);
             Shape::new().rounded_rect([at - 1.0, 2.0, 2.0, high - 4.0], 1.0, tick)
@@ -304,11 +322,13 @@ fn bar(
         line.key("even").absolute(0.0, 0.0).w_full().h_full().a11y_hidden()
     });
     let again = resets.map(|it| span(it - now, texts));
-    let percent = whole_percent(left(limit, now), texts);
+    let percent = whole_percent(shown(left(limit, now), used), texts);
+    let said = if used { texts.limit_used } else { texts.limit_left };
+    let said = said.replacen("{}", &percent, 1);
     let label = [
         Some(match name {
-            Some(name) => format!("{name}: {}", texts.limit_left.replacen("{}", &percent, 1)),
-            None => texts.limit_left.replacen("{}", &percent, 1),
+            Some(name) => format!("{name}: {said}"),
+            None => said,
         }),
         again.as_ref().map(|it| texts.limit_resets_in.replacen("{}", it, 1)),
         time_left
@@ -395,7 +415,7 @@ fn striped(shape: Shape, (from, to): (f32, f32), high: f32, color: Color) -> Sha
 }
 
 /// What a bar says while the pointer rests on it.
-fn details(account: &Reported, limit: &Limit, now: Time, look: &Look) -> El {
+fn details(account: &Reported, limit: &Limit, (now, used): (Time, bool), look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let line = |key: &str, name: &str, said: String| {
         let name = text(name.to_owned()).font(font::SMALL).color(t.muted_foreground).w(72.0);
@@ -415,7 +435,11 @@ fn details(account: &Reported, limit: &Limit, now: Time, look: &Look) -> El {
         .child(row().size(20.0, 20.0).center().child(emblem::agent(account.provider, look, size::ICON)))
         .child(text(account.name.to_owned()).font(font::UI_MEDIUM).color(t.foreground).truncate().shrink());
     let place = line("place", texts.signed_in, account.home.unwrap_or(texts.this_machine).to_owned());
-    let mut lines = vec![line("left", texts.limits_left_title, whole_percent(left(limit, now), texts))];
+    let mut lines = vec![line(
+        "left",
+        if used { texts.limits_used_title } else { texts.limits_left_title },
+        whole_percent(shown(left(limit, now), used), texts),
+    )];
     lines.extend(limit.resets.map(|it| {
         let when = if it > now {
             let when = crucible_kit::clock(texts, it, now);
@@ -426,8 +450,9 @@ fn details(account: &Reported, limit: &Limit, now: Time, look: &Look) -> El {
         line("again", texts.limit_resets, when)
     }));
     lines.extend(elapsed(limit, now).map(|it| {
-        let even = whole_percent((1.0 - it) * 100.0, texts);
-        line("even", texts.even_pace, texts.left_by_now.replacen("{}", &even, 1))
+        let even = whole_percent(shown((1.0 - it) * 100.0, used), texts);
+        let said = if used { texts.used_by_now } else { texts.left_by_now };
+        line("even", texts.even_pace, said.replacen("{}", &even, 1))
     }));
     let parts = col().w_full().padding(16.0).gap(10.0).child(name);
     parts.child(part("who", vec![place])).child(part("window", lines))

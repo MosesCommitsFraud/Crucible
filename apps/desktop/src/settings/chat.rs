@@ -54,6 +54,24 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         (Some(now.skills_in_slash.into()), Some(usual.skills_in_slash.into())),
         |app, at, _| app.settings.skills_in_slash = at == 1,
     );
+    let images = setting(
+        look,
+        "images",
+        texts.fits_images,
+        Some(texts.fits_images_detail),
+        &[texts.off, texts.on],
+        (Some(now.fits_images.into()), Some(usual.fits_images.into())),
+        |app, at, _| app.settings.fits_images = at == 1,
+    );
+    let mine = setting(
+        look,
+        "at-mine",
+        texts.opens_at_mine,
+        Some(texts.opens_at_mine_detail),
+        &[texts.off, texts.on],
+        (Some(now.opens_at_mine.into()), Some(usual.opens_at_mine.into())),
+        |app, at, _| app.settings.opens_at_mine = at == 1,
+    );
     let more = fold(app, look, vec![skills], |it| &mut it.composer);
     let opposite = named(match now.sends {
         Sends::Enter => texts.follow_opposite,
@@ -125,9 +143,10 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         |app, at, _| app.settings.title_says = at == 1,
     );
     vec![
-        group(look, "composer", Some(texts.composer), vec![rich, sends, more]),
+        group(look, "composer", Some(texts.composer), vec![rich, sends, images, more]),
         group(look, "follow-ups", Some(texts.follow_ups), vec![follows]),
         group(look, "beside", Some(texts.beside), vec![beside]),
+        group(look, "opening", Some(texts.opening_threads), vec![mine]),
         group(look, "activity", Some(texts.activity), vec![calls]),
         group(look, "screen-reader", Some(texts.screen_reader), vec![aloud, title]),
     ]

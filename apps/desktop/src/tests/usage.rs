@@ -270,6 +270,12 @@ fn the_usage_shows_the_limits_a_subscription_reported_last() {
     let percent = |it: u8| format!("{it}{}", texts.percent);
     assert!(window.shows(texts.limit_five_hours) && window.shows(&percent(16)) && window.shows(&percent(54)));
     assert!(window.shows(&format!("{} · Opus", texts.limit_week)));
+    // The same the other way round.
+    window.rt.update(|app, _| app.settings.shows_used = true);
+    window.settle();
+    assert!(window.shows(texts.limits_used) && window.shows(&percent(84)) && window.shows(&percent(46)));
+    assert!(!window.shows(&percent(16)) && !window.shows(texts.limits_left));
+    window.rt.update(|app, _| app.settings.shows_used = false);
     // Long after, the windows have started over, and what was reported then is not shown as now.
     window.rt.update(|app, _| app.clock = || 1_800_691_200_000);
     window.settle();

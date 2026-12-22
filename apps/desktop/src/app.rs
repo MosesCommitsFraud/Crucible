@@ -27,6 +27,7 @@ use crate::agents::Agents;
 use crate::aside::Aside;
 use crate::asks::Asks;
 use crate::attach::{Attached, Pictures};
+use crate::bookmarks::Bookmarks;
 use crate::branch;
 use crate::broken::Breakage;
 use crate::choice::Choosing;
@@ -255,6 +256,10 @@ pub struct App {
     /// What stands beside the chat of the open thread, and of the others.
     pub panel: Panel,
     pub panels: BTreeMap<ThreadId, Panel>,
+    /// How wide it is where it is as wide in every thread.
+    pub panels_wide: Option<f32>,
+    /// Where the user was in the threads that were open.
+    pub bookmarks: Bookmarks,
     pub eager: Eager,
     pub strip: Strip,
     pub lists: Lists,
@@ -271,6 +276,7 @@ pub struct App {
     /// The choice of a team for the open thread.
     pub team_menu: MenuState,
     pub action_menu: MenuState,
+    pub way_menu: MenuState,
     /// What can run in a terminal besides the user's own shell.
     pub programs: Vec<Program>,
     /// Those that the daemon was asked for and does not list yet.
@@ -577,6 +583,8 @@ impl App {
             terminals: Vec::new(),
             panel: Panel::default(),
             panels: BTreeMap::new(),
+            panels_wide: None,
+            bookmarks: Bookmarks::default(),
             eager: Eager::default(),
             strip: Strip::default(),
             lists: Lists::default(),
@@ -590,6 +598,7 @@ impl App {
             editor_menu: MenuState::new(),
             team_menu: MenuState::new(),
             action_menu: MenuState::new(),
+            way_menu: MenuState::new(),
             programs: Vec::new(),
             opening: Vec::new(),
             to_type: Vec::new(),
@@ -795,6 +804,7 @@ impl App {
         self.visits = kept.visits;
         self.racks = kept.terminals;
         self.panels = kept.panels;
+        self.panels_wide = kept.panels_wide;
         self.review.set_split(kept.split);
         self.review.set_aside(kept.aside);
         self.files.set_habits(kept.files);
@@ -850,6 +860,7 @@ impl App {
                 let others = self.panels.iter().map(|(thread, it)| (*thread, it.clone()));
                 others.chain(open).filter(|it| self.state.threads.contains_key(&it.0)).collect()
             },
+            panels_wide: self.panels_wide,
             split: self.review.is_split(),
             aside: self.review.aside(),
             files: self.files.habits(),
@@ -897,6 +908,7 @@ impl App {
     /// Keeps the times right and what was typed safe. Says whether the window has to be drawn again.
     pub fn tick(&mut self, _: f64, tx: &mut Tx) -> bool {
         self.reveal(tx);
+        self.keep_bookmark(tx);
         let went_on = self.go_on(tx);
         self.speak(tx);
         self.focus_aside(tx);
@@ -1330,7 +1342,11 @@ impl App {
             return self.aside_loaded(thread, conversation);
         }
         let Some(loading) = self.loading.take() else { return };
+        let new = self.chat.thread() != Some(thread);
         self.chat.show(thread, conversation);
+        if new {
+            self.return_to_bookmark(thread);
+        }
         for (seq, event) in loading.missed {
             self.chat.apply(seq, &event);
         }
@@ -1705,6 +1721,7 @@ impl App {
     fn leave(&mut self) {
         self.note_stop();
         self.leave_head();
+        self.leave_bookmark();
         self.save_files();
         if let Some(thread) = self.open {
             self.comments.insert(thread, self.review.comments());

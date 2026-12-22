@@ -241,7 +241,7 @@ fn drawn(app: &App, (wide, high): (f32, f32)) -> Drawn {
             wide,
             high,
             sidebar::wide(app),
-            app.panel.wide.unwrap_or_default(),
+            app.panel_wide().unwrap_or_default(),
             rack.and_then(|it| it.high).unwrap_or_default(),
         ],
         thread: app.open,

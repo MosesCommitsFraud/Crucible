@@ -41,11 +41,20 @@ pub fn place(app: &App, window: f32, room: f32) -> Place {
     } else if window <= NARROW {
         Place::Over((window * 0.42).clamp(320.0, 448.0))
     } else {
-        Place::Beside(app.panel.wide.unwrap_or(WIDE).clamp(LEAST, widest(window, room)))
+        Place::Beside(app.panel_wide().unwrap_or(WIDE).clamp(LEAST, widest(window, room)))
     }
 }
 
 impl App {
+    /// How wide the user made it, here or in every thread.
+    pub fn panel_wide(&self) -> Option<f32> {
+        if self.settings.same_panel { self.panels_wide } else { self.panel.wide }
+    }
+
+    fn widen_panel(&mut self, wide: Option<f32>) {
+        *if self.settings.same_panel { &mut self.panels_wide } else { &mut self.panel.wide } = wide;
+    }
+
     pub fn panel_width(&self) -> f32 {
         let room = self.wide.get() - sidebar::width(self);
         match place(self, self.wide.get(), room) {
@@ -122,7 +131,7 @@ fn edge(look: &Look, wide: f32, widest: f32) -> El {
     let t = &look.theme.t;
     let drag = move |app: &mut App, drag: &mut Drag, _: &mut Tx| match drag.phase {
         Phase::Down => drag.data = wide,
-        Phase::Move => app.panel.wide = Some((drag.data - drag.dx).clamp(LEAST, widest)),
+        Phase::Move => app.widen_panel(Some((drag.data - drag.dx).clamp(LEAST, widest))),
         Phase::Up => {}
     };
     el().key("edge")
@@ -137,7 +146,7 @@ fn edge(look: &Look, wide: f32, widest: f32) -> El {
             el().key("lit").w(1.0).h_full().fill(t.primary.alpha(t.primary.a * 0.6)).group_opacity(0.0, 1.0),
         )
         .on_drag(drag)
-        .on_double_press(|app: &mut App| app.panel.wide = None)
+        .on_double_press(|app: &mut App| app.widen_panel(None))
 }
 
 /// The panel over a window with no room for both. `bar` is how high the window's own buttons reach, if it has any.

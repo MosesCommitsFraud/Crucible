@@ -1,8 +1,9 @@
 //! The bottom of the sidebar: what the program has to say, and the ways to what is not about a single thread.
 
-use crucible_kit::Look;
+use crucible_kit::{Look, Texts};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, Icon, Tx, col, el, icon, row, text};
+use serde::{Deserialize, Serialize};
 
 use super::{button, hint, sentence};
 use crate::app::{App, Connection, Notice};
@@ -13,6 +14,75 @@ use crate::settings::Page;
 use crate::updates::sign::sign;
 
 const SIDE: f32 = 32.0;
+
+/// A link that need not be there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Pulls,
+    Issues,
+    Usage,
+}
+
+impl Way {
+    pub const ALL: [Self; 3] = [Self::Pulls, Self::Issues, Self::Usage];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Pulls => "pulls",
+            Self::Issues => "issues",
+            Self::Usage => "usage",
+        }
+    }
+
+    pub fn name(self, texts: &Texts) -> &'static str {
+        match self {
+            Self::Pulls => texts.pull_requests,
+            Self::Issues => texts.issues,
+            Self::Usage => texts.usage,
+        }
+    }
+
+    pub fn glyph(self) -> &'static Icon {
+        match self {
+            Self::Pulls => &icons::GIT_PULL_REQUEST_ARROW,
+            Self::Issues => &icons::CIRCLE_DOT,
+            Self::Usage => &icons::CHART_NO_AXES_COLUMN,
+        }
+    }
+}
+
+/// Which of them are there.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ways {
+    pulls: bool,
+    issues: bool,
+    usage: bool,
+}
+
+impl Default for Ways {
+    fn default() -> Self {
+        Self { pulls: true, issues: true, usage: true }
+    }
+}
+
+impl Ways {
+    pub fn has(self, way: Way) -> bool {
+        match way {
+            Way::Pulls => self.pulls,
+            Way::Issues => self.issues,
+            Way::Usage => self.usage,
+        }
+    }
+
+    pub fn set(&mut self, way: Way, on: bool) {
+        *match way {
+            Way::Pulls => &mut self.pulls,
+            Way::Issues => &mut self.issues,
+            Way::Usage => &mut self.usage,
+        } = on;
+    }
+}
 
 pub fn foot(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let warned = app.storage_warning(look.texts).map(|it| {
@@ -73,12 +143,14 @@ fn ways(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .gap(gap)
         .center_y()
         .child(way(&icons::SETTINGS, texts.settings, "settings").on_press(App::toggle_settings))
-        .child(way(&icons::GIT_PULL_REQUEST_ARROW, texts.pull_requests, "pulls").on_press(App::go_to_pulls))
-        .child(way(&icons::CIRCLE_DOT, texts.issues, "issues").on_press(App::go_to_issues))
-        .child(
-            way(&icons::CHART_NO_AXES_COLUMN, texts.usage, "usage")
-                .on_press(|app: &mut App| app.show_page(Page::Usage)),
-        )
+        .children(Way::ALL.into_iter().filter(|it| app.settings.ways.has(*it)).map(|it| {
+            let button = way(it.glyph(), it.name(texts), it.key());
+            match it {
+                Way::Pulls => button.on_press(App::go_to_pulls),
+                Way::Issues => button.on_press(App::go_to_issues),
+                Way::Usage => button.on_press(|app: &mut App| app.show_page(Page::Usage)),
+            }
+        }))
         .children(hosts)
         .children(environments)
         .children(inbox)

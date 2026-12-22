@@ -146,6 +146,15 @@ pub struct Settings {
     pub pace: crucible_chat::Pace,
     /// What a screen reader hears from the open thread.
     pub aloud: Aloud,
+    /// Images are made small enough for every provider before they are sent.
+    pub fits_images: bool,
+    /// A thread opens where the user wrote last instead of at its end.
+    pub opens_at_mine: bool,
+    /// Usage limits say what is used instead of what is left.
+    pub shows_used: bool,
+    /// The panel at the right is as wide in every thread.
+    pub same_panel: bool,
+    pub ways: crate::sidebar::Ways,
     /// The title of the window begins with where the thread stands.
     pub title_says: bool,
     /// Changes begin without lines that differ only in spaces.
@@ -239,6 +248,11 @@ impl Default for Settings {
             calls: crucible_chat::Calls::default(),
             pace: crucible_chat::Pace::default(),
             aloud: Aloud::default(),
+            fits_images: true,
+            opens_at_mine: false,
+            shows_used: false,
+            same_panel: false,
+            ways: Default::default(),
             title_says: false,
             hides_space: true,
             folds_files: true,

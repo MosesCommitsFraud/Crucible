@@ -264,3 +264,41 @@ fn the_changes_of_a_turn_open_by_themselves_if_there_are_enough() {
         assert_eq!(window.rt.state.panel.shown, Tab::Files);
     });
 }
+
+#[test]
+fn the_panel_is_as_wide_in_every_thread_where_that_is_wanted() {
+    let mut app = scene("changes");
+    let here = app.open.unwrap();
+    let other = *app.state.threads.keys().find(|it| **it != here).unwrap();
+    app.panel.wide = Some(420.0);
+    app.settings.same_panel = true;
+    assert_eq!(app.panel_wide(), None, "that is a width of its own");
+    app.panels_wide = Some(700.0);
+    app.open(other);
+    assert_eq!(app.panel_wide(), Some(700.0));
+    app.settings.same_panel = false;
+    assert_eq!(app.panel_wide(), None);
+    app.open(here);
+    assert_eq!(app.panel_wide(), Some(420.0));
+}
+
+#[test]
+fn the_links_of_the_sidebar_can_go() {
+    let mut window = Window::new(|app| *app = scene("settings-notices"));
+    let has = |window: &Window, way: &str| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(&format!("/foot/ways/{way}")))
+    };
+    assert!(has(&window, "issues"));
+    window.click("/ways/ways-shown-trigger");
+    window.settle();
+    window.press_on("the line for the issues", |it| {
+        it.path.ends_with("/issues") && it.path.contains("ways-shown")
+    });
+    window.settle();
+    assert!(!has(&window, "issues") && has(&window, "pulls") && has(&window, "settings"));
+    window.press(Key::Escape);
+    window.settle();
+    window.click("/list/rows/ways/about/named/reset");
+    window.settle();
+    assert!(has(&window, "issues"));
+}

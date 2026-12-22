@@ -251,6 +251,9 @@ texts! {
     unread: "Fertig, noch nicht gelesen", "Done, not read yet";
     second_line: "Zweite Zeile", "Second line";
     in_work: "In Arbeit", "Working";
+    ways_shown: "Navigationseinträge", "Navigation entries";
+    ways_shown_detail: "Wähle die Links für die Seitenleiste. Einstellungen bleibt immer sichtbar.", "Choose which links appear in the sidebar. Settings always stays visible.";
+    ways_count: "{} von {} an", "{} of {} on";
     boring_sidebar: "Schlichte Seitenleiste (nach Projekt gruppieren)", "Boring sidebar (group by project)";
     boring_sidebar_detail: "Threads in der Seitenleiste in Projektordnern gruppieren. Angeheftete Threads bleiben oben, Zurückgestellte und Erledigte bleiben unter den Ordnern.", "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.";
     two_lines: "Zweizeilige Ordnerzeilen", "Two-line folder rows";
@@ -1796,6 +1799,8 @@ texts! {
     ligatures_detail: "Zeichen wie != und => erscheinen als eines. Befehle und Terminals zeigen immer jedes einzeln.", "Signs such as != and => are shown as one. Commands and terminals always show each on its own.";
     math: "Formeln darstellen", "Render math";
     math_detail: "LaTeX-Formeln wie $x^2$ oder \\[x^2\\] in Nachrichten und Markdown-Vorschauen setzen. Im Eingabefeld bleibt der TeX-Quelltext bearbeitbar.", "Typeset LaTeX math, such as $x^2$ or \\[x^2\\], in messages and Markdown previews. The composer keeps TeX source editable.";
+    same_panel: "Gemeinsame Panelbreite", "Shared panel width";
+    same_panel_detail: "In jedem Thread dieselbe Breite für das rechte Panel verwenden. Wenn deaktiviert, behält jeder Thread seine eigene Breite.", "Use one right panel width in every thread. When off, each thread keeps its own width.";
     chat_width: "Chatbreite", "Chat width";
     wide: "Breit", "Wide";
     slides: "Panel-Animationen", "Panel animations";
@@ -2301,6 +2306,12 @@ texts! {
     naming_words_hint: "alex/ gefolgt von der Nummer des Issues und einer kurzen Beschreibung.", "Use alex/ followed by the issue ID and a short description.";
     options_most: "Bis zu {} Optionen", "Up to {} options";
     limits_left: "übrig", "left";
+    limits_used: "verbraucht", "used";
+    limits_used_title: "Verbraucht", "Used";
+    limit_used: "{} verbraucht", "{} used";
+    used_by_now: "Jetzt {} verbraucht", "{} used by now";
+    shows_used: "Verbrauchte Nutzung anzeigen", "Show usage consumed";
+    shows_used_detail: "Nutzungsbalken von 0 % bis 100 % Verbrauch füllen, statt die verbleibende Menge zu leeren.", "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.";
     just_now: "gerade eben", "just now";
     limit_five_hours: "Sitzung", "Session";
     limit_week: "Woche", "Weekly";
@@ -2351,6 +2362,11 @@ texts! {
     aloud_status: "Nur Status", "Status only";
     aloud_messages: "Status und Nachrichten", "Status and messages";
     aloud_everything: "Alles", "Everything";
+    opening_threads: "Threads öffnen", "Opening threads";
+    opens_at_mine: "Threads bei deiner letzten Nachricht öffnen", "Open threads at your last message";
+    opens_at_mine_detail: "Zeigt deine letzte Nachricht oben und die Antwort darunter, statt ans Ende zu springen.", "Show your last message at the top with the reply below it, instead of jumping to the end.";
+    fits_images: "Bildanhänge skalieren", "Resize image attachments";
+    fits_images_detail: "Angehängte Bilder an der längsten Seite auf höchstens 2000 px skalieren. Deaktivieren, um die Originalgröße bis 10 MB beizubehalten; manche Anbieter lehnen sehr große Bilder in langen Threads ab.", "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long threads.";
     title_says: "Fenstertitel für Screenreader", "Screen reader window title";
     title_says_detail: "Der Fenstertitel beginnt mit dem Status des Threads, etwa „Braucht eine Freigabe“, und seinem Namen. So liest ein Screenreader sie zuerst vor, wenn du das Programm wechselst. Taskleisten, geteilte Bildschirme und Zeiterfassungen sehen ihn auch.", "Start the window title with the thread's status, like Needs approval, and its name, so screen readers read them first when you switch apps. Taskbars, shared screens, and time trackers see it too.";
     says_working: "Arbeitet", "Working";
@@ -2391,6 +2407,8 @@ texts! {
     notices_only: "Nur Mitteilungen", "Notifications only";
     sound_only: "Nur Ton", "Sound only";
     notices_and_sound: "Mitteilungen mit Ton", "Notifications with sound";
+    notices_needed: "Nur wenn ein Thread dich braucht", "Only when a thread needs you";
+    notices_needed_detail: "Freigaben, Fragen und Fehler. Fertige Durchläufe bleiben still.", "Approvals, questions and failures. Finished turns stay quiet.";
     notices_inside: "Mitteilungen im Fenster", "In-app notifications";
     notices_inside_detail: "Zeigt einen Hinweis, wenn ein anderer Thread fertig ist, fehlschlägt oder eine Eingabe oder Freigabe braucht, während du in diesem Fenster arbeitest.", "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.";
     notices_forge: "Review-Anfragen und Erwähnungen", "Review requests and mentions";

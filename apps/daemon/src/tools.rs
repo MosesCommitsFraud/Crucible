@@ -6,25 +6,35 @@ use std::time::Duration;
 use crucible_proto::Installed;
 use tokio::process::Command;
 
-/// Git itself, and the programs of GitHub, GitLab, Forgejo and Gitea for issues and pull requests, with how each is
-/// asked for its version. Another program is called `gt` too, and it does not know `version`.
-const KNOWN: [(&str, &str); 5] =
-    [("git", "--version"), ("gh", "--version"), ("glab", "--version"), ("fj", "version"), ("gt", "version")];
-/// One that takes longer to say its version is of no use.
-const PATIENCE: Duration = Duration::from_secs(5);
+/// Git itself, and the programs of GitHub, GitLab, Forgejo, Gitea and Azure DevOps for issues and pull requests, with
+/// how each is asked for its version. Another program is called `gt` too, and it does not know `version`. `az` looks for
+/// updates on `--version`.
+const KNOWN: [(&str, &[&str]); 6] = [
+    ("git", &["--version"]),
+    ("gh", &["--version"]),
+    ("glab", &["--version"]),
+    ("fj", &["version"]),
+    ("gt", &["version"]),
+    ("az", &["version", "--output", "tsv"]),
+];
+/// `az` takes seconds to start. One that takes longer than this is of no use.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Each of them, with its version if it is installed.
 pub async fn all() -> Vec<Installed> {
+    let asked = KNOWN.map(|(id, how)| (id, tokio::spawn(version(id, how))));
     let mut tools = Vec::with_capacity(KNOWN.len());
-    for (id, how) in KNOWN {
-        tools.push(Installed { id: id.into(), version: version(id, how).await });
+    for (id, version) in asked {
+        tools.push(Installed { id: id.into(), version: version.await.ok().flatten() });
     }
     tools
 }
 
-async fn version(program: &str, how: &str) -> Option<String> {
+async fn version(program: &'static str, how: &'static [&str]) -> Option<String> {
+    // On Windows it is a script, which is only found by its whole name.
+    let program = if cfg!(windows) && program == "az" { "az.cmd" } else { program };
     let mut command = Command::new(program);
-    command.arg(how).stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
+    command.args(how).stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let output = tokio::time::timeout(PATIENCE, command.output()).await.ok()?.ok()?;
@@ -46,6 +56,7 @@ mod tests {
         assert_eq!(named("git version 2.47.0.windows.1\n").as_deref(), Some("2.47.0.windows.1"));
         assert_eq!(named("gh version 2.60.1 (2026-10-25)\nhttps://example.org\n").as_deref(), Some("2.60.1"));
         assert_eq!(named("fj v0.6.0\n").as_deref(), Some("0.6.0"));
+        assert_eq!(named("2.67.0\t2.67.0\t1.1.0\n").as_deref(), Some("2.67.0"));
         assert_eq!(named("no number here"), None);
         assert_eq!(named(""), None);
     }

@@ -29,7 +29,7 @@ pub use outgoing::{Commit, Outgoing, beyond, branch, commit_all, credits_agent, 
 pub use revision::{Kind, Named, file_at, files_at, names, resolve};
 pub use search::{Line, search};
 pub use steps::{Step, go_back, steps};
-pub use sync::{Tracking, fetch, sync, tracking};
+pub use sync::{Tracking, bring, fetch, sync, tracking};
 
 /// The branch a folder is on, if it belongs to a repository.
 #[derive(Clone, Debug, PartialEq, Eq)]

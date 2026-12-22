@@ -231,7 +231,7 @@ pub fn tools() -> Vec<OwnTool> {
         },
         OwnTool {
             name: ISSUES.into(),
-            description: "List the issues of this thread's project on GitHub, GitLab or Forgejo, the newest first. Reads only.".into(),
+            description: "List the issues of this thread's project on GitHub, GitLab, Forgejo or Azure DevOps, the newest first. Reads only.".into(),
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -251,7 +251,7 @@ pub fn tools() -> Vec<OwnTool> {
         },
         OwnTool {
             name: PULLS.into(),
-            description: "List the pull requests of this thread's project on GitHub, GitLab or Forgejo with their checks. Reads only."
+            description: "List the pull requests of this thread's project on GitHub, GitLab, Forgejo or Azure DevOps with their checks. Reads only."
                 .into(),
             schema: json!({
                 "type": "object",

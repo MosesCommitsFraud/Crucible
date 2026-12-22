@@ -14,6 +14,7 @@ path = "fake/forge.rs"
 test = false
 
 [dependencies]
+base64.workspace = true
 crucible-git.workspace = true
 crucible-proto.workspace = true
 serde_json.workspace = true

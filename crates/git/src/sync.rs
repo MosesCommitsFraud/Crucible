@@ -2,8 +2,9 @@
 
 use std::path::Path;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 
+use crate::outgoing::remote;
 use crate::{Refusal, done, push, run, text};
 
 /// The checked-out branch and its branch on the server.
@@ -48,6 +49,29 @@ pub async fn fetch(folder: &Path) -> Result<()> {
         bail!(refusal);
     }
     done(fetched)
+}
+
+/// Makes sure that a commit is here. If it is not, the server is asked for it under each of these names, one after
+/// the other. No branch changes.
+pub async fn bring(folder: &Path, commit: &str, names: &[&str]) -> Result<()> {
+    ensure!(!commit.is_empty() && commit.bytes().all(|it| it.is_ascii_hexdigit()), "{commit} is no commit");
+    let whole = format!("{commit}^{{commit}}");
+    let here =
+        async || Ok::<_, anyhow::Error>(run(folder, ["cat-file", "-e", &whole]).await?.status.success());
+    if here().await? {
+        return Ok(());
+    }
+    let server = remote(folder, "").await?.context("no server to ask")?;
+    let mut said = Ok(());
+    for name in names {
+        let ask = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", &server, name];
+        said = done(run(folder, ask).await?);
+        if here().await? {
+            return Ok(());
+        }
+    }
+    said?;
+    bail!("the server does not have {commit}")
 }
 
 /// Fetches, takes what the server has if nothing here is in its way, and pushes what it does not have. A branch

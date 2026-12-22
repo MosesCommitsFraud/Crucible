@@ -73,6 +73,7 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::SourceControl, "programs/rows/glab", "GitLab CLI"),
         (Page::SourceControl, "programs/rows/fj", "Forgejo CLI"),
         (Page::SourceControl, "programs/rows/gt", "Gitea CLI"),
+        (Page::SourceControl, "programs/rows/az", "Azure CLI"),
         (Page::SourceControl, "hosting", texts.issues_and_pulls),
         (Page::Environments, "here", texts.this_machine),
         (Page::Environments, "others", texts.other_machines),

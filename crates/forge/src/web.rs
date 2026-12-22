@@ -54,7 +54,9 @@ fn config(asked: &Asked, url: &str) -> String {
         set("header", header);
     }
     if let Some(body) = asked.body {
-        set("header", "Content-Type: application/json");
+        if !asked.headers.iter().any(|it| it.starts_with("Content-Type: ")) {
+            set("header", "Content-Type: application/json");
+        }
         set("data-raw", body);
     }
     config

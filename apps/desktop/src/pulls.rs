@@ -1323,10 +1323,11 @@ fn discussion(app: &App, discussion: &Discussion, look: &Look) -> El {
         .children(failed)
 }
 
-/// Whether the address leads to a job of a workflow or of a pipeline on GitLab, which have a log.
+/// Whether the address leads to a job of a workflow, of a pipeline on GitLab or to a build on Azure DevOps, which have a
+/// log.
 fn is_job(url: &str) -> bool {
     let actions = url.contains("/actions/runs/") && (url.contains("/job/") || url.contains("/jobs/"));
-    url.starts_with("https://") && (actions || url.contains("/-/jobs/"))
+    url.starts_with("https://") && (actions || url.contains("/-/jobs/") || url.contains("/_build/results?"))
 }
 
 fn detail_number(app: &App) -> u64 {

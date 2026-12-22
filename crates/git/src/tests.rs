@@ -879,6 +879,34 @@ async fn a_branch_is_synced_only_forward() {
 }
 
 #[tokio::test]
+async fn a_commit_that_is_missing_comes_from_the_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let [root, server, other] = ["project", "server", "other"].map(|it| dir.path().join(it));
+    for folder in [&root, &server, &other] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    repository_in(&root).await;
+    repository_in(&other).await;
+    say(&server, &["init", "--quiet", "--bare", "--initial-branch", "main"]).await;
+    for folder in [&root, &other] {
+        say(folder, &["remote", "add", "origin", &server.to_string_lossy()]).await;
+    }
+    std::fs::write(other.join("file"), "theirs").unwrap();
+    say(&other, &["commit", "--quiet", "--all", "--message", "theirs"]).await;
+    say(&other, &["push", "--quiet", "origin", "HEAD:refs/pull/7/merge"]).await;
+    let theirs = say(&other, &["rev-parse", "HEAD"]).await;
+
+    let before = say(&root, &["for-each-ref"]).await;
+    assert!(bring(&root, &theirs, &["refs/pull/8/merge"]).await.is_err());
+    bring(&root, &theirs, &["refs/pull/8/merge", "refs/pull/7/merge"]).await.unwrap();
+    assert!(changes_between(&root, "HEAD", &theirs, 10_000, false).await.unwrap().patch.contains("+theirs"));
+    assert_eq!(say(&root, &["for-each-ref"]).await, before);
+    // It is here now, so nobody is asked.
+    bring(&root, &theirs, &[]).await.unwrap();
+    assert!(bring(&root, "--all", &["main"]).await.is_err());
+}
+
+#[tokio::test]
 async fn another_branch_is_checked_out() {
     let dir = tempfile::tempdir().unwrap();
     let [root, server] = ["project", "server"].map(|it| dir.path().join(it));

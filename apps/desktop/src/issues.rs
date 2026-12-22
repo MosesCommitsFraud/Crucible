@@ -11,6 +11,7 @@ use rune::{Cursor, El, TextEdit, Tx, col, icon, row, spacer, text};
 use rune_kit::{TextArea, TextInput};
 
 use crate::app::App;
+use crate::link::IssuesOf;
 use crate::overview;
 use crate::project::{Listed, hint};
 use crate::reason::said;
@@ -70,6 +71,16 @@ impl App {
         self.ask_for_issues();
     }
 
+    /// Whose issues are shown now.
+    fn shown_issues(&self) -> Option<IssuesOf> {
+        Some(IssuesOf { project: self.issues.of?, source: self.issues.source.clone() })
+    }
+
+    /// Whether an answer still fits. It may come after the project took its issues from elsewhere.
+    pub fn issues_are_of(&self, asked: &IssuesOf) -> bool {
+        self.shown_issues().as_ref() == Some(asked)
+    }
+
     pub fn ask_for_places(&self) {
         if let (Some(project), Some(link)) = (self.issues.of, &self.link)
             && self.reaches_forge()
@@ -90,11 +101,11 @@ impl App {
     }
 
     fn ask_for_issues(&mut self) {
-        if let (Some(project), Some(link)) = (self.issues.of, &self.link)
+        if let (Some(of), Some(link)) = (self.shown_issues(), &self.link)
             && self.reaches_forge()
         {
             self.issues.asking = true;
-            link.issues(project, self.issues.closed, self.issues.search.text.clone());
+            link.issues(of, self.issues.closed, self.issues.search.text.clone());
         }
     }
 
@@ -142,7 +153,7 @@ impl App {
     }
 
     pub fn view_issue(&mut self, number: u64) {
-        let Some(project) = self.issues.of else { return };
+        let Some(of) = self.shown_issues() else { return };
         let issues = &mut self.issues;
         (issues.detail, issues.renaming, issues.failed) = (None, None, None);
         issues.comment = TextEdit::default();
@@ -150,7 +161,7 @@ impl App {
         if let Some(link) = &self.link
             && self.reaches_forge()
         {
-            link.issue_detail(project, number);
+            link.issue_detail(of, number);
         }
     }
 
@@ -191,12 +202,12 @@ impl App {
     }
 
     fn act_on_issue(&mut self, act: IssueAct) {
-        if let (Some(project), Some(number), Some(link)) = (self.issues.of, self.issues.viewing, &self.link)
+        if let (Some(of), Some(number), Some(link)) = (self.shown_issues(), self.issues.viewing, &self.link)
             && self.reaches_forge()
             && !self.issues.busy
         {
             (self.issues.busy, self.issues.failed) = (true, None);
-            link.act_on_issue(project, number, act);
+            link.act_on_issue(of, number, act);
         }
     }
 
@@ -248,8 +259,8 @@ impl App {
     fn write_issue(&mut self) {
         self.issues.writing = Some((TextEdit::default(), TextEdit::default()));
         (self.issues.viewing, self.issues.failed) = (None, None);
-        if let (Some(project), Some(link)) = (self.issues.of, &self.link) {
-            link.issue_templates(project);
+        if let (Some(of), Some(link)) = (self.shown_issues(), &self.link) {
+            link.issue_templates(of);
         }
     }
 
@@ -271,13 +282,13 @@ impl App {
     fn create_issue(&mut self) {
         let Some((title, body)) = &self.issues.writing else { return };
         let title = title.text.trim().to_owned();
-        if let (Some(project), Some(link)) = (self.issues.of, &self.link)
+        if let (Some(of), Some(link)) = (self.shown_issues(), &self.link)
             && self.reaches_forge()
             && !title.is_empty()
             && !self.issues.busy
         {
             (self.issues.busy, self.issues.failed) = (true, None);
-            link.create_issue(project, title, body.text.clone());
+            link.create_issue(of, title, body.text.clone());
         }
     }
 

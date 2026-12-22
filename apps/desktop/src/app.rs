@@ -922,14 +922,18 @@ impl App {
             News::ActedOnRun(project, run, done) => self.acted_on_run(project, run, done),
             News::Inbox(all, participating, found) => self.inbox_known(all, participating, found),
             News::NoticeChanged(done) => self.notice_changed(done),
-            News::Issues(project, closed, search, found) => {
-                self.issues_known(project, closed, &search, found)
-            }
-            News::IssueDetail(project, number, found) => self.issue_detail_known(project, number, found),
+            News::Issues(of, ..)
+            | News::IssueDetail(of, ..)
+            | News::IssueCreated(of, _)
+            | News::IssueTemplates(of, _)
+            | News::IssueChanged(of, ..)
+                if !self.issues_are_of(&of) => {}
+            News::Issues(of, closed, search, found) => self.issues_known(of.project, closed, &search, found),
+            News::IssueDetail(of, number, found) => self.issue_detail_known(of.project, number, found),
             News::IssuePlaces(project, places) => self.issue_places_known(project, places),
-            News::IssueCreated(project, found) => self.issue_created(project, found),
-            News::IssueTemplates(project, found) => self.issue_templates_known(project, found),
-            News::IssueChanged(project, number, done) => self.issue_changed(project, number, done),
+            News::IssueCreated(of, found) => self.issue_created(of.project, found),
+            News::IssueTemplates(of, found) => self.issue_templates_known(of.project, found),
+            News::IssueChanged(of, number, done) => self.issue_changed(of.project, number, done),
             News::Tracking(project, found, synced) => self.tracking_known(project, found, synced),
             News::ReleaseDetail(project, tag, found) => self.release_detail_known(project, tag, found),
             News::ReleaseChanged(project, saved, done) => self.release_changed(project, saved, done),

@@ -985,7 +985,17 @@ impl Engine {
         Ok(Reply::Restored { before })
     }
 
-    /// The thread's folder while nobody works in it. Until the guards are dropped, messages for it wait.
+    /// The thread's folder, also while an agent works in it. Until the guards are dropped, messages for it wait.
+    async fn held(&self, thread: ThreadId) -> Result<(Place, Guards), Failure> {
+        let found = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let mut guards = Vec::new();
+        for keeping in found.allowed()? {
+            guards.push(keeping.lock_owned().await);
+        }
+        Ok((found, guards))
+    }
+
+    /// The same while nobody works in it.
     async fn resting(&self, thread: ThreadId) -> Result<(Place, Guards), Failure> {
         let place = async || self.place(thread, None).await;
         let busy = || Failure::from(Reason::Running);

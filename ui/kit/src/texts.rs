@@ -2393,6 +2393,14 @@ texts! {
     publish_next: "Weiter", "Next";
     done_publishing: "Fertig", "Done";
     checks_out: "{} fehlgeschlagen", "{} failed";
+    checks_run: "{} laufen", "{} running";
+    every_check_passed: "Alle Checks wurden bestanden", "All checks have passed";
+    open_checks: "Checks öffnen: {}", "Open checks: {}";
+    resolve: "Auflösen", "Resolve";
+    resolve_here: "Die Konflikte in diesem Thread auflösen", "Resolve the conflicts in this thread";
+    fix_checks_here: "Die fehlgeschlagenen Checks in diesem Thread beheben", "Fix the failing checks in this thread";
+    in_composer: "Zum Eingabefeld hinzugefügt", "Added to the composer";
+    in_composer_detail: "Die Aufgabe steht im Eingabefeld. Lies sie durch und sende sie dann.", "The task is in the composer. Read it over, then send.";
     changes_here: "Lokal", "Uncommitted";
     make_ready: "Als bereit markieren", "Ready";
     servers: "Server", "Servers";

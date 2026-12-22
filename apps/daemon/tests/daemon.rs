@@ -1540,15 +1540,17 @@ async fn work_is_committed_at_rest_and_pushed() {
     app.send("wait").await;
     app.turn(TurnState::Running).await;
     std::fs::write(tree.join("new"), "").unwrap();
-    let commit = || Call::Commit { thread, message: "Add a file".into(), write: false };
-    assert!(matches!(ask(&app, commit()).await, Err(ClientError::Refused(_))));
+    let commit = |message: &str| Call::Commit { thread, message: message.into(), write: false };
+    let found = ask(&app, commit("Add it while an agent works")).await.unwrap().unwrap();
+    assert_eq!((found.uncommitted, found.commits.len()), (false, 1));
+    git(&tree, &["reset", "--quiet", "--soft", "HEAD~1"]);
     soon(app.client.run(Command::Stop { thread })).await.unwrap();
     app.turn(TurnState::Stopped).await;
 
     let found = ask(&app, Call::Outgoing { thread, fetch: false }).await.unwrap().unwrap();
     assert_eq!((found.uncommitted, found.commits.len()), (true, 0));
     assert_eq!((found.branch.as_deref(), found.remote.as_deref()), (Some("crucible/work"), Some("origin")));
-    let found = ask(&app, commit()).await.unwrap().unwrap();
+    let found = ask(&app, commit("Add a file")).await.unwrap().unwrap();
     assert_eq!((found.uncommitted, found.commits[0].title.as_str()), (false, "Add a file"));
 
     // The commit is one part of the thread's changes, and what came after it another.

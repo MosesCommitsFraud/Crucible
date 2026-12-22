@@ -15,8 +15,8 @@ use crate::picture_menu::image_at;
 use crate::sliding::{Drawn, Slide};
 use crate::{
     actions, agents, broken, commit, composer, deleting, desk, environments, hero, info, moving, palette,
-    preparing, project, quitting, restore, settings, sidebar, snooze, start, storage, sure, tabs, terminals,
-    themes, toasts, worktree,
+    preparing, previews, project, quitting, restore, settings, sidebar, snooze, start, storage, sure, tabs,
+    terminals, themes, toasts, worktree,
 };
 
 pub const CHAT: Access<App> = Access {
@@ -38,6 +38,8 @@ pub const CHAT: Access<App> = Access {
     show_changes: App::show_changes_of,
     picture: |app, path| app.pictures.get(path),
     image_at: |app, source| image_at(app, &app.thread()?.workdir, source),
+    clip: |app, look, source| previews::in_talk(app, look, &app.thread()?.workdir, source),
+    film: previews::tile,
     enlarge: App::enlarge,
     enlarge_one_of: |app, images, at| app.enlarged = Some(Enlarged::new(images, at, false)),
     offer_picture: App::offer_picture,
@@ -101,6 +103,7 @@ pub fn dressed<S>(
 }
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
+    app.previews.begin();
     // The window is still measured in points of the size it was last drawn at.
     let (wide, high) = cx.window_size();
     let room = (wide * app.drawn.get(), high * app.drawn.get());

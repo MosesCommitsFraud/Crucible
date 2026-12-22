@@ -32,6 +32,7 @@ const ASIDE: Access<App> = Access {
     can_reply: |_| false,
     shows_changes: |_| false,
     image_at: |app, source| image_at(app, &app.aside()?.workdir, source),
+    clip: |app, look, source| crate::previews::in_talk(app, look, &app.aside()?.workdir, source),
     has_answer: App::has_answer,
     show_answer: App::show_answer,
     follow,

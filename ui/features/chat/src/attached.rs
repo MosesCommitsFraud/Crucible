@@ -1,4 +1,5 @@
-//! What the user sent along with a message: images as they are, several in one frame, and files as cards.
+//! What the user sent along with a message: images as they are, several in one frame, films and sounds to play, and
+//! files as cards.
 
 use crucible_kit::{Link, Place, file_sign, split_path};
 use crucible_proto::Attachment;
@@ -18,6 +19,9 @@ const NARROWEST: f32 = 24.0;
 const FRAME: f32 = 320.0;
 const HALF: f32 = 96.0;
 const CARD: f32 = 256.0;
+/// The sides of a film are as 4 to 3 there. Between several there is more room.
+const FILM: f32 = 0.75;
+const APART: f32 = 8.0;
 
 /// The size one image alone is shown in.
 fn alone([width, height]: [f32; 2], widest: f32) -> [f32; 2] {
@@ -75,13 +79,39 @@ impl<S: 'static> Rows<'_, S> {
                 Some(el().key("images").size(wide, high).clip_rounded(round).children(parts))
             }
         };
+        let alone =
+            images.is_none() && files.iter().filter(|it| self.film(state, it, 1.0).is_some()).count() == 1;
+        let wide = FRAME.min(widest);
+        let wide = if alone { wide } else { ((wide - APART) / 2.0).floor() };
+        let (mut films, mut sounds, mut others) = (Vec::new(), Vec::new(), Vec::new());
+        for it in files {
+            if let Some(film) = self.film(state, it, wide) {
+                films.push(film.radius(round).clip_rounded(round));
+            } else if let Some(sound) = (self.access.clip)(state, self.look, &it.path) {
+                sounds.push(sound.key(it.path.clone()));
+            } else {
+                others.push(it);
+            }
+        }
+        let files = others;
         let count = files.len();
+        let films = (!films.is_empty()).then(|| {
+            row().key("films").max_w(FRAME.min(widest)).flex_wrap().justify_end().gap(APART).children(films)
+        });
+        let any = images.is_some() || count > 0 || films.is_some() || !sounds.is_empty();
         let cards = files.iter().enumerate().map(|(at, it)| {
             let below = last(words && at + 1 == count);
             self.card(it).max_w(widest).corners([round, round, below, round])
         });
-        let any = images.is_some() || count > 0;
-        any.then(|| col().key("attached").gap(GAP).items_end().children(images).children(cards))
+        any.then(|| {
+            let all = col().key("attached").gap(GAP).items_end().children(images).children(films);
+            all.children(sounds.into_iter().map(|it| it.w(FRAME.min(widest)))).children(cards)
+        })
+    }
+
+    fn film(&self, state: &S, it: &Attachment, wide: f32) -> Option<El> {
+        let film = (self.access.film)(state, self.look, &it.path, [wide, (wide * FILM).round()])?;
+        Some(film.key(it.path.clone()))
     }
 
     fn loaded(&self, state: &S, it: &Attachment) -> Option<Image> {

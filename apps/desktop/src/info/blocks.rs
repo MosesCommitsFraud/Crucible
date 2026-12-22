@@ -89,7 +89,8 @@ fn held(app: &App, block: Block, content: El, shown: &[Block], look: &Look) -> E
         line.absolute(8.0, if place(it) < place(block) { high - 1.0 } else { -1.0 }).a11y_hidden()
     });
     // A section brings its own room at the sides.
-    let content = col().key("content").w_full().px(if block.group().is_some() { 8.0 } else { 0.0 }).child(content);
+    let content =
+        col().key("content").w_full().px(if block.group().is_some() { 8.0 } else { 0.0 }).child(content);
     let moved = moving.block == Some(block);
     let content = if moved { content.opacity(0.4) } else { content };
     col()

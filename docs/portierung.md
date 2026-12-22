@@ -98,6 +98,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Karte mit den Infos zum Thread, mit den Schritten von Git
 - [x] Rechte Seite mit Reitern
 - [x] Teile einer Thread-Zeile anordnen, in den Einstellungen unter „Darstellung“
+- [x] Blöcke der Karte mit den Thread-Details ziehen, und in den Einstellungen wählen, was sie zeigt
 
 ### 4. Chat
 

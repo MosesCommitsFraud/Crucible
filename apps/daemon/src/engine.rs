@@ -407,6 +407,8 @@ pub struct Subscription {
 }
 
 type Guards = Vec<OwnedMutexGuard<()>>;
+/// How long to wait while another worktree is made or removed, so that the user need not ask again.
+const PATIENCE: Duration = Duration::from_secs(5);
 /// A thread that is about to work in another folder.
 struct Departure {
     from: PathBuf,
@@ -1208,20 +1210,27 @@ impl Engine {
         Ok(Reply::Cleaned { bytes })
     }
 
-    /// The thread's own worktree at rest. Until the guards are dropped, messages for it wait.
-    async fn released(&self, thread: ThreadId) -> Result<(Worktree, Guards), Failure> {
-        /// Another worktree is made or removed in a moment, so the user need not ask again.
-        const PATIENCE: Duration = Duration::from_secs(5);
+    /// Asks again while another worktree is made or removed, which is over in a moment.
+    async fn ask_patiently<T>(
+        &self,
+        message: impl Fn(oneshot::Sender<Result<T, Failure>>) -> Message,
+    ) -> Result<T, Failure> {
         const PACE: Duration = Duration::from_millis(100);
         let start = Instant::now();
-        let (worktree, held, keeping) = loop {
-            match self.ask(|reply| Message::Release { thread, reply }).await {
+        loop {
+            match self.ask(&message).await {
                 Err(it) if it.reason == Some(Reason::Placing) && start.elapsed() < PATIENCE => {
                     tokio::time::sleep(PACE).await;
                 }
-                released => break released?,
+                answer => return answer,
             }
-        };
+        }
+    }
+
+    /// The thread's own worktree at rest. Until the guards are dropped, messages for it wait.
+    async fn released(&self, thread: ThreadId) -> Result<(Worktree, Guards), Failure> {
+        let (worktree, held, keeping) =
+            self.ask_patiently(|reply| Message::Release { thread, reply }).await?;
         let mut guards = vec![held];
         // The last turn may have ended just now.
         for it in keeping {
@@ -1232,7 +1241,8 @@ impl Engine {
 
     pub async fn remove_leftover(&self, path: &Path, discard: bool) -> Answered {
         let placing = self.ask(|reply| Message::Owners { reply }).await?.placing;
-        let _placing = placing.try_lock_owned().map_err(|_| Failure::from(Reason::Placing))?;
+        let placing = tokio::time::timeout(PATIENCE, placing.lock_owned()).await;
+        let _placing = placing.map_err(|_| Failure::from(Reason::Placing))?;
         if !self.ask(|reply| Message::Owners { reply }).await?.is_left_over(path) {
             return Err(Failure::from(Reason::NoWorktree));
         }
@@ -1641,7 +1651,8 @@ impl Engine {
     }
 
     pub async fn move_thread(&self, thread: ThreadId, branch: Option<String>, carry: bool) -> Answered {
-        let departure = self.ask(|reply| Message::Depart { thread, branch, reply }).await?;
+        let depart = |reply| Message::Depart { thread, branch: branch.clone(), reply };
+        let departure = self.ask_patiently(depart).await?;
         let Departure { from, root, tree, placing, keeping } = departure;
         // The last turn may have ended just now.
         let _held = (placing, keeping.lock_owned().await);

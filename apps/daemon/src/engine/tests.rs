@@ -357,19 +357,29 @@ async fn a_worktree_goes_right_after_another_thread_was_deleted() {
 
     // However long the other one takes, up to a limit.
     let placing = engine.ask(|reply| Message::Owners { reply }).await.unwrap().placing;
-    let held = placing.lock_owned().await;
+    let left = Path::new(&deleted.workdir);
+    let held = placing.clone().lock_owned().await;
     tokio::time::pause();
-    let refused = engine.remove_worktree(last.id, false).await.unwrap_err();
-    assert_eq!(refused.reason, Some(Reason::Placing));
+    for refused in [
+        engine.remove_worktree(last.id, false).await,
+        engine.move_thread(last.id, None, false).await,
+        engine.remove_leftover(left, false).await,
+    ] {
+        assert_eq!(refused.unwrap_err().reason, Some(Reason::Placing));
+    }
     tokio::time::resume();
-    let removed = async { engine.remove_worktree(last.id, false).await };
-    let freed = async {
+    let freed = async |held| {
         tokio::time::sleep(Duration::from_millis(300)).await;
-        assert!(Path::new(&last.workdir).exists());
+        assert!(left.exists() && Path::new(&last.workdir).exists());
         drop(held);
     };
-    tokio::join!(removed, freed).0.unwrap();
+    tokio::join!(engine.move_thread(last.id, None, false), freed(held)).0.unwrap();
+    // It is in the project now, and nobody owns its worktree any more.
+    let held = placing.clone().lock_owned().await;
+    tokio::join!(engine.remove_leftover(Path::new(&last.workdir), false), freed(held)).0.unwrap();
     assert!(!Path::new(&last.workdir).exists());
+    engine.remove_leftover(left, false).await.unwrap();
+    assert!(!left.exists());
     engine.shut_down().await;
     stopped.await.unwrap();
 }

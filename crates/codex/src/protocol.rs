@@ -173,7 +173,10 @@ pub fn thread(spec: &SessionSpec) -> String {
         config.insert(format!("mcp_servers.{name}"), value);
     }
     if let Some(crucible) = &spec.crucible {
-        config.insert(format!("mcp_servers.{}", crucible_agent::Crucible::NAME), crucible.server());
+        let mut server = crucible.server();
+        // Some of its tools wait for the user, who has ten minutes. Codex would give up after one.
+        server["tool_timeout_sec"] = 660.into();
+        config.insert(format!("mcp_servers.{}", crucible_agent::Crucible::NAME), server);
     }
     if !config.is_empty() {
         params["config"] = config.into();
@@ -305,6 +308,7 @@ mod tests {
             (server["command"].as_str(), server["env"]["CRUCIBLE_TOKEN"].as_str()),
             (Some("/bin/crucible"), Some("t"))
         );
+        assert_eq!(server["tool_timeout_sec"], 660);
         let web = crucible_proto::McpSetup {
             name: "web".into(),
             url: Some("https://example.com/mcp".into()),

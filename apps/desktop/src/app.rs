@@ -673,6 +673,7 @@ pub struct App {
     /// The failed turn whose error was put away.
     pub seen_failed: Option<TurnId>,
     pub pasted: crate::pasted::Pasted,
+    pub wishes: crate::wishes::Wishes,
     /// Whether the user works in this window.
     pub focused: bool,
     pub teller: Option<Teller>,
@@ -954,6 +955,7 @@ impl App {
             table: Default::default(),
             seen_failed: None,
             pasted: Default::default(),
+            wishes: Default::default(),
             focused: true,
             teller: None,
             unseen: HashSet::new(),
@@ -1364,6 +1366,7 @@ impl App {
             News::SecretStores(answer) => self.secret_stores_known(answer),
             News::SecretChecked(secret, answer) => self.secret_checked(&secret, answer),
             News::KeyKept(draft, number, answer) => self.key_kept(draft, number, answer),
+            News::SecretGiven(id, answer) => self.secret_given(id, answer),
             News::Services(answer) => self.services_known(answer),
             News::Generators(number, answer) => self.generators_said(number, answer),
             News::Registry(number, answer) => self.registry_said(number, answer),
@@ -1541,6 +1544,8 @@ impl App {
                 self.look_up();
                 self.ask_care(false);
                 self.ask_hosts_of(None);
+                // What can be read from them is offered in many places.
+                self.ask_secret_stores();
                 self.ask_kin();
                 self.refreshed(None);
             }

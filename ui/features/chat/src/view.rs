@@ -1,7 +1,7 @@
 //! The conversation as a column of rows that follows its end.
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{COMPACTED, FRESH, ItemId, ItemKind, Retry, Time, ToolState};
+use crucible_proto::{COMPACTED, FRESH, ItemId, ItemKind, Retry, SecretEnd, Time, ToolState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, GrowthSpec, ScrollSpec, Tx, col, row, text};
 
@@ -214,6 +214,14 @@ impl<S: 'static> Rows<'_, S> {
             let line = self.line(Some(&icons::INFO), &said);
             let act = (self.access.can_sign_in)(state).then(|| self.sign_in(server));
             return line.children(act);
+        }
+        if let Some((label, how)) = crucible_proto::ended_secret(text) {
+            let (sign, said) = match how {
+                SecretEnd::Saved => (&icons::CHECK, self.look.texts.secret_saved),
+                SecretEnd::Declined => (&icons::MINUS, self.look.texts.secret_declined),
+                SecretEnd::Ended => (&icons::MINUS, self.look.texts.secret_ended),
+            };
+            return self.line(Some(sign), &format!("{label} · {said}"));
         }
         let omitted = crucible_proto::omitted_in(text).map(self.look.texts.messages_omitted);
         self.line(Some(&icons::INFO), omitted.as_deref().unwrap_or(text))

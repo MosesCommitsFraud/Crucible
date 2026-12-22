@@ -846,6 +846,13 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, async move { engine.keep_key(key, from).await }));
                 continue;
             }
+            Call::AnswerSecret { thread, request, values, from } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    engine.answer_secret(thread, request, values, from).await
+                }));
+                continue;
+            }
             Call::Services => engine.services(None).await,
             Call::SignInTo { key } => {
                 let engine = engine.clone();
@@ -985,7 +992,8 @@ async fn read(
             // These take minutes, or wait for the user, and stop with the agent that asked.
             Call::UseTool { token, name, arguments }
                 if crate::machines::agents::ALL.contains(&name.as_str())
-                    || crate::html::TOOLS.contains(&name.as_str()) =>
+                    || crate::html::TOOLS.contains(&name.as_str())
+                    || name == crate::own::SECRET =>
             {
                 let engine = engine.clone();
                 looking.spawn(answer(message.id, &outgoing, async move {

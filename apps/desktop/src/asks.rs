@@ -39,12 +39,12 @@ impl Asks {
 }
 
 impl App {
-    /// The request that keys and words answer: the first one.
+    /// The request that keys and words answer: the first one. A secret is only given in its card.
     pub fn asked(&self) -> Option<&Request> {
-        self.state.requests_of(self.open?).next()
+        self.state.requests_of(self.open?).find(|it| !matches!(it.kind, RequestKind::Secret(_)))
     }
 
-    /// The permissions and plans that wait for a decision.
+    /// What waits in a card of its own.
     pub fn to_decide(&self, thread: ThreadId) -> impl Iterator<Item = &Request> {
         self.state.requests_of(thread).filter(|it| !matches!(it.kind, RequestKind::Question { .. }))
     }
@@ -165,6 +165,7 @@ impl App {
         self.asks.own.retain(|it, _| open.contains_key(&it.0));
         self.asks.menus.retain(|it, _| open.contains_key(it));
         self.asks.unfolded.retain(|it| open.contains_key(it));
+        self.wishes.keep(|it| open.contains_key(it));
     }
 
     /// The permission or plan that keys can decide: the one that is asked first, while nothing is written. A

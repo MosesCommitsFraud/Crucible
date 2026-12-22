@@ -1,5 +1,6 @@
 //! Keys for commands of an agent, each in a file that nobody but the user can read. They go after a day.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -32,6 +33,29 @@ impl KeyFiles {
         let path =
             path.to_str().ok_or_else(|| Failure::new(FailureKind::Internal, "this path has no text"))?;
         Ok(path.to_owned())
+    }
+
+    /// Keeps each of them, or none.
+    pub fn keep_all(&self, keys: &BTreeMap<String, String>) -> Result<BTreeMap<String, String>, Failure> {
+        let mut files = BTreeMap::new();
+        for (name, key) in keys {
+            match self.keep(key.trim()) {
+                Ok(file) => files.insert(name.clone(), file),
+                Err(failure) => {
+                    self.remove(files.values());
+                    return Err(failure);
+                }
+            };
+        }
+        Ok(files)
+    }
+
+    pub fn remove<'a>(&self, files: impl Iterator<Item = &'a String>) {
+        for file in files {
+            if let Err(error) = std::fs::remove_file(file) {
+                log::warn!("a key that nobody needs stays: {error}");
+            }
+        }
     }
 
     /// Removes those that are too old, now and then.
@@ -79,6 +103,12 @@ mod tests {
         assert!(std::fs::exists(&file).unwrap());
         files.tidy(Duration::ZERO);
         assert!(!std::fs::exists(&file).unwrap());
+        let all = |second: &str| BTreeMap::from([("a".into(), " one ".into()), ("b".into(), second.into())]);
+        let both = files.keep_all(&all("two")).unwrap();
+        assert_eq!(std::fs::read_to_string(&both["a"]).unwrap(), "one");
+        files.remove(both.values());
+        assert!(files.keep_all(&all(" ")).is_err());
+        assert_eq!(std::fs::read_dir(&files.0).unwrap().count(), 0, "none stays if one cannot");
         for wrong in [String::new(), " \n".into(), "a".repeat(LONGEST_KEY + 1)] {
             let failure = files.keep(&wrong).unwrap_err();
             assert_eq!(failure.kind, FailureKind::Invalid);

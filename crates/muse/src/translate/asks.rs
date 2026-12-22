@@ -33,7 +33,7 @@ impl Ask {
         let (decisions, reason): (&[&str], &str) = match answer {
             Answer::Allow | Answer::AllowSession | Answer::AllowAlways => (&["approved"], ""),
             Answer::Deny { reason } => (&["denied", "abort"], reason),
-            Answer::Choices { .. } => (&["denied", "abort"], ""),
+            Answer::Choices { .. } | Answer::Saved { .. } => (&["denied", "abort"], ""),
         };
         let offered = || self.params["availableChoices"].as_array().into_iter().flatten();
         let fits =

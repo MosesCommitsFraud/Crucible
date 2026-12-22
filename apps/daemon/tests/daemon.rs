@@ -102,6 +102,15 @@ impl App {
         soon(search).await
     }
 
+    /// What the agent asks next.
+    async fn asked(&mut self) -> crucible_proto::Request {
+        self.until(|update| match update {
+            Update::Event { event: Event::RequestOpened(request), .. } => Some(request.clone()),
+            _ => None,
+        })
+        .await
+    }
+
     async fn turn(&mut self, state: TurnState) {
         self.until(|update| match update {
             Update::Event { event: Event::Turn(turn), .. } if turn.state == state => Some(()),
@@ -2249,6 +2258,7 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
             "rename_thread",
             "about_thread",
             "list_threads",
+            "request_secret",
             "machine_status",
             "local_models",
             "list_issues",
@@ -3366,6 +3376,73 @@ async fn a_thread_leads_a_team() {
         panic!()
     };
     assert_eq!((teams, templated), (vec![(app.thread, Team::Frugal)], Vec::new()));
+}
+
+#[tokio::test]
+async fn an_agent_gets_a_secret_as_a_file_and_never_sees_it() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let thread = app.thread;
+    app.send("crucible").await;
+    app.turn(TurnState::Finished).await;
+    let (token, client) = (app.token().await, app.client.clone());
+    let ask = move |arguments: serde_json::Value| {
+        let call = Call::UseTool { token: token.clone(), name: "request_secret".into(), arguments };
+        let client = client.clone();
+        tokio::spawn(async move { client.call(call).await })
+    };
+    let one = serde_json::json!({ "label": "Webhook secret", "reason": "For the push" });
+    let no_page = serde_json::json!({ "label": "a", "reason": "b", "url": "file:///etc" });
+    // Between turns nobody would see the card, and what is no page is refused at once.
+    for (arguments, why) in [(one.clone(), "running turn"), (no_page, "https://")] {
+        let Reply::Used { text, failed: true } = soon(ask(arguments)).await.unwrap().unwrap() else {
+            panic!()
+        };
+        assert!(text.contains(why), "{text}");
+    }
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    let used = ask(serde_json::json!({ "label": "Account", "reason": "To sign in", "fields": [
+        { "name": "email", "label": "Email", "secret": false },
+        { "name": "password", "label": "Password" },
+    ] }));
+    let request = app.asked().await;
+    let RequestKind::Secret(wish) = &request.kind else { panic!("{request:?}") };
+    assert_eq!((wish.fields.len(), wish.fields[0].plain, wish.fields[1].plain), (2, true, false));
+    let given = |values: &[(&str, &str)]| Call::AnswerSecret {
+        thread,
+        request: request.id,
+        values: values.iter().map(|it| (it.0.to_owned(), it.1.to_owned())).collect(),
+        from: None,
+    };
+    // Everything that was asked for is needed, and a plain yes is no answer.
+    let half = soon(app.client.call(given(&[("email", "ada@example.com")]))).await;
+    assert!(matches!(half, Err(ClientError::Refused(_))));
+    let yes = Command::Answer { thread, request: request.id, answer: Answer::Allow };
+    assert!(soon(app.client.run(yes)).await.is_err());
+    let whole = given(&[("email", "ada@example.com"), ("password", "open sesame")]);
+    soon(app.client.call(whole)).await.unwrap();
+    let Reply::Used { text, failed: false } = soon(used).await.unwrap().unwrap() else { panic!() };
+    assert!(!text.contains("sesame"), "{text}");
+    let told: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let file = told["files"]["password"].as_str().unwrap();
+    assert_eq!(
+        (told["status"].as_str(), std::fs::read_to_string(file).unwrap()),
+        (Some("saved"), "open sesame".into())
+    );
+
+    app.turn(TurnState::Running).await;
+    let used = ask(one);
+    let request = app.asked().await.id;
+    let deny = Answer::Deny { reason: String::new() };
+    soon(app.client.run(Command::Answer { thread, request, answer: deny })).await.unwrap();
+    let Reply::Used { text, failed: false } = soon(used).await.unwrap().unwrap() else { panic!() };
+    assert!(text.contains("\"declined\""), "{text}");
+    let said = format!("{:?}", app.conversation().await.items);
+    assert!(said.contains("Account was saved") && said.contains("Webhook secret was declined"), "{said}");
+    assert!(!said.contains("sesame"));
+    daemon.stop().await;
 }
 
 /// A machine that nothing answers for, which agents may turn off.

@@ -96,7 +96,7 @@ The roles of the colours in `ui/theme/src/tokens.rs`, the measures in `ui/theme/
 
 How `apps/daemon/src/signing.rs` signs in to MCP servers follows `apps/server/src/mcp/McpClientOAuth.ts` at the same commit. The code is new.
 
-What counts as a key in `crates/proto/src/pasted.rs`, and what the agent reads in its place, follow `packages/client-runtime/src/secretRequest.ts` at the same commit, and what `apps/desktop/src/pasted` shows about one `PastedSecretChips.tsx` and `AddSecretDialog.tsx` in `apps/web/src/components/chat`. The code is new.
+What counts as a key in `crates/proto/src/pasted.rs`, and what the agent reads in its place, follow `packages/client-runtime/src/secretRequest.ts` at the same commit, and what `apps/desktop/src/pasted` shows about one `PastedSecretChips.tsx` and `AddSecretDialog.tsx` in `apps/web/src/components/chat`. The card in `apps/desktop/src/wishes` with which an agent asks for a secret follows `SecretRequestCard.tsx` there and the same `secretRequest.ts`, and its tool `request_secret` the one in `packages/contracts/src/orchestratorMcp.ts`. The code is new.
 
 The names, keys and conditions of the shortcuts in `apps/desktop/src/shortcuts.rs` and the form of `keybindings.json` follow `packages/shared/src/keybindings.ts` at the same commit, the page that changes them follows `apps/web/src/components/settings/KeybindingsSettings.tsx`. The code is new.
 

@@ -33,13 +33,19 @@ impl Engine {
     /// Keeps it, or what is read in its place, in a file for the commands of an agent.
     pub async fn keep_key(&self, key: String, from: Option<SecretReference>) -> Answered {
         let key = match &from {
-            Some(from) => self.secrets.get(from).await?,
+            Some(from) => self.read_now(from).await?,
             None => key,
         };
         let files = self.key_files.clone();
         let kept = tokio::task::spawn_blocking(move || files.keep(&key)).await;
         let file = kept.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))??;
         Ok(Reply::KeyKept { file })
+    }
+
+    /// Asks the password manager again, which may have been locked the last time.
+    pub(super) async fn read_now(&self, from: &SecretReference) -> Result<String, Failure> {
+        self.secrets.check(from).await?;
+        self.secrets.get(from).await
     }
 
     pub(super) fn look_after_secrets(&self) {

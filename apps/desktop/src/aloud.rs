@@ -71,7 +71,7 @@ impl App {
     }
 
     fn stand(&self) -> Stand {
-        if let Some(request) = self.asked() {
+        if let Some(request) = self.open.and_then(|it| self.state.requests_of(it).next()) {
             return match overview::asked(request) {
                 Status::Permission => Stand::Permission(request.id),
                 _ => Stand::Input(request.id),

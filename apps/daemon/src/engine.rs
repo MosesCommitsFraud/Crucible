@@ -21,9 +21,9 @@ use crucible_proto::{
     HandoverId, HtmlPage, IssueAct, IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept, LargeFile,
     LineRemark, Listening, Logged, McpSetup, McpState, Measured, Merging, NameKind, Named, NoticeAct,
     Outgoing, Prices, Project, ProjectAction, ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply,
-    Repos, Repository, RequestId, RequestKind, SecretReference, Section, Server, Skill, Span, Submodules,
-    TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolClass, ToolLeave, TrackedFolder, Trees, Turn,
-    TurnId, TurnState, Upkeep, Verdict, WorktreeSetup, told_quotes,
+    Repos, Repository, RequestId, RequestKind, SecretReference, SecretWish, Section, Server, Skill, Span,
+    Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolClass, ToolLeave, TrackedFolder,
+    Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup, told_quotes,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -123,10 +123,14 @@ enum Message {
     /// Asks the user in the thread. `reply` hears that the question stands, `answer` what they say.
     Confirm {
         thread: ThreadId,
-        tool: String,
-        question: crate::machines::agents::Question,
+        kind: RequestKind,
         answer: oneshot::Sender<Answer>,
         reply: oneshot::Sender<Result<RequestId, Failure>>,
+    },
+    /// What an agent wants to be given with a request that is still open.
+    Wished {
+        request: RequestId,
+        reply: oneshot::Sender<Result<SecretWish, Failure>>,
     },
     /// Nobody answered in time.
     Unconfirmed {
@@ -326,10 +330,10 @@ enum Message {
         reply: oneshot::Sender<Result<Option<ThreadId>, Failure>>,
     },
     /// The project of a thread, if it has one.
-    /// Puts a page into the turn under way.
-    ShowPage {
+    /// Puts something into the turn under way.
+    Show {
         thread: ThreadId,
-        page: HtmlPage,
+        kind: ItemKind,
         reply: oneshot::Sender<Result<(), Failure>>,
     },
     ProjectOf {
@@ -1810,8 +1814,16 @@ impl Engine {
         }
         if let Some(question) = self.machines.question(tool, arguments)? {
             let (answer, answered) = oneshot::channel();
-            let tool = tool.to_owned();
-            let id = self.ask(|reply| Message::Confirm { thread, tool, question, answer, reply }).await?;
+            let crate::machines::agents::Question { title, input } = question;
+            let kind = RequestKind::Permission {
+                tool: tool.to_owned(),
+                class: ToolClass::Other,
+                title,
+                input,
+                lasting: false,
+                always: None,
+            };
+            let id = self.ask(|reply| Message::Confirm { thread, kind, answer, reply }).await?;
             match tokio::time::timeout(CONFIRMING, answered).await {
                 Ok(Ok(Answer::Allow | Answer::AllowSession)) => {}
                 Ok(Ok(Answer::Deny { reason })) if !reason.trim().is_empty() => {
@@ -1851,7 +1863,7 @@ impl Engine {
         let path = path.to_string_lossy().into_owned();
         let said = format!("The user sees \"{title}\" now, {} px high.", drawn.height);
         let page = HtmlPage { title, path, height: drawn.height };
-        self.ask(|reply| Message::ShowPage { thread, page, reply }).await?;
+        self.ask(|reply| Message::Show { thread, kind: ItemKind::Page(page), reply }).await?;
         Ok(said + &crate::html::complaints(&drawn))
     }
 
@@ -2011,6 +2023,7 @@ impl Engine {
             name if crate::machines::agents::ALL.contains(&name) => {
                 self.machine_tool(thread, name, &arguments).await
             }
+            crate::own::SECRET => self.secret_tool(thread, &arguments).await,
             name if crate::html::TOOLS.contains(&name) => self.page_tool(thread, name, &arguments).await,
             name if crate::browser::TOOLS.contains(&name) => {
                 // A thread without a project has the browser of none.
@@ -3041,20 +3054,27 @@ impl Worker {
             Message::SwitchServer { account, name, on, reply } => {
                 let _ = reply.send(self.off.switch(&account, &name, on).map(|()| Reply::Done));
             }
-            Message::ShowPage { thread, page, reply } => {
+            Message::Show { thread, kind, reply } => {
                 let works = self.state.turns.get(&thread).is_some_and(|it| it.state.is_active());
                 if works {
-                    let kind = ItemKind::Page(page);
                     self.report(thread, ProviderEvent::Item { id: ItemId::new(), kind });
                 }
-                let none = || Failure::new(FailureKind::Conflict, "a page belongs to a running turn");
+                let none = || Failure::new(FailureKind::Conflict, "this belongs to a running turn");
                 let _ = reply.send(works.then_some(()).ok_or_else(none));
             }
             Message::MayChange { thread, reply } => {
                 let _ = reply.send(self.only_reads(thread));
             }
-            Message::Confirm { thread, tool, question, answer, reply } => {
-                let _ = reply.send(self.confirm(thread, tool, question, answer));
+            Message::Confirm { thread, kind, answer, reply } => {
+                let _ = reply.send(self.confirm(thread, kind, answer));
+            }
+            Message::Wished { request, reply } => {
+                let wish = self.state.requests.get(&request).and_then(|it| match &it.kind {
+                    RequestKind::Secret(wish) => Some(wish.clone()),
+                    _ => None,
+                });
+                let gone = || Failure::new(FailureKind::Conflict, "the agent no longer waits for this");
+                let _ = reply.send(wish.ok_or_else(gone));
             }
             Message::Unconfirmed { thread, id } => {
                 self.confirming.remove(&format!("{OWN_REQUEST}{id}"));
@@ -4324,13 +4344,12 @@ impl Worker {
         Ok(())
     }
 
-    /// Asks the user in the thread whether a tool of Crucible may do something. `answer` hears what they say, and
+    /// Asks the user in the thread on behalf of a tool of Crucible. `answer` hears what they say, and
     /// nothing if the turn ends before.
     fn confirm(
         &mut self,
         thread: ThreadId,
-        tool: String,
-        question: crate::machines::agents::Question,
+        kind: RequestKind,
         answer: oneshot::Sender<Answer>,
     ) -> Result<RequestId, Failure> {
         // Those whose turn ended meanwhile.
@@ -4342,15 +4361,6 @@ impl Worker {
         let id = RequestId::new();
         let native = format!("{OWN_REQUEST}{id}");
         self.confirming.insert(native.clone(), answer);
-        let crate::machines::agents::Question { title, input } = question;
-        let kind = RequestKind::Permission {
-            tool,
-            class: ToolClass::Other,
-            title,
-            input,
-            lasting: false,
-            always: None,
-        };
         self.report(thread, ProviderEvent::RequestOpened { id, native, kind });
         Ok(id)
     }
@@ -5259,6 +5269,7 @@ mod scripts;
 mod secrets;
 mod underway;
 mod wanted;
+mod wishes;
 pub use commit::Part;
 mod guides;
 mod handover;

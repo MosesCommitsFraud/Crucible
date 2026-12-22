@@ -707,6 +707,7 @@ fn whatever_takes_the_keyboard_has_a_name_in_every_scene() {
                 "/token/value/",
                 "/mcp-client-secret/",
                 "/new-key-value/",
+                "/secret-field-",
                 "quota-token/",
             ]
             .iter()

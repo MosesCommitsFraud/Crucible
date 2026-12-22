@@ -1614,6 +1614,14 @@ texts! {
     keys_not_stashed: "Schütze oder entferne die ausstehenden Schlüssel vor dem Zurücklegen.", "Secure or remove pending keys before stashing.";
     keys_not_kept: "Nicht alle Schlüssel konnten geschützt werden. Versuche es erneut.", "Could not secure all keys. Try again.";
     keys_kept_apart: "Nicht im Chat, sondern in einer privaten Datei, die die Befehle dieses Agenten 24 Stunden lang lesen können", "Kept out of chat, in a private file this agent's commands can read for 24 hours";
+    secrets_kept_apart: "Nicht im Chat, sondern in privaten Dateien, die die Befehle dieses Agenten 24 Stunden lang lesen können", "Kept out of chat, in private files this agent's commands can read for 24 hours";
+    secret_access: "24 Std. Agentenzugriff", "Agent access for 24h";
+    save_secret: "Sicher speichern", "Save securely";
+    secret_not_given: "Die Anfrage konnte nicht beantwortet werden. Versuche es erneut.", "Could not answer the request. Try again.";
+    secret_saved: "Sicher gespeichert und privat gehalten", "Saved securely and kept private";
+    secret_declined: "Abgelehnt", "Declined";
+    secret_ended: "Anfrage beendet", "Request ended";
+    optional_field: "{} (optional)", "{} (optional)";
     key_name: "Schlüsselname", "Key name";
     key_twice: "Doppelter Schlüsselname", "Duplicate key name";
     replace_key: "Vorhandenen ersetzen", "Replace existing";

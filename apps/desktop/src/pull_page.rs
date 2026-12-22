@@ -2,6 +2,7 @@
 
 mod actions;
 pub mod approve;
+mod artifacts;
 pub mod asks;
 mod checks;
 mod code;
@@ -51,6 +52,7 @@ pub fn page(app: &App, look: &Look, [wide, high]: [f32; 2], layer: &mut Vec<El>)
         (PullTab::Summary, Some(Ok(detail))) => summary::summary(app, pull, detail, look, layer),
         (PullTab::Timeline, Some(Ok(detail))) => timeline::timeline(app, pull, detail, look, layer),
         (PullTab::Checks, Some(Ok(detail))) => checks::checks(app, pull, detail, look),
+        (PullTab::Artifacts, Some(Ok(_))) => artifacts::artifacts(app, pull, look),
     };
     let compose = known.map(|it| compose::compose(app, pull, it, look, [wide, high], layer));
     page.child(head::head(app, pull, known, look, wide, layer))
@@ -63,13 +65,18 @@ pub fn page(app: &App, look: &Look, [wide, high]: [f32; 2], layer: &mut Vec<El>)
 fn tabs(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, wide: f32) -> El {
     let texts = look.texts;
     let mut all = PullTab::ALL.to_vec();
-    all.retain(|it| *it != PullTab::Guide || app.guides_on());
+    all.retain(|it| match it {
+        PullTab::Guide => app.guides_on(),
+        PullTab::Artifacts => detail.is_some_and(|it| it.can.artifacts),
+        _ => true,
+    });
     let name = |it: &PullTab| match it {
         PullTab::Summary => texts.pull_summary,
         PullTab::Timeline => texts.pull_timeline,
         PullTab::Code => texts.pull_code,
         PullTab::Guide => texts.pull_guide,
         PullTab::Checks => texts.checks,
+        PullTab::Artifacts => texts.pull_artifacts,
     };
     let names: Vec<&str> = all.iter().map(name).collect();
     let at = all.iter().position(|it| *it == app.pulls.tab);

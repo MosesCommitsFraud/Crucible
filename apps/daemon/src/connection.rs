@@ -725,6 +725,12 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
+            Call::PullArtifacts { project, number, head, page } => {
+                let engine = engine.clone();
+                let look = async move { engine.pull_artifacts(project, number, &head, page).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::RemoveWorktree { thread, discard } => {
                 let removed = engine.remove_worktree(thread, discard).await;
                 if matches!(&removed, Ok(Reply::RemovedWorktree { unsaved }) if unsaved.is_empty()) {

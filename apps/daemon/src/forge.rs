@@ -25,6 +25,7 @@ use crate::storage::refused;
 
 mod about;
 mod acts;
+mod artifacts;
 mod list;
 mod runs;
 mod seen;
@@ -32,6 +33,7 @@ mod take;
 
 pub(crate) use about::remark;
 pub use acts::act_on_pull;
+pub use artifacts::artifacts;
 pub use list::pulls;
 pub(crate) use list::{AT_ONCE, labels, quote};
 pub use take::take;
@@ -468,6 +470,11 @@ fn guarded(branch: &Value, rules: Option<&Value>) -> Option<Guard> {
 }
 
 pub(crate) async fn ask(folder: &Path, arguments: &[&str]) -> Result<Value, Failure> {
+    let said = told(folder, arguments).await?;
+    serde_json::from_slice(&said).map_err(|error| Failure::new(FailureKind::Internal, format!("gh: {error}")))
+}
+
+async fn told(folder: &Path, arguments: &[&str]) -> Result<Vec<u8>, Failure> {
     let failed = |said: String| Failure::new(FailureKind::Internal, said);
     let output = match gh(folder, arguments, "").await {
         Ok(output) => output,
@@ -483,7 +490,7 @@ pub(crate) async fn ask(folder: &Path, arguments: &[&str]) -> Result<Value, Fail
     if !output.status.success() {
         return Err(refusal(&String::from_utf8_lossy(&output.stderr)));
     }
-    serde_json::from_slice(&output.stdout).map_err(|error| failed(format!("gh: {error}")))
+    Ok(output.stdout)
 }
 
 /// Sends a review as of the commit `head`, so that it is about what the user saw.

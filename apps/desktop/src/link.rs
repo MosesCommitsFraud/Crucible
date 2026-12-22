@@ -17,11 +17,11 @@ use crucible_proto::{
     Cookies, Discussing, Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found, GuideNow, Issue,
     IssueAct, IssueDetail, IssuePlace, IssueQuery, IssueSource, IssueTemplate, Kept, KnownProject,
     LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program,
-    ProjectFolder, ProjectId, Publish, Published, Pull, PullAct, PullDetail, PullEdit, PullOptions,
-    PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct,
-    RunDetail, Said, SecretReference, SecretStore, SecretStoreChange, Section, Server, Skill, Span, Spent,
-    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, ToolLeave, Touched, TurnId, Underway, Verdict,
-    WorktreeSetup, Writing, WritingNow,
+    ProjectFolder, ProjectId, Publish, Published, Pull, PullAct, PullArtifacts, PullDetail, PullEdit,
+    PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run,
+    RunAct, RunDetail, Said, SecretReference, SecretStore, SecretStoreChange, Section, Server, Skill, Span,
+    Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, ToolLeave, Touched, TurnId, Underway,
+    Verdict, WorktreeSetup, Writing, WritingNow,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -257,6 +257,8 @@ pub enum News {
     MergedOnPage(ProjectId, u64, MergeAct, Result<(), Failure>),
     /// For the address of the check.
     CheckLog(String, Result<String, Failure>),
+    /// Of the pull request, by the commit and the page that were asked for.
+    PullArtifacts(ProjectId, u64, (String, u32), Result<PullArtifacts, Failure>),
     /// A pull request was opened, merged or made ready, or that was refused.
     Pulled(ThreadId, Result<Option<Pull>, Failure>),
     /// A commit or a push ended, and what is left after it.
@@ -440,6 +442,7 @@ enum Wish {
     Guide(ProjectId, String),
     WriteGuide(ProjectId, u64),
     CheckLog(ProjectId, String),
+    PullArtifacts(ProjectId, u64, String, u32),
     PullDiff(ProjectId, u64, Option<String>),
     PullKinds(ProjectId, u64),
     PullAct(ProjectId, u64, PullAct),
@@ -600,6 +603,7 @@ impl Wish {
             | Self::WriteGuide(it, _)
             | Self::Guide(it, _)
             | Self::CheckLog(it, _)
+            | Self::PullArtifacts(it, ..)
             | Self::PullDiff(it, ..)
             | Self::PullKinds(it, _)
             | Self::PullAct(it, ..)
@@ -1398,6 +1402,11 @@ impl Link {
     /// Answered with [`News::CheckLog`].
     pub fn check_log(&self, project: ProjectId, url: String) {
         self.wish(Wish::CheckLog(project, url));
+    }
+
+    /// Answered with [`News::PullArtifacts`].
+    pub fn pull_artifacts(&self, project: ProjectId, number: u64, head: String, page: u32) {
+        self.wish(Wish::PullArtifacts(project, number, head, page));
     }
 
     /// With `write`, a model writes what is empty.
@@ -2270,6 +2279,18 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::CheckLog(url, found));
+                    });
+                }
+                Some(Wish::PullArtifacts(project, number, head, page)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::PullArtifacts { project, number, head: head.clone(), page };
+                        let found = match client.call(call).await {
+                            Ok(Reply::PullArtifacts(found)) => Ok(found),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::PullArtifacts(project, number, (head, page), found));
                     });
                 }
                 Some(Wish::ForgeHosts(_)) => {

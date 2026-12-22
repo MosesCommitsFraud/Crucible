@@ -12,6 +12,7 @@ mod alike;
 mod aloud;
 mod app;
 mod approval;
+mod artifacts;
 mod aside;
 mod asks;
 mod attach;

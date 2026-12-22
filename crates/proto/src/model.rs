@@ -3453,9 +3453,44 @@ pub struct PullCan {
     /// An approval of theirs is seen, but it does not count.
     #[serde(default)]
     pub only_advises: bool,
+    /// See what was put beside it, such as reports of its checks.
+    #[serde(default)]
+    pub artifacts: bool,
     /// Whether those of the repository may push to its branch, where the user may say so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maintainers: Option<bool>,
+}
+
+/// Something that was put beside a pull request, such as a report about its newest commit.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullArtifact {
+    pub number: u64,
+    pub name: String,
+    /// Who changed it last.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+    /// The commit that it is about.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub commit: String,
+    /// `None` if it is too long, or of a kind that is only read on the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<ArtifactBody>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ArtifactBody {
+    Markdown(String),
+    Html(String),
+}
+
+/// One page of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullArtifacts {
+    #[serde(default)]
+    pub all: Vec<PullArtifact>,
+    /// There is another page after it.
+    #[serde(default)]
+    pub more: bool,
 }
 
 /// What is done with a pull request from its page, apart from merging it.

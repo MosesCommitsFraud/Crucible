@@ -527,3 +527,40 @@ fn lines_that_differ_only_in_spaces_are_hidden_as_the_user_likes_it() {
     let app = &window.rt.state;
     assert_eq!((app.pulls.files.totals(), app.pulls.commit_files.totals()), (Some((2, 2)), Some((2, 2))));
 }
+
+#[test]
+fn what_was_put_beside_a_pull_request_is_read_a_page_at_a_time() {
+    let texts = texts();
+    let mut window = shown("harbor-pull-artifacts");
+    assert!(window.shows("Bundle size") && window.shows("@harbor-ci") && window.shows(COMMIT));
+    assert!(!window.shows("<h1>Coverage</h1>"), "one is open at a time");
+    window.click("/artifact-2/head");
+    window.settle();
+    assert_eq!(window.rt.state.pulls.artifacts.open, Some(2));
+    assert_eq!((count(&window, "/said/html/source"), count(&window, "/artifact-1/open")), (1, 0));
+    window.click("/artifact-2/head");
+    window.settle();
+    assert_eq!(window.rt.state.pulls.artifacts.open, None);
+
+    window.click("/pages/next");
+    window.settle();
+    let head = window.rt.state.viewed_pull().unwrap().head.clone();
+    let pull = viewed(&window);
+    let last = PullArtifacts { all: Vec::new(), more: false };
+    let known = |window: &mut Window, page, found: Result<PullArtifacts, Failure>| {
+        window.rt.update(|app, _| app.pull_artifacts_known(pull, &(head.clone(), page), found));
+        window.settle();
+    };
+    known(&mut window, 1, Ok(last.clone()));
+    assert!(window.rt.state.pulls.artifacts.known.is_none(), "it left that page");
+    known(&mut window, 2, Err(no_login()));
+    assert!(window.shows(texts.retry));
+    known(&mut window, 2, Ok(last.clone()));
+    assert_eq!(count(&window, "/artifacts/empty"), 0, "only the first page can say so");
+    window.click("/pages/before");
+    known(&mut window, 1, Ok(last));
+    assert_eq!(count(&window, "/artifacts/empty"), 1);
+
+    // Elsewhere there are none, and no tab for them.
+    assert!(!shown("harbor-pull").shows(texts.pull_artifacts));
+}

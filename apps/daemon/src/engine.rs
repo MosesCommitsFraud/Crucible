@@ -1423,6 +1423,11 @@ impl Engine {
         Ok(Reply::CheckLog { log: crate::forge::log(&root, &url).await? })
     }
 
+    pub async fn pull_artifacts(&self, project: ProjectId, number: u64, head: &str, page: u32) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::PullArtifacts(crate::forge::artifacts(&root, number, head, page).await?))
+    }
+
     /// Pushes first, because the forge can only show what it has.
     /// With `write`, an empty title or description is written from what the branch changes.
     pub async fn open_pull(

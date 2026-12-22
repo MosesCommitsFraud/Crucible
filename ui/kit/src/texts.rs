@@ -667,6 +667,10 @@ texts! {
     close_panel: "Panel schließen", "Close panel";
     pull_summary: "Zusammenfassung", "Summary";
     pull_timeline: "Verlauf", "Timeline";
+    pull_artifacts: "Artefakte", "Artifacts";
+    artifacts_none: "Keine Artefakte für diesen Stand", "No artifacts for this revision";
+    artifacts_failed: "Artefakte konnten nicht geladen werden", "Could not load artifacts";
+    page_before: "Zurück", "Previous";
     pull_code: "Code", "Code";
     pull_guide: "Leitfaden", "Guide";
     guide_tour: "Review-Tour", "Review tour";

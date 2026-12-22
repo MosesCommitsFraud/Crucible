@@ -68,13 +68,15 @@ impl Forge {
     /// `None` for GitHub, for a server nobody knows and for a folder without one.
     pub async fn of(folder: &Path) -> Option<Self> {
         let address = crucible_git::origin(folder).await.ok()??;
+        // Their programs are told the server and the project, and a worktree they work in could not be deleted.
+        let nowhere = std::env::temp_dir();
         let remote = Remote::read(&address)?;
         match known::kind(&remote).await? {
             known::Kind::Bitbucket => Bitbucket::new(&remote).map(Self::Bitbucket),
             known::Kind::Azure => Azure::new(folder, &remote).map(Self::Azure),
-            known::Kind::GitLab => Some(Self::GitLab(GitLab::new(folder, &remote))),
+            known::Kind::GitLab => Some(Self::GitLab(GitLab::new(&nowhere, &remote))),
             known::Kind::Forgejo => {
-                Some(Self::Forgejo(Forgejo::new(folder, &remote, forgejo::sign_in(&remote).await)))
+                Some(Self::Forgejo(Forgejo::new(&nowhere, &remote, forgejo::sign_in(&remote).await)))
             }
         }
     }

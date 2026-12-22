@@ -119,6 +119,8 @@ fn a_worktree_goes_with_its_last_thread_if_the_user_wants() {
         window.settle();
         window.click("/buttons/act");
         window.until(|app| !app.state.threads.contains_key(&lost));
+        // The thread goes either way, but the user is told if its worktree stays.
+        assert_eq!(window.rt.state.problem, None);
         assert!(!goes.exists());
 
         // What is not saved in it is asked about once more, and the thread goes either way.

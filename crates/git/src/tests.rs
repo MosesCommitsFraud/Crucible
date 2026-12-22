@@ -132,6 +132,31 @@ async fn a_worktree_goes_as_a_whole_although_something_looks_at_it() {
     assert!(removed.unwrap().is_empty() && !tree.exists());
 }
 
+/// The same for what Git keeps about the worktree.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_worktree_goes_as_a_whole_although_something_reads_its_index() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (root, tree) = (dir.path().join("project"), dir.path().join("tree"));
+    std::fs::create_dir(&root).unwrap();
+    repository_in(&root).await;
+    add_worktree(&root, &tree, "work", None).await.unwrap();
+    let known = git_dir(&tree).await.unwrap();
+    assert_eq!(known.parent().unwrap().file_name().unwrap(), "worktrees");
+    let index = std::fs::File::options().read(true).share_mode(1).open(known.join("index")).unwrap();
+    let ends = async {
+        while tree.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        drop(index);
+    };
+    let (removed, ()) = tokio::join!(remove_worktree(&root, &tree, false), ends);
+    assert!(removed.unwrap().is_empty() && !tree.exists() && !known.exists());
+}
+
 #[tokio::test]
 async fn changes_include_commits_and_new_files_and_leave_the_index_alone() {
     let dir = tempfile::tempdir().unwrap();

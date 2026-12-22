@@ -96,6 +96,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Fensterleiste, Kopf, Vor und Zurück, Seitenleiste in der Breite ziehen und ausblenden
 - [x] Terminals unter dem Chat, bis zu vier in einer Gruppe
 - [x] Projektordner, Threads mit zwei Zeilen, Zustände, Karte am Zeiger, Menüs, Anheften, Zurückstellen, Erledigen, Seite der erledigten Threads
+- [x] Threads in ein anderes Projekt verschieben, Projekte aus ihrem Menü anheften, das Letzte mit Strg+Z zurücknehmen
 - [x] Karte mit den Infos zum Thread, mit den Schritten von Git
 - [x] Rechte Seite mit Reitern
 - [x] Teile einer Thread-Zeile anordnen, in den Einstellungen unter „Darstellung“

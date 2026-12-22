@@ -148,7 +148,16 @@ pub fn findings(about: &About) -> String {
         about.pull.number,
         place(about.pull)
     )];
-    let Some(detail) = about.detail else { return parts.remove(0) };
+    let Some(detail) = about.detail else {
+        // Only how many there are is known.
+        if about.pull.checks.failed > 0 {
+            parts.push(format!(
+                "{} of its checks failed. Look up which ones, and read their logs before changing anything.",
+                about.pull.checks.failed
+            ));
+        }
+        return parts.join("\n\n");
+    };
     let checks: Vec<_> = detail.checks.iter().filter(|it| Stand::of(it).failed()).collect();
     let remarks: Vec<_> = detail.remarks.iter().filter(|it| is_finding(it)).collect();
     let talks: Vec<_> = detail.discussions.iter().filter(|it| !it.settled).collect();

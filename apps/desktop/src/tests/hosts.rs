@@ -275,5 +275,8 @@ fn rules_can_be_seen_for_one_computer_alone() {
     // A project has no such rules, and one that is gone leaves those of all.
     window.rt.update(|app, _| app.show_scope(app.state.projects.keys().next().copied()));
     window.settle();
-    assert!(window.rt.state.scope_home().is_none() && !has(&window, "/scope-environments"));
+    assert!(window.rt.state.scope_home().is_none());
+    window.press_on("environments", |it| it.path.ends_with("/scope-environments"));
+    window.settle();
+    assert!(!has(&window, "/scope-on-anna@server"));
 }

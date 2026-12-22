@@ -22,6 +22,7 @@ pub use place::{Place, body, place, sheet, width};
 pub use surface::Surface;
 
 use crate::app::App;
+use crate::pull_page::asks::About;
 use crate::terminals::{Group, Spot};
 
 /// What the row of the tabs keeps only while it is shown.
@@ -189,6 +190,22 @@ impl App {
         } else if let Some(it) = self.shown_pull() {
             drop(tx.open_url(&it.url));
         }
+    }
+
+    /// Writes to the open thread what is to be done with its pull request, or with that of a repository in its folder.
+    pub fn ask_about_own_pull(
+        &mut self,
+        within: Option<&str>,
+        write: impl Fn(&About) -> String,
+        tx: &mut Tx,
+    ) {
+        let Some(pull) = self.side(within).pull else { return };
+        let own = self.thread().and_then(|it| it.project).map(|it| (it, pull.number));
+        // The pages are about the project's own repository.
+        let known = within.is_none() && own.is_some() && self.pulls.viewing == own;
+        let detail = self.pulls.known().filter(|_| known);
+        let written = write(&About { pull, detail });
+        self.tell_chat(&written, tx);
     }
 
     /// Whether the pull request, or the issue, in sight stands beside a chat, which gets what an agent is to do.

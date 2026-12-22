@@ -2563,6 +2563,11 @@ texts! {
     hue_names: "Grau,Rot,Orange,Bernstein,Gelb,Limette,Grün,Smaragd,Petrol,Cyan,Himmelblau,Blau,Indigo,Violett,Lila,Fuchsia,Pink,Rosé", "Gray,Red,Orange,Amber,Yellow,Lime,Green,Emerald,Teal,Cyan,Sky,Blue,Indigo,Violet,Purple,Fuchsia,Pink,Rose";
     emoji_names: "Computer,Werkzeug,Rakete,Roboter,Funkeln,Blitz,Web,Handy,Bildschirm,Tastatur,Zahnrad,Aktenschrank,Wolke,Paket,Bücher,Reagenzglas,Schloss,Spiel,Musik,Film,Bild,Einkauf,Feuer,Idee,Puzzle,Diagramm,Gehirn,Einhorn,Krake,Keimling", "Computer,Tools,Rocket,Robot,Sparkles,Lightning,Web,Mobile,Desktop,Keyboard,Gear,Database,Cloud,Package,Books,Test tube,Lock,Game,Music,Movie,Picture,Shopping,Fire,Idea,Puzzle,Chart,Brain,Unicorn,Octopus,Seedling";
     chosen_by_itself: "Automatisch", "Automatic";
+    stop_watching: "#{} nicht mehr beobachten", "Stop watching #{}";
+    is_watched: "Wird beobachtet: Der Agent meldet sich, wenn Prüfungen fertig sind, jemand kommentiert oder der Branch kollidiert. Klicke, um das zu beenden.", "Watching: the agent wakes when checks finish, someone comments, or the branch conflicts. Click to stop.";
+    resolve: "Lösen", "Resolve";
+    resolve_here: "Die Konflikte in diesem Thread lösen", "Resolve the conflicts in this thread";
+    fix_checks_here: "Die fehlgeschlagenen Prüfungen in diesem Thread beheben", "Fix the failing checks in this thread";
     applies_for: "Einstellungen gelten für", "Applying settings for";
     scope: "Projekt der Einstellungen", "Project scope";
     scope_environments: "Umgebungsbereich", "Environment scope";

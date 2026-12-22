@@ -22,6 +22,11 @@ const DAY: Time = 24 * HOUR;
 /// What the thread that syncs edits has changed.
 pub(super) const PATCH: &str = include_str!("harbor.patch");
 
+fn at_page(app: &mut App, page: Page) {
+    seed(app);
+    app.page = Some(page);
+}
+
 pub const SCENES: &[Scene] = &[
     ("harbor", |app| show(app, "Sync offline edits on reconnect")),
     ("harbor-work", |app| {
@@ -186,6 +191,22 @@ pub const SCENES: &[Scene] = &[
         seed(app);
         app.page = Some(Page::Appearance);
     }),
+    ("harbor-general", |app| at_page(app, Page::General)),
+    ("harbor-chat", |app| at_page(app, Page::Chat)),
+    ("harbor-diffs", |app| at_page(app, Page::Diffs)),
+    ("harbor-keys", |app| at_page(app, Page::Shortcuts)),
+    ("harbor-threads", |app| at_page(app, Page::Threads)),
+    ("harbor-browser", |app| at_page(app, Page::Browser)),
+    ("harbor-machines", |app| at_page(app, Page::Machines)),
+    ("harbor-projects", |app| {
+        at_page(app, Page::Projects);
+        let project = app.state.projects.values().find(|it| it.name == "harbor-api").map(|it| it.id);
+        app.show_scope(project);
+    }),
+    ("harbor-source-control", |app| at_page(app, Page::SourceControl)),
+    ("harbor-worktrees", |app| at_page(app, Page::Storage)),
+    ("harbor-archived", |app| at_page(app, Page::Archive)),
+    ("harbor-about", |app| at_page(app, Page::About)),
     ("harbor-settings-rows", |app| {
         seed(app);
         app.page = Some(Page::Appearance);

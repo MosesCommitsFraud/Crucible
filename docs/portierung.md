@@ -49,6 +49,9 @@ Name, Logo und Icon bleiben die von Crucible. Die Marken von T3 Code werden nich
 | Labs von T3 Code: Workflows, Broadcast, Simlock, Gruppen von Threads, eigene Fenster und andere | dort selbst noch Versuche |
 | Cursor Origin, GitCafe, TanStack Source, Anmeldung über eine GitHub-App | Dienste ohne offene Schnittstelle oder mit eigenen Schlüsseln, die Crucible nicht hat |
 | Eigene Bilder für Entwicklungs- und Nightly-Ausgaben | solche Ausgaben gibt es von Crucible nicht |
+| Oberflächen, die MCP-Server in den Chat zeichnen („Show app“) | sie brauchen eine Webansicht mitten im Gespräch, und bisher liefert sie kaum ein Server |
+| Mitglieder eines Workflows als eigene Zeilen bei den Subagenten, der Dialog „Subagent work“ | gehören zu den Workflows aus den Labs. Was ein Subagent tat, steht in seinem Thread. |
+| Hinweis „Reclaim database space“, Schalter „Local environment off“ | erst nötig, wenn die Datenbank im Alltag zu groß wird. Und ohne den eigenen Daemon hat das Fenster nichts anzuzeigen |
 | Schalter für ein WSL-Backend | Crucible richtet auf einem Rechner nichts von selbst ein und startet unter Windows keinen zweiten Daemon in WSL. Ein Linux in WSL, das per SSH erreichbar ist, lässt sich wie jeder andere Rechner hinzufügen. |
 
 **Was Crucible schon mehr kann**, etwa Projektleiste, Teams, Actions, Releases, Posteingang und die Steuerung lokaler Modelle, bleibt im Daemon erhalten. In der neuen Oberfläche bekommt es erst nach der Portierung wieder einen Platz.

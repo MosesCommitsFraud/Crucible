@@ -408,7 +408,7 @@ fn the_filters_of_the_settled_threads_leave_what_they_name() {
 #[test]
 fn open_shelves_and_seen_pull_requests_are_there_after_a_restart() {
     let folder = tempfile::tempdir().unwrap();
-    let mut window = Window::new(|app| {
+    let mut window = Window::sized((1280.0, 1400.0), |app| {
         *app = scene("harbor");
         app.remember(folder.path()).unwrap();
     });

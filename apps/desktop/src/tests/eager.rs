@@ -19,8 +19,12 @@ fn beside(window: &Window) -> Option<u64> {
 
 fn window(eager: bool) -> (Window, ThreadId, ThreadId) {
     let mut window = Window::sized((1440.0, 900.0), move |app| {
-        *app = scene("harbor-thread");
+        *app = scene("harbor-files-tab");
         app.settings.opens_changes = eager;
+        app.close_beside();
+        app.panel = crate::tabs::Panel::default();
+        // Nobody did anything yet.
+        app.eager = crate::tabs::Eager::default();
     });
     window.settle();
     let app = &window.rt.state;

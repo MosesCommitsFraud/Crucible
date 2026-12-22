@@ -105,7 +105,8 @@ fn filters(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         })
     };
     let bar = row().key("filters").w_full().gap(8.0).center_y().flex_wrap().child(search);
-    let bar = bar.child(projects(app, look, layer)).child(periods(app, look, layer)).child(pulls(app, look, layer));
+    let bar =
+        bar.child(projects(app, look, layer)).child(periods(app, look, layer)).child(pulls(app, look, layer));
     bar.children((!app.others.all.is_empty()).then(|| machines(app, look, layer)))
 }
 
@@ -138,7 +139,7 @@ fn filter(
 fn projects(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (texts, chosen) = (look.texts, app.settled.project);
     let of = |project: &Project| {
-        let (id, name) = (project.id, project.name.clone());
+        let (id, name) = (project.id, app.told_apart(project));
         let item = MenuItem::new(name.clone()).key(id.to_string());
         let item = item.lead(emblem(app, project, look, size::ICON).ml(MENU_LEAD));
         let change: Change = Box::new(move |page| page.project = Some(id));

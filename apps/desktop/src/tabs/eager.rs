@@ -27,6 +27,9 @@ pub struct Eager {
 impl App {
     /// What the user does with the panel counts more than what opens by itself.
     pub(super) fn act_beside(&mut self) {
+        if let Some(thread) = self.open {
+            self.watch_for(thread);
+        }
         self.eager.acted = true;
     }
 

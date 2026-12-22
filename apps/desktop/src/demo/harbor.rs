@@ -878,7 +878,7 @@ fn files(app: &mut App, open: Option<&str>) {
         .flat_map(|it| [it, "\n"])
         .collect();
     let content = Content::Text { text, version: "1".into() };
-    app.hear(News::File(app.open.expect("just shown"), path.into(), Ok(content)));
+    app.hear(News::File(app.open.expect("just shown"), path.into(), 0, Ok(content)));
 }
 
 fn show(app: &mut App, title: &str) {

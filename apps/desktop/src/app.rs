@@ -35,7 +35,7 @@ use crate::daemon::Daemon;
 use crate::deleting::{Deleting, Doom};
 use crate::emblem::Emblems;
 use crate::field::chips;
-use crate::files::{Editor, Listing};
+use crate::files::{Editor, Listing, Reads};
 use crate::header::Head;
 use crate::link::{Link, News};
 use crate::machine::Machine;
@@ -241,6 +241,7 @@ pub struct App {
     /// The tab that was last brought into view, and how wide it was.
     pub tab_seen: Option<(Tab, f32)>,
     pub files: Browser,
+    pub reads: Reads,
     pub listing: Listing,
     /// What was typed into files of threads that are not open.
     pub edits: HashMap<ThreadId, BTreeMap<String, Edit>>,
@@ -514,6 +515,7 @@ impl App {
             inspected: Inspected::default(),
             tab_seen: None,
             files: Browser::default(),
+            reads: Reads::default(),
             listing: Listing::default(),
             edits: HashMap::new(),
             editors: Vec::new(),
@@ -1004,7 +1006,7 @@ impl App {
             News::Made(project, result) => self.made(project, result),
             News::Mentionable(place, paths) => self.mentionable(place, paths),
             News::Files(thread, result) => self.files_listed(thread, result),
-            News::File(thread, path, content) => self.file_read(thread, &path, content),
+            News::File(thread, path, asked, content) => self.file_read(thread, &path, asked, content),
             News::SavedFile(thread, path, result) => self.file_saved(thread, &path, result),
             News::RestoredDatabase(result) => self.restored_database(result),
             // Being here is enough: the window is drawn again.

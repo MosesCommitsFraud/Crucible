@@ -1,5 +1,6 @@
 //! The files of the open thread, as far as the daemon and other programs are needed for them.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -91,6 +92,34 @@ impl EditorKind {
     }
 }
 
+/// Files are read again and again, and an older answer may come after a newer one. It would tell the user that
+/// someone else changed the file.
+#[derive(Default)]
+pub struct Reads {
+    asked: u64,
+    /// The first question whose answer still counts, for each file.
+    counts: HashMap<String, u64>,
+}
+
+impl Reads {
+    fn ask(&mut self) -> u64 {
+        self.asked += 1;
+        self.asked
+    }
+
+    fn is_old(&mut self, path: &str, asked: u64) -> bool {
+        let counts = self.counts.entry(path.to_owned()).or_default();
+        let old = asked < *counts;
+        *counts = asked.max(*counts);
+        old
+    }
+
+    /// What was asked until now may tell of the time before that.
+    fn written(&mut self, path: &str) {
+        self.counts.insert(path.to_owned(), self.asked + 1);
+    }
+}
+
 impl App {
     /// Reads the tree and the open file again, if they are shown.
     pub fn look_at_files(&mut self) {
@@ -106,7 +135,7 @@ impl App {
         }
         link.files(thread);
         if let Some(path) = self.files.opened() {
-            link.file(thread, path.to_owned());
+            link.file(thread, path.to_owned(), self.reads.ask());
         }
     }
 
@@ -188,8 +217,8 @@ impl App {
         }
     }
 
-    pub fn file_read(&mut self, thread: ThreadId, path: &str, content: Result<Content, Failure>) {
-        if self.open == Some(thread) {
+    pub fn file_read(&mut self, thread: ThreadId, path: &str, asked: u64, content: Result<Content, Failure>) {
+        if self.open == Some(thread) && !self.reads.is_old(path, asked) {
             self.files.read(path, content);
         }
     }
@@ -200,7 +229,7 @@ impl App {
         self.show_tab(Tab::Files, tx);
         // The list may be on its way already, but this one is not.
         if let (Some(thread), Some(link)) = (self.open, &self.link) {
-            link.file(thread, path.to_owned());
+            link.file(thread, path.to_owned(), self.reads.ask());
         }
     }
 
@@ -252,9 +281,9 @@ impl App {
             return;
         }
         self.files.saved(path, result.as_ref().ok());
-        // What was read in between may be older than what was written.
+        self.reads.written(path);
         if let Some(link) = &self.link {
-            link.file(thread, path.to_owned());
+            link.file(thread, path.to_owned(), self.reads.ask());
         }
         if let Err(problem) = result.map_err(|it| (it.reason != Some(Reason::Moved)).then_some(it)) {
             // The other case is shown above the file.

@@ -19,7 +19,7 @@ use super::page::{Reach, Told};
 use super::{Place, failed};
 
 /// The page that makes the video. It is no tab of the user's.
-pub const ENCODER: &str = "about:blank#crucible-encoder";
+const ENCODER: &str = "about:blank#crucible-encoder";
 const RECORDER: &str = include_str!("record.js");
 /// Tells what is pressed in a page, from a world of its own that the page does not see.
 const INPUT: &str = include_str!("input.js");

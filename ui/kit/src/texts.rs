@@ -212,6 +212,9 @@ texts! {
     navigate: "Navigieren", "Navigate";
     select: "Auswählen", "Select";
     searching_messages: "Nachrichten werden durchsucht…", "Searching messages…";
+    recent_searches: "Letzte Suchen", "Recent searches";
+    forget_searches: "Suchverlauf löschen", "Clear search history";
+    clear_thread_search: "Suche nach Threads leeren", "Clear thread search";
     recent_threads: "Letzte Threads", "Recent Threads";
     suggestions: "Vorschläge", "Suggestions";
     in_messages: "In Nachrichten", "In messages";

@@ -87,6 +87,15 @@ pub struct BrowserDownload {
     pub name: String,
 }
 
+/// What a page is recognised by.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrowserIcon {
+    /// Its address. The other pages of the same site have the same icon.
+    pub page: String,
+    /// A PNG.
+    pub picture: Blob,
+}
+
 /// Where an agent pointed, in points of the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct BrowserPointer {

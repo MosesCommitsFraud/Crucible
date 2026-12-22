@@ -103,8 +103,9 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Threads ohne Projekt in ein Projekt umwandeln: Ihr Ordner wird zu dem des Projekts.
 - [x] Ordner auf die Seitenleiste ziehen macht sie zu Projekten. Dateien, die auf einer Zeile abgelegt werden, kommen in die nächste Nachricht dieses Threads
 - [x] Karte mit den Infos zum Thread, mit den Schritten von Git
+- [x] Die letzten zehn Suchen neben dem Suchfeld der Seitenleiste, und ein Kreuz zum Leeren
 - [x] Hinweis unten in der Seitenleiste, wenn ein Rechner zu wenig Arbeitsspeicher oder Platz hat oder überlastet ist. Unter Windows meldet er wie im Vorbild nur den Platz. Weggelassen: die größten Agenten darin und an ihren Threads, denn der Daemon misst nicht je Agent. Unter macOS färbt sich nur der Balken für den Arbeitsspeicher.
-- [x] Rechte Seite mit Reitern, auch für jede Datei und jede Seite des Browsers, und Geschlossenes mit Strg+Umschalt+T wieder öffnen. Anders als im Vorbild gehören die Seiten des Browsers zum Projekt und nicht zum Thread: Es gibt einen Browser je Projekt, jeder Thread, der ihn zeigt, hat alle seine Seiten als Reiter, und wer eine schließt, schließt sie für alle (offen: das Bild der Webseite im Reiter)
+- [x] Rechte Seite mit Reitern, auch für jede Datei und jede Seite des Browsers, und Geschlossenes mit Strg+Umschalt+T wieder öffnen. Anders als im Vorbild gehören die Seiten des Browsers zum Projekt und nicht zum Thread: Es gibt einen Browser je Projekt, jeder Thread, der ihn zeigt, hat alle seine Seiten als Reiter, und wer eine schließt, schließt sie für alle. Der Reiter zeigt das Bild der Webseite. „Reiter stumm schalten“ fehlt, weil die Seiten hier nie Ton haben
 - [x] Der Pull Request eines Threads öffnet sich neben dem Chat von selbst, wenn „Pull Requests und Änderungen proaktiv öffnen“ an ist. Was von Pull Requests bekannt ist und welche Fächer offen sind, bleibt über einen Neustart, und die Seite der erledigten Threads filtert danach
 - [x] Teile einer Thread-Zeile anordnen, in den Einstellungen unter „Darstellung“
 - [x] Blöcke der Karte mit den Thread-Details ziehen, und in den Einstellungen wählen, was sie zeigt

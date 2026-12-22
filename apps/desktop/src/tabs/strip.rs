@@ -4,8 +4,8 @@ use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, split_path};
 use crucible_proto::{Issue, TerminalPlace};
 use crucible_theme::{file_icon, font, icons, size};
 use rune::{
-    Color, Cursor, DragPayload, El, Icon, Mods, PayloadHover, PointerEvent, ScrollPos, Tx, el, icon, row,
-    spacer, text,
+    Color, Cursor, DragPayload, El, Icon, Mods, PayloadHover, Pixels, PointerEvent, ScrollPos, SurfaceFit,
+    Tx, el, icon, row, spacer, text,
 };
 use rune_kit::{Menu, MenuItem, context_menu};
 
@@ -137,6 +137,8 @@ struct Face {
     ink: Option<Color>,
     name: String,
     help: Option<&'static str>,
+    /// In place of the sign.
+    picture: Option<Pixels>,
     /// Something in it is not saved.
     pending: bool,
 }
@@ -149,6 +151,7 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
         ink: None,
         name: surface.name(texts).to_owned(),
         help: None,
+        picture: None,
         pending: false,
     };
     match tab {
@@ -168,7 +171,8 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
         Tab::Browser => of("browser-tab", Surface::Browser),
         Tab::Page(id) => {
             let face = of(&format!("page-{}", id.text()), Surface::Browser);
-            Face { name: app.browser.name_of(id.text()).unwrap_or(&face.name).to_owned(), ..face }
+            let name = app.browser.name_of(id.text()).unwrap_or(&face.name).to_owned();
+            Face { name, picture: app.icon_of_page(id.text()).cloned(), ..face }
         }
         Tab::New | Tab::Context => Face {
             sign: &icons::LIST_DETAILS,
@@ -222,9 +226,15 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
 
 fn tab(app: &App, look: &Look, tab: Tab) -> El {
     let t = &look.theme.t;
-    let Face { key, sign, ink: own, name, help, pending } = face(app, look, tab);
+    let Face { key, sign, ink: own, name, help, picture, pending } = face(app, look, tab);
     let (shown, picked) = (app.panel.shown == tab, app.picked().contains(&tab));
     let ink = if shown || picked { t.foreground } else { t.muted_foreground };
+    let drawn = match picture {
+        Some(it) => {
+            el().size(SIGN, SIGN).clip_rounded(SIGN * size::EMBLEM_ROUND).pixels_fit(&it, SurfaceFit::Fit)
+        }
+        None => icon(sign, SIGN).color(own.unwrap_or(ink)),
+    };
     let help = help.map_or_else(|| name.clone(), |it| format!("{name}\n{it}"));
     let chip = row()
         .key(key.clone())
@@ -248,7 +258,7 @@ fn tab(app: &App, look: &Look, tab: Tab) -> El {
         })
         .on_middle_press(move |app: &mut App| app.close_tabs(vec![tab]))
         .on_secondary_press(move |app: &mut App, at, _| app.strip.menu = Some((tab, at)))
-        .child(ends(look, sign, &name, own.unwrap_or(ink), pending, move |app: &mut App| {
+        .child(ends(look, drawn, &name, own.unwrap_or(ink), pending, move |app: &mut App| {
             app.close_tabs(vec![tab])
         }))
         .child(text(name).font(font::SMALL).color(ink).group_color(t.foreground).truncate().shrink());
@@ -271,7 +281,7 @@ fn tab(app: &App, look: &Look, tab: Tab) -> El {
 /// What the tab holds as a picture, which closes it while the pointer is on the tab.
 fn ends(
     look: &Look,
-    sign: &'static Icon,
+    sign: El,
     name: &str,
     ink: Color,
     pending: bool,
@@ -280,12 +290,8 @@ fn ends(
     let t = &look.theme.t;
     let dot = pending
         .then(|| el().key("unsaved").absolute(8.5, 8.5).size(6.0, 6.0).radius(3.0).fill(ink).a11y_hidden());
-    let face = row()
-        .key("sign")
-        .absolute(2.0, 2.0)
-        .group_opacity(1.0, 0.0)
-        .child(icon(sign, SIGN).color(ink).a11y_hidden())
-        .children(dot);
+    let face =
+        row().key("sign").absolute(2.0, 2.0).group_opacity(1.0, 0.0).child(sign.a11y_hidden()).children(dot);
     let said = look.texts.close_thing.replace("{}", name);
     let cross = row()
         .key("cross")

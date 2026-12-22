@@ -22,6 +22,7 @@ mod agents;
 mod asks;
 mod drawn;
 mod hands;
+mod icon;
 mod page;
 mod record;
 mod stays;
@@ -466,12 +467,15 @@ pub struct Watched {
     pub answers: bool,
 }
 
+/// How the addresses of pages start that are no tabs of the user's.
+const CLOSET: &str = "about:blank#crucible-";
+
 async fn tabs(browser: &Browser) -> Result<Vec<BrowserTab>, Failure> {
     let found = browser.call(None, "Target.getTargets", json!({})).await.map_err(failed)?;
     let all = found["targetInfos"].as_array().cloned().unwrap_or_default();
     Ok(all
         .iter()
-        .filter(|it| it["type"] == "page" && it["url"] != record::ENCODER)
+        .filter(|it| it["type"] == "page" && !it["url"].as_str().is_some_and(|it| it.starts_with(CLOSET)))
         .map(|it| BrowserTab { id: text(&it["targetId"]), url: text(&it["url"]), title: text(&it["title"]) })
         .collect())
 }
@@ -520,6 +524,64 @@ mod tests {
     };
 
     use super::*;
+
+    /// Answers with a page that allows no pictures but its own, and with its icon.
+    fn site() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            // Chromium opens a second connection ahead of time, on which it may never ask anything.
+            for stream in listener.incoming().flatten() {
+                std::thread::spawn(move || answer(stream));
+            }
+        });
+        format!("http://{address}/")
+    }
+
+    fn answer(mut stream: std::net::TcpStream) {
+        use std::io::{BufRead, BufReader, Write};
+        const ICON: &str = "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'>\
+                            <rect width='8' height='8' fill='#0000ff'/></svg>";
+        let mut asked = String::new();
+        let _ = BufReader::new(&stream).read_line(&mut asked);
+        let (kind, body) = match asked.contains("/icon.svg") {
+            true => ("image/svg+xml", ICON),
+            false => ("text/html", "<title>Site</title><link rel='shortcut icon' href='icon.svg'>"),
+        };
+        let (rule, long) = ("Content-Security-Policy: default-src 'none'; img-src 'self'", body.len());
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {long}\r\n{rule}");
+        let _ = write!(stream, "{head}\r\nConnection: close\r\n\r\n{body}");
+    }
+
+    #[tokio::test]
+    #[ignore = "starts a Chromium"]
+    async fn the_icon_of_a_page_is_loaded_and_drawn() {
+        let folder = tempfile::tempdir().unwrap();
+        let browsers = Browsers::new(folder.path().join("browser"), folder.path().join("shots"));
+        let browser = browsers.of(Place::Project(None)).await.unwrap();
+        let red = "data:text/html,<link rel=icon href=\"data:image/svg+xml,%253Csvg xmlns='http://www.w3.org/2000/svg' \
+                   width='4' height='4'%253E%253Crect width='4' height='4' fill='red'/%253E%253C/svg%253E\">";
+        for (url, wanted) in [(site(), [0, 0, 255, 255]), (red.to_owned(), [255, 0, 0, 255])] {
+            let made = browser.call(None, "Target.createTarget", json!({ "url": url })).await.unwrap();
+            let tab = text(&made["targetId"]);
+            let attached = json!({ "targetId": tab, "flatten": true });
+            let attached = browser.call(None, "Target.attachToTarget", attached).await.unwrap();
+            let reach = Reach { browser: browser.clone(), session: text(&attached["sessionId"]) };
+            reach.call("Page.enable", json!({})).await.unwrap();
+            let mut left = 20;
+            let icon = loop {
+                match icon::of(&reach, &tab).await {
+                    Some(icon) => break icon,
+                    None if left == 0 => panic!("no icon of {url}"),
+                    None => left -= 1,
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            };
+            let picture = image::load_from_memory(&icon.picture.0).unwrap().to_rgba8();
+            assert_eq!(picture.dimensions(), (32, 32));
+            assert_eq!(picture.get_pixel(16, 16).0, wanted);
+        }
+    }
 
     /// Needs a Chromium: `cargo test -p crucibled browser -- --ignored`.
     #[tokio::test]

@@ -27,6 +27,7 @@ mod asks;
 mod bar;
 mod devices;
 mod find;
+pub mod icons;
 mod pages;
 mod pane;
 mod pointer;
@@ -109,6 +110,8 @@ pub struct Live {
     found: Option<u32>,
     /// How an agent wants the page to look.
     wish: Option<BrowserWish>,
+    /// Of a site, until the window takes it.
+    icon: Option<(String, Pixels)>,
 }
 
 /// The room for a page before one was laid out.
@@ -116,6 +119,7 @@ const BEFORE: (f32, f32, f32) = (800.0, 600.0, 1.0);
 
 pub struct Browsing {
     cache: Option<Arc<ImageCache>>,
+    pub icons: icons::Icons,
     /// The computer and the project whose browser is shown.
     pub place: Option<(Home, Whose)>,
     pub tabs: Vec<BrowserTab>,
@@ -180,6 +184,7 @@ impl Default for Browsing {
     fn default() -> Self {
         Self {
             cache: None,
+            icons: icons::Icons::default(),
             place: None,
             tabs: Vec::new(),
             shown: None,
@@ -398,6 +403,12 @@ pub fn take(bytes: ScreenBytes, live: &Mutex<Live>, show: impl Fn(u32, u32, Vec<
             lock(live).wish.get_or_insert_default().add(wish);
             true
         }
+        Some(BrowserSeen::Icon(icon)) => {
+            let read = icons::read(&icon);
+            let came = read.is_some();
+            lock(live).icon = read;
+            came
+        }
         Some(BrowserSeen::Agent(at)) => {
             let mut live = lock(live);
             let count = live.agent.map_or(0, |it| it.count + 1);
@@ -477,12 +488,12 @@ impl App {
         if place == self.browser.place && self.browser.failed.is_none() {
             return;
         }
-        let cache = self.browser.cache.take();
+        let (cache, icons) = (self.browser.cache.take(), std::mem::take(&mut self.browser.icons));
         let (size, room, views) =
             (self.browser.size, self.browser.room, std::mem::take(&mut self.browser.views));
         let view = self.settings.browsing.view();
         self.browser =
-            Browsing { cache, place: place.clone(), size, view, views, room, ..Browsing::default() };
+            Browsing { cache, icons, place: place.clone(), size, view, views, room, ..Browsing::default() };
         if let (Some(link), Some((home, project))) = (&self.link, place) {
             link.browse(home.as_deref(), project, BrowserAct::List);
         }
@@ -571,10 +582,13 @@ impl App {
 
     /// Something new came from the tab: the address follows the page unless the user writes there.
     pub fn browser_seen(&mut self) {
-        let (page, tabs, wish) = {
+        let (page, tabs, wish, icon) = {
             let mut live = lock(&self.browser.live);
-            (live.page.clone(), live.tabs.take(), live.wish.take())
+            (live.page.clone(), live.tabs.take(), live.wish.take(), live.icon.take())
         };
+        if let Some(icon) = icon {
+            self.keep_icon(icon);
+        }
         if let Some(wish) = wish {
             self.view_browser(self.browser.view.with(wish));
         }

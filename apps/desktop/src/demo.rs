@@ -534,6 +534,12 @@ const OWN: &[Scene] = &[
     ("search", |app| {
         conversation(app, TurnState::Finished);
         app.list.search = TextEdit::new("web");
+        app.list.searched = vec!["web".into(), "dark mode".into()];
+    }),
+    ("search-recent", |app| {
+        conversation(app, TurnState::Finished);
+        app.list.searched = vec!["dark mode".into(), "csv export".into(), "login".into()];
+        app.list.searches.open();
     }),
     ("search-said", |app| {
         conversation(app, TurnState::Finished);
@@ -3660,5 +3666,10 @@ fn browsing(app: &mut App, width: u32) {
         ..Default::default()
     };
     app.browser = crate::browser::Browsing::still((None, (project, None, None)), tabs, page, pixels);
+    // A blue square with a light bar in it.
+    let bar = |at: usize| (10..22).contains(&(at / 32)) && (6..26).contains(&(at % 32));
+    let icon = (0..32 * 32).flat_map(|at| if bar(at) { [219, 234, 254, 255] } else { [37, 99, 235, 255] });
+    let icon = rune::Pixels::from_rgba(32, 32, icon.collect());
+    app.browser.icons.insert((None, "http://localhost:5173".into()), icon);
     app.look_into_browser();
 }

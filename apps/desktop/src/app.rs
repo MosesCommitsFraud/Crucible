@@ -195,6 +195,9 @@ impl Notice {
 #[derive(Default)]
 pub struct Sidebar {
     pub search: TextEdit,
+    /// What was looked for last, the newest first, and its menu.
+    pub searched: Vec<String>,
+    pub searches: MenuState,
     /// The thread the pointer rests on.
     pub pointed: Option<ThreadId>,
     pub hits: Hits,
@@ -932,6 +935,7 @@ impl App {
         self.list.edge.wide = kept.wide;
         self.bare = kept.bare;
         self.visits = kept.visits;
+        self.list.searched = kept.searched;
         self.strains.hidden = kept.strains;
         self.racks = kept.terminals;
         self.panels = kept.panels;
@@ -998,6 +1002,7 @@ impl App {
             wide: self.list.edge.wide,
             visits: self.visits.clone(),
             strains: self.strains.hidden.clone(),
+            searched: self.list.searched.clone(),
             bare: self.bare.iter().filter(|it| self.state.threads.contains_key(it)).copied().collect(),
             terminals: self.racks.iter().filter(|it| self.keeps_rack(it)).cloned().collect(),
             started: !self.start.wanted,
@@ -1914,6 +1919,7 @@ impl App {
             return;
         }
         self.leave();
+        self.note_search();
         self.board = None;
         self.open = Some(thread);
         self.list.reveal = true;

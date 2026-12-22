@@ -15,11 +15,11 @@ use crucible_git::Keeping;
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, AccountSetup, Attachment, Blob, COMPACT, Changes, Cleared, Command, CommandId, Commit, Content,
-    Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId, IssueAct, ItemId, Keep, Kept,
-    LargeFile, LineRemark, Listening, Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing,
-    ProjectAction, ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos, Repository, Section,
-    Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Trees, Turn, TurnId,
-    TurnState, Upkeep, Verdict, WorktreeSetup,
+    Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId, IssueAct, IssueQuery, IssueTemplate,
+    ItemId, Keep, Kept, LargeFile, LineRemark, Listening, Logged, Measured, Merging, NameKind, Named,
+    NoticeAct, Outgoing, ProjectAction, ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos,
+    Repository, Section, Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time,
+    Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -858,9 +858,10 @@ impl Engine {
         Ok(Reply::Done)
     }
 
-    pub async fn issues(&self, project: ProjectId, closed: bool, search: String) -> Answered {
+    pub async fn issues(&self, project: ProjectId, query: IssueQuery, most: Option<u16>) -> Answered {
         let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
-        Ok(Reply::Issues { issues: crate::issues::list(&place, closed, &search).await? })
+        let (issues, more) = crate::issues::list(&place, &query, most).await?;
+        Ok(Reply::Issues { issues, more })
     }
 
     pub async fn issue_detail(&self, project: ProjectId, number: u64) -> Answered {
@@ -874,9 +875,9 @@ impl Engine {
         Ok(Reply::IssueTemplates { templates: read.await.unwrap_or_default() })
     }
 
-    pub async fn create_issue(&self, project: ProjectId, title: String, body: String) -> Answered {
+    pub async fn create_issue(&self, project: ProjectId, issue: IssueTemplate) -> Answered {
         let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
-        Ok(Reply::Issue { number: crate::issues::create(&place, &title, &body).await? })
+        Ok(Reply::Issue { number: crate::issues::create(&place, &issue).await? })
     }
 
     pub async fn act_on_issue(&self, project: ProjectId, number: u64, act: IssueAct) -> Answered {
@@ -1780,7 +1781,8 @@ impl Engine {
             crate::own::ISSUES => {
                 let place = place().await?;
                 let search = arguments.get("search").and_then(serde_json::Value::as_str).unwrap_or_default();
-                Ok(crate::own::issues(&crate::issues::list(&place, flag("closed"), search).await?))
+                let query = IssueQuery::plain(flag("closed"), search);
+                Ok(crate::own::issues(&crate::issues::list(&place, &query, None).await?.0))
             }
             crate::own::ISSUE => {
                 let (number, place) = (number()?, place().await?);
@@ -1798,7 +1800,9 @@ impl Engine {
                 let title =
                     text("title").ok_or_else(|| Failure::new(FailureKind::Invalid, "give a title"))?;
                 let place = place().await?;
-                let number = crate::issues::create(&place, title, text("body").unwrap_or_default()).await?;
+                let (title, body) = (title.to_owned(), text("body").unwrap_or_default().to_owned());
+                let issue = IssueTemplate { title, body, ..IssueTemplate::default() };
+                let number = crate::issues::create(&place, &issue).await?;
                 Ok(format!("Issue {} is open.", place.called(number)))
             }
             crate::own::COMMENT => {
@@ -1813,7 +1817,7 @@ impl Engine {
             }
             crate::own::ISSUE_CLOSE => {
                 let (number, place) = (number()?, place().await?);
-                let act = crucible_proto::IssueAct::Close { not_planned: flag("not_planned") };
+                let act = IssueAct::Close { not_planned: flag("not_planned"), duplicate: false };
                 crate::issues::change(&place, number, &act).await?;
                 Ok(format!("Issue {} is closed.", place.called(number)))
             }

@@ -630,7 +630,7 @@ fn shown_issue(app: &App, look: &Look, low: bool) -> Option<El> {
     let written = !issues.comment.text.trim().is_empty();
     let close = |not_planned: bool, label: &'static str, key: &str| {
         button(look, label, false, !busy, move |app: &mut App| {
-            app.act_on_issue(IssueAct::Close { not_planned })
+            app.act_on_issue(IssueAct::Close { not_planned, duplicate: false })
         })
         .key(key.to_owned())
     };

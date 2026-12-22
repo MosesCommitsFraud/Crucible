@@ -22,9 +22,9 @@ mod web;
 use std::path::Path;
 
 use crucible_proto::{
-    Changes, Discussing, Failure, Guard, Issue, IssueAct, IssueDetail, LineRemark, MergeAct, Pull, PullAct,
-    PullDetail, PullEdit, PullOptions, PullQuery, Reason, Release, ReleaseDetail, ReleaseDraft, Run, RunAct,
-    RunDetail, Verdict,
+    Changes, Discussing, Failure, Guard, Issue, IssueAct, IssueDetail, IssueQuery, LineRemark, MergeAct,
+    Pull, PullAct, PullDetail, PullEdit, PullOptions, PullQuery, Reason, Release, ReleaseDetail,
+    ReleaseDraft, Run, RunAct, RunDetail, Verdict,
 };
 
 pub use azure::Azure;
@@ -196,8 +196,9 @@ impl Forge {
         pass!(self.log(url))
     }
 
-    pub async fn issues(&self, closed: bool, search: &str) -> Result<Vec<Issue>, Failure> {
-        pass!(self.issues(closed, search))
+    /// Those that fit, in the order that is asked for, and whether there are more than `most`.
+    pub async fn issues(&self, query: &IssueQuery, most: usize) -> Result<(Vec<Issue>, bool), Failure> {
+        pass!(self.issues(query, most))
     }
 
     pub async fn issue(&self, number: u64) -> Result<IssueDetail, Failure> {
@@ -205,19 +206,25 @@ impl Forge {
     }
 
     /// Makes one, and says its number.
-    pub async fn create_issue(&self, title: &str, body: &str) -> Result<u64, Failure> {
+    pub async fn create_issue(
+        &self,
+        title: &str,
+        body: &str,
+        labels: &[String],
+        assignees: &[String],
+    ) -> Result<u64, Failure> {
         let title = title.trim();
         if title.is_empty() {
             return Err(Reason::Unknown.into());
         }
-        pass!(self.create_issue(title, body))
+        pass!(self.create_issue(title, body, labels, assignees))
     }
 
     pub async fn change_issue(&self, number: u64, act: &IssueAct) -> Result<(), Failure> {
         let empty = match act {
             IssueAct::Comment { body } => body.trim().is_empty(),
             IssueAct::Rename { title } => title.trim().is_empty(),
-            IssueAct::Close { .. } | IssueAct::Reopen => false,
+            _ => false,
         };
         if empty {
             return Err(Reason::Unknown.into());

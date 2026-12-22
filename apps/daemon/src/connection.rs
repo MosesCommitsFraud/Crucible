@@ -10,8 +10,8 @@ use crucible_client::transport::Server;
 use crucible_proto::hello::TERMINALS;
 use crucible_proto::message::{Outcome, Status};
 use crucible_proto::{
-    Call, Channel, ClientMessage, Failure, FailureKind, Frame, Reason, Reply, ServerMessage, Terminal,
-    TerminalData, TerminalPlace,
+    Call, Channel, ClientMessage, Failure, FailureKind, Frame, IssueQuery, IssueTemplate, Reason, Reply,
+    ServerMessage, Terminal, TerminalData, TerminalPlace,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{mpsc, watch};
@@ -401,9 +401,10 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
-            Call::Issues { project, closed, search } => {
+            Call::Issues { project, closed, search, query, most } => {
                 let engine = engine.clone();
-                let look = async move { engine.issues(project, closed, search).await };
+                let query = query.map_or_else(|| IssueQuery::plain(closed, &search), |it| *it);
+                let look = async move { engine.issues(project, query, most).await };
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
@@ -419,9 +420,10 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
-            Call::CreateIssue { project, title, body } => {
+            Call::CreateIssue { project, title, body, labels, assignees } => {
                 let engine = engine.clone();
-                let look = async move { engine.create_issue(project, title, body).await };
+                let made = IssueTemplate { title, body, labels, assignees, ..IssueTemplate::default() };
+                let look = async move { engine.create_issue(project, made).await };
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }

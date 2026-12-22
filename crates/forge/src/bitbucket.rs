@@ -4,7 +4,8 @@ mod pipelines;
 mod pulls;
 
 use crucible_proto::{
-    Failure, Issue, IssueAct, IssueDetail, Reason, Release, ReleaseDetail, ReleaseDraft, Service, ServiceKey,
+    Failure, Issue, IssueAct, IssueDetail, IssueQuery, Reason, Release, ReleaseDetail, ReleaseDraft, Service,
+    ServiceKey,
 };
 use serde_json::Value;
 
@@ -85,7 +86,7 @@ impl Bitbucket {
     }
 
     /// Atlassian closes the issues of Bitbucket. Those of a project are in Jira.
-    pub async fn issues(&self, _: bool, _: &str) -> Result<Vec<Issue>, Failure> {
+    pub async fn issues(&self, _: &IssueQuery, _: usize) -> Result<(Vec<Issue>, bool), Failure> {
         Err(Reason::NotOffered.into())
     }
 
@@ -93,7 +94,7 @@ impl Bitbucket {
         Err(Reason::NotOffered.into())
     }
 
-    pub async fn create_issue(&self, _: &str, _: &str) -> Result<u64, Failure> {
+    pub async fn create_issue(&self, _: &str, _: &str, _: &[String], _: &[String]) -> Result<u64, Failure> {
         Err(Reason::NotOffered.into())
     }
 

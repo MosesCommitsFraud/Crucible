@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::Time;
 use crate::blob::Blob;
 use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
+use crate::issues::IssueQuery;
 use crate::machine::{Machine, MachineAct, MachineNow, MachineSeen};
 use crate::model::{
     Account, AccountSetup, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Content,
@@ -173,13 +174,19 @@ pub enum Call {
         notice: String,
         act: NoticeAct,
     },
-    /// Issues of the project on its forge, the ones updated last first. `search` is in the forge's own words.
+    /// Issues of the project on its forge. `query` says which, or else `closed` and `search`, which is in the forge's
+    /// own words.
     Issues {
         project: ProjectId,
         #[serde(default)]
         closed: bool,
         #[serde(default)]
         search: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        query: Option<Box<IssueQuery>>,
+        /// How many at most.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        most: Option<u16>,
     },
     IssueDetail {
         project: ProjectId,
@@ -195,6 +202,10 @@ pub enum Call {
         title: String,
         #[serde(default)]
         body: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        labels: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        assignees: Vec<String>,
     },
     /// Answered with [`Reply::Done`].
     ActOnIssue {
@@ -984,6 +995,9 @@ pub enum Reply {
     Issues {
         #[serde(default)]
         issues: Vec<Issue>,
+        /// There are more that fit.
+        #[serde(default)]
+        more: bool,
     },
     Inbox {
         #[serde(default)]
@@ -1525,16 +1539,32 @@ mod tests {
             Call::Runs { project: ProjectId::new() },
             Call::RunDetail { project: ProjectId::new(), run: 7 },
             Call::ActOnRun { project: ProjectId::new(), run: 7, act: RunAct::RerunFailed },
-            Call::Issues { project: ProjectId::new(), closed: true, search: "label:bug".into() },
+            Call::Issues {
+                project: ProjectId::new(),
+                closed: true,
+                search: "label:bug".into(),
+                query: Some(Box::new(IssueQuery {
+                    role: Some(crate::IssueRole::Assigned),
+                    labels: vec!["bug".into()],
+                    ..IssueQuery::open()
+                })),
+                most: Some(100),
+            },
             Call::Inbox { all: true, participating: false },
             Call::ActOnNotice { notice: "12".into(), act: NoticeAct::Unsubscribe },
             Call::IssueDetail { project: ProjectId::new(), number: 4 },
             Call::IssueTemplates { project: ProjectId::new() },
-            Call::CreateIssue { project: ProjectId::new(), title: "A".into(), body: "B".into() },
+            Call::CreateIssue {
+                project: ProjectId::new(),
+                title: "A".into(),
+                body: "B".into(),
+                labels: vec!["bug".into()],
+                assignees: Vec::new(),
+            },
             Call::ActOnIssue {
                 project: ProjectId::new(),
                 number: 4,
-                act: IssueAct::Close { not_planned: true },
+                act: IssueAct::Close { not_planned: true, duplicate: false },
             },
             Call::ActOnIssue {
                 project: ProjectId::new(),

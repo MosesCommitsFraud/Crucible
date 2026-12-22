@@ -1,10 +1,13 @@
 //! The issues of a team in Linear.
 
-use crucible_proto::{Failure, Issue, IssueAct, IssueDetail, IssueLink, Reason, Remark, Service, ServiceKey};
+use crucible_proto::{
+    Failure, Issue, IssueAct, IssueCan, IssueDetail, IssueLink, IssueQuery, IssueRole, Label, Reason, Remark,
+    Service, ServiceKey, is_me,
+};
 use serde_json::{Value, json};
 
 use crate::keys;
-use crate::read::{each, failed, instant, list, long, text};
+use crate::read::{failed, instant, label, list, long, text};
 use crate::run::Trouble;
 use crate::tracker::number;
 use crate::web::{self, Asked};
@@ -12,8 +15,11 @@ use crate::web::{self, Asked};
 const SERVER: &str = "https://api.linear.app/graphql";
 /// The kinds of states in which nobody works on an issue any more. Each team names its states itself.
 const ENDED: [&str; 3] = ["completed", "canceled", "duplicate"];
-const ISSUE: &str = "number identifier title url updatedAt state{type} team{key} \
-    creator{displayName} botActor{name userDisplayName} labels(first:20){nodes{name}}";
+const ISSUE: &str = "number identifier title url createdAt updatedAt completedAt canceledAt state{type} team{key} \
+    creator{displayName} botActor{name userDisplayName} assignee{displayName} \
+    labels(first:20){nodes{name color description}}";
+/// As much as it gives at once.
+const MOST: usize = 250;
 const LINK: &str = "number identifier title url state{type} team{key}";
 
 pub struct Linear {
@@ -54,21 +60,42 @@ impl Linear {
     }
 
     /// It does not say how much was said about each.
-    pub async fn issues(&self, closed: bool, search: &str) -> Result<Vec<Issue>, Failure> {
-        let states = if closed { json!({ "in": ENDED }) } else { json!({ "nin": ENDED }) };
-        let mut filter = json!({ "team": { "key": { "eq": self.team } }, "state": { "type": states } });
-        let search = search.trim();
+    pub async fn issues(&self, query: &IssueQuery, most: usize) -> Result<(Vec<Issue>, bool), Failure> {
+        let mut filter = json!({ "team": { "key": { "eq": self.team } } });
+        if let Some(closed) = query.closed {
+            filter["state"] = json!({ "type": { (if closed { "in" } else { "nin" }): ENDED } });
+        }
+        let me = json!({ "isMe": { "eq": true } });
+        let mut all: Vec<Value> = Vec::new();
+        match query.role {
+            Some(IssueRole::Assigned) => all.push(json!({ "assignee": me })),
+            Some(IssueRole::Author) => all.push(json!({ "creator": me })),
+            Some(IssueRole::Mentioned) => return Err(Reason::NotOffered.into()),
+            None => {}
+        }
+        all.extend(query.assignee.as_deref().map(|it| {
+            json!({ "assignee": if is_me(it) { me.clone() } else { json!({ "displayName": { "eq": it } }) } })
+        }));
+        all.extend(query.labels.iter().map(|it| json!({ "labels": { "some": { "name": { "eq": it } } } })));
+        if !all.is_empty() {
+            filter["and"] = all.into();
+        }
+        let search = query.words.trim();
         if !search.is_empty() {
             let has = json!({ "containsIgnoreCase": search });
             let number = number(search, &self.team).map(|it| json!({ "number": { "eq": it } }));
             let any = [json!({ "title": has }), json!({ "description": has })].into_iter().chain(number);
             filter["or"] = any.collect();
         }
+        let (first, order) = ((most + 1).min(MOST), if query.newest { "createdAt" } else { "updatedAt" });
         let query = format!(
-            "query($filter:IssueFilter!){{issues(first:50,orderBy:updatedAt,filter:$filter){{nodes{{{ISSUE}}}}}}}"
+            "query($filter:IssueFilter!){{issues(first:{first},orderBy:{order},filter:$filter){{nodes{{{ISSUE}}}}}}}"
         );
         let said = self.ask(&query, json!({ "filter": filter })).await?;
-        Ok(list(&said["issues"]["nodes"]).iter().filter_map(read).collect())
+        let mut found: Vec<Issue> = list(&said["issues"]["nodes"]).iter().filter_map(read).collect();
+        let more = found.len() > most;
+        found.truncate(most);
+        Ok((found, more))
     }
 
     pub async fn issue(&self, number: u64) -> Result<IssueDetail, Failure> {
@@ -107,6 +134,7 @@ impl Linear {
             parts: list(&said["children"]["nodes"]).iter().filter_map(|it| self.link(it)).collect(),
             blocked_by: waiting(&said["inverseRelations"], "issue"),
             blocking: waiting(&said["relations"], "relatedIssue"),
+            can: IssueCan { describe: true, ..IssueCan::default() },
             ..IssueDetail::default()
         })
     }
@@ -166,11 +194,16 @@ impl Linear {
                 let input = json!({ "issueId": issue["id"], "body": body });
                 return self.ask(query, json!({ "input": input })).await.map(drop);
             }
-            IssueAct::Close { not_planned: false } => json!({ "stateId": state(&["completed"])? }),
-            IssueAct::Close { not_planned: true } => json!({ "stateId": state(&["canceled"])? }),
+            IssueAct::Close { duplicate: true, .. } => {
+                json!({ "stateId": state(&["duplicate", "canceled"])? })
+            }
+            IssueAct::Close { not_planned: true, .. } => json!({ "stateId": state(&["canceled"])? }),
+            IssueAct::Close { .. } => json!({ "stateId": state(&["completed"])? }),
             IssueAct::Reopen => json!({ "stateId": state(&["unstarted", "backlog", "triage", "started"])? }),
             IssueAct::Rename { title } if title.trim().is_empty() => return Err(Reason::Unknown.into()),
             IssueAct::Rename { title } => json!({ "title": title.trim() }),
+            IssueAct::Describe { body } => json!({ "description": body }),
+            IssueAct::React { .. } | IssueAct::Give { .. } => return Err(Reason::NotOffered.into()),
         };
         let query =
             "mutation($id:String!,$input:IssueUpdateInput!){issueUpdate(id:$id,input:$input){success}}";
@@ -218,18 +251,24 @@ async fn ask(server: &str, header: String, query: &str, variables: Value) -> Res
 }
 
 fn read(said: &Value) -> Option<Issue> {
+    let tags: Vec<Label> = list(&said["labels"]["nodes"]).iter().filter_map(|it| label(it, "name")).collect();
+    let over = instant(&said["completedAt"]).or_else(|| instant(&said["canceledAt"]));
     Some(Issue {
         number: count(&said["number"])?,
         title: text(&said["title"]),
         closed: ended(said),
         not_planned: ended(said) && said["state"]["type"] != "completed",
         author: who(&said["creator"], &said["botActor"]),
-        labels: each(&said["labels"]["nodes"], "name"),
-        comments: 0,
+        labels: tags.iter().map(|it| it.name.clone()).collect(),
+        tags,
+        assignees: said["assignee"]["displayName"].as_str().map(str::to_owned).into_iter().collect(),
+        created: instant(&said["createdAt"]),
+        ended: over.filter(|_| ended(said)),
+        duplicate: said["state"]["type"] == "duplicate",
         updated: instant(&said["updatedAt"]),
         url: text(&said["url"]),
-        pinned: false,
         key: text(&said["identifier"]),
+        ..Issue::default()
     })
 }
 

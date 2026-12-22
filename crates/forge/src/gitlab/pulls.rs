@@ -121,7 +121,7 @@ impl GitLab {
         Ok(all)
     }
 
-    async fn me(&self) -> String {
+    pub(super) async fn me(&self) -> String {
         me(&self.host, async { text(&self.ask("user").await.unwrap_or_default()["username"]) }).await
     }
 
@@ -365,25 +365,40 @@ impl GitLab {
                 let found = self.ask(&self.at(&format!("milestones?{wanted}"))).await?;
                 json!({ "milestone_id": found[0]["id"].as_u64().ok_or(Reason::Unknown)? })
             }
-            PullFacet::Reviewers => self.people(number, "reviewers", "reviewer_ids", change).await?,
-            PullFacet::Assignees => self.people(number, "assignees", "assignee_ids", change).await?,
+            PullFacet::Reviewers => {
+                self.people(&self.one(number, ""), "reviewers", "reviewer_ids", change).await?
+            }
+            PullFacet::Assignees => {
+                self.people(&self.one(number, ""), "assignees", "assignee_ids", change).await?
+            }
         };
         self.send("PUT", &self.one(number, ""), &asked).await.map(drop)
     }
 
     /// GitLab takes all of them at once, by their numbers.
-    async fn people(&self, number: u64, now: &str, field: &str, change: &PullEdit) -> Result<Value, Failure> {
-        let said = self.ask(&self.one(number, "")).await?;
+    pub(super) async fn people(
+        &self,
+        path: &str,
+        now: &str,
+        field: &str,
+        change: &PullEdit,
+    ) -> Result<Value, Failure> {
+        let said = self.ask(path).await?;
         let mut ids: Vec<u64> = list(&said[now])
             .iter()
             .filter(|it| it["username"] != change.name.trim())
             .filter_map(|it| it["id"].as_u64())
             .collect();
         if change.on {
-            let found = self.ask(&format!("users?{}", query_of(&[("username", change.name.trim())]))).await?;
-            ids.push(found[0]["id"].as_u64().ok_or(Reason::Unknown)?);
+            ids.push(self.person(change.name.trim()).await?);
         }
         Ok(json!({ field: ids }))
+    }
+
+    /// The number of somebody.
+    pub(super) async fn person(&self, name: &str) -> Result<u64, Failure> {
+        let found = self.ask(&format!("users?{}", query_of(&[("username", name)]))).await?;
+        found[0]["id"].as_u64().ok_or_else(|| Reason::Unknown.into())
     }
 
     /// Its name here is the number of the merge request and GitLab's own name.

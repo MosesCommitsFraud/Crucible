@@ -28,8 +28,10 @@ mod acts;
 mod list;
 mod take;
 
+pub(crate) use about::remark;
 pub use acts::act_on_pull;
 pub use list::pulls;
+pub(crate) use list::{AT_ONCE, labels, quote};
 pub use take::take;
 
 /// It asks a server, which may be slow, but not this slow.
@@ -306,7 +308,7 @@ pub async fn edit(folder: &Path, number: u64, change: &PullEdit) -> Result<(), F
 }
 
 /// The flag of `gh pr edit` for it, with the name joined to it so that no name is taken as an option.
-fn edit_flag(change: &PullEdit) -> Result<String, Failure> {
+pub(crate) fn edit_flag(change: &PullEdit) -> Result<String, Failure> {
     let name = change.name.trim();
     let free = change.facet == PullFacet::Milestone && !change.on;
     // `gh` takes a comma between two names.

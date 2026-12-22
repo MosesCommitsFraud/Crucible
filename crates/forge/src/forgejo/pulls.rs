@@ -41,7 +41,7 @@ impl Forgejo {
         Ok(Some(pull))
     }
 
-    async fn me(&self) -> String {
+    pub(super) async fn me(&self) -> String {
         me(&self.host, async { text(&self.ask("user").await.unwrap_or_default()["login"]) }).await
     }
 
@@ -352,7 +352,7 @@ impl Forgejo {
     }
 
     /// Those of an organization count for all its projects.
-    async fn labels(&self) -> Result<Vec<Value>, Failure> {
+    pub(super) async fn labels(&self) -> Result<Vec<Value>, Failure> {
         let owner = part(self.project.split('/').next().unwrap_or_default());
         let (own, shared) = (self.at(&format!("labels?{MOST}")), format!("orgs/{owner}/labels?{MOST}"));
         let (own, shared) = tokio::join!(self.ask(&own), self.ask(&shared));

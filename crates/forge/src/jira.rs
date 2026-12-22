@@ -2,7 +2,10 @@
 
 mod rich;
 
-use crucible_proto::{Failure, Issue, IssueAct, IssueDetail, IssueLink, Reason, Remark, Service, ServiceKey};
+use crucible_proto::{
+    Failure, Issue, IssueAct, IssueCan, IssueDetail, IssueLink, IssueQuery, IssueRole, Label, Reason, Remark,
+    Service, ServiceKey, is_me,
+};
 use serde_json::{Value, json};
 
 use crate::keys;
@@ -11,7 +14,19 @@ use crate::run::Trouble;
 use crate::tracker::number;
 use crate::web::{self, Asked};
 
-const FIELDS: [&str; 6] = ["summary", "status", "resolution", "reporter", "labels", "updated"];
+const FIELDS: [&str; 9] = [
+    "summary",
+    "status",
+    "resolution",
+    "reporter",
+    "labels",
+    "updated",
+    "assignee",
+    "created",
+    "resolutiondate",
+];
+/// As many issues as it tells of at once.
+const MOST: usize = 100;
 /// Words in the name of a state, a step or a resolution that say an issue was not done.
 const NOT_DONE: [&str; 9] =
     ["won't", "wont", "cancel", "declin", "reject", "duplicate", "reproduce", "invalid", "abandon"];
@@ -75,26 +90,44 @@ impl Jira {
     }
 
     /// It does not say how much was said about each.
-    pub async fn issues(&self, closed: bool, search: &str) -> Result<Vec<Issue>, Failure> {
-        let is = if closed { "=" } else { "!=" };
-        let mut query = format!("project = {} AND statusCategory {is} Done", quoted(&self.project));
-        let search = search.trim();
+    pub async fn issues(&self, query: &IssueQuery, most: usize) -> Result<(Vec<Issue>, bool), Failure> {
+        let mut wanted = vec![format!("project = {}", quoted(&self.project))];
+        if let Some(closed) = query.closed {
+            wanted.push(format!("statusCategory {} Done", if closed { "=" } else { "!=" }));
+        }
+        match query.role {
+            Some(IssueRole::Assigned) => wanted.push("assignee = currentUser()".into()),
+            Some(IssueRole::Author) => wanted.push("reporter = currentUser()".into()),
+            Some(IssueRole::Mentioned) => return Err(Reason::NotOffered.into()),
+            None => {}
+        }
+        wanted.extend(query.assignee.as_deref().map(|it| {
+            if is_me(it) { "assignee = currentUser()".into() } else { format!("assignee = {}", quoted(it)) }
+        }));
+        wanted.extend(query.labels.iter().map(|it| format!("labels = {}", quoted(it))));
+        let search = query.words.trim();
         let number = number(search, &self.project).map(|it| self.called(it));
         if let Some(key) = &number {
             // Asked by itself: it refuses a search for a number that no issue has.
             let path = format!("issue/{key}?fields={}", FIELDS.join(","));
             if let Ok(said) = self.ask(&path).await {
-                let found = self.read(&said)?.filter(|it| it.closed == closed);
-                return Ok(found.into_iter().collect());
+                let found =
+                    self.read(&said)?.filter(|it| query.closed.is_none_or(|closed| it.closed == closed));
+                return Ok((found.into_iter().collect(), false));
             }
         }
         if !search.is_empty() {
-            query.push_str(&format!(" AND text ~ {}", quoted(search)));
+            wanted.push(format!("text ~ {}", quoted(search)));
         }
-        query.push_str(" ORDER BY updated DESC");
-        let body = json!({ "jql": query, "maxResults": 50, "fields": FIELDS });
+        let order = if query.newest { "created" } else { "updated" };
+        let asked = format!("{} ORDER BY {order} DESC", wanted.join(" AND "));
+        let body = json!({ "jql": asked, "maxResults": (most + 1).min(MOST), "fields": FIELDS });
         let said = self.send("POST", "search/jql", Some(body)).await?;
-        list(&said["issues"]).iter().filter_map(|it| self.read(it).transpose()).collect()
+        let found = list(&said["issues"]).iter().filter_map(|it| self.read(it).transpose());
+        let mut found = found.collect::<Result<Vec<_>, _>>()?;
+        let more = found.len() > most;
+        found.truncate(most);
+        Ok((found, more))
     }
 
     pub async fn issue(&self, number: u64) -> Result<IssueDetail, Failure> {
@@ -135,6 +168,8 @@ impl Jira {
             parts: list(&fields["subtasks"]).iter().filter_map(link).collect(),
             blocked_by: waiting("inwardIssue"),
             blocking: waiting("outwardIssue"),
+            can: IssueCan { describe: true, ..IssueCan::default() },
+            ..IssueDetail::default()
         })
     }
 
@@ -144,18 +179,22 @@ impl Jira {
         let Some((_, number)) = key(said) else { return Ok(None) };
         let closed = done(&fields["status"]);
         let called = text(&said["key"]);
+        let labels: Vec<String> = list(&fields["labels"]).iter().map(text).collect();
         Ok(Some(Issue {
             number,
             title: text(&fields["summary"]),
             closed,
             not_planned: closed && (not_done(&fields["resolution"]) || not_done(&fields["status"])),
             author: text(&fields["reporter"]["displayName"]),
-            labels: list(&fields["labels"]).iter().map(text).collect(),
-            comments: 0,
+            tags: labels.iter().map(|it| Label { name: it.clone(), ..Label::default() }).collect(),
+            labels,
+            assignees: fields["assignee"]["displayName"].as_str().map(str::to_owned).into_iter().collect(),
+            created: instant(&fields["created"]),
+            ended: instant(&fields["resolutiondate"]).filter(|_| closed),
             updated: instant(&fields["updated"]),
             url: format!("{site}/browse/{called}"),
-            pinned: false,
             key: called,
+            ..Issue::default()
         }))
     }
 
@@ -208,8 +247,9 @@ impl Jira {
                 }
                 self.send("POST", &format!("{path}/comment"), Some(comment)).await.map(drop)
             }
-            IssueAct::Close { not_planned } => {
-                self.go(&path, |step| done(&step["to"]) && not_planned_by(step) == *not_planned).await
+            IssueAct::Close { not_planned, duplicate } => {
+                let given_up = *not_planned || *duplicate;
+                self.go(&path, |step| done(&step["to"]) && not_planned_by(step) == given_up).await
             }
             IssueAct::Reopen => {
                 let to = |kind: &'static str| move |it: &Value| it["to"]["statusCategory"]["key"] == kind;
@@ -225,6 +265,11 @@ impl Jira {
                 let fields = json!({ "fields": { "summary": title.trim() } });
                 self.send("PUT", &path, Some(fields)).await.map(drop)
             }
+            IssueAct::Describe { body } => {
+                let fields = json!({ "fields": { "description": rich::write(body) } });
+                self.send("PUT", &path, Some(fields)).await.map(drop)
+            }
+            IssueAct::React { .. } | IssueAct::Give { .. } => Err(Reason::NotOffered.into()),
         }
     }
 

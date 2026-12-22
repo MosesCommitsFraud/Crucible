@@ -1,7 +1,7 @@
 //! Services in which teams keep their issues apart from their code. A project of Crucible has those of one team or
 //! project there.
 
-use crucible_proto::{Failure, Issue, IssueAct, IssueDetail, IssuePlace, IssueSource, Service};
+use crucible_proto::{Failure, Issue, IssueAct, IssueDetail, IssuePlace, IssueQuery, IssueSource, Service};
 
 use crate::{Jira, Linear, keys};
 
@@ -30,9 +30,9 @@ impl Tracker {
         }
     }
 
-    /// The ones updated last first.
-    pub async fn issues(&self, closed: bool, search: &str) -> Result<Vec<Issue>, Failure> {
-        pass!(self.issues(closed, search))
+    /// Those that fit, and whether there are more than `most`.
+    pub async fn issues(&self, query: &IssueQuery, most: usize) -> Result<(Vec<Issue>, bool), Failure> {
+        pass!(self.issues(query, most))
     }
 
     pub async fn issue(&self, number: u64) -> Result<IssueDetail, Failure> {

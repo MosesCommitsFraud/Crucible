@@ -1629,9 +1629,10 @@ async fn serve(
                 Some(Wish::Issues(of, closed, search)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let call = Call::Issues { project: of.project, closed, search: search.clone() };
+                        let (project, search_for) = (of.project, search.clone());
+                        let call = Call::Issues { project, closed, search: search_for, query: None, most: None };
                         let found = match client.call(call).await {
-                            Ok(Reply::Issues { issues }) => Ok(issues),
+                            Ok(Reply::Issues { issues, .. }) => Ok(issues),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };
@@ -1672,7 +1673,9 @@ async fn serve(
                 Some(Wish::CreateIssue(of, title, body)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let found = match client.call(Call::CreateIssue { project: of.project, title, body }).await {
+                        let (labels, assignees) = (Vec::new(), Vec::new());
+                        let call = Call::CreateIssue { project: of.project, title, body, labels, assignees };
+                        let found = match client.call(call).await {
                             Ok(Reply::Issue { number }) => Ok(number),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),

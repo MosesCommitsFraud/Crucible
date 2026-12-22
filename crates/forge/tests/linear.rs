@@ -5,7 +5,7 @@
 mod server;
 
 use crucible_forge::Linear;
-use crucible_proto::{IssueAct, Reason};
+use crucible_proto::{IssueAct, IssueQuery, IssueRole, Reason};
 use serde_json::{Value, json};
 use server::{Server, said};
 
@@ -37,7 +37,7 @@ async fn the_issues_of_the_team_are_listed_and_searched() {
         (Value::Null, json!({ "name": "github", "userDisplayName": null }));
     let found = json!({ "data": { "issues": { "nodes": [issue(12.0, "completed"), second] } } });
     let (linear, server) = linear(vec![said("ask issues", found)]).await;
-    let issues = linear.issues(true, " eng-12 ").await.unwrap();
+    let issues = linear.issues(&IssueQuery::plain(true, " eng-12 "), 50).await.unwrap().0;
     let first = &issues[0];
     assert_eq!((first.number, first.key.as_str(), first.author.as_str()), (12, "ENG-12", "anna"));
     assert_eq!(
@@ -45,7 +45,16 @@ async fn the_issues_of_the_team_are_listed_and_searched() {
         (true, false, ["bug".to_owned()].as_slice())
     );
     assert_eq!((issues[1].author.as_str(), issues[1].not_planned), ("github", true));
-    linear.issues(false, "").await.unwrap();
+    linear.issues(&IssueQuery::plain(false, ""), 50).await.unwrap();
+    let mine = IssueQuery {
+        role: Some(IssueRole::Author),
+        labels: vec!["bug".into()],
+        assignee: Some("ben".into()),
+        ..IssueQuery::default()
+    };
+    linear.issues(&mine, 50).await.unwrap();
+    let mentioned = IssueQuery { role: Some(IssueRole::Mentioned), ..IssueQuery::default() };
+    assert_eq!(linear.issues(&mentioned, 50).await.unwrap_err().reason, Some(Reason::NotOffered));
     let ended = json!(["completed", "canceled", "duplicate"]);
     let has = json!({ "containsIgnoreCase": "eng-12" });
     let searched = json!({
@@ -53,8 +62,13 @@ async fn the_issues_of_the_team_are_listed_and_searched() {
         "or": [{ "title": has }, { "description": has }, { "number": { "eq": 12 } }],
     });
     let open = json!({ "team": { "key": { "eq": "ENG" } }, "state": { "type": { "nin": ended } } });
+    let mine = json!({ "team": { "key": { "eq": "ENG" } }, "and": [
+        { "creator": { "isMe": { "eq": true } } },
+        { "assignee": { "displayName": { "eq": "ben" } } },
+        { "labels": { "some": { "name": { "eq": "bug" } } } },
+    ] });
     let ask = |filter: Value| ("ask issues".to_owned(), json!({ "filter": filter }));
-    assert_eq!(asked(&server), [ask(searched), ask(open)]);
+    assert_eq!(asked(&server), [ask(searched), ask(open), ask(mine)]);
 }
 
 #[tokio::test]
@@ -112,8 +126,8 @@ async fn an_issue_is_made_and_goes_through_the_states_of_its_team() {
     .await;
     assert_eq!(linear.places().await.unwrap(), [("ENG".to_owned(), "Engine".to_owned())]);
     assert_eq!(linear.create_issue(" Crash ", "Why").await.unwrap(), 14);
-    linear.change_issue(12, &IssueAct::Close { not_planned: false }).await.unwrap();
-    linear.change_issue(12, &IssueAct::Close { not_planned: true }).await.unwrap();
+    linear.change_issue(12, &IssueAct::Close { not_planned: false, duplicate: false }).await.unwrap();
+    linear.change_issue(12, &IssueAct::Close { not_planned: true, duplicate: false }).await.unwrap();
     linear.change_issue(12, &IssueAct::Reopen).await.unwrap();
     linear.change_issue(12, &IssueAct::Rename { title: "Crash on start".into() }).await.unwrap();
     let failure = linear.change_issue(12, &IssueAct::Comment { body: "Hm".into() }).await.unwrap_err();
@@ -149,5 +163,8 @@ async fn an_issue_that_moved_away_is_left_alone_and_refusals_are_told() {
     assert_eq!(failure.message, "Linear: ENG-12 is in another team now");
     assert_eq!(asked(&server).len(), 1);
     assert_eq!(linear.places().await.unwrap_err().reason, Some(Reason::NoLinearKey));
-    assert_eq!(linear.issues(false, "").await.unwrap_err().message, "Linear: Rate limit exceeded");
+    assert_eq!(
+        linear.issues(&IssueQuery::plain(false, ""), 50).await.unwrap_err().message,
+        "Linear: Rate limit exceeded"
+    );
 }

@@ -26,6 +26,7 @@ fn several(app: &mut App) -> ProjectId {
         name: name.rsplit('/').next().unwrap_or(name).into(),
         found,
         state,
+        address: None,
     };
     let folders = vec![
         folder("docs", false, FolderState::Git),
@@ -72,6 +73,7 @@ pub fn beside(app: &mut App, open: bool) {
         name: it.name.clone(),
         found: false,
         state: FolderState::Git,
+        address: None,
     });
     app.tracked_known(project, Listed { folders: folders.collect(), offered: Vec::new() });
     let own = Outgoing { branch: Some("main".into()), onto: None, ..super::outgoing(false) };

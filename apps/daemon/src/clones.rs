@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use crucible_forge::Remote;
 use crucible_proto::{Cloning, Command, CommandId, Failure, ProjectId, Reason, Reply};
 use tokio::sync::Notify;
 
@@ -12,6 +13,9 @@ use crate::storage::refused;
 
 #[derive(Clone, Default)]
 pub struct Clones(Arc<Mutex<BTreeMap<ProjectId, Running>>>);
+
+/// What a project has is read before it gets one more, and two may be there at once.
+static ADDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 struct Running {
     about: Cloning,
@@ -67,19 +71,31 @@ impl Clones {
 impl Begun {
     /// Ends once the project is there.
     pub async fn run(self, engine: Engine, address: &str) -> Result<Reply, Failure> {
+        self.clone(address).await?;
+        // What is checked out may not have that folder.
+        if !self.root.is_dir() {
+            return Err(Reason::NoFolder.into());
+        }
+        // It leaves the list last, so that it is never missing from both.
+        add(&engine, self.project, self.name.clone(), &self.root).await
+    }
+
+    /// Ends once the repository belongs to a project that is there already.
+    pub async fn beside(self, engine: Engine, project: ProjectId, address: &str) -> Result<Reply, Failure> {
+        if !is_of(&self.folder, address).await {
+            self.clone(address).await?;
+        }
+        let _held = ADDING.lock().await;
+        engine.track(project, self.folder.clone()).await
+    }
+
+    async fn clone(&self, address: &str) -> Result<(), Failure> {
         let report = |percent| {
             if let Some(it) = self.clones.running().get_mut(&self.project) {
                 it.about.percent = percent;
             }
         };
-        let cloned = crucible_git::clone(address, &self.folder, report, self.stop.notified()).await;
-        // It leaves the list last, so that it is never missing from both.
-        match cloned {
-            // What is checked out may not have that folder.
-            Ok(()) if !self.root.is_dir() => Err(Reason::NoFolder.into()),
-            Ok(()) => add(&engine, self.project, self.name.clone(), &self.root).await,
-            Err(error) => Err(refused(error)),
-        }
+        crucible_git::clone(address, &self.folder, report, self.stop.notified()).await.map_err(refused)
     }
 }
 
@@ -87,6 +103,16 @@ impl Drop for Begun {
     fn drop(&mut self) {
         self.clones.running().remove(&self.project);
     }
+}
+
+/// Whether the repository is in this folder already, whichever way it was cloned.
+async fn is_of(folder: &Path, address: &str) -> bool {
+    if !folder.join(".git").exists() {
+        return false;
+    }
+    let Ok(Some(origin)) = crucible_git::origin(folder).await else { return false };
+    let home = |it: &str| Remote::read(it).map(|it| format!("{}/{}", it.host, it.path).to_lowercase());
+    origin == address || home(&origin).is_some_and(|it| Some(it) == home(address))
 }
 
 /// Makes a folder with an empty repository, and a project of it.

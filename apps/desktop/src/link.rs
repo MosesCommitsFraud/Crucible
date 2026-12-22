@@ -17,11 +17,11 @@ use crucible_proto::{
     Cookies, Discussing, Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found, GuideNow, Issue,
     IssueAct, IssueDetail, IssuePlace, IssueQuery, IssueSource, IssueTemplate, Kept, KnownProject,
     LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program,
-    ProjectId, Publish, Published, Pull, PullAct, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich,
-    Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said,
-    SecretReference, SecretStore, SecretStoreChange, Section, Server, Skill, Span, Spent, TerminalData,
-    TerminalId, TerminalPlace, ThreadId, Time, ToolLeave, Touched, TurnId, Underway, Verdict, WorktreeSetup,
-    Writing, WritingNow,
+    ProjectFolder, ProjectId, Publish, Published, Pull, PullAct, PullDetail, PullEdit, PullOptions,
+    PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct,
+    RunDetail, Said, SecretReference, SecretStore, SecretStoreChange, Section, Server, Skill, Span, Spent,
+    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, ToolLeave, Touched, TurnId, Underway, Verdict,
+    WorktreeSetup, Writing, WritingNow,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -99,6 +99,8 @@ pub enum News {
     /// The last is whether there is one without a commit yet.
     Repository(ProjectId, Option<Repository>, bool),
     ProjectFolders(ProjectId, Listed),
+    /// Its other repositories, with what they can be cloned from.
+    Clonable(ProjectId, Vec<ProjectFolder>),
     Initialized(ProjectId, Result<(Option<Repository>, bool), Failure>),
     /// What the commit or push of a thread is at.
     Underway(ThreadId, Underway),
@@ -312,6 +314,9 @@ pub enum News {
     Ignored(ProjectId, String, crate::placing::Listed),
     /// The project with this id is on the computer where it was wanted, without these files.
     Placed(ProjectId, Result<Vec<copy::Uncopied>, Failure>),
+    /// Another repository belongs to a project on another computer, or why not. It was cloned under this id and has
+    /// this name.
+    Beside(ProjectId, String, Result<(), Failure>),
     /// A new project is there, or why not.
     Made(ProjectId, Result<(), Failure>),
     Files(ThreadId, Result<Files, Failure>),
@@ -363,6 +368,7 @@ enum Wish {
     Repository(ProjectId),
     InitRepository(ProjectId),
     ProjectFolders(ProjectId),
+    Clonable(ProjectId),
     Switch(ProjectId, String, bool),
     Setup(ProjectId),
     Skills(String, Option<ProjectId>),
@@ -1467,6 +1473,11 @@ impl Link {
         self.wish(Wish::ProjectFolders(project));
     }
 
+    /// The same with addresses. An older daemon does not know any of it, and then there are none.
+    pub fn clonable(&self, project: ProjectId) {
+        self.wish(Wish::Clonable(project));
+    }
+
     pub fn push(&self, at: impl Into<Spot>) {
         self.about(at, Ask::Push);
     }
@@ -2339,8 +2350,7 @@ async fn serve(
                     });
                 }
                 Some(Wish::Place(place, from, to)) => {
-                    let report = report.clone();
-                    tokio::spawn(async move { report(copy::place(*place, from, to).await) });
+                    tokio::spawn(copy::place(*place, from, to, report.clone()));
                 }
                 Some(Wish::Ignored(project, words)) => {
                     let (client, report) = (client.clone(), report.clone());
@@ -2577,11 +2587,22 @@ async fn serve(
                     });
                 }
                 Some(Wish::ProjectFolders(project)) => {
-                    ask(&client, Call::ProjectFolders { project }, &report, move |reply| match reply {
+                    ask(&client, Call::ProjectFolders { project, addresses: false }, &report, move |reply| match reply {
                         Reply::ProjectFolders { folders, offered, .. } => {
                             Some(News::ProjectFolders(project, Listed { folders, offered }))
                         }
                         _ => None,
+                    });
+                }
+                Some(Wish::Clonable(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::ProjectFolders { project, addresses: true };
+                        let folders = match client.call(call).await {
+                            Ok(Reply::ProjectFolders { folders, .. }) => folders,
+                            _ => Vec::new(),
+                        };
+                        report(News::Clonable(project, folders));
                     });
                 }
                 Some(Wish::Switch(project, branch, create)) => {

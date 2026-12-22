@@ -148,6 +148,7 @@ pub fn list(project: &Project) -> Result<Reply, Failure> {
         name: it.name.clone(),
         found,
         state: state(Path::new(&it.path)),
+        address: None,
     };
     let inner: Vec<_> = found(root).into_iter().filter(|it| !is_added(it)).collect();
     let (file, offered) = listed(root).unzip();
@@ -158,6 +159,16 @@ pub fn list(project: &Project) -> Result<Reply, Failure> {
     let folders =
         added.iter().map(|it| as_folder(it, false)).chain(inner.iter().map(|it| as_folder(it, true)));
     Ok(Reply::ProjectFolders { folders: folders.collect(), file, offered })
+}
+
+/// What a project tracks once this one belongs to it as well, or `None` if it does already.
+pub fn with(project: &Project, folder: &Path) -> Option<Vec<TrackedFolder>> {
+    // The window may have written the signs between the folders in another way.
+    let folder: PathBuf = folder.components().collect();
+    let new = tracked(&folder);
+    let known = found(Path::new(&project.root));
+    let has = known.iter().chain(&project.tracked).any(|it| same(&it.path, &new.path));
+    (!has).then(|| project.tracked.iter().cloned().chain([new]).collect())
 }
 
 /// Whether the project has this one, just as it was named by [`list`].

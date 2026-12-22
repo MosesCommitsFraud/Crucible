@@ -1,6 +1,6 @@
 //! One repository on two computers, which is one project.
 
-use crucible_proto::{IgnoredFile, Load, ProjectId, Repository, TurnState};
+use crucible_proto::{FolderState, IgnoredFile, Load, ProjectFolder, ProjectId, Repository, TurnState};
 
 use super::Scene;
 use crate::app::App;
@@ -50,6 +50,27 @@ pub const SCENES: &[Scene] = &[
             file("trace.bin", 9_400_000),
         ];
         app.hear(News::Ignored(project, String::new(), Ok((files, false))));
+        let root = app.state.projects[&project].root.clone();
+        let folder = |path: String, name: &str, found, address: Option<&str>| ProjectFolder {
+            path,
+            name: name.into(),
+            found,
+            state: FolderState::Git,
+            address: address.map(str::to_owned),
+        };
+        app.hear(News::Clonable(
+            project,
+            vec![
+                folder("/srv/notizen".into(), "notizen", false, None),
+                folder("/srv/docs".into(), "docs", false, Some("git@github.com:example/docs.git")),
+                folder(
+                    format!("{root}/packages/tools"),
+                    "tools",
+                    true,
+                    Some("https://github.com/example/tools.git"),
+                ),
+            ],
+        ));
     }),
     ("ports", |app| {
         serving(app);

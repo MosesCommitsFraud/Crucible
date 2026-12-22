@@ -1,6 +1,6 @@
 //! A project goes to another computer.
 
-use crucible_proto::{IgnoredFile, Reason};
+use crucible_proto::{FolderState, IgnoredFile, ProjectFolder, Reason};
 
 use super::{Window, scene, texts};
 use crate::link::News;
@@ -28,6 +28,24 @@ fn a_project_goes_to_another_computer_with_the_files_the_user_saw() {
     let file = |path: &str, bytes| IgnoredFile { path: path.into(), bytes };
     let files = vec![file(".env", 10), file("big.bin", IgnoredFile::LARGEST + 1), file("crash.log", 20)];
     hear(&mut window, News::Ignored(project, String::new(), Ok((files, false))));
+    assert!(window.rt.state.placing.as_ref().is_some_and(|it| !it.is_listed()));
+    let folder = |path: &str, address: Option<&str>| ProjectFolder {
+        path: path.into(),
+        name: path.rsplit('/').next().unwrap().into(),
+        found: false,
+        state: FolderState::Git,
+        address: address.map(str::to_owned),
+    };
+    let folders = vec![
+        folder("/srv/docs", Some("https://github.com/example/docs.git")),
+        folder("/srv/tool", Some("https://github.com/example/tool.git")),
+        folder("/srv/own", None),
+    ];
+    hear(&mut window, News::Clonable(project, folders));
+    assert!(window.shows(texts.place_no_address));
+    window.click("/-srv-tool/take");
+    window.settle();
+    assert!(window.shows(&texts.place_clones.replacen("{}", "docs", 1)));
     assert!(window.shows("crash.log") && window.shows(texts.place_too_large));
     let taken = |window: &Window| window.rt.state.placing.as_ref().unwrap().taken().into_keys().collect();
     let names: Vec<String> = taken(&window);
@@ -55,6 +73,15 @@ fn a_project_goes_to_another_computer_with_the_files_the_user_saw() {
     let copy = window.rt.state.clones[0].project;
     hear(&mut window, News::Placed(copy, Ok(Vec::new())));
     assert!(window.shows(&texts.placed.replacen("{}", "server", 1)));
+    // Now the other repository follows, and is shown until it is there.
+    let clones = |window: &Window| window.rt.state.clones.clone();
+    let [other] = &clones(&window)[..] else { panic!("one more is wanted") };
+    assert_eq!(other.name, "docs");
+    hear(&mut window, News::Clones(Some("anna@server".into()), Vec::new()));
+    assert_eq!(clones(&window).len(), 1);
+    hear(&mut window, News::Beside(other.project, "docs".into(), Err(Reason::NoSignIn.into())));
+    assert!(clones(&window).is_empty());
+    assert!(window.shows(&texts.place_further_failed.replacen("{}", "docs", 1)));
 }
 
 fn has_problem(window: &Window) -> bool {

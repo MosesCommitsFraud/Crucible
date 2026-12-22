@@ -140,6 +140,9 @@ pub enum Call {
     /// The repositories that belong to the project besides its own folder. Answered with [`Reply::ProjectFolders`].
     ProjectFolders {
         project: ProjectId,
+        /// Also what each can be cloned from.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        addresses: bool,
     },
     /// Asks the same about another repository of the thread's project: what changed, and to commit, push and open
     /// pull requests there. `repository` is the path of one of [`Reply::ProjectFolders`].
@@ -1020,6 +1023,15 @@ pub enum Call {
         /// The folder in it that is the project, if it is not all of it.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         within: String,
+    },
+    /// Copies another repository of a project that is there already, and adds it to the project unless it lies in
+    /// its folder. The folder may exist if it is the same repository. [`Call::Clones`] lists it under the id
+    /// `clone`, which [`Call::StopClone`] takes as well.
+    CloneBeside {
+        project: ProjectId,
+        clone: ProjectId,
+        address: String,
+        folder: String,
     },
     /// The files of a project that Git ignores, without folders that it ignores as a whole. Only those with these
     /// words in their path, if there are any. Answered with [`Reply::Ignored`].
@@ -2084,7 +2096,7 @@ mod tests {
             Call::Uncommitted { thread },
             Call::Underway { thread },
             Call::InitRepository { project: ProjectId::new() },
-            Call::ProjectFolders { project: ProjectId::new() },
+            Call::ProjectFolders { project: ProjectId::new(), addresses: true },
             Call::Within { repository: "/srv/ada/docs".into(), ask: Box::new(Call::Push { thread }) },
             Call::CommitPart {
                 thread,
@@ -2118,6 +2130,12 @@ mod tests {
                 address: "a".into(),
                 folder: "/b".into(),
                 within: "web".into(),
+            },
+            Call::CloneBeside {
+                project: ProjectId::new(),
+                clone: ProjectId::new(),
+                address: "a".into(),
+                folder: "/b".into(),
             },
             Call::IgnoredFiles { project: ProjectId::new(), words: "env".into() },
             Call::TakeFile { project: ProjectId::new(), path: ".env".into() },

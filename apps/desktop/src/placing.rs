@@ -2,11 +2,12 @@
 //! chose. They only go over this window, and nothing of what is in them is shown or written down.
 
 mod address;
+mod further;
 pub mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crucible_proto::{Cloning, Defaults, Failure, IgnoredFile, ProjectId, Reason};
+use crucible_proto::{Cloning, Defaults, Failure, IgnoredFile, ProjectFolder, ProjectId, Reason};
 use rune::{TextEdit, Tx};
 
 use crate::app::App;
@@ -37,6 +38,12 @@ pub struct Placing {
     found: Option<(String, Listed)>,
     /// `None` until the user changed something about it.
     chosen: Option<BTreeMap<String, u64>>,
+    /// The other repositories of the project, once they are known.
+    more: Option<Vec<ProjectFolder>>,
+    /// The paths of those that stay here.
+    left: BTreeSet<String>,
+    /// Those that are cloned as soon as the project is there.
+    begun: Vec<Cloning>,
     pub problem: Option<String>,
 }
 
@@ -88,7 +95,7 @@ impl Placing {
 
     /// Whether the user saw what would be taken along.
     pub fn is_listed(&self) -> bool {
-        self.all.is_some()
+        self.all.is_some() && self.more.is_some()
     }
 
     pub fn take(&mut self, path: &str, bytes: u64) {
@@ -120,11 +127,15 @@ impl Placing {
 
 /// Those that are on their way.
 #[derive(Default)]
-pub struct Placed(BTreeMap<ProjectId, Placing>);
+pub struct Placed {
+    all: BTreeMap<ProjectId, Placing>,
+    /// Other repositories of a project that is there, by the ids they have while they are cloned.
+    beside: BTreeSet<ProjectId>,
+}
 
 impl Placed {
     pub fn contains(&self, project: ProjectId) -> bool {
-        self.0.contains_key(&project)
+        self.all.contains_key(&project) || self.beside.contains(&project)
     }
 }
 
@@ -159,11 +170,14 @@ impl App {
 
     /// Where the copy goes if the user does not say it.
     fn usual_place(&self, project: ProjectId, to: &Home) -> String {
-        let address = self.clone_address(project).unwrap_or_default();
+        self.usual_place_of(&self.clone_address(project).unwrap_or_default(), to)
+    }
+
+    fn usual_place_of(&self, address: &str, to: &Home) -> String {
         let keeps = self.defaults_at(to);
-        let name = by_host(&address).filter(|_| keeps.by_host);
+        let name = by_host(address).filter(|_| keeps.by_host);
         let name = name.map(|it| it.to_string_lossy().replace('\\', "/"));
-        let name = name.or_else(|| name_of(Kind::Clone, &address)).unwrap_or_default();
+        let name = name.or_else(|| name_of(Kind::Clone, address)).unwrap_or_default();
         let folder = keeps.folder.trim().trim_end_matches(['/', '\\']);
         format!("{}/{name}", if folder.is_empty() { "~" } else { folder })
     }
@@ -182,9 +196,13 @@ impl App {
             all: None,
             found: None,
             chosen: None,
+            more: None,
+            left: BTreeSet::new(),
+            begun: Vec::new(),
             problem: None,
         });
         if let Some(link) = &self.link {
+            link.clonable(project);
             link.ignored(project, String::new());
         }
         tx.focus_when_shown(view::FOLDER, false);
@@ -239,13 +257,22 @@ impl App {
             placing.problem = Some(texts.place_no_folder.into());
             return;
         }
-        let Some(placing) = self.placing.take() else { return };
+        let beside = self.chosen_further();
+        let Some(mut placing) = self.placing.take() else { return };
         let within = self.repositories.get(&placing.project).and_then(|it| it.as_ref()?.within.clone());
         let project = ProjectId::new();
         // Whatever is said about it from now on is about that computer.
         if let Some(address) = &placing.to {
             self.others.homes.put(Thing::Project(project), address);
+            beside.iter().for_each(|it| self.others.homes.put(Thing::Project(it.clone), address));
         }
+        let begun = beside.iter().map(|it| Cloning {
+            project: it.clone,
+            name: it.name.clone(),
+            folder: it.folder.clone(),
+            percent: 0,
+        });
+        placing.begun = begun.collect();
         let name = self.state.projects.get(&placing.project).map(|it| it.name.clone()).unwrap_or_default();
         self.clones.push(Cloning { project, name, folder: folder.clone(), percent: 0 });
         if let Some(link) = &self.link {
@@ -253,16 +280,16 @@ impl App {
             let source = (self.home_of(Thing::Project(placing.project)), placing.project);
             let target = (placing.to.clone(), project);
             let within = within.unwrap_or_default();
-            link.place(Place { source, target, address, folder, within, files });
+            link.place(Place { source, target, address, folder, within, files, beside });
         }
-        self.placed.0.insert(project, placing);
+        self.placed.all.insert(project, placing);
     }
 
     /// The project is on the other computer, perhaps without some of the files, or it will not be.
     pub fn placed(&mut self, project: ProjectId, result: Result<Vec<Uncopied>, Failure>) {
         self.cloned.insert(project);
         self.clones.retain(|it| it.project != project);
-        let Some(mut placing) = self.placed.0.remove(&project) else { return };
+        let Some(mut placing) = self.placed.all.remove(&project) else { return };
         let texts = self.texts(self.language.as_deref());
         let failed = match result {
             Ok(failed) => failed,
@@ -278,6 +305,7 @@ impl App {
                 return;
             }
         };
+        self.begin_beside(std::mem::take(&mut placing.begun));
         let name = self.name_of(&placing.to);
         if failed.is_empty() {
             let title = texts.placed.replacen("{}", &name, 1);
@@ -316,6 +344,9 @@ mod tests {
             all: Some(Ok((files, false))),
             found: None,
             chosen: None,
+            more: Some(Vec::new()),
+            left: BTreeSet::new(),
+            begun: Vec::new(),
             problem: None,
         }
     }

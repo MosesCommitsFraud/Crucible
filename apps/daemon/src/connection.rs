@@ -164,8 +164,8 @@ async fn read(
         };
         let result = match call {
             Call::Within { .. } => Err(Reason::NotOffered.into()),
-            Call::ProjectFolders { project } => {
-                let look = async move { engine.project_folders(project).await };
+            Call::ProjectFolders { project, addresses } => {
+                let look = async move { engine.project_folders(project, addresses).await };
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
@@ -1010,6 +1010,11 @@ async fn read(
             Call::CloneProject { project, address, folder, within } => {
                 let (engine, begun) = (engine.clone(), clones.begin(project, folder, &within));
                 later(message.id, &outgoing, async move { begun?.run(engine, &address).await });
+                continue;
+            }
+            Call::CloneBeside { project, clone, address, folder } => {
+                let (engine, begun) = (engine.clone(), clones.begin(clone, folder, ""));
+                later(message.id, &outgoing, async move { begun?.beside(engine, project, &address).await });
                 continue;
             }
             Call::CreateProject { project, folder } => {

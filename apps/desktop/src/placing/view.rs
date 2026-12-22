@@ -6,8 +6,8 @@ use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, ScrollSpec, TextStyle, col, el, icon, row, text};
 use rune_kit::{Checkbox, TextInput};
 
-use super::Placing;
 use super::address::{Way, way_of};
+use super::{Placing, further};
 use crate::app::App;
 use crate::handing::Home;
 use crate::others::Thing;
@@ -19,8 +19,8 @@ pub const FOLDER: &str = "place-folder";
 const WIDTH: f32 = 576.0;
 const TARGETS: f32 = 200.0;
 /// The list of files scrolls when it is higher.
-const HIGH: f32 = 208.0;
-const PATH: TextStyle = TextStyle { size: 12.0, line_height: 16.0, ..font::CODE };
+pub(super) const HIGH: f32 = 208.0;
+pub(super) const PATH: TextStyle = TextStyle { size: 12.0, line_height: 16.0, ..font::CODE };
 
 fn size_of(bytes: u64, texts: &Texts) -> String {
     let point = texts.decimal_point;
@@ -95,26 +95,25 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         .child(sides(app, placing, &project.root, look, layer))
         .child(over)
         .child(folder)
+        .children(further::list(app, placing, look))
         .child(files(placing, look))
         .children(problem.map(|it| it.role("alert")));
     let back = |app: &mut App| app.placing = None;
     let act = texts.place_act.replacen("{}", &name, 1);
     // In a low window the list may be out of sight, and nothing is copied that the user does not see.
     let taken = placing.taken().into_keys().collect::<Vec<_>>();
-    let copies = if taken.is_empty() {
-        String::new()
-    } else {
-        texts.place_copies.replacen("{}", &taken.join(", "), 1)
-    };
-    let copies = text(copies)
-        .key("copies")
-        .font(font::SMALL)
-        .color(t.muted_foreground)
-        .truncate()
-        .min_w(0.0)
-        .grow(1.0)
-        .shrink()
-        .help(taken.join("\n"));
+    let cloned = app.further().into_iter().filter(|it| placing.takes(it)).map(|it| it.name);
+    let cloned = cloned.collect::<Vec<_>>();
+    let along = [("copies", texts.place_copies, taken), ("clones", texts.place_clones, cloned)];
+    let along = along.into_iter().filter(|it| !it.2.is_empty()).map(|(key, said, all)| {
+        text(said.replacen("{}", &all.join(", "), 1))
+            .key(key)
+            .w_full()
+            .font(font::SMALL)
+            .color(t.muted_foreground)
+            .truncate()
+            .help(all.join("\n"))
+    });
     Sheet {
         key: "place-project",
         title: texts.place_title,
@@ -122,7 +121,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         width: WIDTH,
         body: Some(body),
         buttons: vec![
-            row().key("copying").w(0.0).grow(1.0).min_w(0.0).center_y().child(copies),
+            col().key("along").w(0.0).grow(1.0).min_w(0.0).children(along),
             Button::new(texts.cancel).kind(Kind::Outline).build(look, back).key("cancel"),
             // Nobody agrees to files that were not listed yet.
             Button::new(&act)

@@ -1,16 +1,15 @@
 //! What the user and the agent said, and what can be done with it.
 
-use crucible_kit::{Button, Kind, Size, clock, file, picture};
-use crucible_proto::{Attachment, Item, ItemId, ItemKind, TurnId};
+use crucible_kit::{Button, Kind, Size, clock};
+use crucible_proto::{Item, ItemId, ItemKind, TurnId};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, Tx, col, row, text};
-use rune_kit::{Case, Highlight, markdown};
+use rune::{El, Icon, Tx, col, row, text};
 
 use crate::Chat;
+use crate::attached::{GAP, TIGHT};
+use crate::named::names_any;
 use crate::view::Rows;
 
-/// How high the images of a message are.
-const PICTURE: f32 = 140.0;
 /// How much of the column a message of the user may take.
 const WIDEST: f32 = 0.8;
 
@@ -22,18 +21,21 @@ impl<S: 'static> Rows<'_, S> {
         };
         let theme = &self.look.theme;
         let widest = self.wide * WIDEST;
-        let attached = (!attachments.is_empty()).then(|| {
-            let shown = attachments.iter().map(|it| self.attachment(state, it).key(it.path.clone()));
-            row().key("attached").max_w(widest).gap(8.0).flex_wrap().justify_end().children(shown)
-        });
+        let attached = self.attached(state, attachments, widest, !said.is_empty());
+        let below = attached.is_some();
         let bubble = (!said.is_empty()).then(|| {
             col()
                 .key("bubble")
                 .max_w(widest)
                 .padding(12.0)
-                .radius(size::MESSAGE_RADIUS)
+                .corners([
+                    size::MESSAGE_RADIUS,
+                    if below { TIGHT } else { size::MESSAGE_RADIUS },
+                    size::MESSAGE_RADIUS,
+                    size::MESSAGE_RADIUS,
+                ])
                 .fill(theme.t.message)
-                .child(self.said(id, said))
+                .child(self.said(state, id, said))
         });
         let words = said.clone();
         let copy = (!words.is_empty()).then(|| {
@@ -53,22 +55,22 @@ impl<S: 'static> Rows<'_, S> {
         col()
             .hover_group()
             .items_end()
-            .children(attached.map(|it| it.mb(if said.is_empty() { 0.0 } else { 8.0 })))
+            .children(attached.map(|it| it.mb(if said.is_empty() { 0.0 } else { GAP })))
             .children(bubble)
             .child(about.mt(4.0))
     }
 
     /// What the user wrote, as they wrote it. Only where it has marks of Markdown it is more than text.
-    fn said(&self, id: ItemId, said: &str) -> El {
+    fn said(&self, state: &S, id: ItemId, said: &str) -> El {
         let theme = &self.look.theme;
         let found = self.chat.found_in(id);
-        if is_marked(said) {
+        let skills = (self.access.skills)(state).iter();
+        let skills = skills.filter(|it| said.contains(&format!("${}", it.name)));
+        let skills: Vec<_> = skills.map(|it| (it.name.clone(), it.detail.clone())).collect();
+        if is_marked(said) || names_any(said, &skills) {
             let style = theme.markdown().text(theme.text);
-            let mut shown = self.prose(&id.to_string(), said, false, style).hard_breaks(true);
-            if let Some((words, current)) = found {
-                shown = shown.highlights(marks(said, words, current));
-            }
-            return shown.build(&theme.kit);
+            let shown = self.written(&id.to_string(), said, false, style, Some(skills), found);
+            return shown.hard_breaks(true).build(&theme.kit);
         }
         let found = found.map(|(words, current)| {
             Chat::found_where(words, said).into_iter().map(move |it| theme.found.highlight(it, current))
@@ -80,18 +82,6 @@ impl<S: 'static> Rows<'_, S> {
             .wrap_anywhere()
             .selectable(true)
             .text_highlights(found.into_iter().flatten())
-    }
-
-    fn attachment(&self, state: &S, it: &Attachment) -> El {
-        if !it.image {
-            return file(self.look, &it.path);
-        }
-        let (enlarge, image) = (self.access.enlarge, it.clone());
-        picture(self.look, &it.name, (self.access.picture)(state, &it.path).as_ref(), PICTURE)
-            .cursor(Cursor::Pointer)
-            .role("button")
-            .focusable(true)
-            .on_press(move |state: &mut S| enlarge(state, image.clone()))
     }
 
     /// Goes back to before this message to write it anew. How far that reaches depends on what the agent and the
@@ -121,10 +111,8 @@ impl<S: 'static> Rows<'_, S> {
         let Some(Item { kind: ItemKind::Text { text }, turn, .. }) = self.chat.item(id) else { return col() };
         let streaming = self.chat.working() && self.chat.items().last().is_some_and(|it| it.id == id);
         let seen = self.chat.shown_of(id, text);
-        let mut shown = self.prose(&id.to_string(), seen, streaming, self.look.theme.markdown());
-        if let Some((words, current)) = self.chat.found_in(id) {
-            shown = shown.highlights(marks(seen, words, current));
-        }
+        let (style, found) = (self.look.theme.markdown(), self.chat.found_in(id));
+        let shown = self.written(&id.to_string(), seen, streaming, style, None, found);
         let shown = shown.build(&self.look.theme.kit);
         if !last {
             return col().px(4.0).child(shown);
@@ -159,11 +147,6 @@ impl<S: 'static> Rows<'_, S> {
         let said = clock(self.look.texts, id.made()?, self.now);
         Some(text(said).key("when").font(font::SMALL).color(self.look.theme.muted))
     }
-}
-
-fn marks(said: &str, words: &str, current: bool) -> Vec<(Vec<std::ops::Range<usize>>, Highlight)> {
-    let paint = if current { Highlight::current() } else { Highlight::new() };
-    markdown::find(said, words, Case::Insensitive).into_iter().map(|it| (it, paint.clone())).collect()
 }
 
 /// Whether what the user wrote has anything that Markdown draws in another way.

@@ -1,15 +1,19 @@
 //! The conversation with an agent: what was said, thought, read, run and changed.
 
 mod asking;
+mod attached;
 mod filling;
 mod find;
 mod message;
+mod minimap;
+mod named;
 mod opened;
 mod pace;
 mod progress;
 mod prose;
 mod rows;
 mod steps;
+mod table;
 mod task;
 mod turn;
 mod view;
@@ -18,18 +22,20 @@ use std::collections::HashMap;
 
 use crucible_kit::{Link, Texts};
 use crucible_proto::{
-    Attachment, Conversation, Event, Item, ItemId, ItemKind, ThreadId, Tool, ToolState, TurnId,
+    Attachment, Conversation, Event, Item, ItemId, ItemKind, Skill, ThreadId, Tool, ToolState, TurnId,
 };
 use rune::{Image, Tx};
 use rune_kit::diff::{self, DiffState};
 
 pub use filling::{Bucket, Filling, Level, Part, Piece};
 pub use find::find_bar;
+pub use minimap::minimap;
 pub use pace::Pace;
 pub use progress::{Agent, Mark, Todo};
 pub use prose::prose;
 pub use rows::Calls;
 use rows::Row;
+pub use table::{Copied, copied};
 use view::TRANSCRIPT;
 pub use view::{After, gutter, transcript};
 
@@ -55,6 +61,14 @@ pub struct Chat {
     calls: Calls,
     /// The text that is being written, once one keeps an eye on it.
     writing: Option<pace::Writing>,
+    marks: minimap::Marks,
+}
+
+/// A table with the ways to copy it. The button that opens `menu` is already there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableShown {
+    pub menu: String,
+    pub source: String,
 }
 
 impl Chat {
@@ -409,6 +423,10 @@ pub struct Access<S> {
     pub follow: fn(&mut S, Link, &mut Tx),
     /// Sends the message of a turn again that failed before it began. `true` goes without what failed.
     pub retry: fn(&mut S, TurnId, bool),
+    /// The skills the user may name in a message.
+    pub skills: fn(&S) -> &[Skill],
+    /// Opens the ways to copy a table.
+    pub copy_table: fn(&mut S, TableShown),
 }
 
 impl<S> Clone for Access<S> {

@@ -255,6 +255,7 @@ impl Actor {
                     self.background.push(Background {
                         id: ItemId::new().to_string(),
                         title: rest.into(),
+                        class: ToolClass::Command,
                         since: 0,
                     });
                     self.emit(ProviderEvent::Background(self.background.clone())).await;

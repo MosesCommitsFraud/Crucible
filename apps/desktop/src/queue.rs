@@ -8,6 +8,7 @@ use rune::{El, col, icon, row, text};
 use crate::app::App;
 use crate::approval::cards;
 use crate::attach::shown;
+use crate::background;
 
 /// So many are shown before the rest folds away.
 const SHOWN: usize = 3;
@@ -19,7 +20,7 @@ impl App {
     }
 }
 
-/// What the agent waits for, and what waits for the agent.
+/// What the agent waits for, what waits for the agent, and what goes on beside them.
 pub fn queue(app: &App, look: &Look) -> Vec<El> {
     let t = &look.theme.t;
     let waiting = app.thread().map(|it| it.queue.as_slice()).unwrap_or_default();
@@ -49,7 +50,7 @@ pub fn queue(app: &App, look: &Look) -> Vec<El> {
         });
         col().key("queue").w_full().pt(16.0).gap(12.0).items_end().children(messages).children(more)
     });
-    waits.into_iter().chain(cards(app, look)).chain(list).collect()
+    waits.into_iter().chain(cards(app, look)).chain(list).chain(background::lines(app, look)).collect()
 }
 
 /// Dashed and without a ground: it has not been sent yet.

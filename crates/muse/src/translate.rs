@@ -251,7 +251,12 @@ impl Translator {
                 _ => ToolState::Failed,
             };
             if tool.state == ToolState::Done {
-                self.beyond.push(Background { id: name.clone(), title: tool.title.clone(), since: 0 });
+                self.beyond.push(Background {
+                    id: name.clone(),
+                    title: tool.title.clone(),
+                    class: tool.class,
+                    since: 0,
+                });
                 self.helpers.insert(name, shown.item);
             }
             step.events.push(ProviderEvent::Item { id: shown.id, kind: ItemKind::Tool(tool) });

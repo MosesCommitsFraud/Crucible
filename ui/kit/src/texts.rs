@@ -765,6 +765,16 @@ texts! {
     turn_interrupted: "Der Durchlauf wurde unterbrochen", "The turn was interrupted";
     copy: "Kopieren", "Copy";
     copy_code: "Code kopieren", "Copy code";
+    copy_table: "Tabelle kopieren", "Copy table";
+    copy_as_markdown: "Als Markdown kopieren", "Copy as Markdown";
+    copy_as_csv: "Als CSV kopieren", "Copy as CSV";
+    copy_as_html: "Als HTML kopieren", "Copy as HTML";
+    copy_for_chat_apps: "Für Chat-Apps kopieren", "Copy for chat apps";
+    go_to_message: "Zur Nachricht springen: {}", "Jump to message: {}";
+    user_message: "Benutzernachricht", "User message";
+    some_file: "Datei", "File";
+    previous_turn: "Vorherige Runde", "Previous turn";
+    next_turn: "Nächste Runde", "Next turn";
     wrap_lines: "Zeilen umbrechen", "Wrap lines";
     no_wrap_lines: "Zeilenumbruch deaktivieren", "Disable line wrap";
     scroll_to_end: "Zum Ende scrollen", "Scroll to end";
@@ -822,6 +832,10 @@ texts! {
     queue: "Nachricht einreihen", "Queue message";
     steer: "Nachricht zum Umlenken senden", "Steer message";
     stop: "Generierung stoppen", "Stop generation";
+    stop_background: "Stoppen", "Stop";
+    goes_on: "Läuft · ", "Running · ";
+    several_go_on: "Führt {} aus", "Running {}";
+    and_more: "{} weitere", "{} more";
     queued: "Eingereihte Nachricht", "Queued message";
     send_now: "Jetzt senden", "Send now";
     into_the_turn: "In die aktuelle Runde senden", "Send into the current turn";
@@ -2122,6 +2136,9 @@ texts! {
     #counts
     tools_count: ("1 Werkzeug", "{n} Werkzeuge"), ("1 tool", "{n} tools");
     taken_back: ("1 Nachricht zurückgenommen", "{n} Nachrichten zurückgenommen"), ("1 message taken back", "{n} messages taken back");
+    in_background_agents: ("1 Subagent", "{n} Subagents"), ("1 subagent", "{n} subagents");
+    in_background_commands: ("1 Befehl", "{n} Befehle"), ("1 command", "{n} commands");
+    in_background_others: ("1 Hintergrundaufgabe", "{n} Hintergrundaufgaben"), ("1 background task", "{n} background tasks");
     show_all_queued: ("1 eingereihte Nachricht anzeigen", "Alle {n} eingereihten Nachrichten anzeigen"), ("Show 1 queued message", "Show all {n} queued");
     comments: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
     without_pull: ("1 Commit ohne Pull Request", "{n} Commits ohne Pull Request"), ("1 commit without a pull request", "{n} commits without a pull request");

@@ -457,6 +457,7 @@ pub struct App {
     pub page: Option<Page>,
     pub problem: Option<Failure>,
     pub asks: Asks,
+    pub table: crate::table::Table,
     /// The failed turn whose error was put away.
     pub seen_failed: Option<TurnId>,
     /// Whether the user works in this window.
@@ -648,6 +649,7 @@ impl App {
             roomy: Cell::new(false),
             problem: None,
             asks: Asks::default(),
+            table: Default::default(),
             seen_failed: None,
             focused: true,
             teller: None,

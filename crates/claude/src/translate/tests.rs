@@ -391,10 +391,10 @@ fn background_work_is_known_until_the_list_is_empty() {
         let events = run.read(line).events;
         let [ProviderEvent::Background(now)] = &events[..] else { panic!("{events:?}") };
         assert_eq!(run.0.background, !now.is_empty());
-        now.iter().map(|it| format!("{} {}", it.id, it.title)).collect::<Vec<_>>()
+        now.iter().map(|it| format!("{} {} {:?}", it.id, it.title, it.class)).collect::<Vec<_>>()
     };
     let task = json!({ "task_id": "b1", "task_type": "local_bash", "description": "npm run dev" });
-    assert_eq!(tasks(json!([{ "task_id": "w", "ambient": true }, task])), ["b1 npm run dev"]);
+    assert_eq!(tasks(json!([{ "task_id": "w", "ambient": true }, task])), ["b1 npm run dev Command"]);
     assert!(
         tasks(json!([{ "task_id": "w", "ambient": true }, { "task_id": "r", "off_host": true }])).is_empty()
     );

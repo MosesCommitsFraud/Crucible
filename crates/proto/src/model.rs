@@ -940,6 +940,8 @@ pub struct Background {
     /// The provider's name for it.
     pub id: String,
     pub title: String,
+    #[serde(default)]
+    pub class: ToolClass,
     /// When the daemon first heard of it.
     #[serde(default)]
     pub since: Time,

@@ -1,0 +1,78 @@
+//! What the conversation itself offers: names that lead to files, tables to copy, and marks to go by.
+
+use crucible_proto::ItemKind;
+use rune::Key;
+
+use super::{Window, scene, texts};
+use crate::tabs::Tab;
+
+#[test]
+fn a_file_the_user_names_leads_there() {
+    let mut window = Window::new(|app| *app = scene("harbor-sent"));
+    window.settle();
+    assert!(window.shows("checkout.test.ts") && !window.shows("@tests/checkout.test.ts"));
+    // A file that was sent along leads there as well.
+    window.click_text("checkout-plan.pdf");
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.beside() && app.tab == Tab::Files);
+}
+
+#[test]
+fn a_table_is_copied_as_it_is_needed() {
+    let clipboard = rune::clipboard::memory();
+    let mut window = Window::new(|app| *app = scene("harbor"));
+    window.rt.use_clipboard(&clipboard);
+    window.settle();
+    let copy = |window: &mut Window, how: &str| {
+        window.press_on("the button", |it| {
+            it.label.as_deref() == Some(texts().copy_table) && it.role == "button"
+        });
+        window.settle();
+        window.click(&format!("/{how}"));
+        window.settle();
+    };
+    copy(&mut window, "csv");
+    let csv = "Check,Result\nUnit tests,14 passed\nTypecheck,Clean\nBundle size,+1.2 kB";
+    assert_eq!(clipboard.text().unwrap().as_str(), csv);
+    copy(&mut window, "chat-apps");
+    let lined_up =
+        "```\nCheck        Result\n-----------  ---------\nUnit tests   14 passed\nTypecheck    Clean\n";
+    let text = clipboard.text().unwrap();
+    assert!(text.starts_with(lined_up), "{}", text.as_str());
+}
+
+#[test]
+fn marks_lead_to_what_the_user_wrote() {
+    let mut window = Window::sized((1280.0, 420.0), |app| *app = scene("harbor-code"));
+    window.settle();
+    let mine = |app: &crate::app::App| {
+        let all = app.chat.items().iter();
+        all.filter(|it| matches!(it.kind, ItemKind::User { .. }))
+            .map(|it| it.id.to_string())
+            .collect::<Vec<_>>()
+    };
+    let first = mine(&window.rt.state)[0].clone();
+    let in_sight =
+        |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with(&first) && it.rect[1] > 0.0);
+    assert!(!in_sight(&window), "the end is shown first");
+    let [x, y, ..] = window.rect("the marks", |it| it.path.ends_with("/minimap/rail/turns"));
+    window.press_at(x + 4.0, y + 8.0);
+    window.settle();
+    assert!(in_sight(&window));
+    // The card says what was said there while the pointer stays.
+    assert!(window.rt.elements().iter().any(|it| it.path.contains("/told/card/")));
+    window.press(Key::Escape);
+}
+
+#[test]
+fn what_goes_on_in_the_background_is_listed_at_the_end() {
+    let mut window = Window::new(|app| *app = scene("harbor-backgrounds"));
+    window.settle();
+    assert!(window.shows("Review the queue for races") && window.shows(texts().stop_background));
+    let count = (texts().in_background_commands)(2);
+    assert!(window.shows(&count));
+    let mut window = Window::new(|app| *app = scene("harbor-background"));
+    window.settle();
+    assert!(window.shows(texts().goes_on.trim()) && !window.shows(&count));
+}

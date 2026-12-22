@@ -534,7 +534,12 @@ fn what_the_agent_brings_along_stays_with_the_turn() {
 #[test]
 fn what_goes_on_in_the_background_is_known_and_ends_with_the_session() {
     let mut world = World::new();
-    let mut tasks = vec![Background { id: "b1".into(), title: "npm run dev".into(), since: 0 }];
+    let mut tasks = vec![Background {
+        id: "b1".into(),
+        title: "npm run dev".into(),
+        class: ToolClass::Command,
+        since: 0,
+    }];
     world.report(ProviderEvent::Background(tasks.clone()));
     tasks[0].since = world.now;
     assert_eq!(world.record().background, tasks);

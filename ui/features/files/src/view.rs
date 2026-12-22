@@ -2,7 +2,7 @@
 
 use crucible_kit::{Look, explorer, left_for_files};
 use crucible_theme::font;
-use rune::{El, Image, Tx, col, row, text};
+use rune::{El, Image, PointerPress, Tx, col, row, text};
 
 use crate::{Browser, Change, Quote, bar, browse, crumbs, manage, page};
 
@@ -51,6 +51,8 @@ pub struct Access<S> {
     pub trash: fn(&mut S, &str, &mut Tx),
     /// The file as an image, if it is one. With another version it has to be loaded again.
     pub picture: fn(&S, &str, &str) -> Option<Image>,
+    /// Opens the menu for an image, by its path.
+    pub offer_picture: Option<fn(&mut S, &str, PointerPress)>,
     /// Shows a diagram in the whole window.
     pub enlarge_diagram: fn(&mut S, String),
     /// Puts a part of the file into the message that is being written.

@@ -9,7 +9,9 @@ use rune::{Color, Cx, Edge, El, SystemContrast, Titlebar, col, el, row, text};
 use crate::app::App;
 use crate::attach;
 use crate::beyond;
+use crate::enlarged::Enlarged;
 use crate::header::header;
+use crate::picture_menu::image_at;
 use crate::sliding::{Drawn, Slide};
 use crate::{
     actions, agents, broken, commit, composer, deleting, desk, environments, hero, info, moving, palette,
@@ -35,7 +37,10 @@ pub const CHAT: Access<App> = Access {
     shows_changes: App::shows_changes,
     show_changes: App::show_changes_of,
     picture: |app, path| app.pictures.get(path),
+    image_at: |app, source| image_at(app, &app.thread()?.workdir, source),
     enlarge: App::enlarge,
+    enlarge_one_of: |app, images, at| app.enlarged = Some(Enlarged::new(images, at, false)),
+    offer_picture: App::offer_picture,
     follow: App::follow_link,
     retry: App::retry,
     skills: App::known_skills,
@@ -183,6 +188,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     storage::dialog(app, &look, &mut layer);
     themes::dialogs(app, &look, cx.window_size().0, &mut layer);
     crate::enlarged::dialog(app, &look, cx.window_size(), &mut layer);
+    crate::picture_menu::overlay(app, &look, &mut layer);
     attach::diagram_dialog(app, &look, cx.window_size(), &mut layer);
     crate::html::dialog(app, &look, cx.window_size(), &mut layer);
     crate::pull_list::hints::overlays(app, &look, &mut layer);

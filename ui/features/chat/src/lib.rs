@@ -11,6 +11,7 @@ mod named;
 mod opened;
 mod pace;
 mod page;
+mod pictured;
 mod progress;
 mod prose;
 mod rows;
@@ -29,7 +30,7 @@ use crucible_proto::{
     Attachment, Conversation, Event, HtmlPage, Item, ItemId, ItemKind, Skill, ThreadId, Tool, ToolState,
     TurnId, cited_quotes,
 };
-use rune::{Image, Tx};
+use rune::{Image, PointerPress, Tx};
 use rune_kit::diff::{self, DiffState};
 
 pub use bookmark::{Bookmark, ROWS};
@@ -456,8 +457,14 @@ pub struct Access<S> {
     pub show_changes: fn(&mut S, TurnId, Option<&str>, &mut Tx),
     /// The image in this file, as soon as it is loaded.
     pub picture: fn(&S, &str) -> Option<Image>,
+    /// The image that an answer names, if it is a file here.
+    pub image_at: fn(&S, &str) -> Option<Attachment>,
     /// Shows it in full size.
     pub enlarge: fn(&mut S, Attachment),
+    /// The same for one of several that belong together.
+    pub enlarge_one_of: fn(&mut S, Vec<Attachment>, usize),
+    /// Opens the menu for an image, by its path.
+    pub offer_picture: fn(&mut S, &str, PointerPress),
     /// Whether an answer that a message quotes can be shown.
     pub has_answer: fn(&S, ItemId) -> bool,
     pub show_answer: fn(&mut S, ItemId, &mut Tx),

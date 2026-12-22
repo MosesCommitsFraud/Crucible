@@ -3,14 +3,12 @@
 use crucible_kit::{Button, Kind, Look, Size, file, framed};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Color, Cursor, Drag, El, FileDialogOptions, Icon, Image, Key, KeyEvent, Phase, PointerPress, Tx, col, el,
-    row, text,
+    Color, Cursor, Drag, El, Icon, Image, Key, KeyEvent, Phase, PointerPress, Tx, col, el, row, text,
 };
-use rune_kit::{Dialog, DialogMetrics, MenuItem, context_menu};
+use rune_kit::{Dialog, DialogMetrics};
 
 use super::{Enlarged, draw};
 use crate::app::App;
-use crate::reason::own;
 
 /// How much of the window stays visible around an image.
 const AROUND: [f32; 2] = [0.92, 0.86];
@@ -100,7 +98,6 @@ pub fn dialog(app: &App, look: &Look, (wide, high): (f32, f32), layer: &mut Vec<
         })
         .child(body)
         .build(&kit, layer);
-    menu(app, look, layer);
 }
 
 const SIDE: f32 = 32.0;
@@ -178,7 +175,11 @@ fn picture(
                 }
             }
         })
-        .on_secondary_press(|app: &mut App, at: PointerPress, _: &mut Tx| app.enlarged_menu = Some(at))
+        .on_secondary_press(|app: &mut App, at: PointerPress, _: &mut Tx| {
+            if let Some(path) = app.enlarged.as_ref().map(|it| it.image().path.clone()) {
+                app.offer_picture(&path, at);
+            }
+        })
 }
 
 fn missing(look: &Look, it: &Enlarged) -> El {
@@ -229,55 +230,4 @@ fn below(app: &App, look: &Look, it: &Enlarged, there: bool) -> El {
         .child(text(said).key("name").font(font::SMALL).color(Color::WHITE.alpha(0.8)).truncate())
         .children(draws)
         .children(adds)
-}
-
-/// What can be done with the file.
-fn menu(app: &App, look: &Look, layer: &mut Vec<El>) {
-    let (Some(at), Some(it)) = (app.enlarged_menu, &app.enlarged) else { return };
-    let texts = look.texts;
-    let [copied, saved, opened] = [0; 3].map(|_| it.image().clone());
-    let shown = app.pictures.enlarged(&it.image().path);
-    let item = |key: &str, glyph, said: &str| MenuItem::new(said).key(key).icon(glyph);
-    context_menu("image-menu", el(), Some(at))
-        .label(texts.more)
-        .on_close(|app: &mut App| app.enlarged_menu = None)
-        .item(item("path", &icons::COPY, texts.copy_whole_path).on_select_tx(
-            move |app: &mut App, tx: &mut Tx| {
-                app.enlarged_menu = None;
-                tx.copy(copied.path.clone());
-            },
-        ))
-        .item(item("save", &icons::DOWNLOAD, texts.save_image).on_select_tx(
-            move |app: &mut App, tx: &mut Tx| {
-                app.enlarged_menu = None;
-                let options =
-                    FileDialogOptions { file_name: Some(saved.name.clone()), ..FileDialogOptions::default() };
-                let from = saved.path.clone();
-                tx.save_file(options, move |app: &mut App, chosen, _| {
-                    let done = match chosen {
-                        Ok(Some(to)) => std::fs::copy(from, to).map(drop).map_err(|error| own(&error)),
-                        Ok(None) => Ok(()),
-                        Err(error) => Err(own(&error)),
-                    };
-                    if let Err(problem) = done {
-                        app.problem = Some(problem);
-                    }
-                });
-            },
-        ))
-        .item(item("copy", &icons::IMAGE, texts.copy_image).on_select_tx(
-            move |app: &mut App, tx: &mut Tx| {
-                app.enlarged_menu = None;
-                if let Some(image) = &shown {
-                    tx.copy_image(image);
-                }
-            },
-        ))
-        .item(item("open", &icons::EXTERNAL_LINK, texts.open_outside).on_select_tx(
-            move |app: &mut App, tx: &mut Tx| {
-                app.enlarged_menu = None;
-                drop(tx.open_path(&opened.path));
-            },
-        ))
-        .build_overlay(&look.theme.kit, layer);
 }

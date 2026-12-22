@@ -10,6 +10,7 @@ use crate::app::App;
 use crate::emblem::account_sign;
 use crate::overview::{Status, status};
 use crate::picker::{effort_name, short_name};
+use crate::picture_menu::image_at;
 use crate::tabs::Tab;
 use crate::usage::model_name;
 use crate::view::CHAT;
@@ -30,6 +31,7 @@ const ASIDE: Access<App> = Access {
     can_fork: |_, _| false,
     can_reply: |_| false,
     shows_changes: |_| false,
+    image_at: |app, source| image_at(app, &app.aside()?.workdir, source),
     has_answer: App::has_answer,
     show_answer: App::show_answer,
     follow,

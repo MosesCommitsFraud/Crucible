@@ -48,6 +48,7 @@ const FILES: Access<App> = Access {
         let path = Path::new(&app.thread()?.workdir).join(path);
         if is_image(&path) { app.pictures.large(&path, version) } else { None }
     },
+    offer_picture: Some(App::offer_opened_picture),
     enlarge_diagram: |app, source| app.enlarged_diagram = Some(source),
     quote: |app, Quote { path, lines: (first, last), text }, tx| {
         let lines = if first == last { first.to_string() } else { format!("{first}-{last}") };
@@ -364,7 +365,7 @@ impl App {
     }
 
     /// The same path with the one of the thread's folder before it.
-    fn full_path(&self, path: &str) -> Option<PathBuf> {
+    pub fn full_path(&self, path: &str) -> Option<PathBuf> {
         Some(Path::new(&self.thread()?.workdir).join(path))
     }
 

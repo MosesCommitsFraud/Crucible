@@ -161,7 +161,7 @@ impl<S: 'static> Rows<'_, S> {
         let seen = self.chat.shown_of(id, text);
         let (style, found) = (self.look.theme.markdown(), self.chat.found_in(id));
         let shown = self.written(&id.to_string(), seen, streaming, style, None, found);
-        let shown = shown.build(&self.look.theme.kit);
+        let shown = self.pictured(state, seen, shown).build(&self.look.theme.kit);
         if !last {
             return col().px(4.0).child(shown);
         }

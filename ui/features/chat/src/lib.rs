@@ -42,7 +42,7 @@ pub use minimap::{minimap, opening};
 pub use pace::Pace;
 pub use page::{Page, PagePart, page};
 pub use progress::{Agent, Mark, Todo};
-pub use prose::prose;
+pub use prose::{Logo, prose};
 pub use rows::Calls;
 use rows::Row;
 pub use select::{End, Selected};
@@ -486,6 +486,8 @@ pub struct Access<S> {
     pub open_agent: fn(&mut S, ItemId, &mut Tx),
     /// The skills the user may name in a message.
     pub skills: fn(&S) -> &[Skill],
+    /// The logo of the agent an account runs, by its id, and its colour if it has one.
+    pub logo: fn(&S, &str) -> Option<Logo>,
     /// Opens the ways to copy a table.
     pub copy_table: fn(&mut S, TableShown),
     /// Shows a diagram in the whole window.

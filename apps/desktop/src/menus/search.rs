@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
-use crucible_proto::ThreadId;
+use crucible_proto::{Account, Model, ThreadId};
 
 use super::Offer;
 
@@ -53,6 +53,38 @@ pub fn threads<'a>(all: impl Iterator<Item = (ThreadId, &'a str)>, word: &str, m
         all.filter_map(|(id, title)| Some((fit(&title.to_lowercase(), word)?.0, id))).collect();
     found.sort_by_key(|it| it.0);
     found.into_iter().take(most).map(|it| Offer::Thread(it.1)).collect()
+}
+
+/// The best `most`. A word holds no spaces, so `:`, `/` and `-` part it, as in `opus:work`. Each part has to begin a
+/// word of the names, for otherwise models would push files out of the list.
+pub fn models<'a>(
+    all: impl Iterator<Item = (&'a Account, &'a Model)>,
+    word: &str,
+    most: usize,
+) -> Vec<Offer> {
+    let spaced = word.replace([':', '/'], " ");
+    let parted = spaced.replace('-', " ");
+    if parted.chars().filter(|it| !it.is_whitespace()).count() < 2 {
+        return Vec::new();
+    }
+    let all: Vec<_> = all.map(|it| (it, format!("{} {} {}", it.1.name, it.0.provider, it.0.name))).collect();
+    let begins = |names: &str, part: &str| {
+        names.match_indices(part).any(|(at, _)| !names[..at].ends_with(char::is_alphanumeric))
+    };
+    let find = |words: &str| {
+        let mut found: Vec<_> = all
+            .iter()
+            .filter(|(_, names)| {
+                let names = names.to_lowercase();
+                words.split_whitespace().all(|it| begins(&names, it))
+            })
+            .map(|(it, _)| (fit(&it.1.name.to_lowercase(), words.trim()).map_or(4, |it| it.0), it))
+            .collect();
+        found.sort_by_key(|it| it.0);
+        found.into_iter().take(most).map(|(_, it)| Offer::Model(it.0.id.clone(), it.1.id.clone())).collect()
+    };
+    let found: Vec<Offer> = find(&spaced);
+    if found.is_empty() && parted != spaced { find(&parted) } else { found }
 }
 
 /// Without a word, those that lie the least deep. With one, names before folders, and starts before what is in between.

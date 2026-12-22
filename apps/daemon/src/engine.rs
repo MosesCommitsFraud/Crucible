@@ -2067,6 +2067,7 @@ impl Engine {
                             worktree: arguments.get("worktree").and_then(serde_json::Value::as_bool)
                                 == Some(true),
                             account: text("account").filter(|it| !it.is_empty()).map(str::to_owned),
+                            model: text("model").filter(|it| !it.is_empty()).map(str::to_owned),
                             kind: kind.map(str::to_owned),
                         };
                         self.ask(|reply| Message::StartTask { from: thread, wish, reply }).await
@@ -4187,7 +4188,7 @@ impl Worker {
     /// With `worktree`, the subagent gets a folder and a branch of its own, which start at the parent's.
     fn start_task(&mut self, from: ThreadId, wish: &crate::own::TaskWish) -> Result<String, Failure> {
         self.only_reads(from)?;
-        let crate::own::TaskWish { title, task, worktree, account, kind } = wish;
+        let crate::own::TaskWish { title, task, worktree, account, model, kind } = wish;
         let worktree = *worktree;
         let parent = self.state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?.clone();
         if worktree && parent.project.is_none() {
@@ -4211,7 +4212,7 @@ impl Worker {
             _ => None,
         };
         // A kind of task without an account takes the first model of its class that may work as the parent may.
-        let classed = match (kind, account) {
+        let classed = match (kind, account.as_ref().or(model.as_ref())) {
             (Some(kind), None) => {
                 let accounts = self.accounts_in(parent.project);
                 let mode = parent.mode;
@@ -4236,6 +4237,13 @@ impl Worker {
         let account_of = |it: ThreadId| threads.get(&it).map(|it| it.account.clone());
         let chosen = other.as_deref().unwrap_or(&parent.account);
         self.tasks.account_allows(chosen, busy, account_of)?;
+        if let Some(model) = model {
+            let account = self.providers.get(chosen).map(|it| self.tuning.dress(it.account()));
+            if !account.is_some_and(|it| it.models.iter().any(|it| it.id == *model)) {
+                let said = format!("the account {chosen} has no model {model}");
+                return Err(Failure::new(FailureKind::Invalid, said));
+            }
+        }
         let child = ThreadId::new();
         let create = Command::CreateThread {
             id: child,
@@ -4250,10 +4258,15 @@ impl Worker {
             remote: None,
             model: match &classed {
                 Some((_, model)) => Some(model.clone()),
+                None if model.is_some() => model.clone(),
                 None if other.is_some() => None,
                 None => parent.model.clone(),
             },
-            effort: if other.is_some() || classed.is_some() { None } else { parent.effort.clone() },
+            effort: if other.is_some() || classed.is_some() || model.is_some() {
+                None
+            } else {
+                parent.effort.clone()
+            },
             // Never more than the parent may.
             mode: parent.mode,
         };

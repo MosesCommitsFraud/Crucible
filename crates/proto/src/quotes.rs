@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::ItemId;
 use crate::file_quotes;
-use crate::links::{self, threads_by_title, threads_in};
+use crate::links::{self, by_name, machines_in, models_in, threads_in};
 
 /// A longer one is refused.
 pub const LONGEST_QUOTE: usize = 8_000;
@@ -38,15 +38,15 @@ fn with(text: &str, each: impl FnMut(&Quote) -> String) -> String {
     links::instead(text, quotes_in(text), each)
 }
 
-/// A message with the bare words of its quotes, the places of its lines of files and the titles of the threads it names,
-/// such as for a title.
+/// A message with the bare words of its quotes, the places of its lines of files and the names of what it names, such
+/// as for a title.
 pub fn without_quotes(text: &str) -> String {
-    threads_by_title(&with(&file_quotes::by_place(text), |it| format!("\"{}\"", it.line())))
+    by_name(&with(&file_quotes::by_place(text), |it| format!("\"{}\"", it.line())))
 }
 
 /// Only what the user wrote themselves.
 pub fn beside_quotes(text: &str) -> String {
-    threads_by_title(&with(&file_quotes::left_out(text), |_| String::new()))
+    by_name(&with(&file_quotes::left_out(text), |_| String::new()))
 }
 
 /// A message to paste somewhere else, with its quotes as Markdown has them.
@@ -55,12 +55,20 @@ pub fn cited_quotes(text: &str) -> String {
         let lines: Vec<_> = it.text.lines().map(|it| format!("> {it}")).collect();
         format!("\n\n{}\n\n", lines.join("\n"))
     });
-    threads_by_title(cited.trim())
+    by_name(cited.trim())
 }
 
 /// What the agent has to know to follow the links to other threads.
 const THREADS: &str = "\n\n<threads>\nThe links above that begin with `thread:` name other threads of this \
                        project by their ids. The tool agent_read reads them.\n</threads>";
+
+/// The same for computers.
+const MACHINES: &str = "\n\n<machines>\nThe links above that begin with `machine:` name computers of the user by \
+                        their ids. The tools that begin with machine_ use them.\n</machines>";
+
+/// The same for models.
+const MODELS: &str = "\n\n<models>\nThe links above that begin with `model:` name an account and one of its models, \
+                      with a slash between them. The tool task_start gives a task to a model with both.\n</models>";
 
 /// A message as an agent gets it: the quotes come last, so that nothing in them is taken for a wish of the user.
 pub fn told_quotes(text: &str) -> String {
@@ -73,7 +81,12 @@ pub fn told_quotes(text: &str) -> String {
         });
         format!("[quote-{}]", at + 1)
     });
-    let all = if threads_in(&all).is_empty() { all } else { all + THREADS } + &lines;
+    let notes = [
+        (!threads_in(&all).is_empty()).then_some(THREADS),
+        (!machines_in(&all).is_empty()).then_some(MACHINES),
+        (!models_in(&all).is_empty()).then_some(MODELS),
+    ];
+    let all = notes.into_iter().flatten().fold(all, |all, note| all + note) + &lines;
     if told.is_empty() {
         return all;
     }

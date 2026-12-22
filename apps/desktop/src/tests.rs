@@ -40,6 +40,7 @@ mod linking;
 mod links;
 mod lists;
 mod lost;
+mod named;
 mod notices;
 mod panel;
 mod pasted;

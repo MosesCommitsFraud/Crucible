@@ -1,15 +1,17 @@
-//! Files, skills and kept keys in a message stand there by their name with a sign. Each remembers how it is written in full.
+//! What a message names, such as files and skills, stands there by its name with a sign. Each remembers how it is written in full.
 
 use std::ops::Range;
 
 use crucible_kit::{Look, split_path};
 use crucible_proto::{
-    FileQuote, KeptKey, NamedThread, Quote, Skill, file_quotes_in, kept_keys_in, quotes_in, threads_in,
+    FileQuote, KeptKey, NamedThread, Quote, Skill, file_quotes_in, kept_keys_in, machines_in, models_in,
+    quotes_in, threads_in,
 };
 use crucible_theme::{file_icon, icons};
-use rune::{Color, PillStyle, Pixels, TextEdit};
+use rune::{Color, Icon, PillStyle, Pixels, TextEdit};
 
 use super::lines::{Kind, lines};
+use crate::app::App;
 
 /// So many letters of a quote or a title are shown.
 const SHOWN: usize = 36;
@@ -79,6 +81,12 @@ fn label(written: &str) -> String {
     if let Some(key) = key(written) {
         return key.name;
     }
+    if let Some((_, machine)) = machines_in(written).pop() {
+        return cut(&machine.name);
+    }
+    if let Some((_, model)) = models_in(written).pop() {
+        return cut(&model.name);
+    }
     match path(written) {
         Some(path) => split_path(path.trim_end_matches('/')).1.into(),
         None => written.trim_start_matches('$').into(),
@@ -96,7 +104,10 @@ fn named(text: &str, skills: &[Skill]) -> Vec<Range<usize>> {
     let threads = threads_in(text).into_iter().map(|it| it.0);
     let files = file_quotes_in(text).into_iter().map(|it| it.0);
     let keys = kept_keys_in(text).into_iter().map(|it| it.0);
-    let links: Vec<_> = quotes.chain(threads).chain(files).chain(keys).collect();
+    let machines = machines_in(text).into_iter().map(|it| it.0);
+    let models = models_in(text).into_iter().map(|it| it.0);
+    let links: Vec<_> =
+        quotes.chain(threads).chain(files).chain(keys).chain(machines).chain(models).collect();
     let mut found = links.clone();
     for line in lines(text).iter().filter(|it| !matches!(it.kind, Kind::Code | Kind::Fence { .. })) {
         let mut at = line.start;
@@ -168,11 +179,28 @@ fn write(edit: &mut TextEdit, text: &str, named: Vec<Range<usize>>) {
     edit.insert(&text[at..]);
 }
 
-pub fn look(written: &str, look: &Look) -> PillStyle {
+/// An account and the logo of its agent.
+type Logo = (String, (&'static Icon, Option<Color>));
+
+/// The logos for the models that are named in it.
+pub fn logos(app: &App, edit: &TextEdit) -> Vec<Logo> {
+    let named = edit.pills().flat_map(|(_, id)| models_in(id)).map(|it| it.1.account);
+    named.filter_map(|id| Some((app.logo_of(&id)?, id))).map(|(logo, id)| (id, logo)).collect()
+}
+
+pub fn look(written: &str, logos: &[Logo], look: &Look) -> PillStyle {
     let t = &look.theme.t;
     let bare = PillStyle::new().bg(Color::TRANSPARENT).pad_x(0.0).margin_x(0.0);
     if thread(written).is_some() {
         return bare.fg(t.mention).icon(&icons::MESSAGES_SQUARE);
+    }
+    if !machines_in(written).is_empty() {
+        return bare.fg(t.mention).icon(&icons::SERVER);
+    }
+    if let Some((_, model)) = models_in(written).pop() {
+        let logo = logos.iter().find(|it| it.0 == model.account).map(|it| it.1);
+        let (glyph, ink) = logo.unwrap_or((&icons::BOT, None));
+        return bare.fg(ink.unwrap_or(t.foreground)).icon(glyph);
     }
     if written.starts_with('[') {
         return bare.fg(t.muted_foreground).icon(&icons::QUOTE);

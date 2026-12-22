@@ -280,7 +280,7 @@ fn written(signs: String, color: Color, side: f32) -> El {
 }
 
 /// The logo of an agent, and its colour if it has one.
-fn logo(provider: &str) -> (&'static Icon, Option<Color>) {
+pub fn logo(provider: &str) -> (&'static Icon, Option<Color>) {
     match provider {
         "antigravity" => (&icons::ANTIGRAVITY, Some(Color::srgb(ANTIGRAVITY))),
         "anthropic" => (&icons::ANTHROPIC, None),

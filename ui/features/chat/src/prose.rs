@@ -7,7 +7,7 @@ use rune_kit::markdown::{self, CodeFrame, DiagramFrame, Dialect, InlineDecoratio
 use rune_kit::{Case, Highlight, Markdown, MarkdownStyle};
 
 use crate::callout::{self, CALLOUT};
-use crate::named::{self, KEY, SKILL, TABLE, Writer};
+use crate::named::{self, KEY, MACHINE, MODEL, SKILL, TABLE, Writer};
 use crate::run::command;
 use crate::table::longest_run;
 use crate::view::Rows;
@@ -28,13 +28,23 @@ pub fn prose<S: 'static>(chat: &Chat, look: &Look, access: Access<S>, id: &str, 
 /// What the user names a skill by, and what it does.
 pub(crate) type Named = (String, String);
 
+/// What a message of the user may name.
+#[derive(Clone)]
+pub(crate) struct Names {
+    pub(crate) skills: Vec<Named>,
+    /// The accounts of the models in it, with the logos of their agents.
+    pub(crate) logos: Vec<(String, Logo)>,
+}
+
+pub type Logo = (&'static Icon, Option<Color>);
+
 /// How a text is drawn, and the parts of it that are drawn on their own.
 struct Written<S> {
     look: Look,
     access: Access<S>,
     style: MarkdownStyle,
-    /// The skills the user names, or nothing for what an agent wrote.
-    skills: Option<Vec<Named>>,
+    /// Nothing for what an agent wrote.
+    names: Option<Names>,
     /// What the user looks for in it, and whether this is the text the search is at.
     found: Option<(String, bool)>,
     /// How wide a diagram may be.
@@ -53,7 +63,7 @@ impl<S: 'static> Rows<'_, S> {
         said: &str,
         streaming: bool,
         style: MarkdownStyle,
-        skills: Option<Vec<Named>>,
+        names: Option<Names>,
         found: Option<(&str, bool)>,
     ) -> Markdown {
         let (wrap, turned) = (self.look.wrap, self.chat.turned(&turned_of(id)));
@@ -61,7 +71,7 @@ impl<S: 'static> Rows<'_, S> {
         let found = found.map(|it| (it.0.to_owned(), it.1));
         let key = (self.look.theme.dark, self.look.math, id.to_owned(), found.clone());
         let written =
-            Written { look: self.look.clone(), access: self.access, style, skills, found, wide: self.wide };
+            Written { look: self.look.clone(), access: self.access, style, names, found, wide: self.wide };
         let diagram_key = (key.clone(), self.wide.to_bits(), wrap, turned.clone(), sources.clone());
         let diagram = written.diagram_frame(id, wrap, turned.clone(), sources);
         written
@@ -83,7 +93,7 @@ impl<S> Clone for Written<S> {
             look: self.look.clone(),
             access: self.access,
             style: self.style.clone(),
-            skills: self.skills.clone(),
+            names: self.names.clone(),
             found: self.found.clone(),
             wide: self.wide,
         }
@@ -96,9 +106,9 @@ impl<S: 'static> Written<S> {
         let theme = &self.look.theme;
         let (follow, offer, dark, t) = (self.access.follow, self.access.offer_link, theme.dark, theme.t);
         let writer = self
-            .skills
+            .names
             .as_ref()
-            .map_or(Writer::Agent, |skills| Writer::User(skills.iter().map(|it| it.0.clone()).collect()));
+            .map_or(Writer::Agent, |it| Writer::User(it.skills.iter().map(|it| it.0.clone()).collect()));
         let transform = named::transform(writer, tables, self.look.math);
         let marks = self.found.as_ref().map(|(words, current)| {
             let found =
@@ -106,8 +116,23 @@ impl<S: 'static> Written<S> {
             let paint = if *current { Highlight::current() } else { Highlight::new() };
             found.into_iter().map(move |it| (it, paint.clone()))
         });
-        let skills = self.skills.clone().unwrap_or_default();
-        let (mine, user) = (!skills.is_empty(), self.skills.is_some());
+        let mine = self.names.is_some();
+        let Names { skills, logos } =
+            self.names.clone().unwrap_or(Names { skills: Vec::new(), logos: Vec::new() });
+        let logo = move |url: &str| {
+            let account = url.strip_prefix(MODEL)?.split_once('/')?.0;
+            Some(logos.iter().find(|it| it.0 == account).map_or((&icons::BOT, None), |it| it.1))
+        };
+        let ink = {
+            let logo = logo.clone();
+            move |url: &str| match logo(url) {
+                _ if !mine => sign_ink(url, &t),
+                Some((_, ink)) => Some(ink.unwrap_or(t.foreground)),
+                None if url.starts_with(MACHINE) => Some(t.mention),
+                None => sign_ink(url, &t),
+            }
+        };
+        let ink_of_sign = ink.clone();
         let shown = Markdown::new(said)
             // The frame around the code has the look of the block.
             .style(self.style.clone().code_block(Color::TRANSPARENT, Color::TRANSPARENT))
@@ -116,21 +141,24 @@ impl<S: 'static> Written<S> {
             .scroll_wide(true)
             // Agents may quote anything, so nothing else opens.
             .link_targets(move |url| {
-                mentioned(url).is_some() || (mine && url.starts_with(SKILL)) || (user && url.starts_with(KEY))
+                let named = [SKILL, KEY, MACHINE, MODEL].iter().any(|it| url.starts_with(it));
+                if named { mine } else { mentioned(url).is_some() }
             })
             .link_help(move |url| {
                 let named = url.strip_prefix(SKILL)?;
                 skills.iter().find(|it| it.0 == named).map(|it| it.1.clone()).filter(|it| !it.is_empty())
             })
             .link_style(move |url| {
-                let ink = sign_ink(url, &t)?;
+                let ink = ink(url)?;
                 let look = Span::default().color(ink).weight(500.0).underline(Color::TRANSPARENT);
                 Some((look, LinkPaint::new().color(ink)))
             })
             .on_inline_text(move |ctx, _| {
                 let signs = ctx.links().iter().filter_map(|(from, _, url)| {
-                    let ink = sign_ink(url, &t)?;
+                    let ink = ink_of_sign(url)?;
                     let sign = match mentioned(url) {
+                        _ if url.starts_with(MACHINE) => (&icons::SERVER, ink),
+                        _ if url.starts_with(MODEL) => (logo(url)?.0, ink),
                         Some(Link::Thread(_)) => (&icons::MESSAGES_SQUARE, ink),
                         Some(Link::File(place)) if place.path.ends_with(['/', '\\']) => (&icons::FOLDER, ink),
                         Some(Link::File(place)) => {
@@ -345,6 +373,9 @@ fn sign_ink(url: &str, t: &Tokens) -> Option<Color> {
 
 /// Where a link of an agent leads.
 fn mentioned(url: &str) -> Option<Link> {
+    if [MACHINE, MODEL].iter().any(|it| url.starts_with(it)) {
+        return None;
+    }
     if let Some(thread) = url.strip_prefix("thread:") {
         return Some(Link::Thread(thread.into()));
     }

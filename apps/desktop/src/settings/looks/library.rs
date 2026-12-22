@@ -7,7 +7,7 @@ use rune::{Color, Cursor, El, FileDialogOptions, Icon, Tx, col, icon, row, text}
 use super::preview::{ball, sample};
 use super::variants;
 use crate::app::App;
-use crate::themes::{Adding, Choice, NAME, Own, json, lifted};
+use crate::themes::{Adding, Choice, FIELD, NAME, Own, json, lifted};
 
 const BETWEEN: f32 = 8.0;
 /// No card is narrower where there is room for it.
@@ -30,7 +30,10 @@ pub fn head(look: &Look) -> El {
     let add = Button::new(texts.add_theme)
         .size(Size::Xs)
         .glyph(&icons::PLUS)
-        .build(look, |app: &mut App| app.themes.adding = Some(Adding::default()))
+        .build(look, |app: &mut App, tx: &mut Tx| {
+            app.themes.adding = Some(Adding::default());
+            tx.focus(FIELD, false);
+        })
         .key("add");
     row()
         .key("head")

@@ -19,6 +19,7 @@ mod file;
 mod mixer;
 mod names;
 mod panel;
+pub mod search;
 mod vscode;
 
 pub use adding::Adding;
@@ -28,6 +29,9 @@ use file::Theme;
 pub use mixer::lifted;
 pub use names::variants;
 pub use panel::{NAME, panel};
+#[cfg(debug_assertions)]
+pub use search::{Extension, Search};
+pub use search::{FIELD, Port};
 
 /// Under which a theme that is kept has its number, beside what is in a file.
 const NUMBER: &str = "number";
@@ -198,6 +202,15 @@ impl App {
         }
     }
 
+    /// After some are gone: no version is drawn with one of them, and none of them is changed any longer.
+    fn settle_halves(&mut self) {
+        for dark in [true, false] {
+            *self.settings.theme.of_mut(dark) = self.theme_of(dark);
+        }
+        let Themes { own, draft, .. } = &mut self.themes;
+        draft.take_if(|it| it.of.is_some_and(|id| own.iter().all(|it| it.id != id)));
+    }
+
     pub fn export_theme(&mut self, id: u32, path: &Path, texts: &Texts) {
         let Some(it) = self.themes.find(id) else { return };
         let name = it.called(texts);
@@ -209,9 +222,9 @@ impl App {
     }
 }
 
-pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
+pub fn dialogs(app: &App, look: &Look, wide: f32, layer: &mut Vec<El>) {
     if let Some(it) = &app.themes.adding {
-        adding::dialog(app, it, look, layer);
+        adding::dialog(app, it, look, wide, layer);
     }
     if let Some(it) = &app.themes.removing {
         collections::dialog(app, it, look, layer);

@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 
 pub use asking::access;
 use figures::Slots;
-pub use figures::whole_percent as percent;
+pub use figures::{count, whole_percent as percent};
 pub use header::header;
 pub use limits::{from_now, left, named};
 use sums::Used;

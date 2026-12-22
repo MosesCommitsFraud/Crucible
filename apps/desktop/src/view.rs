@@ -153,7 +153,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     snooze::dialog(app, &look, &mut layer);
     restore::dialog(app, &look, &mut layer);
     storage::dialog(app, &look, &mut layer);
-    themes::dialogs(app, &look, &mut layer);
+    themes::dialogs(app, &look, cx.window_size().0, &mut layer);
     attach::dialog(app, &look, cx.window_size(), &mut layer);
     toasts::stack(app, &look, cx.window_size().0, &mut layer);
     quitting::hint(app, &look, cx.window_size(), &mut layer);

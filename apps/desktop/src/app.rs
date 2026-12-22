@@ -433,6 +433,7 @@ pub struct App {
     /// What is being changed about the shortcuts.
     pub binding: Binding,
     pub themes: Themes,
+    pub theme_port: crate::themes::Port,
     /// The page of the settings that is open.
     pub page: Option<Page>,
     pub problem: Option<Failure>,
@@ -609,6 +610,7 @@ impl App {
             shell: None,
             binding: Binding::default(),
             themes: Themes::default(),
+            theme_port: crate::themes::Port::default(),
             page: None,
             drawn: Cell::new(1.0),
             wide: Cell::new(0.0),
@@ -787,7 +789,7 @@ impl App {
         }
         tx.wake_after(Duration::from_millis(pace - now % pace));
         // Not only if nothing else is new, since it takes note of them.
-        let arrived = self.pictures.arrived() | self.emblems.arrived();
+        let arrived = self.pictures.arrived() | self.emblems.arrived() | self.hear_of_themes(tx);
         arrived || due || went_on || forgot || filtered || written || problem != self.problem.is_some()
     }
 

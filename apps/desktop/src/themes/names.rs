@@ -118,8 +118,9 @@ pub fn variants(names: &[String]) -> Vec<String> {
     words.iter().zip(names).map(short).collect()
 }
 
-/// Makes one theme of a light and a dark one that are called the same but for that.
-pub fn paired(themes: Vec<Theme>) -> Vec<Theme> {
+/// Makes one theme of a light and a dark one that are called the same but for that. `key` gives its key from the two
+/// and its name.
+pub fn paired(themes: Vec<Theme>, key: impl Fn(&Theme, &Theme, &str) -> String) -> Vec<Theme> {
     let mut groups: Vec<(Option<String>, Vec<Theme>)> = Vec::new();
     for theme in themes {
         let name = family(&theme.name);
@@ -133,14 +134,17 @@ pub fn paired(themes: Vec<Theme>) -> Vec<Theme> {
     }
     let pair = |(name, mut group): (Option<String>, Vec<Theme>)| {
         group.sort_by_key(|it| it.dark);
-        match (name.filter(|it| !is_taken(&key(it))), group.as_slice()) {
-            (Some(name), [light, dark]) if !light.dark && dark.dark => {
-                let halves = Both { dark: dark.halves.dark, light: light.halves.light };
-                let key = key(&name);
-                vec![Theme { key, name, dark: false, halves, collection: None, managed: false }]
+        if let (Some(name), [light, dark]) = (name, group.as_slice())
+            && !light.dark
+            && dark.dark
+        {
+            let (halves, key) =
+                (Both { dark: dark.halves.dark, light: light.halves.light }, key(light, dark, &name));
+            if !is_taken(&key) {
+                return vec![Theme { key, name, dark: false, halves, collection: None, managed: false }];
             }
-            _ => group,
         }
+        group
     };
     groups.into_iter().flat_map(pair).collect()
 }
@@ -224,9 +228,13 @@ mod tests {
         assert_eq!(short(&["Quiet Day", "Quiet Day"]), ["Day", "Day"]);
     }
 
+    fn by_name(themes: Vec<Theme>) -> Vec<Theme> {
+        paired(themes, |_, _, name| key(name))
+    }
+
     #[test]
     fn a_light_and_a_dark_theme_become_one() {
-        let pairs = paired(vec![
+        let pairs = by_name(vec![
             theme("Github Dark", true),
             theme("Solar Dark", true),
             theme("Github Light", false),
@@ -244,6 +252,6 @@ mod tests {
         assert!(pairs[0].half(true).is_some() && pairs[0].half(false).is_some());
         // With two that are dark nobody knows which one is meant.
         let many = vec![theme("A dark", true), theme("A light", false), theme("Dark A", true)];
-        assert_eq!(paired(many).len(), 3);
+        assert_eq!(by_name(many).len(), 3);
     }
 }

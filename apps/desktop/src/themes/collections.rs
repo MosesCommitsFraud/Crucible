@@ -132,10 +132,7 @@ impl App {
     fn remove_themes(&mut self) {
         let Some(Removing { chosen, .. }) = self.themes.removing.take() else { return };
         self.themes.own.retain(|it| !chosen.contains(&it.id));
-        for dark in [true, false] {
-            *self.settings.theme.of_mut(dark) = self.theme_of(dark);
-        }
-        self.themes.draft.take_if(|it| it.of.is_some_and(|it| chosen.contains(&it)));
+        self.settle_halves();
     }
 }
 

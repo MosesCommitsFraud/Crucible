@@ -17,6 +17,9 @@ use crucible_opencode::OpenCode;
 use crucible_pi::Pi;
 use crucibled::{Home, Providers, logfile, serve};
 
+/// What answers a window is large, and a thread has 2 MiB otherwise. One that needs more takes the daemon with it.
+const STACK: usize = 8 * 1024 * 1024;
+
 fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("crucibled {}", env!("CARGO_PKG_VERSION"));
@@ -41,13 +44,14 @@ async fn relay() -> Result<()> {
     crucible_client::relay(&Profile::from_environment()?).await
 }
 
-#[tokio::main]
-async fn run() -> Result<()> {
+fn run() -> Result<()> {
     let profile = Profile::from_environment()?;
     // Before the log is opened: a second daemon must not write into the first one's files.
     let home = Home::claim(profile.clone())?;
     logfile::init(&profile.log())?;
-    serve(home, providers()).await
+    let runtime =
+        tokio::runtime::Builder::new_multi_thread().enable_all().thread_stack_size(STACK).build()?;
+    runtime.block_on(serve(home, providers()))
 }
 
 fn providers() -> Providers {

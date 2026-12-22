@@ -905,6 +905,45 @@ async fn what_is_in_repositories_inside_a_worktree_is_not_lost_either() {
 }
 
 #[tokio::test]
+async fn only_the_usual_branch_goes_forward_and_only_if_nothing_is_in_the_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let [root, server, other] = ["project", "server", "other"].map(|it| dir.path().join(it));
+    for folder in [&root, &server] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    repository_in(&root).await;
+    say(&server, &["init", "--quiet", "--bare", "--initial-branch", "main"]).await;
+    say(&root, &["remote", "add", "origin", &server.to_string_lossy()]).await;
+    assert!(!forward(&root).await.unwrap());
+    sync(&root).await.unwrap();
+    say(dir.path(), &["clone", "--quiet", &server.to_string_lossy(), &other.to_string_lossy()]).await;
+    for (name, value) in [("user.name", "Test"), ("user.email", "test@example.invalid")] {
+        say(&other, &["config", name, value]).await;
+    }
+    let news = async |text: &str| {
+        std::fs::write(other.join("file"), text).unwrap();
+        say(&other, &["commit", "--quiet", "--all", "--message", text]).await;
+        say(&other, &["push", "--quiet"]).await;
+        fetch(&root).await.unwrap();
+    };
+    let now = || std::fs::read_to_string(root.join("file")).unwrap();
+    news("two").await;
+    std::fs::write(root.join("mine"), "").unwrap();
+    assert!(!forward(&root).await.unwrap() && now() == "one");
+    std::fs::remove_file(root.join("mine")).unwrap();
+    assert!(forward(&root).await.unwrap() && now() == "two");
+    assert!(!forward(&root).await.unwrap());
+
+    // Another branch waits for the user.
+    say(&root, &["switch", "--quiet", "--create", "work", "--track", "origin/main"]).await;
+    news("three").await;
+    assert!(!forward(&root).await.unwrap() && now() == "two");
+    say(&root, &["switch", "--quiet", "main"]).await;
+    say(&root, &["commit", "--quiet", "--allow-empty", "--message", "mine"]).await;
+    assert!(!forward(&root).await.unwrap() && now() == "two");
+}
+
+#[tokio::test]
 async fn a_branch_is_synced_only_forward() {
     let dir = tempfile::tempdir().unwrap();
     let [root, server, other] = ["project", "server", "other"].map(|it| dir.path().join(it));

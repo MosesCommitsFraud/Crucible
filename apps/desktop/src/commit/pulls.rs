@@ -67,8 +67,9 @@ impl App {
     }
 
     pub fn start_merge(&mut self) {
+        let how = self.usual_merge(self.thread().and_then(|it| it.project)).unwrap_or_default();
         if let Some(leaving) = &mut self.leaving {
-            leaving.merging = Some(Merging::default());
+            leaving.merging = Some(how);
         }
     }
 
@@ -183,6 +184,7 @@ pub fn merge(leaving: &Leaving, how: Merging, pull: &Pull, look: &Look, layer: &
         .on_pick(|app: &mut App, at, _| {
             if let Some(leaving) = &mut app.leaving {
                 leaving.merging = Some(WAYS[at]);
+                app.last_merge = leaving.merging;
             }
         })
         .build(&theme.kit);

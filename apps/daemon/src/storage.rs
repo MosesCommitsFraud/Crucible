@@ -365,6 +365,7 @@ mod tests {
             terms: Terms::default(),
             defaults: Default::default(),
             trees: Default::default(),
+            repos: Default::default(),
         });
         let owners =
             |now| Owners::new(&state, vec![worktrees.clone()], Arc::default(), now, |_| Arc::default());

@@ -3,6 +3,7 @@
 
 mod blame;
 mod clone;
+mod credits;
 mod handover;
 mod history;
 mod naming;
@@ -27,16 +28,17 @@ use tokio::process::Command;
 
 pub use blame::{Chunk, blame};
 pub use clone::{clone, create};
+pub use credits::{credits_agent, without_credits};
 pub use handover::{Packed, pack, unpack};
 pub use history::{Logged, history};
 pub use naming::{drop_branch, free_name, has_branch, rename};
-pub use outgoing::{Commit, Outgoing, beyond, branch, commit_all, credits_agent, origin, outgoing, push};
+pub use outgoing::{Commit, Outgoing, beyond, branch, commit_all, origin, outgoing, push};
 pub use picking::{Touched, commit_some, touched};
 pub use revision::{Kind, Named, file_at, files_at, names, resolve};
 pub use search::{Line, search};
 pub use steps::{Step, go_back, steps};
 pub use summary::{Summary, branch_summary, recent_titles, uncommitted_summary};
-pub use sync::{Tracking, bring, fetch, server_tip, sync, tracking};
+pub use sync::{Tracking, bring, fetch, forward, server_tip, sync, tracking};
 pub use template::pull_template;
 
 /// The branch a folder is on, if it belongs to a repository.

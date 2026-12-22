@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_proto::{
     Clearing, Command, Defaults, Delivery, Event, Item, ItemId, ItemKind, Overview, Project, ProjectId,
-    Request, RequestId, Terms, Thread, ThreadId, ThreadState, Time, ToolState, Trees, Turn, TurnId,
+    Repos, Request, RequestId, Terms, Thread, ThreadId, ThreadState, Time, ToolState, Trees, Turn, TurnId,
     TurnState,
 };
 
@@ -20,6 +20,7 @@ pub struct State {
     pub terms: Terms,
     pub defaults: Box<Defaults>,
     pub trees: Box<Trees>,
+    pub repos: Box<Repos>,
 }
 
 /// A worktree of threads in which nobody works or waits.
@@ -226,6 +227,7 @@ impl State {
             terms: overview.terms,
             defaults: overview.defaults,
             trees: overview.trees,
+            repos: overview.repos,
         }
     }
 
@@ -238,6 +240,7 @@ impl State {
             terms: self.terms,
             defaults: self.defaults.clone(),
             trees: self.trees.clone(),
+            repos: self.repos.clone(),
         }
     }
 
@@ -261,6 +264,7 @@ impl State {
             Event::Terms(terms) => self.terms = *terms,
             Event::Defaults(defaults) => self.defaults.clone_from(defaults),
             Event::Trees(trees) => self.trees.clone_from(trees),
+            Event::Repos(repos) => self.repos.clone_from(repos),
             Event::Thread(thread) => {
                 self.threads.insert(thread.id, thread.clone());
             }

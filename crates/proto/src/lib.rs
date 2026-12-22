@@ -10,6 +10,7 @@ pub mod message;
 pub mod model;
 pub mod named;
 pub mod pulls;
+pub mod repos;
 pub mod terminal;
 pub mod trees;
 pub mod writing;
@@ -23,6 +24,7 @@ pub use message::{Call, ClientMessage, Failure, FailureKind, OwnTool, Reason, Re
 pub use model::*;
 pub use named::skills_in;
 pub use pulls::*;
+pub use repos::{MergeWay, OwnRepos, Repos};
 pub use terminal::TerminalData;
 pub use trees::{Clearing, Keep, OwnClearing, OwnTrees, Submodules, Trees};
 pub use writing::{Naming, Style, Writing, WritingNow};

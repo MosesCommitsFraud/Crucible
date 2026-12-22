@@ -207,7 +207,8 @@ impl Bitbucket {
         self.send("PUT", &self.one(number, ""), &json!({ "draft": false })).await.map(drop)
     }
 
-    pub async fn merge(&self, number: u64, head: &str, act: MergeAct) -> Result<(), Failure> {
+    /// The server writes only the title of the pull request and its number, so there is nothing to leave out.
+    pub async fn merge(&self, number: u64, head: &str, act: MergeAct, _: bool) -> Result<(), Failure> {
         let MergeAct::Merge { how, delete } = act else { return Err(Reason::NotOffered.into()) };
         self.seen(number, head).await?;
         let way = match how {

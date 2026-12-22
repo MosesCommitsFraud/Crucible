@@ -185,11 +185,11 @@ async fn it_merges_and_reviews_only_what_was_seen() {
     ])
     .await;
     let merge = MergeAct::Merge { how: Merging::Rebase, delete: true };
-    assert_eq!(bitbucket.merge(7, "abd", merge).await.unwrap_err().reason, Some(Reason::PullMoved));
+    assert_eq!(bitbucket.merge(7, "abd", merge, true).await.unwrap_err().reason, Some(Reason::PullMoved));
     // It is told shorter in a list than elsewhere.
-    bitbucket.merge(7, "abc1234567", merge).await.unwrap();
+    bitbucket.merge(7, "abc1234567", merge, true).await.unwrap();
     let later = MergeAct::Auto(Merging::Merge);
-    assert_eq!(bitbucket.merge(7, "abc123", later).await.unwrap_err().reason, Some(Reason::NotOffered));
+    assert_eq!(bitbucket.merge(7, "abc123", later, true).await.unwrap_err().reason, Some(Reason::NotOffered));
     let remark = |from, removed| LineRemark { path: "a.rs".into(), from, to: 5, removed, text: "No".into() };
     let remarks = [remark(5, false), remark(3, true)];
     bitbucket.review(7, "abc123", Verdict::RequestChanges, "Almost", &remarks).await.unwrap();

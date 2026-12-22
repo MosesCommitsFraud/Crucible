@@ -12,6 +12,7 @@ use super::{ALL, GitLab};
 use crate::me::me;
 use crate::patch::{self, File};
 use crate::read::{each, finished, instant, label, list, log, long, part, query as query_of, spoken, text};
+use crucible_git::without_credits;
 
 /// How many GitLab gives at once, as [`ALL`] says it.
 const PAGE: usize = 100;
@@ -25,6 +26,9 @@ const FIELDS: &str = "iid title webUrl state draft mergedAt updatedAt sourceBran
 const LINES: &str = "query($path: ID!, $numbers: [String!]) { project(fullPath: $path) { \
     mergeRequests(iids: $numbers, first: 100) { nodes { iid diffStatsSummary { additions deletions } } } } }";
 
+/// What it would write for a merge.
+const WORDS: &str = "query($path: ID!, $number: String!) { project(fullPath: $path) { mergeRequest(iid: $number) { \
+    title defaultMergeCommitMessage defaultSquashCommitMessage } } }";
 const JOBS: &str = "query($path: ID!, $number: String!) { project(fullPath: $path) { mergeRequest(iid: $number) { \
     headPipeline { passed: jobs(retried: false, statuses: [SUCCESS, SKIPPED, MANUAL]) { count } \
     failed: jobs(retried: false, statuses: [FAILED, CANCELED]) { count } all: jobs(retried: false) { count } } } } }";
@@ -293,7 +297,7 @@ impl GitLab {
         self.send("PUT", &self.one(number, ""), &title).await.map(drop)
     }
 
-    pub async fn merge(&self, number: u64, head: &str, act: MergeAct) -> Result<(), Failure> {
+    pub async fn merge(&self, number: u64, head: &str, act: MergeAct, strip: bool) -> Result<(), Failure> {
         let (how, delete, later) = match act {
             MergeAct::StopAuto => {
                 let path = self.one(number, "/cancel_merge_when_pipeline_succeeds");
@@ -312,6 +316,22 @@ impl GitLab {
             // The first name is that of GitLab 17.11 and later.
             asked["auto_merge"] = true.into();
             asked["merge_when_pipeline_succeeds"] = true.into();
+        }
+        if strip {
+            let said = self.query(WORDS, json!({ "number": number.to_string() })).await?;
+            let said = &said["mergeRequest"];
+            for (word, name) in [
+                ("defaultMergeCommitMessage", "merge_commit_message"),
+                ("defaultSquashCommitMessage", "squash_commit_message"),
+            ] {
+                let Some(usual) = said[word].as_str() else { continue };
+                let left = without_credits(usual);
+                if left != usual {
+                    // Without any words it would write its own again.
+                    let title = said["title"].as_str().unwrap_or(usual);
+                    asked[name] = if left.trim().is_empty() { title.into() } else { left.into() };
+                }
+            }
         }
         self.send("PUT", &self.one(number, "/merge"), &asked).await.map(drop)
     }

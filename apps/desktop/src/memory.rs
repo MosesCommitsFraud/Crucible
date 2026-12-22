@@ -75,6 +75,8 @@ pub struct Kept {
     /// Models that are not offered, by their account.
     pub hidden: BTreeSet<(String, String)>,
     pub starred: BTreeSet<(String, String)>,
+    /// How a pull request was merged the last time.
+    pub merging: Option<crucible_proto::Merging>,
     /// The agent and model new threads of a project start with: those chosen there last.
     pub usual: BTreeMap<ProjectId, (String, String)>,
     /// The user's own, as they stand in files.

@@ -187,7 +187,7 @@ async fn it_is_merged_only_as_it_was_seen() {
         said("PATCH {P}/pulls/7", json!({})),
         said("POST {P}/pulls", json!({})),
     ]));
-    let merge = async |act| server.forgejo.merge(7, "abc", act).await.unwrap();
+    let merge = async |act| server.forgejo.merge(7, "abc", act, true).await.unwrap();
     merge(MergeAct::Merge { how: Merging::Squash, delete: true }).await;
     merge(MergeAct::Auto(Merging::Rebase)).await;
     merge(MergeAct::StopAuto).await;

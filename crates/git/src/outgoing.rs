@@ -4,11 +4,8 @@ use std::path::Path;
 
 use anyhow::{Result, bail, ensure};
 
+use crate::credits::{credits_agent, names_agent};
 use crate::{Refusal, done, run, text};
-
-/// Names that appear when an agent signs a commit as its author.
-const AGENTS: [&str; 8] =
-    ["claude", "anthropic", "codex", "openai", "opencode", "copilot", "cursoragent", "gemini"];
 
 /// GitHub warns about files from this size on, and refuses them from twice as much.
 pub const LARGE: u64 = 50 * 1024 * 1024;
@@ -259,17 +256,4 @@ fn commit(entry: &str) -> Option<Commit> {
     let people = [fields.next()?, fields.next()?];
     let credits_agent = people.into_iter().any(names_agent) || credits_agent(fields.next()?);
     Some(Commit { id, title, credits_agent })
-}
-
-fn names_agent(person: &str) -> bool {
-    let person = person.to_lowercase();
-    AGENTS.iter().any(|agent| person.contains(agent))
-}
-
-/// Whether a message ends with a line that names an agent as an author. Writing about one is fine.
-pub fn credits_agent(message: &str) -> bool {
-    message.lines().map(|line| line.trim().to_lowercase()).any(|line| {
-        line.strip_prefix("co-authored-by:").is_some_and(names_agent)
-            || (line.contains("generated with") && names_agent(&line))
-    })
 }

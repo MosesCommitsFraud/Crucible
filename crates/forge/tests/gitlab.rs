@@ -191,17 +191,30 @@ async fn it_is_merged_only_as_it_was_seen() {
         said("PUT {P}/merge_requests/7", json!({})),
         said("PUT {P}/merge_requests/7/rebase", json!({ "rebase_in_progress": true })),
         said("POST {P}/merge_requests/7/cancel_merge_when_pipeline_succeeds", json!({})),
+        said(
+            "POST graphql",
+            json!({ "data": { "project": { "mergeRequest": {
+            "title": "Fix it",
+            "defaultMergeCommitMessage": "Merge branch 'fix' into 'main'",
+            "defaultSquashCommitMessage": "Fix it\n\nCo-authored-by: Claude <noreply@anthropic.com>\n\
+                Co-authored-by: Anna <anna@example.org>",
+        } } } })
+        ),
     ]));
-    let merge = async |act| server.gitlab.merge(7, "abc", act).await.unwrap();
+    let merge = async |act| server.gitlab.merge(7, "abc", act, true).await.unwrap();
     merge(MergeAct::Merge { how: Merging::Squash, delete: true }).await;
     merge(MergeAct::Auto(Merging::Merge)).await;
     merge(MergeAct::Update).await;
     merge(MergeAct::StopAuto).await;
     server.gitlab.ready(7).await.unwrap();
-    let changed = server.changed();
+    let changed: Vec<_> = server.changed().into_iter().filter(|it| it.0 != "POST graphql").collect();
     assert_eq!(
         changed[0],
-        (path.into(), json!({ "sha": "abc", "squash": true, "should_remove_source_branch": true }))
+        (
+            path.into(),
+            json!({ "sha": "abc", "squash": true, "should_remove_source_branch": true,
+            "squash_commit_message": "Fix it\n\nCo-authored-by: Anna <anna@example.org>" })
+        )
     );
     assert_eq!((&changed[1].1["auto_merge"], &changed[1].1["squash"]), (&json!(true), &json!(false)));
     assert!(changed[2].0.ends_with("/rebase") && changed[3].0.contains("/cancel_merge"));

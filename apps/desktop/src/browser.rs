@@ -630,6 +630,15 @@ impl App {
         }
     }
 
+    /// Larger or smaller, or as large as it is by itself.
+    pub fn zoom_page(&mut self, larger: Option<bool>) {
+        let view = self.browser.view;
+        self.view_browser(match larger {
+            Some(larger) => view.zoomed(larger),
+            None => View { zoom: 100, ..view },
+        });
+    }
+
     /// The place of the picture changed: the page gets the same size.
     fn browser_laid_out(&mut self, width: f32, height: f32, scale: f32) {
         (self.browser.room, self.browser.floats) = ((width, height, scale), None);

@@ -7,7 +7,7 @@ mod rules;
 mod when;
 
 use crucible_kit::Texts;
-use crucible_proto::Answer;
+use crucible_proto::{Answer, BrowserInput};
 use rune::{Chord, ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Keybind, Tx};
 
 pub use page::{Binding, page};
@@ -69,6 +69,8 @@ macro_rules! shortcuts {
             $($name,)*
             /// Opens one of the first nine threads.
             Jump(u8),
+            /// Takes one of the first nine models in the open list.
+            Take(u8),
         }
 
         const NAMED: &[Shortcut] = &[$(Shortcut::$name,)*];
@@ -80,9 +82,15 @@ macro_rules! shortcuts {
                     "thread.jump.1", "thread.jump.2", "thread.jump.3", "thread.jump.4", "thread.jump.5",
                     "thread.jump.6", "thread.jump.7", "thread.jump.8", "thread.jump.9",
                 ];
+                const TAKES: [&str; 9] = [
+                    "modelPicker.jump.1", "modelPicker.jump.2", "modelPicker.jump.3",
+                    "modelPicker.jump.4", "modelPicker.jump.5", "modelPicker.jump.6",
+                    "modelPicker.jump.7", "modelPicker.jump.8", "modelPicker.jump.9",
+                ];
                 match self {
                     $(Self::$name => $id,)*
                     Self::Jump(number) => JUMPS[usize::from(number.clamp(1, 9)) - 1],
+                    Self::Take(number) => TAKES[usize::from(number.clamp(1, 9)) - 1],
                 }
             }
 
@@ -90,6 +98,7 @@ macro_rules! shortcuts {
                 match self {
                     $(Self::$name => Area::$area,)*
                     Self::Jump(_) => Area::Threads,
+                    Self::Take(_) => Area::Composer,
                 }
             }
 
@@ -97,6 +106,7 @@ macro_rules! shortcuts {
                 match self {
                     $(Self::$name => texts.$text.to_owned(),)*
                     Self::Jump(number) => format!("{} {number}", texts.key_jump),
+                    Self::Take(number) => format!("{} {number}", texts.key_take_model),
                 }
             }
 
@@ -106,9 +116,15 @@ macro_rules! shortcuts {
                     &[("mod+4", JUMP)], &[("mod+5", JUMP)], &[("mod+6", JUMP)],
                     &[("mod+7", JUMP)], &[("mod+8", JUMP)], &[("mod+9", JUMP)],
                 ];
+                const TAKES: [Usual; 9] = [
+                    &[("mod+1", PICKS)], &[("mod+2", PICKS)], &[("mod+3", PICKS)],
+                    &[("mod+4", PICKS)], &[("mod+5", PICKS)], &[("mod+6", PICKS)],
+                    &[("mod+7", PICKS)], &[("mod+8", PICKS)], &[("mod+9", PICKS)],
+                ];
                 match self {
                     $(Self::$name => &[$($usual),*],)*
                     Self::Jump(number) => JUMPS[usize::from(number.clamp(1, 9)) - 1],
+                    Self::Take(number) => TAKES[usize::from(number.clamp(1, 9)) - 1],
                 }
             }
         }
@@ -116,12 +132,18 @@ macro_rules! shortcuts {
 }
 
 const JUMP: &str = "!modelPickerOpen";
+const PICKS: &str = "modelPickerOpen";
+const PAGE: &str = "previewFocus";
 /// A shell needs these keys itself.
 const NO_SHELL: &str = "!terminalFocus";
 const SHELL: &str = "terminalFocus";
 const USAGE: &str = "usagePageOpen";
 
 shortcuts! {
+    NextArea "workspace.focusNext" Navigation key_next_area [("f6", ""), ("mod+f6", "")];
+    PreviousArea "workspace.focusPrevious" Navigation key_previous_area [("shift+f6", ""), ("mod+shift+f6", "")];
+    Back "navigation.back" Navigation key_back [("mod+[", NO_SHELL)];
+    Forward "navigation.forward" Navigation key_forward [("mod+]", NO_SHELL)];
     Palette "commandPalette.toggle" Navigation key_palette [("mod+k", NO_SHELL)];
     OpenEditor "editor.openFavorite" Navigation key_editor [("mod+o", "")];
     Files "files.toggle" Navigation key_files [("mod+e", NO_SHELL)];
@@ -144,18 +166,25 @@ shortcuts! {
     PreviousMessage "message.previous" Threads key_previous_message [("alt+up", NO_SHELL)];
     Allow "request.allow" Threads key_allow [("mod+enter", "requestPending")];
     Deny "request.deny" Threads key_deny [("mod+shift+backspace", "requestPending")];
-    NextThread "thread.next" Threads key_next_thread [("mod+shift+]", "")];
+    NextThread "thread.next" Threads key_next_thread [("mod+shift+]", ""), ("ctrl+tab", "")];
     Pin "thread.pin" Threads key_pin [("mod+shift+p", NO_SHELL)];
-    PreviousThread "thread.previous" Threads key_previous_thread [("mod+shift+[", "")];
+    PreviousThread "thread.previous" Threads key_previous_thread [("mod+shift+[", ""), ("ctrl+shift+tab", "")];
     Retitle "thread.regenerateTitle" Threads key_retitle [];
     CopyThread "thread.copyReference" Threads key_copy_thread [("mod+shift+c", NO_SHELL)];
     Undo "thread.undo" Threads key_undo [("mod+z", "!terminalFocus && !editableFocus")];
     Settle "thread.settle" Threads key_settle [("mod+shift+s", NO_SHELL)];
-    Stop "thread.stop" Threads key_stop [];
+    Stop "thread.stop" Threads key_stop [
+        ("escape", "!terminalFocus && !previewFocus && (!editableFocus || (composerFocus && composerEmpty))")
+    ];
+    CopyNumber "pullRequest.copyNumber" Threads key_copy_number [("mod+shift+k", NO_SHELL)];
     EditQueued "thread.editQueuedMessage" Composer key_edit_queued [("alt+up", "composerFocus")];
+    Host "composer.host" Composer key_host [("mod+shift+h", NO_SHELL)];
+    NextHost "composer.cycleHost" Composer key_next_host [];
     Effort "composer.effort" Composer key_effort [("mod+shift+e", NO_SHELL)];
     Stash "composer.stash" Composer key_stash [("mod+s", NO_SHELL)];
     Model "modelPicker.toggle" Composer key_model [("mod+shift+m", NO_SHELL)];
+    PreviousProvider "modelPicker.previousProvider" Composer key_previous_provider [("mod+shift+up", PICKS)];
+    NextProvider "modelPicker.nextProvider" Composer key_next_provider [("mod+shift+down", PICKS)];
     CloseTerminal "terminal.close" Terminal key_terminal_close [("mod+w", SHELL)];
     NewTerminal "terminal.new" Terminal key_terminal_new [("mod+n", SHELL)];
     NextTerminal "terminal.next" Terminal key_terminal_next [
@@ -172,10 +201,15 @@ shortcuts! {
     Changes "diff.toggle" Preview key_changes [("mod+d", NO_SHELL)];
     Save "file.save" Preview key_save [("mod+s", "filesOpen && !terminalFocus && !composerFocus")];
     Browser "preview.toggle" Preview key_browser [("mod+shift+j", "")];
+    ReloadPage "preview.refresh" Preview key_reload_page [("mod+r", PAGE)];
+    PageAddress "preview.focusUrl" Preview key_page_address [("mod+l", PAGE)];
+    // Without Shift too, where the plus needs it.
+    PageLarger "preview.zoomIn" Preview key_page_larger [("mod+=", PAGE), ("mod+plus", PAGE)];
+    PageSmaller "preview.zoomOut" Preview key_page_smaller [("mod+minus", PAGE)];
+    PageSize "preview.resetZoom" Preview key_page_size [("mod+0", PAGE)];
     Brightness "appearance.cycle" Appearance key_brightness [("mod+alt+shift+a", NO_SHELL)];
     Theme "theme.select" Appearance key_theme [("mod+alt+a", NO_SHELL)];
     ThemeEditor "themeEditor.toggle" Appearance key_theme_editor [("mod+alt+shift+t", "")];
-    // Without Shift too, where the plus needs it.
     Larger "zoom.in" Appearance key_larger [("mod+plus", "!previewFocus"), ("mod+=", "!previewFocus")];
     Smaller "zoom.out" Appearance key_smaller [("mod+minus", "!previewFocus")];
     NormalSize "zoom.reset" Appearance key_normal_size [("mod+0", "!previewFocus")];
@@ -185,12 +219,19 @@ shortcuts! {
     UsageLimits "usage.limits" Other key_usage_limits [("l", USAGE)];
     UsageDay "usage.period.day" Other key_usage_day [("mod+shift+1", USAGE)];
     UsageWeek "usage.period.week" Other key_usage_week [("mod+shift+2", USAGE)];
-    UsageMonth "usage.period.month" Other key_usage_month [("mod+shift+3", USAGE)];
-    UsageQuarter "usage.period.quarter" Other key_usage_quarter [("mod+shift+4", USAGE)];
+    // macOS takes screenshots with the usual ones.
+    UsageMonth "usage.period.month" Other key_usage_month [
+        ("mod+shift+3", "usagePageOpen && !isMac"),
+        ("mod+alt+3", "usagePageOpen && isMac")
+    ];
+    UsageQuarter "usage.period.quarter" Other key_usage_quarter [
+        ("mod+shift+4", "usagePageOpen && !isMac"),
+        ("mod+alt+4", "usagePageOpen && isMac")
+    ];
 }
 
 impl Shortcut {
-    const COUNT: usize = NAMED.len() + 9;
+    const COUNT: usize = NAMED.len() + 18;
     pub const ALL: [Self; Self::COUNT] = {
         let mut all = [Self::Jump(1); Self::COUNT];
         let mut at = 0;
@@ -201,6 +242,7 @@ impl Shortcut {
         let mut number = 1;
         while number <= 9 {
             all[NAMED.len() + number - 1] = Self::Jump(number as u8);
+            all[NAMED.len() + number + 8] = Self::Take(number as u8);
             number += 1;
         }
         all
@@ -255,7 +297,15 @@ impl Shortcut {
             Self::Undo => app.can_undo() && app.palette.is_none() && app.picker.is_none(),
             Self::CopyThread => app.open.is_some() && !app.chat.items().is_empty(),
             Self::Retitle => app.open.is_some() && app.writer(Wish::Writer).is_some(),
-            Self::Stop => app.chat.working(),
+            Self::Stop => app.open.is_some() && app.chat.working() && !app.covered() && !app.list.marks.any(),
+            Self::Back => app.can_go_to_last(),
+            Self::Forward => app.can_go_to_next(),
+            Self::CopyNumber => app.number_at_hand().is_some(),
+            Self::Host | Self::NextHost => !app.covered() && !crate::run_on::places(app).is_empty(),
+            Self::PreviousProvider | Self::NextProvider | Self::Take(_) => app.picker.is_some(),
+            Self::ReloadPage | Self::PageAddress | Self::PageLarger | Self::PageSmaller | Self::PageSize => {
+                app.browser.has_page()
+            }
             Self::Find => {
                 app.looks_beside()
                     || app.looks_at_chat()
@@ -301,6 +351,25 @@ impl Shortcut {
                 }
             }
             Self::Stop => app.stop(),
+            Self::NextArea => app.step_area(true, tx),
+            Self::PreviousArea => app.step_area(false, tx),
+            Self::Back => app.go_to_last(),
+            Self::Forward => app.go_to_next(),
+            Self::CopyNumber => {
+                if let Some(number) = app.number_at_hand() {
+                    tx.copy(format!("#{number}"));
+                }
+            }
+            Self::Host => app.open_places(tx),
+            Self::NextHost => app.next_place_to_run(),
+            Self::PreviousProvider => app.next_provider(true, tx),
+            Self::NextProvider => app.next_provider(false, tx),
+            Self::Take(number) => app.take_model(usize::from(number) - 1, tx),
+            Self::ReloadPage => app.browser.send(&BrowserInput::Reload),
+            Self::PageAddress => tx.focus(crate::browser::ADDRESS, false),
+            Self::PageLarger => app.zoom_page(Some(true)),
+            Self::PageSmaller => app.zoom_page(Some(false)),
+            Self::PageSize => app.zoom_page(None),
             Self::NextThread => app.step_thread(true, tx),
             Self::PreviousThread => app.step_thread(false, tx),
             Self::Jump(number) => app.open_numbered(usize::from(number) - 1, tx),
@@ -443,6 +512,45 @@ impl App {
         let Some(found) = self.shortcuts.all().rev().find(fits).map(|it| it.of) else { return false };
         found.run(self, tx);
         true
+    }
+
+    /// Whether something lies above the chat that the keys are about.
+    fn covered(&self) -> bool {
+        self.page.is_some() || self.palette.is_some() || self.board.is_some()
+    }
+
+    /// Of the pull request or issue in front of the user.
+    fn number_at_hand(&self) -> Option<u64> {
+        if self.board == Some(Board::Pulls) {
+            return self.pulls.viewing.map(|it| it.1);
+        }
+        self.shown_pull().map(|it| it.number)
+    }
+
+    /// Puts the keyboard into the next part of the window, or the one before.
+    fn step_area(&mut self, on: bool, tx: &mut Tx) {
+        let there = [
+            ("sidebar", crate::sidebar::shown(self)),
+            // A new thread is nothing but its composer.
+            (if self.open.is_some() { "talk" } else { "chat" }, self.open.is_some() || self.covered()),
+            ("composer", self.board.is_none() && !self.covered()),
+            ("info", self.open.is_some() && self.roomy.get() && crate::info::shown(self)),
+            ("panel", self.beside()),
+            ("drawer-place", self.shows_terminal()),
+        ];
+        let areas: Vec<&str> = there.into_iter().filter(|it| it.1).map(|it| it.0).collect();
+        let at = areas.iter().position(|it| tx.focus_within(it));
+        let next = match at {
+            Some(at) if on => (at + 1) % areas.len(),
+            Some(at) => (at + areas.len() - 1) % areas.len(),
+            None if on => 0,
+            None => areas.len() - 1,
+        };
+        match areas[next] {
+            "composer" => self.write(tx),
+            "drawer-place" => tx.focus_when_shown_in("drawer-place", crucible_terminal::SCREEN, false),
+            area => tx.focus_next_in(area, true),
+        }
     }
 
     /// Whether these keys are those of a shortcut, wherever the keyboard is.

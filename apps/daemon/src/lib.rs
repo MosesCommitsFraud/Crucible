@@ -55,6 +55,7 @@ mod writing;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, TryLockError};
+use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -152,7 +153,7 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
         log::error!("{error:#}");
         let listener = match &mut listener {
             Some(listener) => listener,
-            None => listener.insert(bind(&home.profile)?),
+            None => listener.insert(bind(&home.profile).await?),
         };
         if broken::wait(listener, &home.profile, broken).await == Next::Stop {
             #[cfg(unix)]
@@ -162,7 +163,7 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     };
     let mut listener = match listener {
         Some(listener) => listener,
-        None => bind(&home.profile)?,
+        None => bind(&home.profile).await?,
     };
     let attachments = Attachments::new(home.profile.attachments());
     let terminals = Terminals::new();
@@ -242,8 +243,17 @@ fn open(profile: &Profile) -> Result<(Store, State)> {
     Ok((store, state))
 }
 
-fn bind(profile: &Profile) -> Result<Listener> {
-    Listener::bind(&profile.endpoint()).context("could not open the local socket")
+/// Windows frees the name a moment after the daemon before this one let go of its folder.
+async fn bind(profile: &Profile) -> Result<Listener> {
+    let until = Instant::now() + Duration::from_secs(2);
+    loop {
+        match Listener::bind(&profile.endpoint()) {
+            Err(error) if error.kind() == ErrorKind::PermissionDenied && Instant::now() < until => {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            bound => return bound.context("could not open the local socket"),
+        }
+    }
 }
 
 /// Nobody can reach the terminals of an archived or deleted thread or of a removed project any more. One that is

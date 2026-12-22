@@ -46,6 +46,23 @@ fn line_key(project: ProjectId) -> String {
 }
 
 impl App {
+    /// The list of computers below the field.
+    pub fn open_places(&mut self, tx: &mut Tx) {
+        let Some(project) = self.project() else { return };
+        self.choosing_place = (self.choosing_place != Some(MENU)).then_some(MENU);
+        let begins = if self.environments.spread == Spread::No { line_key(project) } else { AUTO.to_owned() };
+        tx.focus_when_shown(begins, true);
+    }
+
+    /// The next computer that has the project.
+    pub fn next_place_to_run(&mut self) {
+        let all = places(self);
+        let at = all.iter().position(|it| self.project() == Some(*it));
+        if let Some(next) = at.and_then(|at| all.get((at + 1) % all.len())) {
+            self.run_on(*next);
+        }
+    }
+
     fn run_on(&mut self, project: ProjectId) {
         self.choosing_place = None;
         self.environments.spread = Spread::No;
@@ -60,20 +77,15 @@ impl App {
 /// The button below the field, with the list it opens.
 pub fn button(app: &App, look: &Look, short: bool, layer: &mut Vec<El>) -> Option<El> {
     let texts = look.texts;
-    let project = app.project()?;
     let (glyph, name) = chosen(app, texts)?;
     let open = app.choosing_place == Some(MENU);
-    let begins = if app.environments.spread == Spread::No { line_key(project) } else { AUTO.to_owned() };
     let trigger = quiet(glyph, &name, short, look)
         .key(MENU)
         .label(texts.run_on)
         .description(name.clone())
         .help(name)
         .expanded(open)
-        .on_press(move |app: &mut App, tx: &mut Tx| {
-            app.choosing_place = (!open).then_some(MENU);
-            tx.focus_when_shown(begins.clone(), true);
-        });
+        .on_press(App::open_places);
     let mut popover = Popover::new("run-on-menu")
         .trigger(trigger)
         .label(texts.run_on)

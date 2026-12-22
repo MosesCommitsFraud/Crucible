@@ -28,9 +28,28 @@ fn end(status: &str) {
     note("turn/completed", json!({ "turn": { "id": "u", "status": status } }));
 }
 
+/// A question on its own. The prompt is the answer.
+fn question(arguments: &[String]) {
+    let prompt = std::io::read_to_string(std::io::stdin()).unwrap();
+    if prompt == "limit" {
+        eprintln!("You've hit your usage limit");
+        std::process::exit(1);
+    }
+    let after = |flag: &str| &arguments[arguments.iter().position(|it| it == flag).unwrap() + 1];
+    let _: Value = serde_json::from_str(&std::fs::read_to_string(after("--output-schema")).unwrap()).unwrap();
+    assert!(arguments.iter().any(|it| it == "mcp_servers.docs.enabled=false"));
+    std::fs::write(after("--output-last-message"), prompt).unwrap();
+}
+
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--version") {
-        return println!("codex-cli 9.8.7");
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    match arguments.first().map(String::as_str) {
+        Some("--version") => return println!("codex-cli 9.8.7"),
+        Some("exec") => return question(&arguments),
+        _ if arguments.iter().any(|it| it == "mcp") => {
+            return println!("{}", json!([{ "name": "docs", "enabled": true }]));
+        }
+        _ => {}
     }
     for line in std::io::stdin().lock().lines() {
         let line: Value = serde_json::from_str(&line.unwrap()).unwrap();

@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use crucible_agent::question::{Purpose, Question};
 use crucible_agent::{Ended, Provider, ProviderEvent, Session, SessionSpec};
 use crucible_codex::Codex;
 use crucible_proto::{Answer, ItemKind, Mode};
@@ -73,6 +74,43 @@ impl Run {
 
 fn fake() -> Codex {
     Codex::detect(Some(env!("CARGO_BIN_EXE_fake-codex").into()))
+}
+
+fn question(prompt: &str, folder: &std::path::Path) -> Question {
+    let title = serde_json::json!({ "type": "string" });
+    Question {
+        purpose: Purpose::Title,
+        prompt: prompt.into(),
+        shape: serde_json::json!({
+            "type": "object", "properties": { "title": title }, "required": ["title"], "additionalProperties": false,
+        }),
+        folder: folder.into(),
+        model: "gpt-6-luna".into(),
+        effort: None,
+    }
+}
+
+#[tokio::test]
+async fn a_question_needs_no_session() {
+    let folder = tempfile::tempdir().unwrap();
+    let codex = fake();
+    assert!(codex.account().capabilities.writes);
+    let ask = async |prompt: &str| codex.question(question(prompt, folder.path())).unwrap().await;
+    assert_eq!(ask(r#"{"title":"A title"}"#).await.unwrap()["title"], "A title");
+    assert_eq!(ask("limit").await.unwrap_err().to_string(), "You've hit your usage limit");
+    assert_eq!(ask("words").await.unwrap_err().to_string(), "the answer is not JSON");
+    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0, "its files are gone");
+}
+
+/// Uses the installed program and a little of the plan: `cargo test -p crucible-codex -- --ignored`.
+#[tokio::test]
+#[ignore = "costs usage, start it by hand"]
+async fn the_installed_codex_writes_a_title() {
+    let folder = tempfile::tempdir().unwrap();
+    let codex = Codex::detect(crucible_codex::find());
+    let prompt = "Return a JSON object with key: title. Name a chat about a slow login page.";
+    let answer = codex.question(question(prompt, folder.path())).unwrap().await.unwrap();
+    assert!(!answer["title"].as_str().unwrap().is_empty());
 }
 
 #[tokio::test]

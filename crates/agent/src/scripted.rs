@@ -67,6 +67,7 @@ impl Provider for Scripted {
                 fork: true,
                 modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::Full],
                 efforts: Vec::new(),
+                writes: false,
             },
             models: Vec::new(),
             limits: Vec::new(),

@@ -2639,6 +2639,7 @@ fn overview(app: &mut App) {
             resume: true,
             modes: modes.to_vec(),
             efforts: efforts.iter().map(|it| it.to_string()).collect(),
+            writes: false,
         },
         models: models.iter().map(|it| Model::new(it.to_lowercase(), *it)).collect(),
         limits: Vec::new(),

@@ -280,6 +280,24 @@ pub fn spawn(mut command: Command, name: &str) -> Result<Child> {
     })
 }
 
+/// A program that ends with everything it started once nobody waits for it any more.
+pub struct Running {
+    pub child: Child,
+    pid: Option<u32>,
+}
+
+impl Running {
+    pub fn new(child: Child) -> Self {
+        Self { pid: child.id(), child }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        end(&mut self.child, self.pid);
+    }
+}
+
 /// Why a program that nobody ended is gone. `said` is the end of its error output.
 pub fn ended(name: &str, said: &str, status: std::io::Result<std::process::ExitStatus>) -> String {
     match (said.trim(), status) {

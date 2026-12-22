@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use crucible_agent::question::{Purpose, Question};
 use crucible_agent::{Ended, Provider, ProviderEvent, Session, SessionSpec};
 use crucible_opencode::OpenCode;
 use crucible_proto::{Account, Answer, ItemKind, Mode, Model};
@@ -197,6 +198,29 @@ async fn the_installed_opencode_opens_a_thread() {
         run.session.kill();
         assert_eq!(run.exit().await, None);
     }
+}
+
+#[tokio::test]
+async fn a_question_leaves_no_session() {
+    let folder = tempfile::tempdir().unwrap();
+    let question = |prompt: &str| Question {
+        purpose: Purpose::Title,
+        prompt: prompt.into(),
+        shape: serde_json::json!({ "type": "object" }),
+        folder: folder.path().into(),
+        model: "some/model".into(),
+        effort: None,
+    };
+    let opencode = second();
+    assert!(seen(&opencode).await.capabilities.writes);
+    let ask = async |prompt: &str| opencode.question(question(prompt)).unwrap().await;
+    let answer = ask("Here it is: {\"title\": \"A title\"}").await.unwrap();
+    assert_eq!(answer["title"], "A title");
+    // A tool it wants is refused, and what it says then is no answer.
+    assert_eq!(ask("ask").await.unwrap_err().to_string(), "the answer is not JSON");
+    let opencode = first();
+    assert!(!seen(&opencode).await.capabilities.writes);
+    assert!(opencode.question(question("it")).is_none(), "version 1 would keep it");
 }
 
 /// Uses the installed program and a little of the plan: `cargo test -p crucible-opencode -- --ignored`.

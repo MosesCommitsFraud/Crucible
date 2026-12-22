@@ -1662,6 +1662,9 @@ pub struct Capabilities {
     pub modes: Vec<Mode>,
     #[serde(default)]
     pub efforts: Vec<String>,
+    /// Can be asked for a short text apart from any thread, such as a title.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub writes: bool,
 }
 
 /// The files of a thread from before one of its turns.

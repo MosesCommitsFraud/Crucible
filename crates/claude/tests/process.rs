@@ -4,9 +4,11 @@
 
 use std::time::Duration;
 
+use crucible_agent::prompt::Image;
+use crucible_agent::question::{Purpose, Question};
 use crucible_agent::{Ended, Login, Provider, ProviderEvent, Session, SessionSpec};
 use crucible_claude::Claude;
-use crucible_proto::{Answer, Extra, ItemKind, Mode};
+use crucible_proto::{Answer, Blob, Extra, ItemKind, Mode};
 use tokio::sync::mpsc::{Receiver, channel};
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -73,6 +75,51 @@ impl Run {
 
 fn fake() -> Claude {
     Claude::detect(Some(env!("CARGO_BIN_EXE_fake-claude").into()))
+}
+
+fn question(prompt: &str, folder: &std::path::Path) -> Question {
+    let title = serde_json::json!({ "type": "string" });
+    Question {
+        purpose: Purpose::Title,
+        prompt: prompt.into(),
+        shape: serde_json::json!({
+            "type": "object", "properties": { "title": title }, "required": ["title"], "additionalProperties": false,
+        }),
+        folder: folder.into(),
+        model: "haiku".into(),
+        effort: None,
+    }
+}
+
+#[tokio::test]
+async fn a_question_needs_no_session() {
+    let claude = fake();
+    assert!(claude.account().capabilities.writes);
+    let ask = async |question: Question| claude.question(question).unwrap().await;
+    let question = |prompt: &str| question(prompt, &std::env::temp_dir());
+    assert_eq!(ask(question("A title")).await.unwrap()["title"], "A title");
+    assert_eq!(
+        ask(question("old")).await.unwrap()["title"],
+        "old",
+        "a version that keeps every conversation"
+    );
+    let mut blind = question("blind");
+    blind.prompt.images = vec![Image { path: "/i".into(), media: "image/png", data: Blob(vec![1]) }];
+    assert_eq!(ask(blind).await.unwrap()["title"], "blind", "a model that takes no images");
+    assert_eq!(ask(question("limit")).await.unwrap_err().to_string(), "You've hit your limit");
+    let hangs = tokio::time::timeout(Duration::from_millis(500), ask(question("hang"))).await;
+    assert!(hangs.is_err(), "whoever asks may give up");
+}
+
+/// Uses the installed program and a little of the plan: `cargo test -p crucible-claude -- --ignored`.
+#[tokio::test]
+#[ignore = "costs usage, start it by hand"]
+async fn the_installed_claude_writes_a_title() {
+    let folder = tempfile::tempdir().unwrap();
+    let claude = Claude::detect(crucible_claude::find());
+    let prompt = "Return a JSON object with key: title. Name a chat about a slow login page.";
+    let answer = claude.question(question(prompt, folder.path())).unwrap().await.unwrap();
+    assert!(!answer["title"].as_str().unwrap().is_empty());
 }
 
 #[tokio::test]

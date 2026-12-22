@@ -5,6 +5,7 @@ mod history;
 mod install;
 mod items;
 mod protocol;
+mod question;
 mod translate;
 
 use std::path::PathBuf;
@@ -13,6 +14,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use crucible_agent::history::History;
 use crucible_agent::process::{MARK, Program, SharedAccount, start};
+use crucible_agent::question::{Answering, Question};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn};
 use crucible_proto::{Account, Capabilities, Mode};
 use tokio::process::Command;
@@ -134,6 +136,12 @@ impl Provider for Codex {
         Some(Arc::new(codex))
     }
 
+    fn question(&self, question: Question) -> Option<Answering> {
+        let (program, environment) = (self.program.path()?, self.environment());
+        let version = self.account.lock().version.clone().unwrap_or_default();
+        Some(Box::pin(async move { question::answer(&program, &environment, &version, &question).await }))
+    }
+
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
         let program = self.program.path().context("Codex is not installed")?;
         let mut command = Command::new(program);
@@ -163,6 +171,7 @@ fn undetected(installed: bool) -> Account {
             fork: true,
             modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full],
             efforts: ["low", "medium", "high"].map(str::to_owned).to_vec(),
+            writes: true,
         },
         models: Vec::new(),
         limits: Vec::new(),

@@ -695,7 +695,7 @@ fn command(message: &str) -> Option<(&str, &str)> {
 }
 
 /// A file as an address.
-fn address(path: &str) -> String {
+pub fn address(path: &str) -> String {
     let path = path.replace('\\', "/");
     let start = if path.starts_with('/') { "" } else { "/" };
     format!("file://{start}{}", escape(&path, "/:"))

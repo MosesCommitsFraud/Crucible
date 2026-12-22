@@ -8,6 +8,7 @@ mod limits;
 mod models;
 mod process;
 mod protocol;
+mod question;
 mod todos;
 mod tools;
 mod translate;
@@ -18,6 +19,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use crucible_agent::history::History;
 use crucible_agent::process::{MARK, Program, SharedAccount, start};
+use crucible_agent::question::{Answering, Question};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn};
 use crucible_proto::{Account, Capabilities, Limit, Mode, Model};
 
@@ -131,6 +133,11 @@ impl Provider for Claude {
         Some(Arc::new(claude))
     }
 
+    fn question(&self, question: Question) -> Option<Answering> {
+        let (program, environment) = (self.program.path()?, self.environment());
+        Some(Box::pin(async move { question::answer(&program, &environment, &question).await }))
+    }
+
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
         let program = self.program.path().context("Claude Code is not installed")?;
         let translator = Translator::new(spec.workdir.clone(), &self.account.lock().limits);
@@ -171,6 +178,7 @@ fn undetected(installed: bool) -> Account {
             fork: true,
             modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full],
             efforts: models::EFFORTS.map(str::to_owned).to_vec(),
+            writes: true,
         },
         // Aliases every version knows, until a session has reported the real list.
         models: vec![

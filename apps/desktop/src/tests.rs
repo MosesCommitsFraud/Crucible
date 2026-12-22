@@ -4865,8 +4865,14 @@ fn a_project_takes_its_issues_from_elsewhere() {
         window.until(|app| app.state.projects[&project].issues.is_some());
         assert_eq!(window.rt.state.state.projects[&project].issues, Some(engine));
         assert!(window.rt.state.has_issues_elsewhere(project));
-        // What was known came from the other place.
-        assert!(window.rt.state.issues.known.as_ref().is_none_or(Result::is_err));
+        // What was known came from the other place, and so does an answer that was still on its way.
+        assert!(window.rt.state.issues.known.is_none());
+        let late = crate::link::IssuesOf { project, source: None };
+        window.rt.update(|app, _| {
+            app.hear(News::Issues(late.clone(), false, String::new(), Ok(vec![own.clone()])));
+            app.hear(News::IssueCreated(late, Ok(7)));
+        });
+        assert!(window.rt.state.issues.known.is_none() && window.rt.state.issues.viewing.is_none());
         let there = Issue { key: "ENG-7".into(), ..own };
         window.rt.update(|app, _| {
             app.issues_known(project, false, "", Ok(vec![there]));

@@ -217,6 +217,7 @@ pub struct App {
     pub user: Option<String>,
     /// What the computers are called, and what their page shows.
     pub environments: crate::environments::Environments,
+    pub hosts: crate::hosts::Hosts,
     pub list: Sidebar,
     pub way: crate::way::Way,
     pub link: Option<Link>,
@@ -517,6 +518,7 @@ impl App {
             here: crate::handing::here(),
             user: crate::access::user(),
             environments: Default::default(),
+            hosts: Default::default(),
             list: Sidebar::default(),
             way: crate::way::Way::default(),
             link: None,
@@ -884,6 +886,7 @@ impl App {
         self.keep_inbox(now);
         self.keep_pulls(now, tx);
         self.recall_load(now, tx);
+        self.watch_hosts(now, tx);
         let due = now / pace != self.now / pace;
         if due {
             self.now = now;
@@ -964,6 +967,7 @@ impl App {
             }
             News::Hand(answer) => self.handed(answer),
             News::Vms(home, answer, acted) => self.vms_known(home, answer, acted),
+            News::Hosts(home, asked, said) => self.hosts_said(home, asked, said),
             News::ToolGroups(off) => self.machine.groups_off = Some(off),
             News::Writing(now) => self.writing_known(now),
             News::Retitled(thread, failed) => {
@@ -1086,7 +1090,7 @@ impl App {
             News::ProfileCleared(profile, done) => self.profile_cleared(profile, done),
             News::Browsed(home, tabs) => self.browsed(home, tabs),
             News::BrowserShown(tab, shown) => self.browser_shown(&tab, shown),
-            News::Screening(vm, screening) => self.screening(&vm, screening),
+            News::Screening(shown, screening) => self.screening(&shown, screening),
             News::Problem(problem) => {
                 self.agents.checking = false;
                 self.coming = None;

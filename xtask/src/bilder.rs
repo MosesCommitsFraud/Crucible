@@ -75,6 +75,11 @@ const BESIDE: &[(&str, &str)] = &[
     ("harbor-usage-tokens", "nutzung-tokens"),
     ("harbor-work", "gespraech-arbeit"),
     ("harbor-working", "laeuft"),
+    ("hosts-asleep", "einstellungen-machines-liste"),
+    ("hosts-filled", "einstellungen-machines-neu"),
+    ("hosts-menu", "einstellungen-machines-menue"),
+    ("hosts-new", "einstellungen-machines-leer"),
+    ("hosts-none", "einstellungen-machines"),
     ("settings-browser", "einstellungen-browser-desktop"),
 ];
 

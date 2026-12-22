@@ -20,6 +20,7 @@ pub enum Page {
     Mcp,
     Threads,
     Browser,
+    Machines,
     Teams,
     Projects,
     SourceControl,
@@ -60,7 +61,7 @@ impl Group {
 
 impl Page {
     /// In the order of the list.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::General,
         Self::Appearance,
         Self::Chat,
@@ -70,6 +71,7 @@ impl Page {
         Self::Mcp,
         Self::Threads,
         Self::Browser,
+        Self::Machines,
         Self::Teams,
         Self::Projects,
         Self::SourceControl,
@@ -82,9 +84,13 @@ impl Page {
     pub(super) fn group(self) -> Group {
         match self {
             Self::General | Self::Appearance | Self::Chat | Self::Diffs | Self::Shortcuts => Group::General,
-            Self::Agents | Self::Mcp | Self::Threads | Self::Browser | Self::Teams | Self::Usage => {
-                Group::Agents
-            }
+            Self::Agents
+            | Self::Mcp
+            | Self::Threads
+            | Self::Browser
+            | Self::Machines
+            | Self::Teams
+            | Self::Usage => Group::Agents,
             Self::Projects | Self::SourceControl | Self::Storage => Group::Code,
             Self::Environments | Self::Access | Self::Local => Group::Connections,
             Self::About => Group::Program,
@@ -102,6 +108,7 @@ impl Page {
             Self::Mcp => texts.part_tools,
             Self::Threads => texts.threads,
             Self::Browser => texts.browser,
+            Self::Machines => texts.machines,
             Self::Teams => texts.team_templates,
             Self::Projects => texts.projects,
             Self::SourceControl => texts.source_control,
@@ -125,6 +132,7 @@ impl Page {
             Self::Mcp => &icons::PLUG,
             Self::Threads => &icons::MESSAGES_SQUARE,
             Self::Browser => &icons::WORLD,
+            Self::Machines => &icons::HARD_DRIVE,
             Self::Teams => &icons::GIT_FORK,
             Self::Projects => &icons::PANELS_TOP_LEFT,
             Self::SourceControl => &icons::GIT_BRANCH,
@@ -155,6 +163,7 @@ impl Page {
             Self::Mcp => super::tools::page(app, look, layer),
             Self::Threads => threads::page(app, look, layer),
             Self::Browser => browser::page(app, look, layer),
+            Self::Machines => crate::hosts::page(app, look, layer),
             Self::Teams => crate::templates::page(app, look),
             Self::Projects => projects::page(app, look, layer),
             Self::SourceControl => repos::page(app, look, layer),
@@ -222,6 +231,10 @@ impl App {
             Page::Browser => {
                 self.write_browser_wishes();
                 self.ask_tool_groups();
+            }
+            Page::Machines => {
+                self.ask_hosts();
+                self.ask_vms();
             }
             Page::Teams => self.look_at_templates(),
             _ => {}

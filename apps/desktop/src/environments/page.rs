@@ -48,7 +48,6 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
     };
     let mut all = vec![headed("environments", head, body)];
     all.extend(shares::group(app, look, layer));
-    all.extend(crate::vms::groups(app, look, layer));
     all
 }
 

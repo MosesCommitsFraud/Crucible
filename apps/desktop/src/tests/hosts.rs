@@ -1,0 +1,160 @@
+//! The machines a daemon looks after: how one is described, tried, switched and forgotten.
+
+use crucible_proto::machine::{Doing, MachineAct, MachineSeen, VmPower};
+use crucible_proto::{Failure, Reason, Reply};
+use rune::TextEdit;
+
+use super::{Window, scene, texts};
+use crate::hosts::{Asked, At, Field, State, Tested, VmField};
+use crate::link::News;
+
+fn page(name: &'static str) -> Window {
+    let mut window = Window::sized((1280.0, 1600.0), move |app| *app = scene(name));
+    window.settle();
+    window
+}
+
+fn has(window: &Window, part: &str) -> bool {
+    window.rt.elements().iter().any(|it| it.path.contains(part))
+}
+
+#[test]
+fn a_machine_shows_only_what_can_be_done_with_it_now() {
+    let texts = texts();
+    let window = page("hosts");
+    // What sleeps can be woken, and nothing is said of its virtual machines.
+    assert!(has(&window, "host-home-server/head/wake") && !has(&window, "host-home-server/head/shut-down"));
+    assert!(!has(&window, "host-home-server/vms/vm-win11/head/power"));
+    // What runs can be shut down and shown, and so can its virtual machines, unless they are off.
+    assert!(has(&window, "host-atlas/head/shut-down") && has(&window, "host-atlas/head/screen"));
+    assert!(has(&window, "vm-win11/head/screen") && !has(&window, "vm-builder/head/screen"));
+    assert!(window.shows(texts.host_asleep) && window.shows(texts.host_online));
+}
+
+#[test]
+fn a_running_machine_is_only_shut_down_after_a_yes_that_names_its_virtual_machines() {
+    let mut window = page("hosts");
+    window.press_on("shut down", |it| it.path.ends_with("host-atlas/head/shut-down"));
+    window.settle();
+    assert_eq!(window.rt.state.hosts.asking, Some((None, "atlas".into(), MachineAct::ShutDown)));
+    assert!(window.shows(&texts().host_ends_vms.replacen("{}", "Windows 11", 1)));
+    window.press_on("cancel", |it| it.path.contains("ask-host") && it.path.ends_with("/cancel"));
+    window.settle();
+    assert_eq!(window.rt.state.hosts.asking, None);
+}
+
+#[test]
+fn a_new_machine_needs_an_address_and_says_what_is_wrong_with_it() {
+    let texts = texts();
+    let mut window = page("hosts-new");
+    let type_in = |window: &mut Window, at: At, said: &str| {
+        let said = TextEdit::new(said);
+        window.rt.update(|app, _| {
+            *app.hosts.editing.as_mut().and_then(|it| it.field(at)).expect("the field") = said;
+        });
+        window.settle();
+    };
+    // Nothing is wrong before anything is written.
+    assert!(window.shows(texts.host_test_why));
+    type_in(&mut window, At::Own(Field::Target), "anna@atlas");
+    type_in(&mut window, At::Own(Field::Mac), "nonsense");
+    assert!(window.shows(texts.wrong_mac));
+    type_in(&mut window, At::Own(Field::Mac), "");
+    assert!(window.shows(texts.host_test_why));
+}
+
+#[test]
+fn what_was_found_is_offered_and_added_with_a_press() {
+    let texts = texts();
+    let mut window = page("hosts-tested");
+    assert!(window.shows(texts.vms_found));
+    window.press_on("the found one", |it| it.path.ends_with("found-builder"));
+    window.settle();
+    let draft = window.rt.state.hosts.editing.as_ref().unwrap();
+    assert_eq!(draft.shows(At::Vm(1, VmField::Domain)).text, "builder");
+    // The other results stay on show for the next one.
+    assert!(draft.result().is_some() && !window.shows(texts.vms_found));
+    window.press_on("remove", |it| it.path.ends_with("vm-1/names/end/remove"));
+    window.settle();
+    assert_eq!(window.rt.state.hosts.editing.as_ref().unwrap().vms.len(), 1);
+}
+
+#[test]
+fn an_answer_that_comes_too_late_is_not_shown() {
+    let mut window = page("hosts-new");
+    let seen = || News::Hosts(None, Asked::Test, Ok(Reply::MachineSeen(Box::<MachineSeen>::default())));
+    window.rt.update(|app, _| app.hear(seen()));
+    assert!(window.rt.state.hosts.editing.as_ref().unwrap().result().is_none());
+    window.rt.update(|app, _| {
+        app.hosts.editing.as_mut().unwrap().found(Some(Tested::Running));
+        app.hear(seen());
+    });
+    let tested = window.rt.state.hosts.editing.as_ref().unwrap().result();
+    assert!(matches!(tested, Some(Tested::Seen(_))));
+}
+
+#[test]
+fn a_machine_that_was_not_saved_stays_in_its_dialog_with_the_reason() {
+    let mut window = page("hosts-filled");
+    window.rt.update(|app, _| {
+        let draft = app.hosts.editing.as_mut().unwrap();
+        draft.found(None);
+        draft.saving = true;
+        app.hear(News::Hosts(None, Asked::Save, Err(Failure::from(Reason::BadMachine))));
+    });
+    window.settle();
+    assert!(window.shows(texts().because_bad_machine));
+    assert!(!window.rt.state.hosts.editing.as_ref().unwrap().saving);
+    // Once it is saved, the dialog goes and the machine is listed.
+    let machines = scene("hosts").hosts.known.remove(&None).unwrap();
+    window.rt.update(|app, _| app.hear(News::Hosts(None, Asked::Save, Ok(Reply::Machines { machines }))));
+    window.settle();
+    assert!(window.rt.state.hosts.editing.is_none() && window.shows("Atlas"));
+}
+
+#[test]
+fn an_older_daemon_simply_has_no_machines() {
+    let mut window = page("hosts-none");
+    window.rt.update(|app, _| {
+        app.hosts.known.clear();
+        app.hear(News::Hosts(None, Asked::Look, Err(Failure::from(Reason::Unknown))));
+    });
+    window.settle();
+    assert!(window.shows(texts().hosts_none) && window.rt.state.problem.is_none());
+}
+
+#[test]
+fn what_is_under_way_goes_before_what_was_seen() {
+    let known = scene("hosts").hosts.known.remove(&None).unwrap();
+    let states: Vec<_> = known.iter().map(|it| State::of(&it.machine, it.seen.as_ref(), it.doing)).collect();
+    assert_eq!(states, [State::Asleep, State::Online]);
+    let now = State::of(&known[1].machine, known[1].seen.as_ref(), Some(Doing::Restarting));
+    assert_eq!(now, State::Doing(Doing::Restarting));
+    let mut unwakeable = known[0].machine.clone();
+    unwakeable.wake = None;
+    assert_eq!(State::of(&unwakeable, known[0].seen.as_ref(), None), State::Offline);
+}
+
+#[test]
+fn forcing_a_virtual_machine_off_says_what_is_lost() {
+    let mut window = page("hosts");
+    let act = MachineAct::Vm { vm: "win11".into(), act: VmPower::PowerOff };
+    window.rt.update(|app, _| app.hosts.asking = Some((None, "atlas".into(), act)));
+    window.settle();
+    let texts = texts();
+    assert!(window.shows(&texts.host_force_off_ask.replacen("{}", "Windows 11", 1)));
+    assert!(window.shows(texts.host_force_off_why));
+}
+
+#[test]
+fn the_screen_gets_the_keys_once_the_user_takes_control() {
+    let mut window = page("vm-screen");
+    let focused = |window: &Window| {
+        window.rt.elements().iter().find(|it| it.focused).map(|it| it.path.clone()).unwrap_or_default()
+    };
+    assert!(!has(&window, "ctrl-alt-del") && !focused(&window).ends_with("/machine-picture"));
+    window.press_on("take control", |it| it.path.ends_with("bar/control"));
+    window.settle();
+    assert!(window.rt.state.screen.as_ref().unwrap().control && has(&window, "ctrl-alt-del"));
+    assert!(focused(&window).ends_with("/machine-picture"), "{}", focused(&window));
+}

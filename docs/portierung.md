@@ -152,7 +152,8 @@ Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie
 - [x] Umgebungen als Karte und Liste mit eigenem Namen und Symbol, zum Ausschalten, und die Seite „Fernzugriff“. Weggelassen, weil der Daemon keinen Port öffnet und keinen anderen Daemon kennt: Netzwerkzugriff, Tailscale, Links zum Koppeln, autorisierte Clients, die MCP-Adresse und Verknüpfungen zwischen Rechnern.
 - [x] Neue Threads in Projekten, die es auf mehreren Rechnern gibt, starten auf dem mit dem meisten Platz, wenn du es einschaltest. Entschieden wird beim Öffnen des Threads, nicht noch einmal beim Senden. Weggelassen: Pull Requests über die Anmeldung eines anderen Rechners lesen. Jeder Rechner fragt nur mit seiner eigenen.
 - [ ] Die Seite „Geheimnisse“. Sie kennt nur 1Password und kommt mit ihm.
-- [ ] Maschinen, VMs und Bildschirme wie in DevBench, Auswahl „Arbeiten auf“
+- [x] Die Seite „Maschinen“: Server, die der Daemon per SSH aufweckt, prüft und herunterfährt, mit ihren VMs und Bildschirmen. Weggelassen: der Bildschirm in einem eigenen Fenster.
+- [ ] Maschinen für Agenten freigeben, je Maschine einzeln, und die Auswahl „Arbeiten auf“
 - [ ] Browser mit Profilen, Größen und Anmerkungen, Geräte
 - [ ] Updates der App. Bisher gibt es keine.
 

@@ -1,0 +1,430 @@
+//! A machine as it is typed into its dialog. What is half written stays as it is until it makes sense.
+
+use crucible_proto::Failure;
+use crucible_proto::machine::{
+    Guest, Machine, MachineSeen, MachineVm, Password, ScreenWay, SshWay, VmScreen, WakeWay, Wrong,
+};
+use rune::TextEdit;
+
+use crate::handing::Home;
+
+/// The fields for a machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Name,
+    Target,
+    Key,
+    Port,
+    Jump,
+    Mac,
+    Broadcast,
+    WakePort,
+    ScreenHost,
+    ScreenPort,
+    ScreenPassword,
+    Libvirt,
+}
+
+/// The fields for one of its virtual machines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VmField {
+    Name,
+    Domain,
+    Address,
+    User,
+    Port,
+    Key,
+    ScreenHost,
+    ScreenPort,
+    ScreenPassword,
+}
+
+/// Which field of the dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum At {
+    Own(Field),
+    /// Of the virtual machine in this place.
+    Vm(usize, VmField),
+}
+
+/// What a guest runs, if the daemon may go in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Inside {
+    #[default]
+    Nothing,
+    Windows,
+    Linux,
+}
+
+/// Where the screen of a virtual machine is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScreenAt {
+    #[default]
+    Found,
+    Libvirt,
+    Guest,
+}
+
+impl Inside {
+    pub const ALL: [Self; 3] = [Self::Nothing, Self::Windows, Self::Linux];
+}
+
+impl ScreenAt {
+    pub const ALL: [Self; 3] = [Self::Found, Self::Libvirt, Self::Guest];
+}
+
+/// Edited before it is saved: what its fields say, and whether the daemon has a password that is not shown.
+#[derive(Clone, Default)]
+pub struct VmDraft {
+    /// Empty until it is saved.
+    id: String,
+    fields: [TextEdit; 9],
+    pub inside: Inside,
+    pub screen: ScreenAt,
+    pub kept: bool,
+}
+
+/// What came of trying it, or of saving it.
+pub enum Tested {
+    Running,
+    Seen(Box<MachineSeen>),
+    Failed(Failure),
+}
+
+#[derive(Default)]
+pub struct Draft {
+    pub home: Home,
+    /// Empty for a new one.
+    pub id: String,
+    fields: [TextEdit; 12],
+    /// Whether the options for SSH are unfolded.
+    pub options: bool,
+    pub kept: bool,
+    pub vms: Vec<VmDraft>,
+    agents: crucible_proto::machine::AgentAccess,
+    tested: Option<Tested>,
+    /// What the fields for the machine itself said then.
+    tried: Vec<String>,
+    pub saving: bool,
+}
+
+fn edit(it: Option<&str>) -> TextEdit {
+    TextEdit::new(it.unwrap_or_default())
+}
+
+fn number(it: Option<u16>) -> TextEdit {
+    TextEdit::new(it.map(|it| it.to_string()).unwrap_or_default())
+}
+
+fn is_kept(it: Option<&ScreenWay>) -> bool {
+    it.is_some_and(|it| it.password != Password::None)
+}
+
+fn said(it: &TextEdit) -> Option<String> {
+    Some(it.text.trim().to_owned()).filter(|it| !it.is_empty())
+}
+
+fn port(it: &TextEdit) -> Result<Option<u16>, Wrong> {
+    said(it).map(|it| it.parse().map_err(|_| Wrong::Port)).transpose()
+}
+
+/// An emptied field leaves the password as it was. There is a button that takes it away.
+fn password(it: &TextEdit, kept: bool) -> Password {
+    match (it.text.is_empty(), kept) {
+        (false, _) => Password::Is(it.text.clone()),
+        (true, true) => Password::Kept,
+        (true, false) => Password::None,
+    }
+}
+
+/// A readable id made of `name` that is not `taken`, such as `home-server-2`.
+fn free_id(name: &str, taken: &[String], or: &str) -> String {
+    let mut id = String::new();
+    for sign in name.to_lowercase().chars() {
+        match sign {
+            'ä' => id.push_str("ae"),
+            'ö' => id.push_str("oe"),
+            'ü' => id.push_str("ue"),
+            'ß' => id.push_str("ss"),
+            _ if sign.is_ascii_alphanumeric() => id.push(sign),
+            _ if id.ends_with('-') || id.is_empty() => {}
+            _ => id.push('-'),
+        }
+    }
+    id.truncate(56);
+    let id = Some(id.trim_end_matches('-')).filter(|it| !it.is_empty()).unwrap_or(or).to_owned();
+    let mut numbered = (2..).map(|it| format!("{id}-{it}"));
+    if taken.contains(&id) { numbered.find(|it| !taken.contains(it)).unwrap_or(id) } else { id }
+}
+
+impl VmDraft {
+    pub fn found(domain: &str) -> Self {
+        let mut it = Self::default();
+        *it.field(VmField::Name) = edit(Some(domain));
+        *it.field(VmField::Domain) = edit(Some(domain));
+        it
+    }
+
+    fn of(vm: &MachineVm) -> Self {
+        let (guest, way) = (vm.guest.as_ref(), vm.screen.as_ref().map(|it| &it.way));
+        Self {
+            id: vm.id.clone(),
+            fields: [
+                edit(Some(&vm.name)),
+                edit(Some(&vm.domain)),
+                edit(guest.and_then(|it| it.address.as_deref())),
+                edit(guest.and_then(|it| it.user.as_deref())),
+                number(guest.and_then(|it| it.port)),
+                edit(guest.and_then(|it| it.key.as_deref())),
+                edit(way.and_then(|it| it.host.as_deref())),
+                number(way.and_then(|it| it.port)),
+                TextEdit::default(),
+            ],
+            inside: match guest {
+                None => Inside::Nothing,
+                Some(it) if it.windows => Inside::Windows,
+                Some(_) => Inside::Linux,
+            },
+            screen: match &vm.screen {
+                None => ScreenAt::Found,
+                Some(it) if it.inside => ScreenAt::Guest,
+                Some(_) => ScreenAt::Libvirt,
+            },
+            kept: is_kept(way),
+        }
+    }
+
+    pub fn field(&mut self, it: VmField) -> &mut TextEdit {
+        &mut self.fields[it as usize]
+    }
+
+    pub fn shows(&self, it: VmField) -> &TextEdit {
+        &self.fields[it as usize]
+    }
+
+    fn vm(&self, taken: &[String]) -> Result<MachineVm, Wrong> {
+        let of = |it| said(self.shows(it));
+        let domain = of(VmField::Domain).unwrap_or_default();
+        let name = of(VmField::Name).unwrap_or_else(|| domain.clone());
+        let guest = match self.inside {
+            Inside::Nothing => None,
+            inside => Some(Guest {
+                windows: inside == Inside::Windows,
+                address: of(VmField::Address),
+                user: of(VmField::User),
+                port: port(self.shows(VmField::Port))?,
+                key: of(VmField::Key),
+            }),
+        };
+        let screen = match self.screen {
+            ScreenAt::Found => None,
+            at => Some(VmScreen {
+                inside: at == ScreenAt::Guest,
+                way: ScreenWay {
+                    host: of(VmField::ScreenHost),
+                    port: port(self.shows(VmField::ScreenPort))?,
+                    password: password(self.shows(VmField::ScreenPassword), self.kept),
+                },
+            }),
+        };
+        let id = if self.id.is_empty() { free_id(&name, taken, "vm") } else { self.id.clone() };
+        Ok(MachineVm { id, name, domain, guest, screen })
+    }
+}
+
+impl Draft {
+    pub fn new(home: Home) -> Self {
+        Self { home, ..Self::default() }
+    }
+
+    pub fn of(home: Home, it: &Machine) -> Self {
+        let (wake, screen) = (it.wake.as_ref(), it.screen.as_ref());
+        Self {
+            home,
+            id: it.id.clone(),
+            fields: [
+                edit(Some(&it.name)),
+                edit(Some(&it.ssh.target)),
+                edit(it.ssh.key.as_deref()),
+                number(it.ssh.port),
+                edit(it.ssh.jump.as_deref()),
+                edit(wake.map(|it| it.mac.as_str())),
+                edit(wake.and_then(|it| it.broadcast.as_deref())),
+                number(wake.and_then(|it| it.port)),
+                edit(screen.and_then(|it| it.host.as_deref())),
+                number(screen.and_then(|it| it.port)),
+                TextEdit::default(),
+                edit(it.libvirt.as_deref()),
+            ],
+            options: it.ssh.port.is_some() || it.ssh.key.is_some() || it.ssh.jump.is_some(),
+            kept: is_kept(screen),
+            vms: it.vms.iter().map(VmDraft::of).collect(),
+            agents: it.agents,
+            tested: None,
+            tried: Vec::new(),
+            saving: false,
+        }
+    }
+
+    pub fn shows(&self, at: At) -> &TextEdit {
+        match at {
+            At::Own(it) => &self.fields[it as usize],
+            At::Vm(vm, it) => self.vms[vm].shows(it),
+        }
+    }
+
+    fn own(&self) -> Vec<String> {
+        self.fields.iter().map(|it| it.text.trim().to_owned()).collect()
+    }
+
+    /// Notes what came of trying the machine as it is now.
+    pub fn found(&mut self, tested: Option<Tested>) {
+        (self.tested, self.tried) = (tested, self.own());
+    }
+
+    /// What came of it, unless it is about something else since a field changed.
+    pub fn result(&self) -> Option<&Tested> {
+        self.tested.as_ref().filter(|it| matches!(it, Tested::Running) || self.tried == self.own())
+    }
+
+    /// The answer to what was tried or saved. Nothing else waits for one.
+    pub fn answered(&mut self, tested: Tested) {
+        if std::mem::take(&mut self.saving) || matches!(self.tested, Some(Tested::Running)) {
+            self.tested = Some(tested);
+        }
+    }
+
+    pub fn field(&mut self, at: At) -> Option<&mut TextEdit> {
+        match at {
+            At::Own(it) => Some(&mut self.fields[it as usize]),
+            At::Vm(vm, it) => Some(self.vms.get_mut(vm)?.field(it)),
+        }
+    }
+
+    /// Whether anything can be said about it yet.
+    pub fn is_begun(&self) -> bool {
+        said(self.shows(At::Own(Field::Target))).is_some()
+    }
+
+    /// The machine that the fields describe. `taken` are the ids of all others.
+    pub fn machine(&self, taken: &[String]) -> Result<Machine, Wrong> {
+        let own = |it| self.shows(At::Own(it));
+        let of = |it| said(own(it));
+        let target = of(Field::Target).unwrap_or_default();
+        let name = of(Field::Name).unwrap_or_else(|| target.clone());
+        let mut vms: Vec<MachineVm> = Vec::new();
+        for vm in &self.vms {
+            // One without an id must not get that of another, before or behind it.
+            let others = self.vms.iter().filter(|it| !it.id.is_empty()).map(|it| it.id.clone());
+            let taken: Vec<_> = vms.iter().map(|it| it.id.clone()).chain(others).collect();
+            vms.push(vm.vm(&taken)?);
+        }
+        let screen = ScreenWay {
+            host: of(Field::ScreenHost),
+            port: port(own(Field::ScreenPort))?,
+            password: password(own(Field::ScreenPassword), self.kept),
+        };
+        let wake_port = port(own(Field::WakePort))?;
+        let machine = Machine {
+            id: if self.id.is_empty() { free_id(&name, taken, "machine") } else { self.id.clone() },
+            name,
+            ssh: SshWay { target, port: port(own(Field::Port))?, key: of(Field::Key), jump: of(Field::Jump) },
+            wake: of(Field::Mac).map(|mac| WakeWay { mac, broadcast: of(Field::Broadcast), port: wake_port }),
+            libvirt: of(Field::Libvirt),
+            screen: (screen != ScreenWay::default()).then_some(screen),
+            vms,
+            agents: self.agents,
+        };
+        machine.wrong().map_or(Ok(machine), Err)
+    }
+
+    /// The virtual machines that were found and are not in the draft yet.
+    pub fn more_vms(&self) -> Vec<&str> {
+        let Some(Tested::Seen(seen)) = self.result() else { return Vec::new() };
+        let listed = |domain: &str| self.vms.iter().any(|it| it.shows(VmField::Domain).text.trim() == domain);
+        seen.vms.iter().map(|it| it.domain.as_str()).filter(|it| !listed(it)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn typed(fields: &[(At, &str)]) -> Draft {
+        let mut draft = Draft::new(None);
+        for (at, said) in fields {
+            *draft.field(*at).unwrap() = TextEdit::new(*said);
+        }
+        draft
+    }
+
+    #[test]
+    fn a_machine_gets_a_readable_id_that_is_free() {
+        let taken = ["home-server".to_owned(), "home-server-2".into()];
+        assert_eq!(free_id("Home  Server!", &taken, "machine"), "home-server-3");
+        assert_eq!(free_id("Größe", &[], "machine"), "groesse");
+        assert_eq!(free_id("サーバー", &[], "machine"), "machine");
+    }
+
+    #[test]
+    fn a_draft_says_what_is_wrong_until_it_makes_a_machine() {
+        assert_eq!(Draft::new(None).machine(&[]).unwrap_err(), Wrong::Name);
+        let target = At::Own(Field::Target);
+        let draft = typed(&[(target, " anna@server "), (At::Own(Field::Port), "ssh")]);
+        assert_eq!(draft.machine(&[]).unwrap_err(), Wrong::Port);
+        let draft = typed(&[(target, " anna@server "), (At::Own(Field::Broadcast), "10.0.0.255")]);
+        let machine = draft.machine(&[]).unwrap();
+        // Without a name it is called by its address, and without a card it cannot be woken.
+        assert_eq!((machine.name.as_str(), machine.id.as_str()), ("anna@server", "anna-server"));
+        assert_eq!((machine.wake, machine.screen), (None, None));
+    }
+
+    #[test]
+    fn a_machine_that_was_only_looked_at_stays_the_same() {
+        let screen = ScreenWay { host: None, port: Some(5901), password: Password::Kept };
+        let machine = Machine {
+            id: "atlas".into(),
+            name: "Atlas".into(),
+            ssh: SshWay { target: "atlas".into(), port: Some(2222), ..SshWay::default() },
+            wake: Some(WakeWay { mac: "00:00:5E:00:53:01".into(), ..WakeWay::default() }),
+            screen: Some(screen.clone()),
+            vms: vec![MachineVm {
+                id: "win".into(),
+                name: "Windows".into(),
+                domain: "win11".into(),
+                guest: Some(Guest { windows: true, user: Some("anna".into()), ..Guest::default() }),
+                screen: Some(VmScreen { inside: true, way: screen }),
+            }],
+            agents: crucible_proto::machine::AgentAccess { see: true, ..Default::default() },
+            ..Machine::default()
+        };
+        let mut draft = Draft::of(None, &machine);
+        assert!(draft.options);
+        assert_eq!(draft.machine(&["atlas".into()]), Ok(machine.clone()));
+        // Another password takes the place of the old one, and taking it away leaves none.
+        *draft.field(At::Own(Field::ScreenPassword)).unwrap() = TextEdit::new("new");
+        let password = |draft: &Draft| draft.machine(&[]).unwrap().screen.unwrap().password;
+        assert_eq!(password(&draft), Password::Is("new".into()));
+        draft.kept = false;
+        *draft.field(At::Own(Field::ScreenPassword)).unwrap() = TextEdit::default();
+        assert_eq!(password(&draft), Password::None);
+    }
+
+    #[test]
+    fn virtual_machines_that_were_found_can_be_added_once() {
+        let mut draft = typed(&[(At::Own(Field::Target), "atlas")]);
+        let vm =
+            |domain: &str| crucible_proto::machine::VmSeen { domain: domain.into(), ..Default::default() };
+        let seen = MachineSeen { vms: vec![vm("win11"), vm("builder")], ..MachineSeen::default() };
+        draft.found(Some(Tested::Seen(Box::new(seen))));
+        assert_eq!(draft.more_vms(), ["win11", "builder"]);
+        draft.vms.push(VmDraft::found("win11"));
+        assert_eq!(draft.more_vms(), ["builder"]);
+        draft.vms.push(VmDraft::found("win11"));
+        let ids: Vec<_> = draft.machine(&[]).unwrap().vms.into_iter().map(|it| it.id).collect();
+        assert_eq!(ids, ["win11", "win11-2"]);
+        // Of another server nothing is known.
+        *draft.field(At::Own(Field::Target)).unwrap() = TextEdit::new("other");
+        assert!(draft.result().is_none());
+    }
+}

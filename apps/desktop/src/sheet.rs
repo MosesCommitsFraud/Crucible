@@ -1,8 +1,8 @@
 //! How a dialog that asks for something is put together: what it is about at its top, and its buttons on a band at
 //! its foot. The measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
 
-use crucible_kit::Look;
-use crucible_theme::{font, size};
+use crucible_kit::{Button, Kind, Look};
+use crucible_theme::{font, icons, size};
 use rune::{El, KeyEvent, ScrollSpec, Tx, col, row, text};
 use rune_kit::Dialog;
 
@@ -46,6 +46,20 @@ impl Sheet<'_> {
         self.frame(Dialog::new(self.key, self.title)).child(content).build(&look.theme.kit, layer);
     }
 
+    /// Has more to fill in than may fit: the head stays while the rest scrolls, and a sign at its corner closes it.
+    pub fn long(mut self, look: &Look, layer: &mut Vec<El>) {
+        const SIGN: f32 = 32.0;
+        let body = self.body.take().map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(24.0));
+        let close = Button::sign(&icons::X, look.texts.close).kind(Kind::GhostMuted).build(look, self.back);
+        let close = close.key("close").absolute(self.width - SIGN - 9.0, 9.0);
+        let scrolls = col().key("scrolls").w_full().shrink().min_h(0.0).scroll(ScrollSpec::default());
+        let head = self.head(true, look);
+        let content =
+            col().w_full().shrink().min_h(0.0).child(head).child(scrolls.children(body)).child(close);
+        let dialog = self.frame(Dialog::new(self.key, self.title)).body_scrollable(false).child(content);
+        self.with_band(dialog, look).build(&look.theme.kit, layer);
+    }
+
     fn head(&self, more: bool, look: &Look) -> El {
         let t = &look.theme.t;
         let title = text(self.title.to_owned()).key("title").font(font::DIALOG).color(t.foreground);
@@ -71,17 +85,19 @@ impl Sheet<'_> {
             .on_close(self.back)
     }
 
-    fn show(self, dialog: Dialog, look: &Look, layer: &mut Vec<El>) {
-        let t = &look.theme.t;
+    fn show(mut self, dialog: Dialog, look: &Look, layer: &mut Vec<El>) {
         let head = self.head(self.body.is_some(), look);
         let dialog = self.frame(dialog);
-        let body = self.body.map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(24.0));
-        // The band is closer around its buttons than a dialog is around everything else.
-        let buttons = row().key("buttons").w_full().my(-8.0).gap(8.0).justify_end().children(self.buttons);
-        dialog
-            .child(col().w_full().child(head).children(body))
-            .footer(buttons)
-            .footer_fill(t.muted.alpha(t.muted.a * 0.72))
-            .build(&look.theme.kit, layer);
+        let body = self.body.take().map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(24.0));
+        let dialog = dialog.child(col().w_full().child(head).children(body));
+        self.with_band(dialog, look).build(&look.theme.kit, layer);
+    }
+
+    /// Its buttons, closer together than a dialog is around everything else.
+    fn with_band(&mut self, dialog: Dialog, look: &Look) -> Dialog {
+        let t = &look.theme.t;
+        let buttons = std::mem::take(&mut self.buttons);
+        let buttons = row().key("buttons").w_full().my(-8.0).gap(8.0).justify_end().children(buttons);
+        dialog.footer(buttons).footer_fill(t.muted.alpha(t.muted.a * 0.72))
     }
 }

@@ -17,7 +17,7 @@ const DAY: Time = 24 * HOUR;
 /// What the thread that syncs edits has changed.
 const PATCH: &str = include_str!("harbor.patch");
 
-pub const SCENES: [Scene; 36] = [
+pub const SCENES: [Scene; 37] = [
     ("harbor", |app| show(app, "Sync offline edits on reconnect")),
     ("harbor-work", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -52,6 +52,10 @@ pub const SCENES: [Scene; 36] = [
     }),
     ("harbor-diff", |app| diff(app, false)),
     ("harbor-diff-open", |app| diff(app, true)),
+    ("harbor-diff-tree", |app| {
+        diff(app, true);
+        app.review.set_aside(crucible_diff::Aside { tree: true, ..Default::default() });
+    }),
     ("harbor-diff-split", |app| {
         diff(app, true);
         app.review.set_split(true);

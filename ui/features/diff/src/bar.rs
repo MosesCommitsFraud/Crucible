@@ -1,6 +1,6 @@
 //! The row above the changes: which ones they are, how many lines, and how they are shown.
 
-use crucible_kit::{Button, Kind, Look, Segments, Size, sign_toggle, split_path};
+use crucible_kit::{Button, Kind, Look, Segments, Size, sign_toggle};
 use crucible_theme::{font, icons};
 use rune::{El, TextStyle, Tx, row, spacer, text};
 use rune_kit::{Menu, MenuItem};
@@ -15,7 +15,7 @@ const HIGH: f32 = 28.0;
 
 pub(crate) fn bar<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
     let (texts, write) = (look.texts, access.write);
-    let some = !review.diff.files().is_empty();
+    let some = !review.every.is_empty();
     let sign = |glyph, said, press: fn(&mut Review)| {
         Button::sign(glyph, said)
             .kind(Kind::GhostMuted)
@@ -42,6 +42,16 @@ pub(crate) fn bar<S: 'static>(review: &Review, look: &Look, access: Access<S>, l
     let said = if hides { texts.show_space } else { texts.hide_space };
     let space = sign_toggle(look, &icons::PILCROW, said, hides, move |state: &mut S| {
         (access.ignore_space)(state, !hides);
+    });
+    let (tests, hides) = (review.tests(), review.aside.hides_tests);
+    let said = if hides { (texts.show_hidden_tests)(tests) } else { texts.hide_tests.to_owned() };
+    let tested = sign_toggle(look, &icons::FLASK_CONICAL_OFF, &said, hides, move |state: &mut S| {
+        write(state).hide_tests(!hides);
+    });
+    let tree = review.aside.tree;
+    let said = if tree { texts.hide_tree } else { texts.show_tree };
+    let tree = sign_toggle(look, &icons::FOLDER_TREE, said, tree, move |state: &mut S| {
+        write(state).aside.tree = !tree;
     });
     let refresh = Button::sign(&icons::REFRESH_CW, texts.refresh_diff)
         .kind(Kind::GhostMuted)
@@ -73,7 +83,8 @@ pub(crate) fn bar<S: 'static>(review: &Review, look: &Look, access: Access<S>, l
                 .child(layout)
                 .child(wrap.key("wrap"))
                 .children(access.thread.then(|| space.key("space")))
-                .children(some.then(|| tree(review, look, access, layer))),
+                .children((tests > 0).then(|| tested.key("tests")))
+                .children(some.then(|| tree.key("tree"))),
         )
 }
 
@@ -133,33 +144,5 @@ fn scope<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mu
             })
         }
     };
-    menu.build(&look.theme.kit, layer)
-}
-
-/// The files there are, to go to one of them.
-fn tree<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
-    let (texts, files) = (look.texts, review.diff.files());
-    let trigger = Button::sign(&icons::FOLDER_TREE, texts.go_to_file)
-        .kind(Kind::GhostMuted)
-        .sign_size(14.0)
-        .on(review.files.is_open())
-        .face(look);
-    let menu = Menu::new("file-list")
-        .label(texts.go_to_file)
-        .trigger(trigger)
-        .open_state(&review.files, move |state: &mut S| &mut (access.write)(state).files);
-    let menu = files.iter().enumerate().fold(menu, |menu, (file, it)| {
-        let (folder, name) = split_path(it.path());
-        let (glyph, ink, said) = head::status(it.status, look);
-        let item = MenuItem::new(name)
-            .key(format!("file-{file}"))
-            .lead(rune::icon(glyph, 16.0).color(ink).a11y_hidden())
-            .a11y_description(format!("{said}, {folder}"))
-            .selected(file == review.diff.visible_file())
-            .on_select_tx(move |state: &mut S, tx: &mut Tx| {
-                (access.write)(state).diff.scroll_to_file(file, tx);
-            });
-        menu.item(if folder.is_empty() { item } else { item.description(folder) })
-    });
     menu.build(&look.theme.kit, layer)
 }

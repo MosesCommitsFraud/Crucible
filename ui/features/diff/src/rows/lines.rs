@@ -51,6 +51,13 @@ fn picked(diff: &DiffState, row: DiffRowMeta) -> [bool; 2] {
     [Side::Old, Side::New].map(|side| one || side == chosen.start.side || side == chosen.end.side)
 }
 
+/// The side at which the keyboard is, if it is in this row.
+fn keyed(diff: &DiffState, row: DiffRowMeta) -> Option<Side> {
+    let at = diff.cursor().filter(|it| it.file == row.file)?.at;
+    let line = if at.side == Side::Old { row.old_line } else { row.new_line };
+    (line == Some(at.line)).then_some(at.side)
+}
+
 /// What the row shows on its two sides. Where both are the same line, or there is only one column, `true`.
 fn sides(diff: &DiffState, row: DiffRowMeta) -> ([Option<Cell<'_>>; 2], bool) {
     let chosen = picked(diff, row);
@@ -108,7 +115,7 @@ pub(crate) fn line<S: 'static>(
     let last = last(diff, row_);
     let version = (
         (paper.seed, diff.rev(), digits, last),
-        (picked(diff, row_), review.copied_side(), version.finish()),
+        (picked(diff, row_), keyed(diff, row_), review.copied_side(), version.finish()),
         (row_.file, row_.old_line, row_.new_line),
     );
     rune::memo(format!("line-{}", row_.index), version, || {
@@ -221,6 +228,9 @@ fn half<S: 'static>(
         .group_opacity(0.0, 1.0)
         .child(icon(&icons::PLUS, 14.0).color(shades.ground))
         .on_press(move |state: &mut S, tx: &mut Tx| (access.write)(state).comment_at(file, at, tx));
+    let keyed = keyed(&review.diff, row_).is_some_and(|it| it == side || !paper.split);
+    let ring =
+        || el().key("ring").absolute(0.0, 0.0).w_full().h_full().border(1.0, paper.focus).a11y_hidden();
     row()
         .min_h(paper.high)
         .min_w(0.0)
@@ -236,6 +246,7 @@ fn half<S: 'static>(
         })
         .child(number)
         .child(body)
+        .children(keyed.then(ring))
         .child(plus)
 }
 

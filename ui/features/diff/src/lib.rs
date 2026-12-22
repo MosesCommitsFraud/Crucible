@@ -4,9 +4,12 @@ mod bar;
 mod comments;
 mod find;
 mod head;
+mod kinds;
+mod order;
 mod passing;
 mod pick;
 mod rows;
+mod tree;
 mod view;
 mod viewed;
 
@@ -23,6 +26,7 @@ pub use comments::{Comment, message};
 use find::Finding;
 use passing::Passing;
 use pick::{Offered, Pull};
+pub use tree::Aside;
 pub use view::{Access, review, still};
 
 /// Unchanged lines around each change. The others are folded away.
@@ -45,13 +49,13 @@ pub struct Touched {
 }
 
 pub fn touched(patch: &str) -> Vec<Touched> {
-    let files = diff::parse_folded(patch, CONTEXT);
-    let touched = |it: &diff::FileDiff| Touched {
-        path: it.path().to_owned(),
-        added: it.additions(),
-        removed: it.deletions(),
-    };
-    files.iter().map(touched).collect()
+    diff::parse_folded(patch, CONTEXT).iter().map(Touched::of).collect()
+}
+
+impl Touched {
+    fn of(file: &FileDiff) -> Self {
+        Self { path: file.path().to_owned(), added: file.additions(), removed: file.deletions() }
+    }
 }
 
 /// Which changes are shown.
@@ -116,8 +120,13 @@ pub struct Review {
     /// Files begin closed.
     folded: bool,
     sources: MenuState,
-    /// The menu with all files.
-    files: MenuState,
+    aside: Aside,
+    /// The files that are shown, as a tree.
+    tree: tree::Files,
+    /// All files, also those that are left out.
+    every: Vec<Touched>,
+    /// A test the user went to, which stays while the others are left out.
+    asked: Option<String>,
     comments: Vec<Comment>,
     writing: Option<Writing>,
     finding: Option<Finding>,
@@ -125,7 +134,8 @@ pub struct Review {
     viewed: Vec<u64>,
     prints: Vec<u64>,
     nothing: TextEdit,
-    /// How wide the list is.
+    /// How wide all of it is, and the list without the tree.
+    room: f32,
     wide: f32,
     /// How far the code of both halves is shifted while lines do not go on in the next one.
     along: Along,
@@ -161,11 +171,7 @@ impl Review {
                 (file.path().to_owned(), (self.diff.collapsed(place), self.is_viewed(place)))
             })
             .collect();
-        self.set_files(diff::parse_folded(&changes.patch, CONTEXT));
-        self.prints = viewed::prints(&changes.patch);
-        if self.prints.len() != self.diff.files().len() {
-            self.prints.clear();
-        }
+        self.sort(&changes.patch);
         for place in 0..self.diff.files().len() {
             let viewed = self.is_viewed(place);
             let close = match before.get(self.diff.files()[place].path()) {
@@ -180,7 +186,35 @@ impl Review {
         self.annotate();
     }
 
+    /// Takes the files of a patch in the order they are read best, without those that are left out.
+    fn sort(&mut self, patch: &str) {
+        let files = diff::parse_folded(patch, CONTEXT);
+        let prints = viewed::prints(patch);
+        let known = prints.len() == files.len();
+        self.every = files.iter().map(Touched::of).collect();
+        let shown = |path: &str| {
+            !self.aside.hides_tests || self.asked.as_deref() == Some(path) || !kinds::is_test(path)
+        };
+        let order: Vec<_> = order::order(&files).into_iter().filter(|it| shown(files[*it].path())).collect();
+        self.prints = order.iter().filter(|_| known).map(|it| prints[*it]).collect();
+        let mut files: Vec<_> = files.into_iter().map(Some).collect();
+        self.set_files(order.into_iter().filter_map(|it| files[it].take()).collect());
+    }
+
+    /// After something else is left out than before.
+    fn sort_again(&mut self) {
+        if let Found::Changes(changes) = std::mem::take(&mut self.found) {
+            self.show(Some(changes));
+        }
+    }
+
+    /// How many tests there are among all files.
+    fn tests(&self) -> usize {
+        self.every.iter().filter(|it| kinds::is_test(&it.path)).count()
+    }
+
     fn set_files(&mut self, files: Vec<FileDiff>) {
+        self.tree = tree::plant(files.iter().map(|it| (it.path(), it.status)), &self.tree);
         self.sections = sections(&files);
         self.diff.set_files(files);
         self.search();
@@ -244,7 +278,12 @@ impl Review {
     /// For another thread, without the comments on this one. How the user likes to look at changes stays.
     pub fn clear(&mut self) {
         let split = self.is_split();
-        *self = Self { ignore_space: self.ignore_space, folded: self.folded, ..Self::new(self.wraps()) };
+        *self = Self {
+            ignore_space: self.ignore_space,
+            folded: self.folded,
+            aside: self.aside,
+            ..Self::new(self.wraps())
+        };
         self.set_split(split);
     }
 
@@ -277,21 +316,20 @@ impl Review {
 
     /// Lines added and removed, once they are known.
     pub fn totals(&self) -> Option<(usize, usize)> {
-        matches!(self.found, Found::Changes(_)).then(|| {
-            let files = self.diff.files().iter();
-            files.fold((0, 0), |sum, it| (sum.0 + it.additions(), sum.1 + it.deletions()))
-        })
+        matches!(self.found, Found::Changes(_))
+            .then(|| self.every.iter().fold((0, 0), |sum, it| (sum.0 + it.added, sum.1 + it.removed)))
     }
 
     /// The files that changed, with the lines added and removed in each.
     pub fn files(&self) -> impl ExactSizeIterator<Item = (&str, usize, usize)> {
-        self.diff.files().iter().map(|it| (it.path(), it.additions(), it.deletions()))
+        self.every.iter().map(|it| (it.path.as_str(), it.added, it.removed))
     }
 
     /// Scrolls to one of them.
     pub fn go_to(&mut self, file: usize, tx: &mut Tx) {
-        self.diff.set_collapsed(file, false);
-        self.diff.scroll_to_file(file, tx);
+        if let Some(path) = self.every.get(file).map(|it| it.path.clone()) {
+            self.reveal(&path, tx);
+        }
     }
 
     pub fn source(&self) -> &Source {
@@ -308,17 +346,14 @@ impl Review {
         self.sources.open();
     }
 
-    /// Opens the menu to go to a file.
-    pub fn open_files(&mut self) {
-        self.files.open();
-    }
-
     /// What was found so far says nothing about the new source.
     pub fn set_source(&mut self, source: Source) {
         if self.source != source {
             self.source = source;
             self.found = Found::Nothing;
             self.prints.clear();
+            self.every.clear();
+            self.asked = None;
             self.set_files(Vec::new());
             self.annotate();
         }
@@ -366,6 +401,27 @@ mod tests {
         review.clear();
         assert_eq!(review.source(), &Source::Thread);
         assert!(review.ignores_space());
+    }
+
+    #[test]
+    fn tests_can_be_left_out() {
+        let file = |path: &str| {
+            format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1,2 @@\n a\n+b\n")
+        };
+        let mut review = Review::default();
+        let shown = |it: &Review| it.diff.files().iter().map(|it| it.path().to_owned()).collect::<Vec<_>>();
+        review.show(changes(&[file("a/one.test.ts"), file("a/one.ts")].concat()));
+        assert_eq!(shown(&review), ["a/one.ts", "a/one.test.ts"]);
+        let print = review.prints()[1];
+        review.set_viewed(vec![print]);
+        review.hide_tests(true);
+        assert_eq!((shown(&review), review.tests()), (vec!["a/one.ts".into()], 1));
+        // They still count, and one that is asked for is there.
+        assert_eq!((review.totals(), review.files().len()), (Some((2, 0)), 2));
+        review.asked = Some("a/one.test.ts".into());
+        review.sort_again();
+        assert_eq!((shown(&review).len(), review.is_viewed(1)), (2, true));
+        assert!(review.tree.contains("a/one.test.ts") && review.tree.is_expanded("a"));
     }
 
     #[test]

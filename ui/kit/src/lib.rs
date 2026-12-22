@@ -2,6 +2,7 @@
 
 mod attached;
 mod control;
+mod explorer;
 mod file;
 mod link;
 mod mark;
@@ -20,6 +21,7 @@ pub use control::{
     Button, Kind, Size, ToggleKind, Tone, badge, field, field_after, ground, label_ink, sign_toggle, toggle,
     well,
 };
+pub use explorer::{explorer, tree_item, tree_style};
 pub use file::{change_bars, counts, file_name, file_sign, said_counts, split_path};
 pub use link::{Link, Place, is_web, link_at};
 pub use mark::{EMPTY, alert, alert_button, centered, empty, keycaps, separator, skeleton, spinner};

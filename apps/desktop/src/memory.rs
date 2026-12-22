@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result};
-use crucible_diff::Comment;
+use crucible_diff::{Aside, Comment};
 use crucible_files::Edit;
 use crucible_proto::{Attachment, ProjectId, ThreadId, Time};
 use serde::{Deserialize, Serialize};
@@ -52,6 +52,7 @@ pub struct Kept {
     pub reviewing: bool,
     pub workspace: Option<f32>,
     pub split: bool,
+    pub aside: Aside,
     pub settings: Settings,
     /// What the page of the usage shows.
     pub usage: crate::usage::Shown,

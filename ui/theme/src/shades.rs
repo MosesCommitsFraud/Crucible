@@ -42,6 +42,9 @@ pub struct Shades {
     pub gap_on: Color,
     pub gap_text: Color,
     pub gap_text_on: Color,
+    /// The names of files that are not as they were, or no longer where they were.
+    pub modified: Color,
+    pub renamed: Color,
 }
 
 /// What is chosen has the same colour in every theme.
@@ -86,6 +89,8 @@ impl Shades {
             gap_on: ground.under(text, 0.08).color(),
             gap_text: ground.under(text, 0.50).color(),
             gap_text_on: text.color(),
+            modified: rgb(if dark { 0x08c0ef } else { 0x1ca1c7 }).color(),
+            renamed: rgb(if dark { 0xffd452 } else { 0xd5a910 }).color(),
         }
     }
 }

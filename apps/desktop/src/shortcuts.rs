@@ -6,6 +6,8 @@ mod page;
 mod rules;
 mod when;
 
+use std::time::Duration;
+
 use crucible_kit::Texts;
 use crucible_proto::{Answer, BrowserInput};
 use rune::{Chord, ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Keybind, Tx};
@@ -607,7 +609,7 @@ impl App {
     }
 
     /// The parts of the window that are there now, in the order the keyboard goes through them.
-    fn areas(&self) -> Vec<&'static str> {
+    pub fn areas(&self) -> Vec<&'static str> {
         let there = [
             ("sidebar", crate::sidebar::shown(self)),
             // A new thread is nothing but its composer.
@@ -639,7 +641,15 @@ impl App {
         match areas[next] {
             "composer" => self.write(tx),
             "drawer-place" => tx.focus_when_shown_in("drawer-place", crucible_terminal::SCREEN, false),
-            area => tx.focus_next_in(area, true),
+            // It may be gone by now.
+            area => match self.last_in.get(area).and_then(|it| it.rsplit_once('/')) {
+                Some((within, key)) => {
+                    tx.focus_in_path(within, key, true);
+                    self.returning = Some((area, 3));
+                    tx.wake_after(Duration::from_millis(16));
+                }
+                None => tx.focus_next_in(area, true),
+            },
         }
     }
 

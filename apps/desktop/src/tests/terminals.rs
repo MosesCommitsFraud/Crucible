@@ -386,3 +386,36 @@ fn a_command_of_an_answer_runs_in_a_terminal() {
         window.until(|_| folder.join("a-b-c").is_dir());
     });
 }
+
+#[test]
+fn a_thread_gives_the_keyboard_back_to_its_terminal() {
+    with_thread(|window| {
+        let first = window.rt.state.open.unwrap();
+        window.new_thread();
+        window.send("say done as well");
+        window.until(|app| {
+            app.open.is_some_and(|it| it != first && app.state.turns.contains_key(&it)) && !app.chat.working()
+        });
+        window.settle();
+        let second = window.rt.state.open.unwrap();
+        window.command('j');
+        until_there(window, 1);
+        let to = |window: &mut Window, thread: ThreadId| {
+            window.press_on("the row", |it| {
+                it.path.contains("/sidebar") && it.path.ends_with(&thread.to_string())
+            });
+            window.until(|app| app.open == Some(thread));
+            window.settle();
+        };
+        to(window, first);
+        assert!(window.rt.state.draft().focused);
+        to(window, second);
+        assert!(pane(&window.rt.state).unwrap().is_focused());
+        // Whoever went back to the message comes back to it.
+        window.click("/line/text/input");
+        window.settle();
+        to(window, first);
+        to(window, second);
+        assert!(window.rt.state.draft().focused);
+    });
+}

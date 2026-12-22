@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use crucible_diff::Source;
 use crucible_proto::{ItemId, ProjectId, TerminalId, ThreadId, TurnId};
 use serde::{Deserialize, Serialize};
 
@@ -40,10 +41,42 @@ pub enum Tab {
     Issue(ProjectId, u64),
 }
 
+/// Which changes a thread is looked at with. One turn or commit is only looked up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Extent {
+    #[default]
+    Thread,
+    LastTurn,
+    Uncommitted,
+}
+
+impl Extent {
+    pub fn of(source: &Source) -> Option<Self> {
+        match source {
+            Source::Thread => Some(Self::Thread),
+            Source::LastTurn => Some(Self::LastTurn),
+            Source::Uncommitted => Some(Self::Uncommitted),
+            Source::Turn { .. } | Source::Commit(_) => None,
+        }
+    }
+
+    pub fn source(self) -> Source {
+        match self {
+            Self::Thread => Source::Thread,
+            Self::LastTurn => Source::LastTurn,
+            Self::Uncommitted => Source::Uncommitted,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Panel {
     pub open: bool,
+    /// What the user chose here, unless it is what was chosen last anywhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extent: Option<Extent>,
     pub tabs: Vec<Tab>,
     pub shown: Tab,
     /// Unless it is as wide as at first.

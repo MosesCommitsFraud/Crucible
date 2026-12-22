@@ -75,7 +75,7 @@ use crate::start::Start;
 use crate::stash::Stash;
 use crate::storage::Storage;
 use crate::tabs::lists::Lists;
-use crate::tabs::{Eager, Panel, Strip, Tab};
+use crate::tabs::{Eager, Extent, Panel, Strip, Tab};
 use crate::terminals::{Rack, Seen, Spot};
 use crate::themes::Themes;
 use crate::tracked::Tracked;
@@ -86,6 +86,8 @@ use crucible_proto::{Terminal, TerminalId};
 
 /// How often the running programs are looked at while there may be any.
 const PROGRAMS: Time = 5_000;
+/// Whoever switches between windows does not have the changes read again each time.
+const CHANGES_REST: Time = 10_000;
 
 #[derive(Debug, PartialEq)]
 pub enum Connection {
@@ -346,6 +348,8 @@ pub struct App {
     pub panels: BTreeMap<ThreadId, Panel>,
     /// How wide it is where it is as wide in every thread.
     pub panels_wide: Option<f32>,
+    /// Which changes were chosen last, for threads where none were.
+    pub extent: Extent,
     /// The tabs that were closed last.
     pub closed_tabs: crate::tabs::closed::Closed,
     /// Where the user was in the threads that were open.
@@ -408,7 +412,15 @@ pub struct App {
     pub aside: Aside,
     /// Another thread was opened, and the keyboard has to go there.
     pub entered: bool,
-    /// The terminal the user typed in when leaving a thread.
+    /// The panel at the right went away, maybe with the keyboard.
+    pub panel_left: bool,
+    /// What had the keyboard last in each part of the window.
+    pub last_in: HashMap<&'static str, String>,
+    /// The part the keyboard was sent back into, and how many frames that may still take.
+    pub returning: Option<(&'static str, u8)>,
+    /// When the changes were last asked for because the user came back to the window.
+    changes_seen: Time,
+    /// The threads the user last typed in a terminal of, and in which.
     pub typed_in: HashMap<ThreadId, TerminalId>,
     /// An earlier message shown in the field: in which thread, how far back and as it was put there.
     pub recalled: Option<(Option<ThreadId>, usize, String)>,
@@ -747,6 +759,7 @@ impl App {
             panel: Panel::default(),
             panels: BTreeMap::new(),
             panels_wide: None,
+            extent: Extent::default(),
             closed_tabs: Vec::new(),
             bookmarks: Bookmarks::default(),
             eager: Eager::default(),
@@ -789,6 +802,10 @@ impl App {
             unsent: Drafts::new(clock()),
             aside: Aside::default(),
             entered: false,
+            panel_left: false,
+            last_in: HashMap::new(),
+            returning: None,
+            changes_seen: 0,
             typed_in: HashMap::new(),
             recalled: None,
             blank: TextEdit::new(""),
@@ -1026,6 +1043,7 @@ impl App {
         self.racks = kept.terminals;
         self.panels = kept.panels;
         self.panels_wide = kept.panels_wide;
+        self.extent = kept.extent;
         self.closed_tabs = kept.closed_tabs;
         self.review.set_split(kept.split);
         self.review.set_aside(kept.aside);
@@ -1103,6 +1121,7 @@ impl App {
                 others.chain(open).filter(|it| self.state.threads.contains_key(&it.0)).collect()
             },
             panels_wide: self.panels_wide,
+            extent: self.extent,
             closed_tabs: self.closed_tabs.clone(),
             split: self.review.is_split(),
             aside: self.review.aside(),
@@ -1167,6 +1186,7 @@ impl App {
         let went_on = self.go_on(tx);
         self.speak(tx);
         self.enter_thread(tx);
+        self.note_typing(tx);
         self.focus_aside(tx);
         let filtered =
             self.chat.show_calls(self.settings.calls) | self.aside.chat.show_calls(self.settings.calls);
@@ -1879,6 +1899,18 @@ impl App {
         }
     }
 
+    /// The user chose them, so they come back with the thread, and other threads begin with them.
+    pub fn pick_changes(&mut self, source: Source) {
+        self.note_extent(&source);
+        self.choose_changes(source);
+    }
+
+    pub fn note_extent(&mut self, source: &Source) {
+        if let Some(extent) = Extent::of(source) {
+            (self.panel.extent, self.extent) = (Some(extent), extent);
+        }
+    }
+
     pub fn choose_changes(&mut self, source: Source) {
         self.review.set_source(source);
         self.look_at_changes();
@@ -1888,6 +1920,11 @@ impl App {
     pub fn focus(&mut self, focused: bool) {
         if focused && !self.focused {
             // They may have changed something elsewhere.
+            let now = (self.clock)();
+            if now >= self.changes_seen + CHANGES_REST {
+                self.changes_seen = now;
+                self.look_at_changes();
+            }
             self.look_at_files();
             self.look_at_project();
             self.look_at_shortcuts();
@@ -2086,6 +2123,7 @@ impl App {
     pub fn open(&mut self, thread: ThreadId) {
         (self.page, self.inbox.shown) = (None, false);
         if self.open == Some(thread) {
+            self.entered = true;
             return;
         }
         self.leave();
@@ -2150,7 +2188,6 @@ impl App {
 
     /// Puts away what belongs to the open thread.
     fn leave(&mut self) {
-        self.leave_terminal();
         self.note_stop();
         self.leave_unsent();
         self.leave_head();

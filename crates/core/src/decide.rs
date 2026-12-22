@@ -56,6 +56,12 @@ pub enum Input {
         workdir: String,
         branch: Option<String>,
     },
+    /// The branch `was` of a thread has another name now.
+    Branched {
+        thread: ThreadId,
+        was: String,
+        branch: String,
+    },
     /// The provider did not confirm a stop in time.
     StopTimedOut {
         thread: ThreadId,
@@ -242,6 +248,10 @@ impl State {
                     (it.workdir, it.branch, it.base, it.origin) = (workdir, branch, None, None);
                 })
             }
+            Input::Branched { thread, was, branch } => match &self.thread(thread)?.branch {
+                Some(now) if *now == was => self.change(thread, |it| it.branch = Some(branch)),
+                _ => Ok(Decision::default()),
+            },
             // An agent without a session has seen no files yet.
             Input::Restored { thread } => match self.thread(thread)? {
                 it if it.native.is_some() && !it.restored => self.change(thread, |it| it.restored = true),

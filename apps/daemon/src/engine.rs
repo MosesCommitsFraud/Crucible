@@ -360,6 +360,12 @@ enum Message {
         attachments: Vec<Attachment>,
         result: Result<()>,
     },
+    /// The branch of a thread was named after what it is for.
+    Branched {
+        thread: ThreadId,
+        was: String,
+        branch: String,
+    },
     /// Something happens while a worktree is made ready.
     Preparing {
         thread: ThreadId,
@@ -2301,6 +2307,9 @@ impl Worker {
                     Err(error) => self.check(thread, Err(error)),
                 }
             }
+            Message::Branched { thread, was, branch } => {
+                let _ = self.step(None, Input::Branched { thread, was, branch });
+            }
             Message::Preparing { thread, turn, event } => {
                 if self.preparing.get(&thread).is_some_and(|it| it.0 == turn) {
                     self.report(thread, event);
@@ -2623,6 +2632,8 @@ impl Worker {
                 if worktree.is_none() && !crucible_git::in_repository(&folder) {
                     return self.deliver(thread, &text, &attachments);
                 }
+                let new = worktree.as_ref().is_some_and(|it| !it.made());
+                let naming = self.naming(thread, &text, &attachments).filter(|_| new);
                 let keeping = self.keeping.entry(thread).or_default().clone();
                 let stop = Arc::new(Notify::new());
                 self.preparing.insert(thread, (turn, stop.clone()));
@@ -2631,7 +2642,10 @@ impl Worker {
                     let result = match worktree {
                         Some(worktree) => {
                             let report = Report { inbox: inbox.clone(), thread, turn };
-                            worktree.prepare(&placing, &report, &stop).await
+                            match naming {
+                                Some(naming) => naming.prepare(worktree, &placing, &report, &stop).await,
+                                None => worktree.prepare(&placing, &report, &stop).await,
+                            }
                         }
                         None => Ok(()),
                     };

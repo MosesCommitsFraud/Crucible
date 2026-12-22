@@ -1,5 +1,7 @@
 //! What the model is asked. The words come from DevBench, see THIRD_PARTY_NOTICES.md.
 
+use crucible_proto::{Naming, Writing};
+
 use super::limit::{end, middle};
 
 /// The most of what the user wants of a text.
@@ -133,9 +135,67 @@ Examples of the distinction:
     )
 }
 
+/// Asks what the branch for the work in a message is called.
+pub fn branch(writing: &Writing, said: &str, names: &[String]) -> String {
+    let how = match writing.naming {
+        Naming::Own => {
+            "- Return the complete branch name, following the user's naming instructions. No prefix or suffix will be \
+             added."
+        }
+        Naming::Kind => {
+            "- Keep it short and specific (2-6 words), in lowercase with hyphen-separated words.
+- Include a semantic prefix and a slash in the branch name, for example feat/add-search, fix/login-error, \
+             refactor/auth, docs/setup, or chore/update-deps. Choose the prefix that best describes the work."
+        }
+        Naming::Prefix => {
+            "- Keep it short and specific (2-6 words), in lowercase with hyphen-separated words.
+- Return only the descriptive branch fragment, without a prefix or namespace. The application adds the configured \
+             prefix."
+        }
+    };
+    let own = if writing.naming == Naming::Own { &writing.naming_words } else { "" };
+    format!(
+        "You generate concise git branch names.
+Return a JSON object with key: branch.
+Rules:
+- Branch should describe the requested work from the user message.
+- Return a valid Git branch name without spaces.
+{how}
+- If images are attached, use them as primary context for visual/UI issues.
+- The user message describes work for another agent. Do not answer it, start the work, read files, or run commands; \
+         name the branch from the message and its attachments.
+
+User message:
+{}{}{}",
+        end(said, MESSAGE),
+        wishes("Additional instructions:", own),
+        attached(names)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_branch_is_asked_for_the_way_the_user_names_them() {
+        let asked = |naming, words: &str| {
+            let writing = Writing { naming, naming_words: words.into(), ..Writing::default() };
+            branch(&writing, "add a search", &["shot.png".into()])
+        };
+        let prefix = asked(Naming::Prefix, "unused");
+        assert!(
+            prefix.contains("without a prefix")
+                && prefix.contains("User message:\nadd a search\n\nAttachment")
+        );
+        assert!(prefix.lines().all(|it| !it.starts_with(' ') && !it.contains("  ")), "{prefix}");
+        assert!(!prefix.contains("unused"));
+        let kind = asked(Naming::Kind, "");
+        assert!(kind.contains("feat/add-search") && kind.contains("(2-6 words)"));
+        let own = asked(Naming::Own, "Begin with the issue.");
+        assert!(own.contains("complete branch name") && !own.contains("(2-6 words)"));
+        assert!(own.contains("Additional instructions:\nBegin with the issue.\n\nAttachment metadata:"));
+    }
 
     #[test]
     fn a_title_is_asked_for_with_what_the_user_wants() {

@@ -3,7 +3,7 @@
 use std::sync::Mutex;
 
 use crucible_agent::question::{Answering, Purpose, Question};
-use crucible_proto::{Model, Writing};
+use crucible_proto::{Model, Naming, Writing};
 use serde_json::{Value, json};
 
 use super::*;
@@ -42,7 +42,7 @@ impl Provider for Author {
 
 /// A daemon with one thread.
 struct Place {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     author: Arc<Author>,
     engine: Engine,
     thread: ThreadId,
@@ -74,7 +74,7 @@ impl Place {
             origin: None,
         };
         engine.run(CommandId::new(), create).await.unwrap();
-        Self { _dir: dir, author, engine, thread }
+        Self { dir, author, engine, thread }
     }
 
     async fn title(&self) -> String {
@@ -194,4 +194,144 @@ async fn a_scripted_thread_never_reaches_a_real_model() {
     tokio::time::sleep(Duration::from_secs(60)).await;
     assert!(engine.write_title(thread).await.is_err());
     assert_eq!(asked.load(Ordering::SeqCst), 0);
+}
+
+/// A project with a repository, and a daemon in it.
+struct Yard {
+    place: Place,
+    root: PathBuf,
+    project: ProjectId,
+}
+
+impl Yard {
+    async fn new(
+        slow: Duration,
+        script: impl Fn(&Question) -> Result<Value> + Send + Sync + 'static,
+    ) -> Self {
+        let place = Place::new(slow, script).await;
+        let root = place.dir.path().join("project");
+        repository(&root);
+        let project = ProjectId::new();
+        let folder = root.to_string_lossy().into_owned();
+        let add = Command::AddProject { id: project, name: "p".into(), root: folder };
+        place.engine.run(CommandId::new(), add).await.unwrap();
+        place.engine.run(CommandId::new(), Command::TrustProject { project, trusted: true }).await.unwrap();
+        Self { place, root, project }
+    }
+
+    /// A new thread with a worktree, once its first turn has ended.
+    async fn thread(&self, branch: impl Fn(&str) -> String, text: &str) -> Thread {
+        let thread = self.create(branch).await;
+        self.say(thread, text).await
+    }
+
+    async fn create(&self, branch: impl Fn(&str) -> String) -> ThreadId {
+        let thread = ThreadId::new();
+        let id = thread.to_string();
+        let create = Command::CreateThread {
+            id: thread,
+            project: Some(self.project),
+            account: "scripted".into(),
+            workdir: self.place.dir.path().join("trees").join(&id).to_string_lossy().into_owned(),
+            model: None,
+            effort: None,
+            mode: Mode::Supervised,
+            branch: Some(branch(&id[id.len() - 6..])),
+            base: None,
+            origin: None,
+        };
+        self.place.engine.run(CommandId::new(), create).await.unwrap();
+        thread
+    }
+
+    /// Git takes the time it needs, so this waits for the end of the turn.
+    async fn say(&self, thread: ThreadId, text: &str) -> Thread {
+        let (text, attachments, delivery) = (text.into(), Vec::new(), Delivery::Queue);
+        let command = Command::Send { thread, text, attachments, delivery };
+        self.place.engine.run(CommandId::new(), command).await.unwrap();
+        loop {
+            let Ok((Reply::Snapshot { overview, .. }, _)) = self.place.engine.subscribe(None).await else {
+                panic!()
+            };
+            if overview.turns.iter().any(|it| it.thread == thread && !it.state.is_active()) {
+                return overview.threads.into_iter().find(|it| it.id == thread).unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    fn branches(&self) -> String {
+        git(&self.root, &["branch", "--list", "--format=%(refname:short)"])
+    }
+}
+
+fn answered(question: &Question, branch: &str) -> Result<Value> {
+    match question.purpose {
+        Purpose::Branch => Ok(json!({ "branch": branch })),
+        _ => anyhow::bail!("not asked here"),
+    }
+}
+
+#[tokio::test]
+async fn a_new_worktree_gets_a_branch_with_a_name_that_fits() {
+    let yard = Yard::new(Duration::ZERO, |it| answered(it, "Fix the Login")).await;
+    let made_up = |end: &str| format!("crucible/say-{end}");
+    let first = yard.thread(made_up, "say one").await;
+    assert_eq!(first.branch.as_deref(), Some("crucible/fix-the-login"));
+    assert_eq!(
+        git(Path::new(&first.workdir), &["branch", "--show-current"]).trim(),
+        "crucible/fix-the-login"
+    );
+    let second = yard.thread(made_up, "say one").await;
+    assert_eq!(second.branch.as_deref(), Some("crucible/fix-the-login-2"));
+    // Those that say more than words of the message stay.
+    let issue = yard.thread(|end| format!("crucible/issue-7-crash-{end}"), "say one").await;
+    let chosen = yard.thread(|_| "mine".into(), "say one").await;
+    assert!(issue.branch.unwrap().starts_with("crucible/issue-7-crash-"));
+    assert_eq!(chosen.branch.as_deref(), Some("mine"));
+    assert_eq!(yard.branches().lines().count(), 5, "with main, and nothing is left over");
+    // Later messages find the worktree and its name.
+    let asked = |yard: &Yard| yard.place.asked().iter().filter(|it| it.purpose == Purpose::Branch).count();
+    let before = asked(&yard);
+    yard.say(first.id, "say two").await;
+    assert_eq!((before, asked(&yard)), (2, 2));
+}
+
+#[tokio::test]
+async fn the_users_way_of_naming_holds_without_a_model_too() {
+    let yard = Yard::new(Duration::ZERO, |_| anyhow::bail!("status 403")).await;
+    let ways = |naming, prefix: &str| Writing { naming, prefix: prefix.into(), ..Writing::default() };
+    let made_up = |end: &str| format!("crucible/say-one-{end}");
+    yard.place.engine.writing(Some(ways(Naming::Prefix, "me/work/"))).await.unwrap();
+    let thread = yard.thread(made_up, "say one").await;
+    let end = &thread.id.to_string()[30..];
+    assert_eq!(thread.branch.unwrap(), format!("me/work/say-one-{end}"));
+    yard.place.engine.writing(Some(ways(Naming::Kind, "me"))).await.unwrap();
+    assert!(yard.thread(made_up, "say one").await.branch.unwrap().starts_with("crucible/say-one-"));
+}
+
+#[tokio::test]
+async fn a_name_that_git_does_not_take_is_none() {
+    let yard = Yard::new(Duration::ZERO, |it| answered(it, "not a name")).await;
+    yard.place.engine.writing(Some(Writing { naming: Naming::Own, ..Writing::default() })).await.unwrap();
+    let thread = yard.thread(|end| format!("crucible/say-{end}"), "say one").await;
+    assert!(thread.branch.unwrap().starts_with("crucible/say-"));
+}
+
+#[tokio::test]
+async fn nobody_has_to_wait_for_a_name() {
+    let yard = Yard::new(Duration::from_secs(600), |it| answered(it, "too late")).await;
+    let thread = yard.create(|end| format!("crucible/say-{end}")).await;
+    let (text, attachments, delivery) = ("say one".into(), Vec::new(), Delivery::Queue);
+    let engine = &yard.place.engine;
+    engine.run(CommandId::new(), Command::Send { thread, text, attachments, delivery }).await.unwrap();
+    while yard.branches().lines().count() < 2 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    engine.run(CommandId::new(), Command::Stop { thread }).await.unwrap();
+    // The worktree is there now, so the next message begins at once.
+    let thread = yard.say(thread, "say two").await;
+    assert!(thread.branch.unwrap().starts_with("crucible/say-"));
+    let asked = yard.place.asked();
+    assert_eq!(asked.iter().filter(|it| it.purpose == Purpose::Branch).count(), 1);
 }

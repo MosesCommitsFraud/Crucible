@@ -59,6 +59,7 @@ pub const SCENES: &[Scene] = &[
         app.enlarged_diagram = Some(SYNC_DRAWN.into());
     }),
     ("harbor-math", formulas),
+    ("harbor-callouts", callouts),
     ("harbor-side", |app| side_chat(app, false)),
     ("harbor-side-asked", |app| side_chat(app, true)),
     ("harbor-quote", quoted),
@@ -1196,6 +1197,20 @@ fn formulas(app: &mut App) {
         for more than $5 of traffic.\n\nWith jitter $j \\in [0, 1)$ the whole wait is\n\n$$\nT = \\sum_{n=0}^{k} \
         \\min\\left(t_{max}, \\frac{t_0 \\, 2^n}{1 + j}\\right)\n$$\n\nThe script takes it from `$BACKOFF`.";
     app.settings.math = true;
+    answered(app, ANSWER.into());
+}
+
+fn callouts(app: &mut App) {
+    const ANSWER: &str = "The queue keeps its order now.\n\n\
+        `★ Insight ─────────────────────────────────────`\n\
+        - A `BTreeMap` keeps the edits by time, so a late one still lands in its place.\n\
+        - The old `HashMap` only looked ordered while it was small.\n\
+        `─────────────────────────────────────────────────`\n\n\
+        > [!NOTE]\n> Edits from before the update are sorted once when the app starts.\n\n\
+        > [!TIP]\n> Run `pnpm test sync` to see both cases.\n\n\
+        > [!IMPORTANT]\n> The server has to know version 3 of the format.\n\n\
+        > [!WARNING]\n> Two devices with different clocks still disagree.\n\n\
+        > [!CAUTION]\n> Clearing the queue cannot be undone:\n>\n> ```sh\n> pnpm sync:clear\n> ```";
     answered(app, ANSWER.into());
 }
 

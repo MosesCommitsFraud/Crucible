@@ -215,6 +215,12 @@ texts! {
     recent_searches: "Letzte Suchen", "Recent searches";
     forget_searches: "Suchverlauf löschen", "Clear search history";
     clear_thread_search: "Suche nach Threads leeren", "Clear thread search";
+    callout_note: "Hinweis", "Note";
+    callout_tip: "Tipp", "Tip";
+    callout_important: "Wichtig", "Important";
+    callout_warning: "Warnung", "Warning";
+    callout_caution: "Vorsicht", "Caution";
+    callout_insight: "Erkenntnis", "Insight";
     recent_threads: "Letzte Threads", "Recent Threads";
     suggestions: "Vorschläge", "Suggestions";
     in_messages: "In Nachrichten", "In messages";

@@ -147,6 +147,35 @@ fn a_branch_is_named_as_the_user_wants_it() {
 }
 
 #[test]
+fn a_project_names_its_branches_as_it_says() {
+    let mut window = page("harbor-branches");
+    let mut ids = window.rt.state.state.projects.keys().copied();
+    let (one, other) = (ids.next().unwrap(), ids.next().unwrap());
+    let show = |window: &mut Window, project| {
+        window.rt.update(|app, _| app.show_scope(project));
+        window.settle();
+    };
+    show(&mut window, Some(one));
+    assert_eq!(window.rt.state.said.get(Say::Prefix).text, "crucible");
+    say(&mut window, Say::Prefix, "team");
+    let prefix = |window: &Window, id| chosen(window).of(Some(id)).prefix;
+    assert_eq!((prefix(&window, one), prefix(&window, other)), ("team".into(), "crucible".into()));
+    // What is still being written stays with the project it is for.
+    window.rt.update(|app, _| {
+        let written = app.said.edit(Say::Prefix);
+        *written = TextEdit::new("mine");
+        written.focused = true;
+    });
+    show(&mut window, Some(other));
+    assert_eq!((prefix(&window, one), prefix(&window, other)), ("mine".into(), "crucible".into()));
+    assert_eq!(window.rt.state.said.get(Say::Prefix).text, "crucible");
+    show(&mut window, Some(one));
+    window.click("/prefix/about/named/reset");
+    window.settle();
+    assert!(chosen(&window).projects.is_empty());
+}
+
+#[test]
 fn a_daemon_that_does_not_write_has_nothing_to_set() {
     let mut window = page("harbor-writing");
     window.rt.update(|app, _| app.writing = None);

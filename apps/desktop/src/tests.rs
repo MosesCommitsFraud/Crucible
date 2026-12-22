@@ -6289,6 +6289,7 @@ fn everything_to_press_is_big_enough_to_hit() {
         "origin-pull",
         "origin-strip",
         "origin-way",
+        "origin-naming",
         "used-1",
     ];
     // What is done with a model stands in its line, up to four signs beside each other, and the lines are higher.

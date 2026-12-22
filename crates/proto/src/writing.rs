@@ -1,10 +1,13 @@
 //! How the daemon has short texts written: titles of threads, names of branches, messages of commits, and titles and
 //! descriptions of pull requests.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::defaults::Chosen;
 use crate::generators::Generator;
+use crate::ids::ProjectId;
 
 /// What commits and pull requests follow.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +37,18 @@ pub enum Naming {
     Prefix,
 }
 
+/// How a project names branches differently. What is left open is as it is for all projects.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnNaming {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub naming: Option<Naming>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub naming_words: Option<String>,
+}
+
 /// What the user chose for them. Kept by the daemon, so that it holds for every window.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -54,6 +69,8 @@ pub struct Writing {
     pub prefix: String,
     /// For [`Naming::Own`].
     pub naming_words: String,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub projects: BTreeMap<ProjectId, OwnNaming>,
 }
 
 impl Default for Writing {
@@ -68,7 +85,21 @@ impl Default for Writing {
             naming: Naming::default(),
             prefix: "crucible".into(),
             naming_words: String::new(),
+            projects: BTreeMap::new(),
         }
+    }
+}
+
+impl Writing {
+    /// How it is for a project.
+    pub fn of(&self, project: Option<ProjectId>) -> Self {
+        let mut all = self.clone();
+        if let Some(own) = project.and_then(|it| self.projects.get(&it)).cloned() {
+            all.naming = own.naming.unwrap_or(all.naming);
+            all.prefix = own.prefix.unwrap_or(all.prefix);
+            all.naming_words = own.naming_words.unwrap_or(all.naming_words);
+        }
+        all
     }
 }
 
@@ -90,6 +121,19 @@ pub struct WritingNow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_project_names_branches_as_it_says_and_else_like_all() {
+        let project = ProjectId::new();
+        let mut all = Writing { naming_words: "short".into(), ..Writing::default() };
+        let own = OwnNaming { prefix: Some(String::new()), ..OwnNaming::default() };
+        all.projects.insert(project, own);
+        let here = all.of(Some(project));
+        assert_eq!((here.naming, &here.prefix[..], &here.naming_words[..]), (Naming::Prefix, "", "short"));
+        assert_eq!(all.of(Some(ProjectId::new())).prefix, "crucible");
+        let written = serde_json::to_string(&all).unwrap();
+        assert_eq!(serde_json::from_str::<Writing>(&written).unwrap(), all);
+    }
 
     #[test]
     fn choices_of_another_version_are_read_as_far_as_they_are_known() {

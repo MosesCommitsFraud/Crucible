@@ -9,6 +9,7 @@ use rune_kit::{Placement, Popover, TextInput};
 use super::lines::put_back;
 use crate::app::App;
 use crate::emblem::emblem;
+use crate::writing::Say;
 
 const PROJECTS: &str = "scope-projects";
 const SEARCH: &str = "scope-search";
@@ -22,12 +23,20 @@ impl App {
     }
 
     pub fn show_scope(&mut self, project: Option<ProjectId>) {
+        // What was typed is for the one that was shown until now.
+        for say in [Say::Prefix, Say::Naming] {
+            if self.said.get(say).focused {
+                self.keep_said(say);
+                self.said.edit(say).focused = false;
+            }
+        }
         self.scope = project;
         self.popped = None;
         self.close_picker();
         self.picks.clear();
         self.project_name.focused = false;
         self.name_known();
+        self.read_said();
         if let (Some(project), Some(link)) = (self.scope(), &self.link) {
             link.setup(project);
         }

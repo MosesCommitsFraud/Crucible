@@ -3,7 +3,7 @@
 use std::sync::Mutex;
 
 use crucible_agent::question::{Answering, Purpose, Question};
-use crucible_proto::{Model, Naming, Writing};
+use crucible_proto::{Model, Naming, OwnNaming, Writing};
 use serde_json::{Value, json};
 
 use super::*;
@@ -316,6 +316,11 @@ async fn the_users_way_of_naming_holds_without_a_model_too() {
     let thread = yard.thread(made_up, "say one").await;
     let end = &thread.id.to_string()[30..];
     assert_eq!(thread.branch.unwrap(), format!("me/work/say-one-{end}"));
+    let own = OwnNaming { prefix: Some("team".into()), ..OwnNaming::default() };
+    let projects = [(yard.project, own)].into();
+    let writing = Writing { projects, ..ways(Naming::Prefix, "me") };
+    yard.place.engine.writing(Some(writing)).await.unwrap();
+    assert!(yard.thread(made_up, "say one").await.branch.unwrap().starts_with("team/say-one-"));
     yard.place.engine.writing(Some(ways(Naming::Kind, "me"))).await.unwrap();
     assert!(yard.thread(made_up, "say one").await.branch.unwrap().starts_with("crucible/say-one-"));
 }

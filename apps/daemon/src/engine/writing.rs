@@ -299,7 +299,7 @@ impl Worker {
             thread,
             said: text.to_owned(),
             attachments: attachments.to_vec(),
-            writing: self.choices.now().clone(),
+            writing: self.choices.now().of(of.project),
             desk: self.desk(thread, true),
         })
     }

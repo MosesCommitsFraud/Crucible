@@ -43,6 +43,7 @@ mod drifted;
 mod emblem;
 mod enlarged;
 mod environments;
+mod everything;
 mod field;
 mod files;
 mod first;
@@ -360,6 +361,7 @@ fn main() {
                     let later = handle_for_updates.clone();
                     let say = move |number, step| later.update(move |app, _| app.update_heard(number, step));
                     app.await_updates(profile.data(), std::sync::Arc::new(say));
+                    app.await_programs();
                     Link::start(profile, launch, move |it| news.update(move |app, tx| app.hear_in(it, tx)))
                 });
                 app.daemon.ours = crucible_client::ours();

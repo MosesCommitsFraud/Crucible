@@ -187,6 +187,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     deleting::dialog(app, &look, &mut layer);
     sure::dialog(app, &look, &mut layer);
     crate::updates::sign::question(app, &look, &mut layer);
+    crate::everything::dialog::dialog(app, &look, &mut layer);
     snooze::dialog(app, &look, &mut layer);
     commit::dialogs(app, &look, &mut layer);
     restore::dialog(app, &look, &mut layer);

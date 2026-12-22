@@ -9,6 +9,7 @@ use rune::{TextEdit, Tx};
 
 use super::chosen;
 use crate::app::App;
+use crate::handing::Home;
 use crate::settings::Page;
 use crate::usage::known_name;
 
@@ -405,11 +406,22 @@ impl App {
     /// The user agreed to what it runs on their computer.
     pub fn install_program(&mut self) {
         let Some(provider) = self.agents.care.asking.take() else { return };
-        for it in self.agents.care.installs.iter_mut().filter(|it| it.provider == provider) {
+        self.install_on(&None, &provider);
+    }
+
+    pub fn install_on(&mut self, home: &Home, provider: &str) {
+        let installs = match home {
+            None => &mut self.agents.care.installs,
+            Some(address) => match self.others.get_mut(address) {
+                Some(other) => &mut other.installs,
+                None => return,
+            },
+        };
+        for it in installs.iter_mut().filter(|it| it.provider == provider) {
             (it.running, it.problem) = (Some(String::new()), None);
         }
         if let Some(link) = &self.link {
-            link.install_program(provider);
+            link.install_program(home.as_deref(), provider.to_owned());
         }
     }
 

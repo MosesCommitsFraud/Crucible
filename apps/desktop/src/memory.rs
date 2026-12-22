@@ -87,6 +87,8 @@ pub struct Kept {
     pub searched: Vec<String>,
     /// The warnings about a computer that the user put away.
     pub strains: Vec<crate::strain::Hidden>,
+    /// What an update of everything goes on with in the next window.
+    pub updating: Option<crate::everything::run::Kept>,
     /// What the page of the usage shows.
     pub usage: crate::usage::Shown,
     /// What the pages of the pull requests and the issues show, and what was kept of it under names.

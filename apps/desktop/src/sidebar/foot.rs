@@ -137,15 +137,26 @@ fn ways(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     // It is there while there is something to read. The palette always leads to it.
     let inbox = (app.unread_notices() > 0 || app.inbox.shown)
         .then(|| mark(way(&icons::INBOX, texts.inbox, "inbox"), t.info).on_press(App::toggle_inbox));
-    // All seven have room beside each other in a sidebar as wide as it is at first.
-    let gap = if hosts.is_some() && environments.is_some() && inbox.is_some() { 2.0 } else { 4.0 };
+    let strained = strain::sign(app, look, layer);
+    let shown = Way::ALL.into_iter().filter(|it| app.settings.ways.has(*it));
+    let more = [hosts.is_some(), environments.is_some(), inbox.is_some(), strained.is_some()];
+    let others = 1 + shown.clone().count() + more.into_iter().filter(|it| *it).count();
+    let wide = super::edge::wide(app) - 2.0 * size::INSET;
+    // All have room beside each other in a sidebar as wide as it is at first.
+    let gap = ((wide - (others + 1) as f32 * SIDE) / others as f32).clamp(0.0, 4.0);
+    // What is said about something that was put away needs it first.
+    let room = match app.list.notice {
+        Some(_) => 0.0,
+        None => wide - others as f32 * (SIDE + gap),
+    };
+    let update = sign(app, room, look, layer);
     row()
         .key("ways")
         .w_full()
         .gap(gap)
         .center_y()
         .child(way(&icons::SETTINGS, texts.settings, "settings").on_press(App::toggle_settings))
-        .children(Way::ALL.into_iter().filter(|it| app.settings.ways.has(*it)).map(|it| {
+        .children(shown.map(|it| {
             let button = way(it.glyph(), it.name(texts), it.key());
             match it {
                 Way::Pulls => button.on_press(App::go_to_pulls),
@@ -158,8 +169,8 @@ fn ways(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(inbox)
         .children(app.list.notice.as_ref().map(|it| notice(it, app, look)))
         .children(app.list.notice.is_none().then(rune::spacer))
-        .children(sign(app, look))
-        .children(strain::sign(app, look, layer))
+        .children(update)
+        .children(strained)
 }
 
 fn back(look: &Look) -> El {

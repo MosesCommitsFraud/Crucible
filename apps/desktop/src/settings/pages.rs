@@ -208,7 +208,7 @@ impl App {
         self.picks.clear();
         self.popped = None;
         self.archive = Default::default();
-        if matches!(page, Page::Threads | Page::SourceControl | Page::Storage) {
+        if matches!(page, Page::Threads | Page::Agents | Page::SourceControl | Page::Storage) {
             self.ask_writing();
         }
         match page {

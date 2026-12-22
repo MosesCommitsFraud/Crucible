@@ -7,12 +7,13 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use crucible_agent::scripted;
 use crucible_proto::{
-    Account, Attachment, COMPACT, Chosen, Command, CommandId, Failure, FailureKind, ModelClass, Outgoing,
-    Reason, Reply, ThreadId, Writing, WritingNow,
+    Account, Attachment, COMPACT, Chosen, Command, CommandId, Failure, FailureKind, Generator, ModelClass,
+    Outgoing, Reason, Reply, ThreadId, Writing, WritingNow,
 };
 use tokio::sync::{Mutex, Notify};
 
 use super::{Answered, Engine, Message, Report, Worker, Worktree, internal};
+use crate::generators;
 use crate::writing::forge::{self, Manner};
 use crate::writing::{self, Desk, prompts};
 
@@ -140,10 +141,38 @@ impl Naming {
     }
 }
 
+/// A service that does not do what it is asked for says why.
+fn unwilling(error: anyhow::Error) -> Failure {
+    Failure::new(FailureKind::Conflict, format!("{error:#}"))
+}
+
 impl Engine {
     /// How short texts are written, after changing it if there is something to change.
     pub async fn writing(&self, set: Option<Writing>) -> Answered {
         self.ask(|reply| Message::Writing { set, reply }).await
+    }
+
+    pub async fn change_generators(&self, change: generators::Change) -> Answered {
+        self.ask(|reply| Message::ChangeGenerators { change, reply }).await
+    }
+
+    /// Keeps the service unless it does not say its models.
+    pub async fn keep_generator(&self, wanted: Generator) -> Answered {
+        let wanted = Ok(Box::new(wanted));
+        let mut new = self.ask(|reply| Message::Generator { wanted, reply }).await?;
+        new.models = generators::models(&new).await.map_err(unwilling)?;
+        self.change_generators(generators::Change::Keep(new)).await
+    }
+
+    pub async fn look_at_generator(&self, id: &str) -> Answered {
+        let known = self.ask(|reply| Message::Generator { wanted: Err(id.into()), reply }).await?;
+        self.keep_generator(known).await
+    }
+
+    pub async fn try_generator(&self, id: &str, model: &str) -> Answered {
+        let known = self.ask(|reply| Message::Generator { wanted: Err(id.into()), reply }).await?;
+        generators::write(&known, model, "Reply with OK.").await.map_err(unwilling)?;
+        Ok(Reply::Done)
     }
 
     /// Writes the title of a thread anew, from all that was said in it.
@@ -222,13 +251,15 @@ impl Worker {
         let pick = |chosen: Option<&Chosen>| writing::pick(&accounts, &self.classes.of(&accounts), chosen);
         let writer = pick(writing.writer.as_ref());
         let forge_writer = pick(writing.forge_writer.as_ref().or(writing.writer.as_ref()));
-        Ok(Reply::Writing(Box::new(WritingNow { writing, writer, forge_writer })))
+        let generators = self.generators.shown();
+        Ok(Reply::Writing(Box::new(WritingNow { writing, writer, forge_writer, generators })))
     }
 
-    /// The accounts, without those whose program is being replaced.
+    /// The accounts, without those whose program is being replaced, and the services that only write.
     fn writers(&self) -> Vec<Account> {
         let Reply::Accounts { mut accounts } = self.accounts() else { return Vec::new() };
         accounts.retain(|it| !self.held.contains(&it.provider));
+        accounts.extend(self.generators.accounts());
         accounts
     }
 
@@ -250,7 +281,8 @@ impl Worker {
             return None;
         }
         let writer = writing::pick(&accounts, &classes, chosen)?;
-        let provider = self.providers.get(&writer.account)?.clone();
+        let provider = self.providers.get(&writer.account).cloned();
+        let provider = provider.or_else(|| self.generators.provider(&writer.account))?;
         Some(Desk { provider, writer, folder: writing::folder(&self.profile) })
     }
 

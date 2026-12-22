@@ -1,6 +1,6 @@
 //! How the daemon has short texts written, as the user set it.
 
-use crucible_proto::{Chosen, ThreadId, Writing, WritingNow};
+use crucible_proto::{Chosen, Generator, ThreadId, Writing, WritingNow};
 use rune::TextEdit;
 
 use crate::app::App;
@@ -61,6 +61,7 @@ impl App {
     }
 
     pub fn writing_known(&mut self, now: WritingNow) {
+        self.generators.accounts = now.generators.iter().map(Generator::account).collect();
         self.writing = Some(now);
         self.read_said();
     }

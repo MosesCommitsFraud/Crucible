@@ -123,6 +123,8 @@ pub enum News {
     McpFound(Result<Vec<crucible_proto::McpFound>, Failure>),
     /// The services there is a token for, or why a change of them failed.
     Services(Result<Vec<crucible_proto::SignedIn>, Failure>),
+    /// To what was asked with that number.
+    Generators(u64, Result<Option<Box<WritingNow>>, Failure>),
     /// What Git says about itself, and the servers.
     Forges(Result<(Option<String>, Vec<crucible_proto::HostSeen>), Failure>),
     Listening(ThreadId, Vec<Listening>),
@@ -315,6 +317,7 @@ enum Wish {
     Upkeep(Option<crucible_proto::Upkeep>),
     Mcp(Call),
     Services(Call),
+    Generators(u64, Call),
     Forges,
     LocalModel(String, crucible_proto::ModelAct),
     Llama(Option<crucible_proto::LlamaStart>),
@@ -870,6 +873,11 @@ impl Link {
     /// One of the calls about services with a token, answered with [`News::Services`].
     pub fn services(&self, call: Call) {
         self.wish(Wish::Services(call));
+    }
+
+    /// One of the calls about services that only write, answered with [`News::Generators`] and the same number.
+    pub fn generators(&self, number: u64, call: Call) {
+        self.wish(Wish::Generators(number, call));
     }
 
     /// Answered with [`News::Installs`]. With `fresh`, the makers of the programs are asked again.
@@ -2430,6 +2438,18 @@ async fn serve(
                             Ok(_) => News::Services(Err(Reason::Unknown.into())),
                             Err(error) => News::Services(Err(error.into())),
                         });
+                    });
+                }
+                Some(Wish::Generators(number, call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let answer = match client.call(call).await {
+                            Ok(Reply::Writing(now)) => Ok(Some(now)),
+                            Ok(Reply::Done) => Ok(None),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Generators(number, answer));
                     });
                 }
                 Some(Wish::Forges) => {

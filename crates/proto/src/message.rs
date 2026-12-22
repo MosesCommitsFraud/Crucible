@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Time;
 use crate::blob::Blob;
+use crate::generators::Generator;
 use crate::hosts::HostSeen;
 use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::issues::IssueQuery;
@@ -533,6 +534,29 @@ pub enum Call {
     /// Changes that, for all of it. Answered with [`Reply::Writing`].
     SetWriting {
         writing: Writing,
+    },
+    /// Asks the service for its models, and keeps it if it answers. Answered with [`Reply::Writing`].
+    KeepGenerator {
+        generator: Generator,
+    },
+    /// Asks it for its models again. Answered with [`Reply::Writing`].
+    LookAtGenerator {
+        generator: String,
+    },
+    /// Answered with [`Reply::Writing`].
+    SwitchGenerator {
+        generator: String,
+        on: bool,
+    },
+    /// Forgets it with its key. Answered with [`Reply::Writing`].
+    RemoveGenerator {
+        generator: String,
+    },
+    /// Has the model say something short, since some services name their models to everyone. Answered with
+    /// [`Reply::Done`].
+    TryGenerator {
+        generator: String,
+        model: String,
     },
     /// Writes the title of a thread anew. Answered with [`Reply::Done`] once it is there.
     WriteTitle {
@@ -1348,6 +1372,8 @@ reasons! {
     NoProject NotFound "this project does not exist",
     NoAccount NotFound "this account does not exist",
     NoWriter Conflict "there is no signed in account with a cheap model for short texts",
+    NoGenerator NotFound "this text generator does not exist",
+    BadAddress Invalid "the address has to begin with http:// or https:// and must not hold a user, ? or #",
     AccountOff Conflict "this account is switched off in the settings",
     BadArguments Invalid "a quotation mark in the launch arguments is not closed",
     BadVariable Invalid "a variable needs a name of its own without spaces or =",
@@ -1533,6 +1559,13 @@ mod tests {
             Call::ModelClasses,
             Call::Writing,
             Call::SetWriting { writing: Writing::default() },
+            Call::KeepGenerator {
+                generator: Generator { url: "http://localhost/v1".into(), ..Generator::default() },
+            },
+            Call::LookAtGenerator { generator: "openai".into() },
+            Call::SwitchGenerator { generator: "openai".into(), on: false },
+            Call::RemoveGenerator { generator: "openai".into() },
+            Call::TryGenerator { generator: "openai".into(), model: "small".into() },
             Call::WriteTitle { thread: ThreadId::new() },
             Call::McpSetups,
             Call::McpFound,

@@ -359,6 +359,15 @@ enum Message {
         set: Option<crucible_proto::Writing>,
         reply: oneshot::Sender<Answered>,
     },
+    ChangeGenerators {
+        change: crate::generators::Change,
+        reply: oneshot::Sender<Answered>,
+    },
+    /// The one that is kept, with its key, or `wanted` as it would be kept.
+    Generator {
+        wanted: Result<Box<crucible_proto::Generator>, String>,
+        reply: oneshot::Sender<Result<crucible_proto::Generator, Failure>>,
+    },
     /// What is needed to write the title of a thread anew.
     Retitling {
         thread: ThreadId,
@@ -2225,6 +2234,7 @@ struct Worker {
     tasks: crate::tasks::Tasks,
     classes: crate::classes::Classes,
     choices: crate::writing::Choices,
+    generators: crate::generators::Generators,
     setups: crate::setups::Setups,
     services: crate::services::Services,
     templates: crate::templates::Templates,
@@ -2346,6 +2356,7 @@ pub fn start(
         tasks: crate::tasks::Tasks::open(profile),
         classes: crate::classes::Classes::open(profile),
         choices: crate::writing::Choices::open(profile),
+        generators: crate::generators::Generators::open(profile),
         setups: crate::setups::Setups::open(profile),
         services: crate::services::Services::open(profile),
         templates: crate::templates::Templates::open(profile),
@@ -2717,6 +2728,19 @@ impl Worker {
             }
             Message::Writing { set, reply } => {
                 let _ = reply.send(self.writing(set));
+            }
+            Message::ChangeGenerators { change, reply } => {
+                let done = self.generators.change(change);
+                let _ = reply.send(done.and_then(|()| self.writing(None)));
+            }
+            Message::Generator { wanted, reply } => {
+                let taken = |it: &str| {
+                    self.providers.iter().any(|(id, known)| id == it || known.account().provider == it)
+                };
+                let _ = reply.send(match wanted {
+                    Ok(wanted) => self.generators.complete(*wanted, taken),
+                    Err(id) => self.generators.get(&id),
+                });
             }
             Message::Retitling { thread, reply } => {
                 let _ = reply.send(self.retitling(thread));

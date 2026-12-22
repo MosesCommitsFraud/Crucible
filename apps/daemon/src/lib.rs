@@ -16,6 +16,7 @@ mod expiry;
 mod files;
 mod folders;
 mod forge;
+mod generators;
 mod groups;
 mod hosts;
 mod html;

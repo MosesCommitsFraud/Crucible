@@ -41,6 +41,7 @@ mod first;
 mod floating;
 #[cfg(debug_assertions)]
 mod gallery;
+mod generators;
 mod handing;
 mod header;
 mod hero;
@@ -104,6 +105,7 @@ mod sounds;
 mod stand;
 mod start;
 mod stash;
+mod steps;
 mod storage;
 mod strip;
 mod sure;

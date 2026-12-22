@@ -16,9 +16,9 @@ mod me;
 mod patch;
 mod read;
 mod remote;
-mod run;
+pub mod run;
 mod tracker;
-mod web;
+pub mod web;
 
 use std::path::Path;
 

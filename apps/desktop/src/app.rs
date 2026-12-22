@@ -512,6 +512,8 @@ pub struct App {
     /// How short texts are written. `None` as long as the daemon has not said it, also if it cannot.
     pub writing: Option<crucible_proto::WritingNow>,
     pub said: crate::writing::Said,
+    /// The services that only write, and what is open about them.
+    pub generators: crate::generators::Generators,
     /// Threads that get a new title.
     pub retitling: HashSet<ThreadId>,
     /// MCP servers set up in Crucible.
@@ -753,6 +755,7 @@ impl App {
             machine: Machine::default(),
             writing: None,
             said: Default::default(),
+            generators: Default::default(),
             retitling: HashSet::new(),
             set_up: crate::mcp::Mcp::default(),
             services: crate::services::Services::default(),
@@ -1113,6 +1116,7 @@ impl App {
             News::Mcp(answer) => self.mcp_known(answer),
             News::McpFound(answer) => self.set_up.found = Some(answer),
             News::Services(answer) => self.services_known(answer),
+            News::Generators(number, answer) => self.generators_said(number, answer),
             News::Forges(answer) => self.forges_known(answer),
             News::Templates(Ok(list)) => (self.templates.list, self.templates.failed) = (Some(list), None),
             News::Templates(Err(failure)) => {

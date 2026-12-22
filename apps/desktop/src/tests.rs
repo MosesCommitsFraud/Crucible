@@ -20,6 +20,7 @@ mod field;
 mod floating;
 mod forges;
 mod frame;
+mod generators;
 mod hosts;
 mod html;
 mod issues;
@@ -668,7 +669,8 @@ fn whatever_takes_the_keyboard_has_a_name_in_every_scene() {
         // kept from tests.
         for element in rt.elements().iter().filter(|it| it.focusable && !it.inert) {
             let named = element.accessible_name.as_deref().is_some_and(|it| !it.trim().is_empty());
-            let secret = ["/value/field/", "password/"].iter().any(|it| element.path.contains(it));
+            let secret =
+                ["/value/field/", "password/", "generator-key/"].iter().any(|it| element.path.contains(it));
             assert!(named || secret, "{name}: {} ({}) has no name", element.path, element.role);
         }
     }

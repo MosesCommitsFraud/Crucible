@@ -42,7 +42,9 @@ pub fn page(app: &App, look: &Look, room: f32, high: f32, layer: &mut Vec<El>) -
     let upkeep = app.agents.care.upkeep.map(|it| upkeep(app, it, look, layer));
     let card = card(app, look, room, high, layer);
     let providers = col().key("providers").w_full().pb(32.0).gap(10.0).child(head(app, look)).child(card);
-    [scope::sentence(app, free, layer), providers].into_iter().chain(upkeep).collect()
+    let generators = super::generators::group(app, look, layer);
+    let first = [scope::sentence(app, free, layer), providers];
+    first.into_iter().chain(generators).chain(upkeep).collect()
 }
 
 fn head(app: &App, look: &Look) -> El {

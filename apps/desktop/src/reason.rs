@@ -41,6 +41,8 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::NoHost) => texts.because_no_host,
         Some(Reason::HostOff) => texts.because_host_off,
         Some(Reason::BadToken) => texts.because_bad_token,
+        Some(Reason::NoGenerator) => texts.because_no_generator,
+        Some(Reason::BadAddress) => texts.because_bad_address,
         Some(Reason::NoForge) => texts.because_no_forge,
         Some(Reason::NotOffered) => texts.because_not_offered,
         Some(Reason::PullMoved) => texts.because_pull_moved,

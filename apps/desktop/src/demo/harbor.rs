@@ -29,6 +29,20 @@ pub const SCENES: &[Scene] = &[
         app.chat.open_all();
     }),
     ("harbor-code", |app| show(app, "Fix the flaky checkout test")),
+    ("harbor-subagents", |app| {
+        show(app, "Sync offline edits on reconnect");
+        let open = app.open.expect("just shown");
+        let named = |app: &App, title: &str| {
+            app.state.threads.values().find(|it| it.title == title).expect("it is one of the threads").id
+        };
+        for title in ["Dark mode for the notes editor", "Upgrade to Node 24", "Rewrite the quickstart guide"]
+        {
+            app.tasks.insert(named(app, title), open);
+        }
+        let node = named(app, "Upgrade to Node 24");
+        app.tasks.insert(named(app, "Rate limit the public search endpoint"), node);
+        app.show_beside(crate::tabs::Tab::Subagents);
+    }),
     ("harbor-diagram", diagram),
     ("harbor-diagram-large", |app| {
         diagram(app);

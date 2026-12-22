@@ -1593,6 +1593,7 @@ impl App {
             | Tab::Browser
             | Tab::Page(_)
             | Tab::Thread(_)
+            | Tab::Subagents
             | Tab::Pull(..)
             | Tab::Issue(..) => false,
             Tab::Files | Tab::File(_) | Tab::Pulls | Tab::Issues => true,
@@ -1615,6 +1616,7 @@ impl App {
             | Tab::Browser
             | Tab::Page(_)
             | Tab::Thread(_)
+            | Tab::Subagents
             | Tab::Pull(..)
             | Tab::Issue(..) => {}
             Tab::Pulls => tx.focus_when_shown(PULLS_BESIDE, true),

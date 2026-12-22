@@ -93,7 +93,13 @@ impl App {
             Tab::Issue(project, number) if self.issues.viewing != Some((project, number)) => {
                 self.view_issue(project, number);
             }
-            Tab::Pull(..) | Tab::Issue(..) | Tab::New | Tab::Context | Tab::Terminal(_) | Tab::Thread(_) => {}
+            Tab::Pull(..)
+            | Tab::Issue(..)
+            | Tab::New
+            | Tab::Context
+            | Tab::Terminal(_)
+            | Tab::Thread(_)
+            | Tab::Subagents => {}
         }
     }
 
@@ -163,6 +169,7 @@ impl App {
             Surface::Pull => self.open_own_pull(),
             Surface::Pulls => self.show_beside(Tab::Pulls),
             Surface::Issues => self.show_beside(Tab::Issues),
+            Surface::Subagents => self.show_beside(Tab::Subagents),
             Surface::Side => self.ask_aside(""),
         }
     }

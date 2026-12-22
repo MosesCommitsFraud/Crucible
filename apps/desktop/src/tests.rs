@@ -46,6 +46,7 @@ mod speed;
 mod start;
 mod starting;
 mod stash;
+mod subagents;
 mod tabs_of_things;
 mod taking_back;
 mod terminals;

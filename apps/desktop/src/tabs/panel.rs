@@ -28,6 +28,8 @@ pub enum Tab {
     /// The pull requests and the issues of the project, and one of them.
     Pulls,
     Issues,
+    /// Everyone who works for the thread.
+    Subagents,
     Pull(ProjectId, u64),
     Issue(ProjectId, u64),
 }

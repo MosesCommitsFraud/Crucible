@@ -17,11 +17,12 @@ pub enum Surface {
     Pull,
     Pulls,
     Issues,
+    Subagents,
     Side,
 }
 
 impl Surface {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Browser,
         Self::Terminal,
         Self::Files,
@@ -29,6 +30,7 @@ impl Surface {
         Self::Pull,
         Self::Pulls,
         Self::Issues,
+        Self::Subagents,
         Self::Side,
     ];
 
@@ -41,6 +43,7 @@ impl Surface {
             Self::Pull => texts.pull_request,
             Self::Pulls => texts.pull_requests,
             Self::Issues => texts.issues,
+            Self::Subagents => texts.subagents,
             Self::Side => texts.side_chat,
         }
     }
@@ -53,6 +56,7 @@ impl Surface {
             Self::Changes => &icons::FILE_DIFF,
             Self::Pull | Self::Pulls => &icons::GIT_PULL_REQUEST_ARROW,
             Self::Issues => &icons::CIRCLE_DOT,
+            Self::Subagents => &icons::BOT,
             Self::Side => &icons::MESSAGES_SQUARE,
         }
     }
@@ -67,6 +71,7 @@ impl Surface {
             Self::Pull => 'P',
             Self::Pulls => 'R',
             Self::Issues => 'I',
+            Self::Subagents => 'A',
             Self::Side => 'S',
         }
     }
@@ -76,6 +81,7 @@ impl Surface {
             Self::Changes => !app.review.lacks_repository(),
             Self::Pull => app.shown_pull().is_some() && app.project().is_some(),
             Self::Pulls | Self::Issues => app.project().is_some(),
+            Self::Subagents => app.has_subagents(),
             Self::Side => app.can_ask_aside(),
             Self::Browser | Self::Terminal | Self::Files => true,
         }
@@ -86,6 +92,7 @@ impl Surface {
             Self::Changes => Some(texts.only_in_repositories),
             Self::Pull => Some(texts.no_pull_on_branch),
             Self::Pulls | Self::Issues => Some(texts.only_in_projects),
+            Self::Subagents => Some(texts.no_subagents_here),
             Self::Side => Some(texts.after_first_message),
             Self::Browser | Self::Terminal | Self::Files => None,
         }

@@ -1285,6 +1285,19 @@ texts! {
     side_chat_gone: "Dieser Nebenchat wurde gelöscht.", "This side chat was deleted.";
     slash_side: "Eine Nebenfrage in einem neuen Nebenchat stellen", "Ask a side question in a new side chat";
     slash_btw: "Wie /side", "Same as /side";
+    no_subagents: "Noch keine Subagenten", "No subagents yet";
+    no_subagents_detail: "Wer eine Aufgabe von diesem Thread bekommt, steht hier.", "Whoever gets a task from this thread is listed here.";
+    no_subagents_here: "Dieser Thread hat noch keine Subagenten.", "This thread has no subagents yet.";
+    needs_approval: "Wartet auf Freigabe", "Needs approval";
+    needs_input: "Wartet auf Eingabe", "Needs input";
+    agent_runs: "Läuft", "Running";
+    agent_ran: "Fertig", "Completed";
+    agents_working: "{} arbeiten", "{} working";
+    agents_done: "{} fertig", "{} done";
+    agents_failed: "{} fehlgeschlagen", "{} failed";
+    agents_stopped: "{} gestoppt", "{} stopped";
+    stop_subagent: "Subagent stoppen", "Stop subagent";
+    show_subagents: "Alle Subagenten zeigen", "Show all subagents";
     open_in_main: "In Hauptansicht öffnen", "Open in main view";
     message_aside: "Frag einfach", "Ask anything";
     beside: "Subagenten und Nebenchats", "Subagents and side chats";
@@ -3595,6 +3608,7 @@ texts! {
     seconds: "Sekunden", "seconds";
 
     #counts
+    subagents_count: ("1 Subagent", "{n} Subagenten"), ("1 subagent", "{n} subagents");
     projects_linked: ("1 Projekt verknüpft", "{n} Projekte verknüpft"), ("1 project linked", "{n} projects linked");
     machines_many: ("1 Rechner", "{n} Rechner"), ("1 machine", "{n} machines");
     matches: ("1 Treffer", "{n} Treffer"), ("1 match", "{n} matches");

@@ -177,6 +177,7 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
         },
         Tab::Pulls => of("pulls-tab", Surface::Pulls),
         Tab::Issues => of("issues-tab", Surface::Issues),
+        Tab::Subagents => of("subagents-tab", Surface::Subagents),
         Tab::Pull(project, number) => {
             let signs = app.known_pull(project, number).map(|it| signs(it, look)).map(|it| (it.0, it.1));
             Face {

@@ -35,7 +35,7 @@ pub fn page(look: &Look, page: &HtmlPage, shown: Page, wide: f32) -> El {
             let scale = wide / width.max(1.0);
             let parts = parts.into_iter().enumerate().map(|(at, part)| {
                 let high = (height - at as f32 * PART).clamp(0.0, PART) * scale;
-                let place = el().key(format!("part-{at}")).size(wide, high);
+                let place = el().key(format!("part-{at}")).size(wide, high).a11y_hidden();
                 match part.image.filter(|it| it.error().is_none()) {
                     Some(image) => place.pixels_fit(image.pixels(), SurfaceFit::Fill),
                     None => place,

@@ -2,6 +2,7 @@
 
 use std::io::{Read, Seek, SeekFrom};
 use std::process::{Output, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -32,10 +33,17 @@ pub fn nobody(_: Heard) {}
 /// what it reads.
 pub(crate) async fn heard(mut command: Command, input: Option<&str>, ear: Ear<'_>) -> Result<Output> {
     // Without a file only the names of the hooks are missing.
-    let mut trace = NamedTempFile::new().ok().map(Trace::of);
+    let trace = NamedTempFile::new().ok().map(Trace::of);
     if let Some(trace) = &trace {
         command.env("GIT_TRACE2_EVENT", trace.file.path());
     }
+    let trace = Mutex::new(trace);
+    let look = || trace.lock().unwrap_or_else(PoisonError::into_inner).iter_mut().for_each(|it| it.look(ear));
+    // A hook may speak before the next look. Its name comes first.
+    let said = |it| {
+        look();
+        ear(it);
+    };
     if input.is_some() {
         command.stdin(Stdio::piped());
     }
@@ -51,18 +59,18 @@ pub(crate) async fn heard(mut command: Command, input: Option<&str>, ear: Ear<'_
     };
     let reading = async {
         let ((), stdout, stderr, status) =
-            tokio::join!(write, lines(stdout, ear), lines(stderr, ear), child.wait());
+            tokio::join!(write, lines(stdout, &said), lines(stderr, &said), child.wait());
         (stdout, stderr, status)
     };
     tokio::pin!(reading);
     let (stdout, stderr, status) = loop {
         tokio::select! {
             ended = &mut reading => break ended,
-            () = tokio::time::sleep(LOOK) => trace.iter_mut().for_each(|it| it.look(ear)),
+            () = tokio::time::sleep(LOOK) => look(),
         }
     };
     // Git may end before the next look, right after its last hook.
-    trace.iter_mut().for_each(|it| it.look(ear));
+    look();
     Ok(Output { status: status.context("could not run git")?, stdout, stderr })
 }
 
@@ -157,8 +165,6 @@ impl Trace {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use std::sync::Mutex;
-
     use super::*;
     use crate::commit_all;
     use crate::tests::repository_in;
@@ -176,8 +182,8 @@ mod tests {
         repository_in(folder).await;
         let hook = folder.join(".git/hooks/pre-commit");
         std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-        // It starts another Git, whose own programs are no hooks of this commit, and waits to be seen.
-        let script = "#!/bin/sh\ngit status >/dev/null\nsleep 1\necho 'checking file' >&2\nsleep 1\n";
+        // It speaks at once, starts another Git, whose own programs are no hooks of this commit, and waits to be seen.
+        let script = "#!/bin/sh\necho 'begins' >&2\ngit status >/dev/null\nsleep 1\necho 'checking file' >&2\nsleep 1\n";
         std::fs::write(&hook, script).unwrap();
         #[cfg(unix)]
         std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
@@ -186,8 +192,8 @@ mod tests {
         commit_all(folder, "Change it", &|it| told.lock().unwrap().push(it)).await.unwrap();
         let hook = Heard::Hook("pre-commit".into());
         assert_eq!(
-            told.into_inner().unwrap()[..3],
-            [hook, Heard::Said("checking file".into()), Heard::HookEnded]
+            told.into_inner().unwrap(),
+            [hook, Heard::Said("begins".into()), Heard::Said("checking file".into()), Heard::HookEnded]
         );
     }
 }

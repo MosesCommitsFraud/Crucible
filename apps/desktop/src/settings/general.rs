@@ -1,9 +1,11 @@
 //! What tells the user something, how the list of the threads is sorted, what is asked before it happens, and the
 //! language and the clock.
 
-use crucible_kit::Look;
+use crucible_kit::{Look, dropdown, field};
 use rune::El;
-use rune_kit::{Select, SelectOption};
+use rune_kit::{SelectOption, headless::Select};
+
+use super::lines::FIELD;
 
 use super::{HOURS, LANGUAGES, Pick, Settings, group, line};
 use crate::app::App;
@@ -71,11 +73,15 @@ fn shell(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let mut options = vec![SelectOption::new(SYSTEM, texts.shell_of_system)];
     options.extend(shells.map(|it| SelectOption::new(it.id.clone(), it.name.clone())));
     let chosen = app.own_shell().unwrap_or_else(|| SYSTEM.to_owned());
-    let choice = Select::options("choice", options)
+    let shown =
+        options.iter().find(|it| it.id() == chosen).map_or(texts.shell_of_system, SelectOption::label);
+    let face = field(look, shown, FIELD, app.machine.shells.is_open());
+    let choice = Select::new("choice")
+        .options(options.clone())
         .label(texts.shell)
         .current(Some(&chosen))
         .open_state(&app.machine.shells, |app: &mut App| &mut app.machine.shells)
-        .on_choose(|app: &mut App, id, _| app.shell = (id != SYSTEM).then(|| id.to_owned()))
-        .build(&look.theme.kit, layer);
+        .on_choose(|app: &mut App, id, _| app.shell = (id != SYSTEM).then(|| id.to_owned()));
+    let choice = dropdown(look, choice, face, FIELD, layer);
     line(look, texts.shell, Some(texts.shell_detail)).child(choice)
 }

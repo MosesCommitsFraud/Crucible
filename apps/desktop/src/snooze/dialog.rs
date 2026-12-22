@@ -1,12 +1,12 @@
 //! Where a time of the user's own is chosen.
 
-use crucible_kit::{Button, Kind, Look, Texts, field};
+use crucible_kit::{Button, Kind, Look, Texts, dropdown, field};
 use crucible_proto::{ThreadId, Time};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Key, KeyEvent, LocalTime, Shadow, Tx, col, icon, row, text};
 use rune_kit::{
     DateLabels, DatePicker, DatePickerState, DateValue, NumberField, NumberFieldState, Placement, Popover,
-    SegmentedControl, Select, SelectOption, TimeField, TimeFieldState, TimeValue, Weekday, headless,
+    SegmentedControl, SelectOption, TimeField, TimeFieldState, TimeValue, Weekday, headless::Select,
 };
 
 use super::{DAY, HOUR, MINUTE, day_of, local, moment};
@@ -289,14 +289,9 @@ fn unit(app: &App, chosen: &Custom, look: &Look, layer: &mut Vec<El>) -> El {
         names.iter().enumerate().map(|(at, it)| SelectOption::new(at.to_string(), *it)).collect();
     let current = chosen.unit.to_string();
     let state = app.picks.get(UNIT).copied().unwrap_or_default();
-    let face = headless::Select::new(UNIT)
-        .options(options.clone())
-        .label(texts.unit)
-        .current(Some(&current))
-        .open_state(&state, |app: &mut App| app.picks.entry(UNIT.into()).or_default())
-        .trigger(field(look, names[chosen.unit], FIELD, state.is_open()).h(32.0))
-        .build_trigger();
-    Select::options(UNIT, options)
+    let face = field(look, names[chosen.unit], FIELD, state.is_open()).h(32.0);
+    let select = Select::new(UNIT)
+        .options(options)
         .label(texts.unit)
         .current(Some(&current))
         .open_state(&state, |app: &mut App| app.picks.entry(UNIT.into()).or_default())
@@ -304,7 +299,6 @@ fn unit(app: &App, chosen: &Custom, look: &Look, layer: &mut Vec<El>) -> El {
             if let Ok(at) = id.parse() {
                 app.change_snooze(|it| it.unit = at);
             }
-        })
-        .build_overlay(&look.theme.kit, layer);
-    named(look, texts.unit, face)
+        });
+    named(look, texts.unit, dropdown(look, select, face, FIELD, layer))
 }

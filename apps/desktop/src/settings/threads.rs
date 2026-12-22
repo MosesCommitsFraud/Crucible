@@ -2,14 +2,14 @@
 //! it, so it is the same for every window.
 
 use crucible_chat::Pace;
-use crucible_kit::{Look, ground};
+use crucible_kit::{Look, dropdown, field, ground};
 use crucible_proto::Terms;
 use crucible_proto::message::Status;
 use crucible_theme::{font, size};
 use rune::{El, text};
-use rune_kit::{NumberField, Select, SelectOption, Switch};
+use rune_kit::{NumberField, SelectOption, Switch, headless::Select};
 
-use super::lines::{Pick, held, line_with, put_back};
+use super::lines::{FIELD, Pick, held, line_with, put_back};
 use super::{Settings, group, laters, line, scope, setting, starts, writing};
 use crate::app::App;
 
@@ -155,16 +155,19 @@ fn at_once(app: &App, status: &Status, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     const CHOICES: [u32; 7] = [1, 2, 3, 4, 6, 8, 12];
     let options = CHOICES.map(|it| SelectOption::new(it.to_string(), it.to_string())).to_vec();
-    let choice = Select::options("choice", options)
+    let now = status.tasks_at_once.to_string();
+    let face = field(look, &now, FIELD, app.machine.at_once.is_open());
+    let choice = Select::new("choice")
+        .options(options)
         .label(texts.tasks_at_once)
-        .current(Some(&status.tasks_at_once.to_string()))
+        .current(Some(&now))
         .open_state(&app.machine.at_once, |app: &mut App| &mut app.machine.at_once)
         .on_choose(|app: &mut App, id, _| {
             if let Ok(most) = id.parse() {
                 app.tasks_at_once(most);
             }
-        })
-        .build(&look.theme.kit, layer);
+        });
+    let choice = dropdown(look, choice, face, FIELD, layer);
     line(look, texts.tasks_at_once, Some(texts.tasks_at_once_detail)).key("at-once").child(held(look, choice))
 }
 

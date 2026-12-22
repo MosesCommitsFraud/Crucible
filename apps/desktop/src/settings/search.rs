@@ -222,7 +222,7 @@ impl App {
         if key.key == Key::Escape {
             // Without words it closes the window, as anywhere else in it.
             let had_words = !self.page_search.text.is_empty();
-            (self.page_search, self.page_hit) = (TextEdit::new(""), 0);
+            (self.page_search, self.page_hit, self.page_searching) = (TextEdit::new(""), 0, true);
             return had_words;
         }
         let found = found(self, texts);

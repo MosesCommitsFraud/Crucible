@@ -110,7 +110,7 @@ pub fn inset(buttons: f32) -> f32 {
 }
 
 /// Whether a new thread is written, and no page of something else is open.
-fn starts(app: &App) -> bool {
+pub fn starts(app: &App) -> bool {
     app.open.is_none()
         && !app.settled.shown
         && !app.inbox.shown
@@ -319,13 +319,13 @@ fn details(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 /// The buttons for the terminal and for the panel at the right.
 pub fn panels(app: &App, look: &Look) -> [El; 2] {
     let texts = look.texts;
-    let open = app.open.is_some();
+    let (open, place) = (app.open.is_some(), app.terminal_place().is_some());
     let terminal = Panel {
         glyph: &icons::PANEL_BOTTOM,
         said: texts.toggle_terminal,
-        help: if open { texts.toggle_terminal } else { texts.no_terminal_here },
+        help: if place { texts.toggle_terminal } else { texts.no_terminal_here },
         shortcut: Shortcut::Terminal,
-        on: open.then(|| app.shows_terminal()),
+        on: place.then(|| app.shows_terminal()),
     };
     let right = Panel {
         glyph: &icons::PANEL_RIGHT,

@@ -90,7 +90,8 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 ### 3. Fenster und Seitenleiste
 
-- [ ] Fensterleiste, Kopf, Vor und Zurück, Seitenleiste in der Breite ziehen und ausblenden
+- [x] Fensterleiste, Kopf, Vor und Zurück, Seitenleiste in der Breite ziehen und ausblenden
+- [x] Terminals unter dem Chat, bis zu vier in einer Gruppe
 - [x] Projektordner, Threads mit zwei Zeilen, Zustände, Karte am Zeiger, Menüs, Anheften, Zurückstellen, Erledigen, Seite der erledigten Threads
 - [ ] Rechte Seite mit Reitern und die Infos zum Thread
 

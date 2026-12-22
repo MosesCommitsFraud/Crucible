@@ -174,6 +174,7 @@ impl App {
         self.take_over(Some(&address), Overview::default());
         self.terminals_of(Some(&address), Vec::new());
         self.others.homes.forget(&address);
+        self.heard_terminals.remove(&Some(address.clone()));
         self.others.all.retain(|it| it.address != address);
         if self.open.is_some_and(|it| !self.state.threads.contains_key(&it)) {
             self.new_thread(None);
@@ -209,6 +210,7 @@ impl App {
         }
         let others = self.terminals.iter().filter(|it| homes.of(Thing::Terminal(it.id)).as_ref() != of);
         let all = others.cloned().chain(listed).collect();
+        self.heard_terminals.insert(of.cloned());
         self.terminals_changed(all);
     }
 

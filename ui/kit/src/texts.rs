@@ -77,7 +77,7 @@ texts! {
     toggle_info: "Thread-Details umschalten", "Toggle thread details";
     toggle_right: "Rechtes Panel umschalten", "Toggle right panel";
     no_right_here: "Rechtes Panel ist nicht verfügbar", "Right panel is unavailable";
-    no_terminal_here: "Terminal ist nicht verfügbar", "Terminal is unavailable";
+    no_terminal_here: "Terminalbereich ist nicht verfügbar", "Terminal drawer is unavailable";
     first_steps: "Füge ein Projekt hinzu oder starte ohne.", "Add a project, or start without one.";
     start_without: "Ohne Projekt starten", "Start without a project";
     go_back: "Zurück", "Go back";
@@ -865,9 +865,17 @@ texts! {
     turn_not_kept: "Zu diesem Turn ist kein Anfangsstand gesichert.", "The state before this turn was not kept.";
     terminal: "Terminal", "Terminal";
     project_terminal: "Terminal für das ganze Projekt", "Terminal for the whole project";
-    split_terminal: "Terminal darunter", "Terminal below";
+    split_beside: "Terminal horizontal teilen", "Split terminal horizontally";
+    split_beside_full: "Terminal horizontal teilen (max. {} pro Gruppe)", "Split terminal horizontally (max {} per group)";
+    split_below: "Terminal vertikal teilen", "Split terminal vertically";
+    split_below_full: "Terminal vertikal teilen (max. {} pro Gruppe)", "Split terminal vertically (max {} per group)";
+    close_terminal: "Terminal schließen", "Close terminal";
+    close_thing: "{} schließen", "Close {}";
+    terminal_alone: "Einzeln", "Single";
+    terminals_stacked: "Untereinander", "Stacked";
+    terminals_abreast: "Nebeneinander", "Side by side";
     new_terminal: "Neues Terminal", "New terminal";
-    toggle_terminal: "Terminal ein- oder ausblenden", "Show or hide the terminal";
+    toggle_terminal: "Terminalbereich umschalten", "Toggle terminal drawer";
     terminal_ended: "Das Programm hat sich gleich wieder beendet", "The program ended right away";
     to_the_agent: "Einfügen", "Insert";
     to_the_end: "Zum Ende", "To the end";
@@ -1515,6 +1523,7 @@ texts! {
     key_terminal_next: "Terminal: Nächstes", "Terminal: Next";
     key_terminal_previous: "Terminal: Voriges", "Terminal: Previous";
     key_terminal_split: "Terminal: Untereinander teilen", "Terminal: Split Vertical";
+    key_terminal_split_beside: "Terminal: Teilen", "Terminal: Split";
     key_terminal: "Terminal: Ein- und ausblenden", "Terminal: Toggle";
     key_changes: "Änderungen: Ein- und ausblenden", "Diff: Toggle";
     key_save: "Datei: Speichern", "File: Save";

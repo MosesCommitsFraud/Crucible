@@ -13,7 +13,7 @@ use crate::{Pane, find};
 
 const MAC: bool = cfg!(target_os = "macos");
 /// Around the screen. At the sides, text starts where that of the tabs does.
-const EDGES: (f32, f32) = (18.0, 10.0);
+const EDGES: (f32, f32) = (4.0, 4.0);
 
 /// The key of what has the keyboard.
 pub const SCREEN: &str = "screen";
@@ -154,7 +154,7 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
         row()
             .key("foot")
             .w_full()
-            .pt(8.0)
+            .padding(4.0)
             .gap(8.0)
             .center_y()
             .children(ended.map(|code| {

@@ -7,6 +7,7 @@ use rune::{El, KeyEvent, Keybind, ScrollSpec, TextEdit, Tx, col, row, spacer, te
 use rune_kit::{Dialog, TextInput};
 
 use crate::app::App;
+use crate::terminals::Spot;
 
 /// The actions of a project while the user changes them.
 pub struct Editing {
@@ -40,7 +41,7 @@ impl App {
     pub fn run_action(&mut self, index: usize, tx: &mut Tx) {
         let Some(name) = self.actions().get(index).map(|it| it.name.clone()) else { return };
         if let Some(thread) = self.open {
-            self.start_in(TerminalPlace::Thread { thread }, None, Some(name), tx);
+            self.start_in(TerminalPlace::Thread { thread }, None, Some(name), Spot::Below, tx);
         }
     }
 

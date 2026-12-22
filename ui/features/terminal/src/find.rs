@@ -83,5 +83,5 @@ pub(crate) fn bar<S: 'static>(
         }
         !writing
     };
-    Some(col().key("find").w_full().pb(8.0).on_key_preview(keys).child(bar))
+    Some(col().key("find").w_full().px(4.0).pt(4.0).pb(8.0).on_key_preview(keys).child(bar))
 }

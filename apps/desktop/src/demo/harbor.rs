@@ -14,7 +14,7 @@ use crucible_client::Update;
 const HOUR: Time = 60 * MINUTE;
 const DAY: Time = 24 * HOUR;
 
-pub const SCENES: [Scene; 33] = [
+pub const SCENES: [Scene; 34] = [
     ("harbor", |app| show(app, "Sync offline edits on reconnect")),
     ("harbor-work", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -50,6 +50,17 @@ pub const SCENES: [Scene; 33] = [
     ("harbor-diff", |app| {
         show(app, "Sync offline edits on reconnect");
         app.toggle_changes();
+    }),
+    ("harbor-terminal", |app| {
+        show(app, "Sync offline edits on reconnect");
+        let thread = app.open.expect("it was shown");
+        let place = TerminalPlace::Thread { thread };
+        let terminal =
+            Terminal { id: TerminalId::new(), place, title: String::new(), ended: false, code: None };
+        let id = terminal.id;
+        app.terminals_of(None, vec![terminal]);
+        app.type_in(id, &mut Tx::default());
+        super::write(app, id, "PS C:\\DEV\\harbor\\worktrees\\feat-offline-sync> ");
     }),
     ("harbor-settings", |app| {
         seed(app);

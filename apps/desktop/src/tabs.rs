@@ -4,14 +4,13 @@
 use crucible_diff::Source;
 use crucible_kit::{KeepsFocus, Look, counts, icon_button};
 use crucible_proto::{TerminalId, TerminalPlace, TurnId};
-use crucible_terminal::SCREEN;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
 
 use rune_kit::{Menu, MenuItem};
 
 use crate::app::App;
-use crate::terminals::terminal;
+use crate::terminals::{self, Spot};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -41,13 +40,13 @@ impl App {
     }
 
     pub fn show_tab(&mut self, tab: Tab, tx: &mut Tx) {
+        if let Tab::Terminal(id) = tab {
+            return self.type_in(id, tx);
+        }
         if !self.reviewing {
             self.toggle_review();
         }
         self.turn_to(tab);
-        if matches!(tab, Tab::Terminal(_)) {
-            tx.focus_when_shown(SCREEN, false);
-        }
     }
 
     /// Whether something stands beside the chat.
@@ -127,10 +126,13 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Browser, tx))
         .child(icon(&icons::WORLD, size::ICON).color(theme.muted).a11y_hidden())
         .child(text(texts.browser).font(font::UI).color(theme.text));
-    let terminals = app.tab_terminals().map(|it| {
-        let id = it.id;
+    let shown = app.group(Spot::Beside).map(|it| it.active);
+    let groups = app.rack().map_or(&[][..], |it| it.groups(Spot::Beside));
+    let terminals = groups.iter().map(|it| {
+        let id = it.active;
         let name = app.terminal_name(id, texts);
-        let shared = matches!(it.place, TerminalPlace::Project { .. });
+        let place = app.own_terminals().find(|it| it.id == id).map(|it| it.place);
+        let shared = matches!(place, Some(TerminalPlace::Project { .. }));
         let mark = if shared { &icons::FOLDER } else { &icons::TERMINAL_2 };
         let close = row()
             .key("close")
@@ -145,7 +147,7 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             .keeps_focus()
             .child(icon(&icons::X, 12.0).color(theme.muted).a11y_hidden())
             .on_press(move |app: &mut App| app.close_terminal(id));
-        let tab = tab(look, &format!("tab-{id}"), &name, app.tab == Tab::Terminal(id));
+        let tab = tab(look, &format!("tab-{id}"), &name, shown == Some(id));
         let tab = if shared { tab.help(texts.project_terminal) } else { tab };
         tab.pr(2.0)
             .on_press(move |app: &mut App, tx: &mut Tx| app.show_tab(Tab::Terminal(id), tx))
@@ -184,9 +186,9 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 /// Everything a terminal can be opened with.
 fn more(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let entry = |name: &str, key: &str, program: Option<String>| {
-        MenuItem::new(name.to_owned())
-            .key(key.to_owned())
-            .on_select_tx(move |app: &mut App, tx: &mut Tx| app.open_terminal(program.clone(), tx))
+        MenuItem::new(name.to_owned()).key(key.to_owned()).on_select_tx(move |app: &mut App, tx: &mut Tx| {
+            app.open_terminal(program.clone(), Spot::Beside, tx)
+        })
     };
     let entries = |menu: Menu, agent| {
         app.programs
@@ -200,21 +202,10 @@ fn more(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .open_state(&app.adding, |app: &mut App| &mut app.adding)
         .item(entry(look.texts.terminal, "own", None));
     let menu = app.project_place().into_iter().fold(menu, |menu, place| {
-        menu.item(
-            MenuItem::new(look.texts.project_terminal)
-                .key("project")
-                .on_select_tx(move |app: &mut App, tx: &mut Tx| app.open_terminal_in(place, None, tx)),
-        )
+        menu.item(MenuItem::new(look.texts.project_terminal).key("project").on_select_tx(
+            move |app: &mut App, tx: &mut Tx| app.start_in(place, None, None, Spot::Beside, tx),
+        ))
     });
-    let menu = if app.can_split() {
-        menu.item(
-            MenuItem::new(look.texts.split_terminal)
-                .key("split")
-                .on_select_tx(|app: &mut App, tx: &mut Tx| app.split_terminal(tx)),
-        )
-    } else {
-        menu
-    };
     let menu = if app.thread().is_some_and(|it| it.project.is_some()) {
         let actions = app.actions().iter().enumerate().fold(menu.separator(), |menu, (index, action)| {
             let item = MenuItem::new(action.name.clone()).key(format!("action-{index}"));
@@ -273,7 +264,7 @@ pub fn beside(
         Tab::Files => crate::files::files(app, look, layer),
         Tab::Context => crate::context::context(app, look),
         Tab::Browser => crate::browser::browser(app, look, layer),
-        Tab::Terminal(_) => terminal(app, look),
+        Tab::Terminal(_) => terminals::panes(app, look, Spot::Beside),
     };
     let tabs = tabs(app, look, layer).pr(crate::header::inset(buttons));
     col().key("beside").w_full().h_full().fill(look.theme.card).child(tabs).child(shown)

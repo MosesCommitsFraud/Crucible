@@ -2118,7 +2118,17 @@ texts! {
     ssh_address: "SSH-Adresse", "SSH address";
     ssh_address_detail: "Füge auf einem anderen Rechner diese Adresse als Umgebung hinzu, um hier zu arbeiten: {}. Dafür muss hier ein SSH-Server laufen.", "Add this address as an environment on another machine to work here: {}. An SSH server has to run here for that.";
     providers: "Anbieter", "Providers";
-    source_control: "Versionsverwaltung", "Source control";
+    source_control: "Versionskontrolle & Issues", "Source control & issues";
+    repositories: "Repositories", "Repositories";
+    repos_pull: "Automatisch pullen", "Automatically pull";
+    repos_pull_detail: "Hält den Standard-Branch aktuell, wenn der Checkout keine lokalen Änderungen oder Commits hat. Projekte können das überschreiben.", "Keeps the default branch current when the checkout has no local changes or commits. Projects can override it.";
+    repos_pull_here: "Hält den Standard-Branch dieses Projekts aktuell, wenn der Checkout keine lokalen Änderungen oder Commits hat.", "Keeps this project's default branch current when the checkout has no local changes or commits.";
+    repos_strip: "Agenten-Credits beim Mergen entfernen", "Remove agent credits when merging";
+    repos_strip_detail: "Erkannte Agenten-Credits aus Merge- und Squash-Nachrichten entfernen, sofern der Host das unterstützt; menschliche Co-Autoren bleiben erhalten. Gilt auch für Auto-Merge. Ausgenommen sind Merge-Queues, Stack-Merges und bestehende Commits.", "Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.";
+    merge_way: "Standard-Merge-Methode", "Default merge method";
+    merge_way_detail: "Pull Requests starten mit dieser Methode. „Zuletzt ausgewählt“ übernimmt, was du zuletzt auf diesem Gerät gewählt hast.", "Pull requests start with this method. Last selected reuses whatever you chose most recently on this device.";
+    merge_way_here: "Pull Requests in diesem Projekt starten mit dieser Methode.", "Pull requests in this project start with this method.";
+    merge_way_last: "Zuletzt ausgewählt", "Last selected";
     environments: "Umgebungen", "Environments";
     reset: "Zurücksetzen", "Reset";
     programs: "Programme", "Programs";

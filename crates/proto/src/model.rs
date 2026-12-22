@@ -12,6 +12,7 @@ use crate::Blob;
 use crate::defaults::Defaults;
 use crate::ids::{HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
 use crate::message::Failure;
+use crate::repos::Repos;
 use crate::trees::Trees;
 
 /// Milliseconds since the Unix epoch.
@@ -1569,6 +1570,10 @@ pub enum Command {
     SetTrees {
         trees: Box<Trees>,
     },
+    /// All of it at once.
+    SetRepos {
+        repos: Box<Repos>,
+    },
     CreateThread {
         id: ThreadId,
         #[serde(default)]
@@ -1713,6 +1718,7 @@ pub enum Event {
     Terms(Terms),
     Defaults(Box<Defaults>),
     Trees(Box<Trees>),
+    Repos(Box<Repos>),
     Thread(Thread),
     ThreadRemoved(ThreadId),
     Turn(Turn),
@@ -1749,6 +1755,8 @@ pub struct Overview {
     pub defaults: Box<Defaults>,
     #[serde(default)]
     pub trees: Box<Trees>,
+    #[serde(default)]
+    pub repos: Box<Repos>,
 }
 
 /// One conversation as of event `seq`.

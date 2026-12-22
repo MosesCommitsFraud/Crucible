@@ -114,6 +114,42 @@ pub async fn bring(folder: &Path, commit: &str, names: &[&str]) -> Result<()> {
     bail!("the server does not have {commit}")
 }
 
+/// Takes what the server is known to have, if the server's usual branch is checked out and nothing was changed or
+/// committed here. Says whether something was taken.
+pub async fn forward(folder: &Path) -> Result<bool> {
+    let Some(now) = tracking(folder).await? else { return Ok(false) };
+    if now.upstream.is_none() || now.behind == 0 || now.ahead > 0 {
+        return Ok(false);
+    }
+    let Some(remote) = remote(folder, &now.branch).await? else { return Ok(false) };
+    if usual(folder, &remote).await?.as_deref() != Some(&now.branch) {
+        return Ok(false);
+    }
+    let status = run(folder, ["status", "--porcelain=v1", "--untracked-files=normal"]).await?;
+    let clean = text(&status.stdout).is_empty();
+    done(status)?;
+    if clean {
+        done(run(folder, ["merge", "--ff-only", "--quiet", "@{upstream}"]).await?)?;
+    }
+    Ok(clean)
+}
+
+/// The branch the server calls its usual one, as far as it is known here, or else the one that is most often.
+async fn usual(folder: &Path, remote: &str) -> Result<Option<String>> {
+    let there = format!("refs/remotes/{remote}/");
+    let head = run(folder, ["symbolic-ref", "--quiet", &format!("{there}HEAD")]).await?;
+    if head.status.success() {
+        return Ok(text(&head.stdout).strip_prefix(&there).map(str::to_owned));
+    }
+    for name in ["main", "master"] {
+        if run(folder, ["show-ref", "--verify", "--quiet", &format!("{there}{name}")]).await?.status.success()
+        {
+            return Ok(Some(name.to_owned()));
+        }
+    }
+    Ok(None)
+}
+
 /// Fetches, takes what the server has if nothing here is in its way, and pushes what it does not have. A branch
 /// that is not on a server yet is put there. Branches that went apart stay as they are, since only a merge or a
 /// rebase brings them together, and that is the user's choice.

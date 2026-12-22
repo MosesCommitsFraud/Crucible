@@ -440,6 +440,7 @@ impl State {
                 }
                 Ok(Decision::event(Event::Trees(Box::new(self.trees.followed_by(*trees)))))
             }
+            Command::SetRepos { repos } => Ok(Decision::event(Event::Repos(Box::new(repos.sound())))),
             Command::CreateThread {
                 id,
                 project,

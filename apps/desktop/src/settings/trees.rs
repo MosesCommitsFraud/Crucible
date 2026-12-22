@@ -9,7 +9,7 @@ use rune_kit::{NumberField, NumberFieldState, TextInput};
 
 use super::lines::{Pick, held, line_with, put_back, switch};
 use super::looks::fold::{fold, folded, section};
-use super::scope::{self, Origin};
+use super::scope::{self, Origin, signs};
 use super::{branches, group, setting};
 use crate::app::App;
 use crate::overview;
@@ -39,18 +39,6 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
         page.push(section(app, look, title, || storage::page(app, look, room, layer), |it| &mut it.space));
     }
     page
-}
-
-/// Where a value comes from, and the way back to the one that would be there without it.
-fn signs(
-    app: &App,
-    look: &Look,
-    layer: &mut Vec<El>,
-    origin: Origin,
-    back: Option<fn(&mut App, &mut Tx)>,
-) -> El {
-    let reset = back.map(|it| put_back(look, it));
-    row().key("signs").gap(6.0).center_y().child(origin.sign(app, look, layer)).children(reset)
 }
 
 fn creation(app: &App, look: &Look, layer: &mut Vec<El>) -> El {

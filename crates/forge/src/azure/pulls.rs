@@ -297,7 +297,7 @@ impl Azure {
         self.send("PATCH", &self.one(number, ""), &json!({ "isDraft": false })).await.map(drop)
     }
 
-    pub async fn merge(&self, number: u64, head: &str, act: MergeAct) -> Result<(), Failure> {
+    pub async fn merge(&self, number: u64, head: &str, act: MergeAct, strip: bool) -> Result<(), Failure> {
         let (how, delete, later) = match act {
             MergeAct::StopAuto => {
                 let asked = json!({ "autoCompleteSetBy": { "id": NOBODY } });
@@ -318,7 +318,7 @@ impl Azure {
             Merging::Rebase => "rebase",
         };
         let mut options = json!({ "mergeStrategy": way, "deleteSourceBranch": delete });
-        if how == Merging::Squash {
+        if strip && how == Merging::Squash {
             // Otherwise it has the whole description too.
             options["mergeCommitMessage"] = format!("{} (#{number})", text(&said["title"])).into();
         }

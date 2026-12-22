@@ -162,9 +162,15 @@ fn merge_box(said: &Value) -> Option<MergeBox> {
 /// Merges a pull request of the repository, only while `head` is its last commit, or lets it be merged by itself,
 /// or brings its branch up to date. A branch that other pull requests go into is not deleted, since they would be
 /// closed with it.
-pub async fn merge_on_page(folder: &Path, number: u64, head: &str, what: MergeAct) -> Result<(), Failure> {
+pub async fn merge_on_page(
+    folder: &Path,
+    number: u64,
+    head: &str,
+    what: MergeAct,
+    strip: bool,
+) -> Result<(), Failure> {
     if let Some(it) = Forge::of(folder).await {
-        return it.merge(number, head, what).await;
+        return it.merge(number, head, what, strip).await;
     }
     let failed = |error: anyhow::Error| Failure::new(FailureKind::Internal, format!("{error:#}"));
     let name = number.to_string();
@@ -178,7 +184,8 @@ pub async fn merge_on_page(folder: &Path, number: u64, head: &str, what: MergeAc
     }
     let said = ask(folder, &["pr", "view", &name, "--json", FIELDS]).await?;
     let pull = read(&said).ok_or_else(|| Failure::from(Reason::Unknown))?;
-    let mut arguments = merging(&pull, head, way);
+    let body = if strip { stripped(folder, number, way).await? } else { None };
+    let mut arguments = merging(&pull, head, way, body);
     if matches!(what, MergeAct::Auto(_)) {
         arguments.push("--auto".into());
     }
@@ -640,23 +647,58 @@ pub async fn ready(folder: &Path, number: u64) -> Result<(), Failure> {
 }
 
 /// Merges it only if `head` is still its last commit. The forge keeps that rule, so nothing comes in between.
-pub async fn merge(folder: &Path, number: u64, head: &str, how: Merging) -> Result<(), Failure> {
+pub async fn merge(folder: &Path, number: u64, head: &str, how: Merging, strip: bool) -> Result<(), Failure> {
     if let Some(it) = Forge::of(folder).await {
-        return it.merge(number, head, MergeAct::Merge { how, delete: false }).await;
+        return it.merge(number, head, MergeAct::Merge { how, delete: false }, strip).await;
     }
-    merge_seen(folder, number, head, how).await.map_err(refused)
+    let body = if strip { stripped(folder, number, how).await? } else { None };
+    merge_seen(folder, number, head, how, body).await.map_err(refused)
 }
 
-async fn merge_seen(folder: &Path, number: u64, head: &str, how: Merging) -> Result<()> {
+async fn merge_seen(
+    folder: &Path,
+    number: u64,
+    head: &str,
+    how: Merging,
+    body: Option<String>,
+) -> Result<()> {
     ensure!(!head.is_empty(), "the last commit of the pull request is not known");
     let Seen::Pull(pull) = pull(folder).await else { bail!("the pull request was not found") };
     ensure!(pull.number == number, "the branch has another pull request now");
-    let arguments = merging(&pull, head, how);
+    let arguments = merging(&pull, head, how, body);
     act(folder, &arguments.iter().map(String::as_str).collect::<Vec<_>>(), "").await
 }
 
-/// A squashed commit only has the title. Otherwise GitHub lists everybody who wrote one of its commits, agents too.
-fn merging(pull: &Pull, head: &str, how: Merging) -> Vec<String> {
+/// What GitHub would write below the title of the merge.
+const WORDS: &str = "query=query($owner: String!, $name: String!, $number: Int!, $way: PullRequestMergeMethod!) { \
+    repository(owner: $owner, name: $name) { pullRequest(number: $number) { isMergeQueueEnabled \
+    viewerMergeBodyText(mergeType: $way) } } }";
+
+/// The same without the lines that name an agent as an author, if there are any. Nothing is merged if it cannot be
+/// asked, since they would be in there then.
+async fn stripped(folder: &Path, number: u64, how: Merging) -> Result<Option<String>, Failure> {
+    let way = match how {
+        Merging::Squash => "way=SQUASH",
+        Merging::Merge => "way=MERGE",
+        // The commits stay as they are.
+        Merging::Rebase => return Ok(None),
+    };
+    let number = format!("number={number}");
+    let asked = ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", &number, "-f", way];
+    let asked: Vec<_> = asked.into_iter().chain(["-f", WORDS]).collect();
+    Ok(left(&ask(folder, &asked).await?))
+}
+
+fn left(said: &Value) -> Option<String> {
+    let pull = &said["data"]["repository"]["pullRequest"];
+    let usual = pull["viewerMergeBodyText"].as_str()?;
+    // A queue writes its own words, whatever one says.
+    let left = crucible_git::without_credits(usual);
+    (pull["isMergeQueueEnabled"] != true && left != usual).then_some(left)
+}
+
+/// Without a `body` GitHub writes what the repository wants there.
+fn merging(pull: &Pull, head: &str, how: Merging, body: Option<String>) -> Vec<String> {
     let way = match how {
         Merging::Squash => "--squash",
         Merging::Merge => "--merge",
@@ -665,10 +707,7 @@ fn merging(pull: &Pull, head: &str, how: Merging) -> Vec<String> {
     let number = pull.number.to_string();
     let mut arguments: Vec<String> =
         ["pr", "merge", &number, way, "--match-head-commit", head].map(str::to_owned).into();
-    if how == Merging::Squash {
-        arguments.extend(["--subject".into(), format!("{} (#{number})", pull.title)]);
-        arguments.extend(["--body".into(), String::new()]);
-    }
+    arguments.extend(body.into_iter().flat_map(|it| ["--body".into(), it]));
     arguments
 }
 
@@ -878,13 +917,21 @@ mod tests {
         assert_eq!(pull.checks, Checks { passed: 3, failed: 3, pending: 3 });
         assert_eq!((pull.base.as_str(), pull.head.as_str(), pull.conflicts), ("main", "c0ffee", true));
 
-        let squash = merging(&pull, "c0ffee", Merging::Squash).join("|");
-        assert_eq!(
-            squash,
-            "pr|merge|372|--squash|--match-head-commit|c0ffee|--subject|Lay out (#372)|--body|"
-        );
-        let rebase = merging(&pull, "c0ffee", Merging::Rebase).join("|");
+        let squash = merging(&pull, "c0ffee", Merging::Squash, Some("* One".into())).join("|");
+        assert_eq!(squash, "pr|merge|372|--squash|--match-head-commit|c0ffee|--body|* One");
+        let rebase = merging(&pull, "c0ffee", Merging::Rebase, None).join("|");
         assert_eq!(rebase, "pr|merge|372|--rebase|--match-head-commit|c0ffee");
+    }
+
+    #[test]
+    fn only_a_merge_that_would_name_an_agent_gets_other_words() {
+        let said = |body: &str, queue: bool| {
+            let pull = json!({ "isMergeQueueEnabled": queue, "viewerMergeBodyText": body });
+            json!({ "data": { "repository": { "pullRequest": pull } } })
+        };
+        let credited = "* One\n\nCo-authored-by: Claude <noreply@anthropic.com>";
+        assert_eq!(left(&said(credited, false)).as_deref(), Some("* One"));
+        assert_eq!((left(&said(credited, true)), left(&said("* One", false))), (None, None));
     }
 
     #[test]

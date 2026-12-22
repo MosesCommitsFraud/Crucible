@@ -665,7 +665,8 @@ fn merge_box(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
     let (pull, (_, number)) = (app.viewed_pull()?, app.pulls.viewing?);
     let merge = detail.merge.as_ref().filter(|_| matches!(pull.state, PullState::Open | PullState::Draft))?;
     let busy = app.pulls.merging.is_some();
-    let way = app.pulls.way.filter(|it| merge.ways.contains(it)).or(merge.ways.first().copied())?;
+    let way = app.pulls.way.or_else(|| app.usual_merge(app.pulls.viewing.map(|it| it.0)));
+    let way = way.filter(|it| merge.ways.contains(it)).or(merge.ways.first().copied())?;
     let (said, color) = match merge.state {
         MergeState::Clean => (texts.merge_clean.to_owned(), theme.added),
         MergeState::Unstable => (texts.merge_unstable.to_owned(), theme.attention),
@@ -729,7 +730,10 @@ fn merge_box(app: &App, detail: &PullDetail, look: &Look) -> Option<El> {
                 .label(texts.merge)
                 .fit()
                 .look(theme.segmented())
-                .on_pick(move |app: &mut App, at, _| app.pulls.way = ways.get(at).copied())
+                .on_pick(move |app: &mut App, at, _| {
+                    app.pulls.way = ways.get(at).copied();
+                    app.last_merge = app.pulls.way;
+                })
                 .build(&theme.kit);
             parts.push(row().key("ways").child(how));
         }

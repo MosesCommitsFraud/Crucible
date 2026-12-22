@@ -12,6 +12,7 @@ mod frame;
 mod notices;
 mod projects;
 mod pulls;
+mod repos;
 mod rows;
 mod speed;
 mod stash;
@@ -6216,6 +6217,9 @@ fn everything_to_press_is_big_enough_to_hit() {
         "origin-remote",
         "origin-submodules",
         "origin-browser",
+        "origin-pull",
+        "origin-strip",
+        "origin-way",
     ];
     let spared = [&["comment", "way-0", "way-1", "hue", "reset", "turns"][..], &signs, &time].concat();
     let mut found = Vec::new();

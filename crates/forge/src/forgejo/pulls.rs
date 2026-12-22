@@ -316,7 +316,7 @@ impl Forgejo {
         self.send("PATCH", &self.one(number, ""), &title).await.map(drop)
     }
 
-    pub async fn merge(&self, number: u64, head: &str, act: MergeAct) -> Result<(), Failure> {
+    pub async fn merge(&self, number: u64, head: &str, act: MergeAct, strip: bool) -> Result<(), Failure> {
         let path = self.one(number, "/merge");
         let (how, delete, later) = match act {
             MergeAct::StopAuto => return self.say("DELETE", &path, None).await.map(drop),
@@ -335,7 +335,7 @@ impl Forgejo {
         if later {
             asked["merge_when_checks_succeed"] = true.into();
         }
-        if how == Merging::Squash {
+        if strip && how == Merging::Squash {
             // Otherwise it lists everybody who wrote one of its commits, agents too.
             let title = text(&self.ask(&self.one(number, "")).await?["title"]);
             asked["MergeTitleField"] = format!("{title} (#{number})").into();

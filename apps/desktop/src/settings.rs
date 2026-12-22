@@ -26,6 +26,7 @@ mod looks;
 mod pages;
 mod picture;
 mod projects;
+mod repos;
 mod scope;
 mod search;
 mod sidebar;

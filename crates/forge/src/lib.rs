@@ -141,11 +141,12 @@ impl Forge {
     }
 
     /// Only while `head` is its last commit, so that nothing is merged that nobody saw.
-    pub async fn merge(&self, number: u64, head: &str, act: MergeAct) -> Result<(), Failure> {
+    /// With `strip`, lines that name an agent as an author are left out of what the merge writes.
+    pub async fn merge(&self, number: u64, head: &str, act: MergeAct, strip: bool) -> Result<(), Failure> {
         if head.is_empty() && matches!(act, MergeAct::Merge { .. } | MergeAct::Auto(_)) {
             return Err(Reason::Unknown.into());
         }
-        pass!(self.merge(number, head, act))
+        pass!(self.merge(number, head, act, strip))
     }
 
     pub async fn options(&self) -> Result<PullOptions, Failure> {

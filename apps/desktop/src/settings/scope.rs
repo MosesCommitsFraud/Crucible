@@ -6,6 +6,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, FocusGroupAxis, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Placement, Popover, TextInput};
 
+use super::lines::put_back;
 use crate::app::App;
 use crate::emblem::emblem;
 
@@ -46,6 +47,18 @@ impl App {
             }
         });
     }
+}
+
+/// Where a value comes from, and the way back to the one that would be there without it.
+pub fn signs(
+    app: &App,
+    look: &Look,
+    layer: &mut Vec<El>,
+    origin: Origin,
+    back: Option<fn(&mut App, &mut Tx)>,
+) -> El {
+    let reset = back.map(|it| put_back(look, it));
+    row().key("signs").gap(6.0).center_y().child(origin.sign(app, look, layer)).children(reset)
 }
 
 /// The sentence above a page whose settings can differ from project to project.

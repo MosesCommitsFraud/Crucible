@@ -253,13 +253,13 @@ async fn it_merges_only_what_was_seen() {
     ])
     .await;
     let merge = MergeAct::Merge { how: Merging::Squash, delete: true };
-    let failure = server.azure.merge(7, "old", merge).await.unwrap_err();
+    let failure = server.azure.merge(7, "old", merge, true).await.unwrap_err();
     assert_eq!(failure.reason, Some(Reason::PullMoved));
-    server.azure.merge(7, "abc", merge).await.unwrap();
-    server.azure.merge(7, "abc", MergeAct::Auto(Merging::Merge)).await.unwrap();
-    server.azure.merge(7, "abc", MergeAct::StopAuto).await.unwrap();
+    server.azure.merge(7, "abc", merge, true).await.unwrap();
+    server.azure.merge(7, "abc", MergeAct::Auto(Merging::Merge), true).await.unwrap();
+    server.azure.merge(7, "abc", MergeAct::StopAuto, true).await.unwrap();
     assert_eq!(
-        server.azure.merge(7, "abc", MergeAct::Update).await.unwrap_err().reason,
+        server.azure.merge(7, "abc", MergeAct::Update, true).await.unwrap_err().reason,
         Some(Reason::NotOffered)
     );
     let to = |body: Value| ("PATCH {R}/pullrequests/7".to_owned(), body);

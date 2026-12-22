@@ -343,6 +343,8 @@ pub struct App {
     pub hidden: BTreeSet<(String, String)>,
     /// Models the user marked with a star, by their account.
     pub starred: BTreeSet<(String, String)>,
+    /// How a pull request was merged here the last time.
+    pub last_merge: Option<crucible_proto::Merging>,
     /// See [`memory::Kept::usual`].
     pub usual: BTreeMap<ProjectId, (String, String)>,
     /// When the limits were asked about last.
@@ -589,6 +591,7 @@ impl App {
             usual: BTreeMap::new(),
             limits_asked: None,
             starred: BTreeSet::new(),
+            last_merge: None,
             modes: None,
             all_waiting: false,
             listed: None,
@@ -736,6 +739,7 @@ impl App {
         self.shell = kept.shell;
         self.hidden = kept.hidden;
         self.starred = kept.starred;
+        self.last_merge = kept.merging;
         self.usual = kept.usual;
         self.themes = Themes::read(kept.themes);
         self.comments.extend(kept.comments);
@@ -748,7 +752,7 @@ impl App {
         Ok(())
     }
 
-    fn kept(&self) -> memory::Kept {
+    pub fn kept(&self) -> memory::Kept {
         let attached = self.attached.iter().filter(|it| !it.1.files.is_empty());
         memory::Kept {
             draft: self.draft_of(None).unwrap_or_default(),
@@ -782,6 +786,7 @@ impl App {
             environments: self.environments.kept.clone(),
             hidden: self.hidden.clone(),
             starred: self.starred.clone(),
+            merging: self.last_merge,
             usual: self.usual.clone(),
             themes: self.themes.kept(),
             viewed: {

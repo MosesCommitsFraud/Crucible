@@ -71,6 +71,7 @@ mod quitting;
 mod reason;
 mod recall;
 mod releases;
+mod repos;
 mod restore;
 mod rewind;
 mod runs;

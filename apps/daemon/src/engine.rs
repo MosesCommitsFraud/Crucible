@@ -17,9 +17,9 @@ use crucible_proto::{
     Account, AccountSetup, Attachment, Blob, COMPACT, Changes, Cleared, Command, CommandId, Commit, Content,
     Discussing, Event, Failure, FailureKind, Files, HandoverId, IssueAct, ItemId, Keep, Kept, LargeFile,
     LineRemark, Listening, Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction,
-    ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply, Repository, Section, Server, Skill, Span,
-    Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Trees, Turn, TurnId, TurnState, Upkeep,
-    Verdict, WorktreeSetup,
+    ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos, Repository, Section, Server, Skill,
+    Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, Trees, Turn, TurnId, TurnState,
+    Upkeep, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -58,6 +58,8 @@ const ROUND: Duration = Duration::from_secs(60);
 /// How often old checkpoints are looked for.
 const TIDY: Duration = Duration::from_secs(24 * 60 * 60);
 /// How often the forge is asked about the pull request of one resting thread. Each time asks a server.
+/// How often a project that keeps up with its server asks it.
+const NEWS: Duration = Duration::from_secs(5 * 60);
 const PULLS: Duration = Duration::from_secs(30 * 60);
 /// How often the forge is asked about a watched pull request. Each time asks a server.
 const WATCHED: Duration = Duration::from_secs(3 * 60);
@@ -224,10 +226,18 @@ enum Message {
         thread: ThreadId,
         reply: oneshot::Sender<Result<ProjectId, Failure>>,
     },
-    /// The folders of all projects.
     Trees {
         reply: oneshot::Sender<Result<Box<Trees>, Failure>>,
     },
+    Repos {
+        reply: oneshot::Sender<Result<Box<Repos>, Failure>>,
+    },
+    /// A project's own folder, and whether something may be changed in there.
+    Checkout {
+        project: ProjectId,
+        reply: oneshot::Sender<Result<Checkout, Failure>>,
+    },
+    /// The folders of all projects.
     Roots {
         reply: oneshot::Sender<Result<Vec<(ProjectId, PathBuf)>, Failure>>,
     },
@@ -798,9 +808,27 @@ impl Engine {
         // Asked by itself now and then, so a server that cannot be reached is no failure: what is known stays.
         if fetch && let Err(error) = crucible_git::fetch(&root).await {
             log::info!("fetching failed: {error:#}");
+        } else if fetch && self.ask(|reply| Message::Repos { reply }).await?.of(Some(project)).0 {
+            self.take_news(project).await;
         }
         let found = crucible_git::tracking(&root).await.map_err(refused)?;
         Ok(Reply::Tracking { tracking: found.map(tracked) })
+    }
+
+    /// Brings the project's folder to what is known of the server, if nothing is in the way there.
+    async fn take_news(&self, project: ProjectId) {
+        let Ok(place) = self.ask(|reply| Message::Checkout { project, reply }).await else { return };
+        let mut held = Vec::new();
+        for it in &place.keeping {
+            held.push(it.clone().lock_owned().await);
+        }
+        // A turn may have started while this waited.
+        let now = self.ask(|reply| Message::Checkout { project, reply }).await;
+        if now.is_ok_and(|it| !it.busy)
+            && let Err(error) = crucible_git::forward(&place.root).await
+        {
+            log::warn!("a project could not take what is new: {error:#}");
+        }
     }
 
     pub async fn sync(&self, project: ProjectId) -> Answered {
@@ -1081,7 +1109,8 @@ impl Engine {
         act: crucible_proto::MergeAct,
     ) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        crate::forge::merge_on_page(&root, number, &head, act).await?;
+        let strip = self.ask(|reply| Message::Repos { reply }).await?.of(Some(project)).1;
+        crate::forge::merge_on_page(&root, number, &head, act, strip).await?;
         Ok(Reply::Done)
     }
 
@@ -1139,7 +1168,10 @@ impl Engine {
     pub async fn merge_pull(&self, thread: ThreadId, number: u64, head: &str, how: Merging) -> Answered {
         let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
         place.allowed()?;
-        crate::forge::merge(&place.folder, number, head, how).await?;
+        // A thread may have none.
+        let project = self.ask(|reply| Message::ProjectOf { thread, reply }).await.ok();
+        let strip = self.ask(|reply| Message::Repos { reply }).await?.of(project).1;
+        crate::forge::merge(&place.folder, number, head, how, strip).await?;
         Ok(seen(&place).await)
     }
 
@@ -2002,6 +2034,8 @@ struct Worker {
     open_pulls: HashMap<ThreadId, bool>,
     /// When the forge was last asked about a watched pull request.
     watched: HashMap<ThreadId, Instant>,
+    /// When the server of a project that keeps up with it was last asked.
+    news: HashMap<ProjectId, Instant>,
     /// What the build folders took last.
     measured: Measured,
     /// A turn ended after that was measured.
@@ -2111,6 +2145,7 @@ pub fn start(
         pulls: HashMap::new(),
         open_pulls: HashMap::new(),
         watched: HashMap::new(),
+        news: HashMap::new(),
         measured: Measured::default(),
         worked: false,
         carry: Carry::open(profile),
@@ -2292,6 +2327,22 @@ impl Worker {
             }
             Message::Trees { reply } => {
                 let _ = reply.send(Ok(self.state.trees.clone()));
+            }
+            Message::Repos { reply } => {
+                let _ = reply.send(Ok(self.state.repos.clone()));
+            }
+            Message::Checkout { project, reply } => {
+                let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));
+                let found = found.map(|root| {
+                    // One may work further inside.
+                    let there = |it: &&crucible_proto::Thread| Path::new(&it.workdir).starts_with(&root);
+                    let users: Vec<_> = self.state.threads.values().filter(there).map(|it| it.id).collect();
+                    let busy = users.iter().any(|it| self.state.active_turn(*it).is_some());
+                    let keeping =
+                        users.into_iter().map(|it| self.keeping.entry(it).or_default().clone()).collect();
+                    Checkout { root, busy, keeping }
+                });
+                let _ = reply.send(found.ok_or_else(|| Reason::NoProject.into()));
             }
             Message::Roots { reply } => {
                 let all = self.state.projects.values().map(|it| (it.id, PathBuf::from(&it.root)));
@@ -2601,6 +2652,7 @@ impl Worker {
                 self.settle();
                 self.watch_pulls();
                 self.look_at_watched();
+                self.keep_up();
                 self.tidy();
                 self.measure();
             }
@@ -3541,6 +3593,24 @@ impl Worker {
         self.awake.want(self.state.terms.awake && self.state.turns.values().any(works));
     }
 
+    /// Asks the servers of projects that want to keep up with them, now and then, and takes what is new.
+    fn keep_up(&mut self) {
+        let due = |seen: Option<&Instant>| seen.is_none_or(|it| it.elapsed() >= NEWS);
+        let wants = self.state.projects.keys().filter(|it| self.state.repos.of(Some(**it)).0);
+        let asked: Vec<_> = wants.copied().filter(|it| due(self.news.get(it))).collect();
+        self.news.retain(|it, _| self.state.projects.contains_key(it));
+        if asked.is_empty() {
+            return;
+        }
+        self.news.extend(asked.iter().map(|it| (*it, Instant::now())));
+        let engine = self.engine();
+        tokio::spawn(async move {
+            for project in asked {
+                let _ = engine.tracking(project, true).await;
+            }
+        });
+    }
+
     /// Asks the forge, now and then, whether the pull request of a resting thread's own branch is merged or closed.
     fn watch_pulls(&mut self) {
         let due = |seen: Option<&Instant>| seen.is_none_or(|it| it.elapsed() >= PULLS);
@@ -3800,6 +3870,13 @@ struct Place {
     busy: bool,
     trusted: bool,
     /// Held while something in the folder changes or is kept, so that the next turn in there waits for it.
+    keeping: Vec<Arc<Mutex<()>>>,
+}
+
+struct Checkout {
+    root: PathBuf,
+    /// A thread works in there right now.
+    busy: bool,
     keeping: Vec<Arc<Mutex<()>>>,
 }
 

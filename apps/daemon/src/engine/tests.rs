@@ -395,6 +395,42 @@ async fn a_worktree_that_nobody_needs_goes_only_if_nothing_in_it_is_lost() {
 }
 
 #[tokio::test]
+async fn a_project_takes_what_is_new_on_its_server_only_if_the_user_wants_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let [root, server, other] = ["project", "server", "other"].map(|it| dir.path().join(it));
+    repository(&root);
+    let at = |it: &Path| it.to_string_lossy().into_owned();
+    git(dir.path(), &["clone", "--quiet", "--bare", &at(&root), &at(&server)]);
+    git(dir.path(), &["clone", "--quiet", &at(&server), &at(&other)]);
+    git(&root, &["remote", "add", "origin", &at(&server)]);
+    git(&root, &["fetch", "--quiet"]);
+    git(&root, &["branch", "--quiet", "--set-upstream-to", "origin/main"]);
+    std::fs::write(other.join("new.txt"), "new").unwrap();
+    git(&other, &["add", "."]);
+    git(&other, &["commit", "--quiet", "--message", "second"]);
+    git(&other, &["push", "--quiet"]);
+
+    let project = project(&root);
+    let mut store = Store::in_memory().unwrap();
+    let events = vec![Event::Project(project.clone())];
+    store.commit(1, None, &Decision { events, ..Decision::default() }).unwrap();
+    let profile = Profile::new(dir.path().join("data"));
+    let attachments = Attachments::new(profile.attachments());
+    let (engine, stopped) =
+        start(opened(store), Providers::new(), &profile, attachments, Terminals::new(), None).unwrap();
+    let behind = async || {
+        let Reply::Tracking { tracking } = engine.tracking(project.id, true).await.unwrap() else { panic!() };
+        tracking.unwrap().behind
+    };
+    assert_eq!((behind().await, root.join("new.txt").exists()), (1, false));
+    let repos = Repos { pull: true, ..Repos::default() };
+    engine.run(CommandId::new(), Command::SetRepos { repos: Box::new(repos) }).await.unwrap();
+    assert_eq!((behind().await, root.join("new.txt").exists()), (0, true));
+    engine.shut_down().await;
+    let _ = stopped.await;
+}
+
+#[tokio::test]
 async fn a_worktree_is_made_where_the_user_wants_it_and_goes_with_its_thread() {
     let dir = tempfile::tempdir().unwrap();
     let [root, server, other, place] = ["project", "server", "other", "trees"].map(|it| dir.path().join(it));

@@ -487,7 +487,7 @@ fn about(command: &Command) -> Option<Thing> {
         | C::SetActions { project, .. }
         | C::AgreeToSetup { project, .. } => Thing::Project(*project),
         C::CreateThread { project, .. } => Thing::Project((*project)?),
-        C::SetTerms { .. } | C::SetDefaults { .. } | C::SetTrees { .. } => return None,
+        C::SetTerms { .. } | C::SetDefaults { .. } | C::SetTrees { .. } | C::SetRepos { .. } => return None,
         C::Send { thread, .. }
         | C::GoBack { thread, .. }
         | C::Fork { thread, .. }

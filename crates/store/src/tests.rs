@@ -68,6 +68,9 @@ fn a_reopened_database_holds_the_same_state() {
     world.step(Input::Command(Command::SetTrees {
         trees: Box::new(Trees { remote: false, ..Trees::default() }),
     }));
+    world.step(Input::Command(Command::SetRepos {
+        repos: Box::new(Repos { pull: true, ..Repos::default() }),
+    }));
     world.send("hello");
     let thought = ItemId::new();
     world.report(ProviderEvent::Item {

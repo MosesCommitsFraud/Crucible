@@ -5,7 +5,7 @@ use crucible_theme::{font, icons};
 use rune::{El, TextEdit, row, spacer, text};
 use rune_kit::TextInput;
 
-use super::{NAME, join, map, row as line};
+use super::{NAME, join, map, row as line, shares};
 use crate::app::App;
 use crate::confirm::Confirm;
 use crate::others;
@@ -47,6 +47,7 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
         map::card(app, look, room, layer)
     };
     let mut all = vec![headed("environments", head, body)];
+    all.extend(shares::group(app, look, layer));
     all.extend(crate::vms::groups(app, look, layer));
     all
 }

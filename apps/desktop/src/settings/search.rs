@@ -121,6 +121,7 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::General, "terminal/rows/shell", texts.shell),
         (Page::Mcp, "own-tools", texts.own_tools),
         (Page::Environments, "environments/head/add", texts.add_environment),
+        (Page::Environments, "balance/rows/head", texts.balance),
         (Page::Access, "access/rows/version", texts.daemon),
         (Page::Access, "access/rows/network", texts.network_access),
         (Page::Access, "access/rows/address", texts.ssh_address),

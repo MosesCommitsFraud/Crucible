@@ -2066,6 +2066,18 @@ texts! {
     no_settings: "Keine Einstellungen gefunden", "No settings found";
     code: "Code", "Code";
     connections: "Verbindungen", "Connections";
+    balance: "Lastverteilung", "Load balancing";
+    balance_switch: "Last automatisch verteilen", "Automatically balance load";
+    balance_detail: "Neue Threads in gemeinsamen Projekten starten auf dem Rechner mit der meisten freien CPU und dem meisten freien Speicher, gewichtet nach der Präferenz jedes Rechners.", "New threads in shared projects start on the machine with the most free CPU and memory, weighted by each machine's preference.";
+    balance_off: "Aus", "Off";
+    balance_preference: "Lastpräferenz für {}", "{} load preference";
+    share_prefer: "Bevorzugen", "Prefer";
+    share_normal: "Normal", "Normal";
+    share_less: "Seltener", "Less often";
+    share_never: "Nur manuell", "Manual only";
+    prefers: "{} bevorzugen", "{} prefer";
+    takes_less: "{} seltener", "{} less often";
+    takes_never: "{} nur manuell", "{} manual only";
     remote_access: "Fernzugriff", "Remote access";
     add_environment: "Umgebung hinzufügen", "Add environment";
     remove_environment: "Von diesem Gerät entfernen…", "Remove from this device…";

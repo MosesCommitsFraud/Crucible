@@ -4,12 +4,13 @@ use std::sync::Arc;
 
 use crucible_client::Update;
 use crucible_client::ssh::{Found, Host, Keys, Trouble};
-use crucible_proto::{Event, Reason, Shape, Turn, TurnId, TurnState};
+use crucible_proto::{Event, Load, ProjectId, Reason, Repository, Shape, Turn, TurnId, TurnState};
 use rune::{Key, TextEdit};
 
 use super::{Window, scene, texts};
 use crate::app::App;
 use crate::environments::Node;
+use crate::environments::balance::Liking;
 use crate::link::News;
 use crate::others::{Reach, Thing};
 
@@ -227,4 +228,65 @@ fn what_is_switched_off_leaves_the_window_and_is_not_woken_by_late_words() {
     window.click("/details/body/environment-anna@server/ends/switch");
     assert_eq!(reach(&window, "anna@server"), Reach::Connecting);
     assert!(!window.rt.state.is_off("anna@server"));
+}
+
+/// A project here, and the same one on the other computer that answers.
+fn shared() -> (App, ProjectId, ProjectId) {
+    let mut app = scene("environments");
+    app.environments.kept.balanced = true;
+    let there = app.state.projects.values().find(|it| it.root == "/srv/code/api").unwrap().id;
+    let all: Vec<_> = app.state.projects.keys().copied().collect();
+    let here = *all.iter().find(|it| app.home_of(Thing::Project(**it)).is_none()).unwrap();
+    for id in all {
+        app.repositories.insert(id, None);
+    }
+    for (id, home) in [(here, "github.com/anna/api"), (there, "GitHub.com/Anna/api")] {
+        let repository = Repository {
+            branch: Some("main".into()),
+            branches: vec!["main".into()],
+            servers: Vec::new(),
+            home: Some(home.into()),
+        };
+        app.repositories.insert(id, Some(repository));
+    }
+    (app, here, there)
+}
+
+#[test]
+fn a_new_thread_starts_where_there_is_the_most_room_unless_the_user_decided() {
+    let load = |cpu| Load { cpus: 8, cpu, memory_used: 20, memory_total: 100, ..Load::default() };
+    // Where a new thread in the project here ends up, after both computers said how busy they are.
+    let started = |prepare: fn(&mut App), meanwhile: fn(&mut App)| {
+        let (mut app, here, there) = shared();
+        prepare(&mut app);
+        app.new_thread(Some(here));
+        app.hear(News::OtherLoad("anna@server".into(), Ok(load(10))));
+        assert_eq!(app.project(), Some(here), "not before all have answered");
+        meanwhile(&mut app);
+        app.hear(News::Load(Ok(load(80))));
+        assert!(app.project() == Some(here) || app.project() == Some(there));
+        app.project() == Some(there)
+    };
+    assert!(started(|_| (), |_| ()));
+    assert!(!started(|app| app.environments.kept.balanced = false, |_| ()));
+    assert!(!started(|app| app.choose_share(&Some("anna@server".into()), Liking::Never), |_| ()));
+    assert!(!started(|app| app.others.all[0].accounts.clear(), |_| ()));
+    // What was chosen meanwhile belongs to the project it was chosen in.
+    assert!(!started(|_| (), |app| app.wished = true));
+}
+
+#[test]
+fn how_gladly_a_computer_is_taken_is_said_beside_the_folded_settings() {
+    let texts = texts();
+    let mut window = Window::sized((1000.0, 1200.0), |app| *app = scene("environments-balance"));
+    window.settle();
+    let said = [(texts.prefers, "server"), (texts.takes_never, "laptop")];
+    let said = said.map(|(words, name)| words.replacen("{}", name, 1)).join(" · ");
+    assert!(window.shows(&said) && window.shows(texts.balance_detail));
+    window.click("/balance/rows/head/open");
+    window.settle();
+    assert!(!window.shows(texts.balance_detail));
+    window.click("/balance/rows/head/switch");
+    window.settle();
+    assert!(window.shows(texts.balance_off) && !window.rt.state.environments.kept.balanced);
 }

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::{Button, Kind, Look, Size, Texts};
 use crucible_theme::{font, icons, size};
 use rune::{El, Icon, col, icon, row, text};
 use rune_kit::{ControlSize, Menu, MenuEntry, MenuItem, Placement, Switch};
@@ -13,20 +13,24 @@ use crate::app::App;
 use crate::handing::Home;
 use crate::others::Reach;
 
+/// How the computer is reached.
+pub fn way(home: &Home, texts: &Texts) -> String {
+    match home {
+        None => texts.this_device.to_owned(),
+        Some(address) => format!("SSH {address}"),
+    }
+}
+
 /// How the computer is reached, whether it answers, and which version is there.
 pub fn about(app: &App, home: &Home, look: &Look) -> String {
     let texts = look.texts;
-    let way = match home {
-        None => texts.this_device.to_owned(),
-        Some(address) => format!("SSH {address}"),
-    };
     let version = match home {
         None => app.daemon.version.clone(),
         Some(address) => app.others.get(address).and_then(|it| it.version.clone()),
     };
     let reach = app.reach_of(home);
     let version = version.filter(|_| reach == Reach::Connected);
-    let parts = [Some(way), Some(reached(&reach, texts)), version];
+    let parts = [Some(way(home, texts)), Some(reached(&reach, texts)), version];
     parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 

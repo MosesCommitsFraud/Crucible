@@ -340,6 +340,7 @@ impl App {
     }
 
     pub fn load_known_of(&mut self, address: &str, load: Option<crucible_proto::Load>) {
+        self.weighed(&Some(address.into()), load.as_ref());
         if let Some(other) = self.others.get_mut(address)
             && load.is_some()
         {

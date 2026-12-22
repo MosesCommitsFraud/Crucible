@@ -293,13 +293,13 @@ fn unit(app: &App, chosen: &Custom, look: &Look, layer: &mut Vec<El>) -> El {
         .options(options.clone())
         .label(texts.unit)
         .current(Some(&current))
-        .open_state(&state, |app: &mut App| app.picks.entry(UNIT).or_default())
+        .open_state(&state, |app: &mut App| app.picks.entry(UNIT.into()).or_default())
         .trigger(field(look, names[chosen.unit], FIELD, state.is_open()).h(32.0))
         .build_trigger();
     Select::options(UNIT, options)
         .label(texts.unit)
         .current(Some(&current))
-        .open_state(&state, |app: &mut App| app.picks.entry(UNIT).or_default())
+        .open_state(&state, |app: &mut App| app.picks.entry(UNIT.into()).or_default())
         .on_choose(|app: &mut App, id, _| {
             if let Ok(at) = id.parse() {
                 app.change_snooze(|it| it.unit = at);

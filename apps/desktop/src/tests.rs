@@ -5188,6 +5188,30 @@ fn window_text_known(app: &App) -> bool {
 }
 
 #[test]
+fn the_settings_of_a_project_show_what_it_runs_for_worktrees() {
+    let texts = texts();
+    let mut window = Window::sized((1000.0, 2400.0), |app| *app = scene("settings-project-setup"));
+    window.settle();
+    assert!(window.shows(texts.setup_undecided) && window.shows(texts.setup_agree));
+    let app = &window.rt.state;
+    let mut project = app.state.projects[&app.scope().unwrap()].clone();
+    let wanted = app.setups[&project.id].setup.clone();
+    assert!(window.shows(&wanted.as_ref().unwrap().setup));
+    let hear = |window: &mut Window, project: &Project| {
+        let event = Event::Project(project.clone());
+        window.rt.update(|app, _| app.hear(Update::Event { seq: 90, event }.into()));
+        window.settle();
+    };
+    project.setup = wanted.clone();
+    hear(&mut window, &project);
+    assert!(window.shows(texts.setup_agreed) && window.shows(texts.setup_revoke));
+    // Something else than what is there now does not count.
+    project.setup = wanted.map(|it| WorktreeSetup { setup: "other".into(), ..it });
+    hear(&mut window, &project);
+    assert!(window.shows(texts.setup_undecided));
+}
+
+#[test]
 fn new_worktrees_are_set_up_only_as_agreed() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

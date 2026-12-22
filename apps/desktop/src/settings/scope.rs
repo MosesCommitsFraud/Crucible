@@ -28,6 +28,9 @@ impl App {
         self.picks.clear();
         self.project_name.focused = false;
         self.name_known();
+        if let (Some(project), Some(link)) = (self.scope(), &self.link) {
+            link.setup(project);
+        }
     }
 
     /// What the project shown says itself.

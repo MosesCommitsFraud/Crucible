@@ -18,6 +18,7 @@ use crate::themes::Choice;
 use crate::typefaces::{Slot, Typeface};
 
 mod across;
+mod agreed;
 mod archive;
 mod browser;
 mod chat;

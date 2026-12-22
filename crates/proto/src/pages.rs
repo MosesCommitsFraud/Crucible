@@ -102,3 +102,32 @@ pub enum FilePiece {
     End,
     Failed,
 }
+
+/// How an agent wants a tab to look. What is not said stays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BrowserWish {
+    /// Wide and high, in points of the page.
+    pub size: Option<(u32, u32)>,
+    /// As large as its place again.
+    pub fill: bool,
+    pub colors: Option<BrowserColors>,
+}
+
+impl BrowserWish {
+    /// What `later` says replaces what was wished before.
+    pub fn add(&mut self, later: Self) {
+        if later.size.is_some() || later.fill {
+            (self.size, self.fill) = (later.size, later.fill);
+        }
+        self.colors = later.colors.or(self.colors);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserColors {
+    Light,
+    Dark,
+    System,
+}

@@ -45,6 +45,8 @@ pub struct Details {
     /// The whole list of what is to do is shown, and the agents that are done.
     all_tasks: bool,
     previous: bool,
+    /// How high the card is.
+    high: Cell<f32>,
     /// There is no card while a new thread is written.
     pub away: bool,
     /// When a computer was asked last how busy it is.
@@ -81,6 +83,11 @@ pub fn lane(pane: f32, most: f32) -> f32 {
     2.0 * ((pane - lines) / 2.0).min(end - lines) + lines
 }
 
+/// How high the card beside the open thread was drawn.
+pub fn high(app: &App) -> f32 {
+    app.details.high.get()
+}
+
 /// The card above the right side of a chat this wide and high, as high as what is in it.
 pub fn column(app: &App, look: &Look, pane: f32, high: f32, layer: &mut Vec<El>) -> El {
     let t = &look.theme.t;
@@ -107,7 +114,11 @@ pub fn column(app: &App, look: &Look, pane: f32, high: f32, layer: &mut Vec<El>)
         .absolute(pane - size::INFO - size::INFO_GAP, size::INFO_GAP)
         .w(size::INFO)
         .h((high - 2.0 * size::INFO_GAP).max(0.0))
-        .child(items::chosen_on(card))
+        .child(items::chosen_on(card.on_layout_tx(|app: &mut App, [_, _, _, high], tx| {
+            if app.details.high.replace(high) == high {
+                tx.live_only();
+            }
+        })))
 }
 
 /// The same as a menu at `button`, where there is no room beside the chat.

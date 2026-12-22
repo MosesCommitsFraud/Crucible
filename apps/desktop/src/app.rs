@@ -503,6 +503,7 @@ pub struct App {
     pub sidebar: bool,
     pub settings: Settings,
     pub updates: crate::updates::Updates,
+    pub floating: crate::floating::Floating,
     pub shortcuts: Shortcuts,
     /// See [`Kept::shell`].
     pub shell: Option<String>,
@@ -731,6 +732,7 @@ impl App {
             sidebar: true,
             settings: Settings::default(),
             updates: Default::default(),
+            floating: Default::default(),
             shortcuts: Shortcuts::default(),
             shell: None,
             binding: Binding::default(),
@@ -1277,8 +1279,12 @@ impl App {
         if let Event::Item(Item { thread, kind: ItemKind::Tool(tool), .. }) = &event {
             self.list.steps.insert(*thread, tool.title.clone());
         }
+        if let Event::Item(item) = &event {
+            self.float_opened(item);
+        }
         if let Event::ThreadRemoved(thread) = &event {
             self.thread_is_gone(*thread);
+            self.forget_float(*thread);
         }
         self.state.apply(&event);
         match &event {

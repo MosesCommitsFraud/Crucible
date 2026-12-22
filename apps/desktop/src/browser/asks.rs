@@ -283,7 +283,7 @@ fn shown(
         .role("dialog")
         .label(name.to_owned())
         .absolute(INSET, INSET)
-        .w((browsing.room.0 - 2.0 * INSET).max(0.0))
+        .w((browsing.place_wide() - 2.0 * INSET).max(0.0))
         .padding(12.0)
         .gap(8.0)
         .radius(size::CONTROL_RADIUS)

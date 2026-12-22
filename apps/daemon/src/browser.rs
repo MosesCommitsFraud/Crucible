@@ -9,19 +9,23 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crucible_browser::{Browser, Event, fetch};
 use crucible_proto::{
-    BrowserAct, BrowserTab, Cookies, Failure, FailureKind, ProfileId, ProjectId, Reply, ThreadId,
+    BrowserAct, BrowserTab, BrowserWish, Cookies, Failure, FailureKind, ProfileId, ProjectId, Reply, ThreadId,
 };
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, broadcast, mpsc};
 
 use crate::connection::Out;
 
+mod acts;
 mod agents;
 mod asks;
 mod hands;
 mod page;
-pub use agents::{ALL as TOOLS, tools as agent_tools};
-use page::{Heard, Page, Pointed, Reach};
+mod stays;
+mod tools;
+use page::{Heard, Page, Reach, Told};
+use stays::Dialogs;
+pub use tools::{ALL as TOOLS, tools as agent_tools};
 
 /// Pictures are drawn at this many pixels a point and made smaller for a window that needs fewer. Chromium only
 /// draws sharp at the scale it was started with.
@@ -84,9 +88,18 @@ pub struct Browsers {
     /// When each browser was last used, and how many tabs of it a window watches now.
     used_at: UsedAt,
     installing: Arc<Mutex<()>>,
-    /// Where agents point, for whoever watches.
-    pointed: broadcast::Sender<Pointed>,
+    /// What agents do, for whoever watches.
+    told: broadcast::Sender<Told>,
+    /// The tabs agents used, which Crucible stays attached to.
+    stays: Arc<Mutex<HashMap<String, Reach>>>,
+    dialogs: Dialogs,
+    /// How agents want tabs to look that no window shows yet.
+    wishes: Arc<std::sync::Mutex<HashMap<String, BrowserWish>>>,
+    /// The tabs that windows show now, each as often as it is.
+    seen: Seen,
 }
+
+type Seen = Arc<std::sync::Mutex<Vec<String>>>;
 
 /// When each browser was last used, and how many of its tabs windows watch.
 type UsedAt = Arc<std::sync::Mutex<HashMap<Place, (Instant, usize)>>>;
@@ -95,6 +108,8 @@ type UsedAt = Arc<std::sync::Mutex<HashMap<Place, (Instant, usize)>>>;
 struct Watching {
     used_at: UsedAt,
     place: Place,
+    seen: Seen,
+    tab: String,
 }
 
 impl Drop for Watching {
@@ -102,6 +117,10 @@ impl Drop for Watching {
         let mut used = self.used_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let it = used.entry(self.place).or_insert((Instant::now(), 0));
         *it = (Instant::now(), it.1.saturating_sub(1));
+        let mut seen = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(at) = seen.iter().position(|it| *it == self.tab) {
+            seen.swap_remove(at);
+        }
     }
 }
 
@@ -152,12 +171,20 @@ impl Browsers {
             held: Arc::default(),
             used_at: Arc::default(),
             installing: Arc::default(),
-            pointed: broadcast::channel(16).0,
+            told: broadcast::channel(16).0,
+            stays: Arc::default(),
+            dialogs: Dialogs::default(),
+            wishes: Arc::default(),
+            seen: Arc::default(),
         }
     }
 
     fn used_at(&self) -> std::sync::MutexGuard<'_, HashMap<Place, (Instant, usize)>> {
         self.used_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn is_seen(&self, tab: &str) -> bool {
+        self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|it| it == tab)
     }
 
     /// Stops browsers nobody uses and deletes old pictures, from now on.
@@ -191,6 +218,7 @@ impl Browsers {
                 browser.close().await;
             }
         }
+        self.stays.lock().await.retain(|_, it| !it.browser.is_gone());
         for folder in [DOWNLOADS, GIVEN] {
             sweep(&self.folder.join(folder), today, DAY);
         }
@@ -334,15 +362,26 @@ impl Browsers {
         let heard = Heard {
             events: browser.listen(&session),
             all: browser.listen_to_all(),
-            pointed: self.pointed.subscribe(),
+            told: self.told.subscribe(),
             taken,
         };
         self.used_at().entry(place).or_insert((Instant::now(), 0)).1 += 1;
-        let watching = Watching { used_at: self.used_at.clone(), place };
+        let tab = watched.tab.clone();
+        // Only a window that knows wishes counts.
+        if watched.answers {
+            self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(tab.clone());
+        }
+        let watching = Watching { used_at: self.used_at.clone(), place, seen: self.seen.clone(), tab };
+        let wish = if watched.answers {
+            self.wishes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&watched.tab)
+        } else {
+            None
+        };
         let folders = (self.folder.join(DOWNLOADS), self.folder.join(GIVEN));
         let (page, hands) =
-            Page::new(Reach { browser, session }, watched, outgoing, folders, watching).await?;
-        tokio::spawn(page.show(hands, heard));
+            Page::new(Reach { browser, session }, watched, outgoing, folders, watching, self.dialogs.clone())
+                .await?;
+        tokio::spawn(page.show(hands, heard, wish));
         Ok(())
     }
 }
@@ -698,7 +737,12 @@ mod tests {
         assert_eq!(browsers.used_at().keys().copied().collect::<Vec<_>>(), vec![watched]);
         assert!(!shots.join("tab-1.png").exists());
         // Once the window lets go of it, it is idle from then on.
-        drop(Watching { used_at: browsers.used_at.clone(), place: watched });
+        drop(Watching {
+            used_at: browsers.used_at.clone(),
+            place: watched,
+            seen: browsers.seen.clone(),
+            tab: String::new(),
+        });
         assert_eq!(browsers.used_at()[&watched].1, 0);
     }
 

@@ -2760,6 +2760,13 @@ texts! {
     work_of_others_detail: "Hinweise zu Abhängigkeiten, Assets und optionalen Tools, die Crucible verwendet.", "Notices for dependencies, assets, and optional tools used by Crucible.";
     licenses_show: "Lizenzen anzeigen", "View licenses";
     licenses_hide: "Lizenzen ausblenden", "Hide licenses";
+    browser_float: "Vorschau über dem Chat schweben lassen", "Float preview over chat";
+    browser_floats: "Schwebende Vorschau automatisch anzeigen", "Auto-show floating preview";
+    browser_floats_detail: "Zeigt die schwebende Vorschau, wenn ein Agent einen Browser öffnet, sofern er nichts anderes sagt, und wenn du das rechte Panel schließt.", "Show the floating preview when an agent opens a browser unless the agent says otherwise, and when you close the right panel.";
+    floating: "Schwebende Browservorschau", "Floating browser preview";
+    floating_ways: "Schwebende Vorschau verschieben oder schließen", "Move or close floating preview";
+    floating_dock: "Im rechten Panel öffnen", "Open in right panel";
+    floating_close: "Schwebende Vorschau schließen", "Close floating preview";
     machine_connecting: "Wird verbunden", "Connecting";
     machine_lost: "Nicht erreichbar", "Not reachable";
     wake_machine: "Aufwecken", "Wake";

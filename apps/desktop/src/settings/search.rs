@@ -89,6 +89,7 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Browser, "access/rows/logins", texts.tools_browser_logins),
         (Page::Browser, "browsing/rows/profiles", texts.browser_profiles),
         (Page::Browser, "browsing/rows/open-links", texts.browser_links),
+        (Page::Browser, "browsing/rows/floats", texts.browser_floats),
         (Page::Browser, "browsing/rows/engine", texts.browser_engine),
         (Page::Browser, "browsing/rows/more/size", texts.browser_new_size),
         (Page::Browser, "browsing/rows/more/new-zoom", texts.browser_new_zoom),

@@ -208,6 +208,14 @@ fn chat(
     } else {
         body
     };
+    let around = crate::floating::view::Chat {
+        wide,
+        high: rest - look.bar,
+        above: look.bar,
+        lane: width,
+        infos: column,
+    };
+    let floating = crate::floating::view::view(app, look, &around, layer);
     let whole = col()
         .key("chat")
         .on_drop_files(|app: &mut App, files, _| app.attach_files(files))
@@ -219,7 +227,8 @@ fn chat(
         .child(head)
         .child(body)
         .children(slide.below("drawer-place", below, terminals::drawer(app, look, below)))
-        .children(crate::trouble::banner(app, look, width));
+        .children(crate::trouble::banner(app, look, width))
+        .children(floating);
     slide.beside_it(whole, wide)
 }
 

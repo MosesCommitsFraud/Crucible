@@ -20,6 +20,8 @@ pub struct Wishes {
     pub engine: Engine,
     #[serde(skip_serializing_if = "Search::is_empty")]
     pub search: Search,
+    /// A page an agent opens, or that the panel closes over, is shown above the chat.
+    pub floats: bool,
     /// What a new tab begins with.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<Size>,
@@ -32,6 +34,7 @@ impl Default for Wishes {
     fn default() -> Self {
         Self {
             links_inside: false,
+            floats: true,
             engine: Engine::default(),
             search: Search::default(),
             size: None,
@@ -224,6 +227,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<Wishes>("{}").unwrap(), Wishes::default());
         let wishes = Wishes {
             links_inside: true,
+            floats: false,
             engine: Engine::Own,
             search: Search("https://a.example/%s"),
             size: Size::of(3),

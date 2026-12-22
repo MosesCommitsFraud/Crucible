@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use crucible_client::{ScreenBytes, Screening};
 use crucible_proto::{
-    BrowserAct, BrowserAsk, BrowserChoices, BrowserDownload, BrowserInput, BrowserPage, BrowserSaid,
-    BrowserSeen, BrowserTab, Cookies, FilePiece, PointerButton,
+    BrowserAct, BrowserAsk, BrowserChoices, BrowserColors, BrowserDownload, BrowserInput, BrowserPage,
+    BrowserSaid, BrowserSeen, BrowserTab, BrowserWish, Cookies, FilePiece, PointerButton,
 };
 use rune::{ImageCache, Key, KeyEvent, Pixels, TextEdit, Tx, Waker};
 use rune_kit::MenuState;
@@ -32,7 +32,7 @@ pub mod visits;
 pub mod wishes;
 
 pub use devices::{DeviceMenu, device_name, side_field, turn_button};
-pub use pane::browser;
+pub use pane::{browser, floating};
 pub use pointer::Agent;
 use size::Size;
 
@@ -101,7 +101,12 @@ pub struct Live {
     pub copied: Option<String>,
     /// The tab the page opened.
     opened: Option<String>,
+    /// How an agent wants the page to look.
+    wish: Option<BrowserWish>,
 }
+
+/// The room for a page before one was laid out.
+const BEFORE: (f32, f32, f32) = (800.0, 600.0, 1.0);
 
 pub struct Browsing {
     cache: Option<Arc<ImageCache>>,
@@ -149,6 +154,8 @@ pub struct Browsing {
     answering: asks::Answering,
     /// Points wide and high of the picture's place, and pixels a point of the window.
     room: (f32, f32, f32),
+    /// How wide the page is drawn above the chat. It keeps its size there.
+    floats: Option<f32>,
     at: (f32, f32),
     held: PointerButton,
     /// When and where the last press was, and how many came quickly there.
@@ -185,11 +192,28 @@ impl Default for Browsing {
             details: false,
             console: false,
             answering: asks::Answering::default(),
-            room: (800.0, 600.0, 1.0),
+            room: BEFORE,
+            floats: None,
             at: (0.0, 0.0),
             held: PointerButton::None,
             pressed: None,
         }
+    }
+}
+
+impl View {
+    fn with(self, wish: BrowserWish) -> Self {
+        let size = match wish.size {
+            Some((width, height)) => Some(Size::free(width as f32, height as f32)),
+            None => self.size.filter(|_| !wish.fill),
+        };
+        let dark = match wish.colors {
+            Some(BrowserColors::Light) => Some(false),
+            Some(BrowserColors::Dark) => Some(true),
+            Some(BrowserColors::System) => None,
+            None => self.dark,
+        };
+        Self { size, dark, ..self }
     }
 }
 
@@ -199,7 +223,9 @@ impl Browsing {
         let address = TextEdit::new(page.url.clone());
         let shown = tabs.last().map(|it| it.id.clone());
         let live = Arc::new(Mutex::new(Live { page, ..Live::default() }));
-        Self { place: Some(place), tabs, shown, address, live, pixels, ..Self::default() }
+        let (wide, high) = pixels.size();
+        let (size, room) = ((wide, high, 1.0), (wide as f32, high as f32, 1.0));
+        Self { place: Some(place), tabs, shown, address, live, pixels, size, room, ..Self::default() }
     }
 
     pub fn start(&mut self, waker: Waker) {
@@ -209,6 +235,9 @@ impl Browsing {
     /// How many points of the window a point of the page takes. One of its own size fills its place as far as its
     /// shape lets it.
     fn shown_at(&self) -> f32 {
+        if let Some(wide) = self.floats {
+            return wide / self.size.0.max(1) as f32;
+        }
         let fit = self.view.size.map_or(1.0, |it| {
             (self.room.0 / f32::from(it.width)).min(self.room.1 / f32::from(it.height)).max(0.05)
         });
@@ -217,9 +246,27 @@ impl Browsing {
 
     /// Where the page begins in its place: one that is smaller stands in the middle.
     fn corner(&self) -> (f32, f32) {
+        if self.floats.is_some() {
+            return (0.0, 0.0);
+        }
         let times = self.shown_at();
         let before = |room: f32, points: u32| ((room - points as f32 * times) / 2.0).max(0.0);
         (before(self.room.0, self.size.0), before(self.room.1, self.size.1))
+    }
+
+    fn place_wide(&self) -> f32 {
+        self.floats.unwrap_or(self.room.0)
+    }
+
+    /// The shape of what is shown.
+    pub fn page_size(&self) -> (f32, f32) {
+        (self.size.0.max(1) as f32, self.size.1.max(1) as f32)
+    }
+
+    /// Whether there is something to look at.
+    pub fn has_page(&self) -> bool {
+        let live = lock(&self.live);
+        self.failed.is_none() && live.ended.is_none() && live.page.shows()
     }
 
     /// The page as large as its place or of its own size, in points of the page at the zoom.
@@ -311,6 +358,10 @@ pub fn take(bytes: ScreenBytes, live: &Mutex<Live>, show: impl Fn(u32, u32, Vec<
         }
         Some(BrowserSeen::Opened(tab)) => {
             lock(live).opened = Some(tab);
+            true
+        }
+        Some(BrowserSeen::Wish(wish)) => {
+            lock(live).wish.get_or_insert_default().add(wish);
             true
         }
         Some(BrowserSeen::Agent(at)) => {
@@ -474,10 +525,13 @@ impl App {
 
     /// Something new came from the tab: the address follows the page unless the user writes there.
     pub fn browser_seen(&mut self) {
-        let (page, tabs) = {
+        let (page, tabs, wish) = {
             let mut live = lock(&self.browser.live);
-            (live.page.clone(), live.tabs.take())
+            (live.page.clone(), live.tabs.take(), live.wish.take())
         };
+        if let Some(wish) = wish {
+            self.view_browser(self.browser.view.with(wish));
+        }
         self.note_visit(&page);
         // The empty tab waits for an address.
         let url = if page.url == "about:blank" { String::new() } else { page.url };
@@ -517,7 +571,7 @@ impl App {
         }
     }
 
-    fn act_on_browser(&mut self, act: BrowserAct) {
+    pub fn act_on_browser(&mut self, act: BrowserAct) {
         let (Some(link), Some((home, project))) = (&self.link, &self.browser.place) else { return };
         link.browse(home.as_deref(), *project, act);
     }
@@ -578,8 +632,20 @@ impl App {
 
     /// The place of the picture changed: the page gets the same size.
     fn browser_laid_out(&mut self, width: f32, height: f32, scale: f32) {
-        self.browser.room = (width, height, scale);
+        (self.browser.room, self.browser.floats) = ((width, height, scale), None);
         self.browser.size_page(false);
+    }
+
+    /// The same above the chat, where the page stays as large as it was. One that was not shown before gets the size
+    /// of a usual window.
+    fn browser_floated(&mut self, width: f32, scale: f32) {
+        self.browser.floats = Some(width);
+        if self.browser.room == BEFORE {
+            self.browser.room = (1280.0, 800.0, scale);
+            self.browser.floats = None;
+            self.browser.size_page(false);
+            self.browser.floats = Some(width);
+        }
     }
 
     pub fn view_browser(&mut self, view: View) {
@@ -728,6 +794,16 @@ mod tests {
         let named = BrowserInput::Key { key: "F5".into(), code: "F5".into(), number: 116, modifiers: 0 };
         assert_eq!(input_of(&f5), Some(named));
         assert_eq!(input_of(&KeyEvent { key: Key::CapsLock, mods: Mods::default() }), None);
+    }
+
+    #[test]
+    fn what_an_agent_wishes_changes_only_what_it_said() {
+        let view = View { zoom: 150, size: Size::of(0), dark: None };
+        let dark = view.with(BrowserWish { colors: Some(BrowserColors::Dark), ..Default::default() });
+        assert_eq!((dark.zoom, dark.size, dark.dark), (150, view.size, Some(true)));
+        let small = dark.with(BrowserWish { size: Some((400, 300)), ..Default::default() });
+        assert_eq!((small.size, small.dark), (Some(Size::free(400.0, 300.0)), Some(true)));
+        assert_eq!(small.with(BrowserWish { fill: true, ..Default::default() }).size, None);
     }
 
     #[test]

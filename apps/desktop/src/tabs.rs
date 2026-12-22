@@ -69,13 +69,19 @@ impl App {
     /// Nobody looks after what is not shown.
     fn look_beside(&mut self) {
         self.look_at_aside();
+        if self.float().is_some() {
+            self.open_browser();
+        }
         if !self.panel.open {
             return;
         }
         match self.panel.shown {
             Tab::Changes => self.look_at_changes(),
             Tab::Files => self.look_at_files(),
-            Tab::Browser => self.open_browser(),
+            Tab::Browser => {
+                self.close_float();
+                self.open_browser();
+            }
             Tab::Pulls => self.look_at_pulls_beside(),
             Tab::Issues => self.look_at_issues_beside(),
             Tab::Pull(project, number) if self.pulls.viewing != Some((project, number)) => {
@@ -110,6 +116,7 @@ impl App {
         self.panel.open = open;
         self.strip = Strip::default();
         if !open {
+            self.leave_floating();
             // Elsewhere, the numbers are about everything.
             self.review.set_source(Source::Thread);
         }

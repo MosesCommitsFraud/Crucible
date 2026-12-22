@@ -48,7 +48,7 @@ log = { version = "0.4", features = ["std"] }
 portable-pty = "0.9"
 pulldown-cmark = { version = "0.13", default-features = false }
 rune = { git = "https://github.com/anomalyco/rune", rev = "fd7aa097b05b9a5860ba29aa591cffbfd06b4599", features = ["native-file-dialog", "woff2"] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "fd7aa097b05b9a5860ba29aa591cffbfd06b4599", default-features = false, features = ["code-editor", "extra-widgets", "markdown", "menu", "mermaid", "shell-layout", "syntax"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "fd7aa097b05b9a5860ba29aa591cffbfd06b4599", default-features = false, features = ["code-editor", "extra-widgets", "markdown", "math", "menu", "mermaid", "shell-layout", "syntax"] }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "fd7aa097b05b9a5860ba29aa591cffbfd06b4599" }
 rune-update = { git = "https://github.com/anomalyco/rune", rev = "fd7aa097b05b9a5860ba29aa591cffbfd06b4599", default-features = false }
 rusqlite = { version = "0.44", features = ["backup", "bundled", "fallible_uint"] }

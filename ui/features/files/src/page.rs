@@ -7,7 +7,7 @@ use rune::{
 };
 use rune_kit::code_editor::CodeEditor;
 use rune_kit::syntax::lang_for_path;
-use rune_kit::{GutterLineFill, Kit, Markdown};
+use rune_kit::{GutterLineFill, Kit};
 
 use crate::view::Access;
 use crate::{Browser, CODE, Other, Text, find};
@@ -120,12 +120,7 @@ fn code<S: 'static>(path: &str, page: &Text, browser: &Browser, look: &Look, acc
 
 /// Markdown as it reads. Links lead nowhere, since they may point anywhere.
 fn rendered(path: &str, page: &Text, look: &Look) -> El {
-    let said = Markdown::new(page.edit.text.as_str())
-        .key("markdown")
-        .selectable(true)
-        .scroll_wide(true)
-        .style(look.theme.markdown().body_font(font::UI))
-        .build(&look.theme.kit);
+    let said = look.markdown(&page.edit.text).key("markdown").build(&look.theme.kit);
     let said = col().key("said").w_full().max_w(look.chat).px(24.0).py(16.0).child(said);
     col()
         .key(format!("rendered-{path}"))

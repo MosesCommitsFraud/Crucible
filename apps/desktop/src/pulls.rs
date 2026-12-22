@@ -11,7 +11,7 @@ use crucible_proto::{
 };
 use crucible_theme::{font, size};
 use rune::{El, TextEdit, Tx, col, row, text};
-use rune_kit::{Markdown, MarkdownStyle, MenuState};
+use rune_kit::{MarkdownStyle, MenuState};
 
 use crate::app::App;
 use crate::overview;
@@ -842,10 +842,8 @@ pub(crate) fn written(key: &str, said: &str, look: &Look) -> El {
 /// The same in this style.
 pub(crate) fn styled(key: &str, said: &str, style: MarkdownStyle, look: &Look) -> El {
     let web = |url: &str| url.starts_with("https://") || url.starts_with("http://");
-    Markdown::new(said)
+    look.markdown(said)
         .key(format!("md-{key}"))
-        .selectable(true)
-        .scroll_wide(true)
         .style(style)
         .link_targets(web)
         .on_link_tx(move |_: &mut App, url, tx: &mut Tx| {

@@ -244,6 +244,11 @@ Rune brings another as a fallback, under the same license:
 | Font | Copyright |
 |---|---|
 | IBM Plex Mono | © 2017 IBM Corp. with Reserved Font Name "Plex" |
+| KaTeX, 20 faces for formulas | © 2009-2010 Design Science, Inc., © 2014-2018 Khan Academy, with Reserved Font Names "KaTeX_*" |
+
+## Formulas
+
+What draws formulas comes with Rune as a module that runs in a sandbox. It holds [RaTeX](https://github.com/erweixin/RaTeX) 0.1.16 under the MIT License and `unicode-normalization` 0.1.26 under the MIT License or Apache License 2.0, and the Unicode License v3.
 
 ## Kladde
 

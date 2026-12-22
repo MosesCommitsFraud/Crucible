@@ -145,6 +145,7 @@ fn window() -> Window<App> {
             app.screens.start(waker.clone());
             app.browser.start(waker.clone());
             app.emblems.start(waker.clone());
+            app.math.set_waker(waker.clone());
             app.theme_port.start(waker);
             app.language = rune::system_languages().into_iter().next();
             #[cfg(debug_assertions)]

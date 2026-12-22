@@ -8,6 +8,7 @@ mod link;
 mod mark;
 mod segments;
 mod step;
+pub mod tex;
 mod texts;
 mod time;
 
@@ -39,6 +40,8 @@ pub struct Look {
     pub chat: f32,
     /// Long lines of code go on in the next one, unless the user wants it otherwise for a block.
     pub wrap: bool,
+    /// Formulas are drawn, and do not stay as they were written.
+    pub math: bool,
     /// What the system rings the place of the keyboard with.
     pub focus: Color,
     /// How high the row at the top of the window is.

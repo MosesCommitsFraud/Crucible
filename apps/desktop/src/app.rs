@@ -292,6 +292,7 @@ pub struct App {
     pub attached: HashMap<Option<ThreadId>, Attached>,
     pub pictures: Pictures,
     pub emblems: Emblems,
+    pub math: rune_kit::math::Client,
     /// The image that is shown in full size.
     pub enlarged: Option<Attachment>,
     /// What describes the diagram that is.
@@ -575,6 +576,7 @@ impl App {
             enlarged_diagram: None,
             pictures: Pictures::default(),
             emblems: Emblems::default(),
+            math: rune_kit::math::Client::default(),
             dropping: false,
             project: None,
             free: false,
@@ -904,7 +906,15 @@ impl App {
         tx.wake_after(Duration::from_millis(pace - now % pace));
         // Not only if nothing else is new, since it takes note of them.
         let arrived = self.pictures.arrived() | self.emblems.arrived() | self.hear_of_themes(tx);
-        arrived || due || went_on || forgot || filtered || written || problem != self.problem.is_some()
+        // A formula is drawn somewhere else, and takes the place of its source once it is there.
+        arrived
+            || self.math.changed()
+            || due
+            || went_on
+            || forgot
+            || filtered
+            || written
+            || problem != self.problem.is_some()
     }
 
     /// What [`hear`](Self::hear) does, in a window that can scroll to what has come.

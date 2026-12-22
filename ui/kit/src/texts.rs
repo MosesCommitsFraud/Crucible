@@ -1638,6 +1638,8 @@ texts! {
     size: "Größe", "Size";
     ligatures: "Ligaturen im Code", "Ligatures in code";
     ligatures_detail: "Zeichen wie != und => erscheinen als eines. Befehle und Terminals zeigen immer jedes einzeln.", "Signs such as != and => are shown as one. Commands and terminals always show each on its own.";
+    math: "Formeln darstellen", "Render math";
+    math_detail: "LaTeX-Formeln wie $x^2$ oder \\[x^2\\] in Nachrichten und Markdown-Vorschauen setzen. Im Eingabefeld bleibt der TeX-Quelltext bearbeitbar.", "Typeset LaTeX math, such as $x^2$ or \\[x^2\\], in messages and Markdown previews. The composer keeps TeX source editable.";
     chat_width: "Chatbreite", "Chat width";
     wide: "Breit", "Wide";
     motion: "Bewegung", "Motion";

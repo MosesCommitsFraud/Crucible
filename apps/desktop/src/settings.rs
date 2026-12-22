@@ -84,6 +84,8 @@ pub struct Settings {
     /// Earlier versions only knew whether it is wide.
     #[serde(alias = "wide", deserialize_with = "chat_width")]
     pub chat_width: ChatWidth,
+    /// Formulas in messages and files are drawn.
+    pub math: bool,
     pub lively: bool,
     /// Code shows signs such as `!=` as one.
     pub ligatures: bool,
@@ -193,6 +195,7 @@ impl Default for Settings {
             glass: 80,
             size: 100,
             chat_width: ChatWidth::default(),
+            math: false,
             lively: false,
             ligatures: false,
             font: Typeface::default(),

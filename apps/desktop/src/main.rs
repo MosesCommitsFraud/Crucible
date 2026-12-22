@@ -176,7 +176,7 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     } else if key.key == Key::Escape && app.palette.is_none() && app.list.marks.any() {
         app.list.marks.clear();
     } else {
-        return app.choose_by_key(key, false, tx) || app.action_key(key, tx);
+        return app.choose_by_key(key, false, tx) || app.action_key(key, tx) || app.surface_letter(key, tx);
     }
     true
 }

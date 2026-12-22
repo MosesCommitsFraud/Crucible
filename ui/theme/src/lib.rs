@@ -130,10 +130,6 @@ pub mod size {
     /// How large code and what is written to an agent are, at first.
     pub const CODE_TEXT: u16 = 13;
     pub const PROMPT_TEXT: u16 = 14;
-    /// The changes beside the chat, at first.
-    pub const WORKSPACE: f32 = 600.0;
-    /// Neither the chat nor what is beside it gets narrower. Without room for both, the chat is covered.
-    pub const PANE_MIN: f32 = 400.0;
     /// What there is to know about a thread, beside its chat.
     pub const INFO: f32 = 280.0;
     /// Between that box and the edge of the window.

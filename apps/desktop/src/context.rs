@@ -33,10 +33,7 @@ pub struct Inspected {
 
 impl App {
     pub fn toggle_context(&mut self) {
-        if !self.reviewing || self.tab == Tab::Context {
-            self.toggle_review();
-        }
-        self.turn_to(Tab::Context);
+        self.toggle_tab(Tab::Context);
     }
 
     fn open_part(&mut self, part: Part) {
@@ -224,7 +221,7 @@ fn is_dim(app: &App, part: Part) -> bool {
 
 /// The parts as tiles, each as large as it is.
 fn map(app: &App, filling: &Filling<'_>, look: &Look) -> El {
-    let room = (app.workspace - 32.0).max(1.0);
+    let room = (app.panel_width() - 32.0).max(1.0);
     let tile = |it: &Bucket<'_>, (wide, high): (f32, f32)| {
         tile(app, it, share(it.tokens, filling.context.used), (wide * room / MAP.0, high), look)
     };

@@ -123,7 +123,7 @@ impl Reads {
 impl App {
     /// Reads the tree and the open file again, if they are shown.
     pub fn look_at_files(&mut self) {
-        if !self.reviewing || self.tab != Tab::Files {
+        if !self.panel.open || self.panel.shown != Tab::Files {
             return;
         }
         self.files.contents_moved();
@@ -390,7 +390,7 @@ pub fn files(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         usual: app.editors.iter().position(|it| it.kind == app.opens_in()),
         sign: &sign,
     };
-    browser(app, look, FILES, app.workspace, app.elsewhere().is_none().then_some(&programs), layer)
+    browser(app, look, FILES, app.panel_width(), app.elsewhere().is_none().then_some(&programs), layer)
 }
 
 /// The editors that are installed, where their installers put them.

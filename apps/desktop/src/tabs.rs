@@ -1,85 +1,150 @@
-//! What is beside the chat, one at a time: the changes, the files and the terminals of the open thread and
-//! its project.
+//! What is beside the chat: tabs of the open thread and its project, one of which is shown.
+
+mod page;
+mod panel;
+mod place;
+mod strip;
+mod surface;
 
 use crucible_diff::Source;
-use crucible_kit::{KeepsFocus, Look, counts, icon_button};
-use crucible_proto::{TerminalId, TerminalPlace, TurnId};
-use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
+use crucible_proto::{TerminalId, TurnId};
+use rune::{PointerPress, Tx};
+use rune_kit::MenuState;
 
-use rune_kit::{Menu, MenuItem};
+pub use panel::{Panel, Tab};
+pub use place::{Place, body, place, sheet, width};
+pub use surface::Surface;
 
 use crate::app::App;
-use crate::terminals::{self, Spot};
+use crate::terminals::{Group, Spot};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tab {
-    #[default]
-    Changes,
-    Files,
-    Context,
-    Browser,
-    Terminal(TerminalId),
+/// What the row of the tabs keeps only while it is shown.
+#[derive(Debug, Default)]
+pub struct Strip {
+    /// With the shown one it is the other end of those that were chosen together.
+    picked: Option<Tab>,
+    /// What is dragged now.
+    dragged: Vec<Tab>,
+    /// Whose menu is open, and where.
+    menu: Option<(Tab, PointerPress)>,
+    /// The menu of what there is to open.
+    pub adding: MenuState,
+    /// What a terminal can be opened with, on the page of a new tab.
+    programs: MenuState,
+    /// What the keys would open there.
+    lit: Option<Surface>,
+    /// The tab that was last brought into view, and how wide it was.
+    seen: Option<(Tab, f32)>,
+    /// How far the row is scrolled, how far it can be, and how much of it is seen.
+    scrolled: (f32, f32, f32),
 }
 
 impl App {
+    /// Whether something stands beside the chat.
+    pub fn beside(&self) -> bool {
+        self.panel.open && self.open.is_some()
+    }
+
+    /// The tab that already stands for this one: terminals that share a view have one together.
+    fn same(&self, tab: Tab) -> Tab {
+        let Tab::Terminal(id) = tab else { return tab };
+        let Some(group) = self.rack().and_then(|it| it.of(id)) else { return tab };
+        let known = |it: &&Tab| matches!(it, Tab::Terminal(id) if group.ids.contains(id));
+        self.panel.tabs.iter().find(known).copied().unwrap_or(tab)
+    }
+
+    /// Shows this one as soon as the panel is open.
     pub fn turn_to(&mut self, tab: Tab) {
-        self.tab = tab;
-        if self.reviewing {
-            // Nobody looked after these while something else was shown.
-            match tab {
-                Tab::Changes => self.look_at_changes(),
-                Tab::Files => self.look_at_files(),
-                Tab::Context | Tab::Browser | Tab::Terminal(_) => {}
-            }
-        }
-        if tab == Tab::Browser && self.reviewing {
-            self.open_browser();
-        }
+        let tab = self.same(tab);
+        self.panel.show(tab);
+        self.strip.picked = None;
+        self.look_beside();
         self.look_at_terminal();
     }
 
+    /// Nobody looks after what is not shown.
+    fn look_beside(&mut self) {
+        if !self.panel.open {
+            return;
+        }
+        match self.panel.shown {
+            Tab::Changes => self.look_at_changes(),
+            Tab::Files => self.look_at_files(),
+            Tab::Browser => self.open_browser(),
+            Tab::New | Tab::Context | Tab::Terminal(_) => {}
+        }
+    }
+
     pub fn show_tab(&mut self, tab: Tab, tx: &mut Tx) {
-        if let Tab::Terminal(id) = tab {
-            return self.type_in(id, tx);
+        match tab {
+            Tab::Terminal(id) => self.type_in(id, tx),
+            _ => self.show_beside(tab),
         }
-        if !self.reviewing {
-            self.toggle_review();
-        }
+    }
+
+    /// Without the keyboard for a terminal.
+    pub fn show_beside(&mut self, tab: Tab) {
+        self.open_beside(true);
         self.turn_to(tab);
     }
 
-    /// Whether something stands beside the chat.
-    pub fn beside(&self) -> bool {
-        self.reviewing && self.open.is_some()
+    fn open_beside(&mut self, open: bool) {
+        if self.panel.open == open {
+            return;
+        }
+        self.panel.open = open;
+        self.strip = Strip::default();
+        if !open {
+            // Elsewhere, the numbers are about everything.
+            self.review.set_source(Source::Thread);
+        }
+        // Files also change outside of Crucible.
+        self.look_at_changes();
     }
 
     /// Shows what was last beside the chat, or only the chat.
     pub fn toggle_beside(&mut self) {
-        self.toggle_review();
-        self.turn_to(self.tab);
+        self.open_beside(!self.panel.open);
+        self.turn_to(self.panel.shown);
     }
 
-    /// Only the chat stays. Terminals go on.
+    /// Only the chat stays. The tabs come back with the panel, and terminals go on.
     pub fn close_beside(&mut self) {
-        self.toggle_review();
+        self.open_beside(false);
         self.look_at_terminal();
     }
 
-    /// Shows the changes, or goes back to only the chat.
-    pub fn toggle_changes(&mut self) {
-        if !self.reviewing || self.tab == Tab::Changes {
-            self.toggle_review();
+    pub fn toggle_maximized(&mut self) {
+        self.panel.maximized = !self.panel.maximized;
+    }
+
+    /// Shows one, or goes back to only the chat if it is there already.
+    pub fn toggle_tab(&mut self, tab: Tab) {
+        if self.panel.open && self.panel.shown == tab {
+            self.close_beside();
+        } else {
+            self.show_beside(tab);
         }
-        self.turn_to(Tab::Changes);
+    }
+
+    /// Opens what the user chose for a new tab.
+    pub fn open_surface(&mut self, surface: Surface, tx: &mut Tx) {
+        match surface {
+            Surface::Terminal => self.open_terminal(None, Spot::Beside, tx),
+            Surface::Browser => self.show_beside(Tab::Browser),
+            Surface::Files => self.show_beside(Tab::Files),
+            Surface::Changes => self.show_beside(Tab::Changes),
+        }
+    }
+
+    /// The menu of what there is to open.
+    pub fn ask_for_surface(&mut self) {
+        self.strip.adding.open();
     }
 
     /// What a turn changed, or the same file among all changes of the thread: an older turn's may be gone by now.
     pub fn show_changes_of(&mut self, turn: TurnId, path: Option<&str>, tx: &mut Tx) {
-        if !self.reviewing {
-            self.toggle_review();
-        }
-        self.turn_to(Tab::Changes);
+        self.show_beside(Tab::Changes);
         if let Some(path) = path {
             if self.review.source() != &Source::Thread {
                 self.choose_changes(Source::Thread);
@@ -97,175 +162,104 @@ impl App {
         }
     }
 
-    pub fn toggle_files(&mut self) {
-        if !self.reviewing || self.tab == Tab::Files {
-            self.toggle_review();
-        }
-        self.turn_to(Tab::Files);
+    /// Those that were chosen together, if this is one of them, or else it alone.
+    fn with_picked(&self, tab: Tab) -> Vec<Tab> {
+        let picked = self.picked();
+        if picked.contains(&tab) { picked.to_vec() } else { vec![tab] }
     }
-}
 
-/// What can be beside the chat.
-fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let (texts, theme) = (look.texts, &look.theme);
-    let (added, removed) = app.review.totals().unwrap_or_default();
-    let changes = tab(look, "changes-tab", texts.changes, app.tab == Tab::Changes)
-        .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Changes, tx))
-        .child(icon(&icons::CODE, size::ICON).color(theme.muted).a11y_hidden())
-        .child(text(texts.changes).font(font::UI).color(theme.text))
-        .children(counts(look, added, removed));
-    let files = tab(look, "files-tab", texts.files_tab, app.tab == Tab::Files)
-        .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Files, tx))
-        .child(icon(&icons::FOLDER, size::ICON).color(theme.muted).a11y_hidden())
-        .child(text(texts.files_tab).font(font::UI).color(theme.text));
-    let context = tab(look, "context-tab", texts.context, app.tab == Tab::Context)
-        .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Context, tx))
-        .child(icon(&icons::LIST_DETAILS, size::ICON).color(theme.muted).a11y_hidden())
-        .child(text(texts.context).font(font::UI).color(theme.text));
-    let browser = tab(look, "browser-tab", texts.browser, app.tab == Tab::Browser)
-        .on_press(|app: &mut App, tx: &mut Tx| app.show_tab(Tab::Browser, tx))
-        .child(icon(&icons::WORLD, size::ICON).color(theme.muted).a11y_hidden())
-        .child(text(texts.browser).font(font::UI).color(theme.text));
-    let shown = app.group(Spot::Beside).map(|it| it.active);
-    let groups = app.rack().map_or(&[][..], |it| it.groups(Spot::Beside));
-    let terminals = groups.iter().map(|it| {
-        let id = it.active;
-        let name = app.terminal_name(id, texts);
-        let place = app.own_terminals().find(|it| it.id == id).map(|it| it.place);
-        let shared = matches!(place, Some(TerminalPlace::Project { .. }));
-        let mark = if shared { &icons::FOLDER } else { &icons::TERMINAL_2 };
-        let close = row()
-            .key("close")
-            .size(size::TARGET, size::TARGET)
-            .center()
-            .radius(4.0)
-            .hover_fill(theme.line)
-            .cursor(Cursor::Pointer)
-            .role("button")
-            .label(format!("{}: {name}", texts.close))
-            .help(texts.close)
-            .keeps_focus()
-            .child(icon(&icons::X, 12.0).color(theme.muted).a11y_hidden())
-            .on_press(move |app: &mut App| app.close_terminal(id));
-        let tab = tab(look, &format!("tab-{id}"), &name, shown == Some(id));
-        let tab = if shared { tab.help(texts.project_terminal) } else { tab };
-        tab.pr(2.0)
-            .on_press(move |app: &mut App, tx: &mut Tx| app.show_tab(Tab::Terminal(id), tx))
-            .child(icon(mark, 14.0).color(theme.muted).a11y_hidden())
-            .child(text(name).font(font::UI).color(theme.text).truncate().max_w(160.0))
-            .child(close)
-    });
-    row()
-        .key("tabs")
-        .w_full()
-        .h(look.bar)
-        .px(8.0)
-        .gap(4.0)
-        .center_y()
-        .window_drag()
-        .child(
-            row()
-                .key("list")
-                .shrink()
-                .min_w(0.0)
-                .gap(4.0)
-                .center_y()
-                .scroll_x()
-                .role("tablist")
-                .child(changes)
-                .child(files)
-                .child(context)
-                .child(browser)
-                .children(terminals),
-        )
-        .child(more(app, look, layer))
-        .child(spacer())
-        .child(row().key("panels").gap(4.0).center_y().children(crate::header::panels(app, look)))
-}
+    fn picked(&self) -> &[Tab] {
+        self.strip.picked.map_or(&[], |it| self.panel.up_to(it))
+    }
 
-/// Everything a terminal can be opened with.
-fn more(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let entry = |name: &str, key: &str, program: Option<String>| {
-        MenuItem::new(name.to_owned()).key(key.to_owned()).on_select_tx(move |app: &mut App, tx: &mut Tx| {
-            app.open_terminal(program.clone(), Spot::Beside, tx)
-        })
-    };
-    let entries = |menu: Menu, agent| {
-        app.programs
-            .iter()
-            .filter(|it| it.agent == agent)
-            .fold(menu, |menu, it| menu.item(entry(&it.name, &it.id, Some(it.id.clone()))))
-    };
-    let menu = Menu::new("new-terminal")
-        .label(look.texts.new_terminal)
-        .trigger(icon_button(look, &icons::PLUS, look.texts.new_terminal))
-        .open_state(&app.adding, |app: &mut App| &mut app.adding)
-        .item(entry(look.texts.terminal, "own", None));
-    let menu = app.project_place().into_iter().fold(menu, |menu, place| {
-        menu.item(MenuItem::new(look.texts.project_terminal).key("project").on_select_tx(
-            move |app: &mut App, tx: &mut Tx| _ = app.start_in(place, None, None, Spot::Beside, tx),
-        ))
-    });
-    let menu = if app.thread().is_some_and(|it| it.project.is_some()) {
-        let actions = app.actions().iter().enumerate().fold(menu.separator(), |menu, (index, action)| {
-            let item = MenuItem::new(action.name.clone()).key(format!("action-{index}"));
-            menu.item(item.on_select_tx(move |app: &mut App, tx: &mut Tx| app.run_action(index, tx)))
+    /// Closes the shown tab, or all that were chosen with it.
+    pub fn close_shown(&mut self) {
+        match self.panel.shown {
+            Tab::New => self.close_beside(),
+            shown => self.close_tabs(self.with_picked(shown)),
+        }
+    }
+
+    /// Terminals end with their tab, so the user may be asked first.
+    fn close_tabs(&mut self, tabs: Vec<Tab>) {
+        let ids = tabs.iter().filter_map(|it| self.group_of(*it)).flat_map(|it| &it.ids).copied().collect();
+        self.end_terminals(ids, tabs);
+    }
+
+    fn group_of(&self, tab: Tab) -> Option<&Group> {
+        let Tab::Terminal(id) = tab else { return None };
+        self.rack()?.groups(Spot::Beside).iter().find(|it| it.ids.contains(&id))
+    }
+
+    /// Those with terminals go once these have ended.
+    pub fn let_go(&mut self, tabs: &[Tab]) {
+        let gone: Vec<_> = tabs.iter().filter(|it| self.group_of(**it).is_none()).copied().collect();
+        self.drop_tabs(&gone);
+    }
+
+    fn drop_tabs(&mut self, gone: &[Tab]) {
+        let (open, shown) = (self.panel.open, self.panel.shown);
+        self.panel.close(gone);
+        self.strip.picked = None;
+        if gone.contains(&Tab::Changes) && self.review.source() != &Source::Thread {
+            self.choose_changes(Source::Thread);
+        }
+        if open && !self.panel.open {
+            self.panel.open = true;
+            self.open_beside(false);
+        } else if shown != self.panel.shown {
+            self.look_beside();
+        }
+    }
+
+    /// The terminals that every tab stands for.
+    pub fn tabs_of_terminals(&self) -> Vec<(TerminalId, Vec<TerminalId>)> {
+        let tabs = self.panel.tabs.iter().filter_map(|it| match it {
+            Tab::Terminal(id) => Some((*id, self.group_of(*it).map_or(vec![*id], |it| it.ids.clone()))),
+            _ => None,
         });
-        actions.item(
-            MenuItem::new(look.texts.edit_actions)
-                .key("edit-actions")
-                .on_select_tx(|app: &mut App, tx: &mut Tx| app.edit_own_actions(false, tx)),
-        )
-    } else {
-        menu
-    };
-    let menu = if app.programs.iter().any(|it| !it.agent) { menu.separator() } else { menu };
-    let menu = entries(menu, false);
-    let menu = if app.programs.iter().any(|it| it.agent) { menu.separator() } else { menu };
-    entries(menu, true).build(&look.theme.kit, layer)
-}
-
-fn tab(look: &Look, key: &str, label: &str, shown: bool) -> El {
-    let tab = row()
-        .key(key.to_owned())
-        .h(size::ROW)
-        .px(10.0)
-        .gap(6.0)
-        .center_y()
-        .radius(size::CONTROL_RADIUS)
-        .cursor(Cursor::Pointer)
-        .role("tab")
-        .label(label.to_owned())
-        .a11y_selected(shown)
-        .focusable(true);
-    if !shown {
-        return tab.hover_fill(look.theme.raised);
+        tabs.collect()
     }
-    let key = key.to_owned();
-    crucible_kit::raised(look, tab).on_layout_tx(move |app: &mut App, [_, _, width, _], tx: &mut Tx| {
-        // Not whenever it moves, because the user may want to see the others.
-        if app.tab_seen.replace((app.tab, width)) != Some((app.tab, width)) {
-            tx.scroll_into_view(key.clone());
-        }
-    })
-}
 
-/// The tabs, and below them what the chosen one shows.
-/// `buttons` is what the window's own buttons take at the right.
-pub fn beside(
-    app: &App,
-    look: &Look,
-    buttons: f32,
-    changes: impl FnOnce(&mut Vec<El>) -> El,
-    layer: &mut Vec<El>,
-) -> El {
-    let shown = match app.tab {
-        Tab::Changes => changes(layer),
-        Tab::Files => crate::files::files(app, look, layer),
-        Tab::Context => crate::context::context(app, look),
-        Tab::Browser => crate::browser::browser(app, look, layer),
-        Tab::Terminal(_) => terminals::panes(app, look, Spot::Beside),
-    };
-    let tabs = tabs(app, look, layer).pr(crate::header::inset(buttons));
-    col().key("beside").w_full().h_full().fill(look.theme.card).child(tabs).child(shown)
+    /// Every group at the right has a tab, and none has one that is gone. `before` is what they stood for.
+    pub fn follow_terminals(&mut self, before: &[(TerminalId, Vec<TerminalId>)]) {
+        let groups: Vec<Group> = self.rack().map_or(Vec::new(), |it| it.groups(Spot::Beside).to_vec());
+        let mut gone = Vec::new();
+        for (id, ids) in before {
+            if groups.iter().any(|it| it.ids.contains(id)) {
+                continue;
+            }
+            let tab = Tab::Terminal(*id);
+            // The others of the view stay where they are.
+            match groups.iter().find(|it| it.ids.iter().any(|it| ids.contains(it))) {
+                Some(left) => self.panel.rename(tab, Tab::Terminal(left.active)),
+                None => gone.push(tab),
+            }
+        }
+        for group in groups {
+            let tab = Tab::Terminal(group.active);
+            if self.same(tab) == tab && self.panel.at(tab).is_none() {
+                self.panel.tabs.push(tab);
+            }
+        }
+        if !gone.is_empty() {
+            self.drop_tabs(&gone);
+        }
+    }
+
+    /// The panel of the thread that is left, and that of the one that is opened.
+    pub fn put_panel_away(&mut self) {
+        let panel = std::mem::take(&mut self.panel);
+        self.strip = Strip::default();
+        if let Some(thread) = self.open.filter(|_| panel.is_worth_keeping()) {
+            self.panels.insert(thread, panel);
+        }
+    }
+
+    pub fn take_panel_out(&mut self) {
+        if let Some(panel) = self.open.and_then(|it| self.panels.remove(&it)) {
+            self.panel = panel;
+            self.look_beside();
+        }
+    }
 }

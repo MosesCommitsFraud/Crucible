@@ -52,7 +52,7 @@ fn an_empty_message_is_written_for_the_user() {
         window.send("say done");
         window.until(|app| app.thread().is_some_and(|it| it.title == "Keep an Idea") && !app.chat.working());
         std::fs::write(folder.path().join("idea"), "one\n").unwrap();
-        window.rt.state.toggle_review();
+        window.rt.state.toggle_tab(Tab::Changes);
         window.until(|app| app.leaving.as_ref().is_some_and(|it| it.found.uncommitted));
 
         window.rt.update(App::start_commit);

@@ -76,7 +76,7 @@ fn links_open_where_the_user_likes() {
     window.settle();
     window.rt.update(move |app, tx| app.follow_link(address(), tx));
     assert!(window.rt.take_url_requests().is_empty());
-    assert!(window.rt.state.tab == crate::tabs::Tab::Browser);
+    assert!(window.rt.state.panel.shown == crate::tabs::Tab::Browser);
     window.rt.physical_input(rune::PhysicalInput::Modifiers(Mods { cmd: true, ..Mods::default() }));
     window.rt.update(move |app, tx| app.follow_link(address(), tx));
     assert_eq!(window.rt.take_url_requests(), ["https://example.com/a"]);

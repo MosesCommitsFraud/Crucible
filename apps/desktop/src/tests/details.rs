@@ -26,6 +26,7 @@ fn the_card_shows_what_was_chosen_and_goes_back_to_the_usual() {
     assert!(!there(&window, "place") && there(&window, "git"));
     window.click("/rows/usual");
     window.settle();
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/rows/usual")));
     assert!(there(&window, "place") && !there(&window, "context"));
     assert!(window.rt.state.settings.details.is_usual());
 }
@@ -55,6 +56,15 @@ fn the_card_is_there_while_a_new_thread_is_written() {
     window.rt.update(|app, _| app.open(thread));
     window.settle();
     assert!(card(&window));
+}
+
+#[test]
+fn the_menu_of_the_folder_goes_once_its_path_is_copied() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor"));
+    window.click_secondary("/environment");
+    window.click("/rows/copy");
+    window.settle();
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/rows/copy")));
 }
 
 #[test]

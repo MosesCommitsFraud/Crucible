@@ -185,21 +185,19 @@ fn a_terminal_in_a_tab_is_none_of_those_below_the_chat() {
         let below = until_there(window, 1);
         window.click("/panels/right-panel");
         window.settle();
-        window.click("/new-terminal-trigger");
-        window.settle();
-        window.click("/own");
-        window.until(|app| app.terminals.len() == 2 && matches!(app.tab, Tab::Terminal(_)));
+        window.click("/surfaces/terminal");
+        window.until(|app| app.terminals.len() == 2 && matches!(app.panel.shown, Tab::Terminal(_)));
         window.until(|app| pane(app).is_some_and(|it| it.room().is_some()));
         window.settle();
-        let Tab::Terminal(tab) = window.rt.state.tab else { panic!("no tab") };
+        let Tab::Terminal(tab) = window.rt.state.panel.shown else { panic!("no tab") };
         assert!(tab != below && window.rt.state.shown_terminal().unwrap().id == tab);
         assert_eq!(window.rt.state.group(Spot::Below).unwrap().ids, [below]);
         assert!(window.rt.state.seen.pane(below).is_some(), "both are seen");
 
-        // Without it, there is something else in its place.
+        // With the only tab, the panel goes as well.
         enter(window, "exit");
         window.until(|app| app.terminals.len() == 1);
-        assert!(window.rt.state.tab == Tab::Changes && window.rt.state.reviewing);
+        assert!(window.rt.state.panel.shown == Tab::New && !window.rt.state.panel.open);
         assert!(window.rt.state.group(Spot::Below).is_some());
     });
 }
@@ -255,8 +253,8 @@ fn the_shown_tab_stays_in_view_also_when_its_title_grows() {
     });
     let in_view = |window: &mut Window| {
         window.settle();
-        let Tab::Terminal(shown) = window.rt.state.tab else { panic!("no terminal") };
-        let close = format!("/tab-{shown}/close");
+        let Tab::Terminal(shown) = window.rt.state.panel.shown else { panic!("no terminal") };
+        let close = format!("/tab-{shown}/ends");
         let [x, _, width, _] = window.rect("its button", |it| it.path.ends_with(&close));
         let [left, _, room, _] = window.rect("the tabs", |it| it.path.ends_with("/tabs/list"));
         assert!(left <= x && x + width <= left + room, "{x} is not in {left} and {room}");
@@ -342,7 +340,7 @@ fn files_and_addresses_in_a_terminal_open_with_a_click() {
     assert!(window.rt.take_url_requests().is_empty());
     window.press_at(x + 70.0, y + 25.0);
     assert_eq!(window.rt.state.files.opened(), Some("src/log/writer.rs"));
-    assert!(window.rt.state.tab == Tab::Files);
+    assert!(window.rt.state.panel.shown == Tab::Files);
 }
 
 #[test]

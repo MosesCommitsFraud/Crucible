@@ -121,6 +121,7 @@ fn scope<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mu
         .size(Size::Xs)
         .after(&icons::CHEVRON_DOWN)
         .face(look)
+        .min_w(0.0)
         .max_w(200.0);
     let item = |source: Source, key: &str| {
         MenuItem::new(name(&source))
@@ -144,5 +145,6 @@ fn scope<S: 'static>(review: &Review, look: &Look, access: Access<S>, layer: &mu
             })
         }
     };
-    menu.build(&look.theme.kit, layer)
+    // Without room for all of it, its name is cut rather than what stands after it.
+    row().key("scope").min_w(0.0).shrink().child(menu.build(&look.theme.kit, layer).min_w(0.0).shrink())
 }

@@ -14,6 +14,7 @@ use super::lines::{
 use crate::app::App;
 use crate::choice::{Of, choice};
 use crate::commit::{Act, Did, Doing, Onward, Step};
+use crate::tabs::Tab;
 use crate::{commit, pull, workspace};
 
 const COUNT: TextStyle = TextStyle::new(13.0, 500.0).mono().lh(20.0);
@@ -326,7 +327,7 @@ fn changes(app: &App, look: &Look) -> Option<El> {
         face.key("changes")
             .on_press(|app: &mut App| {
                 app.info = false;
-                app.toggle_review();
+                app.toggle_tab(Tab::Changes);
             })
             .child(said)
             .child(row().key("counts").gap(8.0).child(count("added", "+", added, theme.added)).child(count(

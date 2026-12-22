@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::App;
 use crate::confirm::Confirm;
 use crate::settings::setting;
+use crate::tabs::Tab;
 
 /// What the user wants to be asked before.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,7 +31,8 @@ impl Default for Sure {
 pub enum Doubt {
     Unpin(Vec<ThreadId>),
     Archive(Vec<ThreadId>),
-    Terminal(TerminalId),
+    /// They end, and the tabs go with them.
+    Terminals(Vec<TerminalId>, Vec<Tab>),
 }
 
 impl App {
@@ -65,11 +67,16 @@ impl App {
 
     /// One whose program is over has nothing to lose.
     pub fn close_terminal(&mut self, id: TerminalId) {
-        let runs = self.terminals.iter().any(|it| it.id == id && !it.ended);
+        self.end_terminals(vec![id], Vec::new());
+    }
+
+    pub fn end_terminals(&mut self, ids: Vec<TerminalId>, tabs: Vec<Tab>) {
+        let runs = self.terminals.iter().any(|it| ids.contains(&it.id) && !it.ended);
         if runs && self.settings.sure.terminal {
-            self.doubt = Some(Doubt::Terminal(id));
+            self.doubt = Some(Doubt::Terminals(ids, tabs));
         } else {
-            self.end_terminal(id);
+            ids.into_iter().for_each(|it| self.end_terminal(it));
+            self.let_go(&tabs);
         }
     }
 
@@ -82,7 +89,10 @@ impl App {
                 threads.into_iter().for_each(|it| self.turn_pin(it));
             }
             Some(Doubt::Archive(threads)) => self.put_in_archive(threads),
-            Some(Doubt::Terminal(id)) => self.end_terminal(id),
+            Some(Doubt::Terminals(ids, tabs)) => {
+                ids.into_iter().for_each(|it| self.end_terminal(it));
+                self.let_go(&tabs);
+            }
             None => {}
         }
     }
@@ -101,20 +111,33 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         None => return,
         Some(Doubt::Unpin(threads)) => {
             let title = about(threads, texts.unpin_named, texts.unpin_threads);
-            (title, if threads.len() == 1 { texts.unpin_why } else { texts.unpin_all_why }, true)
+            (title, if threads.len() == 1 { texts.unpin_why } else { texts.unpin_all_why }.to_owned(), true)
         }
         Some(Doubt::Archive(threads)) => {
             let title = about(threads, texts.archive_named, texts.archive_threads);
-            (title, if threads.len() == 1 { texts.archive_why } else { texts.archive_all_why }, true)
+            (
+                title,
+                if threads.len() == 1 { texts.archive_why } else { texts.archive_all_why }.to_owned(),
+                true,
+            )
         }
-        Some(Doubt::Terminal(id)) => {
-            (texts.close_named.replace("{}", &app.terminal_name(*id, texts)), texts.close_terminal_why, false)
-        }
+        Some(Doubt::Terminals(ids, _)) => match &ids[..] {
+            [id] => {
+                let title = texts.close_named.replace("{}", &app.terminal_name(*id, texts));
+                (title, texts.close_terminal_why.to_owned(), false)
+            }
+            _ => {
+                let names: Vec<_> =
+                    ids.iter().map(|it| texts.quoted.replace("{}", &app.terminal_name(*it, texts))).collect();
+                let title = texts.close_terminals.replace("{}", &ids.len().to_string());
+                (title, texts.close_terminals_why.replace("{}", &names.join(", ")), false)
+            }
+        },
     };
     Confirm {
         key: "sure",
         title: &title,
-        why,
+        why: &why,
         lines: Vec::new(),
         cancel: (texts.cancel, |app: &mut App| app.doubt = None),
         act: Some((texts.confirm, App::sure)),

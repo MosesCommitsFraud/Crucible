@@ -320,6 +320,12 @@ impl Review {
             .then(|| self.every.iter().fold((0, 0), |sum, it| (sum.0 + it.added, sum.1 + it.removed)))
     }
 
+    /// Whether the folder is in no repository, as far as it was asked for.
+    pub fn lacks_repository(&self) -> bool {
+        matches!(self.found, Found::NoRepository)
+            && matches!(self.source, Source::Thread | Source::Uncommitted)
+    }
+
     /// The files that changed, with the lines added and removed in each.
     pub fn files(&self) -> impl ExactSizeIterator<Item = (&str, usize, usize)> {
         self.every.iter().map(|it| (it.path.as_str(), it.added, it.removed))

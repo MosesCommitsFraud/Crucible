@@ -75,6 +75,21 @@ texts! {
     toggle_info_panel: "Thread-Detailpanel umschalten", "Toggle thread details panel";
     toggle_info: "Thread-Details umschalten", "Toggle thread details";
     toggle_right: "Rechtes Panel umschalten", "Toggle right panel";
+    workspace_panel: "Arbeitsbereichspanel", "Workspace panel";
+    maximize_panel: "Panel maximieren", "Maximize panel";
+    restore_panel: "Panelgröße wiederherstellen", "Restore panel size";
+    open_surface: "Eine Ansicht öffnen", "Open a surface";
+    add_surface: "Ansicht zum Panel hinzufügen", "Add panel surface";
+    open_terminal_with: "Terminal öffnen mit …", "Open a terminal with…";
+    only_in_repositories: "Verfügbar für Git-Repositorys.", "Available for Git repositories.";
+    diff: "Diff", "Diff";
+    scroll_tabs: "Panel-Tabs scrollen", "Scroll panel tabs";
+    scroll_tabs_left: "Tabs nach links scrollen", "Scroll tabs left";
+    scroll_tabs_right: "Tabs nach rechts scrollen", "Scroll tabs right";
+    close_picked: "Ausgewählte Tabs schließen", "Close selected tabs";
+    close_others: "Andere schließen", "Close others";
+    close_right: "Rechts davon schließen", "Close to the right";
+    close_all: "Alle schließen", "Close all";
     no_right_here: "Rechtes Panel ist nicht verfügbar", "Right panel is unavailable";
     no_terminal_here: "Terminalbereich ist nicht verfügbar", "Terminal drawer is unavailable";
     first_steps: "Füge ein Projekt hinzu oder starte ohne.", "Add a project, or start without one.";
@@ -596,7 +611,6 @@ texts! {
     whole_history: "Ganzer Verlauf", "Whole history";
     compared_to: "Verglichen mit", "Compared to";
     the_one_before: "dem Commit davor", "the commit before";
-    commit_files: "Geänderte Dateien", "Changed files";
     copy_id: "ID kopieren", "Copy ID";
     because_behind: "Auf dem Server hat dieser Branch neuere Commits. Hol sie zuerst und führe sie zusammen, dann geht der Push.", "This branch has newer commits on the server. Pull and merge them first, then push.";
     because_protected: "Dieser Branch ist auf dem Server geschützt. Leg einen eigenen Branch an und öffne dafür einen Pull Request.", "This branch is protected on the server. Create a branch of your own and open a pull request for it.";
@@ -1536,7 +1550,6 @@ texts! {
     todo_current: "In Arbeit", "In progress";
     todo_done: "Fertig", "Done";
 
-    workplace: "Arbeitsort", "Where it works";
     project_folder: "Projektordner", "Project folder";
     mode: "Berechtigungen", "Permissions";
     model: "Modell", "Model";
@@ -1963,6 +1976,10 @@ texts! {
     archive_why: "Du findest ihn im Archiv und kannst ihn von dort zurückholen.", "You can find it in the archive and restore it from there.";
     archive_all_why: "Du findest sie im Archiv und kannst sie von dort zurückholen.", "You can find them in the archive and restore them from there.";
     close_named: "Terminal „{}“ schließen?", "Close terminal \"{}\"?";
+    close_terminals: "{} Terminals schließen?", "Close {} terminals?";
+    close_terminals_why: "Dadurch werden ihre laufenden Prozesse gestoppt und ihre Verläufe gelöscht: {}.",
+        "This stops their running processes and clears their histories: {}.";
+    quoted: "„{}“", "\"{}\"";
     close_terminal_why: "Das beendet das laufende Programm und löscht seine Ausgabe.", "This stops the running process and clears its history.";
     quit_keys: "Beenden mit der Tastatur", "Quit shortcut";
     quit_keys_detail: "Wähle, was {} braucht, um Crucible zu beenden. Beim Halten beendet auch zweimal schnelles Drücken.", "Choose how {} quits Crucible. Hold mode also quits on two quick presses.";
@@ -1986,6 +2003,8 @@ texts! {
     key_next_project: "Projekt: Nächstes", "Project: Next";
     key_previous_project: "Projekt: Voriges", "Project: Previous";
     key_find_contents: "Projektsuche: Öffnen", "Project Search: Toggle";
+    key_new_right: "Rechter Bereich: Neu", "Right Panel: New";
+    key_maximize_right: "Rechter Bereich: Maximieren umschalten", "Right Panel: Toggle Maximized";
     key_close_right: "Rechter Bereich: Schließen", "Right Panel: Close";
     key_right: "Rechter Bereich: Ein- und ausblenden", "Right Panel: Toggle";
     key_settings: "Einstellungen: Ein- und ausblenden", "Settings: Toggle";

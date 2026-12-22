@@ -159,6 +159,9 @@ pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) {
     });
     let usual = MenuItem::new(texts.keys_reset).key("usual").aria_disabled(app.settings.details.is_usual());
     menu.separator()
-        .item(usual.on_select(|app: &mut App| app.settings.details = Items::default()))
+        .item(usual.on_select(|app: &mut App| {
+            app.details.choosing = None;
+            app.settings.details = Items::default();
+        }))
         .build_overlay(&look.theme.kit, layer);
 }

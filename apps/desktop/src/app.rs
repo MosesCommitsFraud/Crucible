@@ -18,7 +18,6 @@ use crucible_proto::{
     Reason, Repository, Server, Skill, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass,
     ToolState, TurnId, WorktreeSetup,
 };
-use crucible_theme::size;
 use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::MenuState;
 
@@ -64,7 +63,7 @@ use crate::sorting::{Place, Row};
 use crate::start::Start;
 use crate::stash::Stash;
 use crate::storage::Storage;
-use crate::tabs::Tab;
+use crate::tabs::{Panel, Strip, Tab};
 use crate::terminals::{Rack, Seen, Spot};
 use crate::themes::Themes;
 use crate::usage::Spending;
@@ -235,15 +234,12 @@ pub struct App {
     /// The files that the user has seen in them.
     viewed: HashMap<ThreadId, Vec<u64>>,
     looking: Option<Looking>,
-    /// Whether the changes are beside the chat, and how wide.
-    pub reviewing: bool,
-    pub workspace: f32,
     pub terminals: Vec<Terminal>,
-    /// What is shown there.
-    pub tab: Tab,
+    /// What stands beside the chat of the open thread, and of the others.
+    pub panel: Panel,
+    pub panels: BTreeMap<ThreadId, Panel>,
+    pub strip: Strip,
     pub inspected: Inspected,
-    /// The tab that was last brought into view, and how wide it was.
-    pub tab_seen: Option<(Tab, f32)>,
     pub files: Browser,
     pub reads: Reads,
     pub listing: Listing,
@@ -257,8 +253,6 @@ pub struct App {
     pub action_menu: MenuState,
     /// What can run in a terminal besides the user's own shell.
     pub programs: Vec<Program>,
-    /// Whether the list of them is open.
-    pub adding: MenuState,
     /// Those that the daemon was asked for and does not list yet.
     pub opening: Vec<TerminalId>,
     /// What is written into one as soon as it is there.
@@ -526,12 +520,11 @@ impl App {
             comments: HashMap::new(),
             viewed: HashMap::new(),
             looking: None,
-            reviewing: false,
-            workspace: size::WORKSPACE,
             terminals: Vec::new(),
-            tab: Tab::default(),
+            panel: Panel::default(),
+            panels: BTreeMap::new(),
+            strip: Strip::default(),
             inspected: Inspected::default(),
-            tab_seen: None,
             files: Browser::default(),
             reads: Reads::default(),
             listing: Listing::default(),
@@ -541,7 +534,6 @@ impl App {
             team_menu: MenuState::new(),
             action_menu: MenuState::new(),
             programs: Vec::new(),
-            adding: MenuState::new(),
             opening: Vec::new(),
             to_type: Vec::new(),
             heard_terminals: BTreeSet::new(),
@@ -724,8 +716,7 @@ impl App {
         self.list.edge.wide = kept.wide;
         self.bare = kept.bare;
         self.racks = kept.terminals;
-        self.reviewing = kept.reviewing;
-        self.workspace = kept.workspace.unwrap_or(self.workspace);
+        self.panels = kept.panels;
         self.review.set_split(kept.split);
         self.review.set_aside(kept.aside);
         self.files.set_habits(kept.files);
@@ -771,8 +762,11 @@ impl App {
             bare: self.bare.iter().filter(|it| self.state.threads.contains_key(it)).copied().collect(),
             terminals: self.racks.iter().filter(|it| self.keeps_rack(it)).cloned().collect(),
             started: !self.start.wanted,
-            reviewing: self.reviewing,
-            workspace: (self.workspace != size::WORKSPACE).then_some(self.workspace),
+            panels: {
+                let open = self.open.map(|it| (it, self.panel.clone())).filter(|it| it.1.is_worth_keeping());
+                let others = self.panels.iter().map(|(thread, it)| (*thread, it.clone()));
+                others.chain(open).filter(|it| self.state.threads.contains_key(&it.0)).collect()
+            },
             split: self.review.is_split(),
             aside: self.review.aside(),
             files: self.files.habits(),
@@ -1272,18 +1266,6 @@ impl App {
         }
     }
 
-    /// Opens or closes the changes beside the chat.
-    pub fn toggle_review(&mut self) {
-        self.reviewing = !self.reviewing;
-        self.tab_seen = None;
-        if !self.reviewing {
-            // Elsewhere, the numbers are about everything.
-            self.review.set_source(Source::Thread);
-        }
-        // Files also change outside of Crucible.
-        self.look_at_changes();
-    }
-
     /// Every view of changes looks alike.
     pub fn split_changes(&mut self, split: bool) {
         for it in [&mut self.review, &mut self.pulls.files, &mut self.history.files] {
@@ -1308,13 +1290,13 @@ impl App {
     /// Whether there is something beside the chat that can be searched.
     pub fn looks_beside(&self) -> bool {
         // Where there are no changes, nothing beside can be looked in, and the chat is.
-        let something = match self.tab {
+        let something = match self.panel.shown {
             Tab::Changes => self.review.can_find(),
-            Tab::Context | Tab::Browser => false,
+            Tab::New | Tab::Context | Tab::Browser => false,
             Tab::Files => true,
             Tab::Terminal(_) => self.group(Spot::Beside).is_some(),
         };
-        self.reviewing && something && self.open.is_some() && self.page.is_none() && self.palette.is_none()
+        self.panel.open && something && self.open.is_some() && self.page.is_none() && self.palette.is_none()
     }
 
     /// Whether a conversation is in front of the user.
@@ -1323,10 +1305,10 @@ impl App {
     }
 
     pub fn find_beside(&mut self, tx: &mut Tx) {
-        match self.tab {
+        match self.panel.shown {
             Tab::Changes => self.review.find(tx),
             Tab::Files => self.files.find(tx),
-            Tab::Context | Tab::Browser => {}
+            Tab::New | Tab::Context | Tab::Browser => {}
             Tab::Terminal(_) => self.find_in_terminal(tx),
         }
     }
@@ -1515,6 +1497,7 @@ impl App {
         self.files.set_edits(self.edits.remove(&thread).unwrap_or_default());
         self.load();
         self.look_at_changes();
+        self.take_panel_out();
         self.look_at_project();
         self.look_at_programs();
         self.look_at_pull();
@@ -1571,10 +1554,7 @@ impl App {
         self.pictures.forget();
         self.review.clear();
         self.leaving = None;
-        // Whoever compares threads by what fills their context wants to see the next one too.
-        if self.tab != Tab::Context {
-            self.tab = Tab::Changes;
-        }
+        self.put_panel_away();
         self.inspected = Inspected::default();
         self.files.clear();
         self.seen = Seen::default();

@@ -556,6 +556,8 @@ pub struct App {
     /// The question where else a project goes, and those that are on their way there.
     pub placing: Option<crate::placing::Placing>,
     pub placed: crate::placing::Placed,
+    /// The ports of other computers that are reached from this one.
+    pub forwards: crate::forwards::Forwards,
     /// Those that ended since the window is connected. A list that was on its way may still name them.
     pub cloned: HashSet<ProjectId>,
     /// What is made on a server for a new project once its folder is there.
@@ -838,6 +840,7 @@ impl App {
             clones: Vec::new(),
             placing: None,
             placed: crate::placing::Placed::default(),
+            forwards: crate::forwards::Forwards::default(),
             cloned: HashSet::new(),
             hosting: HashMap::new(),
             unsaved: None,
@@ -1173,6 +1176,7 @@ impl App {
         if std::mem::take(&mut self.pulls.brought) {
             self.write(tx);
         }
+        self.show_forwarded(tx);
         self.browser_heard(tx);
         self.go_onward();
         self.chat.arrive(tx);
@@ -1198,6 +1202,7 @@ impl App {
             News::OtherLoad(address, load) => self.load_known_of(&address, load.ok()),
             News::Looked(host, found) => self.looked(&host, found),
             News::Renewed(address, result) => self.renewed(&address, result),
+            News::Forwarded(address, port, result) => self.forwarded(address, port, result),
             News::Keys(host, keys) => self.keys_known(&host, keys),
             News::Folder(address, path, folder) => {
                 self.tracked_folder_known(&path, &folder);

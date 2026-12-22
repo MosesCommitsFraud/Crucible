@@ -5,7 +5,7 @@ use crucible_theme::icons;
 
 use super::View;
 use super::items::Item;
-use super::{places, thread};
+use super::{places, ports, thread};
 use crate::actions::view::glyph;
 use crate::app::App;
 use crate::overview::{Grouping, Only};
@@ -35,6 +35,7 @@ pub fn actions(app: &App, texts: &Texts) -> Vec<Item> {
     items.extend(looks(texts));
     items.push(grouping(app, texts));
     items.extend(pages(app, texts));
+    items.extend(ports::command(app, texts));
     items.extend(places::settings_of_project(app, texts));
     items.extend(answering(app, texts));
     items.extend(lists(app, texts));

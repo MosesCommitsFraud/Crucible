@@ -1,6 +1,6 @@
 //! One repository on two computers, which is one project.
 
-use crucible_proto::{IgnoredFile, Load, ProjectId, Repository};
+use crucible_proto::{IgnoredFile, Load, ProjectId, Repository, TurnState};
 
 use super::Scene;
 use crate::app::App;
@@ -51,6 +51,13 @@ pub const SCENES: &[Scene] = &[
         ];
         app.hear(News::Ignored(project, String::new(), Ok((files, false))));
     }),
+    ("ports", |app| {
+        serving(app);
+    }),
+    ("ports-palette", |app| {
+        serving(app);
+        app.open_palette(Some(crate::palette::View::Ports), &mut rune::Tx::default());
+    }),
     ("joined-details", |app| {
         let (here, _) = joined(app);
         app.new_thread(Some(here));
@@ -62,6 +69,17 @@ pub const SCENES: &[Scene] = &[
         app.page = Some(Page::Projects);
     }),
 ];
+
+/// A thread on another computer with two servers, one of them reached from here.
+fn serving(app: &mut App) {
+    super::conversation(app, TurnState::Running);
+    super::work(app);
+    super::machines(app);
+    let server = app.others.all[0].address.clone();
+    let open = app.open.expect("a conversation is open");
+    app.others.homes.put(Thing::Thread(open), &server);
+    app.forwards.pretend(&server, 5173, 5173);
+}
 
 /// The project here and the one on the server, once both were looked at.
 pub fn joined(app: &mut App) -> (ProjectId, ProjectId) {

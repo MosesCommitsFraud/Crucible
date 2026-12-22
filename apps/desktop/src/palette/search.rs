@@ -7,7 +7,7 @@ use crucible_proto::{Thread, ThreadState, Time};
 
 use super::items::{Does, Group, Item, Why};
 use super::rank::{Class, Field, Fit, Query};
-use super::{Palette, View, actions, hosting, places};
+use super::{Palette, View, actions, hosting, places, ports};
 use crate::app::App;
 use crate::overview;
 
@@ -26,6 +26,12 @@ pub fn groups(app: &App, palette: &Palette, texts: &'static Texts) -> Vec<Group>
         if palette.view() == Some(View::Name) {
             groups.insert(0, Group { name: texts.options.into(), items: hosting::servers(app, texts) });
         }
+        groups.retain(|it| !it.items.is_empty());
+        return groups;
+    }
+    // A number is not only looked for among them, but may be one more.
+    if palette.view() == Some(View::Ports) && !palette.search.text.trim_start().starts_with('>') {
+        let mut groups = ports::groups(app, texts);
         groups.retain(|it| !it.items.is_empty());
         return groups;
     }

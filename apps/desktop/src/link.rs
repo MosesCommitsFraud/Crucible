@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Result;
+use crucible_client::forward::{Forward, Refusal};
 use crucible_client::ssh::{Found as Brought, Host, Keys, Trouble, program_for};
 use crucible_client::{Client, ClientError, Profile, Route, Sink, Update, Watching};
 use crucible_diff::{Kinds, by_kind};
@@ -91,6 +92,8 @@ pub enum News {
     Keys(Host, Result<Keys, Trouble>),
     /// The new daemon is on that computer, or not. An inner `None` says that this program brings none for it.
     Renewed(Arc<str>, Result<(), Option<Trouble>>),
+    /// The port of that computer is reached from here, as long as what came with it is kept.
+    Forwarded(Arc<str>, u16, Result<Forward, Refusal>),
     /// For the path that was asked for.
     Folder(Option<Arc<str>>, String, Result<Folder, Failure>),
     /// The last is whether there is one without a commit yet.
@@ -343,6 +346,7 @@ enum Wish {
     /// Puts this program there. Then looks at it.
     Install(Host, PathBuf),
     Renew(Arc<str>, Host),
+    Forward(Arc<str>, Host, u16),
     /// The folders at a path of a computer, `None` for this one.
     Folder(Option<Arc<str>>, String),
     RestoreDatabase(Option<Time>),
@@ -1470,6 +1474,11 @@ impl Link {
         self.wish(Wish::Renew(address, host));
     }
 
+    /// Makes a port of another computer one of this one. Answered with [`News::Forwarded`].
+    pub fn forward(&self, address: Arc<str>, host: Host, port: u16) {
+        self.wish(Wish::Forward(address, host, port));
+    }
+
     /// The next connection starts the one that is there now.
     pub fn replace_daemon_of(&self, address: &str) {
         self.wish_of(address, Wish::Replace);
@@ -1690,6 +1699,13 @@ async fn serve(
                             host.install(&known, &program).await.map_err(Some)
                         };
                         report(News::Renewed(address, brought.await));
+                    });
+                }
+                Some(Wish::Forward(address, host, port)) => {
+                    let (report, known) = (report.clone(), known_hosts.clone());
+                    tokio::spawn(async move {
+                        let forward = Forward::open(move |port| host.dial(&known, port), port).await;
+                        report(News::Forwarded(address, port, forward));
                     });
                 }
                 Some(Wish::Folder(address, path)) => {

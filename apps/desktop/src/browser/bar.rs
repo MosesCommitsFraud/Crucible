@@ -118,7 +118,7 @@ fn address(app: &App, page: &BrowserPage, look: &Look) -> El {
     let url = page.url.clone();
     let outside = (web && !app.browser.editing).then(|| {
         sign(&icons::EXTERNAL_LINK, texts.browser_outside)
-            .build(look, move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&url)))
+            .build(look, move |app: &mut App, tx: &mut Tx| app.open_outside(&url, tx))
             .key("outside")
             .group_opacity(0.0, 1.0)
     });

@@ -516,7 +516,7 @@ impl App {
         if web && self.settings.browsing.links_inside && self.thread().is_some() {
             self.open_in_browser(address, tx);
         } else {
-            drop(tx.open_url(&address));
+            self.open_outside(&address, tx);
         }
     }
 

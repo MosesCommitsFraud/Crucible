@@ -216,6 +216,7 @@ impl App {
         self.take_over(Some(address), Overview::default());
         self.terminals_of(Some(address), Vec::new());
         self.others.homes.forget(address);
+        self.forwards.end_of(address);
         self.heard_terminals.remove(&Some(address.clone()));
         self.vms.known.remove(&Some(address.clone()));
         if let Some(other) = self.others.get_mut(address) {

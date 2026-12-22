@@ -1,5 +1,7 @@
 //! Servers that the open thread started, and what else it has going on in the background.
 
+use std::sync::Arc;
+
 use crucible_kit::{KeepsFocus, Look, duration, working};
 use crucible_proto::{Background, Time};
 use crucible_theme::{font, icons, size};
@@ -7,12 +9,13 @@ use rune::{Cursor, El, Tx, col, icon, row, text};
 
 use super::lines::{bare, divider, faint, heading, section, sign};
 use crate::app::App;
+use crate::forwards::Then;
 
 /// Something that runs, where it can be reached, and how it is ended.
 struct Going {
     key: String,
     name: String,
-    /// Not known for what runs elsewhere, which is not reached by an address of this computer.
+    /// On the computer that it runs on.
     ports: Vec<u16>,
     /// An agent started it.
     of_agent: bool,
@@ -24,7 +27,7 @@ pub fn part(app: &App, look: &Look) -> Option<El> {
     let texts = look.texts;
     let going = going(app, look);
     let (servers, others): (Vec<_>, Vec<_>) = going.into_iter().partition(|it| !it.ports.is_empty());
-    let servers: Vec<El> = servers.into_iter().flat_map(|it| served(it, look)).collect();
+    let servers: Vec<El> = servers.into_iter().flat_map(|it| served(app, it, look)).collect();
     let others: Vec<El> = others.into_iter().map(|it| other(it, look)).collect();
     let part = |key, name, lines: Vec<El>| {
         let heading = (!lines.is_empty()).then(|| heading(name, None, look));
@@ -39,7 +42,6 @@ pub fn part(app: &App, look: &Look) -> Option<El> {
 
 fn going(app: &App, look: &Look) -> Vec<Going> {
     let tasks = app.thread().map_or(&[][..], |it| &it.background);
-    let far = app.elsewhere().is_some();
     let owners: Vec<Option<usize>> = app.servers.iter().map(|it| started_by(tasks, it.since)).collect();
     let tasks = tasks.iter().enumerate().map(|(index, task)| {
         let own = app.servers.iter().zip(&owners).filter(|it| *it.1 == Some(index));
@@ -47,7 +49,7 @@ fn going(app: &App, look: &Look) -> Vec<Going> {
         Going {
             key: task.id.clone(),
             name: task.title.clone(),
-            ports: own.flat_map(|it| it.0.ports.iter().copied()).filter(|_| !far).collect(),
+            ports: own.flat_map(|it| it.0.ports.iter().copied()).collect(),
             of_agent: true,
             time: (task.since > 0).then(|| duration(look.texts, app.now.saturating_sub(task.since))),
             stop: Box::new(move |app| app.stop_background(id.clone())),
@@ -58,7 +60,7 @@ fn going(app: &App, look: &Look) -> Vec<Going> {
         Going {
             key: format!("program-{}", program.pid),
             name: program.name.clone(),
-            ports: if far { Vec::new() } else { program.ports.clone() },
+            ports: program.ports.clone(),
             of_agent: false,
             time: None,
             stop: Box::new(move |app| app.end_program(&it)),
@@ -93,20 +95,60 @@ fn stop(name: &str, stop: Box<dyn Fn(&mut App)>, look: &Look) -> El {
         .on_press(stop)
 }
 
+/// Makes the port one of this computer, or ends that. Always seen while it holds one here.
+fn cable(app: &App, of: Arc<str>, port: u16, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let here = app.forwards.get(&of, port).map(|it| it.here);
+    let opening = app.forwards.is_opening(&of, port);
+    let (name, help) = match here {
+        Some(here) => (texts.port_stop, texts.port_is_here.replacen("{}", &here.to_string(), 1)),
+        None => (texts.port_new, texts.port_to_here.to_owned()),
+    };
+    let ink = if here.is_some() { t.primary } else { t.muted_foreground };
+    let sign = if opening { working(look, ink) } else { icon(&icons::CABLE, 14.0).color(ink).a11y_hidden() };
+    let button = row()
+        .key("cable")
+        .size(size::TARGET, size::TARGET)
+        .center()
+        .radius(size::SMALL_ROW_RADIUS)
+        .hover_fill(faint(look))
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(format!("{name}: {port}"))
+        .help(help)
+        .focusable(true)
+        .child(sign)
+        .on_press(move |app: &mut App| {
+            if here.is_some() || opening {
+                app.forwards.end(&of, port);
+            } else {
+                app.forward(&of, port, Then::Nothing);
+            }
+        });
+    if here.is_some() || opening { button } else { button.group_opacity(0.0, 1.0) }
+}
+
 /// A line for each address. The first one also ends the program.
-fn served(going: Going, look: &Look) -> Vec<El> {
+fn served(app: &App, going: Going, look: &Look) -> Vec<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     let Going { key, name, ports, of_agent, stop: end, .. } = going;
     let by = if of_agent { texts.by_agent.replacen("{}", &name, 1) } else { name.clone() };
     let mut end = Some(end);
+    let control = if cfg!(target_os = "macos") { "⌘" } else { texts.key_ctrl };
+    let how = texts.open_port.replacen("{}", control, 1);
+    let far = app.ports_of();
     let line = |port: u16| {
+        let here = far.as_ref().and_then(|it| app.forwards.get(it, port)).map(|it| it.here);
+        let to = here.map(|it| texts.port_to.replacen("{}", &it.to_string(), 1));
+        // First, as the end is what does not fit.
+        let by = to.into_iter().chain([by.clone()]).collect::<Vec<_>>().join(" · ");
         let about = col()
             .key("about")
             .grow(1.0)
             .min_w(0.0)
             .gap(2.0)
             .child(super::lines::name(&format!("localhost:{port}"), look))
-            .child(text(by.clone()).font(font::TINY).color(t.muted_foreground).truncate());
+            .child(text(by).key("by").font(font::TINY).color(t.muted_foreground).truncate());
         let main = bare(sign(&icons::GLOBE, look))
             .key(format!("port-{port}"))
             .h(46.0)
@@ -115,12 +157,13 @@ fn served(going: Going, look: &Look) -> Vec<El> {
             .min_w(0.0)
             .cursor(Cursor::Pointer)
             .role("link")
-            .label(format!("{}: {port}", texts.open_port))
-            .help(texts.open_port)
+            .label(format!("localhost:{port}"))
+            .help(how.clone())
             .focusable(true)
             .child(about.a11y_hidden())
             .on_press(move |app: &mut App, tx: &mut Tx| {
-                app.open_in_browser(format!("http://localhost:{port}"), tx)
+                let url = format!("http://localhost:{port}");
+                if tx.mods().cmd { app.open_outside(&url, tx) } else { app.open_in_browser(url, tx) }
             });
         row()
             .key(format!("{key}-{port}"))
@@ -132,6 +175,7 @@ fn served(going: Going, look: &Look) -> Vec<El> {
             .hover_fill(faint(look))
             .role("listitem")
             .child(main)
+            .children(far.clone().map(|it| cable(app, it, port, look)))
             .children(end.take().map(|it| stop(&name, it, look)))
     };
     ports.into_iter().map(line).collect()

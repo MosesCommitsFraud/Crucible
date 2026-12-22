@@ -661,6 +661,11 @@ impl Link {
         self.wish_at(address, Wish::Folder(address.map(Into::into), path));
     }
 
+    /// The same on `home`, `None` for this computer.
+    pub fn accounts_at(&self, home: Option<&str>, call: Call) {
+        self.wish_at(home, Wish::Accounts(call));
+    }
+
     pub fn accounts_of(&self, address: &str) {
         self.wish_of(address, Wish::Accounts(Call::Accounts));
     }

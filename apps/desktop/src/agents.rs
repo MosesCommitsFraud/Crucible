@@ -3,8 +3,9 @@
 pub mod care;
 pub mod coloring;
 pub mod extensions;
+pub mod models;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use crucible_kit::Look;
 use crucible_proto::{Account, Call, ModelClass, TerminalId, TerminalPlace, ThreadId};
@@ -62,6 +63,9 @@ pub struct Agents {
     /// Models that were just switched off or on, and whether they were hidden before. They keep their place until
     /// the list is opened again.
     pub placed: HashMap<(String, String), bool>,
+    pub custom: models::Custom,
+    /// The accounts whose choices about models were given to the daemon.
+    pub handed: BTreeSet<String>,
     /// The list of classes of each model.
     pub classing: HashMap<(String, String), MenuState>,
     pub care: care::Care,
@@ -121,6 +125,7 @@ impl App {
                 link.accounts(Call::RemoveAccount { account });
             }
         }
+        self.hand_over_models();
         self.start_again();
         // Who writes short texts depends on who is signed in.
         self.ask_writing();

@@ -3,6 +3,7 @@
 
 mod adding;
 mod coloring;
+mod custom;
 mod detail;
 mod models;
 mod update;

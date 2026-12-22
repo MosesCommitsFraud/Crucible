@@ -4,6 +4,15 @@ use crucible_proto::{AccountSetup, Install, Offer, Upkeep, Variable, Way};
 
 use super::*;
 
+/// One that the agent does not name.
+fn own_model(app: &mut App) {
+    let model =
+        Model { efforts: vec!["low".into(), "max".into()], ..Model::new("gpt-7-preview", "GPT-7 Preview") };
+    let account = &mut app.accounts[0];
+    account.models.push(Model { custom: true, ..model.clone() });
+    account.setup = Some(Box::new(AccountSetup { models: vec![model], ..AccountSetup::default() }));
+}
+
 const SIGNED_OUT: &str = "OpenCode is not signed in";
 
 pub const SCENES: &[Scene] = &[
@@ -47,6 +56,16 @@ pub const SCENES: &[Scene] = &[
             Some(Box::new(AccountSetup { color: "#16a34a".into(), ..AccountSetup::default() }));
         let codex = app.accounts[0].id.clone();
         app.toggle_coloring(&codex);
+    }),
+    ("providers-models", |app| {
+        two(app);
+        own_model(app);
+    }),
+    ("providers-model", |app| {
+        two(app);
+        own_model(app);
+        let own = app.accounts[0].models.iter().find(|it| it.custom);
+        app.agents.custom.editing = own.map(crate::agents::models::Draft::new);
     }),
     ("providers-update", |app| {
         two(app);

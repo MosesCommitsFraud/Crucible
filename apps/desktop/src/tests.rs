@@ -5743,7 +5743,8 @@ fn an_account_shows_its_details_beside_the_list() {
     // A model leaves the choice with its switch.
     let models = window.rt.state.accounts.iter().find(|it| it.id == work).unwrap().models.clone();
     window.click(&format!("/model-{work}-{}/choice", models[0].id));
-    assert!(window.rt.state.hidden.contains(&(work.clone(), models[0].id.clone())));
+    let now = window.rt.state.accounts.iter().find(|it| it.id == work).unwrap();
+    assert!(crate::agents::models::is_hidden(&window.rt.state, now, &models[0]));
 
     let mut narrow = Window::sized((900.0, 1600.0), |app| *app = scene("agents"));
     narrow.settle();
@@ -6212,7 +6213,10 @@ fn everything_to_press_is_big_enough_to_hit() {
         "origin-strip",
         "origin-way",
     ];
-    let spared = [&["comment", "way-0", "way-1", "hue", "reset", "turns"][..], &signs, &time].concat();
+    // What is done with a model stands in its line, up to four signs beside each other, and the lines are higher.
+    let models = ["model-up", "model-down", "model-edit", "model-remove"];
+    let spared =
+        [&["comment", "way-0", "way-1", "hue", "reset", "turns"][..], &signs, &time, &models].concat();
     let mut found = Vec::new();
     // The gallery also shows the smallest size there is, which only stands where nothing else is near.
     for (name, _) in demo::SCENES.iter().filter(|it| it.0 != "gallery") {

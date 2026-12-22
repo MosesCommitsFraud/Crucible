@@ -139,12 +139,11 @@ impl Fields {
         });
         let wrong = self.variables.iter().any(Row::wrong);
         AccountSetup {
-            off: known.off,
             program: said(&self.program),
             home: said(&self.home),
             arguments: said(&self.arguments),
             variables: if wrong { known.variables.clone() } else { named.collect() },
-            color: known.color.clone(),
+            ..known.clone()
         }
     }
 }
@@ -176,6 +175,7 @@ impl App {
         self.agents.listed = Some(account.to_owned());
         self.agents.filter = TextEdit::new("");
         self.agents.placed.clear();
+        self.agents.custom = super::models::Custom::default();
         (self.agents.email_shown, self.agents.coloring) = (false, None);
         self.agents.care.shown = None;
         self.fields_known();
@@ -258,12 +258,17 @@ impl App {
     /// Everything as if nobody had set it, except whether it is on.
     pub fn reset_account(&mut self, account: &str) {
         let Some(found) = self.accounts.iter().find(|it| it.id == account) else { return };
-        let off = found.off();
+        let known = found.setup.as_deref().cloned().unwrap_or_default();
+        // What was chosen about its models is no part of how it starts.
+        let AccountSetup { off, models, hidden, starred, order, .. } = known;
         if let Some(link) = self.link.as_ref().filter(|_| !found.own) {
             link.accounts(Call::RenameAccount { account: account.to_owned(), name: String::new() });
         }
         self.agents.care.fields = Fields::default();
-        self.set_up_account(account, AccountSetup { off, ..AccountSetup::default() });
+        self.set_up_account(
+            account,
+            AccountSetup { off, models, hidden, starred, order, ..AccountSetup::default() },
+        );
     }
 
     pub fn add_variable(&mut self, tx: &mut Tx) {

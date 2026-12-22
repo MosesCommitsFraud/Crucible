@@ -332,7 +332,7 @@ pub struct App {
     pub title: String,
     /// The first language of the system.
     pub language: Option<String>,
-    pub picks: std::collections::HashMap<&'static str, rune_kit::headless::SelectState>,
+    pub picks: std::collections::HashMap<std::borrow::Cow<'static, str>, rune_kit::headless::SelectState>,
     /// Models that are not offered, by their account.
     pub hidden: BTreeSet<(String, String)>,
     /// Models the user marked with a star, by their account.
@@ -898,6 +898,7 @@ impl App {
             News::Folder(path, folder) => self.folder_known(&path, folder),
             News::Repository(project, repository) => {
                 self.repositories.insert(project, repository);
+                self.settle_weighing();
             }
             News::MovedThread(thread, result) => self.moved_thread(thread, result),
             News::Setup(project, known) => self.setup_known(project, known),
@@ -924,7 +925,10 @@ impl App {
             News::LocalFailed(failure) => {
                 (self.machine.acting, self.machine.model_failed) = (None, Some(failure))
             }
-            News::Load(result) => self.machine.load = result.ok(),
+            News::Load(result) => {
+                self.machine.load = result.ok();
+                self.weighed(&None, self.machine.load.clone().as_ref());
+            }
             News::Hand(answer) => self.handed(answer),
             News::Vms(home, answer, acted) => self.vms_known(home, answer, acted),
             News::ToolGroups(off) => self.machine.groups_off = Some(off),
@@ -1576,6 +1580,7 @@ impl App {
         self.start_as_set();
         self.look_at_project();
         self.look_at_terminal();
+        self.weigh();
     }
 
     /// Puts the keyboard where a message is written, once it is shown.

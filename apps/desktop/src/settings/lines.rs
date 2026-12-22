@@ -1,6 +1,8 @@
 //! What the pages of the settings are put together from: titled groups of rows, each with a name, what it means and
 //! something to set it with. Their measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
 
+use std::borrow::Cow;
+
 use crucible_kit::{Button, Kind, Look, Size, field_after};
 use crucible_theme::{font, icons, size};
 use rune::{Color, El, Shadow, TextStyle, Tx, col, el, icon, row, text};
@@ -169,29 +171,55 @@ impl Pick<'_> {
         layer: &mut Vec<El>,
         choose: impl Fn(&mut App, usize, &mut Tx) + Clone + 'static,
     ) -> El {
+        let Self { key, name, choices, chosen, wide, picture, .. } = self;
+        let list = List { key: key.into(), name, choices, chosen, wide, picture };
+        list.build(app, look, layer, choose)
+    }
+}
+
+/// A field that opens a list of choices. Where there is one for each of many things, `key` tells them apart.
+pub struct List<'a> {
+    pub key: Cow<'static, str>,
+    pub name: &'a str,
+    pub choices: &'a [&'a str],
+    pub chosen: Option<usize>,
+    pub wide: f32,
+    pub picture: Option<El>,
+}
+
+impl List<'_> {
+    pub fn build(
+        self,
+        app: &App,
+        look: &Look,
+        layer: &mut Vec<El>,
+        choose: impl Fn(&mut App, usize, &mut Tx) + Clone + 'static,
+    ) -> El {
         /// What is in a field besides the words, and how wide it gets at most.
         const BESIDE: f32 = 36.0;
         const WIDEST: f32 = 320.0;
-        let Self { key, name, choices, chosen, wide, picture, .. } = self;
+        let Self { key, name, choices, chosen, wide, picture } = self;
         let options: Vec<_> =
             choices.iter().enumerate().map(|(at, it)| SelectOption::new(at.to_string(), *it)).collect();
         let current = chosen.map(|it| it.to_string());
-        let state = app.picks.get(key).copied().unwrap_or_default();
+        let state = app.picks.get(&key).copied().unwrap_or_default();
         let shown = chosen.and_then(|it| choices.get(it)).copied().unwrap_or_default();
         let words = rune::text::measure(shown, &[], font::UI, None).0.ceil();
         let wide = if picture.is_some() { wide } else { wide.max((words + BESIDE).min(WIDEST)) };
+        let id = format!("{key}-choice");
+        let twin = key.clone();
         // The kit's own field is smaller than ours, the list below it is not.
-        let field = headless::Select::new(format!("{key}-choice"))
+        let field = headless::Select::new(id.clone())
             .options(options.clone())
             .label(name)
             .current(current.as_deref())
-            .open_state(&state, move |app: &mut App| app.picks.entry(key).or_default())
+            .open_state(&state, move |app: &mut App| app.picks.entry(twin.clone()).or_default())
             .trigger(field_after(look, picture, shown, wide, state.is_open()))
             .build_trigger();
-        Select::options(format!("{key}-choice"), options)
+        Select::options(id, options)
             .label(name)
             .current(current.as_deref())
-            .open_state(&state, move |app: &mut App| app.picks.entry(key).or_default())
+            .open_state(&state, move |app: &mut App| app.picks.entry(key.clone()).or_default())
             .on_choose(move |app: &mut App, id, tx| {
                 if let Ok(at) = id.parse() {
                     choose(app, at, tx);

@@ -15,10 +15,12 @@ use crate::app::{App, Connection};
 use crate::handing::Home;
 use crate::others::{Other, Reach, Thing};
 
+pub mod balance;
 pub mod join;
 mod map;
 mod page;
 mod row;
+mod shares;
 
 pub use map::Node;
 pub use page::{dialogs, page};
@@ -45,6 +47,8 @@ pub struct Own {
     pub shape: Option<Shape>,
     /// Known, but not connected.
     pub off: bool,
+    /// How gladly new threads start there.
+    pub share: balance::Liking,
 }
 
 /// What the window remembers of them.
@@ -55,6 +59,8 @@ pub struct Kept {
     pub own: BTreeMap<String, Own>,
     /// The page shows them as a list rather than on a map.
     pub listed: bool,
+    /// New threads start on the computer with the most room.
+    pub balanced: bool,
 }
 
 /// What of the page is open or chosen.
@@ -67,6 +73,9 @@ pub struct Environments {
     pub menus: HashMap<Home, MenuState>,
     /// The computer that gets another name.
     pub renaming: Option<(Home, TextEdit)>,
+    /// The settings about how threads are spread are open.
+    pub shares: bool,
+    weighing: Option<balance::Weighing>,
 }
 
 const NAME: &str = "environment-name";
@@ -103,7 +112,7 @@ fn host_in(address: &str) -> &str {
 }
 
 impl App {
-    fn own_of(&self, home: &Home) -> Option<&Own> {
+    pub(crate) fn own_of(&self, home: &Home) -> Option<&Own> {
         self.environments.kept.own.get(home.as_deref().unwrap_or_default())
     }
 

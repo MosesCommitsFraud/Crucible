@@ -141,7 +141,7 @@ impl App {
 
     /// A line is left, or the list of one of its fields is open.
     fn left_laters(&mut self, within: bool) {
-        let choosing = WHEN.iter().chain(&UNIT).any(|it| self.picks.get(it).is_some_and(|it| it.is_open()));
+        let choosing = WHEN.iter().chain(&UNIT).any(|it| self.picks.get(*it).is_some_and(|it| it.is_open()));
         if !within && !choosing {
             self.sort_laters();
         }

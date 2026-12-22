@@ -77,6 +77,7 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 - Name, Symbol und „ausgeschaltet“ gehören dem Fenster. Ausgeschaltet trennt es die Verbindung und zeigt nichts von dem Rechner. Dort läuft alles weiter.
 - Beim Hinzufügen bietet das Fenster die Namen aus `~/.ssh/config` und `~/.ssh/known_hosts` an. Es fragt dafür keinen Rechner.
 - „Fernzugriff“ hat keinen Schalter für das Netz, denn der Daemon öffnet keinen Port. Die Seite nennt die Adresse für SSH.
+- Die Lastverteilung ist aus, bis du sie einschaltest. Sie gilt für Projekte, deren Repository auf dem Server dasselbe ist, und nur für Rechner, die verbunden sind und das gewählte Konto haben. Das Fenster fragt beim Öffnen eines Threads alle Rechner nach ihrer Auslastung und rechnet: Vorliebe mal Prozessoren mal freier Anteil der CPU mal freier Anteil des Speichers. Sobald du etwas am neuen Thread wählst, bleibt er, wo er ist.
 
 ## VMs
 

@@ -123,7 +123,7 @@ impl App {
         there.filter(|it| it.trusted).map(|it| it.id).collect()
     }
 
-    fn accounts_on(&self, home: &Home) -> Vec<String> {
+    pub(crate) fn accounts_on(&self, home: &Home) -> Vec<String> {
         let accounts = match home {
             None => &self.accounts,
             Some(address) => match self.others.all.iter().find(|it| it.address == *address) {

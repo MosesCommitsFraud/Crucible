@@ -21,6 +21,7 @@ use crate::app::{App, Connection, Notice, Setup};
 use crate::attach::{Attached, plain};
 use crate::choice::Of;
 use crate::commit::{Act, Committing, Leaving, Onward, Writing};
+use crate::environments::balance::Liking;
 use crate::files::{Editor, EditorKind};
 use crate::link::{News, PullsFound};
 use crate::making::Kind;
@@ -1193,6 +1194,15 @@ const OWN: &[Scene] = &[
         let server: crate::handing::Home = Some("anna@server".into());
         app.choose_shape(&server, Shape::Linux);
         app.environments.menus.entry(server).or_default().open();
+    }),
+    ("environments-balance", |app| {
+        machines(app);
+        app.environments.kept.listed = true;
+        app.environments.kept.balanced = true;
+        app.environments.shares = true;
+        app.choose_share(&Some("anna@server".into()), Liking::Prefer);
+        app.choose_share(&Some("laptop".into()), Liking::Never);
+        app.page = Some(Page::Environments);
     }),
     ("access", |app| {
         brought(app);

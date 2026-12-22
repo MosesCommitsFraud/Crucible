@@ -51,7 +51,12 @@ pub fn card(
     };
     let rest = top.split_off(usize::from(top.first().is_some_and(|it| it.part == Part::ProjectIcon)));
     let pinned = facts.pinned.then(|| pin(look));
-    let parts = line.parts(&top).into_iter().chain(pinned).chain(line.parts(&rest)).collect::<Vec<_>>();
+    let parts = unsent(facts, look)
+        .into_iter()
+        .chain(line.parts(&top))
+        .chain(pinned)
+        .chain(line.parts(&rest))
+        .collect::<Vec<_>>();
     let parts = row().key("parts").grow(1.0).shrink().min_w(0.0).gap(6.0).center_y().children(parts);
     let two = |it: El, on: Line, one: f32| match (wraps && titled == on, grows) {
         (false, _) => it.h(one).center_y(),
@@ -158,6 +163,12 @@ pub fn title(facts: &Facts, wraps: bool, look: &Look) -> El {
 pub fn pin(look: &Look) -> El {
     let color = look.theme.t.sidebar_muted.alpha(0.65);
     icon(&icons::PIN, 12.0).key("pinned").color(color).label(look.texts.pin)
+}
+
+/// Says that something was written in it and not sent.
+pub fn unsent(facts: &Facts, look: &Look) -> Option<El> {
+    let said = look.texts.unsent_draft;
+    facts.unsent.then(|| super::unsent::pen(look).label(said).help(said))
 }
 
 /// What the project of a thread is recognised by.

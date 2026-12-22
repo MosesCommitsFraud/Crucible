@@ -136,7 +136,9 @@ fn card<M>(chosen: bool, look: &Look, press: impl IntoPressHandler<M>) -> El {
             color: Color::BLACK.alpha(0.08),
             ..Shadow::default()
         }),
-        (false, false) => face.fill(t.background).border(1.0, t.border).hover_fill(t.muted.alpha(0.5)),
+        (false, false) => {
+            face.fill(t.background).border(1.0, t.border).hover_fill(t.muted.alpha(t.muted.a * 0.5))
+        }
     }
 }
 

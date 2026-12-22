@@ -174,6 +174,8 @@ The page about source control in `apps/desktop/src/settings/forges.rs` and the f
 
 What a model is told that writes short texts in `apps/daemon/src/writing`, how its answers are cleaned and which one is taken follow `packages/provider-core/src/server` (`textGenerationPrompts.ts`, `textGenerationUtils.ts`, `threadTitleContext.ts`), `apps/server/src/textGeneration`, `apps/server/src/git/GitManager.ts` and `packages/shared/src/git.ts` at the same commit, shortened where Crucible has nothing like it. Where the form of a pull request is looked for in `crates/git/src/template.rs` follows `packages/source-control-github` and its neighbours there. How the programs are started for that in `crates/claude/src/question.rs`, `crates/codex/src/question.rs` and `crates/opencode/src/question.rs` follows the files there and in `packages/provider-opencode`.
 
+How new threads that were not sent are listed in `apps/desktop/src/unsent.rs` and `apps/desktop/src/sidebar/unsent.rs` follows `apps/web/src/components/sidebar/SidebarDraftBlock.tsx`, `apps/web/src/hooks/useHandleNewThread.ts` and `apps/web/src/components/threadActionMenu.logic.ts` at the same commit.
+
 ```text
 MIT License
 

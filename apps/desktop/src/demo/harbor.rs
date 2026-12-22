@@ -355,6 +355,25 @@ pub const SCENES: &[Scene] = &[
         colored(app);
     }),
     ("harbor-menu", |app| thread_menu(app, None)),
+    ("harbor-unsent", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.clock = || NOW;
+        let open = app.open;
+        let projects = overview::projects(app).iter().map(|it| it.id).take(2).collect::<Vec<_>>();
+        for (project, text) in projects.into_iter().zip(["Compare the two export formats", ""]) {
+            app.new_thread(Some(project));
+            app.rewrite(text);
+            if text.is_empty() {
+                app.add(None, crate::attach::plain(std::path::Path::new("/data/notes/export.pdf")));
+            }
+        }
+        let other = titled(app, "Fix the flaky checkout test");
+        if let (Some(open), Some(other)) = (open, other) {
+            app.open(other);
+            app.rewrite("Try it with one worker");
+            app.open(open);
+        }
+    }),
     ("harbor-flat", |app| {
         show(app, "Sync offline edits on reconnect");
         app.list.grouping = overview::Grouping::Flat;

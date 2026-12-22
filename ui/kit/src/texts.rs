@@ -487,6 +487,9 @@ texts! {
     discard_section: "Diese Änderung verwerfen", "Discard this change";
     discard_file: "Änderungen an dieser Datei verwerfen", "Discard the changes to this file";
     discarded: "Änderungen verworfen", "Changes discarded";
+    unsent_draft: "Nicht gesendeter Entwurf", "Unsent draft";
+    discard_draft: "Entwurf verwerfen", "Discard draft";
+    draft_discarded: "Verworfen", "Discarded";
     commit: "Committen", "Commit";
     commit_and_push: "Committen & pushen", "Commit & push";
     pull_request: "Pull Request", "Pull request";
@@ -4073,6 +4076,7 @@ texts! {
     more_threads: ("1 weiterer", "{n} weitere anzeigen"), ("1 more", "show {n} more");
     last_days: ("Letzter Tag", "Letzte {n} Tage"), ("Last day", "Last {n} days");
     before_days: ("Älter als 1 Tag", "Älter als {n} Tage"), ("Older than 1 day", "Older than {n} days");
+    attached_count: ("1 Anhang", "{n} Anhänge"), ("1 attachment", "{n} attachments");
     only_attached: ("(1 Anhang)", "({n} Anhänge)"), ("(1 attachment)", "({n} attachments)");
     models_count: ("1 Modell", "{n} Modelle"), ("1 model", "{n} models");
     starred_count: ("1 Favorit", "{n} Favoriten"), ("1 favorite", "{n} favorites");

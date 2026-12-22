@@ -172,6 +172,6 @@ fn what_an_earlier_version_kept_is_still_read() {
     app.save();
     let written = std::fs::read(folder.path().join("window.json")).unwrap();
     let again: Kept = serde_json::from_slice(&written).unwrap();
-    assert_eq!((again.themes.len(), again.draft.as_str()), (2, "Hallo"));
+    assert_eq!((again.themes.len(), again.unsent[0].text.as_str()), (2, "Hallo"));
     assert_eq!(again.themes[1]["name"], "Later");
 }

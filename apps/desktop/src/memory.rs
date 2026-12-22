@@ -19,6 +19,7 @@ use crate::shortcuts::Shortcuts;
 use crate::stash::Stashed;
 use crate::tabs::Panel;
 use crate::terminals::Rack;
+use crate::unsent::Unsent;
 
 const FILE: &str = "window.json";
 /// What the user changed about the shortcuts, to be edited by hand as well.
@@ -29,9 +30,14 @@ const PACE: Time = 1000;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Kept {
-    /// For a new thread.
+    /// The one for a new thread, as earlier versions kept it.
+    #[serde(skip_serializing)]
     pub draft: String,
+    /// New threads that were begun, and which of them was in the field.
+    pub unsent: Vec<Unsent>,
+    pub writing: Option<ThreadId>,
     pub drafts: BTreeMap<ThreadId, String>,
+    #[serde(skip_serializing)]
     pub attached: Vec<Attachment>,
     pub attached_to: BTreeMap<ThreadId, Vec<Attachment>>,
     /// Drafts put aside.

@@ -57,7 +57,7 @@ impl App {
     }
 
     fn first_nine(&self) -> Vec<ThreadId> {
-        overview::listed(self).iter().take(9).map(|it| it.id).collect()
+        self.listed_rows().into_iter().take(9).collect()
     }
 
     /// Opens one of the first nine with its number, to write in it.
@@ -66,15 +66,14 @@ impl App {
         let shown =
             if self.list.numbered.is_empty() { self.first_nine() } else { self.list.numbered.clone() };
         if let Some(thread) = shown.get(index) {
-            self.open(*thread);
-            self.write(tx);
+            self.go_to_row(*thread, tx);
         }
     }
 
     /// The next thread of the list, or the one before.
     pub fn step_thread(&mut self, down: bool, tx: &mut Tx) {
-        let listed: Vec<_> = overview::listed(self).iter().map(|it| it.id).collect();
-        let at = self.open.and_then(|open| listed.iter().position(|it| *it == open));
+        let listed = self.listed_rows();
+        let at = self.row_here().and_then(|open| listed.iter().position(|it| *it == open));
         let next = match at {
             Some(at) if down => at + 1,
             Some(at) => at.wrapping_sub(1),
@@ -82,8 +81,7 @@ impl App {
             None => listed.len().wrapping_sub(1),
         };
         if let Some(thread) = listed.get(next) {
-            self.open(*thread);
-            self.write(tx);
+            self.go_to_row(*thread, tx);
         }
     }
 

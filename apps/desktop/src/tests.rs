@@ -67,6 +67,7 @@ mod themes;
 mod timeline;
 mod tools;
 mod trees;
+mod unsent;
 mod usage;
 mod writing;
 
@@ -1986,7 +1987,12 @@ fn drafts_stay_with_their_thread() {
     assert_eq!(app.draft().text, "");
     app.open(threads[0]);
     assert_eq!(app.draft().text, "for the first");
+    // The one for a new thread waits in a row of its own.
     app.new_thread(None);
+    assert_eq!(app.draft().text, "");
+    let kept = app.kept_unsent();
+    assert_eq!(kept.iter().map(|it| it.text.as_str()).collect::<Vec<_>>(), ["for a new thread"]);
+    app.open_unsent(kept[0].id);
     assert_eq!(app.draft().text, "for a new thread");
 }
 
@@ -2840,7 +2846,7 @@ fn what_was_typed_is_there_again_after_a_restart() {
     drop(window);
 
     let mut window = remembering();
-    assert_eq!(window.rt.state.draft().text, "for a new thread");
+    assert_eq!(window.rt.state.kept_unsent()[0].text, "for a new thread");
     assert!(window.rt.state.list.closed.contains(&project));
     assert_eq!(window.rt.state.list.grouping, Grouping::Flat);
     // The scene makes its projects anew, so this one is no place to be in any more.

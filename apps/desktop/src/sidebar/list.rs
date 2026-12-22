@@ -8,7 +8,7 @@ use crucible_proto::{Thread, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Tx, col, el, icon, row, spacer, text};
 
-use super::{RING, folder, parts, row as thread, small};
+use super::{RING, folder, parts, row as thread, small, unsent};
 use crate::app::{App, Connection};
 use crate::making;
 use crate::overview::{self, Grouping, Shelf};
@@ -93,6 +93,7 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
     if list.is_empty() {
         list.push(nobody(app, look));
     }
+    list.splice(..0, unsent::list(app, look));
     // They rest at the bottom, as long as there is room above them.
     list.push(spacer().key("rest"));
     list.extend(working(app, look));

@@ -108,10 +108,13 @@ fn input(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             let takes = key.key == Key::Tab && !key.mods.shift && app.take_next_step(texts);
             // The field would take the keys that decide a permission for its own, so they are asked first.
             let decides = app.decides().is_some() && app.shortcut_key(key, tx);
+            // The same for those that lead from message to message. It would move the caret with them.
+            let between = key.mods.alt && matches!(key.key, Key::Up | Key::Down);
             decides
                 || takes
                 || app.menu_key(key, texts, tx)
                 || app.stash_key(key, tx)
+                || (between && app.shortcut_key(key, tx))
                 || app.choose_by_key(key, true, tx)
                 || app.recall_key(key)
                 || app.markdown_key(key)

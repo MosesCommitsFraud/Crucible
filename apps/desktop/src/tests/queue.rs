@@ -62,7 +62,8 @@ fn a_waiting_message_is_changed_moved_and_removed() {
         window.click(&format!("/queue/{first}/actions/remove"));
         window.until(|app| queue(app) == ["say two"]);
         // Only without a draft there is something to stop.
-        *window.rt.state.draft_mut() = TextEdit::new("");
+        window.rt.update(|app, _| *app.draft_mut() = TextEdit::new(""));
+        window.settle();
         window.click("/stop");
         window.until(|app| !app.chat.working());
         assert_eq!(window.rt.state.problem, None);

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crucible_kit::Texts;
-use crucible_proto::{Failure, Folder, HostKind};
+use crucible_proto::{Failure, Folder, ForgeHost, HostKind};
 use crucible_theme::icons;
 use rune::{FileDialogOptions, TextEdit, Tx};
 
@@ -28,6 +28,10 @@ pub struct Adding {
     pub found: Option<Result<Folder, Failure>>,
     /// Whether the user took what is written before the folder was known.
     pub taken: bool,
+    /// The servers a new project can be put on.
+    pub hosts: Vec<ForgeHost>,
+    /// The one that is chosen.
+    pub on: Option<HostKind>,
 }
 
 /// The folder of a path that is being written, and what stands of the name in it.
@@ -316,9 +320,10 @@ impl App {
         let Some(palette) = &mut self.palette else { return };
         match palette.view() {
             Some(View::Name) if ready => {
-                let folder = palette.search.text.trim().to_owned();
+                let (folder, hosted) = (palette.search.text.trim().to_owned(), palette.hosted());
                 self.palette = None;
-                self.make(None, self.projects_folder().join(folder).to_string_lossy().into_owned());
+                let folder = self.projects_folder().join(folder).to_string_lossy().into_owned();
+                self.make(None, folder, hosted);
             }
             Some(View::Address(host)) if ready => {
                 palette.adding.address = whole_address(&palette.search.text, host);
@@ -338,9 +343,9 @@ impl App {
         let Some((path, there)) = self.palette.as_ref().and_then(Palette::place) else { return };
         let Some(palette) = self.palette.take() else { return };
         match palette.view() {
-            Some(View::Target) => self.make(Some(palette.adding.address), path),
+            Some(View::Target) => self.make(Some(palette.adding.address), path, None),
             _ if there => self.add_project_at(&path, palette.adding.machine.as_ref()),
-            _ => self.make(None, path),
+            _ => self.make(None, path, None),
         }
     }
 

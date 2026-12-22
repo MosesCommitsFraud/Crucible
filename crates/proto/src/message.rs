@@ -208,6 +208,12 @@ pub enum Call {
         thread: ThreadId,
         publish: Publish,
     },
+    /// The same with the folder of a project. Without a commit there is nothing to put there yet, and the repository
+    /// only learns its server.
+    PublishProject {
+        project: ProjectId,
+        publish: Publish,
+    },
     /// The pull request of the branch the thread's folder is on. Asks the forge through its own program.
     Pull {
         thread: ThreadId,
@@ -1827,6 +1833,20 @@ mod tests {
                     private: true,
                     remote: "origin".into(),
                     ssh: true,
+                },
+            },
+            Call::PublishProject {
+                project: ProjectId::new(),
+                publish: Publish {
+                    host: ForgeHost {
+                        kind: crate::HostKind::Forgejo,
+                        name: "git.team".into(),
+                        account: None,
+                    },
+                    repository: "anna/app".into(),
+                    private: true,
+                    remote: "origin".into(),
+                    ssh: false,
                 },
             },
             Call::Pull { thread },

@@ -14,6 +14,7 @@ use super::items::{Below, Does, End, Item, Sign, Why};
 use super::{Palette, SEARCH, View, adding, hosts, search};
 use crate::app::App;
 use crate::emblem::{self, emblem};
+use crate::field::shown::tick;
 use crate::files::EditorKind;
 use crate::making;
 use crate::others::Thing;
@@ -390,6 +391,7 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
         });
     let line = if high { line.min_h(48.0).center_y() } else { line.center_y() };
     let line = if pointed { line.fill(t.accent) } else { line };
+    let line = if let End::Tick(on) = item.end { line.checked(on) } else { line };
     if item.off {
         return line.opacity(0.64).disabled(true);
     }
@@ -418,6 +420,7 @@ fn end(app: &App, end: &End, pointed: bool, faint: Color, look: &Look) -> Option
     Some(match end {
         End::Nothing => return None,
         End::When(it) => small(it).key("time"),
+        End::Tick(on) => tick(look.theme.dark, *on).key("tick").a11y_hidden(),
         End::Current => small(texts.current).key("current"),
         End::Theme(choice, on) => row()
             .key("theme")

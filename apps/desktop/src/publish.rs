@@ -14,7 +14,7 @@ pub use view::dialog;
 /// The field for the name of the repository.
 const NAME: &str = "publish-name";
 /// What the server is called here, unless the user says something else.
-const REMOTE: &str = "origin";
+pub const REMOTE: &str = "origin";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Step {
@@ -108,7 +108,7 @@ impl App {
     pub fn start_publish(&mut self) {
         if let (Some(thread), Some(leaving), Some(link)) = (self.open, &mut self.leaving, &self.link) {
             leaving.publish = Some(Publishing::default());
-            link.forge_hosts(thread);
+            link.forge_hosts(Some(thread));
         }
     }
 
@@ -118,6 +118,11 @@ impl App {
 
     pub fn forge_hosts_known(&mut self, found: Result<Vec<ForgeHost>, Failure>) {
         let repos = self.state.repos.clone();
+        if let Ok(hosts) = &found
+            && self.hosts_for_project(hosts)
+        {
+            return;
+        }
         let Some(publishing) = self.publishing() else { return };
         match found {
             // Which ones there are to choose from is up to the user.

@@ -24,6 +24,25 @@ fn does(
     Item::act(key, glyph, name, move |app, _, _| act(app, id))
 }
 
+/// A new thread where this one works.
+pub fn share(app: &App, thread: &Thread, texts: &Texts) -> Option<Item> {
+    let (id, branch) = (thread.id, app.tree_to_share(thread)?);
+    let item = Item::act("new-on-branch", &icons::MESSAGE_SQUARE_PLUS, "", move |app, _, tx| {
+        app.start_in_tree_of(id, tx);
+    });
+    Some(item.naming(texts.new_thread_on, branch).also(&[texts.new_thread, "worktree"]))
+}
+
+/// What its agent reads only at the start, such as skills and tools, is read again.
+pub fn restart(app: &App, thread: &Thread, texts: &Texts) -> Item {
+    let id = thread.id;
+    let item = Item::act("restart", &icons::ROTATE_CCW, texts.restart_session, move |app, texts, _| {
+        app.restart_session(id, texts);
+    });
+    let busy = app.state.active_turn(id).is_some();
+    item.also(&[texts.skills, texts.plugins, "MCP", "reset", "reload"]).off(busy)
+}
+
 /// What is said in it.
 pub fn talk(app: &App, thread: &Thread, texts: &Texts) -> Vec<Item> {
     let mut items = Vec::new();

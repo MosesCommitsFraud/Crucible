@@ -14,6 +14,7 @@ mod chat;
 mod chores;
 mod cite;
 mod clear;
+mod commands;
 mod compact;
 mod context;
 mod defaults;
@@ -2292,10 +2293,10 @@ fn threads_are_shown_in_one_list_from_the_palette() {
         window.press(Key::Enter);
         window.settle();
     };
-    choose(&mut window, texts().ungroup);
+    choose(&mut window, texts().boring_off);
     assert_eq!(window.rt.state.list.grouping, Grouping::Flat);
     assert!(has(&window, "/threads/inbox/rows") && has(&window, "/working/heading"));
-    choose(&mut window, texts().group_by_project);
+    choose(&mut window, texts().boring_on);
     assert_eq!(window.rt.state.list.grouping, Grouping::Project);
 
     // The same for the threads of one agent.

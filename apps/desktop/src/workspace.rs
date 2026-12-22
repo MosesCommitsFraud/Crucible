@@ -1,7 +1,7 @@
 //! Where a new thread works: in the folder of the project or in a worktree of its own, and from which branch.
 
 use crucible_kit::{Look, icon_button};
-use crucible_proto::{Thread, ThreadState};
+use crucible_proto::{Thread, ThreadId, ThreadState};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, FocusGroupAxis, Icon, Key, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::{Placement, Popover};
@@ -39,9 +39,27 @@ impl App {
     /// A new thread goes on in the worktree that was worked in last.
     pub fn share_tree(&mut self) {
         if let Some(thread) = self.previous_tree().map(|it| it.id) {
-            (self.origin, self.on_branch) = (None, None);
-            self.also.clear();
-            (self.apart, self.wished, self.beside) = (false, true, Some(thread));
+            self.share_tree_of(thread);
+        }
+    }
+
+    fn share_tree_of(&mut self, thread: ThreadId) {
+        (self.origin, self.on_branch) = (None, None);
+        self.also.clear();
+        (self.apart, self.wished, self.beside) = (false, true, Some(thread));
+    }
+
+    /// The branch another thread can go on with, in the worktree this one has for it.
+    pub fn tree_to_share<'a>(&self, thread: &'a Thread) -> Option<&'a str> {
+        thread.branch.as_deref().filter(|_| thread.project.is_some() && thread.gone.is_none())
+    }
+
+    /// Begins a new thread in the worktree of this one.
+    pub fn start_in_tree_of(&mut self, thread: ThreadId, tx: &mut Tx) {
+        if let Some(project) = self.state.threads.get(&thread).and_then(|it| it.project) {
+            self.new_thread(Some(project));
+            self.share_tree_of(thread);
+            self.write(tx);
         }
     }
 

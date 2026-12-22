@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crucible_kit::{KeepsFocus, Look};
-use crucible_proto::{Cloning, Failure, ProjectId, Reason};
+use crucible_proto::{Cloning, Failure, ProjectId, Publish, Reason};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, col, icon, row, text};
 
@@ -42,12 +42,15 @@ pub fn folder_of(app: &App, address: &str) -> PathBuf {
 }
 
 impl App {
-    /// Copies the repository into the folder, or starts an empty one there.
-    pub fn make(&mut self, address: Option<String>, folder: String) {
+    /// Copies the repository into the folder, or starts an empty one there and on a server.
+    pub fn make(&mut self, address: Option<String>, folder: String, hosted: Option<Publish>) {
         let Some(link) = &self.link else { return };
         let project = ProjectId::new();
         match address {
-            None => link.create_project(project, folder),
+            None => {
+                link.create_project(project, folder);
+                self.hosting.extend(hosted.map(|it| (project, it)));
+            }
             Some(address) => {
                 // The daemon's own list comes a little later.
                 let name = name_of(Kind::Empty, folder.rsplit(['/', '\\']).next().unwrap_or_default());
@@ -78,6 +81,10 @@ impl App {
     pub fn made(&mut self, project: ProjectId, result: Result<(), Failure>) {
         self.cloned.insert(project);
         self.clones.retain(|it| it.project != project);
+        if result.is_ok() {
+            self.host_project(project);
+        }
+        self.hosting.remove(&project);
         match result {
             // Whoever works in a thread by now stays there.
             Ok(()) if self.open.is_none() => self.choose_project(Some(project)),

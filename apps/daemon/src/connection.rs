@@ -464,6 +464,11 @@ async fn read(
                 later(message.id, &outgoing, async move { engine.publish(thread, publish).await });
                 continue;
             }
+            Call::PublishProject { project, publish } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.publish_project(project, publish).await });
+                continue;
+            }
             Call::CatchUp { thread } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move { engine.catch_up(thread).await });

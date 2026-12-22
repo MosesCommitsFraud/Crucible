@@ -515,6 +515,8 @@ pub struct App {
     /// The same for its plugins.
     pub plugins: HashMap<(String, Option<ProjectId>), Vec<crucible_proto::Plugin>>,
     pub palette: Option<Palette>,
+    /// Which part of the window had the keyboard before the palette took it.
+    pub area: Option<&'static str>,
     /// The actions of a project, while the user changes them.
     pub editing: Option<Editing>,
     /// How the projects want new worktrees made ready, as far as it is known.
@@ -546,6 +548,8 @@ pub struct App {
     pub placed: crate::placing::Placed,
     /// Those that ended since the window is connected. A list that was on its way may still name them.
     pub cloned: HashSet<ProjectId>,
+    /// What is made on a server for a new project once its folder is there.
+    pub hosting: HashMap<ProjectId, crucible_proto::Publish>,
     /// What would be lost with a worktree, until the user decided.
     pub unsaved: Option<Unsaved>,
     /// The time the user chooses to put threads off until.
@@ -798,6 +802,7 @@ impl App {
             start: Start::default(),
             servers: Vec::new(),
             palette: None,
+            area: None,
             editing: None,
             setups: HashMap::new(),
             skills: HashMap::new(),
@@ -819,6 +824,7 @@ impl App {
             placing: None,
             placed: crate::placing::Placed::default(),
             cloned: HashSet::new(),
+            hosting: HashMap::new(),
             unsaved: None,
             snoozing: None,
             deleting: None,
@@ -1264,6 +1270,7 @@ impl App {
             News::CaughtUp(thread, result) => self.caught_up(thread, result),
             News::ForgeHosts(found) => self.forge_hosts_known(found),
             News::Published(thread, result) => self.published(thread, result),
+            News::Hosted(kind, result) => self.project_hosted(kind, result),
             News::Uncommitted(thread, found) => self.uncommitted_known(thread, found),
             News::Pull(thread, pull, missing) => self.pulled(thread, pull, missing),
             News::Pulls(project, asked, found) => {
@@ -2518,6 +2525,13 @@ impl App {
     /// Whether a thread is put away once nothing happens in it for as long as the settings say.
     pub fn settle_alone(&mut self, thread: ThreadId, on: bool) {
         self.run(Command::SettleAlone { thread, on });
+    }
+
+    /// Its agent starts anew with the next message, and goes on with the same conversation.
+    pub fn restart_session(&mut self, thread: ThreadId, texts: &Texts) {
+        self.run(Command::Restart { thread });
+        let about = texts.session_restarts_detail.to_owned();
+        self.say(texts.session_restarts.to_owned(), Some(about), crate::toasts::Tone::Good);
     }
 
     pub fn set_terms(&self, terms: Terms) {

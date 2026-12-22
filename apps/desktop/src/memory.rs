@@ -54,6 +54,8 @@ pub struct Kept {
     pub started: bool,
     /// What stands beside the chats.
     pub panels: BTreeMap<ThreadId, Panel>,
+    /// How wide it is where it is as wide in every thread.
+    pub panels_wide: Option<f32>,
     /// Whether changes are shown in two columns.
     pub split: bool,
     pub aside: Aside,

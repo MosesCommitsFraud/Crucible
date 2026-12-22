@@ -1523,6 +1523,13 @@ const OWN: &[Scene] = &[
         spent(app);
         show_usage(app, Topic::Cost);
     }),
+    ("limits-used", |app| {
+        overview(app);
+        spent(app);
+        codex_limits(app);
+        app.settings.shows_used = true;
+        show_usage(app, Topic::Limits);
+    }),
     ("limits", |app| {
         overview(app);
         spent(app);

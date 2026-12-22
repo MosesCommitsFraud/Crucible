@@ -47,6 +47,15 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let width = width.build(app, look, layer, |app, at, _| {
         app.settings.chat_width = [ChatWidth::Comfortable, ChatWidth::Wide, ChatWidth::Full][at.min(2)];
     });
+    let panel = setting(
+        look,
+        "same-panel",
+        texts.same_panel,
+        Some(texts.same_panel_detail),
+        &[texts.off, texts.on],
+        (Some(now.same_panel.into()), Some(usual.same_panel.into())),
+        |app, at, _| app.settings.same_panel = at == 1,
+    );
     let sizes = SIZES.map(|it| format!("{it} %"));
     let sizes = sizes.each_ref().map(String::as_str);
     let place = |it: u16| SIZES.iter().position(|size| *size == it);
@@ -104,5 +113,5 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         (Some(now.math.into()), Some(usual.math.into())),
         |app, at, _| app.settings.math = at == 1,
     );
-    vec![contrast.row(look, None), glass.row(look, None), width, size, effort, formulas, more]
+    vec![contrast.row(look, None), glass.row(look, None), panel, width, size, effort, formulas, more]
 }

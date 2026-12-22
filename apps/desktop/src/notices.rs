@@ -37,6 +37,8 @@ impl Tells {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Wanted {
     pub threads: Tells,
+    /// Not about threads that are just done.
+    pub needed: bool,
     /// Also inside the window, about threads that are not the open one.
     pub inside: bool,
     /// Review requests and mentions on the forge.
@@ -45,7 +47,7 @@ pub struct Wanted {
 
 impl Default for Wanted {
     fn default() -> Self {
-        Self { threads: Tells::default(), inside: false, forge: true }
+        Self { threads: Tells::default(), needed: false, inside: false, forge: true }
     }
 }
 
@@ -56,6 +58,7 @@ impl<'de> Deserialize<'de> for Wanted {
         #[serde(default)]
         struct Known {
             threads: Option<Tells>,
+            needed: bool,
             inside: bool,
             forge: Option<bool>,
             done: Option<bool>,
@@ -67,6 +70,7 @@ impl<'de> Deserialize<'de> for Wanted {
         let before = if none { Tells::Off } else { Tells::default() };
         Ok(Self {
             threads: known.threads.unwrap_or(before),
+            needed: known.needed,
             inside: known.inside,
             forge: known.forge.unwrap_or(true),
         })
@@ -126,14 +130,16 @@ impl App {
     pub fn tell(&mut self, event: &Event) {
         let Some(told) = self.notice(event) else { return };
         let wanted = self.settings.notices;
-        if let Some(teller) = self.teller.as_ref().filter(|_| wanted.threads.sounds()) {
+        let quiet = wanted.needed && told.why == Why::Done;
+        let threads = if quiet { Tells::Off } else { wanted.threads };
+        if let Some(teller) = self.teller.as_ref().filter(|_| threads.sounds()) {
             teller(Say::Play(told.why.sound()));
         }
         if self.focused {
             if wanted.inside && !self.sees(told.thread) {
                 self.show_toast(told);
             }
-        } else if wanted.threads.shows()
+        } else if threads.shows()
             && let Some(teller) = &self.teller
         {
             self.unseen.insert(told.thread);
@@ -220,10 +226,22 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         wide: 224.0,
         picture: None,
     };
+    let needed = setting(
+        look,
+        "notices-needed",
+        texts.notices_needed,
+        Some(texts.notices_needed_detail),
+        &switch,
+        (Some(now.needed.into()), Some(usual.needed.into())),
+        |app, choice, _| app.settings.notices.needed = choice == 1,
+    );
+    // There is nothing to choose from while nothing is told.
+    let needed = if now.threads == Tells::Off { needed.disabled(true).opacity(0.5) } else { needed };
     vec![
         threads.build(app, look, layer, |app, at, _| {
             app.settings.notices.threads = TELLS[at.min(TELLS.len() - 1)];
         }),
+        needed,
         setting(
             look,
             "notices-inside",

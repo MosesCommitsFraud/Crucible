@@ -1,11 +1,14 @@
 //! How the sidebar puts the threads together.
 
-use crucible_kit::Look;
+use crucible_kit::{Look, field};
 use rune::{El, col, el, row};
+use rune_kit::{Menu, MenuItem, Placement};
 
+use super::lines::{FIELD, line_with, put_back};
 use super::{Settings, pick, setting};
 use crate::app::App;
 use crate::overview::{Below, Grouping, Order};
+use crate::sidebar::{Way, Ways};
 
 /// What can stand in the second line.
 const BELOW: [Below; 3] = [Below::Machine, Below::Branch, Below::Step];
@@ -47,7 +50,31 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         (Some(now.folds_working.into()), Some(usual.folds_working.into())),
         |app, at, _| app.settings.folds_working = at == 1,
     );
-    vec![boring, order, working]
+    vec![links(app, look, layer), boring, order, working]
+}
+
+/// Which of the links at the foot of the sidebar are there.
+fn links(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let (texts, ways) = (look.texts, app.settings.ways);
+    let on = Way::ALL.iter().filter(|it| ways.has(**it)).count();
+    let said = texts.ways_count.replacen("{}", &on.to_string(), 1);
+    let said = said.replacen("{}", &Way::ALL.len().to_string(), 1);
+    let face = field(look, &said, FIELD, app.way_menu.is_open());
+    let menu = Menu::new("ways-shown")
+        .label(texts.ways_shown)
+        .trigger(face)
+        .placement(Placement::BottomEnd)
+        .open_state(&app.way_menu, |app: &mut App| &mut app.way_menu);
+    let menu = Way::ALL.into_iter().fold(menu, |menu, way| {
+        let has = ways.has(way);
+        let item = MenuItem::new(way.name(texts)).key(format!("{way:?}").to_lowercase()).icon(way.glyph());
+        let item = item.checked(has).close_on_select(false);
+        menu.item(item.on_select(move |app: &mut App| app.settings.ways.set(way, !has)))
+    });
+    let reset = (on < Way::ALL.len()).then(|| put_back(look, |app, _| app.settings.ways = Ways::default()));
+    line_with(look, texts.ways_shown, Some(texts.ways_shown_detail), reset)
+        .key("ways")
+        .child(menu.build(&look.theme.kit, layer))
 }
 
 /// Whether the threads of a folder have one, and what stands in it.

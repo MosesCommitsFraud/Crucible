@@ -5,6 +5,7 @@
 mod adding;
 mod archive;
 mod aside;
+mod bookmarks;
 mod browser;
 mod chat;
 mod context;
@@ -27,6 +28,7 @@ mod pulls;
 mod queue;
 mod repos;
 mod rows;
+
 mod sliding;
 mod speed;
 mod stash;

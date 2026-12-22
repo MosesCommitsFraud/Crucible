@@ -822,6 +822,9 @@ pub enum Call {
     Attach {
         name: String,
         data: Blob,
+        /// Only what no provider takes is made smaller.
+        #[serde(default)]
+        whole: bool,
     },
     /// Copies a repository to a folder that does not exist yet, and adds it as a project. Answered once it is
     /// there. It goes on without this client, and [`Call::Clones`] says how far it is.

@@ -1,6 +1,6 @@
 # Portierung von T3 Code und DevBench
 
-Stand 21.12.2026. Dieser Plan gilt vor [plan.md](plan.md) und den [Entscheidungen](entscheidungen/) 0001 bis 0011, wo sie ihm bei Aussehen, Umfang oder Reihenfolge widersprechen. Architektur, Protokoll, Sicherheit und Qualität aus plan.md gelten weiter.
+Stand 22.12.2026. Dieser Plan gilt vor [plan.md](plan.md) und den [Entscheidungen](entscheidungen/) 0001 bis 0011, wo sie ihm bei Aussehen, Umfang oder Reihenfolge widersprechen. Architektur, Protokoll, Sicherheit und Qualität aus plan.md gelten weiter.
 
 ## Ziel
 
@@ -46,7 +46,9 @@ Name, Logo und Icon bleiben die von Crucible. Die Marken von T3 Code werden nich
 | T3 Connect, Gastlinks, Push aufs Handy, gehostete Web-App | brauchen die Cloud von T3 |
 | Apps für iOS und Android | nicht der Desktop |
 | Spracheingabe, geplante Aufgaben, Bildschirmaufnahme, Vorschlag für die nächste Nachricht, Import von Cookies, Telemetrie | DevBench hat sie bewusst entfernt |
-| Labs von T3 Code: Workflows, Broadcast, Simlock und andere | dort selbst noch Versuche |
+| Labs von T3 Code: Workflows, Broadcast, Simlock, Gruppen von Threads, eigene Fenster und andere | dort selbst noch Versuche |
+| Cursor Origin, GitCafe, TanStack Source, Anmeldung über eine GitHub-App | Dienste ohne offene Schnittstelle oder mit eigenen Schlüsseln, die Crucible nicht hat |
+| Eigene Bilder für Entwicklungs- und Nightly-Ausgaben | solche Ausgaben gibt es von Crucible nicht |
 
 **Was Crucible schon mehr kann**, etwa Projektleiste, Teams, Actions, Releases, Posteingang und die Steuerung lokaler Modelle, bleibt im Daemon erhalten. In der neuen Oberfläche bekommt es erst nach der Portierung wieder einen Platz.
 
@@ -79,13 +81,13 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 ### 1. Vergleichsbilder
 
 - [x] T3 Code und DevBench am festen Stand mit eigenem Datenordner starten. Beide verlangen Node 26.
-- [ ] Jede Ansicht in festen Größen aufnehmen, hell und dunkel, mit denselben Beispieldaten wie in `demo.rs`
+- [x] Jede Ansicht in festen Größen aufnehmen, hell und dunkel, mit denselben Beispieldaten wie in `demo.rs`
 - [x] `cargo xtask bilder --beside <Ordner>` zeigt Vorlage und Crucible nebeneinander, `--size` legt die Größe fest. Verglichen werden die Szenen `harbor-*`, die dieselben Beispieldaten haben.
 
 ### 2. Theme und Bausteine
 
 - [x] Farben, Schriften, Radien, Schatten und Maße
-- [ ] Knöpfe, Felder, Schalter, Auswahl, Menüs, Dialoge, Popover, Hinweise, Reiter, Tastenkürzel, Meldungen
+- [x] Knöpfe, Felder, Schalter, Auswahl, Menüs, Dialoge, Popover, Hinweise, Reiter, Tastenkürzel, Meldungen
 - [x] Themes Grove, Ocean, Ember und Iris, Kontrast, eigene Themes
 
 ### 3. Fenster und Seitenleiste
@@ -121,10 +123,13 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 ### 7. Einstellungen und Bedienung
 
-- [ ] Alle Seiten der Einstellungen, auch je Projekt
+- [x] Seiten der Einstellungen: Allgemein, Darstellung, Chat, Diffs und Pull Requests, Tastenkürzel, Tools, Threads, Projekte, Versionsverwaltung, Worktrees, Archiv, Umgebungen, Fernzugriff, Maschinen. Threads, Versionsverwaltung und Worktrees auch je Projekt.
+- [ ] Rest der Seiten Anbieter, Browser, Geräte und Info
+- [ ] Hintergrundaktivität: wie oft Git nachsieht und was bei Akkubetrieb ruht
 - [x] Frei belegbare Tastenkürzel (die Befehle der Teile, die noch fehlen, kommen mit diesen)
 - [x] Befehlspalette mit Unterlisten, Suche über alles und in Nachrichten, Projekt hinzufügen und Datei öffnen (offen: die Befehle der Teile, die noch fehlen)
-- [ ] Benachrichtigungen, erster Start
+- [x] Benachrichtigungen, auch nur dann, wenn ein Thread dich braucht
+- [ ] Erster Start
 
 ### 8. Anbieter
 

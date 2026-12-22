@@ -7,7 +7,7 @@ use rune_kit::{SelectOption, headless::Select};
 
 use super::lines::FIELD;
 
-use super::{HOURS, LANGUAGES, Pick, Settings, group, line};
+use super::{HOURS, LANGUAGES, Pick, Settings, group, line, setting};
 use crate::app::App;
 use crate::quitting::{self, QUITS};
 use crate::{notices, sure};
@@ -42,6 +42,15 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     };
     let hours =
         hours.build(app, look, layer, |app, at, _| app.settings.hours = HOURS[at.min(HOURS.len() - 1)]);
+    let used = setting(
+        look,
+        "used",
+        texts.shows_used,
+        Some(texts.shows_used_detail),
+        &[texts.off, texts.on],
+        (Some(now.shows_used.into()), Some(usual.shows_used.into())),
+        |app, at, _| app.settings.shows_used = at == 1,
+    );
     let quits = Pick {
         key: "quits",
         name: texts.quit_keys,
@@ -59,7 +68,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         group(look, "wanted", Some(texts.notices), notices::rows(app, look, layer)),
         group(look, "list", Some(texts.sidebar), super::sidebar::rows(app, look, layer)),
         group(look, "sure", Some(texts.confirmations), sure),
-        group(look, "speech", Some(texts.display), vec![language, hours]),
+        group(look, "speech", Some(texts.display), vec![language, hours, used]),
         group(look, "terminal", Some(texts.terminal), vec![shell(app, look, layer).key("shell")]),
     ]
 }

@@ -408,7 +408,8 @@ enum Wish {
     ClearProfile(Cookies),
     BrowserTab(Whose, String, (u32, u32, f32), crucible_client::ScreenSink),
     /// The last is where the new thread will be.
-    Attach(Option<ThreadId>, Given, Option<Thing>),
+    /// The last is whether an image stays as large as it is.
+    Attach(Option<ThreadId>, Given, Option<Thing>, bool),
     Files(ThreadId),
     Mentionable(TerminalPlace),
     Search(ThreadId, String),
@@ -510,7 +511,7 @@ impl Wish {
             | Self::CreateIssue(it, ..)
             | Self::IssueTemplates(it)
             | Self::ActOnIssue(it, ..) => Some(Thing::Project(it.project)),
-            Self::Attach(None, _, place) => *place,
+            Self::Attach(None, _, place, _) => *place,
             Self::OpenTerminal(_, place, ..) | Self::Mentionable(place) => Thing::at(*place),
             Self::CloseTerminal(it) | Self::Watch(it, _) => Some(Thing::Terminal(*it)),
             // Everything else is about this computer.
@@ -1314,8 +1315,8 @@ impl Link {
 
     /// Answered with [`News::Attached`].
     /// A new thread will be at `place`.
-    pub fn attach(&self, draft: Option<ThreadId>, given: Given, place: Option<Thing>) {
-        self.wish(Wish::Attach(draft, given, place));
+    pub fn attach(&self, draft: Option<ThreadId>, given: Given, place: Option<Thing>, whole: bool) {
+        self.wish(Wish::Attach(draft, given, place, whole));
     }
 
     pub fn mentionable(&self, place: TerminalPlace) {
@@ -2122,9 +2123,9 @@ async fn serve(
                         report(News::Browsed(None, tabs));
                     });
                 }
-                Some(Wish::Attach(draft, given, _)) => {
+                Some(Wish::Attach(draft, given, _, whole)) => {
                     let (client, report) = (client.clone(), report.clone());
-                    tokio::spawn(async move { report(News::Attached(draft, attach(&client, given, far).await)) });
+                    tokio::spawn(async move { report(News::Attached(draft, attach(&client, given, whole, far).await)) });
                 }
                 Some(Wish::Mentionable(place)) => {
                     let call = match place {
@@ -2659,7 +2660,7 @@ async fn accounts_in_order(client: Client, mut calls: mpsc::UnboundedReceiver<Ca
 }
 
 /// A file that is no image the daemon can take is still one that the agent can read.
-async fn attach(client: &Client, given: Given, far: bool) -> Result<Attachment, Failure> {
+async fn attach(client: &Client, given: Given, whole: bool, far: bool) -> Result<Attachment, Failure> {
     let (file, data) = match given {
         Given::Pasted(data) => (None, data),
         Given::File(path) => {
@@ -2675,7 +2676,7 @@ async fn attach(client: &Client, given: Given, far: bool) -> Result<Attachment, 
         return readable(file).ok_or_else(|| Reason::TooLarge.into());
     }
     let name = file.as_ref().map_or_else(|| "image.png".to_owned(), |it| it.name.clone());
-    match client.call(Call::Attach { name, data: Blob(data) }).await {
+    match client.call(Call::Attach { name, data: Blob(data), whole }).await {
         Ok(Reply::Attached { attachment }) => Ok(attachment),
         Ok(_) => Err(Reason::NoImage.into()),
         Err(error) => {

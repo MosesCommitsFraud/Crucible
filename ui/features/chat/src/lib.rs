@@ -2,6 +2,7 @@
 
 mod asking;
 mod attached;
+mod bookmark;
 mod filling;
 mod find;
 mod message;
@@ -13,6 +14,7 @@ mod progress;
 mod prose;
 mod rows;
 mod run;
+
 mod steps;
 mod table;
 mod task;
@@ -28,6 +30,7 @@ use crucible_proto::{
 use rune::{Image, Tx};
 use rune_kit::diff::{self, DiffState};
 
+pub use bookmark::{Bookmark, ROWS};
 pub use filling::{Bucket, Filling, Level, Part, Piece};
 pub use find::find_bar;
 pub use minimap::minimap;
@@ -59,6 +62,8 @@ pub struct Chat {
     /// The end of the conversation is out of sight.
     far: bool,
     calls: Calls,
+    /// The row to begin with, and how far from the top.
+    begins: Option<(String, f32)>,
     /// The text that is being written, once one keeps an eye on it.
     writing: Option<pace::Writing>,
     marks: minimap::Marks,
@@ -163,6 +168,11 @@ impl Chat {
     /// Scrolls to what is sought, once it can be shown. To be called whenever something is new.
     pub fn arrive(&mut self, tx: &mut Tx) {
         let (here, place) = (self.thread(), self.place());
+        if let Some((row, at)) = self.begins.take()
+            && self.sought.is_none()
+        {
+            tx.scroll_key_to(format!("{place}/{row}"), at);
+        }
         let row =
             |item: ItemId| self.rows.iter().find(|it| it.holds(item)).map_or(item.to_string(), Row::key);
         if let Some((thread, item, there)) = &mut self.sought
@@ -326,6 +336,10 @@ impl Chat {
     /// Whether the agent can go on from before this turn.
     pub fn can_go_on(&self, turn: TurnId) -> bool {
         self.conversation.as_ref().is_some_and(|it| crucible_core::can_go_on(&it.1.turns, turn))
+    }
+
+    pub fn turns(&self) -> &[crucible_proto::Turn] {
+        self.conversation.as_ref().map_or(&[], |it| &it.1.turns)
     }
 
     pub fn items(&self) -> &[Item] {

@@ -4,7 +4,7 @@ use crucible_theme::{Tokens, font, icons, size};
 use rune::color::{extended_srgb_decode, extended_srgb_encode};
 use rune::{Color, Cursor, El, Icon, IntoPressHandler, Shadow, TextStyle, icon, row, text};
 
-use crate::{KeepsFocus, Look};
+use crate::{KeepsFocus, Look, keycaps};
 
 /// What a button is for, which decides how strongly it stands out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,6 +203,8 @@ pub struct Button<'a> {
     after: Option<&'static Icon>,
     /// What stands before the words in place of a picture.
     before: Option<El>,
+    /// The key that does the same.
+    cap: Option<&'a str>,
     enabled: bool,
     on: bool,
     round: bool,
@@ -221,6 +223,7 @@ impl<'a> Button<'a> {
             glyph: None,
             after: None,
             before: None,
+            cap: None,
             enabled: true,
             on: false,
             round: false,
@@ -264,6 +267,11 @@ impl<'a> Button<'a> {
 
     pub fn before(mut self, before: El) -> Self {
         self.before = Some(before);
+        self
+    }
+
+    pub fn cap(mut self, key: &'a str) -> Self {
+        self.cap = Some(key);
         self
     }
 
@@ -361,7 +369,8 @@ impl<'a> Button<'a> {
             .children(self.before)
             .children(front)
             .children(words)
-            .children(after);
+            .children(after)
+            .children(self.cap.map(|it| keycaps(look, &[it.to_owned()]).key("cap").mr(-2.0).a11y_hidden()));
         let face = if bare { face.w(high) } else { face.px(padding) };
         let face = match self.kind {
             Kind::Main | Kind::Destructive if self.enabled && !self.on => {

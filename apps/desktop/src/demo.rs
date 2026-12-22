@@ -24,10 +24,10 @@ use crate::commit::{Act, Committing, Leaving, Onward, Writing};
 use crate::environments::balance::Liking;
 use crate::files::{Editor, EditorKind};
 use crate::link::{News, PullsFound};
-use crate::making::Kind;
 use crate::notices::{Told, Why};
-use crate::others::{Browsing, Joining, Step};
+use crate::others::{Joining, Step};
 use crate::overview::{self, Below, Grouping, Only};
+use crate::palette::View;
 use crate::preparing::Known;
 use crate::project::Listed;
 use crate::restore::GoingBack;
@@ -591,11 +591,7 @@ const OWN: &[Scene] = &[
     }),
     ("clone", |app| {
         overview(app);
-        app.make_project(Kind::Clone, &mut Tx::default());
-        if let Some(making) = &mut app.making {
-            making.said = TextEdit::new("https://example.org/team/werkzeug.git");
-            making.parent = "/Projekte".into();
-        }
+        copying(app, "https://example.org/team/werkzeug.git", ["analyse", "harbor", "notizen"]);
     }),
     ("cloning", |app| {
         overview(app);
@@ -605,7 +601,6 @@ const OWN: &[Scene] = &[
             folder: "/Projekte/werkzeug".into(),
             percent: 45,
         }];
-        app.list.adding = Some(PointerPress { x: 20.0, y: 160.0 });
     }),
     ("palette", |app| {
         overview(app);
@@ -1449,11 +1444,11 @@ const OWN: &[Scene] = &[
     }),
     ("machine-folders", |app| {
         machines(app);
-        app.others.browsing =
-            Some(Browsing { address: "anna@server".into(), asked: "~/code".into(), folder: None });
+        app.open_palette(None, &mut Tx::default());
+        app.add_on(Some("anna@server".into()), &mut Tx::default());
         let folders = ["api", "infra", "notes", "website"].map(Into::into).into();
-        let folder = Folder { path: "/srv/code".into(), above: Some("/srv".into()), folders };
-        app.hear(News::Folder("~/code".into(), Ok(folder)));
+        let folder = Folder { path: "/srv/anna".into(), above: Some("/srv".into()), folders };
+        app.hear(News::Folder(Some("anna@server".into()), "~/".into(), Ok(folder)));
     }),
     ("settings-changed", |app| {
         overview(app);
@@ -2957,7 +2952,27 @@ fn more_accounts(app: &mut App) {
         .insert(2, Account { id: "codex-1".into(), name: "Arbeit".into(), own: true, problem, ..first });
 }
 
-/// A thread that nothing has happened to yet.
+/// Where the projects are, the same on every computer that draws this.
+const PROJECTS: &str = "/Projekte";
+
+/// The palette where it asks for the place of a copy.
+fn copying(app: &mut App, address: &str, folders: [&str; 3]) {
+    app.state.defaults.folder = PROJECTS.into();
+    app.open_palette(Some(View::Address(None)), &mut Tx::default());
+    if let Some(palette) = &mut app.palette {
+        palette.search = TextEdit::new(address);
+    }
+    app.submit_palette(&mut Tx::default());
+    listed(app, folders);
+}
+
+/// What is in the folder of the projects.
+fn listed(app: &mut App, folders: [&str; 3]) {
+    let folders = folders.map(Into::into).into();
+    let folder = Folder { path: PROJECTS.into(), above: Some("/".into()), folders };
+    app.hear(News::Folder(None, format!("{PROJECTS}{}", std::path::MAIN_SEPARATOR), Ok(folder)));
+}
+
 /// The palette with these words in it.
 fn looking_for(app: &mut App, words: &str) {
     app.toggle_palette(&mut Tx::default());

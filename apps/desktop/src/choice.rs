@@ -10,7 +10,6 @@ use crate::app::App;
 use crate::emblem::emblem;
 use crate::field::code;
 use crate::overview;
-use crate::sidebar::pick_project;
 
 const SEARCH: &str = "choice-search";
 /// More rows than this nobody looks through. The search finds the rest.
@@ -103,7 +102,7 @@ impl App {
         self.write(tx);
         match choice {
             Choice::Project(project) => self.choose_project(Some(project)),
-            Choice::AddProject => pick_project(tx),
+            Choice::AddProject => self.add_project_from(tx),
             Choice::Branch(branch) if self.starts_apart() => {
                 (self.base, self.on_branch) = (Some(branch), None);
             }

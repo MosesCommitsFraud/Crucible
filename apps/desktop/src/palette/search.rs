@@ -1,11 +1,13 @@
 //! What the palette lists for the words that were typed, the best of each kind.
 
+use std::borrow::Cow;
+
 use crucible_kit::Texts;
 use crucible_proto::{Thread, ThreadState, Time};
 
 use super::items::{Does, Group, Item, Why};
 use super::rank::{Class, Field, Fit, Query};
-use super::{Palette, actions, places};
+use super::{Palette, View, actions, places};
 use crate::app::App;
 use crate::overview;
 
@@ -18,6 +20,10 @@ const HALF: f32 = 7.0 * 86_400_000.0;
 
 /// Everything that fits. With `>` before the words these are only the actions.
 pub fn groups(app: &App, palette: &Palette, texts: &'static Texts) -> Vec<Group> {
+    if palette.writes() || palette.view() == Some(View::Files) {
+        let list = super::list(app, palette.view().unwrap_or(View::Folder), texts);
+        return Vec::from_iter((!list.items.is_empty()).then_some(list));
+    }
     let typed = palette.search.text.trim_start();
     let (only_actions, words) = typed.strip_prefix('>').map_or((false, typed), |it| (true, it));
     let query = Query::new(words);
@@ -90,19 +96,19 @@ fn both(texts: &'static Texts, items: impl Fn(&'static Texts) -> Vec<Item>) -> V
 
 /// What fits of one kind, and how many of it are shown.
 struct Kind {
-    name: &'static str,
+    name: Cow<'static, str>,
     items: Vec<(Fit, Item)>,
     most: usize,
 }
 
 impl Kind {
-    fn new(name: &'static str, items: Vec<Item>, query: &Query) -> Self {
+    fn new(name: impl Into<Cow<'static, str>>, items: Vec<Item>, query: &Query) -> Self {
         let fit = |item: Item| {
             let terms = item.terms.iter().map(|it| Field::new(it, 0.6));
             let fields: Vec<_> = [Field::new(&item.title, 1.0)].into_iter().chain(terms).collect();
             Some((query.fit(&fields)?, item))
         };
-        Self { name, items: items.into_iter().filter_map(fit).collect(), most: usize::MAX }
+        Self { name: name.into(), items: items.into_iter().filter_map(fit).collect(), most: usize::MAX }
     }
 }
 
@@ -139,7 +145,7 @@ fn threads(app: &App, query: &Query, texts: &Texts) -> Kind {
         let (fit, why) = thread(app, it, query, texts)?;
         Some((fit, places::thread(app, it, why, texts)))
     });
-    Kind { name: texts.threads, items: items.collect(), most: THREADS }
+    Kind { name: texts.threads.into(), items: items.collect(), most: THREADS }
 }
 
 /// How well it fits, and why if its title does not say so.
@@ -202,5 +208,5 @@ fn said(app: &App, palette: &Palette, words: &str, listed: &[Group], texts: &Tex
             break;
         }
     }
-    (!items.is_empty()).then_some(Group { name: texts.in_messages, items })
+    (!items.is_empty()).then_some(Group { name: texts.in_messages.into(), items })
 }

@@ -1,6 +1,6 @@
 //! How the palette looks. Its measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
 
-use crucible_kit::{Button, Kind, Look, Size, keycaps};
+use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, keycaps};
 use crucible_proto::{Command, Thread, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{
@@ -11,14 +11,16 @@ use rune_kit::TextInput;
 use rune_kit::headless::Dialog;
 
 use super::items::{Below, Does, End, Item, Sign, Why};
-use super::{Palette, SEARCH, search};
+use super::{Palette, SEARCH, View, adding, hosts, search};
 use crate::app::App;
 use crate::emblem::{self, emblem};
+use crate::files::EditorKind;
+use crate::making;
 use crate::others::Thing;
 use crate::overview;
 use crate::said;
 use crate::settings::tiny_balls;
-use crate::{pull, sidebar};
+use crate::{pull, reason, sidebar};
 
 const WIDTH: f32 = 576.0;
 const HEIGHT: f32 = 420.0;
@@ -61,9 +63,10 @@ pub fn palette(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut V
         .min_h(0.0)
         .padding(1.0)
         .clip_rounded(size::DIALOG_RADIUS)
-        .child(field(palette, look))
+        .child(field(app, palette, look))
+        .children(summary(app, palette, wide, look))
         .child(lines(app, palette, wide, look))
-        .child(footer(palette, look));
+        .child(footer(app, palette, look));
     Dialog::new("palette")
         .open(true)
         .content_key("palette-dialog")
@@ -76,15 +79,24 @@ pub fn palette(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut V
 }
 
 /// What is typed, after a picture or the way back.
-fn field(palette: &Palette, look: &Look) -> El {
+fn field(app: &App, palette: &Palette, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let first = palette.way.is_empty();
+    let first = palette.way.is_empty() || palette.view() == Some(View::Files);
+    let wanted = match palette.view() {
+        None => texts.palette_find,
+        Some(View::Name) => texts.new_project_name,
+        Some(View::Address(None)) => texts.clone_address,
+        Some(View::Address(Some(host))) => &adding::named(texts.host_address, host.name(), hosts::hint(host)),
+        Some(View::Folder | View::Target) => texts.path_of_project,
+        Some(View::Files) => texts.palette_files,
+        Some(_) => texts.palette_search,
+    };
     let mut kit = look.theme.kit.clone();
     kit.c.text_faint = t.muted_foreground;
     let field = TextInput::new(&palette.search)
         .plain()
         .label(texts.palette)
-        .placeholder(if first { texts.palette_find } else { texts.palette_search })
+        .placeholder(wanted)
         .text_style(font::UI)
         .width(None)
         .on_edit(|app: &mut App| match &mut app.palette {
@@ -95,9 +107,10 @@ fn field(palette: &Palette, look: &Look) -> El {
         .on_key_preview(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| app.palette_key(key, texts, tx))
         .build(&kit)
         .key(SEARCH);
-    let sign = |glyph| icon(glyph, size::ICON).color(t.muted_foreground).opacity(0.8);
+    let sign = |glyph, ink| icon(glyph, size::ICON).color(ink).opacity(0.8);
     let lead = if first {
-        row().key("sign").ml(1.0).child(sign(&icons::SEARCH)).a11y_hidden()
+        let glyph = if palette.browses() { &icons::FOLDER_PLUS } else { &icons::SEARCH };
+        row().key("sign").ml(1.0).child(sign(glyph, t.muted_foreground)).a11y_hidden()
     } else {
         let back = |app: &mut App, tx: &mut Tx| {
             app.palette_back();
@@ -114,9 +127,10 @@ fn field(palette: &Palette, look: &Look) -> El {
             .role("button")
             .label(texts.back)
             .help(texts.back)
-            .child(sign(&icons::ARROW_LEFT))
+            .child(sign(&icons::ARROW_LEFT, t.foreground))
             .on_press(back)
     };
+    let submit = palette.writes().then(|| submit(app, palette, look));
     row()
         .key("search")
         .w_full()
@@ -126,26 +140,137 @@ fn field(palette: &Palette, look: &Look) -> El {
         .center_y()
         .child(lead)
         .child(row().key("text").ml(-3.0).grow(1.0).min_w(0.0).child(field))
+        .children(submit)
+}
+
+/// Whether what is written would be a new folder.
+fn makes_folder(palette: &Palette) -> bool {
+    palette.line.is_none()
+        && palette.adding.machine.is_none()
+        && palette.browses()
+        && palette.place().is_some_and(|it| !it.1)
+}
+
+/// Takes what is written, also while a line below is chosen.
+fn submit(app: &App, palette: &Palette, look: &Look) -> El {
+    let texts = look.texts;
+    let words = match (palette.view(), makes_folder(palette)) {
+        (Some(View::Name), _) => texts.create,
+        (Some(View::Address(_)), _) => texts.go_on,
+        (Some(View::Target), false) => texts.clone,
+        (Some(View::Target), true) => texts.create_and_clone,
+        (_, false) => texts.add,
+        (_, true) => texts.create_and_add,
+    };
+    let modifier = if cfg!(target_os = "macos") { "\u{2318}" } else { texts.key_ctrl };
+    let both = format!("{modifier} {}", texts.key_enter);
+    let key = if palette.line.is_some() { &both } else { texts.key_enter };
+    let help = format!("{words} ({key})");
+    let button = Button::new(words).size(Size::Xs).cap(key).enabled(app.can_submit()).help(&help);
+    button.build(look, |app: &mut App, tx: &mut Tx| app.submit_palette(tx)).key("submit")
+}
+
+/// What comes of the name, or which repository it is about.
+fn summary(app: &App, palette: &Palette, wide: f32, look: &Look) -> Option<El> {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let typed = palette.search.text.trim();
+    let mut host = None;
+    let (name, glyph, title, about) = match palette.view()? {
+        View::Name => {
+            let root = app.projects_folder();
+            let about = if typed.is_empty() {
+                texts.goes_in.replace("{}", &root.to_string_lossy())
+            } else {
+                texts.creates.replace("{}", &root.join(typed).to_string_lossy())
+            };
+            let title = if typed.is_empty() { texts.create_project } else { typed };
+            (None, &icons::FOLDER_GIT_2, title.to_owned(), about)
+        }
+        View::Target => {
+            let address = &palette.adding.address;
+            let name = making::name_of(making::Kind::Clone, address).unwrap_or_default();
+            host = palette.way.iter().find_map(|it| if let View::Address(host) = it.0 { host } else { None });
+            (Some(texts.cloned_repository), &icons::LINK, name, address.clone())
+        }
+        _ => return None,
+    };
+    let name = name.map(|it| {
+        let name = text(it).font(font::SMALL_MEDIUM).color(t.muted_foreground);
+        row().key("name").w_full().px(8.0).py(6.0).child(name)
+    });
+    let about = text(about)
+        .key("about")
+        .font(font::SMALL)
+        .color(t.muted_foreground.alpha(t.muted_foreground.a * 0.85));
+    let title = text(title).key("title").font(font::UI).color(t.foreground).truncate().shrink();
+    let sign = || icon(glyph, size::ICON).color(t.muted_foreground).a11y_hidden();
+    let line = row()
+        .key("line")
+        .w_full()
+        .min_h(32.0)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .child(host.map_or_else(sign, |it| hosts::mark(it, look)))
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(6.0)
+                .center_y()
+                .child(title)
+                .child(about.truncate().shrink().max_w((wide - AROUND) * 0.7)),
+        );
+    Some(col().key("summary").w_full().px(8.0).pt(8.0).children(name).child(line))
+}
+
+/// Why there is nothing to choose from.
+fn nothing(app: &App, palette: &Palette, look: &Look) -> String {
+    let texts = look.texts;
+    let typed = !palette.search.text.trim().is_empty();
+    let said = match palette.view() {
+        Some(View::Address(None)) => texts.clone_address_first,
+        Some(View::Address(Some(host))) => &texts.clone_host_first.replace("{hint}", hosts::hint(host)),
+        Some(View::Files) => match app.namable_files() {
+            _ if !app.can_mention() => texts.no_project_files,
+            None => texts.indexing_files,
+            Some(_) if typed => texts.no_matching_files,
+            Some(_) => texts.no_files_found,
+        },
+        Some(View::Target) => texts.clone_target_first,
+        _ if makes_folder(palette) => texts.creates_folder,
+        _ if palette.browses() => texts.no_folders,
+        _ if palette.search.text.trim_start().starts_with('>') => texts.palette_no_action,
+        _ => texts.palette_nothing,
+    };
+    said.to_owned()
 }
 
 fn lines(app: &App, palette: &Palette, wide: f32, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
+    if palette.is_reading() {
+        let said = text(texts.loading_folders).font(font::UI).color(t.muted_foreground);
+        return row().key("reading").w_full().px(16.0).py(12.0).role("status").child(said);
+    }
     let groups = search::groups(app, palette, texts);
     let mut children = Vec::new();
     let mut at = 0;
     for (group, it) in groups.into_iter().enumerate() {
         let above = if group > 0 { 6.0 } else { 0.0 };
-        let name = text(it.name).font(font::SMALL_MEDIUM).color(t.muted_foreground);
-        let name = row().w_full().px(8.0).py(6.0).child(name);
-        children.push(col().key(format!("name-{group}")).w_full().pt(above).child(name));
+        if !it.name.is_empty() {
+            let name = text(it.name).font(font::SMALL_MEDIUM).color(t.muted_foreground);
+            let name = row().w_full().px(8.0).py(6.0).child(name);
+            children.push(col().key(format!("name-{group}")).w_full().pt(above).child(name));
+        }
         for item in it.items {
-            children.push(line(app, item, at, at == palette.line, wide, look));
+            children.push(line(app, item, at, Some(at) == palette.line, wide, look));
             at += 1;
         }
     }
     if at == 0 {
-        let only_actions = palette.search.text.trim_start().starts_with('>');
-        let said = if only_actions { texts.palette_no_action } else { texts.palette_nothing };
+        // Another computer says why a folder cannot be had, and it is not made there either.
+        let reason = palette.reason().filter(|_| palette.adding.machine.is_some());
+        let said = reason.map_or_else(|| nothing(app, palette, look), |it| reason::said(it, texts));
         let said = text(said).font(font::UI).color(t.muted_foreground);
         children.push(row().key("nothing").w_full().px(8.0).py(32.0).justify_center().child(said));
     }
@@ -172,14 +297,24 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
     let sign = match item.sign {
         Sign::Project(id) => project(id).map(|it| emblem(app, it, look, size::ICON)),
         Sign::Glyph(it) => Some(icon(it, size::ICON).color(t.muted_foreground).a11y_hidden()),
+        Sign::Host(it) => Some(hosts::mark(it, look)),
+        Sign::File(it) => Some(icon(&it.icon, size::ICON).color(it.color(look.theme.dark)).a11y_hidden()),
     };
     let strong = item.strong.map(|(from, to)| vec![Span::new(from, to).bold()]);
-    let title = rich(item.title.clone(), strong.unwrap_or_default());
+    // What was not looked for is quieter than what was.
+    let quiet = item.marks.is_some();
+    let marks = |at: usize| {
+        let marks = item.marks.iter().flat_map(|it| &it[at]);
+        marks.map(|it| Span::new(it.0, it.1).weight(600.0).color(t.foreground)).collect::<Vec<_>>()
+    };
+    let title = rich(item.title.clone(), strong.unwrap_or_else(|| marks(0)));
     let leads = item.of.and_then(|it| app.state.threads.get(&it)).map(|it| state(app, it, look));
-    let title = title.key("title").font(font::UI).color(t.foreground).truncate().shrink();
+    let ink = if quiet { t.muted_foreground } else { t.foreground };
+    let title = title.key("title").font(font::UI).color(ink).truncate().shrink();
     let about = item.about.as_ref().map(|it| {
-        let said = text(it.clone()).key("about").font(font::SMALL).color(faint).truncate().shrink();
-        said.max_w((wide - AROUND) * 0.45)
+        let ink = if quiet { t.muted_foreground } else { faint };
+        let said = rich(it.clone(), marks(1)).key("about").font(font::SMALL).color(ink).truncate().shrink();
+        said.max_w((wide - AROUND) * if quiet { 0.7 } else { 0.45 })
     });
     let first =
         row().key("first").w_full().min_w(0.0).gap(6.0).center_y().children(leads.into_iter().flatten());
@@ -208,9 +343,10 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
         .children(end)
         .children(keys.map(|it| keycaps(look, &it).key("keys")))
         .children(opens)
-        .on_hover_change(move |app: &mut App, inside, _| {
-            if inside {
-                app.point_in_palette(at);
+        // Only where the pointer moves. A new list may come up below one that rests.
+        .on_pointer_move_local(move |app: &mut App, _, _| {
+            if !pointed {
+                app.point_in_palette(Some(at));
             }
         });
     let line = if high { line.min_h(48.0).center_y() } else { line.center_y() };
@@ -372,9 +508,18 @@ fn found(app: &App, who: &str, ink: Color, said: &str, look: &Look) -> El {
 }
 
 /// What the keys do.
-fn footer(palette: &Palette, look: &Look) -> El {
+fn footer(app: &App, palette: &Palette, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let first = palette.way.is_empty();
+    let files = palette.view() == Some(View::Files);
+    let take = match palette.view() {
+        Some(View::Files) => Some(texts.take_file),
+        Some(View::Name) if palette.line.is_none() => Some(texts.create),
+        Some(View::Address(_)) => Some(texts.go_on),
+        // The button beside the path says what comes of it.
+        _ if palette.browses() && palette.line.is_none() && app.can_submit() => None,
+        _ => Some(texts.select),
+    };
     let cap = || {
         row().h(20.0).min_w(20.0).px(4.0).center().radius(size::SMALL_RADIUS).fill(t.foreground.alpha(0.08))
     };
@@ -387,7 +532,28 @@ fn footer(palette: &Palette, look: &Look) -> El {
         row().key(key.to_owned()).gap(4.0).center_y().children(caps).child(words)
     };
     let arrows = vec![arrow("up", &icons::ARROW_UP), arrow("down", &icons::ARROW_DOWN)];
-    let back = (!first).then(|| does("back", vec![named(texts.key_backspace)], texts.back));
+    let back = (!first && !files).then(|| does("back", vec![named(texts.key_backspace)], texts.back));
+    let program = EditorKind::Folder.name(texts);
+    let own = (palette.browses() && palette.adding.machine.is_none()).then(|| {
+        let words = texts.open_with.replace("{}", program);
+        let words = text(words.clone())
+            .key("words")
+            .font(font::SMALL_MEDIUM)
+            .color(t.muted_foreground)
+            .group_color(t.foreground)
+            .truncate()
+            .shrink()
+            .a11y_hidden();
+        let label = texts.open_with.replace("{}", program);
+        let face = row().key("system").min_w(0.0).shrink().h(24.0).px(8.0).center_y();
+        face.hover_group()
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(label)
+            .keeps_focus()
+            .child(words)
+            .on_press(|app: &mut App, tx: &mut Tx| app.pick_in_system(tx))
+    });
     let looks = (palette.asked && palette.words().is_some()).then(|| {
         text(texts.searching_messages).key("searching").font(font::SMALL_MEDIUM).color(t.muted_foreground)
     });
@@ -406,9 +572,10 @@ fn footer(palette: &Palette, look: &Look) -> El {
                 .gap(12.0)
                 .center_y()
                 .child(does("move", arrows, texts.navigate))
-                .child(does("take", vec![named(texts.key_enter)], texts.select))
+                .children(take.map(|it| does("take", vec![named(texts.key_enter)], it)))
                 .children(back)
                 .child(does("close", vec![named("Esc")], if first { texts.close } else { texts.back })),
         )
+        .children(own)
         .children(looks)
 }

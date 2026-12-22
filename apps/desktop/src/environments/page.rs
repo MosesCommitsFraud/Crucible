@@ -8,7 +8,6 @@ use rune_kit::TextInput;
 use super::{NAME, join, map, row as line, shares};
 use crate::app::App;
 use crate::confirm::Confirm;
-use crate::others;
 use crate::settings::{card, headed};
 use crate::sheet::Sheet;
 
@@ -55,9 +54,6 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     let texts = look.texts;
     if let Some(joining) = &app.others.joining {
         join::join(joining, look, layer);
-    }
-    if let Some(browsing) = &app.others.browsing {
-        others::browse(&app.name_of(&Some(browsing.address.clone())), browsing, look, layer);
     }
     if let Some((_, name)) = &app.environments.renaming {
         rename(name, look, layer);

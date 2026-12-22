@@ -16,6 +16,7 @@ const SIZE: &str = "720x480";
 /// of that picture. See docs/portierung.md.
 const BESIDE: &[(&str, &str)] = &[
     ("harbor", "gespraech"),
+    ("harbor-add-project", "projekt-hinzufuegen"),
     ("harbor-approval", "freigabe"),
     ("harbor-code", "gespraech-code"),
     ("harbor-commands", "menue-befehle"),
@@ -38,6 +39,7 @@ const BESIDE: &[(&str, &str)] = &[
     ("harbor-empty", "leer"),
     ("harbor-failed", "fehler"),
     ("harbor-files", "menue-dateien"),
+    ("harbor-go-to-file", "dateisuche"),
     ("harbor-hover", "zeile-schwebt"),
     ("harbor-menu", "zeile-menue"),
     ("harbor-efforts", "menue-aufwand"),

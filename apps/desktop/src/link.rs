@@ -63,7 +63,7 @@ pub enum News {
     Looked(Host, Result<Brought, Trouble>),
     Keys(Host, Result<Keys, Trouble>),
     /// For the path that was asked for.
-    Folder(String, Result<Folder, Failure>),
+    Folder(Option<Arc<str>>, String, Result<Folder, Failure>),
     Repository(ProjectId, Option<Repository>),
     /// It works somewhere else now, or why not.
     MovedThread(ThreadId, Result<(), Failure>),
@@ -259,7 +259,8 @@ enum Wish {
     Trust(Host, Keys),
     /// Puts this program there. Then looks at it.
     Install(Host, PathBuf),
-    Folder(String),
+    /// The folders at a path of a computer, `None` for this one.
+    Folder(Option<Arc<str>>, String),
     RestoreDatabase(Option<Time>),
     Run(Command),
     Open(ThreadId),
@@ -614,8 +615,8 @@ impl Link {
     }
 
     /// Answered with [`News::Folder`].
-    pub fn folder(&self, address: &str, path: String) {
-        self.wish_of(address, Wish::Folder(path));
+    pub fn folder(&self, address: Option<&str>, path: String) {
+        self.wish_at(address, Wish::Folder(address.map(Into::into), path));
     }
 
     pub fn accounts_of(&self, address: &str) {
@@ -1374,7 +1375,7 @@ async fn serve(
                         report(News::Looked(host, found));
                     });
                 }
-                Some(Wish::Folder(path)) => {
+                Some(Wish::Folder(address, path)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         let found = match client.call(Call::Folder { path: path.clone() }).await {
@@ -1382,7 +1383,7 @@ async fn serve(
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };
-                        report(News::Folder(path, found));
+                        report(News::Folder(address, path, found));
                     });
                 }
                 Some(Wish::Open(thread)) => ask(&client, Call::Conversation { thread }, &report, move |reply| match reply {

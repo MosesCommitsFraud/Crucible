@@ -34,6 +34,7 @@ mod issues;
 mod keys;
 mod links;
 mod lists;
+mod lost;
 mod notices;
 mod panel;
 mod plan;

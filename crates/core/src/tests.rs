@@ -900,6 +900,21 @@ fn a_thread_starts_at_another_one_only_on_a_branch_in_the_same_project() {
 }
 
 #[test]
+fn a_project_in_another_folder_is_not_trusted_there() {
+    let mut world = World::new();
+    let (project, other) = (ProjectId::new(), ProjectId::new());
+    for (id, root) in [(project, "/p"), (other, "/o")] {
+        world.run(Command::AddProject { id, name: "p".into(), root: root.into() });
+    }
+    world.run(Command::TrustProject { project, trusted: true });
+    let to = |root: &str| Input::Rooted { project, root: root.into() };
+    assert_eq!(world.input(to("/o")).unwrap_err().reason, Some(Reason::KnownProject));
+    world.input(to("/n")).unwrap();
+    let moved = &world.state.projects[&project];
+    assert_eq!((&*moved.root, moved.trusted), ("/n", false));
+}
+
+#[test]
 fn turns_in_the_same_folder_at_the_same_time_share_their_changes() {
     let mut world = World::new();
     let first = world.thread;

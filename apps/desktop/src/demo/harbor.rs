@@ -369,6 +369,20 @@ pub const SCENES: &[Scene] = &[
             app.ask_to_relocate(thread);
         }
     }),
+    ("harbor-folder-gone", |app| {
+        show(app, "Sync offline edits on reconnect");
+        // One without a worktree, which would be made anew.
+        if let Some(thread) = app.open.and_then(|it| app.state.threads.get_mut(&it)) {
+            thread.branch = None;
+            app.lost.gone = Some((thread.id, thread.workdir.clone()));
+        }
+    }),
+    ("harbor-leave-project", |app| {
+        show(app, "Sync offline edits on reconnect");
+        if let Some(thread) = app.open {
+            app.ask_to_leave_project(thread);
+        }
+    }),
     ("harbor-snooze-custom", |app| {
         thread_menu(app, None);
         let thread = app.list.menu.take().map(|it| it.0);

@@ -440,6 +440,14 @@ texts! {
     relocate_title: "Thread in ein Projekt verschieben", "Move thread to project";
     relocate_detail: "Der Gesprächsverlauf bleibt im Thread. Die Dateien bleiben in ihrem aktuellen Ordner.", "The conversation stays with the thread. Files stay in their current folder.";
     relocate: "Thread verschieben", "Move thread";
+    folder_gone: "Arbeitsordner fehlt", "Workspace folder missing";
+    change_project_folder: "Projektordner ändern", "Change project folder";
+    choose_folder: "Ordner auswählen", "Choose folder";
+    go_on_without_project: "Ohne Projekt fortfahren", "Continue without project";
+    go_on_without_project_detail: "Dieser Thread wird in einem leeren Ordner fortgesetzt. Der Gesprächsverlauf bleibt erhalten.", "This thread will continue in an empty folder. Its conversation stays here.";
+    rehomed: "Projektordner aktualisiert", "Project folder updated";
+    choose_workspace: "Arbeitsordner auswählen", "Choose a workspace folder";
+    use_folder: "Ordner verwenden", "Use folder";
     relocated: "Arbeitsordner des Threads aktualisiert", "Thread workspace updated";
     current_folder: "Aktueller Ordner", "Current folder";
     destination_project: "Zielprojekt", "Destination project";

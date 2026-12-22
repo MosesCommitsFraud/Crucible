@@ -66,6 +66,7 @@ mod limited;
 mod link;
 mod link_menu;
 mod local;
+mod lost;
 mod machine;
 mod making;
 mod marks;

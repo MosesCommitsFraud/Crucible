@@ -251,6 +251,12 @@ enum Message {
         branch: Option<String>,
         reply: oneshot::Sender<Result<Departure, Failure>>,
     },
+    /// The project goes on in another folder.
+    Rehome {
+        project: ProjectId,
+        root: PathBuf,
+        reply: oneshot::Sender<Result<(), Failure>>,
+    },
     /// It goes on in another project, or without one.
     MoveTo {
         thread: ThreadId,
@@ -2180,6 +2186,21 @@ impl Engine {
         Ok(Reply::Done)
     }
 
+    pub async fn move_project(&self, project: ProjectId, root: PathBuf) -> Answered {
+        let was = self.ask(|reply| Message::Root { project, reply }).await?;
+        if was.is_dir() {
+            return Err(Failure::new(FailureKind::Conflict, "the folder of the project is still there"));
+        }
+        if !root.is_absolute() {
+            return Err(Reason::NoWholePath.into());
+        }
+        if !root.is_dir() {
+            return Err(Reason::NoFolder.into());
+        }
+        self.ask(|reply| Message::Rehome { project, root, reply }).await?;
+        Ok(Reply::Done)
+    }
+
     pub async fn remove_worktree(&self, thread: ThreadId, discard: bool) -> Answered {
         let (worktree, _held) = self.released(thread).await?;
         if !worktree.folder.exists() {
@@ -3116,6 +3137,9 @@ impl Worker {
             Message::MoveTo { thread, project, reply } => {
                 let _ = reply.send(self.move_to(thread, project));
             }
+            Message::Rehome { project, root, reply } => {
+                let _ = reply.send(self.rehome(project, root));
+            }
             Message::StopTimedOut { thread, turn } => {
                 let _ = self.step(None, Input::StopTimedOut { thread, turn });
             }
@@ -3474,19 +3498,39 @@ impl Worker {
             return Err(Reason::Running.into());
         }
         let (was, workdir) = (thread.project, thread.workdir.clone());
+        let there = Path::new(&workdir).is_dir();
         let folder = match project {
             Some(project) => {
                 let project = self.state.projects.get(&project);
                 project.ok_or(Failure::from(Reason::NoProject))?.root.clone()
             }
-            None if was.is_none() => workdir.clone(),
+            None if was.is_none() && there => workdir.clone(),
             None => self.free_folder(id)?,
         };
-        if was == project && folder == workdir {
+        if was == project && folder == workdir && there {
             return Err(Failure::new(FailureKind::Conflict, "the thread is already there"));
         }
         self.close(id);
         self.step(None, Input::Moved { thread: id, project, workdir: folder, branch: None }).map(drop)
+    }
+
+    /// All threads that worked in the folder of the project go along.
+    fn rehome(&mut self, id: ProjectId, root: PathBuf) -> Result<(), Failure> {
+        let project = self.state.projects.get(&id).ok_or(Failure::from(Reason::NoProject))?;
+        let there = self.state.threads.values().filter(|it| it.workdir == project.root);
+        let threads: Vec<_> = there.filter(|it| it.project == Some(id)).map(|it| it.id).collect();
+        if threads.iter().any(|it| self.state.active_turn(*it).is_some()) {
+            return Err(Reason::Working.into());
+        }
+        let root = root.to_string_lossy().into_owned();
+        self.step(None, Input::Rooted { project: id, root: root.clone() })?;
+        for thread in threads {
+            self.close(thread);
+            let moved = Input::Moved { thread, project: Some(id), workdir: root.clone(), branch: None };
+            // One that went to another computer stays as it was.
+            let _ = self.step(None, moved);
+        }
+        Ok(())
     }
 
     /// An empty folder for a thread without a project.

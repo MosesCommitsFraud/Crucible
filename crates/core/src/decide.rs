@@ -68,6 +68,11 @@ pub enum Input {
         workdir: String,
         branch: Option<String>,
     },
+    /// The folder of a project is this one from now on. It may hold anything, so it is not trusted yet.
+    Rooted {
+        project: ProjectId,
+        root: String,
+    },
     /// The branch `was` of a thread has another name now.
     Branched {
         thread: ThreadId,
@@ -275,6 +280,19 @@ impl State {
                     (it.workdir, it.branch, it.base, it.origin) = (workdir, branch, None, None);
                     it.project = project;
                 })
+            }
+            Input::Rooted { project, root } => {
+                let known = self.project(project)?;
+                if self.projects.values().any(|it| it.root == root) {
+                    return Err(Failure::from(Reason::KnownProject));
+                }
+                Ok(Decision::event(Event::Project(Project {
+                    root,
+                    trusted: false,
+                    folder: None,
+                    setup: None,
+                    ..known.clone()
+                })))
             }
             Input::Branched { thread, was, branch } => match &self.thread(thread)?.branch {
                 Some(now) if *now == was => self.change(thread, |it| it.branch = Some(branch)),

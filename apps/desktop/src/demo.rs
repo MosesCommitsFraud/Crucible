@@ -1025,26 +1025,32 @@ const OWN: &[Scene] = &[
         }
     }),
     ("start", |app| {
-        overview(app);
-        let accounts = std::mem::take(&mut app.accounts);
-        *app = App::new();
-        app.connection = Connection::Connected;
-        app.accounts = accounts;
-        app.accounts[0].version = Some("3.0.4".into());
+        welcome(app);
         app.accounts[1].problem = Some("Codex is not signed in".into());
-        app.accounts[2].problem = Some("OpenCode is not installed".into());
-        app.accounts[2].missing = true;
-        app.start.wanted = true;
-        let known = |root: &str, agents: &[&str]| KnownProject {
-            root: root.into(),
-            agents: agents.iter().map(|it| it.to_string()).collect(),
-        };
-        app.start.known = Some(vec![
-            known("/code/crucible", &["Claude Code", "Codex"]),
-            known("/code/notizen", &["Codex"]),
-            known("/code/website", &["Claude Code"]),
-        ]);
-        app.start.chosen.insert("/code/crucible".into());
+        app.accounts[1].signed_out = true;
+        let known =
+            |root: &str, repository: Option<&str>, agents: &[&str], threads, days: Time| KnownProject {
+                root: root.into(),
+                agents: agents.iter().map(|it| it.to_string()).collect(),
+                threads,
+                latest: Some(NOW - days * 24 * 60 * MINUTE),
+                git: !root.contains("notizen"),
+                repository: repository.map(Into::into),
+            };
+        let crucible = Some("github.com/example/crucible");
+        app.projects_found(Ok(vec![
+            known("/code/crucible", crucible, &["Claude Code", "Codex"], 42, 1),
+            known("/code/crucible-next", crucible, &["Codex"], 3, 6),
+            known("/code/notizen", None, &["Codex"], 1, 12),
+            known("/code/website", None, &["Claude Code"], 7, 3),
+            known("/code/versuch", None, &["Claude Code"], 1, 45),
+        ]));
+        app.start.reviewing = true;
+    }),
+    ("start-empty", |app| {
+        welcome(app);
+        app.accounts.retain(|it| it.missing || it.id == "opencode");
+        app.accounts.iter_mut().for_each(|it| it.missing = true);
     }),
     ("shortcuts", |app| {
         overview(app);
@@ -1143,11 +1149,6 @@ const OWN: &[Scene] = &[
         });
         app.agents.listed = Some("claude-1".into());
         app.page = Some(Page::Agents);
-    }),
-    ("rename-account", |app| {
-        overview(app);
-        app.page = Some(Page::Agents);
-        app.agents.renaming = Some(("codex".into(), TextEdit::new("Arbeit")));
     }),
     ("sign-in", |app| {
         overview(app);
@@ -3077,6 +3078,34 @@ fn overview(app: &mut App) {
     ];
 }
 
+/// The first start on a computer with two agents, as in the reference pictures.
+fn welcome(app: &mut App) {
+    overview(app);
+    let accounts = std::mem::take(&mut app.accounts);
+    *app = App::new();
+    (app.clock, app.now) = (|| NOW, NOW);
+    app.connection = Connection::Connected;
+    app.here = "Werkbank".into();
+    app.accounts = accounts;
+    let others = [
+        ("antigravity", "Antigravity"),
+        ("fx", "fx"),
+        ("grok", "Grok Build"),
+        ("kiro", "Kiro"),
+        ("muse", "Muse Code"),
+        ("pi", "Pi"),
+    ];
+    let others = others.map(|(id, name)| Account {
+        id: id.into(),
+        name: name.into(),
+        provider: id.into(),
+        ..app.accounts[2].clone()
+    });
+    app.accounts.extend(others);
+    app.accounts[2..].iter_mut().for_each(|it| it.missing = true);
+    app.start.wanted = true;
+}
+
 fn more_accounts(app: &mut App) {
     let first = app.accounts[1].clone();
     let problem = Some("Codex is not signed in".into());
@@ -3151,6 +3180,7 @@ fn thread(project: ProjectId, title: &str) -> Thread {
         ahead: false,
         gone: None,
         came: None,
+        brought: None,
         native: None,
         generation: 1,
         created: 0,

@@ -1230,3 +1230,38 @@ fn work_can_go_to_a_machine_and_come_back() {
     let record = &world.state.threads[&thread];
     assert!(record.work_on.is_none() && !record.was_away);
 }
+
+#[test]
+fn a_conversation_is_brought_in_once() {
+    let mut world = World::new();
+    let id = ThreadId::new();
+    let past = Thread { id, native: Some("past".into()), brought: Some(5), ..world.record().clone() };
+    let turn = Turn {
+        id: TurnId::new(),
+        thread: id,
+        state: TurnState::Finished,
+        started: 1,
+        ended: Some(2),
+        usage: None,
+        error: None,
+        on_its_own: false,
+        shared: false,
+        compacts: false,
+        using: None,
+        at: None,
+    };
+    let kind = ItemKind::Text { text: "Done.".into() };
+    let item = Item { id: ItemId::new(), thread: id, turn: turn.id, started: None, ended: None, kind };
+    let bring = |thread: Thread| Input::Brought {
+        thread: Box::new(thread),
+        turns: vec![turn.clone()],
+        items: vec![item.clone()],
+    };
+    let decision = world.input(bring(past.clone())).unwrap();
+    assert_eq!((decision.events.len(), decision.effects.len()), (3, 0));
+    // Another thread for the same conversation is not made, and neither is one without any.
+    let again = Thread { id: ThreadId::new(), ..past.clone() };
+    assert!(world.input(bring(again)).unwrap().events.is_empty());
+    let none = Thread { id: ThreadId::new(), native: None, ..past };
+    assert!(world.input(bring(none)).unwrap().events.is_empty());
+}

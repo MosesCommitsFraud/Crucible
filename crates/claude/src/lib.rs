@@ -6,6 +6,7 @@ mod history;
 mod install;
 mod limits;
 mod models;
+mod past;
 mod process;
 mod protocol;
 mod question;
@@ -159,6 +160,7 @@ impl Provider for Claude {
             folders: vec![self.folder()?.join("projects")],
             reader: || Box::new(history::Claude::default()),
             price: history::price,
+            teller: Some(|| Box::new(past::Claude::default())),
         })
     }
 

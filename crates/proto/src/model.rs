@@ -136,11 +136,21 @@ pub struct Folder {
 }
 
 /// A folder that agents have worked in before Crucible.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KnownProject {
     pub root: String,
     /// The names of the agents that know it.
     pub agents: Vec<String>,
+    /// How many conversations took place there that are not Crucible's, and when the last one did.
+    #[serde(default)]
+    pub threads: u32,
+    #[serde(default)]
+    pub latest: Option<Time>,
+    #[serde(default)]
+    pub git: bool,
+    /// The server and the repository it comes from, such as `github.com/team/tool`.
+    #[serde(default)]
+    pub repository: Option<String>,
 }
 
 /// Instructions that an agent has ready for a kind of task.
@@ -683,6 +693,18 @@ pub const COMPACT: &str = "/compact";
 /// What the notice says where an agent summed up the conversation. Nothing above it is in its memory any more.
 pub const COMPACTED: &str = "The conversation was compacted.";
 
+/// What the notice says where the middle of a conversation was left out when it was brought in.
+pub fn omitted(messages: usize) -> String {
+    format!("{messages}{OMITTED}")
+}
+
+/// How many messages such a notice speaks of.
+pub fn omitted_in(notice: &str) -> Option<usize> {
+    notice.strip_suffix(OMITTED)?.parse().ok()
+}
+
+const OMITTED: &str = " earlier messages were not imported.";
+
 /// The error of a turn that never began, because the command that makes its worktree ready failed.
 pub const SETUP_FAILED: &str = "the setup of the worktree failed";
 
@@ -864,6 +886,9 @@ pub struct Thread {
     /// It was handed over from another computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub came: Option<Came>,
+    /// When it was brought in from the records of the agent's program, where it began.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brought: Option<Time>,
     /// Counts provider sessions. Answers and events of an earlier one no longer apply.
     #[serde(default)]
     pub generation: u64,

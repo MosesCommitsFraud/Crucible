@@ -123,7 +123,9 @@ pub enum News {
     /// What Git says about itself, and the servers.
     Forges(Result<(Option<String>, Vec<crucible_proto::HostSeen>), Failure>),
     Listening(ThreadId, Vec<Listening>),
-    KnownProjects(Vec<KnownProject>),
+    KnownProjects(Result<Vec<KnownProject>, Failure>),
+    /// How many threads came from the conversations of a project, and how many of these could not be read.
+    Brought(ProjectId, Result<(u32, u32), Failure>),
     /// What a thread changed, or why that is not known.
     Changes(ThreadId, Result<Option<Changes>, Failure>),
     /// What one turn changed, if that is known.
@@ -324,6 +326,7 @@ enum Wish {
     Power(bool),
     Listening(ThreadId),
     KnownProjects,
+    BringThreads(ProjectId, Option<Command>),
     EndProgram(ThreadId, u32, Time),
     SaveSetup(ProjectId, WorktreeSetup),
     MoveThread(ThreadId, Option<String>, bool),
@@ -783,6 +786,12 @@ impl Link {
 
     pub fn end_program(&self, thread: ThreadId, program: &Listening) {
         self.wish(Wish::EndProgram(thread, program.pid, program.since));
+    }
+
+    /// Threads of the conversations the agents had in the project, which is added before if need be. Answered with
+    /// [`News::Brought`].
+    pub fn bring_threads(&self, project: ProjectId, add: Option<Command>) {
+        self.wish(Wish::BringThreads(project, add));
     }
 
     /// Answered with [`News::KnownProjects`].
@@ -2263,10 +2272,6 @@ async fn serve(
                 Some(Wish::Setup(project)) => {
                     ask(&client, Call::WorktreeSetup { project }, &report, move |it| setup(project, it));
                 }
-                Some(Wish::KnownProjects) => ask(&client, Call::KnownProjects, &report, |reply| match reply {
-                    Reply::KnownProjects { projects } => Some(News::KnownProjects(projects)),
-                    _ => None,
-                }),
                 Some(Wish::DrawPage(_, asked)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
@@ -2278,6 +2283,31 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::PageDrawn(asked, drawn));
+                    });
+                }
+                Some(Wish::KnownProjects) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::KnownProjects(match client.call(Call::KnownProjects).await {
+                            Ok(Reply::KnownProjects { projects }) => Ok(projects),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::BringThreads(project, add)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let bring = async {
+                            if let Some(add) = add {
+                                client.run(add).await?;
+                            }
+                            match client.call(Call::BringThreads { project }).await? {
+                                Reply::Brought { threads, failed } => Ok((threads, failed)),
+                                _ => Err(Reason::Unknown.into()),
+                            }
+                        };
+                        report(News::Brought(project, bring.await));
                     });
                 }
                 Some(Wish::Listening(thread)) => {

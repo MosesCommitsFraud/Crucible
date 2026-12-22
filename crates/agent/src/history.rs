@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 use crucible_proto::{KindCosts, Time};
 
+use crate::past::Teller;
+
 /// Where a provider's program keeps its conversations, and how they are read.
 #[derive(Clone)]
 pub struct History {
@@ -19,6 +21,8 @@ pub struct History {
     pub reader: fn() -> Box<dyn Reader>,
     /// What the API would charge for an answer, in US dollars, if its model has a known price.
     pub price: fn(&Answer) -> Option<f64>,
+    /// How to read what was said in them, where a thread can go on with one.
+    pub teller: Option<fn() -> Box<dyn Teller>>,
 }
 
 impl History {

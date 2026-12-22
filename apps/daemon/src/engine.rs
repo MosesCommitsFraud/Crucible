@@ -36,7 +36,6 @@ use crate::backups;
 use crate::carry::Carry;
 use crate::elsewhere;
 use crate::expiry::{PREFIX, Tidying};
-use crate::known;
 use crate::logins::Logins;
 use crate::said;
 use crate::setup;
@@ -677,23 +676,6 @@ impl Engine {
         }
         checks.join_all().await;
         self.accounts().await
-    }
-
-    pub async fn known_projects(&self) -> Answered {
-        let providers = self.ask(|reply| Message::Providers { reply }).await?;
-        let written = crate::writing::folder(&self.profile);
-        let look = move || {
-            // An account that Crucible keeps has only worked in its projects.
-            let others = providers.into_values().map(|it| (it.account(), it)).filter(|it| !it.0.own);
-            let found = others.map(|(account, it)| (account.name, it.projects())).collect();
-            let mut elsewhere = known::temporary();
-            // Some agents also note the folder where they only write texts.
-            elsewhere.push(written);
-            known::projects(found, std::env::home_dir().as_deref(), &elsewhere)
-        };
-        let projects = tokio::task::spawn_blocking(look).await;
-        let projects = projects.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
-        Ok(Reply::KnownProjects { projects })
     }
 
     /// What the turns in Crucible used since then.
@@ -3189,6 +3171,8 @@ impl Worker {
     fn step(&mut self, command: Option<(CommandId, Command)>, input: Input) -> Result<u64, Failure> {
         let now = now();
         let context = Context { now, steer: self.can_steer(&input) };
+        // What was done before Crucible left nothing to compare with.
+        let brought = matches!(input, Input::Brought { .. });
         let decision = self.state.decide(context, input)?;
         let command = command.as_ref().map(|(id, command)| (*id, command));
         if command.is_none() && decision.events.is_empty() && decision.effects.is_empty() {
@@ -3199,6 +3183,7 @@ impl Worker {
         for (seq, event) in (first..).zip(decision.events) {
             if let Event::Turn(turn) = &event
                 && turn.on_its_own
+                && !brought
                 && self.state.turns.get(&turn.thread).is_none_or(|it| it.id != turn.id)
             {
                 self.keep(turn, "start");
@@ -3209,6 +3194,7 @@ impl Worker {
             }
             if let Event::Turn(turn) = &event
                 && turn.ended.is_some()
+                && !brought
             {
                 self.keep(turn, "end");
                 self.worked = true;
@@ -4544,6 +4530,7 @@ mod publish;
 mod scripts;
 pub use commit::Part;
 mod handover;
+mod past;
 #[cfg(test)]
 mod tests;
 mod writing;

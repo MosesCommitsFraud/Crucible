@@ -146,7 +146,9 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Local, "gpus", texts.graphics_cards),
         (Page::Mcp, "servers/head/top/add", texts.mcp_add),
         (Page::Teams, "add", texts.team_template_new),
+        (Page::Projects, "import/rows/projects", texts.import_projects),
         (Page::About, "app/rows/version", texts.version),
+        (Page::About, "app/rows/welcome", texts.welcome_page),
         (Page::About, "legal/rows/licenses", texts.work_of_others),
     ];
     // Not every daemon writes.

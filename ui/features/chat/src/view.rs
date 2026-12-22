@@ -164,6 +164,7 @@ impl<S: 'static> Rows<'_, S> {
 
     fn notice(&self, id: ItemId) -> El {
         let Some(Item { kind: ItemKind::Notice { text }, .. }) = self.chat.item(id) else { return col() };
-        self.line(Some(&icons::INFO), text)
+        let omitted = crucible_proto::omitted_in(text).map(self.look.texts.messages_omitted);
+        self.line(Some(&icons::INFO), omitted.as_deref().unwrap_or(text))
     }
 }

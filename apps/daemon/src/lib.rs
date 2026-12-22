@@ -29,6 +29,7 @@ pub mod logfile;
 mod logins;
 mod machines;
 mod own;
+mod past;
 mod power;
 mod private;
 mod programs;

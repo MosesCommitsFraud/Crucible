@@ -26,6 +26,9 @@ pub struct Edge {
 
 /// Whether the list is there. While its edge is dragged, that is what letting go would leave.
 pub fn shown(app: &App) -> bool {
+    if crate::start::shown(app) {
+        return false;
+    }
     match app.list.edge.dragged {
         Some(wide) => wide >= if app.sidebar { CLOSES } else { OPENS },
         None => app.sidebar,

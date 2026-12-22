@@ -149,7 +149,7 @@ impl Claude {
 }
 
 /// What stands for an answer that no model gave.
-const NOBODY: &str = "<synthetic>";
+pub const NOBODY: &str = "<synthetic>";
 const USAGE: &str = "\"usage\"";
 const RESULT: &str = "\"tool_result\"";
 
@@ -286,7 +286,8 @@ mod tests {
 
     #[test]
     fn each_kind_of_token_has_its_part_of_the_cost() {
-        let history = History { folders: Vec::new(), reader: || Box::new(Claude::default()), price };
+        let history =
+            History { folders: Vec::new(), reader: || Box::new(Claude::default()), price, teller: None };
         let tokens = Tokens { input: 1_000_000, output: 200_000, cache_read: 5_000_000, ..Tokens::default() };
         let of = |cost| history.kinds("claude-opus-5-5", &tokens, cost).unwrap();
         let rounded = |it: f64| (it * 1000.0).round() / 1000.0;

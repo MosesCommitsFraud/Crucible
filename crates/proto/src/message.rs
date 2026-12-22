@@ -487,8 +487,12 @@ pub enum Call {
         pid: u32,
         since: Time,
     },
-    /// Folders the installed agents have worked in. Nothing is read from the conversations.
+    /// Folders the installed agents have worked in. Only the beginning of each conversation is read for it.
     KnownProjects,
+    /// Makes settled threads of the conversations that the agents had in this project lately.
+    BringThreads {
+        project: ProjectId,
+    },
     /// The folders in this one, or in the home folder if it is empty. For whoever sits at another computer.
     Folder {
         path: String,
@@ -1229,6 +1233,11 @@ pub enum Reply {
     },
     KnownProjects {
         projects: Vec<KnownProject>,
+    },
+    /// How many threads came, and how many conversations could not be read.
+    Brought {
+        threads: u32,
+        failed: u32,
     },
     Folder(Folder),
     Storage(Measured),

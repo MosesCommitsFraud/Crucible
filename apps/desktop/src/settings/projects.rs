@@ -66,7 +66,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let projects = crate::overview::projects(app);
     let words = |it: &str| text(it.to_owned()).font(font::UI).color(t.muted_foreground).wrap();
     if projects.is_empty() {
-        return vec![words(texts.first_project).key("none")];
+        return vec![words(texts.first_project).key("none"), import(look)];
     }
     let sentence = scope::sentence(app, look, layer).pb(APART);
     if let Some(project) = app.scope().and_then(|it| app.state.projects.get(&it)) {
@@ -99,7 +99,16 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     });
     let list = group(look, "all", None, rows.collect());
     let choose = row().w_full().px(16.0).child(words(texts.choose_to_manage));
-    vec![sentence, col().key("list").w_full().gap(12.0).child(choose).child(list)]
+    vec![sentence, import(look), col().key("list").w_full().gap(12.0).child(choose).child(list)]
+}
+
+/// Leads back to the page of the first start.
+fn import(look: &Look) -> El {
+    let texts = look.texts;
+    let open = Button::new(texts.open_page).kind(Kind::Outline).size(Size::Sm).said(texts.import_projects);
+    let open = open.build(look, |app: &mut App| app.start_again_with(true));
+    let import = line(look, texts.import_projects, None).key("projects").child(open.key("open"));
+    group(look, "import", None, vec![import])
 }
 
 fn one(app: &App, project: &Project, look: &Look, layer: &mut Vec<El>, sentence: El) -> Vec<El> {

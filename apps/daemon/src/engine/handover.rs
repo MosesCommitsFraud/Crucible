@@ -170,6 +170,7 @@ impl Engine {
             ahead: false,
             gone: None,
             came: Some(Came { id: parcel.handover, from, open: false, story }),
+            brought: None,
             generation: 0,
             created: now,
             updated: now,

@@ -6,20 +6,18 @@ pub mod extensions;
 
 use std::collections::HashMap;
 
-use crucible_kit::{Look, button, icon_button};
+use crucible_kit::Look;
 use crucible_proto::{Account, Call, ModelClass, TerminalId, TerminalPlace, ThreadId};
 use crucible_terminal::{Access, Pane, SCREEN};
-use crucible_theme::{font, icons, size};
-use rune::{El, TextEdit, Tx, col, icon, row, spacer, text};
-use rune_kit::{Dialog, MenuState, TextInput};
+use crucible_theme::{font, size};
+use rune::{El, TextEdit, Tx, col, text};
+use rune_kit::{Dialog, MenuState};
 
 use crate::app::App;
 use crate::confirm::Confirm;
-use crate::emblem;
-use crate::settings::{led, line, provider_dialogs, setting};
+use crate::settings::{provider_dialogs, setting};
 use crate::terminals::TERMINAL;
 
-const FIELD: &str = "account-name";
 const KEY: &str = "sign-in-terminal";
 /// The size of the terminal for signing in.
 const ROOM: (u16, u16) = (80, 20);
@@ -55,8 +53,6 @@ pub struct Agents {
     pub checking: bool,
     /// The agent that gets another account. Signing in starts as soon as that is there.
     pub adding: Option<String>,
-    /// An added account, and what it will be called.
-    pub renaming: Option<(String, TextEdit)>,
     /// The agent that is chosen in the dialog for another account.
     pub choosing: Option<String>,
     /// Whose details are shown.
@@ -145,15 +141,6 @@ impl App {
             link.accounts(Call::AddAccount { provider: provider.to_owned(), name: String::new() });
             self.agents.adding = Some(provider.to_owned());
             tx.focus_when_shown_in(KEY, SCREEN, false);
-        }
-    }
-
-    fn rename_account(&mut self) {
-        let Some((account, name)) = self.agents.renaming.take_if(|it| !it.1.text.trim().is_empty()) else {
-            return;
-        };
-        if let Some(link) = &self.link {
-            link.accounts(Call::RenameAccount { account, name: name.text.trim().to_owned() });
         }
     }
 
@@ -346,78 +333,9 @@ pub fn tasks(app: &App, account: &Account, look: &Look) -> Option<El> {
     Some(setting(look, "limit", texts.account_tasks, about, &names, (at, Some(0)), App::limit_tasks))
 }
 
-/// An agent's program as the daemon found it, with one of its logins.
-pub fn agent(app: &App, account: &Account, look: &Look) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let state = match (&account.problem, &account.version) {
-        (Some(_), _) => None,
-        (None, Some(version)) => Some(version.as_str()),
-        (None, None) => Some(texts.ready),
-    };
-    let problem = account
-        .problem
-        .as_ref()
-        .map(|_| icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.error).label(texts.failed));
-    let first = app.accounts.iter().find(|it| !it.own && it.provider == account.provider);
-    let of = first.filter(|_| account.own).map(|it| it.name.as_str());
-    let unchecked = account.unchecked.as_ref().map(|it| {
-        let how = if it.newer { texts.version_newer } else { texts.version_older };
-        format!("{how} ({})", it.checked)
-    });
-    let about: Vec<&str> =
-        of.into_iter().chain(account.problem.as_deref()).chain(unchecked.as_deref()).collect();
-    let about = about.join(" · ");
-    let id = account.id.clone();
-    let sign_in = (account.signs_in && account.problem.is_some()).then(|| {
-        let id = id.clone();
-        button(look, texts.sign_in, false, app.link.is_some(), move |app: &mut App, tx: &mut Tx| {
-            app.sign_in(&id, false);
-            tx.focus_when_shown_in(KEY, SCREEN, false);
-        })
-        .key("sign-in")
-    });
-    let install = guide(&account.provider).filter(|_| account.missing).map(|guide| {
-        button(look, texts.install, false, true, move |_: &mut App, tx: &mut Tx| drop(tx.open_url(guide)))
-            .key("install")
-            .help(guide)
-    });
-    let more = (account.signs_in && !account.own && !account.only).then(|| {
-        let provider = account.provider.clone();
-        icon_button(look, &icons::PLUS, texts.add_account)
-            .key("more")
-            .on_press(move |app: &mut App, tx: &mut Tx| app.add_account(&provider, tx))
-    });
-    let rename = account.own.then(|| {
-        let (id, name) = (id.clone(), account.name.clone());
-        icon_button(look, &icons::EDIT, texts.rename).key("rename").on_press(
-            move |app: &mut App, tx: &mut Tx| {
-                app.agents.renaming = Some((id.clone(), TextEdit::new(name.clone())));
-                tx.focus_when_shown(FIELD, false);
-            },
-        )
-    });
-    let remove = account.own.then(|| {
-        icon_button(look, &icons::X, texts.remove_account)
-            .key("remove")
-            .on_press(move |app: &mut App| app.agents.removing = Some(id.clone()))
-    });
-    let about = line(look, &account.name, Some(about.as_str()).filter(|it| !it.is_empty()))
-        .children(state.map(|it| text(it.to_owned()).key("version").font(font::SMALL).color(theme.muted)))
-        .children(problem)
-        .children(install)
-        .children(sign_in)
-        .children(more)
-        .children(rename)
-        .children(remove);
-    led(emblem::agent(&account.provider, look, 22.0), about).key(account.id.clone())
-}
-
 pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     let texts = look.texts;
     provider_dialogs(app, look, layer);
-    if let Some((_, name)) = &app.agents.renaming {
-        naming(name, look, layer);
-    }
     if let Some(signing) = &app.agents.signing {
         sign_in(app, signing, look, layer);
     }
@@ -447,41 +365,6 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
         }
         .show(look, layer);
     }
-}
-
-fn naming(name: &TextEdit, look: &Look, layer: &mut Vec<El>) {
-    let (theme, texts) = (&look.theme, look.texts);
-    let close = |app: &mut App| app.agents.renaming = None;
-    let field = TextInput::new(name)
-        .label(texts.account_name)
-        .placeholder(texts.account_name)
-        .width(None)
-        .on_edit(|app: &mut App| match &mut app.agents.renaming {
-            Some((_, name)) => name,
-            None => &mut app.list.search,
-        })
-        .on_submit(|app: &mut App, _| app.rename_account())
-        .build(&theme.kit)
-        .key(FIELD);
-    let ready = !name.text.trim().is_empty();
-    let body = col().w_full().gap(16.0).child(field).child(
-        row()
-            .key("buttons")
-            .w_full()
-            .gap(8.0)
-            .child(spacer())
-            .child(button(look, texts.cancel, false, true, close).key("cancel"))
-            .child(button(look, texts.rename, true, ready, App::rename_account).key("act")),
-    );
-    Dialog::new("rename-account", texts.account_name)
-        .layer_margin(size::DIALOG_MARGIN)
-        .open(true)
-        .width(480.0)
-        .fit()
-        .body_padded(true)
-        .on_close(close)
-        .child(body)
-        .build(&theme.kit, layer);
 }
 
 fn sign_in(app: &App, signing: &Signing, look: &Look, layer: &mut Vec<El>) {

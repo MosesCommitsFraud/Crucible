@@ -92,6 +92,7 @@ pub const SCENES: &[Scene] = &[
         seed(app);
         app.open_palette(Some(View::Where), &mut Tx::default());
     }),
+    ("harbor-welcome", super::welcome),
     ("harbor-add-project", |app| {
         show(app, "Sync offline edits on reconnect");
         app.add_project_from(&mut Tx::default());

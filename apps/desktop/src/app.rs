@@ -1041,7 +1041,8 @@ impl App {
             News::MovedThread(thread, result) => self.moved_thread(thread, result),
             News::Setup(project, known) => self.setup_known(project, known),
             News::PageDrawn(asked, drawn) => self.page_drawn(asked, drawn),
-            News::KnownProjects(projects) => self.start.known = Some(projects),
+            News::KnownProjects(projects) => self.projects_found(projects),
+            News::Brought(project, result) => self.threads_brought(project, result),
             News::Listening(thread, programs) => {
                 if self.open == Some(thread) {
                     self.servers = programs;
@@ -1240,7 +1241,7 @@ impl App {
                 self.trees_known();
                 self.name_known();
                 self.look_up();
-                self.look_at_start();
+                self.ask_care(false);
                 self.ask_hosts_of(None);
                 self.refreshed(None);
             }

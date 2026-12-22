@@ -273,6 +273,14 @@ pub fn agent_in(provider: &str, ink: Color, side: f32) -> El {
     icon(glyph, side).key("agent").color(color).a11y_hidden()
 }
 
+/// The same without any colour, as a hint at agents that are not here.
+pub fn agent_grey(provider: &str, ink: Color, side: f32) -> El {
+    let (glyph, color) = logo(provider);
+    let grey = |it: Color| Color { r: it.luminance(), g: it.luminance(), b: it.luminance(), a: it.a };
+    let color = color.map_or(ink, grey);
+    icon(glyph, side).key("agent").color(color).a11y_hidden()
+}
+
 /// The logo of an account, with two letters of its name where another one has the same logo or it has a color of
 /// its own. It stands on `ground`.
 pub fn account_sign(app: &App, account: &Account, ground: Color, look: &Look, side: f32) -> El {

@@ -130,7 +130,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Frei belegbare Tastenkürzel (die Befehle der Teile, die noch fehlen, kommen mit diesen)
 - [x] Befehlspalette mit Unterlisten, Suche über alles und in Nachrichten, Projekt hinzufügen und Datei öffnen (offen: die Befehle der Teile, die noch fehlen)
 - [x] Benachrichtigungen, auch nur dann, wenn ein Thread dich braucht
-- [ ] Erster Start
+- [x] Erster Start mit Agenten, gefundenen Projekten und ihren Gesprächen (offen: Verlauf anderer Agenten als Claude Code und Codex)
 
 ### 8. Anbieter
 

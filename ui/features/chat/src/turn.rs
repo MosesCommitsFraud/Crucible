@@ -1,9 +1,9 @@
 //! What is said about a whole turn: how long it took and how it ended.
 
-use crucible_kit::{button, clock, duration, shimmer};
+use crucible_kit::{Look, button, clock, duration, shimmer};
 use crucible_proto::{COMPACTS_IDLE, Item, ItemId, ItemKind, Time, Turn, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, col, el, icon, row, spacer, text};
+use rune::{Color, Cursor, El, Icon, col, el, icon, row, spacer, text};
 
 use crate::view::Rows;
 
@@ -146,30 +146,11 @@ impl<S: 'static> Rows<'_, S> {
             Some(_) => (t.destructive, t.destructive.alpha(0.3), &icons::ALERT_CIRCLE),
             None => (t.muted_foreground, t.border.alpha(t.border.a * 0.7), &icons::MINIMIZE_2),
         };
-        let line = |key: &str| el().key(key.to_owned()).grow(1.0).min_w(24.0).h(1.0).fill(edge);
         let said = match failed.filter(|it| !it.is_empty()) {
             Some(why) => format!("{said} · {why}"),
             None => said.to_owned(),
         };
-        let words = text(said.clone()).key("said").font(font::SMALL).color(ink).truncate().selectable(true);
-        let middle = row()
-            .key("middle")
-            .min_w(0.0)
-            .shrink()
-            .gap(6.0)
-            .center_y()
-            .child(icon(sign, 12.0).key("sign").color(ink).a11y_hidden())
-            .child(words.shrink());
-        row()
-            .w_full()
-            .py(4.0)
-            .gap(12.0)
-            .center_y()
-            .role("separator")
-            .label(said)
-            .child(line("before"))
-            .child(middle)
-            .child(line("after"))
+        across(sign, said, ink, edge)
     }
 
     /// Something went wrong that the agent could not help, and what was said about it.
@@ -214,4 +195,35 @@ impl<S: 'static> Rows<'_, S> {
             .children(glyph.map(sign))
             .child(said.grow(1.0).shrink().selectable(true))
     }
+}
+
+/// Says above the conversation that it goes on from another computer.
+pub fn moved_from(look: &Look, from: &str) -> El {
+    let t = &look.theme.t;
+    let said = look.texts.thread_moved_from.replacen("{}", from, 1);
+    across(&icons::MONITOR_UP, said, t.muted_foreground, t.border.alpha(t.border.a * 0.7)).key("moved")
+}
+
+/// Words in the middle of a line.
+fn across(sign: &'static Icon, said: String, ink: Color, edge: Color) -> El {
+    let line = |key: &str| el().key(key.to_owned()).grow(1.0).min_w(24.0).h(1.0).fill(edge);
+    let words = text(said.clone()).key("said").font(font::SMALL).color(ink).truncate().selectable(true);
+    let middle = row()
+        .key("middle")
+        .min_w(0.0)
+        .shrink()
+        .gap(6.0)
+        .center_y()
+        .child(icon(sign, 12.0).key("sign").color(ink).a11y_hidden())
+        .child(words.shrink());
+    row()
+        .w_full()
+        .py(4.0)
+        .gap(12.0)
+        .center_y()
+        .role("separator")
+        .label(said)
+        .child(line("before"))
+        .child(middle)
+        .child(line("after"))
 }

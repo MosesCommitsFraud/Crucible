@@ -127,7 +127,6 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Nachrichten anderer Agenten und solche von Crucible selbst sind als solche zu erkennen, im Verlauf und in der Warteschlange. Lange Nachrichten des Nutzers sind gefaltet
 - [ ] Noch offen:
   - auf der Seite „Details“ zu Hintergrundarbeit die laufende Ausgabe eines Befehls von Claude Code. Es schreibt sie in eine Datei und meldet nur das Ende.
-  - eine Linie im Verlauf, wo ein Thread auf einen anderen Rechner gezogen ist. Bis er dort weitergeht, sagt es ein Hinweis über dem Eingabefeld.
 
 Bewusst weggelassen:
 

@@ -3262,6 +3262,7 @@ texts! {
     told_started: "Im Hintergrund gestartet", "Started in background";
     told_interrupted: "Thread unterbrochen", "Thread interrupted";
     open_thread: "Thread öffnen", "Open thread";
+    thread_moved_from: "Thread verschoben von {}", "Thread moved from {}";
     sent_by_crucible: "Von Crucible gesendet", "Sent by Crucible";
     agent_sender: "Agent", "Agent";
     dismiss_notice: "Mitteilung schließen", "Dismiss notification";

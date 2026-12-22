@@ -49,6 +49,7 @@ pub use rows::Calls;
 use rows::Row;
 pub use select::{End, Selected};
 pub use table::{Copied, copied};
+pub use turn::moved_from;
 pub use view::{After, Around, GUTTER, transcript};
 
 /// The open conversation and what the user opened and closed in it.

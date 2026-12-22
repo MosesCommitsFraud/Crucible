@@ -382,11 +382,24 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
         let body = col().key("main").w_full().grow(1.0).min_h(0.0);
         return body
             .children(find_bar(&app.chat, look, CHAT))
-            .child(transcript(&app.chat, look, app.now, width, CHAT, Around { before: None, after }))
+            .child(transcript(
+                &app.chat,
+                look,
+                app.now,
+                width,
+                CHAT,
+                Around { before: moved(app, look), after },
+            ))
             .child(dock)
             .children(minimap(&app.chat, look, width, CHAT));
     }
     hero::page(app, look, dock, width, high, layer)
+}
+
+/// Where a thread came from that another computer handed over. Its conversation begins anew here.
+fn moved(app: &App, look: &Look) -> Option<El> {
+    let came = app.thread()?.came.as_ref().filter(|it| it.open)?;
+    Some(crucible_chat::moved_from(look, &came.from))
 }
 
 /// Asked once for each project before the first agent starts in it.

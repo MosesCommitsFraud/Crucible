@@ -1,5 +1,6 @@
 //! Messages that did not come from the user.
 
+use crucible_proto::{Came, HandoverId};
 use rune::Key;
 
 use super::{Window, scene, texts};
@@ -43,4 +44,22 @@ fn the_arrow_key_brings_back_only_what_the_user_wrote() {
     window.press(Key::Up);
     let back = window.rt.state.written_text();
     assert!(!back.is_empty() && !back.contains("not from the user"), "{back}");
+}
+
+#[test]
+fn a_thread_that_moved_says_where_it_came_from() {
+    let mut window = Window::new(|app| *app = scene("harbor-steered"));
+    let came = |open| Some(Came { id: HandoverId::new(), from: "Laptop".into(), open, story: None });
+    let set = |window: &mut Window, open| {
+        window.rt.update(|app, _| {
+            let thread = app.open.unwrap();
+            app.state.threads.get_mut(&thread).unwrap().came = came(open);
+        });
+        window.settle();
+    };
+    let said = texts().thread_moved_from.replacen("{}", "Laptop", 1);
+    set(&mut window, false);
+    assert!(!window.shows(&said), "it is not here yet");
+    set(&mut window, true);
+    assert!(window.shows(&said));
 }

@@ -71,6 +71,7 @@ impl Provider for Scripted {
             problem: None,
             capabilities: Capabilities {
                 steer: false,
+                reads: false,
                 resume: true,
                 fork: true,
                 modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::Full],

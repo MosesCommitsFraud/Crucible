@@ -3212,6 +3212,7 @@ fn overview(app: &mut App) {
         problem: None,
         capabilities: Capabilities {
             steer: true,
+            reads: true,
             fork: true,
             resume: true,
             modes: modes.to_vec(),

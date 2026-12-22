@@ -3624,7 +3624,8 @@ impl Worker {
 
     fn step(&mut self, command: Option<(CommandId, Command)>, input: Input) -> Result<u64, Failure> {
         let now = now();
-        let context = Context { now, steer: self.can_steer(&input), goals: self.goals(&input) };
+        let (steer, reads) = (self.can(&input, |it| it.steer), self.can(&input, |it| it.reads));
+        let context = Context { now, steer, reads, goals: self.goals(&input) };
         // What was done before Crucible left nothing to compare with.
         let brought = matches!(input, Input::Brought { .. });
         let decision = self.state.decide(context, input)?;
@@ -3682,10 +3683,11 @@ impl Worker {
         Ok(self.providers.get(&thread.account).is_some_and(|it| it.account().capabilities.fork))
     }
 
-    fn can_steer(&self, input: &Input) -> bool {
+    /// Whether the agent that is sent a message can do this.
+    fn can(&self, input: &Input, what: fn(&crucible_proto::Capabilities) -> bool) -> bool {
         let Input::Command(Command::Send { thread, .. }) = input else { return false };
         let account = self.state.threads.get(thread).and_then(|thread| self.providers.get(&thread.account));
-        account.is_some_and(|provider| provider.account().capabilities.steer)
+        account.is_some_and(|provider| what(&provider.account().capabilities))
     }
 
     fn goals(&self, input: &Input) -> Goals {

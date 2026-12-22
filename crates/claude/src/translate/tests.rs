@@ -345,7 +345,9 @@ fn a_turn_goes_on_until_claude_has_taken_every_steering_message() {
     let mut run = Run::new();
     assert!(run.0.steer("s1", &"and this".into()).contains("\"priority\":\"next\""));
     assert_eq!(run.result(json!({ "usage": { "output_tokens": 1 } })), []);
-    run.read(json!({ "type": "user", "uuid": "s1", "isReplay": true, "message": { "content": "and this" } }));
+    let heard =
+        json!({ "type": "user", "uuid": "s1", "isReplay": true, "message": { "content": "and this" } });
+    assert_eq!(run.read(heard).events, [ProviderEvent::Read]);
     assert_eq!(ended(&run.result(json!({ "usage": { "output_tokens": 2 } }))).1.output, 3);
 }
 

@@ -3,7 +3,7 @@
 use crucible_kit::{Button, Kind, Size, clock};
 use crucible_proto::{Item, ItemId, ItemKind, Quote, TurnId, cited_quotes, quotes_in};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, Tx, col, row, text};
+use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, text};
 
 use crate::Chat;
 use crate::attached::{GAP, TIGHT};
@@ -57,9 +57,40 @@ impl<S: 'static> Rows<'_, S> {
         col()
             .hover_group()
             .items_end()
+            .children(self.steered(id))
             .children(attached.map(|it| it.mb(if said.is_empty() { 0.0 } else { GAP })))
             .children(bubble)
             .child(about.mt(4.0))
+    }
+
+    /// Says that it was added to a turn under way, and until the agent has read it, that it waits for that. Of
+    /// several in a row only the first one says so.
+    fn steered(&self, id: ItemId) -> Option<El> {
+        let items = self.chat.items();
+        let at = items.iter().position(|it| it.id == id)?;
+        let steers = |at: usize| {
+            let turn = items[at].turn;
+            let asked = |it: &&Item| it.turn == turn && matches!(it.kind, ItemKind::User { .. });
+            let own = || self.chat.turns().iter().any(|it| it.id == turn && it.on_its_own);
+            asked(&&items[at]) && (items[..at].iter().any(|it| asked(&it)) || own())
+        };
+        if !steers(at) || at.checked_sub(1).is_some_and(steers) {
+            return None;
+        }
+        let (texts, muted) = (self.look.texts, self.look.theme.muted);
+        let unread = items[at].unread();
+        let says = if unread { texts.steer_unread } else { texts.steered };
+        let why = if unread { texts.steer_unread_detail } else { texts.steered_detail };
+        let marker = row()
+            .key("steered")
+            .mr(4.0)
+            .mb(4.0)
+            .gap(4.0)
+            .center_y()
+            .help(why)
+            .child(icon(&icons::REDO_2, 12.0).color(muted).a11y_hidden())
+            .child(text(says).font(font::even(font::SMALL)).color(muted));
+        Some(marker)
     }
 
     /// What the user wrote, with a card for each part of an answer it refers to.

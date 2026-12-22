@@ -326,7 +326,7 @@ impl State {
                 self.turns.remove(thread);
             }
             Event::Item(item) => {
-                if is_open(&item.kind) {
+                if is_open(&item.kind) || item.unread() {
                     self.open_items.insert(item.id, item.clone());
                 } else {
                     self.open_items.remove(&item.id);

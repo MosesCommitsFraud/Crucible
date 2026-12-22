@@ -120,7 +120,6 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Freigaben, Fragen, Subagenten, Seitenchats, Bearbeiten und Abzweigen, Suche im Thread
 - [x] Ziele mit `/goal` bei Codex und Claude Code: Der Thread arbeitet weiter, bis das Ziel erreicht ist, und zeigt am Ende des Verlaufs, wie weit es ist. Ein Stopp hält das Ziel von Codex an, „Fortsetzen“ nimmt es wieder auf. Alle Turns für ein Ziel stehen als einer im Verlauf.
 - [ ] Noch offen:
-  - an einer gesteuerten Nachricht zeigen, ob der Agent sie schon gelesen hat
   - Abläufe aus mehreren Agenten mit ihren Phasen
   - Dateien an der Antwort auf eine Frage des Agenten
   - Videos in Antworten und Anhängen. Rune kann sie unter Windows und macOS abspielen, und in der Ansicht der Dateien gibt es sie schon.

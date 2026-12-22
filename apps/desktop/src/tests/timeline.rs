@@ -18,6 +18,18 @@ fn a_file_the_user_names_leads_there() {
 }
 
 #[test]
+fn a_steering_message_says_whether_the_agent_has_read_it() {
+    let mut window = Window::new(|app| *app = scene("harbor-steered"));
+    window.settle();
+    let said = |window: &Window| -> Vec<String> {
+        let elements = window.rt.elements();
+        let markers = elements.iter().filter(|it| it.path.contains("/steered/"));
+        markers.filter_map(|it| it.text.as_deref().map(str::to_owned)).collect()
+    };
+    assert_eq!(said(&window), [texts().steered, texts().steer_unread]);
+}
+
+#[test]
 fn a_table_is_copied_as_it_is_needed() {
     let clipboard = rune::clipboard::memory();
     let mut window = Window::new(|app| *app = scene("harbor"));

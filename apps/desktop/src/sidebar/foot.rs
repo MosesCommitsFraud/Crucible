@@ -7,13 +7,14 @@ use rune::{Cursor, El, Tx, col, el, icon, row, text};
 use super::{button, hint, sentence};
 use crate::app::{App, Connection, Notice};
 use crate::daemon;
+use crate::hosts;
 use crate::others::Reach;
 use crate::settings::Page;
 use crate::updates::sign::sign;
 
 const SIDE: f32 = 32.0;
 
-pub fn foot(app: &App, look: &Look) -> El {
+pub fn foot(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let warned = app.storage_warning(look.texts).map(|it| {
         sentence(&icons::ALERT_TRIANGLE, &it, look).key("storage-warning").help(look.texts.storage).on_press(
             |app: &mut App, tx: &mut Tx| {
@@ -34,10 +35,11 @@ pub fn foot(app: &App, look: &Look) -> El {
         .children(connection(app, look))
         .children(daemon::outdated(app, look))
         .children(warned)
-        .child(ways(app, look))
+        .children(hosts::changing(app, look))
+        .child(ways(app, look, layer))
 }
 
-fn ways(app: &App, look: &Look) -> El {
+fn ways(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let way = |glyph, label, key: &str| button(glyph, label, look, SIDE, size::ICON).key(key.to_owned());
     let mark = |button: El, color| {
@@ -51,18 +53,24 @@ fn ways(app: &App, look: &Look) -> El {
         return row().key("ways").w_full().gap(4.0).center_y().child(back).children(notice);
     }
     let connected = app.others.all.iter().any(|it| it.reach == Reach::Connected);
-    let machines = (!app.others.all.is_empty()).then(|| {
-        let way = way(&icons::HARD_DRIVE, texts.environments, "environments");
+    let hosts = app.hosts_on().map(|on| {
+        let way = way(&icons::HARD_DRIVE, texts.machines, "hosts");
+        hosts::popover(app, if on { mark(way, t.success) } else { way }, look, layer)
+    });
+    let environments = (!app.others.all.is_empty()).then(|| {
+        let way = way(&icons::SERVER, texts.environments, "environments");
         let way = if connected { mark(way, t.success) } else { way };
         way.on_press(|app: &mut App| app.show_page(Page::Environments))
     });
     // It is there while there is something to read. The palette always leads to it.
     let inbox = (app.unread_notices() > 0 || app.inbox.shown)
         .then(|| mark(way(&icons::INBOX, texts.inbox, "inbox"), t.info).on_press(App::toggle_inbox));
+    // All seven have room beside each other in a sidebar as wide as it is at first.
+    let gap = if hosts.is_some() && environments.is_some() && inbox.is_some() { 2.0 } else { 4.0 };
     row()
         .key("ways")
         .w_full()
-        .gap(4.0)
+        .gap(gap)
         .center_y()
         .child(way(&icons::SETTINGS, texts.settings, "settings").on_press(App::toggle_settings))
         .child(way(&icons::GIT_PULL_REQUEST_ARROW, texts.pull_requests, "pulls").on_press(App::go_to_pulls))
@@ -71,7 +79,8 @@ fn ways(app: &App, look: &Look) -> El {
             way(&icons::CHART_NO_AXES_COLUMN, texts.usage, "usage")
                 .on_press(|app: &mut App| app.show_page(Page::Usage)),
         )
-        .children(machines)
+        .children(hosts)
+        .children(environments)
         .children(inbox)
         .children(app.list.notice.as_ref().map(|it| notice(it, look)))
         .children(app.list.notice.is_none().then(rune::spacer))

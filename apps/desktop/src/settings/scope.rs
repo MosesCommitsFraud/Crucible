@@ -61,8 +61,69 @@ pub fn signs(
     row().key("signs").gap(6.0).center_y().child(origin.sign(app, look, layer)).children(reset)
 }
 
+/// The button that says what was chosen in the sentence.
+pub fn face(name: &str, label: &str, picture: Option<El>, open: bool, look: &Look) -> El {
+    let t = &look.theme.t;
+    let arrow = icon(&icons::CHEVRON_DOWN, 14.0).color(t.muted_foreground.alpha(t.muted_foreground.a * 0.7));
+    let face = well(look)
+        .h(28.0)
+        .max_w(288.0)
+        .pl(10.0)
+        .pr(8.0)
+        .gap(4.0)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(format!("{label}: {name}"))
+        .expanded(open)
+        .focusable(true)
+        .focus_ring(2.0, 0.0, look.focus)
+        .children(picture.map(|it| it.mr(2.0)))
+        .child(
+            text(name.to_owned()).key("name").font(font::UI_MEDIUM).color(t.foreground).truncate().shrink(),
+        )
+        .child(arrow.a11y_hidden());
+    if open { face } else { face.hover(t.accent) }
+}
+
+/// A line of the list that such a button opens.
+pub fn choice(name: &str, picture: Option<El>, on: bool, look: &Look) -> El {
+    let t = &look.theme.t;
+    let check = on.then(|| icon(&icons::CHECK, 14.0).color(t.foreground).a11y_hidden());
+    let said = text(name.to_owned()).font(font::UI).color(t.foreground).truncate();
+    row()
+        .w_full()
+        .h(28.0)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .radius(4.0)
+        .fill(if on { t.accent } else { Color::TRANSPARENT })
+        .hover(t.accent)
+        .cursor(Cursor::Pointer)
+        .role("menuitemradio")
+        .label(name.to_owned())
+        .checked(on)
+        .focusable(true)
+        .no_focus_ring()
+        .focus_highlight(t.accent)
+        .children(picture)
+        .child(row().grow(1.0).min_w(0.0).child(said))
+        .children(check)
+}
+
+/// The line for all of them, apart from the others.
+pub fn all_first(line: El, look: &Look) -> [El; 2] {
+    let rule = el().w_full().h(1.0).fill(look.theme.t.border).a11y_hidden();
+    [line, row().key("rule").w_full().px(8.0).py(4.0).child(rule)]
+}
+
 /// The sentence above a page whose settings can differ from project to project.
 pub fn sentence(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    whole(app, look, None, layer)
+}
+
+/// The same with `more` at its end.
+pub fn whole(app: &App, look: &Look, more: Option<El>, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let project = app.scope().and_then(|it| app.state.projects.get(&it));
     let name = project.map_or(texts.all_projects, |it| it.name.as_str()).to_owned();
@@ -71,28 +132,12 @@ pub fn sentence(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let projects = crate::overview::projects(app);
     let many = projects.len() >= MANY;
     let first = if many { SEARCH.to_owned() } else { key_of(app.scope()) };
-    let arrow = icon(&icons::CHEVRON_DOWN, 14.0).color(t.muted_foreground.alpha(t.muted_foreground.a * 0.7));
-    let face = well(look)
+    let face = face(&name, texts.scope, project.map(|it| emblem(app, it, look, 14.0)), open, look)
         .key(PROJECTS)
-        .h(28.0)
-        .max_w(288.0)
-        .pl(10.0)
-        .pr(8.0)
-        .gap(4.0)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(format!("{}: {name}", texts.scope))
-        .expanded(open)
-        .focusable(true)
-        .focus_ring(2.0, 0.0, look.focus)
-        .children(project.map(|it| emblem(app, it, look, 14.0).mr(2.0)))
-        .child(text(name).key("name").font(font::UI_MEDIUM).color(t.foreground).truncate().shrink())
-        .child(arrow.a11y_hidden())
         .on_press(move |app: &mut App, tx: &mut Tx| {
             app.scope_search = TextEdit::new("");
             app.pop(PROJECTS, first.clone(), tx);
         });
-    let face = if open { face } else { face.hover(t.accent) };
     let mut popover = Popover::new("scope-choices")
         .trigger(face)
         .label(texts.scope)
@@ -105,35 +150,11 @@ pub fn sentence(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         let sought = app.scope_search.text.trim().to_lowercase();
         let has = |it: &str| sought.is_empty() || it.to_lowercase().contains(&sought);
         let line = |it: Option<ProjectId>, picture: Option<El>, name: &str| {
-            let on = it == app.scope();
-            let check = on.then(|| icon(&icons::CHECK, 14.0).color(t.foreground).a11y_hidden());
-            let name_said = text(name.to_owned()).font(font::UI).color(t.foreground).truncate();
-            row()
+            choice(name, picture, it == app.scope(), look)
                 .key(key_of(it))
-                .w_full()
-                .h(28.0)
-                .px(8.0)
-                .gap(8.0)
-                .center_y()
-                .radius(4.0)
-                .fill(if on { t.accent } else { Color::TRANSPARENT })
-                .hover(t.accent)
-                .cursor(Cursor::Pointer)
-                .role("menuitemradio")
-                .label(name.to_owned())
-                .checked(on)
-                .focusable(true)
-                .no_focus_ring()
-                .focus_highlight(t.accent)
-                .children(picture)
-                .child(row().grow(1.0).min_w(0.0).child(name_said))
-                .children(check)
                 .on_press(move |app: &mut App| app.show_scope(it))
         };
-        let all = has(texts.all_projects).then(|| {
-            let rule = el().w_full().h(1.0).fill(t.border).a11y_hidden();
-            [line(None, None, texts.all_projects), row().key("rule").w_full().px(8.0).py(4.0).child(rule)]
-        });
+        let all = has(texts.all_projects).then(|| all_first(line(None, None, texts.all_projects), look));
         let shown: Vec<_> = projects
             .iter()
             .filter(|it| has(&it.name) || has(&it.root))
@@ -169,7 +190,17 @@ pub fn sentence(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     }
     let field = popover.build(&look.theme.kit, layer);
     let words = text(texts.applies_for).key("words").font(font::UI).color(t.muted_foreground);
-    row().key("scope").w_full().px(16.0).pb(32.0).gap(6.0).center_y().flex_wrap().child(words).child(field)
+    row()
+        .key("scope")
+        .w_full()
+        .px(16.0)
+        .pb(32.0)
+        .gap(6.0)
+        .center_y()
+        .flex_wrap()
+        .child(words)
+        .child(field)
+        .children(more)
 }
 
 /// Where the value of a setting comes from.

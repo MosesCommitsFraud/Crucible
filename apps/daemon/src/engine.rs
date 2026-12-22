@@ -3315,6 +3315,7 @@ impl Worker {
         let moved = known.filter(|it| it.moved).map(|it| it.workdir.clone());
         let ahead = known.is_some_and(|it| it.ahead);
         let came = known.and_then(|it| it.came.as_ref()).and_then(|it| it.story.clone());
+        let place = known.and_then(|it| self.machines.note(it.work_on.as_ref(), it.was_away));
         let compacts = text.trim() == COMPACT;
         // At the end, since a message may begin with a command of the provider.
         let prompt = self.prompt(thread, text, attachments).map(|mut it| {
@@ -3330,6 +3331,9 @@ impl Worker {
             if let Some(folder) = moved {
                 let [before, after] = MOVED;
                 it.text = format!("{}\n\n{before} {folder} {after}", it.text);
+            }
+            if let Some(place) = place {
+                it.text = format!("{}\n\n{place}", it.text);
             }
             if let Some(story) = came {
                 let [before, after] = CAME;
@@ -3512,6 +3516,9 @@ impl Worker {
         self.run(CommandId::new(), create)?;
         if other.is_none() && classed.is_none() && !parent.extras.is_empty() {
             self.run(CommandId::new(), Command::SetExtras { thread: child, extras: parent.extras.clone() })?;
+        }
+        if let Some(on) = parent.work_on.clone() {
+            self.run(CommandId::new(), Command::WorkOn { thread: child, on: Some(on) })?;
         }
         self.tasks.add(from, child)?;
         self.run(CommandId::new(), Command::Rename { thread: child, title: title.to_owned() })?;

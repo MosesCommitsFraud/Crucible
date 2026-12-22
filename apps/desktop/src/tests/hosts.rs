@@ -196,3 +196,84 @@ fn a_screen_says_that_an_agent_uses_it() {
     window.settle();
     assert!(window.shows(texts().screen_used_by_agent));
 }
+
+#[test]
+fn the_sidebar_leads_to_the_machines_once_there_are_any() {
+    let texts = texts();
+    let mut window = page("hosts-changing");
+    // Whatever starts or stops is said without opening anything.
+    assert!(has(&window, "hosts-changing") && window.shows(texts.host_starting));
+    window.press_on("machines", |it| it.path.ends_with("/hosts-aside-trigger/hosts"));
+    window.settle();
+    assert!(window.rt.state.hosts.shown && has(&window, "host-atlas/head/shut-down"));
+    // What ends something asks there as well.
+    window.press_on("shut down", |it| it.path.ends_with("host-atlas/head/shut-down"));
+    window.settle();
+    assert_eq!(window.rt.state.hosts.asking, Some((None, "atlas".into(), MachineAct::ShutDown)));
+    window.press_on("cancel", |it| it.path.contains("ask-host") && it.path.ends_with("/cancel"));
+    window.settle();
+    window.press_on("settings", |it| it.path.ends_with("head/settings"));
+    window.settle();
+    assert!(!window.rt.state.hosts.shown && window.rt.state.page == Some(crate::settings::Page::Machines));
+    window.rt.update(|app, _| {
+        app.page = None;
+        app.hosts.known.clear();
+    });
+    window.settle();
+    assert!(!has(&window, "hosts-aside-trigger") && !has(&window, "hosts-changing"));
+}
+
+#[test]
+fn a_new_thread_can_have_its_work_done_on_a_machine() {
+    let texts = texts();
+    let mut window = page("work-on");
+    window.press_on("work on", |it| it.path.ends_with("/work-on"));
+    window.settle();
+    // Only where agents may run commands, and only in a guest that lets the daemon in.
+    assert!(window.shows(texts.work_on_not_allowed) && window.shows(texts.work_on_no_guest));
+    window.press_on("Atlas", |it| it.path.ends_with("/work-on-atlas"));
+    window.settle();
+    let on = |vm: Option<&str>| {
+        Some(crucible_proto::WorkOn { machine: "atlas".into(), vm: vm.map(str::to_owned) })
+    };
+    assert_eq!((window.rt.state.work_on.clone(), window.rt.state.choosing_place), (on(None), None));
+    // What is gone stays to be seen, so that nobody wonders why the agent stops.
+    window.rt.update(|app, _| app.work_on = on(Some("gone")));
+    window.settle();
+    assert!(window.shows(texts.work_on_gone));
+    // Without machines there is nothing to choose.
+    window.rt.update(|app, _| {
+        app.work_on = None;
+        app.hosts.known.clear();
+    });
+    window.settle();
+    assert!(!has(&window, "/work-on"));
+}
+
+#[test]
+fn an_open_thread_says_in_its_details_where_it_works() {
+    let mut window = page("work-on-thread");
+    assert!(window.shows("Atlas › Builder"));
+    window.press_on("work on", |it| it.path.ends_with("/details-work-on"));
+    window.settle();
+    assert!(window.rt.state.choosing_place.is_some());
+}
+
+#[test]
+fn rules_can_be_seen_for_one_computer_alone() {
+    let texts = texts();
+    let mut window = page("rules");
+    // Two computers differ in this one.
+    assert!(window.shows(texts.applies_across));
+    assert!(window.rt.state.is_mixed(|it| it.resume) && !window.rt.state.is_mixed(|it| it.awake));
+    window.press_on("environments", |it| it.path.ends_with("/scope-environments"));
+    window.settle();
+    window.press_on("server", |it| it.path.ends_with("/scope-on-anna@server"));
+    window.settle();
+    assert_eq!(window.rt.state.scope_home(), Some(Some("anna@server".into())));
+    assert!(window.rt.state.terms().resume && !window.rt.state.state.terms.resume);
+    // A project has no such rules, and one that is gone leaves those of all.
+    window.rt.update(|app, _| app.show_scope(app.state.projects.keys().next().copied()));
+    window.settle();
+    assert!(window.rt.state.scope_home().is_none() && !has(&window, "/scope-environments"));
+}

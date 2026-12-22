@@ -155,7 +155,8 @@ Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie
 - [ ] Die Seite „Geheimnisse“. Sie kennt nur 1Password und kommt mit ihm.
 - [x] Die Seite „Maschinen“: Server, die der Daemon per SSH aufweckt, prüft und herunterfährt, mit ihren VMs und Bildschirmen. Weggelassen: der Bildschirm in einem eigenen Fenster.
 - [x] Maschinen für Agenten freigeben, je Maschine einzeln: sehen, Befehle ausführen, ein- und ausschalten, Maus und Tastatur. Weggelassen: Bilder von VMs ohne VNC-Server, die DevBench über `virsh screenshot` macht.
-- [ ] Der Überblick über die Maschinen in der Seitenleiste und die Auswahl „Arbeiten auf“
+- [x] Der Überblick über die Maschinen in der Seitenleiste und die Auswahl „Arbeiten auf“ für neue und offene Threads.
+- [x] Die Umgebung im Satz über den Einstellungen, auf der Seite „Threads“ für das, was jeder Daemon von selbst tut. Alles andere dort ist eine Einstellung dieses Rechners und gilt überall. Auf den anderen Seiten fehlt sie, weil Crucible dort nur die eigenen Einstellungen liest und schreibt.
 - [ ] Browser mit Profilen, Größen und Anmerkungen, Geräte
 - [x] Updates der App und die Seite „Über“: Kanal, Hinweis unten in der Seitenleiste, geprüfter Download, Neustart. Es fehlen noch ein Schlüssel und eine Veröffentlichung, bis dahin sucht kein Build nach Updates. Was zu entscheiden ist, steht in [0012](entscheidungen/0012-updates.md). Der Kanal „Nightly“ heißt „Vorschau“, weil Crucible keine täglichen Builds veröffentlicht.
 

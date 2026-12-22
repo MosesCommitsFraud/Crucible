@@ -767,6 +767,14 @@ pub struct Watching {
     pub since: Time,
 }
 
+/// A machine the user looks after, or a virtual one that runs on it, by their ids.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct WorkOn {
+    pub machine: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vm: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Thread {
     pub id: ThreadId,
@@ -820,6 +828,12 @@ pub struct Thread {
     /// It works in another folder than before, and the agent does not know yet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub moved: bool,
+    /// Where the user wants its work done, unless that is here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_on: Option<WorkOn>,
+    /// It worked on a machine before, and its agent may still think of that.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub was_away: bool,
     /// Turns whose saved files the user wants to keep for good.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<TurnId>,
@@ -1717,6 +1731,11 @@ pub enum Command {
         model: Option<String>,
         effort: Option<String>,
         mode: Mode,
+    },
+    /// Has its work done on a machine from now on, or here again.
+    WorkOn {
+        thread: ThreadId,
+        on: Option<WorkOn>,
     },
     /// The same for what its model can be told besides, all at once.
     SetExtras {

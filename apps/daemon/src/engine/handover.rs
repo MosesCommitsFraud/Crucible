@@ -157,6 +157,8 @@ impl Engine {
             settled: None,
             restored: false,
             moved: false,
+            work_on: None,
+            was_away: false,
             kept: Vec::new(),
             unread: false,
             queue: Vec::new(),

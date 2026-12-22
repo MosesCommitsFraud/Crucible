@@ -10,7 +10,7 @@ use rune::{El, text};
 use rune_kit::{NumberField, SelectOption, Switch, headless::Select};
 
 use super::lines::{FIELD, Pick, held, line_with, put_back};
-use super::{Settings, group, laters, line, scope, setting, starts, writing};
+use super::{Settings, across, group, laters, line, scope, setting, starts, writing};
 use crate::app::App;
 
 /// After how many days a thread settles at most.
@@ -29,8 +29,13 @@ impl Rule<'_> {
     fn row(&self, app: &App, look: &Look) -> El {
         let switch = [look.texts.off, look.texts.on];
         let has = |it| Some(usize::from((self.has)(it)));
-        let stands = (has(app.state.terms), has(Terms::default()));
-        setting(look, self.key, self.name, Some(self.detail), &switch, stands, self.choose)
+        let stands = (has(app.terms()), has(Terms::default()));
+        let detail = if app.is_mixed(self.has) {
+            format!("{} {}", self.detail, look.texts.mixed_rules)
+        } else {
+            self.detail.to_owned()
+        };
+        setting(look, self.key, self.name, Some(&detail), &switch, stands, self.choose)
     }
 }
 
@@ -39,19 +44,24 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     // What a project cannot do differently is only shown there.
     let free = look;
     let look = &Look { fixed: app.scope().map(|_| texts.set_for_all), ..look.clone() };
+    // What each computer does by itself, and what is only set here once one of the others is chosen.
+    let rules = look;
+    let elsewhere = app.scope_home().filter(|it| it.is_some()).map(|_| texts.set_everywhere);
+    let free = &Look { fixed: elsewhere, ..free.clone() };
+    let look = &Look { fixed: look.fixed.or(elsewhere), ..look.clone() };
     let limits = [
         Rule {
             key: "resume",
             name: texts.resumes_limited,
             detail: texts.resumes_limited_detail,
-            choose: |app, at, _| app.set_terms(Terms { resume: at == 1, ..app.state.terms }),
+            choose: |app, at, _| app.change_terms(|it| it.resume = at == 1),
             has: |it| it.resume,
         },
         Rule {
             key: "put-off",
             name: texts.snoozes_limited,
             detail: texts.snoozes_limited_detail,
-            choose: |app, at, _| app.set_terms(Terms { put_off: at == 1, ..app.state.terms }),
+            choose: |app, at, _| app.change_terms(|it| it.put_off = at == 1),
             has: |it| it.put_off,
         },
     ];
@@ -59,7 +69,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         key: "merged",
         name: texts.settles_merged,
         detail: texts.settles_merged_detail,
-        choose: |app, at, _| app.set_terms(Terms { merged: at == 1, ..app.state.terms }),
+        choose: |app, at, _| app.change_terms(|it| it.merged = at == 1),
         has: |it| it.merged,
     };
     let idle = Rule {
@@ -68,7 +78,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         detail: texts.settles_idle_detail,
         choose: |app, at, _| {
             let settle = if at == 1 { Terms::default().settle } else { 0 };
-            app.set_terms(Terms { settle, ..app.state.terms });
+            app.change_terms(|it| it.settle = settle);
         },
         has: |it| it.settle > 0,
     };
@@ -76,7 +86,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         key: "keep-pulls",
         name: texts.keeps_pulls,
         detail: texts.keeps_pulls_detail,
-        choose: |app, at, _| app.set_terms(Terms { keep_pulls: at == 1, ..app.state.terms }),
+        choose: |app, at, _| app.change_terms(|it| it.keep_pulls = at == 1),
         has: |it| it.keep_pulls,
     };
     let background = [
@@ -84,30 +94,31 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             key: "carry-on",
             name: texts.carries_on,
             detail: texts.carries_on_detail,
-            choose: |app, at, _| app.set_terms(Terms { carry_on: at == 1, ..app.state.terms }),
+            choose: |app, at, _| app.change_terms(|it| it.carry_on = at == 1),
             has: |it| it.carry_on,
         },
         Rule {
             key: "awake",
             name: texts.stays_awake,
             detail: texts.stays_awake_detail,
-            choose: |app, at, _| app.set_terms(Terms { awake: at == 1, ..app.state.terms }),
+            choose: |app, at, _| app.change_terms(|it| it.awake = at == 1),
             has: |it| it.awake,
         },
     ];
-    let mut settling = vec![merged.row(app, look), idle.row(app, look)];
-    if app.state.terms.settle > 0 {
-        settling.extend([days(app, look), keep.row(app, look)]);
+    let mut settling = vec![merged.row(app, rules), idle.row(app, rules)];
+    if app.terms().settle > 0 {
+        settling.extend([days(app, rules), keep.row(app, rules)]);
     }
     let pace = pace(app, look, layer);
-    let rows = |rules: &[Rule]| rules.iter().map(|it| it.row(app, look)).collect::<Vec<_>>();
+    let rows = |all: &[Rule]| all.iter().map(|it| it.row(app, rules)).collect::<Vec<_>>();
     let mut between = rows(&background);
     if let Some(status) = &app.machine.known {
         between.push(talk(status, look));
         between.extend((status.tasks_at_once > 0).then(|| at_once(app, status, look, layer)));
     }
+    let across = across::environments(app, look, layer);
     vec![
-        scope::sentence(app, free, layer),
+        scope::whole(app, look, across, layer),
         starts::projects(app, look),
         starts::threads(app, free, look, layer),
         group(look, "snooze", Some(texts.snooze), vec![laters::laters(app, look, layer)]),
@@ -122,9 +133,9 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
 /// After how many days a thread nothing happens in is settled.
 fn days(app: &App, look: &Look) -> El {
     const WIDE: f32 = 96.0;
-    let (texts, now, usual) = (look.texts, app.state.terms.settle, Terms::default().settle);
-    let reset = (now != usual)
-        .then(|| put_back(look, move |app, _| app.set_terms(Terms { settle: usual, ..app.state.terms })));
+    let (texts, now, usual) = (look.texts, app.terms().settle, Terms::default().settle);
+    let reset =
+        (now != usual).then(|| put_back(look, move |app, _| app.change_terms(|it| it.settle = usual)));
     let field = NumberField::new(&app.settle_days)
         .controlled_value(Some(now.into()))
         .label(texts.settle_days)
@@ -135,9 +146,9 @@ fn days(app: &App, look: &Look) -> El {
         .stepper(false)
         .on_edit(|app: &mut App| &mut app.settle_days)
         .on_commit(|app: &mut App, days| {
-            let settle = days.map_or(app.state.terms.settle, |it| it as u32);
-            if settle != app.state.terms.settle {
-                app.set_terms(Terms { settle, ..app.state.terms });
+            let settle = days.map_or(app.terms().settle, |it| it as u32);
+            if settle != app.terms().settle {
+                app.change_terms(|it| it.settle = settle);
             }
         })
         .build(&look.theme.kit)

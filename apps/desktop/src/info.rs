@@ -6,7 +6,7 @@ mod git;
 mod going;
 pub mod items;
 mod lineage;
-mod lines;
+pub mod lines;
 mod meters;
 pub mod place;
 mod tasks;

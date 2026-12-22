@@ -319,6 +319,10 @@ pub struct App {
     pub origin: Option<Origin>,
     /// The branch that is here already and that the new thread goes on with in a worktree of its own.
     pub on_branch: Option<String>,
+    /// The machine a new thread has its work done on.
+    pub work_on: Option<crucible_proto::WorkOn>,
+    /// The list of such places that is open, by its key.
+    pub choosing_place: Option<&'static str>,
     /// What the user wrote before, for where they go on from soon.
     pub coming: Option<Coming>,
     /// Accounts and models that get the same task, each in a thread and a worktree of its own.
@@ -405,6 +409,8 @@ pub struct App {
     pub popped: Option<&'static str>,
     /// The project whose settings are shown, instead of those of all.
     pub scope: Option<ProjectId>,
+    /// The computer whose own rules the settings show, `None` for all.
+    pub scope_home: Option<crate::handing::Home>,
     pub scope_search: TextEdit,
     /// The name of that project while the user writes it.
     pub project_name: TextEdit,
@@ -610,6 +616,8 @@ impl App {
             base: None,
             origin: None,
             on_branch: None,
+            work_on: None,
+            choosing_place: None,
             coming: None,
             folders: false,
             choosing: None,
@@ -659,6 +667,7 @@ impl App {
             profiles: HashMap::new(),
             popped: None,
             scope: None,
+            scope_home: None,
             scope_search: TextEdit::new(""),
             project_name: TextEdit::new(""),
             picturing: None,
@@ -1193,6 +1202,7 @@ impl App {
                 self.name_known();
                 self.look_up();
                 self.look_at_start();
+                self.ask_hosts_of(None);
                 self.refreshed(None);
             }
             Update::Met { version, built } => self.daemon.met(version, built),
@@ -1204,6 +1214,7 @@ impl App {
                 self.connection = Connection::Connected;
                 // Answers that were on their way are lost.
                 self.look_up();
+                self.ask_hosts_of(None);
                 self.resumed(None);
             }
             Update::Terminals { terminals } => {
@@ -1705,7 +1716,7 @@ impl App {
         self.board = None;
         self.project = wanted.filter(|it| self.state.projects.contains_key(it));
         (self.open, self.listed) = (None, None);
-        (self.origin, self.on_branch) = (None, None);
+        (self.origin, self.on_branch, self.work_on) = (None, None, None);
         self.wished = false;
         self.start_as_set();
         self.look_at_project();
@@ -1722,7 +1733,7 @@ impl App {
     pub fn choose_project(&mut self, project: Option<ProjectId>) {
         if self.project() != project {
             self.base = None;
-            (self.origin, self.on_branch) = (None, None);
+            (self.origin, self.on_branch, self.work_on) = (None, None, None);
         }
         self.free = project.is_none();
         self.project = project;
@@ -1915,7 +1926,7 @@ impl App {
         }
         self.problem = None;
         self.also.clear();
-        (self.origin, self.on_branch) = (None, None);
+        (self.origin, self.on_branch, self.work_on) = (None, None, None);
         let attachments = self.attached.remove(&self.open).map(|it| it.files).unwrap_or_default();
         for thread in others {
             let (text, attachments) = (text.clone(), attachments.clone());
@@ -1967,6 +1978,9 @@ impl App {
         });
         if !setup.extras.is_empty() {
             self.run(Command::SetExtras { thread: id, extras: setup.extras.clone() });
+        }
+        if let Some(on) = self.work_on.clone() {
+            self.run(Command::WorkOn { thread: id, on: Some(on) });
         }
         Some(id)
     }

@@ -175,6 +175,7 @@ pub fn lines(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let mut lines = Vec::new();
     if wants(Item::Environment) {
         lines.push(row().key("where").w_full().child(environment(app, look, layer).grow(1.0)));
+        lines.extend(crate::work_on::line(app, look, layer));
     }
     if wants(Item::OpenIn) && app.own_folder().is_some() {
         lines.push(open_in(app, look, layer));

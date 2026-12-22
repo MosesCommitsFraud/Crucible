@@ -65,6 +65,8 @@ pub struct Other {
     pub address: Arc<str>,
     pub reach: Reach,
     pub accounts: Vec<Account>,
+    /// What it does by itself, once it said so.
+    pub terms: Option<crucible_proto::Terms>,
     pub version: Option<String>,
     /// How busy it is, as it said last. Kept while it cannot be reached, for the addresses that wake it.
     pub load: Option<crucible_proto::Load>,
@@ -174,7 +176,14 @@ impl App {
             link.join(&address, route);
         }
         let reach = if off { Reach::Off } else { Reach::default() };
-        self.others.all.push(Other { address, reach, accounts: Vec::new(), version: None, load: None });
+        self.others.all.push(Other {
+            address,
+            reach,
+            accounts: Vec::new(),
+            terms: None,
+            version: None,
+            load: None,
+        });
     }
 
     pub fn reconnect(&mut self, address: &str) {
@@ -256,18 +265,23 @@ impl App {
             Update::Resumed => {
                 other.reach = Reach::Connected;
                 self.ask_accounts_of(address);
+                self.ask_hosts_of(Some(address));
                 self.resumed(Some(address));
             }
             Update::Snapshot { overview, .. } => {
                 other.reach = Reach::Connected;
+                other.terms = Some(overview.terms);
                 self.take_over(Some(address), overview);
                 self.ask_accounts_of(address);
+                self.ask_hosts_of(Some(address));
                 self.refreshed(Some(address));
             }
             Update::Event { seq, event } => {
                 match &event {
                     // Its rules are its own.
-                    Event::Terms(_) | Event::Defaults(_) => return,
+                    Event::Terms(terms) => return other.terms = Some(*terms),
+                    // New threads start as it is set here.
+                    Event::Defaults(_) => return,
                     Event::Project(it) => self.others.homes.put(Thing::Project(it.id), address),
                     Event::Thread(it) => self.others.homes.put(Thing::Thread(it.id), address),
                     _ => {}

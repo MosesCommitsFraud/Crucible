@@ -15,7 +15,7 @@ use crate::tabs::Tab;
 use crate::{header, terminals::groups::MOST};
 
 pub use drawer::{drawer, high, panes};
-pub use groups::{Group, Shelf, Spot};
+pub use groups::{Group, Rack, Spot};
 
 /// Until the first one was drawn.
 const ROOM: (u16, u16) = (80, 24);
@@ -23,9 +23,9 @@ const ROOM: (u16, u16) = (80, 24);
 /// The terminals that are seen: first the places for those below the chat, then for those beside it. One that is only
 /// being opened has no pane yet. Each keeps its place as long as it is seen, and with it the keyboard.
 #[derive(Default)]
-pub struct Screens([Option<(TerminalId, Option<Pane>)>; 2 * MOST]);
+pub struct Seen([Option<(TerminalId, Option<Pane>)>; 2 * MOST]);
 
-impl Screens {
+impl Seen {
     fn at(&self, id: TerminalId) -> Option<usize> {
         self.0.iter().position(|it| it.as_ref().is_some_and(|it| it.0 == id))
     }
@@ -38,7 +38,7 @@ impl Screens {
         self.0.iter_mut().flatten().find(|it| it.0 == id)?.1.as_mut()
     }
 
-    fn focused(&self) -> Option<TerminalId> {
+    pub fn focused(&self) -> Option<TerminalId> {
         self.0.iter().flatten().find(|it| it.1.as_ref().is_some_and(Pane::is_focused)).map(|it| it.0)
     }
 }
@@ -47,8 +47,8 @@ impl Screens {
 const fn place<const AT: usize>(key: &'static str) -> Access<App> {
     Access {
         key,
-        read: |app| app.screens.0[AT].as_ref()?.1.as_ref(),
-        write: |app| app.screens.0[AT].as_mut()?.1.as_mut(),
+        read: |app| app.seen.0[AT].as_ref()?.1.as_ref(),
+        write: |app| app.seen.0[AT].as_mut()?.1.as_mut(),
         quote: |app, words, tx| app.quote("", &words, tx),
         follow: App::follow_link,
     }
@@ -88,18 +88,28 @@ impl App {
         within(self.project_place()).chain(within(self.open.map(|thread| TerminalPlace::Thread { thread })))
     }
 
-    pub fn shelf(&self) -> Option<&Shelf> {
+    pub fn rack(&self) -> Option<&Rack> {
         let place = self.terminal_place()?;
-        self.shelves.iter().find(|it| it.place == place)
+        self.racks.iter().find(|it| it.place == place)
     }
 
-    fn shelf_mut(&mut self) -> Option<&mut Shelf> {
+    fn rack_mut(&mut self) -> Option<&mut Rack> {
         let place = self.terminal_place()?;
-        let at = self.shelves.iter().position(|it| it.place == place).unwrap_or_else(|| {
-            self.shelves.push(Shelf::new(place));
-            self.shelves.len() - 1
+        let at = self.racks.iter().position(|it| it.place == place).unwrap_or_else(|| {
+            self.racks.push(Rack::new(place));
+            self.racks.len() - 1
         });
-        self.shelves.get_mut(at)
+        self.racks.get_mut(at)
+    }
+
+    /// Whether there is something to remember of it. Only what is still there can be shown again.
+    pub fn keeps_rack(&self, rack: &Rack) -> bool {
+        let there = match rack.place {
+            TerminalPlace::Thread { thread } => self.state.threads.contains_key(&thread),
+            TerminalPlace::Project { project } => self.state.projects.contains_key(&project),
+            TerminalPlace::Machine => false,
+        };
+        there && rack.is_worth_keeping()
     }
 
     /// What a terminal is called: what its program calls itself, else its number.
@@ -116,16 +126,16 @@ impl App {
     pub fn panes(&mut self) -> impl Iterator<Item = (TerminalId, &mut Pane)> {
         let signing = self.agents.signing.as_mut().and_then(|it| it.pane.as_mut());
         let signing = signing.map(|(id, pane)| (*id, pane));
-        let seen = self.screens.0.iter_mut().flatten().filter_map(|(id, pane)| Some((*id, pane.as_mut()?)));
+        let seen = self.seen.0.iter_mut().flatten().filter_map(|(id, pane)| Some((*id, pane.as_mut()?)));
         seen.chain(signing)
     }
 
     /// The group that is seen there.
     pub fn group(&self, spot: Spot) -> Option<&Group> {
-        let shelf = self.shelf()?;
+        let rack = self.rack()?;
         match (spot, self.tab) {
-            (Spot::Below, _) => shelf.below().filter(|_| shelf.open),
-            (Spot::Beside, Tab::Terminal(id)) => shelf.of(id).filter(|_| self.beside()),
+            (Spot::Below, _) => rack.below().filter(|_| rack.open),
+            (Spot::Beside, Tab::Terminal(id)) => rack.of(id).filter(|_| self.beside()),
             _ => None,
         }
     }
@@ -133,7 +143,7 @@ impl App {
     /// Which of both the keys are for: the one with the keyboard, or else the one that is there.
     pub fn terminals_at_hand(&self) -> Option<Spot> {
         let holds = |spot: &Spot| {
-            let focused = self.screens.focused();
+            let focused = self.seen.focused();
             self.group(*spot).is_some_and(|it| focused.is_none_or(|focused| it.ids.contains(&focused)))
         };
         [Spot::Below, Spot::Beside].into_iter().find(holds)
@@ -167,29 +177,32 @@ impl App {
             return;
         }
         let mut known: Vec<_> = self.own_terminals().map(|it| it.id).collect();
-        known.extend(&self.opening);
-        // One without terminals and without a wish has nothing to say.
-        let has = self.shelf().is_some();
-        let Some(shelf) = self.shelf_mut().filter(|_| has || !known.is_empty()) else { return };
-        // Those being opened were given a place when they were asked for.
-        known.retain(|it| shelf.of(*it).is_some() || self.terminals.iter().any(|known| known.id == *it));
-        shelf.sort(&known);
+        // Those being opened have a place already where they were asked for.
+        let asked =
+            self.rack().into_iter().flat_map(|rack| self.opening.iter().filter(|it| rack.of(**it).is_some()));
+        known.extend(asked);
+        if self.rack().is_none() && known.is_empty() {
+            return;
+        }
+        if let Some(rack) = self.rack_mut() {
+            rack.sort(&known);
+        }
     }
 
     /// Follows the terminals that are seen, and only those.
     pub fn look_at_terminal(&mut self) {
         let tab = match self.tab {
-            Tab::Terminal(id) => self.shelf().and_then(|shelf| {
-                let at = shelf.groups(Spot::Beside).iter().position(|it| it.ids.contains(&id))?;
-                Some((at, shelf.groups(Spot::Beside)[at].ids.clone()))
+            Tab::Terminal(id) => self.rack().and_then(|rack| {
+                let at = rack.groups(Spot::Beside).iter().position(|it| it.ids.contains(&id))?;
+                Some((at, rack.groups(Spot::Beside)[at].ids.clone()))
             }),
             _ => None,
         };
         self.sort_terminals();
-        if let (Tab::Terminal(id), Some(shelf)) = (self.tab, self.shelf())
-            && shelf.of(id).is_none()
+        if let (Tab::Terminal(id), Some(rack)) = (self.tab, self.rack())
+            && rack.of(id).is_none()
         {
-            let tabs = shelf.groups(Spot::Beside);
+            let tabs = rack.groups(Spot::Beside);
             let (at, ids) = tab.unwrap_or_default();
             // The others of the tab stay where they are. Without them, the tab next to it is shown.
             let left = tabs.iter().find(|it| it.ids.iter().any(|it| ids.contains(it)));
@@ -199,8 +212,8 @@ impl App {
                 self.look_at_changes();
             }
         }
-        let mut screens = std::mem::take(&mut self.screens);
-        for (places, spot) in screens.0.chunks_mut(MOST).zip([Spot::Below, Spot::Beside]) {
+        let mut seen = std::mem::take(&mut self.seen);
+        for (places, spot) in seen.0.chunks_mut(MOST).zip([Spot::Below, Spot::Beside]) {
             let ids = self.group(spot).map_or(&[][..], |it| &it.ids);
             for place in &mut *places {
                 place.take_if(|it| !ids.contains(&it.0));
@@ -217,7 +230,7 @@ impl App {
                 }
             }
         }
-        self.screens = screens;
+        self.seen = seen;
     }
 
     /// From now on, what this terminal shows comes in.
@@ -246,10 +259,10 @@ impl App {
         spot: Spot,
         tx: &mut Tx,
     ) {
-        let room = self.group(spot).and_then(|it| self.screens.pane(it.active)?.room());
+        let room = self.group(spot).and_then(|it| self.seen.pane(it.active)?.room());
         let Some(id) = self.ask_for_terminal(place, program, action, room.unwrap_or(ROOM)) else { return };
-        let Some(shelf) = self.shelf_mut() else { return };
-        shelf.add(id, spot);
+        let Some(rack) = self.rack_mut() else { return };
+        rack.add(id, spot);
         self.type_in(id, tx);
     }
 
@@ -280,57 +293,52 @@ impl App {
 
     /// Shows this one and gives it the keyboard.
     pub fn type_in(&mut self, id: TerminalId, tx: &mut Tx) {
-        let Some(shelf) = self.shelf_mut() else { return };
-        shelf.activate(id);
-        if shelf.groups(Spot::Beside).iter().any(|it| it.ids.contains(&id)) {
-            self.show_tab(Tab::Terminal(id));
+        let Some(rack) = self.rack_mut() else { return };
+        rack.activate(id);
+        if rack.groups(Spot::Beside).iter().any(|it| it.ids.contains(&id)) {
+            if !self.reviewing {
+                self.toggle_review();
+            }
+            self.turn_to(Tab::Terminal(id));
         } else {
-            shelf.open = true;
+            rack.open = true;
             self.look_at_terminal();
         }
-        if let Some(at) = self.screens.at(id) {
+        if let Some(at) = self.seen.at(id) {
             tx.focus_when_shown_in(PLACES[at].key, SCREEN, false);
         }
     }
 
     /// The user went into one by themself.
     fn entered(&mut self, id: TerminalId) {
-        if let Some(shelf) = self.shelf_mut() {
-            shelf.activate(id);
+        if let Some(rack) = self.rack_mut() {
+            rack.activate(id);
         }
     }
 
     /// Whether there is room for another one next to the one at hand.
     pub fn can_split(&self) -> bool {
-        self.link.is_some() && self.shown_terminal().is_some() && self.terminals_at_hand().is_some_and(|it| self.splits(it))
-    }
-
-    fn splits(&self, spot: Spot) -> bool {
-        self.group(spot).is_some_and(|it| !it.is_full())
+        let group = self.terminals_at_hand().and_then(|it| self.group(it));
+        self.link.is_some() && group.is_some_and(|it| !it.is_full())
     }
 
     /// Opens another one in the same folder, below the one that is shown or next to it.
     pub fn split_terminal(&mut self, spot: Spot, stacked: bool, tx: &mut Tx) {
         let Some(active) = self.group(spot).filter(|it| !it.is_full()).map(|it| it.active) else { return };
         let Some(place) = self.own_terminals().find(|it| it.id == active).map(|it| it.place) else { return };
-        let (columns, rows) = self.screens.pane(active).and_then(Pane::room).unwrap_or(ROOM);
+        let (columns, rows) = self.seen.pane(active).and_then(Pane::room).unwrap_or(ROOM);
         let room = if stacked { (columns, (rows / 2).max(1)) } else { ((columns / 2).max(1), rows) };
         let Some(id) = self.ask_for_terminal(place, None, None, room) else { return };
-        if let Some(shelf) = self.shelf_mut() {
-            shelf.split(active, id, stacked);
+        if let Some(rack) = self.rack_mut() {
+            rack.split(active, id, stacked);
         }
         self.type_in(id, tx);
     }
 
-    /// Whether the terminal with the keyboard can be looked in.
-    pub fn in_own_terminal(&self) -> bool {
-        self.screens.focused().is_some()
-    }
-
-    /// Looks for something in the terminal that has the keyboard, or else in the one at hand.
+    /// Looks for something in the terminal of the tab at the right.
     pub fn find_in_terminal(&mut self, tx: &mut Tx) {
-        let id = self.screens.focused().or_else(|| self.shown_terminal().map(|it| it.id));
-        let Some(at) = id.and_then(|it| self.screens.at(it)) else { return };
+        let id = self.group(Spot::Beside).map(|it| it.active);
+        let Some(at) = id.and_then(|it| self.seen.at(it)) else { return };
         if let Some(pane) = (PLACES[at].write)(self) {
             pane.find(PLACES[at].key, tx);
         }
@@ -344,9 +352,9 @@ impl App {
 
     /// The next terminal at this place, or the one before.
     pub fn step_terminal(&mut self, next: bool, tx: &mut Tx) {
-        let Some((spot, shelf)) = self.terminals_at_hand().zip(self.shelf()) else { return };
+        let Some((spot, rack)) = self.terminals_at_hand().zip(self.rack()) else { return };
         let Some(active) = self.group(spot).map(|it| it.active) else { return };
-        let all: Vec<_> = shelf.groups(spot).iter().flat_map(|it| &it.ids).copied().collect();
+        let all: Vec<_> = rack.groups(spot).iter().flat_map(|it| &it.ids).copied().collect();
         let Some(at) = all.iter().position(|it| *it == active) else { return };
         let to = if next { at + 1 } else { at + all.len() - 1 } % all.len();
         self.type_in(all[to], tx);
@@ -354,18 +362,18 @@ impl App {
 
     /// Whether there are terminals below the chat.
     pub fn shows_terminal(&self) -> bool {
-        self.shelf().is_some_and(|it| it.open)
+        self.rack().is_some_and(|it| it.open)
     }
 
     /// Shows the terminals below the chat, with a first one if there is none, or hides them. They go on.
     pub fn toggle_terminal(&mut self, tx: &mut Tx) {
-        let Some(shelf) = self.shelf_mut() else { return };
-        if shelf.open {
-            shelf.open = false;
+        let Some(rack) = self.rack_mut() else { return };
+        if rack.open {
+            rack.open = false;
             self.look_at_terminal();
             return self.write(tx);
         }
-        match shelf.below().map(|it| it.active) {
+        match rack.below().map(|it| it.active) {
             Some(id) => self.type_in(id, tx),
             None => self.open_terminal(None, Spot::Below, tx),
         }
@@ -374,8 +382,8 @@ impl App {
     /// A new thread goes on with what stood below its first message.
     pub fn move_terminals(&mut self, thread: ThreadId) {
         let Some(place) = self.terminal_place() else { return };
-        if let Some(shelf) = self.shelves.iter_mut().find(|it| it.place == place) {
-            shelf.place = TerminalPlace::Thread { thread };
+        if let Some(rack) = self.racks.iter_mut().find(|it| it.place == place) {
+            rack.place = TerminalPlace::Thread { thread };
         }
     }
 

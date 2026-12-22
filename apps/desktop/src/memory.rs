@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::overview::{Grouping, Order};
 use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
+use crate::terminals::Rack;
 
 const FILE: &str = "window.json";
 /// What the user changed about the shortcuts, to be edited by hand as well.
@@ -43,6 +44,8 @@ pub struct Kept {
     pub wide: Option<f32>,
     /// The threads whose infos do not stand beside the chat.
     pub bare: BTreeSet<ThreadId>,
+    /// How the terminals of the threads are shown.
+    pub terminals: Vec<Rack>,
     /// The page for the first start was left.
     pub started: bool,
     /// The changes beside the chat: whether they are shown, how wide and in how many columns.

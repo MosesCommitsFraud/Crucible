@@ -34,6 +34,7 @@ use crate::said::Seeker;
 use crate::settings::{Language, Page};
 use crate::sorting::Row;
 use crate::tabs::Tab;
+use crate::terminals::{Group, Rack};
 use crate::themes;
 use crate::usage::{Cause, Topic};
 use crate::worktree::{Tree, Unsaved};
@@ -782,8 +783,9 @@ const OWN: &[Scene] = &[
         (app.sidebar, app.workspace) = (false, 760.0);
     }),
     ("terminal", |app| terminal(app, false)),
+    ("terminal-tabs", |app| terminal_tabs(app)),
     ("terminal-new", |app| {
-        terminal(app, false);
+        terminal_tabs(app);
         let program = |id: &str, name: &str, agent| Program { id: id.into(), name: name.into(), agent };
         app.programs = vec![
             program("zsh", "Zsh", false),
@@ -795,19 +797,19 @@ const OWN: &[Scene] = &[
     }),
     ("terminal-split", |app| {
         terminal(app, false);
-        let (upper, lower) = (app.terminals[0].id, app.terminals[1].id);
-        app.halves.insert(upper, lower);
-        let pane = crucible_terminal::Pane::default();
+        let (one, other) = (app.terminals[0].id, app.terminals[1].id);
+        let both = Group { ids: vec![one, other], active: other, stacked: false };
+        app.racks = vec![Rack::of_groups(app.terminals[0].place, vec![both], Vec::new())];
+        app.look_at_terminal();
+        write(app, one, &on_screen());
         let output =
             "\x1b[1;32m➜\x1b[0m \x1b[36mpufferung\x1b[0m tail -f app.log\r\nstarted\r\nlistening\r\n";
-        pane.sink(|| {})(TerminalData::Start { columns: 64, rows: 12, output: output.as_bytes().to_vec() });
-        app.below = Some((lower, pane));
+        write(app, other, output);
     }),
     ("terminal-find", |app| {
         terminal(app, false);
-        if let Some((_, pane)) = &mut app.pane {
-            pane.look_for("log");
-        }
+        let shown = app.terminals[0].id;
+        app.seen.pane_mut(shown).expect("it is seen").look_for("log");
     }),
     ("terminal-ended", |app| terminal(app, true)),
     ("gallery", |app| {
@@ -2811,12 +2813,31 @@ fn terminal(app: &mut App, ended: bool) {
         ended,
         code: ended.then_some(127),
     };
-    app.terminals = vec![one("cargo test", ended), one("", false)];
-    let pane = crucible_terminal::Pane::default();
-    let output = SCREEN.replace("\\e", "\x1b").replace('\n', "\r\n").trim_end().to_owned();
-    pane.sink(|| {})(TerminalData::Start { columns: 64, rows: 36, output: output.into_bytes() });
-    let shown = app.terminals[0].id;
-    (app.reviewing, app.tab, app.pane) = (true, Tab::Terminal(shown), Some((shown, pane)));
+    app.terminals_of(None, vec![one("cargo test", ended), one("", false)]);
+    app.type_in(app.terminals[0].id, &mut Tx::default());
+    write(app, app.terminals[0].id, &on_screen());
+}
+
+/// The same in tabs beside the chat.
+fn terminal_tabs(app: &mut App) {
+    terminal(app, false);
+    let alone = |it: &Terminal| Group { ids: vec![it.id], active: it.id, stacked: false };
+    let tabs = app.terminals.iter().map(alone).collect();
+    app.racks = vec![Rack::of_groups(app.terminals[0].place, Vec::new(), tabs)];
+    let last = app.terminals[1].id;
+    app.type_in(last, &mut Tx::default());
+    write(app, last, &on_screen());
+}
+
+fn on_screen() -> String {
+    SCREEN.replace("\\e", "\x1b").replace('\n', "\r\n").trim_end().to_owned()
+}
+
+/// As if the program had written this.
+fn write(app: &App, terminal: TerminalId, output: &str) {
+    let pane = app.seen.pane(terminal).expect("it is seen");
+    let output = output.as_bytes().to_vec();
+    pane.sink(|| {})(TerminalData::Start { columns: 64, rows: 36, output });
 }
 
 const WRITER: &str = r#"//! Writes the log in blocks, so that a line does not cost a call to the system.

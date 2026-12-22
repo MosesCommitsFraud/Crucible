@@ -63,11 +63,11 @@ use crate::sorting::{Place, Row};
 use crate::start::Start;
 use crate::storage::Storage;
 use crate::tabs::Tab;
+use crate::terminals::{Rack, Seen, Spot};
 use crate::themes::Themes;
 use crate::usage::Spending;
 use crate::worktree::Unsaved;
 use crucible_proto::{Terminal, TerminalId};
-use crucible_terminal::Pane;
 
 /// How often the running programs are looked at while there may be any.
 const PROGRAMS: Time = 5_000;
@@ -252,15 +252,15 @@ pub struct App {
     pub programs: Vec<Program>,
     /// Whether the list of them is open.
     pub adding: MenuState,
-    /// One that the daemon was asked for and does not list yet.
-    pub opening: Option<TerminalId>,
-    /// The terminal that is shown below the one of the tab.
-    pub below: Option<(TerminalId, Pane)>,
-    /// The terminals that share a tab, by the upper one.
-    pub halves: HashMap<TerminalId, TerminalId>,
-    /// How much of the height the upper one has.
-    pub half: f32,
-    pub pane: Option<(TerminalId, Pane)>,
+    /// Those that the daemon was asked for and does not list yet.
+    pub opening: Vec<TerminalId>,
+    /// The computers that said which terminals they have, `None` for this one.
+    pub heard_terminals: BTreeSet<Option<Arc<str>>>,
+    /// How the terminals of a thread or a project are shown.
+    pub racks: Vec<Rack>,
+    pub seen: Seen,
+    /// How high the field for a message is, with what stands at it.
+    pub dock: Cell<f32>,
     /// Whether the menu with the thread's infos is open.
     pub info: bool,
     /// The threads whose infos do not stand beside the chat.
@@ -489,11 +489,11 @@ impl App {
             action_menu: MenuState::new(),
             programs: Vec::new(),
             adding: MenuState::new(),
-            opening: None,
-            below: None,
-            halves: HashMap::new(),
-            half: 0.5,
-            pane: None,
+            opening: Vec::new(),
+            heard_terminals: BTreeSet::new(),
+            racks: Vec::new(),
+            seen: Seen::default(),
+            dock: Cell::new(0.0),
             info: false,
             bare: BTreeSet::new(),
             head: Head::default(),
@@ -641,6 +641,7 @@ impl App {
         self.sidebar = !kept.narrow;
         self.list.edge.wide = kept.wide;
         self.bare = kept.bare;
+        self.racks = kept.terminals;
         self.reviewing = kept.reviewing;
         self.workspace = kept.workspace.unwrap_or(self.workspace);
         self.review.set_split(kept.split);
@@ -679,6 +680,7 @@ impl App {
             narrow: !self.sidebar,
             wide: self.list.edge.wide,
             bare: self.bare.iter().filter(|it| self.state.threads.contains_key(it)).copied().collect(),
+            terminals: self.racks.iter().filter(|it| self.keeps_rack(it)).cloned().collect(),
             started: !self.start.wanted,
             reviewing: self.reviewing,
             workspace: (self.workspace != size::WORKSPACE).then_some(self.workspace),
@@ -1170,14 +1172,10 @@ impl App {
         let something = match self.tab {
             Tab::Changes => self.review.can_find(),
             Tab::Context | Tab::Browser => false,
-            Tab::Files | Tab::Terminal(_) => true,
+            Tab::Files => true,
+            Tab::Terminal(_) => self.group(Spot::Beside).is_some(),
         };
-        self.reviewing
-            && something
-            && (self.pane.is_some() || !matches!(self.tab, Tab::Terminal(_)))
-            && self.open.is_some()
-            && self.page.is_none()
-            && self.palette.is_none()
+        self.reviewing && something && self.open.is_some() && self.page.is_none() && self.palette.is_none()
     }
 
     /// Whether a conversation is in front of the user.
@@ -1382,6 +1380,7 @@ impl App {
             link.tasks();
         }
         self.look_at_templates();
+        self.look_at_terminal();
         self.read();
     }
 
@@ -1435,7 +1434,7 @@ impl App {
         }
         self.inspected = Inspected::default();
         self.files.clear();
-        (self.pane, self.below) = (None, None);
+        self.seen = Seen::default();
     }
 
     pub fn new_thread(&mut self, project: Option<ProjectId>) {
@@ -1452,6 +1451,7 @@ impl App {
         self.origin = None;
         self.take_usual();
         self.look_at_project();
+        self.look_at_terminal();
     }
 
     /// Puts the keyboard where a message is written, once it is shown.
@@ -1470,6 +1470,7 @@ impl App {
         self.widen(project);
         self.take_usual();
         self.look_at_project();
+        self.look_at_terminal();
     }
 
     /// Asks again each time, because branches change outside of Crucible.
@@ -1644,6 +1645,7 @@ impl App {
         self.take_draft(Some(thread));
         self.save();
         if self.open.is_none() {
+            self.move_terminals(thread);
             self.open = Some(thread);
             // Nothing to load: everything in it is still to come.
             self.chat.show(thread, Conversation { seq: 0, turns: Vec::new(), items: Vec::new() });

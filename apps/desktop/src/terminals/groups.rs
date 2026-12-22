@@ -48,7 +48,7 @@ impl Group {
 
 /// How the terminals of a thread are shown, or those of a project where a new thread is written.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Shelf {
+pub struct Rack {
     pub place: TerminalPlace,
     /// Whether there are some below the chat now.
     pub open: bool,
@@ -60,9 +60,14 @@ pub struct Shelf {
     beside: Vec<Group>,
 }
 
-impl Shelf {
+impl Rack {
     pub fn new(place: TerminalPlace) -> Self {
         Self { place, open: false, high: None, below: Vec::new(), shown: 0, beside: Vec::new() }
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn of_groups(place: TerminalPlace, below: Vec<Group>, beside: Vec<Group>) -> Self {
+        Self { open: !below.is_empty(), below, beside, ..Self::new(place) }
     }
 
     pub fn groups(&self, spot: Spot) -> &[Group] {
@@ -129,9 +134,12 @@ impl Shelf {
         self.open &= !self.below.is_empty();
     }
 
-    /// Whether it says more than that there are terminals.
+    /// Whether it says more than that there are some.
     pub fn is_worth_keeping(&self) -> bool {
-        self.open || self.high.is_some() || !self.beside.is_empty() || self.below.iter().any(|it| it.ids.len() > 1)
+        self.open
+            || self.high.is_some()
+            || !self.beside.is_empty()
+            || self.below.iter().any(|it| it.ids.len() > 1)
     }
 }
 
@@ -139,45 +147,45 @@ impl Shelf {
 mod tests {
     use super::*;
 
-    fn shelf() -> (Shelf, [TerminalId; 4]) {
+    fn rack() -> (Rack, [TerminalId; 4]) {
         let ids = std::array::from_fn(|_| TerminalId::new());
-        let mut shelf = Shelf::new(TerminalPlace::Machine);
-        shelf.add(ids[0], Spot::Below);
-        shelf.split(ids[0], ids[1], false);
-        shelf.add(ids[2], Spot::Below);
-        shelf.add(ids[3], Spot::Beside);
-        (shelf, ids)
+        let mut rack = Rack::new(TerminalPlace::Machine);
+        rack.add(ids[0], Spot::Below);
+        rack.split(ids[0], ids[1], false);
+        rack.add(ids[2], Spot::Below);
+        rack.add(ids[3], Spot::Beside);
+        (rack, ids)
     }
 
     #[test]
     fn the_next_one_takes_the_place_of_one_that_is_gone() {
-        let (mut shelf, [a, b, c, d]) = shelf();
-        shelf.activate(a);
-        shelf.sort(&[b, c, d]);
-        assert_eq!(shelf.below().map(|it| (it.active, it.ids.len())), Some((b, 1)));
-        shelf.sort(&[c, d]);
-        assert_eq!(shelf.below().map(|it| it.active), Some(c));
-        shelf.sort(&[d]);
-        assert!(shelf.below().is_none() && !shelf.open && shelf.of(d).is_some());
+        let (mut rack, [a, b, c, d]) = rack();
+        rack.activate(a);
+        rack.sort(&[b, c, d]);
+        assert_eq!(rack.below().map(|it| (it.active, it.ids.len())), Some((b, 1)));
+        rack.sort(&[c, d]);
+        assert_eq!(rack.below().map(|it| it.active), Some(c));
+        rack.sort(&[d]);
+        assert!(rack.below().is_none() && !rack.open && rack.of(d).is_some());
     }
 
     #[test]
     fn those_nobody_gave_a_place_are_below_the_chat() {
-        let (mut shelf, ids) = shelf();
-        shelf.activate(ids[2]);
+        let (mut rack, ids) = rack();
+        rack.activate(ids[2]);
         let other = TerminalId::new();
-        shelf.sort(&[ids[2], ids[3], other]);
-        assert_eq!(shelf.below().map(|it| it.active), Some(ids[2]), "the seen one stays");
-        assert_eq!(shelf.groups(Spot::Below).last().map(|it| it.active), Some(other));
-        assert_eq!(shelf.groups(Spot::Beside).len(), 1);
+        rack.sort(&[ids[2], ids[3], other]);
+        assert_eq!(rack.below().map(|it| it.active), Some(ids[2]), "the seen one stays");
+        assert_eq!(rack.groups(Spot::Below).last().map(|it| it.active), Some(other));
+        assert_eq!(rack.groups(Spot::Beside).len(), 1);
     }
 
     #[test]
     fn no_more_than_four_share_a_view() {
-        let (mut shelf, [a, ..]) = shelf();
+        let (mut rack, [a, ..]) = rack();
         for _ in 0..5 {
-            shelf.split(a, TerminalId::new(), true);
+            rack.split(a, TerminalId::new(), true);
         }
-        assert!(shelf.of(a).is_some_and(|it| it.is_full() && it.stacked && it.ids.len() == MOST));
+        assert!(rack.of(a).is_some_and(|it| it.is_full() && it.stacked && it.ids.len() == MOST));
     }
 }

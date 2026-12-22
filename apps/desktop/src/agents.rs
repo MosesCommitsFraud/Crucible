@@ -185,7 +185,7 @@ impl App {
         if there && !followed {
             let pane = self.follow_terminal(id);
             if let Some(signing) = &mut self.agents.signing {
-                signing.pane = Some(pane);
+                signing.pane = Some((id, pane));
             }
         } else if followed && !there {
             self.agents.signing = None;

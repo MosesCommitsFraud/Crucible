@@ -14,8 +14,8 @@ use crate::header::header;
 use crate::others;
 use crate::{
     actions, agents, broken, commit, composer, deleting, hero, info, making, moving, palette, preparing,
-    project, quitting, restore, settings, sidebar, snooze, start, storage, sure, tabs, themes, toasts,
-    worktree,
+    project, quitting, restore, settings, sidebar, snooze, start, storage, sure, tabs, terminals, themes,
+    toasts, worktree,
 };
 
 pub const CHAT: Access<App> = Access {
@@ -102,7 +102,9 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     app.roomy.set(info::fits(pane));
     let column = info::fits(pane) && info::shown(app);
     let width = if column { info::lane(pane, look.chat) } else { pane };
-    let body = main(app, &look, width, cx.window_size().1, &mut layer);
+    let below = terminals::high(app, &look, cx.window_size().1);
+    let rest = cx.window_size().1 - below;
+    let body = main(app, &look, width, rest, &mut layer);
 
     let chat = col()
         .key("chat")
@@ -114,12 +116,13 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .min_h(0.0)
         .child(header(app, &look, lights, buttons, &mut layer))
         .child(if column {
-            let info = info::column(app, &look, pane, cx.window_size().1 - look.bar, &mut layer);
+            let info = info::column(app, &look, pane, rest - look.bar, &mut layer);
             let body = col().key("lane").w(width).h_full().child(body);
             row().key("with-info").w_full().grow(1.0).min_h(0.0).child(body).child(info)
         } else {
             body
         })
+        .children(terminals::drawer(app, &look, below))
         .children(crate::trouble::banner(app, &look, width));
     let card = col().key("card").grow(1.0).min_w(0.0).min_h(0.0).h_full().fill(look.theme.card).child(
         if app.breakage.is_some() {
@@ -235,6 +238,11 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
             if crate::queue::queue(app, look).is_empty() { None } else { Some(crate::queue::queue) };
         let dock =
             row().key("dock-place").w_full().px(gutter(width)).pb(20.0).justify_center().child(dock.shrink());
+        let dock = dock.on_layout_tx(|app: &mut App, [_, _, _, high], tx| {
+            if app.dock.replace(high) == high {
+                tx.live_only();
+            }
+        });
         let body = col().key("main").w_full().grow(1.0).min_h(0.0);
         return body
             .children(find_bar(&app.chat, look, CHAT))

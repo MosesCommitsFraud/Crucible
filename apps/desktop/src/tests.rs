@@ -7,6 +7,7 @@ mod frame;
 mod notices;
 mod rows;
 mod speed;
+mod terminals;
 mod theme_adding;
 mod theme_editor;
 mod themes;
@@ -4031,77 +4032,6 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     assert!(!narrow.rt.state.info);
 }
 
-fn on_screen(app: &App, text: &str) -> bool {
-    app.pane.as_ref().is_some_and(|it| it.1.text().contains(text))
-}
-
-#[test]
-fn a_terminal_runs_beside_the_chat() {
-    with_daemon(|profile| {
-        let folder = tempfile::tempdir().unwrap();
-        let mut window = Window::in_project(profile, folder.path());
-        window.send("say done");
-        window.until(|app| app.thread().is_some());
-        window.command('j');
-        window.until(|app| {
-            app.shown_terminal().is_some() && app.pane.as_ref().is_some_and(|it| it.1.room().is_some())
-        });
-        window.settle();
-        assert!(window.rt.state.pane.as_ref().unwrap().1.is_focused());
-
-        // What is typed goes to the shell, and not into the message.
-        window.press(Key::Text("echo one".into()));
-        window.press(Key::Enter);
-        window.until(|app| on_screen(app, "\none\n"));
-        assert_eq!(window.rt.state.draft().text, "");
-
-        // Larger letters leave it less room, and it hears of that at once.
-        let room = |window: &Window| window.rt.state.pane.as_ref().and_then(|it| it.1.room()).unwrap();
-        let before = room(&window);
-        window.rt.update(|app, _| app.settings.code_size = 18);
-        window.settle();
-        assert!(room(&window).0 < before.0 && room(&window).1 < before.1);
-        window.rt.update(|app, _| app.settings.code_size = 13);
-        window.settle();
-        assert_eq!(room(&window), before);
-
-        // It goes on while something else is shown. The keys for that are the terminal's as long as it has the keyboard.
-        window.rt.update(|app, _| app.toggle_changes());
-        window.frame();
-        assert!(
-            window.rt.state.tab == Tab::Changes
-                && window.rt.state.reviewing
-                && window.rt.state.pane.is_none()
-        );
-        window.command('j');
-        window.until(|app| on_screen(app, "\none\n"));
-
-        // A second one has a screen of its own, and the first one comes back when it is closed.
-        let first = window.rt.state.tab;
-        window.click("/new-terminal-trigger");
-        window.settle();
-        window.click("/own");
-        window.until(|app| app.terminals.len() == 2 && app.shown_terminal().is_some());
-        window.settle();
-        assert!(window.rt.state.tab != first && !on_screen(&window.rt.state, "\none\n"));
-        let Tab::Terminal(second) = window.rt.state.tab else { panic!("no second terminal") };
-        window.click(&format!("/tab-{second}/close"));
-        window.settle();
-        window.click("/buttons/act");
-        window.until(|app| app.terminals.len() == 1);
-        assert_eq!(window.rt.state.tab, first);
-
-        // Its program decides when it ends.
-        window.settle();
-        window.click("/terminal/screen");
-        window.press(Key::Text("exit".into()));
-        window.press(Key::Enter);
-        window.until(|app| app.terminals.is_empty());
-        assert!(window.rt.state.tab == Tab::Changes && window.rt.state.reviewing);
-        assert_eq!(window.rt.state.problem, None);
-    });
-}
-
 /// Two daemons, as if the second one was on another computer.
 #[test]
 fn a_project_on_another_computer_works_in_the_same_window() {
@@ -4268,145 +4198,6 @@ fn the_shell_of_the_terminals_is_chosen_where_the_computer_is() {
 }
 
 #[test]
-fn a_terminal_starts_the_shell_that_was_chosen() {
-    with_daemon(|profile| {
-        let folder = tempfile::tempdir().unwrap();
-        let mut window = Window::in_project(profile, folder.path());
-        window.send("say done");
-        window.until(|app| app.thread().is_some() && app.programs.iter().any(|it| !it.agent));
-        let chosen = window.rt.state.programs.iter().find(|it| !it.agent).unwrap().id.clone();
-        window.rt.state.shell = Some(chosen.clone());
-        window.command('j');
-        window.until(|app| app.shown_terminal().is_some());
-        let shown = window.rt.state.shown_terminal().unwrap().clone();
-        assert!(!shown.ended && window.rt.state.problem.is_none(), "{chosen}: {shown:?}");
-    });
-}
-
-#[test]
-fn the_shown_tab_stays_in_view_also_when_its_title_grows() {
-    let mut window = Window::new(|app| {
-        *app = scene("terminal");
-        let last = app.terminals.len() - 1;
-        app.terminals[0].title = "a title that is as long as a path".into();
-        app.tab = Tab::Terminal(app.terminals[last].id);
-    });
-    let in_view = |window: &mut Window| {
-        window.settle();
-        let Tab::Terminal(shown) = window.rt.state.tab else { panic!("no terminal") };
-        let close = format!("/tab-{shown}/close");
-        let [x, _, width, _] = window.rect("its button", |it| it.path.ends_with(&close));
-        let [left, _, room, _] = window.rect("the tabs", |it| it.path.ends_with("/tabs/list"));
-        assert!(left <= x && x + width <= left + room, "{x} is not in {left} and {room}");
-    };
-    in_view(&mut window);
-    window.rt.update(|app, _| {
-        app.terminals.last_mut().unwrap().title = "another title as long as a path".into();
-    });
-    in_view(&mut window);
-    // Also after the tabs were gone in between.
-    window.command('j');
-    window.settle();
-    window.command('j');
-    in_view(&mut window);
-}
-
-#[test]
-fn two_terminals_share_a_tab() {
-    with_daemon(|profile| {
-        let folder = tempfile::tempdir().unwrap();
-        let mut window = Window::in_project(profile, folder.path());
-        window.send("say done");
-        window.until(|app| app.thread().is_some());
-        window.command('j');
-        window.until(|app| app.pane.as_ref().is_some_and(|it| it.1.room().is_some()));
-        window.settle();
-        let room = |window: &Window| window.rt.state.pane.as_ref().unwrap().1.room().unwrap();
-        let (columns, rows) = room(&window);
-        window.click("/new-terminal-trigger");
-        window.settle();
-        window.click("/split");
-        window.until(|app| app.below.as_ref().is_some_and(|it| it.1.room().is_some()));
-        window.settle();
-        assert!(room(&window).0 == columns && room(&window).1 < rows);
-        assert!(!window.rt.state.can_split());
-        let tabs = |window: &Window| window.rt.state.tab_terminals().count();
-        assert_eq!((tabs(&window), window.rt.state.terminals.len()), (1, 2));
-
-        // The new one has the keyboard, and the other one its own output.
-        window.press(Key::Text("echo lower".into()));
-        window.press(Key::Enter);
-        window.until(|app| app.below.as_ref().is_some_and(|it| it.1.text().contains("\nlower\n")));
-        assert!(!on_screen(&window.rt.state, "lower"));
-
-        // Both are still there after something else was shown.
-        window.rt.update(|app, _| app.toggle_changes());
-        window.frame();
-        assert!(window.rt.state.pane.is_none() && window.rt.state.below.is_none());
-        window.command('j');
-        window.until(|app| app.below.as_ref().is_some_and(|it| it.1.text().contains("\nlower\n")));
-
-        // If the upper one ends, the lower one takes its place.
-        window.settle();
-        window.click("/terminal/screen");
-        window.press(Key::Text("exit".into()));
-        window.press(Key::Enter);
-        window.until(|app| app.terminals.len() == 1);
-        assert!(window.rt.state.below.is_none() && window.rt.state.can_split());
-        window.until(|app| on_screen(app, "\nlower\n"));
-        assert_eq!(tabs(&window), 1);
-    });
-}
-
-#[test]
-fn a_terminal_of_the_project_is_there_in_all_of_its_threads() {
-    with_daemon(|profile| {
-        let folder = tempfile::tempdir().unwrap();
-        let mut window = Window::in_project(profile, folder.path());
-        window.send("say one");
-        window.until(|app| app.thread().is_some());
-        window.command('j');
-        window.until(|app| app.terminals.len() == 1);
-        let own = window.rt.state.tab;
-        window.settle();
-        window.click("/new-terminal-trigger");
-        window.settle();
-        window.click("/project");
-        window.until(|app| app.terminals.len() == 2 && app.shown_terminal().is_some());
-        let shared = window.rt.state.tab;
-        assert!(shared != own);
-
-        let first = window.rt.state.open;
-        // With the keyboard in a terminal, the same keys open another one.
-        window.command('n');
-        window.until(|app| app.terminals.len() == 3);
-        window.rt.update(|app, _| app.turn_to(shared));
-        window.new_thread();
-        window.send("say two");
-        window.until(|app| app.thread().is_some() && app.open != first);
-        let Tab::Terminal(id) = shared else { panic!("no terminal of the project") };
-        let own: Vec<_> = window.rt.state.own_terminals().map(|it| it.id).collect();
-        assert_eq!(own, [id]);
-    });
-}
-
-#[test]
-fn selected_text_of_a_terminal_goes_into_the_message() {
-    let mut window = Window::new(|app| *app = scene("terminal"));
-    let [x, y, ..] = window.rect("the screen", |it| it.path.ends_with("/terminal/screen"));
-    // The second line.
-    window.rt.pointer_move(x + 1.0, y + 25.0);
-    window.rt.pointer_down(x + 1.0, y + 25.0);
-    window.rt.pointer_move(x + 900.0, y + 25.0);
-    window.rt.pointer_up(x + 900.0, y + 25.0);
-    window.settle();
-    window.click("/foot/quote");
-    window.settle();
-    window.press(Key::Text("Why?".into()));
-    assert_eq!(window.rt.state.draft().text, "```\n   Compiling logger v0.3.1\n```\n\nWhy?");
-}
-
-#[test]
 fn without_changes_beside_the_chat_is_searched() {
     let mut window = Window::new(|app| {
         *app = scene("changes");
@@ -4425,26 +4216,6 @@ fn without_changes_beside_the_chat_is_searched() {
     let mut window = Window::new(|app| *app = scene("changes"));
     window.settle();
     assert!(window.rt.state.review.can_find() && window.rt.state.looks_beside());
-}
-
-#[test]
-fn a_search_goes_up_in_what_the_terminal_has_shown() {
-    let mut window = Window::new(|app| *app = scene("terminal"));
-    let selected = |window: &Window| window.rt.state.pane.as_ref().unwrap().1.selected();
-    window.command('f');
-    window.settle();
-    window.press(Key::Text("LOG".into()));
-    assert!(window.shows("9 / 9"));
-    window.press(Key::Enter);
-    assert!(window.shows("8 / 9"));
-    window.press(Key::Text("ger v".into()));
-    assert!(window.shows("1 / 1"));
-    assert_eq!(selected(&window).as_deref(), Some("logger v"));
-    window.press(Key::Escape);
-    window.settle();
-    assert!(!window.shows("1 / 1"));
-    assert!(selected(&window).is_some(), "it stays selected");
-    assert!(window.rt.state.pane.as_ref().unwrap().1.is_focused());
 }
 
 #[test]
@@ -5467,30 +5238,6 @@ fn a_search_leads_through_the_open_file() {
     window.press(Key::Text("x".into()));
     let edits = window.rt.state.files.edits();
     assert!(edits["src/log/writer.rs"].text.contains("value_39989\nx0\nvalue_39991"), "typed elsewhere");
-}
-
-#[test]
-fn files_and_addresses_in_a_terminal_open_with_the_command_key() {
-    let mut window = Window::new(|app| {
-        *app = scene("terminal");
-        let pane = crucible_terminal::Pane::default();
-        let output = b"see https://example.com/a.\r\n  --> log/writer.rs:3:5\r\n".to_vec();
-        pane.sink(|| {})(TerminalData::Start { columns: 64, rows: 36, output });
-        app.pane = app.pane.take().map(|it| (it.0, pane));
-        app.files.list(Files { paths: vec!["src/log/writer.rs".into()], cut: false });
-    });
-    let [x, y, ..] = window.rect("the screen", |it| it.path.ends_with("/terminal/screen"));
-    let lines =
-        |window: &Window| window.rt.elements().iter().filter(|it| it.path.contains("/screen/link-")).count();
-    window.rt.physical_input(rune::PhysicalInput::Modifiers(Mods { cmd: true, ..Mods::default() }));
-    window.rt.pointer_move(x + 60.0, y + 8.0);
-    window.frame();
-    assert_eq!(lines(&window), 1);
-    window.press_at(x + 60.0, y + 8.0);
-    assert_eq!(window.rt.take_url_requests(), ["https://example.com/a"]);
-    window.press_at(x + 70.0, y + 25.0);
-    assert_eq!(window.rt.state.files.opened(), Some("src/log/writer.rs"));
-    assert!(window.rt.state.tab == Tab::Files);
 }
 
 #[test]

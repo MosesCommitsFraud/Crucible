@@ -16,6 +16,7 @@ pub use rules::Shortcuts;
 use crate::app::App;
 use crate::settings::Page;
 use crate::tabs::Tab;
+use crate::terminals::Spot;
 use crate::usage::{Period, Topic};
 
 /// Keys and when they work, or always if that is empty.
@@ -153,6 +154,7 @@ shortcuts! {
         ("ctrl+alt+[", "terminalFocus && !isMac"),
         ("super+shift+[", "terminalFocus && isMac")
     ];
+    SplitBeside "terminal.split" Terminal key_terminal_split_beside [("mod+d", SHELL)];
     SplitTerminal "terminal.splitVertical" Terminal key_terminal_split [("mod+shift+d", SHELL)];
     Terminal "terminal.toggle" Terminal key_terminal [("mod+j", "")];
     Changes "diff.toggle" Preview key_changes [("mod+d", NO_SHELL)];
@@ -224,13 +226,12 @@ impl Shortcut {
 
     fn works(self, app: &App) -> bool {
         match self {
-            Self::Changes | Self::Files | Self::Terminal | Self::FindContents | Self::Info => {
-                app.open.is_some()
-            }
+            Self::Changes | Self::Files | Self::FindContents | Self::Info => app.open.is_some(),
+            Self::Terminal => app.terminal_place().is_some(),
             Self::RightPanel | Self::Browser | Self::Pin => app.open.is_some(),
             Self::OpenEditor => app.thread().is_some(),
             Self::CloseRight => app.reviewing && app.open.is_some(),
-            Self::SplitTerminal => app.can_split(),
+            Self::SplitTerminal | Self::SplitBeside => app.can_split(),
             Self::CloseTerminal | Self::NewTerminal | Self::NextTerminal | Self::PreviousTerminal => {
                 app.shown_terminal().is_some()
             }
@@ -288,7 +289,10 @@ impl Shortcut {
             Self::Browser if app.reviewing && app.tab == Tab::Browser => app.close_beside(),
             Self::Browser => app.show_tab(Tab::Browser, tx),
             Self::Terminal => app.toggle_terminal(tx),
-            Self::NewTerminal => app.open_terminal(None, tx),
+            Self::NewTerminal => {
+                let spot = app.terminals_at_hand().unwrap_or(Spot::Below);
+                app.open_terminal(None, spot, tx);
+            }
             Self::CloseTerminal => {
                 if let Some(id) = app.shown_terminal().map(|it| it.id) {
                     app.close_terminal(id);
@@ -296,7 +300,11 @@ impl Shortcut {
             }
             Self::NextTerminal => app.step_terminal(true, tx),
             Self::PreviousTerminal => app.step_terminal(false, tx),
-            Self::SplitTerminal => app.split_terminal(tx),
+            Self::SplitTerminal | Self::SplitBeside => {
+                if let Some(spot) = app.terminals_at_hand() {
+                    app.split_terminal(spot, self == Self::SplitTerminal, tx);
+                }
+            }
             Self::Model if app.picker.is_some() => app.picker = None,
             Self::Model => app.pick(tx),
             Self::Effort => app.pick_effort(tx),
@@ -395,7 +403,7 @@ impl App {
 
     fn in_terminal(&self) -> bool {
         let signing = self.agents.signing.as_ref().and_then(|it| it.pane.as_ref());
-        self.pane.iter().chain(&self.below).chain(signing).any(|it| it.1.is_focused())
+        self.seen.focused().is_some() || signing.is_some_and(|it| it.1.is_focused())
     }
 
     /// See [`when::KNOWN`].
@@ -405,7 +413,7 @@ impl App {
             "true" | "isDesktop" => true,
             "isMac" => KeyPlatform::current() == KeyPlatform::Mac,
             "terminalFocus" => self.in_terminal(),
-            "terminalOpen" => self.shown_terminal().is_some(),
+            "terminalOpen" => self.shows_terminal(),
             "previewOpen" => beside && self.tab == Tab::Browser,
             "previewFocus" => tx.focus_within("browser"),
             "filesOpen" => beside && self.tab == Tab::Files,

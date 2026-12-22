@@ -2,9 +2,9 @@
 
 > **Zuerst kommt die [Portierung von T3 Code und DevBench](portierung.md).** Bei Aussehen, Umfang und Reihenfolge gilt sie vor diesem Plan, vor allem vor den Abschnitten 1, 8 und 11.
 
-Stand 21.12.2026. Der Blood-Compiler ist noch nicht veröffentlicht (zuletzt geprüft am 21.12.2026).
+Stand 22.12.2026. Das Backend entsteht vollständig in Rust. Blood ist zurückgestellt ([Entscheidung](entscheidungen/0013-blood.md)).
 Direkt zu den [Meilensteinen](#meilensteine), den [Updates installierter Komponenten](#711-updates) und der [Pflege von Abhängigkeiten](#abhängigkeiten).
-Was sich durch Blood noch ändern kann, steht gesammelt in [Abschnitt 5](#5-blood). Der Rest des Plans funktioniert auch ohne Blood.
+Was für Blood vorgemerkt bleibt, steht gesammelt in [Abschnitt 5](#5-blood). Der Rest des Plans hängt nicht davon ab.
 
 **Inhalt**
 
@@ -31,7 +31,7 @@ Welcher vorhandene Code übernommen wird, steht getrennt in [uebernahme.md](uebe
 
 Crucible ist eine native Desktop-App, in der mehrere Coding-Agenten gleichzeitig arbeiten. Der ganze Weg einer Änderung liegt in einem Fenster: Issue, Agent, Diff, Pull Request, Checks, Merge. Dazu kommen die Rechner, auf denen gearbeitet wird.
 
-**Oberfläche:** Rune. **Kern:** Rust. **Einzelne Rechenarbeiten:** Blood, sobald es sich bewährt hat.
+**Oberfläche:** Rune. **Backend:** Rust. Blood bleibt für spätere Versuche in Dev-Builds vorgemerkt ([Abschnitt 5](#5-blood)).
 
 ### Muss in 1.0
 
@@ -96,10 +96,10 @@ Weitere Anbieter (über ACP), weitere Git-Hoster, Workflows, Sprachdiktat, Plugi
 │  │ crucibled (Daemon)                     │◄─┼──────────────────►│ crucibled            │
 │  │  Threads · Turns · Nachrichten         │  │   gleiches        │ auf dem Linux-Server │
 │  │  Git · Terminals · MCP · Nutzung       │  │   Protokoll       │                      │
-│  └──┬─────────┬──────────┬───────────┬────┘  │                   │  VMs (libvirt)       │
-│     │         │          │           │       │                   │  Modelle             │
-│  claude     codex     opencode   Blood-      │                   │  Agenten             │
-│   CLI        CLI        CLI      Worker      │                   └──────────────────────┘
+│  └──┬─────────┬──────────┬────────────────┘  │                   │  VMs (libvirt)       │
+│     │         │          │                   │                   │  Modelle             │
+│  claude     codex     opencode               │                   │  Agenten             │
+│   CLI        CLI        CLI                  │                   └──────────────────────┘
 └──────────────────────────────────────────────┘
 ```
 
@@ -110,7 +110,6 @@ Weitere Anbieter (über ACP), weitere Git-Hoster, Workflows, Sprachdiktat, Plugi
 | `crucible-desktop` (App) | Darstellung und Eingabe | neu verbinden, lokale Entwürfe wiederherstellen |
 | `crucibled` | besitzt Zustand, Agenten, Terminals, Git, Maschinen | Wiederanlauf nach Abschnitt 4, unterbrochene Arbeit sichtbar machen |
 | Anbieter-CLI | führt eine oder mehrere Sitzungen | alle betroffenen Sitzungen einzeln abgleichen, andere Prozesse arbeiten weiter |
-| Worker (Rust oder Blood) | abgegrenzte Rechenarbeit | sichere Aufträge wiederholen, sonst Fehler melden |
 | Browser-Engine | Chromium | Tab wird neu geladen |
 | `crucible-mcp` | kleine stdio-Brücke vom Agenten zum Daemon | Agent verliert Crucible-Werkzeuge, der Turn läuft weiter |
 
@@ -155,13 +154,11 @@ crucible/
 │   ├── browser/             Chromium über CDP
 │   ├── usage/               Verlauf lesen, Preise, Limits
 │   ├── updates/             App, Daemon, Anbieter
-│   ├── secrets/             Schlüsselspeicher des Systems
-│   └── worker/              Aufruf externer Worker (Grenze zu Blood)
+│   └── secrets/             Schlüsselspeicher des Systems
 ├── ui/
 │   ├── theme/               Farben, Schrift, Abstände, Icons
 │   ├── kit/                 eigene Bausteine auf rune-kit
 │   └── features/            je Bereich ein Crate (chat, diff, terminal, pulls, …)
-├── blood/                   Blood-Programme
 ├── docs/
 └── design/
 ```
@@ -260,13 +257,17 @@ Große Inhalte wie Werkzeugausgaben und Bilder liegen neben der Datenbank. Die A
 
 ## 5. Blood
 
-### Was heute bekannt ist
+**Zurückgestellt seit 22.12.2026.** Das Backend entsteht vollständig in Rust. Kein Teil von Crucible wartet auf Blood. Vorgemerkt bleibt Blood für Versuche in Dev-Builds. Gründe, Befunde und die Bedingungen für einen neuen Blick stehen in [0013](entscheidungen/0013-blood.md).
 
-Laut [blood-lang.org](https://blood-lang.org/) ist Blood eine speichersichere Systemsprache ohne Garbage Collector, gedacht für CLIs, Server und WebAssembly. Compiler und Doku sind für die nächste Woche angekündigt. Veröffentlicht sind bisher fünf Werkzeuge, darunter `bgrep`, mit Builds für Windows x64 und Linux. Syntax, Pakete, C-Anbindung und Stabilität sind noch nicht dokumentiert.
+### Was jetzt gilt
 
-### Grenze: eigener Prozess
+- Was in Blood gedacht war, wird in Rust gebaut: Nutzungs-Scan, Suchindex über Threads, Auswertung von CI-Logs und Diff-Statistik.
+- Ausgelieferte Versionen enthalten kein Blood. Bauen, Tests und CI brauchen keinen Blood-Compiler.
+- Für Blood wird nichts vorbereitet, auch keine Schnittstelle für Worker. Sie entsteht erst mit dem ersten Versuch.
 
-Blood-Teile sind eigene Programme, die der Daemon startet. Das gilt, bis es gute Gründe für mehr gibt.
+### Grenze für spätere Versuche: eigener Prozess
+
+Ein Blood-Teil ist ein eigenes Programm, das der Daemon startet, und nur in Dev-Builds dabei.
 
 ```text
 crucibled ── Auftrag als JSON-Zeile ──► blood-worker
@@ -274,40 +275,22 @@ crucibled ── Auftrag als JSON-Zeile ──► blood-worker
 ```
 
 - Erste Zeile ist immer `{"protocol":1,"tool":"usage-scan","version":"…"}`.
-- Zeitlimit, Speichergrenze, maximale Zeilengröße und Abbruch liegen beim Daemon. Der Daemon prüft die Protokollversion vor dem Auftrag. Bei einem inkompatiblen Worker bleibt die letzte geprüfte Version aktiv.
+- Zeitlimit, Speichergrenze, maximale Zeilengröße und Abbruch liegen beim Daemon. Der Daemon prüft die Protokollversion vor dem Auftrag.
 - Fehler sind eine eigene Zeile mit Code und Text, nicht nur ein Exit-Code.
-- Die Grenze ist sprachneutral. Ein Rust-Worker ist jederzeit ein gleichwertiger Ersatz.
-
-### Prüfung nach dem Release
-
-Ein Tag, ein Testprogramm: der Nutzungs-Scan aus [7.5](#75-nutzung) auf den echten Verlaufsdateien.
-
-| Frage | Nötig für |
-|---|---|
-| Läuft der Compiler unter Windows x64 und Linux x64? | alles |
-| Lizenz des Compilers und der Standardbibliothek? | alles |
-| Dateien, JSON, Argumente, Pipes vorhanden? | Stufe 1 |
-| Baut es in der CI reproduzierbar mit fester Version? | Stufe 1 |
-| Verständliche Fehler, Debugging, Profiling? | Stufe 1 |
-| Kommen Agenten mit Sprache und Doku zurecht? | Stufe 1 |
-| Threads oder Async, SQLite, reguläre Ausdrücke? | Stufe 2 |
-| Netzwerk, TLS, Prozesse, Windows-APIs? | Stufe 3 |
-| C-ABI zum Einbinden in Rust und umgekehrt? | Stufe 3 |
-| Wie oft brechen Versionen den Code? | Stufe 2 und 3 |
+- Fehlt der Worker oder scheitert er, rechnet der Daemon mit der Rust-Version weiter.
 
 ### Stufen
 
-| Stufe | Was in Blood läuft | Bedingung |
-|---|---|---|
-| **0** | nichts Eigenes, optional `bgrep` für die Projektsuche | sofort möglich |
-| **1** | Nutzungs-Scan | Prüfung bestanden |
-| **2** | Suchindex über Threads, Auswertung von CI-Logs, Diff-Statistik | Stufe 1 läuft vier Wochen ohne Ausfall |
-| **3** | ganze Module des Daemons | Blood hat stabile Versionen und alles Nötige |
-| **offen** | Teile der Oberfläche | nur, falls Rune selbst eine Blood-Anbindung bekommt |
+| Stufe | Was in Blood läuft | Wo | Bedingung |
+|---|---|---|---|
+| **0** | nichts | | gilt jetzt |
+| **1** | Nutzungs-Scan als Versuch | nur Dev-Builds | Bedingungen für einen Versuch aus [0013](entscheidungen/0013-blood.md) |
+| **2** | weitere abgegrenzte Rechenarbeit | nur Dev-Builds | Stufe 1 läuft vier Wochen ohne Ausfall |
+| **3** | einzelne Worker | ausgelieferte Versionen | Bedingungen für ausgelieferte Versionen aus [0013](entscheidungen/0013-blood.md) und eine eigene Entscheidung |
 
-**Regel:** Für jeden Worker gibt es feste Testdaten mit erwartetem Ergebnis. Die Rust-Version bleibt, bis die Blood-Version dieselben Ergebnisse liefert und vier Wochen gelaufen ist. Danach wird eine von beiden gelöscht, damit nicht dauerhaft zwei gepflegt werden.
+**Regel:** Für jeden Worker gibt es feste Testdaten mit erwartetem Ergebnis. Beide Versionen müssen dasselbe liefern. Bis Stufe 3 ist die Rust-Version die maßgebliche und bleibt.
 
-**Nicht in Blood:** Anbieter, Protokoll, Datenbank, Updates und Geheimnisse, solange Stufe 3 nicht erreicht ist. Dort wären Fehler am teuersten.
+**Nicht in Blood:** Anbieter, Protokoll, Datenbank, Updates und Geheimnisse. Dort wären Fehler am teuersten.
 
 ---
 
@@ -738,7 +721,7 @@ Die App zeigt installierte Version, Quelle, verfügbares Ziel, Kompatibilität, 
 | App und lokaler Daemon | Das Startprogramm verwaltet eigene Installationen. Paketverwaltete Installationen wie `.deb` bleiben beim Paketmanager. App und Daemon getrennt auf Kompatibilität prüfen. |
 | Entfernte Daemons | Signierte Zielversion über SSH daneben installieren. Das kleine Startprogramm kann auch bei zu altem Hauptprotokoll prüfen, aktivieren und zurückschalten. Seine schmale Schnittstelle wird separat versioniert und vor jeder Aktualisierung geprüft. |
 | Anbieter-CLIs | Vom tatsächlich aufgelösten Programm zum zuständigen Installer zurückverfolgen. Nur eindeutig zugeordnete, veränderbare Installationen damit aktualisieren. Bei mehreren Treffern, Pins oder unklarer Herkunft Pfad und manuelle Schritte anzeigen. |
-| Chromium und optionale Worker | Plattformpakete separat versionieren und prüfen. Erst nach beendetem Prozess wechseln. Vorige funktionsfähige Version verfügbar halten. |
+| Chromium | Plattformpakete separat versionieren und prüfen. Erst nach beendetem Prozess wechseln. Vorige funktionsfähige Version verfügbar halten. |
 | Modell- und Kompatibilitätskatalog | Mitgelieferter Offline-Stand plus signierte Datenupdates für Modelle, Preisstände und bekannte Versionsprobleme. Nur kompatible, neuere Daten einlesen. Kein ausführbarer Inhalt. Eigene Auswahl und die vom Adapter erkannten Fähigkeiten bleiben maßgeblich. |
 
 #### Aktualisieren und zurückkehren
@@ -872,7 +855,6 @@ Layout, Tastaturfokus, Barrierefreiheit, Textauswahl, Skalierung, Übersetzungen
 | neuer Bereich in der App | Crate unter `ui/features`, Eintrag bei den Panels |
 | neue Team-Vorlage oder Modellklasse | Eintrag in den Einstellungen |
 | Aufräumen für eine weitere Sprache | Erkennung, Nachweis der sicheren Zuordnung und Tests mit schützenswerten Dateien |
-| neuer Worker | Programm, das den Vertrag aus Abschnitt 5 erfüllt |
 | anderer Client, etwa Handy | spricht dasselbe Protokoll |
 
 - Schnittstellen entstehen mit dem zweiten Verwender. Für Anbieter gibt es drei von Anfang an, für Hoster erst einen. Dort bleibt sie klein.
@@ -949,7 +931,7 @@ Reihenfolge nach Nutzen: erst ein vollständiger kleiner Weg, dann Breite. Grö�
 | 11 | Browser | L | 5, für Serverbetrieb auch 8 |
 | 12 | Gestaltung und 1.0 | M | alle |
 
-Die Tabelle nennt Voraussetzungen für den Abschluss. 3 und 4 können parallel laufen, nach M1 auch 5, 6 und 7. Nach Phase 8 können VMs, Modelle und Browser parallel entwickelt werden. Blood bleibt ein eigener Versuch ohne Abhängigkeit für die Auslieferung.
+Die Tabelle nennt Voraussetzungen für den Abschluss. 3 und 4 können parallel laufen, nach M1 auch 5, 6 und 7. Nach Phase 8 können VMs, Modelle und Browser parallel entwickelt werden. Blood ist zurückgestellt, keine Phase hängt davon ab.
 
 ### Meilensteine
 
@@ -964,7 +946,7 @@ Jeder Meilenstein liefert eine installierbare und aktualisierbare Zwischenversio
 
 | Spike | Frage | Ergebnis |
 |---|---|---|
-| **S1 Blood** | Nach dem Compiler-Release die Tabelle aus Abschnitt 5 prüfen | optionale Stufe, bis dahin Rust |
+| **S1 Blood** | Taugt Blood für einzelne Rechenarbeiten im Backend? | zurückgestellt, das Backend ist Rust ([0013](entscheidungen/0013-blood.md)) |
 | **S2 Rune** | Fenster mit Seitenleiste, 10.000 Elementen Verlauf, Eingabefeld, Terminal. Bauzeit, Scrollen, Umlaute, hohe DPI, Screenreader | weiter oder Grenzen notieren |
 | **S3 OpenCode** | Zwei ACP-Sitzungen im selben Ordner mit verschiedenen Rechten, Abbruch, MCP, Modellwahl, Warteschlange, Kinder und erneutes Laden testen | belegte Fähigkeiten vor Phase 3 |
 | **S4 Browser** | Verzögerung und Schärfe von CDP-Bildern in Rune | gestreamt oder eingebettet |
@@ -1047,7 +1029,7 @@ Für S2 zunächst das UI-Grundgerüst prüfen, für S5 zunächst den Daemon und 
 
 ### Phase 7: Nutzung und Anbieter-Updates
 
-- Live-Werte aus Phase 3 um Historie, Abgleich, Preise und Limitfenster nach 7.5 erweitern. Nutzungs-Scan in Rust oder nach bestandenem S1 in Blood.
+- Live-Werte aus Phase 3 um Historie, Abgleich, Preise und Limitfenster nach 7.5 erweitern. Der Nutzungs-Scan ist in Rust.
 - Anbieter-Updates und „Alles aktualisieren“.
 
 **Abnahme.** Die Zahlen für eine Woche stimmen mit einer unabhängigen Nachrechnung überein. Je Anbieter einen unterstützten Updateweg und eine uneindeutige Installation prüfen. Aktive Threads bleiben ungestört. Nach einem externen Update werden die Fähigkeiten neu geprüft.
@@ -1137,7 +1119,6 @@ Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Wer
 |---|---|
 | **Neubau verliert sich** in der Breite | feste Reihenfolge, M1 muss wirklich benutzt werden, bevor es weitergeht |
 | **Rune ändert sich** oder wird eingestellt | Commit pinnen, Rune nur in `apps/desktop` und `ui/`, Daemon unabhängig |
-| **Blood enttäuscht** oder verspätet sich | Prozessgrenze, Rust-Version als Ersatz, kein Meilenstein hängt davon ab |
 | **CLI-Protokolle ändern sich** | aufgezeichnete Tests je Version, unbekannte Ereignisse nie als Absturz, Warnung bei ungeprüfter Version |
 | **Anbieter ändern Regeln** für die Nutzung von Abos in anderen Programmen | Bedingungen und unterstützte Loginwege vor Integration und bei relevanten Änderungen prüfen. Offizielle CLIs unverändert starten, keine Anmeldedaten auslesen |
 | **Bauzeiten** durch Rune und viele Crates | Daemon getrennt baubar, schnelle Dev-Profile, gemeinsamer Cache |
@@ -1194,12 +1175,12 @@ Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Wer
 - **Textgröße des Systems:** Das Fenster zeichnet in der eingestellten Größe mal der Textgröße des Systems, höchstens aber so groß, dass es noch fasst, was das kleinste Fenster fasst.
 - **Kleinstes Fenster:** 720 × 480 Punkt bei üblicher Schriftgröße, und es wächst mit ihr. Jede Ansicht passt hinein; ein Test prüft das für jede Szene und jede Schriftgröße.
 
-**Nach dem Blood-Release**
+**Entschieden am 22.12.2026**
 
-1. Stufe nach Abschnitt 5 und der erste Worker.
+- **Backend:** vollständig in Rust. Blood ist zurückgestellt und bleibt für Versuche in Dev-Builds vorgemerkt. Siehe [0013](entscheidungen/0013-blood.md).
 
 **Später**
 
-2. Browser gestreamt oder eingebettet (S4).
-3. Daten aus der bisherigen App übernehmen? Vorschlag: nur Projekte und Maschinen importieren, alte Threads bleiben dort lesbar.
-4. Standardvorlage für Teams, nach der Messung in Phase 5.
+1. Browser gestreamt oder eingebettet (S4).
+2. Daten aus der bisherigen App übernehmen? Vorschlag: nur Projekte und Maschinen importieren, alte Threads bleiben dort lesbar.
+3. Standardvorlage für Teams, nach der Messung in Phase 5.

@@ -4,7 +4,7 @@ Stand 22.12.2026. Dieser Plan gilt vor [plan.md](plan.md) und den [Entscheidunge
 
 ## Ziel
 
-Crucible kann, was T3 Code und DevBench können, und sieht zuerst auch genauso aus. Es bleibt eine native App in Rust mit Rune. Erst wenn das steht, wird das Aussehen umgebaut. Blood kommt nach der Veröffentlichung des Compilers im Backend dazu, wie in [plan.md, Abschnitt 5](plan.md#5-blood) beschrieben.
+Crucible kann, was T3 Code und DevBench können, und sieht zuerst auch genauso aus. Es bleibt eine native App in Rust mit Rune. Erst wenn das steht, wird das Aussehen umgebaut. Auch das Backend entsteht vollständig in Rust. Blood ist zurückgestellt, kein Schritt wartet darauf ([0013](entscheidungen/0013-blood.md)).
 
 Der Stand davor liegt im Branch `zwischenstand`. Auf `main` geht es weiter.
 

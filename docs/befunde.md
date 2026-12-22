@@ -6,7 +6,7 @@ Stand 19.12.2026. Geprüft auf einem Mac mit Apple-Prozessor, dazu laufen alle T
 
 | Prüfung | Ergebnis | Offen |
 |---|---|---|
-| S1 Blood | nicht erschienen, das Repository ist leer | alles, siehe [Issue 11](https://github.com/MosesCommitsFraud/Crucible/issues/11) |
+| S1 Blood | am 22.12.2026 als 0.0.19 erschienen, zu früh für Crucible: zurückgestellt ([0013](entscheidungen/0013-blood.md)) | eigener Versuch, siehe [Issue 11](https://github.com/MosesCommitsFraud/Crucible/issues/11) |
 | S2 Rune | trägt die Oberfläche, Zeiten unter den Zielen ([Messungen](messungen.md)) | Screenreader, hohe DPI unter Windows, Speicher mit zehn Threads |
 | S3 OpenCode | angebunden über ACP | ein Turn mit echtem Modell, MCP, Kinder |
 | S4 Browser | gestreamt über CDP: schnell und scharf genug ([Messungen](messungen.md)) | Hochladen in die Grafikkarte im echten Fenster, Server |

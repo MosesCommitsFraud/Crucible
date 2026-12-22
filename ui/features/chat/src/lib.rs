@@ -35,7 +35,7 @@ use rune_kit::diff::{self, DiffState};
 pub use bookmark::{Bookmark, ROWS};
 pub use filling::{Bucket, Filling, Level, Part, Piece};
 pub use find::find_bar;
-pub use minimap::minimap;
+pub use minimap::{minimap, opening};
 pub use pace::Pace;
 pub use page::{Page, PagePart, page};
 pub use progress::{Agent, Mark, Todo};
@@ -447,6 +447,9 @@ pub struct Access<S> {
     /// Whether another thread can go on from after a turn.
     pub can_fork: fn(&S, TurnId) -> bool,
     pub fork: fn(&mut S, TurnId),
+    /// Whether the next message can be about one answer.
+    pub can_reply: fn(&S) -> bool,
+    pub reply: fn(&mut S, ItemId, &mut Tx),
     /// Whether what was changed can be shown beside the conversation.
     pub shows_changes: fn(&S) -> bool,
     /// Shows what a turn changed, or one file of it.

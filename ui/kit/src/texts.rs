@@ -1469,6 +1469,9 @@ texts! {
     approval_from: "Genehmigung nötig für {}", "Approval needed from {}";
     open_approval: "Genehmigung öffnen", "Open approval";
     open_question: "Frage öffnen", "Open question";
+    reply_to_answer: "Auf diese Antwort antworten", "Reply to this response";
+    replying_to: "Antwort auf", "Replying to";
+    leave_reply: "Antwort abbrechen", "Cancel reply";
     attach: "Dateien anhängen", "Attach files";
     is_blind: "kann keine Bilder sehen", "cannot see images";
     queue: "Nachricht einreihen", "Queue message";

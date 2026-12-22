@@ -28,6 +28,7 @@ const ASIDE: Access<App> = Access {
     can_branch_off: |_| false,
     can_rewind: |_, _| false,
     can_fork: |_, _| false,
+    can_reply: |_| false,
     shows_changes: |_| false,
     has_answer: App::has_answer,
     show_answer: App::show_answer,

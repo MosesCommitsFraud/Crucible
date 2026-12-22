@@ -2328,9 +2328,15 @@ async fn agents_see_the_images_of_a_message() {
     let (_dir, profile) = profile();
     let daemon = Daemon::start(&profile);
     let mut app = App::open(&profile).await;
-    let attach = |data| app.client.call(Call::Attach { name: "dot.png".into(), data, whole: false });
+    let attach = |data| app.client.call(Call::Attach { name: "dot.png".into(), data, whole: false, file: false });
     let Err(ClientError::Refused(failure)) = soon(attach(Blob(b"text".to_vec()))).await else { panic!() };
     assert_eq!(failure.reason, Some(Reason::NoImage));
+    let data = Blob(b"text".to_vec());
+    let notes = Call::Attach { name: "my notes.txt".into(), data, whole: false, file: true };
+    let Reply::Attached { attachment } = soon(app.client.call(notes)).await.unwrap() else { panic!() };
+    assert!(!attachment.image && attachment.name == "my notes.txt");
+    assert!(attachment.path.ends_with("-my-notes.txt"));
+    assert_eq!(std::fs::read(&attachment.path).unwrap(), b"text");
     let dot: Blob = serde_json::from_value(DOT.into()).unwrap();
     let size = dot.0.len();
     let Reply::Attached { attachment } = soon(attach(dot)).await.unwrap() else { panic!() };

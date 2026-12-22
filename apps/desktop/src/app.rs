@@ -331,6 +331,8 @@ pub struct App {
     pub pages: crate::html::Pages,
     /// Whether files are held over the chat.
     pub dropping: bool,
+    /// The next paste stays text, however long it is.
+    pub pastes_text: bool,
     /// Where a new thread will work.
     pub project: Option<ProjectId>,
     /// Whether it gets an empty folder instead of a project.
@@ -652,6 +654,7 @@ impl App {
             emblems: Emblems::default(),
             math: rune_kit::math::Client::default(),
             dropping: false,
+            pastes_text: false,
             project: None,
             free: false,
             account: None,

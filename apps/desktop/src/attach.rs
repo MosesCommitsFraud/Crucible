@@ -8,7 +8,7 @@ use crucible_kit::{Button, Look, Size, button, file, file_sign, icon_button, pic
 use crucible_proto::{Attachment, Failure, Reason, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{
-    ClipboardContent, Color, Cursor, El, FileDialogOptions, Image, ImageCache, SurfaceFit, Tx, Waker, col,
+    ClipboardContent, Color, Cursor, El, FileDialogOptions, Image, ImageCache, KeyEvent, Keybind, SurfaceFit, Tx, Waker, col,
     icon, row, spacer, text,
 };
 use rune_kit::Dialog;
@@ -18,12 +18,18 @@ use crate::link::Given;
 use crate::others::Thing;
 use crate::picker::current;
 use crate::reason::own;
+use crate::shortcuts::said_of;
+use crate::toasts::Tone;
 
 /// The longest side that is kept in memory, in points and for sharp screens.
 const KEPT: (f32, f32) = (340.0, 2.0);
 
 /// The same for an image that is looked at by itself.
 const LARGE: (f32, f32) = (1600.0, 2.0);
+
+/// A longer text that is pasted becomes a file, in bytes.
+const LONG_PASTE: usize = 32 * 1024;
+const AS_TEXT: &str = "mod+shift+v";
 
 /// So many parts of pages are kept as images.
 const MOST_PARTS: usize = 24;
@@ -152,9 +158,7 @@ impl App {
 
     pub fn attach_files(&mut self, files: &[PathBuf]) {
         for path in files {
-            if self.elsewhere().is_some() && !is_image(path) {
-                self.problem = Some(Reason::OtherMachine.into());
-            } else if is_image(path) {
+            if is_image(path) || self.elsewhere().is_some() {
                 self.attach(Given::File(path.clone()));
             } else {
                 self.add(self.open, plain(path));
@@ -195,6 +199,7 @@ impl App {
 
     /// Says whether the clipboard held something to attach. Text is pasted as always.
     pub fn paste(&mut self, content: &ClipboardContent) -> bool {
+        let as_text = std::mem::take(&mut self.pastes_text);
         if !content.files().is_empty() {
             self.attach_files(content.files());
             return true;
@@ -202,8 +207,38 @@ impl App {
         // Text processors also offer a picture of the text.
         match content.image().filter(|_| content.text().is_empty()) {
             Some(image) => self.attach(Given::Pasted(image.png().to_vec())),
-            None => return self.paste_text(content.text()),
+            None => {
+                return (!as_text && self.paste_as_file(content.text())) || self.paste_text(content.text());
+            }
         }
+        true
+    }
+
+    /// With Shift, long text stays text.
+    pub fn paste_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
+        let keeps = Keybind::new(AS_TEXT).matches_tx(key, tx);
+        if keeps {
+            self.pastes_text = true;
+            tx.request_paste();
+        }
+        keeps
+    }
+
+    fn paste_as_file(&mut self, text: &str) -> bool {
+        // An answer to a question takes no files.
+        if text.len() < LONG_PASTE || self.link.is_none() || self.question().is_some() {
+            return false;
+        }
+        let taken = |name: &str| self.attached().iter().any(|it| it.name.eq_ignore_ascii_case(name));
+        let mut names = (2..).map(|it| format!("pasted-text-{it}.txt"));
+        let first = Some("pasted-text.txt".to_owned()).filter(|it| !taken(it));
+        let Some(name) = first.or_else(|| names.find(|it| !taken(it))) else { return false };
+        let texts = self.texts(self.language.as_deref());
+        let keys = said_of(&Keybind::new(AS_TEXT), texts).unwrap_or_default();
+        let size = crate::storage::bytes(text.len() as u64, texts);
+        let about = texts.long_paste_detail.replacen("{size}", &size, 1).replacen("{keys}", &keys, 1);
+        self.say(texts.long_paste.replacen("{}", &name, 1), Some(about), Tone::Good);
+        self.attach(Given::Text(name, text.to_owned()));
         true
     }
 
@@ -214,6 +249,33 @@ impl App {
             Err(error) => app.problem = Some(own(&error)),
         });
     }
+}
+
+/// Lies over the conversation while files are held above it.
+pub fn drop_here(app: &App, look: &Look, (wide, high): (f32, f32)) -> Option<El> {
+    let t = &look.theme.t;
+    let said = row()
+        .role("status")
+        .gap(8.0)
+        .px(16.0)
+        .py(10.0)
+        .center_y()
+        .radius(20.0)
+        .fill(t.background.alpha(0.95))
+        .border(1.0, t.primary.alpha(0.25))
+        .child(icon(&icons::PAPERCLIP, size::ICON).color(t.primary).a11y_hidden())
+        .child(text(look.texts.drop_to_attach).font(font::UI_MEDIUM).color(t.foreground));
+    let field = col()
+        .key("drop-here")
+        .absolute(8.0, 8.0)
+        .size(wide - 16.0, high - 16.0)
+        .center()
+        .radius(16.0)
+        .fill(t.primary.alpha(0.035))
+        .border(2.0, t.primary.alpha(0.6))
+        .border_dash(6.0, 4.0)
+        .child(said);
+    app.dropping.then_some(field)
 }
 
 /// A press shows it in full size.

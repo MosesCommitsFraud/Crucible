@@ -1327,6 +1327,9 @@ texts! {
     skills_in_slash: "Skills im Slash-Menü anzeigen", "Show skills in slash menu";
     skills_in_slash_detail: "Skills auch im /-Befehlsmenü anzeigen. Skills erscheinen immer, wenn du $ tippst.", "Also include skills in the / command menu. Skills always appear when you type $.";
     send: "Nachricht senden", "Submit message";
+    long_paste: "Großer eingefügter Text als {} angehängt", "Large paste attached as {}";
+    long_paste_detail: "{size} · Mit {keys} bleibt großer eingefügter Text im Text.", "{size} · Use {keys} to keep a large paste inline.";
+    drop_to_attach: "Dateien zum Anhängen ablegen", "Drop files to attach";
     attach: "Dateien anhängen", "Attach files";
     is_blind: "kann keine Bilder sehen", "cannot see images";
     queue: "Nachricht einreihen", "Queue message";

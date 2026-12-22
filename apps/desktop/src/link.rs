@@ -442,6 +442,8 @@ enum Wish {
 pub enum Given {
     File(PathBuf),
     Pasted(Vec<u8>),
+    /// By a name, since it is no file yet.
+    Text(String, String),
 }
 
 /// What the daemon takes with one message is 16 MiB, and a third of that is lost to the encoding.
@@ -2778,8 +2780,13 @@ async fn accounts_in_order(client: Client, mut calls: mpsc::UnboundedReceiver<Ca
 
 /// A file that is no image the daemon can take is still one that the agent can read.
 async fn attach(client: &Client, given: Given, whole: bool, far: bool) -> Result<Attachment, Failure> {
+    let mut called = None;
     let (file, data) = match given {
         Given::Pasted(data) => (None, data),
+        Given::Text(name, text) => {
+            called = Some(name);
+            (None, text.into_bytes())
+        }
         Given::File(path) => {
             let read = path.clone();
             let data = tokio::task::spawn_blocking(move || std::fs::read(read)).await;
@@ -2792,12 +2799,19 @@ async fn attach(client: &Client, given: Given, whole: bool, far: bool) -> Result
     if data.len() > LARGEST {
         return readable(file).ok_or_else(|| Reason::TooLarge.into());
     }
-    let name = file.as_ref().map_or_else(|| "image.png".to_owned(), |it| it.name.clone());
-    match client.call(Call::Attach { name, data: Blob(data), whole }).await {
+    // A file that is here stays where it is.
+    let keeps = far || called.is_some();
+    let name = called.or_else(|| file.as_ref().map(|it| it.name.clone()));
+    let name = name.unwrap_or_else(|| "image.png".to_owned());
+    match client.call(Call::Attach { name, data: Blob(data), whole, file: keeps }).await {
         Ok(Reply::Attached { attachment }) => Ok(attachment),
         Ok(_) => Err(Reason::NoImage.into()),
         Err(error) => {
             let failure = Failure::from(error);
+            // The daemon there is older and only keeps images.
+            if keeps && failure.reason == Some(Reason::NoImage) {
+                return Err(Reason::OtherMachine.into());
+            }
             readable(file).filter(|_| failure.reason == Some(Reason::NoImage)).ok_or(failure)
         }
     }

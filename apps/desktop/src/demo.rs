@@ -45,6 +45,7 @@ use crate::usage::{Cause, Topic};
 use crate::worktree::{Tree, Unsaved};
 
 mod branches;
+mod everything;
 mod harbor;
 mod hosts;
 mod issues;
@@ -162,8 +163,9 @@ pub fn language() -> Option<Language> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const PARTS: [&[Scene]; 10] = [
+    const PARTS: [&[Scene]; 11] = [
         OWN,
+        everything::SCENES,
         harbor::SCENES,
         hosts::SCENES,
         joined::SCENES,

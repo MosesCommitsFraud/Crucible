@@ -202,17 +202,23 @@ impl App {
     pub fn go_on_updating(&mut self, tx: &mut Tx) {
         match self.updates.stage.clone() {
             Stage::Looking | Stage::Loading(..) => {}
-            Stage::Idle | Stage::Current => self.look_for_update(true),
-            Stage::Offered(offer) if !self.updates.by_itself() => drop(tx.open_url(&page(&offer.version))),
-            Stage::Offered(offer) => {
-                self.updates.broken = None;
-                self.updates.stage = Stage::Loading(offer.clone(), 0);
-                self.updates.start(move |source, say| {
-                    say(Step::Loaded(source.fetch(&offer, |percent| say(Step::Came(percent)))));
-                });
+            Stage::Idle | Stage::Current => {
+                self.look_for_update(true);
+                self.look_for_programs();
             }
+            Stage::Offered(offer) if !self.updates.by_itself() => drop(tx.open_url(&page(&offer.version))),
+            Stage::Offered(_) => self.load_update(),
             Stage::Loaded(..) => self.updates.asked = true,
         }
+    }
+
+    pub fn load_update(&mut self) {
+        let Stage::Offered(offer) = self.updates.stage.clone() else { return };
+        self.updates.broken = None;
+        self.updates.stage = Stage::Loading(offer.clone(), 0);
+        self.updates.start(move |source, say| {
+            say(Step::Loaded(source.fetch(&offer, |percent| say(Step::Came(percent)))));
+        });
     }
 
     /// Ends this window, and the new version goes on where it was.

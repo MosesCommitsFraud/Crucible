@@ -42,7 +42,7 @@ impl App {
         all.filter(|it| self.behind(it).is_some()).collect()
     }
 
-    fn terminals_on(&self, address: &str) -> usize {
+    pub fn terminals_on(&self, address: &str) -> usize {
         let there = |it: &&crucible_proto::Terminal| self.machine_of(Thing::Terminal(it.id)) == Some(address);
         self.terminals.iter().filter(there).count()
     }
@@ -58,11 +58,18 @@ impl App {
 
     fn renew(&mut self) {
         for address in std::mem::take(&mut self.environments.renewing) {
-            let Some((link, host)) = self.link.as_ref().zip(Host::parse(&address)) else { continue };
+            self.renew_at(&address);
+        }
+    }
+
+    /// Without a question.
+    pub fn renew_at(&mut self, address: &Arc<str>) {
+        let Some(host) = Host::parse(address) else { return };
+        if let Some(link) = &self.link {
             link.renew(address.clone(), host);
-            if let Some(other) = self.others.get_mut(&address) {
-                other.renewal = Some(Renewal::Loading);
-            }
+        }
+        if let Some(other) = self.others.get_mut(address) {
+            other.renewal = Some(Renewal::Loading);
         }
     }
 
@@ -97,6 +104,9 @@ impl App {
             return;
         }
         other.renewal = None;
+        if self.everything.run.as_ref().is_some_and(|it| it.renews(address)) {
+            return;
+        }
         let title = texts.renewed.replacen("{}", &self.name_of(&Some(address.into())), 1);
         self.say(title, Some(texts.renewed_to.replacen("{}", version, 1)), Tone::Good);
     }

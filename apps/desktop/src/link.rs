@@ -149,6 +149,9 @@ pub enum News {
     AccountTasks(std::collections::BTreeMap<String, u32>),
     ModelClasses(Vec<crucible_proto::ClassModel>),
     Installs(Vec<crucible_proto::Install>),
+    OtherInstalls(Arc<str>, Vec<crucible_proto::Install>),
+    /// What updates the program of this provider on that computer ended, or did not start because of the failure.
+    ProgramInstalled(Option<Arc<str>>, String, Option<Failure>),
     Upkeep(crucible_proto::Upkeep, Option<Time>),
     /// The MCP servers set up in Crucible, or why a change of them failed.
     Mcp(Result<Vec<crucible_proto::McpSetup>, Failure>),
@@ -371,7 +374,8 @@ enum Wish {
     Templates(Call),
     AccountTasks(Option<(String, Option<u32>)>),
     ModelClasses(Option<(String, String, Option<crucible_proto::ModelClass>)>),
-    Installs(bool),
+    /// Whether their makers are asked again, and whether a problem with that is said.
+    Installs(bool, bool),
     InstallProgram(String),
     Upkeep(Option<crucible_proto::Upkeep>),
     Mcp(Call),
@@ -682,6 +686,10 @@ fn from_other(address: Arc<str>, report: Report) -> Report {
         report(match news {
             News::Update(update) => News::Other(address.clone(), update),
             News::Accounts(accounts) => News::OtherAccounts(address.clone(), accounts),
+            News::Installs(installs) => News::OtherInstalls(address.clone(), installs),
+            News::ProgramInstalled(None, provider, refused) => {
+                News::ProgramInstalled(Some(address.clone()), provider, refused)
+            }
             News::Load(load) => News::OtherLoad(address.clone(), load),
             News::Clones(None, clones) => News::Clones(Some(address.clone()), clones),
             News::Vms(None, vms, acted) => News::Vms(Some(address.clone()), vms, acted),
@@ -997,12 +1005,17 @@ impl Link {
 
     /// Answered with [`News::Installs`]. With `fresh`, the makers of the programs are asked again.
     pub fn installs(&self, fresh: bool) {
-        self.wish(Wish::Installs(fresh));
+        self.wish(Wish::Installs(fresh, true));
+    }
+
+    /// The same on any computer, `None` for this one. Nothing is said if that does not work.
+    pub fn look_at_installs(&self, home: Option<&str>, fresh: bool) {
+        self.wish_at(home, Wish::Installs(fresh, false));
     }
 
     /// Installs or updates the program of an agent. Answered like [`Link::installs`] once that is over.
-    pub fn install_program(&self, provider: String) {
-        self.wish(Wish::InstallProgram(provider));
+    pub fn install_program(&self, home: Option<&str>, provider: String) {
+        self.wish_at(home, Wish::InstallProgram(provider));
     }
 
     /// Answered with [`News::Upkeep`], after changing it if there is a new one.
@@ -2784,19 +2797,27 @@ async fn serve(
                         _ => None,
                     });
                 }
-                Some(Wish::Installs(fresh)) => ask(&client, Call::Installs { fresh }, &report, installed),
+                Some(Wish::Installs(fresh, said)) => {
+                    let report = report.clone();
+                    let report: Report = Arc::new(move |news| {
+                        if said || !matches!(news, News::Problem(_)) {
+                            report(news);
+                        }
+                    });
+                    ask(&client, Call::Installs { fresh }, &report, installed);
+                }
                 Some(Wish::InstallProgram(provider)) => {
                     let (client, report, accounts) = (client.clone(), report.clone(), accounts.clone());
                     tokio::spawn(async move {
-                        let reply = match client.call(Call::Install { provider }).await {
-                            Ok(reply) => Ok(reply),
+                        let (reply, refused) = match client.call(Call::Install { provider: provider.clone() }).await {
+                            Ok(reply) => (Ok(reply), None),
+                            // Nothing runs any more then.
                             Err(error) => {
-                                report(News::Problem(error.into()));
-                                // Nothing runs any more then.
-                                client.call(Call::Installs { fresh: false }).await
+                                (client.call(Call::Installs { fresh: false }).await, Some(error.into()))
                             }
                         };
                         reply.ok().and_then(installed).into_iter().for_each(|it| report(it));
+                        report(News::ProgramInstalled(None, provider, refused));
                         // Its version is another one now.
                         let _ = accounts.send(Call::Accounts);
                     });

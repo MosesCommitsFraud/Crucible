@@ -66,6 +66,8 @@ pub struct Other {
     pub address: Arc<str>,
     pub reach: Reach,
     pub accounts: Vec<Account>,
+    /// The programs of its agents, once its daemon said them.
+    pub installs: Vec<crucible_proto::Install>,
     /// What it does by itself, once it said so.
     pub terms: Option<crucible_proto::Terms>,
     pub version: Option<String>,
@@ -185,6 +187,7 @@ impl App {
             address,
             reach,
             accounts: Vec::new(),
+            installs: Vec::new(),
             terms: None,
             version: None,
             defaults: Box::default(),

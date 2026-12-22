@@ -362,6 +362,7 @@ pub struct App {
     pub bare: BTreeSet<ThreadId>,
     pub visits: crate::browser::visits::Visits,
     pub strains: crate::strain::Strains,
+    pub everything: crate::everything::Everything,
     pub head: Head,
     /// The open thread, or `None` while a new one is being written.
     pub open: Option<ThreadId>,
@@ -727,6 +728,7 @@ impl App {
             bare: BTreeSet::new(),
             visits: Default::default(),
             strains: Default::default(),
+            everything: Default::default(),
             head: Head::default(),
             open: None,
             loading: None,
@@ -959,6 +961,7 @@ impl App {
         self.visits = kept.visits;
         self.list.searched = kept.searched;
         self.strains.hidden = kept.strains;
+        self.everything.kept = kept.updating;
         self.racks = kept.terminals;
         self.panels = kept.panels;
         self.panels_wide = kept.panels_wide;
@@ -1027,6 +1030,7 @@ impl App {
             visits: self.visits.clone(),
             strains: self.strains.hidden.clone(),
             searched: self.list.searched.clone(),
+            updating: self.everything.kept.clone(),
             bare: self.bare.iter().filter(|it| self.state.threads.contains_key(it)).copied().collect(),
             terminals: self.racks.iter().filter(|it| self.keeps_rack(it)).cloned().collect(),
             started: !self.start.wanted,
@@ -1118,7 +1122,8 @@ impl App {
             | self.keep_quitting(tx)
             | self.keep_recent(now, tx)
             | self.keep_typed(tx)
-            | self.keep_previews(tx);
+            | self.keep_previews(tx)
+            | self.keep_everything(now, tx);
         let reviews = [&mut self.review, &mut self.pulls.files, &mut self.history.files];
         let forgot = reviews
             .into_iter()
@@ -1286,7 +1291,19 @@ impl App {
             }
             News::AccountTasks(limits) => self.agents.task_limits = Some(limits),
             News::ModelClasses(classes) => self.agents.classes = Some(classes),
-            News::Installs(installs) => self.agents.care.installs = installs,
+            News::Installs(installs) => {
+                self.agents.care.installs = installs;
+                self.programs_known(&None);
+            }
+            News::OtherInstalls(address, installs) => {
+                if let Some(other) = self.others.get_mut(&address) {
+                    other.installs = installs;
+                }
+                self.programs_known(&Some(address));
+            }
+            News::ProgramInstalled(home, provider, refused) => {
+                self.program_installed(&home, &provider, refused);
+            }
             News::Upkeep(upkeep, checked) => {
                 (self.agents.care.upkeep, self.agents.care.checked) = (Some(upkeep), checked);
             }

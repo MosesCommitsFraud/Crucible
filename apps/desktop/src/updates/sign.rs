@@ -7,6 +7,7 @@ use rune_kit::ProgressCircle;
 
 use super::{Broken, Stage, Updates};
 use crate::app::App;
+use crate::everything::capsule::capsule;
 use crate::sheet::Sheet;
 use crate::sidebar::quiet;
 
@@ -28,20 +29,31 @@ pub fn said(updates: &Updates, texts: &Texts) -> String {
     }
 }
 
-/// Only where this build looks for updates: a sign that never does anything would only confuse.
-pub fn sign(app: &App, look: &Look) -> Option<El> {
+/// Only where there is something to update or this build looks for it: a sign that never does anything would only
+/// confuse. `room` is how wide it may become while everything is updated.
+pub fn sign(app: &App, room: f32, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let updates = &app.updates;
+    let t = &look.theme.t;
+    if let Some(run) = &app.everything.run {
+        let shown = icon(&icons::CIRCLE_ARROW_UP, size::ICON).color(t.sidebar_foreground);
+        return Some(capsule(app, run, shown, room, look, layer));
+    }
+    let plan = app.plan(look.texts);
+    if plan.is_shared() && !matches!(updates.stage, Stage::Loading(..)) {
+        let shown = icon(&icons::CIRCLE_ARROW_UP, size::ICON).a11y_hidden().color(t.sidebar_foreground);
+        let button = round(plan.summary(look.texts), look).child(shown).fill(t.sidebar_control);
+        return Some(pressable(button, look).on_press(App::ask_for_everything));
+    }
     if !updates.on() {
         return None;
     }
-    let t = &look.theme.t;
     let glyph = |it| icon(it, size::ICON).a11y_hidden();
-    let turning = matches!(updates.stage, Stage::Looking);
+    let looks = app.looks_for_programs() && matches!(updates.stage, Stage::Idle | Stage::Current);
+    let turning = looks || updates.stage == Stage::Looking;
     let shown = match &updates.stage {
-        Stage::Idle | Stage::Current => glyph(&icons::REFRESH),
-        Stage::Looking => glyph(&icons::REFRESH).looping(LoopSpec::rotation(1.0)),
-        Stage::Offered(_) => glyph(&icons::DOWNLOAD),
-        Stage::Loading(..) => glyph(&icons::DOWNLOAD),
+        _ if turning => glyph(&icons::REFRESH).looping(LoopSpec::rotation(1.0)),
+        Stage::Idle | Stage::Looking | Stage::Current => glyph(&icons::REFRESH),
+        Stage::Offered(_) | Stage::Loading(..) => glyph(&icons::DOWNLOAD),
         Stage::Loaded(..) => glyph(&icons::ROTATE_CW),
     };
     let ink = if updates.offer().is_some() { t.sidebar_foreground } else { quiet(look) };
@@ -51,8 +63,19 @@ pub fn sign(app: &App, look: &Look) -> Option<El> {
         Stage::Loaded(..) => Some(tick(look)),
         _ => None,
     };
-    let words = said(updates, look.texts);
-    let button = row()
+    let words = if turning { look.texts.newer_looking.to_owned() } else { said(updates, look.texts) };
+    let button = round(words, look).child(shown.color(ink)).children(beside);
+    let button = if updates.offer().is_some() { button.fill(t.sidebar_control) } else { button };
+    let button = if updates.busy() || turning {
+        button.disabled(true)
+    } else {
+        pressable(button, look).on_press(App::go_on_updating)
+    };
+    Some(if turning { button.opacity(0.6) } else { button })
+}
+
+fn round(words: String, look: &Look) -> El {
+    row()
         .key("update")
         .size(SIDE, SIDE)
         .center()
@@ -62,15 +85,10 @@ pub fn sign(app: &App, look: &Look) -> Option<El> {
         .help(words)
         .focusable(true)
         .focus_ring(2.0, 0.0, look.focus)
-        .child(shown.color(ink))
-        .children(beside);
-    let button = if updates.offer().is_some() { button.fill(t.sidebar_control) } else { button };
-    let button = if updates.busy() {
-        button.disabled(true)
-    } else {
-        button.hover(t.row_hover).cursor(Cursor::Pointer).on_press(App::go_on_updating)
-    };
-    Some(if turning { button.opacity(0.6) } else { button })
+}
+
+fn pressable(button: El, look: &Look) -> El {
+    button.hover(look.theme.t.row_hover).cursor(Cursor::Pointer)
 }
 
 /// Something small at the corner of the sign, cut out of it.

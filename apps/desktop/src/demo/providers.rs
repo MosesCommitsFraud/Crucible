@@ -268,7 +268,7 @@ fn listed() -> Vec<AcpListed> {
     ]
 }
 
-fn install(provider: &str, name: &str, version: Option<&str>, newest: Option<&str>) -> Install {
+pub fn install(provider: &str, name: &str, version: Option<&str>, newest: Option<&str>) -> Install {
     let package = if provider == "codex" { "@openai/codex" } else { "opencode-ai" };
     Install {
         provider: provider.into(),

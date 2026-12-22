@@ -8,6 +8,7 @@ use super::{MINUTE, NOW, Scene, overview, picture, plain};
 use crate::app::{App, Setup};
 use crate::choice::Of;
 use crate::link::{News, PullsAsked, PullsFound};
+use crate::palette::View;
 use crate::settings::Page;
 use crate::sidebar::Submenu;
 use crate::stash::Stashed;
@@ -61,6 +62,27 @@ pub const SCENES: &[Scene] = &[
     ("harbor-palette", |app| {
         show(app, "Sync offline edits on reconnect");
         app.toggle_palette(&mut Tx::default());
+    }),
+    ("harbor-palette-search", |app| {
+        show(app, "Sync offline edits on reconnect");
+        super::looking_for(app, "sync");
+        let line = |title, own, text: &str| {
+            Some(SaidLine { thread: titled(app, title)?, item: ItemId::new(), text: text.into(), own })
+        };
+        let lines = [
+            line("Publish the handbook", true, "…the handbook once the sync page is ready."),
+            line("Fix the flaky checkout test", false, "…Nothing in total is asynchronous. The wait can go."),
+        ];
+        let lines = lines.into_iter().flatten().collect();
+        app.palette_found("sync".into(), crucible_proto::Said { lines, cut: false });
+    }),
+    ("harbor-palette-projects", |app| {
+        seed(app);
+        app.open_palette(Some(View::Where), &mut Tx::default());
+    }),
+    ("harbor-palette-themes", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.open_palette(Some(View::Themes), &mut Tx::default());
     }),
     ("harbor-diff", |app| diff(app, false)),
     ("harbor-diff-open", |app| diff(app, true)),

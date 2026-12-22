@@ -73,6 +73,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         cx.set_titlebar(Titlebar::new(bar * zoom).controls(false));
     }
     let (tokens, dark) = app.seen(cx.system_dark());
+    app.dark.set(dark);
     // "Increase contrast" on macOS, a contrast theme on Windows, "High contrast" on GNOME.
     let build = if cx.system_increased_contrast() { Theme::clearer } else { Theme::new };
     // A contrast theme of Windows brings its own colours, and every app is to draw with them.
@@ -119,7 +120,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     settings::window(app, &look, cx.window_size(), bar, &mut layer);
     sidebar::menus(app, &look, &mut layer);
     themes::panel(app, &look, cx.window_size(), &mut layer);
-    palette::palette(app, &look, &mut layer);
+    palette::palette(app, &look, cx.window_size(), bar, &mut layer);
     making::dialog(app, &look, &mut layer);
     environments::dialogs(app, &look, &mut layer);
     actions::dialog(app, &look, &mut layer);

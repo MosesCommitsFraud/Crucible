@@ -486,6 +486,8 @@ pub struct App {
     pub drawn: Cell<f32>,
     /// How wide the window was then.
     pub wide: Cell<f32>,
+    /// Whether the window is dark right now.
+    pub dark: Cell<bool>,
     /// Whether there was room for the infos beside the chat.
     pub roomy: Cell<bool>,
 }
@@ -668,6 +670,7 @@ impl App {
             page: None,
             drawn: Cell::new(1.0),
             wide: Cell::new(0.0),
+            dark: Cell::new(false),
             roomy: Cell::new(false),
             problem: None,
             asks: Asks::default(),

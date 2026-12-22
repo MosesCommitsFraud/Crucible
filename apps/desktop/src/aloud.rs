@@ -66,7 +66,7 @@ pub struct Heard {
 
 impl App {
     /// For what is said outside of the window's own drawing.
-    fn spoken(&self) -> &'static Texts {
+    pub fn spoken(&self) -> &'static Texts {
         self.texts(self.language.as_deref())
     }
 

@@ -46,6 +46,8 @@ const BESIDE: &[(&str, &str)] = &[
     ("harbor-new-folder", "neu-umgebung"),
     ("harbor-new-branch", "neu-zweig"),
     ("harbor-palette", "palette"),
+    ("harbor-palette-projects", "neu-projektwahl"),
+    ("harbor-palette-search", "palette-suche"),
     ("harbor-plan", "plan"),
     ("harbor-providers", "einstellungen-providers"),
     ("harbor-pulls-page", "pull-requests"),

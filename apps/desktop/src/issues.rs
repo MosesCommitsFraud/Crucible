@@ -256,7 +256,7 @@ impl App {
         }
     }
 
-    fn write_issue(&mut self) {
+    pub fn write_issue(&mut self) {
         self.issues.writing = Some((TextEdit::default(), TextEdit::default()));
         (self.issues.viewing, self.issues.failed) = (None, None);
         if let (Some(of), Some(link)) = (self.shown_issues(), &self.link) {

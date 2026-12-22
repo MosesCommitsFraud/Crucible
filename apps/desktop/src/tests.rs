@@ -319,8 +319,17 @@ impl Window {
     /// the composer was before.
     fn new_thread(&mut self) {
         self.command('n');
+        self.where_it_is();
         assert_eq!(self.rt.state.open, None);
         self.settle();
+    }
+
+    /// Answers where the new thread works with the project in front, if that is asked.
+    fn where_it_is(&mut self) {
+        self.settle();
+        if self.rt.state.palette.is_some() {
+            self.press(Key::Enter);
+        }
     }
 
     fn send(&mut self, text: &str) {
@@ -717,6 +726,7 @@ fn the_way_leads_back_and_on_again() {
     window.click(&format!("/{}", others[0]));
     window.settle();
     window.click("/tools/new");
+    window.where_it_is();
     window.settle();
     window.click("/head/back");
     window.settle();
@@ -2925,14 +2935,6 @@ fn the_palette_opens_threads_and_runs_actions() {
         window.rt.settle_all();
         window.frame();
         window.press(Key::Text(name.into()));
-        // The threads come first.
-        while !window.rt.elements().iter().any(|it| it.path.ends_with("/entry-0")) {
-            window.frame();
-        }
-        window.press(Key::End);
-        for _ in 0..5 {
-            window.press(Key::Down);
-        }
         window.press(Key::Enter);
         assert_eq!(window.rt.state.sidebar, !before);
     }
@@ -2949,34 +2951,14 @@ fn the_palette_opens_threads_and_runs_actions() {
 }
 
 #[test]
-fn the_palette_is_limited_by_its_tabs() {
+fn the_palette_does_what_belongs_to_the_thread() {
     let clipboard = rune::clipboard::memory();
     let mut window = Window::new(|app| *app = scene("conversation"));
     window.rt.use_clipboard(&clipboard);
-    let open = |window: &mut Window| {
+    for (name, done) in [("antwort kopieren", "copied"), ("umbenennen", "renaming"), ("modell", "picking")] {
         window.command('k');
         window.settle();
-    };
-    open(&mut window);
-    assert!(window.shows("Kontaktformular") && window.shows(texts().new_thread));
-
-    // Tab leads from everything to the threads and on to the projects.
-    window.press(Key::Tab);
-    window.settle();
-    assert!(window.shows("Kontaktformular") && !window.shows(texts().change_model));
-    window.press(Key::Tab);
-    window.press(Key::Text("website".into()));
-    window.press(Key::Enter);
-    let website = window.rt.state.project().unwrap();
-    assert_eq!(window.rt.state.state.projects[&website].name, "website");
-    assert!(window.rt.state.open.is_none() && window.rt.state.palette.is_none());
-
-    let mut window = Window::new(|app| *app = scene("conversation"));
-    window.rt.use_clipboard(&clipboard);
-    for (name, done) in [("antwort kopieren", "copied"), ("umbenennen", "renaming"), ("modell", "picking")] {
-        open(&mut window);
-        window.click("/tabs/Actions");
-        window.press(Key::Text(name.into()));
+        window.press(Key::Text(format!(">{name}")));
         window.press(Key::Enter);
         window.settle();
         let app = &window.rt.state;
@@ -2987,6 +2969,93 @@ fn the_palette_is_limited_by_its_tabs() {
         };
         assert!(happened, "{name}");
     }
+}
+
+#[test]
+fn the_palette_leads_to_lists_and_back() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    window.command('k');
+    window.settle();
+    let has = |window: &Window, part: &str| window.rt.elements().iter().any(|it| it.path.contains(part));
+    let typed = |window: &Window| window.rt.state.palette.as_ref().map(|it| it.search.text.clone());
+    window.press(Key::Text("neuer thread in".into()));
+    window.press(Key::Down);
+    window.press(Key::Enter);
+    window.settle();
+    assert!(has(&window, "/entries/new-in-"), "the projects are listed");
+    assert_eq!(typed(&window).as_deref(), Some(""));
+
+    // What was typed before is there again on the way back, with either key.
+    window.press(Key::Backspace);
+    window.settle();
+    assert_eq!(typed(&window).as_deref(), Some("neuer thread in"));
+    window.press(Key::Down);
+    window.press(Key::Enter);
+    window.press(Key::Escape);
+    window.settle();
+    assert_eq!(typed(&window).as_deref(), Some("neuer thread in"));
+
+    window.press(Key::Down);
+    window.press(Key::Enter);
+    window.press(Key::Text("website".into()));
+    window.press(Key::Enter);
+    let app = &window.rt.state;
+    let website = app.project().unwrap();
+    assert_eq!(app.state.projects[&website].name, "website");
+    assert!(app.open.is_none() && app.palette.is_none());
+
+    // With a sign before them the words only mean actions.
+    window.command('k');
+    window.settle();
+    assert!(window.shows(texts.recent_threads) && window.shows("Kontaktformular"));
+    window.press(Key::Text(">".into()));
+    window.settle();
+    assert!(!window.shows(texts.recent_threads) && window.shows(texts.change_theme));
+}
+
+#[test]
+fn a_new_thread_asks_for_its_project() {
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    let before = window.rt.state.open;
+    window.command('n');
+    window.settle();
+    assert!(window.rt.elements().iter().any(|it| it.path.contains("/entries/new-in-")));
+    assert_eq!(window.rt.state.open, before);
+    window.press(Key::Enter);
+    window.settle();
+    assert!(window.rt.state.open.is_none() && window.rt.state.palette.is_none());
+
+    // There is nothing to ask with one project.
+    let mut window = Window::new(|app| {
+        *app = scene("conversation");
+        let here = app.project();
+        app.state.projects.retain(|id, _| Some(*id) == here);
+    });
+    window.command('n');
+    window.settle();
+    assert!(window.rt.state.open.is_none() && window.rt.state.palette.is_none());
+}
+
+#[test]
+fn the_palette_looks_through_messages() {
+    let mut window = Window::new(|app| *app = scene("new"));
+    let other = titled(&window.rt.state, "Kontaktformular").id;
+    window.command('k');
+    window.settle();
+    window.press(Key::Text("spamschutz".into()));
+    window.settle();
+    window.rt.update(move |app, _| {
+        let line =
+            SaidLine {
+                thread: other, item: ItemId::new(), text: "…der Spamschutz fehlt.".into(), own: true
+            };
+        app.palette_found("spamschutz".into(), Said { lines: vec![line], cut: false });
+    });
+    window.settle();
+    assert!(window.shows(texts().in_messages) && window.shows("…der Spamschutz fehlt."));
+    window.press(Key::Enter);
+    assert_eq!(window.rt.state.open, Some(other));
 }
 
 #[test]
@@ -3654,11 +3723,13 @@ fn a_thread_that_is_started_or_chosen_by_key_is_written_in_at_once() {
         window.rt.state.draft().text.ends_with(words)
     };
     window.command('n');
+    window.where_it_is();
     assert!(window.rt.state.open.is_none() && writes(&mut window, "new"), "after a new thread");
     window.command('1');
     assert!(window.rt.state.open.is_some() && writes(&mut window, "first"), "after its number");
     // A click on the button for a new one does the same.
     window.click("/tools/new");
+    window.where_it_is();
     assert!(writes(&mut window, "again"), "after the button");
 }
 
@@ -3925,6 +3996,7 @@ fn shortcuts_are_changed_and_kept_in_a_file_of_their_own() {
     next.settle();
     // The one that was set last counts.
     next.command('b');
+    next.where_it_is();
     assert_eq!(next.rt.state.open, None);
     assert!(next.rt.state.sidebar);
 

@@ -79,7 +79,7 @@ fn line(hit: Hit, words: &[String]) -> SaidLine {
         let word = words.iter().filter_map(|it| Some((lower.find(it.as_str())?, it))).min()?.1;
         Some(around(line, word, SHOWN))
     });
-    SaidLine { thread: hit.thread, item: hit.item, text: found.unwrap_or_default() }
+    SaidLine { thread: hit.thread, item: hit.item, text: found.unwrap_or_default(), own: hit.own }
 }
 
 #[cfg(test)]
@@ -91,7 +91,7 @@ mod tests {
     #[test]
     fn a_hit_shows_the_line_with_the_first_word() {
         let said = |text: &str, words: &[&str]| {
-            let hit = Hit { thread: ThreadId::new(), item: ItemId::new(), text: text.into() };
+            let hit = Hit { thread: ThreadId::new(), item: ItemId::new(), text: text.into(), own: false };
             line(hit, &words.iter().map(|it| (*it).to_owned()).collect::<Vec<_>>()).text
         };
         assert_eq!(said("Eins\n  Zwei und DREI\nzwei", &["drei", "zwei"]), "Zwei und DREI");

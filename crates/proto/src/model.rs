@@ -1127,6 +1127,9 @@ pub struct SaidLine {
     pub item: ItemId,
     /// The line with the first of the words, or of a long one what is around them.
     pub text: String,
+    /// Whether the user wrote it, and not an agent.
+    #[serde(default)]
+    pub own: bool,
 }
 
 /// What is in a file.

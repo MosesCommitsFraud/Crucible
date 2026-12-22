@@ -91,7 +91,7 @@ impl Page {
         }
     }
 
-    pub(super) fn name(self, texts: &Texts) -> &'static str {
+    pub fn name(self, texts: &Texts) -> &'static str {
         match self {
             Self::General => texts.general,
             Self::Appearance => texts.appearance,
@@ -114,7 +114,7 @@ impl Page {
         }
     }
 
-    pub(super) fn sign(self) -> &'static Icon {
+    pub fn sign(self) -> &'static Icon {
         match self {
             Self::General => &icons::SETTINGS_2,
             Self::Appearance => &icons::PALETTE,

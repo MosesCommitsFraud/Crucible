@@ -3,6 +3,8 @@
 use crucible_proto::{ProjectId, TerminalId, ThreadId, TurnId};
 use serde::{Deserialize, Serialize};
 
+use super::Name;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tab {
@@ -10,9 +12,15 @@ pub enum Tab {
     #[default]
     New,
     Changes,
+    /// All files, before one of them is open.
     Files,
+    /// One of them, or a folder that was gone to.
+    File(Name),
     Context,
+    /// The browser before it shows a page.
     Browser,
+    /// One of its pages. The browser is that of the project, and so are they.
+    Page(Name),
     /// One of those that share a view.
     Terminal(TerminalId),
     /// A side chat, or a thread that an agent gave a task.
@@ -39,6 +47,16 @@ pub struct Panel {
     pub offered: Option<TurnId>,
 }
 
+impl Tab {
+    pub fn is_files(self) -> bool {
+        matches!(self, Self::Files | Self::File(_))
+    }
+
+    pub fn is_browser(self) -> bool {
+        matches!(self, Self::Browser | Self::Page(_))
+    }
+}
+
 impl Panel {
     /// Shows this one, at the end if it was not there.
     pub fn show(&mut self, tab: Tab) {
@@ -58,6 +76,20 @@ impl Panel {
             self.shown = self.tabs.get(before.min(last)).copied().unwrap_or_default();
         }
         self.open &= !self.tabs.is_empty();
+    }
+
+    /// The shown one shows something else from now on, which may have a tab already.
+    pub fn turn_into(&mut self, tab: Tab) {
+        let from = self.shown;
+        if tab == from {
+            return;
+        }
+        if self.at(tab).is_some() {
+            self.tabs.retain(|it| *it != from);
+        } else {
+            self.rename(from, tab);
+        }
+        self.shown = tab;
     }
 
     /// Another terminal of its view stands for it from now on.

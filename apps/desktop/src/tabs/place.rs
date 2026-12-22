@@ -84,9 +84,9 @@ fn content(app: &App, look: &Look, lights: f32, buttons: f32, end: Option<El>, l
             let changes = review(app, look, crate::view::REVIEW, layer).grow(1.0).shrink().min_h(0.0);
             col().w_full().grow(1.0).min_h(0.0).child(changes)
         }
-        Tab::Files => files::files(app, look, layer),
+        Tab::Files | Tab::File(_) => files::files(app, look, layer),
         Tab::Context => context::context(app, look),
-        Tab::Browser => browser::browser(app, look, layer),
+        Tab::Browser | Tab::Page(_) => browser::browser(app, look, layer),
         Tab::Terminal(_) => terminals::panes(app, look, Spot::Beside),
         Tab::Thread(_) => aside::pane(app, look),
         Tab::Pulls => pull_list::beside(app, look, app.panel_width() - 1.0, layer),

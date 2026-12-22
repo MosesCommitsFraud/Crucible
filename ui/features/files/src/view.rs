@@ -26,6 +26,8 @@ pub struct Access<S> {
     pub write: fn(&mut S) -> &mut Browser,
     /// Opens a file, at this line counted from 1.
     pub open: fn(&mut S, &str, Option<usize>, &mut Tx),
+    /// Shows what is in a folder of the project, with [`Browser::go_to_folder`].
+    pub folder: fn(&mut S, &str, &mut Tx),
     /// Asks for what [`Browser::wanted`] returns.
     pub search: fn(&mut S),
     /// What the folder of all files is called.

@@ -45,13 +45,14 @@ fn a_page_goes_on_above_the_chat_when_the_panel_closes() {
     window.rt.update(|app, _| app.toggle_beside());
     window.settle();
     let [x, y, wide, high] = place(&window).unwrap();
-    assert!((wide / high - 600.0 / 760.0).abs() < 0.05, "it has the shape of the page: {wide}x{high}");
+    let page = window.rt.state.browser.page_size();
+    assert!((wide / high - page.0 / page.1).abs() < 0.05, "it has the shape of the page: {wide}x{high}");
     // It moves by its point, and a corner makes it larger.
     window.click("/floating/hold");
     window.settle();
     window.click("/floating/ways/dock");
     window.settle();
-    assert_eq!((place(&window), window.rt.state.panel.shown), (None, Tab::Browser));
+    assert_eq!((place(&window), window.rt.state.panel.shown.is_browser()), (None, true));
     assert!(window.rt.state.beside());
     window.click("/browser-bar/float");
     window.settle();

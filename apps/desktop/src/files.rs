@@ -15,12 +15,13 @@ use crate::attach::is_image;
 use crate::field::chips;
 use crate::info::place::program;
 use crate::reason::{own, said};
-use crate::tabs::Tab;
+use crate::tabs::{Name, Tab};
 
 const FILES: Access<App> = Access {
     read: |app| &app.files,
     write: |app| &mut app.files,
     open: App::open_file,
+    folder: App::go_to_folder,
     search: App::search_contents,
     project: App::files_name,
     refresh: Some(App::look_at_files),
@@ -31,9 +32,7 @@ const FILES: Access<App> = Access {
             let _ = tx.reveal_path(path);
         }
     },
-    full_path: |app, path| {
-        app.full_path(path).map_or_else(|| path.to_owned(), |it| it.to_string_lossy().into_owned())
-    },
+    full_path: App::whole_path,
     mention: chips::file,
     add_to_chat: |app, path, tx| app.add_to_draft(&format!("{} ", chips::file(path)), tx),
     change: |app, change| {
@@ -122,9 +121,63 @@ impl Reads {
 }
 
 impl App {
+    /// The shown tab says which file is open.
+    pub fn look_into_files(&mut self) {
+        let (tab, tx) = (self.panel.shown, &mut Tx::default());
+        let path = if let Tab::File(name) = tab { name.text() } else { "" };
+        match path.strip_suffix('/') {
+            Some(folder) if self.files.gone_to() != Some(folder) => self.files.go_to_folder(folder, tx),
+            None if path.is_empty() && self.files.gone_to().is_none_or(|it| !it.is_empty()) => {
+                self.files.close()
+            }
+            None if !path.is_empty() && self.files.opened() != Some(path) => self.files.open(path, None, tx),
+            _ => {}
+        }
+        self.look_at_files();
+    }
+
+    /// The one that is shown, or else the list of all files.
+    fn files_tab(&self) -> Tab {
+        Some(self.panel.shown).filter(|it| it.is_files()).unwrap_or(Tab::Files)
+    }
+
+    /// Shows a folder in the tab that shows its file.
+    pub fn go_to_folder(&mut self, path: &str, tx: &mut Tx) {
+        self.files.go_to_folder(path, tx);
+        let tab = if path.is_empty() { Tab::Files } else { Tab::File(Name::of(&format!("{path}/"))) };
+        self.panel.turn_into(tab);
+    }
+
+    /// The tabs of a file that was moved, or of those in a folder that was.
+    fn move_file_tabs(&mut self, from: &str, to: &str) {
+        for tab in self.panel.tabs.iter_mut().chain([&mut self.panel.shown]) {
+            if let Tab::File(name) = tab
+                && let Some(rest) =
+                    name.text().strip_prefix(from).filter(|it| it.is_empty() || it.starts_with('/'))
+            {
+                *tab = Tab::File(Name::of(&format!("{to}{rest}")));
+            }
+        }
+    }
+
+    /// The tabs of a file that is gone. In its place stand the others.
+    pub fn drop_file_tabs(&mut self, gone: &str) {
+        let within = |tab: &Tab| match tab {
+            Tab::File(name) => {
+                name.text().strip_prefix(gone).is_some_and(|it| it.is_empty() || it.starts_with('/'))
+            }
+            _ => false,
+        };
+        if within(&self.panel.shown) {
+            self.panel.turn_into(Tab::Files);
+        }
+        let gone: Vec<_> = self.panel.tabs.iter().filter(|it| within(it)).copied().collect();
+        self.drop_tabs(&gone);
+    }
+
     /// Reads the tree and the open file again, if they are shown.
     pub fn look_at_files(&mut self) {
-        if !self.panel.open || self.panel.shown != Tab::Files {
+        if !self.panel.open || !self.panel.shown.is_files() {
             return;
         }
         self.files.contents_moved();
@@ -168,7 +221,10 @@ impl App {
         match (result, change) {
             (Err(problem), _) => self.problem = Some(problem),
             (Ok(()), Change::Create(path)) => self.files.open(&path, None, &mut Tx::default()),
-            (Ok(()), Change::Move { from, to }) => self.files.moved(&from, &to),
+            (Ok(()), Change::Move { from, to }) => {
+                self.files.moved(&from, &to);
+                self.move_file_tabs(&from, &to);
+            }
         }
         self.look_at_files();
     }
@@ -187,7 +243,10 @@ impl App {
                 return;
             }
             match result {
-                Ok(()) => app.files.removed(&path),
+                Ok(()) => {
+                    app.files.removed(&path);
+                    app.drop_file_tabs(&path);
+                }
                 Err(error) => app.problem = Some(own(&error)),
             }
             app.look_at_files();
@@ -199,7 +258,7 @@ impl App {
 
     /// Looks for words in all files of the open thread.
     pub fn find_contents(&mut self, tx: &mut Tx) {
-        self.show_tab(Tab::Files, tx);
+        self.show_tab(self.files_tab(), tx);
         self.files.find_contents(tx);
         self.search_contents();
     }
@@ -227,7 +286,9 @@ impl App {
     /// Shows a file of the open thread, from wherever it is mentioned.
     pub fn open_file(&mut self, path: &str, line: Option<usize>, tx: &mut Tx) {
         self.files.open(path, line, tx);
-        self.show_tab(Tab::Files, tx);
+        // The file takes the place of the list, which stands beside it.
+        self.panel.tabs.retain(|it| *it != Tab::Files);
+        self.show_tab(Tab::File(Name::of(path)), tx);
         // The list may be on its way already, but this one is not.
         if let (Some(thread), Some(link)) = (self.open, &self.link) {
             link.file(thread, path.to_owned(), self.reads.ask());
@@ -294,6 +355,11 @@ impl App {
             // The other case is shown above the file.
             self.problem = problem.or(self.problem.take());
         }
+    }
+
+    /// Where a file of the thread is, as people read it.
+    pub fn whole_path(&self, path: &str) -> String {
+        self.full_path(path).map_or_else(|| path.to_owned(), |it| it.to_string_lossy().into_owned())
     }
 
     /// The same path with the one of the thread's folder before it.

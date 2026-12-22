@@ -45,6 +45,7 @@ mod speed;
 mod start;
 mod starting;
 mod stash;
+mod tabs_of_things;
 mod taking_back;
 mod terminals;
 mod theme_adding;
@@ -4672,12 +4673,12 @@ fn the_chat_and_the_changes_lead_to_a_file() {
     window.settle();
     window.click("/open-file");
     assert_eq!(window.rt.state.files.opened(), Some("src/main.rs"));
-    assert!(window.rt.state.panel.open && window.rt.state.panel.shown == Tab::Files);
+    assert!(window.rt.state.panel.open && window.rt.state.panel.shown.is_files());
 
     let mut window = Window::new(|app| *app = scene("changes"));
     window.settle();
     window.click("/file-title");
-    assert!(window.rt.state.files.opened().is_some() && window.rt.state.panel.shown == Tab::Files);
+    assert!(window.rt.state.files.opened().is_some() && window.rt.state.panel.shown.is_files());
 }
 
 #[test]

@@ -1,8 +1,8 @@
 //! The row of the tabs above what the shown one holds.
 
-use crucible_kit::{Button, KeepsFocus, Kind, Look, Size};
+use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, split_path};
 use crucible_proto::{Issue, TerminalPlace};
-use crucible_theme::{font, icons, size};
+use crucible_theme::{file_icon, font, icons, size};
 use rune::{
     Color, Cursor, DragPayload, El, Icon, Mods, PayloadHover, PointerEvent, ScrollPos, Tx, el, icon, row,
     spacer, text,
@@ -154,7 +154,22 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
     match tab {
         Tab::Changes => of("changes-tab", Surface::Changes),
         Tab::Files => Face { pending: app.files.is_edited(), ..of("files-tab", Surface::Files) },
+        Tab::File(path) => {
+            let (key, folder) = (format!("file-{}", path.text().replace('/', ":")), path.folder());
+            let sign = file_icon(path.text());
+            let (sign, ink) = if folder.is_some() {
+                (&icons::FOLDER, None)
+            } else {
+                (&sign.icon, Some(sign.color(look.theme.dark)))
+            };
+            let name = split_path(folder.unwrap_or(path.text())).1.to_owned();
+            Face { sign, ink, name, pending: app.files.is_edited_at(path.text()), ..of(&key, Surface::Files) }
+        }
         Tab::Browser => of("browser-tab", Surface::Browser),
+        Tab::Page(id) => {
+            let face = of(&format!("page-{}", id.text()), Surface::Browser);
+            Face { name: app.browser.name_of(id.text()).unwrap_or(&face.name).to_owned(), ..face }
+        }
         Tab::New | Tab::Context => Face {
             sign: &icons::LIST_DETAILS,
             name: texts.context.to_owned(),
@@ -278,12 +293,13 @@ fn ends(
         .radius(size::SMALL_RADIUS)
         .hover_fill(t.muted)
         .child(icon(&icons::X, SIGN).color(t.foreground).a11y_hidden());
-    // Easier to hit than it looks.
+    // Easier to hit than it looks, but only to the left, as a short name begins right after it.
     let close = row()
         .key("close")
-        .absolute(-4.0, -4.0)
+        .absolute(-6.0, -4.0)
         .size(size::TARGET, size::TARGET)
-        .center()
+        .pl(6.0)
+        .center_y()
         .group_opacity(0.0, 1.0)
         .cursor(Cursor::Pointer)
         .role("button")
@@ -346,9 +362,29 @@ fn menu(app: &App, look: &Look, layer: &mut Vec<El>) {
     };
     let (all, together) = (&app.panel.tabs, app.picked().contains(&tab));
     let others = all.iter().filter(|it| **it != tab).copied().collect();
-    context_menu("tab-menu", el(), Some(at))
+    let own = match tab {
+        Tab::File(path) if path.folder().is_none() => {
+            let item = MenuItem::new(texts.copy_path).key("copy-path");
+            Some(item.on_select_tx(move |app: &mut App, tx: &mut Tx| {
+                app.strip.menu = None;
+                tx.copy(app.whole_path(path.text()));
+            }))
+        }
+        Tab::Page(id) => {
+            let known = app.browser.page_of(id.text()).is_some();
+            let item = MenuItem::new(texts.duplicate_page).key("duplicate").aria_disabled(!known);
+            Some(item.on_select(move |app: &mut App| {
+                app.strip.menu = None;
+                app.duplicate_page(id);
+            }))
+        }
+        _ => None,
+    };
+    let menu = context_menu("tab-menu", el(), Some(at))
         .label(texts.close)
-        .on_close(|app: &mut App| app.strip.menu = None)
+        .on_close(|app: &mut App| app.strip.menu = None);
+    own.into_iter()
+        .fold(menu, |menu, it| menu.item(it))
         .item(entry("close", if together { texts.close_picked } else { texts.close }, app.with_picked(tab)))
         .item(entry("close-others", texts.close_others, others))
         .item(entry("close-right", texts.close_right, all[place + 1..].to_vec()))

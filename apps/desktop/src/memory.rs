@@ -60,6 +60,8 @@ pub struct Kept {
     pub panels: BTreeMap<ThreadId, Panel>,
     /// How wide it is where it is as wide in every thread.
     pub panels_wide: Option<f32>,
+    /// The tabs that were closed last.
+    pub closed_tabs: crate::tabs::closed::Closed,
     /// Whether changes are shown in two columns.
     pub split: bool,
     pub aside: Aside,

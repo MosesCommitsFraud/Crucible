@@ -82,6 +82,10 @@ impl Browser {
         changed.map(|(path, it)| (path.clone(), edit(it))).collect()
     }
 
+    pub fn is_edited_at(&self, path: &str) -> bool {
+        self.texts.get(path).is_some_and(Text::changed)
+    }
+
     /// Whether something in any of them is not saved.
     pub fn is_edited(&self) -> bool {
         self.texts.values().any(Text::changed)

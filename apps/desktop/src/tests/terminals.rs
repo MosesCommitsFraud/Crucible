@@ -340,7 +340,7 @@ fn files_and_addresses_in_a_terminal_open_with_a_click() {
     assert!(window.rt.take_url_requests().is_empty());
     window.press_at(x + 70.0, y + 25.0);
     assert_eq!(window.rt.state.files.opened(), Some("src/log/writer.rs"));
-    assert!(window.rt.state.panel.shown == Tab::Files);
+    assert!(window.rt.state.panel.shown.is_files());
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Which tabs the panel at the right of a thread has. Every thread has its own.
 
-use crucible_proto::{TerminalId, ThreadId};
+use crucible_proto::{TerminalId, ThreadId, TurnId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +29,9 @@ pub struct Panel {
     pub wide: Option<f32>,
     /// It takes the place of the chat.
     pub maximized: bool,
+    /// The last turn whose changes were to open by themselves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offered: Option<TurnId>,
 }
 
 impl Panel {

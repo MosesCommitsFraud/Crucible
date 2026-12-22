@@ -149,6 +149,8 @@ pub struct Settings {
     /// A link to a pull request of a project here opens it in Crucible.
     pub opens_pulls: bool,
     pub browsing: crate::browser::wishes::Wishes,
+    /// The changes of a turn open by themselves once it is done, if there are enough.
+    pub opens_changes: bool,
     /// Threads that work are folded away where the sidebar is one list.
     pub folds_working: bool,
     /// What the card with the details of a thread shows, as far as that was chosen.
@@ -232,6 +234,7 @@ impl Default for Settings {
             blue_orange: false,
             opens_pulls: true,
             browsing: Default::default(),
+            opens_changes: false,
             folds_working: true,
             details: Default::default(),
             editor: None,

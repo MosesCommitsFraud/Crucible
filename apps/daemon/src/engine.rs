@@ -4154,6 +4154,10 @@ impl Place {
             return crucible_git::changes_of(folder, id, None, LONGEST_PATCH, ignore_space).await;
         }
         if let Some(AskedTurn { start, end, running }) = &self.turn {
+            // Whoever hears that it is over may ask before its end is kept.
+            for it in self.keeping.iter().filter(|_| !running) {
+                drop(it.lock().await);
+            }
             return if !crucible_git::known(folder, start).await? {
                 Ok(None)
             } else if crucible_git::known(folder, end).await? {

@@ -16,8 +16,8 @@ use crucible_proto::{
     MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId, Publish, Published, Pull,
     PullAct, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail,
     ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent,
-    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Touched, Verdict, WorktreeSetup, Writing,
-    WritingNow,
+    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Touched, TurnId, Verdict, WorktreeSetup,
+    Writing, WritingNow,
 };
 use tokio::sync::mpsc;
 
@@ -110,6 +110,8 @@ pub enum News {
     KnownProjects(Vec<KnownProject>),
     /// What a thread changed, or why that is not known.
     Changes(ThreadId, Result<Option<Changes>, Failure>),
+    /// What one turn changed, if that is known.
+    Worth(ThreadId, TurnId, Option<Changes>),
     /// What differs now from a state that was kept, or nothing if it was not.
     ChangesSince(ThreadId, Kept, Option<Changes>),
     /// What of a thread's work has not left its folder yet, with the number of the question.
@@ -311,6 +313,7 @@ enum Wish {
     /// Makes the thread's worktree usable as it is, and then runs this.
     SkipSetup(ThreadId, Command),
     Changes(ThreadId, Span, bool),
+    Worth(ThreadId, TurnId),
     RemoveWorktree(Tree, bool),
     ChangesSince(ThreadId, Kept),
     Discard(ThreadId, Option<Kept>, Vec<String>, Option<Section>),
@@ -434,6 +437,7 @@ impl Wish {
             | Self::WriteTitle(it)
             | Self::MoveThread(it, ..)
             | Self::Changes(it, ..)
+            | Self::Worth(it, _)
             | Self::RemoveWorktree(Tree::Of(it), _)
             | Self::ChangesSince(it, _)
             | Self::Discard(it, ..)
@@ -897,6 +901,11 @@ impl Link {
 
     pub fn changes(&self, thread: ThreadId, span: Span, ignore_space: bool) {
         self.wish(Wish::Changes(thread, span, ignore_space));
+    }
+
+    /// Answered with [`News::Worth`].
+    pub fn worth(&self, thread: ThreadId, turn: TurnId) {
+        self.wish(Wish::Worth(thread, turn));
     }
 
     pub fn changes_since(&self, thread: ThreadId, since: Kept) {
@@ -2530,6 +2539,18 @@ async fn serve(
                             Ok(_) => drop(commands.send(then)),
                             Err(error) => report(News::Problem(error.into())),
                         }
+                    });
+                }
+                Some(Wish::Worth(thread, turn)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::Changes { thread, span: Span::Turn { turn }, ignore_space: false };
+                        let changes = match client.call(call).await {
+                            Ok(Reply::Changes { changes }) => changes,
+                            // Nobody asked for them, so nobody is told either.
+                            _ => None,
+                        };
+                        report(News::Worth(thread, turn, changes));
                     });
                 }
                 Some(Wish::Changes(thread, span, ignore_space)) => {

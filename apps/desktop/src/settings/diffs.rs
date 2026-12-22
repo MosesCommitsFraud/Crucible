@@ -65,6 +65,15 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         picture: Some(dots.child(dot("first", first)).child(dot("second", second))),
     };
     let colours = colours.build(app, look, layer, |app, at, _| app.settings.blue_orange = at == 1);
+    let eager = setting(
+        look,
+        "eager",
+        texts.eager_changes,
+        Some(texts.eager_changes_detail),
+        &[texts.off, texts.on],
+        (Some(now.opens_changes.into()), Some(usual.opens_changes.into())),
+        |app, at, _| app.open_changes_eagerly(at == 1),
+    );
     let links = setting(
         look,
         "links",
@@ -75,7 +84,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         |app, at, _| app.settings.opens_pulls = at == 1,
     );
     vec![
-        group(look, "diffs", Some(texts.diffs), vec![layout, space, folded, colours]),
+        group(look, "diffs", Some(texts.diffs), vec![layout, space, folded, colours, eager]),
         group(look, "pulls", Some(texts.pull_requests), vec![links]),
     ]
 }

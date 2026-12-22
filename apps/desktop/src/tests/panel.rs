@@ -222,3 +222,45 @@ fn many_terminals_end_together_after_one_question() {
     window.settle();
     assert_eq!(tabs(&window), all);
 }
+
+#[test]
+fn the_changes_of_a_turn_open_by_themselves_if_there_are_enough() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        git(folder.path(), &["init", "--quiet"]);
+        std::fs::write(folder.path().join("notes"), "one\n").unwrap();
+        git(folder.path(), &["add", "."]);
+        git(folder.path(), &["commit", "--quiet", "--message", "first"]);
+        let mut window = Window::in_project(profile, folder.path());
+        window.rt.state.open_changes_eagerly(true);
+        let turn = |window: &mut Window, files: &[&str]| {
+            let before = window.rt.state.panel.offered;
+            window.send("ask make the thing");
+            window.until(|app| !app.state.requests.is_empty());
+            files.iter().for_each(|it| std::fs::write(folder.path().join(it), "one\n").unwrap());
+            window.click("/yes");
+            window.until(|app| app.panel.offered != before);
+        };
+        turn(&mut window, &["a", "b"]);
+        assert!(!window.rt.state.panel.open, "two short files are too little");
+        turn(&mut window, &["c", "d", "e"]);
+        assert!(window.rt.state.panel.open && window.rt.state.panel.shown == Tab::Changes);
+
+        // Who chose something else meanwhile keeps it.
+        window.rt.update(|app, _| app.close_beside());
+        window.send("ask make the thing");
+        window.until(|app| !app.state.requests.is_empty());
+        window.rt.update(|app, _| app.show_beside(Tab::Files));
+        ["f", "g", "h"].iter().for_each(|it| std::fs::write(folder.path().join(it), "one\n").unwrap());
+        let before = window.rt.state.panel.offered;
+        window.click("/yes");
+        window.until(|app| app.panel.offered != before);
+        assert_eq!(window.rt.state.panel.shown, Tab::Files);
+        // It is not offered again to whoever comes back.
+        let thread = window.rt.state.open.unwrap();
+        window.new_thread();
+        window.rt.state.open(thread);
+        window.settle();
+        assert_eq!(window.rt.state.panel.shown, Tab::Files);
+    });
+}

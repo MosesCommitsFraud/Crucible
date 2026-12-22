@@ -37,6 +37,8 @@ pub struct Links {
     /// The thread whose links were asked for last, and when.
     asked: Option<(ThreadId, Time)>,
     waits: BTreeSet<LinkKey>,
+    /// What a thread is linked to once it is known.
+    wanted: Vec<(ThreadId, LinkKey)>,
     /// The threads whose card shows all pull requests, or all issues if `true`.
     pub spread: BTreeSet<(ThreadId, bool)>,
     /// Where the buttons for more stand in the window.
@@ -95,6 +97,33 @@ impl App {
     pub fn link_thread(&self, thread: ThreadId, key: LinkKey) {
         if let Some(item) = self.linked_item(key) {
             self.run(Command::Link { thread, project: key.project, item });
+        }
+    }
+
+    /// The same for one that may not be known here yet.
+    pub fn link_unseen(&mut self, thread: ThreadId, key: LinkKey) {
+        if self.linked_item(key).is_some() {
+            self.link_thread(thread, key);
+        } else if let Some(link) = &self.link {
+            if key.issue {
+                link.issue_detail(self.issues_of(key.project), key.number);
+            } else {
+                link.pull_detail(key.project, key.number);
+            }
+            self.links.wanted.push((thread, key));
+        }
+    }
+
+    fn wanted_known(&mut self, key: LinkKey, found: Result<LinkedItem, &Failure>) {
+        let wanted = std::mem::take(&mut self.links.wanted);
+        let (these, others): (Vec<_>, Vec<_>) = wanted.into_iter().partition(|it| it.1 == key);
+        self.links.wanted = others;
+        match found {
+            Ok(item) => these.into_iter().for_each(|(thread, _)| {
+                self.run(Command::Link { thread, project: key.project, item: item.clone() });
+            }),
+            Err(failure) if !these.is_empty() => self.problem = Some(failure.clone()),
+            Err(_) => {}
         }
     }
 
@@ -169,6 +198,7 @@ impl App {
             Err(failure) => Err(failure),
         };
         self.link_known(key, found.as_ref().ok().cloned());
+        self.wanted_known(key, found.clone());
         self.linking_known(key, found);
     }
 
@@ -176,8 +206,14 @@ impl App {
         if self.issues_of(of.project) != *of {
             return;
         }
-        let item = found.as_ref().ok().and_then(|it| it.issue.clone()).map(LinkedItem::Issue);
-        self.link_known(LinkKey { project: of.project, issue: true, number }, item);
+        let key = LinkKey { project: of.project, issue: true, number };
+        let missing = Failure::from(Reason::NotOffered);
+        let found = match found {
+            Ok(it) => it.issue.clone().map(LinkedItem::Issue).ok_or(&missing),
+            Err(failure) => Err(failure),
+        };
+        self.link_known(key, found.as_ref().ok().cloned());
+        self.wanted_known(key, found);
     }
 
     /// Keeps what a link looks like now in every thread that has it.

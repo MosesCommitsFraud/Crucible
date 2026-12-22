@@ -43,10 +43,23 @@ fn item(key: &str, glyph: &'static Icon, said: &str, does: impl Fn(&mut App, &mu
     })
 }
 
-fn of_address(address: &str, look: &Look) -> Vec<MenuItem> {
+/// Links the open thread to the pull request or the issue behind an address, or takes the link away.
+fn linking(app: &App, address: &str, look: &Look) -> Option<MenuItem> {
+    let (thread, key) = (app.open?, app.link_at(address)?);
+    if app.is_linked(thread, key) {
+        return Some(item("unlink", &icons::UNLINK_2, look.texts.unlink_from_this, move |app, _| {
+            app.unlink_thread(thread, key);
+        }));
+    }
+    let link =
+        item("link", &icons::LINK, look.texts.link_to_this, move |app, _| app.link_unseen(thread, key));
+    app.can_link(thread, key.project).then_some(link)
+}
+
+fn of_address(app: &App, address: &str, look: &Look) -> Vec<MenuItem> {
     let texts = look.texts;
     let [beside, outside, copied] = [0; 3].map(|_| address.to_owned());
-    vec![
+    let own = [
         item("beside", &icons::WORLD, texts.open_in_own_browser, move |app, tx| {
             app.open_in_browser(beside.clone(), tx);
         }),
@@ -54,7 +67,8 @@ fn of_address(address: &str, look: &Look) -> Vec<MenuItem> {
             drop(tx.open_url(&outside));
         }),
         item("copy", &icons::COPY, texts.copy_link, move |_, tx| tx.copy(copied.clone())),
-    ]
+    ];
+    linking(app, address, look).into_iter().chain(own).collect()
 }
 
 fn of_file(app: &App, root: &Path, place: &Place, look: &Look) -> Vec<MenuItem> {
@@ -110,7 +124,7 @@ fn is_page(path: &Path) -> bool {
 pub fn overlay(app: &App, look: &Look, layer: &mut Vec<El>) {
     let Some(menu) = &app.link_menu else { return };
     let items = match &menu.link {
-        Link::Web(address) => of_address(address, look),
+        Link::Web(address) => of_address(app, address, look),
         Link::File(place) => of_file(app, &menu.root, place, look),
         Link::Thread(_) => return,
     };

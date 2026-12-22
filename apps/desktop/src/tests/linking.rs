@@ -206,3 +206,43 @@ fn the_row_of_a_thread_shows_its_issues_and_opens_them() {
     assert_eq!(window.rt.state.open, Some(thread));
     assert!(window.rt.state.beside() && window.rt.state.panel.shown == Tab::Links);
 }
+
+#[test]
+fn the_menu_of_an_address_in_the_chat_links_the_thread() {
+    let mut window = shown("harbor-links");
+    let of = |address: &str| crucible_kit::Link::Web(address.to_owned());
+    let host = "https://github.harbor.test/harbor-notes/harbor";
+    let mut offer = |address: String, key: &str| {
+        window.rt.update(|app, _| app.offer_link(of(&address), rune::PointerPress { x: 700.0, y: 300.0 }));
+        window.settle();
+        let elements = window.rt.elements();
+        let shown = elements.iter().any(|it| it.path.contains("link-menu") && it.path.ends_with(key));
+        window.rt.update(|app, _| app.link_menu = None);
+        window.settle();
+        shown
+    };
+    // The issue is linked already, another pull request is not, and a page is neither.
+    assert!(offer(format!("{host}/issues/44"), "/unlink"));
+    assert!(offer(format!("{host}/pull/41"), "/link"));
+    assert!(!offer("https://example.com/pull".into(), "/link"));
+}
+
+#[test]
+fn one_that_nobody_looked_at_is_linked_once_it_is_known() {
+    with_thread(|window, project, thread| {
+        let key = LinkKey { project, issue: true, number: 7 };
+        window.rt.update(|app, _| {
+            app.link_unseen(thread, key);
+            assert!(!app.is_linked(thread, key));
+            let detail =
+                IssueDetail { issue: Some(Box::new(issue("Crash on start"))), ..IssueDetail::default() };
+            app.hear(News::IssueDetail(app.issues_of(project), 7, Ok(detail)));
+        });
+        window.until(|app| links(app, thread) == [(key, "Crash on start".to_owned())]);
+        // The user hears why one cannot be.
+        let other = LinkKey { number: 8, ..key };
+        window.rt.update(|app, _| app.link_unseen(thread, other));
+        window.until(|app| app.problem.is_some());
+        assert!(!window.rt.state.is_linked(thread, other));
+    });
+}

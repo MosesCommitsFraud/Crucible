@@ -125,7 +125,6 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
   - Abläufe aus mehreren Agenten mit ihren Phasen
   - Dateien an der Antwort auf eine Frage des Agenten
   - nach langer Pause fragen, ob Claude Code das Gespräch vorher zusammenfassen soll („Context compacted after … idle“)
-  - den Verweis auf einen Pull Request mit dem Thread verknüpfen, aus dem Menü des Verweises
   - der vollständige Verlauf eines Subagenten, den der Anbieter selbst startet, und die Seite „Details“ zu Hintergrundarbeit
 
 Bewusst weggelassen:
@@ -160,7 +159,7 @@ Bewusst weggelassen:
 - [x] Ein Pull Request neben der Liste, mit Übersicht, Verlauf, Code, Checks samt Logs und „Beheben“. Weggelassen: Stapel von Pull Requests, denn kein Vergleichsbild zeigt einen.
 - [x] Review-Leitfäden (Beta): Ein Coding-Agent liest den Pull Request in einem eigenen Checkout, ohne etwas ändern zu können, und schreibt einen Rundgang mit Halten, Auszügen, Notizen und Fragen. An- und abschalten, Modell und Anweisungen stehen in den Einstellungen unter Versionskontrolle. Claude Code und Codex können sie schreiben. Modell und Anweisungen gibt es auch je Projekt. Verdeckte Zeilen um einen Auszug lassen sich aufklappen. Ein veralteter Leitfaden zeigt den Code, wie er jetzt ist. Wie weit man war, vergisst die Vorlage beim Neustart auch, deshalb bleibt es dabei. Offen: Werkzeuge für Agenten, um Leitfäden zu lesen und zu schreiben, und gestapelte Pull Requests im Auftrag.
 - [x] Issues aller Projekte auf einer Seite, eines neben der Liste, mit Anlegen und „Daran arbeiten“. Threads lassen sich mit Issues und Pull Requests verknüpfen. Weggelassen: mehrere Herkünfte für ein Projekt. Projekt und Nummer benennen in Crucible überall ein Issue, bei mehreren Trackern wäre das nicht mehr eindeutig.
-- [x] Beide Listen, ein Pull Request und ein Issue auch als Reiter rechts neben dem Chat, dazu „Verknüpftes“, die Pull Requests und Issues, die zu einem Thread gehören und in seiner Zeile stehen
+- [x] Beide Listen, ein Pull Request und ein Issue auch als Reiter rechts neben dem Chat, dazu „Verknüpftes“, die Pull Requests und Issues, die zu einem Thread gehören und in seiner Zeile stehen. Verknüpfen geht auch aus dem Menü eines Links im Chat
 - [x] Nutzung mit Kosten, Tokens und Limits, dazu eigene Preise für Modelle
 - [x] „Usage providers“: Server, die sagen, was von Kontingenten übrig ist, unten auf der Seite „Anbieter“ und bei den Limits. Weggelassen: Hubs von CLIProxyAPI, denn sie arbeiten mit den Zugangsdaten der Anbieter, und Crucible fragt nach [0009](entscheidungen/0009-vorbilder.md) nur deren eigene Programme. Ebenfalls weggelassen: eine Quelle aus- statt wegschalten. Offen: das Token aus 1Password holen.
 

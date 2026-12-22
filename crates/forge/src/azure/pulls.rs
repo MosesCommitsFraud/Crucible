@@ -323,6 +323,10 @@ impl Azure {
     }
 
     /// There is no review as a whole, so its parts are sent one after the other, the verdict last.
+    pub async fn comment(&self, number: u64, body: &str) -> Result<(), Failure> {
+        self.send("POST", &self.one(number, "/threads"), &talk(body)).await.map(drop)
+    }
+
     pub async fn review(
         &self,
         number: u64,
@@ -335,7 +339,6 @@ impl Azure {
             return Err(Reason::PullMoved.into());
         }
         let threads = self.one(number, "/threads");
-        let talk = |body: &str| json!({ "comments": [{ "parentCommentId": 0, "content": body, "commentType": "text" }], "status": "active" });
         for it in remarks {
             let mut asked = talk(&it.text);
             let side = if it.removed { "left" } else { "right" };
@@ -509,4 +512,9 @@ fn discussion(number: u64, talk: &Value) -> Option<Discussion> {
         outdated: false,
         remarks,
     })
+}
+
+/// A talk that begins with this.
+fn talk(body: &str) -> Value {
+    json!({ "comments": [{ "parentCommentId": 0, "content": body, "commentType": "text" }], "status": "active" })
 }

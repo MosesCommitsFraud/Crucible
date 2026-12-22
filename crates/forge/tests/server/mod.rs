@@ -47,7 +47,10 @@ impl Server {
                 let body: Value = serde_json::from_str(&body).unwrap_or_default();
                 let patches = head.contains("Content-Type: application/json-patch+json");
                 assert_eq!(patches, body.is_array(), "{head}");
-                let question = format!("{method} {}", short(path));
+                let question = match body["query"].as_str().filter(|_| body["variables"].is_object()) {
+                    Some(query) => format!("ask {}", about(query)),
+                    None => format!("{method} {}", short(path)),
+                };
                 let answer = answers.iter().find(|it| it.0 == question).map(|it| it.1.clone());
                 log.lock().unwrap().push((question.clone(), body));
                 let (status, more, said) = match answer {
@@ -81,6 +84,12 @@ impl Server {
         let asked = self.asked.lock().unwrap();
         asked.iter().filter(|it| !it.0.starts_with("GET")).cloned().collect()
     }
+}
+
+/// What a question in GraphQL is about, since all go to one address: the first word after its first brace.
+fn about(query: &str) -> &str {
+    let fields = query.split_once('{').map_or("", |it| it.1);
+    fields.split(['(', '{', ' ']).next().unwrap_or_default()
 }
 
 pub fn said(asked: &str, said: Value) -> (String, Value) {

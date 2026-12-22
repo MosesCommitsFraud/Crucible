@@ -11,7 +11,7 @@ use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Discussing, Elsewhere,
-    Failure, Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
+    Failure, Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept,
     KnownProject, LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct,
     Outgoing, Program, ProjectId, Pull, PullDetail, PullEdit, PullOptions, Reason, Release, ReleaseDetail,
     ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent,
@@ -100,6 +100,8 @@ pub enum News {
     /// For whether closed ones were asked for, and what was searched.
     Issues(ProjectId, bool, String, Result<Vec<Issue>, Failure>),
     IssueDetail(ProjectId, u64, Result<IssueDetail, Failure>),
+    /// Where the issues of the project could be, besides at the server of its repository.
+    IssuePlaces(ProjectId, Vec<IssuePlace>),
     IssueCreated(ProjectId, Result<u64, Failure>),
     IssueTemplates(ProjectId, Vec<IssueTemplate>),
     IssueChanged(ProjectId, u64, Result<(), Failure>),
@@ -271,6 +273,7 @@ enum Wish {
     Issues(ProjectId, bool, String),
     Inbox(bool, bool),
     ActOnNotice(String, NoticeAct),
+    IssuePlaces(ProjectId),
     IssueDetail(ProjectId, u64),
     CreateIssue(ProjectId, String, String),
     IssueTemplates(ProjectId),
@@ -392,6 +395,7 @@ impl Wish {
             | Self::RunDetail(it, _)
             | Self::ActOnRun(it, ..)
             | Self::Issues(it, ..)
+            | Self::IssuePlaces(it)
             | Self::IssueDetail(it, _)
             | Self::CreateIssue(it, ..)
             | Self::IssueTemplates(it)
@@ -436,6 +440,7 @@ fn about(command: &Command) -> Option<Thing> {
         | C::TrustProject { project, .. }
         | C::RemoveProject { project }
         | C::KeepBuilds { project, .. }
+        | C::TakeIssues { project, .. }
         | C::SetActions { project, .. }
         | C::AgreeToSetup { project, .. } => Thing::Project(*project),
         C::CreateThread { project, .. } => Thing::Project((*project)?),
@@ -887,6 +892,11 @@ impl Link {
     /// Answered with [`News::Issues`].
     pub fn issues(&self, project: ProjectId, closed: bool, search: String) {
         self.wish(Wish::Issues(project, closed, search));
+    }
+
+    /// Answered with [`News::IssuePlaces`].
+    pub fn issue_places(&self, project: ProjectId) {
+        self.wish(Wish::IssuePlaces(project));
     }
 
     /// Answered with [`News::IssueDetail`].
@@ -1478,6 +1488,15 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::Issues(project, closed, search, found));
+                    });
+                }
+                Some(Wish::IssuePlaces(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        // Without them the issues stay where they are, which is no failure.
+                        if let Ok(Reply::IssuePlaces { places }) = client.call(Call::IssuePlaces).await {
+                            report(News::IssuePlaces(project, places));
+                        }
                     });
                 }
                 Some(Wish::IssueDetail(project, number)) => {

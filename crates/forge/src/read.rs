@@ -4,7 +4,7 @@ use crucible_proto::{Failure, FailureKind, LineRemark, Time};
 use serde_json::Value;
 
 /// Nobody reads more than this of one text here, and it is sent to a window.
-const LONGEST: usize = 60_000;
+pub const LONGEST: usize = 60_000;
 
 pub fn list(said: &Value) -> &[Value] {
     said.as_array().map_or(&[], Vec::as_slice)

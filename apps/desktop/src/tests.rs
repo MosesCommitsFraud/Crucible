@@ -3006,6 +3006,8 @@ fn branches_are_named_after_the_message() {
     // One started for an issue says which, so that a pull request from it closes that issue.
     let started = crate::branch::name("Issue #7: Crash on start", ThreadId::new());
     assert_eq!(crate::branch::issue(&started), Some(7));
+    // Its number is not one of the repository.
+    assert_eq!(crate::branch::issue(&crate::branch::name("Issue ENG-7: Crash", ThreadId::new())), None);
     assert_eq!(crate::branch::issue(&crate::branch::name("7 things to do", ThreadId::new())), None);
     assert_eq!(crate::branch::issue("feature/issue-7-x"), None);
 }
@@ -3037,6 +3039,7 @@ fn a_full_drive_or_a_large_project_is_pointed_out() {
         keep_builds: false,
         actions: Vec::new(),
         setup: None,
+        issues: None,
     };
     let folder = BuildFolder {
         path: "/p/target".into(),
@@ -4789,6 +4792,43 @@ fn a_notice_marked_done_can_be_brought_back_and_one_leads_to_its_issue() {
         });
         window.settle();
         assert!(window.shows("It stops.") && window.shows(texts().issue_reopen));
+    });
+}
+
+#[test]
+fn a_project_takes_its_issues_from_elsewhere() {
+    use crucible_proto::{IssuePlace, IssueSource, Service};
+    let texts = texts();
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let project = window.rt.state.project().unwrap();
+        let engine = IssueSource { service: Service::Linear, place: "ENG".into() };
+        let place = IssuePlace { source: engine.clone(), name: "Engine".into() };
+        let own = Issue { number: 7, title: "Crash".into(), ..Issue::default() };
+        window.rt.update(|app, _| {
+            app.issues_of(project);
+            app.issues_known(project, false, "", Ok(vec![own.clone()]));
+        });
+        window.settle();
+        // Without another place there is nothing to choose.
+        assert!(window.shows("#7") && !window.shows(texts.issue_source_own));
+        window.rt.update(|app, _| app.issue_places_known(project, vec![place]));
+        window.settle();
+        window.choose("issue-source", 1);
+        window.until(|app| app.state.projects[&project].issues.is_some());
+        assert_eq!(window.rt.state.state.projects[&project].issues, Some(engine));
+        assert!(window.rt.state.has_issues_elsewhere(project));
+        // What was known came from the other place.
+        assert!(window.rt.state.issues.known.as_ref().is_none_or(Result::is_err));
+        let there = Issue { key: "ENG-7".into(), ..own };
+        window.rt.update(|app, _| {
+            app.issues_known(project, false, "", Ok(vec![there]));
+        });
+        window.settle();
+        assert!(window.shows("ENG-7"));
+        window.choose("issue-source", 0);
+        window.until(|app| app.state.projects[&project].issues.is_none());
     });
 }
 

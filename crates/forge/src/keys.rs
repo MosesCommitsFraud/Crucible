@@ -6,7 +6,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use crucible_proto::{Failure, Service, ServiceKey};
 
-use crate::bitbucket;
+use crate::{bitbucket, jira, linear};
 
 static KNOWN: RwLock<Vec<ServiceKey>> = RwLock::new(Vec::new());
 
@@ -24,6 +24,8 @@ pub fn key(service: Service) -> Option<ServiceKey> {
 pub async fn owner(key: &ServiceKey) -> Result<String, Failure> {
     match key.service {
         Service::Bitbucket => bitbucket::owner(key).await,
+        Service::Linear => linear::owner(key).await,
+        Service::Jira => jira::owner(key).await,
     }
 }
 

@@ -35,7 +35,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         Listed::History => crate::history::list(app, look, layer),
         Listed::Names => crate::stand::list(app, look),
         Listed::Releases => crate::releases::list(app, look),
-        Listed::Issues => crate::issues::list(app, look),
+        Listed::Issues => crate::issues::list(app, look, layer),
         Listed::Runs => crate::runs::list(app, look),
     };
     let head = row()

@@ -646,6 +646,7 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
         name: name.into(),
         root: format!("/work/{name}"),
         trusted: true,
+        issues: None,
         setup: None,
         folder: None,
         keep_builds: false,

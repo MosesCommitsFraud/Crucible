@@ -8,12 +8,12 @@ use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::model::{
     Account, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Content, Conversation,
     Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Installed, Issue, IssueAct,
-    IssueDetail, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged, McpSetup,
-    Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel,
-    Plugin, Program, Pull, PullDetail, PullEdit, PullOptions, Release, ReleaseDetail, ReleaseDraft,
-    Repository, Run, RunAct, RunDetail, Said, Section, Server, Service, ServiceKey, SignedIn, Skill, Span,
-    Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms,
-    WorktreeSetup,
+    IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged,
+    McpSetup, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing,
+    Overview, Parcel, Plugin, Program, Pull, PullDetail, PullEdit, PullOptions, Release, ReleaseDetail,
+    ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service, ServiceKey, SignedIn,
+    Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace, Tracking, Verdict,
+    VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::writing::{Writing, WritingNow};
@@ -437,6 +437,9 @@ pub enum Call {
     SignOutOf {
         service: Service,
     },
+    /// The teams and projects of the services with issues that the user signed in to, for a project of Crucible to have
+    /// its issues there. Answered with [`Reply::IssuePlaces`].
+    IssuePlaces,
     /// The user's own team templates. Answered with [`Reply::TeamTemplates`], as all calls about them.
     TeamTemplates,
     /// Adds the template, or replaces the one of the same name for the same project.
@@ -992,6 +995,9 @@ pub enum Reply {
     Services {
         services: Vec<SignedIn>,
     },
+    IssuePlaces {
+        places: Vec<IssuePlace>,
+    },
     TeamTemplates {
         templates: Vec<TeamTemplate>,
     },
@@ -1131,6 +1137,9 @@ reasons! {
     NoAzureLogin NotAllowed "sign in to Azure DevOps with `az login` first",
     BadToken Invalid "this is no token",
     NoBitbucketKey NotAllowed "Bitbucket needs a token of yours, or does not take the one it has",
+    NoLinearKey NotAllowed "Linear needs a key of yours, or does not take the one it has",
+    NoJiraKey NotAllowed "Jira needs a token of yours, or does not take the one it has",
+    NoJiraSite Invalid "this is no address of a Jira site",
     NoForge NotFound "this repository has no server on GitHub, GitLab, Forgejo, Gitea, Bitbucket or Azure DevOps",
     NotOffered Invalid "the server of this project does not offer that",
     PullMoved Conflict "the pull request has changed since",
@@ -1286,12 +1295,14 @@ mod tests {
             Call::Services,
             Call::SignInTo {
                 key: ServiceKey {
-                    service: Service::Bitbucket,
+                    service: Service::Jira,
+                    site: "acme".into(),
                     user: "anna@example.org".into(),
                     token: "t0".into(),
                 },
             },
             Call::SignOutOf { service: Service::Bitbucket },
+            Call::IssuePlaces,
             Call::ModelClass {
                 account: "claude-1".into(),
                 model: "claude-haiku-5-5".into(),

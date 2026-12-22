@@ -1493,6 +1493,24 @@ const OWN: &[Scene] = &[
         overview(app);
         inbox(app);
     }),
+    ("issues-elsewhere", |app| {
+        overview(app);
+        let from = |service, place: &str| crucible_proto::IssueSource { service, place: place.into() };
+        let engine = from(crucible_proto::Service::Linear, "ENG");
+        let project = app.state.projects.values_mut().find(|it| it.name == "crucible").expect("it is there");
+        project.issues = Some(engine.clone());
+        issues(app, false);
+        let place = |source, name: &str| crucible_proto::IssuePlace { source, name: name.into() };
+        let places =
+            vec![place(engine, "Engine"), place(from(crucible_proto::Service::Jira, "WEB"), "Website")];
+        let project = app.project().expect("it is open");
+        app.issue_places_known(project, places);
+        let mut all = app.issues.known.take().expect("they are known").expect("they are there");
+        for it in &mut all {
+            (it.key, it.pinned) = (format!("ENG-{}", it.number), false);
+        }
+        app.issues_known(project, false, "", Ok(all));
+    }),
     ("issues", |app| {
         overview(app);
         issues(app, false);
@@ -2671,6 +2689,7 @@ fn overview(app: &mut App) {
         name: name.into(),
         root: format!("/work/{name}"),
         trusted: true,
+        issues: None,
         setup: None,
         folder: None,
         keep_builds: name == "website",

@@ -184,6 +184,10 @@ enum Message {
         project: ProjectId,
         reply: oneshot::Sender<Result<PathBuf, Failure>>,
     },
+    IssuePlace {
+        project: ProjectId,
+        reply: oneshot::Sender<Result<crate::issues::Place, Failure>>,
+    },
     /// The thread that gave a thread its task, if one did.
     GivenBy {
         thread: ThreadId,
@@ -746,29 +750,29 @@ impl Engine {
     }
 
     pub async fn issues(&self, project: ProjectId, closed: bool, search: String) -> Answered {
-        let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        Ok(Reply::Issues { issues: crate::issues::list(&root, closed, &search).await? })
+        let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
+        Ok(Reply::Issues { issues: crate::issues::list(&place, closed, &search).await? })
     }
 
     pub async fn issue_detail(&self, project: ProjectId, number: u64) -> Answered {
-        let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        Ok(Reply::IssueDetail(Box::new(crate::issues::detail(&root, number).await?)))
+        let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
+        Ok(Reply::IssueDetail(Box::new(crate::issues::detail(&place, number).await?)))
     }
 
     pub async fn issue_templates(&self, project: ProjectId) -> Answered {
-        let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        let read = tokio::task::spawn_blocking(move || crate::issues::templates(&root));
+        let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
+        let read = tokio::task::spawn_blocking(move || crate::issues::templates(&place));
         Ok(Reply::IssueTemplates { templates: read.await.unwrap_or_default() })
     }
 
     pub async fn create_issue(&self, project: ProjectId, title: String, body: String) -> Answered {
-        let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        Ok(Reply::Issue { number: crate::issues::create(&root, &title, &body).await? })
+        let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
+        Ok(Reply::Issue { number: crate::issues::create(&place, &title, &body).await? })
     }
 
     pub async fn act_on_issue(&self, project: ProjectId, number: u64, act: IssueAct) -> Answered {
-        let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        crate::issues::change(&root, number, &act).await?;
+        let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
+        crate::issues::change(&place, number, &act).await?;
         Ok(Reply::Done)
     }
 
@@ -1520,6 +1524,7 @@ impl Engine {
     ) -> Result<String, Failure> {
         let project = self.ask(|reply| Message::ProjectOf { thread, reply }).await?;
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let place = || self.ask(|reply| Message::IssuePlace { project, reply });
         let flag = |key: &str| arguments.get(key).and_then(serde_json::Value::as_bool) == Some(true);
         let text = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str).map(str::trim);
         let number = || {
@@ -1530,12 +1535,13 @@ impl Engine {
         };
         match name {
             crate::own::ISSUES => {
+                let place = place().await?;
                 let search = arguments.get("search").and_then(serde_json::Value::as_str).unwrap_or_default();
-                Ok(crate::own::issues(&crate::issues::list(&root, flag("closed"), search).await?))
+                Ok(crate::own::issues(&crate::issues::list(&place, flag("closed"), search).await?))
             }
             crate::own::ISSUE => {
-                let number = number()?;
-                Ok(crate::own::issue(number, &crate::issues::detail(&root, number).await?))
+                let (number, place) = (number()?, place().await?);
+                Ok(crate::own::issue(number, &crate::issues::detail(&place, number).await?))
             }
             crate::own::PULLS => Ok(crate::own::pulls(&crate::forge::pulls(&root, flag("ended")).await?)),
             crate::own::CHECK_LOG => {
@@ -1545,19 +1551,25 @@ impl Engine {
             crate::own::ISSUE_CREATE => {
                 let title =
                     text("title").ok_or_else(|| Failure::new(FailureKind::Invalid, "give a title"))?;
-                let number = crate::issues::create(&root, title, text("body").unwrap_or_default()).await?;
-                Ok(format!("Issue #{number} is open."))
+                let place = place().await?;
+                let number = crate::issues::create(&place, title, text("body").unwrap_or_default()).await?;
+                Ok(format!("Issue {} is open.", place.called(number)))
             }
             crate::own::COMMENT => {
                 let (number, body) = (number()?, text("body").unwrap_or_default().to_owned());
-                crate::issues::change(&root, number, &crucible_proto::IssueAct::Comment { body }).await?;
-                Ok(format!("The comment is on #{number}."))
+                if flag("pull_request") {
+                    crate::forge::comment(&root, number, &body).await?;
+                    return Ok(format!("The comment is on pull request #{number}."));
+                }
+                let place = place().await?;
+                crate::issues::change(&place, number, &crucible_proto::IssueAct::Comment { body }).await?;
+                Ok(format!("The comment is on {}.", place.called(number)))
             }
             crate::own::ISSUE_CLOSE => {
-                let number = number()?;
+                let (number, place) = (number()?, place().await?);
                 let act = crucible_proto::IssueAct::Close { not_planned: flag("not_planned") };
-                crate::issues::change(&root, number, &act).await?;
-                Ok(format!("Issue #{number} is closed."))
+                crate::issues::change(&place, number, &act).await?;
+                Ok(format!("Issue {} is closed.", place.called(number)))
             }
             _ => {
                 let number = number()?;
@@ -2051,6 +2063,13 @@ impl Worker {
                 let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));
                 let missing = || Failure::from(Reason::NoProject);
                 let _ = reply.send(found.ok_or_else(missing));
+            }
+            Message::IssuePlace { project, reply } => {
+                let found = self.state.projects.get(&project).map(|it| crate::issues::Place {
+                    root: PathBuf::from(&it.root),
+                    source: it.issues.clone(),
+                });
+                let _ = reply.send(found.ok_or_else(|| Reason::NoProject.into()));
             }
             Message::Hand { input, reply } => {
                 let out = match &input {

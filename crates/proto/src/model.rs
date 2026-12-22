@@ -34,6 +34,8 @@ pub struct Project {
     /// What the user agreed to have done with new worktrees. It only runs while the project's file says the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<WorktreeSetup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issues: Option<IssueSource>,
 }
 
 /// How a new worktree of a project is made ready. Kept in `.crucible/worktree.json`, for everyone who works on it.
@@ -1442,6 +1444,12 @@ pub enum Command {
         project: ProjectId,
         keep: bool,
     },
+    /// Shows and changes the issues of this team or project, or without one those of the repository.
+    TakeIssues {
+        project: ProjectId,
+        #[serde(default)]
+        from: Option<IssueSource>,
+    },
     /// All of them, in their order.
     SetActions {
         project: ProjectId,
@@ -2117,6 +2125,16 @@ pub struct Issue {
     /// Pinned to the top of the repository's issues.
     #[serde(default)]
     pub pinned: bool,
+    /// What it is called where a number is not enough, such as `ENG-12`.
+    #[serde(default)]
+    pub key: String,
+}
+
+impl Issue {
+    /// `#12` or `ENG-12`.
+    pub fn called(&self) -> String {
+        if self.key.is_empty() { format!("#{}", self.number) } else { self.key.clone() }
+    }
 }
 
 /// What an issue says, and what was said about it, the oldest first.
@@ -2153,12 +2171,22 @@ pub struct IssueLink {
     pub title: String,
     #[serde(default)]
     pub closed: bool,
-    /// Such as `owner/name`, or nothing for one in the same repository.
+    /// Such as `owner/name` or the key of a team, or nothing for one in the same place.
     #[serde(default)]
     pub repository: String,
     /// Its page, where it is not the usual one of GitHub.
     #[serde(default)]
     pub url: String,
+    /// What it is called where a number is not enough, such as `ENG-12`.
+    #[serde(default)]
+    pub key: String,
+}
+
+impl IssueLink {
+    /// `#12`, `owner/name#12` or `ENG-12`.
+    pub fn called(&self) -> String {
+        if self.key.is_empty() { format!("{}#{}", self.repository, self.number) } else { self.key.clone() }
+    }
 }
 
 /// A template for new issues, from the repository's `.github/ISSUE_TEMPLATE`.
@@ -2717,15 +2745,21 @@ pub struct ClassModel {
 #[serde(rename_all = "snake_case")]
 pub enum Service {
     Bitbucket,
+    /// Keeps issues, like Jira.
+    Linear,
+    Jira,
 }
 
 impl Service {
-    pub const ALL: [Self; 1] = [Self::Bitbucket];
+    pub const ALL: [Self; 3] = [Self::Bitbucket, Self::Linear, Self::Jira];
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServiceKey {
     pub service: Service,
+    /// Where it is, for one that each customer has under an address of its own.
+    #[serde(default)]
+    pub site: String,
     /// The address of the account, where the token belongs to a person.
     #[serde(default)]
     pub user: String,
@@ -2738,6 +2772,21 @@ pub struct SignedIn {
     pub service: Service,
     /// What the service calls whoever the token belongs to. Empty if it does not say.
     #[serde(default)]
+    pub name: String,
+}
+
+/// Where the issues of a project are, if not at the server of its repository.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueSource {
+    pub service: Service,
+    /// The key of the team or project there, such as `ENG`.
+    pub place: String,
+}
+
+/// A team or project whose issues a project of Crucible could have.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssuePlace {
+    pub source: IssueSource,
     pub name: String,
 }
 

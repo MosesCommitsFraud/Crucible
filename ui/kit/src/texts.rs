@@ -303,6 +303,9 @@ texts! {
     because_no_azure_program: "Für Projekte auf Azure DevOps braucht Crucible die Azure CLI (az). Einstellungen, Versionsverwaltung sagt, wie man sie installiert.", "Crucible needs the Azure CLI (az) for projects on Azure DevOps. Settings, Source control says how to install it.";
     because_no_azure_login: "Azure DevOps nimmt die Anmeldung nicht an. Melde dich mit „az login“ im Terminal an, mit einem Konto, das zu der Organisation gehört.", "Azure DevOps does not accept the sign-in. Sign in with “az login” in a terminal, with an account that belongs to the organization.";
     because_no_bitbucket_key: "Für Projekte auf Bitbucket braucht Crucible ein gültiges Token von dir. Du gibst es in den Einstellungen unter Versionsverwaltung ein.", "Crucible needs a valid token of yours for projects on Bitbucket. Enter it in the settings under Source control.";
+    because_no_linear_key: "Für Issues aus Linear braucht Crucible einen gültigen Schlüssel von dir. Du gibst ihn in den Einstellungen unter Versionsverwaltung ein.", "Crucible needs a valid key of yours for issues from Linear. Enter it in the settings under Source control.";
+    because_no_jira_key: "Für Issues aus Jira braucht Crucible ein gültiges Token von dir. Du gibst es in den Einstellungen unter Versionsverwaltung ein.", "Crucible needs a valid token of yours for issues from Jira. Enter it in the settings under Source control.";
+    because_no_jira_site: "Das ist keine Adresse einer Jira-Site. Sie sieht aus wie firma.atlassian.net.", "This is no address of a Jira site. It looks like company.atlassian.net.";
     because_bad_token: "Das ist kein Token. Kopiere es noch einmal ganz, ohne Leerzeichen.", "This is no token. Copy it again as a whole, without spaces.";
     because_no_forge: "Dieses Projekt hat keinen Server bei GitHub, GitLab, Forgejo, Gitea, Bitbucket oder Azure DevOps.", "This project has no server on GitHub, GitLab, Forgejo, Gitea, Bitbucket or Azure DevOps.";
     because_not_offered: "Der Server dieses Projekts bietet das nicht an.", "The server of this project does not offer that.";
@@ -1589,6 +1592,15 @@ texts! {
     service_new_token: "Token erstellen", "Create a token";
     service_user: "E-Mail des Kontos", "Email of the account";
     service_token: "Token", "Token";
+    service_site: "Adresse der Site", "Address of the site";
+    linear_detail: "Zeigt Issues aus Linear in den Projekten, für die du das einstellst.", "Shows issues from Linear in the projects you set it for.";
+    linear_token_detail: "Ein persönlicher API-Schlüssel mit Lese- und Schreibrecht. Er bleibt auf diesem Rechner.", "A personal API key with read and write access. It stays on this computer.";
+    jira_detail: "Zeigt Issues aus Jira Cloud in den Projekten, für die du das einstellst.", "Shows issues from Jira Cloud in the projects you set it for.";
+    jira_site_detail: "Zum Beispiel firma.atlassian.net.", "Such as company.atlassian.net.";
+    jira_user_detail: "Die Adresse des Kontos, zu dem das Token gehört.", "The address of the account the token belongs to.";
+    jira_token_detail: "Ein API-Token des Kontos. Es bleibt auf diesem Rechner.", "An API token of the account. It stays on this computer.";
+    issue_source: "Herkunft der Issues", "Where the issues are";
+    issue_source_own: "Repository", "Repository";
     bitbucket_detail: "Bitbucket hat kein eigenes Programm. Crucible fragt es mit einem Token von dir nach Pull Requests und Pipelines.", "Bitbucket has no program of its own. Crucible asks it for pull requests and pipelines with a token of yours.";
     bitbucket_user_detail: "Leer lassen für ein Token, das zu einem Repository, einem Projekt oder einem Workspace gehört.", "Leave this empty for a token that belongs to a repository, a project or a workspace.";
     bitbucket_token_detail: "Es braucht Lesen und Schreiben für Repositories, Pull Requests und Pipelines, dazu Lesen für Konto und Workspace. Es bleibt auf diesem Rechner.", "It needs read and write access to repositories, pull requests and pipelines, and read access to the account and the workspace. It stays on this computer.";

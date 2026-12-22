@@ -596,6 +596,18 @@ pub async fn open(
     act(folder, &arguments, body).await.map_err(refused)
 }
 
+/// Says something about it. Elsewhere than on GitHub an issue may have the same number.
+pub async fn comment(folder: &Path, number: u64, body: &str) -> Result<(), Failure> {
+    if body.trim().is_empty() {
+        return Err(Reason::Unknown.into());
+    }
+    if let Some(it) = Forge::of(folder).await {
+        return it.comment(number, body).await;
+    }
+    let number = number.to_string();
+    act(folder, &["pr", "comment", &number, "--body-file", "-"], body).await.map_err(refused)
+}
+
 pub async fn ready(folder: &Path, number: u64) -> Result<(), Failure> {
     if let Some(it) = Forge::of(folder).await {
         return it.ready(number).await;

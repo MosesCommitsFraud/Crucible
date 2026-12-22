@@ -629,6 +629,11 @@ async fn read(
             Call::SignOutOf { service } => {
                 engine.services(Some(crate::services::Change::Forget(service))).await
             }
+            Call::IssuePlaces => {
+                let look = async { Ok(Reply::IssuePlaces { places: crucible_forge::places().await? }) };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::McpSetups => engine.mcp_setups(None).await,
             Call::SetUpMcp { server } => {
                 engine.mcp_setups(Some(crate::engine::McpChange::Set(Box::new(server)))).await

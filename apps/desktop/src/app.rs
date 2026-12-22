@@ -874,6 +874,7 @@ impl App {
                 self.issues_known(project, closed, &search, found)
             }
             News::IssueDetail(project, number, found) => self.issue_detail_known(project, number, found),
+            News::IssuePlaces(project, places) => self.issue_places_known(project, places),
             News::IssueCreated(project, found) => self.issue_created(project, found),
             News::IssueTemplates(project, found) => self.issue_templates_known(project, found),
             News::IssueChanged(project, number, done) => self.issue_changed(project, number, done),

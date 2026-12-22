@@ -389,7 +389,7 @@ impl App {
         }
     }
 
-    fn refresh_pulls(&mut self) {
+    pub fn refresh_pulls(&mut self) {
         self.pull_list.refreshing = true;
         self.look_at_pulls();
     }

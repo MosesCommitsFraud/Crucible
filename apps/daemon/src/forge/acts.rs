@@ -4,8 +4,9 @@ use std::path::Path;
 
 use crucible_forge::Forge;
 use crucible_proto::{Failure, PullAct, Reason};
+use serde_json::Value;
 
-use super::{FIELDS, about, ask, delete_branch, job, read, refusal};
+use super::{FIELDS, about, ask, delete_branch, job, read, refusal, runs};
 use crate::storage::refused;
 
 /// What `gh` is asked to do: its arguments, and what goes into it.
@@ -28,17 +29,33 @@ pub async fn act_on_pull(folder: &Path, number: u64, act: &PullAct) -> Result<()
         let branch = read(&said).map(|it| it.branch).filter(|it| !it.is_empty()).ok_or(Reason::Unknown)?;
         return delete_branch(folder, &branch).await;
     }
+    match act {
+        PullAct::Revert => return revert(folder, number).await,
+        PullAct::AllowRuns => return runs::allow(folder, number).await,
+        _ => {}
+    }
     let Asked { arguments, input } = asked(number, act).ok_or(Reason::Unknown)?;
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     if arguments[0] != "api" {
         return super::act(folder, &arguments, input).await.map_err(refused);
     }
-    let said = ask(folder, &arguments).await?;
-    // GraphQL says what went wrong in what it answers.
+    answered(&ask(folder, &arguments).await?)
+}
+
+/// GraphQL says what went wrong in what it answers.
+fn answered(said: &Value) -> Result<(), Failure> {
     match said["errors"].as_array().and_then(|it| it.first()) {
         Some(error) => Err(refusal(error["message"].as_str().unwrap_or("GitHub refused it"))),
         None => Ok(()),
     }
+}
+
+async fn revert(folder: &Path, number: u64) -> Result<(), Failure> {
+    let said = ask(folder, &["pr", "view", &number.to_string(), "--json", "id"]).await?;
+    let id = said["id"].as_str().ok_or(Reason::Unknown)?;
+    let query =
+        "query=mutation($id: ID!) { revertPullRequest(input: {pullRequestId: $id}) { clientMutationId } }";
+    answered(&ask(folder, &["api", "graphql", "-f", &format!("id={id}"), "-f", query]).await?)
 }
 
 /// `None` if it makes no sense.
@@ -100,7 +117,11 @@ fn asked(number: u64, act: &PullAct) -> Option<Asked<'_>> {
             said(&["api", "graphql", "-f", &format!("id={remark}"), "-f", &kind, "-f", &query])
         }
         PullAct::Rerun { url } => said(&["run", "rerun", "--job", job(url)?]),
-        PullAct::DeleteBranch => return None,
+        PullAct::Maintainers { may } => {
+            let path = format!("repos/{{owner}}/{{repo}}/pulls/{number}");
+            said(&["api", "-X", "PATCH", &path, "-F", &format!("maintainer_can_modify={may}")])
+        }
+        PullAct::DeleteBranch | PullAct::Revert | PullAct::AllowRuns => return None,
     };
     Some(Asked { arguments, input })
 }
@@ -122,6 +143,10 @@ mod tests {
         assert!(said(PullAct::Comment { body: "\n".into() }).is_none());
         let described = said(PullAct::Describe { body: "@why".into() }).unwrap();
         assert_eq!(described, ("pr edit 7 --body-file -".into(), "@why".into()));
+        assert_eq!(
+            plain(PullAct::Maintainers { may: false }),
+            "api -X PATCH repos/{owner}/{repo}/pulls/7 -F maintainer_can_modify=false"
+        );
         let url = "https://github.com/a/b/actions/runs/5/job/61";
         assert_eq!(plain(PullAct::Rerun { url: url.into() }), "run rerun --job 61");
         assert!(said(PullAct::Rerun { url: "https://a.example/61".into() }).is_none());

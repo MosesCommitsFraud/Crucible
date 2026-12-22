@@ -902,7 +902,17 @@ texts! {
     pull_files: "Dateien", "Files";
     pull_ready: "Bereit zum Review", "Ready for review";
     pull_conflicts: "Konflikte mit {}", "Conflicts with {}";
-    merge_behind: "Der Branch liegt hinter {} zurück und muss erst aktualisiert werden.", "The branch is behind {} and has to be updated first.";
+    merge_behind: "Dieser Branch ist nicht auf dem Stand von {base}.", "This branch is out-of-date with {base}.";
+    merges_cleanly: "Die Änderungen lassen sich ohne Konflikte mergen.", "Changes can be cleanly merged.";
+    update_by_rebase: "Mit Rebase aktualisieren", "Update with rebase";
+    revert_pull: "Änderungen zurücknehmen", "Revert changes";
+    revert_sure: "Wirklich zurücknehmen?", "Confirm revert?";
+    revert_opened: "Pull Request zum Zurücknehmen geöffnet", "Revert pull request opened";
+    allow_runs: "Workflows laufen lassen", "Approve workflows to run";
+    allow_runs_sure: "Wirklich laufen lassen?", "Confirm approve?";
+    allowing_runs: "Wird freigegeben …", "Approving...";
+    maintainers_may: "Änderungen durch Betreuer erlauben", "Allow edits from maintainers";
+    maintainers_may_why: "Betreuer dürfen auf diesen Branch pushen. Hat der Fork Workflows, kommen sie damit auch an deren Geheimnisse.", "Maintainers can push to this branch. If your fork has workflows, this can also give access to its secrets.";
     merge_auto: "Auto-Merge einschalten", "Enable auto-merge";
     merge_auto_off: "Auto-Merge ausschalten", "Disable auto-merge";
     update_branch: "Branch aktualisieren", "Update branch";
@@ -4249,6 +4259,7 @@ texts! {
 
     #counts
     tools_allowed: ("1 immer erlaubt", "{n} immer erlaubt"), ("1 always allowed", "{n} always allowed");
+    merge_behind_by: ("Diesem Branch fehlt {n} Commit von {{base}}.", "Diesem Branch fehlen {n} Commits von {{base}}."), ("This branch is out-of-date with {{base}} by {n} commit.", "This branch is out-of-date with {{base}} by {n} commits.");
     subagents_count: ("1 Subagent", "{n} Subagenten"), ("1 subagent", "{n} subagents");
     settled_talks: ("Erledigtes Gespräch", "{n} erledigte Gespräche"), ("Resolved conversation", "{n} resolved conversations");
     discussion_size: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");

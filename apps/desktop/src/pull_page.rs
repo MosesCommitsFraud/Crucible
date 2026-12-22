@@ -16,8 +16,8 @@ mod timeline;
 
 #[cfg(debug_assertions)]
 pub use actions::MORE;
-use crucible_kit::{Look, Segments};
-use crucible_proto::{Check, CheckEnd, CheckState, Pull, PullDetail};
+use crucible_kit::{Button, Kind, Look, Segments, Size};
+use crucible_proto::{Check, CheckEnd, CheckState, Pull, PullAct, PullDetail};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Tx, col, icon, row, spacer};
 
@@ -25,7 +25,7 @@ use crate::app::App;
 use crate::desk::On;
 use crate::desk::panel::{SIDE, ghosts, line, quiet, small, unavailable, who};
 use crate::pull_list::row::{good, shade, waits};
-use crate::pulls::{PullTab, is_job};
+use crate::pulls::{Armed, PullTab, is_job};
 
 /// The colour of added lines.
 fn grown(look: &Look) -> Color {
@@ -74,13 +74,12 @@ fn tabs(app: &App, detail: Option<&PullDetail>, look: &Look, wide: f32) -> El {
     let at = all.iter().position(|it| *it == app.pulls.tab);
     let tabs = Segments::new("pull-tab", texts.pull_tabs, &names, at)
         .build(look, move |app: &mut App, at, _: &mut Tx| app.show_pull_tab(all[at]));
+    let tab = |it: &&str| rune::text::measure(it, &[], font::UI_MEDIUM, None).0 + 24.0;
+    let room = wide - 2.0 * SIDE - 10.0 - names.iter().map(tab).sum::<f32>();
     let beside = match (app.pulls.tab, detail) {
+        (PullTab::Summary, Some(detail)) if detail.can.allow_runs => Some(allow_runs(app, look, room)),
         (PullTab::Summary, Some(detail)) if wide >= 480.0 => Some(standing(&detail.checks, look)),
-        (PullTab::Timeline, Some(detail)) => {
-            let tab = |it: &&str| rune::text::measure(it, &[], font::UI_MEDIUM, None).0 + 24.0;
-            let room = wide - 2.0 * SIDE - 10.0 - names.iter().map(tab).sum::<f32>();
-            Some(timeline::counts(app, detail, look, room))
-        }
+        (PullTab::Timeline, Some(detail)) => Some(timeline::counts(app, detail, look, room)),
         _ => None,
     };
     row()
@@ -94,6 +93,27 @@ fn tabs(app: &App, detail: Option<&PullDetail>, look: &Look, wide: f32) -> El {
         .child(tabs)
         .child(spacer())
         .children(beside)
+}
+
+/// Lets the checks begin that wait for somebody of the repository, once the user is sure.
+fn allow_runs(app: &App, look: &Look, room: f32) -> El {
+    let texts = look.texts;
+    let words = match &app.pulls.acting {
+        Some(PullAct::AllowRuns) => texts.allowing_runs,
+        _ if app.pull_armed(Armed::Runs) => texts.allow_runs_sure,
+        _ => texts.allow_runs,
+    };
+    let wide = rune::text::measure(words, &[], font::SMALL_MEDIUM, None).0 + 48.0;
+    let button =
+        if room < wide { Button::sign(&icons::PLAY, words) } else { Button::new(words).glyph(&icons::PLAY) };
+    let button = button.sign_size(14.0).kind(Kind::WarningOutline);
+    let button = button.size(Size::Xs).enabled(app.pulls.acting.is_none());
+    let press = |app: &mut App, tx: &mut Tx| {
+        if app.arm_pull(Armed::Runs, tx) {
+            app.act_on_pull(PullAct::AllowRuns);
+        }
+    };
+    button.build(look, press).key("allow-runs")
 }
 
 /// How the checks went all together, as a way to them.

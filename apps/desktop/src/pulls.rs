@@ -12,7 +12,7 @@ use crucible_theme::{font, size};
 use rune::{Color, El, LinkPaint, Span, TextEdit, Tx, col, row, text};
 use rune_kit::{Markdown, MarkdownStyle, MenuState};
 
-use crate::app::App;
+use crate::app::{App, Notice};
 use crate::desk::{Desk, On};
 use crate::project::{Listed, hint};
 use crate::pull_page::asks::About;
@@ -119,6 +119,8 @@ pub enum Armed {
     Close,
     CloseSaying,
     Branch,
+    Revert,
+    Runs,
 }
 
 /// Where a thread about the pull request works.
@@ -567,7 +569,16 @@ impl App {
                 }
             }
             PullAct::Reword { .. } => self.pulls.desk.writing = None,
-            PullAct::React { .. } | PullAct::Rerun { .. } | PullAct::DeleteBranch => {}
+            PullAct::Maintainers { may } => {
+                if let Some(Ok(detail)) = &mut self.pulls.detail {
+                    detail.can.maintainers = Some(*may);
+                }
+            }
+            PullAct::Revert => {
+                self.put_away(Notice::Reverted);
+                self.refresh_pulls();
+            }
+            PullAct::React { .. } | PullAct::Rerun { .. } | PullAct::DeleteBranch | PullAct::AllowRuns => {}
         }
         self.refresh_pull();
     }

@@ -239,6 +239,7 @@ impl GitLab {
             rerun: writes,
             delete_branch: writes && !open && own && self.ask(&branch).await.is_ok(),
             commits: true,
+            ..PullCan::default()
         }
     }
 
@@ -267,7 +268,12 @@ impl GitLab {
                 let path = self.at(&format!("repository/branches/{}", part(&branch)));
                 return self.say("DELETE", &path, None).await.map(drop);
             }
-            PullAct::Comment { .. } | PullAct::Ready | PullAct::React { .. } => {
+            PullAct::Comment { .. }
+            | PullAct::Ready
+            | PullAct::React { .. }
+            | PullAct::Revert
+            | PullAct::AllowRuns
+            | PullAct::Maintainers { .. } => {
                 return Err(Reason::NotOffered.into());
             }
         };
@@ -303,7 +309,9 @@ impl GitLab {
                 let path = self.one(number, "/cancel_merge_when_pipeline_succeeds");
                 return self.say("POST", &path, None).await.map(drop);
             }
-            MergeAct::Update => return self.say("PUT", &self.one(number, "/rebase"), None).await.map(drop),
+            MergeAct::Update | MergeAct::UpdateByRebase => {
+                return self.say("PUT", &self.one(number, "/rebase"), None).await.map(drop);
+            }
             MergeAct::Merge { how, delete } => (how, delete, false),
             MergeAct::Auto(how) => (how, false, true),
         };
@@ -721,6 +729,8 @@ fn merge_box(said: &Value, settings: &Value) -> MergeBox {
         auto: waits.then(|| if said["squash"] == true { Merging::Squash } else { plain }),
         can_auto: may && !waits && (runs || state == MergeState::Blocked),
         can_update: state == MergeState::Behind,
+        behind: None,
+        can_rebase: false,
         queued: false,
         deletes_branch: said["force_remove_source_branch"] == true
             || said["should_remove_source_branch"] == true,

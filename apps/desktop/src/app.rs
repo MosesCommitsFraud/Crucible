@@ -136,6 +136,8 @@ pub enum Notice {
     Snoozed(Vec<ThreadId>, Option<ThreadId>),
     Unpinned(Vec<ThreadId>),
     WorktreeRemoved,
+    /// Another pull request was opened that takes the changes of one back.
+    Reverted,
     /// A thread works somewhere else now.
     Moved,
     /// The files went back, and how they were before that.
@@ -155,11 +157,16 @@ pub enum Notice {
 const NOTICED: Time = 5000;
 
 impl Notice {
-    /// Whether it says that threads were put away, which it only does for a while.
+    /// Whether it is only said for a while, as that threads were put away.
     pub fn passes(&self) -> bool {
         matches!(
             self,
-            Self::Settled(..) | Self::Snoozed(..) | Self::Archived(_) | Self::Unpinned(_) | Self::Dropped(_)
+            Self::Settled(..)
+                | Self::Snoozed(..)
+                | Self::Archived(_)
+                | Self::Unpinned(_)
+                | Self::Dropped(_)
+                | Self::Reverted
         )
     }
 
@@ -197,7 +204,9 @@ impl Notice {
                 *it == thread
             }
             Self::Dropped(Dropped::New(..)) => false,
-            Self::WorktreeRemoved | Self::Moved | Self::NotKept | Self::NotQueued { .. } => false,
+            Self::WorktreeRemoved | Self::Reverted | Self::Moved | Self::NotKept | Self::NotQueued { .. } => {
+                false
+            }
         }
     }
 }
@@ -2627,7 +2636,13 @@ impl App {
                 }
             }
             Some(Notice::Dropped(dropped)) => self.take_back(dropped),
-            Some(Notice::WorktreeRemoved | Notice::Moved | Notice::NotKept | Notice::NotQueued { .. })
+            Some(
+                Notice::WorktreeRemoved
+                | Notice::Reverted
+                | Notice::Moved
+                | Notice::NotKept
+                | Notice::NotQueued { .. },
+            )
             | None => {}
         }
     }

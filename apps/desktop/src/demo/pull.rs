@@ -27,6 +27,21 @@ pub const SCENES: &[Scene] = &[
         upgrade(app, PullTab::Summary);
         app.pulls.desk.turn("checks");
     }),
+    ("harbor-pull-behind", |app| {
+        upgrade(app, PullTab::Summary);
+        with_detail(app, |detail| {
+            detail.can.allow_runs = true;
+            if let Some(merge) = &mut detail.merge {
+                (merge.behind, merge.can_update, merge.can_rebase) = (Some(3), true, true);
+            }
+        });
+        app.pulls.behind = true;
+    }),
+    ("harbor-pull-foreign", |app| {
+        upgrade(app, PullTab::Summary);
+        with_detail(app, |detail| detail.can.maintainers = Some(true));
+        app.pulls.menus[crate::pull_page::MORE].open();
+    }),
     ("harbor-pull-timeline", |app| upgrade(app, PullTab::Timeline)),
     ("harbor-pull-timeline-open", |app| {
         upgrade(app, PullTab::Timeline);
@@ -192,6 +207,9 @@ const CAN: PullCan = PullCan {
     rerun: true,
     delete_branch: true,
     commits: true,
+    revert: true,
+    allow_runs: false,
+    maintainers: None,
 };
 
 /// Somebody else's, which failed a check and a review.

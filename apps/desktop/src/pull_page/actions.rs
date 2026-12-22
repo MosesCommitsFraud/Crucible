@@ -198,6 +198,7 @@ fn more(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, layer:
         Some(detail) => {
             let menu = agent_items(app, menu, pull, detail, look, item);
             let menu = guide_item(app, look).into_iter().fold(menu, Menu::item);
+            let menu = maintainers(app, menu, detail, look);
             let menu = merge_items(app, menu, pull, detail, look);
             facet_items(menu, look)
         }
@@ -325,6 +326,17 @@ fn merge_items(app: &App, menu: Menu, pull: &Pull, detail: &PullDetail, look: &L
     })
 }
 
+/// Whether those of the repository may push to its branch.
+fn maintainers(app: &App, menu: Menu, detail: &PullDetail, look: &Look) -> Menu {
+    let Some(may) = detail.can.maintainers else { return menu };
+    let item = MenuItem::new(look.texts.maintainers_may)
+        .key("maintainers")
+        .description(look.texts.maintainers_may_why);
+    let item = item.checked(may).disabled(app.pulls.acting.is_some()).close_on_select(false);
+    menu.custom(rule(look))
+        .item(item.on_select(move |app: &mut App| app.act_on_pull(PullAct::Maintainers { may: !may })))
+}
+
 /// Who it is assigned to and its milestone are only seen on the page once there are any.
 fn facet_items(menu: Menu, look: &Look) -> Menu {
     let texts = look.texts;
@@ -360,6 +372,12 @@ fn ending(app: &App, menu: Menu, pull: &Pull, detail: &PullDetail, look: &Look) 
         items.push(reopen.on_select(|app: &mut App| {
             app.act_on_pull(PullAct::Reopen { body: String::new() });
         }));
+    }
+    if detail.can.revert && pull.state == PullState::Merged {
+        let armed = app.pull_armed(Armed::Revert);
+        let name = if armed { texts.revert_sure } else { texts.revert_pull };
+        let revert = item(name, "revert", &icons::ROTATE_CCW, armed);
+        items.push(sure(app, revert, Armed::Revert, |app| app.act_on_pull(PullAct::Revert)));
     }
     if detail.can.delete_branch && !waits_for_all(pull) {
         let name = if app.pull_armed(Armed::Branch) { texts.delete_branch_sure } else { texts.delete_branch };

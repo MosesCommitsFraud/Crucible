@@ -45,6 +45,7 @@ pub fn notice(notice: &Notice, app: &App, look: &Look) -> El {
         Notice::Snoozed(threads, _) => (several(texts.snoozed, threads.len()), true),
         Notice::Unpinned(threads) => (several(texts.unpinned, threads.len()), true),
         Notice::WorktreeRemoved => (texts.worktree_removed.to_owned(), false),
+        Notice::Reverted => (texts.revert_opened.to_owned(), false),
         Notice::Moved => (texts.moved.to_owned(), false),
         Notice::Restored(..) => (texts.restored.to_owned(), true),
         Notice::Discarded(..) => (texts.discarded.to_owned(), true),

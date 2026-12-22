@@ -26,6 +26,7 @@ use crate::storage::refused;
 mod about;
 mod acts;
 mod list;
+mod runs;
 mod take;
 
 pub(crate) use about::remark;
@@ -93,7 +94,8 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
             ask(folder, &asked).await
         }
     };
-    let (talks, merge, about) = tokio::join!(graph(DISCUSSIONS), graph(MERGE), graph(about::QUERY));
+    let (talks, merge, about, behind) =
+        tokio::join!(graph(DISCUSSIONS), graph(MERGE), graph(about::QUERY), behind(folder, number));
     if let Ok(said) = talks {
         detail.discussions = discussions(&said);
         let lines = detail.discussions.iter().flat_map(|it| it.remarks.iter().cloned());
@@ -109,7 +111,41 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
     if let Ok(said) = about {
         about::add(&mut detail, &said);
     }
+    if let Some(merge) = &mut detail.merge {
+        merge.behind = behind;
+    }
+    let open = detail.pull.as_ref().is_some_and(|it| matches!(it.state, PullState::Open | PullState::Draft));
+    // Runs only wait for the changes of others.
+    if open && detail.can.rerun && detail.merge.as_ref().is_some_and(|it| it.foreign) {
+        detail.can.allow_runs = runs::wait(folder, number).await;
+    }
     Ok(detail)
+}
+
+/// How many commits of the base its branch lacks. It is asked by itself, as GitHub refuses the whole question where
+/// the commits of an old one are gone.
+async fn behind(folder: &Path, number: u64) -> Option<u64> {
+    const QUERY: &str = "query=query($owner: String!, $name: String!, $number: Int!, $head: String!) { \
+        repository(owner: $owner, name: $name) { pullRequest(number: $number) { state \
+        baseRef { compare(headRef: $head) { behindBy } } } } }";
+    let (which, head) = (format!("number={number}"), format!("head=refs/pull/{number}/head"));
+    let asked = [
+        "api",
+        "graphql",
+        "-F",
+        "owner={owner}",
+        "-F",
+        "name={repo}",
+        "-F",
+        &which,
+        "-f",
+        &head,
+        "-f",
+        QUERY,
+    ];
+    let said = ask(folder, &asked).await.ok()?;
+    let pull = &said["data"]["repository"]["pullRequest"];
+    pull["baseRef"]["compare"]["behindBy"].as_u64().filter(|_| pull["state"] == "OPEN")
 }
 
 /// How a pull request can be merged, and what the repository allows.
@@ -157,6 +193,8 @@ fn merge_box(said: &Value) -> Option<MergeBox> {
         auto: way(&pull["autoMergeRequest"]["mergeMethod"]),
         can_auto: yes(&pull["viewerCanEnableAutoMerge"]),
         can_update: yes(&pull["viewerCanUpdateBranch"]),
+        behind: None,
+        can_rebase: yes(&pull["viewerCanUpdateBranch"]),
         queued: yes(&pull["isInMergeQueue"]),
         deletes_branch: yes(&repository["deleteBranchOnMerge"]),
         foreign: yes(&pull["isCrossRepository"]),
@@ -181,6 +219,9 @@ pub async fn merge_on_page(
     let way = match what {
         MergeAct::StopAuto => return act_on(folder, &["pr", "merge", &name, "--disable-auto"]).await,
         MergeAct::Update => return act_on(folder, &["pr", "update-branch", &name]).await,
+        MergeAct::UpdateByRebase => {
+            return act_on(folder, &["pr", "update-branch", &name, "--rebase"]).await;
+        }
         MergeAct::Merge { how, .. } | MergeAct::Auto(how) => how,
     };
     if head.is_empty() {

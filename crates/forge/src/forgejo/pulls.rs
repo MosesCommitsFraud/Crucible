@@ -266,6 +266,7 @@ impl Forgejo {
                 && own
                 && self.ask(&self.at(&format!("branches/{branch}"))).await.is_ok(),
             commits: true,
+            ..PullCan::default()
         }
     }
 
@@ -288,7 +289,13 @@ impl Forgejo {
                 let branch = in_path(&text(&self.ask(&path).await?["head"]["ref"]));
                 return self.say("DELETE", &self.at(&format!("branches/{branch}")), None).await.map(drop);
             }
-            PullAct::Comment { .. } | PullAct::Ready | PullAct::React { .. } | PullAct::Rerun { .. } => {
+            PullAct::Comment { .. }
+            | PullAct::Ready
+            | PullAct::React { .. }
+            | PullAct::Rerun { .. }
+            | PullAct::Revert
+            | PullAct::AllowRuns
+            | PullAct::Maintainers { .. } => {
                 return Err(Reason::NotOffered.into());
             }
         };
@@ -322,6 +329,9 @@ impl Forgejo {
             MergeAct::StopAuto => return self.say("DELETE", &path, None).await.map(drop),
             MergeAct::Update => {
                 return self.say("POST", &self.one(number, "/update?style=merge"), None).await.map(drop);
+            }
+            MergeAct::UpdateByRebase => {
+                return self.say("POST", &self.one(number, "/update?style=rebase"), None).await.map(drop);
             }
             MergeAct::Merge { how, delete } => (how, delete, false),
             MergeAct::Auto(how) => (how, false, true),
@@ -575,12 +585,15 @@ fn merge_box(said: &Value, settings: &Value, checks: &[Check], scheduled: bool) 
         _ => MergeState::Unknown,
     };
     let may = settings["permissions"]["push"] == true;
+    let can_update = may && said["merge_base"].is_string() && said["merge_base"] != said["base"]["sha"];
     MergeBox {
         state,
         // It does not say how it will be merged.
         auto: scheduled.then(|| ways.first().copied()).flatten(),
         can_auto: may && !scheduled && waits,
-        can_update: may && said["merge_base"].is_string() && said["merge_base"] != said["base"]["sha"],
+        can_update,
+        behind: None,
+        can_rebase: can_update && settings["allow_rebase_update"] == true,
         queued: false,
         deletes_branch: settings["default_delete_branch_after_merge"] == true,
         foreign: said["head"]["repo"]["full_name"] != said["base"]["repo"]["full_name"],

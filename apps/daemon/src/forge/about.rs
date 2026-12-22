@@ -10,6 +10,7 @@ use super::instant;
 pub const QUERY: &str = "query=query($owner: String!, $name: String!, $number: Int!) { \
     repository(owner: $owner, name: $name) { viewerPermission pullRequest(number: $number) { changedFiles locked \
     viewerCanUpdate viewerCanClose viewerCanReopen viewerCanDeleteHeadRef headRef { name } \
+    viewerDidAuthor isCrossRepository maintainerCanModify headRepositoryOwner { __typename } \
     commits(last: 100) { nodes { commit { oid messageHeadline committedDate additions deletions \
     author { name user { login } } } } } \
     comments(last: 100) { nodes { author { __typename login } id url viewerCanUpdate viewerCanReact \
@@ -47,6 +48,14 @@ pub fn add(detail: &mut PullDetail, said: &Value) {
         rerun: writes,
         delete_branch: ended && yes("viewerCanDeleteHeadRef") && pull["headRef"].is_object(),
         commits: true,
+        revert: state == Some(PullState::Merged) && writes,
+        // Known only once the runs are looked for.
+        allow_runs: false,
+        maintainers: (!ended
+            && ["viewerDidAuthor", "isCrossRepository"].iter().all(|it| yes(it))
+            && pull["headRepositoryOwner"]["__typename"] == "User"
+            && pull["headRef"].is_object())
+        .then(|| yes("maintainerCanModify")),
     };
 }
 
@@ -109,6 +118,8 @@ mod tests {
         json!({ "data": { "repository": { "viewerPermission": "READ", "pullRequest": {
             "changedFiles": 3, "locked": false, "viewerCanUpdate": true, "viewerCanClose": true,
             "viewerCanReopen": true, "viewerCanDeleteHeadRef": true, "state": state, "headRef": { "name": "fix" },
+            "viewerDidAuthor": true, "isCrossRepository": true, "maintainerCanModify": true,
+            "headRepositoryOwner": { "__typename": "User" },
             "commits": { "nodes": [{ "commit": { "oid": "1b0c665f", "messageHeadline": "Upgrade",
                 "committedDate": "1970-01-01T00:00:09Z", "additions": 1, "deletions": 2,
                 "author": { "name": "Ana B", "user": { "login": "ana" } } } }] },
@@ -137,10 +148,16 @@ mod tests {
         assert_eq!(it.reactions, [Reaction { kind: ReactionKind::Heart, count: 2, mine: true }]);
         let can = detail.can;
         assert!(can.close && can.draft && can.comment && !can.reopen && !can.rerun && !can.delete_branch);
+        assert_eq!((can.maintainers, can.revert), (Some(true), false));
 
         detail.pull = pull(PullState::Merged);
         add(&mut detail, &answer("MERGED"));
         assert!(detail.can.delete_branch && !detail.can.close && !detail.can.draft && !detail.can.reopen);
+        assert_eq!(
+            (detail.can.maintainers, detail.can.revert),
+            (None, false),
+            "only those who may write take it back"
+        );
         // Without an answer nothing changes.
         let before = detail.clone();
         add(&mut detail, &json!({ "errors": [{ "message": "no" }] }));

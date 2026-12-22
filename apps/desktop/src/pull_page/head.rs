@@ -1,7 +1,7 @@
 //! What stands above the tabs: whose pull request it is, its name, and where it goes.
 
-use crucible_kit::{Button, Look, Size};
-use crucible_proto::{MergeAct, MergeState, Pull, PullDetail};
+use crucible_kit::{Button, Kind, Look, Size};
+use crucible_proto::{MergeAct, MergeBox, MergeState, Pull, PullDetail, PullState};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{Placement, Popover};
@@ -255,9 +255,22 @@ fn behind(
     look: &Look,
     layer: &mut Vec<El>,
 ) -> Option<El> {
-    let merge = detail?.merge.as_ref().filter(|it| it.state == MergeState::Behind)?;
+    let lags = |it: &&MergeBox| match it.state {
+        // Conflicts are said elsewhere.
+        MergeState::Conflicts | MergeState::Unknown => false,
+        MergeState::Behind => true,
+        _ => it.behind.is_some_and(|it| it > 0),
+    };
+    let merge = detail?.merge.as_deref().filter(lags)?;
+    if !matches!(pull.state, PullState::Open | PullState::Draft) {
+        return None;
+    }
     let (t, texts) = (&look.theme.t, look.texts);
-    let said = texts.merge_behind.replacen("{}", &pull.base, 1);
+    let said = match merge.behind.and_then(|it| usize::try_from(it).ok()) {
+        Some(commits) if commits > 0 => (texts.merge_behind_by)(commits),
+        _ => texts.merge_behind.to_owned(),
+    };
+    let said = said.replacen("{base}", &pull.base, 1);
     let trigger = row()
         .key("behind")
         .size(size::TARGET, size::TARGET)
@@ -272,27 +285,38 @@ fn behind(
         .child(icon(&icons::TRIANGLE_ALERT, 14.0).color(t.warning).a11y_hidden())
         .on_press(|app: &mut App| app.pulls.behind = !app.pulls.behind);
     let busy = app.pulls.merging.is_some();
-    let update = merge.can_update.then(|| {
-        let update = Button::new(texts.update_branch).size(Size::Xs).enabled(!busy);
-        update.build(look, |app: &mut App| {
-            app.pulls.behind = false;
-            app.merge_on_page(MergeAct::Update);
-        })
-    });
+    let way = |words, key: &'static str, act| {
+        let update = Button::new(words).glyph(&icons::GIT_MERGE).sign_size(12.0);
+        let update = update.kind(Kind::Outline).size(Size::Xs).enabled(!busy);
+        update
+            .build(look, move |app: &mut App| {
+                app.pulls.behind = false;
+                app.merge_on_page(act);
+            })
+            .key(key)
+    };
+    let update = merge.can_update.then(|| way(texts.update_branch, "update", MergeAct::Update));
+    let rebase =
+        merge.can_rebase.then(|| way(texts.update_by_rebase, "update-by-rebase", MergeAct::UpdateByRebase));
+    let can = update.is_some() || rebase.is_some();
+    let ways =
+        can.then(|| row().key("ways").w_full().gap(6.0).wrap().mt(8.0).children(update).children(rebase));
+    let clean = small(texts.merges_cleanly, t.muted_foreground).wrap();
     let body = col()
         .key("behind-body")
         .w_full()
-        .gap(8.0)
+        .gap(2.0)
         .items_start()
         .child(small(said, t.foreground).wrap())
-        .children(update.map(|it| it.key("update")));
+        .child(clean)
+        .children(ways);
     let popover = Popover::new("pull-behind")
         .trigger(trigger)
         .open(app.pulls.behind)
         .on_close(|app: &mut App| app.pulls.behind = false)
         .close_on_escape(true)
         .placement(Placement::BottomStart)
-        .width(280.0)
+        .width(320.0)
         .padding(12.0);
     let popover = if app.pulls.behind { popover.child(body) } else { popover };
     Some(popover.build(&look.theme.kit, layer))

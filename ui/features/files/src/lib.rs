@@ -30,6 +30,9 @@ pub struct Edit {
     pub text: String,
     /// What the file was like when it was read.
     pub version: String,
+    /// What is on its way to the file. Whoever starts again does not get an answer to that any more.
+    #[serde(skip)]
+    pub saving: Option<String>,
 }
 
 /// A file that the daemon should write.
@@ -376,7 +379,40 @@ mod tests {
         write(&mut browser, "3");
         browser.save();
         browser.saved("a", None);
-        assert_eq!(browser.edits()["a"], Edit { text: "3".into(), version: "2".into() });
+        assert_eq!(browser.edits()["a"], Edit { text: "3".into(), version: "2".into(), saving: None });
+    }
+
+    #[test]
+    fn an_answer_that_comes_after_the_user_left_takes_only_what_was_written() {
+        let left = |words: &str| {
+            let mut browser = opened("one");
+            write(&mut browser, "two");
+            assert_eq!(browser.save().len(), 1);
+            write(&mut browser, words);
+            browser.edits()
+        };
+        let version = String::from("2");
+        assert!(left("two").get_mut("a").unwrap().written(Some(&version)));
+        // Typed since then, or not written at all.
+        for (words, answer, known) in
+            [("three", Some(&version), "2"), ("one", Some(&version), "2"), ("two", None, "1")]
+        {
+            let mut edits = left(words);
+            let edit = edits.get_mut("a").unwrap();
+            assert!(!edit.written(answer));
+            assert_eq!((edit.text.as_str(), edit.version.as_str(), &edit.saving), (words, known, &None));
+        }
+        // Whoever is back before the answer is not told that somebody else changed the file.
+        for (words, unsaved) in [("two", 0), ("three", 1)] {
+            let mut browser = Browser::default();
+            browser.set_edits(left(words));
+            browser.open("a", None, &mut Tx::default());
+            browser.read("a", text("two", "2"));
+            browser.saved("a", Some(&version));
+            browser.read("a", text("two", "2"));
+            assert!(browser.texts["a"].newer.is_none());
+            assert_eq!((shown(&browser), browser.edits().len()), (words, unsaved));
+        }
     }
 
     #[test]

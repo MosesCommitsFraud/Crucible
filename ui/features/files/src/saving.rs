@@ -10,6 +10,16 @@ use crate::{Browser, Edit, Save, Text};
 /// So long nothing may be typed before it is written.
 const REST: f64 = 0.5;
 
+impl Edit {
+    /// Like [`Browser::saved`], for a file that is not shown any more. Whether nothing is left to save.
+    pub fn written(&mut self, version: Option<&String>) -> bool {
+        let sent = self.saving.take();
+        let Some(version) = version else { return false };
+        self.version.clone_from(version);
+        sent.as_ref() == Some(&self.text)
+    }
+}
+
 impl Browser {
     /// The user changed something in the open file.
     pub(crate) fn typed_now(&mut self, tx: &mut Tx) {
@@ -61,10 +71,14 @@ impl Browser {
         self.typed_now(tx);
     }
 
-    /// Everything that is not saved.
+    /// Everything that is not saved, or not known to be.
     pub fn edits(&self) -> BTreeMap<String, Edit> {
-        let changed = self.texts.iter().filter(|it| it.1.changed());
-        let edit = |it: &Text| Edit { text: it.edit.text.clone(), version: it.version.clone() };
+        let changed = self.texts.iter().filter(|it| it.1.changed() || it.1.saving.is_some());
+        let edit = |it: &Text| Edit {
+            text: it.edit.text.clone(),
+            version: it.version.clone(),
+            saving: it.saving.clone(),
+        };
         changed.map(|(path, it)| (path.clone(), edit(it))).collect()
     }
 
@@ -75,7 +89,12 @@ impl Browser {
 
     /// Takes up what was not saved before.
     pub fn set_edits(&mut self, edits: BTreeMap<String, Edit>) {
-        let text = |it: Edit| Text { edit: TextEdit::new(it.text), version: it.version, ..Text::default() };
+        let text = |it: Edit| Text {
+            edit: TextEdit::new(it.text),
+            version: it.version,
+            saving: it.saving,
+            ..Text::default()
+        };
         self.texts = edits.into_iter().map(|(path, it)| (path, text(it))).collect();
     }
 }

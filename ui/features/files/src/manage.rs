@@ -239,7 +239,7 @@ mod tests {
     #[test]
     fn what_is_not_saved_goes_along_with_its_file() {
         let mut browser = browser(&["a/one", "ab"]);
-        let edit = |text: &str| Edit { text: text.into(), version: "1".into() };
+        let edit = |text: &str| Edit { text: text.into(), version: "1".into(), saving: None };
         browser.set_edits([("a/one".into(), edit("1")), ("ab".into(), edit("2"))].into());
         browser.open("a/one", None, &mut Tx::default());
         browser.moved("a", "b/c");

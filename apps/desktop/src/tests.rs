@@ -4519,6 +4519,26 @@ fn files_are_read_changed_and_saved_beside_the_chat() {
         window.rt.state.open(thread);
         // The file is written a moment before the window hears of it.
         window.until(|app| app.files.edits().is_empty());
+
+        // Nor does who types on while the file is being written.
+        let look = |window: &mut Window| {
+            window.rt.update(|app, tx| app.open_file("src/one.rs", None, tx));
+            window.until(|app| app.files.opened_text().is_some_and(|it| it.contains("half ")));
+            window.settle();
+        };
+        look(&mut window);
+        let [x, y, ..] =
+            window.rect("the code", |it| it.text.as_deref().is_some_and(|it| it.contains("fn one")));
+        window.press_at(x + 1.0, y + 4.0);
+        window.press(Key::Text("sent ".into()));
+        window.command('s');
+        window.press(Key::Text("later ".into()));
+        window.new_thread();
+        window.until(|app| app.edits.get(&thread).is_none_or(|it| it.values().all(|it| it.saving.is_none())));
+        window.rt.state.open(thread);
+        look(&mut window);
+        assert!(window.rt.state.files.opened_text().unwrap().contains("sent later "));
+        assert_eq!(window.rt.state.problem, None);
     });
 }
 

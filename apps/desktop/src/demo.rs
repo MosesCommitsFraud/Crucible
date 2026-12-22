@@ -813,7 +813,7 @@ const OWN: &[Scene] = &[
     ("file", |app| files(app, Some("src/log/writer.rs"))),
     ("file-newer", |app| {
         files(app, None);
-        let mine = Edit { text: WRITER.replace("8 * 1024", "4 * 1024"), version: "1".into() };
+        let mine = Edit { text: WRITER.replace("8 * 1024", "4 * 1024"), version: "1".into(), saving: None };
         app.files.set_edits([("src/log/writer.rs".to_owned(), mine)].into());
         app.open_file("src/log/writer.rs", None, &mut Tx::default());
         let content = Content::Text { text: WRITER.into(), version: "2".into() };

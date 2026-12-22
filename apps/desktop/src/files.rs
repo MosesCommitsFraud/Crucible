@@ -277,7 +277,9 @@ impl App {
     pub fn file_saved(&mut self, thread: ThreadId, path: &str, result: Result<String, Failure>) {
         if self.open != Some(thread) {
             // It was written while the user went on to another thread.
-            if let (Ok(_), Some(edits)) = (result, self.edits.get_mut(&thread)) {
+            if let Some(edits) = self.edits.get_mut(&thread)
+                && edits.get_mut(path).is_some_and(|it| it.written(result.as_ref().ok()))
+            {
                 edits.remove(path);
             }
             return;

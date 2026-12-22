@@ -56,7 +56,15 @@ impl App {
             let same = self.issues.of == project;
             let places = if same { std::mem::take(&mut self.issues.places) } else { Vec::new() };
             let closed = self.issues.closed;
-            self.issues = Issues { of: project, source, places, closed, ..Issues::default() };
+            self.issues = Issues {
+                of: project,
+                source,
+                places,
+                closed,
+                #[cfg(test)]
+                held: self.issues.held,
+                ..Issues::default()
+            };
             self.ask_for_places();
         }
         self.ask_for_issues();

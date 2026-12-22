@@ -14,7 +14,8 @@ fn a_project_whose_folder_is_gone_goes_on_in_another() {
         window.until(|app| app.lost.asked.is_none());
         assert!(window.rt.state.lost_folder().is_none());
 
-        std::fs::rename(&root, &next).unwrap();
+        // Windows does not move a folder that a program still looks at.
+        window.until(|_| std::fs::rename(&root, &next).is_ok());
         window.rt.update(|app, _| app.look_at_folder());
         window.until(|app| app.lost_folder().is_some());
         window.settle();

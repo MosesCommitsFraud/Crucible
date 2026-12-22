@@ -334,13 +334,19 @@ impl App {
                 editing.rows.clear();
                 editing.fill();
             }
-            // What was asked before may still count with the old prices.
+            // What was asked before still counts with the old prices, and may come last if both are on their way.
             let counted = self.spending.of(home.as_deref());
-            (counted.asking, counted.reading) = (false, false);
+            counted.outdated = [counted.asking, counted.reading];
             self.ask_spent_of(home.as_deref());
         } else {
             editing.fill();
         }
+    }
+
+    /// Whether some computer said what it keeps, so that something can be saved.
+    #[cfg(test)]
+    pub fn prices_told(&self) -> bool {
+        self.spending.prices.as_ref().is_some_and(|it| !it.known().is_empty())
     }
 
     /// Tells the computers, or once some of them failed only those.
@@ -386,6 +392,8 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use crucible_proto::Elsewhere;
+
     use super::*;
 
     fn price(input: f64) -> Price {
@@ -456,5 +464,18 @@ mod tests {
         editing.rows[1].reset = true;
         let next = editing.applied(editing.known()[0].1).unwrap();
         assert!(next.own.is_empty() && next.counts_as["a"] == "b");
+    }
+
+    #[test]
+    fn what_was_asked_before_the_prices_changed_is_asked_again() {
+        let mut app = App::new();
+        app.spending.of(None).reading = true;
+        let mut editing = keeping(&[("", with(&[("a", 1.0)]))]);
+        editing.told.insert(None, Told::Saving);
+        app.spending.prices = Some(editing);
+        app.prices_known(None, Ok(with(&[("a", 2.0)])));
+        assert_eq!(app.spending.here.outdated, [false, true]);
+        app.elsewhere_known(None, Ok(Elsewhere::default()));
+        assert_eq!(app.spending.here.outdated, [false, false]);
     }
 }

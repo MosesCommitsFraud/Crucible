@@ -3399,10 +3399,10 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         window.until(|app| app.review.totals() == Some((1, 0)) || app.review.totals() == Some((2, 0)));
         window.rt.state.look_at_changes();
         window.until(|app| app.review.totals() == Some((2, 0)));
-        for _ in 0..2 {
-            window.settle();
-            window.click("/discard");
-        }
+        window.settle();
+        // The first press is forgotten after three seconds, so the second one follows at once.
+        window.click("/discard");
+        window.click("/discard");
         window.until(|app| matches!(app.list.notice, Some(Notice::Discarded(..))));
         assert!(!tree.join("idea").exists() && tree.join("other").exists());
         window.until(|app| app.review.totals() == Some((1, 0)));
@@ -3509,7 +3509,7 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
 
         // A whole file goes back only after a second press.
         window.click("/discard");
-        window.settle();
+        window.frame();
         assert!(window.shows(texts().discard_sure) && notes() == "one\ntwo\nthree\n");
         window.click("/discard");
         window.until(|app| app.review.totals() == Some((0, 0)));

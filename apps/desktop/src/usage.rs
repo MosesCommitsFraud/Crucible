@@ -147,6 +147,8 @@ pub struct Counted {
     asking: bool,
     /// The first time, this takes a while.
     reading: bool,
+    /// Prices changed while the answer to either was on its way, so it counts with the old ones.
+    outdated: [bool; 2],
     failed: Option<Failure>,
     unread: Option<Failure>,
 }
@@ -280,8 +282,12 @@ impl App {
             Ok(found) => (counted.elsewhere, counted.unread) = (Some(found), None),
             Err(failure) => counted.unread = Some(failure),
         }
+        let again = std::mem::take(&mut counted.outdated[1]);
         if home.is_none() {
             self.allow_undecided();
+        }
+        if again {
+            self.ask_spent_of(home.as_deref());
         }
         self.spending.refreshing &= self.spending.busy();
     }
@@ -293,6 +299,9 @@ impl App {
         match result {
             Ok(spent) => (counted.known, counted.failed) = (Some((now, spent.turns)), None),
             Err(failure) => counted.failed = Some(failure),
+        }
+        if std::mem::take(&mut counted.outdated[0]) {
+            self.ask_spent_of(home.as_deref());
         }
         self.spending.refreshing &= self.spending.busy();
         // The limits are among that.

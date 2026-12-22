@@ -3694,10 +3694,8 @@ fn picture(name: &str, (width, height): (u32, u32)) -> Attachment {
         }
     };
     let pixels: Vec<u8> = pixels.flat_map(shade).collect();
-    let path = std::env::temp_dir().join(format!("crucible-demo-{width}x{height}.png"));
-    if let Some(image) = ClipboardImage::from_rgba(width, height, &pixels) {
-        let _ = std::fs::write(&path, image.png());
-    }
+    let image = ClipboardImage::from_rgba(width, height, &pixels).expect("as many pixels as its size says");
+    let path = previews::kept(&format!("{width}x{height}.png"), image.png());
     Attachment { name: name.into(), image: true, ..plain(&path) }
 }
 

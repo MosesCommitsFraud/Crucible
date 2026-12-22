@@ -6,6 +6,7 @@ use crucible_theme::icons;
 use rune::{Color, El, Icon, icon};
 
 use crate::app::App;
+use crate::commit::{Did, Step};
 
 /// How often it is asked again while the thread is open. Each time asks a server.
 pub const AGAIN: Time = 60_000;
@@ -34,11 +35,13 @@ impl App {
     /// Opening, merging or making one ready ended.
     pub fn acted_on_pull(&mut self, thread: ThreadId, result: Result<Option<Pull>, Failure>) {
         let here = self.open == Some(thread);
+        let now = (self.clock)();
         if here && let Some(leaving) = &mut self.leaving {
-            leaving.busy = false;
+            let ended = leaving.doing.take().map(|it| it.step);
             if result.is_ok() {
                 leaving.pull = None;
                 leaving.merging = None;
+                leaving.did = (ended == Some(Step::Open)).then_some((Did::Opened, now));
             }
         }
         match result {

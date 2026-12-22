@@ -49,6 +49,11 @@ pub async fn rename(folder: &Path, from: &str, to: &str) -> Result<()> {
     done(run(folder, ["branch", "--move", "--", from, to]).await?)
 }
 
+/// Deletes a branch that is not checked out if another one has all of it.
+pub async fn drop_branch(folder: &Path, name: &str) -> Result<()> {
+    done(run(folder, ["branch", "--quiet", "--delete", "--", name]).await?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

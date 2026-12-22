@@ -1,20 +1,20 @@
 //! The branch of a thread, its pull request, what Git can do next, and how much was changed.
 
-use crucible_kit::{Look, Texts};
-use crucible_proto::{Pull, PullState};
+use crucible_kit::{Look, Texts, duration, working};
+use crucible_proto::{Commit, Pull, PullState};
 use crucible_theme::{font, icons, programs, size};
-use rune::{Cursor, El, Icon, TextStyle, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, LiveRegion, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{Menu, Placement};
 
 use super::items::Item;
 use super::lines::{
-    LABEL, NOTE, WIDE, bare, closed_more, faint, ink, item, line, more, pressed, select, sign, split, title,
-    waiting,
+    LABEL, NOTE, WIDE, bare, closed_more, faint, ink, item, line, more, pressed, select, sign, signed, split,
+    title, waiting,
 };
 use crate::app::App;
 use crate::choice::{Of, choice};
-use crate::commit::Onward;
-use crate::{pull, workspace};
+use crate::commit::{Act, Did, Doing, Onward, Step};
+use crate::{commit, pull, workspace};
 
 const COUNT: TextStyle = TextStyle::new(13.0, 500.0).mono().lh(20.0);
 
@@ -65,7 +65,7 @@ fn branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
 /// What a press beside the pull request does next with it.
 fn next(app: &App, pull: &Pull, look: &Look) -> Option<El> {
     let texts = look.texts;
-    let free = app.leaving.as_ref().is_some_and(|it| !it.busy);
+    let free = app.leaving.as_ref().is_some_and(|it| !it.busy());
     let ready = pull.state == PullState::Open && !pull.conflicts && pull.checks.failed == 0;
     let said = match pull.state {
         PullState::Draft => texts.make_ready,
@@ -148,14 +148,6 @@ fn pull_request(app: &App, pull: &Pull, look: &Look) -> El {
     col().key("pull").w_full().pb(6.0).child(head).child(state)
 }
 
-/// One of the steps on the way to the server.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Act {
-    Commit(Onward),
-    Push(Onward),
-    Open,
-}
-
 impl Act {
     fn name(self, texts: &Texts) -> &'static str {
         match self {
@@ -176,14 +168,57 @@ impl Act {
             _ => &icons::GIT_PULL_REQUEST,
         }
     }
+}
 
-    fn run(self, app: &mut App, tx: &mut Tx) {
-        match self {
-            Self::Commit(onward) => app.start_commit(onward, tx),
-            Self::Push(onward) => app.push_and(onward),
-            Self::Open => app.start_pull(tx),
+/// What is under way, and since when. `None` for what the line of the pull request is about.
+fn doing(app: &App, doing: Doing, look: &Look) -> Option<El> {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let said = match doing.step {
+        Step::Commit => texts.doing_commit,
+        Step::Push => texts.doing_push,
+        Step::Open => texts.doing_pull,
+        Step::Pull => return None,
+    };
+    let since = duration(texts, app.now.saturating_sub(doing.since));
+    let since = text(since).key("since").font(font::TINY).color(t.muted_foreground);
+    let line = signed(working(look, t.muted_foreground), said, look).child(spacer()).child(since);
+    let line = line.role("status").label(said).live_region(LiveRegion::Polite).opacity(0.64);
+    Some(row().key("git").w_full().radius(size::CONTROL_RADIUS).fill(faint(look)).child(line.key("doing")))
+}
+
+/// What went well a moment ago.
+fn did(did: &Did, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let short = |it: &Commit| it.id.chars().take(7).collect::<String>();
+    let (said, about) = match did {
+        Did::Committed(it) => (texts.did_commit.replacen("{}", &short(it), 1), Some(it.title.clone())),
+        Did::Pushed(Some(it), to) => {
+            let said = texts.did_push_commit.replacen("{}", &short(it), 1);
+            (said.replacen("{}", to, 1), Some(it.title.clone()))
         }
-    }
+        Did::Pushed(None, to) => (texts.did_push.replacen("{}", to, 1), None),
+        Did::Opened => (texts.did_pull.to_owned(), None),
+    };
+    let about = about.map(|it| {
+        text(it).key("about").font(font::TINY.lh(14.0)).color(t.muted_foreground).truncate().pt(2.0)
+    });
+    let words = col().key("words").w(0.0).min_w(0.0).grow(1.0);
+    let words = words.child(title(&said, look).truncate()).children(about);
+    let sign = icon(&icons::CHECK, size::ICON).color(t.success).a11y_hidden();
+    row()
+        .w_full()
+        .min_h(size::DETAIL)
+        .px(11.0)
+        .py(6.0)
+        .gap(10.0)
+        .items_start()
+        .radius(size::CONTROL_RADIUS)
+        .child(row().key("sign").h(20.0).center_y().child(sign))
+        .role("status")
+        .label(said)
+        .live_region(LiveRegion::Polite)
+        .opacity(0.64)
+        .child(words)
 }
 
 /// What comes next, with every step in a menu.
@@ -192,19 +227,21 @@ fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let leaving = app.leaving.as_ref()?;
     let found = &leaving.found;
     found.branch.as_ref()?;
+    if let Some(row) = leaving.doing.and_then(|it| doing(app, it, look)) {
+        return Some(row);
+    }
     let (ahead, server) = (!found.commits.is_empty(), found.remote.is_some());
-    let signed = found.commits.iter().find(|it| it.credits_agent);
     // Nothing half done is committed, and what names an agent as its author stays here.
-    let halted = if leaving.busy {
+    let halted = if leaving.busy() {
         Some(texts.git_busy.to_owned())
     } else if found.uncommitted && !app.can_commit() {
         Some(texts.because_running.to_owned())
     } else {
         None
     };
-    let kept = signed.map(|it| format!("{} {}", texts.commit_signed, it.title));
+    let kept = commit::kept(leaving, texts);
     let asked = app.unmerged_pull().is_some_and(|it| it.state == PullState::Open);
-    let onward = match (server && signed.is_none(), asked || found.onto.is_none()) {
+    let onward = match (server && kept.is_none(), asked || found.onto.is_none()) {
         (false, _) => Onward::Stay,
         (true, true) => Onward::Push,
         (true, false) => Onward::Open,
@@ -225,9 +262,8 @@ fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let said = act.name(texts);
     let face = line(act.sign(github), said, look);
     let main = match &why {
-        None => {
-            pressed(face, said.to_owned(), look).on_press(move |app: &mut App, tx: &mut Tx| act.run(app, tx))
-        }
+        _ if leaving.did.is_some() => did(&leaving.did.as_ref()?.0, look),
+        None => pressed(face, said.to_owned(), look).on_press(move |app: &mut App| app.take_step(act)),
         Some(why) => waiting(face, said.to_owned(), why),
     };
 
@@ -254,7 +290,8 @@ fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         let item = item(act.name(texts), sign(act.sign(github), look)).key(key);
         menu.item(match why {
             Some(why) => item.aria_disabled(true).help(why),
-            None => item.on_select_tx(move |app: &mut App, tx: &mut Tx| act.run(app, tx)),
+            None if act == Act::Commit(Onward::Stay) => item.on_select_tx(App::start_commit),
+            None => item.on_select(move |app: &mut App| app.take_step(act)),
         })
     });
     Some(split("git", main, menu.build(&look.theme.kit, layer), open, look))

@@ -360,6 +360,12 @@ impl App {
         };
     }
 
+    /// Opens a file in the program that opens the folder too.
+    pub fn open_in_usual(&mut self, path: &str, tx: &mut Tx) {
+        let kind = self.opens_in();
+        self.open_with(path, self.editors.iter().position(|it| it.kind == kind), tx);
+    }
+
     fn open_with(&mut self, path: &str, editor: Option<usize>, tx: &mut Tx) {
         let Some(path) = self.full_path(path) else { return };
         let _ = match editor.and_then(|it| self.editors.get(it)) {

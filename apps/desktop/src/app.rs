@@ -814,8 +814,11 @@ impl App {
             tx.wake_after(Duration::from_millis(rest.max(1)));
         }
         let problem = self.problem.is_some();
-        let forgot =
-            self.forget_notice(now, tx) | self.keep_toasts(tx) | self.keep_quitting(tx) | self.keep_typed(tx);
+        let forgot = self.forget_notice(now, tx)
+            | self.keep_did(now, tx)
+            | self.keep_toasts(tx)
+            | self.keep_quitting(tx)
+            | self.keep_typed(tx);
         let reviews = [&mut self.review, &mut self.pulls.files, &mut self.history.files];
         let forgot = reviews.into_iter().fold(forgot, |forgot, it| it.poll(tx.clock()) | forgot);
         match self.memory.as_mut().map(|it| it.pause(now)) {
@@ -828,7 +831,9 @@ impl App {
             || self.chat.working()
             || self.thread().is_some_and(|it| !it.background.is_empty());
         let pulling = self.pulling();
-        let pace = if overview::working(self).next().is_some() || !self.clones.is_empty() || pulling {
+        let leaves = self.leaving.as_ref().is_some_and(Leaving::busy);
+        let pace = if overview::working(self).next().is_some() || !self.clones.is_empty() || pulling || leaves
+        {
             1000
         } else if runs {
             PROGRAMS
@@ -864,7 +869,7 @@ impl App {
     /// What [`hear`](Self::hear) does, in a window that can scroll to what has come.
     pub fn hear_in(&mut self, news: News, tx: &mut Tx) {
         self.hear(news);
-        self.go_onward(tx);
+        self.go_onward();
         self.chat.arrive(tx);
     }
 
@@ -945,7 +950,8 @@ impl App {
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, asked, found) => self.outgoing_answered(thread, asked, found),
-            News::Committed(thread, found) => self.outgoing(thread, found),
+            News::Committed(thread, found) => self.committed(thread, found),
+            News::Uncommitted(thread, found) => self.uncommitted_known(thread, found),
             News::Pull(thread, pull, missing) => self.pulled(thread, pull, missing),
             News::Pulls(project, asked, found) => {
                 self.namable_pulls(project, &asked, &found);

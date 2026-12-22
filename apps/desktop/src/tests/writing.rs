@@ -55,13 +55,12 @@ fn an_empty_message_is_written_for_the_user() {
         window.rt.state.toggle_review();
         window.until(|app| app.leaving.as_ref().is_some_and(|it| it.found.uncommitted));
 
-        window.click("/commit/status/write");
-        let message = window.rt.state.leaving.as_ref().unwrap().message.as_ref().unwrap();
-        assert_eq!(message.text, "", "the title of the thread is no suggestion any more");
-        window.click("/commit/actions/only");
+        window.rt.update(App::start_commit);
+        window.settle();
+        window.click("/buttons/act");
         window.until(|app| {
             let leaving = app.leaving.as_ref().unwrap();
-            !leaving.busy && !leaving.found.uncommitted
+            !leaving.busy() && !leaving.found.uncommitted
         });
         assert_eq!(git(folder.path(), &["log", "-1", "--format=%s"]).trim(), "Add an idea");
         assert_eq!(window.rt.state.problem, None);

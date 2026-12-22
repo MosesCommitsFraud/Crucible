@@ -1051,6 +1051,63 @@ async fn files_go_back_to_before_a_turn_only_at_rest_and_never_for_good() {
 }
 
 #[tokio::test]
+async fn some_files_are_committed_on_a_branch_of_their_own() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    for (key, value) in
+        [("user.name", "Test"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false")]
+    {
+        git(&root, &["config", key, value]);
+    }
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let tree = on_a_branch(&mut app, &root).await;
+    let thread = app.thread;
+    app.send("go").await;
+    app.turn(TurnState::Finished).await;
+    std::fs::write(tree.join("one"), "1\n").unwrap();
+    std::fs::write(tree.join("two"), "2\n").unwrap();
+    let files = async || match soon(app.client.call(Call::Uncommitted { thread })).await.unwrap() {
+        Reply::Uncommitted { files } => files.into_iter().map(|it| (it.path, it.lines)).collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(files().await, [("one".to_owned(), Some((1, 0))), ("two".to_owned(), Some((1, 0)))]);
+
+    let part = |message: &str| Call::CommitPart {
+        thread,
+        message: message.into(),
+        write: false,
+        paths: Some(vec!["two".into()]),
+        apart: true,
+    };
+    // What cannot be committed leaves no branch behind.
+    let signed = "Add two\n\nCo-Authored-By: Claude <noreply@anthropic.com>";
+    assert!(matches!(soon(app.client.call(part(signed))).await, Err(ClientError::Refused(_))));
+    assert_eq!(git(&tree, &["branch", "--show-current"]).trim(), "crucible/work");
+    assert_eq!(git(&tree, &["branch", "--list", "feature/*"]), "");
+
+    match soon(app.client.call(part("Add two"))).await.unwrap() {
+        Reply::Outgoing { outgoing: Some(found) } => {
+            assert_eq!((found.branch.as_deref(), found.uncommitted), (Some("feature/add-two"), true));
+            assert_eq!(found.commits[0].title, "Add two");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(files().await, [("one".to_owned(), Some((1, 0)))]);
+    app.until(|update| match update {
+        Update::Event { event: Event::Thread(it), .. } => {
+            (it.branch.as_deref() == Some("feature/add-two")).then_some(())
+        }
+        _ => None,
+    })
+    .await;
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn work_is_committed_at_rest_and_pushed() {
     let (dir, profile) = profile();
     let (root, server) = (dir.path().join("project"), dir.path().join("server"));

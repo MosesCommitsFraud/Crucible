@@ -3,7 +3,7 @@
 use rune::PointerPress;
 
 use super::*;
-use crate::commit::Onward;
+use crate::commit::{Committing, Doing, Step};
 use crucible_proto::Reason;
 
 #[test]
@@ -72,29 +72,63 @@ fn choosing_a_program_for_folders_opens_nothing() {
 }
 
 #[test]
-fn a_commit_on_the_way_to_a_pull_request_goes_on_to_its_form() {
+fn a_step_goes_on_until_the_pull_request_and_a_failed_one_keeps_what_was_written() {
     let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor"));
+    let thread = window.rt.state.open.unwrap();
+    let found = window.rt.state.leaving.as_ref().unwrap().found.clone();
+    let made = Commit { id: "1234567890".into(), title: "Keep a queue".into(), credits_agent: false };
+    window.rt.update(|app, _| {
+        let leaving = app.leaving.as_mut().unwrap();
+        leaving.doing = Some(Doing { step: Step::Commit, since: (app.clock)() });
+        leaving.onward = Onward::Open;
+    });
+    window.settle();
+    assert!(window.shows(texts().doing_commit));
+    let committed = Outgoing { uncommitted: false, commits: vec![made.clone()], ..found.clone() };
+    window.rt.update(|app, tx| app.hear_in(News::Committed(thread, Some(committed.clone())), tx));
+    window.settle();
+    assert!(window.shows(texts().doing_push));
+    let pushed = Outgoing { commits: Vec::new(), beyond: vec![made.clone()], ..committed };
+    window.rt.update(|app, tx| app.hear_in(News::Left(thread, Ok(Some(pushed))), tx));
+    window.settle();
+    let said = texts().did_push_commit.replacen("{}", "1234567", 1);
+    let branch = found.branch.unwrap();
+    assert!(window.shows(&said.replacen("{}", &format!("origin/{branch}"), 1)));
+    assert!(window.shows("Keep a queue"));
+
+    // One that fails leaves it at that, and what was written is there again.
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor"));
+    window.rt.update(|app, _| {
+        let leaving = app.leaving.as_mut().unwrap();
+        leaving.doing = Some(Doing { step: Step::Commit, since: 0 });
+        leaving.onward = Onward::Open;
+        leaving.sent = Some(Committing { message: TextEdit::new("Mine"), ..Committing::default() });
+    });
+    let other = window.rt.state.open.unwrap();
+    window.rt.update(|app, tx| app.hear_in(News::Left(other, Err(Reason::Unknown.into())), tx));
+    assert_eq!(window.rt.state.leaving.as_ref().unwrap().onward, Onward::Stay);
+    window.rt.update(App::start_commit);
+    let leaving = window.rt.state.leaving.as_ref().unwrap();
+    assert_eq!(leaving.commit.as_ref().unwrap().message.text, "Mine");
+}
+
+#[test]
+fn what_goes_to_the_usual_branch_is_asked_about() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor"));
+    window.rt.update(|app, _| app.leaving.as_mut().unwrap().found.onto = None);
+    window.settle();
     window.click("/git/main");
     window.settle();
-    let app = &window.rt.state;
-    let (thread, leaving) = (app.open.unwrap(), app.leaving.as_ref().unwrap());
-    assert!(leaving.message.is_some() && leaving.onward == Onward::Open);
-    assert!(window.shows(texts().commit_push_pull));
-    let title = Commit { id: "2".into(), title: "Keep a queue".into(), credits_agent: false };
-    let found = Outgoing { uncommitted: false, beyond: vec![title], ..leaving.found.clone() };
-
-    // One that fails leaves it at that.
-    let mut failed = Window::sized((1440.0, 900.0), |app| *app = scene("harbor"));
-    failed.click("/git/main");
-    failed.settle();
-    let other = failed.rt.state.open.unwrap();
-    failed.rt.update(|app, tx| app.hear_in(News::Left(other, Err(Reason::Unknown.into())), tx));
-    assert_eq!(failed.rt.state.leaving.as_ref().unwrap().onward, Onward::Stay);
-
-    window.rt.update(|app, tx| app.hear_in(News::Left(thread, Ok(Some(found))), tx));
-    let leaving = window.rt.state.leaving.as_ref().unwrap();
-    assert_eq!(leaving.onward, Onward::Stay);
-    assert_eq!(leaving.pull.as_ref().map(|it| it.title.text.as_str()), Some("Keep a queue"));
+    assert!(window.shows(texts().commit_push_usual) && window.shows(texts().go_on_apart));
+    window.click("/buttons/cancel");
+    window.settle();
+    assert_eq!(window.rt.state.leaving.as_ref().unwrap().asked, None);
+    // Without a commit there is nothing to name a branch after.
+    window.rt.update(|app, _| app.take_step(Act::Push(Onward::Stay)));
+    window.settle();
+    assert!(window.shows(texts().push_usual));
+    let branch = window.rt.state.leaving.as_ref().unwrap().found.branch.clone().unwrap();
+    assert!(window.shows(&texts().apart_without_commit.replacen("{}", &branch, 1)));
 }
 
 #[test]

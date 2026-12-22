@@ -54,6 +54,16 @@ fn fragment(words: &str) -> String {
     name[..name.len().min(LENGTH)].trim_end_matches(ends).to_owned()
 }
 
+/// The branch for a commit that is called like this.
+pub fn feature(subject: &str) -> String {
+    let name = fragment(subject);
+    match name.as_str() {
+        "" => "feature/update".to_owned(),
+        name if name.contains('/') => name.to_owned(),
+        name => format!("feature/{name}"),
+    }
+}
+
 /// Puts the prefix in front that the user chose, as far as Git takes it.
 fn prefixed(prefix: &str, name: &str) -> String {
     let parts = prefix.split('/').map(|part| {
@@ -105,6 +115,13 @@ mod tests {
 
     fn ways(naming: Naming, prefix: &str) -> Writing {
         Writing { naming, prefix: prefix.into(), ..Writing::default() }
+    }
+
+    #[test]
+    fn a_branch_for_a_commit_is_named_after_it() {
+        assert_eq!(feature("Export notes: as CSV"), "feature/export-notes-as-csv");
+        assert_eq!(feature("docs/Say more"), "docs/say-more");
+        assert_eq!(feature("検索"), "feature/update");
     }
 
     #[test]

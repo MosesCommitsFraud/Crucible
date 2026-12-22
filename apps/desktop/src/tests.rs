@@ -1747,7 +1747,7 @@ fn every_stop_of_tab_shows_where_the_keyboard_is() {
             let owner = core.default_ring_owner();
             let ringed = (0..core.tree.nodes.len()).any(|at| core.node_focus_ring(at, owner).is_some());
             // A terminal shows it with its own cursor.
-            let own = on.path.ends_with("/terminal/screen");
+            let own = on.path.contains("/terminal-") && on.path.ends_with("/screen");
             if !(ringed || on.hover > 0.99 || on.caret.is_some() || own) {
                 missing.push(format!("{name}: {} ({})", on.path, on.role));
             }

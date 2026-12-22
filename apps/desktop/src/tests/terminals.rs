@@ -46,6 +46,7 @@ fn enter(window: &mut Window, words: &str) {
 fn a_terminal_runs_below_the_chat() {
     with_thread(|window| {
         let send = |window: &Window| window.rect("send", |it| it.path.ends_with("/controls/send"))[1];
+        window.settle();
         let alone = send(window);
         window.command('j');
         let first = until_there(window, 1);
@@ -277,11 +278,6 @@ fn selected_text_of_a_terminal_goes_into_the_message() {
     window.rt.pointer_move(x + 900.0, y + 25.0);
     window.rt.pointer_up(x + 900.0, y + 25.0);
     window.settle();
-    for it in window.rt.elements() {
-        if it.path.contains("/drawer") && !it.path.contains("grid") {
-            eprintln!("{} {:?} {:?}", it.path, it.rect, it.text);
-        }
-    }
     window.click("/foot/quote");
     window.settle();
     window.press(Key::Text("Why?".into()));
@@ -295,11 +291,6 @@ fn a_search_goes_up_in_what_the_terminal_has_shown() {
     window.command('f');
     window.settle();
     window.press(Key::Text("LOG".into()));
-    for it in window.rt.elements() {
-        if it.path.contains("/drawer") && !it.path.contains("grid") {
-            eprintln!("{} {:?} {:?}", it.path, it.rect, it.text);
-        }
-    }
     assert!(window.shows("9 / 9"));
     window.press(Key::Enter);
     assert!(window.shows("8 / 9"));

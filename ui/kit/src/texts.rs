@@ -2801,9 +2801,6 @@ texts! {
     chosen_by_itself: "Automatisch", "Automatic";
     stop_watching: "#{} nicht mehr beobachten", "Stop watching #{}";
     is_watched: "Wird beobachtet: Der Agent meldet sich, wenn Prüfungen fertig sind, jemand kommentiert oder der Branch kollidiert. Klicke, um das zu beenden.", "Watching: the agent wakes when checks finish, someone comments, or the branch conflicts. Click to stop.";
-    resolve: "Lösen", "Resolve";
-    resolve_here: "Die Konflikte in diesem Thread lösen", "Resolve the conflicts in this thread";
-    fix_checks_here: "Die fehlgeschlagenen Prüfungen in diesem Thread beheben", "Fix the failing checks in this thread";
     applies_for: "Einstellungen gelten für", "Applying settings for";
     scope: "Projekt der Einstellungen", "Project scope";
     scope_environments: "Umgebungsbereich", "Environment scope";

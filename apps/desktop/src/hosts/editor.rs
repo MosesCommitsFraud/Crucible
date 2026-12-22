@@ -4,10 +4,10 @@ use std::f32::consts::FRAC_PI_2;
 
 use crucible_kit::{Button, Kind, Look, Size, Texts, ground, working};
 use crucible_proto::Call;
-use crucible_proto::machine::{BROADCAST, LIBVIRT, MachineSeen, VNC_PORT, WAKE_PORT, Wrong};
+use crucible_proto::machine::{AgentAccess, BROADCAST, LIBVIRT, MachineSeen, VNC_PORT, WAKE_PORT, Wrong};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, LiveRegion, TextEdit, col, icon, row, spacer, text};
-use rune_kit::TextInput;
+use rune_kit::{ControlSize, Switch, TextInput};
 
 use super::draft::{At, Field, Inside, ScreenAt, VmDraft, VmField};
 use super::overview::state;
@@ -289,6 +289,44 @@ impl Form<'_> {
             .children(rows)
     }
 
+    fn agents(&self) -> El {
+        let (texts, may) = (self.look.texts, self.draft.agents);
+        let but = |see, run, power, control| AgentAccess { see, run, power, control };
+        let AgentAccess { see, run, power, control } = may;
+        // The last one is what they may do once this one is pressed.
+        let rows = [
+            ("see", texts.host_may_see, texts.host_may_see_why, see, but(!see, run, power, control)),
+            ("run", texts.host_may_run, texts.host_may_run_why, run, but(see, !run, power, control)),
+            ("power", texts.host_may_power, texts.host_may_power_why, power, but(see, run, !power, control)),
+            (
+                "control",
+                texts.host_may_control,
+                texts.host_may_control_why,
+                control,
+                but(see, run, power, !control),
+            ),
+        ];
+        let rows = rows.map(|(key, name, why, on, then)| {
+            let switch = Switch::new(on)
+                .key("switch")
+                .label(name)
+                .hide_label()
+                .control_size(ControlSize::Regular)
+                .on_toggle(move |app: &mut App| {
+                    if let Some(draft) = &mut app.hosts.editing {
+                        draft.agents = then;
+                    }
+                })
+                .build(&self.look.theme.kit)
+                .min_h(size::TARGET)
+                // Beside the name, although there is more to hit than is seen.
+                .my(-3.0);
+            let words = col().key("words").w(0.0).grow(1.0).child(self.words(name)).child(self.note(why));
+            row().key(key).w_full().items_start().gap(16.0).py(4.0).child(words).child(switch)
+        });
+        self.part("agents", texts.host_agents, vec![self.note(texts.host_agents_why)]).gap(8.0).children(rows)
+    }
+
     /// What trying it brought, or what is still wrong.
     fn check(&self, ready: Result<(), Wrong>) -> El {
         let (t, texts) = (&self.look.theme.t, self.look.texts);
@@ -414,6 +452,7 @@ pub fn dialog(app: &App, draft: &Draft, look: &Look, layer: &mut Vec<El>) {
             ],
         ))
         .child(form.part("vms", texts.virtual_machines, vms))
+        .child(form.agents())
         .child(form.check(ready))
         .children(form.more_vms());
     let back = |app: &mut App| app.hosts.editing = None;

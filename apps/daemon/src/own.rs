@@ -91,10 +91,11 @@ pub const LLAMA_START: &str = "llama_server_start";
 pub const LLAMA_STOP: &str = "llama_server_stop";
 
 /// The groups of tools, which the user can switch off each.
-pub const GROUPS: [&str; 12] = [
+pub const GROUPS: [&str; 13] = [
     "threads",
     "agents",
     "machine",
+    "machines",
     "storage",
     "models",
     "model-control",
@@ -140,6 +141,7 @@ pub fn group(tool: &str) -> &'static str {
         STORAGE | CLEAN_BUILD => "storage",
         MODEL_LOAD | MODEL_UNLOAD | LLAMA_START | LLAMA_STOP => "model-control",
         tool if crate::browser::TOOLS.contains(&tool) => "browser",
+        tool if crate::machines::agents::ALL.contains(&tool) => "machines",
         ISSUES | ISSUE | PULLS | PULL | CHECK_LOG => "forge",
         ISSUE_CREATE | COMMENT | ISSUE_CLOSE => "forge-write",
         _ => "agents",

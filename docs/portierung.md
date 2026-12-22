@@ -153,7 +153,8 @@ Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie
 - [x] Neue Threads in Projekten, die es auf mehreren Rechnern gibt, starten auf dem mit dem meisten Platz, wenn du es einschaltest. Entschieden wird beim Öffnen des Threads, nicht noch einmal beim Senden. Weggelassen: Pull Requests über die Anmeldung eines anderen Rechners lesen. Jeder Rechner fragt nur mit seiner eigenen.
 - [ ] Die Seite „Geheimnisse“. Sie kennt nur 1Password und kommt mit ihm.
 - [x] Die Seite „Maschinen“: Server, die der Daemon per SSH aufweckt, prüft und herunterfährt, mit ihren VMs und Bildschirmen. Weggelassen: der Bildschirm in einem eigenen Fenster.
-- [ ] Maschinen für Agenten freigeben, je Maschine einzeln, und die Auswahl „Arbeiten auf“
+- [x] Maschinen für Agenten freigeben, je Maschine einzeln: sehen, Befehle ausführen, ein- und ausschalten, Maus und Tastatur. Weggelassen: Bilder von VMs ohne VNC-Server, die DevBench über `virsh screenshot` macht.
+- [ ] Der Überblick über die Maschinen in der Seitenleiste und die Auswahl „Arbeiten auf“
 - [ ] Browser mit Profilen, Größen und Anmerkungen, Geräte
 - [ ] Updates der App. Bisher gibt es keine.
 

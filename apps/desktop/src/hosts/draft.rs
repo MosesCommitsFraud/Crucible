@@ -101,7 +101,7 @@ pub struct Draft {
     pub options: bool,
     pub kept: bool,
     pub vms: Vec<VmDraft>,
-    agents: crucible_proto::machine::AgentAccess,
+    pub agents: crucible_proto::machine::AgentAccess,
     tested: Option<Tested>,
     /// What the fields for the machine itself said then.
     tried: Vec<String>,

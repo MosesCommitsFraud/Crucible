@@ -14,12 +14,13 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_git::Keeping;
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, AccountSetup, Attachment, Blob, COMPACT, Changes, Cleared, Command, CommandId, Commit, Content,
-    Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId, IssueAct, IssueQuery, IssueTemplate,
-    ItemId, Keep, Kept, LargeFile, LineRemark, Listening, Logged, Measured, Merging, NameKind, Named,
-    NoticeAct, Outgoing, ProjectAction, ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos,
-    Repository, Section, Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time,
-    Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup,
+    Account, AccountSetup, Answer, Attachment, Blob, COMPACT, Changes, Cleared, Command, CommandId, Commit,
+    Content, Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId, IssueAct, IssueQuery,
+    IssueTemplate, ItemId, Keep, Kept, LargeFile, LineRemark, Listening, Logged, Measured, Merging, NameKind,
+    Named, NoticeAct, Outgoing, ProjectAction, ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply,
+    Repos, Repository, RequestId, RequestKind, Section, Server, Skill, Span, Submodules, TerminalPlace,
+    ThreadId, ThreadState, Tidied, Time, ToolClass, Trees, Turn, TurnId, TurnState, Upkeep, Verdict,
+    WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -51,6 +52,9 @@ const LONGEST_PATCH: usize = 2 * 1024 * 1024;
 const MOST_FILES: usize = 50_000;
 /// Larger files of a stand are not sent.
 const LONGEST_FILE: u64 = 2 * 1024 * 1024;
+/// How the requests are named that Crucible itself asks, and how long one waits for the user.
+const OWN_REQUEST: &str = "crucible:";
+const CONFIRMING: Duration = Duration::from_secs(10 * 60);
 /// How long a session may rest before its process is ended. The next message continues it.
 const REST: Duration = Duration::from_secs(30 * 60);
 /// How often resting sessions are looked for.
@@ -96,6 +100,24 @@ confirmed it:",
 ];
 
 enum Message {
+    /// Whether the agent of the thread may change anything outside of it.
+    MayChange {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<(), Failure>>,
+    },
+    /// Asks the user in the thread. `reply` hears that the question stands, `answer` what they say.
+    Confirm {
+        thread: ThreadId,
+        tool: String,
+        question: crate::machines::agents::Question,
+        answer: oneshot::Sender<Answer>,
+        reply: oneshot::Sender<Result<RequestId, Failure>>,
+    },
+    /// Nobody answered in time.
+    Unconfirmed {
+        thread: ThreadId,
+        id: RequestId,
+    },
     Run {
         id: CommandId,
         command: Command,
@@ -477,6 +499,7 @@ pub struct Engine {
     profile: Profile,
     elsewhere: elsewhere::Shared,
     browsers: crate::browser::Browsers,
+    machines: crate::machines::Machines,
     found: Found,
 }
 
@@ -1470,6 +1493,9 @@ impl Engine {
         let mut tools = crate::own::tools();
         tools.retain(|it| !off.iter().any(|group| group == crate::own::group(&it.name)));
         tools.retain(|it| advised || it.name != crate::own::ADVISOR);
+        if !off.iter().any(|it| it == "machines") {
+            tools.extend(crate::machines::agents::tools(&self.machines.access()));
+        }
         let found =
             self.found.lock().map(|it| it.get(&thread).cloned().unwrap_or_default()).unwrap_or_default();
         tools.retain(|it| {
@@ -1487,6 +1513,46 @@ impl Engine {
     /// The browsers of the projects, which the window and the agents share.
     pub fn browsers(&self) -> crate::browser::Browsers {
         self.browsers.clone()
+    }
+
+    /// The machines of the user, which the window and the agents share.
+    pub fn machines(&self) -> crate::machines::Machines {
+        self.machines.clone()
+    }
+
+    /// Uses a tool for the machines. What ends something there waits for the user.
+    async fn machine_tool(
+        &self,
+        thread: ThreadId,
+        tool: &str,
+        arguments: &serde_json::Value,
+    ) -> Result<String, Failure> {
+        use crate::machines::agents::{LIST, LOOK, READ, SHOT};
+        if ![LIST, LOOK, READ, SHOT].contains(&tool) {
+            self.ask(|reply| Message::MayChange { thread, reply }).await?;
+        }
+        if let Some(question) = self.machines.question(tool, arguments)? {
+            let (answer, answered) = oneshot::channel();
+            let tool = tool.to_owned();
+            let id = self.ask(|reply| Message::Confirm { thread, tool, question, answer, reply }).await?;
+            match tokio::time::timeout(CONFIRMING, answered).await {
+                Ok(Ok(Answer::Allow | Answer::AllowSession)) => {}
+                Ok(Ok(Answer::Deny { reason })) if !reason.trim().is_empty() => {
+                    let said = format!("The user declined: {}", reason.trim());
+                    return Err(Failure::new(FailureKind::NotAllowed, said));
+                }
+                Ok(_) => return Err(Failure::new(FailureKind::NotAllowed, "The user declined.")),
+                Err(_) => {
+                    let _ = self.inbox.send(Message::Unconfirmed { thread, id }).await;
+                    return Err(Failure::new(
+                        FailureKind::Conflict,
+                        "The user did not answer in 10 minutes.",
+                    ));
+                }
+            }
+        }
+        log::info!("thread {thread}: {tool} on {}", arguments["machine"].as_str().unwrap_or("all machines"));
+        self.machines.tool(tool, arguments, &self.profile.data().join("browser-pictures")).await
     }
 
     pub async fn use_tool(&self, token: String, name: String, arguments: serde_json::Value) -> Answered {
@@ -1628,6 +1694,9 @@ impl Engine {
             | crate::own::ISSUE_CREATE
             | crate::own::COMMENT
             | crate::own::ISSUE_CLOSE => self.forge_tool(thread, &name, &arguments).await,
+            name if crate::machines::agents::ALL.contains(&name) => {
+                self.machine_tool(thread, name, &arguments).await
+            }
             name if crate::browser::TOOLS.contains(&name) => {
                 // A thread without a project has the browser of none.
                 let project = self.ask(|reply| Message::ProjectOf { thread, reply }).await.ok();
@@ -2013,6 +2082,9 @@ struct Open {
 
 struct Worker {
     browsers: crate::browser::Browsers,
+    machines: crate::machines::Machines,
+    /// Who waits for the user's answer to one of Crucible's own questions, by the name of the request.
+    confirming: HashMap<String, oneshot::Sender<Answer>>,
     store: Store,
     state: State,
     providers: Providers,
@@ -2142,10 +2214,13 @@ pub fn start(
     crate::hosts::choose(&state.repos.hosts);
     browsers.keep_shots(state.trees.shots);
     browsers.keep_tidy();
+    let machines = crate::machines::Machines::open(profile);
     let found = Found::default();
     let mut worker = Worker {
         found: found.clone(),
         browsers: browsers.clone(),
+        machines: machines.clone(),
+        confirming: HashMap::new(),
         store,
         state,
         providers,
@@ -2228,7 +2303,10 @@ pub fn start(
         drop(worker);
         let _ = done.send(());
     });
-    Ok((Engine { inbox: sender, terminals, profile: profile.clone(), elsewhere, browsers, found }, stopped))
+    Ok((
+        Engine { inbox: sender, terminals, profile: profile.clone(), elsewhere, browsers, machines, found },
+        stopped,
+    ))
 }
 
 impl Worker {
@@ -2467,6 +2545,16 @@ impl Worker {
             }
             Message::SwitchServer { account, name, on, reply } => {
                 let _ = reply.send(self.off.switch(&account, &name, on).map(|()| Reply::Done));
+            }
+            Message::MayChange { thread, reply } => {
+                let _ = reply.send(self.only_reads(thread));
+            }
+            Message::Confirm { thread, tool, question, answer, reply } => {
+                let _ = reply.send(self.confirm(thread, tool, question, answer));
+            }
+            Message::Unconfirmed { thread, id } => {
+                self.confirming.remove(&format!("{OWN_REQUEST}{id}"));
+                self.report(thread, ProviderEvent::RequestClosed { id });
             }
             Message::Holder { token, reply } => {
                 let holder = self.tokens.iter().find(|(_, it)| **it == token).map(|(thread, _)| *thread);
@@ -3120,6 +3208,13 @@ impl Worker {
                 let prompt = self.prompt(thread, &text, &attachments);
                 (thread, prompt.and_then(|it| self.existing(thread, |session| session.steer(it))))
             }
+            // One of Crucible's own questions. Its agent knows it only as a tool that takes its time.
+            Effect::Answer { native, answer, .. } if native.starts_with(OWN_REQUEST) => {
+                if let Some(waits) = self.confirming.remove(&native) {
+                    let _ = waits.send(answer);
+                }
+                return;
+            }
             Effect::Answer { thread, native, answer } => {
                 (thread, self.existing(thread, |session| session.answer(&native, &answer)))
             }
@@ -3449,6 +3544,30 @@ impl Worker {
             return Err(Failure::new(FailureKind::NotAllowed, "an advisor only reads and advises"));
         }
         Ok(())
+    }
+
+    /// Asks the user in the thread whether a tool of Crucible may do something. `answer` hears what they say, and
+    /// nothing if the turn ends before.
+    fn confirm(
+        &mut self,
+        thread: ThreadId,
+        tool: String,
+        question: crate::machines::agents::Question,
+        answer: oneshot::Sender<Answer>,
+    ) -> Result<RequestId, Failure> {
+        // Those whose turn ended meanwhile.
+        self.confirming.retain(|_, it| !it.is_closed());
+        let works = self.state.turns.get(&thread).is_some_and(|it| it.state.is_active());
+        if !works {
+            return Err(Failure::new(FailureKind::Conflict, "only a running turn can ask the user"));
+        }
+        let id = RequestId::new();
+        let native = format!("{OWN_REQUEST}{id}");
+        self.confirming.insert(native.clone(), answer);
+        let crate::machines::agents::Question { title, input } = question;
+        let kind = RequestKind::Permission { tool, class: ToolClass::Other, title, input, lasting: false };
+        self.report(thread, ProviderEvent::RequestOpened { id, native, kind });
+        Ok(id)
     }
 
     /// Asks the advisor of `from`, which is made with the first question: a thread that may change nothing.
@@ -3817,6 +3936,7 @@ impl Worker {
             profile: self.profile.clone(),
             elsewhere: self.elsewhere.clone(),
             browsers,
+            machines: self.machines.clone(),
             found: self.found.clone(),
         }
     }

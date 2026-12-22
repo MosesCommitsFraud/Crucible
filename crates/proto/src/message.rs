@@ -748,6 +748,11 @@ pub enum Call {
     UnwatchScreen {
         channel: u32,
     },
+    /// The user has the mouse and keyboard of this screen of a machine, or gives them back. Agents wait meanwhile.
+    HoldScreen {
+        channel: u32,
+        held: bool,
+    },
     /// The tabs of the browser of `project`, or of the one without a project. Answered with [`Reply::Browser`].
     Browse {
         project: Option<ProjectId>,
@@ -1705,6 +1710,7 @@ mod tests {
             Call::UnwatchTerminal { channel: 3 },
             Call::WatchScreen { vm: "builder".into(), channel: 4 },
             Call::UnwatchScreen { channel: 4 },
+            Call::HoldScreen { channel: 4, held: true },
             Call::Browse {
                 project: None,
                 thread: None,

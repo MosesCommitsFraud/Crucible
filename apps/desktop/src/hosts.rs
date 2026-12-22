@@ -179,7 +179,7 @@ impl App {
         self.hosts.busy.contains(&(home.clone(), place(id, vm)))
     }
 
-    fn host(&self, home: &Home, id: &str) -> Option<&MachineNow> {
+    pub fn host(&self, home: &Home, id: &str) -> Option<&MachineNow> {
         self.hosts.known.get(home)?.iter().find(|it| it.machine.id == id)
     }
 }

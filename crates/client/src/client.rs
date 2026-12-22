@@ -1,7 +1,7 @@
 //! A client that reconnects. Commands are repeated with their id until the daemon confirmed them; the
 //! daemon's receipts make sure each is carried out once. Everything else fails when the connection does.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -116,6 +116,10 @@ enum Order {
     Unscreen {
         channel: u32,
     },
+    HoldScreen {
+        channel: u32,
+        held: bool,
+    },
     /// Tries again at once, not only after the pause.
     Retry,
 }
@@ -152,6 +156,11 @@ impl Screening {
             let _ = self.orders.send(Order::SendScreen { channel: self.channel, bytes });
         }
     }
+
+    /// Whether the user has its mouse and keyboard, so that agents leave it alone.
+    pub fn hold(&self, held: bool) {
+        let _ = self.orders.send(Order::HoldScreen { channel: self.channel, held });
+    }
 }
 
 impl Drop for Screening {
@@ -180,6 +189,7 @@ impl Client {
             waiting: BTreeMap::new(),
             shown: BTreeMap::new(),
             screens: BTreeMap::new(),
+            held: BTreeSet::new(),
             next: 0,
             seq: None,
         };
@@ -294,6 +304,8 @@ struct Task {
     shown: BTreeMap<u32, Shown>,
     /// The screens that are shown, by channel.
     screens: BTreeMap<u32, (Box<Call>, ScreenSink)>,
+    /// Those that the user holds.
+    held: BTreeSet<u32>,
     next: u64,
     /// The last event seen.
     seq: Option<u64>,
@@ -306,6 +318,7 @@ enum Noted {
     Hide(u32),
     ShowScreen(u32),
     HideScreen(u32),
+    HoldScreen(u32, bool),
 }
 
 impl Task {
@@ -416,6 +429,9 @@ impl Task {
                         Noted::Hide(channel) => self.own(Call::UnwatchTerminal { channel }, &mut writer).await?,
                         Noted::ShowScreen(channel) => self.show_screen(channel, &mut writer).await?,
                         Noted::HideScreen(channel) => self.own(Call::UnwatchScreen { channel }, &mut writer).await?,
+                        Noted::HoldScreen(channel, held) => {
+                            self.own(Call::HoldScreen { channel, held }, &mut writer).await?;
+                        }
                         Noted::Nothing => {}
                     },
                     None => return Ok(()),
@@ -453,7 +469,17 @@ impl Task {
                 Noted::Send(Frame { channel: Channel(channel), payload: bytes })
             }
             Order::SendScreen { .. } => Noted::Nothing,
+            Order::HoldScreen { channel, held } if self.screens.contains_key(&channel) => {
+                if held {
+                    self.held.insert(channel)
+                } else {
+                    self.held.remove(&channel)
+                };
+                Noted::HoldScreen(channel, held)
+            }
+            Order::HoldScreen { .. } => Noted::Nothing,
             Order::Unscreen { channel } => {
+                self.held.remove(&channel);
                 self.screens.remove(&channel).map_or(Noted::Nothing, |_| Noted::HideScreen(channel))
             }
         }
@@ -484,7 +510,12 @@ impl Task {
         let call = Call::clone(call);
         self.next += 1;
         self.waiting.insert(self.next, Sent::Screen(channel));
-        writer.send(&Frame::control(&ClientMessage { id: self.next, call })?).await
+        writer.send(&Frame::control(&ClientMessage { id: self.next, call })?).await?;
+        // After a lost connection the daemon does not know any more.
+        if self.held.contains(&channel) {
+            self.own(Call::HoldScreen { channel, held: true }, writer).await?;
+        }
+        Ok(())
     }
 
     async fn own<S: tokio::io::AsyncWrite>(

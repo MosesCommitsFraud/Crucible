@@ -98,6 +98,9 @@ async fn read(
     let mut views: BTreeMap<u32, (Arc<View>, AbortHandle)> = BTreeMap::new();
     // What the client sends to the screens it watches. Dropping one ends its relay.
     let mut screens: BTreeMap<u32, mpsc::UnboundedSender<Vec<u8>>> = BTreeMap::new();
+    // Which of them are screens of machines, and those the user has the mouse and keyboard of.
+    let mut spots: BTreeMap<u32, crate::machines::Spot> = BTreeMap::new();
+    let mut holds: BTreeMap<u32, crate::machines::Held> = BTreeMap::new();
     // Ends with this function, and all of them with it.
     let mut showing = JoinSet::new();
     // What only looks at a folder and is still at it.
@@ -765,6 +768,16 @@ async fn read(
                 engine.switch_server(account, format!("{}{name}", crucible_agent::SKILL), on).await
             }
             Call::OwnTools { token } => engine.own_tools(token).await,
+            // These take minutes, or wait for the user, and stop with the agent that asked.
+            Call::UseTool { token, name, arguments }
+                if crate::machines::agents::ALL.contains(&name.as_str()) =>
+            {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move {
+                    engine.use_tool(token, name, arguments).await
+                }));
+                continue;
+            }
             Call::UseTool { token, name, arguments } => engine.use_tool(token, name, arguments).await,
             Call::SkipSetup { thread } => engine.skip_setup(thread).await,
             Call::RemoveLeftover { path, discard } => engine.remove_leftover(path.as_ref(), discard).await,
@@ -863,6 +876,7 @@ async fn read(
             Call::WatchMachineScreen { machine, vm, channel } => {
                 let (input, taken) = mpsc::unbounded_channel();
                 screens.insert(channel, input);
+                spots.insert(channel, (machine.clone(), vm.clone()));
                 let (machines, outgoing_) = (machines.clone(), outgoing.downgrade());
                 looking.spawn(answer(message.id, &outgoing, async move {
                     let mut screen = machines.screen(&machine, vm.as_deref()).await?;
@@ -932,6 +946,18 @@ async fn read(
             }
             Call::UnwatchScreen { channel } => {
                 screens.remove(&channel);
+                spots.remove(&channel);
+                holds.remove(&channel);
+                Ok(Reply::Done)
+            }
+            Call::HoldScreen { channel, held } => {
+                match spots.get(&channel).filter(|_| held) {
+                    Some(spot) if !holds.contains_key(&channel) => {
+                        holds.insert(channel, machines.hold(spot.clone()));
+                    }
+                    Some(_) => {}
+                    None => drop(holds.remove(&channel)),
+                }
                 Ok(Reply::Done)
             }
             Call::UnwatchTerminal { channel } => {

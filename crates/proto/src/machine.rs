@@ -327,6 +327,9 @@ pub struct MachineNow {
     /// By the id of the virtual machine.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub vms_doing: BTreeMap<String, Doing>,
+    /// The screens an agent uses right now: of these virtual machines, `None` for the machine's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_uses: Vec<Option<String>>,
 }
 
 /// Something that was started and is not done yet.

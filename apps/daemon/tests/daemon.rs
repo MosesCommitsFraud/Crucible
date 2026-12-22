@@ -16,9 +16,9 @@ use crucibled::{Home, Providers, serve};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::task::JoinHandle;
 
-/// Fails instead of hanging.
+/// Fails instead of hanging. On a busy computer a push alone may take half a minute.
 async fn soon<F: Future>(future: F) -> F::Output {
-    tokio::time::timeout(Duration::from_secs(20), future).await.expect("it took too long")
+    tokio::time::timeout(Duration::from_secs(60), future).await.expect("it took too long")
 }
 
 struct Daemon {
@@ -1544,7 +1544,7 @@ async fn work_is_committed_at_rest_and_pushed() {
         };
         let start = std::time::Instant::now();
         while way().await.hook.is_none() {
-            assert!(start.elapsed() < Duration::from_secs(15), "{:?}", way().await);
+            assert!(start.elapsed() < Duration::from_secs(45), "{:?}", way().await);
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         let way = way().await;

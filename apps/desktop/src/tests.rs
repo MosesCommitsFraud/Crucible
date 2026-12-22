@@ -190,7 +190,7 @@ impl Window {
                     .filter_map(|it| it.text.as_deref().map(str::to_owned))
                     .collect::<Vec<_>>()
             };
-            assert!(start.elapsed() < Duration::from_secs(20), "no {what} in {:?}", shown());
+            assert!(start.elapsed() < Duration::from_secs(60), "no {what} in {:?}", shown());
             std::thread::sleep(Duration::from_millis(5));
             self.frame();
         }

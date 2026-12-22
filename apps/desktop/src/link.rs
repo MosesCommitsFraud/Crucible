@@ -104,6 +104,10 @@ pub enum News {
     /// It works somewhere else now, or why not.
     MovedThread(ThreadId, Result<(), Failure>),
     Relocated(ThreadId, Result<(), Failure>),
+    /// A project goes on in another folder, or not.
+    Rehomed(Result<(), Failure>),
+    /// What is in the folder of a thread, if it is there.
+    Stands(ThreadId, String, Result<Folder, Failure>),
     /// The conversation of a thread that is to be copied.
     ToCopy(ThreadId, Conversation),
     /// How the project wants new worktrees made ready.
@@ -393,6 +397,8 @@ enum Wish {
     SaveSetup(ProjectId, WorktreeSetup),
     MoveThread(ThreadId, Option<String>, bool),
     MoveThreadTo(ThreadId, Option<ProjectId>),
+    MoveProject(ProjectId, String),
+    Stands(ThreadId, String),
     LoadToCopy(ThreadId),
     DrawPage(ThreadId, crate::html::Asked),
     /// Makes the thread's worktree usable as it is, and then runs this.
@@ -533,6 +539,7 @@ impl Wish {
             | Self::WriteTitle(it)
             | Self::MoveThread(it, ..)
             | Self::MoveThreadTo(it, _)
+            | Self::Stands(it, _)
             | Self::LoadToCopy(it)
             | Self::DrawPage(it, _)
             | Self::Worth(it, _)
@@ -553,6 +560,7 @@ impl Wish {
             | Self::StopClone(it)
             | Self::Ignored(it, _)
             | Self::PublishProject(it, _)
+            | Self::MoveProject(it, _)
             | Self::Switch(it, ..)
             | Self::Setup(it)
             | Self::Skills(_, Some(it))
@@ -1057,6 +1065,15 @@ impl Link {
     /// To another project, or to none.
     pub fn move_thread_to(&self, thread: ThreadId, project: Option<ProjectId>) {
         self.wish(Wish::MoveThreadTo(thread, project));
+    }
+
+    pub fn move_project(&self, project: ProjectId, root: String) {
+        self.wish(Wish::MoveProject(project, root));
+    }
+
+    /// Answered with [`News::Stands`].
+    pub fn stands(&self, thread: ThreadId, path: String) {
+        self.wish(Wish::Stands(thread, path));
     }
 
     pub fn load_to_copy(&self, thread: ThreadId) {
@@ -2938,6 +2955,24 @@ async fn serve(
                     tokio::spawn(async move {
                         let moved = client.call(Call::MoveThreadTo { thread, project }).await;
                         report(News::Relocated(thread, moved.map(drop).map_err(Failure::from)));
+                    });
+                }
+                Some(Wish::MoveProject(project, root)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let moved = client.call(Call::MoveProject { project, root }).await;
+                        report(News::Rehomed(moved.map(drop).map_err(Failure::from)));
+                    });
+                }
+                Some(Wish::Stands(thread, path)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let found = match client.call(Call::Folder { path: path.clone() }).await {
+                            Ok(Reply::Folder(folder)) => Ok(folder),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Stands(thread, path, found));
                     });
                 }
                 Some(Wish::LoadToCopy(thread)) => ask(&client, Call::Conversation { thread }, &report, move |it| match it {

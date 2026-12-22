@@ -117,6 +117,27 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Eingabefeld: `/`, `@`, `#`, `$`, Anhänge, Warteschlange, Steuern, abgelegte Entwürfe (offen: Rechner, Modelle und Projekte unter `@`)
 - [x] Auswahl von Modell, Aufwand und Rechten, Auswahl von Rechner, Branch und Worktree
 - [x] Freigaben, Fragen, Subagenten, Seitenchats, Bearbeiten und Abzweigen, Suche im Thread
+- [ ] Noch offen:
+  - an einer gesteuerten Nachricht zeigen, ob der Agent sie schon gelesen hat
+  - Ziele von Codex (`/goal`) und Abläufe aus mehreren Agenten mit ihren Phasen
+  - Dateien an der Antwort auf eine Frage des Agenten
+  - Videos in Antworten und Anhängen. Rune kann sie unter Windows und macOS abspielen, und in der Ansicht der Dateien gibt es sie schon.
+  - nach langer Pause fragen, ob Claude Code das Gespräch vorher zusammenfassen soll („Context compacted after … idle“)
+  - den Verweis auf einen Pull Request mit dem Thread verknüpfen, aus dem Menü des Verweises
+  - der vollständige Verlauf eines Subagenten, den der Anbieter selbst startet, und die Seite „Details“ zu Hintergrundarbeit
+
+Bewusst weggelassen:
+
+- „Stopp erzwingen“: Der Daemon beendet einen Agenten selbst, wenn er zehn Sekunden nach Stopp noch läuft.
+- Spracheingabe und Vorlesen, `/feedback` von Codex.
+- „Copy request for admin“ bei einem Limit des ChatGPT-Workspace: Diese Limits meldet OpenAI nur Apps, die dort als Partner angemeldet sind. Crucible nutzt die Anmeldung von Codex.
+- „Superseded attempt“ und „Cut off by a steer“: Eine Nachricht zum Umlenken kommt in die laufende Runde, es wird keine abgebrochen und neu begonnen.
+- „Open composer to compact and send“: gehört zum eingeklappten Eingabefeld schmaler Bildschirme.
+- „Attach the interrupted file again or remove it“: Crucible liest Dateien von der Platte und lädt nichts im Browser hoch. „Select at least one model“: Ein Modell bleibt immer gewählt.
+- Threads auf verknüpften Rechnern und die Anfragen der Agenten dazu.
+- Apps von MCP-Servern im Verlauf. Sie brauchen eine laufende Webseite, Seiten sind in Crucible Bilder.
+- „Link zum Prompt kopieren“: Der Link führt auf eine Seite des Anbieters der Vorlage.
+- Grenzen für abgelegte Entwürfe und Meldungen über Zwischenablage, Speicher und Hochladen im Browser. Crucible legt Entwürfe als Dateien ab und läuft nicht im Browser.
 
 ### 5. Code
 

@@ -906,6 +906,61 @@ async fn a_thread_moves_to_another_project_and_leaves_its_files() {
 }
 
 #[tokio::test]
+async fn a_project_goes_on_in_another_folder_when_its_own_is_gone() {
+    let (dir, profile) = profile();
+    let (root, next) = (dir.path().join("project"), dir.path().join("next"));
+    std::fs::create_dir(&root).unwrap();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let project = ProjectId::new();
+    branch_in(&mut app, &root, project).await;
+    let beside = ThreadId::new();
+    let create = Command::CreateThread {
+        id: beside,
+        project: Some(project),
+        account: "scripted".into(),
+        workdir: root.to_string_lossy().into_owned(),
+        branch: None,
+        base: None,
+        origin: None,
+        beside: None,
+        remote: None,
+        model: None,
+        effort: None,
+        mode: Mode::Full,
+    };
+    soon(app.client.run(create)).await.unwrap();
+    let go = async |app: &App| {
+        let root = next.to_string_lossy().into_owned();
+        soon(app.client.call(Call::MoveProject { project, root })).await
+    };
+    assert!(go(&app).await.is_err(), "its folder is still there");
+    std::fs::rename(&root, dir.path().join("away")).unwrap();
+    let refused = crucible_proto::Failure::from(go(&app).await.unwrap_err());
+    assert_eq!(refused.reason, Some(Reason::NoFolder));
+    std::fs::create_dir(&next).unwrap();
+    go(&app).await.unwrap();
+
+    let written = next.to_string_lossy().into_owned();
+    let mut trusted = None;
+    let mut threads = Vec::new();
+    app.until(|update| {
+        match update {
+            Update::Event { event: Event::Project(it), .. } if it.root == written => {
+                trusted = Some(it.trusted);
+            }
+            Update::Event { event: Event::Thread(it), .. } if it.workdir == written => threads.push(it.id),
+            _ => {}
+        }
+        (!threads.is_empty()).then_some(())
+    })
+    .await;
+    // The one with a worktree of its own stays there.
+    assert_eq!((trusted, threads), (Some(false), vec![beside]));
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn trust_stays_with_the_folder_it_was_given_to() {
     let (dir, profile) = profile();
     let (root, away) = (dir.path().join("project"), dir.path().join("away"));

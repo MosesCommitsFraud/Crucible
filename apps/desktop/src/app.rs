@@ -376,6 +376,7 @@ pub struct App {
     pub enlarged: Option<Enlarged>,
     pub picture_menu: Option<crate::picture_menu::PictureMenu>,
     pub link_menu: Option<crate::link_menu::LinkMenu>,
+    pub lost: crate::lost::Lost,
     /// What describes the diagram that is.
     pub enlarged_diagram: Option<String>,
     pub enlarged_page: Option<crate::html::Enlarged>,
@@ -725,6 +726,7 @@ impl App {
             enlarged: None,
             picture_menu: None,
             link_menu: None,
+            lost: crate::lost::Lost::default(),
             enlarged_diagram: None,
             enlarged_page: None,
             pages: crate::html::Pages::default(),
@@ -1207,6 +1209,8 @@ impl App {
             News::Underway(thread, way) => self.underway(thread, way),
             News::MovedThread(thread, result) => self.moved_thread(thread, result),
             News::Relocated(thread, result) => self.relocated(thread, result),
+            News::Rehomed(result) => self.rehomed(result),
+            News::Stands(thread, path, found) => self.folder_seen(thread, path, found),
             News::Setup(project, known) => self.setup_known(project, known),
             News::PageDrawn(asked, drawn) => self.page_drawn(asked, drawn),
             News::KnownProjects(projects) => self.projects_found(projects),
@@ -2044,6 +2048,7 @@ impl App {
 
     /// Asks again each time, because branches change outside of Crucible.
     pub fn look_at_project(&mut self) {
+        self.look_at_folder();
         self.look_at_skills();
         self.look_at_pulls();
         self.look_at_names();
@@ -2142,6 +2147,7 @@ impl App {
 
     pub fn can_send(&self) -> bool {
         let ready = match self.open {
+            Some(_) if self.lost_folder().is_some() => false,
             // Nothing new happens in a thread that is away or on its way.
             Some(_) => {
                 self.thread().is_some_and(|it| it.gone.is_none() && it.came.as_ref().is_none_or(|it| it.open))

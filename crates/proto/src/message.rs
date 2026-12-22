@@ -855,6 +855,12 @@ pub enum Call {
         #[serde(default)]
         project: Option<ProjectId>,
     },
+    /// Lets a project whose folder is gone go on in another one, with all threads that worked there. It has to be
+    /// trusted again.
+    MoveProject {
+        project: ProjectId,
+        root: String,
+    },
     /// The same for a worktree whose threads are gone.
     RemoveLeftover {
         path: String,

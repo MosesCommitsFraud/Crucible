@@ -14,6 +14,8 @@ mod search;
 mod thread;
 pub mod view;
 
+use std::sync::Arc;
+
 use crucible_kit::Texts;
 use crucible_proto::{Command, HostKind, ProjectId, Said, ThreadId};
 use rune::{Key, KeyEvent, TextEdit, Tx};
@@ -69,6 +71,8 @@ pub enum View {
     Name,
     /// A folder that becomes a project.
     Folder,
+    /// Where a project is whose folder is gone.
+    Rehome(ProjectId),
     /// The address of a repository, which may be short for a known kind of server.
     Address(Option<HostKind>),
     /// Where the copy of a repository will be.
@@ -117,7 +121,7 @@ fn list(app: &App, view: View, texts: &Texts) -> Group {
         View::Machines => (texts.environments, adding::machines(app, texts)),
         View::Sources => (texts.sources, adding::sources(app, texts)),
         View::Name => ("", adding::instead(texts)),
-        View::Folder => (texts.directories, adding::folders(app)),
+        View::Folder | View::Rehome(_) => (texts.directories, adding::folders(app)),
         View::Target => (texts.clone_where, adding::folders(app)),
         View::Address(_) => ("", Vec::new()),
         View::Files => return files::group(app),
@@ -147,6 +151,15 @@ impl App {
             self.palette_forth(view, tx);
         }
         tx.focus_when_shown(SEARCH, false);
+    }
+
+    /// The same for a folder on `machine`, `None` for this computer. There is no way back to another list.
+    pub fn open_palette_at(&mut self, view: View, machine: Option<Arc<str>>, tx: &mut Tx) {
+        self.open_palette(None, tx);
+        if let Some(palette) = &mut self.palette {
+            (palette.adding.machine, palette.alone) = (machine, true);
+        }
+        self.palette_forth(view, tx);
     }
 
     /// Another list takes the place of the one that is shown.

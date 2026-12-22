@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::approval::cards;
 use crate::attach::shown;
 use crate::shortcuts::Shortcut;
-use crate::{background, beneath};
+use crate::{background, beneath, lost};
 
 pub mod change;
 
@@ -34,6 +34,7 @@ pub fn queue(app: &App, look: &Look) -> Vec<El> {
         .chain(list)
         .chain(beneath::line(app, look))
         .chain(background::lines(app, look))
+        .chain(lost::card(app, look))
         .collect()
 }
 

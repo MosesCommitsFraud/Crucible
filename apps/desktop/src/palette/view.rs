@@ -106,6 +106,7 @@ fn field(app: &App, palette: &Palette, look: &Look) -> El {
         Some(View::Address(None)) => texts.clone_address,
         Some(View::Address(Some(host))) => &adding::named(texts.host_address, host.name(), hosts::hint(host)),
         Some(View::Folder | View::Target) => texts.path_of_project,
+        Some(View::Rehome(_)) => texts.choose_workspace,
         Some(View::Files) => texts.palette_files,
         Some(View::Pictures(_)) => texts.search_pictures,
         Some(_) => texts.palette_search,
@@ -165,6 +166,7 @@ fn field(app: &App, palette: &Palette, look: &Look) -> El {
 /// Whether what is written would be a new folder.
 fn makes_folder(palette: &Palette) -> bool {
     palette.line.is_none()
+        && !matches!(palette.view(), Some(View::Rehome(_)))
         && palette.adding.machine.is_none()
         && palette.browses()
         && palette.place().is_some_and(|it| !it.1)
@@ -176,6 +178,7 @@ fn submit(app: &App, palette: &Palette, look: &Look) -> El {
     let words = match (palette.view(), makes_folder(palette)) {
         (Some(View::Name), _) => texts.create,
         (Some(View::Address(_)), _) => texts.go_on,
+        (Some(View::Rehome(_)), _) => texts.use_folder,
         (Some(View::Target), false) => texts.clone,
         (Some(View::Target), true) => texts.create_and_clone,
         (_, false) => texts.add,

@@ -20,6 +20,8 @@ type Place = Option<ProjectId>;
 pub struct Relocating {
     thread: ThreadId,
     chosen: Option<Place>,
+    /// It is about going on without a project, and nothing else can be chosen.
+    leaves: bool,
     /// The daemon has been asked.
     waits: bool,
     problem: Option<Failure>,
@@ -82,7 +84,13 @@ impl App {
 
     pub fn ask_to_relocate(&mut self, thread: ThreadId) {
         self.info = false;
-        self.relocating = Some(Relocating { thread, chosen: None, waits: false, problem: None });
+        let asked = Relocating { thread, chosen: None, leaves: false, waits: false, problem: None };
+        self.relocating = Some(asked);
+    }
+
+    pub fn ask_to_leave_project(&mut self, thread: ThreadId) {
+        let asked = Relocating { thread, chosen: Some(None), leaves: true, waits: false, problem: None };
+        self.relocating = Some(asked);
     }
 
     /// The projects on its computer that it can go to. Its own is one of them if it is not in the folder of that.
@@ -100,7 +108,8 @@ impl App {
     }
 
     fn relocate(&mut self) {
-        let Some(Relocating { thread, chosen: Some(place), waits, problem }) = &mut self.relocating else {
+        let Some(Relocating { thread, chosen: Some(place), waits, problem, .. }) = &mut self.relocating
+        else {
             return;
         };
         if let Some(link) = self.link.as_ref().filter(|_| !*waits) {
@@ -180,8 +189,16 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             text(reason::said(it, texts)).key("problem").font(font::UI).color(t.destructive_foreground);
         said.wrap().live_region(rune::LiveRegion::Assertive)
     });
-    let body = col().w_full().gap(16.0).child(now).child(places).children(problem);
-    let words = if asked.waits { texts.saving } else { texts.relocate };
+    let body = if asked.leaves {
+        problem
+    } else {
+        Some(col().w_full().gap(16.0).child(now).child(places).children(problem))
+    };
+    let words = match asked {
+        Relocating { waits: true, .. } => texts.saving,
+        Relocating { leaves: true, .. } => texts.go_on,
+        _ => texts.relocate,
+    };
     let ready = asked.chosen.is_some() && !asked.waits && app.state.active_turn(thread.id).is_none();
     let buttons = vec![
         Button::new(texts.cancel)
@@ -191,8 +208,13 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             .key("cancel"),
         Button::new(words).kind(Kind::Main).enabled(ready).build(look, App::relocate).key("act"),
     ];
-    let (title, why, back) = (texts.relocate_title, texts.relocate_detail, App::leave_relocating);
-    Sheet { key: "relocate", title, why, width: WIDTH, body: Some(body), buttons, back }.long(look, layer);
+    let (title, why) = if asked.leaves {
+        (texts.go_on_without_project, texts.go_on_without_project_detail)
+    } else {
+        (texts.relocate_title, texts.relocate_detail)
+    };
+    let back = App::leave_relocating;
+    Sheet { key: "relocate", title, why, width: WIDTH, body, buttons, back }.long(look, layer);
 }
 
 fn path(said: &str, look: &Look) -> El {

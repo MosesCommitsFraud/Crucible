@@ -735,6 +735,7 @@ async fn read(
             }
             Call::MoveThread { thread, branch, carry } => engine.move_thread(thread, branch, carry).await,
             Call::MoveThreadTo { thread, project } => engine.move_thread_to(thread, project).await,
+            Call::MoveProject { project, root } => engine.move_project(project, root.into()).await,
             Call::WorktreeSetup { project } => engine.worktree_setup(project).await,
             Call::SaveWorktreeSetup { project, setup } => engine.save_worktree_setup(project, setup).await,
             Call::Listening { thread } => {

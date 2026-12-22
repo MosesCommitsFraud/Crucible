@@ -58,7 +58,7 @@ impl Palette {
     /// Whether the field holds the path of a folder.
     pub fn browses(&self) -> bool {
         match self.view() {
-            Some(view) => matches!(view, View::Folder | View::Target),
+            Some(view) => matches!(view, View::Folder | View::Rehome(_) | View::Target),
             None => is_path(&self.search.text),
         }
     }
@@ -235,8 +235,8 @@ impl App {
             if path.ends_with(sign) { path } else { format!("{path}{sign}") }
         };
         match view {
-            View::Folder if palette.adding.machine.is_some() => "~/".into(),
-            View::Folder => folder(self.projects_folder()),
+            View::Folder | View::Rehome(_) if palette.adding.machine.is_some() => "~/".into(),
+            View::Folder | View::Rehome(_) => folder(self.projects_folder()),
             View::Target => folder_of(self, &palette.adding.address).to_string_lossy().into_owned(),
             _ => String::new(),
         }
@@ -308,6 +308,7 @@ impl App {
             Some(View::Address(host)) => {
                 name_of(Kind::Clone, &whole_address(&palette.search.text, host)).is_some()
             }
+            Some(View::Rehome(_)) => palette.place().is_some_and(|it| it.1),
             _ if palette.browses() => {
                 palette.place().is_some_and(|it| it.1 || palette.adding.machine.is_none())
             }
@@ -344,6 +345,7 @@ impl App {
         let Some(palette) = self.palette.take() else { return };
         match palette.view() {
             Some(View::Target) => self.make(Some(palette.adding.address), path, None),
+            Some(View::Rehome(project)) => self.rehome(project, path),
             _ if there => self.add_project_at(&path, palette.adding.machine.as_ref()),
             _ => self.make(None, path, None),
         }
@@ -353,7 +355,7 @@ impl App {
     pub fn pick_in_system(&mut self, tx: &mut Tx) {
         let Some(palette) = &self.palette else { return };
         let directory = palette.folder().and_then(|it| it.as_ref().ok()).map(|it| PathBuf::from(&it.path));
-        let pinned = palette.pinned();
+        let (pinned, view) = (palette.pinned(), palette.view());
         let options = FileDialogOptions { directory, ..FileDialogOptions::default() };
         tx.open_folder(options, move |app: &mut App, chosen, tx| match chosen {
             Ok(Some(folder)) if pinned.is_some() => {
@@ -361,7 +363,12 @@ impl App {
             }
             Ok(Some(folder)) => {
                 app.palette = None;
-                app.add_project(&folder);
+                match view {
+                    Some(View::Rehome(project)) => {
+                        app.rehome(project, folder.to_string_lossy().into_owned());
+                    }
+                    _ => app.add_project(&folder),
+                }
             }
             Ok(None) => {}
             Err(error) => app.problem = Some(own(&error)),

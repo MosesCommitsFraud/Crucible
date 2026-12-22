@@ -144,6 +144,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     others::dialogs(app, &look, &mut layer);
     actions::dialog(app, &look, &mut layer);
     preparing::dialog(app, &look, &mut layer);
+    settings::picture_dialog(app, &look, &mut layer);
     moving::dialog(app, &look, &mut layer);
     crate::handing::dialog(app, &look, &mut layer);
     crate::screen::dialog(app, &look, &mut layer);

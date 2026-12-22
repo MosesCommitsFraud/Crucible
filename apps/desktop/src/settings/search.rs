@@ -136,6 +136,9 @@ pub(super) fn found(app: &App, texts: &Texts) -> Vec<Place> {
 impl App {
     pub(super) fn go_to_setting(&mut self, page: Page, line: Option<String>, tx: &mut Tx) {
         self.stop_searching_settings();
+        if page == Page::Projects {
+            self.show_scope(None);
+        }
         self.show_page(page);
         if let Some(line) = line {
             self.unfold_setting(&line);

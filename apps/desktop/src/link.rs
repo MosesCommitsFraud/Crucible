@@ -466,6 +466,10 @@ fn about(command: &Command) -> Option<Thing> {
         C::AddProject { id: project, .. }
         | C::TrustProject { project, .. }
         | C::RemoveProject { project }
+        | C::RenameProject { project, .. }
+        | C::SetIcon { project, .. }
+        | C::PinProject { project, .. }
+        | C::ArchiveProject { project, .. }
         | C::KeepBuilds { project, .. }
         | C::TakeIssues { project, .. }
         | C::SetActions { project, .. }

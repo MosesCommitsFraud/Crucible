@@ -27,8 +27,9 @@ pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
             tx.copy(root.clone());
         });
     let settings =
-        item(look, &icons::SETTINGS, texts.project_settings, "settings").on_select(|app: &mut App| {
+        item(look, &icons::SETTINGS, texts.project_settings, "settings").on_select(move |app: &mut App| {
             app.close_menu();
+            app.show_scope(Some(id));
             app.show_page(Page::Projects);
         });
     let menu = context_menu("project-menu", el(), Some(at)).label(texts.more).on_close(App::close_menu);

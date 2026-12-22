@@ -150,7 +150,7 @@ pub fn model(app: &App, wish: Wish, look: &Look, layer: &mut Vec<El>) -> El {
             key: "origin-model",
             own: own.and_then(|it| it.model).map(|it| called(app, &it)),
             all: defaults.start.model.as_ref().map(|it| called(app, it)),
-            usual: texts.automatic.to_owned(),
+            usual: texts.chosen_by_itself.to_owned(),
             said: |app, it, _| it.model.as_ref().map(|it| called(app, it)),
             clear: |it| it.model = None,
         };

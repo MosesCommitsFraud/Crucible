@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use crucible_kit::Look;
-use crucible_proto::{Account, Project};
-use crucible_theme::{icons, size};
+use crucible_proto::{Account, Project, ProjectIcon};
+use crucible_theme::{icon_named, icons, size};
 use rune::{Color, El, Icon, Image, ImageCache, SurfaceFit, TextStyle, Waker, icon, row, text};
 
 use crate::app::App;
@@ -87,17 +87,28 @@ impl Emblems {
     /// A picture runs nothing, so that this does not wait until the user trusts the project.
     fn get(&self, project: &Project) -> Option<&Image> {
         let (_, waker) = self.start.as_ref()?;
-        if self.asked.borrow_mut().insert(project.root.clone()) {
-            let (root, found, waker) = (project.root.clone(), self.found.0.clone(), waker.clone());
+        // A file that the user chose is another picture than what is found in the folder.
+        let chosen = match &project.icon {
+            Some(ProjectIcon::File { path }) => Some(Path::new(&project.root).join(path)),
+            _ => None,
+        };
+        let key =
+            chosen.as_ref().map_or_else(|| project.root.clone(), |it| it.to_string_lossy().into_owned());
+        if self.asked.borrow_mut().insert(key.clone()) {
+            let (key, root) = (key.clone(), project.root.clone());
+            let (found, waker) = (self.found.0.clone(), waker.clone());
             std::thread::spawn(move || {
-                let folder = Path::new(&root);
-                if let Some(path) = find(folder) {
-                    let _ = found.send((root, Some(path)));
+                let path = match chosen {
+                    Some(path) => path.metadata().is_ok_and(|it| is_small(&it)).then_some(path),
+                    None => find(Path::new(&root)),
+                };
+                if let Some(path) = path {
+                    let _ = found.send((key, Some(path)));
                     waker();
                 }
             });
         }
-        self.images.get(&project.root).filter(|it| it.is_ready() && it.error().is_none())
+        self.images.get(&key).filter(|it| it.is_ready() && it.error().is_none())
     }
 
     /// Whether there is one more to show.
@@ -145,13 +156,17 @@ pub fn letters(name: &str) -> String {
     [Some(first), second].into_iter().flatten().flat_map(char::to_uppercase).collect()
 }
 
+fn is_small(about: &std::fs::Metadata) -> bool {
+    about.is_file() && (1..=BYTES).contains(&about.len())
+}
+
 /// Never outside of the project, not even through a link.
 fn find(root: &Path) -> Option<PathBuf> {
     let root = root.canonicalize().ok()?;
     let usable = |path: PathBuf| {
         let path = path.canonicalize().ok().filter(|it| it.starts_with(&root))?;
         let about = path.metadata().ok()?;
-        (about.is_file() && (1..=BYTES).contains(&about.len())).then_some(path)
+        is_small(&about).then_some(path)
     };
     if let Some(own) = OWN.iter().find_map(|it| usable(root.join(it))) {
         return Some(own);
@@ -196,23 +211,38 @@ fn folders(folder: &Path) -> Vec<PathBuf> {
 /// Square, `side` points wide. Its project is named next to it.
 pub fn emblem(app: &App, project: &Project, look: &Look, side: f32) -> El {
     let place = row().key("emblem").size(side, side).center().a11y_hidden();
+    match &project.icon {
+        Some(ProjectIcon::Icon { name, color }) => {
+            let glyph = icon_named(name).unwrap_or(&icons::FOLDER_CODE);
+            return place.child(icon(glyph, side).color(look.theme.hue(color)));
+        }
+        Some(ProjectIcon::Emoji { emoji }) => {
+            let style = TextStyle::new(side * 0.8, 400.0).lh(side);
+            return place.child(text(emoji.clone()).font(style));
+        }
+        Some(ProjectIcon::Letters { text, color }) => {
+            return lettered(text.clone(), look.theme.hue(color), side).key("emblem");
+        }
+        Some(ProjectIcon::File { .. }) | None => {}
+    }
     // Its folder is not on this computer.
     let here = app.others.homes.of(Thing::Project(project.id)).is_none();
     if let Some(image) = app.emblems.get(project).filter(|_| here) {
         return place.clip_rounded(side * size::EMBLEM_ROUND).pixels_fit(image.pixels(), SurfaceFit::Fit);
     }
     let color = look.theme.named(&project.name);
-    place.radius(side * size::EMBLEM_ROUND).fill(color.alpha(TINT)).child(monogram(
-        &project.name,
-        color,
-        side,
-    ))
+    lettered(letters(&project.name), color, side).key("emblem")
 }
 
-/// The letters of a project in its colour, for a place `side` points wide.
-pub fn monogram(name: &str, color: Color, side: f32) -> El {
+/// Letters on a square of their colour, `side` points wide.
+pub fn lettered(signs: String, color: Color, side: f32) -> El {
+    let square = row().size(side, side).center().a11y_hidden().radius(side * size::EMBLEM_ROUND);
+    square.fill(color.alpha(TINT)).child(written(signs, color, side))
+}
+
+fn written(signs: String, color: Color, side: f32) -> El {
     let height = side * 0.515;
-    text(letters(name)).font(TextStyle::new(height, 700.0).mono().lh(side)).color(color).a11y_hidden()
+    text(signs).font(TextStyle::new(height, 700.0).mono().lh(side)).color(color).a11y_hidden()
 }
 
 /// The logo of an agent, and its colour if it has one.

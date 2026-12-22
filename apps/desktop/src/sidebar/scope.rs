@@ -278,7 +278,7 @@ impl App {
 
     fn scope_entries(&self, scope: &Scope) -> Vec<Entry> {
         let words = scope.search.text.trim().to_lowercase();
-        let projects = overview::projects(self).into_iter();
+        let projects = overview::offered(self).into_iter();
         let projects = projects.filter(|it| it.name.to_lowercase().contains(&words));
         let fixed = words.is_empty().then_some([Entry::Add, Entry::All]);
         fixed.into_iter().flatten().chain(projects.map(|it| Entry::Project(it.id))).collect()

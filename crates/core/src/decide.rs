@@ -361,6 +361,9 @@ impl State {
                     actions: Vec::new(),
                     setup: None,
                     issues: None,
+                    icon: None,
+                    pinned: false,
+                    archived: false,
                 })))
             }
             Command::TrustProject { project, trusted } => {
@@ -380,6 +383,29 @@ impl State {
                     return Err(Failure::from(Reason::ThreadsLeft));
                 }
                 Ok(Decision::event(Event::ProjectRemoved(project)))
+            }
+            Command::RenameProject { project, name } => {
+                let name = name.trim().to_owned();
+                if name.is_empty() {
+                    return Err(invalid("a project needs a name"));
+                }
+                let project = Project { name, ..self.project(project)?.clone() };
+                Ok(Decision::event(Event::Project(project)))
+            }
+            Command::SetIcon { project, icon } => {
+                if icon.as_ref().is_some_and(|it| !it.is_usable()) {
+                    return Err(invalid("nothing can be drawn of this"));
+                }
+                let project = Project { icon, ..self.project(project)?.clone() };
+                Ok(Decision::event(Event::Project(project)))
+            }
+            Command::PinProject { project, pinned } => {
+                let project = Project { pinned, ..self.project(project)?.clone() };
+                Ok(Decision::event(Event::Project(project)))
+            }
+            Command::ArchiveProject { project, archived } => {
+                let project = Project { archived, ..self.project(project)?.clone() };
+                Ok(Decision::event(Event::Project(project)))
             }
             Command::KeepBuilds { project, keep } => {
                 let project = Project { keep_builds: keep, ..self.project(project)?.clone() };

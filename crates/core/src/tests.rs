@@ -577,6 +577,17 @@ fn the_user_decides_when_crucible_tidies_up() {
     assert_eq!(world.state.projects[&project].issues, from);
     world.run(Command::TakeIssues { project, from: None });
     assert_eq!(world.state.projects[&project].issues, None);
+    world.run(Command::RenameProject { project, name: " Harbor ".into() });
+    assert_eq!(world.state.projects[&project].name, "Harbor");
+    assert_eq!(world.refused(Command::RenameProject { project, name: " ".into() }), FailureKind::Invalid);
+    let icon = |name: &str| Some(ProjectIcon::Icon { name: name.into(), color: "teal".into() });
+    world.run(Command::SetIcon { project, icon: icon("rocket") });
+    assert_eq!(world.state.projects[&project].icon, icon("rocket"));
+    assert_eq!(world.refused(Command::SetIcon { project, icon: icon("<svg>") }), FailureKind::Invalid);
+    world.run(Command::PinProject { project, pinned: true });
+    world.run(Command::ArchiveProject { project, archived: true });
+    let known = &world.state.projects[&project];
+    assert!(known.pinned && known.archived);
     let action = |name: &str, command: &str| ProjectAction { name: name.into(), command: command.into() };
     let actions = vec![action("Test", "cargo test"), action("Start", "cargo run")];
     world.run(Command::SetActions { project, actions: actions.clone() });

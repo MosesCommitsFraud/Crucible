@@ -25,6 +25,8 @@ impl App {
         self.popped = None;
         self.close_picker();
         self.picks.clear();
+        self.project_name.focused = false;
+        self.name_known();
     }
 
     /// What the project shown says itself.

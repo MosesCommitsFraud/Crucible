@@ -23,6 +23,8 @@ mod laters;
 mod lines;
 mod looks;
 mod pages;
+mod picture;
+mod projects;
 mod scope;
 mod search;
 mod sidebar;
@@ -34,6 +36,7 @@ pub use laters::Laters;
 pub use lines::{Pick, choice, group, led, line, pick, setting};
 pub use looks::{Folds, small_balls};
 pub use pages::Page;
+pub use picture::{Picturing, dialog as picture_dialog};
 #[cfg(test)]
 pub use search::leads;
 pub use window::window;

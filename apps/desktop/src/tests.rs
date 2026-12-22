@@ -29,6 +29,7 @@ mod issues;
 mod lists;
 mod notices;
 mod panel;
+mod plan;
 mod projects;
 mod providers;
 mod pull;

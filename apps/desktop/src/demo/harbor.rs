@@ -41,6 +41,11 @@ pub const SCENES: &[Scene] = &[
     ("harbor-approval", |app| show(app, "Rate limit the public search endpoint")),
     ("harbor-question", |app| show(app, "Speed up zsh startup")),
     ("harbor-plan", |app| show(app, "Cache search results")),
+    ("harbor-plan-save", |app| {
+        show(app, "Cache search results");
+        let id = app.asked().map(|it| it.id);
+        id.into_iter().for_each(|it| app.ask_where_to_save(it));
+    }),
     ("harbor-working", |app| show(app, "Dark mode for the notes editor")),
     ("harbor-failed", |app| show(app, "Upgrade to Node 24")),
     ("harbor-background", |app| background(app, 1)),

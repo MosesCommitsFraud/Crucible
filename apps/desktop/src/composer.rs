@@ -95,6 +95,10 @@ fn input(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 app.show_answer(quote.item, tx);
                 return true;
             }
+            if let Some(named) = field::chips::thread(id) {
+                app.open_named(Some(named.thread), tx);
+                return true;
+            }
             let Some(path) = field::chips::path(id).filter(|_| app.open.is_some()) else { return false };
             let place = Place { path: path.to_owned(), line: None };
             app.follow_link(Link::File(place), tx);

@@ -1168,6 +1168,9 @@ texts! {
     show_less: "Weniger anzeigen", "Show less";
     copy_answer: "Antwort kopieren", "Copy response";
     key_cite: "Chat: Auswahl zitieren", "Chat: Cite Selection";
+    adds_side_chat: "Fügt diesen Nebenchat der nächsten Nachricht des Haupt-Threads hinzu.", "Adds this side chat to the main thread's next message.";
+    adds_once_said: "Nach der ersten Nachricht verfügbar.", "Available after the first message.";
+    thread_gone: "Diesen Thread gibt es hier nicht mehr", "This thread is no longer here";
     cite: "Zitieren", "Cite";
     cite_selection: "Auswahl im Eingabefeld zitieren", "Cite selection in composer";
     cite_shorter: "Auswahl kürzen", "Shorten selection";

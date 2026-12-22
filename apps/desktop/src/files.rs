@@ -240,6 +240,7 @@ impl App {
             // Held while clicking, the command key leads out in any case.
             Link::Web(address) if tx.mods().cmd => drop(tx.open_url(&address)),
             Link::Web(address) => self.follow_address(address, tx),
+            Link::Thread(id) => self.open_named(id.parse().ok(), tx),
             Link::File(Place { path, line }) => {
                 let path = self.inside(&path);
                 self.open_file(&path, line, tx);

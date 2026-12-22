@@ -127,3 +127,28 @@ fn the_language_of_code_is_chosen_from_a_list() {
     assert_eq!(window.rt.state.draft().text, "```rust title\nlet a;\n```\n");
     assert!(window.rt.state.draft().focused, "one goes on writing");
 }
+
+#[test]
+fn a_thread_is_named_by_its_title() {
+    let mut window = Window::new(|app| *app = scene("harbor"));
+    window.settle();
+    let open = window.rt.state.open;
+    window.press(Key::Text("As in @flaky".into()));
+    window.settle();
+    window.press(Key::Enter);
+    window.settle();
+    let app = &window.rt.state;
+    let written = app.written_text();
+    let (_, named) = crucible_proto::threads_in(&written).pop().expect("it is named");
+    assert_eq!(app.state.threads[&named.thread].title, named.title);
+    assert!(app.draft().text.starts_with("As in Fix the flaky check"), "{}", app.draft().text);
+
+    // Gone, it is said instead of leading nowhere.
+    window.rt.update(|app, tx| app.open_named(Some(named.thread), tx));
+    window.settle();
+    assert_eq!(window.rt.state.open, Some(named.thread));
+    assert_ne!(window.rt.state.open, open);
+    window.rt.update(|app, tx| app.open_named(None, tx));
+    window.settle();
+    assert!(window.shows(texts().thread_gone));
+}

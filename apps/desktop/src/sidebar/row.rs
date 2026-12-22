@@ -14,6 +14,7 @@ use super::{RING, menu, parts, state, unsent};
 use crate::app::App;
 use crate::overview::{self, Shelf};
 use crate::snooze;
+use crate::tabs::Tab;
 
 /// Where the title starts, below the name of its project.
 const NESTED: f32 = 36.0;
@@ -82,8 +83,8 @@ pub fn lit(face: El, facts: &Facts, open: bool, look: &Look) -> El {
     if parts::faint(facts) { face.group_opacity(0.7, 1.0) } else { face }
 }
 
-/// What a row shows at its right end, and what takes its place under the pointer.
-fn end(app: &App, thread: &Thread, shown: El, look: &Look) -> El {
+/// What a row shows at its right end, unless that stands elsewhere, and what takes its place under the pointer.
+fn end(app: &App, thread: &Thread, shown: Option<El>, look: &Look) -> El {
     let id = thread.id;
     let number = app.list.numbered.iter().position(|it| *it == id);
     if let Some(at) = number {
@@ -94,6 +95,20 @@ fn end(app: &App, thread: &Thread, shown: El, look: &Look) -> El {
     let button = act.map(|(glyph, side, label, act)| {
         aside(glyph, label).sign_size(side).build(look, move |app: &mut App| act(app, id))
     });
+    let woke = shown.is_some() && state::says_woke(&Facts::of(app, thread), look);
+    let shown = shown.unwrap_or_else(|| row().key("state"));
+    if woke {
+        let said = look.texts.woke_dismiss;
+        let seen = row().key("woke").h(24.0).center_y().radius(size::SMALL_RADIUS).cursor(Cursor::Pointer);
+        let seen = seen.role("button").label(said).help(said).focusable(true).tab_index(-1).child(shown);
+        let seen = seen.on_press(move |app: &mut App| app.wake_thread(id));
+        // What else can be done stands beside it, as it must stay to be pressed.
+        let button = button.filter(|_| app.list.pointed == Some(id));
+        return place()
+            .gap(4.0)
+            .child(seen)
+            .children(button.map(|it| it.key("aside").tab_index(-1).mr(-6.0)));
+    }
     let drop = (app.open != Some(id) && app.has_unsent(id) && !renamed)
         .then(|| unsent::discard(look, move |app: &mut App| app.discard_draft_of(id)));
     let Some(drop) = drop else { return swaps(shown, button) };
@@ -150,7 +165,7 @@ fn action(app: &App, thread: &Thread, look: &Look) -> Option<Act> {
 pub fn nested(app: &App, thread: &Thread, look: &Look) -> El {
     let (facts, layout) = (Facts::of(app, thread), &app.list.layout);
     let title = rename(app, thread, look).unwrap_or_else(|| parts::title(&facts, false, look));
-    let end = end(app, thread, state::slot(&facts, 12.0, false, look), look);
+    let end = end(app, thread, Some(state::slot(&facts, 12.0, false, look)), look);
     let first = row().key("top").w_full().h(24.0).gap(10.0).center_y();
     let first = first.children(parts::unsent(&facts, look)).child(title);
     let face = col().pl(NESTED).pr(10.0).justify_center().gap(2.0);
@@ -214,7 +229,7 @@ pub fn slim(app: &App, thread: &Thread, look: &Look) -> El {
         .child(title)
         .children(thread.pinned.then(|| parts::pin(look)))
         .children(programs(&facts, &app.list.layout, look))
-        .child(end(app, thread, shown, look));
+        .child(end(app, thread, Some(shown), look));
     surface(app, thread, &facts, face, look)
 }
 
@@ -261,6 +276,19 @@ fn rename(app: &App, thread: &Thread, look: &Look) -> Option<El> {
 }
 
 impl App {
+    /// Shows the pull request in a thread's row where the user likes to have it. Held while clicking, the command key
+    /// leads out in any case.
+    pub fn open_pull_of(&mut self, thread: ThreadId, tx: &mut Tx) {
+        let Some(pull) = self.list.pulls.get(&thread).cloned() else { return };
+        let project = self.state.threads.get(&thread).and_then(|it| it.project);
+        if let Some(project) = project.filter(|_| self.settings.opens_pulls && !tx.mods().cmd) {
+            self.open(thread);
+            self.show_beside(Tab::Pull(project, pull.number));
+        } else {
+            drop(tx.open_url(&pull.url));
+        }
+    }
+
     fn point_at_thread(&mut self, thread: ThreadId, inside: bool) {
         if inside {
             self.list.pointed = Some(thread);

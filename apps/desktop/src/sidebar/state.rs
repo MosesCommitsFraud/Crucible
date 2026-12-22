@@ -49,6 +49,11 @@ pub fn slot(facts: &Facts, side: f32, lasts: bool, look: &Look) -> El {
     place.child(text(said).key("time").font(font::SMALL).color(look.theme.t.secondary_label))
 }
 
+/// Whether it says that the thread woke up, and nothing more important.
+pub fn says_woke(facts: &Facts, look: &Look) -> bool {
+    facts.woke && sign(facts.status, facts.unread, facts.goal, look).is_none()
+}
+
 /// Only its state, if there is one.
 pub fn only(facts: &Facts, side: f32, look: &Look) -> El {
     place().children(signs(facts, side, true, look).into_iter().flatten())

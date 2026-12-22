@@ -2,17 +2,20 @@
 
 use crucible_kit::Look;
 use crucible_theme::{font, icons};
-use rune::{El, TextStyle, col, icon, row, text};
+use rune::{Color, El, TextStyle, col, icon, row, text};
 use rune_kit::{HoverCard, Placement};
 
+use super::facts::of_thread;
 use super::row::anchor;
 use crate::app::App;
 use crate::emblem::{self, emblem};
 use crate::others::Thing;
-use crate::overview;
+use crate::overview::{self, Status};
 
 /// The title is closer than elsewhere, as it may take several lines.
 const TITLE: TextStyle = TextStyle { line_height: 15.0, ..font::SMALL_MEDIUM };
+/// A sentence that may take two lines.
+const CLOSE: TextStyle = TextStyle { line_height: 16.0, ..font::SMALL };
 
 pub fn card(app: &App, look: &Look, layer: &mut Vec<El>) {
     let (t, texts, list) = (&look.theme.t, look.texts, &app.list);
@@ -31,7 +34,9 @@ pub fn card(app: &App, look: &Look, layer: &mut Vec<El>) {
     let title = if thread.title.is_empty() { texts.new_thread } else { &thread.title };
     let project = overview::project(app, thread);
     let shared = || app.repositories.get(&thread.project?)?.as_ref()?.branch.clone();
-    let branch = thread.branch.clone().or_else(shared);
+    let drifted = app.has_drifted(thread);
+    let ran_on = thread.ran_on.clone().filter(|_| drifted);
+    let branch = thread.branch.clone().or(ran_on).or_else(shared);
     let folder =
         thread.branch.is_some().then(|| thread.workdir.rsplit(['/', '\\']).find(|it| !it.is_empty()));
     let model = app.account_of(thread).map(|of| {
@@ -44,6 +49,22 @@ pub fn card(app: &App, look: &Look, layer: &mut Vec<El>) {
         };
         line("model", sign, said, false)
     });
+    let warns = |key: &str, said: &str, ink: Color| {
+        let sign = row().size(16.0, 16.0).center().child(icon(&icons::ALERT_CIRCLE, 12.0).color(ink));
+        let said = text(said.to_owned()).font(CLOSE).color(ink).wrap().w(0.0).grow(1.0);
+        row().key(key.to_owned()).w_full().gap(6.0).items_start().child(sign.a11y_hidden()).child(said)
+    };
+    let drifted = drifted.then(|| warns("drifted", texts.on_other_branch, t.warning));
+    let run = app.terminals.iter().filter(|it| of_thread(it, thread.id)).count();
+    let run = (run > 0).then(|| {
+        let sign = icon(&icons::SQUARE_TERMINAL, 12.0).color(t.success_foreground);
+        line("terminals", sign, (texts.terminals_run)(run), false)
+    });
+    let failed = match overview::status(app, thread) {
+        Status::Failed => Some(warns("failed", texts.error_occurred, look.theme.error)),
+        Status::Limited => Some(warns("failed", texts.limit_stopped, t.warning)),
+        _ => None,
+    };
     let home = app.home_of(Thing::Thread(thread.id));
     let (machine, of) = (app.picture_of(&home), app.name_of(&home));
     let title = text(title.to_owned()).key("title").font(TITLE).color(t.foreground).wrap();
@@ -55,7 +76,10 @@ pub fn card(app: &App, look: &Look, layer: &mut Vec<El>) {
         .child(line("machine", sign(machine), of, false))
         .children(branch.map(|it| line("branch", sign(&icons::GIT_BRANCH), it, true)))
         .children(folder.flatten().map(|it| line("folder", sign(&icons::FOLDER_GIT_2), it.to_owned(), true)))
-        .children(model);
+        .children(drifted)
+        .children(model)
+        .children(run)
+        .children(failed);
     HoverCard::new("thread-card")
         .anchor_key(anchor(thread.id))
         .placement(Placement::RightStart)

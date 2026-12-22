@@ -205,6 +205,8 @@ fn the_list_shows_only_some_computers() {
     // Without any computer it says so, and leads back.
     window.click("/homes/computer-0/take");
     window.settle();
+    window.click("/homes/computer-2/take");
+    window.settle();
     assert!(homes(&window).is_empty() && window.shows(texts().no_environments));
     window.press(Key::Escape);
     window.rt.update(|app, _| app.limit_to(Vec::new()));
@@ -240,11 +242,19 @@ fn a_project_is_pinned_and_set_from_the_filter() {
     window.click("/tools/scope-trigger/scope");
     window.settle();
     let has = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
-    assert!(!has(&window, "/scope-2/acts/pin") && has(&window, "/scope-2/badge"));
-    window.press(Key::Down);
-    window.press(Key::Down);
+    // The one that is also on another computer says so.
+    let all = window.rt.elements();
+    let line =
+        all.iter().find_map(|it| it.path.strip_suffix("/badge")?.rsplit('/').next()).unwrap().to_owned();
+    let at: usize = line.strip_prefix("scope-").unwrap().parse().unwrap();
+    let act = |act: &str| format!("/{line}/acts/{act}");
+    assert!(!has(&window, &act("pin")) && !has(&window, &act("settings")));
+    // The line of all projects is the one it starts at.
+    for _ in 1..at {
+        window.press(Key::Down);
+    }
     window.settle();
-    assert!(has(&window, "/scope-2/acts/pin") && has(&window, "/scope-2/acts/settings"));
+    assert!(has(&window, &act("pin")) && has(&window, &act("settings")));
     window.press(Key::ContextMenu);
     window.settle();
     assert_eq!(window.rt.state.page, Some(Page::Projects));

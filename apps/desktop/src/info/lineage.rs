@@ -2,7 +2,7 @@
 
 use crucible_chat::Agent;
 use crucible_kit::{Button, Kind, Look, Size, duration, working};
-use crucible_proto::{Team, Thread, ThreadId, ToolState};
+use crucible_proto::{Team, Thread, ThreadId, ToolState, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Tx, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, Placement, Switch};
@@ -42,7 +42,10 @@ pub fn threads(app: &App, look: &Look) -> Option<El> {
     let mut given: Vec<ThreadId> = app.tasks.iter().filter(|it| *it.1 == open).map(|it| *it.0).collect();
     given.sort();
     let (busy, done): (Vec<_>, Vec<_>) = given.into_iter().partition(|it| works(*it));
-    let task = |id: ThreadId| thread(id, Some(open), &icons::BOT, format!("task-{id}"));
+    let task = |id: ThreadId| {
+        let line = thread(id, Some(open), &icons::BOT, format!("task-{id}"));
+        if works(id) { split(&format!("works-{id}"), line, stop(app, id, look), false, look) } else { line }
+    };
     let agents = app.chat.agents(app.now);
     let (now, before): (Vec<_>, Vec<_>) = agents.iter().partition(|it| it.state == ToolState::Running);
     let count = busy.len() + now.len();
@@ -89,6 +92,18 @@ pub fn threads(app: &App, look: &Look) -> Option<El> {
         button.help(label).build(look, toggle).key("subagents").expanded(shown)
     });
     section("lineage", std::iter::once(heading(&said, all, look)).chain(lines).collect())
+}
+
+/// At the end of the line of a thread that works for the open one, while the pointer is on it.
+fn stop(app: &App, id: ThreadId, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    if app.state.turns.get(&id).is_some_and(|it| it.state == TurnState::Stopping) {
+        return row().size(size::DETAIL, size::DETAIL).center().child(working(look, t.muted_foreground));
+    }
+    let sign = Button::sign(&icons::PLAYER_STOP_FILLED, texts.stop_subagent).kind(Kind::GhostMuted);
+    let sign = sign.size(Size::Xs).ink(t.destructive).sign_size(12.0).help(texts.stop_subagent);
+    let stop = sign.build(look, move |app: &mut App| app.stop_thread(id));
+    stop.key("stop").group_opacity(0.0, 1.0)
 }
 
 /// At the end of the line of the thread that the open one branched off from.

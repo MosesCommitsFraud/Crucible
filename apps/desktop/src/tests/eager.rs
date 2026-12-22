@@ -129,3 +129,14 @@ fn whoever_works_for_a_thread_does_not_cover_what_the_user_chose() {
     window.settle();
     assert_eq!(shown(&window), Some(Tab::Files));
 }
+
+#[test]
+fn whoever_works_for_a_thread_can_be_stopped_from_its_card() {
+    let (mut window, first, _) = window(false);
+    let helper = helps(&mut window, first, 0, TurnState::Running);
+    let stop = format!("/works-{helper}/stop");
+    let there = |window: &Window, path: &str| window.rt.elements().iter().any(|it| it.path.ends_with(path));
+    assert!(there(&window, &stop));
+    helps(&mut window, first, 0, TurnState::Finished);
+    assert!(!there(&window, &stop));
+}

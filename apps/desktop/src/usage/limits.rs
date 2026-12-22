@@ -62,6 +62,15 @@ pub fn elapsed(limit: &Limit, now: Time) -> Option<f64> {
     Some((1.0 - (resets - now) as f64 / length as f64).clamp(0.0, 1.0))
 }
 
+/// How the use of a window goes with the time that is over of it.
+pub fn pace(limit: &Limit, now: Time, texts: &Texts) -> Option<&'static str> {
+    Some(match Pace::of(1.0 - left(limit, now) / 100.0, elapsed(limit, now)?) {
+        Pace::Ahead => texts.ahead_of_pace,
+        Pace::On => texts.at_pace,
+        Pace::Under => texts.under_pace,
+    })
+}
+
 pub fn from_now(time: Time, texts: &Texts) -> String {
     let minutes = time.div_ceil(MINUTE).max(1) as usize;
     if minutes < 60 {
@@ -508,5 +517,18 @@ mod tests {
         assert_eq!(Pace::of(0.24, 0.4), Pace::Under);
         assert_eq!(Pace::of(0.44, 0.4), Pace::On);
         assert_eq!(Pace::of(0.46, 0.4), Pace::Ahead);
+        let limit = |used, resets| Limit {
+            window: "five_hour".into(),
+            lasts: None,
+            used: Some(used),
+            resets,
+            warned: false,
+            reached: false,
+        };
+        let now = 10 * DAY;
+        let half = Some(now + 150 * MINUTE);
+        assert_eq!(pace(&limit(0.9, half), now, &ENGLISH), Some("Ahead of pace"));
+        assert_eq!(pace(&limit(0.1, half), now, &ENGLISH), Some("Under pace"));
+        assert_eq!(pace(&limit(0.5, None), now, &ENGLISH), None);
     }
 }

@@ -1,6 +1,6 @@
 //! How much is left or used of something: the limits of the account, the memory of the conversation and the computer.
 
-use crucible_kit::{Look, Texts};
+use crucible_kit::{Look, Texts, clock};
 use crucible_proto::strain::{Drive, Short};
 use crucible_proto::{Context, Load, Time};
 use crucible_theme::{font, size};
@@ -80,9 +80,20 @@ pub fn usage(app: &App, look: &Look) -> Option<El> {
         let shown = limits::shown(f64::from(left), used) as f32;
         let words = if used { texts.percent_used } else { texts.percent_left };
         let name = limits::named(&limit, texts);
+        let mut said = vec![format!("{name}: {}", words.replacen("{}", &shown.to_string(), 1))];
+        said.extend(limits::pace(&limit, now, texts).zip(limits::elapsed(&limit, now)).map(
+            |(pace, over)| {
+                let time = (100.0 - over * 100.0).round().to_string();
+                format!("{pace} · {}", texts.window_left.replacen("{}", &time, 1))
+            },
+        ));
+        said.extend(limit.resets.filter(|it| *it > now).map(|it| {
+            let after = crate::usage::span(it - now, texts);
+            texts.limit_again_at.replacen("{in}", &after, 1).replacen("{at}", &clock(texts, it, now), 1)
+        }));
         Meter {
             key: limit.window.clone(),
-            said: format!("{name}: {}", words.replacen("{}", &shown.to_string(), 1)),
+            said: said.join("\n"),
             name,
             full: Some(shown),
             tick: limits::elapsed(&limit, now).map(|it| limits::shown(100.0 - it * 100.0, used) as f32),
@@ -276,7 +287,7 @@ fn line(meter: Meter, (name, bar, value): (f32, f32, f32), look: &Look) -> El {
         .center_y()
         .radius(size::CONTROL_RADIUS)
         .label(if meter.said.starts_with(&meter.name) {
-            meter.said.clone()
+            meter.said.replace('\n', ". ")
         } else {
             format!("{}: {}. {}", meter.name, meter.value, meter.said.replace('\n', ". "))
         })

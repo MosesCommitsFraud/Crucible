@@ -44,11 +44,15 @@ pub struct Facts<'a> {
     pub now: Time,
 }
 
+/// Whether a program runs in it, and it belongs to that thread.
+pub fn of_thread(terminal: &Terminal, id: ThreadId) -> bool {
+    terminal.place == TerminalPlace::Thread { thread: id } && !terminal.ended
+}
+
 impl<'a> Facts<'a> {
     pub fn of(app: &'a App, thread: &'a Thread) -> Self {
         let id = thread.id;
         let home = app.home_of(Thing::Thread(id));
-        let here = |it: &Terminal| it.place == TerminalPlace::Thread { thread: id } && !it.ended;
         let helps = |(of, giver): &(&_, &_)| **giver == id && app.state.active_turn(**of).is_some();
         Self {
             title: &thread.title,
@@ -64,7 +68,7 @@ impl<'a> Facts<'a> {
             lit: app.open == Some(id) || app.list.marks.has(id),
             machine: (app.picture_of(&home), app.name_of(&home)),
             step: app.list.steps.get(&id).map(String::as_str),
-            terminals: app.terminals.iter().any(here),
+            terminals: app.terminals.iter().any(|it| of_thread(it, id)),
             helpers: app.tasks.iter().filter(helps).count(),
             pull: app.list.pulls.get(&id).map(|it| (it.number, it.state, it.checks)),
             issues: thread.links.iter().filter_map(|it| issue(app, it.key())).collect(),

@@ -86,6 +86,7 @@ pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     };
     let any = !app.state.projects.is_empty();
     let new = button(&icons::SQUARE_PEN, look.texts.new_thread, look, SIDE, size::ICON).key("new");
+    let new = new.help(new_said(app, look));
     let new = if any || !app.state.threads.is_empty() {
         new.on_press(|app: &mut App, tx: &mut Tx| {
             if tx.mods().shift {
@@ -108,6 +109,20 @@ pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .child(search)
         .children(any.then(|| menu(app, look, layer)))
         .child(new)
+}
+
+/// What the button does, and what it does with Shift where that is something else.
+fn new_said(app: &App, look: &Look) -> String {
+    let texts = look.texts;
+    let with = |said: &str, of| match app.shortcuts.said(of, texts) {
+        Some(keys) => format!("{said} ({keys})"),
+        None => said.to_owned(),
+    };
+    let first = with(texts.new_thread, Shortcut::NewThread);
+    if app.place().is_some() || overview::offered(app).len() < 2 {
+        return first;
+    }
+    format!("{first}\n{}", with(texts.new_thread_shift, Shortcut::NewHere))
 }
 
 /// The menu of what was looked for last.

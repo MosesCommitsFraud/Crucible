@@ -2,7 +2,7 @@
 
 use crucible_kit::Look;
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, col, icon, row, spacer, text};
+use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, spacer, text};
 
 use super::facts::Facts;
 use super::layout::{Layout, Line, Part, Piece};
@@ -33,7 +33,7 @@ pub fn card(
     facts: &Facts,
     layout: &Layout,
     renamed: Option<El>,
-    end: impl FnOnce(El) -> El,
+    end: impl FnOnce(Option<El>) -> El,
     look: &Look,
 ) -> El {
     let [top, middle, bottom] = layout.folded(|it| facts.has(it));
@@ -46,11 +46,9 @@ pub fn card(
     let time = layout.on(Line::Top).last().filter(|it| it.part == Part::Time);
     let shown = if let Some(time) = time {
         top.retain(|it| it.key() != time.key());
-        state::slot(facts, 14.0, true, look)
-    } else if layout.has(Part::Time) {
-        row().key("state")
+        Some(state::slot(facts, 14.0, true, look))
     } else {
-        state::only(facts, 14.0, look)
+        (!layout.has(Part::Time)).then(|| state::only(facts, 14.0, look))
     };
     let rest = top.split_off(usize::from(top.first().is_some_and(|it| it.part == Part::ProjectIcon)));
     let pinned = facts.pinned.then(|| pin(look));
@@ -200,12 +198,8 @@ fn pull(facts: &Facts, look: &Look) -> Option<El> {
     let badge = badge("pull", glyph, color, &number.to_string()).label(label);
     // An example in the settings leads nowhere.
     let Some(thread) = facts.thread else { return Some(badge) };
-    Some(badge.cursor(Cursor::Pointer).role("button").on_press(move |app: &mut App| {
-        app.open(thread);
-        if let Some(project) = app.project() {
-            app.visit_pull(project, number);
-        }
-    }))
+    let badge = badge.cursor(Cursor::Pointer).role("button");
+    Some(badge.on_press(move |app: &mut App, tx: &mut Tx| app.open_pull_of(thread, tx)))
 }
 
 /// The one it is linked to, or how many there are. As long as one is open, they look like it.

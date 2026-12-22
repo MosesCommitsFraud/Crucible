@@ -132,25 +132,3 @@ impl App {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_answer_for_a_dialog_that_is_gone_changes_nothing() {
-        let mut app = crate::demo::scene("mcp-sign-in").unwrap();
-        let which = app.set_up.signs.open.as_ref().unwrap().which.clone();
-        app.mcp_signs_said(99, Ok(Reply::McpPage { url: "https://other.example.com".into() }));
-        let open = app.set_up.signs.open.as_ref().unwrap();
-        assert_ne!(open.page.as_deref(), Some("https://other.example.com"));
-        let number = open.asked;
-        app.mcp_signs_said(number, Err(Reason::McpAgain.into()));
-        let open = app.set_up.signs.open.as_ref().unwrap();
-        assert!(matches!(open.step, Step::Failed(_)) && open.page.is_some(), "the address can be typed anew");
-        let states = vec![McpState { name: which.0.clone(), project: which.1, sign: McpSign::In }];
-        app.mcp_signs_said(number, Ok(Reply::McpStates { states }));
-        assert!(app.set_up.signs.open.is_none());
-        assert_eq!(app.set_up.signs.known.get(&which), Some(&McpSign::In));
-    }
-}

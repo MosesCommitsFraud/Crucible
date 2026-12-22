@@ -61,6 +61,7 @@ pub struct Kept {
     pub aside: Aside,
     pub files: Habits,
     pub settings: Settings,
+    pub rows: crate::sidebar::Layout,
     /// The pages looked at last in the browser.
     pub visits: crate::browser::visits::Visits,
     /// What the page of the usage shows.

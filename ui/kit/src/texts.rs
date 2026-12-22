@@ -242,14 +242,12 @@ texts! {
     only_agent: "Nur Threads mit {}", "Only threads with {}";
     group_by_project: "Threads nach Projekt gruppieren", "Group threads by project";
     ungroup: "Threads in einer Liste zeigen", "Show threads in one list";
-    machine_below: "Computer", "Computer";
     only: "Nur", "Only";
     show_all: "Alle anzeigen", "Show all";
     needs_you: "Braucht dich", "Needs you";
     works: "Arbeitet", "Working";
     rests: "Ruht", "Idle";
     unread: "Fertig, noch nicht gelesen", "Done, not read yet";
-    second_line: "Zweite Zeile", "Second line";
     in_work: "In Arbeit", "Working";
     ways_shown: "Navigationseinträge", "Navigation entries";
     ways_shown_detail: "Wähle die Links für die Seitenleiste. Einstellungen bleibt immer sichtbar.", "Choose which links appear in the sidebar. Settings always stays visible.";
@@ -257,7 +255,7 @@ texts! {
     boring_sidebar: "Schlichte Seitenleiste (nach Projekt gruppieren)", "Boring sidebar (group by project)";
     boring_sidebar_detail: "Threads in der Seitenleiste in Projektordnern gruppieren. Angeheftete Threads bleiben oben, Zurückgestellte und Erledigte bleiben unter den Ordnern.", "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.";
     two_lines: "Zweizeilige Ordnerzeilen", "Two-line folder rows";
-    two_lines_detail: "Ordner-Threads in zwei Zeilen anzeigen: der Titel, darunter, was du hier wählst.", "Show folder threads on two lines: the title, then what you choose here.";
+    two_lines_detail: "Ordner-Threads in zwei Zeilen anzeigen: der Titel, darunter die Elemente, die du in „Darstellung“ auf der Thread-Karte der Seitenleiste platzierst.", "Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.";
     project_order: "Projektreihenfolge", "Project order";
     project_order_detail: "Reihenfolge der Projekte in der Projektauswahl der Seitenleiste und in der Befehlspalette.", "Order of projects in the sidebar project picker and command palette.";
     last_message: "Letzte eigene Nachricht", "Last user message";

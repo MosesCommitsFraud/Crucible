@@ -60,18 +60,6 @@ impl Order {
     pub const ALL: [Self; 3] = [Self::Written, Self::Made, Self::Own];
 }
 
-/// What stands below the title of a thread.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Below {
-    Nothing,
-    /// The computer it works on.
-    #[default]
-    Machine,
-    Branch,
-    Step,
-}
-
 /// What the list is limited to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Only {

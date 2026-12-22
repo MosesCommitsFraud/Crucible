@@ -26,7 +26,7 @@ use crate::files::{Editor, EditorKind};
 use crate::link::{News, PullsFound};
 use crate::notices::{Told, Why};
 use crate::others::{Joining, Step};
-use crate::overview::{self, Below, Grouping, Only};
+use crate::overview::{self, Grouping, Only};
 use crate::palette::View;
 use crate::preparing::Known;
 use crate::project::Listed;
@@ -35,6 +35,7 @@ use crate::restore::GoingBack;
 use crate::said::Seeker;
 use crate::screen::Shown;
 use crate::settings::{Language, Page};
+use crate::sidebar::{Below, Layout};
 use crate::sorting::Row;
 use crate::tabs::Tab;
 use crate::terminals::{Group, Rack};
@@ -462,7 +463,7 @@ const OWN: &[Scene] = &[
     ("two-lines", |app| {
         conversation(app, TurnState::Waiting);
         approval(app);
-        app.settings.below = Below::Branch;
+        app.list.layout = Layout::after(Below::Branch);
         app.number_threads(true);
     }),
     ("one-list", |app| {

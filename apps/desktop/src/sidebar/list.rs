@@ -8,7 +8,7 @@ use crucible_proto::{Thread, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Tx, col, el, icon, row, spacer, text};
 
-use super::{RING, folder, row as thread, small};
+use super::{RING, folder, parts, row as thread, small};
 use crate::app::{App, Connection};
 use crate::making;
 use crate::overview::{self, Grouping, Shelf};
@@ -77,7 +77,7 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
             list.extend(pinned(app, look));
             let (waiting, _) = overview::inbox(app);
             if !waiting.is_empty() {
-                list.push(group("inbox", None, cards(waiting, look)));
+                list.push(group("inbox", None, cards(app, waiting, look)));
             }
         }
         Grouping::Project => {
@@ -86,7 +86,7 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
             let free = overview::without_project(app);
             if !free.is_empty() {
                 let heading = heading(texts.without_project, free.len(), look);
-                list.push(group("free", Some(heading), cards(free, look)));
+                list.push(group("free", Some(heading), cards(app, free, look)));
             }
         }
     }
@@ -106,7 +106,7 @@ fn pinned(app: &App, look: &Look) -> Option<El> {
     if pinned.is_empty() {
         return app.drags_to(Row::Pins).then(|| pin_here(app, look));
     }
-    Some(group("pinned", None, cards(pinned, look)))
+    Some(group("pinned", None, cards(app, pinned, look)))
 }
 
 /// Takes the first thread that is pinned by dragging it.
@@ -162,7 +162,7 @@ fn working(app: &App, look: &Look) -> Option<El> {
     threads.retain(|it| open || app.open == Some(it.id));
     let heading = folding(look.texts.in_work, count, open, look)
         .on_press(|app: &mut App| app.list.working = !app.list.working);
-    (count > 0).then(|| group("working", Some(heading), cards(threads, look)))
+    (count > 0).then(|| group("working", Some(heading), cards(app, threads, look)))
 }
 
 /// A heading that shows and hides what is below it.
@@ -257,8 +257,8 @@ pub fn step(glyph: &'static Icon, turned: bool, said: &str, look: &Look) -> El {
 }
 
 /// Threads that say themselves which project they belong to.
-fn cards(threads: Vec<&Thread>, look: &Look) -> Option<El> {
-    on_demand(threads, size::THREAD_CARD + 4.0, look, |app, it, look| {
+fn cards(app: &App, threads: Vec<&Thread>, look: &Look) -> Option<El> {
+    on_demand(threads, parts::high(&app.list.layout) + 4.0, look, |app, it, look| {
         // What takes the press is what it is dragged by.
         col().w_full().py(2.0).child(movable(app, it, thread::card(app, it, look), look))
     })

@@ -62,7 +62,7 @@ use crate::rewind::Coming;
 use crate::said::Hits;
 use crate::settings::{Page, Picturing, Settings};
 use crate::shortcuts::{Binding, Shortcuts};
-use crate::sidebar::{Edge, Scope, Submenu};
+use crate::sidebar::{Below, Edge, Layout, Scope, Submenu};
 use crate::snooze::Custom;
 use crate::sorting::{Place, Row};
 use crate::start::Start;
@@ -163,6 +163,8 @@ pub struct Sidebar {
     pub pointed: Option<ThreadId>,
     pub hits: Hits,
     pub grouping: Grouping,
+    /// What the row of a thread shows, and where.
+    pub layout: Layout,
     pub order: Order,
     /// The menu that limits it to projects.
     pub scope: Option<Scope>,
@@ -809,6 +811,11 @@ impl App {
         self.review.set_aside(kept.aside);
         self.files.set_habits(kept.files);
         self.settings = kept.settings;
+        self.list.layout = kept.rows;
+        if let Some(below) = self.settings.below.take() {
+            self.settings.two_lines = below != Below::Nothing;
+            self.list.layout = Layout::after(below);
+        }
         self.settle_changes();
         self.spending.shown = kept.usage;
         self.pull_list.search = TextEdit::new(&kept.pulls.words);
@@ -865,6 +872,7 @@ impl App {
             aside: self.review.aside(),
             files: self.files.habits(),
             settings: self.settings,
+            rows: self.list.layout.clone(),
             usage: self.spending.shown.clone(),
             pulls: self.pull_list.wanted.clone(),
             pull_views: self.pull_list.views.kept.clone(),

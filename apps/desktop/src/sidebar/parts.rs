@@ -1,0 +1,188 @@
+//! The lines of a thread's row, with the parts on them where the user put them.
+
+use crucible_kit::Look;
+use crucible_theme::{font, icons, size};
+use rune::{El, Icon, col, icon, row, spacer, text};
+
+use super::facts::Facts;
+use super::layout::{Layout, Line, Part, Piece};
+use super::row::titled;
+use super::state;
+use crate::app::App;
+use crate::emblem::{self, emblem};
+use crate::overview::Status;
+use crate::pull;
+
+/// How high a line is.
+const LINE: f32 = 20.0;
+/// The least that a crowded line leaves of a title.
+const TITLE: f32 = 48.0;
+
+/// How high the row of a thread is that says itself which project it belongs to, if it has something on all lines.
+pub fn high(layout: &Layout) -> f32 {
+    let more = layout.wraps() && (layout.level || layout.titled() == Line::Top);
+    size::THREAD_CARD + if more { 20.0 } else { 0.0 }
+}
+
+/// The face of a row with its project. `end` draws the end of its first line around what is shown there, and
+/// `renamed` is the field that stands in for the title.
+pub fn card(
+    app: &App,
+    facts: &Facts,
+    layout: &Layout,
+    renamed: Option<El>,
+    end: impl FnOnce(El) -> El,
+    look: &Look,
+) -> El {
+    let [top, middle, bottom] = layout.folded(|it| facts.has(it));
+    let (titled, wraps) = (layout.titled(), layout.wraps());
+    // The first line gets narrower under the pointer, where a title must not break anew.
+    let grows = wraps && titled != Line::Top && !layout.level;
+    let mut line = Row { app, facts, look, wraps, renamed };
+    let mut top = top.unwrap_or_default();
+    // At the end of the first line the time makes room for what can be done with the thread.
+    let time = layout.on(Line::Top).last().filter(|it| it.part == Part::Time);
+    let shown = if let Some(time) = time {
+        top.retain(|it| it.key() != time.key());
+        state::slot(facts, 14.0, true, look)
+    } else if layout.has(Part::Time) {
+        row().key("state")
+    } else {
+        state::only(facts, 14.0, look)
+    };
+    let rest = top.split_off(usize::from(top.first().is_some_and(|it| it.part == Part::ProjectIcon)));
+    let pinned = facts.thread.pinned.then(|| pin(look));
+    let parts = line.parts(&top).into_iter().chain(pinned).chain(line.parts(&rest)).collect::<Vec<_>>();
+    let parts = row().key("parts").grow(1.0).shrink().min_w(0.0).gap(6.0).center_y().children(parts);
+    let two = |it: El, on: Line, one: f32| match (wraps && titled == on, grows) {
+        (false, _) => it.h(one).center_y(),
+        (true, true) => it.min_h(LINE).items_start(),
+        (true, false) => it.h(2.0 * LINE).items_start(),
+    };
+    let first = two(row().key("top").w_full().gap(6.0), Line::Top, LINE);
+    let first = first.child(parts).child(end(shown));
+    let second = middle.map(|it| {
+        let place = row().key("second").w_full().mt(4.0).gap(6.0);
+        two(place, Line::Middle, LINE).children(line.parts(&it))
+    });
+    let last = bottom.map(|it| {
+        let place = row().key("about").w_full().mt(2.0).gap(6.0);
+        let high = if titled == Line::Bottom { LINE } else { 16.0 };
+        two(place, Line::Bottom, high).children(line.parts(&it))
+    });
+    col().px(10.0).py(8.0).child(first).children(second).children(last)
+}
+
+/// The same for a row below its project: what stands beside the title, and the line below it.
+pub fn nested(app: &App, facts: &Facts, layout: &Layout, look: &Look) -> (Vec<El>, Option<El>) {
+    let [beside, below] = layout.nested(|it| facts.has(it));
+    let mut line = Row { app, facts, look, wraps: false, renamed: None };
+    let beside = beside.map(|it| line.parts(&it)).unwrap_or_default();
+    let place = || row().key("about").w_full().h(16.0).gap(6.0).center_y();
+    (beside, below.map(|it| place().children(line.parts(&it))))
+}
+
+struct Row<'a> {
+    app: &'a App,
+    facts: &'a Facts<'a>,
+    look: &'a Look,
+    wraps: bool,
+    renamed: Option<El>,
+}
+
+impl Row<'_> {
+    fn parts(&mut self, pieces: &[Piece]) -> Vec<El> {
+        // A spacer takes the room that is left, else the title does.
+        let stretches = !pieces.iter().any(|it| it.part == Part::Spacer);
+        pieces.iter().filter_map(|it| self.part(*it, stretches)).collect()
+    }
+
+    fn part(&mut self, piece: Piece, stretches: bool) -> Option<El> {
+        let (facts, look) = (self.facts, self.look);
+        let place = |key, sign, said: &str| Some(place(key, sign, said, piece.other, look));
+        match piece.part {
+            Part::Title => {
+                let title = self.renamed.take().unwrap_or_else(|| title(facts, self.wraps, look));
+                Some(if stretches { title } else { title.grow(0.0) })
+            }
+            Part::ProjectIcon => Some(sign(self.app, facts, 16.0, look)),
+            Part::ProjectName => {
+                facts.project.map(|it| small(&it.name, look).key("project").truncate().shrink())
+            }
+            Part::Environment => place("machine", facts.machine.0, &facts.machine.1),
+            Part::Branch => place("branch", &icons::GIT_BRANCH, facts.thread.branch.as_deref()?),
+            Part::Step => place("step", &icons::LIST_DETAILS, facts.step?),
+            Part::Terminals => facts.terminals.then(|| terminals(look)),
+            Part::PullRequest => pull(facts, look),
+            Part::Agent => {
+                facts.provider.map(|it| emblem::agent_in(it, look.theme.t.secondary_label, 14.0).opacity(0.6))
+            }
+            Part::Subagents => helpers(facts, look),
+            Part::Time => Some(state::slot(facts, 14.0, true, look).shrink()),
+            Part::Spacer => Some(spacer()),
+        }
+    }
+}
+
+fn small(said: &str, look: &Look) -> El {
+    text(said.to_owned()).font(font::SMALL).color(look.theme.t.secondary_label)
+}
+
+/// Where it works, with its name unless that is `bare`.
+fn place(key: &'static str, sign: &'static Icon, said: &str, bare: bool, look: &Look) -> El {
+    let sign = icon(sign, 14.0).key("sign").color(look.theme.t.muted_foreground).a11y_hidden();
+    let place = row().key(key).center_y();
+    if bare {
+        return place.label(said.to_owned()).help(said.to_owned()).child(sign);
+    }
+    let said = small(said, look).key("name").truncate().shrink();
+    place.gap(6.0).min_w(0.0).shrink().child(sign).child(said)
+}
+
+pub fn title(facts: &Facts, wraps: bool, look: &Look) -> El {
+    let ink = look.theme.t.sidebar_foreground;
+    let title = text(titled(facts.thread, look).to_owned()).key("title").min_w(TITLE).grow(1.0).shrink();
+    let title = if wraps { title.wrap().max_lines(2) } else { title.truncate() };
+    if facts.recedes() {
+        title.font(font::UI).color(ink.alpha(0.75)).group_color(ink)
+    } else {
+        title.font(font::UI_MEDIUM).color(ink)
+    }
+}
+
+pub fn pin(look: &Look) -> El {
+    let color = look.theme.t.sidebar_muted.alpha(0.65);
+    icon(&icons::PIN, 12.0).key("pinned").color(color).label(look.texts.pin)
+}
+
+/// What the project of a thread is recognised by.
+pub fn sign(app: &App, facts: &Facts, side: f32, look: &Look) -> El {
+    match facts.project {
+        Some(project) => emblem(app, project, look, side),
+        None => icon(&icons::FOLDER, side).color(super::quiet(look)).a11y_hidden(),
+    }
+}
+
+pub fn terminals(look: &Look) -> El {
+    let sign = icon(&icons::SQUARE_TERMINAL, 14.0).color(look.theme.t.success_foreground);
+    row().key("terminals").center_y().label(look.texts.terminal).child(sign)
+}
+
+fn helpers(facts: &Facts, look: &Look) -> Option<El> {
+    let sign = icon(&icons::BOT, 14.0).color(look.theme.t.muted_foreground).a11y_hidden();
+    let helpers = row().key("helpers").gap(4.0).center_y().child(sign);
+    (facts.helpers > 0).then(|| helpers.child(small(&facts.helpers.to_string(), look)))
+}
+
+fn pull(facts: &Facts, look: &Look) -> Option<El> {
+    let pull = facts.pull?;
+    let (glyph, color, _, label) = pull::signs(pull, look);
+    let number = text(pull.number.to_string()).font(font::SMALL).color(color).a11y_hidden();
+    let sign = icon(glyph, 12.0).color(color).a11y_hidden();
+    Some(row().key("pull").gap(2.0).center_y().label(label).child(sign).child(number))
+}
+
+/// Whether its row is a little fainter until the pointer is there.
+pub fn faint(facts: &Facts) -> bool {
+    facts.recedes() && matches!(facts.status, Status::Working(_))
+}

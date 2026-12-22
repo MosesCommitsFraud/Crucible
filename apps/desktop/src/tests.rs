@@ -43,6 +43,7 @@ mod queue;
 mod repos;
 mod rows;
 
+mod placing;
 mod secrets;
 mod sending;
 mod sliding;
@@ -5395,12 +5396,12 @@ fn a_clone_that_ended_does_not_come_back_with_a_late_answer() {
     window.settle();
     assert!(shown(&window));
     window.rt.update(|app, _| app.hear(News::Made(running[0].project, Err(Reason::Stopped.into()))));
-    window.rt.update(|app, _| app.hear(News::Clones(running.clone())));
+    window.rt.update(|app, _| app.hear(News::Clones(None, running.clone())));
     window.settle();
     assert!(!shown(&window));
     // A lost connection ends only the waiting for it, and the daemon still names it afterwards.
     window.rt.update(|app, _| app.hear(News::from(Update::Resumed)));
-    window.rt.update(|app, _| app.hear(News::Clones(running)));
+    window.rt.update(|app, _| app.hear(News::Clones(None, running)));
     window.settle();
     assert!(shown(&window));
 }

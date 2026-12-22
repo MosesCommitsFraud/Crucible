@@ -14,11 +14,11 @@ use crate::strip::quiet;
 
 const MENU: &str = "run-on";
 
-/// The project on each of the computers, if there is a choice.
+/// The project on each of the computers, if there is a choice or it could go to one more.
 pub fn places(app: &App) -> Vec<ProjectId> {
     let Some(project) = app.project().filter(|_| app.open.is_none()) else { return Vec::new() };
     let mut places = app.places_of(project);
-    if places.len() < 2 {
+    if places.len() < 2 && app.could_place(project).is_empty() {
         places.clear();
     }
     places
@@ -133,7 +133,7 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
             .child(icon(glyph, 12.0).color(t.muted_foreground).a11y_hidden())
             .child(text(name).key("said").font(font::UI).color(t.foreground).truncate().shrink())
     };
-    let auto = app.environments.kept.balanced.then(|| {
+    let auto = (app.environments.kept.balanced && places.len() > 1).then(|| {
         let name = chosen(app, texts).filter(|_| spread).map_or(texts.balance_auto.to_owned(), |it| it.1);
         line(AUTO.into(), &icons::SCALE, name, spread).on_press(|app: &mut App, tx: &mut Tx| {
             app.details.folders = false;
@@ -152,6 +152,26 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
             },
         )
     });
+    let more = app.project().filter(|it| !app.could_place(*it).is_empty()).map(|project| {
+        let name = text(texts.place_title).key("said").font(font::UI).color(t.muted_foreground);
+        row()
+            .key("run-on-more")
+            .w_full()
+            .h(29.0)
+            .px(8.0)
+            .gap(6.0)
+            .center_y()
+            .radius(size::SMALL_RADIUS)
+            .hover(t.foreground.alpha(0.08))
+            .cursor(Cursor::Pointer)
+            .role("menuitem")
+            .label(texts.place_title)
+            .focusable(true)
+            .focus_ring(2.0, -2.0, t.ring)
+            .child(icon(&icons::PLUS, 12.0).color(t.muted_foreground).a11y_hidden())
+            .child(name.truncate().shrink())
+            .on_press(move |app: &mut App, tx: &mut Tx| app.ask_to_place(project, tx))
+    });
     let title = text(texts.run_on).font(font::SMALL_MEDIUM).color(t.muted_foreground);
     let lines = col()
         .key("computers")
@@ -161,7 +181,8 @@ pub fn list(app: &App, look: &Look) -> Option<El> {
         .focus_group()
         .focus_group_axis(FocusGroupAxis::Both)
         .children(auto)
-        .children(lines);
+        .children(lines)
+        .children(more);
     let title = row().key("title").h(28.0).px(8.0).center_y().child(title);
     Some(col().key("run-on-list").w_full().child(title).child(lines))
 }

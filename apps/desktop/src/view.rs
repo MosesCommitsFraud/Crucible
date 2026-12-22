@@ -168,6 +168,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     actions::view::dialog(app, &look, &mut layer);
     settings::tracked::dialog(app, &look, &mut layer);
     preparing::dialog(app, &look, &mut layer);
+    crate::placing::view::dialog(app, &look, &mut layer);
     settings::picture_dialog(app, &look, &mut layer);
     settings::rows_dialog(app, &look, &mut layer);
     moving::dialog(app, &look, &mut layer);

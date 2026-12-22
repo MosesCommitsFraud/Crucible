@@ -1,6 +1,6 @@
 //! One repository on two computers, which is one project.
 
-use crucible_proto::{Load, ProjectId, Repository};
+use crucible_proto::{IgnoredFile, Load, ProjectId, Repository};
 
 use super::Scene;
 use crate::app::App;
@@ -31,6 +31,25 @@ pub const SCENES: &[Scene] = &[
         }
         app.hear(News::Load(Ok(load(80))));
         app.choosing_place = Some("run-on");
+    }),
+    ("place-menu", |app| {
+        let project = alone(app);
+        app.new_thread(Some(project));
+        app.choosing_place = Some("run-on");
+    }),
+    ("place", |app| {
+        let project = alone(app);
+        app.new_thread(Some(project));
+        app.ask_to_place(project, &mut rune::Tx::default());
+        let file = |path: &str, bytes| IgnoredFile { path: path.into(), bytes };
+        let files = vec![
+            file(".env", 412),
+            file("apps/web/.env.local", 96),
+            file("crash.log", 48_200),
+            file("notes/todo.txt", 1_310),
+            file("trace.bin", 9_400_000),
+        ];
+        app.hear(News::Ignored(project, String::new(), Ok((files, false))));
     }),
     ("joined-details", |app| {
         let (here, _) = joined(app);
@@ -70,4 +89,21 @@ pub fn joined(app: &mut App) -> (ProjectId, ProjectId) {
         app.hear(News::Repository(id, Some(repository), false));
     }
     (here, there)
+}
+
+/// A project of this computer that no other one has.
+fn alone(app: &mut App) -> ProjectId {
+    super::machines(app);
+    let here = app.state.projects.keys().find(|it| app.home_of(Thing::Project(**it)).is_none());
+    let project = *here.expect("there is a project here");
+    let repository = Repository {
+        branch: Some("main".into()),
+        branches: vec!["main".into()],
+        servers: vec!["origin".into()],
+        home: Some("github.com/example/crucible".into()),
+        within: Some(String::new()),
+        address: Some("git@github.com:example/crucible.git".into()),
+    };
+    app.hear(News::Repository(project, Some(repository), false));
+    project
 }

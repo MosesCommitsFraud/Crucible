@@ -22,7 +22,7 @@ use crucible_proto::{
     TerminalId, TerminalPlace, ThreadId, Time, Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing,
     WritingNow,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 pub use self::repository::Spot;
 use self::repository::{Ask, Asker};
@@ -38,6 +38,7 @@ use crate::screen::Shown;
 use crate::tracked::Listed;
 use crate::worktree::Tree;
 
+pub mod copy;
 pub mod repository;
 
 /// Which pull requests of a project are wanted, and how many at most.
@@ -287,7 +288,12 @@ pub enum News {
     /// What can run in a terminal.
     Programs(Vec<Program>),
     /// Projects that are being cloned.
-    Clones(Vec<Cloning>),
+    /// Those of a computer, `None` for this one.
+    Clones(Option<Arc<str>>, Vec<Cloning>),
+    /// With these words in their path.
+    Ignored(ProjectId, String, crate::placing::Listed),
+    /// The project with this id is on the computer where it was wanted, without these files.
+    Placed(ProjectId, Result<Vec<copy::Uncopied>, Failure>),
     /// A new project is there, or why not.
     Made(ProjectId, Result<(), Failure>),
     Files(ThreadId, Result<Files, Failure>),
@@ -450,6 +456,10 @@ enum Wish {
     Programs,
     Clones,
     StopClone(ProjectId),
+    Ignored(ProjectId, String),
+    Place(Box<copy::Place>, copy::Side, copy::Side),
+    /// Whoever asks waits for the answer itself.
+    Ask(Box<Call>, oneshot::Sender<Result<Reply, Failure>>),
     /// Ends the daemon. The one that came with this window takes over.
     Replace,
     /// With an address, as a copy of what is there.
@@ -532,6 +542,8 @@ impl Wish {
             | Self::Attach(Some(it), ..) => Some(Thing::Thread(*it)),
             Self::About(it, _) => Some(Thing::Thread(it.thread)),
             Self::Repository(it)
+            | Self::StopClone(it)
+            | Self::Ignored(it, _)
             | Self::Switch(it, ..)
             | Self::Setup(it)
             | Self::Skills(_, Some(it))
@@ -646,6 +658,7 @@ fn from_other(address: Arc<str>, report: Report) -> Report {
             News::Update(update) => News::Other(address.clone(), update),
             News::Accounts(accounts) => News::OtherAccounts(address.clone(), accounts),
             News::Load(load) => News::OtherLoad(address.clone(), load),
+            News::Clones(None, clones) => News::Clones(Some(address.clone()), clones),
             News::Vms(None, vms, acted) => News::Vms(Some(address.clone()), vms, acted),
             News::Hosts(None, asked, said) => News::Hosts(Some(address.clone()), asked, said),
             News::Prices(None, prices) => News::Prices(Some(address.clone()), prices),
@@ -1388,8 +1401,8 @@ impl Link {
         self.wish(Wish::Programs);
     }
 
-    pub fn clones(&self) {
-        self.wish(Wish::Clones);
+    pub fn clones(&self, home: Option<&str>) {
+        self.wish_at(home, Wish::Clones);
     }
 
     pub fn clone_project(&self, project: ProjectId, address: String, folder: String) {
@@ -1417,6 +1430,23 @@ impl Link {
     /// The next connection starts the one that is there now.
     pub fn replace_daemon_of(&self, address: &str) {
         self.wish_of(address, Wish::Replace);
+    }
+
+    /// Answered with [`News::Ignored`].
+    pub fn ignored(&self, project: ProjectId, words: String) {
+        self.wish(Wish::Ignored(project, words));
+    }
+
+    /// Answered with [`News::Placed`].
+    pub fn place(&self, place: copy::Place) {
+        let side = |home: &Option<Arc<str>>| {
+            copy::Side(match home {
+                Some(address) => self.others().get(address).cloned(),
+                None => Some(self.wishes.clone()),
+            })
+        };
+        let (from, to) = (side(&place.source.0), side(&place.target.0));
+        let _ = self.wishes.send(Wish::Place(Box::new(place), from, to));
     }
 
     pub fn stop_clone(&self, project: ProjectId) {
@@ -2186,9 +2216,31 @@ async fn serve(
                     _ => None,
                 }),
                 Some(Wish::Clones) => ask(&client, Call::Clones, &report, |reply| match reply {
-                    Reply::Clones { clones } => Some(News::Clones(clones)),
+                    Reply::Clones { clones } => Some(News::Clones(None, clones)),
                     _ => None,
                 }),
+                Some(Wish::Ask(call, answer)) => {
+                    let client = client.clone();
+                    tokio::spawn(async move {
+                        let _ = answer.send(client.call(*call).await.map_err(Failure::from));
+                    });
+                }
+                Some(Wish::Place(place, from, to)) => {
+                    let report = report.clone();
+                    tokio::spawn(async move { report(copy::place(*place, from, to).await) });
+                }
+                Some(Wish::Ignored(project, words)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::IgnoredFiles { project, words: words.clone() };
+                        let listed = match client.call(call).await {
+                            Ok(Reply::Ignored { files, cut }) => Ok((files, cut)),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Ignored(project, words, listed));
+                    });
+                }
                 Some(Wish::RestoreDatabase(backup)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
@@ -2206,7 +2258,9 @@ async fn serve(
                 Some(Wish::MakeProject(project, address, folder)) => {
                     let (client, report) = (client.clone(), report.clone());
                     let call = match address {
-                        Some(address) => Call::CloneProject { project, address, folder, within: String::new() },
+                        Some(address) => {
+                            Call::CloneProject { project, address, folder, within: String::new() }
+                        }
                         None => Call::CreateProject { project, folder },
                     };
                     tokio::spawn(async move {

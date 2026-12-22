@@ -1,5 +1,6 @@
 //! New projects that are not on this computer yet: copies of a repository, and empty ones.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crucible_kit::{KeepsFocus, Look};
@@ -9,6 +10,8 @@ use rune::{Cursor, El, col, icon, row, text};
 
 use crate::app::App;
 use crate::defaults::by_host;
+use crate::handing::Home;
+use crate::others::Thing;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -55,9 +58,20 @@ impl App {
         }
     }
 
-    pub fn clones_known(&mut self, clones: Vec<Cloning>) {
+    /// The list of one computer. Those of the others stay, and so do those that it was not told about yet.
+    pub fn clones_known(&mut self, of: &Home, mut clones: Vec<Cloning>) {
+        clones.retain(|it| !self.cloned.contains(&it.project));
+        let listed: Vec<_> = clones.iter().map(|it| it.project).collect();
+        if let Some(address) = of {
+            listed.iter().for_each(|it| self.others.homes.put(Thing::Project(*it), address));
+        }
+        let mut stay = std::mem::take(&mut self.clones);
+        stay.retain(|it| {
+            let elsewhere = self.home_of(Thing::Project(it.project)) != *of;
+            !listed.contains(&it.project) && (elsewhere || self.placed.contains(it.project))
+        });
         self.clones = clones;
-        self.clones.retain(|it| !self.cloned.contains(&it.project));
+        self.clones.extend(stay);
     }
 
     /// The project is there, or it will not be.
@@ -75,8 +89,10 @@ impl App {
 
     /// Asks how far they are, as long as there are any.
     pub fn watch_clones(&self) {
-        if let Some(link) = self.link.as_ref().filter(|_| !self.clones.is_empty()) {
-            link.clones();
+        let homes: BTreeSet<Home> =
+            self.clones.iter().map(|it| self.home_of(Thing::Project(it.project))).collect();
+        if let Some(link) = &self.link {
+            homes.iter().for_each(|it| link.clones(it.as_deref()));
         }
     }
 }

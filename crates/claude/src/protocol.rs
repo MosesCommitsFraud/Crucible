@@ -15,7 +15,10 @@ pub fn user(uuid: &str, prompt: &Prompt, steer: bool) -> String {
         let source = json!({ "type": "base64", "media_type": it.media, "data": it.data });
         json!({ "type": "image", "source": source })
     });
-    let words = (!prompt.text.is_empty()).then(|| json!({ "type": "text", "text": prompt.text }));
+    // Claude Code calls a skill only where a text begins with it, and only in the last one.
+    let called = prompt.calls.and_then(|at| prompt.text.get(at..));
+    let words = std::iter::once(prompt.text.as_str()).chain(called);
+    let words = words.filter(|it| !it.is_empty()).map(|it| json!({ "type": "text", "text": it }));
     let content: Vec<Value> = images.chain(words).collect();
     let mut message = json!({
         "type": "user",

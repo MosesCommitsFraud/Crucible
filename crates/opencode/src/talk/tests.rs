@@ -469,7 +469,8 @@ fn a_conversation_is_compacted_when_asked() {
 fn what_is_added_to_a_turn_steers_it() {
     let mut talk = working();
     let image = Image { path: r"C:\a b\c.png".into(), media: "image/png", data: Blob(Vec::new()) };
-    let body = talk.steer(Prompt { text: "also this".into(), images: vec![image] }).remove(0).body.unwrap();
+    let body =
+        talk.steer(Prompt { images: vec![image], ..Prompt::from("also this") }).remove(0).body.unwrap();
     assert_eq!(body["delivery"], "steer");
     assert_eq!(body["files"][0]["uri"], "file:///C:/a%20b/c.png");
     assert_eq!(tell(&mut talk, "session.inbox.delivered", json!({ "inboxID": "msg_x" })).events, []);

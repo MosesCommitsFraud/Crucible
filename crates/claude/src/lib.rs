@@ -13,15 +13,15 @@ mod todos;
 mod tools;
 mod translate;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use crucible_agent::history::History;
 use crucible_agent::process::{MARK, Program, SharedAccount, start};
 use crucible_agent::question::{Answering, Question};
-use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn};
-use crucible_proto::{Account, Capabilities, Limit, Mode, Model};
+use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn, skills};
+use crucible_proto::{Account, Capabilities, Limit, Mode, Model, Skill, SkillSource};
 
 pub use install::find;
 use translate::Translator;
@@ -54,6 +54,13 @@ impl Claude {
 
     fn environment(&self) -> Environment {
         self.login.as_ref().map(|it| (FOLDER, it.folder.clone()))
+    }
+
+    /// Where its settings and conversations are.
+    fn folder(&self) -> Option<PathBuf> {
+        let own = self.login.as_ref().map(|it| it.folder.clone());
+        own.or_else(|| std::env::var_os(FOLDER).map(PathBuf::from))
+            .or_else(|| Some(std::env::home_dir()?.join(".claude")))
     }
 
     fn check_later(&self) {
@@ -107,6 +114,20 @@ impl Provider for Claude {
         Some(SignIn { program: self.program.path()?, arguments: Vec::new(), environment: self.environment() })
     }
 
+    fn skills(&self, root: Option<&Path>) -> Vec<Skill> {
+        let personal = self.folder().map(|it| (it, SkillSource::Personal));
+        let project = root.map(|it| (it.join(".claude"), SkillSource::Project));
+        let found = personal.into_iter().chain(project).flat_map(|(folder, source)| {
+            let found = skills::read(&folder.join("skills")).into_iter();
+            found.map(move |it| Skill {
+                detail: it.detail,
+                source: Some(source),
+                ..translate::skill(&it.folder)
+            })
+        });
+        found.collect()
+    }
+
     fn projects(&self) -> Vec<PathBuf> {
         let folder = self.login.as_ref().map(|it| it.folder.clone());
         let folder =
@@ -116,12 +137,8 @@ impl Provider for Claude {
     }
 
     fn history(&self) -> Option<History> {
-        let folder = self.login.as_ref().map(|it| it.folder.clone());
-        let folder = folder
-            .or_else(|| std::env::var_os(FOLDER).map(PathBuf::from))
-            .or_else(|| Some(std::env::home_dir()?.join(".claude")))?;
         Some(History {
-            folders: vec![folder.join("projects")],
+            folders: vec![self.folder()?.join("projects")],
             reader: || Box::new(history::Claude::default()),
             price: history::price,
         })

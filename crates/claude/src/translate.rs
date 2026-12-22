@@ -9,7 +9,8 @@ use crucible_agent::process::Step;
 use crucible_agent::{Ended, Prompt, ProviderEvent};
 use crucible_proto::{
     Answer, Background, Choice, Context, ItemId, ItemKind, Limit, Piece, Plugin, Question, RequestId,
-    RequestKind, Server, ServerState, Share, ShareKind, Skill, Tool, ToolClass, ToolState, TurnId, Usage,
+    RequestKind, Server, ServerState, Share, ShareKind, Skill, SkillSource, Tool, ToolClass, ToolState,
+    TurnId, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -84,8 +85,8 @@ pub struct Translator {
     /// How much fits into which model, as the last result said.
     size: Option<(String, u64)>,
     todos: Todos,
-    /// Everything that a slash can start, by its name. Which of them are skills is said with the first turn.
-    commands: HashMap<String, Skill>,
+    /// Everything that a slash can start. Which of them are skills is said with the first turn.
+    commands: Vec<Skill>,
     /// What was reported last.
     skills: Vec<Skill>,
     servers: Vec<Server>,
@@ -225,9 +226,8 @@ impl Translator {
                     self.native.clone_from(&native);
                     step.events.extend(native.map(|native| ProviderEvent::Session { native }));
                 }
-                // Other commands are for Claude's own terminal.
                 let names = line["skills"].as_array().into_iter().flatten().filter_map(Value::as_str);
-                let skills: Vec<Skill> = names.filter_map(|name| self.commands.get(name)).cloned().collect();
+                let skills = tell_apart(&self.commands, &names.collect::<Vec<_>>());
                 if !skills.is_empty() && skills != self.skills {
                     self.skills.clone_from(&skills);
                     step.events.push(ProviderEvent::Skills(skills));
@@ -671,14 +671,48 @@ fn failure(line: &Value) -> String {
         .map_or_else(|| format!("Claude Code stopped: {}", reason.unwrap_or("unknown reason")), str::to_owned)
 }
 
-fn commands(response: &Value) -> HashMap<String, Skill> {
+fn commands(response: &Value) -> Vec<Skill> {
     let commands = response["commands"].as_array().into_iter().flatten();
     let commands = commands.filter_map(|it| {
-        let name = it["name"].as_str()?.to_owned();
-        let (detail, text) = (text(&it["description"]).to_owned(), format!("/{name}"));
-        Some((name.clone(), Skill { name, detail, text, switched_off: false }))
+        let name = it["name"].as_str()?;
+        let (detail, source) = whose(name, text(&it["description"]));
+        Some(Skill { detail: detail.to_owned(), source: Some(source), ..skill(name) })
     });
     commands.collect()
+}
+
+pub fn skill(name: &str) -> Skill {
+    Skill {
+        name: name.to_owned(),
+        detail: String::new(),
+        text: format!("/{name}"),
+        switched_off: false,
+        source: None,
+    }
+}
+
+/// Claude Code writes behind a description where the skill comes from. Those of a plugin begin with its name.
+fn whose<'a>(name: &str, detail: &'a str) -> (&'a str, SkillSource) {
+    let marks = [
+        (" (user)", SkillSource::Personal),
+        (" (project)", SkillSource::Project),
+        (" (project, gitignored)", SkillSource::Project),
+        (" (bundled)", SkillSource::System),
+    ];
+    let marked = marks.into_iter().find_map(|(mark, source)| Some((detail.strip_suffix(mark)?, source)));
+    marked.unwrap_or((detail, if name.contains(':') { SkillSource::App } else { SkillSource::Other }))
+}
+
+/// The commands with the ones among them that are `skills`. Crucible has its own for what would change a session
+/// without its knowledge.
+fn tell_apart(commands: &[Skill], skills: &[&str]) -> Vec<Skill> {
+    const OWN: [&str; 3] = ["clear", "compact", "fork"];
+    let told = commands.iter().filter_map(|it| match skills.contains(&it.name.as_str()) {
+        true => Some(it.clone()),
+        false if OWN.contains(&it.name.as_str()) => None,
+        false => Some(Skill { source: None, ..it.clone() }),
+    });
+    told.collect()
 }
 
 #[cfg(test)]

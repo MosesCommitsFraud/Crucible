@@ -41,7 +41,7 @@ use crate::machine::Machine;
 use crate::making::Making;
 use crate::marks::Marks;
 use crate::memory::{self, Memory};
-use crate::mention::Mentions;
+use crate::menus::Menus;
 use crate::notices::Teller;
 use crate::others::{Others, Thing};
 use crate::overview::{self, Grouping, Only, Order, Shelf};
@@ -58,7 +58,6 @@ use crate::said::Hits;
 use crate::settings::{Page, Settings};
 use crate::shortcuts::{Binding, Shortcuts};
 use crate::sidebar::{Edge, Scope, Submenu};
-use crate::slash::Slash;
 use crate::snooze::Custom;
 use crate::sorting::{Place, Row};
 use crate::start::Start;
@@ -360,8 +359,7 @@ pub struct App {
     #[cfg(debug_assertions)]
     pub gallery: bool,
     pub picker: Option<Picker>,
-    pub slash: Slash,
-    pub mentions: Mentions,
+    pub menus: Menus,
     pub start: Start,
     /// What the open thread's agent has started and listens for connections.
     pub servers: Vec<Listening>,
@@ -554,8 +552,7 @@ impl App {
             #[cfg(debug_assertions)]
             gallery: false,
             picker: None,
-            slash: Slash::default(),
-            mentions: Mentions::default(),
+            menus: Menus::default(),
             start: Start::default(),
             servers: Vec::new(),
             palette: None,
@@ -844,7 +841,10 @@ impl App {
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, found) => self.outgoing(thread, found),
             News::Pull(thread, pull, missing) => self.pulled(thread, pull, missing),
-            News::Pulls(project, ended, result) => self.pulls_known(project, ended, result),
+            News::Pulls(project, ended, result) => {
+                self.namable_pulls(project, ended, &result);
+                self.pulls_known(project, ended, result);
+            }
             News::PullDetail(project, number, result) => self.pull_detail_known(project, number, result),
             News::CheckLog(url, log) => {
                 self.run_log_known(&url, log.clone());

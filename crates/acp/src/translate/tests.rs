@@ -342,7 +342,7 @@ fn what_is_not_about_this_turn_is_ignored() {
 fn images_are_sent_unless_the_agent_is_blind() {
     let image = Image { path: "/i.png".into(), media: "image/png", data: Blob(vec![1, 2, 3]) };
     let mut agent = Translator::new(Box::new(Plain), spec());
-    let content = agent.prompt(&Prompt { text: "look".into(), images: vec![image] }, &Value::Null).1;
+    let content = agent.prompt(&Prompt { images: vec![image], ..Prompt::from("look") }, &Value::Null).1;
     assert_eq!(
         parsed(&content)["params"]["prompt"],
         json!([
@@ -366,8 +366,13 @@ fn commands_are_known_before_the_first_message() {
         &mut agent,
         json!({ "sessionUpdate": "available_commands_update", "availableCommands": commands }),
     );
-    let skill =
-        Skill { name: "notes".into(), detail: "Writes".into(), text: "/notes".into(), switched_off: false };
+    let skill = Skill {
+        name: "notes".into(),
+        detail: "Writes".into(),
+        text: "/notes".into(),
+        switched_off: false,
+        source: None,
+    };
     assert_eq!(events, [ProviderEvent::Skills(vec![skill])]);
 }
 

@@ -8,15 +8,15 @@ mod protocol;
 mod question;
 mod translate;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use crucible_agent::history::History;
 use crucible_agent::process::{MARK, Program, SharedAccount, start};
 use crucible_agent::question::{Answering, Question};
-use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn};
-use crucible_proto::{Account, Capabilities, Mode};
+use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn, skills};
+use crucible_proto::{Account, Capabilities, Mode, Skill, SkillSource};
 use tokio::process::Command;
 
 pub use install::find;
@@ -119,6 +119,24 @@ impl Provider for Codex {
     fn projects(&self) -> Vec<PathBuf> {
         let read = self.folder().and_then(|it| std::fs::read_to_string(it.join("config.toml")).ok());
         read.map(|it| install::projects(&it)).unwrap_or_default()
+    }
+
+    fn skills(&self, root: Option<&Path>) -> Vec<Skill> {
+        let own = self.folder().map(|it| it.join("skills"));
+        let folders = [
+            own.clone().map(|it| (it, SkillSource::Personal)),
+            std::env::home_dir().map(|it| (it.join(".agents/skills"), SkillSource::Personal)),
+            root.map(|it| (it.join(".agents/skills"), SkillSource::Repo)),
+            own.map(|it| (it.join(".system"), SkillSource::System)),
+        ];
+        let found = folders.into_iter().flatten().flat_map(|(folder, source)| {
+            let found = skills::read(&folder).into_iter();
+            found.map(move |it| Skill {
+                detail: it.detail,
+                ..protocol::skill(it.name.as_deref().unwrap_or(&it.folder), source)
+            })
+        });
+        found.collect()
     }
 
     fn history(&self) -> Option<History> {

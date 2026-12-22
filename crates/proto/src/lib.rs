@@ -7,6 +7,7 @@ pub mod hello;
 pub mod ids;
 pub mod message;
 pub mod model;
+pub mod named;
 pub mod terminal;
 pub mod writing;
 
@@ -16,5 +17,6 @@ pub use hello::{Hello, Incompatible, PROTOCOL};
 pub use ids::{CommandId, HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
 pub use message::{Call, ClientMessage, Failure, FailureKind, OwnTool, Reason, Reply, ServerMessage};
 pub use model::*;
+pub use named::skills_in;
 pub use terminal::TerminalData;
 pub use writing::{Naming, Style, Writer, Writing, WritingNow};

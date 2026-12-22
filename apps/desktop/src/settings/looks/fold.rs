@@ -12,6 +12,7 @@ use crate::app::App;
 #[derive(Clone, Copy, Default)]
 pub struct Folds {
     pub fonts: bool,
+    pub composer: bool,
 }
 
 /// The last row of a group. `place` says where it is kept whether it is open.

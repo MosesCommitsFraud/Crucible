@@ -569,7 +569,9 @@ fn plugins(app: &App, account: &Account, look: &Look) -> Vec<El> {
 /// The skills the agent named last.
 fn skills(app: &App, account: &Account, look: &Look) -> Vec<El> {
     let texts = look.texts;
-    let found = reported(app, account, &app.skills, |it| &it.name);
+    let mut found = reported(app, account, &app.skills, |it| &it.name);
+    // Its commands are told along with them, but there is nothing to switch.
+    found.retain(|it| it.source.is_some());
     if found.is_empty() {
         return vec![line(look, texts.none_reported, Some(texts.reported_detail)).key("none")];
     }

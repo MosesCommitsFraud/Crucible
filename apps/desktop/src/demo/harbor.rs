@@ -14,7 +14,7 @@ use crucible_client::Update;
 const HOUR: Time = 60 * MINUTE;
 const DAY: Time = 24 * HOUR;
 
-pub const SCENES: [Scene; 29] = [
+pub const SCENES: [Scene; 33] = [
     ("harbor", |app| show(app, "Sync offline edits on reconnect")),
     ("harbor-work", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -108,7 +108,65 @@ pub const SCENES: [Scene; 29] = [
         show(app, "Sync offline edits on reconnect");
         *app.draft_mut() = TextEdit::new("Open a pull request.\nMention that the last write wins.");
     }),
+    ("harbor-commands", |app| asks(app, "/")),
+    ("harbor-files", |app| asks(app, "@")),
+    ("harbor-skills", |app| asks(app, "$")),
+    ("harbor-pulls", |app| asks(app, "#")),
 ];
+
+/// What the agent can do and which files there are, with a sign that asks for some of it.
+fn asks(app: &mut App, sign: &str) {
+    show(app, "Sync offline edits on reconnect");
+    let skill = |name: &str, detail: &str, source| Skill {
+        name: name.into(),
+        detail: detail.into(),
+        text: format!("/{name}"),
+        switched_off: false,
+        source,
+    };
+    let own = Some(SkillSource::Personal);
+    let skills = vec![
+        skill("review", "Review the current diff", None),
+        skill("init", "Write a CLAUDE.md for this repository", None),
+        skill("security-review", "Look for security problems in the diff", None),
+        skill("check-contrast", "Check text contrast in both colour schemes.", own),
+        skill("db-migration", "Write and test a database migration.", own),
+        skill("release-notes", "Write release notes from the merged pull requests.", own),
+    ];
+    let of = app.thread().map(|it| (it.account.clone(), it.project)).expect("a thread is open");
+    let project = of.1.expect("it belongs to a project");
+    app.skills.insert(of, skills);
+    let files = [
+        ".gitignore",
+        "README.md",
+        "index.html",
+        "package.json",
+        "docs/architecture.md",
+        "src/editor.ts",
+        "src/main.ts",
+        "src/sync.ts",
+        "src/theme.css",
+        "src/checkout/checkout.ts",
+        "src/checkout/total.ts",
+        "src/offline/queue.ts",
+    ];
+    let place = app.open.map(|thread| TerminalPlace::Thread { thread }).expect("a thread is open");
+    app.mentionable(place, files.map(str::to_owned).into());
+    let pull = |number, title: &str, state| Pull {
+        number,
+        title: title.into(),
+        url: format!("https://github.com/harbor-dev/harbor/pull/{number}"),
+        state,
+        ..super::pull()
+    };
+    let pulls = vec![
+        pull(42, "Rebuild the settings page", PullState::Open),
+        pull(41, "Cache the bundle in CI", PullState::Draft),
+        pull(38, "Keep the caret in place while syncing", PullState::Merged),
+    ];
+    app.hear(News::Pulls(project, false, Ok(pulls)));
+    *app.draft_mut() = TextEdit::new(sign);
+}
 
 /// What one thread holds, before it gets its ids.
 struct Told {

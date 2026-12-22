@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use crucible_proto::{Attachment, Blob};
+use crucible_proto::{Attachment, Blob, Skill, skills_in};
 
 /// A message as a provider gets it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -9,6 +9,8 @@ pub struct Prompt {
     /// Also names the attached files. Agents read those on their own.
     pub text: String,
     pub images: Vec<Image>,
+    /// Where the last skill begins that it calls after other words.
+    pub calls: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,19 +41,45 @@ impl Prompt {
         Ok(prompt)
     }
 
-    pub fn join(prompts: Vec<Self>) -> Self {
-        let (mut texts, mut images) = (Vec::new(), Vec::new());
-        for prompt in prompts {
-            texts.extend((!prompt.text.is_empty()).then_some(prompt.text));
-            images.extend(prompt.images);
+    /// Calls the skills that it names the way their agent wants them called.
+    #[must_use]
+    pub fn call(mut self, known: &[Skill]) -> Self {
+        let (mut text, mut end) = (String::new(), 0);
+        for (at, skill) in skills_in(&self.text, known) {
+            text.push_str(&self.text[end..at.start]);
+            let later = !text.trim().is_empty() && skill.text.starts_with('/');
+            self.calls = later.then_some(text.len());
+            text.push_str(&skill.text);
+            // A command ends at the first space.
+            let after = self.text[at.end..].chars().next();
+            if skill.text.starts_with('/') && after.is_some_and(|it| !it.is_whitespace()) {
+                text.push(' ');
+            }
+            end = at.end;
         }
-        Self { text: texts.join("\n\n"), images }
+        text.push_str(&self.text[end..]);
+        self.text = text;
+        self
+    }
+
+    pub fn join(prompts: Vec<Self>) -> Self {
+        let mut all = Self::default();
+        for prompt in prompts {
+            if !prompt.text.is_empty() {
+                let start = if all.text.is_empty() { "" } else { "\n\n" };
+                all.text.push_str(start);
+                all.calls = prompt.calls.map(|it| it + all.text.len()).or(all.calls);
+                all.text.push_str(&prompt.text);
+            }
+            all.images.extend(prompt.images);
+        }
+        all
     }
 }
 
 impl From<&str> for Prompt {
     fn from(text: &str) -> Self {
-        Self { text: text.to_owned(), images: Vec::new() }
+        Self { text: text.to_owned(), ..Self::default() }
     }
 }
 
@@ -68,6 +96,8 @@ pub fn media(bytes: &[u8]) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    use crucible_proto::SkillSource;
+
     use super::*;
 
     fn file(path: &str, image: bool) -> Attachment {
@@ -85,10 +115,37 @@ mod tests {
     }
 
     #[test]
+    fn skills_are_called_the_way_their_agent_wants() {
+        let skill = |name: &str, sign: char| Skill {
+            name: name.into(),
+            detail: String::new(),
+            text: format!("{sign}{name}"),
+            switched_off: false,
+            source: Some(SkillSource::Personal),
+        };
+        let slashes = [skill("notes", '/'), skill("review", '/')];
+        let called = |text: &str| {
+            let prompt = Prompt::from(text).call(&slashes);
+            (prompt.text, prompt.calls)
+        };
+        assert_eq!(called("$notes for 1.0"), ("/notes for 1.0".into(), None));
+        assert_eq!(called("$notes, please"), ("/notes , please".into(), None));
+        let both = "Use /review and then /notes for 1.0";
+        assert_eq!(called("Use $review and then $notes for 1.0"), (both.into(), both.find("/notes")));
+        assert_eq!(called("It costs $20"), ("It costs $20".into(), None));
+        // This one reads the sign itself.
+        let text = "Use $notes, please";
+        assert_eq!(Prompt::from(text).call(&[skill("notes", '$')]), text.into());
+
+        let all = Prompt::join(vec!["one".into(), Prompt::from("use $notes").call(&slashes)]);
+        assert_eq!(all.text[all.calls.unwrap()..], *"/notes");
+    }
+
+    #[test]
     fn several_messages_become_one() {
         let image = Image { path: "/i".into(), media: "image/png", data: Blob(vec![1]) };
-        let second = Prompt { text: String::new(), images: vec![image.clone()] };
+        let second = Prompt { images: vec![image.clone()], ..Prompt::default() };
         let all = Prompt::join(vec!["one".into(), second, "two".into()]);
-        assert_eq!(all, Prompt { text: "one\n\ntwo".into(), images: vec![image] });
+        assert_eq!(all, Prompt { text: "one\n\ntwo".into(), images: vec![image], calls: None });
     }
 }

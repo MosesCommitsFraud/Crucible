@@ -86,7 +86,7 @@ impl Desk {
 
     /// A title, if the model found one.
     pub async fn title(&self, about: &prompts::Title, attachments: &[Attachment]) -> Result<Option<String>> {
-        let prompt = Prompt { text: prompts::title(about), images: images(attachments) };
+        let prompt = Prompt { text: prompts::title(about), images: images(attachments), ..Prompt::default() };
         let answer = self.ask(Purpose::Title, prompt, &["title"]).await?;
         Ok(limit::title(answer["title"].as_str().context("the answer has no title")?))
     }

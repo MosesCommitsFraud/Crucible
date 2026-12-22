@@ -6,6 +6,7 @@ use rune::El;
 
 use super::diffs::FIELD;
 use super::lines::Pick;
+use super::looks::fold::fold;
 use super::{Settings, group, setting};
 use crate::aloud::Aloud;
 use crate::app::App;
@@ -33,6 +34,16 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     };
     let sends =
         sends.build(app, look, layer, |app, at, _| app.settings.sends = SENDS[at.min(SENDS.len() - 1)]);
+    let skills = setting(
+        look,
+        "skills",
+        texts.skills_in_slash,
+        Some(texts.skills_in_slash_detail),
+        &[texts.off, texts.on],
+        (Some(now.skills_in_slash.into()), Some(usual.skills_in_slash.into())),
+        |app, at, _| app.settings.skills_in_slash = at == 1,
+    );
+    let more = fold(app, look, vec![skills], |it| &mut it.composer);
     let opposite = named(match now.sends {
         Sends::Enter => texts.follow_opposite,
         Sends::EnterInOneLine => texts.follow_opposite_lines,
@@ -87,7 +98,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         |app, at, _| app.settings.title_says = at == 1,
     );
     vec![
-        group(look, "composer", Some(texts.composer), vec![sends]),
+        group(look, "composer", Some(texts.composer), vec![sends, more]),
         group(look, "follow-ups", Some(texts.follow_ups), vec![follows]),
         group(look, "activity", Some(texts.activity), vec![calls]),
         group(look, "screen-reader", Some(texts.screen_reader), vec![aloud, title]),

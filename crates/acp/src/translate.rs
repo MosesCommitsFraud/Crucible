@@ -836,6 +836,7 @@ fn skills(commands: &Value, agent: &dyn Agent) -> Vec<Skill> {
             detail: detail.into(),
             text: format!("/{name}"),
             switched_off: false,
+            source: None,
         })
     });
     // The user finds that one under its own name.

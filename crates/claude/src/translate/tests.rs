@@ -452,7 +452,7 @@ fn the_list_of_things_to_do_is_always_whole() {
 #[test]
 fn images_come_before_the_words() {
     let image = Image { path: "/i.png".into(), media: "image/png", data: Blob(vec![1, 2, 3]) };
-    let mut prompt = Prompt { text: "look".into(), images: vec![image] };
+    let mut prompt = Prompt { images: vec![image], ..Prompt::from("look") };
     let content = |prompt: &Prompt| {
         let line: Value = serde_json::from_str(&protocol::user("m1", prompt, false)).unwrap();
         line["message"]["content"].clone()
@@ -462,6 +462,11 @@ fn images_come_before_the_words() {
     assert_eq!(content(&prompt), json!([shown, { "type": "text", "text": "look" }]));
     prompt.text.clear();
     assert_eq!(content(&prompt), json!([shown]));
+
+    // A skill is called by the last text, which has to begin with it.
+    let calls = Prompt { calls: Some(4), ..Prompt::from("Use /notes for 1.0") };
+    let text = |it: &str| json!({ "type": "text", "text": it });
+    assert_eq!(content(&calls), json!([text("Use /notes for 1.0"), text("/notes for 1.0")]));
 }
 
 #[test]
@@ -511,17 +516,17 @@ fn what_claude_brings_along_is_asked_once_and_told_apart() {
 }
 
 #[test]
-fn skills_are_told_from_commands_for_the_terminal() {
+fn skills_are_told_from_commands() {
     let mut run = Run::new();
-    let commands =
-        json!([{ "name": "notes", "description": "Writes", "argumentHint": "" }, { "name": "clear" }]);
+    let commands = json!([{ "name": "notes", "description": "Writes (user)", "argumentHint": "" }, { "name": "clear" }, { "name": "init", "description": "Begins" }]);
     let response =
         json!({ "subtype": "success", "request_id": INITIALIZE, "response": { "commands": commands } });
     run.read(json!({ "type": "control_response", "response": response }));
     let init = json!({ "type": "system", "subtype": "init", "skills": ["notes", "hidden"] });
-    let skill =
-        Skill { name: "notes".into(), detail: "Writes".into(), text: "/notes".into(), switched_off: false };
-    assert_eq!(run.read(init.clone()).events, [ProviderEvent::Skills(vec![skill])]);
+    let named = |name: &str, detail: &str, source| Skill { detail: detail.into(), source, ..skill(name) };
+    // What starts a session over is up to Crucible.
+    let expected = vec![named("notes", "Writes", Some(SkillSource::Personal)), named("init", "Begins", None)];
+    assert_eq!(run.read(init.clone()).events, [ProviderEvent::Skills(expected)]);
     // It comes with every turn.
     assert_eq!(run.read(init).events, []);
 }

@@ -54,6 +54,7 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
         #[cfg(target_os = "macos")]
         (Page::Appearance, "type/rows/more/smoothing", texts.font_smoothing),
         (Page::Chat, "composer/rows/sends", texts.send_shortcut),
+        (Page::Chat, "composer/rows/more/skills", texts.skills_in_slash),
         (Page::Chat, "follow-ups/rows/follows", texts.follow_up),
         (Page::Chat, "activity/rows/calls", texts.tool_calls),
         (Page::Chat, "screen-reader/rows/aloud", texts.announcements),
@@ -134,6 +135,7 @@ impl App {
     /// Opens what a line is behind, if it is behind anything.
     pub fn unfold_setting(&mut self, line: &str) {
         self.folds.fonts |= line.starts_with("type/rows/more/");
+        self.folds.composer |= line.starts_with("composer/rows/more/");
         // These are there only while each font is set for itself.
         self.settings.fonts_apart |= ["type/rows/prompt-font", "type/rows/terminal-font"].contains(&line);
     }

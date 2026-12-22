@@ -100,6 +100,8 @@ pub struct Settings {
     pub suggests: bool,
     /// Which keys send a message.
     pub sends: Sends,
+    /// Whether a slash offers skills beside the commands.
+    pub skills_in_slash: bool,
     /// What happens to a message for an agent that works.
     pub follows: Follows,
     /// Which of the agent's steps the chat shows.
@@ -182,6 +184,7 @@ impl Default for Settings {
             hours: Hours::default(),
             suggests: true,
             sends: Sends::default(),
+            skills_in_slash: true,
             follows: Follows::default(),
             calls: crucible_chat::Calls::default(),
             aloud: Aloud::default(),

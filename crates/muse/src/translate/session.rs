@@ -3,7 +3,7 @@
 use crucible_acp::tools::text;
 use crucible_agent::process::Step;
 use crucible_agent::{Prompt, ProviderEvent};
-use crucible_proto::{Mode, Skill};
+use crucible_proto::{Mode, Skill, SkillSource};
 use serde_json::{Value, json};
 
 use super::{Translator, Want};
@@ -143,6 +143,7 @@ fn skills(result: &Value) -> Vec<Skill> {
             detail: text(&it["description"]).into(),
             text: format!("/{selector}"),
             switched_off: false,
+            source: Some(SkillSource::Other),
         })
     });
     skills.collect()

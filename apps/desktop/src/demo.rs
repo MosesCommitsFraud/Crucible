@@ -1029,6 +1029,8 @@ const OWN: &[Scene] = &[
             Installed { id: "git".into(), version: Some("2.52.0".into()) },
             Installed { id: "gh".into(), version: None },
             Installed { id: "glab".into(), version: None },
+            Installed { id: "fj".into(), version: None },
+            Installed { id: "gt".into(), version: None },
         ];
         app.hear(News::Machine(Ok((status, tools))));
         app.page = Some(Page::SourceControl);

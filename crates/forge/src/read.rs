@@ -1,6 +1,6 @@
 //! What the answers of all servers are read with.
 
-use crucible_proto::{Failure, FailureKind, Time};
+use crucible_proto::{Failure, FailureKind, LineRemark, Time};
 use serde_json::Value;
 
 /// Nobody reads more than this of one text here, and it is sent to a window.
@@ -73,6 +73,27 @@ pub fn query(wanted: &[(&str, &str)]) -> String {
     wanted.map(|(name, value)| format!("{name}={}", part(value))).collect::<Vec<_>>().join("&")
 }
 
+/// The title without the words that make a draft of it.
+pub fn finished<'a>(title: &'a str, drafts: &[&str]) -> &'a str {
+    let mut title = title.trim();
+    loop {
+        let starts = |it: &&&str| title.get(..it.len()).is_some_and(|start| start.eq_ignore_ascii_case(it));
+        match drafts.iter().find(starts) {
+            Some(it) => title = title[it.len()..].trim_start(),
+            None => return title,
+        }
+    }
+}
+
+/// A remark on several lines, where the server hangs it on the last of them: it says itself where they begin.
+pub fn spoken(remark: &LineRemark) -> String {
+    if remark.from < remark.to {
+        format!("L{}-L{}: {}", remark.from, remark.to, remark.text)
+    } else {
+        remark.text.clone()
+    }
+}
+
 /// How many lines of a log go to the window, the last ones.
 const LOG_LINES: usize = 400;
 
@@ -119,6 +140,12 @@ mod tests {
     fn names_are_safe_in_an_address() {
         assert_eq!(part("team/über b"), "team%2F%C3%BCber%20b");
         assert_eq!(query(&[("state", "open"), ("search", ""), ("q", "a&b")]), "state=open&q=a%26b");
+    }
+
+    #[test]
+    fn a_title_loses_all_that_makes_a_draft() {
+        assert_eq!(finished(" wip: [WIP] Fix it", &["WIP:", "[WIP]"]), "Fix it");
+        assert_eq!(finished("Wipe the disk", &["WIP:"]), "Wipe the disk");
     }
 
     #[test]

@@ -167,7 +167,7 @@ struct Known {
     guide: &'static str,
 }
 
-const PROGRAMS: [Known; 3] = [
+const PROGRAMS: [Known; 5] = [
     Known {
         id: "git",
         name: "Git",
@@ -180,6 +180,18 @@ const PROGRAMS: [Known; 3] = [
         name: "GitLab CLI",
         detail: |texts| texts.glab_detail,
         guide: "https://docs.gitlab.com/cli/",
+    },
+    Known {
+        id: "fj",
+        name: "Forgejo CLI",
+        detail: |texts| texts.fj_detail,
+        guide: "https://codeberg.org/forgejo-contrib/forgejo-cli",
+    },
+    Known {
+        id: "gt",
+        name: "Gitea CLI",
+        detail: |texts| texts.gt_detail,
+        guide: "https://gitea.com/gitea/cli",
     },
 ];
 

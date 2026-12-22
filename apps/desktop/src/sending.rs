@@ -59,7 +59,8 @@ impl App {
 
     /// How a message gets to the agent: as the settings say, or the `other` way.
     pub fn delivery(&self, other: bool) -> Delivery {
-        self.way(self.open.is_some() && self.chat.working() && self.steers(), other)
+        let steers = self.open.is_some_and(|it| self.chat.working() && !self.cleared.contains(&it));
+        self.way(steers && self.steers(), other)
     }
 
     pub fn delivery_aside(&self, other: bool) -> Delivery {

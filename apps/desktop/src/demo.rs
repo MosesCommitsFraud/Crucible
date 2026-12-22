@@ -327,7 +327,7 @@ const OWN: &[Scene] = &[
         app.attached.insert(app.open, Attached { files: files.to_vec(), pending: 0 });
         let Some(thread) = app.open.and_then(|it| app.state.threads.get_mut(&it)) else { return };
         let text = "So sieht es danach aus.".into();
-        thread.queue.push(Queued { turn: TurnId::new(), text, attachments: files.to_vec() });
+        thread.queue.push(Queued { turn: TurnId::new(), text, attachments: files.to_vec(), fresh: false });
         let thread = thread.id;
         let Some(turn) = app.state.active_turn(thread).map(|it| it.id) else { return };
         let kind = ItemKind::User {
@@ -2812,7 +2812,8 @@ fn filled(app: &mut App, open: Option<Part>) {
 /// A turn that changed many files, some of them new.
 fn queued(app: &mut App) {
     conversation(app, TurnState::Running);
-    let waiting = |text: &str| Queued { turn: TurnId::new(), text: text.into(), attachments: Vec::new() };
+    let waiting =
+        |text: &str| Queued { turn: TurnId::new(), text: text.into(), attachments: Vec::new(), fresh: false };
     if let Some(thread) = app.open.and_then(|it| app.state.threads.get_mut(&it)) {
         thread.queue = vec![
             waiting("Ergänze danach einen Eintrag im Changelog."),
@@ -3227,6 +3228,7 @@ fn turn(thread: ThreadId, state: TurnState) -> Turn {
         shared: false,
         at: None,
         compacts: false,
+        fresh: false,
         using: None,
     }
 }

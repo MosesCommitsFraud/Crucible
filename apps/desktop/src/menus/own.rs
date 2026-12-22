@@ -19,11 +19,12 @@ pub enum Own {
     Undo,
     Redo,
     Compact,
+    Clear,
     Worktree,
 }
 
 impl Own {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Model,
         Self::Effort,
         Self::Mode,
@@ -33,6 +34,7 @@ impl Own {
         Self::Undo,
         Self::Redo,
         Self::Compact,
+        Self::Clear,
         Self::Worktree,
     ];
 
@@ -47,6 +49,7 @@ impl Own {
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::Compact => "compact",
+            Self::Clear => "clear",
             Self::Worktree => "worktree",
         }
     }
@@ -62,6 +65,7 @@ impl Own {
             Self::Undo => texts.slash_undo,
             Self::Redo => texts.slash_redo,
             Self::Compact => texts.slash_compact,
+            Self::Clear => texts.slash_clear,
             Self::Worktree if app.thread().is_some_and(|it| it.branch.is_some()) => texts.move_to_folder,
             Self::Worktree => texts.move_to_worktree,
         }
@@ -78,6 +82,7 @@ impl App {
             Own::Undo => self.takes_back().is_some(),
             Own::Redo => self.rewound().is_some(),
             Own::Side | Own::Btw => self.can_ask_aside(),
+            Own::Clear => self.can_clear(),
             Own::Fork => self.forks() && !self.chat.asked().is_empty(),
             // Without a session there is nothing to shorten.
             Own::Compact => self.thread().is_some_and(|it| it.native.is_some()) && self.untrusted().is_none(),
@@ -106,6 +111,7 @@ impl App {
                 }
             }
             (Own::Redo, _) => self.bring_back(),
+            (Own::Clear, _) => self.clear_session(),
             (Own::Fork, _) => self.fork(None),
             // Their question is written behind them.
             (Own::Side | Own::Btw, _) | (Own::Worktree | Own::Compact, None) => {}

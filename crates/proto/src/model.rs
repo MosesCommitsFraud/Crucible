@@ -711,6 +711,9 @@ pub fn omitted_in(notice: &str) -> Option<usize> {
 
 const OMITTED: &str = " earlier messages were not imported.";
 
+/// What the notice says where a turn began in a new session, see [`Delivery::Fresh`].
+pub const FRESH: &str = "New session";
+
 /// The error of a turn that never began, because the command that makes its worktree ready failed.
 pub const SETUP_FAILED: &str = "the setup of the worktree failed";
 
@@ -1157,6 +1160,9 @@ pub struct Queued {
     pub text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<Attachment>,
+    /// Sent with [`Delivery::Fresh`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
 }
 
 /// The files in a folder.
@@ -1466,6 +1472,9 @@ pub struct Turn {
     /// Only sums up the conversation, see [`COMPACT`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compacts: bool,
+    /// Its session knows nothing of the turns before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
     /// What the thread was set to when the turn began. Unknown for a turn from before this was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub using: Option<Using>,
@@ -1687,6 +1696,8 @@ pub enum Delivery {
     Queue,
     /// Into the running turn, if the provider can.
     Steer,
+    /// After the running turn, in a new session that knows nothing of what was said before.
+    Fresh,
 }
 
 /// What a client asks the daemon to change.

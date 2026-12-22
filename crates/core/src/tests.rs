@@ -203,6 +203,38 @@ fn a_waiting_message_changes_and_moves_without_leaving_the_queue() {
 }
 
 #[test]
+fn a_fresh_message_begins_a_session_that_knows_nothing() {
+    let mut world = World::new();
+    let thread = world.thread;
+    world.send("one");
+    world.report(ProviderEvent::Session { native: "old".into() });
+    let fresh = |text: &str| Command::Send {
+        thread,
+        text: text.into(),
+        attachments: Vec::new(),
+        delivery: Delivery::Fresh,
+    };
+    // It waits like any other, although the agent could be steered.
+    world.steer = true;
+    world.report(ProviderEvent::Working);
+    assert!(world.run(fresh("two")).effects.is_empty());
+    let before = world.record().clone();
+    assert!(before.queue[0].fresh);
+    let decision = world.report(finished());
+    assert!(matches!(
+        decision.effects.as_slice(),
+        [Effect::Close { .. }, Effect::Deliver { text, .. }] if text == "two"
+    ));
+    let after = world.record();
+    assert_eq!((after.native.clone(), after.generation), (None, before.generation + 1));
+    assert!(world.state.turns[&thread].fresh);
+    let notices = decision.events.iter().filter(
+        |it| matches!(it, Event::Item(Item { kind: ItemKind::Notice { text }, .. }) if text == FRESH),
+    );
+    assert_eq!(notices.count(), 1);
+}
+
+#[test]
 fn a_stopped_turn_never_starts_queued_messages() {
     let mut world = World::new();
     world.send("one");
@@ -1293,6 +1325,7 @@ fn a_conversation_is_brought_in_once() {
         on_its_own: false,
         shared: false,
         compacts: false,
+        fresh: false,
         using: None,
         at: None,
     };

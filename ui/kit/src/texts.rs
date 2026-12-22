@@ -1344,6 +1344,11 @@ texts! {
     edit_in_the_field: "Im Eingabefeld bearbeiten", "Edit in the composer";
     remove_queued: "Eingereihte Nachricht entfernen", "Remove queued message";
     remove_from_queue: "Aus der Warteschlange entfernen", "Remove from queue";
+    slash_clear: "Eine neue Sitzung starten; frühere Nachrichten bleiben sichtbar", "Start a fresh session; earlier messages stay visible";
+    new_session: "Neue Sitzung", "New session";
+    clears: "Deine nächste Nachricht startet eine neue Sitzung", "Your next message starts a fresh session";
+    clears_detail: "Der Agent sieht frühere Nachrichten in diesem Thread nicht.", "The agent won't see earlier messages in this thread.";
+    keep_session: "Aktuelle Sitzung behalten", "Keep the current session";
     move_up: "Nach oben", "Move up";
     move_down: "Nach unten", "Move down";
     update_queued: "Nachricht in der Warteschlange aktualisieren", "Update queued message";

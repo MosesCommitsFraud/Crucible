@@ -9,6 +9,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::NoThread) => texts.because_no_thread,
         Some(Reason::NoProject) => texts.because_no_project,
         Some(Reason::NoAccount) => texts.because_no_account,
+        Some(Reason::NoWriter) => texts.because_no_writer,
         Some(Reason::KnownProject) => texts.because_known_project,
         Some(Reason::ThreadsLeft) => texts.because_threads_left,
         Some(Reason::Closed) => texts.because_closed,

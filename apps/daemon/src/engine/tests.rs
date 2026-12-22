@@ -8,6 +8,8 @@ use crucible_proto::{Account, Answer, Delivery, Mode, Project, TerminalId, Terms
 
 use super::*;
 
+mod writing;
+
 /// Counts the sessions of the scripted provider and says what the test wants about their background work.
 #[derive(Default)]
 struct Watched {

@@ -1,0 +1,107 @@
+//! How the daemon has short texts written: titles of threads, names of branches, messages of commits, and titles and
+//! descriptions of pull requests.
+
+use serde::{Deserialize, Serialize};
+
+/// A model that writes them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Writer {
+    pub account: String,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+/// What commits and pull requests follow.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Style {
+    /// Conventional Commits.
+    Conventional,
+    /// What the user wants, in their words.
+    Own,
+    /// What the project did so far.
+    #[default]
+    #[serde(other)]
+    Project,
+}
+
+/// How the branch of a new worktree is named.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Naming {
+    /// Before the name comes what kind of work it is, such as `feat/` or `fix/`.
+    Kind,
+    /// As the user wants it, in their words.
+    Own,
+    /// Before the name always comes the same.
+    #[default]
+    #[serde(other)]
+    Prefix,
+}
+
+/// What the user chose for them. Kept by the daemon, so that it holds for every window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Writing {
+    /// `None` leaves it to the daemon, which takes a cheap one.
+    pub writer: Option<Writer>,
+    /// Another one for commits, pull requests and branches.
+    pub forge_writer: Option<Writer>,
+    /// What the user wants of titles of threads.
+    pub titles: String,
+    pub style: Style,
+    /// What the user wants of commits and pull requests, for [`Style::Own`].
+    pub style_words: String,
+    /// The description of a pull request follows the project's template.
+    pub templates: bool,
+    pub naming: Naming,
+    /// For [`Naming::Prefix`], with or without a slash at its end.
+    pub prefix: String,
+    /// For [`Naming::Own`].
+    pub naming_words: String,
+}
+
+impl Default for Writing {
+    fn default() -> Self {
+        Self {
+            writer: None,
+            forge_writer: None,
+            titles: String::new(),
+            style: Style::default(),
+            style_words: String::new(),
+            templates: true,
+            naming: Naming::default(),
+            prefix: "crucible".into(),
+            naming_words: String::new(),
+        }
+    }
+}
+
+/// What was chosen, and what comes of it at the moment.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WritingNow {
+    pub writing: Writing,
+    /// The model that writes now, if there is one that can.
+    #[serde(default)]
+    pub writer: Option<Writer>,
+    /// The same for commits, pull requests and branches.
+    #[serde(default)]
+    pub forge_writer: Option<Writer>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choices_of_another_version_are_read_as_far_as_they_are_known() {
+        let json = serde_json::json!({ "style": "haiku", "naming": "own", "naming_words": "x", "new": 1 });
+        let writing: Writing = serde_json::from_value(json).unwrap();
+        let expected = Writing { naming: Naming::Own, naming_words: "x".into(), ..Writing::default() };
+        assert_eq!(writing, expected);
+        let written = serde_json::to_value(Writing::default()).unwrap();
+        assert_eq!((&written["style"], &written["naming"]), (&"project".into(), &"prefix".into()));
+        assert_eq!(serde_json::from_value::<Writing>(written).unwrap(), Writing::default());
+    }
+}

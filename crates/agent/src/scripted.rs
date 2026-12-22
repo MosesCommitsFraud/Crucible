@@ -17,6 +17,9 @@ use tokio::sync::mpsc;
 
 use crate::{Ended, Events, Login, Prompt, Provider, ProviderEvent, Session, SessionSpec, SignIn, now};
 
+/// What its accounts say they belong to.
+pub const NAME: &str = "scripted";
+
 pub struct Scripted;
 
 /// With a login that does nothing.
@@ -49,10 +52,10 @@ impl Provider for Another {
 impl Provider for Scripted {
     fn account(&self) -> Account {
         Account {
-            id: "scripted".into(),
+            id: NAME.into(),
             name: "Scripted".into(),
             version: Some("1".into()),
-            provider: "scripted".into(),
+            provider: NAME.into(),
             own: false,
             signs_in: true,
             only: false,

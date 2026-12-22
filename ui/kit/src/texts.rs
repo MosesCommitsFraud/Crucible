@@ -358,6 +358,7 @@ texts! {
     because_no_thread: "Diesen Thread gibt es nicht mehr.", "This thread is gone.";
     because_no_project: "Dieses Projekt gibt es nicht mehr.", "This project is gone.";
     because_no_account: "Diesen Anbieter gibt es nicht mehr.", "This provider is gone.";
+    because_no_writer: "Kein angemeldeter Anbieter hat ein günstiges Modell für kurze Texte. Du kannst in den Einstellungen eins wählen.", "No signed-in provider has a cheap model for short texts. You can choose one in the settings.";
     because_known_project: "Dieser Ordner ist schon ein Projekt.", "This folder is already a project.";
     because_threads_left: "Archiviere zuerst die Threads des Projekts.", "Archive the project's threads first.";
     because_closed: "Diese Anfrage ist nicht mehr offen.", "This request is no longer open.";

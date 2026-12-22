@@ -1,24 +1,20 @@
 //! What somebody said about a pull request, and what can be done with it.
 
-use crucible_kit::{Button, Kind, Look, Segments, Size, Tone, badge};
-use crucible_proto::{Discussing, Discussion, PullAct, PullDetail, ReactionKind, Remark, Reviewed};
+use crucible_kit::{Button, Kind, Look, Size, Tone, badge};
+use crucible_proto::{Discussing, Discussion, PullDetail, Remark, Reviewed};
 use crucible_theme::{font, icons, size};
-use rune::{
-    Color, Cursor, El, Icon, IntoPressHandler, Key, KeyEvent, TextStyle, Tx, col, icon, row, spacer, text,
-};
-use rune_kit::{Placement, Popover, TextArea};
+use rune::{Color, Cursor, El, Icon, Key, KeyEvent, Tx, col, icon, row, spacer, text};
+use rune_kit::TextArea;
 
-use super::{asks, line, quiet, small, who};
+use super::asks;
 use crate::app::App;
+use crate::desk::panel::{line, quiet, small, who};
+use crate::desk::reactions::reactions;
+use crate::desk::{On, words};
 use crate::overview;
 use crate::pull_list::filters::face;
 use crate::pull_list::row::good;
-use crate::pulls::{Field, Start};
-
-const BODY: TextStyle = TextStyle::new(14.0, 400.0).lh(22.75);
-const FIELD: &str = "pull-text-field";
-/// From how long on a remark is cut, until it is unfolded.
-const LONG: usize = 2_000;
+use crate::pulls::Start;
 
 /// How a review decided.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,240 +85,6 @@ impl Outcome {
     }
 }
 
-/// The button to write something anew, seen while the pointer is on what it changes.
-pub fn pencil<M>(look: &Look, said: &str, on_press: impl IntoPressHandler<M>) -> El {
-    let pencil = Button::sign(&icons::PENCIL, said).kind(Kind::GhostMuted).size(Size::Xs).sign_size(12.0);
-    pencil.build(look, on_press).key("edit").group_opacity(0.0, 1.0)
-}
-
-/// Opens the field for one of the texts.
-pub fn write(app: &mut App, field: Field, now: &str, tx: &mut Tx) {
-    app.write_on_pull(field, now);
-    tx.focus_when_shown(FIELD, false);
-}
-
-/// Whether this text is being written anew.
-pub fn is_writing(app: &App, field: &Field) -> bool {
-    app.pulls.writing.as_ref().is_some_and(|it| it.0 == *field)
-}
-
-/// The frame around a field of several lines.
-pub fn frame(look: &Look, field: El) -> El {
-    crucible_kit::well(look).key("frame").w_full().px(11.0).py(6.0).child(field.grow(1.0))
-}
-
-pub fn is_send(key: &KeyEvent) -> bool {
-    key.key == Key::Enter && (key.mods.ctrl || key.mods.cmd) && !key.mods.shift && !key.mods.alt
-}
-
-/// The field for a description or a remark, with a look at how it will be.
-pub fn editor(app: &App, look: &Look, label: &str, example: &str) -> El {
-    let texts = look.texts;
-    let Some((_, words)) = &app.pulls.writing else { return row() };
-    let saving = matches!(app.pulls.acting, Some(PullAct::Describe { .. } | PullAct::Reword { .. }));
-    let preview = app.pulls.preview;
-    let names = [texts.markdown_write, texts.markdown_preview];
-    let modes = Segments::new("markdown-mode", texts.markdown_mode, &names, Some(usize::from(preview)))
-        .build(look, |app: &mut App, at, tx: &mut Tx| {
-            app.pulls.preview = at == 1;
-            if at == 0 {
-                tx.focus_when_shown(FIELD, false);
-            }
-        });
-    let field = if preview {
-        let empty = words.text.trim().is_empty();
-        let muted = look.theme.t.muted_foreground;
-        let body =
-            if empty { small(texts.preview_nothing, muted) } else { body(app, "preview", &words.text, look) };
-        let frame = col().key("preview").w_full().px(13.0).py(9.0).radius(size::CONTROL_RADIUS);
-        frame.border(1.0, line(look)).child(body)
-    } else {
-        let field = TextArea::new(words)
-            .plain()
-            .label(label)
-            .placeholder(example)
-            .width(None)
-            .auto_grow(6, 24)
-            .return_inserts_newline(true)
-            .on_edit(App::pull_writing)
-            .on_key_preview(|app: &mut App, key: &KeyEvent, _: &mut Tx| {
-                if is_send(key) {
-                    app.save_pull_writing();
-                    return true;
-                }
-                key.key == Key::Escape && app.pulls.acting.is_none() && app.pulls.writing.take().is_some()
-            })
-            .build(&look.theme.kit)
-            .key(FIELD);
-        frame(look, field)
-    };
-    let cancel = Button::new(texts.cancel).kind(Kind::Ghost).size(Size::Xs).enabled(!saving);
-    let words = if saving { texts.saving } else { texts.save };
-    let save = Button::new(words).size(Size::Xs).enabled(!saving && app.can_save_pull_writing());
-    let acts = row()
-        .key("acts")
-        .w_full()
-        .gap(8.0)
-        .justify_end()
-        .child(cancel.build(look, |app: &mut App| app.pulls.writing = None).key("cancel"))
-        .child(save.build(look, App::save_pull_writing).key("save"));
-    col().key("editor").w_full().gap(8.0).child(modes.key("modes")).child(field).child(acts)
-}
-
-/// Markdown of others, as it reads on this page.
-pub fn body(app: &App, key: &str, said: &str, look: &Look) -> El {
-    let page = app.viewed_pull().map_or("", |it| it.url.as_str());
-    let color = look.theme.t.foreground;
-    let style = look.theme.markdown().body_font(BODY).text(color.alpha(color.a * 0.9));
-    crate::pulls::styled(key, &super::numbers::linked(said, page), style, look)
-}
-
-/// The words of a remark, or the field to change them.
-pub fn words(app: &App, it: &Remark, look: &Look) -> Option<El> {
-    let texts = look.texts;
-    let field = Field::Remark(it.id.clone());
-    if it.can_edit && is_writing(app, &field) {
-        return Some(editor(app, look, texts.edit_comment, ""));
-    }
-    let said = it.body.trim();
-    if said.is_empty() && !it.can_edit {
-        return None;
-    }
-    let part = format!("whole-{}", it.id);
-    let long = said.chars().count() > LONG;
-    let open = app.pulls.is_open(&part, false);
-    let shown: String = if long && !open { said.chars().take(LONG).collect() } else { said.to_owned() };
-    let more = long.then(|| {
-        let words = if open { texts.show_less } else { texts.show_more_text };
-        let more = Button::new(words).kind(Kind::GhostMuted).size(Size::Xs);
-        more.build(look, move |app: &mut App| app.pulls.turn(&part)).key("more")
-    });
-    let now = it.body.clone();
-    let edit = it.can_edit.then(|| {
-        pencil(look, texts.edit_comment, move |app: &mut App, tx: &mut Tx| {
-            write(app, field.clone(), &now, tx);
-        })
-    });
-    let said = body(app, &format!("remark-{}", it.id), &shown, look);
-    let said = col().key("said").grow(1.0).w(0.0).gap(4.0).items_start().child(said.w_full()).children(more);
-    Some(row().key("words").w_full().gap(4.0).items_start().child(said).children(edit))
-}
-
-fn picture(kind: ReactionKind) -> &'static str {
-    match kind {
-        ReactionKind::ThumbsUp => "\u{1f44d}",
-        ReactionKind::ThumbsDown => "\u{1f44e}",
-        ReactionKind::Laugh => "\u{1f604}",
-        ReactionKind::Hooray => "\u{1f389}",
-        ReactionKind::Confused => "\u{1f615}",
-        ReactionKind::Heart => "\u{2764}\u{fe0f}",
-        ReactionKind::Rocket => "\u{1f680}",
-        ReactionKind::Eyes => "\u{1f440}",
-    }
-}
-
-fn name(kind: ReactionKind, look: &Look) -> &'static str {
-    let texts = look.texts;
-    match kind {
-        ReactionKind::ThumbsUp => texts.react_thumbs_up,
-        ReactionKind::ThumbsDown => texts.react_thumbs_down,
-        ReactionKind::Laugh => texts.react_laugh,
-        ReactionKind::Hooray => texts.react_hooray,
-        ReactionKind::Confused => texts.react_confused,
-        ReactionKind::Heart => texts.react_heart,
-        ReactionKind::Rocket => texts.react_rocket,
-        ReactionKind::Eyes => texts.react_eyes,
-    }
-}
-
-/// Which reactions a remark has, each to be joined, and one more to be given.
-pub fn reactions(app: &App, it: &Remark, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    if it.reactions.is_empty() && !it.can_react {
-        return None;
-    }
-    let t = &look.theme.t;
-    let share = |color: Color, share: f32| color.alpha(color.a * share);
-    let pill = |key: String, said: String| {
-        row()
-            .key(key)
-            .h(size::TARGET)
-            .min_w(28.0)
-            .px(6.0)
-            .gap(4.0)
-            .center()
-            .radius(size::TARGET / 2.0)
-            .border(1.0, share(t.border, 0.7))
-            .role("button")
-            .label(said)
-    };
-    let live = |pill: El| {
-        let pill = pill.cursor(Cursor::Pointer).focusable(true).focus_ring(2.0, 0.0, look.focus);
-        pill.hover_border(share(t.primary, 0.6))
-    };
-    let react = |kind: ReactionKind, on: bool| {
-        let id = it.id.clone();
-        move |app: &mut App| {
-            app.pulls.reacting = None;
-            app.act_on_pull(PullAct::React { remark: id.clone(), kind, on });
-        }
-    };
-    let given = it.reactions.iter().filter(|it| it.count > 0).map(|given| {
-        let (kind, mine) = (given.kind, given.mine);
-        let ink = if mine { t.foreground } else { t.muted_foreground };
-        let count = given.count.to_string();
-        let words = format!("{}, {count}", name(kind, look));
-        let pill = pill(format!("reaction-{kind:?}"), words.clone())
-            .help(words)
-            .a11y_selected(mine)
-            .fill(if mine { share(t.primary, 0.1) } else { share(t.muted, 0.4) })
-            .child(text(picture(kind)).key("picture").font(font::SMALL).a11y_hidden())
-            .child(text(count).key("count").font(font::even(font::SMALL)).color(ink));
-        let pill = if mine { pill.border(1.0, share(t.primary, 0.6)) } else { pill };
-        if it.can_react { live(pill).on_press(react(kind, !mine)) } else { pill }
-    });
-    let given: Vec<El> = given.collect();
-    let add = it.can_react.then(|| {
-        let id = it.id.clone();
-        let open = app.pulls.reacting.as_ref() == Some(&it.id);
-        let sign = icon(&icons::SMILE_PLUS, 14.0).color(t.muted_foreground).group_color(t.foreground);
-        let trigger = live(pill("react".into(), look.texts.add_reaction.to_owned()))
-            .hover_group()
-            .child(sign.a11y_hidden())
-            .on_press(move |app: &mut App| {
-                app.pulls.reacting = if open { None } else { Some(id.clone()) };
-            });
-        let kinds = ReactionKind::ALL.into_iter().map(|kind| {
-            let mine = it.reactions.iter().any(|it| it.kind == kind && it.mine);
-            row()
-                .key(format!("{kind:?}"))
-                .size(28.0, 28.0)
-                .center()
-                .radius(6.0)
-                .fill(if mine { share(t.primary, 0.1) } else { Color::TRANSPARENT })
-                .hover(t.accent)
-                .cursor(Cursor::Pointer)
-                .role("button")
-                .label(name(kind, look))
-                .a11y_selected(mine)
-                .focusable(true)
-                .focus_ring(2.0, -2.0, look.focus)
-                .child(text(picture(kind)).font(TextStyle::new(16.0, 400.0).lh(24.0)).a11y_hidden())
-                .on_press(react(kind, !mine))
-        });
-        let popover = Popover::new(format!("react-{}", it.id))
-            .trigger(trigger)
-            .label(look.texts.add_reaction)
-            .open(open)
-            .on_close(|app: &mut App| app.pulls.reacting = None)
-            .close_on_escape(true)
-            .placement(Placement::TopStart)
-            .padding(4.0);
-        let popover = if open { popover.child(row().key("kinds").gap(2.0).children(kinds)) } else { popover };
-        popover.build(&look.theme.kit, layer)
-    });
-    Some(row().key("reactions").gap(4.0).center_y().flex_wrap().justify_end().children(given).children(add))
-}
-
 /// Settles a discussion, or opens it again.
 pub fn settle(app: &App, it: &Discussion, look: &Look) -> El {
     let (words, act) = if it.settled {
@@ -361,7 +123,7 @@ pub fn answer(app: &App, it: &Discussion, look: &Look) -> Option<El> {
         .return_inserts_newline(true)
         .on_edit(App::discussion_answer)
         .on_key_preview(|app: &mut App, key: &KeyEvent, _: &mut Tx| {
-            if is_send(key) {
+            if words::is_send(key) {
                 app.send_answer();
                 return true;
             }
@@ -380,7 +142,7 @@ pub fn answer(app: &App, it: &Discussion, look: &Look) -> Option<El> {
         .child(cancel.build(look, |app: &mut App| app.pulls.answering = None).key("cancel"))
         .child(send.build(look, App::send_answer).key("send"));
     let key = format!("answer-{}", it.id);
-    Some(col().key(key).w_full().gap(8.0).child(frame(look, field)).child(acts))
+    Some(col().key(key).w_full().gap(8.0).child(words::frame(look, field)).child(acts))
 }
 
 /// Gives a finding of a review to an agent.
@@ -392,7 +154,7 @@ fn fix(app: &App, look: &Look, write: impl Fn(&asks::About) -> String + 'static)
 }
 
 /// Who said it, and when, as a way to it on the server.
-fn identity(app: &App, it: &Remark, look: &Look) -> El {
+pub fn identity(app: &App, it: &Remark, look: &Look) -> El {
     let t = &look.theme.t;
     let login = who(&it.author);
     let when = small(overview::ago(it.at, app.now, look.texts), t.muted_foreground);
@@ -485,9 +247,10 @@ fn card(
         .children(fix.map(|it| it.mt(3.0)))
         .children(talk.and_then(|it| to_answer(app, it, look)).map(|it| it.mt(3.0)))
         .children(talk.map(|it| settle(app, it, look).mt(3.0)))
-        .children(reactions(app, it, look, layer));
+        .children(reactions(app, On::Pull, it, look, layer));
     let place = talk.map(|it| col().key("place").w_full().px(12.0).pt(8.0).child(location(it, look)));
-    let words = words(app, it, look).map(|it| col().key("body").w_full().px(12.0).py(12.0).child(it));
+    let words = words::words(app, On::Pull, it, look)
+        .map(|it| col().key("body").w_full().px(12.0).py(12.0).child(it));
     col()
         .key(format!("card-{}", it.id))
         .w_full()
@@ -584,7 +347,7 @@ fn answers(app: &App, it: &Discussion, look: &Look, layer: &mut Vec<El>) -> Opti
 fn folded(app: &App, said: &Said, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts, it) = (&look.theme.t, look.texts, said.first());
     let part = format!("done-{}", it.id);
-    let open = app.pulls.is_open(&part, false);
+    let open = app.pulls.desk.is_open(&part, false);
     let talk = if let Said::Talk(it) = said { Some(*it) } else { None };
     let words = if talk.is_some_and(|it| it.settled) { texts.resolved } else { texts.review_dismissed };
     let more = said.count() - 1;
@@ -592,7 +355,7 @@ fn folded(app: &App, said: &Said, look: &Look, layer: &mut Vec<El>) -> El {
     let arrow = if open { &icons::CHEVRON_UP } else { &icons::CHEVRON_DOWN };
     let turn = {
         let part = part.clone();
-        move |app: &mut App| app.pulls.turn(&part)
+        move |app: &mut App| app.pulls.desk.turn(&part)
     };
     let fold = row()
         .key("fold")
@@ -622,7 +385,7 @@ fn folded(app: &App, said: &Said, look: &Look, layer: &mut Vec<El>) -> El {
         .children(more)
         .children(talk.filter(|_| open).map(|it| settle(app, it, look)))
         .child(fold)
-        .children(reactions(app, it, look, layer));
+        .children(reactions(app, On::Pull, it, look, layer));
     let first = it.body.lines().map(str::trim).find(|it| !it.is_empty() && !it.starts_with("<!--"));
     let short = first.filter(|_| !open).map(|it| {
         let short = small(it.to_owned(), t.muted_foreground).truncate().shrink().group_color(t.foreground);
@@ -642,7 +405,7 @@ fn folded(app: &App, said: &Said, look: &Look, layer: &mut Vec<El>) -> El {
             .w_full()
             .pt(8.0)
             .gap(12.0)
-            .children(self::words(app, it, look))
+            .children(words::words(app, On::Pull, it, look))
             .children(talk.and_then(|it| answers(app, it, look, layer)))
     });
     col()

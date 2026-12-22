@@ -6,8 +6,9 @@ use crucible_theme::{font, icons};
 use rune::{Color, El, Icon, KeyEvent, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, Placement, Popover, TextArea};
 
-use super::{actions, remarks, small};
+use super::{actions, small};
 use crate::app::App;
+use crate::desk::words;
 use crate::pulls::Armed;
 use crate::views::GAP;
 
@@ -132,7 +133,7 @@ fn field(
         .return_inserts_newline(true)
         .on_edit(edit)
         .on_key_preview(move |app: &mut App, key: &KeyEvent, _: &mut Tx| {
-            let sends = remarks::is_send(key);
+            let sends = words::is_send(key);
             if sends {
                 send(app);
             }
@@ -140,7 +141,7 @@ fn field(
         })
         .build(&look.theme.kit)
         .key(FIELD);
-    remarks::frame(look, field)
+    words::frame(look, field)
 }
 
 fn comment(app: &App, pull: &Pull, detail: &PullDetail, look: &Look) -> El {

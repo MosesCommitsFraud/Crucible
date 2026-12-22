@@ -65,7 +65,7 @@ fn ways(app: &App, look: &Look) -> El {
         .center_y()
         .child(way(&icons::SETTINGS, texts.settings, "settings").on_press(App::toggle_settings))
         .child(way(&icons::GIT_PULL_REQUEST_ARROW, texts.pull_requests, "pulls").on_press(App::go_to_pulls))
-        .child(way(&icons::CIRCLE_DOT, texts.issues, "issues").on_press(App::show_issues))
+        .child(way(&icons::CIRCLE_DOT, texts.issues, "issues").on_press(App::go_to_issues))
         .child(
             way(&icons::CHART_NO_AXES_COLUMN, texts.usage, "usage")
                 .on_press(|app: &mut App| app.show_page(Page::Usage)),

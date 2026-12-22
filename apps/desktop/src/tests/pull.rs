@@ -1,7 +1,8 @@
 //! One pull request beside the list of them.
 
 use super::*;
-use crate::pulls::{Field, PullTab, Start};
+use crate::desk::{Field, On};
+use crate::pulls::{PullTab, Start};
 
 const NODE: &str = "Upgrade to Node 24";
 const COMMIT: &str = "1b0c665";
@@ -48,7 +49,7 @@ fn a_pull_request_opens_beside_the_list_and_shows_what_is_known_of_it() {
 
     window.click("/strip/size");
     window.settle();
-    assert!(window.rt.state.pulls.large && count(&window, "/first/title") == 0);
+    assert!(window.rt.state.pulls.desk.large && count(&window, "/first/title") == 0);
     window.click("/strip/away");
     window.settle();
     assert!(window.rt.state.pulls.viewing.is_none() && count(&window, "/first/title") == 4);
@@ -254,7 +255,7 @@ fn reviewers_assignees_labels_and_the_milestone_are_chosen_on_the_page_of_a_pull
     window.rt.update(|app, _| app.pull_edited(project, number, Err(no_login())));
     assert!(!window.rt.state.pulls.editing && window.rt.state.problem.take().is_some());
     // One that is not set is chosen from the menu, and stands on the page meanwhile.
-    window.rt.update(|app, _| app.choose_facet(PullFacet::Milestone));
+    window.rt.update(|app, _| app.choose_facet(On::Pull, PullFacet::Milestone));
     window.settle();
     assert!(window.shows(texts.facet_milestone));
 }
@@ -350,7 +351,7 @@ fn a_thread_works_on_the_branch_of_a_pull_request_once_it_is_here() {
     };
     start(&mut window, Start::Work);
     window.rt.update(|app, _| app.pull_taken(project, number, Err(no_login())));
-    assert!(window.rt.state.beside_pulls() && window.rt.state.problem.take().is_some());
+    assert!(window.rt.state.beside_list().is_some() && window.rt.state.problem.take().is_some());
     start(&mut window, Start::Work);
     let taken = crate::link::News::PullTaken(project, number, Ok("chore/node-24".into()));
     window.rt.update(|app, tx| app.hear_in(taken, tx));
@@ -358,7 +359,7 @@ fn a_thread_works_on_the_branch_of_a_pull_request_once_it_is_here() {
     // What is written goes into its field.
     window.press(Key::Text("!".into()));
     let app = &window.rt.state;
-    assert!(!app.beside_pulls() && app.open.is_none() && app.apart);
+    assert!(app.beside_list().is_none() && app.open.is_none() && app.apart);
     assert_eq!(app.on_branch.as_deref(), Some("chore/node-24"));
     assert_eq!(app.draft().text.replace('!', ""), "Look at this.");
     assert!(app.draft().text.contains('!'));
@@ -385,17 +386,17 @@ fn the_name_and_the_description_are_written_anew() {
     let (project, number) = viewed(&window);
     window.click_text(texts.markdown_preview);
     window.settle();
-    assert!(window.rt.state.pulls.preview && window.shows("Runs 200 times"));
-    window.rt.update(|app, _| *app.pull_writing() = rune::TextEdit::new(""));
+    assert!(window.rt.state.pulls.desk.preview && window.shows("Runs 200 times"));
+    window.rt.update(|app, _| *app.pulls.desk.words() = rune::TextEdit::new(""));
     // A description may be empty, a name may not.
-    assert!(window.rt.state.can_save_pull_writing());
-    window.rt.update(|app, _| app.write_on_pull(Field::Title, ""));
-    assert!(!window.rt.state.can_save_pull_writing());
+    assert!(window.rt.state.can_save(On::Pull));
+    window.rt.update(|app, _| app.pulls.desk.write(Field::Title, ""));
+    assert!(!window.rt.state.can_save(On::Pull));
     let act = PullAct::Rename { title: "Wait for the checkout".into() };
     window.rt.update(|app, _| app.pull_acted(project, number, &act, Ok(())));
     window.settle();
     // The list knows it as well.
-    assert!(window.rt.state.pulls.writing.is_none());
+    assert!(window.rt.state.pulls.desk.writing.is_none());
     assert!(count(&window, "/first/title") > 0 && window.shows("Wait for the checkout"));
     assert!(!window.shows("Remove the sleep from the checkout test"));
 }

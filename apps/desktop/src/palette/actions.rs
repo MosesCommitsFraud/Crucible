@@ -99,11 +99,11 @@ fn pages(app: &App, texts: &Texts) -> Vec<Item> {
     let mut items = vec![Item::act("pulls", &icons::GIT_PULL_REQUEST, texts.open_pulls, |app, _, tx| {
         app.go_to_pulls(tx);
     })];
-    if app.in_front().is_some() {
-        items.push(list("issues", &icons::CIRCLE_DOT, texts.open_issues, Listed::Issues));
-        items.push(Item::act("new-issue", &icons::CIRCLE_DOT, texts.issue_new, |app, _, _| {
+    items.push(Item::act("issues", &icons::CIRCLE_DOT, texts.open_issues, |app, _, tx| app.go_to_issues(tx)));
+    if !app.issue_targets().is_empty() {
+        items.push(Item::act("new-issue", &icons::CIRCLE_DOT, texts.issue_new, |app, _, tx| {
             app.show_issues();
-            app.write_issue();
+            app.write_issue(tx);
         }));
     }
     items.push(Item::act("settled", &icons::HISTORY, texts.open_settled, |app, _, _| app.show_settled()));

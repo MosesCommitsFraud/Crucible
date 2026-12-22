@@ -3,13 +3,15 @@
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{Check, Pull, PullDetail};
 use crucible_theme::{font, icons};
-use rune::{Cursor, El, Icon, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, Tx, col, icon, row, spacer};
 use rune_kit::{Menu, MenuItem, Placement};
 
-use super::remarks::{self, Said};
+use super::remarks::Said;
 use super::{SIDE, Stand, actions, asks, ordered, people, quiet, scrolls, small};
 use crate::app::App;
-use crate::pulls::{Field, Start};
+use crate::desk::panel::section;
+use crate::desk::{Field, On, words};
+use crate::pulls::Start;
 use crate::views::GAP;
 
 /// How many comments are shown at first, and with each press more.
@@ -32,80 +34,32 @@ pub fn summary(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, layer: 
     scrolls("summary", parts)
 }
 
-/// A part that folds, under a head that stays in sight.
-fn section(
-    app: &App,
-    part: &'static str,
-    at_first: bool,
-    name: &str,
-    look: &Look,
-    acts: Vec<El>,
-    body: impl FnOnce() -> Vec<El>,
-) -> El {
-    let muted = look.theme.t.muted_foreground;
-    let open = app.pulls.is_open(part, at_first);
-    let arrow = if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
-    let arrow = icon(arrow, 14.0).color(muted.alpha(muted.a * 0.6)).a11y_hidden();
-    let words = text(name.to_owned()).key("name").font(font::SMALL_MEDIUM).color(muted);
-    let turn = row()
-        .key("turn")
-        .h_full()
-        .grow(1.0)
-        .min_w(0.0)
-        .pl(SIDE)
-        .gap(6.0)
-        .center_y()
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(name.to_owned())
-        .expanded(open)
-        .focusable(true)
-        .focus_ring(2.0, -2.0, look.focus)
-        .child(words)
-        .child(arrow)
-        .on_press(move |app: &mut App| app.pulls.turn(part));
-    let head = row()
-        .key("head")
-        .w_full()
-        .h(40.0)
-        .pr(SIDE)
-        .gap(4.0)
-        .center_y()
-        .sticky_top(0.0)
-        .fill(look.theme.card)
-        .hover_group()
-        .child(turn)
-        .children(acts);
-    let body = open.then(|| col().key("body").w_full().px(SIDE).pb(SIDE).children(body()));
-    col().key(part).w_full().child(head).children(body)
-}
-
 fn description(app: &App, detail: &PullDetail, look: &Look) -> El {
     let texts = look.texts;
-    let writing = remarks::is_writing(app, &Field::Body);
+    let writing = words::is_writing(app, On::Pull, &Field::Body);
     let now = detail.body.clone();
     let edit = (detail.can.edit && !writing).then(|| {
-        remarks::pencil(look, texts.edit_description, move |app: &mut App, tx: &mut Tx| {
-            if !app.pulls.is_open(DESCRIPTION, true) {
-                app.pulls.turn(DESCRIPTION);
+        words::pencil(look, texts.edit_description, move |app: &mut App, tx: &mut Tx| {
+            if !app.pulls.desk.is_open(DESCRIPTION, true) {
+                app.pulls.desk.turn(DESCRIPTION);
             }
-            remarks::write(app, Field::Body, &now, tx);
+            words::write(app, On::Pull, Field::Body, &now, tx);
         })
     });
-    section(app, DESCRIPTION, true, texts.pull_body, look, edit.into_iter().collect(), || {
+    section(app, (On::Pull, DESCRIPTION, true), texts.pull_body, look, edit.into_iter().collect(), || {
         if writing {
-            return vec![remarks::editor(app, look, texts.edit_description, texts.describe_pull)];
+            return vec![words::editor(app, On::Pull, look, texts.edit_description, texts.describe_pull)];
         }
         let said = detail.body.trim();
         let said = if said.is_empty() { format!("_{}_", texts.pull_no_description) } else { said.to_owned() };
-        vec![col().w_full().min_h(24.0).child(remarks::body(app, "description", &said, look))]
+        vec![col().w_full().min_h(24.0).child(words::body(app, On::Pull, "description", &said, look))]
     })
 }
 
 fn checks(app: &App, detail: &PullDetail, look: &Look) -> El {
     let texts = look.texts;
     let checks = ordered(&detail.checks);
-    section(app, CHECKS, false, texts.checks, look, Vec::new(), || {
+    section(app, (On::Pull, CHECKS, false), texts.checks, look, Vec::new(), || {
         if checks.is_empty() {
             return vec![small(texts.checks_none_said, look.theme.t.muted_foreground)];
         }
@@ -217,7 +171,7 @@ fn comments(app: &App, detail: &PullDetail, look: &Look, layer: &mut Vec<El>) ->
         let order = order(app.pulls.oldest, true, said, look, |app| app.pulls.oldest = !app.pulls.oldest);
         vec![filter(app, hidden, look, layer), order]
     };
-    section(app, COMMENTS, true, &name, look, acts, || {
+    section(app, (On::Pull, COMMENTS, true), &name, look, acts, || {
         let muted = look.theme.t.muted_foreground;
         if shown.is_empty() {
             return vec![small(

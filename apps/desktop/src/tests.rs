@@ -14,6 +14,7 @@ mod field;
 mod forges;
 mod frame;
 mod hosts;
+mod issues;
 mod notices;
 mod panel;
 mod projects;
@@ -4969,142 +4970,21 @@ fn a_notice_marked_done_can_be_brought_back_and_one_leads_to_its_issue() {
         window.click("/inbox/center/middle/notices/notice-2");
         window.settle();
         let app = &window.rt.state;
-        assert!(!app.inbox.shown && app.issues.viewing == Some(7) && app.listed == Some(Listed::Issues));
+        let project = app.issues.viewing.filter(|it| it.1 == 7 && !app.inbox.shown).unwrap().0;
+        assert!(app.board == Some(crate::way::Board::Issues));
         assert_eq!(app.unread_notices(), 1);
         // It is closed and so not among the open ones, but what is known of it is enough to show it.
         window.rt.update(|app, _| {
-            let project = app.project().unwrap();
-            app.issues_known(project, false, "", Ok(Vec::new()));
             let issue = Issue { number: 7, title: "Crash".into(), closed: true, ..Issue::default() };
             let detail = IssueDetail {
                 issue: Some(Box::new(issue)),
                 body: "It stops.".into(),
                 ..IssueDetail::default()
             };
-            app.issue_detail_known(project, 7, Ok(detail));
+            app.issue_detail_known(&app.issues_of(project), 7, Ok(detail));
         });
         window.settle();
-        assert!(window.shows("It stops.") && window.shows(texts().issue_reopen));
-    });
-}
-
-#[test]
-fn a_project_takes_its_issues_from_elsewhere() {
-    use crucible_proto::{IssuePlace, IssueSource, Service};
-    let texts = texts();
-    with_daemon(|profile| {
-        let folder = tempfile::tempdir().unwrap();
-        let mut window = Window::in_project(profile, folder.path());
-        let project = window.rt.state.project().unwrap();
-        let engine = IssueSource { service: Service::Linear, account: String::new(), place: "ENG".into() };
-        let place = IssuePlace { source: engine.clone(), name: "Engine".into() };
-        let own = Issue { number: 7, title: "Crash".into(), ..Issue::default() };
-        window.rt.update(|app, _| {
-            app.issues_of(project);
-            app.issues_known(project, false, "", Ok(vec![own.clone()]));
-        });
-        window.settle();
-        // Without another place there is nothing to choose.
-        assert!(window.shows("#7") && !window.shows(texts.issue_source_own));
-        window.rt.update(|app, _| app.issue_places_known(project, vec![place]));
-        window.settle();
-        window.choose("issue-source", 1);
-        window.until(|app| app.state.projects[&project].issues.is_some());
-        assert_eq!(window.rt.state.state.projects[&project].issues, Some(engine));
-        assert!(window.rt.state.has_issues_elsewhere(project));
-        // What was known came from the other place, and so does an answer that was still on its way.
-        assert!(window.rt.state.issues.known.is_none());
-        let late = crate::link::IssuesOf { project, source: None };
-        window.rt.update(|app, _| {
-            app.hear(News::Issues(late.clone(), false, String::new(), Ok(vec![own.clone()])));
-            app.hear(News::IssueCreated(late, Ok(7)));
-        });
-        assert!(window.rt.state.issues.known.is_none() && window.rt.state.issues.viewing.is_none());
-        let there = Issue { key: "ENG-7".into(), ..own };
-        window.rt.update(|app, _| {
-            app.issues_known(project, false, "", Ok(vec![there]));
-        });
-        window.settle();
-        assert!(window.shows("ENG-7"));
-        window.choose("issue-source", 0);
-        window.until(|app| app.state.projects[&project].issues.is_none());
-    });
-}
-
-#[test]
-fn a_new_issue_starts_from_a_template_of_the_project() {
-    with_daemon(|profile| {
-        let folder = tempfile::tempdir().unwrap();
-        let root = folder.path();
-        git(root, &["init", "--quiet", "--initial-branch", "main"]);
-        let templates = root.join(".github").join("ISSUE_TEMPLATE");
-        std::fs::create_dir_all(&templates).unwrap();
-        let bug = "---\nname: Bug report\nabout: Something is broken\ntitle: \"[Bug] \"\n---\n\n## Steps\n";
-        std::fs::write(templates.join("bug.md"), bug).unwrap();
-        let mut window = Window::in_project(profile, root);
-        window.rt.update(|app, _| {
-            let project = app.project().unwrap();
-            app.issues_of(project);
-            app.issues_known(project, false, "", Ok(Vec::new()));
-        });
-        window.settle();
-        window.click("/issues/controls/new");
-        // The templates are read from the folder by the daemon, without the forge.
-        window.until(|app| !app.issues.templates.is_empty());
-        window.click("/issue-page/scroll/center/middle/form/templates/template-0");
-        window.settle();
-        let writing = window.rt.state.issues.writing.as_ref().unwrap();
-        assert_eq!((writing.0.text.as_str(), writing.1.text.as_str()), ("[Bug] ", "## Steps"));
-    });
-}
-
-#[test]
-fn an_issue_is_read_and_work_on_it_starts_in_a_worktree() {
-    with_daemon(|profile| {
-        let folder = tempfile::tempdir().unwrap();
-        let root = folder.path();
-        git(root, &["init", "--quiet", "--initial-branch", "main"]);
-        git(root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
-        let mut window = Window::in_project(profile, root);
-        window.until(|app| app.repository().is_some());
-        // The forge is not asked here: what it would say comes in directly.
-        window.rt.update(|app, _| {
-            let project = app.project().unwrap();
-            app.issues_of(project);
-            let issue = Issue {
-                number: 7,
-                title: "Crash on start".into(),
-                labels: vec!["bug".into()],
-                ..Issue::default()
-            };
-            app.issues_known(project, false, "", Ok(vec![issue]));
-        });
-        window.settle();
-        assert!(window.shows("Crash on start") && window.shows("bug"));
-        window.click("/issues/issue-7");
-        window.rt.update(|app, _| {
-            let project = app.project().unwrap();
-            let remark = Remark { author: "anna".into(), body: "Also **here**".into(), ..Remark::default() };
-            let detail =
-                IssueDetail { body: "It stops.".into(), remarks: vec![remark], ..IssueDetail::default() };
-            app.issue_detail_known(project, 7, Ok(detail));
-        });
-        window.settle();
-        assert!(window.shows("It stops.") && window.shows("anna") && window.shows("here"));
-        // Renaming asks for the new title first.
-        window.click("/issue/meta/rename-button");
-        window.settle();
-        assert_eq!(
-            window.rt.state.issues.renaming.as_ref().map(|it| it.text.as_str()),
-            Some("Crash on start")
-        );
-        window.click("/issue/title/cancel");
-        window.settle();
-        window.click("/issue/meta/work");
-        window.settle();
-        let app = &window.rt.state;
-        assert!(app.apart && app.issues.viewing.is_none() && app.open.is_none());
-        assert_eq!(app.draft().text, "Issue #7: Crash on start\n\nIt stops.");
+        assert!(window.shows("It stops.") && window.shows(texts().issue_done));
     });
 }
 
@@ -6848,23 +6728,6 @@ fn a_branch_that_github_guards_is_named_before_anything_is_committed() {
     });
     window.settle();
     assert!(!window.shows(&texts.guarded_protected.replacen("{}", "main", 1)));
-}
-
-#[test]
-fn filters_are_chips_and_the_chosen_one_counts_what_it_shows() {
-    let mut window = Window::sized((1000.0, 900.0), |app| *app = scene("issues"));
-    window.settle();
-    let count = |window: &Window, at: usize| {
-        let end = format!("/controls/state/chip-{at}/count");
-        window.rt.elements().into_iter().find(|it| it.path.ends_with(&end)).and_then(|it| it.text)
-    };
-    assert_eq!(count(&window, 0).as_deref(), Some("3"));
-    assert_eq!(count(&window, 1), None);
-    window.click("/controls/state/chip-1");
-    window.settle();
-    assert!(window.rt.state.issues.closed);
-    // The closed ones are not known yet, so nothing is counted.
-    assert_eq!((count(&window, 0), count(&window, 1)), (None, None));
 }
 
 #[test]

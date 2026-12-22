@@ -7,8 +7,10 @@ use rune::{Cursor, El, Icon, TextStyle, Tx, col, el, icon, row, spacer, text};
 
 use super::people::newest_commit;
 use super::remarks::{self, Outcome, Said};
-use super::{SIDE, scrolls, small, summary, who};
+use super::{SIDE, line, scrolls, small, summary, who};
 use crate::app::App;
+use crate::desk::reactions::reactions;
+use crate::desk::{On, words};
 use crate::overview;
 use crate::pull_list::filters::face;
 
@@ -224,9 +226,9 @@ fn verdict(app: &App, it: &Remark, outcome: Outcome, stale: bool, look: &Look, l
         .gap(8.0)
         .center_y()
         .child(words)
-        .children(remarks::reactions(app, it, look, layer))
+        .children(reactions(app, On::Pull, it, look, layer))
         .children(to_host(it, look));
-    let body = remarks::words(app, it, look).map(|it| col().key("said").w_full().pt(12.0).child(it));
+    let body = words::words(app, On::Pull, it, look).map(|it| col().key("said").w_full().pt(12.0).child(it));
     let body = col().key("body").hover_group().child(head).children(body);
     event(format!("verdict-{}", it.id), mark(Some(8.0), person(&it.author, false, look), look), body)
 }
@@ -250,9 +252,10 @@ fn card(app: &App, it: &Remark, talk: Option<&Discussion>, look: &Look, layer: &
         .center_y()
         .child(words)
         .children(talk.map(|it| remarks::settle(app, it, look)))
-        .children(remarks::reactions(app, it, look, layer))
+        .children(reactions(app, On::Pull, it, look, layer))
         .children(to_host(it, look));
-    let body = remarks::words(app, it, look).map(|it| col().key("said").w_full().pt(12.0).pb(8.0).child(it));
+    let body =
+        words::words(app, On::Pull, it, look).map(|it| col().key("said").w_full().pt(12.0).pb(8.0).child(it));
     col()
         .key(format!("card-{}", it.id))
         .w_full()
@@ -272,7 +275,7 @@ fn chevron(open: bool, look: &Look) -> El {
 fn comments(app: &App, all: &[&Remark], look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts, first) = (&look.theme.t, look.texts, all[0]);
     let part = format!("comments-{}", first.id);
-    let open = app.pulls.is_open(&part, false);
+    let open = app.pulls.desk.is_open(&part, false);
     let mut authors: Vec<&str> = all.iter().map(|it| it.author.as_str()).collect();
     authors.sort_unstable();
     authors.dedup();
@@ -287,7 +290,7 @@ fn comments(app: &App, all: &[&Remark], look: &Look, layer: &mut Vec<El>) -> El 
         .child(text(below.clone()).key("below").font(LEAST).color(t.muted_foreground).truncate());
     let turn = {
         let part = part.clone();
-        move |app: &mut App| app.pulls.turn(&part)
+        move |app: &mut App| app.pulls.desk.turn(&part)
     };
     let head = row()
         .key("turn")
@@ -319,7 +322,7 @@ fn talk(app: &App, it: &Discussion, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts, first) = (&look.theme.t, look.texts, &it.remarks[0]);
     let part = format!("talk-{}", it.id);
     let done = it.settled || first.dismissed;
-    let open = app.pulls.is_open(&part, !done);
+    let open = app.pulls.desk.is_open(&part, !done);
     let muted = t.muted_foreground;
     let word = |key: &'static str, said: &str, color| {
         text(said.to_owned()).key(key).font(TextStyle::new(11.0, 500.0).lh(16.0)).color(color)
@@ -340,7 +343,7 @@ fn talk(app: &App, it: &Discussion, look: &Look, layer: &mut Vec<El>) -> El {
     });
     let turn = {
         let part = part.clone();
-        move |app: &mut App| app.pulls.turn(&part)
+        move |app: &mut App| app.pulls.desk.turn(&part)
     };
     let head = row()
         .key("turn")
@@ -385,7 +388,7 @@ fn talk(app: &App, it: &Discussion, look: &Look, layer: &mut Vec<El>) -> El {
                 .grow(1.0)
                 .pl(12.0)
                 .gap(4.0)
-                .border_sides(edge, super::line(look))
+                .border_sides(edge, line(look))
                 .children(answers);
             row().key("indent").w_full().pl(8.0).child(answers)
         });

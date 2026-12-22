@@ -6,6 +6,7 @@ use super::harbor::HOUR;
 use super::pulls::{all, listed};
 use super::{MINUTE, NOW, Scene};
 use crate::app::App;
+use crate::desk::{Field, On};
 use crate::link::News;
 use crate::pulls::{PullTab, Pulls};
 
@@ -23,12 +24,12 @@ pub const SCENES: &[Scene] = &[
     ("harbor-pull", |app| upgrade(app, PullTab::Summary)),
     ("harbor-pull-checks", |app| {
         upgrade(app, PullTab::Summary);
-        app.pulls.turn("checks");
+        app.pulls.desk.turn("checks");
     }),
     ("harbor-pull-timeline", |app| upgrade(app, PullTab::Timeline)),
     ("harbor-pull-timeline-open", |app| {
         upgrade(app, PullTab::Timeline);
-        app.pulls.turn("comments-c1");
+        app.pulls.desk.turn("comments-c1");
     }),
     ("harbor-pull-code", |app| upgrade(app, PullTab::Code)),
     ("harbor-pull-check", |app| {
@@ -42,7 +43,7 @@ pub const SCENES: &[Scene] = &[
     ("harbor-pull-page", flaky),
     ("harbor-pull-large", |app| {
         flaky(app);
-        app.pulls.large = true;
+        app.pulls.desk.large = true;
     }),
     ("harbor-pull-menu", |app| {
         flaky(app);
@@ -59,13 +60,13 @@ pub const SCENES: &[Scene] = &[
     }),
     ("harbor-pull-labels", |app| {
         upgrade(app, PullTab::Summary);
-        app.choose_facet(PullFacet::Labels);
+        app.choose_facet(On::Pull, PullFacet::Labels);
         let tag = |name: &str, color| Label { name: name.into(), color: Some(color), about: String::new() };
         let tags = vec![tag("api", 0x000e_8a16), tag("bug", 0xd7_3a_4a), tag("good first issue", 0x70_57_ff)];
         let labels = tags.iter().map(|it| it.name.clone()).collect();
         let options = PullOptions { labels, tags, ..PullOptions::default() };
         let project = viewed(app).0;
-        app.pull_options_known(project, Ok(options));
+        app.pull_options_known(project, &Ok(options));
     }),
     ("harbor-pull-talks", |app| {
         upgrade(app, PullTab::Summary);
@@ -78,7 +79,7 @@ pub const SCENES: &[Scene] = &[
     ("harbor-pull-editing", |app| {
         flaky(app);
         let body = app.pulls.known().expect("it is there").body.clone();
-        app.write_on_pull(crate::pulls::Field::Body, &body);
+        app.pulls.desk.write(Field::Body, &body);
     }),
     ("harbor-pull-moved", |app| {
         upgrade(app, PullTab::Code);

@@ -10,7 +10,7 @@ use rune::{Cursor, El, Tx, col, el, icon, row, spacer, text};
 use rune_kit::Switch;
 
 use crate::app::App;
-use crate::project::{Listed, hint};
+use crate::project::hint;
 use crate::reason::said;
 
 /// How often the forge is asked again while the window is open.
@@ -210,11 +210,9 @@ impl App {
                 self.inbox.shown = false;
                 self.go_to_pull(project, number);
             }
-            (Some(project), NoticeKind::Issue, Some(number)) if !self.has_issues_elsewhere(project) => {
+            (Some(project), NoticeKind::Issue, Some(number)) if self.issues_of(project).source.is_none() => {
                 self.inbox.shown = false;
-                self.new_thread(Some(project));
-                self.list_on_page(Listed::Issues);
-                self.view_issue(number);
+                self.go_to_issue(project, number);
             }
             _ if !notice.url.is_empty() => drop(tx.open_url(&notice.url)),
             _ => {}

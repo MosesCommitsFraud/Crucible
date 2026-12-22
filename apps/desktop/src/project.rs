@@ -1,15 +1,12 @@
 //! What a project has besides its threads: its actions, and what its repository and its forge know.
 
 use crucible_kit::{Look, button};
-use crucible_proto::Project;
+use crucible_proto::{Project, ProjectId};
 use crucible_theme::{font, size};
 use rune::{Cursor, El, ScrollSpec, Tx, col, row, spacer, text};
 
 use crate::app::App;
 use crate::emblem::emblem;
-
-/// Below this height the window has less room above what a page is about.
-pub const LOW: f32 = 640.0;
 
 /// What the page of a project lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,7 +15,6 @@ pub enum Listed {
     History,
     Names,
     Releases,
-    Issues,
     /// The runs of the workflows of GitHub Actions.
     Runs,
 }
@@ -32,7 +28,6 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         Listed::History => crate::history::list(app, look, layer),
         Listed::Names => crate::stand::list(app, look),
         Listed::Releases => crate::releases::list(app, look),
-        Listed::Issues => crate::issues::list(app, look, layer),
         Listed::Runs => crate::runs::list(app, look),
     };
     let head = row()
@@ -66,10 +61,11 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
 
 fn tabs(app: &App, project: &Project, listed: Listed, look: &Look) -> El {
     let (texts, id) = (look.texts, project.id);
-    // A number behind a tab, grey, where one says something.
-    let tab = |name: &str, key: &str, it: Option<Listed>, count: Option<usize>| {
+    let waiting = app.pull_list.waiting(id).map(<[_]>::len);
+    // A number behind a tab, grey, where one says something. Some lead to a page for all projects.
+    let tab = |name: &str, key: &str, count: Option<usize>, it: Result<Listed, fn(&mut App, ProjectId)>| {
         let count = count.filter(|it| *it > 0);
-        let shown = Some(listed) == it;
+        let shown = it.ok() == Some(listed);
         let color = if shown { look.theme.text } else { look.theme.muted };
         let face = row().key(key.to_owned()).h(size::ROW).px(10.0).center_y().radius(size::CONTROL_RADIUS);
         // The chosen one stands out like a button.
@@ -84,10 +80,9 @@ fn tabs(app: &App, project: &Project, listed: Listed, look: &Look) -> El {
             .children(
                 count.map(|it| text(it.to_string()).key("count").font(font::SMALL).color(look.theme.muted)),
             )
-            // The pull requests have a page for all projects.
             .on_press(move |app: &mut App| match it {
-                Some(it) => app.list_on_page(it),
-                None => app.show_pulls_of(id),
+                Ok(it) => app.list_on_page(it),
+                Err(go) => go(app, id),
             })
     };
     row()
@@ -96,13 +91,13 @@ fn tabs(app: &App, project: &Project, listed: Listed, look: &Look) -> El {
         // Without room for all of them in one line, they take two.
         .flex_wrap()
         .role("tablist")
-        .child(tab(texts.issues, "issues-tab", Some(Listed::Issues), None))
-        .child(tab(texts.pull_requests, "pulls-tab", None, app.pull_list.waiting(id).map(<[_]>::len)))
-        .child(tab(texts.history, "history-tab", Some(Listed::History), None))
-        .child(tab(texts.names, "names-tab", Some(Listed::Names), None))
-        .child(tab(texts.releases, "releases-tab", Some(Listed::Releases), None))
-        .child(tab(texts.runs, "runs-tab", Some(Listed::Runs), None))
-        .child(tab(texts.actions, "actions-tab", Some(Listed::Actions), Some(project.actions.len())))
+        .child(tab(texts.issues, "issues-tab", None, Err(App::show_issues_of)))
+        .child(tab(texts.pull_requests, "pulls-tab", waiting, Err(App::show_pulls_of)))
+        .child(tab(texts.history, "history-tab", None, Ok(Listed::History)))
+        .child(tab(texts.names, "names-tab", None, Ok(Listed::Names)))
+        .child(tab(texts.releases, "releases-tab", None, Ok(Listed::Releases)))
+        .child(tab(texts.runs, "runs-tab", None, Ok(Listed::Runs)))
+        .child(tab(texts.actions, "actions-tab", Some(project.actions.len()), Ok(Listed::Actions)))
 }
 
 fn actions(project: &Project, look: &Look) -> El {

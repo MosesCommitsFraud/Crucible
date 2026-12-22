@@ -28,6 +28,7 @@ mod defaults;
 mod deleting;
 #[cfg(debug_assertions)]
 mod demo;
+mod desk;
 mod emblem;
 mod environments;
 mod field;
@@ -42,6 +43,8 @@ mod history;
 mod hosts;
 mod inbox;
 mod info;
+mod issue_list;
+mod issue_page;
 mod issues;
 mod limited;
 mod link;

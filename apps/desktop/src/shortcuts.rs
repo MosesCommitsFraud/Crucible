@@ -253,7 +253,11 @@ impl Shortcut {
             Self::CopyThread => app.open.is_some() && !app.chat.items().is_empty(),
             Self::Retitle => app.open.is_some() && app.writer(Wish::Writer).is_some(),
             Self::Stop => app.chat.working(),
-            Self::Find => app.looks_beside() || app.looks_at_chat() || app.board == Some(Board::Pulls),
+            Self::Find => {
+                app.looks_beside()
+                    || app.looks_at_chat()
+                    || matches!(app.board, Some(Board::Pulls | Board::Issues))
+            }
             Self::Save => app.beside() && app.panel.shown == Tab::Files,
             Self::NextProject | Self::PreviousProject => !app.state.projects.is_empty(),
             Self::NextMessage | Self::PreviousMessage => app.looks_at_chat(),
@@ -334,6 +338,7 @@ impl Shortcut {
             Self::Stash => app.stash_draft(tx),
             Self::Find if app.looks_beside() => app.find_beside(tx),
             Self::Find if app.board == Some(Board::Pulls) => app.search_pulls(tx),
+            Self::Find if app.board == Some(Board::Issues) => app.search_issues(tx),
             Self::Find => app.chat.find(tx),
             Self::FindContents => app.find_contents(tx),
             Self::Save => app.save_files(),

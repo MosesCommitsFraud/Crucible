@@ -1,22 +1,21 @@
 //! What stands above the tabs: whose pull request it is, its name, and where it goes.
 
-use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{MergeAct, MergeState, Pull, PullAct, PullDetail};
+use crucible_kit::{Button, Look, Size};
+use crucible_proto::{MergeAct, MergeState, Pull, PullDetail};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Key, KeyEvent, TextStyle, Tx, col, icon, row, spacer, text};
-use rune_kit::{Placement, Popover, TextInput};
+use rune::{Color, Cursor, El, TextStyle, Tx, col, icon, row, spacer, text};
+use rune_kit::{Placement, Popover};
 
 use super::{SIDE, actions, named, small, who};
 use crate::app::App;
+use crate::desk::{Field, On, words};
 use crate::overview;
 use crate::pull::signs;
 use crate::pull_list::filters::face;
 use crate::pull_list::order;
-use crate::pulls::Field;
 
 const NAME: TextStyle = TextStyle::new(16.0, 600.0).lh(22.0);
 const CODE: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
-const TITLE: &str = "pull-title-field";
 
 pub fn head(
     app: &App,
@@ -39,8 +38,12 @@ pub fn head(
     let body = if app.pulls.scrolled {
         condensed(app, pull, detail, look)
     } else {
-        let editing = matches!(&app.pulls.writing, Some((Field::Title, _)));
-        let title = if editing { editor(app, look) } else { title(pull, detail, look) };
+        let editing = matches!(&app.pulls.desk.writing, Some((Field::Title, _)));
+        let title = if editing {
+            words::title(app, On::Pull, look.texts.pull_title, look)
+        } else {
+            title(pull, detail, look)
+        };
         col()
             .key("about")
             .w_full()
@@ -114,9 +117,9 @@ fn title(pull: &Pull, detail: Option<&PullDetail>, look: &Look) -> El {
     let name = text(pull.title.clone()).key("name").font(NAME).color(look.theme.t.foreground);
     let whole = pull.title.clone();
     let edit = detail.is_some_and(|it| it.can.edit).then(|| {
-        super::remarks::pencil(look, look.texts.edit_title, move |app: &mut App, tx: &mut Tx| {
-            app.write_on_pull(Field::Title, &whole);
-            tx.focus_when_shown(TITLE, true);
+        words::pencil(look, look.texts.edit_title, move |app: &mut App, tx: &mut Tx| {
+            app.pulls.desk.write(Field::Title, &whole);
+            tx.focus_when_shown(words::TITLE, true);
         })
     });
     row()
@@ -128,34 +131,6 @@ fn title(pull: &Pull, detail: Option<&PullDetail>, look: &Look) -> El {
         .hover_group()
         .child(name.role("heading").truncate().shrink())
         .children(edit)
-}
-
-fn editor(app: &App, look: &Look) -> El {
-    let texts = look.texts;
-    let Some((_, words)) = &app.pulls.writing else { return row() };
-    let saving = matches!(app.pulls.acting, Some(PullAct::Rename { .. }));
-    let field = TextInput::new(words)
-        .label(texts.pull_title)
-        .height(28.0)
-        .width(None)
-        .on_edit(App::pull_writing)
-        .on_submit(|app: &mut App, _| app.save_pull_writing())
-        .on_key_preview(|app: &mut App, key: &KeyEvent, _: &mut Tx| {
-            key.key == Key::Escape && app.pulls.acting.is_none() && app.pulls.writing.take().is_some()
-        })
-        .build(&look.theme.kit)
-        .key(TITLE);
-    let cancel = Button::new(texts.cancel).kind(Kind::Ghost).size(Size::Xs).enabled(!saving);
-    let words = if saving { texts.saving } else { texts.save };
-    let save = Button::new(words).size(Size::Xs).enabled(!saving && app.can_save_pull_writing());
-    row()
-        .key("title")
-        .w_full()
-        .gap(6.0)
-        .center_y()
-        .child(row().key("field").w(0.0).grow(1.0).child(field.grow(1.0)))
-        .child(cancel.build(look, |app: &mut App| app.pulls.writing = None).key("cancel"))
-        .child(save.build(look, App::save_pull_writing).key("save"))
 }
 
 fn dot(look: &Look) -> El {

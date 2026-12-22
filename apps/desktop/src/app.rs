@@ -372,6 +372,8 @@ pub struct App {
     pub runs: crate::runs::Runs,
     pub sync: crate::sync::Sync,
     pub issues: crate::issues::Issues,
+    /// The issues of all projects.
+    pub issue_list: crate::issue_list::IssueList,
     pub inbox: crate::inbox::Inbox,
     pub herald: Option<crate::inbox::Herald>,
     pub typefaces: crate::typefaces::Choosing,
@@ -622,6 +624,7 @@ impl App {
             runs: crate::runs::Runs::default(),
             sync: crate::sync::Sync::default(),
             issues: crate::issues::Issues::default(),
+            issue_list: Default::default(),
             inbox: crate::inbox::Inbox::default(),
             herald: None,
             typefaces: crate::typefaces::Choosing::default(),
@@ -756,6 +759,9 @@ impl App {
         self.pull_list.search = TextEdit::new(&kept.pulls.words);
         self.pull_list.wanted = kept.pulls;
         self.pull_list.views.kept = kept.pull_views;
+        self.issue_list.search = TextEdit::new(&kept.issues.words);
+        self.issue_list.wanted = kept.issues;
+        self.issue_list.views.kept = kept.issue_views;
         self.shortcuts = kept.shortcuts;
         self.shell = kept.shell;
         self.hidden = kept.hidden;
@@ -805,6 +811,8 @@ impl App {
             usage: self.spending.shown.clone(),
             pulls: self.pull_list.wanted.clone(),
             pull_views: self.pull_list.views.kept.clone(),
+            issues: self.issue_list.wanted.clone(),
+            issue_views: self.issue_list.views.kept.clone(),
             shortcuts: self.shortcuts.clone(),
             shell: self.shell.clone(),
             machines: self.others.all.iter().map(|it| it.address.to_string()).collect(),
@@ -892,6 +900,7 @@ impl App {
         }
         self.keep_inbox(now);
         self.keep_pulls(now, tx);
+        self.keep_issues(now, tx);
         self.recall_load(now, tx);
         self.watch_hosts(now, tx);
         let due = now / pace != self.now / pace;
@@ -1054,18 +1063,12 @@ impl App {
             News::ActedOnRun(project, run, done) => self.acted_on_run(project, run, done),
             News::Inbox(all, participating, found) => self.inbox_known(all, participating, found),
             News::NoticeChanged(done) => self.notice_changed(done),
-            News::Issues(of, ..)
-            | News::IssueDetail(of, ..)
-            | News::IssueCreated(of, _)
-            | News::IssueTemplates(of, _)
-            | News::IssueChanged(of, ..)
-                if !self.issues_are_of(&of) => {}
-            News::Issues(of, closed, search, found) => self.issues_known(of.project, closed, &search, found),
-            News::IssueDetail(of, number, found) => self.issue_detail_known(of.project, number, found),
+            News::Issues(of, asked, found) => self.issues_known(&of, asked, found),
+            News::IssueDetail(of, number, found) => self.issue_detail_known(&of, number, found),
             News::IssuePlaces(project, places) => self.issue_places_known(project, places),
-            News::IssueCreated(of, found) => self.issue_created(of.project, found),
-            News::IssueTemplates(of, found) => self.issue_templates_known(of.project, found),
-            News::IssueChanged(of, number, done) => self.issue_changed(of.project, number, done),
+            News::IssueCreated(of, found) => self.issue_created(&of, found),
+            News::IssueTemplates(of, found) => self.issue_templates_known(&of, found),
+            News::IssueChanged(of, number, done) => self.issue_changed(&of, number, done),
             News::Tracking(project, found, synced) => self.tracking_known(project, found, synced),
             News::ReleaseDetail(project, tag, found) => self.release_detail_known(project, tag, found),
             News::ReleaseChanged(project, saved, done) => self.release_changed(project, saved, done),
@@ -1077,7 +1080,8 @@ impl App {
             News::Reviewed(project, number, done) => self.reviewed(project, number, done),
             News::PullOptions(project, found) => {
                 self.pull_choices_known(project, found.as_ref().ok());
-                self.pull_options_known(project, found);
+                self.issue_choices_known(project, found.as_ref().ok());
+                self.pull_options_known(project, &found);
             }
             News::PullEdited(project, number, done) => self.pull_edited(project, number, done),
             News::MergedOnPage(project, number, act, done) => self.merged_on_page(project, number, act, done),

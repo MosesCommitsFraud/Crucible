@@ -21,7 +21,7 @@ use crate::way::Board;
 
 pub mod filters;
 pub mod order;
-mod page;
+pub mod page;
 mod query;
 pub mod row;
 

@@ -119,6 +119,7 @@ fn alone(app: &mut App) -> ProjectId {
         branch: Some("main".into()),
         branches: vec!["main".into()],
         servers: vec!["origin".into()],
+        usual: Some("main".into()),
         home: Some("github.com/example/crucible".into()),
         within: Some(String::new()),
         address: Some("git@github.com:example/crucible.git".into()),

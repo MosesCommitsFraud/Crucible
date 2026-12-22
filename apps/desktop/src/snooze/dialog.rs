@@ -246,6 +246,8 @@ fn time(chosen: &Custom, look: &Look) -> El {
         .labels(labels(texts))
         .hour_12(!texts.half_days.is_empty())
         .leading_icon(false)
+        // Its parts are as high as a line and two points, and are to be hit.
+        .text_style(font::UI.lh(size::TARGET - 2.0))
         .height(32.0)
         .width(Some(FIELD))
         .invalid(chosen.wrong)

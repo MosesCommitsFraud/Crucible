@@ -23,12 +23,14 @@ use tokio::process::Command;
 
 use crate::storage::refused;
 
+mod list;
+
+pub use list::pulls;
+
 /// It asks a server, which may be slow, but not this slow.
 const PATIENCE: Duration = Duration::from_secs(20);
 const FIELDS: &str = "number,title,url,state,isDraft,statusCheckRollup,mergedAt,closedAt,\
                       baseRefName,headRefOid,mergeable,headRefName,author,updatedAt,additions,deletions,reviewDecision";
-/// More than anybody scrolls through. The rest is on the forge.
-const MOST: &str = "50";
 /// Nobody reads more than this of one text here, and it is sent to a window.
 const LONGEST: usize = 60_000;
 
@@ -66,24 +68,14 @@ fn missing(said: &str) -> Seen {
     if said.contains("no pull requests found for branch") { Seen::Missing } else { Seen::Unknown }
 }
 
-/// Those of the repository of `folder` that wait, or that do not any more.
-pub async fn pulls(folder: &Path, ended: bool) -> Result<Vec<Pull>, Failure> {
-    if let Some(it) = Forge::of(folder).await {
-        return it.pulls(ended).await;
-    }
-    // Asking for both in one go would show only open ones where there are many.
-    let search = if ended { "is:closed sort:updated-desc" } else { "is:open sort:updated-desc" };
-    let all = ["pr", "list", "--state", "all", "--search", search, "--limit", MOST, "--json", FIELDS];
-    let said = ask(folder, &all).await?;
-    Ok(said.as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(read).collect())
-}
-
 pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
     if let Some(it) = Forge::of(folder).await {
         return it.pull_detail(number).await;
     }
-    let fields = "body,statusCheckRollup,comments,reviews,reviewRequests,assignees,labels,milestone";
-    let mut detail = read_detail(&ask(folder, &["pr", "view", &number.to_string(), "--json", fields]).await?);
+    let fields =
+        format!("{FIELDS},body,comments,reviews,reviewRequests,assignees,labels,milestone,createdAt");
+    let mut detail =
+        read_detail(&ask(folder, &["pr", "view", &number.to_string(), "--json", &fields]).await?);
     // Remarks on lines come from elsewhere. Without them the rest still says something.
     let which = format!("number={number}");
     let asked =
@@ -266,12 +258,14 @@ pub async fn options(folder: &Path) -> Result<PullOptions, Failure> {
         all.filter_map(|it| it[field].as_str()).map(str::to_owned).collect()
     };
     let people = ask(folder, &["api", "repos/{owner}/{repo}/assignees?per_page=100"]).await?;
-    let labels = ask(folder, &["label", "list", "--limit", "200", "--json", "name"]).await;
+    let labels = ask(folder, &["label", "list", "--limit", "200", "--json", "name,color,description"]).await;
+    let labels = labels.unwrap_or_default();
     let milestones = ask(folder, &["api", "repos/{owner}/{repo}/milestones?state=open&per_page=100"]).await;
     Ok(PullOptions {
         people: list(&people, "login"),
-        labels: labels.map(|it| list(&it, "name")).unwrap_or_default(),
+        labels: list(&labels, "name"),
         milestones: milestones.map(|it| list(&it, "title")).unwrap_or_default(),
+        tags: list::labels(&labels),
     })
 }
 
@@ -705,6 +699,7 @@ fn read(said: &Value) -> Option<Pull> {
         added: said["additions"].as_u64().unwrap_or_default(),
         removed: said["deletions"].as_u64().unwrap_or_default(),
         review: said["reviewDecision"].as_str().and_then(reviewed),
+        ..Pull::default()
     })
 }
 
@@ -745,6 +740,10 @@ fn read_detail(said: &Value) -> PullDetail {
         names.filter_map(|it| it[field].as_str().or(it["name"].as_str())).map(str::to_owned).collect()
     };
     PullDetail {
+        pull: read(said).map(|it| {
+            let created = said["createdAt"].as_str().and_then(instant).unwrap_or_default();
+            Box::new(Pull { created, labels: list::labels(&said["labels"]), ..it })
+        }),
         body: cut(&said["body"]),
         checks,
         remarks,
@@ -817,6 +816,7 @@ fn outcome(check: &Value) -> CheckState {
 
 #[cfg(test)]
 mod tests {
+    use crucible_proto::PullQuery;
     use serde_json::json;
 
     use super::*;
@@ -1033,9 +1033,9 @@ mod tests {
         let Seen::Pull(pull) = pull(here).await else { panic!("this branch has a pull request") };
         println!("{pull:?}");
         assert!(pull.url.contains(&format!("/pull/{}", pull.number)));
-        let all = pulls(here, false).await.unwrap();
+        let (all, _) = pulls(here, &PullQuery::open(), None).await.unwrap();
         assert!(all.iter().any(|it| it.number == pull.number), "{all:?}");
-        assert!(pulls(here, true).await.unwrap().iter().all(|it| it.ended.is_some()));
+        assert!(pulls(here, &PullQuery::ended(), None).await.unwrap().0.iter().all(|it| it.ended.is_some()));
         println!("{:?}", detail(here, pull.number).await.unwrap().checks);
     }
 

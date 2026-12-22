@@ -122,6 +122,7 @@ enum Action {
     Pin,
     Settle,
     SettleRead,
+    Pulls,
     Settled,
     Archive,
     Delete,
@@ -197,10 +198,9 @@ impl App {
                 self.write(tx);
             }
             (Entry::Pull(number), _) => {
-                let project = self.pulls_project();
-                self.new_thread(project);
-                self.list_on_page(Listed::Pulls);
-                self.view_pull(number);
+                if let Some(project) = self.project() {
+                    self.go_to_pull(project, number);
+                }
             }
             (Entry::Project(index), _) => self.run_action(index, tx),
             (Entry::Agent(at), _) => {
@@ -245,6 +245,7 @@ impl App {
                     self.settle_all(self.read_of(project));
                 }
             }
+            (Entry::Action(Action::Pulls), _) => self.go_to_pulls(tx),
             (Entry::Action(Action::Settled), _) => self.show_settled(),
             (Entry::Action(Action::Delete), Some(thread)) => self.ask_to_delete(vec![thread]),
             (Entry::Action(Action::Watch), Some(thread)) => self.toggle_watch(thread),
@@ -393,19 +394,13 @@ fn actions(app: &App) -> Vec<Action> {
     actions.extend(app.can_go_to_next().then_some(Action::Forward));
     actions.extend(app.list.only.account.is_some().then_some(Action::AllAgents));
     if app.in_front().is_some() {
-        let lists = [
-            Listed::Pulls,
-            Listed::Issues,
-            Listed::History,
-            Listed::Names,
-            Listed::Releases,
-            Listed::Runs,
-            Listed::Actions,
-        ];
+        let lists =
+            [Listed::Issues, Listed::History, Listed::Names, Listed::Releases, Listed::Runs, Listed::Actions];
         actions.extend(lists.map(Action::List));
     }
     actions.extend(app.can_sync().then_some(Action::Sync));
     actions.extend([
+        Action::Pulls,
         Action::Settled,
         Action::Inbox,
         Action::Usage,
@@ -430,7 +425,7 @@ fn other_grouping(app: &App) -> Grouping {
 fn describe(action: Action, app: &App, texts: &Texts) -> (&'static Icon, &'static str) {
     match action {
         Action::NewThread => (&icons::EDIT, texts.new_thread),
-        Action::List(Listed::Pulls) => (&icons::GIT_PULL_REQUEST, texts.pull_requests),
+        Action::Pulls => (&icons::GIT_PULL_REQUEST, texts.pull_requests),
         Action::List(Listed::Issues) => (&icons::CIRCLE_DOT, texts.issues),
         Action::List(Listed::History) => (&icons::GIT_COMMIT_HORIZONTAL, texts.history),
         Action::List(Listed::Names) => (&icons::TAG, texts.names),

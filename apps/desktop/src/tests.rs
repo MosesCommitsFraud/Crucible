@@ -6,6 +6,7 @@ mod chat;
 mod defaults;
 mod frame;
 mod notices;
+mod pulls;
 mod rows;
 mod speed;
 mod terminals;
@@ -2869,7 +2870,8 @@ fn the_palette_finds_the_pull_requests_of_the_project() {
     window.settle();
     assert!(window.rt.state.palette.is_none());
     assert!(window.shows(texts.pull_requests) || window.shows(&title));
-    assert_eq!(window.rt.state.pulls.viewing, Some(number));
+    let project = window.rt.state.project().unwrap();
+    assert_eq!(window.rt.state.pulls.viewing, Some((project, number)));
 }
 
 #[test]
@@ -6519,11 +6521,22 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
 
 #[test]
 fn a_pull_request_has_a_page_with_what_was_said_its_checks_and_files() {
-    let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("pulls-detail"));
+    let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("pulls"));
     window.settle();
-    window.click("/pull-42/detail/actions/page");
+    let project = window.rt.state.project().unwrap();
+    window.click(&format!("/pull-{project}-42"));
     window.settle();
-    assert_eq!(window.rt.state.pulls.viewing, Some(42));
+    assert_eq!(window.rt.state.pulls.viewing, Some((project, 42)));
+    let detail = |body: &str| Ok(PullDetail { body: body.into(), ..PullDetail::default() });
+    window.rt.update(|app, _| app.pull_detail_known(project, 41, detail("about another one")));
+    window.settle();
+    assert!(!window.shows("about another one"));
+    window.rt.update(|app, _| app.pull_detail_known(project, 42, detail("why it is so")));
+    window.settle();
+    assert!(window.shows("why it is so"));
+
+    let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("pull-page"));
+    window.settle();
     assert!(window.shows("#42") && window.shows("Does this also hold if the disk is full?"));
     assert!(!window.shows("Daemon and CLI (macos-latest)"));
     window.click("/pull-page/head/tabs/checks-tab");
@@ -6532,11 +6545,11 @@ fn a_pull_request_has_a_page_with_what_was_said_its_checks_and_files() {
         window.shows("Daemon and CLI (macos-latest)")
             && !window.shows("Does this also hold if the disk is full?")
     );
+    let project = window.rt.state.pulls.viewing.unwrap().0;
     // Without a daemon the files are not asked for, and nothing else comes in their place.
     window.click("/pull-page/head/tabs/files-tab");
     window.settle();
     assert_eq!(window.rt.state.pulls.tab, crate::pulls::PullTab::Files);
-    let project = window.rt.state.pulls_project().unwrap();
     let changes = Changes { patch: crate::demo::CHANGES.into(), ..Changes::default() };
     window.rt.update(|app, _| app.pull_diff_known(project, 41, Ok(changes.clone())));
     window.settle();
@@ -6588,7 +6601,7 @@ fn a_review_of_a_pull_request_is_written_beside_its_changes() {
     window.click("/review/line/send");
     window.settle();
     assert!(!window.rt.state.pulls.sending);
-    let project = window.rt.state.pulls_project().unwrap();
+    let project = window.rt.state.pulls.viewing.unwrap().0;
     window.rt.update(|app, _| app.reviewed(project, 41, Ok(())));
     window.settle();
     assert!(!window.shows(texts.review_sent));
@@ -6663,7 +6676,7 @@ fn discussions_on_lines_are_answered_and_settled_on_the_page_of_a_pull_request()
     window.rt.key(KeyEvent::from(Key::Text("Moved.".into())));
     window.settle();
     assert_eq!(window.rt.state.pulls.answering.as_ref().unwrap().1.text, "Moved.");
-    let project = window.rt.state.pulls_project().unwrap();
+    let project = window.rt.state.pulls.viewing.unwrap().0;
     window.rt.update(|app, _| app.discussed(project, 42, "T1", Err(Reason::NoForgeLogin.into())));
     window.settle();
     // What failed is said there, and the answer stays to be sent again.
@@ -6684,11 +6697,12 @@ fn reviewers_assignees_labels_and_the_milestone_are_chosen_on_the_page_of_a_pull
     window.click("/facets/labels/choose-labels-trigger/change");
     window.settle();
     assert_eq!(window.rt.state.pulls.choosing, Some(PullFacet::Labels));
-    let project = window.rt.state.pulls_project().unwrap();
+    let project = window.rt.state.pulls.viewing.unwrap().0;
     let options = PullOptions {
         people: vec!["ana".into(), "bob".into()],
         labels: vec!["docs".into(), "bug".into()],
         milestones: vec!["v0.5".into()],
+        ..PullOptions::default()
     };
     window.rt.update(|app, _| app.pull_options_known(project, Ok(options)));
     window.settle();
@@ -6723,7 +6737,7 @@ fn a_pull_request_is_merged_from_its_page_after_the_user_says_yes() {
     window.settle();
     assert!(window.rt.state.pulls.keep_branch);
     // What comes back from the daemon: a failure is said, a merge leaves the page as merged.
-    let project = window.rt.state.pulls_project().unwrap();
+    let project = window.rt.state.pulls.viewing.unwrap().0;
     let act = MergeAct::Merge { how: Merging::Squash, delete: false };
     window.rt.update(|app, _| app.pulls.merging = Some(act));
     window.rt.update(|app, _| app.merged_on_page(project, 42, act, Err(Reason::NoForgeLogin.into())));
@@ -6735,10 +6749,8 @@ fn a_pull_request_is_merged_from_its_page_after_the_user_says_yes() {
     assert!(window.shows(texts.pull_merged) && !window.shows(texts.merge_clean));
     // Blocked, it can only be merged by itself, and behind, its branch can be updated.
     window.rt.update(|app, _| {
-        if let Some(Ok(known)) = &mut app.pulls.known {
-            known.iter_mut().for_each(|it| it.state = PullState::Open);
-        }
-        if let Some((_, Ok(detail))) = &mut app.pulls.detail
+        app.pull_list.change(project, 42, |it| it.state = PullState::Open);
+        if let Some(Ok(detail)) = &mut app.pulls.detail
             && let Some(merge) = &mut detail.merge
         {
             (merge.state, merge.can_update) = (MergeState::Behind, true);
@@ -6751,7 +6763,7 @@ fn a_pull_request_is_merged_from_its_page_after_the_user_says_yes() {
             && !window.shows(texts.merge_clean)
     );
     window.rt.update(|app, _| {
-        if let Some((_, Ok(detail))) = &mut app.pulls.detail
+        if let Some(Ok(detail)) = &mut app.pulls.detail
             && let Some(merge) = &mut detail.merge
         {
             (merge.state, merge.auto) = (MergeState::Blocked, Some(Merging::Rebase));
@@ -6789,7 +6801,9 @@ fn a_branch_that_github_guards_is_named_before_anything_is_committed() {
 #[test]
 fn the_log_of_a_failed_check_is_shown_and_handed_to_an_agent() {
     let texts = texts();
-    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls-detail"));
+    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pull-page"));
+    window.settle();
+    window.click("/pull-page/head/tabs/checks-tab");
     window.settle();
     // Only the failed check of GitHub Actions has one.
     assert!(window.shows(texts.show_log));
@@ -6952,44 +6966,6 @@ fn each_computer_says_how_busy_it_is_and_keeps_saying_it_while_away() {
     assert!(!window.shows(&texts.load_cpu.replacen("{}", "64", 1)));
     let other = window.rt.state.others.all.iter().find(|it| it.address == server).unwrap();
     assert_eq!(other.load.as_ref().unwrap().wake, ["a8:a1:59:12:34:56"]);
-}
-
-#[test]
-fn the_pull_requests_of_a_project_are_listed_on_its_page() {
-    let texts = texts();
-    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("pulls"));
-    window.settle();
-    assert!(window.shows("Keep what was typed") && window.shows(texts.review_approved));
-    assert!(window.shows(&texts.pull_conflicts.replace("{}", "main")));
-    let project = window.rt.state.project().unwrap();
-    window.click("/pull-42/line");
-    assert_eq!(window.rt.state.pulls.open, Some(42));
-    let detail = |body: &str| PullDetail { body: body.into(), ..PullDetail::default() };
-    window.rt.update(|app, _| app.pull_detail_known(project, 41, Ok(detail("about another one"))));
-    window.settle();
-    assert!(!window.shows("about another one"));
-    window.rt.update(|app, _| app.pull_detail_known(project, 42, Ok(detail("why it is so"))));
-    window.settle();
-    assert!(window.shows("why it is so"));
-    window.click("/pull-42/line");
-    window.settle();
-    assert!(!window.shows("why it is so"));
-    // An answer for the other kind does not end up in this one.
-    window.rt.update(|app, _| app.pulls_known(project, true, Ok(Vec::new())));
-    window.settle();
-    assert!(window.shows("Keep what was typed"));
-    window.click("/controls/state/chip-1");
-    window.rt.update(|app, _| app.pulls_known(project, true, Ok(Vec::new())));
-    window.settle();
-    assert!(window.shows(texts.no_ended_pulls) && !window.shows("Keep what was typed"));
-
-    // One button leads there from a conversation.
-    let mut window = Window::new(|app| *app = scene("windows-project"));
-    window.settle();
-    window.click("/ways/pulls");
-    window.settle();
-    assert!(window.rt.state.open.is_none() && window.rt.state.listed == Some(Listed::Pulls));
-    window.rect("the list", |it| it.path.ends_with("/project/pulls"));
 }
 
 #[test]

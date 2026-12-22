@@ -345,6 +345,9 @@ pub struct App {
     pub stand: crate::stand::Stand,
     pub releases: crate::releases::Releases,
     pub settled: crate::settled::Settled,
+    /// A page in place of the chat.
+    pub board: Option<crate::way::Board>,
+    pub pull_list: crate::pull_list::PullList,
     pub runs: crate::runs::Runs,
     pub sync: crate::sync::Sync,
     pub issues: crate::issues::Issues,
@@ -558,6 +561,8 @@ impl App {
             stand: crate::stand::Stand::default(),
             releases: crate::releases::Releases::default(),
             settled: Default::default(),
+            board: None,
+            pull_list: Default::default(),
             runs: crate::runs::Runs::default(),
             sync: crate::sync::Sync::default(),
             issues: crate::issues::Issues::default(),
@@ -673,6 +678,9 @@ impl App {
         self.settings = kept.settings;
         self.settle_changes();
         self.spending.shown = kept.usage;
+        self.pull_list.search = TextEdit::new(&kept.pulls.words);
+        self.pull_list.wanted = kept.pulls;
+        self.pull_list.views.kept = kept.pull_views;
         self.shortcuts = kept.shortcuts;
         self.shell = kept.shell;
         self.hidden = kept.hidden;
@@ -712,6 +720,8 @@ impl App {
             split: self.review.is_split(),
             settings: self.settings,
             usage: self.spending.shown.clone(),
+            pulls: self.pull_list.wanted.clone(),
+            pull_views: self.pull_list.views.kept.clone(),
             shortcuts: self.shortcuts.clone(),
             shell: self.shell.clone(),
             machines: self.others.all.iter().map(|it| it.address.to_string()).collect(),
@@ -784,6 +794,7 @@ impl App {
             self.look_at_pull();
         }
         self.keep_inbox(now);
+        self.keep_pulls(now, tx);
         let due = now / pace != self.now / pace;
         if due {
             self.now = now;
@@ -879,9 +890,9 @@ impl App {
             News::Outgoing(thread, asked, found) => self.outgoing_answered(thread, asked, found),
             News::Committed(thread, found) => self.outgoing(thread, found),
             News::Pull(thread, pull, missing) => self.pulled(thread, pull, missing),
-            News::Pulls(project, ended, result) => {
-                self.namable_pulls(project, ended, &result);
-                self.pulls_known(project, ended, result);
+            News::Pulls(project, asked, found) => {
+                self.namable_pulls(project, &asked, &found);
+                self.pulls_known(project, asked, found);
             }
             News::PullDetail(project, number, result) => self.pull_detail_known(project, number, result),
             News::CheckLog(url, log) => {
@@ -920,7 +931,10 @@ impl App {
                 self.stand_file_known(project, &commit, &path, found)
             }
             News::Reviewed(project, number, done) => self.reviewed(project, number, done),
-            News::PullOptions(project, found) => self.pull_options_known(project, found),
+            News::PullOptions(project, found) => {
+                self.pull_choices_known(project, found.as_ref().ok());
+                self.pull_options_known(project, found);
+            }
             News::PullEdited(project, number, done) => self.pull_edited(project, number, done),
             News::MergedOnPage(project, number, act, done) => self.merged_on_page(project, number, act, done),
             News::Discussed(project, number, discussion, done) => {
@@ -1388,7 +1402,7 @@ impl App {
         match last.filter(|it| overview::shelf(self, it) == Shelf::Active).map(|it| it.id) {
             Some(thread) => self.open(thread),
             None if self.open.is_some() || self.project() != Some(project) => self.new_thread(Some(project)),
-            None => self.settled.shown = false,
+            None => self.board = None,
         }
     }
 
@@ -1398,7 +1412,7 @@ impl App {
             return;
         }
         self.leave();
-        self.settled.shown = false;
+        self.board = None;
         self.open = Some(thread);
         self.list.reveal = true;
         let project = self.thread().and_then(|it| it.project);
@@ -1484,7 +1498,7 @@ impl App {
         let wanted = project.or(self.place()).or(last).or(self.project);
         // Before the project changes, as that is where one was.
         self.leave();
-        self.settled.shown = false;
+        self.board = None;
         self.project = wanted.filter(|it| self.state.projects.contains_key(it));
         (self.open, self.listed) = (None, None);
         self.origin = None;

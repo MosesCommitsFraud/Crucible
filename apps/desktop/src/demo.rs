@@ -22,7 +22,7 @@ use crate::attach::{Attached, plain};
 use crate::choice::Of;
 use crate::commit::{Leaving, Writing};
 use crate::files::{Editor, EditorKind};
-use crate::link::News;
+use crate::link::{News, PullsFound};
 use crate::making::Kind;
 use crate::notices::{Told, Why};
 use crate::others::{Browsing, Joining, Step};
@@ -40,6 +40,7 @@ use crate::usage::{Cause, Topic};
 use crate::worktree::{Tree, Unsaved};
 
 mod harbor;
+mod pulls;
 mod usage;
 
 pub type Scene = (&'static str, fn(&mut App));
@@ -147,19 +148,17 @@ pub fn language() -> Option<Language> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const HARBOR: usize = OWN.len() + harbor::SCENES.len();
-    const ALL: [Scene; HARBOR + usage::SCENES.len()] = {
-        let mut all = [OWN[0]; HARBOR + usage::SCENES.len()];
-        let mut at = 0;
-        while at < all.len() {
-            all[at] = if at < OWN.len() {
-                OWN[at]
-            } else if at < HARBOR {
-                harbor::SCENES[at - OWN.len()]
-            } else {
-                usage::SCENES[at - HARBOR]
-            };
-            at += 1;
+    const PARTS: [&[Scene]; 4] = [OWN, &harbor::SCENES, &pulls::SCENES, &usage::SCENES];
+    const COUNT: usize = OWN.len() + harbor::SCENES.len() + pulls::SCENES.len() + usage::SCENES.len();
+    const ALL: [Scene; COUNT] = {
+        let (mut all, mut at, mut part) = ([OWN[0]; COUNT], 0, 0);
+        while part < PARTS.len() {
+            let mut own = 0;
+            while own < PARTS[part].len() {
+                all[at] = PARTS[part][own];
+                (at, own) = (at + 1, own + 1);
+            }
+            part += 1;
         }
         all
     };
@@ -551,7 +550,7 @@ const OWN: &[Scene] = &[
     }),
     ("palette-pulls", |app| {
         overview(app);
-        pulls(app, None);
+        some_pulls(app, None);
         app.toggle_palette(&mut Tx::default());
         if let Some(palette) = &mut app.palette {
             palette.tab = crate::palette::Tab::Pulls;
@@ -1516,7 +1515,7 @@ const OWN: &[Scene] = &[
     }),
     ("pulls", |app| {
         overview(app);
-        pulls(app, None);
+        some_pulls(app, None);
     }),
     ("sync", |app| {
         overview(app);
@@ -1581,33 +1580,27 @@ const OWN: &[Scene] = &[
         overview(app);
         stand(app, true);
     }),
-    ("pulls-detail", |app| {
-        overview(app);
-        pulls(app, Some(42));
-    }),
     ("pulls-log", |app| {
         overview(app);
-        pulls(app, Some(42));
+        some_pulls(app, Some(42));
+        app.pulls.tab = crate::pulls::PullTab::Checks;
         app.pulls.log = Some((JOB.into(), Some(Ok(LOG.into()))));
     }),
     ("pull-page", |app| {
         overview(app);
-        pulls(app, Some(42));
-        app.view_pull(42);
+        some_pulls(app, Some(42));
     }),
     ("pull-labels", |app| {
         overview(app);
-        pulls(app, Some(42));
-        app.view_pull(42);
+        some_pulls(app, Some(42));
         app.choose_facet(PullFacet::Labels);
-        let project = app.pulls_project().expect("it is listed");
+        let project = app.pulls.viewing.expect("it is in sight").0;
         let labels = ["bug", "docs", "ui", "daemon"].map(String::from).into();
         app.pull_options_known(project, Ok(PullOptions { labels, ..PullOptions::default() }));
     }),
     ("pull-merge", |app| {
         overview(app);
-        pulls(app, Some(42));
-        app.view_pull(42);
+        some_pulls(app, Some(42));
         app.pulls.confirming = true;
     }),
     ("history", |app| {
@@ -1671,29 +1664,22 @@ const OWN: &[Scene] = &[
     }),
     ("pull-files", |app| {
         overview(app);
-        pulls(app, Some(42));
-        app.view_pull(42);
+        some_pulls(app, Some(42));
         app.pulls.tab = crate::pulls::PullTab::Files;
-        if let Some(project) = app.pulls_project() {
+        if let Some((project, _)) = app.pulls.viewing {
             app.pull_diff_known(project, 42, Ok(Changes { patch: CHANGES.into(), ..Changes::default() }));
         }
     }),
     ("pull-review", |app| {
         overview(app);
-        pulls(app, Some(42));
-        app.view_pull(42);
+        some_pulls(app, Some(42));
         app.pulls.tab = crate::pulls::PullTab::Files;
-        if let Some(project) = app.pulls_project() {
+        if let Some((project, _)) = app.pulls.viewing {
             app.pull_diff_known(project, 42, Ok(Changes { patch: CHANGES.into(), ..Changes::default() }));
         }
         app.pulls.files.set_comments(vec![remark_on_line()]);
         app.pulls.summary = TextEdit::new("Flushing on every line is fine, but say why in the code.");
         app.pulls.verdict = crucible_proto::Verdict::RequestChanges;
-    }),
-    ("pulls-missing", |app| {
-        overview(app);
-        pulls(app, None);
-        app.pulls.known = Some(Err(Reason::NoForgeLogin.into()));
     }),
     ("pull-next", pushed),
     ("pull-writing", |app| {
@@ -2075,11 +2061,10 @@ fn pull() -> Pull {
         updated: NOW - 12 * MINUTE,
         added: 48,
         removed: 9,
-        review: None,
+        ..Pull::default()
     }
 }
 
-/// The page of a project with its pull requests.
 pub fn remark_on_line() -> crucible_diff::Comment {
     crucible_diff::Comment {
         path: "src/log/writer.rs".into(),
@@ -2393,13 +2378,12 @@ fn stand(app: &mut App, open: bool) {
     app.stand.files.rendered = true;
 }
 
-fn pulls(app: &mut App, open: Option<u64>) {
+fn some_pulls(app: &mut App, open: Option<u64>) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
-    app.new_thread(Some(project));
-    app.listed = Some(Listed::Pulls);
-    app.look_at_pulls();
-    let like = |number, title: &str, branch: &str| Pull {
+    app.show_pulls_of(project);
+    let like = |number: u64, title: &str, branch: &str| Pull {
         number,
+        url: format!("https://github.com/example/crucible/pull/{number}"),
         title: title.into(),
         branch: branch.into(),
         checks: Checks { passed: 5, ..Checks::default() },
@@ -2426,9 +2410,11 @@ fn pulls(app: &mut App, open: Option<u64>) {
             ..like(31, "Fold long answers", "fold")
         },
     ];
-    app.hear(News::Pulls(project, false, Ok(all)));
+    for (project, asked) in app.asked_pulls() {
+        app.hear(News::Pulls(project, asked, Ok(PullsFound { pulls: all.clone(), more: false })));
+    }
     let Some(number) = open else { return };
-    app.unfold_pull(number);
+    app.view_pull(project, number);
     let check =
         |name: &str, state| Check { name: name.into(), state, url: Some("https://example.org/1".into()) };
     let remark = |author: &str, body: &str, hours_ago, review| Remark {
@@ -2481,6 +2467,7 @@ fn pulls(app: &mut App, open: Option<u64>) {
             can_auto: true,
             ..MergeBox::default()
         })),
+        ..PullDetail::default()
     };
     app.hear(News::PullDetail(project, number, Ok(detail)));
 }
@@ -2790,6 +2777,7 @@ fn overview(app: &mut App) {
                 .map(str::to_owned)
                 .to_vec(),
             servers: vec!["origin".into()],
+            home: Some("github.com/example/crucible".into()),
         }),
     );
     app.hear(News::from(Update::Snapshot {

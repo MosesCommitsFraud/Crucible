@@ -1,0 +1,145 @@
+//! The pull requests of the made-up projects in [`harbor`](super::harbor).
+
+use crucible_proto::*;
+
+use super::harbor::{HOUR, seed};
+use super::{MINUTE, NOW, Scene};
+use crate::app::App;
+use crate::link::{News, PullsFound};
+
+pub const SCENES: [Scene; 8] = [
+    ("harbor-pulls-page", listed),
+    ("harbor-pulls-filter", |app| {
+        listed(app);
+        app.pull_list.open_filters();
+    }),
+    ("harbor-pulls-typed", |app| {
+        listed(app);
+        app.want_pulls(|page| page.words = "logger label:bug".into());
+        answer(app, &[]);
+    }),
+    ("harbor-pulls-many", |app| {
+        seed(app);
+        app.show_pulls();
+        let more = |at: u64| {
+            let another = move |it: Pull| {
+                let url = format!("{}{at}", it.url);
+                Pull { number: it.number * 10 + at, url, ..it }
+            };
+            all().into_iter().map(another)
+        };
+        let all: Vec<_> = (0..6).flat_map(more).collect();
+        for (project, asked) in app.asked_pulls() {
+            let own = all.iter().filter(|it| belongs(app, project, it)).cloned().collect();
+            app.hear(News::Pulls(project, asked, Ok(PullsFound { pulls: own, more: true })));
+        }
+    }),
+    ("harbor-pulls-loading", |app| {
+        seed(app);
+        app.show_pulls();
+    }),
+    ("harbor-pulls-none", |app| {
+        seed(app);
+        app.show_pulls();
+        answer(app, &[]);
+    }),
+    ("harbor-pulls-failed", |app| {
+        seed(app);
+        app.show_pulls();
+        for (project, asked) in app.asked_pulls() {
+            app.hear(News::Pulls(project, asked, Err(Reason::NoForgeLogin.into())));
+        }
+    }),
+    ("harbor-pulls-stale", |app| {
+        listed(app);
+        for (project, asked) in app.asked_pulls() {
+            app.hear(News::Pulls(project, asked, Err(Reason::NoForgeLogin.into())));
+        }
+    }),
+];
+
+fn listed(app: &mut App) {
+    seed(app);
+    app.show_pulls();
+    answer(app, &all());
+}
+
+/// What the forge says to all that was asked, each project with its own.
+fn answer(app: &mut App, all: &[Pull]) {
+    for (project, asked) in app.asked_pulls() {
+        let pulls = all.iter().filter(|it| belongs(app, project, it)).cloned().collect();
+        app.hear(News::Pulls(project, asked, Ok(PullsFound { pulls, more: false })));
+    }
+}
+
+fn belongs(app: &App, project: ProjectId, pull: &Pull) -> bool {
+    let project = app.state.projects.get(&project).expect("it is asked for");
+    pull.url.split('/').nth(4) == Some(&project.name)
+}
+
+fn label(name: &str, color: u32) -> Vec<Label> {
+    vec![Label { name: name.into(), color: Some(color), about: String::new() }]
+}
+
+pub fn all() -> Vec<Pull> {
+    let pull = |repository: &str, number: u64, title: &str, author: &str, branch: &str| Pull {
+        number,
+        title: title.into(),
+        url: format!("https://github.harbor.test/harbor-notes/{repository}/pull/{number}"),
+        base: "main".into(),
+        head: "c0ffee".into(),
+        branch: branch.into(),
+        author: author.into(),
+        ..Pull::default()
+    };
+    let passed = Checks { passed: 3, ..Checks::default() };
+    vec![
+        Pull {
+            checks: passed,
+            review: Some(Reviewed::Approved),
+            labels: label("bug", 0xd7_3a_4a),
+            mine: true,
+            added: 1,
+            removed: 2,
+            created: NOW - 5 * HOUR,
+            updated: NOW - 51 * MINUTE,
+            ..pull(
+                "harbor",
+                41,
+                "Remove the sleep from the checkout test",
+                "alex-rivera",
+                "fix/flaky-checkout-test",
+            )
+        },
+        Pull {
+            state: PullState::Draft,
+            checks: Checks { pending: 1, passed: 2, failed: 0 },
+            labels: label("editor", 0x53_19_e7),
+            mine: true,
+            added: 3,
+            removed: 2,
+            created: NOW - 3 * HOUR,
+            updated: NOW - HOUR,
+            ..pull("harbor", 42, "Dark mode for the notes editor", "alex-rivera", "feat/dark-mode")
+        },
+        Pull {
+            checks: passed,
+            review: Some(Reviewed::Needed),
+            asked: true,
+            added: 1,
+            created: NOW - 26 * HOUR,
+            updated: NOW - 20 * HOUR,
+            ..pull("harbor", 38, "Export notes as CSV", "mia-lindqvist", "feat/csv-export")
+        },
+        Pull {
+            checks: Checks { failed: 1, passed: 2, pending: 0 },
+            review: Some(Reviewed::Refused),
+            labels: label("api", 0x000e_8a16),
+            added: 1,
+            removed: 1,
+            created: NOW - 30 * HOUR,
+            updated: NOW - 4 * HOUR,
+            ..pull("harbor-api", 17, "Upgrade to Node 24", "sam-okafor", "chore/node-24")
+        },
+    ]
+}

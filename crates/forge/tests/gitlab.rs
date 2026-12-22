@@ -5,7 +5,7 @@
 use crucible_forge::{Forge, GitLab, Remote};
 use crucible_proto::{
     CheckState, Checks, Discussing, IssueAct, LineRemark, MergeAct, MergeState, Merging, PullEdit, PullFacet,
-    PullState, Reason, ReleaseDraft, Reviewed, RunAct, RunState, Verdict,
+    PullQuery, PullState, PullTraits, Reason, ReleaseDraft, Reviewed, RunAct, RunState, Verdict,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -82,6 +82,42 @@ async fn a_branch_without_one_and_a_project_nobody_may_see_differ() {
     let refused = json!({ "errors": [{ "message": "Field 'x' doesn't exist" }] });
     let server = server(json!([{ "asked": "POST graphql", "said": refused }]));
     assert!(server.gitlab.pull("fix").await.unwrap_err().message.contains("doesn't exist"));
+}
+
+#[tokio::test]
+async fn a_list_is_narrowed_by_the_server_and_says_what_the_user_has_to_do() {
+    let mut mine = node(7, "opened");
+    mine["author"]["username"] = "me".into();
+    mine["createdAt"] = "2026-12-19T09:03:12Z".into();
+    mine["labels"] = json!({ "nodes": [{ "title": "bug", "color": "#d73a4a", "description": null }] });
+    let mut theirs = node(8, "opened");
+    let waits = json!({ "reviewState": "UNREVIEWED" });
+    theirs["reviewers"]["nodes"] = json!([{ "username": "me", "mergeRequestInteraction": waits }]);
+    let all = json!({ "visibility": "private", "mergeRequests": { "nodes": [mine, theirs] } });
+    let all = json!({ "data": { "project": all } });
+    let row =
+        |number: u64, day: u64| json!({ "iid": number, "updated_at": format!("2026-12-{day}T09:00:00Z") });
+    let wanted = "GET {P}/merge_requests?state=opened&search=dark&in=title%2Cdescription&scope=all&\
+                  author_username=me&wip=no&labels=bug&not%5Blabels%5D=old&order_by=updated_at&per_page=100&page=1";
+    let server = server(json!([
+        said("GET user", json!({ "username": "me" })),
+        said(wanted, json!([row(9, 21), row(8, 20), row(7, 19)])),
+        { "asked": "POST graphql", "with": "visibility", "said": all },
+    ]));
+    let traits = PullTraits {
+        draft: Some(false),
+        author: Some("@me".into()),
+        labels: vec![vec!["bug".into()], vec!["ui".into(), "api".into()]],
+        without: vec!["old".into()],
+        ..PullTraits::default()
+    };
+    let query = PullQuery { words: "dark".into(), traits, ..PullQuery::open() };
+    let (pulls, more) = server.gitlab.pulls(&query, 2).await.unwrap();
+    assert!(more, "a third fits");
+    let told: Vec<_> = pulls.iter().map(|it| (it.number, it.mine, it.asked, it.private)).collect();
+    assert_eq!(told, [(7, true, false, true), (8, false, true, true)]);
+    assert_eq!((pulls[0].labels[0].name.as_str(), pulls[0].labels[0].color), ("bug", Some(0xd7_3a_4a)));
+    assert_eq!(server.changed()[0].1["variables"]["numbers"], json!(["9", "8"]));
 }
 
 fn merge_request() -> Value {

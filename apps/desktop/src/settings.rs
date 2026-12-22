@@ -120,6 +120,8 @@ pub struct Settings {
     pub folds_files: bool,
     /// Changes are blue and orange instead of green and red.
     pub blue_orange: bool,
+    /// A link to a pull request of a project here opens it in Crucible.
+    pub opens_pulls: bool,
     /// Threads that work are folded away where the sidebar is one list.
     pub folds_working: bool,
     /// The editor that folders were opened in last.
@@ -195,6 +197,7 @@ impl Default for Settings {
             hides_space: true,
             folds_files: true,
             blue_orange: false,
+            opens_pulls: true,
             folds_working: true,
             editor: None,
         }

@@ -55,6 +55,9 @@ pub struct Kept {
     pub settings: Settings,
     /// What the page of the usage shows.
     pub usage: crate::usage::Shown,
+    /// What the page of the pull requests shows, and what was kept of it under names.
+    pub pulls: crate::pull_list::Wanted,
+    pub pull_views: Vec<crate::views::View<crate::pull_list::Wanted>>,
     /// Read here only where the file of their own is still missing.
     #[serde(skip_serializing)]
     pub shortcuts: Shortcuts,

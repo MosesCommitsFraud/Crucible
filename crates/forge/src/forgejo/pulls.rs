@@ -1,19 +1,22 @@
 use crucible_proto::{
     Changes, Check, CheckState, Checks, Discussing, Failure, Guard, LineRemark, MergeAct, MergeBox,
-    MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState, Reason, Remark,
-    Reviewed, Verdict,
+    MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullQuery, PullRole, PullState,
+    PullWhich, Reason, Remark, Reviewed, Verdict,
 };
 use serde_json::{Value, json};
 use tokio::task::JoinSet;
 
 use super::issues::remark;
 use super::{Forgejo, MOST};
+use crate::me::me;
 use crate::patch;
-use crate::read::{each, finished, instant, list, log, long, part, spoken, text};
+use crate::read::{each, finished, instant, label, list, log, long, part, query as query_of, spoken, text};
 
 /// The remarks on lines are asked for per review. More reviews than this are left out.
 const REVIEWS: usize = 40;
-/// So are the pages of what happened to a pull request.
+/// As many as [`MOST`] says.
+const PAGE: usize = 50;
+/// So are the pages of a list and of what happened to a pull request.
 const PAGES: usize = 5;
 
 impl Forgejo {
@@ -33,21 +36,65 @@ impl Forgejo {
         let Some(mut pull) = all.into_iter().next() else { return Ok(None) };
         let reviews = self.one(pull.number, &format!("/reviews?{MOST}"));
         let (checks, reviews) = tokio::join!(self.checks(&pull.head), self.ask(&reviews));
-        for it in checks.unwrap_or_default() {
-            match it.state {
-                CheckState::Passed => pull.checks.passed += 1,
-                CheckState::Pending => pull.checks.pending += 1,
-                CheckState::Failed => pull.checks.failed += 1,
-            }
-        }
+        pull.checks = counted(&checks.unwrap_or_default());
         pull.review = reviews.ok().and_then(|it| reviewed(&it)).or(pull.review);
         Ok(Some(pull))
     }
 
-    pub async fn pulls(&self, ended: bool) -> Result<Vec<Pull>, Failure> {
-        let state = if ended { "closed" } else { "open" };
-        let said = self.ask(&self.at(&format!("pulls?state={state}&sort=recentupdate&{MOST}"))).await?;
-        Ok(list(&said).iter().filter_map(|it| self.read_pull(it)).collect())
+    async fn me(&self) -> String {
+        me(&self.host, async { text(&self.ask("user").await.unwrap_or_default()["login"]) }).await
+    }
+
+    /// How the checks of each went would take a request for each, so the list says nothing about them.
+    pub async fn pulls(&self, query: &PullQuery, most: usize) -> Result<(Vec<Pull>, bool), Failure> {
+        let me = self.me().await;
+        let words = query.words.trim();
+        let (mut found, mut more) = (Vec::new(), false);
+        for page in 1.. {
+            let said = self.some_pulls(query, words, page).await?;
+            more = said.len() >= PAGE;
+            let read = said.iter().filter_map(|it| self.listed(it, &me)).filter(|it| fits(it, query));
+            found.extend(read);
+            if !more || found.len() > most || page >= PAGES {
+                break;
+            }
+        }
+        more |= found.len() > most;
+        found.truncate(most);
+        found.sort_by_key(|it| std::cmp::Reverse(it.updated));
+        Ok((found, more))
+    }
+
+    /// Only the issues can be looked through for words, and those do not tell all of a pull request.
+    async fn some_pulls(&self, query: &PullQuery, words: &str, page: usize) -> Result<Vec<Value>, Failure> {
+        let state = match query.which {
+            None => "all",
+            Some(PullWhich::Open) => "open",
+            Some(PullWhich::Ended | PullWhich::Merged | PullWhich::Closed) => "closed",
+        };
+        if words.is_empty() {
+            let path = format!("pulls?state={state}&sort=recentupdate&{MOST}&page={page}");
+            return Ok(list(&self.ask(&self.at(&path)).await?).to_vec());
+        }
+        let wanted = query_of(&[("type", "pulls"), ("state", state), ("q", words)]);
+        let said = self.ask(&self.at(&format!("issues?{wanted}&{MOST}&page={page}"))).await?;
+        let mut asked = JoinSet::new();
+        for number in list(&said).iter().filter_map(|it| it["number"].as_u64()) {
+            let (it, path) = (self.clone(), self.one(number, ""));
+            asked.spawn(async move { it.ask(&path).await });
+        }
+        Ok(asked.join_all().await.into_iter().flatten().collect())
+    }
+
+    /// With what only a list says.
+    fn listed(&self, said: &Value, me: &str) -> Option<Pull> {
+        let mut pull = self.read_pull(said)?;
+        pull.created = instant(&said["created_at"]).unwrap_or_default();
+        pull.labels = list(&said["labels"]).iter().filter_map(|it| label(it, "name")).collect();
+        pull.mine = !me.is_empty() && pull.author == me;
+        pull.asked = !me.is_empty() && each(&said["requested_reviewers"], "login").iter().any(|it| it == me);
+        pull.private = said["base"]["repo"]["private"] == true;
+        Some(pull)
     }
 
     fn read_pull(&self, said: &Value) -> Option<Pull> {
@@ -79,6 +126,7 @@ impl Forgejo {
             added: said["additions"].as_u64().unwrap_or_default(),
             removed: said["deletions"].as_u64().unwrap_or_default(),
             review: (!each(&said["requested_reviewers"], "login").is_empty()).then_some(Reviewed::Needed),
+            ..Pull::default()
         })
     }
 
@@ -114,7 +162,9 @@ impl Forgejo {
             tokio::join!(self.checks(&head), self.on_lines(number, &reviews), async {
                 open && self.scheduled(number).await
             });
+        let me = self.me().await;
         let mut detail = PullDetail {
+            pull: self.listed(&said, &me).map(Box::new),
             body: long(&said["body"]),
             reviewers: each(&said["requested_reviewers"], "login"),
             assignees: each(&said["assignees"], "login"),
@@ -128,6 +178,10 @@ impl Forgejo {
         // They cannot be answered or settled from here, so they are no discussions.
         detail.remarks.extend(on_lines);
         detail.remarks.sort_by_key(|it| it.at);
+        if let Some(pull) = &mut detail.pull {
+            pull.checks = counted(&detail.checks);
+            pull.review = reviewed(&reviews).or(pull.review);
+        }
         detail.merge = settings.ok().map(|it| Box::new(merge_box(&said, &it, &detail.checks, scheduled)));
         Ok(detail)
     }
@@ -230,24 +284,25 @@ impl Forgejo {
         done
     }
 
-    /// Each label with its number. Those of an organization count for all its projects.
-    async fn labels(&self) -> Result<Vec<(String, u64)>, Failure> {
+    /// Those of an organization count for all its projects.
+    async fn labels(&self) -> Result<Vec<Value>, Failure> {
         let owner = part(self.project.split('/').next().unwrap_or_default());
         let (own, shared) = (self.at(&format!("labels?{MOST}")), format!("orgs/{owner}/labels?{MOST}"));
         let (own, shared) = tokio::join!(self.ask(&own), self.ask(&shared));
         let (own, shared) = (own?, shared.unwrap_or_default());
-        let all = list(&own).iter().chain(list(&shared));
-        Ok(all.filter_map(|it| Some((it["name"].as_str()?.to_owned(), it["id"].as_u64()?))).collect())
+        Ok(list(&own).iter().chain(list(&shared)).cloned().collect())
     }
 
     pub async fn options(&self) -> Result<PullOptions, Failure> {
         let (people, milestones) = (self.at("assignees"), self.at(&format!("milestones?state=open&{MOST}")));
         let (people, labels, milestones) =
             tokio::join!(self.ask(&people), self.labels(), self.ask(&milestones));
+        let tags: Vec<_> = labels.unwrap_or_default().iter().filter_map(|it| label(it, "name")).collect();
         Ok(PullOptions {
             people: each(&people?, "login"),
-            labels: labels.map(|it| it.into_iter().map(|it| it.0).collect()).unwrap_or_default(),
+            labels: tags.iter().map(|it| it.name.clone()).collect(),
             milestones: milestones.map(|it| each(&it, "title")).unwrap_or_default(),
+            tags,
         })
     }
 
@@ -279,7 +334,8 @@ impl Forgejo {
                 let now = list(&now["labels"]).iter().filter(|it| it["name"] != name);
                 let mut ids: Vec<u64> = now.filter_map(|it| it["id"].as_u64()).collect();
                 if change.on {
-                    ids.push(known.iter().find(|it| it.0 == name).ok_or(Reason::Unknown)?.1);
+                    let found = known.iter().find(|it| it["name"] == name);
+                    ids.push(found.and_then(|it| it["id"].as_u64()).ok_or(Reason::Unknown)?);
                 }
                 self.send("PUT", &self.issue_at(number, "/labels"), &json!({ "labels": ids })).await
             }
@@ -350,6 +406,30 @@ impl Forgejo {
         let said = self.say("GET", &self.at(&format!("actions/jobs/{job}/logs")), None).await?;
         Ok(log(&said.lines().map(untimed).collect::<Vec<_>>().join("\n")))
     }
+}
+
+fn counted(checks: &[Check]) -> Checks {
+    let of = |state| checks.iter().filter(|it| it.state == state).count().try_into().unwrap_or(u32::MAX);
+    Checks {
+        passed: of(CheckState::Passed),
+        failed: of(CheckState::Failed),
+        pending: of(CheckState::Pending),
+    }
+}
+
+/// What the server could not look for itself, as far as somebody has to do with it.
+fn fits(pull: &Pull, query: &PullQuery) -> bool {
+    let state = match query.which {
+        Some(PullWhich::Merged) => pull.state == PullState::Merged,
+        Some(PullWhich::Closed) => pull.state == PullState::Closed,
+        _ => true,
+    };
+    let role = match query.role {
+        Some(PullRole::Author) => pull.mine,
+        Some(PullRole::Reviewer) => pull.asked,
+        None => true,
+    };
+    state && role
 }
 
 /// What makes a draft of a title, unless somebody set the server up in another way.

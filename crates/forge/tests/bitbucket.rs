@@ -7,7 +7,7 @@ mod server;
 use crucible_forge::Bitbucket;
 use crucible_proto::{
     CheckState, Checks, Discussing, LineRemark, MergeAct, MergeState, Merging, PullEdit, PullFacet,
-    PullState, Reason, Reviewed, RunAct, RunState, Verdict,
+    PullQuery, PullRole, PullState, Reason, Reviewed, RunAct, RunState, Verdict,
 };
 use serde_json::{Value, json};
 use server::{Server, said};
@@ -60,7 +60,7 @@ fn statuses() -> Value {
 #[tokio::test]
 async fn the_open_one_of_a_branch_comes_first_and_not_that_of_a_fork() {
     let list = "GET {P}/pullrequests?state=OPEN&state=MERGED&state=DECLINED&q=source.branch.name%20%3D%20%22fix%22&\
-                sort=-updated_on&fields=%2Bvalues.participants&pagelen=50";
+                sort=-updated_on&fields=%2Bvalues.participants%2C%2Bvalues.reviewers&pagelen=50";
     let sizes = json!([{ "lines_added": 4, "lines_removed": 1 }, { "lines_added": 8, "lines_removed": 2 }]);
     let (bitbucket, _server) = bitbucket(vec![
         said(
@@ -86,6 +86,29 @@ async fn the_open_one_of_a_branch_comes_first_and_not_that_of_a_fork() {
     // The first one was run again.
     assert_eq!(pull.checks, Checks { passed: 1, failed: 0, pending: 1 });
     assert_eq!((pull.review, pull.author.as_str()), (Some(Reviewed::Approved), "anna"));
+}
+
+#[tokio::test]
+async fn a_list_says_what_the_user_has_to_do() {
+    let list = |q: &str| {
+        let end = "sort=-updated_on&fields=%2Bvalues.participants%2C%2Bvalues.reviewers&pagelen=50";
+        format!("GET {{P}}/pullrequests?state=OPEN&{q}{end}")
+    };
+    let theirs = "author.uuid%20%3D%20%22%7Banna%7D%22";
+    let word = "%28title%20~%20%22a%5C%22b%22%20OR%20description%20~%20%22a%5C%22b%22%20OR%20\
+                source.branch.name%20~%20%22a%5C%22b%22%29";
+    let some = || all(json!([pull(7, "OPEN", "team/app"), pull(8, "OPEN", "team/app")]));
+    let (bitbucket, _server) = bitbucket(vec![
+        said("GET user", person("anna")),
+        said(&list(""), some()),
+        said(&list(&format!("q={theirs}%20AND%20{word}&")), some()),
+    ])
+    .await;
+    let (found, more) = bitbucket.pulls(&PullQuery::open(), 1).await.unwrap();
+    assert_eq!((found.len(), found[0].mine, found[0].asked, more), (1, true, false, true));
+    let own = PullQuery { role: Some(PullRole::Author), words: "a\"b".into(), ..PullQuery::open() };
+    let (found, more) = bitbucket.pulls(&own, 30).await.unwrap();
+    assert_eq!((found.len(), more), (2, false));
 }
 
 #[tokio::test]

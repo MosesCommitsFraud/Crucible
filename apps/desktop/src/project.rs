@@ -7,7 +7,6 @@ use rune::{Cursor, El, ScrollSpec, Tx, col, row, spacer, text};
 
 use crate::app::App;
 use crate::emblem::emblem;
-use crate::pulls;
 
 /// Below this height the window has less room above what a page is about.
 pub const LOW: f32 = 640.0;
@@ -16,7 +15,6 @@ pub const LOW: f32 = 640.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Listed {
     Actions,
-    Pulls,
     History,
     Names,
     Releases,
@@ -31,7 +29,6 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let project = app.project().and_then(|it| app.state.projects.get(&it))?;
     let list = match listed {
         Listed::Actions => actions(project, look),
-        Listed::Pulls => pulls::list(app, look),
         Listed::History => crate::history::list(app, look, layer),
         Listed::Names => crate::stand::list(app, look),
         Listed::Releases => crate::releases::list(app, look),
@@ -68,11 +65,11 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
 }
 
 fn tabs(app: &App, project: &Project, listed: Listed, look: &Look) -> El {
-    let texts = look.texts;
+    let (texts, id) = (look.texts, project.id);
     // A number behind a tab, grey, where one says something.
-    let tab = |name: &str, key: &str, it: Listed, count: Option<usize>| {
+    let tab = |name: &str, key: &str, it: Option<Listed>, count: Option<usize>| {
         let count = count.filter(|it| *it > 0);
-        let shown = listed == it;
+        let shown = Some(listed) == it;
         let color = if shown { look.theme.text } else { look.theme.muted };
         let face = row().key(key.to_owned()).h(size::ROW).px(10.0).center_y().radius(size::CONTROL_RADIUS);
         // The chosen one stands out like a button.
@@ -87,7 +84,11 @@ fn tabs(app: &App, project: &Project, listed: Listed, look: &Look) -> El {
             .children(
                 count.map(|it| text(it.to_string()).key("count").font(font::SMALL).color(look.theme.muted)),
             )
-            .on_press(move |app: &mut App| app.list_on_page(it))
+            // The pull requests have a page for all projects.
+            .on_press(move |app: &mut App| match it {
+                Some(it) => app.list_on_page(it),
+                None => app.show_pulls_of(id),
+            })
     };
     row()
         .key("lists")
@@ -95,13 +96,13 @@ fn tabs(app: &App, project: &Project, listed: Listed, look: &Look) -> El {
         // Without room for all of them in one line, they take two.
         .flex_wrap()
         .role("tablist")
-        .child(tab(texts.issues, "issues-tab", Listed::Issues, None))
-        .child(tab(texts.pull_requests, "pulls-tab", Listed::Pulls, app.pulls.waiting(project.id)))
-        .child(tab(texts.history, "history-tab", Listed::History, None))
-        .child(tab(texts.names, "names-tab", Listed::Names, None))
-        .child(tab(texts.releases, "releases-tab", Listed::Releases, None))
-        .child(tab(texts.runs, "runs-tab", Listed::Runs, None))
-        .child(tab(texts.actions, "actions-tab", Listed::Actions, Some(project.actions.len())))
+        .child(tab(texts.issues, "issues-tab", Some(Listed::Issues), None))
+        .child(tab(texts.pull_requests, "pulls-tab", None, app.pull_list.waiting(id).map(<[_]>::len)))
+        .child(tab(texts.history, "history-tab", Some(Listed::History), None))
+        .child(tab(texts.names, "names-tab", Some(Listed::Names), None))
+        .child(tab(texts.releases, "releases-tab", Some(Listed::Releases), None))
+        .child(tab(texts.runs, "runs-tab", Some(Listed::Runs), None))
+        .child(tab(texts.actions, "actions-tab", Some(Listed::Actions), Some(project.actions.len())))
 }
 
 fn actions(project: &Project, look: &Look) -> El {

@@ -208,9 +208,7 @@ impl App {
         match (notice.project, notice.kind, notice.number) {
             (Some(project), NoticeKind::PullRequest, Some(number)) => {
                 self.inbox.shown = false;
-                self.new_thread(Some(project));
-                self.list_on_page(Listed::Pulls);
-                self.view_pull(number);
+                self.go_to_pull(project, number);
             }
             (Some(project), NoticeKind::Issue, Some(number)) if !self.has_issues_elsewhere(project) => {
                 self.inbox.shown = false;

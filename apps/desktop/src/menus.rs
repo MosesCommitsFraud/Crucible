@@ -6,17 +6,20 @@ mod own;
 mod search;
 
 use crucible_kit::Texts;
-use crucible_proto::{Failure, ProjectId, Pull, Skill, TerminalPlace};
+use crucible_proto::{Failure, ProjectId, Pull, PullQuery, Skill, TerminalPlace};
 use rune::{Key, KeyEvent, Tx};
 
 use crate::app::App;
+use crate::link::{PullsAsked, PullsFound};
 
 pub use card::card;
 pub use own::Own;
 
 /// More files than these are found by writing on.
 const MOST: usize = 50;
-/// The same for pull requests.
+/// So many pull requests are asked for.
+const MANY: u16 = 50;
+/// The same as [`MOST`] for pull requests.
 const PULLS: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,8 +183,9 @@ impl App {
             Sign::Pull => {
                 let Some(project) = self.named_project() else { return };
                 if self.menus.pulls.awaited == 0 {
-                    link.pulls(project, false);
-                    link.pulls(project, true);
+                    for query in [PullQuery::open(), PullQuery::ended()] {
+                        link.pulls(project, PullsAsked { query, most: MANY });
+                    }
                     let known = std::mem::take(&mut self.menus.pulls);
                     let known = if known.of == Some(project) { known.known } else { Vec::new() };
                     self.menus.pulls = Pulls { of: Some(project), awaited: 2, known, failed: false };
@@ -190,7 +194,16 @@ impl App {
         }
     }
 
-    pub fn namable_pulls(&mut self, project: ProjectId, ended: bool, result: &Result<Vec<Pull>, Failure>) {
+    pub fn namable_pulls(
+        &mut self,
+        project: ProjectId,
+        asked: &PullsAsked,
+        result: &Result<PullsFound, Failure>,
+    ) {
+        let ended = asked.query == PullQuery::ended();
+        if !ended && asked.query != PullQuery::open() {
+            return;
+        }
         let pulls = &mut self.menus.pulls;
         if *pulls.of.get_or_insert(project) != project {
             return;
@@ -198,10 +211,10 @@ impl App {
         pulls.awaited = pulls.awaited.saturating_sub(1);
         match result {
             Ok(found) => {
-                pulls.known.retain(|it| !found.iter().any(|new| new.number == it.number));
+                pulls.known.retain(|it| !found.pulls.iter().any(|new| new.number == it.number));
                 // Those that wait come first.
                 let at = if ended { pulls.known.len() } else { 0 };
-                pulls.known.splice(at..at, found.iter().cloned());
+                pulls.known.splice(at..at, found.pulls.iter().cloned());
             }
             Err(_) => pulls.failed = true,
         }

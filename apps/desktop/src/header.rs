@@ -11,7 +11,8 @@ use rune_kit::TextInput;
 use crate::app::App;
 use crate::emblem::emblem;
 use crate::shortcuts::Shortcut;
-use crate::{first, info, sidebar, start};
+use crate::way::Board;
+use crate::{first, info, pull_list, sidebar, start};
 
 /// The field for another title.
 const TITLE: &str = "title-field";
@@ -87,8 +88,9 @@ pub fn header(app: &App, look: &Look, lights: f32, buttons: f32, layer: &mut Vec
         .gap(GAP)
         .center_y()
         .window_drag()
-        .children(way(app, look))
-        .child(spacer());
+        .children(way(app, look, layer))
+        .child(spacer())
+        .children(pull_list::at_end(app, look));
     let line = match (app.thread().map(|it| it.id), app.project()) {
         (Some(id), _) => line.on_secondary_press(move |app: &mut App, at, _| app.open_menu_here(id, at)),
         (None, Some(id)) if starts(app) => {
@@ -112,7 +114,7 @@ pub fn inset(buttons: f32) -> f32 {
 /// Whether a new thread is written, and no page of something else is open.
 pub fn starts(app: &App) -> bool {
     app.open.is_none()
-        && !app.settled.shown
+        && app.board.is_none()
         && !app.inbox.shown
         && app.listed.is_none()
         && app.stand.viewing.is_none()
@@ -121,10 +123,16 @@ pub fn starts(app: &App) -> bool {
 }
 
 /// The project, the thread that gave the task, and the thread itself.
-fn way(app: &App, look: &Look) -> Vec<El> {
+fn way(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let texts = look.texts;
-    if app.settled.shown && app.open.is_none() {
-        return vec![name("title", texts.settled_threads, look)];
+    match app.board {
+        Some(Board::Settled) => return vec![name("title", texts.settled_threads, look)],
+        Some(Board::Pulls) => {
+            let title = name("title", texts.pull_requests, look);
+            let filters = pull_list::above(app, look, layer);
+            return joined(std::iter::once(title).chain(filters).collect(), look);
+        }
+        None => {}
     }
     let project = app.in_front().filter(|_| app.open.is_some() || starts(app));
     let project = project.and_then(|it| app.state.projects.get(&it));
@@ -138,6 +146,10 @@ fn way(app: &App, look: &Look) -> Vec<El> {
         None if starts(app) => parts.push(name("title", texts.new_thread, look)),
         None => {}
     }
+    joined(parts, look)
+}
+
+fn joined(parts: Vec<El>, look: &Look) -> Vec<El> {
     let count = parts.len();
     let parts = parts.into_iter().enumerate();
     parts.flat_map(|(at, part)| [Some(part), (at + 1 < count).then(|| slash(at, look))]).flatten().collect()

@@ -1,6 +1,6 @@
 //! What the answers of all servers are read with.
 
-use crucible_proto::{Failure, FailureKind, LineRemark, Time};
+use crucible_proto::{Failure, FailureKind, Label, LineRemark, Time};
 use serde_json::Value;
 
 /// Nobody reads more than this of one text here, and it is sent to a window.
@@ -22,6 +22,16 @@ pub fn long(said: &Value) -> String {
 /// This field of each entry, such as the names of people.
 pub fn each(said: &Value, field: &str) -> Vec<String> {
     list(said).iter().filter_map(|it| it[field].as_str()).map(str::to_owned).collect()
+}
+
+/// A label, whose name is in the field `name`. Not every server puts a `#` before the colour.
+pub fn label(said: &Value, name: &str) -> Option<Label> {
+    let color = said["color"].as_str().map(|it| it.trim_start_matches('#'));
+    Some(Label {
+        name: said[name].as_str()?.to_owned(),
+        color: color.and_then(|it| u32::from_str_radix(it, 16).ok()),
+        about: text(&said["description"]),
+    })
 }
 
 pub fn failed(said: impl Into<String>) -> Failure {

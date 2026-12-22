@@ -100,7 +100,9 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Terminals unter dem Chat, bis zu vier in einer Gruppe
 - [x] Projektordner, Threads mit zwei Zeilen, Zustände, Karte am Zeiger, Menüs, Anheften, Zurückstellen, Erledigen, Seite der erledigten Threads
 - [x] Threads in ein anderes Projekt verschieben, Projekte aus ihrem Menü anheften, das Letzte mit Strg+Z zurücknehmen
+- [x] Threads ohne Projekt in ein Projekt umwandeln: Ihr Ordner wird zu dem des Projekts.
 - [x] Karte mit den Infos zum Thread, mit den Schritten von Git
+- [x] Hinweis unten in der Seitenleiste, wenn ein Rechner zu wenig Arbeitsspeicher oder Platz hat oder überlastet ist. Unter Windows meldet er wie im Vorbild nur den Platz. Weggelassen: die größten Agenten darin und an ihren Threads, denn der Daemon misst nicht je Agent. Unter macOS färbt sich nur der Balken für den Arbeitsspeicher.
 - [x] Rechte Seite mit Reitern, auch für jede Datei und jede Seite des Browsers, und Geschlossenes mit Strg+Umschalt+T wieder öffnen. Anders als im Vorbild gehören die Seiten des Browsers zum Projekt und nicht zum Thread: Es gibt einen Browser je Projekt, jeder Thread, der ihn zeigt, hat alle seine Seiten als Reiter, und wer eine schließt, schließt sie für alle (offen: das Bild der Webseite im Reiter)
 - [x] Der Pull Request eines Threads öffnet sich neben dem Chat von selbst, wenn „Pull Requests und Änderungen proaktiv öffnen“ an ist. Was von Pull Requests bekannt ist und welche Fächer offen sind, bleibt über einen Neustart, und die Seite der erledigten Threads filtert danach
 - [x] Teile einer Thread-Zeile anordnen, in den Einstellungen unter „Darstellung“
@@ -130,7 +132,7 @@ Bewusst weggelassen:
 
 ### 5. Code
 
-- [x] Diffs mit Dateibaum, Kommentaren und Verwerfen
+- [x] Diffs mit Dateibaum, Kommentaren und Verwerfen. Weggelassen: der Diff eines einzelnen Werkzeugaufrufs neben dem Chat. Dort öffnet sich der Diff des ganzen Turns an derselben Datei.
 - [x] Commit, Push, Pull Request, Repository veröffentlichen
 - [x] Mehrere Repositories je Projekt: in den Einstellungen des Projekts hinzufügen, in den Infos zum Thread sehen, committen und pushen, ihre Änderungen und Commits rechts. Welche ein Thread geändert hat, steht aus den Datei-Werkzeugen des Agenten fest; was ein Befehl im Terminal ändert, zählt nicht, so ein Repository fügt man dort von Hand hinzu. Weggelassen: ein eigener Worktree je Repository für einen Thread und damit die Wahl des Standard-Branches je Repository (Crucible kennt einen Ordner je Thread), die Änderungen eines einzelnen Turns in den anderen Repositories (ein Turn merkt sich nur den Stand des eigenen), Verwerfen und Zurückholen dort, die Vergleichsbasis dort wählen, und dem Agenten die weiteren Ordner mitgeben.
 - [x] Dateien mit Editor und Vorschau, Terminal unten und rechts, Projektaktionen, auch für alle Projekte (offen: Vorschau von HTML, PDF, Office, Ton, Video, Schriften und Notebooks). Weggelassen: Aktionen aus einer Datei des Projekts, denn die Vorbilder lesen dafür nur ihre eigene Datei und keine, die andere Programme schreiben
@@ -150,7 +152,7 @@ Bewusst weggelassen:
 - [ ] Rest der Seiten Anbieter, Browser, Geräte und Info
 - [x] Hintergrundaktivität: wie oft Git nachsieht und was bei Akkubetrieb ruht (weggelassen: eigene Abstände für das Nachsehen beim Strom, Pause bei stromsparenden Clients)
 - [x] Frei belegbare Tastenkürzel mit den Befehlen für Bereiche des Fensters, Rechner, Modelle und Browserseiten. Ohne: Diktieren (keine Spracheingabe) und eigene Befehle je Skript (Aktionen haben ihre Tasten selbst).
-- [x] Befehlspalette mit Unterlisten, Suche über alles und in Nachrichten, Projekt hinzufügen und Datei öffnen (offen: die Befehle der Teile, die noch fehlen)
+- [x] Befehlspalette mit Unterlisten, Suche über alles und in Nachrichten, Projekt hinzufügen und Datei öffnen. „Verweis kopieren“ nimmt, was neben dem Chat steht: Seite, Pull Request, Issue, Datei, Ordner oder Commit (offen: die Befehle der Teile, die noch fehlen)
 - [x] Benachrichtigungen, auch nur dann, wenn ein Thread dich braucht
 - [x] Erster Start mit Agenten, gefundenen Projekten und ihren Gesprächen (offen: Verlauf anderer Agenten als Claude Code und Codex)
 

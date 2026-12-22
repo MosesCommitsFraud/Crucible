@@ -317,7 +317,7 @@ impl Shortcut {
             Self::Settle => app.can_settle(),
             Self::ReopenClosed => !app.closed_tabs.is_empty() && app.palette.is_none(),
             Self::Undo => app.can_undo() && app.palette.is_none() && app.picker.is_none(),
-            Self::CopyThread => app.open.is_some() && !app.chat.items().is_empty(),
+            Self::CopyThread => app.reference(app.spoken()).is_some(),
             Self::Retitle => app.open.is_some() && app.writer(Wish::Writer).is_some(),
             Self::Stop => app.open.is_some() && app.chat.working() && !app.covered() && !app.list.marks.any(),
             Self::Back => app.can_go_to_last(),
@@ -370,11 +370,7 @@ impl Shortcut {
                 app.write(tx);
             }
             Self::NewFree => app.new_free_thread(tx),
-            Self::CopyThread => {
-                if let Some(thread) = app.open {
-                    app.copy_thread(thread, tx);
-                }
-            }
+            Self::CopyThread => app.copy_reference(tx),
             Self::Retitle => {
                 if let Some(thread) = app.open {
                     app.write_title(thread);

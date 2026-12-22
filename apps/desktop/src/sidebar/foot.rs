@@ -12,6 +12,7 @@ use crate::daemon;
 use crate::hosts;
 use crate::others::Reach;
 use crate::settings::Page;
+use crate::strain;
 use crate::updates::sign::sign;
 
 const SIDE: f32 = 32.0;
@@ -158,6 +159,7 @@ fn ways(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(app.list.notice.as_ref().map(|it| notice(it, app, look)))
         .children(app.list.notice.is_none().then(rune::spacer))
         .children(sign(app, look))
+        .children(strain::sign(app, look, layer))
 }
 
 fn back(look: &Look) -> El {

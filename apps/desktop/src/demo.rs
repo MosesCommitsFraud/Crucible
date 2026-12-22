@@ -1977,6 +1977,7 @@ fn machines(app: &mut App) {
         wake: vec!["a8:a1:59:12:34:56".into()],
         cpus: 8,
         shape: Some(Shape::Server),
+        ..Default::default()
     };
     app.hear(News::OtherLoad(server, Ok(load.clone())));
     // The laptop said once how it is woken, before it went to sleep.
@@ -2072,6 +2073,34 @@ fn brought(app: &mut App) {
         wake: vec!["a8:a1:59:12:34:56".into()],
         cpus: 24,
         shape: Some(Shape::Desktop),
+        ..Default::default()
+    })));
+}
+
+/// The drive of this computer has hardly any room left.
+fn full(app: &mut App) {
+    use crucible_proto::strain::{Drive, Need, Short, Strain};
+    const GB: u64 = 1_000_000_000;
+    let drive = |at: &str, label: &str, free, own| Drive {
+        at: at.into(),
+        label: Some(label.into()),
+        free,
+        total: 1000 * GB,
+        own,
+    };
+    let since = [(Need::Disk, NOW - 5 * MINUTE)].into();
+    app.settings.details.set(crate::info::items::Item::MachineLoad, true);
+    app.hear(News::Load(Ok(crucible_proto::Load {
+        system: "Windows 11".into(),
+        cpu: 97,
+        memory_used: 23_700_000_000,
+        memory_total: 61_600_000_000,
+        disk_free: 3 * GB,
+        disk_total: 1000 * GB,
+        cpus: 24,
+        strain: Strain { disk: Short::Badly, cpu: Short::Somewhat, since, ..Strain::default() },
+        drives: vec![drive("C:\\", "Windows", 3 * GB, true), drive("D:\\", "Archive", 640 * GB, false)],
+        ..Default::default()
     })));
 }
 

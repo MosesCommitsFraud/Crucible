@@ -101,5 +101,6 @@ pub fn all_details(app: &mut App) {
         wake: Vec::new(),
         cpus: 24,
         shape: Some(crucible_proto::Shape::Desktop),
+        ..Load::default()
     });
 }

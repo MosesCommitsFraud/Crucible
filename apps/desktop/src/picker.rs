@@ -11,10 +11,11 @@ mod window;
 use crucible_kit::Look;
 use crucible_proto::{Account, Chosen, Extra, Model};
 use crucible_theme::font;
-use rune::{Color, El, Key, KeyEvent, Keybind, TextEdit, Tx, el, row, text};
+use rune::{Color, El, Key, KeyEvent, TextEdit, Tx, el, row, text};
 
 use crate::agents::models::{is_hidden, is_starred, ordered};
 use crate::app::{App, Setup};
+use crate::shortcuts::Shortcut;
 
 pub use options::{Group, effort_name, efforts_of};
 pub use traits::traits;
@@ -315,16 +316,17 @@ impl App {
 
     /// The model in a line by its number, and the agent above or below.
     fn places_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
-        if let Some(at) = (1..=9).position(|it| Keybind::new(&line_keys(it)).matches_tx(key, tx)) {
-            self.take(at, tx);
-            return true;
-        }
-        let back = Keybind::new("mod+shift+up").matches_tx(key, tx);
-        if back || Keybind::new("mod+shift+down").matches_tx(key, tx) {
-            self.next_place(back, tx);
-            return true;
-        }
-        false
+        let mut own = (1..=9).map(Shortcut::Take).chain([Shortcut::PreviousProvider, Shortcut::NextProvider]);
+        own.any(|it| self.means(key, it, tx)) && self.shortcut_key(key, tx)
+    }
+
+    /// The agent above or below in the open window.
+    pub fn next_provider(&mut self, back: bool, tx: &mut Tx) {
+        self.next_place(back, tx);
+    }
+
+    pub fn take_model(&mut self, at: usize, tx: &mut Tx) {
+        self.take(at, tx);
     }
 
     /// Puts the keyboard on what is chosen in the column, if the model can be told anything.
@@ -398,11 +400,6 @@ impl App {
             tx.focus_when_shown(SEARCH, false)
         }
     }
-}
-
-/// Chooses the model in a line of the list.
-fn line_keys(number: usize) -> String {
-    format!("mod+{number}")
 }
 
 /// The same way to work with another model, as far as its agent can do that.

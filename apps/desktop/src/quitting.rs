@@ -129,7 +129,12 @@ pub fn keys(texts: &Texts) -> String {
 impl App {
     /// Hears every key first.
     pub fn first_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
-        self.quit_key(key, tx) || self.undo_key(key, tx) || self.terminal_key(key, tx)
+        // The framework has its own way through the window with this one.
+        let steps = key.key == Key::Function(6) && !self.binding.is_waiting();
+        self.quit_key(key, tx)
+            || self.undo_key(key, tx)
+            || steps && self.shortcut_key(key, tx)
+            || self.terminal_key(key, tx)
     }
 
     fn quit_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {

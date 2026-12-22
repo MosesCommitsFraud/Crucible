@@ -3,16 +3,16 @@
 use crucible_kit::{KeepsFocus, Look, keycaps};
 use crucible_proto::{Account, Model};
 use crucible_theme::{font, icons};
-use rune::{Cursor, El, Keybind, Mods, ScrollSpec, TextStyle, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, Mods, ScrollSpec, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::TextInput;
 
 use super::window::faint;
-use super::{Picker, Place, SEARCH, Wish, is_chosen, line_key, line_keys};
+use super::{Picker, Place, SEARCH, Wish, is_chosen, line_key};
 use crate::agents::models::is_starred;
 use crate::app::App;
 use crate::choice;
 use crate::emblem::account_sign;
-use crate::shortcuts::caps;
+use crate::shortcuts::Shortcut;
 
 /// Of a model in the list.
 const HIGH: f32 = 32.0;
@@ -122,10 +122,8 @@ fn line(app: &App, picker: &Picker, at: usize, account: &Account, model: &Model,
         .keeps_focus()
         .child(if always || pointed { sign } else { sign.group_opacity(0.0, 1.0) })
         .on_press(move |app: &mut App| app.star(home.as_deref(), &of.0, &of.1));
-    let keys = (at < 9 && message).then(|| {
-        let keys = caps(&Keybind::new(&line_keys(at + 1)), texts).unwrap_or_default();
-        row().key("keys").child(keycaps(look, &[keys.join("+")])).a11y_hidden()
-    });
+    let keys = (at < 9 && message).then(|| app.shortcuts.keycaps(Shortcut::Take(at as u8 + 1), texts));
+    let keys = keys.flatten().map(|it| row().key("keys").child(keycaps(look, &[it.join("+")])).a11y_hidden());
     let name = TextStyle::new(14.0, 400.0).lh(19.25);
     let line = row()
         .key(line_key(at))

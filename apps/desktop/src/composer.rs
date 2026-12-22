@@ -110,6 +110,8 @@ fn input(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             let decides = app.decides().is_some() && app.shortcut_key(key, tx);
             // The same for those that lead from message to message. It would move the caret with them.
             let between = key.mods.alt && matches!(key.key, Key::Up | Key::Down);
+            // With this one it would only lose the keyboard.
+            let stops = key.key == Key::Escape;
             decides
                 || takes
                 || app.menu_key(key, texts, tx)
@@ -119,6 +121,7 @@ fn input(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 || app.recall_key(key)
                 || app.markdown_key(key)
                 || app.enter_key(key)
+                || (stops && app.shortcut_key(key, tx))
         });
     row().key("text").grow(1.0).min_w(0.0).child(input)
 }

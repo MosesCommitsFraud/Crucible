@@ -550,6 +550,7 @@ fn when(
     let trigger = row()
         .h(size::TARGET)
         .min_w(0.0)
+        .shrink()
         .center_y()
         .hover_group()
         .cursor(Cursor::Pointer)
@@ -588,7 +589,7 @@ fn when(
                 .font(font::SMALL)
                 .color(t.muted_foreground.alpha(t.muted_foreground.a * 0.7)),
         )
-        .child(row().key("place").min_w(0.0).shrink().child(popover))
+        .child(row().key("place").min_w(0.0).shrink().child(popover.min_w(0.0).shrink()))
 }
 
 /// The line on which a further rule is made.

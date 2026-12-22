@@ -42,6 +42,11 @@ pub struct Kept {
     /// In the order the user dragged them to.
     pub projects: Vec<ProjectId>,
     pub pins: Vec<ThreadId>,
+    /// Whether the snoozed and the settled threads are listed.
+    pub snoozed: bool,
+    pub settled: bool,
+    /// The pull requests of threads as they were last seen, the newest first.
+    pub seen_pulls: Vec<(ThreadId, crucible_proto::Pull)>,
     /// The projects whose threads the list shows, or none if it shows all.
     pub scope: Vec<ProjectId>,
     /// What tells which projects are the same, and what the user decided about some of them.

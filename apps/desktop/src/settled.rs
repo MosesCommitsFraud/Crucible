@@ -57,8 +57,10 @@ pub struct Settled {
     pub project: Option<ProjectId>,
     pub machine: Machine,
     pub period: Period,
+    /// Only those with a pull request, or only those without one.
+    pub pull: Option<bool>,
     /// Which of the filters' menus are open.
-    menus: [MenuState; 3],
+    menus: [MenuState; 4],
     /// How many times more were asked for.
     more: usize,
     asked: bool,
@@ -88,6 +90,7 @@ fn wanted(app: &App) -> Vec<&Thread> {
         shelf(app, it) == Shelf::Settled
             && page.project.is_none_or(|project| it.project == Some(project))
             && page.period.has(at(it), app.now)
+            && page.pull.is_none_or(|with| app.list.pulls.contains_key(&it.id) == with)
             && on(it)
     };
     let mut threads: Vec<_> = app.state.threads.values().filter(wanted).collect();

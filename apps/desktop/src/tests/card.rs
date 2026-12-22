@@ -52,17 +52,17 @@ fn what_failed_goes_into_the_field_of_the_thread() {
     window.settle();
     let written = window.rt.state.written_text().to_string();
     assert!(written.contains("test") && !written.contains("lint"), "{written}");
-    assert!(window.shows(texts.in_composer));
+    assert!(window.shows(texts.in_composer), "{:?}", window.rt.state.toasts.entries().len());
 
     // Conflicts come first, and there the checks say nothing.
     with_checks(&mut window, &MIXED, |pull| pull.conflicts = true);
-    assert!(!there(&window, "/state/checks"));
+    assert!(!there(&window, "/own-checks-trigger/checks"));
     window.click("/state/next");
     window.settle();
     assert!(window.rt.state.written_text().len() > written.len());
     // While they still run, there is nothing to do.
     with_checks(&mut window, &[("build", CheckState::Pending)], |_| {});
-    assert!(there(&window, "/state/checks") && !there(&window, "/state/next"));
+    assert!(there(&window, "/own-checks-trigger/checks") && !there(&window, "/state/next"));
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn the_checks_are_listed_where_the_card_counts_them() {
     let texts = texts();
     let mut window = window(900.0);
     with_checks(&mut window, &MIXED, |_| {});
-    window.click("/state/checks");
+    window.click("/own-checks-trigger/checks");
     window.settle();
     assert!(window.shows(texts.some_checks_failed));
     assert!(window.shows("test") && window.shows("build") && !window.shows("lint"));
@@ -94,9 +94,10 @@ fn a_low_window_leaves_out_of_the_card_what_matters_least() {
         window
     };
     let high = of(1400.0);
-    assert!(["environment", "openin", "branch", "git", "lineage"].iter().all(|it| block(&high, it)));
-    let middle = of(620.0);
-    assert!(block(&middle, "openin") && !block(&middle, "environment") && !block(&middle, "lineage"));
+    assert!(["environment", "openin", "branch", "git"].iter().all(|it| block(&high, it)));
+    let middle = of(490.0);
+    assert!(block(&middle, "openin"));
+    assert!(!block(&middle, "environment") && !block(&middle, "git/shown/git"));
     let low = of(300.0);
     assert!(!block(&low, "openin") && block(&low, "branch"));
     // There is no card at all in so little, but a menu.
@@ -107,7 +108,7 @@ fn a_low_window_leaves_out_of_the_card_what_matters_least() {
     assert!(block(&least, "branch"));
 
     // It is measured anew once there is room again.
-    let mut window = of(620.0);
+    let mut window = of(490.0);
     window.rt.set_viewport((1440.0, 1400.0), 1.0);
     window.settle();
     assert!(block(&window, "environment"));

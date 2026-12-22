@@ -1510,6 +1510,52 @@ async fn what_cannot_be_published_leaves_no_server_behind() {
 }
 
 #[tokio::test]
+async fn a_thread_changes_its_branch_or_goes_where_that_is() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    git(&root, &["branch", "spare"]);
+    let _daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let tree = on_a_branch(&mut app, &root).await;
+    let thread = app.thread;
+    app.send("say one").await;
+    app.turn(TurnState::Finished).await;
+    let go = async |app: &App, branch: &str, create| {
+        soon(app.client.call(Call::SwitchThread { thread, branch: branch.into(), create })).await
+    };
+    let place = async |app: &mut App, branch: Option<&str>| {
+        app.until(|update| match update {
+            Update::Event { event: Event::Thread(it), .. }
+                if it.id == thread && it.branch.as_deref() == branch =>
+            {
+                Some(std::path::PathBuf::from(&it.workdir))
+            }
+            _ => None,
+        })
+        .await
+    };
+    go(&app, "spare", false).await.unwrap();
+    assert_eq!(place(&mut app, Some("spare")).await, tree);
+    go(&app, "next", true).await.unwrap();
+    assert_eq!(place(&mut app, Some("next")).await, tree);
+    assert!(go(&app, "nowhere", false).await.is_err());
+
+    // Where the branch is checked out already, the thread goes there, but not while its agent works.
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    let refused = crucible_proto::Failure::from(go(&app, "main", false).await.unwrap_err());
+    assert_eq!(refused.reason, Some(Reason::Running));
+    soon(app.client.run(Command::Stop { thread })).await.unwrap();
+    app.turn(TurnState::Stopped).await;
+    go(&app, "main", false).await.unwrap();
+    assert_eq!(place(&mut app, None).await, root);
+    assert!(tree.exists());
+}
+
+#[tokio::test]
 async fn work_is_committed_at_rest_and_pushed() {
     let (dir, profile) = profile();
     let (root, server) = (dir.path().join("project"), dir.path().join("server"));

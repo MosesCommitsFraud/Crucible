@@ -124,13 +124,30 @@ impl App {
         self.apart && self.open.is_none()
     }
 
-    /// Checks it out in the folder of the project.
+    /// The branch the open thread, or a new one in the folder of the project, is on.
+    pub fn branch_in_front(&self) -> Option<&String> {
+        let own = self.thread().and_then(|it| it.branch.as_ref());
+        own.or_else(|| self.repository_in_front()?.branch.as_ref())
+    }
+
+    /// Goes on where the branch is checked out already, or else checks it out in the folder that is worked in.
     pub fn switch_branch(&mut self, branch: String, create: bool) {
-        let on = self.repository_in_front().and_then(|it| it.branch.as_ref());
-        if let (Some(project), Some(link)) = (self.in_front(), &self.link)
-            && on != Some(&branch)
-        {
-            link.switch(project, branch, create);
+        if self.branch_in_front() == Some(&branch) {
+            return;
+        }
+        let there = self.tree_on(&branch);
+        let apart = self.thread().is_some_and(|it| it.branch.is_some());
+        match (self.open, &self.link) {
+            (None, _) if there.is_some() => (self.beside, self.wished) = (there, true),
+            (Some(thread), Some(link)) if apart || there.is_some() => {
+                link.switch_thread(thread, branch, create)
+            }
+            (_, Some(link)) => {
+                if let Some(project) = self.in_front() {
+                    link.switch(project, branch, create);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -167,7 +184,7 @@ fn is_chosen(app: &App, choice: &Choice) -> bool {
     match choice {
         Choice::Project(id) => app.project().is_some_and(|it| app.is_same(it, *id)),
         Choice::Branch(name) if app.open.is_none() => app.start_branch() == Some(name),
-        Choice::Branch(name) => app.repository_in_front().and_then(|it| it.branch.as_ref()) == Some(name),
+        Choice::Branch(name) => app.branch_in_front() == Some(name),
         Choice::Language(it) => {
             matches!(&app.choosing, Some(Choosing { of: Of::Language(at), .. }) if app.language_of(*at) == *it)
         }
@@ -416,11 +433,10 @@ fn line(app: &App, at: usize, choice: &Choice, pointed: bool, look: &Look) -> El
 /// What there is to say about a branch besides its name.
 fn note(app: &App, name: &str, texts: &Texts) -> Option<&'static str> {
     let found = app.repository_in_front()?;
-    if found.branch.as_deref() == Some(name) {
+    if app.branch_in_front().is_some_and(|it| it == name) {
         return Some(texts.ref_current);
     }
-    let of_thread = app.state.threads.values().any(|it| it.branch.as_deref() == Some(name));
-    if of_thread {
+    if app.tree_on(name).is_some() || found.branch.as_deref() == Some(name) {
         return Some(texts.ref_worktree);
     }
     on_server(app, name).then_some(texts.ref_remote)

@@ -97,12 +97,13 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 ### 3. Fenster und Seitenleiste
 
 - [x] Fensterleiste, Kopf, Vor und Zurück, Seitenleiste in der Breite ziehen und ausblenden
-- [x] Terminals unter dem Chat, bis zu vier in einer Gruppe
+- [x] Terminals unter dem Chat, bis zu vier in einer Gruppe, alle gleich groß wie im Vorbild
 - [x] Projektordner, Threads mit zwei Zeilen, Zustände, Karte am Zeiger, Menüs, Anheften, Zurückstellen, Erledigen, Seite der erledigten Threads
 - [x] Threads in ein anderes Projekt verschieben, Projekte aus ihrem Menü anheften, das Letzte mit Strg+Z zurücknehmen
 - [x] Threads ohne Projekt in ein Projekt umwandeln: Ihr Ordner wird zu dem des Projekts.
 - [x] Ordner auf die Seitenleiste ziehen macht sie zu Projekten. Dateien, die auf einer Zeile abgelegt werden, kommen in die nächste Nachricht dieses Threads
-- [x] Karte mit den Infos zum Thread, mit den Schritten von Git
+- [x] Karte mit den Infos zum Thread, mit den Schritten von Git, auch während ein Agent arbeitet. Der Pull Request zeigt seine Checks in einer Liste und gibt Konflikte und Fehlgeschlagenes ins Eingabefeld. Bei wenig Höhe zeigt die Karte weniger. Weggelassen: die Sitzung eines Agenten von Hand trennen, denn Crucible beendet ruhende Sitzungen selbst
+- [x] Den Branch eines Threads auch im eigenen Worktree wechseln, dorthin gehen, wo ein Branch schon ausgecheckt ist, und auf dem Branch eines Threads einen neuen beginnen
 - [x] Die letzten zehn Suchen neben dem Suchfeld der Seitenleiste, und ein Kreuz zum Leeren
 - [x] Angefangene neue Threads stehen als eigene Zeilen über den Threads, mit Projekt und erster Zeile, und lassen sich verwerfen und zurückholen. „Neuer Thread“ lässt sie stehen und beginnt einen weiteren. Ein Thread, in dem etwas Ungesendetes steht, trägt einen Stift. Weggelassen: die Zeile für ein Terminal ohne Text, denn Terminals ohne Thread gehören hier zum Projekt.
 - [x] Hinweis unten in der Seitenleiste, wenn ein Rechner zu wenig Arbeitsspeicher oder Platz hat oder überlastet ist. Unter Windows meldet er wie im Vorbild nur den Platz. Weggelassen: die größten Agenten darin und an ihren Threads, denn der Daemon misst nicht je Agent. Unter macOS färbt sich nur der Balken für den Arbeitsspeicher.

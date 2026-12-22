@@ -44,13 +44,25 @@ impl App {
         match result {
             Ok(()) => {
                 self.list.notice = Some(Notice::Moved);
-                if self.open == Some(thread) {
-                    self.look_at_project();
-                    self.look_at_changes();
-                    self.look_at_files();
-                }
+                self.look_around(thread);
             }
             Err(problem) => self.problem = Some(problem),
+        }
+    }
+
+    /// Its files are those of another branch now.
+    pub fn switched(&mut self, thread: ThreadId, result: Result<(), Failure>) {
+        match result {
+            Ok(()) => self.look_around(thread),
+            Err(problem) => self.problem = Some(problem),
+        }
+    }
+
+    fn look_around(&mut self, thread: ThreadId) {
+        if self.open == Some(thread) {
+            self.look_at_project();
+            self.look_at_changes();
+            self.look_at_files();
         }
     }
 }

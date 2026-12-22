@@ -48,10 +48,12 @@ pub fn steps(app: &App, short: bool, look: &Look, layer: &mut Vec<El>) -> Vec<El
     lines
 }
 
-/// The branch. Where the thread works in the folder of the project, or none is open yet, another one can be taken.
+/// The branch, instead of which another one can be taken once the others are known.
 fn branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let texts = look.texts;
-    if let Some(own) = app.thread().and_then(|it| it.branch.as_deref()) {
+    let found = app.repository_in_front();
+    let own = app.thread().and_then(|it| it.branch.as_deref());
+    if let Some(own) = own.filter(|_| found.is_none()) {
         let (name, said) = (own.to_owned(), texts.branch_is.replacen("{}", own, 1));
         return Some(
             pressed(line(&icons::GIT_BRANCH, own, look), said, look)
@@ -61,12 +63,14 @@ fn branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
                 .on_press(move |_: &mut App, tx: &mut Tx| tx.copy(name.clone())),
         );
     }
-    let found = app.repository_in_front()?;
+    let found = found?;
     if app.origin.is_some() && app.open.is_none() {
         return None;
     }
     let said = match app.open {
-        Some(_) => found.branch.clone().unwrap_or_else(|| texts.select_ref.to_owned()),
+        Some(_) => {
+            own.map(str::to_owned).or(found.branch.clone()).unwrap_or_else(|| texts.select_ref.to_owned())
+        }
         None => workspace::branch_words(app, look),
     };
     if app.open.is_none() && app.shared_tree().is_some() {

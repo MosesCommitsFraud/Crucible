@@ -881,6 +881,14 @@ pub enum Call {
         project: ProjectId,
         root: String,
     },
+    /// Checks a branch out where the thread works, or makes a new one there with `create`. If the branch is
+    /// checked out elsewhere, the thread goes on there, which only one at rest can.
+    SwitchThread {
+        thread: ThreadId,
+        branch: String,
+        #[serde(default)]
+        create: bool,
+    },
     /// The same for a worktree whose threads are gone.
     RemoveLeftover {
         path: String,
@@ -1993,6 +2001,7 @@ mod tests {
             Call::Tracking { project: ProjectId::new(), fetch: true },
             Call::Sync { project: ProjectId::new() },
             Call::Switch { project: ProjectId::new(), branch: "origin/main".into(), create: false },
+            Call::SwitchThread { thread, branch: "next".into(), create: true },
             Call::ReleaseDetail { project: ProjectId::new(), tag: "v1".into() },
             Call::SaveRelease {
                 project: ProjectId::new(),

@@ -944,7 +944,6 @@ texts! {
     release_is_latest: "Neuestes", "Latest";
     release_delete_sure: "Wirklich löschen", "Really delete";
     hide_space: "Geänderte Leerzeichen ausblenden", "Hide whitespace changes";
-    go_to_file: "Zu einer Datei springen", "Go to a file";
     find_changes: "Änderungen durchsuchen", "Search the changes";
     previous_hit: "Vorheriger Treffer", "Previous match";
     next_hit: "Nächster Treffer", "Next match";
@@ -1002,6 +1001,14 @@ texts! {
     refresh_diff: "Änderungen neu laden", "Refresh diff";
     expand_files: "Alle Dateien aufklappen", "Expand all files";
     collapse_files: "Alle Dateien zuklappen", "Collapse all files";
+    show_tree: "Dateibaum anzeigen", "Show file tree";
+    hide_tree: "Dateibaum ausblenden", "Hide file tree";
+    changed_files: "Geänderte Dateien", "Changed files";
+    resize_files: "Größe des Datei-Explorers ändern", "Resize file explorer";
+    open_folders: "Alle Ordner ausklappen", "Expand all folders";
+    close_folders: "Alle Ordner einklappen", "Collapse all folders";
+    hide_tests: "Testdateien ausblenden", "Hide test files";
+    show_tests: "Testdateien anzeigen", "Show test files";
     expand_file: "Datei aufklappen", "Expand file";
     collapse_file: "Datei zuklappen", "Collapse file";
     view_stacked: "Untereinander", "Stacked diff view";
@@ -2016,6 +2023,8 @@ texts! {
     unchanged_lines: ("1 unveränderte Zeile", "{n} unveränderte Zeilen"), ("1 unmodified line", "{n} unmodified lines");
     lines_above: ("1 Zeile darüber zeigen", "{n} Zeilen darüber zeigen"), ("Expand 1 line up", "Expand {n} lines up");
     lines_below: ("1 Zeile darunter zeigen", "{n} Zeilen darunter zeigen"), ("Expand 1 line down", "Expand {n} lines down");
+    show_hidden_tests: ("1 ausgeblendete Testdatei anzeigen", "{n} ausgeblendete Testdateien anzeigen"), ("Show 1 hidden test file", "Show {n} hidden test files");
+    tests_hidden: ("1 Testdatei ausgeblendet", "{n} Testdateien ausgeblendet"), ("1 test file hidden", "{n} test files hidden");
     additions: ("1 neue Zeile", "{n} neue Zeilen"), ("1 addition", "{n} additions");
     deletions: ("1 entfernte Zeile", "{n} entfernte Zeilen"), ("1 deletion", "{n} deletions");
     files_edited: ("1 Datei geändert", "{n} Dateien geändert"), ("Changed 1 file", "Changed {n} files");

@@ -140,6 +140,7 @@ pub mod font {
     pub const HEADING: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0);
     pub const SMALL: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
     pub const SMALL_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
+    pub const SMALL_SEMIBOLD: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
     pub const TINY: TextStyle = TextStyle::new(11.0, 400.0).lh(16.0);
     pub const TINY_MEDIUM: TextStyle = TextStyle::new(11.0, 500.0).lh(16.0);
     /// The same with figures that are all as wide as each other, for numbers below or after one another.

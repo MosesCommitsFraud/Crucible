@@ -680,6 +680,7 @@ impl App {
         self.reviewing = kept.reviewing;
         self.workspace = kept.workspace.unwrap_or(self.workspace);
         self.review.set_split(kept.split);
+        self.review.set_aside(kept.aside);
         self.settings = kept.settings;
         self.settle_changes();
         self.spending.shown = kept.usage;
@@ -723,6 +724,7 @@ impl App {
             reviewing: self.reviewing,
             workspace: (self.workspace != size::WORKSPACE).then_some(self.workspace),
             split: self.review.is_split(),
+            aside: self.review.aside(),
             settings: self.settings,
             usage: self.spending.shown.clone(),
             pulls: self.pull_list.wanted.clone(),
@@ -1215,6 +1217,7 @@ impl App {
     pub fn new_review(&self) -> Review {
         let mut review = Review::new(self.settings.wrap);
         review.set_split(self.review.is_split());
+        review.set_aside(self.review.aside());
         review.fold_new(self.settings.folds_files);
         review
     }

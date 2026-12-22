@@ -25,6 +25,8 @@ pub(crate) struct Paper {
     pub syntax: SyntaxTheme,
     pub found: FindHighlightColors,
     pub selection: Color,
+    /// The ring around the line that the keyboard is at.
+    pub focus: Color,
     pub font: TextStyle,
     /// How wide a character is, and how high a line.
     pub ch: f32,
@@ -46,13 +48,14 @@ impl Paper {
         let wide = if wrap { 0.0 } else { review.wide };
         let ch = rune::text::measure("0", &[], font, None).0;
         let mut seed = DefaultHasher::new();
-        (theme.shades, theme.syntax, wide.to_bits(), wrap, split).hash(&mut seed);
+        (theme.shades, theme.syntax, look.focus, wide.to_bits(), wrap, split).hash(&mut seed);
         format!("{font:?}").hash(&mut seed);
         Self {
             shades: theme.shades,
             syntax: theme.syntax,
             found: theme.found,
             selection: theme.kit.selection(),
+            focus: look.focus,
             font,
             ch,
             high: font.line_height,

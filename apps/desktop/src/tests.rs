@@ -1086,14 +1086,11 @@ fn the_list_of_files_says_what_happened_to_each() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("changes-files"));
     window.settle();
-    let found = window.rt.elements().into_iter().filter(|it| it.role == "menuitem");
+    let found = window.rt.elements().into_iter().filter(|it| it.role == "treeitem");
     let said: Vec<_> = found.filter_map(|it| Some((it.label?, it.description?))).collect();
-    let said_of = |name: &str, what: &str, folder: &str| (name.to_owned(), format!("{what}, {folder}"));
-    let expected = [
-        said_of("writer.rs", texts.file_modified, "src/log"),
-        said_of("main.rs", texts.file_modified, "src"),
-        said_of("log.rs", texts.file_added, "tests"),
-    ];
+    let expected =
+        [("writer.rs", texts.file_modified), ("main.rs", texts.file_modified), ("log.rs", texts.file_added)];
+    let expected = expected.map(|(name, what)| (name.to_owned(), what.to_owned()));
     assert_eq!(said, expected);
 }
 
@@ -3355,11 +3352,13 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         window.settle();
         assert!(!window.shows("2 / 2") && window.rt.state.reviewing);
 
-        // The menu leads to a file.
-        window.rt.update(|app, _| app.review.open_files());
+        // The tree beside them leads to a file.
+        window.click("/bar/ways/tree");
         window.settle();
-        assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/file-0")));
-        window.press(Key::Escape);
+        window.click("/tree/viewport/rows/notes");
+        window.settle();
+        assert!(window.rt.state.review.aside().tree && window.shows("three"));
+        window.click("/bar/ways/tree");
         window.settle();
 
         // A single section goes back, and comes back like a file.

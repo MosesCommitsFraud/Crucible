@@ -1,11 +1,11 @@
-use crucible_kit::{Look, Texts, placeholder};
+use crucible_kit::{Button, Kind, Look, Size, Texts, explorer, placeholder};
 use crucible_proto::Section;
 use crucible_theme::{font, size};
 use rune::{El, Tx, col, row, spacer, text};
 use rune_kit::diff::{DiffLabel, DiffRowKind, DiffView, FileStatus};
 
 use crate::rows::{Paper, gaps, lines};
-use crate::{Found, Review, Source, bar, comments, find, head};
+use crate::{Found, Review, Source, bar, comments, find, head, tree};
 
 /// How the view finds its state within the window's, and what it cannot do by itself.
 pub struct Access<S> {
@@ -65,8 +65,22 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
             };
             return pane.child(note(reason)).children(comments);
         }
-        Found::Changes(_) if review.diff.files().is_empty() => {
+        Found::Changes(_) if review.every.is_empty() => {
             return pane.child(note(texts.diff_nothing)).children(comments);
+        }
+        Found::Changes(_) if review.diff.files().is_empty() && review.tests() > 0 => {
+            let said = text((texts.tests_hidden)(review.tests())).font(font::SMALL).color(theme.muted);
+            let show = move |state: &mut S| (access.write)(state).hide_tests(false);
+            let show = Button::new(texts.show_tests).kind(Kind::Link).size(Size::Xs).build(look, show);
+            let note = row()
+                .key("hidden")
+                .w_full()
+                .grow(1.0)
+                .gap(8.0)
+                .center()
+                .child(said)
+                .child(show.key("show-tests"));
+            return pane.child(note).children(comments);
         }
         Found::Changes(changes) => changes.cut,
     };
@@ -87,6 +101,22 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
         .min_h(0.0)
         .on_layout(move |state: &mut S, [_, _, wide, _]| (access.write)(state).wide = wide)
         .child(list(state, look, access));
+    let room = review.room;
+    let files = if review.aside.tree && room > 0.0 {
+        let tree = tree::tree(state, look, access);
+        explorer(look, room, (review.aside.wide, 0.4), files.h_full(), tree, move |state: &mut S, wide| {
+            (access.write)(state).aside.wide = wide;
+        })
+    } else {
+        files
+    };
+    let files = col()
+        .key("both")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .on_layout(move |state: &mut S, [_, _, wide, _]| (access.write)(state).room = wide)
+        .child(files);
     pane.children(find::bar(review, look, access))
         .children((access.shared)(state).then(|| said("shared", texts.changes_shared)))
         .child(files)
@@ -105,6 +135,7 @@ fn list<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
         move |state: &mut S| &mut (access.write)(state).diff,
     )
     .key("changes")
+    .focusable(true)
     .look(theme.diff)
     .syntax_theme(theme.syntax)
     .header_height(head::HIGH)
@@ -117,7 +148,7 @@ fn list<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
             DiffRowKind::Line => {
                 let line = lines::line(review, row, &rows, &paper, access);
                 match comments::notes(review, row, &rows, &paper, access) {
-                    Some(notes) => col().w_full().child(line).child(notes),
+                    Some(notes) => col().w_full().child(line.key("line")).child(notes),
                     None => line,
                 }
             }
@@ -147,6 +178,7 @@ fn list<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
         })
     })
     .build(state, &theme.kit)
+    .label(texts.changes)
 }
 
 /// Changes that are only looked at, as high as they are.

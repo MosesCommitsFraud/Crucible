@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crucible_chat::Part;
 use crucible_client::ssh::{Found, Keys};
 use crucible_client::{Route, Update};
-use crucible_diff::{Comment, Source, touched};
+use crucible_diff::{Aside, Comment, Source, touched};
 use crucible_files::Edit;
 use crucible_kit::Look;
 use crucible_proto::message::Status;
@@ -728,7 +728,7 @@ const OWN: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
         app.reviewing = true;
-        app.review.open_files();
+        app.review.set_aside(Aside { tree: true, ..Aside::default() });
     }),
     ("changes-source", |app| {
         conversation(app, TurnState::Finished);

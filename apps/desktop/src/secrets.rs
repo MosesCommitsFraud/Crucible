@@ -144,7 +144,10 @@ impl App {
         let services = services.map(|it| token(crate::services::name(it.service)));
         let quotas = self.spending.here.quotas.iter().filter(|it| reads(&it.token_from));
         let quotas = quotas.map(|it| token(crate::usage::quota_name(it)));
-        variables.chain(keys).chain(services).chain(quotas).collect()
+        let machines = self.hosts.known.get(&None).into_iter().flatten().map(|it| &it.machine);
+        let machines = machines.filter(|it| it.reads(store));
+        let machines = machines.map(|it| format!("{} · {}", it.name, texts.vnc_password));
+        variables.chain(keys).chain(services).chain(quotas).chain(machines).collect()
     }
 
     /// Whether it can be read now.

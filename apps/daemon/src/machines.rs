@@ -32,6 +32,8 @@ mod ways;
 use doing::Begun;
 pub use vnc::{ANSWERED, WELCOME};
 
+use crate::secrets::{self, Secrets};
+
 const FILE: &str = "machines.json";
 /// How long after a look the next one starts, while a window asks for them.
 const CHANGING: Duration = Duration::from_secs(3);
@@ -57,6 +59,8 @@ pub type Spot = (String, Option<String>);
 #[derive(Clone)]
 pub struct Machines {
     path: Option<PathBuf>,
+    /// Where passwords are read that lie in a password manager.
+    secrets: Option<Secrets>,
     inner: Arc<Mutex<Inner>>,
 }
 
@@ -120,7 +124,7 @@ fn no_ssh(error: &std::io::Error) -> Failure {
 }
 
 impl Machines {
-    pub fn open(profile: &Profile) -> Self {
+    pub fn open(profile: &Profile, secrets: Secrets) -> Self {
         let path = profile.data().join(FILE);
         let all: Vec<Machine> = crate::private::read(&path)
             .ok()
@@ -128,7 +132,8 @@ impl Machines {
             .unwrap_or_default();
         // The file may have been written by hand.
         let all = all.into_iter().filter(|it| it.wrong().is_none()).collect();
-        Self { path: Some(path), inner: Arc::new(Mutex::new(Inner { all, ..Inner::default() })) }
+        let inner = Arc::new(Mutex::new(Inner { all, ..Inner::default() }));
+        Self { path: Some(path), secrets: Some(secrets), inner }
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -322,6 +327,33 @@ impl Machines {
         Ok(())
     }
 
+    async fn password(&self, password: Password) -> Result<Option<String>, Failure> {
+        match (password, &self.secrets) {
+            (Password::Is(it), _) => Ok(Some(it)),
+            (Password::From(it), Some(secrets)) => {
+                if !matches!(secrets.known(&it), secrets::Known::Is(_)) {
+                    // It may only have been locked the last time.
+                    secrets.check(&it).await?;
+                }
+                secrets.get(&it).await.map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Nothing is read from that account of a password manager any more.
+    pub fn forget_secrets(&self, store: &str) -> Result<(), Failure> {
+        let mut inner = self.lock();
+        if !inner.all.iter().any(|it| it.reads(store)) {
+            return Ok(());
+        }
+        let mut all = inner.all.clone();
+        all.iter_mut().for_each(|it| it.forget_secrets(store));
+        self.write(&all)?;
+        inner.all = all;
+        Ok(())
+    }
+
     /// A connection to a screen, already signed in. The daemon opens no port for it.
     pub async fn screen(&self, id: &str, vm: Option<&str>) -> Result<Child, Failure> {
         let screen = {
@@ -340,6 +372,7 @@ impl Machines {
             Screen { seen: inside.cloned(), vm, found, machine }
         };
         let (way, host, port, password) = screen.place().await?;
+        let password = self.password(password).await?;
         let mut child = ssh::through(&way, &host, port).map_err(|it| no_ssh(&it))?;
         let (Some(from), Some(to)) = (&mut child.stdout, &mut child.stdin) else {
             return Err(Reason::NoMachineScreen.into());
@@ -391,11 +424,8 @@ impl Inner {
 
 impl Screen {
     /// The way to it, where it listens as that end sees it, and its password.
-    async fn place(&self) -> Result<(ways::Way, String, u16, Option<String>), Failure> {
-        let secret = |it: Option<&ScreenWay>| match it.map(|it| &it.password) {
-            Some(Password::Is(it)) => Some(it.clone()),
-            _ => None,
-        };
+    async fn place(&self) -> Result<(ways::Way, String, u16, Password), Failure> {
+        let secret = |it: Option<&ScreenWay>| it.map(|it| it.password.clone()).unwrap_or_default();
         let here = || "127.0.0.1".to_owned();
         let to_machine = ways::machine(&self.machine, 10);
         let Some(vm) = &self.vm else {
@@ -569,12 +599,33 @@ mod tests {
     impl Machines {
         /// Machines that are not kept.
         pub fn in_memory() -> Self {
-            Self { path: None, inner: Arc::default() }
+            Self { path: None, secrets: None, inner: Arc::default() }
         }
     }
 
     fn machines(folder: &std::path::Path) -> Machines {
-        Machines { path: Some(folder.join(FILE)), inner: Arc::default() }
+        Machines { path: Some(folder.join(FILE)), secrets: None, inner: Arc::default() }
+    }
+
+    #[tokio::test]
+    async fn a_password_is_read_where_it_lies_until_its_account_is_gone() {
+        let folder = tempfile::tempdir().unwrap();
+        let (secrets, _) = crate::secrets::tests::stand_in(folder.path());
+        let all = Machines { secrets: Some(secrets), ..machines(folder.path()) };
+        let way = |path: &str| ScreenWay {
+            password: Password::From(crate::secrets::tests::at(path)),
+            ..ScreenWay::default()
+        };
+        assert_eq!(all.password(way("key").password).await.unwrap().as_deref(), Some("s3cret"));
+        assert_eq!(all.password(Password::None).await.unwrap(), None);
+        assert_eq!(all.password(way("locked").password).await.unwrap_err().reason, Some(Reason::NoSecret));
+        all.save(Machine { screen: Some(way("key")), ..machine("atlas") }).unwrap();
+        // The place is no secret, the password never gets into the file.
+        let seen = all.lock().now(Instant::now()).remove(0).machine;
+        assert_eq!(seen.screen.unwrap(), way("key"));
+        assert!(!std::fs::read_to_string(folder.path().join(FILE)).unwrap().contains("s3cret"));
+        all.forget_secrets("work").unwrap();
+        assert_eq!(all.get("atlas").unwrap().screen.unwrap().password, Password::None);
     }
 
     #[test]
@@ -644,6 +695,6 @@ mod tests {
             way: ScreenWay { port: Some(5907), password: Password::Is("a".into()), ..ScreenWay::default() },
         };
         let (way, _, port, password) = of(Some(own), None, None).place().await.unwrap();
-        assert_eq!((way.target.as_str(), port, password.as_deref()), ("atlas", 5907, Some("a")));
+        assert_eq!((way.target.as_str(), port, password), ("atlas", 5907, Password::Is("a".into())));
     }
 }

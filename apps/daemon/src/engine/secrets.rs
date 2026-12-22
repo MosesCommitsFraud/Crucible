@@ -104,6 +104,7 @@ impl Worker {
     /// Nothing is read from it any more.
     pub(super) fn forget_secrets(&mut self, store: &str) -> Result<(), Failure> {
         self.tuning.forget_secrets(store)?;
+        self.machines.forget_secrets(store)?;
         self.generators.forget_secrets(store)?;
         self.services.forget_secrets(store)?;
         self.quotas.forget_secrets(store)

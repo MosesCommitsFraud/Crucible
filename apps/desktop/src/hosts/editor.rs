@@ -6,14 +6,15 @@ use crucible_kit::{Button, Kind, Look, Size, Texts, ground, working};
 use crucible_proto::Call;
 use crucible_proto::machine::{AgentAccess, BROADCAST, LIBVIRT, MachineSeen, VNC_PORT, WAKE_PORT, Wrong};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, LiveRegion, TextEdit, col, icon, row, spacer, text};
+use rune::{Cursor, El, LiveRegion, TextEdit, Tx, col, icon, row, spacer, text};
 use rune_kit::{ControlSize, Switch, TextInput};
 
 use super::draft::{At, Field, Inside, ScreenAt, VmDraft, VmField};
 use super::overview::state;
 use super::{Asked, Draft, State, Tested};
 use crate::app::App;
-use crate::settings::List;
+use crate::secrets::Source;
+use crate::settings::{List, secret_source as source};
 use crate::sheet::Sheet;
 
 const WIDTH: f32 = 576.0;
@@ -83,6 +84,7 @@ fn wrong(it: Wrong, texts: &Texts) -> &'static str {
         Wrong::Domain => texts.wrong_domain,
         Wrong::GuestAddress => texts.wrong_guest_address,
         Wrong::GuestUser => texts.wrong_guest_user,
+        Wrong::Password => texts.bad_secret_reference,
         Wrong::Port => texts.wrong_port,
     }
 }
@@ -141,12 +143,33 @@ impl Form<'_> {
         col().key(key.to_owned()).w(wide).child(self.words(name)).child(input)
     }
 
-    fn password(&self, at: At, kept_now: bool) -> El {
+    /// Typed here, or read from a password manager.
+    fn password(&self, app: &App, at: At, (kept_now, from): (bool, &Source), layer: &mut Vec<El>) -> El {
         let texts = self.look.texts;
+        let store = from.store.as_deref();
+        // The accounts of this computer are of no use to another one.
+        let offered = store.is_some() || (self.draft.home.is_none() && source::offered(app, None));
+        let picked = offered.then(|| {
+            let choose = move |app: &mut App, store, _: &mut Tx| {
+                if let Some(from) = app.hosts.editing.as_mut().and_then(|it| it.from(at)) {
+                    from.store = store;
+                }
+            };
+            let key = match at {
+                At::Own(_) => "screen-source".to_owned(),
+                At::Vm(vm, _) => format!("screen-source-{vm}"),
+            };
+            source::pick(app, self.look, key, texts.vnc_password, store, choose, layer)
+        });
+        let field = match store {
+            Some(_) => self.place(at, from),
+            None => {
+                let hint = if kept_now { "••••••••" } else { texts.no_password };
+                self.drawn(self.input(at, texts.vnc_password, hint).secure())
+            }
+        };
         let is_empty = self.draft.shows(at).text.is_empty();
-        let hint = if kept_now { "••••••••" } else { texts.no_password };
-        let input = self.drawn(self.input(at, texts.vnc_password, hint).secure());
-        let clear = (kept_now || !is_empty).then(|| {
+        let clear = (store.is_none() && (kept_now || !is_empty)).then(|| {
             Button::sign(&icons::X, texts.vnc_password_clear)
                 .kind(Kind::GhostDestructive)
                 .build(self.look, move |app: &mut App| {
@@ -160,9 +183,27 @@ impl Form<'_> {
                 })
                 .key("clear")
         });
-        let input = row().key("field").w(0.0).grow(1.0).child(input);
-        let line = row().key("line").w_full().gap(8.0).center_y().child(input).children(clear);
+        let check = from.reference().filter(|it| self.draft.home.is_none() && it.is_fine());
+        let check = check.map(|it| source::check(app, self.look, it, texts.vnc_password));
+        let input = row().key("field").w(0.0).grow(1.0).child(field);
+        let line = row().key("line").w_full().gap(8.0).center_y().children(picked).child(input);
+        let line = line.children(check).children(clear);
         col().key("password").w_full().gap(6.0).child(self.words(texts.vnc_password)).child(line)
+    }
+
+    /// Where the password lies.
+    fn place(&self, at: At, from: &Source) -> El {
+        let texts = self.look.texts;
+        let input = TextInput::new(&from.place)
+            .label(texts.secret_reference_of.replacen("{}", texts.vnc_password, 1))
+            .placeholder("op://vault/item/field")
+            .width(None)
+            .on_edit(move |app: &mut App| match app.hosts.editing.as_mut().and_then(|it| it.from(at)) {
+                Some(from) => &mut from.place,
+                None => &mut app.list.search,
+            })
+            .on_submit(|app: &mut App, _| app.save_host());
+        self.drawn(input)
     }
 
     fn line(&self, key: &str, fields: Vec<El>) -> El {
@@ -275,7 +316,7 @@ impl Form<'_> {
                 self.field("host", of(VmField::ScreenHost), texts.vnc_host, host),
                 self.port("port", of(VmField::ScreenPort), &port, PORT_NARROW),
             ];
-            let password = self.password(of(VmField::ScreenPassword), vm.kept);
+            let password = self.password(app, of(VmField::ScreenPassword), (vm.kept, &vm.from), layer);
             let shown = [self.line("place", place), password, self.note(why)];
             rows.push(col().key("shown").w_full().gap(12.0).children(shown));
         }
@@ -433,6 +474,7 @@ pub fn dialog(app: &App, draft: &Draft, look: &Look, layer: &mut Vec<El>) {
         })
         .key("add-vm");
     vms.push(row().key("add").w_full().child(add).child(spacer()));
+    let password = form.password(app, own(Field::ScreenPassword), (draft.kept, &draft.from), &mut above);
     let body = col()
         .w_full()
         .gap(16.0)
@@ -445,11 +487,7 @@ pub fn dialog(app: &App, draft: &Draft, look: &Look, layer: &mut Vec<El>) {
         .child(form.part(
             "desktop",
             texts.host_desktop,
-            vec![
-                form.line("place", screen),
-                form.password(own(Field::ScreenPassword), draft.kept),
-                form.note(texts.host_desktop_why),
-            ],
+            vec![form.line("place", screen), password, form.note(texts.host_desktop_why)],
         ))
         .child(form.part("vms", texts.virtual_machines, vms))
         .child(form.agents())

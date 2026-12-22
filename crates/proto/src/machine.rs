@@ -7,6 +7,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::model::Time;
+use crate::secrets::SecretReference;
 
 /// The machines of the system, not those of a user.
 pub const LIBVIRT: &str = "qemu:///system";
@@ -73,7 +74,7 @@ pub struct ScreenWay {
     pub password: Password,
 }
 
-/// A password goes to the daemon and never comes back.
+/// A password goes to the daemon and never comes back. Where one lies in a password manager is no secret.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Password {
@@ -82,6 +83,18 @@ pub enum Password {
     /// The one the daemon has.
     Kept,
     Is(String),
+    /// Read there whenever it is needed.
+    From(SecretReference),
+}
+
+impl Password {
+    fn reads(&self, store: &str) -> bool {
+        matches!(self, Self::From(it) if it.store == store)
+    }
+
+    fn is_fine(&self) -> bool {
+        !matches!(self, Self::From(it) if !it.is_fine())
+    }
 }
 
 impl fmt::Debug for Password {
@@ -90,6 +103,7 @@ impl fmt::Debug for Password {
             Self::None => "None",
             Self::Kept => "Kept",
             Self::Is(_) => "Is(…)",
+            Self::From(_) => "From(…)",
         })
     }
 }
@@ -168,6 +182,8 @@ pub enum Wrong {
     Domain,
     GuestAddress,
     GuestUser,
+    /// Where the password of a screen lies.
+    Password,
     #[serde(other)]
     Port,
 }
@@ -192,6 +208,7 @@ impl Machine {
             (ok(&self.libvirt, |it| uri(it)), Wrong::Libvirt),
             (ok(&self.screen, |it| ok(&it.host, |it| host(it))), Wrong::ScreenHost),
             (ok(&self.screen, |it| ok(&it.port, |it| *it > 0)), Wrong::Port),
+            (ok(&self.screen, |it| it.password.is_fine()), Wrong::Password),
         ];
         let twice =
             self.vms.iter().enumerate().any(|(at, it)| self.vms[..at].iter().any(|to| to.id == it.id));
@@ -201,18 +218,34 @@ impl Machine {
 
     /// As a window may see it.
     pub fn veiled(mut self) -> Self {
-        let vms = self.vms.iter_mut().filter_map(|it| Some(&mut it.screen.as_mut()?.way.password));
-        let own = self.screen.iter_mut().map(|it| &mut it.password);
-        for password in own.chain(vms).filter(|it| matches!(it, Password::Is(_))) {
+        for password in self.passwords_mut().filter(|it| matches!(it, Password::Is(_))) {
             *password = Password::Kept;
         }
         self
     }
 
+    fn passwords_mut(&mut self) -> impl Iterator<Item = &mut Password> {
+        let vms = self.vms.iter_mut().filter_map(|it| Some(&mut it.screen.as_mut()?.way.password));
+        self.screen.iter_mut().map(|it| &mut it.password).chain(vms)
+    }
+
+    /// Whether one of its passwords is read from this account of a password manager.
+    pub fn reads(&self, store: &str) -> bool {
+        let vms = self.vms.iter().filter_map(|it| Some(&it.screen.as_ref()?.way.password));
+        self.screen.iter().map(|it| &it.password).chain(vms).any(|it| it.reads(store))
+    }
+
+    /// Nothing is read from that account any more.
+    pub fn forget_secrets(&mut self, store: &str) {
+        for password in self.passwords_mut().filter(|it| it.reads(store)) {
+            *password = Password::None;
+        }
+    }
+
     /// Puts the passwords back that a window left as they were.
     pub fn unveiled(mut self, before: Option<&Self>) -> Self {
         let known = |password: Option<&Password>| match password {
-            Some(Password::Is(it)) => Password::Is(it.clone()),
+            Some(it @ (Password::Is(_) | Password::From(_))) => it.clone(),
             _ => Password::None,
         };
         if let Some(screen) = self.screen.as_mut().filter(|it| it.password == Password::Kept) {
@@ -246,6 +279,7 @@ impl MachineVm {
             (ok(&self.guest, |it| ok(&it.key, |it| key(it))), Wrong::Key),
             (ok(&self.screen, |it| ok(&it.way.host, |it| host(it))), Wrong::ScreenHost),
             (ok(&self.screen, |it| ok(&it.way.port, |it| *it > 0)), Wrong::Port),
+            (ok(&self.screen, |it| it.way.password.is_fine()), Wrong::Password),
         ];
         all.into_iter().find(|it| !it.0).map(|it| it.1)
     }

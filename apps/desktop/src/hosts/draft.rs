@@ -7,6 +7,7 @@ use crucible_proto::machine::{
 use rune::TextEdit;
 
 use crate::handing::Home;
+use crate::secrets::Source;
 
 /// The fields for a machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +83,7 @@ pub struct VmDraft {
     pub inside: Inside,
     pub screen: ScreenAt,
     pub kept: bool,
+    pub from: Source,
 }
 
 /// What came of trying it, or of saving it.
@@ -100,6 +102,8 @@ pub struct Draft {
     /// Whether the options for SSH are unfolded.
     pub options: bool,
     pub kept: bool,
+    /// Where the password of its own screen comes from.
+    pub from: Source,
     pub vms: Vec<VmDraft>,
     pub agents: crucible_proto::machine::AgentAccess,
     tested: Option<Tested>,
@@ -117,7 +121,14 @@ fn number(it: Option<u16>) -> TextEdit {
 }
 
 fn is_kept(it: Option<&ScreenWay>) -> bool {
-    it.is_some_and(|it| it.password != Password::None)
+    it.is_some_and(|it| matches!(it.password, Password::Is(_) | Password::Kept))
+}
+
+fn source(it: Option<&ScreenWay>) -> Source {
+    match it.map(|it| &it.password) {
+        Some(Password::From(it)) => Source::of(Some(it)),
+        _ => Source::default(),
+    }
 }
 
 fn said(it: &TextEdit) -> Option<String> {
@@ -129,7 +140,10 @@ fn port(it: &TextEdit) -> Result<Option<u16>, Wrong> {
 }
 
 /// An emptied field leaves the password as it was. There is a button that takes it away.
-fn password(it: &TextEdit, kept: bool) -> Password {
+fn password(it: &TextEdit, kept: bool, from: &Source) -> Password {
+    if let Some(from) = from.reference() {
+        return Password::From(from);
+    }
     match (it.text.is_empty(), kept) {
         (false, _) => Password::Is(it.text.clone()),
         (true, true) => Password::Kept,
@@ -191,6 +205,7 @@ impl VmDraft {
                 Some(_) => ScreenAt::Libvirt,
             },
             kept: is_kept(way),
+            from: source(way),
         }
     }
 
@@ -223,7 +238,7 @@ impl VmDraft {
                 way: ScreenWay {
                     host: of(VmField::ScreenHost),
                     port: port(self.shows(VmField::ScreenPort))?,
-                    password: password(self.shows(VmField::ScreenPassword), self.kept),
+                    password: password(self.shows(VmField::ScreenPassword), self.kept, &self.from),
                 },
             }),
         };
@@ -258,6 +273,7 @@ impl Draft {
             ],
             options: it.ssh.port.is_some() || it.ssh.key.is_some() || it.ssh.jump.is_some(),
             kept: is_kept(screen),
+            from: source(screen),
             vms: it.vms.iter().map(VmDraft::of).collect(),
             agents: it.agents,
             tested: None,
@@ -301,6 +317,14 @@ impl Draft {
         }
     }
 
+    /// Where the password of a screen comes from.
+    pub fn from(&mut self, at: At) -> Option<&mut Source> {
+        match at {
+            At::Own(_) => Some(&mut self.from),
+            At::Vm(vm, _) => Some(&mut self.vms.get_mut(vm)?.from),
+        }
+    }
+
     /// Whether anything can be said about it yet.
     pub fn is_begun(&self) -> bool {
         said(self.shows(At::Own(Field::Target))).is_some()
@@ -322,7 +346,7 @@ impl Draft {
         let screen = ScreenWay {
             host: of(Field::ScreenHost),
             port: port(own(Field::ScreenPort))?,
-            password: password(own(Field::ScreenPassword), self.kept),
+            password: password(own(Field::ScreenPassword), self.kept, &self.from),
         };
         let wake_port = port(own(Field::WakePort))?;
         let machine = Machine {
@@ -348,6 +372,8 @@ impl Draft {
 
 #[cfg(test)]
 mod tests {
+    use crucible_proto::SecretReference;
+
     use super::*;
 
     fn typed(fields: &[(At, &str)]) -> Draft {
@@ -408,6 +434,13 @@ mod tests {
         draft.kept = false;
         *draft.field(At::Own(Field::ScreenPassword)).unwrap() = TextEdit::default();
         assert_eq!(password(&draft), Password::None);
+        // One that lies in a password manager needs its whole place.
+        let of = |path: &str| SecretReference { store: "work".into(), path: path.into() };
+        *draft.from(At::Own(Field::ScreenPassword)).unwrap() = Source::of(Some(&of("op://a/b/vnc")));
+        assert_eq!(password(&draft), Password::From(of("op://a/b/vnc")));
+        assert_eq!(Draft::of(None, &draft.machine(&[]).unwrap()).from.reference(), Some(of("op://a/b/vnc")));
+        draft.from = Source::of(Some(&of("")));
+        assert_eq!(draft.machine(&[]).unwrap_err(), Wrong::Password);
     }
 
     #[test]

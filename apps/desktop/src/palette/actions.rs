@@ -24,6 +24,7 @@ pub fn actions(app: &App, texts: &Texts) -> Vec<Item> {
         items.push(thread::restart(app, open, texts));
         items.extend(beside(app, texts));
         items.extend(thread::talk(app, open, texts));
+        items.extend(thread::links(app, texts));
         items.extend(thread::items(app, open, texts));
         let find = Item::act("find-contents", &icons::TEXT_SEARCH, texts.find_in_project, |app, _, tx| {
             app.find_contents(tx);

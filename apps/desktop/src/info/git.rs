@@ -20,12 +20,12 @@ use crate::{commit, workspace};
 
 const COUNT: TextStyle = TextStyle::new(13.0, 500.0).mono().lh(20.0);
 
-/// The branch and its pull request.
+/// The branch, its pull request and what else the thread is linked to.
 pub fn about_branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let branch = branch(app, look, layer);
     let side = app.side(None);
     let pull = side.pull.map(|it| super::pull::row_of(side, it, look, layer));
-    branch.into_iter().chain(pull).collect()
+    branch.into_iter().chain(pull).chain(super::links::lines(app, look)).collect()
 }
 
 /// What Git can do, and what was changed. The short one only says what is under way.

@@ -23,8 +23,10 @@ use crate::said;
 use crate::settings::tiny_balls;
 use crate::{pull, reason, sidebar};
 
-const WIDTH: f32 = 576.0;
+pub const WIDTH: f32 = 576.0;
 const HEIGHT: f32 = 420.0;
+/// To choose a thread it is smaller.
+const NARROW: f32 = 448.0;
 const BESIDE: f32 = 16.0;
 /// What a line has beside its words: the edges, the picture and the room between.
 const AROUND: f32 = 58.0;
@@ -45,7 +47,7 @@ pub struct Frame {
 }
 
 /// `room` is the size of the window, and `bar` how high its own buttons reach where it has any.
-pub fn frame(look: &Look, room: (f32, f32), bar: f32) -> Frame {
+pub fn frame(look: &Look, widest: f32, room: (f32, f32), bar: f32) -> Frame {
     let (t, glass) = (&look.theme.t, &look.theme.glass);
     let above_bar = if bar > 0.0 { bar + 8.0 } else { 0.0 };
     let (above, below) = if room.0 >= 640.0 {
@@ -55,7 +57,7 @@ pub fn frame(look: &Look, room: (f32, f32), bar: f32) -> Frame {
         let around = (room.1 * 0.04).max(16.0);
         (around.max(above_bar), around)
     };
-    let wide = (room.0 - 2.0 * BESIDE).min(WIDTH);
+    let wide = (room.0 - 2.0 * BESIDE).min(widest);
     let high = (room.1 - above - below).min(HEIGHT);
     let edge = if look.theme.dark { Color::WHITE.alpha(0.08) } else { t.foreground.alpha(0.10) };
     let surface = col()
@@ -72,7 +74,9 @@ pub fn frame(look: &Look, room: (f32, f32), bar: f32) -> Frame {
 pub fn palette(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Vec<El>) {
     let Some(palette) = &app.palette else { return };
     let (t, texts) = (&look.theme.t, look.texts);
-    let Frame { surface, wide, high, above, below } = frame(look, room, bar);
+    let picks = matches!(palette.view(), Some(View::LinkTo(_)));
+    let widest = if picks { NARROW } else { WIDTH };
+    let Frame { surface, wide, high, above, below } = frame(look, widest, room, bar);
     // Whatever is cut at the round corners has no shadow of its own.
     let inside = col()
         .key("inside")
@@ -84,11 +88,11 @@ pub fn palette(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut V
         .child(field(app, palette, look))
         .children(summary(app, palette, wide, look))
         .child(lines(app, palette, wide, look))
-        .child(footer(app, palette, look));
+        .children((!picks).then(|| footer(app, palette, look)));
     Dialog::new("palette")
         .open(true)
         .content_key("palette-dialog")
-        .label(texts.palette)
+        .label(if picks { texts.choose_thread } else { texts.palette })
         .on_close(|app: &mut App| app.palette = None)
         .scrim(el().fill(t.backdrop).backdrop_blur(4.0).transition(Transition::opacity()))
         .layer_box(col().px(BESIDE).pt(above).pb(below).items_center())
@@ -110,6 +114,7 @@ fn field(app: &App, palette: &Palette, look: &Look) -> El {
         Some(View::Files) => texts.palette_files,
         Some(View::Pictures(_)) => texts.search_pictures,
         Some(View::Ports) => texts.port_type,
+        Some(View::LinkTo(_) | View::LinkedFrom(_)) => texts.find_threads,
         Some(_) => texts.palette_search,
     };
     let mut kit = look.theme.kit.clone();
@@ -266,6 +271,7 @@ fn nothing(app: &App, palette: &Palette, look: &Look) -> String {
             Some(_) => texts.no_pictures_found,
         },
         Some(View::Target) => texts.clone_target_first,
+        Some(View::LinkTo(_) | View::LinkedFrom(_)) => texts.no_active_threads,
         _ if makes_folder(palette) => texts.creates_folder,
         _ if palette.browses() => texts.no_folders,
         _ if palette.search.text.trim_start().starts_with('>') => texts.palette_no_action,
@@ -426,6 +432,12 @@ fn end(app: &App, end: &End, pointed: bool, faint: Color, look: &Look) -> Option
         End::When(it) => small(it).key("time"),
         End::Tick(on) => tick(look.theme.dark, *on).key("tick").a11y_hidden(),
         End::Current => small(texts.current).key("current"),
+        End::Linked => row()
+            .key("linked")
+            .gap(8.0)
+            .center_y()
+            .child(icon(&icons::CHECK, 14.0).color(look.theme.t.foreground).a11y_hidden())
+            .child(small(texts.linked)),
         End::Theme(choice, on) => row()
             .key("theme")
             .gap(8.0)
@@ -500,6 +512,10 @@ fn below(app: &App, below: &Below, faint: Color, look: &Look) -> El {
             Some(Why { of, text: said }) => found(app, &format!("{of}:"), faint, said, look),
             None => about(app, *id, parts),
         },
+        Below::Name(it) => {
+            parts.add(parts.words("project", it));
+            parts.row()
+        }
         Below::Said(said, own) => {
             let (who, ink) = if *own {
                 (texts.you_wrote, t.info_foreground)

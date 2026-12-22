@@ -64,7 +64,8 @@ fn letters_and_arrows_open_what_an_empty_panel_offers() {
     assert_eq!(window.rt.state.panel.shown, Tab::New);
     assert!(window.rt.state.draft().text.ends_with('d'));
 
-    window.click("/new-tab");
+    // Where nothing is opened by it.
+    window.press_on("heading", |it| it.path.contains("/new-tab/") && it.path.ends_with("/title"));
     for key in [Key::Down, Key::Down, Key::Down, Key::Enter] {
         window.press(key);
     }

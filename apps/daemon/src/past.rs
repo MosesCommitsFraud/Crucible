@@ -172,6 +172,7 @@ fn story(account: &Account, past: Past, project: ProjectId, root: &Path, now: Ti
         remote: None,
         state: ThreadState::Settled,
         pinned: false,
+        links: Vec::new(),
         watching: None,
         snoozed_until: None,
         resumes: None,

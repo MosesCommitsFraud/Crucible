@@ -3318,6 +3318,7 @@ fn thread(project: ProjectId, title: &str) -> Thread {
         origin: None,
         state: ThreadState::Active,
         pinned: false,
+        links: Vec::new(),
         watching: None,
         snoozed_until: None,
         resumes: None,

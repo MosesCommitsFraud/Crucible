@@ -679,6 +679,8 @@ fn about(command: &Command) -> Option<Thing> {
         | C::MarkRead { thread }
         | C::MarkUnread { thread }
         | C::SettleAlone { thread, .. }
+        | C::Link { thread, .. }
+        | C::Unlink { thread, .. }
         | C::DeleteThread { thread } => Thing::Thread(*thread),
     })
 }

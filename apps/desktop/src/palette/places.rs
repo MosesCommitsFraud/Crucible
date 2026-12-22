@@ -1,7 +1,7 @@
 //! What one goes to or chooses from: threads, projects, themes and settings.
 
 use crucible_kit::Texts;
-use crucible_proto::{Command, Project, ProjectId, SaidLine, Thread, ThreadState};
+use crucible_proto::{Command, LinkKey, Project, ProjectId, SaidLine, Thread, ThreadState};
 use crucible_theme::{Named, icons};
 
 use super::items::{Below, Does, End, Item, Sign, Why};
@@ -35,6 +35,26 @@ pub fn thread(app: &App, thread: &Thread, why: Option<Why>, texts: &Texts) -> It
         None => go,
     };
     Item { of: Some(id), ..go.below(Below::Thread(id, why)).end(End::When(when)) }
+}
+
+/// The threads that can be linked to it.
+pub fn linkable(app: &App, link: LinkKey, texts: &Texts) -> Vec<Item> {
+    let item = |it: &Thread| {
+        let title = if it.title.is_empty() { texts.new_thread } else { &it.title };
+        let (id, linked) = (it.id, app.is_linked(it.id, link));
+        let item = Item::act(id.to_string(), &icons::MESSAGE_SQUARE, title, move |app, _, _| {
+            app.link_thread(id, link);
+        });
+        let place = app.thread_place(it).to_owned();
+        let item = item.also(&[&place]).below(Below::Name(place)).off(linked);
+        if linked { item.end(End::Linked) } else { item }
+    };
+    app.linkable(link.project).into_iter().map(item).collect()
+}
+
+/// The threads that are linked to it already.
+pub fn linked(app: &App, link: LinkKey, texts: &Texts) -> Vec<Item> {
+    app.threads_linked(link).into_iter().map(|it| thread(app, it, None, texts)).collect()
 }
 
 /// Where something was said.

@@ -2,7 +2,7 @@
 
 use crucible_kit::{Button, Kind, Look, Size, Tone, badge, spinner};
 use crucible_proto::{
-    MergeAct, MergeBox, MergeState, Merging, Pull, PullAct, PullDetail, PullFacet, PullState,
+    LinkKey, MergeAct, MergeBox, MergeState, Merging, Pull, PullAct, PullDetail, PullFacet, PullState,
 };
 use crucible_theme::icons;
 use rune::{El, Icon, Tx, icon, row};
@@ -11,6 +11,7 @@ use rune_kit::{Menu, MenuItem, Placement};
 use super::asks;
 use crate::app::App;
 use crate::desk::On;
+use crate::issue_page::linked_from;
 use crate::pulls::{Armed, Start};
 use crate::views::{GAP, rule};
 
@@ -48,16 +49,22 @@ pub fn actions(
         let words = badge(look, Tone::Outline, look.texts.private, false);
         row().key("private").gap(4.0).center_y().child(lock).child(words)
     });
+    let key = key(app);
     row()
         .key("acts")
         .gap(4.0)
         .center_y()
         .children(private)
+        .children(key.and_then(|it| linked_from(app, it, look)))
         .children(first(app, pull, detail, look, wide >= 480.0))
         .children(
             (waits_for_all(pull) && !is_own(app)).then(|| places(app, pull, look, wide >= 560.0, layer)),
         )
         .child(more(app, pull, detail, look, layer))
+}
+
+fn key(app: &App) -> Option<LinkKey> {
+    app.pulls.viewing.map(|(project, number)| LinkKey { project, issue: false, number })
 }
 
 /// Whether the chat beside it works on its branch already.
@@ -210,6 +217,13 @@ fn more(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, layer:
             item(&icons::HASH, texts.copy_pull_number)
                 .on_select_tx(move |_: &mut App, tx| tx.copy(format!("#{number}"))),
         );
+    // That of the chat's own branch belongs to it anyway.
+    let link = key(app).filter(|_| !is_own(app)).map(|key| {
+        let (linked, name) = app.link_words(key, texts);
+        let glyph = if linked { &icons::UNLINK_2 } else { &icons::LINK_2 };
+        item(glyph, name).on_select_tx(move |app: &mut App, tx: &mut Tx| app.toggle_link(key, tx))
+    });
+    let menu = link.into_iter().fold(menu, Menu::item);
     let menu = match detail {
         Some(detail) => ending(app, menu, pull, detail, look),
         None => menu,

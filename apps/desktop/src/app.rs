@@ -329,6 +329,7 @@ pub struct App {
     pub strip: Strip,
     pub lists: Lists,
     pub lists_away: HashMap<ThreadId, Lists>,
+    pub links: crate::links::Links,
     pub inspected: Inspected,
     pub files: Browser,
     pub reads: Reads,
@@ -705,6 +706,7 @@ impl App {
             eager: Eager::default(),
             strip: Strip::default(),
             lists: Lists::default(),
+            links: Default::default(),
             lists_away: HashMap::new(),
             inspected: Inspected::default(),
             files: Browser::default(),
@@ -1161,6 +1163,7 @@ impl App {
         self.keep_news(now, tx);
         self.keep_lists(now, tx);
         self.keep_guides(now, tx);
+        self.keep_links(now, tx);
         self.recall_load(now, tx);
         self.watch_strain(now, tx);
         self.watch_hosts(now, tx);
@@ -1345,6 +1348,7 @@ impl App {
             }
             News::PullDetail(project, number, result) => {
                 self.quick_detail_known((project, number), &result);
+                self.linked_pull_known(project, number, &result);
                 self.pull_detail_known(project, number, result);
             }
             News::PullKinds(project, number, kinds) => self.pull_kinds_known((project, number), kinds),
@@ -1372,7 +1376,10 @@ impl App {
             News::Inbox(all, participating, found) => self.inbox_known(all, participating, found),
             News::NoticeChanged(done) => self.notice_changed(done),
             News::Issues(of, asked, found) => self.issues_known(&of, asked, found),
-            News::IssueDetail(of, number, found) => self.issue_detail_known(&of, number, found),
+            News::IssueDetail(of, number, found) => {
+                self.linked_issue_known(&of, number, &found);
+                self.issue_detail_known(&of, number, found);
+            }
             News::IssuePlaces(project, places) => self.issue_places_known(project, places),
             News::IssueCreated(of, found) => self.issue_created(&of, found),
             News::IssueTemplates(of, found) => self.issue_templates_known(&of, found),
@@ -1735,7 +1742,8 @@ impl App {
             | Tab::Thread(_)
             | Tab::Subagents
             | Tab::Pull(..)
-            | Tab::Issue(..) => false,
+            | Tab::Issue(..)
+            | Tab::Links => false,
             Tab::Files | Tab::File(_) | Tab::Pulls | Tab::Issues => true,
             Tab::Terminal(_) => self.group(Spot::Beside).is_some(),
         };
@@ -1758,7 +1766,8 @@ impl App {
             | Tab::Thread(_)
             | Tab::Subagents
             | Tab::Pull(..)
-            | Tab::Issue(..) => {}
+            | Tab::Issue(..)
+            | Tab::Links => {}
             Tab::Pulls => tx.focus_when_shown(PULLS_BESIDE, true),
             Tab::Issues => tx.focus_when_shown(ISSUES_BESIDE, true),
             Tab::Terminal(_) => self.find_in_terminal(tx),
@@ -2316,6 +2325,7 @@ impl App {
             self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
         }
         let delivery = if !cleared && self.compact_first(thread) { Delivery::Queue } else { delivery };
+        self.link_told(thread, &text);
         self.run(Command::Send { thread, text, attachments, delivery });
         self.take_draft(Some(thread));
         self.save();

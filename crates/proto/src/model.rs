@@ -956,6 +956,43 @@ pub struct WorkOn {
     pub vm: Option<String>,
 }
 
+/// A pull request or an issue that has to do with a thread.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Linked {
+    /// The one it is shown in.
+    pub project: ProjectId,
+    /// As it was when somebody last looked.
+    pub item: LinkedItem,
+    /// When it was linked.
+    #[serde(default)]
+    pub at: Time,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkedItem {
+    Pull(Box<Pull>),
+    Issue(Box<Issue>),
+}
+
+/// What tells linked ones apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct LinkKey {
+    pub project: ProjectId,
+    pub issue: bool,
+    pub number: u64,
+}
+
+impl Linked {
+    pub fn key(&self) -> LinkKey {
+        let (issue, number) = match &self.item {
+            LinkedItem::Pull(it) => (false, it.number),
+            LinkedItem::Issue(it) => (true, it.number),
+        };
+        LinkKey { project: self.project, issue, number }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Thread {
     pub id: ThreadId,
@@ -1012,6 +1049,9 @@ pub struct Thread {
     /// It works in another folder than before, and the agent does not know yet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub moved: bool,
+    /// The pull requests and issues it has to do with, besides the pull request of its branch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Linked>,
     /// Where the user wants its work done, unless that is here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_on: Option<WorkOn>,
@@ -2121,6 +2161,16 @@ pub enum Command {
     /// As a reminder to come back to it.
     MarkUnread {
         thread: ThreadId,
+    },
+    /// Links a pull request or an issue to the thread, or says how a linked one is now.
+    Link {
+        thread: ThreadId,
+        project: ProjectId,
+        item: LinkedItem,
+    },
+    Unlink {
+        thread: ThreadId,
+        link: LinkKey,
     },
     /// Whether it may settle on its own, as [`Terms::settle`] says.
     SettleAlone {

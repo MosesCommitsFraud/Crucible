@@ -1,12 +1,13 @@
 //! The issues of the made-up projects in [`harbor`](super::harbor).
 
 use crucible_proto::*;
-use rune::TextEdit;
+use rune::{PointerPress, TextEdit, Tx};
 
 use super::harbor::{HOUR, seed, show};
 use super::{NOW, Scene};
 use crate::app::App;
 use crate::link::{IssuesFound, News};
+use crate::palette::View;
 use crate::tabs::Tab;
 
 pub const SCENES: &[Scene] = &[
@@ -91,6 +92,27 @@ pub const SCENES: &[Scene] = &[
         let project = app.project().expect("it has one");
         app.visit_issue(project, 44);
         lost(app);
+    }),
+    ("harbor-links", linked),
+    ("harbor-links-none", |app| {
+        show(app, "Rewrite the quickstart guide");
+        app.show_beside(Tab::Links);
+    }),
+    ("harbor-links-menu", |app| {
+        linked(app);
+        app.open_link_menu(PointerPress { x: 900.0, y: 260.0 });
+    }),
+    ("harbor-links-pull", |app| {
+        linked(app);
+        app.demo_linking("https://github.harbor.test/harbor-notes/harbor");
+    }),
+    ("harbor-link-thread", |app| {
+        linked(app);
+        app.show_issues();
+        let project = view(app, 44);
+        lost(app);
+        let link = LinkKey { project, issue: true, number: 44 };
+        app.open_palette(Some(View::LinkTo(link)), &mut Tx::default());
     }),
     ("harbor-issue-new", |app| {
         listed(app);
@@ -215,6 +237,20 @@ fn beside(app: &mut App) {
     show(app, "Sync offline edits on reconnect");
     app.show_beside(Tab::Issues);
     answer(app, &all(), false);
+}
+
+/// The thread is linked to two pull requests and to an issue.
+fn linked(app: &mut App) {
+    show(app, "Sync offline edits on reconnect");
+    let project = app.project().expect("it has one");
+    let pulls = super::pulls::all().into_iter().filter(|it| [42, 38].contains(&it.number));
+    let issues = all().into_iter().filter(|it| it.number == 44);
+    let pulls = pulls.map(|it| LinkedItem::Pull(Box::new(it)));
+    let items = pulls.chain(issues.map(|it| LinkedItem::Issue(Box::new(it))));
+    let links: Vec<_> = items.map(|item| Linked { project, item, at: NOW - HOUR }).collect();
+    let thread = app.open.and_then(|it| app.state.threads.get_mut(&it)).expect("one is open");
+    thread.links = links;
+    app.show_beside(Tab::Links);
 }
 
 /// What is known of the one that is in sight.

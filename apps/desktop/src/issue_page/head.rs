@@ -1,7 +1,7 @@
 //! What stands at the top of an issue: where it is, its state, its title, and who has to do with it.
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{Issue, IssueAct, IssueDetail, PullFacet};
+use crucible_proto::{Issue, IssueAct, IssueDetail, LinkKey, PullFacet};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, LoopSpec, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, Placement};
@@ -14,6 +14,7 @@ use crate::desk::{Field, On, words};
 use crate::issue_list::keeper::place;
 use crate::issue_list::row::{sign, tags};
 use crate::overview;
+use crate::palette::View;
 use crate::pull_list::filters::face;
 use crate::views::GAP;
 
@@ -69,6 +70,7 @@ fn crumbs(app: &App, issue: &Issue, detail: Option<&IssueDetail>, look: &Look, l
         Button::new(texts.work_on_this).glyph(&icons::MESSAGE_SQUARE_PLUS).kind(Kind::Outline)
     };
     let work = work.sign_size(14.0).size(Size::Xs).build(look, App::work_on_issue).key("work");
+    let key = project.map(|project| LinkKey { project, issue: true, number: issue.number });
     let busy = app.issues.refreshing;
     let again = Button::sign(&icons::REFRESH, texts.refresh_issue).kind(Kind::Ghost).size(Size::Xs);
     let again = again.sign_size(14.0).enabled(!busy).build(look, App::refresh_issue).key("again");
@@ -83,8 +85,29 @@ fn crumbs(app: &App, issue: &Issue, detail: Option<&IssueDetail>, look: &Look, l
         .children((!issue.url.is_empty()).then_some(number))
         .child(spacer())
         .child(state(app, issue, detail, look, layer))
+        .children(key.and_then(|it| linked_from(app, it, look)))
+        .children(key.map(|it| link(app, it, look)))
         .child(work)
         .child(again)
+}
+
+/// Links it to the thread beside it, or to one the user chooses.
+fn link(app: &App, key: LinkKey, look: &Look) -> El {
+    let (linked, said) = app.link_words(key, look.texts);
+    let glyph = if linked { &icons::LINK_2_OFF } else { &icons::LINK_2 };
+    let link = Button::sign(glyph, said).kind(Kind::Ghost).size(Size::Xs).sign_size(14.0);
+    link.build(look, move |app: &mut App, tx: &mut Tx| app.toggle_link(key, tx)).key("link")
+}
+
+/// How many threads are linked to it, if any are.
+pub fn linked_from(app: &App, key: LinkKey, look: &Look) -> Option<El> {
+    let count = app.threads_linked(key).len();
+    let said = (look.texts.linked_from)(count);
+    let count_said = count.to_string();
+    let button = Button::new(&count_said).glyph(&icons::MESSAGE_SQUARE).sign_size(14.0);
+    let button = button.kind(Kind::Ghost).size(Size::Xs).said(&said).help(&said);
+    let show = move |app: &mut App, tx: &mut Tx| app.open_palette(Some(View::LinkedFrom(key)), tx);
+    (count > 0).then(|| button.build(look, show).key("linked-from"))
 }
 
 /// The state, and what else it can be.

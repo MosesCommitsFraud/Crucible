@@ -10,7 +10,7 @@ use rune::{Color, El, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text};
 
 use crate::app::App;
 use crate::emblem::{self, emblem};
-use crate::palette::view::{Frame, frame};
+use crate::palette::view::{Frame, WIDTH, frame};
 use crate::sidebar::{self, facts::Facts};
 
 /// It is filled up to that many with threads that were worked in elsewhere.
@@ -154,7 +154,7 @@ impl App {
 pub fn list(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Vec<El>) {
     let Some(open) = app.recents.open.as_ref().filter(|it| it.shown) else { return };
     let (t, texts) = (&look.theme.t, look.texts);
-    let Frame { surface, high, above, .. } = frame(look, room, bar);
+    let Frame { surface, high, above, .. } = frame(look, WIDTH, room, bar);
     let name = text(texts.recent_threads).font(font::SMALL_MEDIUM).color(t.muted_foreground);
     let lines = open.threads.iter().enumerate().filter_map(|(at, it)| line(app, open, at, *it, look));
     let lines = col()

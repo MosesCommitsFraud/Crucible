@@ -5,8 +5,8 @@ use std::time::Duration;
 use crucible_diff::Review;
 use crucible_kit::{Look, button, working};
 use crucible_proto::{
-    Changes, Discussing, Failure, LineRemark, MergeAct, Merging, ProjectId, Pull, PullAct, PullDetail,
-    PullEdit, PullFacet, PullState, ThreadId, ThreadState, Time, Verdict,
+    Changes, Discussing, Failure, LineRemark, LinkKey, LinkedItem, MergeAct, Merging, ProjectId, Pull,
+    PullAct, PullDetail, PullEdit, PullFacet, PullState, ThreadId, ThreadState, Time, Verdict,
 };
 use crucible_theme::{font, size};
 use rune::{Color, El, LinkPaint, Span, TextEdit, Tx, col, row, text};
@@ -187,7 +187,11 @@ impl App {
         // That of the thread is known before anything was asked about it.
         let own = self.shown_pull().filter(|it| it.number == number && self.project() == Some(project));
         let listed = self.pull_list.pull(project, number);
-        own.into_iter().chain(listed).chain(viewed).max_by_key(|it| it.updated)
+        let found = own.into_iter().chain(listed).chain(viewed).max_by_key(|it| it.updated);
+        found.or_else(|| match &self.kept_link(LinkKey { project, issue: false, number })?.item {
+            LinkedItem::Pull(it) => Some(&**it),
+            LinkedItem::Issue(_) => None,
+        })
     }
 
     pub fn leave_pull(&mut self) {

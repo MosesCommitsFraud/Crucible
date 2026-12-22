@@ -8,7 +8,9 @@ use rune_kit::headless::Dialog;
 use super::{Tab, page, strip};
 use crate::app::App;
 use crate::terminals::{self, Spot};
-use crate::{aside, browser, context, files, header, issue_list, issue_page, pull_list, pull_page, sidebar};
+use crate::{
+    aside, browser, context, files, header, issue_list, issue_page, links, pull_list, pull_page, sidebar,
+};
 
 const WIDE: f32 = 540.0;
 /// Neither the chat nor the panel gets narrower.
@@ -94,6 +96,7 @@ fn content(app: &App, look: &Look, lights: f32, buttons: f32, end: Option<El>, l
         Tab::Subagents => crate::subagents::pane(app, look),
         Tab::Pulls => pull_list::beside(app, look, app.panel_width() - 1.0, layer),
         Tab::Issues => issue_list::beside(app, look, app.panel_width() - 1.0, layer),
+        Tab::Links => links::panel(app, look, app.panel_width() - 1.0),
         Tab::Pull(..) => {
             let size = [app.panel_width() - 1.0, app.tall.get() - look.bar];
             pull_page::page(app, look, size, layer)

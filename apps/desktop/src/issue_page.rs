@@ -9,6 +9,7 @@ use crucible_proto::{Issue, IssueDetail, IssueLink, IssuePull, Pull};
 use crucible_theme::{font, size};
 use rune::{Cursor, El, ScrollSpec, Tx, col, icon, row, spacer, text};
 
+pub use head::linked_from;
 pub use new::dialog;
 
 use crate::app::App;

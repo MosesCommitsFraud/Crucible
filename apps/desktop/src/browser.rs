@@ -23,6 +23,8 @@ mod bar;
 mod devices;
 mod pane;
 pub mod size;
+mod start;
+pub mod visits;
 pub mod wishes;
 
 pub use devices::{DeviceMenu, device_name, side_field, turn_button};
@@ -89,6 +91,8 @@ pub struct Browsing {
     pub place: Option<(Home, Whose)>,
     pub tabs: Vec<BrowserTab>,
     pub shown: Option<String>,
+    /// The browser told its tabs.
+    listed: bool,
     pub failed: Option<String>,
     /// The computer has no Chromium, and one can be downloaded.
     pub missing: bool,
@@ -99,6 +103,8 @@ pub struct Browsing {
     pub address: TextEdit,
     /// The user writes into the address bar, which the page then does not overwrite.
     editing: bool,
+    /// The page that was noted last as one the user looked at.
+    visited: Option<String>,
     pub live: Arc<Mutex<Live>>,
     /// Filled once the daemon's link has started it. Dropping it stops the pictures.
     pub screening: Arc<Mutex<Option<Screening>>>,
@@ -118,6 +124,8 @@ pub struct Browsing {
     /// A side of the page's size while it is written, and what the other one stays in proportion to.
     side: Option<(size::Side, TextEdit)>,
     keeps_shape: bool,
+    /// What can be tried is shown where a page did not come.
+    details: bool,
     /// The page's console is open below it.
     pub console: bool,
     /// Points wide and high of the picture's place, and pixels a point of the window.
@@ -135,12 +143,14 @@ impl Default for Browsing {
             place: None,
             tabs: Vec::new(),
             shown: None,
+            listed: false,
             failed: None,
             missing: false,
             installing: false,
             controlled: false,
             address: TextEdit::new(""),
             editing: false,
+            visited: None,
             live: Arc::default(),
             screening: Arc::default(),
             pixels: Pixels::new(),
@@ -153,6 +163,7 @@ impl Default for Browsing {
             devices: MenuState::default(),
             side: None,
             keeps_shape: false,
+            details: false,
             console: false,
             room: (800.0, 600.0, 1.0),
             at: (0.0, 0.0),
@@ -323,6 +334,7 @@ impl App {
         if let (Some(link), Some((home, project))) = (&self.link, place) {
             link.browse(home.as_deref(), project, BrowserAct::List);
         }
+        self.look_at_programs();
     }
 
     /// The daemon of `home` told the tabs of its browser.
@@ -351,7 +363,7 @@ impl App {
             (None, Some(shown)) if tabs.iter().any(|it| it.id == *shown) => None,
             (None, _) => tabs.last().map(|it| it.id.clone()),
         };
-        browsing.tabs = tabs;
+        (browsing.tabs, browsing.listed) = (tabs, true);
         if let Some(tab) = wanted {
             self.show_browser_tab(tab);
         }
@@ -395,15 +407,46 @@ impl App {
 
     /// Something new came from the tab: the address follows the page unless the user writes there.
     pub fn browser_seen(&mut self) {
-        let (url, tabs) = {
+        let (page, tabs) = {
             let mut live = lock(&self.browser.live);
-            (live.page.url.clone(), live.tabs.take())
+            (live.page.clone(), live.tabs.take())
         };
+        self.note_visit(&page);
+        // The empty tab waits for an address.
+        let url = if page.url == "about:blank" { String::new() } else { page.url };
         if let Some(tabs) = tabs {
             self.browser.tabs = tabs;
         }
         if !self.browser.editing && self.browser.address.text != url {
             self.browser.address = TextEdit::new(url);
+        }
+    }
+
+    /// A page that came is offered again in an empty tab. Not what an agent does in a browser of its own, and not
+    /// what is to leave no trace.
+    fn note_visit(&mut self, page: &BrowserPage) {
+        let Some((_, (project, own, _))) = self.browser.place else { return };
+        if page.loading
+            || page.failed.is_some()
+            || own.is_some()
+            || self.profile_beside() == Cookies::Incognito
+        {
+            return;
+        }
+        if self.browser.visited.as_ref() != Some(&page.url) {
+            self.browser.visited = Some(page.url.clone());
+            self.visits.note(project, &page.url, &page.title, self.now);
+        } else {
+            self.visits.name(project, &page.url, &page.title);
+        }
+    }
+
+    /// Goes to `url` in the tab that is shown, or in a new one where there is none.
+    fn go_in_browser(&mut self, url: String) {
+        if self.browser.shown.is_some() {
+            self.browser.send(&BrowserInput::Go { url });
+        } else {
+            self.act_on_browser(BrowserAct::Open { url });
         }
     }
 
@@ -454,7 +497,7 @@ impl App {
             return;
         };
         self.browser.editing = false;
-        self.browser.send(&BrowserInput::Go { url });
+        self.go_in_browser(url);
         tx.focus(PAGE, false);
     }
 

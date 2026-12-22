@@ -313,6 +313,7 @@ impl Browsers {
             tab: watched.tab,
             size: (watched.width, watched.height, watched.scale),
             mobile: false,
+            lost: None,
             _watching: watching,
         };
         page.call("Page.enable", json!({})).await?;
@@ -389,6 +390,9 @@ const TELL_TITLE: &str = "(() => {
     new MutationObserver(tell).observe(document, { subtree: true, childList: true, characterData: true });
 })()";
 
+/// The name of the error on Chromium's own page about it.
+const ERROR_CODE: &str = "document.querySelector('.error-code')?.textContent ?? ''";
+
 /// What the window watches.
 pub struct Watched {
     pub tab: String,
@@ -432,6 +436,8 @@ struct Page {
     /// Points wide and high, and pixels a point of the window.
     size: (u32, u32, f32),
     mobile: bool,
+    /// The address that did not come, while Chromium shows its own page about that.
+    lost: Option<String>,
     _watching: Watching,
 }
 
@@ -471,8 +477,17 @@ impl Page {
             .call("Runtime.evaluate", json!({ "expression": "document.title", "returnByValue": true }))
             .await;
         let title = title.ok().map(|it| text(&it["result"]["value"])).filter(|it| !it.is_empty());
+        let failed = match &self.lost {
+            Some(_) => {
+                let code = json!({ "expression": ERROR_CODE, "returnByValue": true });
+                let code = self.call("Runtime.evaluate", code).await;
+                Some(code.map(|it| text(&it["result"]["value"])).unwrap_or_default())
+            }
+            None => None,
+        };
         Ok(BrowserPage {
-            url: text(&info["targetInfo"]["url"]),
+            failed,
+            url: self.lost.clone().unwrap_or_else(|| text(&info["targetInfo"]["url"])),
             title: title.unwrap_or_else(|| text(&info["targetInfo"]["title"])),
             loading,
             back: at > 0,
@@ -574,6 +589,9 @@ impl Page {
             outgoing.send(Out::Frame(crucible_proto::Frame { channel, payload })).await.is_ok()
         };
         let mut loading = false;
+        if let Ok(all) = self.call("Page.getFrameTree", json!({})).await {
+            self.lost = text_of(&all["frameTree"]["frame"]["unreachableUrl"]);
+        }
         if let Ok(page) = self.page(loading).await
             && !send(Some(BrowserSeen::Page(page))).await
         {
@@ -600,6 +618,9 @@ impl Page {
                     let main = event.params["frame"]["parentId"].is_null();
                     if event.method == "Page.frameNavigated" && main && !send(Some(BrowserSeen::Loaded)).await {
                         return self.end().await;
+                    }
+                    if event.method == "Page.frameNavigated" && main {
+                        self.lost = text_of(&event.params["frame"]["unreachableUrl"]);
                     }
                     let changed = match event.method.as_str() {
                         "Page.frameStartedLoading" => {
@@ -741,6 +762,14 @@ mod tests {
         seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Loaded)).await;
         seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Said(said) if said.text == "slow")).await;
         seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Said(said) if said.text.contains("broken"))).await;
+        // Nothing listens there: why is told, with the address that was gone to.
+        input.send(BrowserInput::Go { url: "http://localhost:1/x".into() }.encode()).unwrap();
+        let wanted = |it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.failed.as_ref().is_some_and(|it| !it.is_empty()));
+        let BrowserSeen::Page(page) = seen(&wanted).await else { panic!() };
+        assert_eq!(
+            (page.url.as_str(), page.failed.as_deref()),
+            ("http://localhost:1/x", Some("ERR_UNSAFE_PORT"))
+        );
         // Another tab, such as one an agent opens, is told to whoever watches.
         let other = "data:text/html,<title>Other</title>";
         browsers.act(Place::Project(None), BrowserAct::Open { url: other.into() }).await.unwrap();

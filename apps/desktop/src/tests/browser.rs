@@ -141,3 +141,39 @@ fn a_profile_is_made_named_used_and_removed() {
     // What is shown falls back to the usual one.
     assert!(place(&window).is_none());
 }
+
+#[test]
+fn an_empty_tab_offers_the_last_pages_and_what_listens() {
+    let mut window = Window::new(|app| *app = scene("browser-empty"));
+    window.settle();
+    let sent = |window: &Window| window.rt.state.browser.live.lock().unwrap().page.url.clone();
+    assert_eq!(sent(&window), "about:blank");
+    let elements = window.rt.elements();
+    let text = |it: &str| elements.iter().any(|e| e.text.as_deref() == Some(it));
+    for it in ["Settings", "docs.rs/rune", "postgres", "localhost:5432"] {
+        assert!(text(it), "{it}");
+    }
+    let project = window.rt.state.thread().and_then(|it| it.project);
+    window.click("/visit-0/forget");
+    window.settle();
+    assert_eq!(window.rt.state.visits.of(project).len(), 1);
+    // A page that came is noted, one that did not is not.
+    let come = |window: &mut Window, page: crucible_proto::BrowserPage| {
+        window.rt.update(|app, _| {
+            app.browser.live.lock().unwrap().page = page;
+            app.browser_seen();
+        });
+    };
+    let page = |url: &str| crucible_proto::BrowserPage { url: url.into(), ..Default::default() };
+    come(&mut window, page("http://localhost:5173/new"));
+    come(
+        &mut window,
+        crucible_proto::BrowserPage { failed: Some(String::new()), ..page("http://localhost:9/") },
+    );
+    come(&mut window, crucible_proto::BrowserPage { loading: true, ..page("http://localhost:8/") });
+    let urls: Vec<_> = window.rt.state.visits.of(project).iter().map(|it| it.url.as_str()).collect();
+    assert_eq!(urls, ["http://localhost:5173/new", "https://docs.rs/rune"]);
+    window.rt.update(|app, _| app.browse_as(Cookies::Incognito));
+    come(&mut window, page("https://example.com/secret"));
+    assert_eq!(window.rt.state.visits.of(project).len(), 2);
+}

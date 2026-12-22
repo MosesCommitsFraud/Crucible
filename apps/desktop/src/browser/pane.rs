@@ -7,7 +7,7 @@ use crucible_proto::{BrowserInput, BrowserSaid, PointerButton};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, KeyEvent, ScrollSpec, SurfaceFit, Tx, col, icon, row, spacer, text};
 
-use super::{Browsing, PAGE, bar, devices, lock};
+use super::{Browsing, PAGE, bar, devices, lock, start};
 use crate::app::App;
 
 pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
@@ -27,22 +27,14 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             .py(4.0)
             .wrap()
     });
-    let said = |key: &str, said: String| {
-        col()
-            .key(key.to_owned())
-            .w_full()
-            .grow(1.0)
-            .center()
-            .px(16.0)
-            .py(16.0)
-            .child(text(said).font(font::UI).color(theme.muted).wrap())
-    };
     let ended = match (&browsing.failed, &live.ended) {
         (Some(_), _) if browsing.missing => Some(missing(browsing, look)),
-        (Some(failed), _) => Some(said("failed", failed.clone())),
-        (None, Some(ended)) if ended.is_empty() => Some(said("ended", texts.browser_gone.to_owned())),
-        (None, Some(ended)) => Some(said("ended", format!("{}: {ended}", texts.browser_gone))),
-        (None, None) => None,
+        (Some(failed), _) => Some(start::ended("failed", failed.clone(), look)),
+        (None, Some(ended)) if ended.is_empty() => {
+            Some(start::ended("ended", texts.browser_gone.to_owned(), look))
+        }
+        (None, Some(ended)) => Some(start::ended("ended", format!("{}: {ended}", texts.browser_gone), look)),
+        (None, None) => start::instead(app, page, look),
     };
     let sized = browsing.view.size.filter(|_| ended.is_none());
     let sized = sized.map(|it| devices::devices(app, it, look, layer));

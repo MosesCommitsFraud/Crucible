@@ -2648,7 +2648,8 @@ impl Worker {
                     TerminalPlace::Machine => None,
                 };
                 let project = project.and_then(|it| self.state.projects.get(&it));
-                let found = project.and_then(|it| it.actions.iter().find(|it| it.name == name));
+                let found = project
+                    .and_then(|it| self.state.defaults.actions_of(it).iter().find(|it| it.name == name));
                 let _ = reply.send(found.cloned().ok_or(Reason::NoAction.into()));
             }
             Message::Last { thread, reply } => {
@@ -3704,7 +3705,14 @@ impl Worker {
             submodules,
             begins: Some(Begins {
                 thread: id,
-                actions: project.actions.iter().filter(|it| it.on_worktree).cloned().collect(),
+                actions: self
+                    .state
+                    .defaults
+                    .actions_of(project)
+                    .iter()
+                    .filter(|it| it.on_worktree)
+                    .cloned()
+                    .collect(),
                 terminals: self.terminals.clone(),
             }),
             repository: PathBuf::from(&project.root),

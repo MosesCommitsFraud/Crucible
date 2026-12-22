@@ -78,7 +78,8 @@ impl Worker {
         }
         let project = self.state.threads.get(&thread).and_then(|it| it.project);
         let project = project.and_then(|it| self.state.projects.get(&it)).filter(|it| it.trusted);
-        let actions = project.into_iter().flat_map(|it| &it.actions).filter(|it| it.on_settle);
+        let actions =
+            project.into_iter().flat_map(|it| self.state.defaults.actions_of(it)).filter(|it| it.on_settle);
         Ok((tree.folder, actions.cloned().collect()))
     }
 }

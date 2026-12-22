@@ -3122,6 +3122,7 @@ fn a_full_drive_or_a_large_project_is_pointed_out() {
         folder: None,
         keep_builds: false,
         actions: Vec::new(),
+        own_actions: false,
         setup: None,
         issues: None,
         icon: None,
@@ -4918,6 +4919,23 @@ fn the_actions_of_a_project_are_kept_and_started() {
         window.wait("file", |_| folder.path().join("marked").exists());
         window.until(|app| app.own_terminals().count() == 1);
         assert!(window.rt.state.shows_terminal(), "it runs below the chat");
+
+        // Its own ones count until the user goes back to those for all projects.
+        let names = |app: &App| app.actions().iter().map(|it| it.name.clone()).collect::<Vec<_>>().join(", ");
+        let all = ProjectAction { name: "All".into(), command: "exit".into(), ..ProjectAction::default() };
+        window.rt.update(|app, _| app.set_actions(None, vec![all]));
+        window.until(|app| !app.state.defaults.actions.is_empty());
+        assert_eq!(names(&window.rt.state), "Mark");
+        window.rt.update(|app, _| app.run(Command::ShareActions { project }));
+        window.until(|app| names(app) == "All");
+        // Taking one away here takes it from no other project.
+        window.rt.update(|app, tx| app.edit_action(Some(project), Some(0), tx));
+        window.settle();
+        window.click("/buttons/delete");
+        window.settle();
+        window.click("/buttons/act");
+        window.until(|app| app.actions().is_empty());
+        assert_eq!(window.rt.state.state.defaults.actions.len(), 1);
     });
 }
 

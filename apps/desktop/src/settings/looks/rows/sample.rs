@@ -180,6 +180,7 @@ pub fn projects() -> [Project; 2] {
         folder: None,
         keep_builds: false,
         actions: Vec::new(),
+        own_actions: false,
         setup: None,
         issues: None,
         icon: Some(ProjectIcon::Letters { text: letters.to_owned(), color: color.to_owned() }),

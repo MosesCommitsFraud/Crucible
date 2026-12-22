@@ -3018,6 +3018,7 @@ fn overview(app: &mut App) {
         icon: None,
         pinned: false,
         archived: false,
+        own_actions: false,
         setup: None,
         folder: None,
         keep_builds: name == "website",

@@ -25,7 +25,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let listed = app.listed?;
     let project = app.project().and_then(|it| app.state.projects.get(&it))?;
     let list = match listed {
-        Listed::Actions => actions(project, look),
+        Listed::Actions => actions(app, project, look),
         Listed::History => crate::history::list(app, look, layer),
         Listed::Names => crate::stand::list(app, look),
         Listed::Releases => crate::releases::list(app, look),
@@ -98,21 +98,21 @@ fn tabs(app: &App, project: &Project, listed: Listed, look: &Look) -> El {
         .child(tab(texts.names, "names-tab", None, Ok(Listed::Names)))
         .child(tab(texts.releases, "releases-tab", None, Ok(Listed::Releases)))
         .child(tab(texts.runs, "runs-tab", None, Ok(Listed::Runs)))
-        .child(tab(texts.actions, "actions-tab", Some(project.actions.len()), Ok(Listed::Actions)))
+        .child(tab(texts.actions, "actions-tab", Some(app.actions_of(project).len()), Ok(Listed::Actions)))
 }
 
-fn actions(project: &Project, look: &Look) -> El {
+fn actions(app: &App, project: &Project, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let id = project.id;
     let add = button(look, texts.add_action, false, true, move |app: &mut App, tx: &mut Tx| {
-        app.edit_action(id, None, tx);
+        app.edit_action(Some(id), None, tx);
     });
-    let rows = project.actions.iter().enumerate().map(|(index, it)| {
+    let rows = app.actions_of(project).iter().enumerate().map(|(index, it)| {
         let label = texts.edit_named.replacen("{}", &it.name, 1);
         let edit = Button::sign(&icons::SETTINGS, &label)
             .kind(Kind::GhostMuted)
             .sign_size(14.0)
-            .build(look, move |app: &mut App, tx: &mut Tx| app.edit_action(id, Some(index), tx));
+            .build(look, move |app: &mut App, tx: &mut Tx| app.edit_action(Some(id), Some(index), tx));
         line(format!("action-{index}"), look)
             .child(icon(glyph(it.sign), size::ICON).color(theme.muted).a11y_hidden())
             .child(text(it.name.clone()).font(font::UI).color(theme.text).truncate().max_w(200.0))

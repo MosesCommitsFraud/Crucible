@@ -2445,8 +2445,12 @@ impl App {
         self.run(Command::RemoveProject { project });
     }
 
-    pub fn set_actions(&self, project: ProjectId, actions: Vec<ProjectAction>) {
-        self.run(Command::SetActions { project, actions });
+    /// Without a project they are those for all projects.
+    pub fn set_actions(&mut self, project: Option<ProjectId>, actions: Vec<ProjectAction>) {
+        match project {
+            Some(project) => self.run(Command::SetActions { project, actions }),
+            None => self.set_defaults(|it| it.actions = actions),
+        }
     }
 
     pub fn keep_builds(&self, project: ProjectId, keep: bool) {

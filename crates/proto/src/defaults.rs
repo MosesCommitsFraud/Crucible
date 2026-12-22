@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::action::ProjectAction;
 use crate::ids::{ProfileId, ProjectId};
-use crate::model::{Extras, Mode};
+use crate::model::{Extras, Mode, Project};
 use crate::profiles::{BrowserProfile, Cookies};
 
 /// A model, who runs it and what it was told.
@@ -97,6 +98,9 @@ pub struct Defaults {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile: Option<ProfileId>,
     pub videos: Videos,
+    /// Those of every project that has none of its own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<ProjectAction>,
 }
 
 /// How the videos look that agents make of the browser.
@@ -137,6 +141,7 @@ impl Default for Defaults {
             profiles: Vec::new(),
             profile: None,
             videos: Videos::default(),
+            actions: Vec::new(),
         }
     }
 }
@@ -154,6 +159,11 @@ impl Defaults {
         }
     }
 
+    /// What can be run in a project.
+    pub fn actions_of<'a>(&'a self, project: &'a Project) -> &'a [ProjectAction] {
+        if project.has_own_actions() { &project.actions } else { &self.actions }
+    }
+
     /// The profile that agents and new browsers use.
     pub fn usual_profile(&self) -> Cookies {
         let known = |id: &ProfileId| self.profiles.iter().any(|it| it.id == *id);
@@ -165,6 +175,9 @@ impl Defaults {
         self.later.truncate(Later::MOST);
         self.later = self.later.into_iter().map(Later::sound).collect();
         self.projects.retain(|_, it| *it != Start::default());
+        if !ProjectAction::are_usable(&self.actions) {
+            self.actions.clear();
+        }
         self.profiles = self.profiles.into_iter().filter_map(BrowserProfile::sound).collect();
         self.profiles.truncate(BrowserProfile::MOST);
         self.profile = self.profile.filter(|id| self.profiles.iter().any(|it| it.id == *id));

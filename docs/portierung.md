@@ -116,7 +116,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Diffs mit Dateibaum, Kommentaren und Verwerfen
 - [x] Commit, Push, Pull Request, Repository veröffentlichen
 - [ ] Mehrere Repositories je Projekt
-- [x] Dateien mit Editor und Vorschau, Terminal unten und rechts, Projektaktionen (offen: Vorschau von HTML, PDF, Office, Ton, Video, Schriften und Notebooks, Aktionen aus einer Datei des Projekts)
+- [x] Dateien mit Editor und Vorschau, Terminal unten und rechts, Projektaktionen, auch für alle Projekte (offen: Vorschau von HTML, PDF, Office, Ton, Video, Schriften und Notebooks, Aktionen aus einer Datei des Projekts)
 
 ### 6. Pull Requests, Issues, Nutzung
 

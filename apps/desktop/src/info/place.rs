@@ -80,7 +80,10 @@ pub fn path_menu(app: &App, look: &Look, layer: &mut Vec<El>) {
     rune_kit::context_menu("folder-path", rune::el(), Some(at))
         .label(look.texts.workspace)
         .on_close(|app: &mut App| app.details.path = None)
-        .item(copy.on_select_tx(move |_: &mut App, tx: &mut Tx| tx.copy(folder.clone())))
+        .item(copy.on_select_tx(move |app: &mut App, tx: &mut Tx| {
+            app.details.path = None;
+            tx.copy(folder.clone());
+        }))
         .build_overlay(&look.theme.kit, layer);
 }
 

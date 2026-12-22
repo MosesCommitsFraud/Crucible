@@ -303,7 +303,10 @@ fn menu(app: &App, look: &Look, layer: &mut Vec<El>) {
     let texts = look.texts;
     let entry = |key: &str, name: &str, gone: Vec<Tab>| {
         let item = MenuItem::new(name.to_owned()).key(key.to_owned()).aria_disabled(gone.is_empty());
-        item.on_select(move |app: &mut App| app.close_tabs(gone.clone()))
+        item.on_select(move |app: &mut App| {
+            app.strip.menu = None;
+            app.close_tabs(gone.clone());
+        })
     };
     let (all, together) = (&app.panel.tabs, app.picked().contains(&tab));
     let others = all.iter().filter(|it| **it != tab).copied().collect();

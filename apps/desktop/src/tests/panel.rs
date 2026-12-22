@@ -112,6 +112,10 @@ fn tabs_close_with_the_middle_button_and_from_their_menu() {
     window.click_secondary("/list/files-tab");
     window.click("/rows/close-right");
     window.settle();
+    assert!(
+        !window.rt.elements().iter().any(|it| it.path.ends_with("/rows/close-right")),
+        "the menu is gone"
+    );
     assert_eq!(tabs(&window), [Tab::Changes, Tab::Files]);
     window.click_secondary("/list/changes-tab");
     window.click("/rows/close-others");

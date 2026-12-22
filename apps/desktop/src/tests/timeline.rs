@@ -192,3 +192,37 @@ fn a_long_output_is_made_as_high_as_needed() {
     window.settle();
     assert_eq!(high(&window), first);
 }
+
+#[test]
+fn films_and_sounds_play_where_they_are_and_stop_out_of_sight() {
+    let mut window = Window::sized((1440.0, 1600.0), |app| *app = scene("harbor-played"));
+    window.settle();
+    let there = |window: &Window, end: &str| {
+        window.rt.elements().iter().filter(|it| !it.exiting && it.path.ends_with(end)).count()
+    };
+    // A sound that was sent, and one in the answer beside a film. Where the system plays nothing, all three say so.
+    let plays = there(&window, "/player") == 2 && there(&window, "/clip/card") == 0;
+    assert!(plays || there(&window, "/clip/card") == 3);
+    let named = texts().play_named.replacen("{}", "crucible-demo-checkout.mp4", 1);
+    let films = |window: &Window| {
+        window.rt.elements().iter().filter(|it| !it.exiting && it.label.as_deref() == Some(&named)).count()
+    };
+    assert_eq!(films(&window), 2, "in the message and in the field");
+    // A press shows it large and plays it, and it stops when that is closed.
+    let film = window.rt.state.attached()[0].clone();
+    window.rt.update(|app, _| app.enlarge(film.clone()));
+    window.settle();
+    assert_eq!(there(&window, "/shown/clip"), 1);
+    window.press(Key::Escape);
+    window.settle();
+    assert!(window.rt.state.enlarged.is_none() && !window.rt.state.previews.sounds());
+    // Nothing is kept of a conversation that nobody looks at.
+    window.rt.update(|app, _| {
+        app.attached.clear();
+        app.show_page(crate::settings::Page::General);
+    });
+    window.settle();
+    window.rt.update(|app, _| app.new_thread(None));
+    window.settle();
+    assert_eq!(window.rt.state.previews.kept(), 0);
+}

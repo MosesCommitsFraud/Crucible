@@ -462,6 +462,10 @@ pub struct Access<S> {
     pub picture: fn(&S, &str) -> Option<Image>,
     /// The image that an answer names, if it is a file here.
     pub image_at: fn(&S, &str) -> Option<Attachment>,
+    /// A film or a sound that an answer names, or that was sent, with what plays it.
+    pub clip: fn(&S, &Look, &str) -> Option<rune::El>,
+    /// A film that was sent, by its path, as a picture of this size to press.
+    pub film: fn(&S, &Look, &str, [f32; 2]) -> Option<rune::El>,
     /// Shows it in full size.
     pub enlarge: fn(&mut S, Attachment),
     /// The same for one of several that belong together.

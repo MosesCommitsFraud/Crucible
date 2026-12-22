@@ -403,6 +403,11 @@ pub fn attached(app: &App, look: &Look) -> Option<El> {
             let away = away(it).key("remove").fill(Color::BLACK.alpha(0.65)).absolute(TILE - 29.0, 5.0);
             return entry.size(TILE, TILE).child(opened(tile(app, look, it), it).key("shown")).child(away);
         }
+        if let Some(film) = crate::previews::tile(app, look, &it.path, [TILE; 2]) {
+            let film = film.radius(size::CONTROL_RADIUS).clip_rounded(size::CONTROL_RADIUS);
+            let away = away(it).key("remove").fill(Color::BLACK.alpha(0.65)).absolute(TILE - 29.0, 5.0);
+            return entry.size(TILE, TILE).child(film.border(1.0, look.theme.t.border)).child(away);
+        }
         let name = text(it.name.clone()).font(font::UI_MEDIUM).color(look.theme.t.foreground);
         let shown = row().key("shown").gap(3.0).min_w(0.0).shrink().center_y().help(it.path.clone());
         entry

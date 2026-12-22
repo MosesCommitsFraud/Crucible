@@ -9,6 +9,7 @@ use rune_kit::{Dialog, DialogMetrics};
 
 use super::{Enlarged, draw};
 use crate::app::App;
+use crate::previews::{is_film, large};
 
 /// How much of the window stays visible around an image.
 const AROUND: [f32; 2] = [0.92, 0.86];
@@ -23,7 +24,8 @@ pub fn dialog(app: &App, look: &Look, (wide, high): (f32, f32), layer: &mut Vec<
     let high = high - look.bar;
     let panel = [wide * AROUND[0], high * 0.92];
     let most = [panel[0] - BESIDE, (high * AROUND[1]).min(high - ABOVE_AND_BELOW)].map(|it| it.max(1.0));
-    let image = app.pictures.enlarged(&it.image().path);
+    let film = is_film(&it.image().path);
+    let image = if film { None } else { app.pictures.enlarged(&it.image().path) };
     let ready = image.as_ref().filter(|it| it.error().is_none());
     let natural = ready.and_then(Image::intrinsic_size).map(|it| it.map(|it| it.max(1.0)));
     let fitted = natural.map(|[w, h]| {
@@ -33,6 +35,7 @@ pub fn dialog(app: &App, look: &Look, (wide, high): (f32, f32), layer: &mut Vec<
     let shown = match (ready, natural, fitted) {
         (Some(image), Some(natural), Some(fitted)) => picture(app, look, it, image, natural, fitted, most),
         (Some(_), ..) => el().size(most[0].min(320.0), 200.0),
+        _ if film => large(app, look, &it.image().path, most),
         _ => missing(look, it),
     };
     let tools = natural.and_then(|it| draw::tools(app, look, it));

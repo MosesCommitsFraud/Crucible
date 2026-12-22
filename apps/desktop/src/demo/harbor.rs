@@ -112,6 +112,8 @@ pub const SCENES: &[Scene] = &[
     }),
     ("harbor-sent", sent),
     ("harbor-pictured", pictured),
+    ("harbor-played", played),
+    ("harbor-played-large", played_large),
     ("harbor-new", |app| seed(app)),
     ("harbor-empty", |app| {
         seed(app);
@@ -1562,6 +1564,40 @@ pub fn colored(app: &mut App) {
     for (account, color) in app.accounts.iter_mut().zip(["#16a34a", "#db2777", "#2563eb"]) {
         account.setup.get_or_insert_default().color = color.into();
     }
+}
+
+/// A film and a sound that the user sent, and others in the answer.
+fn played(app: &mut App) {
+    use super::previews::{FILM, kept, silence};
+    let held = fill(app);
+    let id = titled(app, "Fix the flaky checkout test").expect("it is one of the threads");
+    let conversation = held.iter().find(|it| it.0 == id).map(|it| it.1.clone());
+    let mut conversation = conversation.expect("it was said");
+    let film = kept("checkout.mp4", FILM);
+    let (sound, own) = (kept("interview.wav", &silence(83)), kept("question.wav", &silence(12)));
+    let asked = conversation.items.iter_mut().rev().find_map(|it| match &mut it.kind {
+        ItemKind::User { attachments, .. } => Some(attachments),
+        _ => None,
+    });
+    *asked.expect("it was asked") = [&film, &own].map(|it| crate::attach::plain(it)).to_vec();
+    if let Some(ItemKind::Text { text }) = conversation.items.last_mut().map(|it| &mut it.kind) {
+        let [film, sound] = [&film, &sound].map(|it| it.display());
+        *text = format!(
+            "This is how it looks now:\n\n![The checkout](<{film}>)\n\nAnd what the customer said:\n\n![The interview](<{sound}>)"
+        );
+    }
+    app.open(id);
+    let files = vec![crate::attach::plain(&film)];
+    app.attached.insert(app.open, crate::attach::Attached { files, pending: 0 });
+    app.previews.wait_for(&film);
+    app.hear(News::Conversation(id, conversation));
+}
+
+/// The film the user sent, over the whole window.
+fn played_large(app: &mut App) {
+    played(app);
+    let film = app.attached().first().expect("it was attached").clone();
+    app.enlarge(film);
 }
 
 /// An answer that shows a picture among its words.

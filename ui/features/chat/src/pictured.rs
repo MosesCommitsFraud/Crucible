@@ -1,10 +1,12 @@
-//! Images inside an answer, each as a file here. Everything else keeps its description.
+//! Images, films and sounds inside an answer, each as a file here. Everything else keeps its description.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crucible_proto::Attachment;
-use rune::{Cursor, El, Image, PointerPress, Tx};
+use rune::{Cursor, El, Image, ImageCache, PointerPress, Tx};
 use rune_kit::Markdown;
 
 use crate::view::Rows;
@@ -25,12 +27,23 @@ fn sources(said: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+/// Stands where a film or a sound will be drawn, since Markdown only knows images.
+fn stand_in() -> Image {
+    thread_local!(static EMPTY: Image = ImageCache::new(Arc::new(|| {})).rgba(1, 1, vec![0; 4]));
+    EMPTY.with(Image::clone)
+}
+
 impl<S: 'static> Rows<'_, S> {
     pub(crate) fn pictured(&self, state: &S, said: &str, shown: Markdown) -> Markdown {
         let access = self.access;
         let mut files: Vec<Attachment> = Vec::new();
         let mut found: HashMap<String, (usize, Image)> = HashMap::new();
+        let mut clips: HashMap<String, Vec<El>> = HashMap::new();
         for source in sources(said) {
+            if let Some(clip) = (access.clip)(state, self.look, source) {
+                clips.entry(source.to_owned()).or_default().push(clip);
+                continue;
+            }
             let Some(file) = (access.image_at)(state, source) else { continue };
             let Some(image) = (access.picture)(state, &file.path) else { continue };
             let at = files.iter().position(|it| it.path == file.path).unwrap_or_else(|| {
@@ -39,28 +52,35 @@ impl<S: 'static> Rows<'_, S> {
             });
             found.insert(source.to_owned(), (at, image));
         }
-        if found.is_empty() {
+        if found.is_empty() && clips.is_empty() {
             return shown;
         }
         let (found, files) = (Rc::new(found), Rc::new(files));
         let (edge, name) = (self.look.theme.t.border, self.look.texts.preview_named);
         let images = found.clone();
-        shown.images(move |source| images.get(source).map(|it| it.1.clone())).image_frame(
-            move |drawn, frame| {
-                let Some((at, _)) = found.get(frame.src) else { return drawn };
-                let [wide, high] = frame.image.intrinsic_size().unwrap_or([MOST, MOST]);
-                let (all, at, path) = (files.clone(), *at, files[*at].path.clone());
-                let said = if frame.alt.trim().is_empty() { &files[at].name } else { frame.alt };
-                framed(drawn, wide * (MOST / wide).min(MOST / high).min(1.0))
-                    .border(1.0, edge.alpha(edge.a * 0.4))
-                    .help(path.clone())
-                    .label(name.replacen("{}", said, 1))
-                    .on_press(move |state: &mut S| (access.enlarge_one_of)(state, all.to_vec(), at))
-                    .on_secondary_press(move |state: &mut S, at: PointerPress, _: &mut Tx| {
-                        (access.offer_picture)(state, &path, at);
-                    })
-            },
-        )
+        let clips = Rc::new(RefCell::new(clips));
+        let played = clips.clone();
+        let image = move |source: &str| match images.get(source) {
+            Some(it) => Some(it.1.clone()),
+            None => played.borrow().contains_key(source).then(stand_in),
+        };
+        shown.images(image).image_frame(move |drawn, frame| {
+            if let Some(clips) = clips.borrow_mut().get_mut(frame.src) {
+                return clips.pop().unwrap_or(drawn);
+            }
+            let Some((at, _)) = found.get(frame.src) else { return drawn };
+            let [wide, high] = frame.image.intrinsic_size().unwrap_or([MOST, MOST]);
+            let (all, at, path) = (files.clone(), *at, files[*at].path.clone());
+            let said = if frame.alt.trim().is_empty() { &files[at].name } else { frame.alt };
+            framed(drawn, wide * (MOST / wide).min(MOST / high).min(1.0))
+                .border(1.0, edge.alpha(edge.a * 0.4))
+                .help(path.clone())
+                .label(name.replacen("{}", said, 1))
+                .on_press(move |state: &mut S| (access.enlarge_one_of)(state, all.to_vec(), at))
+                .on_secondary_press(move |state: &mut S, at: PointerPress, _: &mut Tx| {
+                    (access.offer_picture)(state, &path, at);
+                })
+        })
     }
 }
 

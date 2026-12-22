@@ -9,17 +9,25 @@ use crate::link::News;
 /// Opens a file with these bytes.
 pub fn open(app: &mut App, name: &str, bytes: &[u8]) {
     super::files(app, None);
+    // Its full path, since the folder of the thread is made up.
+    let path = kept(name, bytes).to_string_lossy().replace('\\', "/");
+    app.open_file(&path, None, &mut Tx::default());
+    let content = Content::Binary { bytes: bytes.len() as u64, version: "1".into() };
+    app.hear(News::File(app.open.expect("just opened"), path, 0, Ok(content)));
+}
+
+/// The film of the demo, a few seconds of slowly moving color.
+pub const FILM: &[u8] = include_bytes!("film.mp4");
+
+/// Where a file with these bytes is.
+pub fn kept(name: &str, bytes: &[u8]) -> std::path::PathBuf {
     let path = std::env::temp_dir().join(format!("crucible-demo-{name}"));
     // Others may read it at this moment, so it is only ever there as a whole.
     if std::fs::read(&path).ok().as_deref() != Some(bytes) {
         let part = path.with_extension(format!("{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::write(&part, bytes).and_then(|()| std::fs::rename(&part, &path));
     }
-    // Its full path, since the folder of the thread is made up.
-    let path = path.to_string_lossy().replace('\\', "/");
-    app.open_file(&path, None, &mut Tx::default());
-    let content = Content::Binary { bytes: bytes.len() as u64, version: "1".into() };
-    app.hear(News::File(app.open.expect("just opened"), path, 0, Ok(content)));
+    path
 }
 
 /// So many seconds of silence.

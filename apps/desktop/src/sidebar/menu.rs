@@ -73,7 +73,7 @@ impl App {
             }
             Shelf::Snoozed => self.list.snoozed = true,
             Shelf::Settled => self.list.settled = true,
-            Shelf::Archived => self.list.archived = true,
+            Shelf::Archived => {}
         }
     }
 

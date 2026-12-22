@@ -7,7 +7,9 @@ use super::*;
 /// The archived one first, then all threads that are not.
 fn page(change: impl FnOnce(&mut App)) -> Window {
     let mut window = Window::sized((1280.0, 1600.0), |app| {
-        *app = scene("archived");
+        *app = scene("conversation");
+        let settled = app.state.threads.values_mut().find(|it| it.state == ThreadState::Settled);
+        settled.unwrap().state = ThreadState::Archived;
         change(app);
         app.show_page(Page::Archive);
     });

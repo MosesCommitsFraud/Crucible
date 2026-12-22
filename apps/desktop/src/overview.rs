@@ -348,11 +348,7 @@ pub fn listed(app: &App) -> Vec<&Thread> {
             pinned_active(app).into_iter().chain(folders).chain(without_project(app)).collect()
         }
     };
-    for (shelf, open) in [
-        (Shelf::Snoozed, app.list.snoozed),
-        (Shelf::Settled, app.list.settled),
-        (Shelf::Archived, app.list.archived),
-    ] {
+    for (shelf, open) in [(Shelf::Snoozed, app.list.snoozed), (Shelf::Settled, app.list.settled)] {
         if open {
             list.extend(threads(app, shelf));
         }

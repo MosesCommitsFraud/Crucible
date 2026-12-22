@@ -96,12 +96,7 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
     // They rest at the bottom, as long as there is room above them.
     list.push(spacer().key("rest"));
     list.extend(working(app, look));
-    list.extend(
-        [Shelf::Snoozed, Shelf::Settled, Shelf::Archived]
-            .map(|it| shelf(app, it, look))
-            .into_iter()
-            .flatten(),
-    );
+    list.extend([Shelf::Snoozed, Shelf::Settled].map(|it| shelf(app, it, look)).into_iter().flatten());
     list
 }
 
@@ -188,10 +183,10 @@ fn folding(name: &str, count: usize, open: bool, look: &Look) -> El {
 fn shelf(app: &App, shelf: Shelf, look: &Look) -> Option<El> {
     let (list, texts) = (&app.list, look.texts);
     let (key, name, open) = match shelf {
-        Shelf::Active => return None,
+        // The settings have a page for what is archived.
+        Shelf::Active | Shelf::Archived => return None,
         Shelf::Snoozed => ("snoozed", texts.snoozed, list.snoozed),
         Shelf::Settled => ("settled", texts.settled, list.settled),
-        Shelf::Archived => ("archived", texts.archived, list.archived),
     };
     let threads = overview::threads(app, shelf);
     if threads.is_empty() {
@@ -199,7 +194,6 @@ fn shelf(app: &App, shelf: Shelf, look: &Look) -> Option<El> {
     }
     let heading = folding(name, threads.len(), open, look).on_press(move |app: &mut App| match shelf {
         Shelf::Snoozed => app.list.snoozed = !app.list.snoozed,
-        Shelf::Archived => app.list.archived = !app.list.archived,
         _ => app.list.settled = !app.list.settled,
     });
     if !open {

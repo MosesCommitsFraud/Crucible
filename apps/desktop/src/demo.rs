@@ -484,12 +484,6 @@ const OWN: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.show_page(Page::Archive);
     }),
-    ("archived", |app| {
-        conversation(app, TurnState::Finished);
-        let settled = app.state.threads.values_mut().find(|it| it.state == ThreadState::Settled);
-        settled.expect("one is settled").state = ThreadState::Archived;
-        app.list.archived = true;
-    }),
     ("search", |app| {
         conversation(app, TurnState::Finished);
         app.list.search = TextEdit::new("web");

@@ -617,6 +617,25 @@ fn a_worktree_is_unused_a_while_after_its_last_thread_was_settled() {
 }
 
 #[test]
+fn a_branch_gets_another_name_only_if_the_thread_is_still_on_it() {
+    let mut world = World::new();
+    let branched = |was: &str, branch: &str| Input::Branched {
+        thread: world.thread,
+        was: was.into(),
+        branch: branch.into(),
+    };
+    let (first, second) = (branched("one", "two"), branched("two", "three"));
+    assert_eq!(world.input(first.clone()).unwrap(), Decision::default(), "it has none");
+    let (thread, workdir) = (world.thread, "/tree".into());
+    world.input(Input::Moved { thread, workdir, branch: Some("one".into()) }).unwrap();
+    world.send("a turn may run meanwhile");
+    world.input(first.clone()).unwrap();
+    assert_eq!(world.input(first).unwrap(), Decision::default());
+    world.input(second).unwrap();
+    assert_eq!(world.record().branch.as_deref(), Some("three"));
+}
+
+#[test]
 fn an_agent_whose_files_went_back_is_told_until_it_has_worked() {
     let mut world = World::new();
     let restored = Input::Restored { thread: world.thread };

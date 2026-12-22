@@ -1,6 +1,7 @@
 //! Short texts that a model writes in the background, such as titles of threads. Whoever asks for one goes on as
 //! before if there is no model that can, or if it fails.
 
+pub mod branch;
 mod limit;
 mod pick;
 pub mod prompts;
@@ -91,6 +92,19 @@ impl Desk {
         Ok(limit::title(answer["title"].as_str().context("the answer has no title")?))
     }
 
+    /// The name for a branch, if the model found one.
+    pub async fn branch(
+        &self,
+        writing: &Writing,
+        said: &str,
+        attachments: &[Attachment],
+    ) -> Result<Option<String>> {
+        let text = prompts::branch(writing, said, &names(attachments));
+        let prompt = Prompt { text, images: images(attachments), ..Prompt::default() };
+        let answer = self.ask(Purpose::Branch, prompt, &["branch"]).await?;
+        Ok(branch::written(answer["branch"].as_str().context("the answer has no branch")?, writing))
+    }
+
     /// The title of a new thread. Nobody waits for it, so it may take another try.
     pub async fn first_title(
         &self,
@@ -116,6 +130,10 @@ fn refused(error: &str) -> bool {
     let codes = error.split(|it: char| !it.is_ascii_alphanumeric()).any(|it| ["401", "403"].contains(&it));
     let words = ["forbidden", "unauthorized", "unauthorised", "quota", "limit", "not signed in"];
     codes || words.iter().any(|it| error.contains(it))
+}
+
+pub fn names(attachments: &[Attachment]) -> Vec<String> {
+    attachments.iter().map(|it| it.name.clone()).collect()
 }
 
 /// An image that is gone only makes the text worse.

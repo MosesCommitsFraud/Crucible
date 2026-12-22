@@ -114,4 +114,36 @@ mod tests {
         let read = seen::read(&machine, &said.text());
         assert!(!read.host.name.is_empty() && !read.host.system.is_empty());
     }
+
+    /// With a `virsh` that writes what QEMU does.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_picture_of_a_virtual_machine_comes_back_whole_and_leaves_nothing_there() {
+        use std::os::unix::fs::PermissionsExt;
+
+        use super::super::{sight, ways};
+        use crucible_proto::machine::{Machine, MachineVm};
+        let folder = tempfile::tempdir().unwrap();
+        let virsh = folder.path().join("virsh");
+        let does = r#"#!/bin/sh
+[ "$4" = "my vm" ] || { echo "error: no domain" >&2; exit 1; }
+printf 'P6\n1 1\n255\n\001\012\377' > "$6"; echo "Screenshot saved""#;
+        std::fs::write(&virsh, does).unwrap();
+        std::fs::set_permissions(&virsh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let take = async |domain: &str| {
+            let vm = MachineVm { domain: domain.into(), ..MachineVm::default() };
+            let path = format!("{}:{}", folder.path().display(), std::env::var("PATH").unwrap());
+            let mut shell = Command::new("sh");
+            shell.arg("-c").arg(ways::picture(&Machine::default(), &vm));
+            shell.env("PATH", path).env("TMPDIR", folder.path());
+            shell.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            said(shell.spawn().unwrap(), None, Duration::from_secs(60), 1024).await
+        };
+        let taken = take("my vm").await;
+        assert_eq!(taken.code, Some(0), "{}", taken.complaint());
+        assert!(sight::taken(&taken.out).is_some(), "{:?}", taken.out);
+        let none = take("another").await;
+        assert_eq!((none.code, none.complaint().trim()), (Some(3), "error: no domain"));
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1, "only virsh is left");
+    }
 }

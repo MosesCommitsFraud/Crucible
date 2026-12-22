@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 
 use super::input::{Action, plan};
 use super::remote::{Edit, Place};
-use super::sight::{Sight, scale};
-use super::{Machines, seen, tell, ways};
+use super::sight::{Sight, scale, taken};
+use super::{Machines, no_ssh, seen, ssh, tell, unreachable, ways};
 
 pub const LIST: &str = "machine_list";
 pub const LOOK: &str = "machine_look";
@@ -33,6 +33,9 @@ const MOST_RUN: u64 = 600;
 const MOST_ACTIONS: usize = 50;
 /// How long a screen has to show what an action did.
 const AFTER: Duration = Duration::from_millis(700);
+/// How long libvirt has for a picture, and how large that may be.
+const TAKING: Duration = Duration::from_secs(60);
+const PICTURE: usize = 64 * 1024 * 1024;
 
 /// What the user has to allow for a tool, and how it is told when they did not.
 fn needed(tool: &str, may: AgentAccess) -> (bool, &'static str) {
@@ -177,7 +180,8 @@ pub fn all() -> Vec<OwnTool> {
         ),
         tool(
             SHOT,
-            "Take a picture of the screen of a machine or a virtual machine. Gives the path of a PNG file to look at.",
+            "Take a picture of the screen of a machine or a virtual machine, of one that runs also where no screen is named. \
+             Gives the path of a PNG file to look at.",
             json!({ "vm": screen }),
             &[],
         ),
@@ -361,8 +365,7 @@ impl Machines {
             }
             SHOT => {
                 let vm = wanted_vm(&machine, &asked)?;
-                let mut sight = Sight::open(self.screen(&id, vm.map(|it| it.id.as_str())).await?).await?;
-                shot(&mut sight, Duration::ZERO, &machine, vm, shots).await
+                keep(&self.picture(&machine, vm).await?, &machine, vm, shots)
             }
             _ => self.use_screen(&machine, &asked, shots).await,
         }
@@ -390,7 +393,22 @@ impl Machines {
         if !machine.agents.see {
             return Ok(done);
         }
-        Ok(format!("{done} {}", shot(&mut sight, AFTER, machine, vm, shots).await?))
+        Ok(format!("{done} {}", keep(&sight.picture(AFTER).await?, machine, vm, shots)?))
+    }
+
+    /// A PNG of what a screen shows. Libvirt can take one of a virtual machine that shows itself in no other way.
+    async fn picture(&self, machine: &Machine, vm: Option<&MachineVm>) -> Result<Vec<u8>, Failure> {
+        let shown = async {
+            let screen = self.screen(&machine.id, vm.map(|it| it.id.as_str())).await?;
+            Sight::open(screen).await?.picture(Duration::ZERO).await
+        };
+        match (shown.await, vm) {
+            (Err(why), Some(vm)) => {
+                let has_none = why.reason == Some(Reason::NoMachineScreen);
+                still(machine, vm).await.map_err(|it| if has_none { it } else { why })
+            }
+            (shown, _) => shown,
+        }
     }
 
     /// Where commands and files go: the machine, or one of its guests.
@@ -425,14 +443,32 @@ impl Machines {
     }
 }
 
-async fn shot(
-    sight: &mut Sight,
-    after: Duration,
-    machine: &Machine,
-    vm: Option<&MachineVm>,
-    shots: &Path,
-) -> Result<String, Failure> {
-    let png = sight.picture(after).await?;
+/// What libvirt sees of a virtual machine.
+async fn still(machine: &Machine, vm: &MachineVm) -> Result<Vec<u8>, Failure> {
+    let way = ways::machine(machine, 10);
+    let said = ssh::run(&way, &ways::picture(machine, vm), None, TAKING, PICTURE + 1).await;
+    let said = said.map_err(|it| no_ssh(&it))?;
+    let failed = |why: String| Failure::new(FailureKind::Conflict, why);
+    match said.code {
+        Some(0) if said.out.len() > PICTURE => {
+            Err(failed(format!("The picture of {} is too large.", vm.name)))
+        }
+        Some(0) => {
+            let png = tokio::task::spawn_blocking(move || taken(&said.out)).await;
+            let odd = || failed(format!("What libvirt sent for {} is no picture.", vm.name));
+            png.ok().flatten().ok_or_else(odd)
+        }
+        Some(ssh::NO_WAY) => Err(unreachable(&said.complaint())),
+        Some(_) => {
+            let why = seen::trouble(&said.complaint());
+            Err(failed(format!("There is no picture of {}: {why} Is it running?", vm.name)))
+        }
+        None => Err(Reason::NoAnswer.into()),
+    }
+}
+
+/// Puts a picture where the agent can look at it, and says where.
+fn keep(png: &[u8], machine: &Machine, vm: Option<&MachineVm>, shots: &Path) -> Result<String, Failure> {
     let failed = |it: std::io::Error| Failure::new(FailureKind::Internal, it.to_string());
     std::fs::create_dir_all(shots).map_err(failed)?;
     let path = shots.join(format!("machine-{}-{}.png", machine.id, crate::engine::now()));

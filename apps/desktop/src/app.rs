@@ -473,6 +473,7 @@ pub struct App {
     /// The screen of a virtual machine that is open.
     pub screen: Option<crate::screen::Screen>,
     pub screens: crate::screen::Screens,
+    pub own_screens: crate::screen::OwnScreens,
     pub browser: crate::browser::Browsing,
     /// The profile the browser has beside a thread, where it is not the usual one.
     pub profiles: HashMap<ThreadId, crucible_proto::Cookies>,
@@ -726,6 +727,7 @@ impl App {
             vms: Default::default(),
             screen: None,
             screens: Default::default(),
+            own_screens: Default::default(),
             browser: Default::default(),
             clones: Vec::new(),
             cloned: HashSet::new(),
@@ -949,6 +951,7 @@ impl App {
         if let Some(rest) = rest.into_iter().chain(aside.1).min() {
             tx.wake_after(Duration::from_millis(rest.max(1)));
         }
+        self.tell_own_screens();
         let problem = self.problem.is_some();
         self.seek_in_pull(tx);
         let forgot = self.forget_notice(now, tx)
@@ -1208,6 +1211,7 @@ impl App {
             News::RestoredDatabase(result) => self.restored_database(result),
             // Being here is enough: the window is drawn again.
             News::Drawn => self.browser_seen(),
+            News::NoWindow => self.no_window(),
             News::ProfileCleared(profile, done) => self.profile_cleared(profile, done),
             News::Browsed(home, tabs) => self.browsed(home, tabs),
             News::BrowserShown(tab, shown) => self.browser_shown(&tab, shown),

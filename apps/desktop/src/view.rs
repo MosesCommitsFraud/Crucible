@@ -3,8 +3,8 @@ use std::rc::Rc;
 use crucible_chat::{Access, After, Around, GUTTER, find_bar, minimap, transcript};
 use crucible_kit::{Look, button};
 use crucible_proto::Project;
-use crucible_theme::{Theme, font, size};
-use rune::{Cx, Edge, El, Titlebar, col, el, row, text};
+use crucible_theme::{Theme, Tokens, Wishes, font, size};
+use rune::{Color, Cx, Edge, El, SystemContrast, Titlebar, col, el, row, text};
 
 use crate::against;
 use crate::app::App;
@@ -65,6 +65,25 @@ pub const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
 /// everything, and a row of a menu that reached under them could not be pressed.
 pub const BELOW_BAR: &str = "below-bar";
 
+/// The theme of a window and the colour around what has the keyboard, with what the system asks of every program.
+/// `contrast` stands in for a contrast theme of the system.
+pub fn dressed<S>(
+    cx: &Cx<S>,
+    (tokens, dark): (&Tokens, bool),
+    contrast: Option<SystemContrast>,
+    wishes: Wishes,
+) -> (Theme, Color) {
+    // "Increase contrast" on macOS, a contrast theme on Windows, "High contrast" on GNOME.
+    let build = if cx.system_increased_contrast() { Theme::clearer } else { Theme::new };
+    // A contrast theme of Windows brings its own colours, and every app is to draw with them.
+    let asked = contrast.or(cx.system_contrast());
+    let theme = match &asked {
+        Some(asks) => Theme::forced(asks, wishes),
+        None => build(tokens, dark, wishes),
+    };
+    (theme, asked.map_or(cx.focus_color(), |it| it.highlight))
+}
+
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     // The window is still measured in points of the size it was last drawn at.
     let (wide, high) = cx.window_size();
@@ -82,22 +101,14 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     }
     let (tokens, dark) = app.seen(cx.system_dark());
     app.dark.set(dark);
-    // "Increase contrast" on macOS, a contrast theme on Windows, "High contrast" on GNOME.
-    let build = if cx.system_increased_contrast() { Theme::clearer } else { Theme::new };
-    // A contrast theme of Windows brings its own colours, and every app is to draw with them.
-    let asked = app.contrast.or(cx.system_contrast());
-    let wishes = app.settings.wishes();
-    let theme = match &asked {
-        Some(asks) => Theme::forced(asks, wishes),
-        None => build(&tokens, dark, wishes),
-    };
+    let (theme, focus) = dressed(cx, (&tokens, dark), app.contrast, app.settings.wishes());
     let look = Look {
         theme: Rc::new(theme),
         texts: app.texts(cx.locale()),
         chat: app.settings.chat(),
         wrap: app.settings.wrap,
         math: app.settings.math,
-        focus: asked.map_or(cx.focus_color(), |it| it.highlight),
+        focus,
         bar,
         fixed: None,
     };

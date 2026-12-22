@@ -42,7 +42,7 @@ crucible-terminal = { path = "ui/features/terminal" }
 crucible-theme = { path = "ui/theme" }
 fs4 = "1.1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
-image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "pnm", "webp"] }
 listeners = "0.6"
 log = { version = "0.4", features = ["std"] }
 portable-pty = "0.9"

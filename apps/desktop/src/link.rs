@@ -69,6 +69,8 @@ pub struct IssuesOf {
 /// What the window hears from the daemon.
 pub enum News {
     Update(Box<Update>),
+    /// The system gave no window to show a screen in.
+    NoWindow,
     Conversation(ThreadId, Conversation),
     Accounts(Vec<Account>),
     /// From the daemon of another computer, by its address.

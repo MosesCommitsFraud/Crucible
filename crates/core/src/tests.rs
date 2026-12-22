@@ -38,7 +38,7 @@ impl World {
 
     fn input(&mut self, input: Input) -> Result<Decision, Failure> {
         self.now += 1;
-        let context = Context { now: self.now, steer: self.steer, goals: self.goals };
+        let context = Context { now: self.now, steer: self.steer, reads: self.steer, goals: self.goals };
         let decision = self.state.decide(context, input)?;
         for event in &decision.events {
             self.state.apply(event);
@@ -270,6 +270,34 @@ fn steering_needs_a_provider_that_can() {
     assert_eq!(world.record().queue.len(), 2);
     world.report(ProviderEvent::Working);
     assert!(matches!(world.run(steer).effects.as_slice(), [Effect::Steer { .. }]));
+}
+
+#[test]
+fn a_steering_message_is_unread_until_the_agent_says_so() {
+    let mut world = World::new();
+    let steer = |text: &str| Command::Send {
+        thread: world.thread,
+        text: text.into(),
+        attachments: Vec::new(),
+        delivery: Delivery::Steer,
+    };
+    let (more, again) = (steer("more"), steer("again"));
+    world.send("one");
+    world.report(ProviderEvent::Working);
+    world.steer = true;
+    let item = |decision: &Decision| match &decision.events[..] {
+        [Event::Item(it)] => it.clone(),
+        other => panic!("{other:?}"),
+    };
+    let first = item(&world.run(more));
+    let second = item(&world.run(again));
+    assert!(first.unread() && second.unread());
+    let read = item(&world.report(ProviderEvent::Read));
+    assert!(read.id == first.id && !read.unread());
+    // Nobody waits for that any more once the turn is over.
+    world.report(finished());
+    assert!(world.state.open_items.is_empty());
+    assert!(world.report(ProviderEvent::Read).events.is_empty());
 }
 
 #[test]

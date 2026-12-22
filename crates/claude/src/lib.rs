@@ -222,6 +222,7 @@ fn undetected(installed: bool) -> Account {
         problem: (!installed).then(|| MISSING.into()),
         capabilities: Capabilities {
             steer: true,
+            reads: true,
             resume: true,
             fork: true,
             modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full],

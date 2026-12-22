@@ -22,6 +22,8 @@ pub struct Context {
     pub now: Time,
     /// The thread's provider takes messages into a running turn.
     pub steer: bool,
+    /// Whether it says when it has read one.
+    pub reads: bool,
     pub goals: Goals,
 }
 
@@ -837,6 +839,7 @@ impl State {
         }
         if delivery == Delivery::Steer && context.steer && listens && !turn.compacts {
             let item = said(id, turn.id, message.clone());
+            let item = Item { started: context.reads.then_some(context.now), ..item };
             let (text, attachments) = message;
             return Ok(Decision {
                 events: vec![Event::Item(item)],
@@ -1084,6 +1087,13 @@ impl State {
                     ended: before.filter(|_| !open).map(|_| context.now),
                     kind,
                 }));
+            }
+            ProviderEvent::Read => {
+                // Their ids count up with the time.
+                let mut waiting = self.open_items.values().filter(|it| it.thread == id);
+                let first = waiting.find(|it| matches!(it.kind, ItemKind::User { .. }));
+                let read = first.map(|it| Item { ended: Some(context.now), ..it.clone() });
+                decision.events.extend(read.map(Event::Item));
             }
             ProviderEvent::Append { id: item, text } => {
                 if turn.is_some() && !text.is_empty() {

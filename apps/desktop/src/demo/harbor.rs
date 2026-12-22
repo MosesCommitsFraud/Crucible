@@ -400,6 +400,7 @@ pub const SCENES: &[Scene] = &[
             app.ask_to_relocate(thread);
         }
     }),
+    ("harbor-steered", steered),
     ("harbor-stopped", |app| {
         show(app, "Sync offline edits on reconnect");
         let Some(id) = app.open else { return };
@@ -1257,7 +1258,6 @@ fn callouts(app: &mut App) {
     answered(app, ANSWER.into());
 }
 
-/// A side chat in its tab, new or with a question in it.
 /// A message that refers to a part of an answer, and one more that is being written.
 fn quoted(app: &mut App) {
     show(app, "Sync offline edits on reconnect");
@@ -1279,6 +1279,24 @@ fn quoted(app: &mut App) {
     app.rewrite(format!("And what about {quote} on a slow line?"));
 }
 
+/// Two messages into a turn under way, of which the agent has read the first one.
+fn steered(app: &mut App) {
+    show(app, "Dark mode for the notes editor");
+    let last = app.chat.items().last().expect("it was asked").clone();
+    let user = |text: &str| ItemKind::User { text: text.into(), attachments: Vec::new() };
+    let answer = "The contrast is at AA everywhere now. The selection was the only place below it.";
+    let said = [
+        (user("Keep the contrast at AA."), Some(NOW), Some(NOW)),
+        (ItemKind::Text { text: answer.into() }, None, None),
+        (user("And leave the charts for later."), Some(NOW), None),
+    ];
+    for (at, (kind, started, ended)) in said.into_iter().enumerate() {
+        let more = Item { id: ItemId::new(), kind, started, ended, ..last };
+        app.hear(Update::Event { seq: 90 + at as u64, event: Event::Item(more) }.into());
+    }
+}
+
+/// A side chat in its tab, new or with a question in it.
 fn side_chat(app: &mut App, asked: bool) {
     show(app, "Sync offline edits on reconnect");
     let open = app.thread().expect("it is shown").clone();

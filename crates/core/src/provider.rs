@@ -12,6 +12,8 @@ pub enum ProviderEvent {
     },
     /// The provider took the message and works on it.
     Working,
+    /// It has read the first message into the turn that it had not read yet.
+    Read,
     /// An item is new or changed. The adapter keeps the id for as long as it updates the item.
     Item {
         id: ItemId,

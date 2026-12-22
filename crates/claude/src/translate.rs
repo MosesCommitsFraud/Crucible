@@ -435,7 +435,7 @@ impl Translator {
 
     fn user(&mut self, line: &Value, step: &mut Step) {
         if let Some(uuid) = line["uuid"].as_str() {
-            self.steers.remove(uuid);
+            step.events.extend(self.steers.remove(uuid).then_some(ProviderEvent::Read));
         }
         let Some(blocks) = line["message"]["content"].as_array() else { return };
         let results = blocks.iter().filter(|block| block["type"] == "tool_result");

@@ -26,6 +26,7 @@ pub use address::file_address;
 mod asks;
 mod bar;
 mod devices;
+mod edges;
 mod find;
 pub mod icons;
 mod pages;
@@ -163,6 +164,8 @@ pub struct Browsing {
     /// A side of the page's size while it is written, and what the other one stays in proportion to.
     side: Option<(size::Side, TextEdit)>,
     keeps_shape: bool,
+    /// The size of the page when the drag of one of its edges began, and how large a point of it was on the screen.
+    dragged: Option<(size::Size, f32)>,
     /// What can be tried is shown where a page did not come.
     details: bool,
     /// The page's console is open below it.
@@ -211,6 +214,7 @@ impl Default for Browsing {
             devices: MenuState::default(),
             side: None,
             keeps_shape: false,
+            dragged: None,
             details: false,
             console: false,
             answering: asks::Answering::default(),
@@ -273,7 +277,8 @@ impl Browsing {
             return wide / self.size.0.max(1) as f32;
         }
         let fit = self.view.size.map_or(1.0, |it| {
-            (self.room.0 / f32::from(it.width)).min(self.room.1 / f32::from(it.height)).max(0.05)
+            let room = self.room_of_page();
+            (room.0 / f32::from(it.width)).min(room.1 / f32::from(it.height)).clamp(0.05, 1.0)
         });
         fit * self.view.times()
     }
@@ -285,7 +290,14 @@ impl Browsing {
         }
         let times = self.shown_at();
         let before = |room: f32, points: u32| ((room - points as f32 * times) / 2.0).max(0.0);
-        (before(self.room.0, self.size.0), before(self.room.1, self.size.1))
+        let room = self.room_of_page();
+        ((self.room.0 - room.0) / 2.0 + before(room.0, self.size.0), before(room.1, self.size.1))
+    }
+
+    /// The place without what a page of its own size is dragged by.
+    fn room_of_page(&self) -> (f32, f32) {
+        let rail = if self.view.size.is_some() { edges::RAIL } else { 0.0 };
+        ((self.room.0 - 2.0 * rail).max(1.0), (self.room.1 - rail).max(1.0))
     }
 
     fn place_wide(&self) -> f32 {
@@ -295,6 +307,11 @@ impl Browsing {
     /// The shape of what is shown.
     pub fn page_size(&self) -> (f32, f32) {
         (self.size.0.max(1) as f32, self.size.1.max(1) as f32)
+    }
+
+    #[cfg(test)]
+    pub fn keep_shape(&mut self, keeps: bool) {
+        self.keeps_shape = keeps;
     }
 
     /// Whether there is something to look at.

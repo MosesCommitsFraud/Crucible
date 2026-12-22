@@ -7,7 +7,7 @@ use crucible_proto::{BrowserInput, BrowserPage, BrowserSaid, PointerButton};
 use crucible_theme::{font, icons};
 use rune::{El, KeyEvent, ScrollSpec, SurfaceFit, Tx, col, icon, row, spacer, text};
 
-use super::{Browsing, PAGE, asks, bar, devices, find, lock, pointer, start};
+use super::{Browsing, PAGE, asks, bar, devices, edges, find, lock, pointer, start};
 use crate::app::App;
 
 pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
@@ -82,6 +82,7 @@ fn place(app: &App, ended: Option<El>, name: String, floats: bool, look: &Look, 
     drop(live);
     let body = ended.unwrap_or_else(|| picture(browsing, name, floats, look));
     let choices = if shown { asks::choices(browsing, look, layer) } else { None };
+    let edges = if shown && !floats { edges::edges(browsing, look) } else { Vec::new() };
     let pointer = if shown { pointer::pointer(browsing, look) } else { None };
     col()
         .key("page-place")
@@ -90,6 +91,7 @@ fn place(app: &App, ended: Option<El>, name: String, floats: bool, look: &Look, 
         .min_h(0.0)
         .clip_rounded(0.0)
         .child(body)
+        .children(edges)
         .children(choices)
         .children(pointer)
         .children(above)
@@ -147,15 +149,23 @@ fn picture(browsing: &Browsing, name: String, floats: bool, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let (wide, high) = browsing.pixels.size();
     let scale = browsing.size.2.max(0.5) / browsing.shown_at();
-    // In the page's own size at the zoom, so that a place on it is a place in the page.
+    let sized = browsing.view.size.is_some() && !floats;
+    // In the page's own size at the zoom, so that a place on it is a place in the page. One of its own size already
+    // has it before its new picture is there.
+    let (wide_at, high_at) = if sized && wide > 0 {
+        let times = browsing.shown_at();
+        (browsing.size.0 as f32 * times, browsing.size.1 as f32 * times)
+    } else {
+        (wide as f32 / scale, high as f32 / scale)
+    };
     let picture = rune::el()
         .key("picture")
-        .size(wide as f32 / scale, high as f32 / scale)
+        .size(wide_at, high_at)
         .pixels_fit(&browsing.pixels, SurfaceFit::Fit)
         .a11y_hidden();
     let pictured = row().key("pictured").w_full().child(spacer()).child(picture).child(spacer());
-    let sized = browsing.view.size.is_some() && !floats;
-    let pictured = if sized { pictured.h_full().center_y() } else { pictured };
+    let pictured =
+        if sized { pictured.h_full().center_y().px(edges::RAIL).pb(edges::RAIL) } else { pictured };
     // Around a page of its own size, so that its edges show.
     let around = if sized { theme.raised } else { theme.card };
     let starting = (wide == 0).then(|| {

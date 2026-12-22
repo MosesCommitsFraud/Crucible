@@ -94,6 +94,42 @@ impl Size {
         };
         (u32::from(new.width) * u32::from(new.height) <= AREA).then_some(new)
     }
+
+    /// Grown by so many points, or shrunk. Where the shape is kept, the side that changes more leads.
+    pub fn grown(self, (wider, higher): (f32, f32), keeps_shape: bool) -> Self {
+        let (wide, high) = (f32::from(self.width), f32::from(self.height));
+        let side = |it: f32| it.round().clamp(f32::from(SIDE.0), f32::from(SIDE.1)) as u16;
+        let (width, height) = if keeps_shape {
+            if (wider / wide).abs() >= (higher / high).abs() {
+                shaped(wide + wider, wide / high)
+            } else {
+                let (height, width) = shaped(high + higher, high / wide);
+                (width, height)
+            }
+        } else {
+            let (width, height) = (side(wide + wider), side(high + higher));
+            let most = |other: u16| (AREA / u32::from(other)).max(SIDE.0.into()) as u16;
+            if wider.abs() >= higher.abs() {
+                (width.min(most(height)), height)
+            } else {
+                (width, height.min(most(width)))
+            }
+        };
+        let same = (width, height) == (self.width, self.height);
+        Self { width, height, device: self.device.filter(|_| same) }
+    }
+}
+
+/// The nearest a side can come to `wanted` and the other side to it, which is `shape` times shorter.
+fn shaped(wanted: f32, shape: f32) -> (u16, u16) {
+    let (least, most) = (f32::from(SIDE.0), f32::from(SIDE.1));
+    let least = least.max(least * shape).ceil();
+    let most = most.min(most * shape).min((AREA as f32 * shape).sqrt()).floor();
+    let mut side = wanted.round().min(most).max(least);
+    while side * (side / shape).round() > AREA as f32 && side > least {
+        side -= 1.0;
+    }
+    (side as u16, (side / shape).round() as u16)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,6 +173,21 @@ mod tests {
         assert_eq!(phone.with(Side::Height, 700, false).map(|it| (it.width, it.height)), Some((375, 700)));
         assert_eq!(phone.with(Side::Height, 100, false), None);
         assert_eq!(Size::free(3840.0, 2160.0).with(Side::Height, 3000, false), None);
+    }
+
+    #[test]
+    fn a_page_grows_and_may_keep_its_shape() {
+        let phone = Size::of(0).unwrap();
+        let sides = |it: Size| (it.width, it.height, it.device);
+        assert_eq!(sides(phone.grown((25.0, 0.0), false)), (400, 667, None));
+        assert_eq!(sides(phone.grown((0.2, 0.0), false)), (375, 667, Some(0)));
+        assert_eq!(sides(phone.grown((-900.0, -900.0), false)), (240, 240, None));
+        assert_eq!(sides(phone.grown((375.0, 0.0), true)), (750, 1334, None));
+        assert_eq!(sides(phone.grown((5.0, 667.0), true)), (750, 1334, None));
+        let large = Size::free(3840.0, 2160.0);
+        assert_eq!(sides(large.grown((0.0, 500.0), false)), (3840, 2160, None));
+        let kept = large.grown((0.0, 500.0), true);
+        assert!(u32::from(kept.width) * u32::from(kept.height) <= AREA);
     }
 
     #[test]

@@ -1318,11 +1318,12 @@ async fn what_cannot_be_published_leaves_no_server_behind() {
         let (repository, remote) = (repository.to_owned(), "origin".to_owned());
         Call::Publish { thread, publish: Publish { host, repository, private: true, remote, ssh: true } }
     };
-    for (repository, reason) in
-        [("app", None), ("/app", None), ("team/", None), ("team/app", Some(Reason::NotOffered))]
-    {
+    // Such a server also wants to know the project.
+    for repository in ["app", "/app", "team/", "team/app"] {
         match soon(app.client.call(publish(repository))).await {
-            Err(ClientError::Refused(it)) => assert_eq!(it.reason, reason, "{repository}: {it:?}"),
+            Err(ClientError::Refused(it)) => {
+                assert_eq!(it.kind, FailureKind::Invalid, "{repository}: {it:?}")
+            }
             other => panic!("{repository}: {other:?}"),
         }
     }

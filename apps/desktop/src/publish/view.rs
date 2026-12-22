@@ -36,6 +36,7 @@ fn hint(kind: HostKind) -> &'static str {
     match kind {
         HostKind::Gitlab => "group/project",
         HostKind::Bitbucket => "workspace/repository",
+        HostKind::Azure => "organization/project/repository",
         _ => "owner/repo",
     }
 }

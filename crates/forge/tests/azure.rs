@@ -613,3 +613,20 @@ async fn it_is_abandoned_renamed_and_taken_up_again() {
         [json!({ "status": "abandoned" }), json!({ "status": "active" }), json!({ "title": "Better" })]
     );
 }
+
+#[tokio::test]
+async fn a_repository_is_made_in_a_project() {
+    let made = json!({
+        "name": "app", "project": { "name": "My App" }, "webUrl": "https://dev.azure.com/work/My%20App/_git/app",
+        "sshUrl": "git@ssh.dev.azure.com:v3/work/My%20App/app",
+        "remoteUrl": "https://work@dev.azure.com/work/My%20App/_git/app",
+    });
+    let stand = server(vec![said("POST {P}/git/repositories", made)]).await;
+    let made = stand.azure.make().await.unwrap();
+    assert_eq!(stand.changed(), [("POST {P}/git/repositories".into(), json!({ "name": "app" }))]);
+    assert_eq!(
+        (made.name.as_str(), made.ssh.as_str()),
+        ("My App/app", "git@ssh.dev.azure.com:v3/work/My%20App/app")
+    );
+    assert!(made.page.ends_with("/_git/app") && made.https.starts_with("https://work@"));
+}

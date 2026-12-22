@@ -22,7 +22,7 @@ pub struct Azure {
     /// The page of the organization, `https://dev.azure.com/work`.
     base: String,
     project: String,
-    repository: String,
+    pub(crate) repository: String,
     /// The header that says who asks, or `None` to have `az` say it.
     header: Option<String>,
 }
@@ -44,8 +44,13 @@ impl Azure {
         Self { folder: folder.to_owned(), base, project, repository, header: Some(header) }
     }
 
+    /// Who is signed in.
+    pub async fn account() -> Option<String> {
+        sign_in::account().await
+    }
+
     /// The address of something in the project.
-    fn at(&self, rest: &str) -> String {
+    pub(crate) fn at(&self, rest: &str) -> String {
         format!("{}/_apis/{rest}", part(&self.project))
     }
 
@@ -115,7 +120,7 @@ impl Azure {
         }
     }
 
-    async fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, Failure> {
+    pub(crate) async fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, Failure> {
         read(&self.say(method, path, Some(body)).await?)
     }
 

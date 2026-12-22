@@ -34,6 +34,17 @@ pub async fn header() -> Result<String, Failure> {
     Ok(header)
 }
 
+/// Who is signed in, or nothing if nobody is. A token does not say whose it is.
+pub async fn account() -> Option<String> {
+    if std::env::var("AZURE_DEVOPS_EXT_PAT").is_ok_and(|it| !it.is_empty()) {
+        return Some(String::new());
+    }
+    let mut command = Command::new(PROGRAM);
+    command.args(["account", "show", "--query", "user.name", "--output", "tsv", "--only-show-errors"]);
+    let said = run(command, &std::env::temp_dir(), "").await.ok().filter(|it| it.fine)?;
+    Some(said.out.trim().to_owned()).filter(|it| !it.is_empty())
+}
+
 async fn pass(program: &Path) -> Result<String, Failure> {
     let mut command = Command::new(program);
     command.args(["account", "get-access-token", "--resource", SERVER]);

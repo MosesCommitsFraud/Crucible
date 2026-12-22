@@ -273,7 +273,10 @@ impl Azure {
             | PullAct::Reword { .. }
             | PullAct::React { .. }
             | PullAct::Rerun { .. }
-            | PullAct::DeleteBranch => return Err(Reason::NotOffered.into()),
+            | PullAct::DeleteBranch
+            | PullAct::Revert
+            | PullAct::AllowRuns
+            | PullAct::Maintainers { .. } => return Err(Reason::NotOffered.into()),
         };
         self.send("PATCH", &path, &asked).await.map(drop)
     }
@@ -303,7 +306,7 @@ impl Azure {
                 let asked = json!({ "autoCompleteSetBy": { "id": NOBODY } });
                 return self.send("PATCH", &self.one(number, ""), &asked).await.map(drop);
             }
-            MergeAct::Update => return Err(Reason::NotOffered.into()),
+            MergeAct::Update | MergeAct::UpdateByRebase => return Err(Reason::NotOffered.into()),
             MergeAct::Merge { how, delete } => (how, delete, false),
             MergeAct::Auto(how) => (how, false, true),
         };
@@ -581,6 +584,8 @@ fn merge_box(said: &Value, checks: &[Check], rules: Rules) -> MergeBox {
         auto: set.then_some(way),
         can_auto: !set && state == MergeState::Blocked,
         can_update: false,
+        behind: None,
+        can_rebase: false,
         queued: false,
         deletes_branch: options["deleteSourceBranch"] == true,
         foreign: said["forkSource"].is_object(),

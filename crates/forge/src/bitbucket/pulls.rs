@@ -183,7 +183,10 @@ impl Bitbucket {
             | PullAct::Ready
             | PullAct::React { .. }
             | PullAct::Rerun { .. }
-            | PullAct::DeleteBranch => return Err(Reason::NotOffered.into()),
+            | PullAct::DeleteBranch
+            | PullAct::Revert
+            | PullAct::AllowRuns
+            | PullAct::Maintainers { .. } => return Err(Reason::NotOffered.into()),
         };
         self.send("PUT", &self.one(number, ""), &asked).await.map(drop)
     }
@@ -447,6 +450,8 @@ fn merge_box(said: &Value, checks: &[Check], conflicts: Option<bool>) -> MergeBo
         auto: None,
         can_auto: false,
         can_update: false,
+        behind: None,
+        can_rebase: false,
         queued: said["queued"] == true,
         deletes_branch: said["close_source_branch"] == true,
         foreign: said["source"]["repository"]["full_name"] != said["destination"]["repository"]["full_name"],

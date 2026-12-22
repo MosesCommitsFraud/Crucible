@@ -3427,6 +3427,15 @@ pub struct PullCan {
     pub delete_branch: bool,
     /// See what one of its commits changes.
     pub commits: bool,
+    /// A pull request that takes its changes back.
+    #[serde(default)]
+    pub revert: bool,
+    /// Runs of its checks wait until somebody of the repository allows them.
+    #[serde(default)]
+    pub allow_runs: bool,
+    /// Whether those of the repository may push to its branch, where the user may say so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maintainers: Option<bool>,
 }
 
 /// What is done with a pull request from its page, apart from merging it.
@@ -3467,6 +3476,14 @@ pub enum PullAct {
         url: String,
     },
     DeleteBranch,
+    /// Opens another one that takes its changes back.
+    Revert,
+    /// Lets the runs of its checks begin that wait for somebody of the repository.
+    AllowRuns,
+    /// Says whether those of the repository may push to its branch.
+    Maintainers {
+        may: bool,
+    },
 }
 
 /// What people can answer without words.
@@ -3521,6 +3538,12 @@ pub struct MergeBox {
     /// The user may bring its branch up to date with the base.
     #[serde(default)]
     pub can_update: bool,
+    /// How many commits of the base its branch lacks, where the forge says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behind: Option<u64>,
+    /// It can be brought up to date by putting its commits onto the base, too.
+    #[serde(default)]
+    pub can_rebase: bool,
     /// It waits in the merge queue.
     #[serde(default)]
     pub queued: bool,
@@ -3562,6 +3585,8 @@ pub enum MergeAct {
     StopAuto,
     /// Merges the base into its branch.
     Update,
+    /// Puts its commits onto the newest one of the base.
+    UpdateByRebase,
 }
 
 /// What a pull request of a repository can be given.

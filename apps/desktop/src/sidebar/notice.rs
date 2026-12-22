@@ -59,7 +59,14 @@ pub fn notice(notice: &Notice, app: &App, look: &Look) -> El {
     let words = text(said.clone()).key("words").font(font::TINY).color(t.sidebar_muted);
     // What does not fit goes to a line of its own, and only the lowest is seen: first the words leave and then
     // those of the button.
-    let line = row().key("notice").w_full().gap(4.0).flex_wrap().justify_end().child(words.help(said)).children(undo);
+    let line = row()
+        .key("notice")
+        .w_full()
+        .gap(4.0)
+        .flex_wrap()
+        .justify_end()
+        .child(words.help(said))
+        .children(undo);
     col()
         .key("room")
         .grow(1.0)

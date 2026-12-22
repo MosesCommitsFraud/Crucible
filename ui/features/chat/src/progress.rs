@@ -1,6 +1,6 @@
 //! What a conversation says about its state: what is still to do, and who else works on it.
 
-use crucible_proto::{Context, Item, ItemKind, Time, Tool, ToolClass, ToolState};
+use crucible_proto::{Context, Item, ItemKind, Time, Tool, ToolClass, ToolState, TurnId};
 
 use crate::Chat;
 
@@ -60,13 +60,21 @@ impl Chat {
 
     /// Who worked for the agent in the last turn.
     pub fn agents(&self, now: Time) -> Vec<Agent<'_>> {
-        let Some(turn) = self.conversation.as_ref().and_then(|it| it.1.turns.last()) else {
-            return Vec::new();
-        };
+        let last = self.conversation.as_ref().and_then(|it| it.1.turns.last()).map(|it| it.id);
+        last.map(|it| self.workers(Some(it), now)).unwrap_or_default()
+    }
+
+    /// Who ever worked for the agent, the first one first.
+    pub fn all_agents(&self, now: Time) -> Vec<Agent<'_>> {
+        self.workers(None, now)
+    }
+
+    /// Only those of this turn, if it is given.
+    fn workers(&self, turn: Option<TurnId>, now: Time) -> Vec<Agent<'_>> {
         let tools: Vec<_> = self
             .items()
             .iter()
-            .filter(|it| it.turn == turn.id)
+            .filter(|it| turn.is_none_or(|turn| it.turn == turn))
             .filter_map(|it| match &it.kind {
                 ItemKind::Tool(tool) => Some((it, tool)),
                 _ => None,

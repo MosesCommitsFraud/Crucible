@@ -89,6 +89,7 @@ fn content(app: &App, look: &Look, lights: f32, buttons: f32, end: Option<El>, l
         Tab::Browser | Tab::Page(_) => browser::browser(app, look, layer),
         Tab::Terminal(_) => terminals::panes(app, look, Spot::Beside),
         Tab::Thread(_) => aside::pane(app, look),
+        Tab::Subagents => crate::subagents::pane(app, look),
         Tab::Pulls => pull_list::beside(app, look, app.panel_width() - 1.0, layer),
         Tab::Issues => issue_list::beside(app, look, app.panel_width() - 1.0, layer),
         Tab::Pull(..) => {

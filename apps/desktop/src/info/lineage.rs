@@ -1,7 +1,7 @@
 //! Who gave the open thread its task and who works for it, and the team it leads.
 
 use crucible_chat::Agent;
-use crucible_kit::{Look, duration, working};
+use crucible_kit::{Button, Kind, Look, Size, duration, working};
 use crucible_proto::{Team, Thread, ThreadId, ToolState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Tx, icon, row, spacer, text};
@@ -9,6 +9,7 @@ use rune_kit::{Menu, MenuItem, Placement, Switch};
 
 use super::lines::{NOTE, WIDE, bare, faint, heading, line, name, pressed, section, sign, split};
 use crate::app::App;
+use crate::tabs::Tab;
 
 /// The threads and the subagents around the open one. Those that are done are folded away.
 pub fn threads(app: &App, look: &Look) -> Option<El> {
@@ -79,7 +80,15 @@ pub fn threads(app: &App, look: &Look) -> Option<El> {
         0 => texts.lineage.to_owned(),
         count => texts.lineage_running.replacen("{}", &count.to_string(), 1),
     };
-    section("lineage", std::iter::once(heading(&said, None, look)).chain(lines).collect())
+    let all = app.has_subagents().then(|| {
+        let shown = app.panel.open && app.panel.shown == Tab::Subagents;
+        let label = if shown { texts.close_panel } else { texts.show_subagents };
+        let button =
+            Button::sign(&icons::PANEL_RIGHT, label).kind(Kind::GhostMuted).size(Size::Xs).sign_size(14.0);
+        let toggle = |app: &mut App| app.toggle_tab(Tab::Subagents);
+        button.help(label).build(look, toggle).key("subagents").expanded(shown)
+    });
+    section("lineage", std::iter::once(heading(&said, all, look)).chain(lines).collect())
 }
 
 /// At the end of the line of the thread that the open one branched off from.

@@ -1,0 +1,287 @@
+//! Everyone who works for the open thread, in a tab beside it.
+
+use crucible_chat::Agent;
+use crucible_kit::{Button, Kind, Look, Size, duration, empty, spinner};
+use crucible_proto::{Account, Thread, ThreadId, Time, ToolState, TurnState};
+use crucible_theme::{font, icons, size};
+use rune::{Color, Cursor, El, ScrollSpec, Tx, col, el, icon, row, spacer, text};
+
+use crate::app::App;
+use crate::emblem::agent as logo;
+use crate::overview::{Status, ago, status};
+use crate::picker::short_name;
+use crate::usage::model_name;
+
+/// How far a subagent of a subagent is moved in, and how often at most.
+const STEP: f32 = 20.0;
+const DEEP: usize = 3;
+
+/// What someone who works for the thread is at.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum At {
+    Works,
+    /// The user has to say something first.
+    Asks(&'static str),
+    Done,
+    Failed,
+    Stopped,
+}
+
+impl App {
+    /// Those with a task from this thread and those with one from them, each below who gave it.
+    fn working_for(&self, thread: ThreadId) -> Vec<(ThreadId, usize)> {
+        let mut found = Vec::new();
+        let mut waiting = vec![(thread, 0)];
+        while let Some((of, deep)) = waiting.pop() {
+            if deep > 0 {
+                found.push((of, deep - 1));
+            }
+            let known = |it: &ThreadId| self.state.threads.contains_key(it);
+            let mut given: Vec<_> = self.tasks.iter().filter(|it| *it.1 == of).map(|it| *it.0).collect();
+            given.retain(|it| known(it) && *it != thread && found.iter().all(|(there, _)| there != it));
+            // The numbers count up with the time, and the last one is taken first.
+            given.sort();
+            waiting.extend(given.into_iter().rev().map(|it| (it, deep + 1)));
+        }
+        found
+    }
+
+    /// Whether anyone works for the open thread or did.
+    pub fn has_subagents(&self) -> bool {
+        self.open.is_some_and(|open| self.tasks.values().any(|it| *it == open))
+            || !self.chat.all_agents(self.now).is_empty()
+    }
+}
+
+pub fn pane(app: &App, look: &Look) -> El {
+    let texts = look.texts;
+    let page = col().key("subagents").w_full().grow(1.0).min_h(0.0);
+    let Some(open) = app.open else { return page };
+    let threads = app.working_for(open);
+    let own = app.chat.all_agents(app.now);
+    if threads.is_empty() && own.is_empty() {
+        return page.child(empty(look, &icons::BOT, texts.no_subagents, texts.no_subagents_detail, None));
+    }
+    let mut states = Vec::new();
+    let mut lines = Vec::new();
+    for (id, deep) in threads {
+        let Some(thread) = app.state.threads.get(&id) else { continue };
+        let at = at(app, thread, look);
+        states.push(at);
+        lines.push(task(app, thread, at, deep, look));
+    }
+    let provider = app.thread().and_then(|it| account_of(app, it)).map(|it| it.provider.as_str());
+    for agent in &own {
+        states.push(of_tool(agent.state));
+        lines.push(helper(agent, provider, look));
+    }
+    let list = col().key("list").w_full().padding(6.0).role("list").label(texts.subagents).children(lines);
+    let scrolled =
+        col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(list);
+    let edge = look.theme.t.border;
+    let foot = row()
+        .key("foot")
+        .w_full()
+        .px(10.0)
+        .py(6.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], edge.alpha(edge.a * 0.6))
+        .child(small(counted(&states, look), look).key("said").truncate().shrink());
+    page.child(scrolled).child(foot)
+}
+
+fn account_of<'a>(app: &'a App, thread: &Thread) -> Option<&'a Account> {
+    app.accounts.iter().find(|it| it.id == thread.account)
+}
+
+fn at(app: &App, thread: &Thread, look: &Look) -> At {
+    match status(app, thread) {
+        Status::Permission | Status::Plan => At::Asks(look.texts.needs_approval),
+        Status::Question => At::Asks(look.texts.needs_input),
+        Status::Working(_) => At::Works,
+        Status::Limited | Status::Failed => At::Failed,
+        Status::Idle(_) => {
+            let last = app.state.turns.get(&thread.id).map(|it| it.state);
+            let cut = matches!(last, Some(TurnState::Stopped | TurnState::Interrupted));
+            if cut { At::Stopped } else { At::Done }
+        }
+    }
+}
+
+fn of_tool(state: ToolState) -> At {
+    match state {
+        ToolState::Running => At::Works,
+        ToolState::Done => At::Done,
+        ToolState::Failed => At::Failed,
+        ToolState::Cancelled => At::Stopped,
+    }
+}
+
+/// How many are at what, and how many there are.
+fn counted(all: &[At], look: &Look) -> String {
+    let texts = look.texts;
+    let many = |which: fn(&At) -> bool| all.iter().filter(|it| which(it)).count();
+    let parts = [
+        (many(|it| matches!(it, At::Works | At::Asks(_))), texts.agents_working),
+        (many(|it| *it == At::Done), texts.agents_done),
+        (many(|it| *it == At::Failed), texts.agents_failed),
+        (many(|it| *it == At::Stopped), texts.agents_stopped),
+    ];
+    let said = parts.into_iter().filter(|it| it.0 > 0);
+    let said = said.map(|(many, words)| words.replacen("{}", &many.to_string(), 1));
+    said.chain([(texts.subagents_count)(all.len())]).collect::<Vec<_>>().join(" · ")
+}
+
+fn small(said: String, look: &Look) -> El {
+    text(said).font(font::TINY).color(look.theme.t.muted_foreground)
+}
+
+/// The logo of who works, with a dot that says how it stands.
+fn face(provider: Option<&str>, at: At, look: &Look) -> El {
+    let t = &look.theme.t;
+    let sign = match provider {
+        Some(it) => logo(it, look, 14.0),
+        None => icon(&icons::BOT, 14.0).color(t.muted_foreground),
+    };
+    let ink = match at {
+        At::Works | At::Asks(_) => t.info,
+        At::Done => t.success,
+        At::Failed => t.destructive,
+        At::Stopped => t.muted_foreground.alpha(t.muted_foreground.a * 0.6),
+    };
+    let dot = row().key("dot").absolute(14.0, 14.0).size(12.0, 12.0).center().radius(6.0).fill(t.background);
+    let dot = dot.child(el().size(8.0, 8.0).radius(4.0).fill(ink));
+    row()
+        .key("face")
+        .size(24.0, 24.0)
+        .center()
+        .radius(12.0)
+        .fill(t.muted)
+        .border(1.0, t.border.alpha(t.border.a * 0.7))
+        .child(sign)
+        .child(dot)
+        .a11y_hidden()
+}
+
+/// How it stands and how long it took.
+fn trailing(at: At, took: Option<Time>, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let (said, ink): (_, Color) = match at {
+        At::Works => (Some(texts.agent_runs), t.info),
+        At::Asks(what) => (Some(what), t.info),
+        At::Failed => (Some(texts.failed), t.destructive),
+        At::Done => (took.is_none().then_some(texts.agent_ran), t.muted_foreground),
+        At::Stopped => (took.is_none().then_some(texts.cancelled), t.muted_foreground),
+    };
+    let dot = (said.is_some() && took.is_some()).then(|| text("·").font(font::TINY).color(ink).a11y_hidden());
+    row()
+        .key("state")
+        .gap(4.0)
+        .center_y()
+        .children(said.map(|it| text(it).key("said").font(font::TINY).color(ink)))
+        .children(dot)
+        .children(took.map(|it| small(duration(texts, it), look).key("took")))
+}
+
+/// Two lines beside the face: what it is about and how it stands, and below that what it did last.
+fn line(face: El, title: &str, end: El, below: Vec<El>, deep: usize, look: &Look) -> El {
+    let t = &look.theme.t;
+    let title = text(title.to_owned()).key("title").font(font::UI_MEDIUM).color(t.foreground);
+    let first = row()
+        .key("first")
+        .w_full()
+        .gap(6.0)
+        .center_y()
+        .child(title.truncate().shrink())
+        .child(spacer())
+        .child(end.group_opacity(1.0, 0.0));
+    let below = (!below.is_empty()).then(|| row().key("below").w_full().gap(6.0).center_y().children(below));
+    let deep = deep.min(DEEP);
+    let edge = t.border.alpha(t.border.a * 0.7);
+    // Leads from who gave the task to who has it.
+    let branch = (deep > 0).then(|| {
+        let at = STEP * deep as f32;
+        el().key("branch").absolute(at, 0.0).size(8.0, 21.0).border_sides([0.0, 0.0, 1.0, 1.0], edge)
+    });
+    row()
+        .w_full()
+        .py(6.0)
+        .pr(6.0)
+        .pl(8.0 + STEP * deep as f32)
+        .gap(10.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .children(branch)
+        .child(face)
+        .child(col().key("words").grow(1.0).min_w(0.0).child(first).children(below))
+}
+
+/// A thread with a task from the open one, or from one of those.
+fn task(app: &App, thread: &Thread, at: At, deep: usize, look: &Look) -> El {
+    let (t, texts, id) = (&look.theme.t, look.texts, thread.id);
+    let account = account_of(app, thread);
+    let title = crate::aside::title(app, thread, look);
+    let turn = app.state.turns.get(&id);
+    let took = turn.map(|it| it.ended.unwrap_or(app.now).saturating_sub(it.started));
+    let model = thread.model.as_deref().map(|it| model_name(account, Some(it), texts));
+    let model = model.map(|it| small(short_name(&it).to_owned(), look).key("model"));
+    let own =
+        thread.branch.as_deref().filter(|it| app.thread().and_then(|it| it.branch.as_deref()) != Some(*it));
+    let branch = own.map(|it| {
+        let sign = icon(&icons::GIT_BRANCH, 10.0).color(t.muted_foreground).a11y_hidden();
+        let name = text(it.to_owned()).font(font::TINY.mono()).color(t.muted_foreground);
+        row().key("branch-name").max_w(112.0).gap(2.0).center_y().child(sign).child(name.truncate().shrink())
+    });
+    let ended = turn.and_then(|it| it.ended).map(|it| small(ago(it, app.now, texts), look).key("ended"));
+    let mut below: Vec<El> = model.into_iter().chain(branch).collect();
+    if let Some(ended) = ended {
+        below.extend([spacer(), ended.group_opacity(1.0, 0.0)]);
+    }
+    let sign = |glyph, name| Button::sign(glyph, name).kind(Kind::GhostMuted).size(Size::Xs).help(name);
+    let stop = matches!(at, At::Works | At::Asks(_)).then(|| {
+        let busy = turn.is_some_and(|it| it.state == TurnState::Stopping);
+        let stop = sign(&icons::PLAYER_STOP_FILLED, texts.stop_subagent).ink(t.destructive).sign_size(12.0);
+        let stop = stop.enabled(!busy).build(look, move |app: &mut App| app.stop_thread(id));
+        if busy {
+            row().size(24.0, 24.0).center().child(spinner(look, 12.0, t.muted_foreground))
+        } else {
+            stop
+        }
+    });
+    let main =
+        sign(&icons::ARROW_UP_RIGHT, texts.open_in_main).build(look, move |app: &mut App| app.open(id));
+    let over = row()
+        .key("over")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .pr(4.0)
+        .gap(2.0)
+        .justify_end()
+        .center_y()
+        .group_opacity(0.0, 1.0)
+        .children(stop.map(|it| it.key("stop")))
+        .child(main.key("main"));
+    let face = face(account.map(|it| it.provider.as_str()), at, look);
+    line(face, title, trailing(at, took, look), below, deep, look)
+        .key(format!("task-{id}"))
+        .hover_group()
+        .hover(t.accent.alpha(t.accent.a * 0.6))
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("button")
+        .label(texts.open_task.replacen("{}", title, 1))
+        .on_press(move |app: &mut App, tx: &mut Tx| app.open_aside(id, tx.mods()))
+        .child(over)
+}
+
+/// One that the agent keeps to itself. There is no thread to open.
+fn helper(agent: &Agent<'_>, provider: Option<&str>, look: &Look) -> El {
+    let at = of_tool(agent.state);
+    let step = agent.step.map(|it| small(it.to_owned(), look).key("step").truncate().shrink());
+    let face = face(provider, at, look);
+    line(face, agent.task, trailing(at, agent.took, look), step.into_iter().collect(), 0, look)
+        .key(format!("agent-{}", agent.call))
+        .role("listitem")
+        .label(agent.task.to_owned())
+        .help(agent.task.to_owned())
+}

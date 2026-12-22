@@ -113,6 +113,7 @@ mod stash;
 mod steps;
 mod storage;
 mod strip;
+mod subagents;
 mod sure;
 mod sync;
 mod table;

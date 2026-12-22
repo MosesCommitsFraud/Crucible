@@ -199,7 +199,7 @@ fn hosts(publishing: &Publishing, look: &Look) -> El {
         name.truncate().min_w(0.0).shrink().grow(1.0)
     };
     let of = |it: &ForgeHost| {
-        let (kind, key) = (it.kind, format!("host-{}", it.kind.name()));
+        let (kind, key) = (it.kind, format!("host-{:?}", it.kind));
         if it.account.is_some() {
             let chosen = publishing.chosen == Some(kind);
             return card(chosen, look, move |app: &mut App| app.choose_forge(kind))

@@ -7,7 +7,7 @@ use crucible_proto::{BrowserInput, BrowserSaid, PointerButton};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, KeyEvent, ScrollSpec, SurfaceFit, Tx, col, icon, row, spacer, text};
 
-use super::{Browsing, PAGE, bar, devices, lock, start};
+use super::{Browsing, PAGE, asks, bar, devices, lock, pointer, start};
 use crate::app::App;
 
 pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
@@ -40,6 +40,23 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let sized = sized.map(|it| devices::devices(app, it, look, layer));
     let name = if page.title.is_empty() { texts.browser_page.to_owned() } else { page.title.clone() };
     let console = browsing.console.then(|| console(&live.said, look));
+    let shown = ended.is_none();
+    let above = asks::above(browsing, live.ask.as_ref(), live.downloaded.first(), look);
+    let body = ended.unwrap_or_else(|| picture(browsing, name, look));
+    drop(live);
+    let choices = if shown { asks::choices(browsing, look, layer) } else { None };
+    let pointer = if shown { pointer::pointer(browsing, look) } else { None };
+    // What the page asks lies above it, also where it did not come yet.
+    let body = col()
+        .key("page-place")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .clip_rounded(0.0)
+        .child(body)
+        .children(choices)
+        .children(pointer)
+        .children(above);
     col()
         .key("browser")
         .w_full()
@@ -50,7 +67,7 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(control(app, look))
         .children(tabs(browsing, look))
         .children(sized)
-        .child(ended.unwrap_or_else(|| picture(browsing, name, look)))
+        .child(body)
         .children(console)
 }
 
@@ -209,7 +226,7 @@ fn picture(browsing: &Browsing, name: String, look: &Look) -> El {
             app.browser.send(&BrowserInput::Wheel { x, y, dx: -wheel.dx, dy: -wheel.dy });
             true
         })
-        .on_key(|app: &mut App, key: &KeyEvent, _: &mut Tx| app.type_in_page(key))
+        .on_key(|app: &mut App, key: &KeyEvent, tx: &mut Tx| app.type_in_page(key, tx))
         .children(starting)
         .child(pictured)
 }

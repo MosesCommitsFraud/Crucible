@@ -41,6 +41,12 @@ Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten 
 - Als Gerät aus der Liste hält sich die Seite für eins mit Berührung. Eine Seite ohne `viewport`-Angabe legt sich dann 980 Punkte breit an, wie auf einem echten Telefon.
 - Ein leerer Tab bietet die letzten Seiten des Projekts an und was der Thread gestartet hat. Diesen Verlauf hält das Fenster auf seinem Rechner, höchstens 50 Seiten je Projekt und ohne Name und Passwort in der Adresse. Inkognito und der eigene Browser eines Subagenten kommen nicht hinein.
 - Kommt eine Seite nicht, zeichnet das Fenster selbst, woran es lag, mit dem Fehlercode von Chromium und „Neu laden“.
+- Was eine Seite fragt (Hinweis, Ja oder Nein, eine Eingabe, das Verlassen, eine Anmeldung per HTTP, Dateien), steht im Fenster über der Seite, denn Chromium hat kein eigenes Fenster dafür. Schaut niemand zu oder wechselt der Nutzer den Tab, gilt es als abgelehnt, sonst stünde die Seite still. Name und Passwort einer Anmeldung gehen nur an diese Seite und werden nicht gespeichert.
+- Auswahllisten zeichnet das Fenster als eigenes Menü. In Rahmen mit eigenem Prozess und ab 2000 Einträgen bleibt es bei Chromium, dort hilft die Tastatur.
+- Kopieren in der Seite legt den Text in die Zwischenablage des Fensters, Einfügen nimmt ihn von dort. Die Zwischenablage auf dem Rechner des Browsers bleibt unberührt.
+- Dateien für eine Seite wählt der Nutzer auf seinem Rechner. Läuft der Browser woanders, reisen sie mit, zusammen höchstens 11 MB.
+- Einen Download legt der Browser auf seinem Rechner ab. Das Fenster fragt, wohin er soll, und holt ihn erst dann. Nicht geholte Downloads verschwinden nach einem Tag.
+- Ein kleiner Zeiger zeigt, wo ein Agent gerade drückt.
 - Ein Port, den ein Programm des Threads öffnet, öffnet sich in einem neuen Tab dieses Browsers und nicht im Browser des Systems. Dort wäre `localhost` dieser Rechner und nicht der des Threads.
 - Öffnet ein Agent einen Tab, sieht ihn das Fenster sofort in der Reihe der Tabs.
 - Den Titel einer Seite meldet die Seite selbst, sobald er sich ändert. Chromium meldet ihn nicht zuverlässig, wenn ein Skript ihn setzt.

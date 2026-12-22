@@ -3,12 +3,14 @@
 //! where the agent runs.
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crucible_client::{ScreenBytes, Screening};
 use crucible_proto::{
-    BrowserAct, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserTab, Cookies, PointerButton,
+    BrowserAct, BrowserAsk, BrowserChoices, BrowserDownload, BrowserInput, BrowserPage, BrowserSaid,
+    BrowserSeen, BrowserTab, Cookies, FilePiece, PointerButton,
 };
 use rune::{ImageCache, Key, KeyEvent, Pixels, TextEdit, Tx, Waker};
 use rune_kit::MenuState;
@@ -19,9 +21,11 @@ use crate::others::Thing;
 use crate::vms::Home;
 
 mod address;
+mod asks;
 mod bar;
 mod devices;
 mod pane;
+mod pointer;
 pub mod size;
 mod start;
 pub mod visits;
@@ -29,6 +33,7 @@ pub mod wishes;
 
 pub use devices::{DeviceMenu, device_name, side_field, turn_button};
 pub use pane::browser;
+pub use pointer::Agent;
 use size::Size;
 
 /// The address bar.
@@ -83,6 +88,19 @@ pub struct Live {
     pub said: Vec<BrowserSaid>,
     /// Why it is not shown, once it ended.
     pub ended: Option<String>,
+    /// What the page waits for.
+    pub ask: Option<BrowserAsk>,
+    /// A menu of the page that is open.
+    pub choices: Option<BrowserChoices>,
+    pub agent: Option<pointer::Agent>,
+    /// Files the page gave that the user did not save or refuse yet.
+    pub downloaded: Vec<BrowserDownload>,
+    saving: Option<asks::Saving>,
+    /// The file that could not be saved.
+    lost: Option<String>,
+    pub copied: Option<String>,
+    /// The tab the page opened.
+    opened: Option<String>,
 }
 
 pub struct Browsing {
@@ -128,6 +146,7 @@ pub struct Browsing {
     details: bool,
     /// The page's console is open below it.
     pub console: bool,
+    answering: asks::Answering,
     /// Points wide and high of the picture's place, and pixels a point of the window.
     room: (f32, f32, f32),
     at: (f32, f32),
@@ -165,6 +184,7 @@ impl Default for Browsing {
             keeps_shape: false,
             details: false,
             console: false,
+            answering: asks::Answering::default(),
             room: (800.0, 600.0, 1.0),
             at: (0.0, 0.0),
             held: PointerButton::None,
@@ -193,6 +213,13 @@ impl Browsing {
             (self.room.0 / f32::from(it.width)).min(self.room.1 / f32::from(it.height)).max(0.05)
         });
         fit * self.view.times()
+    }
+
+    /// Where the page begins in its place: one that is smaller stands in the middle.
+    fn corner(&self) -> (f32, f32) {
+        let times = self.shown_at();
+        let before = |room: f32, points: u32| ((room - points as f32 * times) / 2.0).max(0.0);
+        (before(self.room.0, self.size.0), before(self.room.1, self.size.1))
     }
 
     /// The page as large as its place or of its own size, in points of the page at the zoom.
@@ -265,6 +292,46 @@ pub fn take(bytes: ScreenBytes, live: &Mutex<Live>, show: impl Fn(u32, u32, Vec<
             let had = !live.said.is_empty();
             live.said.clear();
             had
+        }
+        Some(BrowserSeen::Asks(ask)) => {
+            lock(live).ask = ask;
+            true
+        }
+        Some(BrowserSeen::Choices(choices)) => {
+            lock(live).choices = choices;
+            true
+        }
+        Some(BrowserSeen::Copied(words)) => {
+            lock(live).copied = Some(words);
+            true
+        }
+        Some(BrowserSeen::Downloaded(given)) => {
+            lock(live).downloaded.push(given);
+            true
+        }
+        Some(BrowserSeen::Opened(tab)) => {
+            lock(live).opened = Some(tab);
+            true
+        }
+        Some(BrowserSeen::Agent(at)) => {
+            let mut live = lock(live);
+            let count = live.agent.map_or(0, |it| it.count + 1);
+            live.agent = Some(pointer::Agent { at, since: Instant::now(), count });
+            true
+        }
+        Some(BrowserSeen::Piece(piece)) => {
+            let mut live = lock(live);
+            let Some(saving) = &mut live.saving else { return false };
+            let written = match piece {
+                FilePiece::More(bytes) if saving.file.write_all(&bytes).is_ok() => return false,
+                FilePiece::End => true,
+                _ => false,
+            };
+            saving.whole = written;
+            if let Some(saving) = live.saving.take().filter(|it| !it.whole) {
+                live.lost = Some(saving.name.clone());
+            }
+            !written
         }
         None => false,
     }
@@ -530,12 +597,7 @@ impl App {
 
     /// From points of the picture's place to points of the page.
     pub(crate) fn in_page(&self, x: f32, y: f32) -> (f32, f32) {
-        let browsing = &self.browser;
-        let times = browsing.shown_at();
-        // A page smaller than its place stands in the middle.
-        let before = |room: f32, points: u32| ((room - points as f32 * times) / 2.0).max(0.0);
-        let left = before(browsing.room.0, browsing.size.0);
-        let above = before(browsing.room.1, browsing.size.1);
+        let ((left, above), times) = (self.browser.corner(), self.browser.shown_at());
         ((x - left) / times, (y - above) / times)
     }
 
@@ -571,8 +633,19 @@ impl App {
         browsing.send(&input);
     }
 
-    fn type_in_page(&mut self, key: &KeyEvent) -> bool {
+    fn type_in_page(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
         let Some(input) = input_of(key) else { return false };
+        // The clipboard where the browser runs is not the user's.
+        if matches!(&input, BrowserInput::Key { key, modifiers: 2 | 4, .. } if key.eq_ignore_ascii_case("v"))
+        {
+            tx.read_clipboard(|app: &mut App, found, _| {
+                let text = found.text().to_owned();
+                if !text.is_empty() {
+                    app.browser.send(&BrowserInput::Write { text });
+                }
+            });
+            return true;
+        }
         self.browser.send(&input);
         true
     }
@@ -679,5 +752,23 @@ mod tests {
         assert!(!take(ScreenBytes::Bytes(vec![7]), &live, show));
         assert!(take(ScreenBytes::End(None), &live, show));
         assert_eq!(lock(&live).ended.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn a_download_goes_where_the_user_wants_it_or_leaves_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let live = Mutex::new(Live::default());
+        let come = |piece| take(ScreenBytes::Bytes(BrowserSeen::Piece(piece).encode()), &live, |_, _, _| {});
+        // Nobody wants it.
+        assert!(!come(FilePiece::End));
+        for (end, left) in [(FilePiece::End, Some("one two")), (FilePiece::Failed, None)] {
+            let path = folder.path().join("a.txt");
+            lock(&live).saving = Some(asks::Saving::new("a.txt", path.clone()).unwrap());
+            come(FilePiece::More(b"one ".to_vec()));
+            come(FilePiece::More(b"two".to_vec()));
+            assert_eq!(come(end), left.is_none());
+            assert_eq!(std::fs::read_to_string(path).ok().as_deref(), left);
+            assert_eq!(lock(&live).lost.take().is_some(), left.is_none());
+        }
     }
 }

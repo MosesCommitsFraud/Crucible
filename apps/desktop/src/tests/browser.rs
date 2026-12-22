@@ -177,3 +177,37 @@ fn an_empty_tab_offers_the_last_pages_and_what_listens() {
     come(&mut window, page("https://example.com/secret"));
     assert_eq!(window.rt.state.visits.of(project).len(), 2);
 }
+
+#[test]
+fn what_a_page_asks_is_answered_above_it() {
+    use crucible_client::ScreenBytes;
+    use crucible_proto::{Asking, BrowserAsk, BrowserSeen};
+    let mut window = Window::new(|app| *app = scene("browser"));
+    window.settle();
+    let come = |window: &mut Window, seen: BrowserSeen| {
+        let live = window.rt.state.browser.live.clone();
+        crate::browser::take(ScreenBytes::Bytes(seen.encode()), &live, |_, _, _| {});
+        window.rt.update(|app, tx| app.browser_heard(tx));
+        window.settle();
+    };
+    let asked = |window: &Window| window.rt.state.browser.live.lock().unwrap().ask.is_some();
+    let ask = |id, what| BrowserSeen::Asks(Some(BrowserAsk { id, text: "Sure?".into(), what }));
+    come(&mut window, ask(1, Asking::Confirm));
+    window.click("/browser-asks/acts/no");
+    assert!(!asked(&window));
+    // The keyboard is where the answer goes, and what was there is replaced by the next question.
+    for (id, word) in [(2, "Ada"), (3, "Grace")] {
+        come(&mut window, ask(id, Asking::Prompt { written: word.into() }));
+        window.press(Key::Text("!".into()));
+        window.settle();
+        assert_eq!(window.rt.state.browser.answered(), format!("{word}!"));
+    }
+    window.press(Key::Enter);
+    window.settle();
+    assert!(!asked(&window));
+    // What was copied there is on the user's clipboard.
+    let clipboard = rune::clipboard::memory();
+    window.rt.use_clipboard(&clipboard);
+    come(&mut window, BrowserSeen::Copied("a link".into()));
+    assert_eq!(clipboard.text().unwrap().as_str(), "a link");
+}

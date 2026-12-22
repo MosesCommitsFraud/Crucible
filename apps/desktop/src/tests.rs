@@ -643,7 +643,7 @@ fn whatever_takes_the_keyboard_has_a_name_in_every_scene() {
         // kept from tests.
         for element in rt.elements().iter().filter(|it| it.focusable && !it.inert) {
             let named = element.accessible_name.as_deref().is_some_and(|it| !it.trim().is_empty());
-            let secret = ["/value/field/", "/password/"].iter().any(|it| element.path.contains(it));
+            let secret = ["/value/field/", "password/"].iter().any(|it| element.path.contains(it));
             assert!(named || secret, "{name}: {} ({}) has no name", element.path, element.role);
         }
     }
@@ -7012,6 +7012,31 @@ fn a_real_browser_shows_its_page_and_takes_the_pointer_and_the_keys() {
         window.until(|app| title(app).ends_with(" light 0"));
         let seen: u32 = title(&window.rt.state).split(' ').next().unwrap().parse().unwrap();
         assert!(seen.abs_diff(wide / 2) <= 1, "{seen} of {wide}");
+        // What the page asks is answered above it, and what the user pastes or copies is on their clipboard.
+        let clipboard = rune::clipboard::memory();
+        window.rt.use_clipboard(&clipboard);
+        clipboard.set_text("pasted");
+        let asks = "data:text/html,<title>Asks</title><input autofocus style='position:fixed;inset:0' \
+                    oninput=\"document.title = value; setTimeout(() => document.title = prompt('Name?', 'Ada'), 50)\">";
+        window.rt.update(move |app, _| app.browser.send(&BrowserInput::Go { url: asks.into() }));
+        window.until(|app| title(app) == "Asks");
+        window.click(&format!("/{}", crate::browser::PAGE));
+        let mac = cfg!(target_os = "macos");
+        let mods = Mods { cmd: true, ctrl: !mac, logo: mac, ..Mods::default() };
+        window.rt.key(KeyEvent { key: Key::Command('v'), mods });
+        window.until(|app| app.browser.live.lock().unwrap().ask.is_some());
+        window.rt.update(|app, tx| app.browser_heard(tx));
+        window.settle();
+        window.command('a');
+        window.rt.key(KeyEvent::from(Key::Text("Grace".into())));
+        window.settle();
+        window.click("/browser-asks/acts/yes");
+        window.until(|app| title(app) == "Grace");
+        window.click(&format!("/{}", crate::browser::PAGE));
+        clipboard.set_text("other");
+        window.rt.key(KeyEvent { key: Key::Command('a'), mods });
+        window.rt.key(KeyEvent { key: Key::Command('c'), mods });
+        window.until(|_| clipboard.text().is_some_and(|it| it.as_str() == "pasted"));
         // As a click on a port of a program opens it: in a new tab, shown at once.
         let opened = "data:text/html,<title>Opened</title>".to_owned();
         window.rt.update(move |app, tx| app.open_in_browser(opened, tx));

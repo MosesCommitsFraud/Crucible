@@ -919,11 +919,11 @@ async fn read(
             {
                 Err(Failure::new(FailureKind::Invalid, "this channel is taken"))
             }
-            Call::WatchBrowser { project, thread, profile, tab, channel, width, height, scale } => {
+            Call::WatchBrowser { project, thread, profile, tab, channel, width, height, scale, answers } => {
                 let (input, taken) = mpsc::unbounded_channel();
                 screens.insert(channel, input);
                 let (browsers, engine, outgoing_) = (browsers.clone(), engine.clone(), outgoing.downgrade());
-                let watched = crate::browser::Watched { tab, channel, width, height, scale };
+                let watched = crate::browser::Watched { tab, channel, width, height, scale, answers };
                 looking.spawn(answer(message.id, &outgoing, async move {
                     let place = engine.browser_place(project, thread, profile).await;
                     browsers.watch(place, watched, taken, outgoing_).await.map(|()| Reply::Done)

@@ -3,9 +3,10 @@
 
 use std::time::Duration;
 
-use crucible_proto::{Failure, FailureKind, OwnTool};
+use crucible_proto::{BrowserPointer, Failure, FailureKind, OwnTool};
 use serde_json::{Value, json};
 
+use super::page::Pointed;
 use super::{Browsers, Place, address, failed, is_bad, tabs};
 
 pub const OPEN: &str = "browser_open";
@@ -99,6 +100,9 @@ const LONGEST: u64 = 30;
 /// How much of a page's text `browser_read` gives.
 const MOST_TEXT: usize = 6000;
 
+/// A new tab first shows an empty page, which is not the one that was asked for.
+const EMPTY: &str = "location.href === 'about:blank' && performance.now() < 3000";
+
 /// Numbers what can be pressed or written into, and tells the page in lines.
 const OUTLINE: &str = r#"(() => {
   document.querySelectorAll('[data-crucible]').forEach(it => it.removeAttribute('data-crucible'));
@@ -134,6 +138,7 @@ struct Tab {
     browser: std::sync::Arc<crucible_browser::Browser>,
     id: String,
     session: String,
+    pointed: tokio::sync::broadcast::Sender<Pointed>,
 }
 
 impl Tab {
@@ -156,7 +161,7 @@ impl Tab {
     async fn wait(&self, wanted: Option<&str>, longest: Duration) -> Result<bool, Failure> {
         let wanted = serde_json::to_string(wanted.unwrap_or_default()).unwrap_or_default();
         let check = format!(
-            "document.readyState === 'complete' && (document.body ? document.body.innerText : '').includes({wanted})"
+            "document.readyState === 'complete' && !({EMPTY}) && (document.body ? document.body.innerText : '').includes({wanted})"
         );
         let until = tokio::time::Instant::now() + longest;
         loop {
@@ -180,6 +185,11 @@ impl Tab {
 
     async fn press(&self, x: f64, y: f64) -> Result<(), Failure> {
         for kind in ["mouseMoved", "mousePressed", "mouseReleased"] {
+            if kind != "mouseReleased" {
+                let at = BrowserPointer { x: x as f32, y: y as f32, click: kind == "mousePressed" };
+                // Nobody may be watching.
+                let _ = self.pointed.send(Pointed { tab: self.id.clone(), at });
+            }
             let pointer = json!({ "type": kind, "x": x, "y": y, "button": "left", "clickCount": 1 });
             self.call("Input.dispatchMouseEvent", pointer).await?;
         }
@@ -241,7 +251,7 @@ impl Browsers {
         let session =
             attached["sessionId"].as_str().ok_or_else(|| failed("no session for the tab"))?.to_owned();
         self.used.lock().await.insert(place, id.clone());
-        Ok(Tab { browser, id, session })
+        Ok(Tab { browser, id, session, pointed: self.pointed.clone() })
     }
 
     fn is_held(&self, place: Place) -> bool {
@@ -417,12 +427,13 @@ mod tests {
         let own = Place::Own(crucible_proto::ThreadId::new());
         let mine = browsers.tool(own, TABS, &json!({})).await.unwrap();
         assert!(!mine.contains("Sent Ada"), "{mine}");
-        let kept: Vec<_> = std::fs::read_dir(folder.path().join("browser"))
+        let mut kept: Vec<_> = std::fs::read_dir(folder.path().join("browser"))
             .unwrap()
             .flatten()
             .map(|it| it.file_name())
             .collect();
-        assert_eq!(kept, ["none"]);
+        kept.sort();
+        assert_eq!(kept, ["downloads", "none"]);
         // What the page wrote before anyone asked, and only the bad part when asked for that.
         let noisy = "data:text/html,<title>Noisy</title><script>console.log('starting', 3); \
                      console.warn('slow'); setTimeout(() => { throw new Error('broken') })</script>";

@@ -1324,6 +1324,26 @@ const OWN: &[Scene] = &[
         };
         app.browser.address = TextEdit::new("http://localhost:5173/settings");
     }),
+    ("browser-asks", |app| {
+        browsing(app, 800);
+        let what = crucible_proto::Asking::Login { proxy: false, realm: "Staging".into() };
+        let ask = crucible_proto::BrowserAsk { id: 1, text: "https://staging.example.com".into(), what };
+        let mut live = app.browser.live.lock().expect("nobody else holds it");
+        live.ask = Some(ask);
+        let at = crucible_proto::BrowserPointer { x: 180.0, y: 260.0, click: false };
+        live.agent = Some(crate::browser::Agent { at, since: std::time::Instant::now(), count: 0 });
+    }),
+    ("browser-choices", |app| {
+        browsing(app, 800);
+        let option = |label: &str| crucible_proto::BrowserChoice { label: label.into(), disabled: false };
+        app.browser.live.lock().expect("nobody else holds it").choices =
+            Some(crucible_proto::BrowserChoices {
+                id: 1,
+                options: ["System", "Light", "Dark"].map(option).into(),
+                chosen: Some(0),
+                place: [40.0, 224.0, 160.0, 44.0],
+            });
+    }),
     ("browser-console", |app| {
         browsing(app, 600);
         let said = |level: &str, text: &str| BrowserSaid { level: level.into(), text: text.into() };

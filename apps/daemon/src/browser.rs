@@ -7,18 +7,21 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-use crucible_browser::{Browser, Event, Frame, fetch};
+use crucible_browser::{Browser, Event, fetch};
 use crucible_proto::{
-    BrowserAct, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserTab, Channel, Cookies, Failure,
-    FailureKind, PointerButton, ProfileId, ProjectId, Reply, ThreadId,
+    BrowserAct, BrowserTab, Cookies, Failure, FailureKind, ProfileId, ProjectId, Reply, ThreadId,
 };
 use serde_json::{Value, json};
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{Mutex, broadcast, mpsc};
 
 use crate::connection::Out;
 
 mod agents;
+mod asks;
+mod hands;
+mod page;
 pub use agents::{ALL as TOOLS, tools as agent_tools};
+use page::{Heard, Page, Pointed, Reach};
 
 /// Pictures are drawn at this many pixels a point and made smaller for a window that needs fewer. Chromium only
 /// draws sharp at the scale it was started with.
@@ -81,6 +84,8 @@ pub struct Browsers {
     /// When each browser was last used, and how many tabs of it a window watches now.
     used_at: UsedAt,
     installing: Arc<Mutex<()>>,
+    /// Where agents point, for whoever watches.
+    pointed: broadcast::Sender<Pointed>,
 }
 
 /// When each browser was last used, and how many of its tabs windows watch.
@@ -104,6 +109,9 @@ impl Drop for Watching {
 const PROFILES: &str = "profiles";
 /// Where a Chromium that Crucible downloaded is.
 const PROGRAM: &str = "program";
+/// Files that pages gave, and files for pages from another computer. They go after a day.
+const DOWNLOADS: &str = "downloads";
+const GIVEN: &str = "given";
 
 /// Deletes a folder, also if a program that just ended still holds a file in it for a moment.
 async fn empty(folder: &std::path::Path) -> std::io::Result<()> {
@@ -115,6 +123,17 @@ async fn empty(folder: &std::path::Path) -> std::io::Result<()> {
             done => return done,
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Deletes what is in `folder` for longer than `kept`.
+fn sweep(folder: &std::path::Path, today: SystemTime, kept: Duration) {
+    for it in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let made = it.metadata().and_then(|it| it.modified());
+        if made.is_ok_and(|made| today.duration_since(made).is_ok_and(|age| age >= kept)) {
+            let path = it.path();
+            let _ = if path.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) };
+        }
     }
 }
 
@@ -133,6 +152,7 @@ impl Browsers {
             held: Arc::default(),
             used_at: Arc::default(),
             installing: Arc::default(),
+            pointed: broadcast::channel(16).0,
         }
     }
 
@@ -171,14 +191,12 @@ impl Browsers {
                 browser.close().await;
             }
         }
+        for folder in [DOWNLOADS, GIVEN] {
+            sweep(&self.folder.join(folder), today, DAY);
+        }
         let days = self.shots_kept.load(Ordering::Relaxed);
-        let kept = DAY * days;
-        let Some(Ok(shots)) = (days > 0).then(|| std::fs::read_dir(&self.shots)) else { return };
-        for shot in shots.flatten() {
-            let made = shot.metadata().and_then(|it| it.modified());
-            if made.is_ok_and(|made| today.duration_since(made).is_ok_and(|age| age >= kept)) {
-                let _ = std::fs::remove_file(shot.path());
-            }
+        if days > 0 {
+            sweep(&self.shots, today, DAY * days);
         }
     }
 
@@ -208,6 +226,11 @@ impl Browsers {
         let browser = Arc::new(browser);
         // So that a new title or address is told, also when only a script changed it.
         browser.call(None, "Target.setDiscoverTargets", json!({ "discover": true })).await.map_err(failed)?;
+        let downloads = self.folder.join(DOWNLOADS);
+        std::fs::create_dir_all(&downloads).map_err(failed)?;
+        // Under a name of their own, so that no page chooses where a file goes.
+        let kept = json!({ "behavior": "allowAndName", "downloadPath": downloads, "eventsEnabled": true });
+        browser.call(None, "Browser.setDownloadBehavior", kept).await.map_err(failed)?;
         running.insert(place, browser.clone());
         Ok(browser)
     }
@@ -236,7 +259,9 @@ impl Browsers {
                 .into_iter()
                 .flatten()
                 .flatten()
-                .filter(|it| it.file_name() != PROFILES && it.file_name() != PROGRAM)
+                .filter(|it| {
+                    ![PROFILES, PROGRAM, DOWNLOADS, GIVEN].iter().any(|kept| it.file_name() == *kept)
+                })
                 .map(|it| it.path())
                 .collect(),
         };
@@ -253,7 +278,7 @@ impl Browsers {
             fetch::fetch(&self.program()).await.map_err(failed)?;
         }
         let browser = self.of(place).await?;
-        let mut opened = None;
+        let (mut opened, mut closed) = (None, None);
         match act {
             BrowserAct::List | BrowserAct::Install => {}
             BrowserAct::Open { url } => {
@@ -273,9 +298,12 @@ impl Browsers {
             }
             BrowserAct::Close { tab } => {
                 browser.call(None, "Target.closeTarget", json!({ "targetId": tab })).await.map_err(failed)?;
+                closed = Some(tab);
             }
         }
         let mut tabs = tabs(&browser).await?;
+        // Chromium may still name it for a moment.
+        tabs.retain(|it| Some(&it.id) != closed.as_ref());
         if tabs.is_empty() {
             // A browser without a page is of no use to anyone.
             browser
@@ -303,29 +331,18 @@ impl Browsers {
             .map_err(|it| Failure::new(FailureKind::NotFound, format!("the tab is gone: {it:#}")))?;
         let session =
             attached["sessionId"].as_str().ok_or_else(|| failed("no session for the tab"))?.to_owned();
-        let events = browser.listen(&session);
-        let all = browser.listen_to_all();
+        let heard = Heard {
+            events: browser.listen(&session),
+            all: browser.listen_to_all(),
+            pointed: self.pointed.subscribe(),
+            taken,
+        };
         self.used_at().entry(place).or_insert((Instant::now(), 0)).1 += 1;
         let watching = Watching { used_at: self.used_at.clone(), place };
-        let page = Page {
-            browser,
-            session,
-            tab: watched.tab,
-            size: (watched.width, watched.height, watched.scale),
-            mobile: false,
-            lost: None,
-            _watching: watching,
-        };
-        page.call("Page.enable", json!({})).await?;
-        // A title a script sets is not always told by Chromium, so the page tells it.
-        page.call("Runtime.enable", json!({})).await?;
-        // Also what the page said before: Chromium keeps it until it is asked.
-        page.call("Log.enable", json!({})).await?;
-        page.call("Runtime.addBinding", json!({ "name": TITLE_TOLD })).await?;
-        page.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": TELL_TITLE })).await?;
-        page.call("Runtime.evaluate", json!({ "expression": TELL_TITLE })).await?;
-        page.size().await?;
-        tokio::spawn(page.show(watched.channel, (events, all), taken, outgoing));
+        let folders = (self.folder.join(DOWNLOADS), self.folder.join(GIVEN));
+        let (page, hands) =
+            Page::new(Reach { browser, session }, watched, outgoing, folders, watching).await?;
+        tokio::spawn(page.show(hands, heard));
         Ok(())
     }
 }
@@ -374,25 +391,6 @@ fn said(event: &Event) -> Option<(String, String)> {
     }
 }
 
-/// What a page calls when its title changes.
-const TITLE_TOLD: &str = "crucibleTitleTold";
-/// Calls it for every change of the title.
-const TELL_TITLE: &str = "(() => {
-    if (window.crucibleTellsTitle) return;
-    window.crucibleTellsTitle = true;
-    let told = document.title;
-    const tell = () => {
-        if (document.title !== told && window.crucibleTitleTold) {
-            told = document.title;
-            window.crucibleTitleTold(told);
-        }
-    };
-    new MutationObserver(tell).observe(document, { subtree: true, childList: true, characterData: true });
-})()";
-
-/// The name of the error on Chromium's own page about it.
-const ERROR_CODE: &str = "document.querySelector('.error-code')?.textContent ?? ''";
-
 /// What the window watches.
 pub struct Watched {
     pub tab: String,
@@ -400,6 +398,8 @@ pub struct Watched {
     pub width: u32,
     pub height: u32,
     pub scale: f32,
+    /// The window can answer what the page asks.
+    pub answers: bool,
 }
 
 async fn tabs(browser: &Browser) -> Result<Vec<BrowserTab>, Failure> {
@@ -429,276 +429,12 @@ pub fn address(written: &str) -> String {
     format!("{}://{written}", if local { "http" } else { "https" })
 }
 
-struct Page {
-    browser: Arc<Browser>,
-    session: String,
-    tab: String,
-    /// Points wide and high, and pixels a point of the window.
-    size: (u32, u32, f32),
-    mobile: bool,
-    /// The address that did not come, while Chromium shows its own page about that.
-    lost: Option<String>,
-    _watching: Watching,
-}
-
-impl Page {
-    async fn call(&self, method: &str, params: Value) -> Result<Value, Failure> {
-        self.browser.call(Some(&self.session), method, params).await.map_err(failed)
-    }
-
-    async fn size(&self) -> Result<(), Failure> {
-        let (width, height, scale) = self.size;
-        let (width, height) = (width.clamp(1, 8000), height.clamp(1, 8000));
-        let mobile = self.mobile;
-        let metrics =
-            json!({ "width": width, "height": height, "deviceScaleFactor": DRAWN, "mobile": mobile });
-        self.call("Emulation.setDeviceMetricsOverride", metrics).await?;
-        self.call("Emulation.setTouchEmulationEnabled", json!({ "enabled": mobile, "maxTouchPoints": 5 }))
-            .await?;
-        let touch = json!({ "enabled": mobile, "configuration": "mobile" });
-        self.call("Emulation.setEmitTouchEventsForMouse", touch).await?;
-        let _ = self.call("Page.stopScreencast", json!({})).await;
-        // Without a size, Chromium makes the pictures one pixel a point.
-        let scale = f64::from(scale).clamp(0.5, DRAWN);
-        let (wide, high) = (f64::from(width) * scale, f64::from(height) * scale);
-        let format = json!({ "format": "jpeg", "quality": 80, "everyNthFrame": 1, "maxWidth": wide, "maxHeight": high });
-        self.call("Page.startScreencast", format).await?;
-        Ok(())
-    }
-
-    async fn page(&self, loading: bool) -> Result<BrowserPage, Failure> {
-        let info = self.browser.call(None, "Target.getTargetInfo", json!({ "targetId": self.tab })).await;
-        let info = info.map_err(failed)?;
-        let history = self.call("Page.getNavigationHistory", json!({})).await?;
-        let at = history["currentIndex"].as_u64().unwrap_or_default();
-        let count = history["entries"].as_array().map_or(0, Vec::len) as u64;
-        // Chromium's own title of the tab can lag behind the page's.
-        let title = self
-            .call("Runtime.evaluate", json!({ "expression": "document.title", "returnByValue": true }))
-            .await;
-        let title = title.ok().map(|it| text(&it["result"]["value"])).filter(|it| !it.is_empty());
-        let failed = match &self.lost {
-            Some(_) => {
-                let code = json!({ "expression": ERROR_CODE, "returnByValue": true });
-                let code = self.call("Runtime.evaluate", code).await;
-                Some(code.map(|it| text(&it["result"]["value"])).unwrap_or_default())
-            }
-            None => None,
-        };
-        Ok(BrowserPage {
-            failed,
-            url: self.lost.clone().unwrap_or_else(|| text(&info["targetInfo"]["url"])),
-            title: title.unwrap_or_else(|| text(&info["targetInfo"]["title"])),
-            loading,
-            back: at > 0,
-            forward: at + 1 < count,
-        })
-    }
-
-    async fn go(&self, by: i64) -> Result<(), Failure> {
-        let history = self.call("Page.getNavigationHistory", json!({})).await?;
-        let at = history["currentIndex"].as_i64().unwrap_or_default() + by;
-        if let Some(entry) = history["entries"].as_array().and_then(|it| it.get(usize::try_from(at).ok()?)) {
-            self.call("Page.navigateToHistoryEntry", json!({ "entryId": entry["id"] })).await?;
-        }
-        Ok(())
-    }
-
-    async fn take(&mut self, input: BrowserInput) -> Result<(), Failure> {
-        let mouse = |kind: &str, x: f32, y: f32, button: PointerButton, clicks: u8| json!({ "type": kind, "x": x, "y": y, "button": button_name(button), "clickCount": clicks });
-        match input {
-            BrowserInput::Move { x, y } => {
-                self.call("Input.dispatchMouseEvent", mouse("mouseMoved", x, y, PointerButton::None, 0))
-                    .await?;
-            }
-            BrowserInput::Press { x, y, button, clicks } => {
-                self.call("Input.dispatchMouseEvent", mouse("mousePressed", x, y, button, clicks)).await?;
-            }
-            BrowserInput::Release { x, y, button, clicks } => {
-                self.call("Input.dispatchMouseEvent", mouse("mouseReleased", x, y, button, clicks)).await?;
-            }
-            BrowserInput::Wheel { x, y, dx, dy } => {
-                let wheel = json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy });
-                self.call("Input.dispatchMouseEvent", wheel).await?;
-            }
-            BrowserInput::Write { text } => {
-                self.call("Input.insertText", json!({ "text": text })).await?;
-            }
-            BrowserInput::Key { key, code, number, modifiers } => {
-                // Enter and Tab also write, unless a modifier makes them a shortcut.
-                let written = match key.as_str() {
-                    "Enter" if modifiers == 0 => Some("\r"),
-                    "Tab" if modifiers & 7 == 0 => Some("\t"),
-                    _ => None,
-                };
-                let mut down = json!({
-                    "type": if written.is_some() { "keyDown" } else { "rawKeyDown" },
-                    "key": key, "code": code, "windowsVirtualKeyCode": number, "modifiers": modifiers,
-                });
-                if let Some(written) = written {
-                    down["text"] = written.into();
-                }
-                self.call("Input.dispatchKeyEvent", down).await?;
-                let up = json!({ "type": "keyUp", "key": key, "code": code, "windowsVirtualKeyCode": number, "modifiers": modifiers });
-                self.call("Input.dispatchKeyEvent", up).await?;
-            }
-            BrowserInput::Size { width, height, scale, mobile } => {
-                self.size = (width, height, scale);
-                self.mobile = mobile;
-                self.size().await?;
-            }
-            BrowserInput::Scheme { dark } => {
-                let value = dark.map_or("", |dark| if dark { "dark" } else { "light" });
-                let media = json!({ "features": [{ "name": "prefers-color-scheme", "value": value }] });
-                self.call("Emulation.setEmulatedMedia", media).await?;
-            }
-            BrowserInput::Go { url } => {
-                self.call("Page.navigate", json!({ "url": address(&url) })).await?;
-            }
-            BrowserInput::Back => self.go(-1).await?,
-            BrowserInput::Forward => self.go(1).await?,
-            BrowserInput::Reload => {
-                self.call("Page.reload", json!({})).await?;
-            }
-            BrowserInput::ReloadAll => {
-                self.call("Page.reload", json!({ "ignoreCache": true })).await?;
-            }
-            BrowserInput::Stop => {
-                self.call("Page.stopLoading", json!({})).await?;
-            }
-            BrowserInput::Forget { cookies } => {
-                let what = if cookies { "Network.clearBrowserCookies" } else { "Network.clearBrowserCache" };
-                self.call(what, json!({})).await?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Passes pictures and changes of the page on until either side ends. Then an empty frame tells the window.
-    async fn show(
-        mut self,
-        channel: u32,
-        (mut events, mut all): (mpsc::UnboundedReceiver<Event>, mpsc::UnboundedReceiver<Event>),
-        mut taken: mpsc::UnboundedReceiver<Vec<u8>>,
-        outgoing: mpsc::WeakSender<Out>,
-    ) {
-        let channel = Channel(channel);
-        let send = async |seen: Option<BrowserSeen>| {
-            let Some(outgoing) = outgoing.upgrade() else { return false };
-            let payload = seen.map(|it| it.encode()).unwrap_or_default();
-            outgoing.send(Out::Frame(crucible_proto::Frame { channel, payload })).await.is_ok()
-        };
-        let mut loading = false;
-        if let Ok(all) = self.call("Page.getFrameTree", json!({})).await {
-            self.lost = text_of(&all["frameTree"]["frame"]["unreachableUrl"]);
-        }
-        if let Ok(page) = self.page(loading).await
-            && !send(Some(BrowserSeen::Page(page))).await
-        {
-            return self.end().await;
-        }
-        loop {
-            tokio::select! {
-                event = events.recv() => {
-                    let Some(event) = event else { break };
-                    if let Some(frame) = Frame::of(&event) {
-                        let Ok(frame) = frame else { continue };
-                        let _ = self.call("Page.screencastFrameAck", json!({ "sessionId": frame.ack })).await;
-                        if !send(Some(BrowserSeen::Picture(frame.jpeg))).await {
-                            return self.end().await;
-                        }
-                        continue;
-                    }
-                    if let Some((level, text)) = said(&event) {
-                        if is_bad(&level) && !send(Some(BrowserSeen::Said(BrowserSaid { level, text }))).await {
-                            return self.end().await;
-                        }
-                        continue;
-                    }
-                    let main = event.params["frame"]["parentId"].is_null();
-                    if event.method == "Page.frameNavigated" && main && !send(Some(BrowserSeen::Loaded)).await {
-                        return self.end().await;
-                    }
-                    if event.method == "Page.frameNavigated" && main {
-                        self.lost = text_of(&event.params["frame"]["unreachableUrl"]);
-                    }
-                    let changed = match event.method.as_str() {
-                        "Page.frameStartedLoading" => {
-                            loading = true;
-                            true
-                        }
-                        "Page.frameStoppedLoading" | "Page.loadEventFired" => {
-                            loading = false;
-                            true
-                        }
-                        "Page.frameNavigated" => main,
-                        "Page.navigatedWithinDocument" | "Page.domContentEventFired" => true,
-                        "Runtime.bindingCalled" => event.params["name"] == TITLE_TOLD,
-                        "Inspector.detached" | "Target.detachedFromTarget" => break,
-                        _ => false,
-                    };
-                    if changed && let Ok(page) = self.page(loading).await && !send(Some(BrowserSeen::Page(page))).await {
-                        return self.end().await;
-                    }
-                }
-                event = all.recv() => {
-                    let Some(event) = event else { break };
-                    let page = event.params["targetInfo"]["type"] == "page" || event.method == "Target.targetDestroyed";
-                    let changed = matches!(
-                        event.method.as_str(),
-                        "Target.targetCreated" | "Target.targetDestroyed" | "Target.targetInfoChanged"
-                    );
-                    if page && changed && let Ok(all) = tabs(&self.browser).await && !send(Some(BrowserSeen::Tabs(all))).await {
-                        return self.end().await;
-                    }
-                    let about = &event.params["targetInfo"]["targetId"];
-                    let tab = if about.is_null() { &event.params["targetId"] } else { about };
-                    if tab.as_str() != Some(self.tab.as_str()) {
-                        continue;
-                    }
-                    match event.method.as_str() {
-                        "Target.targetDestroyed" => break,
-                        "Target.targetInfoChanged" => {
-                            if let Ok(page) = self.page(loading).await && !send(Some(BrowserSeen::Page(page))).await {
-                                return self.end().await;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                bytes = taken.recv() => match bytes.as_deref().map(BrowserInput::decode) {
-                    Some(Some(input)) => {
-                        if let Err(failure) = self.take(input).await {
-                            log::debug!("the browser did not take what was done: {}", failure.message);
-                        }
-                    }
-                    Some(None) => {}
-                    None => return self.end().await,
-                },
-            }
-        }
-        send(None).await;
-        self.end().await;
-    }
-
-    async fn end(self) {
-        self.browser.forget(&self.session);
-        let _ =
-            self.browser.call(None, "Target.detachFromTarget", json!({ "sessionId": self.session })).await;
-    }
-}
-
-fn button_name(button: PointerButton) -> &'static str {
-    match button {
-        PointerButton::None => "none",
-        PointerButton::Left => "left",
-        PointerButton::Middle => "middle",
-        PointerButton::Right => "right",
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use crucible_proto::{
+        Asking, BrowserAnswer, BrowserAsk, BrowserInput, BrowserSeen, Channel, FilePiece, GivenFile,
+    };
+
     use super::*;
 
     /// Needs a Chromium: `cargo test -p crucibled browser -- --ignored`.
@@ -717,7 +453,8 @@ mod tests {
         assert_eq!(opened.as_ref(), Some(&tab));
         let (outgoing, mut sent) = mpsc::channel(64);
         let (input, taken) = mpsc::unbounded_channel();
-        let watched = Watched { tab: tab.clone(), channel: 9, width: 400, height: 300, scale: 1.0 };
+        let watched =
+            Watched { tab: tab.clone(), channel: 9, width: 400, height: 300, scale: 1.0, answers: true };
         browsers.watch(Place::Project(None), watched, taken, outgoing.downgrade()).await.unwrap();
         let mut seen = async |wanted: &dyn Fn(&BrowserSeen) -> bool| loop {
             let Some(Out::Frame(frame)) =
@@ -731,11 +468,13 @@ mod tests {
                 return seen;
             }
         };
-        let BrowserSeen::Picture(jpeg) = seen(&|it| matches!(it, BrowserSeen::Picture(_))).await else {
-            panic!()
+        // The first pictures can still have the size from before.
+        let sized = |it: &BrowserSeen| {
+            let BrowserSeen::Picture(jpeg) = it else { return false };
+            let picture = image::load_from_memory(jpeg).unwrap();
+            (picture.width(), picture.height()) == (400, 300)
         };
-        let picture = image::load_from_memory(&jpeg).unwrap();
-        assert_eq!((picture.width(), picture.height()), (400, 300));
+        seen(&sized).await;
         let next = "data:text/html,<title>Second</title>";
         input.send(BrowserInput::Go { url: next.into() }.encode()).unwrap();
         let wanted = |it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Second");
@@ -770,6 +509,122 @@ mod tests {
             (page.url.as_str(), page.failed.as_deref()),
             ("http://localhost:1/x", Some("ERR_UNSAFE_PORT"))
         );
+        // A dialog holds the page, but not what else is told or done.
+        let asking = "data:text/html,<title>Asks</title><body style='margin:0'><button style='position:fixed;inset:0' \
+                      onclick=\"document.title = prompt('Name?', 'Ada')\">";
+        input.send(BrowserInput::Go { url: asking.into() }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Asks")).await;
+        let press = || {
+            input.send(BrowserInput::Press { x, y, button, clicks }.encode()).unwrap();
+            input.send(BrowserInput::Release { x, y, button, clicks }.encode()).unwrap();
+        };
+        press();
+        let BrowserSeen::Asks(Some(BrowserAsk { id, text, what })) =
+            seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Asks(Some(_)))).await
+        else {
+            panic!()
+        };
+        assert_eq!((text.as_str(), what), ("Name?", Asking::Prompt { written: "Ada".into() }));
+        let answer =
+            |id, text: &str| BrowserAnswer { id, accept: true, text: text.into(), ..Default::default() };
+        input.send(BrowserInput::Answer(answer(id, "Grace")).encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Asks(None))).await;
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Grace")).await;
+        // The options of a menu are shown by the window.
+        let menu = "data:text/html,<title>Menu</title><body style='margin:0'><select style='position:fixed;inset:0' \
+                    onchange='document.title=value'><option>One<option disabled>Two<option>Three";
+        input.send(BrowserInput::Go { url: menu.into() }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Menu")).await;
+        press();
+        let BrowserSeen::Choices(Some(choices)) =
+            seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Choices(Some(_)))).await
+        else {
+            panic!()
+        };
+        let labels: Vec<_> = choices.options.iter().map(|it| (it.label.as_str(), it.disabled)).collect();
+        assert_eq!(labels, [("One", false), ("Two", true), ("Three", false)]);
+        assert_eq!((choices.chosen, choices.place), (Some(0), [0.0, 0.0, 400.0, 300.0]));
+        input.send(BrowserInput::Choose { id: choices.id, at: 2 }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Three")).await;
+        // A file goes in, and one comes out.
+        let files = "data:text/html,<title>Files</title><input type=file accept='.txt' style='position:fixed;inset:0' \
+                     onchange='files[0].text().then(it => document.title = files[0].name + it)'>";
+        input.send(BrowserInput::Go { url: files.into() }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Files")).await;
+        press();
+        let BrowserSeen::Asks(Some(ask)) =
+            seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Asks(Some(_)))).await
+        else {
+            panic!()
+        };
+        assert_eq!(ask.what, Asking::Files { many: false, accept: ".txt".into() });
+        let file =
+            GivenFile::Sent { name: "../a.txt".into(), data: crucible_proto::Blob(b" hello".to_vec()) };
+        let answer = BrowserAnswer { files: vec![file], ..answer(ask.id, "") };
+        input.send(BrowserInput::Answer(answer).encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "a.txt hello")).await;
+        let gives = "data:text/html,<title>Gives</title><a download='b.txt' href='data:text/plain,bye' \
+                     style='position:fixed;inset:0'>b";
+        input.send(BrowserInput::Go { url: gives.into() }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Gives")).await;
+        press();
+        let BrowserSeen::Downloaded(file) =
+            seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Downloaded(_))).await
+        else {
+            panic!()
+        };
+        assert_eq!(file.name, "b.txt");
+        input.send(BrowserInput::Keep { id: file.id }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| *it == BrowserSeen::Piece(FilePiece::More(b"bye".to_vec()))).await;
+        seen(&|it: &BrowserSeen| *it == BrowserSeen::Piece(FilePiece::End)).await;
+        // What is copied there is told, since the clipboard there is not the user's.
+        let written = "data:text/html,<title>Copy</title><input autofocus value='taken' onfocus='select()' \
+                       style='position:fixed;inset:0'>";
+        input.send(BrowserInput::Go { url: written.into() }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Copy")).await;
+        press();
+        for key in ["a", "c"] {
+            let (code, number) =
+                (format!("Key{}", key.to_uppercase()), u32::from(key.to_uppercase().as_bytes()[0]));
+            input.send(BrowserInput::Key { key: key.into(), code, number, modifiers: 2 }.encode()).unwrap();
+        }
+        seen(&|it: &BrowserSeen| *it == BrowserSeen::Copied("taken".into())).await;
+        // A login is asked for, and given.
+        let site = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = site.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            while let Ok((mut stream, _)) = site.accept().await {
+                let mut asked = vec![0; 8192];
+                let read = stream.read(&mut asked).await.unwrap_or_default();
+                let known = String::from_utf8_lossy(&asked[..read]).contains("Basic YWRhOnB3");
+                let (state, title) =
+                    if known { ("200 OK", "Inside") } else { ("401 Unauthorized", "Outside") };
+                let page = format!("<title>{title}</title>");
+                let answer = format!(
+                    "HTTP/1.1 {state}\r\nWWW-Authenticate: Basic realm=\"Lab\"\r\nContent-Type: text/html\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{page}",
+                    page.len()
+                );
+                let _ = stream.write_all(answer.as_bytes()).await;
+            }
+        });
+        input.send(BrowserInput::Go { url: format!("127.0.0.1:{port}") }.encode()).unwrap();
+        let BrowserSeen::Asks(Some(ask)) =
+            seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Asks(Some(_)))).await
+        else {
+            panic!()
+        };
+        assert_eq!(ask.what, Asking::Login { proxy: false, realm: "Lab".into() });
+        let login = BrowserAnswer {
+            id: ask.id,
+            accept: true,
+            text: "ada".into(),
+            password: "pw".into(),
+            files: Vec::new(),
+        };
+        input.send(BrowserInput::Answer(login).encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Inside")).await;
         // Another tab, such as one an agent opens, is told to whoever watches.
         let other = "data:text/html,<title>Other</title>";
         browsers.act(Place::Project(None), BrowserAct::Open { url: other.into() }).await.unwrap();

@@ -508,6 +508,7 @@ fn discussions(number: u64, talk: &[Value]) -> Vec<Discussion> {
                 id: format!("{number}/{}", it["id"].as_u64()?),
                 path,
                 line,
+                removed: it["inline"]["to"].is_null(),
                 settled: it["resolution"].is_object(),
                 outdated: it["inline"]["outdated"] == true,
                 remarks: Vec::new(),

@@ -79,6 +79,20 @@ pub const SCENES: &[Scene] = &[
         upgrade(app, PullTab::Summary);
         with_detail(app, talks);
     }),
+    ("harbor-pull-talks-code", |app| {
+        upgrade(app, PullTab::Code);
+        with_detail(app, |detail| {
+            talks(detail);
+            let [first, second] = detail.discussions.as_mut_slice() else { return };
+            for it in [&mut *first, second] {
+                (it.path, it.line) = (".node-version".into(), 1);
+            }
+            let elsewhere = Discussion { id: "d3".into(), line: 40, ..first.clone() };
+            detail.discussions.push(elsewhere);
+        });
+        app.place_talks();
+        app.pulls.desk.turn(crate::pull_page::inline::ELSEWHERE);
+    }),
     ("harbor-pull-talks-timeline", |app| {
         upgrade(app, PullTab::Timeline);
         with_detail(app, talks);
@@ -290,6 +304,7 @@ fn talks(detail: &mut PullDetail) {
         id: id.into(),
         path: "ci/image.yml".into(),
         line: 12,
+        removed: false,
         settled,
         outdated: settled,
         remarks,

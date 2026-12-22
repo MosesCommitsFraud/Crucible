@@ -73,6 +73,8 @@ pub const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     start: None,
     can_comment: true,
     piece: None,
+    talk: None,
+    above: None,
 };
 
 /// The window below the row of its own buttons. What opens at a button stays inside it: those buttons lie above

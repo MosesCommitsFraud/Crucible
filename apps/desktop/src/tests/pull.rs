@@ -7,17 +7,17 @@ use crate::pulls::{PullTab, Start};
 const NODE: &str = "Upgrade to Node 24";
 const COMMIT: &str = "1b0c665";
 
-fn shown(name: &str) -> Window {
+pub fn shown(name: &str) -> Window {
     let mut window = Window::sized((1280.0, 820.0), |app| *app = scene(name));
     window.settle();
     window
 }
 
-fn viewed(window: &Window) -> (ProjectId, u64) {
+pub fn viewed(window: &Window) -> (ProjectId, u64) {
     window.rt.state.pulls.viewing.expect("one is in sight")
 }
 
-fn count(window: &Window, end: &str) -> usize {
+pub fn count(window: &Window, end: &str) -> usize {
     window.rt.elements().iter().filter(|it| !it.exiting && it.path.ends_with(end)).count()
 }
 

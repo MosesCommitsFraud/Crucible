@@ -39,7 +39,14 @@ pub struct Access<S> {
     pub can_comment: bool,
     /// Only this one of the [pieces](Review::set_pieces) is shown.
     pub piece: Option<usize>,
+    /// Draws a [`Talk`](crate::Talk) below its line.
+    pub talk: Option<fn(&S, &str, &Look) -> El>,
+    /// What stands between the bar and the files.
+    pub above: Option<Above<S>>,
 }
+
+/// Draws what is above the files, if there is anything.
+pub type Above<S> = fn(&S, &Look, &mut Vec<El>) -> Option<El>;
 
 /// Draws the start of the bar.
 pub type Start<S> = fn(&S, &Look, &mut Vec<El>) -> El;
@@ -74,7 +81,8 @@ pub fn review<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut
     let note = |words: &str| placeholder(look, words);
     let comments = review.comments().len();
     let comments = (comments > 0 && access.thread).then(|| comments::bar(comments, look, access.send));
-    let pane = col().w_full().h_full().min_w(0.0).child(bar::bar(state, look, access, layer));
+    let above = access.above.and_then(|it| it(state, look, layer));
+    let pane = col().w_full().h_full().min_w(0.0).child(bar::bar(state, look, access, layer)).children(above);
     let cut = match &review.found {
         Found::Nothing => {
             return pane.child(note(match review.source() {
@@ -185,10 +193,15 @@ pub(crate) fn lined<S: 'static>(state: &S, look: &Look, access: Access<S>) -> Di
             DiffRowKind::Line => {
                 let line = lines::line(review, row, &rows, &paper, access);
                 let marks = pieces::marks(state, row, &rows, access);
-                let notes = comments::notes((access.read)(state), review, row, &rows, &paper, access);
+                let notes = comments::notes(state, review, row, &rows, &paper, access);
                 match (marks, notes) {
                     (None, None) => line,
-                    (marks, notes) => col().w_full().child(line.key("line")).children(marks).children(notes),
+                    (marks, notes) => {
+                        // What is said stands right below its line, so the end of the file comes after it.
+                        let end = if lines::last(&review.diff, row) { lines::END } else { 0.0 };
+                        let line = line.key("line").mb(0.0);
+                        col().w_full().pb(end).child(line).children(marks).children(notes)
+                    }
                 }
             }
             // What is above an excerpt may have changed as well.

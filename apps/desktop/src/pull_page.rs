@@ -7,6 +7,7 @@ mod code;
 mod compose;
 mod guide;
 mod head;
+pub mod inline;
 mod log;
 mod people;
 mod remarks;

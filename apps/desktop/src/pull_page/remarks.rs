@@ -98,7 +98,7 @@ pub fn settle(app: &App, it: &Discussion, look: &Look) -> El {
 }
 
 /// The button to answer in a discussion.
-fn to_answer(app: &App, it: &Discussion, look: &Look) -> Option<El> {
+pub fn to_answer(app: &App, it: &Discussion, look: &Look) -> Option<El> {
     let answering = app.pulls.answering.as_ref().is_some_and(|(id, _)| *id == it.id);
     let id = it.id.clone();
     let button = Button::new(look.texts.discussion_answer).kind(Kind::Ghost).size(Size::Xs);
@@ -146,7 +146,7 @@ pub fn answer(app: &App, it: &Discussion, look: &Look) -> Option<El> {
 }
 
 /// Gives a finding of a review to an agent.
-fn fix(app: &App, look: &Look, write: impl Fn(&asks::About) -> String + 'static) -> El {
+pub fn fix(app: &App, look: &Look, write: impl Fn(&asks::About) -> String + 'static) -> El {
     let busy = app.pulls.starting.is_some();
     let words = match app.pull_beside_chat() {
         _ if busy => look.texts.preparing,

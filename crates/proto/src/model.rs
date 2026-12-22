@@ -3581,6 +3581,9 @@ pub struct Discussion {
     pub path: String,
     /// The line in the changes, or where it was when they have moved on since.
     pub line: u32,
+    /// The line was removed, so its number is that from before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
     /// Somebody said that nothing more is to be done about it.
     #[serde(default)]
     pub settled: bool,

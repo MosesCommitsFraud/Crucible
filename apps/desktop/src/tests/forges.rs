@@ -3,6 +3,7 @@
 use crucible_proto::{HostKind, IssueSource, Reason, Service, SignedIn};
 
 use super::*;
+use crate::rules::About;
 use crate::services::{Slot, Wrong};
 
 fn page(name: &str) -> Window {
@@ -147,4 +148,37 @@ fn a_second_account_is_kept_beside_the_first() {
     assert_eq!(services.next(Service::Linear).id, "2");
     // The second account of Jira has one already.
     assert_eq!(services.next(Service::Jira).id, "3");
+}
+
+#[test]
+fn an_owner_or_a_repository_is_asked_for_as_somebody_else() {
+    let texts = texts();
+    let mut window = page("servers-overrides");
+    let github = |window: &Window| window.rt.state.state.repos.hosts["github.com"].clone();
+    assert!(window.shows(&texts.override_gone.replacen("{}", "harbor/website", 1)));
+    assert!(window.shows(texts.override_owner) && !window.shows("harbor-bot"));
+    window.click("/rule-harbor:website/remove");
+    window.settle();
+    assert!(github(&window).repositories.is_empty());
+    window.rt.update(|app, _| app.add_rule("github.com", About::Repository, "harbor/website"));
+    window.settle();
+    // Somebody else than it is by its owner.
+    assert_eq!(github(&window).repositories["harbor/website"], "anna-berg");
+    window.choose("account-github.com-harbor", 0);
+    window.settle();
+    assert_eq!(github(&window).owners["harbor"], "anna-berg");
+    let left = window.rt.state.without_rule("github.com");
+    assert_eq!(left, [(About::Repository, "harbor/crucible".to_owned())]);
+}
+
+#[test]
+fn a_project_chooses_the_account_of_its_repository() {
+    let mut window = page("source-control-project");
+    window.choose("project-account", 1);
+    window.settle();
+    let rules = |window: &Window| window.rt.state.state.repos.hosts["github.com"].repositories.clone();
+    assert_eq!(rules(&window)["harbor/crucible"], "anna-berg");
+    window.choose("project-account", 0);
+    window.settle();
+    assert!(!rules(&window).contains_key("harbor/crucible"));
 }

@@ -1275,6 +1275,11 @@ const OWN: &[Scene] = &[
         project.issues = Some(engine);
         app.page = Some(Page::SourceControl);
     }),
+    ("servers-overrides", |app| ruled_servers(app)),
+    ("source-control-project", |app| {
+        ruled_servers(app);
+        app.scope = app.state.projects.values().find(|it| it.name == "crucible").map(|it| it.id);
+    }),
     ("about", |app| {
         overview(app);
         app.page = Some(Page::About);
@@ -3058,7 +3063,7 @@ fn servers(app: &mut App, signed: bool) {
             account("git.harbor.dev", "old-anna", false, false),
         ];
         github.sign = HostSign::In { account: "anna-berg".into(), host: "github.com".into() };
-        let gone = HostChoice { off: false, account: Some("nobody".into()) };
+        let gone = HostChoice { account: Some("nobody".into()), ..HostChoice::default() };
         app.state.repos.hosts.insert("git.harbor.dev".into(), gone);
     }
     let hosts = vec![
@@ -3069,6 +3074,21 @@ fn servers(app: &mut App, signed: bool) {
         seen(HostKind::Azure, "az", None, HostSign::Out),
     ];
     app.hear(News::Forges(Ok((Some("git version 2.52.0.windows.1".into()), hosts))));
+}
+
+/// With an account of its own for an owner and for a repository, one of which is signed out by now.
+fn ruled_servers(app: &mut App) {
+    overview(app);
+    servers(app, true);
+    for project in app.state.projects.values() {
+        let kin = app.list.kin.entry(project.id).or_default();
+        kin.home = Some(format!("github.com/harbor/{}", project.name));
+    }
+    let choice = app.state.repos.hosts.entry("github.com".into()).or_default();
+    choice.owners.insert("harbor".into(), "harbor-bot".into());
+    choice.repositories.insert("harbor/website".into(), "left".into());
+    app.forges.open.insert("github".into());
+    app.page = Some(Page::SourceControl);
 }
 
 fn overview(app: &mut App) {

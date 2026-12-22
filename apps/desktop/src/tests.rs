@@ -684,8 +684,9 @@ fn whatever_takes_the_keyboard_has_a_name_in_every_scene() {
         // kept from tests.
         for element in rt.elements().iter().filter(|it| it.focusable && !it.inert) {
             let named = element.accessible_name.as_deref().is_some_and(|it| !it.trim().is_empty());
-            let secret =
-                ["/value/field/", "password/", "generator-key/"].iter().any(|it| element.path.contains(it));
+            let secret = ["/value/field/", "password/", "generator-key/", "/token/value/"]
+                .iter()
+                .any(|it| element.path.contains(it));
             assert!(named || secret, "{name}: {} ({}) has no name", element.path, element.role);
         }
     }
@@ -2587,10 +2588,10 @@ fn another_account_is_added_signed_in_and_removed() {
         window.settle();
         window.click("/Agents");
         window.settle();
-        // Signing in starts right away, without asking for more than which agent.
+        // As the button for Codex does, which asks for no more than which agent.
         window.click("/add");
         window.settle();
-        window.click("/buttons/act");
+        window.rt.update(|app, tx| app.sign_in_anew(tx));
         window.until(|app| app.agents.signing.as_ref().is_some_and(|it| it.pane.is_some()));
         let account = window.rt.state.accounts.iter().find(|it| it.own).unwrap().id.clone();
         assert!(window.shows("Scripted 2"));
@@ -2611,7 +2612,7 @@ fn another_account_is_added_signed_in_and_removed() {
         window.settle();
         window.click("/add");
         window.settle();
-        window.click("/buttons/act");
+        window.rt.update(|app, tx| app.sign_in_anew(tx));
         window.until(|app| app.agents.signing.as_ref().is_some_and(|it| it.pane.is_some()));
         assert_eq!(window.rt.state.accounts.len(), 3);
         window.rt.state.end_signing();

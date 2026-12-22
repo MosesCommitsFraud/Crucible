@@ -12,7 +12,8 @@ use crate::app::App;
 const WAYS: [MergeWay; 4] = [MergeWay::Last, MergeWay::Merge, MergeWay::Squash, MergeWay::Rebase];
 
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
-    let rows = vec![pull(app, look, layer), strip(app, look, layer), way(app, look, layer)];
+    let mut rows = vec![pull(app, look, layer), strip(app, look, layer), way(app, look, layer)];
+    rows.extend(app.scope().and_then(|it| super::forges::of_project(app, it, look, layer)));
     let mut page =
         vec![scope::sentence(app, look, layer), group(look, "repos", Some(look.texts.repositories), rows)];
     page.extend(super::forges::groups(app, look, layer));

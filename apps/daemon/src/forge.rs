@@ -754,7 +754,8 @@ async fn known(folder: &Path) -> Result<Vec<(&'static str, String)>, Failure> {
     }
     let address = crucible_git::origin(folder).await.ok().flatten();
     let remote = address.and_then(|it| crucible_forge::Remote::read(&it));
-    crate::hosts::known(remote.as_ref().map_or("github.com", |it| it.name())).await
+    let (host, path) = remote.as_ref().map_or(("github.com", ""), |it| (it.name(), it.path.as_str()));
+    crate::hosts::known(host, path).await
 }
 
 async fn gh(folder: &Path, arguments: &[&str], input: &str) -> Result<Output> {

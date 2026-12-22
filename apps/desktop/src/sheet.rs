@@ -3,10 +3,19 @@
 
 use crucible_kit::{Button, Kind, Look};
 use crucible_theme::{font, icons, size};
-use rune::{Color, El, KeyEvent, ScrollSpec, Tx, col, row, text};
+use rune::{Color, El, KeyEvent, ScrollSpec, Transition, Tx, col, row, text};
 use rune_kit::Dialog;
 
 use crate::app::App;
+
+/// Opens a dialog. What is behind it blurs, as it does behind the settings.
+pub fn over(dialog: Dialog, look: &Look, layer: &mut Vec<El>) {
+    let mut own = Vec::new();
+    dialog.build(&look.theme.kit, &mut own);
+    let mut own = own.into_iter();
+    layer.extend(own.next().map(|it| it.backdrop_blur(4.0).transition(Transition::opacity())));
+    layer.extend(own);
+}
 
 pub struct Sheet<'a> {
     pub key: &'static str,
@@ -69,7 +78,7 @@ impl Sheet<'_> {
             |it| col().key("part").w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(it);
         let content = col().w_full().shrink().min_h(0.0).child(head).children(body.map(part)).child(buttons);
         let content = content.children(close);
-        self.frame(dialog).child(content).build(&look.theme.kit, layer);
+        over(self.frame(dialog).child(content), look, layer);
     }
 
     /// Has more to fill in than may fit: the head stays while the rest scrolls, and a sign at its corner closes it.
@@ -81,7 +90,7 @@ impl Sheet<'_> {
         let content =
             col().w_full().shrink().min_h(0.0).child(head).child(scrolls.children(body)).child(close);
         let dialog = self.frame(Dialog::new(self.key, self.title)).body_scrollable(false).child(content);
-        self.with_band(dialog, look).build(&look.theme.kit, layer);
+        over(self.with_band(dialog, look), look, layer);
     }
 
     /// Like [`Sheet::bare`], but `steps` stand below what it is about, and what it holds lies on a ground of its own.
@@ -105,7 +114,7 @@ impl Sheet<'_> {
             row().key("buttons").w_full().px(24.0).py(16.0).gap(8.0).justify_end().children(buttons);
         let content = col().w_full().shrink().min_h(0.0).child(self.head(true, look).child(steps));
         let content = content.children(body).child(buttons);
-        self.frame(Dialog::new(self.key, self.title)).child(content).build(&look.theme.kit, layer);
+        over(self.frame(Dialog::new(self.key, self.title)).child(content), look, layer);
     }
 
     fn head(&self, more: bool, look: &Look) -> El {
@@ -141,7 +150,7 @@ impl Sheet<'_> {
         let dialog = self.frame(dialog);
         let body = self.body.take().map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(24.0));
         let dialog = dialog.child(col().w_full().child(head).children(body));
-        self.with_band(dialog, look).build(&look.theme.kit, layer);
+        over(self.with_band(dialog, look), look, layer);
     }
 
     /// Its buttons, closer together than a dialog is around everything else.

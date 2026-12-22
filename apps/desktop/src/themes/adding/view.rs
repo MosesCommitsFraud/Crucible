@@ -51,15 +51,15 @@ pub fn dialog(app: &App, adding: &Adding, look: &Look, wide: f32, layer: &mut Ve
     let body = col().w_full().px(24.0).pt(4.0).pb(24.0).gap(16.0).child(body).children(faults);
     let body = col().key("body").w_full().min_h(0.0).shrink().scroll(ScrollSpec::default()).child(body);
     let head = row().key("head").w_full().px(24.0).pt(24.0).pb(12.0).child(title);
-    Dialog::new("add-theme", texts.add_a_theme)
+    let dialog = Dialog::new("add-theme", texts.add_a_theme)
         .header(false)
         .layer_margin(size::DIALOG_MARGIN)
         .open(true)
         .width(WIDTH)
         .fit()
         .on_close(leave)
-        .child(col().w_full().min_h(0.0).shrink().child(head).child(body).child(close))
-        .build(&look.theme.kit, layer);
+        .child(col().w_full().min_h(0.0).shrink().child(head).child(body).child(close));
+    crate::sheet::over(dialog, look, layer);
     question(&adding.search, look, layer);
 }
 

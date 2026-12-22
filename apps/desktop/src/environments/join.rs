@@ -176,7 +176,7 @@ pub fn join(joining: &Joining, look: &Look, layer: &mut Vec<El>) {
         .child(why);
     let fields =
         col().key("fields").w_full().gap(12.0).child(name).children(offered(joining, look)).child(second);
-    Dialog::new("join", texts.add_environment)
+    let dialog = Dialog::new("join", texts.add_environment)
         .header(false)
         .layer_margin(size::DIALOG_MARGIN)
         .open(true)
@@ -184,6 +184,6 @@ pub fn join(joining: &Joining, look: &Look, layer: &mut Vec<El>) {
         .fit()
         .body_padded(true)
         .on_close(leave)
-        .child(col().w_full().gap(16.0).child(head).child(fields).children(said).children(act))
-        .build(&look.theme.kit, layer);
+        .child(col().w_full().gap(16.0).child(head).child(fields).children(said).children(act));
+    crate::sheet::over(dialog, look, layer);
 }

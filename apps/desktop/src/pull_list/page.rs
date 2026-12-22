@@ -254,8 +254,21 @@ fn group(app: &App, group: &Group, words: &str, wide: f32, look: &Look) -> El {
             .child(count)
             .child(row().grow(1.0).child(separator(look)))
     });
+    let wide = (wide, is_narrow(wide + 2.0 * SIDE));
     let lines = group.entries.iter().map(|it| rows::line(app, it, words, wide, look));
-    col().key(format!("{:?}", group.kind)).w_full().gap(2.0).children(heading).children(lines)
+    let lines = apart(lines, look);
+    col().key(format!("{:?}", group.kind)).w_full().children(heading).children(lines)
+}
+
+/// Whether the title of a line gets a line of its own in a list as wide as `room`.
+pub fn is_narrow(room: f32) -> bool {
+    room < 448.0
+}
+
+/// The lines of a list with a rule between two of them.
+pub fn apart(lines: impl Iterator<Item = El>, look: &Look) -> Vec<El> {
+    let rule = |at: usize| (at > 0).then(|| separator(look).key(format!("rule-{at}")));
+    lines.enumerate().flat_map(|(at, line)| rule(at).into_iter().chain([line])).collect()
 }
 
 /// What is looked for, cut where it is long.

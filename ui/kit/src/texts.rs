@@ -551,6 +551,11 @@ texts! {
     review_approved: "Freigegeben", "Approved";
     review_refused: "Änderungen verlangt", "Changes requested";
     review_needed: "Review nötig", "Review required";
+    your_review: "Dein Review", "Your review";
+    ready_to_merge: "Bereit zum Mergen", "Ready to merge";
+    waits_failing: "Checks fehlgeschlagen", "Checks failing";
+    waits_running: "Checks laufen", "Checks running";
+    waits_passing: "Checks erfolgreich", "Checks passing";
     checks: "Checks", "Checks";
     remarks: "Kommentare", "Comments";
     discussions: "Diskussionen an Zeilen", "Discussions on lines";

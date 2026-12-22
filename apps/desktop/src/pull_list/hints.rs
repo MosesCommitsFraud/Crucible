@@ -20,8 +20,8 @@ use crate::usage::grouped;
 type Part = (&'static str, (u64, u64));
 
 const HINT: TextStyle = TextStyle::new(12.0, 400.0).lh(16.5);
-/// The sign for the checks of a line.
-const SIGN: f32 = 14.0;
+/// How high the words of a line are.
+const WORDS: f32 = 16.5;
 /// How high a line of the checks is with the gap below it, and how high all of them get.
 const CHECK: f32 = 20.0;
 const HIGHEST: f32 = 256.0;
@@ -42,22 +42,23 @@ pub fn counted(lines: El, place: Place, of: Of, pull: &Pull) -> El {
     })
 }
 
-/// Lets the sign for the checks list them.
-pub fn listing(sign: El, of: Of, said: &str, look: &Look) -> El {
+/// Lets what a line says of the checks list them.
+pub fn listing(words: El, of: Of, said: &str, look: &Look) -> El {
     // Easier to hit than it looks.
     row()
         .key(checks_key(of))
-        .size(size::TARGET, size::TARGET)
-        .mx(-0.5 * (size::TARGET - SIGN))
-        .my(-0.5 * (size::TARGET - SIGN))
-        .center()
+        .h(size::TARGET)
+        .my(-0.5 * (size::TARGET - WORDS))
+        .min_w(0.0)
+        .shrink()
+        .center_y()
         .radius(4.0)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{}: {said}", look.texts.checks))
         .focusable(true)
         .focus_ring(1.0, 1.0, look.focus)
-        .child(sign.a11y_hidden())
+        .child(words.a11y_hidden())
         .on_press(move |app: &mut App| app.peek_at_checks(of))
 }
 

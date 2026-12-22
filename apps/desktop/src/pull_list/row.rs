@@ -8,7 +8,7 @@ use rune::{Color, Cursor, El, Icon, TextStyle, col, icon, row, spacer, text};
 use super::filters::face;
 use super::hints;
 use super::order::{self, ELSEWHERE, Entry, outcome};
-use super::quick::Place;
+use super::quick::{Of, Place};
 use crate::app::App;
 use crate::others::Thing;
 use crate::overview;
@@ -45,16 +45,70 @@ pub fn check_sign(look: &Look, state: CheckState) -> (&'static Icon, Color, &'st
     }
 }
 
-fn review_sign(look: &Look, review: Reviewed) -> (&'static Icon, Color, &'static str) {
-    let (muted, texts) = (look.theme.t.muted_foreground, look.texts);
+fn review_sign(look: &Look, review: Reviewed) -> (&'static Icon, Color) {
+    let muted = look.theme.t.muted_foreground;
     match review {
-        Reviewed::Approved => (&icons::USER_CHECK, good(look), texts.review_approved),
-        Reviewed::Refused => {
-            let color = shade(look, (0xff_b9_00, 0.8), (0xe1_71_00, 0.9));
-            (&icons::USER_ROUND_X, color, texts.review_refused)
-        }
-        Reviewed::Needed => (&icons::USER_ROUND, muted.alpha(muted.a * 0.6), texts.awaiting_review),
+        Reviewed::Approved => (&icons::USER_CHECK, good(look)),
+        Reviewed::Refused => (&icons::USER_ROUND_X, shade(look, (0xff_b9_00, 0.8), (0xe1_71_00, 0.9))),
+        Reviewed::Needed => (&icons::USER_ROUND, muted.alpha(muted.a * 0.6)),
     }
+}
+
+/// What an open pull request waits on, in words. The first that holds is what somebody has to do next.
+fn waits_on(pull: &Pull, of: Of, look: &Look) -> Option<El> {
+    if !matches!(pull.state, PullState::Open | PullState::Draft) {
+        return None;
+    }
+    let (t, texts, state) = (&look.theme.t, look.texts, outcome(pull.checks));
+    let said = |glyph, color, words: &str| {
+        let words = text(words.to_owned()).key("words").font(font::TINY).color(t.muted_foreground);
+        let glyph = icon(glyph, 12.0).color(color).a11y_hidden();
+        row()
+            .key("waits")
+            .min_w(0.0)
+            .shrink()
+            .gap(4.0)
+            .center_y()
+            .child(glyph)
+            .child(words.truncate().shrink())
+    };
+    let checks = |state: CheckState, words: &str| {
+        let (glyph, color, all) = check_sign(look, state);
+        hints::listing(said(glyph, color, words), of, &format!("{words}, {all}"), look)
+    };
+    let review = |review: Reviewed, words: &str| {
+        let (glyph, color) = review_sign(look, review);
+        said(glyph, color, words)
+    };
+    Some(match (state, pull.review) {
+        (Some(CheckState::Failed), _) => checks(CheckState::Failed, texts.waits_failing),
+        _ if pull.conflicts => {
+            let words = texts.pull_conflicts.replacen("{}", &pull.base, 1);
+            said(&icons::ALERT_TRIANGLE, t.destructive, &words).help(words)
+        }
+        (_, Some(Reviewed::Refused)) => review(Reviewed::Refused, texts.review_refused),
+        _ if pull.state == PullState::Draft => {
+            let (glyph, color, _, _) = signs(pull, look);
+            said(glyph, color, texts.pull_draft_word)
+        }
+        _ if pull.asked => said(&icons::EYE, t.muted_foreground, texts.your_review),
+        (Some(CheckState::Pending), _) => checks(CheckState::Pending, texts.waits_running),
+        (_, Some(Reviewed::Needed)) => review(Reviewed::Needed, texts.review_needed),
+        (Some(CheckState::Passed), Some(Reviewed::Approved)) => {
+            checks(CheckState::Passed, texts.ready_to_merge)
+        }
+        (_, Some(Reviewed::Approved)) => review(Reviewed::Approved, texts.review_approved),
+        (Some(CheckState::Passed), None) => checks(CheckState::Passed, texts.waits_passing),
+        (None, None) => return None,
+    })
+}
+
+/// The title with its number after it. In a narrow list it has a line or two of its own.
+pub fn titled(title: &str, number: String, narrow: bool, look: &Look) -> [El; 2] {
+    let t = &look.theme.t;
+    let title = text(title.to_owned()).key("title").font(font::UI).color(t.foreground);
+    let title = if narrow { title.w_full().mb(-2.0).wrap().max_lines(2) } else { title.truncate().shrink() };
+    [title, text(number).key("number").font(font::SMALL.mono()).color(t.muted_foreground)]
 }
 
 fn sign((glyph, color, said): (&'static Icon, Color, &str), side: f32, key: &str) -> El {
@@ -102,20 +156,14 @@ pub fn chip(label: &Label, look: &Look, more: Option<String>) -> El {
     if label.about.is_empty() { chip } else { chip.help(label.about.clone()) }
 }
 
-/// `words` is what was looked for, and `room` how wide the line is.
-pub fn line(app: &App, entry: &Entry, words: &str, room: f32, look: &Look) -> El {
+/// `words` is what was looked for, and `room` how wide the line is. A narrow line spreads over more of them.
+pub fn line(app: &App, entry: &Entry, words: &str, (room, narrow): (f32, bool), look: &Look) -> El {
     let (t, texts, pull) = (&look.theme.t, look.texts, entry.pull);
     let (project, number) = (entry.project, pull.number);
     let small = |said: String| text(said).font(font::TINY).color(t.muted_foreground);
     let private =
         pull.private.then(|| sign((&icons::LOCK, t.muted_foreground, texts.private), 12.0, "private"));
     let of = (project, number);
-    let checks = outcome(pull.checks).map(|it| {
-        let looks = check_sign(look, it);
-        hints::listing(sign(looks, 14.0, "checks"), of, looks.2, look)
-    });
-    let review = pull.review.map(|it| sign(review_sign(look, it), 14.0, "review"));
-    let signals = private.into_iter().chain(checks).chain(review);
     let count = |sign: &str, lines: u64, color| {
         text(format!("{sign}{lines}")).key(sign.to_owned()).font(font::TINY.mono()).color(color)
     };
@@ -130,10 +178,10 @@ pub fn line(app: &App, entry: &Entry, words: &str, room: f32, look: &Look) -> El
         .w_full()
         .gap(6.0)
         .center_y()
-        .child(text(format!("#{number}")).key("number").font(font::SMALL.mono()).color(t.muted_foreground))
-        .child(text(pull.title.clone()).key("title").font(font::UI).color(t.foreground).truncate().shrink())
-        .child(row().key("signals").gap(4.0).center_y().children(signals))
+        .children(titled(&pull.title, format!("#{number}"), narrow, look))
+        .children(private)
         .child(row().key("end").grow(1.0).justify_end().children(changes));
+    let title = if narrow { title.flex_wrap() } else { title };
     let roomy = room - BESIDE >= WORDS;
     let elsewhere = !words.is_empty() && order::score(pull, words) <= ELSEWHERE;
     let elsewhere = elsewhere.then(|| {
@@ -166,6 +214,22 @@ pub fn line(app: &App, entry: &Entry, words: &str, room: f32, look: &Look) -> El
             .truncate()
             .shrink()
     });
+    let when = text(overview::ago(pull.updated, app.now, texts))
+        .key("updated")
+        .font(font::even(font::TINY))
+        .color(t.muted_foreground);
+    let waits = waits_on(pull, of, look);
+    let (beside, below) = match waits {
+        Some(waits) if narrow => {
+            let below = row().key("third").w_full().mt(4.0).gap(8.0).center_y().justify_between();
+            (None, Some(below.child(waits).child(when)))
+        }
+        Some(waits) => {
+            let beside = row().key("stands").max_w((0.6 * (room - BESIDE)).max(0.0)).pl(8.0).gap(8.0);
+            (Some(beside.center_y().child(waits).child(when)), None)
+        }
+        None => (Some(when), None),
+    };
     let about = row()
         .key("second")
         .w_full()
@@ -177,12 +241,7 @@ pub fn line(app: &App, entry: &Entry, words: &str, room: f32, look: &Look) -> El
         .children(machine)
         .children(labels(&pull.labels, room - BESIDE, look))
         .child(spacer())
-        .child(
-            text(overview::ago(pull.updated, app.now, texts))
-                .key("updated")
-                .font(font::even(font::TINY))
-                .color(t.muted_foreground),
-        );
+        .children(beside);
     // Beside a chat, what is open has a tab of its own.
     let shown = app.board.is_some() && app.pulls.viewing == Some((project, number));
     let face = row()
@@ -200,7 +259,7 @@ pub fn line(app: &App, entry: &Entry, words: &str, room: f32, look: &Look) -> El
         .focus_ring(1.0, -1.0, look.focus);
     let face = if shown { face.fill(t.foreground.alpha(0.10)) } else { face.hover(t.foreground.alpha(0.06)) };
     face.child(row().key("glyph").mt(3.0).child(state(pull, look)))
-        .child(col().key("lines").grow(1.0).min_w(0.0).child(title).child(about))
+        .child(col().key("lines").grow(1.0).min_w(0.0).child(title).child(about).children(below))
         .children(hints::deeds(app, of, pull.state, look))
         .on_press(move |app: &mut App| app.visit_pull(project, number))
 }

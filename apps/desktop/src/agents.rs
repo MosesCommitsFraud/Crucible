@@ -398,12 +398,12 @@ fn sign_in(app: &App, signing: &Signing, look: &Look, layer: &mut Vec<El>) {
                 .shrink()
                 .child(crucible_terminal::terminal(app, look, SIGN_IN, ended)),
         );
-    Dialog::new("sign-in-dialog", format!("{}: {}", texts.sign_in, signing.name))
+    let dialog = Dialog::new("sign-in-dialog", format!("{}: {}", texts.sign_in, signing.name))
         .layer_margin(size::DIALOG_MARGIN)
         .open(true)
         .width(700.0)
         .fit()
         .on_close(App::end_signing)
-        .child(body)
-        .build(&theme.kit, layer);
+        .child(body);
+    crate::sheet::over(dialog, look, layer);
 }

@@ -7,7 +7,7 @@ use rune::{Cursor, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 use crate::app::{App, Connection};
 use crate::banner::{note, warning};
 use crate::choice::{Of, choice};
-use crate::{environments, sidebar};
+use crate::{environments, info, sidebar};
 
 /// From the middle of the page up to the top of the field.
 const RAISED: f32 = 80.0;
@@ -34,7 +34,7 @@ pub fn page(app: &App, look: &Look, dock: El, width: f32, high: f32, layer: &mut
         .children(aside(app, look, layer));
     let above = col().key("above").w_full().items_center().justify_end().child(head);
     let field = row().key("field").w_full().justify_center().child(dock.shrink());
-    let place = col().key("hero").w_full().px(size::PAGE_SIDE);
+    let place = col().key("hero").w_full().px(info::side(app));
     let place = if high <= LOW {
         // More in the field pushes it up, as there is no room below it.
         place.min_h(room).child(above.grow(1.0)).child(field.min_h(LOW_FIELD).items_start())
@@ -65,8 +65,9 @@ fn question(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
     let (before, after) = texts.question_in.split_once("{}").unwrap_or((texts.question_in, ""));
     let long = |said: &str, font| rune::text::measure(said, &[], font, None).0.ceil();
     let needs = long(before.trim_end(), QUESTION) + GAP + long(&title, PROJECT) + long(after, QUESTION);
-    let beside =
-        width + sidebar::width(app) >= INLINE && needs <= (width - 2.0 * size::PAGE_SIDE).min(look.chat);
+    // Beside the card the page is only a part of the window.
+    let wide = app.roomy.get() || width + sidebar::width(app) >= INLINE;
+    let beside = wide && needs <= (width - 2.0 * info::side(app)).min(look.chat);
     let name = project_name(&title, if beside { PROJECT } else { PROJECT_BELOW }, look);
     let name = choice(app, Of::Projects, name, look, layer);
     if beside {

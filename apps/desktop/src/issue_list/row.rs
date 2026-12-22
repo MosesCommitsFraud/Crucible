@@ -11,7 +11,7 @@ use crate::app::App;
 use crate::others::Thing;
 use crate::overview;
 use crate::pull_list::filters::face;
-use crate::pull_list::row::{chip, good, shade};
+use crate::pull_list::row::{chip, good, shade, titled};
 
 /// From how wide a line on there is room for its labels.
 const LABELS: f32 = 576.0;
@@ -56,7 +56,7 @@ pub fn scope(app: &App, entry: &Entry) -> String {
 }
 
 /// `room` is how wide the line is.
-pub fn line(app: &App, entry: &Entry, shows: Shows, room: f32, look: &Look) -> El {
+pub fn line(app: &App, entry: &Entry, shows: Shows, (room, narrow): (f32, bool), look: &Look) -> El {
     let (t, texts, issue) = (&look.theme.t, look.texts, entry.issue);
     let (project, number) = (entry.project, issue.number);
     let small = |said: String| text(said).font(font::TINY).color(t.muted_foreground);
@@ -86,15 +86,18 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, room: f32, look: &Look) -> E
     });
     let title = row()
         .key("first")
-        .grow(1.0)
         .min_w(0.0)
         .gap(6.0)
         .center_y()
-        .child(text(issue.called()).key("number").font(font::SMALL.mono()).color(t.muted_foreground))
-        .child(text(issue.title.clone()).key("title").font(font::UI).color(t.foreground).truncate().shrink())
+        .children(titled(&issue.title, issue.called(), narrow, look))
         .children(pin);
     let end = row().key("end").gap(6.0).center_y().children(faces).children(comments);
-    let title = row().key("above").w_full().gap(6.0).center_y().child(title).child(end);
+    // A narrow line has them below the title, whose words then have all the room.
+    let title = if narrow {
+        title.w_full().flex_wrap().child(end.grow(1.0).justify_end())
+    } else {
+        row().key("above").w_full().gap(6.0).center_y().child(title.grow(1.0)).child(end)
+    };
 
     let author = if issue.author.is_empty() { "ghost" } else { &issue.author };
     let author = row()

@@ -7,14 +7,15 @@ use rune::{Cursor, El, FocusGroupAxis, FocusGroupMove, Icon, Key, KeyEvent, Tx, 
 use rune_kit::{Placement, Popover};
 
 use crate::app::{App, Setup};
+use crate::composer::control;
 use crate::strip::quiet;
 
 pub const ALL: [Mode; 5] = [Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full];
 
 impl App {
     pub fn open_modes(&mut self, tx: &mut Tx) {
-        // In a thread they are at the bottom of the window with the models.
-        if self.open.is_some() && self.picker.is_none() {
+        // In a thread they are at the bottom of the window with the models, unless they have a button of their own.
+        if self.open.is_some() && self.picker.is_none() && !self.unusual_mode() {
             self.pick(tx);
         }
         let mode = self.setup().mode;
@@ -26,6 +27,11 @@ impl App {
         if self.modes.take().is_none() {
             self.open_modes(tx);
         }
+    }
+
+    /// Whether the thread may do more or less than a new one could.
+    fn unusual_mode(&self) -> bool {
+        self.thread().is_some_and(|it| it.mode != self.usual_mode(it.project))
     }
 
     /// Those the agent has, and the one that is set in any case.
@@ -53,6 +59,22 @@ pub fn modes(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> El {
     let trigger = quiet(sign(current), mode(current, look.texts).0, !worded, look);
     // At the bottom of the window with the models there is a second one.
     menu("modes", trigger, app.picker.is_none(), app, look, layer)
+}
+
+/// The button beside the model in a thread whose mode is not the usual one.
+pub fn in_thread(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Option<El> {
+    if !app.unusual_mode() {
+        return None;
+    }
+    let ink = look.theme.t.foreground.alpha(0.8);
+    let current = app.setup().mode;
+    let said = text(mode(current, look.texts).0).key("word").font(font::UI_MEDIUM).color(ink);
+    let trigger = control(look)
+        .child(icon(sign(current), size::ICON).key("sign").color(ink).a11y_hidden())
+        .children(worded.then(|| said.truncate().shrink()));
+    let open = app.modes.is_some() && app.picker.is_none();
+    let trigger = if open { trigger.fill(look.theme.t.accent) } else { trigger };
+    Some(menu("modes", trigger, app.picker.is_none(), app, look, layer))
 }
 
 /// The button at the bottom of the window with the models.

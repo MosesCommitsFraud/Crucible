@@ -1,6 +1,5 @@
 //! Below the field: where the work is done, and at the right the branch. In a new thread also what the agent may do.
 
-use crucible_chat::GUTTER;
 use crucible_kit::Look;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Tx, el, icon, row, spacer, text};
@@ -23,7 +22,7 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Option<
         return None;
     }
     let texts = look.texts;
-    let side = if app.open.is_some() { GUTTER } else { size::PAGE_SIDE };
+    let side = crate::info::side(app);
     let room = (width - 2.0 * side).min(look.chat) - 2.0 * SIDE;
     let words = |said: &str| CHIP + rune::text::measure(said, &[], font::SMALL, None).0.ceil();
     let worded = room >= size::CHAT_TIGHTER;

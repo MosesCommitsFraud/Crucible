@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crucible_proto::{Chosen, Command, Defaults};
+use crucible_proto::{Chosen, Command, Defaults, Mode, ProjectId};
 use rune::TextEdit;
 
 use crate::app::{App, Setup};
@@ -77,12 +77,17 @@ impl App {
         {
             self.begin_with(&last);
         }
-        let mode = start.mode.unwrap_or_default();
+        let mode = self.usual_mode(self.project());
         let can = self.account().is_none_or(|it| it.capabilities.modes.contains(&mode));
         self.setup.mode = if can { mode } else { Default::default() };
         self.apart = start.apart.unwrap_or_default();
         self.beside = None;
         self.take_fallback();
+    }
+
+    /// What a new thread of the project may do.
+    pub fn usual_mode(&self, project: Option<ProjectId>) -> Mode {
+        self.state.defaults.start(project).mode.unwrap_or_default()
     }
 
     /// Whether it can work, which it does from now on in a new thread.

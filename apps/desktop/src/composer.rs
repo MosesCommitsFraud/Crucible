@@ -1,6 +1,5 @@
 //! Where messages are written, with the model they go to.
 
-use crucible_chat::GUTTER;
 use crucible_kit::{Button, KeepsFocus, Kind, Link, Look, Place, Size, Texts};
 use crucible_proto::{Delivery, RequestKind};
 use crucible_theme::{font, icons, size};
@@ -10,7 +9,7 @@ use crate::app::App;
 use crate::attach::{attached, blind};
 use crate::banner::above;
 use crate::picker::picker;
-use crate::{field, menus, stash, strip};
+use crate::{field, menus, modes, stash, strip};
 
 const FIELD: &str = "composer-field";
 /// How many lines the field shows before it scrolls.
@@ -36,12 +35,16 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
                 .key("attach"),
         )
         .child(spacer())
-        .child(row().key("setup").min_w(0.0).shrink().gap(2.0).center_y().children(picker(
-            app,
-            look,
-            width >= size::CHAT_TIGHTER,
-            layer,
-        )))
+        .child(
+            row()
+                .key("setup")
+                .min_w(0.0)
+                .shrink()
+                .gap(2.0)
+                .center_y()
+                .children(picker(app, look, width >= size::CHAT_TIGHTER, layer))
+                .children(modes::in_thread(app, look, width >= size::CHAT_TIGHTER, layer)),
+        )
         .child(if asks { answers(app, look) } else { controls(app, look) });
     let field = col()
         .key("write")
@@ -59,7 +62,7 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
         )
         .child(row().key("foot").w_full().px(9.0).pb(9.0).child(actions));
     let field = face(look, app.dropping).key(FIELD).child(field);
-    let side = if app.open.is_some() { GUTTER } else { size::PAGE_SIDE };
+    let side = crate::info::side(app);
     let wide = (width - 2.0 * side).min(look.chat);
     layer.extend(menus::card(app, look, FIELD, wide).or_else(|| stash::card(app, look, FIELD, wide)));
     let place = strip::strip(app, look, width, layer);

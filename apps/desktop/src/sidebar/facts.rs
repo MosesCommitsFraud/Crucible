@@ -8,7 +8,7 @@ use rune::Icon;
 
 use super::layout::Part;
 use crate::app::App;
-use crate::others::Thing;
+use crate::others::{Reach, Thing};
 use crate::overview::{self, Status};
 
 pub struct Facts<'a> {
@@ -23,6 +23,8 @@ pub struct Facts<'a> {
     pub status: Status,
     /// Something was written in it and not sent, which its field shows if it is open.
     pub unsent: bool,
+    /// It works on a computer that cannot be reached now, `true` once the connection is given up.
+    pub away: Option<bool>,
     /// It works until its goal is reached.
     pub goal: bool,
     /// It was put off and is back, and nobody looked at it since.
@@ -63,6 +65,11 @@ impl<'a> Facts<'a> {
             project: overview::project(app, thread),
             status: overview::status(app, thread),
             unsent: app.open != Some(id) && app.has_unsent(id),
+            away: match app.reach_of(&home) {
+                Reach::Connected => None,
+                Reach::Connecting => Some(false),
+                Reach::Lost(_) | Reach::Off => Some(true),
+            },
             goal: crate::goal::pursued(thread),
             woke: app.open != Some(id) && overview::woke(app, thread),
             lit: app.open == Some(id) || app.list.marks.has(id),

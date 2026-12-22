@@ -2773,6 +2773,7 @@ texts! {
     usage_access: "Zugriff auf die Nutzung", "Usage access";
     reads_history: "Liest den Verlauf seiner Sitzungen.", "Reads its session history.";
     dont_allow: "Nicht erlauben", "Don't allow";
+    connects_again: "Verbindet neu", "Reconnecting";
     on_other_branch: "Du hast gerade einen anderen Branch ausgecheckt.", "You're currently checked out on another branch.";
     error_occurred: "Fehler aufgetreten", "Error occurred";
     woke_dismiss: "Aufgeweckt-Hinweis schließen", "Dismiss Woke notification";

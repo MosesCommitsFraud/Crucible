@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::demo::joined;
 use crate::environments::balance::Spread;
 use crate::link::News;
-use crate::others::Thing;
+use crate::others::{Reach, Thing};
 use crate::overview::{self, Shelf};
 use crate::settings::Page;
 
@@ -259,4 +259,32 @@ fn a_project_is_pinned_and_set_from_the_filter() {
     window.settle();
     assert_eq!(window.rt.state.page, Some(Page::Projects));
     assert!(window.rt.state.list.scope.is_none());
+}
+
+#[test]
+fn a_thread_that_works_on_a_lost_computer_says_so() {
+    let (mut app, _, there) = ready();
+    let id = app.state.threads.values().find(|it| it.project == Some(there)).unwrap().id;
+    let known = app.state.turns.values().next().expect("somebody worked").clone();
+    let turn = crucible_proto::Turn {
+        id: crucible_proto::TurnId::new(),
+        thread: id,
+        state: crucible_proto::TurnState::Running,
+        ended: None,
+        ..known
+    };
+    app.state.turns.insert(id, turn);
+    app.state.requests.retain(|_, it| it.thread != id);
+    let mut window = Window::sized((1280.0, 800.0), move |it| *it = app);
+    window.settle();
+    let home = window.rt.state.home_of(Thing::Thread(id)).unwrap();
+    for (reach, said) in
+        [(Reach::Connecting, texts().connects_again), (Reach::Lost(String::new()), texts().host_offline)]
+    {
+        window.rt.update(|app, _| app.others.get_mut(&home).unwrap().reach = reach);
+        window.settle();
+        let word =
+            |it: &rune::ElementInfo| it.path.contains(&format!("/{id}/")) && it.path.ends_with("/word");
+        assert!(window.rt.elements().iter().any(word) && window.shows(said), "{said}");
+    }
 }

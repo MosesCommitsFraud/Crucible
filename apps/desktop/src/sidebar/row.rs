@@ -38,7 +38,7 @@ fn surface(app: &App, thread: &Thread, facts: &Facts, face: El, look: &Look) -> 
     let (t, id) = (&look.theme.t, thread.id);
     let open = app.open == Some(id);
     let marked = app.list.marks.has(id);
-    let said = state::describe(facts.status, thread.unread, facts.now, look);
+    let said = state::describe(facts, look);
     let face = face.key(id.to_string()).w_full().radius(size::SMALL_ROW_RADIUS);
     // A press belongs to the field now.
     if app.list.renaming.as_ref().is_some_and(|it| it.0 == id) {

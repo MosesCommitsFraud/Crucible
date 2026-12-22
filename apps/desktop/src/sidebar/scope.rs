@@ -1,10 +1,10 @@
 //! The row above the list: what searches it, what limits it to some projects, and what starts a thread.
 
-use crucible_kit::Look;
+use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::ProjectId;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
-use rune_kit::{Placement, Popover, TextInput};
+use rune_kit::{Menu, MenuItem, Placement, Popover, TextInput};
 
 use super::{button, quiet};
 use crate::app::App;
@@ -15,6 +15,8 @@ pub const SEARCH: &str = "sidebar-search";
 const FIELD: &str = "scope-search";
 const SIDE: f32 = 28.0;
 const WIDTH: f32 = 288.0;
+/// So many searches are remembered.
+const SEARCHES: usize = 10;
 
 /// The menu that limits the list to projects, while it is open.
 #[derive(Default)]
@@ -44,6 +46,7 @@ pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .width(None)
         .on_edit(|app: &mut App| &mut app.list.search)
         .on_change(|app: &mut App, _| app.search_said())
+        .on_submit(|app: &mut App, _| app.note_search())
         .build(&kit)
         .key(SEARCH);
     let search = row()
@@ -52,14 +55,24 @@ pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .min_w(0.0)
         .h(32.0)
         .pl(8.0)
+        .pr(4.0)
         .center_y()
+        .radius(6.0)
+        .hover(t.row_hover)
+        .focus_within_ring(1.0, -1.0, t.ring.alpha(t.ring.a * 0.7))
         .child(icon(&icons::SEARCH, size::ICON).color(quiet(look)).a11y_hidden())
-        .child(row().key("text").ml(-3.0).grow(1.0).min_w(0.0).child(field));
+        .child(row().key("text").ml(-3.0).grow(1.0).min_w(0.0).child(field))
+        .children((!app.list.searched.is_empty()).then(|| searches(app, look, layer)));
     // It is always there, and takes the key only for what is written in it.
     let search = if app.list.search.text.is_empty() {
         search
     } else {
-        search.on_escape(|app: &mut App, _| app.stop_search())
+        let clear = Button::sign(&icons::X, look.texts.clear_thread_search).kind(Kind::GhostMuted);
+        let clear = clear.size(Size::Xs).sign_size(12.0).build(look, |app: &mut App, tx: &mut Tx| {
+            app.stop_search();
+            tx.focus(SEARCH, true);
+        });
+        search.child(clear.key("clear")).on_escape(|app: &mut App, _| app.stop_search())
     };
     let any = !app.state.projects.is_empty();
     let new = button(&icons::SQUARE_PEN, look.texts.new_thread, look, SIDE, size::ICON).key("new");
@@ -85,6 +98,29 @@ pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .child(search)
         .children(any.then(|| menu(app, look, layer)))
         .child(new)
+}
+
+/// The menu of what was looked for last.
+fn searches(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let said = look.texts.recent_searches;
+    let sign = Button::sign(&icons::HISTORY, said).kind(Kind::GhostMuted).size(Size::Xs).sign_size(12.0);
+    let menu = Menu::new("searches")
+        .label(said)
+        .placement(Placement::BottomEnd)
+        .trigger(sign.on(app.list.searches.is_open()).face(look))
+        .open_state(&app.list.searches, |app: &mut App| &mut app.list.searches);
+    let menu = app.list.searched.iter().fold(menu, |menu, it| {
+        let words = it.clone();
+        menu.item(MenuItem::new(it.clone()).on_select(move |app: &mut App| {
+            app.list.search = TextEdit::new(&words);
+            app.search_said();
+        }))
+    });
+    let forget = MenuItem::new(look.texts.forget_searches).key("forget").on_select(|app: &mut App| {
+        app.stop_search();
+        app.list.searched.clear();
+    });
+    menu.separator().item(forget).build(&look.theme.kit, layer)
 }
 
 fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
@@ -342,7 +378,19 @@ impl App {
         self.list.scope = None;
     }
 
+    /// Keeps the words that are looked for now.
+    pub fn note_search(&mut self) {
+        let words = self.list.search.text.trim().to_owned();
+        if !words.is_empty() {
+            let searched = &mut self.list.searched;
+            searched.retain(|it| *it != words);
+            searched.insert(0, words);
+            searched.truncate(SEARCHES);
+        }
+    }
+
     fn stop_search(&mut self) {
+        self.note_search();
         self.list.search = TextEdit::new("");
         self.search_said();
     }

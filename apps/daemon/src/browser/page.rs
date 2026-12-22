@@ -200,6 +200,7 @@ impl Page {
             self.lost = text_of(&all["frameTree"]["frame"]["unreachableUrl"]);
         }
         let mut told = self.tell_page().await;
+        self.look_for_icon();
         if let Some(asks) = self.asks.now() {
             told = self.tell(BrowserSeen::Asks(Some(asks))).await;
         }
@@ -234,6 +235,19 @@ impl Page {
         let _ = self.reach.browser.call(None, "Target.detachFromTarget", detached).await;
     }
 
+    /// Beside everything else, as the site may take its time to give it.
+    fn look_for_icon(&self) {
+        if self.lost.is_some() || self.asks.stands() {
+            return;
+        }
+        let (reach, tab, teller) = (self.reach.clone(), self.tab.clone(), self.teller.clone());
+        tokio::spawn(async move {
+            if let Some(icon) = super::icon::of(&reach, &tab).await {
+                teller.tell(Some(BrowserSeen::Icon(icon))).await;
+            }
+        });
+    }
+
     async fn hear(&mut self, event: &Event) -> Result<(), Over> {
         if let Some(frame) = Frame::of(event) {
             let Ok(frame) = frame else { return Ok(()) };
@@ -266,6 +280,9 @@ impl Page {
             }
             "Page.frameStoppedLoading" | "Page.loadEventFired" => {
                 self.loading = false;
+                if event.method == "Page.loadEventFired" {
+                    self.look_for_icon();
+                }
                 true
             }
             "Page.navigatedWithinDocument" | "Page.domContentEventFired" => true,

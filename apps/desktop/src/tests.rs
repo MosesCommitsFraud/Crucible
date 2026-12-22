@@ -4814,6 +4814,25 @@ fn what_was_said_is_found_and_shown_where_it_was() {
         window.press(Key::Escape);
         window.settle();
         assert!(!window.rt.elements().iter().any(|it| !it.exiting && hit(it)));
+
+        // What was looked for is offered again, until it is forgotten.
+        assert_eq!(window.rt.state.list.searched, ["needle"]);
+        window.click("/searches-trigger");
+        window.settle();
+        window.press(Key::Down);
+        window.press(Key::Enter);
+        window.settle();
+        assert_eq!(window.rt.state.list.search.text, "needle");
+        window.click("/search/clear");
+        window.settle();
+        assert!(window.rt.state.list.search.text.is_empty());
+        window.click("/searches-trigger");
+        window.settle();
+        window.press(Key::Up);
+        window.press(Key::Enter);
+        window.settle();
+        assert!(window.rt.state.list.searched.is_empty());
+        assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.contains("searches")));
     });
 }
 

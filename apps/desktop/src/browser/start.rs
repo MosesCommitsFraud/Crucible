@@ -4,7 +4,7 @@
 use crucible_kit::{Button, Kind, Look, Size, Texts, empty as nothing};
 use crucible_proto::{BrowserInput, BrowserPage};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, ScrollSpec, TextStyle, col, el, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, ScrollSpec, SurfaceFit, TextStyle, col, el, icon, row, spacer, text};
 
 use super::visits::{Visit, host, short};
 use crate::app::App;
@@ -44,7 +44,7 @@ fn empty(app: &App, look: &Look) -> El {
         .map(|(program, port)| {
             let name = if program.name.is_empty() { texts.browser_listening } else { &program.name };
             let url = format!("http://localhost:{port}/");
-            place(format!("server-{port}"), name, format!("localhost:{port}"), url, look)
+            place(app, format!("server-{port}"), name, format!("localhost:{port}"), url, look)
         })
         .collect();
     if recent.is_empty() && servers.is_empty() {
@@ -138,17 +138,23 @@ fn visited(app: &App, at: usize, visit: &Visit, look: &Look) -> El {
             let project = app.thread().and_then(|it| it.project);
             app.visits.forget(project, &url);
         });
-    let open = place("open".into(), title, said, visit.url.clone(), look).min_w(0.0).grow(1.0);
+    let open = place(app, "open".into(), title, said, visit.url.clone(), look).min_w(0.0).grow(1.0);
     row().key(key).w_full().pr(11.0).center_y().hover_group().child(open).child(forget)
 }
 
 /// A line that opens `url`.
-fn place(key: String, title: &str, said: String, url: String, look: &Look) -> El {
+fn place(app: &App, key: String, title: &str, said: String, url: String, look: &Look) -> El {
     let t = &look.theme.t;
     let line = |key: &str, words: String, font: TextStyle, ink| {
         text(words).key(key.to_owned()).font(font).color(ink).truncate().w_full()
     };
     let label = format!("{title}, {said}");
+    let sign = match app.page_icon(&url) {
+        Some(it) => {
+            el().key("icon").size(28.0, 28.0).clip_rounded(4.0).pixels_fit(it, SurfaceFit::Fit).a11y_hidden()
+        }
+        None => small_page(look),
+    };
     row()
         .key(key)
         .w_full()
@@ -161,7 +167,7 @@ fn place(key: String, title: &str, said: String, url: String, look: &Look) -> El
         .role("button")
         .label(label)
         .focusable(true)
-        .child(small_page(look))
+        .child(sign)
         .child(
             col()
                 .key("words")

@@ -45,7 +45,7 @@ pub use model::*;
 pub use named::skills_in;
 pub use pages::{
     Asking, BrowserAnswer, BrowserAsk, BrowserChoice, BrowserChoices, BrowserColors, BrowserDownload,
-    BrowserPointer, BrowserWish, FilePiece, GivenFile,
+    BrowserIcon, BrowserPointer, BrowserWish, FilePiece, GivenFile,
 };
 pub use profiles::{BrowserProfile, Cookies};
 pub use pulls::*;

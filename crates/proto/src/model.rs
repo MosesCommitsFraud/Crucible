@@ -17,7 +17,8 @@ use crate::ids::{HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId,
 use crate::issues::{IssueCan, IssueEvent, IssuePull};
 use crate::message::Failure;
 use crate::pages::{
-    BrowserAnswer, BrowserAsk, BrowserChoices, BrowserDownload, BrowserPointer, BrowserWish, FilePiece,
+    BrowserAnswer, BrowserAsk, BrowserChoices, BrowserDownload, BrowserIcon, BrowserPointer, BrowserWish,
+    FilePiece,
 };
 use crate::repos::Repos;
 use crate::trees::Trees;
@@ -543,6 +544,7 @@ pub enum BrowserSeen {
     Agent(BrowserPointer),
     /// An agent wants the page to look like this.
     Wish(BrowserWish),
+    Icon(BrowserIcon),
 }
 
 /// `kind` and then `value` as JSON.
@@ -584,6 +586,7 @@ impl BrowserSeen {
             Self::Agent(at) => framed(11, at),
             Self::Wish(wish) => framed(12, wish),
             Self::Found(count) => framed(13, count),
+            Self::Icon(icon) => framed(14, icon),
         }
     }
 
@@ -608,6 +611,7 @@ impl BrowserSeen {
             (11, at) => serde_json::from_slice(at).ok().map(Self::Agent),
             (12, wish) => serde_json::from_slice(wish).ok().map(Self::Wish),
             (13, count) => serde_json::from_slice(count).ok().map(Self::Found),
+            (14, icon) => serde_json::from_slice(icon).ok().map(Self::Icon),
             _ => None,
         }
     }

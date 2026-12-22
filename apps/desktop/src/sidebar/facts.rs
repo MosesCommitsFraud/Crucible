@@ -1,6 +1,6 @@
 //! What there is to show about a thread in its row.
 
-use crucible_proto::{Project, Pull, Terminal, TerminalPlace, Thread, Time};
+use crucible_proto::{Checks, Project, PullState, Terminal, TerminalPlace, Thread, Time};
 use rune::Icon;
 
 use super::layout::Part;
@@ -9,7 +9,11 @@ use crate::others::Thing;
 use crate::overview::{self, Status};
 
 pub struct Facts<'a> {
-    pub thread: &'a Thread,
+    /// Empty for a new one.
+    pub title: &'a str,
+    pub pinned: bool,
+    pub unread: bool,
+    pub branch: Option<&'a str>,
     pub project: Option<&'a Project>,
     pub status: Status,
     /// It was put off and is back, and nobody looked at it since.
@@ -23,7 +27,7 @@ pub struct Facts<'a> {
     pub terminals: bool,
     /// How many threads work for it.
     pub helpers: usize,
-    pub pull: Option<&'a Pull>,
+    pub pull: Option<(u64, PullState, Checks)>,
     /// Whose agent works in it.
     pub provider: Option<&'a str>,
     pub now: Time,
@@ -36,7 +40,10 @@ impl<'a> Facts<'a> {
         let here = |it: &Terminal| it.place == TerminalPlace::Thread { thread: id } && !it.ended;
         let helps = |(of, giver): &(&_, &_)| **giver == id && app.state.active_turn(**of).is_some();
         Self {
-            thread,
+            title: &thread.title,
+            pinned: thread.pinned,
+            unread: thread.unread,
+            branch: thread.branch.as_deref(),
             project: overview::project(app, thread),
             status: overview::status(app, thread),
             woke: app.open != Some(id) && overview::woke(app, thread),
@@ -45,7 +52,7 @@ impl<'a> Facts<'a> {
             step: app.list.steps.get(&id).map(String::as_str),
             terminals: app.terminals.iter().any(here),
             helpers: app.tasks.iter().filter(helps).count(),
-            pull: app.list.pulls.get(&id),
+            pull: app.list.pulls.get(&id).map(|it| (it.number, it.state, it.checks)),
             provider: app.account_of(thread).map(|it| it.provider.as_str()),
             now: app.now,
         }
@@ -54,7 +61,7 @@ impl<'a> Facts<'a> {
     pub fn has(&self, part: Part) -> bool {
         match part {
             Part::ProjectName => self.project.is_some(),
-            Part::Branch => self.thread.branch.is_some(),
+            Part::Branch => self.branch.is_some(),
             Part::Step => self.step.is_some(),
             Part::Terminals => self.terminals,
             Part::PullRequest => self.pull.is_some(),
@@ -70,7 +77,7 @@ impl<'a> Facts<'a> {
             && match self.status {
                 Status::Working(_) => true,
                 Status::Question | Status::Plan | Status::Limited | Status::Failed => false,
-                Status::Permission | Status::Idle(_) => !self.thread.unread && !self.woke,
+                Status::Permission | Status::Idle(_) => !self.unread && !self.woke,
             }
     }
 }

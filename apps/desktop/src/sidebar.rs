@@ -17,7 +17,7 @@ pub mod layout;
 mod list;
 mod menu;
 pub mod parts;
-mod row;
+pub mod row;
 mod scope;
 mod state;
 

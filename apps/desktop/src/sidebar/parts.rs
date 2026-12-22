@@ -6,7 +6,6 @@ use rune::{El, Icon, col, icon, row, spacer, text};
 
 use super::facts::Facts;
 use super::layout::{Layout, Line, Part, Piece};
-use super::row::titled;
 use super::state;
 use crate::app::App;
 use crate::emblem::{self, emblem};
@@ -51,7 +50,7 @@ pub fn card(
         state::only(facts, 14.0, look)
     };
     let rest = top.split_off(usize::from(top.first().is_some_and(|it| it.part == Part::ProjectIcon)));
-    let pinned = facts.thread.pinned.then(|| pin(look));
+    let pinned = facts.pinned.then(|| pin(look));
     let parts = line.parts(&top).into_iter().chain(pinned).chain(line.parts(&rest)).collect::<Vec<_>>();
     let parts = row().key("parts").grow(1.0).shrink().min_w(0.0).gap(6.0).center_y().children(parts);
     let two = |it: El, on: Line, one: f32| match (wraps && titled == on, grows) {
@@ -102,15 +101,18 @@ impl Row<'_> {
         let place = |key, sign, said: &str| Some(place(key, sign, said, piece.other, look));
         match piece.part {
             Part::Title => {
-                let title = self.renamed.take().unwrap_or_else(|| title(facts, self.wraps, look));
-                Some(if stretches { title } else { title.grow(0.0) })
+                let title = || {
+                    let title = title(facts, self.wraps, look);
+                    if stretches { title } else { title.grow(0.0) }
+                };
+                Some(self.renamed.take().unwrap_or_else(title))
             }
             Part::ProjectIcon => Some(sign(self.app, facts, 16.0, look)),
             Part::ProjectName => {
                 facts.project.map(|it| small(&it.name, look).key("project").truncate().shrink())
             }
             Part::Environment => place("machine", facts.machine.0, &facts.machine.1),
-            Part::Branch => place("branch", &icons::GIT_BRANCH, facts.thread.branch.as_deref()?),
+            Part::Branch => place("branch", &icons::GIT_BRANCH, facts.branch?),
             Part::Step => place("step", &icons::LIST_DETAILS, facts.step?),
             Part::Terminals => facts.terminals.then(|| terminals(look)),
             Part::PullRequest => pull(facts, look),
@@ -141,7 +143,8 @@ fn place(key: &'static str, sign: &'static Icon, said: &str, bare: bool, look: &
 
 pub fn title(facts: &Facts, wraps: bool, look: &Look) -> El {
     let ink = look.theme.t.sidebar_foreground;
-    let title = text(titled(facts.thread, look).to_owned()).key("title").min_w(TITLE).grow(1.0).shrink();
+    let said = if facts.title.is_empty() { look.texts.new_thread } else { facts.title };
+    let title = text(said.to_owned()).key("title").min_w(TITLE).grow(1.0).shrink();
     let title = if wraps { title.wrap().max_lines(2) } else { title.truncate() };
     if facts.recedes() {
         title.font(font::UI).color(ink.alpha(0.75)).group_color(ink)
@@ -175,9 +178,9 @@ fn helpers(facts: &Facts, look: &Look) -> Option<El> {
 }
 
 fn pull(facts: &Facts, look: &Look) -> Option<El> {
-    let pull = facts.pull?;
-    let (glyph, color, _, label) = pull::signs(pull, look);
-    let number = text(pull.number.to_string()).font(font::SMALL).color(color).a11y_hidden();
+    let (number, state, checks) = facts.pull?;
+    let (glyph, color, _, label) = pull::signs_of(number, state, checks, look);
+    let number = text(number.to_string()).font(font::SMALL).color(color).a11y_hidden();
     let sign = icon(glyph, 12.0).color(color).a11y_hidden();
     Some(row().key("pull").gap(2.0).center_y().label(label).child(sign).child(number))
 }

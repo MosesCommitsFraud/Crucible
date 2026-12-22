@@ -33,9 +33,8 @@ pub fn high(app: &App) -> f32 {
 }
 
 /// The surface of a row with all that a press on it does.
-fn surface(app: &App, facts: &Facts, face: El, look: &Look) -> El {
-    let (t, thread) = (&look.theme.t, facts.thread);
-    let id = thread.id;
+fn surface(app: &App, thread: &Thread, facts: &Facts, face: El, look: &Look) -> El {
+    let (t, id) = (&look.theme.t, thread.id);
     let open = app.open == Some(id);
     let marked = app.list.marks.has(id);
     let said = state::describe(facts.status, thread.unread, facts.now, look);
@@ -84,24 +83,28 @@ pub fn lit(face: El, facts: &Facts, open: bool, look: &Look) -> El {
 /// What a row shows at its right end, and what takes its place under the pointer.
 fn end(app: &App, thread: &Thread, shown: El, look: &Look) -> El {
     let id = thread.id;
-    let place = row().key("end").h(24.0).min_w(32.0).justify_end().center_y();
     let number = app.list.numbered.iter().position(|it| *it == id);
     if let Some(at) = number {
         let number = text((at + 1).to_string()).key("number").font(font::SMALL_MEDIUM);
-        return place.child(number.color(look.theme.t.sidebar_foreground).a11y_hidden());
+        return place().child(number.color(look.theme.t.sidebar_foreground).a11y_hidden());
     }
     let renamed = app.list.renaming.as_ref().is_some_and(|it| it.0 == id);
-    let Some((glyph, side, label, act)) = action(app, thread, look).filter(|_| !renamed) else {
-        return place.child(shown);
-    };
-    // The menu of the row holds what it does, so Tab passes it by.
-    let button = Button::sign(glyph, label)
-        .kind(Kind::GhostMuted)
-        .size(Size::Xs)
-        .sign_size(side)
-        .build(look, move |app: &mut App| act(app, id))
-        .key("aside")
-        .tab_index(-1);
+    let act = action(app, thread, look).filter(|_| !renamed);
+    let button = act.map(|(glyph, side, label, act)| {
+        aside(glyph, label).sign_size(side).build(look, move |app: &mut App| act(app, id))
+    });
+    swaps(shown, button)
+}
+
+/// The button that takes the place of what the end of a row shows.
+pub fn aside<'a>(glyph: &'static Icon, label: &'a str) -> Button<'a> {
+    Button::sign(glyph, label).kind(Kind::GhostMuted).size(Size::Xs)
+}
+
+/// The end of a row, with a button in its place under the pointer.
+pub fn swaps(shown: El, button: Option<El>) -> El {
+    let place = place();
+    let Some(button) = button else { return place.child(shown) };
     let over = row()
         .key("over")
         .absolute(0.0, 0.0)
@@ -110,8 +113,13 @@ fn end(app: &App, thread: &Thread, shown: El, look: &Look) -> El {
         .justify_end()
         .center_y()
         .group_opacity(0.0, 1.0)
-        .child(button.mr(-6.0));
+        // The menu of the row holds what it does, so Tab passes it by.
+        .child(button.key("aside").tab_index(-1).mr(-6.0));
     place.child(shown.group_opacity(1.0, 0.0)).child(over)
+}
+
+fn place() -> El {
+    row().key("end").h(24.0).min_w(32.0).justify_end().center_y()
 }
 
 type Act = (&'static Icon, f32, &'static str, fn(&mut App, ThreadId));
@@ -142,7 +150,7 @@ pub fn nested(app: &App, thread: &Thread, look: &Look) -> El {
     } else {
         face.h(size::THREAD_LOW).child(first.children(programs(&facts, layout, look)).child(end))
     };
-    surface(app, &facts, face, look)
+    surface(app, thread, &facts, face, look)
 }
 
 /// Where a row has only one line, it still says that something runs, unless the user hid that.
@@ -155,7 +163,7 @@ pub fn card(app: &App, thread: &Thread, look: &Look) -> El {
     let facts = Facts::of(app, thread);
     let end = |shown| end(app, thread, shown, look);
     let face = parts::card(app, &facts, &app.list.layout, rename(app, thread, look), end, look);
-    surface(app, &facts, face, look)
+    surface(app, thread, &facts, face, look)
 }
 
 /// One line for what was put away or found.
@@ -195,7 +203,7 @@ pub fn slim(app: &App, thread: &Thread, look: &Look) -> El {
         .children(thread.pinned.then(|| parts::pin(look)))
         .children(programs(&facts, &app.list.layout, look))
         .child(end(app, thread, shown, look));
-    surface(app, &facts, face, look)
+    surface(app, thread, &facts, face, look)
 }
 
 /// The field for another name, in the place of the title. The rest of the row stays as it was.

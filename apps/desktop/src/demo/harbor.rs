@@ -156,6 +156,11 @@ pub const SCENES: &[Scene] = &[
         seed(app);
         app.page = Some(Page::Appearance);
     }),
+    ("harbor-settings-rows", |app| {
+        seed(app);
+        app.page = Some(Page::Appearance);
+        app.arrange_rows();
+    }),
     ("harbor-environments", |app| {
         seed(app);
         app.page = Some(crate::settings::Page::Environments);

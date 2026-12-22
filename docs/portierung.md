@@ -97,6 +97,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Projektordner, Threads mit zwei Zeilen, Zustände, Karte am Zeiger, Menüs, Anheften, Zurückstellen, Erledigen, Seite der erledigten Threads
 - [x] Karte mit den Infos zum Thread, mit den Schritten von Git
 - [x] Rechte Seite mit Reitern
+- [x] Teile einer Thread-Zeile anordnen, in den Einstellungen unter „Darstellung“
 
 ### 4. Chat
 

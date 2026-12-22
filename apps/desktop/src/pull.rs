@@ -1,7 +1,7 @@
 //! The pull request of the open thread's branch, beside its title.
 
 use crucible_kit::Look;
-use crucible_proto::{Failure, Pull, PullState, ThreadId, Time};
+use crucible_proto::{Checks, Failure, Pull, PullState, ThreadId, Time};
 use crucible_theme::icons;
 use rune::{Color, El, Icon, icon};
 
@@ -95,15 +95,20 @@ pub fn tone(state: PullState, look: &Look) -> Color {
 }
 
 /// Its picture and colour, how its checks went, and all of that in words.
-pub fn signs(pull: &Pull, look: &Look) -> (&'static Icon, Color, Option<El>, String) {
+pub fn signs(pull: &Pull, look: &Look) -> Signs {
+    signs_of(pull.number, pull.state, pull.checks, look)
+}
+
+type Signs = (&'static Icon, Color, Option<El>, String);
+
+pub fn signs_of(number: u64, state: PullState, checks: Checks, look: &Look) -> Signs {
     let (theme, texts) = (&look.theme, look.texts);
-    let (glyph, state) = match pull.state {
+    let (glyph, said) = match state {
         PullState::Open => (&icons::GIT_PULL_REQUEST_ARROW, texts.pull_open),
         PullState::Draft => (&icons::GIT_PULL_REQUEST_DRAFT, texts.pull_draft),
         PullState::Merged => (&icons::GIT_MERGE, texts.pull_merged),
         PullState::Closed => (&icons::GIT_PULL_REQUEST_CLOSED, texts.pull_closed),
     };
-    let checks = pull.checks;
     // The worst says the most, and the label says all of them.
     let mark = if checks.failed > 0 {
         Some(icon(&icons::X, 12.0).color(theme.error))
@@ -120,7 +125,7 @@ pub fn signs(pull: &Pull, look: &Look) -> (&'static Icon, Color, Option<El>, Str
         (checks.passed, texts.checks_passed),
     ];
     let counted = counted.into_iter().filter(|(n, _)| *n > 0).map(|(n, say)| say(n as usize));
-    let label = std::iter::once(format!("{} #{}, {state}", texts.pull_request, pull.number)).chain(counted);
+    let label = std::iter::once(format!("{} #{number}, {said}", texts.pull_request)).chain(counted);
     let label = label.collect::<Vec<_>>().join(", ");
-    (glyph, tone(pull.state, look), mark, label)
+    (glyph, tone(state, look), mark, label)
 }

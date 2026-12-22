@@ -4,6 +4,7 @@
 
 mod adding;
 mod archive;
+mod arranging;
 mod aside;
 mod bookmarks;
 mod browser;

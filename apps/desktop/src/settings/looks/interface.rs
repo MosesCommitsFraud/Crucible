@@ -113,5 +113,15 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         (Some(now.math.into()), Some(usual.math.into())),
         |app, at, _| app.settings.math = at == 1,
     );
-    vec![contrast.row(look, None), glass.row(look, None), panel, width, size, effort, formulas, more]
+    vec![
+        contrast.row(look, None),
+        glass.row(look, None),
+        panel,
+        width,
+        super::rows::line(app, look),
+        size,
+        effort,
+        formulas,
+        more,
+    ]
 }

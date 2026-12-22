@@ -54,7 +54,7 @@ fn place() -> El {
 fn signs(facts: &Facts, side: f32, lasts: bool, look: &Look) -> Option<Vec<El>> {
     let word = |said: String, color: Color| text(said).font(font::SMALL_MEDIUM).color(color);
     let glyph = |it, color: Color| icon(it, side).key("glyph").color(color);
-    if let Some((sign, said, color)) = sign(facts.status, facts.thread.unread, look) {
+    if let Some((sign, said, color)) = sign(facts.status, facts.unread, look) {
         let mut signs = vec![glyph(sign, color), word(said.to_owned(), color).key("word")];
         if let Status::Working(since) = facts.status
             && lasts

@@ -364,6 +364,7 @@ pub struct App {
     pub page_searching: bool,
     /// Whether to ask before the settings go back to what they were at first.
     pub restoring_settings: bool,
+    pub arranging: crate::settings::Arranging,
     /// Which lists of choices in the settings are open.
     /// What a screen reader heard already.
     pub heard: Option<crate::aloud::Heard>,
@@ -650,6 +651,7 @@ impl App {
             page_hit: 0,
             page_searching: false,
             restoring_settings: false,
+            arranging: crate::settings::Arranging::default(),
             heard: None,
             title: String::new(),
             language: None,

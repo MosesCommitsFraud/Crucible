@@ -1291,7 +1291,8 @@ async fn words_are_found_in_all_files_that_are_not_ignored() {
     write("image", "word\0");
     write("ignored", "word");
     let find = async |words: &str, most, each| {
-        let (lines, more) = search(dir.path(), words, most, each).await.unwrap();
+        let found = search(dir.path(), words, Strictly::default(), most, each).await.unwrap();
+        let (lines, more) = found.unwrap();
         let said = lines.into_iter().map(|it| format!("{}|{}|{}", it.path, it.number, it.text));
         (said.collect::<Vec<_>>(), more)
     };
@@ -1312,6 +1313,24 @@ async fn words_are_found_in_all_files_that_are_not_ignored() {
     for words in ["", " ", "-v", "w.rd", "--untracked\nword"] {
         assert_eq!(find(words, 10, 10).await, (Vec::new(), false), "{words}");
     }
+}
+
+#[tokio::test]
+async fn words_are_found_as_strictly_as_wanted() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a"), "Word words\näö WORD 12\nsword\n").unwrap();
+    let find = async |words: &str, how: Strictly| {
+        let found = search(dir.path(), words, how, 10, 10).await.unwrap()?;
+        let marks = |it: Line| it.marks.into_iter().map(move |mark| (it.number, mark.start, mark.end));
+        Some(found.0.into_iter().flat_map(marks).collect::<Vec<_>>())
+    };
+    let any = Strictly::default();
+    assert_eq!(find("word", any).await, Some(vec![(1, 0, 4), (1, 5, 9), (2, 5, 9), (3, 1, 5)]));
+    assert_eq!(find("word", Strictly { case: true, ..any }).await, Some(vec![(1, 5, 9), (3, 1, 5)]));
+    assert_eq!(find("word", Strictly { whole: true, ..any }).await, Some(vec![(1, 0, 4), (2, 5, 9)]));
+    let pattern = Strictly { pattern: true, ..any };
+    assert_eq!(find("d [0-9]+$", pattern).await, Some(vec![(2, 8, 12)]));
+    assert_eq!((find("(", pattern).await, find("(", any).await), (None, Some(Vec::new())));
 }
 
 #[tokio::test]

@@ -57,6 +57,7 @@ mod rows;
 
 mod placing;
 mod ports;
+mod searching;
 mod secrets;
 mod sending;
 mod sliding;

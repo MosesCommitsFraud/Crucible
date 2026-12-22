@@ -275,6 +275,7 @@ fn nothing(app: &App, palette: &Palette, look: &Look) -> String {
         _ if makes_folder(palette) => texts.creates_folder,
         _ if palette.browses() => texts.no_folders,
         _ if palette.search.text.trim_start().starts_with('>') => texts.palette_no_action,
+        _ if palette.asked && palette.words().is_some() => texts.searching_messages,
         _ => texts.palette_nothing,
     };
     said.to_owned()

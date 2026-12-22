@@ -146,6 +146,8 @@ How files with one record per line are shown as a table in `ui/features/files/sr
 
 The update of everything in `apps/desktop/src/everything` follows `SidebarUpdatePill.tsx`, `SidebarUpdateCapsule.tsx`, `UpdateEverythingDialog.tsx`, `updateEverything.logic.ts` and `updateEverythingRun.tsx` in `apps/web/src/components/sidebar` of DevBench at commit `4f372a281c7`: what the button, the dialog and the capsule show and say, how long the app waits before it starts anew, and what the next window goes on with.
 
+The buttons for case, whole words and regular expressions and the line that counts what was found in `ui/features/files/src/contents.rs` follow `apps/web/src/components/search/ProjectContentSearchDialog.tsx` of DevBench at commit `4f372a281c7`.
+
 The guides through pull requests come from DevBench at commit `4f372a281c7`: what a model is told and how its answer is put in order in `apps/daemon/src/writing/guide.rs` and `apps/daemon/src/writing/guide/shape.rs` (`apps/server/src/pullRequest/pullRequestReviewGuideInput.ts`, `pullRequestReviewGuideNormalize.ts` and `PullRequestReviewGuideService.ts`), and the measures, the words and the way through the stops in `apps/desktop/src/guides.rs`, `apps/desktop/src/pull_page/guide` and `ui/features/diff/src/pieces.rs` (`apps/web/src/components/pullRequest/guide` and `packages/client-runtime/src/reviewGuideTour.ts`).
 
 A pull request beside that page, in `apps/desktop/src/pull_page`, follows the files next to it (`apps/web/src/components/pullRequest`) at commit `1699841f`, which also say what an agent is told about it (`pullRequestDetail.logic.ts`) and how the part of a log is found where a check failed (`pullRequestCheckLog.logic.ts`).

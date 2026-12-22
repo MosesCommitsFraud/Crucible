@@ -20,8 +20,8 @@ use crucible_proto::{
     ProjectFolder, ProjectId, Publish, Published, Pull, PullAct, PullArtifacts, PullDetail, PullEdit,
     PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run,
     RunAct, RunDetail, Said, SecretReference, SecretStore, SecretStoreChange, Section, Server, Skill, Span,
-    Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, ToolLeave, Touched, TurnId, Underway,
-    Verdict, WorktreeSetup, Writing, WritingNow,
+    Spent, Strictly, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, ToolLeave, Touched, TurnId,
+    Underway, Verdict, WorktreeSetup, Writing, WritingNow,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -331,7 +331,7 @@ pub enum News {
     /// A file was made or moved, or could not be.
     FileChanged(ThreadId, Change, Result<(), Failure>),
     /// Where these words are.
-    Found(ThreadId, String, Result<Found, Failure>),
+    Found(ThreadId, String, Strictly, Result<Found, Failure>),
     /// Where these words were said.
     Said(String, Seeker, Result<Said, Failure>),
     /// What is in a file, or why that is not known, with the number of the question.
@@ -520,7 +520,7 @@ enum Wish {
     Attach(Option<ThreadId>, Given, Option<Thing>, bool),
     Files(ThreadId),
     Mentionable(TerminalPlace),
-    Search(ThreadId, String),
+    Search(ThreadId, String, Strictly),
     /// In these threads, if it is limited.
     SearchThreads(String, Seeker, Option<Vec<ThreadId>>),
     ChangeFile(ThreadId, Change),
@@ -581,7 +581,7 @@ impl Wish {
             | Self::Restore(it, _)
             | Self::ForgeHosts(Some(it))
             | Self::Files(it)
-            | Self::Search(it, _)
+            | Self::Search(it, ..)
             | Self::ChangeFile(it, _)
             | Self::File(it, ..)
             | Self::SaveFile(it, _)
@@ -1651,8 +1651,8 @@ impl Link {
         self.wish(Wish::ChangeFile(thread, change));
     }
 
-    pub fn search(&self, thread: ThreadId, words: String) {
-        self.wish(Wish::Search(thread, words));
+    pub fn search(&self, thread: ThreadId, words: String, how: Strictly) {
+        self.wish(Wish::Search(thread, words, how));
     }
 
     pub fn search_threads(&self, words: String, seeker: Seeker, among: Option<Vec<ThreadId>>) {
@@ -2549,16 +2549,16 @@ async fn serve(
                         report(News::FileChanged(thread, change, done));
                     });
                 }
-                Some(Wish::Search(thread, words)) => {
+                Some(Wish::Search(thread, words, how)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let call = Call::Search { thread, words: words.clone() };
+                        let call = Call::Search { thread, words: words.clone(), how };
                         let found = match client.call(call).await {
                             Ok(Reply::Found(found)) => Ok(found),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };
-                        report(News::Found(thread, words, found));
+                        report(News::Found(thread, words, how, found));
                     });
                 }
                 Some(Wish::SearchThreads(words, seeker, among)) => {

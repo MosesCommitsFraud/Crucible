@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crucible_files::{Access, Change, Programs, browser};
 use crucible_kit::{Link, Look, Place, Texts, split_path};
-use crucible_proto::{Attachment, Content, Failure, Files, Found, Reason, ThreadId};
+use crucible_proto::{Attachment, Content, Failure, Files, Found, Reason, Strictly, ThreadId};
 use rune::{El, FileDialogOptions, Tx};
 use serde::{Deserialize, Serialize};
 
@@ -204,12 +204,18 @@ impl App {
     /// Asks where the words are that the user looks for in all files, unless an answer is still on its way.
     fn search_contents(&mut self) {
         let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
-        if let Some(words) = self.files.wanted() {
-            link.search(thread, words);
+        if let Some((words, how)) = self.files.wanted() {
+            link.search(thread, words, how);
         }
     }
 
-    pub fn contents_found(&mut self, thread: ThreadId, words: String, result: Result<Found, Failure>) {
+    pub fn contents_found(
+        &mut self,
+        thread: ThreadId,
+        words: String,
+        how: Strictly,
+        result: Result<Found, Failure>,
+    ) {
         if self.open != Some(thread) {
             return;
         }
@@ -217,7 +223,7 @@ impl App {
             self.problem = Some(problem);
             Found::default()
         });
-        self.files.found(words, found);
+        self.files.found(words, how, found);
         // The user may have typed on.
         self.search_contents();
     }

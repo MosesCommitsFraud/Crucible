@@ -1473,7 +1473,7 @@ impl App {
             }
             News::Programs(programs) => self.programs = programs,
             News::FileChanged(thread, change, result) => self.file_changed(thread, change, result),
-            News::Found(thread, words, result) => self.contents_found(thread, words, result),
+            News::Found(thread, words, how, result) => self.contents_found(thread, words, how, result),
             News::Said(words, seeker, result) => self.said_found(words, seeker, result),
             News::Clones(home, clones) => self.clones_known(&home, clones),
             News::Ignored(project, words, listed) => self.ignored_known(project, words, listed),

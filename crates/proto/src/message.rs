@@ -20,8 +20,8 @@ use crate::model::{
     NoticeAct, Outgoing, Overview, Parcel, Plugin, Prices, Program, ProjectFolder, Pull, PullAct,
     PullArtifacts, PullDetail, PullEdit, PullOptions, QuotaSource, Release, ReleaseDetail, ReleaseDraft,
     Repository, Run, RunAct, RunDetail, Said, Section, Server, Service, ServiceKey, SignedIn, Skill, Span,
-    Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace, ToolLeave, Touched, TrackedFolder,
-    Tracking, Underway, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
+    Spent, Step, Strictly, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace, ToolLeave, Touched,
+    TrackedFolder, Tracking, Underway, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::model::{ForgeHost, Publish, Published};
@@ -1095,10 +1095,12 @@ pub enum Call {
         project: ProjectId,
         folder: String,
     },
-    /// Looks for words in all the [`Files`] of a thread, however they are capitalized.
+    /// Looks for words in all the [`Files`] of a thread.
     Search {
         thread: ThreadId,
         words: String,
+        #[serde(default)]
+        how: Strictly,
     },
     /// Looks for messages and answers with all of these words, in every thread, however they are capitalized.
     SearchThreads {
@@ -2188,7 +2190,11 @@ mod tests {
             Call::CreateProject { project: ProjectId::new(), folder: "/b".into() },
             Call::CreateFile { thread, path: "src/new.rs".into() },
             Call::MoveFile { thread, from: "one".into(), to: "two".into() },
-            Call::Search { thread, words: "fn main".into() },
+            Call::Search {
+                thread,
+                words: "fn main".into(),
+                how: Strictly { whole: true, ..Strictly::default() },
+            },
             Call::ProjectFiles { project: ProjectId::new() },
             Call::SearchThreads { words: "fn main".into(), among: Some(vec![thread]) },
             Call::Spent { since: 7 },

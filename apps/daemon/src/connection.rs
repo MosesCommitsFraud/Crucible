@@ -246,10 +246,10 @@ async fn read(
                 });
                 continue;
             }
-            Call::Search { thread, words } => {
+            Call::Search { thread, words, how } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move {
-                    files::search(engine.folder_of(thread).await?, &words).await
+                    files::search(engine.folder_of(thread).await?, &words, how).await
                 });
                 continue;
             }

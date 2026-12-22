@@ -44,7 +44,7 @@ pub use outgoing::{
 pub use picking::{Touched, commit_some, touched};
 pub use remotes::{add_remote, remotes};
 pub use revision::{Kind, Named, file_at, files_at, names, resolve};
-pub use search::{Line, search};
+pub use search::{Line, Strictly, search};
 pub use steps::{Step, go_back, steps};
 pub use study::{Differing, Part, Study, Wanted, find};
 pub use summary::{Summary, branch_summary, recent_titles, uncommitted_summary};

@@ -4,12 +4,13 @@ use std::collections::VecDeque;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::{ErrorKind, Read, Write};
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
 use crucible_proto::{
-    Blob, Content, Failure, FailureKind, Files, Found, FoundLine, IgnoredFile, Reason, Reply,
+    Blob, Content, Failure, FailureKind, Files, Found, FoundLine, IgnoredFile, Reason, Reply, Strictly,
 };
 
 /// Nobody looks through more.
@@ -32,16 +33,41 @@ pub async fn list(folder: PathBuf) -> Result<Reply, Failure> {
 const MOST_FOUND: (usize, usize) = (500, 50);
 const SHOWN: Part = Part { most: 200, front: 200, before: 40 };
 
-pub async fn search(folder: PathBuf, words: &str) -> Result<Reply, Failure> {
+pub async fn search(folder: PathBuf, words: &str, how: Strictly) -> Result<Reply, Failure> {
     let (most, each) = MOST_FOUND;
-    let (lines, cut) =
-        crucible_git::search(&folder, words, most, each).await.map_err(|error| internal(&error))?;
-    let words = words.to_lowercase();
-    let line = |it: crucible_git::Line| {
-        let text = around(&it.text, &words, SHOWN);
-        FoundLine { path: it.path, line: it.number, text }
+    let how = crucible_git::Strictly { case: how.case, whole: how.whole, pattern: how.pattern };
+    let found =
+        crucible_git::search(&folder, words, how, most, each).await.map_err(|error| internal(&error))?;
+    let Some((lines, cut)) = found else {
+        return Ok(Reply::Found(Found { invalid: true, ..Found::default() }));
     };
-    Ok(Reply::Found(Found { lines: lines.into_iter().map(line).collect(), cut }))
+    let line = |it: crucible_git::Line| {
+        let (text, marks) = marked(&it.text, &it.marks, SHOWN);
+        FoundLine { path: it.path, line: it.number, text, marks }
+    };
+    Ok(Reply::Found(Found { lines: lines.into_iter().map(line).collect(), cut, invalid: false }))
+}
+
+/// The part of a line with what was found first, and where what was found is in that part.
+fn marked(line: &str, marks: &[Range<usize>], part: Part) -> (String, Vec<Range<usize>>) {
+    let front = line.len() - line.trim_start().len();
+    let line = line.trim();
+    // Spaces at the edges may have been found as well.
+    let within = |it: &Range<usize>| {
+        let edge = |at: usize| at.saturating_sub(front).min(line.len());
+        edge(it.start)..edge(it.end)
+    };
+    let marks: Vec<_> = marks.iter().map(within).filter(|it| !it.is_empty()).collect();
+    let first = marks.first().cloned().unwrap_or(0..0);
+    let count = |to: usize| line[..to].chars().count();
+    let (text, left) = shortened(line, count(first.start), count(first.end) - count(first.start), part);
+    let ahead = if left > 0 { "…".len() } else { 0 };
+    let end = text.len() - if left + part.most < line.chars().count() { "…".len() } else { 0 };
+    let skipped: usize = line.chars().take(left).map(char::len_utf8).sum();
+    let moved = |it: usize| (it + ahead).saturating_sub(skipped).clamp(ahead, end);
+    let marks = marks.iter().map(|it| moved(it.start)..moved(it.end)).filter(|it| !it.is_empty());
+    let marks = marks.collect();
+    (text, marks)
 }
 
 /// What is shown of a line, in characters.
@@ -58,11 +84,16 @@ pub(crate) fn around(line: &str, words: &str, part: Part) -> String {
     let line = line.trim();
     let lower = line.to_lowercase();
     let at = lower.find(words).map_or(0, |at| lower[..at].chars().count());
-    let start = if at + words.chars().count() <= part.front { 0 } else { at.saturating_sub(part.before) };
+    shortened(line, at, words.chars().count(), part).0
+}
+
+/// The part of a line around so many characters from there on, and how many are left out before it.
+fn shortened(line: &str, at: usize, count: usize, part: Part) -> (String, usize) {
+    let start = if at + count <= part.front { 0 } else { at.saturating_sub(part.before) };
     let mut rest = line.chars().skip(start);
     let shown: String = rest.by_ref().take(part.most).collect();
     let (first, last) = (if start > 0 { "…" } else { "" }, if rest.next().is_some() { "…" } else { "" });
-    format!("{first}{shown}{last}")
+    (format!("{first}{shown}{last}"), start)
 }
 
 pub async fn read(folder: PathBuf, path: String) -> Result<Reply, Failure> {
@@ -455,6 +486,11 @@ mod tests {
     #[test]
     fn a_long_line_is_shown_around_the_words() {
         assert_eq!(around("  short \t", "short", SHOWN), "short");
+        let (text, marks) = marked("  a short \t", &[4..9, 9..10], SHOWN);
+        assert_eq!((&text[..], marks.len(), &text[marks[0].clone()]), ("a short", 1, "short"));
+        let far = format!("{}word{}word", "ä".repeat(300), "ö".repeat(300));
+        let (text, marks) = marked(&far, &[600..604, 1204..1208], SHOWN);
+        assert_eq!((marks.len(), &text[marks[0].clone()]), (1, "word"));
         let long = format!("{}Wort{}", "ä".repeat(1000), "ö".repeat(1000));
         assert_eq!(around(&long, "wort", SHOWN), format!("…{}Wort{}…", "ä".repeat(40), "ö".repeat(156)));
         let early = format!("Wort{}", "ö".repeat(1000));

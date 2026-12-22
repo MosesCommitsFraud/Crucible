@@ -120,9 +120,10 @@ impl<S: 'static> Rows<'_, S> {
     pub(crate) fn answer(&self, state: &S, id: ItemId, last: bool) -> El {
         let Some(Item { kind: ItemKind::Text { text }, turn, .. }) = self.chat.item(id) else { return col() };
         let streaming = self.chat.working() && self.chat.items().last().is_some_and(|it| it.id == id);
-        let mut shown = self.prose(&id.to_string(), text, streaming, self.look.theme.markdown());
+        let seen = self.chat.shown_of(id, text);
+        let mut shown = self.prose(&id.to_string(), seen, streaming, self.look.theme.markdown());
         if let Some((words, current)) = self.chat.found_in(id) {
-            shown = shown.highlights(marks(text, words, current));
+            shown = shown.highlights(marks(seen, words, current));
         }
         let shown = shown.build(&self.look.theme.kit);
         if !last {

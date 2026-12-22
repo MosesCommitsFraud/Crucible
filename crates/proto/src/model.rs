@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Blob;
+use crate::defaults::Defaults;
 use crate::ids::{HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
 use crate::message::Failure;
 
@@ -1455,6 +1456,10 @@ pub enum Command {
     SetTerms {
         terms: Terms,
     },
+    /// All of them at once.
+    SetDefaults {
+        defaults: Box<Defaults>,
+    },
     CreateThread {
         id: ThreadId,
         #[serde(default)]
@@ -1597,6 +1602,7 @@ pub enum Event {
     Project(Project),
     ProjectRemoved(ProjectId),
     Terms(Terms),
+    Defaults(Box<Defaults>),
     Thread(Thread),
     ThreadRemoved(ThreadId),
     Turn(Turn),
@@ -1629,6 +1635,8 @@ pub struct Overview {
     pub requests: Vec<Request>,
     #[serde(default)]
     pub terms: Terms,
+    #[serde(default)]
+    pub defaults: Box<Defaults>,
 }
 
 /// One conversation as of event `seq`.

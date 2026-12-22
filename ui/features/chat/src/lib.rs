@@ -5,6 +5,7 @@ mod filling;
 mod find;
 mod message;
 mod opened;
+mod pace;
 mod progress;
 mod prose;
 mod rows;
@@ -24,6 +25,7 @@ use rune_kit::diff::{self, DiffState};
 
 pub use filling::{Bucket, Filling, Level, Part, Piece};
 pub use find::find_bar;
+pub use pace::Pace;
 pub use progress::{Agent, Mark, Todo};
 pub use prose::prose;
 pub use rows::Calls;
@@ -51,6 +53,8 @@ pub struct Chat {
     /// The end of the conversation is out of sight.
     far: bool,
     calls: Calls,
+    /// The text that is being written, once one keeps an eye on it.
+    writing: Option<pace::Writing>,
 }
 
 impl Chat {
@@ -246,7 +250,7 @@ impl Chat {
         let conversation = left.as_ref().unwrap_or(whole);
         let of = |id: ItemId| Some(conversation.items[*self.places.get(&id)?].turn);
         let opened = |key: &str| self.is_open(key, false);
-        let rows = rows::rows(conversation, self.calls);
+        let rows = rows::rows(conversation, self.calls, self.held_back());
         // Where only the answers are shown, there is nothing left to fold up.
         self.rows = match self.calls {
             Calls::Zen => rows,

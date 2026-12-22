@@ -1,6 +1,6 @@
 //! New projects that are not on this computer yet: copies of a repository, and empty ones.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crucible_kit::{KeepsFocus, Look, button};
 use crucible_proto::{Cloning, Failure, ProjectId, Reason};
@@ -9,6 +9,7 @@ use rune::{Cursor, El, FileDialogOptions, TextEdit, Tx, col, el, icon, row, spac
 use rune_kit::{Dialog, MenuItem, TextInput, context_menu};
 
 use crate::app::App;
+use crate::defaults::by_host;
 use crate::others::Reach;
 use crate::reason::own;
 use crate::sidebar::pick_project;
@@ -53,27 +54,29 @@ impl App {
     }
 
     pub fn make_project(&mut self, kind: Kind, tx: &mut Tx) {
-        // Most people keep their projects beside each other.
-        let last = self.state.projects.values().next_back().and_then(|it| Path::new(&it.root).parent());
-        let parent = last.map(Path::to_owned).or_else(std::env::home_dir).unwrap_or_default();
+        let parent = self.projects_folder();
         self.making = Some(Making { kind, said: TextEdit::new(""), parent });
         tx.focus_when_shown(FIELD, false);
     }
 
-    fn pick_parent(tx: &mut Tx) {
-        tx.open_folder(FileDialogOptions::default(), |app: &mut App, chosen, _| {
-            match (chosen, &mut app.making) {
-                (Ok(Some(folder)), Some(making)) => making.parent = folder,
-                (Err(error), _) => app.problem = Some(own(&error)),
-                _ => {}
-            }
+    fn pick_parent(&mut self, tx: &mut Tx) {
+        let directory = self.making.as_ref().map(|it| it.parent.clone());
+        let options = FileDialogOptions { directory, ..FileDialogOptions::default() };
+        tx.open_folder(options, |app: &mut App, chosen, _| match (chosen, &mut app.making) {
+            (Ok(Some(folder)), Some(making)) => making.parent = folder,
+            (Err(error), _) => app.problem = Some(own(&error)),
+            _ => {}
         });
     }
 
     fn make(&mut self) {
         let (Some(making), Some(link)) = (&self.making, &self.link) else { return };
         let Some(name) = making.name() else { return };
-        let (project, folder) = (ProjectId::new(), making.parent.join(name).to_string_lossy().into_owned());
+        let hosts = (making.kind == Kind::Clone && self.state.defaults.by_host)
+            .then(|| by_host(&making.said.text))
+            .flatten();
+        let folder = making.parent.join(hosts.unwrap_or_else(|| name.into()));
+        let (project, folder) = (ProjectId::new(), folder.to_string_lossy().into_owned());
         match making.kind {
             Kind::Empty => link.create_project(project, folder),
             Kind::Clone => {
@@ -231,7 +234,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
                 ),
         )
         .child(
-            button(look, texts.change, false, true, |_: &mut App, tx: &mut Tx| App::pick_parent(tx))
+            button(look, texts.change, false, true, |app: &mut App, tx: &mut Tx| app.pick_parent(tx))
                 .key("change"),
         );
     let close = |app: &mut App| app.making = None;

@@ -323,6 +323,7 @@ mod tests {
             turns: Vec::new(),
             requests: Vec::new(),
             terms: Terms::default(),
+            defaults: Default::default(),
         });
         let owners = |now| Owners::new(&state, &worktrees, Arc::default(), now, |_| Arc::default());
         assert!(owners(3 * DAY).clean(&own, true).is_err() && own.exists());

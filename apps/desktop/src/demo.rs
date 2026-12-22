@@ -2721,7 +2721,7 @@ fn overview(app: &mut App) {
     );
     app.hear(News::from(Update::Snapshot {
         seq: 0,
-        overview: Overview { projects, threads, turns, requests: Vec::new(), terms: Terms::default() },
+        overview: Overview { projects, threads, turns, ..Overview::default() },
     }));
     let account = |id: &str, name: &str, modes: &[Mode], efforts: &[&str], models: &[&str]| Account {
         id: id.into(),

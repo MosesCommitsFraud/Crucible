@@ -439,7 +439,7 @@ fn about(command: &Command) -> Option<Thing> {
         | C::SetActions { project, .. }
         | C::AgreeToSetup { project, .. } => Thing::Project(*project),
         C::CreateThread { project, .. } => Thing::Project((*project)?),
-        C::SetTerms { .. } => return None,
+        C::SetTerms { .. } | C::SetDefaults { .. } => return None,
         C::Send { thread, .. }
         | C::GoBack { thread, .. }
         | C::Fork { thread, .. }

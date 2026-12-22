@@ -84,7 +84,7 @@ fn levels(app: &App, group: Group, look: &Look) -> El {
     let chosen = group.chosen(&app.setup());
     let (extra, title) = (group.extra, group.title(texts));
     let lines = group.choices.iter().cloned().enumerate().map(|(level, id)| {
-        let name = group.name(app, id.as_deref(), texts);
+        let name = group.name(current(app), id.as_deref(), texts);
         let mark = (level == chosen).then(|| icon(&icons::CHECK, 14.0).color(t.foreground).a11y_hidden());
         let said = text(name.clone()).key("name").font(font::UI).color(t.foreground).truncate().shrink();
         let line = line(group.line_key(id.as_ref()), 32.0, look, [said, spacer()].into_iter().chain(mark));
@@ -107,7 +107,7 @@ fn other(app: &App, group: Group, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let at = group.chosen(&app.setup());
     let (extra, title) = (group.extra, group.title(texts));
-    let value = group.name(app, group.choices[at].as_deref(), texts);
+    let value = group.name(current(app), group.choices[at].as_deref(), texts);
     let said = col()
         .key("said")
         .min_w(0.0)

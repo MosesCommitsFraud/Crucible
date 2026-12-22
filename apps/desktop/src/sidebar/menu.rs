@@ -116,7 +116,7 @@ fn more(app: &App, item: MenuItem, which: Submenu, lines: Vec<MenuEntry>) -> Men
 /// The times that threads can be put off until.
 fn snooze(app: &App, look: &Look, name: impl Into<String>, threads: Vec<ThreadId>) -> MenuItem {
     let texts = look.texts;
-    let mut lines: Vec<_> = crate::snooze::presets(app.now, texts)
+    let mut lines: Vec<_> = crate::snooze::presets(app.now, &app.state.defaults.later, texts)
         .into_iter()
         .map(|it| {
             let threads = threads.clone();

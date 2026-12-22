@@ -102,7 +102,7 @@ fn folders(app: &App, look: &Look) -> El {
             .child(icon(sign(apart), 12.0).color(t.muted_foreground).a11y_hidden())
             .child(text(words).font(font::UI).color(t.foreground))
             .on_press(move |app: &mut App, tx: &mut Tx| {
-                (app.apart, app.folders) = (apart, false);
+                (app.apart, app.folders, app.wished) = (apart, false, true);
                 app.write(tx);
             })
     };

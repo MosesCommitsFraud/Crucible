@@ -187,8 +187,9 @@ impl App {
         let old = std::mem::take(&mut self.state);
         let mut next = State::new(overview);
         if let Some(address) = of {
-            // How long things are kept is each computer's own.
+            // The rules of this one are those the user sees and sets.
             next.terms = old.terms;
+            next.defaults = old.defaults;
             next.projects.keys().for_each(|it| homes.put(Thing::Project(*it), address));
             next.threads.keys().for_each(|it| homes.put(Thing::Thread(*it), address));
         }
@@ -235,8 +236,8 @@ impl App {
             }
             Update::Event { seq, event } => {
                 match &event {
-                    // How long things are kept is each computer's own.
-                    Event::Terms(_) => return,
+                    // Its rules are its own.
+                    Event::Terms(_) | Event::Defaults(_) => return,
                     Event::Project(it) => self.others.homes.put(Thing::Project(it.id), address),
                     Event::Thread(it) => self.others.homes.put(Thing::Thread(it.id), address),
                     _ => {}

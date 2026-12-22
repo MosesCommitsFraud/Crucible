@@ -57,7 +57,7 @@ impl Talk {
     }
 
     fn rows(&self) -> Vec<Row> {
-        rows(&self.conversation, Calls::All)
+        rows(&self.conversation, Calls::All, None)
     }
 }
 
@@ -351,7 +351,7 @@ fn steps_are_hidden_as_far_as_the_user_wants() {
     talk.add(ItemKind::Tool(tool("c", ToolClass::Edit, ToolState::Done)));
     let notice = talk.add(ItemKind::Notice { text: "careful".into() });
     let done = talk.add(answer("done"));
-    let shown = |talk: &Talk, calls| rows(&talk.conversation, calls);
+    let shown = |talk: &Talk, calls| rows(&talk.conversation, calls, None);
     let after = [Row::Answer(between), Row::Notice(notice), Row::Answer(done)];
     let with = |steps: Vec<ItemId>| [&[Row::User(asked), Row::Steps(steps)][..], &after].concat();
     assert_eq!(shown(&talk, Calls::Failed), with(vec![thought, broken]));

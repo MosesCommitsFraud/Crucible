@@ -400,6 +400,9 @@ impl State {
                 Ok(Decision::event(Event::Project(Project { setup, ..known.clone() })))
             }
             Command::SetTerms { terms } => Ok(Decision::event(Event::Terms(terms))),
+            Command::SetDefaults { defaults } => {
+                Ok(Decision::event(Event::Defaults(Box::new(defaults.sound()))))
+            }
             Command::CreateThread {
                 id,
                 project,

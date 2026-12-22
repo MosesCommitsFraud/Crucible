@@ -1,13 +1,14 @@
 //! What threads do by themselves: go on or away after a limit, settle, and work on while nobody looks. The daemon does
 //! it, so it is the same for every window.
 
+use crucible_chat::Pace;
 use crucible_kit::{Look, ground};
 use crucible_proto::Terms;
 use rune::El;
 use rune_kit::NumberField;
 
-use super::lines::{line_with, put_back};
-use super::{Settings, group, setting};
+use super::lines::{Pick, line_with, put_back};
+use super::{Settings, group, laters, setting, starts};
 use crate::app::App;
 
 /// After how many days a thread settles at most.
@@ -31,7 +32,7 @@ impl Rule<'_> {
     }
 }
 
-pub fn page(app: &App, look: &Look) -> Vec<El> {
+pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let texts = look.texts;
     let limits = [
         Rule {
@@ -95,8 +96,12 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
     }
     let rows = |rules: &[Rule]| rules.iter().map(|it| it.row(app, look)).collect();
     vec![
+        starts::projects(app, look),
+        starts::threads(app, look, layer),
+        group(look, "snooze", Some(texts.snooze), vec![laters::laters(app, look, layer)]),
         group(look, "limits", Some(texts.usage_limits), rows(&limits)),
         group(look, "settling", Some(texts.settling), settling),
+        group(look, "writing", Some(texts.text_generation), vec![pace(app, look, layer)]),
         group(look, "background", Some(texts.background_work), rows(&background)),
         group(look, "behaviour", Some(texts.behaviour), own(app, look)),
     ]
@@ -131,28 +136,36 @@ fn days(app: &App, look: &Look) -> El {
     line_with(look, texts.settle_days, Some(texts.settle_days_detail), reset).key("days").child(field)
 }
 
+/// When what agents write is shown.
+fn pace(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    const PACES: [Pace; 2] = [Pace::Whole, Pace::Pieces];
+    let texts = look.texts;
+    let place = |pace| usize::from(pace == Pace::Pieces);
+    let now = app.settings.pace;
+    let pick = Pick {
+        key: "pace",
+        name: texts.streaming,
+        detail: Some([texts.streams_whole_detail, texts.streams_pieces_detail][place(now)]),
+        choices: &[texts.streams_whole, texts.streams_pieces],
+        chosen: Some(place(now)),
+        usual: place(Pace::default()),
+        wide: 224.0,
+        picture: None,
+    };
+    pick.build(app, look, layer, |app, at, _| app.settings.pace = PACES[at.min(1)])
+}
+
 /// What only this window does.
 fn own(app: &App, look: &Look) -> Vec<El> {
     let (texts, now, usual) = (look.texts, app.settings, Settings::default());
     let switch = [texts.off, texts.on];
-    vec![
-        setting(
-            look,
-            "switch-on-limit",
-            texts.switch_on_limit,
-            Some(texts.switch_on_limit_detail),
-            &switch,
-            (Some(now.switch_on_limit.into()), Some(usual.switch_on_limit.into())),
-            |app, at, _| app.settings.switch_on_limit = at == 1,
-        ),
-        setting(
-            look,
-            "suggests",
-            texts.next_step,
-            Some(texts.next_step_detail),
-            &switch,
-            (Some(now.suggests.into()), Some(usual.suggests.into())),
-            |app, at, _| app.settings.suggests = at == 1,
-        ),
-    ]
+    vec![setting(
+        look,
+        "suggests",
+        texts.next_step,
+        Some(texts.next_step_detail),
+        &switch,
+        (Some(now.suggests.into()), Some(usual.suggests.into())),
+        |app, at, _| app.settings.suggests = at == 1,
+    )]
 }

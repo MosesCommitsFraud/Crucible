@@ -1,7 +1,7 @@
 //! What the chosen model can be told: how hard to think, and what else it offers.
 
 use crucible_kit::Texts;
-use crucible_proto::Extra;
+use crucible_proto::{Account, Extra, Model};
 
 use super::current;
 use crate::app::{App, Setup};
@@ -43,7 +43,7 @@ impl Group {
         }
     }
 
-    pub fn name(&self, app: &App, id: Option<&str>, texts: &Texts) -> String {
+    pub fn name(&self, model: Option<&Model>, id: Option<&str>, texts: &Texts) -> String {
         let Some(extra) = self.extra else { return effort_name(id, texts) };
         match (extra, id) {
             (Extra::Speed, None | Some("default")) => texts.extra_normal.into(),
@@ -53,7 +53,7 @@ impl Group {
             (Extra::Window, Some("1m")) => texts.extra_large.into(),
             (_, None) => texts.effort_default.into(),
             (_, Some(id)) => {
-                let offers = current(app).into_iter().flat_map(|it| &it.offers);
+                let offers = model.into_iter().flat_map(|it| &it.offers);
                 let choices = offers.filter(|it| it.extra == extra).flat_map(|it| &it.choices);
                 choices.into_iter().find(|it| it.id == id).map_or(id, |it| it.name.as_str()).to_owned()
             }
@@ -63,8 +63,11 @@ impl Group {
 
 /// `None` leaves it to the agent.
 pub fn efforts_of(app: &App) -> Vec<Option<String>> {
-    let efforts = current(app).zip(app.account()).map(|(model, account)| model.efforts_in(account));
-    let efforts = efforts.unwrap_or_default();
+    app.account().zip(current(app)).map(|it| efforts(it.0, it.1)).unwrap_or_default()
+}
+
+fn efforts(account: &Account, model: &Model) -> Vec<Option<String>> {
+    let efforts = model.efforts_in(account);
     if efforts.is_empty() {
         return Vec::new();
     }
@@ -72,8 +75,8 @@ pub fn efforts_of(app: &App) -> Vec<Option<String>> {
 }
 
 /// One kind of what the model offers besides.
-fn offer(app: &App, extra: Extra) -> Option<Group> {
-    let offer = current(app)?.offers.iter().find(|it| it.extra == extra)?;
+fn offer(model: &Model, extra: Extra) -> Option<Group> {
+    let offer = model.offers.iter().find(|it| it.extra == extra)?;
     let choices = offer.choices.iter().map(|it| Some(it.id.clone()));
     // Where the usual speed has a name of its own, nothing chosen means that one.
     let named = extra == Extra::Speed && offer.choices.iter().any(|it| it.id == "default");
@@ -83,18 +86,27 @@ fn offer(app: &App, extra: Extra) -> Option<Group> {
 /// What stands first in the column: how hard the model thinks, or else whether it does.
 pub fn reasoning(app: &App) -> Option<Group> {
     let efforts = Some(efforts_of(app)).filter(|it| !it.is_empty());
-    efforts.map(|choices| Group { extra: None, choices }).or_else(|| offer(app, Extra::Thinking))
+    efforts.map(|choices| Group { extra: None, choices }).or_else(|| offer(current(app)?, Extra::Thinking))
 }
 
 /// What the column has a line for each below that.
 pub fn others(app: &App) -> Vec<Group> {
-    let thinking = if efforts_of(app).is_empty() { None } else { offer(app, Extra::Thinking) };
-    thinking.into_iter().chain(offer(app, Extra::Window)).collect()
+    let Some(model) = current(app) else { return Vec::new() };
+    let thinking = if efforts_of(app).is_empty() { None } else { offer(model, Extra::Thinking) };
+    thinking.into_iter().chain(offer(model, Extra::Window)).collect()
+}
+
+/// All that a model can be told, the most important first.
+pub fn groups(account: &Account, model: &Model) -> Vec<Group> {
+    let efforts = Some(efforts(account, model)).filter(|it| !it.is_empty());
+    let efforts = efforts.map(|choices| Group { extra: None, choices });
+    let extras = [Extra::Speed, Extra::Thinking, Extra::Window];
+    efforts.into_iter().chain(extras.into_iter().filter_map(|it| offer(model, it))).collect()
 }
 
 /// Faster costs more, so it has a place of its own at the bottom.
 pub fn speeds(app: &App) -> Option<Group> {
-    offer(app, Extra::Speed)
+    offer(current(app)?, Extra::Speed)
 }
 
 pub fn effort_name(effort: Option<&str>, texts: &Texts) -> String {

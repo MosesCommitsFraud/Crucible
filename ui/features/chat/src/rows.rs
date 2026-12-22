@@ -196,7 +196,8 @@ fn last_words(conversation: &Conversation) -> HashSet<ItemId> {
     last
 }
 
-pub(crate) fn rows(conversation: &Conversation, calls: Calls) -> Vec<Row> {
+/// `held` is a text of which nothing can be seen yet.
+pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemId>) -> Vec<Row> {
     let last = if calls == Calls::Zen { last_words(conversation) } else { HashSet::new() };
     let mut rows: Vec<Row> = Vec::new();
     let mut tasks: Vec<(&str, usize)> = Vec::new();
@@ -230,8 +231,8 @@ pub(crate) fn rows(conversation: &Conversation, calls: Calls) -> Vec<Row> {
                 since = since.map(|_| rows.len());
             }
             ItemKind::Text { text } => {
-                busy = true;
-                if !text.trim().is_empty() {
+                busy = held != Some(id);
+                if busy && !text.trim().is_empty() {
                     rows.push(Row::Answer(id));
                 }
             }

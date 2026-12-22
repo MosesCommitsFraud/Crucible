@@ -21,6 +21,7 @@ mod composer;
 mod confirm;
 mod context;
 mod daemon;
+mod defaults;
 mod deleting;
 #[cfg(debug_assertions)]
 mod demo;

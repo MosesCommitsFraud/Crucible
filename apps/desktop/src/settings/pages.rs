@@ -133,7 +133,7 @@ impl Page {
             Self::Shortcuts => shortcuts::page(app, look, room, layer),
             Self::Agents => agents::page(app, look, room),
             Self::Mcp => crate::mcp::page(app, look),
-            Self::Threads => threads::page(app, look),
+            Self::Threads => threads::page(app, look, layer),
             Self::Teams => crate::templates::page(app, look),
             Self::Projects => preparing::page(app, look),
             Self::SourceControl => machine::source_control(app, look),
@@ -169,7 +169,9 @@ impl App {
         self.page = Some(page);
         self.binding = Default::default();
         self.picks.clear();
+        self.popped = None;
         match page {
+            Page::Threads => self.sort_laters(),
             Page::Storage => self.measure_storage(),
             Page::Agents => self.look_at_extensions(),
             Page::Usage => self.ask_spent(),

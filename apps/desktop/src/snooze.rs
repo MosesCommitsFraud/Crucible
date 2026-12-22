@@ -1,7 +1,7 @@
 //! Until when a thread is out of sight: the times that are offered, and how they are said.
 
 use crucible_kit::{Texts, on_the_clock};
-use crucible_proto::{ThreadId, Time};
+use crucible_proto::{Day, Later, ThreadId, Time};
 use rune::LocalTime;
 use rune_kit::{DateValue, Weekday};
 
@@ -9,7 +9,7 @@ use crate::app::{App, Notice};
 
 mod dialog;
 
-pub use dialog::{Custom, dialog};
+pub use dialog::{Custom, dialog, labels};
 
 const MINUTE: Time = 60_000;
 const HOUR: Time = 60 * MINUTE;
@@ -22,50 +22,120 @@ type Zone = fn(i64) -> LocalTime;
 
 /// A time that is offered.
 pub struct Preset {
-    pub key: &'static str,
+    pub key: String,
     pub name: String,
     /// When that is on the clock, where the name does not say it.
     pub when: Option<String>,
     pub until: Time,
 }
 
-/// The soonest first. What would be over already is left out, and two for the same minute are one.
-pub fn presets(now: Time, texts: &Texts) -> Vec<Preset> {
-    presets_in(now, texts, LocalTime::at)
+/// Those the user set, the soonest first. What would be over already is left out, and two for the same minute are one.
+pub fn presets(now: Time, laters: &[Later], texts: &Texts) -> Vec<Preset> {
+    presets_in(now, laters, texts, LocalTime::at)
 }
 
-fn presets_in(now: Time, texts: &Texts, zone: Zone) -> Vec<Preset> {
-    let today = day_of(now, zone);
-    let gone = i32::from(today.weekday().num_days_from_monday());
-    let after = |days| today.add_days(days).unwrap_or(today);
-    let (tomorrow, monday) = (after(1), after(7 - gone));
-    let lasting = |key, hours: Time| {
-        let until = now + hours * HOUR;
-        let name = (texts.in_whole_hours)(hours as usize);
-        let when = if day_of(until, zone) == today {
-            time(until, texts, zone)
-        } else {
-            day_time(until, texts, zone)
-        };
-        Preset { key, name, when: Some(when), until }
-    };
-    let at = |key, name: &str, until: Option<Time>, when: fn(Time, &Texts, Zone) -> String| {
-        let until = until.filter(|it| *it > now)?;
-        Some(Preset { key, name: name.to_owned(), when: Some(when(until, texts, zone)), until })
-    };
-    let monday_is_tomorrow = tomorrow.weekday() == Weekday::Monday;
-    let mut all: Vec<_> = [lasting("hour", 1), lasting("hours", 3)]
-        .into_iter()
-        .chain(at("evening", texts.this_evening, moment(today, 18, 0, zone), time))
-        .chain(at("tomorrow", texts.tomorrow, moment(tomorrow, 9, 0, zone), time))
-        .chain(
-            at("week", texts.next_week, moment(monday, 9, 0, zone), day_time).filter(|_| !monday_is_tomorrow),
-        )
-        .collect();
-    all.sort_by_key(|it| it.until);
+fn presets_in(now: Time, laters: &[Later], texts: &Texts, zone: Zone) -> Vec<Preset> {
+    let mut all: Vec<_> = laters.iter().filter_map(|it| preset_in(*it, now, texts, zone)).collect();
+    all.sort_by_key(|it| it.until / MINUTE);
     all.dedup_by_key(|it| it.until / MINUTE);
-    all.push(Preset { key: "forever", name: texts.indefinitely.to_owned(), when: None, until: FOREVER });
+    let name = texts.indefinitely.to_owned();
+    all.push(Preset { key: "forever".to_owned(), name, when: None, until: FOREVER });
     all
+}
+
+/// When a thread put off like that comes back. `None` if that is over for today.
+pub fn wakes(later: Later, now: Time) -> Option<Time> {
+    wakes_in(later, now, LocalTime::at).map(|it| it.0)
+}
+
+/// How it is offered, unless it is over for today.
+pub fn preset(later: Later, now: Time, texts: &Texts) -> Option<Preset> {
+    preset_in(later, now, texts, LocalTime::at)
+}
+
+/// And how many days from now that is, for a time of the day.
+fn wakes_in(later: Later, now: Time, zone: Zone) -> Option<(Time, i32)> {
+    let (day, minutes) = match later {
+        Later::After(minutes) => return Some((now + Time::from(minutes) * MINUTE, 0)),
+        Later::At(day, minutes) => (day, minutes),
+    };
+    let today = day_of(now, zone);
+    let ahead = match weekday(day) {
+        None if day == Day::Today => 0,
+        None => 1,
+        // The day of today is the one in a week.
+        Some(wanted) => {
+            let gone = i32::from(today.weekday().num_days_from_monday());
+            match (i32::from(wanted.num_days_from_monday()) - gone).rem_euclid(7) {
+                0 => 7,
+                ahead => ahead,
+            }
+        }
+    };
+    let day = today.add_days(ahead)?;
+    let (hour, minute) = ((minutes / 60) as u8, (minutes % 60) as u8);
+    // An hour that the clock leaves out that day is the one after it.
+    let at = moment(day, hour, minute, zone).or_else(|| moment(day, hour + 1, minute, zone))?;
+    (at > now).then_some((at, ahead))
+}
+
+fn preset_in(later: Later, now: Time, texts: &Texts, zone: Zone) -> Option<Preset> {
+    let (until, ahead) = wakes_in(later, now, zone)?;
+    let whole = |unit: Time, minutes: u32| {
+        let unit = (unit / MINUTE) as u32;
+        minutes.is_multiple_of(unit).then(|| (minutes / unit) as usize)
+    };
+    let (key, name, names_day) = match later {
+        Later::After(minutes) => {
+            let name = whole(DAY, minutes)
+                .map(texts.in_whole_days)
+                .or_else(|| whole(HOUR, minutes).map(texts.in_whole_hours))
+                .unwrap_or_else(|| (texts.in_whole_minutes)(minutes as usize));
+            (format!("after-{minutes}"), name, false)
+        }
+        Later::At(day, minutes) => {
+            let next_week = day == Day::Monday && ahead > 1;
+            let name = match (ahead, minutes / 60) {
+                (0, ..12) => texts.this_morning.to_owned(),
+                (0, ..17) => texts.this_afternoon.to_owned(),
+                (0, _) => texts.this_evening.to_owned(),
+                (1, _) => texts.tomorrow.to_owned(),
+                _ if next_week => texts.next_week.to_owned(),
+                (7, _) => texts.next_day.replace("{}", day_name(day, texts)),
+                _ => day_name(day, texts).to_owned(),
+            };
+            (format!("at-{day:?}-{minutes}").to_lowercase(), name, !next_week)
+        }
+    };
+    let when = if names_day || day_of(until, zone) == day_of(now, zone) {
+        time(until, texts, zone)
+    } else {
+        day_time(until, texts, zone)
+    };
+    Some(Preset { key, name, when: Some(when), until })
+}
+
+fn weekday(day: Day) -> Option<Weekday> {
+    Some(match day {
+        Day::Today | Day::Tomorrow => return None,
+        Day::Monday => Weekday::Monday,
+        Day::Tuesday => Weekday::Tuesday,
+        Day::Wednesday => Weekday::Wednesday,
+        Day::Thursday => Weekday::Thursday,
+        Day::Friday => Weekday::Friday,
+        Day::Saturday => Weekday::Saturday,
+        Day::Sunday => Weekday::Sunday,
+    })
+}
+
+pub fn day_name(day: Day, texts: &Texts) -> &'static str {
+    match weekday(day) {
+        None if day == Day::Today => texts.today,
+        None => texts.tomorrow,
+        Some(it) => {
+            texts.weekdays_long.split(' ').nth(usize::from(it.num_days_from_sunday())).unwrap_or_default()
+        }
+    }
 }
 
 fn local(at: Time, zone: Zone) -> LocalTime {
@@ -145,6 +215,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use crucible_kit::{ENGLISH, GERMAN};
+    use crucible_proto::Defaults;
 
     use super::*;
 
@@ -158,7 +229,7 @@ mod tests {
     }
 
     fn said(now: Time, texts: &Texts) -> Vec<String> {
-        let all = presets_in(now, texts, berlin);
+        let all = presets_in(now, &Defaults::default().later, texts, berlin);
         all.into_iter()
             .map(|it| [Some(it.name), it.when].into_iter().flatten().collect::<Vec<_>>().join(", "))
             .collect()
@@ -194,6 +265,27 @@ mod tests {
             sunday,
             ["In 1 hour, 4:00 PM", "In 3 hours, 6:00 PM", "Tomorrow, 9:00 AM", "Indefinitely"]
         );
+    }
+
+    #[test]
+    fn the_user_says_which_times_are_offered() {
+        // A Wednesday.
+        let now = on(21, 10, 30);
+        let said = |later| {
+            let it = preset_in(later, now, &ENGLISH, berlin)?;
+            Some(format!("{}, {}", it.name, it.when.unwrap_or_default()))
+        };
+        let said = |later| said(later).unwrap_or_else(|| "over".to_owned());
+        assert_eq!(said(Later::After(90)), "In 90 minutes, 12:00 PM");
+        assert_eq!(said(Later::After(2 * 24 * 60)), "In 2 days, Fri 10:30 AM");
+        assert_eq!(said(Later::At(Day::Today, 9 * 60)), "over");
+        assert_eq!(said(Later::At(Day::Today, 11 * 60)), "This morning, 11:00 AM");
+        assert_eq!(said(Later::At(Day::Today, 13 * 60)), "This afternoon, 1:00 PM");
+        assert_eq!(said(Later::At(Day::Thursday, 9 * 60)), "Tomorrow, 9:00 AM");
+        assert_eq!(said(Later::At(Day::Saturday, 9 * 60)), "Saturday, 9:00 AM");
+        assert_eq!(said(Later::At(Day::Wednesday, 9 * 60)), "Next Wednesday, 9:00 AM");
+        assert_eq!(said(Later::At(Day::Monday, 9 * 60)), "Next week, Mon 9:00 AM");
+        assert_eq!(presets_in(now, &[], &ENGLISH, berlin).len(), 1);
     }
 
     #[test]

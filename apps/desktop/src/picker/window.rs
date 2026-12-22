@@ -1,13 +1,13 @@
 //! The button that says which model gets the message, and the window it opens.
 
-use crucible_kit::{Look, Texts};
+use crucible_kit::{Look, Texts, well};
 use crucible_proto::Extra;
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, FocusGroupAxis, Tx, col, icon, row, spacer, text};
 use rune_kit::{Placement, Popover};
 
 use super::options::{Group, reasoning, speeds};
-use super::{Picker, column, current, models, rail, short_name, strength};
+use super::{Picker, Wish, column, current, models, picked, rail, short_name, strength};
 use crate::app::App;
 use crate::composer::control;
 use crate::emblem::account_sign;
@@ -17,6 +17,8 @@ use crate::modes;
 const MODELS: f32 = 360.0;
 /// It stays the same whatever is listed. More than that scrolls.
 const HEIGHT: f32 = 346.0;
+/// Of the one in the settings, with its border.
+const SMALL_HEIGHT: f32 = 301.0;
 /// So many models are named on the button, and the signs of one more.
 const NAMED: usize = 2;
 
@@ -30,12 +32,15 @@ pub fn faint(color: Color, share: f32) -> Color {
 pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Option<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     let model = current(app)?;
-    let open = app.picker.is_some();
+    let shown = app.picker.as_ref().filter(|it| it.wish == Wish::Message);
+    let open = shown.is_some();
     let group = reasoning(app).filter(|it| it.extra.is_none());
     let level = group.as_ref().map_or(0, |it| it.chosen(&app.setup()));
     // Left to the agent, there is nothing to say about it.
-    let effort =
-        group.as_ref().filter(|_| level > 0).map(|it| it.name(app, it.choices[level].as_deref(), texts));
+    let effort = group
+        .as_ref()
+        .filter(|_| level > 0)
+        .map(|it| it.name(current(app), it.choices[level].as_deref(), texts));
     let said = effort.as_ref().map(|it| {
         if worded {
             // A word space after the name, less than the gap between the parts of a button.
@@ -50,7 +55,7 @@ pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Opti
     // The others show in the window. A faster one costs more, so it is always in sight.
     let speed = app.setup().extras.get(&Extra::Speed).filter(|it| *it != "default").cloned();
     if let Some((speed, group)) = speed.as_ref().zip(speeds(app)) {
-        label.push_str(&format!(", {}: {}", texts.extra_speed, group.name(app, Some(speed), texts)));
+        label.push_str(&format!(", {}: {}", texts.extra_speed, group.name(current(app), Some(speed), texts)));
     }
     let speed = speed.map(|_| icon(&icons::BOLT, 12.0).key("speed").color(t.muted_foreground).a11y_hidden());
     let others = app.others();
@@ -77,9 +82,7 @@ pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Opti
         )
         .children(said)
         .children(speed)
-        .on_press(
-            |app: &mut App, tx: &mut Tx| if app.picker.is_some() { app.close_picker() } else { app.pick(tx) },
-        );
+        .on_press(move |app: &mut App, tx: &mut Tx| if open { app.close_picker() } else { app.pick(tx) });
     let trigger = if open { trigger.fill(t.accent) } else { trigger };
     let mut popover = Popover::new("picker")
         .trigger(trigger)
@@ -93,12 +96,61 @@ pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Opti
         .on_close(App::close_picker);
     // What opens from the window lies above it.
     let mut above = Vec::new();
-    if let Some(picker) = &app.picker {
+    if let Some(picker) = shown {
         popover = popover.child(body(app, picker, look, &mut above));
     }
     let trigger = popover.build(&look.theme.kit, layer);
     layer.extend(above);
     Some(trigger)
+}
+
+/// The same window for something in the settings, with only the models. `none` is said where nothing is chosen.
+pub fn model_field(
+    app: &App,
+    wish: Wish,
+    (key, label): (&'static str, &str),
+    none: Option<&str>,
+    look: &Look,
+    layer: &mut Vec<El>,
+) -> Option<El> {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let (account, model) = picked(app, wish)?;
+    let shown = app.picker.as_ref().filter(|it| it.wish == wish);
+    let open = shown.is_some();
+    let said = none.unwrap_or_else(|| short_name(&model.name));
+    let sign = none.is_none().then(|| account_sign(app, account, look, 16.0).key("agent"));
+    let face = well(look)
+        .key(key)
+        .h(28.0)
+        .px(9.0)
+        .gap(6.0)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(format!("{label}: {said}"))
+        .expanded(open)
+        .focusable(true)
+        .focus_ring(2.0, 0.0, look.focus)
+        .children(sign)
+        .child(text(said.to_owned()).key("model").font(font::UI).color(t.foreground).truncate().shrink())
+        .on_press(
+            move |app: &mut App, tx: &mut Tx| {
+                if open { app.close_picker() } else { app.pick_for(wish, tx) }
+            },
+        );
+    let face = if open { face } else { face.hover(t.accent) };
+    let mut popover = Popover::new(format!("{key}-models"))
+        .trigger(face)
+        .label(texts.choose_model)
+        .open(open)
+        .placement(Placement::BottomEnd)
+        .padding(1.0)
+        .width(MODELS + 2.0)
+        .on_key(App::picker_key)
+        .on_close(App::close_picker);
+    if let Some(picker) = shown {
+        popover = popover.child(agents(app, picker, look).h(SMALL_HEIGHT - 2.0).shrink());
+    }
+    Some(popover.build(&look.theme.kit, layer))
 }
 
 fn named(names: &[&str], texts: &Texts) -> String {
@@ -109,14 +161,18 @@ fn named(names: &[&str], texts: &Texts) -> String {
     }
 }
 
-fn body(app: &App, picker: &Picker, look: &Look, layer: &mut Vec<El>) -> El {
-    let models = row()
+/// Who there is, and beside it the models.
+fn agents(app: &App, picker: &Picker, look: &Look) -> El {
+    row()
         .key("agents")
         .w(MODELS)
-        .h_full()
         .min_h(0.0)
         .children((!picker.searches()).then(|| rail::rail(app, picker, look)))
-        .child(models::models(app, picker, look));
+        .child(models::models(app, picker, look))
+}
+
+fn body(app: &App, picker: &Picker, look: &Look, layer: &mut Vec<El>) -> El {
+    let models = agents(app, picker, look).h_full();
     let choices = row()
         .key("body")
         .w_full()
@@ -155,7 +211,7 @@ fn speed(app: &App, group: Group, look: &Look) -> El {
     let (extra, title) = (group.extra, group.title(texts));
     let parts = group.choices.iter().cloned().enumerate().map(|(at, id)| {
         let on = at == chosen;
-        let name = group.name(app, id.as_deref(), texts);
+        let name = group.name(current(app), id.as_deref(), texts);
         let ink = if on { t.foreground } else { t.muted_foreground };
         let fast =
             (at > 0).then(|| icon(&icons::BOLT, 12.0).color(ink).group_color(t.foreground).a11y_hidden());

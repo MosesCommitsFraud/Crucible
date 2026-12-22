@@ -9,7 +9,7 @@ use rune_kit::{Placement, Popover};
 use crate::app::{App, Setup};
 use crate::strip::quiet;
 
-const ALL: [Mode; 5] = [Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full];
+pub const ALL: [Mode; 5] = [Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full];
 
 impl App {
     pub fn open_modes(&mut self, tx: &mut Tx) {
@@ -185,7 +185,7 @@ fn body(app: &App, shown: Mode, look: &Look) -> El {
 }
 
 /// Stands for the mode where its name has no room.
-fn sign(mode: Mode) -> &'static Icon {
+pub fn sign(mode: Mode) -> &'static Icon {
     match mode {
         Mode::ReadOnly => &icons::EYE,
         Mode::Supervised => &icons::LOCK,

@@ -470,6 +470,8 @@ pub struct Access<S> {
     pub show_answer: fn(&mut S, ItemId, &mut Tx),
     /// Shows a file or an address that is mentioned.
     pub follow: fn(&mut S, Link, &mut Tx),
+    /// Opens the menu for one.
+    pub offer_link: fn(&mut S, Link, PointerPress),
     /// Sends the message of a turn again that failed before it began. `true` goes without what failed.
     pub retry: fn(&mut S, TurnId, bool),
     /// The skills the user may name in a message.

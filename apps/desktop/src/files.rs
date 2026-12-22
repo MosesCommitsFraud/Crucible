@@ -311,7 +311,7 @@ impl App {
     }
 
     /// A path as the thread's files are listed. Others may name it in full, or from a folder in between.
-    fn inside(&self, path: &str) -> String {
+    pub fn inside(&self, path: &str) -> String {
         let root = self.thread().map(|it| Path::new(&it.workdir));
         let short = root.and_then(|it| Path::new(path).strip_prefix(it).ok()).unwrap_or(Path::new(path));
         let short = short.to_string_lossy().replace('\\', "/");

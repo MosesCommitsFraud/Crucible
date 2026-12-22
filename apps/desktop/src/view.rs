@@ -42,6 +42,7 @@ pub const CHAT: Access<App> = Access {
     enlarge_one_of: |app, images, at| app.enlarged = Some(Enlarged::new(images, at, false)),
     offer_picture: App::offer_picture,
     follow: App::follow_link,
+    offer_link: App::offer_link,
     retry: App::retry,
     skills: App::known_skills,
     copy_table: App::offer_table,
@@ -191,6 +192,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     themes::dialogs(app, &look, cx.window_size().0, &mut layer);
     crate::enlarged::dialog(app, &look, cx.window_size(), &mut layer);
     crate::picture_menu::overlay(app, &look, &mut layer);
+    crate::link_menu::overlay(app, &look, &mut layer);
     attach::diagram_dialog(app, &look, cx.window_size(), &mut layer);
     crate::html::dialog(app, &look, cx.window_size(), &mut layer);
     crate::pull_list::hints::overlays(app, &look, &mut layer);

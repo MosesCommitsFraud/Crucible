@@ -22,6 +22,7 @@ use crate::others::Thing;
 use crate::vms::Home;
 
 mod address;
+pub use address::file_address;
 mod asks;
 mod bar;
 mod devices;

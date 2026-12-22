@@ -50,6 +50,7 @@ mod servers;
 mod services;
 mod setup;
 mod setups;
+mod signing;
 mod storage;
 mod strain;
 mod tasks;

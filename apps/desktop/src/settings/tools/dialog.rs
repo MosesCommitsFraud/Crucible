@@ -8,7 +8,7 @@ use rune_kit::{Checkbox, SegmentedControl, TextArea, TextInput};
 use crate::agents::care::Row;
 use crate::app::App;
 use crate::commit::message::framed;
-use crate::mcp::{Form, Way, Wrong};
+use crate::mcp::{Client, Form, Way, Wrong};
 use crate::reason;
 use crate::sheet::Sheet;
 
@@ -51,7 +51,7 @@ fn wrong(said: &str, look: &Look) -> El {
     small("wrong", said, look).color(look.theme.t.destructive_foreground).role("alert")
 }
 
-fn label(name: &str, look: &Look) -> El {
+pub fn label(name: &str, look: &Look) -> El {
     text(name.to_owned()).key("name").font(font::UI_MEDIUM).color(look.theme.t.foreground)
 }
 
@@ -107,6 +107,9 @@ fn body(form: &Form, said: Option<Wrong>, look: &Look) -> El {
         all.push(args.child(framed(args_input, 66.0, look)));
     }
     all.push(values(form, said, look));
+    if form.http {
+        all.push(client(&form.client, said, look));
+    }
     if let Way::Import(dropped) = &form.way
         && !dropped.is_empty()
     {
@@ -141,7 +144,7 @@ fn input(edit: &TextEdit, (name, hint): (&str, &str), wrong: bool) -> TextInput 
     TextInput::new(edit).label(name).placeholder(hint).invalid(wrong).width(None)
 }
 
-fn drawn(input: TextInput, key: impl Into<String>, wrong: bool, look: &Look) -> El {
+pub fn drawn(input: TextInput, key: impl Into<String>, wrong: bool, look: &Look) -> El {
     let t = &look.theme.t;
     let mut kit = look.theme.kit.clone();
     kit.c.text_faint = t.placeholder;
@@ -232,4 +235,61 @@ fn value(http: bool, at: usize, known: &Row, said: Option<Wrong>, look: &Look) -
     let line = row().key("line").w_full().gap(8.0).center_y();
     let line = line.child(name).child(value).child(secret).child(remove);
     col().key(format!("value-{at}")).w_full().gap(4.0).child(line).children(said.map(|it| wrong(it.0, look)))
+}
+
+/// Who Crucible is to the server that signs the user in.
+fn client(known: &Client, said: Option<Wrong>, look: &Look) -> El {
+    let texts = look.texts;
+    let choice = SegmentedControl::new(&[texts.mcp_client_auto, texts.manual], Some(usize::from(known.own)))
+        .key("choice")
+        .label(texts.mcp_client)
+        .fit()
+        .look(look.theme.segmented())
+        .on_pick(|app: &mut App, at, _| {
+            if let Some(form) = &mut app.set_up.form {
+                form.client.own = at == 1;
+            }
+        })
+        .build(&look.theme.kit);
+    let head = row().key("head").w_full().flex_wrap().gap(8.0).center_y();
+    let head = head.child(label(texts.mcp_client, look)).child(spacer()).child(choice);
+    let why = if known.own { texts.mcp_client_own_why } else { texts.mcp_client_auto_why };
+    let all = col().key("client").w_full().gap(12.0).child(head).child(small("why", why, look));
+    if !known.own {
+        return all;
+    }
+    let wrong = |of: Wrong, words: &'static str| (said == Some(of)).then_some(words);
+    let secret = if known.kept { texts.mcp_kept } else { texts.mcp_client_secret_hint };
+    let input = input(&known.secret, (texts.mcp_client_secret, secret), false)
+        .secure()
+        .on_edit(|app: &mut App| app.mcp_field(|it| &mut it.client.secret))
+        .on_submit(|app: &mut App, _| app.keep_mcp());
+    let secret = col().key("mcp-client-secret-field").w_full().gap(6.0);
+    let secret = secret.child(label(texts.mcp_client_secret, look));
+    let secret = secret.child(drawn(input, "mcp-client-secret", false, look).h(32.0));
+    all.child(labelled(
+        look,
+        "mcp-client-id",
+        (texts.mcp_client_id, ""),
+        (&known.id, false),
+        wrong(Wrong::Client, texts.mcp_client_missing),
+        |it| &mut it.client.id,
+    ))
+    .child(secret)
+    .child(labelled(
+        look,
+        "mcp-issuer",
+        (texts.mcp_issuer, "https://"),
+        (&known.issuer, false),
+        wrong(Wrong::Issuer, texts.mcp_url_wrong),
+        |it| &mut it.client.issuer,
+    ))
+    .child(labelled(
+        look,
+        "mcp-tokens",
+        (texts.mcp_tokens, "https://"),
+        (&known.tokens, false),
+        wrong(Wrong::Tokens, texts.mcp_url_wrong),
+        |it| &mut it.client.tokens,
+    ))
 }

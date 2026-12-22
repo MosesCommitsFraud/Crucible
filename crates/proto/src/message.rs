@@ -16,12 +16,12 @@ use crate::model::{
     Account, AccountSetup, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Compared,
     Content, Conversation, Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Issue,
     IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local,
-    Logged, McpFound, McpSetup, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct,
-    Outgoing, Overview, Parcel, Plugin, Prices, Program, ProjectFolder, Pull, PullAct, PullDetail, PullEdit,
-    PullOptions, QuotaSource, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said,
-    Section, Server, Service, ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate,
-    Terminal, TerminalPlace, ToolLeave, Touched, TrackedFolder, Tracking, Underway, Upkeep, Verdict, VmAct,
-    Vms, WorktreeSetup,
+    Logged, McpFound, McpSetup, McpState, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice,
+    NoticeAct, Outgoing, Overview, Parcel, Plugin, Prices, Program, ProjectFolder, Pull, PullAct, PullDetail,
+    PullEdit, PullOptions, QuotaSource, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct,
+    RunDetail, Said, Section, Server, Service, ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink,
+    Team, TeamTemplate, Terminal, TerminalPlace, ToolLeave, Touched, TrackedFolder, Tracking, Underway,
+    Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::model::{ForgeHost, Publish, Published};
@@ -652,6 +652,26 @@ pub enum Call {
     },
     /// The MCP servers set up in Crucible. Answered with [`Reply::McpSetups`], as all calls about them.
     McpSetups,
+    /// How the user stands with the MCP servers over HTTP. With `fresh`, all of them are asked again. Answered with
+    /// [`Reply::McpStates`], as signing in and out.
+    McpStates {
+        fresh: bool,
+    },
+    /// Answered with [`Reply::McpPage`], the page where the user says yes.
+    McpSignIn {
+        name: String,
+        project: Option<ProjectId>,
+    },
+    /// With the address the browser ended at.
+    McpSignedIn {
+        name: String,
+        project: Option<ProjectId>,
+        address: String,
+    },
+    McpSignOut {
+        name: String,
+        project: Option<ProjectId>,
+    },
     /// The MCP servers that the agents have in their own settings. Answered with [`Reply::McpFound`].
     McpFound,
     /// Adds the server, or replaces the one of the same name for the same project.
@@ -1394,6 +1414,12 @@ pub enum Reply {
     McpFound {
         servers: Vec<McpFound>,
     },
+    McpStates {
+        states: Vec<McpState>,
+    },
+    McpPage {
+        url: String,
+    },
     SecretStores {
         stores: Vec<SecretStore>,
     },
@@ -1558,6 +1584,15 @@ reasons! {
     BadPrices Invalid "a price is below nothing, or models count as each other",
     NoSecret Conflict "this secret could not be read. Check the settings of the secret provider and that it is unlocked",
     BadEndpoint Invalid "this is not the address of a server",
+    McpNoSignIn Conflict "this server offers no sign-in with OAuth",
+    McpNoAnswer Conflict "the sign-in did not answer. Try again",
+    McpNeedsClient Conflict "this server does not let Crucible register itself. Register a client there and enter it",
+    McpBadClient Conflict "the server does not accept this client. Check its ID and its secret",
+    McpStrange NotAllowed "the server names another place for its sign-in than its settings allow",
+    McpAgain Conflict "this sign-in is over. Start it again",
+    McpOtherAddress Invalid "this address does not belong to this sign-in",
+    McpDeclined Conflict "access was declined",
+    McpRefused Conflict "the server refused the sign-in. Start it again",
     BadVariable Invalid "a variable needs a name of its own without spaces or =",
     AccountUsed Conflict "archive the account's threads first",
     KnownProject Conflict "this folder is already a project",
@@ -1776,6 +1811,10 @@ mod tests {
             Call::WriteGuide { project: ProjectId::new(), number: 7 },
             Call::McpSetups,
             Call::McpFound,
+            Call::McpStates { fresh: true },
+            Call::McpSignIn { name: "docs".into(), project: None },
+            Call::McpSignedIn { name: "docs".into(), project: None, address: "127.0.0.1/?code=1".into() },
+            Call::McpSignOut { name: "docs".into(), project: None },
             Call::Team { thread: ThreadId::new(), team: Some(Team::Balanced), template: None },
             Call::TeamTemplates,
             Call::SaveTeamTemplate {

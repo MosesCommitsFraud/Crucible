@@ -75,7 +75,7 @@ impl Forgejo {
                 command.arg(&url);
                 let said = run(command, &self.folder, &body.unwrap_or_default()).await;
                 said.and_then(|said| match status(&said.error) {
-                    Some(status) => Ok(Answer { status, text: said.out, leads: None }),
+                    Some(status) => Ok(Answer { status, text: said.out, leads: None, challenge: None }),
                     None => Err(Trouble::Failed(said.error.trim().to_owned())),
                 })
             }

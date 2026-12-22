@@ -1,10 +1,11 @@
 //! The page about the MCP servers: setting one up, taking one over from an agent, and what a dialog refuses.
 
-use crucible_proto::McpSetup;
+use crucible_proto::{McpSetup, McpSign, McpState, Reason, Reply};
 use rune::TextEdit;
 
 use super::{Window, scene, texts, with_daemon};
 use crate::app::App;
+use crate::mcp::signing::Step;
 use crate::settings::Page;
 
 const TALL: (f32, f32) = (1100.0, 1400.0);
@@ -144,4 +145,56 @@ fn a_project_shows_only_the_tools_allowed_in_it() {
     window.rt.update(|app, _| app.scope = app.project());
     window.settle();
     assert!(window.shows("start_thread") && !window.shows("send_message"));
+}
+
+#[test]
+fn a_server_says_how_the_user_stands_with_it() {
+    let texts = texts();
+    let mut window = Window::sized(TALL, |app| *app = scene("mcp-signs"));
+    window.settle();
+    let has = |window: &Window, end: &str| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(end))
+    };
+    assert!(has(&window, "/design/control/sign-out") && has(&window, "/notes/control/sign-in"));
+    assert!(has(&window, "/search/control/check") && window.shows(texts.mcp_unreachable));
+    assert!(!has(&window, "/wiki/control/sign-in") && !has(&window, "/wiki/control/sign-out"));
+}
+
+#[test]
+fn a_client_of_ones_own_needs_an_id_and_real_addresses() {
+    let texts = texts();
+    let mut window = Window::sized(TALL, |app| *app = scene("mcp-client"));
+    window.settle();
+    window.click("/buttons/act");
+    window.settle();
+    assert!(window.shows(texts.mcp_client_missing));
+    fill(&mut window, |form| {
+        form.client.id = TextEdit::new("crucible-1");
+        form.client.secret = TextEdit::new("hush");
+        form.client.issuer = TextEdit::new("login.example.com");
+    });
+    assert!(window.shows(texts.mcp_url_wrong));
+    fill(&mut window, |form| form.client.issuer = TextEdit::new("https://login.example.com"));
+    window.click("/buttons/act");
+    window.settle();
+    let kept = servers(&window).last().unwrap().client.clone().unwrap();
+    assert_eq!((kept.id.as_str(), kept.issuer.as_str()), ("crucible-1", "https://login.example.com"));
+    assert!(kept.kept && kept.secret.is_empty(), "the window does not keep what is secret");
+}
+
+#[test]
+fn an_answer_for_a_dialog_that_is_gone_changes_nothing() {
+    let mut app = scene("mcp-sign-in");
+    let which = app.set_up.signs.open.as_ref().unwrap().which.clone();
+    app.mcp_signs_said(99, Ok(Reply::McpPage { url: "https://other.example.com".into() }));
+    let open = app.set_up.signs.open.as_ref().unwrap();
+    assert_ne!(open.page.as_deref(), Some("https://other.example.com"));
+    let number = 0;
+    app.mcp_signs_said(number, Err(Reason::McpAgain.into()));
+    let open = app.set_up.signs.open.as_ref().unwrap();
+    assert!(matches!(open.step, Step::Failed(_)) && open.page.is_some(), "the address can be typed anew");
+    let states = vec![McpState { name: which.0.clone(), project: which.1, sign: McpSign::In }];
+    app.mcp_signs_said(number, Ok(Reply::McpStates { states }));
+    assert!(app.set_up.signs.open.is_none());
+    assert_eq!(app.set_up.signs.known.get(&which), Some(&McpSign::In));
 }

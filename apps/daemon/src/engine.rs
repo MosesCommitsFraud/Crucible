@@ -19,8 +19,8 @@ use crucible_proto::{
     Account, AccountSetup, AcpSource, Answer, Attachment, Blob, COMPACT, Changes, Chores, Cleared, Command,
     CommandId, Commit, Content, Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId,
     HtmlPage, IssueAct, IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept, LargeFile, LineRemark,
-    Listening, Logged, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, Prices, Project,
-    ProjectAction, ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos, Repository,
+    Listening, Logged, McpSetup, McpState, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, Prices,
+    Project, ProjectAction, ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos, Repository,
     RequestId, RequestKind, SecretReference, Section, Server, Skill, Span, Submodules, TerminalPlace,
     ThreadId, ThreadState, Tidied, Time, ToolClass, ToolLeave, TrackedFolder, Trees, Turn, TurnId, TurnState,
     Upkeep, Verdict, WorktreeSetup, told_quotes,
@@ -390,6 +390,10 @@ enum Message {
         reply: oneshot::Sender<Answered>,
     },
     /// Where the agents have their own settings about MCP servers.
+    /// With their secrets.
+    McpServers {
+        reply: oneshot::Sender<Result<Vec<McpSetup>, Failure>>,
+    },
     McpHomes {
         reply: oneshot::Sender<Result<crate::setups::found::Homes, Failure>>,
     },
@@ -603,6 +607,7 @@ pub struct Engine {
     found: Found,
     ways: underway::Ways,
     secrets: crate::secrets::Secrets,
+    signing: crate::signing::SignIns,
     guides: Arc<guides::Guides>,
     /// Another repository of the project that this is about, by its path.
     within: Option<String>,
@@ -2266,6 +2271,47 @@ impl Engine {
         self.ask(|reply| Message::McpSetups { change, reply }).await
     }
 
+    /// How the user stands with those over HTTP that agents get.
+    pub async fn mcp_states(&self, fresh: bool) -> Answered {
+        let servers = self.ask(|reply| Message::McpServers { reply }).await?;
+        if fresh {
+            self.signing.look_again();
+        }
+        let mut looks = JoinSet::new();
+        for (at, server) in servers.into_iter().enumerate().filter(|it| !it.1.off) {
+            let signing = self.signing.clone();
+            looks.spawn(async move {
+                let sign = signing.state(&server).await?;
+                Some((at, McpState { name: server.name, project: server.project, sign }))
+            });
+        }
+        let mut states: Vec<_> = looks.join_all().await.into_iter().flatten().collect();
+        states.sort_by_key(|it| it.0);
+        Ok(Reply::McpStates { states: states.into_iter().map(|it| it.1).collect() })
+    }
+
+    async fn mcp_server(&self, name: &str, project: Option<ProjectId>) -> Result<McpSetup, Failure> {
+        let servers = self.ask(|reply| Message::McpServers { reply }).await?;
+        let found = servers.into_iter().find(|it| it.name == name && it.project == project);
+        found.ok_or_else(|| Reason::McpNoSignIn.into())
+    }
+
+    pub async fn mcp_sign_in(&self, name: &str, project: Option<ProjectId>) -> Answered {
+        let server = self.mcp_server(name, project).await?;
+        Ok(Reply::McpPage { url: self.signing.start(&server).await? })
+    }
+
+    pub async fn mcp_signed_in(&self, name: &str, project: Option<ProjectId>, address: &str) -> Answered {
+        let server = self.mcp_server(name, project).await?;
+        self.signing.finish(&server, address).await?;
+        self.mcp_states(false).await
+    }
+
+    pub async fn mcp_sign_out(&self, name: &str, project: Option<ProjectId>) -> Answered {
+        self.signing.forget(&self.mcp_server(name, project).await?)?;
+        self.mcp_states(false).await
+    }
+
     /// What the agents have in their own settings.
     pub async fn mcp_found(&self) -> Answered {
         let homes = self.ask(|reply| Message::McpHomes { reply }).await?;
@@ -2371,6 +2417,7 @@ struct Worker {
     logins: Logins,
     tuning: Tuning,
     secrets: crate::secrets::Secrets,
+    signing: crate::signing::SignIns,
     registry: Arc<crate::registry::Registry>,
     /// Those whose program is being replaced.
     held: HashSet<String>,
@@ -2492,6 +2539,7 @@ pub fn start(
     let (live, _) = broadcast::channel(LIVE_EVENTS);
     let logins = Logins::open(profile, &mut providers)?;
     let secrets = crate::secrets::Secrets::open(profile);
+    let signing = crate::signing::SignIns::open(profile);
     let registry = Arc::new(crate::registry::Registry::new(profile));
     let tuning = Tuning::open(profile, &providers, &secrets)?;
     let elsewhere = Arc::new(std::sync::Mutex::new(elsewhere::Reading::open(profile, now())?));
@@ -2554,6 +2602,7 @@ pub fn start(
         choices: crate::writing::Choices::open(profile),
         generators: crate::generators::Generators::open(profile, &secrets),
         secrets: secrets.clone(),
+        signing: signing.clone(),
         registry: registry.clone(),
         setups: crate::setups::Setups::open(profile),
         services: crate::services::Services::open(profile),
@@ -2573,6 +2622,7 @@ pub fn start(
         log::warn!("{} effects of the last run were not confirmed and are not repeated", unclear.len());
     }
     let cut = worker.state.cut_short();
+    worker.signing.renew(worker.setups.all());
     worker.step(None, Input::Recover).map_err(anyhow::Error::from).context("could not recover")?;
     let cut = worker.carry.take(cut, now());
     let rounds = sender.clone();
@@ -2613,6 +2663,7 @@ pub fn start(
         ways,
         guides,
         secrets,
+        signing,
         within: None,
         registry,
         quotas,
@@ -2940,13 +2991,20 @@ impl Worker {
                 let _ = reply.send(self.leaves.revoke(&leaves).map(|()| self.tool_groups()));
             }
             Message::McpSetups { change, reply } => {
+                let changes = change.is_some();
                 let done = match change {
                     Some(McpChange::Set(server)) => self.setups.set(*server),
                     Some(McpChange::Remove(name, project)) => self.setups.remove(&name, project),
                     None => Ok(()),
                 };
+                if changes && done.is_ok() {
+                    self.signing.keep_only(self.setups.all());
+                }
                 let servers = self.setups.told();
                 let _ = reply.send(done.map(|()| Reply::McpSetups { servers }));
+            }
+            Message::McpServers { reply } => {
+                let _ = reply.send(Ok(self.setups.all().to_vec()));
             }
             Message::McpHomes { reply } => {
                 let _ = reply.send(Ok(crate::setups::found::Homes {
@@ -3180,6 +3238,7 @@ impl Worker {
             Message::PullSeen { thread, open } => drop(self.open_pulls.insert(thread, open)),
             Message::Watched { thread, found } => self.tell_watched(thread, found),
             Message::Round => {
+                self.signing.renew(self.setups.all());
                 self.rest();
                 self.after_limits();
                 self.compact();
@@ -4538,6 +4597,7 @@ impl Worker {
             found: self.found.clone(),
             ways: self.ways.clone(),
             secrets: self.secrets.clone(),
+            signing: self.signing.clone(),
             guides: self.guides.clone(),
             within: None,
             registry: self.registry.clone(),
@@ -4569,7 +4629,7 @@ impl Worker {
     fn session(&mut self, id: ThreadId) -> Result<&mut dyn Session> {
         let crucible = self.crucible(id);
         let thread = self.state.threads.get(&id).context("this thread does not exist")?;
-        let spec = SessionSpec {
+        let mut spec = SessionSpec {
             thread: id.to_string(),
             workdir: PathBuf::from(&thread.workdir),
             native: thread.native.clone(),
@@ -4580,8 +4640,13 @@ impl Worker {
             mode: thread.mode,
             off: self.off.of(&thread.account),
             crucible,
-            servers: self.setups.ready(thread.project),
+            servers: self.signing.fill(self.setups.ready(thread.project)),
         };
+        // A token was made new meanwhile. That is no reason to stop what runs.
+        let works = self.state.active_turn(id).is_some_and(|it| it.state != TurnState::Starting);
+        if let Some(open) = self.sessions.get(&id).filter(|_| works) {
+            spec.servers = open.spec.servers.clone();
+        }
         let provider: Option<Arc<dyn Provider>> = self.providers.get(&thread.account).cloned();
         let off = self.tuning.off(&thread.account, thread.project);
         let lacks = self.tuning.lacks(&thread.account);

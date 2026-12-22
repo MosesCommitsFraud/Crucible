@@ -1292,6 +1292,7 @@ impl App {
             }
             News::Mcp(answer) => self.mcp_known(answer),
             News::McpFound(answer) => self.set_up.found = Some(answer),
+            News::McpSign(number, answer) => self.mcp_signs_said(number, answer),
             News::SecretStores(answer) => self.secret_stores_known(answer),
             News::SecretChecked(secret, answer) => self.secret_checked(&secret, answer),
             News::Services(answer) => self.services_known(answer),

@@ -189,7 +189,8 @@ mod tests {
             token: "t".into(),
         };
         let whose = |user: &str, status, text: &str| {
-            whose(&key(user), Answer { status, text: text.into(), leads: None }).map_err(|it| it.reason)
+            whose(&key(user), Answer { status, text: text.into(), leads: None, challenge: None })
+                .map_err(|it| it.reason)
         };
         assert_eq!(whose("a@b.org", 200, r#"{ "nickname": "anna" }"#), Ok("anna".into()));
         assert_eq!(whose("a@b.org", 401, "{}"), Err(Some(Reason::NoBitbucketKey)));

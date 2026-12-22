@@ -275,6 +275,7 @@ const OWN: &[Scene] = &[
         app.settings.hours = crate::settings::Hours::Twelve;
     }),
     ("toast", |app| toasts(app, &[Why::Permission])),
+    ("toast-started", |app| toasts(app, &[Why::Started])),
     ("toasts", |app| toasts(app, &[Why::Failed, Why::Limit, Why::Question, Why::Done])),
     ("quit-hint", |app| {
         conversation(app, TurnState::Finished);

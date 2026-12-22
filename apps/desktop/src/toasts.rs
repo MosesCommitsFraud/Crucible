@@ -89,8 +89,11 @@ impl App {
         }
         let now = self.seconds();
         let over = |it: &&ToastEntry<Toast>| {
-            let Toast::Thread(Told { thread, .. }) = it.options else { return false };
-            !self.settings.notices.inside || self.sees(thread) || !self.state.threads.contains_key(&thread)
+            let Toast::Thread(Told { thread, why, .. }) = it.options else { return false };
+            // One that has just begun is not known yet, and whoever began it is told in any case.
+            let begins = why == Why::Started;
+            let there = self.settings.notices.inside && self.state.threads.contains_key(&thread);
+            self.sees(thread) || !(begins || there)
         };
         let over: Vec<u64> = self.toasts.entries().iter().filter(over).map(|it| it.id).collect();
         for id in over {
@@ -107,7 +110,7 @@ impl App {
 fn sign(why: Why, look: &Look) -> (&'static Icon, Color) {
     let t = &look.theme.t;
     match why {
-        Why::Done => (&icons::CIRCLE_CHECK, t.success),
+        Why::Done | Why::Started => (&icons::CIRCLE_CHECK, t.success),
         Why::Permission => (&icons::SHIELD_QUESTION_MARK, t.warning),
         Why::Question => (&icons::MESSAGE_CIRCLE_QUESTION_MARK, t.info),
         Why::Limit => (&icons::CIRCLE_ALERT, t.warning),
@@ -200,7 +203,12 @@ fn content(entry: &ToastEntry<Toast>, look: &Look, width: f32) -> (El, f32) {
     let (texts, t) = (look.texts, &look.theme.t);
     let (said, name, (glyph, ink), thread) = match &entry.options {
         Toast::Thread(Told { thread, title, why }) => {
-            let name = if title.is_empty() { texts.new_thread } else { title };
+            // The one that was just written has no name yet, and needs none here.
+            let name = match title.as_str() {
+                "" if *why == Why::Started => "",
+                "" => texts.new_thread,
+                title => title,
+            };
             (why.text(texts), name, sign(*why, look), Some(*thread))
         }
         Toast::Words { title, about, tone } => {

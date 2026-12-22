@@ -38,6 +38,7 @@ mod repos;
 mod rows;
 
 mod secrets;
+mod sending;
 mod sliding;
 mod speed;
 mod start;

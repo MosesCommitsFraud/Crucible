@@ -2656,6 +2656,7 @@ texts! {
     told_question: "Eingabe nötig", "Input needed";
     told_failed: "Thread fehlgeschlagen", "Thread failed";
     told_limit: "Nutzungslimit erreicht", "Usage limit reached";
+    told_started: "Im Hintergrund gestartet", "Started in background";
     told_interrupted: "Thread unterbrochen", "Thread interrupted";
     open_thread: "Thread öffnen", "Open thread";
     dismiss_notice: "Mitteilung schließen", "Dismiss notification";
@@ -2743,6 +2744,11 @@ texts! {
     key_mode: "Eingabefeld: Modus", "Composer: Mode";
     key_effort: "Eingabefeld: Aufwand", "Composer: Effort";
     key_edit_queued: "Warteschlange: Letzte eingereihte Nachricht bearbeiten", "Queue: Edit Last Queued Message";
+    key_less_effort: "Eingabefeld: Aufwand verringern", "Composer: Decrease Effort";
+    key_more_effort: "Eingabefeld: Aufwand erhöhen", "Composer: Increase Effort";
+    key_send_behind: "Eingabefeld: Im Hintergrund starten", "Composer: Start in Background";
+    key_send_and_new: "Eingabefeld: Senden und neuen Thread starten", "Composer: Send and Start New Thread";
+    key_send_and_next: "Eingabefeld: Senden und zum nächsten Thread wechseln", "Composer: Send and Go to Next Thread";
     key_stash: "Eingabefeld: Ablegen", "Composer: Stash";
     key_model: "Modellauswahl: Ein- und ausblenden", "Model Picker: Toggle";
     key_terminal_close: "Terminal: Schließen", "Terminal: Close";

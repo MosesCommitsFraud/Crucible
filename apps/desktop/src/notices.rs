@@ -86,6 +86,8 @@ pub enum Why {
     /// Its agent has used up what the subscription allows for now.
     Limit,
     Interrupted,
+    /// The user began it and stayed somewhere else.
+    Started,
 }
 
 impl Why {
@@ -98,6 +100,7 @@ impl Why {
             Self::Failed => texts.told_failed,
             Self::Limit => texts.told_limit,
             Self::Interrupted => texts.told_interrupted,
+            Self::Started => texts.told_started,
         }
     }
 

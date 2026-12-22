@@ -2,7 +2,7 @@
 
 use crucible_kit::Look;
 use crucible_theme::{font, icons, size};
-use rune::{El, Icon, col, icon, row, spacer, text};
+use rune::{Color, Cursor, El, Icon, col, icon, row, spacer, text};
 
 use super::facts::Facts;
 use super::layout::{Layout, Line, Part, Piece};
@@ -10,12 +10,15 @@ use super::state;
 use crate::app::App;
 use crate::emblem::{self, emblem};
 use crate::overview::Status;
-use crate::pull;
+use crate::tabs::Tab;
+use crate::{issue_list, pull};
 
 /// How high a line is.
 const LINE: f32 = 20.0;
 /// The least that a crowded line leaves of a title.
 const TITLE: f32 = 48.0;
+/// How many issues are named under the pointer.
+const NAMED: usize = 8;
 
 /// How high the row of a thread is that says itself which project it belongs to, if it has something on all lines.
 pub fn high(layout: &Layout) -> f32 {
@@ -122,6 +125,7 @@ impl Row<'_> {
             Part::Step => place("step", &icons::LIST_DETAILS, facts.step?),
             Part::Terminals => facts.terminals.then(|| terminals(look)),
             Part::PullRequest => pull(facts, look),
+            Part::Issues => issues(facts, look),
             Part::Agent => {
                 let ink = look.theme.t.secondary_label;
                 facts.account.map(|it| emblem::thread_sign(self.app, it, ink, look, 14.0))
@@ -193,9 +197,58 @@ fn helpers(facts: &Facts, look: &Look) -> Option<El> {
 fn pull(facts: &Facts, look: &Look) -> Option<El> {
     let (number, state, checks) = facts.pull?;
     let (glyph, color, _, label) = pull::signs_of(number, state, checks, look);
-    let number = text(number.to_string()).font(font::SMALL).color(color).a11y_hidden();
-    let sign = icon(glyph, 12.0).color(color).a11y_hidden();
-    Some(row().key("pull").gap(2.0).center_y().label(label).child(sign).child(number))
+    let badge = badge("pull", glyph, color, &number.to_string()).label(label);
+    // An example in the settings leads nowhere.
+    let Some(thread) = facts.thread else { return Some(badge) };
+    Some(badge.cursor(Cursor::Pointer).role("button").on_press(move |app: &mut App| {
+        app.open(thread);
+        if let Some(project) = app.project() {
+            app.visit_pull(project, number);
+        }
+    }))
+}
+
+/// The one it is linked to, or how many there are. As long as one is open, they look like it.
+fn issues(facts: &Facts, look: &Look) -> Option<El> {
+    let (first, texts) = (facts.issues.first()?, look.texts);
+    let open = facts.issues.iter().find(|it| !it.closed);
+    let dropped = || facts.issues.iter().find(|it| it.not_planned || it.duplicate);
+    let (glyph, color, state) = issue_list::row::sign(open.or_else(dropped).unwrap_or(first), look);
+    let count = facts.issues.len();
+    let (said, label) = if count == 1 {
+        let called = first.called();
+        let label = format!("{} {called}: {}, {state}", texts.issue, first.title);
+        (called.trim_start_matches('#').to_owned(), label)
+    } else {
+        (format!("+{count}"), format!("{}: {count}", texts.linked_issues))
+    };
+    let names = facts.issues.iter().take(NAMED).map(|it| format!("{} {}", it.called(), it.title));
+    let rest = count.saturating_sub(NAMED);
+    let rest = (rest > 0).then(|| texts.show_more_links.replacen("{}", &rest.to_string(), 1));
+    let names = names.chain(rest).collect::<Vec<_>>().join("\n");
+    let thread = facts.thread?;
+    let badge = badge("issues", glyph, color, &said).label(label).help(names);
+    Some(badge.cursor(Cursor::Pointer).role("button").on_press(move |app: &mut App| {
+        app.open(thread);
+        app.show_beside(Tab::Links);
+    }))
+}
+
+/// A sign with a few letters that opens what it stands for, larger to hit than it looks.
+fn badge(key: &'static str, glyph: &'static Icon, color: Color, said: &str) -> El {
+    let said = text(said.to_owned()).font(font::SMALL).color(color).truncate().a11y_hidden();
+    row()
+        .key(key)
+        .h(24.0)
+        .my(-4.0)
+        .px(4.0)
+        .mx(-4.0)
+        .gap(2.0)
+        .center_y()
+        // The menu and the card of the row hold it as well, so Tab passes it by.
+        .focusable(false)
+        .child(icon(glyph, 12.0).color(color).a11y_hidden())
+        .child(said)
 }
 
 /// Whether its row is a little fainter until the pointer is there.

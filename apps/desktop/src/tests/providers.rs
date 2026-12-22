@@ -444,7 +444,8 @@ fn an_installation_that_lacks_a_part_is_installed_again() {
     assert!(window.shows(texts.reinstall_needed) && window.shows(texts.reinstall_detail));
     window.rt.update(|app, _| app.agents.care.asking = Some("codex".into()));
     window.settle();
-    assert!(window.shows("Reinstall Codex?") && window.shows("npm install -g @openai/codex@latest"));
+    let asked = texts.reinstall_asked.replacen("{}", "Codex", 1);
+    assert!(window.shows(&asked) && window.shows("npm install -g @openai/codex@latest"));
 }
 
 #[test]

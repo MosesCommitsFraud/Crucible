@@ -82,7 +82,7 @@ fn the_arrows_move_the_part_with_the_focus() {
     window.settle();
     assert!(window.rt.state.list.layout.find(added).is_none(), "a spacer that is hidden is gone");
     window.press(Key::Left);
-    assert_eq!(parts(&window, Line::Bottom).last(), Some(&Part::PullRequest), "the one before it goes on");
+    assert_eq!(parts(&window, Line::Bottom).last(), Some(&Part::Issues), "the one before it goes on");
 }
 
 #[test]

@@ -1,6 +1,9 @@
 //! What there is to show about a thread in its row.
 
-use crucible_proto::{Account, Checks, Project, PullState, Terminal, TerminalPlace, Thread, Time};
+use crucible_proto::{
+    Account, Checks, Issue, LinkKey, LinkedItem, Project, PullState, Terminal, TerminalPlace, Thread,
+    ThreadId, Time,
+};
 use rune::Icon;
 
 use super::layout::Part;
@@ -11,6 +14,8 @@ use crate::overview::{self, Status};
 pub struct Facts<'a> {
     /// Empty for a new one.
     pub title: &'a str,
+    /// `None` for one that is not there yet.
+    pub thread: Option<ThreadId>,
     pub pinned: bool,
     pub unread: bool,
     pub branch: Option<&'a str>,
@@ -32,6 +37,8 @@ pub struct Facts<'a> {
     /// How many threads work for it.
     pub helpers: usize,
     pub pull: Option<(u64, PullState, Checks)>,
+    /// The issues it is linked to, as they are known now.
+    pub issues: Vec<Issue>,
     /// Whose agent works in it.
     pub account: Option<&'a Account>,
     pub now: Time,
@@ -45,6 +52,7 @@ impl<'a> Facts<'a> {
         let helps = |(of, giver): &(&_, &_)| **giver == id && app.state.active_turn(**of).is_some();
         Self {
             title: &thread.title,
+            thread: Some(id),
             pinned: thread.pinned,
             unread: thread.unread,
             branch: thread.branch.as_deref(),
@@ -59,6 +67,7 @@ impl<'a> Facts<'a> {
             terminals: app.terminals.iter().any(here),
             helpers: app.tasks.iter().filter(helps).count(),
             pull: app.list.pulls.get(&id).map(|it| (it.number, it.state, it.checks)),
+            issues: thread.links.iter().filter_map(|it| issue(app, it.key())).collect(),
             account: app.account_of(thread),
             now: app.now,
         }
@@ -71,6 +80,7 @@ impl<'a> Facts<'a> {
             Part::Step => self.step.is_some(),
             Part::Terminals => self.terminals,
             Part::PullRequest => self.pull.is_some(),
+            Part::Issues => !self.issues.is_empty(),
             Part::Agent => self.account.is_some(),
             Part::Subagents => self.helpers > 0,
             Part::Title | Part::ProjectIcon | Part::Environment | Part::Time | Part::Spacer => true,
@@ -86,5 +96,12 @@ impl<'a> Facts<'a> {
                 Status::Question | Status::Plan | Status::Limited | Status::Failed => false,
                 Status::Permission | Status::Idle(_) => !self.unread && !self.woke,
             }
+    }
+}
+
+fn issue(app: &App, key: LinkKey) -> Option<Issue> {
+    match app.linked_item(key).filter(|_| key.issue)? {
+        LinkedItem::Issue(it) => Some(*it),
+        LinkedItem::Pull(_) => None,
     }
 }

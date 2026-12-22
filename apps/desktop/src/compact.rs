@@ -33,7 +33,9 @@ impl App {
     /// How many tokens the next message would make the agent read again, if they are to be summed up first.
     pub fn compactable(&self) -> Option<u64> {
         let thread = self.open.filter(|_| self.state.terms.idle == Idle::Returning)?;
-        if self.changing(thread).is_some() || self.asked().is_some() {
+        // A new session has nothing to sum up.
+        let anew = self.cleared.contains(&thread);
+        if anew || self.changing(thread).is_some() || self.asked().is_some() {
             return None;
         }
         let account = &self.state.threads.get(&thread)?.account;

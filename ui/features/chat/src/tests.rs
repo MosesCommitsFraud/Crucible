@@ -37,6 +37,7 @@ impl Talk {
             shared: false,
             at: None,
             compacts: false,
+            fresh: false,
             using: None,
         });
         id

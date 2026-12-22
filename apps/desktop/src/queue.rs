@@ -99,7 +99,7 @@ fn queued(app: &App, thread: &Thread, waiting: &Queued, first: bool, steers: boo
     let actions = if changing {
         actions.children(leaves(thread, look))
     } else {
-        let now = steers.then(|| now(turn, first, look));
+        let now = (steers && !waiting.fresh).then(|| now(turn, first, look));
         actions.children(moves(thread, turn, look)).children(now).children(changes(app, thread, turn, look))
     };
     col()

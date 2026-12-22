@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 use crucible_proto::{
     Answer, Attachment, COMPACT, COMPACTS_FIRST, COMPACTS_IDLE, Came, Command, Conversation, Delivery, Event,
-    Failure, FailureKind, Gone, HandoverId, Item, ItemId, ItemKind, Origin, Point, Project, ProjectAction,
-    ProjectId, Queued, Reason, Request, RequestKind, Rewound, Thread, ThreadId, ThreadState, Time, Trees,
-    Turn, TurnId, TurnState, Usage, Using, Watching,
+    FRESH, Failure, FailureKind, Gone, HandoverId, Item, ItemId, ItemKind, Origin, Point, Project,
+    ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Rewound, Thread, ThreadId, ThreadState,
+    Time, Trees, Turn, TurnId, TurnState, Usage, Using, Watching,
 };
 
 use serde::{Deserialize, Serialize};
@@ -549,7 +549,10 @@ impl State {
                     return Err(invalid("the message is empty"));
                 }
                 let at = self.queued(thread, turn)?;
-                self.change(thread, |it| it.queue[at] = Queued { turn, text, attachments })
+                self.change(thread, |it| {
+                    let waiting = &mut it.queue[at];
+                    (waiting.text, waiting.attachments) = (text, attachments);
+                })
             }
             Command::MoveQueued { thread, turn, before } => {
                 let at = self.queued(thread, turn)?;
@@ -710,7 +713,8 @@ impl State {
         let Some(turn) = self.active_turn(id) else {
             let mut decision = Decision::default();
             let thread = cut(&mut decision, thread.clone());
-            start_turn(&mut decision, context.now, thread, TurnId::new(), message);
+            let fresh = delivery == Delivery::Fresh;
+            start_turn(&mut decision, context.now, thread, TurnId::new(), message, fresh);
             return Ok(decision);
         };
         // A turn that starts has no agent yet who could be told something.
@@ -724,7 +728,14 @@ impl State {
             });
         }
         let (text, attachments) = message;
-        self.change(id, |it| it.queue.push(Queued { turn: TurnId::new(), text, attachments }))
+        self.change(id, |it| {
+            it.queue.push(Queued {
+                turn: TurnId::new(),
+                text,
+                attachments,
+                fresh: delivery == Delivery::Fresh,
+            })
+        })
     }
 
     fn compact(&self, context: Context, id: ThreadId, idle: bool) -> Decided {
@@ -1042,7 +1053,7 @@ impl State {
         thread.updated = now;
         if state == TurnState::Finished && !thread.queue.is_empty() {
             let next = thread.queue.remove(0);
-            start_turn(decision, now, thread, next.turn, (next.text, next.attachments));
+            start_turn(decision, now, thread, next.turn, (next.text, next.attachments), next.fresh);
         } else {
             decision.events.push(Event::Thread(thread));
         }
@@ -1090,6 +1101,10 @@ fn point_before(turns: &[Turn], before: Option<TurnId>) -> Result<Option<Point>,
         if turn.state == TurnState::Finished {
             return Err(no_way());
         }
+        // What was said before it is not in this conversation any more.
+        if turn.fresh {
+            return Ok(None);
+        }
     }
     Ok(None)
 }
@@ -1113,8 +1128,22 @@ fn running(decision: &mut Decision, turn: Option<&Turn>) {
     }
 }
 
-fn start_turn(decision: &mut Decision, now: Time, mut thread: Thread, turn: TurnId, message: Message) {
+/// With `fresh` in a session that knows nothing of what was said before.
+fn start_turn(
+    decision: &mut Decision,
+    now: Time,
+    mut thread: Thread,
+    turn: TurnId,
+    message: Message,
+    fresh: bool,
+) {
     let id = thread.id;
+    if fresh {
+        decision.effects.push(Effect::Close { thread: id });
+        // It finds the files as they are, so there is nothing to tell about them.
+        let known = Thread { ahead: false, restored: false, moved: false, ..without_session(&thread) };
+        thread = Thread { native: None, from: None, ..known };
+    }
     if thread.title.is_empty() {
         // An image alone has only its name.
         let first = message.1.first().map_or("", |it| &it.name);
@@ -1125,7 +1154,12 @@ fn start_turn(decision: &mut Decision, now: Time, mut thread: Thread, turn: Turn
     thread.updated = now;
     decision.events.push(Event::Thread(thread.clone()));
     let compacts = message.0.trim() == COMPACT && message.1.is_empty();
-    decision.events.push(Event::Turn(Turn { compacts, ..new_turn(&thread, turn, now) }));
+    decision.events.push(Event::Turn(Turn { compacts, fresh, ..new_turn(&thread, turn, now) }));
+    if fresh {
+        let kind = ItemKind::Notice { text: FRESH.into() };
+        let notice = Item { id: ItemId::new(), thread: id, turn, started: None, ended: None, kind };
+        decision.events.push(Event::Item(notice));
+    }
     decision.events.push(Event::Item(said(id, turn, message.clone())));
     let (text, attachments) = message;
     decision.effects.push(Effect::Deliver { thread: id, turn, text, attachments });
@@ -1144,6 +1178,7 @@ fn new_turn(thread: &Thread, id: TurnId, now: Time) -> Turn {
         on_its_own: false,
         shared: false,
         compacts: false,
+        fresh: false,
         at: None,
     }
 }

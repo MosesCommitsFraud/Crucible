@@ -11,6 +11,7 @@ mod bookmarks;
 mod browser;
 mod chat;
 mod chores;
+mod clear;
 mod compact;
 mod context;
 mod defaults;
@@ -1986,6 +1987,7 @@ fn events_that_arrive_while_a_conversation_loads_are_kept() {
         on_its_own: false,
         shared: false,
         compacts: false,
+        fresh: false,
         using: None,
     };
     let event = |seq, turn: &Turn| News::from(Update::Event { seq, event: Event::Turn(turn.clone()) });
@@ -2037,6 +2039,7 @@ fn a_snoozed_thread_comes_back_in_time_or_when_it_works() {
         on_its_own: false,
         shared: false,
         compacts: false,
+        fresh: false,
         using: None,
     };
     app.hear(News::from(Update::Event { seq: 9, event: Event::Turn(turn) }));

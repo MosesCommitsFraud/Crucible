@@ -53,6 +53,10 @@ pub const SCENES: &[Scene] = &[
         show(app, "Dark mode for the notes editor");
         app.settings.keeps_context = true;
     }),
+    ("harbor-clear", |app| {
+        show(app, "Dark mode for the notes editor");
+        app.clear_session();
+    }),
     ("harbor-sent", sent),
     ("harbor-new", |app| seed(app)),
     ("harbor-empty", |app| {
@@ -757,6 +761,7 @@ fn told(projects: &[Project]) -> Vec<Told> {
         turn: TurnId::new(),
         text: "Also check the selection colour while you are there.".into(),
         attachments: Vec::new(),
+        fresh: false,
     }];
     let waits = TurnState::Waiting;
     let one = |thread, said| Told { thread, turns: vec![said] };
@@ -1069,6 +1074,7 @@ fn side_chat(app: &mut App, asked: bool) {
             shared: false,
             at: None,
             compacts: false,
+            fresh: false,
             using: None,
         });
         let said = [

@@ -100,6 +100,7 @@ fn a_computer_is_shut_down_only_after_asking_and_says_which_agents_stop() {
         on_its_own: false,
         shared: false,
         compacts: false,
+        fresh: false,
         using: None,
     };
     let event = Box::new(Update::Event { seq: 2, event: Event::Turn(turn) });

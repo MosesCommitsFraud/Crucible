@@ -50,6 +50,7 @@ mod harbor;
 mod hosts;
 mod issues;
 pub mod joined;
+mod pasted;
 pub mod previews;
 mod providers;
 mod pull;
@@ -163,13 +164,14 @@ pub fn language() -> Option<Language> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const PARTS: [&[Scene]; 11] = [
+    const PARTS: [&[Scene]; 12] = [
         OWN,
         everything::SCENES,
         harbor::SCENES,
         hosts::SCENES,
         joined::SCENES,
         issues::SCENES,
+        pasted::SCENES,
         providers::SCENES,
         pull::SCENES,
         pulls::SCENES,

@@ -699,6 +699,14 @@ pub enum Call {
     CheckSecret {
         secret: SecretReference,
     },
+    /// Keeps a key in a file for the commands of an agent, for a day. With `from`, the one that is read there.
+    /// Answered with [`Reply::KeyKept`].
+    KeepKey {
+        #[serde(default)]
+        key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<SecretReference>,
+    },
     /// The services Crucible has a token of the user for. Answered with [`Reply::Services`], as all calls about them.
     Services,
     /// Keeps the token unless the service refuses it, in place of one from before.
@@ -1446,6 +1454,9 @@ pub enum Reply {
     SecretStores {
         stores: Vec<SecretStore>,
     },
+    KeyKept {
+        file: String,
+    },
     AcpAgents {
         agents: Vec<AcpListed>,
     },
@@ -1857,6 +1868,10 @@ mod tests {
             Call::RemoveMcp { name: "docs".into(), project: None },
             Call::SecretStores { change: Some(SecretStoreChange::Remove("work".into())) },
             Call::CheckSecret { secret: SecretReference { store: "work".into(), path: "op://a/b/c".into() } },
+            Call::KeepKey {
+                key: String::new(),
+                from: Some(SecretReference { store: "work".into(), path: "op://a/b/c".into() }),
+            },
             Call::Services,
             Call::SignInTo {
                 key: ServiceKey {

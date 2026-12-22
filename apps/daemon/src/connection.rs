@@ -835,6 +835,11 @@ async fn read(
                 ));
                 continue;
             }
+            Call::KeepKey { key, from } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.keep_key(key, from).await }));
+                continue;
+            }
             Call::Services => engine.services(None).await,
             Call::SignInTo { key } => {
                 let engine = engine.clone();

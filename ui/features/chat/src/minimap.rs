@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use crucible_kit::{Button, KeepsFocus, Kind, Look, Size};
-use crucible_proto::{ItemId, ItemKind, without_quotes};
+use crucible_proto::{ItemId, ItemKind, with_key_names, without_quotes};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, Curve, El, Key, KeyEvent, Shadow, Tx, col, el, row, text};
 
@@ -131,7 +131,7 @@ impl Chat {
             },
             _ => None,
         });
-        Some((without_quotes(text), answer))
+        Some((with_key_names(&without_quotes(text)), answer))
     }
 }
 

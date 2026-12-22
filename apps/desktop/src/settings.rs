@@ -65,6 +65,7 @@ pub use providers::{AskedQuotas, dialogs as provider_dialogs};
 #[cfg(test)]
 pub use search::leads;
 pub use search::{Place, places};
+pub use secrets::source as secret_source;
 pub use tools::dialogs as tool_dialogs;
 pub use window::window;
 pub use writing::{branches, commits};

@@ -256,7 +256,9 @@ impl App {
         match content.image().filter(|_| content.text().is_empty()) {
             Some(image) => self.attach(Given::Pasted(image.png().to_vec())),
             None => {
-                return (!as_text && self.paste_as_file(content.text())) || self.paste_text(content.text());
+                let text = content.text();
+                return (!as_text && (self.offer_keys(text) || self.paste_as_file(text)))
+                    || self.paste_text(text);
             }
         }
         true
@@ -272,7 +274,7 @@ impl App {
         keeps
     }
 
-    fn paste_as_file(&mut self, text: &str) -> bool {
+    pub fn paste_as_file(&mut self, text: &str) -> bool {
         // An answer to a question takes no files.
         if text.len() < LONG_PASTE || self.link.is_none() || self.question().is_some() {
             return false;

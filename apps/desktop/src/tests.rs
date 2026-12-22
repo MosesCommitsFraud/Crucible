@@ -41,6 +41,7 @@ mod lists;
 mod lost;
 mod notices;
 mod panel;
+mod pasted;
 mod plan;
 mod projects;
 mod providers;
@@ -702,6 +703,7 @@ fn whatever_takes_the_keyboard_has_a_name_in_every_scene() {
                 "generator-key/",
                 "/token/value/",
                 "/mcp-client-secret/",
+                "/new-key-value/",
                 "quota-token/",
             ]
             .iter()
@@ -1501,8 +1503,10 @@ fn a_click_on_a_button_leaves_the_keyboard_in_the_field() {
     window.frame();
     let field = focused(&window);
     assert!(field.contains("/composer/"), "{field}");
-    window.click("/actions/attach");
-    window.frame();
+    window.click("/attach-what-trigger/attach");
+    window.settle();
+    window.press(Key::Escape);
+    window.settle();
     assert_eq!(focused(&window), field);
     // The keyboard still reaches the button.
     window.rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } });

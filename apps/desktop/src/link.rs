@@ -166,6 +166,8 @@ pub enum News {
     SecretStores(Result<Vec<SecretStore>, Failure>),
     /// Whether a secret could be read.
     SecretChecked(SecretReference, Result<(), Failure>),
+    /// The file of a key for a message, by its number there.
+    KeyKept(Option<ThreadId>, u64, Result<String, Failure>),
     /// The services there is a token for, or why a change of them failed.
     Services(Result<Vec<crucible_proto::SignedIn>, Failure>),
     /// To what was asked with that number.
@@ -392,6 +394,8 @@ enum Wish {
     McpSign(u64, Call),
     Secrets(Option<SecretStoreChange>),
     CheckSecret(SecretReference),
+    /// For the message to this thread, or for a new one at this place, by its number there.
+    KeepKey(Option<ThreadId>, u64, Call, Option<Thing>),
     Services(Call),
     Generators(u64, Call),
     Registry(u64, Call),
@@ -579,6 +583,7 @@ impl Wish {
             | Self::File(it, ..)
             | Self::SaveFile(it, _)
             | Self::WriteFile(it, ..)
+            | Self::KeepKey(Some(it), ..)
             | Self::Attach(Some(it), ..) => Some(Thing::Thread(*it)),
             Self::About(it, _) => Some(Thing::Thread(it.thread)),
             Self::Repository(it)
@@ -626,7 +631,7 @@ impl Wish {
             | Self::CreateIssue(it, ..)
             | Self::IssueTemplates(it)
             | Self::ActOnIssue(it, ..) => Some(Thing::Project(it.project)),
-            Self::Attach(None, _, place, _) => *place,
+            Self::Attach(None, _, place, _) | Self::KeepKey(None, _, _, place) => *place,
             Self::OpenTerminal(_, place, ..) | Self::Mentionable(place) => Thing::at(*place),
             Self::CloseTerminal(it) | Self::Watch(it, _) => Some(Thing::Terminal(*it)),
             // Everything else is about this computer.
@@ -999,6 +1004,11 @@ impl Link {
     /// Where secrets are read from, answered with [`News::SecretStores`].
     pub fn secrets(&self, change: Option<SecretStoreChange>) {
         self.wish(Wish::Secrets(change));
+    }
+
+    /// Answered with [`News::KeyKept`]. A new thread will be at `place`.
+    pub fn keep_key(&self, draft: Option<ThreadId>, number: u64, call: Call, place: Option<Thing>) {
+        self.wish(Wish::KeepKey(draft, number, call, place));
     }
 
     pub fn check_secret(&self, secret: SecretReference) {
@@ -2791,6 +2801,17 @@ async fn serve(
                     tokio::spawn(async move {
                         let answer = client.call(Call::CheckSecret { secret: secret.clone() }).await;
                         report(News::SecretChecked(secret, answer.map(|_| ()).map_err(Failure::from)));
+                    });
+                }
+                Some(Wish::KeepKey(draft, number, call, _)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let answer = match client.call(call).await {
+                            Ok(Reply::KeyKept { file }) => Ok(file),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::KeyKept(draft, number, answer));
                     });
                 }
                 Some(Wish::Services(call)) => {

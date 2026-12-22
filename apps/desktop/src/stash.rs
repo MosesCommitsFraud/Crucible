@@ -10,6 +10,7 @@ use crate::app::App;
 use crate::attach::shown;
 use crate::menus;
 use crate::overview::ago;
+use crate::toasts::Tone;
 
 const MOST: usize = 100;
 const LINE: f32 = size::TARGET;
@@ -53,6 +54,10 @@ impl App {
     pub fn stash_draft(&mut self, tx: &mut Tx) {
         if self.question().is_some() {
             return self.toggle_stash();
+        }
+        if !self.waiting_keys().is_empty() {
+            let texts = self.texts(self.language.as_deref());
+            return self.say(texts.keys_not_stashed.to_owned(), None, Tone::Warning);
         }
         // An image that is still on its way would stay behind.
         if self.attaching() {

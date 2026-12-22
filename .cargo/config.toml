@@ -1,2 +1,7 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+[env]
+# The state of the window is large, and without optimisation it is copied through many calls. A thread of a test has
+# 2 MiB otherwise.
+RUST_MIN_STACK = "8388608"

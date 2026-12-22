@@ -1441,7 +1441,11 @@ async fn work_is_committed_at_rest_and_pushed() {
     let path = go.to_string_lossy().replace('\\', "/");
     std::fs::write(
         &hook,
-        format!("#!/bin/sh\necho 'testing the push' >&2\nwhile [ ! -e '{path}' ]; do sleep 0.05; done\n"),
+        // It gives up by itself, since nothing would end the test that failed meanwhile.
+        format!(
+            "#!/bin/sh\necho 'testing the push' >&2\nn=0\n\
+             while [ ! -e '{path}' ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n+1)); done\n"
+        ),
     )
     .unwrap();
     #[cfg(unix)]
@@ -1456,13 +1460,14 @@ async fn work_is_committed_at_rest_and_pushed() {
             other => panic!("{other:?}"),
         };
         let start = std::time::Instant::now();
-        while way().await.said.is_none() || way().await.hook.is_none() {
-            assert!(start.elapsed() < Duration::from_secs(20));
+        while way().await.hook.is_none() {
+            assert!(start.elapsed() < Duration::from_secs(15), "{:?}", way().await);
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         let way = way().await;
         assert_eq!(way.hook.map(|it| it.0).as_deref(), Some("pre-push"));
-        assert_eq!(way.said.as_deref(), Some("testing the push"));
+        // Some versions of Git hold back what this hook says until it ends.
+        assert!(way.said.is_none_or(|it| it == "testing the push"));
         std::fs::write(&go, "").unwrap();
     };
     let (pushed, ()) = tokio::join!(ask(&app, Call::Push { thread }), meanwhile);

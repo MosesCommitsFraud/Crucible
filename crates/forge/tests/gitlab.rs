@@ -451,10 +451,13 @@ async fn commits_and_what_one_may_do_are_told() {
     let settings =
         json!({ "permissions": { "project_access": null, "group_access": { "access_level": 30 } } });
     let change = json!({ "old_path": "a.rs", "new_path": "a.rs", "diff": "@@ -1 +1 @@\n-a\n+b\n" });
+    let mut talks = talks();
+    talks[0]["notes"][0]["author"]["username"] = "me".into();
     let server = server(json!([
-        said("GET user", json!({ "username": "ben" })),
+        // The same name as in every test here, because it is remembered for the server.
+        said("GET user", json!({ "username": "me" })),
         said("GET {P}/merge_requests/7", request),
-        said("GET {P}/merge_requests/7/discussions?per_page=100", talks()),
+        said("GET {P}/merge_requests/7/discussions?per_page=100", talks),
         // The newest comes first.
         said("GET {P}/merge_requests/7/commits?per_page=100", json!([commit("c2"), commit("c1")])),
         said("GET {P}", settings),
@@ -465,8 +468,10 @@ async fn commits_and_what_one_may_do_are_told() {
     assert_eq!((ids, detail.files), (vec!["c1", "c2"], 1000));
     let can = detail.can;
     assert!(can.close && can.edit && can.rerun && can.commits && !can.reopen && !can.delete_branch);
-    let own = &detail.discussions[0].remarks[0];
-    assert!(own.can_edit && own.url.as_ref().unwrap().ends_with("/merge_requests/7#note_1"));
+    let [own, theirs] = &detail.discussions[0].remarks[..] else { panic!("not two") };
+    assert!(
+        own.can_edit && !theirs.can_edit && own.url.as_ref().unwrap().ends_with("/merge_requests/7#note_1")
+    );
     assert!(server.gitlab.commit_diff("c1").await.unwrap().patch.ends_with("-a\n+b\n"));
 }
 

@@ -21,6 +21,7 @@ pub mod parts;
 pub mod row;
 mod scope;
 mod state;
+mod unsent;
 
 pub use edge::{Edge, edge, shown, wide, width};
 pub use head::{signs, toggle};
@@ -86,6 +87,7 @@ fn drop_here(look: &Look) -> El {
 pub fn menus(app: &App, look: &Look, layer: &mut Vec<El>) {
     layer.extend(menu::thread_menu(app, look));
     layer.extend(menu::project_menu(app, look));
+    layer.extend(menu::unsent_menu(app, look));
 }
 
 /// The pictures of the sidebar are a little weaker than its words.

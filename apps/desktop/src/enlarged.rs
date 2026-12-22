@@ -122,7 +122,10 @@ impl App {
                     it.images[at] = image.clone();
                     it.drawing = None;
                 }
-                let files = self.attached.get_mut(&draft).map(|it| &mut it.files);
+                let files = match self.attached_as(draft) {
+                    Ok(draft) => self.attached.get_mut(&draft).map(|it| &mut it.files),
+                    Err(other) => Some(&mut other.files),
+                };
                 if let Some(it) = files.and_then(|it| it.iter_mut().find(|it| it.path == over)) {
                     *it = image;
                 }

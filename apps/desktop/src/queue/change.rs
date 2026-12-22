@@ -160,6 +160,24 @@ impl App {
         attached.map_or(&[], |it| &it.files)
     }
 
+    /// Puts another one there.
+    pub fn set_own_draft(&mut self, thread: ThreadId, draft: Option<(TextEdit, Attached)>) {
+        let (draft, attached) = draft.unzip();
+        if let Some(change) = self.changes.get_mut(&thread) {
+            (change.draft, change.attached) = (draft, attached);
+            return;
+        }
+        let key = Some(thread);
+        match draft {
+            Some(draft) => self.drafts.insert(key, draft),
+            None => self.drafts.remove(&key),
+        };
+        match attached {
+            Some(attached) => self.attached.insert(key, attached),
+            None => self.attached.remove(&key),
+        };
+    }
+
     fn in_field(&self, thread: ThreadId) -> (String, Vec<Attachment>) {
         let key = Some(thread);
         let text = self.drafts.get(&key).map(chips::source).unwrap_or_default();

@@ -10,7 +10,7 @@ use rune_kit::TextInput;
 
 use super::facts::Facts;
 use super::layout::{Layout, Part};
-use super::{RING, menu, parts, state};
+use super::{RING, menu, parts, state, unsent};
 use crate::app::App;
 use crate::overview::{self, Shelf};
 use crate::snooze;
@@ -70,6 +70,7 @@ pub fn lit(face: El, facts: &Facts, open: bool, look: &Look) -> El {
     let face = match (open, facts.lit) {
         (true, _) => face.fill(t.row_active),
         (false, true) => face.fill(t.row_selected),
+        (false, false) if facts.unsent => unsent::ground(face, look),
         (false, false) => face.hover(t.row_hover),
     };
     // White on almost white needs an edge.
@@ -86,15 +87,23 @@ fn end(app: &App, thread: &Thread, shown: El, look: &Look) -> El {
     let id = thread.id;
     let number = app.list.numbered.iter().position(|it| *it == id);
     if let Some(at) = number {
-        let number = text((at + 1).to_string()).key("number").font(font::SMALL_MEDIUM);
-        return place().child(number.color(look.theme.t.sidebar_foreground).a11y_hidden());
+        return self::number(at + 1, look);
     }
     let renamed = app.list.renaming.as_ref().is_some_and(|it| it.0 == id);
     let act = action(app, thread, look).filter(|_| !renamed);
     let button = act.map(|(glyph, side, label, act)| {
         aside(glyph, label).sign_size(side).build(look, move |app: &mut App| act(app, id))
     });
-    swaps(shown, button)
+    let drop = (app.open != Some(id) && app.has_unsent(id) && !renamed)
+        .then(|| unsent::discard(look, move |app: &mut App| app.discard_draft_of(id)));
+    let Some(drop) = drop else { return swaps(shown, button) };
+    swaps(shown, Some(row().gap(2.0).child(drop.key("discard").tab_index(-1)).children(button)))
+}
+
+/// The end of a row while its number can be pressed.
+pub fn number(number: usize, look: &Look) -> El {
+    let number = text(number.to_string()).key("number").font(font::SMALL_MEDIUM);
+    place().child(number.color(look.theme.t.sidebar_foreground).a11y_hidden())
 }
 
 /// The button that takes the place of what the end of a row shows.
@@ -142,7 +151,8 @@ pub fn nested(app: &App, thread: &Thread, look: &Look) -> El {
     let (facts, layout) = (Facts::of(app, thread), &app.list.layout);
     let title = rename(app, thread, look).unwrap_or_else(|| parts::title(&facts, false, look));
     let end = end(app, thread, state::slot(&facts, 12.0, false, look), look);
-    let first = row().key("top").w_full().h(24.0).gap(10.0).center_y().child(title);
+    let first = row().key("top").w_full().h(24.0).gap(10.0).center_y();
+    let first = first.children(parts::unsent(&facts, look)).child(title);
     let face = col().pl(NESTED).pr(10.0).justify_center().gap(2.0);
     let face = if app.settings.two_lines {
         let (beside, below) = parts::nested(app, &facts, layout, look);
@@ -200,6 +210,7 @@ pub fn slim(app: &App, thread: &Thread, look: &Look) -> El {
         .gap(10.0)
         .center_y()
         .child(sign)
+        .children(parts::unsent(&facts, look))
         .child(title)
         .children(thread.pinned.then(|| parts::pin(look)))
         .children(programs(&facts, &app.list.layout, look))

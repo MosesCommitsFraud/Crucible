@@ -48,6 +48,7 @@ pub fn notice(notice: &Notice, app: &App, look: &Look) -> El {
         Notice::Moved => (texts.moved.to_owned(), false),
         Notice::Restored(..) => (texts.restored.to_owned(), true),
         Notice::Discarded(..) => (texts.discarded.to_owned(), true),
+        Notice::Dropped(_) => (texts.draft_discarded.to_owned(), true),
         Notice::NotKept => (texts.turn_not_kept.to_owned(), false),
         Notice::NotQueued { kept } => {
             let then = if *kept { texts.change_kept } else { texts.change_dropped };

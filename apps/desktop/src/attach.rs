@@ -204,13 +204,26 @@ impl App {
     fn attach(&mut self, given: Given) {
         if let Some(link) = &self.link {
             let whole = !self.settings.fits_images;
-            link.attach(self.open, given, self.project().map(Thing::Project), whole);
+            link.attach(self.attach_as(), given, self.project().map(Thing::Project), whole);
             self.attached.entry(self.open).or_default().pending += 1;
         }
     }
 
     /// The daemon has taken an image, or not.
     pub fn taken(&mut self, draft: Option<ThreadId>, result: Result<Attachment, Failure>) {
+        let draft = match self.attached_as(draft) {
+            Ok(draft) => draft,
+            Err(other) => {
+                match result {
+                    Ok(file) => other.taken(Some(file)),
+                    Err(problem) => {
+                        other.taken(None);
+                        self.problem = Some(problem);
+                    }
+                }
+                return self.save();
+            }
+        };
         let attached = self.attached.entry(draft).or_default();
         attached.pending = attached.pending.saturating_sub(1);
         match result {

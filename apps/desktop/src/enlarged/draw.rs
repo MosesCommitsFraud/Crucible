@@ -448,7 +448,7 @@ fn finish(app: &mut App, theme: &Theme, image: [f32; 2], tx: &mut Tx) {
             (Some((wide, high, rgba)), Some(link)) => {
                 let layer = (wide, high, Arc::from(rgba));
                 let whole = !app.settings.fits_images;
-                link.attach(app.open, Given::Drawn { over: image, layer }, None, whole);
+                link.attach(app.attach_as(), Given::Drawn { over: image, layer }, None, whole);
             }
             _ => {
                 if let Some(it) = &mut it.drawing {

@@ -218,6 +218,7 @@ impl Sample {
                 State::Failed => Status::Failed,
                 State::Done | State::Woke | State::Rests => Status::Idle(since),
             },
+            unsent: false,
             woke: matches!(self.state, State::Woke),
             lit: chosen,
             machine,

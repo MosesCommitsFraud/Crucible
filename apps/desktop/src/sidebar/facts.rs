@@ -16,6 +16,8 @@ pub struct Facts<'a> {
     pub branch: Option<&'a str>,
     pub project: Option<&'a Project>,
     pub status: Status,
+    /// Something was written in it and not sent, which its field shows if it is open.
+    pub unsent: bool,
     /// It was put off and is back, and nobody looked at it since.
     pub woke: bool,
     /// It is the open one, or chosen together with others.
@@ -46,6 +48,7 @@ impl<'a> Facts<'a> {
             branch: thread.branch.as_deref(),
             project: overview::project(app, thread),
             status: overview::status(app, thread),
+            unsent: app.open != Some(id) && app.has_unsent(id),
             woke: app.open != Some(id) && overview::woke(app, thread),
             lit: app.open == Some(id) || app.list.marks.has(id),
             machine: (app.picture_of(&home), app.name_of(&home)),
@@ -74,6 +77,7 @@ impl<'a> Facts<'a> {
     /// Whether nothing asks for a look at it, so that it steps back behind the others.
     pub fn recedes(&self) -> bool {
         !self.lit
+            && !self.unsent
             && match self.status {
                 Status::Working(_) => true,
                 Status::Question | Status::Plan | Status::Limited | Status::Failed => false,

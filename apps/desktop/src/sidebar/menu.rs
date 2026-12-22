@@ -13,9 +13,11 @@ use crate::overview::{Only, Shelf, shelf};
 mod marked;
 mod project;
 mod thread;
+mod unsent;
 
 pub use project::project_menu;
 pub use thread::thread_menu;
+pub use unsent::unsent_menu;
 
 /// The picture stands closer to the edge than the kit puts it.
 pub const LEAD: f32 = -4.0;
@@ -141,6 +143,7 @@ impl App {
     pub fn close_menu(&mut self) {
         self.list.menu = None;
         self.list.project_menu = None;
+        self.list.unsent_menu = None;
         self.list.submenu = None;
         self.head.menu = false;
     }

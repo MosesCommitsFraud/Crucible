@@ -20,6 +20,7 @@ use crucible_proto::{
 };
 use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::MenuState;
+use serde::{Deserialize, Serialize};
 
 use crate::actions::Editing;
 use crate::against::Against;
@@ -77,6 +78,7 @@ use crate::tabs::{Eager, Panel, Strip, Tab};
 use crate::terminals::{Rack, Seen, Spot};
 use crate::themes::Themes;
 use crate::tracked::Tracked;
+use crate::unsent::{Drafts, Dropped};
 use crate::usage::Spending;
 use crate::worktree::Unsaved;
 use crucible_proto::{Terminal, TerminalId};
@@ -115,7 +117,8 @@ struct Looking {
 }
 
 /// How an agent works in a thread.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Setup {
     pub model: Option<String>,
     pub effort: Option<String>,
@@ -138,6 +141,8 @@ pub enum Notice {
     /// The files went back, and how they were before that.
     Restored(ThreadId, Kept),
     Discarded(ThreadId, Vec<String>, Kept),
+    /// What was written and not sent.
+    Dropped(Dropped),
     /// The files before a turn were not kept.
     NotKept,
     /// The message that was changed left the queue, and whether the new text stayed in the field.
@@ -152,7 +157,10 @@ const NOTICED: Time = 5000;
 impl Notice {
     /// Whether it says that threads were put away, which it only does for a while.
     pub fn passes(&self) -> bool {
-        matches!(self, Self::Settled(..) | Self::Snoozed(..) | Self::Archived(_) | Self::Unpinned(_))
+        matches!(
+            self,
+            Self::Settled(..) | Self::Snoozed(..) | Self::Archived(_) | Self::Unpinned(_) | Self::Dropped(_)
+        )
     }
 
     /// The same done to more threads in a row is said and taken back in one.
@@ -185,7 +193,10 @@ impl Notice {
             Self::Settled(threads, _) | Self::Snoozed(threads, _) | Self::Unpinned(threads) => {
                 threads.contains(&thread)
             }
-            Self::Restored(it, _) | Self::Discarded(it, ..) => *it == thread,
+            Self::Restored(it, _) | Self::Discarded(it, ..) | Self::Dropped(Dropped::Of(it, ..)) => {
+                *it == thread
+            }
+            Self::Dropped(Dropped::New(..)) => false,
             Self::WorktreeRemoved | Self::Moved | Self::NotKept | Self::NotQueued { .. } => false,
         }
     }
@@ -231,6 +242,8 @@ pub struct Sidebar {
     /// The thread whose menu is open, and where.
     pub menu: Option<(ThreadId, PointerPress)>,
     pub project_menu: Option<(ProjectId, PointerPress)>,
+    /// The new thread that was not sent whose menu is open.
+    pub unsent_menu: Option<(ThreadId, PointerPress)>,
     pub submenu: Option<Submenu>,
     pub renaming: Option<(ThreadId, TextEdit)>,
     pub marks: Marks,
@@ -242,7 +255,7 @@ pub struct Sidebar {
     pub claims: bool,
     /// They are held since they took something back.
     pub undoing: bool,
-    /// The threads a number opens, as they are listed while the key for that is held.
+    /// The rows a number opens, as they are listed while the key for that is held.
     pub numbered: Vec<ThreadId>,
     /// What each agent did last, as far as this window saw it.
     pub steps: HashMap<ThreadId, String>,
@@ -363,6 +376,8 @@ pub struct App {
     /// What was typed but not sent, for each thread and for the new one.
     pub drafts: HashMap<Option<ThreadId>, TextEdit>,
     pub stash: Stash,
+    /// New threads that were begun and not sent.
+    pub unsent: Drafts,
     pub aside: Aside,
     /// An earlier message shown in the field: in which thread, how far back and as it was put there.
     pub recalled: Option<(Option<ThreadId>, usize, String)>,
@@ -721,6 +736,7 @@ impl App {
             changes: HashMap::new(),
             drafts: HashMap::new(),
             stash: Stash::default(),
+            unsent: Drafts::new(clock()),
             aside: Aside::default(),
             recalled: None,
             blank: TextEdit::new(""),
@@ -924,6 +940,7 @@ impl App {
             self.attached.entry(draft).or_default().files = files;
         }
         self.stash.kept = kept.stash;
+        self.remember_unsent(kept.unsent, kept.writing);
         self.list.grouping = kept.grouping;
         self.list.closed = kept.closed.into_iter().collect();
         // Whoever had dragged them before there was a choice keeps that order.
@@ -987,9 +1004,11 @@ impl App {
         let threads = self.attached.keys().chain(self.drafts.keys());
         let attached = threads.filter_map(|it| Some(((*it)?, self.own_files(*it).to_vec())));
         memory::Kept {
-            draft: self.draft_of(None).unwrap_or_default(),
+            draft: String::new(),
+            unsent: self.kept_unsent(),
+            writing: self.written_draft(),
             drafts: self.drafts.keys().filter_map(|it| Some(((*it)?, self.draft_of(*it)?))).collect(),
-            attached: self.attached.get(&None).map(|it| it.files.clone()).unwrap_or_default(),
+            attached: Vec::new(),
             attached_to: attached.filter(|it| !it.1.is_empty()).collect(),
             stash: self.stash.kept.clone(),
             grouping: self.list.grouping,
@@ -1989,6 +2008,7 @@ impl App {
     /// Puts away what belongs to the open thread.
     fn leave(&mut self) {
         self.note_stop();
+        self.leave_unsent();
         self.leave_head();
         self.leave_bookmark();
         self.save_files();
@@ -2258,6 +2278,7 @@ impl App {
         self.save();
         if self.open.is_none() {
             self.move_terminals(thread);
+            self.unsent_is_sent();
             self.open = Some(thread);
             // Nothing to load: everything in it is still to come.
             self.chat.show(thread, Conversation { seq: 0, turns: Vec::new(), items: Vec::new() });
@@ -2534,6 +2555,7 @@ impl App {
                     link.discard(thread, Some(before), paths, None, None);
                 }
             }
+            Some(Notice::Dropped(dropped)) => self.take_back(dropped),
             Some(Notice::WorktreeRemoved | Notice::Moved | Notice::NotKept | Notice::NotQueued { .. })
             | None => {}
         }

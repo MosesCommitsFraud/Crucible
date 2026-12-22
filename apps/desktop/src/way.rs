@@ -17,8 +17,8 @@ pub enum Board {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stop {
     Thread(ThreadId),
-    /// A new thread that is being written, in a project or in none.
-    New(Option<ProjectId>),
+    /// A new thread that is being written, in a project or in none. If something was in it, that one.
+    New(Option<ProjectId>, Option<ThreadId>),
     Board(Board),
 }
 
@@ -38,14 +38,15 @@ impl App {
         match (self.open, self.board) {
             (Some(thread), _) => Stop::Thread(thread),
             (None, Some(board)) => Stop::Board(board),
-            (None, None) => Stop::New(self.project()),
+            (None, None) => Stop::New(self.project(), self.written_draft()),
         }
     }
 
     fn is_there(&self, stop: Stop) -> bool {
         match stop {
             Stop::Thread(it) => self.state.threads.contains_key(&it),
-            Stop::New(project) => project.is_none_or(|it| self.state.projects.contains_key(&it)),
+            Stop::New(_, Some(draft)) => self.is_writing(draft) || self.unsent.get(draft).is_some(),
+            Stop::New(project, None) => project.is_none_or(|it| self.state.projects.contains_key(&it)),
             Stop::Board(_) => true,
         }
     }
@@ -119,7 +120,8 @@ impl App {
             self.way = way;
             match stop {
                 Stop::Thread(thread) => self.go_to(thread),
-                Stop::New(project) => self.new_thread(project),
+                Stop::New(_, Some(draft)) => self.open_unsent(draft),
+                Stop::New(project, None) => self.new_thread(project),
                 Stop::Board(board) => self.show_board(board),
             }
             self.way.walks = false;

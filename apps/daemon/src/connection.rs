@@ -866,7 +866,7 @@ async fn read(
             Call::SaveMachine { machine } => {
                 machines.save(*machine).map(|()| Reply::Machines { machines: machines.all(true) })
             }
-            Call::RemoveMachine { id } => {
+            Call::RemoveMachine { machine: id } => {
                 machines.remove(&id).map(|()| Reply::Machines { machines: machines.all(true) })
             }
             Call::TryMachine { machine } => {
@@ -876,7 +876,7 @@ async fn read(
                 }));
                 continue;
             }
-            Call::MachineAct { id, act } => {
+            Call::MachineAct { machine: id, act } => {
                 let machines = machines.clone();
                 later(message.id, &outgoing, async move {
                     machines.act(&id, act).await?;

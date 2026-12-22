@@ -242,7 +242,7 @@ pub struct App {
     pub files: Browser,
     pub listing: Listing,
     /// What was typed into files of threads that are not open.
-    edits: HashMap<ThreadId, BTreeMap<String, Edit>>,
+    pub edits: HashMap<ThreadId, BTreeMap<String, Edit>>,
     pub editors: Vec<Editor>,
     /// The menus in the infos about the thread: with which editor, and which action.
     pub editor_menu: MenuState,
@@ -695,6 +695,7 @@ impl App {
         self.workspace = kept.workspace.unwrap_or(self.workspace);
         self.review.set_split(kept.split);
         self.review.set_aside(kept.aside);
+        self.files.set_habits(kept.files);
         self.settings = kept.settings;
         self.settle_changes();
         self.spending.shown = kept.usage;
@@ -738,6 +739,7 @@ impl App {
             workspace: (self.workspace != size::WORKSPACE).then_some(self.workspace),
             split: self.review.is_split(),
             aside: self.review.aside(),
+            files: self.files.habits(),
             settings: self.settings,
             usage: self.spending.shown.clone(),
             pulls: self.pull_list.wanted.clone(),
@@ -787,7 +789,8 @@ impl App {
             tx.wake_after(Duration::from_millis(rest.max(1)));
         }
         let problem = self.problem.is_some();
-        let forgot = self.forget_notice(now, tx) | self.keep_toasts(tx) | self.keep_quitting(tx);
+        let forgot =
+            self.forget_notice(now, tx) | self.keep_toasts(tx) | self.keep_quitting(tx) | self.keep_typed(tx);
         let reviews = [&mut self.review, &mut self.pulls.files, &mut self.history.files];
         let forgot = reviews.into_iter().fold(forgot, |forgot, it| it.poll(tx.clock()) | forgot);
         match self.memory.as_mut().map(|it| it.pause(now)) {
@@ -1509,6 +1512,7 @@ impl App {
     fn leave(&mut self) {
         self.note_stop();
         self.leave_head();
+        self.save_files();
         if let Some(thread) = self.open {
             self.comments.insert(thread, self.review.comments());
             self.viewed.insert(thread, self.review.viewed().to_vec());

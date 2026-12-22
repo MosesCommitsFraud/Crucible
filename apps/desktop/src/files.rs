@@ -1,15 +1,18 @@
 //! The files of the open thread, as far as the daemon and other programs are needed for them.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use crucible_files::{Access, Change, Quote, browser};
-use crucible_kit::{Link, Look, Place, Texts};
+use crucible_files::{Access, Change, Programs, Quote, browser};
+use crucible_kit::{Link, Look, Place, Texts, split_path};
 use crucible_proto::{Content, Failure, Files, Found, Reason, ThreadId};
-use rune::{El, Tx};
+use rune::{El, FileDialogOptions, Tx};
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::attach::is_image;
+use crate::field::chips;
+use crate::info::place::program;
 use crate::reason::{own, said};
 use crate::tabs::Tab;
 
@@ -18,13 +21,20 @@ const FILES: Access<App> = Access {
     write: |app| &mut app.files,
     open: App::open_file,
     search: App::search_contents,
-    save: App::save_file,
+    project: App::files_name,
+    refresh: Some(App::look_at_files),
+    keep_copy: Some(App::keep_copy),
     open_with: App::open_with,
-    reveal: |app, tx| {
-        if let Some(path) = app.opened_file() {
+    reveal: |app, path, tx| {
+        if let Some(path) = app.full_path(path) {
             let _ = tx.reveal_path(path);
         }
     },
+    full_path: |app, path| {
+        app.full_path(path).map_or_else(|| path.to_owned(), |it| it.to_string_lossy().into_owned())
+    },
+    mention: chips::file,
+    add_to_chat: |app, path, tx| app.add_to_draft(&format!("{} ", chips::file(path)), tx),
     change: |app, change| {
         if let (Some(thread), Some(link)) = (app.open, &app.link) {
             link.change_file(thread, change);
@@ -160,7 +170,7 @@ impl App {
     /// Looks for words in all files of the open thread.
     pub fn find_contents(&mut self, tx: &mut Tx) {
         self.show_tab(Tab::Files, tx);
-        self.files.find_contents(self.workspace, tx);
+        self.files.find_contents(tx);
         self.search_contents();
     }
 
@@ -214,15 +224,31 @@ impl App {
         self.files.named(short).unwrap_or(short).to_owned()
     }
 
-    pub fn save_file(&mut self) {
+    /// Writes everything that was typed and has not been written yet.
+    pub fn save_files(&mut self) {
         let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
-        if let Some(save) = self.files.save() {
+        for save in self.files.save() {
             link.save_file(thread, save);
         }
     }
 
+    /// Writes it once the user rests. Says whether the bar has to be drawn again.
+    pub fn keep_typed(&mut self, tx: &mut Tx) -> bool {
+        let now = tx.clock();
+        match self.files.rest(now) {
+            Some(0.0) => self.save_files(),
+            Some(rest) => tx.wake_after(Duration::from_secs_f64(rest)),
+            None => {}
+        }
+        self.files.poll(now) | self.stand.files.poll(now)
+    }
+
     pub fn file_saved(&mut self, thread: ThreadId, path: &str, result: Result<String, Failure>) {
         if self.open != Some(thread) {
+            // It was written while the user went on to another thread.
+            if let (Ok(_), Some(edits)) = (result, self.edits.get_mut(&thread)) {
+                edits.remove(path);
+            }
             return;
         }
         self.files.saved(path, result.as_ref().ok());
@@ -236,8 +262,38 @@ impl App {
         }
     }
 
-    fn opened_file(&self) -> Option<PathBuf> {
-        Some(Path::new(&self.thread()?.workdir).join(self.files.opened()?))
+    /// The same path with the one of the thread's folder before it.
+    fn full_path(&self, path: &str) -> Option<PathBuf> {
+        Some(Path::new(&self.thread()?.workdir).join(path))
+    }
+
+    /// What the folder of all files is called: like the project, or else as it is named itself.
+    fn files_name(&self) -> String {
+        let project = self.project().and_then(|it| self.state.projects.get(&it)).map(|it| it.name.clone());
+        let folder = || Some(split_path(self.thread()?.workdir.trim_end_matches(['/', '\\'])).1.to_owned());
+        project.or_else(folder).unwrap_or_default()
+    }
+
+    /// Writes the open file somewhere else too.
+    fn keep_copy(&mut self, tx: &mut Tx) {
+        let Some(path) = self.files.opened() else { return };
+        let name = split_path(path).1.to_owned();
+        let from = self.full_path(path).filter(|_| self.elsewhere().is_none());
+        // What is typed here counts, and what is no text is taken as it is.
+        let text = self.files.opened_text().map(str::to_owned);
+        let options = FileDialogOptions { file_name: Some(name), ..FileDialogOptions::default() };
+        tx.save_file(options, move |app: &mut App, chosen, _| {
+            let done = match (chosen, text, from) {
+                (Ok(None), ..) => return,
+                (Ok(Some(to)), Some(text), _) => std::fs::write(to, text),
+                (Ok(Some(to)), None, Some(from)) => std::fs::copy(from, to).map(drop),
+                (Ok(Some(_)), None, None) => return app.problem = Some(Reason::OtherMachine.into()),
+                (Err(error), ..) => return app.problem = Some(own(&error)),
+            };
+            if let Err(error) = done {
+                app.problem = Some(own(&error));
+            }
+        });
     }
 
     /// The program that folders are opened in: the one chosen last, as long as it is installed.
@@ -275,18 +331,29 @@ impl App {
         };
     }
 
-    fn open_with(&mut self, editor: Option<usize>, tx: &mut Tx) {
-        let Some(path) = self.opened_file() else { return };
+    fn open_with(&mut self, path: &str, editor: Option<usize>, tx: &mut Tx) {
+        let Some(path) = self.full_path(path) else { return };
         let _ = match editor.and_then(|it| self.editors.get(it)) {
-            Some(editor) => tx.open_paths_with(&editor.path, [path]),
+            Some(editor) => {
+                self.settings.editor = Some(editor.kind);
+                tx.open_paths_with(&editor.path, [path])
+            }
             None => tx.open_path(path),
         };
     }
 }
 
 pub fn files(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let editors: Vec<_> = app.editors.iter().map(|it| it.kind.name(look.texts)).collect();
-    browser(app, look, FILES, app.workspace, app.elsewhere().is_none().then_some(&editors), layer)
+    let sign = |at: Option<usize>, side| {
+        let kind = at.and_then(|it| app.editors.get(it)).map_or(EditorKind::Folder, |it| it.kind);
+        program(kind, side, look)
+    };
+    let programs = Programs {
+        names: app.editors.iter().map(|it| it.kind.name(look.texts)).collect(),
+        usual: app.editors.iter().position(|it| it.kind == app.opens_in()),
+        sign: &sign,
+    };
+    browser(app, look, FILES, app.workspace, app.elsewhere().is_none().then_some(&programs), layer)
 }
 
 /// The editors that are installed, where their installers put them.

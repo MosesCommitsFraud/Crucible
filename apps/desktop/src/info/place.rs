@@ -84,9 +84,8 @@ pub fn path_menu(app: &App, look: &Look, layer: &mut Vec<El>) {
 }
 
 /// The sign a program is known by.
-fn program(kind: EditorKind, look: &Look) -> El {
+pub fn program(kind: EditorKind, side: f32, look: &Look) -> El {
     let ink = look.theme.t.foreground;
-    let side = size::ICON;
     let sign = match kind {
         EditorKind::Folder if cfg!(windows) => programs::explorer(side),
         EditorKind::Folder if cfg!(target_os = "macos") => programs::finder(side),
@@ -104,7 +103,7 @@ pub fn open_in(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     let now = app.opens_in();
     let said = texts.open_with.replacen("{}", now.name(texts), 1);
-    let main = pressed(signed(program(now, look), &said, look), said, look)
+    let main = pressed(signed(program(now, size::ICON, look), &said, look), said, look)
         .on_press(|app: &mut App, tx: &mut Tx| app.open_folder(tx));
     let open = app.editor_menu.is_open();
     let menu = Menu::new("open-with")
@@ -118,7 +117,7 @@ pub fn open_in(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let kinds = app.editors.iter().map(|it| it.kind).chain([EditorKind::Folder]);
     let keys = app.shortcuts.said(Shortcut::OpenEditor, texts);
     let menu = kinds.fold(menu, |menu, kind| {
-        let item = item(kind.name(texts), program(kind, look));
+        let item = item(kind.name(texts), program(kind, size::ICON, look));
         let item = item.key(format!("{kind:?}").to_lowercase());
         let item = match keys.clone().filter(|_| kind == now) {
             Some(keys) => item.shortcut(keys),

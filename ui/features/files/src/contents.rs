@@ -1,13 +1,13 @@
 //! Looks for words in all files. The daemon reads them, so the hits arrive a little later.
 
-use crucible_kit::{Look, file_name, icon_button, placeholder};
+use crucible_kit::{Look, file_name, placeholder};
 use crucible_proto::{Found, FoundLine};
-use crucible_theme::{font, icons, size};
+use crucible_theme::{font, size};
 use rune::{Cursor, El, ScrollSpec, Tx, col, row, text};
 use rune_kit::search::{Fold, FoldScratch, FoldSearcher};
 
 use crate::Browser;
-use crate::view::{Access, BOTH_FROM, NAMES, more};
+use crate::view::{Access, NAMES, more};
 
 #[derive(Default)]
 pub(crate) struct Contents {
@@ -22,12 +22,9 @@ pub(crate) struct Contents {
 }
 
 impl Browser {
-    /// Goes to the field that looks for words in all files. Without much room, it takes the place of the file.
-    pub fn find_contents(&mut self, room: f32, tx: &mut Tx) {
-        self.contents.on = true;
-        if room < BOTH_FROM {
-            self.close();
-        }
+    /// Goes to the field that looks for words in all files.
+    pub fn find_contents(&mut self, tx: &mut Tx) {
+        (self.contents.on, self.habits.alone) = (true, false);
         tx.focus_when_shown(NAMES, true);
     }
 
@@ -70,19 +67,6 @@ impl Browser {
     pub fn contents_moved(&mut self) {
         self.contents.moved = true;
     }
-}
-
-/// Turns from the names of the files to what is in them and back.
-pub(crate) fn switch<S: 'static>(on: bool, look: &Look, access: Access<S>) -> El {
-    let button = icon_button(look, &icons::FILE_TEXT, look.texts.find_contents).key("contents").checked(on);
-    let button = if on { button.fill(look.theme.raised) } else { button };
-    button.on_press(move |state: &mut S, tx: &mut Tx| {
-        let browser = (access.write)(state);
-        browser.contents.on = !on;
-        browser.plant();
-        (access.search)(state);
-        tx.focus(NAMES, true);
-    })
 }
 
 pub(crate) fn found<S: 'static>(browser: &Browser, look: &Look, access: Access<S>) -> El {

@@ -9,7 +9,7 @@ use crucible_chat::Part;
 use crucible_client::ssh::{Found, Keys};
 use crucible_client::{Route, Update};
 use crucible_diff::{Aside, Comment, Source, touched};
-use crucible_files::Edit;
+use crucible_files::{Edit, Habits};
 use crucible_kit::Look;
 use crucible_proto::message::Status;
 use crucible_proto::*;
@@ -2387,7 +2387,7 @@ fn stand(app: &mut App, open: bool) {
     let text = "# Crucible\n\nA place to work with **agents** on your projects.\n\n## Start\n\n- Add a project\n- Write what should happen\n- Look at the changes\n";
     let content = Content::Text { text: text.into(), version: commit.clone() };
     app.stand_file_known(project, &commit, "README.md", Ok((Some(content), None)));
-    app.stand.files.rendered = true;
+    app.stand.files.set_habits(Habits { rendered: true, ..Habits::default() });
 }
 
 fn some_pulls(app: &mut App, open: Option<u64>) {

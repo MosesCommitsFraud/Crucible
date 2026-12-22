@@ -1,0 +1,181 @@
+//! What is in the open file.
+
+use crucible_kit::{Look, button, placeholder, split_path};
+use crucible_theme::{Theme, font, icons, size};
+use rune::{
+    Align, Color, El, Key, KeyEvent, ScrollSpec, SurfaceFit, TextHighlight, Tx, col, el, icon, row, text,
+};
+use rune_kit::code_editor::CodeEditor;
+use rune_kit::syntax::lang_for_path;
+use rune_kit::{GutterLineFill, Kit, Markdown};
+
+use crate::view::Access;
+use crate::{Browser, CODE, Other, Text, find};
+
+pub(crate) fn page<S: 'static>(state: &S, path: &str, look: &Look, access: Access<S>) -> El {
+    let browser = (access.read)(state);
+    let texts = look.texts;
+    let page = browser.texts.get(path);
+    let shown = match (page, &browser.other) {
+        (Some(page), _) if browser.is_rendered() => rendered(path, page, look),
+        (Some(page), _) => code(path, page, browser, look, access),
+        (None, Some(Other::Binary(version))) => picture(state, look, access, path, version)
+            .unwrap_or_else(|| placeholder(look, texts.file_binary)),
+        (None, Some(Other::Large(version))) => {
+            picture(state, look, access, path, version).unwrap_or_else(|| placeholder(look, texts.file_large))
+        }
+        (None, Some(Other::Failed(failure))) => placeholder(look, &(access.said)(failure, texts)),
+        (None, None) => placeholder(look, texts.file_loading),
+    };
+    col()
+        .key("file")
+        .w_full()
+        .h_full()
+        .min_w(0.0)
+        .min_h(0.0)
+        .children(find::bar(browser, look, access))
+        .children(page.filter(|it| it.newer.is_some()).map(|_| newer(look, access)))
+        .child(shown)
+}
+
+/// How wide a digit of the font for code is, as a share of its size.
+const DIGIT: f32 = 0.6;
+
+/// The kit with the colour that lines are numbered in.
+fn numbered(theme: &Theme) -> Kit {
+    let mut kit = theme.kit.clone();
+    kit.c.text_faint = theme.page.number;
+    (kit.c.layer_01, kit.c.border_muted) = (Color::TRANSPARENT, theme.code);
+    kit
+}
+
+/// What the editor has no setting for: the numbers stand at the right of their column, for which their text
+/// has to wrap, and the line the cursor is in has a colour of its own.
+fn touch_up(part: &mut El, line: Color) {
+    if part.text.as_ref().is_some_and(|it| it.align == Align::End) {
+        part.set_wrap();
+    }
+    if part.key.as_deref().is_some_and(|it| it.ends_with("active-line")) {
+        part.set_fill(line);
+    }
+    part.children.iter_mut().for_each(|it| touch_up(it, line));
+}
+
+fn code<S: 'static>(path: &str, page: &Text, browser: &Browser, look: &Look, access: Access<S>) -> El {
+    let (theme, write, leaving) = (&look.theme, access.write, browser.leaving);
+    let marks: Vec<TextHighlight> = browser.marks(look);
+    let lines = page.edit.text.bytes().filter(|it| *it == b'\n').count() + 1;
+    let digit = theme.fonts.code.size * DIGIT;
+    let wide = (lines.max(10).ilog10() + 4) as f32 * digit + 2.0;
+    let above = page.edit.text.as_bytes()[..page.edit.focus.min(page.edit.text.len())].iter();
+    let here = above.filter(|it| **it == b'\n').count();
+    let mut editor = CodeEditor::new(&page.edit)
+        .plain()
+        .key(CODE)
+        // Tab indents, so the keyboard needs another way out of the text: Escape, then Tab. The first Escape
+        // stays in the text and says so in the bar; a second one lets go of the keyboard as it always did.
+        .indent_with_tab(!leaving)
+        .on_key(move |state: &mut S, key: &KeyEvent, _: &mut Tx| {
+            let browser = write(state);
+            let armed = browser.leaving;
+            browser.leaving = match key.key {
+                Key::Escape => !armed,
+                Key::Tab => armed,
+                _ => false,
+            };
+            key.key == Key::Escape && !armed
+        })
+        .on_blur(move |state: &mut S, _: &mut Tx| write(state).leaving = false)
+        .label(split_path(path).1)
+        .language_opt(lang_for_path(path).map(str::to_owned))
+        .syntax_theme(theme.syntax)
+        .style(theme.fonts.code)
+        .wrap_anywhere(true)
+        .wrap(browser.wrap.unwrap_or(look.wrap))
+        .gutter_width(wide.round())
+        .padding(digit, 8.0)
+        .gutter_line_fill(GutterLineFill::line(here).number_color(theme.page.picked.number))
+        .reveal_caret_on_focus(true)
+        .read_only(!access.writable)
+        .text_highlights(marks)
+        .on_change(move |state: &mut S, tx: &mut Tx| {
+            write(state).look();
+            write(state).typed_now(tx);
+        })
+        .on_edit_opt(move |state: &mut S| {
+            let browser = write(state);
+            browser.texts.get_mut(browser.open.as_ref()?).map(|it| &mut it.edit)
+        })
+        .build(&numbered(theme));
+    touch_up(&mut editor, theme.page.here);
+    col()
+        .key(format!("code-{path}"))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .fill(theme.code)
+        .scroll(ScrollSpec::default())
+        .child(editor)
+}
+
+/// Markdown as it reads. Links lead nowhere, since they may point anywhere.
+fn rendered(path: &str, page: &Text, look: &Look) -> El {
+    let said = Markdown::new(page.edit.text.as_str())
+        .key("markdown")
+        .selectable(true)
+        .scroll_wide(true)
+        .style(look.theme.markdown().body_font(font::UI))
+        .build(&look.theme.kit);
+    let said = col().key("said").w_full().max_w(look.chat).px(24.0).py(16.0).child(said);
+    col()
+        .key(format!("rendered-{path}"))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec::default())
+        .child(row().key("middle").w_full().justify_center().child(said))
+}
+
+/// The file was changed by someone else too, and the user has to choose.
+fn newer<S: 'static>(look: &Look, access: Access<S>) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
+    let choose = move |mine| move |state: &mut S, tx: &mut Tx| (access.write)(state).settle(mine, tx);
+    row()
+        .key("newer")
+        .w_full()
+        .px(16.0)
+        .py(8.0)
+        .gap(8.0)
+        .center_y()
+        .role("alert")
+        .child(icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.muted).a11y_hidden())
+        .child(text(texts.because_moved).font(font::UI).color(theme.text).wrap().grow(1.0).shrink())
+        .child(button(look, texts.take_theirs, false, true, choose(false)).key("theirs"))
+        .child(button(look, texts.keep_mine, false, true, choose(true)).key("mine"))
+}
+
+/// An image as large as it is, or as there is room for it.
+fn picture<S: 'static>(state: &S, look: &Look, access: Access<S>, path: &str, version: &str) -> Option<El> {
+    let image = (access.picture)(state, path, version).filter(|it| it.error().is_none())?;
+    let [width, height] = image.intrinsic_size().unwrap_or_default();
+    let shown = el()
+        .key("picture")
+        .w_full()
+        .h_full()
+        .max_w(width)
+        .max_h(height)
+        .role("img")
+        .label(split_path(path).1)
+        .pixels_fit(image.pixels(), SurfaceFit::Fit);
+    Some(
+        col()
+            .key("image")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .padding(24.0)
+            .center()
+            .fill(look.theme.code)
+            .child(shown),
+    )
+}

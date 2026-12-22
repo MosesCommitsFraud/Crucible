@@ -4445,7 +4445,7 @@ fn files_are_read_changed_and_saved_beside_the_chat() {
         window.press(Key::Text("pub ".into()));
         assert_eq!(window.rt.state.files.edits()["src/one.rs"].text, "pub fn one() {}\n");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "fn one() {}\n");
-        window.command('s');
+        // That happens by itself once the keyboard rests.
         window.until(|app| app.files.edits().is_empty());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "pub fn one() {}\n");
 
@@ -4457,18 +4457,48 @@ fn files_are_read_changed_and_saved_beside_the_chat() {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs\n");
         assert_eq!(window.rt.state.problem, None);
         window.click("/newer/mine");
-        window.command('s');
         window.until(|app| app.files.edits().is_empty());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "pub /* mine */ fn one() {}\n");
 
-        // Another file of another thread does not take it along.
+        // Who goes on to another thread loses nothing either.
         window.press(Key::Text("half ".into()));
         let thread = window.rt.state.open.unwrap();
         window.new_thread();
         assert!(window.rt.state.files.edits().is_empty());
+        window.wait("the file", |_| std::fs::read_to_string(&file).unwrap().contains("half "));
         window.rt.state.open(thread);
-        assert_eq!(window.rt.state.files.edits().len(), 1);
+        assert!(window.rt.state.files.edits().is_empty());
     });
+}
+
+#[test]
+fn the_way_to_a_file_leads_to_its_folders_and_what_is_in_them() {
+    let mut window = Window::new(|app| *app = scene("harbor-file"));
+    window.settle();
+    let opened = |window: &Window| window.rt.state.files.opened().map(str::to_owned);
+    // The menu of a folder opens a file in it, and goes into a folder without closing.
+    window.click("/at-0/folder-0-trigger/more");
+    window.settle();
+    window.click("/in-docs");
+    window.settle();
+    window.click("/in-docs:sync.md");
+    window.settle();
+    assert_eq!(opened(&window).as_deref(), Some("docs/sync.md"));
+
+    // A folder on the way takes the whole panel, and the way further in stays.
+    window.click("/at-1/crumb");
+    window.settle();
+    assert_eq!(opened(&window), None);
+    window.click("/at-2/crumb");
+    window.settle();
+    assert_eq!(opened(&window).as_deref(), Some("docs/sync.md"));
+
+    // The tree beside a file can go.
+    let tree = |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/find-bar"));
+    assert!(tree(&window));
+    window.click("/file-bar/explorer");
+    window.settle();
+    assert!(!tree(&window));
 }
 
 #[test]
@@ -4483,7 +4513,7 @@ fn the_keyboard_gets_out_of_the_text_of_a_file() {
         focused(window).unwrap_or_default()
     };
     let in_text = |path: &str| path.ends_with("/code-pane/input");
-    let changed = |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/file-bar/save"));
+    let changed = |window: &Window| !window.rt.state.files.edits().is_empty();
     let mut before = String::new();
     for _ in 0..60 {
         let at = press(&mut window, Key::Tab, false);
@@ -4596,9 +4626,9 @@ fn a_search_over_all_files_leads_to_a_line() {
         assert!(window.rt.state.files.edits()["src/one.rs"].text.contains("\n// let needle"));
 
         // The same field looks for names again.
-        window.click("/file-bar/back");
+        window.click("/at-0/crumb");
         window.until_shown("a Needle");
-        window.click("/find-file/contents");
+        window.click("/find-file/names");
         window.settle();
         assert!(!window.shows("a Needle"));
     });
@@ -5295,7 +5325,7 @@ fn files_are_made_renamed_and_put_into_the_trash() {
         window.until_shown("two.txt");
 
         // The name is marked up to its ending.
-        window.click("/file-bar/back");
+        window.click("/at-0/crumb");
         window.until_shown("one.txt");
         menu(&mut window, "one.txt", "/rename");
         window.press(Key::Text("three".into()));

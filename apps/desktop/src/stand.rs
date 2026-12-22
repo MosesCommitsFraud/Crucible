@@ -11,6 +11,7 @@ use rune::{Cursor, El, Tx, col, icon, row, text};
 
 use crate::app::App;
 use crate::attach::is_image;
+use crate::field::chips;
 use crate::project::{Listed, hint};
 use crate::reason::said;
 
@@ -34,9 +35,17 @@ const FILES: Access<App> = Access {
     write: |app| &mut app.stand.files,
     open: App::open_stand_file,
     search: |_| {},
-    save: |_| {},
-    open_with: |_, _, _| {},
-    reveal: |_, _| {},
+    project: |app| {
+        let project = app.stand.of.and_then(|it| app.state.projects.get(&it));
+        project.map(|it| it.name.clone()).unwrap_or_default()
+    },
+    refresh: None,
+    keep_copy: None,
+    open_with: |_, _, _, _| {},
+    reveal: |_, _, _| {},
+    full_path: |_, path| path.to_owned(),
+    mention: chips::file,
+    add_to_chat: |_, _, _| {},
     change: |_, _| {},
     trash: |_, _, _| {},
     picture: |app, path, _| {

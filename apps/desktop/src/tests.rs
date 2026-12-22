@@ -19,6 +19,7 @@ mod context;
 mod defaults;
 mod details;
 mod eager;
+mod enlarged;
 mod environments;
 mod field;
 mod floating;
@@ -6086,7 +6087,9 @@ fn what_is_pressed_is_large_enough_to_hit() {
             let grip = it.path.contains("/info/") && it.path.contains("/move-");
             // The signs beside a switch are as small as those beside a name.
             let signs = it.path.contains("/used/signs/");
-            let of_others = in_code || in_words || of_kit || marks || grip || signs;
+            // Alone beside the name of a large image.
+            let caption = it.path.contains("/enlarged-dialog/") && it.path.contains("/caption/");
+            let of_others = in_code || in_words || of_kit || marks || grip || signs || caption;
             if pressed && !of_others && (wide < least || high < least) {
                 let end: Vec<_> = it.path.rsplit('/').take(2).collect();
                 found.insert(format!("{name}: {} {wide:.0}x{high:.0} {}", it.role, end.join(" in ")));
@@ -6296,8 +6299,11 @@ fn everything_to_press_is_big_enough_to_hit() {
     ];
     // What is done with a model stands in its line, up to four signs beside each other, and the lines are higher.
     let models = ["model-up", "model-down", "model-edit", "model-remove"];
+    // Alone beside the name of a large image.
+    let captions = ["draw-on-it", "add-it"];
     let spared =
-        [&["comment", "way-0", "way-1", "hue", "reset", "turns"][..], &signs, &time, &models].concat();
+        [&["comment", "way-0", "way-1", "hue", "reset", "turns"][..], &signs, &time, &models, &captions]
+            .concat();
     let mut found = Vec::new();
     // The gallery also shows the smallest size there is, which only stands where nothing else is near.
     for (name, _) in demo::SCENES.iter().filter(|it| it.0 != "gallery") {

@@ -28,6 +28,7 @@ pub use self::repository::Spot;
 use self::repository::{Ask, Asker};
 use crate::attach::plain;
 use crate::commit::Part;
+use crate::enlarged::Layer;
 use crate::hosts::Asked;
 use crate::others::{Homes, Thing};
 use crate::preparing::Known;
@@ -277,6 +278,8 @@ pub enum News {
     BrowserShown(String, crucible_client::Screening),
     /// An image for this draft was taken, or not.
     Attached(Option<ThreadId>, Result<Attachment, Failure>),
+    /// In place of the image at this path.
+    DrawnOver(Option<ThreadId>, String, Result<Attachment, Failure>),
     /// There is no such terminal, and why.
     NotOpened(TerminalId, Failure),
     /// It starts again with it, or could not put it there.
@@ -478,6 +481,11 @@ pub enum Given {
     Pasted(Vec<u8>),
     /// By a name, since it is no file yet.
     Text(String, String),
+    /// An image with something drawn on it.
+    Drawn {
+        over: Attachment,
+        layer: Layer,
+    },
 }
 /// What the daemon takes with one message is 16 MiB, and a third of that is lost to the encoding.
 const LARGEST: usize = 11 * 1024 * 1024;
@@ -2257,7 +2265,17 @@ async fn serve(
                 }
                 Some(Wish::Attach(draft, given, _, whole)) => {
                     let (client, report) = (client.clone(), report.clone());
-                    tokio::spawn(async move { report(News::Attached(draft, attach(&client, given, whole, far).await)) });
+                    let over = match &given {
+                        Given::Drawn { over, .. } => Some(over.path.clone()),
+                        _ => None,
+                    };
+                    tokio::spawn(async move {
+                        let result = attach(&client, given, whole, far).await;
+                        report(match over {
+                            Some(over) => News::DrawnOver(draft, over, result),
+                            None => News::Attached(draft, result),
+                        });
+                    });
                 }
                 Some(Wish::Mentionable(place)) => {
                     let call = match place {
@@ -2896,6 +2914,12 @@ async fn attach(client: &Client, given: Given, whole: bool, far: bool) -> Result
     let mut called = None;
     let (file, data) = match given {
         Given::Pasted(data) => (None, data),
+        Given::Drawn { over, layer } => {
+            let done = tokio::task::spawn_blocking(move || crate::enlarged::paint(&over, &layer)).await;
+            let (name, data) = done.map_err(|error| own(&error))?.map_err(|error| own(&error))?;
+            called = Some(name);
+            (None, data)
+        }
         Given::Text(name, text) => {
             called = Some(name);
             (None, text.into_bytes())

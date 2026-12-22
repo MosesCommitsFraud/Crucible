@@ -21,6 +21,7 @@ use crate::app::{App, Connection, Notice, Setup};
 use crate::attach::{Attached, plain};
 use crate::choice::Of;
 use crate::commit::{self, Act, Committing, Doing, Leaving, Onward, Writing};
+use crate::enlarged::Drawing;
 use crate::environments::balance::Liking;
 use crate::files::{Editor, EditorKind};
 use crate::link::{News, PullsFound};
@@ -344,7 +345,16 @@ const OWN: &[Scene] = &[
         app.pictures.start(Arc::new(|| {}));
         let image = picture("Bildschirmfoto.png", (960, 600));
         let _ = app.pictures.enlarged(&image.path).map(|it| it.wait().is_ok());
-        app.enlarged = Some(image);
+        app.enlarge(image);
+    }),
+    ("enlarged-drawing", |app| {
+        conversation(app, TurnState::Finished);
+        app.pictures.start(Arc::new(|| {}));
+        let image = picture("Bildschirmfoto.png", (960, 600));
+        let _ = app.pictures.enlarged(&image.path).map(|it| it.wait().is_ok());
+        app.add(app.open, image.clone());
+        app.enlarge(image);
+        app.enlarged.iter_mut().for_each(|it| it.drawing = Some(Drawing::begun_with_all()));
     }),
     ("older", |app| {
         conversation(app, TurnState::Finished);

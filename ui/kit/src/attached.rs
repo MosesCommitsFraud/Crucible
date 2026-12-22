@@ -23,7 +23,8 @@ pub fn full(look: &Look, name: &str, image: &Image, [width, height]: [f32; 2]) -
     framed(look, name, image, [wide * scale, high * scale])
 }
 
-fn framed(look: &Look, name: &str, image: &Image, [width, height]: [f32; 2]) -> El {
+/// One in just this size.
+pub fn framed(look: &Look, name: &str, image: &Image, [width, height]: [f32; 2]) -> El {
     el().size(width, height)
         .radius(size::CONTROL_RADIUS)
         .clip_rounded(size::CONTROL_RADIUS)

@@ -35,7 +35,7 @@ pub const CHAT: Access<App> = Access {
     shows_changes: App::shows_changes,
     show_changes: App::show_changes_of,
     picture: |app, path| app.pictures.get(path),
-    enlarge: |app, image| app.enlarged = Some(image),
+    enlarge: App::enlarge,
     follow: App::follow_link,
     retry: App::retry,
     skills: App::known_skills,
@@ -182,7 +182,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     restore::dialog(app, &look, &mut layer);
     storage::dialog(app, &look, &mut layer);
     themes::dialogs(app, &look, cx.window_size().0, &mut layer);
-    attach::dialog(app, &look, cx.window_size(), &mut layer);
+    crate::enlarged::dialog(app, &look, cx.window_size(), &mut layer);
     attach::diagram_dialog(app, &look, cx.window_size(), &mut layer);
     crate::html::dialog(app, &look, cx.window_size(), &mut layer);
     crate::pull_list::hints::overlays(app, &look, &mut layer);
@@ -301,6 +301,7 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
     crate::beneath::menus(app, look, layer);
     crate::aside::menus(app, look, layer);
     crate::table::menu(app, look, layer);
+    layer.extend(crate::table::painted(app, look));
     let dock = col()
         .key("dock")
         .w_full()

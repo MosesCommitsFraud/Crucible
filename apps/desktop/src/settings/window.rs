@@ -137,7 +137,9 @@ fn header(app: &App, page: Page, look: &Look, wide: f32, layer: &mut Vec<El>) ->
     // The one of the usage holds its choices too.
     let (said, gap) =
         if page == Page::Usage { (vec![usage::header(app, look, wide, layer)], 4.0) } else { (way(), 12.0) };
-    let list = (app.list.grouping, app.list.order) != Default::default() || !app.list.layout.is_usual() || !app.details.order.is_usual();
+    let list = (app.list.grouping, app.list.order) != Default::default()
+        || !app.list.layout.is_usual()
+        || !app.details.order.is_usual();
     let changed = list || app.settings != Settings::default();
     let restore = (page == Page::General).then(|| {
         Button::new(texts.restore_settings)

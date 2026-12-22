@@ -1904,6 +1904,15 @@ texts! {
     // The card with the details of a thread.
     choose_details: "Wähle, was angezeigt wird", "Choose what to show";
     show_in_details: "In Thread-Details anzeigen", "Show in thread details";
+    details_detail: "Wähle, was die Thread-Details-Karte zeigt. Auf der Karte öffnet ein Rechtsklick diese Liste, und du kannst ein Element ziehen, um es zu verschieben.", "Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.";
+    details_shown: "{} von {} an", "{} of {} on";
+    details_shown_said: "Thread-Details: {} von {} an", "Thread details: {} of {} on";
+    block_help: "Drücke Leertaste oder Eingabe, um einen Block aufzunehmen. Verschiebe ihn mit den Pfeiltasten, lege ihn mit Leertaste oder Eingabe ab und brich mit Escape ab.", "To pick up a block, press Space or Enter. Use the arrow keys to move it, Space or Enter to drop it, and Escape to cancel.";
+    block_taken: "{} aufgenommen.", "Picked up {}.";
+    block_over: "{} ist über {}.", "{} is over {}.";
+    block_in_place: "{} ist wieder an seinem Platz.", "{} is back in its place.";
+    block_dropped: "{} bei {} abgelegt.", "Dropped {} at {}.";
+    block_back: "{} zurückgelegt.", "Put {} back.";
     show_environment: "Umgebung und Worktree", "Environment and worktree";
     show_branch: "Branch und Pull Request", "Branch and pull request";
     show_git: "Git-Aktionen", "Git actions";

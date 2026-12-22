@@ -4,7 +4,9 @@ use std::collections::HashMap;
 
 use crucible_kit::Look;
 use crucible_theme::{icons, size};
-use rune::{Color, Cursor, DragPayload, El, Key, KeyEvent, LiveRegion, PayloadHover, PointerEvent, Shadow, Tx};
+use rune::{
+    Color, Cursor, DragPayload, El, Key, KeyEvent, LiveRegion, PayloadHover, PointerEvent, Shadow, Tx,
+};
 use rune::{col, el, icon, row, text};
 
 use super::lines::{LABEL, divider, ink, section};
@@ -86,7 +88,8 @@ fn held(app: &App, block: Block, content: El, shown: &[Block], look: &Look) -> E
         let high = moving.places.get(&block).map_or(0.0, |it| it[3]);
         line.absolute(8.0, if place(it) < place(block) { high - 1.0 } else { -1.0 }).a11y_hidden()
     });
-    let content = if block.group().is_some() { col().w_full().px(8.0).child(content) } else { content };
+    // A section brings its own room at the sides.
+    let content = col().key("content").w_full().px(if block.group().is_some() { 8.0 } else { 0.0 }).child(content);
     let moved = moving.block == Some(block);
     let content = if moved { content.opacity(0.4) } else { content };
     col()
@@ -97,7 +100,7 @@ fn held(app: &App, block: Block, content: El, shown: &[Block], look: &Look) -> E
             app.details.moving.places.insert(block, at);
             tx.live_only();
         })
-        .child(content.key("content"))
+        .child(content)
         .child(grip(block, moved, shown, look).key(format!("move-{name}")).absolute(0.0, top))
         .children(mark)
 }
@@ -135,13 +138,8 @@ fn grip(block: Block, moved: bool, shown: &[Block], look: &Look) -> El {
 /// How a block looks at the pointer.
 fn lifted(block: Block, look: &Look) -> El {
     let t = &look.theme.t;
-    let shadow = |y, blur, spread| Shadow {
-        y,
-        blur,
-        spread,
-        color: Color::BLACK.alpha(0.1),
-        ..Shadow::default()
-    };
+    let shadow =
+        |y, blur, spread| Shadow { y, blur, spread, color: Color::BLACK.alpha(0.1), ..Shadow::default() };
     row()
         .h(size::DETAIL)
         .px(11.0)
@@ -167,9 +165,10 @@ impl Moving {
         let inset = if block.group().is_some() { 0.0 } else { ABOVE };
         let below = self.places.get(&block).map_or(0.0, |it| it[3] / 2.0 - inset - size::DETAIL / 2.0);
         let at = self.around[1] + point.y + below;
-        let near = self.places.iter().min_by(|one, two| {
-            (middle(one.1) - at).abs().total_cmp(&(middle(two.1) - at).abs())
-        });
+        let near = self
+            .places
+            .iter()
+            .min_by(|one, two| (middle(one.1) - at).abs().total_cmp(&(middle(two.1) - at).abs()));
         self.over = near.map(|it| *it.0).filter(|it| *it != block);
     }
 }
@@ -189,12 +188,16 @@ impl App {
         let moving = &mut self.details.moving;
         let taken = moving.block == Some(block);
         let name = |line: &str, it: Block| line.replacen("{}", it.name(texts), 1);
+        let press = match &pressed.key {
+            Key::Text(it) => it == " ",
+            it => *it == Key::Enter,
+        };
         let said = match pressed.key {
-            Key::Enter | Key::Space if !taken => {
+            _ if press && !taken => {
                 (moving.block, moving.over) = (Some(block), None);
                 name(texts.block_taken, block)
             }
-            Key::Enter | Key::Space => {
+            _ if press => {
                 let over = moving.over;
                 self.drop_block();
                 tx.focus_when_shown(format!("move-{block:?}").to_lowercase(), true);

@@ -4153,7 +4153,7 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
         ["/context/bar", "/context/bar/full"].map(|path| wide.rect(path, |it| it.path.ends_with(path)));
     assert!((used[2] / bar[2] - 0.617).abs() < 0.01, "{used:?} of {bar:?}");
     // The changes take its place, and it moves into the menu.
-    wide.click("/git/changes");
+    wide.click("/block-git/content/changes");
     wide.settle();
     let lists = |window: &Window| window.rt.elements().iter().any(|it| it.path.contains("/sections/tasks"));
     assert!(wide.rt.state.panel.open && !lists(&wide));

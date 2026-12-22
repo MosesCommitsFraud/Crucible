@@ -26,20 +26,19 @@ fn the_keys_that_send_are_a_choice() {
     let mut app = written("one");
     assert_eq!(app.enter(alone), None, "the field sends by itself");
     assert_eq!(app.delivery(false), Delivery::Steer);
-    assert_eq!(app.enter(control), send(Delivery::Queue));
+    assert_eq!((app.enter(control), app.enter(both)), (send(Delivery::Steer), Some(Enter::Nothing)));
     app.settings.follows = Follows::Queue;
-    assert_eq!((app.delivery(false), app.enter(control)), (Delivery::Queue, send(Delivery::Steer)));
+    assert_eq!((app.delivery(false), app.enter(control)), (Delivery::Queue, send(Delivery::Queue)));
 
     app.settings = Settings { sends: Sends::WithControl, ..Settings::default() };
     assert_eq!(app.enter(alone), Some(Enter::Line));
     assert_eq!(app.enter(shift), None, "that is always a new line");
-    assert_eq!((app.enter(control), app.enter(both)), (send(Delivery::Steer), send(Delivery::Queue)));
+    assert_eq!(app.enter(control), send(Delivery::Steer));
 
     app.settings.sends = Sends::EnterInOneLine;
-    assert_eq!((app.enter(alone), app.enter(control)), (None, send(Delivery::Queue)));
+    assert_eq!((app.enter(alone), app.enter(control)), (None, send(Delivery::Steer)));
     app.draft_mut().insert("\ntwo");
     assert_eq!((app.enter(alone), app.enter(control)), (Some(Enter::Line), send(Delivery::Steer)));
-    assert_eq!(app.enter(both), send(Delivery::Queue));
 
     // Without words it is about what waits.
     let mut app = scene("working");

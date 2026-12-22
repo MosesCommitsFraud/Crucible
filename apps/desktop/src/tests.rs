@@ -4,6 +4,7 @@
 
 mod chat;
 mod defaults;
+mod details;
 mod field;
 mod frame;
 mod notices;
@@ -39,6 +40,7 @@ use rune::{
 use crate::app::{App, Connection, Notice, clock};
 use crate::attach::plain;
 use crate::files::EditorKind;
+use crate::info::items::Item as Detail;
 use crate::link::{Link, News};
 use crate::others::{Reach, Thing};
 use crate::overview::{self, Below, Grouping, Only, Shelf, Status};
@@ -3923,24 +3925,31 @@ fn a_thread_shows_who_gave_it_its_task_and_the_tasks_it_gave() {
     let open = window.rt.state.open.unwrap();
     let parent = window.rt.state.tasks[&open];
     let title = window.rt.state.state.threads[&parent].title.clone();
-    assert!(window.shows(&texts.task_from.replacen("{}", &title, 1)));
-    let given = window.rt.elements().into_iter().filter(|it| it.path.contains("/tasks/lines/task-")).count();
-    assert!(given >= 2, "{given}");
+    assert!(window.shows(&title));
+    // Those that are done are folded away.
+    let given =
+        |window: &Window| window.rt.elements().iter().filter(|it| it.path.contains("/lineage/task-")).count();
+    let working = given(&window);
+    window.click("/lineage/previous");
+    window.settle();
+    assert!(given(&window) >= 2.max(working), "{}", given(&window));
+    window.rt.update(|app, _| app.settings.details.set(Detail::Team, true));
+    window.settle();
     // It may ask an advisor, until that is switched off.
     assert!(window.rt.state.advised.as_ref().unwrap().contains(&open));
-    window.click("/tasks/lines/advisor/switch");
+    window.click("/team/advisor/switch");
     window.settle();
     assert!(!window.rt.state.advised.as_ref().unwrap().contains(&open));
     // It works as a team with a template, and alone again.
     assert_eq!(window.rt.state.teams.get(&open), None);
     assert!(window.shows(texts.team_alone));
-    window.click("/tasks/lines/team-trigger");
+    window.click("/team/team-trigger");
     window.settle();
     window.click("/thorough");
     window.settle();
     assert_eq!(window.rt.state.teams.get(&open), Some(&crucible_proto::Team::Thorough));
     assert!(window.shows(texts.team_thorough));
-    window.click("/tasks/lines/team-trigger");
+    window.click("/team/team-trigger");
     window.settle();
     window.click("/alone");
     window.settle();
@@ -3954,19 +3963,19 @@ fn a_thread_shows_who_gave_it_its_task_and_the_tasks_it_gave() {
         advisor_elsewhere: false,
     };
     window.rt.update(|app, _| app.hear(crate::link::News::Templates(Ok(vec![own]))));
-    window.click("/tasks/lines/team-trigger");
+    window.click("/team/team-trigger");
     window.settle();
     window.click("/own-Nachts");
     window.settle();
     assert_eq!(window.rt.state.teams.get(&open), Some(&crucible_proto::Team::Frugal));
     assert_eq!(window.rt.state.templated.get(&open).map(String::as_str), Some("Nachts"));
     assert!(window.shows("Nachts"));
-    window.click("/tasks/lines/team-trigger");
+    window.click("/team/team-trigger");
     window.settle();
     window.click("/alone");
     window.settle();
     assert_eq!(window.rt.state.templated.get(&open), None);
-    window.click("/tasks/lines/from");
+    window.click("/lineage/from");
     window.settle();
     assert_eq!(window.rt.state.open, Some(parent));
 }
@@ -4054,22 +4063,28 @@ fn a_port_opens_in_the_browser_beside_the_chat() {
 
 #[test]
 fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
-    let open = |size| Window::sized(size, |app| *app = scene("info"));
+    let open = |size| {
+        Window::sized(size, |app| {
+            *app = scene("info");
+            app.settings.details.set(Detail::Tasks, true);
+            app.settings.details.set(Detail::Context, true);
+        })
+    };
     let mut wide = open((1440.0, 900.0));
     let column = wide.rect("the column", |it| it.path.ends_with("/info-side/info"));
     assert_eq!(column[2], 280.0);
     assert!(wide.shows("fix/logger-flush") && wide.shows("2/4") && wide.shows("src/log/tests.rs"));
-    assert!(wide.shows("123k") && wide.shows("200k"));
+    assert!(wide.shows("123k / 200k"));
     assert!(wide.shows("cargo watch -x test") && wide.shows("npm run dev"));
     // A server says where it listens. The other one was not started as a task.
     assert!(wide.shows(":5173") && wide.shows("postgres") && wide.shows(":5432") && !wide.shows("node"));
     let [bar, used] =
-        ["/context/bar", "/context/bar/used"].map(|path| wide.rect(path, |it| it.path.ends_with(path)));
+        ["/context/bar", "/context/bar/full"].map(|path| wide.rect(path, |it| it.path.ends_with(path)));
     assert!((used[2] / bar[2] - 0.617).abs() < 0.01, "{used:?} of {bar:?}");
     // The changes take its place, and it moves into the menu.
     wide.click("/git/changes");
     wide.settle();
-    let lists = |window: &Window| window.rt.elements().iter().any(|it| it.path.contains("/todos"));
+    let lists = |window: &Window| window.rt.elements().iter().any(|it| it.path.contains("/sections/tasks"));
     assert!(wide.rt.state.reviewing && !lists(&wide));
 
     let mut narrow = open((1180.0, 820.0));
@@ -5117,7 +5132,7 @@ fn a_thread_moves_to_a_worktree_of_its_own() {
         std::fs::write(root.join("idea"), "one").unwrap();
         window.settle();
         let id = window.rt.state.open.unwrap();
-        window.click("/folder/move");
+        window.rt.update(|app, _| app.ask_to_move(id));
         assert_eq!(window.rt.state.moving, Some(id));
         window.settle();
         window.click("/buttons/act");
@@ -6143,19 +6158,12 @@ fn the_pull_request_of_the_open_thread_says_its_state_and_checks() {
     let texts = texts();
     let mut window = Window::new(|app| *app = scene("pull-request"));
     window.frame();
-    let pull =
-        |window: &Window| window.rt.elements().into_iter().find(|it| it.path.ends_with("/git/pull-line"));
+    let pull = |window: &Window| window.rt.elements().into_iter().find(|it| it.path.ends_with("/pull/head"));
     let label = pull(&window).and_then(|it| it.label).expect("the pull request is among the infos");
     let said =
         format!("#42, {}, {}, {}", texts.pull_open, (texts.checks_failed)(1), (texts.checks_passed)(3));
     assert!(label.contains(&said), "{label}");
-    assert!(
-        window
-            .rt
-            .elements()
-            .iter()
-            .any(|it| it.path.contains("/git/pull-line/") && it.path.ends_with("/checks"))
-    );
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/pull/state/checks")));
     // What is said about another thread, and what was said once another one is open, is not shown.
     let open = window.rt.state.open.unwrap();
     let other = *window.rt.state.state.threads.keys().find(|it| **it != open).unwrap();
@@ -6194,9 +6202,10 @@ fn the_infos_lead_to_what_fills_the_context_and_from_there_to_the_chat() {
         *app = scene("context");
         app.toggle_context();
         app.inspected.open = None;
+        app.settings.details.set(Detail::Context, true);
     });
     assert!(!window.rt.state.reviewing);
-    window.click("/runner/lines/context");
+    window.click("/context/context");
     assert!(window.rt.state.reviewing && window.rt.state.tab == Tab::Context);
     assert!(window.shows(texts().outside_conversation));
     assert!(!window.shows("release-notes"));
@@ -6275,7 +6284,7 @@ fn the_box_beside_the_chat_leads_to_editor_action_and_commit() {
 
     let mut window = open(None);
     assert!(window.shows("#42") && window.shows("Show the pull request"));
-    window.click("/git/commit");
+    window.click("/git/main");
     window.settle();
     let app = &window.rt.state;
     assert!(app.reviewing && app.tab == Tab::Changes);

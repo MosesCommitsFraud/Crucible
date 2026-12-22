@@ -1,7 +1,7 @@
 //! Commands that the user keeps for a project, such as its tests. They run in a terminal of the thread at hand.
 
 use crucible_kit::{Look, button, icon_button};
-use crucible_proto::{Project, ProjectAction, ProjectId, TerminalPlace};
+use crucible_proto::{Project, ProjectAction, ProjectId};
 use crucible_theme::{font, icons};
 use rune::{El, KeyEvent, Keybind, ScrollSpec, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::{Dialog, TextInput};
@@ -29,9 +29,9 @@ impl Editing {
 }
 
 impl App {
-    /// The project of the thread at hand.
+    /// The project of the thread at hand, or the one a new thread is written for.
     pub fn acts_in(&self) -> Option<&Project> {
-        self.state.projects.get(&self.thread()?.project?)
+        self.state.projects.get(&self.in_front()?)
     }
 
     pub fn actions(&self) -> &[ProjectAction] {
@@ -40,8 +40,8 @@ impl App {
 
     pub fn run_action(&mut self, index: usize, tx: &mut Tx) {
         let Some(name) = self.actions().get(index).map(|it| it.name.clone()) else { return };
-        if let Some(thread) = self.open {
-            self.start_in(TerminalPlace::Thread { thread }, None, Some(name), Spot::Below, tx);
+        if let Some(place) = self.terminal_place() {
+            self.start_in(place, None, Some(name), Spot::Below, tx);
         }
     }
 
@@ -64,10 +64,13 @@ impl App {
         self.editing = Some(Editing { project, rows });
     }
 
-    /// From the thread at hand.
-    pub fn edit_own_actions(&mut self, tx: &mut Tx) {
-        if let Some(project) = self.acts_in().map(|it| it.id) {
-            self.edit_actions(project, tx);
+    /// From the thread at hand, `more` for another one.
+    pub fn edit_own_actions(&mut self, more: bool, tx: &mut Tx) {
+        let Some(project) = self.acts_in().map(|it| it.id) else { return };
+        self.edit_actions(project, tx);
+        if let Some(editing) = self.editing.as_mut().filter(|it| more && !it.read().is_empty()) {
+            tx.focus_when_shown(format!("name-{}", editing.rows.len()), false);
+            editing.rows.push(Default::default());
         }
     }
 

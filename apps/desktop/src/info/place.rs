@@ -1,0 +1,183 @@
+//! Where a thread works or will work, in which program its folder is opened, and the scripts of its project.
+
+use crucible_kit::Look;
+use crucible_theme::{icons, programs, size};
+use rune::{El, Icon, Key, KeyEvent, Tx, icon, row, spacer, text};
+use rune_kit::{Menu, MenuItem, Placement, Popover};
+
+use super::lines::{LABEL, WIDE, bare, item, line, more, pressed, select, sign, signed, split, title};
+use crate::app::App;
+use crate::files::EditorKind;
+use crate::shortcuts::Shortcut;
+use crate::{handing, workspace};
+
+/// The sign of the computer is larger than the others, and its words begin where theirs do.
+const COMPUTER: f32 = 18.0;
+
+/// The computer, and whether the folder is that of the project or a worktree.
+pub fn environment(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let name = app.elsewhere().map_or_else(handing::here, |it| it.address.to_string());
+    let computer = icon(&icons::MONITOR, COMPUTER).key("sign").color(t.muted_foreground).a11y_hidden();
+    let place =
+        |glyph: &'static Icon| icon(glyph, size::ICON).key("place").color(t.muted_foreground).a11y_hidden();
+    let line = |ink| {
+        let name = text(name.clone()).key("said").font(LABEL).color(ink).truncate().shrink();
+        bare(computer).px(10.0).gap(9.0).child(name).child(spacer())
+    };
+    if let Some(thread) = app.thread() {
+        let own = thread.branch.is_some();
+        let folder = thread.workdir.clone();
+        let short = folder.rsplit(['/', '\\']).next().unwrap_or(&folder);
+        let said = texts.run_context.replacen("{}", &format!("{name}, {short}"), 1);
+        return line(if look.theme.dark { t.muted_foreground } else { super::lines::ink(look) })
+            .key("environment")
+            .child(place(workspace::sign(own)))
+            .role("group")
+            .label(said)
+            .help(folder)
+            .on_secondary_press(|app: &mut App, at, _| app.details.path = Some(at));
+    }
+    if !workspace::has_choice(app) {
+        return line(super::lines::ink(look)).key("environment");
+    }
+    let open = app.details.folders;
+    let said = workspace::folder_words(app, look);
+    let line = line(super::lines::ink(look)).child(place(workspace::sign(app.apart)));
+    let trigger = select(line, texts.workspace.to_owned(), open, look)
+        .description(said)
+        .help(said)
+        .expanded(open)
+        .on_press(|app: &mut App, tx: &mut Tx| {
+            app.details.folders = !app.details.folders;
+            tx.focus_when_shown(workspace::folder_key(app.apart), true);
+        });
+    let mut popover = Popover::new("environment")
+        .trigger(trigger)
+        .label(texts.workspace)
+        .open(open)
+        .placement(Placement::BottomEnd)
+        .boundary(crate::view::BELOW_BAR)
+        .gutter(4.0)
+        .padding(4.0)
+        .width(WIDE)
+        .on_key(|app: &mut App, key: &KeyEvent, _: &mut Tx| {
+            key.key == Key::Escape && std::mem::take(&mut app.details.folders)
+        })
+        .on_close(|app: &mut App| app.details.folders = false);
+    if open {
+        popover = popover.child(workspace::folders(app, look));
+    }
+    popover.build(&look.theme.kit, layer)
+}
+
+/// The menu with the path of the folder.
+pub fn path_menu(app: &App, look: &Look, layer: &mut Vec<El>) {
+    let (Some(at), Some(thread)) = (app.details.path, app.thread()) else { return };
+    let folder = thread.workdir.clone();
+    let copy = MenuItem::new(look.texts.copy_whole_path).key("copy").icon(&icons::COPY);
+    rune_kit::context_menu("folder-path", rune::el(), Some(at))
+        .label(look.texts.workspace)
+        .on_close(|app: &mut App| app.details.path = None)
+        .item(copy.on_select_tx(move |_: &mut App, tx: &mut Tx| tx.copy(folder.clone())))
+        .build_overlay(&look.theme.kit, layer);
+}
+
+/// The sign a program is known by.
+fn program(kind: EditorKind, look: &Look) -> El {
+    let ink = look.theme.t.foreground;
+    let side = size::ICON;
+    let sign = match kind {
+        EditorKind::Folder if cfg!(windows) => programs::explorer(side),
+        EditorKind::Folder if cfg!(target_os = "macos") => programs::finder(side),
+        EditorKind::Folder => icon(&icons::FOLDER_OPEN, side).color(ink).a11y_hidden(),
+        EditorKind::Code => programs::code(side),
+        EditorKind::Cursor => programs::cursor(side, look.theme.dark),
+        EditorKind::Zed => programs::zed(side, ink),
+        EditorKind::Sublime | EditorKind::Xcode => icon(&icons::CODE, side).color(ink).a11y_hidden(),
+    };
+    sign.key("sign")
+}
+
+/// Opens the folder in the program that was chosen last.
+pub fn open_in(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
+    let now = app.opens_in();
+    let said = texts.open_with.replacen("{}", now.name(texts), 1);
+    let main = pressed(signed(program(now, look), &said, look), said, look)
+        .on_press(|app: &mut App, tx: &mut Tx| app.open_folder(tx));
+    let open = app.editor_menu.is_open();
+    let menu = Menu::new("open-with")
+        .label(texts.choose_editor)
+        .trigger(more(texts.choose_editor, open, look))
+        .open_state(&app.editor_menu, |app: &mut App| &mut app.editor_menu)
+        .placement(Placement::BottomEnd)
+        .gutter(4.0)
+        .min_width(WIDE)
+        .max_width(WIDE);
+    let kinds = app.editors.iter().map(|it| it.kind).chain([EditorKind::Folder]);
+    let keys = app.shortcuts.said(Shortcut::OpenEditor, texts);
+    let menu = kinds.fold(menu, |menu, kind| {
+        let item = item(kind.name(texts), program(kind, look));
+        let item = item.key(format!("{kind:?}").to_lowercase());
+        let item = match keys.clone().filter(|_| kind == now) {
+            Some(keys) => item.shortcut(keys),
+            None => item,
+        };
+        menu.item(item.on_select(move |app: &mut App| app.settings.editor = Some(kind)))
+    });
+    split("open", main, menu.build(&look.theme.kit, layer), open, look)
+}
+
+/// Starts the first script of the project, with the others in a menu.
+pub fn scripts(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
+    let Some(first) = app.actions().first() else {
+        return pressed(line(&icons::PLUS, texts.add_action, look), texts.add_action.into(), look)
+            .key("act")
+            .on_press(|app: &mut App, tx: &mut Tx| app.edit_own_actions(true, tx));
+    };
+    let said = texts.run_script.replacen("{}", &first.name, 1);
+    let face = bare(sign(&icons::PLAY, look)).child(title(&first.name, look).truncate().shrink());
+    let main = pressed(face, said, look)
+        .help(first.command.clone())
+        .on_press(|app: &mut App, tx: &mut Tx| app.run_action(0, tx));
+    let open = app.action_menu.is_open();
+    let menu = Menu::new("actions")
+        .label(texts.script_actions)
+        .trigger(more(texts.script_actions, open, look))
+        .open_state(&app.action_menu, |app: &mut App| &mut app.action_menu)
+        .placement(Placement::BottomEnd)
+        .gutter(4.0)
+        .min_width(WIDE)
+        .max_width(WIDE);
+    let menu = app.actions().iter().enumerate().fold(menu, |menu, (at, it)| {
+        let run = move |app: &mut App, tx: &mut Tx| app.run_action(at, tx);
+        let item = item(&it.name, sign(&icons::PLAY, look)).key(format!("action-{at}"));
+        menu.item(item.on_select_tx(run))
+    });
+    let edit = item(texts.edit_actions, sign(&icons::SETTINGS, look)).key("edit");
+    let add = item(texts.add_action, sign(&icons::PLUS, look)).key("add");
+    let menu = menu
+        .item(edit.on_select_tx(|app: &mut App, tx: &mut Tx| app.edit_own_actions(false, tx)))
+        .item(add.on_select_tx(|app: &mut App, tx: &mut Tx| app.edit_own_actions(true, tx)))
+        .build(&look.theme.kit, layer);
+    split("act", main, menu, open, look)
+}
+
+/// The lines about where the thread works.
+pub fn lines(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+    use super::items::Item;
+    let wants = |item| app.settings.details.has(item);
+    let mut lines = Vec::new();
+    if wants(Item::Environment) {
+        lines.push(row().key("where").w_full().child(environment(app, look, layer).grow(1.0)));
+    }
+    if wants(Item::OpenIn) && app.own_folder().is_some() {
+        lines.push(open_in(app, look, layer));
+    }
+    if wants(Item::Scripts) && app.acts_in().is_some() {
+        lines.push(scripts(app, look, layer));
+    }
+    lines
+}

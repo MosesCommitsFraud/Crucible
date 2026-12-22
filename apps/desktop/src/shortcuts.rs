@@ -230,7 +230,7 @@ impl Shortcut {
             Self::Changes | Self::Files | Self::FindContents | Self::Info => app.open.is_some(),
             Self::Terminal => app.terminal_place().is_some(),
             Self::RightPanel | Self::Browser | Self::Pin => app.open.is_some(),
-            Self::OpenEditor => app.thread().is_some(),
+            Self::OpenEditor => app.own_folder().is_some(),
             Self::CloseRight => app.reviewing && app.open.is_some(),
             Self::SplitTerminal | Self::SplitBeside => app.can_split(),
             Self::CloseTerminal | Self::NewTerminal | Self::NextTerminal | Self::PreviousTerminal => {
@@ -271,7 +271,7 @@ impl Shortcut {
             Self::PreviousThread => app.step_thread(false, tx),
             Self::Jump(number) => app.open_numbered(usize::from(number) - 1, tx),
             Self::Info => app.toggle_info(),
-            Self::OpenEditor => app.open_folder(app.editor().map(|it| it.kind), tx),
+            Self::OpenEditor => app.open_folder(tx),
             Self::Settings => app.toggle_settings(),
             Self::Usage if app.page == Some(Page::Usage) => app.close_settings(),
             Self::Usage => app.show_page(Page::Usage),

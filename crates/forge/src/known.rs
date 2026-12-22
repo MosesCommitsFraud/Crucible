@@ -21,10 +21,14 @@ const HOLDS: Duration = Duration::from_secs(60);
 
 type Asked = HashMap<String, (Instant, Option<Kind>)>;
 
+pub fn is_github(name: &str) -> bool {
+    name == "github.com" || name.ends_with(".ghe.com")
+}
+
 /// By its name, or else by which program is signed in there.
 pub async fn kind(remote: &Remote) -> Option<Kind> {
     let name = remote.name();
-    if name == "github.com" || name.ends_with(".ghe.com") {
+    if is_github(name) {
         return None;
     }
     if let Some(kind) = by_name(name) {
@@ -60,6 +64,12 @@ fn by_name(name: &str) -> Option<Kind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn github_is_known_by_its_name() {
+        assert!(is_github("github.com") && is_github("work.ghe.com"));
+        assert!(!is_github("gitlab.com") && !is_github("notgithub.com"));
+    }
 
     #[test]
     fn a_server_is_known_by_its_name() {

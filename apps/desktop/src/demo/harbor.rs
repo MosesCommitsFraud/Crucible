@@ -15,7 +15,7 @@ pub const HOUR: Time = 60 * MINUTE;
 const DAY: Time = 24 * HOUR;
 
 /// What the thread that syncs edits has changed.
-const PATCH: &str = include_str!("harbor.patch");
+pub(super) const PATCH: &str = include_str!("harbor.patch");
 
 pub const SCENES: &[Scene] = &[
     ("harbor", |app| show(app, "Sync offline edits on reconnect")),
@@ -74,6 +74,26 @@ pub const SCENES: &[Scene] = &[
     ("harbor-settings", |app| {
         seed(app);
         app.page = Some(crate::settings::Page::Appearance);
+    }),
+    ("harbor-details", |app| {
+        show(app, "Sync offline edits on reconnect");
+        super::branches::all_details(app);
+    }),
+    ("harbor-details-git", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.details.git.open();
+    }),
+    ("harbor-details-open", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.editor_menu.open();
+    }),
+    ("harbor-details-script", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.action_menu.open();
+    }),
+    ("harbor-details-branch", |app| {
+        show(app, "Speed up zsh startup");
+        app.offer(Of::Beside, &mut Tx::default());
     }),
     ("harbor-hover", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -355,6 +375,7 @@ fn told(projects: &[Project]) -> Vec<Told> {
             project: Some(project.id),
             account: account.into(),
             branch: Some(branch.to_owned()).filter(|it| !it.is_empty()),
+            base: (!branch.is_empty()).then(|| "origin/main".into()),
             workdir: if branch.is_empty() {
                 project.root.clone()
             } else {
@@ -719,6 +740,10 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
                 started: began,
                 ended: over.then_some(began + said.took),
                 error: said.error.map(str::to_owned),
+                usage: Some(Usage {
+                    context: Some(Context { used: 48_000, size: Some(200_000) }),
+                    ..Usage::default()
+                }),
                 ..super::turn(id, said.state)
             };
             let item = |started, ended, kind| Item {
@@ -750,17 +775,17 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
         threads.push(told.thread);
     }
     app.project = Some(projects[0].id);
-    app.repositories.insert(
-        projects[0].id,
-        Some(Repository {
+    for (at, project) in projects.iter().enumerate() {
+        let own: &[&str] = if at == 0 { &["feat/offline-sync", "fix/flaky-checkout-test"] } else { &[] };
+        let branches = ["main"].iter().chain(own).chain(&["origin/main"]).map(|it| (*it).to_owned());
+        let found = Repository {
             branch: Some("main".into()),
-            branches: ["main", "feat/offline-sync", "fix/flaky-checkout-test", "origin/main"]
-                .map(str::to_owned)
-                .to_vec(),
+            branches: branches.collect(),
             servers: vec!["origin".into()],
-            home: Some("github.harbor.test/harbor-notes/harbor".into()),
-        }),
-    );
+            home: (at == 0).then(|| "github.harbor.test/harbor-notes/harbor".into()),
+        };
+        app.repositories.insert(project.id, Some(found));
+    }
     let overview = Overview { projects, threads, turns, requests, ..Overview::default() };
     app.hear(News::from(Update::Snapshot { seq: 0, overview }));
     // Drawn without the buttons of a window, as the pictures are.
@@ -791,7 +816,6 @@ fn diff(app: &mut App, open: bool) {
     show(app, "Sync offline edits on reconnect");
     app.toggle_changes();
     app.review.fold_new(!open);
-    app.review.show(Some(Changes { patch: PATCH.into(), ..Changes::default() }));
     app.workspace = if open { 1024.0 } else { app.workspace };
 }
 
@@ -802,6 +826,7 @@ fn show(app: &mut App, title: &str) {
     let (id, conversation) = held.iter().find(named).expect("it is one of the threads").clone();
     app.open(id);
     app.hear(News::Conversation(id, conversation));
+    super::branches::fill(app, title);
     *app.draft_mut() = TextEdit::new("");
 }
 

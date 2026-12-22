@@ -57,7 +57,7 @@ pub fn named(limit: &Limit, texts: &Texts) -> String {
 }
 
 /// Which part of a window is over.
-fn elapsed(limit: &Limit, now: Time) -> Option<f64> {
+pub fn elapsed(limit: &Limit, now: Time) -> Option<f64> {
     let (resets, length) = (limit.resets.filter(|it| *it > now)?, length(limit)?);
     Some((1.0 - (resets - now) as f64 / length as f64).clamp(0.0, 1.0))
 }

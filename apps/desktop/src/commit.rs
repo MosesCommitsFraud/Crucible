@@ -15,6 +15,16 @@ const TITLE: &str = "pull-title";
 const BODY: &str = "pull-body";
 const WAYS: [Merging; 3] = [Merging::Squash, Merging::Merge, Merging::Rebase];
 
+/// How far a commit or a push goes on by itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Onward {
+    #[default]
+    Stay,
+    Push,
+    /// To the form for a pull request.
+    Open,
+}
+
 /// What has not left the open thread's folder, and the message that is being written for it.
 #[derive(Default)]
 pub struct Leaving {
@@ -22,6 +32,7 @@ pub struct Leaving {
     pub message: Option<TextEdit>,
     /// A commit or a push is under way.
     pub busy: bool,
+    pub onward: Onward,
     /// The pull request that is being written.
     pub pull: Option<Writing>,
     /// How the pull request will be merged, while that is asked.
@@ -74,6 +85,9 @@ impl App {
             && let Some(leaving) = &mut self.leaving
         {
             leaving.busy = false;
+            if result.is_err() {
+                leaving.onward = Onward::Stay;
+            }
         }
         // A push may have opened its pull request or run its checks again.
         if result.is_ok() {
@@ -93,10 +107,20 @@ impl App {
         self.writing.as_ref().is_some_and(|it| it.forge_writer.is_some())
     }
 
+    /// Writes the pull request once everything that goes into it is on the server.
+    pub fn go_onward(&mut self, tx: &mut Tx) {
+        let waits = |it: &Leaving| it.onward == Onward::Open && !it.busy && it.message.is_none();
+        let there = |it: &Leaving| !it.found.uncommitted && it.found.commits.is_empty();
+        if self.leaving.as_ref().is_some_and(|it| waits(it) && there(it)) && self.can_open_pull() {
+            self.start_pull(tx);
+        }
+    }
+
     /// Starts with the thread's title, which says what it was about, unless a model finds something better.
-    fn write_message(&mut self, tx: &mut Tx) {
+    fn write_message(&mut self, onward: Onward, tx: &mut Tx) {
         let title = self.thread().filter(|_| !self.writes()).map(|it| it.title.clone()).unwrap_or_default();
         if let Some(leaving) = &mut self.leaving {
+            leaving.onward = onward;
             leaving.message = Some(TextEdit::new(&title));
             tx.focus_when_shown(FIELD, false);
         }
@@ -112,13 +136,16 @@ impl App {
         if ready {
             link.commit(thread, message.to_owned(), push, writes);
             leaving.busy = true;
+            if !push {
+                leaving.onward = Onward::Stay;
+            }
         }
     }
 
     /// Shows the changes with the field for the message below them.
-    pub fn start_commit(&mut self, tx: &mut Tx) {
+    pub fn start_commit(&mut self, onward: Onward, tx: &mut Tx) {
         self.show_changes();
-        self.write_message(tx);
+        self.write_message(onward, tx);
     }
 
     /// Shows what the open thread changed, which is what a pull request is about.
@@ -133,6 +160,9 @@ impl App {
     /// A single commit already says what it is about. Several are listed below the thread's title. If a model
     /// writes, all of that is its work.
     pub fn start_pull(&mut self, tx: &mut Tx) {
+        if let Some(leaving) = &mut self.leaving {
+            leaving.onward = Onward::Stay;
+        }
         if self.writes() {
             self.show_changes();
             if let Some(leaving) = &mut self.leaving {
@@ -200,7 +230,7 @@ impl App {
         }
     }
 
-    fn ready_pull(&mut self) {
+    pub fn ready_pull(&mut self) {
         let Some(number) = self.unmerged_pull().map(|it| it.number) else { return };
         if let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving)
             && !leaving.busy
@@ -221,11 +251,15 @@ impl App {
     }
 
     pub fn push(&mut self) {
+        self.push_and(Onward::Stay);
+    }
+
+    pub fn push_and(&mut self, onward: Onward) {
         if let (Some(thread), Some(link), Some(leaving)) = (self.open, &self.link, &mut self.leaving)
             && !leaving.busy
         {
             link.push(thread);
-            leaving.busy = true;
+            (leaving.busy, leaving.onward) = (true, onward);
         }
     }
 
@@ -291,7 +325,7 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
             .key(FIELD);
         let cancel = |app: &mut App| {
             if let Some(leaving) = &mut app.leaving {
-                leaving.message = None;
+                (leaving.message, leaving.onward) = (None, Onward::Stay);
             }
         };
         let push = found.remote.is_some() && signed.is_none();
@@ -305,8 +339,11 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
             .child(button(look, texts.cancel, false, !leaving.busy, cancel).key("cancel"))
             .child(button(look, texts.commit, !push, written, |app: &mut App| app.commit(false)).key("only"))
             .children(push.then(|| {
-                button(look, texts.commit_and_push, true, written, |app: &mut App| app.commit(true))
-                    .key("both")
+                let said = match leaving.onward {
+                    Onward::Open => texts.commit_push_pull,
+                    _ => texts.commit_and_push,
+                };
+                button(look, said, true, written, |app: &mut App| app.commit(true)).key("both")
             }));
         let field = row()
             .w_full()
@@ -340,11 +377,12 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
             button(look, texts.push, !found.uncommitted && !can_open, ready, App::push).key("push")
         }))
         .children((can_open && !found.uncommitted).then(|| open_button(leaving, look)))
-        .children(
-            found
-                .uncommitted
-                .then(|| button(look, texts.commit, true, can_commit, App::write_message).key("write")),
-        );
+        .children(found.uncommitted.then(|| {
+            button(look, texts.commit, true, can_commit, |app: &mut App, tx: &mut Tx| {
+                app.write_message(Onward::Stay, tx)
+            })
+            .key("write")
+        }));
     Some(bar.child(line).children(note).children(guarded).children(large).children(pushed_large))
 }
 

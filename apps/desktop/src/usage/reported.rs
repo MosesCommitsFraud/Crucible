@@ -85,6 +85,15 @@ impl App {
         tightest(&found.limits, (self.clock)()).cloned()
     }
 
+    /// All windows of an account that have not started over since they were reported.
+    pub fn limits_of(&self, account: &str) -> Vec<Limit> {
+        let Some(here) = self.places().next() else { return Vec::new() };
+        let now = (self.clock)();
+        let found = self.reported_by(&here).into_iter().find(|it| it.account == account);
+        let limits = found.map_or(Vec::new(), |it| it.limits).into_iter();
+        limits.filter(|it| it.resets.is_none_or(|it| it > now)).collect()
+    }
+
     /// Whether an account cannot work until a window of it starts over.
     pub fn used_up(&self, account: &str) -> bool {
         self.tightest(account).is_some_and(|it| it.reached || it.used.is_some_and(|it| it >= 1.0))

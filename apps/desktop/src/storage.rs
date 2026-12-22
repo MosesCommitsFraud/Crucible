@@ -607,9 +607,14 @@ pub fn bytes(count: u64, texts: &Texts) -> String {
     if count < 999_500_000 {
         return format!("{} MB", (count + 500_000) / 1_000_000);
     }
+    let point = texts.decimal_point;
+    if count >= 999_500_000_000 {
+        let hundredths = (count + 5_000_000_000) / 10_000_000_000;
+        return format!("{}{point}{:02} TB", hundredths / 100, hundredths % 100);
+    }
     let tenths = (count + 50_000_000) / 100_000_000;
     match tenths {
-        0..1000 => format!("{}{}{} GB", tenths / 10, texts.decimal_point, tenths % 10),
+        0..1000 => format!("{}{point}{} GB", tenths / 10, tenths % 10),
         _ => format!("{} GB", (tenths + 5) / 10),
     }
 }
@@ -623,9 +628,11 @@ mod tests {
         let german = Texts::of(Some("de"));
         let cases =
             [(0, "0 MB"), (850_000_000, "850 MB"), (999_600_000, "1,0 GB"), (2_140_000_000, "2,1 GB")];
-        for (count, said) in
-            cases.into_iter().chain([(99_960_000_000, "100 GB"), (142_000_000_000, "142 GB")])
-        {
+        for (count, said) in cases.into_iter().chain([
+            (99_960_000_000, "100 GB"),
+            (142_000_000_000, "142 GB"),
+            (1_432_000_000_000, "1,43 TB"),
+        ]) {
             assert_eq!(bytes(count, german), said);
         }
     }

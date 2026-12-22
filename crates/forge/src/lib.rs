@@ -46,6 +46,12 @@ pub enum Forge {
     Bitbucket(Bitbucket),
 }
 
+/// Whether the branches of the folder are pushed to GitHub.
+pub async fn on_github(folder: &Path) -> bool {
+    let address = crucible_git::origin(folder).await.ok().flatten();
+    address.and_then(|it| Remote::read(&it)).is_some_and(|it| known::is_github(it.name()))
+}
+
 /// Passes a call on to the server in question.
 macro_rules! pass {
     ($self:ident.$($call:tt)+) => {

@@ -61,6 +61,13 @@ fn an_archived_project_is_not_offered_and_a_pinned_one_comes_first() {
         window.settle();
         window.click("/archive");
         window.until(|app| !app.state.projects[&project].archived);
+        window.settle();
+        window.press_on("remove", |it| it.path.contains("/removing/") && it.path.ends_with("/remove"));
+        window.settle();
+        assert!(window.shows(texts().remove_project_why) && window.shows(&folder.path().to_string_lossy()));
+        window.press_on("act", |it| it.path.contains("sure") && it.path.ends_with("/act"));
+        window.until(|app| app.state.projects.is_empty());
+        assert!(folder.path().exists());
     });
 }
 

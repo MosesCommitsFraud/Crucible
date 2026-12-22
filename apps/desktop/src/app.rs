@@ -2913,10 +2913,6 @@ impl App {
     }
 
     /// Nothing in its folder changes. Only a project without threads can go.
-    pub fn remove_project(&self, project: ProjectId) {
-        self.run(Command::RemoveProject { project });
-    }
-
     /// Without a project they are those for all projects.
     pub fn set_actions(&mut self, project: Option<ProjectId>, actions: Vec<ProjectAction>) {
         match project {

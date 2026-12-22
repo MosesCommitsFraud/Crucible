@@ -2,7 +2,7 @@
 //! measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
 
 use crucible_kit::{Button, Kind, Look, Size, empty_page, ground};
-use crucible_proto::{Command, Project, ProjectAction, ProjectIcon, ProjectId, Thread, ThreadState};
+use crucible_proto::{Command, Project, ProjectAction, ProjectIcon, ProjectId};
 use crucible_theme::{HUES, font, icons, size};
 use rune::{Color, Cursor, El, TextEdit, TextStyle, Tx, col, icon, row, text};
 use rune_kit::{ControlSize, Switch, TextInput};
@@ -319,9 +319,7 @@ fn danger(app: &App, project: &Project, look: &Look) -> Vec<El> {
         let act = red(texts.distrust).build(look, move |app: &mut App| app.distrust(id)).key("distrust");
         line(look, texts.distrust, Some(texts.distrust_detail)).key("trust").child(act)
     });
-    // The threads in it would have nowhere to be.
-    let used = |it: &Thread| it.project == Some(id) && it.state != ThreadState::Archived;
-    let empty = !app.state.threads.values().any(used);
+    let empty = app.is_empty(id);
     let detail = if empty { texts.remove_project_detail } else { texts.remove_project_used };
     let remove = red(texts.drop_project)
         .glyph(&icons::TRASH_2)

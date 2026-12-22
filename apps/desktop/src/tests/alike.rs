@@ -12,6 +12,7 @@ use crate::link::News;
 use crate::others::{Reach, Thing};
 use crate::overview::{self, Shelf};
 use crate::settings::Page;
+use crate::sure::Doubt;
 
 fn ready() -> (App, ProjectId, ProjectId) {
     let mut app = App::new();
@@ -167,6 +168,34 @@ fn the_rule_of_each_place_is_on_the_page_of_the_project() {
     assert!(window.shows(texts.checkouts) && window.shows("/srv/code/api"));
     let usual = texts.rule_default.replacen("{}", texts.by_repository, 1);
     assert!(window.shows(&usual));
+}
+
+#[test]
+fn a_checkout_is_removed_in_its_own_row_once_the_user_is_sure() {
+    let mut window = Window::sized((1280.0, 2600.0), |app| *app = scene("joined-settings"));
+    window.settle();
+    let there = window.rt.state.state.projects.values().find(|it| it.root == "/srv/code/api").unwrap().id;
+    let (doubt, row) = (Doubt::Project(there), there.to_string());
+    // Its threads would have nowhere to be.
+    assert!(!window.rt.state.is_empty(there));
+    window.press_on("remove", |it| it.path.contains(&row) && it.path.ends_with("/remove"));
+    window.settle();
+    assert_eq!(window.rt.state.doubt, None);
+    window.rt.update(move |app, _| {
+        app.state.threads.values_mut().filter(|it| it.project == Some(there)).for_each(|it| {
+            it.state = crucible_proto::ThreadState::Archived;
+        });
+    });
+    window.settle();
+    window.press_on("remove", |it| it.path.contains(&row) && it.path.ends_with("/remove"));
+    window.settle();
+    assert_eq!(window.rt.state.doubt, Some(doubt));
+    let name = &window.rt.state.state.projects[&there].name;
+    assert!(window.shows(&texts().remove_checkout_named.replacen("{}", name, 1)));
+    assert!(window.shows(texts().remove_checkout_why));
+    window.press(Key::Escape);
+    window.settle();
+    assert_eq!(window.rt.state.doubt, None);
 }
 
 #[test]

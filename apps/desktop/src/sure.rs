@@ -1,12 +1,14 @@
 //! What asks before something goes out of the way, each as far as the user wants to be asked.
 
 use crucible_kit::Look;
-use crucible_proto::{TerminalId, ThreadId};
-use rune::El;
+use crucible_proto::{Command, ProjectId, TerminalId, Thread, ThreadId, ThreadState};
+use crucible_theme::font;
+use rune::{El, text};
 use serde::{Deserialize, Serialize};
 
 use crate::app::{App, Notice};
 use crate::confirm::Confirm;
+use crate::others::Thing;
 use crate::settings::setting;
 use crate::tabs::Tab;
 
@@ -35,6 +37,8 @@ pub enum Doubt {
     Terminals(Vec<TerminalId>, Vec<Tab>),
     /// An agent uses a page of them.
     Pages(Vec<Tab>),
+    /// What the user has set for it goes with it.
+    Project(ProjectId),
 }
 
 impl App {
@@ -91,6 +95,17 @@ impl App {
         }
     }
 
+    /// Whether it can go: the threads in it would have nowhere to be.
+    pub fn is_empty(&self, project: ProjectId) -> bool {
+        let used = |it: &Thread| it.project == Some(project) && it.state != ThreadState::Archived;
+        !self.state.threads.values().any(used)
+    }
+
+    /// Takes a project off the list once the user is sure.
+    pub fn remove_project(&mut self, project: ProjectId) {
+        self.doubt = Some(Doubt::Project(project));
+    }
+
     fn sure(&mut self) {
         match self.doubt.take() {
             Some(Doubt::Unpin(threads)) => {
@@ -105,6 +120,7 @@ impl App {
                 self.let_go(&tabs);
             }
             Some(Doubt::Pages(tabs)) => self.end_tabs(tabs),
+            Some(Doubt::Project(project)) => self.run(Command::RemoveProject { project }),
             None => {}
         }
     }
@@ -119,6 +135,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         }
         _ => more(threads.len()),
     };
+    let mut lines = Vec::new();
     let (title, why, harmless) = match &app.doubt {
         None => return,
         Some(Doubt::Unpin(threads)) => {
@@ -134,6 +151,22 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             )
         }
         Some(Doubt::Pages(_)) => (texts.close_browser.to_owned(), texts.close_browser_why.to_owned(), false),
+        Some(Doubt::Project(project)) => {
+            // Another window may have removed it meanwhile.
+            let Some(project) = app.state.projects.get(project) else { return };
+            let of_several = app.alike(project.id).len() > 1;
+            let title = if of_several { texts.remove_checkout_named } else { texts.remove_project_named };
+            let why = if of_several { texts.remove_checkout_why } else { texts.remove_project_why };
+            let place = app.name_of(&app.home_of(Thing::Project(project.id)));
+            let place = Some(place).filter(|_| !app.others.all.is_empty());
+            lines.extend(
+                [Some(project.root.clone()), place]
+                    .into_iter()
+                    .flatten()
+                    .map(|it| text(it).font(font::SMALL).color(look.theme.t.foreground).wrap()),
+            );
+            (title.replacen("{}", &project.name, 1), why.to_owned(), false)
+        }
         Some(Doubt::Terminals(ids, _)) => match &ids[..] {
             [id] => {
                 let title = texts.close_named.replace("{}", &app.terminal_name(*id, texts));
@@ -151,7 +184,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         key: "sure",
         title: &title,
         why: &why,
-        lines: Vec::new(),
+        lines,
         cancel: (texts.cancel, |app: &mut App| app.doubt = None),
         act: Some((texts.confirm, App::sure)),
         harmless,

@@ -1,6 +1,6 @@
 //! Where a project is, on this computer and on others, and with which projects each of these places is one.
 
-use crucible_kit::Look;
+use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::Project;
 use crucible_theme::font;
 use rune::{El, row, text};
@@ -26,7 +26,9 @@ pub fn rows(app: &App, project: &Project, look: &Look, layer: &mut Vec<El>) -> V
     let (t, texts) = (&look.theme.t, look.texts);
     let about = text(texts.checkouts_about).font(font::SMALL).color(t.muted_foreground).wrap();
     let about = row().key("about").w_full().px(16.0).py(10.0).child(about);
-    let places = app.alike(project.id).into_iter().map(|it| {
+    let all = app.alike(project.id);
+    let several = all.len() > 1;
+    let places = all.into_iter().map(|it| {
         let id = it.id;
         let name = app.name_of(&app.home_of(Thing::Project(id)));
         let usual = texts.rule_default.replacen("{}", named(app.usual_rule(), look), 1);
@@ -47,7 +49,16 @@ pub fn rows(app: &App, project: &Project, look: &Look, layer: &mut Vec<El>) -> V
             let rule = at.checked_sub(1).and_then(|it| Rule::ALL.get(it)).copied();
             app.choose_rule(id, rule);
         });
-        line(look, &name, Some(&it.root)).key(id.to_string()).child(list)
+        // A single one is removed at the end of the page.
+        let remove = several.then(|| {
+            let empty = app.is_empty(id);
+            let button = Button::new(texts.remove).kind(Kind::Outline).size(Size::Sm).enabled(empty);
+            let button = if empty { button } else { button.help(texts.remove_project_used) };
+            let label = texts.remove_checkout_at.replacen("{}", &it.root, 1);
+            button.said(&label).build(look, move |app: &mut App| app.remove_project(id)).key("remove")
+        });
+        let acts = row().key("acts").gap(8.0).center_y().child(list).children(remove);
+        line(look, &name, Some(&it.root)).key(id.to_string()).child(acts)
     });
     let places: Vec<_> = places.collect();
     std::iter::once(about).chain(places).collect()

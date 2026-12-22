@@ -143,7 +143,6 @@ texts! {
     try_again: "Erneut versuchen", "Try again";
     go_on_without_setup: "Ohne Einrichtung weiterarbeiten", "Go on without the setup";
     distrust: "Vertrauen entziehen", "Stop trusting";
-    remove_project: "Aus der Liste entfernen", "Remove from the list";
     projects: "Projekte", "Projects";
     settings: "Einstellungen", "Settings";
     toggle_sidebar: "Hauptseitenleiste umschalten", "Toggle main sidebar";
@@ -3048,6 +3047,11 @@ texts! {
     danger: "Gefahrenbereich", "Danger";
     distrust_detail: "Bis du dem Ordner wieder vertraust, arbeitet dort kein Agent.", "No agent works in the folder until you trust it again.";
     drop_project: "Projekt entfernen", "Remove project";
+    remove_project_named: "Projekt „{}“ entfernen?", "Remove project \"{}\"?";
+    remove_project_why: "Der Eintrag verschwindet mit seinem Symbol, seinen Aktionen und seinen anderen Einstellungen. Die Dateien auf der Festplatte und die archivierten Threads bleiben.", "The entry goes together with its icon, its actions and its other settings. The files on disk and the archived threads stay.";
+    remove_checkout_named: "Checkout „{}“ entfernen?", "Remove checkout \"{}\"?";
+    remove_checkout_why: "Dieser Eintrag verschwindet mit seinem Symbol, seinen Aktionen und seinen anderen Einstellungen. Die übrigen Checkouts des Projekts, die Dateien auf der Festplatte und die archivierten Threads bleiben.", "This entry goes together with its icon, its actions and its other settings. The other checkouts of the project, the files on disk and the archived threads stay.";
+    remove_checkout_at: "Checkout {} entfernen", "Remove checkout {}";
     remove_project_detail: "Nimmt das Projekt aus der Liste. Dateien auf der Festplatte bleiben unberührt.", "Takes the project off the list. Files on disk are not touched.";
     remove_project_used: "Archiviere zuerst seine Threads. Dateien auf der Festplatte bleiben in jedem Fall unberührt.", "Archive its threads first. Files on disk are not touched either way.";
     choose_project_icon: "Projektsymbol auswählen", "Choose project icon";

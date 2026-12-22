@@ -9,7 +9,7 @@ mod press;
 mod shown;
 
 use crucible_kit::Look;
-use rune::{El, Span, text_input};
+use rune::{El, Span, TextEdit, text_input};
 
 use crate::app::App;
 
@@ -22,8 +22,32 @@ pub const EDGE: f32 = 1.0;
 /// What is written, with its Markdown drawn as it will look or as it was typed.
 pub fn field(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let edit = app.draft();
+    let field = plain(edit, look);
+    if !app.settings.rich_text || edit.text.len() > MOST {
+        return field;
+    }
+    let mut shown = shown::shown(edit, look, |at| code::header(app, at, look, layer));
+    shown.spans.extend(names(edit));
+    let field = field
+        .conceal(shown.hidden)
+        .replace_ranges(shown.replaced)
+        .spans(shown.spans)
+        .strikes(shown.strikes)
+        .line_layouts(shown.layouts)
+        .line_fills(shown.fills)
+        .pt(shown.around[0])
+        .pb(shown.around[1]);
+    shown.drawn.into_iter().fold(field, |field, (at, high, what)| field.line_widget(at, high, what))
+}
+
+fn names(edit: &TextEdit) -> impl Iterator<Item = Span> {
+    edit.pills().map(|(it, _)| Span::new(it.start, it.end).weight(500.0))
+}
+
+/// What is written as it was typed, with chips for files and skills.
+pub fn plain(edit: &TextEdit, look: &Look) -> El {
     let t = &look.theme.t;
-    let field = text_input(edit, look.theme.fonts.prompt)
+    text_input(edit, look.theme.fonts.prompt)
         .key("input")
         .w_full()
         .wrap_anywhere()
@@ -38,21 +62,7 @@ pub fn field(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             let dark = look.theme.dark;
             move |id| chips::picture(id, dark)
         })
-        .pill_copy_text(|id| Some(id.to_owned()));
-    let names = edit.pills().map(|(it, _)| Span::new(it.start, it.end).weight(500.0));
-    if !app.settings.rich_text || edit.text.len() > MOST {
-        return field.conceal([]).spans(names.collect::<Vec<_>>());
-    }
-    let mut shown = shown::shown(edit, look, |at| code::header(app, at, look, layer));
-    shown.spans.extend(names);
-    let field = field
-        .conceal(shown.hidden)
-        .replace_ranges(shown.replaced)
-        .spans(shown.spans)
-        .strikes(shown.strikes)
-        .line_layouts(shown.layouts)
-        .line_fills(shown.fills)
-        .pt(shown.around[0])
-        .pb(shown.around[1]);
-    shown.drawn.into_iter().fold(field, |field, (at, high, what)| field.line_widget(at, high, what))
+        .pill_copy_text(|id| Some(id.to_owned()))
+        .conceal([])
+        .spans(names(edit).collect::<Vec<_>>())
 }

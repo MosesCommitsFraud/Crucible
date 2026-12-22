@@ -1,7 +1,7 @@
 //! A permission the agent waits for, as a card at the end of the conversation.
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{Answer, Request, RequestId, RequestKind, ToolClass};
+use crucible_proto::{Answer, Request, RequestId, RequestKind, ThreadId, ToolClass};
 use crucible_theme::{font, icons, size};
 use rune::{El, ScrollSpec, col, icon, row, text};
 use rune_kit::{Menu, MenuItem, Placement};
@@ -11,19 +11,19 @@ use crate::plan;
 use crate::shortcuts::Shortcut;
 
 /// All that wait, in the order they were asked.
-pub fn cards(app: &App, look: &Look) -> impl Iterator<Item = El> {
-    app.to_decide().map(|it| match &it.kind {
+pub fn cards(app: &App, look: &Look, thread: ThreadId) -> impl Iterator<Item = El> {
+    app.to_decide(thread).map(|it| match &it.kind {
         RequestKind::Plan { plan } => plan::card(app, look, it.id, plan),
         _ => card(app, look, it),
     })
 }
 
 /// The menus of those cards. The rows they are in cannot put anything above the window themselves.
-pub fn menus(app: &App, look: &Look, layer: &mut Vec<El>) {
-    for it in app.to_decide() {
+pub fn menus(app: &App, look: &Look, thread: ThreadId, layer: &mut Vec<El>) {
+    for it in app.to_decide(thread) {
         match &it.kind {
             RequestKind::Plan { plan } => drop(plan::menu(app, look, it.id, plan, layer)),
-            RequestKind::Permission { lasting, .. } => drop(more(app, look, it.id, *lasting, layer)),
+            RequestKind::Permission { lasting, .. } => drop(more(app, look, it, *lasting, layer)),
             RequestKind::Question { .. } => {}
         }
     }
@@ -35,7 +35,8 @@ fn card(app: &App, look: &Look, request: &Request) -> El {
     let command = matches!(class, ToolClass::Command);
     // Why and where, as far as the agent says so.
     let said = |key: &str| input[key].as_str().map(str::trim).filter(|it| !it.is_empty() && it != title);
-    let place = said("cwd").filter(|it| app.thread().is_none_or(|thread| thread.workdir != *it));
+    let place = said("cwd")
+        .filter(|it| app.state.threads.get(&request.thread).is_none_or(|thread| thread.workdir != *it));
     let (what, about) = match class {
         ToolClass::Command => (texts.command_approval, place),
         ToolClass::Edit => (texts.edit_approval, place),
@@ -69,7 +70,7 @@ fn card(app: &App, look: &Look, request: &Request) -> El {
         .child(col().w_full().px(10.0).py(8.0).child(detail));
     let reason = said("reason").or_else(|| said("description"));
     let reason = reason.map(|it| quiet(it).key("reason").wrap().wrap_anywhere().selectable(true));
-    let more = more(app, look, request.id, *lasting, &mut Vec::new());
+    let more = more(app, look, request, *lasting, &mut Vec::new());
     col()
         .key(format!("request-{}", request.id))
         .role("group")
@@ -109,15 +110,17 @@ pub fn decision(app: &App, look: &Look, id: RequestId, [no, yes]: [&str; 2]) -> 
         .child(button("yes", yes, Kind::Main, Shortcut::Allow, Answer::Allow))
 }
 
-fn more(app: &App, look: &Look, id: RequestId, lasting: bool, layer: &mut Vec<El>) -> El {
-    let texts = look.texts;
+fn more(app: &App, look: &Look, request: &Request, lasting: bool, layer: &mut Vec<El>) -> El {
+    let (texts, id, thread) = (look.texts, request.id, request.thread);
     let trigger = Button::sign(&icons::DOTS, texts.more_approvals).kind(Kind::Outline).size(Size::Sm);
     let mut menu = Menu::new(format!("more-{id}"))
         .label(texts.more_approvals)
         .trigger(trigger.face(look))
         .placement(Placement::TopEnd)
         .open_state(app.asks.menu(id), move |app: &mut App| app.asks.menu_mut(id))
-        .item(MenuItem::new(texts.cancel).key("cancel").on_select(|app: &mut App| app.stop()));
+        .item(
+            MenuItem::new(texts.cancel).key("cancel").on_select(move |app: &mut App| app.stop_thread(thread)),
+        );
     if lasting {
         let always = MenuItem::new(texts.approve_always).key("always");
         menu = menu.item(always.on_select(move |app: &mut App| app.answer(id, Answer::AllowSession)));

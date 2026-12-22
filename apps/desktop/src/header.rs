@@ -215,7 +215,7 @@ fn title(app: &App, thread: &Thread, look: &Look) -> El {
     if let Some((_, title)) = app.head.renaming.as_ref().filter(|it| it.0 == thread.id) {
         return field(title, look);
     }
-    let (id, said) = (thread.id, sidebar::title_of(thread, look));
+    let (id, said) = (thread.id, crate::aside::title(app, thread, look));
     row()
         .key("actions")
         .h(size::TARGET)

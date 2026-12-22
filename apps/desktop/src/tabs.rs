@@ -64,6 +64,7 @@ impl App {
 
     /// Nobody looks after what is not shown.
     fn look_beside(&mut self) {
+        self.look_at_aside();
         if !self.panel.open {
             return;
         }
@@ -71,13 +72,14 @@ impl App {
             Tab::Changes => self.look_at_changes(),
             Tab::Files => self.look_at_files(),
             Tab::Browser => self.open_browser(),
-            Tab::New | Tab::Context | Tab::Terminal(_) => {}
+            Tab::New | Tab::Context | Tab::Terminal(_) | Tab::Thread(_) => {}
         }
     }
 
     pub fn show_tab(&mut self, tab: Tab, tx: &mut Tx) {
         match tab {
             Tab::Terminal(id) => self.type_in(id, tx),
+            Tab::Thread(id) => self.show_aside(id),
             _ => self.show_beside(tab),
         }
     }
@@ -100,6 +102,7 @@ impl App {
         }
         // Files also change outside of Crucible.
         self.look_at_changes();
+        self.look_at_aside();
     }
 
     /// Shows what was last beside the chat, or only the chat.
@@ -134,6 +137,7 @@ impl App {
             Surface::Browser => self.show_beside(Tab::Browser),
             Surface::Files => self.show_beside(Tab::Files),
             Surface::Changes => self.show_beside(Tab::Changes),
+            Surface::Side => self.ask_aside(""),
         }
     }
 
@@ -181,7 +185,7 @@ impl App {
     }
 
     /// Terminals end with their tab, so the user may be asked first.
-    fn close_tabs(&mut self, tabs: Vec<Tab>) {
+    pub fn close_tabs(&mut self, tabs: Vec<Tab>) {
         let ids = tabs.iter().filter_map(|it| self.group_of(*it)).flat_map(|it| &it.ids).copied().collect();
         self.end_terminals(ids, tabs);
     }
@@ -197,7 +201,7 @@ impl App {
         self.drop_tabs(&gone);
     }
 
-    fn drop_tabs(&mut self, gone: &[Tab]) {
+    pub fn drop_tabs(&mut self, gone: &[Tab]) {
         let (open, shown) = (self.panel.open, self.panel.shown);
         self.panel.close(gone);
         self.strip.picked = None;
@@ -210,6 +214,7 @@ impl App {
         } else if shown != self.panel.shown {
             self.look_beside();
         }
+        self.forget_unused(gone);
     }
 
     /// The terminals that every tab stands for.
@@ -259,7 +264,7 @@ impl App {
     pub fn take_panel_out(&mut self) {
         if let Some(panel) = self.open.and_then(|it| self.panels.remove(&it)) {
             self.panel = panel;
-            self.look_beside();
         }
+        self.look_beside();
     }
 }

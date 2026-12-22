@@ -1,7 +1,7 @@
 //! The messages that wait for the running turn, where they will end up.
 
 use crucible_kit::{Button, Kind, Look, Size, keycaps};
-use crucible_proto::{Queued, TurnId};
+use crucible_proto::{Queued, Thread, TurnId};
 use crucible_theme::{font, icons, size};
 use rune::{El, col, icon, row, text};
 
@@ -23,17 +23,27 @@ impl App {
 /// What the agent waits for, what waits for the agent, and what goes on beside them.
 pub fn queue(app: &App, look: &Look) -> Vec<El> {
     let t = &look.theme.t;
-    let waiting = app.thread().map(|it| it.queue.as_slice()).unwrap_or_default();
     let waits = app.question().map(|_| {
         let words = text(look.texts.awaits_answer).font(font::CHAT).color(t.muted_foreground);
         let sign = icon(&icons::MESSAGE_CIRCLE, size::ICON).color(t.muted_foreground).a11y_hidden();
         row().key("waits").w_full().h(size::STEP).px(6.0).gap(10.0).center_y().child(sign).child(words)
     });
+    let list = app.thread().and_then(|it| waiting(app, it, app.first_waiting(), app.steers(), look));
+    waits
+        .into_iter()
+        .chain(app.open.into_iter().flat_map(|it| cards(app, look, it)))
+        .chain(list)
+        .chain(background::lines(app, look))
+        .collect()
+}
+
+/// The messages that wait in a thread, of which the keys send the `first` one at once.
+pub fn waiting(app: &App, thread: &Thread, first: Option<TurnId>, steers: bool, look: &Look) -> Option<El> {
+    let waiting = &thread.queue;
     let folds = waiting.len() > SHOWN;
     let shown = if folds && !app.all_waiting { SHOWN } else { waiting.len() };
-    let first = app.first_waiting();
-    let messages = waiting[..shown].iter().map(|it| queued(app, it, first == Some(it.turn), look));
-    let list = (!waiting.is_empty()).then(|| {
+    let messages = waiting[..shown].iter().map(|it| queued(app, it, first == Some(it.turn), steers, look));
+    (!waiting.is_empty()).then(|| {
         let more = folds.then(|| {
             let (said, glyph) = if app.all_waiting {
                 (look.texts.show_fewer.to_owned(), &icons::CHEVRON_UP)
@@ -49,12 +59,11 @@ pub fn queue(app: &App, look: &Look) -> Vec<El> {
                 .expanded(app.all_waiting)
         });
         col().key("queue").w_full().pt(16.0).gap(12.0).items_end().children(messages).children(more)
-    });
-    waits.into_iter().chain(cards(app, look)).chain(list).chain(background::lines(app, look)).collect()
+    })
 }
 
 /// Dashed and without a ground: it has not been sent yet.
-fn queued(app: &App, waiting: &Queued, first: bool, look: &Look) -> El {
+fn queued(app: &App, waiting: &Queued, first: bool, steers: bool, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let turn = waiting.turn;
     let files = (!waiting.attachments.is_empty()).then(|| {
@@ -83,7 +92,7 @@ fn queued(app: &App, waiting: &Queued, first: bool, look: &Look) -> El {
         .border_dash(3.0, 3.0)
         .children(files)
         .children(said);
-    let now = app.steers().then(|| {
+    let now = steers.then(|| {
         let caps = [texts.key_ctrl.to_owned(), "↵".to_owned()];
         let keys = first.then(|| keycaps(look, &caps).key("keys").a11y_hidden());
         Button::new(texts.send_now)

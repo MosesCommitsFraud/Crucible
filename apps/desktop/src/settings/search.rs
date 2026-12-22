@@ -57,6 +57,7 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Chat, "composer/rows/sends", texts.send_shortcut),
         (Page::Chat, "composer/rows/more/skills", texts.skills_in_slash),
         (Page::Chat, "follow-ups/rows/follows", texts.follow_up),
+        (Page::Chat, "beside/rows/opens", texts.beside_in),
         (Page::Chat, "activity/rows/calls", texts.tool_calls),
         (Page::Chat, "screen-reader/rows/aloud", texts.announcements),
         (Page::Chat, "screen-reader/rows/title-says", texts.title_says),

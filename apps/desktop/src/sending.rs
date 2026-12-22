@@ -51,9 +51,22 @@ impl App {
         self.account().is_some_and(|it| it.capabilities.steer)
     }
 
+    /// The same for the thread in the tab beside the chat.
+    pub fn steers_aside(&self) -> bool {
+        let account = self.aside().and_then(|thread| self.accounts.iter().find(|it| it.id == thread.account));
+        account.is_some_and(|it| it.capabilities.steer)
+    }
+
     /// How a message gets to the agent: as the settings say, or the `other` way.
     pub fn delivery(&self, other: bool) -> Delivery {
-        let steers = self.open.is_some() && self.chat.working() && self.steers();
+        self.way(self.open.is_some() && self.chat.working() && self.steers(), other)
+    }
+
+    pub fn delivery_aside(&self, other: bool) -> Delivery {
+        self.way(self.aside.chat.working() && self.steers_aside(), other)
+    }
+
+    fn way(&self, steers: bool, other: bool) -> Delivery {
         let wanted = (self.settings.follows == Follows::Steer) != other;
         if steers && wanted { Delivery::Steer } else { Delivery::Queue }
     }
@@ -76,6 +89,22 @@ impl App {
             return Some(Enter::Send(self.delivery(!needs || mods.shift)));
         }
         Some(self.first_waiting().map_or(Enter::Nothing, Enter::Now))
+    }
+
+    /// The same in the field of the thread beside the chat, where Enter alone is left to the field.
+    pub fn enter_aside(&mut self, key: &KeyEvent) -> bool {
+        let (mods, needs) = (key.mods, self.needs_control());
+        if key.key != Key::Enter || mods.alt || (!mods.primary() && (mods.shift || !needs)) {
+            return false;
+        }
+        if mods.primary() {
+            self.send_aside(self.delivery_aside(!needs || mods.shift));
+        } else if let Some(written) =
+            self.aside().map(|it| it.id).and_then(|it| self.drafts.get_mut(&Some(it)))
+        {
+            written.insert("\n");
+        }
+        true
     }
 
     pub fn enter_key(&mut self, key: &KeyEvent) -> bool {

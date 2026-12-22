@@ -154,7 +154,9 @@ fn written(app: &App, thread: &Thread) -> Time {
 /// agent the list is limited to, but not from a project it leaves out.
 pub fn threads(app: &App, shelf_: Shelf) -> Vec<&Thread> {
     let only = &app.list.only;
-    let wanted = |it: &&Thread| only.has_project(it.project) && (only.has(it) || status(app, it).waits());
+    let wanted = |it: &&Thread| {
+        !app.is_side_chat(it) && only.has_project(it.project) && (only.has(it) || status(app, it).waits())
+    };
     let all = app.state.threads.values().filter(wanted);
     let all = all.filter(|it| shelf(app, it) == shelf_).collect();
     match shelf_ {
@@ -218,7 +220,10 @@ pub fn without_project(app: &App) -> Vec<&Thread> {
 
 /// Those of one project, or of none, whatever the list is limited to.
 pub fn all_of(app: &App, project: Option<ProjectId>, shelf_: Shelf) -> Vec<&Thread> {
-    let of = |it: &&Thread| self::project(app, it).map(|it| it.id) == project && shelf(app, it) == shelf_;
+    let of = |it: &&Thread| {
+        let own = self::project(app, it).map(|it| it.id) == project;
+        own && shelf(app, it) == shelf_ && !app.is_side_chat(it)
+    };
     sorted(app, app.state.threads.values().filter(of).collect())
 }
 

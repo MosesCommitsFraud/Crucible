@@ -787,6 +787,9 @@ pub struct Thread {
     /// The user went back to before this turn. It and all after it are gone once something is sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rewound: Option<Rewound>,
+    /// It began beside this thread, as a side chat that is shown there and not listed on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<ThreadId>,
     /// Its files may hold work from messages it does not know, and the agent was not told yet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ahead: bool,
@@ -1623,6 +1626,9 @@ pub enum Command {
         /// Gets a worktree of its own on this new branch, with the files from before that turn.
         #[serde(default)]
         branch: Option<String>,
+        /// Whether it is a side chat of the other one.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        side: bool,
     },
     Unqueue {
         thread: ThreadId,

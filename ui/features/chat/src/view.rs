@@ -8,45 +8,51 @@ use rune::{El, GrowthSpec, ScrollSpec, Tx, col, row};
 use crate::rows::Row;
 use crate::{Access, Chat};
 
-/// The key of what scrolls the conversation.
-pub(crate) const TRANSCRIPT: &str = "transcript";
 /// Above the first row and below the last one.
 const END: f32 = 24.0;
 /// From here on up, there is a button back to the end.
 const FAR: f32 = 120.0;
 
-/// The space at the sides of the conversation and of what belongs to it, on `room` points.
-pub fn gutter(room: f32) -> f32 {
-    if room >= 640.0 { 48.0 } else { 12.0 }
-}
+/// The space at the sides of the conversation and of what belongs to it.
+pub const GUTTER: f32 = 48.0;
 
 /// What comes below the last line.
 pub type After<S> = fn(&S, &Look) -> Vec<El>;
 
+/// What moves along with the conversation but is not said in it.
+pub struct Around<S> {
+    /// Above the first line.
+    pub before: Option<El>,
+    pub after: Option<After<S>>,
+}
+
 /// The whole conversation in `room` points, following its end while the user is there.
-/// What still runs is timed up to `now`. `after` comes below the last line and moves along with it, if there
-/// is anything.
+/// What still runs is timed up to `now`.
 pub fn transcript<S: 'static>(
     chat: &Chat,
     look: &Look,
     now: Time,
     room: f32,
     access: Access<S>,
-    after: Option<After<S>>,
+    Around { before, after }: Around<S>,
 ) -> El {
     let at_end = scroll_to_end(chat, look);
     let look = look.clone();
     let (read, write) = (access.read, access.write);
-    let side = gutter(room);
-    let wide = (room - 2.0 * side).min(look.chat);
+    let wide = (room - 2.0 * GUTTER).min(look.chat);
     let rows = chat.rows.len() + usize::from(after.is_some());
+    let before = before.map(|it| {
+        let it = col().w_full().max_w(look.chat).shrink().child(it);
+        row().key("before").w_full().px(GUTTER).pt(8.0).justify_center().child(it)
+    });
     let talk = col()
-        .key(TRANSCRIPT)
+        .key(chat.place())
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::stick_bottom())
         .on_scroll_tail_gap(FAR, move |state: &mut S, far| write(state).far = far)
+        .children(before)
         // The text does not break off hard above where the user writes.
         .child(
             col()
@@ -64,7 +70,7 @@ pub fn transcript<S: 'static>(
                         let Some(shown) = chat.rows.get(index) else {
                             let after = after.map(|it| it(state, &look)).unwrap_or_default();
                             let after = col().w_full().max_w(look.chat).shrink().gap(6.0).children(after);
-                            return row().w_full().px(side).pb(END).justify_center().child(after);
+                            return row().w_full().px(GUTTER).pb(END).justify_center().child(after);
                         };
                         let next = chat.rows.get(index + 1);
                         let closes = match next {
@@ -86,7 +92,7 @@ pub fn transcript<S: 'static>(
                         let (above, below) = space(shown, next, closes);
                         row()
                             .w_full()
-                            .px(side)
+                            .px(GUTTER)
                             .pt(first + above)
                             .pb(below + last)
                             .justify_center()
@@ -114,8 +120,9 @@ fn space(row: &Row, next: Option<&Row>, closes: bool) -> (f32, f32) {
 fn scroll_to_end(chat: &Chat, look: &Look) -> Option<El> {
     let button = Button::new(look.texts.scroll_to_end).kind(Kind::Glass).size(Size::Xs);
     let button = button.glyph(&icons::CHEVRON_DOWN);
+    let place = chat.place();
     chat.far.then(|| {
-        let button = button.build(look, |_: &mut (), tx: &mut Tx| tx.scroll_to_bottom(TRANSCRIPT));
+        let button = button.build(look, move |_: &mut (), tx: &mut Tx| tx.scroll_to_bottom(place));
         row().key("to-end").absolute(0.0, 0.0).w_full().h_full().child(button)
     })
 }

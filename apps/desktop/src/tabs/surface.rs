@@ -13,10 +13,11 @@ pub enum Surface {
     Terminal,
     Files,
     Changes,
+    Side,
 }
 
 impl Surface {
-    pub const ALL: [Self; 4] = [Self::Browser, Self::Terminal, Self::Files, Self::Changes];
+    pub const ALL: [Self; 5] = [Self::Browser, Self::Terminal, Self::Files, Self::Changes, Self::Side];
 
     pub fn name(self, texts: &'static Texts) -> &'static str {
         match self {
@@ -24,6 +25,7 @@ impl Surface {
             Self::Terminal => texts.terminal,
             Self::Files => texts.files_tab,
             Self::Changes => texts.diff,
+            Self::Side => texts.side_chat,
         }
     }
 
@@ -33,6 +35,7 @@ impl Surface {
             Self::Terminal => &icons::SQUARE_TERMINAL,
             Self::Files => &icons::FILES,
             Self::Changes => &icons::FILE_DIFF,
+            Self::Side => &icons::MESSAGES_SQUARE,
         }
     }
 
@@ -43,15 +46,24 @@ impl Surface {
             Self::Terminal => 'T',
             Self::Files => 'F',
             Self::Changes => 'D',
+            Self::Side => 'S',
         }
     }
 
     pub fn works(self, app: &App) -> bool {
-        self != Self::Changes || !app.review.lacks_repository()
+        match self {
+            Self::Changes => !app.review.lacks_repository(),
+            Self::Side => app.can_ask_aside(),
+            Self::Browser | Self::Terminal | Self::Files => true,
+        }
     }
 
     pub fn why_not(self, texts: &'static Texts) -> Option<&'static str> {
-        (self == Self::Changes).then_some(texts.only_in_repositories)
+        match self {
+            Self::Changes => Some(texts.only_in_repositories),
+            Self::Side => Some(texts.after_first_message),
+            Self::Browser | Self::Terminal | Self::Files => None,
+        }
     }
 }
 

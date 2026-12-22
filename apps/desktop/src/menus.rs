@@ -325,6 +325,7 @@ impl App {
         }
         let skill = |at: usize| self.known_skills().get(at);
         let words = match offer {
+            Offer::Own(own @ (Own::Side | Own::Btw)) => format!("/{} ", own.name()),
             Offer::Own(_) => String::new(),
             Offer::Command(at) => skill(*at).map_or_else(String::new, |it| format!("{} ", it.text)),
             Offer::Skill(at) => skill(*at).map_or_else(String::new, |it| format!("${} ", it.name)),

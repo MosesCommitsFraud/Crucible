@@ -2485,7 +2485,9 @@ async fn a_conversation_goes_back_and_goes_on_in_another_thread() {
     let thread = app.thread;
     let turns = app.conversation().await.turns;
     let fork = ThreadId::new();
-    soon(app.client.run(Command::Fork { id: fork, thread, before: None, branch: None })).await.unwrap();
+    soon(app.client.run(Command::Fork { id: fork, thread, before: None, branch: None, side: false }))
+        .await
+        .unwrap();
     soon(app.client.run(Command::GoBack { thread, turn: Some(turns[1].id) })).await.unwrap();
     assert_eq!(app.conversation().await.turns.len(), 2, "until something is sent");
     app.send("from").await;

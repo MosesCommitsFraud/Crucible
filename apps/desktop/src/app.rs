@@ -23,6 +23,7 @@ use rune_kit::MenuState;
 
 use crate::actions::Editing;
 use crate::agents::Agents;
+use crate::aside::Aside;
 use crate::asks::Asks;
 use crate::attach::{Attached, Pictures};
 use crate::branch;
@@ -83,9 +84,15 @@ pub enum Connection {
 }
 
 /// A conversation that was asked for. Events that arrive before it may be newer than it is.
-struct Loading {
-    thread: ThreadId,
-    missed: Vec<(u64, Event)>,
+pub struct Loading {
+    pub thread: ThreadId,
+    pub missed: Vec<(u64, Event)>,
+}
+
+impl Loading {
+    pub fn new(thread: ThreadId) -> Self {
+        Self { thread, missed: Vec::new() }
+    }
 }
 
 /// The changes of a thread were asked for. If something changes before they arrive, they are old already.
@@ -276,6 +283,7 @@ pub struct App {
     /// What was typed but not sent, for each thread and for the new one.
     pub drafts: HashMap<Option<ThreadId>, TextEdit>,
     pub stash: Stash,
+    pub aside: Aside,
     /// An earlier message shown in the field: in which thread, how far back and as it was put there.
     pub recalled: Option<(Option<ThreadId>, usize, String)>,
     blank: TextEdit,
@@ -550,6 +558,7 @@ impl App {
             loading: None,
             drafts: HashMap::new(),
             stash: Stash::default(),
+            aside: Aside::default(),
             recalled: None,
             blank: TextEdit::new(""),
             attached: HashMap::new(),
@@ -817,10 +826,14 @@ impl App {
         self.reveal(tx);
         let went_on = self.go_on(tx);
         self.speak(tx);
-        let filtered = self.chat.show_calls(self.settings.calls);
+        self.focus_aside(tx);
+        let filtered =
+            self.chat.show_calls(self.settings.calls) | self.aside.chat.show_calls(self.settings.calls);
         let now = (self.clock)();
         let (written, rest) = self.chat.keep_pace(self.settings.pace, now);
-        if let Some(rest) = rest {
+        let aside = self.aside.chat.keep_pace(self.settings.pace, now);
+        let written = written | aside.0;
+        if let Some(rest) = rest.into_iter().chain(aside.1).min() {
             tx.wake_after(Duration::from_millis(rest.max(1)));
         }
         let problem = self.problem.is_some();
@@ -839,6 +852,7 @@ impl App {
         // A server takes a while until it listens, and may end by itself.
         let runs = !self.servers.is_empty()
             || self.chat.working()
+            || self.aside.chat.working()
             || self.thread().is_some_and(|it| !it.background.is_empty());
         let pulling = self.pulling();
         let leaves = self.leaving.as_ref().is_some_and(Leaving::busy);
@@ -882,6 +896,7 @@ impl App {
         self.hear(news);
         self.go_onward();
         self.chat.arrive(tx);
+        self.focus_aside(tx);
     }
 
     pub fn hear(&mut self, news: News) {
@@ -1195,6 +1210,7 @@ impl App {
                 self.look_at_project();
             }
         }
+        self.aside_happened(seq, &event);
         if let Some(loading) = &mut self.loading {
             loading.missed.push((seq, event));
         } else {
@@ -1206,7 +1222,10 @@ impl App {
     }
 
     fn loaded(&mut self, thread: ThreadId, conversation: Conversation) {
-        let Some(loading) = self.loading.take_if(|it| it.thread == thread) else { return };
+        if self.loading.as_ref().is_none_or(|it| it.thread != thread) {
+            return self.aside_loaded(thread, conversation);
+        }
+        let Some(loading) = self.loading.take() else { return };
         self.chat.show(thread, conversation);
         for (seq, event) in loading.missed {
             self.chat.apply(seq, &event);
@@ -1304,7 +1323,7 @@ impl App {
         // Where there are no changes, nothing beside can be looked in, and the chat is.
         let something = match self.panel.shown {
             Tab::Changes => self.review.can_find(),
-            Tab::New | Tab::Context | Tab::Browser => false,
+            Tab::New | Tab::Context | Tab::Browser | Tab::Thread(_) => false,
             Tab::Files => true,
             Tab::Terminal(_) => self.group(Spot::Beside).is_some(),
         };
@@ -1320,7 +1339,7 @@ impl App {
         match self.panel.shown {
             Tab::Changes => self.review.find(tx),
             Tab::Files => self.files.find(tx),
-            Tab::New | Tab::Context | Tab::Browser => {}
+            Tab::New | Tab::Context | Tab::Browser | Tab::Thread(_) => {}
             Tab::Terminal(_) => self.find_in_terminal(tx),
         }
     }
@@ -1392,7 +1411,7 @@ impl App {
 
     fn load(&mut self) {
         let Some(thread) = self.open else { return };
-        self.loading = Some(Loading { thread, missed: Vec::new() });
+        self.loading = Some(Loading::new(thread));
         if let Some(link) = &self.link {
             link.open(thread);
         }
@@ -1517,6 +1536,7 @@ impl App {
             link.tasks();
         }
         self.look_at_templates();
+        self.look_at_aside();
         self.look_at_terminal();
         self.read();
     }
@@ -1757,6 +1777,11 @@ impl App {
             return self.refuse_in_words(request);
         }
         let text = self.written_text().trim().to_owned();
+        if let Some(said) = crate::aside::question(&text).filter(|_| self.can_ask_aside()) {
+            self.ask_aside(said);
+            self.take_draft(self.open);
+            return self.save();
+        }
         let mut others = Vec::new();
         let thread = match self.open {
             Some(thread) => thread,
@@ -1838,8 +1863,12 @@ impl App {
 
     pub fn stop(&self) {
         if let Some(thread) = self.open {
-            self.run(Command::Stop { thread });
+            self.stop_thread(thread);
         }
+    }
+
+    pub fn stop_thread(&self, thread: ThreadId) {
+        self.run(Command::Stop { thread });
     }
 
     pub fn stop_background(&mut self, id: String) {
@@ -1849,7 +1878,7 @@ impl App {
     }
 
     pub fn unqueue(&self, turn: TurnId) {
-        if let Some(thread) = self.open {
+        if let Some((thread, _)) = self.queued(turn) {
             self.run(Command::Unqueue { thread, turn });
         }
     }
@@ -1880,8 +1909,12 @@ impl App {
 
     /// Puts a waiting message back where it was written, above what is there now.
     pub fn edit_queued(&mut self, turn: TurnId) {
-        if let Some((_, Queued { text, attachments, .. })) = self.take_back(turn) {
-            self.write_again(text, attachments);
+        match self.take_back(turn) {
+            Some((thread, Queued { text, attachments, .. })) if self.open == Some(thread) => {
+                self.write_again(text, attachments);
+            }
+            Some((thread, it)) => self.write_aside(thread, it.text),
+            None => {}
         }
     }
 
@@ -1899,10 +1932,16 @@ impl App {
     }
 
     fn take_back(&self, turn: TurnId) -> Option<(ThreadId, Queued)> {
-        let thread = self.thread()?;
-        let waiting = thread.queue.iter().find(|it| it.turn == turn)?.clone();
+        let (thread, waiting) = self.queued(turn)?;
+        let waiting = waiting.clone();
         self.unqueue(turn);
-        Some((thread.id, waiting))
+        Some((thread, waiting))
+    }
+
+    /// A message that waits in the open thread or in the one beside it.
+    fn queued(&self, turn: TurnId) -> Option<(ThreadId, &Queued)> {
+        let mut threads = self.thread().into_iter().chain(self.aside());
+        threads.find_map(|it| Some((it.id, it.queue.iter().find(|it| it.turn == turn)?)))
     }
 
     pub fn add_project(&mut self, root: &Path) {

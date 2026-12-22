@@ -9,7 +9,6 @@ use rune::{Cursor, Curve, El, Key, KeyEvent, Shadow, Tx, col, el, row, text};
 
 use crate::rows::Row;
 use crate::table::bare;
-use crate::view::TRANSCRIPT;
 use crate::{Access, Chat};
 
 /// From this much room beside the conversation on, the marks are always there, and otherwise only under the pointer.
@@ -100,7 +99,7 @@ impl Chat {
 
     fn go_to(&self, message: usize, tx: &mut Tx) {
         if let Some((item, _)) = self.mine().get(message) {
-            tx.scroll_key_to(format!("{TRANSCRIPT}/{item}"), ABOVE);
+            tx.scroll_key_to(format!("{}/{item}", self.place()), ABOVE);
         }
     }
 
@@ -143,7 +142,7 @@ pub fn minimap<S: 'static>(chat: &Chat, look: &Look, width: f32, access: Access<
         return None;
     }
     let (t, texts, write) = (&look.theme.t, look.texts, access.write);
-    let side = ((width - look.chat) / 2.0).max(crate::gutter(width));
+    let side = ((width - look.chat) / 2.0).max(crate::GUTTER);
     let (left, wide) = place(side);
     let count = mine.len();
     let natural = (count - 1) as f32 * APART;

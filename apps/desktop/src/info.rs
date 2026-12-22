@@ -13,7 +13,7 @@ mod tasks;
 
 use std::cell::Cell;
 
-use crucible_chat::gutter;
+use crucible_chat::GUTTER;
 use crucible_kit::{Look, Texts};
 use crucible_proto::Time;
 use crucible_theme::size;
@@ -53,7 +53,7 @@ pub struct Details {
 
 /// Whether the card fits beside the lines of a chat this wide.
 pub fn fits(pane: f32) -> bool {
-    lines_end(pane) - gutter(pane) >= LINES
+    lines_end(pane) - GUTTER >= LINES
 }
 
 /// Whether there is a thread it can be about.
@@ -76,8 +76,8 @@ fn lines_end(pane: f32) -> f32 {
 /// How much of the pane the chat is centred in, so that its lines, at most `most` wide, end before the card. That is
 /// all of it as long as they do anyway.
 pub fn lane(pane: f32, most: f32) -> f32 {
-    let (side, end) = (gutter(pane), lines_end(pane));
-    let lines = most.min(end - side);
+    let end = lines_end(pane);
+    let lines = most.min(end - GUTTER);
     2.0 * ((pane - lines) / 2.0).min(end - lines) + lines
 }
 

@@ -1,6 +1,6 @@
 //! Which tabs the panel at the right of a thread has. Every thread has its own.
 
-use crucible_proto::TerminalId;
+use crucible_proto::{TerminalId, ThreadId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,6 +15,8 @@ pub enum Tab {
     Browser,
     /// One of those that share a view.
     Terminal(TerminalId),
+    /// A side chat, or a thread that an agent gave a task.
+    Thread(ThreadId),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

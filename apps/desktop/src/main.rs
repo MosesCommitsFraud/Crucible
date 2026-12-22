@@ -10,6 +10,7 @@ mod agents;
 mod aloud;
 mod app;
 mod approval;
+mod aside;
 mod asks;
 mod attach;
 mod background;

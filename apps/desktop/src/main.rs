@@ -92,6 +92,7 @@ mod quitting;
 mod reason;
 mod recall;
 mod releases;
+mod reply;
 mod repos;
 mod restore;
 mod rewind;

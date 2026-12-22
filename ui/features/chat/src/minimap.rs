@@ -269,6 +269,14 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// So many letters of an answer say which one is meant.
+const OPENING: usize = 300;
+
+/// The first words of an answer.
+pub fn opening(answer: &str) -> String {
+    plain(answer).chars().take(OPENING).collect::<String>().trim_end().to_owned()
+}
+
 /// The beginning of an answer as it reads.
 fn plain(answer: &str) -> String {
     let end = answer.char_indices().nth(600).map_or(answer.len(), |it| it.0);

@@ -3,7 +3,7 @@
 use crucible_proto::{ItemKind, quotes_in};
 use rune::Key;
 
-use super::{Window, scene, with_daemon};
+use super::{Window, scene, texts, with_daemon};
 use crate::app::App;
 
 /// An answer of the open thread, and a word that is in it in plain letters.
@@ -82,4 +82,35 @@ fn what_is_sent_shows_the_quote_and_leads_back() {
         assert!(app.draft().text.is_empty());
         assert!(!there(&window));
     });
+}
+
+#[test]
+fn a_reply_says_which_answer_it_is_about() {
+    let mut window = Window::new(|app| *app = scene("harbor"));
+    window.settle();
+    let answer = |app: &App| {
+        let texts = app.chat.items().iter().rev().find(|it| matches!(it.kind, ItemKind::Text { .. }));
+        texts.map(|it| it.id).unwrap()
+    };
+    window.rt.update(|app, tx| {
+        let item = answer(app);
+        app.reply_to(item, tx);
+    });
+    window.settle();
+    assert!(window.shows(texts().replying_to));
+    window.rt.update(|app, _| {
+        let sent = app.with_reply("Why?".into());
+        let quotes = quotes_in(&sent);
+        assert_eq!((quotes.len(), quotes[0].1.item), (1, answer(app)));
+        assert!(sent.ends_with(") Why?") && !quotes[0].1.text.contains("**"));
+        assert_eq!(app.with_reply("Again".into()), "Again");
+    });
+    window.settle();
+    assert!(!window.shows(texts().replying_to));
+
+    window.rt.update(|app, tx| app.reply_to(answer(app), tx));
+    window.settle();
+    window.click("/reply/leave");
+    window.settle();
+    assert!(!window.shows(texts().replying_to));
 }

@@ -14,9 +14,9 @@ use crucible_files::{Browser, Edit};
 use crucible_kit::Texts;
 use crucible_proto::{
     Account, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Extras, Failure,
-    Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Pull, Reason,
-    Repository, Server, Skill, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState,
-    TurnId, WorktreeSetup, without_quotes,
+    Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Pull, Quote,
+    Reason, Repository, Server, Skill, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass,
+    ToolState, TurnId, WorktreeSetup, without_quotes,
 };
 use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::MenuState;
@@ -350,6 +350,8 @@ pub struct App {
     loading: Option<Loading>,
     /// The threads whose next message begins a new session.
     pub cleared: HashSet<ThreadId>,
+    /// Which answer the next message of a thread is about, by its beginning.
+    pub replies: HashMap<ThreadId, Quote>,
     pub drifts: crate::drifted::Drifts,
     /// The waiting messages that are in the field, by their threads.
     pub changes: HashMap<ThreadId, Change>,
@@ -688,6 +690,7 @@ impl App {
             open: None,
             loading: None,
             cleared: HashSet::new(),
+            replies: HashMap::new(),
             drifts: crate::drifted::Drifts::default(),
             changes: HashMap::new(),
             drafts: HashMap::new(),
@@ -2144,6 +2147,7 @@ impl App {
             self.take_draft(self.open);
             return self.save();
         }
+        let text = self.with_reply(text);
         let cleared = self.open.is_some_and(|it| self.cleared.remove(&it));
         let delivery = if cleared { Delivery::Fresh } else { delivery };
         let mut others = Vec::new();

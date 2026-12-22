@@ -30,6 +30,8 @@ pub const CHAT: Access<App> = Access {
     rewind: App::rewind,
     can_fork: App::can_fork_after,
     fork: App::fork_after,
+    can_reply: App::can_reply,
+    reply: App::reply_to,
     shows_changes: App::shows_changes,
     show_changes: App::show_changes_of,
     picture: |app, path| app.pictures.get(path),

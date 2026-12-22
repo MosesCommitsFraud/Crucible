@@ -173,13 +173,17 @@ impl<S: 'static> Rows<'_, S> {
             self.tool(&icons::GIT_FORK, self.look.texts.fork, "fork")
                 .on_press(move |state: &mut S| (access.fork)(state, turn))
         });
+        let reply = (!streaming && (access.can_reply)(state) && !text.trim().is_empty()).then(|| {
+            self.tool(&icons::REPLY, self.look.texts.reply_to_answer, "reply")
+                .on_press(move |state: &mut S, tx: &mut Tx| (access.reply)(state, id, tx))
+        });
         let about = row()
             .key("about")
             .h(24.0)
             .gap(8.0)
             .center_y()
             .group_opacity(0.0, 1.0)
-            .child(row().key("tools").gap(2.0).child(copy).children(fork))
+            .child(row().key("tools").gap(2.0).child(copy).children(fork).children(reply))
             .children(self.when(id));
         col().px(4.0).hover_group().child(shown).child(about.mt(6.0))
     }

@@ -172,11 +172,13 @@ pub fn minimap<S: 'static>(chat: &Chat, look: &Look, width: f32, access: Access<
     };
     let told = pointed.and_then(|it| Some((it, chat.told(it)?)));
     let said = told.map_or(texts.user_message, |it| it.1.0);
+    // Few marks are lower than what a finger or an unsteady hand hits.
+    let over = ((size::TARGET - high) / 2.0).max(4.0);
     let strip = el()
-        .key("strip")
-        .absolute(0.0, -4.0)
+        .key("turns")
+        .absolute(0.0, -over)
         .w(wide)
-        .h(high + 8.0)
+        .h(high + 2.0 * over)
         .role("button")
         .label(texts.go_to_message.replace("{}", said))
         .focusable(true)
@@ -184,7 +186,7 @@ pub fn minimap<S: 'static>(chat: &Chat, look: &Look, width: f32, access: Access<
         .cursor(Cursor::Pointer)
         .on_key(move |state: &mut S, key: &KeyEvent, _: &mut Tx| write(state).mark_key(key))
         .on_pointer_move_local(move |state: &mut S, at, _: &mut Tx| {
-            write(state).marks.pointed = Some(message_at(at.y - 4.0, at.h - 8.0, count));
+            write(state).marks.pointed = Some(message_at(at.y - over, at.h - 2.0 * over, count));
         })
         .on_hover_change(move |state: &mut S, inside, _: &mut Tx| {
             if !inside {
@@ -193,21 +195,21 @@ pub fn minimap<S: 'static>(chat: &Chat, look: &Look, width: f32, access: Access<
         })
         .on_press(move |state: &mut S, tx: &mut Tx| write(state).go_to_mark(tx));
     let button = |key: &'static str, glyph, name, to: Option<usize>, y| {
-        let button = Button::sign(glyph, name).kind(Kind::GhostMuted).size(Size::Micro).sign_size(size::ICON);
+        let button = Button::sign(glyph, name).kind(Kind::GhostMuted).size(Size::Xs).sign_size(size::ICON);
         let button = button.help(name).enabled(to.is_some());
         let button = button.build(look, move |state: &mut S, tx: &mut Tx| {
             if let Some(to) = to {
                 write(state).go_to(to, tx);
             }
         });
-        row().key(key).absolute(-6.0, y).hover_group().child(button.group_opacity(0.0, 1.0))
+        row().key(key).absolute(-8.0, y).hover_group().child(button.group_opacity(0.0, 1.0))
     };
     let ways = (wide >= REACH).then(|| {
         let before = here.and_then(|it| it.checked_sub(1));
         let after = here.map(|it| it + 1).filter(|it| *it < count && chat.far);
         [
-            button("before", &icons::CHEVRON_UP, texts.previous_turn, before, -26.0),
-            button("after", &icons::CHEVRON_DOWN, texts.next_turn, after, high + 6.0),
+            button("before", &icons::CHEVRON_UP, texts.previous_turn, before, -28.0),
+            button("after", &icons::CHEVRON_DOWN, texts.next_turn, after, high + 4.0),
         ]
     });
     let card = told.map(|(message, said)| {

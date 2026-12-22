@@ -2,7 +2,7 @@
 
 use crucible_kit::{KeepsFocus, Look, duration};
 use crucible_proto::{Background, ToolClass};
-use crucible_theme::{font, icons};
+use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, TextStyle, col, el, icon, row, spacer, text};
 
 use crate::app::App;
@@ -43,10 +43,13 @@ pub fn lines(app: &App, look: &Look) -> Option<El> {
         None => quiet(&texts.several_go_on.replace("{}", &counted(tasks, look)), look).key("title"),
     };
     let ink = look.theme.t.foreground;
-    let under = el().key("under").absolute(0.0, 15.0).w_full().h(1.0).fill(ink).group_opacity(0.0, 1.0);
+    let under = el().key("under").absolute(0.0, 19.0).w_full().h(1.0).fill(ink).group_opacity(0.0, 1.0);
     let stop = row()
         .key("stop")
         .hover_group()
+        .h(size::TARGET)
+        .my(-4.0)
+        .center_y()
         .cursor(Cursor::Pointer)
         .role("button")
         .label(texts.stop_background)

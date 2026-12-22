@@ -5367,10 +5367,11 @@ fn paths_in_an_answer_lead_to_the_file() {
         app.hear(News::from(Update::Event { seq: 9, event: Event::Item(item) }));
     });
     window.settle();
-    let [x, y, _, height] =
-        window.rect("the path", |it| it.text.as_deref().is_some_and(|it| it.contains("src/main.rs:4")));
-    // Behind the sign of the file.
-    window.press_at(x + 40.0, y + height / 2.0);
+    // Only its name and the line are shown.
+    assert!(!window.shows("src/main.rs:4"));
+    window.press_on("the path", |it| {
+        it.path.ends_with("#link-0") && it.text.as_deref().is_some_and(|it| it.contains("main.rs"))
+    });
     assert_eq!(window.rt.state.files.opened(), Some("src/main.rs"));
 }
 
@@ -5947,9 +5948,11 @@ fn what_is_pressed_is_large_enough_to_hit() {
             let in_code = it.path.contains("/rows/") || it.path.contains("/line/gutter/");
             // The kit draws the button that closes a dialog, alone in its corner.
             let of_kit = it.path.ends_with("-dialog/header/close");
+            // In a small window the marks have only what is beside the conversation.
+            let marks = it.path.ends_with("/rail/turns");
             let [_, _, wide, high] = it.rect;
             let least = size::TARGET - 0.5;
-            if pressed && !in_code && !of_kit && (wide < least || high < least) {
+            if pressed && !in_code && !of_kit && !marks && (wide < least || high < least) {
                 let end: Vec<_> = it.path.rsplit('/').take(2).collect();
                 found.insert(format!("{name}: {} {wide:.0}x{high:.0} {}", it.role, end.join(" in ")));
             }
@@ -6141,10 +6144,10 @@ fn everything_to_press_is_big_enough_to_hit() {
     // In a line of code a button is as high as the line: its neighbours are lines, not other buttons (WCAG 2.5.8).
     // What opens the lines left out between two changes is half as high as their row, and the row does it, too.
     // The one that puts a setting back has as much room around it, and so has the one that says where it comes from. A text field is hit over the whole field, the audit measures only its line. The strip of the hue comes
-    // from the kit at a fixed height. The parts of a time stand in one field, and only some languages have the last.
+    // from the kit at a fixed height, and the marks beside a conversation have only what is free there. The parts of a time stand in one field, and only some languages have the last.
     let time = ["snooze-time-hour", "snooze-time-minute", "snooze-time-period"];
     let signs = ["origin-model", "origin-mode", "origin-apart"];
-    let spared = [&["comment", "way-0", "way-1", "hue", "reset"][..], &signs, &time].concat();
+    let spared = [&["comment", "way-0", "way-1", "hue", "reset", "turns"][..], &signs, &time].concat();
     let mut found = Vec::new();
     // The gallery also shows the smallest size there is, which only stands where nothing else is near.
     for (name, _) in demo::SCENES.iter().filter(|it| it.0 != "gallery") {

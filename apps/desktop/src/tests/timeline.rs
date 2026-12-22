@@ -56,8 +56,8 @@ fn marks_lead_to_what_the_user_wrote() {
     let in_sight =
         |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with(&first) && it.rect[1] > 0.0);
     assert!(!in_sight(&window), "the end is shown first");
-    let [x, y, ..] = window.rect("the marks", |it| it.path.ends_with("/minimap/rail/strip"));
-    window.press_at(x + 4.0, y + 3.0);
+    let [x, y, ..] = window.rect("the marks", |it| it.path.ends_with("/minimap/rail/turns"));
+    window.press_at(x + 4.0, y + 8.0);
     window.settle();
     assert!(in_sight(&window));
     // The card says what was said there while the pointer stays.

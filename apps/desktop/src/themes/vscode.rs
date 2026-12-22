@@ -9,12 +9,22 @@ use super::names;
 
 /// A file of Crucible or of VS Code. `unnamed` is what a theme without a name is called.
 pub fn read(content: &str, unnamed: &str) -> Result<Theme, Fault> {
-    let content = content.trim_start_matches('\u{feff}');
-    let value: Value = plain(content).and_then(|it| serde_json::from_str(&it).ok()).ok_or(Fault::NotJson)?;
-    match value.as_object() {
-        Some(file) if is_ours(file) => theme(file, unnamed),
+    match value(content).ok_or(Fault::NotJson)? {
+        Value::Object(file) if is_ours(&file) => theme(&file, unnamed),
         // A file of Crucible is plain JSON.
-        _ => Theme::read(content),
+        _ => Theme::read(content.trim_start_matches('\u{feff}')),
+    }
+}
+
+/// JSON as VS Code allows it.
+fn value(content: &str) -> Option<Value> {
+    serde_json::from_str(&plain(content.trim_start_matches('\u{feff}'))?).ok()
+}
+
+pub fn object(content: &str) -> Option<Map<String, Value>> {
+    match value(content)? {
+        Value::Object(it) => Some(it),
+        _ => None,
     }
 }
 
@@ -26,7 +36,8 @@ fn is_ours(file: &Map<String, Value>) -> bool {
             || file.get("tokenColors").is_some_and(Value::is_array))
 }
 
-fn theme(file: &Map<String, Value>, unnamed: &str) -> Result<Theme, Fault> {
+/// What a file says that is for VS Code.
+pub fn theme(file: &Map<String, Value>, unnamed: &str) -> Result<Theme, Fault> {
     let colors = file.get("colors").and_then(Value::as_object);
     let named = |name: &str| -> Option<Tone> { vscode_tone(colors?.get(name)?.as_str()?) };
     let dark = match file.get("type").and_then(Value::as_str).map(str::to_lowercase).as_deref() {

@@ -12,6 +12,7 @@ mod terminals;
 mod theme_adding;
 mod theme_collections;
 mod theme_editor;
+mod theme_search;
 mod themes;
 mod usage;
 

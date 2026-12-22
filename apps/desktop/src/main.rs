@@ -129,7 +129,8 @@ fn window() -> Window<App> {
             app.pictures.start(waker.clone());
             app.screens.start(waker.clone());
             app.browser.start(waker.clone());
-            app.emblems.start(waker);
+            app.emblems.start(waker.clone());
+            app.theme_port.start(waker);
             app.language = rune::system_languages().into_iter().next();
             #[cfg(debug_assertions)]
             if let Some(language) = demo::language() {

@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use crucible_kit::Texts;
 use rune::TextEdit;
 
-use super::file::{Fault, LARGEST, Theme};
+use super::file::{Fault, LARGEST, Theme, key};
+use super::search::Search;
 use super::{Choice, names, vscode};
 use crate::app::App;
 
@@ -16,6 +17,7 @@ pub use view::dialog;
 
 #[derive(Default)]
 pub struct Adding {
+    pub search: Search,
     json: TextEdit,
     /// The name of the file the text is from.
     file: Option<String>,
@@ -37,6 +39,10 @@ struct Twins {
 impl Adding {
     pub fn of(json: &str) -> Self {
         Self { json: TextEdit::new(json), ..Self::default() }
+    }
+
+    pub fn seeking(search: Search) -> Self {
+        Self { search, ..Self::default() }
     }
 }
 
@@ -76,7 +82,7 @@ impl App {
                     }
                 }
                 let mut twins = Vec::new();
-                for theme in names::paired(names::told_apart(read)) {
+                for theme in names::paired(names::told_apart(read), |_, _, name| key(name)) {
                     if self.themes.has(&theme.key) {
                         twins.push(theme);
                     } else {

@@ -11,6 +11,7 @@ use super::json::{self, Part};
 use super::{Adding, Twins};
 use crate::app::App;
 use crate::reason::own;
+use crate::themes::search::{fault, or_a_file, question, section};
 use crate::themes::{self, Choice};
 
 const WIDTH: f32 = 768.0;
@@ -21,7 +22,8 @@ const JSON: f32 = 176.0;
 const LIKE: &str =
     "{\n  \"version\": 1,\n  \"name\": \"Aurora\",\n  \"appearance\": \"light\",\n  \"colors\": { ... }\n}";
 
-pub fn dialog(app: &App, adding: &Adding, look: &Look, layer: &mut Vec<El>) {
+/// In a window that is `wide` points wide.
+pub fn dialog(app: &App, adding: &Adding, look: &Look, wide: f32, layer: &mut Vec<El>) {
     let (t, texts) = (&look.theme.t, look.texts);
     let title = text(texts.add_a_theme).key("title").font(font::DIALOG).color(t.foreground).role("heading");
     let close = Button::sign(&icons::X, texts.close).kind(Kind::Ghost).build(look, leave).key("close").pin(
@@ -32,7 +34,11 @@ pub fn dialog(app: &App, adding: &Adding, look: &Look, layer: &mut Vec<El>) {
     );
     let body = match &adding.twins {
         Some(twins) => asked(twins, look),
-        None => files(app, adding, look),
+        None => {
+            let room = (wide - 2.0 * size::DIALOG_MARGIN).min(WIDTH) - 48.0;
+            let search = section(app, &adding.search, look, room, layer);
+            col().w_full().gap(16.0).child(search).child(or_a_file(look)).child(files(app, adding, look))
+        }
     };
     let faults = (!adding.faults.is_empty()).then(|| {
         let said = adding.faults.iter().map(|(file, fault)| match file {
@@ -40,16 +46,7 @@ pub fn dialog(app: &App, adding: &Adding, look: &Look, layer: &mut Vec<El>) {
             None => fault.said(texts),
         });
         let words = said.collect::<Vec<_>>().join("; ");
-        row()
-            .key(FAULTS)
-            .w_full()
-            .px(14.0)
-            .py(12.0)
-            .radius(size::CARD_RADIUS)
-            .fill(t.destructive_surface)
-            .border(1.0, t.destructive.alpha(t.destructive.a * 0.32))
-            .role("alert")
-            .child(text(words).font(font::UI).color(t.destructive_foreground).wrap().wrap_anywhere())
+        fault(&words, look).key(FAULTS)
     });
     let body = col().w_full().px(24.0).pt(4.0).pb(24.0).gap(16.0).child(body).children(faults);
     let body = col().key("body").w_full().min_h(0.0).shrink().scroll(ScrollSpec::default()).child(body);
@@ -63,6 +60,7 @@ pub fn dialog(app: &App, adding: &Adding, look: &Look, layer: &mut Vec<El>) {
         .on_close(leave)
         .child(col().w_full().min_h(0.0).shrink().child(head).child(body).child(close))
         .build(&look.theme.kit, layer);
+    question(&adding.search, look, layer);
 }
 
 fn leave(app: &mut App) {

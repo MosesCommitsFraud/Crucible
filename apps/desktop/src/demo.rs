@@ -897,6 +897,36 @@ const OWN: &[Scene] = &[
         app.page = Some(Page::Appearance);
         app.themes.adding = Some(themes::Adding::default());
     }),
+    ("theme-search", |app| {
+        overview(app);
+        app.page = Some(Page::Appearance);
+        collection(app);
+        let found = [
+            (
+                "demo",
+                "Quiet",
+                "Six calm themes, two of them light, that go easy on the eyes in the evening.",
+                1,
+            ),
+            ("ada", "Harbor Lights", "Blue greys with a warm accent.", 48_210),
+            ("northwind", "Paper & Ink", "", 1_250_000),
+            (
+                "a-publisher-with-a-long-name",
+                "A theme whose name is far too long for the card it is shown on",
+                "It also says far more about itself than there is room for: where its colors come from, which editors it was made for, and who has helped with it over the years.",
+                7,
+            ),
+        ];
+        let found = found.map(|(by, name, about, count)| themes::Extension::still(by, name, about, count));
+        let search = themes::Search::still("quiet", found.into());
+        app.themes.adding = Some(themes::Adding::seeking(search));
+    }),
+    ("theme-search-nothing", |app| {
+        overview(app);
+        app.page = Some(Page::Appearance);
+        let search = themes::Search::still("qwertz", Vec::new());
+        app.themes.adding = Some(themes::Adding::seeking(search));
+    }),
     ("theme-add-wrong", |app| {
         overview(app);
         app.page = Some(Page::Appearance);

@@ -213,3 +213,30 @@ fn what_a_page_asks_is_answered_above_it() {
     come(&mut window, BrowserSeen::Copied("a link".into()));
     assert_eq!(clipboard.text().unwrap().as_str(), "a link");
 }
+
+#[test]
+fn words_are_looked_for_in_the_page() {
+    use crucible_proto::BrowserSeen;
+    let come = |window: &mut Window, seen: BrowserSeen| {
+        let live = window.rt.state.browser.live.clone();
+        crate::browser::take(crucible_client::ScreenBytes::Bytes(seen.encode()), &live, |_, _, _| {});
+        window.rt.update(|app, tx| app.browser_heard(tx));
+        window.settle();
+    };
+    let mut window = Window::new(|app| *app = scene("browser"));
+    window.settle();
+    window.rt.update(crate::app::App::find_in_page);
+    window.settle();
+    assert!(window.rt.elements().iter().any(|it| it.focused && it.path.contains("/page-find/")));
+    window.press(Key::Text("tree".into()));
+    window.settle();
+    come(&mut window, BrowserSeen::Found(3));
+    window.settle();
+    assert!(window.shows("3"));
+    come(&mut window, BrowserSeen::Found(0));
+    window.settle();
+    assert!(window.shows(super::texts().nothing_found));
+    window.press(Key::Escape);
+    window.settle();
+    assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.contains("page-finding")));
+}

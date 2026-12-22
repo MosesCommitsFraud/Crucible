@@ -24,6 +24,7 @@ mod address;
 mod asks;
 mod bar;
 mod devices;
+mod find;
 mod pane;
 mod pointer;
 pub mod size;
@@ -101,6 +102,8 @@ pub struct Live {
     pub copied: Option<String>,
     /// The tab the page opened.
     opened: Option<String>,
+    /// How often the words that are looked for are in the page.
+    found: Option<u32>,
     /// How an agent wants the page to look.
     wish: Option<BrowserWish>,
 }
@@ -152,6 +155,8 @@ pub struct Browsing {
     /// The page's console is open below it.
     pub console: bool,
     answering: asks::Answering,
+    /// What is looked for in the page, while the field for it is open.
+    finding: Option<TextEdit>,
     /// Points wide and high of the picture's place, and pixels a point of the window.
     room: (f32, f32, f32),
     /// How wide the page is drawn above the chat. It keeps its size there.
@@ -192,6 +197,7 @@ impl Default for Browsing {
             details: false,
             console: false,
             answering: asks::Answering::default(),
+            finding: None,
             room: BEFORE,
             floats: None,
             at: (0.0, 0.0),
@@ -338,6 +344,7 @@ pub fn take(bytes: ScreenBytes, live: &Mutex<Live>, show: impl Fn(u32, u32, Vec<
             let mut live = lock(live);
             let had = !live.said.is_empty();
             live.said.clear();
+            live.found = None;
             had
         }
         Some(BrowserSeen::Asks(ask)) => {
@@ -358,6 +365,10 @@ pub fn take(bytes: ScreenBytes, live: &Mutex<Live>, show: impl Fn(u32, u32, Vec<
         }
         Some(BrowserSeen::Opened(tab)) => {
             lock(live).opened = Some(tab);
+            true
+        }
+        Some(BrowserSeen::Found(count)) => {
+            lock(live).found = Some(count);
             true
         }
         Some(BrowserSeen::Wish(wish)) => {

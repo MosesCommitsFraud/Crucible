@@ -196,8 +196,8 @@ fn list(app: &App, page: Page, narrow: bool, look: &Look) -> El {
         let line = line.map(|it| row().w_full().pb(12.0).child(it));
         let pages = Page::ALL.into_iter().filter(|it| it.group() == group).map(|it| {
             let shown = entry(it.sign(), it.name(texts), it == page);
-            // The keyboard starts there, not in the search.
-            let shown = if it == page { shown.autofocus() } else { shown };
+            // The keyboard starts there, unless it is in the search, whose hits just made room for the pages.
+            let shown = if it == page && !app.page_searching { shown.autofocus() } else { shown };
             shown.key(format!("{it:?}")).on_press(move |app: &mut App| app.show_page(it))
         });
         col()

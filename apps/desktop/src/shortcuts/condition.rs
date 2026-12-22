@@ -1,9 +1,9 @@
 //! Puts together when a shortcut works: as words, or from conditions and groups of them.
 
-use crucible_kit::{Button, Kind, Look, Size, ToggleKind, field, toggle, well};
+use crucible_kit::{Button, Kind, Look, Size, ToggleKind, dropdown, field, toggle, well};
 use crucible_theme::{font, icons, size};
 use rune::{El, ScrollSpec, TextEdit, col, el, icon, row, text};
-use rune_kit::{Select, SelectOption, SelectState, TextInput, headless};
+use rune_kit::{SelectOption, SelectState, TextInput, headless::Select};
 
 use super::page::{Draft, alert};
 use super::when::{KNOWN, When};
@@ -324,20 +324,12 @@ impl Tree<'_, '_> {
         let shown = options.iter().find(|it| it.id() == current).map_or(current, |it| it.label());
         let face = field(self.look, shown, wide, state.is_open()).radius(6.0);
         let of = key.clone();
-        let trigger = headless::Select::new(key.clone())
-            .options(options.clone())
+        let select = Select::new(key)
+            .options(options)
             .label(texts.keys_condition)
             .current(Some(current))
             .open_state(&state, move |app: &mut App| app.binding.picks.entry(of.clone()).or_default())
-            .trigger(face)
-            .build_trigger();
-        let of = key.clone();
-        Select::options(key, options)
-            .label(texts.keys_condition)
-            .current(Some(current))
-            .open_state(&state, move |app: &mut App| app.binding.picks.entry(of.clone()).or_default())
-            .on_choose(move |app: &mut App, id, _| choose(app, id))
-            .build_overlay(&self.look.theme.kit, self.lists);
-        trigger
+            .on_choose(move |app: &mut App, id, _| choose(app, id));
+        dropdown(self.look, select, face, wide, self.lists)
     }
 }

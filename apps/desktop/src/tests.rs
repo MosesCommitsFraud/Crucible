@@ -5899,6 +5899,10 @@ fn settings_are_found_by_their_name() {
     assert_eq!(window.rt.state.page_search.text, "x");
     window.press(Key::Escape);
     assert!(window.rt.state.page.is_some() && window.rt.state.page_search.text.is_empty());
+    // One can go on writing there.
+    window.press(Key::Text("y".into()));
+    assert_eq!(window.rt.state.page_search.text, "y");
+    window.press(Key::Escape);
     window.press(Key::Escape);
     assert_eq!(window.rt.state.page, None);
 }

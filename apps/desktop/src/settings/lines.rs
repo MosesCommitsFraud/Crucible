@@ -3,10 +3,10 @@
 
 use std::borrow::Cow;
 
-use crucible_kit::{Button, Kind, Look, Size, field_after};
+use crucible_kit::{Button, Kind, Look, Size, dropdown, field_after};
 use crucible_theme::{font, icons, size};
 use rune::{Color, El, Shadow, TextStyle, Tx, col, el, icon, row, text};
-use rune_kit::{ControlSize, SegmentedControl, Select, SelectOption, Switch, headless};
+use rune_kit::{ControlSize, SegmentedControl, SelectOption, Switch, headless::Select};
 
 use crate::app::App;
 
@@ -212,16 +212,9 @@ impl List<'_> {
         let words = rune::text::measure(shown, &[], font::UI, None).0.ceil();
         let wide = if picture.is_some() { wide } else { wide.max((words + BESIDE).min(WIDEST)) };
         let id = format!("{key}-choice");
-        let twin = key.clone();
-        // The kit's own field is smaller than ours, the list below it is not.
-        let field = headless::Select::new(id.clone())
-            .options(options.clone())
-            .label(name)
-            .current(current.as_deref())
-            .open_state(&state, move |app: &mut App| app.picks.entry(twin.clone()).or_default())
-            .trigger(field_after(look, picture, shown, wide, state.is_open()))
-            .build_trigger();
-        Select::options(id, options)
+        let field = field_after(look, picture, shown, wide, state.is_open());
+        let select = Select::new(id)
+            .options(options)
             .label(name)
             .current(current.as_deref())
             .open_state(&state, move |app: &mut App| app.picks.entry(key.clone()).or_default())
@@ -229,9 +222,8 @@ impl List<'_> {
                 if let Ok(at) = id.parse() {
                     choose(app, at, tx);
                 }
-            })
-            .build_overlay(&look.theme.kit, layer);
-        field
+            });
+        dropdown(look, select, field, wide, layer)
     }
 }
 

@@ -3,14 +3,14 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crucible_kit::{Look, Texts, button, icon_button, working};
+use crucible_kit::{Look, Texts, button, dropdown, field, icon_button, working};
 use crucible_proto::{
     BuildFolder, Cleared, Failure, Measured, OwnData, ProjectId, SavedStates, ThreadId, ThreadState, Tidied,
     Time, Worktree,
 };
 use crucible_theme::{font, icons, size};
 use rune::{El, col, el, row, spacer, text};
-use rune_kit::{Checkbox, SegmentedControl, Select, SelectOption, SelectState};
+use rune_kit::{Checkbox, SegmentedControl, SelectOption, SelectState, headless::Select};
 
 use crate::app::App;
 use crate::confirm::Confirm;
@@ -318,20 +318,24 @@ fn rules(app: &App, look: &Look) -> Vec<El> {
 fn sorting(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     /// Instead of the id of a project.
     const ALL: &str = "all";
+    const WIDE: f32 = 224.0;
     let (texts, storage) = (look.texts, &app.storage);
     let mut options = vec![SelectOption::new(ALL, texts.all_projects)];
     options.extend(
         overview::projects(app).into_iter().map(|it| SelectOption::new(it.id.to_string(), it.name.clone())),
     );
     let chosen = storage.only.map_or(ALL.to_owned(), |it| it.to_string());
-    let project = Select::options("only", options)
+    let shown = options.iter().find(|it| it.id() == chosen).map_or(texts.all_projects, SelectOption::label);
+    let face = field(look, shown, WIDE, storage.projects.is_open());
+    let project = Select::new("only")
+        .options(options.clone())
         .label(texts.projects)
         .current(Some(&chosen))
         .open_state(&storage.projects, |app: &mut App| &mut app.storage.projects)
         .on_choose(|app: &mut App, id, _| {
             app.storage.only = app.state.projects.keys().copied().find(|it| it.to_string() == id);
-        })
-        .build(&look.theme.kit, layer);
+        });
+    let project = dropdown(look, project, face, WIDE, layer);
     let order = SegmentedControl::new(&[texts.by_size, texts.by_use], Some(storage.order as usize))
         .key("order")
         .label(texts.by_size)

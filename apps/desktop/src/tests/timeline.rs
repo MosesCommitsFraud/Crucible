@@ -200,12 +200,17 @@ fn films_and_sounds_play_where_they_are_and_stop_out_of_sight() {
     let there = |window: &Window, end: &str| {
         window.rt.elements().iter().filter(|it| !it.exiting && it.path.ends_with(end)).count()
     };
-    // A sound that was sent, and one in the answer beside a film. Where the system plays no sound, both say so. The
-    // film is only opened once it is drawn, and nothing is drawn here.
+    // A sound that was sent, and one in the answer beside a film. What the system does not play says so.
     let elements = window.rt.elements();
-    let silent = elements.iter().filter(|it| it.text.as_deref() == Some(texts().clip_no_sound)).count();
-    assert!([(2, 0), (0, 2)].contains(&(there(&window, "/player"), silent)));
-    assert_eq!(there(&window, "/clip/film"), 1);
+    let said = |words: &str| {
+        elements.iter().filter(|it| it.text.as_deref().is_some_and(|it| it.contains(words))).count()
+    };
+    let sounds = (there(&window, "/player"), said(texts().clip_no_sound));
+    assert!([(2, 0), (0, 2)].contains(&sounds), "{sounds:?}");
+    assert_eq!(
+        (there(&window, "/clip/film"), said(texts().clip_no_film)),
+        if sounds.0 == 2 { (1, 0) } else { (0, 1) }
+    );
     let named = texts().play_named.replacen("{}", "crucible-demo-checkout.mp4", 1);
     let films = |window: &Window| {
         window.rt.elements().iter().filter(|it| !it.exiting && it.label.as_deref() == Some(&named)).count()

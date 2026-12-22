@@ -106,7 +106,7 @@ fn handle(method: &str, path: &str, body: &Value, listeners: &Listeners) -> (u16
         ("GET", "command" | "skill" | "mcp") => (200, json!({ "data": [] })),
         ("POST", "session") | ("GET", "session/ses_1") => (200, session()),
         ("GET", _) => (404, json!({ "message": "no such session" })),
-        ("PUT" | "PATCH", _) => (204, Value::Null),
+        ("PUT" | "PATCH", _) | ("DELETE", "session/ses_1") => (204, Value::Null),
         ("POST", "session/ses_1/prompt") => {
             let words = body["text"].as_str().unwrap().to_owned();
             if words == "crash" {

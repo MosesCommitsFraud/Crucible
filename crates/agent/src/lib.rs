@@ -7,6 +7,7 @@ mod form;
 pub mod history;
 pub mod process;
 pub mod prompt;
+pub mod question;
 pub mod scripted;
 
 use std::path::{Path, PathBuf};
@@ -163,6 +164,12 @@ pub trait Provider: Send + Sync {
 
     /// The same program with another login, if it can have more than one.
     fn another(&self, _login: Login) -> Option<Arc<dyn Provider>> {
+        None
+    }
+
+    /// Asks a model one thing, if the program can do that apart from a session and without tools. Accounts that can
+    /// say so with [`Capabilities::writes`](crucible_proto::Capabilities::writes).
+    fn question(&self, _question: question::Question) -> Option<question::Answering> {
         None
     }
 

@@ -25,6 +25,29 @@ fn result(failed: bool, reason: &str) {
     say(json!({ "type": "result", "subtype": "success", "is_error": failed, "terminal_reason": reason }));
 }
 
+/// A question on its own. The prompt is the answer.
+fn question(arguments: &[String]) {
+    let mut prompt = std::io::read_to_string(std::io::stdin()).unwrap();
+    if arguments.iter().any(|it| it == "stream-json") {
+        let message: Value = serde_json::from_str(&prompt).unwrap();
+        let content = message["message"]["content"].as_array().unwrap();
+        prompt = content.iter().find_map(|it| it["text"].as_str()).unwrap().to_owned();
+    }
+    match &*prompt {
+        "old" if arguments.iter().any(|it| it == "--no-session-persistence") => {
+            eprintln!("error: unknown option '--no-session-persistence'");
+            std::process::exit(1);
+        }
+        "blind" if arguments.iter().any(|it| it == "stream-json") => std::process::exit(1),
+        "limit" => {
+            say(json!({ "type": "result", "is_error": true, "result": "You've hit your limit" }));
+            std::process::exit(1);
+        }
+        "hang" => std::thread::sleep(std::time::Duration::from_secs(600)),
+        _ => say(json!({ "type": "result", "is_error": false, "structured_output": { "title": prompt } })),
+    }
+}
+
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.first().map(String::as_str) {
@@ -35,6 +58,9 @@ fn main() {
             return println!("{}", json!({ "loggedIn": signed_in }));
         }
         _ => {}
+    }
+    if arguments.iter().any(|it| it == "--json-schema") {
+        return question(&arguments);
     }
     let resumed = arguments.iter().position(|it| it == "--resume").map(|at| arguments[at + 1].clone());
     let session = resumed.unwrap_or_else(|| "fresh".into());

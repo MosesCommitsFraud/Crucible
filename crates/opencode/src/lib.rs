@@ -5,6 +5,7 @@ mod first;
 mod http;
 mod local;
 mod parts;
+mod question;
 mod rights;
 mod server;
 mod talk;
@@ -15,6 +16,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use crucible_acp::Translator;
 use crucible_agent::process::{self, MARK, Program, SharedAccount, ask, start};
+use crucible_agent::question::{Answering, Question};
 use crucible_agent::{Events, Provider, Session, SessionSpec};
 use crucible_proto::{Account, Capabilities, Mode, Model};
 use tokio::process::Command;
@@ -56,6 +58,16 @@ impl Provider for OpenCode {
         if let Some(program) = self.program.path() {
             inspect(&program, &self.account);
         }
+    }
+
+    /// Version 1 would leave a conversation behind.
+    fn question(&self, question: Question) -> Option<Answering> {
+        let program = self.program.path().filter(|_| self.account.lock().capabilities.writes)?;
+        Some(Box::pin(async move {
+            let mut environment = Vec::new();
+            offer_local(&mut environment);
+            question::answer(&program, environment, &question).await
+        }))
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
@@ -108,6 +120,7 @@ fn inspect(program: &Path, account: &SharedAccount) {
         account.version = Some(version);
         account.capabilities.steer = !first;
         account.capabilities.fork = !first;
+        account.capabilities.writes = !first;
     }
     let models = if first { Ok(printed(program)) } else { served(program) };
     let mut account = account.lock();
@@ -177,6 +190,7 @@ fn undetected(installed: bool) -> Account {
             resume: true,
             modes: vec![Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Full],
             efforts: Vec::new(),
+            writes: false,
         },
         models: Vec::new(),
         limits: Vec::new(),

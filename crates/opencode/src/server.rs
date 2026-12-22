@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use crucible_agent::process::{Call, Handle, SharedAccount, Step, end, ended, read_lines, spawn, tail};
+use crucible_agent::process::{
+    Call, Handle, Running, SharedAccount, Step, end, ended, read_lines, spawn, tail,
+};
 use crucible_agent::{Events, ProviderEvent, Session, SessionSpec};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
@@ -19,7 +21,7 @@ const NAME: &str = "OpenCode";
 const PATIENCE: Duration = Duration::from_secs(60);
 /// What a server says once it can be asked.
 const LISTENING: &str = "server listening on http://";
-const EVENTS: &str = "/api/event";
+pub const EVENTS: &str = "/api/event";
 
 /// The server's own login. It lives as long as the process and is written nowhere.
 fn password() -> String {
@@ -182,31 +184,30 @@ async fn work(place: Place, mut queue: mpsc::UnboundedReceiver<Ask>, answered: A
     }
 }
 
-/// Starts a server outside any project, only to ask it something.
+/// Starts a server outside any project, only to ask it something. How long that takes is up to the question.
 pub async fn with<T>(
     program: &Path,
     environment: Vec<(&'static str, String)>,
     question: impl AsyncFnOnce(Place) -> T,
 ) -> Result<T> {
     let (command, password) = command(program, &std::env::temp_dir(), environment);
-    let mut child = spawn(command, NAME)?;
-    let pid = child.id();
+    let mut running = Running::new(spawn(command, NAME)?);
+    let child = &mut running.child;
     let stdout = child.stdout.take().context("OpenCode has no output")?;
     let errors = tokio::spawn(tail(child.stderr.take().context("OpenCode has no output")?));
     let (lines, mut output) = mpsc::channel(64);
     tokio::spawn(read_lines(stdout, lines, NAME));
-    let answer = async {
+    let listening = async {
         while let Some(line) = output.recv().await {
             if let Some(address) = address(&line) {
-                return Ok(question(Place::new(address, &password)).await);
+                return Ok(Place::new(address, &password));
             }
         }
         bail!("{}", ended(NAME, &errors.await.unwrap_or_default(), child.wait().await))
     };
-    let answer = tokio::time::timeout(PATIENCE, answer).await;
-    end(&mut child, pid);
-    let _ = child.wait().await;
-    answer.unwrap_or_else(|_| bail!("OpenCode takes too long to start"))
+    let place = tokio::time::timeout(PATIENCE, listening).await;
+    let place = place.unwrap_or_else(|_| bail!("OpenCode takes too long to start"))?;
+    Ok(question(place).await)
 }
 
 #[cfg(test)]

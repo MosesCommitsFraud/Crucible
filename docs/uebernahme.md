@@ -107,7 +107,7 @@ Vergleichsstand `598c9edb10fd075967083be3022cdda55b6b7553`. Als Vorlage für Ver
 
 ## Aus kladde-gpui
 
-`crates/chat/src/usage` (2.489 Zeilen) als Rust-Referenz. Zuerst `devbench-providers/src/usage` samt Preislogik, `limits` und `tests/usage.rs` prüfen. Beide gegen dieselben anonymisierten Daten vergleichen. Nur einen Rust-Scanner weiterpflegen. Der spätere Blood-Versuch verwendet dieselben erwarteten Ergebnisse.
+`crates/chat/src/usage` (2.489 Zeilen) als Rust-Referenz. Zuerst `devbench-providers/src/usage` samt Preislogik, `limits` und `tests/usage.rs` prüfen. Beide gegen dieselben anonymisierten Daten vergleichen. Nur einen Rust-Scanner weiterpflegen. Ein späterer Versuch mit Blood ([0013](entscheidungen/0013-blood.md)) verwendet dieselben erwarteten Ergebnisse.
 
 ## Lizenz
 

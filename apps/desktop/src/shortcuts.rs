@@ -127,7 +127,9 @@ shortcuts! {
     PreviousProject "project.previous" Navigation key_previous_project [("mod+alt+up", "")];
     FindContents "projectSearch.toggle" Navigation key_find_contents [("mod+shift+f", NO_SHELL)];
     CloseRight "rightPanel.close" Navigation key_close_right [("mod+w", NO_SHELL)];
+    NewRight "rightPanel.new" Navigation key_new_right [("mod+t", "rightPanelOpen && !terminalFocus")];
     RightPanel "rightPanel.toggle" Navigation key_right [("mod+alt+b", "")];
+    MaximizeRight "rightPanel.toggleMaximized" Navigation key_maximize_right [("mod+alt+e", "")];
     Settings "settings.toggle" Navigation key_settings [("mod+comma", "")];
     Sidebar "sidebar.toggle" Navigation key_sidebar [("mod+b", "")];
     Info "threadPanel.toggle" Threads key_info [("mod+shift+b", NO_SHELL)];
@@ -232,7 +234,7 @@ impl Shortcut {
             Self::Terminal => app.terminal_place().is_some(),
             Self::RightPanel | Self::Browser | Self::Pin => app.open.is_some(),
             Self::OpenEditor => app.own_folder().is_some(),
-            Self::CloseRight => app.reviewing && app.open.is_some(),
+            Self::CloseRight | Self::NewRight | Self::MaximizeRight => app.beside(),
             Self::SplitTerminal | Self::SplitBeside => app.can_split(),
             Self::CloseTerminal | Self::NewTerminal | Self::NextTerminal | Self::PreviousTerminal => {
                 app.shown_terminal().is_some()
@@ -240,7 +242,7 @@ impl Shortcut {
             Self::Settle => app.can_settle(),
             Self::Stop => app.chat.working(),
             Self::Find => app.looks_beside() || app.looks_at_chat() || app.board == Some(Board::Pulls),
-            Self::Save => app.tab == Tab::Files,
+            Self::Save => app.beside() && app.panel.shown == Tab::Files,
             Self::NextProject | Self::PreviousProject => !app.state.projects.is_empty(),
             Self::NextMessage | Self::PreviousMessage => app.looks_at_chat(),
             Self::Allow | Self::Deny => app.decides().is_some(),
@@ -285,11 +287,12 @@ impl Shortcut {
             Self::UsageQuarter => app.show_period(Period::Quarter),
             Self::Sidebar => app.sidebar = !app.sidebar,
             Self::RightPanel => app.toggle_beside(),
-            Self::CloseRight => app.close_beside(),
-            Self::Changes => app.toggle_changes(),
-            Self::Files => app.toggle_files(),
-            Self::Browser if app.reviewing && app.tab == Tab::Browser => app.close_beside(),
-            Self::Browser => app.show_tab(Tab::Browser, tx),
+            Self::CloseRight => app.close_shown(),
+            Self::NewRight => app.ask_for_surface(),
+            Self::MaximizeRight => app.toggle_maximized(),
+            Self::Changes => app.toggle_tab(Tab::Changes),
+            Self::Files => app.toggle_tab(Tab::Files),
+            Self::Browser => app.toggle_tab(Tab::Browser),
             Self::Terminal => app.toggle_terminal(tx),
             Self::NewTerminal => {
                 let spot = app.terminals_at_hand().unwrap_or(Spot::Below);
@@ -412,15 +415,15 @@ impl App {
 
     /// See [`when::KNOWN`].
     fn knows(&self, name: &str, tx: &Tx) -> bool {
-        let beside = self.reviewing && self.open.is_some();
+        let beside = self.beside();
         match name {
             "true" | "isDesktop" => true,
             "isMac" => KeyPlatform::current() == KeyPlatform::Mac,
             "terminalFocus" => self.in_terminal(),
             "terminalOpen" => self.shows_terminal(),
-            "previewOpen" => beside && self.tab == Tab::Browser,
+            "previewOpen" => beside && self.panel.shown == Tab::Browser,
             "previewFocus" => tx.focus_within("browser"),
-            "filesOpen" => beside && self.tab == Tab::Files,
+            "filesOpen" => beside && self.panel.shown == Tab::Files,
             "rightPanelOpen" => beside,
             "composerFocus" => tx.focus_within("composer"),
             "composerEmpty" => self.draft().text.trim().is_empty(),

@@ -68,6 +68,11 @@ impl Browser {
         changed.map(|(path, it)| (path.clone(), edit(it))).collect()
     }
 
+    /// Whether something in any of them is not saved.
+    pub fn is_edited(&self) -> bool {
+        self.texts.values().any(Text::changed)
+    }
+
     /// Takes up what was not saved before.
     pub fn set_edits(&mut self, edits: BTreeMap<String, Edit>) {
         let text = |it: Edit| Text { edit: TextEdit::new(it.text), version: it.version, ..Text::default() };

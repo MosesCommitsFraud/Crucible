@@ -15,6 +15,7 @@ use crate::project::Listed;
 use crate::settings::Page;
 use crate::shortcuts::Shortcut;
 use crate::sidebar::pick_project;
+use crate::tabs;
 use crate::usage::{Cause, Topic};
 
 const WIDTH: f32 = 560.0;
@@ -235,8 +236,8 @@ impl App {
             (Entry::Action(Action::CreateProject), _) => self.make_project(Kind::Empty, tx),
             (Entry::Action(Action::ToggleSidebar), _) => self.sidebar = !self.sidebar,
             (Entry::Action(Action::ToggleTerminal), _) => self.toggle_terminal(tx),
-            (Entry::Action(Action::ToggleReview), _) => self.toggle_changes(),
-            (Entry::Action(Action::ToggleFiles), _) => self.toggle_files(),
+            (Entry::Action(Action::ToggleReview), _) => self.toggle_tab(tabs::Tab::Changes),
+            (Entry::Action(Action::ToggleFiles), _) => self.toggle_tab(tabs::Tab::Files),
             (Entry::Action(Action::FindContents), _) => self.find_contents(tx),
             (Entry::Action(Action::Settings), _) => self.toggle_settings(),
             (Entry::Action(Action::Stop), _) => self.stop(),

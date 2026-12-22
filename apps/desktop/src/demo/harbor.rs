@@ -11,6 +11,8 @@ use crate::link::{News, PullsAsked, PullsFound};
 use crate::settings::Page;
 use crate::sidebar::Submenu;
 use crate::stash::Stashed;
+use crate::tabs::Tab;
+use crate::terminals::{Group, Rack};
 use crucible_client::Update;
 
 pub const HOUR: Time = 60 * MINUTE;
@@ -73,15 +75,22 @@ pub const SCENES: &[Scene] = &[
     ("harbor-files-tab", |app| files(app, None)),
     ("harbor-file", |app| files(app, Some("src/queue.ts"))),
     ("harbor-terminal", |app| {
-        show(app, "Sync offline edits on reconnect");
-        let thread = app.open.expect("it was shown");
-        let place = TerminalPlace::Thread { thread };
-        let terminal =
-            Terminal { id: TerminalId::new(), place, title: String::new(), ended: false, code: None };
-        let id = terminal.id;
-        app.terminals_of(None, vec![terminal]);
+        let id = one_terminal(app);
         app.type_in(id, &mut Tx::default());
-        super::write(app, id, "PS C:\\DEV\\harbor\\worktrees\\feat-offline-sync> ");
+        super::write(app, id, PROMPT);
+    }),
+    ("harbor-panel", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.toggle_beside();
+    }),
+    ("harbor-panel-terminal", |app| {
+        let id = one_terminal(app);
+        let beside = vec![Group { ids: vec![id], active: id, stacked: false }];
+        let place = app.terminal_place().expect("it was shown");
+        app.racks = vec![Rack::of_groups(place, Vec::new(), beside)];
+        app.look_at_terminal();
+        app.type_in(id, &mut Tx::default());
+        super::write(app, id, PROMPT);
     }),
     ("harbor-settings", |app| {
         seed(app);
@@ -889,18 +898,30 @@ pub fn seed(app: &mut App) {
     app.configure(Setup { effort: Some("medium".into()), mode: Mode::Full, ..app.setup() });
 }
 
+const PROMPT: &str = "PS C:\\DEV\\harbor\\worktrees\\feat-offline-sync> ";
+
+/// The thread that syncs edits has a terminal.
+fn one_terminal(app: &mut App) -> TerminalId {
+    show(app, "Sync offline edits on reconnect");
+    let place = app.terminal_place().expect("it was shown");
+    let terminal = Terminal { id: TerminalId::new(), place, title: String::new(), ended: false, code: None };
+    let id = terminal.id;
+    app.terminals_of(None, vec![terminal]);
+    id
+}
+
 /// The changes beside the thread that made them.
 fn diff(app: &mut App, open: bool) {
     show(app, "Sync offline edits on reconnect");
-    app.toggle_changes();
+    app.show_beside(Tab::Changes);
     app.review.fold_new(!open);
-    app.workspace = if open { 1024.0 } else { app.workspace };
+    app.panel.wide = open.then_some(1024.0);
 }
 
 /// The files of the project, and one of them open as the changes made it.
 fn files(app: &mut App, open: Option<&str>) {
     show(app, "Sync offline edits on reconnect");
-    app.toggle_files();
+    app.show_beside(Tab::Files);
     let paths = [
         "docs/sync.md",
         "src/checkout/form.ts",

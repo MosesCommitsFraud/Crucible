@@ -49,6 +49,8 @@ const BESIDE: &[(&str, &str)] = &[
     ("harbor-plan", "plan"),
     ("harbor-pulls-page", "pull-requests"),
     ("harbor-pulls-filter", "pull-requests-filter"),
+    ("harbor-panel", "panel-neu"),
+    ("harbor-panel-terminal", "panel-terminal"),
     ("harbor-question", "frage"),
     ("harbor-rename", "zeile-umbenennen"),
     ("harbor-rights", "menue-modus"),

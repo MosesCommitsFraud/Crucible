@@ -10,6 +10,7 @@ mod environments;
 mod field;
 mod frame;
 mod notices;
+mod panel;
 mod projects;
 mod pulls;
 mod rows;
@@ -3170,7 +3171,7 @@ fn work_is_committed_and_pushed_from_the_window() {
         window.until(|app| app.thread().is_some_and(|it| !it.title.is_empty()) && !app.chat.working());
         std::fs::write(folder.path().join("idea"), "one\n").unwrap();
         std::fs::write(folder.path().join("other"), "two\n").unwrap();
-        window.rt.state.toggle_review();
+        window.rt.state.toggle_tab(Tab::Changes);
         window.until(|app| app.leaving.as_ref().is_some_and(|it| it.found.uncommitted));
 
         // Only one of the files goes along, with a message of the user's own.
@@ -3302,7 +3303,7 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
 
         // A single file goes back from the diff, and comes back the same way.
         std::fs::write(tree.join("other"), "one").unwrap();
-        window.rt.state.toggle_review();
+        window.rt.state.toggle_tab(Tab::Changes);
         window.until(|app| app.review.totals() == Some((1, 0)) || app.review.totals() == Some((2, 0)));
         window.rt.state.look_at_changes();
         window.until(|app| app.review.totals() == Some((2, 0)));
@@ -3319,7 +3320,7 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         assert!(window.rt.state.list.notice.is_none());
         std::fs::remove_file(tree.join("other")).unwrap();
         std::fs::remove_file(tree.join("idea")).unwrap();
-        window.rt.state.toggle_review();
+        window.rt.state.toggle_tab(Tab::Changes);
 
         // What is not saved is shown before it is lost.
         std::fs::write(tree.join("draft"), "").unwrap();
@@ -3363,7 +3364,10 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         window.send("say done");
         window.until(|app| app.review.totals() == Some((2, 0)));
         window.click("/header/panels/right-panel");
-        window.rect("the scope", |it| it.path.ends_with("/bar/sources-trigger"));
+        window.settle();
+        window.click("/surfaces/changes");
+        window.settle();
+        window.rect("the scope", |it| it.path.ends_with("/scope/sources-trigger"));
         // Files begin closed until the user wants it otherwise.
         assert!(window.shows("notes") && !window.shows("three"));
         window.rt.state.review.fold_new(false);
@@ -3382,7 +3386,7 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         assert!(window.shows("2 / 2"));
         window.press(Key::Escape);
         window.settle();
-        assert!(!window.shows("2 / 2") && window.rt.state.reviewing);
+        assert!(!window.shows("2 / 2") && window.rt.state.panel.open);
 
         // The tree beside them leads to a file.
         window.click("/bar/ways/tree");
@@ -3505,13 +3509,20 @@ fn the_changes_cover_the_chat_if_there_is_no_room_for_both() {
         (window.rect("chat", |it| it.path.ends_with("/chat"))[2], window)
     };
     let (beside, _) = chat((1280.0, 820.0));
-    assert!((400.0..500.0).contains(&beside), "{beside}");
-    let (covered, mut window) = chat((1000.0, 700.0));
+    assert!((480.0..490.0).contains(&beside), "{beside}");
+    let (covered, mut window) = chat((980.0, 700.0));
     assert!(covered > 650.0, "{covered}");
-    window.click("/tabs/panels/right-panel");
-    assert!(!window.rt.state.reviewing);
+    // The rest of the chat closes it.
+    window.settle();
+    window.press_at(400.0, 300.0);
+    window.settle();
+    assert!(!window.rt.state.panel.open);
     window.command('d');
-    assert!(window.rt.state.reviewing);
+    window.settle();
+    window.click("/tabs/panels/right-panel");
+    assert!(!window.rt.state.panel.open);
+    window.command('d');
+    assert!(window.rt.state.panel.open);
 }
 
 #[test]
@@ -4045,7 +4056,7 @@ fn a_thread_another_agent_started_has_a_browser_of_its_own() {
     window.rt.update(move |app, tx| {
         app.open = Some(child);
         app.machine.groups_off = Some(vec!["browser-logins".into()]);
-        app.show_tab(crate::tabs::Tab::Browser, tx);
+        app.show_tab(Tab::Browser, tx);
     });
     window.settle();
     assert_eq!(window.rt.state.browser.place.as_ref().map(|(_, (_, thread))| *thread), Some(Some(child)));
@@ -4053,7 +4064,7 @@ fn a_thread_another_agent_started_has_a_browser_of_its_own() {
     // Once the user shares the logins, it uses the project's.
     window.rt.update(|app, tx| {
         app.machine.groups_off = Some(Vec::new());
-        app.show_tab(crate::tabs::Tab::Browser, tx);
+        app.show_tab(Tab::Browser, tx);
         app.open_browser();
     });
     window.settle();
@@ -4087,7 +4098,7 @@ fn a_port_opens_in_the_browser_beside_the_chat() {
     window.click("/port-5173");
     window.settle();
     // Not the browser of the system: there `localhost` would be this computer, not the thread's.
-    assert!(window.rt.state.reviewing && window.rt.state.tab == crate::tabs::Tab::Browser);
+    assert!(window.rt.state.panel.open && window.rt.state.panel.shown == Tab::Browser);
 }
 
 #[test]
@@ -4114,7 +4125,7 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     wide.click("/git/changes");
     wide.settle();
     let lists = |window: &Window| window.rt.elements().iter().any(|it| it.path.contains("/sections/tasks"));
-    assert!(wide.rt.state.reviewing && !lists(&wide));
+    assert!(wide.rt.state.panel.open && !lists(&wide));
 
     let mut narrow = open((1180.0, 820.0));
     assert!(!lists(&narrow));
@@ -4395,7 +4406,7 @@ fn nothing_lies_under_the_buttons_of_a_window_on_windows() {
             .iter()
             .filter(|it| !it.exiting && !it.path.contains("/caption"))
             // Without room for both, the changes cover the chat.
-            .filter(|it| width > 2.0 * size::PANE_MIN || !it.path.contains("/split-first/"))
+            .filter(|it| width > 980.0 || !it.path.contains("/chat/"))
             .filter(|it| it.focusable || it.text.is_some())
             .filter(|it| {
                 // What is scrolled out of sight lies under nothing.
@@ -4574,12 +4585,12 @@ fn the_chat_and_the_changes_lead_to_a_file() {
     window.settle();
     window.click("/open-file");
     assert_eq!(window.rt.state.files.opened(), Some("src/main.rs"));
-    assert!(window.rt.state.reviewing && window.rt.state.tab == Tab::Files);
+    assert!(window.rt.state.panel.open && window.rt.state.panel.shown == Tab::Files);
 
     let mut window = Window::new(|app| *app = scene("changes"));
     window.settle();
     window.click("/file-title");
-    assert!(window.rt.state.files.opened().is_some() && window.rt.state.tab == Tab::Files);
+    assert!(window.rt.state.files.opened().is_some() && window.rt.state.panel.shown == Tab::Files);
 }
 
 #[test]
@@ -6290,9 +6301,9 @@ fn the_infos_lead_to_what_fills_the_context_and_from_there_to_the_chat() {
         app.inspected.open = None;
         app.settings.details.set(Detail::Context, true);
     });
-    assert!(!window.rt.state.reviewing);
+    assert!(!window.rt.state.panel.open);
     window.click("/context/context");
-    assert!(window.rt.state.reviewing && window.rt.state.tab == Tab::Context);
+    assert!(window.rt.state.panel.open && window.rt.state.panel.shown == Tab::Context);
     assert!(window.shows(texts().outside_conversation));
     assert!(!window.shows("release-notes"));
 
@@ -6324,15 +6335,15 @@ fn the_infos_lead_to_what_fills_the_context_and_from_there_to_the_chat() {
     window.settle();
     assert!(window.rt.elements().iter().any(|it| it.path.contains(&step)));
 
-    // Whoever looks at it in one thread sees it in the next one too.
+    // Every thread has what is beside it for itself.
     let app = &mut window.rt.state;
     let other = app.state.threads.keys().copied().find(|it| Some(*it) != app.open).unwrap();
+    let first = app.open.unwrap();
     app.open(other);
-    assert_eq!(app.tab, Tab::Context);
+    assert!(!app.panel.open);
+    app.open(first);
+    assert!(app.panel.open && app.panel.shown == Tab::Context);
     assert_eq!(app.inspected.open, None);
-    window.settle();
-    window.click("/tabs/panels/right-panel");
-    assert!(!window.rt.state.reviewing);
 }
 
 #[test]
@@ -6344,7 +6355,7 @@ fn a_changed_file_leads_to_its_change_beside_the_chat() {
     window.settle();
     window.click("/open-diff");
     let app = &window.rt.state;
-    assert!(app.reviewing && app.tab == Tab::Changes);
+    assert!(app.panel.open && app.panel.shown == Tab::Changes);
     // One file is shown among all that the thread changed.
     assert_eq!(app.review.source(), &Source::Thread);
 }
@@ -7149,7 +7160,7 @@ fn a_real_browser_shows_its_page_and_takes_the_pointer_and_the_keys() {
         window.rt.state.browser.start(std::sync::Arc::new(|| {}));
         window.send("hello");
         window.until(|app| app.thread().is_some());
-        window.rt.update(|app, tx| app.show_tab(crate::tabs::Tab::Browser, tx));
+        window.rt.update(|app, tx| app.show_tab(Tab::Browser, tx));
         window.until(|app| app.browser.pixels.size().0 > 0);
         let title = |app: &App| app.browser.live.lock().unwrap().page.title.clone();
         window.rt.update(|app, _| app.browser.address = rune::TextEdit::new(""));

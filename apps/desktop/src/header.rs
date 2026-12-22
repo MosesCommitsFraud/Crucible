@@ -313,7 +313,7 @@ impl Panel<'_> {
 }
 
 /// Shows what there is to know about the thread, beside the chat or in a menu.
-fn details(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+pub fn details(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     let fits = app.roomy.get();
     let shown = if fits { info::shown(app) } else { app.info };
@@ -344,7 +344,7 @@ pub fn panels(app: &App, look: &Look) -> [El; 2] {
         said: texts.toggle_right,
         help: if open { texts.toggle_right } else { texts.no_right_here },
         shortcut: Shortcut::RightPanel,
-        on: open.then_some(app.reviewing),
+        on: open.then_some(app.panel.open),
     };
     [
         terminal.build(app, look, App::toggle_terminal).key("terminal-panel"),

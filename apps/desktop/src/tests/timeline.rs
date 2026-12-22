@@ -15,7 +15,7 @@ fn a_file_the_user_names_leads_there() {
     window.click_text("checkout-plan.pdf");
     window.settle();
     let app = &window.rt.state;
-    assert!(app.beside() && app.tab == Tab::Files);
+    assert!(app.beside() && app.panel.shown == Tab::Files);
 }
 
 #[test]

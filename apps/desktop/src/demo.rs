@@ -221,7 +221,7 @@ const OWN: &[Scene] = &[
     }),
     ("windows-changes", |app| {
         conversation(app, TurnState::Finished);
-        app.toggle_changes();
+        app.show_beside(Tab::Changes);
         app.buttons = Some(BUTTONS);
     }),
     ("steps", |app| {
@@ -714,7 +714,7 @@ const OWN: &[Scene] = &[
     ("changes", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
-        app.reviewing = true;
+        app.show_beside(Tab::Changes);
     }),
     ("changes-viewed", |app| {
         conversation(app, TurnState::Finished);
@@ -723,37 +723,37 @@ const OWN: &[Scene] = &[
         app.review.set_viewed(app.review.prints().iter().copied().take(1).collect());
         app.review.set_source(Source::LastTurn);
         app.review.show(changes);
-        app.reviewing = true;
+        app.show_beside(Tab::Changes);
     }),
     ("comments", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
-        app.reviewing = true;
+        app.show_beside(Tab::Changes);
         app.review.set_comments(vec![comment_on_writer(WRITER_LINE)]);
     }),
     ("comments-changed", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
-        app.reviewing = true;
+        app.show_beside(Tab::Changes);
         // Written before the agent turned the line into what it is now.
         app.review.set_comments(vec![comment_on_writer("        writeln!(self.file, \"{text}\").unwrap();")]);
     }),
     ("changes-find", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
-        app.reviewing = true;
+        app.show_beside(Tab::Changes);
         app.review.look_for("log");
     }),
     ("changes-files", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
-        app.reviewing = true;
+        app.show_beside(Tab::Changes);
         app.review.set_aside(Aside { tree: true, ..Aside::default() });
     }),
     ("changes-source", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
-        app.reviewing = true;
+        app.show_beside(Tab::Changes);
         app.review.offer(&outgoing(false).commits);
         app.review.open_sources();
     }),
@@ -763,13 +763,14 @@ const OWN: &[Scene] = &[
         app.state.turns.get_mut(&thread).expect("it has one").shared = true;
         app.choose_changes(Source::LastTurn);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
-        app.reviewing = true;
+        app.show_beside(Tab::Changes);
     }),
     ("changes-split", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: true, ..Changes::default() }));
         app.review.set_split(true);
-        (app.reviewing, app.sidebar, app.workspace) = (true, false, 760.0);
+        app.show_beside(Tab::Changes);
+        (app.sidebar, app.panel.wide) = (false, Some(760.0));
     }),
     ("files", |app| files(app, None)),
     ("file", |app| files(app, Some("src/log/writer.rs"))),
@@ -821,7 +822,7 @@ const OWN: &[Scene] = &[
     }),
     ("files-wide", |app| {
         files(app, Some("src/log/writer.rs"));
-        (app.sidebar, app.workspace) = (false, 760.0);
+        (app.sidebar, app.panel.wide) = (false, Some(760.0));
     }),
     ("terminal", |app| terminal(app, false)),
     ("terminal-tabs", |app| terminal_tabs(app)),
@@ -834,7 +835,7 @@ const OWN: &[Scene] = &[
             program("claude", "Claude Code", true),
             program("codex", "Codex", true),
         ];
-        app.adding.open();
+        app.strip.adding.open();
     }),
     ("terminal-split", |app| {
         terminal(app, false);
@@ -1460,7 +1461,7 @@ const OWN: &[Scene] = &[
     ("commit", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
-        app.reviewing = true;
+        app.show_beside(Tab::Changes);
         app.leaving = Some(Leaving { found: outgoing(false), ..Leaving::default() });
     }),
     ("commit-message", |app| {
@@ -1489,7 +1490,7 @@ const OWN: &[Scene] = &[
     ("commit-guarded", |app| {
         conversation(app, TurnState::Finished);
         app.review.show(Some(Changes { patch: CHANGES.into(), cut: false, ..Changes::default() }));
-        app.reviewing = true;
+        app.show_beside(Tab::Changes);
         let guarded = Some(Guard { pulls_only: true });
         let found = Outgoing {
             branch: Some("main".into()),
@@ -3101,7 +3102,7 @@ fn files(app: &mut App, shown: Option<&str>) {
         "README.md",
     ];
     app.files.list(Files { paths: paths.map(str::to_owned).to_vec(), cut: false });
-    (app.reviewing, app.tab) = (true, Tab::Files);
+    app.show_beside(Tab::Files);
     app.open_file(shown.unwrap_or("src/main.rs"), shown.map(|_| 20), &mut Tx::default());
     let content = Content::Text { text: WRITER.into(), version: "1".into() };
     match shown {
@@ -3200,8 +3201,7 @@ fn picture(name: &str, (width, height): (u32, u32)) -> Attachment {
 /// The browser beside the chat with a small web app `width` points wide: a bar, a heading, two lines and a button.
 fn browsing(app: &mut App, width: u32) {
     conversation(app, TurnState::Finished);
-    app.reviewing = true;
-    app.tab = crate::tabs::Tab::Browser;
+    app.show_beside(Tab::Browser);
     // A small web app: a bar, a heading, two lines and a button.
     let height = 760u32;
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);

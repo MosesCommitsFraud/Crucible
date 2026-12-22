@@ -1,12 +1,10 @@
 use std::rc::Rc;
 
 use crucible_chat::{Access, After, find_bar, gutter, minimap, transcript};
-use crucible_diff::review;
 use crucible_kit::{Look, button};
 use crucible_proto::Project;
 use crucible_theme::{Theme, font, size};
 use rune::{Cx, El, Titlebar, col, el, row, text};
-use rune_kit::SplitPane;
 
 use crate::app::App;
 use crate::attach;
@@ -40,7 +38,7 @@ pub const CHAT: Access<App> = Access {
     run: App::run_in_terminal,
 };
 
-const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
+pub const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     read: |app| &app.review,
     write: |app| &mut app.review,
     choose: App::choose_changes,
@@ -103,42 +101,21 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let mut layer = Vec::new();
     app.wide.set(cx.window_size().0);
     let room = cx.window_size().0 - sidebar::width(app);
-    let pane = pane(app, room);
-    app.roomy.set(info::fits(pane));
-    let column = info::fits(pane) && info::is_there(app) && info::shown(app);
-    let width = if column { info::lane(pane, look.chat) } else { pane };
-    let below = terminals::high(app, &look, cx.window_size().1);
-    let rest = cx.window_size().1 - below;
-    let body = main(app, &look, width, rest, &mut layer);
-
-    let chat = col()
-        .key("chat")
-        .on_drop_files(|app: &mut App, files, _| app.attach_files(files))
-        .on_drop_hover(|app: &mut App, over, _| app.dropping = over)
-        .w_full()
-        .h_full()
-        .min_w(0.0)
-        .min_h(0.0)
-        .child(header(app, &look, lights, buttons, &mut layer))
-        .child(if column {
-            let info = info::column(app, &look, pane, rest - look.bar, &mut layer);
-            let body = col().key("lane").w(width).h_full().child(body);
-            row().key("with-info").w_full().grow(1.0).min_h(0.0).child(body).child(info)
-        } else {
-            body
-        })
-        .children(terminals::drawer(app, &look, below))
-        .children(crate::trouble::banner(app, &look, width));
+    let stands = tabs::place(app, cx.window_size().0, room);
+    // The panel in its place leaves nothing of the chat to be seen.
+    let chat = (stands != tabs::Place::Alone).then(|| {
+        chat(app, &look, tabs::width(stands, room), cx.window_size().1, (lights, buttons), &mut layer)
+    });
+    let panel = tabs::body(app, &look, stands, (cx.window_size().0, room), (lights, buttons), &mut layer);
     let card = col().key("card").grow(1.0).min_w(0.0).min_h(0.0).h_full().fill(look.theme.card).child(
         if app.breakage.is_some() {
             broken::page(app, &look)
-        } else if app.beside() {
-            beside(app, &look, chat, room, buttons, &mut layer)
         } else {
-            chat
+            row().key("panes").w_full().h_full().children(chat).children(panel)
         },
     );
     let bar = if lights > 0.0 || buttons > 0.0 { look.bar } else { 0.0 };
+    tabs::sheet(app, &look, stands, bar, &mut layer);
     settings::window(app, &look, cx.window_size(), bar, &mut layer);
     sidebar::menus(app, &look, &mut layer);
     themes::panel(app, &look, cx.window_size(), &mut layer);
@@ -186,6 +163,43 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     rune_kit::root(window, layer)
 }
 
+/// The open thread or whatever page there is in its place, this wide and high.
+fn chat(
+    app: &App,
+    look: &Look,
+    wide: f32,
+    high: f32,
+    (lights, buttons): (f32, f32),
+    layer: &mut Vec<El>,
+) -> El {
+    app.roomy.set(info::fits(wide));
+    let column = info::fits(wide) && info::is_there(app) && info::shown(app);
+    let width = if column { info::lane(wide, look.chat) } else { wide };
+    let below = terminals::high(app, look, high);
+    let rest = high - below;
+    let body = main(app, look, width, rest, layer);
+    let head = header(app, look, lights, buttons, layer);
+    let body = if column {
+        let info = info::column(app, look, wide, rest - look.bar, layer);
+        let body = col().key("lane").w(width).h_full().child(body);
+        row().key("with-info").w_full().grow(1.0).min_h(0.0).child(body).child(info)
+    } else {
+        body
+    };
+    col()
+        .key("chat")
+        .on_drop_files(|app: &mut App, files, _| app.attach_files(files))
+        .on_drop_hover(|app: &mut App, over, _| app.dropping = over)
+        .w(wide)
+        .h_full()
+        .min_w(0.0)
+        .min_h(0.0)
+        .child(head)
+        .child(body)
+        .children(terminals::drawer(app, look, below))
+        .children(crate::trouble::banner(app, look, width))
+}
+
 /// How high the row at the top of the window is, and whether the system draws its buttons into it. Windows has
 /// lower ones than the others.
 fn bar(app: &App) -> (f32, bool) {
@@ -194,34 +208,6 @@ fn bar(app: &App) -> (f32, bool) {
         Some(_) => (size::BAR_WINDOWS, true),
         None if cfg!(windows) && app.lights.is_none() => (size::BAR_WINDOWS, true),
         None => (size::BAR, true),
-    }
-}
-
-/// The chat with the changes next to it, or over it if there is no room for both.
-fn beside(app: &App, look: &Look, chat: El, room: f32, buttons: f32, layer: &mut Vec<El>) -> El {
-    let changes = |layer: &mut Vec<El>| {
-        let changes = review(app, look, REVIEW, layer).grow(1.0).shrink().min_h(0.0);
-        col().w_full().grow(1.0).min_h(0.0).child(changes)
-    };
-    let beside = tabs::beside(app, look, buttons, changes, layer);
-    SplitPane::horizontal(1.0 - app.workspace / room, chat, beside)
-        .key("workspace")
-        .min_sizes(size::PANE_MIN, size::PANE_MIN)
-        .overlay_below(2.0 * size::PANE_MIN)
-        .on_overlay_dismiss(App::close_beside)
-        .divider_color(look.theme.line)
-        .label(look.texts.resize)
-        .on_change(move |app: &mut App, ratio| app.workspace = (1.0 - ratio) * room)
-        .on_double_press(|app: &mut App| app.workspace = size::WORKSPACE)
-        .build(&look.theme.kit)
-}
-
-/// How wide the chat gets on a card this wide.
-fn pane(app: &App, room: f32) -> f32 {
-    if app.beside() && room >= 2.0 * size::PANE_MIN {
-        (room - app.workspace).clamp(size::PANE_MIN, room - size::PANE_MIN)
-    } else {
-        room
     }
 }
 

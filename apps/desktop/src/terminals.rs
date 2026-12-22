@@ -133,7 +133,7 @@ impl App {
     /// The group that is seen there.
     pub fn group(&self, spot: Spot) -> Option<&Group> {
         let rack = self.rack()?;
-        match (spot, self.tab) {
+        match (spot, self.panel.shown) {
             (Spot::Below, _) => rack.below().filter(|_| rack.open),
             (Spot::Beside, Tab::Terminal(id)) => rack.of(id).filter(|_| self.beside()),
             _ => None,
@@ -169,13 +169,14 @@ impl App {
         self.look_at_terminal();
     }
 
-    /// Gives every terminal of this place a group, and takes those out that are gone.
-    fn sort_terminals(&mut self) {
-        let Some(place) = self.terminal_place() else { return };
+    /// Gives every terminal of this place a group, and takes those out that are gone. `false` if it is not known
+    /// yet which there are.
+    fn sort_terminals(&mut self) -> bool {
+        let Some(place) = self.terminal_place() else { return true };
         let home = Thing::at(place).and_then(|it| self.others.homes.of(it));
         if !self.heard_terminals.contains(&home) {
             // Those that were there before may still come.
-            return;
+            return false;
         }
         let mut known: Vec<_> = self.own_terminals().map(|it| it.id).collect();
         // Those being opened have a place already where they were asked for.
@@ -183,35 +184,19 @@ impl App {
             self.rack().into_iter().flat_map(|rack| self.opening.iter().filter(|it| rack.of(**it).is_some()));
         known.extend(asked);
         if self.rack().is_none() && known.is_empty() {
-            return;
+            return true;
         }
         if let Some(rack) = self.rack_mut() {
             rack.sort(&known);
         }
+        true
     }
 
     /// Follows the terminals that are seen, and only those.
     pub fn look_at_terminal(&mut self) {
-        let tab = match self.tab {
-            Tab::Terminal(id) => self.rack().and_then(|rack| {
-                let at = rack.groups(Spot::Beside).iter().position(|it| it.ids.contains(&id))?;
-                Some((at, rack.groups(Spot::Beside)[at].ids.clone()))
-            }),
-            _ => None,
-        };
-        self.sort_terminals();
-        if let (Tab::Terminal(id), Some(rack)) = (self.tab, self.rack())
-            && rack.of(id).is_none()
-        {
-            let tabs = rack.groups(Spot::Beside);
-            let (at, ids) = tab.unwrap_or_default();
-            // The others of the tab stay where they are. Without them, the tab next to it is shown.
-            let left = tabs.iter().find(|it| it.ids.iter().any(|it| ids.contains(it)));
-            let near = left.or_else(|| tabs.get(at.saturating_sub(1)));
-            self.tab = near.map_or(Tab::Changes, |it| Tab::Terminal(it.active));
-            if self.tab == Tab::Changes && self.reviewing {
-                self.look_at_changes();
-            }
+        let before = self.tabs_of_terminals();
+        if self.sort_terminals() {
+            self.follow_terminals(&before);
         }
         let mut seen = std::mem::take(&mut self.seen);
         for (places, spot) in seen.0.chunks_mut(MOST).zip([Spot::Below, Spot::Beside]) {
@@ -309,10 +294,7 @@ impl App {
         let Some(rack) = self.rack_mut() else { return };
         rack.activate(id);
         if rack.groups(Spot::Beside).iter().any(|it| it.ids.contains(&id)) {
-            if !self.reviewing {
-                self.toggle_review();
-            }
-            self.turn_to(Tab::Terminal(id));
+            self.show_beside(Tab::Terminal(id));
         } else {
             rack.open = true;
             self.look_at_terminal();

@@ -16,6 +16,7 @@ use crate::overview::{Grouping, Order};
 use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
 use crate::stash::Stashed;
+use crate::tabs::Panel;
 use crate::terminals::Rack;
 
 const FILE: &str = "window.json";
@@ -51,9 +52,9 @@ pub struct Kept {
     pub terminals: Vec<Rack>,
     /// The page for the first start was left.
     pub started: bool,
-    /// The changes beside the chat: whether they are shown, how wide and in how many columns.
-    pub reviewing: bool,
-    pub workspace: Option<f32>,
+    /// What stands beside the chats.
+    pub panels: BTreeMap<ThreadId, Panel>,
+    /// Whether changes are shown in two columns.
     pub split: bool,
     pub aside: Aside,
     pub files: Habits,

@@ -1,5 +1,5 @@
-//! What the window itself says at its top right for a few seconds, about threads other than the open one. The
-//! stack and its measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
+//! What the window itself says at its top right for a few seconds, about threads other than the open one and about
+//! what the user began. The stack and its measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
 
 use std::time::Duration;
 
@@ -13,7 +13,21 @@ use rune_kit::headless::{ToastEntry, ToastEvent, ToastPage, ToastStack};
 use crate::app::App;
 use crate::notices::{Told, Why};
 
-pub type Toasts = ToastStack<Told>;
+pub type Toasts = ToastStack<Toast>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Toast {
+    Thread(Told),
+    Words { title: String, about: Option<String>, tone: Tone },
+}
+
+/// How something ended that no thread is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Good,
+    /// Stays until the user closes it.
+    Warning,
+}
 
 /// How long one stays, in seconds. The time stands still while the pointer is on them or the window is not used.
 const STAYS: f64 = 5.0;
@@ -40,7 +54,14 @@ impl App {
         let now = self.seconds();
         // One thread has one at a time.
         let key = told.thread.to_string();
-        self.toasts.step(ToastEvent::Shown { key, options: told, secs: Some(STAYS), now });
+        self.toasts.step(ToastEvent::Shown { key, options: Toast::Thread(told), secs: Some(STAYS), now });
+    }
+
+    pub fn say(&mut self, title: String, about: Option<String>, tone: Tone) {
+        let now = self.seconds();
+        let secs = (tone == Tone::Good).then_some(STAYS);
+        let options = Toast::Words { title: title.clone(), about, tone };
+        self.toasts.step(ToastEvent::Shown { key: title, options, secs, now });
     }
 
     fn close_toast(&mut self, id: u64) {
@@ -67,8 +88,8 @@ impl App {
             return false;
         }
         let now = self.seconds();
-        let over = |it: &&ToastEntry<Told>| {
-            let thread = it.options.thread;
+        let over = |it: &&ToastEntry<Toast>| {
+            let Toast::Thread(Told { thread, .. }) = it.options else { return false };
             !self.settings.notices.inside || self.sees(thread) || !self.state.threads.contains_key(&thread)
         };
         let over: Vec<u64> = self.toasts.entries().iter().filter(over).map(|it| it.id).collect();
@@ -175,36 +196,49 @@ fn surface(id: u64, look: &Look, (width, high): (f32, f32)) -> El {
 }
 
 /// What one says, and how high it is with that.
-fn content(entry: &ToastEntry<Told>, look: &Look, width: f32) -> (El, f32) {
+fn content(entry: &ToastEntry<Toast>, look: &Look, width: f32) -> (El, f32) {
     let (texts, t) = (look.texts, &look.theme.t);
-    let Told { thread, title, why } = &entry.options;
-    let (id, thread) = (entry.id, *thread);
-    let name = if title.is_empty() { texts.new_thread } else { title };
-    let act = Button::new(texts.open_thread).kind(Kind::Main).size(Size::Xs).build(
-        look,
-        move |app: &mut App, _: &mut Tx| {
+    let (said, name, (glyph, ink), thread) = match &entry.options {
+        Toast::Thread(Told { thread, title, why }) => {
+            let name = if title.is_empty() { texts.new_thread } else { title };
+            (why.text(texts), name, sign(*why, look), Some(*thread))
+        }
+        Toast::Words { title, about, tone } => {
+            let sign = match tone {
+                Tone::Good => (&icons::CIRCLE_CHECK, t.success),
+                Tone::Warning => (&icons::ALERT_TRIANGLE, t.warning),
+            };
+            (title.as_str(), about.as_deref().unwrap_or_default(), sign, None)
+        }
+    };
+    let id = entry.id;
+    let act = thread.map(|thread| {
+        let open = move |app: &mut App, _: &mut Tx| {
             app.close_toast(id);
             app.open_told(thread);
-        },
-    );
+        };
+        Button::new(texts.open_thread).kind(Kind::Main).size(Size::Xs).build(look, open).key("open")
+    });
     /// Around the words of the button.
     const BUTTON: f32 = 16.0 + 2.0;
-    let taken = rune::text::measure(texts.open_thread, &[], font::SMALL_MEDIUM, None).0.ceil() + BUTTON;
+    let button = || rune::text::measure(texts.open_thread, &[], font::SMALL_MEDIUM, None).0.ceil() + BUTTON;
+    let taken = if act.is_some() { button() } else { 0.0 };
     let [left, top, right] = PAD;
     let words = width - 2.0 * EDGE - left - right - 6.0 - taken;
     let lines =
         |it: &str, style: TextStyle, room: f32| rune::text::measure(it, &[], style, Some(room)).1.ceil();
-    let said = why.text(texts);
-    let high = lines(said, TITLE, words - 24.0) + 2.0 + lines(name, ABOUT, words);
-    let (glyph, ink) = sign(*why, look);
+    let about = if name.is_empty() { 0.0 } else { 2.0 + lines(name, ABOUT, words) };
+    let high = lines(said, TITLE, words - 24.0) + about;
     let head = row()
         .key("head")
         .w_full()
         .gap(8.0)
         .child(row().h(20.0).center_y().child(icon(glyph, size::ICON).color(ink).a11y_hidden()))
-        .child(text(said).key("title").font(TITLE).color(t.foreground).wrap().shrink());
-    let about = text(name.to_owned()).key("about").font(ABOUT).color(t.muted_foreground).wrap();
-    let said = col().key("said").w(words).gap(2.0).child(head).child(about.wrap_anywhere());
+        .child(text(said.to_owned()).key("title").font(TITLE).color(t.foreground).wrap().shrink());
+    let about = (!name.is_empty()).then(|| {
+        text(name.to_owned()).key("about").font(ABOUT).color(t.muted_foreground).wrap().wrap_anywhere()
+    });
+    let said = col().key("said").w(words).gap(2.0).child(head).children(about);
     let content = row()
         .key("content")
         .w_full()
@@ -216,6 +250,6 @@ fn content(entry: &ToastEntry<Told>, look: &Look, width: f32) -> (El, f32) {
         .center_y()
         .justify_between()
         .child(said)
-        .child(act.key("open"));
+        .children(act);
     (content, high + 2.0 * (top + EDGE))
 }

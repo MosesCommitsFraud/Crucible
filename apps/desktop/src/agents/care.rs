@@ -293,7 +293,9 @@ impl App {
 
     /// Asks for all that the page shows besides the accounts. With `fresh`, their makers are asked as well.
     pub fn ask_care(&self, fresh: bool) {
-        if let Some(link) = self.link.as_ref().filter(|_| self.page == Some(Page::Agents)) {
+        if let Some(link) =
+            self.link.as_ref().filter(|_| self.page == Some(Page::Agents) || crate::start::shown(self))
+        {
             link.installs(fresh);
             link.upkeep(None);
         }

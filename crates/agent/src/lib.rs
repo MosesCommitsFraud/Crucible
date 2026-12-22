@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod elicit;
 mod form;
 pub mod history;
+pub mod past;
 pub mod process;
 pub mod prompt;
 pub mod question;

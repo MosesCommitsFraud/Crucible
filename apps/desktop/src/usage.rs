@@ -148,7 +148,7 @@ pub struct Counted {
 
 impl Counted {
     /// The agents whose records nobody has allowed or forbidden to read yet.
-    fn undecided(&self) -> impl Iterator<Item = &Records> {
+    pub fn undecided(&self) -> impl Iterator<Item = &Records> {
         self.elsewhere.iter().flat_map(|it| &it.records).filter(|it| it.allowed.is_none())
     }
 }
@@ -177,7 +177,7 @@ pub struct Spending {
 }
 
 impl Spending {
-    fn of(&mut self, home: Option<&str>) -> &mut Counted {
+    pub fn of(&mut self, home: Option<&str>) -> &mut Counted {
         match home {
             Some(address) => self.others.entry(address.to_owned()).or_default(),
             None => &mut self.here,
@@ -247,7 +247,7 @@ impl App {
     }
 
     /// Allows or forbids to read the records of an account.
-    fn allow_records(&mut self, home: Option<&str>, account: &str, allowed: bool) {
+    pub fn allow_records(&mut self, home: Option<&str>, account: &str, allowed: bool) {
         let since = (self.clock)().saturating_sub(KNOWN);
         if let Some(link) = &self.link {
             self.spending.of(home).reading = true;
@@ -261,6 +261,9 @@ impl App {
         match result {
             Ok(found) => (counted.elsewhere, counted.unread) = (Some(found), None),
             Err(failure) => counted.unread = Some(failure),
+        }
+        if home.is_none() {
+            self.allow_undecided();
         }
         self.spending.refreshing &= self.spending.busy();
     }

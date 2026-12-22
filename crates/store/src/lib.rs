@@ -382,14 +382,19 @@ pub fn agents(path: &Path) -> Result<HashMap<ThreadId, (String, Option<String>)>
     Ok(agents)
 }
 
-/// The providers' ids of all conversations that threads had, also those that were taken back.
-pub fn natives(path: &Path) -> Result<HashSet<String>> {
+/// The providers' ids of all conversations that threads had, also those that were taken back, and since when they
+/// are Crucible's: from their beginning, unless the thread was brought in.
+pub fn natives(path: &Path) -> Result<HashMap<String, Time>> {
     let db = reading(path)?;
     let mut query = db.prepare(
-        "SELECT data ->> 'native' FROM threads WHERE data ->> 'native' IS NOT NULL
-         UNION SELECT data ->> '$.at.native' FROM turns WHERE data ->> '$.at.native' IS NOT NULL",
+        "SELECT data ->> 'native', coalesce(data ->> 'brought', 0) FROM threads
+         WHERE data ->> 'native' IS NOT NULL
+         UNION SELECT turns.data ->> '$.at.native', coalesce(threads.data ->> 'brought', 0)
+         FROM turns LEFT JOIN threads ON threads.id = turns.thread
+         WHERE turns.data ->> '$.at.native' IS NOT NULL",
     )?;
-    let natives = query.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let natives =
+        query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     Ok(natives)
 }
 

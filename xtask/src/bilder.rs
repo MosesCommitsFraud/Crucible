@@ -18,6 +18,7 @@ const BESIDE: &[(&str, &str)] = &[
     ("about", "einstellungen-about"),
     ("harbor", "gespraech"),
     ("harbor-add-project", "projekt-hinzufuegen"),
+    ("harbor-welcome", "willkommen"),
     ("harbor-approval", "freigabe"),
     ("harbor-code", "gespraech-code"),
     ("harbor-commands", "menue-befehle"),

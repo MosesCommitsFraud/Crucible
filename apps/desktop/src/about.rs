@@ -1,6 +1,6 @@
 //! What this program is, which version of it runs, and whose work it contains.
 
-use crucible_kit::{Button, Look, Size};
+use crucible_kit::{Button, Kind, Look, Size};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, TextStyle, Tx, col, icon, row, text};
 
@@ -24,7 +24,11 @@ fn written(app: &App) -> String {
 
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
-    let own = [version(app, look)].into_iter().chain(app.updates.on().then(|| track(app, look, layer)));
+    let open = Button::new(texts.open_page).kind(Kind::Outline).size(Size::Sm).said(texts.welcome_page);
+    let open = open.build(look, |app: &mut App| app.start_again_with(false)).key("open");
+    let welcome = line(look, texts.welcome_page, Some(texts.welcome_page_detail)).key("welcome").child(open);
+    let track = app.updates.on().then(|| track(app, look, layer));
+    let own = [version(app, look)].into_iter().chain(track).chain([welcome]);
     let words = if app.licenses { texts.licenses_hide } else { texts.licenses_show };
     let show = Button::new(words).size(Size::Sm).build(look, |app: &mut App| app.licenses = !app.licenses);
     let work = line(look, texts.work_of_others, Some(texts.work_of_others_detail));

@@ -1,34 +1,41 @@
 //! The projects that agents have worked in before Crucible.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crucible_proto::KnownProject;
+use crucible_proto::{KnownProject, Time};
+
+/// An agent was in a folder, and when, if that was a conversation.
+#[derive(Clone)]
+pub struct Worked {
+    pub agent: String,
+    pub folder: PathBuf,
+    pub at: Option<Time>,
+}
 
 /// Leaves out what is gone and what nobody would call a project. Sorted by name.
-pub fn projects(
-    found: Vec<(String, Vec<PathBuf>)>,
-    home: Option<&Path>,
-    temporary: &[PathBuf],
-) -> Vec<KnownProject> {
-    let mut known: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
-    for (agent, folders) in found {
+pub fn projects(worked: Vec<Worked>, home: Option<&Path>, temporary: &[PathBuf]) -> Vec<KnownProject> {
+    let mut known: HashMap<PathBuf, Option<KnownProject>> = HashMap::new();
+    for Worked { agent, folder, at } in worked {
         // On Windows some agents write slashes.
-        for folder in folders.iter().map(|it| it.components().collect::<PathBuf>()) {
-            if is_project(&folder, home) && !temporary.iter().any(|it| folder.starts_with(it)) {
-                let agents = known.entry(folder).or_default();
-                if !agents.contains(&agent) {
-                    agents.push(agent.clone());
-                }
-            }
+        let folder: PathBuf = folder.components().collect();
+        // There may be thousands of conversations, but few folders.
+        let project = known.entry(folder).or_insert_with_key(|it| {
+            let fits = is_project(it, home) && !temporary.iter().any(|other| it.starts_with(other));
+            fits.then(|| KnownProject { root: it.to_string_lossy().into(), ..KnownProject::default() })
+        });
+        let Some(project) = project else { continue };
+        if !project.agents.contains(&agent) {
+            project.agents.push(agent);
         }
+        project.threads += u32::from(at.is_some());
+        project.latest = project.latest.max(at);
     }
-    let mut known: Vec<_> = known.into_iter().collect();
-    known.sort_by_cached_key(|it| it.0.file_name().map(|name| name.to_string_lossy().to_lowercase()));
-    known
-        .into_iter()
-        .map(|(root, agents)| KnownProject { root: root.to_string_lossy().into(), agents })
-        .collect()
+    let mut known: Vec<_> = known.into_iter().filter_map(|(folder, it)| Some((folder, it?))).collect();
+    known.sort_by_cached_key(|(folder, _)| {
+        (folder.file_name().map(|name| name.to_string_lossy().to_lowercase()), folder.clone())
+    });
+    known.into_iter().map(|it| it.1).collect()
 }
 
 fn is_project(folder: &Path, home: Option<&Path>) -> bool {
@@ -58,18 +65,25 @@ mod tests {
             std::fs::create_dir_all(home.join(folder)).unwrap();
         }
         std::fs::write(home.join("code/tree/.git"), "gitdir: elsewhere").unwrap();
-        let at = |it: &[&str]| it.iter().map(|it| home.join(it)).collect::<Vec<_>>();
-        let found = vec![
-            ("One".into(), at(&["code/b", "", "code/gone", "code/tree", "code/b/.claude/worktrees/x"])),
-            ("Two".into(), at(&["code/b/", "code/A"])),
-        ];
-        let known = projects(found.clone(), Some(home), &[]);
+        let at =
+            |agent: &str, folder: &str, at| Worked { agent: agent.into(), folder: home.join(folder), at };
+        let none =
+            ["", "code/gone", "code/tree", "code/b/.claude/worktrees/x"].map(|it| at("One", it, Some(9)));
+        let found = [at("One", "code/b", None), at("Two", "code/b/", Some(3)), at("One", "code/b", Some(7))];
+        let found = found.into_iter().chain(none).chain([at("Two", "code/A", None)]).collect();
+        let known = projects(found, Some(home), &[]);
         let path = |it: &str| home.join(it).components().collect::<PathBuf>().to_string_lossy().into_owned();
         assert_eq!(
             known,
             [
-                KnownProject { root: path("code/A"), agents: vec!["Two".into()] },
-                KnownProject { root: path("code/b"), agents: vec!["One".into(), "Two".into()] },
+                KnownProject { root: path("code/A"), agents: vec!["Two".into()], ..KnownProject::default() },
+                KnownProject {
+                    root: path("code/b"),
+                    agents: vec!["One".into(), "Two".into()],
+                    threads: 2,
+                    latest: Some(7),
+                    ..KnownProject::default()
+                },
             ]
         );
     }

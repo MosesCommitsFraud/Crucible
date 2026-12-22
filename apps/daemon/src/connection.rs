@@ -660,6 +660,11 @@ async fn read(
                 continue;
             }
             Call::KnownProjects => engine.known_projects().await,
+            Call::BringThreads { project } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.bring_threads(project).await });
+                continue;
+            }
             Call::Skills { account, project } => engine.skills(account, project).await,
             Call::SwitchServer { account, name, on } => engine.switch_server(account, name, on).await,
             Call::PauseAgents { paused } => engine.pause_agents(paused).await,

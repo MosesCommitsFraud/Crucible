@@ -362,6 +362,7 @@ mod tests {
             ahead: false,
             gone: None,
             came: None,
+            brought: None,
             native: None,
             generation: 0,
             created: 0,

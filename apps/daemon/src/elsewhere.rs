@@ -235,7 +235,7 @@ impl Reading {
     }
 
     /// Everything since then, without the conversations that Crucible had itself.
-    pub fn spent(&mut self, sources: &[Source], own: &HashSet<String>, since: Time) -> Elsewhere {
+    pub fn spent(&mut self, sources: &[Source], own: &HashMap<String, Time>, since: Time) -> Elsewhere {
         let records = sources.iter().map(|it| Records {
             account: it.account.clone(),
             folders: it.history.folders.iter().map(|it| it.to_string_lossy().into()).collect(),
@@ -295,7 +295,7 @@ impl Reading {
         });
     }
 
-    fn sum(&self, sources: &[&Source], own: &HashSet<String>, since: Time) -> Vec<Use> {
+    fn sum(&self, sources: &[&Source], own: &HashMap<String, Time>, since: Time) -> Vec<Use> {
         let mut answers: Vec<(&Source, &Answer)> = Vec::new();
         for source in sources {
             let kept = self.kept.iter().filter(|(place, _)| place.0 == source.account);
@@ -304,12 +304,14 @@ impl Reading {
         }
         // A conversation that goes on from another one repeats it. What Crucible had comes first, so that a copy
         // of it does not count either. A copy says the same time, so the name decides, always in the same way.
-        let place = |it: &Answer| (!own.contains(&*it.session), it.at);
+        // One that was brought in began elsewhere.
+        let ours = |it: &Answer| own.get(&*it.session).is_some_and(|from| it.at >= *from);
+        let place = |it: &Answer| (!ours(it), it.at);
         answers.sort_by(|(_, a), (_, b)| place(a).cmp(&place(b)).then_with(|| a.session.cmp(&b.session)));
         let mut seen = HashSet::new();
         let mut uses: BTreeMap<_, Use> = BTreeMap::new();
         for (source, answer) in answers {
-            if !seen.insert((&source.account, answer.key)) || own.contains(&*answer.session) {
+            if !seen.insert((&source.account, answer.key)) || ours(answer) {
                 continue;
             }
             let place = (answer.at / HOUR, &source.account, &answer.model, &answer.effort, &answer.folder);
@@ -359,7 +361,7 @@ fn read(path: &Path, source: &Source, before: Option<Conversation>) -> std::io::
 }
 
 /// All files of lines below a folder. One that is not there has none.
-fn conversations(folder: &Path, found: &mut Vec<(PathBuf, Metadata)>) {
+pub fn conversations(folder: &Path, found: &mut Vec<(PathBuf, Metadata)>) {
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         // Does not follow links, so it comes to an end.
         let (path, Ok(about)) = (entry.path(), entry.metadata()) else { continue };
@@ -422,9 +424,10 @@ mod tests {
             folders: vec![folder.clone(), dir.path().join("gone")],
             reader: || Box::new(Lines),
             price: |it| (&*it.model == "m").then_some(0.5),
+            teller: None,
         };
         let sources = [Source { account: "one".into(), history }];
-        let own = HashSet::from(["own".to_owned()]);
+        let own = HashMap::from([("own".to_owned(), 0)]);
         let mut reading = Reading::open(&profile, hour(60)).unwrap();
         let spent = reading.spent(&sources, &own, hour(1));
         assert_eq!((spent.records[0].allowed, spent.uses.len(), reading.known.len()), (None, 0, 0));

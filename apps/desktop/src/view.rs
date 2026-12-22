@@ -180,8 +180,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .children(slide.beside("sidebar-place", Edge::Leading, sidebar::width(app), sidebar))
         .child(card)
         // Above both, as they stay where they are when the sidebar goes.
-        .child(sidebar::edge(app, &look, high))
-        .child(sidebar::toggle(app, &look, lights));
+        .children((!start::shown(app)).then(|| sidebar::edge(app, &look, high)))
+        .children((!start::shown(app)).then(|| sidebar::toggle(app, &look, lights)));
     #[cfg(debug_assertions)]
     layer.extend(app.buttons.filter(|it| *it > 0.0).map(|it| crate::demo::caption(it, &look)));
     #[cfg(debug_assertions)]
@@ -268,7 +268,7 @@ fn bar(app: &App) -> (f32, bool) {
 /// `high` is how high the window is.
 fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> El {
     if start::shown(app) {
-        return start::page(app, look);
+        return start::page(app, look, width);
     }
     let open = app.open.is_some();
     let asks = crate::question::panel(app, look, high);

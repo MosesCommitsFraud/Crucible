@@ -4,6 +4,7 @@
 mod history;
 mod install;
 mod items;
+mod past;
 mod protocol;
 mod question;
 mod translate;
@@ -164,6 +165,7 @@ impl Provider for Codex {
             folders: ["sessions", "archived_sessions"].map(|it| folder.join(it)).to_vec(),
             reader: || Box::new(history::Codex::default()),
             price: history::price,
+            teller: Some(|| Box::new(past::Codex::default())),
         })
     }
 

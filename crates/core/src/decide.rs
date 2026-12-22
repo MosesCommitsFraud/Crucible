@@ -87,6 +87,12 @@ pub enum Input {
     TakenOver {
         thread: Box<Thread>,
     },
+    /// A conversation that the agent's program had before Crucible, with everything that was said in it.
+    Brought {
+        thread: Box<Thread>,
+        turns: Vec<Turn>,
+        items: Vec<Item>,
+    },
     /// The computer the thread came from gave it up.
     Arrived {
         thread: ThreadId,
@@ -262,6 +268,19 @@ impl State {
             | Input::HandedOver { .. }
             | Input::TakenOver { .. }
             | Input::Arrived { .. }) => self.hand_over(input),
+            Input::Brought { thread, turns, items } => {
+                let same = |it: &&Thread| it.account == thread.account && it.native == thread.native;
+                if thread.native.is_none() || self.threads.values().any(|it| same(&it)) {
+                    return Ok(Decision::default());
+                }
+                if let Some(project) = thread.project {
+                    self.project(project)?;
+                }
+                let turns = turns.into_iter().map(Event::Turn);
+                let events = std::iter::once(Event::Thread(*thread)).chain(turns);
+                let events = events.chain(items.into_iter().map(Event::Item)).collect();
+                Ok(Decision { events, ..Decision::default() })
+            }
             Input::StopTimedOut { thread, turn } => {
                 let stuck = self
                     .turns
@@ -507,6 +526,7 @@ impl State {
                     ahead: false,
                     gone: None,
                     came: None,
+                    brought: None,
                     generation: 0,
                     created: context.now,
                     updated: context.now,
@@ -766,6 +786,7 @@ impl State {
             rewound: None,
             gone: None,
             came: None,
+            brought: None,
             generation: 0,
             created: context.now,
             updated: context.now,

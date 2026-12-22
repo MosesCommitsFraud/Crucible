@@ -13,6 +13,7 @@ use rune::{TextEdit, Tx};
 
 use crate::app::App;
 use crate::environments::join;
+use crate::environments::renew::Renewal;
 
 /// Something that belongs to one computer. Their ids are unique everywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -68,6 +69,8 @@ pub struct Other {
     /// What it does by itself, once it said so.
     pub terms: Option<crucible_proto::Terms>,
     pub version: Option<String>,
+    /// It is getting the daemon that came with this window.
+    pub renewal: Option<Renewal>,
     /// How busy it is, as it said last. Kept while it cannot be reached, for the addresses that wake it.
     pub load: Option<crucible_proto::Load>,
 }
@@ -182,6 +185,7 @@ impl App {
             accounts: Vec::new(),
             terms: None,
             version: None,
+            renewal: None,
             load: None,
         });
     }
@@ -213,6 +217,7 @@ impl App {
         self.vms.known.remove(&Some(address.clone()));
         if let Some(other) = self.others.get_mut(address) {
             other.reach = Reach::Off;
+            other.renewal = None;
         }
         if self.open.is_some_and(|it| !self.state.threads.contains_key(&it)) {
             self.new_thread(None);
@@ -258,9 +263,15 @@ impl App {
         // What was on its way when it was switched off comes too late.
         let Some(other) = self.others.get_mut(address).filter(|it| it.reach != Reach::Off) else { return };
         match update {
-            Update::Met { version, .. } => other.version = Some(version),
+            Update::Met { version, .. } => {
+                other.version = Some(version.clone());
+                self.renewal_goes_on(address, Some(&version));
+            }
             Update::Broken(broken) => other.reach = Reach::Lost(broken.detail),
-            Update::Disconnected { reason } => other.reach = Reach::Lost(reason),
+            Update::Disconnected { reason } => {
+                other.reach = Reach::Lost(reason);
+                self.renewal_goes_on(address, None);
+            }
             Update::Terminals { terminals } => self.terminals_of(Some(address), terminals),
             Update::Resumed => {
                 other.reach = Reach::Connected;

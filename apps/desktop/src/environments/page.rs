@@ -5,7 +5,7 @@ use crucible_theme::{font, icons};
 use rune::{El, TextEdit, row, spacer, text};
 use rune_kit::TextInput;
 
-use super::{NAME, join, map, row as line, shares};
+use super::{NAME, join, map, renew, row as line, shares};
 use crate::app::App;
 use crate::confirm::Confirm;
 use crate::settings::{card, headed};
@@ -29,6 +29,11 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
         .enabled(app.link.is_some())
         .build(look, App::add_machine)
         .key("add");
+    let behind = app.all_behind();
+    let renew = (!behind.is_empty()).then(|| {
+        let button = Button::new(texts.update_all).kind(Kind::GhostMuted).size(Size::Xs);
+        button.build(look, move |app: &mut App| app.ask_to_renew(behind.clone())).key("renew-all")
+    });
     let head = row()
         .key("head")
         .w_full()
@@ -39,6 +44,7 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
         .child(text(texts.environments).key("title").font(font::SECTION).color(t.foreground))
         .child(views)
         .child(spacer())
+        .children(renew)
         .child(add);
     let body = if listed {
         card(look, app.homes().iter().map(|it| line::line(app, it, look, layer)).collect())
@@ -76,6 +82,7 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
         }
         .show(look, layer);
     }
+    renew::dialog(app, look, layer);
     if let Some(address) = &app.others.removing {
         let title = texts.remove_environment_title.replacen("{}", &app.name_of(&Some(address.clone())), 1);
         Confirm {

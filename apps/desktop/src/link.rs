@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::Result;
-use crucible_client::ssh::{Found as Brought, Host, Keys, Trouble};
+use crucible_client::ssh::{Found as Brought, Host, Keys, Trouble, program_for};
 use crucible_client::{Client, ClientError, Profile, Route, Sink, Update, Watching};
 use crucible_diff::{Kinds, by_kind};
 use crucible_files::{Change, Save};
@@ -82,6 +82,8 @@ pub enum News {
     OtherLoad(Arc<str>, Result<crucible_proto::Load, Failure>),
     Looked(Host, Result<Brought, Trouble>),
     Keys(Host, Result<Keys, Trouble>),
+    /// The new daemon is on that computer, or not. An inner `None` says that this program brings none for it.
+    Renewed(Arc<str>, Result<(), Option<Trouble>>),
     /// For the path that was asked for.
     Folder(Option<Arc<str>>, String, Result<Folder, Failure>),
     /// The last is whether there is one without a commit yet.
@@ -307,6 +309,7 @@ enum Wish {
     Trust(Host, Keys),
     /// Puts this program there. Then looks at it.
     Install(Host, PathBuf),
+    Renew(Arc<str>, Host),
     /// The folders at a path of a computer, `None` for this one.
     Folder(Option<Arc<str>>, String),
     RestoreDatabase(Option<Time>),
@@ -1361,6 +1364,16 @@ impl Link {
         self.wish(Wish::Replace);
     }
 
+    /// Brings the daemon that came with this program to another computer. Answered with [`News::Renewed`].
+    pub fn renew(&self, address: Arc<str>, host: Host) {
+        self.wish(Wish::Renew(address, host));
+    }
+
+    /// The next connection starts the one that is there now.
+    pub fn replace_daemon_of(&self, address: &str) {
+        self.wish_of(address, Wish::Replace);
+    }
+
     pub fn stop_clone(&self, project: ProjectId) {
         self.wish(Wish::StopClone(project));
     }
@@ -1539,6 +1552,17 @@ async fn serve(
                             Err(trouble) => Err(trouble),
                         };
                         report(News::Looked(host, found));
+                    });
+                }
+                Some(Wish::Renew(address, host)) => {
+                    let (report, known) = (report.clone(), known_hosts.clone());
+                    tokio::spawn(async move {
+                        let brought = async {
+                            let found = host.look(&known).await.map_err(Some)?;
+                            let program = program_for(&found).ok_or(None)?;
+                            host.install(&known, &program).await.map_err(Some)
+                        };
+                        report(News::Renewed(address, brought.await));
                     });
                 }
                 Some(Wish::Folder(address, path)) => {

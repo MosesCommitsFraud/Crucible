@@ -4,13 +4,17 @@ use std::sync::Arc;
 
 use crucible_client::Update;
 use crucible_client::ssh::{Found, Host, Keys, Trouble};
-use crucible_proto::{Event, Load, ProjectId, Reason, Repository, Shape, Turn, TurnId, TurnState};
+use crucible_proto::{
+    Event, Load, ProjectId, Reason, Repository, Shape, ThreadId, Time, Turn, TurnId, TurnState,
+};
 use rune::{Key, TextEdit};
 
 use super::{Window, scene, texts};
 use crate::app::App;
+use crate::daemon::OWN;
 use crate::environments::Node;
 use crate::environments::balance::Liking;
+use crate::environments::renew::Renewal;
 use crate::link::News;
 use crate::others::{Reach, Thing};
 
@@ -37,6 +41,25 @@ fn chosen(address: &str) -> Window {
 fn menu(window: &mut Window) {
     window.press_on("the menu", |it| it.path.contains("/ends/more/") && it.path.ends_with("-trigger"));
     window.settle();
+}
+
+/// A turn that is on its way.
+fn running(thread: ThreadId, started: Time) -> Turn {
+    Turn {
+        at: None,
+        id: TurnId::new(),
+        thread,
+        state: TurnState::Running,
+        started,
+        ended: None,
+        usage: None,
+        error: None,
+        on_its_own: false,
+        shared: false,
+        compacts: false,
+        fresh: false,
+        using: None,
+    }
 }
 
 #[test]
@@ -88,22 +111,7 @@ fn a_computer_is_shut_down_only_after_asking_and_says_which_agents_stop() {
     let mut threads = app.state.threads.keys();
     let thread = *threads.find(|it| app.machine_of(Thing::Thread(**it)) == Some("anna@server")).unwrap();
     assert_eq!(app.working_on("anna@server"), 0);
-    let turn = Turn {
-        at: None,
-        id: TurnId::new(),
-        thread,
-        state: TurnState::Running,
-        started: app.now,
-        ended: None,
-        usage: None,
-        error: None,
-        on_its_own: false,
-        shared: false,
-        compacts: false,
-        fresh: false,
-        using: None,
-    };
-    let event = Box::new(Update::Event { seq: 2, event: Event::Turn(turn) });
+    let event = Box::new(Update::Event { seq: 2, event: Event::Turn(running(thread, app.now)) });
     window.rt.update(|app, _| app.hear(News::Other("anna@server".into(), event)));
     assert_eq!(window.rt.state.working_on("anna@server"), 1);
     window.settle();
@@ -291,4 +299,63 @@ fn how_gladly_a_computer_is_taken_is_said_beside_the_folded_settings() {
     window.click("/balance/rows/head/switch");
     window.settle();
     assert!(window.shows(texts.balance_off) && !window.rt.state.environments.kept.balanced);
+}
+
+#[test]
+fn a_computer_with_an_older_daemon_gets_the_one_of_this_window() {
+    let texts = texts();
+    let mut window = Window::sized((1000.0, 1200.0), |app| {
+        *app = scene("environments-old");
+        app.language = rune::system_languages().first().cloned();
+    });
+    window.settle();
+    let renewal = |window: &Window| window.rt.state.others.get("anna@server").unwrap().renewal.clone();
+    let hear = |window: &mut Window, news: News| {
+        window.rt.update(|app, _| app.hear(news));
+        window.settle();
+    };
+    let update = |it: Update| News::Other("anna@server".into(), Box::new(it));
+    let met = |version: &str| Update::Met { version: version.into(), built: None };
+    // The one that is up to date is not asked for it.
+    assert_eq!(window.rt.elements().iter().filter(|it| it.path.ends_with("/renew")).count(), 1);
+    let begin = |window: &mut Window| {
+        let get = |app: &mut App| app.others.get_mut("anna@server").unwrap().renewal = Some(Renewal::Loading);
+        window.rt.update(|app, _| get(app));
+        window.settle();
+    };
+    begin(&mut window);
+    assert!(window.shows(texts.renew_loading) && !has(&window, "/renew"));
+    // It could not be brought there, so that the user can try it again.
+    hear(&mut window, News::Renewed("anna@server".into(), Err(Some(Trouble::Denied))));
+    assert!(window.shows(texts.machine_denied) && has(&window, "/renew"));
+    begin(&mut window);
+    hear(&mut window, News::Renewed("anna@server".into(), Ok(())));
+    assert!(window.shows(texts.renew_restarting));
+    // The old one answers until it ends.
+    hear(&mut window, update(met("0.0.0")));
+    assert_eq!(renewal(&window), Some(Renewal::Restarting { gone: false }));
+    hear(&mut window, update(Update::Disconnected { reason: "gone".into() }));
+    hear(&mut window, update(met(OWN)));
+    assert_eq!(renewal(&window), None);
+    assert!(window.shows(&texts.renewed.replacen("{}", "server", 1)) && !has(&window, "/renew"));
+}
+
+#[test]
+fn what_runs_on_a_computer_does_not_end_for_an_update_without_asking() {
+    let texts = texts();
+    let mut window = Window::sized((1000.0, 1200.0), |app| *app = scene("environments-old"));
+    let app = &window.rt.state;
+    let mut threads = app.state.threads.keys();
+    let thread = *threads.find(|it| app.machine_of(Thing::Thread(**it)) == Some("anna@server")).unwrap();
+    let event = Box::new(Update::Event { seq: 2, event: Event::Turn(running(thread, app.now)) });
+    window.rt.update(|app, _| app.hear(News::Other("anna@server".into(), event)));
+    window.settle();
+    window.click("/renew");
+    window.settle();
+    assert!(window.shows(&texts.renew_title.replacen("{}", "server", 1)));
+    assert!(window.shows(&(texts.turns_broken_off)(1)));
+    window.click("/buttons/cancel");
+    window.settle();
+    assert!(window.rt.state.environments.renewing.is_empty());
+    assert_eq!(window.rt.state.others.get("anna@server").unwrap().renewal, None);
 }

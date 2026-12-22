@@ -19,6 +19,7 @@ pub mod balance;
 pub mod join;
 mod map;
 mod page;
+pub mod renew;
 mod row;
 mod shares;
 
@@ -76,6 +77,8 @@ pub struct Environments {
     /// The settings about how threads are spread are open.
     pub shares: bool,
     pub spread: balance::Spread,
+    /// Those that would get a newer daemon, while the user is asked whether what runs there may end.
+    pub renewing: Vec<Arc<str>>,
     weighing: Option<balance::Weighing>,
 }
 

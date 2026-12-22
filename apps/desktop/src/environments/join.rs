@@ -1,7 +1,7 @@
 //! The dialog that adds a computer: its address, and then whatever has to be settled before it is connected.
 
 use crucible_client::ssh::{Trouble, program_for};
-use crucible_kit::{Button, Kind, Look, Size, working};
+use crucible_kit::{Button, Kind, Look, Size, Texts, working};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, LiveRegion, TextEdit, col, row, spacer, text};
 use rune_kit::{Dialog, TextInput};
@@ -33,6 +33,16 @@ fn busy(said: &str, look: &Look) -> El {
         .child(working(look, look.theme.t.muted_foreground))
         .child(quiet("said", said, look))
         .live_region(LiveRegion::Polite)
+}
+
+pub fn said_trouble<'a>(trouble: &'a Trouble, texts: &Texts) -> &'a str {
+    match trouble {
+        Trouble::NoSsh => texts.machine_no_ssh,
+        Trouble::Unknown => texts.machine_key_far,
+        Trouble::Changed => texts.machine_key_changed,
+        Trouble::Denied => texts.machine_denied,
+        Trouble::Other(said) => said,
+    }
 }
 
 /// What is said about the step, and what can be done now.
@@ -75,14 +85,10 @@ fn step(step: &Step, look: &Look) -> (Vec<El>, Option<Act>) {
             (all, again)
         }
         Step::Failed(trouble) => {
-            let why = match trouble {
-                Trouble::NoSsh => texts.machine_no_ssh,
-                Trouble::Unknown => texts.machine_key_far,
-                Trouble::Changed => texts.machine_key_changed,
-                Trouble::Denied => texts.machine_denied,
-                Trouble::Other(said) => said,
-            };
-            let why = said("trouble", why).color(t.destructive_foreground).wrap_anywhere().role("alert");
+            let why = said("trouble", said_trouble(trouble, texts))
+                .color(t.destructive_foreground)
+                .wrap_anywhere()
+                .role("alert");
             (vec![why], again)
         }
     }

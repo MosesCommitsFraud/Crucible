@@ -6,6 +6,7 @@ mod backups;
 mod broken;
 mod browser;
 mod carry;
+mod chores;
 mod classes;
 mod clones;
 mod connection;

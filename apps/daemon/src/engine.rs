@@ -16,8 +16,8 @@ use crucible_core::{Context, Effect, Input, State};
 use crucible_git::Keeping;
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, AccountSetup, Answer, Attachment, Blob, COMPACT, Changes, Cleared, Command, CommandId, Commit,
-    Content, Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId, HtmlPage, IssueAct,
+    Account, AccountSetup, Answer, Attachment, Blob, COMPACT, Changes, Chores, Cleared, Command, CommandId,
+    Commit, Content, Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId, HtmlPage, IssueAct,
     IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept, LargeFile, LineRemark, Listening, Logged,
     Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction, ProjectId, PullQuery, PullState,
     Reason, ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind, Section, Server, Skill, Span,
@@ -172,6 +172,9 @@ enum Message {
         reply: oneshot::Sender<Result<Providers, Failure>>,
     },
     /// Those to look at. Nothing if only those that are due are asked for, and none is.
+    Chores {
+        reply: oneshot::Sender<Result<Chores, Failure>>,
+    },
     Looking {
         due: bool,
         reply: oneshot::Sender<Result<Providers, Failure>>,
@@ -647,6 +650,9 @@ impl Engine {
 
     /// The same, or nothing with `due` if they were looked at not long ago.
     pub async fn look_after(&self, due: bool) -> Answered {
+        if due && self.waits().await? {
+            return self.accounts().await;
+        }
         let providers = self.ask(|reply| Message::Looking { due, reply }).await?;
         if providers.is_empty() {
             return self.accounts().await;
@@ -834,6 +840,7 @@ impl Engine {
         let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
         // No turn waits for the server.
         if fetch
+            && !self.waits().await?
             && place.trusted
             && let Err(error) = crucible_git::fetch(&place.folder).await
         {
@@ -871,8 +878,14 @@ impl Engine {
         Ok(Reply::Pulls { pulls, more })
     }
 
+    /// Whether nothing is to be done now that nobody asked for.
+    async fn waits(&self) -> Result<bool, Failure> {
+        Ok(crate::chores::holds(self.ask(|reply| Message::Chores { reply }).await?).await)
+    }
+
     /// Asks the server first with `fetch`. Without a server or a sign-in, what is known here still counts.
     pub async fn tracking(&self, project: ProjectId, fetch: bool) -> Answered {
+        let fetch = fetch && !self.waits().await?;
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         // Asked by itself now and then, so a server that cannot be reached is no failure: what is known stays.
         if fetch && let Err(error) = crucible_git::fetch(&root).await {
@@ -2456,6 +2469,9 @@ impl Worker {
                 let (upkeep, checked) = (self.tuning.upkeep(), self.tuning.checked);
                 let _ = reply.send(done.map(|()| Reply::Upkeep { upkeep, checked }));
             }
+            Message::Chores { reply } => {
+                let _ = reply.send(Ok(self.state.terms.chores));
+            }
             Message::Looking { due, reply } => {
                 let mut providers = Providers::new();
                 if !due || self.tuning.due() {
@@ -3908,7 +3924,11 @@ impl Worker {
 
     /// Asks the servers of projects that want to keep up with them, now and then, and takes what is new.
     fn keep_up(&mut self) {
-        let due = |seen: Option<&Instant>| seen.is_none_or(|it| it.elapsed() >= NEWS);
+        let every = Duration::from_secs(self.state.terms.chores.fetch.into());
+        if every.is_zero() {
+            return;
+        }
+        let due = |seen: Option<&Instant>| seen.is_none_or(|it| it.elapsed() >= every.max(NEWS));
         let wants = self.state.projects.keys().filter(|it| self.state.repos.of(Some(**it)).0);
         let asked: Vec<_> = wants.copied().filter(|it| due(self.news.get(it))).collect();
         self.news.retain(|it, _| self.state.projects.contains_key(it));

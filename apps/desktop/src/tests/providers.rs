@@ -89,7 +89,7 @@ fn an_account_is_named_set_up_and_switched_off() {
         window.click("/scripted/on");
         window.until(|app| app.accounts[0].off());
         window.settle();
-        assert!(window.shows(texts().account_off));
+        window.until_shown(texts().account_off);
         window.click("/tail/reset");
         // Whether it is on is not put back with the rest.
         window.until(|app| setup(app) == AccountSetup { off: true, ..AccountSetup::default() });

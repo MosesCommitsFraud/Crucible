@@ -301,6 +301,13 @@ impl App {
         }
     }
 
+    /// The page about threads shows it as well.
+    pub fn ask_upkeep(&self) {
+        if let Some(link) = &self.link {
+            link.upkeep(None);
+        }
+    }
+
     pub fn installing(&self) -> bool {
         self.agents.care.installs.iter().any(|it| it.running.is_some())
     }

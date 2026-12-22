@@ -1556,6 +1556,7 @@ const OWN: &[Scene] = &[
     ("settings-threads", |app| {
         overview(app);
         app.page = Some(Page::Threads);
+        app.agents.care.upkeep = Some(crucible_proto::Upkeep::default());
     }),
     ("settings-threads-project", |app| {
         overview(app);

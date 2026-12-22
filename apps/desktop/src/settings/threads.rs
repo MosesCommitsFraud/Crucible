@@ -10,7 +10,7 @@ use rune::{El, text};
 use rune_kit::{NumberField, SelectOption, Switch, headless::Select};
 
 use super::lines::{FIELD, Pick, held, line_with, put_back};
-use super::{Settings, across, group, laters, line, scope, setting, starts, writing};
+use super::{Settings, across, chores, group, laters, line, scope, setting, starts, writing};
 use crate::app::App;
 
 /// After how many days a thread settles at most.
@@ -111,7 +111,8 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     }
     let pace = pace(app, look, layer);
     let rows = |all: &[Rule]| all.iter().map(|it| it.row(app, rules)).collect::<Vec<_>>();
-    let mut between = rows(&background);
+    let mut between = vec![chores::row_of(app, look, layer)];
+    between.extend(rows(&background));
     if let Some(status) = &app.machine.known {
         between.push(talk(status, look));
         between.extend((status.tasks_at_once > 0).then(|| at_once(app, status, look, layer)));

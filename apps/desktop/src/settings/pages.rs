@@ -215,6 +215,7 @@ impl App {
             Page::Threads => {
                 self.sort_laters();
                 self.ask_machine();
+                self.ask_upkeep();
             }
             Page::Storage => self.measure_storage(),
             Page::Agents => {

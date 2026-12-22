@@ -16,9 +16,8 @@ const PHRASE: f32 = 0.25;
 const WHOLE_NAME: f32 = 1.5;
 
 /// They may be missing, as nobody finds anything by them.
-const FILLERS: [&str; 16] = [
-    "a", "an", "the", "in", "to", "of", "on", "for", "der", "die", "das", "im", "den", "zu", "von", "ein",
-];
+const FILLERS: [&str; 16] =
+    ["a", "an", "the", "in", "to", "of", "on", "for", "der", "die", "das", "im", "den", "zu", "von", "ein"];
 
 /// Something that is looked through, and how much a hit there counts.
 #[derive(Clone, Copy)]

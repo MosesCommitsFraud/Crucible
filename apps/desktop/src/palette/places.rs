@@ -45,7 +45,8 @@ pub fn said(app: &App, line: &SaidLine, texts: &Texts) -> Option<Item> {
         item = item.about(&*project.name);
     }
     let (thread, said) = (line.thread, line.item);
-    item.does = Item::act("", &icons::MESSAGE_SQUARE, "", move |app, _, tx| app.open_said(thread, said, tx)).does;
+    item.does =
+        Item::act("", &icons::MESSAGE_SQUARE, "", move |app, _, tx| app.open_said(thread, said, tx)).does;
     Some(item.below(Below::Said(line.text.clone(), line.own)))
 }
 
@@ -89,9 +90,10 @@ pub fn begin_in(app: &App, known: &[ProjectId], texts: &Texts) -> Vec<Item> {
         Item { key: begin.key, does: begin.does, shortcut: number.map(Shortcut::Jump), ..item }
     };
     let mut items: Vec<_> = projects.into_iter().zip(numbers).map(begin).collect();
-    let free = Item::act("new-in-none", &icons::MESSAGE_SQUARE_DASHED, texts.without_project, |app, _, tx| {
-        app.new_free_thread(tx);
-    });
+    let free =
+        Item::act("new-in-none", &icons::MESSAGE_SQUARE_DASHED, texts.without_project, |app, _, tx| {
+            app.new_free_thread(tx);
+        });
     items.insert((pinned + 1).min(items.len()), free.keys(Shortcut::NewFree));
     items
 }
@@ -164,9 +166,10 @@ pub fn waiting(app: &App) -> Vec<Item> {
     let Some(project) = app.project() else { return Vec::new() };
     let item = |it: &crucible_proto::Pull| {
         let number = it.number;
-        let go = Item::act(format!("pull-{number}"), &icons::GIT_PULL_REQUEST, &*it.title, move |app, _, _| {
-            app.go_to_pull(project, number);
-        });
+        let go =
+            Item::act(format!("pull-{number}"), &icons::GIT_PULL_REQUEST, &*it.title, move |app, _, _| {
+                app.go_to_pull(project, number);
+            });
         go.about(format!("#{number}")).also(&[&number.to_string()])
     };
     app.waiting_pulls().iter().map(item).collect()
@@ -176,6 +179,7 @@ pub fn waiting(app: &App) -> Vec<Item> {
 pub fn lifted(parent: &str, item: Item) -> Option<Item> {
     let Does::Act(_) = item.does else { return None };
     let stem = parent.trim_end_matches("...").trim_end_matches('…');
-    let title = if stem == parent { format!("{stem}: {}", item.title) } else { format!("{stem} {}", item.title) };
+    let title =
+        if stem == parent { format!("{stem}: {}", item.title) } else { format!("{stem} {}", item.title) };
     Some(Item { title, strong: None, terms: Vec::new(), ..item })
 }

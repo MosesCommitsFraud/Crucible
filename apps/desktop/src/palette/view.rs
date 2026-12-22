@@ -4,7 +4,8 @@ use crucible_kit::{Button, Kind, Look, Size, keycaps};
 use crucible_proto::{Command, Thread, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Color, Cursor, El, Icon, KeyEvent, ScrollSpec, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, text,
+    Color, Cursor, El, Icon, KeyEvent, ScrollSpec, Span, TextStyle, Transition, Tx, col, el, icon, rich, row,
+    text,
 };
 use rune_kit::TextInput;
 use rune_kit::headless::Dialog;
@@ -180,14 +181,16 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
         let said = text(it.clone()).key("about").font(font::SMALL).color(faint).truncate().shrink();
         said.max_w((wide - AROUND) * 0.45)
     });
-    let first = row().key("first").w_full().min_w(0.0).gap(6.0).center_y().children(leads.into_iter().flatten());
+    let first =
+        row().key("first").w_full().min_w(0.0).gap(6.0).center_y().children(leads.into_iter().flatten());
     let first = first.child(title).children(about);
     let second = item.below.as_ref().map(|it| below(app, it, faint, look));
     let high = second.is_some();
     let words = col().key("words").grow(1.0).min_w(0.0).child(first).children(second);
     let end = end(app, &item.end, pointed, faint, look);
     let keys = item.shortcut.and_then(|it| app.shortcuts.keycaps(it, texts));
-    let opens = matches!(item.does, Does::Open(_)).then(|| icon(&icons::CHEVRON_RIGHT, size::ICON).color(faint).mr(-2.0).a11y_hidden());
+    let opens = matches!(item.does, Does::Open(_))
+        .then(|| icon(&icons::CHEVRON_RIGHT, size::ICON).color(faint).mr(-2.0).a11y_hidden());
     let (label, does) = (item.title.clone(), item.does.clone());
     let line = row()
         .key(item.key.clone())
@@ -316,8 +319,11 @@ fn below(app: &App, below: &Below, faint: Color, look: &Look) -> El {
             None => about(app, *id, parts),
         },
         Below::Said(said, own) => {
-            let (who, ink) =
-                if *own { (texts.you_wrote, t.info_foreground) } else { (texts.agent_wrote, t.success_foreground) };
+            let (who, ink) = if *own {
+                (texts.you_wrote, t.info_foreground)
+            } else {
+                (texts.agent_wrote, t.success_foreground)
+            };
             found(app, who, ink, said, look)
         }
     }
@@ -369,7 +375,9 @@ fn found(app: &App, who: &str, ink: Color, said: &str, look: &Look) -> El {
 fn footer(palette: &Palette, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let first = palette.way.is_empty();
-    let cap = || row().h(20.0).min_w(20.0).px(4.0).center().radius(size::SMALL_RADIUS).fill(t.foreground.alpha(0.08));
+    let cap = || {
+        row().h(20.0).min_w(20.0).px(4.0).center().radius(size::SMALL_RADIUS).fill(t.foreground.alpha(0.08))
+    };
     let arrow = |key: &str, glyph| cap().key(key.to_owned()).child(icon(glyph, SIGN).color(t.foreground));
     let named = |name: &str| {
         cap().key("cap").child(text(name.to_owned()).font(font::SMALL_MEDIUM).color(t.foreground))

@@ -13,7 +13,13 @@ use crate::shortcuts::Shortcut;
 use crate::snooze;
 
 /// Something that happens to the thread and nothing else.
-fn does(key: &str, glyph: &'static rune::Icon, name: &str, id: ThreadId, act: fn(&mut App, ThreadId)) -> Item {
+fn does(
+    key: &str,
+    glyph: &'static rune::Icon,
+    name: &str,
+    id: ThreadId,
+    act: fn(&mut App, ThreadId),
+) -> Item {
     Item::act(key, glyph, name, move |app, _, _| act(app, id))
 }
 
@@ -21,7 +27,8 @@ fn does(key: &str, glyph: &'static rune::Icon, name: &str, id: ThreadId, act: fn
 pub fn talk(app: &App, thread: &Thread, texts: &Texts) -> Vec<Item> {
     let mut items = Vec::new();
     if !app.chat.items().is_empty() {
-        let find = Item::act("find", &icons::TEXT_SEARCH, texts.find_in_current, |app, _, tx| app.chat.find(tx));
+        let find =
+            Item::act("find", &icons::TEXT_SEARCH, texts.find_in_current, |app, _, tx| app.chat.find(tx));
         let copy = Item::act("copy-thread", &icons::LINK, texts.copy_this_thread, |app, texts, tx| {
             app.copy_thread(texts, tx);
         });
@@ -62,7 +69,8 @@ pub fn items(app: &App, thread: &Thread, texts: &Texts) -> Vec<Item> {
         items.push(does("move", &icons::ARROW_RIGHT_LEFT, texts.move_thread, id, App::ask_to_move));
     }
     if !busy && app.can_hand_over(id) {
-        let there = does("hand-over", &icons::MONITOR_UP, texts.continue_elsewhere, id, App::ask_to_hand_over);
+        let there =
+            does("hand-over", &icons::MONITOR_UP, texts.continue_elsewhere, id, App::ask_to_hand_over);
         items.push(there.also(&[texts.hand_over_thread]));
     }
     if let Some(project) = overview::project(app, thread) {

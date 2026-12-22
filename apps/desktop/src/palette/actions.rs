@@ -92,7 +92,8 @@ fn looks(texts: &Texts) -> [Item; 3] {
 }
 
 fn pages(app: &App, texts: &Texts) -> Vec<Item> {
-    let page = |key: &str, glyph, name, page| Item::act(key, glyph, name, move |app, _, _| app.show_page(page));
+    let page =
+        |key: &str, glyph, name, page| Item::act(key, glyph, name, move |app, _, _| app.show_page(page));
     let mut items = vec![Item::act("pulls", &icons::GIT_PULL_REQUEST, texts.open_pulls, |app, _, tx| {
         app.go_to_pulls(tx);
     })];
@@ -122,7 +123,8 @@ fn answering(app: &App, texts: &Texts) -> Vec<Item> {
         items.push(model.keys(Shortcut::Model));
     }
     if !efforts_of(app).is_empty() {
-        let effort = Item::act("effort", &icons::BRAIN, texts.change_effort, |app, _, tx| app.pick_effort(tx));
+        let effort =
+            Item::act("effort", &icons::BRAIN, texts.change_effort, |app, _, tx| app.pick_effort(tx));
         items.push(effort.keys(Shortcut::Effort));
     }
     items
@@ -169,14 +171,20 @@ fn lists(app: &App, texts: &Texts) -> Vec<Item> {
         Item::act("environments", &icons::SERVER, texts.environments, |app, _, _| {
             app.show_page(Page::Environments);
         }),
+        Item::act("access", &icons::SHIELD_CHECK, texts.remote_access, |app, _, _| {
+            app.show_page(Page::Access);
+        }),
+        Item::act("local-models", &icons::CPU, texts.local_models, |app, _, _| app.show_page(Page::Local)),
     ]);
     items
 }
 
 fn panels(app: &App, texts: &Texts) -> Vec<Item> {
     let mut items = vec![
-        Item::act("sidebar", &icons::PANEL_LEFT, texts.toggle_sidebar, |app, _, _| app.sidebar = !app.sidebar)
-            .keys(Shortcut::Sidebar),
+        Item::act("sidebar", &icons::PANEL_LEFT, texts.toggle_sidebar, |app, _, _| {
+            app.sidebar = !app.sidebar
+        })
+        .keys(Shortcut::Sidebar),
     ];
     if app.open.is_some() {
         items.extend([

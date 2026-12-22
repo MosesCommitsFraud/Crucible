@@ -121,7 +121,8 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 - [ ] Alle Seiten der Einstellungen, auch je Projekt
 - [x] Frei belegbare Tastenkürzel (die Befehle der Teile, die noch fehlen, kommen mit diesen)
-- [ ] Befehlspalette, Benachrichtigungen, erster Start
+- [x] Befehlspalette mit Unterlisten, Suche über alles und in Nachrichten (offen: Projekt hinzufügen und Datei öffnen in der Palette, dazu die Befehle der Teile, die noch fehlen)
+- [ ] Benachrichtigungen, erster Start
 
 ### 8. Anbieter
 

@@ -23,7 +23,8 @@ pub fn groups(app: &App, palette: &Palette, texts: &'static Texts) -> Vec<Group>
     let query = Query::new(words);
     let view = palette.view().filter(|_| !only_actions);
     if query.is_empty() {
-        let mut groups = view.map_or_else(|| super::first(app, texts), |it| vec![super::list(app, it, texts)]);
+        let mut groups =
+            view.map_or_else(|| super::first(app, texts), |it| vec![super::list(app, it, texts)]);
         groups.retain(|it| !only_actions || it.name == texts.actions);
         return groups;
     }
@@ -192,7 +193,9 @@ fn said(app: &App, palette: &Palette, words: &str, listed: &[Group], texts: &Tex
     let mut known: Vec<String> = listed.iter().flat_map(|it| &it.items).map(|it| it.key.clone()).collect();
     let mut items = Vec::new();
     for line in &said.lines {
-        let Some(item) = places::said(app, line, texts).filter(|it| !known.contains(&it.key)) else { continue };
+        let Some(item) = places::said(app, line, texts).filter(|it| !known.contains(&it.key)) else {
+            continue;
+        };
         known.push(item.key.clone());
         items.push(item);
         if items.len() == SAID {

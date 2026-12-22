@@ -3046,7 +3046,10 @@ fn the_palette_looks_through_messages() {
     window.press(Key::Text("spamschutz".into()));
     window.settle();
     window.rt.update(move |app, _| {
-        let line = SaidLine { thread: other, item: ItemId::new(), text: "…der Spamschutz fehlt.".into(), own: true };
+        let line =
+            SaidLine {
+                thread: other, item: ItemId::new(), text: "…der Spamschutz fehlt.".into(), own: true
+            };
         app.palette_found("spamschutz".into(), Said { lines: vec![line], cut: false });
     });
     window.settle();

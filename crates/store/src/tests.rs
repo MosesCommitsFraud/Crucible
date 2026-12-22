@@ -256,6 +256,7 @@ fn what_was_said_is_found_in_every_thread() {
     let (hits, cut) = found("datei LOG", 10, 10);
     assert_eq!(hits.iter().map(|it| it.thread).collect::<Vec<_>>(), [world.thread, first]);
     assert_eq!((hits[1].text.as_str(), cut), ("Öffne die Log-Datei", false));
+    assert!(hits.iter().all(|it| it.own));
     assert_eq!(found("öffne", 10, 10).0.len(), 1);
     assert_eq!(found("", 10, 10), (Vec::new(), false));
     let (hits, cut) = found("datei", 1, 10);

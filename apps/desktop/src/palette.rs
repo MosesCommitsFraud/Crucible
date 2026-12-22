@@ -79,7 +79,7 @@ fn list(app: &App, view: View, texts: &Texts) -> Group {
         View::Where => {
             let known = app.palette.as_ref().map_or(&[][..], |it| &it.projects);
             (texts.projects, places::begin_in(app, known, texts))
-        },
+        }
         View::Snooze(id) => (texts.snooze, thread::snoozes(app, id, texts)),
         View::Settling(id) => (texts.auto_settle, thread::settling(app, id, texts)),
         View::Copies(id) => (texts.copy, thread::copies(app, id, texts)),

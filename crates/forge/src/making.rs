@@ -8,7 +8,7 @@ use crate::forgejo::{self, SignIn};
 use crate::read::{list, part, text};
 use crate::remote::{Remote, Way};
 use crate::run::run;
-use crate::{Bitbucket, Forgejo, GitLab, keys};
+use crate::{Azure, Bitbucket, Forgejo, GitLab, keys};
 
 /// A repository that was just made.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,11 +21,12 @@ pub struct Made {
 }
 
 const GITLAB: &str = "gitlab.com";
+const AZURE: &str = "dev.azure.com";
 
 /// The servers a repository can be made on, and who is signed in there.
 pub async fn hosts() -> Vec<ForgeHost> {
-    let (gitlab, bitbucket, forgejo) = tokio::join!(gitlab(), bitbucket(), forgejo());
-    vec![gitlab, bitbucket, forgejo]
+    let (gitlab, bitbucket, forgejo, azure) = tokio::join!(gitlab(), bitbucket(), forgejo(), azure());
+    vec![gitlab, bitbucket, forgejo, azure]
 }
 
 /// Makes `repository`, such as `team/app`, on one of the [`hosts`].
@@ -43,7 +44,14 @@ pub async fn make(host: &ForgeHost, repository: &str, private: bool) -> Result<M
             Some(it) => it.make(private).await,
             None => Err(no_name()),
         },
-        HostKind::Github | HostKind::Azure => Err(crucible_proto::Reason::NotOffered.into()),
+        HostKind::Azure => {
+            let parts: Vec<_> = repository.split('/').map(str::trim).filter(|it| !it.is_empty()).collect();
+            let [organization, project, name] = parts[..] else { return Err(no_name()) };
+            let path = format!("{}/{}/_git/{}", part(organization), part(project), part(name));
+            let remote = Remote { host: AZURE.into(), path, way: Way::Https };
+            Azure::new(&folder, &remote).ok_or_else(no_name)?.make().await
+        }
+        HostKind::Github => Err(crucible_proto::Reason::NotOffered.into()),
     }
 }
 
@@ -70,6 +78,10 @@ async fn bitbucket() -> ForgeHost {
         None => None,
     };
     ForgeHost { kind: HostKind::Bitbucket, name: "bitbucket.org".into(), account }
+}
+
+async fn azure() -> ForgeHost {
+    ForgeHost { kind: HostKind::Azure, name: AZURE.into(), account: Azure::account().await }
 }
 
 async fn forgejo() -> ForgeHost {
@@ -150,6 +162,21 @@ impl Bitbucket {
     }
 }
 
+impl Azure {
+    /// Makes the repository this is about. The project says who sees it.
+    pub async fn make(&self) -> Result<Made, Failure> {
+        let body = json!({ "name": self.repository });
+        let said = self.send("POST", &self.at("git/repositories"), &body).await?;
+        let (project, name) = (text(&said["project"]["name"]), text(&said["name"]));
+        Ok(Made {
+            name: format!("{project}/{name}"),
+            page: text(&said["webUrl"]),
+            ssh: text(&said["sshUrl"]),
+            https: text(&said["remoteUrl"]),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -169,5 +196,7 @@ mod tests {
         let gitlab =
             GitLab::new(Path::new("."), &Remote { host: GITLAB.into(), path: "app".into(), way: Way::Https });
         assert_eq!(gitlab.make(true).await.unwrap_err().kind, FailureKind::Invalid);
+        let azure = ForgeHost { kind: HostKind::Azure, name: AZURE.into(), account: Some("anna".into()) };
+        assert_eq!(make(&azure, "tools/app", true).await.unwrap_err().kind, FailureKind::Invalid);
     }
 }

@@ -113,7 +113,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 ### 5. Code
 
 - [x] Diffs mit Dateibaum, Kommentaren und Verwerfen
-- [x] Commit, Push, Pull Request, Repository veröffentlichen (offen: Azure DevOps)
+- [x] Commit, Push, Pull Request, Repository veröffentlichen
 - [ ] Mehrere Repositories je Projekt
 - [x] Dateien mit Editor und Vorschau, Terminal unten und rechts, Projektaktionen (offen: Vorschau von HTML, PDF, Office, Ton, Video, Schriften und Notebooks, Aktionen aus einer Datei des Projekts)
 

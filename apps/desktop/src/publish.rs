@@ -68,9 +68,12 @@ impl Publishing {
     }
 
     fn is_named(&self) -> bool {
-        self.name.text.trim().split_once('/').is_some_and(|(owner, name)| {
-            !owner.trim().is_empty() && !name.trim().is_empty() && !self.name.text.trim().contains(' ')
-        })
+        let mut parts = self.name.text.split('/').map(str::trim);
+        if self.chosen == Some(HostKind::Azure) {
+            // The names of projects there often have spaces.
+            return parts.clone().count() == 3 && parts.all(|it| !it.is_empty());
+        }
+        parts.clone().count() > 1 && parts.all(|it| !it.is_empty() && !it.contains(' '))
     }
 
     pub fn is_ready(&self) -> bool {
@@ -80,9 +83,9 @@ impl Publishing {
     fn choose(&mut self, kind: HostKind) {
         self.chosen = Some(kind);
         if self.name.text == self.suggested {
-            // An account may be called by its whole name, which is no part of an address.
+            // An account may be called by its whole name or its mail, which are no part of an address.
             let account = self.host().and_then(|it| it.account.as_deref());
-            let account = account.filter(|it| !it.is_empty() && !it.contains(' '));
+            let account = account.filter(|it| !it.is_empty() && !it.contains([' ', '@']));
             self.suggested = account.map(|it| format!("{it}/")).unwrap_or_default();
             self.name = TextEdit::new(self.suggested.clone());
             self.name.set_caret(self.name.text.len());
@@ -232,6 +235,21 @@ mod tests {
         assert!(publishing.is_ready());
         publishing.choose(HostKind::Github);
         assert!(!publishing.is_ready(), "nobody is signed in there");
+    }
+
+    #[test]
+    fn a_name_has_as_many_parts_as_its_server_wants() {
+        let ready = |kind, name: &str| {
+            let mut publishing = Publishing::default();
+            publishing.know(vec![host(kind, Some("anna@work.org"))]);
+            assert_eq!(publishing.name.text, "");
+            publishing.name = TextEdit::new(name);
+            publishing.is_ready()
+        };
+        assert!(ready(HostKind::Azure, "work/My App/app"));
+        assert!(!ready(HostKind::Azure, "tools/app") && !ready(HostKind::Azure, "work//app"));
+        assert!(ready(HostKind::Gitlab, "group/part/app") && ready(HostKind::Github, "anna/app"));
+        assert!(!ready(HostKind::Github, "app") && !ready(HostKind::Github, "anna/my app"));
     }
 
     #[test]

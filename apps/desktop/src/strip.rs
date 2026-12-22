@@ -1,27 +1,42 @@
-//! Below the field of a new thread: where the work will be done, and at the right the branch and what the agent may
-//! do.
+//! Below the field: where the work is done, and at the right the branch. In a new thread also what the agent may do.
 
+use crucible_chat::GUTTER;
 use crucible_kit::Look;
-use crucible_theme::{font, size};
-use rune::{Cursor, El, Icon, icon, row, spacer, text};
+use crucible_theme::{font, icons, size};
+use rune::{Cursor, El, Icon, Tx, icon, row, spacer, text};
 
 use crate::app::App;
 use crate::modes::{mode, modes};
 use crate::settings::Page;
 use crate::{work_on, workspace};
 
+/// Whether it stands there: always in a new thread, later only if the user wants that.
+fn stays(app: &App) -> bool {
+    let Some(thread) = app.thread() else { return app.open.is_none() };
+    let known = thread.branch.is_some() || app.repository_in_front().is_some() || app.elsewhere().is_some();
+    app.settings.keeps_context && thread.project.is_some() && known
+}
+
 /// The words go before the signs do. `width` is that of the page around it.
-pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
+pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Option<El> {
+    if !stays(app) {
+        return None;
+    }
     let texts = look.texts;
-    let room = (width - 2.0 * size::PAGE_SIDE).min(look.chat) - 2.0 * SIDE;
+    let side = if app.open.is_some() { GUTTER } else { size::PAGE_SIDE };
+    let room = (width - 2.0 * side).min(look.chat) - 2.0 * SIDE;
     let words = |said: &str| CHIP + rune::text::measure(said, &[], font::SMALL, None).0.ceil();
     let worded = room >= size::CHAT_TIGHTER;
     let server = app.elsewhere().map(|it| Some(it.address.clone()));
     let chooses = workspace::has_choice(app);
-    let folder = if chooses { words(workspace::folder_words(app, look)) } else { 0.0 };
+    let folder = if chooses { words(&workspace::folder_words(app, look)) } else { 0.0 };
     // The branch may lose its end.
     let branch = if chooses { words(&workspace::branch_words(app, look)).min(BRANCH) } else { 0.0 };
-    let mode = if worded { words(mode(app.setup().mode, texts).0) } else { ICON_ONLY };
+    let mode = match app.open {
+        Some(_) => 0.0,
+        None if worded => words(mode(app.setup().mode, texts).0),
+        None => ICON_ONLY,
+    };
     let rest = room - 4.0 * GAP - branch - mode;
     // What does not fit with its words keeps only its sign, the server first.
     let short = server.as_ref().is_some_and(|it| words(&app.name_of(it)) + folder > rest);
@@ -39,7 +54,8 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
             .on_press(|app: &mut App| app.page = Some(Page::Environments))
     });
     let side = |key: &str| row().key(key.to_owned()).min_w(0.0).shrink().gap(GAP).center_y();
-    row()
+    let modes = app.open.is_none().then(|| modes(app, look, worded, layer));
+    let line = row()
         .key("around")
         .w_full()
         .h(32.0)
@@ -57,8 +73,9 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
         .child(
             side("how")
                 .children(workspace::branch(app, look, !worded, layer))
-                .child(modes(app, look, worded, layer)),
-        )
+                .children(modes),
+        );
+    Some(line)
 }
 
 const SIDE: f32 = 8.0;
@@ -99,4 +116,33 @@ pub fn quiet(glyph: &'static Icon, said: &str, short: bool, look: &Look) -> El {
                 .truncate()
                 .shrink()
         }))
+}
+
+/// The same for what is as it is.
+pub fn fixed(glyph: &'static Icon, said: &str, short: bool, look: &Look) -> El {
+    let t = &look.theme.t;
+    row()
+        .h(size::TARGET)
+        .px(8.0)
+        .gap(6.0)
+        .min_w(0.0)
+        .shrink()
+        .center_y()
+        .role("group")
+        .label(said.to_owned())
+        .child(icon(glyph, 12.0).key("sign").color(t.muted_foreground).a11y_hidden())
+        .children((!short).then(|| {
+            let words = text(said.to_owned()).key("said").font(font::SMALL).color(t.muted_foreground);
+            words.truncate().shrink()
+        }))
+}
+
+/// The branch of a thread with a worktree of its own.
+pub fn own_branch(branch: &str, short: bool, look: &Look) -> El {
+    let name = branch.to_owned();
+    quiet(&icons::GIT_BRANCH, branch, short, look)
+        .key("own-branch")
+        .label(look.texts.branch_is.replacen("{}", branch, 1))
+        .help(format!("{branch}\n{}", look.texts.copy_branch))
+        .on_press(move |_: &mut App, tx: &mut Tx| tx.copy(name.clone()))
 }

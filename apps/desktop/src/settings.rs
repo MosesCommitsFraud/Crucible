@@ -87,6 +87,8 @@ pub struct Settings {
     /// Earlier versions only knew whether it is wide.
     #[serde(alias = "wide", deserialize_with = "chat_width")]
     pub chat_width: ChatWidth,
+    /// What stands below the field of a new thread stays there.
+    pub keeps_context: bool,
     /// Formulas in messages and files are drawn.
     pub math: bool,
     /// How long the sides of the window take to open and close, in milliseconds.
@@ -205,6 +207,7 @@ impl Default for Settings {
             glass: 80,
             size: 100,
             chat_width: ChatWidth::default(),
+            keeps_context: false,
             math: false,
             slides: 0,
             effort_bars: false,

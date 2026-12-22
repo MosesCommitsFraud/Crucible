@@ -7196,3 +7196,79 @@ fn a_real_browser_shows_its_page_and_takes_the_pointer_and_the_keys() {
         window.until(|app| app.browser.tabs.len() >= 2);
     });
 }
+
+/// Only for a look at other systems: what a shell leaves on the screen when its size changes.
+#[test]
+fn probe_what_a_shell_leaves_on_the_screen() {
+    type Seen = std::sync::Mutex<std::collections::BTreeMap<String, usize>>;
+    fn look(window: &mut Window, seconds: u64) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(seconds) {
+            window.frame();
+            if on_screen(&window.rt.state, "\none\n") {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        false
+    }
+    fn one(all: &Seen) {
+        with_daemon(|profile| {
+            let folder = tempfile::tempdir().unwrap();
+            let name = folder.path().file_name().unwrap().to_string_lossy().into_owned();
+            let mut window = Window::in_project(profile, folder.path());
+            window.send("say done");
+            window.until(|app| app.thread().is_some());
+            window.command('j');
+            window.until(|app| {
+                app.shown_terminal().is_some() && app.pane.as_ref().is_some_and(|it| it.1.room().is_some())
+            });
+            window.settle();
+            let mut seen = Vec::new();
+            let mut note = |window: &Window, at: &str| {
+                let text = window.rt.state.pane.as_ref().map(|it| it.1.text()).unwrap_or_default();
+                let room = window.rt.state.pane.as_ref().and_then(|it| it.1.room());
+                seen.push(format!("{at} {room:?} {:?}", text.trim_end().replace(&name, "DIR")));
+            };
+            note(&window, "typing");
+            window.press(Key::Text("echo one".into()));
+            window.press(Key::Enter);
+            let mut found = vec![look(&mut window, 20)];
+            note(&window, "typed");
+            for size in [18, 13] {
+                window.rt.update(|app, _| app.settings.code_size = size);
+                window.settle();
+                note(&window, &format!("size {size}"));
+            }
+            window.rt.update(|app, _| app.toggle_changes());
+            window.frame();
+            window.command('j');
+            found.push(look(&mut window, 5));
+            note(&window, "again");
+            std::thread::sleep(Duration::from_secs(1));
+            window.settle();
+            found.push(look(&mut window, 0) || on_screen(&window.rt.state, "\none\n"));
+            note(&window, "later");
+            let key = if found == [true; 3] {
+                "fine".to_owned()
+            } else {
+                format!("{found:?}\n{}", seen.join("\n"))
+            };
+            let mut all = all.lock().unwrap();
+            if key == "fine" && !all.contains_key("fine") {
+                all.insert(format!("a fine one\n{}", seen.join("\n")), 1);
+            }
+            *all.entry(key).or_default() += 1;
+        });
+    }
+    let all = Seen::default();
+    std::thread::scope(|scope| {
+        for _ in 0..6 {
+            scope.spawn(|| (0..8).for_each(|_| one(&all)));
+        }
+    });
+    let shell = std::env::var("SHELL");
+    let all = all.into_inner().unwrap();
+    let all: Vec<_> = all.iter().map(|(what, times)| format!("== {times} times {what}")).collect();
+    panic!("SHELL {shell:?}\n{}", all.join("\n"));
+}

@@ -13,6 +13,7 @@ mod step;
 pub mod tex;
 mod texts;
 mod time;
+mod zoom;
 
 use std::rc::Rc;
 
@@ -36,6 +37,7 @@ pub use segments::Segments;
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};
 pub use time::{clock, duration, on_the_clock};
+pub use zoom::{zoom_button, zoom_scale, zoom_strip};
 
 /// What every part of the interface is drawn with.
 #[derive(Clone)]
@@ -117,6 +119,23 @@ pub fn placeholder(look: &Look, words: &str) -> El {
         .center()
         .padding(24.0)
         .child(text(words.to_owned()).font(font::UI).color(look.theme.muted).wrap())
+}
+
+/// What cannot be shown here, and what to do instead.
+pub fn no_preview(look: &Look, words: &str) -> El {
+    let t = &look.theme.t;
+    let style = rune::TextStyle::new(12.0, 400.0).lh(20.0);
+    let said = text(words.to_owned()).font(style).color(t.muted_foreground).wrap();
+    col()
+        .key("placeholder")
+        .w_full()
+        .grow(1.0)
+        .center()
+        .px(24.0)
+        .gap(4.0)
+        .role("alert")
+        .child(text(look.texts.no_preview).font(font::UI_MEDIUM).color(t.foreground))
+        .child(col().max_w(384.0).child(said))
 }
 
 /// A block with its own header, such as a change to a file.

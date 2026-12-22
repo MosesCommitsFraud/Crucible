@@ -1795,6 +1795,10 @@ impl Engine {
         crate::html::draw(&self.browsers, &self.profile.attachments(), (path, width), colors, dark).await
     }
 
+    pub async fn draw_file(&self, path: &str, width: u32) -> Answered {
+        crate::html::draw_file(&self.browsers, path, width).await
+    }
+
     pub async fn use_tool(&self, token: String, name: String, arguments: serde_json::Value) -> Answered {
         let thread = self.ask(|reply| Message::Holder { token, reply }).await?;
         let group = crate::own::group(&name);

@@ -2524,7 +2524,8 @@ async fn serve(
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         let (path, colors) = (asked.path.clone(), asked.colors.clone());
-                        let call = Call::DrawPage { path, width: asked.width, colors, dark: asked.dark };
+                        let (width, dark, file) = (asked.width, asked.dark, asked.file);
+                        let call = Call::DrawPage { path, width, colors, dark, file };
                         let drawn = match client.call(call).await {
                             Ok(Reply::PageDrawn { pictures, height }) => Ok((pictures, height)),
                             Ok(_) => Err(crate::reason::own(&"the daemon answered with something else")),

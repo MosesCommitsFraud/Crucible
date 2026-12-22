@@ -57,6 +57,10 @@ const FILES: Access<App> = Access {
             .flatten()
     },
     offer_picture: None,
+    inline: |_, _, _| None,
+    enlarge: |_, _| {},
+    preview: |_, _, _, _, _| None,
+    browse: None,
     enlarge_diagram: |app, source| app.enlarged_diagram = Some(source),
     quote: |_, _, _| {},
     said,

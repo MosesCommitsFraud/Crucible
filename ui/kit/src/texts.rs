@@ -1751,6 +1751,7 @@ texts! {
     split_below: "Terminal vertikal teilen", "Split terminal vertically";
     split_below_full: "Terminal vertikal teilen (max. {} pro Gruppe)", "Split terminal vertically (max {} per group)";
     close_terminal: "Terminal schließen", "Close terminal";
+    hide_terminal: "Terminal ausblenden", "Hide terminal";
     close_thing: "{} schließen", "Close {}";
     terminal_alone: "Einzeln", "Single";
     terminals_stacked: "Untereinander", "Stacked";
@@ -1759,6 +1760,10 @@ texts! {
     toggle_terminal: "Terminalbereich umschalten", "Toggle terminal drawer";
     terminal_ended: "Das Programm hat sich gleich wieder beendet", "The program ended right away";
     to_the_agent: "Einfügen", "Insert";
+    copy_branch_name: "Branch-Name kopieren", "Copy branch name";
+    paste: "Einfügen", "Paste";
+    select_everything: "Alles auswählen", "Select all";
+    to_latest: "Zum Neuesten springen", "Jump to latest";
     to_the_end: "Zum Ende", "To the end";
     toggle_changes: "Änderungen ein- oder ausblenden", "Show or hide the changes";
     files_tab: "Dateien", "Files";
@@ -1797,6 +1802,18 @@ texts! {
     open_file_with: "Öffnen mit", "Open with";
     open_preview: "Vorschau öffnen", "Open preview";
     show_markdown: "Gerendertes Markdown anzeigen", "Show rendered markdown";
+    show_html_source: "HTML-Quelltext anzeigen", "Show HTML source";
+    show_page: "Gerenderte Seite anzeigen", "Show rendered page";
+    open_in_preview: "Datei im Vorschaubrowser öffnen", "Open file in preview browser";
+    show_notebook: "Notebook anzeigen", "Show notebook";
+    notebook_saved: "Nur gespeicherte Ausgaben. Code wird nie ausgeführt.", "Saved outputs only. Code is never executed.";
+    notebook_empty: "Dieses Notebook ist leer.", "This notebook is empty.";
+    notebook_cell: "Zelle {}", "Cell {}";
+    notebook_output: "Ausgabe von Zelle {}", "Cell {} output";
+    notebook_other: "Die Vorschau unterstützt Notebooks der Version 4 mit bis zu 500 Zellen.", "Preview supports version 4 notebooks with up to 500 cells.";
+    notebook_long: "Eine Notebook-Zelle ist zu groß für die Vorschau.", "A notebook cell is too large to preview.";
+    notebook_outputs: "Eine Notebook-Zelle hat zu viele Ausgaben für die Vorschau.", "A notebook cell has too many outputs to preview.";
+    page_unloaded: "Dateivorschau kann nicht geladen werden.", "Unable to load file preview.";
     show_table: "Tabelle anzeigen", "Show table";
     show_source: "Quelltext anzeigen", "Show source";
     no_diagram: "Dieses Diagramm lässt sich nicht zeichnen. Sieh dir den Mermaid-Quelltext an.", "This diagram cannot be drawn. Show Mermaid source to inspect it.";
@@ -1835,7 +1852,33 @@ texts! {
     usual_program: "Standardprogramm", "Default program";
     show_in_folder: "Im Ordner zeigen", "Show in its folder";
     file_loading: "Datei wird geladen", "Loading file";
-    file_binary: "Diese Datei enthält keinen Text.", "This file contains no text.";
+    image_loading: "Bild wird geladen …", "Loading image...";
+    image_fit: "Bild einpassen", "Fit image";
+    image_actual: "Tatsächliche Bildgröße", "Actual image size";
+    image_zoom: "{} zoomen", "Zoom {}";
+    no_preview: "Keine Vorschau für diese Datei", "No preview for this file";
+    save_to_open: "{} Speichere sie, um sie in einer anderen App zu öffnen.", "{} Save it to open in another app.";
+    save_for_ending: "Speichere sie, um sie in einer App zu öffnen, die {}-Dateien unterstützt.", "Save it to open in an app that supports {} files.";
+    save_for_kind: "Speichere sie, um sie in einer App zu öffnen, die dieses Dateiformat unterstützt.", "Save it to open in an app that supports this format.";
+    font_preview: "Schriftvorschau", "Font preview";
+    font_sample: "Victor jagt zwölf Boxkämpfer quer über den großen Sylter Deich.", "The quick brown fox jumps over the lazy dog.";
+    font_unread: "Die Schriftart konnte nicht geladen werden.", "The font could not be loaded.";
+    font_large: "Schriftvorschauen sind auf 10 MB begrenzt.", "Font previews are limited to 10 MB.";
+    font_broken: "Die Schriftart ist beschädigt oder wird nicht unterstützt.", "The font is damaged or unsupported.";
+    pdf_unopened: "PDF kann nicht geöffnet werden.", "Unable to open PDF.";
+    pdf_before: "Vorherige Seite", "Previous page";
+    pdf_after: "Nächste Seite", "Next page";
+    pdf_fit: "Breite anpassen", "Fit width";
+    pdf_long: "Vorschau auf 2.000 Seiten begrenzt. Speichere dieses PDF, um es vollständig zu lesen.", "Preview limited to 2,000 pages. Save this PDF to read it in full.";
+    pdf_page: "Seite {}", "Page {}";
+    clip_pause: "Pause", "Pause";
+    clip_mute: "Stummschalten", "Mute";
+    clip_unmute: "Stummschaltung aufheben", "Unmute";
+    clip_volume: "Lautstärke", "Volume";
+    clip_time: "Position", "Position";
+    clip_no_sound: "Audio kann nicht geladen werden.", "Unable to load audio.";
+    clip_no_film: "Video nicht verfügbar", "Video unavailable";
+    clip_film_again: "Video erneut versuchen", "Retry video";
     file_large: "Diese Datei ist zu groß, um sie hier zu zeigen.", "This file is too large to show here.";
     save: "Speichern", "Save";
     take_theirs: "Neu laden", "Reload";
@@ -4053,6 +4096,9 @@ texts! {
     in_hours: ("in 1 Stunde", "in {n} Stunden"), ("in 1 hour", "in {n} hours");
     in_days: ("in 1 Tag", "in {n} Tagen"), ("in 1 day", "in {n} days");
     days_ago: ("vor 1 Tag", "vor {n} Tagen"), ("1 day ago", "{n} days ago");
+    notebook_cells: ("1 Zelle", "{n} Zellen"), ("1 cell", "{n} cells");
+    notebook_more: ("Mehr Zellen anzeigen (1 verbleibend)", "Mehr Zellen anzeigen ({n} verbleibend)"), ("Show more cells (1 remaining)", "Show more cells ({n} remaining)");
+    pdf_pages: ("1 Seite", "{n} Seiten"), ("1 page", "{n} pages");
     others: ("1 weiterer", "{n} weitere"), ("1 other", "{n} others");
 }
 
@@ -4062,6 +4108,28 @@ impl Texts {
         let german = locale
             .is_some_and(|tag| tag.split(['-', '_']).next().is_some_and(|it| it.eq_ignore_ascii_case("de")));
         if german { &GERMAN } else { &ENGLISH }
+    }
+
+    /// How large a small file is.
+    pub fn file_size(&self, bytes: u64) -> String {
+        if bytes < 1024 * 1024 {
+            return format!("{} KB", bytes.div_ceil(1024));
+        }
+        let tenths = (bytes * 10 + 512 * 1024) / (1024 * 1024);
+        format!("{}{}{} MB", tenths / 10, self.decimal_point, tenths % 10)
+    }
+
+    /// A whole number with a sign between its thousands.
+    pub fn grouped(&self, number: u64) -> String {
+        let digits = number.to_string();
+        let mut said = String::new();
+        for (at, digit) in digits.chars().enumerate() {
+            if at > 0 && (digits.len() - at).is_multiple_of(3) {
+                said.push_str(self.thousands_sign);
+            }
+            said.push(digit);
+        }
+        said
     }
 
     /// The same with a day of two halves or a whole one, whatever is usual in the language.

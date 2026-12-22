@@ -6,14 +6,16 @@ use std::time::Duration;
 
 use crucible_files::{Access, Change, Programs, Quote, browser};
 use crucible_kit::{Link, Look, Place, Texts, split_path};
-use crucible_proto::{Content, Failure, Files, Found, Reason, ThreadId};
+use crucible_proto::{Attachment, Content, Failure, Files, Found, Reason, ThreadId};
 use rune::{El, FileDialogOptions, Tx};
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::attach::is_image;
+use crate::enlarged::Enlarged;
 use crate::field::chips;
 use crate::info::place::program;
+use crate::previews;
 use crate::reason::{own, said};
 use crate::tabs::{Name, Tab};
 
@@ -49,6 +51,15 @@ const FILES: Access<App> = Access {
         if is_image(&path) { app.pictures.large(&path, version) } else { None }
     },
     offer_picture: Some(App::offer_opened_picture),
+    inline: |app, name, bytes| app.pictures.part(name, bytes),
+    enlarge: |app, path| {
+        if let Some(path) = app.full_path(path).map(|it| it.to_string_lossy().into_owned()) {
+            let image = Attachment { name: split_path(&path).1.to_owned(), path, image: true };
+            app.enlarged = Some(Enlarged::new(vec![image], 0, false));
+        }
+    },
+    preview: previews::preview,
+    browse: Some(previews::page::browse),
     enlarge_diagram: |app, source| app.enlarged_diagram = Some(source),
     quote: |app, Quote { path, lines: (first, last), text }, tx| {
         let lines = if first == last { first.to_string() } else { format!("{first}-{last}") };

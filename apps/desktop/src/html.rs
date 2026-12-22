@@ -27,6 +27,8 @@ pub struct Asked {
     pub width: u32,
     pub colors: BTreeMap<String, String>,
     pub dark: bool,
+    /// It is a file of the user.
+    pub file: bool,
     /// Which drawing this is.
     pub mark: u64,
 }
@@ -56,8 +58,17 @@ pub struct Enlarged {
 impl App {
     /// The page as it was drawn last. What is missing is asked for.
     pub fn page(&self, look: &Look, page: &HtmlPage, wide: f32) -> Page {
+        self.drawing(look, page, None, wide)
+    }
+
+    /// A file of the user in the same way, as it is in this `version`.
+    pub fn page_of_file(&self, look: &Look, page: &HtmlPage, version: &str, wide: f32) -> Page {
+        self.drawing(look, page, Some(version), wide)
+    }
+
+    fn drawing(&self, look: &Look, page: &HtmlPage, version: Option<&str>, wide: f32) -> Page {
         let width = ((wide / STEP).floor() * STEP).max(STEP);
-        let mark = mark(&page.path, width, &look.theme);
+        let mark = mark((&page.path, version), width, &look.theme);
         let mut known = self.pages.known.borrow_mut();
         let mut last = self.pages.last.borrow_mut();
         if !known.contains_key(&mark) {
@@ -71,7 +82,14 @@ impl App {
                 let (path, dark) = (page.path.clone(), look.theme.dark);
                 link.draw_page(
                     thread,
-                    Asked { path, width: width as u32, colors: colors(&look.theme), dark, mark },
+                    Asked {
+                        path,
+                        width: width as u32,
+                        colors: colors(&look.theme),
+                        dark,
+                        file: version.is_some(),
+                        mark,
+                    },
                 );
                 if !last.contains_key(&page.path) {
                     last.insert(page.path.clone(), mark);
@@ -111,7 +129,8 @@ impl App {
     }
 }
 
-fn mark(path: &str, width: f32, theme: &Theme) -> u64 {
+/// Of the page with this path, in a version if it is a file.
+fn mark(path: (&str, Option<&str>), width: f32, theme: &Theme) -> u64 {
     let mut mark = DefaultHasher::new();
     path.hash(&mut mark);
     (width as u32, theme.dark).hash(&mut mark);

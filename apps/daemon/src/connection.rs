@@ -186,7 +186,12 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, async move { engine.uncommitted(thread).await }));
                 continue;
             }
-            Call::DrawPage { path, width, colors, dark } => {
+            Call::DrawPage { path, width, file: true, .. } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.draw_file(&path, width).await });
+                continue;
+            }
+            Call::DrawPage { path, width, colors, dark, file: false } => {
                 let engine = engine.clone();
                 later(
                     message.id,

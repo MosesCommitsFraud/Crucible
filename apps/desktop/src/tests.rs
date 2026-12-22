@@ -5428,7 +5428,7 @@ fn marked_code_goes_into_the_message_with_its_place() {
 fn an_image_is_shown_and_read_again_once_it_is_another() {
     let mut window = Window::new(|app| *app = scene("file-image"));
     window.settle();
-    let shown = |window: &Window| window.rect("the image", |it| it.path.ends_with("/image/picture"));
+    let shown = |window: &Window| window.rect("the image", |it| it.path.ends_with("/around/picture"));
     let [.., width, height] = shown(&window);
     assert!(width > 100.0 && width <= 960.0 && height > 100.0, "{width} x {height}");
 
@@ -5449,6 +5449,80 @@ fn an_image_is_shown_and_read_again_once_it_is_another() {
     write(6, 3);
     assert_eq!(size(&window, "1"), Some([4.0, 2.0]));
     assert_eq!(size(&window, "2"), Some([6.0, 3.0]));
+}
+
+#[test]
+fn the_name_of_a_branch_is_copied() {
+    let clipboard = rune::clipboard::memory();
+    let mut window = Window::new(|app| *app = scene("base-branch"));
+    window.rt.use_clipboard(&clipboard);
+    window.settle();
+    let [x, y, ..] = window.rect("a branch", |it| it.path.ends_with("/choice-0"));
+    window.rt.secondary_down(x + 8.0, y + 8.0);
+    window.rt.secondary_up(x + 8.0, y + 8.0);
+    window.settle();
+    let branch = window.rt.state.offered_branch.clone().unwrap().0;
+    assert!(window.shows(&branch) && window.shows(texts().copy_branch_name));
+    window.click("/copy-branch");
+    window.settle();
+    assert_eq!(window.rt.state.offered_branch, None);
+    assert_eq!(clipboard.text().as_deref(), Some(&branch));
+}
+
+#[test]
+fn a_notebook_shows_what_was_saved_in_it() {
+    let mut window = Window::new(|app| *app = scene("file-notebook"));
+    window.settle();
+    assert!(window.shows(texts().notebook_saved) && window.shows("Frame times"));
+    assert!(window.shows("IndexError: list index out of range") && window.shows("python · 2"));
+    window.click("/file-bar/rendered");
+    window.settle();
+    assert!(!window.shows(texts().notebook_saved));
+}
+
+#[test]
+fn a_page_of_html_waits_for_the_daemon_or_shows_its_source() {
+    let mut window = Window::new(|app| *app = scene("file-html"));
+    window.settle();
+    assert!(window.rt.elements().iter().any(|it| it.path.contains("/file/html")));
+    window.click("/file-bar/rendered");
+    window.settle();
+    assert!(!window.rt.elements().iter().any(|it| it.path.contains("/file/html")));
+}
+
+#[test]
+fn a_font_is_shown_in_its_own_letters() {
+    let mut window = Window::new(|app| *app = scene("file-font"));
+    window.until_shown(texts().font_sample);
+    assert!(window.shows(texts().font_preview) && window.shows("64 px"));
+}
+
+#[test]
+fn a_file_without_a_preview_says_what_opens_it() {
+    let mut window = Window::new(|app| *app = scene("file-unknown"));
+    window.settle();
+    assert!(window.shows(texts().no_preview));
+    assert!(window.shows(&texts().save_for_ending.replacen("{}", ".sqlite", 1)));
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn a_pdf_is_shown_page_by_page() {
+    let mut window = Window::new(|app| *app = scene("file-pdf"));
+    window.until(|app| app.previewed_pages() > 0);
+    window.settle();
+    assert!(window.shows("1 / 3"));
+    window.click("/strip/buttons/after");
+    window.settle();
+    assert!(window.shows("2 / 3"));
+    let wide = |window: &Window| window.rect("a page", |it| it.path.ends_with("/face"))[2];
+    let before = wide(&window);
+    window.click("/strip/buttons/in");
+    window.settle();
+    assert!(wide(&window) > before && window.shows("2 / 3") && window.shows("%"));
+    window.click("/strip/buttons/fit");
+    window.settle();
+    assert_eq!(wide(&window), before);
 }
 
 #[test]

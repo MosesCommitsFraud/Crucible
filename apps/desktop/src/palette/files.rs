@@ -4,6 +4,8 @@ use super::items::{Group, Item, Marks, Sign};
 use crate::app::App;
 
 const MOST: usize = 200;
+/// So many letters say enough that one of them may be wrong.
+const SURE: usize = 4;
 
 /// Where the letters of `word` stand in `text`: in one piece, or else one after the other. Both are in small letters
 /// that take as much room as the large ones.
@@ -24,11 +26,18 @@ fn marks(text: &str, word: &str) -> Option<Vec<(usize, usize)>> {
     Some(marks)
 }
 
+/// The word without any one of its letters, for those that were typed wrong.
+fn misspelled(word: &str) -> impl Iterator<Item = String> {
+    let letters = word.char_indices().filter(|_| word.chars().count() >= SURE);
+    letters.map(|(at, it)| [&word[..at], &word[at + it.len_utf8()..]].concat())
+}
+
 pub(super) fn name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
-/// Whole pieces of a name first, then of the path, then single letters. Short paths come before long ones.
+/// Whole pieces of a name first, then of the path, then single letters. Short paths come before long ones. Only if
+/// there is nothing, one letter may be wrong.
 pub(super) fn found<'a>(paths: &'a [String], word: &str) -> Vec<(&'a str, Marks)> {
     let word: String = word.split_whitespace().collect::<String>().replace('\\', "/").to_ascii_lowercase();
     if word.is_empty() {
@@ -37,13 +46,21 @@ pub(super) fn found<'a>(paths: &'a [String], word: &str) -> Vec<(&'a str, Marks)
         all.truncate(MOST);
         return all.into_iter().map(|it| (it, [Vec::new(), Vec::new()])).collect();
     }
+    let fits = fitting(paths, &word);
+    if !fits.is_empty() {
+        return fits;
+    }
+    misspelled(&word).map(|it| fitting(paths, &it)).find(|it| !it.is_empty()).unwrap_or_default()
+}
+
+fn fitting<'a>(paths: &'a [String], word: &str) -> Vec<(&'a str, Marks)> {
     let fit = |path: &'a String| {
         let small = path.to_ascii_lowercase();
         let short = name(&small);
         let whole = |it: &[(usize, usize)]| it.len() == 1;
-        let (of_name, of_path) = (marks(short, &word), marks(&small, &word)?);
+        let (of_name, of_path) = (marks(short, word), marks(&small, word)?);
         let rank = match &of_name {
-            Some(_) if short.starts_with(&word) => 0,
+            Some(_) if short.starts_with(word) => 0,
             Some(it) if whole(it) => 1,
             _ if whole(&of_path) => 2,
             Some(_) => 3,
@@ -93,5 +110,12 @@ mod tests {
         let paths = ["a/b.rs", "z.md"].map(str::to_owned);
         assert_eq!(found(&paths, " ").iter().map(|it| it.0).collect::<Vec<_>>(), ["z.md", "a/b.rs"]);
         assert!(found(&paths, "xyz").is_empty());
+    }
+
+    #[test]
+    fn one_wrong_letter_is_overlooked_where_nothing_else_fits() {
+        let paths = ["src/checkout.ts", "src/sync.ts"].map(str::to_owned);
+        assert_eq!(found(&paths, "chekcout").iter().map(|it| it.0).collect::<Vec<_>>(), ["src/checkout.ts"]);
+        assert!(found(&paths, "zzync").is_empty());
     }
 }

@@ -115,27 +115,15 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Eingabefeld: `/`, `@`, `#`, `$`, Anhänge, Warteschlange, Steuern, abgelegte Entwürfe (offen: Rechner, Modelle und Projekte unter `@`)
 - [x] Auswahl von Modell, Aufwand und Rechten, Auswahl von Rechner, Branch und Worktree
 - [x] Freigaben, Fragen, Subagenten, Seitenchats, Bearbeiten und Abzweigen, Suche im Thread
-- [ ] Noch offen:
-  - an einer gesteuerten Nachricht zeigen, ob der Agent sie schon gelesen hat
-  - Ziele von Codex (`/goal`) und Abläufe aus mehreren Agenten mit ihren Phasen
-  - der vollständige Verlauf eines Subagenten, den der Anbieter selbst startet, und die Seite „Details“ zu Hintergrundarbeit
-  - Threads auf verknüpften Rechnern und die Anfragen der Agenten dazu
-  - Videos in Antworten und Anhängen
-
-Bewusst weggelassen:
-
-- „Stopp erzwingen“: Der Daemon beendet einen Agenten selbst, wenn er zehn Sekunden nach Stopp noch läuft.
-- Spracheingabe und Vorlesen, `/feedback` von Codex, die Anfrage an den Administrator bei einem Limit des Unternehmens.
-- Apps von MCP-Servern im Verlauf. Sie brauchen eine laufende Webseite, Seiten sind in Crucible Bilder.
-- „Link zum Prompt kopieren“: Der Link führt auf eine Seite des Anbieters der Vorlage.
-- Grenzen für abgelegte Entwürfe und Meldungen über Zwischenablage, Speicher und Hochladen im Browser. Crucible legt Entwürfe als Dateien ab und läuft nicht im Browser.
 
 ### 5. Code
 
 - [x] Diffs mit Dateibaum, Kommentaren und Verwerfen. Weggelassen: der Diff eines einzelnen Werkzeugaufrufs neben dem Chat. Dort öffnet sich der Diff des ganzen Turns an derselben Datei.
 - [x] Commit, Push, Pull Request, Repository veröffentlichen
 - [x] Mehrere Repositories je Projekt: in den Einstellungen des Projekts hinzufügen, in den Infos zum Thread sehen, committen und pushen, ihre Änderungen und Commits rechts. Welche ein Thread geändert hat, steht aus den Datei-Werkzeugen des Agenten fest; was ein Befehl im Terminal ändert, zählt nicht, so ein Repository fügt man dort von Hand hinzu. Weggelassen: ein eigener Worktree je Repository für einen Thread und damit die Wahl des Standard-Branches je Repository (Crucible kennt einen Ordner je Thread), die Änderungen eines einzelnen Turns in den anderen Repositories (ein Turn merkt sich nur den Stand des eigenen), Verwerfen und Zurückholen dort, die Vergleichsbasis dort wählen, und dem Agenten die weiteren Ordner mitgeben.
-- [x] Dateien mit Editor und Vorschau, Terminal unten und rechts, Projektaktionen, auch für alle Projekte (offen: Vorschau von HTML, PDF, Office, Ton, Video, Schriften und Notebooks). Weggelassen: Aktionen aus einer Datei des Projekts, denn die Vorbilder lesen dafür nur ihre eigene Datei und keine, die andere Programme schreiben
+- [x] Dateien mit Editor und Vorschau, Terminal unten und rechts, Projektaktionen, auch für alle Projekte. Weggelassen: Aktionen aus einer Datei des Projekts, denn die Vorbilder lesen dafür nur ihre eigene Datei und keine, die andere Programme schreiben
+- [x] Vorschau für Bilder, Tabellen, Markdown, Ton, Video, Schriften, Notebooks, PDF und HTML. PDF zeichnet das System, also Windows und macOS; unter Linux öffnet es ein anderes Programm. HTML ist ein Bild der Seite, mit einem Knopf zum Browser rechts. Von Notebooks sieht man nur gespeicherte Ausgaben, von HTML-Ausgaben den Text. Weggelassen: Office, EPUB, RTF, OpenDocument, Archive, SQLite, TIFF und HEIF, denn jedes braucht eine große neue Abhängigkeit, und das Öffnen im eigenen Programm liegt daneben; Suche und Kennwort bei PDF, denn das System gibt keinen Text her; eine Ansicht für sehr große Texte, die Datei sagt stattdessen, dass sie zu groß ist
+- [x] Texte der Vorbilder für Diffs, Dateien, Terminal, Git und Branches durchgegangen. Unter anderem Namen da: der Diff eines einzelnen Werkzeugs (im geöffneten Schritt des Chats), ausgeblendete Testdateien, Zeilenumbruch und die meisten Meldungen von Git. Weggelassen: „{n} von {m} Refs“ (die Suche findet den Rest), Meldungen zu fehlenden Rechten einer Verbindung und zum Browser als Fenster der App, denn beides gibt es hier nicht
 
 ### 6. Pull Requests, Issues, Nutzung
 

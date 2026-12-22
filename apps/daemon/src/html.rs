@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use crucible_proto::{Blob, Failure, FailureKind, ItemId, OwnTool, Reply};
 use serde_json::{Value, json};
 
-use crate::browser::{Browsers, Drawn};
+use crate::browser::{Browsers, Drawn, Source};
 
 pub const PREVIEW: &str = "html_preview";
 pub const RENDER: &str = "html_render";
@@ -153,9 +153,7 @@ fn read(folder: &Path, path: &str) -> Result<String, Failure> {
     let found =
         std::fs::canonicalize(folder.join(path)).map_err(|_| invalid(format!("there is no {path}")))?;
     let folder = std::fs::canonicalize(folder).map_err(|error| invalid(error.to_string()))?;
-    let ends =
-        found.extension().is_some_and(|it| it.eq_ignore_ascii_case("html") || it.eq_ignore_ascii_case("htm"));
-    if !found.starts_with(&folder) || !ends {
+    if !found.starts_with(&folder) || !is_page(&found) {
         return Err(invalid("path must be an .html file in the folder of this thread"));
     }
     if std::fs::metadata(&found).is_ok_and(|it| it.len() > LARGEST as u64) {
@@ -236,7 +234,7 @@ pub async fn preview(
     let ground = BTreeMap::new();
     // Agents look at it without the window behind it.
     let page = format!("{}<style>html{{background:var(--background)}}</style>", framed(html, &ground, dark));
-    let drawn = browsers.draw(&page, width).await?;
+    let drawn = browsers.draw(Source::Text(&page), width).await?;
     let pictures = keep(shots, &ItemId::new().to_string(), &drawn)?;
     let mut said = format!("The page is {} px high at a width of {width}.", drawn.height);
     let _ =
@@ -271,8 +269,23 @@ pub async fn draw(
     }
     let html = std::fs::read_to_string(path)
         .map_err(|error| Failure::new(FailureKind::NotFound, error.to_string()))?;
-    let drawn = browsers.draw(&framed(&html, colors, dark), width.clamp(WIDTHS.0, WIDTHS.1)).await?;
+    let drawn =
+        browsers.draw(Source::Text(&framed(&html, colors, dark)), width.clamp(WIDTHS.0, WIDTHS.1)).await?;
     Ok(Reply::PageDrawn { pictures: drawn.parts.into_iter().map(Blob).collect(), height: drawn.height })
+}
+
+/// Draws a file of the user, with everything beside it that it uses.
+pub async fn draw_file(browsers: &Browsers, path: &str, width: u32) -> Result<Reply, Failure> {
+    let file = Path::new(path);
+    if !file.is_absolute() || !file.is_file() || !is_page(file) {
+        return Err(Failure::new(FailureKind::NotFound, "this is no page"));
+    }
+    let drawn = browsers.draw(Source::File(path), width.clamp(WIDTHS.0, WIDTHS.1)).await?;
+    Ok(Reply::PageDrawn { pictures: drawn.parts.into_iter().map(Blob).collect(), height: drawn.height })
+}
+
+fn is_page(path: &Path) -> bool {
+    path.extension().is_some_and(|it| it.eq_ignore_ascii_case("html") || it.eq_ignore_ascii_case("htm"))
 }
 
 /// Writes the pictures of a page.
@@ -299,7 +312,7 @@ pub fn title(arguments: &Value) -> Result<String, Failure> {
 
 /// The page as it is measured before it is shown.
 pub async fn measured(browsers: &Browsers, html: &str) -> Result<Drawn, Failure> {
-    browsers.draw(&framed(html, &BTreeMap::new(), true), COLUMN).await
+    browsers.draw(Source::Text(&framed(html, &BTreeMap::new(), true)), COLUMN).await
 }
 
 #[cfg(test)]
@@ -362,6 +375,17 @@ mod tests {
         let reply = draw(&browsers, &kept, (path, 400), &BTreeMap::new(), false).await.unwrap();
         let Reply::PageDrawn { pictures, height } = reply else { panic!() };
         assert_eq!((pictures.len(), height), (2, 1516));
+        // A file of the user looks like in any browser, with its styles beside it.
+        std::fs::write(folder.path().join("site.css"), "body { margin: 0; background: #0000ff }").unwrap();
+        let site = folder.path().join("a site.html");
+        std::fs::write(&site, "<link rel=stylesheet href=site.css><p style='margin:0; height:2100px'>Hi")
+            .unwrap();
+        let reply = draw_file(&browsers, site.to_str().unwrap(), 400).await.unwrap();
+        let Reply::PageDrawn { pictures, height } = reply else { panic!() };
+        assert_eq!((pictures.len(), height), (3, 2100));
+        let first = image::load_from_memory(&pictures[0].0).unwrap().to_rgba8();
+        assert_eq!(first.get_pixel(700, 700).0, [0, 0, 255, 255]);
+        assert!(draw_file(&browsers, "a site.html", 400).await.is_err());
         let other = folder.path().join("other.html");
         std::fs::write(&other, "").unwrap();
         assert!(

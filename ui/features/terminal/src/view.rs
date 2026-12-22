@@ -4,7 +4,8 @@ use crucible_kit::{Link, Look, button, icon_button};
 use crucible_term::{Button, Held, Part, Press, Select, Shape};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Cursor, Drag, El, KeyEvent, Mods, Phase, TextStyle, Tx, WheelEvent, col, el, grid, row, spacer, text,
+    Cursor, Drag, El, KeyEvent, Mods, Phase, PointerPress, TextStyle, Tx, WheelEvent, col, el, grid, row,
+    spacer, text,
 };
 
 use crate::draw::Marks;
@@ -123,6 +124,11 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
             }
         })
         .on_key_preview(move |state: &mut S, event: &KeyEvent, tx| key(state, access, event, tx))
+        .on_secondary_press(move |state: &mut S, press: PointerPress, _: &mut Tx| {
+            if let Some(pane) = write(state) {
+                pane.menu = Some(press);
+            }
+        })
         .on_wheel(move |state: &mut S, event: WheelEvent, _| {
             write(state).is_some_and(|it| {
                 it.wheel(&event, at(event.x, event.y, cell), height);
@@ -243,15 +249,20 @@ fn key<S: 'static>(
                 tx.copy(words);
             }
         }
-        Some(Wish::Paste) => tx.read_clipboard(move |state: &mut S, found, _| {
-            if let Some(pane) = write(state).filter(|_| !found.text().is_empty()) {
-                pane.paste(found.text());
-            }
-        }),
+        Some(Wish::Paste) => paste(write, tx),
         Some(Wish::Find) => pane.find(name, tx),
         None => return false,
     }
     true
+}
+
+/// Writes what was copied last, as if it was typed.
+pub(crate) fn paste<S: 'static>(write: fn(&mut S) -> Option<&mut Pane>, tx: &mut Tx) {
+    tx.read_clipboard(move |state: &mut S, found, _| {
+        if let Some(pane) = write(state).filter(|_| !found.text().is_empty()) {
+            pane.paste(found.text());
+        }
+    });
 }
 
 impl Pane {

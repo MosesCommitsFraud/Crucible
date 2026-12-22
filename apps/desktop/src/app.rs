@@ -366,6 +366,7 @@ pub struct App {
     blank: TextEdit,
     pub attached: HashMap<Option<ThreadId>, Attached>,
     pub pictures: Pictures,
+    pub previews: crate::previews::Previews,
     pub emblems: Emblems,
     pub math: rune_kit::math::Client,
     /// The image that is shown in full size.
@@ -410,6 +411,8 @@ pub struct App {
     pub folders: bool,
     /// A list to search that is open.
     pub choosing: Option<Choosing>,
+    /// A branch with a menu open on it, and where.
+    pub offered_branch: Option<(String, rune::PointerPress)>,
     /// What is known about the projects' folders. A folder without Git is `None`.
     pub repositories: HashMap<ProjectId, Option<Repository>>,
     pub beginnings: Beginnings,
@@ -718,6 +721,7 @@ impl App {
             enlarged_diagram: None,
             enlarged_page: None,
             pages: crate::html::Pages::default(),
+            previews: Default::default(),
             pictures: Pictures::default(),
             emblems: Emblems::default(),
             math: rune_kit::math::Client::default(),
@@ -739,6 +743,7 @@ impl App {
             coming: None,
             folders: false,
             choosing: None,
+            offered_branch: None,
             repositories: HashMap::new(),
             beginnings: Beginnings::default(),
             tracked: Tracked::default(),
@@ -1078,7 +1083,8 @@ impl App {
             | self.keep_toasts(tx)
             | self.keep_quitting(tx)
             | self.keep_recent(now, tx)
-            | self.keep_typed(tx);
+            | self.keep_typed(tx)
+            | self.keep_previews(tx);
         let reviews = [&mut self.review, &mut self.pulls.files, &mut self.history.files];
         let forgot = reviews
             .into_iter()

@@ -110,6 +110,8 @@ fn a_selection_is_the_text_and_not_the_rows() {
     assert_eq!(screen.selected().as_deref(), Some(".rs\nen"));
     screen.select(Select::Lines, 2, 0, false);
     assert_eq!(screen.selected().as_deref(), Some("ls src/main.rs\n"));
+    screen.select_all();
+    assert_eq!(screen.selected().unwrap().trim_end(), "ls src/main.rs\nend");
     screen.select_nothing();
     assert_eq!(screen.selected(), None);
 }

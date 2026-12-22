@@ -352,6 +352,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "windows",
 ]
 
 [[package]]
@@ -386,6 +387,7 @@ dependencies = [
  "rune",
  "rune-kit",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

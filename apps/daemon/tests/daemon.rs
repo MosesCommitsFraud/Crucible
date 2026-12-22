@@ -2120,7 +2120,7 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
     let page = dir.path().join("page.html");
     std::fs::write(&page, "<p>Hi</p>").unwrap();
     let path = page.to_string_lossy().into_owned();
-    let drawing = Call::DrawPage { path, width: 400, colors: Default::default(), dark: true };
+    let drawing = Call::DrawPage { path, width: 400, colors: Default::default(), dark: true, file: false };
     assert!(matches!(soon(app.client.call(drawing)).await, Err(ClientError::Refused(_))));
     let renamed =
         soon(app.client.call(using("rename_thread", serde_json::json!({ "title": "Named by the agent" }))));
@@ -2305,7 +2305,13 @@ async fn a_page_of_an_agent_is_drawn_for_the_window() {
     });
     let [page] = &pages.collect::<Vec<_>>()[..] else { panic!() };
     assert_eq!((page.title.as_str(), page.height), ("Page", 1216));
-    let draw = Call::DrawPage { path: page.path.clone(), width: 400, colors: Default::default(), dark: true };
+    let draw = Call::DrawPage {
+        path: page.path.clone(),
+        width: 400,
+        colors: Default::default(),
+        dark: true,
+        file: false,
+    };
     let Reply::PageDrawn { pictures, height } = soon(app.client.call(draw)).await.unwrap() else { panic!() };
     assert_eq!((pictures.len(), height), (2, 1216));
     daemon.stop().await;

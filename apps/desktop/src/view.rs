@@ -161,6 +161,8 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     tabs::sheet(app, &look, stands, bar, &mut layer);
     settings::window(app, &look, cx.window_size(), bar, &mut layer);
     sidebar::menus(app, &look, &mut layer);
+    crate::terminals::menus(app, &look, &mut layer);
+    crate::choice::menu(app, &look, &mut layer);
     themes::panel(app, &look, cx.window_size(), &mut layer);
     palette::palette(app, &look, cx.window_size(), bar, &mut layer);
     crate::recent::list(app, &look, cx.window_size(), bar, &mut layer);

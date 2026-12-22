@@ -1,5 +1,7 @@
 //! The tree and the open file, next to each other.
 
+use std::sync::Arc;
+
 use crucible_kit::{Look, explorer, left_for_files};
 use crucible_theme::font;
 use rune::{El, Image, PointerPress, Tx, col, row, text};
@@ -53,6 +55,14 @@ pub struct Access<S> {
     pub picture: fn(&S, &str, &str) -> Option<Image>,
     /// Opens the menu for an image, by its path.
     pub offer_picture: Option<fn(&mut S, &str, PointerPress)>,
+    /// The image that these bytes are, which are always the same for a name.
+    pub inline: fn(&S, &str, &Arc<[u8]>) -> Option<Image>,
+    /// Shows the open image in the whole window.
+    pub enlarge: fn(&mut S, &str),
+    /// What is in a file that is no text and no image, or a page of HTML, `room` wide, where the app can show it.
+    pub preview: fn(&S, &Look, &str, &str, f32) -> Option<El>,
+    /// Shows a file in the app's own browser.
+    pub browse: Option<fn(&mut S, &str, &mut Tx)>,
     /// Shows a diagram in the whole window.
     pub enlarge_diagram: fn(&mut S, String),
     /// Puts a part of the file into the message that is being written.

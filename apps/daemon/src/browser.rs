@@ -26,7 +26,7 @@ mod page;
 mod record;
 mod stays;
 mod tools;
-pub use drawn::Drawn;
+pub use drawn::{Drawn, Source};
 use page::{Heard, Page, Reach, Told};
 use record::Recording;
 use stays::Dialogs;
@@ -480,9 +480,13 @@ fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
 
-/// What the user wrote into the address bar, as an address: without a scheme, local ones are plain HTTP.
+/// What the user wrote into the address bar, as an address: without a scheme, local ones are plain HTTP. The full path
+/// of a file is one too.
 pub fn address(written: &str) -> String {
     let written = written.trim();
+    if std::path::Path::new(written).is_absolute() {
+        return file_address(written);
+    }
     if written.contains("://") || written.starts_with("about:") || written.starts_with("data:") {
         return written.to_owned();
     }
@@ -491,6 +495,22 @@ pub fn address(written: &str) -> String {
     let local =
         matches!(name, "localhost" | "127.0.0.1" | "[::1]" | "0.0.0.0") || name.ends_with(".localhost");
     format!("{}://{written}", if local { "http" } else { "https" })
+}
+
+fn file_address(path: &str) -> String {
+    use std::fmt::Write;
+    // Windows writes full paths in a longer way too.
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+    let path = if cfg!(windows) { path.replace('\\', "/") } else { path.to_owned() };
+    let mut address = String::from(if path.starts_with('/') { "file://" } else { "file:///" });
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || b"/:-._~".contains(&byte) {
+            address.push(char::from(byte));
+        } else {
+            let _ = write!(address, "%{byte:02X}");
+        }
+    }
+    address
 }
 
 #[cfg(test)]
@@ -800,5 +820,11 @@ mod tests {
         assert_eq!(address("example.com"), "https://example.com");
         assert_eq!(address("http://example.com"), "http://example.com");
         assert_eq!(address("about:blank"), "about:blank");
+        let (path, file) = if cfg!(windows) {
+            (r"C:\my site\ä#1.html", "file:///C:/my%20site/%C3%A4%231.html")
+        } else {
+            ("/my site/ä#1.html", "file:///my%20site/%C3%A4%231.html")
+        };
+        assert_eq!(address(path), file);
     }
 }

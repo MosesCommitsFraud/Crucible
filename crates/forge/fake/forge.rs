@@ -21,7 +21,8 @@ fn main() {
         "host": after("--host").unwrap_or_else(|| std::env::var("GITLAB_HOST").unwrap()),
     });
     let mut log = std::fs::OpenOptions::new().create(true).append(true).open("asked.jsonl").unwrap();
-    writeln!(log, "{line}").unwrap();
+    // Several of these run at once, so a line goes there in one piece.
+    log.write_all(format!("{line}\n").as_bytes()).unwrap();
 
     let answers: Value = serde_json::from_str(&std::fs::read_to_string("answers.json").unwrap()).unwrap();
     // `with` tells apart what is asked at the same address.

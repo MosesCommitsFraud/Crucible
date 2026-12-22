@@ -3322,6 +3322,11 @@ texts! {
     place_nothing: "Keine ignorierten Dateien zum Kopieren.", "No ignored files to copy.";
     place_more: "Die ersten {} Dateien. Suche, um die übrigen zu finden.", "Showing the first {} files. Search to find the rest.";
     place_too_large: "Über 1 MB", "Over 1 MB";
+    place_further: "Weitere Repositories", "Further repositories";
+    place_further_why: "Die aus dem Ordner des Projekts liegen dort wieder darin, die übrigen daneben. Ihre ignorierten Dateien bleiben hier.", "Those in the project's folder go there again, the others next to it. Their ignored files stay here.";
+    place_further_failed: "{} konnte nicht geklont werden", "Could not clone {}";
+    place_no_address: "Kein Server, von dem man es klonen kann", "No server to clone it from";
+    place_clones: "Klont auch {}", "Also clones {}";
     place_copies: "Kopiert {}", "Copies {}";
     place_act: "Auf {} klonen", "Clone to {}";
     place_failed: "Das Projekt konnte nicht geklont werden", "Could not clone the project";

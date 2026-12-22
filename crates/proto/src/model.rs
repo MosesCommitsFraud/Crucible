@@ -101,6 +101,9 @@ pub struct ProjectFolder {
     #[serde(default)]
     pub found: bool,
     pub state: FolderState,
+    /// What another computer can clone it from, without any login that was in it. Only if it was asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

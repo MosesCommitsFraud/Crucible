@@ -1,7 +1,7 @@
 //! New repositories: copies of those on a server, and empty ones.
 
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -11,15 +11,42 @@ use tokio::io::{AsyncReadExt, BufReader};
 use crate::{Refusal, done, git, run, text};
 
 /// Copies the repository at `address` to `folder`, which must not exist yet, and reports how far it is, in
-/// percent. Ends early once `stop` does. What is not whole does not stay.
+/// percent. Folders above it that are missing are made. Ends early once `stop` does. What is not whole does not
+/// stay.
 pub async fn clone(
+    address: &str,
+    folder: &Path,
+    report: impl FnMut(u8),
+    stop: impl Future<Output = ()>,
+) -> Result<()> {
+    let address = address.trim();
+    ensure!(!address.is_empty(), "there is no address");
+    let made = make_above(folder)?;
+    let copied = copy(address, folder, report, stop).await;
+    if copied.is_err() {
+        // Only as far as nobody else put something there.
+        let _ = made.iter().try_for_each(std::fs::remove_dir);
+    }
+    copied
+}
+
+/// The folders above this one that were missing, the innermost first.
+fn make_above(folder: &Path) -> Result<Vec<PathBuf>> {
+    ensure!(folder.is_absolute(), "the folder needs a full path");
+    let missing = folder.ancestors().skip(1).take_while(|it| !it.exists());
+    let missing: Vec<_> = missing.map(Path::to_owned).collect();
+    if let Some(parent) = missing.first() {
+        std::fs::create_dir_all(parent).map_err(|_| Refusal::NoFolder)?;
+    }
+    Ok(missing)
+}
+
+async fn copy(
     address: &str,
     folder: &Path,
     mut report: impl FnMut(u8),
     stop: impl Future<Output = ()>,
 ) -> Result<()> {
-    let address = address.trim();
-    ensure!(!address.is_empty(), "there is no address");
     let parent = made_in(folder)?;
     let mut command = git(parent);
     command
@@ -156,8 +183,14 @@ mod tests {
         // Not an option, whatever it looks like.
         assert!(clone("--upload-pack=touch x", &other, |_| {}, never()).await.is_err());
 
-        let deep = missing.join("deep");
-        let nowhere = clone(address, &deep, |_| {}, never()).await.unwrap_err();
+        // What is missing above it is made, and does not stay without it.
+        let deep = missing.join("more/deep");
+        assert!(clone(address, &deep, |_| {}, async {}).await.is_err());
+        assert!(!missing.exists());
+        clone(address, &deep, |_| {}, never()).await.unwrap();
+        assert!(deep.join("file").exists());
+        let below_a_file = to.join("file/deep");
+        let nowhere = clone(address, &below_a_file, |_| {}, never()).await.unwrap_err();
         assert!(matches!(nowhere.downcast_ref(), Some(Refusal::NoFolder)));
     }
 

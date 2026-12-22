@@ -1436,10 +1436,11 @@ async fn other_repositories_of_a_project_are_worked_with_too() {
         soon(app.client.run(command)).await.unwrap();
     }
     assert!(soon(app.client.run(track(&["docs", "docs"]))).await.is_err());
-    let folders = match soon(app.client.call(Call::ProjectFolders { project })).await.unwrap() {
-        Reply::ProjectFolders { folders, file: None, offered } if offered.is_empty() => folders,
-        other => panic!("{other:?}"),
-    };
+    let folders =
+        match soon(app.client.call(Call::ProjectFolders { project, addresses: false })).await.unwrap() {
+            Reply::ProjectFolders { folders, file: None, offered } if offered.is_empty() => folders,
+            other => panic!("{other:?}"),
+        };
     let said: Vec<_> = folders.iter().map(|it| (it.name.as_str(), it.found, it.state)).collect();
     use crucible_proto::FolderState::{Git, Plain};
     assert_eq!(said, [("docs", false, Git), ("notes", false, Plain), ("app", true, Git)]);
@@ -1468,6 +1469,64 @@ async fn other_repositories_of_a_project_are_worked_with_too() {
             other => panic!("{other:?}"),
         }
     }
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_project_gets_another_repository_cloned_beside_it() {
+    let (dir, profile) = profile();
+    let place = |name: &str| dir.path().join(name);
+    let said = |name: &str| place(name).to_string_lossy().into_owned();
+    std::fs::create_dir_all(place("work/project")).unwrap();
+    let source = place("source");
+    std::fs::create_dir(&source).unwrap();
+    git(&source, &["init", "--quiet", "--initial-branch", "main"]);
+    for (key, value) in
+        [("user.name", "Test"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false")]
+    {
+        git(&source, &["config", key, value]);
+    }
+    git(&source, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let app = App::open(&profile).await;
+    let project = ProjectId::new();
+    let add = Command::AddProject { id: project, name: "p".into(), root: said("work/project") };
+    soon(app.client.run(add)).await.unwrap();
+    let clone = async |folder: String| {
+        let address = source.to_string_lossy().into_owned();
+        let call = Call::CloneBeside { project, clone: ProjectId::new(), address, folder };
+        soon(app.client.call(call)).await
+    };
+    // Two at once, the first with other signs between the folders.
+    let docs = said("work").replace('\\', "/") + "/docs";
+    let (one, two, inner) =
+        tokio::join!(clone(docs), clone(said("work/tool")), clone(said("work/project/packages/app")));
+    for it in [one, two, inner] {
+        assert!(matches!(it, Ok(Reply::Done)), "{it:?}");
+    }
+    // The same one again is taken as it is, but nothing else is touched.
+    assert!(clone(said("work/docs")).await.is_ok());
+    std::fs::create_dir(place("work/taken")).unwrap();
+    std::fs::write(place("work/taken/mine"), "").unwrap();
+    assert!(clone(said("work/taken")).await.is_err());
+    let call = Call::ProjectFolders { project, addresses: true };
+    let folders = match soon(app.client.call(call)).await.unwrap() {
+        Reply::ProjectFolders { folders, .. } => folders,
+        other => panic!("{other:?}"),
+    };
+    let mut names: Vec<_> = folders.iter().map(|it| (it.name.as_str(), it.found)).collect();
+    names.sort();
+    assert_eq!(names, [("app", true), ("docs", false), ("tool", false)]);
+    // A folder of this computer is no address for another one.
+    assert!(folders.iter().all(|it| it.address.is_none()));
+    git(
+        &place("work/docs"),
+        &["remote", "set-url", "origin", "https://me:secret@github.com/example/docs.git"],
+    );
+    let call = Call::ProjectFolders { project, addresses: true };
+    let Reply::ProjectFolders { folders, .. } = soon(app.client.call(call)).await.unwrap() else { panic!() };
+    let docs = folders.iter().find(|it| it.name == "docs").unwrap();
+    assert_eq!(docs.address.as_deref(), Some("https://github.com/example/docs.git"));
     daemon.stop().await;
 }
 

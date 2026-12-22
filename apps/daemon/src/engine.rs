@@ -17,13 +17,13 @@ use crucible_git::Keeping;
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, AccountSetup, AcpSource, Answer, Attachment, Blob, COMPACT, Changes, Chores, Cleared, Command,
-    CommandId, Commit, Content, Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId,
-    HtmlPage, IssueAct, IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept, LargeFile, LineRemark,
-    Listening, Logged, McpSetup, McpState, Measured, Merging, NameKind, Named, NoticeAct, Outgoing, Prices,
-    Project, ProjectAction, ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos, Repository,
-    RequestId, RequestKind, SecretReference, Section, Server, Skill, Span, Submodules, TerminalPlace,
-    ThreadId, ThreadState, Tidied, Time, ToolClass, ToolLeave, TrackedFolder, Trees, Turn, TurnId, TurnState,
-    Upkeep, Verdict, WorktreeSetup, told_quotes,
+    CommandId, Commit, Content, Cookies, Discussing, Event, Failure, FailureKind, Files, FolderState,
+    HandoverId, HtmlPage, IssueAct, IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept, LargeFile,
+    LineRemark, Listening, Logged, McpSetup, McpState, Measured, Merging, NameKind, Named, NoticeAct,
+    Outgoing, Prices, Project, ProjectAction, ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply,
+    Repos, Repository, RequestId, RequestKind, SecretReference, Section, Server, Skill, Span, Submodules,
+    TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolClass, ToolLeave, TrackedFolder, Trees, Turn,
+    TurnId, TurnState, Upkeep, Verdict, WorktreeSetup, told_quotes,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -649,10 +649,29 @@ impl Engine {
         }
     }
 
-    pub async fn project_folders(&self, project: ProjectId) -> Answered {
+    pub async fn project_folders(&self, project: ProjectId, addresses: bool) -> Answered {
         let project = self.ask(|reply| Message::Project { project, reply }).await?;
         let looked = tokio::task::spawn_blocking(move || crate::tracked::list(&project)).await;
-        looked.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?
+        let mut listed = looked.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))??;
+        if let Reply::ProjectFolders { folders, .. } = &mut listed
+            && addresses
+        {
+            for it in folders.iter_mut().filter(|it| it.state == FolderState::Git) {
+                it.address = address(Path::new(&it.path)).await.1;
+            }
+        }
+        Ok(listed)
+    }
+
+    /// Lets a repository belong to a project, unless it does already.
+    pub async fn track(&self, id: ProjectId, folder: PathBuf) -> Answered {
+        let project = self.ask(|reply| Message::Project { project: id, reply }).await?;
+        let looked = tokio::task::spawn_blocking(move || crate::tracked::with(&project, &folder)).await;
+        let looked = looked.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
+        if let Some(folders) = looked {
+            self.run(CommandId::new(), Command::TrackFolders { project: id, folders }).await?;
+        }
+        Ok(Reply::Done)
     }
 
     pub async fn run(&self, id: CommandId, command: Command) -> Answered {
@@ -676,11 +695,7 @@ impl Engine {
         // Git may take its time, so the engine does not wait for it.
         let found = crucible_git::repository(&root).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
-        let address = crucible_git::origin(&root).await.ok().flatten();
-        let home = address.as_deref().and_then(crucible_forge::Remote::read);
-        // A folder of this computer is nothing to another one, and the address may hold a password.
-        let address = address.filter(|_| home.is_some()).map(|it| crucible_forge::without_login(&it));
-        let home = home.map(|it| format!("{}/{}", it.host, it.path));
+        let (home, address) = address(&root).await;
         Ok(Reply::Repository {
             fresh: found.is_none() && crucible_git::in_repository(&root),
             repository: found.map(|it| Repository {
@@ -4822,6 +4837,15 @@ struct Checkout {
     /// A thread works in there right now.
     busy: bool,
     keeping: Vec<Arc<Mutex<()>>>,
+}
+
+/// Where the pages of a repository are, and what another computer can clone it from.
+async fn address(folder: &Path) -> (Option<String>, Option<String>) {
+    let address = crucible_git::origin(folder).await.ok().flatten();
+    let home = address.as_deref().and_then(crucible_forge::Remote::read);
+    // A folder of this computer is nothing to another one, and the address may hold a password.
+    let address = address.filter(|_| home.is_some()).map(|it| crucible_forge::without_login(&it));
+    (home.map(|it| format!("{}/{}", it.host, it.path)), address)
 }
 
 async fn seen(place: &Place) -> Reply {

@@ -51,8 +51,8 @@ impl App {
                 (Key::Command('s'), true) => "~~",
                 _ => return false,
             };
-            // In an empty field there is nothing to mark, so the window may have the key.
-            if draft.text.is_empty() {
+            // Where there is nothing to mark, the window may have the key: the sidebar has the one for bold, too.
+            if draft.text.is_empty() || mark == "**" && draft.selected().is_empty() {
                 return false;
             }
             keys::style(draft, mark);

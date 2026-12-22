@@ -17,7 +17,7 @@ use rune_kit::MenuState;
 
 pub use eager::Eager;
 pub use name::Name;
-pub use panel::{Panel, Tab};
+pub use panel::{Extent, Panel, Tab};
 pub use place::{Place, body, place, sheet, width};
 pub use surface::Surface;
 
@@ -82,7 +82,12 @@ impl App {
             return;
         }
         match self.panel.shown {
-            Tab::Changes => self.look_at_changes(),
+            Tab::Changes => {
+                if self.review.source() == &Source::Thread {
+                    self.review.set_source(self.panel.extent.unwrap_or(self.extent).source());
+                }
+                self.look_at_changes();
+            }
             Tab::Files | Tab::File(_) => self.look_into_files(),
             Tab::Browser | Tab::Page(_) => {
                 self.close_float();
@@ -130,6 +135,7 @@ impl App {
         self.panel.open = open;
         self.strip = Strip::default();
         if !open {
+            self.panel_left = true;
             self.leave_floating();
             // Elsewhere, the numbers are about everything.
             self.review.set_source(Source::Thread);
@@ -246,6 +252,11 @@ impl App {
     }
 
     /// Those that were chosen together, if this is one of them, or else it alone.
+    /// Says whether several were marked.
+    pub fn unpick_tabs(&mut self) -> bool {
+        self.strip.picked.take().is_some()
+    }
+
     fn with_picked(&self, tab: Tab) -> Vec<Tab> {
         let picked = self.picked();
         if picked.contains(&tab) { picked.to_vec() } else { vec![tab] }
@@ -304,6 +315,13 @@ impl App {
             self.open_beside(false);
         } else if shown != self.panel.shown {
             self.look_beside();
+            // Whoever closes a terminal goes on in the next one.
+            if let (Tab::Terminal(_), Tab::Terminal(next), Some(thread)) =
+                (shown, self.panel.shown, self.open)
+            {
+                self.typed_in.insert(thread, next);
+                self.panel_left = true;
+            }
         }
         self.forget_unused(gone);
     }

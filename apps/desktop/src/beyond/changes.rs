@@ -103,6 +103,7 @@ impl App {
     }
 
     fn choose_beyond(&mut self, source: Source) {
+        self.note_extent(&source);
         if matches!(source, Source::LastTurn | Source::Turn { .. }) {
             // What a turn changed is only known of the thread's own folder.
             self.leave_looked();

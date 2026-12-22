@@ -234,6 +234,10 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         app.close_settings();
     } else if key.key == Key::Escape && app.palette.is_none() && app.list.marks.any() {
         app.list.marks.clear();
+    } else if key.key == Key::Escape && app.unpick_tabs() {
+        // They are only marked.
+    } else if key.key == Key::Escape && app.board.is_some() && app.palette.is_none() && app.doubt.is_none() {
+        app.leave_board();
     } else {
         return app.choose_by_key(key, false, tx)
             || app.action_key(key, tx)

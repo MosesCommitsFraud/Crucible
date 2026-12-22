@@ -18,7 +18,7 @@ use crate::overview::{Grouping, Order};
 use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
 use crate::stash::Stashed;
-use crate::tabs::Panel;
+use crate::tabs::{Extent, Panel};
 use crate::terminals::Rack;
 use crate::unsent::Unsent;
 
@@ -74,6 +74,8 @@ pub struct Kept {
     pub panels: BTreeMap<ThreadId, Panel>,
     /// How wide it is where it is as wide in every thread.
     pub panels_wide: Option<f32>,
+    /// Which changes were chosen last.
+    pub extent: Extent,
     /// The tabs that were closed last.
     pub closed_tabs: crate::tabs::closed::Closed,
     /// Whether changes are shown in two columns.

@@ -144,8 +144,10 @@ impl App {
             return;
         }
         self.leave_looked();
-        self.review.set_source(Source::Thread);
         self.show_beside(Tab::Changes);
+        if self.review.source() != &Source::Thread {
+            self.choose_changes(Source::Thread);
+        }
         self.eager.acted = false;
     }
 

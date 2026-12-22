@@ -1,7 +1,7 @@
 //! The bar above a page: where it is, and what can be done with it. After DevBench, see THIRD_PARTY_NOTICES.md.
 
 use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, Tone, badge, icon_button};
-use crucible_proto::{BrowserInput, BrowserPage, BrowserSaid, Cookies};
+use crucible_proto::{BrowserInput, BrowserPage, BrowserSaid};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, Curve, Easing, El, Icon, LoopSpec, Shadow, Tx, col, el, icon, row, text};
 use rune_kit::{Menu, MenuEntry, MenuItem, Placement, TextInput};
@@ -247,9 +247,7 @@ fn profiles(app: &App, look: &Look) -> MenuItem {
     let texts = look.texts;
     let now = app.profile_beside();
     let own = app.browser.place.as_ref().is_some_and(|(_, whose)| whose.1.is_some());
-    let made = app.state.defaults.profiles.iter().map(|it| Cookies::Named(it.id));
-    let all = std::iter::once(Cookies::Usual).chain(made).chain([Cookies::Incognito]);
-    let all = all.enumerate().map(|(at, profile)| {
+    let all = app.profiles_offered().into_iter().enumerate().map(|(at, profile)| {
         let item = MenuItem::new(app.profile_name(profile, texts)).key(format!("profile-{at}"));
         MenuEntry::item(item.radio(profile == now).on_select(move |app: &mut App| {
             app.browser.menu.close();

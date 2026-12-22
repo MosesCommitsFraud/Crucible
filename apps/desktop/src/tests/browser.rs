@@ -10,6 +10,7 @@ use crate::browser::View;
 use crate::browser::size::Size;
 use crate::browser::wishes::Engine;
 use crate::settings::Page;
+use crate::tabs::Tab;
 
 fn page() -> Window {
     let mut window = Window::sized((1280.0, 1600.0), |app| *app = scene("browser"));
@@ -357,4 +358,19 @@ fn the_arrows_make_a_page_larger_at_the_edge_with_the_keyboard() {
     window.rt.update(|app, _| app.view_browser(View { size: None, ..app.browser.view }));
     window.settle();
     assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/edge-left")));
+}
+
+#[test]
+fn a_page_is_opened_with_the_logins_that_are_chosen() {
+    let mut window = Window::sized((1280.0, 900.0), |app| *app = scene("browser"));
+    window.rt.update(|app, _| app.show_beside(Tab::New));
+    window.settle();
+    assert_ne!(window.rt.state.profile_beside(), Cookies::Incognito);
+    window.click("/profiles-trigger");
+    window.settle();
+    let last = window.rt.state.profiles_offered().len() - 1;
+    window.click(&format!("/profile-{last}"));
+    window.settle();
+    assert_eq!(window.rt.state.profile_beside(), Cookies::Incognito);
+    assert!(matches!(window.rt.state.panel.shown, Tab::Browser | Tab::Page(_)));
 }

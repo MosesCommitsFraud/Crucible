@@ -2773,6 +2773,17 @@ texts! {
     usage_access: "Zugriff auf die Nutzung", "Usage access";
     reads_history: "Liest den Verlauf seiner Sitzungen.", "Reads its session history.";
     dont_allow: "Nicht erlauben", "Don't allow";
+    connects_again: "Verbindet neu", "Reconnecting";
+    on_other_branch: "Du hast gerade einen anderen Branch ausgecheckt.", "You're currently checked out on another branch.";
+    error_occurred: "Fehler aufgetreten", "Error occurred";
+    woke_dismiss: "Aufgeweckt-Hinweis schließen", "Dismiss Woke notification";
+    new_thread_shift: "Neuer Thread im aktuellen Projekt: Shift+Klick", "New thread in current project: Shift+click";
+    ahead_of_pace: "Über dem Tempo", "Ahead of pace";
+    at_pace: "Im Tempo", "On pace";
+    under_pace: "Unter dem Tempo", "Under pace";
+    window_left: "{} % des Zeitfensters übrig", "{}% of the window left";
+    limit_again_at: "Setzt sich in {in} zurück · {at}", "Resets in {in} · {at}";
+    browser_in_profile: "Browser in einem Profil öffnen", "Open browser in a profile";
     no_environments: "Keine Umgebungen", "No environments";
     environments_count: "{} Umgebungen", "{} environments";
     filter_environments: "Umgebungen filtern", "Filter environments";
@@ -4394,6 +4405,7 @@ texts! {
     commits_along: ("1 Commit", "{n} Commits"), ("1 commit", "{n} commits");
     files_along: ("1 Datei geändert", "{n} Dateien geändert"), ("1 file changed", "{n} files changed");
     files_more: ("und 1 weitere", "und {n} weitere"), ("and 1 more", "and {n} more");
+    terminals_run: ("1 Terminal-Prozess läuft", "{n} Terminal-Prozesse laufen"), ("1 terminal process running", "{n} terminal processes running");
     vm_cpus: ("1 CPU", "{n} CPUs"), ("1 CPU", "{n} CPUs");
     newer_all_asked: ("1 Rechner aktualisieren?", "{n} Rechner aktualisieren?"), ("Update 1 computer?", "Update {n} computers?");
     newer_all_machines: ("1 Rechner", "{n} Rechner"), ("1 computer", "{n} computers");

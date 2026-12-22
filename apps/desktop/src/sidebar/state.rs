@@ -1,7 +1,7 @@
 //! The state of a thread as a picture and a word.
 
 use crucible_kit::Look;
-use crucible_proto::{Thread, Time};
+use crucible_proto::Thread;
 use crucible_theme::{font, icons};
 use rune::{Color, El, Icon, icon, row, text};
 
@@ -49,6 +49,11 @@ pub fn slot(facts: &Facts, side: f32, lasts: bool, look: &Look) -> El {
     place.child(text(said).key("time").font(font::SMALL).color(look.theme.t.secondary_label))
 }
 
+/// Whether it says that the thread woke up, and nothing more important.
+pub fn says_woke(facts: &Facts, look: &Look) -> bool {
+    facts.woke && sign(facts.status, facts.unread, facts.goal, look).is_none()
+}
+
 /// Only its state, if there is one.
 pub fn only(facts: &Facts, side: f32, look: &Look) -> El {
     place().children(signs(facts, side, true, look).into_iter().flatten())
@@ -62,6 +67,10 @@ fn place() -> El {
 fn signs(facts: &Facts, side: f32, lasts: bool, look: &Look) -> Option<Vec<El>> {
     let word = |said: String, color: Color| text(said).font(font::SMALL_MEDIUM).color(color);
     let glyph = |it, color: Color| icon(it, side).key("glyph").color(color);
+    if let Some(said) = away(facts, look) {
+        let color = look.theme.t.muted_foreground;
+        return Some(vec![glyph(&icons::UNPLUG, color), word(said.to_owned(), color).key("word")]);
+    }
     if let Some((sign, said, color)) = sign(facts.status, facts.unread, facts.goal, look) {
         let mut signs = vec![glyph(sign, color), word(said.to_owned(), color).key("word")];
         if let Status::Working(since) = facts.status
@@ -94,9 +103,18 @@ pub fn dot(app: &App, threads: &[&Thread], look: &Look) -> Option<(Color, &'stat
     }
 }
 
-pub fn describe(status: Status, unread: bool, now: Time, look: &Look) -> String {
-    let texts = look.texts;
-    let (said, since) = match status {
+/// Whether it still works is not known while its computer is away.
+fn away(facts: &Facts, look: &Look) -> Option<&'static str> {
+    let lost = facts.away.filter(|_| matches!(facts.status, Status::Working(_)))?;
+    Some(if lost { look.texts.host_offline } else { look.texts.connects_again })
+}
+
+pub fn describe(facts: &Facts, look: &Look) -> String {
+    let (texts, unread, now) = (look.texts, facts.unread, facts.now);
+    if let Some(said) = away(facts, look) {
+        return said.into();
+    }
+    let (said, since) = match facts.status {
         Status::Permission => return texts.status_permission.into(),
         Status::Question => return texts.status_question.into(),
         Status::Plan => return texts.needs_you.into(),

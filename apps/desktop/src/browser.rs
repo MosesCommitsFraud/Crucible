@@ -469,6 +469,11 @@ impl App {
     }
 
     /// Shows the browser with another profile beside the open thread.
+    pub fn profiles_offered(&self) -> Vec<Cookies> {
+        let made = self.state.defaults.profiles.iter().map(|it| Cookies::Named(it.id));
+        std::iter::once(Cookies::Usual).chain(made).chain([Cookies::Incognito]).collect()
+    }
+
     pub fn browse_as(&mut self, profile: Cookies) {
         let Some(thread) = self.thread().map(|it| it.id) else { return };
         if profile == self.usual_profile() {

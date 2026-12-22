@@ -64,7 +64,11 @@ fn line(app: &App, look: &Look, surface: Surface, layer: &mut Vec<El>) -> El {
             None => line,
         };
     }
-    let choice = (surface == Surface::Terminal).then(|| programs(app, look, layer));
+    let choice = match surface {
+        Surface::Terminal => Some(programs(app, look, layer)),
+        Surface::Browser => profiles(app, look, layer),
+        _ => None,
+    };
     let line = line
         .child(row().key("end").gap(2.0).center_y().children(choice).child(caps))
         .role("button")
@@ -79,6 +83,30 @@ fn line(app: &App, look: &Look, surface: Surface, layer: &mut Vec<El>) -> El {
             }
         });
     if app.strip.lit == Some(surface) { line.fill(t.foreground.alpha(0.06)) } else { line }
+}
+
+/// With which logins a page is to be opened, where there is a choice.
+fn profiles(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    // A thread's own browser has no logins, and none can be given to it.
+    if app.browser_place()?.1.1.is_some() {
+        return None;
+    }
+    let texts = look.texts;
+    let sign = Button::sign(&icons::CHEVRON_DOWN, texts.browser_in_profile);
+    let sign = sign.kind(Kind::GhostMuted).size(Size::Xs).sign_size(14.0).face(look);
+    let menu = Menu::new("profiles")
+        .label(texts.browser_in_profile)
+        .trigger(sign)
+        .placement(Placement::BottomEnd)
+        .open_state(&app.strip.profiles, |app: &mut App| &mut app.strip.profiles);
+    let menu = app.profiles_offered().into_iter().enumerate().fold(menu, |menu, (at, profile)| {
+        let item = MenuItem::new(app.profile_name(profile, texts)).key(format!("profile-{at}"));
+        menu.item(item.on_select(move |app: &mut App| {
+            app.browse_as(profile);
+            app.add_page();
+        }))
+    });
+    Some(menu.build(&look.theme.kit, layer))
 }
 
 /// With what a terminal is to be opened.

@@ -74,7 +74,7 @@ fn row_of(app: &App, at: usize, facts: &Facts, look: &Look) -> El {
         *chosen = if *chosen == Some(at) { None } else { Some(at) };
     };
     let settle = || line::aside(&icons::CHECK, look.texts.settle).sign_size(12.0).build(look, choose);
-    let end = |shown| line::swaps(shown, Some(settle()));
+    let end = |shown: Option<El>| line::swaps(shown.unwrap_or_else(el), Some(settle()));
     let face = parts::card(app, facts, &app.list.layout, None, end, look)
         .key(format!("sample-{at}"))
         .w_full()

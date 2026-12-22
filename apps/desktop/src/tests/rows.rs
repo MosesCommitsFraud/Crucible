@@ -196,6 +196,17 @@ fn a_thread_is_out_of_sight_until_its_time_and_comes_back_marked() {
         window.until(|app| snoozed(app, two).is_none());
         window.settle();
         assert!(!window.shows(texts().woke));
+
+        // Its mark can also be taken away without opening it.
+        window.rt.state.snooze(vec![two], clock() + 1000);
+        window.until(|app| snoozed(app, two).is_some());
+        window.until(|app| snoozed(app, two) < Some(clock()));
+        window.rt.update(|app, _| app.now = clock());
+        window.settle();
+        window.click("/end/woke");
+        window.until(|app| snoozed(app, two).is_none());
+        window.settle();
+        assert!(!window.shows(texts().woke) && window.rt.state.open == Some(one));
         assert_eq!(window.rt.state.problem, None);
     });
 }
@@ -471,4 +482,37 @@ fn what_works_is_folded_away_where_the_list_has_no_folders() {
     window.rt.update(|app, _| app.settings.folds_working = false);
     window.settle();
     assert!(!shown(&window) && overview::inbox(&window.rt.state).0.iter().any(|it| it.id == works));
+}
+
+#[test]
+fn the_card_beside_a_row_says_what_is_the_matter_with_its_thread() {
+    use crucible_proto::{Terminal, TerminalId, TerminalPlace, Turn, TurnId, TurnState};
+
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-drifted"));
+    window.settle();
+    let id = window.rt.state.open.unwrap();
+    let point = |window: &mut Window| {
+        window.rt.update(move |app, _| app.list.pointed = Some(id));
+        window.settle();
+    };
+    point(&mut window);
+    assert!(window.shows(texts().on_other_branch) && !window.shows(texts().error_occurred));
+    let line = |window: &Window, key: &str| there(window, &format!("lines/{key}"));
+    assert!(line(&window, "drifted") && !line(&window, "terminals"));
+    let high = |end: &str| window.rect("the card", |it| it.path.ends_with(end))[3];
+    assert_eq!(high("/thread-card-card"), high("/thread-card-card/#0"), "nothing is empty below a sentence");
+
+    window.rt.update(move |app, _| {
+        let known = app.state.turns.values().next().expect("somebody worked").clone();
+        app.state.requests.retain(|_, it| it.thread != id);
+        let failed = Turn { id: TurnId::new(), thread: id, state: TurnState::Failed, ..known };
+        app.state.turns.insert(id, failed);
+        app.state.threads.get_mut(&id).unwrap().ran_on = Some("main".into());
+        let place = TerminalPlace::Thread { thread: id };
+        let one = |ended| Terminal { id: TerminalId::new(), place, title: String::new(), ended, code: None };
+        app.terminals_of(None, vec![one(false), one(false), one(true)]);
+    });
+    point(&mut window);
+    assert!(line(&window, "failed") && !line(&window, "drifted"));
+    assert!(window.shows(&(texts().terminals_run)(2)));
 }

@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::ThreadId;
+use crucible_proto::{Thread, ThreadId};
 use crucible_theme::{font, icons};
 use rune::{El, row, text};
 
@@ -23,11 +23,24 @@ pub struct Drifts {
 }
 
 impl App {
-    fn drift(&self) -> Option<Drift> {
-        let thread = self.thread().filter(|it| it.branch.is_none())?;
+    /// The branch that `thread` ran on, if the folder of its project, where it works, is on `now` by now.
+    fn left_branch<'a>(&self, thread: &'a Thread, now: &str) -> Option<&'a str> {
         let project = self.state.projects.get(&thread.project?)?;
+        let here = thread.branch.is_none() && project.root == thread.workdir;
+        thread.ran_on.as_deref().filter(|it| here && *it != now)
+    }
+
+    /// Whether the folder that a thread shares with others is on another branch than when it last worked there.
+    pub fn has_drifted(&self, thread: &Thread) -> bool {
+        let repository = thread.project.and_then(|it| self.repositories.get(&it)?.as_ref());
+        let now = repository.and_then(|it| it.branch.as_deref());
+        now.is_some_and(|now| self.left_branch(thread, now).is_some())
+    }
+
+    fn drift(&self) -> Option<Drift> {
+        let thread = self.thread()?;
         let now = self.repository_in_front()?.branch.clone()?;
-        let was = thread.ran_on.clone().filter(|it| *it != now && project.root == thread.workdir)?;
+        let was = self.left_branch(thread, &now)?.to_owned();
         Some((thread.id, was, now)).filter(|it| !self.drifts.dismissed.contains(it))
     }
 

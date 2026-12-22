@@ -8,7 +8,7 @@ use rune::Icon;
 
 use super::layout::Part;
 use crate::app::App;
-use crate::others::Thing;
+use crate::others::{Reach, Thing};
 use crate::overview::{self, Status};
 
 pub struct Facts<'a> {
@@ -23,6 +23,8 @@ pub struct Facts<'a> {
     pub status: Status,
     /// Something was written in it and not sent, which its field shows if it is open.
     pub unsent: bool,
+    /// It works on a computer that cannot be reached now, `true` once the connection is given up.
+    pub away: Option<bool>,
     /// It works until its goal is reached.
     pub goal: bool,
     /// It was put off and is back, and nobody looked at it since.
@@ -44,11 +46,15 @@ pub struct Facts<'a> {
     pub now: Time,
 }
 
+/// Whether a program runs in it, and it belongs to that thread.
+pub fn of_thread(terminal: &Terminal, id: ThreadId) -> bool {
+    terminal.place == TerminalPlace::Thread { thread: id } && !terminal.ended
+}
+
 impl<'a> Facts<'a> {
     pub fn of(app: &'a App, thread: &'a Thread) -> Self {
         let id = thread.id;
         let home = app.home_of(Thing::Thread(id));
-        let here = |it: &Terminal| it.place == TerminalPlace::Thread { thread: id } && !it.ended;
         let helps = |(of, giver): &(&_, &_)| **giver == id && app.state.active_turn(**of).is_some();
         Self {
             title: &thread.title,
@@ -59,12 +65,17 @@ impl<'a> Facts<'a> {
             project: overview::project(app, thread),
             status: overview::status(app, thread),
             unsent: app.open != Some(id) && app.has_unsent(id),
+            away: match app.reach_of(&home) {
+                Reach::Connected => None,
+                Reach::Connecting => Some(false),
+                Reach::Lost(_) | Reach::Off => Some(true),
+            },
             goal: crate::goal::pursued(thread),
             woke: app.open != Some(id) && overview::woke(app, thread),
             lit: app.open == Some(id) || app.list.marks.has(id),
             machine: (app.picture_of(&home), app.name_of(&home)),
             step: app.list.steps.get(&id).map(String::as_str),
-            terminals: app.terminals.iter().any(here),
+            terminals: app.terminals.iter().any(|it| of_thread(it, id)),
             helpers: app.tasks.iter().filter(helps).count(),
             pull: app.list.pulls.get(&id).map(|it| (it.number, it.state, it.checks)),
             issues: thread.links.iter().filter_map(|it| issue(app, it.key())).collect(),

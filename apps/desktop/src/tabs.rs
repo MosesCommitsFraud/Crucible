@@ -38,6 +38,7 @@ pub struct Strip {
     pub adding: MenuState,
     /// What a terminal can be opened with, on the page of a new tab.
     programs: MenuState,
+    profiles: MenuState,
     /// What the keys would open there.
     lit: Option<Surface>,
     /// The tab that was last brought into view, and how wide it was.

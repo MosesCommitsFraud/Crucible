@@ -2,7 +2,9 @@
 
 use std::borrow::Cow;
 
-use crucible_proto::{Account, AccountSetup, Call, Install, ProjectId, Time, Upkeep, Variable};
+use crucible_proto::{
+    Account, AccountSetup, Call, Install, ProjectId, SecretReference, Time, Upkeep, Variable,
+};
 use rune::{TextEdit, Tx};
 
 use super::chosen;
@@ -39,6 +41,8 @@ pub enum Part {
     /// The name of a variable, and what it is.
     Variable(usize),
     Value(usize),
+    /// Where it is read from.
+    Place(usize),
 }
 
 impl Part {
@@ -71,16 +75,36 @@ pub struct Row {
     pub secret: bool,
     /// The daemon has its value and does not tell it.
     pub kept: bool,
+    /// The account of a password manager it is read from, and where it lies there.
+    pub store: Option<String>,
+    pub place: TextEdit,
 }
 
 impl Row {
+    pub fn from(&self) -> Option<SecretReference> {
+        let path = self.place.text.trim().to_owned();
+        self.store.clone().map(|store| SecretReference { store, path })
+    }
+
+    pub fn misplaced(&self) -> bool {
+        self.from().is_some_and(|it| !it.path.is_empty() && !it.is_fine())
+    }
+
+    /// Somebody began with it, but there is nothing to keep yet.
+    fn unfinished(&self) -> bool {
+        match self.from() {
+            Some(from) => from.path.is_empty(),
+            None => self.secret && !self.kept && self.value.text.is_empty(),
+        }
+    }
+
     /// Whether it cannot be kept as it is.
     pub fn wrong(&self) -> bool {
         let name = self.name.text.trim();
         let mut letters = name.chars();
         let first = letters.next().is_some_and(|it| it.is_ascii_alphabetic() || it == '_');
         let named = first && letters.all(|it| it.is_ascii_alphanumeric() || it == '_');
-        !named && (self.kept || !name.is_empty() || !self.value.text.is_empty())
+        !named && (self.kept || !name.is_empty() || !self.value.text.is_empty()) || self.misplaced()
     }
 }
 
@@ -90,7 +114,9 @@ impl Fields {
         let usual = !account.own && known_name(&account.provider) == Some(account.name.as_str());
         let setup = account.setup.as_deref().cloned().unwrap_or_default();
         let row = |it: Variable| Row {
-            kept: it.secret && it.value.is_empty(),
+            kept: it.secret && it.value.is_empty() && it.from.is_none(),
+            place: TextEdit::new(it.from.as_ref().map(|it| it.path.clone()).unwrap_or_default()),
+            store: it.from.map(|it| it.store),
             name: TextEdit::new(it.name),
             value: TextEdit::new(it.value),
             secret: it.secret,
@@ -118,6 +144,7 @@ impl Fields {
             Part::Window => &self.window,
             Part::Variable(at) => self.variables.get(at).map_or(&self.spare, |it| &it.name),
             Part::Value(at) => self.variables.get(at).map_or(&self.spare, |it| &it.value),
+            Part::Place(at) => self.variables.get(at).map_or(&self.spare, |it| &it.place),
         }
     }
 
@@ -131,11 +158,12 @@ impl Fields {
             Part::Window => &mut self.window,
             Part::Variable(at) => self.variables.get_mut(at).map_or(&mut self.spare, |it| &mut it.name),
             Part::Value(at) => self.variables.get_mut(at).map_or(&mut self.spare, |it| &mut it.value),
+            Part::Place(at) => self.variables.get_mut(at).map_or(&mut self.spare, |it| &mut it.place),
         }
     }
 
     fn focused(&self) -> bool {
-        let rows = self.variables.iter().any(|it| it.name.focused || it.value.focused);
+        let rows = self.variables.iter().any(|it| it.name.focused || it.value.focused || it.place.focused);
         rows || [&self.name, &self.program, &self.home, &self.shadow, &self.arguments, &self.window]
             .iter()
             .any(|it| it.focused)
@@ -145,10 +173,13 @@ impl Fields {
     fn setup(&self, known: &AccountSetup) -> AccountSetup {
         let said = |it: &TextEdit| it.text.trim().to_owned();
         let named = self.variables.iter().filter(|it| !it.name.text.trim().is_empty());
-        let named = named.map(|it| Variable {
-            name: said(&it.name),
-            value: it.value.text.clone(),
-            secret: it.secret,
+        let named = named.filter_map(|it| {
+            let name = said(&it.name);
+            if it.unfinished() {
+                return known.variables.iter().find(|known| known.name == name).cloned();
+            }
+            let value = if it.store.is_some() { String::new() } else { it.value.text.clone() };
+            Some(Variable { name, value, secret: it.secret, from: it.from() })
         });
         let wrong = self.variables.iter().any(Row::wrong);
         AccountSetup {
@@ -206,8 +237,16 @@ impl App {
             return;
         }
         let mut new = Fields::new(account);
-        let drafts = old.variables.iter().filter(|it| same && (it.wrong() || it.name.text.is_empty()));
+        let drafts = old.variables.iter();
+        let drafts = drafts.filter(|it| same && (it.wrong() || it.unfinished() || it.name.text.is_empty()));
         for draft in drafts {
+            let named = |it: &&mut Row| !draft.name.text.is_empty() && it.name.text == draft.name.text;
+            if draft.unfinished()
+                && let Some(known) = new.variables.iter_mut().find(named)
+            {
+                known.clone_from(draft);
+                continue;
+            }
             let kept = |it: &&mut Row| draft.kept && it.kept && it.name.text == draft.name.text;
             if new.variables.iter_mut().find(kept).is_none() {
                 new.variables.push(draft.clone());
@@ -311,6 +350,19 @@ impl App {
             rows.remove(at);
             self.keep_account();
         }
+    }
+
+    /// Reads it from there from now on, or with `None` takes what is typed.
+    pub fn choose_secret_source(&mut self, at: usize, store: Option<String>, tx: &mut Tx) {
+        self.account_field(Part::Name);
+        let Some(row) = self.agents.care.fields.variables.get_mut(at) else { return };
+        if row.store == store {
+            return;
+        }
+        let place = if store.is_some() { Part::Place(at) } else { Part::Value(at) };
+        (row.store, row.kept, row.value) = (store, false, TextEdit::default());
+        tx.focus_when_shown(place.key(), false);
+        self.keep_account();
     }
 
     /// Whether its value may be told again.

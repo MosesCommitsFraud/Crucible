@@ -149,6 +149,7 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Access, "access/rows/version", texts.daemon),
         (Page::Access, "access/rows/network", texts.network_access),
         (Page::Access, "access/rows/address", texts.ssh_address),
+        (Page::Secrets, "secret-providers", texts.secret_providers),
         (Page::Local, "local", texts.local_models),
         (Page::Local, "gpus", texts.graphics_cards),
         (Page::Mcp, "servers/head/top/add", texts.mcp_add),

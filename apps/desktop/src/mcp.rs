@@ -80,7 +80,7 @@ impl Form {
         let rows = rows.iter().map(|(name, value)| {
             let secret = server.secrets.contains(name);
             let (name, value) = (TextEdit::new(name.clone()), TextEdit::new(value.clone()));
-            Row { name, value, secret, kept: secret && edits }
+            Row { name, value, secret, kept: secret && edits, ..Row::default() }
         });
         Self {
             rows: rows.collect(),

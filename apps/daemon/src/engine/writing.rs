@@ -160,7 +160,8 @@ impl Engine {
     pub async fn keep_generator(&self, wanted: Generator) -> Answered {
         let wanted = Ok(Box::new(wanted));
         let mut new = self.ask(|reply| Message::Generator { wanted, reply }).await?;
-        new.models = generators::models(&new).await.map_err(unwilling)?;
+        let opened = generators::opened(&new, &self.secrets).await?;
+        new.models = generators::models(&opened).await.map_err(unwilling)?;
         self.change_generators(generators::Change::Keep(new)).await
     }
 
@@ -171,6 +172,7 @@ impl Engine {
 
     pub async fn try_generator(&self, id: &str, model: &str) -> Answered {
         let known = self.ask(|reply| Message::Generator { wanted: Err(id.into()), reply }).await?;
+        let known = generators::opened(&known, &self.secrets).await?;
         generators::write(&known, model, "Reply with OK.").await.map_err(unwilling)?;
         Ok(Reply::Done)
     }

@@ -41,6 +41,7 @@ mod releases;
 mod renewing;
 mod runs;
 mod said;
+mod secrets;
 mod servers;
 mod services;
 mod setup;

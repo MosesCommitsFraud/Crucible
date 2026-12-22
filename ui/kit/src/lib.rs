@@ -25,7 +25,7 @@ pub use control::{
     well,
 };
 pub use diagram::diagram;
-pub use dropdown::dropdown;
+pub use dropdown::{dropdown, pictured};
 pub use explorer::{explorer, left_for_files, tree_item, tree_style};
 pub use file::{change_bars, counts, file_name, file_sign, said_counts, split_path};
 pub use link::{Link, Place, is_web, link_at};

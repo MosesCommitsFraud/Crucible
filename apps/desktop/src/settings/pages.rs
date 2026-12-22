@@ -27,6 +27,7 @@ pub enum Page {
     Storage,
     Environments,
     Access,
+    Secrets,
     About,
     Archive,
     /// The graphics cards and models of this computer. The palette and the search lead there.
@@ -62,7 +63,7 @@ impl Group {
 
 impl Page {
     /// In the order of the list.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::General,
         Self::Appearance,
         Self::Chat,
@@ -79,6 +80,7 @@ impl Page {
         Self::Storage,
         Self::Environments,
         Self::Access,
+        Self::Secrets,
         Self::About,
         Self::Archive,
     ];
@@ -94,7 +96,7 @@ impl Page {
             | Self::Teams
             | Self::Usage => Group::Agents,
             Self::Projects | Self::SourceControl | Self::Storage => Group::Code,
-            Self::Environments | Self::Access | Self::Local => Group::Connections,
+            Self::Environments | Self::Access | Self::Secrets | Self::Local => Group::Connections,
             Self::About | Self::Archive => Group::Program,
         }
     }
@@ -117,6 +119,7 @@ impl Page {
             Self::Storage => texts.worktrees,
             Self::Environments => texts.environments,
             Self::Access => texts.remote_access,
+            Self::Secrets => texts.secrets_page,
             Self::Local => texts.local_models,
             Self::About => texts.about_page,
             Self::Archive => texts.archive_page,
@@ -142,6 +145,7 @@ impl Page {
             Self::Storage => &icons::FOLDER_TREE,
             Self::Environments => &icons::SERVER,
             Self::Access => &icons::SHIELD_CHECK,
+            Self::Secrets => &icons::KEY_ROUND,
             Self::Local => &icons::CPU,
             Self::About => &icons::INFO_CIRCLE,
             Self::Archive => &icons::ARCHIVE,
@@ -174,6 +178,7 @@ impl Page {
             Self::Storage => trees::page(app, look, room, layer),
             Self::Environments => environments::page(app, look, room, layer),
             Self::Access => access::page(app, look, layer),
+            Self::Secrets => super::secrets::page(app, look, layer),
             Self::Local => local::page(app, look, layer),
             Self::About => about::page(app, look, layer),
             Self::Archive => archive::page(app, look, high, layer),
@@ -208,7 +213,8 @@ impl App {
         self.picks.clear();
         self.popped = None;
         self.archive = Default::default();
-        if matches!(page, Page::Threads | Page::Agents | Page::SourceControl | Page::Storage) {
+        if matches!(page, Page::Threads | Page::Agents | Page::SourceControl | Page::Storage | Page::Secrets)
+        {
             self.ask_writing();
         }
         match page {
@@ -223,8 +229,10 @@ impl App {
                 self.fields_known();
                 self.look_at_extensions();
                 self.ask_care(false);
+                self.ask_secret_stores();
             }
             Page::Usage => self.ask_spent(),
+            Page::Secrets => self.ask_secret_stores(),
             Page::SourceControl => {
                 self.ask_forges();
                 self.look_at_services();

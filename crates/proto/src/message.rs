@@ -23,6 +23,7 @@ use crate::model::{BrowserAct, BrowserTab};
 use crate::model::{ForgeHost, Publish, Published};
 use crate::profiles::Cookies;
 use crate::pulls::PullQuery;
+use crate::secrets::{SecretReference, SecretStore, SecretStoreChange};
 use crate::writing::{Writing, WritingNow};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -588,6 +589,16 @@ pub enum Call {
         name: String,
         #[serde(default)]
         project: Option<ProjectId>,
+    },
+    /// The accounts of a password manager that settings may read from, after a change if there is one. Answered with
+    /// [`Reply::SecretStores`].
+    SecretStores {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        change: Option<SecretStoreChange>,
+    },
+    /// Whether it can be read. Asks the password manager again, which may want to be unlocked for that.
+    CheckSecret {
+        secret: SecretReference,
     },
     /// The services Crucible has a token of the user for. Answered with [`Reply::Services`], as all calls about them.
     Services,
@@ -1267,6 +1278,9 @@ pub enum Reply {
     McpFound {
         servers: Vec<McpFound>,
     },
+    SecretStores {
+        stores: Vec<SecretStore>,
+    },
     Services {
         services: Vec<SignedIn>,
     },
@@ -1408,6 +1422,7 @@ reasons! {
     BadArguments Invalid "a quotation mark in the launch arguments is not closed",
     BadWindow Invalid "a conversation is summed up after 100000 to 1000000 tokens",
     BadPrices Invalid "a price is below nothing, or models count as each other",
+    NoSecret Conflict "this secret could not be read. Check the settings of the secret provider and that it is unlocked",
     BadVariable Invalid "a variable needs a name of its own without spaces or =",
     AccountUsed Conflict "archive the account's threads first",
     KnownProject Conflict "this folder is already a project",
@@ -1576,7 +1591,12 @@ mod tests {
                 account: "codex".into(),
                 setup: AccountSetup {
                     program: "~/bin/codex".into(),
-                    variables: vec![crate::Variable { name: "KEY".into(), value: "1".into(), secret: true }],
+                    variables: vec![crate::Variable {
+                        name: "KEY".into(),
+                        value: "1".into(),
+                        secret: true,
+                        from: Some(SecretReference::default()),
+                    }],
                     ..AccountSetup::default()
                 },
             },
@@ -1619,6 +1639,8 @@ mod tests {
                 server: McpSetup { name: "docs".into(), command: "docs-mcp".into(), ..McpSetup::default() },
             },
             Call::RemoveMcp { name: "docs".into(), project: None },
+            Call::SecretStores { change: Some(SecretStoreChange::Remove("work".into())) },
+            Call::CheckSecret { secret: SecretReference { store: "work".into(), path: "op://a/b/c".into() } },
             Call::Services,
             Call::SignInTo {
                 key: ServiceKey {

@@ -7,11 +7,12 @@ use rune::{Cursor, El, LiveRegion, ScrollSpec, TextEdit, TextStyle, Tx, col, el,
 use rune_kit::{ControlSize, Menu, MenuItem, MenuState, Placement, Switch, TextInput};
 
 use super::lines::{card, headed, held};
+use super::secrets::source;
 use super::starts;
 use crate::app::App;
 use crate::confirm::Confirm;
 use crate::emblem;
-use crate::generators::{Form, KEY, Listed, URL};
+use crate::generators::{Form, KEY, Listed, PLACE, URL};
 use crate::picker::Wish;
 use crate::reason;
 use crate::sheet::Sheet;
@@ -169,7 +170,7 @@ fn form_dialog(app: &App, form: &Form, look: &Look, layer: &mut Vec<El>) {
             (None, _) => button(texts.generator_connect, Kind::Main),
         };
         let act = act.enabled(form.can_connect()).build(look, App::connect_generator).key("act");
-        (connect(form, look), vec![cancel, act])
+        (connect(app, form, look, &mut lists), vec![cancel, act])
     };
     let names = [(texts.generator_connect, None), (texts.generator_use, None)];
     let steps = steps(&names, usize::from(form.kept), Some(back), look);
@@ -204,7 +205,7 @@ fn wrong(said: String, style: TextStyle, look: &Look) -> El {
     col().key("problem").w_full().role("alert").live_region(LiveRegion::Assertive).child(said)
 }
 
-fn connect(form: &Form, look: &Look) -> El {
+fn connect(app: &App, form: &Form, look: &Look, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let field = |edit: &TextEdit, label: &str, hint: &str, of: fn(&mut Form) -> &mut TextEdit| {
         TextInput::new(edit)
@@ -225,11 +226,26 @@ fn connect(form: &Form, look: &Look) -> El {
         let field = field(&form.url, texts.generator_url, "http://localhost:11434/v1", |it| &mut it.url);
         titled("url", texts.generator_url, field.build(&theme.kit).key(URL), look)
     });
-    let kept = form.before.as_ref().is_some_and(|it| it.has_key);
+    let kept = form.before.as_ref().is_some_and(|it| it.has_key && it.key_from.is_none());
     let hint = if kept { "••••••••" } else { "" };
-    let key = field(&form.key, texts.generator_key, hint, |it| &mut it.key).secure();
+    let typed = form.store.is_none();
+    let key = if typed {
+        field(&form.key, texts.generator_key, hint, |it| &mut it.key).secure().build(&theme.kit).key(KEY)
+    } else {
+        let label = texts.secret_reference_of.replacen("{}", texts.generator_key, 1);
+        let place = field(&form.place, &label, "op://vault/item/field", |it| &mut it.place);
+        place.build(&theme.kit).key(PLACE)
+    };
+    let source = source::offered(app, form.store.as_deref()).then(|| {
+        let (chosen, choose) = (form.store.as_deref(), App::choose_key_source);
+        source::pick(app, look, "generator-key-source".into(), texts.generator_key, chosen, choose, layer)
+    });
+    let key = row().key("key-from").w_full().gap(6.0).children(source).child(key.w(0.0).grow(1.0));
+    let misplaced =
+        form.misplaced().then(|| self::wrong(texts.bad_secret_reference.to_owned(), font::SMALL, look));
+    let key = col().w_full().gap(4.0).child(key).children(misplaced);
     let label = if form.wants_key() { texts.generator_key } else { texts.generator_key_optional };
-    let key = titled("key", label, key.build(&theme.kit).key(KEY), look);
+    let key = titled("key", label, key, look);
     let known = KNOWN_GENERATORS.get(form.known).map(|it| it.1);
     let hint = form.before.as_ref().map(Generator::called).or(known).unwrap_or(texts.generator_name_hint);
     let name = field(&form.name, texts.generator_name, hint, |it| &mut it.name);

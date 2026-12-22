@@ -18,9 +18,9 @@ use crucible_proto::{
     IssueDetail, IssuePlace, IssueQuery, IssueSource, IssueTemplate, Kept, KnownProject, LineRemark,
     Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId,
     Publish, Published, Pull, PullAct, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich, Reason,
-    Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, Section, Server,
-    Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Touched, TurnId, Underway,
-    Verdict, WorktreeSetup, Writing, WritingNow,
+    Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, SecretReference,
+    SecretStore, SecretStoreChange, Section, Server, Skill, Span, Spent, TerminalData, TerminalId,
+    TerminalPlace, ThreadId, Time, Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing, WritingNow,
 };
 use tokio::sync::mpsc;
 
@@ -130,6 +130,10 @@ pub enum News {
     /// The MCP servers set up in Crucible, or why a change of them failed.
     Mcp(Result<Vec<crucible_proto::McpSetup>, Failure>),
     McpFound(Result<Vec<crucible_proto::McpFound>, Failure>),
+    /// The accounts of a password manager to read from, or why a change of them failed.
+    SecretStores(Result<Vec<SecretStore>, Failure>),
+    /// Whether a secret could be read.
+    SecretChecked(SecretReference, Result<(), Failure>),
     /// The services there is a token for, or why a change of them failed.
     Services(Result<Vec<crucible_proto::SignedIn>, Failure>),
     /// To what was asked with that number.
@@ -328,6 +332,8 @@ enum Wish {
     InstallProgram(String),
     Upkeep(Option<crucible_proto::Upkeep>),
     Mcp(Call),
+    Secrets(Option<SecretStoreChange>),
+    CheckSecret(SecretReference),
     Services(Call),
     Generators(u64, Call),
     Forges,
@@ -888,6 +894,15 @@ impl Link {
     /// One of the calls about MCP servers set up in Crucible, answered with [`News::Mcp`] or [`News::McpFound`].
     pub fn mcp(&self, call: Call) {
         self.wish(Wish::Mcp(call));
+    }
+
+    /// Where secrets are read from, answered with [`News::SecretStores`].
+    pub fn secrets(&self, change: Option<SecretStoreChange>) {
+        self.wish(Wish::Secrets(change));
+    }
+
+    pub fn check_secret(&self, secret: SecretReference) {
+        self.wish(Wish::CheckSecret(secret));
     }
 
     /// One of the calls about services with a token, answered with [`News::Services`].
@@ -2491,6 +2506,24 @@ async fn serve(
                             Ok(_) => News::Mcp(Err(Reason::Unknown.into())),
                             Err(error) => News::Mcp(Err(error.into())),
                         });
+                    });
+                }
+                Some(Wish::Secrets(change)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let answer = match client.call(Call::SecretStores { change }).await {
+                            Ok(Reply::SecretStores { stores }) => Ok(stores),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::SecretStores(answer));
+                    });
+                }
+                Some(Wish::CheckSecret(secret)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let answer = client.call(Call::CheckSecret { secret: secret.clone() }).await;
+                        report(News::SecretChecked(secret, answer.map(|_| ()).map_err(Failure::from)));
                     });
                 }
                 Some(Wish::Services(call)) => {

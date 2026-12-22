@@ -61,8 +61,12 @@ pub const SCENES: &[Scene] = &[
     }),
     ("providers-variables", |app| {
         two(app);
-        let variable =
-            |name: &str, value: &str, secret| Variable { name: name.into(), value: value.into(), secret };
+        let variable = |name: &str, value: &str, secret| Variable {
+            name: name.into(),
+            value: value.into(),
+            secret,
+            from: None,
+        };
         app.accounts[0].setup = Some(Box::new(AccountSetup {
             program: "~/bin/codex-nightly".into(),
             arguments: "--enable web_search".into(),
@@ -73,6 +77,41 @@ pub const SCENES: &[Scene] = &[
             ..AccountSetup::default()
         }));
         app.fields_known();
+    }),
+    ("secrets-none", |app| {
+        two(app);
+        app.page = Some(Page::Secrets);
+        app.secrets.stores = Some(Vec::new());
+    }),
+    ("secrets", |app| {
+        stores(app);
+        app.page = Some(Page::Secrets);
+    }),
+    ("secret-new", |app| {
+        app.page = Some(Page::Secrets);
+        app.secrets.stores = Some(Vec::new());
+        app.secrets.form = Some(crate::secrets::Form::default());
+    }),
+    ("secret-refused", |app| {
+        stores(app);
+        app.page = Some(Page::Secrets);
+        app.secrets.form = Some(crate::secrets::Form { name: TextEdit::new("Work"), ..Default::default() });
+        app.keep_secret_store();
+    }),
+    ("secret-removing", |app| {
+        stores(app);
+        app.page = Some(Page::Secrets);
+        app.secrets.removing = Some("work".into());
+    }),
+    ("providers-secrets", |app| stores(app)),
+    ("generator-secret", |app| {
+        generators(app);
+        app.secrets.stores = Some(two_stores());
+        app.edit_generator("openrouter");
+        if let Some(form) = &mut app.generators.form {
+            form.store = Some("work".into());
+            form.place = TextEdit::new("op://Private/OpenRouter/credential");
+        }
     }),
     ("providers-account", |app| {
         two(app);
@@ -262,4 +301,32 @@ fn states(app: &mut App) {
         install("opencode", "OpenCode", None, None),
     ];
     app.hear(News::Installs(installs));
+}
+
+fn two_stores() -> Vec<crucible_proto::SecretStore> {
+    let store = |id: &str, name: &str, account: &str| crucible_proto::SecretStore {
+        id: id.into(),
+        name: name.into(),
+        account: account.into(),
+    };
+    vec![store("work", "Work", "example.1password.com"), store("personal", "Personal", "my.1password.com")]
+}
+
+/// Codex with variables that are typed, read from a password manager, and about to be.
+fn stores(app: &mut App) {
+    two(app);
+    app.secrets.stores = Some(two_stores());
+    let from = crucible_proto::SecretReference {
+        store: "work".into(),
+        path: "op://Private/OpenAI/credential".into(),
+    };
+    let named = |name: &str| Variable { name: name.into(), secret: true, ..Variable::default() };
+    let key = Variable { from: Some(from.clone()), ..named("OPENAI_API_KEY") };
+    let strange = Variable {
+        from: Some(crucible_proto::SecretReference { path: "Private/Proxy".into(), ..from }),
+        ..named("PROXY_TOKEN")
+    };
+    let variables = vec![key, named("OTHER_TOKEN"), strange];
+    app.accounts[0].setup = Some(Box::new(AccountSetup { variables, ..AccountSetup::default() }));
+    app.fields_known();
 }

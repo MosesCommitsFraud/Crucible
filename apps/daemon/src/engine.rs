@@ -20,9 +20,9 @@ use crucible_proto::{
     Commit, Content, Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId, HtmlPage, IssueAct,
     IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept, LargeFile, LineRemark, Listening, Logged,
     Measured, Merging, NameKind, Named, NoticeAct, Outgoing, Prices, ProjectAction, ProjectId, PullQuery,
-    PullState, Reason, ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind, Section, Server,
-    Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolClass, Trees, Turn,
-    TurnId, TurnState, Upkeep, Verdict, WorktreeSetup,
+    PullState, Reason, ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind, SecretReference,
+    Section, Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolClass,
+    Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -160,6 +160,17 @@ enum Message {
         account: String,
         setup: AccountSetup,
         reply: oneshot::Sender<Result<Option<Arc<dyn Provider>>, Failure>>,
+    },
+    /// What accounts read from a password manager.
+    WantedSecrets {
+        reply: oneshot::Sender<Result<Vec<SecretReference>, Failure>>,
+    },
+    SecretsRead {
+        reply: oneshot::Sender<Result<Vec<Arc<dyn Provider>>, Failure>>,
+    },
+    ForgetSecrets {
+        store: String,
+        reply: oneshot::Sender<Result<(), Failure>>,
     },
     /// As the thread's agent may use them.
     AccountsFor {
@@ -554,6 +565,7 @@ pub struct Engine {
     machines: crate::machines::Machines,
     found: Found,
     ways: underway::Ways,
+    secrets: crate::secrets::Secrets,
 }
 
 /// The seldom tools each thread found with `find_tools`, until the daemon stops.
@@ -705,8 +717,10 @@ impl Engine {
     pub async fn set_up_account(&self, account: String, setup: AccountSetup) -> Answered {
         let provider = self.ask(|reply| Message::SetUpAccount { account, setup, reply }).await?;
         if let Some(provider) = provider {
-            let look = tokio::task::spawn_blocking(move || provider.check());
-            look.await.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
+            let mut new = self.read_secrets().await?;
+            new.retain(|it| !Arc::ptr_eq(it, &provider));
+            new.push(provider);
+            self.look_at(new).await?;
         }
         self.accounts().await
     }
@@ -2230,6 +2244,7 @@ struct Worker {
     /// Those that were added in Crucible.
     logins: Logins,
     tuning: Tuning,
+    secrets: crate::secrets::Secrets,
     /// Those whose program is being replaced.
     held: HashSet<String>,
     sessions: HashMap<ThreadId, Open>,
@@ -2346,7 +2361,8 @@ pub fn start(
     let (sender, mut receiver) = mpsc::channel(1024);
     let (live, _) = broadcast::channel(LIVE_EVENTS);
     let logins = Logins::open(profile, &mut providers)?;
-    let tuning = Tuning::open(profile, &providers)?;
+    let secrets = crate::secrets::Secrets::open(profile);
+    let tuning = Tuning::open(profile, &providers, &secrets)?;
     let elsewhere = Arc::new(std::sync::Mutex::new(elsewhere::Reading::open(profile, now())?));
     let browsers = crate::browser::Browsers::new(
         profile.data().join("browser"),
@@ -2400,7 +2416,8 @@ pub fn start(
         tasks: crate::tasks::Tasks::open(profile),
         classes: crate::classes::Classes::open(profile),
         choices: crate::writing::Choices::open(profile),
-        generators: crate::generators::Generators::open(profile),
+        generators: crate::generators::Generators::open(profile, &secrets),
+        secrets: secrets.clone(),
         setups: crate::setups::Setups::open(profile),
         services: crate::services::Services::open(profile),
         templates: crate::templates::Templates::open(profile),
@@ -2448,19 +2465,19 @@ pub fn start(
         drop(worker);
         let _ = done.send(());
     });
-    Ok((
-        Engine {
-            inbox: sender,
-            terminals,
-            profile: profile.clone(),
-            elsewhere,
-            browsers,
-            machines,
-            found,
-            ways,
-        },
-        stopped,
-    ))
+    let engine = Engine {
+        inbox: sender,
+        terminals,
+        profile: profile.clone(),
+        elsewhere,
+        browsers,
+        machines,
+        found,
+        ways,
+        secrets,
+    };
+    engine.look_after_secrets();
+    Ok((engine, stopped))
 }
 
 impl Worker {
@@ -2525,6 +2542,15 @@ impl Worker {
             }
             Message::SetUpAccount { account, setup, reply } => {
                 let _ = reply.send(self.set_up_account(&account, setup));
+            }
+            Message::WantedSecrets { reply } => {
+                let _ = reply.send(Ok(self.tuning.wanted()));
+            }
+            Message::SecretsRead { reply } => {
+                let _ = reply.send(Ok(self.secrets_read()));
+            }
+            Message::ForgetSecrets { store, reply } => {
+                let _ = reply.send(self.forget_secrets(&store));
             }
             Message::AccountsFor { thread, reply } => {
                 let project = self.state.threads.get(&thread).and_then(|it| it.project);
@@ -3048,14 +3074,18 @@ impl Worker {
         let off = setup.unused();
         let Some(told) = self.tuning.set(account, setup)? else { return Ok(None) };
         provider.set_up(told);
-        // Those at rest go on with the new setup. One that works keeps the old one until it rests.
+        self.close_resting(account);
+        Ok((!off).then_some(provider))
+    }
+
+    /// Those at rest go on with the new setup. One that works keeps the old one until it rests.
+    fn close_resting(&mut self, account: &str) {
         let rests = |id: &&ThreadId| {
             let uses = self.state.threads.get(id).is_some_and(|it| it.account == account);
             uses && !self.works(id)
         };
         let open: Vec<ThreadId> = self.sessions.keys().filter(rests).copied().collect();
         open.into_iter().for_each(|id| self.close(id));
-        Ok((!off).then_some(provider))
     }
 
     /// Whether something would be lost with the thread's session.
@@ -4237,6 +4267,7 @@ impl Worker {
             machines: self.machines.clone(),
             found: self.found.clone(),
             ways: self.ways.clone(),
+            secrets: self.secrets.clone(),
         }
     }
 
@@ -4280,12 +4311,16 @@ impl Worker {
         };
         let provider: Option<Arc<dyn Provider>> = self.providers.get(&thread.account).cloned();
         let off = self.tuning.off(&thread.account, thread.project);
+        let lacks = self.tuning.lacks(&thread.account);
         if self.sessions.get(&id).is_some_and(|open| !open.spec.serves(&spec)) {
             self.close(id);
         }
         if !self.sessions.contains_key(&id) {
             let provider = provider.context("this account is not available")?;
             anyhow::ensure!(!off, "this account is switched off in the settings");
+            if let Some(why) = lacks {
+                anyhow::bail!(why);
+            }
             anyhow::ensure!(!self.held.contains(&provider.account().provider), "this agent is being updated");
             self.instances += 1;
             let instance = self.instances;
@@ -4709,6 +4744,7 @@ mod commit;
 mod comparing;
 mod publish;
 mod scripts;
+mod secrets;
 mod underway;
 pub use commit::Part;
 mod handover;

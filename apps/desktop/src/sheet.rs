@@ -95,12 +95,16 @@ impl Sheet<'_> {
         let line = || row().w_full().h(1.0).fill(edge);
         let body = self.body.take().map(|it| {
             let held = col().key("content").w_full().px(24.0).py(20.0).fill(fill).child(it);
-            col().w_full().child(line()).child(held).child(line())
+            // In a window too low for all of it, this scrolls.
+            let part =
+                col().key("part").w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(held);
+            col().w_full().shrink().min_h(0.0).child(line()).child(part).child(line())
         });
         let buttons = std::mem::take(&mut self.buttons);
         let buttons =
             row().key("buttons").w_full().px(24.0).py(16.0).gap(8.0).justify_end().children(buttons);
-        let content = col().w_full().child(self.head(true, look).child(steps)).children(body).child(buttons);
+        let content = col().w_full().shrink().min_h(0.0).child(self.head(true, look).child(steps));
+        let content = content.children(body).child(buttons);
         self.frame(Dialog::new(self.key, self.title)).child(content).build(&look.theme.kit, layer);
     }
 

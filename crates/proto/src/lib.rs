@@ -18,6 +18,7 @@ pub mod pages;
 pub mod profiles;
 pub mod pulls;
 pub mod repos;
+pub mod secrets;
 pub mod terminal;
 pub mod trees;
 pub mod writing;
@@ -41,6 +42,7 @@ pub use pages::{
 pub use profiles::{BrowserProfile, Cookies};
 pub use pulls::*;
 pub use repos::{MergeWay, OwnRepos, Repos};
+pub use secrets::{SecretReference, SecretStore, SecretStoreChange};
 pub use terminal::TerminalData;
 pub use trees::{Clearing, Keep, OwnClearing, OwnTrees, Submodules, Trees};
 pub use writing::{Naming, Style, Writing, WritingNow};

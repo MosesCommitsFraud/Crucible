@@ -81,7 +81,7 @@ fn an_account_is_named_set_up_and_switched_off() {
         write(&mut window, "/account-variable(0)", "API_KEY");
         write(&mut window, "/account-value(0)", "s3cret");
         // What the daemon tells of it is that it is there.
-        let kept = Variable { name: "API_KEY".into(), value: String::new(), secret: true };
+        let kept = Variable { name: "API_KEY".into(), value: String::new(), secret: true, from: None };
         window.until(|app| setup(app).variables == [kept.clone()]);
         window.settle();
         let said =

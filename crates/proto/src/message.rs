@@ -15,6 +15,7 @@ use crate::model::{
     TeamTemplate, Terminal, TerminalPlace, Tracking, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
+use crate::writing::{Writing, WritingNow};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ClientMessage {
@@ -404,6 +405,16 @@ pub enum Call {
     AccountTasks,
     /// Which models are in which class. Answered with [`Reply::ModelClasses`].
     ModelClasses,
+    /// How short texts are written. Answered with [`Reply::Writing`].
+    Writing,
+    /// Changes that, for all of it. Answered with [`Reply::Writing`].
+    SetWriting {
+        writing: Writing,
+    },
+    /// Writes the title of a thread anew. Answered with [`Reply::Done`] once it is there.
+    WriteTitle {
+        thread: ThreadId,
+    },
     /// The MCP servers set up in Crucible. Answered with [`Reply::McpSetups`], as all calls about them.
     McpSetups,
     /// Adds the server, or replaces the one of the same name for the same project.
@@ -963,6 +974,7 @@ pub enum Reply {
     ModelClasses {
         classes: Vec<ClassModel>,
     },
+    Writing(Box<WritingNow>),
     McpSetups {
         servers: Vec<McpSetup>,
     },
@@ -1079,6 +1091,7 @@ reasons! {
     NoThread NotFound "this thread does not exist",
     NoProject NotFound "this project does not exist",
     NoAccount NotFound "this account does not exist",
+    NoWriter Conflict "there is no signed in account with a cheap model for short texts",
     AccountUsed Conflict "archive the account's threads first",
     KnownProject Conflict "this folder is already a project",
     ThreadsLeft Conflict "archive the project's threads first",
@@ -1234,6 +1247,9 @@ mod tests {
             Call::TasksAtOnce { most: 4 },
             Call::AccountTasks,
             Call::ModelClasses,
+            Call::Writing,
+            Call::SetWriting { writing: Writing::default() },
+            Call::WriteTitle { thread: ThreadId::new() },
             Call::McpSetups,
             Call::Team { thread: ThreadId::new(), team: Some(Team::Balanced), template: None },
             Call::TeamTemplates,

@@ -611,6 +611,13 @@ async fn read(
             Call::TasksAtOnce { most } => engine.tasks_at_once(most).await,
             Call::AccountTasks => engine.account_tasks(None).await,
             Call::ModelClasses => engine.model_classes(None).await,
+            Call::Writing => engine.writing(None).await,
+            Call::SetWriting { writing } => engine.writing(Some(writing)).await,
+            Call::WriteTitle { thread } => {
+                let engine = engine.clone();
+                looking.spawn(answer(message.id, &outgoing, async move { engine.write_title(thread).await }));
+                continue;
+            }
             Call::McpSetups => engine.mcp_setups(None).await,
             Call::SetUpMcp { server } => {
                 engine.mcp_setups(Some(crate::engine::McpChange::Set(Box::new(server)))).await

@@ -248,6 +248,22 @@ enum Message {
         set: Option<(String, String, Option<crucible_proto::ModelClass>)>,
         reply: oneshot::Sender<Answered>,
     },
+    /// With `set`, changes first how short texts are written.
+    Writing {
+        set: Option<crucible_proto::Writing>,
+        reply: oneshot::Sender<Answered>,
+    },
+    /// What is needed to write the title of a thread anew.
+    Retitling {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<writing::Retitling, Failure>>,
+    },
+    /// A title was written for a thread that was called `before`.
+    Titled {
+        thread: ThreadId,
+        before: String,
+        title: String,
+    },
     /// With `set`, limits an account first, or lifts its limit.
     AccountTasks {
         set: Option<(String, Option<u32>)>,
@@ -507,11 +523,15 @@ impl Engine {
 
     pub async fn known_projects(&self) -> Answered {
         let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let written = crate::writing::folder(&self.profile);
         let look = move || {
             // An account that Crucible keeps has only worked in its projects.
             let others = providers.into_values().map(|it| (it.account(), it)).filter(|it| !it.0.own);
             let found = others.map(|(account, it)| (account.name, it.projects())).collect();
-            known::projects(found, std::env::home_dir().as_deref(), &known::temporary())
+            let mut elsewhere = known::temporary();
+            // Some agents also note the folder where they only write texts.
+            elsewhere.push(written);
+            known::projects(found, std::env::home_dir().as_deref(), &elsewhere)
         };
         let projects = tokio::task::spawn_blocking(look).await;
         let projects = projects.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
@@ -1707,6 +1727,7 @@ struct Worker {
     groups: crate::groups::Groups,
     tasks: crate::tasks::Tasks,
     classes: crate::classes::Classes,
+    choices: crate::writing::Choices,
     setups: crate::setups::Setups,
     templates: crate::templates::Templates,
     found: Found,
@@ -1815,6 +1836,7 @@ pub fn start(
         groups: crate::groups::Groups::open(profile),
         tasks: crate::tasks::Tasks::open(profile),
         classes: crate::classes::Classes::open(profile),
+        choices: crate::writing::Choices::open(profile),
         setups: crate::setups::Setups::open(profile),
         templates: crate::templates::Templates::open(profile),
         tidied: None,
@@ -1881,7 +1903,19 @@ impl Worker {
                     }
                 }
                 let resumes = matches!(command, Command::Resume { .. });
-                let _ = reply.send(self.run(id, command));
+                let first = match &command {
+                    Command::Send { thread, text, attachments, .. }
+                        if self.state.threads.get(thread).is_some_and(|it| it.title.is_empty()) =>
+                    {
+                        Some((*thread, text.clone(), attachments.clone()))
+                    }
+                    _ => None,
+                };
+                let done = self.run(id, command);
+                if let (Ok(_), Some((thread, text, attachments))) = (&done, first) {
+                    self.begin_title(thread, &text, attachments);
+                }
+                let _ = reply.send(done);
                 if resumes {
                     self.after_limits();
                 }
@@ -2074,6 +2108,13 @@ impl Worker {
                 let classes = self.classes.of(&accounts);
                 let _ = reply.send(done.map(|()| Reply::ModelClasses { classes }));
             }
+            Message::Writing { set, reply } => {
+                let _ = reply.send(self.writing(set));
+            }
+            Message::Retitling { thread, reply } => {
+                let _ = reply.send(self.retitling(thread));
+            }
+            Message::Titled { thread, before, title } => self.titled(thread, &before, title),
             Message::AccountTasks { set, reply } => {
                 let done = match set {
                     Some((account, most)) => self.tasks.set_account(&account, most.map(|it| it as usize)),
@@ -3617,6 +3658,7 @@ fn tracked(it: crucible_git::Tracking) -> crucible_proto::Tracking {
 mod handover;
 #[cfg(test)]
 mod tests;
+mod writing;
 
 /// What is changed of the MCP servers set up in Crucible.
 pub enum McpChange {

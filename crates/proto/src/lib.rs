@@ -8,6 +8,7 @@ pub mod ids;
 pub mod message;
 pub mod model;
 pub mod terminal;
+pub mod writing;
 
 pub use blob::Blob;
 pub use frame::{Channel, Decoder, Frame, FrameError};
@@ -16,3 +17,4 @@ pub use ids::{CommandId, HandoverId, ItemId, ProjectId, RequestId, TerminalId, T
 pub use message::{Call, ClientMessage, Failure, FailureKind, OwnTool, Reason, Reply, ServerMessage};
 pub use model::*;
 pub use terminal::TerminalData;
+pub use writing::{Naming, Style, Writer, Writing, WritingNow};

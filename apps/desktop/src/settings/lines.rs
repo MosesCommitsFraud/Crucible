@@ -141,7 +141,7 @@ impl Pick<'_> {
         choose: impl Fn(&mut App, usize, &mut Tx) + Clone + 'static,
     ) -> El {
         /// What is in a field besides the words, and how wide it gets at most.
-        const BESIDE: f32 = 40.0;
+        const BESIDE: f32 = 36.0;
         const WIDEST: f32 = 320.0;
         let Self { key, name, choices, chosen, wide, picture, .. } = self;
         let options: Vec<_> =
@@ -192,6 +192,17 @@ pub fn line(look: &Look, name: &str, detail: Option<&str>) -> El {
 }
 
 pub(super) fn line_with(look: &Look, name: &str, detail: Option<&str>, reset: Option<El>) -> El {
+    line_noted(look, name, detail, None, reset)
+}
+
+/// With a `note` below what it means, about what is chosen at the moment.
+pub(super) fn line_noted(
+    look: &Look,
+    name: &str,
+    detail: Option<&str>,
+    note: Option<&str>,
+    reset: Option<El>,
+) -> El {
     /// The lines of what something means stand a little closer than elsewhere.
     const DETAIL: TextStyle = TextStyle { line_height: 18.0, ..font::SMALL };
     /// What the control beside the words keeps away from them more than from words above it.
@@ -201,6 +212,8 @@ pub(super) fn line_with(look: &Look, name: &str, detail: Option<&str>, reset: Op
     let detail = detail.map(|it| {
         text(it.to_owned()).key("detail").font(DETAIL).color(t.muted_foreground).wrap().wrap_anywhere()
     });
+    let note = note
+        .map(|it| text(it.to_owned()).key("note").font(font::SMALL).color(t.muted_foreground).wrap().pt(2.0));
     // The words keep room for themselves: where the control beside them does not fit as well, it goes below them.
     let words = rune::text::measure(name, &[], font::UI_MEDIUM, None).0.ceil();
     let named = text(name.to_owned()).key("name").font(font::UI_MEDIUM).color(t.foreground).wrap();
@@ -213,7 +226,8 @@ pub(super) fn line_with(look: &Look, name: &str, detail: Option<&str>, reset: Op
         .pr(APART)
         .gap(4.0)
         .child(named.children(reset))
-        .children(detail);
+        .children(detail)
+        .children(note);
     row().w_full().px(16.0).py(12.0).gap(12.0).center_y().justify_between().flex_wrap().child(about)
 }
 

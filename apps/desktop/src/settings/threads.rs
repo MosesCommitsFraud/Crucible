@@ -8,7 +8,7 @@ use rune::El;
 use rune_kit::NumberField;
 
 use super::lines::{Pick, held, line_with, put_back};
-use super::{Settings, group, laters, scope, setting, starts};
+use super::{Settings, group, laters, scope, setting, starts, writing};
 use crate::app::App;
 
 /// After how many days a thread settles at most.
@@ -98,6 +98,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         settling.extend([days(app, look), keep.row(app, look)]);
     }
     let rows = |rules: &[Rule]| rules.iter().map(|it| it.row(app, look)).collect();
+    let pace = pace(app, look, layer);
     vec![
         scope::sentence(app, free, layer),
         starts::projects(app, look),
@@ -105,7 +106,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         group(look, "snooze", Some(texts.snooze), vec![laters::laters(app, look, layer)]),
         group(look, "limits", Some(texts.usage_limits), rows(&limits)),
         group(look, "settling", Some(texts.settling), settling),
-        group(look, "writing", Some(texts.text_generation), vec![pace(app, look, layer)]),
+        group(look, "writing", Some(texts.text_generation), writing::titles(app, look, pace, layer)),
         group(look, "background", Some(texts.background_work), rows(&background)),
         group(look, "behaviour", Some(texts.behaviour), own(app, look)),
     ]

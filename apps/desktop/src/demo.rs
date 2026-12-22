@@ -2509,10 +2509,11 @@ fn outgoing(signed: bool) -> Outgoing {
 
 /// A cheap model is ready to write short texts.
 fn writes() -> crucible_proto::WritingNow {
-    let writer = crucible_proto::Writer {
+    let writer = crucible_proto::Chosen {
         account: "codex".into(),
         model: "gpt-6-luna".into(),
         effort: Some("low".into()),
+        extras: Default::default(),
     };
     let writer = Some(writer);
     crucible_proto::WritingNow { forge_writer: writer.clone(), writer, ..Default::default() }
@@ -2823,7 +2824,7 @@ fn overview(app: &mut App) {
             resume: true,
             modes: modes.to_vec(),
             efforts: efforts.iter().map(|it| it.to_string()).collect(),
-            writes: false,
+            writes: true,
         },
         models: models.iter().map(|it| Model::new(it.to_lowercase(), *it)).collect(),
         limits: Vec::new(),

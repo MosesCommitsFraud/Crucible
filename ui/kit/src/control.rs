@@ -573,6 +573,7 @@ pub fn field_after(look: &Look, picture: Option<El>, words: &str, wide: f32, ope
                 .grow(1.0)
                 .min_w(0.0),
         )
-        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(arrow).a11y_hidden());
+        // Its strokes keep away from its own edge.
+        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(arrow).a11y_hidden().mr(-3.0));
     if open { face } else { face.hover(t.accent) }
 }

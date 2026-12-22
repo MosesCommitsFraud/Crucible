@@ -3,14 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A model that writes them.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Writer {
-    pub account: String,
-    pub model: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
-}
+use crate::defaults::Chosen;
 
 /// What commits and pull requests follow.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,10 +37,10 @@ pub enum Naming {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Writing {
-    /// `None` leaves it to the daemon, which takes a cheap one.
-    pub writer: Option<Writer>,
+    /// `None` leaves it to the daemon, which takes a cheap one. Of what it is told, only the effort counts.
+    pub writer: Option<Chosen>,
     /// Another one for commits, pull requests and branches.
-    pub forge_writer: Option<Writer>,
+    pub forge_writer: Option<Chosen>,
     /// What the user wants of titles of threads.
     pub titles: String,
     pub style: Style,
@@ -84,10 +77,10 @@ pub struct WritingNow {
     pub writing: Writing,
     /// The model that writes now, if there is one that can.
     #[serde(default)]
-    pub writer: Option<Writer>,
+    pub writer: Option<Chosen>,
     /// The same for commits, pull requests and branches.
     #[serde(default)]
-    pub forge_writer: Option<Writer>,
+    pub forge_writer: Option<Chosen>,
 }
 
 #[cfg(test)]

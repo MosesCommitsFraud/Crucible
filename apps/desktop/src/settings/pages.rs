@@ -136,7 +136,7 @@ impl Page {
             Self::Threads => threads::page(app, look, layer),
             Self::Teams => crate::templates::page(app, look),
             Self::Projects => projects::page(app, look, layer),
-            Self::SourceControl => machine::source_control(app, look),
+            Self::SourceControl => machine::source_control(app, look, layer),
             Self::Storage => storage::page(app, look, room, layer),
             Self::Environments => machine::environments(app, look, layer),
             Self::About => about::page(app, look),
@@ -170,6 +170,9 @@ impl App {
         self.binding = Default::default();
         self.picks.clear();
         self.popped = None;
+        if matches!(page, Page::Threads | Page::SourceControl | Page::Storage) {
+            self.ask_writing();
+        }
         match page {
             Page::Threads => self.sort_laters(),
             Page::Storage => self.measure_storage(),

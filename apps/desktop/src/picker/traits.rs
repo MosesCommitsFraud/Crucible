@@ -45,9 +45,15 @@ pub fn traits(
 ) -> Option<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     let (account, model) = picked(app, wish)?;
-    let groups = groups(account, model);
+    let mut groups = groups(account, model);
+    // Nothing else is passed on for a short text.
+    groups.retain(|it| it.extra.is_none() || !wish.writes());
     let first = groups.first()?;
-    let set = app.default_model(wish).filter(|it| it.account == account.id && it.model == model.id);
+    // For a short text, the daemon says what it takes by itself.
+    let set = app
+        .default_model(wish)
+        .or_else(|| app.writer(wish))
+        .filter(|it| it.account == account.id && it.model == model.id);
     let setup = set.map_or_else(Setup::default, |it| Setup {
         effort: it.effort.clone(),
         extras: it.extras.clone(),

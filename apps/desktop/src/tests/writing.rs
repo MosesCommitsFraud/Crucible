@@ -2,9 +2,13 @@
 
 use crucible_agent::question::{Answering, Purpose, Question};
 use crucible_agent::{Events, Session, SessionSpec};
+use crucible_proto::{Naming, Style, Writing};
 use serde_json::json;
 
 use super::*;
+use crate::picker::{Wish, picked};
+use crate::settings::Page;
+use crate::writing::Say;
 
 /// The scripted agent with a cheap model that can write.
 struct Author;
@@ -60,6 +64,127 @@ fn an_empty_message_is_written_for_the_user() {
             !leaving.busy && !leaving.found.uncommitted
         });
         assert_eq!(git(folder.path(), &["log", "-1", "--format=%s"]).trim(), "Add an idea");
+        assert_eq!(window.rt.state.problem, None);
+    });
+}
+
+/// One of the settings pages, with everything about short texts open.
+fn page(name: &'static str) -> Window {
+    let mut window = Window::sized((1280.0, 3000.0), |app| *app = scene(name));
+    window.settle();
+    window
+}
+
+fn chosen(window: &Window) -> &Writing {
+    &window.rt.state.writing.as_ref().unwrap().writing
+}
+
+fn there(window: &Window, end: &str) -> bool {
+    window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(end))
+}
+
+/// Writes into a field and goes somewhere else.
+fn say(window: &mut Window, say: Say, words: &str) {
+    window.rt.update(|app, _| {
+        *app.said.edit(say) = TextEdit::new(words);
+        app.keep_said(say);
+    });
+    window.settle();
+}
+
+#[test]
+fn the_model_for_short_texts_is_one_that_can_write() {
+    let mut window = page("harbor-writing");
+    window.rt.update(|app, _| {
+        app.accounts.iter_mut().filter(|it| it.id == "claude").for_each(|it| it.capabilities.writes = false);
+    });
+    let now = |window: &Window| {
+        let (account, model) = picked(&window.rt.state, Wish::Writer).unwrap();
+        (account.id.clone(), model.id.clone())
+    };
+    assert_eq!(now(&window), ("codex".into(), "gpt-6-luna".into()), "what the daemon takes by itself");
+    assert_eq!(chosen(&window).writer, None);
+    window.click("/writer-model-field");
+    window.settle();
+    assert!(!there(&window, "/place-claude"), "it cannot write");
+    window.press(Key::Up);
+    window.press(Key::Enter);
+    window.settle();
+    let writer = chosen(&window).writer.clone().expect("the user chose one");
+    assert_eq!(now(&window), (writer.account, writer.model.clone()));
+    assert_ne!(writer.model, "gpt-6-luna");
+    window.click("/writer-model/about/named/reset");
+    window.settle();
+    assert_eq!(chosen(&window).writer, None);
+}
+
+#[test]
+fn commits_can_have_a_model_and_words_of_their_own() {
+    let mut window = page("harbor-commits");
+    assert!(!there(&window, "/style/say"));
+    window.rt.update(|app, _| app.set_writing(|it| it.style = Style::Own));
+    window.settle();
+    assert!(there(&window, "/style/say"));
+    say(&mut window, Say::Style, "  Short. ");
+    assert_eq!(chosen(&window).style_words, "Short.");
+    window.rt.update(|app, _| app.choose_default(Wish::ForgeWriter, app.writer(Wish::Writer).cloned()));
+    window.settle();
+    assert_eq!(chosen(&window).forge_writer.as_ref().unwrap().model, "gpt-6-luna");
+    assert_eq!(chosen(&window).writer, None);
+}
+
+#[test]
+fn a_branch_is_named_as_the_user_wants_it() {
+    let mut window = page("harbor-branches");
+    assert_eq!(window.rt.state.said.get(Say::Prefix).text, "crucible");
+    say(&mut window, Say::Prefix, "");
+    assert_eq!(chosen(&window).prefix, "");
+    window.click("/prefix/about/named/reset");
+    window.settle();
+    assert_eq!(chosen(&window).prefix, "crucible");
+    window.rt.update(|app, _| app.set_writing(|it| it.naming = Naming::Own));
+    window.settle();
+    assert!(there(&window, "/naming-words/say") && !there(&window, "/rows/prefix"));
+}
+
+#[test]
+fn a_daemon_that_does_not_write_has_nothing_to_set() {
+    let mut window = page("harbor-writing");
+    window.rt.update(|app, _| app.writing = None);
+    window.settle();
+    assert!(!there(&window, "/writer-model") && !there(&window, "/title-words"));
+    assert!(there(&window, "/more/pace"));
+    for (page, group) in [(Page::SourceControl, "/commits"), (Page::Storage, "/branches")] {
+        window.rt.update(|app, _| app.show_page(page));
+        window.settle();
+        assert!(!there(&window, group));
+    }
+}
+
+#[test]
+fn a_project_has_no_words_of_its_own_for_titles() {
+    let mut window = page("harbor-writing");
+    window.rt.update(|app, _| app.show_scope(app.state.projects.keys().next().copied()));
+    window.settle();
+    assert!(there(&window, "/writer-model/fixed") && there(&window, "/say/fixed"));
+}
+
+#[test]
+fn a_thread_gets_a_new_title_from_its_menu() {
+    let dir = tempfile::tempdir().unwrap();
+    with_agent(Profile::new(dir.path().join("data")), Arc::new(Author), |profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.until(|app| app.writer(Wish::Writer).is_some());
+        window.send("say done");
+        window.until(|app| app.thread().is_some_and(|it| it.title == "Keep an Idea") && !app.chat.working());
+        let id = window.rt.state.open.unwrap();
+        window.rt.update(|app, _| app.run(Command::Rename { thread: id, title: "Mine".into() }));
+        window.until(|app| app.state.threads[&id].title == "Mine");
+        window.rt.update(|app, _| app.list.menu = Some((id, rune::PointerPress { x: 60.0, y: 200.0 })));
+        window.settle();
+        window.click("/retitle");
+        window.until(|app| app.state.threads[&id].title == "Keep an Idea" && app.retitling.is_empty());
         assert_eq!(window.rt.state.problem, None);
     });
 }

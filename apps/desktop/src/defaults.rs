@@ -36,6 +36,8 @@ impl App {
             Wish::Message => None,
             Wish::Start => own.and_then(|it| it.model.as_ref()).or(self.state.defaults.start.model.as_ref()),
             Wish::Fallback => self.state.defaults.fallback.as_ref(),
+            Wish::Writer => self.writing.as_ref()?.writing.writer.as_ref(),
+            Wish::ForgeWriter => self.writing.as_ref()?.writing.forge_writer.as_ref(),
         }
     }
 
@@ -45,6 +47,8 @@ impl App {
             Wish::Message => {}
             Wish::Start => self.change_start(|it| it.model = chosen),
             Wish::Fallback => self.set_defaults(|it| it.fallback = chosen),
+            Wish::Writer => self.set_writing(|it| it.writer = chosen),
+            Wish::ForgeWriter => self.set_writing(|it| it.forge_writer = chosen),
         }
     }
 

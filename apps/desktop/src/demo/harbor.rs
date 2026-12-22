@@ -8,6 +8,7 @@ use super::{MINUTE, NOW, Scene, overview};
 use crate::app::{App, Setup};
 use crate::choice::Of;
 use crate::link::{News, PullsAsked, PullsFound};
+use crate::settings::Page;
 use crate::sidebar::Submenu;
 use crucible_client::Update;
 
@@ -73,7 +74,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("harbor-settings", |app| {
         seed(app);
-        app.page = Some(crate::settings::Page::Appearance);
+        app.page = Some(Page::Appearance);
     }),
     ("harbor-details", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -95,6 +96,16 @@ pub const SCENES: &[Scene] = &[
         show(app, "Speed up zsh startup");
         app.offer(Of::Beside, &mut Tx::default());
     }),
+    ("harbor-writing", |app| writing(app, Page::Threads, |_| {})),
+    ("harbor-commits", |app| writing(app, Page::SourceControl, |_| {})),
+    ("harbor-commits-own", |app| {
+        writing(app, Page::SourceControl, |it| {
+            (it.style, it.forge_writer) = (Style::Own, super::writes().writer);
+        });
+    }),
+    ("harbor-branches", |app| writing(app, Page::Storage, |_| {})),
+    ("harbor-branches-kind", |app| writing(app, Page::Storage, |it| it.naming = Naming::Kind)),
+    ("harbor-branches-own", |app| writing(app, Page::Storage, |it| it.naming = Naming::Own)),
     ("harbor-hover", |app| {
         show(app, "Sync offline edits on reconnect");
         app.list.pointed = titled(app, "Fix the flaky checkout test");
@@ -843,4 +854,16 @@ fn thread_menu(app: &mut App, submenu: Option<Submenu>) {
     app.list.menu =
         titled(app, "Fix the flaky checkout test").map(|it| (it, PointerPress { x: 119.0, y: 352.0 }));
     app.list.submenu = submenu;
+}
+
+/// One of the pages about short texts, with everything on it open.
+fn writing(app: &mut App, page: Page, change: fn(&mut Writing)) {
+    seed(app);
+    if let Some(account) = app.accounts.iter_mut().find(|it| it.id == "codex") {
+        account.models.push(Model::new("gpt-6-luna", "GPT-6 Luna"));
+    }
+    app.writing_known(super::writes());
+    app.set_writing(change);
+    (app.folds.writing, app.folds.commits) = (true, true);
+    app.page = Some(page);
 }

@@ -148,6 +148,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     worktree::dialog(app, &look, &mut layer);
     deleting::dialog(app, &look, &mut layer);
     sure::dialog(app, &look, &mut layer);
+    crate::updates::sign::question(app, &look, &mut layer);
     snooze::dialog(app, &look, &mut layer);
     commit::dialogs(app, &look, &mut layer);
     restore::dialog(app, &look, &mut layer);

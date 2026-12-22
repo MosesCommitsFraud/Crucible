@@ -45,7 +45,7 @@ pub use archive::Archive;
 pub use browser::{Clearing, ProfilesWritten};
 pub use forges::Forges;
 pub use laters::Laters;
-pub use lines::{List, Pick, card, group, headed, led, line, panel, pick, setting};
+pub use lines::{List, Pick, card, group, headed, led, line, line_with, panel, pick, setting};
 pub use looks::{Folds, small_balls, tiny_balls};
 pub use pages::Page;
 pub use picture::{Picturing, dialog as picture_dialog};
@@ -123,6 +123,8 @@ pub struct Settings {
     pub sure: Sure,
     /// What the keys that quit the program take.
     pub quits: Quits,
+    /// Which newer versions of Crucible it offers.
+    pub track: crate::updates::Track,
     pub hours: Hours,
     /// The empty field says what could come next.
     pub suggests: bool,
@@ -222,6 +224,7 @@ impl Default for Settings {
             notices: Wanted::default(),
             sure: Sure::default(),
             quits: Quits::default(),
+            track: Default::default(),
             hours: Hours::default(),
             suggests: true,
             sends: Sends::default(),

@@ -175,7 +175,7 @@ impl Page {
             Self::Environments => environments::page(app, look, room, layer),
             Self::Access => access::page(app, look, layer),
             Self::Local => local::page(app, look, layer),
-            Self::About => about::page(app, look),
+            Self::About => about::page(app, look, layer),
             Self::Archive => archive::page(app, look, layer),
             Self::Usage => usage::page(app, look, room, layer),
         }

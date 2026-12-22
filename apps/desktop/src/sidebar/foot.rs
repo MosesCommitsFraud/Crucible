@@ -9,6 +9,7 @@ use crate::app::{App, Connection, Notice};
 use crate::daemon;
 use crate::others::Reach;
 use crate::settings::Page;
+use crate::updates::sign::sign;
 
 const SIDE: f32 = 32.0;
 
@@ -73,6 +74,8 @@ fn ways(app: &App, look: &Look) -> El {
         .children(machines)
         .children(inbox)
         .children(app.list.notice.as_ref().map(|it| notice(it, look)))
+        .children(app.list.notice.is_none().then(rune::spacer))
+        .children(sign(app, look))
 }
 
 fn back(look: &Look) -> El {

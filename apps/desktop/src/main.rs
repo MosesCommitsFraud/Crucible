@@ -112,6 +112,7 @@ mod toasts;
 mod trees;
 mod trouble;
 mod typefaces;
+mod updates;
 mod usage;
 mod used_up;
 mod view;
@@ -296,6 +297,7 @@ fn main() {
                 Err(error) => Err(error),
             };
             let news = handle.clone();
+            let handle_for_updates = handle.clone();
             handle.update(move |app, tx| {
                 let link = profile.and_then(|profile| {
                     if let Err(error) = app.remember(profile.data()) {
@@ -304,6 +306,9 @@ fn main() {
                     tx.set_color_scheme(app.settings.scheme());
                     app.apply_typefaces(tx);
                     app.fit_window(tx);
+                    let later = handle_for_updates.clone();
+                    let say = move |number, step| later.update(move |app, _| app.update_heard(number, step));
+                    app.await_updates(profile.data(), std::sync::Arc::new(say));
                     Link::start(profile, launch, move |it| news.update(move |app, tx| app.hear_in(it, tx)))
                 });
                 app.daemon.ours = crucible_client::ours();

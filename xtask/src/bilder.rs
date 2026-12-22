@@ -15,6 +15,7 @@ const SIZE: &str = "720x480";
 /// The scenes whose content is the same as in a picture of the app the interface is modelled on, by the name
 /// of that picture. See docs/portierung.md.
 const BESIDE: &[(&str, &str)] = &[
+    ("about", "einstellungen-about"),
     ("harbor", "gespraech"),
     ("harbor-add-project", "projekt-hinzufuegen"),
     ("harbor-approval", "freigabe"),

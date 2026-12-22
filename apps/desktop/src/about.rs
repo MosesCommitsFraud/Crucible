@@ -1,12 +1,14 @@
 //! What this program is, which version of it runs, and whose work it contains.
 
-use crucible_kit::Look;
+use crucible_kit::{Button, Look, Size};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Tx, col, icon, row, text};
+use rune::{Cursor, El, TextStyle, Tx, col, icon, row, text};
 
 use crate::app::App;
 use crate::machine::system;
-use crate::settings::{group, line};
+use crate::settings::{Pick, group, line, line_with};
+use crate::updates::sign::said;
+use crate::updates::{Stage, Track};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const NOTICES: &str = include_str!("../../../THIRD_PARTY_NOTICES.md");
@@ -20,48 +22,17 @@ fn written(app: &App) -> String {
     }
 }
 
-pub fn page(app: &App, look: &Look) -> Vec<El> {
+pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
-    let all = written(app);
-    let version = row()
-        .key("version")
-        .h(size::ROW)
-        .px(10.0)
-        .gap(6.0)
-        .center()
-        .radius(size::CONTROL_RADIUS)
-        .border(1.0, theme.line)
-        .hover(theme.raised)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(format!("{}: {all}", texts.copy))
-        .help(texts.copy)
-        .focusable(true)
-        .child(text(format!("{} {VERSION}", texts.version)).font(font::SMALL_MEDIUM).color(theme.muted))
-        .child(icon(&icons::COPY, 13.0).color(theme.muted).a11y_hidden())
-        .on_press(move |_: &mut App, tx: &mut Tx| tx.copy(all.clone()));
-    let head = col()
-        .key("head")
-        .w_full()
-        .pt(24.0)
-        .pb(40.0)
-        .gap(8.0)
-        .items_center()
-        .child(icon(&icons::CRUCIBLE, 72.0).color(theme.text).a11y_hidden())
-        .child(text("Crucible").key("crucible").font(font::QUESTION).color(theme.text))
-        .child(text(texts.about_detail).key("what").font(font::UI).color(theme.muted).wrap())
-        .child(row().key("which").pt(8.0).child(version));
-    let value = |it: String| text(it).key("value").font(font::UI).color(theme.muted).selectable(true);
-    let daemon = app.daemon.version.clone().unwrap_or_else(|| texts.version_unknown.to_owned());
-    let about = vec![
-        line(look, "Daemon", None).key("daemon").child(value(daemon)),
-        line(look, texts.system, None).key("system").child(value(format!(
-            "{} {}",
-            system(),
-            std::env::consts::ARCH
-        ))),
-        line(look, texts.license, None).key("license").child(value("MIT".into())),
-    ];
+    let own = [version(app, look)].into_iter().chain(app.updates.on().then(|| track(app, look, layer)));
+    let words = if app.licenses { texts.licenses_hide } else { texts.licenses_show };
+    let show = Button::new(words).size(Size::Sm).build(look, |app: &mut App| app.licenses = !app.licenses);
+    let work = line(look, texts.work_of_others, Some(texts.work_of_others_detail));
+    let own = group(look, "app", Some(texts.about_app), own.collect());
+    let legal = group(look, "legal", Some(texts.legal), vec![work.key("licenses").child(show.key("show"))]);
+    if !app.licenses {
+        return vec![own, legal];
+    }
     let notices = sections().enumerate().map(|(at, (name, body))| {
         let open = app.notice == Some(at);
         let chevron = if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
@@ -84,11 +55,66 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
         });
         col().key(format!("notice-{at}")).w_full().child(head).children(body)
     });
-    vec![
-        head,
-        group(look, "about", None, about),
-        group(look, "notices", Some(texts.work_of_others), notices.collect()),
-    ]
+    vec![own, legal, group(look, "notices", None, notices.collect())]
+}
+
+/// Which version runs and what there is to do about it. A press on the number copies what a report has to say first.
+fn version(app: &App, look: &Look) -> El {
+    /// Code beside the name of a row.
+    const NUMBER: TextStyle = TextStyle::new(11.0, 500.0).mono().lh(16.0);
+    let (t, texts, updates) = (&look.theme.t, look.texts, &app.updates);
+    let all = written(app);
+    let copy = texts.version_copy.replace("{version}", VERSION);
+    let number = row()
+        .key("number")
+        .ml(2.0)
+        .min_h(size::TARGET)
+        .my(-4.0)
+        .center_y()
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(copy.clone())
+        .help(all.clone())
+        .focusable(true)
+        .focus_ring(2.0, 0.0, look.focus)
+        .hover_group()
+        .child(text(VERSION).font(NUMBER).color(t.muted_foreground).group_color(t.foreground))
+        .on_press(move |_: &mut App, tx: &mut Tx| tx.copy(all.clone()));
+    let detail = match (updates.offer(), updates.on()) {
+        (Some(_), _) => texts.newer_there,
+        (None, true) => texts.version_now,
+        (None, false) => texts.newer_off,
+    };
+    let line = line_with(look, texts.version, Some(detail), Some(number)).key("version");
+    if !updates.on() {
+        return line;
+    }
+    let words = match &updates.stage {
+        Stage::Idle => texts.newer_look_button,
+        Stage::Looking => texts.newer_looking_button,
+        Stage::Current => texts.newer_none_button,
+        Stage::Offered(_) => texts.newer_load_button,
+        Stage::Loading(..) => texts.newer_loading_button,
+        Stage::Loaded(..) => texts.install,
+    };
+    let said = said(updates, texts);
+    let go = Button::new(words).size(Size::Sm).help(&said).enabled(!updates.busy());
+    line.child(go.build(look, App::go_on_updating).key("go"))
+}
+
+fn track(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
+    let choices = [texts.track_stable, texts.track_preview];
+    let chosen = Track::ALL.iter().position(|it| *it == app.settings.track);
+    let about = (texts.track, Some(texts.track_detail));
+    let choose = |app: &mut App, at: usize, _: &mut Tx| {
+        if let Some(track) = Track::ALL.get(at) {
+            app.follow_track(*track);
+        }
+    };
+    let (name, detail) = about;
+    Pick { key: "track", name, detail, choices: &choices, chosen, usual: 0, wide: 160.0, picture: None }
+        .build(app, look, layer, choose)
 }
 
 /// The name of each work and what is written below it.

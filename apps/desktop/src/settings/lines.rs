@@ -245,7 +245,7 @@ pub fn line(look: &Look, name: &str, detail: Option<&str>) -> El {
     line_with(look, name, detail, None)
 }
 
-pub(super) fn line_with(look: &Look, name: &str, detail: Option<&str>, reset: Option<El>) -> El {
+pub fn line_with(look: &Look, name: &str, detail: Option<&str>, reset: Option<El>) -> El {
     line_noted(look, name, detail, None, reset)
 }
 

@@ -133,16 +133,16 @@ fn complete(package: &Path) -> Result<()> {
 }
 
 /// Where Rune comes from, and at which commit.
-fn rune(manifest: &Table) -> Option<(&str, &str)> {
+pub(crate) fn rune(manifest: &Table) -> Option<(&str, &str)> {
     let rune = manifest.get("workspace")?.get("dependencies")?.get("rune")?;
     Some((rune.get("git").and_then(Value::as_str)?, rune.get("rev").and_then(Value::as_str)?))
 }
 
-fn path(path: &Path) -> Result<&str> {
+pub(crate) fn path(path: &Path) -> Result<&str> {
     path.to_str().with_context(|| format!("{} is not readable text", path.display()))
 }
 
-fn run_in(dir: &Path, program: &str, args: &[&str]) -> Result<()> {
+pub(crate) fn run_in(dir: &Path, program: &str, args: &[&str]) -> Result<()> {
     finish(program, Command::new(program).args(args).current_dir(dir))
 }
 

@@ -236,6 +236,8 @@ pub struct App {
     pub others: Others,
     /// Which work of others is unfolded on the page about the program.
     pub notice: Option<usize>,
+    /// Whether that work is listed there.
+    pub licenses: bool,
     pub agents: Agents,
     pub chat: Chat,
     pub review: Review,
@@ -484,6 +486,7 @@ pub struct App {
     pub templates: crate::templates::Templates,
     pub sidebar: bool,
     pub settings: Settings,
+    pub updates: crate::updates::Updates,
     pub shortcuts: Shortcuts,
     /// See [`Kept::shell`].
     pub shell: Option<String>,
@@ -546,6 +549,7 @@ impl App {
             accounts: Vec::new(),
             others: Others::default(),
             notice: None,
+            licenses: false,
             agents: Agents::default(),
             chat: Chat::default(),
             review: Review::new(Settings::default().wrap),
@@ -702,6 +706,7 @@ impl App {
             templates: crate::templates::Templates::default(),
             sidebar: true,
             settings: Settings::default(),
+            updates: Default::default(),
             shortcuts: Shortcuts::default(),
             shell: None,
             binding: Binding::default(),
@@ -925,6 +930,7 @@ impl App {
             self.recall_limits(now);
             self.watch_clones();
             self.watch_installs();
+            self.keep_updated(now);
             if pulling && let Some(link) = &self.link {
                 link.local();
             }

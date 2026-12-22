@@ -2845,6 +2845,18 @@ async fn a_conversation_goes_back_and_goes_on_in_another_thread() {
         panic!("another answer");
     };
     assert_eq!(turns.len(), 4, "copies are not counted");
+
+    // Brought back, the first one hears what was said there since then, and nothing of what it knows.
+    soon(app.client.run(Command::MergeBack { thread: fork })).await.unwrap();
+    app.thread = thread;
+    app.send("from").await;
+    app.turn(TurnState::Finished).await;
+    let here = heard(&app.conversation().await);
+    let told = here.join("\n");
+    assert!(
+        told.contains("brought it back") && told.contains("User: from") && !told.contains("User: say two"),
+        "{told}"
+    );
     daemon.stop().await;
 }
 

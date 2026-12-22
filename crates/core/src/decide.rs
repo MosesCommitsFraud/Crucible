@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crucible_proto::{
     Answer, Attachment, COMPACT, COMPACTS_FIRST, COMPACTS_IDLE, Came, Command, Conversation, Delivery, Event,
-    FRESH, Failure, FailureKind, Gone, HandoverId, Item, ItemId, ItemKind, Origin, Point, Project,
+    FRESH, Failure, FailureKind, Gone, HandoverId, Item, ItemId, ItemKind, Merged, Origin, Point, Project,
     ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Rewound, Thread, ThreadId, ThreadState,
     Time, Trees, Turn, TurnId, TurnState, Usage, Using, Watching, without_quotes,
 };
@@ -33,6 +33,11 @@ pub enum Input {
         conversation: Conversation,
         /// Where the new thread works, if not in the same folder.
         workdir: Option<String>,
+    },
+    /// [`Command::MergeBack`], with what is to be told.
+    MergeBack {
+        thread: ThreadId,
+        story: String,
     },
     Provider {
         thread: ThreadId,
@@ -219,6 +224,7 @@ impl State {
                 }
                 command => self.command(context, command),
             },
+            Input::MergeBack { thread, story } => self.merge_back(thread, story),
             Input::Provider { thread, generation, event } => {
                 Ok(self.provider(context, thread, generation, event))
             }
@@ -539,6 +545,8 @@ impl State {
                     side: None,
                     ahead: false,
                     gone: None,
+                    forked: None,
+                    merged: Vec::new(),
                     came: None,
                     brought: None,
                     remote,
@@ -555,7 +563,9 @@ impl State {
                 free(self.thread(thread)?)?;
                 self.change(thread, |it| it.rewound = None)
             }
-            Command::GoBack { .. } | Command::Fork { .. } => Err(invalid("the conversation is missing")),
+            Command::GoBack { .. } | Command::Fork { .. } | Command::MergeBack { .. } => {
+                Err(invalid("the conversation is missing"))
+            }
             Command::Unqueue { thread, turn } => {
                 self.change(thread, |it| it.queue.retain(|queued| queued.turn != turn))
             }
@@ -833,6 +843,8 @@ impl State {
             from: point,
             rewound: None,
             gone: None,
+            forked: (!side).then_some(from),
+            merged: Vec::new(),
             came: None,
             brought: None,
             remote: None,
@@ -856,6 +868,30 @@ impl State {
         });
         decision.events.extend(items);
         Ok(decision)
+    }
+
+    fn merge_back(&self, from: ThreadId, story: String) -> Decided {
+        let source = self.thread(from)?;
+        free(source)?;
+        let to = source.forked.and_then(|it| self.threads.get(&it));
+        let Some(to) = to.filter(|it| it.state != ThreadState::Archived) else {
+            return Err(Failure::from(Reason::NoFork));
+        };
+        free(to)?;
+        if self.active_turn(from).is_some() {
+            return Err(Failure::from(Reason::Running));
+        }
+        // It would count as told with the next sign of work there.
+        if self.active_turn(to.id).is_some() || !to.queue.is_empty() {
+            return Err(Failure::from(Reason::OriginWorks));
+        }
+        if story.trim().is_empty() {
+            return Err(Failure::from(Reason::NothingNew));
+        }
+        self.change(to.id, |it| {
+            it.merged.retain(|it| it.from != from);
+            it.merged.push(Merged { from, title: source.title.clone(), story });
+        })
     }
 
     fn answer(&self, request: &Request, answer: Answer) -> Decided {
@@ -914,6 +950,7 @@ impl State {
             restored: thread.restored && !knows,
             moved: thread.moved && !knows,
             ahead: thread.ahead && !knows,
+            merged: if knows { Vec::new() } else { thread.merged.clone() },
             came: thread.came.clone().map(|it| Came { story: it.story.filter(|_| !knows), ..it }),
             ..thread.clone()
         };

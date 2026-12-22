@@ -102,6 +102,14 @@ confirmed it:",
     "Work only here from now on.)",
 ];
 
+/// Before and after what happened in a thread that branched off from this one.
+const MERGED: [&str; 2] = [
+    "(Note from the app: a copy of this conversation went on by itself, and the user has brought it back. You do not \
+remember what happened there. This is what the user asked and what was answered:",
+    "Its changes to files count here only if it worked in the same folder or its branch was merged. Read a file \
+before you rely on them.)",
+];
+
 /// Whose login is to go, and how its program forgets it.
 type Leaving = Result<(Arc<dyn Provider>, SignIn), Failure>;
 
@@ -3171,6 +3179,11 @@ impl Worker {
             _ => None,
         };
         let input = match &placed {
+            Command::MergeBack { thread } => {
+                let since = self.state.threads.get(thread).map_or(0, |it| it.created);
+                let conversation = self.store.conversation(*thread).map_err(|error| internal(&error))?;
+                Input::MergeBack { thread: *thread, story: handover::story_since(&conversation, since) }
+            }
             Command::GoBack { thread, turn: Some(_) } | Command::Fork { thread, .. } => {
                 if !self.can_fork(*thread)? {
                     return Err(Failure::from(Reason::NoWayBack));
@@ -3605,6 +3618,7 @@ impl Worker {
         let moved = known.filter(|it| it.moved).map(|it| it.workdir.clone());
         let ahead = known.is_some_and(|it| it.ahead);
         let came = known.and_then(|it| it.came.as_ref()).and_then(|it| it.story.clone());
+        let merged = known.map_or_else(Vec::new, |it| it.merged.clone());
         let place = known.and_then(|it| self.machines.note(it.work_on.as_ref(), it.was_away));
         let compacts = text.trim() == COMPACT;
         // At the end, since a message may begin with a command of the provider.
@@ -3624,6 +3638,10 @@ impl Worker {
             }
             if let Some(place) = place {
                 it.text = format!("{}\n\n{place}", it.text);
+            }
+            for merged in merged {
+                let [before, after] = MERGED;
+                it.text = format!("{}\n\n{before}\n\n{}\n\n{after}", it.text, merged.story);
             }
             if let Some(story) = came {
                 let [before, after] = CAME;

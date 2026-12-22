@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crucible_core::Input;
 use crucible_proto::{
     Blob, Came, Conversation, Failure, HandoverId, ItemKind, Mode, Parcel, ProjectId, Reason, Reply, Thread,
-    ThreadId, ThreadState, without_quotes,
+    ThreadId, ThreadState, Time, Turn, TurnState, without_quotes,
 };
 use tokio::sync::Mutex;
 
@@ -170,6 +170,8 @@ impl Engine {
             side: None,
             ahead: false,
             gone: None,
+            forked: None,
+            merged: Vec::new(),
             came: Some(Came { id: parcel.handover, from, open: false, story }),
             brought: None,
             generation: 0,
@@ -187,8 +189,21 @@ impl Engine {
 
 /// What the user asked and what the agent answered, without its tools and thoughts. The latest part, if it is long.
 pub fn story(conversation: &Conversation) -> String {
+    told(conversation, &conversation.turns.iter().collect::<Vec<_>>())
+}
+
+/// The same for the turns that began since then. Empty as long as none of them was finished.
+pub fn story_since(conversation: &Conversation, since: Time) -> String {
+    let turns: Vec<_> = conversation.turns.iter().filter(|it| it.started >= since).collect();
+    if turns.iter().all(|it| it.state != TurnState::Finished) {
+        return String::new();
+    }
+    told(conversation, &turns)
+}
+
+fn told(conversation: &Conversation, turns: &[&Turn]) -> String {
     let mut said = Vec::new();
-    for turn in &conversation.turns {
+    for turn in turns {
         let items = conversation.items.iter().filter(|it| it.turn == turn.id);
         let mut answer = None;
         for item in items {

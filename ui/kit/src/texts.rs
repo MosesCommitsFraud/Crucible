@@ -1008,6 +1008,9 @@ texts! {
     because_folder_taken: "An dieser Stelle gibt es schon etwas.", "There is already something in this place.";
     because_stopped: "Abgebrochen.", "It was stopped.";
     because_no_start: "Der Commit, bei dem die Arbeit begann, ist dort weder im Repository noch auf seinem Server.", "The commit the work began at is neither in the repository there nor on its server.";
+    because_no_fork: "Der Thread, von dem dieser abgezweigt wurde, ist nicht mehr da.", "The thread this one branched off from is gone.";
+    because_nothing_new: "Seit dem Abzweigen wurde hier noch nichts fertig.", "Nothing was finished here since this thread branched off.";
+    because_origin_works: "Warte, bis der Thread fertig ist, von dem dieser abgezweigt wurde.", "Wait until the thread this one branched off from has finished.";
     because_handed_over: "Dieser Thread geht auf einem anderen Rechner weiter.", "This thread goes on on another computer.";
     because_asking: "Beantworte zuerst die offenen Fragen und Freigaben.", "Answer the open questions and permissions first.";
     because_other_handover: "Dieser Thread wird gerade schon übergeben.", "This thread is already being handed over.";
@@ -2122,6 +2125,11 @@ texts! {
     servers: "Server", "Servers";
     by_agent: "Agent · {}", "Agent · {}";
     stop_server: "Server stoppen", "Stop server";
+    merge_back_to: "In „{}“ zurückführen", "Merge back to “{}”";
+    merge_back_help: "Dieses Gespräch in „{}“ zurückführen", "Merge this conversation back into “{}”";
+    merge_back_later: "Erst muss in dieser Abzweigung etwas fertig werden", "Complete a run in this fork before merging it back";
+    merged_back: "„{}“ ist zurückgeführt.", "“{}” is merged back.";
+    merged_back_detail: "Der Agent liest es mit deiner nächsten Nachricht.", "The agent reads it with your next message.";
     lineage: "Abstammung", "Lineage";
     lineage_running: "Abstammung · {} laufen", "Lineage · {} running";
     previous_agents: "Frühere Agenten", "Previous agents";

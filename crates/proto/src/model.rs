@@ -988,6 +988,12 @@ pub struct Thread {
     /// It was handed over from another computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub came: Option<Came>,
+    /// The thread it branched off from, unless it is a side chat of that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forked: Option<ThreadId>,
+    /// What was brought back from threads that branched off here, and the agent was not told yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merged: Vec<Merged>,
     /// When it was brought in from the records of the agent's program, where it began.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brought: Option<Time>,
@@ -1018,6 +1024,15 @@ pub struct Came {
     /// What happened there, as the user confirmed it. The agent is told with the next message, then it is gone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub story: Option<String>,
+}
+
+/// What happened in a thread since it branched off. The agent of the one it came from is told with the next message,
+/// then it is gone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Merged {
+    pub from: ThreadId,
+    pub title: String,
+    pub story: String,
 }
 
 /// Everything another computer needs to go on with a thread. What Git ignores, secrets and sign-ins stay behind.
@@ -1872,6 +1887,10 @@ pub enum Command {
         /// Whether it is a side chat of the other one.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         side: bool,
+    },
+    /// Tells the thread this one branched off from what was said and done here since then.
+    MergeBack {
+        thread: ThreadId,
     },
     Unqueue {
         thread: ThreadId,

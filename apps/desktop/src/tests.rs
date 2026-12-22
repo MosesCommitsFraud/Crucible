@@ -6649,6 +6649,20 @@ fn a_conversation_goes_back_to_a_message_and_forks_there() {
         assert_eq!(window.rt.state.draft().text, "");
         assert_eq!(window.rt.state.thread().unwrap().title, "say first answer (2)");
         assert!(window.rt.state.state.threads.contains_key(&first) && window.rt.state.problem.is_none());
+
+        // Once something is finished there, the first one can be told about it.
+        window.rt.state.merge_back();
+        assert_ne!(window.rt.state.open, Some(first), "there is nothing to tell yet");
+        window.send("say third answer");
+        window.until(App::can_merge_back);
+        window.settle();
+        window.click("/merge-back");
+        window.until(|app| app.open == Some(first) && app.thread().is_some_and(|it| !it.merged.is_empty()));
+        window.settle();
+        assert!(window.shows(&texts().merged_back.replacen("{}", "say first answer (2)", 1)));
+        window.send("say fourth answer");
+        window.until(|app| app.thread().is_some_and(|it| it.merged.is_empty()));
+        assert!(window.rt.state.problem.is_none());
     });
 }
 

@@ -593,6 +593,7 @@ fn about(command: &Command) -> Option<Thing> {
         | C::Compact { thread, .. }
         | C::GoBack { thread, .. }
         | C::Fork { thread, .. }
+        | C::MergeBack { thread }
         | C::Unqueue { thread, .. }
         | C::ChangeQueued { thread, .. }
         | C::MoveQueued { thread, .. }

@@ -1195,6 +1195,35 @@ fn a_fork_says_the_same_and_costs_nothing() {
 }
 
 #[test]
+fn a_fork_is_brought_back_once_and_only_to_a_thread_at_rest() {
+    let (mut world, conversation) = talked(&["one"]);
+    let (thread, id) = (world.thread, ThreadId::new());
+    let fork = Command::Fork { id, thread, before: None, branch: None, side: false };
+    world.input(within(fork, &conversation)).unwrap();
+    assert_eq!(world.state.threads[&id].forked, Some(thread));
+    let back =
+        |world: &mut World, story: &str| world.input(Input::MergeBack { thread: id, story: story.into() });
+    let refused = |made: Result<Decision, Failure>| made.unwrap_err().reason;
+    assert_eq!(refused(back(&mut world, " ")), Some(Reason::NothingNew));
+    world.send("more");
+    assert_eq!(refused(back(&mut world, "User: two")), Some(Reason::OriginWorks));
+    world.report(finished());
+    back(&mut world, "User: two").unwrap();
+    // Brought back again, only the latest counts.
+    back(&mut world, "User: three").unwrap();
+    let stories =
+        |world: &World| -> Vec<String> { world.record().merged.iter().map(|it| it.story.clone()).collect() };
+    assert_eq!(stories(&world), ["User: three"]);
+    world.send("go on");
+    assert_eq!(stories(&world).len(), 1);
+    world.report(ProviderEvent::Working);
+    assert!(stories(&world).is_empty(), "the agent read it with the message");
+    world.report(finished());
+    world.run(Command::SetState { thread, state: ThreadState::Archived });
+    assert_eq!(refused(back(&mut world, "User: four")), Some(Reason::NoFork));
+}
+
+#[test]
 fn a_watched_thread_notes_what_its_agent_was_told() {
     let mut world = World::new();
     let thread = world.thread;

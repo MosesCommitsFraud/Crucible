@@ -3219,6 +3219,8 @@ fn thread(project: ProjectId, title: &str) -> Thread {
         side: None,
         ahead: false,
         gone: None,
+        forked: None,
+        merged: Vec::new(),
         came: None,
         brought: None,
         remote: None,

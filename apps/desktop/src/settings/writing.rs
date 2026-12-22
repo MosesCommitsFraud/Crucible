@@ -8,6 +8,7 @@ use rune_kit::{ControlSize, Switch, TextArea, TextAreaMetrics, TextInput};
 
 use super::lines::{Pick, held, line_noted, line_with, put_back};
 use super::looks::fold::fold;
+use super::scope::{Origin, signs};
 use super::{group, setting, starts};
 use crate::app::App;
 use crate::picker::Wish;
@@ -97,26 +98,46 @@ fn forge_writer(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 /// How the branch of a new worktree is named.
 pub fn branches(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     const NAMINGS: [Naming; 3] = [Naming::Prefix, Naming::Kind, Naming::Own];
-    let (texts, now) = (look.texts, &app.writing.as_ref()?.writing);
+    let (texts, all, now) = (look.texts, &app.writing.as_ref()?.writing, app.writing_here()?);
     let place = |naming| NAMINGS.iter().position(|it| *it == naming).unwrap_or(0);
+    let names = [texts.naming_prefix, texts.naming_kind, texts.own_words];
     let naming = Pick {
         key: "naming",
         name: texts.branch_naming,
         detail: None,
-        choices: &[texts.naming_prefix, texts.naming_kind, texts.own_words],
+        choices: &names,
         chosen: Some(place(now.naming)),
         usual: 0,
         wide: 160.0,
         picture: None,
     };
     let naming = naming.field(app, look, layer, |app, at, _| {
-        app.set_writing(|it| it.naming = NAMINGS[at.min(NAMINGS.len() - 1)]);
+        let naming = NAMINGS[at.min(NAMINGS.len() - 1)];
+        match app.scope() {
+            Some(_) => app.change_own_naming(|it| it.naming = Some(naming)),
+            None => app.set_writing(|it| it.naming = naming),
+        }
     });
-    let reset = (now.naming != Naming::default())
-        .then(|| put_back(look, |app, _| app.set_writing(|it| it.naming = Naming::default())));
+    let (own, usual) = (app.own_naming(), Naming::default());
+    let said = |it: Naming| names[place(it)].to_owned();
+    let origin = Origin {
+        key: "origin-naming",
+        own: own.as_ref().and_then(|it| it.naming).map(said),
+        all: (all.naming != usual).then(|| said(all.naming)),
+        usual: said(usual),
+        others: app.others_say(&all.projects, |it| it.naming.map(said)),
+        clear: |app| app.set_writing(|it| it.projects.values_mut().for_each(|it| it.naming = None)),
+    };
+    let set = own.map_or(all.naming != usual, |it| it.naming.is_some());
+    let back: fn(&mut App, &mut Tx) = |app, _| match app.scope() {
+        Some(_) => app.change_own_naming(|it| it.naming = None),
+        None => app.set_writing(|it| it.naming = Naming::default()),
+    };
+    let reset = Some(signs(app, look, layer, origin, set.then_some(back)));
     let note = (now.naming == Naming::Kind).then_some(texts.naming_kind_detail);
     let naming = line_noted(look, texts.branch_naming, Some(texts.branch_naming_detail), note, reset)
         .key("naming")
+        .hover_group()
         .child(held(look, naming));
     let more = match now.naming {
         Naming::Prefix => Some(prefix(app, look)),
@@ -157,7 +178,8 @@ fn prefix(app: &App, look: &Look) -> El {
 
 fn reset(app: &App, look: &Look, say: Say) -> Option<El> {
     let mut now = app.writing.as_ref()?.writing.clone();
-    let changed = say.of(&mut now) != say.of(&mut Writing::default());
+    let own = app.own_naming().and_then(|mut it| say.of_project(&mut it).map(|it| it.is_some()));
+    let changed = own.unwrap_or_else(|| say.of(&mut now) != say.of(&mut Writing::default()));
     changed.then(|| put_back(look, move |app, _| app.unsay(say)))
 }
 

@@ -1,6 +1,6 @@
 //! How the daemon has short texts written, as the user set it.
 
-use crucible_proto::{Chosen, Generator, ThreadId, Writing, WritingNow};
+use crucible_proto::{Chosen, Generator, OwnNaming, ThreadId, Writing, WritingNow};
 use rune::TextEdit;
 
 use crate::app::App;
@@ -24,6 +24,15 @@ impl Say {
             Self::Style => &mut writing.style_words,
             Self::Prefix => &mut writing.prefix,
             Self::Naming => &mut writing.naming_words,
+        }
+    }
+
+    /// The same of a project, if it can say it differently.
+    pub fn of_project(self, own: &mut OwnNaming) -> Option<&mut Option<String>> {
+        match self {
+            Self::Titles | Self::Style => None,
+            Self::Prefix => Some(&mut own.prefix),
+            Self::Naming => Some(&mut own.naming_words),
         }
     }
 }
@@ -60,6 +69,29 @@ impl App {
         self.read_said();
     }
 
+    /// As it is for the project whose settings are shown, or for all.
+    pub fn writing_here(&self) -> Option<Writing> {
+        Some(self.writing.as_ref()?.writing.of(self.scope()))
+    }
+
+    /// What the project shown says itself.
+    pub fn own_naming(&self) -> Option<OwnNaming> {
+        let projects = &self.writing.as_ref()?.writing.projects;
+        self.scope().map(|it| projects.get(&it).cloned().unwrap_or_default())
+    }
+
+    /// Changes what the project shown says itself. Without one it does nothing.
+    pub fn change_own_naming(&mut self, change: impl FnOnce(&mut OwnNaming)) {
+        let Some(project) = self.scope() else { return };
+        self.set_writing(|it| {
+            let own = it.projects.entry(project).or_default();
+            change(own);
+            if *own == OwnNaming::default() {
+                it.projects.remove(&project);
+            }
+        });
+    }
+
     pub fn writing_known(&mut self, now: WritingNow) {
         self.generators.accounts = now.generators.iter().map(Generator::account).collect();
         self.writing = Some(now);
@@ -73,8 +105,8 @@ impl App {
         }
     }
 
-    fn read_said(&mut self) {
-        let Some(mut writing) = self.writing.as_ref().map(|it| it.writing.clone()) else { return };
+    pub fn read_said(&mut self) {
+        let Some(mut writing) = self.writing_here() else { return };
         for say in Say::ALL {
             let edit = self.said.edit(say);
             if !edit.focused {
@@ -86,11 +118,32 @@ impl App {
     /// What was typed counts as soon as one is somewhere else.
     pub fn keep_said(&mut self, say: Say) {
         let typed = self.said.get(say).text.trim().to_owned();
-        self.set_writing(|it| *say.of(it) = typed);
+        let project = self.scope().is_some() && say.of_project(&mut OwnNaming::default()).is_some();
+        if !project {
+            return self.set_writing(|it| *say.of(it) = typed);
+        }
+        // What is as for all projects stays so until something else is typed.
+        if self.writing_here().is_some_and(|mut it| *say.of(&mut it) != typed) {
+            self.change_own_naming(|it| {
+                if let Some(own) = say.of_project(it) {
+                    *own = Some(typed);
+                }
+            });
+        }
     }
 
     /// Back to how it was before the user said anything.
     pub fn unsay(&mut self, say: Say) {
+        if self.scope().is_some() && say.of_project(&mut OwnNaming::default()).is_some() {
+            self.change_own_naming(|it| {
+                if let Some(own) = say.of_project(it) {
+                    *own = None;
+                }
+            });
+            let mut now = self.writing_here().unwrap_or_default();
+            *self.said.edit(say) = TextEdit::new(std::mem::take(say.of(&mut now)));
+            return;
+        }
         let usual = std::mem::take(say.of(&mut Writing::default()));
         *self.said.edit(say) = TextEdit::new(usual.clone());
         self.set_writing(|it| *say.of(it) = usual);

@@ -25,10 +25,8 @@ const KEEPS: [Keep; 3] = [Keep::Any, Keep::Changes, Keep::Tracked];
 
 pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
     let (texts, all) = (look.texts, app.scope().is_none());
-    // What a project cannot do differently is only shown there.
-    let fixed = Look { fixed: (!all).then_some(texts.set_for_all), ..look.clone() };
     let mut page = vec![scope::sentence(app, look, layer), creation(app, look, layer)];
-    page.extend(branches(app, &fixed, layer));
+    page.extend(branches(app, look, layer));
     page.push(clearing(app, look, layer));
     if all {
         page.push(artifacts(app, look));

@@ -10,6 +10,7 @@ pub mod fonts;
 mod generate;
 pub mod icons;
 mod lucide;
+pub mod marks;
 mod oklch;
 mod palette;
 mod pierre;

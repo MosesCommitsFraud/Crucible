@@ -9,6 +9,7 @@ mod defaults;
 mod details;
 mod environments;
 mod field;
+mod forges;
 mod frame;
 mod hosts;
 mod notices;
@@ -909,11 +910,11 @@ fn messages_between_agents_are_paused_and_go_on() {
     assert!(window.shows(texts.agents_talk_detail));
     window.click("/talk/switch");
     window.settle();
-    assert!(window.rt.state.machine.known.as_ref().unwrap().0.agents_paused);
+    assert!(window.rt.state.machine.known.as_ref().unwrap().agents_paused);
     assert!(window.shows(texts.agents_paused_detail));
     window.click("/talk/switch");
     window.settle();
-    assert!(!window.rt.state.machine.known.as_ref().unwrap().0.agents_paused);
+    assert!(!window.rt.state.machine.known.as_ref().unwrap().agents_paused);
 }
 
 #[test]
@@ -973,35 +974,6 @@ fn a_team_template_is_saved_and_removed() {
     window.press_at(first[0] + first[2] / 2.0, first[1] + first[3] / 2.0);
     window.settle();
     assert_eq!(names(&window), ["Sorgfältig", "Schnell"]);
-}
-
-#[test]
-fn a_service_takes_a_token_and_says_whose_it_is() {
-    use crucible_proto::{Reason, Service, SignedIn};
-    let texts = texts();
-    let mut window = Window::sized((1100.0, 1600.0), |app| *app = scene("source-control"));
-    window.settle();
-    assert!(window.shows(texts.bitbucket_detail) && !window.shows(texts.bitbucket_token_detail));
-    window.click("/Bitbucket/line/act");
-    window.settle();
-    assert!(window.shows(texts.bitbucket_token_detail));
-    window.rt.update(|app, _| app.services.token = rune::TextEdit::new(" t0k "));
-    window.settle();
-    window.click("/services/rows/end/go");
-    window.settle();
-    assert!(window.rt.state.services.asking);
-    // The service refuses it, so what was typed stays.
-    window.rt.update(|app, _| app.hear(News::Services(Err(Reason::NoBitbucketKey.into()))));
-    window.settle();
-    assert!(window.shows(texts.because_no_bitbucket_key));
-    assert_eq!(window.rt.state.services.token.text, " t0k ");
-    window.click("/services/rows/end/go");
-    let signed = SignedIn { service: Service::Bitbucket, name: "Anna".into() };
-    window.rt.update(|app, _| app.hear(News::Services(Ok(vec![signed]))));
-    window.settle();
-    assert!(window.shows(&format!("{} · Anna", texts.service_signed_in)));
-    assert!(!window.shows(texts.bitbucket_token_detail) && window.shows(texts.service_sign_out));
-    assert!(window.rt.state.services.token.text.is_empty());
 }
 
 #[test]
@@ -4315,7 +4287,7 @@ fn how_many_subagents_work_at_once_is_chosen_for_the_computer() {
     window.settle();
     window.click("/choice-option-3");
     window.settle();
-    assert_eq!(window.rt.state.machine.known.as_ref().unwrap().0.tasks_at_once, 3);
+    assert_eq!(window.rt.state.machine.known.as_ref().unwrap().tasks_at_once, 3);
 }
 
 #[test]
@@ -5001,7 +4973,7 @@ fn a_project_takes_its_issues_from_elsewhere() {
         let folder = tempfile::tempdir().unwrap();
         let mut window = Window::in_project(profile, folder.path());
         let project = window.rt.state.project().unwrap();
-        let engine = IssueSource { service: Service::Linear, place: "ENG".into() };
+        let engine = IssueSource { service: Service::Linear, account: String::new(), place: "ENG".into() };
         let place = IssuePlace { source: engine.clone(), name: "Engine".into() };
         let own = Issue { number: 7, title: "Crash".into(), ..Issue::default() };
         window.rt.update(|app, _| {
@@ -5849,11 +5821,10 @@ fn the_computer_says_what_it_brings_along() {
         let folder = tempfile::tempdir().unwrap();
         let mut window = Window::in_project(profile, folder.path());
         window.rt.state.show_page(Page::SourceControl);
-        window.until(|app| app.machine.known.is_some());
+        window.until(|app| app.forges.known.is_some());
         window.settle();
-        let (status, tools) = window.rt.state.machine.known.clone().unwrap();
         // The tests themselves need Git.
-        let git = tools.iter().find(|it| it.id == "git").and_then(|it| it.version.clone()).unwrap();
+        let git = window.rt.state.forges.known.clone().unwrap().0.unwrap();
         assert!(window.shows("Git") && window.shows(&git));
         window.rt.update(|app, _| app.page = None);
         window.settle();
@@ -5862,7 +5833,9 @@ fn the_computer_says_what_it_brings_along() {
         assert_eq!(window.rt.state.page, Some(Page::Environments));
         assert!(window.shows(texts().connected));
         window.rt.update(|app, _| app.show_page(Page::Access));
+        window.until(|app| app.machine.known.is_some());
         window.settle();
+        let status = window.rt.state.machine.known.clone().unwrap();
         let version = window.rt.elements().into_iter().filter_map(|it| it.text);
         assert!(version.into_iter().any(|it| it.starts_with(&status.version)));
     });
@@ -5917,6 +5890,8 @@ fn every_line_the_search_of_the_settings_leads_to_exists() {
             *app = scene("environments");
             app.writing_known(Default::default());
             app.show_page(page);
+            app.forges.known = scene("source-control").forges.known;
+            app.services.list = Some(Vec::new());
             for (_, line) in crate::settings::leads(app, texts()).iter().filter(|it| it.0 == page) {
                 app.unfold_setting(line);
             }

@@ -423,6 +423,9 @@ pub(crate) async fn ask(folder: &Path, arguments: &[&str]) -> Result<Value, Fail
     let output = match gh(folder, arguments, "").await {
         Ok(output) => output,
         Err(error) => {
+            if let Some(failure) = error.downcast_ref::<Failure>() {
+                return Err(failure.clone());
+            }
             let missing = error.downcast_ref::<std::io::Error>();
             let missing = missing.is_some_and(|it| it.kind() == std::io::ErrorKind::NotFound);
             return Err(if missing { Reason::NoForgeProgram.into() } else { failed(format!("{error:#}")) });
@@ -724,6 +727,16 @@ pub(crate) async fn act(folder: &Path, arguments: &[&str], input: &str) -> Resul
     Ok(())
 }
 
+/// As whom the server of the folder is asked, if the user wants that to be somebody else than usual.
+async fn known(folder: &Path) -> Result<Vec<(&'static str, String)>, Failure> {
+    if crate::hosts::nothing_set() {
+        return Ok(Vec::new());
+    }
+    let address = crucible_git::origin(folder).await.ok().flatten();
+    let remote = address.and_then(|it| crucible_forge::Remote::read(&it));
+    crate::hosts::known(remote.as_ref().map_or("github.com", |it| it.name())).await
+}
+
 async fn gh(folder: &Path, arguments: &[&str], input: &str) -> Result<Output> {
     let mut command = Command::new("gh");
     match crucible_git::git_dir(folder).await {
@@ -734,6 +747,7 @@ async fn gh(folder: &Path, arguments: &[&str], input: &str) -> Result<Output> {
         _ => command.current_dir(folder),
     };
     command
+        .envs(known(folder).await?)
         .args(arguments)
         // It must never wait for an answer nobody gives.
         .env("GH_PROMPT_DISABLED", "1")

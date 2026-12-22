@@ -25,7 +25,7 @@ fn version(app: &App, texts: &Texts) -> String {
     match (&app.machine.known, &app.connection) {
         (_, Connection::Broken) => texts.database_broken.to_owned(),
         (_, Connection::Lost) => texts.disconnected.to_owned(),
-        (Some((status, _)), _) => {
+        (Some(status), _) => {
             format!("{known} · {}", machine::running(status.started, app.now, texts))
         }
         _ => match &app.machine.failed {

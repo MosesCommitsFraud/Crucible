@@ -17,7 +17,7 @@ use crate::read::{failed, part};
 use crate::remote::Remote;
 use crate::run::{Trouble, run};
 use crate::web::{self, Answer, Asked};
-pub use sign_in::{SignIn, Who, sign_in};
+pub use sign_in::{SignIn, Who, hosts, sign_in};
 
 /// More than anybody scrolls through, and as much as most servers give at once.
 const MOST: &str = "limit=50";

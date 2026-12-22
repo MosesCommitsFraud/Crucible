@@ -37,6 +37,8 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::NoLinearKey) => texts.because_no_linear_key,
         Some(Reason::NoJiraKey) => texts.because_no_jira_key,
         Some(Reason::NoJiraSite) => texts.because_no_jira_site,
+        Some(Reason::NoHost) => texts.because_no_host,
+        Some(Reason::HostOff) => texts.because_host_off,
         Some(Reason::BadToken) => texts.because_bad_token,
         Some(Reason::NoForge) => texts.because_no_forge,
         Some(Reason::NotOffered) => texts.because_not_offered,

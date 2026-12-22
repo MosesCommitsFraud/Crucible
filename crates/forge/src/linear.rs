@@ -28,22 +28,28 @@ pub struct Linear {
     team: String,
     /// The header that says who asks, or `None` to take the one of the user's key.
     header: Option<String>,
+    /// Which of the user's keys that is.
+    account: String,
 }
 
 impl Linear {
-    pub fn new(team: &str) -> Self {
-        Self { header: None, ..Self::through(SERVER.into(), String::new(), team) }
+    pub fn new(team: &str, account: &str) -> Self {
+        Self {
+            header: None,
+            account: account.to_owned(),
+            ..Self::through(SERVER.into(), String::new(), team)
+        }
     }
 
     /// Asks this server, with this header.
     pub fn through(server: String, header: String, team: &str) -> Self {
-        Self { server, team: team.to_uppercase(), header: Some(header) }
+        Self { server, team: team.to_uppercase(), header: Some(header), account: String::new() }
     }
 
     async fn ask(&self, query: &str, variables: Value) -> Result<Value, Failure> {
         let header = match &self.header {
             Some(header) => header.clone(),
-            None => header(&keys::key(Service::Linear).ok_or(Reason::NoLinearKey)?),
+            None => header(&keys::key(Service::Linear, &self.account).ok_or(Reason::NoLinearKey)?),
         };
         ask(&self.server, header, query, variables).await
     }

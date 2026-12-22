@@ -4,14 +4,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::Time;
 use crate::blob::Blob;
+use crate::hosts::HostSeen;
 use crate::ids::{CommandId, HandoverId, ProjectId, TerminalId, ThreadId};
 use crate::issues::IssueQuery;
 use crate::machine::{Machine, MachineAct, MachineNow, MachineSeen};
 use crate::model::{
     Account, AccountSetup, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Content,
-    Conversation, Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Installed, Issue,
-    IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local,
-    Logged, McpFound, McpSetup, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct,
+    Conversation, Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Issue, IssueAct,
+    IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged,
+    McpFound, McpSetup, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct,
     Outgoing, Overview, Parcel, Plugin, Program, Pull, PullAct, PullDetail, PullEdit, PullOptions, Release,
     ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service,
     ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace,
@@ -509,6 +510,9 @@ pub enum Call {
     /// Forgets the token. The service still knows it.
     SignOutOf {
         service: Service,
+        /// Its id, which is empty for the first.
+        #[serde(default)]
+        account: String,
     },
     /// The teams and projects of the services with issues that the user signed in to, for a project of Crucible to have
     /// its issues there. Answered with [`Reply::IssuePlaces`].
@@ -690,8 +694,8 @@ pub enum Call {
     Clear,
     /// What can run in a terminal.
     Programs,
-    /// Which programs for source control are installed.
-    Tools,
+    /// Which servers of repositories can be reached and who is signed in there. Answered with [`Reply::Hosts`].
+    Hosts,
     /// Safe to repeat.
     OpenTerminal {
         terminal: TerminalId,
@@ -1158,8 +1162,11 @@ pub enum Reply {
     Programs {
         programs: Vec<Program>,
     },
-    Tools {
-        tools: Vec<Installed>,
+    Hosts {
+        /// The version of Git, if it is installed.
+        #[serde(default)]
+        git: Option<String>,
+        hosts: Vec<HostSeen>,
     },
     Clones {
         clones: Vec<Cloning>,
@@ -1276,6 +1283,8 @@ reasons! {
     NoForgeProgram NotFound "the GitHub CLI (gh) is not installed",
     NoForgeLogin NotAllowed "sign in to GitHub with `gh auth login` first",
     NoGitlabProgram NotFound "the GitLab CLI (glab) is not installed",
+    NoHost Invalid "this is not the name of a server, such as github.com",
+    HostOff NotAllowed "this server is turned off in the settings for source control",
     NoGitlabLogin NotAllowed "sign in to GitLab with `glab auth login` first",
     NoForgejoLogin NotAllowed "sign in with `fj auth login` or `gt auth login` first",
     NoAzureProgram NotFound "the Azure CLI (az) is not installed",
@@ -1458,12 +1467,13 @@ mod tests {
             Call::SignInTo {
                 key: ServiceKey {
                     service: Service::Jira,
+                    id: String::new(),
                     site: "acme".into(),
                     user: "anna@example.org".into(),
                     token: "t0".into(),
                 },
             },
-            Call::SignOutOf { service: Service::Bitbucket },
+            Call::SignOutOf { service: Service::Bitbucket, account: String::new() },
             Call::IssuePlaces,
             Call::ModelClass {
                 account: "claude-1".into(),
@@ -1672,7 +1682,7 @@ mod tests {
             },
             Call::Programs,
             Call::Folder { path: "~/code".into() },
-            Call::Tools,
+            Call::Hosts,
             Call::CloneProject { project: ProjectId::new(), address: "a".into(), folder: "/b".into() },
             Call::StopClone { project: ProjectId::new() },
             Call::Clones,

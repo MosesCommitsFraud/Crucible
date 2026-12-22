@@ -23,7 +23,7 @@ use crate::engine::{self, Engine, Part, Subscription};
 use crate::folders;
 use crate::installs::Installs;
 use crate::terminals::{Starts, Terminals, View};
-use crate::{clones, files, logfile, programs, said, tools};
+use crate::{clones, files, logfile, programs, said};
 
 /// Messages waiting for a slow client before its requests have to wait too.
 const OUTGOING: usize = 256;
@@ -205,8 +205,9 @@ async fn read(
                 later(message.id, &outgoing, async move { said::search(database, &words, among).await });
                 continue;
             }
-            Call::Tools => {
-                later(message.id, &outgoing, async move { Ok(Reply::Tools { tools: tools::all().await }) });
+            Call::Hosts => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.hosts().await });
                 continue;
             }
             Call::Spent { since } => {
@@ -660,8 +661,8 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
-            Call::SignOutOf { service } => {
-                engine.services(Some(crate::services::Change::Forget(service))).await
+            Call::SignOutOf { service, account } => {
+                engine.services(Some(crate::services::Change::Forget(service, account))).await
             }
             Call::IssuePlaces => {
                 let look = async { Ok(Reply::IssuePlaces { places: crucible_forge::places().await? }) };

@@ -11,12 +11,12 @@ use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Cookies, Discussing,
-    Elsewhere, Failure, FailureKind, Files, Folder, Found, Installed, Issue, IssueAct, IssueDetail,
-    IssuePlace, IssueSource, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Logged, Measured,
-    MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId, Pull, PullAct, PullDetail,
-    PullEdit, PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply,
-    Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent, TerminalData, TerminalId,
-    TerminalPlace, ThreadId, Time, Touched, Verdict, WorktreeSetup, Writing, WritingNow,
+    Elsewhere, Failure, FailureKind, Files, Folder, Found, Issue, IssueAct, IssueDetail, IssuePlace,
+    IssueSource, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Logged, Measured, MergeAct,
+    Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId, Pull, PullAct, PullDetail, PullEdit,
+    PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run,
+    RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace,
+    ThreadId, Time, Touched, Verdict, WorktreeSetup, Writing, WritingNow,
 };
 use tokio::sync::mpsc;
 
@@ -103,6 +103,8 @@ pub enum News {
     McpFound(Result<Vec<crucible_proto::McpFound>, Failure>),
     /// The services there is a token for, or why a change of them failed.
     Services(Result<Vec<crucible_proto::SignedIn>, Failure>),
+    /// What Git says about itself, and the servers.
+    Forges(Result<(Option<String>, Vec<crucible_proto::HostSeen>), Failure>),
     Listening(ThreadId, Vec<Listening>),
     KnownProjects(Vec<KnownProject>),
     /// What a thread changed, or why that is not known.
@@ -178,7 +180,7 @@ pub enum News {
     /// The same for what ran without Crucible.
     Elsewhere(Option<Arc<str>>, Result<Elsewhere, Failure>),
     /// The daemon about itself, and the programs for source control.
-    Machine(Result<(Status, Vec<Installed>), Failure>),
+    Machine(Result<Status, Failure>),
     /// What was measured last, without asking for it now.
     LastStorage(Measured),
     /// What came of tidying up right now.
@@ -281,6 +283,7 @@ enum Wish {
     Upkeep(Option<crucible_proto::Upkeep>),
     Mcp(Call),
     Services(Call),
+    Forges,
     LocalModel(String, crucible_proto::ModelAct),
     Llama(Option<crucible_proto::LlamaStart>),
     Tasks,
@@ -810,6 +813,11 @@ impl Link {
     /// Answered with [`News::Upkeep`], after changing it if there is a new one.
     pub fn upkeep(&self, set: Option<crucible_proto::Upkeep>) {
         self.wish(Wish::Upkeep(set));
+    }
+
+    /// Which servers of repositories can be reached, answered with [`News::Forges`].
+    pub fn forges(&self) {
+        self.wish(Wish::Forges);
     }
 
     /// Answered with [`News::ModelClasses`], after putting a model into a class if one is named.
@@ -1899,10 +1907,7 @@ async fn serve(
                             let Reply::Status(status) = client.call(Call::Status).await? else {
                                 return Ok(Err(Reason::Unknown.into()));
                             };
-                            let Reply::Tools { tools } = client.call(Call::Tools).await? else {
-                                return Ok(Err(Reason::Unknown.into()));
-                            };
-                            Ok::<_, ClientError>(Ok((status, tools)))
+                            Ok::<_, ClientError>(Ok(status))
                         };
                         report(News::Machine(match known.await {
                             Ok(known) => known,
@@ -2242,6 +2247,16 @@ async fn serve(
                             Ok(_) => News::Services(Err(Reason::Unknown.into())),
                             Err(error) => News::Services(Err(error.into())),
                         });
+                    });
+                }
+                Some(Wish::Forges) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::Forges(match client.call(Call::Hosts).await {
+                            Ok(Reply::Hosts { git, hosts }) => Ok((git, hosts)),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
                     });
                 }
                 Some(Wish::ModelClasses(set)) => {

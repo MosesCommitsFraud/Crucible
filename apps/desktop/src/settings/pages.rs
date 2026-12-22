@@ -219,7 +219,7 @@ impl App {
             }
             Page::Usage => self.ask_spent(),
             Page::SourceControl => {
-                self.ask_machine();
+                self.ask_forges();
                 self.look_at_services();
             }
             Page::Environments | Page::Access | Page::Local => self.ask_machine(),

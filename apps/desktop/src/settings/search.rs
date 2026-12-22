@@ -109,15 +109,15 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::SourceControl, "repos/rows/pull", texts.repos_pull),
         (Page::SourceControl, "repos/rows/strip", texts.repos_strip),
         (Page::SourceControl, "repos/rows/way", texts.merge_way),
-        (Page::SourceControl, "programs/rows/git", "Git"),
-        (Page::SourceControl, "programs/rows/gh", "GitHub CLI"),
-        (Page::SourceControl, "programs/rows/glab", "GitLab CLI"),
-        (Page::SourceControl, "programs/rows/fj", "Forgejo CLI"),
-        (Page::SourceControl, "programs/rows/gt", "Gitea CLI"),
-        (Page::SourceControl, "programs/rows/az", "Azure CLI"),
-        (Page::SourceControl, "services/rows/Bitbucket", "Bitbucket"),
-        (Page::SourceControl, "services/rows/Linear", "Linear"),
-        (Page::SourceControl, "services/rows/Jira", "Jira"),
+        (Page::SourceControl, "version-control/rows/git", "Git"),
+        (Page::SourceControl, "version-control/rows/jujutsu", "Jujutsu"),
+        (Page::SourceControl, "hosts/rows/github", "GitHub"),
+        (Page::SourceControl, "hosts/rows/gitlab", "GitLab"),
+        (Page::SourceControl, "hosts/rows/forgejo", "Forgejo / Gitea"),
+        (Page::SourceControl, "hosts/rows/bitbucket", "Bitbucket"),
+        (Page::SourceControl, "hosts/rows/azure", "Azure DevOps"),
+        (Page::SourceControl, "trackers/rows/linear", "Linear"),
+        (Page::SourceControl, "trackers/rows/jira", "Jira"),
         (Page::Threads, "background/rows/talk", texts.agents_talk),
         (Page::Threads, "background/rows/at-once", texts.tasks_at_once),
         (Page::General, "terminal/rows/shell", texts.shell),
@@ -203,6 +203,9 @@ impl App {
         self.folds.clearing |= line.starts_with("clearing/rows/more/");
         self.folds.space |= ["warnings/", "own"].iter().any(|it| line.starts_with(it));
         self.folds.browser |= line.starts_with("browsing/rows/more/");
+        // What is searched for there is mostly behind the line.
+        let server = ["hosts/rows/", "trackers/rows/"].iter().find_map(|it| line.strip_prefix(it));
+        self.forges.open.extend(server.map(str::to_owned));
         // These are there only while each font is set for itself.
         self.settings.fonts_apart |= ["type/rows/prompt-font", "type/rows/terminal-font"].contains(&line);
     }

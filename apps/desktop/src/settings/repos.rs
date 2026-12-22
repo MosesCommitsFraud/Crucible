@@ -15,7 +15,8 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let rows = vec![pull(app, look, layer), strip(app, look, layer), way(app, look, layer)];
     let mut page =
         vec![scope::sentence(app, look, layer), group(look, "repos", Some(look.texts.repositories), rows)];
-    page.extend(crate::machine::source_control(app, look, layer));
+    page.extend(super::forges::groups(app, look, layer));
+    page.extend(super::commits(app, look, layer));
     page
 }
 

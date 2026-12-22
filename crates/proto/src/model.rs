@@ -883,15 +883,6 @@ pub struct Terminal {
     pub code: Option<u32>,
 }
 
-/// A program of the system that Crucible works through, such as Git.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Installed {
-    pub id: String,
-    /// `None` if it is not installed or does not answer.
-    #[serde(default)]
-    pub version: Option<String>,
-}
-
 /// The program of an agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Install {
@@ -3182,8 +3173,8 @@ pub struct ClassModel {
     pub class: ModelClass,
 }
 
-/// A service for pull requests or issues that no program on the computer signs in to. The user gives Crucible a token
-/// for it.
+/// A service for pull requests or issues that the user gives Crucible a token for, mostly because no program on the
+/// computer signs in to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Service {
@@ -3191,15 +3182,16 @@ pub enum Service {
     /// Keeps issues, like Jira.
     Linear,
     Jira,
-}
-
-impl Service {
-    pub const ALL: [Self; 3] = [Self::Bitbucket, Self::Linear, Self::Jira];
+    /// In place of the sign-in of its program.
+    Github,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServiceKey {
     pub service: Service,
+    /// Tells several of the same service apart. Empty for the first, and the server for one of GitHub.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
     /// Where it is, for one that each customer has under an address of its own.
     #[serde(default)]
     pub site: String,
@@ -3213,6 +3205,12 @@ pub struct ServiceKey {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignedIn {
     pub service: Service,
+    /// As in the [`ServiceKey`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    /// Where it is, if that is not the same for everybody.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub site: String,
     /// What the service calls whoever the token belongs to. Empty if it does not say.
     #[serde(default)]
     pub name: String,
@@ -3222,6 +3220,9 @@ pub struct SignedIn {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssueSource {
     pub service: Service,
+    /// Whose sign-in is used, by its id. Empty for the first.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub account: String,
     /// The key of the team or project there, such as `ENG`.
     pub place: String,
 }

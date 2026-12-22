@@ -90,6 +90,7 @@ impl App {
     }
 
     pub fn issue_places_known(&mut self, project: ProjectId, places: Vec<IssuePlace>) {
+        self.services.places.clone_from(&places);
         if self.issues.of == Some(project) {
             self.issues.places = places;
         }

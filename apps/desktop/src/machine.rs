@@ -1,23 +1,20 @@
-//! What this computer brings along: the programs that source control goes through, and the daemon that does the work.
+//! What this computer brings along, and the daemon that does the work.
 
-use crucible_kit::{Look, Texts, button, working};
+use crucible_kit::Texts;
 use crucible_proto::message::Status;
-use crucible_proto::{Failure, Installed, Load, Local, ModelAct, Time};
-use crucible_theme::{font, icons};
-use rune::{El, TextEdit, Tx, icon, text};
+use crucible_proto::{Failure, Load, Local, ModelAct, Time};
+use rune::TextEdit;
 use rune_kit::SelectState;
 
 use crate::app::App;
 use crate::local;
 use crate::overview;
-use crate::reason;
-use crate::settings::{group, led, line};
 use crate::storage::bytes;
 
-/// What the daemon said last about itself and the programs around it.
+/// What the daemon said last about itself.
 #[derive(Default)]
 pub struct Machine {
-    pub known: Option<(Status, Vec<Installed>)>,
+    pub known: Option<Status>,
     /// The choice of the shell.
     pub shells: SelectState,
     /// The choice of how many subagents may work at once.
@@ -68,7 +65,7 @@ impl App {
     }
 
     pub fn tasks_at_once(&mut self, most: u32) {
-        if let Some((status, _)) = &mut self.machine.known {
+        if let Some(status) = &mut self.machine.known {
             status.tasks_at_once = most;
         }
         if let Some(link) = &self.link {
@@ -143,7 +140,7 @@ impl App {
     }
 
     pub fn pause_agents(&mut self, paused: bool) {
-        if let Some((status, _)) = &mut self.machine.known {
+        if let Some(status) = &mut self.machine.known {
             status.agents_paused = paused;
             if !paused {
                 status.held = 0;
@@ -154,7 +151,7 @@ impl App {
         }
     }
 
-    pub fn machine_known(&mut self, result: Result<(Status, Vec<Installed>), Failure>) {
+    pub fn machine_known(&mut self, result: Result<Status, Failure>) {
         self.machine.asking = false;
         match result {
             Ok(known) => {
@@ -164,85 +161,6 @@ impl App {
             Err(failure) => self.machine.failed = Some(failure),
         }
     }
-}
-
-/// A program the page knows about, and where its own instructions for installing it are.
-struct Known {
-    id: &'static str,
-    name: &'static str,
-    detail: fn(&Texts) -> &'static str,
-    guide: &'static str,
-}
-
-const PROGRAMS: [Known; 6] = [
-    Known {
-        id: "git",
-        name: "Git",
-        detail: |texts| texts.git_detail,
-        guide: "https://git-scm.com/downloads",
-    },
-    Known { id: "gh", name: "GitHub CLI", detail: |texts| texts.gh_detail, guide: "https://cli.github.com/" },
-    Known {
-        id: "glab",
-        name: "GitLab CLI",
-        detail: |texts| texts.glab_detail,
-        guide: "https://docs.gitlab.com/cli/",
-    },
-    Known {
-        id: "fj",
-        name: "Forgejo CLI",
-        detail: |texts| texts.fj_detail,
-        guide: "https://codeberg.org/forgejo-contrib/forgejo-cli",
-    },
-    Known {
-        id: "gt",
-        name: "Gitea CLI",
-        detail: |texts| texts.gt_detail,
-        guide: "https://gitea.com/gitea/cli",
-    },
-    Known {
-        id: "az",
-        name: "Azure CLI",
-        detail: |texts| texts.az_detail,
-        guide: "https://learn.microsoft.com/cli/azure/install-azure-cli",
-    },
-];
-
-pub fn source_control(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
-    let (theme, texts) = (&look.theme, look.texts);
-    let machine = &app.machine;
-    let programs = PROGRAMS.iter().map(|known| {
-        let found = machine.known.as_ref().map(|it| it.1.iter().find(|it| it.id == known.id));
-        let version = found.map(|it| it.and_then(|it| it.version.as_deref()));
-        let about = line(look, known.name, Some((known.detail)(texts)));
-        let about = match version {
-            // Not asked yet, or the answer is on its way.
-            None => about.children(machine.asking.then(|| working(look, theme.muted))),
-            Some(Some(version)) => {
-                about.child(text(version.to_owned()).key("version").font(font::SMALL).color(theme.muted))
-            }
-            Some(None) => {
-                let guide = known.guide;
-                let missing =
-                    text(texts.not_installed).key("missing").font(font::SMALL).color(theme.attention);
-                let install = button(look, texts.install, false, true, move |_: &mut App, tx: &mut Tx| {
-                    drop(tx.open_url(guide));
-                });
-                about.child(missing).child(install.key("install").help(guide))
-            }
-        };
-        let sign = if known.id == "git" { &icons::GIT_BRANCH } else { &icons::TERMINAL_2 };
-        led(icon(sign, 18.0).key("sign").color(theme.muted).a11y_hidden(), about).key(known.id)
-    });
-    let failed =
-        machine.failed.as_ref().map(|failure| line(look, &reason::said(failure, texts), None).key("failed"));
-    let programs = programs.chain(failed).collect();
-    let mut page = vec![
-        group(look, "programs", Some(texts.programs), programs),
-        group(look, "services", Some(texts.services), crate::services::rows(app, look)),
-    ];
-    page.extend(crate::settings::commits(app, look, layer));
-    page
 }
 
 /// What the system calls itself.
@@ -257,7 +175,7 @@ pub fn system() -> &'static str {
 
 /// How much there is to do on this computer now.
 pub fn doing(app: &App, texts: &Texts) -> Option<String> {
-    let (status, _) = app.machine.known.as_ref()?;
+    let status = app.machine.known.as_ref()?;
     let doing = [
         (texts.threads_known)(status.threads as usize),
         (texts.turns_running)(status.active_turns as usize),

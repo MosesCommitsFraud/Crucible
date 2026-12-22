@@ -587,7 +587,7 @@ const OWN: &[Scene] = &[
         overview(app);
         let website = app.state.projects.values().find(|it| it.name == "website").map(|it| it.id);
         let projects = website.into_iter().collect();
-        app.limit(Only { projects, account: Some("claude".into()) });
+        app.limit(Only { projects, account: Some("claude".into()), ..Only::default() });
     }),
     ("picker-speed", |app| {
         overview(app);

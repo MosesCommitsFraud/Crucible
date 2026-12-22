@@ -977,6 +977,7 @@ impl App {
         (self.list.snoozed, self.list.settled) = (kept.snoozed, kept.settled);
         self.list.pulls.extend(kept.seen_pulls);
         self.list.only.projects = kept.scope;
+        self.list.only.without = kept.without.into_iter().map(|it| it.map(Into::into)).collect();
         self.list.kin = kept.kin.into_iter().collect();
         self.list.rules = kept.rules.into_iter().collect();
         self.sidebar = !kept.narrow;
@@ -1048,6 +1049,7 @@ impl App {
             settled: self.list.settled,
             seen_pulls: self.seen_pulls(),
             scope: self.scoped(),
+            without: self.list.only.without.iter().map(|it| it.as_deref().map(str::to_owned)).collect(),
             kin: self.list.kin.iter().map(|(id, it)| (*id, it.clone())).collect(),
             rules: self.list.rules.iter().map(|(id, it)| (*id, *it)).collect(),
             narrow: !self.sidebar,
@@ -1949,7 +1951,14 @@ impl App {
     pub fn place(&self) -> Option<ProjectId> {
         match self.scoped().as_slice() {
             [one] => Some(self.starts_in(*one)),
-            _ => None,
+            _ if self.list.only.without.is_empty() => None,
+            // The computers it shows may have only one.
+            _ => {
+                let mut offered = overview::offered(self);
+                offered.retain(|it| self.lists_project(it.id));
+                let [one] = offered.as_slice() else { return None };
+                Some(self.starts_in(one.id))
+            }
         }
     }
 
@@ -1965,7 +1974,8 @@ impl App {
 
     /// Goes to the next project of the list or to the one before. After the last it starts again.
     pub fn step_project(&mut self, down: bool, tx: &mut Tx) {
-        let all: Vec<_> = overview::groups(self).into_iter().map(|it| it.id).collect();
+        let all = overview::groups(self).into_iter().map(|it| it.id);
+        let all: Vec<_> = all.filter(|it| self.lists_project(*it)).collect();
         if all.is_empty() {
             return;
         }

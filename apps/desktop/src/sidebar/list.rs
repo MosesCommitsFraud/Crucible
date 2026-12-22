@@ -137,6 +137,11 @@ fn no_projects(look: &Look) -> El {
 /// No thread is active, in all projects or in those the list is limited to.
 fn nobody(app: &App, look: &Look) -> El {
     let (scoped, texts) = (app.scoped(), look.texts);
+    if scoped.is_empty() && !app.list.only.without.is_empty() {
+        let all = small(look, None, texts.show_all_environments).key("all-environments");
+        let all = all.on_press(|app: &mut App, tx: &mut Tx| app.leave_out(Vec::new(), tx));
+        return nothing(look, texts.no_threads_there).key("empty").child(all);
+    }
     if scoped.is_empty() {
         return nothing(look, texts.no_threads).key("empty");
     }

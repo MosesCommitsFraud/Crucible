@@ -12,6 +12,11 @@ pub const SCENES: &[Scene] = &[
     ("joined", |app| {
         joined(app);
     }),
+    ("joined-scope", |app| {
+        joined(app);
+        app.list.only.without = vec![None];
+        app.toggle_scope(&mut rune::Tx::default());
+    }),
     ("joined-new", |app| {
         let (here, _) = joined(app);
         app.new_thread(Some(here));

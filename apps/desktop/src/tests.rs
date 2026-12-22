@@ -2381,7 +2381,7 @@ fn the_list_is_limited_to_a_project_and_an_agent() {
     window.click("/limits/show-all");
     // The project stays, it is chosen elsewhere.
     let only = window.rt.state.list.only.clone();
-    assert_eq!(only, Only { projects: website.into_iter().collect(), account: None });
+    assert_eq!(only, Only { projects: website.into_iter().collect(), ..Only::default() });
 }
 
 #[test]

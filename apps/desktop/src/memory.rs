@@ -56,6 +56,8 @@ pub struct Kept {
     pub seen_pulls: Vec<(ThreadId, crucible_proto::Pull)>,
     /// The projects whose threads the list shows, or none if it shows all.
     pub scope: Vec<ProjectId>,
+    /// The addresses of the computers the list leaves out, with nothing for this one.
+    pub without: Vec<Option<String>>,
     /// What tells which projects are the same, and what the user decided about some of them.
     pub kin: BTreeMap<ProjectId, Kin>,
     pub rules: BTreeMap<ProjectId, Rule>,

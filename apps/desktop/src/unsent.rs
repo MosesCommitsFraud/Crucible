@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::{App, Notice, Setup};
 use crate::attach::Attached;
+use crate::others::Thing;
 use crate::overview;
 
 /// What a new thread is to start with, as far as it was chosen.
@@ -217,7 +218,12 @@ impl App {
         if !self.list.search.text.trim().is_empty() {
             return Vec::new();
         }
-        self.unsent.kept.iter().filter(|it| self.limits().has_project(it.project)).collect()
+        let only = self.limits();
+        let hidden = |it: Option<ProjectId>| match it {
+            Some(project) => self.leaves_out(Thing::Project(project)),
+            None => only.without.contains(&None),
+        };
+        self.unsent.kept.iter().filter(|it| only.has_project(it.project) && !hidden(it.project)).collect()
     }
 
     /// All rows that can be gone to, from top to bottom.

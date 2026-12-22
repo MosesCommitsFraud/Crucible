@@ -10,6 +10,10 @@ use super::{button, quiet};
 use crate::app::App;
 use crate::emblem::emblem;
 use crate::overview::{self, Only};
+use crate::shortcuts::Shortcut;
+
+mod computers;
+mod ends;
 
 pub const SEARCH: &str = "sidebar-search";
 const FIELD: &str = "scope-search";
@@ -25,6 +29,12 @@ pub struct Scope {
     /// Where the arrows are, and for which words.
     line: usize,
     searched: String,
+    /// The projects as they stood when it was opened. Pinning one does not move it away from the pointer.
+    order: Vec<ProjectId>,
+    /// Whether the computers are unfolded.
+    computers: bool,
+    /// Whose pin the pointer is on.
+    on_pin: Option<ProjectId>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -132,6 +142,8 @@ fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         let names: Vec<_> = chosen.iter().map(|it| app.title_of(it)).collect();
         format!("{}: {}", texts.projects, names.join(", "))
     };
+    let limited = app.homes_said(texts);
+    let label = limited.as_ref().map_or(label.clone(), |it| format!("{label} · {it}"));
     let trigger = button(&icons::LIST_FILTER, &label, look, SIDE, size::ICON).key("scope");
     let trigger = match chosen.as_slice() {
         [] => trigger,
@@ -142,6 +154,13 @@ fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             face(look, &label).child(emblem(app, one, look, 14.0)).child(second)
         }
     };
+    let dot = limited.is_some().then(|| {
+        let t = &look.theme.t;
+        let dot = el().size(6.0, 6.0).radius(3.0).fill(t.warning);
+        let ring = row().key("limited").absolute(SIDE - 12.0, 2.0).size(10.0, 10.0).center().radius(5.0);
+        ring.fill(t.sidebar).child(dot).a11y_hidden()
+    });
+    let trigger = trigger.children(dot);
     let open = app.list.scope.is_some();
     let trigger = if open { trigger.fill(look.theme.t.row_hover) } else { trigger };
     let trigger = trigger.expanded(open).on_press(|app: &mut App, tx: &mut Tx| app.toggle_scope(tx));
@@ -227,6 +246,7 @@ fn body(app: &App, scope: &Scope, look: &Look) -> El {
                 .children(rows)
                 .children(none),
         )
+        .children(computers::filter(app, scope, look))
 }
 
 fn entry(app: &App, entry: Entry, at: usize, pointed: bool, look: &Look) -> El {
@@ -268,6 +288,8 @@ fn entry(app: &App, entry: Entry, at: usize, pointed: bool, look: &Look) -> El {
         .a11y_selected(chosen)
         .child(row().key("sign").size(size::ICON, size::ICON).child(sign).children(badge))
         .child(text(name.to_owned()).font(font::UI).color(t.foreground).truncate().shrink())
+        .children(project.and_then(|it| ends::badge(app, it.id, look)))
+        .children(project.map(|it| ends::acts(app, it, pointed, look)).into_iter().flatten())
         .on_hover_change(move |app: &mut App, inside, _| {
             if inside {
                 app.point_in_scope(at);
@@ -277,6 +299,12 @@ fn entry(app: &App, entry: Entry, at: usize, pointed: bool, look: &Look) -> El {
             let more = tx.mods().shift;
             app.take_scope(entry, more, tx);
         });
+    let row = match entry {
+        Entry::Project(id) => {
+            row.on_secondary_press(move |app: &mut App, _, _: &mut Tx| app.set_from_scope(id))
+        }
+        _ => row,
+    };
     if pointed { row.fill(t.foreground.alpha(0.09)) } else { row }
 }
 
@@ -317,7 +345,9 @@ impl App {
         if self.list.scope.take().is_some() {
             return;
         }
-        let mut scope = Scope::default();
+        let order = overview::offered(self).into_iter().map(|it| it.id).collect();
+        let computers = self.homes().iter().any(|it| self.list.only.without.contains(it));
+        let mut scope = Scope { order, computers, ..Scope::default() };
         let first = self.scoped().first().map_or(Entry::All, |it| Entry::Project(*it));
         scope.line = self.scope_entries(&scope).iter().position(|it| *it == first).unwrap_or(0);
         self.list.scope = Some(scope);
@@ -326,10 +356,11 @@ impl App {
 
     fn scope_entries(&self, scope: &Scope) -> Vec<Entry> {
         let words = scope.search.text.trim().to_lowercase();
-        let projects = overview::offered(self).into_iter();
-        let projects = projects.filter(|it| self.title_of(it).to_lowercase().contains(&words));
+        let mut projects = overview::offered(self);
+        projects.retain(|it| self.lists_project(it.id) && self.title_of(it).to_lowercase().contains(&words));
+        projects.sort_by_key(|it| scope.order.iter().position(|id| *id == it.id).unwrap_or(usize::MAX));
         let fixed = words.is_empty().then_some([Entry::Add, Entry::All]);
-        fixed.into_iter().flatten().chain(projects.map(|it| Entry::Project(it.id))).collect()
+        fixed.into_iter().flatten().chain(projects.into_iter().map(|it| Entry::Project(it.id))).collect()
     }
 
     fn point_in_scope(&mut self, line: usize) {
@@ -342,6 +373,16 @@ impl App {
     fn scope_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
         let Some(scope) = &self.list.scope else { return false };
         let (at, entries) = (scope.at(), self.scope_entries(scope));
+        if let Some(Entry::Project(project)) = entries.get(at) {
+            if self.means(key, Shortcut::Pin, tx) {
+                self.pin_in_scope(*project);
+                return true;
+            }
+            if key.key == Key::ContextMenu || (key.key == Key::Function(10) && key.mods.shift) {
+                self.set_from_scope(*project);
+                return true;
+            }
+        }
         match key.key {
             Key::Escape => self.list.scope = None,
             Key::Up | Key::Down => {

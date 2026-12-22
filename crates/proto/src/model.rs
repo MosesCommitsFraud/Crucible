@@ -13,6 +13,7 @@ use crate::defaults::Defaults;
 use crate::ids::{HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
 use crate::issues::{IssueCan, IssueEvent, IssuePull};
 use crate::message::Failure;
+use crate::pages::{BrowserAnswer, BrowserAsk, BrowserChoices, BrowserDownload, BrowserPointer, FilePiece};
 use crate::repos::Repos;
 use crate::trees::Trees;
 
@@ -408,6 +409,17 @@ pub enum BrowserInput {
     Forget {
         cookies: bool,
     },
+    /// The answer to a [`BrowserAsk`].
+    Answer(BrowserAnswer),
+    /// One of the offered [`BrowserChoices`], by its place among them.
+    Choose {
+        id: u64,
+        at: u32,
+    },
+    /// Sends a downloaded file, in pieces.
+    Keep {
+        id: String,
+    },
 }
 
 impl BrowserInput {
@@ -432,6 +444,23 @@ pub enum BrowserSeen {
     Said(BrowserSaid),
     /// A new document was loaded: what the one before said is over.
     Loaded,
+    /// What the page waits for, or that it no longer does.
+    Asks(Option<BrowserAsk>),
+    Choices(Option<BrowserChoices>),
+    /// The user copied this in the page.
+    Copied(String),
+    Downloaded(BrowserDownload),
+    /// Of the file that was asked for with [`BrowserInput::Keep`].
+    Piece(FilePiece),
+    /// The page opened another tab.
+    Opened(String),
+    /// An agent pointed there.
+    Agent(BrowserPointer),
+}
+
+/// `kind` and then `value` as JSON.
+fn framed(kind: u8, value: &impl Serialize) -> Vec<u8> {
+    [vec![kind], serde_json::to_vec(value).unwrap_or_default()].concat()
 }
 
 /// A line of a page's console.
@@ -446,10 +475,19 @@ impl BrowserSeen {
     pub fn encode(&self) -> Vec<u8> {
         match self {
             Self::Picture(jpeg) => [&[0], jpeg.as_slice()].concat(),
-            Self::Page(page) => [vec![1], serde_json::to_vec(page).unwrap_or_default()].concat(),
-            Self::Tabs(tabs) => [vec![2], serde_json::to_vec(tabs).unwrap_or_default()].concat(),
-            Self::Said(said) => [vec![3], serde_json::to_vec(said).unwrap_or_default()].concat(),
+            Self::Page(page) => framed(1, page),
+            Self::Tabs(tabs) => framed(2, tabs),
+            Self::Said(said) => framed(3, said),
             Self::Loaded => vec![4],
+            Self::Asks(ask) => framed(5, ask),
+            Self::Choices(choices) => framed(6, choices),
+            Self::Copied(text) => framed(7, text),
+            Self::Downloaded(it) => framed(8, it),
+            Self::Piece(FilePiece::More(bytes)) => [&[9, 0], bytes.as_slice()].concat(),
+            Self::Piece(FilePiece::End) => vec![9, 1],
+            Self::Piece(FilePiece::Failed) => vec![9, 2],
+            Self::Opened(tab) => framed(10, tab),
+            Self::Agent(at) => framed(11, at),
         }
     }
 
@@ -461,6 +499,17 @@ impl BrowserSeen {
             (2, tabs) => serde_json::from_slice(tabs).ok().map(Self::Tabs),
             (3, said) => serde_json::from_slice(said).ok().map(Self::Said),
             (4, _) => Some(Self::Loaded),
+            (5, ask) => serde_json::from_slice(ask).ok().map(Self::Asks),
+            (6, choices) => serde_json::from_slice(choices).ok().map(Self::Choices),
+            (7, text) => serde_json::from_slice(text).ok().map(Self::Copied),
+            (8, it) => serde_json::from_slice(it).ok().map(Self::Downloaded),
+            (9, piece) => Some(Self::Piece(match piece.split_first()? {
+                (0, bytes) => FilePiece::More(bytes.to_vec()),
+                (1, _) => FilePiece::End,
+                _ => FilePiece::Failed,
+            })),
+            (10, tab) => serde_json::from_slice(tab).ok().map(Self::Opened),
+            (11, at) => serde_json::from_slice(at).ok().map(Self::Agent),
             _ => None,
         }
     }

@@ -12,6 +12,7 @@ pub mod machine;
 pub mod message;
 pub mod model;
 pub mod named;
+pub mod pages;
 pub mod profiles;
 pub mod pulls;
 pub mod repos;
@@ -29,6 +30,10 @@ pub use issues::*;
 pub use message::{Call, ClientMessage, Failure, FailureKind, OwnTool, Reason, Reply, ServerMessage};
 pub use model::*;
 pub use named::skills_in;
+pub use pages::{
+    Asking, BrowserAnswer, BrowserAsk, BrowserChoice, BrowserChoices, BrowserDownload, BrowserPointer,
+    FilePiece, GivenFile,
+};
 pub use profiles::{BrowserProfile, Cookies};
 pub use pulls::*;
 pub use repos::{MergeWay, OwnRepos, Repos};

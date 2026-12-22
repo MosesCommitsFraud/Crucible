@@ -256,6 +256,7 @@ impl Client {
             width,
             height,
             scale,
+            answers: true,
         };
         let _ = self.orders.send(Order::Screen { channel, call: Box::new(call), sink: Box::new(sink) });
         Screening { channel, orders: self.orders.clone() }

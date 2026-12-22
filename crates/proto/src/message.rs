@@ -778,6 +778,9 @@ pub enum Call {
         width: u32,
         height: u32,
         scale: f32,
+        /// The window can answer what a page asks. Else nobody is asked.
+        #[serde(default)]
+        answers: bool,
     },
     /// Keeps an image, so that a message can have it.
     Attach {
@@ -1389,7 +1392,7 @@ mod tests {
         assert_eq!(BrowserSeen::decode(&said.encode()), Some(said));
         assert_eq!(BrowserSeen::decode(&BrowserSeen::Loaded.encode()), Some(BrowserSeen::Loaded));
         assert_eq!(BrowserSeen::decode(&[]), None);
-        assert_eq!(BrowserSeen::decode(&[9, 1]), None);
+        assert_eq!(BrowserSeen::decode(&[200, 1]), None);
         let press = BrowserInput::Press { x: 4.5, y: 8.0, button: PointerButton::Left, clicks: 2 };
         assert_eq!(BrowserInput::decode(&press.encode()), Some(press));
         assert_eq!(BrowserInput::decode(b"{\"input\":\"jump\"}"), None);
@@ -1717,6 +1720,7 @@ mod tests {
                 width: 800,
                 height: 600,
                 scale: 1.5,
+                answers: true,
             },
             Call::RestoreDatabase { backup: Some(3) },
             Call::Status,

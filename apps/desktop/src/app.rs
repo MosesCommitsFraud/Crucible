@@ -925,6 +925,7 @@ impl App {
         if std::mem::take(&mut self.pulls.brought) {
             self.write(tx);
         }
+        self.browser_heard(tx);
         self.go_onward();
         self.chat.arrive(tx);
         self.focus_aside(tx);

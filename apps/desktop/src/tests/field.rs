@@ -122,6 +122,9 @@ fn the_language_of_code_is_chosen_from_a_list() {
     let label = texts().code_language.replace("{}", "TypeScript");
     window.press_on("the language", |it| it.label.as_deref() == Some(&label));
     window.settle();
+    let list = window.rect("the list", |it| it.path.ends_with("/list"));
+    let chosen = window.rect("what is chosen", |it| it.path.ends_with("/tick"));
+    assert!(chosen[1] >= list[1] && chosen[1] + chosen[3] <= list[1] + list[3], "{chosen:?} in {list:?}");
     window.press(Key::Text("rus".into()));
     window.settle();
     window.press(Key::Enter);

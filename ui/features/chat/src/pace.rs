@@ -1,6 +1,6 @@
 //! Shows what the agent writes in finished pieces, so that nobody reads words that still move.
 
-use crucible_proto::{ItemId, ItemKind, Time};
+use crucible_proto::{ItemId, ItemKind, Time, TurnState};
 use serde::{Deserialize, Serialize};
 
 use crate::Chat;
@@ -42,7 +42,15 @@ impl Chat {
             }
             return (was, None);
         };
-        let (long, done) = (text.len(), if pace == Pace::Pieces { finished(text) } else { 0 });
+        let long = text.len();
+        // An agent that waits for the user has said what it wanted to.
+        let done = if self.waits() {
+            long
+        } else if pace == Pace::Pieces {
+            finished(text)
+        } else {
+            0
+        };
         let before = self.writing.take().filter(|it| it.item == item);
         let new = before.is_none();
         let mut writing = before.unwrap_or(Writing { item, shown: 0, long, since: now });
@@ -60,6 +68,11 @@ impl Chat {
             self.arrange();
         }
         (new || more, waits.then_some(left))
+    }
+
+    fn waits(&self) -> bool {
+        let last = self.conversation.as_ref().and_then(|it| it.1.turns.last());
+        last.is_some_and(|it| it.state == TurnState::Waiting)
     }
 
     /// What the agent writes at the moment.

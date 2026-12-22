@@ -8,7 +8,7 @@ use crate::filling::heading;
 use crate::opened::end_of;
 use crate::rows::{Calls, Row, fold, rows};
 use crate::steps::summary;
-use crate::{Chat, Mark};
+use crate::{Chat, Mark, Pace};
 
 struct Talk {
     thread: ThreadId,
@@ -398,4 +398,23 @@ fn steps_are_hidden_as_far_as_the_user_wants() {
     talk.add(answer("let me see"));
     let before = [Row::User(asked), Row::Notice(notice), Row::Answer(done)];
     assert_eq!(shown(&talk, Calls::Zen), [&before[..], &[Row::User(more), Row::Working(turn)]].concat());
+}
+
+#[test]
+fn an_agent_that_waits_for_the_user_has_said_all() {
+    let mut talk = Talk::new();
+    talk.turn(TurnState::Running);
+    let text = talk.add(answer("Two things cost the most"));
+    let mut chat = Chat::default();
+    let shows = |chat: &Chat| chat.rows.contains(&Row::Answer(text));
+    chat.show(talk.thread, talk.conversation.clone());
+    chat.keep_pace(Pace::Whole, 0);
+    assert!(!shows(&chat), "it is still being written");
+
+    for state in [TurnState::Waiting, TurnState::Running] {
+        talk.conversation.turns[0].state = state;
+        chat.show(talk.thread, talk.conversation.clone());
+        chat.keep_pace(Pace::Whole, 0);
+        assert!(shows(&chat), "{state:?}");
+    }
 }

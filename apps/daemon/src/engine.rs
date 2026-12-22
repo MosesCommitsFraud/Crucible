@@ -996,7 +996,7 @@ impl Engine {
 
     /// The thread's folder, also while an agent works in it. Until the guards are dropped, messages for it wait.
     async fn held(&self, thread: ThreadId) -> Result<(Place, Guards), Failure> {
-        let found = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let found = self.place(thread, None).await?;
         let mut guards = Vec::new();
         for keeping in found.allowed()? {
             guards.push(keeping.lock_owned().await);

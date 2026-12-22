@@ -161,6 +161,11 @@ enum Message {
         setup: AccountSetup,
         reply: oneshot::Sender<Result<Option<Arc<dyn Provider>>, Failure>>,
     },
+    /// As the thread's agent may use them.
+    AccountsFor {
+        thread: ThreadId,
+        reply: oneshot::Sender<Answered>,
+    },
     Rests {
         reply: oneshot::Sender<Result<bool, Failure>>,
     },
@@ -710,7 +715,7 @@ impl Engine {
     pub async fn check_limits(&self) -> Answered {
         let providers = self.ask(|reply| Message::Providers { reply }).await?;
         let Reply::Accounts { accounts } = self.accounts().await? else { unreachable!() };
-        let on = |id: &str| accounts.iter().any(|it| it.id == id && !it.off());
+        let on = |id: &str| accounts.iter().any(|it| it.id == id && !it.unused());
         let mut checks = JoinSet::new();
         for (_, provider) in providers.into_iter().filter(|it| on(&it.0)) {
             checks.spawn_blocking(move || provider.check_limits());
@@ -1849,7 +1854,7 @@ impl Engine {
                     Err(failure) => Err(failure),
                 }
             }
-            crate::own::ACCOUNTS => match self.accounts().await {
+            crate::own::ACCOUNTS => match self.ask(|reply| Message::AccountsFor { thread, reply }).await {
                 Ok(Reply::Accounts { accounts }) => Ok(crate::own::accounts(accounts.into_iter())),
                 Ok(_) => unreachable!(),
                 Err(failure) => Err(failure),
@@ -2509,6 +2514,10 @@ impl Worker {
             Message::SetUpAccount { account, setup, reply } => {
                 let _ = reply.send(self.set_up_account(&account, setup));
             }
+            Message::AccountsFor { thread, reply } => {
+                let project = self.state.threads.get(&thread).and_then(|it| it.project);
+                let _ = reply.send(Ok(Reply::Accounts { accounts: self.accounts_in(project) }));
+            }
             Message::Rests { reply } => {
                 let _ = reply.send(Ok(!self.state.threads.keys().any(|it| self.works(it))));
             }
@@ -2524,7 +2533,7 @@ impl Worker {
                 let mut providers = Providers::new();
                 if !due || self.tuning.due() {
                     self.tuning.begin();
-                    let on = self.providers.iter().filter(|it| !self.tuning.off(it.0));
+                    let on = self.providers.iter().filter(|it| !self.tuning.unused(it.0));
                     providers.extend(on.map(|(id, it)| (id.clone(), it.clone())));
                 }
                 let _ = reply.send(Ok(providers));
@@ -2978,6 +2987,12 @@ impl Worker {
         }
     }
 
+    /// The accounts as they are for what is done in `project`.
+    fn accounts_in(&self, project: Option<ProjectId>) -> Vec<Account> {
+        let Reply::Accounts { accounts } = self.accounts() else { return Vec::new() };
+        accounts.into_iter().map(|it| it.within(project)).collect()
+    }
+
     fn accounts(&self) -> Reply {
         let account = |it: &Arc<dyn Provider>| {
             let account = it.account();
@@ -3014,7 +3029,7 @@ impl Worker {
         setup: AccountSetup,
     ) -> Result<Option<Arc<dyn Provider>>, Failure> {
         let provider = self.providers.get(account).ok_or(Reason::NoAccount)?.clone();
-        let off = setup.off;
+        let off = setup.unused();
         let Some(told) = self.tuning.set(account, setup)? else { return Ok(None) };
         provider.set_up(told);
         // Those at rest go on with the new setup. One that works keeps the old one until it rests.
@@ -3096,7 +3111,7 @@ impl Worker {
             return Err(Failure::from(Reason::NoAccount));
         }
         if let Command::Send { thread, .. } | Command::Compact { thread, .. } = &command {
-            if self.state.threads.get(thread).is_some_and(|it| self.tuning.off(&it.account)) {
+            if self.state.threads.get(thread).is_some_and(|it| self.tuning.off(&it.account, it.project)) {
                 return Err(Reason::AccountOff.into());
             }
             if self.provider_of(*thread).is_some_and(|it| self.held.contains(&it)) {
@@ -3686,6 +3701,7 @@ impl Worker {
         let other = match account {
             Some(id) if *id != parent.account => {
                 let found = self.providers.get(id).map(|it| self.tuning.dress(it.account()));
+                let found = found.map(|it| it.within(parent.project));
                 match found {
                     Some(it) if crate::own::usable(&it) => Some(it.id),
                     _ => {
@@ -3701,7 +3717,7 @@ impl Worker {
         // A kind of task without an account takes the first model of its class that may work as the parent may.
         let classed = match (kind, account) {
             (Some(kind), None) => {
-                let Reply::Accounts { accounts } = self.accounts() else { unreachable!() };
+                let accounts = self.accounts_in(parent.project);
                 let mode = parent.mode;
                 let team = self.tasks.teams().get(&from).copied();
                 // A template of the user's own names a class first; the base's come after it.
@@ -3843,7 +3859,7 @@ impl Worker {
             Some(known) => known,
             None => {
                 // Unless the agent names an account, the first strong model that can be held to reading.
-                let Reply::Accounts { accounts } = self.accounts() else { unreachable!() };
+                let accounts = self.accounts_in(asker.project);
                 let reads = |it: &Account| it.capabilities.modes.contains(&crucible_proto::Mode::ReadOnly);
                 let named = account.filter(|it| !it.is_empty());
                 // A thorough team asks another provider first, for a view of its own.
@@ -3863,6 +3879,7 @@ impl Worker {
                     None => named.unwrap_or(&asker.account).to_owned(),
                 };
                 let found = self.providers.get(&chosen).map(|it| self.tuning.dress(it.account()));
+                let found = found.map(|it| it.within(asker.project));
                 let Some(found) = found.filter(crate::own::usable) else {
                     return Err(Failure::new(
                         FailureKind::Invalid,
@@ -4246,7 +4263,7 @@ impl Worker {
             servers: self.setups.ready(thread.project),
         };
         let provider: Option<Arc<dyn Provider>> = self.providers.get(&thread.account).cloned();
-        let off = self.tuning.off(&thread.account);
+        let off = self.tuning.off(&thread.account, thread.project);
         if self.sessions.get(&id).is_some_and(|open| !open.spec.serves(&spec)) {
             self.close(id);
         }

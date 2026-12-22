@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use crucible_agent::scripted;
 use crucible_proto::{
     Account, Attachment, COMPACT, Chosen, Command, CommandId, Failure, FailureKind, Generator, ModelClass,
-    Outgoing, Reason, Reply, ThreadId, Writing, WritingNow,
+    Outgoing, ProjectId, Reason, Reply, ThreadId, Writing, WritingNow,
 };
 use tokio::sync::{Mutex, Notify};
 
@@ -247,7 +247,7 @@ impl Worker {
             self.choices.set(writing)?;
         }
         let writing = self.choices.now().clone();
-        let accounts = self.writers();
+        let accounts = self.writers(None);
         let pick = |chosen: Option<&Chosen>| writing::pick(&accounts, &self.classes.of(&accounts), chosen);
         let writer = pick(writing.writer.as_ref());
         let forge_writer = pick(writing.forge_writer.as_ref().or(writing.writer.as_ref()));
@@ -256,8 +256,8 @@ impl Worker {
     }
 
     /// The accounts, without those whose program is being replaced, and the services that only write.
-    fn writers(&self) -> Vec<Account> {
-        let Reply::Accounts { mut accounts } = self.accounts() else { return Vec::new() };
+    fn writers(&self, project: Option<ProjectId>) -> Vec<Account> {
+        let mut accounts = self.accounts_in(project);
         accounts.retain(|it| !self.held.contains(&it.provider));
         accounts.extend(self.generators.accounts());
         accounts
@@ -266,7 +266,7 @@ impl Worker {
     /// The model that writes for this thread, for the forge or for its title.
     pub(super) fn desk(&self, thread: ThreadId, forge: bool) -> Option<Desk> {
         let of = self.state.threads.get(&thread)?;
-        let mut accounts = self.writers();
+        let mut accounts = self.writers(of.project);
         // What a test or a trial says costs nothing, and nothing written about it may.
         if accounts.iter().any(|it| it.id == of.account && it.provider == scripted::NAME) {
             accounts.retain(|it| it.provider == scripted::NAME);

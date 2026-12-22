@@ -17,7 +17,7 @@ fn agents(app: &App) -> impl Iterator<Item = &Account> {
 
 /// Whether another account of the agent can be had now.
 fn takes_more(it: &Account) -> bool {
-    it.signs_in && !it.only && !it.missing && !it.off()
+    it.signs_in && !it.only && !it.missing && !it.unused()
 }
 
 impl App {

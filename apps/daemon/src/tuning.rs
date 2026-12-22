@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use crucible_agent::Setup;
 use crucible_client::Profile;
 use crucible_proto::{
-    Account, AccountSetup, Failure, FailureKind, Idle, Model, Reason, Time, Upkeep, Variable,
+    Account, AccountSetup, Failure, FailureKind, Idle, Model, ProjectId, Reason, Time, Upkeep, Variable,
 };
 use serde::{Deserialize, Serialize};
 
@@ -54,8 +54,14 @@ impl Tuning {
         Ok(Self { path, kept, begun: Instant::now(), checked: None })
     }
 
-    pub fn off(&self, account: &str) -> bool {
-        self.kept.accounts.get(account).is_some_and(|it| it.off)
+    /// Whether nothing starts with it in `project`.
+    pub fn off(&self, account: &str, project: Option<ProjectId>) -> bool {
+        self.kept.accounts.get(account).is_some_and(|it| it.off_in(project))
+    }
+
+    /// Whether nothing starts with it anywhere.
+    pub fn unused(&self, account: &str) -> bool {
+        self.kept.accounts.get(account).is_some_and(AccountSetup::unused)
     }
 
     /// The account as a window sees it.
@@ -84,7 +90,7 @@ impl Tuning {
         }
         check(&setup)?;
         let now = told(&setup);
-        let new = now != told(&known) || setup.off != known.off;
+        let new = now != told(&known) || setup.unused() != known.unused();
         self.change(|kept| {
             if setup == AccountSetup::default() {
                 kept.accounts.remove(account);
@@ -275,7 +281,7 @@ mod tests {
             ("KEY".into(), "hush".into())
         );
         let tuning = Tuning::open(&profile, &providers).unwrap();
-        assert!(tuning.off("scripted"));
+        assert!(tuning.off("scripted", None));
         let told = told.0.lock().unwrap().take().unwrap();
         assert_eq!(told.program.as_deref(), Some("~/x"));
         assert_eq!(told.variables, [("KEY", "hush"), ("BASE", "url")].map(|it| (it.0.into(), it.1.into())));
@@ -296,6 +302,22 @@ mod tests {
         for wrong in [&["", "a"][..], &["a", "a"], &["a\n"], &[" a"]] {
             assert!(tuning.set("a", setup(wrong)).is_err());
         }
+    }
+
+    #[test]
+    fn a_project_can_say_something_else_than_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tuning = Tuning::open(&Profile::new(dir.path()), &Providers::new()).unwrap();
+        let (one, other) = (ProjectId::new(), ProjectId::new());
+        let setup = |off, on| AccountSetup { off, projects: [(one, on)].into(), ..AccountSetup::default() };
+        tuning.set("a", setup(false, false)).unwrap();
+        assert!(tuning.off("a", Some(one)) && !tuning.off("a", Some(other)) && !tuning.off("a", None));
+        assert!(!tuning.unused("a"));
+        // Somebody has to look after its program again, because it is used in one.
+        tuning.set("a", AccountSetup { off: true, ..AccountSetup::default() }).unwrap();
+        assert!(tuning.unused("a"));
+        assert!(tuning.set("a", setup(true, true)).unwrap().is_some());
+        assert!(!tuning.off("a", Some(one)) && tuning.off("a", None) && !tuning.unused("a"));
     }
 
     #[test]

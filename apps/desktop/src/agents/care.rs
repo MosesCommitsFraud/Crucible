@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use crucible_proto::{Account, AccountSetup, Call, Install, Time, Upkeep, Variable};
+use crucible_proto::{Account, AccountSetup, Call, Install, ProjectId, Time, Upkeep, Variable};
 use rune::{TextEdit, Tx};
 
 use super::chosen;
@@ -270,19 +270,30 @@ impl App {
         }
     }
 
+    /// Switches it on or off in one project, or with `None` leaves that to what counts everywhere.
+    pub fn switch_account_in(&mut self, project: ProjectId, account: &str, on: Option<bool>) {
+        let found = self.accounts.iter().find(|it| it.id == account);
+        let Some(mut setup) = found.and_then(|it| it.setup.as_deref()).cloned() else { return };
+        match on {
+            Some(on) => _ = setup.projects.insert(project, on),
+            None => _ = setup.projects.remove(&project),
+        }
+        self.set_up_account(account, setup);
+    }
+
     /// Everything as if nobody had set it, except whether it is on.
     pub fn reset_account(&mut self, account: &str) {
         let Some(found) = self.accounts.iter().find(|it| it.id == account) else { return };
         let known = found.setup.as_deref().cloned().unwrap_or_default();
         // What was chosen about its models is no part of how it starts.
-        let AccountSetup { off, models, hidden, starred, order, .. } = known;
+        let AccountSetup { off, projects, models, hidden, starred, order, .. } = known;
         if let Some(link) = self.link.as_ref().filter(|_| !found.own) {
             link.accounts(Call::RenameAccount { account: account.to_owned(), name: String::new() });
         }
         self.agents.care.fields = Fields::default();
         self.set_up_account(
             account,
-            AccountSetup { off, models, hidden, starred, order, ..AccountSetup::default() },
+            AccountSetup { off, projects, models, hidden, starred, order, ..AccountSetup::default() },
         );
     }
 

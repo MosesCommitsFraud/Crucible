@@ -1953,12 +1953,13 @@ impl App {
     pub fn account(&self) -> Option<&Account> {
         let chosen = self.thread().map(|it| it.account.as_str()).or(self.account.as_deref());
         let accounts = self.accounts_here();
-        let new = self.open.is_none();
-        let found = chosen.and_then(|id| accounts.iter().find(|it| it.id == id && !(new && it.off())));
+        let (new, project) = (self.open.is_none(), self.project());
+        let off = |it: &Account| it.off_in(project);
+        let found = chosen.and_then(|id| accounts.iter().find(|it| it.id == id && !(new && off(it))));
         // The one that was chosen for a new thread may only be on another computer.
-        let off = chosen.is_some_and(|id| accounts.iter().any(|it| it.id == id && it.off()));
-        let any = chosen.is_none() || (new && (off || self.elsewhere().is_some()));
-        found.or_else(|| accounts.iter().find(|it| any && it.problem.is_none() && !it.off()))
+        let gone = chosen.is_some_and(|id| accounts.iter().any(|it| it.id == id && off(it)));
+        let any = chosen.is_none() || (new && (gone || self.elsewhere().is_some()));
+        found.or_else(|| accounts.iter().find(|it| any && it.problem.is_none() && !off(it)))
     }
 
     /// What the open thread or a new one works with.

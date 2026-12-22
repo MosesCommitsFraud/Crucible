@@ -2054,9 +2054,27 @@ impl Account {
         self.setup.as_ref().is_some_and(|it| it.off)
     }
 
-    /// Whether it belongs where agents are chosen. The settings show all of them.
-    pub fn expected(&self) -> bool {
-        (self.common() || !self.missing) && !self.off()
+    /// The same for what is done in `project`, which may say something else.
+    pub fn off_in(&self, project: Option<ProjectId>) -> bool {
+        self.setup.as_ref().is_some_and(|it| it.off_in(project))
+    }
+
+    /// It is off, and no project wants it nevertheless.
+    pub fn unused(&self) -> bool {
+        self.setup.as_ref().is_some_and(|it| it.unused())
+    }
+
+    /// The account as it is in `project`.
+    pub fn within(mut self, project: Option<ProjectId>) -> Self {
+        if let Some(setup) = &mut self.setup {
+            setup.off = setup.off_in(project);
+        }
+        self
+    }
+
+    /// Whether it belongs where agents are chosen for `project`. The settings show all of them.
+    pub fn expected(&self, project: Option<ProjectId>) -> bool {
+        (self.common() || !self.missing) && !self.off_in(project)
     }
 }
 
@@ -2066,6 +2084,8 @@ impl Account {
 pub struct AccountSetup {
     /// Nothing starts with it, and nobody looks after its program.
     pub off: bool,
+    /// The projects where that is different, and whether it is on there.
+    pub projects: BTreeMap<ProjectId, bool>,
     /// The program: a path, or a name that is looked for.
     pub program: String,
     /// The folder with its settings and conversations. Only for the login that the program has by itself.
@@ -2100,7 +2120,15 @@ impl AccountSetup {
             || digits && self.window.parse().is_ok_and(|it: u32| (100_000..=1_000_000).contains(&it))
     }
 
-    /// Without what is chosen about its models.
+    pub fn off_in(&self, project: Option<ProjectId>) -> bool {
+        project.and_then(|it| self.projects.get(&it)).map_or(self.off, |on| !on)
+    }
+
+    pub fn unused(&self) -> bool {
+        self.off && !self.projects.values().any(|on| *on)
+    }
+
+    /// Without where it is on, and without what is chosen about its models.
     pub fn plain(&self) -> Self {
         let none = Self::default();
         Self {
@@ -2108,6 +2136,7 @@ impl AccountSetup {
             hidden: none.hidden,
             starred: none.starred,
             order: none.order,
+            projects: none.projects,
             ..self.clone()
         }
     }

@@ -300,7 +300,8 @@ pub fn agent_grey(provider: &str, ink: Color, side: f32) -> El {
 /// its own. It stands on `ground`.
 pub fn account_sign(app: &App, account: &Account, ground: Color, look: &Look, side: f32) -> El {
     let all = app.accounts_here().iter().chain(&app.generators.accounts);
-    let same = all.filter(|it| it.provider == account.provider && it.expected());
+    let project = app.project();
+    let same = all.filter(|it| it.provider == account.provider && it.expected(project));
     let logo = agent(&account.provider, look, side);
     if same.count() < 2 && color(account).is_none() {
         logo

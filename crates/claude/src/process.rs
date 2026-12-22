@@ -133,7 +133,7 @@ fn id() -> String {
 
 impl Dialect for Translator {
     fn start(&mut self) -> Vec<String> {
-        vec![protocol::control(INITIALIZE, "initialize")]
+        vec![protocol::begin(INITIALIZE)]
     }
 
     fn send(&mut self, prompt: Prompt) -> Vec<String> {

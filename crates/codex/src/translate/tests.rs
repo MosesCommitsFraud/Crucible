@@ -386,6 +386,27 @@ fn commands_and_agents_that_outlive_their_turn_are_background_work() {
 }
 
 #[test]
+fn what_an_agent_of_codex_does_belongs_to_the_call_that_began_it() {
+    let mut codex = working();
+    let of_agent =
+        |item: Value| json!({ "method": "item/completed", "params": { "threadId": "other", "item": item } });
+    let said = json!({ "type": "agentMessage", "id": "m1", "text": "Nothing found." });
+    assert!(read(&mut codex, of_agent(said.clone())).events.is_empty(), "nobody knows whose it is");
+    let spawn = json!({ "type": "collabAgentToolCall", "tool": "spawnAgent", "id": "s1", "status": "completed",
+        "prompt": "Look for it.", "receiverThreadIds": ["other"] });
+    note(&mut codex, "item/completed", json!({ "item": spawn }));
+    let events = read(&mut codex, of_agent(said)).events;
+    let [ProviderEvent::Item { kind: ItemKind::Said { text, parent }, .. }] = &events[..] else {
+        panic!("{events:?}")
+    };
+    assert_eq!((text.as_str(), parent.as_str()), ("Nothing found.", "s1"));
+    let command = json!({ "type": "commandExecution", "id": "c1", "command": "ls", "status": "completed" });
+    let events = read(&mut codex, of_agent(command)).events;
+    let [ProviderEvent::Item { kind: ItemKind::Tool(tool), .. }] = &events[..] else { panic!("{events:?}") };
+    assert_eq!(tool.parent.as_deref(), Some("s1"));
+}
+
+#[test]
 fn the_conversation_is_summed_up_on_request() {
     let mut codex = Translator::new(spec());
     thread(&mut codex);

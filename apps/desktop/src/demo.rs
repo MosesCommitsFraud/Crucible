@@ -3052,6 +3052,7 @@ fn bring(app: &mut App, seq: u64, setup: Vec<Share>) {
 fn work(app: &mut App) {
     if let Some(thread) = app.open.and_then(|it| app.state.threads.get_mut(&it)) {
         let task = |id: &str, title: &str, since| Background {
+            call: None,
             id: id.into(),
             title: title.into(),
             class: ToolClass::Command,

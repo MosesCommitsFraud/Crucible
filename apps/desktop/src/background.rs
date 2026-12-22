@@ -1,6 +1,10 @@
 //! What goes on beside the conversation, at its end: one line for each command and subagent.
 
 use crucible_kit::{KeepsFocus, Look, duration};
+mod details;
+
+pub use details::dialog;
+
 use crucible_proto::{Background, ToolClass};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, TextStyle, col, el, icon, row, spacer, text};
@@ -43,8 +47,11 @@ pub fn lines(app: &App, look: &Look) -> Option<El> {
         None => quiet(&texts.several_go_on.replace("{}", &counted(tasks, look)), look).key("title"),
     };
     let stop = act("stop", texts.stop_background, look).on_press(App::stop_all_background);
+    let details =
+        act("details", texts.background_details, look).on_press(|app: &mut App| app.background = true);
     let sign = one.map_or(&icons::CIRCLE_DASHED, glyph);
-    let actions = row().key("actions").pl(6.0).gap(10.0).children(one.and_then(took)).child(stop);
+    let actions =
+        row().key("actions").pl(6.0).gap(10.0).children(one.and_then(took)).child(details).child(stop);
     let head = line(sign, 1.0, look).key("head").child(title).child(actions);
     let listed = if one.is_some() { &[][..] } else { &tasks[..tasks.len().min(SHOWN)] };
     let rows = listed.iter().map(|it| {

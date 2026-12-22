@@ -1,6 +1,9 @@
 //! What a conversation says about its state: what is still to do, and who else works on it.
 
-use crucible_proto::{Context, Item, ItemKind, Time, Tool, ToolClass, ToolState, TurnId};
+use crucible_proto::{
+    Context, Conversation, Item, ItemId, ItemKind, Time, Tool, ToolClass, ToolState, Turn, TurnId, TurnState,
+};
+use serde_json::Value;
 
 use crate::Chat;
 
@@ -20,6 +23,7 @@ pub struct Todo<'a> {
 /// A subagent of the last turn.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Agent<'a> {
+    pub item: ItemId,
     pub call: &'a str,
     pub task: &'a str,
     pub state: ToolState,
@@ -75,9 +79,76 @@ impl Chat {
         last.map(|it| self.workers(Some(it), now)).unwrap_or_default()
     }
 
+    /// A call by the name the provider has for it.
+    pub fn call(&self, call: &str) -> Option<(ItemId, &Tool)> {
+        self.items().iter().rev().find_map(|it| match &it.kind {
+            ItemKind::Tool(tool) if tool.call == call => Some((it.id, tool)),
+            _ => None,
+        })
+    }
+
+    /// The one that this call began.
+    pub fn agent(&self, item: ItemId, now: Time) -> Option<Agent<'_>> {
+        let turn = self.item(item)?.turn;
+        self.workers(Some(turn), now).into_iter().find(|it| it.item == item)
+    }
+
     /// Who ever worked for the agent, the first one first.
     pub fn all_agents(&self, now: Time) -> Vec<Agent<'_>> {
         self.workers(None, now)
+    }
+
+    /// What this subagent was asked, did and answered, as a conversation of its own.
+    pub fn of_agent(&self, task: ItemId) -> Option<Conversation> {
+        let (item, tool) = (self.item(task)?, self.tool(task)?);
+        let of = |kind: ItemKind| Item { id: task, kind, ..item.clone() };
+        let asked = [&tool.input["prompt"], &tool.input["description"]];
+        let asked = asked.into_iter().find_map(Value::as_str).unwrap_or(&tool.title);
+        // The message of the user has the number of the turn, for that of the call is taken by the answer.
+        let first = item.turn.to_string().parse().unwrap_or_else(|_| ItemId::new());
+        let asked = ItemKind::User { text: asked.to_owned(), attachments: Vec::new() };
+        let mut items = vec![Item { id: first, started: None, ended: None, ..of(asked) }];
+        let mut within = vec![tool.call.as_str()];
+        for it in self.items() {
+            let kind = match &it.kind {
+                ItemKind::Said { text, parent } if *parent == tool.call => {
+                    ItemKind::Text { text: text.clone() }
+                }
+                ItemKind::Tool(step) => match step.parent.as_deref().filter(|it| within.contains(it)) {
+                    None => continue,
+                    Some(parent) => {
+                        within.push(&step.call);
+                        let parent = (parent != tool.call).then(|| parent.to_owned());
+                        ItemKind::Tool(Tool { parent, ..step.clone() })
+                    }
+                },
+                ItemKind::Said { parent, .. } if within.contains(&parent.as_str()) => it.kind.clone(),
+                _ => continue,
+            };
+            items.push(Item { kind, ..it.clone() });
+        }
+        let runs = |it: &Item| matches!(&it.kind, ItemKind::Tool(it) if it.state == ToolState::Running);
+        let state = match tool.state {
+            _ if tool.state == ToolState::Running || items.iter().any(runs) => TurnState::Running,
+            ToolState::Failed => TurnState::Failed,
+            ToolState::Cancelled => TurnState::Stopped,
+            _ => TurnState::Finished,
+        };
+        // Its last words are mostly the answer itself.
+        let last = items.iter().rev().find_map(|it| match &it.kind {
+            ItemKind::Text { text } => Some(text.trim()),
+            _ => None,
+        });
+        let answer = tool.output.trim();
+        if state != TurnState::Running && !answer.is_empty() && last.is_none_or(|it| !answer.starts_with(it))
+        {
+            items.push(of(ItemKind::Text { text: answer.to_owned() }));
+        }
+        let turn = self.turns().iter().find(|it| it.id == item.turn)?.clone();
+        let (started, ended) = (item.started.unwrap_or(turn.started), item.ended);
+        let ended = ended.filter(|_| state != TurnState::Running);
+        let turn = Turn { state, started, ended, usage: None, error: None, on_its_own: false, ..turn };
+        Some(Conversation { seq: 0, turns: vec![turn], items })
     }
 
     /// Only those of this turn, if it is given.
@@ -99,6 +170,7 @@ impl Chat {
             .iter()
             .filter(|it| it.1.class == ToolClass::Task)
             .map(|(item, tool)| Agent {
+                item: item.id,
                 call: &tool.call,
                 task: if tool.title.is_empty() { &tool.name } else { &tool.title },
                 state: tool.state,

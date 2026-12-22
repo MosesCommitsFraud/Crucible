@@ -216,6 +216,11 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
                 ..of(&format!("thread-{id}"), Surface::Side)
             }
         }
+        Tab::Helper(item) => Face {
+            sign: &icons::BOT,
+            name: app.chat.agent(item, app.now).map_or(texts.subagent, |it| it.task).to_owned(),
+            ..of(&format!("helper-{item}"), Surface::Side)
+        },
         Tab::Terminal(id) => {
             let active = app.group_of(tab).map_or(id, |it| it.active);
             let place = app.own_terminals().find(|it| it.id == active).map(|it| it.place);

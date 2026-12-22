@@ -37,6 +37,12 @@ pub fn control(id: &str, subtype: &str) -> String {
     line(&json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } }))
 }
 
+/// Starts a session that also tells what its subagents say, not only what they call.
+pub fn begin(id: &str) -> String {
+    let request = json!({ "subtype": "initialize", "forwardSubagentText": true });
+    line(&json!({ "type": "control_request", "request_id": id, "request": request }))
+}
+
 /// Asks what fills the context. Claude counts it by itself and sends nothing to the model.
 pub fn context(id: &str) -> String {
     let request = json!({ "subtype": "get_context_usage", "detail": "full" });

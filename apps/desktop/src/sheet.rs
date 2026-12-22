@@ -103,7 +103,8 @@ impl Sheet<'_> {
         let content =
             col().w_full().shrink().min_h(0.0).child(head).child(scrolls.children(body)).child(close);
         let dialog = self.frame(Dialog::new(self.key, self.title)).body_scrollable(false).child(content);
-        over(self.with_band(dialog, look), look, layer);
+        let dialog = if self.buttons.is_empty() { dialog } else { self.with_band(dialog, look) };
+        over(dialog, look, layer);
     }
 
     /// Like [`Sheet::bare`], but `steps` stand below what it is about, and what it holds lies on a ground of its own.

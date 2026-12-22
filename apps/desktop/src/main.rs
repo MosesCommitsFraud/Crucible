@@ -59,6 +59,7 @@ mod goal;
 mod guides;
 mod handing;
 mod header;
+mod helper;
 mod hero;
 mod history;
 mod hosts;

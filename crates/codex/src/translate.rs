@@ -8,7 +8,8 @@ use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, inside};
 use crucible_proto::{
     Answer, COMPACT, Choice, Context, Extra, Goal, GoalState, GoalWish, ItemId, ItemKind, Limit, Mode,
-    NO_GOAL, Question, RequestId, RequestKind, Retry, Server, Time, ToolClass, ToolState, TurnId, Usage,
+    NO_GOAL, Question, RequestId, RequestKind, Retry, Server, Time, Tool, ToolClass, ToolState, TurnId,
+    Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -74,6 +75,8 @@ pub struct Translator {
     /// Commands under way, which may outlive their turn, and the threads of agents that Codex started.
     commands: HashSet<String>,
     agents: HashSet<String>,
+    /// The calls that began those, by their threads.
+    spawned: HashMap<String, String>,
     /// Paths of changes, to say what a request is about.
     changes: HashMap<String, String>,
     asks: HashMap<String, Ask>,
@@ -117,6 +120,7 @@ impl Translator {
             items: HashMap::new(),
             commands: HashSet::new(),
             agents: HashSet::new(),
+            spawned: HashMap::new(),
             changes: HashMap::new(),
             limits: Vec::new(),
             servers: Vec::new(),
@@ -276,6 +280,8 @@ impl Translator {
             match method {
                 "turn/started" => drop(self.agents.insert(agent.into())),
                 "turn/completed" | "thread/closed" => drop(self.agents.remove(agent)),
+                "item/started" => self.done_by(agent, &params["item"], false, step),
+                "item/completed" => self.done_by(agent, &params["item"], true, step),
                 _ => {}
             }
             return;
@@ -381,7 +387,34 @@ impl Translator {
         });
     }
 
+    /// What an agent did or said that Codex started.
+    fn done_by(&mut self, agent: &str, item: &Value, done: bool, step: &mut Step) {
+        self.remember_agents(item);
+        let Some(call) = self.spawned.get(agent) else { return };
+        for (index, kind) in items::kinds(item, &self.spec.workdir, done).into_iter().enumerate() {
+            let kind = match kind {
+                ItemKind::Tool(tool) => ItemKind::Tool(Tool { parent: Some(call.clone()), ..tool }),
+                ItemKind::Text { text } if done && !text.trim().is_empty() => {
+                    ItemKind::Said { text, parent: call.clone() }
+                }
+                _ => continue,
+            };
+            let key = format!("{agent}/{}/{index}", text(&item["id"]));
+            let id = *self.items.entry(key).or_insert_with(ItemId::new);
+            step.events.push(ProviderEvent::Item { id, kind });
+        }
+    }
+
+    fn remember_agents(&mut self, item: &Value) {
+        if item["type"] != "collabAgentToolCall" || item["tool"] != "spawnAgent" {
+            return;
+        }
+        let threads = item["receiverThreadIds"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        self.spawned.extend(threads.map(|it| (it.to_owned(), text(&item["id"]).to_owned())));
+    }
+
     fn item(&mut self, item: &Value, done: bool, step: &mut Step) {
+        self.remember_agents(item);
         let native = text(&item["id"]);
         let kinds = items::kinds(item, &self.spec.workdir, done);
         if done {

@@ -149,7 +149,10 @@ fn the_tools_of_a_subagent_name_their_parent() {
     ]);
     let message = json!({ "id": "sub", "content": content });
     let step = run.read(json!({ "type": "assistant", "message": message, "parent_tool_use_id": "t1" }));
-    assert_eq!(step.events.len(), 1);
+    let [ProviderEvent::Item { kind: ItemKind::Said { text, parent }, .. }, _] = &step.events[..] else {
+        panic!("{:?}", step.events)
+    };
+    assert_eq!((text.as_str(), parent.as_str()), ("for the other agent", "t1"));
     let tool = last_tool(&step.events);
     assert_eq!((tool.parent.as_deref(), tool.title.as_str()), (Some("t1"), "fn main in src"));
 }

@@ -67,7 +67,8 @@ pub fn kinds(item: &Value, workdir: &Path, done: bool) -> Vec<ItemKind> {
         // Waiting for agents and closing them says nothing new.
         "collabAgentToolCall" if item["tool"] == "spawnAgent" => {
             let task = text(&item["prompt"]).lines().next().unwrap_or_default();
-            vec![ItemKind::Tool(tool("Agent", ToolClass::Task, task.into()))]
+            let input = json!({ "prompt": item["prompt"], "model": item["model"] });
+            vec![ItemKind::Tool(Tool { input, ..tool("Agent", ToolClass::Task, task.into()) })]
         }
         "imageView" => {
             vec![ItemKind::Tool(tool("Image", ToolClass::Read, inside(text(&item["path"]), workdir)))]

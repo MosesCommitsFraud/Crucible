@@ -71,6 +71,9 @@ pub struct Translator {
     interrupted: bool,
     /// Whether commands or subagents go on without the turn that started them.
     pub background: bool,
+    /// Those, and the calls that began them and others.
+    tasks: Vec<Background>,
+    begun: HashMap<String, String>,
     /// Steering messages Claude has not taken yet. It goes on with them after the result.
     steers: HashSet<String>,
     /// The calls such a message may wait for.
@@ -264,6 +267,18 @@ impl Translator {
                     step.events.push(ProviderEvent::Plugins(plugins));
                 }
             }
+            // Mostly comes after the list that has the task in it.
+            "task_started" => {
+                let (id, call) = (text(&line["task_id"]), text(&line["tool_use_id"]));
+                if call.is_empty() {
+                    return;
+                }
+                self.begun.insert(id.into(), call.into());
+                if let Some(task) = self.tasks.iter_mut().find(|it| it.id == id && it.call.is_none()) {
+                    task.call = Some(call.into());
+                    step.events.push(ProviderEvent::Background(self.tasks.clone()));
+                }
+            }
             // Always the whole list of what is under way.
             "background_tasks_changed" => {
                 let tasks = line["tasks"].as_array().into_iter().flatten();
@@ -272,6 +287,7 @@ impl Translator {
                 let tasks: Vec<Background> = tasks
                     .map(|it| Background {
                         id: text(&it["task_id"]).into(),
+                        call: self.begun.get(text(&it["task_id"])).cloned(),
                         title: text(&it["description"]).lines().next().unwrap_or_default().into(),
                         class: match text(&it["task_type"]) {
                             "local_bash" => ToolClass::Command,
@@ -282,6 +298,7 @@ impl Translator {
                     })
                     .collect();
                 self.background = !tasks.is_empty();
+                self.tasks.clone_from(&tasks);
                 step.events.push(ProviderEvent::Background(tasks));
             }
             "api_retry" if self.turn => {
@@ -428,9 +445,12 @@ impl Translator {
                         self.call(call, text(&block["name"]), &block["input"], parent, step);
                     }
                 }
-                // What a subagent says goes to the agent that asked it, which then answers the user.
-                "text" if !streamed && parent.is_none() && !text(&block["text"]).is_empty() => {
-                    let kind = ItemKind::Text { text: text(&block["text"]).into() };
+                "text" if !streamed && !text(&block["text"]).trim().is_empty() => {
+                    let text = text(&block["text"]).to_owned();
+                    let kind = match parent {
+                        Some(parent) => ItemKind::Said { text, parent: parent.into() },
+                        None => ItemKind::Text { text },
+                    };
                     step.events.push(ProviderEvent::Item { id: ItemId::new(), kind });
                 }
                 _ => {}

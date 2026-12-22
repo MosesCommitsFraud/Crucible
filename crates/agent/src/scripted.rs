@@ -263,6 +263,7 @@ impl Actor {
                 "background" => {
                     self.background.push(Background {
                         id: ItemId::new().to_string(),
+                        call: None,
                         title: rest.into(),
                         class: ToolClass::Command,
                         since: 0,

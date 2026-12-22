@@ -412,6 +412,9 @@ pub struct App {
     pub picture_menu: Option<crate::picture_menu::PictureMenu>,
     pub link_menu: Option<crate::link_menu::LinkMenu>,
     pub lost: crate::lost::Lost,
+    pub helper: crate::helper::Helper,
+    /// Whether the dialog about the work in the background is open.
+    pub background: bool,
     /// What describes the diagram that is.
     pub enlarged_diagram: Option<String>,
     pub enlarged_page: Option<crate::html::Enlarged>,
@@ -775,6 +778,8 @@ impl App {
             picture_menu: None,
             link_menu: None,
             lost: crate::lost::Lost::default(),
+            helper: crate::helper::Helper::default(),
+            background: false,
             enlarged_diagram: None,
             enlarged_page: None,
             pages: crate::html::Pages::default(),
@@ -1649,8 +1654,12 @@ impl App {
             loading.missed.push((seq, event));
         } else {
             self.chat.apply(seq, &event);
+            if matches!(event, Event::Item(_) | Event::Turn(_)) {
+                self.look_at_helper();
+            }
         }
         self.keep_asks();
+        self.keep_background();
         self.arrived();
         self.read();
     }
@@ -1668,6 +1677,7 @@ impl App {
         for (seq, event) in loading.missed {
             self.chat.apply(seq, &event);
         }
+        self.look_at_helper();
         self.arrived();
     }
 
@@ -1789,6 +1799,7 @@ impl App {
             | Tab::Browser
             | Tab::Page(_)
             | Tab::Thread(_)
+            | Tab::Helper(_)
             | Tab::Subagents
             | Tab::Pull(..)
             | Tab::Issue(..)
@@ -1813,6 +1824,7 @@ impl App {
             | Tab::Browser
             | Tab::Page(_)
             | Tab::Thread(_)
+            | Tab::Helper(_)
             | Tab::Subagents
             | Tab::Pull(..)
             | Tab::Issue(..)
@@ -2105,6 +2117,7 @@ impl App {
             self.edits.insert(thread, self.files.edits());
         }
         self.loading = None;
+        self.background = false;
         self.chat.clear();
         self.servers.clear();
         self.pictures.forget();

@@ -462,6 +462,16 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("harbor-steered", steered),
+    ("harbor-background-details", |app| {
+        background(app, 3);
+        helped(app);
+        app.background = true;
+    }),
+    ("harbor-helper", |app| {
+        background(app, 3);
+        let item = helped(app);
+        app.open_helper(item);
+    }),
     ("harbor-stopped", |app| {
         show(app, "Sync offline edits on reconnect");
         let Some(id) = app.open else { return };
@@ -1406,6 +1416,7 @@ fn background(app: &mut App, count: usize) {
     let thread = app.open.and_then(|it| app.state.threads.get_mut(&it)).expect("it is shown");
     let task = |(id, title, class, since): (&str, &str, ToolClass, Time)| Background {
         id: id.into(),
+        call: None,
         title: title.into(),
         class,
         since: NOW - since,
@@ -1439,6 +1450,49 @@ fn goal(app: &mut App) {
     };
     set(app, "Dark mode for the notes editor", GoalState::Active, 300);
     set(app, "Sync offline edits on reconnect", GoalState::Paused, 1_260);
+}
+
+/// The subagent among what goes on, with what it did so far.
+fn helped(app: &mut App) -> ItemId {
+    let last = app.chat.items().last().expect("it was asked").clone();
+    let task = "toolu_review";
+    let tool = |call: &str, class, title: &str, input, state| Tool {
+        call: call.into(),
+        name: "Agent".into(),
+        class,
+        title: title.into(),
+        input,
+        output: String::new(),
+        diff: None,
+        state,
+        parent: (call != task).then(|| task.to_owned()),
+    };
+    let said = |text: &str| ItemKind::Said { text: text.into(), parent: task.into() };
+    let prompt = "Read `src/queue.ts` and look for edits that can overtake each other on reconnect.";
+    let asked = serde_json::json!({ "description": "Review the queue for races", "prompt": prompt });
+    let (run, done) = (ToolState::Running, ToolState::Done);
+    let nothing = serde_json::Value::Null;
+    let steps = [
+        ItemKind::Tool(tool(task, ToolClass::Task, "Review the queue for races", asked, run)),
+        said("I start with the place where the queue is drained."),
+        ItemKind::Tool(tool("r1", ToolClass::Read, "src/queue.ts", nothing.clone(), done)),
+        said(
+            "`drain` awaits each edit, so they keep their order. What is left is a second `drain` that begins \
+              before the first one ends.",
+        ),
+        ItemKind::Tool(tool("r2", ToolClass::Search, "drain( in src", nothing, run)),
+    ];
+    let first = ItemId::new();
+    for (at, kind) in steps.into_iter().enumerate() {
+        let id = if at == 0 { first } else { ItemId::new() };
+        let more = Item { id, kind, started: Some(NOW - 64_000), ended: None, ..last };
+        app.hear(Update::Event { seq: 90 + at as u64, event: Event::Item(more) }.into());
+    }
+    let works = app.open.and_then(|it| app.state.threads.get_mut(&it)).into_iter();
+    for it in works.flat_map(|it| &mut it.background).filter(|it| it.class == ToolClass::Task) {
+        it.call = Some(task.into());
+    }
+    first
 }
 
 /// An answer with a diagram and a command to run.

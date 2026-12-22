@@ -368,6 +368,7 @@ pub fn append(kind: &mut ItemKind, more: &str) {
         ItemKind::Text { text } | ItemKind::Thinking { text, .. } => text.push_str(more),
         ItemKind::Tool(tool) => tool.output.push_str(more),
         ItemKind::User { .. }
+        | ItemKind::Said { .. }
         | ItemKind::Notice { .. }
         | ItemKind::Page(_)
         | ItemKind::Retry(_)

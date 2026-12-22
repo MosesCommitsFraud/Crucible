@@ -188,8 +188,10 @@ fn panels(app: &App, texts: &Texts) -> Vec<Item> {
     ];
     if app.open.is_some() {
         items.extend([
-            Item::act("changes", &icons::PANEL_RIGHT, texts.toggle_changes, |app, _, _| app.toggle_tab(Tab::Changes))
-                .keys(Shortcut::Changes),
+            Item::act("changes", &icons::PANEL_RIGHT, texts.toggle_changes, |app, _, _| {
+                app.toggle_tab(Tab::Changes)
+            })
+            .keys(Shortcut::Changes),
             Item::act("files", &icons::FOLDER, texts.toggle_files, |app, _, _| app.toggle_tab(Tab::Files))
                 .keys(Shortcut::Files),
             Item::act("terminal", &icons::SQUARE_TERMINAL, texts.toggle_terminal, |app, _, tx| {

@@ -149,6 +149,11 @@ fn pulls(app: &App, thread: &Thread, texts: &Texts) -> Vec<Item> {
         });
         items.push(open.about(format!("#{} {}", it.number, it.title)));
     }
+    if app.can_open_pull() {
+        items.push(Item::act("write-pull", &icons::GIT_PULL_REQUEST, texts.write_pull, |app, _, tx| {
+            app.start_pull(tx);
+        }));
+    }
     items
 }
 

@@ -3,6 +3,8 @@
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
+use crucible_proto::ThreadId;
+
 use super::Offer;
 
 /// How well `value` fits: the whole of it, its start, the start of a word in it or anything else in it. A longer one
@@ -43,6 +45,14 @@ pub fn ranked<'a>(all: impl Iterator<Item = (Offer, &'a str, &'a str)>, word: &s
         found.sort_by_key(|it| it.0);
     }
     found.into_iter().map(|it| it.1).collect()
+}
+
+/// The best `most` by their titles. Those that fit as well keep their order.
+pub fn threads<'a>(all: impl Iterator<Item = (ThreadId, &'a str)>, word: &str, most: usize) -> Vec<Offer> {
+    let mut found: Vec<_> =
+        all.filter_map(|(id, title)| Some((fit(&title.to_lowercase(), word)?.0, id))).collect();
+    found.sort_by_key(|it| it.0);
+    found.into_iter().take(most).map(|it| Offer::Thread(it.1)).collect()
 }
 
 /// Without a word, those that lie the least deep. With one, names before folders, and starts before what is in between.

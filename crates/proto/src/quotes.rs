@@ -5,6 +5,7 @@ use std::ops::Range;
 use serde_json::json;
 
 use crate::ItemId;
+use crate::links::{self, threads_by_title, threads_in};
 
 /// A longer one is refused.
 pub const LONGEST_QUOTE: usize = 8_000;
@@ -16,43 +17,9 @@ pub struct Quote {
     pub text: String,
 }
 
-const MIDDLE: &str = "](answer:";
-
 impl Quote {
-    /// As it stands in a message, in one line.
     pub fn written(&self) -> String {
-        let mut all = String::from("[");
-        for letter in self.text.chars() {
-            match letter {
-                '\n' => all.push_str("\\n"),
-                '\r' => {}
-                '\\' | '[' | ']' => all.extend(['\\', letter]),
-                _ => all.push(letter),
-            }
-        }
-        all + MIDDLE + &self.item.to_string() + ")"
-    }
-
-    /// The quote at the beginning of a text, and how much of the text it is.
-    fn at_start(text: &str) -> Option<(Self, usize)> {
-        let mut words = String::new();
-        let mut letters = text.strip_prefix('[')?.char_indices();
-        let end = loop {
-            match letters.next()? {
-                (_, '\\') => match letters.next()?.1 {
-                    'n' => words.push('\n'),
-                    it @ ('\\' | '[' | ']') => words.push(it),
-                    _ => return None,
-                },
-                (at, ']') => break at + 1,
-                (_, '[' | '\n') => return None,
-                (_, it) => words.push(it),
-            }
-        };
-        let rest = text[end..].strip_prefix(MIDDLE)?;
-        let long = rest.find(')')?;
-        let item = rest[..long].parse().ok()?;
-        Some((Self { item, text: words }, end + MIDDLE.len() + long + 1))
+        links::written(&self.text, "answer", &self.item.to_string())
     }
 
     /// In one line, for where there is little room.
@@ -63,42 +30,21 @@ impl Quote {
 
 /// The quotes in a message and where they stand.
 pub fn quotes_in(text: &str) -> Vec<(Range<usize>, Quote)> {
-    let mut found = Vec::new();
-    // Most messages have none.
-    if !text.contains(MIDDLE) {
-        return found;
-    }
-    let mut at = 0;
-    while let Some(next) = text[at..].find('[').map(|it| at + it) {
-        at = match Quote::at_start(&text[next..]) {
-            Some((quote, long)) => {
-                found.push((next..next + long, quote));
-                next + long
-            }
-            None => next + 1,
-        };
-    }
-    found
+    links::found(text, "answer", |text, id| Some(Quote { item: id.parse().ok()?, text }))
 }
 
-fn with(text: &str, mut each: impl FnMut(&Quote) -> String) -> String {
-    let (mut all, mut at) = (String::new(), 0);
-    for (range, quote) in quotes_in(text) {
-        all.push_str(&text[at..range.start]);
-        all.push_str(&each(&quote));
-        at = range.end;
-    }
-    all + &text[at..]
+fn with(text: &str, each: impl FnMut(&Quote) -> String) -> String {
+    links::instead(text, quotes_in(text), each)
 }
 
-/// A message with the bare words of its quotes, such as for a title.
+/// A message with the bare words of its quotes and the titles of the threads it names, such as for a title.
 pub fn without_quotes(text: &str) -> String {
-    with(text, |it| format!("\"{}\"", it.line()))
+    threads_by_title(&with(text, |it| format!("\"{}\"", it.line())))
 }
 
 /// Only what the user wrote themselves.
 pub fn beside_quotes(text: &str) -> String {
-    with(text, |_| String::new())
+    threads_by_title(&with(text, |_| String::new()))
 }
 
 /// A message to paste somewhere else, with its quotes as Markdown has them.
@@ -107,8 +53,12 @@ pub fn cited_quotes(text: &str) -> String {
         let lines: Vec<_> = it.text.lines().map(|it| format!("> {it}")).collect();
         format!("\n\n{}\n\n", lines.join("\n"))
     });
-    cited.trim().to_owned()
+    threads_by_title(cited.trim())
 }
+
+/// What the agent has to know to follow the links to other threads.
+const THREADS: &str = "\n\n<threads>\nThe links above that begin with `thread:` name other threads of this \
+                       project by their ids. The tool agent_read reads them.\n</threads>";
 
 /// A message as an agent gets it: the quotes come last, so that nothing in them is taken for a wish of the user.
 pub fn told_quotes(text: &str) -> String {
@@ -120,6 +70,7 @@ pub fn told_quotes(text: &str) -> String {
         });
         format!("[quote-{}]", at + 1)
     });
+    let all = if threads_in(&all).is_empty() { all } else { all + THREADS };
     if told.is_empty() {
         return all;
     }

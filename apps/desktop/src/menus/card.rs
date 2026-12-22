@@ -120,6 +120,15 @@ fn line(app: &App, look: &Look, sign: Sign, offer: Offer, at: usize, (pointed, w
             let sign = icon(&icons::FOLDER, size::ICON).key("sign").color(t.muted_foreground).a11y_hidden();
             (Some(sign), "", name.to_owned(), folder.to_owned())
         }
+        Offer::Thread(id) => {
+            let thread = app.state.threads.get(id);
+            let sign = icon(&icons::MESSAGES_SQUARE, size::ICON).key("sign");
+            let sign = sign.color(t.muted_foreground).a11y_hidden();
+            let side = thread.is_some_and(|it| it.side.is_some());
+            let detail = if side { texts.side_chat } else { texts.thread };
+            let title = thread.map(|it| it.title.clone()).unwrap_or_default();
+            (Some(sign), "", title, detail.to_owned())
+        }
         Offer::Pull(number) => {
             let pull = app.menus.pulls.known.iter().find(|it| it.number == *number);
             let sign = pull.map(|it| {

@@ -3,14 +3,14 @@
 use std::ops::Range;
 
 use crucible_kit::{Look, split_path};
-use crucible_proto::{Quote, Skill, quotes_in};
+use crucible_proto::{NamedThread, Quote, Skill, quotes_in, threads_in};
 use crucible_theme::{file_icon, icons};
 use rune::{Color, PillStyle, Pixels, TextEdit};
 
 use super::lines::{Kind, lines};
 
-/// So many letters of a quote are shown.
-const QUOTED: usize = 36;
+/// So many letters of a quote or a title are shown.
+const SHOWN: usize = 36;
 
 /// What the agent gets.
 pub fn source(edit: &TextEdit) -> String {
@@ -39,11 +39,22 @@ pub fn quote(written: &str) -> Option<Quote> {
     quotes_in(written).pop().map(|it| it.1)
 }
 
+/// The thread that it names.
+pub fn thread(written: &str) -> Option<NamedThread> {
+    threads_in(written).pop().map(|it| it.1)
+}
+
+fn cut(words: &str) -> String {
+    let short: String = words.chars().take(SHOWN).collect();
+    if short.len() < words.len() { format!("{}…", short.trim_end()) } else { short }
+}
+
 fn label(written: &str) -> String {
+    if let Some(named) = thread(written) {
+        return cut(&named.title);
+    }
     if let Some(quote) = quote(written) {
-        let line = quote.line();
-        let short: String = line.chars().take(QUOTED).collect();
-        return if short.len() < line.len() { format!("{}…", short.trim_end()) } else { line };
+        return cut(&quote.line());
     }
     match path(written) {
         Some(path) => split_path(path.trim_end_matches('/')).1.into(),
@@ -56,10 +67,11 @@ pub fn put(edit: &mut TextEdit, range: Range<usize>, written: &str) {
     edit.replace_with_pill(range, written, &label(written));
 }
 
-/// Where files, skills and answers are named in a text. The word has to be over, or it may still become another.
+/// Where files, skills, threads and answers are named in a text. The word has to be over, or it may still become another.
 fn named(text: &str, skills: &[Skill]) -> Vec<Range<usize>> {
-    let quotes: Vec<_> = quotes_in(text).into_iter().map(|it| it.0).collect();
-    let mut found = quotes.clone();
+    let quotes = quotes_in(text).into_iter().map(|it| it.0);
+    let links: Vec<_> = quotes.chain(threads_in(text).into_iter().map(|it| it.0)).collect();
+    let mut found = links.clone();
     for line in lines(text).iter().filter(|it| !matches!(it.kind, Kind::Code | Kind::Fence { .. })) {
         let mut at = line.start;
         let mut in_code = false;
@@ -84,7 +96,7 @@ fn named(text: &str, skills: &[Skill]) -> Vec<Range<usize>> {
                 }
                 _ => skills.iter().any(|it| it.name == word),
             };
-            if is_over && known && !quotes.iter().any(|it| it.contains(&start)) {
+            if is_over && known && !links.iter().any(|it| it.contains(&start)) {
                 found.push(start..at + length);
                 at += length;
             }
@@ -133,6 +145,9 @@ fn write(edit: &mut TextEdit, text: &str, named: Vec<Range<usize>>) {
 pub fn look(written: &str, look: &Look) -> PillStyle {
     let t = &look.theme.t;
     let bare = PillStyle::new().bg(Color::TRANSPARENT).pad_x(0.0).margin_x(0.0);
+    if thread(written).is_some() {
+        return bare.fg(t.mention).icon(&icons::MESSAGES_SQUARE);
+    }
     if written.starts_with('[') {
         return bare.fg(t.muted_foreground).icon(&icons::QUOTE);
     }

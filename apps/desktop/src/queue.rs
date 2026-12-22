@@ -1,7 +1,7 @@
 //! The messages that wait for the running turn, where they will end up.
 
 use crucible_kit::{Button, Kind, Look, Size, keycaps};
-use crucible_proto::{Queued, Thread, TurnId};
+use crucible_proto::{Queued, Thread, TurnId, without_quotes};
 use crucible_theme::{font, icons, size};
 use rune::{El, Tx, col, icon, row, text};
 
@@ -75,7 +75,7 @@ fn queued(app: &App, thread: &Thread, waiting: &Queued, first: bool, steers: boo
         row().key("attached").gap(4.0).flex_wrap().children(files)
     });
     let said = (!waiting.text.is_empty()).then(|| {
-        text(waiting.text.clone())
+        text(without_quotes(&waiting.text))
             .key("said")
             .font(font::UI)
             .color(ink)

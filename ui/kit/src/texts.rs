@@ -1184,6 +1184,14 @@ texts! {
     show_whole: "Ganz anzeigen", "Show all";
     show_less: "Weniger anzeigen", "Show less";
     copy_answer: "Antwort kopieren", "Copy response";
+    key_cite: "Chat: Auswahl zitieren", "Chat: Cite Selection";
+    cite: "Zitieren", "Cite";
+    cite_selection: "Auswahl im Eingabefeld zitieren", "Cite selection in composer";
+    cite_shorter: "Auswahl kürzen", "Shorten selection";
+    cite_too_long: "Die Auswahl ist zu lang zum Zitieren", "Selection is too long to cite";
+    ask_aside: "Im Nebenchat fragen", "Ask in side chat";
+    selection_actions: "Auswahlaktionen", "Selection actions";
+    to_quoted: "Zur zitierten Antwort", "Go to quoted response";
     copy_message: "Nachricht kopieren", "Copy message";
     fork: "Ab dieser Antwort abzweigen", "Fork from this response";
     rewind: "Ab hier bearbeiten", "Edit from here";

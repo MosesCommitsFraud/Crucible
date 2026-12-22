@@ -15,7 +15,9 @@ use anyhow::{Context, Result};
 use crucible_agent::question::{PATIENCE, Purpose, Question};
 use crucible_agent::{Prompt, Provider};
 use crucible_client::Profile;
-use crucible_proto::{Attachment, Chosen, Conversation, Failure, FailureKind, ItemKind, Writing};
+use crucible_proto::{
+    Attachment, Chosen, Conversation, Failure, FailureKind, ItemKind, Writing, without_quotes,
+};
 use serde_json::{Value, json};
 
 pub use pick::pick;
@@ -169,7 +171,7 @@ pub fn said(conversation: &Conversation, (most, each): (usize, usize)) -> String
             ItemKind::User { text, attachments } => {
                 let names: Vec<&str> = attachments.iter().map(|it| it.name.as_str()).collect();
                 let names = (!names.is_empty()).then(|| format!("[Attachments: {}]", names.join(", ")));
-                let text = Some(text.trim().to_owned()).filter(|it| !it.is_empty());
+                let text = Some(without_quotes(text.trim())).filter(|it| !it.is_empty());
                 Some((true, [text, names].into_iter().flatten().collect::<Vec<_>>().join("\n")))
             }
             ItemKind::Text { text } => Some((false, text.clone())),

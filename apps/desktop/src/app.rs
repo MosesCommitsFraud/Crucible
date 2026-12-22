@@ -16,7 +16,7 @@ use crucible_proto::{
     Account, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Extras, Failure,
     Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Pull, Reason,
     Repository, Server, Skill, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass, ToolState,
-    TurnId, WorktreeSetup,
+    TurnId, WorktreeSetup, without_quotes,
 };
 use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::MenuState;
@@ -2085,11 +2085,12 @@ impl App {
                     self.take_fallback();
                 }
                 // Without words, the thread is named after what came with it.
-                let name = if text.is_empty() { &self.attached()[0].name } else { &text };
+                let name =
+                    if text.is_empty() { self.attached()[0].name.clone() } else { without_quotes(&text) };
                 let Some(account) = self.account() else { return };
-                let Some(thread) = self.create(name, account, &self.setup) else { return };
+                let Some(thread) = self.create(&name, account, &self.setup) else { return };
                 let also = self.others();
-                others.extend(also.iter().filter_map(|(account, setup)| self.create(name, account, setup)));
+                others.extend(also.iter().filter_map(|(account, setup)| self.create(&name, account, setup)));
                 thread
             }
         };

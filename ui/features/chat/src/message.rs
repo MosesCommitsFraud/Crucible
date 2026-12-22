@@ -1,9 +1,9 @@
 //! What the user and the agent said, and what can be done with it.
 
 use crucible_kit::{Button, Kind, Size, clock};
-use crucible_proto::{Item, ItemId, ItemKind, TurnId};
+use crucible_proto::{Item, ItemId, ItemKind, Quote, TurnId, cited_quotes, quotes_in};
 use crucible_theme::{font, icons, size};
-use rune::{El, Icon, Tx, col, row, text};
+use rune::{Color, Cursor, El, Icon, Tx, col, row, text};
 
 use crate::Chat;
 use crate::attached::{GAP, TIGHT};
@@ -12,6 +12,8 @@ use crate::view::Rows;
 
 /// How much of the column a message of the user may take.
 const WIDEST: f32 = 0.8;
+/// Around the card of a quote.
+const CARD_GAP: f32 = 9.0;
 
 impl<S: 'static> Rows<'_, S> {
     pub(crate) fn user(&self, state: &S, id: ItemId) -> El {
@@ -35,9 +37,9 @@ impl<S: 'static> Rows<'_, S> {
                     size::MESSAGE_RADIUS,
                 ])
                 .fill(theme.t.message)
-                .child(self.said(state, id, said))
+                .child(self.parts(state, id, said))
         });
-        let words = said.clone();
+        let words = cited_quotes(said);
         let copy = (!words.is_empty()).then(|| {
             self.tool(&icons::COPY, self.look.texts.copy_message, "copy")
                 .on_press(move |_: &mut S, tx: &mut Tx| tx.copy(words.clone()))
@@ -60,8 +62,54 @@ impl<S: 'static> Rows<'_, S> {
             .child(about.mt(4.0))
     }
 
+    /// What the user wrote, with a card for each part of an answer it refers to.
+    fn parts(&self, state: &S, id: ItemId, said: &str) -> El {
+        let quotes = quotes_in(said);
+        if quotes.is_empty() {
+            return self.said(state, &id.to_string(), id, said);
+        }
+        let mut parts = col().gap(CARD_GAP);
+        let mut from = 0;
+        for (at, (range, quote)) in quotes.into_iter().enumerate() {
+            let before = said[from..range.start].trim();
+            let before = (!before.is_empty()).then(|| {
+                let key = format!("{id}-{at}");
+                self.said(state, &key, id, before).key(key.clone())
+            });
+            parts = parts.children(before).child(self.quoted(state, at, &quote));
+            from = range.end;
+        }
+        let rest = said[from..].trim();
+        let key = format!("{id}-rest");
+        parts.children((!rest.is_empty()).then(|| self.said(state, &key, id, rest).key(key.clone())))
+    }
+
+    /// Leads to the answer it is from.
+    fn quoted(&self, state: &S, at: usize, quote: &Quote) -> El {
+        let t = &self.look.theme.t;
+        let (access, item) = (self.access, quote.item);
+        let (rest, over) = if self.look.theme.dark { (0.35, 0.5) } else { (0.1, 0.14) };
+        let words = text(quote.line()).font(font::UI).color(t.muted_foreground).wrap().wrap_anywhere();
+        let card = col()
+            .key(format!("quote-{at}"))
+            .px(10.0)
+            .py(6.0)
+            .radius(size::CONTROL_RADIUS)
+            .fill(Color::BLACK.alpha(rest))
+            .child(words.max_lines(2));
+        if !(access.has_answer)(state, item) {
+            return card;
+        }
+        card.hover_fill(Color::BLACK.alpha(over))
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .role("button")
+            .label(format!("{}: {}", self.look.texts.to_quoted, quote.line()))
+            .on_press(move |state: &mut S, tx: &mut Tx| (access.show_answer)(state, item, tx))
+    }
+
     /// What the user wrote, as they wrote it. Only where it has marks of Markdown it is more than text.
-    fn said(&self, state: &S, id: ItemId, said: &str) -> El {
+    fn said(&self, state: &S, key: &str, id: ItemId, said: &str) -> El {
         let theme = &self.look.theme;
         let found = self.chat.found_in(id);
         let skills = (self.access.skills)(state).iter();
@@ -69,7 +117,7 @@ impl<S: 'static> Rows<'_, S> {
         let skills: Vec<_> = skills.map(|it| (it.name.clone(), it.detail.clone())).collect();
         if is_marked(said) || names_any(said, &skills) {
             let style = theme.markdown().text(theme.text);
-            let shown = self.written(&id.to_string(), said, false, style, Some(skills), found);
+            let shown = self.written(key, said, false, style, Some(skills), found);
             return shown.hard_breaks(true).build(&theme.kit);
         }
         let found = found.map(|(words, current)| {

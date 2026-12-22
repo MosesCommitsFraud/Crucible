@@ -24,6 +24,8 @@ pub const CHAT: Access<App> = Access {
     go_back: App::go_back,
     can_branch_off: App::can_branch_off,
     branch_off: App::go_back,
+    has_answer: App::has_answer,
+    show_answer: App::show_answer,
     can_rewind: App::can_rewind,
     rewind: App::rewind,
     can_fork: App::can_fork_after,
@@ -147,6 +149,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         },
     );
     let bar = if lights > 0.0 || buttons > 0.0 { look.bar } else { 0.0 };
+    crate::cite::tools(app, &look, cx, &mut layer);
     tabs::sheet(app, &look, stands, bar, &mut layer);
     settings::window(app, &look, cx.window_size(), bar, &mut layer);
     sidebar::menus(app, &look, &mut layer);

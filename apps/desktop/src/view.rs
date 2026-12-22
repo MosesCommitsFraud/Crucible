@@ -6,6 +6,7 @@ use crucible_proto::Project;
 use crucible_theme::{Theme, Tokens, Wishes, font, size};
 use rune::{Color, Cx, Edge, El, SystemContrast, Titlebar, col, el, row, text};
 
+use crate::afar::PICTURE;
 use crate::app::App;
 use crate::attach;
 use crate::beyond;
@@ -36,7 +37,7 @@ pub const CHAT: Access<App> = Access {
     reply: App::reply_to,
     shows_changes: App::shows_changes,
     show_changes: App::show_changes_of,
-    picture: |app, path| app.pictures.get(path),
+    picture: |app, path| app.pictures.get(&app.file_here(path, None, PICTURE)?.to_string_lossy()),
     image_at: |app, source| image_at(app, &app.thread()?.workdir, source),
     clip: |app, look, source| previews::in_talk(app, look, &app.thread()?.workdir, source),
     film: previews::tile,
@@ -109,6 +110,7 @@ pub fn dressed<S>(
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     app.previews.begin();
+    app.afar.begin();
     // The window is still measured in points of the size it was last drawn at.
     let (wide, high) = cx.window_size();
     let room = (wide * app.drawn.get(), high * app.drawn.get());

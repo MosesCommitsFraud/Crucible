@@ -428,6 +428,7 @@ pub struct App {
     pub attached: HashMap<Option<ThreadId>, Attached>,
     pub pictures: Pictures,
     pub previews: crate::previews::Previews,
+    pub afar: crate::afar::Afar,
     pub emblems: Emblems,
     pub suggestions: crate::suggest::Suggestions,
     pub math: rune_kit::math::Client,
@@ -822,6 +823,7 @@ impl App {
             enlarged_page: None,
             pages: crate::html::Pages::default(),
             previews: Default::default(),
+            afar: Default::default(),
             pictures: Pictures::default(),
             emblems: Emblems::default(),
             suggestions: crate::suggest::Suggestions::default(),
@@ -1009,6 +1011,7 @@ impl App {
     /// Continues where the last window stopped, and writes down what changes from now on.
     pub fn remember(&mut self, folder: &Path) -> anyhow::Result<()> {
         let (memory, kept) = Memory::open(folder)?;
+        self.afar.start(folder);
         let drafts = kept.drafts.into_iter().map(|(thread, text)| (Some(thread), text));
         for (thread, text) in drafts.chain([(None, kept.draft)]).filter(|it| !it.1.is_empty()) {
             let edit = self.editing(text);
@@ -1543,6 +1546,8 @@ impl App {
             News::Mentionable(place, paths) => self.mentionable(place, paths),
             News::Files(thread, result) => self.files_listed(thread, result),
             News::File(thread, path, asked, content) => self.file_read(thread, &path, asked, content),
+            News::Fetching(number) => self.fetching(number),
+            News::Fetched(number, result) => self.fetched(number, result),
             News::WrittenFile(thread, path, done) => self.file_written(thread, path, done),
             News::SavedFile(thread, path, result) => self.file_saved(thread, &path, result),
             News::RestoredDatabase(result) => self.restored_database(result),
@@ -2208,6 +2213,8 @@ impl App {
         self.chat.clear();
         self.servers.clear();
         self.pictures.forget();
+        self.previews.forget();
+        self.afar.clear();
         self.forget_pages();
         self.review.clear();
         self.settle_front();

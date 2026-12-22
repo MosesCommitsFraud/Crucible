@@ -13,7 +13,6 @@ use crate::hosts::HostSeen;
 use crate::ids::{CommandId, HandoverId, ProjectId, RequestId, TerminalId, ThreadId};
 use crate::issues::IssueQuery;
 use crate::machine::{Machine, MachineAct, MachineNow, MachineSeen};
-use crate::model::IgnoredFile;
 use crate::model::{
     Account, AccountSetup, AgentSession, AgentSessions, Attachment, Blamed, Broken, Changes, ClassModel,
     Cloning, Command, Compared, Content, Conversation, Discussing, Elsewhere, Event, Files, Folder, Found,
@@ -27,6 +26,7 @@ use crate::model::{
     Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
+use crate::model::{FilePart, IgnoredFile};
 use crate::model::{ForgeHost, Publish, Published};
 use crate::profiles::Cookies;
 use crate::pulls::PullQuery;
@@ -1181,6 +1181,13 @@ pub enum Call {
         thread: ThreadId,
         path: String,
     },
+    /// What is in one of the [`Files`] from this byte on, whatever kind it is. Answered with
+    /// [`Reply::FilePart`].
+    FilePart {
+        thread: ThreadId,
+        path: String,
+        from: u64,
+    },
     /// Writes a file that was read before. Refused if it has changed since then.
     SaveFile {
         thread: ThreadId,
@@ -1592,6 +1599,7 @@ pub enum Reply {
     Spent(Spent),
     SpentElsewhere(Elsewhere),
     File(Content),
+    FilePart(FilePart),
     Saved {
         version: String,
     },
@@ -2237,6 +2245,7 @@ mod tests {
             },
             Call::IgnoredFiles { project: ProjectId::new(), words: "env".into() },
             Call::TakeFile { project: ProjectId::new(), path: ".env".into() },
+            Call::FilePart { thread, path: "a.png".into(), from: 7 },
             Call::PlaceFile { project: ProjectId::new(), path: ".env".into(), data: Blob(vec![1]) },
             Call::StopClone { project: ProjectId::new() },
             Call::Clones,

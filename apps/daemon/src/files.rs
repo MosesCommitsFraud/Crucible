@@ -3,14 +3,15 @@
 use std::collections::VecDeque;
 use std::fs;
 use std::hash::{Hash, Hasher};
-use std::io::{ErrorKind, Read, Write};
+use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
 use crucible_proto::{
-    Blob, Content, Failure, FailureKind, Files, Found, FoundLine, IgnoredFile, Reason, Reply, Strictly,
+    Blob, Content, Failure, FailureKind, FilePart, Files, Found, FoundLine, IgnoredFile, Reason, Reply,
+    Strictly,
 };
 
 /// Nobody looks through more.
@@ -103,9 +104,7 @@ pub async fn read(folder: PathBuf, path: String) -> Result<Reply, Failure> {
         let size = known.len();
         if size > LARGEST {
             // Not worth reading it only to know that.
-            let changed = known.modified().ok().and_then(|it| it.duration_since(UNIX_EPOCH).ok());
-            let version = format!("{size}-{}", changed.unwrap_or_default().as_nanos());
-            return Ok(Reply::File(Content::Large { bytes: size, version }));
+            return Ok(Reply::File(Content::Large { bytes: size, version: written(&known) }));
         }
         let bytes = fs::read(&path).map_err(gone)?;
         let version = version(&bytes);
@@ -115,6 +114,25 @@ pub async fn read(folder: PathBuf, path: String) -> Result<Reply, Failure> {
         }))
     })
     .await
+}
+
+/// What stands in a file from there on, as much of it as goes into one answer.
+pub async fn part(folder: PathBuf, path: String, from: u64) -> Result<Reply, Failure> {
+    blocking(move || {
+        let mut file = fs::File::open(inside(&folder, &path)?).map_err(gone)?;
+        let known = file.metadata().map_err(gone)?;
+        file.seek(SeekFrom::Start(from)).map_err(gone)?;
+        let mut data = Vec::new();
+        file.take(FilePart::LARGEST as u64).read_to_end(&mut data).map_err(gone)?;
+        Ok(Reply::FilePart(FilePart { data: Blob(data), bytes: known.len(), version: written(&known) }))
+    })
+    .await
+}
+
+/// The version of a file without reading it.
+fn written(known: &fs::Metadata) -> String {
+    let changed = known.modified().ok().and_then(|it| it.duration_since(UNIX_EPOCH).ok());
+    format!("{}-{}", known.len(), changed.unwrap_or_default().as_nanos())
 }
 
 /// The small ones that Git ignores, with their size. What is in them is not read.
@@ -405,6 +423,30 @@ mod tests {
         assert_eq!(reason(put("web/.env", b"other").await), Some(Reason::FileExists));
         assert_eq!(fs::read(to.path().join("web/.env")).unwrap(), data.0);
         assert_eq!(reason(put("../out", b"x").await), Some(Reason::NoFile));
+    }
+
+    #[tokio::test]
+    async fn a_large_file_comes_in_parts() {
+        let around = tempfile::tempdir().unwrap();
+        let folder = around.path().join("project");
+        fs::create_dir(&folder).unwrap();
+        let whole: Vec<u8> = (0..FilePart::LARGEST + 3).map(|it| it as u8).collect();
+        fs::write(folder.join("film"), &whole).unwrap();
+        fs::write(around.path().join("secret"), "x").unwrap();
+        let part = async |path: &str, from| part(folder.clone(), path.into(), from).await;
+        let read = async |from: usize| match part("film", from as u64).await.unwrap() {
+            Reply::FilePart(it) => it,
+            other => panic!("{other:?}"),
+        };
+        let (first, second) = (read(0).await, read(FilePart::LARGEST).await);
+        assert_eq!([&*first.data.0, &*second.data.0].concat(), whole);
+        assert_eq!((first.bytes, &first.version), (whole.len() as u64, &second.version));
+        assert!(read(whole.len() + 5).await.data.0.is_empty());
+        fs::write(folder.join("film"), "new").unwrap();
+        assert_ne!(read(0).await.version, first.version);
+        assert_eq!(reason(part("../secret", 0).await), Some(Reason::NoFile));
+        let whole = around.path().join("secret").to_string_lossy().into_owned();
+        assert_eq!(reason(part(&whole, 0).await), Some(Reason::NoFile));
     }
 
     #[tokio::test]

@@ -286,6 +286,7 @@ impl App {
             Update::Terminals { terminals } => self.terminals_of(Some(address), terminals),
             Update::Resumed => {
                 (other.reach, other.tries) = (Reach::Connected, 0);
+                self.afar.try_again();
                 self.ask_accounts_of(address);
                 self.ask_hosts_of(Some(address));
                 self.ask_kin();
@@ -295,6 +296,7 @@ impl App {
                 (other.reach, other.tries) = (Reach::Connected, 0);
                 other.terms = Some(overview.terms);
                 other.defaults = overview.defaults.clone();
+                self.afar.try_again();
                 self.take_over(Some(address), overview);
                 self.ask_accounts_of(address);
                 self.ask_hosts_of(Some(address));

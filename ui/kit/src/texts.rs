@@ -2076,6 +2076,9 @@ texts! {
     usual_program: "Standardprogramm", "Default program";
     show_in_folder: "Im Ordner zeigen", "Show in its folder";
     file_loading: "Datei wird geladen", "Loading file";
+    loaded_of: "{} von {} geladen", "{} of {} loaded";
+    copy_begun: "„{}“ wird gespeichert", "Saving “{}”";
+    copy_saved: "„{}“ gespeichert", "Saved “{}”";
     image_loading: "Bild wird geladen …", "Loading image...";
     image_fit: "Bild einpassen", "Fit image";
     image_actual: "Tatsächliche Bildgröße", "Actual image size";

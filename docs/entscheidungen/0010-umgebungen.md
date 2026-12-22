@@ -44,6 +44,7 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 - Projekte, Threads und Terminals haben überall eindeutige Kennungen. Daran erkennt das Fenster, welcher Daemon gemeint ist.
 - Anbieter, Konten und Modelle sind die des Rechners, auf dem gearbeitet wird. Die Seiten „Anbieter“, „Nutzung“ und „Speicher“ zeigen nur diesen Rechner.
 - Was nur hier geht, wird dort nicht angeboten: Ordner und Dateien in anderen Programmen öffnen, der Papierkorb, lokale Ports. Bilder lassen sich anhängen, andere Dateien von hier nicht.
+- Was im Ordner eines Threads dort liegt, holt das Fenster in Stücken von höchstens 512 KB, wenn es gezeigt oder kopiert werden soll. Der Daemon dort prüft bei jedem Stück, dass die Datei in dem Ordner liegt. Ändert sie sich dabei, beginnt es von vorn. Gezeigtes bleibt nur, solange der Thread offen ist.
 - Einen Ordner dort sucht man im Fenster aus, weil der Dialog des Systems ihn nicht kennt.
 - Einen Rechner zu entfernen trennt nur die Verbindung. Dort bleibt alles, wie es ist.
 

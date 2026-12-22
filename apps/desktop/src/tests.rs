@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod adding;
+mod afar;
 mod alike;
 mod archive;
 mod arranging;

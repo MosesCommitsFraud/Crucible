@@ -71,7 +71,7 @@ impl<S: 'static> Rows<'_, S> {
             return shown.build(&theme.kit);
         }
         let found = found.map(|(words, current)| {
-            Chat::found_where(words, said).into_iter().map(move |it| theme.kit.find_highlight(it, current))
+            Chat::found_where(words, said).into_iter().map(move |it| theme.found.highlight(it, current))
         });
         text(said.to_owned())
             .font(font::CHAT)

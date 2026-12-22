@@ -100,7 +100,7 @@ impl Theme {
             None => key(&name),
             Some(it) => it.as_str().filter(|it| is_key(it)).ok_or(Fault::Key)?.to_owned(),
         };
-        if TAKEN.contains(&key.as_str()) {
+        if is_taken(&key) {
             return Err(Fault::Reserved(key));
         }
         let seed = |name: &str| match file.get(name) {
@@ -233,6 +233,11 @@ pub fn label(name: &str) -> Option<String> {
 fn is_key(key: &str) -> bool {
     let fits = |it: u8| it.is_ascii_lowercase() || it.is_ascii_digit() || it == b'-';
     (1..=48).contains(&key.len()) && !key.starts_with('-') && key.bytes().all(fits)
+}
+
+/// Whether no theme of the user's may have this key.
+pub fn is_taken(key: &str) -> bool {
+    TAKEN.contains(&key)
 }
 
 /// The key a theme of this name gets.

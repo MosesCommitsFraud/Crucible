@@ -69,7 +69,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     } else {
         cx.set_titlebar(Titlebar::new(bar * zoom).controls(false));
     }
-    let dark = app.settings.dark(cx.system_dark());
+    let (tokens, dark) = app.seen(cx.system_dark());
     // "Increase contrast" on macOS, a contrast theme on Windows, "High contrast" on GNOME.
     let build = if cx.system_increased_contrast() { Theme::clearer } else { Theme::new };
     // A contrast theme of Windows brings its own colours, and every app is to draw with them.
@@ -77,7 +77,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let wishes = app.settings.wishes();
     let theme = match &asked {
         Some(asks) => Theme::forced(asks, wishes),
-        None => build(&app.tokens(dark), dark, wishes),
+        None => build(&tokens, dark, wishes),
     };
     let look = Look {
         theme: Rc::new(theme),
@@ -128,6 +128,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     );
     let bar = if lights > 0.0 || buttons > 0.0 { look.bar } else { 0.0 };
     settings::window(app, &look, cx.window_size(), bar, &mut layer);
+    themes::panel(app, &look, cx.window_size(), &mut layer);
     palette::palette(app, &look, &mut layer);
     making::dialog(app, &look, &mut layer);
     others::dialogs(app, &look, &mut layer);

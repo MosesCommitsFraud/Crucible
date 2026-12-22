@@ -275,7 +275,7 @@ fn excerpt(app: &App, hit: &SaidLine, look: &Look) -> El {
         .color(t.muted_foreground.alpha(t.muted_foreground.a * 0.85))
         .truncate()
         .text_highlights(
-            said::marks(words, &hit.text).into_iter().map(|it| look.theme.kit.find_highlight(it, false)),
+            said::marks(words, &hit.text).into_iter().map(|it| look.theme.found.highlight(it, false)),
         )
 }
 

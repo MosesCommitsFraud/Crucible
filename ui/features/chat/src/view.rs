@@ -70,7 +70,7 @@ pub fn transcript<S: 'static>(
                 // What was gone to from elsewhere is marked as a whole. A search marks its words.
                 let is_sought = |it: &ItemId| chat.sought.is_some_and(|sought| sought.1 == *it);
                 if !chat.finds_words() && matches!(shown, Row::User(it) | Row::Answer(it) if is_sought(it)) {
-                    let mark = look.theme.kit.find_highlight_colors().bg;
+                    let mark = look.theme.found.bg.alpha(0.3);
                     content = content.fill(mark).radius(size::MESSAGE_RADIUS);
                 }
                 let first = if index == 0 { END } else { 0.0 };

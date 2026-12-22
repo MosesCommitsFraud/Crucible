@@ -52,11 +52,10 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
     let (ink, back) = (theme.terminal.text, theme.terminal.back);
     let shown = pane.shared.with(|screen| {
         let hits = pane.finding.as_ref().map(|it| screen.hits(&it.text)).unwrap_or_default();
-        let colors = theme.kit.find_highlight_colors();
-        let marked = if hits.current.is_some() { colors.current_bg } else { theme.text.alpha(0.22) };
+        let marked = if hits.current.is_some() { theme.found.current_bg } else { theme.t.terminal_selection };
         let marks = |row| -> Marks {
             let found = hits.parts.iter().filter(|it| it.row == row);
-            let found = found.map(|it| (it.columns.clone(), colors.bg));
+            let found = found.map(|it| (it.columns.clone(), theme.found.bg));
             found.chain(screen.selected_in(row).map(|it| (it, marked))).collect()
         };
         let rows = (0..screen.rows()).map(|it| (screen.row(it), marks(it))).collect();
@@ -69,6 +68,7 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
         (Some(shown), cursor, screen.scrolled() > 0, (hits.current, hits.count))
     });
     let (shown, cursor, scrolled, hits) = shown.unwrap_or_default();
+    let mark = theme.t.terminal_cursor;
     let caret = cursor.map(|cursor| {
         let (left, top) = (f32::from(cursor.column) * width, f32::from(cursor.row) * height);
         let place = el().key("caret").absolute(left, top).size(width, height);
@@ -81,11 +81,9 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
             return place.w(FONT_ROOM).child(row().fill(theme.text).child(words));
         }
         match cursor.shape {
-            Shape::Block => place.fill(theme.text.alpha(0.5)),
-            Shape::Underline => {
-                place.child(el().absolute(0.0, height - 2.0).size(width, 2.0).fill(theme.text))
-            }
-            Shape::Beam => place.child(el().absolute(0.0, 0.0).size(2.0, height).fill(theme.text)),
+            Shape::Block => place.fill(mark.alpha(mark.a * 0.5)),
+            Shape::Underline => place.child(el().absolute(0.0, height - 2.0).size(width, 2.0).fill(mark)),
+            Shape::Beam => place.child(el().absolute(0.0, 0.0).size(2.0, height).fill(mark)),
         }
     });
     let link =

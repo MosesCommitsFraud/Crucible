@@ -128,7 +128,7 @@ fn line<S: 'static>(hit: &FoundLine, words: &FoldSearcher, look: &Look, access: 
         .color(theme.text)
         .truncate()
         .shrink()
-        .text_highlights(marks.into_iter().map(|it| theme.kit.find_highlight(it, false)));
+        .text_highlights(marks.into_iter().map(|it| theme.found.highlight(it, false)));
     let (path, number) = (hit.path.clone(), hit.line);
     row()
         .key(format!("line-{number}"))

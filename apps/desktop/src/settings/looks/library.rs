@@ -2,12 +2,12 @@
 
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_theme::{Named, font, icons, size};
-use rune::{Color, Cursor, El, FileDialogOptions, Icon, Shadow, Tx, col, icon, row, text};
+use rune::{Color, Cursor, El, FileDialogOptions, Icon, Tx, col, icon, row, text};
 
 use super::preview::{ball, sample};
 use crate::app::App;
 use crate::reason::own;
-use crate::themes::{Choice, Own};
+use crate::themes::{Choice, NAME, Own, lifted};
 
 const BETWEEN: f32 = 8.0;
 /// No card is narrower where there is room for it.
@@ -17,12 +17,15 @@ const RING: f32 = 68.0;
 
 /// The heading with what makes new themes.
 pub fn head(look: &Look) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
+    let (t, texts, dark) = (&look.theme.t, look.texts, look.theme.dark);
     let words = text(texts.themes).key("title").font(font::SECTION).color(t.foreground);
     let make = Button::new(texts.create_theme)
         .size(Size::Xs)
         .glyph(&icons::PAINTBRUSH)
-        .build(look, App::new_theme)
+        .build(look, move |app: &mut App, tx: &mut Tx| {
+            app.new_theme(dark);
+            tx.focus(NAME, false);
+        })
         .key("create");
     let add = Button::new(texts.add_theme)
         .size(Size::Xs)
@@ -68,7 +71,7 @@ pub fn cards(app: &App, look: &Look, room: f32) -> El {
 
 fn card(app: &App, look: &Look, choice: Choice, own: Option<&Own>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let name = app.themes.name(choice, texts);
+    let (name, dark) = (app.themes.name(choice, texts), look.theme.dark);
     let halves = [false, true].map(|dark| sample(app, choice, dark).map(|it| (dark, it)));
     let both = halves.iter().flatten().count() == 2;
     let help = match (both, halves[0].is_some()) {
@@ -104,12 +107,18 @@ fn card(app: &App, look: &Look, choice: Choice, own: Option<&Own>) -> El {
     };
     let copy = act(&icons::COPY, texts.duplicate_named, texts.duplicate_theme, Kind::Ghost)
         .key("copy")
-        .on_press(move |app: &mut App| app.copy_theme(choice, texts));
+        .on_press(move |app: &mut App, tx: &mut Tx| {
+            app.copy_theme(choice, dark, texts);
+            tx.focus(NAME, false);
+        });
     let changes = own.into_iter().flat_map(|own| {
         let (id, file_name) = (own.id, Some(own.file_name()));
         let edit = act(&icons::PEN_LINE, texts.edit_named, texts.edit_theme, Kind::Ghost)
             .key("edit")
-            .on_press(move |app: &mut App| app.edit_theme(id));
+            .on_press(move |app: &mut App, tx: &mut Tx| {
+                app.edit_theme(id, dark);
+                tx.focus(NAME, false);
+            });
         let export = act(&icons::UPLOAD, texts.export_named, texts.export_theme, Kind::Ghost)
             .key("export")
             .on_press(move |_: &mut App, tx: &mut Tx| {
@@ -160,22 +169,13 @@ fn card(app: &App, look: &Look, choice: Choice, own: Option<&Own>) -> El {
 /// The sign on the ball of the version that is in use.
 fn badge(look: &Look, glyph: &'static Icon) -> El {
     let t = &look.theme.t;
-    let shade = |blur: f32, spread: f32| Shadow {
-        y: 1.0,
-        blur,
-        spread,
-        color: Color::BLACK.alpha(0.1),
-        ..Shadow::default()
-    };
-    row()
+    lifted(row())
         .key("badge")
         .absolute(RING - 22.0, RING - 22.0)
         .size(20.0, 20.0)
         .radius(10.0)
         .fill(t.background)
         .border(1.0, t.border.alpha(t.border.a * 0.7))
-        .box_shadow(shade(3.0, 0.0))
-        .box_shadow(shade(2.0, -1.0))
         .center()
         .child(icon(glyph, 12.0).color(t.foreground))
         .a11y_hidden()

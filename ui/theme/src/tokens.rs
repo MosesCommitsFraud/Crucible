@@ -46,6 +46,8 @@ pub struct Tokens {
     /// A file or a folder that is named in a text.
     pub mention: Color,
     /// Around the field where messages are written.
+    /// Where a message is written, which covers the window as much as the user wants.
+    pub composer: Color,
     pub composer_edge: Color,
     pub message_foreground: Color,
     pub border: Color,
@@ -107,7 +109,6 @@ struct Fixed {
     success_foreground: Rgb,
     mention: Rgb,
     question_foreground: Rgb,
-    composer_edge: Color,
     scrollbar: Color,
     scrollbar_hover: Color,
     /// How much of the window a dialog covers.
@@ -127,7 +128,6 @@ impl Fixed {
             success_foreground: pick(0x00d492, 0x007a55),
             mention: pick(0x0d9ab4, 0x006d80),
             question_foreground: pick(0xa3b3ff, 0x4f39f6),
-            composer_edge: if dark { Color::WHITE.alpha(0.05) } else { Color::BLACK.alpha(0.08) },
             scrollbar: bar(0.36, 0xd9d9d9),
             scrollbar_hover: bar(0.45, 0xbfbfbf),
             dim: if dark { 0.64 } else { 0.60 },
@@ -146,6 +146,12 @@ impl Tokens {
         // They also stand on a row that the pointer is on.
         let grounds = [ground, popover, popover.under(ink, 0.04)];
         let said = |it: Rgb| it.legible(&grounds, p.get(Role::Text).rgb).color();
+        // In the dark the edge of a field on the window is enough for the composer.
+        let edge = if dark {
+            of(Role::Canvas).mix(of(Role::Input).alpha(1.0), 0.3)
+        } else {
+            of(Role::ToolbarBorder)
+        };
         Self {
             background: of(Role::Canvas),
             foreground: of(Role::Text),
@@ -172,7 +178,8 @@ impl Tokens {
             accent_foreground: of(Role::AccentSurfaceForeground),
             prose: of(Role::Text).alpha(0.9),
             mention: said(fixed.mention),
-            composer_edge: fixed.composer_edge,
+            composer: of(Role::SurfaceRaised),
+            composer_edge: edge,
             message: of(Role::MessageSurface),
             message_foreground: of(Role::MessageForeground),
             border: of(Role::Border),
@@ -266,7 +273,8 @@ impl Tokens {
             accent_foreground: foreground,
             prose: foreground.alpha(0.9),
             mention: fixed.mention.color(),
-            composer_edge: fixed.composer_edge,
+            composer: raised,
+            composer_edge: if dark { white.alpha(0.05) } else { Color::BLACK.alpha(0.08) },
             message: flat(0x1e1e1e, 0xebebed),
             message_foreground: foreground,
             border,

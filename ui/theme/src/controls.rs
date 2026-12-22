@@ -14,20 +14,24 @@ pub(crate) fn faint_grounds(kit: &Kit, code: Color) -> [Color; 4] {
     [kit.c.bg_base, kit.c.surface_raised, kit.c.layer_01, code]
 }
 
-/// What opens lets the window behind it show through, blurred. It covers `glass` percent of it, and a little more in
-/// a menu so that its lines stay readable.
-fn frosted(dark: bool, glass: u16) -> PopupBackdrop {
+/// What lies above the window lets it show through, blurred, and covers `glass` percent of it.
+pub(crate) fn glass(dark: bool, glass: u16) -> PopupBackdrop {
     let share = f32::from(glass.min(100)) / 100.0;
     let blur = match (glass >= 100, dark) {
         (true, _) => 0.0,
         (_, true) => 16.0,
         _ => 12.0,
     };
-    PopupBackdrop::frosted(blur, 0.18 + 0.82 * share)
+    PopupBackdrop::frosted(blur, share)
+}
+
+/// A menu covers a little more, so that its lines stay readable.
+fn frosted(it: PopupBackdrop) -> PopupBackdrop {
+    PopupBackdrop::frosted(it.sigma, 0.18 + 0.82 * it.fill_alpha)
 }
 
 /// `floor` is the contrast the faintest writing is held to.
-pub(crate) fn shape(kit: &mut Kit, t: &Tokens, dark: bool, glass: u16, floor: f32) {
+pub(crate) fn shape(kit: &mut Kit, t: &Tokens, dark: bool, percent: u16, floor: f32) {
     colours(kit, t, dark, floor);
     kit.ty.ui = font::UI;
     kit.ty.ui_medium = font::UI_MEDIUM;
@@ -50,7 +54,7 @@ pub(crate) fn shape(kit: &mut Kit, t: &Tokens, dark: bool, glass: u16, floor: f3
     kit.elevation.switch_off = Vec::new();
     kit.elevation.elements = Vec::new();
     measures(kit, t, dark);
-    kit.metrics.popup_backdrop = Some(frosted(dark, glass));
+    kit.metrics.popup_backdrop = Some(frosted(glass(dark, percent)));
 }
 
 fn colours(kit: &mut Kit, t: &Tokens, dark: bool, floor: f32) {

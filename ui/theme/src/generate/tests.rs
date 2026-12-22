@@ -89,3 +89,11 @@ fn what_is_written_in_a_made_theme_can_be_read() {
         }
     }
 }
+
+#[test]
+fn a_family_is_what_changes_with_its_first() {
+    let family = |it: Role| it.family().collect::<Vec<_>>();
+    assert_eq!(family(Role::Border), [Role::ToolbarBorder, Role::Border, Role::SidebarBorder]);
+    assert_eq!(family(Role::TextMuted), [Role::TextMuted]);
+    assert!(family(Role::Warning).contains(&Role::WarningSurface));
+}

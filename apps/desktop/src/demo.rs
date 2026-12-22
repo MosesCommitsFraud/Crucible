@@ -825,8 +825,17 @@ const OWN: &[Scene] = &[
     ("theme-own", |app| {
         overview(app);
         app.page = Some(Page::Appearance);
+        app.new_theme(true);
+    }),
+    ("theme-all", |app| {
+        conversation(app, TurnState::Finished);
         app.settings.theme = themes::both(Named::Iris);
-        app.mixed_theme();
+        app.copy_theme(themes::Choice::Named(Named::Iris), true, &crucible_kit::ENGLISH);
+    }),
+    ("theme-mixing", |app| {
+        conversation(app, TurnState::Finished);
+        app.new_theme(true);
+        app.mix(crucible_theme::Role::Accent);
     }),
     ("start", |app| {
         overview(app);

@@ -6,6 +6,7 @@ mod chat;
 mod notices;
 mod rows;
 mod speed;
+mod theme_editor;
 mod themes;
 mod usage;
 
@@ -5775,17 +5776,6 @@ fn the_smallest_window_shows_every_choice_of_the_settings_whole() {
         assert_eq!(row.len(), in_a_row, "{width}");
         assert!(row.windows(2).all(|it| it[1][0] >= it[0][0] + it[0][2]), "{width}: {row:?}");
         assert!(row.iter().all(|it| inside(width, *it)), "{width}: {row:?}");
-
-        // The colours of one's own theme: neither column covers the other.
-        let mut window = Window::sized((width, 1500.0), |app| *app = scene("theme-own"));
-        window.settle();
-        let left = window.rect("left", |it| it.path.ends_with("/editor/colors/left"));
-        let right = window.rect("right", |it| it.path.ends_with("/editor/colors/right"));
-        assert!(
-            right[1] >= left[1] + left[3] || right[0] >= left[0] + left[2],
-            "{width}: {left:?} {right:?}"
-        );
-        assert!(inside(width, left) && inside(width, right), "{width}: {left:?} {right:?}");
     }
 }
 

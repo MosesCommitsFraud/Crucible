@@ -413,6 +413,9 @@ pub struct App {
     pub doomed: HashMap<ThreadId, Doom>,
     pub going_back: Option<GoingBack>,
     pub leaving: Option<Leaving>,
+    /// How often that was asked, and the newest question it answers.
+    pub leaving_asked: u64,
+    pub leaving_known: u64,
     /// The pull request of a thread's branch, as the forge said last.
     pub pull: Option<(ThreadId, Pull)>,
     /// The forge says that this thread's branch has none.
@@ -598,6 +601,8 @@ impl App {
             doomed: HashMap::new(),
             going_back: None,
             leaving: None,
+            leaving_asked: 0,
+            leaving_known: 0,
             pull: None,
             no_pull: None,
             storage: Storage::default(),
@@ -871,7 +876,8 @@ impl App {
             }
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
-            News::Outgoing(thread, found) => self.outgoing(thread, found),
+            News::Outgoing(thread, asked, found) => self.outgoing_answered(thread, asked, found),
+            News::Committed(thread, found) => self.outgoing(thread, found),
             News::Pull(thread, pull, missing) => self.pulled(thread, pull, missing),
             News::Pulls(project, ended, result) => {
                 self.namable_pulls(project, ended, &result);
@@ -1144,7 +1150,8 @@ impl App {
                 let ignore_space = self.review.ignores_space();
                 self.looking = Some(Looking { thread, span: span.clone(), ignore_space, again: false });
                 link.changes(thread, span, ignore_space);
-                link.outgoing(thread);
+                self.leaving_asked += 1;
+                link.outgoing(thread, self.leaving_asked);
             }
         }
     }

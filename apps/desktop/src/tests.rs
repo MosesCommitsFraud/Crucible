@@ -3193,6 +3193,20 @@ fn work_is_committed_and_pushed_from_the_window() {
 }
 
 #[test]
+fn an_older_answer_does_not_take_away_the_message_of_a_commit() {
+    let mut window = Window::new(|app| *app = scene("commit-message"));
+    let thread = window.rt.state.open.unwrap();
+    let open = window.rt.state.leaving.as_ref().unwrap().found.clone();
+    let committed = Outgoing { uncommitted: false, ..open.clone() };
+    let written = |window: &Window| window.rt.state.leaving.as_ref().unwrap().message.is_some();
+    window.rt.update(|app, _| app.hear(News::Outgoing(thread, 2, Some(open))));
+    window.rt.update(|app, _| app.hear(News::Outgoing(thread, 1, Some(committed.clone()))));
+    assert!(written(&window) && window.rt.state.leaving.as_ref().unwrap().found.uncommitted);
+    window.rt.update(|app, _| app.hear(News::Outgoing(thread, 3, Some(committed))));
+    assert!(!written(&window));
+}
+
+#[test]
 fn a_new_thread_can_work_in_a_worktree_of_its_own() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

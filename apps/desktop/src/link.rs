@@ -77,8 +77,10 @@ pub enum News {
     Changes(ThreadId, Result<Option<Changes>, Failure>),
     /// What differs now from a state that was kept, or nothing if it was not.
     ChangesSince(ThreadId, Kept, Option<Changes>),
-    /// What of a thread's work has not left its folder yet.
-    Outgoing(ThreadId, Option<Outgoing>),
+    /// What of a thread's work has not left its folder yet, with the number of the question.
+    Outgoing(ThreadId, u64, Option<Outgoing>),
+    /// The same after a commit whose push is still under way.
+    Committed(ThreadId, Option<Outgoing>),
     /// The pull request of a thread's branch, if there is one the forge knows.
     /// And whether the forge says that there is none.
     Pull(ThreadId, Option<Pull>, bool),
@@ -257,7 +259,7 @@ enum Wish {
     ChangesSince(ThreadId, Kept),
     Discard(ThreadId, Option<Kept>, Vec<String>, Option<Section>),
     Restore(ThreadId, Kept),
-    Outgoing(ThreadId),
+    Outgoing(ThreadId, u64),
     Pull(ThreadId),
     Pulls(ProjectId, bool),
     PullDetail(ProjectId, u64),
@@ -370,7 +372,7 @@ impl Wish {
             | Self::ChangesSince(it, _)
             | Self::Discard(it, ..)
             | Self::Restore(it, _)
-            | Self::Outgoing(it)
+            | Self::Outgoing(it, _)
             | Self::Pull(it)
             | Self::ActOnPull(it, _)
             | Self::Commit(it, ..)
@@ -799,8 +801,8 @@ impl Link {
         self.wish(Wish::Discard(thread, since, paths, section));
     }
 
-    pub fn outgoing(&self, thread: ThreadId) {
-        self.wish(Wish::Outgoing(thread));
+    pub fn outgoing(&self, thread: ThreadId, asked: u64) {
+        self.wish(Wish::Outgoing(thread, asked));
     }
 
     pub fn pull(&self, thread: ThreadId) {
@@ -1288,12 +1290,12 @@ async fn serve(
                         _ => None,
                     });
                 }
-                Some(Wish::Outgoing(thread)) => {
+                Some(Wish::Outgoing(thread, asked)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         // The changes already say if Git does not answer.
                         if let Ok(found) = leave(&client, Call::Outgoing { thread }).await {
-                            report(News::Outgoing(thread, found));
+                            report(News::Outgoing(thread, asked, found));
                         }
                     });
                 }
@@ -1701,7 +1703,7 @@ async fn serve(
                         let mut result = leave(&client, Call::Commit { thread, message, write }).await;
                         if push && let Ok(found) = &result {
                             // It stays committed, also if the server refuses it.
-                            report(News::Outgoing(thread, found.clone()));
+                            report(News::Committed(thread, found.clone()));
                             result = leave(&client, Call::Push { thread }).await;
                         }
                         report(News::Left(thread, result));

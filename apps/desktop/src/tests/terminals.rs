@@ -346,9 +346,10 @@ fn files_and_addresses_in_a_terminal_open_with_a_click() {
 #[test]
 fn a_command_of_an_answer_runs_in_a_terminal() {
     with_thread(|window| {
-        window.rt.update(|app, tx| app.run_in_terminal("echo a-b-c", tx));
+        let folder = PathBuf::from(&window.rt.state.thread().unwrap().workdir);
+        window.rt.update(|app, tx| app.run_in_terminal("mkdir a-b-c", tx));
         until_there(window, 1);
-        // Once as it is written, and once as what it says.
-        window.until(|app| pane(app).is_some_and(|it| it.text().matches("a-b-c").count() >= 2));
+        // By what it does: a line above the prompt may go when the shell draws that again for another size.
+        window.until(|_| folder.join("a-b-c").is_dir());
     });
 }

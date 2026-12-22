@@ -130,7 +130,7 @@ impl Terminals {
             Starts::SignIn(name, how) => {
                 spec.program = Some(how.program);
                 spec.arguments = how.arguments;
-                spec.environment = how.environment.into_iter().collect();
+                spec.environment = how.environment;
                 name
             }
         };

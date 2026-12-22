@@ -15,16 +15,18 @@ use anyhow::{Context, Result};
 use crucible_agent::history::History;
 use crucible_agent::process::{MARK, Program, SharedAccount, start};
 use crucible_agent::question::{Answering, Question};
-use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, SignIn, skills};
+use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, Setup, SignIn, skills};
 use crucible_proto::{Account, Capabilities, Mode, Skill, SkillSource};
 use tokio::process::Command;
 
 pub use install::find;
 use translate::Translator;
 
+const MISSING: &str = "Codex is not installed";
 /// Names the folder with the settings, the login and the conversations.
 const FOLDER: &str = "CODEX_HOME";
 
+#[derive(Clone)]
 pub struct Codex {
     program: Program,
     login: Option<Login>,
@@ -49,42 +51,49 @@ impl Codex {
     }
 
     fn environment(&self) -> Environment {
-        self.login.as_ref().map(|it| (FOLDER, it.folder.clone()))
+        let mut environment = self.program.environment();
+        // Last, so that nothing else takes an account to the login of another.
+        environment.extend(self.own_folder().map(|it| (FOLDER.into(), it.into())));
+        environment
+    }
+
+    /// If it is not where the program has it by itself.
+    fn own_folder(&self) -> Option<PathBuf> {
+        self.login.as_ref().map(|it| it.folder.clone()).or_else(|| self.program.home())
     }
 
     /// Where its settings and conversations are.
     fn folder(&self) -> Option<PathBuf> {
-        let own = self.login.as_ref().map(|it| it.folder.clone());
-        own.or_else(|| std::env::var_os(FOLDER).map(PathBuf::from))
+        self.own_folder()
+            .or_else(|| std::env::var_os(FOLDER).map(PathBuf::from))
             .or_else(|| Some(std::env::home_dir()?.join(".codex")))
     }
 
     fn check_later(&self) {
-        std::thread::spawn(self.look());
+        let it = self.clone();
+        std::thread::spawn(move || it.look());
     }
 
-    fn look(&self) -> impl FnOnce() + Send + use<> {
-        let (program, environment, account) =
-            (self.program.clone(), self.environment(), self.account.clone());
-        move || {
-            let Some(program) = program.path() else { return };
-            let found = install::inspect(&program, &environment);
-            let mut account = account.lock();
-            account.signs_in = true;
-            account.missing = false;
-            account.version = found.version;
-            account.problem = found.problem;
-            account.who = found.who;
-            if !found.models.is_empty() {
-                account.models = found.models;
-            }
-            if !found.efforts.is_empty() {
-                account.capabilities.efforts = found.efforts;
-            }
-            if !found.limits.is_empty() {
-                account.limits = found.limits;
-                account.limits_at = Some(crucible_agent::now());
-            }
+    fn look(&self) {
+        let _turn = self.program.turn();
+        let Some(program) = self.program.path() else { return self.account.gone(MISSING) };
+        let found = install::inspect(&program, &self.environment());
+        let mut account = self.account.lock();
+        account.signs_in = true;
+        account.missing = false;
+        account.version = found.version;
+        account.problem = found.problem;
+        account.who = found.who;
+        account.plan = found.plan;
+        if !found.models.is_empty() {
+            account.models = found.models;
+        }
+        if !found.efforts.is_empty() {
+            account.capabilities.efforts = found.efforts;
+        }
+        if !found.limits.is_empty() {
+            account.limits = found.limits;
+            account.limits_at = Some(crucible_agent::now());
         }
     }
 }
@@ -94,15 +103,19 @@ impl Provider for Codex {
         self.account.lock().clone()
     }
 
+    fn set_up(&self, setup: Setup) {
+        self.program.set_up(setup);
+    }
+
     fn check(&self) {
         self.program.look(find);
-        self.look()();
+        self.look();
     }
 
     /// The app server says it when asked, together with what it says at the start anyway.
     fn check_limits(&self) {
         if !self.account.lock().missing {
-            self.look()();
+            self.look();
         }
     }
 
@@ -149,7 +162,7 @@ impl Provider for Codex {
     }
 
     fn another(&self, login: Login) -> Option<Arc<dyn Provider>> {
-        let codex = Self::new(self.program.clone(), Some(login));
+        let codex = Self::new(self.program.another(), Some(login));
         codex.check_later();
         Some(Arc::new(codex))
     }
@@ -161,9 +174,10 @@ impl Provider for Codex {
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
-        let program = self.program.path().context("Codex is not installed")?;
+        let program = self.program.path().context(MISSING)?;
         let mut command = Command::new(program);
-        command.arg("app-server").current_dir(&spec.workdir).envs(self.environment());
+        command.arg("app-server").args(self.program.arguments());
+        command.current_dir(&spec.workdir).envs(self.environment());
         command.env(MARK, &spec.thread);
         start(command, "Codex", Translator::new(spec.clone()), events, self.account.clone())
     }
@@ -182,7 +196,10 @@ fn undetected(installed: bool) -> Account {
         unchecked: None,
         who: None,
         same_as: None,
-        problem: (!installed).then(|| "Codex is not installed".into()),
+        signed_out: false,
+        plan: None,
+        setup: None,
+        problem: (!installed).then(|| MISSING.into()),
         capabilities: Capabilities {
             steer: true,
             resume: true,

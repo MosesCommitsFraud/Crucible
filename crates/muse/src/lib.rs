@@ -9,7 +9,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use crucible_acp::tools::text;
 use crucible_agent::process::{self, MARK, Program, SharedAccount};
-use crucible_agent::{Crucible, Events, Provider, Session, SessionSpec, SignIn, set_up};
+use crucible_agent::{Crucible, Environment, Events, Provider, Session, SessionSpec, Setup, SignIn, set_up};
 use crucible_proto::{Account, Capabilities, Mode, Model};
 use serde_json::{Value, json};
 use tokio::process::Command;
@@ -20,6 +20,8 @@ const NAME: &str = "Muse Code";
 const PATIENCE: Duration = Duration::from_secs(25);
 /// Cannot change anything.
 const READING: [&str; 2] = ["--disable-shell", "--disable-write"];
+
+const MISSING: &str = "Muse Code is not installed";
 
 pub fn find() -> Option<PathBuf> {
     process::find("muse")
@@ -37,19 +39,17 @@ impl Muse {
             account: SharedAccount::new(undetected(program.is_some())),
             program: Program::new(program),
         };
-        std::thread::spawn(muse.look());
+        let (program, account) = (muse.program.clone(), muse.account.clone());
+        std::thread::spawn(move || look(&program, &account));
         muse
     }
+}
 
-    fn look(&self) -> impl FnOnce() + Send + 'static {
-        let (program, account) = (self.program.path(), self.account.clone());
-        move || {
-            if let Some(program) = program {
-                let looked = inspect(&program, account.lock().clone());
-                *account.lock() = looked;
-            }
-        }
-    }
+fn look(program: &Program, account: &SharedAccount) {
+    let _turn = program.turn();
+    let Some(path) = program.path() else { return account.gone(MISSING) };
+    let looked = inspect(&path, &program.environment(), account.lock().clone());
+    *account.lock() = looked;
 }
 
 fn undetected(installed: bool) -> Account {
@@ -60,7 +60,7 @@ fn undetected(installed: bool) -> Account {
         signs_in: installed,
         only: true,
         missing: !installed,
-        problem: (!installed).then(|| "Muse Code is not installed".into()),
+        problem: (!installed).then(|| MISSING.into()),
         capabilities: Capabilities {
             steer: true,
             resume: true,
@@ -72,16 +72,17 @@ fn undetected(installed: bool) -> Account {
 }
 
 /// Crucible updates it itself, and a key left over from elsewhere must not replace the login.
-fn prepared(program: &Path) -> std::process::Command {
+fn prepared(program: &Path, environment: &Environment) -> std::process::Command {
     let mut command = std::process::Command::new(program);
-    command.env("MUSE_NO_AUTO_UPDATE", "1").env_remove("META_API_KEY");
+    command.env("MUSE_NO_AUTO_UPDATE", "1").env_remove("META_API_KEY").envs(environment.clone());
     command
 }
 
-fn inspect(program: &Path, mut account: Account) -> Account {
+fn inspect(program: &Path, environment: &Environment, mut account: Account) -> Account {
     account.missing = false;
     account.signs_in = true;
-    let quiet = Some(("MUSE_NO_AUTO_UPDATE", "1".into()));
+    let mut quiet = environment.clone();
+    quiet.push(("MUSE_NO_AUTO_UPDATE".into(), "1".into()));
     let said = process::ask(program, &["--version"], &quiet);
     account.version = said.as_deref().and_then(|it| {
         let mut words = it.split_whitespace().map(|it| it.trim_start_matches('v'));
@@ -92,7 +93,7 @@ fn inspect(program: &Path, mut account: Account) -> Account {
         account.problem = Some("Muse Code does not start. Run it once in a terminal".into());
         return account;
     }
-    let mut command = prepared(program);
+    let mut command = prepared(program, environment);
     command.arg("serve").args(READING).arg("--no-session-log").current_dir(std::env::temp_dir());
     let mut listed = None;
     let answered =
@@ -157,20 +158,25 @@ impl Provider for Muse {
         self.account.lock().clone()
     }
 
+    fn set_up(&self, setup: Setup) {
+        self.program.set_up(setup);
+    }
+
     fn check(&self) {
         self.program.look(find);
-        self.look()();
+        look(&self.program, &self.account);
     }
 
     fn sign_in(&self) -> Option<SignIn> {
-        Some(SignIn { program: self.program.path()?, arguments: vec!["login".into()], environment: None })
+        let environment = self.program.environment();
+        Some(SignIn { program: self.program.path()?, arguments: vec!["login".into()], environment })
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
-        let program = self.program.path().context("Muse Code is not installed")?;
+        let program = self.program.path().context(MISSING)?;
         let folder = plain(&spec.workdir);
-        let mut command = prepared(&program);
-        command.arg("serve").args(arguments(spec.mode)).current_dir(&folder);
+        let mut command = prepared(&program, &self.program.environment());
+        command.arg("serve").args(arguments(spec.mode)).args(self.program.arguments()).current_dir(&folder);
         command.env(MARK, &spec.thread);
         let spec = SessionSpec { workdir: folder, ..spec.clone() };
         process::start(Command::from(command), NAME, Translator::new(spec), events, self.account.clone())

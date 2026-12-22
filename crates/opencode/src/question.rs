@@ -1,7 +1,6 @@
 //! One question to OpenCode 2 in a session that is removed again. Asking a model directly is refused to accounts that
 //! pay nothing.
 
-use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -12,17 +11,17 @@ use tokio::sync::mpsc;
 
 use crate::http::{Ask, Place};
 use crate::server::{self, EVENTS};
-use crate::{parts, talk};
+use crate::{Way, parts, talk};
 
 /// What is left for removing the session.
 const TIDYING: Duration = Duration::from_secs(10);
 
 pub async fn answer(
-    program: &Path,
+    way: &Way,
     environment: Vec<(&'static str, String)>,
     question: &Question,
 ) -> Result<Value> {
-    let said = server::with(program, environment, async |place| {
+    let said = server::with(way, environment, async |place| {
         let (said, mut news) = mpsc::channel(256);
         let events = place.clone();
         let listens = tokio::spawn(async move { events.events(EVENTS, said).await });

@@ -34,6 +34,8 @@ pub struct Found {
     pub problem: Option<String>,
     /// See [`Account::who`](crucible_proto::Account::who).
     pub who: Option<u64>,
+    /// See [`Account::plan`](crucible_proto::Account::plan).
+    pub plan: Option<String>,
     /// Empty if it did not say.
     pub models: Vec<Model>,
     /// Empty for older versions and with an API key.
@@ -49,6 +51,7 @@ pub fn inspect(program: &Path, environment: &Environment) -> Found {
     let login: Option<Value> =
         ask(program, &["auth", "status"], environment).and_then(|answer| serde_json::from_str(&answer).ok());
     let signed_out = login.as_ref().is_some_and(|it| it["loggedIn"] == false);
+    let plan = login.as_ref().and_then(|it| it["subscriptionType"].as_str()).map(plan);
     // One person may belong to several organizations, each with limits of its own.
     let who = login.and_then(|it| process::who(it["email"].as_str(), it["orgId"].as_str()));
     let (models, limits) = if signed_out { Default::default() } else { question(program, environment) };
@@ -56,9 +59,24 @@ pub fn inspect(program: &Path, environment: &Environment) -> Found {
         version: version.split_whitespace().next().map(str::to_owned),
         problem: signed_out.then(|| "Claude Code is not signed in".into()),
         who: who.filter(|_| !signed_out),
+        plan: plan.filter(|_| !signed_out),
         models,
         limits,
     }
+}
+
+/// What a subscription is called where it is sold.
+fn plan(kind: &str) -> String {
+    let name = match kind {
+        "max20" => "Ultra",
+        "max" | "max5" => "Max",
+        "pro" => "Pro",
+        "team" => "Team",
+        "enterprise" => "Enterprise",
+        "free" => "Free",
+        other => other,
+    };
+    format!("Claude {name} Subscription")
 }
 
 /// Asks a short-lived session for the models and the limits. It gets no message, so nothing reaches a model, and it

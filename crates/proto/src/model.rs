@@ -1760,9 +1760,18 @@ pub struct Account {
     /// Why this account cannot be used right now.
     #[serde(default)]
     pub problem: Option<String>,
+    /// The problem is only that nobody is signed in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub signed_out: bool,
     /// Stands for whoever is signed in, only to tell whether two accounts are the same. It never leaves the daemon.
     #[serde(skip)]
     pub who: Option<u64>,
+    /// What the login or its subscription is called, where the agent's program says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    /// How the user set it up. `None` from a daemon that cannot do that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<Box<AccountSetup>>,
     /// The account with the same login that comes before this one, which is then of no use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub same_as: Option<String>,
@@ -1785,9 +1794,56 @@ impl Account {
         ["claude", "codex", "opencode"].contains(&self.provider.as_str())
     }
 
+    /// The user does not want to use it.
+    pub fn off(&self) -> bool {
+        self.setup.as_ref().is_some_and(|it| it.off)
+    }
+
     /// Whether it belongs where agents are chosen. The settings show all of them.
     pub fn expected(&self) -> bool {
-        self.common() || !self.missing
+        (self.common() || !self.missing) && !self.off()
+    }
+}
+
+/// How the user wants an account to be, and its program to be started. What is empty is as usual.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AccountSetup {
+    /// Nothing starts with it, and nobody looks after its program.
+    pub off: bool,
+    /// The program: a path, or a name that is looked for.
+    pub program: String,
+    /// The folder with its settings and conversations. Only for the login that the program has by itself.
+    pub home: String,
+    /// More arguments for its sessions, as they are written in a terminal.
+    pub arguments: String,
+    pub variables: Vec<Variable>,
+}
+
+/// One that a program finds in its environment.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Variable {
+    pub name: String,
+    /// Empty for a secret that the daemon told of. Told back like that, it stays what it was.
+    #[serde(default)]
+    pub value: String,
+    #[serde(default)]
+    pub secret: bool,
+}
+
+/// How the daemon looks after the programs of the agents by itself, while a window is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Upkeep {
+    /// Looks at them again after this many seconds, or never with 0.
+    pub every: u32,
+    /// Asks their makers for newer versions.
+    pub updates: bool,
+}
+
+impl Default for Upkeep {
+    fn default() -> Self {
+        Self { every: 300, updates: true }
     }
 }
 

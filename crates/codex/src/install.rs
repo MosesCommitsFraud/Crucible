@@ -35,6 +35,8 @@ pub struct Found {
     pub problem: Option<String>,
     /// See [`Account::who`](crucible_proto::Account::who).
     pub who: Option<u64>,
+    /// See [`Account::plan`](crucible_proto::Account::plan).
+    pub plan: Option<String>,
     pub models: Vec<Model>,
     pub efforts: Vec<String>,
     /// How much of the subscription is used. Empty for older versions and accounts with an API key.
@@ -57,10 +59,36 @@ pub fn inspect(program: &Path, environment: &Environment) -> Found {
         version: version.split_whitespace().last().map(str::to_owned),
         problem: signed_out.then(|| "Codex is not signed in".into()),
         who: process::who(login["account"]["email"].as_str(), login["account"]["planType"].as_str()),
+        plan: plan(&login["account"]).map(str::to_owned),
         models: protocol::models(models),
         efforts: protocol::efforts(models),
         limits,
     }
+}
+
+/// What a login or its subscription is called where it is sold.
+fn plan(account: &Value) -> Option<&'static str> {
+    match account["type"].as_str()? {
+        "apiKey" => return Some("OpenAI API Key"),
+        "amazonBedrock" => return Some("Amazon Bedrock"),
+        "chatgpt" => {}
+        _ => return None,
+    }
+    Some(match account["planType"].as_str()? {
+        "free" => "ChatGPT Free Subscription",
+        "go" => "ChatGPT Go Subscription",
+        "plus" => "ChatGPT Plus Subscription",
+        "pro" => "ChatGPT Pro 200 Subscription",
+        "prolite" => "ChatGPT Pro 100 Subscription",
+        "promax" => "ChatGPT Pro 500 Subscription",
+        "self_serve_business_prolite" => "ChatGPT Business Premium Subscription",
+        "team" | "business" | "self_serve_business_usage_based" => "ChatGPT Business Subscription",
+        "ent26" | "enterprise" | "enterprise_cbp_automation" | "enterprise_cbp_usage_based" => {
+            "ChatGPT Enterprise Subscription"
+        }
+        "edu" | "edu_plus" | "edu_pro" => "ChatGPT Edu Subscription",
+        _ => "ChatGPT Subscription",
+    })
 }
 
 /// Asks a short-lived server for the login, the models and the limits. It answers every request, if only with an

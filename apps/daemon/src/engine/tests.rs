@@ -182,6 +182,64 @@ async fn a_program_is_only_replaced_while_nothing_works_with_it() {
     stopped.await.unwrap();
 }
 
+#[tokio::test]
+async fn an_account_that_is_switched_off_does_nothing_until_it_is_on_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Arc::new(Watched::default());
+    let providers: Providers = BTreeMap::from([("scripted".into(), provider.clone() as Arc<dyn Provider>)]);
+    let attachments = Attachments::new(dir.path().join("attachments"));
+    let profile = Profile::new(dir.path().to_owned());
+    let store = opened(Store::in_memory().unwrap());
+    let (engine, stopped) = start(store, providers, &profile, attachments, Terminals::new(), None).unwrap();
+    let thread = ThreadId::new();
+    let create = Command::CreateThread {
+        id: thread,
+        project: None,
+        account: "scripted".into(),
+        workdir: dir.path().to_string_lossy().into_owned(),
+        model: None,
+        effort: None,
+        mode: Mode::Supervised,
+        branch: None,
+        base: None,
+        origin: None,
+    };
+    engine.run(CommandId::new(), create).await.unwrap();
+    let send = || Command::Send {
+        thread,
+        text: "say one".into(),
+        attachments: Vec::new(),
+        delivery: Delivery::Queue,
+    };
+    let set = async |off| {
+        let setup = AccountSetup { off, ..AccountSetup::default() };
+        let Reply::Accounts { accounts } = engine.set_up_account("scripted".into(), setup).await.unwrap()
+        else {
+            panic!("no accounts")
+        };
+        accounts[0].off()
+    };
+    assert!(set(true).await);
+    assert_eq!(engine.run(CommandId::new(), send()).await.err(), Some(Reason::AccountOff.into()));
+    assert_eq!(provider.opened.load(Ordering::SeqCst), 0);
+    assert!(!set(false).await);
+    engine.run(CommandId::new(), send()).await.unwrap();
+    assert_eq!(provider.opened.load(Ordering::SeqCst), 1);
+
+    // The agent's own login can be called something else as well.
+    engine.rename_account("scripted".into(), "Mine".into()).await.unwrap();
+    let Ok(Reply::Accounts { accounts }) = engine.accounts().await else { panic!("no accounts") };
+    assert_eq!(accounts[0].name, "Mine");
+    engine.rename_account("scripted".into(), " ".into()).await.unwrap();
+
+    let Ok(Reply::Upkeep { checked: None, .. }) = engine.upkeep(None).await else { panic!("never checked") };
+    engine.check_accounts().await.unwrap();
+    let Ok(Reply::Upkeep { checked: Some(_), .. }) = engine.upkeep(None).await else { panic!("checked") };
+
+    engine.shut_down().await;
+    stopped.await.unwrap();
+}
+
 fn git(folder: &Path, arguments: &[&str]) -> String {
     let identity =
         ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"];

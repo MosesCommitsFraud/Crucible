@@ -70,6 +70,9 @@ fn main() {
                     json!({ "usedPercent": 25, "windowDurationMins": 300, "resetsAt": 1_800_000_000 });
                 answer(json!({ "rateLimits": { "limitId": "codex", "primary": primary } }))
             }
+            Some("account/read") if std::env::var_os("SET_BY_USER").is_some() => {
+                answer(json!({ "account": { "type": "chatgpt", "email": "a@b.org", "planType": "plus" } }));
+            }
             Some("account/read") => answer(json!({ "account": null, "requiresOpenaiAuth": true })),
             Some("thread/start") => answer(json!({ "thread": { "id": "t" } })),
             Some("thread/resume") => say(json!({ "id": id, "error": { "message": "no such thread" } })),
@@ -88,6 +91,12 @@ fn main() {
                         );
                     }
                     "hang" => {}
+                    "how" => {
+                        let set = |it: &str| std::env::var(it).unwrap_or_default();
+                        let words = arguments.join(" ");
+                        text(&format!("{words} | {} | {}", set("CODEX_HOME"), set("SET_BY_USER")));
+                        end("completed");
+                    }
                     "crash" => {
                         eprintln!("out of memory");
                         std::process::exit(3);

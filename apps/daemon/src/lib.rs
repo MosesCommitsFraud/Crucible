@@ -27,6 +27,7 @@ pub mod logfile;
 mod logins;
 mod own;
 mod power;
+mod private;
 mod programs;
 mod quiet;
 mod releases;
@@ -41,6 +42,7 @@ mod tasks;
 mod templates;
 mod terminals;
 mod tools;
+mod tuning;
 mod vm;
 mod watch;
 mod writing;
@@ -121,6 +123,9 @@ fn beside() -> Option<PathBuf> {
     crucible.is_file().then_some(crucible)
 }
 
+/// How often it is seen whether the agents' programs are due to be looked at.
+const LOOKING: Duration = Duration::from_secs(10);
+
 /// Serves clients until one asks for a shutdown or the system does.
 pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     // Read now: later an update may have put another file in its place.
@@ -179,8 +184,15 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     let terminated = terminated();
     tokio::pin!(terminated);
     let mut stopping = false;
+    let mut round = tokio::time::interval(LOOKING);
+    round.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
+            // Nobody sees how the agents are without a window, and asking them all takes some power.
+            _ = round.tick(), if !connections.is_empty() => {
+                let engine = common.engine.clone();
+                tokio::spawn(async move { drop(engine.look_after(true).await) });
+            }
             stream = listener.accept() => match stream {
                 Ok(stream) => {
                     let common = common.clone();

@@ -639,7 +639,7 @@ pub fn task_branch(title: &str, child: ThreadId) -> String {
 
 /// Whether a subagent can run with the account now.
 pub fn usable(account: &crucible_proto::Account) -> bool {
-    !account.missing && account.problem.is_none() && account.same_as.is_none()
+    !account.missing && !account.off() && account.problem.is_none() && account.same_as.is_none()
 }
 
 /// What `list_accounts` says.

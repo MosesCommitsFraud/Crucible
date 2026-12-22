@@ -32,7 +32,7 @@ pub struct Spec {
     pub program: Option<PathBuf>,
     pub arguments: Vec<String>,
     /// Variables the program gets in addition.
-    pub environment: Vec<(&'static str, PathBuf)>,
+    pub environment: Vec<(std::ffi::OsString, std::ffi::OsString)>,
     pub folder: PathBuf,
     pub size: Size,
 }

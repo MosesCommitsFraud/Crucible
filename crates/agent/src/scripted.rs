@@ -40,7 +40,7 @@ impl Provider for Another {
         Some(SignIn {
             program: program.into(),
             arguments: arguments.map(str::to_owned).to_vec(),
-            environment: Some(("CRUCIBLE_SCRIPTED", self.0.id.clone().into())),
+            environment: vec![("CRUCIBLE_SCRIPTED".into(), self.0.id.clone().into())],
         })
     }
 
@@ -62,6 +62,9 @@ impl Provider for Scripted {
             missing: false,
             unchecked: None,
             who: None,
+            signed_out: false,
+            plan: None,
+            setup: None,
             same_as: None,
             problem: None,
             capabilities: Capabilities {

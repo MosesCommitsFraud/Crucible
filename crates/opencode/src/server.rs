@@ -13,6 +13,7 @@ use crucible_agent::{Events, ProviderEvent, Session, SessionSpec};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 
+use crate::Way;
 use crate::http::{Ask, Place};
 use crate::talk::Talk;
 
@@ -29,10 +30,11 @@ fn password() -> String {
     format!("{}{}", uuid::Uuid::now_v7().simple(), uuid::Uuid::now_v7().simple())
 }
 
-fn command(program: &Path, folder: &Path, environment: Vec<(&'static str, String)>) -> (Command, String) {
+fn command(way: &Way, folder: &Path, environment: Vec<(&'static str, String)>) -> (Command, String) {
     let password = password();
-    let mut command = Command::new(program);
-    command.args(["serve", "--hostname=127.0.0.1", "--port=0"]).current_dir(folder).envs(environment);
+    let mut command = way.command();
+    command.args(["serve", "--hostname=127.0.0.1", "--port=0"]).args(&way.arguments);
+    command.current_dir(folder).envs(environment);
     command.env("OPENCODE_PASSWORD", &password).env_remove("OPENCODE_SERVER_PASSWORD");
     (command, password)
 }
@@ -44,13 +46,13 @@ fn address(line: &str) -> Option<&str> {
 }
 
 pub fn open(
-    program: &Path,
+    way: &Way,
     environment: Vec<(&'static str, String)>,
     spec: SessionSpec,
     events: Events,
     account: SharedAccount,
 ) -> Result<Box<dyn Session>> {
-    let (command, password) = command(program, &spec.workdir, environment);
+    let (command, password) = command(way, &spec.workdir, environment);
     let child = spawn(command, NAME)?;
     let (handle, inbox, busy) = Handle::new(NAME);
     tokio::spawn(run(child, password, Talk::new(spec), inbox, events, account, busy));
@@ -186,11 +188,11 @@ async fn work(place: Place, mut queue: mpsc::UnboundedReceiver<Ask>, answered: A
 
 /// Starts a server outside any project, only to ask it something. How long that takes is up to the question.
 pub async fn with<T>(
-    program: &Path,
+    way: &Way,
     environment: Vec<(&'static str, String)>,
     question: impl AsyncFnOnce(Place) -> T,
 ) -> Result<T> {
-    let (command, password) = command(program, &std::env::temp_dir(), environment);
+    let (command, password) = command(way, &std::env::temp_dir(), environment);
     let mut running = Running::new(spawn(command, NAME)?);
     let child = &mut running.child;
     let stdout = child.stdout.take().context("OpenCode has no output")?;

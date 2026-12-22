@@ -851,7 +851,10 @@ async fn a_thread_moves_to_another_project_and_leaves_its_files() {
     std::fs::write(tree.join("idea"), "one").unwrap();
     app.send("wait").await;
     app.turn(TurnState::Running).await;
-    assert_eq!(crucible_proto::Failure::from(go(&app, Some(to)).await.unwrap_err()).reason, Some(Reason::Running));
+    assert_eq!(
+        crucible_proto::Failure::from(go(&app, Some(to)).await.unwrap_err()).reason,
+        Some(Reason::Running)
+    );
     soon(app.client.run(Command::Stop { thread: id })).await.unwrap();
     app.turn(TurnState::Stopped).await;
 

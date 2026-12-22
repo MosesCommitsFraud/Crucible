@@ -4,7 +4,7 @@ use crucible_kit::{KeepsFocus, Look, Texts};
 use crucible_proto::ProjectId;
 use crucible_theme::{font, icons, language_icon, size};
 use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, icon, row, spacer, text};
-use rune_kit::{Placement, Popover, TextInput};
+use rune_kit::{ControlSize, Placement, Popover, Switch, TextInput};
 
 use crate::app::App;
 use crate::emblem::emblem;
@@ -62,7 +62,7 @@ impl App {
         tx.scroll_into_view(line_key(line));
     }
 
-    fn toggle_choice(&mut self, of: Of, tx: &mut Tx) {
+    pub fn toggle_choice(&mut self, of: Of, tx: &mut Tx) {
         if self.choosing.take().is_none_or(|it| it.of != of) {
             self.offer(of, tx);
         }
@@ -117,7 +117,7 @@ impl App {
     }
 
     /// Whether a branch is chosen to start a worktree from, and not to be checked out.
-    fn starts_apart(&self) -> bool {
+    pub fn starts_apart(&self) -> bool {
         self.apart && self.open.is_none()
     }
 
@@ -251,6 +251,41 @@ fn body(app: &App, shown: &Choosing, look: &Look) -> El {
         .child(search(field, SEARCH, true, look).px(12.0).pt(9.0))
         .children(none)
         .child(list)
+        .children(matches!(shown.of, Of::Branches | Of::Beside).then(|| from_server(app, look)).flatten())
+}
+
+/// Below the branches, whether a new worktree starts at what the server has of the chosen one.
+fn from_server(app: &App, look: &Look) -> Option<El> {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let on = app.starts_at_server()?;
+    let toggle = move |app: &mut App| (app.remote, app.wished) = (Some(!on), true);
+    let switch = Switch::new(on)
+        .key("switch")
+        .label(texts.starts_remote)
+        .hide_label()
+        .control_size(ControlSize::Small)
+        .on_toggle(toggle)
+        .build(&look.theme.kit)
+        .min_h(size::TARGET)
+        .center_y();
+    let said = text(texts.trees_remote).font(font::SMALL_MEDIUM).color(t.muted_foreground).truncate();
+    Some(
+        row()
+            .key("from-server")
+            .w_full()
+            .px(12.0)
+            .py(4.0)
+            .gap(6.0)
+            .center_y()
+            .border_sides([1.0, 0.0, 0.0, 0.0], t.border.alpha(t.border.a * 0.6))
+            .cursor(Cursor::Pointer)
+            .help(texts.trees_remote_detail)
+            .on_press(toggle)
+            .child(icon(&icons::REFRESH_CW, 12.0).color(t.muted_foreground).a11y_hidden())
+            .child(said.shrink())
+            .child(spacer())
+            .child(switch),
+    )
 }
 
 /// The field at the top of a list, on a line that has the color of the keyboard's place while it is `on`.
@@ -350,6 +385,11 @@ fn note(app: &App, name: &str, texts: &Texts) -> Option<&'static str> {
     if of_thread {
         return Some(texts.ref_worktree);
     }
+    on_server(app, name).then_some(texts.ref_remote)
+}
+
+/// Whether this is a branch as a server has it.
+pub fn on_server(app: &App, name: &str) -> bool {
     let on = |server: &String| name.strip_prefix(server.as_str()).is_some_and(|it| it.starts_with('/'));
-    found.servers.iter().any(on).then_some(texts.ref_remote)
+    app.repository_in_front().is_some_and(|it| it.servers.iter().any(on))
 }

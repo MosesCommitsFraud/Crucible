@@ -3340,7 +3340,12 @@ impl Worker {
     /// Chooses the folder of a thread that gets its own worktree, which is made once there is work for it, or
     /// of one without a project.
     fn place(&self, mut command: Command) -> Result<Command, Failure> {
-        if let Command::CreateThread { id, project, workdir, branch: Some(_), .. } = &mut command {
+        if let Command::CreateThread { beside: Some(beside), workdir, branch, base, .. } = &mut command {
+            let theirs = self.state.threads.get(beside).filter(|it| it.branch.is_some() && it.gone.is_none());
+            let Some(theirs) = theirs else { return Err(Failure::from(Reason::NoWorktree)) };
+            workdir.clone_from(&theirs.workdir);
+            (*branch, *base) = (theirs.branch.clone(), theirs.base.clone());
+        } else if let Command::CreateThread { id, project, workdir, branch: Some(_), .. } = &mut command {
             let Some(project) = project.and_then(|it| self.state.projects.get(&it)) else {
                 return Err(Failure::new(FailureKind::Invalid, "a worktree needs a project"));
             };
@@ -3677,7 +3682,7 @@ impl Worker {
         let project = self.state.projects.get(&thread.project?)?;
         let (remote, submodules, _) = self.state.trees.of(Some(project.id));
         Some(Worktree {
-            remote: remote && !given,
+            remote: thread.remote.unwrap_or(remote) && !given,
             submodules,
             begins: Some(Begins {
                 thread: id,
@@ -3796,6 +3801,8 @@ impl Worker {
             // Where the parent's own branch is, or else what the project is on.
             base: if worktree { parent.branch.clone().or(parent.base.clone()) } else { None },
             origin: None,
+            beside: None,
+            remote: None,
             model: match &classed {
                 Some((_, model)) => Some(model.clone()),
                 None if other.is_some() => None,
@@ -3947,6 +3954,8 @@ impl Worker {
                     branch: None,
                     base: None,
                     origin: None,
+                    beside: None,
+                    remote: None,
                     model: match strong {
                         Some((_, model)) => Some(model),
                         None if same => asker.model.clone(),

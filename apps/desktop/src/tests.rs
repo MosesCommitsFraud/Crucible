@@ -41,6 +41,7 @@ mod secrets;
 mod sliding;
 mod speed;
 mod start;
+mod starting;
 mod stash;
 mod taking_back;
 mod terminals;

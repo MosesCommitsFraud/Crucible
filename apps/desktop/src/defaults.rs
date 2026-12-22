@@ -81,6 +81,7 @@ impl App {
         let can = self.account().is_none_or(|it| it.capabilities.modes.contains(&mode));
         self.setup.mode = if can { mode } else { Default::default() };
         self.apart = start.apart.unwrap_or_default();
+        self.beside = None;
         self.take_fallback();
     }
 

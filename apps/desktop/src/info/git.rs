@@ -59,6 +59,9 @@ fn branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         Some(_) => found.branch.clone().unwrap_or_else(|| texts.select_ref.to_owned()),
         None => workspace::branch_words(app, look),
     };
+    if app.open.is_none() && app.shared_tree().is_some() {
+        return Some(line(&icons::GIT_BRANCH, &said, look).key("branch").help(said.clone()));
+    }
     let open = app.choosing.as_ref().is_some_and(|it| it.of == Of::Beside);
     let label = texts.branch_is.replacen("{}", &said, 1);
     let trigger =

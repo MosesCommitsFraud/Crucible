@@ -378,6 +378,10 @@ pub struct App {
     pub origin: Option<Origin>,
     /// The branch that is here already and that the new thread goes on with in a worktree of its own.
     pub on_branch: Option<String>,
+    /// A new thread goes on in the worktree of this one.
+    pub beside: Option<ThreadId>,
+    /// Whether its worktree starts at what the server has, if that was chosen for it.
+    pub remote: Option<bool>,
     /// The machine a new thread has its work done on.
     pub work_on: Option<crucible_proto::WorkOn>,
     /// The list of such places that is open, by its key.
@@ -697,6 +701,8 @@ impl App {
             base: None,
             origin: None,
             on_branch: None,
+            beside: None,
+            remote: None,
             work_on: None,
             choosing_place: None,
             coming: None,
@@ -1877,7 +1883,7 @@ impl App {
         self.board = None;
         self.project = wanted.filter(|it| self.state.projects.contains_key(it));
         (self.open, self.listed) = (None, None);
-        (self.origin, self.on_branch, self.work_on) = (None, None, None);
+        self.anywhere();
         self.wished = false;
         self.start_as_set();
         self.look_at_project();
@@ -1894,7 +1900,7 @@ impl App {
     pub fn choose_project(&mut self, project: Option<ProjectId>) {
         if self.project() != project {
             self.base = None;
-            (self.origin, self.on_branch, self.work_on) = (None, None, None);
+            self.anywhere();
         }
         self.free = project.is_none();
         self.project = project;
@@ -2095,7 +2101,7 @@ impl App {
         }
         self.problem = None;
         self.also.clear();
-        (self.origin, self.on_branch, self.work_on) = (None, None, None);
+        self.anywhere();
         let attachments = self.attached.remove(&self.open).map(|it| it.files).unwrap_or_default();
         for thread in others {
             let (text, attachments) = (text.clone(), attachments.clone());
@@ -2127,9 +2133,12 @@ impl App {
 
     fn create(&self, text: &str, account: &Account, setup: &Setup) -> Option<ThreadId> {
         let project = self.project();
-        let workdir = match project {
-            Some(project) => self.state.projects.get(&project)?.root.clone(),
-            None => String::new(),
+        let beside = self.shared_tree();
+        let workdir = match (project, beside) {
+            // A daemon that knows nothing of sharing at least works in that folder.
+            (_, Some(it)) => it.workdir.clone(),
+            (Some(project), None) => self.state.projects.get(&project)?.root.clone(),
+            (None, None) => String::new(),
         };
         let id = ThreadId::new();
         let apart = self.origin.is_some() || self.apart && self.repository().is_some();
@@ -2145,6 +2154,8 @@ impl App {
             base: self.base().filter(|_| self.apart && self.origin.is_none() && on.is_none()).cloned(),
             branch: apart.then(|| on.unwrap_or_else(|| branch::name(text, id))),
             origin: self.origin,
+            beside: beside.map(|it| it.id),
+            remote: self.remote.filter(|_| apart),
         });
         if !setup.extras.is_empty() {
             self.run(Command::SetExtras { thread: id, extras: setup.extras.clone() });

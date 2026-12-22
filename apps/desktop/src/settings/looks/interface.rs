@@ -7,7 +7,7 @@ use super::amount::Amount;
 use super::fold::fold;
 use crate::app::App;
 use crate::settings::lines::{Pick, setting};
-use crate::settings::{CONTRAST, ChatWidth, GLASS, SIZES, Settings, pick};
+use crate::settings::{CONTRAST, ChatWidth, GLASS, PageWidth, SIZES, Settings, pick};
 use crate::sliding::{LONGEST, sample};
 
 pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
@@ -56,6 +56,19 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         (Some(now.same_panel.into()), Some(usual.same_panel.into())),
         |app, at, _| app.settings.same_panel = at == 1,
     );
+    let pages = Pick {
+        key: "page-width",
+        name: texts.page_width,
+        detail: Some(texts.page_width_detail),
+        choices: &[texts.as_chat, texts.wide, texts.full_width],
+        chosen: Some(now.page_width as usize),
+        usual: usual.page_width as usize,
+        wide: 160.0,
+        picture: None,
+    };
+    let pages = pages.build(app, look, layer, |app, at, _| {
+        app.settings.page_width = [PageWidth::Chat, PageWidth::Wide, PageWidth::Full][at.min(2)];
+    });
     let sizes = SIZES.map(|it| format!("{it} %"));
     let sizes = sizes.each_ref().map(String::as_str);
     let place = |it: u16| SIZES.iter().position(|size| *size == it);
@@ -118,6 +131,7 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         glass.row(look, None),
         panel,
         width,
+        pages,
         super::rows::line(app, look),
         size,
         effort,

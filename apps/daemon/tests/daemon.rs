@@ -1804,7 +1804,7 @@ async fn a_slow_window_starts_again_from_the_screen() {
 
 #[tokio::test]
 async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
-    let (_dir, profile) = profile();
+    let (dir, profile) = profile();
     let daemon = Daemon::start(&profile);
     let mut app = App::open(&profile).await;
     let thread = app.thread;
@@ -1823,9 +1823,10 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
     else {
         panic!()
     };
-    let names: Vec<_> = tools.iter().map(|it| it.name.as_str()).collect();
+    // Pages can only be drawn where there is a Chromium.
+    let names = tools.iter().map(|it| it.name.as_str()).filter(|it| !it.starts_with("html_"));
     assert_eq!(
-        names,
+        names.collect::<Vec<_>>(),
         [
             "find_tools",
             "rename_thread",
@@ -1854,6 +1855,19 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
     };
     assert_eq!(failure.kind, FailureKind::NotAllowed);
     let using = |name: &str, arguments| Call::UseTool { token: token.clone(), name: name.into(), arguments };
+    // Only the folder of the thread is open to it, and only pages of a conversation to the window.
+    let outside = serde_json::json!({ "path": "../page.html", "title": "Page" });
+    let Reply::Used { text, failed: true } =
+        soon(app.client.call(using("html_render", outside))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert!(text.contains("page.html"), "{text}");
+    let page = dir.path().join("page.html");
+    std::fs::write(&page, "<p>Hi</p>").unwrap();
+    let path = page.to_string_lossy().into_owned();
+    let drawing = Call::DrawPage { path, width: 400, colors: Default::default(), dark: true };
+    assert!(matches!(soon(app.client.call(drawing)).await, Err(ClientError::Refused(_))));
     let renamed =
         soon(app.client.call(using("rename_thread", serde_json::json!({ "title": "Named by the agent" }))));
     assert!(matches!(renamed.await.unwrap(), Reply::Used { failed: false, .. }));
@@ -2008,6 +2022,38 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
         soon(app.client.call(using("agent_send", nobody))).await.unwrap(),
         Reply::Used { failed: true, .. }
     ));
+    daemon.stop().await;
+}
+
+/// Needs a Chromium: `cargo test -p crucibled a_page -- --ignored`.
+#[tokio::test]
+#[ignore = "starts a Chromium"]
+async fn a_page_of_an_agent_is_drawn_for_the_window() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    app.send("crucible").await;
+    app.turn(TurnState::Finished).await;
+    let token = app.token().await;
+    let show = || {
+        let arguments = serde_json::json!({ "html": "<div style='height:1200px'>Hi</div>", "title": "Page" });
+        Call::UseTool { token: token.clone(), name: "html_render".into(), arguments }
+    };
+    // It belongs to what the agent does, so nothing shows it later.
+    assert!(matches!(soon(app.client.call(show())).await.unwrap(), Reply::Used { failed: true, .. }));
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    let shown = soon(app.client.call(show())).await.unwrap();
+    assert!(matches!(shown, Reply::Used { failed: false, .. }), "{shown:?}");
+    let pages = app.conversation().await.items.into_iter().filter_map(|it| match it.kind {
+        ItemKind::Page(page) => Some(page),
+        _ => None,
+    });
+    let [page] = &pages.collect::<Vec<_>>()[..] else { panic!() };
+    assert_eq!((page.title.as_str(), page.height), ("Page", 1216));
+    let draw = Call::DrawPage { path: page.path.clone(), width: 400, colors: Default::default(), dark: true };
+    let Reply::PageDrawn { pictures, height } = soon(app.client.call(draw)).await.unwrap() else { panic!() };
+    assert_eq!((pictures.len(), height), (2, 1216));
     daemon.stop().await;
 }
 

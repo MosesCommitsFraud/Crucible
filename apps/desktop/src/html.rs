@@ -1,0 +1,240 @@
+//! Pages of HTML that agents drew for a conversation. The daemon draws them as pictures, as wide and in the colours
+//! as they are shown here.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
+
+use crucible_chat::{Page, PagePart};
+use crucible_kit::{Button, Kind, Look, Size};
+use crucible_proto::{Blob, Failure, HtmlPage};
+use crucible_theme::{Theme, icons, size};
+use rune::{Color, El, ScrollSpec, Tx, col, row};
+use rune_kit::Dialog;
+
+use crate::app::App;
+
+/// The window changes its size in many small steps. Only every so many points a page is drawn anew.
+const STEP: f32 = 8.0;
+/// So many drawings are kept.
+const MOST: usize = 24;
+
+/// How a page is asked for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asked {
+    pub path: String,
+    pub width: u32,
+    pub colors: BTreeMap<String, String>,
+    pub dark: bool,
+    /// Which drawing this is.
+    pub mark: u64,
+}
+
+enum Known {
+    Asked,
+    Drawn { width: f32, height: f32, parts: Vec<Arc<[u8]>> },
+    Failed,
+}
+
+#[derive(Default)]
+pub struct Pages {
+    /// Filled while drawing, since only then is known how wide they are.
+    known: RefCell<HashMap<u64, Known>>,
+    /// The last drawing of each page, which stands there until the next has come.
+    last: RefCell<HashMap<String, u64>>,
+}
+
+/// The one in full size.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Enlarged {
+    pub page: HtmlPage,
+    /// In percent.
+    pub zoom: u16,
+}
+
+impl App {
+    /// The page as it was drawn last. What is missing is asked for.
+    pub fn page(&self, look: &Look, page: &HtmlPage, wide: f32) -> Page {
+        let width = ((wide / STEP).floor() * STEP).max(STEP);
+        let mark = mark(&page.path, width, &look.theme);
+        let mut known = self.pages.known.borrow_mut();
+        let mut last = self.pages.last.borrow_mut();
+        if !known.contains_key(&mark) {
+            let waits = last.get(&page.path).is_some_and(|it| matches!(known.get(it), Some(Known::Asked)));
+            // One after the other, also while the window is being made wider.
+            if !waits && let (Some(link), Some(thread)) = (&self.link, self.open) {
+                if known.len() >= MOST {
+                    known.retain(|_, it| matches!(it, Known::Asked));
+                }
+                known.insert(mark, Known::Asked);
+                let (path, dark) = (page.path.clone(), look.theme.dark);
+                link.draw_page(
+                    thread,
+                    Asked { path, width: width as u32, colors: colors(&look.theme), dark, mark },
+                );
+                if !last.contains_key(&page.path) {
+                    last.insert(page.path.clone(), mark);
+                }
+            }
+        }
+        let shown =
+            if matches!(known.get(&mark), Some(Known::Asked) | None) { last.get(&page.path) } else { None };
+        match known.get(shown.unwrap_or(&mark)) {
+            Some(Known::Drawn { width, height, parts }) => {
+                let shown = parts.iter().enumerate().map(|(at, bytes)| PagePart {
+                    image: self.pictures.part(&format!("{}-{at}", shown.unwrap_or(&mark)), bytes),
+                });
+                Page::Drawn { width: *width, height: *height, parts: shown.collect() }
+            }
+            Some(Known::Failed) => Page::Failed,
+            _ => Page::Waiting,
+        }
+    }
+
+    pub fn page_drawn(&mut self, asked: Asked, drawn: Result<(Vec<Blob>, u32), Failure>) {
+        let known = match drawn {
+            Ok((parts, height)) => Known::Drawn {
+                width: asked.width as f32,
+                height: height as f32,
+                parts: parts.into_iter().map(|it| it.0.into()).collect(),
+            },
+            Err(_) => Known::Failed,
+        };
+        self.pages.known.get_mut().insert(asked.mark, known);
+        self.pages.last.get_mut().insert(asked.path, asked.mark);
+    }
+
+    pub fn forget_pages(&mut self) {
+        self.pages.known.get_mut().retain(|_, it| matches!(it, Known::Asked));
+        self.pages.last.get_mut().clear();
+    }
+}
+
+fn mark(path: &str, width: f32, theme: &Theme) -> u64 {
+    let mut mark = DefaultHasher::new();
+    path.hash(&mut mark);
+    (width as u32, theme.dark).hash(&mut mark);
+    for (_, color) in named(theme) {
+        [color.r, color.g, color.b].map(f32::to_bits).hash(&mut mark);
+    }
+    mark.finish()
+}
+
+/// The colours of the window by the names that pages know them by. The others have fixed ones.
+fn named(theme: &Theme) -> [(&'static str, Color); 30] {
+    let t = &theme.t;
+    [
+        ("background", t.background),
+        ("foreground", t.foreground),
+        ("muted", t.muted),
+        ("muted-foreground", t.muted_foreground),
+        ("card", t.card),
+        ("card-foreground", t.foreground),
+        ("popover", t.popover),
+        ("popover-foreground", t.foreground),
+        ("secondary", t.secondary),
+        ("secondary-foreground", t.secondary_foreground),
+        ("border", t.border),
+        ("input", t.input),
+        ("ring", t.ring),
+        ("primary", t.primary),
+        ("primary-foreground", t.primary_foreground),
+        // The colour of the brand. What Crucible calls so is the ground of what is under the pointer.
+        ("accent", t.primary),
+        ("accent-foreground", t.primary_foreground),
+        ("accent-surface", t.accent),
+        ("accent-surface-foreground", t.accent_foreground),
+        ("destructive", t.destructive),
+        ("destructive-foreground", t.destructive_foreground),
+        ("destructive-surface", t.destructive_surface),
+        ("warning", t.warning),
+        ("warning-foreground", t.warning_foreground),
+        ("warning-surface", t.warning_surface),
+        ("success", t.success),
+        ("success-foreground", t.success_foreground),
+        ("info", t.info),
+        ("info-foreground", t.info_foreground),
+        ("chart-1", t.primary),
+    ]
+}
+
+fn colors(theme: &Theme) -> BTreeMap<String, String> {
+    let code = [("code-background", theme.t.code), ("code-foreground", theme.t.code_foreground)];
+    named(theme).into_iter().chain(code).map(|(name, color)| (name.to_owned(), css(color))).collect()
+}
+
+fn css(color: Color) -> String {
+    let [r, g, b] = [color.r, color.g, color.b].map(|it| {
+        let it = it.clamp(0.0, 1.0);
+        let it = if it <= 0.003_130_8 { it * 12.92 } else { 1.055 * it.powf(1.0 / 2.4) - 0.055 };
+        (it * 255.0).round() as u8
+    });
+    if color.a >= 1.0 {
+        format!("#{r:02x}{g:02x}{b:02x}")
+    } else {
+        format!("rgb({r} {g} {b} / {:.3})", color.a)
+    }
+}
+
+/// The widest a page is shown in full size, with its sides.
+const WIDEST: f32 = 1176.0;
+const SIDE: f32 = 16.0;
+const ZOOMS: (u16, u16, u16) = (50, 200, 25);
+
+pub fn dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut Vec<El>) {
+    let Some(Enlarged { page, zoom }) = &app.enlarged_page else { return };
+    let texts = look.texts;
+    let wide = (width * 0.92).min(WIDEST);
+    let inner = wide - 2.0 * SIDE;
+    let shown = app.page(look, page, inner * 100.0 / f32::from(*zoom));
+    let shown = crucible_chat::page(look, page, shown, inner);
+    let high = (height * 0.86).min(height - 160.0).max(120.0);
+    let sheet =
+        col().key("sheet").w_full().max_h(high).scroll(ScrollSpec::default()).padding(SIDE).child(shown);
+    let turn = |up: bool| {
+        move |app: &mut App, _: &mut Tx| {
+            if let Some(it) = &mut app.enlarged_page {
+                let next = if up { it.zoom + ZOOMS.2 } else { it.zoom - ZOOMS.2 };
+                it.zoom = next.clamp(ZOOMS.0, ZOOMS.1);
+            }
+        }
+    };
+    let sign =
+        |glyph, said, off: bool| Button::sign(glyph, said).kind(Kind::Ghost).size(Size::Sm).enabled(!off);
+    let percent = format!("{zoom}%");
+    let reset = Button::new(&percent).help(texts.browser_zoom_reset).kind(Kind::Ghost).size(Size::Sm);
+    let reset = reset.build(look, |app: &mut App, _: &mut Tx| {
+        if let Some(it) = &mut app.enlarged_page {
+            it.zoom = 100;
+        }
+    });
+    let below = row().key("below").w_full().px(SIDE).pb(8.0).center_y().justify_center().child(
+        row()
+            .key("zoom")
+            .gap(4.0)
+            .center_y()
+            .child(sign(&icons::MINUS, texts.zoom_out, *zoom <= ZOOMS.0).build(look, turn(false)).key("out"))
+            .child(reset.key("reset"))
+            .child(sign(&icons::PLUS, texts.zoom_in, *zoom >= ZOOMS.1).build(look, turn(true)).key("in")),
+    );
+    Dialog::new("page", page.title.clone())
+        .layer_margin(size::DIALOG_MARGIN)
+        .open(true)
+        .width(wide)
+        .fit()
+        .on_close(|app: &mut App| app.enlarged_page = None)
+        .child(col().w_full().gap(8.0).child(sheet).child(below))
+        .build(&look.theme.kit, layer);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_get_the_colours_as_css() {
+        assert_eq!(css(Color::srgb(0x34_6b_f1)), "#346bf1");
+        assert_eq!(css(Color::WHITE.alpha(0.5)), "rgb(255 255 255 / 0.500)");
+    }
+}

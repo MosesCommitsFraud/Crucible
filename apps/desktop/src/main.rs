@@ -44,6 +44,7 @@ mod header;
 mod hero;
 mod history;
 mod hosts;
+mod html;
 mod inbox;
 mod info;
 mod issue_list;

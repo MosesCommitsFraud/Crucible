@@ -1434,8 +1434,20 @@ pub enum ItemKind {
     Notice {
         text: String,
     },
+    Page(HtmlPage),
     #[serde(other)]
     Unknown,
+}
+
+/// A page of HTML that an agent drew for the conversation, such as a chart.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HtmlPage {
+    pub title: String,
+    /// The file it is kept in, where the daemon runs.
+    pub path: String,
+    /// How high it was when the agent drew it.
+    #[serde(default)]
+    pub height: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

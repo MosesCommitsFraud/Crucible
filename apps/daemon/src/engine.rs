@@ -17,12 +17,12 @@ use crucible_git::Keeping;
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, AccountSetup, Answer, Attachment, Blob, COMPACT, Changes, Cleared, Command, CommandId, Commit,
-    Content, Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId, IssueAct, IssueQuery,
-    IssueTemplate, ItemId, Keep, Kept, LargeFile, LineRemark, Listening, Logged, Measured, Merging, NameKind,
-    Named, NoticeAct, Outgoing, ProjectAction, ProjectId, PullQuery, PullState, Reason, ReleaseDraft, Reply,
-    Repos, Repository, RequestId, RequestKind, Section, Server, Skill, Span, Submodules, TerminalPlace,
-    ThreadId, ThreadState, Tidied, Time, ToolClass, Trees, Turn, TurnId, TurnState, Upkeep, Verdict,
-    WorktreeSetup,
+    Content, Cookies, Discussing, Event, Failure, FailureKind, Files, HandoverId, HtmlPage, IssueAct,
+    IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept, LargeFile, LineRemark, Listening, Logged,
+    Measured, Merging, NameKind, Named, NoticeAct, Outgoing, ProjectAction, ProjectId, PullQuery, PullState,
+    Reason, ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind, Section, Server, Skill, Span,
+    Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolClass, Trees, Turn, TurnId,
+    TurnState, Upkeep, Verdict, WorktreeSetup,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -260,6 +260,12 @@ enum Message {
         reply: oneshot::Sender<Result<Option<ThreadId>, Failure>>,
     },
     /// The project of a thread, if it has one.
+    /// Puts a page into the turn under way.
+    ShowPage {
+        thread: ThreadId,
+        page: HtmlPage,
+        reply: oneshot::Sender<Result<(), Failure>>,
+    },
     ProjectOf {
         thread: ThreadId,
         reply: oneshot::Sender<Result<ProjectId, Failure>>,
@@ -1533,6 +1539,9 @@ impl Engine {
         let off = self.groups_off_for(thread).await?;
         let advised = self.may_advise(thread).await;
         let mut tools = crate::own::tools();
+        if self.browsers.is_there() {
+            tools.extend(crate::html::tools());
+        }
         tools.retain(|it| !off.iter().any(|group| group == crate::own::group(&it.name)));
         tools.retain(|it| advised || it.name != crate::own::ADVISOR);
         if !off.iter().any(|it| it == "machines") {
@@ -1595,6 +1604,39 @@ impl Engine {
         }
         log::info!("thread {thread}: {tool} on {}", arguments["machine"].as_str().unwrap_or("all machines"));
         self.machines.tool(tool, arguments, &self.profile.data().join("browser-pictures")).await
+    }
+
+    /// Draws a page for the agent alone, or shows it in the conversation.
+    async fn page_tool(
+        &self,
+        thread: ThreadId,
+        tool: &str,
+        arguments: &serde_json::Value,
+    ) -> Result<String, Failure> {
+        let place = self.ask(|reply| Message::Place { thread, turn: None, reply }).await?;
+        let html = crate::html::given(arguments, &place.folder)?;
+        if tool == crate::html::PREVIEW {
+            let shots = self.profile.data().join("browser-pictures");
+            return crate::html::preview(&self.browsers, &html, arguments, &shots).await;
+        }
+        let title = crate::html::title(arguments)?;
+        let drawn = crate::html::measured(&self.browsers, &html).await?;
+        let path = crate::html::save(&self.profile.attachments(), &html)?;
+        let path = path.to_string_lossy().into_owned();
+        let said = format!("The user sees \"{title}\" now, {} px high.", drawn.height);
+        let page = HtmlPage { title, path, height: drawn.height };
+        self.ask(|reply| Message::ShowPage { thread, page, reply }).await?;
+        Ok(said + &crate::html::complaints(&drawn))
+    }
+
+    /// Draws a page of a conversation for the window.
+    pub async fn draw_page(
+        &self,
+        (path, width): (&str, u32),
+        colors: &std::collections::BTreeMap<String, String>,
+        dark: bool,
+    ) -> Answered {
+        crate::html::draw(&self.browsers, &self.profile.attachments(), (path, width), colors, dark).await
     }
 
     pub async fn use_tool(&self, token: String, name: String, arguments: serde_json::Value) -> Answered {
@@ -1739,6 +1781,7 @@ impl Engine {
             name if crate::machines::agents::ALL.contains(&name) => {
                 self.machine_tool(thread, name, &arguments).await
             }
+            name if crate::html::TOOLS.contains(&name) => self.page_tool(thread, name, &arguments).await,
             name if crate::browser::TOOLS.contains(&name) => {
                 // A thread without a project has the browser of none.
                 let project = self.ask(|reply| Message::ProjectOf { thread, reply }).await.ok();
@@ -2594,6 +2637,15 @@ impl Worker {
             }
             Message::SwitchServer { account, name, on, reply } => {
                 let _ = reply.send(self.off.switch(&account, &name, on).map(|()| Reply::Done));
+            }
+            Message::ShowPage { thread, page, reply } => {
+                let works = self.state.turns.get(&thread).is_some_and(|it| it.state.is_active());
+                if works {
+                    let kind = ItemKind::Page(page);
+                    self.report(thread, ProviderEvent::Item { id: ItemId::new(), kind });
+                }
+                let none = || Failure::new(FailureKind::Conflict, "a page belongs to a running turn");
+                let _ = reply.send(works.then_some(()).ok_or_else(none));
             }
             Message::MayChange { thread, reply } => {
                 let _ = reply.send(self.only_reads(thread));

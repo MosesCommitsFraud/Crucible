@@ -319,6 +319,8 @@ pub struct App {
     pub enlarged: Option<Attachment>,
     /// What describes the diagram that is.
     pub enlarged_diagram: Option<String>,
+    pub enlarged_page: Option<crate::html::Enlarged>,
+    pub pages: crate::html::Pages,
     /// Whether files are held over the chat.
     pub dropping: bool,
     /// Where a new thread will work.
@@ -625,6 +627,8 @@ impl App {
             attached: HashMap::new(),
             enlarged: None,
             enlarged_diagram: None,
+            enlarged_page: None,
+            pages: crate::html::Pages::default(),
             pictures: Pictures::default(),
             emblems: Emblems::default(),
             math: rune_kit::math::Client::default(),
@@ -1036,6 +1040,7 @@ impl App {
             }
             News::MovedThread(thread, result) => self.moved_thread(thread, result),
             News::Setup(project, known) => self.setup_known(project, known),
+            News::PageDrawn(asked, drawn) => self.page_drawn(asked, drawn),
             News::KnownProjects(projects) => self.start.known = Some(projects),
             News::Listening(thread, programs) => {
                 if self.open == Some(thread) {
@@ -1742,6 +1747,7 @@ impl App {
         self.chat.clear();
         self.servers.clear();
         self.pictures.forget();
+        self.forget_pages();
         self.review.clear();
         self.leaving = None;
         self.put_panel_away();

@@ -84,6 +84,8 @@ pub enum News {
     MovedThread(ThreadId, Result<(), Failure>),
     /// How the project wants new worktrees made ready.
     Setup(ProjectId, Known),
+    /// A page of a conversation as pictures, and how high it is.
+    PageDrawn(crate::html::Asked, Result<(Vec<Blob>, u32), Failure>),
     Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>, Vec<crucible_proto::Plugin>),
     Local(Result<crucible_proto::Local, Failure>),
     /// A model could not be loaded, unloaded or deleted. What was known stays.
@@ -325,6 +327,7 @@ enum Wish {
     EndProgram(ThreadId, u32, Time),
     SaveSetup(ProjectId, WorktreeSetup),
     MoveThread(ThreadId, Option<String>, bool),
+    DrawPage(ThreadId, crate::html::Asked),
     /// Makes the thread's worktree usable as it is, and then runs this.
     SkipSetup(ThreadId, Command),
     Worth(ThreadId, TurnId),
@@ -453,6 +456,7 @@ impl Wish {
             | Self::EndProgram(it, ..)
             | Self::WriteTitle(it)
             | Self::MoveThread(it, ..)
+            | Self::DrawPage(it, _)
             | Self::Changes(it, ..)
             | Self::Worth(it, _)
             | Self::RemoveWorktree(Tree::Of(it), _)
@@ -765,6 +769,11 @@ impl Link {
     /// Answered with [`News::Setup`].
     pub fn setup(&self, project: ProjectId) {
         self.wish(Wish::Setup(project));
+    }
+
+    /// Answered with [`News::PageDrawn`].
+    pub fn draw_page(&self, thread: ThreadId, asked: crate::html::Asked) {
+        self.wish(Wish::DrawPage(thread, asked));
     }
 
     /// Answered with [`News::Listening`].
@@ -2258,6 +2267,19 @@ async fn serve(
                     Reply::KnownProjects { projects } => Some(News::KnownProjects(projects)),
                     _ => None,
                 }),
+                Some(Wish::DrawPage(_, asked)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let (path, colors) = (asked.path.clone(), asked.colors.clone());
+                        let call = Call::DrawPage { path, width: asked.width, colors, dark: asked.dark };
+                        let drawn = match client.call(call).await {
+                            Ok(Reply::PageDrawn { pictures, height }) => Ok((pictures, height)),
+                            Ok(_) => Err(crate::reason::own(&"the daemon answered with something else")),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::PageDrawn(asked, drawn));
+                    });
+                }
                 Some(Wish::Listening(thread)) => {
                     ask(&client, Call::Listening { thread }, &report, move |it| listening(thread, it));
                 }

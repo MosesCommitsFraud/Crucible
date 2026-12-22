@@ -37,6 +37,9 @@ pub const CHAT: Access<App> = Access {
     skills: App::known_skills,
     copy_table: App::offer_table,
     enlarge_diagram: |app, source| app.enlarged_diagram = Some(source),
+    page: App::page,
+    page_lane: |app, room| app.settings.page_lane(room),
+    enlarge_page: |app, page| app.enlarged_page = Some(crate::html::Enlarged { page, zoom: 100 }),
     run: App::run_in_terminal,
 };
 
@@ -160,6 +163,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     themes::dialogs(app, &look, cx.window_size().0, &mut layer);
     attach::dialog(app, &look, cx.window_size(), &mut layer);
     attach::diagram_dialog(app, &look, cx.window_size(), &mut layer);
+    crate::html::dialog(app, &look, cx.window_size(), &mut layer);
     toasts::stack(app, &look, cx.window_size().0, &mut layer);
     quitting::hint(app, &look, cx.window_size(), &mut layer);
     let (wide, high) = cx.window_size();

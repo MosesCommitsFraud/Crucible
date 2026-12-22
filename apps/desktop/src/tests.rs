@@ -18,6 +18,7 @@ mod floating;
 mod forges;
 mod frame;
 mod hosts;
+mod html;
 mod issues;
 mod lists;
 mod notices;

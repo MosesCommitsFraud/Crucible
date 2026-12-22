@@ -22,6 +22,12 @@ impl Calls {
     /// Whether an item is left out. `last` says that nothing else is said after it.
     fn hides(self, item: &ItemKind, last: bool) -> bool {
         match (self, item) {
+            // The page stands there itself.
+            (_, ItemKind::Tool(tool))
+                if tool.name.ends_with("html_render") && tool.state == ToolState::Done =>
+            {
+                true
+            }
             (Self::Zen, ItemKind::Text { .. }) => !last,
             (Self::Zen, it) => matches!(it, ItemKind::Tool(_) | ItemKind::Thinking { .. }),
             (_, ItemKind::Tool(tool)) if matches!(tool.class, ToolClass::Task | ToolClass::Todo) => false,
@@ -43,6 +49,7 @@ pub(crate) enum Row {
     /// A subagent and what it did.
     Task(ItemId, Vec<ItemId>),
     Notice(ItemId),
+    Page(ItemId),
     /// From here on, the agent worked without a message.
     OnItsOwn(TurnId),
     /// What a turn did on the way to its answer, or only what it did after a message that came in between.
@@ -59,9 +66,12 @@ impl Row {
     /// Stays the same while the row grows.
     pub(crate) fn key(&self) -> String {
         match self {
-            Self::User(id) | Self::Answer(id) | Self::Notice(id) | Self::Todo(id) | Self::Task(id, _) => {
-                id.to_string()
-            }
+            Self::User(id)
+            | Self::Answer(id)
+            | Self::Notice(id)
+            | Self::Page(id)
+            | Self::Todo(id)
+            | Self::Task(id, _) => id.to_string(),
             Self::Steps(ids) => ids[0].to_string(),
             Self::Working(turn) => format!("working-{turn}"),
             Self::Since(turn) => format!("since-{turn}"),
@@ -74,7 +84,9 @@ impl Row {
     /// Whether this item is shown there, be it folded up.
     pub(crate) fn holds(&self, item: ItemId) -> bool {
         match self {
-            Self::User(id) | Self::Answer(id) | Self::Notice(id) | Self::Todo(id) => *id == item,
+            Self::User(id) | Self::Answer(id) | Self::Notice(id) | Self::Page(id) | Self::Todo(id) => {
+                *id == item
+            }
             Self::Steps(ids) => ids.contains(&item),
             Self::Task(id, children) => *id == item || children.contains(&item),
             Self::OnItsOwn(_) | Self::Worked(..) | Self::Since(_) | Self::Working(_) | Self::Ended(_) => {
@@ -90,9 +102,12 @@ impl Row {
 
     fn turn(&self, of: impl Fn(ItemId) -> Option<TurnId>) -> Option<TurnId> {
         match self {
-            Self::User(id) | Self::Answer(id) | Self::Notice(id) | Self::Todo(id) | Self::Task(id, _) => {
-                of(*id)
-            }
+            Self::User(id)
+            | Self::Answer(id)
+            | Self::Notice(id)
+            | Self::Page(id)
+            | Self::Todo(id)
+            | Self::Task(id, _) => of(*id),
             Self::Steps(ids) => of(ids[0]),
             Self::Working(turn)
             | Self::Since(turn)
@@ -155,7 +170,7 @@ fn fold_turn(group: Vec<Row>, turn: TurnId, opened: impl Fn(&str) -> bool, shown
     let start = group[..end].iter().rposition(|it| !is_answer(it)).map_or(0, |it| it + 1);
     let stays = |place: usize, row: &Row| {
         (start..end).contains(&place)
-            || matches!(row, Row::User(_) | Row::OnItsOwn(_) | Row::Ended(_) | Row::Notice(_))
+            || matches!(row, Row::User(_) | Row::OnItsOwn(_) | Row::Ended(_) | Row::Notice(_) | Row::Page(_))
     };
     // What the user wrote last, unless the turn began with it, and whether the way from there has its line yet.
     let (mut after, mut folded) = (None, false);
@@ -241,6 +256,7 @@ pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemI
                 step(&mut rows, id, std::mem::take(&mut first));
             }
             ItemKind::Notice { .. } => rows.push(Row::Notice(id)),
+            ItemKind::Page(_) => rows.push(Row::Page(id)),
             ItemKind::Tool(tool) => {
                 busy = tool.state == ToolState::Running;
                 let owner = tool.parent.as_deref().and_then(|parent| tasks.iter().find(|it| it.0 == parent));

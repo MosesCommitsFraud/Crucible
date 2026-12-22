@@ -10,6 +10,7 @@ mod minimap;
 mod named;
 mod opened;
 mod pace;
+mod page;
 mod progress;
 mod prose;
 mod rows;
@@ -23,9 +24,10 @@ mod view;
 
 use std::collections::HashMap;
 
-use crucible_kit::{Link, Texts};
+use crucible_kit::{Link, Look, Texts};
 use crucible_proto::{
-    Attachment, Conversation, Event, Item, ItemId, ItemKind, Skill, ThreadId, Tool, ToolState, TurnId,
+    Attachment, Conversation, Event, HtmlPage, Item, ItemId, ItemKind, Skill, ThreadId, Tool, ToolState,
+    TurnId,
 };
 use rune::{Image, Tx};
 use rune_kit::diff::{self, DiffState};
@@ -35,6 +37,7 @@ pub use filling::{Bucket, Filling, Level, Part, Piece};
 pub use find::find_bar;
 pub use minimap::minimap;
 pub use pace::Pace;
+pub use page::{Page, PagePart, page};
 pub use progress::{Agent, Mark, Todo};
 pub use prose::prose;
 pub use rows::Calls;
@@ -460,6 +463,11 @@ pub struct Access<S> {
     pub copy_table: fn(&mut S, TableShown),
     /// Shows a diagram in the whole window.
     pub enlarge_diagram: fn(&mut S, String),
+    /// A page the agent drew, so many points wide.
+    pub page: fn(&S, &Look, &HtmlPage, f32) -> Page,
+    /// How wide a page may be, in a chat with so much room.
+    pub page_lane: fn(&S, f32) -> f32,
+    pub enlarge_page: fn(&mut S, HtmlPage),
     /// Runs a command that is written in a code block.
     pub run: fn(&mut S, &str, &mut Tx),
 }

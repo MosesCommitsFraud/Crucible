@@ -77,8 +77,15 @@ pub fn transcript<S: 'static>(
                             Some(next) => matches!(next, Row::User(_) | Row::OnItsOwn(_)),
                             None => !chat.working(),
                         };
-                        let mut content =
-                            Rows { chat, look: &look, wide, now, access }.row(state, shown, closes);
+                        let lane = match shown {
+                            Row::Page(_) => (access.page_lane)(state, room - 2.0 * GUTTER),
+                            _ => look.chat,
+                        };
+                        let rows = Rows { chat, look: &look, wide, now, access };
+                        let mut content = match shown {
+                            Row::Page(id) => rows.page(state, *id, lane.min(room - 2.0 * GUTTER)),
+                            _ => rows.row(state, shown, closes),
+                        };
                         // What was gone to from elsewhere is marked as a whole. A search marks its words.
                         let is_sought = |it: &ItemId| chat.sought.is_some_and(|sought| sought.1 == *it);
                         if !chat.finds_words()
@@ -96,7 +103,7 @@ pub fn transcript<S: 'static>(
                             .pt(first + above)
                             .pb(below + last)
                             .justify_center()
-                            .child(content.w_full().max_w(look.chat).shrink())
+                            .child(content.w_full().max_w(lane).shrink())
                     },
                 )
                 .on_visible_rows(move |state: &mut S, rows| write(state).sees(rows)),
@@ -146,6 +153,7 @@ impl<S: 'static> Rows<'_, S> {
             Row::Todo(id) => self.step(state, *id, false),
             Row::Task(id, children) => self.task(*id, children),
             Row::Notice(id) => self.notice(*id),
+            Row::Page(id) => self.page(state, *id, self.wide),
             Row::OnItsOwn(_) => self.line(None, self.look.texts.on_its_own),
             Row::Worked(turn, after) => self.worked(shown.key(), *turn, *after),
             Row::Since(turn) => self.since(*turn),

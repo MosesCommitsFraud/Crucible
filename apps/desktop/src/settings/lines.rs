@@ -259,13 +259,24 @@ pub(super) fn line_noted(
 ) -> El {
     /// The lines of what something means stand a little closer than elsewhere.
     const DETAIL: TextStyle = TextStyle { line_height: 18.0, ..font::SMALL };
+    let ink = look.theme.t.muted_foreground;
+    let detail = detail.map(|it| text(it.to_owned()).font(DETAIL).color(ink).wrap().wrap_anywhere());
+    line_drawn(look, name, detail, note, reset)
+}
+
+/// With anything where the others say what they mean.
+pub(super) fn line_drawn(
+    look: &Look,
+    name: &str,
+    detail: Option<El>,
+    note: Option<&str>,
+    reset: Option<El>,
+) -> El {
     /// What the control beside the words keeps away from them more than from words above it.
     const APART: f32 = 20.0;
     let t = &look.theme.t;
     let reset = reset.filter(|_| look.fixed.is_none());
-    let detail = detail.map(|it| {
-        text(it.to_owned()).key("detail").font(DETAIL).color(t.muted_foreground).wrap().wrap_anywhere()
-    });
+    let detail = detail.map(|it| it.key("detail"));
     let note = note
         .map(|it| text(it.to_owned()).key("note").font(font::SMALL).color(t.muted_foreground).wrap().pt(2.0));
     // The words keep room for themselves: where the control beside them does not fit as well, it goes below them.

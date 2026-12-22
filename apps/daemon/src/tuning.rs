@@ -66,8 +66,8 @@ impl Tuning {
         Account { name, signed_out, setup: Some(Box::new(setup)), ..account }
     }
 
-    /// Returns what its provider needs to know.
-    pub fn set(&mut self, account: &str, mut setup: AccountSetup) -> Result<Setup, Failure> {
+    /// Returns what its provider needs to know, if that is something else now or it was switched.
+    pub fn set(&mut self, account: &str, mut setup: AccountSetup) -> Result<Option<Setup>, Failure> {
         let known = self.kept.accounts.get(account).cloned().unwrap_or_default();
         for it in &mut setup.variables {
             it.name = it.name.trim().to_owned();
@@ -77,7 +77,8 @@ impl Tuning {
             }
         }
         check(&setup)?;
-        let told = told(&setup);
+        let now = told(&setup);
+        let new = now != told(&known) || setup.off != known.off;
         self.change(|kept| {
             if setup == AccountSetup::default() {
                 kept.accounts.remove(account);
@@ -85,7 +86,7 @@ impl Tuning {
                 kept.accounts.insert(account.to_owned(), setup);
             }
         })?;
-        Ok(told)
+        Ok(new.then_some(now))
     }
 
     /// Calls the agent's own login differently, or as usual without a name.
@@ -147,6 +148,10 @@ fn check(setup: &AccountSetup) -> Result<(), Failure> {
     };
     if !setup.variables.iter().enumerate().all(fine) {
         return Err(Reason::BadVariable.into());
+    }
+    let color = |it: &str| it.len() == 6 && it.bytes().all(|it| it.is_ascii_hexdigit());
+    if !setup.color.is_empty() && !setup.color.strip_prefix('#').is_some_and(color) {
+        return Err(Failure::new(FailureKind::Invalid, "a color is written like #2563eb"));
     }
     words(&setup.arguments).map(drop).ok_or(Reason::BadArguments.into())
 }
@@ -236,7 +241,10 @@ mod tests {
 
         // What the window tells back keeps the secret.
         let setup = AccountSetup { off: true, ..*shown.setup.unwrap() };
-        assert_eq!(tuning.set("scripted", setup).unwrap().variables[0], ("KEY".into(), "hush".into()));
+        assert_eq!(
+            tuning.set("scripted", setup).unwrap().unwrap().variables[0],
+            ("KEY".into(), "hush".into())
+        );
         let tuning = Tuning::open(&profile, &providers).unwrap();
         assert!(tuning.off("scripted"));
         let told = told.0.lock().unwrap().take().unwrap();

@@ -16,7 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufRead
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 
-use crate::{Environment, Events, ProviderEvent, Session, Setup};
+use crate::{Environment, Events, ProviderEvent, Session, Setup, SignIn};
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -43,7 +43,8 @@ impl SharedAccount {
     pub fn gone(&self, problem: &str) {
         let mut account = self.lock();
         (account.missing, account.signs_in) = (true, false);
-        (account.version, account.who, account.plan) = (None, None, None);
+        (account.version, account.who) = (None, None);
+        (account.plan, account.email) = (None, None);
         account.problem = Some(problem.to_owned());
     }
 }
@@ -205,6 +206,22 @@ pub fn ask(program: &Path, arguments: &[&str], environment: &Environment) -> Opt
     let output = command.output().ok()?;
     let text = String::from_utf8(output.stdout).ok()?;
     (!text.trim().is_empty()).then_some(text)
+}
+
+/// Runs what a program does by itself outside any project, such as to forget its login. Fails if it does.
+pub async fn run_alone(how: SignIn) -> Result<()> {
+    const PATIENCE: Duration = Duration::from_secs(30);
+    let mut command = std::process::Command::new(&how.program);
+    quiet(&mut command);
+    let mut command = Command::from(command);
+    command.args(how.arguments).envs(how.environment).current_dir(std::env::temp_dir());
+    command.stdin(Stdio::null()).kill_on_drop(true);
+    let output = tokio::time::timeout(PATIENCE, command.output()).await.context("it took too long")??;
+    if output.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&output.stderr);
+    Err(anyhow!("{}", said.lines().rfind(|it| !it.trim().is_empty()).unwrap_or("it failed").trim()))
 }
 
 /// The variable that says which thread a program belongs to.

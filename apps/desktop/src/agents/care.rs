@@ -144,6 +144,7 @@ impl Fields {
             home: said(&self.home),
             arguments: said(&self.arguments),
             variables: if wrong { known.variables.clone() } else { named.collect() },
+            color: known.color.clone(),
         }
     }
 }
@@ -175,6 +176,7 @@ impl App {
         self.agents.listed = Some(account.to_owned());
         self.agents.filter = TextEdit::new("");
         self.agents.placed.clear();
+        (self.agents.email_shown, self.agents.coloring) = (false, None);
         self.agents.care.shown = None;
         self.fields_known();
         self.look_at_extensions();

@@ -76,6 +76,11 @@ pub enum Call {
     SetUpkeep {
         upkeep: Upkeep,
     },
+    /// Ends what works with the account and has its program forget the login. Answers like
+    /// [`Call::CheckAccounts`].
+    SignOutAccount {
+        account: String,
+    },
     /// With its login and what the provider's program remembers. Refused while threads need it.
     RemoveAccount {
         account: String,
@@ -1575,6 +1580,7 @@ mod tests {
                 name: "rename_thread".into(),
                 arguments: serde_json::json!({ "title": "x" }),
             },
+            Call::SignOutAccount { account: "codex-1".into() },
             Call::RemoveAccount { account: "codex-1".into() },
             Call::Restore { thread, to: Kept::Before { turn: TurnId::new() } },
             Call::ChangesSince { thread, since: Kept::Restored { at: 5 } },

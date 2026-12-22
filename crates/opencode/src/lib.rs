@@ -222,6 +222,8 @@ fn undetected(installed: bool) -> Account {
         who: None,
         signed_out: false,
         plan: None,
+        email: None,
+        signs_out: false,
         setup: None,
         same_as: None,
         problem: (!installed).then(|| MISSING.into()),

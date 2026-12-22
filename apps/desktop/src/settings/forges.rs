@@ -14,6 +14,7 @@ use rune::{Color, Cursor, El, Shadow, Span, TextStyle, Tx, col, el, icon, row, t
 use rune_kit::{ControlSize, Switch};
 
 use super::lines::{card, headed, held};
+use super::veil::veiled;
 use crate::app::App;
 
 /// The lines of what something means stand a little closer than elsewhere.
@@ -267,48 +268,11 @@ fn linked(look: &Look, words: &str, ink: Color, link: &str, to: String) -> El {
     row().flex_wrap().gap(4.0).center_y().child(coded(look, words, ink).key("words")).child(link)
 }
 
-/// The name of an account, which cannot be read before somebody presses it: it may be on somebody's screen.
+/// The name of an account behind a veil. All of them on the page are lifted together.
 fn account(look: &Look, name: &str, shown: bool) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
-    /// How far the veil goes beyond the letters.
-    const BEYOND: f32 = 3.0;
-    const STYLE: TextStyle = TextStyle { size: 11.0, line_height: 16.0, ..font::CODE };
-    let words = if shown { name.to_owned() } else { scrambled(name) };
-    let wide = rune::text::measure(&words, &[], STYLE, None).0.ceil();
-    let words = text(words).key("words").font(STYLE).color(t.muted_foreground);
-    let veil = (!shown).then(|| {
-        let veil = el().key("veil").absolute(-BEYOND, -BEYOND).size(wide + 2.0 * BEYOND, 16.0 + 2.0 * BEYOND);
-        veil.backdrop_blur(4.0).a11y_hidden()
-    });
-    row()
-        .key("account")
-        .min_h(size::TARGET)
-        .center_y()
-        .radius(size::SMALL_RADIUS)
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(if shown { name.to_owned() } else { texts.account_hidden.to_owned() })
-        .help(if shown { texts.hide_account } else { texts.show_account })
-        .focusable(true)
-        .focus_ring(2.0, 0.0, look.focus)
-        .child(row().child(words.a11y_hidden()).children(veil))
-        .on_press(|app: &mut App| app.forges.shown = !app.forges.shown)
-}
-
-/// Letters as long as the name, that say nothing about it.
-fn scrambled(name: &str) -> String {
-    const LETTERS: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
-    let mut state =
-        name.bytes().fold(0x811c_9dc5_u32, |it, byte| (it ^ u32::from(byte)).wrapping_mul(0x0100_0193));
-    let letter = |it: char| {
-        if matches!(it, '@' | '.' | '-' | '_') {
-            return it;
-        }
-        state = (state ^ (state >> 13)).wrapping_mul(0x85eb_ca6b);
-        state = (state ^ (state >> 16)).wrapping_mul(0xc2b2_ae35);
-        char::from(LETTERS[state as usize % LETTERS.len()])
-    };
-    name.chars().map(letter).collect()
+    let texts = look.texts;
+    let words = [texts.account_hidden, texts.show_account, texts.hide_account];
+    veiled(look, name, shown, words, |app| app.forges.shown = !app.forges.shown)
 }
 
 fn version(look: &Look, said: Option<&str>) -> Option<El> {
@@ -437,17 +401,4 @@ fn host(app: &App, seen: &HostSeen, look: &Look, layer: &mut Vec<El>) -> El {
         more,
     };
     line.build(app, look)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_hidden_name_says_nothing_but_how_long_it_is() {
-        let hidden = scrambled("anna.b@example.org");
-        assert_eq!(hidden.len(), "anna.b@example.org".len());
-        assert!(!hidden.contains("anna") && hidden.contains('@'), "{hidden}");
-        assert_eq!(hidden, scrambled("anna.b@example.org"));
-    }
 }

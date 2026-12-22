@@ -137,8 +137,8 @@ fn picker(mixing: &Mixing, words: &'static str, look: &Look) -> El {
         .w_full()
         .padding(12.0)
         .gap(12.0)
-        .child(wired.wire_plane(square(mixing.hsv, look)))
-        .child(wired.wire_hue(hues(mixing.hsv, look)))
+        .child(wired.wire_plane(square(mixing.hsv, (INNER, SQUARE), size::CONTROL_RADIUS, look)))
+        .child(wired.wire_hue(hues(mixing.hsv, INNER, look)))
         .child(fields);
     let undo = |app: &mut App, _: &mut Tx| app.undo_mixing();
     col().key("picker").w_full().child(head).child(parts).on_escape(undo)
@@ -156,20 +156,15 @@ fn mark(side: f32, (x, y): (f32, f32), color: Color) -> El {
 }
 
 /// How strong the colour is from left to right, and how bright from the bottom up.
-fn square(now: Hsv, look: &Look) -> El {
+pub fn square(now: Hsv, (wide, high): (f32, f32), round: f32, look: &Look) -> El {
     let pure = Hsv { s: 1.0, v: 1.0, ..now }.to_color();
-    let layer = |key: &str| {
-        el().key(key.to_owned())
-            .absolute(0.0, 0.0)
-            .size(INNER, SQUARE)
-            .radius(size::CONTROL_RADIUS)
-            .a11y_hidden()
-    };
+    let layer =
+        |key: &str| el().key(key.to_owned()).absolute(0.0, 0.0).size(wide, high).radius(round).a11y_hidden();
     let white = [(0.0, Color::WHITE), (1.0, Color::WHITE.alpha(0.0))];
-    let at = (now.s * (INNER - DOT), (1.0 - now.v) * (SQUARE - DOT));
+    let at = (now.s * (wide - DOT), (1.0 - now.v) * (high - DOT));
     el().key("square")
-        .size(INNER, SQUARE)
-        .radius(size::CONTROL_RADIUS)
+        .size(wide, high)
+        .radius(round)
         .fill(pure)
         .cursor(Cursor::Crosshair)
         .focus_ring(2.0, 2.0, look.focus)
@@ -178,20 +173,20 @@ fn square(now: Hsv, look: &Look) -> El {
         .child(mark(DOT, at, Color::TRANSPARENT))
 }
 
-fn hues(now: Hsv, look: &Look) -> El {
+pub fn hues(now: Hsv, wide: f32, look: &Look) -> El {
     let hue = |h: f32| Hsv { h, s: 1.0, v: 1.0 }.to_color();
     let stops: [(f32, Color); 7] = std::array::from_fn(|it| (it as f32 / 6.0, hue(it as f32 * 60.0)));
     let bar = el()
         .key("bar")
         .absolute(0.0, 7.0)
-        .size(INNER, 10.0)
+        .size(wide, 10.0)
         .radius(5.0)
         .linear_gradient(std::f32::consts::FRAC_PI_2, stops)
         .border(1.0, Color::BLACK.alpha(0.12))
         .a11y_hidden();
-    let at = (now.h / 360.0 * (INNER - KNOB), (BAR - KNOB) / 2.0);
+    let at = (now.h / 360.0 * (wide - KNOB), (BAR - KNOB) / 2.0);
     el().key("hue")
-        .size(INNER, BAR)
+        .size(wide, BAR)
         .radius(BAR / 2.0)
         .cursor(Cursor::Pointer)
         .focus_ring(2.0, 2.0, look.focus)

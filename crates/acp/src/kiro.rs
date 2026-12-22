@@ -26,6 +26,7 @@ pub static KIND: Kind = Kind {
     variables: &[],
     modes: &[Mode::Supervised, Mode::Full],
     sign_in: &["login"],
+    sign_out: &["logout"],
     agent: || Box::new(Kiro::default()),
     look,
 };
@@ -39,11 +40,12 @@ fn look(look: &Look, account: &mut Account) {
     let Some(login) = who_is else {
         // Its models are not asked for, because that would open a browser to sign in.
         account.models.clear();
-        account.who = None;
+        (account.who, account.email) = (None, None);
         account.problem = Some("Kiro is not signed in".into());
         return;
     };
     account.who = who(login["email"].as_str(), None);
+    account.email = login["email"].as_str().map(str::to_owned);
     let listed = look.json(&["chat", "--list-models", "--format", "json"], &[STILL]);
     account.models = models(&listed.unwrap_or_default());
 }

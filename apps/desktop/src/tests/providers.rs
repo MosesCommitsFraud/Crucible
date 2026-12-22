@@ -142,3 +142,65 @@ fn a_model_that_is_switched_off_keeps_its_place_until_the_list_is_opened_again()
     window.settle();
     assert!(top(&window, 0) > top(&window, 1), "it stands with the hidden ones now");
 }
+
+#[test]
+fn an_account_gets_a_color_that_tells_it_from_the_others() {
+    with_daemon(|profile| {
+        let mut window = Window::connected(profile);
+        window.rt.update(|app, _| app.show_page(Page::Agents));
+        window.until(|app| app.agents.care.upkeep.is_some());
+        window.settle();
+        let color = |app: &crate::app::App| app.accounts[0].setup.as_deref().unwrap().color.clone();
+        window.click("/accent-picker-trigger");
+        window.settle();
+        window.click("/parts/hex");
+        window.command('a');
+        window.press(Key::Text("#16A34".into()));
+        window.settle();
+        assert_eq!(color(&window.rt.state), "", "that is no color yet");
+        window.press(Key::Text("A".into()));
+        window.until(|app| color(app) == "#16a34a");
+        window.settle();
+        assert!(there(&window, "/scripted/left/sign/agent/corner/letters"));
+        // It stays with what is typed elsewhere.
+        window.press(Key::Escape);
+        window.settle();
+        window.click("/account-arguments");
+        window.press(Key::Text("--quick".into()));
+        window.press(Key::Enter);
+        window.until(|app| app.accounts[0].setup.as_deref().is_some_and(|it| it.arguments == "--quick"));
+        assert_eq!(color(&window.rt.state), "#16a34a");
+        window.settle();
+        window.click("/accent-picker-trigger");
+        window.settle();
+        window.click("/below/clear");
+        window.until(|app| color(app).is_empty());
+        window.settle();
+        assert!(!there(&window, "/corner/letters"));
+    });
+}
+
+#[test]
+fn whose_login_it_is_is_only_read_after_a_press_and_signing_out_is_asked_first() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("providers-account"));
+    window.settle();
+    let email = "developer@example.com";
+    assert!(!window.shows(email) && window.shows(texts.signed_in_as));
+    window.click("/status/said/account");
+    window.settle();
+    assert!(window.shows(email));
+    // Another look at the page begins with the veil again.
+    window.rt.update(|app, _| {
+        app.list_account("codex-1");
+        app.agents.leaving = Some("codex-1".into());
+    });
+    window.settle();
+    assert!(!window.shows(email));
+    assert!(
+        window.shows(&texts.sign_out_of.replacen("{}", "Work", 1)) && window.shows(texts.sign_out_detail)
+    );
+    window.click("/buttons/cancel");
+    window.settle();
+    assert!(window.rt.state.agents.leaving.is_none());
+}

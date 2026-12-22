@@ -64,6 +64,8 @@ impl Provider for Scripted {
             who: None,
             signed_out: false,
             plan: None,
+            email: None,
+            signs_out: false,
             setup: None,
             same_as: None,
             problem: None,

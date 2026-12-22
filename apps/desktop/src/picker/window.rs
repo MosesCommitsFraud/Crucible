@@ -69,7 +69,11 @@ pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Opti
     let accounts = app.account().into_iter().chain(others.iter().map(|it| it.0)).take(NAMED + 1);
     let signs = accounts.enumerate().map(|(at, it)| {
         // They lie on each other like cards.
-        account_sign(app, it, look, 16.0).key(format!("agent-{at}")).ml(if at == 0 { 0.0 } else { -4.0 })
+        account_sign(app, it, t.background, look, 16.0).key(format!("agent-{at}")).ml(if at == 0 {
+            0.0
+        } else {
+            -4.0
+        })
     });
     let trigger = control(look)
         .label(format!("{}: {}{label}", texts.model, names.join(", ")))
@@ -121,7 +125,7 @@ pub fn model_field(
     let shown = app.picker.as_ref().filter(|it| it.wish == wish);
     let open = shown.is_some();
     let said = none.unwrap_or_else(|| short_name(&model.name));
-    let sign = none.is_none().then(|| account_sign(app, account, look, 16.0).key("agent"));
+    let sign = none.is_none().then(|| account_sign(app, account, t.background, look, 16.0).key("agent"));
     let face = well(look)
         .key(key)
         .h(28.0)

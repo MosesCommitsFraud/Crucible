@@ -29,6 +29,8 @@ pub struct Kind {
     pub variables: &'static [(&'static str, &'static str)],
     pub modes: &'static [Mode],
     pub sign_in: &'static [&'static str],
+    /// Empty where it is not known how.
+    pub sign_out: &'static [&'static str],
     pub agent: fn() -> Box<dyn Agent>,
     /// Looks at the login and the models. A problem means that it cannot be used.
     pub look: fn(&Look, &mut Account),
@@ -187,6 +189,12 @@ impl Provider for Speaker {
     fn sign_in(&self) -> Option<SignIn> {
         let arguments = self.kind.sign_in.iter().map(|it| (*it).to_owned()).collect();
         Some(SignIn { program: self.program.path()?, arguments, environment: self.program.environment() })
+    }
+
+    fn sign_out(&self) -> Option<SignIn> {
+        let arguments: Vec<_> = self.kind.sign_out.iter().map(|it| (*it).to_owned()).collect();
+        let program = self.program.path().filter(|_| !arguments.is_empty())?;
+        Some(SignIn { program, arguments, environment: self.program.environment() })
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {

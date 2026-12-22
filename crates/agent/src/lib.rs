@@ -167,6 +167,11 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    /// Has the program forget its login. It must not ask anything then.
+    fn sign_out(&self) -> Option<SignIn> {
+        None
+    }
+
     /// How the user signs in at one of its MCP servers, in a terminal.
     fn server_sign_in(&self, _server: &str) -> Option<SignIn> {
         None

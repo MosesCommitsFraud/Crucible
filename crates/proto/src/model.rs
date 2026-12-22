@@ -1886,6 +1886,12 @@ pub struct Account {
     /// Stands for whoever is signed in, only to tell whether two accounts are the same. It never leaves the daemon.
     #[serde(skip)]
     pub who: Option<u64>,
+    /// Whose login it is, where the agent's program says so. For the user alone: agents never hear of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// It can be signed out from here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub signs_out: bool,
     /// What the login or its subscription is called, where the agent's program says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
@@ -1938,6 +1944,8 @@ pub struct AccountSetup {
     /// More arguments for its sessions, as they are written in a terminal.
     pub arguments: String,
     pub variables: Vec<Variable>,
+    /// What tells it from the others, such as `#2563eb`.
+    pub color: String,
 }
 
 /// One that a program finds in its environment.

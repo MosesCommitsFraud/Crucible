@@ -26,7 +26,7 @@ pub use adding::Adding;
 use collections::{Removing, Shown};
 use draft::Draft;
 use file::Theme;
-pub use mixer::lifted;
+pub use mixer::{hues, lifted, square};
 pub use names::variants;
 pub use panel::{NAME, panel};
 #[cfg(debug_assertions)]

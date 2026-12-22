@@ -533,23 +533,47 @@ impl ProjectAction {
     }
 }
 
-/// After how many days Crucible tidies up on its own. Zero is never.
+/// What the daemon does on its own, and after how many days. Zero is never.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Terms {
     /// Without work, a thread counts as done.
     pub settle: u32,
+    /// So does one whose pull request was merged. One whose pull request was closed always does.
+    pub merged: bool,
+    /// One with a pull request does not count as done only because nobody works in it.
+    pub keep_pulls: bool,
     /// Once every thread in a worktree is done, its build folders are no longer needed.
     pub clean: u32,
     /// And neither is the worktree itself, if nothing unsaved is in it.
     pub worktrees: bool,
     /// How files once were is forgotten.
     pub forget: u32,
+    /// A thread that the limit of a subscription stopped goes on once that starts over. The user can say otherwise
+    /// for each one, see [`Thread::resumes`].
+    pub resume: bool,
+    /// Until then it is out of sight.
+    pub put_off: bool,
+    /// A turn that ended with the daemon goes on with the next one.
+    pub carry_on: bool,
+    /// The computer does not go to sleep while an agent works.
+    pub awake: bool,
 }
 
 impl Default for Terms {
     fn default() -> Self {
-        Self { settle: 7, clean: 3, worktrees: false, forget: 30 }
+        Self {
+            settle: 7,
+            merged: true,
+            keep_pulls: false,
+            clean: 3,
+            worktrees: false,
+            forget: 30,
+            resume: false,
+            put_off: false,
+            carry_on: true,
+            awake: true,
+        }
     }
 }
 
@@ -625,6 +649,9 @@ pub struct Thread {
     pub watching: Option<Watching>,
     #[serde(default)]
     pub snoozed_until: Option<Time>,
+    /// Whether it goes on once the limit starts over that stopped this turn, if the user said so for this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resumes: Option<(TurnId, bool)>,
     /// It never settles on its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stays: bool,
@@ -1174,6 +1201,14 @@ pub struct Turn {
     pub at: Option<Point>,
 }
 
+impl Turn {
+    /// The window of a subscription that stopped it. Of several, the one that starts over last.
+    pub fn stopped_by(&self) -> Option<&Limit> {
+        let limits = self.usage.as_ref().filter(|_| self.state == TurnState::Failed)?.limits.iter();
+        limits.filter(|it| it.reached).max_by_key(|it| it.resets)
+    }
+}
+
 /// A place in a conversation, as the provider knows it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Point {
@@ -1506,6 +1541,12 @@ pub enum Command {
     Snooze {
         thread: ThreadId,
         until: Option<Time>,
+    },
+    /// Whether the thread goes on once the limit starts over that stopped this turn.
+    Resume {
+        thread: ThreadId,
+        turn: TurnId,
+        resumes: bool,
     },
     SetState {
         thread: ThreadId,

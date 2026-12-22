@@ -2682,6 +2682,7 @@ fn thread(project: ProjectId, title: &str) -> Thread {
         pinned: false,
         watching: None,
         snoozed_until: None,
+        resumes: None,
         stays: false,
         revived: None,
         settled: None,

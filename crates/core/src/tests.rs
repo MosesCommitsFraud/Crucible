@@ -788,8 +788,90 @@ fn only_a_resting_thread_on_its_own_branch_is_settled_by_its_pull_request() {
     assert!(!settles(&|it| drop(
         it.run(Command::SetState { thread: it.thread, state: ThreadState::Archived })
     )));
-    // Settling on their own is switched off.
-    assert!(!settles(&|it| it.state.terms.settle = 0));
+    // That it settles after some days is another matter.
+    assert!(settles(&|it| it.state.terms.settle = 0));
+}
+
+/// The turn of the thread fails, with a limit that is reached until then.
+fn limited(world: &mut World, resets: Time) -> TurnId {
+    world.send("work");
+    let limit = Limit {
+        window: "five_hour".into(),
+        lasts: None,
+        used: Some(1.0),
+        resets: Some(resets),
+        warned: false,
+        reached: true,
+    };
+    let usage = Usage { limits: vec![limit], ..Usage::default() };
+    world.report(ProviderEvent::TurnEnded { how: Ended::Failed("limit".into()), usage: Some(usage) });
+    world.state.turns[&world.thread].id
+}
+
+#[test]
+fn a_thread_that_a_limit_stopped_waits_and_goes_on_as_the_user_wants_it() {
+    const RESETS: Time = 1_000;
+    let mut world = World::new();
+    let turn = limited(&mut world, RESETS);
+    let thread = world.thread;
+    let goes_on = |state: &State, now| {
+        let commands = state.after_limits(now);
+        matches!(&commands[..], [Command::Send { thread: it, .. }] if *it == thread)
+    };
+    assert_eq!(world.state.resumes(thread), Some((RESETS, false)));
+    assert_eq!(world.state.after_limits(RESETS), []);
+
+    // Out of sight until then, unless the user brings it back.
+    world.state.terms.put_off = true;
+    let away = Command::Snooze { thread, until: Some(RESETS) };
+    assert_eq!(world.state.after_limits(10), std::slice::from_ref(&away));
+    world.run(away);
+    assert_eq!(world.state.after_limits(11), []);
+    world.run(Command::Snooze { thread, until: None });
+    assert_eq!(world.state.after_limits(12), []);
+
+    // It goes on by itself only when it is time, not days later, and not against the user's word.
+    world.state.terms.resume = true;
+    assert!(!goes_on(&world.state, RESETS - 1) && goes_on(&world.state, RESETS));
+    assert!(!goes_on(&world.state, RESETS + 2 * SETTLED_AFTER));
+    world.run(Command::Resume { thread, turn, resumes: false });
+    assert!(!goes_on(&world.state, RESETS));
+    world.state.terms.resume = false;
+    world.run(Command::Resume { thread, turn, resumes: true });
+    assert!(goes_on(&world.state, RESETS));
+
+    // What the user said counts for this turn alone. A limit that was over before is none.
+    let next = limited(&mut world, RESETS);
+    assert!(!goes_on(&world.state, RESETS));
+    assert!(world.input(Input::Command(Command::Resume { thread, turn, resumes: true })).is_err());
+    world.now = RESETS + 1;
+    let late = limited(&mut world, RESETS);
+    assert!(late != next && world.state.resumes(thread).is_none());
+}
+
+#[test]
+fn a_turn_that_ended_with_the_daemon_goes_on_if_nothing_else_happened() {
+    let left = |prepare: &dyn Fn(&mut World)| {
+        let mut world = World::new();
+        world.send("work");
+        let cut = world.state.cut_short();
+        world.input(Input::Recover).unwrap();
+        prepare(&mut world);
+        world.state.go_on(&cut, world.now).len()
+    };
+    assert_eq!(left(&|_| {}), 1);
+    assert_eq!(left(&|it| it.state.terms.carry_on = false), 0);
+    assert_eq!(left(&|it| drop(it.send("something else"))), 0);
+    let later = Some(SETTLED_AFTER);
+    assert_eq!(left(&|it| drop(it.run(Command::Snooze { thread: it.thread, until: later }))), 0);
+    let state = ThreadState::Settled;
+    assert_eq!(left(&|it| drop(it.run(Command::SetState { thread: it.thread, state }))), 0);
+    // One that was stopped or never ran has nothing to go on with.
+    let mut world = World::new();
+    assert_eq!(world.state.cut_short(), []);
+    world.send("work");
+    world.run(Command::Stop { thread: world.thread });
+    assert_eq!(world.state.cut_short(), []);
 }
 
 /// A thread with a finished turn for each of these messages, and its conversation.

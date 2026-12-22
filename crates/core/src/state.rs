@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_proto::{
-    Event, Item, ItemId, ItemKind, Overview, Project, ProjectId, Request, RequestId, Terms, Thread, ThreadId,
-    ThreadState, Time, ToolState, Turn, TurnState,
+    Command, Delivery, Event, Item, ItemId, ItemKind, Overview, Project, ProjectId, Request, RequestId,
+    Terms, Thread, ThreadId, ThreadState, Time, ToolState, Turn, TurnId, TurnState,
 };
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -22,6 +22,17 @@ pub struct State {
 /// Whether so many days are over since then. With zero they never are.
 fn over(days: u32, since: Time, now: Time) -> bool {
     days > 0 && now.saturating_sub(since) >= Time::from(days) * 24 * 60 * 60 * 1000
+}
+
+/// A limit that started over longer ago than this is no reason to go on any more.
+const OVERDUE: Time = 24 * 60 * 60 * 1000;
+/// What an agent hears whose turn ended with the daemon.
+const CUT_SHORT: &str = "Continue where you left off. Your last turn was cut short, so a command or other action \
+    it started may have finished or may still be running. Before you repeat one that changes state, confirm it did \
+    not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
+
+fn carry_on(thread: ThreadId, text: &str) -> Command {
+    Command::Send { thread, text: text.into(), attachments: Vec::new(), delivery: Delivery::Queue }
 }
 
 impl State {
@@ -61,15 +72,74 @@ impl State {
         stale.map(|it| it.id).collect()
     }
 
-    /// Threads on a branch of their own that may be settled once its pull request is merged or closed, as long as
-    /// settling on their own is switched on. The same as for [`stale`](Self::stale), without the time.
+    /// Threads on a branch of their own that may be settled once its pull request is merged or closed. The same as
+    /// for [`stale`](Self::stale), without the time.
     pub fn may_settle_by_pull(&self) -> Vec<&Thread> {
-        let on = self.terms.settle > 0;
         let put_off = |it: &Thread| it.snoozed_until.is_some();
-        self.threads
-            .values()
-            .filter(|it| on && it.branch.is_some() && !put_off(it) && self.rests(it))
-            .collect()
+        self.threads.values().filter(|it| it.branch.is_some() && !put_off(it) && self.rests(it)).collect()
+    }
+
+    /// Whether the thread goes on by itself once the limit starts over that stopped its last turn, and when that
+    /// is. `None` if no limit did, or nobody knows until when.
+    pub fn resumes(&self, thread: ThreadId) -> Option<(Time, bool)> {
+        let (thread, turn) = (self.threads.get(&thread)?, self.turns.get(&thread)?);
+        let resets = turn.stopped_by()?.resets?;
+        // One that was over before the turn failed says nothing about when it could work again.
+        (resets > turn.ended.unwrap_or(turn.started)).then(|| {
+            let said = thread.resumes.filter(|it| it.0 == turn.id).map(|it| it.1);
+            (resets, said.unwrap_or(self.terms.resume))
+        })
+    }
+
+    /// What is to be done about the threads that a limit stopped: to put them off, or to go on.
+    pub fn after_limits(&self, now: Time) -> Vec<Command> {
+        let mut commands = Vec::new();
+        for thread in self.threads.values() {
+            let Some((resets, resumes)) = self.resumes(thread.id) else { continue };
+            let ended = self.turns.get(&thread.id).and_then(|it| it.ended);
+            let away = thread.snoozed_until.is_some_and(|it| it > now);
+            if thread.state != ThreadState::Active
+                || thread.gone.is_some()
+                || away
+                || self.requests_of(thread.id).next().is_some()
+            {
+                continue;
+            }
+            if resets > now {
+                // The user may have brought it back already.
+                if self.terms.put_off && thread.snoozed_until.is_none() && thread.revived <= ended {
+                    commands.push(Command::Snooze { thread: thread.id, until: Some(resets) });
+                }
+            } else if resumes && now - resets <= OVERDUE {
+                commands.push(carry_on(thread.id, "Continue where you left off."));
+            }
+        }
+        commands
+    }
+
+    /// Threads whose turn just ends with the daemon, and that could go on without the user.
+    pub fn cut_short(&self) -> Vec<(ThreadId, TurnId)> {
+        let cut = self.turns.values().filter(|it| {
+            matches!(it.state, TurnState::Starting | TurnState::Running)
+                && !it.compacts
+                && self.requests_of(it.thread).next().is_none()
+        });
+        cut.map(|it| (it.thread, it.id)).collect()
+    }
+
+    /// What makes them go on, if nothing else happened in them since then.
+    pub fn go_on(&self, cut: &[(ThreadId, TurnId)], now: Time) -> Vec<Command> {
+        let same = |(thread, turn): &&(ThreadId, TurnId)| {
+            let left = self.turns.get(thread);
+            self.terms.carry_on
+                && left.is_some_and(|it| it.id == *turn && it.state == TurnState::Interrupted)
+                && self.threads.get(thread).is_some_and(|it| {
+                    it.state == ThreadState::Active
+                        && it.gone.is_none()
+                        && it.snoozed_until.is_none_or(|it| it <= now)
+                })
+        };
+        cut.iter().filter(same).map(|it| carry_on(it.0, CUT_SHORT)).collect()
     }
 
     /// Nothing works or waits there, and the user neither pinned it nor keeps it from settling.

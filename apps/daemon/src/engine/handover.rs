@@ -151,6 +151,7 @@ impl Engine {
             pinned: false,
             watching: None,
             snoozed_until: None,
+            resumes: None,
             stays: false,
             revived: None,
             settled: None,

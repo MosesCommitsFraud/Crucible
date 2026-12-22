@@ -437,6 +437,7 @@ impl State {
                     pinned: false,
                     watching: None,
                     snoozed_until: None,
+                    resumes: None,
                     stays: false,
                     revived: None,
                     settled: None,
@@ -540,6 +541,12 @@ impl State {
                 }
                 it.snoozed_until = until;
             }),
+            Command::Resume { thread, turn, resumes } => {
+                if self.turns.get(&thread).is_none_or(|it| it.id != turn || it.stopped_by().is_none()) {
+                    return Err(invalid("no limit stopped this turn"));
+                }
+                self.change(thread, |it| it.resumes = Some((turn, resumes)))
+            }
             Command::SetState { thread, state } => {
                 if state != ThreadState::Active && self.active_turn(thread).is_some() {
                     return Err(Failure::from(Reason::Running));
@@ -663,6 +670,7 @@ impl State {
             pinned: false,
             watching: None,
             snoozed_until: None,
+            resumes: None,
             stays: false,
             revived: None,
             settled: None,
@@ -845,6 +853,7 @@ impl State {
                 decision.events.push(Event::Thread(Thread {
                     state: ThreadState::Active,
                     snoozed_until: None,
+                    resumes: None,
                     updated: context.now,
                     // It goes on from where it is, not from where the user went back to.
                     rewound: None,

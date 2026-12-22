@@ -26,6 +26,11 @@ pub const SCENES: &[Scene] = &[
         app.chat.open_all();
     }),
     ("harbor-code", |app| show(app, "Fix the flaky checkout test")),
+    ("harbor-diagram", diagram),
+    ("harbor-diagram-large", |app| {
+        diagram(app);
+        app.enlarged_diagram = Some(SYNC_DRAWN.into());
+    }),
     ("harbor-approval", |app| show(app, "Rate limit the public search endpoint")),
     ("harbor-question", |app| show(app, "Speed up zsh startup")),
     ("harbor-plan", |app| show(app, "Cache search results")),
@@ -394,6 +399,14 @@ Then **open";
 
 const WRITTEN_NAMES: &str =
     "Look at @src/queue.ts and @src/sync.ts first, then $check-contrast it, `src/a.ts` too.";
+
+const SYNC_DRAWN: &str = "flowchart LR
+  A[Edit a note] --> B{Online?}
+  B -->|Yes| C[Send it]
+  B -->|No| D[(IndexedDB)]
+  D -->|Reconnect| C
+  C --> E[Saved]
+";
 
 const SYNCED: &str = "Offline edits now survive a reload and sync when the connection returns.
 
@@ -943,6 +956,21 @@ fn background(app: &mut App, count: usize) {
         ("b3", "npm run dev", ToolClass::Command, 720_000),
     ];
     thread.background = tasks.into_iter().take(count).map(task).collect();
+}
+
+/// An answer with a diagram and a command to run.
+fn diagram(app: &mut App) {
+    let held = fill(app);
+    let id = titled(app, "Fix the flaky checkout test").expect("it is one of the threads");
+    let conversation = held.iter().find(|it| it.0 == id).map(|it| it.1.clone());
+    let mut conversation = conversation.expect("it was said");
+    if let Some(ItemKind::Text { text }) = conversation.items.iter_mut().map(|it| &mut it.kind).next_back() {
+        *text = format!(
+            "The queue works like this:\n\n```mermaid\n{SYNC_DRAWN}```\n\nTry it:\n\n```sh\npnpm test\n```"
+        );
+    }
+    app.open(id);
+    app.hear(News::Conversation(id, conversation));
 }
 
 /// Two drafts put aside, one of them with files.

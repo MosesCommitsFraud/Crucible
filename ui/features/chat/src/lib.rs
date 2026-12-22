@@ -2,6 +2,7 @@
 
 mod asking;
 mod attached;
+mod diagram;
 mod filling;
 mod find;
 mod message;
@@ -12,6 +13,7 @@ mod pace;
 mod progress;
 mod prose;
 mod rows;
+mod run;
 mod steps;
 mod table;
 mod task;
@@ -27,6 +29,7 @@ use crucible_proto::{
 use rune::{Image, Tx};
 use rune_kit::diff::{self, DiffState};
 
+pub use diagram::diagram;
 pub use filling::{Bucket, Filling, Level, Part, Piece};
 pub use find::find_bar;
 pub use minimap::minimap;
@@ -318,11 +321,10 @@ impl Chat {
         self.places.get(&id).and_then(|place| self.items().get(*place))
     }
 
-    /// The code blocks of an answer whose long lines wrap other than usual.
-    fn turned(&self, id: &str) -> Vec<usize> {
-        let of = prose::turned_of(id);
+    /// The blocks of an answer that are shown other than usual, by what their keys begin with.
+    fn turned(&self, of: &str) -> Vec<usize> {
         let blocks = self.toggled.iter().filter(|it| *it.1);
-        let mut blocks: Vec<_> = blocks.filter_map(|it| it.0.strip_prefix(&of)?.parse().ok()).collect();
+        let mut blocks: Vec<_> = blocks.filter_map(|it| it.0.strip_prefix(of)?.parse().ok()).collect();
         blocks.sort_unstable();
         blocks
     }
@@ -427,6 +429,10 @@ pub struct Access<S> {
     pub skills: fn(&S) -> &[Skill],
     /// Opens the ways to copy a table.
     pub copy_table: fn(&mut S, TableShown),
+    /// Shows a diagram in the whole window.
+    pub enlarge_diagram: fn(&mut S, String),
+    /// Runs a command that is written in a code block.
+    pub run: fn(&mut S, &str, &mut Tx),
 }
 
 impl<S> Clone for Access<S> {

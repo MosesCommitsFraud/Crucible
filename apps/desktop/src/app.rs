@@ -261,6 +261,8 @@ pub struct App {
     pub adding: MenuState,
     /// Those that the daemon was asked for and does not list yet.
     pub opening: Vec<TerminalId>,
+    /// What is written into one as soon as it is there.
+    pub to_type: Vec<(TerminalId, String)>,
     /// The computers that said which terminals they have, `None` for this one.
     pub heard_terminals: BTreeSet<Option<Arc<str>>>,
     /// How the terminals of a thread or a project are shown.
@@ -288,6 +290,8 @@ pub struct App {
     pub emblems: Emblems,
     /// The image that is shown in full size.
     pub enlarged: Option<Attachment>,
+    /// What describes the diagram that is.
+    pub enlarged_diagram: Option<String>,
     /// Whether files are held over the chat.
     pub dropping: bool,
     /// Where a new thread will work.
@@ -536,6 +540,7 @@ impl App {
             programs: Vec::new(),
             adding: MenuState::new(),
             opening: Vec::new(),
+            to_type: Vec::new(),
             heard_terminals: BTreeSet::new(),
             racks: Vec::new(),
             seen: Seen::default(),
@@ -552,6 +557,7 @@ impl App {
             blank: TextEdit::new(""),
             attached: HashMap::new(),
             enlarged: None,
+            enlarged_diagram: None,
             pictures: Pictures::default(),
             emblems: Emblems::default(),
             dropping: false,

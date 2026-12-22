@@ -2,11 +2,14 @@
 
 use crucible_kit::{Button, Kind, Link, Look, Place, Size, is_web};
 use crucible_theme::{file_icon, icons, language_icon};
-use rune::{Color, El, InlineBox, LinkPaint, Span, Tx, col, icon, row, spacer};
-use rune_kit::markdown::{self, CodeFrame, Dialect, InlineDecorations};
+use rune::{Color, Cursor, El, Icon, InlineBox, LinkPaint, Span, Tx, col, icon, row, spacer};
+use rune_kit::markdown::{self, CodeFrame, DiagramFrame, Dialect, InlineDecorations};
 use rune_kit::{Case, Highlight, Markdown, MarkdownStyle};
 
+use crate::diagram::diagram;
 use crate::named::{self, SKILL, TABLE, Writer};
+use crate::run::command;
+use crate::table::longest_run;
 use crate::view::Rows;
 use crate::{Access, Chat, TableShown};
 
@@ -14,6 +17,8 @@ use crate::{Access, Chat, TableShown};
 const CODE_HEADER: f32 = 30.6;
 /// Between the sign of a file and its name.
 const SIGN_GAP: f32 = 2.8;
+/// Where the room is not known.
+const SMALLEST_DIAGRAM: f32 = 280.0;
 
 /// What an agent wrote outside of the conversation. The `id` tells it from others.
 pub fn prose<S: 'static>(chat: &Chat, look: &Look, access: Access<S>, id: &str, said: &str) -> Markdown {
@@ -32,6 +37,8 @@ struct Written<S> {
     skills: Option<Vec<Named>>,
     /// What the user looks for in it, and whether this is the text the search is at.
     found: Option<(String, bool)>,
+    /// How wide a diagram may be.
+    wide: f32,
 }
 
 impl<S: 'static> Rows<'_, S> {
@@ -49,10 +56,14 @@ impl<S: 'static> Rows<'_, S> {
         skills: Option<Vec<Named>>,
         found: Option<(&str, bool)>,
     ) -> Markdown {
-        let (wrap, turned) = (self.look.wrap, self.chat.turned(id));
+        let (wrap, turned) = (self.look.wrap, self.chat.turned(&turned_of(id)));
+        let sources = self.chat.turned(&sources_of(id));
         let found = found.map(|it| (it.0.to_owned(), it.1));
         let key = (self.look.theme.dark, id.to_owned(), found.clone());
-        let written = Written { look: self.look.clone(), access: self.access, style, skills, found };
+        let written =
+            Written { look: self.look.clone(), access: self.access, style, skills, found, wide: self.wide };
+        let diagram_key = (key.clone(), self.wide.to_bits(), wrap, turned.clone(), sources.clone());
+        let diagram = written.diagram_frame(id, wrap, turned.clone(), sources);
         written
             .markdown(said, true)
             .key(format!("md-{id}"))
@@ -61,6 +72,8 @@ impl<S: 'static> Rows<'_, S> {
             .code_wrap(move |index, _| wrap != turned.contains(&index))
             .code_frame_key(key)
             .code_frame(written.code_frame(id))
+            .diagram_frame_key(diagram_key)
+            .diagram_frame(diagram)
     }
 }
 
@@ -72,6 +85,7 @@ impl<S> Clone for Written<S> {
             style: self.style.clone(),
             skills: self.skills.clone(),
             found: self.found.clone(),
+            wide: self.wide,
         }
     }
 }
@@ -162,54 +176,137 @@ impl<S: 'static> Written<S> {
 
     /// Says above the code what language it is, and has a way to copy it and to wrap its lines.
     fn code_frame(&self, id: &str) -> impl Fn(El, &CodeFrame<'_>) -> El + use<S> {
-        let (look, write, turned) = (self.look.clone(), self.access.write, turned_of(id));
-        let (id, own) = (id.to_owned(), self.clone());
+        let (id, own, turned) = (id.to_owned(), self.clone(), turned_of(id));
         move |card, code| {
             if code.language == Some(TABLE) {
                 return own.table(&id, code.index, code.source);
             }
-            let (theme, texts) = (&look.theme, look.texts);
-            let sign = language_icon(code.language.unwrap_or_default());
-            let button = |glyph, name| {
-                Button::sign(glyph, name).kind(Kind::GhostMuted).size(Size::Xs).sign_size(12.0).help(name)
-            };
-            let (key, source) = (format!("{turned}{}", code.index), code.source.to_owned());
-            let wraps = if code.wrapped { texts.no_wrap_lines } else { texts.wrap_lines };
-            let wrap = button(&icons::TEXT_WRAP, wraps).on(code.wrapped);
-            let wrap = wrap.build(&look, move |state: &mut S| write(state).toggle(&key, false)).key("wrap");
-            let copy = button(&icons::COPY, texts.copy_code);
-            let copy = copy.build(&look, move |_: &mut S, tx: &mut Tx| tx.copy(source.clone())).key("copy");
-            let header = row()
-                .key("header")
-                .w_full()
-                .h(CODE_HEADER)
-                .pl(12.0)
-                .pr(7.0)
-                .pt(7.0)
-                .gap(2.0)
-                .center_y()
-                .child(icon(&sign.icon, 14.0).key("sign").color(sign.color(theme.dark)).a11y_hidden())
-                .child(spacer())
-                .child(wrap)
-                .child(copy);
-            // On a light ground the fill alone is hardly seen.
-            let edge = if theme.dark { Color::TRANSPARENT } else { theme.t.border };
-            col()
-                .key(format!("code-{}", code.index))
-                .w_full()
-                .radius(8.0)
-                .fill(theme.t.muted)
-                .border(1.0, edge)
-                .child(header)
-                .child(card)
+            let mut buttons = vec![own.wrap(&turned, code.index, code.wrapped)];
+            if !code.open
+                && let Some(command) = command(code.language.unwrap_or_default(), code.source)
+            {
+                let run = own.access.run;
+                let button = code_button(&icons::PLAY, own.look.texts.run_in_terminal);
+                let press = move |state: &mut S, tx: &mut Tx| run(state, &command, tx);
+                buttons.push(button.build(&own.look, press).key("run"));
+            }
+            buttons.push(own.copy(code.source));
+            own.framed(code.index, code.language.unwrap_or_default(), buttons, card)
         }
     }
+
+    /// A diagram stands for itself. Until it is all there, and when the user asks for it, its code is shown.
+    fn diagram_frame(
+        &self,
+        id: &str,
+        wrap: bool,
+        turned: Vec<usize>,
+        sources: Vec<usize>,
+    ) -> impl Fn(El, &DiagramFrame<'_>) -> El + use<S> {
+        let (own, wraps, shows) = (self.clone(), turned_of(id), sources_of(id));
+        move |card, shown| {
+            let (look, texts) = (&own.look, own.look.texts);
+            let source = shown.source;
+            let as_code = sources.contains(&shown.index);
+            let (key, write) = (format!("{shows}{}", shown.index), own.access.write);
+            let (glyph, name) = if as_code {
+                (&icons::WORKFLOW, texts.show_diagram)
+            } else {
+                (&icons::CODE, texts.show_code)
+            };
+            let turn = code_button(glyph, name);
+            let turn = turn.build(look, move |state: &mut S| write(state).toggle(&key, false)).key("turn");
+            if as_code || shown.open {
+                let wrapped = wrap != turned.contains(&shown.index);
+                let fence = "`".repeat(longest_run(source).max(2) + 1);
+                let code = Markdown::new(format!("{fence}\n{}\n{fence}", source.trim_end()))
+                    .style(own.style.clone().code_block(Color::TRANSPARENT, Color::TRANSPARENT))
+                    .selectable(true)
+                    .scroll_wide(true)
+                    .code_wrap_key(wrapped)
+                    .code_wrap(move |_, _| wrapped)
+                    .key("code")
+                    .build(&look.theme.kit);
+                let mut buttons = vec![own.wrap(&wraps, shown.index, wrapped)];
+                buttons.extend((!shown.open).then_some(turn));
+                buttons.push(own.copy(source));
+                return own.framed(shown.index, "mermaid", buttons, code);
+            }
+            let room = [own.wide.max(SMALLEST_DIAGRAM), f32::INFINITY];
+            let drawn = diagram(&look.theme, source, room).map_or(card, |it| it.el);
+            let (enlarge, whole) = (own.access.enlarge_diagram, source.to_owned());
+            let drawn = row()
+                .key("drawn")
+                .w_full()
+                .justify_center()
+                .radius(6.0)
+                .cursor(Cursor::ZoomIn)
+                .role("button")
+                .label(texts.expand_diagram)
+                .focusable(true)
+                .on_press(move |state: &mut S| enlarge(state, whole.clone()))
+                .child(drawn);
+            let buttons = row().key("buttons").w_full().pt(7.0).pr(7.0).gap(2.0).justify_end();
+            let buttons = buttons.child(turn).child(own.copy(source));
+            col().key(format!("diagram-{}", shown.index)).w_full().child(buttons).child(drawn)
+        }
+    }
+
+    fn wrap(&self, turned: &str, index: usize, wrapped: bool) -> El {
+        let texts = self.look.texts;
+        let (key, write) = (format!("{turned}{index}"), self.access.write);
+        let name = if wrapped { texts.no_wrap_lines } else { texts.wrap_lines };
+        let button = code_button(&icons::TEXT_WRAP, name).on(wrapped);
+        button.build(&self.look, move |state: &mut S| write(state).toggle(&key, false)).key("wrap")
+    }
+
+    fn copy(&self, source: &str) -> El {
+        let source = source.to_owned();
+        let button = code_button(&icons::COPY, self.look.texts.copy_code);
+        button.build(&self.look, move |_: &mut S, tx: &mut Tx| tx.copy(source.clone())).key("copy")
+    }
+
+    fn framed(&self, index: usize, language: &str, buttons: Vec<El>, code: El) -> El {
+        let theme = &self.look.theme;
+        let sign = language_icon(language);
+        let header = row()
+            .key("header")
+            .w_full()
+            .h(CODE_HEADER)
+            .pl(12.0)
+            .pr(7.0)
+            .pt(7.0)
+            .gap(2.0)
+            .center_y()
+            .child(icon(&sign.icon, 14.0).key("sign").color(sign.color(theme.dark)).a11y_hidden())
+            .child(spacer())
+            .children(buttons);
+        // On a light ground the fill alone is hardly seen.
+        let edge = if theme.dark { Color::TRANSPARENT } else { theme.t.border };
+        col()
+            .key(format!("code-{index}"))
+            .w_full()
+            .radius(8.0)
+            .fill(theme.t.muted)
+            .border(1.0, edge)
+            .child(header)
+            .child(code)
+    }
+}
+
+fn code_button<'a>(glyph: &'static Icon, name: &'a str) -> Button<'a> {
+    Button::sign(glyph, name).kind(Kind::GhostMuted).size(Size::Xs).sign_size(12.0).help(name)
 }
 
 /// What the keys begin with under which code blocks are remembered whose lines wrap other than usual. The place of
 /// the block follows.
 pub(crate) fn turned_of(id: &str) -> String {
     format!("wrap-{id}-")
+}
+
+/// The same for the diagrams that are shown as code.
+fn sources_of(id: &str) -> String {
+    format!("source-{id}-")
 }
 
 /// The key of the menu with the ways to copy a table.

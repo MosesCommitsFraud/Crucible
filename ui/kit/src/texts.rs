@@ -820,6 +820,11 @@ texts! {
     copy: "Kopieren", "Copy";
     copy_code: "Code kopieren", "Copy code";
     copy_table: "Tabelle kopieren", "Copy table";
+    run_in_terminal: "Im Terminal ausführen", "Run in terminal";
+    show_diagram: "Diagramm anzeigen", "Show diagram";
+    show_code: "Code anzeigen", "Show code";
+    expand_diagram: "Diagramm vergrößern", "Expand diagram";
+    diagram: "Diagramm", "Diagram";
     copy_as_markdown: "Als Markdown kopieren", "Copy as Markdown";
     copy_as_csv: "Als CSV kopieren", "Copy as CSV";
     copy_as_html: "Als HTML kopieren", "Copy as HTML";

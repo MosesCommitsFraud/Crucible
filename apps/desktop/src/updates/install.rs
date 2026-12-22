@@ -62,17 +62,22 @@ fn is_set_up(folder: &Path) -> bool {
 }
 
 /// The setup ends every program in the folder. This window ends by itself; a daemon there may be at work.
-#[cfg(windows)]
 fn set_up(setup: &Path, root: &Path) -> Result<(), Refused> {
-    if !rune_update::win_install::running_exe(&root.join("crucibled.exe")).is_empty() {
+    if is_busy(root) {
         return Err(Refused::Busy);
     }
     start(Command::new(setup).args(["--quiet", "--root"]).arg(root))
 }
 
+#[cfg(windows)]
+fn is_busy(root: &Path) -> bool {
+    !rune_update::win_install::running_exe(&root.join("crucibled.exe")).is_empty()
+}
+
+/// Only Windows has the setup.
 #[cfg(not(windows))]
-fn set_up(_: &Path, _: &Path) -> Result<(), Refused> {
-    Err(Refused::Failed("there is no setup here".into()))
+fn is_busy(_: &Path) -> bool {
+    false
 }
 
 /// Puts `file` in the place of `image` in one step, so that there is always a whole one.

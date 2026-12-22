@@ -782,7 +782,6 @@ texts! {
     delete_stashed: "Abgelegten Prompt löschen", "Delete stashed prompt";
     nothing_stashed: "Noch nichts abgelegt.", "Nothing stashed yet.";
     how_to_stash: "Drück {} mit einem Prompt im Eingabefeld, um ihn abzulegen.", "Press {} with a prompt in the composer to stash it.";
-    only_attached: ("(1 Anhang)", "({n} Anhänge)"), ("(1 attachment)", "({n} attachments)");
     previous_turn: "Vorherige Runde", "Previous turn";
     next_turn: "Nächste Runde", "Next turn";
     wrap_lines: "Zeilen umbrechen", "Wrap lines";
@@ -2161,6 +2160,7 @@ texts! {
     more_threads: ("1 weiterer", "{n} weitere anzeigen"), ("1 more", "show {n} more");
     last_days: ("Letzter Tag", "Letzte {n} Tage"), ("Last day", "Last {n} days");
     before_days: ("Älter als 1 Tag", "Älter als {n} Tage"), ("Older than 1 day", "Older than {n} days");
+    only_attached: ("(1 Anhang)", "({n} Anhänge)"), ("(1 attachment)", "({n} attachments)");
     minutes_since: ("vor 1 Min.", "vor {n} Min."), ("1m ago", "{n}m ago");
     hours_since: ("vor 1 Std.", "vor {n} Std."), ("1h ago", "{n}h ago");
     merges_loaded: ("1 Merge geladen", "{n} Merges geladen"), ("1 merge loaded", "{n} merges loaded");

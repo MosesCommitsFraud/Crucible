@@ -40,7 +40,7 @@ pub struct Stash {
 impl App {
     pub fn stash_open(&self) -> bool {
         let over = self.stash.open.as_ref();
-        over.is_some_and(|it| it.0 == self.open && it.1 == self.written_text()) && self.asked_for().is_none()
+        over.is_some_and(|it| it.0 == self.open && it.1 == self.written_text()) && !self.offers_anything()
     }
 
     pub fn toggle_stash(&mut self) {
@@ -169,7 +169,8 @@ pub fn badge(app: &App, look: &Look) -> Option<El> {
             .focusable(true)
             .keeps_focus()
             .child(sign(&icons::BOOKMARK, look))
-            .child(text(texts.stash).key("name").font(font::SMALL).color(ink).pl(4.0))
+            .gap(4.0)
+            .child(text(texts.stash).key("name").font(font::SMALL).color(ink))
             .child(number(count, look))
             .on_press(|app: &mut App, tx: &mut Tx| {
                 app.toggle_stash();
@@ -264,7 +265,13 @@ fn line(app: &App, look: &Look, it: &Stashed, at: usize) -> El {
         .on_pointer_move_local(move |app: &mut App, _, _| app.stash.pointed = at)
         .child(sign(&icons::FILE_TEXT, look))
         .child(
-            text(said).key("said").font(font::SMALL).color(t.foreground.alpha(0.8)).truncate().w(0.0).grow(1.0),
+            text(said)
+                .key("said")
+                .font(font::SMALL)
+                .color(t.foreground.alpha(0.8))
+                .truncate()
+                .w(0.0)
+                .grow(1.0),
         )
         .children((!images.is_empty()).then(|| row().key("images").gap(2.0).center_y().children(images)))
         .children(files)
@@ -287,5 +294,7 @@ fn sign(glyph: &'static Icon, look: &Look) -> El {
 
 fn number(count: usize, look: &Look) -> El {
     let count = text(count.to_string()).font(font::even(font::SMALL_MEDIUM));
-    el().key("count").w(LINE).child(row().w_full().justify_center().child(count.color(look.theme.t.muted_foreground)))
+    el().key("count")
+        .w(LINE)
+        .child(row().w_full().justify_center().child(count.color(look.theme.t.muted_foreground)))
 }

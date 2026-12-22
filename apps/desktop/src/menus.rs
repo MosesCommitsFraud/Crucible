@@ -125,6 +125,11 @@ fn word_at(written: &str, caret: usize) -> Option<Word<'_>> {
 }
 
 impl App {
+    /// Whether a sign in the field asks for something to choose.
+    pub fn offers_anything(&self) -> bool {
+        self.asked_for().is_some()
+    }
+
     fn asked_for(&self) -> Option<Word<'_>> {
         let draft = self.draft();
         let word = word_at(&draft.text, draft.focus).filter(|_| draft.anchor == draft.focus)?;

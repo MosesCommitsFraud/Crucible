@@ -65,7 +65,8 @@ fn the_list_of_what_was_put_aside_is_used_by_keys() {
     let mods = rune::Mods { cmd: true, ctrl: true, ..Default::default() };
     window.rt.key(rune::KeyEvent { mods, key: Key::Backspace });
     window.settle();
-    let kept = |window: &Window| window.rt.state.stash.kept.iter().map(|it| it.text.clone()).collect::<Vec<_>>();
+    let kept =
+        |window: &Window| window.rt.state.stash.kept.iter().map(|it| it.text.clone()).collect::<Vec<_>>();
     assert_eq!(kept(&window), ["three", "two"]);
     window.press(Key::Enter);
     window.settle();

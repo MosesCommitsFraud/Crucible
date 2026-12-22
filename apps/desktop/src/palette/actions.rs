@@ -14,6 +14,7 @@ use crate::project::Listed;
 use crate::settings::Page;
 use crate::shortcuts::Shortcut;
 use crate::sidebar::pick_project;
+use crate::tabs::Tab;
 use crate::usage::{Cause, Topic};
 
 /// In the order of the reference, and after that what only Crucible has.
@@ -55,7 +56,7 @@ fn starting(app: &App, texts: &Texts) -> Vec<Item> {
             app.write(tx);
         }),
     };
-    let free = Item::act("new-free", &icons::SQUARE_PEN, texts.new_thread_free, |app, _, tx| {
+    let free = Item::act("new-free", &icons::MESSAGE_SQUARE_DASHED, texts.new_thread_free, |app, _, tx| {
         app.new_free_thread(tx);
     });
     let which = Item::opens("new-in", &icons::SQUARE_PEN, texts.new_thread_where, View::Where);
@@ -179,9 +180,9 @@ fn panels(app: &App, texts: &Texts) -> Vec<Item> {
     ];
     if app.open.is_some() {
         items.extend([
-            Item::act("changes", &icons::PANEL_RIGHT, texts.toggle_changes, |app, _, _| app.toggle_changes())
+            Item::act("changes", &icons::PANEL_RIGHT, texts.toggle_changes, |app, _, _| app.toggle_tab(Tab::Changes))
                 .keys(Shortcut::Changes),
-            Item::act("files", &icons::FOLDER, texts.toggle_files, |app, _, _| app.toggle_files())
+            Item::act("files", &icons::FOLDER, texts.toggle_files, |app, _, _| app.toggle_tab(Tab::Files))
                 .keys(Shortcut::Files),
             Item::act("terminal", &icons::SQUARE_TERMINAL, texts.toggle_terminal, |app, _, tx| {
                 app.toggle_terminal(tx);
@@ -238,6 +239,6 @@ fn own(app: &App) -> impl Iterator<Item = Item> {
         let run = Item::act(format!("script-{at}"), &icons::TERMINAL, &*it.name, move |app, _, tx| {
             app.run_action(at, tx);
         });
-        run.about(&*it.command)
+        run.about(&*it.command).also(&[&*it.command])
     })
 }

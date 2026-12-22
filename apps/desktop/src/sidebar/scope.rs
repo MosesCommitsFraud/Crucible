@@ -65,8 +65,12 @@ pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let new = button(&icons::SQUARE_PEN, look.texts.new_thread, look, SIDE, size::ICON).key("new");
     let new = if any || !app.state.threads.is_empty() {
         new.on_press(|app: &mut App, tx: &mut Tx| {
-            app.new_thread(app.place());
-            app.write(tx);
+            if tx.mods().shift {
+                app.new_thread(app.place());
+                app.write(tx);
+            } else {
+                app.ask_where(tx);
+            }
         })
     } else {
         new.disabled(true).opacity(0.64)

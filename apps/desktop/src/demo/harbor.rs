@@ -66,6 +66,15 @@ pub const SCENES: &[Scene] = &[
     ("harbor-palette-search", |app| {
         show(app, "Sync offline edits on reconnect");
         super::looking_for(app, "sync");
+        let line = |title, own, text: &str| {
+            Some(SaidLine { thread: titled(app, title)?, item: ItemId::new(), text: text.into(), own })
+        };
+        let lines = [
+            line("Publish the handbook", true, "…the handbook once the sync page is ready."),
+            line("Fix the flaky checkout test", false, "…Nothing in total is asynchronous. The wait can go."),
+        ];
+        let lines = lines.into_iter().flatten().collect();
+        app.palette_found("sync".into(), crucible_proto::Said { lines, cut: false });
     }),
     ("harbor-palette-projects", |app| {
         seed(app);

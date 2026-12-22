@@ -23,6 +23,8 @@ pub struct Item {
     /// Stays the same whatever stands around it.
     pub key: String,
     pub sign: Sign,
+    /// The thread whose state stands before the title.
+    pub of: Option<ThreadId>,
     pub title: String,
     /// The part of the title that stands out.
     pub strong: Option<(usize, usize)>,
@@ -49,7 +51,7 @@ pub enum Below {
     Place(ProjectId, bool),
     /// Where a thread is, or why it was found if its title does not say so.
     Thread(ThreadId, Option<Why>),
-    /// What was said in it, and whether the user said it.
+    /// What was said in a thread, and whether the user said it.
     Said(String, bool),
 }
 
@@ -85,6 +87,7 @@ impl Item {
         Self {
             key: key.into(),
             sign,
+            of: None,
             title: title.into(),
             strong: None,
             terms: Vec::new(),

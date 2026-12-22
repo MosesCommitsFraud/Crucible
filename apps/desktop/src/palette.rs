@@ -10,7 +10,7 @@ mod thread;
 mod view;
 
 use crucible_kit::Texts;
-use crucible_proto::{Command, Said, ThreadId};
+use crucible_proto::{Command, ProjectId, Said, ThreadId};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 
 use crate::app::App;
@@ -31,6 +31,8 @@ pub struct Palette {
     pub search: TextEdit,
     /// The lists that took the place of the first one, each with what was typed in the one before.
     way: Vec<(View, TextEdit)>,
+    /// The projects as they stood when it was opened.
+    projects: Vec<ProjectId>,
     /// The line the arrow keys are on.
     line: usize,
     /// Whether the messages are being looked through.
@@ -74,7 +76,10 @@ fn first(app: &App, texts: &Texts) -> Vec<Group> {
 
 fn list(app: &App, view: View, texts: &Texts) -> Group {
     let (name, items) = match view {
-        View::Where => (texts.projects, places::begin_in(app, texts)),
+        View::Where => {
+            let known = app.palette.as_ref().map_or(&[][..], |it| &it.projects);
+            (texts.projects, places::begin_in(app, known, texts))
+        },
         View::Snooze(id) => (texts.snooze, thread::snoozes(app, id, texts)),
         View::Settling(id) => (texts.auto_settle, thread::settling(app, id, texts)),
         View::Copies(id) => (texts.copy, thread::copies(app, id, texts)),
@@ -95,7 +100,8 @@ impl App {
     pub fn open_palette(&mut self, view: Option<View>, tx: &mut Tx) {
         self.picker = None;
         let way = view.map(|it| (it, TextEdit::default())).into_iter().collect();
-        self.palette = Some(Palette { way, ..Palette::default() });
+        let projects = places::order(self);
+        self.palette = Some(Palette { way, projects, ..Palette::default() });
         self.look_at_waiting_pulls();
         tx.focus_when_shown(SEARCH, false);
     }
@@ -120,15 +126,20 @@ impl App {
         let Some(palette) = &self.palette else { return false };
         let (line, empty) = (palette.line, palette.search.text.is_empty());
         match key.key {
-            Key::Escape => self.palette = None,
+            Key::Escape if palette.way.is_empty() => self.palette = None,
+            Key::Escape => self.palette_back(),
             Key::Backspace if empty && !palette.way.is_empty() => self.palette_back(),
-            Key::Up | Key::Down => {
+            Key::Up | Key::Down | Key::Home | Key::End if !key.mods.shift => {
                 let keys = self.palette_keys(texts);
                 if keys.is_empty() {
                     return true;
                 }
-                let step = if key.key == Key::Up { keys.len() - 1 } else { 1 };
-                let line = (line + step) % keys.len();
+                let line = match key.key {
+                    Key::Up => (line + keys.len() - 1) % keys.len(),
+                    Key::Down => (line + 1) % keys.len(),
+                    Key::Home => 0,
+                    _ => keys.len() - 1,
+                };
                 self.point_in_palette(line);
                 tx.scroll_into_view(keys[line].clone());
             }
@@ -154,14 +165,18 @@ impl App {
             }
             return true;
         }
-        if palette.view() != Some(View::Where) {
-            return false;
+        if let Some(jump) = (1..=9).map(Shortcut::Jump).find(|it| self.means(key, *it, tx)) {
+            if let Some(item) = items().find(|it| it.shortcut == Some(jump)) {
+                self.follow(item.does, texts, tx);
+            }
+            return true;
         }
-        let Some(at) = (1..=9).find(|it| self.means(key, Shortcut::Jump(*it), tx)) else { return false };
-        if let Some(item) = items().nth(usize::from(at) - 1) {
-            self.follow(item.does, texts, tx);
+        // These would do their work out of sight.
+        let through = [Shortcut::NewHere, Shortcut::NewFree, Shortcut::CopyThread, Shortcut::Find];
+        if through.into_iter().any(|it| self.means(key, it, tx)) {
+            self.palette = None;
         }
-        true
+        false
     }
 
     fn palette_keys(&self, texts: &'static Texts) -> Vec<String> {
@@ -182,6 +197,7 @@ impl App {
         {
             (palette.search, palette.line) = (search, 0);
         }
+        self.look_through_messages();
     }
 
     fn follow(&mut self, does: Does, texts: &'static Texts, tx: &mut Tx) {

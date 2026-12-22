@@ -1,10 +1,10 @@
 //! How the palette looks. Its measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
 
 use crucible_kit::{Button, Kind, Look, Size, keycaps};
-use crucible_proto::{Command, ThreadId};
+use crucible_proto::{Command, Thread, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Color, Cursor, El, Icon, KeyEvent, ScrollSpec, Span, Transition, Tx, col, el, icon, rich, row, text,
+    Color, Cursor, El, Icon, KeyEvent, ScrollSpec, Span, TextStyle, Transition, Tx, col, el, icon, rich, row, text,
 };
 use rune_kit::TextInput;
 use rune_kit::headless::Dialog;
@@ -17,6 +17,7 @@ use crate::others::Thing;
 use crate::overview;
 use crate::said;
 use crate::settings::tiny_balls;
+use crate::{pull, sidebar};
 
 const WIDTH: f32 = 576.0;
 const HEIGHT: f32 = 420.0;
@@ -24,6 +25,9 @@ const BESIDE: f32 = 16.0;
 /// What a line has beside its words: the edges, the picture and the room between.
 const AROUND: f32 = 58.0;
 const SIGN: f32 = 12.0;
+const STATE: TextStyle = TextStyle::new(10.0, 400.0).lh(14.0);
+/// In a narrower window the state of a thread is only a dot.
+const WORDS: f32 = 768.0;
 
 /// `room` is the size of the window, and `bar` how high its own buttons reach where it has any.
 pub fn palette(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Vec<El>) {
@@ -61,7 +65,7 @@ pub fn palette(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut V
         .child(footer(palette, look));
     Dialog::new("palette")
         .open(true)
-        .content_key("palette")
+        .content_key("palette-dialog")
         .label(texts.palette)
         .on_close(|app: &mut App| app.palette = None)
         .scrim(el().fill(t.backdrop).backdrop_blur(4.0).transition(Transition::opacity()))
@@ -170,12 +174,14 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
     };
     let strong = item.strong.map(|(from, to)| vec![Span::new(from, to).bold()]);
     let title = rich(item.title.clone(), strong.unwrap_or_default());
+    let leads = item.of.and_then(|it| app.state.threads.get(&it)).map(|it| state(app, it, look));
     let title = title.key("title").font(font::UI).color(t.foreground).truncate().shrink();
     let about = item.about.as_ref().map(|it| {
         let said = text(it.clone()).key("about").font(font::SMALL).color(faint).truncate().shrink();
         said.max_w((wide - AROUND) * 0.45)
     });
-    let first = row().key("first").w_full().min_w(0.0).gap(6.0).center_y().child(title).children(about);
+    let first = row().key("first").w_full().min_w(0.0).gap(6.0).center_y().children(leads.into_iter().flatten());
+    let first = first.child(title).children(about);
     let second = item.below.as_ref().map(|it| below(app, it, faint, look));
     let high = second.is_some();
     let words = col().key("words").grow(1.0).min_w(0.0).child(first).children(second);
@@ -197,20 +203,35 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
         .child(col().key("sign").size(size::ICON, 20.0).justify_center().self_start().children(sign))
         .child(words)
         .children(end)
-        .children(opens.or_else(|| keys.map(|it| keycaps(look, &it).key("keys"))))
+        .children(keys.map(|it| keycaps(look, &it).key("keys")))
+        .children(opens)
         .on_hover_change(move |app: &mut App, inside, _| {
             if inside {
                 app.point_in_palette(at);
             }
         });
     let line = if high { line.min_h(48.0).center_y() } else { line.center_y() };
-    let line = if pointed { line.fill(t.foreground.alpha(0.08)) } else { line };
+    let line = if pointed { line.fill(t.accent) } else { line };
     if item.off {
         return line.opacity(0.64).disabled(true);
     }
     line.cursor(Cursor::Pointer).on_press(move |app: &mut App, tx: &mut Tx| {
         app.follow(does.clone(), texts, tx);
     })
+}
+
+/// The pull request of a thread, and what happens in it.
+fn state(app: &App, thread: &Thread, look: &Look) -> impl Iterator<Item = El> {
+    let pull = app.list.pulls.get(&thread.id).map(|it| {
+        let (glyph, color, _, label) = pull::signs(it, look);
+        icon(glyph, SIGN).key("pull").color(color).role("img").label(label)
+    });
+    let word = sidebar::state_word(app, thread, look).map(|(said, color)| {
+        let dot = row().size(6.0, 6.0).radius(3.0).fill(color);
+        let word = (app.wide.get() >= WORDS).then(|| text(said).font(STATE).color(color));
+        row().key("state").gap(4.0).center_y().role("img").label(said).child(dot).children(word)
+    });
+    pull.into_iter().chain(word)
 }
 
 fn end(app: &App, end: &End, pointed: bool, faint: Color, look: &Look) -> Option<El> {
@@ -347,6 +368,7 @@ fn found(app: &App, who: &str, ink: Color, said: &str, look: &Look) -> El {
 /// What the keys do.
 fn footer(palette: &Palette, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
+    let first = palette.way.is_empty();
     let cap = || row().h(20.0).min_w(20.0).px(4.0).center().radius(size::SMALL_RADIUS).fill(t.foreground.alpha(0.08));
     let arrow = |key: &str, glyph| cap().key(key.to_owned()).child(icon(glyph, SIGN).color(t.foreground));
     let named = |name: &str| {
@@ -357,7 +379,7 @@ fn footer(palette: &Palette, look: &Look) -> El {
         row().key(key.to_owned()).gap(4.0).center_y().children(caps).child(words)
     };
     let arrows = vec![arrow("up", &icons::ARROW_UP), arrow("down", &icons::ARROW_DOWN)];
-    let back = (!palette.way.is_empty()).then(|| does("back", vec![named(texts.key_backspace)], texts.back));
+    let back = (!first).then(|| does("back", vec![named(texts.key_backspace)], texts.back));
     let looks = (palette.asked && palette.words().is_some()).then(|| {
         text(texts.searching_messages).key("searching").font(font::SMALL_MEDIUM).color(t.muted_foreground)
     });
@@ -378,7 +400,7 @@ fn footer(palette: &Palette, look: &Look) -> El {
                 .child(does("move", arrows, texts.navigate))
                 .child(does("take", vec![named(texts.key_enter)], texts.select))
                 .children(back)
-                .child(does("close", vec![named("Esc")], texts.close)),
+                .child(does("close", vec![named("Esc")], if first { texts.close } else { texts.back })),
         )
         .children(looks)
 }

@@ -24,6 +24,11 @@ fn sign(status: Status, unread: bool, look: &Look) -> Option<(&'static Icon, &'s
     })
 }
 
+/// Its state as a word and a colour, for a list without pictures of them.
+pub fn word(app: &App, thread: &Thread, look: &Look) -> Option<(&'static str, Color)> {
+    sign(overview::status(app, thread), thread.unread, look).map(|(_, said, color)| (said, color))
+}
+
 /// Its state, or when something happened last. `lasts` says how long it works already.
 pub fn slot(app: &App, thread: &Thread, side: f32, lasts: bool, look: &Look) -> El {
     let t = &look.theme.t;

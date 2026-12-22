@@ -1,13 +1,14 @@
 //! What one goes to or chooses from: threads, projects, themes and settings.
 
 use crucible_kit::Texts;
-use crucible_proto::{Command, Project, SaidLine, Thread, ThreadState};
+use crucible_proto::{Command, Project, ProjectId, SaidLine, Thread, ThreadState};
 use crucible_theme::{Named, icons};
 
 use super::items::{Below, Does, End, Item, Sign, Why};
 use crate::app::App;
 use crate::overview::{self, Shelf, shelf};
 use crate::settings::{self, Brightness, Page};
+use crate::shortcuts::Shortcut;
 use crate::themes::Choice;
 
 /// How many threads are offered before anything is typed.
@@ -29,12 +30,20 @@ pub fn thread(app: &App, thread: &Thread, why: Option<Why>, texts: &Texts) -> It
         app.write(tx);
     });
     let when = overview::ago(thread.updated, app.now, texts);
-    go.below(Below::Thread(id, why)).end(End::When(when))
+    let go = match why.is_some().then(|| overview::project(app, thread)).flatten() {
+        Some(project) => go.about(&*project.name),
+        None => go,
+    };
+    Item { of: Some(id), ..go.below(Below::Thread(id, why)).end(End::When(when)) }
 }
 
 /// Where something was said.
 pub fn said(app: &App, line: &SaidLine, texts: &Texts) -> Option<Item> {
-    let mut item = thread(app, app.state.threads.get(&line.thread)?, None, texts);
+    let of = app.state.threads.get(&line.thread)?;
+    let mut item = thread(app, of, None, texts);
+    if let Some(project) = overview::project(app, of) {
+        item = item.about(&*project.name);
+    }
     let (thread, said) = (line.thread, line.item);
     item.does = Item::act("", &icons::MESSAGE_SQUARE, "", move |app, _, tx| app.open_said(thread, said, tx)).does;
     Some(item.below(Below::Said(line.text.clone(), line.own)))
@@ -56,24 +65,35 @@ pub fn project(project: &Project) -> Item {
     item.below(Below::Place(id, false)).end(End::Pin(id, project.pinned))
 }
 
-/// Where a new thread can work, the project in front first.
-pub fn begin_in(app: &App, texts: &Texts) -> Vec<Item> {
+/// The projects to begin in: the pinned ones, the one in front, then the others.
+pub fn order(app: &App) -> Vec<ProjectId> {
     let here = app.project();
     let mut projects = overview::offered(app);
-    projects.sort_by_key(|it| Some(it.id) != here);
-    let projects = projects.into_iter().map(|it| {
+    projects.sort_by_key(|it| (!it.pinned, Some(it.id) != here));
+    projects.into_iter().map(|it| it.id).collect()
+}
+
+/// Where a new thread can work. Whoever pins a project here finds it where it was, so the order is that of `known`.
+pub fn begin_in(app: &App, known: &[ProjectId], texts: &Texts) -> Vec<Item> {
+    let here = app.project();
+    let projects: Vec<_> = known.iter().filter_map(|it| app.state.projects.get(it)).collect();
+    let pinned = projects.iter().filter(|it| it.pinned).count();
+    let numbers = (1..=9).map(Some).chain(std::iter::repeat(None));
+    let begin = |(it, number): (&Project, Option<u8>)| {
         let item = project(it).below(Below::Place(it.id, here == Some(it.id)));
         let id = it.id;
         let begin = Item::act(format!("new-in-{id}"), &icons::FOLDER, "", move |app, _, tx| {
             app.new_thread(Some(id));
             app.write(tx);
         });
-        Item { key: begin.key, does: begin.does, ..item }
-    });
-    let free = Item::act("new-in-none", &icons::SQUARE_PEN, texts.without_project, |app, _, tx| {
+        Item { key: begin.key, does: begin.does, shortcut: number.map(Shortcut::Jump), ..item }
+    };
+    let mut items: Vec<_> = projects.into_iter().zip(numbers).map(begin).collect();
+    let free = Item::act("new-in-none", &icons::MESSAGE_SQUARE_DASHED, texts.without_project, |app, _, tx| {
         app.new_free_thread(tx);
     });
-    projects.chain([free]).collect()
+    items.insert((pinned + 1).min(items.len()), free.keys(Shortcut::NewFree));
+    items
 }
 
 pub fn themes(app: &App, texts: &Texts) -> Vec<Item> {
@@ -134,7 +154,7 @@ pub fn settings(app: &App, texts: &Texts) -> Vec<Item> {
         let item = Item::act(format!("setting-{at}"), page.sign(), name, move |app, _, tx| {
             app.go_to_setting(page, line.clone(), tx);
         });
-        item.about(about)
+        item.about(about).also(&[page.name(texts)])
     };
     places.map(item).collect()
 }
@@ -147,7 +167,7 @@ pub fn waiting(app: &App) -> Vec<Item> {
         let go = Item::act(format!("pull-{number}"), &icons::GIT_PULL_REQUEST, &*it.title, move |app, _, _| {
             app.go_to_pull(project, number);
         });
-        go.about(format!("#{number}"))
+        go.about(format!("#{number}")).also(&[&number.to_string()])
     };
     app.waiting_pulls().iter().map(item).collect()
 }

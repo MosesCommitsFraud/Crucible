@@ -97,9 +97,8 @@ struct Kind {
 impl Kind {
     fn new(name: &'static str, items: Vec<Item>, query: &Query) -> Self {
         let fit = |item: Item| {
-            let terms = item.terms.iter().map(|it| Field::new(it, 0.8));
-            let about = item.about.iter().map(|it| Field::new(it, 0.6));
-            let fields: Vec<_> = [Field::new(&item.title, 1.0)].into_iter().chain(terms).chain(about).collect();
+            let terms = item.terms.iter().map(|it| Field::new(it, 0.6));
+            let fields: Vec<_> = [Field::new(&item.title, 1.0)].into_iter().chain(terms).collect();
             Some((query.fit(&fields)?, item))
         };
         Self { name, items: items.into_iter().filter_map(fit).collect(), most: usize::MAX }
@@ -157,7 +156,13 @@ fn thread(app: &App, thread: &Thread, query: &Query, texts: &Texts) -> Option<(F
     let fit = query.fit(&fields)?;
     let why = pull.filter(|_| [1, 2].contains(&fit.field));
     let why = why.map(|it| Why { of: texts.pull_short, text: format!("#{} {}", it.number, it.title) });
-    Some((Fit { score: fit.score + weight(thread, app.now), ..fit }, why))
+    // Whoever looks for a thread wants another than the one they are in.
+    let fit = if app.open == Some(thread.id) {
+        Fit { class: Class::Typo, score: 0.0, ..fit }
+    } else {
+        Fit { score: fit.score + weight(thread, app.now), ..fit }
+    };
+    Some((fit, why))
 }
 
 /// What the user works in comes before what they put away.

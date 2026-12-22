@@ -6,8 +6,8 @@ mod server;
 
 use crucible_forge::Bitbucket;
 use crucible_proto::{
-    CheckState, Checks, Discussing, LineRemark, MergeAct, MergeState, Merging, PullAct, PullEdit, PullFacet,
-    PullQuery, PullRole, PullState, Reason, Reviewed, RunAct, RunState, Verdict,
+    CheckState, Checks, Discussing, IssueQuery, LineRemark, MergeAct, MergeState, Merging, PullAct, PullEdit,
+    PullFacet, PullQuery, PullRole, PullState, Reason, Reviewed, RunAct, RunState, Verdict,
 };
 use serde_json::{Value, json};
 use server::{Server, said};
@@ -294,7 +294,10 @@ async fn what_the_server_says_is_told() {
     let (bitbucket, _server) = bitbucket(Vec::new()).await;
     let failure = bitbucket.ready(7).await.unwrap_err();
     assert!(failure.message.contains("nothing at PUT {P}/pullrequests/7"), "{failure:?}");
-    assert_eq!(bitbucket.issues(false, "").await.unwrap_err().reason, Some(Reason::NotOffered));
+    assert_eq!(
+        bitbucket.issues(&IssueQuery::plain(false, ""), 50).await.unwrap_err().reason,
+        Some(Reason::NotOffered)
+    );
     assert!(bitbucket.guard("main").await.is_none());
 }
 

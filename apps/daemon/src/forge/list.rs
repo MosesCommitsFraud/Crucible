@@ -16,7 +16,7 @@ use super::{FIELDS, ask, author, instant, read};
 const USUAL: u16 = 50;
 const MOST: u16 = 500;
 /// A window may ask for all its projects in one go. Each answer costs a process and the patience of the forge.
-static AT_ONCE: Semaphore = Semaphore::const_new(4);
+pub static AT_ONCE: Semaphore = Semaphore::const_new(4);
 
 /// Those that fit, what changed last first, and whether there are more.
 pub async fn pulls(
@@ -61,7 +61,7 @@ pub async fn pulls(
 }
 
 /// A name as a value of a qualifier.
-fn quote(name: &str) -> String {
+pub fn quote(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\\\""))
 }
 

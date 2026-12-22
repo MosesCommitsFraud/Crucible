@@ -4,8 +4,9 @@
 
 use crucible_forge::{Forge, Forgejo, Remote, SignIn, Who};
 use crucible_proto::{
-    CheckState, Checks, IssueAct, LineRemark, MergeAct, MergeState, Merging, PullAct, PullEdit, PullFacet,
-    PullQuery, PullRole, PullState, PullWhich, Reason, ReleaseDraft, Reviewed, RunAct, RunState, Verdict,
+    CheckState, Checks, IssueAct, IssueQuery, IssueRole, LineRemark, MergeAct, MergeState, Merging, PullAct,
+    PullEdit, PullFacet, PullQuery, PullRole, PullState, PullWhich, Reason, ReleaseDraft, Reviewed, RunAct,
+    RunState, Verdict,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -340,19 +341,40 @@ async fn issues_are_read_and_changed() {
             json!([{ "body": "Same here", "user": { "login": "ben" }, "created_at": "2026-12-20T09:00:00Z" }])
         ),
         said("GET {P}/issues/3/dependencies", json!([link])),
+        said("GET {P}/labels?limit=50", json!([{ "id": 4, "name": "bug" }])),
+        said("GET user", json!({ "login": "anna" })),
+        said(
+            "GET {P}/issues?type=issues&state=all&labels=bug&mentioned_by=anna&limit=50",
+            json!([{ "number": 5, "labels": [{ "name": "bug", "color": "d73a4a" }] }, { "number": 6 }])
+        ),
         said("POST {P}/issues", json!({ "number": 8 })),
         said("PATCH {P}/issues/3", json!({})),
     ]));
-    assert_eq!(server.forgejo.issues(false, "a b").await.unwrap()[0].number, 3);
+    assert_eq!(server.forgejo.issues(&IssueQuery::plain(false, "a b"), 50).await.unwrap().0[0].number, 3);
+    // Some versions also tell those with only one of the labels.
+    let mentioned =
+        IssueQuery { role: Some(IssueRole::Mentioned), labels: vec!["bug".into()], ..IssueQuery::default() };
+    let (listed, more) = server.forgejo.issues(&mentioned, 50).await.unwrap();
+    assert_eq!(
+        (listed.len(), listed[0].number, listed[0].tags[0].color, more),
+        (1, 5, Some(0xd7_3a_4a), false)
+    );
     let detail = server.forgejo.issue(3).await.unwrap();
     assert_eq!((detail.body.as_str(), detail.remarks.len(), detail.blocking.len()), ("It crashes", 1, 0));
     assert_eq!(
         (detail.blocked_by[0].number, detail.blocked_by[0].closed, detail.blocked_by[0].repository.as_str()),
         (4, true, "")
     );
-    assert_eq!(server.forgejo.create_issue("New", "Text").await.unwrap(), 8);
-    server.forgejo.change_issue(3, &IssueAct::Close { not_planned: true }).await.unwrap();
-    assert_eq!(server.changed()[1].1, json!({ "state": "closed" }));
+    assert_eq!(
+        server.forgejo.create_issue("New", "Text", &["bug".into()], &["ben".into()]).await.unwrap(),
+        8
+    );
+    server.forgejo.change_issue(3, &IssueAct::Close { not_planned: true, duplicate: false }).await.unwrap();
+    let unknown = server.forgejo.create_issue("New", "Text", &["gone".into()], &[]).await.unwrap_err();
+    assert_eq!(unknown.reason, Some(Reason::Unknown));
+    let changed: Vec<_> = server.changed().into_iter().map(|it| it.1).collect();
+    let made = json!({ "title": "New", "body": "Text", "labels": [4], "assignees": ["ben"] });
+    assert_eq!(changed, [made, json!({ "state": "closed" })]);
 }
 
 #[tokio::test]

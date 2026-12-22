@@ -5,7 +5,7 @@
 mod server;
 
 use crucible_forge::Jira;
-use crucible_proto::{IssueAct, Reason};
+use crucible_proto::{IssueAct, IssueQuery, IssueRole, Reason};
 use serde_json::{Value, json};
 use server::{Server, said};
 
@@ -32,7 +32,7 @@ fn text(said: &str) -> Value {
     json!({ "type": "doc", "version": 1, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": said }] }] })
 }
 
-const FIELDS: &str = "summary,status,resolution,reporter,labels,updated";
+const FIELDS: &str = "summary,status,resolution,reporter,labels,updated,assignee,created,resolutiondate";
 
 #[tokio::test]
 async fn the_issues_of_the_project_are_listed_and_searched() {
@@ -45,23 +45,33 @@ async fn the_issues_of_the_project_are_listed_and_searched() {
         said(&format!("GET issue/ENG-9?fields={FIELDS}"), issue("ENG-9", "done", Value::Null)),
     ])
     .await;
-    let issues = jira.issues(true, "a \"b\"").await.unwrap();
+    let issues = jira.issues(&IssueQuery::plain(true, "a \"b\""), 50).await.unwrap().0;
     let first = &issues[0];
     assert_eq!((first.number, first.key.as_str(), first.author.as_str()), (12, "ENG-12", "Ada"));
     assert_eq!((first.closed, first.not_planned, first.updated), (true, false, Some(1_797_757_200_000)));
     assert_eq!(first.url, format!("{}/browse/ENG-12", server.base));
     assert!(issues[1].not_planned);
     // One is asked for by its number, and not told among the open ones if it is closed.
-    assert_eq!(jira.issues(true, "eng-9").await.unwrap().len(), 1);
-    assert!(jira.issues(false, "9").await.unwrap().is_empty());
+    assert_eq!(jira.issues(&IssueQuery::plain(true, "eng-9"), 50).await.unwrap().0.len(), 1);
+    assert!(jira.issues(&IssueQuery::plain(false, "9"), 50).await.unwrap().0.is_empty());
     // No issue has this number, so it may be part of a text.
-    jira.issues(false, "404").await.unwrap();
+    jira.issues(&IssueQuery::plain(false, "404"), 50).await.unwrap();
+    let mine = IssueQuery {
+        role: Some(IssueRole::Assigned),
+        labels: vec!["bug".into()],
+        newest: true,
+        ..IssueQuery::default()
+    };
+    // Of two that fit it tells one, and that there is another.
+    let (found, more) = jira.issues(&mine, 1).await.unwrap();
+    assert_eq!((found.len(), more), (1, true));
     let asked: Vec<_> = server.changed().into_iter().map(|it| it.1["jql"].clone()).collect();
     assert_eq!(
         asked,
         [
             r#"project = "ENG" AND statusCategory = Done AND text ~ "a \"b\"" ORDER BY updated DESC"#,
             r#"project = "ENG" AND statusCategory != Done AND text ~ "404" ORDER BY updated DESC"#,
+            r#"project = "ENG" AND assignee = currentUser() AND labels = "bug" ORDER BY created DESC"#,
         ]
     );
 }
@@ -117,8 +127,8 @@ async fn an_issue_is_made_and_takes_the_steps_its_project_has() {
     ])
     .await;
     assert_eq!(jira.create_issue(" Crash ", "Why").await.unwrap(), 14);
-    jira.change_issue(12, &IssueAct::Close { not_planned: false }).await.unwrap();
-    jira.change_issue(12, &IssueAct::Close { not_planned: true }).await.unwrap();
+    jira.change_issue(12, &IssueAct::Close { not_planned: false, duplicate: false }).await.unwrap();
+    jira.change_issue(12, &IssueAct::Close { not_planned: true, duplicate: false }).await.unwrap();
     jira.change_issue(12, &IssueAct::Reopen).await.unwrap();
     jira.change_issue(12, &IssueAct::Rename { title: "Crash on start".into() }).await.unwrap();
     let step = |id: &str| ("POST issue/ENG-12/transitions".to_owned(), json!({ "transition": { "id": id } }));
@@ -165,6 +175,6 @@ async fn projects_come_from_all_pages_and_a_missing_step_is_told() {
     .await;
     let places = jira.places().await.unwrap();
     assert_eq!((places.len(), places[50].1.as_str()), (51, "Project 50"));
-    let act = IssueAct::Close { not_planned: true };
+    let act = IssueAct::Close { not_planned: true, duplicate: false };
     assert_eq!(jira.change_issue(12, &act).await.unwrap_err().reason, Some(Reason::NotOffered));
 }

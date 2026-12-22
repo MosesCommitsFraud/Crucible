@@ -1,20 +1,25 @@
 //! The issues of a project on its forge, read and changed through `gh` like everything else there.
 
+mod about;
+
 use std::path::{Path, PathBuf};
 
 use crucible_forge::{Forge, Tracker};
 use crucible_proto::{
-    Failure, FailureKind, Issue, IssueAct, IssueDetail, IssueLink, IssueSource, IssueTemplate, Reason, Remark,
+    Failure, FailureKind, Issue, IssueAct, IssueDetail, IssueLink, IssueQuery, IssueRole, IssueSource,
+    IssueTemplate, PullAct, PullFacet, Reason, Remark, is_me,
 };
 use serde_json::Value;
 
-use crate::forge::{act, ask, instant};
+use crate::forge::{AT_ONCE, act, ask, edit_flag, instant, labels, quote};
 
-/// More than anybody scrolls through. The rest is on the forge.
-const MOST: &str = "50";
+/// How many are listed unless somebody asks for more, and the most there are to be had.
+const USUAL: u16 = 50;
+const MOST: u16 = 500;
 /// Nobody reads more than this of one text here, and it is sent to a window.
 const LONGEST: usize = 60_000;
-const FIELDS: &str = "number,title,state,stateReason,author,labels,comments,updatedAt,url";
+const FIELDS: &str =
+    "number,title,state,stateReason,author,labels,assignees,comments,createdAt,updatedAt,closedAt,url";
 
 /// Where the issues of a project are.
 pub struct Place {
@@ -34,29 +39,58 @@ impl Place {
     }
 }
 
-/// Those that are open, or closed, the ones updated last first.
-pub async fn list(place: &Place, closed: bool, search: &str) -> Result<Vec<Issue>, Failure> {
+/// Those that fit, in the order that is asked for, and whether there are more.
+pub async fn list(
+    place: &Place,
+    query: &IssueQuery,
+    most: Option<u16>,
+) -> Result<(Vec<Issue>, bool), Failure> {
+    let most = usize::from(most.unwrap_or(USUAL).clamp(1, MOST));
+    let _turn = AT_ONCE.acquire().await;
     if let Some(it) = place.tracker() {
-        return it.issues(closed, search).await;
+        return it.issues(query, most).await;
     }
     let folder = place.root.as_path();
     if let Some(it) = Forge::of(folder).await {
-        return it.issues(closed, search).await;
+        return it.issues(query, most).await;
     }
-    let state = if closed { "closed" } else { "open" };
-    let search = format!("{} sort:updated-desc", search.trim());
-    let all =
-        ["issue", "list", "--state", state, "--search", search.trim(), "--limit", MOST, "--json", FIELDS];
+    // One more tells whether there are more.
+    let (search, limit) = (search(query), (most + 1).to_string());
+    let all = ["issue", "list", "--state", "all", "--search", &search, "--limit", &limit, "--json", FIELDS];
     let said = ask(folder, &all).await?;
     let mut issues: Vec<Issue> =
         said.as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(read).collect();
+    let more = issues.len() > most;
+    issues.truncate(most);
     // Pinned ones are worth knowing, but not worth failing the list for.
     let pinned = pinned(folder).await.unwrap_or_default();
     for issue in &mut issues {
         issue.pinned = pinned.contains(&issue.number);
     }
     issues.sort_by_key(|it| !it.pinned);
-    Ok(issues)
+    Ok((issues, more))
+}
+
+/// What GitHub's own search takes.
+fn search(query: &IssueQuery) -> String {
+    let mut said: Vec<String> = Vec::new();
+    said.extend(query.closed.map(|it| if it { "is:closed" } else { "is:open" }.to_owned()));
+    said.extend(query.role.map(|it| match it {
+        IssueRole::Assigned => "assignee:@me".to_owned(),
+        IssueRole::Author => "author:@me".to_owned(),
+        IssueRole::Mentioned => "mentions:@me".to_owned(),
+    }));
+    said.extend(
+        query
+            .assignee
+            .as_deref()
+            .map(|it| if is_me(it) { "assignee:@me".to_owned() } else { format!("assignee:{}", quote(it)) }),
+    );
+    said.extend(query.labels.iter().map(|it| format!("label:{}", quote(it))));
+    said.push(query.words.trim().to_owned());
+    said.push(format!("sort:{}-desc", if query.newest { "created" } else { "updated" }));
+    said.retain(|it| !it.is_empty());
+    said.join(" ")
 }
 
 async fn pinned(folder: &Path) -> Result<Vec<u64>, Failure> {
@@ -70,24 +104,31 @@ async fn pinned(folder: &Path) -> Result<Vec<u64>, Failure> {
 
 fn read(said: &Value) -> Option<Issue> {
     let text = |it: &Value| it.as_str().unwrap_or_default().to_owned();
-    let labels = said["labels"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut tags = labels(&said["labels"]);
+    tags.retain(|it| !it.name.is_empty());
+    let assignees = said["assignees"].as_array().map_or(&[][..], Vec::as_slice);
+    let at = |name: &str| said[name].as_str().and_then(instant);
     Some(Issue {
         number: said["number"].as_u64()?,
         title: text(&said["title"]),
         closed: said["state"].as_str() == Some("CLOSED"),
         not_planned: said["stateReason"].as_str() == Some("NOT_PLANNED"),
+        duplicate: said["stateReason"].as_str() == Some("DUPLICATE"),
         author: text(&said["author"]["login"]),
-        labels: labels.iter().map(|it| text(&it["name"])).filter(|it| !it.is_empty()).collect(),
+        labels: tags.iter().map(|it| it.name.clone()).collect(),
+        tags,
+        assignees: assignees.iter().filter_map(|it| it["login"].as_str()).map(str::to_owned).collect(),
+        created: at("createdAt"),
+        ended: at("closedAt"),
         // The list counts them, or holds them all.
         comments: said["comments"]
             .as_array()
             .map_or_else(|| said["comments"].as_u64().unwrap_or(0), |it| it.len() as u64)
             .try_into()
             .unwrap_or(u32::MAX),
-        updated: said["updatedAt"].as_str().and_then(instant),
+        updated: at("updatedAt"),
         url: text(&said["url"]),
-        pinned: false,
-        key: String::new(),
+        ..Issue::default()
     })
 }
 
@@ -105,7 +146,14 @@ pub async fn detail(place: &Place, number: u64) -> Result<IssueDetail, Failure> 
     detail.issue = read(&said).map(Box::new);
     // What it is linked with is worth knowing, but not worth failing the issue for.
     let path = format!("repos/{{owner}}/{{repo}}/issues/{number}");
-    let Ok(about) = ask(folder, &["api", &path]).await else { return Ok(detail) };
+    let of = format!("number={number}");
+    let more = ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", &of, "-f", about::QUERY];
+    let plain = ["api", &path];
+    let (more, known) = tokio::join!(ask(folder, &more), ask(folder, &plain));
+    if let Ok(more) = more {
+        about::add(&mut detail, &more);
+    }
+    let Ok(about) = known else { return Ok(detail) };
     detail.kind = about["type"]["name"].as_str().map(str::to_owned);
     let count = |summary: &str, field: &str| about[summary][field].as_u64().unwrap_or(0) > 0;
     let links = async |end: &str| match ask(folder, &["api", &format!("{path}/{end}")]).await {
@@ -192,11 +240,20 @@ fn template(text: &str, name: String) -> IssueTemplate {
             "name" if !value.is_empty() => template.name = value,
             "about" => template.about = value,
             "title" => template.title = value,
+            "labels" => template.labels = names(&value),
+            "assignees" => template.assignees = names(&value),
             _ => {}
         }
     }
     template.body = rest.1.trim_start_matches(|it| it != '\n').trim().to_owned();
     template
+}
+
+/// Names in one line, with commas between them, maybe as a list.
+fn names(said: &str) -> Vec<String> {
+    let said = said.trim_matches(['[', ']']).split(',');
+    let names = said.map(|it| it.trim().trim_matches(['"', '\'']).trim()).filter(|it| !it.is_empty());
+    names.map(str::to_owned).collect()
 }
 
 fn read_detail(said: &Value) -> IssueDetail {
@@ -208,6 +265,7 @@ fn read_detail(said: &Value) -> IssueDetail {
             author: it["author"]["login"].as_str().unwrap_or_default().to_owned(),
             at: it["createdAt"].as_str().and_then(instant).unwrap_or_default(),
             body: cut(&it["body"]),
+            id: it["id"].as_str().unwrap_or_default().to_owned(),
             ..Remark::default()
         })
         .filter(|it| !it.body.trim().is_empty())
@@ -217,13 +275,17 @@ fn read_detail(said: &Value) -> IssueDetail {
 }
 
 /// Makes one, and says its number.
-pub async fn create(place: &Place, title: &str, body: &str) -> Result<u64, Failure> {
+pub async fn create(place: &Place, issue: &IssueTemplate) -> Result<u64, Failure> {
+    let IssueTemplate { title, body, labels, assignees, .. } = issue;
     if let Some(it) = place.tracker() {
+        if !(labels.is_empty() && assignees.is_empty()) {
+            return Err(Reason::NotOffered.into());
+        }
         return it.create_issue(title, body).await;
     }
     let folder = place.root.as_path();
     if let Some(it) = Forge::of(folder).await {
-        return it.create_issue(title, body).await;
+        return it.create_issue(title, body, labels, assignees).await;
     }
     let title = title.trim();
     if title.is_empty() {
@@ -232,7 +294,11 @@ pub async fn create(place: &Place, title: &str, body: &str) -> Result<u64, Failu
     // The API answers with the issue, and so with its number.
     let (title, body) = (format!("title={title}"), format!("body={body}"));
     let path = "repos/{owner}/{repo}/issues";
-    let made = ask(folder, &["api", path, "--method", "POST", "-f", &title, "-f", &body]).await?;
+    let labels = labels.iter().map(|it| format!("labels[]={it}"));
+    let given: Vec<String> = labels.chain(assignees.iter().map(|it| format!("assignees[]={it}"))).collect();
+    let mut asked = vec!["api", path, "--method", "POST", "-f", &title, "-f", &body];
+    asked.extend(given.iter().flat_map(|it| ["-f", it.as_str()]));
+    let made = ask(folder, &asked).await?;
     made["number"].as_u64().ok_or_else(|| Failure::new(FailureKind::Internal, "gh: no number"))
 }
 
@@ -250,14 +316,33 @@ pub async fn change(place: &Place, number: u64, what: &IssueAct) -> Result<(), F
         IssueAct::Comment { body } => {
             act(folder, &["issue", "comment", &number, "--body-file", "-"], body).await
         }
-        IssueAct::Close { not_planned } => {
+        IssueAct::Close { duplicate: true, .. } => {
+            // Older versions of `gh` do not know the reason.
+            let path = format!("repos/{{owner}}/{{repo}}/issues/{number}");
+            let state = ["-f", "state=closed", "-f", "state_reason=duplicate"];
+            let asked = [&["api", path.as_str(), "--method", "PATCH"][..], &state].concat();
+            return ask(folder, &asked).await.map(drop);
+        }
+        IssueAct::Close { not_planned, .. } => {
             let reason = if *not_planned { "not planned" } else { "completed" };
             act(folder, &["issue", "close", &number, "--reason", reason], "").await
         }
         IssueAct::Reopen => act(folder, &["issue", "reopen", &number], "").await,
         IssueAct::Rename { title } if title.trim().is_empty() => return Err(Reason::Unknown.into()),
         IssueAct::Rename { title } => {
-            act(folder, &["issue", "edit", &number, "--title", title.trim()], "").await
+            act(folder, &["issue", "edit", &number, &format!("--title={}", title.trim())], "").await
+        }
+        IssueAct::Describe { body } => {
+            act(folder, &["issue", "edit", &number, "--body-file", "-"], body).await
+        }
+        IssueAct::Give { change } if !matches!(change.facet, PullFacet::Labels | PullFacet::Assignees) => {
+            return Err(Reason::NotOffered.into());
+        }
+        IssueAct::Give { change } => act(folder, &["issue", "edit", &number, &edit_flag(change)?], "").await,
+        // GitHub knows a remark by its own name, whatever it is about.
+        IssueAct::React { remark, kind, on } => {
+            let act = PullAct::React { remark: remark.clone(), kind: *kind, on: *on };
+            return crate::forge::act_on_pull(folder, 0, &act).await;
         }
     };
     done.map_err(|error| refused(&error))
@@ -275,21 +360,47 @@ mod tests {
     fn an_issue_is_read_as_the_forge_lists_it() {
         let said = serde_json::json!({
             "number": 7, "title": "Crash", "state": "CLOSED", "stateReason": "NOT_PLANNED",
-            "author": { "login": "anna" }, "labels": [{ "name": "bug" }, { "name": "" }],
+            "author": { "login": "anna" }, "labels": [{ "name": "bug", "color": "d73a4a" }, { "name": "" }],
+            "assignees": [{ "login": "ben" }],
             "comments": [{}, {}], "updatedAt": "2026-12-20T09:00:00Z", "url": "https://example.invalid/7"
         });
         let issue = read(&said).unwrap();
         assert_eq!((issue.number, issue.closed, issue.not_planned, issue.comments), (7, true, true, 2));
         assert_eq!((issue.author.as_str(), issue.labels.as_slice()), ("anna", ["bug".to_owned()].as_slice()));
+        assert_eq!(
+            (issue.assignees.as_slice(), issue.tags[0].color),
+            (["ben".to_owned()].as_slice(), Some(0xd7_3a_4a))
+        );
         assert!(read(&serde_json::json!({ "title": "no number" })).is_none());
     }
 
     #[test]
+    fn the_search_is_written_for_github() {
+        let labels = vec!["good first issue".into(), "bug".into()];
+        let query = IssueQuery {
+            role: Some(IssueRole::Mentioned),
+            words: " csv ".into(),
+            labels,
+            ..IssueQuery::open()
+        };
+        assert_eq!(
+            search(&query),
+            r#"is:open mentions:@me label:"good first issue" label:"bug" csv sort:updated-desc"#
+        );
+        let query = IssueQuery { assignee: Some("me".into()), newest: true, ..IssueQuery::default() };
+        assert_eq!(search(&query), "assignee:@me sort:created-desc");
+        let query = IssueQuery { assignee: Some("ben".into()), ..IssueQuery::plain(true, "label:bug") };
+        assert_eq!(search(&query), r#"is:closed assignee:"ben" label:bug sort:updated-desc"#);
+    }
+
+    #[test]
     fn a_template_is_read_from_its_front_matter() {
-        let text = "---\nname: Bug report\nabout: Something is broken\ntitle: '[Bug] '\nlabels: bug\n---\n\n## Steps\n";
+        let text = "---\nname: Bug report\nabout: Something is broken\ntitle: '[Bug] '\nlabels: bug, 'needs help'\nassignees: ''\n---\n\n## Steps\n";
         let bug = template(text, "bug".into());
         assert_eq!((bug.name.as_str(), bug.about.as_str()), ("Bug report", "Something is broken"));
         assert_eq!((bug.title.as_str(), bug.body.as_str()), ("[Bug] ", "## Steps"));
+        assert_eq!((bug.labels.join("|"), bug.assignees.len()), ("bug|needs help".into(), 0));
+        assert_eq!(names("[a, \"b c\"]"), ["a", "b c"]);
         assert_eq!(template("Just text", "plain".into()).body, "Just text");
     }
 

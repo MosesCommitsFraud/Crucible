@@ -4,8 +4,9 @@
 
 use crucible_forge::{Forge, GitLab, Remote};
 use crucible_proto::{
-    CheckState, Checks, Discussing, IssueAct, LineRemark, MergeAct, MergeState, Merging, PullAct, PullEdit,
-    PullFacet, PullQuery, PullState, PullTraits, Reason, ReleaseDraft, Reviewed, RunAct, RunState, Verdict,
+    CheckState, Checks, Discussing, IssueAct, IssueQuery, IssueRole, LineRemark, MergeAct, MergeState,
+    Merging, PullAct, PullEdit, PullFacet, PullQuery, PullState, PullTraits, Reason, ReleaseDraft, Reviewed,
+    RunAct, RunState, Verdict,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -339,10 +340,14 @@ async fn issues_are_read_and_changed() {
         "user_notes_count": 2, "updated_at": "2026-12-20T09:00:00.000Z", "web_url": "https://gitlab.work.org/i/3",
         "description": "It crashes", "issue_type": "incident" });
     let note = |body: &str, system| json!({ "body": body, "system": system, "author": { "username": "ben" }, "created_at": "2026-12-20T09:00:00Z" });
+    let request = |number: u64, state: &str| {
+        json!({ "iid": number, "title": "Fix", "state": state, "references": { "full": "team/app!6" },
+        "web_url": format!("https://gitlab.work.org/r/{number}") })
+    };
     let link = json!({ "iid": 4, "title": "First", "state": "opened", "link_type": "is_blocked_by", "references": { "full": "team/lib#4" } });
     let server = server(json!([
         said(
-            "GET {P}/issues?state=closed&order_by=updated_at&sort=desc&per_page=50&search=a%20b",
+            "GET {P}/issues?scope=all&state=closed&order_by=updated_at&sort=desc&per_page=51&with_labels_details=true&search=a%20b",
             json!([issue])
         ),
         said("GET {P}/issues/3", issue),
@@ -351,23 +356,61 @@ async fn issues_are_read_and_changed() {
             json!([note("closed", true), note("Same here", false)])
         ),
         said("GET {P}/issues/3/links", json!([link])),
+        said("GET {P}/issues/3/related_merge_requests", json!([request(5, "opened"), request(6, "merged")])),
+        said("GET {P}/issues/3/closed_by", json!([request(6, "merged")])),
+        said("GET user", json!({ "username": "me" })),
+        said("GET users?username=ben", json!([{ "id": 21 }])),
+        said(
+            "GET {P}/issues?scope=all&state=all&order_by=created_at&sort=desc&per_page=2&with_labels_details=true&\
+             labels=bug%2Cui&author_username=me&assignee_username=ben",
+            json!([
+                { "iid": 4, "labels": [{ "name": "bug", "color": "#d73a4a" }], "assignees": [{ "username": "ben" }] },
+                { "iid": 2 },
+            ])
+        ),
         said("POST {P}/issues", json!({ "iid": 8 })),
         said("PUT {P}/issues/3", json!({})),
     ]));
-    let listed = server.gitlab.issues(true, " a b ").await.unwrap();
+    let listed = server.gitlab.issues(&IssueQuery::plain(true, " a b "), 50).await.unwrap().0;
     assert_eq!((listed[0].number, listed[0].closed, listed[0].comments), (3, true, 2));
+    let mine = IssueQuery {
+        role: Some(IssueRole::Author),
+        labels: vec!["bug".into(), "ui".into()],
+        assignee: Some("ben".into()),
+        newest: true,
+        ..IssueQuery::default()
+    };
+    let (listed, more) = server.gitlab.issues(&mine, 1).await.unwrap();
+    assert_eq!((listed.len(), more, listed[0].tags[0].color), (1, true, Some(0xd7_3a_4a)));
+    assert_eq!(listed[0].assignees, ["ben"]);
     let detail = server.gitlab.issue(3).await.unwrap();
+    let pulls: Vec<_> = detail.pulls.iter().map(|it| (it.number, it.state, it.closes)).collect();
+    assert_eq!(pulls, [(6, PullState::Merged, true), (5, PullState::Open, false)]);
     assert_eq!(
         (detail.body.as_str(), detail.kind.as_deref(), detail.remarks.len()),
         ("It crashes", Some("incident"), 1)
     );
     assert_eq!((detail.blocked_by[0].number, detail.blocked_by[0].repository.as_str()), (4, "team/lib"));
-    assert_eq!(server.gitlab.create_issue("New", "Text").await.unwrap(), 8);
-    server.gitlab.change_issue(3, &IssueAct::Reopen).await.unwrap();
+    assert_eq!(server.gitlab.create_issue("New", "Text", &["bug".into()], &["ben".into()]).await.unwrap(), 8);
+    let give = |facet, name: &str, on| IssueAct::Give { change: PullEdit { facet, name: name.into(), on } };
+    for act in [
+        IssueAct::Reopen,
+        give(PullFacet::Labels, "bug", false),
+        give(PullFacet::Assignees, "ben", true),
+        IssueAct::Describe { body: "Steps".into() },
+    ] {
+        server.gitlab.change_issue(3, &act).await.unwrap();
+    }
     let changed: Vec<_> = server.changed().into_iter().map(|it| it.1).collect();
     assert_eq!(
         changed,
-        [json!({ "title": "New", "description": "Text" }), json!({ "state_event": "reopen" })]
+        [
+            json!({ "title": "New", "description": "Text", "labels": "bug", "assignee_ids": [21] }),
+            json!({ "state_event": "reopen" }),
+            json!({ "remove_labels": "bug" }),
+            json!({ "assignee_ids": [21] }),
+            json!({ "description": "Steps" }),
+        ]
     );
 }
 

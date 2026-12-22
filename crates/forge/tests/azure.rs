@@ -8,8 +8,9 @@ use std::path::Path;
 
 use crucible_forge::Azure;
 use crucible_proto::{
-    CheckState, Checks, Discussing, Guard, IssueAct, LineRemark, MergeAct, MergeState, Merging, PullAct,
-    PullEdit, PullFacet, PullQuery, PullRole, PullState, Reason, Reviewed, RunAct, RunState, Verdict,
+    CheckState, Checks, Discussing, Guard, IssueAct, IssueQuery, IssueRole, LineRemark, MergeAct, MergeState,
+    Merging, PullAct, PullEdit, PullFacet, PullQuery, PullRole, PullState, Reason, Reviewed, RunAct,
+    RunState, Verdict,
 };
 use serde_json::{Value, json};
 use server::{Server, said};
@@ -474,7 +475,8 @@ fn item(id: u64, kind: &str, state: &str, tags: &str) -> Value {
 }
 
 const FIELDS: &str = "errorPolicy=omit&fields=System.Id,System.Title,System.State,System.CreatedBy,System.Tags,\
-                      System.ChangedDate,System.CommentCount,System.WorkItemType";
+                      System.ChangedDate,System.CommentCount,System.WorkItemType,System.AssignedTo,\
+                      System.CreatedDate,Microsoft.VSTS.Common.ClosedDate";
 
 #[tokio::test]
 async fn work_items_are_issues() {
@@ -491,7 +493,7 @@ async fn work_items_are_issues() {
     ] });
     let server = server(vec![
         said("GET {P}/wit/workitemtypes", kinds()),
-        said("POST {P}/wit/wiql?$top=50", json!({ "workItems": [{ "id": 12 }, { "id": 11 }, { "id": 10 }] })),
+        said("POST {P}/wit/wiql?$top=51", json!({ "workItems": [{ "id": 12 }, { "id": 11 }, { "id": 10 }] })),
         said(
             &format!("GET {{P}}/wit/workitems?ids=12,11,10&{FIELDS}"),
             all(json!([item(11, "Task", "Doing", ""), null, item(12, "Bug", "New", "ui; needs help")])),
@@ -508,12 +510,19 @@ async fn work_items_are_issues() {
         said("PATCH {P}/wit/workitems/12", json!({})),
     ])
     .await;
-    let issues = server.azure.issues(false, "it's").await.unwrap();
+    let issues = server.azure.issues(&IssueQuery::plain(false, "it's"), 50).await.unwrap().0;
     assert_eq!(
         issues.iter().map(|it| (it.number, it.closed)).collect::<Vec<_>>(),
         [(12, false), (11, false)]
     );
     assert_eq!((issues[0].labels.join(","), issues[0].comments), ("ui,needs help".into(), 2));
+    let mine = IssueQuery {
+        role: Some(IssueRole::Assigned),
+        labels: vec!["ui".into()],
+        newest: true,
+        ..IssueQuery::default()
+    };
+    server.azure.issues(&mine, 50).await.unwrap();
     let detail = server.azure.issue(12).await.unwrap();
     assert_eq!((detail.body.as_str(), detail.kind.as_deref()), ("It **crashes**", Some("Bug")));
     let remarks: Vec<_> = detail.remarks.iter().map(|it| it.body.as_str()).collect();
@@ -522,12 +531,23 @@ async fn work_items_are_issues() {
     assert_eq!((parent.number, parent.closed, detail.blocking[0].number), (9, true, 14));
     assert_eq!(parent.url, format!("{}/My%20App/_workitems/edit/9", server.base));
 
-    assert_eq!(server.azure.create_issue("New one", "Text").await.unwrap(), 15);
+    assert_eq!(
+        server
+            .azure
+            .create_issue("New one", "Text", &["ui".into(), "new".into()], &["ben".into()])
+            .await
+            .unwrap(),
+        15
+    );
+    let give = |facet, name: &str, on| IssueAct::Give { change: PullEdit { facet, name: name.into(), on } };
     for act in [
         IssueAct::Comment { body: "Hi".into() },
-        IssueAct::Close { not_planned: true },
-        IssueAct::Close { not_planned: false },
+        IssueAct::Close { not_planned: true, duplicate: false },
+        IssueAct::Close { not_planned: false, duplicate: false },
         IssueAct::Reopen,
+        give(PullFacet::Labels, "ui", false),
+        give(PullFacet::Assignees, "cleo", true),
+        IssueAct::Describe { body: "Steps".into() },
     ] {
         server.azure.change_issue(12, &act).await.unwrap();
     }
@@ -536,16 +556,22 @@ async fn work_items_are_issues() {
         |value: &str| ("PATCH {P}/wit/workitems/12".to_owned(), json!([set("/fields/System.State", value)]));
     let question = "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.State] NOT IN \
                     ('Closed', 'Done', 'Removed') AND [System.Title] CONTAINS 'it''s' ORDER BY [System.ChangedDate] DESC";
+    let mine = "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @me \
+                AND [System.Tags] CONTAINS 'ui' ORDER BY [System.CreatedDate] DESC";
+    let change = |changes: Value| ("PATCH {P}/wit/workitems/12".to_owned(), changes);
     assert_eq!(
         server.changed(),
         [
-            ("POST {P}/wit/wiql?$top=50".into(), json!({ "query": question })),
+            ("POST {P}/wit/wiql?$top=51".into(), json!({ "query": question })),
+            ("POST {P}/wit/wiql?$top=51".into(), json!({ "query": mine })),
             (
                 "POST {P}/wit/workitems/$Bug".into(),
                 json!([
                     set("/fields/System.Title", "New one"),
                     set("/fields/System.Description", "Text"),
                     set("/multilineFieldsFormat/System.Description", "Markdown"),
+                    set("/fields/System.Tags", "ui; new"),
+                    set("/fields/System.AssignedTo", "ben"),
                 ])
             ),
             (
@@ -555,6 +581,12 @@ async fn work_items_are_issues() {
             state("Removed"),
             state("Closed"),
             state("New"),
+            change(json!([set("/fields/System.Tags", "needs help")])),
+            change(json!([set("/fields/System.AssignedTo", "cleo")])),
+            change(json!([
+                set("/fields/Microsoft.VSTS.TCM.ReproSteps", "Steps"),
+                set("/multilineFieldsFormat/Microsoft.VSTS.TCM.ReproSteps", "Markdown"),
+            ])),
         ]
     );
 }

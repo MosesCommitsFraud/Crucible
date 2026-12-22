@@ -11,6 +11,7 @@ use serde_json::Value;
 use crate::Blob;
 use crate::defaults::Defaults;
 use crate::ids::{HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
+use crate::issues::{IssueCan, IssueEvent, IssuePull};
 use crate::message::Failure;
 use crate::repos::Repos;
 use crate::trees::Trees;
@@ -2326,10 +2327,23 @@ pub struct Issue {
     /// Closed without being done.
     #[serde(default)]
     pub not_planned: bool,
+    /// Closed because there is another one about the same.
+    #[serde(default)]
+    pub duplicate: bool,
     #[serde(default)]
     pub author: String,
     #[serde(default)]
     pub labels: Vec<String>,
+    /// The same labels with their colours, where the forge has some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<Label>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assignees: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<Time>,
+    /// When it was closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Time>,
     #[serde(default)]
     pub comments: u32,
     #[serde(default)]
@@ -2376,6 +2390,16 @@ pub struct IssueDetail {
     /// What waits for it.
     #[serde(default)]
     pub blocking: Vec<IssueLink>,
+    /// What there is to know about its description apart from what it says, such as its reactions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<Box<Remark>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pulls: Vec<IssuePull>,
+    /// The oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<IssueEvent>,
+    #[serde(default)]
+    pub can: IssueCan,
 }
 
 /// Another issue one is linked with, maybe in another repository.
@@ -2413,6 +2437,10 @@ pub struct IssueTemplate {
     pub title: String,
     #[serde(default)]
     pub body: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assignees: Vec<String>,
 }
 
 /// Something to do with an issue.
@@ -2426,10 +2454,26 @@ pub enum IssueAct {
     Close {
         #[serde(default)]
         not_planned: bool,
+        /// There is another one about the same.
+        #[serde(default)]
+        duplicate: bool,
     },
     Reopen,
     Rename {
         title: String,
+    },
+    Describe {
+        body: String,
+    },
+    /// Answers a remark or the description without words.
+    React {
+        remark: String,
+        kind: ReactionKind,
+        on: bool,
+    },
+    /// Gives it a label or somebody to work on it, or takes that away.
+    Give {
+        change: PullEdit,
     },
 }
 

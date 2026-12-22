@@ -112,8 +112,7 @@ impl Jira {
                 author: text(&it["author"]["displayName"]),
                 at: instant(&it["created"]).unwrap_or_default(),
                 body: rich::read(&it["body"]),
-                review: None,
-                on: None,
+                ..Remark::default()
             })
             .filter(|it| !it.body.trim().is_empty())
             .collect();

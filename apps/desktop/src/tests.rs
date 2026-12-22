@@ -4930,8 +4930,7 @@ fn an_issue_is_read_and_work_on_it_starts_in_a_worktree() {
         window.click("/issues/issue-7");
         window.rt.update(|app, _| {
             let project = app.project().unwrap();
-            let remark =
-                Remark { author: "anna".into(), at: 0, body: "Also **here**".into(), review: None, on: None };
+            let remark = Remark { author: "anna".into(), body: "Also **here**".into(), ..Remark::default() };
             let detail =
                 IssueDetail { body: "It stops.".into(), remarks: vec![remark], ..IssueDetail::default() };
             app.issue_detail_known(project, 7, Ok(detail));

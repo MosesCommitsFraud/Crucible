@@ -1,7 +1,7 @@
 use crucible_proto::{
     Changes, Check, CheckState, Checks, Discussing, Discussion, Failure, Guard, LineRemark, MergeAct,
-    MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullQuery, PullRole,
-    PullState, PullWhich, Reason, Remark, Reviewed, Verdict,
+    MergeBox, MergeState, Merging, Pull, PullAct, PullCan, PullCommit, PullDetail, PullEdit, PullFacet,
+    PullOptions, PullQuery, PullRole, PullState, PullWhich, Reason, Remark, Reviewed, Verdict,
 };
 use serde_json::{Value, json};
 
@@ -202,12 +202,14 @@ impl Azure {
                 _ => CheckState::Pending,
             },
             url: build.map(|it| self.page(&format!("_build/results?buildId={it}"))),
+            exact: None,
         })
     }
 
     pub async fn pull_detail(&self, number: u64) -> Result<PullDetail, Failure> {
         let (one, talks) = (self.one(number, ""), self.one(number, "/threads"));
-        let (said, talks) = tokio::join!(self.ask(&one), self.all(&talks));
+        let commits = self.one(number, "/commits");
+        let (said, talks, commits) = tokio::join!(self.ask(&one), self.all(&talks), self.all(&commits));
         let (said, talks) = (said?, talks.unwrap_or_default());
         let (checks, rules) = self.checks(&said).await;
         let mut detail = PullDetail {
@@ -219,6 +221,8 @@ impl Azure {
                 .read_listed(&said, &self.known_me().await)
                 .map(|it| Box::new(Pull { checks: counted(&checks), ..it })),
             checks,
+            commits: commits.unwrap_or_default().iter().rev().filter_map(commit).collect(),
+            can: can(&said),
             ..PullDetail::default()
         };
         detail.discussions = talks.iter().filter_map(|it| discussion(number, it)).collect();
@@ -249,6 +253,29 @@ impl Azure {
         let changes = crucible_git::changes_between(&self.folder, base, head, LONGEST, false).await;
         let changes = changes.map_err(refused)?;
         Ok(Changes { patch: changes.patch, cut: changes.cut, apart: Vec::new() })
+    }
+
+    /// The server only tells which files it changes.
+    pub async fn commit_diff(&self, _: &str) -> Result<Changes, Failure> {
+        Err(Reason::NotOffered.into())
+    }
+
+    pub async fn act_on_pull(&self, number: u64, act: &PullAct) -> Result<(), Failure> {
+        let path = self.one(number, "");
+        let asked = match act {
+            PullAct::Close { .. } => json!({ "status": "abandoned" }),
+            PullAct::Reopen { .. } => json!({ "status": "active" }),
+            PullAct::Draft => json!({ "isDraft": true }),
+            PullAct::Rename { title } => json!({ "title": title.trim() }),
+            PullAct::Describe { body } => json!({ "description": body }),
+            PullAct::Comment { .. }
+            | PullAct::Ready
+            | PullAct::Reword { .. }
+            | PullAct::React { .. }
+            | PullAct::Rerun { .. }
+            | PullAct::DeleteBranch => return Err(Reason::NotOffered.into()),
+        };
+        self.send("PATCH", &path, &asked).await.map(drop)
     }
 
     pub async fn open(
@@ -387,11 +414,11 @@ impl Azure {
         .map(drop)
     }
 
-    /// There is no review as a whole, so its parts are sent one after the other, the verdict last.
     pub async fn comment(&self, number: u64, body: &str) -> Result<(), Failure> {
         self.send("POST", &self.one(number, "/threads"), &talk(body)).await.map(drop)
     }
 
+    /// There is no review as a whole, so its parts are sent one after the other, the verdict last.
     pub async fn review(
         &self,
         number: u64,
@@ -466,6 +493,31 @@ fn allowed(settings: &Value) -> Vec<Merging> {
     ways.into_iter().filter(|it| it.1.iter().any(|name| settings[*name] == true)).map(|it| it.0).collect()
 }
 
+/// It does not say what somebody may do, and refuses what they may not.
+fn can(said: &Value) -> PullCan {
+    let (open, closed) = (said["status"] == "active", said["status"] == "abandoned");
+    PullCan {
+        comment: true,
+        edit: open,
+        close: open,
+        reopen: closed,
+        draft: open && said["isDraft"] != true,
+        ..PullCan::default()
+    }
+}
+
+fn commit(said: &Value) -> Option<PullCommit> {
+    Some(PullCommit {
+        id: said["commitId"].as_str()?.to_owned(),
+        title: text(&said["comment"]).lines().next().unwrap_or_default().to_owned(),
+        author: text(&said["author"]["name"]),
+        at: instant(&said["committer"]["date"])
+            .or_else(|| instant(&said["author"]["date"]))
+            .unwrap_or_default(),
+        ..PullCommit::default()
+    })
+}
+
 fn counted(checks: &[Check]) -> Checks {
     let count = |state| checks.iter().filter(|it| it.state == state).count().try_into().unwrap_or(u32::MAX);
     Checks {
@@ -482,7 +534,7 @@ fn status(said: &Value) -> Option<Check> {
         _ => CheckState::Pending,
     };
     let url = said["targetUrl"].as_str().filter(|it| it.starts_with("https://")).map(str::to_owned);
-    Some(Check { name: text(&said["context"]["name"]), state, url })
+    Some(Check { name: text(&said["context"]["name"]), state, url, exact: None })
 }
 
 /// From 10, approved, to -10, rejected.
@@ -541,7 +593,7 @@ fn remark(said: &Value, on: Option<(String, u32)>) -> Option<Remark> {
     let wanted = said["commentType"] != "system" && said["isDeleted"] != true && !body.trim().is_empty();
     let author = text(&said["author"]["displayName"]);
     let at = instant(&said["publishedDate"]).unwrap_or_default();
-    wanted.then_some(Remark { author, at, body, review: None, on })
+    wanted.then_some(Remark { author, at, body, on, ..Remark::default() })
 }
 
 /// A vote is written down as a talk of the server with itself.
@@ -553,13 +605,13 @@ fn vote(said: &Value) -> Option<Remark> {
     Some(Remark {
         author: about("CodeReviewVotedByDisplayName").or_else(named)?.to_owned(),
         at: instant(&said["publishedDate"]).unwrap_or_default(),
-        body: String::new(),
         review: Some(match vote {
             0 => return None,
             ..0 => Reviewed::Refused,
             _ => Reviewed::Approved,
         }),
-        on: None,
+        reviews: true,
+        ..Remark::default()
     })
 }
 

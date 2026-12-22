@@ -89,8 +89,7 @@ fn remark(said: &Value) -> Option<Remark> {
         author: text(&said["author"]["username"]),
         at: instant(&said["created_at"]).unwrap_or_default(),
         body,
-        review: None,
-        on: None,
+        ..Remark::default()
     })
 }
 

@@ -478,10 +478,16 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
-            Call::PullDiff { project, number } => {
+            Call::PullDiff { project, number, commit } => {
                 let engine = engine.clone();
-                let look = async move { engine.pull_diff(project, number).await };
+                let look = async move { engine.pull_diff(project, number, commit).await };
                 looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
+            Call::ActOnPull { project, number, act } => {
+                let engine = engine.clone();
+                let send = async move { engine.act_on_pull(project, number, act).await };
+                looking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
             Call::Blame { project, file } => {

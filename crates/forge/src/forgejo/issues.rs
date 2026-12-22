@@ -78,8 +78,9 @@ pub fn remark(said: &Value) -> Option<Remark> {
         author: text(&said["user"]["login"]),
         at: instant(&said["created_at"]).unwrap_or_default(),
         body,
-        review: None,
-        on: None,
+        id: said["id"].as_u64().map(|it| it.to_string()).unwrap_or_default(),
+        url: said["html_url"].as_str().filter(|it| it.starts_with("https://")).map(str::to_owned),
+        ..Remark::default()
     })
 }
 

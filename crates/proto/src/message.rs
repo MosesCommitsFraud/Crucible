@@ -10,10 +10,10 @@ use crate::model::{
     Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Installed, Issue, IssueAct,
     IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local, Logged,
     McpSetup, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing,
-    Overview, Parcel, Plugin, Program, Pull, PullDetail, PullEdit, PullOptions, Release, ReleaseDetail,
-    ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service, ServiceKey, SignedIn,
-    Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace, Tracking, Verdict,
-    VmAct, Vms, WorktreeSetup,
+    Overview, Parcel, Plugin, Program, Pull, PullAct, PullDetail, PullEdit, PullOptions, Release,
+    ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service,
+    ServiceKey, SignedIn, Skill, Span, Spent, Step, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace,
+    Tracking, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::pulls::PullQuery;
@@ -249,6 +249,15 @@ pub enum Call {
     PullDiff {
         project: ProjectId,
         number: u64,
+        /// Only what this commit of it changes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
+    },
+    /// Answered with [`Reply::Done`].
+    ActOnPull {
+        project: ProjectId,
+        number: u64,
+        act: PullAct,
     },
     /// The newest commits of what is checked out in the project's folder. Answered with [`Reply::History`].
     History {
@@ -940,7 +949,7 @@ pub enum Reply {
         chunks: Vec<Blamed>,
         cut: bool,
     },
-    PullDetail(PullDetail),
+    PullDetail(Box<PullDetail>),
     PullOptions(PullOptions),
     /// The end of it, where the failure is.
     CheckLog {
@@ -1420,7 +1429,13 @@ mod tests {
                 number: 7,
                 edit: PullEdit { facet: crate::PullFacet::Labels, name: "bug".into(), on: true },
             },
-            Call::PullDiff { project: ProjectId::new(), number: 7 },
+            Call::PullDiff { project: ProjectId::new(), number: 7, commit: None },
+            Call::PullDiff { project: ProjectId::new(), number: 7, commit: Some("1b0c665".into()) },
+            Call::ActOnPull {
+                project: ProjectId::new(),
+                number: 7,
+                act: PullAct::React { remark: "IC_1".into(), kind: crate::ReactionKind::Heart, on: true },
+            },
             Call::MergeOnPage {
                 project: ProjectId::new(),
                 number: 7,

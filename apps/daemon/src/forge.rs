@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail, ensure};
 use crucible_forge::Forge;
 use crucible_proto::{
-    Changes, Check, CheckState, Checks, Discussing, Discussion, Failure, FailureKind, Guard, LineRemark,
-    MergeAct, MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullState,
-    Reason, Remark, Reviewed, Time, Verdict,
+    Changes, Check, CheckEnd, CheckState, Checks, Discussing, Discussion, Failure, FailureKind, Guard,
+    LineRemark, MergeAct, MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions,
+    PullState, Reason, Remark, Reviewed, Time, Verdict,
 };
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
@@ -23,8 +23,11 @@ use tokio::process::Command;
 
 use crate::storage::refused;
 
+mod about;
+mod acts;
 mod list;
 
+pub use acts::act_on_pull;
 pub use list::pulls;
 
 /// It asks a server, which may be slow, but not this slow.
@@ -76,11 +79,18 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
         format!("{FIELDS},body,comments,reviews,reviewRequests,assignees,labels,milestone,createdAt");
     let mut detail =
         read_detail(&ask(folder, &["pr", "view", &number.to_string(), "--json", &fields]).await?);
-    // Remarks on lines come from elsewhere. Without them the rest still says something.
+    // Remarks on lines come from elsewhere, as does what the user may do. Without them the rest still says something.
     let which = format!("number={number}");
-    let asked =
-        ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", &which, "-f", DISCUSSIONS];
-    if let Ok(said) = ask(folder, &asked).await {
+    let graph = |query: &'static str| {
+        let which = which.clone();
+        async move {
+            let asked =
+                ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", &which, "-f", query];
+            ask(folder, &asked).await
+        }
+    };
+    let (talks, merge, about) = tokio::join!(graph(DISCUSSIONS), graph(MERGE), graph(about::QUERY));
+    if let Ok(said) = talks {
         detail.discussions = discussions(&said);
         let lines = detail.discussions.iter().flat_map(|it| it.remarks.iter().cloned());
         detail.remarks.extend(lines);
@@ -91,8 +101,10 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
         }
     }
     detail.remarks.sort_by_key(|it| it.at);
-    let asked = ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", &which, "-f", MERGE];
-    detail.merge = ask(folder, &asked).await.ok().and_then(|it| merge_box(&it)).map(Box::new);
+    detail.merge = merge.ok().and_then(|it| merge_box(&it)).map(Box::new);
+    if let Ok(said) = about {
+        about::add(&mut detail, &said);
+    }
     Ok(detail)
 }
 
@@ -173,18 +185,22 @@ pub async fn merge_on_page(folder: &Path, number: u64, head: &str, what: MergeAc
     act(folder, &arguments.iter().map(String::as_str).collect::<Vec<_>>(), "").await.map_err(failed)?;
     if let MergeAct::Merge { delete: true, .. } = what
         && !pull.branch.is_empty()
+        // It is merged. A branch that stays is no reason to say otherwise.
+        && let Err(error) = delete_branch(folder, &pull.branch).await
     {
-        let onto = ["pr", "list", "--base", &pull.branch, "--state", "open", "--json", "number"];
-        let built_on = ask(folder, &onto).await.ok().and_then(|it| it.as_array().map(Vec::len));
-        if built_on == Some(0) {
-            let path = format!("repos/{{owner}}/{{repo}}/git/refs/heads/{}", in_path(&pull.branch));
-            // It is merged. A branch that stays is no reason to say otherwise.
-            if let Err(error) = act(folder, &["api", "-X", "DELETE", &path], "").await {
-                log::warn!("the branch of #{number} stays: {error:#}");
-            }
-        }
+        log::warn!("the branch of #{number} stays: {}", error.message);
     }
     Ok(())
+}
+
+/// Deletes a branch of the repository, unless pull requests that are open go into it.
+async fn delete_branch(folder: &Path, branch: &str) -> Result<(), Failure> {
+    let onto = ["pr", "list", "--base", branch, "--state", "open", "--json", "number"];
+    if ask(folder, &onto).await?.as_array().is_none_or(|it| !it.is_empty()) {
+        return Err(Failure::new(FailureKind::Invalid, format!("other pull requests go into {branch}")));
+    }
+    let path = format!("repos/{{owner}}/{{repo}}/git/refs/heads/{}", in_path(branch));
+    act_on(folder, &["api", "-X", "DELETE", &path]).await
 }
 
 async fn act_on(folder: &Path, arguments: &[&str]) -> Result<(), Failure> {
@@ -209,7 +225,8 @@ fn in_path(name: &str) -> String {
 const DISCUSSIONS: &str = "query=query($owner: String!, $name: String!, $number: Int!) { \
     repository(owner: $owner, name: $name) { pullRequest(number: $number) { \
     reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine \
-    comments(first: 100) { nodes { author { login } body createdAt } } } } } } }";
+    comments(first: 100) { nodes { author { __typename login } body createdAt id url viewerCanUpdate viewerCanReact \
+    reactionGroups { content viewerHasReacted reactors { totalCount } } } } } } } } }";
 
 fn discussions(said: &Value) -> Vec<Discussion> {
     let threads = &said["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"];
@@ -224,8 +241,8 @@ fn discussions(said: &Value) -> Vec<Discussion> {
                 author: said["author"]["login"].as_str().unwrap_or_default().to_owned(),
                 at: said["createdAt"].as_str().and_then(instant).unwrap_or_default(),
                 body: said["body"].as_str().unwrap_or_default().chars().take(LONGEST).collect(),
-                review: None,
                 on: Some((path.clone(), line)),
+                ..about::remark(said)
             })
             .filter(|it| !it.body.trim().is_empty())
             .collect::<Vec<_>>();
@@ -341,8 +358,8 @@ fn on_lines(said: &Value) -> Vec<Remark> {
             author: it["user"]["login"].as_str().unwrap_or_default().to_owned(),
             at: it["created_at"].as_str().and_then(instant).unwrap_or_default(),
             body: it["body"].as_str().unwrap_or_default().chars().take(LONGEST).collect(),
-            review: None,
             on: Some((it["path"].as_str()?.to_owned(), u32::try_from(line).ok()?)),
+            ..Remark::default()
         })
     };
     list.iter().filter_map(remark).filter(|it| !it.body.trim().is_empty()).collect()
@@ -462,11 +479,24 @@ fn review_input(head: &str, verdict: Verdict, body: &str, remarks: &[LineRemark]
 const MOST_PATCH: usize = 4_000_000;
 
 /// What a pull request changes, as Git writes it. A very large one ends after a whole file.
-pub async fn diff(folder: &Path, number: u64) -> Result<Changes, Failure> {
-    if let Some(it) = Forge::of(folder).await {
-        return it.diff(number).await;
+/// With `commit` only what that one of its commits changes.
+pub async fn diff(folder: &Path, number: u64, commit: Option<&str>) -> Result<Changes, Failure> {
+    if commit.is_some_and(|it| it.is_empty() || !it.bytes().all(|it| it.is_ascii_hexdigit())) {
+        return Err(Reason::Unknown.into());
     }
-    let output = gh(folder, &["pr", "diff", &number.to_string(), "--color", "never"], "")
+    if let Some(it) = Forge::of(folder).await {
+        return match commit {
+            Some(commit) => it.commit_diff(commit).await,
+            None => it.diff(number).await,
+        };
+    }
+    let number = number.to_string();
+    let path = commit.map(|it| format!("repos/{{owner}}/{{repo}}/commits/{it}"));
+    let asked = match &path {
+        Some(path) => vec!["api", path, "-H", "Accept: application/vnd.github.diff"],
+        None => vec!["pr", "diff", &number, "--color", "never"],
+    };
+    let output = gh(folder, &asked, "")
         .await
         .map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
     if !output.status.success() {
@@ -728,11 +758,13 @@ fn read_detail(said: &Value) -> PullDetail {
         at: it[at].as_str().and_then(instant).unwrap_or_default(),
         body: cut(&it["body"]),
         review: it["state"].as_str().and_then(reviewed),
-        on: None,
+        dismissed: it["state"] == "DISMISSED",
+        reviews: at == "submittedAt",
+        ..about::remark(it)
     });
     // A review that only holds comments on lines says nothing here.
     let mut remarks: Vec<_> =
-        remarks.filter(|it| !it.body.trim().is_empty() || it.review.is_some()).collect();
+        remarks.filter(|it| !it.body.trim().is_empty() || it.review.is_some() || it.dismissed).collect();
     remarks.sort_by_key(|it| it.at);
     // A team that is asked has a name and no login.
     let names = |list: &str, field: &str| -> Vec<String> {
@@ -752,7 +784,7 @@ fn read_detail(said: &Value) -> PullDetail {
         assignees: names("assignees", "login"),
         labels: names("labels", "name"),
         milestone: said["milestone"]["title"].as_str().filter(|it| !it.is_empty()).map(str::to_owned),
-        merge: None,
+        ..PullDetail::default()
     }
 }
 
@@ -762,6 +794,13 @@ fn check(said: &Value) -> Option<Check> {
         name: ["name", "context"].into_iter().find_map(|it| said[it].as_str())?.to_owned(),
         state: outcome(said),
         url: url.filter(|it| it.starts_with("https://")).map(str::to_owned),
+        exact: match said["conclusion"].as_str() {
+            Some("SKIPPED") => Some(CheckEnd::Skipped),
+            Some("CANCELLED") => Some(CheckEnd::Cancelled),
+            Some("NEUTRAL") => Some(CheckEnd::Neutral),
+            Some("ACTION_REQUIRED") => Some(CheckEnd::Waits),
+            _ => None,
+        },
     })
 }
 

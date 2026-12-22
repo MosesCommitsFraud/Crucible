@@ -8,8 +8,8 @@ use std::path::Path;
 
 use crucible_forge::Azure;
 use crucible_proto::{
-    CheckState, Checks, Discussing, Guard, IssueAct, LineRemark, MergeAct, MergeState, Merging, PullEdit,
-    PullFacet, PullQuery, PullRole, PullState, Reason, Reviewed, RunAct, RunState, Verdict,
+    CheckState, Checks, Discussing, Guard, IssueAct, LineRemark, MergeAct, MergeState, Merging, PullAct,
+    PullEdit, PullFacet, PullQuery, PullRole, PullState, Reason, Reviewed, RunAct, RunState, Verdict,
 };
 use serde_json::{Value, json};
 use server::{Server, said};
@@ -565,4 +565,19 @@ async fn what_the_server_says_is_told() {
     let failure = server.azure.ready(7).await.unwrap_err();
     assert!(failure.message.contains("nothing at PATCH"), "{failure:?}");
     assert_eq!(server.azure.releases().await.unwrap_err().reason, Some(Reason::NotOffered));
+}
+
+#[tokio::test]
+async fn it_is_abandoned_renamed_and_taken_up_again() {
+    let stand = server(vec![said("PATCH {R}/pullrequests/7", json!({}))]).await;
+    let act = async |act| stand.azure.act_on_pull(7, &act).await;
+    act(PullAct::Close { body: String::new() }).await.unwrap();
+    act(PullAct::Reopen { body: String::new() }).await.unwrap();
+    act(PullAct::Rename { title: " Better ".into() }).await.unwrap();
+    assert_eq!(act(PullAct::DeleteBranch).await.unwrap_err().reason, Some(Reason::NotOffered));
+    let changed: Vec<_> = stand.changed().into_iter().map(|it| it.1).collect();
+    assert_eq!(
+        changed,
+        [json!({ "status": "abandoned" }), json!({ "status": "active" }), json!({ "title": "Better" })]
+    );
 }

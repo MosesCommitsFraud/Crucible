@@ -1,9 +1,10 @@
 //! Merge requests, which are called pull requests here.
 
 use crucible_proto::{
-    Changes, Check, CheckState, Checks, Discussing, Discussion, Failure, Guard, LineRemark, MergeAct,
-    MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions, PullQuery, PullRole,
-    PullState, PullWhich, Reason, Remark, Reviewed, Time, Verdict, is_me,
+    Changes, Check, CheckEnd, CheckState, Checks, Discussing, Discussion, Failure, Guard, LineRemark,
+    MergeAct, MergeBox, MergeState, Merging, Pull, PullAct, PullCan, PullCommit, PullDetail, PullEdit,
+    PullFacet, PullOptions, PullQuery, PullRole, PullState, PullWhich, Reason, Remark, Reviewed, Time,
+    Verdict, is_me,
 };
 use serde_json::{Value, json};
 
@@ -142,14 +143,16 @@ impl GitLab {
     }
 
     pub async fn pull_detail(&self, number: u64) -> Result<PullDetail, Failure> {
-        let (paths, settings) = (["", "/discussions?per_page=100", "/approvals"], self.at(""));
+        let paths = ["", "/discussions?per_page=100", "/approvals", "/commits?per_page=100"];
+        let settings = self.at("");
         let paths = paths.map(|it| self.one(number, it));
         let me = self.me().await;
         let one = [(number.to_string(), 0)];
-        let (said, talks, approvals, settings, listed) = tokio::join!(
+        let (said, talks, approvals, commits, settings, listed) = tokio::join!(
             self.ask(&paths[0]),
             self.ask(&paths[1]),
             self.ask(&paths[2]),
+            self.ask(&paths[3]),
             self.ask(&settings),
             self.listed(&one, &me)
         );
@@ -163,7 +166,18 @@ impl GitLab {
         detail.remarks.extend(detail.discussions.iter().flat_map(|it| it.remarks.iter().cloned()));
         detail.remarks.extend(approved(&approvals.unwrap_or_default()));
         detail.remarks.sort_by_key(|it| it.at);
-        detail.merge = settings.ok().map(|it| Box::new(merge_box(&said, &it)));
+        detail.commits =
+            commits.map(|it| list(&it).iter().rev().filter_map(commit).collect()).unwrap_or_default();
+        let settings = settings.ok();
+        detail.can = self.can(&said, settings.as_ref(), &me).await;
+        if let Some(url) = address(&said["web_url"]) {
+            let remarks = detail.remarks.iter_mut();
+            for it in remarks.chain(detail.discussions.iter_mut().flat_map(|it| &mut it.remarks)) {
+                it.can_edit = !it.id.is_empty() && !me.is_empty() && it.author == me;
+                it.url = (!it.id.is_empty()).then(|| format!("{url}#note_{}", it.id));
+            }
+        }
+        detail.merge = settings.map(|it| Box::new(merge_box(&said, &it)));
         let pipeline = &said["head_pipeline"];
         if let Some(id) = pipeline["id"].as_u64() {
             // The one of a fork ran in the fork.
@@ -175,6 +189,7 @@ impl GitLab {
                     name: "Pipeline".into(),
                     state: outcome(&text(&pipeline["status"])),
                     url: address(&pipeline["web_url"]),
+                    exact: None,
                 }],
             };
             detail.checks.sort_by_key(|it| it.state);
@@ -192,15 +207,67 @@ impl GitLab {
             return Ok(patch);
         }
         let said = self.ask(&self.one(number, "/changes?access_raw_diffs=true")).await?;
-        let mut patch = String::new();
-        for it in list(&said["changes"]) {
-            let word = |name: &str| it[name].as_str().unwrap_or_default();
-            let (made, deleted) = (it["new_file"] == true, it["deleted_file"] == true);
-            let mode = word(if deleted { "a_mode" } else { "b_mode" });
-            let (old, new, sections) = (word("old_path"), word("new_path"), word("diff"));
-            File { old, new, made, deleted, mode, sections }.write(&mut patch);
+        Ok(joined(&said["changes"]))
+    }
+
+    pub async fn commit_diff(&self, commit: &str) -> Result<Changes, Failure> {
+        let path = self.at(&format!("repository/commits/{}/diff?{ALL}", part(commit)));
+        Ok(patch::bounded(joined(&self.ask(&path).await?)))
+    }
+
+    async fn can(&self, said: &Value, settings: Option<&Value>, me: &str) -> PullCan {
+        // From here on somebody may push.
+        const DEVELOPER: u64 = 30;
+        let access = ["project_access", "group_access"].into_iter().filter_map(|it| {
+            settings.and_then(|settings| settings["permissions"][it]["access_level"].as_u64())
+        });
+        let writes = access.max().is_some_and(|it| it >= DEVELOPER);
+        let may = writes || !me.is_empty() && said["author"]["username"] == me;
+        let (open, closed) = (said["state"] == "opened", said["state"] == "closed");
+        let own = said["source_project_id"] == said["target_project_id"];
+        let branch = self.at(&format!("repository/branches/{}", part(&text(&said["source_branch"]))));
+        PullCan {
+            comment: true,
+            edit: may,
+            close: may && open,
+            reopen: may && closed,
+            draft: may && open && said["draft"] != true,
+            rerun: writes,
+            delete_branch: writes && !open && own && self.ask(&branch).await.is_ok(),
+            commits: true,
         }
-        Ok(patch)
+    }
+
+    pub async fn act_on_pull(&self, number: u64, act: &PullAct) -> Result<(), Failure> {
+        let path = self.one(number, "");
+        let asked = match act {
+            PullAct::Close { .. } => json!({ "state_event": "close" }),
+            PullAct::Reopen { .. } => json!({ "state_event": "reopen" }),
+            PullAct::Draft => {
+                let title = text(&self.ask(&path).await?["title"]);
+                json!({ "title": format!("Draft: {}", finished(&title, &DRAFT)) })
+            }
+            PullAct::Rename { title } => json!({ "title": title.trim() }),
+            PullAct::Describe { body } => json!({ "description": body }),
+            PullAct::Reword { remark, body } => {
+                let note = self.one(number, &format!("/notes/{}", part(remark)));
+                return self.send("PUT", &note, &json!({ "body": body })).await.map(drop);
+            }
+            PullAct::Rerun { url } => {
+                let (project, job) = job_at(url, &self.host).ok_or(Reason::Unknown)?;
+                let path = format!("projects/{}/jobs/{job}/retry", part(project));
+                return self.say("POST", &path, None).await.map(drop);
+            }
+            PullAct::DeleteBranch => {
+                let branch = text(&self.ask(&path).await?["source_branch"]);
+                let path = self.at(&format!("repository/branches/{}", part(&branch)));
+                return self.say("DELETE", &path, None).await.map(drop);
+            }
+            PullAct::Comment { .. } | PullAct::Ready | PullAct::React { .. } => {
+                return Err(Reason::NotOffered.into());
+            }
+        };
+        self.send("PUT", &path, &asked).await.map(drop)
     }
 
     pub async fn open(
@@ -315,12 +382,12 @@ impl GitLab {
         .map(drop)
     }
 
-    /// GitLab has no review as a whole, so its parts are sent one after the other. Approving comes last, so that a
-    /// review that was sent only in part never approves.
     pub async fn comment(&self, number: u64, body: &str) -> Result<(), Failure> {
         self.send("POST", &self.one(number, "/notes"), &json!({ "body": body })).await.map(drop)
     }
 
+    /// GitLab has no review as a whole, so its parts are sent one after the other. Approving comes last, so that a
+    /// review that was sent only in part never approves.
     pub async fn review(
         &self,
         number: u64,
@@ -367,6 +434,29 @@ impl GitLab {
         let said = self.say("GET", &format!("projects/{}/jobs/{job}/trace", part(project)), None).await?;
         Ok(log(&said.lines().filter_map(traced).collect::<Vec<_>>().join("\n")))
     }
+}
+
+/// Files that GitLab tells apart, as Git writes them all.
+fn joined(files: &Value) -> String {
+    let mut patch = String::new();
+    for it in list(files) {
+        let word = |name: &str| it[name].as_str().unwrap_or_default();
+        let (made, deleted) = (it["new_file"] == true, it["deleted_file"] == true);
+        let mode = word(if deleted { "a_mode" } else { "b_mode" });
+        let (old, new, sections) = (word("old_path"), word("new_path"), word("diff"));
+        File { old, new, made, deleted, mode, sections }.write(&mut patch);
+    }
+    patch
+}
+
+fn commit(said: &Value) -> Option<PullCommit> {
+    Some(PullCommit {
+        id: said["id"].as_str()?.to_owned(),
+        title: text(&said["title"]),
+        author: text(&said["author_name"]),
+        at: instant(&said["committed_date"]).or_else(|| instant(&said["created_at"])).unwrap_or_default(),
+        ..PullCommit::default()
+    })
 }
 
 const DRAFT: [&str; 5] = ["Draft:", "[Draft]", "(Draft)", "WIP:", "[WIP]"];
@@ -484,7 +574,13 @@ fn job(said: &Value) -> Option<Check> {
         state => state,
     };
     let name = format!("{} / {}", said["stage"].as_str()?, said["name"].as_str()?);
-    Some(Check { name, state, url: address(&said["web_url"]) })
+    let exact = match said["status"].as_str() {
+        Some("skipped") => Some(CheckEnd::Skipped),
+        Some("canceled" | "canceling") => Some(CheckEnd::Cancelled),
+        Some("manual") => Some(CheckEnd::Waits),
+        _ => None,
+    };
+    Some(Check { name, state, url: address(&said["web_url"]), exact })
 }
 
 fn detail(said: &Value) -> PullDetail {
@@ -494,6 +590,8 @@ fn detail(said: &Value) -> PullDetail {
         assignees: each(&said["assignees"], "username"),
         labels: list(&said["labels"]).iter().filter_map(Value::as_str).map(str::to_owned).collect(),
         milestone: said["milestone"]["title"].as_str().map(str::to_owned),
+        // Of very many it says `1000+`.
+        files: text(&said["changes_count"]).trim_end_matches('+').parse().unwrap_or_default(),
         ..PullDetail::default()
     }
 }
@@ -503,7 +601,8 @@ fn remark(said: &Value, on: Option<(String, u32)>) -> Option<Remark> {
     // GitLab writes down as a remark what happened, too.
     let wanted = said["system"] != true && !body.trim().is_empty();
     let (author, at) = (text(&said["author"]["username"]), instant(&said["created_at"]).unwrap_or_default());
-    wanted.then_some(Remark { author, at, body, review: None, on })
+    let id = said["id"].as_u64().map(|it| it.to_string()).unwrap_or_default();
+    wanted.then_some(Remark { author, at, body, on, id, ..Remark::default() })
 }
 
 /// The remarks that are not about lines.
@@ -546,9 +645,9 @@ fn approved(said: &Value) -> Vec<Remark> {
         author: text(&it["user"]["username"]),
         // Older versions do not say when.
         at: instant(&it["approved_at"]).or_else(|| instant(&said["updated_at"])).unwrap_or_default(),
-        body: String::new(),
         review: Some(Reviewed::Approved),
-        on: None,
+        reviews: true,
+        ..Remark::default()
     };
     list(&said["approved_by"]).iter().map(approval).collect()
 }

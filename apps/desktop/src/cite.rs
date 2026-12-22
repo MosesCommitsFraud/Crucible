@@ -1,7 +1,7 @@
 //! What can be done with a part of an answer that is selected: writing about it, or asking about it beside the chat.
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{ItemId, LONGEST_QUOTE, Quote};
+use crucible_proto::{ItemId, LONGEST_QUOTE, NamedThread, Quote, ThreadId};
 use crucible_theme::{icons, size};
 use rune::{Cx, El, Tx, row};
 
@@ -9,6 +9,7 @@ use crucible_chat::{Chat, End, Selected};
 
 use crate::app::App;
 use crate::field::chips;
+use crate::toasts::Tone;
 
 /// Between the selection and the bar, and between the bar and the edge of the chat.
 const GAP: f32 = 6.0;
@@ -37,6 +38,28 @@ impl App {
         let Some(thread) = self.open.filter(|_| self.has_answer(item)) else { return };
         self.chat.seek(thread, item);
         self.chat.arrive(tx);
+    }
+
+    /// Shows a thread that a message names: a side chat beside the one it belongs to, any other in its place.
+    pub fn open_named(&mut self, thread: Option<ThreadId>, tx: &mut Tx) {
+        let Some(found) = thread.and_then(|it| self.state.threads.get(&it)) else {
+            return self.say(self.texts(self.language.as_deref()).thread_gone.into(), None, Tone::Warning);
+        };
+        let (id, beside) = (found.id, self.is_side_chat(found) && found.side == self.open);
+        if beside {
+            self.show_aside(id);
+        } else {
+            self.open(id);
+        }
+        self.write(tx);
+    }
+
+    /// Names the side chat in the message for the thread it belongs to.
+    pub fn add_side_chat(&mut self, thread: ThreadId, tx: &mut Tx) {
+        let Some(found) = self.state.threads.get(&thread).filter(|it| !it.title.is_empty()) else { return };
+        let named = NamedThread { thread, title: found.title.clone() }.written();
+        self.add_to_draft(&(named + " "), tx);
+        self.save();
     }
 
     fn unselect(&mut self, tx: &mut Tx) {

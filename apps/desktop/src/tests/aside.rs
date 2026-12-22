@@ -114,3 +114,22 @@ fn the_tab_of_a_removed_side_chat_goes() {
     window.settle();
     assert!(window.rt.state.aside().is_none() && window.rt.state.panel.at(Tab::Thread(side)).is_none());
 }
+
+#[test]
+fn a_side_chat_is_named_in_the_message_for_the_thread_beside() {
+    let mut window = Window::new(|app| *app = scene("harbor-side-asked"));
+    window.settle();
+    let side = window.rt.state.aside().unwrap().id;
+    window.click("/aside/head/add");
+    window.settle();
+    let written = window.rt.state.written_text();
+    let found = crucible_proto::threads_in(&written);
+    assert_eq!(found.iter().map(|it| it.1.thread).collect::<Vec<_>>(), [side], "{written}");
+
+    // One in which nothing was said has no name yet.
+    let mut window = Window::new(|app| *app = scene("harbor-side"));
+    window.settle();
+    window.click("/aside/head/add");
+    window.settle();
+    assert_eq!(window.rt.state.written_text(), "");
+}

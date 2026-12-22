@@ -110,7 +110,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 - [x] Zuerst ein Versuch: Eingabefeld mit Markdown und Chips in Rune. Davon hängt der Rest des Eingabefelds ab.
 - [x] Verlauf: Nachrichten, Gedanken, Gruppen von Werkzeugen, geänderte Dateien, Plan, Tabellen, Formeln, Mermaid, Bilder
-- [x] Eingabefeld: `/`, `@`, `#`, `$`, Anhänge, Warteschlange, Steuern, abgelegte Entwürfe (offen: Threads, Rechner, Modelle und Projekte unter `@`)
+- [x] Eingabefeld: `/`, `@`, `#`, `$`, Anhänge, Warteschlange, Steuern, abgelegte Entwürfe (offen: Rechner, Modelle und Projekte unter `@`)
 - [x] Auswahl von Modell, Aufwand und Rechten, Auswahl von Rechner, Branch und Worktree
 - [x] Freigaben, Fragen, Subagenten, Seitenchats, Bearbeiten und Abzweigen, Suche im Thread
 

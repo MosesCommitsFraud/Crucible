@@ -361,6 +361,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("harbor-commands", |app| asks(app, "/")),
     ("harbor-files", |app| asks(app, "@")),
+    ("harbor-threads", |app| asks(app, "@note")),
     ("harbor-skills", |app| asks(app, "$")),
     ("harbor-pulls", |app| asks(app, "#")),
 ];

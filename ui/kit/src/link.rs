@@ -6,6 +6,8 @@ use std::ops::Range;
 pub enum Link {
     Web(String),
     File(Place),
+    /// Another thread, by its id.
+    Thread(String),
 }
 
 /// A place in a file as compilers, agents and people write it: `src/main.rs:42`, `src/main.rs:42:7` or

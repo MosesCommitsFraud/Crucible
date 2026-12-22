@@ -128,6 +128,7 @@ impl<S: 'static> Written<S> {
                 let signs = ctx.links().iter().filter_map(|(from, _, url)| {
                     let ink = sign_ink(url, t.mention, t.skill)?;
                     let sign = match mentioned(url) {
+                        Some(Link::Thread(_)) => (&icons::MESSAGES_SQUARE, ink),
                         Some(Link::File(place)) if place.path.ends_with(['/', '\\']) => (&icons::FOLDER, ink),
                         Some(Link::File(place)) => {
                             let sign = file_icon(&place.path);
@@ -316,7 +317,7 @@ fn table_key(id: &str, index: usize) -> String {
 /// Files and skills have a sign before their name and a colour of their own.
 fn sign_ink(url: &str, mention: Color, skill: Color) -> Option<Color> {
     match mentioned(url) {
-        Some(Link::File(_)) => Some(mention),
+        Some(Link::File(_) | Link::Thread(_)) => Some(mention),
         Some(Link::Web(_)) => None,
         None => url.starts_with(SKILL).then_some(skill),
     }
@@ -324,5 +325,8 @@ fn sign_ink(url: &str, mention: Color, skill: Color) -> Option<Color> {
 
 /// Where a link of an agent leads.
 fn mentioned(url: &str) -> Option<Link> {
+    if let Some(thread) = url.strip_prefix("thread:") {
+        return Some(Link::Thread(thread.into()));
+    }
     if is_web(url) { Some(Link::Web(url.into())) } else { Place::read(url).map(Link::File) }
 }

@@ -99,6 +99,12 @@ fn head(app: &App, look: &Look, thread: &Thread) -> El {
         let delete = button(&icons::TRASH, texts.delete_side_chat);
         delete.build(look, move |app: &mut App| app.ask_to_delete(vec![id])).key("delete")
     });
+    let add = side.then(|| {
+        let said = !thread.title.is_empty();
+        let help = if said { texts.adds_side_chat } else { texts.adds_once_said };
+        let add = Button::new(texts.add_to_chat).kind(Kind::Ghost).size(Size::Xs).enabled(said).help(help);
+        add.build(look, move |app: &mut App, tx: &mut Tx| app.add_side_chat(id, tx)).key("add")
+    });
     let close = button(&icons::X, if side { texts.close_side_chat } else { texts.close });
     let close = close.build(look, move |app: &mut App| app.close_tabs(vec![Tab::Thread(id)])).key("close");
     row()
@@ -121,6 +127,7 @@ fn head(app: &App, look: &Look, thread: &Thread) -> El {
         .child(spacer())
         .children(state)
         .children(main)
+        .children(add)
         .children(delete)
         .child(close)
 }
@@ -163,6 +170,10 @@ fn composer(app: &App, look: &Look, thread: &Thread) -> El {
         .placeholder(texts.message_aside, t.muted_foreground)
         .on_edit(move |app: &mut App| app.drafts.entry(Some(id)).or_insert_with(|| TextEdit::new("")))
         .on_pill_press(|app: &mut App, id, _, tx| {
+            if let Some(named) = field::chips::thread(id) {
+                app.open_named(Some(named.thread), tx);
+                return true;
+            }
             let Some(quote) = field::chips::quote(id) else { return false };
             app.show_answer(quote.item, tx);
             true

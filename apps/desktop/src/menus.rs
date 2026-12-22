@@ -6,7 +6,9 @@ mod own;
 mod search;
 
 use crucible_kit::Texts;
-use crucible_proto::{Failure, ProjectId, Pull, PullQuery, Skill, TerminalPlace};
+use crucible_proto::{
+    Failure, NamedThread, ProjectId, Pull, PullQuery, Skill, TerminalPlace, ThreadId, ThreadState,
+};
 use rune::{Key, KeyEvent, Tx};
 
 use crate::app::App;
@@ -22,6 +24,7 @@ const MOST: usize = 50;
 const MANY: u16 = 50;
 /// The same as [`MOST`] for pull requests.
 const PULLS: usize = 12;
+const THREADS: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sign {
@@ -50,6 +53,7 @@ pub enum Offer {
     File(String),
     Folder(String),
     Pull(u64),
+    Thread(ThreadId),
 }
 
 /// What can be offered, and where the keyboard is in it.
@@ -239,7 +243,11 @@ impl App {
         match asked.sign {
             Sign::Command => self.commands(&word, self.draft().text[..asked.start].trim().is_empty(), texts),
             Sign::Skill => self.skills_like(&word),
-            Sign::File => self.namable_files().map_or_else(Vec::new, |it| search::files(it, &word, MOST)),
+            Sign::File => {
+                let mut all = self.threads_like(&word);
+                all.extend(self.namable_files().into_iter().flat_map(|it| search::files(it, &word, MOST)));
+                all
+            }
             Sign::Pull => {
                 let pulls = &self.menus.pulls;
                 let known = pulls.known.iter().filter(|_| pulls.of == self.named_project());
@@ -250,6 +258,27 @@ impl App {
                 known.take(PULLS).map(|it| Offer::Pull(it.number)).collect()
             }
         }
+    }
+
+    /// Other threads of the same project, since the agent can read those. The at sign alone is for files.
+    fn threads_like(&self, word: &str) -> Vec<Offer> {
+        let project = self.named_project();
+        if word.is_empty() || project.is_none() {
+            return Vec::new();
+        }
+        let others = self.state.threads.values().filter(|it| {
+            it.project == project
+                && Some(it.id) != self.open
+                && it.state != ThreadState::Archived
+                && it.gone.is_none()
+                && !it.title.is_empty()
+                && !self.tasks.contains_key(&it.id)
+                && it.side.is_none_or(|of| Some(of) == self.open)
+        });
+        let mut others: Vec<_> = others.collect();
+        others.sort_by_key(|it| std::cmp::Reverse(it.updated));
+        let others = others.into_iter().map(|it| (it.id, it.title.as_str()));
+        search::threads(others, word, THREADS)
     }
 
     fn skills_like(&self, word: &str) -> Vec<Offer> {
@@ -336,8 +365,17 @@ impl App {
             Offer::Skill(at) => skill(*at).map_or_else(String::new, |it| format!("${} ", it.name)),
             Offer::File(path) | Offer::Folder(path) => chips::file(path) + " ",
             Offer::Pull(number) => format!("#{number} "),
+            Offer::Thread(id) => {
+                let title = self.state.threads.get(id).map(|it| it.title.clone()).unwrap_or_default();
+                // An answer is given in plain words.
+                if self.question().is_some() {
+                    title + " "
+                } else {
+                    NamedThread { thread: *id, title }.written() + " "
+                }
+            }
         };
-        let chip = matches!(offer, Offer::Skill(_) | Offer::File(_) | Offer::Folder(_));
+        let chip = matches!(offer, Offer::Skill(_) | Offer::File(_) | Offer::Folder(_) | Offer::Thread(_));
         // An answer is given in plain words.
         let chip = chip && self.question().is_none();
         let draft = self.draft_mut();

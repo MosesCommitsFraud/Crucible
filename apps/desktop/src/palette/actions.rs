@@ -17,7 +17,7 @@ use crate::tabs::Tab;
 use crate::usage::{Cause, Topic};
 
 /// In the order of the reference, and after that what only Crucible has.
-pub fn actions(app: &App, texts: &Texts) -> Vec<Item> {
+pub fn actions(app: &App, texts: &'static Texts) -> Vec<Item> {
     let mut items = starting(app, texts);
     if let Some(open) = app.thread() {
         items.extend(thread::share(app, open, texts));

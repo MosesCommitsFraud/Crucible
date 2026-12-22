@@ -116,7 +116,7 @@ impl Palette {
 }
 
 /// What is there before anything is typed.
-fn first(app: &App, texts: &Texts) -> Vec<Group> {
+fn first(app: &App, texts: &'static Texts) -> Vec<Group> {
     let mut groups = vec![Group { name: texts.actions.into(), items: actions::actions(app, texts) }];
     let items = places::recent(app, texts);
     groups.extend((!items.is_empty()).then_some(Group { name: texts.recent_threads.into(), items }));

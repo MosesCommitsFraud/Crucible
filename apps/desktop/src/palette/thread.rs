@@ -60,10 +60,10 @@ pub fn links(app: &App, texts: &Texts) -> [Item; 2] {
 }
 
 /// What is said in it.
-pub fn talk(app: &App, thread: &Thread, texts: &Texts) -> Vec<Item> {
+pub fn talk(app: &App, thread: &Thread, texts: &'static Texts) -> Vec<Item> {
     let mut items = Vec::new();
     // The keys take what stands beside the chat, if that has an address or a path.
-    let beside = app.reference(app.spoken());
+    let beside = app.reference(texts);
     if let Some(Reference::Words(name, words)) = &beside {
         let copied = words.clone();
         let copy = Item::act("copy-reference", &icons::LINK, *name, move |_, _, tx| tx.copy(copied.clone()));

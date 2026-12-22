@@ -68,6 +68,18 @@ texts! {
     projects: "Projekte", "Projects";
     settings: "Einstellungen", "Settings";
     toggle_sidebar: "Hauptseitenleiste umschalten", "Toggle main sidebar";
+    resize_sidebar: "Seitenleiste skalieren", "Resize sidebar";
+    show_sidebar: "Seitenleiste einblenden", "Show sidebar";
+    thread_actions: "Thread-Aktionen für {}", "Thread actions for {}";
+    thread_title: "Thread-Titel", "Thread title";
+    open_parent: "Übergeordneten Thread öffnen: {}", "Open parent thread: {}";
+    toggle_info_panel: "Thread-Detailpanel umschalten", "Toggle thread details panel";
+    toggle_info: "Thread-Details umschalten", "Toggle thread details";
+    toggle_right: "Rechtes Panel umschalten", "Toggle right panel";
+    no_right_here: "Rechtes Panel ist nicht verfügbar", "Right panel is unavailable";
+    no_terminal_here: "Terminal ist nicht verfügbar", "Terminal is unavailable";
+    first_steps: "Füge ein Projekt hinzu oder starte ohne.", "Add a project, or start without one.";
+    start_without: "Ohne Projekt starten", "Start without a project";
     go_back: "Zurück", "Go back";
     go_forward: "Vorwärts", "Go forward";
     search_threads: "Threads durchsuchen", "Search threads";
@@ -1076,7 +1088,7 @@ texts! {
     more_files: "weitere", "more";
     behaviour: "Verhalten", "Behaviour";
     sidebar: "Seitenleiste", "Sidebar";
-    info: "Infos zum Thread", "About this thread";
+    info: "Thread-Details", "Thread details";
     in_background: "Läuft", "Running";
     open_port: "Im Browser öffnen", "Open in the browser";
     subagents: "Subagenten", "Subagents";

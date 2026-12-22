@@ -83,7 +83,7 @@ fn surface(app: &App, thread: &Thread, face: El, look: &Look) -> El {
     face.child(el().key(anchor(id)).absolute(0.0, 0.0).w_full().h_full())
 }
 
-fn titled<'a>(thread: &'a Thread, look: &Look) -> &'a str {
+pub fn titled<'a>(thread: &'a Thread, look: &Look) -> &'a str {
     if thread.title.is_empty() { look.texts.new_thread } else { &thread.title }
 }
 

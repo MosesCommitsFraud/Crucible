@@ -35,6 +35,7 @@ use crate::daemon::Daemon;
 use crate::deleting::{Deleting, Doom};
 use crate::emblem::Emblems;
 use crate::files::{Editor, Listing};
+use crate::header::Head;
 use crate::link::{Link, News};
 use crate::machine::Machine;
 use crate::making::Making;
@@ -56,7 +57,7 @@ use crate::rewind::Coming;
 use crate::said::Hits;
 use crate::settings::{Page, Settings};
 use crate::shortcuts::{Binding, Shortcuts};
-use crate::sidebar::{Scope, Submenu};
+use crate::sidebar::{Edge, Scope, Submenu};
 use crate::slash::Slash;
 use crate::snooze::Custom;
 use crate::sorting::{Place, Row};
@@ -164,6 +165,7 @@ pub struct Sidebar {
     pub dragged: Option<Row>,
     /// A thread was opened and the list has not gone to it yet.
     pub reveal: bool,
+    pub edge: Edge,
     /// Which of the shelves at the bottom are open.
     pub working: bool,
     pub snoozed: bool,
@@ -262,6 +264,9 @@ pub struct App {
     pub pane: Option<(TerminalId, Pane)>,
     /// Whether the menu with the thread's infos is open.
     pub info: bool,
+    /// The threads whose infos do not stand beside the chat.
+    pub bare: BTreeSet<ThreadId>,
+    pub head: Head,
     /// The open thread, or `None` while a new one is being written.
     pub open: Option<ThreadId>,
     loading: Option<Loading>,
@@ -434,6 +439,10 @@ pub struct App {
     pub hour_cycle: Option<rune::HourCycle>,
     /// How large the window was last drawn. The view reads the size of the window in points of that.
     pub drawn: Cell<f32>,
+    /// How wide the window was then.
+    pub wide: Cell<f32>,
+    /// Whether there was room for the infos beside the chat.
+    pub roomy: Cell<bool>,
 }
 
 impl App {
@@ -485,6 +494,8 @@ impl App {
             half: 0.5,
             pane: None,
             info: false,
+            bare: BTreeSet::new(),
+            head: Head::default(),
             open: None,
             loading: None,
             drafts: HashMap::new(),
@@ -583,6 +594,8 @@ impl App {
             themes: Themes::default(),
             page: None,
             drawn: Cell::new(1.0),
+            wide: Cell::new(0.0),
+            roomy: Cell::new(false),
             problem: None,
             asks: Asks::default(),
             seen_failed: None,
@@ -624,6 +637,8 @@ impl App {
         self.list.pins = kept.pins;
         self.list.only.projects = kept.scope;
         self.sidebar = !kept.narrow;
+        self.list.edge.wide = kept.wide;
+        self.bare = kept.bare;
         self.reviewing = kept.reviewing;
         self.workspace = kept.workspace.unwrap_or(self.workspace);
         self.review.set_split(kept.split);
@@ -660,6 +675,8 @@ impl App {
             pins: self.list.pins.clone(),
             scope: self.scoped().collect(),
             narrow: !self.sidebar,
+            wide: self.list.edge.wide,
+            bare: self.bare.iter().filter(|it| self.state.threads.contains_key(it)).copied().collect(),
             started: !self.start.wanted,
             reviewing: self.reviewing,
             workspace: (self.workspace != size::WORKSPACE).then_some(self.workspace),
@@ -1223,8 +1240,14 @@ impl App {
         };
     }
 
+    /// Shows the infos about the thread or takes them away: beside the chat, or as a menu without room for that.
     pub fn toggle_info(&mut self) {
-        self.info = !self.info;
+        let Some(thread) = self.open else { return };
+        if !self.roomy.get() {
+            self.info = !self.info;
+        } else if !self.bare.remove(&thread) {
+            self.bare.insert(thread);
+        }
     }
 
     fn load(&mut self) {
@@ -1388,6 +1411,7 @@ impl App {
     /// Puts away what belongs to the open thread.
     fn leave(&mut self) {
         self.note_stop();
+        self.leave_head();
         if let Some(thread) = self.open {
             self.comments.insert(thread, self.review.comments());
             self.viewed.insert(thread, self.review.viewed().to_vec());
@@ -1399,7 +1423,7 @@ impl App {
         self.pictures.forget();
         self.review.clear();
         self.leaving = None;
-        // The ring stays where it is, and whoever compares threads by it wants to see the next one too.
+        // Whoever compares threads by what fills their context wants to see the next one too.
         if self.tab != Tab::Context {
             self.tab = Tab::Changes;
         }
@@ -1895,10 +1919,16 @@ impl App {
     }
 
     pub fn rename(&mut self) {
-        if let Some((thread, title)) = self.list.renaming.take()
-            && !title.text.trim().is_empty()
-        {
-            self.run(Command::Rename { thread, title: title.text.trim().to_owned() });
+        if let Some((thread, title)) = self.list.renaming.take() {
+            self.rename_to(thread, &title.text);
+        }
+    }
+
+    /// A thread always has a name, so nothing leaves the one it has.
+    pub fn rename_to(&mut self, thread: ThreadId, title: &str) {
+        let title = title.trim();
+        if !title.is_empty() && self.state.threads.get(&thread).is_some_and(|it| it.title != title) {
+            self.run(Command::Rename { thread, title: title.to_owned() });
         }
     }
 

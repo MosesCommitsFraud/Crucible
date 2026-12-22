@@ -50,6 +50,17 @@ impl App {
         }
     }
 
+    /// Whether something stands beside the chat.
+    pub fn beside(&self) -> bool {
+        self.reviewing && self.open.is_some()
+    }
+
+    /// Shows what was last beside the chat, or only the chat.
+    pub fn toggle_beside(&mut self) {
+        self.toggle_review();
+        self.turn_to(self.tab);
+    }
+
     /// Only the chat stays. Terminals go on.
     pub fn close_beside(&mut self) {
         self.toggle_review();
@@ -167,7 +178,7 @@ fn tabs(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         )
         .child(more(app, look, layer))
         .child(spacer())
-        .child(icon_button(look, &icons::X, texts.close).key("close").on_press(App::close_beside))
+        .child(row().key("panels").gap(4.0).center_y().children(crate::header::panels(app, look)))
 }
 
 /// Everything a terminal can be opened with.
@@ -264,6 +275,6 @@ pub fn beside(
         Tab::Browser => crate::browser::browser(app, look, layer),
         Tab::Terminal(_) => terminal(app, look),
     };
-    let tabs = tabs(app, look, layer).pr(buttons.max(8.0));
+    let tabs = tabs(app, look, layer).pr(crate::header::inset(buttons));
     col().key("beside").w_full().h_full().fill(look.theme.card).child(tabs).child(shown)
 }

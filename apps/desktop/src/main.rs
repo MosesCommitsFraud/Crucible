@@ -26,9 +26,11 @@ mod deleting;
 mod demo;
 mod emblem;
 mod files;
+mod first;
 #[cfg(debug_assertions)]
 mod gallery;
 mod handing;
+mod header;
 mod hero;
 mod history;
 mod inbox;

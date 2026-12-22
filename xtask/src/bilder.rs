@@ -21,6 +21,7 @@ const BESIDE: &[(&str, &str)] = &[
     ("harbor-delete", "dialog-loeschen"),
     ("harbor-diff", "panel-diff"),
     ("harbor-draft", "eingabe-text"),
+    ("harbor-empty", "leer"),
     ("harbor-failed", "fehler"),
     ("harbor-hover", "zeile-schwebt"),
     ("harbor-menu", "zeile-menue"),

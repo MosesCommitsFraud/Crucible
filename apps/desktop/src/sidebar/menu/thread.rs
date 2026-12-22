@@ -16,7 +16,8 @@ pub fn thread_menu(app: &App, look: &Look) -> Vec<El> {
     let mut layer = Vec::new();
     let Some((id, at)) = app.list.menu else { return layer };
     let Some(thread) = app.state.threads.get(&id) else { return layer };
-    let menu = context_menu("thread-menu", el(), Some(at)).label(texts.more).on_close(App::close_menu);
+    let menu =
+        context_menu("thread-menu", el(), Some(at)).label(texts.more).on_close_tx(App::leave_thread_menu);
     let parts = if app.list.marks.has(id) && app.marked().len() > 1 {
         vec![marked::lines(app, look)]
     } else {
@@ -80,8 +81,8 @@ fn changing(app: &App, thread: &Thread, look: &Look) -> Vec<MenuItem> {
     let (texts, id) = (look.texts, thread.id);
     let rename =
         item(look, &icons::PENCIL, texts.rename_thread, "rename").on_select_tx(move |app: &mut App, tx| {
+            app.rename_where_asked(id, tx);
             app.close_menu();
-            app.rename_in_sidebar(id, tx);
         });
     let mut lines = vec![rename];
     if app.can_mark_unread(id) {

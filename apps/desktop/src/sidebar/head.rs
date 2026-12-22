@@ -52,7 +52,7 @@ pub fn head(app: &App, look: &Look, lights: f32) -> El {
 
 /// Hides the sidebar and brings it back. It stands at the same place either way.
 pub fn toggle(app: &App, look: &Look, lights: f32) -> El {
-    let glyph = if app.sidebar { &icons::PANEL_LEFT_CLOSE } else { &icons::PANEL_LEFT };
+    let glyph = if super::shown(app) { &icons::PANEL_LEFT_CLOSE } else { &icons::PANEL_LEFT };
     let button = Button::sign(glyph, look.texts.toggle_sidebar).kind(Kind::Ghost).sign_size(14.0);
     row()
         .key("toggle-place")

@@ -78,7 +78,7 @@ pub fn header(app: &App, look: &Look, lights: f32, buttons: f32, layer: &mut Vec
     let start = if sidebar::shown(app) { 20.0 } else { sidebar::signs(lights) };
     // Beside the chat stands the panel then, with the other buttons and those of the window.
     let beside = app.beside();
-    let end = if beside || app.beside_pulls() { INSET } else { inset(buttons) };
+    let end = if beside || app.beside_list().is_some() { INSET } else { inset(buttons) };
     let line = row()
         .key("header")
         .w_full()
@@ -132,6 +132,7 @@ fn way(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             let filters = pull_list::above(app, look, layer);
             return joined(std::iter::once(title).chain(filters).collect(), look);
         }
+        Some(Board::Issues) => return vec![name("title", texts.issues, look)],
         None => {}
     }
     let project = app.in_front().filter(|_| app.open.is_some() || starts(app));

@@ -10,6 +10,7 @@ pub enum Board {
     /// All settled threads.
     Settled,
     Pulls,
+    Issues,
 }
 
 /// What was in front of the user.
@@ -75,6 +76,7 @@ impl App {
         self.new_thread(self.place());
         self.board = Some(board);
         self.look_at_pulls();
+        self.look_at_issues();
     }
 
     /// Back to where the user was before.

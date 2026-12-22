@@ -12,9 +12,9 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Cookies, Discussing,
     Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found, Issue, IssueAct, IssueDetail,
-    IssuePlace, IssueSource, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Logged, Measured,
-    MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId, Publish, Published, Pull,
-    PullAct, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail,
+    IssuePlace, IssueQuery, IssueSource, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Logged,
+    Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId, Publish, Published,
+    Pull, PullAct, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail,
     ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent,
     TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Touched, Verdict, WorktreeSetup, Writing,
     WritingNow,
@@ -41,6 +41,20 @@ pub struct PullsAsked {
 #[derive(Clone, Debug, Default)]
 pub struct PullsFound {
     pub pulls: Vec<Pull>,
+    /// There are more than were asked for.
+    pub more: bool,
+}
+
+/// Which issues were asked for, and how many at most.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IssuesAsked {
+    pub query: IssueQuery,
+    pub most: u16,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct IssuesFound {
+    pub issues: Vec<Issue>,
     /// There are more than were asked for.
     pub more: bool,
 }
@@ -148,7 +162,7 @@ pub enum News {
     Inbox(bool, bool, Result<Vec<Notice>, Failure>),
     NoticeChanged(Result<(), Failure>),
     /// For whether closed ones were asked for, and what was searched.
-    Issues(IssuesOf, bool, String, Result<Vec<Issue>, Failure>),
+    Issues(IssuesOf, IssuesAsked, Result<IssuesFound, Failure>),
     IssueDetail(IssuesOf, u64, Result<IssueDetail, Failure>),
     /// Where the issues of the project could be, besides at the server of its repository.
     IssuePlaces(ProjectId, Vec<IssuePlace>),
@@ -333,13 +347,13 @@ enum Wish {
     Runs(ProjectId),
     RunDetail(ProjectId, u64),
     ActOnRun(ProjectId, u64, RunAct),
-    Issues(IssuesOf, bool, String),
+    Issues(IssuesOf, IssuesAsked),
     Inbox(bool, bool),
     ActOnNotice(String, NoticeAct),
     IssuePlaces(ProjectId),
     WriteTitle(ThreadId),
     IssueDetail(IssuesOf, u64),
-    CreateIssue(IssuesOf, String, String),
+    CreateIssue(IssuesOf, IssueTemplate),
     IssueTemplates(IssuesOf),
     ActOnIssue(IssuesOf, u64, IssueAct),
     Tracking(ProjectId, bool),
@@ -1028,8 +1042,8 @@ impl Link {
     }
 
     /// Answered with [`News::Issues`].
-    pub fn issues(&self, of: IssuesOf, closed: bool, search: String) {
-        self.wish(Wish::Issues(of, closed, search));
+    pub fn issues(&self, of: IssuesOf, asked: IssuesAsked) {
+        self.wish(Wish::Issues(of, asked));
     }
 
     /// Answered with [`News::IssuePlaces`].
@@ -1048,8 +1062,8 @@ impl Link {
     }
 
     /// Answered with [`News::IssueCreated`].
-    pub fn create_issue(&self, of: IssuesOf, title: String, body: String) {
-        self.wish(Wish::CreateIssue(of, title, body));
+    pub fn create_issue(&self, of: IssuesOf, issue: IssueTemplate) {
+        self.wish(Wish::CreateIssue(of, issue));
     }
 
     /// Answered with [`News::IssueChanged`].
@@ -1668,17 +1682,20 @@ async fn serve(
                         report(News::NoticeChanged(done));
                     });
                 }
-                Some(Wish::Issues(of, closed, search)) => {
+                Some(Wish::Issues(of, asked)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let (project, search_for) = (of.project, search.clone());
-                        let call = Call::Issues { project, closed, search: search_for, query: None, most: None };
+                        let IssuesAsked { query, most } = asked.clone();
+                        // An older daemon knows only these two.
+                        let (closed, search) = (query.closed == Some(true), query.words.clone());
+                        let (project, query, most) = (of.project, Some(Box::new(query)), Some(most));
+                        let call = Call::Issues { project, closed, search, query, most };
                         let found = match client.call(call).await {
-                            Ok(Reply::Issues { issues, .. }) => Ok(issues),
+                            Ok(Reply::Issues { issues, more }) => Ok(IssuesFound { issues, more }),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };
-                        report(News::Issues(of, closed, search, found));
+                        report(News::Issues(of, asked, found));
                     });
                 }
                 Some(Wish::IssuePlaces(project)) => {
@@ -1712,10 +1729,10 @@ async fn serve(
                         report(News::IssueTemplates(of, found));
                     });
                 }
-                Some(Wish::CreateIssue(of, title, body)) => {
+                Some(Wish::CreateIssue(of, issue)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let (labels, assignees) = (Vec::new(), Vec::new());
+                        let IssueTemplate { title, body, labels, assignees, .. } = issue;
                         let call = Call::CreateIssue { project: of.project, title, body, labels, assignees };
                         let found = match client.call(call).await {
                             Ok(Reply::Issue { number }) => Ok(number),

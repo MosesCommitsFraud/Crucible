@@ -1,20 +1,19 @@
 //! One pull request beside the list of them: what is known of it, and what the user does with it.
 
-use std::collections::HashSet;
 use std::time::Duration;
 
 use crucible_diff::Review;
 use crucible_kit::{Look, button, working};
 use crucible_proto::{
     Changes, Discussing, Failure, LineRemark, MergeAct, Merging, ProjectId, Pull, PullAct, PullDetail,
-    PullEdit, PullFacet, PullOptions, PullState, Remark, Reviewed, ThreadId, ThreadState, Time, Verdict,
+    PullEdit, PullFacet, PullState, ThreadId, ThreadState, Time, Verdict,
 };
 use crucible_theme::{font, size};
 use rune::{El, TextEdit, Tx, col, row, text};
 use rune_kit::{MarkdownStyle, MenuState};
 
 use crate::app::App;
-use crate::overview;
+use crate::desk::{Desk, On};
 use crate::project::{Listed, hint};
 use crate::pull_page::asks::About;
 use crate::reason;
@@ -33,10 +32,7 @@ pub struct Pulls {
     pub viewing: Option<(ProjectId, u64)>,
     pub detail: Option<Result<PullDetail, Failure>>,
     pub tab: PullTab,
-    /// It has all of the page, without the list.
-    pub large: bool,
-    /// How wide the user made it.
-    pub wide: Option<f32>,
+    pub desk: Desk,
     pub scrolled: bool,
     /// What it changes, and the user's comments on it.
     pub files: Review,
@@ -63,8 +59,6 @@ pub struct Pulls {
     /// The log of the check in sight, by the address of the check. `None` while it is asked for.
     pub log: Option<(String, Option<Result<String, Failure>>)>,
     pub whole_log: bool,
-    /// What was folded or unfolded against how it is at first.
-    pub turned: HashSet<String>,
     /// Remarks of programs are left out, and what is settled or was set aside.
     pub no_bots: bool,
     pub no_settled: bool,
@@ -77,13 +71,6 @@ pub struct Pulls {
     pub answering: Option<(String, TextEdit)>,
     /// The discussion whose change is on its way.
     pub discussing: Option<String>,
-    /// Who and what pull requests of the project can be given, once asked.
-    pub options: Option<Result<PullOptions, Failure>>,
-    /// What of the pull request is being chosen, and what is looked for among it.
-    pub choosing: Option<PullFacet>,
-    pub looks_for: TextEdit,
-    /// The line of the list that the keys are on.
-    pub line: usize,
     /// A change is on its way.
     pub editing: bool,
     /// The way of merging that is chosen, instead of the user's usual one.
@@ -94,11 +81,6 @@ pub struct Pulls {
     pub acting: Option<PullAct>,
     /// What waits for a second press, and since when.
     armed: Option<(Armed, Time)>,
-    /// What is being written anew, and whether it is shown as it will look.
-    pub writing: Option<(Field, TextEdit)>,
-    pub preview: bool,
-    /// The remark that gets a reaction.
-    pub reacting: Option<String>,
     copied: Option<(String, Time)>,
     pub menus: [MenuState; 5],
     /// What stands behind its base is explained.
@@ -136,14 +118,6 @@ pub enum Armed {
     Branch,
 }
 
-/// A text of the pull request that can be written anew.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Field {
-    Title,
-    Body,
-    Remark(String),
-}
-
 /// Where a thread about the pull request works.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Start {
@@ -160,32 +134,18 @@ impl Pulls {
     pub fn known(&self) -> Option<&PullDetail> {
         self.detail.as_ref()?.as_ref().ok()
     }
-
-    /// Whether a part is unfolded that is so at first or not.
-    pub fn is_open(&self, part: &str, at_first: bool) -> bool {
-        self.turned.contains(part) != at_first
-    }
-
-    pub fn turn(&mut self, part: &str) {
-        if !self.turned.remove(part) {
-            self.turned.insert(part.to_owned());
-        }
-    }
 }
 
 impl App {
     /// Shows a pull request beside the list.
     pub fn view_pull(&mut self, project: ProjectId, number: u64) {
-        let before = std::mem::take(&mut self.pulls);
-        // Who and what one can choose of is the same in the whole project.
-        let options = before.options.filter(|_| before.viewing.is_some_and(|it| it.0 == project));
+        let mut before = std::mem::take(&mut self.pulls);
+        let desk = before.desk.next(before.viewing.is_some_and(|it| it.0 == project));
         self.pulls = Pulls {
             viewing: Some((project, number)),
             files: self.unfolded_review(),
             commit_files: self.unfolded_review(),
-            options,
-            large: before.large,
-            wide: before.wide,
+            desk,
             no_bots: before.no_bots,
             no_settled: before.no_settled,
             ..Pulls::default()
@@ -210,7 +170,7 @@ impl App {
     }
 
     pub fn leave_pull(&mut self) {
-        (self.pulls.viewing, self.pulls.large) = (None, false);
+        (self.pulls.viewing, self.pulls.desk.large) = (None, false);
     }
 
     /// Asks again for all that is known of it.
@@ -428,27 +388,6 @@ impl App {
         }
     }
 
-    /// Opens the choice of reviewers, assignees, labels or the milestone, or closes it.
-    pub fn choose_facet(&mut self, facet: PullFacet) {
-        if self.pulls.choosing == Some(facet) {
-            self.pulls.choosing = None;
-            return;
-        }
-        (self.pulls.choosing, self.pulls.looks_for, self.pulls.line) = (Some(facet), TextEdit::new(""), 0);
-        if self.pulls.options.as_ref().is_none_or(Result::is_err)
-            && let (Some((project, _)), Some(link)) = (self.pulls.viewing, &self.link)
-        {
-            self.pulls.options = None;
-            link.pull_options(project);
-        }
-    }
-
-    pub fn pull_options_known(&mut self, project: ProjectId, found: Result<PullOptions, Failure>) {
-        if self.pulls.viewing.is_some_and(|it| it.0 == project) {
-            self.pulls.options = Some(found);
-        }
-    }
-
     /// Gives the pull request on its page the name, or takes it away.
     pub fn edit_pull(&mut self, facet: PullFacet, name: String, on: bool) {
         if self.pulls.editing {
@@ -459,7 +398,7 @@ impl App {
         self.pulls.editing = true;
         // One milestone only, so the choice is made.
         if facet == PullFacet::Milestone {
-            self.pulls.choosing = None;
+            self.pulls.desk.choosing = None;
         }
     }
 
@@ -550,16 +489,16 @@ impl App {
             PullAct::Ready => self.change_pull(project, number, |it| it.state = PullState::Open),
             PullAct::Draft => self.change_pull(project, number, |it| it.state = PullState::Draft),
             PullAct::Rename { title } => {
-                self.pulls.writing = None;
+                self.pulls.desk.writing = None;
                 self.change_pull(project, number, |it| it.title.clone_from(title));
             }
             PullAct::Describe { body } => {
-                self.pulls.writing = None;
+                self.pulls.desk.writing = None;
                 if let Some(Ok(detail)) = &mut self.pulls.detail {
                     detail.body.clone_from(body);
                 }
             }
-            PullAct::Reword { .. } => self.pulls.writing = None,
+            PullAct::Reword { .. } => self.pulls.desk.writing = None,
             PullAct::React { .. } | PullAct::Rerun { .. } | PullAct::DeleteBranch => {}
         }
         self.refresh_pull();
@@ -596,35 +535,6 @@ impl App {
         tx.wake_after(Duration::from_millis(COPIED));
     }
 
-    /// Opens the field to write something anew.
-    pub fn write_on_pull(&mut self, field: Field, now: &str) {
-        (self.pulls.writing, self.pulls.preview) = (Some((field, TextEdit::new(now))), false);
-    }
-
-    pub fn pull_writing(&mut self) -> &mut TextEdit {
-        &mut self.pulls.writing.get_or_insert_with(|| (Field::Body, TextEdit::new(""))).1
-    }
-
-    /// Only the description may be empty.
-    pub fn can_save_pull_writing(&self) -> bool {
-        let Some((field, words)) = &self.pulls.writing else { return false };
-        self.pulls.acting.is_none() && (*field == Field::Body || !words.text.trim().is_empty())
-    }
-
-    pub fn save_pull_writing(&mut self) {
-        if !self.can_save_pull_writing() {
-            return;
-        }
-        let Some((field, words)) = &self.pulls.writing else { return };
-        let body = words.text.clone();
-        let act = match field {
-            Field::Title => PullAct::Rename { title: body.trim().to_owned() },
-            Field::Body => PullAct::Describe { body },
-            Field::Remark(id) => PullAct::Reword { remark: id.clone(), body },
-        };
-        self.act_on_pull(act);
-    }
-
     pub fn pull_summary(&mut self) -> &mut TextEdit {
         &mut self.pulls.summary
     }
@@ -651,18 +561,12 @@ impl App {
         *self.draft_mut() = TextEdit::new(&written);
     }
 
-    pub fn show_issues(&mut self) {
-        self.new_thread(self.in_front());
-        self.list_on_page(Listed::Issues);
-    }
-
     pub fn list_on_page(&mut self, listed: Listed) {
         self.listed = Some(listed);
         self.look_at_history();
         self.look_at_names();
         self.look_at_releases();
         self.look_at_runs();
-        self.look_at_issues();
     }
 
     /// Asks for the log of the check in sight, if it has one and it is not known yet.
@@ -744,7 +648,7 @@ impl App {
             }
         };
         // Who went on to something else meanwhile stays there.
-        if !self.beside_pulls() {
+        if self.beside_list() != Some(On::Pull) {
             return;
         }
         self.new_thread(Some(project));
@@ -810,36 +714,7 @@ pub(crate) fn log_view(log: Option<&Result<String, Failure>>, asked: String, loo
     col().key("log").w_full().pl(size::ICON + 8.0).child(body)
 }
 
-pub(crate) fn remark(app: &App, at: usize, remark: &Remark, look: &Look) -> El {
-    let (theme, texts) = (&look.theme, look.texts);
-    let review = remark.review.map(|it| match it {
-        Reviewed::Approved => (texts.review_approved, theme.added),
-        Reviewed::Refused => (texts.review_refused, theme.error),
-        Reviewed::Needed => (texts.review_needed, theme.attention),
-    });
-    let small = |it: String| text(it).font(font::SMALL).color(theme.muted);
-    let who = row()
-        .key("who")
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(text(remark.author.clone()).key("author").font(font::SMALL_MEDIUM).color(theme.text))
-        .children(review.map(|(said, color)| text(said).key("review").font(font::SMALL).color(color)))
-        .children(remark.on.as_ref().map(|(path, line)| {
-            let place = format!("{path}:{line}");
-            text(place).key("on").font(font::CODE).color(theme.muted).truncate()
-        }))
-        .children(overview::span(remark.at, app.now).map(|it| small(it).key("at")));
-    let body = (!remark.body.trim().is_empty()).then(|| written(&format!("remark-{at}"), &remark.body, look));
-    col().key(format!("remark-{at}")).w_full().gap(4.0).child(who).children(body)
-}
-
 /// What somebody wrote there. Others may have written it, so only pages of the web open from it.
-pub(crate) fn written(key: &str, said: &str, look: &Look) -> El {
-    styled(key, said, look.theme.markdown().body_font(font::UI), look)
-}
-
-/// The same in this style.
 pub(crate) fn styled(key: &str, said: &str, style: MarkdownStyle, look: &Look) -> El {
     let web = |url: &str| url.starts_with("https://") || url.starts_with("http://");
     look.markdown(said)

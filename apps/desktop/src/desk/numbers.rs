@@ -3,9 +3,10 @@
 use std::borrow::Cow;
 
 /// GitHub leads from the address of an issue to the pull request if the number is one.
-/// `page` is the pull request that the words belong to. Others than GitHub write other addresses.
+/// `page` is the one that the words belong to. Others than GitHub write other addresses.
 pub fn linked<'a>(said: &'a str, page: &str) -> Cow<'a, str> {
-    let Some((repository, _)) = page.split_once("/pull/") else { return said.into() };
+    let github = page.split_once("/pull/").or_else(|| page.split_once("/issues/"));
+    let Some((repository, _)) = github else { return said.into() };
     if !said.contains('#') {
         return said.into();
     }

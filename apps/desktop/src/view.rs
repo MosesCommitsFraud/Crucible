@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::attach;
 use crate::header::header;
 use crate::{
-    actions, agents, broken, commit, composer, deleting, environments, hero, info, moving, palette,
+    actions, agents, broken, commit, composer, deleting, desk, environments, hero, info, moving, palette,
     preparing, project, quitting, restore, settings, sidebar, snooze, start, storage, sure, tabs, terminals,
     themes, toasts, worktree,
 };
@@ -108,12 +108,12 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let stands = tabs::place(app, cx.window_size().0, room);
     // The panel in its place leaves nothing of the chat to be seen.
     let width =
-        if app.beside_pulls() { crate::pull_page::beside(app, room) } else { tabs::width(stands, room) };
+        app.beside_list().map_or_else(|| tabs::width(stands, room), |it| desk::panel::beside(app, it, room));
     let mut chat = (stands != tabs::Place::Alone)
         .then(|| chat(app, &look, width, cx.window_size().1, (lights, buttons), &mut layer));
-    if app.beside_pulls() {
-        let frame = crate::pull_page::Frame { lights, buttons, high: cx.window_size().1 };
-        chat = chat.map(|list| crate::pull_page::split(app, &look, list, room, &frame, &mut layer));
+    if let Some(on) = app.beside_list() {
+        let frame = desk::panel::Frame { lights, buttons, high: cx.window_size().1 };
+        chat = chat.map(|list| desk::panel::split(app, (on, room), &look, list, &frame, &mut layer));
     }
     let panel = tabs::body(app, &look, stands, (cx.window_size().0, room), (lights, buttons), &mut layer);
     let card = col().key("card").grow(1.0).min_w(0.0).min_h(0.0).h_full().fill(look.theme.card).child(
@@ -266,7 +266,7 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
     if let Some(page) = crate::pull_list::page(app, look, width, layer) {
         return page;
     }
-    if let Some(page) = crate::issues::page(app, look, high < project::LOW) {
+    if let Some(page) = crate::issue_list::page(app, look, width, layer) {
         return page;
     }
     if let Some(page) = crate::releases::page(app, look) {

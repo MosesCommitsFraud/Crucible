@@ -11,6 +11,7 @@ use crate::app::App;
 pub struct Sheet<'a> {
     pub key: &'static str,
     pub title: &'a str,
+    /// May be empty.
     pub why: &'a str,
     pub width: f32,
     /// What it holds between the two, if anything.
@@ -83,7 +84,10 @@ impl Sheet<'_> {
     fn head(&self, more: bool, look: &Look) -> El {
         let t = &look.theme.t;
         let title = text(self.title.to_owned()).key("title").font(font::DIALOG).color(t.foreground);
-        let why = text(self.why.to_owned()).key("why").font(font::UI).color(t.muted_foreground);
+        let why = (!self.why.is_empty()).then(|| {
+            let why = text(self.why.to_owned()).key("why").font(font::UI).color(t.muted_foreground);
+            why.wrap().wrap_anywhere().selectable(true)
+        });
         col()
             .key("head")
             .w_full()
@@ -92,7 +96,7 @@ impl Sheet<'_> {
             .pb(if more { 12.0 } else { 24.0 })
             .gap(8.0)
             .child(title.wrap().wrap_anywhere().role("heading"))
-            .child(why.wrap().wrap_anywhere().selectable(true))
+            .children(why)
     }
 
     fn frame(&self, dialog: Dialog) -> Dialog {

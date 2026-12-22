@@ -16,10 +16,10 @@ use crate::views;
 use crate::way::Board;
 
 /// Between the page and the edges of its place, and how wide it gets.
-const SIDE: f32 = 30.0;
-const WIDEST: f32 = 1164.0;
+pub const SIDE: f32 = 30.0;
+pub const WIDEST: f32 = 1164.0;
 /// Below this width the search has a line of its own.
-const NARROW: f32 = 512.0;
+pub const NARROW: f32 = 512.0;
 /// The field of the search on the page, and the one in the bar above it.
 pub const SEARCH: &str = "pulls-search";
 const ABOVE: &str = "pulls-search-above";
@@ -82,7 +82,9 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El
         let groups = shown.groups.iter().map(|it| group(app, it, &words, wide, look));
         col().key("groups").w_full().gap(12.0).children(groups)
     };
-    let old = failed.filter(|_| !nothing).map(|it| stale(app, &it, look));
+    let old = failed
+        .filter(|_| !nothing)
+        .map(|it| stale(texts.stale_pulls.replacen("{}", &it, 1), retry(app, look, Size::Xs), look));
     let body = col()
         .key("middle")
         .w_full()
@@ -106,42 +108,73 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El
     Some(page.child(row().key("center").w_full().justify_center().child(body)))
 }
 
+/// The field for the search of a list.
+pub struct Search<'a> {
+    pub words: &'a TextEdit,
+    pub key: &'static str,
+    pub label: &'a str,
+    pub example: &'a str,
+    /// Somebody else is looking.
+    pub busy: bool,
+    pub edit: fn(&mut App) -> &mut TextEdit,
+    pub typed: fn(&mut App),
+    /// Does not wait until the user stops typing.
+    pub ask: fn(&mut App),
+}
+
+impl Search<'_> {
+    pub fn build(self, look: &Look) -> El {
+        let t = &look.theme.t;
+        let (edit, typed, ask) = (self.edit, self.typed, self.ask);
+        let field = TextInput::new(self.words)
+            .plain()
+            .label(self.label)
+            .placeholder(self.example)
+            .text_style(font::UI)
+            .width(None)
+            .on_edit(edit)
+            .on_change(move |app: &mut App, _| typed(app))
+            .on_key_preview(move |app: &mut App, key: &KeyEvent, _: &mut Tx| match key.key {
+                Key::Escape if !edit(app).text.is_empty() => {
+                    *edit(app) = TextEdit::new("");
+                    typed(app);
+                    true
+                }
+                Key::Enter => {
+                    ask(app);
+                    true
+                }
+                _ => false,
+            })
+            .build(&look.theme.kit)
+            .key(self.key);
+        let sign = if self.busy {
+            spinner(look, size::ICON, t.foreground.alpha(0.8))
+        } else {
+            icon(&icons::SEARCH, size::ICON).color(t.foreground.alpha(0.8)).a11y_hidden()
+        };
+        well(look)
+            .key("search")
+            .h(34.0)
+            .pl(10.0)
+            .focus_within_ring(3.0, 0.0, t.ring.alpha(t.ring.a * 0.24))
+            .child(sign)
+            .child(row().key("text").ml(-5.0).grow(1.0).min_w(0.0).child(field))
+    }
+}
+
 fn field(app: &App, key: &'static str, busy: bool, look: &Look) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
-    let field = TextInput::new(&app.pull_list.search)
-        .plain()
-        .label(texts.search_pulls)
-        .placeholder(texts.search_pulls_or)
-        .text_style(font::UI)
-        .width(None)
-        .on_edit(|app: &mut App| &mut app.pull_list.search)
-        .on_change(|app: &mut App, _| app.typed_pulls())
-        .on_key_preview(|app: &mut App, key: &KeyEvent, _: &mut Tx| match key.key {
-            Key::Escape if !app.pull_list.search.text.is_empty() => {
-                app.pull_list.search = TextEdit::new("");
-                app.typed_pulls();
-                true
-            }
-            Key::Enter => {
-                app.look_at_pulls();
-                true
-            }
-            _ => false,
-        })
-        .build(&look.theme.kit)
-        .key(key);
-    let sign = if busy {
-        spinner(look, size::ICON, t.foreground.alpha(0.8))
-    } else {
-        icon(&icons::SEARCH, size::ICON).color(t.foreground.alpha(0.8)).a11y_hidden()
+    let search = Search {
+        words: &app.pull_list.search,
+        key,
+        label: look.texts.search_pulls,
+        example: look.texts.search_pulls_or,
+        busy,
+        edit: |app| &mut app.pull_list.search,
+        typed: App::typed_pulls,
+        ask: App::look_at_pulls,
     };
-    well(look)
-        .key("search")
-        .h(34.0)
-        .pl(10.0)
-        .focus_within_ring(3.0, 0.0, t.ring.alpha(t.ring.a * 0.24))
-        .child(sign)
-        .child(row().key("text").ml(-5.0).grow(1.0).min_w(0.0).child(field))
+    search.build(look)
 }
 
 fn tools(app: &App, look: &Look, room: f32, shown: &Shown, layer: &mut Vec<El>) -> El {
@@ -233,7 +266,7 @@ fn short(words: &str) -> String {
     format!("{}…", words.chars().take(48).collect::<String>().trim_end())
 }
 
-fn ghosts(look: &Look, lines: usize, said: &str) -> El {
+pub fn ghosts(look: &Look, lines: usize, said: &str) -> El {
     const TITLES: [f32; 7] = [0.6, 0.4, 0.5, 2.0 / 3.0, 0.4, 0.6, 0.5];
     const ABOUT: [f32; 7] = [0.4, 1.0 / 3.0, 0.4, 0.25, 1.0 / 3.0, 0.4, 1.0 / 3.0];
     let muted = look.theme.t.muted_foreground;
@@ -393,9 +426,8 @@ fn retry(app: &App, look: &Look, size: Size) -> El {
 }
 
 /// The last answer failed, and the list is older than it could be.
-fn stale(app: &App, failed: &str, look: &Look) -> El {
+pub fn stale(said: String, retry: El, look: &Look) -> El {
     let t = &look.theme.t;
-    let said = look.texts.stale_pulls.replacen("{}", failed, 1);
     row()
         .key("stale")
         .w_full()
@@ -408,7 +440,7 @@ fn stale(app: &App, failed: &str, look: &Look) -> El {
         .fill(t.warning_surface)
         .child(text(said).key("said").font(font::SMALL).color(t.foreground).wrap().shrink())
         .child(spacer())
-        .child(retry(app, look, Size::Xs))
+        .child(retry)
 }
 
 fn unavailable(app: &App, failed: &str, look: &Look) -> El {

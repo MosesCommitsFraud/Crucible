@@ -44,7 +44,7 @@ struct Choice {
     change: Change,
 }
 
-fn sign(look: &Look, glyph: &'static Icon) -> El {
+pub fn sign(look: &Look, glyph: &'static Icon) -> El {
     icon(glyph, SIGN).color(look.theme.t.muted_foreground.alpha(0.8)).a11y_hidden()
 }
 
@@ -61,7 +61,7 @@ fn choice(
 }
 
 /// The picture stands closer to the edge than the kit puts it.
-fn lead(sign: El) -> El {
+pub fn lead(sign: El) -> El {
     row().ml(-6.0).mr(-2.0).child(sign)
 }
 
@@ -403,8 +403,20 @@ const SEARCH: &str = "filter-search";
 
 /// The field above people and labels.
 fn search(app: &App, name: &'static str, look: &Look) -> MenuEntry {
-    let t = &look.theme.t;
     let waits = app.pull_list.options.values().any(Option::is_none);
+    search_line(&app.pull_list.part_search, SEARCH, name, waits, look, |app| &mut app.pull_list.part_search)
+}
+
+/// The field at the top of a list in a menu. `waits` says that more of the list is on its way.
+pub fn search_line(
+    words: &TextEdit,
+    key: &'static str,
+    name: &'static str,
+    waits: bool,
+    look: &Look,
+    edit: fn(&mut App) -> &mut TextEdit,
+) -> MenuEntry {
+    let t = &look.theme.t;
     let sign = if waits {
         crucible_kit::spinner(look, size::ICON, t.muted_foreground)
     } else {
@@ -412,15 +424,15 @@ fn search(app: &App, name: &'static str, look: &Look) -> MenuEntry {
             .color(t.muted_foreground.alpha(t.muted_foreground.a * 0.55))
             .a11y_hidden()
     };
-    let field = TextInput::new(&app.pull_list.part_search)
+    let field = TextInput::new(words)
         .plain()
         .label(name)
         .placeholder(name)
         .text_style(font::UI)
         .width(None)
-        .on_edit(|app: &mut App| &mut app.pull_list.part_search)
+        .on_edit(edit)
         .build(&look.theme.kit)
-        .key(SEARCH);
+        .key(key);
     let line = row()
         .w_full()
         .pb(6.0)
@@ -432,7 +444,7 @@ fn search(app: &App, name: &'static str, look: &Look) -> MenuEntry {
     MenuEntry::Custom(col().key("search").w_full().px(8.0).pt(6.0).pb(4.0).child(line))
 }
 
-fn nobody(words: &str) -> MenuEntry {
+pub fn nobody(words: &str) -> MenuEntry {
     MenuEntry::item(MenuItem::new(words).key("none").aria_disabled(true))
 }
 

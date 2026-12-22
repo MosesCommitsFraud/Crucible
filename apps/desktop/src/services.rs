@@ -84,7 +84,7 @@ pub fn name(service: Service) -> &'static str {
 }
 
 impl Services {
-    pub fn signed(&self, service: Service) -> impl Iterator<Item = &SignedIn> {
+    pub fn signed(&self, service: Service) -> impl Iterator<Item = &SignedIn> + Clone {
         self.list.iter().flatten().filter(move |it| it.service == service)
     }
 

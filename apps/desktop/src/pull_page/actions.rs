@@ -10,6 +10,7 @@ use rune_kit::{Menu, MenuItem, Placement};
 
 use super::asks;
 use crate::app::App;
+use crate::desk::On;
 use crate::pulls::{Armed, Start};
 use crate::views::{GAP, rule};
 
@@ -293,7 +294,7 @@ fn facet_items(menu: Menu, look: &Look) -> Menu {
         MenuItem::new(texts.facet_change.replacen("{}", name, 1))
             .key(key.to_owned())
             .lead(sign(look, glyph))
-            .on_select(move |app: &mut App| app.choose_facet(facet))
+            .on_select(move |app: &mut App| app.choose_facet(On::Pull, facet))
     };
     menu.custom(rule(look))
         .item(item(texts.facet_assignees, "assignees", &icons::USER_CHECK, PullFacet::Assignees))

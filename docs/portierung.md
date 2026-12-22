@@ -114,7 +114,8 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 - [x] Pull Requests aller Projekte auf einer Seite, mit Suche, Filtern, gespeicherten Ansichten und Links aus Gesprächen (offen: Bilder der Verfasser, Schnellaktionen mit Shift)
 - [x] Ein Pull Request neben der Liste, mit Übersicht, Verlauf, Code, Checks samt Logs und „Beheben“ (offen: Leerraum in den Änderungen ausblenden, Diskussionen im Code, Ansicht für ein geführtes Review)
-- [ ] Issues mit Anlegen und „Daran arbeiten“, beide Listen auch als Reiter rechts
+- [x] Issues aller Projekte auf einer Seite, eines neben der Liste, mit Anlegen und „Daran arbeiten“ (offen: mehrere Herkünfte für ein Projekt, Threads mit einem Issue verknüpfen)
+- [ ] Beide Listen, ein Pull Request und ein Issue auch als Reiter rechts
 - [x] Nutzung mit Kosten, Tokens und Limits (offen: eigene Preise für Modelle)
 
 ### 7. Einstellungen und Bedienung

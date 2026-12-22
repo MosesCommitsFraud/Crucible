@@ -7,7 +7,6 @@ mod code;
 mod compose;
 mod head;
 mod log;
-mod numbers;
 mod people;
 mod remarks;
 mod summary;
@@ -15,175 +14,36 @@ mod timeline;
 
 #[cfg(debug_assertions)]
 pub use actions::MORE;
-use crucible_kit::{Button, Kind, Look, Segments, Size, skeleton};
-use crucible_proto::{Check, CheckEnd, CheckState, Failure, Pull, PullDetail};
+use crucible_kit::{Look, Segments};
+use crucible_proto::{Check, CheckEnd, CheckState, Pull, PullDetail};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, spacer, text};
-use rune_kit::SplitPane;
+use rune::{Color, Cursor, El, Tx, col, icon, row, spacer};
 
 use crate::app::App;
-use crate::pull::signs;
+use crate::desk::On;
+use crate::desk::panel::{SIDE, ghosts, line, quiet, small, unavailable, who};
 use crate::pull_list::row::{good, shade, waits};
 use crate::pulls::{PullTab, is_job};
-use crate::reason;
-use crate::way::Board;
 
 /// The colour of added lines.
 fn grown(look: &Look) -> Color {
     if look.theme.dark { look.theme.diff_dots.0 } else { look.theme.added }
 }
 
-/// How narrow the list and the pull request get beside each other.
-const LIST: f32 = 320.0;
-const LEAST: f32 = 400.0;
-const SIDE: f32 = 16.0;
-
-impl App {
-    /// Whether a pull request stands beside the list.
-    pub fn beside_pulls(&self) -> bool {
-        self.board == Some(Board::Pulls) && self.pulls.viewing.is_some()
-    }
-}
-
-/// How wide the pull request gets on a card this wide.
-fn wide(app: &App, room: f32) -> f32 {
-    if app.pulls.large || room < LIST + LEAST {
-        return room;
-    }
-    app.pulls.wide.unwrap_or(app.wide.get() / 2.0).clamp(LEAST, room - LIST)
-}
-
-/// How wide the list stays.
-pub fn beside(app: &App, room: f32) -> f32 {
-    if room < LIST + LEAST { room } else { room - wide(app, room) }
-}
-
-/// What the window's own buttons take at the left and at the right, and how high the window is.
-pub struct Frame {
-    pub lights: f32,
-    pub buttons: f32,
-    pub high: f32,
-}
-
-/// The list with the pull request next to it, or the pull request alone if there is no room for both.
-pub fn split(app: &App, look: &Look, list: El, room: f32, frame: &Frame, layer: &mut Vec<El>) -> El {
-    let wide = wide(app, room);
-    let page = page(app, look, wide - 1.0, frame.high - look.bar, layer);
-    let alone = wide >= room;
-    let start = if alone && !crate::sidebar::shown(app) { crate::sidebar::signs(frame.lights) } else { 8.0 };
-    let panel = col()
-        .key("pull-panel")
-        .w_full()
-        .h_full()
-        .min_w(0.0)
-        .fill(look.theme.card)
-        .child(strip(app, look, start, frame.buttons))
-        .child(page);
-    // The list, which says what went wrong otherwise, is out of sight then.
-    if alone {
-        return panel.children(crate::trouble::banner(app, look, wide));
-    }
-    // The line between both takes one point of it.
-    let room = room - 1.0;
-    SplitPane::horizontal((room + 1.0 - wide) / room, list, panel)
-        .key("pull-split")
-        .min_sizes(LIST, LEAST)
-        .divider_color(look.theme.line)
-        .label(look.texts.resize)
-        .on_change(move |app: &mut App, ratio| app.pulls.wide = Some((1.0 - ratio) * room + 1.0))
-        .on_double_press(|app: &mut App| app.pulls.wide = None)
-        .build(&look.theme.kit)
-}
-
-/// The row at the top: which pull request it is, and how much of the window it takes.
-fn strip(app: &App, look: &Look, start: f32, buttons: f32) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
-    let number = app.pulls.viewing.map_or(0, |it| it.1);
-    let (glyph, color) =
-        app.viewed_pull().map_or((&icons::GIT_PULL_REQUEST_ARROW, t.muted_foreground), |it| {
-            let (glyph, color, _, _) = signs(it, look);
-            (glyph, color)
-        });
-    let name = format!("#{number}");
-    let sign = |glyph: &'static Icon, color, rest, over| {
-        icon(glyph, 12.0).absolute(6.0, 6.0).color(color).group_opacity(rest, over).a11y_hidden()
-    };
-    let close = row()
-        .key("close")
-        .size(size::TARGET, size::TARGET)
-        .hover_group()
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(format!("{} {name}", texts.close))
-        .focusable(true)
-        .focus_ring(2.0, -2.0, look.focus)
-        .radius(size::SMALL_ROW_RADIUS)
-        .child(sign(glyph, color, 1.0, 0.0).key("state"))
-        .child(sign(&icons::X, t.foreground, 0.0, 1.0).key("x"))
-        .on_press(App::leave_pull);
-    let tab = row()
-        .key("tab")
-        .h(size::TARGET)
-        .pl(2.0)
-        .pr(8.0)
-        .center_y()
-        .radius(size::SMALL_ROW_RADIUS)
-        .fill(t.foreground.alpha(0.10))
-        .child(close)
-        .child(text(name).key("name").font(font::SMALL).color(t.foreground).ml(-2.0));
-    let ink = t.foreground.alpha(0.8);
-    let large = app.pulls.large;
-    let (glyph, said) = if large {
-        (&icons::MINIMIZE_2, texts.restore_panel)
-    } else {
-        (&icons::MAXIMIZE_2, texts.maximize_panel)
-    };
-    let size = Button::sign(glyph, said).ink(ink).build(look, move |app: &mut App| app.pulls.large = !large);
-    let away = Button::sign(&icons::PANEL_RIGHT, texts.close_panel).ink(ink).on(true);
-    row()
-        .key("strip")
-        .w_full()
-        .h(look.bar)
-        .pl(start)
-        .pr(crate::header::inset(buttons))
-        .gap(4.0)
-        .center_y()
-        .window_drag()
-        .child(tab)
-        .child(spacer())
-        .child(size.key("size"))
-        .child(away.build(look, App::leave_pull).key("away"))
-}
-
-/// The lines between the parts.
-fn line(look: &Look) -> Color {
-    let border = look.theme.t.border;
-    border.alpha(border.a * 0.6)
-}
-
-fn small(said: impl Into<String>, color: Color) -> El {
-    text(said.into()).font(font::SMALL).color(color)
-}
-
-/// A button without a ground, as they stand beside what they act on.
-fn quiet<'a>(words: &'a str, glyph: &'static Icon) -> Button<'a> {
-    Button::new(words).glyph(glyph).sign_size(12.0).kind(Kind::Ghost).size(Size::Xs)
-}
-
-fn page(app: &App, look: &Look, wide: f32, high: f32, layer: &mut Vec<El>) -> El {
+pub fn page(app: &App, look: &Look, [wide, high]: [f32; 2], layer: &mut Vec<El>) -> El {
     let page = col().key("pull-page").w_full().grow(1.0).min_h(0.0);
     let detail = app.pulls.detail.as_ref();
     let known = detail.and_then(|it| it.as_ref().ok());
     let Some(pull) = app.viewed_pull() else {
         return match detail {
-            Some(Err(failure)) => page.child(unavailable(failure, look)),
+            Some(Err(failure)) => page.child(unavailable(On::Pull, failure, look)),
             _ => page.child(ghosts(look)),
         };
     };
     let body = match (app.pulls.tab, detail) {
         (PullTab::Code, _) => code::code(app, look, layer),
         (_, None) => ghosts(look),
-        (_, Some(Err(failure))) => unavailable(failure, look),
+        (_, Some(Err(failure))) => unavailable(On::Pull, failure, look),
         (PullTab::Summary, Some(Ok(detail))) => summary::summary(app, pull, detail, look, layer),
         (PullTab::Timeline, Some(Ok(detail))) => timeline::timeline(app, pull, detail, look, layer),
         (PullTab::Checks, Some(Ok(detail))) => checks::checks(app, pull, detail, look),
@@ -372,34 +232,6 @@ fn describe(checks: &[Check], look: &Look) -> String {
     }
 }
 
-fn ghosts(look: &Look) -> El {
-    let bar = |share: f32, high: f32| {
-        let bar = skeleton(look, high).w(0.0).grow(share);
-        row().w_full().child(bar).child(row().w(0.0).grow(1.0 - share))
-    };
-    let lines = [(0.3, 12.0), (0.6, 20.0), (0.4, 12.0), (0.9, 12.0), (0.8, 12.0), (0.5, 12.0)];
-    col()
-        .key("ghosts")
-        .w_full()
-        .grow(1.0)
-        .px(SIDE)
-        .py(12.0)
-        .gap(12.0)
-        .role("status")
-        .label(look.texts.loading)
-        .children(lines.map(|(share, high)| bar(share, high)))
-}
-
-fn unavailable(failure: &Failure, look: &Look) -> El {
-    let texts = look.texts;
-    let retry = Button::new(texts.retry).glyph(&icons::REFRESH).sign_size(14.0).size(Size::Sm);
-    let retry = retry.build(look, App::refresh_pull).key("retry");
-    let said = reason::said(failure, texts);
-    let empty =
-        crucible_kit::empty(look, &icons::GIT_PULL_REQUEST_ARROW, texts.pull_unavailable, &said, Some(retry));
-    col().key("unavailable").w_full().grow(1.0).center().child(empty)
-}
-
 /// What the page of a pull request scrolls in.
 fn scrolls(key: &str, parts: impl IntoIterator<Item = El>) -> El {
     col()
@@ -412,11 +244,6 @@ fn scrolls(key: &str, parts: impl IntoIterator<Item = El>) -> El {
             app.scrolled_pull(at.offset[1], at.max[1]);
         })
         .children(parts)
-}
-
-/// The name of whoever did something, also if there is no account any more.
-fn who(login: &str) -> &str {
-    if login.is_empty() { "ghost" } else { login }
 }
 
 /// The words to open something where the pull request is.

@@ -45,6 +45,7 @@ use crate::worktree::{Tree, Unsaved};
 mod branches;
 mod harbor;
 mod hosts;
+mod issues;
 mod providers;
 mod pull;
 mod pulls;
@@ -156,10 +157,11 @@ pub fn language() -> Option<Language> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const PARTS: [&[Scene]; 8] = [
+    const PARTS: [&[Scene]; 9] = [
         OWN,
         harbor::SCENES,
         hosts::SCENES,
+        issues::SCENES,
         providers::SCENES,
         pull::SCENES,
         pulls::SCENES,
@@ -1634,36 +1636,6 @@ const OWN: &[Scene] = &[
         overview(app);
         inbox(app);
     }),
-    ("issues-elsewhere", |app| {
-        overview(app);
-        let from = |service, place: &str| crucible_proto::IssueSource {
-            service,
-            account: String::new(),
-            place: place.into(),
-        };
-        let engine = from(crucible_proto::Service::Linear, "ENG");
-        let project = app.state.projects.values_mut().find(|it| it.name == "crucible").expect("it is there");
-        project.issues = Some(engine.clone());
-        issues(app, false);
-        let place = |source, name: &str| crucible_proto::IssuePlace { source, name: name.into() };
-        let places =
-            vec![place(engine, "Engine"), place(from(crucible_proto::Service::Jira, "WEB"), "Website")];
-        let project = app.project().expect("it is open");
-        app.issue_places_known(project, places);
-        let mut all = app.issues.known.take().expect("they are known").expect("they are there");
-        for it in &mut all {
-            (it.key, it.pinned) = (format!("ENG-{}", it.number), false);
-        }
-        app.issues_known(project, false, "", Ok(all));
-    }),
-    ("issues", |app| {
-        overview(app);
-        issues(app, false);
-    }),
-    ("issue", |app| {
-        overview(app);
-        issues(app, true);
-    }),
     ("runs", |app| {
         overview(app);
         runs(app);
@@ -2352,52 +2324,6 @@ fn inbox(app: &mut App) {
         ),
     ];
     app.inbox_known(false, false, Ok(all));
-}
-
-fn issues(app: &mut App, open: bool) {
-    let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
-    app.new_thread(Some(project));
-    app.listed = Some(Listed::Issues);
-    app.look_at_issues();
-    let hours = |it: Time| Some(NOW - it * 60 * MINUTE);
-    let issue = |number, title: &str, labels: &[&str], comments, at| Issue {
-        number,
-        title: title.into(),
-        labels: labels.iter().map(|it| (*it).to_owned()).collect(),
-        comments,
-        updated: at,
-        author: "anna".into(),
-        url: format!("https://github.com/anna/crucible/issues/{number}"),
-        pinned: number == 41,
-        ..Issue::default()
-    };
-    let all = vec![
-        issue(52, "The sidebar cannot be moved on Linux", &["bug"], 3, hours(1)),
-        issue(49, "Show the files of any tag", &["enhancement"], 0, hours(20)),
-        issue(41, "Keep what was typed when the window closes", &[], 5, hours(70)),
-    ];
-    app.issues_known(project, false, "", Ok(all));
-    if !open {
-        return;
-    }
-    app.view_issue(52);
-    let remark = |author: &str, body: &str, minutes| Remark {
-        author: author.into(),
-        at: NOW - minutes * MINUTE,
-        body: body.into(),
-        ..Remark::default()
-    };
-    let detail = IssueDetail {
-        body: "Dragging the edge of the sidebar does nothing on **Wayland**.\n\n1. Open a project\n2. Drag the edge".into(),
-        remarks: vec![remark("jonas", "Same here on GNOME 47.", 90), remark("anna", "It works on X11.", 50)],
-        kind: Some("Bug".into()),
-        parts: vec![
-            IssueLink { number: 53, title: "Read the edge under Wayland".into(), closed: true, repository: "anna/crucible".into(), ..IssueLink::default() },
-            IssueLink { number: 54, title: "Keep the width per window".into(), closed: false, repository: "anna/crucible".into(), ..IssueLink::default() },
-        ],
-        ..IssueDetail::default()
-    };
-    app.issue_detail_known(project, 52, Ok(detail));
 }
 
 /// The runs of the workflows, the failed one unfolded with the log of its failed job.

@@ -363,11 +363,16 @@ pub async fn remove_worktree(repository: &Path, folder: &Path, discard: bool) ->
     let link = std::fs::read_to_string(folder.join(".git")).unwrap_or_default();
     let known = link.trim().strip_prefix("gitdir: ").map(|it| folder.join(it));
     let removed = done(run(repository, arguments).await?);
-    // Windows keeps a folder in which a program still works. Git has forgotten the worktree by then.
-    if removed.is_err() && known.is_some_and(|it| !it.exists()) {
-        return clone::remove(folder).await.map(|()| Vec::new());
+    // Windows keeps what a program still uses, in the folder or in what Git knows about it. Git has agreed by then.
+    let began = |it: &str| it.trim_start_matches("git: ").starts_with("error: failed to delete");
+    if let (Err(error), Some(known)) = (&removed, known)
+        && error.to_string().lines().any(began)
+    {
+        clone::remove(folder).await?;
+        clone::remove(&known).await?;
+        return Ok(Vec::new());
     }
-    removed.map(|_| Vec::new())
+    removed.map(|()| Vec::new())
 }
 
 /// The same for a worktree whose repository nobody knows any more, or that is gone itself. Without it, nobody can say
@@ -1015,6 +1020,14 @@ async fn run<A: AsRef<OsStr>>(folder: &Path, arguments: impl IntoIterator<Item =
     let mut command = git(folder);
     command.args(arguments);
     finished(command).await
+}
+
+/// Where the repository keeps what belongs to `folder`. A program that finds this in `GIT_DIR` need not work in the
+/// folder, which Windows would keep for as long.
+pub async fn git_dir(folder: &Path) -> Result<PathBuf> {
+    let found = run(folder, ["rev-parse", "--absolute-git-dir"]).await?;
+    let dir = PathBuf::from(text(&found.stdout));
+    done(found).map(|()| dir)
 }
 
 async fn finished(mut command: Command) -> Result<Output> {

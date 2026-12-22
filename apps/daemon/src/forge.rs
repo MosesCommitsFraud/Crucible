@@ -726,9 +726,15 @@ pub(crate) async fn act(folder: &Path, arguments: &[&str], input: &str) -> Resul
 
 async fn gh(folder: &Path, arguments: &[&str], input: &str) -> Result<Output> {
     let mut command = Command::new("gh");
+    match crucible_git::git_dir(folder).await {
+        // It waits for the network, and a worktree it works in could not be deleted. Opening a pull request looks at the files.
+        Ok(dir) if !arguments.starts_with(&["pr", "create"]) => {
+            command.current_dir(std::env::temp_dir()).env("GIT_DIR", dir)
+        }
+        _ => command.current_dir(folder),
+    };
     command
         .args(arguments)
-        .current_dir(folder)
         // It must never wait for an answer nobody gives.
         .env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")

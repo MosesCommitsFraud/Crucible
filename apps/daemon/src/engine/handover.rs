@@ -164,6 +164,7 @@ impl Engine {
             unread: false,
             queue: Vec::new(),
             background: Vec::new(),
+            goal: None,
             native: None,
             from: None,
             rewound: None,

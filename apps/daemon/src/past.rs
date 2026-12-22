@@ -184,6 +184,7 @@ fn story(account: &Account, past: Past, project: ProjectId, root: &Path, now: Ti
         unread: false,
         queue: Vec::new(),
         background: Vec::new(),
+        goal: None,
         native: past.native,
         from: None,
         rewound: None,

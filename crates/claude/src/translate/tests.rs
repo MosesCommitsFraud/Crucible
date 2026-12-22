@@ -8,7 +8,7 @@ struct Run(Translator);
 
 impl Run {
     fn new() -> Self {
-        let mut translator = Translator::new("/work".into(), &[]);
+        let mut translator = Translator::new("/work".into(), &[], Default::default());
         translator.send("m1", &"go".into());
         Self(translator)
     }

@@ -11,7 +11,12 @@ use crate::overview::{self, Status};
 
 /// The one state of a thread, unless nothing happens in it. Each has a shape of its own, so that the colour is never
 /// needed to tell them apart.
-fn sign(status: Status, unread: bool, look: &Look) -> Option<(&'static Icon, &'static str, Color)> {
+fn sign(
+    status: Status,
+    unread: bool,
+    goal: bool,
+    look: &Look,
+) -> Option<(&'static Icon, &'static str, Color)> {
     let (t, texts) = (&look.theme.t, look.texts);
     Some(match status {
         Status::Permission => (&icons::SHIELD_ALERT_FILLED, texts.status_permission, t.warning_foreground),
@@ -19,7 +24,9 @@ fn sign(status: Status, unread: bool, look: &Look) -> Option<(&'static Icon, &'s
         Status::Plan => (&icons::USER_ALERT_FILLED, texts.needs_you, t.warning_foreground),
         Status::Limited => (&icons::CIRCLE_ALERT_FILLED, texts.limited, t.warning_foreground),
         Status::Failed => (&icons::CIRCLE_ALERT_FILLED, texts.status_failed, t.destructive_foreground),
-        Status::Working(_) => (&icons::CIRCLE_DASHED, texts.works, t.info_foreground),
+        Status::Working(_) => {
+            (&icons::CIRCLE_DASHED, if goal { texts.works_on_goal } else { texts.works }, t.info_foreground)
+        }
         Status::Idle(_) if unread => (&icons::CIRCLE_CHECK_FILLED, texts.status_done, t.success_foreground),
         Status::Idle(_) => return None,
     })
@@ -27,7 +34,8 @@ fn sign(status: Status, unread: bool, look: &Look) -> Option<(&'static Icon, &'s
 
 /// Its state as a word and a colour, for a list without pictures of them.
 pub fn word(app: &App, thread: &Thread, look: &Look) -> Option<(&'static str, Color)> {
-    sign(overview::status(app, thread), thread.unread, look).map(|(_, said, color)| (said, color))
+    sign(overview::status(app, thread), thread.unread, crate::goal::pursued(thread), look)
+        .map(|(_, said, color)| (said, color))
 }
 
 /// Its state, or when something happened last. `lasts` says how long it works already.
@@ -54,7 +62,7 @@ fn place() -> El {
 fn signs(facts: &Facts, side: f32, lasts: bool, look: &Look) -> Option<Vec<El>> {
     let word = |said: String, color: Color| text(said).font(font::SMALL_MEDIUM).color(color);
     let glyph = |it, color: Color| icon(it, side).key("glyph").color(color);
-    if let Some((sign, said, color)) = sign(facts.status, facts.unread, look) {
+    if let Some((sign, said, color)) = sign(facts.status, facts.unread, facts.goal, look) {
         let mut signs = vec![glyph(sign, color), word(said.to_owned(), color).key("word")];
         if let Status::Working(since) = facts.status
             && lasts

@@ -134,6 +134,8 @@ The list of recent threads in `apps/desktop/src/recent.rs` follows `apps/web/src
 
 The page of the first start in `apps/desktop/src/start` follows `apps/web/src/components/onboarding/WelcomePage.tsx` and `apps/web/src/onboarding` of DevBench at commit `4f372a281c7` in its measures, its words and what it suggests, and which conversations of the agents are brought in and what is left out of them in `crates/agent/src/past.rs`, `crates/claude/src/past.rs`, `crates/codex/src/past.rs` and `apps/daemon/src/past.rs` follow its `apps/server/src/project/AgentSessionImporter.ts` and `AgentSessionScanner.ts`.
 
+How a goal is asked for, held and shown in `crates/codex/src/goal.rs`, `crates/claude/src/goal.rs` and `apps/desktop/src/goal.rs` follows `apps/server/src/orchestration-v2/Adapters` and `apps/web/src/components/chat` of T3 Code at commit `21ade2d3701` in its order and its words.
+
 How a folder of Codex shares everything but the login with another one in `crates/codex/src/shadow.rs` follows `apps/server/src/provider/Drivers/CodexHomeLayout.ts` of DevBench at the same commit: what is shared, what stays apart and what is refused.
 
 How sounds, films, fonts, PDFs, notebooks, pages of HTML and images are shown among the files in `apps/desktop/src/previews.rs`, the folder beside it, `ui/features/files/src/image.rs` and `ui/features/files/src/notebook.rs` follows `AudioPreview.tsx`, `FontViewer.tsx`, `PdfViewer.tsx`, `NotebookPreview.tsx`, `extendedDocumentPreview.ts`, `PreviewImageContent.tsx` and `FilePreviewPanel.tsx` in `apps/web/src/components/files` of DevBench at commit `4f372a281c7` in their measures, their words, their limits and how notebooks are read.

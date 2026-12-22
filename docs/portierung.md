@@ -118,9 +118,10 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Eingabefeld: `/`, `@`, `#`, `$`, Anhänge, Warteschlange, Steuern, abgelegte Entwürfe (offen: Rechner, Modelle und Projekte unter `@`)
 - [x] Auswahl von Modell, Aufwand und Rechten, Auswahl von Rechner, Branch und Worktree
 - [x] Freigaben, Fragen, Subagenten, Seitenchats, Bearbeiten und Abzweigen, Suche im Thread
+- [x] Ziele mit `/goal` bei Codex und Claude Code: Der Thread arbeitet weiter, bis das Ziel erreicht ist, und zeigt am Ende des Verlaufs, wie weit es ist. Ein Stopp hält das Ziel von Codex an, „Fortsetzen“ nimmt es wieder auf. Alle Turns für ein Ziel stehen als einer im Verlauf.
 - [ ] Noch offen:
   - an einer gesteuerten Nachricht zeigen, ob der Agent sie schon gelesen hat
-  - Ziele von Codex (`/goal`) und Abläufe aus mehreren Agenten mit ihren Phasen
+  - Abläufe aus mehreren Agenten mit ihren Phasen
   - Dateien an der Antwort auf eine Frage des Agenten
   - Videos in Antworten und Anhängen. Rune kann sie unter Windows und macOS abspielen, und in der Ansicht der Dateien gibt es sie schon.
   - nach langer Pause fragen, ob Claude Code das Gespräch vorher zusammenfassen soll („Context compacted after … idle“)
@@ -138,6 +139,7 @@ Bewusst weggelassen:
 - Threads auf verknüpften Rechnern und die Anfragen der Agenten dazu.
 - Apps von MCP-Servern im Verlauf. Sie brauchen eine laufende Webseite, Seiten sind in Crucible Bilder.
 - „Link zum Prompt kopieren“: Der Link führt auf eine Seite des Anbieters der Vorlage.
+- Dateien aus einer Nachricht in andere Programme ziehen: Links im Text sind hier keine eigenen Elemente. Ihr Menü zeigt die Datei stattdessen im Explorer.
 - Grenzen für abgelegte Entwürfe und Meldungen über Zwischenablage, Speicher und Hochladen im Browser. Crucible legt Entwürfe als Dateien ab und läuft nicht im Browser.
 
 ### 5. Code

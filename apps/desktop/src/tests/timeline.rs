@@ -119,3 +119,32 @@ fn formulas_are_drawn_where_the_user_wants_it() {
     let mut drawn = Window::new(|app| *app = scene("harbor-math"));
     drawn.wait("a formula", |window| (high(window) - before).abs() > 4.0);
 }
+
+#[test]
+fn a_goal_stands_at_the_end_and_can_go_on_or_be_dropped() {
+    use crucible_proto::GoalState;
+    let mut window = Window::new(|app| *app = scene("harbor-goal"));
+    window.settle();
+    assert!(
+        window.shows(texts().goal_paused)
+            && window.shows("184k / 500k")
+            && window.shows("Every offline edit")
+    );
+    window.rect("the button", |it| it.path.ends_with("/goal/actions/resume"));
+    window.rect("the button", |it| it.path.ends_with("/goal/actions/clear"));
+    // Another thread works toward one, which its row says.
+    assert!(
+        window
+            .rt
+            .elements()
+            .iter()
+            .any(|it| { it.path.contains("/sidebar/") && it.text.as_deref() == Some(texts().works_on_goal) })
+    );
+    window.rt.update(|app, _| {
+        let thread = app.open.and_then(|it| app.state.threads.get_mut(&it)).unwrap();
+        thread.goal.as_mut().unwrap().state = GoalState::Complete;
+    });
+    window.settle();
+    assert!(window.shows(texts().goal_reached));
+    assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/actions/resume")));
+}

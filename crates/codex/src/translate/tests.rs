@@ -18,6 +18,7 @@ fn spec() -> SessionSpec {
         off: Vec::new(),
         crucible: None,
         servers: Vec::new(),
+        goal: None,
     }
 }
 
@@ -523,4 +524,142 @@ fn a_thread_branches_off_after_a_turn() {
     let spec = SessionSpec { from, native: Some("own".into()), ..spec() };
     let (method, params) = asked(Translator::new(spec).start().last().unwrap());
     assert_eq!((method.as_str(), &params["threadId"]), ("thread/resume", &json!("own")));
+}
+
+fn goal(state: &str) -> Value {
+    json!({ "objective": "all tests pass", "status": state, "tokensUsed": 1200, "timeUsedSeconds": 90 })
+}
+
+fn known(state: GoalState) -> Goal {
+    let (tokens, seconds) = (Some(1200), Some(90));
+    Goal { objective: "all tests pass".into(), state, tokens, budget: None, seconds, checks: None }
+}
+
+/// The answer to the last of these requests.
+fn answered(codex: &mut Translator, lines: &[String], result: Value) -> Step {
+    let line: Value = serde_json::from_str(lines.last().unwrap()).unwrap();
+    read(codex, json!({ "id": line["id"], "result": result }))
+}
+
+/// A session that works toward a goal in the turn `u1`.
+fn pursuing() -> Translator {
+    let mut codex = Translator::new(spec());
+    thread(&mut codex);
+    let lines = codex.send("/goal all tests pass".into());
+    assert_eq!(asked(&lines[0]).0, "thread/goal/get");
+    let step = answered(&mut codex, &lines, json!({ "goal": null }));
+    // It rests until our turn runs, or else Codex would begin one of its own.
+    let (method, params) = asked(&step.replies[0]);
+    assert_eq!((method.as_str(), &params["status"]), ("thread/goal/set", &json!("paused")));
+    assert_eq!(params["objective"], "all tests pass");
+    assert!(note(&mut codex, "thread/goal/updated", json!({ "goal": goal("paused") })).is_empty());
+    let step = answered(&mut codex, &step.replies, json!({ "goal": goal("paused") }));
+    let (method, params) = asked(&step.replies[0]);
+    assert_eq!(method, "turn/start");
+    assert!(text(&params["input"][0]["text"]).ends_with("Start working on it now: all tests pass"));
+    let turn = json!({ "threadId": "t", "turn": { "id": "u1" } });
+    let step = read(&mut codex, json!({ "method": "turn/started", "params": turn }));
+    assert_eq!(step.events.last(), Some(&ProviderEvent::Goal(Some(known(GoalState::Active)))));
+    assert_eq!(asked(&step.replies[0]).1["status"], "active");
+    let step = answered(&mut codex, &step.replies, json!({ "goal": goal("active") }));
+    assert_eq!(step, Step::default());
+    codex
+}
+
+#[test]
+fn the_turns_toward_a_goal_are_one_until_it_is_reached() {
+    let mut codex = pursuing();
+    assert_eq!(complete(&mut codex, "u1", "completed"), Step::default());
+    let begun = note(&mut codex, "turn/started", json!({ "turn": { "id": "u2" } }));
+    assert_eq!(begun, [ProviderEvent::Working, ProviderEvent::Reached { at: "u2".into() }]);
+    let reached = note(&mut codex, "thread/goal/updated", json!({ "goal": goal("complete") }));
+    assert_eq!(reached, [ProviderEvent::Goal(Some(known(GoalState::Complete)))]);
+    assert_eq!(how(&complete(&mut codex, "u2", "completed")), Some(&Ended::Finished));
+
+    // It may also end between two turns.
+    let mut codex = pursuing();
+    complete(&mut codex, "u1", "completed");
+    let ended = note(&mut codex, "thread/goal/updated", json!({ "goal": goal("budgetLimited") }));
+    assert!(matches!(ended[..], [ProviderEvent::Goal(_), ProviderEvent::TurnEnded { .. }]));
+}
+
+#[test]
+fn a_stop_rests_the_goal_and_it_can_go_on_later() {
+    let mut codex = pursuing();
+    let lines = codex.interrupt();
+    assert_eq!(asked(&lines[0]).1["status"], "paused");
+    assert_eq!(asked(&lines[1]).0, "turn/interrupt");
+    let paused = answered(&mut codex, &lines[..1], json!({ "goal": goal("paused") }));
+    assert_eq!(paused.events, [ProviderEvent::Goal(Some(known(GoalState::Paused)))]);
+    assert_eq!(how(&complete(&mut codex, "u1", "interrupted")), Some(&Ended::Stopped));
+
+    let lines = codex.send("/goal resume".into());
+    let step = answered(&mut codex, &lines, json!({ "goal": goal("paused") }));
+    assert_eq!(
+        asked(&step.replies[0]),
+        ("turn/start".into(), json!({ "threadId": "t", "input": [], "summary": "auto" }))
+    );
+    let turn = json!({ "threadId": "t", "turn": { "id": "u2" } });
+    let step = read(&mut codex, json!({ "method": "turn/started", "params": turn }));
+    assert_eq!(asked(&step.replies[0]).1["status"], "active");
+
+    // Between two turns there is none to stop.
+    complete(&mut codex, "u2", "completed");
+    let lines = codex.interrupt();
+    assert_eq!(lines.len(), 1);
+    let step = answered(&mut codex, &lines, json!({ "goal": goal("paused") }));
+    assert_eq!(how(&step), Some(&Ended::Stopped));
+}
+
+#[test]
+fn a_goal_is_shown_and_dropped_without_the_agent() {
+    let mut codex = pursuing();
+    let lines = codex.steer("/goal clear".into());
+    let step = answered(&mut codex, &lines, json!({ "goal": goal("active") }));
+    assert_eq!(asked(&step.replies[0]).0, "thread/goal/clear");
+    let step = answered(&mut codex, &step.replies, json!({ "cleared": true }));
+    assert_eq!(step.events, [ProviderEvent::Goal(None)]);
+    assert_eq!(how(&complete(&mut codex, "u1", "completed")), Some(&Ended::Finished));
+
+    let lines = codex.send("/goal".into());
+    let step = answered(&mut codex, &lines, json!({ "goal": null }));
+    let [ProviderEvent::Item { kind: ItemKind::Notice { text }, .. }, ProviderEvent::TurnEnded { .. }] =
+        &step.events[..]
+    else {
+        panic!("{:?}", step.events)
+    };
+    assert_eq!(text, NO_GOAL);
+    let long = codex.send(format!("/goal {}", "x".repeat(5000)).as_str().into());
+    let step = answered(&mut codex, &long, json!({ "goal": null }));
+    assert!(matches!(how(&step), Some(Ended::Failed(_))) && step.replies.is_empty());
+}
+
+#[test]
+fn a_message_joins_the_turn_that_codex_begins_for_the_goal_of_a_former_session() {
+    let former = || SessionSpec { native: Some("t".into()), goal: Some(known(GoalState::Active)), ..spec() };
+    let mut codex = Translator::new(former());
+    codex.send("also the docs".into());
+    let step = thread(&mut codex);
+    assert_eq!(asked(&step.replies[0]).0, "thread/goal/get");
+    note(&mut codex, "turn/started", json!({ "turn": { "id": "u5" } }));
+    let step = answered(&mut codex, &step.replies, json!({ "goal": goal("active") }));
+    let (method, params) = asked(&step.replies[0]);
+    assert_eq!((method.as_str(), &params["input"][0]["text"]), ("turn/steer", &json!("also the docs")));
+
+    // Without such a turn, the message begins one.
+    let mut codex = Translator::new(former());
+    codex.send("also the docs".into());
+    let step = thread(&mut codex);
+    let step = answered(&mut codex, &step.replies, json!({ "goal": goal("active") }));
+    assert_eq!(asked(&step.replies[0]).0, "turn/start");
+}
+
+#[test]
+fn a_turn_that_codex_begins_by_itself_is_one_of_its_own() {
+    let mut codex = Translator::new(spec());
+    thread(&mut codex);
+    let begun = note(&mut codex, "turn/started", json!({ "turn": { "id": "u1" } }));
+    let Some(ProviderEvent::OwnTurn { turn }) = begun.first() else { panic!("{begun:?}") };
+    let ended = complete(&mut codex, "u1", "completed").events;
+    assert!(matches!(&ended[..], [ProviderEvent::OwnTurnEnded { turn: it, .. }] if it == turn));
 }

@@ -36,7 +36,7 @@ impl World {
     }
 
     fn step(&mut self, input: Input) {
-        let decision = self.state.decide(Context { now: 5, steer: false }, input).unwrap();
+        let decision = self.state.decide(Context { now: 5, ..Context::default() }, input).unwrap();
         self.store.commit(5, None, &decision).unwrap();
         decision.events.iter().for_each(|event| self.state.apply(event));
     }

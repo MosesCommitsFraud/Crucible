@@ -42,21 +42,7 @@ pub fn lines(app: &App, look: &Look) -> Option<El> {
         }
         None => quiet(&texts.several_go_on.replace("{}", &counted(tasks, look)), look).key("title"),
     };
-    let ink = look.theme.t.foreground;
-    let under = el().key("under").absolute(0.0, 19.0).w_full().h(1.0).fill(ink).group_opacity(0.0, 1.0);
-    let stop = row()
-        .key("stop")
-        .hover_group()
-        .h(size::TARGET)
-        .my(-4.0)
-        .center_y()
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(texts.stop_background)
-        .keeps_focus()
-        .child(text(texts.stop_background).font(font::SMALL_MEDIUM).color(ink))
-        .child(under)
-        .on_press(App::stop_all_background);
+    let stop = act("stop", texts.stop_background, look).on_press(App::stop_all_background);
     let sign = one.map_or(&icons::CIRCLE_DASHED, glyph);
     let actions = row().key("actions").pl(6.0).gap(10.0).children(one.and_then(took)).child(stop);
     let head = line(sign, 1.0, look).key("head").child(title).child(actions);
@@ -73,13 +59,31 @@ pub fn lines(app: &App, look: &Look) -> Option<El> {
     Some(col().key("background").w_full().child(head).children(rows).children(more))
 }
 
-fn line(sign: &'static Icon, bright: f32, look: &Look) -> El {
+/// What can be done about such a line, as words among the others.
+pub fn act(key: &'static str, said: &'static str, look: &Look) -> El {
+    let ink = look.theme.t.foreground;
+    let under = el().key("under").absolute(0.0, 19.0).w_full().h(1.0).fill(ink).group_opacity(0.0, 1.0);
+    row()
+        .key(key)
+        .hover_group()
+        .h(size::TARGET)
+        .my(-4.0)
+        .center_y()
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(said)
+        .keeps_focus()
+        .child(text(said).font(font::SMALL_MEDIUM).color(ink))
+        .child(under)
+}
+
+pub fn line(sign: &'static Icon, bright: f32, look: &Look) -> El {
     let ink = look.theme.t.muted_foreground;
     let sign = icon(sign, 14.0).key("sign").color(ink.alpha(ink.a * bright)).a11y_hidden();
     row().w_full().px(4.0).pb(8.0).gap(6.0).center_y().child(sign)
 }
 
-fn quiet(said: &str, look: &Look) -> El {
+pub fn quiet(said: &str, look: &Look) -> El {
     text(said.to_owned()).font(font::even(font::SMALL)).color(look.theme.t.muted_foreground)
 }
 

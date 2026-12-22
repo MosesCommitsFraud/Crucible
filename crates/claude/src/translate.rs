@@ -15,6 +15,7 @@ use crucible_proto::{
 use serde_json::{Map, Value, json};
 
 use crate::aside::Aside;
+use crate::goal::{self, Pursuit};
 use crate::todos::Todos;
 use crate::{limits, models, protocol, tools};
 
@@ -102,6 +103,7 @@ pub struct Translator {
     limits: Vec<Limit>,
     /// See [`limits::scope`].
     scope: Option<String>,
+    goal: Pursuit,
 }
 
 pub(crate) fn text(value: &Value) -> &str {
@@ -110,8 +112,8 @@ pub(crate) fn text(value: &Value) -> &str {
 
 impl Translator {
     /// `known` are the limits the account has told before.
-    pub fn new(workdir: PathBuf, known: &[Limit]) -> Self {
-        Self { workdir, scope: limits::scope(known), ..Self::default() }
+    pub fn new(workdir: PathBuf, known: &[Limit], goal: Pursuit) -> Self {
+        Self { workdir, scope: limits::scope(known), goal, ..Self::default() }
     }
 
     pub fn send(&mut self, uuid: &str, message: &Prompt) -> String {
@@ -180,7 +182,11 @@ impl Translator {
         // Anything that is not an object is output of something Claude started.
         let Ok(line @ Value::Object(_)) = serde_json::from_str::<Value>(line) else { return step };
         let parent = line["parent_tool_use_id"].as_str();
+        if self.goal.hears(&line) {
+            step.events.push(ProviderEvent::Goal(self.goal.goal.clone()));
+        }
         match text(&line["type"]) {
+            "assistant" if goal::confirms(&line) => {}
             "system" => self.system(&line, &mut step),
             "stream_event" if parent.is_none() => self.stream(&line["event"], &mut step),
             "assistant" => {
@@ -477,6 +483,10 @@ impl Translator {
             (_, true) => Ended::Failed(failure(line)),
             _ => Ended::Finished,
         };
+        // What still goes on in the background puts off the check.
+        if !self.background && self.goal.ends(matches!(how, Ended::Finished)) {
+            step.events.push(ProviderEvent::Goal(self.goal.goal.clone()));
+        }
         self.turn = false;
         self.asks.clear();
         // Calls that are still open go on in the background or were cut off; the daemon closes them.

@@ -1,6 +1,7 @@
 //! Codex as a provider. Each session is one `codex app-server` process with one thread; it keeps its own
 //! login, settings and limits.
 
+mod goal;
 mod history;
 mod install;
 mod items;

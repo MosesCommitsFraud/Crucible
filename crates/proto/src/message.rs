@@ -1597,6 +1597,7 @@ reasons! {
     AccountUsed Conflict "archive the account's threads first",
     KnownProject Conflict "this folder is already a project",
     ThreadsLeft Conflict "archive the project's threads first",
+    GoalStays Conflict "a goal of this agent cannot be paused, only removed with /goal clear",
     Closed Conflict "this request is no longer open",
     SessionEnded Conflict "the session that asked has ended",
     NothingRuns Conflict "nothing is running",

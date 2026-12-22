@@ -96,6 +96,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("harbor-background", |app| background(app, 1)),
     ("harbor-backgrounds", |app| background(app, 3)),
+    ("harbor-goal", goal),
     ("harbor-page", |app| drop(page(app))),
     ("harbor-page-full", |app| {
         let page = page(app);
@@ -1313,6 +1314,29 @@ fn background(app: &mut App, count: usize) {
         ("b3", "npm run dev", ToolClass::Command, 720_000),
     ];
     thread.background = tasks.into_iter().take(count).map(task).collect();
+}
+
+/// A thread that rests before its goal is reached, and one that works toward its own.
+fn goal(app: &mut App) {
+    show(app, "Sync offline edits on reconnect");
+    let set = |app: &mut App, title: &str, state, seconds| {
+        let objective =
+            "Every offline edit reaches the server once, and the checkout tests pass three times in a row";
+        let thread = app.state.threads.values_mut().find(|it| it.title == title).expect("it is there");
+        thread.account = "codex".into();
+        thread.model = Some("6.3 astra".into());
+        let (tokens, budget) = (Some(184_200), Some(500_000));
+        thread.goal = Some(Goal {
+            objective: objective.into(),
+            state,
+            tokens,
+            budget,
+            seconds: Some(seconds),
+            checks: None,
+        });
+    };
+    set(app, "Dark mode for the notes editor", GoalState::Active, 300);
+    set(app, "Sync offline edits on reconnect", GoalState::Paused, 1_260);
 }
 
 /// An answer with a diagram and a command to run.

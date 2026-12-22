@@ -120,6 +120,12 @@ texts! {
     setup_changed: "Die Einrichtung neuer Worktrees hat sich geändert", "The setup of new worktrees has changed";
     setup_ask_detail: "Die Befehle laufen auf deinem Rechner, bevor der Agent beginnt. Ändern sie sich, wirst du wieder gefragt.", "The commands run on your computer before the agent starts. You are asked again if they change.";
     setup_allow: "Erlauben", "Allow";
+    setup_commands: "Befehle für Worktrees", "Worktree commands";
+    setup_commands_why: "Stehen in .crucible/worktree.json. Sie laufen mit deinen Rechten, und nur so, wie du sie hier genehmigt hast: Ändert sich etwas daran, musst du sie erneut genehmigen.", "They are in .crucible/worktree.json. They run with your permissions, and only as approved here: whenever something in them changes, they need approval again.";
+    setup_agreed: "Genehmigt", "Approved";
+    setup_undecided: "Genehmigung nötig", "Needs approval";
+    setup_agree: "Genehmigen", "Approve";
+    setup_revoke: "Widerrufen", "Revoke";
     setup_without: "Überspringen", "Skip";
     setup_failed: "Die Einrichtung des Worktrees ist fehlgeschlagen. Der Agent hat noch nicht begonnen.", "The setup of the worktree failed. The agent has not started yet.";
     try_again: "Erneut versuchen", "Try again";

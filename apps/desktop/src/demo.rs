@@ -460,6 +460,11 @@ const OWN: &[Scene] = &[
         let project = app.state.projects.values().find(|it| it.name == "website").map(|it| it.id);
         app.show_scope(project);
     }),
+    ("settings-project-setup", |app| {
+        setup(app, true);
+        app.page = Some(Page::Projects);
+        app.show_scope(app.project());
+    }),
     ("branch-off", |app| {
         conversation(app, TurnState::Finished);
         let (thread, turn) = (app.open.expect("it is shown"), app.chat.items()[0].turn);

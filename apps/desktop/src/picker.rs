@@ -13,9 +13,10 @@ use crucible_proto::{Account, Chosen, Extra, Model};
 use crucible_theme::font;
 use rune::{Color, El, Key, KeyEvent, Keybind, TextEdit, Tx, el, row, text};
 
+use crate::agents::models::{is_hidden, is_starred, ordered};
 use crate::app::{App, Setup};
 
-pub use options::{effort_name, efforts_of};
+pub use options::{Group, effort_name, efforts_of};
 pub use traits::traits;
 pub use window::{model_field, picker};
 
@@ -160,13 +161,6 @@ impl App {
         let at = places.iter().position(|it| *it == picker.place).unwrap_or(0);
         let next = if back { at + places.len() - 1 } else { at + 1 };
         self.go_to_place(places[next % places.len()].clone(), tx);
-    }
-
-    pub fn star(&mut self, account: &str, model: &str) {
-        let of = (account.to_owned(), model.to_owned());
-        if !self.starred.remove(&of) {
-            self.starred.insert(of);
-        }
     }
 
     fn point(&mut self, line: usize) {
@@ -485,7 +479,7 @@ fn offered<'a>(app: &'a App, wish: Wish, search: &str) -> Vec<(&'a Account, &'a 
 fn found<'a>(app: &'a App, wish: Wish, search: &str) -> Vec<(&'a Account, &'a Model)> {
     let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
     let accounts = accounts_for(app, wish).iter().filter(|it| can_work(app, wish, it));
-    let models = accounts.flat_map(|account| account.models.iter().map(move |model| (account, model)));
+    let models = accounts.flat_map(|account| ordered(account).into_iter().map(move |model| (account, model)));
     models
         .filter(|(account, model)| {
             let text = format!("{} {}", account.name, model.name).to_lowercase();
@@ -514,19 +508,11 @@ fn listed<'a>(app: &'a App, picker: &Picker) -> Vec<(&'a Account, &'a Model)> {
     models
 }
 
-fn is_hidden(app: &App, account: &Account, model: &Model) -> bool {
-    app.hidden.iter().any(|it| it.0 == account.id && it.1 == model.id)
-}
-
-fn is_starred(app: &App, account: &Account, model: &Model) -> bool {
-    app.starred.iter().any(|it| it.0 == account.id && it.1 == model.id)
-}
-
 /// The model that will be used: the chosen one, or the first, which is the agent's own choice.
 pub fn current(app: &App) -> Option<&Model> {
     let models = &app.account()?.models;
     let chosen = app.setup().model;
-    models.iter().find(|it| Some(&it.id) == chosen.as_ref()).or(models.first())
+    models.iter().find(|it| Some(&it.id) == chosen.as_ref()).or(models.first().filter(|it| !it.custom))
 }
 
 fn is_chosen(app: &App, wish: Wish, account: &Account, model: &Model) -> bool {

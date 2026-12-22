@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use crucible_agent::Setup;
 use crucible_client::Profile;
-use crucible_proto::{Account, AccountSetup, Failure, FailureKind, Reason, Time, Upkeep, Variable};
+use crucible_proto::{Account, AccountSetup, Failure, FailureKind, Model, Reason, Time, Upkeep, Variable};
 use serde::{Deserialize, Serialize};
 
 use crate::Providers;
@@ -62,8 +62,12 @@ impl Tuning {
         setup.variables.iter_mut().filter(|it| it.secret).for_each(|it| it.value.clear());
         let name = self.kept.names.get(&account.id).cloned().unwrap_or(account.name);
         // All of them say it in these words.
+        let mut models = account.models;
+        let own = setup.models.iter().filter(|own| models.iter().all(|it| it.id != own.id));
+        let own: Vec<Model> = own.map(|it| Model { custom: true, ..it.clone() }).collect();
+        models.extend(own);
         let signed_out = account.problem.as_deref().is_some_and(|it| it.contains("is not signed in"));
-        Account { name, signed_out, setup: Some(Box::new(setup)), ..account }
+        Account { name, signed_out, models, setup: Some(Box::new(setup)), ..account }
     }
 
     /// Returns what its provider needs to know, if that is something else now or it was switched.
@@ -152,6 +156,14 @@ fn check(setup: &AccountSetup) -> Result<(), Failure> {
     let color = |it: &str| it.len() == 6 && it.bytes().all(|it| it.is_ascii_hexdigit());
     if !setup.color.is_empty() && !setup.color.strip_prefix('#').is_some_and(color) {
         return Err(Failure::new(FailureKind::Invalid, "a color is written like #2563eb"));
+    }
+    let named = |(at, it): (usize, &Model)| {
+        let alone = setup.models[..at].iter().all(|before| before.id != it.id);
+        let fine = !it.id.is_empty() && it.id.trim() == it.id && !it.id.contains(char::is_control);
+        alone && fine && it.id.chars().count() <= 256
+    };
+    if !setup.models.iter().enumerate().all(named) {
+        return Err(Failure::new(FailureKind::Invalid, "a model needs an id of its own"));
     }
     words(&setup.arguments).map(drop).ok_or(Reason::BadArguments.into())
 }
@@ -250,6 +262,23 @@ mod tests {
         let told = told.0.lock().unwrap().take().unwrap();
         assert_eq!(told.program.as_deref(), Some("~/x"));
         assert_eq!(told.variables, [("KEY", "hush"), ("BASE", "url")].map(|it| (it.0.into(), it.1.into())));
+    }
+
+    #[test]
+    fn models_the_agent_does_not_name_are_offered_with_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tuning = Tuning::open(&Profile::new(dir.path()), &Providers::new()).unwrap();
+        let models = |ids: &[&str]| ids.iter().map(|it| Model::new(*it, *it)).collect::<Vec<_>>();
+        let setup = |ids: &[&str]| AccountSetup { models: models(ids), ..AccountSetup::default() };
+        // The agent needs not know, so its sessions go on.
+        assert_eq!(tuning.set("a", setup(&["new", "known"])).unwrap(), None);
+        let account = Account { id: "a".into(), models: models(&["known"]), ..Account::default() };
+        let shown = tuning.dress(account).models;
+        let shown: Vec<_> = shown.iter().map(|it| (it.id.as_str(), it.custom)).collect();
+        assert_eq!(shown, [("known", false), ("new", true)]);
+        for wrong in [&["", "a"][..], &["a", "a"], &["a\n"], &[" a"]] {
+            assert!(tuning.set("a", setup(wrong)).is_err());
+        }
     }
 
     #[test]

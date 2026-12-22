@@ -136,7 +136,7 @@ fn a_model_that_is_switched_off_keeps_its_place_until_the_list_is_opened_again()
     };
     window.click(&format!("/model-codex-{}/choice", models[0].id));
     window.settle();
-    assert!(window.rt.state.hidden.contains(&("codex".to_owned(), models[0].id.clone())));
+    assert!(crate::agents::models::is_hidden(&window.rt.state, &window.rt.state.accounts[0], &models[0]));
     assert!(top(&window, 0) < top(&window, 1));
     window.rt.update(|app, _| app.list_account("codex"));
     window.settle();
@@ -221,5 +221,72 @@ fn programs_are_only_updated_by_themselves_once_the_user_wants_that() {
             app.ask_care(false);
         });
         window.until(on);
+    });
+}
+
+#[test]
+fn a_model_the_agent_does_not_name_can_be_added_changed_and_removed() {
+    with_daemon(|profile| {
+        let mut window = Window::connected(profile);
+        window.rt.update(|app, _| app.show_page(Page::Agents));
+        window.until(|app| app.agents.care.upkeep.is_some());
+        window.settle();
+        let own = |app: &crate::app::App| app.accounts[0].models.iter().find(|it| it.custom).cloned();
+        window.click("/adds/add-custom");
+        window.settle();
+        window.press(Key::Enter);
+        window.settle();
+        assert!(window.shows(crate::tests::texts().custom_nothing));
+        window.press(Key::Text("my-model".into()));
+        window.press(Key::Enter);
+        // The daemon offers it with the others.
+        window.until(|app| own(app).is_some());
+        window.settle();
+        let account = window.rt.state.accounts[0].id.clone();
+        let line = format!("/model-{account}-my-model/acts");
+        window.click(&format!("{line}/model-edit"));
+        window.settle();
+        window.press(Key::Text("Mine".into()));
+        window.press(Key::Enter);
+        window.until(|app| own(app).is_some_and(|it| it.name == "Mine" && it.id == "my-model"));
+        window.settle();
+        window.click(&format!("{line}/model-remove"));
+        window.until(|app| own(app).is_none());
+    });
+}
+
+#[test]
+fn models_change_places_and_what_was_kept_in_the_window_goes_to_the_daemon() {
+    with_daemon(|profile| {
+        let mut window = Window::connected(profile);
+        let account = window.rt.state.accounts[0].id.clone();
+        window.rt.update(|app, _| {
+            app.starred.insert((account.clone(), "one".into()));
+            app.show_page(Page::Agents);
+            app.check_accounts();
+        });
+        window.until(|app| app.agents.care.upkeep.is_some() && app.starred.is_empty());
+        let setup = |app: &crate::app::App| app.accounts[0].setup.as_deref().unwrap().clone();
+        assert_eq!(setup(&window.rt.state).starred, ["one"]);
+        window.rt.update(|app, _| app.star(None, &account, "one"));
+        for id in ["one", "two"] {
+            window.rt.update(|app, tx| {
+                app.start_custom(tx);
+                *app.custom_field() = rune::TextEdit::new(id);
+                app.add_custom();
+            });
+            window.until(|app| app.accounts[0].models.iter().any(|it| it.id == id));
+        }
+        window.settle();
+        let line = |id: &str| format!("/model-{account}-{id}");
+        let top = |window: &Window, id: &str| window.rect("a model", |it| it.path.ends_with(&line(id)))[1];
+        assert!(top(&window, "one") < top(&window, "two"));
+        window.click(&format!("{}/acts/model-down", line("one")));
+        window.settle();
+        assert!(top(&window, "one") > top(&window, "two"));
+        // It stays like that when the daemon tells of its accounts again.
+        window.rt.update(|app, _| app.check_accounts());
+        window.until(|app| !app.agents.checking);
+        assert_eq!(setup(&window.rt.state).order, ["two", "one"]);
     });
 }

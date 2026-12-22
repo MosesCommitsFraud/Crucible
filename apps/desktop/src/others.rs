@@ -130,7 +130,7 @@ impl Others {
         self.all.iter().find(|it| *it.address == *address)
     }
 
-    fn get_mut(&mut self, address: &str) -> Option<&mut Other> {
+    pub fn get_mut(&mut self, address: &str) -> Option<&mut Other> {
         self.all.iter_mut().find(|it| *it.address == *address)
     }
 }

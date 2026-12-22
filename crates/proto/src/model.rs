@@ -2038,6 +2038,27 @@ pub struct AccountSetup {
     pub variables: Vec<Variable>,
     /// What tells it from the others, such as `#2563eb`.
     pub color: String,
+    /// Models that the agent does not name itself.
+    pub models: Vec<Model>,
+    /// Those that are not offered.
+    pub hidden: Vec<String>,
+    pub starred: Vec<String>,
+    /// The models as they are listed. Others come after these.
+    pub order: Vec<String>,
+}
+
+impl AccountSetup {
+    /// Without what is chosen about its models.
+    pub fn plain(&self) -> Self {
+        let none = Self::default();
+        Self {
+            models: none.models,
+            hidden: none.hidden,
+            starred: none.starred,
+            order: none.order,
+            ..self.clone()
+        }
+    }
 }
 
 /// One that a program finds in its environment.
@@ -3338,6 +3359,9 @@ pub struct Model {
     pub steady: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub offers: Vec<Offer>,
+    /// The user added it. The agent does not name it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub custom: bool,
 }
 
 impl Model {
@@ -3349,6 +3373,7 @@ impl Model {
             efforts: Vec::new(),
             steady: false,
             offers: Vec::new(),
+            custom: false,
         }
     }
 

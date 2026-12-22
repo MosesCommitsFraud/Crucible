@@ -62,7 +62,7 @@ fn head(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> El {
     let id = account.id.clone();
     let changed = account.setup.as_deref().is_some_and(|it| {
         let off = it.off;
-        *it != AccountSetup { off, ..AccountSetup::default() }
+        it.plain() != AccountSetup { off, ..AccountSetup::default() }
     });
     let renamed = !fields(app, account).get(Part::Name).text.is_empty();
     let reset = (!account.own && (changed || renamed) && look.fixed.is_none())

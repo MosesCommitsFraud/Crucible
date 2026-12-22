@@ -7,7 +7,8 @@ use rune::{Cursor, El, Keybind, Mods, ScrollSpec, TextStyle, Tx, col, icon, row,
 use rune_kit::TextInput;
 
 use super::window::faint;
-use super::{Picker, Place, SEARCH, Wish, is_chosen, is_starred, line_key, line_keys};
+use super::{Picker, Place, SEARCH, Wish, is_chosen, line_key, line_keys};
+use crate::agents::models::is_starred;
 use crate::app::App;
 use crate::choice;
 use crate::emblem::account_sign;
@@ -105,6 +106,8 @@ fn line(app: &App, picker: &Picker, at: usize, account: &Account, model: &Model,
     let always = starred && (picker.place != Place::Starred || picker.searches());
     let sign = icon(glyph, 12.0).color(ink).a11y_hidden();
     let of = (account.id.clone(), model.id.clone());
+    // The one that is listed may be on another computer.
+    let home = app.elsewhere().filter(|_| message).map(|it| it.address.clone());
     let star = row()
         .key("star")
         .size(24.0, 24.0)
@@ -118,7 +121,7 @@ fn line(app: &App, picker: &Picker, at: usize, account: &Account, model: &Model,
         .checked(starred)
         .keeps_focus()
         .child(if always || pointed { sign } else { sign.group_opacity(0.0, 1.0) })
-        .on_press(move |app: &mut App| app.star(&of.0, &of.1));
+        .on_press(move |app: &mut App| app.star(home.as_deref(), &of.0, &of.1));
     let keys = (at < 9 && message).then(|| {
         let keys = caps(&Keybind::new(&line_keys(at + 1)), texts).unwrap_or_default();
         row().key("keys").child(keycaps(look, &[keys.join("+")])).a11y_hidden()

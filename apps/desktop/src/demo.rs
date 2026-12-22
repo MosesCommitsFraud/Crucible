@@ -262,6 +262,19 @@ const OWN: &[Scene] = &[
         overview(app);
         app.page = Some(Page::Chat);
     }),
+    ("settings-browser", |app| {
+        overview(app);
+        app.machine.groups_off = Some(vec!["browser-logins".into()]);
+        app.show_page(Page::Browser);
+    }),
+    ("settings-browser-more", |app| {
+        overview(app);
+        app.machine.groups_off = Some(vec!["browser".into(), "browser-logins".into()]);
+        app.show_page(Page::Browser);
+        app.settings.browsing.engine = crate::browser::wishes::Engine::Own;
+        app.settings.browsing.size = crate::browser::size::Size::of(7);
+        app.folds.browser = true;
+    }),
     ("settings-diffs", |app| {
         overview(app);
         app.page = Some(Page::Diffs);

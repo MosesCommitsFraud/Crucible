@@ -80,6 +80,13 @@ fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Threads, "snooze/rows/snooze-options", texts.snooze_options),
         (Page::Threads, "writing/rows/more/pace", texts.streaming),
         (Page::Threads, "behaviour/rows/suggests", texts.next_step),
+        (Page::Browser, "access/rows/agents", texts.browser_agents),
+        (Page::Browser, "access/rows/logins", texts.tools_browser_logins),
+        (Page::Browser, "browsing/rows/open-links", texts.browser_links),
+        (Page::Browser, "browsing/rows/engine", texts.browser_engine),
+        (Page::Browser, "browsing/rows/more/size", texts.browser_new_size),
+        (Page::Browser, "browsing/rows/more/new-zoom", texts.browser_new_zoom),
+        (Page::Browser, "browsing/rows/more/new-colors", texts.browser_new_colors),
         (Page::Storage, "warnings/rows/least-free", texts.warn_free),
         (Page::Storage, "warnings/rows/most-builds", texts.warn_builds),
         (Page::Storage, "creation/rows/place", texts.trees_place),
@@ -187,6 +194,7 @@ impl App {
         self.folds.creation |= line.starts_with("creation/rows/more/");
         self.folds.clearing |= line.starts_with("clearing/rows/more/");
         self.folds.space |= ["warnings/", "own"].iter().any(|it| line.starts_with(it));
+        self.folds.browser |= line.starts_with("browsing/rows/more/");
         // These are there only while each font is set for itself.
         self.settings.fonts_apart |= ["type/rows/prompt-font", "type/rows/terminal-font"].contains(&line);
     }

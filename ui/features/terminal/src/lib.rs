@@ -42,6 +42,8 @@ pub struct Pane {
     linking: bool,
     /// The button that is held down followed a link.
     followed: bool,
+    /// The link the button went down on, and where, until the pointer leaves that place.
+    pressing: Option<((u16, u16), Link)>,
     /// What the user looks for.
     finding: Option<TextEdit>,
     drawn: RefCell<draw::Drawn>,
@@ -141,6 +143,14 @@ impl Pane {
     /// Whether the command key is held, or Control where there is none.
     pub fn link_with(&mut self, held: bool) {
         self.linking = held;
+    }
+
+    /// Where the link stands that a press on the pointer's place would follow.
+    fn over(&self) -> Vec<Part> {
+        // A program that wants the mouse gets it, unless the key says otherwise.
+        let open = self.linking || self.shared.with(|it| it.wants_mouse()) != Some(true);
+        let link = self.pointed.filter(|_| open).and_then(|it| self.link(it));
+        link.map(|it| it.0).unwrap_or_default()
     }
 
     /// A file or an address that is mentioned in this place, and where it stands.

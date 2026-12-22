@@ -86,8 +86,7 @@ pub fn terminal<S: 'static>(state: &S, look: &Look, access: Access<S>, ended: Op
             Shape::Beam => place.child(el().absolute(0.0, 0.0).size(2.0, height).fill(mark)),
         }
     });
-    let link =
-        pane.pointed.filter(|_| pane.linking).and_then(|it| pane.link(it)).map(|it| it.0).unwrap_or_default();
+    let link = pane.over();
     let over = !link.is_empty();
     let lines = link.into_iter().map(|Part { row, columns }| {
         let (left, top) = (f32::from(columns.start) * width, f32::from(row) * height);
@@ -217,12 +216,12 @@ fn point<S: 'static>(
     tx: &mut Tx,
 ) {
     let Some(pane) = write(state) else { return };
-    let linking = tx.mods().cmd;
-    if pane.linking == linking && (!linking || pane.pointed == to) {
+    let was = pane.over();
+    (pane.pointed, pane.linking) = (to, tx.mods().cmd);
+    if pane.over() == was {
         // Nothing looks different.
         tx.live_only();
     }
-    (pane.pointed, pane.linking) = (to, linking);
 }
 
 fn held(mods: Mods) -> Held {
@@ -276,8 +275,8 @@ impl Pane {
         }
     }
 
-    /// Selects, or goes to a program that wants the mouse. With Shift it always selects. With the command key, or
-    /// Control where there is none, it returns the link to follow.
+    /// Selects, or goes to a program that wants the mouse. With Shift it always selects. A click on a link returns it
+    /// to be followed, with the command key, or Control where there is none, even from such a program.
     fn drag(&mut self, drag: &Drag, mods: Mods, cell: (f32, f32)) -> Option<Link> {
         let (column, row, right) = at(drag.x, drag.y, cell);
         let begins = matches!(drag.phase, Phase::Down);
@@ -305,6 +304,18 @@ impl Pane {
                 self.pass(crucible_proto::TerminalData::Bytes(bytes));
             }
             return None;
+        }
+        match drag.phase {
+            Phase::Down => {
+                let link = (drag.clicks <= 1 && !mods.shift).then(|| self.link((column, row))).flatten();
+                self.pressing = link.map(|(_, link)| ((column, row), link));
+            }
+            Phase::Move => self.pressing = self.pressing.take().filter(|it| it.0 == (column, row)),
+            Phase::Up => {
+                if let Some((_, link)) = self.pressing.take().filter(|it| it.0 == (column, row)) {
+                    return Some(link);
+                }
+            }
         }
         self.shared.with(|it| {
             if begins {

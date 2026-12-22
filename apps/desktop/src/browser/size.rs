@@ -64,6 +64,13 @@ impl Size {
         Some(Self { width: it.width, height: it.height, device: Some(device) })
     }
 
+    pub fn side(self, side: Side) -> u16 {
+        match side {
+            Side::Width => self.width,
+            Side::Height => self.height,
+        }
+    }
+
     pub fn turned(self) -> Self {
         Self { width: self.height, height: self.width, ..self }
     }

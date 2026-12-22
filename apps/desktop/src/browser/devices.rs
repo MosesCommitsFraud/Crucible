@@ -36,8 +36,7 @@ impl App {
     fn take_side(&mut self) {
         let Some((side, written)) = self.browser.side.take() else { return };
         let (Some(size), Ok(points)) = (self.browser.view.size, written.text.trim().parse()) else { return };
-        let was = if side == Side::Width { size.width } else { size.height };
-        if points != was
+        if points != size.side(side)
             && let Some(size) = size.with(side, points, self.browser.keeps_shape)
         {
             self.resize_page(size);
@@ -222,7 +221,7 @@ impl App {
     /// The field of a side while something is written there.
     fn write_side(&mut self, side: Side) -> &mut TextEdit {
         let size = self.browser.view.size;
-        let points = size.map_or(SIDE.0, |it| if side == Side::Width { it.width } else { it.height });
+        let points = size.map_or(SIDE.0, |it| it.side(side));
         let kept = self.browser.side.take().filter(|it| it.0 == side);
         &mut self.browser.side.insert(kept.unwrap_or_else(|| (side, TextEdit::new(points.to_string())))).1
     }

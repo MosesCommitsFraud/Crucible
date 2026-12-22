@@ -453,7 +453,7 @@ impl App {
         answers.last().and_then(|it| it.failed.as_ref())
     }
 
-    /// Opens a pull request of a project here on the page, if the user likes that, and all else in the browser.
+    /// Opens a pull request of a project here on the page, if the user likes that, and all else where links open.
     pub fn follow_address(&mut self, address: String, tx: &mut Tx) {
         let ours = self.settings.opens_pulls && order::number(&address).is_some();
         // Where a project comes from is known only once somebody looked at it.
@@ -477,7 +477,19 @@ impl App {
             tx.wake_after(std::time::Duration::from_millis(following.until - now));
             self.pull_list.following = Some(following);
         } else {
-            drop(tx.open_url(&following.address));
+            self.open_web(following.address, tx);
+        }
+    }
+
+    /// Opens an address beside the chat, if the user likes that, else in the system's browser.
+    fn open_web(&mut self, address: String, tx: &mut Tx) {
+        let web = ["http://", "https://"]
+            .iter()
+            .any(|it| address.get(..it.len()).is_some_and(|start| start.eq_ignore_ascii_case(it)));
+        if web && self.settings.browsing.links_inside && self.thread().is_some() {
+            self.open_in_browser(address, tx);
+        } else {
+            drop(tx.open_url(&address));
         }
     }
 

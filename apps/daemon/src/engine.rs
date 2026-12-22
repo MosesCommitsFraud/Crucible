@@ -209,6 +209,11 @@ enum Message {
         project: ProjectId,
         reply: oneshot::Sender<Result<crate::issues::Place, Failure>>,
     },
+    /// The groups of tools that are off for a thread, as its project has them.
+    GroupsOff {
+        thread: ThreadId,
+        reply: oneshot::Sender<Answered>,
+    },
     /// The thread that gave a thread its task, if one did.
     GivenBy {
         thread: ThreadId,
@@ -1414,7 +1419,7 @@ impl Engine {
 
     pub async fn own_tools(&self, token: String) -> Answered {
         let thread = self.ask(|reply| Message::Holder { token, reply }).await?;
-        let off = self.groups_off().await?;
+        let off = self.groups_off_for(thread).await?;
         let advised = self.may_advise(thread).await;
         let mut tools = crate::own::tools();
         tools.retain(|it| !off.iter().any(|group| group == crate::own::group(&it.name)));
@@ -1441,14 +1446,14 @@ impl Engine {
     pub async fn use_tool(&self, token: String, name: String, arguments: serde_json::Value) -> Answered {
         let thread = self.ask(|reply| Message::Holder { token, reply }).await?;
         let group = crate::own::group(&name);
-        if self.groups_off().await?.iter().any(|it| it == group) {
+        if self.groups_off_for(thread).await?.iter().any(|it| it == group) {
             let text = format!("The user switched off the tools of the group \"{group}\".");
             return Ok(Reply::Used { text, failed: true });
         }
         let said = match name.as_str() {
             crate::own::FIND => {
                 let query = arguments.get("query").and_then(serde_json::Value::as_str).unwrap_or_default();
-                let off = self.groups_off().await?;
+                let off = self.groups_off_for(thread).await?;
                 let all = crate::own::tools();
                 let seldom = all.iter().filter(|it| {
                     let group = crate::own::group(&it.name);
@@ -1820,7 +1825,6 @@ impl Engine {
         self.ask(|reply| Message::ToolGroups { switch, reply }).await
     }
 
-    /// The groups that are off.
     /// Whose browser `thread` of `project` uses. A thread another agent started gets one of its own, without the
     /// user's logins, unless the user shares them.
     pub async fn browser_place(
@@ -1834,8 +1838,16 @@ impl Engine {
         crate::browser::Place::of(project, thread, given, shared)
     }
 
+    /// The groups that are off, unless a project says something else.
     async fn groups_off(&self) -> Result<Vec<String>, Failure> {
         match self.tool_groups(None).await? {
+            Reply::ToolGroups { off } => Ok(off),
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    async fn groups_off_for(&self, thread: ThreadId) -> Result<Vec<String>, Failure> {
+        match self.ask(|reply| Message::GroupsOff { thread, reply }).await? {
             Reply::ToolGroups { off } => Ok(off),
             _ => Ok(Vec::new()),
         }
@@ -2494,6 +2506,12 @@ impl Worker {
                     (None, None) => Ok(crate::own::tasks(&self.state, &self.tasks.children(from))),
                 };
                 let _ = reply.send(answer);
+            }
+            Message::GroupsOff { thread, reply } => {
+                let project = self.state.threads.get(&thread).and_then(|it| it.project);
+                let own = project.and_then(|it| self.state.defaults.projects.get(&it));
+                let off = crate::own::off_in(self.groups.off(), own.and_then(|it| it.browser));
+                let _ = reply.send(Ok(Reply::ToolGroups { off }));
             }
             Message::GivenBy { thread, reply } => {
                 let _ = reply.send(Ok(self.tasks.parent_of(thread)));

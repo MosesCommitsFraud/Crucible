@@ -236,6 +236,8 @@ impl App {
     /// Shows what is mentioned somewhere.
     pub fn follow_link(&mut self, link: Link, tx: &mut Tx) {
         match link {
+            // Held while clicking, the command key leads out in any case.
+            Link::Web(address) if tx.mods().cmd => drop(tx.open_url(&address)),
             Link::Web(address) => self.follow_address(address, tx),
             Link::File(Place { path, line }) => {
                 let path = self.inside(&path);

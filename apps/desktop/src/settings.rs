@@ -16,6 +16,7 @@ use crate::sure::Sure;
 use crate::themes::Choice;
 use crate::typefaces::{Slot, Typeface};
 
+mod browser;
 mod chat;
 mod diffs;
 mod general;
@@ -131,6 +132,7 @@ pub struct Settings {
     pub blue_orange: bool,
     /// A link to a pull request of a project here opens it in Crucible.
     pub opens_pulls: bool,
+    pub browsing: crate::browser::wishes::Wishes,
     /// Threads that work are folded away where the sidebar is one list.
     pub folds_working: bool,
     /// What the card with the details of a thread shows, as far as that was chosen.
@@ -211,6 +213,7 @@ impl Default for Settings {
             folds_files: true,
             blue_orange: false,
             opens_pulls: true,
+            browsing: Default::default(),
             folds_working: true,
             details: Default::default(),
             editor: None,

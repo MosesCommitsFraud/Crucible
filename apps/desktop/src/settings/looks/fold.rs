@@ -13,6 +13,7 @@ use crate::app::App;
 pub struct Folds {
     pub fonts: bool,
     pub composer: bool,
+    pub browser: bool,
     pub writing: bool,
     pub commits: bool,
     pub creation: bool,

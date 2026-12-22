@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::attach::{attached, blind};
 use crate::banner::above;
 use crate::picker::picker;
-use crate::{field, menus, strip};
+use crate::{field, menus, stash, strip};
 
 const FIELD: &str = "composer-field";
 /// How many lines the field shows before it scrolls.
@@ -75,7 +75,8 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
         .box_shadow(relief)
         .child(field);
     let side = if app.open.is_some() { gutter(width) } else { size::PAGE_SIDE };
-    layer.extend(menus::card(app, look, FIELD, (width - 2.0 * side).min(look.chat)));
+    let wide = (width - 2.0 * side).min(look.chat);
+    layer.extend(menus::card(app, look, FIELD, wide).or_else(|| stash::card(app, look, FIELD, wide)));
     let place = app.open.is_none().then(|| strip::strip(app, look, width, layer));
     col().key("composer").w_full().child(above(app, look, question, field)).children(place)
 }
@@ -108,6 +109,7 @@ fn input(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             decides
                 || takes
                 || app.menu_key(key, texts, tx)
+                || app.stash_key(key, tx)
                 || app.choose_by_key(key, true, tx)
                 || app.recall_key(key)
                 || app.markdown_key(key)

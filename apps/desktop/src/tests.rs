@@ -12,6 +12,7 @@ mod projects;
 mod pulls;
 mod rows;
 mod speed;
+mod stash;
 mod terminals;
 mod theme_adding;
 mod theme_collections;

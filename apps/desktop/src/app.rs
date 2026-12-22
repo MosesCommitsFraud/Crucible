@@ -62,6 +62,7 @@ use crate::sidebar::{Edge, Scope, Submenu};
 use crate::snooze::Custom;
 use crate::sorting::{Place, Row};
 use crate::start::Start;
+use crate::stash::Stash;
 use crate::storage::Storage;
 use crate::tabs::Tab;
 use crate::terminals::{Rack, Seen, Spot};
@@ -273,6 +274,7 @@ pub struct App {
     loading: Option<Loading>,
     /// What was typed but not sent, for each thread and for the new one.
     pub drafts: HashMap<Option<ThreadId>, TextEdit>,
+    pub stash: Stash,
     /// An earlier message shown in the field: in which thread, how far back and as it was put there.
     pub recalled: Option<(Option<ThreadId>, usize, String)>,
     blank: TextEdit,
@@ -532,6 +534,7 @@ impl App {
             open: None,
             loading: None,
             drafts: HashMap::new(),
+            stash: Stash::default(),
             recalled: None,
             blank: TextEdit::new(""),
             attached: HashMap::new(),
@@ -681,6 +684,7 @@ impl App {
         for (draft, files) in attached.chain([(None, kept.attached)]).filter(|it| !it.1.is_empty()) {
             self.attached.entry(draft).or_default().files = files;
         }
+        self.stash.kept = kept.stash;
         self.list.grouping = kept.grouping;
         self.list.closed = kept.closed.into_iter().collect();
         // Whoever had dragged them before there was a choice keeps that order.
@@ -725,6 +729,7 @@ impl App {
             drafts: self.drafts.keys().filter_map(|it| Some(((*it)?, self.draft_of(*it)?))).collect(),
             attached: self.attached.get(&None).map(|it| it.files.clone()).unwrap_or_default(),
             attached_to: attached.filter_map(|(thread, it)| Some(((*thread)?, it.files.clone()))).collect(),
+            stash: self.stash.kept.clone(),
             grouping: self.list.grouping,
             closed: self.list.closed.iter().copied().collect(),
             order: Some(self.list.order),

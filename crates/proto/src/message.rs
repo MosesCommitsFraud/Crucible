@@ -1189,6 +1189,7 @@ reasons! {
     Unsaved Conflict "not everything in it is saved",
     Open Conflict "a terminal is open there",
     OtherMachine Invalid "the file is on another computer",
+    StashFull Invalid "no more drafts can be put aside",
     NoLog Invalid "this check has no log here",
     NoImage Invalid "this is not an image that agents can see",
     TooLarge Invalid "this image is too large",

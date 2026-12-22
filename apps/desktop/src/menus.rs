@@ -13,7 +13,7 @@ use crate::app::App;
 use crate::field::chips;
 use crate::link::{PullsAsked, PullsFound};
 
-pub use card::card;
+pub use card::{INSET, card, from_behind};
 pub use own::Own;
 
 /// More files than these are found by writing on.

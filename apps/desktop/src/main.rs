@@ -84,6 +84,7 @@ mod sorting;
 mod sounds;
 mod stand;
 mod start;
+mod stash;
 mod storage;
 mod strip;
 mod sure;

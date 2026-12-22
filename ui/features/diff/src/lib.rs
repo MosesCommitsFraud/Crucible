@@ -158,6 +158,8 @@ pub struct Review {
     /// What the user has seen, and what each file that is shown is now.
     viewed: Vec<u64>,
     prints: Vec<u64>,
+    /// The paths of those that count as seen elsewhere, whatever they are now.
+    ticks: Vec<String>,
     nothing: TextEdit,
     /// How wide all of it is, and the list without the tree.
     room: f32,
@@ -230,6 +232,11 @@ impl Review {
         };
         let order: Vec<_> = order::order(&files).into_iter().filter(|it| shown(files[*it].path())).collect();
         self.prints = order.iter().filter(|_| known).map(|it| prints[*it]).collect();
+        for (print, file) in self.prints.iter().zip(&order) {
+            if self.ticks.iter().any(|it| it == files[*file].path()) && !self.viewed.contains(print) {
+                self.viewed.push(*print);
+            }
+        }
         let mut files: Vec<_> = files.into_iter().map(Some).collect();
         self.set_files(order.into_iter().filter_map(|it| files[it].take()).collect());
     }

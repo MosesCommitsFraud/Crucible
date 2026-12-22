@@ -213,7 +213,7 @@ pub(crate) fn head<S: 'static>(
         sign_button(look, sign, texts.discard_changes).key("discard").group_opacity(0.0, 1.0).on_press(press)
     });
     let viewed = review.is_viewed(file);
-    let view = move |state: &mut S| write(state).view(file, !viewed);
+    let view = move |state: &mut S| mark(state, access, file, !viewed);
     row()
         .w_full()
         .h_full()
@@ -312,7 +312,7 @@ pub(crate) fn menu<S: 'static>(
     };
     menu = menu.item(MenuItem::new(said).key("viewed").icon(glyph).on_select(move |state: &mut S| {
         close(state);
-        write(state).view(file, !viewed);
+        mark(state, access, file, !viewed);
     }));
     let section = match offered {
         Offered::Line { row, .. } if can_discard => review.section_of(*row),
@@ -347,4 +347,11 @@ pub(crate) fn menu<S: 'static>(
         );
     }
     menu.build_overlay(&look.theme.kit, layer);
+}
+
+fn mark<S>(state: &mut S, access: Access<S>, file: usize, viewed: bool) {
+    let path = (access.write)(state).view(file, viewed);
+    if let Some(ticked) = access.ticked {
+        ticked(state, &path, viewed);
+    }
 }

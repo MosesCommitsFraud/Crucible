@@ -186,6 +186,7 @@ impl Bitbucket {
             | PullAct::DeleteBranch
             | PullAct::Revert
             | PullAct::AllowRuns
+            | PullAct::Seen { .. }
             | PullAct::Maintainers { .. } => return Err(Reason::NotOffered.into()),
         };
         self.send("PUT", &self.one(number, ""), &asked).await.map(drop)

@@ -44,6 +44,8 @@ pub struct Pulls {
     /// What one of its commits changes, in place of all of it.
     pub commit: Option<String>,
     pub commit_files: Review,
+    /// How many marks on files the server has not heard of yet.
+    pub ticking: usize,
     /// The file to go to once the changes are there.
     seeks: Option<String>,
     /// The review that is being written, beside the comments on the lines.
@@ -144,6 +146,7 @@ impl Pulls {
 impl App {
     /// Shows a pull request beside the list.
     pub fn view_pull(&mut self, project: ProjectId, number: u64) {
+        self.put_pull_by();
         let mut before = std::mem::take(&mut self.pulls);
         let desk = before.desk.next(before.viewing.is_some_and(|it| it.0 == project));
         self.pulls = Pulls {
@@ -155,6 +158,7 @@ impl App {
             no_settled: before.no_settled,
             ..Pulls::default()
         };
+        self.take_pull_up();
         if let Some(link) = &self.link {
             link.pull_detail(project, number);
         }
@@ -198,6 +202,7 @@ impl App {
     }
 
     pub fn leave_pull(&mut self) {
+        self.put_pull_by();
         (self.pulls.viewing, self.pulls.desk.large) = (None, false);
     }
 
@@ -238,6 +243,7 @@ impl App {
             self.look_at_guide();
         }
         self.place_talks();
+        self.place_ticks();
         self.look_at_check();
     }
 
@@ -332,6 +338,7 @@ impl App {
                 files.show(Some(changes));
                 self.pulls.files_failed = None;
                 self.cut_guide();
+                self.place_ticks();
             }
             Err(failure) => self.pulls.files_failed = Some(failure),
         }
@@ -539,6 +546,11 @@ impl App {
         if !self.is_in_sight(project, number) {
             return;
         }
+        if let PullAct::Seen { path, seen } = act {
+            self.pull_file_ticked(path, *seen, done.is_err());
+            self.problem = done.err().or(self.problem.take());
+            return;
+        }
         self.pulls.acting = None;
         if let Err(failure) = done {
             self.problem = Some(failure);
@@ -578,7 +590,11 @@ impl App {
                 self.put_away(Notice::Reverted);
                 self.refresh_pulls();
             }
-            PullAct::React { .. } | PullAct::Rerun { .. } | PullAct::DeleteBranch | PullAct::AllowRuns => {}
+            PullAct::React { .. }
+            | PullAct::Rerun { .. }
+            | PullAct::DeleteBranch
+            | PullAct::AllowRuns
+            | PullAct::Seen { .. } => {}
         }
         self.refresh_pull();
     }

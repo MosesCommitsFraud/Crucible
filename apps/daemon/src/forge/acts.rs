@@ -6,7 +6,7 @@ use crucible_forge::Forge;
 use crucible_proto::{Failure, PullAct, Reason};
 use serde_json::Value;
 
-use super::{FIELDS, about, ask, delete_branch, job, read, refusal, runs};
+use super::{FIELDS, about, ask, delete_branch, job, read, refusal, runs, seen};
 use crate::storage::refused;
 
 /// What `gh` is asked to do: its arguments, and what goes into it.
@@ -32,6 +32,7 @@ pub async fn act_on_pull(folder: &Path, number: u64, act: &PullAct) -> Result<()
     match act {
         PullAct::Revert => return revert(folder, number).await,
         PullAct::AllowRuns => return runs::allow(folder, number).await,
+        PullAct::Seen { path, seen } => return seen::mark(folder, number, path, *seen).await,
         _ => {}
     }
     let Asked { arguments, input } = asked(number, act).ok_or(Reason::Unknown)?;
@@ -43,7 +44,7 @@ pub async fn act_on_pull(folder: &Path, number: u64, act: &PullAct) -> Result<()
 }
 
 /// GraphQL says what went wrong in what it answers.
-fn answered(said: &Value) -> Result<(), Failure> {
+pub(super) fn answered(said: &Value) -> Result<(), Failure> {
     match said["errors"].as_array().and_then(|it| it.first()) {
         Some(error) => Err(refusal(error["message"].as_str().unwrap_or("GitHub refused it"))),
         None => Ok(()),
@@ -121,7 +122,7 @@ fn asked(number: u64, act: &PullAct) -> Option<Asked<'_>> {
             let path = format!("repos/{{owner}}/{{repo}}/pulls/{number}");
             said(&["api", "-X", "PATCH", &path, "-F", &format!("maintainer_can_modify={may}")])
         }
-        PullAct::DeleteBranch | PullAct::Revert | PullAct::AllowRuns => return None,
+        PullAct::DeleteBranch | PullAct::Revert | PullAct::AllowRuns | PullAct::Seen { .. } => return None,
     };
     Some(Asked { arguments, input })
 }

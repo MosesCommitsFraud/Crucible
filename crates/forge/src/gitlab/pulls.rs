@@ -273,6 +273,7 @@ impl GitLab {
             | PullAct::React { .. }
             | PullAct::Revert
             | PullAct::AllowRuns
+            | PullAct::Seen { .. }
             | PullAct::Maintainers { .. } => {
                 return Err(Reason::NotOffered.into());
             }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crucible_core::Input;
 use crucible_proto::{
     Blob, Came, Conversation, Failure, HandoverId, ItemKind, Mode, Parcel, ProjectId, Reason, Reply, Thread,
-    ThreadId, ThreadState,
+    ThreadId, ThreadState, without_quotes,
 };
 use tokio::sync::Mutex;
 
@@ -193,7 +193,7 @@ pub fn story(conversation: &Conversation) -> String {
         let mut answer = None;
         for item in items {
             match &item.kind {
-                ItemKind::User { text, .. } => said.push(format!("User: {}", text.trim())),
+                ItemKind::User { text, .. } => said.push(format!("User: {}", without_quotes(text.trim()))),
                 ItemKind::Text { text } if !text.trim().is_empty() => answer = Some(text.trim()),
                 _ => {}
             }

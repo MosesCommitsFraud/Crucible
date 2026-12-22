@@ -6,7 +6,7 @@ use crucible_proto::{
     Answer, Attachment, COMPACT, COMPACTS_FIRST, COMPACTS_IDLE, Came, Command, Conversation, Delivery, Event,
     FRESH, Failure, FailureKind, Gone, HandoverId, Item, ItemId, ItemKind, Origin, Point, Project,
     ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Rewound, Thread, ThreadId, ThreadState,
-    Time, Trees, Turn, TurnId, TurnState, Usage, Using, Watching,
+    Time, Trees, Turn, TurnId, TurnState, Usage, Using, Watching, without_quotes,
 };
 
 use serde::{Deserialize, Serialize};
@@ -1163,7 +1163,8 @@ fn start_turn(
     if thread.title.is_empty() {
         // An image alone has only its name.
         let first = message.1.first().map_or("", |it| &it.name);
-        thread.title = title(if message.0.trim().is_empty() { first } else { &message.0 });
+        let said = without_quotes(&message.0);
+        thread.title = title(if said.trim().is_empty() { first } else { &said });
     }
     thread.state = ThreadState::Active;
     thread.snoozed_until = None;

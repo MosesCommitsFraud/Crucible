@@ -3,11 +3,12 @@
 mod pane;
 
 use crucible_chat::Chat;
-use crucible_proto::{Attachment, Command, Conversation, Delivery, Event, Thread, ThreadId};
+use crucible_proto::{Attachment, Command, Conversation, Delivery, Event, Quote, Thread, ThreadId};
 use rune::{Mods, TextEdit, Tx};
 use serde::{Deserialize, Serialize};
 
 use crate::app::{App, Loading};
+use crate::field::chips;
 use crate::tabs::Tab;
 
 use pane::FIELD;
@@ -37,6 +38,8 @@ struct Coming {
     id: ThreadId,
     of: ThreadId,
     said: (String, Vec<Attachment>),
+    /// What the user goes on writing in it.
+    draft: Option<String>,
 }
 
 impl Default for Aside {
@@ -88,7 +91,18 @@ impl App {
         let id = ThreadId::new();
         let before = self.state.active_turn(thread).map(|it| it.id);
         let files = self.attached.remove(&self.open).map(|it| it.files).unwrap_or_default();
-        self.aside.coming = Some(Coming { id, of: thread, said: (said.trim().to_owned(), files) });
+        let coming = Coming { id, of: thread, said: (said.trim().to_owned(), files), draft: None };
+        self.aside.coming = Some(coming);
+        self.run(Command::Fork { id, thread, before, branch: None, side: true });
+    }
+
+    /// Begins a side chat with a part of an answer in its field.
+    pub fn ask_aside_about(&mut self, quote: &Quote) {
+        let Some(thread) = self.open.filter(|_| self.can_ask_aside()) else { return };
+        let id = ThreadId::new();
+        let before = self.state.active_turn(thread).map(|it| it.id);
+        let draft = Some(quote.written() + " ");
+        self.aside.coming = Some(Coming { id, of: thread, said: Default::default(), draft });
         self.run(Command::Fork { id, thread, before, branch: None, side: true });
     }
 
@@ -97,6 +111,9 @@ impl App {
         let threads = &self.state.threads;
         let Some(it) = self.aside.coming.take_if(|it| threads.contains_key(&it.id)) else { return };
         let (thread, (text, attachments)) = (it.id, it.said);
+        if let Some(draft) = it.draft {
+            self.drafts.insert(Some(thread), self.editing(draft));
+        }
         if !text.is_empty() || !attachments.is_empty() {
             self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
         }
@@ -201,7 +218,7 @@ impl App {
             return;
         }
         let Some(written) = self.drafts.get_mut(&Some(thread)) else { return };
-        let text = written.text.trim().to_owned();
+        let text = chips::source(written).trim().to_owned();
         let focused = written.focused;
         *written = TextEdit::new("");
         written.focused = focused;

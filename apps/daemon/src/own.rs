@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 
 use crucible_core::State;
-use crucible_proto::{Conversation, Failure, FailureKind, ItemKind, OwnTool, Reason, ThreadId, ThreadState};
+use crucible_proto::{
+    Conversation, Failure, FailureKind, ItemKind, OwnTool, Reason, ThreadId, ThreadState, without_quotes,
+};
 use serde_json::json;
 
 pub const RENAME: &str = "rename_thread";
@@ -622,7 +624,7 @@ pub fn recent(conversation: &Conversation) -> String {
         .items
         .iter()
         .filter_map(|it| match &it.kind {
-            ItemKind::User { text, .. } => Some(format!("User: {text}")),
+            ItemKind::User { text, .. } => Some(format!("User: {}", without_quotes(text))),
             ItemKind::Text { text } => Some(format!("Agent: {text}")),
             _ => None,
         })

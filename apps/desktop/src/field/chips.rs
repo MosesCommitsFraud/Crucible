@@ -3,11 +3,14 @@
 use std::ops::Range;
 
 use crucible_kit::{Look, split_path};
-use crucible_proto::Skill;
+use crucible_proto::{Quote, Skill, quotes_in};
 use crucible_theme::{file_icon, icons};
 use rune::{Color, PillStyle, Pixels, TextEdit};
 
 use super::lines::{Kind, lines};
+
+/// So many letters of a quote are shown.
+const QUOTED: usize = 36;
 
 /// What the agent gets.
 pub fn source(edit: &TextEdit) -> String {
@@ -31,21 +34,32 @@ pub fn path(written: &str) -> Option<&str> {
     Some(written.strip_prefix('@')?.trim_matches('"'))
 }
 
-fn label(written: &str) -> &str {
+/// The part of an answer that it stands for.
+pub fn quote(written: &str) -> Option<Quote> {
+    quotes_in(written).pop().map(|it| it.1)
+}
+
+fn label(written: &str) -> String {
+    if let Some(quote) = quote(written) {
+        let line = quote.line();
+        let short: String = line.chars().take(QUOTED).collect();
+        return if short.len() < line.len() { format!("{}…", short.trim_end()) } else { line };
+    }
     match path(written) {
-        Some(path) => split_path(path.trim_end_matches('/')).1,
-        None => written.trim_start_matches('$'),
+        Some(path) => split_path(path.trim_end_matches('/')).1.into(),
+        None => written.trim_start_matches('$').into(),
     }
 }
 
 /// Puts one in place of `range`.
 pub fn put(edit: &mut TextEdit, range: Range<usize>, written: &str) {
-    edit.replace_with_pill(range, written, label(written));
+    edit.replace_with_pill(range, written, &label(written));
 }
 
-/// Where files and skills are named in a text. The word has to be over, or it may still become another.
+/// Where files, skills and answers are named in a text. The word has to be over, or it may still become another.
 fn named(text: &str, skills: &[Skill]) -> Vec<Range<usize>> {
-    let mut found = Vec::new();
+    let quotes: Vec<_> = quotes_in(text).into_iter().map(|it| it.0).collect();
+    let mut found = quotes.clone();
     for line in lines(text).iter().filter(|it| !matches!(it.kind, Kind::Code | Kind::Fence { .. })) {
         let mut at = line.start;
         let mut in_code = false;
@@ -70,12 +84,13 @@ fn named(text: &str, skills: &[Skill]) -> Vec<Range<usize>> {
                 }
                 _ => skills.iter().any(|it| it.name == word),
             };
-            if is_over && known {
+            if is_over && known && !quotes.iter().any(|it| it.contains(&start)) {
                 found.push(start..at + length);
                 at += length;
             }
         }
     }
+    found.sort_by_key(|it| it.start);
     found
 }
 
@@ -109,7 +124,7 @@ fn write(edit: &mut TextEdit, text: &str, named: Vec<Range<usize>>) {
     for range in named {
         edit.insert(&text[at..range.start]);
         let written = &text[range.clone()];
-        edit.insert_pill(written, label(written));
+        edit.insert_pill(written, &label(written));
         at = range.end;
     }
     edit.insert(&text[at..]);
@@ -118,6 +133,9 @@ fn write(edit: &mut TextEdit, text: &str, named: Vec<Range<usize>>) {
 pub fn look(written: &str, look: &Look) -> PillStyle {
     let t = &look.theme.t;
     let bare = PillStyle::new().bg(Color::TRANSPARENT).pad_x(0.0).margin_x(0.0);
+    if written.starts_with('[') {
+        return bare.fg(t.muted_foreground).icon(&icons::QUOTE);
+    }
     match path(written) {
         Some(path) if path.ends_with('/') => bare.fg(t.mention).icon(&icons::FOLDER),
         Some(_) => bare.fg(t.mention),

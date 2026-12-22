@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use crucible_kit::{Button, KeepsFocus, Kind, Look, Size};
-use crucible_proto::{ItemId, ItemKind};
+use crucible_proto::{ItemId, ItemKind, without_quotes};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, Curve, El, Key, KeyEvent, Shadow, Tx, col, el, row, text};
 
@@ -119,7 +119,7 @@ impl Chat {
     }
 
     /// What the user wrote and what was answered in the end.
-    fn told(&self, message: usize) -> Option<(&str, Option<&str>)> {
+    fn told(&self, message: usize) -> Option<(String, Option<&str>)> {
         let mine = self.mine();
         let (item, row) = *mine.get(message)?;
         let ItemKind::User { text, .. } = &self.item(item)?.kind else { return None };
@@ -131,7 +131,7 @@ impl Chat {
             },
             _ => None,
         });
-        Some((text, answer))
+        Some((without_quotes(text), answer))
     }
 }
 
@@ -170,7 +170,7 @@ pub fn minimap<S: 'static>(chat: &Chat, look: &Look, width: f32, access: Access<
             .children(is_seen.then(|| el().w_full().h_full().radius(1.0).fill(t.foreground.alpha(0.55))))
     };
     let told = pointed.and_then(|it| Some((it, chat.told(it)?)));
-    let said = told.map_or(texts.user_message, |it| it.1.0);
+    let said = told.as_ref().map_or(texts.user_message, |it| it.1.0.as_str());
     // Few marks are lower than what a finger or an unsteady hand hits.
     let over = ((size::TARGET - high) / 2.0).max(4.0);
     let strip = el()
@@ -211,8 +211,8 @@ pub fn minimap<S: 'static>(chat: &Chat, look: &Look, width: f32, access: Access<
             button("after", &icons::CHEVRON_DOWN, texts.next_turn, after, high + 4.0),
         ]
     });
-    let card = told.map(|(message, said)| {
-        let y = message as f32 / (count - 1) as f32 * high;
+    let card = told.as_ref().map(|(message, said)| {
+        let y = *message as f32 / (count - 1) as f32 * high;
         row().key("told").absolute(32.0, y).h(0.0).center_y().child(card(look, said))
     });
     let rail = col()
@@ -238,7 +238,7 @@ pub fn minimap<S: 'static>(chat: &Chat, look: &Look, width: f32, access: Access<
 }
 
 /// What was said there, without the marks of Markdown.
-fn card(look: &Look, (said, answer): (&str, Option<&str>)) -> El {
+fn card(look: &Look, (said, answer): &(String, Option<&str>)) -> El {
     let t = &look.theme.t;
     let title = if said.trim().is_empty() { look.texts.user_message } else { said };
     let answer = answer.map(|it| {

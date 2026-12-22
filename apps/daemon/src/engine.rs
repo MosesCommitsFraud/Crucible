@@ -22,7 +22,7 @@ use crucible_proto::{
     Measured, Merging, NameKind, Named, NoticeAct, Outgoing, Prices, ProjectAction, ProjectId, PullQuery,
     PullState, Reason, ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind, SecretReference,
     Section, Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolClass,
-    Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup,
+    Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup, told_quotes,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -3596,7 +3596,7 @@ impl Worker {
     fn prompt(&self, thread: ThreadId, text: &str, attachments: &[Attachment]) -> anyhow::Result<Prompt> {
         let of = self.state.threads.get(&thread).map(|it| (it.account.clone(), it.project));
         let known = of.map_or(&[][..], |it| self.known_skills(&it));
-        Ok(Prompt::new(text, attachments)?.call(known))
+        Ok(Prompt::new(&told_quotes(text), attachments)?.call(known))
     }
 
     fn deliver(&mut self, thread: ThreadId, text: &str, attachments: &[Attachment]) {

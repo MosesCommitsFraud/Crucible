@@ -59,6 +59,11 @@ pub fn transcript<S: 'static>(
                 .key("rows")
                 .w_full()
                 .growth(GrowthSpec::default())
+                .on_selection_change(move |state: &mut S, change, tx: &mut Tx| {
+                    if !write(state).selects(change) {
+                        tx.live_only();
+                    }
+                })
                 .virtual_rows(
                     rows,
                     60.0,

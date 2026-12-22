@@ -395,9 +395,9 @@ impl App {
 
     /// Writes something at the end of the message that is being written.
     pub fn add_to_draft(&mut self, words: &str, tx: &mut Tx) {
-        let draft = self.draft().text.clone();
+        let draft = self.written_text();
         let apart = if draft.is_empty() || draft.ends_with(char::is_whitespace) { "" } else { " " };
-        *self.draft_mut() = rune::TextEdit::new(format!("{draft}{apart}{words}"));
+        self.rewrite(format!("{draft}{apart}{words}"));
         // Other fields have the same key.
         tx.focus_when_shown_in("composer", "input", false);
     }

@@ -129,10 +129,12 @@ fn terminals_share_the_view_and_the_next_one_takes_the_place_of_one_that_ends() 
         window.rt.update(move |app, tx| app.type_in(first, tx));
         window.settle();
 
-        // One that ends leaves the keyboard to the one after it, which stays as it is.
+        // One that ends leaves the keyboard to the one after it, and its shell goes on. What it said
+        // before may be gone: zsh wipes lines above its prompt when the width changes.
         enter(window, "exit");
         assert_eq!(until_there(window, 2), second);
-        assert!(on_screen(&window.rt.state, "\nother\n"));
+        enter(window, "echo again");
+        window.until(|app| on_screen(app, "\nagain\n"));
 
         // They are still like this in the next window.
         let kept = serde_json::to_string(&window.rt.state.racks).unwrap();

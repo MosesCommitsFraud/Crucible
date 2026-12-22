@@ -1,6 +1,7 @@
 //! One pull request beside the list: who wrote it, what it says, how its checks went and what it changes.
 
 mod actions;
+pub mod approve;
 pub mod asks;
 mod checks;
 mod code;
@@ -54,12 +55,12 @@ pub fn page(app: &App, look: &Look, [wide, high]: [f32; 2], layer: &mut Vec<El>)
     let compose = known.map(|it| compose::compose(app, pull, it, look, [wide, high], layer));
     page.child(head::head(app, pull, known, look, wide, layer))
         .children(code::moved(app, pull, look))
-        .child(tabs(app, known, look, wide))
+        .child(tabs(app, pull, known, look, wide))
         .child(body)
         .children(compose)
 }
 
-fn tabs(app: &App, detail: Option<&PullDetail>, look: &Look, wide: f32) -> El {
+fn tabs(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, wide: f32) -> El {
     let texts = look.texts;
     let mut all = PullTab::ALL.to_vec();
     all.retain(|it| *it != PullTab::Guide || app.guides_on());
@@ -79,7 +80,7 @@ fn tabs(app: &App, detail: Option<&PullDetail>, look: &Look, wide: f32) -> El {
     let beside = match (app.pulls.tab, detail) {
         (PullTab::Summary, Some(detail)) if detail.can.allow_runs => Some(allow_runs(app, look, room)),
         (PullTab::Summary, Some(detail)) if wide >= 480.0 => Some(standing(&detail.checks, look)),
-        (PullTab::Timeline, Some(detail)) => Some(timeline::counts(app, detail, look, room)),
+        (PullTab::Timeline, Some(detail)) => Some(timeline::counts(app, pull, detail, look, room)),
         _ => None,
     };
     row()

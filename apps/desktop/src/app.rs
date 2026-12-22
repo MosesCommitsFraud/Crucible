@@ -139,6 +139,8 @@ pub enum Notice {
     WorktreeRemoved,
     /// Another pull request was opened that takes the changes of one back.
     Reverted,
+    /// A pull request was approved.
+    Reviewed,
     /// A thread works somewhere else now.
     Moved,
     /// The files went back, and how they were before that.
@@ -168,6 +170,7 @@ impl Notice {
                 | Self::Unpinned(_)
                 | Self::Dropped(_)
                 | Self::Reverted
+                | Self::Reviewed
         )
     }
 
@@ -205,9 +208,12 @@ impl Notice {
                 *it == thread
             }
             Self::Dropped(Dropped::New(..)) => false,
-            Self::WorktreeRemoved | Self::Reverted | Self::Moved | Self::NotKept | Self::NotQueued { .. } => {
-                false
-            }
+            Self::WorktreeRemoved
+            | Self::Reverted
+            | Self::Reviewed
+            | Self::Moved
+            | Self::NotKept
+            | Self::NotQueued { .. } => false,
         }
     }
 }
@@ -2666,6 +2672,7 @@ impl App {
             Some(
                 Notice::WorktreeRemoved
                 | Notice::Reverted
+                | Notice::Reviewed
                 | Notice::Moved
                 | Notice::NotKept
                 | Notice::NotQueued { .. },

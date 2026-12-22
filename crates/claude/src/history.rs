@@ -100,9 +100,16 @@ struct Usage {
 struct Counts {
     input_tokens: Option<u64>,
     output_tokens: Option<u64>,
+    output_tokens_details: Option<Details>,
     cache_read_input_tokens: Option<u64>,
     cache_creation_input_tokens: Option<u64>,
     cache_creation: Option<Creation>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Details {
+    thinking_tokens: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -123,9 +130,12 @@ struct Iteration {
 impl Counts {
     fn tokens(&self) -> Tokens {
         let long = self.cache_creation.as_ref().and_then(|it| it.ephemeral_1h_input_tokens);
+        let thinking = self.output_tokens_details.as_ref().and_then(|it| it.thinking_tokens);
+        let output = self.output_tokens.unwrap_or(0);
         Tokens {
             input: self.input_tokens.unwrap_or(0),
-            output: self.output_tokens.unwrap_or(0),
+            output,
+            thinking: thinking.unwrap_or(0).min(output),
             cache_read: self.cache_read_input_tokens.unwrap_or(0),
             cache_write: self.cache_creation_input_tokens.unwrap_or(0),
             cache_long: long.unwrap_or(0),
@@ -226,6 +236,7 @@ mod tests {
                 "input_tokens": 10, "output_tokens": output, "cache_read_input_tokens": 100,
                 "cache_creation_input_tokens": 30, "cache_creation": { "ephemeral_1h_input_tokens": 20 },
                 "server_tool_use": { "web_search_requests": 0 },
+                "output_tokens_details": { "thinking_tokens": 2 },
             } },
         })
     }
@@ -254,7 +265,8 @@ mod tests {
             advised,
             json!({ "type": "assistant", "message": { "usage": "broken" } }),
         ]);
-        let tokens = Tokens { input: 10, output: 9, cache_read: 100, cache_write: 30, cache_long: 20 };
+        let tokens =
+            Tokens { input: 10, output: 9, thinking: 2, cache_read: 100, cache_write: 30, cache_long: 20 };
         assert_eq!((answers.len(), answers[0].tokens, answers[0].asked), (4, tokens, 1));
         assert_eq!((&*answers[0].session, answers[0].folder.as_deref()), ("s", Some("/code/idea")));
         assert_eq!((&*answers[1].model, answers[1].asked), ("claude-haiku-5-5", 0));

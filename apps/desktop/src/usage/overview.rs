@@ -1,6 +1,6 @@
 //! What was used in all: the sum, each agent's part of it, and what kinds of tokens it was.
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::{Button, Kind, Look, Size, Texts};
 use crucible_theme::{font, icons, size};
 use rune::{Color, El, TextStyle, col, el, row, text};
 
@@ -236,12 +236,23 @@ pub fn totals(used: &[Used], look: &Look, room: f32) -> El {
         count(sum.cache_read, texts),
         count(sum.input, texts),
         count(sum.output, texts),
-        money(sum.kinds.saved.max(0.0), texts),
+        saved(&sum, texts),
     ];
     five(look, room, |at| {
         let style = font::even(TextStyle::new(16.0, 500.0).lh(24.0));
         text(said[at].clone()).key("value").font(style).color(look.theme.t.foreground)
     })
+}
+
+/// What the cache saved, as far as the prices are known.
+fn saved(sum: &Sum, texts: &Texts) -> String {
+    let amount = money(sum.kinds.saved.max(0.0), texts);
+    match (sum.saved_known, sum.saved_unknown) {
+        (true, true) => texts.partial_amount.replacen("{}", &amount, 1),
+        (false, true) => texts.savings_unknown.to_owned(),
+        _ if sum.turns == 0 => texts.savings_unknown.to_owned(),
+        _ => amount,
+    }
 }
 
 /// What kinds of tokens it was, or what each kind cost.
@@ -257,26 +268,35 @@ pub fn kinds(sum: &Sum, measure: Measure, look: &Look) -> Option<El> {
     let kinds = &sum.kinds;
     // Less than half a cent is not worth a part of its own.
     let other = if sum.unsplit >= 0.005 { sum.unsplit } else { 0.0 };
+    let input = |amount: f64| (amount, texts.tokens_input, 60);
+    let read = |amount: f64| (amount, texts.tokens_cache_read, 30);
+    let write = |amount: f64| (amount, texts.tokens_cache_write, 72);
     let (title, amounts) = match measure {
         Measure::Cost => {
-            (texts.cost_by_type, [kinds.input, kinds.cache_read, kinds.cache_write, kinds.output, other])
+            let output = (kinds.output, texts.tokens_output, 100);
+            let other = (other, texts.other_costs, 44);
+            let all = [input(kinds.input), read(kinds.cache_read), write(kinds.cache_write), output, other];
+            (texts.cost_by_type, all)
         }
         Measure::Tokens => {
-            let kinds = [sum.input, sum.cache_read, sum.cache_write, sum.output, 0];
-            (texts.tokens_by_type, kinds.map(|it| it as f64))
+            let thinking = sum.thinking.min(sum.output);
+            let said = if thinking > 0 { texts.tokens_other_output } else { texts.tokens_output };
+            let all = [
+                input(sum.input as f64),
+                read(sum.cache_read as f64),
+                write(sum.cache_write as f64),
+                (thinking as f64, texts.tokens_thinking, 44),
+                ((sum.output - thinking) as f64, said, 100),
+            ];
+            (texts.tokens_by_type, all)
         }
     };
-    let names = [
-        texts.tokens_input,
-        texts.tokens_cache_read,
-        texts.tokens_cache_write,
-        texts.tokens_output,
-        texts.other_costs,
-    ];
-    let colors = [60, 30, 72, 100, 44].map(|it| ink(look, it));
-    let parts: Vec<_> =
-        amounts.into_iter().zip(names).zip(colors).filter(|((amount, _), _)| *amount > 0.0).collect();
-    let whole: f64 = amounts.iter().sum();
+    let whole: f64 = amounts.iter().map(|it| it.0).sum();
+    let parts: Vec<_> = amounts
+        .into_iter()
+        .filter(|it| it.0 > 0.0)
+        .map(|(amount, name, share)| ((amount, name), ink(look, share)))
+        .collect();
     if parts.is_empty() {
         return None;
     }

@@ -1,9 +1,9 @@
 //! Who reviews a pull request and what it is labelled with, and the lists to change either.
 
 use crucible_kit::Look;
-use crucible_proto::{Pull, PullDetail, PullFacet, Time};
-use crucible_theme::icons;
-use rune::{El, el, icon, row};
+use crucible_proto::{Pull, PullDetail, PullFacet, Reviewed, Time};
+use crucible_theme::{font, icons};
+use rune::{Color, El, TextStyle, el, icon, row, text};
 
 use super::remarks::Outcome;
 use crate::app::App;
@@ -11,6 +11,7 @@ use crate::desk::On;
 use crate::desk::panel::{small, who};
 use crate::desk::people::{FACE, chip_of, choose, labels, line, named_face, none, values};
 use crate::pull_list::filters::face;
+use crate::pull_list::row::review_sign;
 
 /// Somebody who is asked for a review or gave one, and what they said last.
 struct Reviewer {
@@ -48,14 +49,18 @@ pub fn rows(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, layer: &mu
     let open = app.pulls.desk.choosing;
 
     let reviewers = reviewers(detail);
-    let faces =
-        row().key("faces").gap(6.0).center_y().children(reviewers.iter().map(|it| reviewer(it, look)));
-    let first = if reviewers.is_empty() { none(look) } else { faces };
+    let faces = reviewers.iter().enumerate();
+    // Each lies a little over the one before it.
+    let faces = faces.map(|(at, it)| reviewer(it, look).ml(if at > 0 { -4.0 } else { 0.0 }));
+    let faces = row().key("faces").center_y().children(faces);
+    let nobody = (reviewers.is_empty() && pull.review.is_none()).then(|| none(look));
+    let faces = (!reviewers.is_empty()).then_some(faces);
+    let decided = pull.review.map(|it| decision(it, font::SMALL, look.theme.t.foreground, look));
     let picker =
         choose(app, On::Pull, PullFacet::Reviewers, &icons::USER_PLUS, texts.request_review, look, layer);
     let mut rows = vec![
         line("reviewers", &icons::USERS, texts.facet_reviewers, look)
-            .child(values(6.0).child(first).child(picker)),
+            .child(values(6.0).children(nobody).children(faces).children(decided).child(picker)),
     ];
 
     let labels = labels(app, On::Pull, &pull.labels, &detail.labels);
@@ -89,6 +94,37 @@ pub fn rows(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, layer: &mu
         );
     }
     rows
+}
+
+pub fn decision_words(it: Reviewed, look: &Look) -> &'static str {
+    match it {
+        Reviewed::Approved => look.texts.review_approved,
+        Reviewed::Refused => look.texts.review_refused,
+        Reviewed::Needed => look.texts.awaiting_review,
+    }
+}
+
+/// What the reviews come to, as a picture and in words.
+pub fn decision(it: Reviewed, style: TextStyle, ink: Color, look: &Look) -> El {
+    let words = decision_words(it, look);
+    let (glyph, color) = review_sign(look, it);
+    row()
+        .key("decision")
+        .gap(4.0)
+        .center_y()
+        .child(icon(glyph, 14.0).color(color).a11y_hidden())
+        .child(text(words).font(style).color(ink))
+}
+
+/// The review of the user themselves that still holds.
+pub fn approved_by_user(detail: &PullDetail) -> bool {
+    let own = |it: &Reviewer| it.login.eq_ignore_ascii_case(&detail.me);
+    reviewers(detail).iter().any(|it| own(it) && !it.stale && it.said == Some(Outcome::Approved))
+}
+
+/// How many approve of it as it is now.
+pub fn approvals(detail: &PullDetail) -> usize {
+    reviewers(detail).iter().filter(|it| !it.stale && it.said == Some(Outcome::Approved)).count()
 }
 
 /// The face of a reviewer, in a ring with a mark that says how they decided.

@@ -646,6 +646,7 @@ impl Translator {
         // Codex counts cached tokens as input too.
         self.usage.input += used("inputTokens").saturating_sub(read + written);
         self.usage.output += used("outputTokens");
+        self.usage.thinking += used("reasoningOutputTokens").min(used("outputTokens"));
         self.usage.cache_read += read;
         self.usage.cache_write += written;
         let size = report["modelContextWindow"].as_u64().filter(|it| *it > 0);

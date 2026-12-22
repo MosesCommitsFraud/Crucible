@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::instant;
 
 /// Those of remarks on lines come with their discussions.
-pub const QUERY: &str = "query=query($owner: String!, $name: String!, $number: Int!) { \
+pub const QUERY: &str = "query=query($owner: String!, $name: String!, $number: Int!) { viewer { login } \
     repository(owner: $owner, name: $name) { viewerPermission pullRequest(number: $number) { changedFiles locked \
     viewerCanUpdate viewerCanClose viewerCanReopen viewerCanDeleteHeadRef headRef { name } \
     viewerDidAuthor isCrossRepository maintainerCanModify headRepositoryOwner { __typename } \
@@ -33,6 +33,7 @@ pub fn add(detail: &mut PullDetail, said: &Value) {
             it.reactions.clone_from(&known.reactions);
         }
     }
+    detail.me = said["data"]["viewer"]["login"].as_str().unwrap_or_default().to_owned();
     detail.files = pull["changedFiles"].as_u64().unwrap_or_default();
     detail.commits = list("commits").iter().filter_map(|it| commit(&it["commit"])).collect();
     let yes = |name: &str| pull[name] == true;
@@ -51,6 +52,7 @@ pub fn add(detail: &mut PullDetail, said: &Value) {
         revert: state == Some(PullState::Merged) && writes,
         // Known only once the runs are looked for.
         allow_runs: false,
+        only_advises: !writes,
         maintainers: (!ended
             && ["viewerDidAuthor", "isCrossRepository"].iter().all(|it| yes(it))
             && pull["headRepositoryOwner"]["__typename"] == "User"
@@ -115,7 +117,7 @@ mod tests {
     use super::*;
 
     fn answer(state: &str) -> Value {
-        json!({ "data": { "repository": { "viewerPermission": "READ", "pullRequest": {
+        json!({ "data": { "viewer": { "login": "ana" }, "repository": { "viewerPermission": "READ", "pullRequest": {
             "changedFiles": 3, "locked": false, "viewerCanUpdate": true, "viewerCanClose": true,
             "viewerCanReopen": true, "viewerCanDeleteHeadRef": true, "state": state, "headRef": { "name": "fix" },
             "viewerDidAuthor": true, "isCrossRepository": true, "maintainerCanModify": true,
@@ -149,6 +151,7 @@ mod tests {
         let can = detail.can;
         assert!(can.close && can.draft && can.comment && !can.reopen && !can.rerun && !can.delete_branch);
         assert_eq!((can.maintainers, can.revert), (Some(true), false));
+        assert!(detail.me == "ana" && can.only_advises, "who may only read does not decide");
 
         detail.pull = pull(PullState::Merged);
         add(&mut detail, &answer("MERGED"));

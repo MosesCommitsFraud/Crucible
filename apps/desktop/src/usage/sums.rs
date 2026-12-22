@@ -23,6 +23,7 @@ pub struct Used<'a> {
     pub turns: usize,
     pub input: u64,
     pub output: u64,
+    pub thinking: u64,
     pub cache_read: u64,
     pub cache_write: u64,
     pub cost: Option<f64>,
@@ -36,15 +37,41 @@ pub struct Used<'a> {
 
 impl<'a> Used<'a> {
     pub fn turn(it: &'a SpentTurn, home: Option<&'a str>, account: Option<&'a Account>) -> Self {
-        let SpentTurn { at, input, output, cache_read, cache_write, cost, kinds, .. } = *it;
+        let SpentTurn { at, input, output, thinking, cache_read, cache_write, cost, kinds, .. } = *it;
         let place = Place::Here(it);
-        Self { at, turns: 1, input, output, cache_read, cache_write, cost, kinds, home, account, place }
+        Self {
+            at,
+            turns: 1,
+            input,
+            output,
+            thinking,
+            cache_read,
+            cache_write,
+            cost,
+            kinds,
+            home,
+            account,
+            place,
+        }
     }
 
     pub fn outside(it: &'a Use, home: Option<&'a str>, account: Option<&'a Account>) -> Self {
-        let Use { at, input, output, cache_read, cache_write, cost, kinds, .. } = *it;
+        let Use { at, input, output, thinking, cache_read, cache_write, cost, kinds, .. } = *it;
         let (turns, place) = (it.turns as usize, Place::Elsewhere(it));
-        Self { at, turns, input, output, cache_read, cache_write, cost, kinds, home, account, place }
+        Self {
+            at,
+            turns,
+            input,
+            output,
+            thinking,
+            cache_read,
+            cache_write,
+            cost,
+            kinds,
+            home,
+            account,
+            place,
+        }
     }
 
     pub fn provider(&self) -> &'a str {
@@ -62,12 +89,16 @@ pub struct Sum {
     pub turns: usize,
     pub input: u64,
     pub output: u64,
+    pub thinking: u64,
     pub cache_read: u64,
     pub cache_write: u64,
     pub cost: f64,
     pub kinds: KindCosts,
     /// What of the cost belongs to no kind of token, because the prices are not known.
     pub unsplit: f64,
+    /// Some of what was read from the cache has a known price, and some has none.
+    pub saved_known: bool,
+    pub saved_unknown: bool,
     /// Turns that do not say what they cost, and their tokens.
     pub unpriced: usize,
     pub unpriced_tokens: u64,
@@ -78,6 +109,12 @@ impl Sum {
         self.turns += used.turns;
         self.input += used.input;
         self.output += used.output;
+        self.thinking += used.thinking;
+        match used.kinds {
+            _ if used.cache_read == 0 => {}
+            Some(_) => self.saved_known = true,
+            None => self.saved_unknown = true,
+        }
         self.cache_read += used.cache_read;
         self.cache_write += used.cache_write;
         let Some(cost) = used.cost else {
@@ -109,6 +146,9 @@ impl Sum {
             turns: all.turns + it.turns,
             input: all.input + it.input,
             output: all.output + it.output,
+            thinking: all.thinking + it.thinking,
+            saved_known: all.saved_known || it.saved_known,
+            saved_unknown: all.saved_unknown || it.saved_unknown,
             cache_read: all.cache_read + it.cache_read,
             cache_write: all.cache_write + it.cache_write,
             cost: all.cost + it.cost,
@@ -207,6 +247,7 @@ mod tests {
             at,
             input: tokens,
             output: 0,
+            thinking: 0,
             cache_read: 0,
             cache_write: 0,
             cost,
@@ -238,6 +279,13 @@ mod tests {
         assert_eq!((total.unpriced, total.unpriced_tokens, total.unknown_cost()), (1, 50, false));
         assert_eq!((total.kinds, total.unsplit), (split, 0.5));
         assert_eq!(sessions(&week), 2);
+
+        // What the cache saved is only known where the price of each kind is.
+        let cached = |kinds| Used { cache_read: 5, kinds, ..Used::turn(&turns[2], None, None) };
+        let known = |used: &[Used]| (Sum::of(used).saved_known, Sum::of(used).saved_unknown);
+        assert_eq!(known(&week), (false, false), "nothing came from the cache");
+        assert_eq!(known(&[cached(None)]), (false, true));
+        assert_eq!(known(&[cached(None), cached(Some(split))]), (true, true));
 
         // The latest is the last one.
         let days = by_slot(&week, &slots(Period::Week));

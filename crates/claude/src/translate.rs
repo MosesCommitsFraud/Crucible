@@ -547,6 +547,8 @@ impl Translator {
         let used = |key: &str| line["usage"][key].as_u64().unwrap_or(0);
         self.usage.input += used("input_tokens");
         self.usage.output += used("output_tokens");
+        let thinking = line["usage"]["output_tokens_details"]["thinking_tokens"].as_u64().unwrap_or(0);
+        self.usage.thinking += thinking.min(used("output_tokens"));
         self.usage.cache_read += used("cache_read_input_tokens");
         self.usage.cache_write += used("cache_creation_input_tokens");
         if self.context > 0 {

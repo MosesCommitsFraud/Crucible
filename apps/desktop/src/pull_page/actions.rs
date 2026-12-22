@@ -8,6 +8,7 @@ use crucible_theme::icons;
 use rune::{El, Icon, Tx, icon, row};
 use rune_kit::{Menu, MenuItem, Placement};
 
+use super::approve::approve;
 use super::asks;
 use crate::app::App;
 use crate::desk::On;
@@ -56,6 +57,7 @@ pub fn actions(
         .center_y()
         .children(private)
         .children(key.and_then(|it| linked_from(app, it, look)))
+        .children(detail.and_then(|it| approve(app, pull, it, !can_merge(pull, it), wide >= 480.0, look)))
         .children(first(app, pull, detail, look, wide >= 480.0))
         .children(
             (waits_for_all(pull) && !is_own(app)).then(|| places(app, pull, look, wide >= 560.0, layer)),
@@ -75,6 +77,14 @@ fn is_own(app: &App) -> bool {
 
 fn waits_for_all(pull: &Pull) -> bool {
     matches!(pull.state, PullState::Open | PullState::Draft)
+}
+
+/// Whether the next step is to merge it.
+fn can_merge(pull: &Pull, detail: &PullDetail) -> bool {
+    let free = |it: &MergeBox| {
+        it.state != MergeState::Conflicts && it.auto.is_none() && !it.queued && !it.ways.is_empty()
+    };
+    pull.state == PullState::Open && !pull.conflicts && detail.merge.as_deref().is_some_and(free)
 }
 
 /// The next step: what most people want of it as it is now.

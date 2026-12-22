@@ -209,6 +209,7 @@ const CAN: PullCan = PullCan {
     commits: true,
     revert: true,
     allow_runs: false,
+    only_advises: false,
     maintainers: None,
 };
 
@@ -244,6 +245,7 @@ fn upgrade(app: &mut App, tab: PullTab) {
             removed: 0,
         }],
         can: PullCan { edit: false, ..CAN },
+        me: "alex-rivera".into(),
         ..PullDetail::default()
     };
     app.hear(News::PullDetail(project, number, Ok(detail)));
@@ -307,6 +309,7 @@ fn slept(app: &mut App) {
         merge: merge(),
         files: 1,
         can: CAN,
+        me: "alex-rivera".into(),
         ..PullDetail::default()
     };
     app.hear(News::PullDetail(project, number, Ok(detail)));

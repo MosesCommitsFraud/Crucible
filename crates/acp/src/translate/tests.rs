@@ -312,6 +312,7 @@ fn a_turn_costs_what_was_added_to_the_session() {
     };
     let first = turn(1.5);
     assert_eq!((first.cost, first.input, first.output, first.cache_read), (Some(0.5), 3, 3, 9));
+    assert_eq!(first.thinking, 1);
     assert_eq!(first.context, Some(Context { used: 900, size: Some(1000), compacts: None }));
     assert_eq!(turn(1.75).cost, Some(0.25));
 }

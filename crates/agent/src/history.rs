@@ -70,6 +70,8 @@ pub struct Tokens {
     /// Without what was read from the cache or written to it.
     pub input: u64,
     pub output: u64,
+    /// The part of `output` that nobody reads.
+    pub thinking: u64,
     pub cache_read: u64,
     pub cache_write: u64,
     /// The part of `cache_write` that is kept for longer, which costs more.
@@ -86,6 +88,7 @@ impl Tokens {
         Self {
             input: self.input.max(other.input),
             output: self.output.max(other.output),
+            thinking: self.thinking.max(other.thinking),
             cache_read: self.cache_read.max(other.cache_read),
             cache_write: self.cache_write.max(other.cache_write),
             cache_long: self.cache_long.max(other.cache_long),

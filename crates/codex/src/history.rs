@@ -94,6 +94,7 @@ struct Count {
     cached_input_tokens: u64,
     cache_write_input_tokens: u64,
     output_tokens: u64,
+    reasoning_output_tokens: u64,
 }
 
 impl Count {
@@ -103,6 +104,7 @@ impl Count {
         Tokens {
             input: self.input_tokens.saturating_sub(cached),
             output: self.output_tokens,
+            thinking: self.reasoning_output_tokens.min(self.output_tokens),
             cache_read: self.cached_input_tokens,
             cache_write: self.cache_write_input_tokens,
             cache_long: 0,

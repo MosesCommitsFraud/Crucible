@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use anyhow::Result;
 use crucible_client::ssh::{Found as Brought, Host, Keys, Trouble};
 use crucible_client::{Client, ClientError, Profile, Route, Sink, Update, Watching};
+use crucible_diff::{Kinds, by_kind};
 use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
@@ -153,6 +154,8 @@ pub enum News {
     PullDetail(ProjectId, u64, Result<PullDetail, Failure>),
     /// Of the whole, or of one of its commits.
     PullDiff(ProjectId, u64, Option<String>, Result<Changes, Failure>),
+    /// What the lines are for that it changes. `None` if they could not be read.
+    PullKinds(ProjectId, u64, Option<Kinds>),
     /// What was done from the page of a pull request.
     PullActed(ProjectId, u64, PullAct, Result<(), Failure>),
     /// What its branch is called here.
@@ -348,6 +351,7 @@ enum Wish {
     PullDetail(ProjectId, u64),
     CheckLog(ProjectId, String),
     PullDiff(ProjectId, u64, Option<String>),
+    PullKinds(ProjectId, u64),
     PullAct(ProjectId, u64, PullAct),
     TakePull(ProjectId, u64, bool),
     History(ProjectId, Option<String>),
@@ -492,6 +496,7 @@ impl Wish {
             | Self::PullDetail(it, _)
             | Self::CheckLog(it, _)
             | Self::PullDiff(it, ..)
+            | Self::PullKinds(it, _)
             | Self::PullAct(it, ..)
             | Self::TakePull(it, ..)
             | Self::History(it, _)
@@ -1061,6 +1066,11 @@ impl Link {
     /// Answered with [`News::PullDiff`].
     pub fn pull_diff(&self, project: ProjectId, number: u64, commit: Option<String>) {
         self.wish(Wish::PullDiff(project, number, commit));
+    }
+
+    /// Answered with [`News::PullKinds`].
+    pub fn pull_kinds(&self, project: ProjectId, number: u64) {
+        self.wish(Wish::PullKinds(project, number));
     }
 
     /// Answered with [`News::PullActed`].
@@ -1689,6 +1699,17 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::PullDiff(project, number, commit, found));
+                    });
+                }
+                Some(Wish::PullKinds(project, number)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::PullDiff { project, number, commit: None };
+                        let kinds = match client.call(call).await {
+                            Ok(Reply::Changes { changes: Some(it) }) => Some(by_kind(&it.patch)),
+                            _ => None,
+                        };
+                        report(News::PullKinds(project, number, kinds));
                     });
                 }
                 Some(Wish::Tracking(project, fetch)) => {

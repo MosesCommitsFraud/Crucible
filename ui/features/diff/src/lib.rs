@@ -26,6 +26,7 @@ use rune_kit::diff::{self, DiffMode, DiffRowMeta, DiffState, FileDiff, FileStatu
 use comments::Writing;
 pub use comments::{Comment, message};
 use find::Finding;
+pub use kinds::Kinds;
 use passing::Passing;
 use pick::{Offered, Pull};
 pub use scope::{Offers, PastCommit, Scopes};
@@ -53,6 +54,17 @@ pub struct Touched {
 
 pub fn touched(patch: &str) -> Vec<Touched> {
     diff::parse_folded(patch, CONTEXT).iter().map(Touched::of).collect()
+}
+
+/// How many lines a patch adds and takes away for each kind of file.
+pub fn by_kind(patch: &str) -> Kinds {
+    let mut all = Kinds::default();
+    for file in touched(patch) {
+        let lines = &mut all[kinds::kind(&file.path) as usize];
+        lines.0 += file.added as u64;
+        lines.1 += file.removed as u64;
+    }
+    all
 }
 
 impl Touched {

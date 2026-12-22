@@ -6,7 +6,9 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, TextStyle, col, icon, row, spacer, text};
 
 use super::filters::face;
+use super::hints;
 use super::order::{self, ELSEWHERE, Entry, outcome};
+use super::quick::Place;
 use crate::app::App;
 use crate::others::Thing;
 use crate::overview;
@@ -107,16 +109,21 @@ pub fn line(app: &App, entry: &Entry, words: &str, room: f32, look: &Look) -> El
     let small = |said: String| text(said).font(font::TINY).color(t.muted_foreground);
     let private =
         pull.private.then(|| sign((&icons::LOCK, t.muted_foreground, texts.private), 12.0, "private"));
-    let checks = outcome(pull.checks).map(|it| sign(check_sign(look, it), 14.0, "checks"));
+    let of = (project, number);
+    let checks = outcome(pull.checks).map(|it| {
+        let looks = check_sign(look, it);
+        hints::listing(sign(looks, 14.0, "checks"), of, looks.2, look)
+    });
     let review = pull.review.map(|it| sign(review_sign(look, it), 14.0, "review"));
     let signals = private.into_iter().chain(checks).chain(review);
     let count = |sign: &str, lines: u64, color| {
         text(format!("{sign}{lines}")).key(sign.to_owned()).font(font::TINY.mono()).color(color)
     };
     let changes = (pull.added + pull.removed > 0).then(|| {
-        let counts = row().key("changes").gap(4.0).center_y();
+        let counts = row().gap(4.0).center_y();
         let (added, removed) = (look.theme.added, look.theme.diff_dots.1);
-        counts.child(count("+", pull.added, added)).child(count("−", pull.removed, removed))
+        let counts = counts.child(count("+", pull.added, added)).child(count("−", pull.removed, removed));
+        hints::counted(counts, Place::Line, of, pull)
     });
     let title = row()
         .key("first")
@@ -194,5 +201,6 @@ pub fn line(app: &App, entry: &Entry, words: &str, room: f32, look: &Look) -> El
     let face = if shown { face.fill(t.foreground.alpha(0.10)) } else { face.hover(t.foreground.alpha(0.06)) };
     face.child(row().key("glyph").mt(3.0).child(state(pull, look)))
         .child(col().key("lines").grow(1.0).min_w(0.0).child(title).child(about))
+        .children(hints::deeds(app, of, pull.state, look))
         .on_press(move |app: &mut App| app.visit_pull(project, number))
 }

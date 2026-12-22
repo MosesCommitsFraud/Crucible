@@ -23,9 +23,11 @@ use crate::way::Board;
 
 mod beside;
 pub mod filters;
+pub mod hints;
 pub mod order;
 pub mod page;
 mod query;
+pub mod quick;
 pub mod row;
 
 pub use beside::{PULLS_BESIDE, beside};
@@ -182,6 +184,7 @@ pub struct PullList {
     pub scrolled: bool,
     /// The search is open in that bar.
     searching: bool,
+    pub quick: quick::Quick,
 }
 
 /// What the page has to show.

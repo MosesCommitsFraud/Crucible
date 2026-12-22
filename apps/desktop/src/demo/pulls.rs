@@ -6,6 +6,7 @@ use super::harbor::{HOUR, seed};
 use super::{MINUTE, NOW, Scene};
 use crate::app::App;
 use crate::link::{News, PullsFound};
+use crate::pull_list::quick::Place;
 
 pub const SCENES: &[Scene] = &[
     ("harbor-pulls-page", listed),
@@ -33,6 +34,29 @@ pub const SCENES: &[Scene] = &[
             let own = all.iter().filter(|it| belongs(app, project, it)).cloned().collect();
             app.hear(News::Pulls(project, asked, Ok(PullsFound { pulls: own, more: true })));
         }
+    }),
+    ("harbor-pulls-quick", |app| {
+        listed(app);
+        app.pull_list.quick.held = true;
+    }),
+    ("harbor-pulls-lines", |app| {
+        listed(app);
+        let (project, pull) = one(app, 41);
+        app.point_at_lines(Place::Line, &pull, project, true);
+        app.pull_kinds_known((project, pull.number), Some([(18, 4), (25, 9), (0, 0), (1_204, 380), (3, 0)]));
+    }),
+    ("harbor-pulls-checks", |app| {
+        listed(app);
+        let (project, pull) = one(app, 17);
+        app.peek_at_checks((project, pull.number));
+        let check = |name: &str, state| Check { name: name.into(), state, url: None, exact: None };
+        let checks = vec![
+            check("typecheck", CheckState::Failed),
+            check("build / linux", CheckState::Pending),
+            check("unit tests", CheckState::Passed),
+            check("lint", CheckState::Passed),
+        ];
+        app.quick_detail_known((project, pull.number), &Ok(PullDetail { checks, ..PullDetail::default() }));
     }),
     ("harbor-pulls-loading", |app| {
         seed(app);
@@ -62,6 +86,12 @@ pub fn listed(app: &mut App) {
     seed(app);
     app.show_pulls();
     answer(app, &all());
+}
+
+fn one(app: &App, number: u64) -> (ProjectId, Pull) {
+    let pull = all().into_iter().find(|it| it.number == number).expect("it is listed");
+    let project = app.state.projects.keys().find(|it| belongs(app, **it, &pull));
+    (*project.expect("it has a project"), pull)
 }
 
 /// What the forge says to all that was asked, each project with its own.

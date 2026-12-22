@@ -240,3 +240,51 @@ fn a_project_leads_to_its_own_pull_requests() {
     let id = project(&window, "harbor-api");
     assert_eq!(known(&window.rt.state.pull_list, id), Some(1));
 }
+
+#[test]
+fn shift_offers_what_can_be_done_with_a_pull_request_at_once() {
+    let mut window = listed();
+    let offered = |window: &Window, name: &str| {
+        let all = window.rt.elements().into_iter();
+        all.filter(|it| !it.exiting && it.path.ends_with(&format!("/deeds/{name}"))).count()
+    };
+    assert_eq!(offered(&window, "close"), 0);
+    window.rt.update(|app, _| app.pull_list.quick.held = true);
+    window.settle();
+    // A draft is made ready before it can be merged.
+    assert_eq!((offered(&window, "close"), offered(&window, "merge"), offered(&window, "ready")), (4, 3, 1));
+    window.rt.update(|app, _| app.pull_list.quick.held = false);
+    window.settle();
+    assert_eq!(offered(&window, "close"), 0);
+}
+
+#[test]
+fn how_many_lines_differ_says_what_they_are_for() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 820.0), |app| *app = scene("harbor-pulls-lines"));
+    window.settle();
+    assert!(window.shows(texts.kind_tests) && window.shows(texts.kind_made));
+    assert!(!window.shows(texts.kind_mocks), "none of them changed");
+    let of = window.rt.state.pull_list.quick.pointed.unwrap().1;
+    // What could not be read is asked for again.
+    window.rt.update(|app, _| app.pull_kinds_known(of, None));
+    window.settle();
+    assert!(!window.shows(texts.kind_tests) && window.rt.state.pull_list.quick.kinds(of).is_none());
+}
+
+#[test]
+fn the_checks_of_a_line_lead_to_their_page() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 820.0), |app| *app = scene("harbor-pulls-checks"));
+    window.settle();
+    assert!(window.shows("typecheck") && !window.shows("unit tests"), "what is done is left out at first");
+    window.click_text(texts.show_all);
+    window.settle();
+    assert!(window.shows("unit tests"));
+    let of = window.rt.state.pull_list.quick.peek.as_ref().unwrap().of;
+    window.click("/check-1/details");
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.pull_list.quick.peek.is_none() && app.pulls.viewing == Some(of));
+    assert_eq!(app.pulls.check.as_deref(), Some("build / linux"));
+}

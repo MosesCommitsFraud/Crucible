@@ -176,6 +176,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     attach::dialog(app, &look, cx.window_size(), &mut layer);
     attach::diagram_dialog(app, &look, cx.window_size(), &mut layer);
     crate::html::dialog(app, &look, cx.window_size(), &mut layer);
+    crate::pull_list::hints::overlays(app, &look, &mut layer);
     toasts::stack(app, &look, cx.window_size().0, &mut layer);
     quitting::hint(app, &look, cx.window_size(), &mut layer);
     let (wide, high) = cx.window_size();

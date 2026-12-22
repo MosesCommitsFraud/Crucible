@@ -21,6 +21,7 @@ fn learn(app: &mut App, project: ProjectId, home: &str, within: &str) {
         branch: None,
         branches: Vec::new(),
         servers: Vec::new(),
+        usual: None,
         home: Some(home.into()),
         within: Some(within.into()),
         address: None,

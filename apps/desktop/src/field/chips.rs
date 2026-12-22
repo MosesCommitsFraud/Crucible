@@ -1,0 +1,184 @@
+//! Files and skills in a message stand there by their name with a sign. Each remembers how it is written in full.
+
+use std::ops::Range;
+
+use crucible_kit::{Look, split_path};
+use crucible_proto::Skill;
+use crucible_theme::{file_icon, icons};
+use rune::{Color, PillStyle, Pixels, TextEdit};
+
+use super::lines::{Kind, lines};
+
+/// What the agent gets.
+pub fn source(edit: &TextEdit) -> String {
+    let mut all = String::with_capacity(edit.text.len());
+    let mut at = 0;
+    for (range, id) in edit.pills() {
+        all.push_str(&edit.text[at..range.start]);
+        all.push_str(id);
+        at = range.end;
+    }
+    all + &edit.text[at..]
+}
+
+/// How a file or a folder is written. With a space in it, a path needs quotes.
+pub fn file(path: &str) -> String {
+    if path.contains(' ') { format!("@\"{path}\"") } else { format!("@{path}") }
+}
+
+/// The path in what [`file`] wrote.
+pub fn path(written: &str) -> Option<&str> {
+    Some(written.strip_prefix('@')?.trim_matches('"'))
+}
+
+fn label(written: &str) -> &str {
+    match path(written) {
+        Some(path) => split_path(path.trim_end_matches('/')).1,
+        None => written.trim_start_matches('$'),
+    }
+}
+
+/// Puts one in place of `range`.
+pub fn put(edit: &mut TextEdit, range: Range<usize>, written: &str) {
+    edit.replace_with_pill(range, written, label(written));
+}
+
+/// Where files and skills are named in a text. The word has to be over, or it may still become another.
+fn named(text: &str, skills: &[Skill]) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    for line in lines(text).iter().filter(|it| !matches!(it.kind, Kind::Code | Kind::Fence { .. })) {
+        let mut at = line.start;
+        let mut in_code = false;
+        while let Some(letter) = text[at..line.end].chars().next() {
+            let start = at;
+            at += letter.len_utf8();
+            in_code ^= letter == '`';
+            let begins = text[line.start..start].chars().next_back().is_none_or(char::is_whitespace);
+            if in_code || !begins || !matches!(letter, '@' | '$') {
+                continue;
+            }
+            let rest = &text[at..line.end];
+            let length = match rest.strip_prefix('"').and_then(|it| it.find('"')) {
+                Some(quoted) if letter == '@' => quoted + 2,
+                _ => rest.find(char::is_whitespace).unwrap_or(rest.len()),
+            };
+            let word = &rest[..length];
+            let is_over = text[at + length..].starts_with(char::is_whitespace);
+            let known = match letter {
+                '@' => {
+                    word.contains(['/', '.']) && !word.contains('@') && !word.ends_with(['.', ',', ':', ')'])
+                }
+                _ => skills.iter().any(|it| it.name == word),
+            };
+            if is_over && known {
+                found.push(start..at + length);
+                at += length;
+            }
+        }
+    }
+    found
+}
+
+/// A text to go on writing.
+pub fn edit(text: impl Into<String>, skills: &[Skill]) -> TextEdit {
+    let text = text.into();
+    let named = named(&text, skills);
+    if named.is_empty() {
+        return TextEdit::new(text);
+    }
+    let mut edit = TextEdit::new("");
+    write(&mut edit, &text, named);
+    let mut whole = TextEdit::new(edit.text.clone());
+    // Nobody can take back what was there from the start.
+    whole.set_marks(edit.marks().to_vec());
+    whole
+}
+
+/// Writes what was pasted. Returns whether there is anything in it that is more than text.
+pub fn paste(edit: &mut TextEdit, text: &str, skills: &[Skill]) -> bool {
+    let named = named(text, skills);
+    if named.is_empty() {
+        return false;
+    }
+    edit.undo_group(|edit| write(edit, text, named));
+    true
+}
+
+fn write(edit: &mut TextEdit, text: &str, named: Vec<Range<usize>>) {
+    let mut at = 0;
+    for range in named {
+        edit.insert(&text[at..range.start]);
+        let written = &text[range.clone()];
+        edit.insert_pill(written, label(written));
+        at = range.end;
+    }
+    edit.insert(&text[at..]);
+}
+
+pub fn look(written: &str, look: &Look) -> PillStyle {
+    let t = &look.theme.t;
+    let bare = PillStyle::new().bg(Color::TRANSPARENT).pad_x(0.0).margin_x(0.0);
+    match path(written) {
+        Some(path) if path.ends_with('/') => bare.fg(t.mention).icon(&icons::FOLDER),
+        Some(_) => bare.fg(t.mention),
+        None => bare.fg(t.skill).icon(&icons::BOX),
+    }
+}
+
+/// The sign of a file, which has a colour of its own.
+pub fn picture(written: &str, dark: bool) -> Option<Pixels> {
+    path(written).filter(|it| !it.ends_with('/')).and_then(|it| file_icon(it).picture(dark))
+}
+
+#[cfg(test)]
+mod tests {
+    use crucible_proto::SkillSource;
+
+    use super::*;
+
+    fn skills() -> Vec<Skill> {
+        let skill = Skill {
+            name: "review".into(),
+            detail: String::new(),
+            text: "/review".into(),
+            switched_off: false,
+            source: Some(SkillSource::Personal),
+        };
+        vec![skill]
+    }
+
+    #[test]
+    fn a_message_keeps_what_stands_behind_its_chips() {
+        let said = "Look at @src/a_b.rs and @\"my notes/x.md\" with $review now";
+        let edit = edit(said, &skills());
+        assert_eq!(edit.text, "Look at a_b.rs and x.md with review now");
+        assert_eq!(source(&edit), said);
+    }
+
+    #[test]
+    fn only_names_that_are_over_become_chips() {
+        for said in [
+            "@src/a.rs",
+            "Ask @reviewer now",
+            "$20 or $nothing at all",
+            "me@home.org now",
+            "`@src/a.rs ` now",
+            "```\n@src/a.rs now\n```",
+            "see @src/a.rs, then",
+        ] {
+            assert_eq!(edit(said, &skills()).pills().count(), 0, "{said}");
+        }
+        assert_eq!(edit("@src/a.rs\nnow", &skills()).pills().count(), 1);
+    }
+
+    #[test]
+    fn what_is_pasted_gets_its_chips() {
+        let mut edit = TextEdit::new("See ");
+        edit.set_caret(4);
+        assert!(!paste(&mut edit, "nothing", &[]));
+        assert!(paste(&mut edit, "@src/a.rs there", &[]));
+        assert_eq!((edit.text.as_str(), source(&edit).as_str()), ("See a.rs there", "See @src/a.rs there"));
+        edit.undo();
+        assert_eq!(edit.text, "See ");
+    }
+}

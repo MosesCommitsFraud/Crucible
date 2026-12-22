@@ -7,7 +7,7 @@ use super::{MINUTE, NOW, Scene};
 use crate::app::App;
 use crate::link::{News, PullsFound};
 
-pub const SCENES: [Scene; 8] = [
+pub const SCENES: &[Scene] = &[
     ("harbor-pulls-page", listed),
     ("harbor-pulls-filter", |app| {
         listed(app);

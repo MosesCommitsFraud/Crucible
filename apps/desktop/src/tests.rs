@@ -4,6 +4,7 @@
 
 mod chat;
 mod defaults;
+mod field;
 mod frame;
 mod notices;
 mod pulls;
@@ -5808,7 +5809,7 @@ fn words_are_found_in_the_conversation_also_where_it_is_folded() {
 #[test]
 fn a_skill_goes_into_the_message() {
     let mut window = Window::new(|app| *app = scene("slash"));
-    let written = |window: &Window| window.rt.state.draft().text.clone();
+    let written = |window: &Window| window.rt.state.written_text();
     window.click("/line/text/input");
     window.press(Key::Text("review".into()));
     window.press(Key::Enter);
@@ -6298,7 +6299,7 @@ fn files_are_named_in_a_message() {
     assert_eq!(offered(&window), ["src/log/writer.rs"]);
     window.press(Key::Enter);
     window.settle();
-    assert_eq!(window.rt.state.draft().text, "Warum leert @src/log/writer.rs ");
+    assert_eq!(window.rt.state.written_text(), "Warum leert @src/log/writer.rs ");
     assert!(offered(&window).is_empty());
 
     // Escape leaves the word as it is, and the next sign offers files again.
@@ -6314,7 +6315,7 @@ fn files_are_named_in_a_message() {
     }
     window.settle();
     window.click("/menu/lines/offer-0");
-    assert!(window.rt.state.draft().text.ends_with(" @src/main.rs "));
+    assert!(window.rt.state.written_text().ends_with(" @src/main.rs "));
 }
 
 #[test]
@@ -6344,11 +6345,11 @@ fn skills_and_pull_requests_are_named_in_the_middle_of_a_message() {
     write(&mut window, "Look with $contr");
     assert_eq!(offered(&mut window), ["check-contrast"]);
     window.press(Key::Tab);
-    assert_eq!(window.rt.state.draft().text, "Look with $check-contrast ");
+    assert_eq!(window.rt.state.written_text(), "Look with $check-contrast ");
     window.press(Key::Text("at #sett".into()));
     assert_eq!(offered(&mut window), ["#42"]);
     window.press(Key::Enter);
-    assert_eq!(window.rt.state.draft().text, "Look with $check-contrast at #42 ");
+    assert_eq!(window.rt.state.written_text(), "Look with $check-contrast at #42 ");
     assert!(offered(&mut window).is_empty());
 
     // What fits nothing is said, and Enter belongs to the message again.
@@ -6359,7 +6360,7 @@ fn skills_and_pull_requests_are_named_in_the_middle_of_a_message() {
     write(&mut window, "$");
     window.press(Key::Up);
     window.press(Key::Enter);
-    assert_eq!(window.rt.state.draft().text, "$release-notes ");
+    assert_eq!(window.rt.state.written_text(), "$release-notes ");
 }
 
 /// All the agent said in the open thread. The scripted one also reads out what the app tells it.

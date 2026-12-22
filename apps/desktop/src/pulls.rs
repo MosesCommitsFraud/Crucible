@@ -330,7 +330,7 @@ impl App {
         let written = format!("{asked}\n\n{}", crucible_diff::message(&comments, texts));
         self.pulls.files.set_comments(Vec::new());
         self.new_thread(Some(project));
-        *self.draft_mut() = TextEdit::new(&written);
+        self.rewrite(written);
     }
 
     pub fn show_issues(&mut self) {
@@ -380,7 +380,7 @@ impl App {
     pub(crate) fn hand_over(&mut self, written: &str, tx: &mut Tx) {
         let viewing = self.pulls.viewing.filter(|_| self.board == Some(Board::Pulls));
         self.new_thread(viewing.map(|it| it.0).or(self.project()));
-        *self.draft_mut() = TextEdit::new(written);
+        self.rewrite(written);
         tx.focus_when_shown_in("composer", "input", false);
     }
 

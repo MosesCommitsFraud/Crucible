@@ -62,7 +62,7 @@ impl App {
     /// The message that was taken back leaves the composer, unless it was changed there.
     fn forget_words(&mut self) {
         let Some(said) = self.rewound().map(|it| self.said(it)) else { return };
-        if self.draft().text.trim() == said.0.trim() {
+        if self.written_text().trim() == said.0.trim() {
             *self.draft_mut() = TextEdit::new("");
             if self.attached() == said.1 {
                 self.attached.remove(&self.open);
@@ -118,7 +118,7 @@ impl App {
             if it.turn.is_none() {
                 self.open(it.thread);
             } else if let Some(before) = self.chat.rewound()
-                && self.draft().text.trim() == self.said(before).0.trim()
+                && self.written_text().trim() == self.said(before).0.trim()
             {
                 *self.draft_mut() = TextEdit::new("");
                 self.attached.remove(&self.open);

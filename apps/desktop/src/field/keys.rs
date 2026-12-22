@@ -84,7 +84,10 @@ pub fn new_line(edit: &mut TextEdit) {
                 split(edit, &line, &sign);
                 renumber(edit);
             }
-            Kind::Quote => split(edit, &line, &edit.text[line.start..line.body].to_owned()),
+            Kind::Quote => {
+                let sign = edit.text[line.start..line.body].to_owned();
+                split(edit, &line, &sign);
+            }
             Kind::Heading(_) if edit.focus <= line.body && !is_empty => {
                 change(edit, line.start..line.start, "\n");
                 let caret = edit.focus.max(line.body + 1);
@@ -337,6 +340,18 @@ fn surround(edit: &mut TextEdit, open: &str, close: &str) {
     put(edit, start..start, open);
     let (start, end) = (start + open.len(), end + open.len());
     (edit.anchor, edit.focus) = if forward { (start, end) } else { (end, start) };
+}
+
+/// Ticks the task whose line begins at `start`, or takes the tick away.
+pub fn tick(edit: &mut TextEdit, start: usize) {
+    let lines = lines(&edit.text);
+    let line = lines[line_at(&lines, start)];
+    if let Kind::Item { sign: Sign::Task(done), .. } = line.kind
+        && let Some(open) = edit.text[line.start..line.body].find('[')
+    {
+        let at = line.start + open + 1;
+        change(edit, at..at + 1, if done { " " } else { "x" });
+    }
 }
 
 /// Typing a bracket, a quotation mark or a mark puts a pair of them around what is selected.

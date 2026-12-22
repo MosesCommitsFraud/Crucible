@@ -10,6 +10,7 @@ use crucible_proto::{Failure, ProjectId, Pull, PullQuery, Skill, TerminalPlace};
 use rune::{Key, KeyEvent, Tx};
 
 use crate::app::App;
+use crate::field::chips;
 use crate::link::{PullsAsked, PullsFound};
 
 pub use card::card;
@@ -318,19 +319,27 @@ impl App {
             return;
         }
         let skill = |at: usize| self.known_skills().get(at);
-        // With a space in it, a path needs quotes.
-        let file =
-            |path: &str| if path.contains(' ') { format!("@\"{path}\" ") } else { format!("@{path} ") };
         let words = match offer {
             Offer::Own(_) => String::new(),
             Offer::Command(at) => skill(*at).map_or_else(String::new, |it| format!("{} ", it.text)),
             Offer::Skill(at) => skill(*at).map_or_else(String::new, |it| format!("${} ", it.name)),
-            Offer::File(path) | Offer::Folder(path) => file(path),
+            Offer::File(path) | Offer::Folder(path) => chips::file(path) + " ",
             Offer::Pull(number) => format!("#{number} "),
         };
+        let chip = matches!(offer, Offer::Skill(_) | Offer::File(_) | Offer::Folder(_));
+        // An answer is given in plain words.
+        let chip = chip && self.question().is_none();
         let draft = self.draft_mut();
         draft.anchor = start;
-        draft.insert(&words);
+        if chip {
+            let (from, to) = draft.range();
+            draft.undo_group(|draft| {
+                chips::put(draft, from..to, words.trim_end());
+                draft.insert(" ");
+            });
+        } else {
+            draft.insert(&words);
+        }
         self.menus.line = 0;
         if let Offer::Own(own) = offer {
             self.do_own(*own, tx);

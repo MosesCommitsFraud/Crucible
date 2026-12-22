@@ -34,6 +34,7 @@ use crate::context::Inspected;
 use crate::daemon::Daemon;
 use crate::deleting::{Deleting, Doom};
 use crate::emblem::Emblems;
+use crate::field::chips;
 use crate::files::{Editor, Listing};
 use crate::header::Head;
 use crate::link::{Link, News};
@@ -270,7 +271,7 @@ pub struct App {
     pub open: Option<ThreadId>,
     loading: Option<Loading>,
     /// What was typed but not sent, for each thread and for the new one.
-    drafts: HashMap<Option<ThreadId>, TextEdit>,
+    pub drafts: HashMap<Option<ThreadId>, TextEdit>,
     /// An earlier message shown in the field: in which thread, how far back and as it was put there.
     pub recalled: Option<(Option<ThreadId>, usize, String)>,
     blank: TextEdit,
@@ -659,7 +660,8 @@ impl App {
         let (memory, kept) = Memory::open(folder)?;
         let drafts = kept.drafts.into_iter().map(|(thread, text)| (Some(thread), text));
         for (thread, text) in drafts.chain([(None, kept.draft)]).filter(|it| !it.1.is_empty()) {
-            self.drafts.entry(thread).or_insert_with(|| TextEdit::new(text));
+            let edit = self.editing(text);
+            self.drafts.entry(thread).or_insert(edit);
         }
         let attached = kept.attached_to.into_iter().map(|(thread, files)| (Some(thread), files));
         for (draft, files) in attached.chain([(None, kept.attached)]).filter(|it| !it.1.is_empty()) {
@@ -703,11 +705,10 @@ impl App {
     }
 
     fn kept(&self) -> memory::Kept {
-        let written = self.drafts.iter().filter(|it| !it.1.text.trim().is_empty());
         let attached = self.attached.iter().filter(|it| !it.1.files.is_empty());
         memory::Kept {
-            draft: self.drafts.get(&None).map(|it| it.text.clone()).unwrap_or_default(),
-            drafts: written.filter_map(|(thread, it)| Some(((*thread)?, it.text.clone()))).collect(),
+            draft: self.draft_of(None).unwrap_or_default(),
+            drafts: self.drafts.keys().filter_map(|it| Some(((*it)?, self.draft_of(*it)?))).collect(),
             attached: self.attached.get(&None).map(|it| it.files.clone()).unwrap_or_default(),
             attached_to: attached.filter_map(|(thread, it)| Some(((*thread)?, it.files.clone()))).collect(),
             grouping: self.list.grouping,
@@ -1581,7 +1582,7 @@ impl App {
     pub fn take_draft(&mut self, next: Option<ThreadId>) -> String {
         let Some(written) = self.drafts.remove(&self.open) else { return String::new() };
         self.drafts.entry(next).or_insert_with(|| TextEdit::new("")).focused = written.focused;
-        written.text.trim().to_owned()
+        chips::source(&written).trim().to_owned()
     }
 
     /// The open thread's account. For a new one the chosen one, or the first that works.
@@ -1674,7 +1675,7 @@ impl App {
         if let Some(request) = self.asked().map(|it| it.id) {
             return self.refuse_in_words(request);
         }
-        let text = self.draft().text.trim().to_owned();
+        let text = self.written_text().trim().to_owned();
         let mut others = Vec::new();
         let thread = match self.open {
             Some(thread) => thread,
@@ -1805,11 +1806,12 @@ impl App {
 
     /// Puts a message into the draft, above what is there now.
     pub fn write_again(&mut self, mut text: String, attachments: Vec<Attachment>) {
-        let draft = self.draft().text.trim();
+        let written = self.written_text();
+        let draft = written.trim();
         if !draft.is_empty() {
             text = format!("{text}\n\n{draft}");
         }
-        *self.draft_mut() = TextEdit::new(text);
+        self.rewrite(text);
         if !attachments.is_empty() {
             self.attached.entry(self.open).or_default().files.splice(..0, attachments);
         }

@@ -400,14 +400,14 @@ impl App {
 
     /// Puts something from a terminal or a file into the message that is being written, after this heading.
     pub fn quote(&mut self, heading: &str, words: &str, tx: &mut Tx) {
-        let draft = self.draft().text.clone();
+        let draft = self.written_text();
         let before =
             if draft.trim().is_empty() { String::new() } else { format!("{}\n\n", draft.trim_end()) };
         // Longer than any fence in it.
         let longest = words.split(|it| it != '`').map(str::len).max().unwrap_or_default();
         let fence = "`".repeat(longest.max(2) + 1);
         let all = format!("{before}{heading}{fence}\n{}\n{fence}\n\n", words.trim_end());
-        *self.draft_mut() = rune::TextEdit::new(all);
+        self.rewrite(all);
         // Other fields have the same key.
         tx.focus_when_shown_in("composer", "input", false);
     }

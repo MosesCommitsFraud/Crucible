@@ -452,6 +452,8 @@ pub struct App {
     /// How often that was asked, and the newest question it answers.
     pub leaving_asked: u64,
     pub leaving_known: u64,
+    /// When the servers of the threads were last asked what is new there.
+    fetched: HashMap<ThreadId, Time>,
     /// The pull request of a thread's branch, as the forge said last.
     pub pull: Option<(ThreadId, Pull)>,
     /// The forge says that this thread's branch has none.
@@ -668,6 +670,7 @@ impl App {
             leaving: None,
             leaving_asked: 0,
             leaving_known: 0,
+            fetched: HashMap::new(),
             pull: None,
             no_pull: None,
             storage: Storage::default(),
@@ -1014,6 +1017,9 @@ impl App {
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
             News::Outgoing(thread, asked, found) => self.outgoing_answered(thread, asked, found),
             News::Committed(thread, found) => self.committed(thread, found),
+            News::CaughtUp(thread, result) => self.caught_up(thread, result),
+            News::ForgeHosts(found) => self.forge_hosts_known(found),
+            News::Published(thread, result) => self.published(thread, result),
             News::Uncommitted(thread, found) => self.uncommitted_known(thread, found),
             News::Pull(thread, pull, missing) => self.pulled(thread, pull, missing),
             News::Pulls(project, asked, found) => {
@@ -1309,7 +1315,14 @@ impl App {
                 self.looking = Some(Looking { thread, span: span.clone(), ignore_space, again: false });
                 link.changes(thread, span, ignore_space);
                 self.leaving_asked += 1;
-                link.outgoing(thread, self.leaving_asked);
+                link.outgoing(thread, self.leaving_asked, false);
+                // What the server has now may take a while, so that is a question of its own.
+                let now = (self.clock)();
+                if self.fetched.get(&thread).is_none_or(|it| now.saturating_sub(*it) > crate::sync::FRESH) {
+                    self.fetched.insert(thread, now);
+                    self.leaving_asked += 1;
+                    link.outgoing(thread, self.leaving_asked, true);
+                }
             }
         }
     }

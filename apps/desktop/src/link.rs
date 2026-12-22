@@ -11,12 +11,13 @@ use crucible_files::{Change, Save};
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, Attachment, Blob, Call, Changes, Cloning, Command, Content, Conversation, Cookies, Discussing,
-    Elsewhere, Failure, FailureKind, Files, Folder, Found, Issue, IssueAct, IssueDetail, IssuePlace,
-    IssueSource, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Logged, Measured, MergeAct,
-    Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId, Pull, PullAct, PullDetail, PullEdit,
-    PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository, Run,
-    RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent, TerminalData, TerminalId, TerminalPlace,
-    ThreadId, Time, Touched, Verdict, WorktreeSetup, Writing, WritingNow,
+    Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found, Issue, IssueAct, IssueDetail,
+    IssuePlace, IssueSource, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Logged, Measured,
+    MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program, ProjectId, Publish, Published, Pull,
+    PullAct, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail,
+    ReleaseDraft, Reply, Repository, Run, RunAct, RunDetail, Said, Section, Server, Skill, Span, Spent,
+    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, Touched, Verdict, WorktreeSetup, Writing,
+    WritingNow,
 };
 use tokio::sync::mpsc;
 
@@ -115,6 +116,10 @@ pub enum News {
     Outgoing(ThreadId, u64, Option<Outgoing>),
     /// The same after a commit whose push is still under way.
     Committed(ThreadId, Option<Outgoing>),
+    /// How many commits came, and how the branch stands now.
+    CaughtUp(ThreadId, Result<(usize, Option<Outgoing>), Failure>),
+    ForgeHosts(Result<Vec<ForgeHost>, Failure>),
+    Published(ThreadId, Result<Published, Failure>),
     /// The files that a commit in the folder of a thread would take.
     Uncommitted(ThreadId, Result<Vec<Touched>, Failure>),
     /// The pull request of a thread's branch, if there is one the forge knows.
@@ -310,7 +315,7 @@ enum Wish {
     ChangesSince(ThreadId, Kept),
     Discard(ThreadId, Option<Kept>, Vec<String>, Option<Section>),
     Restore(ThreadId, Kept),
-    Outgoing(ThreadId, u64),
+    Outgoing(ThreadId, u64, bool),
     Pull(ThreadId),
     Pulls(ProjectId, PullsAsked),
     PullDetail(ProjectId, u64),
@@ -355,6 +360,9 @@ enum Wish {
     ActOnPull(ThreadId, Call),
     /// Whether it is also pushed, and whether an empty message is written by a model.
     Commit(ThreadId, Part, bool),
+    CatchUp(ThreadId),
+    ForgeHosts(ThreadId),
+    Publish(ThreadId, Publish),
     Uncommitted(ThreadId),
     Push(ThreadId),
     Storage,
@@ -430,8 +438,11 @@ impl Wish {
             | Self::ChangesSince(it, _)
             | Self::Discard(it, ..)
             | Self::Restore(it, _)
-            | Self::Outgoing(it, _)
+            | Self::Outgoing(it, ..)
             | Self::Uncommitted(it)
+            | Self::CatchUp(it)
+            | Self::ForgeHosts(it)
+            | Self::Publish(it, _)
             | Self::Pull(it)
             | Self::ActOnPull(it, _)
             | Self::Commit(it, ..)
@@ -906,8 +917,8 @@ impl Link {
         self.wish(Wish::Discard(thread, since, paths, section));
     }
 
-    pub fn outgoing(&self, thread: ThreadId, asked: u64) {
-        self.wish(Wish::Outgoing(thread, asked));
+    pub fn outgoing(&self, thread: ThreadId, asked: u64, fetch: bool) {
+        self.wish(Wish::Outgoing(thread, asked, fetch));
     }
 
     pub fn pull(&self, thread: ThreadId) {
@@ -1123,6 +1134,21 @@ impl Link {
     /// With `write`, a model writes the message if it is empty.
     pub fn commit(&self, thread: ThreadId, part: Part, push: bool) {
         self.wish(Wish::Commit(thread, part, push));
+    }
+
+    /// Answered with [`News::CaughtUp`].
+    pub fn catch_up(&self, thread: ThreadId) {
+        self.wish(Wish::CatchUp(thread));
+    }
+
+    /// Those of the computer this thread is on. Answered with [`News::ForgeHosts`].
+    pub fn forge_hosts(&self, thread: ThreadId) {
+        self.wish(Wish::ForgeHosts(thread));
+    }
+
+    /// Answered with [`News::Published`].
+    pub fn publish(&self, thread: ThreadId, publish: Publish) {
+        self.wish(Wish::Publish(thread, publish));
     }
 
     /// Answered with [`News::Uncommitted`].
@@ -1412,11 +1438,11 @@ async fn serve(
                         _ => None,
                     });
                 }
-                Some(Wish::Outgoing(thread, asked)) => {
+                Some(Wish::Outgoing(thread, asked, fetch)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         // The changes already say if Git does not answer.
-                        if let Ok(found) = leave(&client, Call::Outgoing { thread }).await {
+                        if let Ok(found) = leave(&client, Call::Outgoing { thread, fetch }).await {
                             report(News::Outgoing(thread, asked, found));
                         }
                     });
@@ -1846,6 +1872,37 @@ async fn serve(
                     tokio::spawn(async move {
                         report(News::Pulled(thread, match client.call(call).await {
                             Ok(Reply::Pull { pull, .. }) => Ok(pull.map(|it| *it)),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::CatchUp(thread)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::CaughtUp(thread, match client.call(Call::CatchUp { thread }).await {
+                            Ok(Reply::CaughtUp { taken, outgoing }) => Ok((taken, outgoing)),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::ForgeHosts(_)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::ForgeHosts(match client.call(Call::ForgeHosts).await {
+                            Ok(Reply::ForgeHosts { hosts }) => Ok(hosts),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::Publish(thread, publish)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::Publish { thread, publish };
+                        report(News::Published(thread, match client.call(call).await {
+                            Ok(Reply::Published { published }) => Ok(published),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         }));

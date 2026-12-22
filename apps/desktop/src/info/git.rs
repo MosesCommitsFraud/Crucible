@@ -158,13 +158,18 @@ impl Act {
             Self::Push(Onward::Open) => texts.push_pull,
             Self::Push(_) => texts.push,
             Self::Open => texts.create_pull,
+            Self::CatchUp => texts.git_pull,
+            Self::Publish => texts.publish_repository,
         }
     }
 
     fn sign(self, github: bool) -> &'static Icon {
         match self {
             Self::Commit(Onward::Stay) => &icons::GIT_COMMIT_HORIZONTAL,
-            Self::Commit(Onward::Push) | Self::Push(Onward::Stay | Onward::Push) => &icons::CLOUD_UPLOAD,
+            Self::Commit(Onward::Push) | Self::Push(Onward::Stay | Onward::Push) | Self::Publish => {
+                &icons::CLOUD_UPLOAD
+            }
+            Self::CatchUp => &icons::CLOUD_DOWNLOAD,
             _ if github => &programs::GITHUB,
             _ => &icons::GIT_PULL_REQUEST,
         }
@@ -178,6 +183,7 @@ fn doing(app: &App, doing: Doing, look: &Look) -> Option<El> {
         Step::Commit => texts.doing_commit,
         Step::Push => texts.doing_push,
         Step::Open => texts.doing_pull,
+        Step::CatchUp => texts.doing_catch_up,
         Step::Pull => return None,
     };
     let since = duration(texts, app.now.saturating_sub(doing.since));
@@ -199,6 +205,13 @@ fn did(did: &Did, look: &Look) -> El {
         }
         Did::Pushed(None, to) => (texts.did_push.replacen("{}", to, 1), None),
         Did::Opened => (texts.did_pull.to_owned(), None),
+        Did::CaughtUp { taken: 0, branch, .. } => {
+            (texts.git_up_to_date.to_owned(), Some(texts.git_same.replacen("{}", branch, 1)))
+        }
+        Did::CaughtUp { branch, upstream, .. } => {
+            let about = texts.git_updated.replacen("{}", branch, 1).replacen("{}", upstream, 1);
+            (texts.git_pulled.to_owned(), Some(about))
+        }
     };
     let about = about.map(|it| {
         text(it).key("about").font(font::TINY.lh(14.0)).color(t.muted_foreground).truncate().pt(2.0)
@@ -227,11 +240,13 @@ fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let texts = look.texts;
     let leaving = app.leaving.as_ref()?;
     let found = &leaving.found;
-    found.branch.as_ref()?;
     if let Some(row) = leaving.doing.and_then(|it| doing(app, it, look)) {
         return Some(row);
     }
+    // Without a branch nothing goes to a server, but it can be committed.
+    let detached = found.branch.is_none();
     let (ahead, server) = (!found.commits.is_empty(), found.remote.is_some());
+    let behind = found.behind > 0;
     // Nothing half done is committed, and what names an agent as its author stays here.
     let halted = if leaving.busy() {
         Some(texts.git_busy.to_owned())
@@ -242,15 +257,21 @@ fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     };
     let kept = commit::kept(leaving, texts);
     let asked = app.unmerged_pull().is_some_and(|it| it.state == PullState::Open);
-    let onward = match (server && kept.is_none(), asked || found.onto.is_none()) {
+    let onward = match (server && !behind && kept.is_none(), asked || found.onto.is_none()) {
         (false, _) => Onward::Stay,
         (true, true) => Onward::Push,
         (true, false) => Onward::Open,
     };
-    let can_open = app.can_open_pull() && !found.uncommitted;
-    let (act, why) = if found.uncommitted {
+    let can_open = app.can_open_pull() && !found.uncommitted && !behind;
+    let (act, why) = if detached {
+        (Act::Commit(Onward::Stay), Some(texts.git_needs_branch.to_owned()))
+    } else if found.uncommitted {
         (Act::Commit(onward), halted.clone())
-    } else if ahead && server {
+    } else if !server {
+        (Act::Publish, halted.clone().or_else(|| kept.clone()))
+    } else if behind {
+        (Act::CatchUp, halted.clone().or_else(|| ahead.then(|| texts.git_apart.to_owned())))
+    } else if ahead {
         (Act::Push(onward), halted.clone().or_else(|| kept.clone()))
     } else if can_open {
         (Act::Open, halted.clone())
@@ -260,8 +281,11 @@ fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         (Act::Commit(Onward::Stay), Some(halted.clone().unwrap_or_else(|| texts.git_done.to_owned())))
     };
     let github = found.github;
-    let said = act.name(texts);
-    let face = line(act.sign(github), said, look);
+    let (said, sign_of) = match act {
+        Act::CatchUp if ahead => (texts.git_sync, &icons::INFO_CIRCLE),
+        _ => (act.name(texts), act.sign(github)),
+    };
+    let face = line(sign_of, said, look);
     let main = match &why {
         _ if leaving.did.is_some() => did(&leaving.did.as_ref()?.0, look),
         None => pressed(face, said.to_owned(), look).on_press(move |app: &mut App| app.take_step(act)),
@@ -269,12 +293,21 @@ fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     };
 
     let not = |can: bool, why: &str| halted.clone().or_else(|| (!can).then(|| why.to_owned()));
+    let late = |why: &str| behind.then(|| why.to_owned());
+    let push = late(texts.git_behind_push).or_else(|| not(ahead, texts.git_no_commits)).or(kept.clone());
+    let open_pull = late(texts.git_behind_pull).or_else(|| not(can_open, texts.git_no_pull));
     let steps = [
         ("commit", Act::Commit(Onward::Stay), not(found.uncommitted, texts.git_clean), true),
-        ("push", Act::Push(Onward::Stay), not(ahead, texts.git_no_commits).or(kept), server),
-        ("pull", Act::Open, not(can_open, texts.git_no_pull), server && !asked),
+        ("push", Act::Push(Onward::Stay), push, server && !detached),
+        ("pull", Act::Open, open_pull, server && !detached && !asked),
+        ("publish", Act::Publish, not(true, "").or(kept), !server && !detached),
     ];
-    if steps.iter().all(|it| it.2.is_some() || !it.3) {
+    let note = if detached {
+        Some(texts.git_detached)
+    } else {
+        (behind && !found.uncommitted).then_some(texts.git_behind)
+    };
+    if note.is_none() && steps.iter().all(|it| it.2.is_some() || !it.3) {
         let menu = closed_more(look).opacity(0.64);
         return Some(split("git", main, menu, false, look));
     }
@@ -288,12 +321,23 @@ fn actions(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .min_width(WIDE)
         .max_width(WIDE);
     let menu = steps.into_iter().filter(|it| it.3).fold(menu, |menu, (key, act, why, _)| {
-        let item = item(act.name(texts), sign(act.sign(github), look)).key(key);
+        let name = if act == Act::Publish { texts.publish_repository_more } else { act.name(texts) };
+        let item = item(name, sign(act.sign(github), look)).key(key);
         menu.item(match why {
             Some(why) => item.aria_disabled(true).help(why),
             None if act == Act::Commit(Onward::Stay) => item.on_select_tx(App::start_commit),
             None => item.on_select(move |app: &mut App| app.take_step(act)),
         })
+    });
+    let menu = note.into_iter().fold(menu, |menu, said| {
+        let said = text(said)
+            .font(font::SMALL)
+            .color(look.theme.t.warning_foreground)
+            .wrap()
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0);
+        menu.custom(row().key("note").w_full().px(8.0).py(6.0).child(said))
     });
     Some(split("git", main, menu.build(&look.theme.kit, layer), open, look))
 }

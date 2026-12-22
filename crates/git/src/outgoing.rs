@@ -22,6 +22,10 @@ pub struct Outgoing {
     pub commits: Vec<Commit>,
     /// Where they would go. `None` without a branch or a server.
     pub remote: Option<String>,
+    /// The branch on the server that this one follows, such as `origin/main`.
+    pub upstream: Option<String>,
+    /// How many commits it has that are not here, as far as it is known here.
+    pub behind: usize,
     /// Files that a commit would take and that are at least [`LARGE`], with their size, the largest first.
     pub large: Vec<(String, u64)>,
     /// The same in commits that are not on the server. GitHub refuses a push with one of them even if a later
@@ -46,7 +50,12 @@ pub async fn outgoing(folder: &Path) -> Result<Outgoing> {
         return Ok(Outgoing { uncommitted, large, ..Outgoing::default() });
     };
     // Without an upstream nothing of this branch is known to be on the server, only what other branches share with it.
-    let range = match followed(folder).await? {
+    let upstream = followed(folder).await?;
+    let behind = match &upstream {
+        Some(upstream) => count(folder, &format!("HEAD..{upstream}")).await?,
+        None => 0,
+    };
+    let range = match &upstream {
         Some(upstream) => vec![format!("{upstream}..HEAD")],
         None => vec!["HEAD".to_owned(), "--not".to_owned(), "--remotes".to_owned()],
     };
@@ -59,7 +68,15 @@ pub async fn outgoing(folder: &Path) -> Result<Outgoing> {
         Some(_) if !commits.is_empty() => in_commits(folder, &range).await?,
         _ => Vec::new(),
     };
-    Ok(Outgoing { uncommitted, commits, remote, large, pushed_large })
+    let upstream = upstream.map(|it| it.strip_prefix("refs/remotes/").unwrap_or(&it).to_owned());
+    Ok(Outgoing { uncommitted, commits, remote, upstream, behind, large, pushed_large })
+}
+
+async fn count(folder: &Path, range: &str) -> Result<usize> {
+    let counted = run(folder, ["rev-list", "--count", range]).await?;
+    let said = text(&counted.stdout);
+    done(counted)?;
+    Ok(said.parse().unwrap_or(0))
 }
 
 /// The files of at least [`LARGE`] in the commits of `range`, each once, the largest first.
@@ -167,17 +184,29 @@ pub async fn commit_all(folder: &Path, message: &str) -> Result<()> {
 /// Pushes the branch that is checked out, and never by force. A new one is followed from then on.
 pub async fn push(folder: &Path) -> Result<()> {
     let branch = branch(folder).await?.ok_or(Refusal::NoBranch)?;
+    let remote = fit_to_push(folder).await?.remote.ok_or(Refusal::NoServer)?;
+    if followed(folder).await?.is_none() {
+        return push_first(folder, &remote, &branch).await;
+    }
+    went(run(folder, ["push", "--quiet"]).await?)
+}
+
+/// What is not on a server yet, unless some of it must not go there.
+pub async fn fit_to_push(folder: &Path) -> Result<Outgoing> {
     let outgoing = outgoing(folder).await?;
     if let Some(commit) = outgoing.commits.iter().find(|it| it.credits_agent) {
         bail!("the commit \"{}\" names an agent as an author", commit.title);
     }
-    let remote = outgoing.remote.ok_or(Refusal::NoServer)?;
-    let pushed = if followed(folder).await?.is_some() {
-        run(folder, ["push", "--quiet"]).await?
-    } else {
-        let name = format!("refs/heads/{branch}:refs/heads/{branch}");
-        run(folder, ["push", "--quiet", "--set-upstream", &remote, &name]).await?
-    };
+    Ok(outgoing)
+}
+
+/// Puts a branch on this server, and lets it follow what it is there from now on.
+pub async fn push_first(folder: &Path, remote: &str, branch: &str) -> Result<()> {
+    let name = format!("refs/heads/{branch}:refs/heads/{branch}");
+    went(run(folder, ["push", "--quiet", "--set-upstream", remote, &name]).await?)
+}
+
+fn went(pushed: std::process::Output) -> Result<()> {
     if !pushed.status.success()
         && let Some(refusal) = rejected(&String::from_utf8_lossy(&pushed.stderr))
     {
@@ -215,9 +244,10 @@ pub async fn branch(folder: &Path) -> Result<Option<String>> {
     Ok(head.status.success().then(|| text(&head.stdout)))
 }
 
-/// The server's branch that this one follows, as far as it is known here.
+/// The server's branch that this one follows, as far as it is known here, such as `refs/remotes/origin/main`.
 async fn followed(folder: &Path) -> Result<Option<String>> {
-    let found = run(folder, ["rev-parse", "--verify", "--quiet", "@{upstream}"]).await?;
+    let found =
+        run(folder, ["rev-parse", "--verify", "--quiet", "--symbolic-full-name", "@{upstream}"]).await?;
     Ok(found.status.success().then(|| text(&found.stdout)))
 }
 

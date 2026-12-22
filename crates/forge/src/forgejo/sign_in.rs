@@ -1,7 +1,7 @@
 //! Which sign-in belongs to a server.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -44,6 +44,21 @@ pub async fn sign_in(remote: &Remote) -> Option<SignIn> {
     };
     asked.lock().unwrap_or_else(PoisonError::into_inner).insert(place, (Instant::now(), found.clone()));
     found
+}
+
+/// Some sign-in, whatever server it is for.
+pub async fn any() -> Option<SignIn> {
+    let first = stored().and_then(|it| it["hosts"].as_object()?.keys().next().cloned());
+    if let Some(host) = first {
+        let remote = Remote { host, path: String::new(), way: Way::Https };
+        if let Some(found) = of_fj(&remote).await {
+            return Some(found);
+        }
+    }
+    let program = PathBuf::from("gt");
+    let accounts = accounts(&program).await?;
+    let (base, user) = first_of(list(&accounts).iter().collect())?;
+    Some(SignIn { base, who: Who::Gt { program, user } })
 }
 
 /// Where `fj` keeps its sign-ins, now and before it moved.
@@ -106,11 +121,24 @@ fn in_store(keys: &Value, remote: &Remote) -> Option<(String, String)> {
 
 async fn of_gt(remote: &Remote) -> Option<SignIn> {
     let program = PathBuf::from("gt");
-    let mut command = Command::new(&program);
+    let (base, user) = among(&accounts(&program).await?, remote)?;
+    Some(SignIn { base, who: Who::Gt { program, user } })
+}
+
+/// Those that `gt` knows.
+async fn accounts(program: &Path) -> Option<Value> {
+    let mut command = Command::new(program);
     command.args(["auth", "status", "--json", "host,user,active"]);
     let said = run(command, &std::env::temp_dir(), "").await.ok()?;
-    let (base, user) = among(&serde_json::from_str(&said.out).ok()?, remote)?;
-    Some(SignIn { base, who: Who::Gt { program, user } })
+    serde_json::from_str(&said.out).ok()
+}
+
+/// The server and the account of the one that is used, or else of the first.
+fn first_of(mut accounts: Vec<&Value>) -> Option<(String, String)> {
+    accounts.sort_by_key(|it| it["active"] != true);
+    let found = accounts.first()?;
+    let base = text(&found["host"]).trim_end_matches('/').to_owned();
+    (!base.is_empty()).then(|| (base, text(&found["user"])))
 }
 
 /// The server and the account that is used there.
@@ -129,10 +157,7 @@ fn among(accounts: &Value, remote: &Remote) -> Option<(String, String)> {
             }
         }
     };
-    let mut fitting: Vec<&Value> = list(accounts).iter().filter(fits).collect();
-    fitting.sort_by_key(|it| it["active"] != true);
-    let found = fitting.first()?;
-    Some((text(&found["host"]).trim_end_matches('/').to_owned(), text(&found["user"])))
+    first_of(list(accounts).iter().filter(fits).collect())
 }
 
 #[cfg(test)]

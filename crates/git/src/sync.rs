@@ -172,10 +172,8 @@ pub async fn take_branch(folder: &Path, from: &str, own: &str) -> Result<()> {
     done(run(folder, ["branch", "--quiet", follow, "--", own, &there]).await?)
 }
 
-/// Fetches, takes what the server has if nothing here is in its way, and pushes what it does not have. A branch
-/// that is not on a server yet is put there. Branches that went apart stay as they are, since only a merge or a
-/// rebase brings them together, and that is the user's choice.
-pub async fn sync(folder: &Path) -> Result<Option<Tracking>> {
+/// Fetches and takes what the server has, if nothing here is in its way. Says how many commits came.
+pub async fn catch_up(folder: &Path) -> Result<usize> {
     let Some(before) = tracking(folder).await? else { bail!(Refusal::NoBranch) };
     if before.upstream.is_some() {
         fetch(folder).await?;
@@ -188,6 +186,15 @@ pub async fn sync(folder: &Path) -> Result<Option<Tracking>> {
         // Only forward: files the user changed and the server changed too stop it, and nothing is lost.
         done(run(folder, ["merge", "--ff-only", "--quiet", "@{upstream}"]).await?)?;
     }
+    Ok(now.behind)
+}
+
+/// Fetches, takes what the server has if nothing here is in its way, and pushes what it does not have. A branch
+/// that is not on a server yet is put there. Branches that went apart stay as they are, since only a merge or a
+/// rebase brings them together, and that is the user's choice.
+pub async fn sync(folder: &Path) -> Result<Option<Tracking>> {
+    catch_up(folder).await?;
+    let Some(now) = tracking(folder).await? else { bail!(Refusal::NoBranch) };
     if now.upstream.is_none() || now.ahead > 0 {
         push(folder).await?;
     }

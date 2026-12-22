@@ -6432,6 +6432,100 @@ fn a_changed_file_leads_to_its_change_beside_the_chat() {
 }
 
 #[test]
+fn a_branch_that_is_behind_takes_what_the_server_has() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let [root, server, other] = ["project", "server", "other"].map(|it| folder.path().join(it));
+        std::fs::create_dir(&root).unwrap();
+        git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+        git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+        let [here, there, beside] = [&root, &server, &other].map(|it| it.to_string_lossy().into_owned());
+        git(folder.path(), &["clone", "--quiet", "--bare", &here, &there]);
+        git(&root, &["remote", "add", "origin", &there]);
+        git(&root, &["fetch", "--quiet", "origin"]);
+        git(&root, &["branch", "--quiet", "--set-upstream-to", "origin/main"]);
+        let mut window = Window::in_project(profile, &root);
+        window.send("say done");
+        window.until(|app| app.thread().is_some_and(|it| !it.title.is_empty()) && !app.chat.working());
+        window.until(|app| app.leaving.as_ref().is_some_and(|it| it.found.upstream.is_some()));
+        git(folder.path(), &["clone", "--quiet", &there, &beside]);
+        git(&other, &["commit", "--quiet", "--allow-empty", "--message", "second"]);
+        git(&other, &["push", "--quiet"]);
+
+        // The row follows what was fetched last.
+        git(&root, &["fetch", "--quiet"]);
+        window.rt.state.look_at_changes();
+        window.until(|app| app.leaving.as_ref().is_some_and(|it| it.found.behind == 1));
+        window.rt.update(|app, _| app.take_step(Act::CatchUp));
+        window.until(|app| app.leaving.as_ref().is_some_and(|it| !it.busy() && it.found.behind == 0));
+        let did = window.rt.state.leaving.as_ref().unwrap().did.clone();
+        assert!(matches!(did, Some((Did::CaughtUp { taken: 1, .. }, _))));
+        assert_eq!(git(&root, &["log", "-1", "--format=%s"]).trim(), "second");
+        assert_eq!(window.rt.state.problem, None);
+    });
+}
+
+#[test]
+fn only_the_servers_the_user_wants_are_offered_to_publish_on() {
+    let mut window = Window::new(|app| *app = scene("publish"));
+    let app = &mut window.rt.state;
+    app.state.repos.offered = Default::default();
+    let publishing = |app: &App| app.leaving.as_ref().unwrap().publish.as_ref().unwrap().hosts.clone();
+    let all = publishing(app).unwrap();
+    assert_eq!(all.len(), 4);
+    app.forge_hosts_known(Ok(all));
+    let left: Vec<_> = publishing(app).unwrap().into_iter().map(|it| it.kind).collect();
+    assert_eq!(left, [crucible_proto::HostKind::Github]);
+}
+
+#[test]
+fn a_repository_on_no_server_is_published_in_steps() {
+    let texts = texts();
+    let mut window = Window::new(|app| *app = scene("publish"));
+    window.settle();
+    let asked = |window: &Window| {
+        let it = window.rt.state.leaving.as_ref().unwrap().publish.as_ref().unwrap();
+        (it.chosen.unwrap(), it.name.text.clone(), it.public)
+    };
+    assert_eq!(asked(&window), (HostKind::Github, "ada/".into(), false));
+    window.click("/host-Forgejo");
+    window.settle();
+    window.click("/buttons/act");
+    window.settle();
+    window.press(Key::Text("crucible".into()));
+    window.settle();
+    window.click("/public");
+    window.settle();
+    assert_eq!(asked(&window), (HostKind::Forgejo, "ada/crucible".into(), true));
+    assert!(window.rt.state.leaving.as_ref().unwrap().publish.as_ref().unwrap().is_ready());
+    window.press(Key::Escape);
+    window.settle();
+    assert!(window.rt.state.leaving.as_ref().unwrap().publish.is_none());
+
+    // One that is there already says where.
+    let mut window = Window::new(|app| *app = scene("publish-done"));
+    window.settle();
+    assert!(window.shows(&texts.repository_live.replacen("{}", "main", 1).replacen("{}", "GitHub", 1)));
+}
+
+#[test]
+fn the_row_for_git_says_what_is_in_the_way() {
+    let texts = texts();
+    let sized = |name: &'static str| {
+        let mut window = Window::sized((1440.0, 900.0), |app| *app = scene(name));
+        window.settle();
+        window
+    };
+    let mut window = sized("git-behind");
+    assert!(window.shows(texts.git_pull));
+    window.click("/git-actions-trigger");
+    window.settle();
+    assert!(window.shows(texts.git_behind));
+    assert!(sized("git-apart").shows(texts.git_sync));
+    assert!(sized("git-detached").shows(texts.git_detached));
+}
+
+#[test]
 fn the_box_beside_the_chat_leads_to_editor_action_and_commit() {
     let texts = texts();
     let open = |editor| {

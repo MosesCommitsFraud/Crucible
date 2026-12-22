@@ -11,6 +11,7 @@ mod jira;
 mod keys;
 mod known;
 mod linear;
+mod making;
 mod me;
 mod patch;
 mod read;
@@ -34,6 +35,7 @@ pub use gitlab::GitLab;
 pub use jira::{Jira, site};
 pub use keys::{any_token, know, owner, token};
 pub use linear::Linear;
+pub use making::{Made, hosts, make};
 pub use remote::{Remote, Way};
 pub use tracker::{Tracker, places};
 

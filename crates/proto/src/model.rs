@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use crate::Blob;
 use crate::defaults::Defaults;
+use crate::hosts::HostKind;
 use crate::ids::{HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId, TurnId};
 use crate::issues::{IssueCan, IssueEvent, IssuePull};
 use crate::message::Failure;
@@ -2173,6 +2174,12 @@ pub struct Outgoing {
     /// Where they would go. `None` without a branch or a server.
     #[serde(default)]
     pub remote: Option<String>,
+    /// The branch on the server that this one follows, such as `origin/main`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<String>,
+    /// How many commits that one has beyond this, as far as it is known here.
+    #[serde(default)]
+    pub behind: usize,
     /// The branch on the server that this one is meant for. `None` if it is that branch itself.
     #[serde(default)]
     pub onto: Option<String>,
@@ -2201,6 +2208,47 @@ pub struct Touched {
     /// The lines that came and went. `None` if it is no text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lines: Option<(u32, u32)>,
+}
+
+/// A server that a repository can be put on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgeHost {
+    pub kind: HostKind,
+    /// Such as `github.com`. Empty if nothing is known about it.
+    #[serde(default)]
+    pub name: String,
+    /// Who is signed in there, which may be empty. `None` if nobody is.
+    #[serde(default)]
+    pub account: Option<String>,
+}
+
+/// How a repository is put on a server that it is not on yet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Publish {
+    pub host: ForgeHost,
+    /// With its owner, such as `team/app`.
+    pub repository: String,
+    /// Only those who are invited see it.
+    pub private: bool,
+    /// What the server is called in the repository.
+    pub remote: String,
+    /// Git goes there with a key instead of a password.
+    #[serde(default)]
+    pub ssh: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Published {
+    /// With its owner.
+    pub name: String,
+    /// Its address in a browser.
+    #[serde(default)]
+    pub page: String,
+    pub remote: String,
+    pub branch: String,
+    /// Why the branch is not there yet, although the repository is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<crate::Failure>,
 }
 
 /// A branch on the forge that does not take every push.

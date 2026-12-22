@@ -1108,6 +1108,43 @@ async fn some_files_are_committed_on_a_branch_of_their_own() {
 }
 
 #[tokio::test]
+async fn what_cannot_be_published_leaves_no_server_behind() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    for (key, value) in [("user.name", "Test"), ("user.email", "test@example.invalid")] {
+        git(&root, &["config", key, value]);
+    }
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    on_a_branch(&mut app, &root).await;
+    let thread = app.thread;
+    app.send("go").await;
+    app.turn(TurnState::Finished).await;
+    let publish = |repository: &str| {
+        let host = ForgeHost { kind: HostKind::Azure, name: "example.invalid".into(), account: None };
+        let (repository, remote) = (repository.to_owned(), "origin".to_owned());
+        Call::Publish { thread, publish: Publish { host, repository, private: true, remote, ssh: true } }
+    };
+    for (repository, reason) in
+        [("app", None), ("/app", None), ("team/", None), ("team/app", Some(Reason::NotOffered))]
+    {
+        match soon(app.client.call(publish(repository))).await {
+            Err(ClientError::Refused(it)) => assert_eq!(it.reason, reason, "{repository}: {it:?}"),
+            other => panic!("{repository}: {other:?}"),
+        }
+    }
+    assert_eq!(git(&root, &["remote"]), "");
+    match soon(app.client.call(Call::CatchUp { thread })).await {
+        Ok(Reply::CaughtUp { taken, .. }) => assert_eq!(taken, 0),
+        other => panic!("{other:?}"),
+    }
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn work_is_committed_at_rest_and_pushed() {
     let (dir, profile) = profile();
     let (root, server) = (dir.path().join("project"), dir.path().join("server"));
@@ -1133,7 +1170,7 @@ async fn work_is_committed_at_rest_and_pushed() {
         Ok(other) => panic!("{other:?}"),
         Err(error) => Err(error),
     };
-    assert_eq!(ask(&app, Call::Outgoing { thread }).await.unwrap(), None);
+    assert_eq!(ask(&app, Call::Outgoing { thread, fetch: false }).await.unwrap(), None);
 
     app.send("wait").await;
     app.turn(TurnState::Running).await;
@@ -1143,7 +1180,7 @@ async fn work_is_committed_at_rest_and_pushed() {
     soon(app.client.run(Command::Stop { thread })).await.unwrap();
     app.turn(TurnState::Stopped).await;
 
-    let found = ask(&app, Call::Outgoing { thread }).await.unwrap().unwrap();
+    let found = ask(&app, Call::Outgoing { thread, fetch: false }).await.unwrap().unwrap();
     assert_eq!((found.uncommitted, found.commits.len()), (true, 0));
     assert_eq!((found.branch.as_deref(), found.remote.as_deref()), (Some("crucible/work"), Some("origin")));
     let found = ask(&app, commit()).await.unwrap().unwrap();
@@ -1308,7 +1345,8 @@ async fn a_look_at_a_repository_keeps_only_its_folder_waiting() {
         std::fs::write(&go, "").unwrap();
         assert!(matches!(conversation, Ok(Ok(Reply::Conversation(_)))), "{conversation:?}");
     };
-    let (outgoing, ()) = tokio::join!(soon(app.client.call(Call::Outgoing { thread })), meanwhile);
+    let (outgoing, ()) =
+        tokio::join!(soon(app.client.call(Call::Outgoing { thread, fetch: false })), meanwhile);
     assert!(matches!(outgoing, Ok(Reply::Outgoing { .. })), "{outgoing:?}");
 
     // What puts files back waits until nobody looks at the folder any more.
@@ -1334,7 +1372,8 @@ async fn a_look_at_a_repository_keeps_only_its_folder_waiting() {
         assert!(early.is_err(), "{early:?}");
         soon(discarding).await
     };
-    let (outgoing, discarded) = tokio::join!(soon(app.client.call(Call::Outgoing { thread })), discarding);
+    let (outgoing, discarded) =
+        tokio::join!(soon(app.client.call(Call::Outgoing { thread, fetch: false })), discarding);
     assert!(matches!(outgoing, Ok(Reply::Outgoing { .. })), "{outgoing:?}");
     assert!(matches!(discarded, Ok(Reply::Restored { .. })), "{discarded:?}");
     assert!(!tree.join("mine").exists());

@@ -565,3 +565,18 @@ async fn it_is_closed_renamed_and_run_again() {
         ]
     );
 }
+
+#[tokio::test]
+async fn a_project_is_made_in_the_group_it_is_named_after() {
+    let project = json!({
+        "path_with_namespace": "team/app", "web_url": "https://gitlab.work.org/team/app",
+        "ssh_url_to_repo": "git@gitlab.work.org:team/app.git",
+        "http_url_to_repo": "https://gitlab.work.org/team/app.git",
+    });
+    let server =
+        server(json!([said("GET namespaces/team", json!({ "id": 12 })), said("POST projects", project)]));
+    let made = server.gitlab.make(true).await.unwrap();
+    assert_eq!((made.name.as_str(), made.ssh.as_str()), ("team/app", "git@gitlab.work.org:team/app.git"));
+    let asked = json!({ "name": "app", "path": "app", "namespace_id": 12, "visibility": "private" });
+    assert_eq!(server.changed(), [("POST projects".to_owned(), asked)]);
+}

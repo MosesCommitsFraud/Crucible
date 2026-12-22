@@ -17,7 +17,7 @@ use crate::read::{failed, part};
 use crate::remote::Remote;
 use crate::run::{Trouble, run};
 use crate::web::{self, Answer, Asked};
-pub use sign_in::{SignIn, Who, hosts, sign_in};
+pub use sign_in::{SignIn, Who, any, hosts, sign_in};
 
 /// More than anybody scrolls through, and as much as most servers give at once.
 const MOST: &str = "limit=50";
@@ -29,7 +29,7 @@ pub struct Forgejo {
     sign_in: Option<SignIn>,
     host: String,
     /// `owner/name`.
-    project: String,
+    pub(crate) project: String,
 }
 
 impl Forgejo {
@@ -43,7 +43,7 @@ impl Forgejo {
     }
 
     /// The address of something in the project.
-    fn at(&self, rest: &str) -> String {
+    pub(crate) fn at(&self, rest: &str) -> String {
         let project = self.project.split('/').map(part).collect::<Vec<_>>().join("/");
         if rest.is_empty() { format!("repos/{project}") } else { format!("repos/{project}/{rest}") }
     }
@@ -103,11 +103,11 @@ impl Forgejo {
         }
     }
 
-    async fn ask(&self, path: &str) -> Result<Value, Failure> {
+    pub(crate) async fn ask(&self, path: &str) -> Result<Value, Failure> {
         self.read(&self.say("GET", path, None).await?)
     }
 
-    async fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, Failure> {
+    pub(crate) async fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, Failure> {
         self.read(&self.say(method, path, Some(body)).await?)
     }
 

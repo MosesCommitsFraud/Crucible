@@ -7,7 +7,7 @@ use crucible_proto::{BrowserInput, BrowserPage, BrowserSaid, PointerButton};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, KeyEvent, ScrollSpec, SurfaceFit, Tx, col, icon, row, spacer, text};
 
-use super::{Browsing, PAGE, asks, bar, devices, lock, pointer, start};
+use super::{Browsing, PAGE, asks, bar, devices, find, lock, pointer, start};
 use crate::app::App;
 
 pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
@@ -31,6 +31,7 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let sized = browsing.view.size.filter(|_| ended.is_none());
     let sized = sized.map(|it| devices::devices(app, it, look, layer));
     let name = if page.title.is_empty() { texts.browser_page.to_owned() } else { page.title.clone() };
+    let finding = find::bar(app, &live, look);
     let console = browsing.console.then(|| console(&live.said, look));
     drop(live);
     let body = place(app, ended, name, false, look, layer);
@@ -44,6 +45,7 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(control(app, look))
         .children(tabs(browsing, look))
         .children(sized)
+        .children(finding)
         .child(body)
         .children(console)
 }

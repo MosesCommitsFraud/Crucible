@@ -201,6 +201,7 @@ shortcuts! {
     Changes "diff.toggle" Preview key_changes [("mod+d", NO_SHELL)];
     Save "file.save" Preview key_save [("mod+s", "filesOpen && !terminalFocus && !composerFocus")];
     Browser "preview.toggle" Preview key_browser [("mod+shift+j", "")];
+    FindInPage "preview.find" Preview find_in_page [("mod+f", PAGE)];
     ReloadPage "preview.refresh" Preview key_reload_page [("mod+r", PAGE)];
     PageAddress "preview.focusUrl" Preview key_page_address [("mod+l", PAGE)];
     // Without Shift too, where the plus needs it.
@@ -303,9 +304,12 @@ impl Shortcut {
             Self::CopyNumber => app.number_at_hand().is_some(),
             Self::Host | Self::NextHost => !app.covered() && !crate::run_on::places(app).is_empty(),
             Self::PreviousProvider | Self::NextProvider | Self::Take(_) => app.picker.is_some(),
-            Self::ReloadPage | Self::PageAddress | Self::PageLarger | Self::PageSmaller | Self::PageSize => {
-                app.browser.has_page()
-            }
+            Self::ReloadPage
+            | Self::FindInPage
+            | Self::PageAddress
+            | Self::PageLarger
+            | Self::PageSmaller
+            | Self::PageSize => app.browser.has_page(),
             Self::Find => {
                 app.looks_beside()
                     || app.looks_at_chat()
@@ -365,6 +369,7 @@ impl Shortcut {
             Self::PreviousProvider => app.next_provider(true, tx),
             Self::NextProvider => app.next_provider(false, tx),
             Self::Take(number) => app.take_model(usize::from(number) - 1, tx),
+            Self::FindInPage => app.find_in_page(tx),
             Self::ReloadPage => app.browser.send(&BrowserInput::Reload),
             Self::PageAddress => tx.focus(crate::browser::ADDRESS, false),
             Self::PageLarger => app.zoom_page(Some(true)),

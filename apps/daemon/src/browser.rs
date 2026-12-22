@@ -653,6 +653,27 @@ mod tests {
             input.send(BrowserInput::Key { key: key.into(), code, number, modifiers: 2 }.encode()).unwrap();
         }
         seen(&|it: &BrowserSeen| *it == BrowserSeen::Copied("taken".into())).await;
+        // Words are found one after the other, however they are written.
+        let words = "data:text/html,<title>Words</title><p>One tree</p><p>a TREE</p><script>\
+                     document.onselectionchange = () => {\
+                       const at = getSelection();\
+                       document.title = at.toString() + at.anchorNode.data.length;\
+                     }</script>";
+        input.send(BrowserInput::Go { url: words.into() }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Words")).await;
+        for (words, back, on, title) in [
+            ("tre", false, false, "tre8"),
+            ("tree", false, false, "tree8"),
+            ("tree", false, true, "TREE6"),
+            ("tree", true, true, "tree8"),
+        ] {
+            input.send(BrowserInput::Find { words: words.into(), back, on }.encode()).unwrap();
+            seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == title)).await;
+        }
+        input.send(BrowserInput::Find { words: "tree".into(), back: false, on: true }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| *it == BrowserSeen::Found(2)).await;
+        input.send(BrowserInput::Find { words: "house".into(), back: false, on: false }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| *it == BrowserSeen::Found(0)).await;
         // A login is asked for, and given.
         let site = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = site.local_addr().unwrap().port();

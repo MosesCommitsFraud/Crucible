@@ -16,6 +16,8 @@ const OFFER: &str = include_str!("offer_choices.js");
 const CHOOSE: &str = include_str!("choose.js");
 /// Notes what the user copies, where the page cannot see it: the clipboard here is not the user's.
 const COPIES: &str = include_str!("copies.js");
+/// Marks the next place with the words, and tells how many there are.
+const FIND: &str = include_str!("find.js");
 /// The world of that script.
 const APART: &str = "crucible-copies";
 /// A larger menu is opened as Chromium does it.
@@ -219,6 +221,13 @@ impl Hands {
             BrowserInput::Forget { cookies } => {
                 let what = if cookies { "Network.clearBrowserCookies" } else { "Network.clearBrowserCache" };
                 self.reach.call(what, json!({})).await?;
+            }
+            BrowserInput::Find { words, back, on } => {
+                let find = format!("({FIND})({}, {back}, {on})", json!(words));
+                let find = json!({ "expression": find, "returnByValue": true });
+                let found = self.reach.call("Runtime.evaluate", find).await?;
+                let count = found["result"]["value"].as_u64().unwrap_or_default();
+                self.teller.tell(Some(BrowserSeen::Found(count.try_into().unwrap_or(u32::MAX)))).await;
             }
             BrowserInput::Answer(_) | BrowserInput::Keep { .. } => {}
         }

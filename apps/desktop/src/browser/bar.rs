@@ -221,6 +221,7 @@ fn menu(app: &App, page: &BrowserPage, shown: bool, look: &Look, layer: &mut Vec
             entry("reload-all", texts.browser_reload_all, shown && !page.url.is_empty())
                 .on_select(send(BrowserInput::ReloadAll)),
         )
+        .item(entry("find", texts.find_in_page, shown).on_select_tx(App::find_in_page))
         .item(entry("devices", devices, true).on_select(App::toggle_devices))
         .item(
             entry("log", console, true).on_select(|app: &mut App| app.browser.console = !app.browser.console),

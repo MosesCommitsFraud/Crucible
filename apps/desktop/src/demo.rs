@@ -1341,6 +1341,10 @@ const OWN: &[Scene] = &[
         browsing(app, 600);
         app.browser.menu.open();
     }),
+    ("browser-find", |app| {
+        browsing(app, 600);
+        app.browser.finds("crucible", 3);
+    }),
     ("browser-devices", |app| {
         browsing(app, 390);
         let size = crate::browser::size::Size::of(2);

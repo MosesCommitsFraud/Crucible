@@ -1191,6 +1191,7 @@ texts! {
     because_no_way_back: "Der Agent kann an dieser Stelle nicht weitermachen.", "The agent cannot go on from this place.";
     search_settings: "Einstellungen suchen", "Search settings";
     models: "Modelle", "Models";
+    find_in_page: "In der Seite suchen", "Find on page";
     find_in_thread: "Im Verlauf suchen", "Search the conversation";
     copy_thread: "Verlauf kopieren", "Copy the conversation";
     mark_unread: "Als ungelesen markieren", "Mark unread";

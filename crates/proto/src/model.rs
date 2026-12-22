@@ -435,6 +435,15 @@ pub enum BrowserInput {
     Keep {
         id: String,
     },
+    /// Goes to the next place with these words, or the one before. Without words nothing is marked any more.
+    Find {
+        words: String,
+        #[serde(default)]
+        back: bool,
+        /// The same words are looked for once more. Otherwise a place that still fits stays.
+        #[serde(default)]
+        on: bool,
+    },
 }
 
 impl BrowserInput {
@@ -469,6 +478,8 @@ pub enum BrowserSeen {
     Piece(FilePiece),
     /// The page opened another tab.
     Opened(String),
+    /// How often the words are in the page that [`BrowserInput::Find`] looked for.
+    Found(u32),
     /// An agent pointed there.
     Agent(BrowserPointer),
     /// An agent wants the page to look like this.
@@ -513,6 +524,7 @@ impl BrowserSeen {
             Self::Opened(tab) => framed(10, tab),
             Self::Agent(at) => framed(11, at),
             Self::Wish(wish) => framed(12, wish),
+            Self::Found(count) => framed(13, count),
         }
     }
 
@@ -536,6 +548,7 @@ impl BrowserSeen {
             (10, tab) => serde_json::from_slice(tab).ok().map(Self::Opened),
             (11, at) => serde_json::from_slice(at).ok().map(Self::Agent),
             (12, wish) => serde_json::from_slice(wish).ok().map(Self::Wish),
+            (13, count) => serde_json::from_slice(count).ok().map(Self::Found),
             _ => None,
         }
     }

@@ -1064,6 +1064,29 @@ fn a_thread_that_a_limit_stopped_waits_and_goes_on_as_the_user_wants_it() {
 }
 
 #[test]
+fn a_turn_that_was_stopped_can_go_on() {
+    let can = |world: &World| world.state.carry_on(world.thread).is_some();
+    let mut world = World::new();
+    world.send("work");
+    world.run(Command::Stop { thread: world.thread });
+    world.report(ProviderEvent::TurnEnded { how: Ended::Stopped, usage: None });
+    assert!(!can(&world), "its agent never began");
+
+    world.send("work");
+    world.report(ProviderEvent::Session { native: "it".into() });
+    assert!(!can(&world), "it still works");
+    world.run(Command::Stop { thread: world.thread });
+    world.report(ProviderEvent::TurnEnded { how: Ended::Stopped, usage: None });
+    assert!(can(&world));
+    let go_on = world.state.carry_on(world.thread).unwrap();
+    world.run(go_on);
+    world.report(ProviderEvent::TurnEnded { how: Ended::Failed("broken".into()), usage: None });
+    assert!(!can(&world), "going on would only fail again");
+    limited(&mut world, 1_000);
+    assert!(can(&world));
+}
+
+#[test]
 fn a_turn_that_ended_with_the_daemon_goes_on_if_nothing_else_happened() {
     let left = |prepare: &dyn Fn(&mut World)| {
         let mut world = World::new();

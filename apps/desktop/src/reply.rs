@@ -23,7 +23,7 @@ impl App {
         tx.focus_when_shown_in("composer", "input", false);
     }
 
-    fn reply(&self) -> Option<&Quote> {
+    pub fn reply(&self) -> Option<&Quote> {
         self.replies.get(&self.open?).filter(|it| self.can_reply() && self.has_answer(it.item))
     }
 

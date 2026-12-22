@@ -43,6 +43,8 @@ fn over(days: u32, since: Time, now: Time) -> bool {
 
 /// A limit that started over longer ago than this is no reason to go on any more.
 const OVERDUE: Time = 24 * 60 * 60 * 1000;
+/// What an agent hears whose turn was stopped or cut off by a limit.
+const GO_ON: &str = "Continue where you left off.";
 /// What an agent hears whose turn ended with the daemon.
 const CUT_SHORT: &str = "Continue where you left off. Your last turn was cut short, so a command or other action \
     it started may have finished or may still be running. Before you repeat one that changes state, confirm it did \
@@ -176,10 +178,20 @@ impl State {
                     commands.push(Command::Snooze { thread: thread.id, until: Some(resets) });
                 }
             } else if resumes && (now - resets <= OVERDUE || asked) {
-                commands.push(carry_on(thread.id, "Continue where you left off."));
+                commands.push(carry_on(thread.id, GO_ON));
             }
         }
         commands
+    }
+
+    /// Goes on with the last turn if it was stopped, cut off or ended by a limit. `None` if its agent never began,
+    /// for then there is nothing to go on with.
+    pub fn carry_on(&self, thread: ThreadId) -> Option<Command> {
+        let (thread, turn) = (self.threads.get(&thread)?, self.turns.get(&thread)?);
+        let short = matches!(turn.state, TurnState::Stopped | TurnState::Interrupted);
+        let asks = self.requests_of(thread.id).next().is_some();
+        ((short || turn.stopped_by().is_some()) && thread.native.is_some() && !asks)
+            .then(|| carry_on(thread.id, GO_ON))
     }
 
     /// The conversations to sum up now, because their providers forget them soon.

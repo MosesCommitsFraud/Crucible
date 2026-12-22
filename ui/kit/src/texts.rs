@@ -1552,6 +1552,7 @@ texts! {
     attach: "Dateien anhängen", "Attach files";
     is_blind: "kann keine Bilder sehen", "cannot see images";
     queue: "Nachricht einreihen", "Queue message";
+    resume_thread: "Thread fortsetzen", "Resume thread";
     steer: "Nachricht zum Umlenken senden", "Steer message";
     stop: "Generierung stoppen", "Stop generation";
     stop_background: "Stoppen", "Stop";

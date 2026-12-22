@@ -22,10 +22,12 @@ use tokio::sync::mpsc;
 
 use crate::attach::plain;
 use crate::commit::Part;
+use crate::hosts::Asked;
 use crate::others::{Homes, Thing};
 use crate::preparing::Known;
 use crate::reason::own;
 use crate::said::Seeker;
+use crate::screen::Shown;
 use crate::worktree::Tree;
 
 /// Which pull requests of a project are wanted, and how many at most.
@@ -78,6 +80,8 @@ pub enum News {
     Hand(Result<Reply, Failure>),
     /// The virtual machines of a computer, `None` for this one, and whether it answers an order.
     Vms(Option<Arc<str>>, Result<crucible_proto::Vms, Failure>, bool),
+    /// What a computer said of the machines it looks after, `None` for this one, and what it was asked for.
+    Hosts(Option<Arc<str>>, Asked, Result<Reply, Failure>),
     /// Tasks, the threads with an advisor, those that lead a team, and those with a template of the user's own.
     Tasks(
         Vec<crucible_proto::TaskLink>,
@@ -196,7 +200,7 @@ pub enum News {
     /// A terminal is followed until this is dropped.
     Watching(TerminalId, Watching),
     /// The screen of a virtual machine was started.
-    Screening(String, crucible_client::Screening),
+    Screening(Shown, crucible_client::Screening),
     /// The tabs of a browser on a computer, `None` for this one.
     /// With the tab that was just opened.
     /// One computer deleted what the profile kept, or could not.
@@ -286,6 +290,7 @@ enum Wish {
     Load,
     Hand(Call),
     Vms(Option<(String, crucible_proto::VmAct)>),
+    Hosts(Box<Call>, Asked),
     /// Calls the cards of a computer that sleeps, and tries to reach it again and again while it starts.
     Wake(Vec<String>),
     Power(bool),
@@ -367,7 +372,7 @@ enum Wish {
     MakeProject(ProjectId, Option<String>, String),
     CloseTerminal(TerminalId),
     Watch(TerminalId, Sink),
-    Screen(String, crucible_client::ScreenSink),
+    Screen(Shown, crucible_client::ScreenSink),
     Browse(Whose, crucible_proto::BrowserAct),
     ClearProfile(Cookies),
     BrowserTab(Whose, String, (u32, u32, f32), crucible_client::ScreenSink),
@@ -539,6 +544,7 @@ fn from_other(address: Arc<str>, report: Report) -> Report {
             News::Accounts(accounts) => News::OtherAccounts(address.clone(), accounts),
             News::Load(load) => News::OtherLoad(address.clone(), load),
             News::Vms(None, vms, acted) => News::Vms(Some(address.clone()), vms, acted),
+            News::Hosts(None, asked, said) => News::Hosts(Some(address.clone()), asked, said),
             News::Spent(None, spent) => News::Spent(Some(address.clone()), spent),
             News::Elsewhere(None, spent) => News::Elsewhere(Some(address.clone()), spent),
             News::Browsed(None, tabs) => News::Browsed(Some(address.clone()), tabs),
@@ -620,6 +626,11 @@ impl Link {
             Some(address) => self.wish_of(address, Wish::Vms(order)),
             None => self.wish(Wish::Vms(order)),
         }
+    }
+
+    /// Asks `home` something about the machines it looks after. Answered with [`News::Hosts`].
+    pub fn hosts(&self, home: Option<&str>, call: Call, asked: Asked) {
+        self.wish_at(home, Wish::Hosts(Box::new(call), asked));
     }
 
     /// Does something to the tabs of the browser of `project` on `home`, `None` for this computer. Answered with
@@ -1215,14 +1226,10 @@ impl Link {
     pub fn screen(
         &self,
         home: Option<&str>,
-        vm: &str,
+        shown: Shown,
         sink: impl FnMut(crucible_client::ScreenBytes) + Send + 'static,
     ) {
-        let wish = Wish::Screen(vm.to_owned(), Box::new(sink));
-        match home {
-            Some(address) => self.wish_of(address, wish),
-            None => self.wish(wish),
-        }
+        self.wish_at(home, Wish::Screen(shown, Box::new(sink)));
     }
 
     /// Answered with [`News::Watching`].
@@ -1978,9 +1985,12 @@ async fn serve(
                     ask(&client, Call::CloseTerminal { terminal }, &report, |_| None);
                 }
                 Some(Wish::Watch(id, sink)) => report(News::Watching(id, client.watch(id, sink))),
-                Some(Wish::Screen(vm, sink)) => {
-                    let screening = client.screen(&vm, sink);
-                    report(News::Screening(vm, screening));
+                Some(Wish::Screen(shown, sink)) => {
+                    let screening = match &shown {
+                        Shown::Vm(vm) => client.screen(vm, sink),
+                        Shown::Host { machine, vm, .. } => client.machine_screen(machine, vm.as_deref(), sink),
+                    };
+                    report(News::Screening(shown, screening));
                 }
                 Some(Wish::BrowserTab(whose, tab, size, sink)) => {
                     let screening = client.browser(whose, &tab, size, sink);
@@ -2361,6 +2371,13 @@ async fn serve(
                             },
                             acted,
                         ));
+                    });
+                }
+                Some(Wish::Hosts(call, asked)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let said = client.call(*call).await.map_err(Failure::from);
+                        report(News::Hosts(None, asked, said));
                     });
                 }
                 Some(Wish::Load) => {

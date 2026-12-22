@@ -93,6 +93,16 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 - „Darauf arbeiten“ fügt eine laufende VM als eigenen Rechner hinzu, über den Rechner, auf dem sie läuft: `server,anna@192.168.122.5`, wie `ssh -J`. Dort kommt derselbe Daemon hin wie auf jeden Rechner, dann gibt es Git, Checkpoints und Terminals. Den Schlüssel der VM fragt der Rechner davor ab, der Nutzer vergleicht ihn wie sonst. Den Benutzernamen schreibt der Nutzer selbst, nur die VM kennt ihn.
 - Der Bildschirm wird zuerst nur gezeigt. Zeiger und Tasten gehen erst an die VM, wenn der Nutzer „Steuerung übernehmen“ drückt, und das Bild hat dann einen farbigen Rand.
 
+## Maschinen
+
+Eine Maschine ist ein Server, den der Nutzer von einem seiner Rechner aus betreut. Anders als eine Umgebung braucht sie keinen Daemon.
+
+- Der Daemon des Rechners, zu dem sie gehört, fragt sie mit dem `ssh` des Systems, mit Schlüssel und ohne Rückfragen. Er öffnet dafür keinen Port und installiert dort nichts.
+- Gefragt wird alle vier Sekunden, solange jemand die Seite ansieht, sonst alle 30 Sekunden. Was nicht antwortet, wird alle zehn Sekunden versucht. Ohne Maschinen fragt er nie.
+- Geweckt, gestartet und ausgeschaltet wird nur auf einen Klick. Vor dem Herunterfahren, Neustarten und harten Ausschalten fragt das Fenster und nennt die VMs, die mit ausgehen.
+- Passwörter für VNC bleiben beim Daemon, in einer Datei, die nur der Nutzer lesen kann. Das Fenster erfährt nur, dass es eines gibt.
+- Die VMs, die libvirt auf den Rechnern selbst verwaltet, stehen auf derselben Seite darunter.
+
 ## Offen
 
 - Threads eines Rechners lesen, der nicht erreichbar ist, nachdem das Fenster neu gestartet wurde.

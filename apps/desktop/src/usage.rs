@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 pub use asking::access;
 pub use causes::model_name;
 use figures::Slots;
-pub use figures::{count, whole_percent as percent};
+pub use figures::{count, span, whole_percent as percent};
 pub use header::header;
 pub use limits::{from_now, left, named};
 pub use overview::{known_name, provider_name};

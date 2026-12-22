@@ -39,6 +39,7 @@ mod handing;
 mod header;
 mod hero;
 mod history;
+mod hosts;
 mod inbox;
 mod info;
 mod issues;

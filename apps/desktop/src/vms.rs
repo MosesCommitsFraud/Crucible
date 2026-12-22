@@ -11,6 +11,7 @@ use rune::{El, Tx, el, icon, text};
 use crate::app::App;
 use crate::others::Reach;
 use crate::reason;
+use crate::screen::Shown;
 use crate::settings::{group, led, line};
 
 /// A computer: `None` is this one.
@@ -188,7 +189,7 @@ fn machine(app: &App, home: &Home, vm: &Vm, at: usize, look: &Look) -> Vec<El> {
             VmState::Running | VmState::Paused => controls.extend([
                 icon_button(look, &icons::EYE, texts.vm_screen).key("screen").on_press({
                     let (home, name) = (home.clone(), vm.name.clone());
-                    move |app: &mut App| app.open_screen(home.clone(), name.clone())
+                    move |app: &mut App| app.open_screen(home.clone(), Shown::Vm(name.clone()))
                 }),
                 icon_button(look, &icons::REFRESH, texts.vm_reboot)
                     .key("reboot")

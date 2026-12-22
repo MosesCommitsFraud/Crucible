@@ -1,32 +1,52 @@
-//! The screen of a virtual machine, through the daemon of its computer. Only watched at first: the user takes over
-//! the pointer and the keys on purpose.
+//! The screen of a machine or a virtual one, through the daemon that reaches it. Only watched at first: the user takes
+//! over the pointer and the keys on purpose.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crucible_client::rfb::{Seen, Session, keysym};
 use crucible_client::{ScreenBytes, Screening};
-use crucible_kit::{Look, button};
-use crucible_theme::font;
+use crucible_kit::{Button, Kind, Look, Size, working};
+use crucible_theme::{font, icons, size};
 use rune::{
-    El, ImageCache, Key, KeyEvent, Pixels, SurfaceFit, SurfacePlace, Tx, Waker, col, row, spacer, text,
+    Color, El, ImageCache, Key, KeyEvent, Pixels, SurfaceFit, SurfacePlace, Tx, Waker, WheelEvent, col, el,
+    icon, row, text,
 };
 use rune_kit::Dialog;
 
 use crate::app::App;
 use crate::vms::Home;
 
+/// The picture of the screen, which gets the keys.
+const PICTURE: &str = "machine-picture";
+
+/// Whose screen it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// Of a virtual machine that runs on the computer itself.
+    Vm(String),
+    /// Of a machine that the computer looks after, or of one of its virtual ones. `name` is what the user calls it.
+    Host { machine: String, vm: Option<String>, name: String },
+}
+
+impl Shown {
+    fn name(&self) -> &str {
+        match self {
+            Self::Vm(name) | Self::Host { name, .. } => name,
+        }
+    }
+}
+
 /// What the screen sent so far, shared with the thread that receives it.
 #[derive(Default)]
 pub struct Live {
     session: Session,
-    pub name: String,
     /// Why it is not shown, once it ended.
     pub ended: Option<String>,
 }
 
 pub struct Screen {
     pub home: Home,
-    pub vm: String,
+    pub shown: Shown,
     pub live: Arc<Mutex<Live>>,
     /// Filled once the daemon's link has started it. Dropping it stops the screen.
     pub screening: Arc<Mutex<Option<Screening>>>,
@@ -40,10 +60,9 @@ pub struct Screen {
 
 impl Screen {
     /// A picture that does not change, for the scenes.
-    pub fn still(home: Home, vm: &str, name: &str, pixels: Pixels) -> Self {
-        let live = Live { name: name.to_owned(), ..Live::default() };
-        let (live, screening) = (Arc::new(Mutex::new(live)), Arc::new(Mutex::new(None)));
-        Self { home, vm: vm.to_owned(), live, screening, pixels, control: false, at: (0, 0), held: 0 }
+    pub fn still(home: Home, shown: Shown, pixels: Pixels) -> Self {
+        let (live, screening) = (Arc::default(), Arc::new(Mutex::new(None)));
+        Self { home, shown, live, screening, pixels, control: false, at: (0, 0), held: 0 }
     }
 }
 
@@ -95,10 +114,8 @@ pub fn take(
     }
     let mut draw = false;
     for it in seen {
-        match it {
-            Seen::Size { name, .. } if !name.is_empty() => live.name = name,
-            Seen::Refused(said) => live.ended = Some(said),
-            _ => {}
+        if let Seen::Refused(said) = it {
+            live.ended = Some(said);
         }
         draw = true;
     }
@@ -110,7 +127,7 @@ pub fn take(
 }
 
 impl App {
-    pub fn open_screen(&mut self, home: Home, vm: String) {
+    pub fn open_screen(&mut self, home: Home, shown: Shown) {
         let Some(link) = &self.link else { return };
         let Some(cache) = self.screens.cache.clone() else { return };
         let (live, screening, pixels) = (Arc::default(), Arc::new(Mutex::new(None)), Pixels::new());
@@ -122,13 +139,14 @@ impl App {
                 report(crate::link::News::Drawn);
             }
         };
-        link.screen(home.as_deref(), &vm, sink);
-        self.screen = Some(Screen { home, vm, live, screening, pixels, control: false, at: (0, 0), held: 0 });
+        link.screen(home.as_deref(), shown.clone(), sink);
+        self.screen =
+            Some(Screen { home, shown, live, screening, pixels, control: false, at: (0, 0), held: 0 });
     }
 
     /// The link started it.
-    pub fn screening(&mut self, vm: &str, screening: Screening) {
-        if let Some(screen) = self.screen.as_ref().filter(|it| it.vm == vm) {
+    pub fn screening(&mut self, shown: &Shown, screening: Screening) {
+        if let Some(screen) = self.screen.as_ref().filter(|it| it.shown == *shown) {
             *screen.screening.lock().unwrap_or_else(PoisonError::into_inner) = Some(screening);
         }
     }
@@ -141,7 +159,7 @@ impl App {
         if let Some(screen) = &mut self.screen {
             screen.control = !screen.control;
             if screen.control {
-                tx.focus("screen", true);
+                tx.focus_when_shown(PICTURE, false);
             }
         }
     }
@@ -170,6 +188,19 @@ impl App {
         let mut live = lock(&screen.live);
         live.session.pointer(screen.at.0, screen.at.1, screen.held | button);
         live.session.pointer(screen.at.0, screen.at.1, screen.held);
+        flush(&mut live, &screen.screening);
+    }
+
+    /// What no window gets to see, since the system itself takes it.
+    fn press_ctrl_alt_del(&mut self) {
+        let Some(screen) = self.screen.as_mut().filter(|it| it.control) else { return };
+        let mut live = lock(&screen.live);
+        let held = [0xffe3, 0xffe9, 0xffff];
+        for (symbol, down) in
+            held.iter().map(|it| (*it, true)).chain(held.iter().rev().map(|it| (*it, false)))
+        {
+            live.session.key(symbol, down);
+        }
         flush(&mut live, &screen.screening);
     }
 
@@ -230,76 +261,127 @@ fn keys(event: &KeyEvent) -> Option<Vec<(u32, bool)>> {
     Some(all)
 }
 
-pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
+/// How large a picture is shown: as it is, or smaller where there is no room for it.
+fn fitting(image: (u32, u32), room: [f32; 2]) -> [f32; 2] {
+    let (width, height) = (image.0 as f32, image.1 as f32);
+    let scale = (room[0] / width.max(1.0)).min(room[1] / height.max(1.0)).clamp(0.0, 1.0);
+    [(width * scale).round(), (height * scale).round()]
+}
+
+pub fn dialog(app: &App, look: &Look, window: (f32, f32), layer: &mut Vec<El>) {
+    const BAR: f32 = 36.0;
+    const AROUND: f32 = 8.0;
+    const SIGN: f32 = 24.0;
     let Some(screen) = &app.screen else { return };
-    let (theme, texts) = (&look.theme, look.texts);
+    let (t, texts) = (&look.theme.t, look.texts);
     let live = lock(&screen.live);
-    let place = app.name_of(&screen.home);
-    let title = format!("{}: {} ({place})", texts.vm_screen, screen.vm);
-    let picture = match &live.ended {
-        Some(said) => {
-            let said = if said.is_empty() {
-                texts.vm_screen_gone.to_owned()
-            } else {
-                format!("{}: {said}", texts.vm_screen_gone)
-            };
-            text(said).key("ended").font(font::UI).color(theme.muted).wrap()
-        }
-        None if screen.pixels.size().0 == 0 => {
-            text(texts.vm_screen_connecting).key("connecting").font(font::UI).color(theme.muted)
-        }
-        None => {
-            let shown = rune::el()
-                .key("screen")
-                .w_full()
-                .h(560.0)
-                .pixels_fit(&screen.pixels, SurfaceFit::Fit)
-                .role("image")
-                .label(title.clone());
-            if screen.control {
-                shown
-                    .border(2.0, theme.accent)
-                    .focusable(true)
-                    .on_pointer_move_local(|app: &mut App, at: rune::PointerEvent, _: &mut Tx| {
-                        app.point_on_screen(at.x, at.y, [at.w, at.h], None);
-                    })
-                    .on_pressing_change(|app: &mut App, down: bool, _: &mut Tx| {
-                        app.point_on_screen(-1.0, -1.0, [0.0, 0.0], Some(u8::from(down)))
-                    })
-                    .on_secondary_press(|app: &mut App, _, _: &mut Tx| app.click_screen(4))
-                    .on_key(|app: &mut App, key: &KeyEvent, _: &mut Tx| app.type_on_screen(key))
-            } else {
-                shown
-            }
-        }
+    let name = screen.shown.name();
+    let label = match &screen.home {
+        None => name.to_owned(),
+        Some(_) => format!("{name} ({})", app.name_of(&screen.home)),
     };
-    let control = if screen.control { texts.vm_give_control } else { texts.vm_take_control };
-    let running = live.ended.is_none() && screen.pixels.size().0 > 0;
-    let buttons = row()
-        .key("buttons")
+    let title = texts.host_show_screen.replacen("{}", name, 1);
+    let (width, height) = ((window.0 * 0.95).min(1280.0).round(), (window.1 * 0.8).round());
+    let room = [width - 2.0 * AROUND - 2.0, height - BAR - 2.0 * AROUND - 2.0];
+    let image = screen.pixels.size();
+    let is_loaded = image.0 > 0;
+    let picture = is_loaded.then(|| {
+        let [wide, high] = fitting(image, room);
+        let shown = el()
+            .key(PICTURE)
+            .size(wide, high)
+            .pixels_fit(&screen.pixels, SurfaceFit::Fit)
+            .role("image")
+            .label(title.clone());
+        if !screen.control {
+            return shown;
+        }
+        let shown = shown
+            .focusable(true)
+            .on_pointer_move_local(|app: &mut App, at: rune::PointerEvent, _: &mut Tx| {
+                app.point_on_screen(at.x, at.y, [at.w, at.h], None);
+            })
+            .on_pressing_change(|app: &mut App, down: bool, _: &mut Tx| {
+                app.point_on_screen(-1.0, -1.0, [0.0, 0.0], Some(u8::from(down)))
+            })
+            .on_secondary_press(|app: &mut App, _, _: &mut Tx| app.click_screen(4))
+            .on_wheel(|app: &mut App, wheel: WheelEvent, _: &mut Tx| {
+                app.click_screen(if wheel.dy > 0.0 { 8 } else { 16 });
+                true
+            })
+            .on_key(|app: &mut App, key: &KeyEvent, _: &mut Tx| app.type_on_screen(key));
+        col().key("held").padding(1.0).border(1.0, t.primary.alpha(t.primary.a * 0.6)).child(shown)
+    });
+    let trouble = live.ended.as_ref().map(|said| {
+        let gone = texts.vm_screen_gone;
+        let said = if said.is_empty() { gone.to_owned() } else { format!("{gone}: {said}") };
+        let said = text(said).key("ended").w_full().font(font::SMALL).color(t.destructive_foreground).wrap();
+        let ground = t.background.alpha(0.9);
+        let said = said.wrap_anywhere().selectable(true).role("alert");
+        let said = col().w_full().px(12.0).py(8.0).radius(size::CONTROL_RADIUS).fill(ground).child(said);
+        let place = col().key("trouble").absolute(0.0, 0.0).w_full().h_full().justify_end();
+        place.px(16.0).pb(16.0).child(said)
+    });
+    let waits = (!is_loaded && trouble.is_none()).then(|| {
+        let white = Color::WHITE.alpha(0.7);
+        row().key("connecting").role("status").label(texts.vm_screen_connecting).child(working(look, white))
+    });
+    let word = if screen.control { texts.vm_give_control } else { texts.vm_take_control };
+    let bar =
+        row()
+            .key("bar")
+            .w_full()
+            .h(BAR)
+            .pl(12.0)
+            .pr(12.0 + SIGN + 4.0)
+            .gap(8.0)
+            .center_y()
+            .border_sides([0.0, 0.0, 1.0, 0.0], t.border.alpha(t.border.a * 0.6))
+            .child(icon(&icons::MONITOR, 14.0).key("sign").color(t.muted_foreground).a11y_hidden())
+            .child(text(label).key("name").w(0.0).grow(1.0).font(font::SMALL).color(t.foreground).truncate())
+            .children(screen.control.then(|| {
+                text(texts.vm_control_taken).key("taken").font(font::SMALL).color(t.muted_foreground)
+            }))
+            .children(screen.control.then(|| {
+                Button::new("Ctrl+Alt+Del")
+                    .kind(Kind::GhostMuted)
+                    .size(Size::Compact)
+                    .build(look, App::press_ctrl_alt_del)
+                    .key("ctrl-alt-del")
+            }))
+            .child(
+                Button::new(word)
+                    .kind(Kind::Outline)
+                    .size(Size::Compact)
+                    .enabled(is_loaded && live.ended.is_none())
+                    .build(look, App::take_control)
+                    .key("control"),
+            );
+    let close = Button::sign(&icons::X, texts.close).kind(Kind::GhostMuted).size(Size::Xs);
+    let close = close.build(look, App::close_screen).key("close").absolute(width - SIGN - 9.0, 7.0);
+    let ground = col()
+        .key("ground")
         .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(
-            text(if screen.control { texts.vm_control_taken.to_owned() } else { live.name.clone() })
-                .key("name")
-                .font(font::SMALL)
-                .color(if screen.control { theme.accent } else { theme.muted })
-                .truncate()
-                .shrink(),
-        )
-        .child(spacer())
-        .child(button(look, texts.close, false, true, App::close_screen).key("close"))
-        .child(button(look, control, !screen.control, running, App::take_control).key("control"));
+        .h(0.0)
+        .grow(1.0)
+        .center()
+        .fill(Color::BLACK)
+        .children(picture)
+        .children(waits)
+        .children(trouble);
+    // Within the edge of the dialog, which is drawn below what it holds.
+    let content = col().w_full().h(height).padding(1.0).clip_rounded(size::DIALOG_RADIUS);
+    let content = content.child(bar).child(ground).child(close);
     Dialog::new("screen", &title)
-        .layer_margin(crucible_theme::size::DIALOG_MARGIN)
+        .header(false)
+        .layer_margin(0.0)
         .open(true)
-        .width(960.0)
+        .width(width)
         .fit()
-        .body_padded(true)
+        .body_scrollable(false)
         .on_close(App::close_screen)
-        .child(col().w_full().gap(12.0).child(picture).child(buttons))
-        .build(&theme.kit, layer);
+        .child(content)
+        .build(&look.theme.kit, layer);
 }
 
 #[cfg(test)]
@@ -322,10 +404,16 @@ mod tests {
         init.extend_from_slice(&[0, 0, 0, 7]);
         init.extend_from_slice(b"builder");
         assert!(take(ScreenBytes::Bytes(init), &live, &nobody, show));
-        assert_eq!(lock(&live).name, "builder");
         assert_eq!(shown.borrow().last(), Some(&(2, 1, 8)));
         assert!(take(ScreenBytes::End(Some("gone".into())), &live, &nobody, show));
         assert_eq!(lock(&live).ended.as_deref(), Some("gone"));
+    }
+
+    #[test]
+    fn a_picture_is_only_made_smaller() {
+        assert_eq!(fitting((640, 400), [1200.0, 600.0]), [640.0, 400.0]);
+        assert_eq!(fitting((1920, 1080), [960.0, 600.0]), [960.0, 540.0]);
+        assert_eq!(fitting((1920, 1080), [1920.0, 540.0]), [960.0, 540.0]);
     }
 
     #[test]

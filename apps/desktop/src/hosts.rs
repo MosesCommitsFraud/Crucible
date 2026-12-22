@@ -1,0 +1,185 @@
+//! Servers that the user looks after from one of their computers over SSH: whether they are on, what they use, and their
+//! virtual machines. The daemon of that computer asks them, the window only shows it and passes orders on.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::time::Duration;
+
+use crucible_proto::machine::{Answers, Doing, Machine, MachineAct, MachineNow, MachineSeen};
+use crucible_proto::{Call, Failure, Reply, Time};
+use rune::Tx;
+use rune_kit::MenuState;
+
+use crate::app::App;
+use crate::handing::Home;
+use crate::others::Reach;
+use crate::settings::Page;
+
+mod draft;
+mod editor;
+mod overview;
+mod page;
+mod used;
+
+pub use draft::{At, Draft, Field, Inside, ScreenAt, Tested, VmDraft, VmField};
+pub use page::{dialogs, page};
+
+/// How often the daemon is asked while its machines are on show. It says at once what it knows.
+const WATCHED: Time = 2_000;
+
+/// What a call to the daemon was for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Asked {
+    Look,
+    /// Something was pressed for on this machine, or as `machine/vm` on one of its virtual ones.
+    Act(String),
+    Save,
+    Remove,
+    Test,
+}
+
+#[derive(Default)]
+pub struct Hosts {
+    /// What each computer looks after.
+    pub known: BTreeMap<Home, Vec<MachineNow>>,
+    /// What was pressed for and is not answered yet.
+    busy: BTreeSet<(Home, String)>,
+    pub editing: Option<Draft>,
+    /// What waits for a yes, and on which machine.
+    pub asking: Option<(Home, String, MachineAct)>,
+    /// The machine that is to be forgotten, before the user says yes.
+    pub removing: Option<(Home, String)>,
+    menus: HashMap<String, MenuState>,
+    asked: Option<Time>,
+}
+
+impl Hosts {
+    /// Opens the menu of a machine, for the scenes.
+    pub fn open_menu(&mut self, home: Home, id: &str) {
+        self.menus.entry(format!("{}:{id}", home.as_deref().unwrap_or_default())).or_default().open();
+    }
+}
+
+/// How a machine or one of its virtual ones is told apart from all others.
+fn place(id: &str, vm: Option<&str>) -> String {
+    vm.map_or_else(|| id.to_owned(), |vm| format!("{id}/{vm}"))
+}
+
+/// What a machine is doing, in one word.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum State {
+    Doing(Doing),
+    Online,
+    /// It does not answer, but can be woken.
+    Asleep,
+    Offline,
+    /// It is there, but does not let the daemon in.
+    Failed,
+    Unknown,
+}
+
+impl State {
+    pub fn of(machine: &Machine, seen: Option<&MachineSeen>, doing: Option<Doing>) -> Self {
+        match (doing, seen) {
+            (Some(doing), _) => Self::Doing(doing),
+            (None, None) => Self::Unknown,
+            (None, Some(seen)) => Self::of_answer(seen, machine.wake.is_some()),
+        }
+    }
+
+    /// One that is silent sleeps only if there is a way to wake it.
+    pub fn of_answer(seen: &MachineSeen, wakes: bool) -> Self {
+        match seen.answers {
+            Answers::Yes => Self::Online,
+            Answers::Badly => Self::Failed,
+            Answers::No if wakes => Self::Asleep,
+            Answers::No => Self::Offline,
+        }
+    }
+}
+
+impl App {
+    /// Asks this computer and every other that answers for the machines it looks after.
+    pub fn ask_hosts(&mut self) {
+        self.hosts.asked = Some((self.clock)());
+        let Some(link) = &self.link else { return };
+        let watched = self.page == Some(Page::Machines);
+        let others = self.others.all.iter().filter(|it| it.reach == Reach::Connected);
+        for home in std::iter::once(None).chain(others.map(|it| Some(&*it.address))) {
+            link.hosts(home, Call::Machines { watched }, Asked::Look);
+        }
+    }
+
+    /// Asks again and again while the page is open.
+    pub fn watch_hosts(&mut self, now: Time, tx: &mut Tx) {
+        if self.page != Some(Page::Machines) {
+            return;
+        }
+        if self.hosts.asked.is_none_or(|it| now.saturating_sub(it) >= WATCHED) {
+            self.ask_hosts();
+        }
+        let next = (self.hosts.asked.unwrap_or(now) + WATCHED).saturating_sub(now).max(1);
+        tx.wake_after(Duration::from_millis(next));
+    }
+
+    pub fn hosts_said(&mut self, home: Home, asked: Asked, said: Result<Reply, Failure>) {
+        if let Asked::Act(place) = &asked {
+            self.hosts.busy.remove(&(home.clone(), place.clone()));
+        }
+        match said {
+            Ok(Reply::Machines { machines }) => {
+                self.hosts.known.insert(home.clone(), machines);
+                if asked == Asked::Save && self.hosts.editing.as_ref().is_some_and(|it| it.home == home) {
+                    self.hosts.editing = None;
+                }
+            }
+            Ok(Reply::MachineSeen(seen)) => self.tested(Tested::Seen(seen)),
+            Ok(_) => {}
+            Err(failure) => match asked {
+                // An older daemon does not know what that is.
+                Asked::Look => {
+                    self.hosts.known.entry(home).or_default();
+                }
+                Asked::Save | Asked::Test => self.tested(Tested::Failed(failure)),
+                Asked::Act(_) | Asked::Remove => self.problem = Some(failure),
+            },
+        }
+    }
+
+    pub fn act_on_host(&mut self, home: Home, id: &str, act: MachineAct) {
+        let Some(link) = &self.link else { return };
+        let place = match &act {
+            MachineAct::Vm { vm, .. } => place(id, Some(vm)),
+            _ => place(id, None),
+        };
+        link.hosts(
+            home.as_deref(),
+            Call::MachineAct { machine: id.to_owned(), act },
+            Asked::Act(place.clone()),
+        );
+        self.hosts.busy.insert((home, place));
+    }
+
+    fn act_as_asked(&mut self) {
+        if let Some((home, id, act)) = self.hosts.asking.take() {
+            self.act_on_host(home, &id, act);
+        }
+    }
+
+    fn forget_host(&mut self) {
+        let Some((home, id)) = self.hosts.removing.take() else { return };
+        if let Some(known) = self.hosts.known.get_mut(&home) {
+            known.retain(|it| it.machine.id != id);
+        }
+        if let Some(link) = &self.link {
+            link.hosts(home.as_deref(), Call::RemoveMachine { machine: id }, Asked::Remove);
+        }
+    }
+
+    pub fn is_host_busy(&self, home: &Home, id: &str, vm: Option<&str>) -> bool {
+        self.hosts.busy.contains(&(home.clone(), place(id, vm)))
+    }
+
+    fn host(&self, home: &Home, id: &str) -> Option<&MachineNow> {
+        self.hosts.known.get(home)?.iter().find(|it| it.machine.id == id)
+    }
+}

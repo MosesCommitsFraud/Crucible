@@ -203,7 +203,7 @@ impl App {
         }
     }
 
-    fn reach_of(&self, home: &Home) -> Reach {
+    pub(crate) fn reach_of(&self, home: &Home) -> Reach {
         match home {
             None => self.reach_here(),
             Some(address) => self.others.get(address).map_or(Reach::Off, |it| it.reach.clone()),
@@ -211,7 +211,7 @@ impl App {
     }
 
     /// This computer, and then the others in the order they were added.
-    fn homes(&self) -> Vec<Home> {
+    pub(crate) fn homes(&self) -> Vec<Home> {
         std::iter::once(None).chain(self.others.all.iter().map(|it| Some(it.address.clone()))).collect()
     }
 }

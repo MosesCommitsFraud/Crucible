@@ -223,6 +223,20 @@ impl Client {
         Screening { channel, orders: self.orders.clone() }
     }
 
+    /// The same for a machine the daemon looks after over SSH, or for one of its virtual machines.
+    pub fn machine_screen(
+        &self,
+        machine: &str,
+        vm: Option<&str>,
+        sink: impl FnMut(ScreenBytes) + Send + 'static,
+    ) -> Screening {
+        let channel = self.channels.fetch_add(1, Ordering::Relaxed);
+        let call =
+            Call::WatchMachineScreen { machine: machine.to_owned(), vm: vm.map(str::to_owned), channel };
+        let _ = self.orders.send(Order::Screen { channel, call: Box::new(call), sink: Box::new(sink) });
+        Screening { channel, orders: self.orders.clone() }
+    }
+
     /// Shows a tab of the browser of `project`, each frame a [`crucible_proto::BrowserSeen`]; what is sent is a
     /// [`crucible_proto::BrowserInput`]. Begins again with [`ScreenBytes::Start`] after the connection was lost.
     pub fn browser(

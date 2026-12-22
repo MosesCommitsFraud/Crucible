@@ -10,6 +10,7 @@ mod details;
 mod environments;
 mod field;
 mod frame;
+mod hosts;
 mod notices;
 mod panel;
 mod projects;
@@ -640,7 +641,7 @@ fn whatever_takes_the_keyboard_has_a_name_in_every_scene() {
         // kept from tests.
         for element in rt.elements().iter().filter(|it| it.focusable && !it.inert) {
             let named = element.accessible_name.as_deref().is_some_and(|it| !it.trim().is_empty());
-            let secret = element.path.contains("/value/field/");
+            let secret = ["/value/field/", "/password/"].iter().any(|it| element.path.contains(it));
             assert!(named || secret, "{name}: {} ({}) has no name", element.path, element.role);
         }
     }

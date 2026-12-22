@@ -32,6 +32,7 @@ use crate::preparing::Known;
 use crate::project::Listed;
 use crate::restore::GoingBack;
 use crate::said::Seeker;
+use crate::screen::Shown;
 use crate::settings::{Language, Page};
 use crate::sorting::Row;
 use crate::tabs::Tab;
@@ -42,6 +43,7 @@ use crate::worktree::{Tree, Unsaved};
 
 mod branches;
 mod harbor;
+mod hosts;
 mod providers;
 mod pull;
 mod pulls;
@@ -153,8 +155,16 @@ pub fn language() -> Option<Language> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const PARTS: [&[Scene]; 7] =
-        [OWN, harbor::SCENES, providers::SCENES, pull::SCENES, pulls::SCENES, tools::SCENES, usage::SCENES];
+    const PARTS: [&[Scene]; 8] = [
+        OWN,
+        harbor::SCENES,
+        hosts::SCENES,
+        providers::SCENES,
+        pull::SCENES,
+        pulls::SCENES,
+        tools::SCENES,
+        usage::SCENES,
+    ];
     const COUNT: usize = {
         let (mut count, mut at) = (0, 0);
         while at < PARTS.len() {
@@ -1204,12 +1214,12 @@ const OWN: &[Scene] = &[
     }),
     ("vms", |app| {
         machines(app);
-        app.page = Some(Page::Environments);
+        app.page = Some(Page::Machines);
         vms(app);
     }),
     ("vm-screen", |app| {
         machines(app);
-        app.page = Some(Page::Environments);
+        app.page = Some(Page::Machines);
         vms(app);
         // A desktop in two colours with a window in it.
         let (width, height) = (640u32, 400u32);
@@ -1229,8 +1239,11 @@ const OWN: &[Scene] = &[
             }
         }
         let pixels = rune::Pixels::from_rgba(width, height, rgba);
-        app.screen =
-            Some(crate::screen::Screen::still(Some("anna@server".into()), "builder", "builder", pixels));
+        app.screen = Some(crate::screen::Screen::still(
+            Some("anna@server".into()),
+            Shown::Vm("builder".into()),
+            pixels,
+        ));
     }),
     ("browser", |app| browsing(app, 600)),
     ("browser-menu", |app| {
@@ -1292,7 +1305,7 @@ const OWN: &[Scene] = &[
     }),
     ("vm-revert", |app| {
         machines(app);
-        app.page = Some(Page::Environments);
+        app.page = Some(Page::Machines);
         vms(app);
         let revert = crucible_proto::VmAct::Revert { snapshot: "clean".into() };
         app.vms.asking = Some((Some("anna@server".into()), "builder".into(), revert));

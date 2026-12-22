@@ -171,6 +171,9 @@ fn lists(app: &App, texts: &Texts) -> Vec<Item> {
         Item::act("environments", &icons::SERVER, texts.environments, |app, _, _| {
             app.show_page(Page::Environments);
         }),
+        Item::act("machines", &icons::HARD_DRIVE, texts.machines, |app, _, _| {
+            app.show_page(Page::Machines);
+        }),
         Item::act("access", &icons::SHIELD_CHECK, texts.remote_access, |app, _, _| {
             app.show_page(Page::Access);
         }),

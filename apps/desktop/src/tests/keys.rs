@@ -155,7 +155,9 @@ fn control_held_with_the_keys_goes_through_the_recent_threads() {
         });
     }
     let [one, two, three] = threads[..] else { panic!("too few threads") };
-    let (hold, back) = (Mods { ctrl: true, ..main_key() }, Mods { shift: true, ctrl: true, ..main_key() });
+    // Control on macOS as well.
+    let hold = Mods { ctrl: true, ..Mods::NONE };
+    let back = Mods { shift: true, ..hold };
     let let_go = |window: &mut Window| {
         let key = Key::Modifier { modifier: rune::Modifier::ControlLeft, pressed: false };
         window.rt.key_up(KeyEvent { key, mods: Mods::NONE });

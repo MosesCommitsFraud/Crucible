@@ -159,6 +159,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     settings::picture_dialog(app, &look, &mut layer);
     settings::rows_dialog(app, &look, &mut layer);
     moving::dialog(app, &look, &mut layer);
+    moving::project::dialog(app, &look, &mut layer);
     crate::handing::dialog(app, &look, &mut layer);
     crate::screen::dialog(app, &look, cx.window_size(), &mut layer);
     agents::dialogs(app, &look, &mut layer);

@@ -129,7 +129,7 @@ pub fn keys(texts: &Texts) -> String {
 impl App {
     /// Hears every key first.
     pub fn first_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
-        self.quit_key(key, tx) || self.terminal_key(key, tx)
+        self.quit_key(key, tx) || self.undo_key(key, tx) || self.terminal_key(key, tx)
     }
 
     fn quit_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {

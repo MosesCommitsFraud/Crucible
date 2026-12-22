@@ -39,6 +39,7 @@ mod sliding;
 mod speed;
 mod start;
 mod stash;
+mod taking_back;
 mod terminals;
 mod theme_adding;
 mod theme_collections;

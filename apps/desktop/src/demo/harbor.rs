@@ -246,6 +246,12 @@ pub const SCENES: &[Scene] = &[
         app.show_settled();
     }),
     ("harbor-snooze", |app| thread_menu(app, Some(Submenu::Snooze))),
+    ("harbor-relocate", |app| {
+        show(app, "Sync offline edits on reconnect");
+        if let Some(thread) = app.open {
+            app.ask_to_relocate(thread);
+        }
+    }),
     ("harbor-snooze-custom", |app| {
         thread_menu(app, None);
         let thread = app.list.menu.take().map(|it| it.0);

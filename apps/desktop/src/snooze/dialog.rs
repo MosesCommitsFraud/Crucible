@@ -3,7 +3,7 @@
 use crucible_kit::{Button, Kind, Look, Texts, dropdown, field};
 use crucible_proto::{ThreadId, Time};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Key, KeyEvent, LocalTime, Shadow, Tx, col, icon, row, text};
+use rune::{Color, Cursor, El, Key, KeyEvent, LocalTime, Shadow, Tx, col, icon, row, spacer, text};
 use rune_kit::{
     DateLabels, DatePicker, DatePickerState, DateValue, NumberField, NumberFieldState, Placement, Popover,
     SegmentedControl, SelectOption, TimeField, TimeFieldState, TimeValue, Weekday, headless::Select,
@@ -11,6 +11,7 @@ use rune_kit::{
 
 use super::{DAY, HOUR, MINUTE, day_of, local, moment};
 use crate::app::App;
+use crate::settings::Page;
 use crate::sheet::Sheet;
 
 const WIDTH: f32 = 448.0;
@@ -18,6 +19,8 @@ const WIDTH: f32 = 448.0;
 const FIELD: f32 = 193.0;
 const GAP: f32 = 12.0;
 const UNITS: [Time; 3] = [MINUTE, HOUR, DAY];
+/// Where the times are set that are offered at once.
+const OPTIONS: &str = "snooze/rows/snooze-options";
 const UNIT: &str = "snooze-unit";
 
 /// What is chosen so far.
@@ -128,7 +131,14 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         .child(kind)
         .child(row().key("fields").w_full().gap(GAP).flex_wrap().children(fields))
         .children(wrong);
+    let edit = Button::new(texts.edit_snooze_options).glyph(&icons::SETTINGS_2).kind(Kind::GhostMuted);
+    let edit = edit.build(look, |app: &mut App, tx: &mut Tx| {
+        app.snoozing = None;
+        app.go_to_setting(Page::Threads, Some(OPTIONS.to_owned()), tx);
+    });
     let buttons = vec![
+        edit.key("options"),
+        spacer(),
         Button::new(texts.cancel).kind(Kind::Outline).build(look, back).key("cancel"),
         Button::new(texts.snooze).kind(Kind::Main).build(look, App::snooze_chosen).key("act"),
     ];

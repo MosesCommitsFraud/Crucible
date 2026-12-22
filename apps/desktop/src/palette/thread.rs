@@ -29,8 +29,9 @@ pub fn talk(app: &App, thread: &Thread, texts: &Texts) -> Vec<Item> {
     if !app.chat.items().is_empty() {
         let find =
             Item::act("find", &icons::TEXT_SEARCH, texts.find_in_current, |app, _, tx| app.chat.find(tx));
-        let copy = Item::act("copy-thread", &icons::LINK, texts.copy_this_thread, |app, texts, tx| {
-            app.copy_thread(texts, tx);
+        let id = thread.id;
+        let copy = Item::act("copy-thread", &icons::LINK, texts.copy_this_thread, move |app, _, tx| {
+            app.copy_thread(id, tx);
         });
         items.push(find.keys(Shortcut::Find).also(&[texts.find_in_thread]));
         items.push(copy.about(&*thread.title).keys(Shortcut::CopyThread).also(&[texts.copy_thread]));
@@ -67,6 +68,9 @@ pub fn items(app: &App, thread: &Thread, texts: &Texts) -> Vec<Item> {
     let busy = app.state.active_turn(id).is_some();
     if !busy && app.can_move_thread(id) {
         items.push(does("move", &icons::ARROW_RIGHT_LEFT, texts.move_thread, id, App::ask_to_move));
+    }
+    if !busy && app.can_relocate(id) {
+        items.push(does("move-to", &icons::FOLDER, texts.move_to_project, id, App::ask_to_relocate));
     }
     if !busy && app.can_hand_over(id) {
         let there =

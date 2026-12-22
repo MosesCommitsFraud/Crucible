@@ -127,6 +127,7 @@ pub enum Notice {
     Settled(Vec<ThreadId>, Option<ThreadId>),
     /// Out of sight for a while, and the one of them that was open.
     Snoozed(Vec<ThreadId>, Option<ThreadId>),
+    Unpinned(Vec<ThreadId>),
     WorktreeRemoved,
     /// A thread works somewhere else now.
     Moved,
@@ -145,11 +146,41 @@ pub enum Notice {
 const NOTICED: Time = 5000;
 
 impl Notice {
+    /// Whether it says that threads were put away, which it only does for a while.
+    pub fn passes(&self) -> bool {
+        matches!(self, Self::Settled(..) | Self::Snoozed(..) | Self::Archived(_) | Self::Unpinned(_))
+    }
+
+    /// The same done to more threads in a row is said and taken back in one.
+    fn and(self, next: Self) -> Self {
+        let both = |mut first: Vec<ThreadId>, next: Vec<ThreadId>| {
+            first.retain(|it| !next.contains(it));
+            first.extend(next);
+            first
+        };
+        match (self, next) {
+            (Self::Archived(first), Self::Archived(next)) => {
+                let kept = first.into_iter().filter(|it| next.iter().all(|other| other.0 != it.0));
+                Self::Archived(kept.chain(next.iter().copied()).collect())
+            }
+            (Self::Settled(first, open), Self::Settled(next, now)) => {
+                Self::Settled(both(first, next), open.or(now))
+            }
+            (Self::Snoozed(first, open), Self::Snoozed(next, now)) => {
+                Self::Snoozed(both(first, next), open.or(now))
+            }
+            (Self::Unpinned(first), Self::Unpinned(next)) => Self::Unpinned(both(first, next)),
+            (_, next) => next,
+        }
+    }
+
     /// Whether taking it back would need this thread.
     pub fn is_about(&self, thread: ThreadId) -> bool {
         match self {
             Self::Archived(threads) => threads.iter().any(|it| it.0 == thread),
-            Self::Settled(threads, _) | Self::Snoozed(threads, _) => threads.contains(&thread),
+            Self::Settled(threads, _) | Self::Snoozed(threads, _) | Self::Unpinned(threads) => {
+                threads.contains(&thread)
+            }
             Self::Restored(it, _) | Self::Discarded(it, ..) => *it == thread,
             Self::WorktreeRemoved | Self::Moved | Self::NotKept | Self::NotQueued { .. } => false,
         }
@@ -200,6 +231,10 @@ pub struct Sidebar {
     pub notice: Option<Notice>,
     /// Since when it says that threads were put away.
     pub noticed: Option<Time>,
+    /// The keys to take that back mean it even in a field, until another key is pressed.
+    pub claims: bool,
+    /// They are held since they took something back.
+    pub undoing: bool,
     /// The threads a number opens, as they are listed while the key for that is held.
     pub numbered: Vec<ThreadId>,
     /// What each agent did last, as far as this window saw it.
@@ -468,6 +503,8 @@ pub struct App {
     pub preparing: Option<Preparing>,
     /// The thread that the user wants to have in another place.
     pub moving: Option<ThreadId>,
+    /// A thread that may get another project.
+    pub relocating: Option<crate::moving::project::Relocating>,
     /// A thread on its way to another computer.
     pub handing: Option<crate::handing::Handing>,
     /// The virtual machines of each computer.
@@ -728,6 +765,7 @@ impl App {
             declined: HashMap::new(),
             preparing: None,
             moving: None,
+            relocating: None,
             handing: None,
             vms: Default::default(),
             screen: None,
@@ -1029,6 +1067,9 @@ impl App {
 
     /// What [`hear`](Self::hear) does, in a window that can scroll to what has come.
     pub fn hear_in(&mut self, news: News, tx: &mut Tx) {
+        if let News::ToCopy(thread, conversation) = news {
+            return self.copy_conversation(thread, &conversation, tx);
+        }
         self.hear(news);
         if std::mem::take(&mut self.pulls.brought) {
             self.write(tx);
@@ -1049,6 +1090,8 @@ impl App {
         match news {
             News::Update(update) => self.update(*update),
             News::Conversation(thread, conversation) => self.loaded(thread, conversation),
+            // Only a window can copy, see above.
+            News::ToCopy(..) => {}
             News::Accounts(accounts) => self.accounts_known(accounts),
             News::Other(address, update) => self.hear_other(&address, *update),
             News::OtherAccounts(address, accounts) => self.accounts_known_of(&address, accounts),
@@ -1064,6 +1107,7 @@ impl App {
                 self.settle_weighing();
             }
             News::MovedThread(thread, result) => self.moved_thread(thread, result),
+            News::Relocated(thread, result) => self.relocated(thread, result),
             News::Setup(project, known) => self.setup_known(project, known),
             News::PageDrawn(asked, drawn) => self.page_drawn(asked, drawn),
             News::KnownProjects(projects) => self.projects_found(projects),
@@ -1625,10 +1669,24 @@ impl App {
         self.open != Some(thread) && self.state.threads.get(&thread).is_some_and(|it| !it.unread)
     }
 
-    /// The conversation of the open thread, to be pasted elsewhere.
-    pub fn copy_thread(&self, texts: &Texts, tx: &mut Tx) {
-        let agent = self.account().map_or(texts.agents, |it| it.name.as_str());
-        if let Some(written) = self.chat.written(texts.you_said, agent) {
+    /// The conversation of a thread, to be pasted elsewhere. One that is not open is loaded first.
+    pub fn copy_thread(&self, thread: ThreadId, tx: &mut Tx) {
+        if self.chat.thread() == Some(thread) && !self.chat.items().is_empty() {
+            self.copy_items(thread, self.chat.items(), tx);
+        } else if let Some(link) = &self.link {
+            link.load_to_copy(thread);
+        }
+    }
+
+    fn copy_conversation(&self, thread: ThreadId, conversation: &Conversation, tx: &mut Tx) {
+        self.copy_items(thread, &conversation.items, tx);
+    }
+
+    fn copy_items(&self, thread: ThreadId, items: &[crucible_proto::Item], tx: &mut Tx) {
+        let texts = self.spoken();
+        let account = self.state.threads.get(&thread).and_then(|it| self.account_of(it));
+        let agent = account.map_or(texts.agents, |it| it.name.as_str());
+        if let Some(written) = crucible_chat::written(items, texts.you_said, agent) {
             tx.copy(written);
         }
     }
@@ -2237,8 +2295,13 @@ impl App {
 
     /// Says at the foot of the list what went out of sight, for as long as it can be taken back there.
     pub fn put_away(&mut self, notice: Notice) {
-        self.list.notice = Some(notice);
+        let before = self.list.noticed.and(self.list.notice.take());
+        self.list.notice = Some(match before {
+            Some(before) => before.and(notice),
+            None => notice,
+        });
         self.list.noticed = Some((self.clock)());
+        self.list.claims = true;
     }
 
     /// Whether what was said about that is over now.
@@ -2250,9 +2313,7 @@ impl App {
             return false;
         }
         self.list.noticed = None;
-        let over =
-            |it: &mut Notice| matches!(it, Notice::Settled(..) | Notice::Snoozed(..) | Notice::Archived(_));
-        self.list.notice.take_if(over).is_some()
+        self.list.notice.take_if(|it| it.passes()).is_some()
     }
 
     pub fn undo(&mut self) {
@@ -2276,6 +2337,11 @@ impl App {
                 }
                 if let Some(open) = open {
                     self.open(open);
+                }
+            }
+            Some(Notice::Unpinned(threads)) => {
+                for thread in threads {
+                    self.run(Command::Pin { thread, pinned: true });
                 }
             }
             Some(Notice::Restored(thread, before)) => {

@@ -214,6 +214,12 @@ enum Message {
         branch: Option<String>,
         reply: oneshot::Sender<Result<Departure, Failure>>,
     },
+    /// It goes on in another project, or without one.
+    MoveTo {
+        thread: ThreadId,
+        project: Option<ProjectId>,
+        reply: oneshot::Sender<Result<(), Failure>>,
+    },
     /// It can go on in its new place.
     Arrive {
         thread: ThreadId,
@@ -2024,6 +2030,11 @@ impl Engine {
         Ok(Reply::Done)
     }
 
+    pub async fn move_thread_to(&self, thread: ThreadId, project: Option<ProjectId>) -> Answered {
+        self.ask(|reply| Message::MoveTo { thread, project, reply }).await?;
+        Ok(Reply::Done)
+    }
+
     pub async fn remove_worktree(&self, thread: ThreadId, discard: bool) -> Answered {
         let (worktree, _held) = self.released(thread).await?;
         if !worktree.folder.exists() {
@@ -2881,8 +2892,12 @@ impl Worker {
             }
             Message::Arrive { thread, workdir, branch, reply } => {
                 let workdir = workdir.to_string_lossy().into_owned();
-                let moved = self.step(None, Input::Moved { thread, workdir, branch });
+                let project = self.state.threads.get(&thread).and_then(|it| it.project);
+                let moved = self.step(None, Input::Moved { thread, project, workdir, branch });
                 let _ = reply.send(moved.map(drop));
+            }
+            Message::MoveTo { thread, project, reply } => {
+                let _ = reply.send(self.move_to(thread, project));
             }
             Message::StopTimedOut { thread, turn } => {
                 let _ = self.step(None, Input::StopTimedOut { thread, turn });
@@ -3201,6 +3216,41 @@ impl Worker {
         Ok(Departure { from, root, tree, placing, keeping })
     }
 
+    /// Lets a thread go on in another project. Its files stay, even those of a worktree of its own.
+    fn move_to(&mut self, id: ThreadId, project: Option<ProjectId>) -> Result<(), Failure> {
+        let thread = self.state.threads.get(&id).ok_or(Failure::from(Reason::NoThread))?;
+        // It works for another thread, in the folder of that one.
+        if thread.side.is_some() || self.tasks.parent_of(id).is_some() {
+            return Err(Failure::new(FailureKind::Conflict, "this thread stays where the other one is"));
+        }
+        if self.state.active_turn(id).is_some() {
+            return Err(Reason::Running.into());
+        }
+        let (was, workdir) = (thread.project, thread.workdir.clone());
+        let folder = match project {
+            Some(project) => {
+                let project = self.state.projects.get(&project);
+                project.ok_or(Failure::from(Reason::NoProject))?.root.clone()
+            }
+            None if was.is_none() => workdir.clone(),
+            None => self.free_folder(id)?,
+        };
+        if was == project && folder == workdir {
+            return Err(Failure::new(FailureKind::Conflict, "the thread is already there"));
+        }
+        self.close(id);
+        self.step(None, Input::Moved { thread: id, project, workdir: folder, branch: None }).map(drop)
+    }
+
+    /// An empty folder for a thread without a project.
+    fn free_folder(&self, thread: ThreadId) -> Result<String, Failure> {
+        let folder = self.folders.join(thread.to_string());
+        std::fs::create_dir_all(&folder).map_err(|error| {
+            Failure::new(FailureKind::Internal, format!("could not make a folder: {error}"))
+        })?;
+        Ok(folder.to_string_lossy().into_owned())
+    }
+
     /// Chooses the folder of a thread that gets its own worktree, which is made once there is work for it, or
     /// of one without a project.
     fn place(&self, mut command: Command) -> Result<Command, Failure> {
@@ -3212,11 +3262,7 @@ impl Worker {
         } else if let Command::CreateThread { id, project: None, workdir, .. } = &mut command
             && workdir.is_empty()
         {
-            let folder = self.folders.join(id.to_string());
-            std::fs::create_dir_all(&folder).map_err(|error| {
-                Failure::new(FailureKind::Internal, format!("could not make a folder: {error}"))
-            })?;
-            *workdir = folder.to_string_lossy().into_owned();
+            *workdir = self.free_folder(*id)?;
         }
         Ok(command)
     }

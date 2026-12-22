@@ -5,7 +5,7 @@ use crucible_proto::{TerminalId, ThreadId};
 use rune::El;
 use serde::{Deserialize, Serialize};
 
-use crate::app::App;
+use crate::app::{App, Notice};
 use crate::confirm::Confirm;
 use crate::settings::setting;
 use crate::tabs::Tab;
@@ -49,7 +49,16 @@ impl App {
         if self.settings.sure.unpin && !threads.is_empty() {
             self.doubt = Some(Doubt::Unpin(threads));
         } else {
-            threads.into_iter().for_each(|it| self.turn_pin(it));
+            self.unpin(threads);
+        }
+    }
+
+    fn unpin(&mut self, threads: Vec<ThreadId>) {
+        for thread in &threads {
+            self.turn_pin(*thread);
+        }
+        if !threads.is_empty() {
+            self.put_away(Notice::Unpinned(threads));
         }
     }
 
@@ -86,7 +95,7 @@ impl App {
                 // One of them may have been unpinned in another window meanwhile.
                 let pinned = |it: &ThreadId| self.state.threads.get(it).is_some_and(|it| it.pinned);
                 let threads: Vec<_> = threads.into_iter().filter(pinned).collect();
-                threads.into_iter().for_each(|it| self.turn_pin(it));
+                self.unpin(threads);
             }
             Some(Doubt::Archive(threads)) => self.put_in_archive(threads),
             Some(Doubt::Terminals(ids, tabs)) => {

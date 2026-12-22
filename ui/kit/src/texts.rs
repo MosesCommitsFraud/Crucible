@@ -361,6 +361,7 @@ texts! {
     indefinitely: "Unbegrenzt", "Indefinitely";
     custom: "Benutzerdefiniert…", "Custom…";
     custom_snooze: "Benutzerdefiniert zurückstellen", "Custom snooze";
+    edit_snooze_options: "Optionen zum Zurückstellen bearbeiten", "Edit snooze options";
     custom_snooze_detail: "Wähle, wann zurückgestellte Threads in deinen Posteingang zurückkehren.", "Choose when snoozed threads return to your inbox.";
     snooze_kind: "Art der Planung", "Schedule type";
     date_and_time: "Datum und Uhrzeit", "Date and time";
@@ -391,6 +392,7 @@ texts! {
     project_settings: "Projekteinstellungen", "Project settings";
     continue_elsewhere: "Auf einem anderen Rechner fortsetzen…", "Continue on another machine…";
     marked: "markiert", "selected";
+    unpinned: "Losgelöst", "Unpinned";
     archived: "Archiviert", "Archived";
     archive_page: "Archiv", "Archive";
     archived_threads: "Archivierte Threads", "Archived threads";
@@ -400,6 +402,13 @@ texts! {
     created_when: "Erstellt {}", "Created {}";
     unarchive_named: "{} aus dem Archiv holen", "Unarchive {}";
     delete_thread_named: "{} löschen", "Delete {}";
+    move_to_project: "In ein Projekt verschieben …", "Move to project…";
+    relocate_title: "Thread in ein Projekt verschieben", "Move thread to project";
+    relocate_detail: "Der Gesprächsverlauf bleibt im Thread. Die Dateien bleiben in ihrem aktuellen Ordner.", "The conversation stays with the thread. Files stay in their current folder.";
+    relocate: "Thread verschieben", "Move thread";
+    relocated: "Arbeitsordner des Threads aktualisiert", "Thread workspace updated";
+    current_folder: "Aktueller Ordner", "Current folder";
+    destination_project: "Zielprojekt", "Destination project";
     move_thread: "Thread verschieben", "Move the thread";
     moved: "Thread verschoben", "Thread moved";
     move_to_worktree: "In einen eigenen Worktree verschieben", "Move to its own worktree";
@@ -1100,6 +1109,7 @@ texts! {
     own_folders: "Ordner der Threads ohne Projekt", "Folders of threads without a project";
     own_logs: "Protokolle", "Logs";
     left_over: "Übrig gebliebener Worktree", "Worktree that was left over";
+    undo_with: "{} zum Rückgängigmachen", "{} to undo";
     undo: "Rückgängig", "Undo";
     message_hint_free: "Frag einfach. $ Skills, / Befehle", "Ask anything. $ skills, / commands";
     // `{}` stands for the project.
@@ -2663,6 +2673,7 @@ texts! {
     key_previous_thread: "Thread: Voriger", "Thread: Previous";
     key_retitle: "Thread: Titel neu erzeugen", "Thread: Regenerate Title";
     key_copy_thread: "Thread: Kopieren", "Thread: Copy Reference";
+    key_undo: "Thread: Rückgängig", "Thread: Undo";
     key_settle: "Thread: Erledigen", "Thread: Settle";
     key_stop: "Thread: Anhalten", "Thread: Stop";
     key_jump: "Thread: Springen zu", "Thread: Jump:";

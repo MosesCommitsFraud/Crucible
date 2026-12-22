@@ -5,8 +5,9 @@ use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Tx, col, el, icon, row, text};
 use serde::{Deserialize, Serialize};
 
+use super::notice::notice;
 use super::{button, hint, sentence};
-use crate::app::{App, Connection, Notice};
+use crate::app::{App, Connection};
 use crate::daemon;
 use crate::hosts;
 use crate::others::Reach;
@@ -119,7 +120,7 @@ fn ways(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     // Such a page leads back to where the user was.
     if app.board.is_some() {
         let back = back(look).on_press(App::leave_board);
-        let notice = app.list.notice.as_ref().map(|it| notice(it, look));
+        let notice = app.list.notice.as_ref().map(|it| notice(it, app, look));
         return row().key("ways").w_full().gap(4.0).center_y().child(back).children(notice);
     }
     let connected = app.others.all.iter().any(|it| it.reach == Reach::Connected);
@@ -154,7 +155,7 @@ fn ways(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(hosts)
         .children(environments)
         .children(inbox)
-        .children(app.list.notice.as_ref().map(|it| notice(it, look)))
+        .children(app.list.notice.as_ref().map(|it| notice(it, app, look)))
         .children(app.list.notice.is_none().then(rune::spacer))
         .children(sign(app, look))
 }
@@ -190,53 +191,4 @@ fn connection(app: &App, look: &Look) -> Option<El> {
         Connection::Lost => look.texts.disconnected,
     };
     Some(hint(said, look).key("connection").live_region(rune::LiveRegion::Polite))
-}
-
-/// What was done last, beside the ways and never over the list.
-fn notice(notice: &Notice, look: &Look) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
-    let several = |one: &str, count: usize| if count > 1 { format!("{one} {count}") } else { one.to_owned() };
-    let (said, undo) = match notice {
-        Notice::Archived(threads) => (several(texts.archived, threads.len()), true),
-        Notice::Settled(threads, _) => (several(texts.settled, threads.len()), true),
-        Notice::Snoozed(threads, _) => (several(texts.snoozed, threads.len()), true),
-        Notice::WorktreeRemoved => (texts.worktree_removed.to_owned(), false),
-        Notice::Moved => (texts.moved.to_owned(), false),
-        Notice::Restored(..) => (texts.restored.to_owned(), true),
-        Notice::Discarded(..) => (texts.discarded.to_owned(), true),
-        Notice::NotKept => (texts.turn_not_kept.to_owned(), false),
-        Notice::NotQueued { kept } => {
-            let then = if *kept { texts.change_kept } else { texts.change_dropped };
-            (format!("{}. {then}", texts.not_queued), false)
-        }
-    };
-    let said = if undo { format!("{said},") } else { said };
-    let undo = undo.then(|| {
-        let word = text(texts.undo).font(font::TINY).color(t.sidebar_muted);
-        row()
-            .key("undo")
-            .h(24.0)
-            .center_y()
-            .radius(size::SMALL_RADIUS)
-            .hover_group()
-            .child(word.group_color(t.sidebar_foreground))
-            .cursor(Cursor::Pointer)
-            .role("button")
-            .label(texts.undo)
-            .focusable(true)
-            .focus_ring(2.0, 0.0, look.focus)
-            .on_press(|app: &mut App| app.undo())
-    });
-    let words = text(said.clone()).key("words").font(font::TINY).color(t.sidebar_muted);
-    row()
-        .key("notice")
-        .grow(1.0)
-        .min_w(0.0)
-        .h(24.0)
-        .gap(4.0)
-        .center_y()
-        .justify_end()
-        .live_region(rune::LiveRegion::Polite)
-        .child(words.truncate().shrink().help(said))
-        .children(undo)
 }

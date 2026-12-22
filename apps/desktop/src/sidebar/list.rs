@@ -253,7 +253,14 @@ pub fn step(glyph: &'static Icon, turned: bool, said: &str, look: &Look) -> El {
         .focusable(true)
         .focus_ring(RING.0, RING.1, look.focus)
         .child(glyph.rotate(if turned { PI } else { 0.0 }).a11y_hidden())
-        .child(text(said).font(font::UI).color(t.sidebar_muted).group_color(t.sidebar_foreground))
+        .child(
+            text(said)
+                .font(font::UI)
+                .truncate()
+                .shrink()
+                .color(t.sidebar_muted)
+                .group_color(t.sidebar_foreground),
+        )
 }
 
 /// Threads that say themselves which project they belong to.

@@ -45,6 +45,12 @@ fn does(item: MenuItem, id: ThreadId, act: fn(&mut App, ThreadId)) -> MenuItem {
     })
 }
 
+/// The branch it works on, its own or the one its project is on.
+fn branch(app: &App, thread: &Thread) -> Option<String> {
+    let shared = || app.repositories.get(&thread.project?)?.as_ref()?.branch.clone();
+    thread.branch.clone().or_else(shared)
+}
+
 /// Where it stands in the list.
 fn placing(app: &App, thread: &Thread, look: &Look) -> Vec<MenuItem> {
     let (texts, id) = (look.texts, thread.id);
@@ -95,6 +101,11 @@ fn changing(app: &App, thread: &Thread, look: &Look) -> Vec<MenuItem> {
     if app.can_mark_unread(id) {
         lines.push(does(item(look, &icons::MAIL_OPEN, texts.mark_unread, "unread"), id, App::mark_unread));
     }
+    if app.can_relocate(id) {
+        let busy = app.state.active_turn(id).is_some();
+        let move_to = item(look, &icons::FOLDER, texts.move_to_project, "move-to").aria_disabled(busy);
+        lines.push(does(move_to, id, App::ask_to_relocate));
+    }
     if app.can_hand_over(id) {
         let there = item(look, &icons::MONITOR_UP, texts.continue_elsewhere, "hand-over");
         lines.push(does(there, id, App::ask_to_hand_over));
@@ -137,17 +148,16 @@ fn rest(app: &App, thread: &Thread, look: &Look) -> Vec<MenuItem> {
             tx.copy(said.clone());
         }))
     };
-    let shared = || app.repositories.get(&thread.project?)?.as_ref()?.branch.clone();
     let mut ways = vec![copies(&icons::FOLDER, texts.path, "copy-path", thread.workdir.clone())];
-    if let Some(branch) = thread.branch.clone().or_else(shared) {
+    if let Some(branch) = branch(app, thread) {
         ways.push(copies(&icons::GIT_BRANCH, texts.branch_below, "copy-branch", branch));
     }
-    // Others would have to be loaded first.
-    if app.open == Some(thread.id) && !app.chat.items().is_empty() {
-        let whole = item(look, &icons::MESSAGE_SQUARE, texts.thread, "copy-thread");
+    // Before its first turn, nothing was said in it.
+    if app.state.turns.contains_key(&thread.id) {
+        let (whole, id) = (item(look, &icons::MESSAGE_SQUARE, texts.thread, "copy-thread"), thread.id);
         ways.push(MenuEntry::item(whole.on_select_tx(move |app: &mut App, tx| {
             app.close_menu();
-            app.copy_thread(texts, tx);
+            app.copy_thread(id, tx);
         })));
     }
     ways.push(copies(&icons::HASH, texts.thread_id, "copy-id", thread.id.to_string()));

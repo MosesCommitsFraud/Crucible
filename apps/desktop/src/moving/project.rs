@@ -1,0 +1,184 @@
+//! Moving a thread to another project, or to none. How it is asked for follows DevBench, see THIRD_PARTY_NOTICES.md.
+
+use crucible_kit::{Button, Kind, Look};
+use crucible_proto::{Failure, Project, ProjectId, ThreadId};
+use crucible_theme::{font, size};
+use rune::{Color, Cursor, El, FocusGroupAxis, Shadow, col, el, row, text};
+
+use crate::app::App;
+use crate::others::Thing;
+use crate::reason;
+use crate::sheet::Sheet;
+use crate::toasts::Tone;
+
+const WIDTH: f32 = 512.0;
+const RADIO: f32 = 16.0;
+
+/// A project, or none.
+type Place = Option<ProjectId>;
+
+pub struct Relocating {
+    thread: ThreadId,
+    chosen: Option<Place>,
+    /// The daemon has been asked.
+    waits: bool,
+    problem: Option<Failure>,
+}
+
+impl App {
+    /// Whether it may change its project, while it works or not.
+    pub fn can_relocate(&self, thread: ThreadId) -> bool {
+        let Some(it) = self.state.threads.get(&thread) else { return false };
+        let here = it.gone.is_none() && it.came.as_ref().is_none_or(|it| it.open);
+        here && it.side.is_none() && (it.project.is_some() || !self.ways_out_for(thread).is_empty())
+    }
+
+    pub fn ask_to_relocate(&mut self, thread: ThreadId) {
+        self.info = false;
+        self.relocating = Some(Relocating { thread, chosen: None, waits: false, problem: None });
+    }
+
+    /// The projects on its computer that it can go to. Its own is one of them if it is not in the folder of that.
+    fn ways_out_for(&self, thread: ThreadId) -> Vec<&Project> {
+        let Some(it) = self.state.threads.get(&thread) else { return Vec::new() };
+        let home = self.home_of(Thing::Thread(thread));
+        let fits = |project: &&Project| {
+            !project.archived
+                && (it.project != Some(project.id) || it.branch.is_some())
+                && self.home_of(Thing::Project(project.id)) == home
+        };
+        let mut places: Vec<_> = self.state.projects.values().filter(fits).collect();
+        places.sort_by_key(|it| it.name.to_lowercase());
+        places
+    }
+
+    fn relocate(&mut self) {
+        let Some(Relocating { thread, chosen: Some(place), waits, problem }) = &mut self.relocating else {
+            return;
+        };
+        if let Some(link) = self.link.as_ref().filter(|_| !*waits) {
+            (*waits, *problem) = (true, None);
+            link.move_thread_to(*thread, *place);
+        }
+    }
+
+    fn choose_place(&mut self, place: Place) {
+        if let Some(it) = self.relocating.as_mut().filter(|it| !it.waits) {
+            it.chosen = Some(place);
+        }
+    }
+
+    fn leave_relocating(&mut self) {
+        self.relocating.take_if(|it| !it.waits);
+    }
+
+    pub fn relocated(&mut self, thread: ThreadId, result: Result<(), Failure>) {
+        // Another one may be asked about by now.
+        let asked = self.relocating.as_mut().filter(|it| it.thread == thread && it.waits);
+        match (result, asked) {
+            (Ok(()), asked) => {
+                if asked.is_some() {
+                    self.relocating = None;
+                }
+                self.say(self.spoken().relocated.to_owned(), None, Tone::Good);
+                if self.open == Some(thread) {
+                    self.look_at_project();
+                    self.look_at_changes();
+                    self.look_at_files();
+                }
+            }
+            (Err(problem), Some(asked)) => (asked.waits, asked.problem) = (false, Some(problem)),
+            (Err(problem), None) => self.problem = Some(problem),
+        }
+    }
+}
+
+pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
+    let Some(asked) = &app.relocating else { return };
+    let Some(thread) = app.state.threads.get(&asked.thread) else { return };
+    let (t, texts) = (&look.theme.t, look.texts);
+    let now = col()
+        .key("now")
+        .w_full()
+        .gap(4.0)
+        .child(text(texts.current_folder).font(font::UI_MEDIUM).color(t.foreground))
+        .child(path(&thread.workdir, look).selectable(true));
+    let projects = app.ways_out_for(thread.id).into_iter().map(|it| {
+        let name = text(app.title_of(it)).key("name").font(font::UI_MEDIUM).color(t.foreground).truncate();
+        let words = col().min_w(0.0).shrink().child(name).child(path(&it.root, look));
+        line(Some(it.id), asked, look, words).key(it.id.to_string()).label(app.title_of(it))
+    });
+    let none = thread.project.is_some().then(|| {
+        let name = text(texts.without_project).font(font::UI_MEDIUM).color(t.foreground);
+        line(None, asked, look, name).key("none").label(texts.without_project)
+    });
+    let places = col()
+        .key("places")
+        .w_full()
+        .gap(12.0)
+        .role("radiogroup")
+        .label(texts.destination_project)
+        .focus_group()
+        .focus_group_axis(FocusGroupAxis::Both)
+        .children(projects)
+        .children(none);
+    let problem = asked.problem.as_ref().map(|it| {
+        let said =
+            text(reason::said(it, texts)).key("problem").font(font::UI).color(t.destructive_foreground);
+        said.wrap().live_region(rune::LiveRegion::Assertive)
+    });
+    let body = col().w_full().gap(16.0).child(now).child(places).children(problem);
+    let words = if asked.waits { texts.saving } else { texts.relocate };
+    let ready = asked.chosen.is_some() && !asked.waits && app.state.active_turn(thread.id).is_none();
+    let buttons = vec![
+        Button::new(texts.cancel)
+            .kind(Kind::Outline)
+            .enabled(!asked.waits)
+            .build(look, App::leave_relocating)
+            .key("cancel"),
+        Button::new(words).kind(Kind::Main).enabled(ready).build(look, App::relocate).key("act"),
+    ];
+    let (title, why, back) = (texts.relocate_title, texts.relocate_detail, App::leave_relocating);
+    Sheet { key: "relocate", title, why, width: WIDTH, body: Some(body), buttons, back }.long(look, layer);
+}
+
+fn path(said: &str, look: &Look) -> El {
+    text(said.to_owned())
+        .key("path")
+        .font(font::CODE)
+        .color(look.theme.t.muted_foreground)
+        .wrap()
+        .wrap_anywhere()
+}
+
+fn line(place: Place, asked: &Relocating, look: &Look, words: El) -> El {
+    let on = asked.chosen == Some(place);
+    row()
+        .w_full()
+        .px(12.0)
+        .py(12.0)
+        .gap(12.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .border(1.0, look.theme.t.border)
+        .cursor(if asked.waits { Cursor::Default } else { Cursor::Pointer })
+        .role("radio")
+        .checked(on)
+        .focusable(true)
+        .focus_ring(2.0, 0.0, look.focus)
+        .child(radio(on, look))
+        .child(words)
+        .on_press(move |app: &mut App| app.choose_place(place))
+}
+
+fn radio(on: bool, look: &Look) -> El {
+    let t = &look.theme.t;
+    let round = row().w(RADIO).h(RADIO).justify_center().center_y().radius(RADIO / 2.0).a11y_hidden();
+    if on {
+        let dot = el().w(6.0).h(6.0).radius(3.0).fill(t.primary_foreground);
+        return round.fill(t.primary).child(dot);
+    }
+    let ground = if look.theme.dark { t.input.alpha(t.input.a * 0.32) } else { t.background };
+    let shadow = Shadow { y: 1.0, blur: 2.0, color: Color::BLACK.alpha(0.05), ..Shadow::default() };
+    round.fill(ground).border(1.0, t.input).box_shadow(shadow)
+}

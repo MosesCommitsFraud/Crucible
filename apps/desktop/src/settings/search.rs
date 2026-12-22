@@ -66,6 +66,7 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Diffs, "diffs/rows/space", texts.usual_space),
         (Page::Diffs, "diffs/rows/folded", texts.diff_files),
         (Page::Diffs, "diffs/rows/colours", texts.diff_colours),
+        (Page::Diffs, "diffs/rows/eager", texts.eager_changes),
         (Page::Diffs, "pulls/rows/links", texts.pull_links),
         (Page::Threads, "limits/rows/resume", texts.resumes_limited),
         (Page::Threads, "limits/rows/put-off", texts.snoozes_limited),

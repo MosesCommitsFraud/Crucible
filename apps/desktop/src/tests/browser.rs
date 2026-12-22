@@ -98,9 +98,11 @@ fn a_profile_is_made_named_used_and_removed() {
         window.settle();
     }
     let profiles = made(&window);
+    let app = &window.rt.state;
+    let new = app.texts(app.language.as_deref()).browser_profile_new;
     assert_eq!(
         profiles.iter().map(|it| it.name.as_str()).collect::<Vec<_>>(),
-        ["New profile", "New profile 2"]
+        [new.to_owned(), format!("{new} 2")]
     );
     let (id, second) = (profiles[0].id, profiles[1].id);
     window.click(&format!("/profile-{id}/said/name/held/field"));

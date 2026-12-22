@@ -862,12 +862,8 @@ async fn a_turn_knows_its_own_changes_also_after_others() {
     assert!(patch(&app, second).await.unwrap().contains("b/during"));
     soon(app.client.run(Command::Stop { thread: app.thread })).await.unwrap();
     app.turn(TurnState::Stopped).await;
-    soon(async {
-        while patch(&app, second).await.is_none() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await;
+    // The answer waits until its end is kept.
+    assert!(patch(&app, second).await.is_some());
     std::fs::write(tree.join("after"), "").unwrap();
 
     let kept = patch(&app, second).await.unwrap();

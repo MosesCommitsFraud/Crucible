@@ -63,7 +63,7 @@ use crate::sorting::{Place, Row};
 use crate::start::Start;
 use crate::stash::Stash;
 use crate::storage::Storage;
-use crate::tabs::{Panel, Strip, Tab};
+use crate::tabs::{Eager, Panel, Strip, Tab};
 use crate::terminals::{Rack, Seen, Spot};
 use crate::themes::Themes;
 use crate::usage::Spending;
@@ -244,6 +244,7 @@ pub struct App {
     /// What stands beside the chat of the open thread, and of the others.
     pub panel: Panel,
     pub panels: BTreeMap<ThreadId, Panel>,
+    pub eager: Eager,
     pub strip: Strip,
     pub inspected: Inspected,
     pub files: Browser,
@@ -542,6 +543,7 @@ impl App {
             terminals: Vec::new(),
             panel: Panel::default(),
             panels: BTreeMap::new(),
+            eager: Eager::default(),
             strip: Strip::default(),
             inspected: Inspected::default(),
             files: Browser::default(),
@@ -932,6 +934,7 @@ impl App {
 
     pub fn hear(&mut self, news: News) {
         self.keep_writing(|app| app.learn(news));
+        self.offer_changes();
         self.replace_daemon();
     }
 
@@ -966,6 +969,7 @@ impl App {
                 self.skills.insert(of, skills);
             }
             News::Changes(thread, changes) => self.changed(thread, changes),
+            News::Worth(thread, turn, changes) => self.changes_offered(thread, turn, changes),
             News::RemovedWorktree(tree, result) => self.removed_worktree(tree, result),
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
             News::Storage(result) => self.storage_measured(result),
@@ -1576,6 +1580,7 @@ impl App {
         self.load();
         self.look_at_changes();
         self.take_panel_out();
+        self.offer_changes();
         self.look_at_project();
         self.look_at_programs();
         self.look_at_pull();

@@ -1,5 +1,6 @@
 //! What is beside the chat: tabs of the open thread and its project, one of which is shown.
 
+mod eager;
 mod page;
 mod panel;
 mod place;
@@ -11,6 +12,7 @@ use crucible_proto::{TerminalId, TurnId};
 use rune::{PointerPress, Tx};
 use rune_kit::MenuState;
 
+pub use eager::Eager;
 pub use panel::{Panel, Tab};
 pub use place::{Place, body, place, sheet, width};
 pub use surface::Surface;
@@ -56,6 +58,7 @@ impl App {
     /// Shows this one as soon as the panel is open.
     pub fn turn_to(&mut self, tab: Tab) {
         let tab = self.same(tab);
+        self.act_beside();
         self.panel.show(tab);
         self.strip.picked = None;
         self.look_beside();
@@ -94,6 +97,7 @@ impl App {
         if self.panel.open == open {
             return;
         }
+        self.act_beside();
         self.panel.open = open;
         self.strip = Strip::default();
         if !open {
@@ -186,6 +190,7 @@ impl App {
 
     /// Terminals end with their tab, so the user may be asked first.
     pub fn close_tabs(&mut self, tabs: Vec<Tab>) {
+        self.act_beside();
         let ids = tabs.iter().filter_map(|it| self.group_of(*it)).flat_map(|it| &it.ids).copied().collect();
         self.end_terminals(ids, tabs);
     }
@@ -255,6 +260,7 @@ impl App {
     /// The panel of the thread that is left, and that of the one that is opened.
     pub fn put_panel_away(&mut self) {
         let panel = std::mem::take(&mut self.panel);
+        self.eager = Eager::default();
         self.strip = Strip::default();
         if let Some(thread) = self.open.filter(|_| panel.is_worth_keeping()) {
             self.panels.insert(thread, panel);

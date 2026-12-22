@@ -435,6 +435,8 @@ texts! {
     view_unnamed: "Gib der Ansicht einen Namen.", "Enter a name for this view.";
     view_too_long: "Nimm höchstens {} Zeichen.", "Use {} characters or fewer.";
     view_taken: "Eine Ansicht mit diesem Namen gibt es schon.", "A view with this name already exists.";
+    eager_changes: "Änderungs-Panel proaktiv öffnen", "Open changes panel proactively";
+    eager_changes_detail: "„Änderungen“ bei Bearbeitungen an mindestens 3 Dateien oder 50 Zeilen öffnen.", "Open Changes for edits to at least 3 files or 50 lines.";
     pull_links: "Pull Requests in Crucible öffnen", "Open pull requests in Crucible";
     pull_links_detail: "Ein Klick auf den Link zu einem Pull Request öffnet ihn in Crucible. Schalte das aus, um solche Links wie jeden anderen Link auf deinem Git-Host zu öffnen.", "Clicking a pull request link opens it in Crucible. Turn off to open pull request links like any other link, on your git host.";
     pulls_open: "Offen", "Open";

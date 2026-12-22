@@ -16,7 +16,7 @@ const LEAST: f32 = 360.0;
 /// How much of the window it gets at most.
 const PART: f32 = 0.7;
 /// In a window up to this wide it lies over the chat, and up to `SMALL` it takes most of it.
-const NARROW: f32 = 980.0;
+pub(super) const NARROW: f32 = 980.0;
 const SMALL: f32 = 760.0;
 /// At its left edge, to make it wider.
 const EDGE: f32 = 4.0;

@@ -318,7 +318,7 @@ fn signed(look: &Look, text: &str, line: &Line, sign: Sign, depth: usize, x: f32
 }
 
 /// A box to tick, as browsers draw it.
-fn tick(dark: bool, done: bool) -> El {
+pub fn tick(dark: bool, done: bool) -> El {
     let pick = |in_dark: u32, in_light: u32| Color::srgb(if dark { in_dark } else { in_light });
     let face = row().size(BOX, BOX).center().radius(2.5);
     if done {

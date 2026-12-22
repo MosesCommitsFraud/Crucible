@@ -152,10 +152,23 @@ Bewusst weggelassen:
 - [ ] Rest der Seiten Anbieter, Browser, Geräte und Info
 - [x] Hintergrundaktivität: wie oft Git nachsieht und was bei Akkubetrieb ruht (weggelassen: eigene Abstände für das Nachsehen beim Strom, Pause bei stromsparenden Clients)
 - [x] Frei belegbare Tastenkürzel mit den Befehlen für Bereiche des Fensters, Rechner, Modelle und Browserseiten. Mit eigenen Tasten für „Letzte Threads“ erscheint die Liste der zuletzt benutzten Threads, solange du Strg hältst; wie im Vorbild sind keine vorgegeben. Ohne: Diktieren (keine Spracheingabe) und eigene Befehle je Skript (Aktionen haben ihre Tasten selbst).
-- [x] Befehlspalette mit Unterlisten, Suche über alles und in Nachrichten, Projekt hinzufügen und Datei öffnen. „Verweis kopieren“ nimmt, was neben dem Chat steht: Seite, Pull Request, Issue, Datei, Ordner oder Commit (offen: die Befehle der Teile, die noch fehlen)
+- [x] Befehlspalette mit Unterlisten, Suche über alles und in Nachrichten, Projekt hinzufügen und Datei öffnen. „Verweis kopieren“ nimmt, was neben dem Chat steht: Seite, Pull Request, Issue, Datei, Ordner oder Commit. Welche Befehle fehlen, steht [unten](#was-in-der-palette-und-beim-ersten-start-fehlt).
 - [x] Die Seite eines Projekts: Name, Symbol aus einer Bilddatei des Projekts, eigene Aktionen statt der Standardaktionen, eigene Namen für Branches, die Befehle für Worktrees mit Genehmigung. Weggelassen: eigene Befehle, die einen Worktree anlegen und entfernen. Crucible legt Worktrees mit Git an, damit es weiß, wo sie liegen, und keinen mit ungesicherter Arbeit löscht. Was danach und davor laufen soll, steht in `.crucible/worktree.json`. Bei Projekten auf anderen Rechnern fehlt die Wahl einer Bilddatei, denn dieses Fenster kann sie nicht zeichnen.
 - [x] Benachrichtigungen, auch nur dann, wenn ein Thread dich braucht
 - [x] Erster Start mit Agenten, gefundenen Projekten und ihren Gesprächen (offen: Verlauf anderer Agenten als Claude Code und Codex)
+
+#### Was in der Palette und beim ersten Start fehlt
+
+| Befehl oder Schritt der Vorlage | Warum er fehlt |
+|---|---|
+| Threads mit Pull Requests und Issues verknüpfen, Verknüpftes anzeigen | kommt, wenn Threads sich verknüpfen lassen |
+| Link zu einem Prompt kopieren | Crucible müsste sich im System für eigene Links anmelden und einen Link an das Fenster geben, das schon offen ist. Ein Link von außen füllt dann ein Eingabefeld, dafür braucht es eine Rückfrage. Das lohnt erst, wenn Crucible verteilt wird. |
+| Mit einem Gast teilen | braucht die Cloud von T3 |
+| Weitergeleitete Ports, WSL-Ordner öffnen | Crucible öffnet keine Ports und behandelt WSL als eigenen Rechner |
+| Eigene Oberfläche laden | gehört zur Web-Oberfläche der Vorlage |
+| Projekt in einer anderen App öffnen, ein Issue einordnen lassen | noch nicht gebaut |
+| Repositories bei GitHub und anderen suchen | noch nicht gebaut. Klonen geht über die Adresse oder die Kurzform. Bei Forgejo gehört der Server dazu, weil es keinen allgemeinen gibt. |
+| Erster Start: Verlauf anderer Agenten als Claude Code und Codex, Karte zum Einrichten von Codex, Zeile für den Befehl im Terminal, Verzeichnis der ACP-Agenten, Telefon koppeln, Hinweis auf eine abgebrochene Suche | der Befehl liegt den Paketen bei, ein Telefon gehört nicht dazu, der Rest ist noch nicht gebaut |
 
 ### 8. Anbieter
 

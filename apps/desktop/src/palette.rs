@@ -4,6 +4,7 @@
 mod actions;
 pub mod adding;
 mod files;
+mod hosting;
 mod hosts;
 mod items;
 mod pictures;
@@ -135,6 +136,9 @@ impl App {
     /// `view` is the list it begins with, if not the first one.
     pub fn open_palette(&mut self, view: Option<View>, tx: &mut Tx) {
         self.picker = None;
+        if self.palette.is_none() {
+            self.keep_area(tx);
+        }
         let projects = places::order(self);
         let alone = matches!(view, Some(View::Files | View::Pictures(_)));
         self.palette = Some(Palette { projects, alone, line: Some(0), ..Palette::default() });
@@ -157,6 +161,7 @@ impl App {
             _ => {}
         }
         self.look_in_folder();
+        self.look_at_hosts();
         tx.focus(SEARCH, false);
     }
 

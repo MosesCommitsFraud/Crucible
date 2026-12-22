@@ -162,6 +162,11 @@ pub const SCENES: &[Scene] = &[
         show(app, "Sync offline edits on reconnect");
         app.add_project_from(&mut Tx::default());
     }),
+    ("harbor-add-hosts", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.state.repos.offered = HostKind::ALL.into_iter().map(|it| (it, true)).collect();
+        app.add_project_from(&mut Tx::default());
+    }),
     ("harbor-add-folder", |app| {
         show(app, "Sync offline edits on reconnect");
         app.state.defaults.folder = super::PROJECTS.into();
@@ -172,6 +177,25 @@ pub const SCENES: &[Scene] = &[
         show(app, "Sync offline edits on reconnect");
         app.state.defaults.folder = super::PROJECTS.into();
         app.open_palette(Some(View::Name), &mut Tx::default());
+        if let Some(palette) = &mut app.palette {
+            palette.search = TextEdit::new("lighthouse");
+        }
+    }),
+    ("harbor-add-private", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.state.defaults.folder = super::PROJECTS.into();
+        app.state.repos.offered = HostKind::ALL.into_iter().map(|it| (it, true)).collect();
+        app.open_palette(Some(View::Name), &mut Tx::default());
+        let host = |kind, name: &str, account: Option<&str>| ForgeHost {
+            kind,
+            name: name.into(),
+            account: account.map(str::to_owned),
+        };
+        app.hosts_for_project(&[
+            host(HostKind::Github, "github.com", Some("mira")),
+            host(HostKind::Gitlab, "gitlab.com", Some("mira")),
+            host(HostKind::Bitbucket, "bitbucket.org", None),
+        ]);
         if let Some(palette) = &mut app.palette {
             palette.search = TextEdit::new("lighthouse");
         }

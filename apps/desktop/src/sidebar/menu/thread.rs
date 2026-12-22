@@ -56,7 +56,16 @@ fn placing(app: &App, thread: &Thread, look: &Look) -> Vec<MenuItem> {
     let (texts, id) = (look.texts, thread.id);
     let (glyph, name) =
         if thread.pinned { (&icons::PIN_OFF, texts.unpin_thread) } else { (&icons::PIN, texts.pin_thread) };
-    let mut lines = vec![does(item(look, glyph, name, "pin"), id, App::pin)];
+    let mut lines = Vec::new();
+    if let Some(branch) = app.tree_to_share(thread) {
+        let name = texts.new_thread_on.replacen("{}", branch, 1);
+        let new = item(look, &icons::MESSAGE_SQUARE_PLUS, name, "new-on-branch");
+        lines.push(new.on_select_tx(move |app: &mut App, tx| {
+            app.close_menu();
+            app.start_in_tree_of(id, tx);
+        }));
+    }
+    lines.push(does(item(look, glyph, name, "pin"), id, App::pin));
     let away = shelf(app, thread);
     lines.push(match away {
         Shelf::Active | Shelf::Snoozed => {

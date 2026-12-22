@@ -6,7 +6,7 @@ pub mod inline;
 pub mod keys;
 pub mod lines;
 mod press;
-mod shown;
+pub mod shown;
 
 use crucible_kit::Look;
 use rune::{El, Span, TextEdit, text_input};

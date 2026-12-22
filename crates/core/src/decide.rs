@@ -719,6 +719,13 @@ impl State {
             Command::MarkRead { thread } => self.change(thread, |it| it.unread = false),
             Command::MarkUnread { thread } => self.change(thread, |it| it.unread = true),
             Command::SettleAlone { thread, on } => self.change(thread, |it| it.stays = !on),
+            Command::Restart { thread } => {
+                let id = self.thread(thread)?.id;
+                if self.active_turn(id).is_some() {
+                    return Err(Failure::from(Reason::Running));
+                }
+                Ok(Decision { events: Vec::new(), effects: vec![Effect::Close { thread: id }] })
+            }
             Command::DeleteThread { thread } => self.delete(thread),
         }
     }

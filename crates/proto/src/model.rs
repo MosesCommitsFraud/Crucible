@@ -2063,6 +2063,10 @@ pub enum Command {
         thread: ThreadId,
         on: bool,
     },
+    /// Its session ends, and the next message begins one that goes on from there. Refused while it works.
+    Restart {
+        thread: ThreadId,
+    },
     /// With all that was said there, for good. Refused while it works.
     DeleteThread {
         thread: ThreadId,

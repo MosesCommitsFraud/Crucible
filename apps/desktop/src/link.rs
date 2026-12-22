@@ -178,6 +178,8 @@ pub enum News {
     CaughtUp(ThreadId, Result<(usize, Option<Outgoing>), Failure>),
     ForgeHosts(Result<Vec<ForgeHost>, Failure>),
     Published(ThreadId, Result<Published, Failure>),
+    /// What came of putting a new project on this kind of server.
+    Hosted(crucible_proto::HostKind, Result<Published, Failure>),
     /// The files that a commit in the folder of a thread would take.
     Uncommitted(ThreadId, Result<Vec<Touched>, Failure>),
     /// The pull request of a thread's branch, if there is one the forge knows.
@@ -441,7 +443,9 @@ enum Wish {
     MergeOnPage(ProjectId, u64, String, MergeAct),
     /// About one repository of a thread.
     About(Spot, Ask),
-    ForgeHosts(ThreadId),
+    /// On the computer of this thread, or on this one.
+    ForgeHosts(Option<ThreadId>),
+    PublishProject(ProjectId, Publish),
     Storage,
     /// Since then.
     Prices(Option<Prices>),
@@ -532,7 +536,7 @@ impl Wish {
             | Self::ChangesSince(it, _)
             | Self::Discard(it, ..)
             | Self::Restore(it, _)
-            | Self::ForgeHosts(it)
+            | Self::ForgeHosts(Some(it))
             | Self::Files(it)
             | Self::Search(it, _)
             | Self::ChangeFile(it, _)
@@ -544,6 +548,7 @@ impl Wish {
             Self::Repository(it)
             | Self::StopClone(it)
             | Self::Ignored(it, _)
+            | Self::PublishProject(it, _)
             | Self::Switch(it, ..)
             | Self::Setup(it)
             | Self::Skills(_, Some(it))
@@ -631,6 +636,7 @@ fn about(command: &Command) -> Option<Thing> {
         | C::MoveQueued { thread, .. }
         | C::Answer { thread, .. }
         | C::Stop { thread }
+        | C::Restart { thread }
         | C::StopBackground { thread, .. }
         | C::Rename { thread, .. }
         | C::Configure { thread, .. }
@@ -1327,14 +1333,19 @@ impl Link {
         self.about(at, Ask::CatchUp);
     }
 
-    /// Those of the computer this thread is on. Answered with [`News::ForgeHosts`].
-    pub fn forge_hosts(&self, thread: ThreadId) {
+    /// Those of the computer this thread is on, or of this one. Answered with [`News::ForgeHosts`].
+    pub fn forge_hosts(&self, thread: Option<ThreadId>) {
         self.wish(Wish::ForgeHosts(thread));
     }
 
     /// Answered with [`News::Published`].
     pub fn publish(&self, at: impl Into<Spot>, publish: Publish) {
         self.about(at, Ask::Publish(publish));
+    }
+
+    /// Answered with [`News::Hosted`].
+    pub fn publish_project(&self, project: ProjectId, publish: Publish) {
+        self.wish(Wish::PublishProject(project, publish));
     }
 
     /// Answered with [`News::Uncommitted`].
@@ -2136,6 +2147,18 @@ async fn serve(
                     tokio::spawn(async move {
                         report(News::ForgeHosts(match client.call(Call::ForgeHosts).await {
                             Ok(Reply::ForgeHosts { hosts }) => Ok(hosts),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::PublishProject(project, publish)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let kind = publish.host.kind;
+                        let call = Call::PublishProject { project, publish };
+                        report(News::Hosted(kind, match client.call(call).await {
+                            Ok(Reply::Published { published }) => Ok(published),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         }));

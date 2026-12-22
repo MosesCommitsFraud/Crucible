@@ -606,8 +606,8 @@ impl App {
         self.shown_pull().map(|it| it.number)
     }
 
-    /// Puts the keyboard into the next part of the window, or the one before.
-    fn step_area(&mut self, on: bool, tx: &mut Tx) {
+    /// The parts of the window that are there now, in the order the keyboard goes through them.
+    fn areas(&self) -> Vec<&'static str> {
         let there = [
             ("sidebar", crate::sidebar::shown(self)),
             // A new thread is nothing but its composer.
@@ -617,8 +617,19 @@ impl App {
             ("panel", self.beside()),
             ("drawer-place", self.shows_terminal()),
         ];
-        let areas: Vec<&str> = there.into_iter().filter(|it| it.1).map(|it| it.0).collect();
+        there.into_iter().filter(|it| it.1).map(|it| it.0).collect()
+    }
+
+    /// Before something else takes the keyboard, from where one may want to go on.
+    pub fn keep_area(&mut self, tx: &Tx) {
+        self.area = self.areas().into_iter().find(|it| tx.focus_within(it));
+    }
+
+    /// Puts the keyboard into the next part of the window, or the one before.
+    pub fn step_area(&mut self, on: bool, tx: &mut Tx) {
+        let (areas, before) = (self.areas(), self.area.take());
         let at = areas.iter().position(|it| tx.focus_within(it));
+        let at = at.or_else(|| areas.iter().position(|it| Some(*it) == before));
         let next = match at {
             Some(at) if on => (at + 1) % areas.len(),
             Some(at) => (at + areas.len() - 1) % areas.len(),

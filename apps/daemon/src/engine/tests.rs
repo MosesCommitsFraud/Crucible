@@ -126,12 +126,19 @@ async fn a_resting_session_ends_and_the_next_message_continues_it() {
     tokio::time::sleep(2 * ROUND).await;
     assert_eq!(ended(), 1);
 
+    // The user can also end it, and nothing is lost with it.
+    send(&engine, thread, "say three").await;
+    engine.run(CommandId::new(), Command::Restart { thread }).await.unwrap();
+    assert_eq!(ended(), 2);
+
     // A turn may take as long as it wants, and a question may wait.
     send(&engine, thread, "ask for a long time").await;
-    assert_eq!(provider.opened.load(Ordering::SeqCst), 2);
-    assert_eq!(provider.continued.load(Ordering::SeqCst), 1);
+    assert_eq!(provider.opened.load(Ordering::SeqCst), 3);
+    assert_eq!(provider.continued.load(Ordering::SeqCst), 2);
     tokio::time::sleep(3 * REST).await;
-    assert_eq!(ended(), 1);
+    let refused = engine.run(CommandId::new(), Command::Restart { thread }).await;
+    assert_eq!(refused.err(), Some(Reason::Running.into()));
+    assert_eq!(ended(), 2);
 
     engine.shut_down().await;
     stopped.await.unwrap();

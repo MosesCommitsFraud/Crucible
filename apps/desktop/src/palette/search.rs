@@ -7,7 +7,7 @@ use crucible_proto::{Thread, ThreadState, Time};
 
 use super::items::{Does, Group, Item, Why};
 use super::rank::{Class, Field, Fit, Query};
-use super::{Palette, View, actions, places};
+use super::{Palette, View, actions, hosting, places};
 use crate::app::App;
 use crate::overview;
 
@@ -22,7 +22,12 @@ const HALF: f32 = 7.0 * 86_400_000.0;
 pub fn groups(app: &App, palette: &Palette, texts: &'static Texts) -> Vec<Group> {
     if palette.writes() || matches!(palette.view(), Some(View::Files | View::Pictures(_))) {
         let list = super::list(app, palette.view().unwrap_or(View::Folder), texts);
-        return Vec::from_iter((!list.items.is_empty()).then_some(list));
+        let mut groups = vec![list];
+        if palette.view() == Some(View::Name) {
+            groups.insert(0, Group { name: texts.options.into(), items: hosting::servers(app, texts) });
+        }
+        groups.retain(|it| !it.items.is_empty());
+        return groups;
     }
     let typed = palette.search.text.trim_start();
     let (only_actions, words) = typed.strip_prefix('>').map_or((false, typed), |it| (true, it));

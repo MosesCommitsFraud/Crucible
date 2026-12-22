@@ -20,6 +20,9 @@ use crate::usage::{Cause, Topic};
 pub fn actions(app: &App, texts: &Texts) -> Vec<Item> {
     let mut items = starting(app, texts);
     if let Some(open) = app.thread() {
+        items.extend(thread::share(app, open, texts));
+        items.push(thread::restart(app, open, texts));
+        items.extend(beside(app, texts));
         items.extend(thread::talk(app, open, texts));
         items.extend(thread::items(app, open, texts));
         let find = Item::act("find-contents", &icons::TEXT_SEARCH, texts.find_in_project, |app, _, tx| {
@@ -30,11 +33,13 @@ pub fn actions(app: &App, texts: &Texts) -> Vec<Item> {
     }
     items.extend(adding(app, texts));
     items.extend(looks(texts));
+    items.push(grouping(app, texts));
     items.extend(pages(app, texts));
     items.extend(places::settings_of_project(app, texts));
     items.extend(answering(app, texts));
     items.extend(lists(app, texts));
     items.extend(panels(app, texts));
+    items.extend(areas(texts));
     items.extend(going(app, texts));
     items.extend(own(app));
     items
@@ -62,6 +67,20 @@ fn starting(app: &App, texts: &Texts) -> Vec<Item> {
     let which = Item::opens("new-in", &icons::SQUARE_PEN, texts.new_thread_where, View::Where);
     let which = (!app.state.projects.is_empty()).then_some(which);
     [new.keys(Shortcut::NewHere)].into_iter().chain(which).chain([free.keys(Shortcut::NewFree)]).collect()
+}
+
+/// What there is of the project and the thread beside the chat.
+fn beside(app: &App, texts: &Texts) -> [Item; 3] {
+    let list = |key: &str, glyph, name, tab| {
+        Item::act(key, glyph, name, move |app, _, _| app.show_beside(tab)).also(&[texts.workspace_panel])
+    };
+    [
+        list("pulls-beside", &icons::GIT_PULL_REQUEST, texts.show_pulls_beside, Tab::Pulls),
+        list("issues-beside", &icons::CIRCLE_DOT, texts.show_issues_beside, Tab::Issues),
+        list("subagents", &icons::BOT, texts.show_agents, Tab::Subagents)
+            .also(&["agents", "delegated"])
+            .off(!app.has_subagents()),
+    ]
 }
 
 fn go_to_file(texts: &Texts) -> Item {
@@ -92,6 +111,17 @@ fn looks(texts: &Texts) -> [Item; 3] {
         })
         .keys(Shortcut::ThemeEditor),
     ]
+}
+
+fn grouping(app: &App, texts: &Texts) -> Item {
+    let (name, other) = match app.list.grouping {
+        Grouping::Project => (texts.boring_off, Grouping::Flat),
+        Grouping::Flat => (texts.boring_on, Grouping::Project),
+    };
+    let item = Item::act("group", &icons::FOLDER, name, move |app, _, _| {
+        (app.sidebar, app.list.grouping) = (true, other);
+    });
+    item.also(&[texts.boring_sidebar, texts.group_by_project])
 }
 
 fn pages(app: &App, texts: &Texts) -> Vec<Item> {
@@ -205,18 +235,46 @@ fn panels(app: &App, texts: &Texts) -> Vec<Item> {
             })
             .keys(Shortcut::Terminal),
         ]);
+        if app.beside() && app.panel.shown.is_browser() && app.browser.has_page() {
+            items.push(Item::act(
+                "find-in-page",
+                &icons::TEXT_SEARCH,
+                texts.find_in_browser,
+                |app, _, tx| {
+                    app.find_in_page(tx);
+                },
+            ));
+        }
     }
     items
+}
+
+/// The same as F6.
+fn areas(texts: &Texts) -> [Item; 2] {
+    [
+        Item::act("next-area", &icons::MONITOR, texts.focus_next_area, |app, _, tx| app.step_area(true, tx))
+            .keys(Shortcut::NextArea),
+        Item::act("previous-area", &icons::MONITOR, texts.focus_previous_area, |app, _, tx| {
+            app.step_area(false, tx);
+        })
+        .keys(Shortcut::PreviousArea),
+    ]
 }
 
 /// Where one was, and what the list shows.
 fn going(app: &App, texts: &Texts) -> Vec<Item> {
     let mut items = Vec::new();
     if app.can_go_to_last() {
-        items.push(Item::act("back", &icons::ARROW_LEFT, texts.go_back, |app, _, _| app.go_to_last()));
+        items.push(
+            Item::act("back", &icons::ARROW_LEFT, texts.go_back, |app, _, _| app.go_to_last())
+                .keys(Shortcut::Back),
+        );
     }
     if app.can_go_to_next() {
-        items.push(Item::act("forward", &icons::ARROW_RIGHT, texts.go_forward, |app, _, _| app.go_to_next()));
+        items.push(
+            Item::act("forward", &icons::ARROW_RIGHT, texts.go_forward, |app, _, _| app.go_to_next())
+                .keys(Shortcut::Forward),
+        );
     }
     if app.project().is_some_and(|it| !app.read_of(it).is_empty()) {
         items.push(Item::act("settle-read", &icons::CHECK_CHECK, texts.settle_read, |app, _, _| {
@@ -225,13 +283,6 @@ fn going(app: &App, texts: &Texts) -> Vec<Item> {
             }
         }));
     }
-    let (name, other) = match app.list.grouping {
-        Grouping::Project => (texts.ungroup, Grouping::Flat),
-        Grouping::Flat => (texts.group_by_project, Grouping::Project),
-    };
-    items.push(Item::act("group", &icons::LIST_FILTER, name, move |app, _, _| {
-        (app.sidebar, app.list.grouping) = (true, other);
-    }));
     let only = &app.list.only.account;
     if only.is_some() {
         items.push(Item::act("all-agents", &icons::BOT, texts.all_agents, |app, _, _| {

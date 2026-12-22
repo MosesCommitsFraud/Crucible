@@ -83,6 +83,8 @@ pub enum End {
     Current,
     /// A theme, and whether it is in use.
     Theme(Choice, bool),
+    /// A box, and whether it is ticked.
+    Tick(bool),
     /// Whether this project is pinned.
     Pin(ProjectId, bool),
 }

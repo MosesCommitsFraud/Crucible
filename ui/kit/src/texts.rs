@@ -172,6 +172,7 @@ texts! {
     go_forward: "Vorwärts", "Go forward";
     search_threads: "Threads durchsuchen", "Search threads";
     search_projects: "Projekte durchsuchen...", "Search projects...";
+    new_thread_on: "Neuer Thread auf {}", "New thread on {}";
     new_thread_in: "Neuer Thread in {}", "New thread in {}";
     no_projects: "Noch keine Projekte", "No projects yet";
     no_threads_in: "Noch keine Threads in {}", "No threads in {} yet";
@@ -255,7 +256,8 @@ texts! {
     all_agents: "Threads aller Agenten zeigen", "Show the threads of all agents";
     only_agent: "Nur Threads mit {}", "Only threads with {}";
     group_by_project: "Threads nach Projekt gruppieren", "Group threads by project";
-    ungroup: "Threads in einer Liste zeigen", "Show threads in one list";
+    boring_on: "Schlichte Seitenleiste einschalten", "Turn on boring sidebar";
+    boring_off: "Schlichte Seitenleiste ausschalten", "Turn off boring sidebar";
     only: "Nur", "Only";
     show_all: "Alle anzeigen", "Show all";
     needs_you: "Braucht dich", "Needs you";
@@ -1309,6 +1311,7 @@ texts! {
     because_no_way_back: "Der Agent kann an dieser Stelle nicht weitermachen.", "The agent cannot go on from this place.";
     search_settings: "Einstellungen suchen", "Search settings";
     models: "Modelle", "Models";
+    find_in_browser: "Auf der Seite im Browser suchen", "Find on page in browser";
     find_in_page: "In der Seite suchen", "Find on page";
     find_in_thread: "Im Verlauf suchen", "Search the conversation";
     copy_thread: "Verlauf kopieren", "Copy the conversation";
@@ -1384,6 +1387,7 @@ texts! {
     agents_failed: "{} fehlgeschlagen", "{} failed";
     agents_stopped: "{} gestoppt", "{} stopped";
     stop_subagent: "Subagent stoppen", "Stop subagent";
+    show_agents: "Subagenten zeigen", "Show subagents";
     show_subagents: "Alle Subagenten zeigen", "Show all subagents";
     open_in_main: "In Hauptansicht öffnen", "Open in main view";
     message_aside: "Frag einfach", "Ask anything";
@@ -2303,6 +2307,10 @@ texts! {
     publishing: "Wird veröffentlicht …", "Publishing...";
     publishing_to: "Repository wird auf {} veröffentlicht …", "Publishing repository to {}...";
     publish_failed: "Veröffentlichen fehlgeschlagen", "Publish failed";
+    create_private_on: "Privates Repository auf {} erstellen", "Create private repository on {}";
+    published_to: "Auf {} veröffentlicht", "Published to {}";
+    not_published_to: "Das {}-Repository konnte nicht erstellt werden", "Could not create the {} repository";
+    publish_by_hand: "Verwende „Repository veröffentlichen“ im Git-Menü, um es erneut zu versuchen.", "Use Publish Repository in the Git menu to try again.";
     repository_published: "Repository veröffentlicht", "Repository published";
     repository_live: "{} ist jetzt auf {} verfügbar.", "{} is now live on {}.";
     repository_created: "Repository erstellt", "Repository created";
@@ -2971,6 +2979,13 @@ texts! {
     key_previous_project: "Projekt: Voriges", "Project: Previous";
     key_find_contents: "Projektsuche: Öffnen", "Project Search: Toggle";
     key_new_right: "Rechter Bereich: Neu", "Right Panel: New";
+    focus_next_area: "Nächsten Arbeitsbereich fokussieren", "Focus Next Workspace Area";
+    focus_previous_area: "Vorherigen Arbeitsbereich fokussieren", "Focus Previous Workspace Area";
+    restart_session: "Agentensitzung neu starten", "Restart agent session";
+    session_restarts: "Die Agentensitzung wird neu gestartet", "Agent session will restart";
+    session_restarts_detail: "Deine nächste Nachricht startet den Agenten neu. Diese Unterhaltung bleibt erhalten.", "Your next message restarts the agent. This conversation is kept.";
+    show_pulls_beside: "Pull Requests neben dem Chat anzeigen", "Show pull requests beside chat";
+    show_issues_beside: "Issues neben dem Chat anzeigen", "Show issues beside chat";
     key_maximize_right: "Rechter Bereich: Maximieren umschalten", "Right Panel: Toggle Maximized";
     key_close_right: "Rechter Bereich: Schließen", "Right Panel: Close";
     key_right: "Rechter Bereich: Ein- und ausblenden", "Right Panel: Toggle";

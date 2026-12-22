@@ -1,11 +1,13 @@
 //! Every text of the interface, in each language. A missing one does not compile.
 
+use std::sync::LazyLock;
+
 /// `n` things, with the singular where it belongs.
 pub type Count = fn(usize) -> String;
 
 macro_rules! texts {
     ($($name:ident: $de:literal, $en:literal;)* $(#counts $($count:ident: ($de1:literal, $den:literal), ($en1:literal, $enn:literal);)*)?) => {
-        #[derive(Debug)]
+        #[derive(Clone, Debug)]
         pub struct Texts {
             $(pub $name: &'static str,)*
             $($(pub $count: Count,)*)?
@@ -657,7 +659,6 @@ texts! {
     cancelled: "Abgebrochen", "Cancelled";
     no_output: "Keine Ausgabe", "No output";
     on_its_own: "Von selbst weitergearbeitet", "Went on by itself";
-    turn_failed: "Der Durchlauf ist fehlgeschlagen", "The turn failed";
     provider_error: "Anbieterfehler", "Provider error";
     turn_interrupted: "Der Durchlauf wurde unterbrochen", "The turn was interrupted";
     copy: "Kopieren", "Copy";
@@ -775,7 +776,6 @@ texts! {
     inbox_state_change: "Status geändert", "State changed";
     inbox_checks: "Checks", "Checks";
     inbox_watching: "Beobachtet", "Watching";
-    notices_forge: "Review-Anfragen und Erwähnungen", "Review requests and mentions";
     issues_closed: "Geschlossen", "Closed";
     issues_search: "Suchen, etwa label:bug", "Search, such as label:bug";
     issues_none: "Keine Issues", "No issues";
@@ -898,11 +898,6 @@ texts! {
     account_name: "Name des Kontos", "Name of the account";
     account_lost: "Der Ordner mit der Anmeldung, den Einstellungen und den Gesprächen dieses Kontos wird gelöscht. Archivierte Threads bleiben lesbar, lassen sich aber nicht fortsetzen.", "The folder with the login, the settings and the conversations of this account is deleted. Archived threads can still be read but not continued.";
     notices: "Mitteilungen", "Notifications";
-    notice_done: "Ein Durchlauf ist fertig", "A turn is done";
-    notices_ask: "Ein Agent fragt etwas oder braucht eine Freigabe", "An agent asks something or needs a permission";
-    notices_failed: "Ein Durchlauf ist fehlgeschlagen oder wurde unterbrochen", "A turn failed or was interrupted";
-    notice_question: "Der Agent hat eine Frage", "The agent has a question";
-    notice_permission: "Der Agent braucht eine Freigabe", "The agent needs a permission";
     on: "An", "On";
     off: "Aus", "Off";
     shortcuts: "Tastenkürzel", "Keybindings";
@@ -1293,7 +1288,52 @@ texts! {
     about_page: "Über", "About";
     display: "Anzeige", "Display";
     system_default: "Wie das System", "System default";
-    language_detail: "Wie das System nimmt die Sprache deines Betriebssystems.", "System default follows the language of your system.";
+    told_done: "Thread fertig", "Thread completed";
+    told_permission: "Freigabe nötig", "Approval needed";
+    told_question: "Eingabe nötig", "Input needed";
+    told_failed: "Thread fehlgeschlagen", "Thread failed";
+    told_limit: "Nutzungslimit erreicht", "Usage limit reached";
+    told_interrupted: "Thread unterbrochen", "Thread interrupted";
+    open_thread: "Thread öffnen", "Open thread";
+    dismiss_notice: "Mitteilung schließen", "Dismiss notification";
+    thread_notices: "Mitteilungen zu Threads", "Thread notifications";
+    thread_notices_detail: "Dein System meldet sich, wenn ein Thread fertig ist, fehlschlägt oder eine Eingabe oder Freigabe braucht. Das gilt für dieses Gerät, solange Crucible offen ist.", "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while Crucible is open.";
+    notices_only: "Nur Mitteilungen", "Notifications only";
+    sound_only: "Nur Ton", "Sound only";
+    notices_and_sound: "Mitteilungen mit Ton", "Notifications with sound";
+    notices_inside: "Mitteilungen im Fenster", "In-app notifications";
+    notices_inside_detail: "Zeigt einen Hinweis, wenn ein anderer Thread fertig ist, fehlschlägt oder eine Eingabe oder Freigabe braucht, während du in diesem Fenster arbeitest.", "Show a toast when another thread finishes, fails, or needs input or approval while this app has focus.";
+    notices_forge: "Review-Anfragen und Erwähnungen", "Review requests and mentions";
+    notices_forge_detail: "Dein System meldet sich, wenn auf GitHub jemand eine Review von dir möchte oder dich erwähnt.", "System alerts when someone on GitHub requests a review from you or mentions you.";
+    confirmations: "Rückfragen", "Confirmations";
+    asks_unpin: "Vor dem Loslösen fragen", "Unpin confirmation";
+    asks_unpin_detail: "Fragt nach, bevor ein angehefteter Thread losgelöst wird.", "Ask before unpinning a thread from the pinned section.";
+    asks_archive: "Vor dem Archivieren fragen", "Archive confirmation";
+    asks_archive_detail: "Fragt nach, bevor ein Thread archiviert wird.", "Ask before archiving a thread.";
+    asks_delete: "Vor dem Löschen fragen", "Delete confirmation";
+    asks_delete_detail: "Fragt nach, bevor ein Thread und sein Verlauf gelöscht werden.", "Ask before deleting a thread and its chat history.";
+    asks_terminal: "Vor dem Schließen von Terminals fragen", "Terminal close confirmation";
+    asks_terminal_detail: "Fragt nach, bevor ein Terminal geschlossen und sein Programm beendet wird.", "Ask before closing terminals and stopping their running processes.";
+    unpin_named: "Thread „{}“ loslösen?", "Unpin thread \"{}\"?";
+    unpin_why: "Er steht dann nicht mehr bei den angehefteten Threads.", "This will move the thread out of your pinned section.";
+    unpin_all_why: "Sie stehen dann nicht mehr bei den angehefteten Threads.", "This will move the threads out of your pinned section.";
+    archive_named: "Thread „{}“ archivieren?", "Archive thread \"{}\"?";
+    archive_why: "Du findest ihn im Archiv und kannst ihn von dort zurückholen.", "You can find it in the archive and restore it from there.";
+    archive_all_why: "Du findest sie im Archiv und kannst sie von dort zurückholen.", "You can find them in the archive and restore them from there.";
+    close_named: "Terminal „{}“ schließen?", "Close terminal \"{}\"?";
+    close_terminal_why: "Das beendet das laufende Programm und löscht seine Ausgabe.", "This stops the running process and clears its history.";
+    quit_keys: "Beenden mit der Tastatur", "Quit shortcut";
+    quit_keys_detail: "Wähle, was {} braucht, um Crucible zu beenden. Beim Halten beendet auch zweimal schnelles Drücken.", "Choose how {} quits Crucible. Hold mode also quits on two quick presses.";
+    quits_directly: "Sofort", "Direct";
+    quits_held: "Halten", "Hold";
+    quits_twice: "Zweimal drücken", "Double press";
+    quit_held: "Halte {} oder drücke es zweimal, um zu beenden", "Hold {} or press twice to quit";
+    quit_again: "Drücke {} noch einmal, um zu beenden", "Press {} again to quit";
+    language_detail: "Wie das System nimmt die Sprache deines Betriebssystems.", "System default follows your OS language.";
+    time_format: "Uhrzeit", "Time format";
+    time_format_detail: "Wie das System nimmt die Uhr deines Betriebssystems.", "System default follows your OS clock preference.";
+    twelve_hours: "12 Stunden", "12-hour";
+    whole_day: "24 Stunden", "24-hour";
     keys_navigation: "Navigation", "Navigation";
     keys_composer: "Eingabefeld", "Composer";
     keys_preview: "Vorschau und Änderungen", "Preview & diff";
@@ -1599,6 +1639,8 @@ texts! {
     across_threads: ("in 1 Thread", "in {n} Threads"), ("in 1 thread", "in {n} threads");
     unpriced: ("1 Anfrage ohne Preisangabe ist nicht mitgezählt", "{n} Anfragen ohne Preisangabe sind nicht mitgezählt"), ("1 request without a price is not counted", "{n} requests without a price are not counted");
     in_whole_hours: ("In 1 Stunde", "In {n} Stunden"), ("In 1 hour", "In {n} hours");
+    unpin_threads: ("Thread loslösen?", "{n} Threads loslösen?"), ("Unpin thread?", "Unpin {n} threads?");
+    archive_threads: ("Thread archivieren?", "{n} Threads archivieren?"), ("Archive thread?", "Archive {n} threads?");
     delete_threads: ("Thread löschen?", "{n} Threads löschen?"), ("Delete thread?", "Delete {n} threads?");
     hours_ago: ("vor 1 Stunde", "vor {n} Stunden"), ("1 hour ago", "{n} hours ago");
     in_minutes: ("in 1 Minute", "in {n} Minuten"), ("in 1 minute", "in {n} minutes");
@@ -1620,6 +1662,20 @@ impl Texts {
             .is_some_and(|tag| tag.split(['-', '_']).next().is_some_and(|it| it.eq_ignore_ascii_case("de")));
         if german { &GERMAN } else { &ENGLISH }
     }
+
+    /// The same with a day of two halves or a whole one, whatever is usual in the language.
+    pub fn in_halves(&'static self, halves: bool) -> &'static Self {
+        static HALVES: LazyLock<Texts> =
+            LazyLock::new(|| Texts { half_days: ENGLISH.half_days, ..GERMAN.clone() });
+        static WHOLE: LazyLock<Texts> =
+            LazyLock::new(|| Texts { half_days: GERMAN.half_days, ..ENGLISH.clone() });
+        match (self.send == GERMAN.send, halves) {
+            (true, true) => &HALVES,
+            (true, false) => &GERMAN,
+            (false, true) => &ENGLISH,
+            (false, false) => &WHOLE,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1633,5 +1689,10 @@ mod tests {
         assert_eq!(Texts::of(None).send, "Submit message");
         assert_eq!((GERMAN.files_read)(1), "1 Datei gelesen");
         assert_eq!((GERMAN.files_read)(3), "3 Dateien gelesen");
+        for of in [&GERMAN, &ENGLISH] {
+            assert_eq!(of.in_halves(false).half_days, GERMAN.half_days);
+            assert_eq!(of.in_halves(true).half_days, ENGLISH.half_days);
+        }
+        assert_eq!(ENGLISH.in_halves(false).in_halves(true).send, ENGLISH.send);
     }
 }

@@ -56,6 +56,7 @@ mod pull;
 mod pulls;
 mod question;
 mod queue;
+mod quitting;
 mod reason;
 mod recall;
 mod releases;
@@ -73,10 +74,12 @@ mod sidebar;
 mod slash;
 mod snooze;
 mod sorting;
+mod sounds;
 mod stand;
 mod start;
 mod storage;
 mod strip;
+mod sure;
 mod sync;
 mod tabs;
 mod templates;
@@ -84,6 +87,7 @@ mod terminals;
 #[cfg(test)]
 mod tests;
 mod themes;
+mod toasts;
 mod trouble;
 mod typefaces;
 mod usage;
@@ -104,7 +108,7 @@ use rune_notify::{Identity, Notification};
 
 use app::App;
 use link::Link;
-use notices::Told;
+use notices::{Say, Told};
 
 /// What systems know the app by. The packages say the same.
 const ID: &str = "io.github.mosescommitsfraud.crucible";
@@ -132,7 +136,8 @@ fn window() -> Window<App> {
         scenes: demo::SCENES,
         ..AppSpec::new("Crucible", (1280.0, 820.0), App::new, view::view)
     };
-    let window = Window::new(spec).on_ime(App::compose).on_key_capture(App::terminal_key);
+    let window = Window::new(spec).on_ime(App::compose).on_key_capture(App::first_key);
+    let window = window.on_key_up_capture(App::key_let_go).on_quit_key(App::quit_menu_key);
     let window = window.on_modifiers(|app, mods, _| {
         app.number_threads(mods.cmd && !mods.shift && !mods.alt);
         for (_, pane) in app.panes() {
@@ -182,11 +187,20 @@ fn hear_clicks(window: AppHandle<App>) {
     });
 }
 
-/// A newer one about the same thread takes the place of this one.
-fn tell(Told { thread, title, why }: Told) {
-    let languages = rune::system_languages();
-    let text = why.text(settings::spoken(languages.first().map(String::as_str)));
-    rune_notify::post(&Notification::new(thread.to_string(), title).body(text));
+/// A newer one about the same thread takes the place of the one before.
+fn tell(say: Say) {
+    match say {
+        Say::Show(Told { thread, title, why }) => {
+            let languages = rune::system_languages();
+            let what = why.text(settings::spoken(languages.first().map(String::as_str)));
+            rune_notify::post(&Notification::new(thread.to_string(), what).body(title));
+        }
+        Say::Play(sound) => sound.play(),
+        Say::Forget(threads) => {
+            let threads: Vec<_> = threads.iter().map(ThreadId::to_string).collect();
+            rune_notify::remove(&threads.iter().map(String::as_str).collect::<Vec<_>>());
+        }
+    }
 }
 
 /// One about the forge, or how many of those are unread for the sign of the program.
@@ -259,6 +273,7 @@ fn main() {
                 app.daemon.ours = crucible_client::ours();
                 app.teller = Some(Box::new(tell));
                 app.herald = Some(Box::new(herald));
+                app.hour_cycle = Some(rune::system_hour_cycle());
                 app.editors = files::editors();
                 match link {
                     Ok(link) => app.connect(link),

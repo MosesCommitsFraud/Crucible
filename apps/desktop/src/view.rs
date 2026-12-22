@@ -15,7 +15,8 @@ use crate::emblem::emblem;
 use crate::others;
 use crate::{
     actions, agents, broken, commit, composer, deleting, hero, info, making, moving, palette, preparing,
-    project, restore, settings, sidebar, snooze, start, storage, tabs, themes, worktree,
+    project, quitting, restore, settings, sidebar, snooze, start, storage, sure, tabs, themes, toasts,
+    worktree,
 };
 
 pub const CHAT: Access<App> = Access {
@@ -80,7 +81,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     };
     let look = Look {
         theme: Rc::new(theme),
-        texts: app.settings.texts(cx.locale()),
+        texts: app.texts(cx.locale()),
         chat: app.settings.chat(),
         wrap: app.settings.wrap,
         focus: asked.map_or(cx.focus_color(), |it| it.highlight),
@@ -138,11 +139,14 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     agents::dialogs(app, &look, &mut layer);
     worktree::dialog(app, &look, &mut layer);
     deleting::dialog(app, &look, &mut layer);
+    sure::dialog(app, &look, &mut layer);
     snooze::dialog(app, &look, &mut layer);
     restore::dialog(app, &look, &mut layer);
     storage::dialog(app, &look, &mut layer);
     themes::dialog(app, &look, &mut layer);
     attach::dialog(app, &look, cx.window_size(), &mut layer);
+    toasts::stack(app, &look, cx.window_size().0, &mut layer);
+    quitting::hint(app, &look, cx.window_size(), &mut layer);
     let (wide, high) = cx.window_size();
     let below = el().key(BELOW_BAR).absolute(0.0, look.bar).size(wide, (high - look.bar).max(0.0));
     let window = row()

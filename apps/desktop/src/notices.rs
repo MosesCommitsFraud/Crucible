@@ -1,36 +1,86 @@
-//! Tells through the system when a thread needs the user and cannot be seen.
+//! Tells when a thread needs the user or is done and cannot be seen: through the system, with a sound and inside
+//! the window. What is told and when follows T3 Code and DevBench, see THIRD_PARTY_NOTICES.md.
 
 use crucible_kit::{Look, Texts};
 use crucible_proto::{Event, RequestKind, ThreadId, TurnState};
 use rune::El;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::app::App;
-use crate::settings::setting;
+use crate::settings::{Pick, setting};
+use crate::sounds::Sound;
+
+/// How the user hears of threads while the window is open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tells {
+    Off,
+    #[default]
+    System,
+    Sound,
+    Both,
+}
+
+const TELLS: [Tells; 4] = [Tells::Off, Tells::System, Tells::Sound, Tells::Both];
+
+impl Tells {
+    fn shows(self) -> bool {
+        matches!(self, Self::System | Self::Both)
+    }
+
+    fn sounds(self) -> bool {
+        matches!(self, Self::Sound | Self::Both)
+    }
+}
 
 /// What the user wants to hear about.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Wanted {
-    pub done: bool,
-    pub asks: bool,
-    pub failed: bool,
+    pub threads: Tells,
+    /// Also inside the window, about threads that are not the open one.
+    pub inside: bool,
     /// Review requests and mentions on the forge.
     pub forge: bool,
 }
 
 impl Default for Wanted {
     fn default() -> Self {
-        Self { done: true, asks: true, failed: true, forge: true }
+        Self { threads: Tells::default(), inside: false, forge: true }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Earlier versions asked about each reason alone. Whoever wanted to hear of none still does not.
+impl<'de> Deserialize<'de> for Wanted {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct Known {
+            threads: Option<Tells>,
+            inside: bool,
+            forge: Option<bool>,
+            done: Option<bool>,
+            asks: Option<bool>,
+            failed: Option<bool>,
+        }
+        let known = Known::deserialize(from)?;
+        let none = [known.done, known.asks, known.failed] == [Some(false); 3];
+        let before = if none { Tells::Off } else { Tells::default() };
+        Ok(Self {
+            threads: known.threads.unwrap_or(before),
+            inside: known.inside,
+            forge: known.forge.unwrap_or(true),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
     Done,
     Permission,
     Question,
     Failed,
+    /// Its agent has used up what the subscription allows for now.
+    Limit,
     Interrupted,
 }
 
@@ -38,12 +88,17 @@ impl Why {
     /// Never what was said: others may see the screen.
     pub fn text(self, texts: &Texts) -> &'static str {
         match self {
-            Self::Done => texts.notice_done,
-            Self::Permission => texts.notice_permission,
-            Self::Question => texts.notice_question,
-            Self::Failed => texts.turn_failed,
-            Self::Interrupted => texts.turn_interrupted,
+            Self::Done => texts.told_done,
+            Self::Permission => texts.told_permission,
+            Self::Question => texts.told_question,
+            Self::Failed => texts.told_failed,
+            Self::Limit => texts.told_limit,
+            Self::Interrupted => texts.told_interrupted,
         }
+    }
+
+    fn sound(self) -> Sound {
+        if self == Self::Done { Sound::Done } else { Sound::Asks }
     }
 }
 
@@ -54,17 +109,54 @@ pub struct Told {
     pub why: Why,
 }
 
-/// Shows one. Only a real window has it.
-pub type Teller = Box<dyn Fn(Told)>;
+/// What happens outside of the window.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Say {
+    Show(Told),
+    Play(Sound),
+    /// The user is back and sees for themself.
+    Forget(Vec<ThreadId>),
+}
+
+/// Does one of them. Only a real window has it.
+pub type Teller = Box<dyn Fn(Say)>;
 
 impl App {
     /// Looks at an event before it is applied, because only a change is worth telling.
-    pub fn tell(&self, event: &Event) {
-        if let Some(teller) = &self.teller
-            && let Some(notice) = self.notice(event)
-        {
-            teller(notice);
+    pub fn tell(&mut self, event: &Event) {
+        let Some(told) = self.notice(event) else { return };
+        let wanted = self.settings.notices;
+        if let Some(teller) = self.teller.as_ref().filter(|_| wanted.threads.sounds()) {
+            teller(Say::Play(told.why.sound()));
         }
+        if self.focused {
+            if wanted.inside && !self.sees(told.thread) {
+                self.show_toast(told);
+            }
+        } else if wanted.threads.shows()
+            && let Some(teller) = &self.teller
+        {
+            self.unseen.insert(told.thread);
+            teller(Say::Show(told));
+            self.count_unread();
+        }
+    }
+
+    /// Whether it is in front of the user.
+    pub fn sees(&self, thread: ThreadId) -> bool {
+        self.focused && self.page.is_none() && self.open == Some(thread)
+    }
+
+    /// The user is back at the window, so nothing outside of it has to say more.
+    pub fn forget_unseen(&mut self) {
+        if self.unseen.is_empty() {
+            return;
+        }
+        let unseen = std::mem::take(&mut self.unseen).into_iter().collect();
+        if let Some(teller) = &self.teller {
+            teller(Say::Forget(unseen));
+        }
+        self.count_unread();
     }
 
     /// It may have been deleted since.
@@ -75,86 +167,78 @@ impl App {
     }
 
     fn notice(&self, event: &Event) -> Option<Told> {
-        let wanted = self.settings.notices;
         let (thread, why) = match event {
-            Event::RequestOpened(request) if wanted.asks => {
+            Event::RequestOpened(request) => {
                 let asks = matches!(request.kind, RequestKind::Question { .. });
-                (request.thread, if asks { Why::Question } else { Why::Permission })
+                // What another agent asks for is answered where the user talks to the one that started it.
+                let thread = self.tasks.get(&request.thread).copied().unwrap_or(request.thread);
+                (thread, if asks { Why::Question } else { Why::Permission })
             }
             Event::Turn(turn) => {
                 let before = self.state.turns.get(&turn.thread)?;
-                if before.id != turn.id || !before.state.is_active() {
+                if before.id != turn.id || !before.state.is_active() || self.tasks.contains_key(&turn.thread)
+                {
                     return None;
                 }
+                let thread = self.state.threads.get(&turn.thread)?;
                 let why = match turn.state {
-                    // With a message waiting, the thread goes on by itself.
                     TurnState::Finished => {
-                        let goes_on =
-                            self.state.threads.get(&turn.thread).is_some_and(|it| !it.queue.is_empty());
-                        (wanted.done && !goes_on).then_some(Why::Done)
+                        // With a message waiting, the thread goes on by itself.
+                        let goes_on = !thread.queue.is_empty();
+                        let away = thread.state == crucible_proto::ThreadState::Archived
+                            || thread.snoozed_until.is_some_and(|it| it > (self.clock)());
+                        (!goes_on && !away).then_some(Why::Done)
                     }
-                    TurnState::Failed => wanted.failed.then_some(Why::Failed),
-                    TurnState::Interrupted => wanted.failed.then_some(Why::Interrupted),
+                    TurnState::Failed if self.used_up(&thread.account) => Some(Why::Limit),
+                    TurnState::Failed => Some(Why::Failed),
+                    TurnState::Interrupted => Some(Why::Interrupted),
                     _ => None,
                 };
                 (turn.thread, why?)
             }
             _ => return None,
         };
-        let seen = self.focused && self.page.is_none() && self.open == Some(thread);
-        let title = self.state.threads.get(&thread).filter(|_| !seen)?.title.clone();
+        let title = self.state.threads.get(&thread)?.title.clone();
         Some(Told { thread, title, why })
     }
 }
 
-/// Which of them the user wants.
-pub fn rows(app: &App, look: &Look) -> Vec<El> {
+/// How the user wants to hear of what.
+pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (texts, now, usual) = (look.texts, app.settings.notices, Wanted::default());
-    let choices = [texts.off, texts.on];
+    let place = |it: Tells| TELLS.iter().position(|tells| *tells == it);
+    let switch = [texts.off, texts.on];
+    let threads = Pick {
+        key: "notices",
+        name: texts.thread_notices,
+        detail: Some(texts.thread_notices_detail),
+        choices: &[texts.off, texts.notices_only, texts.sound_only, texts.notices_and_sound],
+        chosen: place(now.threads),
+        usual: place(usual.threads).unwrap_or_default(),
+        wide: 224.0,
+        picture: None,
+    };
     vec![
+        threads.build(app, look, layer, |app, at, _| {
+            app.settings.notices.threads = TELLS[at.min(TELLS.len() - 1)];
+        }),
         setting(
             look,
-            "done",
-            texts.notice_done,
-            None,
-            &choices,
-            (Some(now.done.into()), Some(usual.done.into())),
-            |app, choice, _| {
-                app.settings.notices.done = choice == 1;
-            },
+            "notices-inside",
+            texts.notices_inside,
+            Some(texts.notices_inside_detail),
+            &switch,
+            (Some(now.inside.into()), Some(usual.inside.into())),
+            |app, choice, _| app.settings.notices.inside = choice == 1,
         ),
         setting(
             look,
-            "asks",
-            texts.notices_ask,
-            None,
-            &choices,
-            (Some(now.asks.into()), Some(usual.asks.into())),
-            |app, choice, _| {
-                app.settings.notices.asks = choice == 1;
-            },
-        ),
-        setting(
-            look,
-            "failed",
-            texts.notices_failed,
-            None,
-            &choices,
-            (Some(now.failed.into()), Some(usual.failed.into())),
-            |app, choice, _| {
-                app.settings.notices.failed = choice == 1;
-            },
-        ),
-        setting(
-            look,
-            "forge",
+            "notices-forge",
             texts.notices_forge,
-            None,
-            &choices,
+            Some(texts.notices_forge_detail),
+            &switch,
             (Some(now.forge.into()), Some(usual.forge.into())),
-            |app, choice, _| {
-                app.settings.notices.forge = choice == 1;
-            },
+            |app, choice, _| app.settings.notices.forge = choice == 1,
         ),
     ]
 }

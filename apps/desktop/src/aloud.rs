@@ -67,7 +67,7 @@ pub struct Heard {
 impl App {
     /// For what is said outside of the window's own drawing.
     fn spoken(&self) -> &'static Texts {
-        self.settings.texts(self.language.as_deref())
+        self.texts(self.language.as_deref())
     }
 
     fn stand(&self) -> Stand {

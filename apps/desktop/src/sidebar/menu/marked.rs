@@ -29,7 +29,7 @@ pub fn lines(app: &App, look: &Look) -> Vec<MenuItem> {
     let pinned = those(&|it| app.state.threads[&it].pinned);
     if !pinned.is_empty() {
         let unpin = item(look, &icons::PIN_OFF, counted(texts.unpin, pinned.len()), "unpin");
-        lines.push(does(unpin, pinned, |app, all| all.into_iter().for_each(|it| app.pin(it))));
+        lines.push(does(unpin, pinned, App::unpin_all));
     }
     let (settling, back) = (app.movable(ThreadState::Settled), app.movable(ThreadState::Active));
     if settling.is_empty() && !back.is_empty() {

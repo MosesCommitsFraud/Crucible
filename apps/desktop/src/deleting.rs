@@ -30,6 +30,9 @@ pub enum Doom {
 impl App {
     pub fn ask_to_delete(&mut self, threads: Vec<ThreadId>) {
         self.deleting = (!threads.is_empty()).then_some(Deleting::Threads(threads));
+        if !self.settings.sure.delete {
+            self.delete_asked();
+        }
     }
 
     fn delete_asked(&mut self) {

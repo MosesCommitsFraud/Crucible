@@ -92,6 +92,8 @@ The roles of the colours in `ui/theme/src/tokens.rs`, the measures in `ui/theme/
 
 The names, keys and conditions of the shortcuts in `apps/desktop/src/shortcuts.rs` and the form of `keybindings.json` follow `packages/shared/src/keybindings.ts` at the same commit, the page that changes them follows `apps/web/src/components/settings/KeybindingsSettings.tsx`. The code is new.
 
+The sounds in `apps/desktop/sounds` are `notification-completion.mp3` and `notification-input.mp3` from `apps/web/src/assets` at the same commit, converted to WAV. What is told of threads and when in `apps/desktop/src/notices.rs` follows `apps/web/src/components/ThreadNotificationCoordinator.tsx`, the look of `apps/desktop/src/toasts.rs` follows `apps/web/src/components/ui/toast.tsx`, and what the keys take that quit in `apps/desktop/src/quitting.rs` follows `packages/desktop-core/src/QuitHold.ts` and `apps/web/src/components/QuitHoldOverlay.tsx`, all as they are in DevBench at commit `1699841f`. The code is new.
+
 ```text
 MIT License
 

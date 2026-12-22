@@ -84,7 +84,7 @@ impl App {
                     self.list.pins = put(&all, moved, target, below);
                 }
                 if self.state.threads.get(&moved).is_some_and(|it| it.pinned != on) {
-                    self.pin(moved);
+                    self.turn_pin(moved);
                 }
             }
             _ => {}

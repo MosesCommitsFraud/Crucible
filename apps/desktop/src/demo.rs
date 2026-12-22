@@ -24,6 +24,7 @@ use crate::commit::{Leaving, Writing};
 use crate::files::{Editor, EditorKind};
 use crate::link::News;
 use crate::making::Kind;
+use crate::notices::{Told, Why};
 use crate::others::{Browsing, Joining, Step};
 use crate::overview::{self, Below, Grouping, Only};
 use crate::preparing::Known;
@@ -198,6 +199,26 @@ const OWN: &[Scene] = &[
     ("settings-notices", |app| {
         overview(app);
         app.page = Some(Page::General);
+    }),
+    ("settings-hours", |app| {
+        overview(app);
+        app.page = Some(Page::General);
+        app.settings.hours = crate::settings::Hours::Twelve;
+    }),
+    ("toast", |app| toasts(app, &[Why::Permission])),
+    ("toasts", |app| toasts(app, &[Why::Failed, Why::Limit, Why::Question, Why::Done])),
+    ("quit-hint", |app| {
+        conversation(app, TurnState::Finished);
+        app.hint_at_quitting();
+    }),
+    ("sure-archive", |app| {
+        conversation(app, TurnState::Finished);
+        app.settings.sure.archive = true;
+        app.archive(app.open.expect("the conversation is open"));
+    }),
+    ("sure-terminal", |app| {
+        terminal(app, false);
+        app.close_terminal(app.terminals[0].id);
     }),
     ("settings-chat", |app| {
         overview(app);
@@ -2339,7 +2360,7 @@ fn comment_on_writer(code: &str) -> Comment {
     }
 }
 const SCREEN: &str = include_str!("demo.screen");
-const NOW: Time = 1_800_000_000_000;
+pub(crate) const NOW: Time = 1_800_000_000_000;
 const MINUTE: Time = 60_000;
 
 /// A long conversation whose agent says what it brought along.
@@ -2680,6 +2701,18 @@ fn turn(thread: ThreadId, state: TurnState) -> Turn {
         at: None,
         compacts: false,
         using: None,
+    }
+}
+
+/// The window tells of other threads, of the last one last.
+fn toasts(app: &mut App, whys: &[Why]) {
+    conversation(app, TurnState::Finished);
+    app.settings.notices.inside = true;
+    let mut others: Vec<_> =
+        app.state.threads.values().filter(|it| Some(it.id) != app.open).cloned().collect();
+    others.sort_by(|a, b| a.title.cmp(&b.title));
+    for (why, thread) in whys.iter().zip(others) {
+        app.show_toast(Told { thread: thread.id, title: thread.title, why: *why });
     }
 }
 

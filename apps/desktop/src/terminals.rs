@@ -1,6 +1,6 @@
 //! The terminals of the open thread and of its project.
 
-use crucible_kit::{Look, icon_button};
+use crucible_kit::{Look, Texts, icon_button};
 use crucible_proto::{Terminal, TerminalId, TerminalPlace};
 use crucible_terminal::{Access, Pane, SCREEN};
 use crucible_theme::{font, icons, size};
@@ -50,6 +50,16 @@ impl App {
     /// Those that have a tab: all but the lower ones of two.
     pub fn tab_terminals(&self) -> impl DoubleEndedIterator<Item = &Terminal> {
         self.own_terminals().filter(|it| !self.halves.values().any(|lower| *lower == it.id))
+    }
+
+    /// What a terminal is called: what its program calls itself, else its place among the tabs.
+    pub fn terminal_name(&self, id: TerminalId, texts: &Texts) -> String {
+        let title = self.terminals.iter().find(|it| it.id == id).map_or("", |it| &it.title);
+        match self.tab_terminals().position(|it| it.id == id) {
+            _ if !title.is_empty() => title.to_owned(),
+            Some(at) => format!("{} {}", texts.terminal, at + 1),
+            None => texts.terminal.to_owned(),
+        }
     }
 
     /// The terminals that are shown, the upper one first and that for signing in last.
@@ -188,7 +198,7 @@ impl App {
         }
     }
 
-    pub fn close_terminal(&self, id: TerminalId) {
+    pub fn end_terminal(&self, id: TerminalId) {
         if let Some(link) = &self.link {
             link.close_terminal(id);
         }

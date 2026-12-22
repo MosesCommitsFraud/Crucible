@@ -973,6 +973,7 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
     }
     let overview = Overview { projects, threads, turns, requests, ..Overview::default() };
     app.hear(News::from(Update::Snapshot { seq: 0, overview }));
+    app.state.defaults.start.mode = Some(Mode::Full);
     // Drawn without the buttons of a window, as the pictures are.
     app.buttons = Some(0.0);
     let known = [

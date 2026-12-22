@@ -2760,6 +2760,23 @@ fn the_permissions_are_at_the_bottom_of_the_models() {
 }
 
 #[test]
+fn a_thread_says_beside_its_model_what_is_unusual_about_its_permissions() {
+    let shown = |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/modes-trigger"));
+    let mut window = Window::new(|app| *app = scene("harbor-code"));
+    window.settle();
+    assert!(!shown(&window));
+    let mut window = Window::new(|app| *app = scene("harbor-approval"));
+    window.settle();
+    assert!(shown(&window) && window.shows(texts().supervised));
+    window.click("/modes-trigger");
+    window.settle();
+    assert!(window.rt.state.modes.is_some() && window.rt.state.picker.is_none());
+    window.press(Key::Escape);
+    window.settle();
+    assert!(window.rt.state.modes.is_none());
+}
+
+#[test]
 fn another_agent_never_gets_a_mode_it_does_not_have() {
     let mut window = Window::new(|app| *app = scene("new"));
     window.click("/modes-trigger");

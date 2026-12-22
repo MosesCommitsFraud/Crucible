@@ -99,7 +99,7 @@ pub fn dialog(app: &App, used: &[Used], slots: &Slots, measure: Measure, look: &
         .child(chart::chart(app, "model-chart", &own, &[provider.as_str()], slots, measure, look))
         .child(row().key("types").w_full().gap(40.0).items_start().children(types))
         .children(without);
-    Dialog::new("usage-model", model)
+    let dialog = Dialog::new("usage-model", model)
         .header(false)
         .layer_margin(size::DIALOG_MARGIN)
         .open(true)
@@ -107,6 +107,6 @@ pub fn dialog(app: &App, used: &[Used], slots: &Slots, measure: Measure, look: &
         .fit()
         .body_padded(true)
         .on_close(|app: &mut App| app.spending.open = None)
-        .child(body)
-        .build(&look.theme.kit, layer);
+        .child(body);
+    crate::sheet::over(dialog, look, layer);
 }

@@ -6,7 +6,7 @@ use rune::{El, LoopSpec, ScrollSpec, Tx, col, icon, row, text};
 
 use super::{Group, MOST, STEP, Shown, filters, row as rows};
 use crate::app::App;
-use crate::pull_list::page::{NARROW, SIDE, Search, WIDEST, ghosts, stale};
+use crate::pull_list::page::{NARROW, SIDE, Search, WIDEST, apart, ghosts, is_narrow, stale};
 use crate::reason;
 use crate::views;
 use crate::way::Board;
@@ -151,7 +151,8 @@ fn group(app: &App, group: &Group, several: bool, wide: f32, look: &Look) -> El 
     scopes.sort();
     scopes.dedup();
     let shows = rows::Shows { scope: scopes.len() > 1, keeper: several.then_some(keeper) };
-    let lines = group.entries.iter().map(|it| rows::line(app, it, shows, wide, look));
+    let wide = (wide, is_narrow(wide + 2.0 * SIDE));
+    let lines = apart(group.entries.iter().map(|it| rows::line(app, it, shows, wide, look)), look);
     let can_grow = group
         .more
         .iter()

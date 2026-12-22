@@ -391,15 +391,15 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         .children(cancel.then(|| button(look, texts.cancel, false, true, close).key("cancel")))
         .children(act);
     let title = texts.hand_over_title.replacen("{}", &thread.title, 1);
-    Dialog::new("hand-over", &title)
+    let dialog = Dialog::new("hand-over", &title)
         .layer_margin(crucible_theme::size::DIALOG_MARGIN)
         .open(true)
         .width(560.0)
         .fit()
         .body_padded(true)
         .on_close(close)
-        .child(body.child(buttons))
-        .build(&theme.kit, layer);
+        .child(body.child(buttons));
+    crate::sheet::over(dialog, look, layer);
 }
 
 /// Where to, into which project, with which account.

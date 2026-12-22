@@ -218,14 +218,14 @@ pub fn dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut V
             .child(reset.key("reset"))
             .child(sign(&icons::PLUS, texts.zoom_in, *zoom >= ZOOMS.1).build(look, turn(true)).key("in")),
     );
-    Dialog::new("page", page.title.clone())
+    let dialog = Dialog::new("page", page.title.clone())
         .layer_margin(size::DIALOG_MARGIN)
         .open(true)
         .width(wide)
         .fit()
         .on_close(|app: &mut App| app.enlarged_page = None)
-        .child(col().w_full().gap(8.0).child(sheet).child(below))
-        .build(&look.theme.kit, layer);
+        .child(col().w_full().gap(8.0).child(sheet).child(below));
+    crate::sheet::over(dialog, look, layer);
 }
 
 #[cfg(test)]

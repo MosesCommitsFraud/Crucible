@@ -11,7 +11,7 @@ use super::{MOST, STEP, State};
 use crate::app::App;
 #[cfg(test)]
 use crate::link::{IssuesAsked, IssuesOf};
-use crate::pull_list::page::{Search, ghosts};
+use crate::pull_list::page::{Search, apart, ghosts, is_narrow};
 use crate::reason;
 use crate::tabs::lists::{self, Frame, note};
 
@@ -80,7 +80,8 @@ pub fn beside(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
         let none = entries.is_empty().then(|| note(none, false, look));
         let stale = shown.stale.map(|it| note(&reason::said(it, texts), true, look));
         let shows = Shows { scope: false, keeper: None };
-        let lines = entries.iter().map(|it| row::line(app, it, shows, room - 12.0, look));
+        let wide = (room - 12.0, is_narrow(room));
+        let lines = apart(entries.iter().map(|it| row::line(app, it, shows, wide, look)), look);
         stale.into_iter().chain(none).chain(lines).collect()
     };
     let states = STATES.map(|(state, glyph, name)| {

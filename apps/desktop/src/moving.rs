@@ -84,13 +84,13 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         .child(text(why).key("why").font(font::UI).color(theme.text).wrap())
         .child(text(texts.move_detail).key("what").font(font::UI).color(theme.muted).wrap())
         .child(buttons);
-    Dialog::new("move", title)
+    let dialog = Dialog::new("move", title)
         .layer_margin(crucible_theme::size::DIALOG_MARGIN)
         .open(true)
         .width(520.0)
         .fit()
         .body_padded(true)
         .on_close(close)
-        .child(body)
-        .build(&theme.kit, layer);
+        .child(body);
+    crate::sheet::over(dialog, look, layer);
 }

@@ -246,6 +246,8 @@ fn undetected(installed: bool) -> Account {
             efforts: ["low", "medium", "high"].map(str::to_owned).to_vec(),
             writes: true,
             studies: true,
+            lists: false,
+            forgets: false,
         },
         models: Vec::new(),
         limits: Vec::new(),

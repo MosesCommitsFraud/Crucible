@@ -2,9 +2,10 @@
 
 use std::path::PathBuf;
 
+use crucible_agent::Keeper;
 use crucible_core::Input;
 use crucible_forge::Remote;
-use crucible_proto::{KnownProject, ProjectId, Reply};
+use crucible_proto::{Account, AgentSession, Failure, KnownProject, ProjectId, Reason, Reply};
 use tokio::task::JoinSet;
 
 use super::{Answered, Engine, Message, now};
@@ -64,6 +65,70 @@ impl Engine {
             threads += 1;
         }
         Ok(Reply::Brought { threads, failed })
+    }
+}
+
+impl Engine {
+    /// The agent of an account that keeps its sessions itself, and the project's folder.
+    async fn keeper(
+        &self,
+        account: &str,
+        project: ProjectId,
+    ) -> Result<(Account, Box<dyn Keeper>, PathBuf), Failure> {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let mut providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let provider = providers.remove(account).ok_or(Reason::NoAccount)?;
+        let account = provider.account();
+        let keeper = provider.keeper().filter(|_| account.capabilities.lists).ok_or(Reason::NoAccount)?;
+        Ok((account, keeper, root))
+    }
+
+    /// The sessions the agent keeps for the project's folder. See [`Keeper`].
+    pub async fn agent_sessions(&self, account: &str, project: ProjectId, after: Option<String>) -> Answered {
+        let (_, keeper, root) = self.keeper(account, project).await?;
+        let database = self.profile.database();
+        let list = move || {
+            let mut listed = keeper.list(&root, after.as_deref()).map_err(|it| internal(&it))?;
+            let own = crucible_store::natives(&database).map_err(|it| internal(&it.into()))?;
+            listed.sessions.iter_mut().for_each(|it| it.here = own.contains_key(&it.session));
+            Ok(listed)
+        };
+        Ok(Reply::AgentSessions(blocking(list).await?))
+    }
+
+    /// Makes a thread of one of them, with what was said in it.
+    pub async fn bring_session(&self, account: &str, project: ProjectId, session: AgentSession) -> Answered {
+        let (account, keeper, root) = self.keeper(account, project).await?;
+        let database = self.profile.database();
+        let tell = move || {
+            let own = crucible_store::natives(&database).map_err(|it| internal(&it.into()))?;
+            if own.contains_key(&session.session) {
+                return Ok(None);
+            }
+            let past = keeper.tell(&root, &session.session).map_err(|it| internal(&it))?;
+            Ok(Some(past::picked(&account, session, past, (project, &root), now())))
+        };
+        let Some(Story { thread, turns, items }) = blocking(tell).await? else {
+            return Ok(Reply::Brought { threads: 0, failed: 0 });
+        };
+        let input = Input::Brought { thread: Box::new(thread), turns, items };
+        self.ask(|reply| Message::Hand { input, reply }).await?;
+        Ok(Reply::Brought { threads: 1, failed: 0 })
+    }
+
+    /// Has the agent delete one for good.
+    pub async fn forget_session(&self, account: &str, project: ProjectId, session: String) -> Answered {
+        let (_, keeper, root) = self.keeper(account, project).await?;
+        let database = self.profile.database();
+        let forget = move || {
+            let own = crucible_store::natives(&database).map_err(|it| internal(&it.into()))?;
+            if own.contains_key(&session) {
+                return Err(Reason::SessionInUse.into());
+            }
+            keeper.forget(&root, &session).map_err(|it| internal(&it))
+        };
+        blocking(forget).await?;
+        Ok(Reply::Done)
     }
 }
 

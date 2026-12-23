@@ -236,6 +236,8 @@ fn undetected(installed: bool) -> Account {
             efforts: Vec::new(),
             writes: false,
             studies: false,
+            lists: false,
+            forgets: false,
         },
         models: Vec::new(),
         limits: Vec::new(),

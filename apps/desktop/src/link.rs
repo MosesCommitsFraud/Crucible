@@ -13,15 +13,16 @@ use crucible_files::{Change, Save};
 use crucible_proto::Prices;
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, AcpListed, Attachment, Blob, Call, Changes, Cloning, Command, Compared, Content, Conversation,
-    Cookies, Discussing, Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found, GuideNow, Issue,
-    IssueAct, IssueDetail, IssuePlace, IssueQuery, IssueSource, IssueTemplate, Kept, KnownProject,
-    LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program,
-    ProjectFolder, ProjectId, Publish, Published, Pull, PullAct, PullArtifacts, PullDetail, PullEdit,
-    PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository,
-    RequestId, Run, RunAct, RunDetail, Said, SecretReference, SecretStore, SecretStoreChange, Section,
-    Server, Skill, Span, Spent, Strictly, Suggest, Suggested, TerminalData, TerminalId, TerminalPlace,
-    ThreadId, Time, ToolLeave, Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing, WritingNow,
+    Account, AcpListed, AgentSessions, Attachment, Blob, Call, Changes, Cloning, Command, Compared, Content,
+    Conversation, Cookies, Discussing, Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found,
+    GuideNow, Issue, IssueAct, IssueDetail, IssuePlace, IssueQuery, IssueSource, IssueTemplate, Kept,
+    KnownProject, LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct,
+    Outgoing, Program, ProjectFolder, ProjectId, Publish, Published, Pull, PullAct, PullArtifacts,
+    PullDetail, PullEdit, PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft,
+    Reply, Repository, RequestId, Run, RunAct, RunDetail, Said, SecretReference, SecretStore,
+    SecretStoreChange, Section, Server, Skill, Span, Spent, Strictly, Suggest, Suggested, TerminalData,
+    TerminalId, TerminalPlace, ThreadId, Time, ToolLeave, Touched, TurnId, Underway, Verdict, WorktreeSetup,
+    Writing, WritingNow,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -183,6 +184,8 @@ pub enum News {
     Forges(Result<(Option<String>, Vec<crucible_proto::HostSeen>), Failure>),
     Listening(ThreadId, Vec<Listening>),
     KnownProjects(Result<Vec<KnownProject>, Failure>),
+    /// What an agent said about the sessions it keeps, with the list if that was asked for.
+    AgentSessions(crate::settings::AskedSessions, Result<Option<AgentSessions>, Failure>),
     /// How many threads came from the conversations of a project, and how many of these could not be read.
     Brought(ProjectId, Result<(u32, u32), Failure>),
     /// What a thread changed, or why that is not known.
@@ -428,6 +431,7 @@ enum Wish {
     Power(bool),
     Listening(ThreadId),
     KnownProjects,
+    AgentSessions(crate::settings::AskedSessions, Call),
     BringThreads(ProjectId, Option<Command>),
     EndProgram(ThreadId, u32, Time),
     SaveSetup(ProjectId, WorktreeSetup),
@@ -949,6 +953,11 @@ impl Link {
     /// [`News::Brought`].
     pub fn bring_threads(&self, project: ProjectId, add: Option<Command>) {
         self.wish(Wish::BringThreads(project, add));
+    }
+
+    /// Answered with [`News::AgentSessions`].
+    pub fn agent_sessions(&self, asked: crate::settings::AskedSessions, call: Call) {
+        self.wish(Wish::AgentSessions(asked, call));
     }
 
     /// Answered with [`News::KnownProjects`].
@@ -2729,6 +2738,16 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::PageDrawn(asked, drawn));
+                    });
+                }
+                Some(Wish::AgentSessions(asked, call)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::AgentSessions(asked, match client.call(call).await {
+                            Ok(Reply::AgentSessions(listed)) => Ok(Some(listed)),
+                            Ok(_) => Ok(None),
+                            Err(error) => Err(error.into()),
+                        }));
                     });
                 }
                 Some(Wish::KnownProjects) => {

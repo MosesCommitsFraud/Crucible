@@ -790,6 +790,9 @@ pub fn omitted_in(notice: &str) -> Option<usize> {
     notice.strip_suffix(OMITTED)?.parse().ok()
 }
 
+/// What stands in a thread for a session of which the agent does not repeat what was said.
+pub const UNTOLD: &str = "The agent has the earlier messages, but does not repeat them.";
+
 const OMITTED: &str = " earlier messages were not imported.";
 
 /// What the notice says where the agent cannot use an MCP server before the user signs in there.
@@ -2591,6 +2594,35 @@ pub struct Capabilities {
     /// Can look into a folder for that and is sure to change nothing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub studies: bool,
+    /// Names the sessions it keeps itself, so that threads can go on with them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lists: bool,
+    /// Deletes one of them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forgets: bool,
+}
+
+/// A session that an agent keeps itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSession {
+    /// The agent's own name for it.
+    pub session: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub changed: Option<Time>,
+    /// There is a thread for it already.
+    #[serde(default)]
+    pub here: bool,
+}
+
+/// Some of them, as many as the agent names at once.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentSessions {
+    pub sessions: Vec<AgentSession>,
+    /// Asks for the ones after these, if there are any.
+    #[serde(default)]
+    pub next: Option<String>,
 }
 
 /// The files of a thread from before one of its turns.

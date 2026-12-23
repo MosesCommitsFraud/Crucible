@@ -15,15 +15,16 @@ use crate::issues::IssueQuery;
 use crate::machine::{Machine, MachineAct, MachineNow, MachineSeen};
 use crate::model::IgnoredFile;
 use crate::model::{
-    Account, AccountSetup, Attachment, Blamed, Broken, Changes, ClassModel, Cloning, Command, Compared,
-    Content, Conversation, Discussing, Elsewhere, Event, Files, Folder, Found, FoundSetup, Install, Issue,
-    IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject, LineRemark, Listening, Load, Local,
-    Logged, McpFound, McpSetup, McpState, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice,
-    NoticeAct, Outgoing, Overview, Parcel, Plugin, Prices, Program, ProjectFolder, Pull, PullAct,
-    PullArtifacts, PullDetail, PullEdit, PullOptions, QuotaSource, Release, ReleaseDetail, ReleaseDraft,
-    Repository, Run, RunAct, RunDetail, Said, Section, Server, Service, ServiceKey, SignedIn, Skill, Span,
-    Spent, Step, Strictly, Suggest, Suggested, TaskLink, Team, TeamTemplate, Terminal, TerminalPlace,
-    ToolLeave, Touched, TrackedFolder, Tracking, Underway, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
+    Account, AccountSetup, AgentSession, AgentSessions, Attachment, Blamed, Broken, Changes, ClassModel,
+    Cloning, Command, Compared, Content, Conversation, Discussing, Elsewhere, Event, Files, Folder, Found,
+    FoundSetup, Install, Issue, IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject,
+    LineRemark, Listening, Load, Local, Logged, McpFound, McpSetup, McpState, Measured, MergeAct, Merging,
+    ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Prices, Program,
+    ProjectFolder, Pull, PullAct, PullArtifacts, PullDetail, PullEdit, PullOptions, QuotaSource, Release,
+    ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service,
+    ServiceKey, SignedIn, Skill, Span, Spent, Step, Strictly, Suggest, Suggested, TaskLink, Team,
+    TeamTemplate, Terminal, TerminalPlace, ToolLeave, Touched, TrackedFolder, Tracking, Underway, Upkeep,
+    Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::model::{ForgeHost, Publish, Published};
@@ -592,6 +593,26 @@ pub enum Call {
     /// Makes settled threads of the conversations that the agents had in this project lately.
     BringThreads {
         project: ProjectId,
+    },
+    /// The sessions that this account's agent keeps for the project's folder. `after` is where the last answer
+    /// ended. Answered with [`Reply::AgentSessions`].
+    AgentSessions {
+        account: String,
+        project: ProjectId,
+        #[serde(default)]
+        after: Option<String>,
+    },
+    /// Makes a thread of one of them. Answered with [`Reply::Brought`], without a thread if there was one already.
+    BringSession {
+        account: String,
+        project: ProjectId,
+        session: AgentSession,
+    },
+    /// Has the agent delete one of them for good. Refused where a thread goes on with it.
+    ForgetSession {
+        account: String,
+        project: ProjectId,
+        session: String,
     },
     /// Whether the repository at this address could be cloned. Its server is asked, with the user's own login.
     ReachRepository {
@@ -1522,6 +1543,7 @@ pub enum Reply {
         threads: u32,
         failed: u32,
     },
+    AgentSessions(AgentSessions),
     Folder(Folder),
     Storage(Measured),
     Cleaned {
@@ -1740,6 +1762,7 @@ reasons! {
     NoProgram NotFound "this program is not installed here",
     Updating Conflict "this agent is being updated",
     AgentWorks Conflict "a thread works with this agent",
+    SessionInUse Conflict "a thread goes on with this session",
     NotUpdated Conflict "Crucible cannot update this program",
     NoAction NotFound "this project has no such action",
     FileExists Conflict "there is already a file with this name",

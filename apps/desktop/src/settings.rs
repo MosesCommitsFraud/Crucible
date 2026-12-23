@@ -61,6 +61,7 @@ pub use looks::rows::{Arranging, dialog as rows_dialog};
 pub use looks::{Folds, small_balls, tiny_balls};
 pub use pages::Page;
 pub use picture::{Picturing, dialog as picture_dialog};
+pub use providers::sessions::{Asked as AskedSessions, Sessions, dialog as session_dialog};
 pub use providers::{AskedQuotas, dialogs as provider_dialogs};
 #[cfg(test)]
 pub use search::leads;

@@ -1222,6 +1222,7 @@ texts! {
     because_no_program: "Dieses Programm ist hier nicht installiert.", "This program is not installed here.";
     because_updating: "Dieser Agent wird gerade aktualisiert.", "This agent is being updated.";
     because_agent_works: "Ein Thread arbeitet gerade mit diesem Agenten.", "A thread is working with this agent.";
+    because_session_in_use: "Ein Thread setzt diese Sitzung fort.", "A thread goes on with this session.";
     because_not_updated: "Dieses Programm kann Crucible nicht aktualisieren.", "Crucible cannot update this program.";
     because_too_many_terminals: "Schließ zuerst ein Terminal.", "Close a terminal first.";
     because_unsaved: "Darin liegt etwas, das nirgends gesichert ist.", "Something in it is not saved anywhere.";
@@ -1836,6 +1837,20 @@ texts! {
     loading_issues: "Issues werden geladen…", "Loading issues…";
     stale_issues: "{} Du siehst die Issues, die geladen wurden.", "{} Showing the issues that loaded.";
     load_more: "Mehr laden", "Load more";
+    own_sessions: "Sitzungen", "Sessions";
+    agent_sessions: "Eigene Sitzungen des Agenten", "The agent's own sessions";
+    sessions_detail: "Setzt Unterhaltungen, die der Agent selbst aufbewahrt, als Threads fort.", "Continue conversations that the agent keeps itself as threads.";
+    sessions_no_project: "Füge ein Projekt hinzu, bevor du Sitzungen importierst.", "Add a project before importing sessions.";
+    sessions_project: "Projekt für die Sitzungen", "Project for the sessions";
+    sessions_list: "Sitzungen auflisten", "List sessions";
+    sessions_none: "Für dieses Projekt hat der Agent keine Sitzungen.", "The agent has no sessions for this project.";
+    session_bring: "Importieren", "Import";
+    session_bringing: "Wird importiert", "Importing";
+    session_brought: "Importiert", "Imported";
+    session_deleting: "Wird gelöscht", "Deleting";
+    session_delete_ask: "Sitzung „{}“ dauerhaft löschen?", "Permanently delete the session \"{}\"?";
+    session_delete_detail: "Der Agent löscht sie bei sich. Das lässt sich nicht rückgängig machen.", "The agent deletes it on its side. This cannot be undone.";
+    session_untold: "Der Agent hat die früheren Nachrichten, wiederholt sie aber nicht.", "The agent has the earlier messages, but does not repeat them.";
     no_trackers: "Keine Issues zu lesen", "No trackers to read";
     no_trackers_why: "Füge ein Projekt hinzu, dessen Repository auf einem unterstützten Server liegt.", "Add a project whose remote is on a supported tracker.";
     unknown_tracker: "Unbekannter Server", "Unknown tracker";

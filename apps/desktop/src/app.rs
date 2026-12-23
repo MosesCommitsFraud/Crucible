@@ -1336,6 +1336,7 @@ impl App {
             News::Stands(thread, path, found) => self.folder_seen(thread, path, found),
             News::Setup(project, known) => self.setup_known(project, known),
             News::PageDrawn(asked, drawn) => self.page_drawn(asked, drawn),
+            News::AgentSessions(asked, answer) => self.sessions_known(asked, answer),
             News::KnownProjects(projects) => self.projects_found(projects),
             News::Brought(project, result) => self.threads_brought(project, result),
             News::Listening(thread, programs) => {

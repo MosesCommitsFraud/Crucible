@@ -155,9 +155,9 @@ async fn an_antigravity_without_a_login_ends() {
     assert_eq!(run.exit().await.as_deref(), Some("Antigravity is not signed in"));
 }
 
-fn added(how: &str) -> Speaker {
+fn added(how: &[&str]) -> Speaker {
     let program = env!("CARGO_BIN_EXE_fake-acp").to_owned();
-    let arguments = vec!["acp".into(), how.into()];
+    let arguments = ["acp"].iter().chain(how).map(|it| (*it).to_owned()).collect();
     let (name, version) = ("Boat".into(), Some("3.0".into()));
     Speaker::detect(Added { id: "boat".into(), name, program, arguments, version, ..Added::default() }.kind())
 }
@@ -175,7 +175,7 @@ async fn greeted(speaker: &Speaker) -> Account {
 
 #[tokio::test]
 async fn one_that_was_added_names_its_models() {
-    let boat = added("models");
+    let boat = added(&["models"]);
     let account = greeted(&boat).await;
     assert_eq!((account.id.as_str(), account.provider.as_str(), account.own), ("boat", ACP, true));
     assert_eq!((account.version.as_deref(), account.problem), (Some("3.0"), None));
@@ -187,10 +187,46 @@ async fn one_that_was_added_names_its_models() {
 
 #[tokio::test]
 async fn one_that_wants_a_login_signs_in_when_it_is_used() {
-    let boat = added("locked");
+    let boat = added(&["locked"]);
     let account = greeted(&boat).await;
     assert_eq!((account.models.len(), account.problem), (1, None));
     let mut run = Run::open(&boat, &spec());
     run.session.send("ahoy".into()).unwrap();
     assert_eq!(run.turn().await, ("ahoy".into(), Ended::Finished));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_that_keeps_sessions_answers_for_them() {
+    let boat = added(&["keeps"]);
+    let account = greeted(&boat).await;
+    assert!(account.capabilities.lists && account.capabilities.forgets);
+    let keeper = boat.keeper().unwrap();
+    assert!(keeper.leaves());
+    let root = std::env::temp_dir();
+    let asked = move || {
+        let first = keeper.list(&root, None).unwrap();
+        let second = keeper.list(&root, first.next.as_deref()).unwrap();
+        let past = keeper.tell(&root, "first").unwrap();
+        keeper.forget(&root, "second").unwrap();
+        let gone = keeper.forget(&root, "gone").unwrap_err().to_string();
+        keeper.sign_out().unwrap();
+        (first, second, past, gone)
+    };
+    let (first, second, past, gone) = tokio::task::spawn_blocking(asked).await.unwrap();
+    assert_eq!(first.sessions[0].title.as_deref(), Some("Paint the hull"));
+    assert_eq!((second.sessions[0].session.as_str(), second.next), ("second", None));
+    let said: Vec<_> = past.said.iter().map(|it| (it.user, it.text.as_str())).collect();
+    assert_eq!(said, [(true, "Paint it"), (false, "It is blue.")]);
+    assert_eq!((past.native.as_deref(), gone.as_str()), (Some("first"), "no such session"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_that_wants_a_login_signs_in_to_name_its_sessions() {
+    let boat = added(&["locked", "keeps"]);
+    greeted(&boat).await;
+    let keeper = boat.keeper().unwrap();
+    let listed = tokio::task::spawn_blocking(move || keeper.list(&std::env::temp_dir(), None)).await.unwrap();
+    assert_eq!(listed.unwrap().sessions.len(), 1);
+    // The others are not asked.
+    assert!(fake(&FX).keeper().is_none());
 }

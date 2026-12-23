@@ -8,8 +8,8 @@ use std::time::UNIX_EPOCH;
 use crucible_agent::history::History;
 use crucible_agent::past::{self, Past};
 use crucible_proto::{
-    Account, Item, ItemId, ItemKind, Mode, ProjectId, Thread, ThreadId, ThreadState, Time, Turn, TurnId,
-    TurnState, omitted,
+    Account, AgentSession, Item, ItemId, ItemKind, Mode, ProjectId, Thread, ThreadId, ThreadState, Time,
+    Turn, TurnId, TurnState, UNTOLD, omitted,
 };
 
 use crate::elsewhere::conversations;
@@ -117,6 +117,50 @@ pub fn same(one: &Path, other: &Path) -> bool {
     one == other || cfg!(windows) && small(one) == small(other)
 }
 
+/// A session that the user picked, which is there to go on with at once.
+pub fn picked(
+    account: &Account,
+    session: AgentSession,
+    past: Past,
+    (project, root): (ProjectId, &Path),
+    now: Time,
+) -> Story {
+    let title = session.title.or(past.title);
+    let past = Past { native: Some(session.session), title, ..past };
+    let silent = past.said.is_empty();
+    let mut story = story(account, past, project, root, now);
+    let thread = &mut story.thread;
+    (thread.state, thread.settled) = (ThreadState::Active, None);
+    thread.updated = session.changed.unwrap_or(now);
+    if silent {
+        thread.created = thread.updated;
+        let turn = over(thread.id, thread.updated, true);
+        let (id, thread, kind) = (ItemId::new(), thread.id, ItemKind::Notice { text: UNTOLD.into() });
+        story.items.push(Item { id, thread, turn: turn.id, started: None, ended: None, kind });
+        story.turns.push(turn);
+    }
+    story
+}
+
+/// A turn from before.
+fn over(thread: ThreadId, at: Time, on_its_own: bool) -> Turn {
+    Turn {
+        id: TurnId::new(),
+        thread,
+        state: TurnState::Finished,
+        started: at,
+        ended: Some(at),
+        usage: None,
+        error: None,
+        on_its_own,
+        shared: false,
+        compacts: false,
+        fresh: false,
+        using: None,
+        at: None,
+    }
+}
+
 fn story(account: &Account, past: Past, project: ProjectId, root: &Path, now: Time) -> Story {
     let id = ThreadId::new();
     let (first, last) = (past.said.first().map_or(now, |it| it.at), past.said.last().map_or(now, |it| it.at));
@@ -126,21 +170,7 @@ fn story(account: &Account, past: Past, project: ProjectId, root: &Path, now: Ti
         // What the user adds before there is an answer belongs to the same turn.
         if turns.is_empty() || said.user && answered {
             answered = false;
-            turns.push(Turn {
-                id: TurnId::new(),
-                thread: id,
-                state: TurnState::Finished,
-                started: said.at,
-                ended: None,
-                usage: None,
-                error: None,
-                on_its_own: !said.user,
-                shared: false,
-                compacts: false,
-                fresh: false,
-                using: None,
-                at: None,
-            });
+            turns.push(over(id, said.at, !said.user));
         }
         let Some(turn) = turns.last_mut() else { continue };
         turn.ended = Some(said.at.max(turn.started));

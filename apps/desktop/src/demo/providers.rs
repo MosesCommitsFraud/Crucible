@@ -147,6 +147,30 @@ pub const SCENES: &[Scene] = &[
         app.accounts.push(work);
         app.list_account("codex-1");
     }),
+    ("providers-sessions", |app| {
+        two(app);
+        let mut boat = Account { id: "boat".into(), name: "Boat".into(), ..app.accounts[0].clone() };
+        (boat.provider, boat.own) = (crucible_proto::ACP.into(), true);
+        (boat.capabilities.lists, boat.capabilities.forgets) = (true, true);
+        app.accounts.push(boat);
+        app.list_account("boat");
+        let harbor = app.state.projects.values().find(|it| it.name == "harbor").map(|it| it.id);
+        let session = |id: &str, title: Option<&str>, here| crucible_proto::AgentSession {
+            session: id.into(),
+            title: title.map(str::to_owned),
+            changed: None,
+            here,
+        };
+        let known = vec![
+            session("0b6f1c52-7f0a-4b0e-9c57-1d2f3a4b5c6d", Some("Paint the hull"), true),
+            session("4e9a7d10-22c3-4f1b-8a6e-6f7081920a1b", Some("Why does the crane stop?"), false),
+            session("9c31e8f4-5b6d-4a7c-b2e1-0c1d2e3f4a5b", None, false),
+        ];
+        if let Some(harbor) = harbor {
+            app.agents.sessions =
+                crate::settings::Sessions::shown("boat", harbor, known, Some("more".into()));
+        }
+    }),
     ("providers-claude", |app| {
         two(app);
         let claude = app.accounts.iter_mut().find(|it| it.id == "claude").expect("it is there");

@@ -781,6 +781,24 @@ async fn read(
                 later(message.id, &outgoing, async move { engine.bring_threads(project).await });
                 continue;
             }
+            Call::AgentSessions { account, project, after } => {
+                let engine = engine.clone();
+                let list = async move { engine.agent_sessions(&account, project, after).await };
+                later(message.id, &outgoing, list);
+                continue;
+            }
+            Call::BringSession { account, project, session } => {
+                let engine = engine.clone();
+                let bring = async move { engine.bring_session(&account, project, session).await };
+                later(message.id, &outgoing, bring);
+                continue;
+            }
+            Call::ForgetSession { account, project, session } => {
+                let engine = engine.clone();
+                let forget = async move { engine.forget_session(&account, project, session).await };
+                later(message.id, &outgoing, forget);
+                continue;
+            }
             Call::Skills { account, project } => engine.skills(account, project).await,
             Call::SwitchServer { account, name, on } => engine.switch_server(account, name, on).await,
             Call::PauseAgents { paused } => engine.pause_agents(paused).await,

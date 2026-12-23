@@ -199,6 +199,7 @@ Bewusst weggelassen:
 - [x] OpenCode ab Version 2 über HTTP: Fragen, Abzweigen, Steuern und Aufwand je Modell. Version 1 läuft weiter über ACP und kann das nicht.
 - [x] `crates/acp` für beliebige Agenten über ACP, darauf fx und Kiro. Beide sind nur mit aufgezeichneten Sitzungen geprüft, nicht mit dem echten Programm.
 - [x] Agenten aus der ACP-Registry und eigene, die der Nutzer mit Befehl oder ID einträgt, im Dialog mit drei Schritten. Crucible lädt das Programm, vergleicht seine Prüfsumme, wo die Registry eine nennt, und legt es in den eigenen Datenordner. Geprüft nur mit nachgestellten Archiven und Agenten. Es fehlen die Symbole der Agenten aus dem Netz, das Aktualisieren von selbst und Variablen schon im Dialog.
+- [x] Sitzungen, die ein solcher Agent selbst aufbewahrt: je Projekt auflisten, als Thread übernehmen und dort löschen, dazu Abmelden über das Protokoll. Das steht nur da, wo der Agent es anbietet. Wiederholt er beim Laden nicht, was gesagt wurde, sagt der Thread das. Geprüft nur mit einem nachgestellten Agenten.
 - [x] Antigravity über `agy acp`, nur gegen nachgestellte Nachrichten geprüft. Meldet es einen Fehler des Servers, steht er wie bei ihm selbst als Antwort im Chat: Die Ursache liegt nur in seiner eigenen Datenbank.
 - [x] Pi über seinen RPC-Modus. Rückfragen vor Werkzeugen und die Werkzeuge von Crucible bringt eine kleine Erweiterung mit, die Crucible beim Start mitgibt. Geprüft mit aufgezeichneten Sitzungen und die Erweiterung in Node, nicht mit dem echten Programm.
 - [x] Muse Code über `muse serve`, geprüft mit vier aufgezeichneten Sitzungen, nicht mit dem echten Programm. Abzweigen kann es nicht.
@@ -231,7 +232,7 @@ Bei den Anbietern weggelassen:
 | Warnung vor Versionen, die als kaputt oder zu alt bekannt sind | Dafür müsste jemand laufend eine Liste im Netz pflegen. Crucible sagt nur, wenn eine Version neuer oder älter ist als die geprüfte. |
 | Anmeldeart, Google-Projekt und Gemini-Schlüssel für Antigravity, Anmeldelink kopieren und Code einfügen | Die Anmeldung läuft im Terminal des Programms, das danach selbst fragt. Schlüssel gehen als Variablen des Anbieters. |
 | Adresse und Passwort eines laufenden OpenCode-Servers | Crucible startet den Server selbst, weil Rechte und Werkzeuge eines Threads beim Start mitgehen. |
-| Sitzungen eines ACP-Agenten auflisten, übernehmen und löschen | Dieser Teil von ACP ist freiwillig. Er ist noch nicht gebaut, weil hier kein Agent zum Prüfen da ist. |
+| Modellanbieter eines ACP-Agenten umstellen (`providers/list`, `providers/set`) | Dieser Teil von ACP ist als Entwurf gekennzeichnet und kann sich jederzeit ändern. Adresse und Schlüssel gehen als Variablen des Anbieters. |
 | Eigene Optionen an eigenen Modellen | Crucible kennt Aufwand, Tempo, Nachdenken und Kontext, andere Optionen könnte es an kein CLI weitergeben. |
 
 Linear und Jira waren in plan.md ausgeschlossen. Mit dem neuen Ziel gehören sie dazu.

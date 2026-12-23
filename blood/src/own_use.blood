@@ -1,0 +1,184 @@
+/// What each of the tools does. As in Rust (`use_tool` in `apps/daemon/src/engine.rs`).
+namespace crucibled.own
+
+/// Uses a tool for a thread, and says what comes of it. `agreed` is whether the user said yes to it already.
+fn carry_out(thread: str, name: str, given: Given, agreed: bool, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Outcome
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    .Said(match name {
+        "find_tools" => load(mut engine, thread, given.said("query") ?? ""),
+        "machine_status" => {
+            let active = 0u64
+            engine.state.turns.for_each { _, kept => if kept.it.state.is_active() { active += 1 } }
+            let quiet = if engine.own.quiet.paused { "paused" } else { "on" }
+            "Crucible ${engine.own.version} runs since ${engine.own.started / 1000} (seconds since 1970). It knows ${engine.state.threads.len()} threads, $active agents work now. Messages between agents are $quiet."
+        },
+        "rename_thread" => {
+            let title = given.text("title") ?? fail crucibled.invalid("Give the thread a title.")
+            rename(mut engine, thread, title)?
+            "The thread is called \"$title\" now."
+        },
+        "about_thread" => about(engine.state, thread)?,
+        "list_threads" => {
+            if words(given).len() > 0 { return .Errand { extra: "" } }
+            siblings(engine.state, thread, given, [])
+        },
+        "agent_read" => {
+            let other = given.thread()?
+            near(engine.state, thread, other)?
+            page(engine.said(other).1, View.of(given))?
+        },
+        "agent_wait" => {
+            let (threads, minutes) = awaited(given)?
+            return .Waits { threads, minutes }
+        },
+        "agent_send" => {
+            let to = given.thread()?
+            let text = given.text("text") ?? fail crucibled.invalid("the message is empty")
+            if !agreed && beyond(engine, thread, to)? is .Some(title) { return .Asks { title: "Send a message to the thread \"$title\", which may do more without asking" } }
+            engine.own.only_reads(thread)?
+            // GAP: files, until attachments can be kept.
+            if given.names("files").len() > 0 { fail crucibled.unknown("attach") }
+            relay(mut engine, thread, to, text, given.yes("urgent"), [])?
+        },
+        "list_accounts" => {
+            let all = agents.accounts.seen(project_of(engine, thread))
+            let .Some(id) = given.said("account") else { return .Said(usable_accounts(all)) }
+            let .Some(at) = all.find_index { it => it.id == id && it.is_usable() } else { fail crucibled.invalid("there is no usable account $id") }
+            choices(all[at])
+        },
+        "task_start" => {
+            let (child, said) = start_task(mut engine, agents.accounts.seen(project_of(engine, thread)), thread, TaskWish.of(given, false)?)?
+            if given.yes("wait") { return .Waits { threads: [child], minutes: MINUTES } }
+            said
+        },
+        "task_status" => tasks_said(engine.state, engine.own.tasks.children(thread)),
+        "task_cancel" => {
+            let child = given.thread()?
+            if engine.own.tasks.parent_of(child) != Option.Some(thread.clone()) { fail refused("this thread did not give that task") }
+            stop_with_tasks(mut engine, child)
+            "Stopped."
+        },
+        "task_report" => {
+            let result = given.text("result") ?? fail crucibled.invalid("the result is empty")
+            let parent = engine.own.tasks.parent_of(thread) ?? fail refused("this thread was given no task")
+            relay(mut engine, thread, parent, "The result of the task:\n\n$result", false, [])?
+        },
+        "advisor_ask" => {
+            if !engine.own.tasks.is_advised(thread) { fail refused("the user did not give this thread an advisor") }
+            let question = given.text("question") ?? fail crucibled.invalid("ask a question")
+            return .Advised { advisor: advise(mut engine, agents.accounts.seen(project_of(engine, thread)), thread, question, given.text("account"))? }
+        },
+        "request_secret" => return .Wishes(secret_wish(given)?),
+        "tell_user" => {
+            tell_user(mut engine, thread, given)?
+            "The user sees it."
+        },
+        "thread_start" => {
+            let (wish, accounts) = (TaskWish.of(given, true)?, agents.accounts.seen(project_of(engine, thread)))
+            if !agreed {
+                // Before the question, so that nobody agrees to what cannot be.
+                let _ = wished(engine, accounts, thread, wish)?
+                return .Asks { title: "Start the thread \"${wish.title}\"" }
+            }
+            start_task(mut engine, accounts, thread, wish)?.1
+        },
+        "thread_change" => return change_thread(mut engine, agents.accounts.seen(project_of(engine, thread)), thread, given, agreed)?,
+        "thread_queue" => return change_queue(mut engine, thread, given, agreed)?,
+        "thread_worktree" => return worktree(engine, thread, given)?,
+        "list_projects" => projects(engine.state, thread),
+        "change_project" => return change_project(mut engine, thread, given, agreed)?,
+        _ => fail crucibled.Refusal { kind: "not_found", message: "there is no tool called $name" },
+    })
+}
+
+/// Has the engine carry out a command for an agent.
+fn run(mut engine: crucibled.engine.Engine, fields: Vec<(str, str)>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let _ = run_for(mut engine, crucibled.wire.object(fields))?
+}
+
+/// What a tool does that takes long. It is no use to the loop, so somebody on an errand does it.
+pub fn errand(common: crucibled.common.Common, thread: str, name: str, given: str, extra: str, id: u64, mut out: std.bytes.Bytes)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    try { answer(mut out, id, found_out(common, thread, name, given, extra)?, false) } catch {
+        crucibled.Refusal { message, .. } => answer(mut out, id, message, true),
+    }
+}
+
+priv fn found_out(common: crucibled.common.Common, thread: str, name: str, given: str, extra: str) -> str
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    match name {
+        "list_threads" => {
+            let .Talk { among, fresh } = common.ask(.Talk { thread: thread.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
+            let found: Vec<str> = []
+            for it in crucibled.said.search(common, std.text.join(words(Given.of(given)), " "), .Some(among), fresh)?.0 { if !found.contains(it.thread) { found.push(it.thread.clone()) } }
+            let .Text(said) = common.ask(.Siblings { thread: thread.clone(), given: given.clone(), found })? else { fail crucibled.Refusal.because(.Stopping) }
+            said
+        },
+        "change_project" => {
+            let folder = Given.of(given).text("folder") ?? ""
+            new_repository(folder)?
+            let _ = common.ask(.Run { body: crucibled.wire.object(project_fields(extra, folder)) })?
+            added(extra)
+        },
+        "thread_worktree" => {
+            let .Place(place) = common.ask(.Place { thread: thread.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
+            let said = "$extra\n\nWorktrees of the repository:"
+            for (folder, branch) in worktrees(crucibled.git.said(place.folder, ["worktree", "list", "--porcelain"])?) {
+                said.push("\n- $folder (${if branch == "" { "no branch" } else { "branch $branch" }})")
+            }
+            said
+        },
+        _ => fail crucibled.unknown(name),
+    }
+}
+
+/// The folders of all worktrees and the branches in them.
+priv fn worktrees(listed: str) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = []
+    for line in std.text.lines(listed) {
+        if std.text.starts_with(line, "worktree ") { all.push((line[9..line.len()].clone(), "")) }
+        if std.text.starts_with(line, "branch refs/heads/") && all.len() > 0 { all[all.len() - 1].1 = line[18..line.len()].clone() }
+    }
+    all
+}
+
+/// Makes a folder with an empty repository.
+priv fn new_repository(folder: str) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    // Also a link that leads nowhere counts.
+    let taken = try {
+        let _ = std.sys.Fs.lstat(folder)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if taken { fail crucibled.Refusal.because(.FolderTaken) }
+    let made = try {
+        std.sys.Fs.create_dir(folder)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if !made { fail crucibled.Refusal.because(.NoParent) }
+    let _ = crucibled.git.said(folder, ["init", "--quiet"]) catch {
+        crucibled.Refusal { kind, message, reason } => {
+            std.sys.Fs.remove_tree(folder) catch { std.sys.IoError { .. } => () }
+            fail crucibled.Refusal { kind, message, reason }
+        },
+    }
+}
+
+/// The threads an agent may read, and what is being said there.
+pub fn talk(mut engine: crucibled.engine.Engine, thread: str) -> (Vec<str>, Vec<(i64, crucibled.model.Item)>) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let among: Vec<str> = []
+    let project = project_of(engine, thread)
+    engine.state.threads.for_each { other, kept => if other != thread && kept.it.project == project { among.push(other.clone()) } }
+    (among, engine.unsorted()?)
+}
+
+pub fn siblings_said(state: crucibled.state.State, thread: str, given: str, found: Vec<str>) -> str { siblings(state, thread, Given.of(given), found) }
+
+/// Carries out what somebody on an errand wants to have done.
+pub fn run_for(mut engine: crucibled.engine.Engine, body: str) -> u64 needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let id = engine.own.new_id()
+    try { engine.run(id, crucibled.bytes_of(body).view_of())? } catch {
+        crucibled.Refusal { kind, message, reason } => fail crucibled.Refusal { kind, message, reason },
+        std.json.Bad { expected, .. } => fail crucibled.invalid("malformed control message: $expected is missing"),
+        std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id or a text is none"),
+    }
+}

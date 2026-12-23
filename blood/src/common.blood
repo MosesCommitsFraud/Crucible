@@ -52,6 +52,14 @@ pub enum Question {
     /// To have places for oneself, as soon as nobody else is in the way.
     Hold(Vec<crucibled.desk.Use>),
     Free(u64),
+    /// Has a command carried out.
+    Run { body: str },
+    /// What a request for a secret asks for.
+    Wish { request: str },
+    /// The threads that the agent of one may read, and what is being said right now.
+    Talk { thread: str },
+    /// Those of them where something was found, as the agent hears of them.
+    Siblings { thread: str, given: str, found: Vec<str> },
 }
 
 pub enum Answer {
@@ -60,6 +68,9 @@ pub enum Answer {
     Keeping(crucibled.expiry.Keeping),
     Place(crucibled.desk.Place),
     Number(u64),
+    Wish(crucibled.model.SecretWish),
+    Talk { among: Vec<str>, fresh: Vec<(i64, crucibled.model.Item)> },
+    Text(str),
     Done,
     Refused(crucibled.Refusal),
 }

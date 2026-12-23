@@ -14,6 +14,8 @@ pub enum Known {
     Registered(Vec<str>),
     Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
     Dropped(crucibled.storage.Dropped),
+    /// A tool that an agent uses, with what the loop found out for it.
+    Tool { thread: str, name: str, given: str, extra: str },
 }
 
 /// So many are done at the same time.
@@ -24,7 +26,7 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
     let kept = std.bytes.Bytes.new()
     kept.push_bytes(payload)
     let known: Known = match asked.call {
-        "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" => .Nothing,
+        "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" | "answer_secret" => .Nothing,
         "storage" | "clear" | "clean_storage" | "remove_leftover" | "last_storage" => .Nothing,
         "search_threads" => .Fresh(engine.unsorted()?),
         "spent" | "spent_elsewhere" | "count_elsewhere" => .Costs { sources: agents.sources(), prices: agents.accounts.prices() },
@@ -48,6 +50,11 @@ pub fn Errand.own(call: str) -> Errand { Errand { client: 0, id: 0, call: call.c
 /// The worktree of a thread that is gone goes too, if nothing is lost with it.
 pub fn Errand.drop(it: crucibled.storage.Dropped) -> Errand {
     Errand { client: 0, id: 0, call: "drop_worktree", payload: std.bytes.Bytes.new(), known: .Dropped(it.clone()) }
+}
+
+/// What an agent wants to know or have done that takes long.
+pub fn Errand.tool(client: u64, id: u64, thread: str, name: str, given: str, extra: str) -> Errand {
+    Errand { client, id, call: "use_tool", payload: std.bytes.Bytes.new(), known: .Tool { thread: thread.clone(), name: name.clone(), given: given.clone(), extra: extra.clone() } }
 }
 
 /// One of them. Ends when there is nothing more to be done and nothing will come.
@@ -107,6 +114,8 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             let key = if asked.opt_field("from")? is .Some(from) { crucibled.secrets.check(common, from.decode<crucibled.agents.SecretReference>()?)? } else { asked.opt_str("key")? ?? "" }
             crucibled.messages.said(mut out, e.id, "key_kept", [("file", std.json.encode(crucibled.keys.keep(common.folder, key)?))])?
         },
+        "answer_secret" => crucibled.messages.said(mut out, e.id, "accepted", [("seq", "${crucibled.own.answer_secret(common, asked)?}")])?,
+        "use_tool" => { if e.known is .Tool { thread, name, given, extra } { crucibled.own.errand(common, thread, name, given, extra, e.id, mut out) } },
         "last_storage" => crucibled.storage.said(common, mut out, e.id)?,
         "storage" => {
             crucibled.storage.measure(common)?

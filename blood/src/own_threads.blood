@@ -1,0 +1,255 @@
+/// What an agent changes about threads and projects: its own, those it gave tasks to, and with the user's leave the
+/// others. As in Rust (`apps/daemon/src/own/threads.rs`, `own/projects.rs`, `engine/threads.rs`, `engine/projects.rs`).
+namespace crucibled.own
+
+/// What `thread_change` does with a thread, and how the user is asked for it.
+priv const CHANGES: [(str, str); 13] = [
+    ("rename", "Rename"), ("pin", "Pin"), ("unpin", "Unpin"), ("snooze", "Snooze"), ("wake", "Wake"), ("settle", "Settle"), ("reopen", "Reopen"),
+    ("archive", "Archive"), ("unread", "Mark as unread"), ("stop", "Stop"), ("configure", "Change the model of"), ("fork", "Fork"), ("merge_back", "Merge back"),
+]
+
+priv const HOUR: f64 = 3_600_000.0
+/// A year. Nobody means more.
+priv const LONGEST_PAUSE: f64 = 8760.0
+
+/// What a thread at the end of its turn is to do, because it is not possible before.
+pub enum Afterwards { State(crucibled.model.ThreadState), MergeBack { fork: str } }
+
+/// The thread a tool names, or else the agent's own one.
+priv fn aimed(thread: str, given: Given) -> str fails { crucibled.Refusal } { if given.text("thread") is .Some(_) { given.thread()? } else { thread.clone() } }
+
+/// The title of a thread that a tool is about, for the question to the user, and whether nobody has to be asked because it
+/// is the agent's own one or a task it gave.
+fn aim(engine: crucibled.engine.Engine, from: str, to: str) -> (str, bool) fails { crucibled.Refusal } {
+    engine.own.only_reads(from)?
+    if from != to && thread_in(engine.state, from)?.project != thread_in(engine.state, to)?.project { fail refused("only threads of the same project") }
+    let title = if engine.state.threads.get_view(to) is .Some(kept) { kept.it.title.clone() } else { "" }
+    (title_or(title, "(no title)"), from == to || engine.own.tasks.descendants(from).contains(to))
+}
+
+fn verb_of(act: str) -> str fails { crucibled.Refusal } {
+    for (name, verb) in CHANGES { if name == act { return verb.clone() } }
+    let all: Vec<str> = []
+    for (name, _) in CHANGES { all.push(name.clone()) }
+    fail crucibled.invalid("act is one of ${std.text.join(all, ", ")}")
+}
+
+fn change_thread(mut engine: crucibled.engine.Engine, accounts: Vec<crucibled.agents.Seen>, thread: str, given: Given, agreed: bool) -> Outcome
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let act = given.said("act") ?? ""
+    let verb = verb_of(act)?
+    let to = aimed(thread, given)?
+    let (title, own) = aim(engine, thread, to)?
+    // Another model may cost more, and bringing back tells another thread something.
+    if !agreed && (!own || act == "configure" || act == "merge_back") { return .Asks { title: "$verb the thread \"$title\"" } }
+    // What it came from may be this thread, which works.
+    if act == "merge_back" || (act == "settle" || act == "archive") && to == thread {
+        engine.own.only_reads(thread)?
+        let .Some(works) = engine.state.active_turn(thread) else { fail crucibled.conflict("this belongs to a running turn") }
+        engine.own.afterwards.put(thread.clone(), (works.id.clone(), if act == "merge_back" { .MergeBack { fork: to } } else if act == "archive" { .State(.Archived) } else { .State(.Settled) }))
+        return .Said("This happens as soon as your turn has ended, unless a message waits here.")
+    }
+    let done = "Done."
+    let fields: Vec<(str, str)> = [("thread", std.json.encode(to))]
+    let name = match act { "unpin" => "pin", "wake" => "snooze", "settle" | "reopen" | "archive" => "set_state", "unread" => "mark_unread", _ => act }
+    fields.push(("command", std.json.encode(name)))
+    match act {
+        "rename" => fields.push(("title", std.json.encode(given.text("title") ?? fail crucibled.invalid("give a title")))),
+        "pin" | "unpin" => fields.push(("pinned", "${act == "pin"}")),
+        "snooze" => fields.push(("until", "${crucibled.engine.now() + pause_of(given)?}")),
+        "wake" => fields.push(("until", "null")),
+        "settle" => fields.push(("state", "\"settled\"")),
+        "reopen" => fields.push(("state", "\"active\"")),
+        "archive" => fields.push(("state", "\"archived\"")),
+        "configure" => configured(engine, accounts, to, given, mut fields)?,
+        "fork" => {
+            let id = engine.own.new_id()
+            done = "The fork is the thread $id. It knows what was said here before the present turn."
+            fields.push(("id", std.json.encode(id)))
+            // One that works is taken as it was before that.
+            if engine.state.active_turn(to) is .Some(works) { fields.push(("before", std.json.encode(works.id))) }
+        },
+        _ => (),
+    }
+    run(mut engine, fields)?
+    .Said(done)
+}
+
+/// How many milliseconds to snooze for.
+fn pause_of(given: Given) -> u64 fails { crucibled.Refusal } {
+    let hours = given.real("hours") ?? 0.0
+    if !(hours > 0.0 && hours <= LONGEST_PAUSE) { fail crucibled.invalid("say for how many hours") }
+    (hours * HOUR).to_u64()
+}
+
+/// Another model or effort for the thread. Its mode stays as the user chose it.
+priv fn configured(engine: crucibled.engine.Engine, accounts: Vec<crucibled.agents.Seen>, id: str, given: Given, mut fields: Vec<(str, str)>) fails { crucibled.Refusal } {
+    let thread = thread_in(engine.state, id)?
+    let (model, effort) = (given.text("model"), given.text("effort"))
+    if model is .None && effort is .None { fail crucibled.invalid("name a model or an effort") }
+    let .Some(account) = accounts.find({ it => it.id == thread.account }) else { fail crucibled.Refusal.because(.NoAccount) }
+    if model is .Some(it) && !has_model(account, it) { fail crucibled.invalid("the account ${thread.account} has no model $it") }
+    let other = model is .Some(_) && model != thread.model
+    if model is .None { model = thread.model.clone() }
+    if effort is .Some(it) { effort_fits(account, model, it)? } else if !other {
+        // The effort of another model may mean nothing to this one.
+        effort = thread.effort.clone()
+    }
+    fields.push(("model", std.json.encode(model)))
+    fields.push(("effort", std.json.encode(effort)))
+    fields.push(("mode", std.json.encode(thread.mode)))
+}
+
+/// Does what waited for the end of a turn.
+fn after_turn(mut engine: crucibled.engine.Engine, thread: str, what: Afterwards) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let fields: Vec<(str, str)> = match what {
+        .State(state) => [("command", "\"set_state\""), ("thread", std.json.encode(thread)), ("state", std.json.encode(state))],
+        .MergeBack { fork } => [("command", "\"merge_back\""), ("thread", std.json.encode(fork))],
+    }
+    run(mut engine, fields) catch {
+        crucibled.Refusal { message, .. } => crucibled.log.note(engine.log, "thread $thread: what waited for the end of its turn did not happen: $message"),
+    }
+}
+
+/// `thread_queue`: the messages that wait, or a change to one of them.
+fn change_queue(mut engine: crucibled.engine.Engine, thread: str, given: Given, agreed: bool) -> Outcome needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let act = given.said("act") ?? ""
+    let verb = match act {
+        "list" => "Read",
+        "change" => "Change",
+        "remove" => "Remove",
+        "move" => "Move",
+        "send_now" => "Send at once",
+        _ => fail crucibled.invalid("act is one of list, change, remove, move and send_now"),
+    }
+    let turn = ""
+    if act != "list" { turn = given.id("message") ?? fail crucibled.invalid("name the message by its id, from list") }
+    if act == "change" && given.text("text") is .None { fail crucibled.invalid("give the text") }
+    let to = aimed(thread, given)?
+    let (title, _) = aim(engine, thread, to)?
+    // Even in its own thread: what waits there is mostly from the user.
+    if act != "list" && !agreed { return .Asks { title: "$verb a message that waits in the thread \"$title\"" } }
+    let queue = thread_in(engine.state, to)?.queue
+    if act == "list" {
+        let lines = queue.map { it => "- id ${it.turn}: ${it.text}" }
+        return .Said(if lines.len() == 0 { "No message waits." } else { std.text.join(lines, "\n") })
+    }
+    let .Some(waits) = queue.find({ it => it.turn == turn }) else { fail crucibled.conflict("this message does not wait any more") }
+    let fields: Vec<(str, str)> = [("thread", std.json.encode(to)), ("turn", std.json.encode(turn))]
+    match act {
+        "change" => {
+            fields.push(("command", "\"change_queued\""))
+            fields.push(("text", std.json.encode(given.text("text"))))
+            fields.push(("attachments", std.json.encode(waits.attachments)))
+        },
+        "move" => {
+            fields.push(("command", "\"move_queued\""))
+            fields.push(("before", std.json.encode(given.id("before"))))
+        },
+        _ => fields.push(("command", "\"unqueue\"")),
+    }
+    run(mut engine, fields)?
+    if act == "send_now" { send(mut engine, to, waits.text, waits.attachments, true)? }
+    .Said("Done.")
+}
+
+/// The projects, a line each.
+fn projects(state: crucibled.state.State, own: str) -> str {
+    let mine = project_in(state, own)
+    let lines: Vec<str> = []
+    state.projects.for_each { id, kept =>
+        let it = kept.it
+        let threads = 0u64
+        state.threads.for_each { _, of => if of.it.project == Option.Some(id.clone()) && of.it.state != .Archived { threads += 1 } }
+        lines.push("- ${it.name} in ${it.root} ($threads threads${if mine == Option.Some(id.clone()) { ", this thread's own" } else { "" }}${if it.trusted { "" } else { ", not trusted yet" }}), id $id")
+    }
+    if lines.len() == 0 { "No projects." } else { std.text.join(lines, "\n") }
+}
+
+/// `change_project`. GAP: `clone`, until projects can be cloned.
+fn change_project(mut engine: crucibled.engine.Engine, thread: str, given: Given, agreed: bool) -> Outcome needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    engine.own.only_reads(thread)?
+    let act = given.said("act") ?? ""
+    match act {
+        "add" | "create" | "clone" | "rename" | "archive" | "reopen" | "remove" => (),
+        _ => fail crucibled.invalid("act is one of add, create, clone, rename, archive, reopen and remove"),
+    }
+    if act == "add" || act == "create" || act == "clone" {
+        let address = given.text("address") ?? ""
+        if act == "clone" && (address == "" || std.text.starts_with(address, "-")) { fail crucibled.invalid("give the address of the repository") }
+        let folder = given.text("folder") ?? ""
+        if !std.path.OsPath.from_str(folder).is_absolute() { fail crucibled.invalid("give the whole path of the folder") }
+        if !agreed {
+            return .Asks { title: match act { "add" => "Add the folder $folder as a project", "create" => "Create a project in $folder", _ => "Clone $address into $folder" } }
+        }
+        if act == "clone" { fail crucibled.unknown("clone_project") }
+        let project = engine.own.new_id()
+        if act == "create" { return .Errand { extra: project } }
+        if !crucibled.terminals.is_folder(folder) { fail crucibled.Refusal.because(.NoFolder) }
+        run(mut engine, project_fields(project, folder))?
+        return .Said(added(project))
+    }
+    if act == "rename" && given.text("name") is .None { fail crucibled.invalid("give the name") }
+    let id = given.id("project") ?? fail crucibled.invalid("name the project by its id, from list_projects")
+    let .Some(kept) = engine.state.projects.get_view(id) else { fail crucibled.Refusal.because(.NoProject) }
+    let known = kept.it.name.clone()
+    let name = given.text("name") ?? ""
+    if !agreed {
+        return .Asks { title: match act {
+            "rename" => "Rename the project \"$known\" to \"$name\"",
+            "archive" => "Archive the project \"$known\"",
+            "reopen" => "Reopen the project \"$known\"",
+            _ => "Remove the project \"$known\" from Crucible. Its folder stays",
+        } }
+    }
+    let fields: Vec<(str, str)> = [("project", std.json.encode(id))]
+    match act {
+        "rename" => {
+            fields.push(("command", "\"rename_project\""))
+            fields.push(("name", std.json.encode(name)))
+        },
+        "remove" => fields.push(("command", "\"remove_project\"")),
+        _ => {
+            fields.push(("command", "\"archive_project\""))
+            fields.push(("archived", "${act == "archive"}"))
+        },
+    }
+    run(mut engine, fields)?
+    .Said("Done.")
+}
+
+fn project_fields(id: str, folder: str) -> Vec<(str, str)> {
+    [("command", "\"add_project\""), ("id", std.json.encode(id)), ("name", std.json.encode(last_name(folder))), ("root", std.json.encode(folder))]
+}
+
+fn added(project: str) -> str { "The project is there, id $project. The user has to trust it first." }
+
+/// What a folder is called, or all of it if it has no name.
+fn last_name(folder: str) -> str {
+    let parts = std.text.split(std.text.replace(folder, "\\", "/"), "/").filter { it => it != "" }
+    if parts.len() == 0 || std.text.ends_with(parts[parts.len() - 1], ":") { folder.clone() } else { parts[parts.len() - 1].clone() }
+}
+
+/// `thread_worktree`. GAP: `enter` and `leave`, until threads can move to another folder.
+fn worktree(engine: crucibled.engine.Engine, thread: str, given: Given) -> Outcome fails { crucibled.Refusal } {
+    match given.said("act") ?? "" {
+        "status" => .Errand { extra: about(engine.state, thread)? },
+        "enter" => {
+            if given.text("branch") is .None { fail crucibled.invalid("name the new branch") }
+            fail crucibled.unknown("move_thread")
+        },
+        "leave" => fail crucibled.unknown("move_thread"),
+        _ => fail crucibled.invalid("act is one of status, enter and leave"),
+    }
+}
+
+/// The longest message that `tell_user` shows, in letters.
+priv const LONGEST_MESSAGE: u64 = 30_000
+
+fn tell_user(mut engine: crucibled.engine.Engine, thread: str, given: Given) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let text = given.text("text") ?? fail crucibled.invalid("say something")
+    if std.text.char_count(text) > LONGEST_MESSAGE { fail crucibled.invalid("at most 30000 characters") }
+    if !engine.state.works(thread) { fail crucibled.conflict("this belongs to a running turn") }
+    let id = engine.own.new_id()
+    engine.hear(thread, .Item { id, kind: .Text { text } })
+}

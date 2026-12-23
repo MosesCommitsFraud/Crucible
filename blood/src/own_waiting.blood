@@ -1,0 +1,181 @@
+/// Uses of tools that wait: for the user, for other threads, for an advisor or for somebody on an errand. The loop waits
+/// for none of them, but looks at them each time something happened.
+namespace crucibled.own
+
+/// One call of a tool.
+struct Use { client: u64, id: u64, thread: str, name: str, given: str }
+
+/// What comes of it.
+enum Outcome {
+    Said(str),
+    /// The user has to agree first. Then it is used once more.
+    Asks { title: str },
+    Wishes(crucibled.model.SecretWish),
+    /// Until none of these threads works or one needs the user, but not longer than so many minutes.
+    Waits { threads: Vec<str>, minutes: u64 },
+    Advised { advisor: str },
+    /// What takes long is looked at by others.
+    Errand { extra: str },
+}
+
+enum For {
+    Yes { request: str },
+    Secret { request: str, label: str, single: bool },
+    Threads { all: Vec<str> },
+    Advice { advisor: str },
+}
+
+struct Waiting { used: Use, what: For, due: u64 }
+
+/// How long the user has for an answer.
+priv const CONFIRMING: u64 = 600_000
+priv const ADVISING: u64 = 1_200_000
+
+/// Requests of Crucible itself have names that begin like this. The agent knows them only as a tool that takes its time.
+priv const OWN_REQUEST: str = "crucible:"
+
+priv const DECLINED: str = "The user declined. Do not ask for it in the conversation or in another way: say what is blocked, and go on without it."
+priv const UNANSWERED: str = "Nobody answered in 10 minutes. Do not ask in the conversation. Ask again with this tool only if it is still needed."
+
+/// Takes in how the user answered one of Crucible's own questions. False if it was the agent that asked.
+pub fn Own.heard(mut o: Own, native: str, answer: crucibled.model.Answer) -> bool {
+    if !std.text.starts_with(native, OWN_REQUEST) { return false }
+    o.answers.push((native[OWN_REQUEST.len()..native.len()].clone(), answer.clone()))
+    true
+}
+
+/// What it takes for the agent of a thread to use this tool without asking.
+priv fn leave_of(state: crucibled.state.State, thread: str, tool: str) -> Option<Leave> {
+    let .Some(kept) = state.threads.get_view(thread) else { return .None }
+    let .Some(project) = kept.it.project.clone() else { return .None }
+    .Some(Leave { project, account: kept.it.account.clone(), tool: tool.clone() })
+}
+
+/// From now on the agents of the thread's account may use the tool in its project without asking.
+pub fn remember(mut engine: crucibled.engine.Engine, thread: str, tool: str) needs { std.sys.Fs, std.sys.Clock } {
+    let .Some(leave) = leave_of(engine.state, thread, tool) else { return }
+    engine.own.give_leave(leave) catch { crucibled.Refusal { message, .. } => crucibled.log.note(engine.log, "leave for $tool was not kept: $message") }
+}
+
+/// Whether the user gave leave for good for what an agent asks.
+pub fn may(engine: crucibled.engine.Engine, thread: str, kind: crucibled.model.RequestKind) -> bool {
+    kind is .Permission { always, .. } && always is .Some(tool) && leave_of(engine.state, thread, tool) is .Some(it) && engine.own.leaves.contains(it)
+}
+
+/// Nobody waits for the answers of a client that has left.
+pub fn Own.gone(mut o: Own, client: u64) { o.waiting.retain { it => it.used.client != client } }
+
+/// Asks the user in the thread, which has to work for that.
+priv fn open(mut engine: crucibled.engine.Engine, thread: str, move kind: crucibled.model.RequestKind) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    if !engine.state.works(thread) { fail crucibled.conflict("only a running turn can ask the user") }
+    let id = engine.own.new_id()
+    engine.hear(thread, .RequestOpened { id: id.clone(), native: "$OWN_REQUEST$id", kind })
+    id
+}
+
+/// Uses a tool, and writes what comes of it if that is known already.
+fn Use.go(move u: Use, agreed: bool, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine, mut out: std.bytes.Bytes) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let now = crucibled.engine.now()
+    try {
+        let given = Given.of(u.given)
+        match carry_out(u.thread, u.name, given, agreed, agents, mut engine)? {
+            .Said(text) => answer(mut out, u.id, text, false),
+            .Asks { title } => {
+                let input = if u.name == "agent_send" { letter_of(given) } else { u.given.clone() }
+                let request = open(mut engine, u.thread, .Permission { tool: u.name.clone(), class: .Other, title, input })?
+                engine.own.waiting.push(Waiting { used: u, what: .Yes { request }, due: now + CONFIRMING })
+            },
+            .Wishes(wish) => {
+                let (label, single) = (wish.label.clone(), wish.fields.len() == 0)
+                let request = open(mut engine, u.thread, .Secret(wish))?
+                engine.own.waiting.push(Waiting { used: u, what: .Secret { request, label, single }, due: now + CONFIRMING })
+            },
+            .Waits { threads, minutes } => engine.own.waiting.push(Waiting { used: u, what: .Threads { all: threads }, due: now + 60_000 * minutes }),
+            .Advised { advisor } => engine.own.waiting.push(Waiting { used: u, what: .Advice { advisor }, due: now + ADVISING }),
+            .Errand { extra } => engine.own.errands.push(crucibled.errands.Errand.tool(u.client, u.id, u.thread, u.name, u.given, extra)),
+        }
+    } catch { crucibled.Refusal { message, .. } => answer(mut out, u.id, message, true) }
+}
+
+/// What the user sees of a message to another agent.
+priv fn letter_of(given: Given) -> str {
+    crucibled.wire.object([("files", crucibled.wire.texts(given.names("files"))), ("text", std.json.encode(given.text("text") ?? "")), ("thread", std.json.encode(given.id("thread") ?? ""))])
+}
+
+/// Goes on with what waited, now that something happened or time is over. Says in how many milliseconds to ask again.
+pub fn wake(agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<u64> needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let ended: Vec<str> = []
+    engine.own.afterwards.for_each { thread, it => if !(engine.state.active_turn(thread) is .Some(works) && works.id == it.0) { ended.push(thread.clone()) } }
+    if ended.len() > 0 || engine.own.answers.len() > 0 { engine.accounts = agents.members() }
+    for thread in ended {
+        let .Some((_, what)) = engine.own.afterwards.get_cloned(thread) else { continue }
+        engine.own.afterwards.retain { it, _ => it != thread }
+        after_turn(mut engine, thread, what)
+    }
+    let answers = std.mem.take(mut engine.own.answers)
+    if engine.own.waiting.len() == 0 { return .None }
+    let next: Option<u64> = .None
+    let now = crucibled.engine.now()
+    for it in move std.mem.take(mut engine.own.waiting) {
+        let late = now >= it.due
+        let client = it.used.client
+        let out = std.bytes.Bytes.new()
+        match it.look(answers, late, mut engine) {
+            .Waits => {
+                next = .Some(std.num.min(next ?? it.due - now, it.due - now))
+                engine.own.waiting.push(it)
+            },
+            .Agreed => (move it).used.go(true, agents, mut engine, mut out),
+            .Ends { text, failed } => answer(mut out, it.used.id, text, failed),
+        }
+        if out.len() > 0 { engine.own.done.push((client, out)) }
+    }
+    next
+}
+
+/// How it stands with something that waits.
+priv enum Stands { Waits, Agreed, Ends { text: str, failed: bool } }
+
+priv fn failed(why: str) -> Stands { .Ends { text: why.clone(), failed: true } }
+
+priv fn Waiting.look(w: Waiting, answers: Vec<(str, crucibled.model.Answer)>, late: bool, mut engine: crucibled.engine.Engine) -> Stands
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let thread = w.used.thread
+    match w.what {
+        .Yes { request } => {
+            if answers.find({ it => it.0 == request }) is .Some((_, said)) {
+                return match said {
+                    .Allow | .AllowSession => .Agreed,
+                    .Deny { reason } => failed(if std.text.trim(reason) == "" { "The user declined." } else { "The user declined: ${std.text.trim(reason)}" }),
+                    _ => failed("The user declined."),
+                }
+            }
+            if !late { return .Waits }
+            engine.hear(thread, .RequestClosed { id: request.clone() })
+            failed("The user did not answer in 10 minutes.")
+        },
+        .Secret { request, label, single } => {
+            let (how, text) = if answers.find({ it => it.0 == request }) is .Some((_, said)) {
+                if said is .Saved { files } {
+                    let found = if single && files.get_cloned("") is .Some(file) { ("file", std.json.encode(file)) } else { ("files", ordered(files)) }
+                    (" was saved for the agent's commands", crucibled.wire.object([found, ("status", "\"saved\"")]))
+                } else { (" was declined", crucibled.wire.object([("note", std.json.encode(DECLINED)), ("status", "\"declined\"")])) }
+            } else {
+                if !late { return .Waits }
+                engine.hear(thread, .RequestClosed { id: request.clone() })
+                (" was not answered", crucibled.wire.object([("note", std.json.encode(UNANSWERED)), ("status", "\"timed_out\"")]))
+            }
+            if engine.state.works(thread) { engine.note_in(thread, "The secret $label$how") }
+            .Ends { text, failed: false }
+        },
+        .Threads { all } => {
+            for it in all { near(engine.state, thread, it) catch { crucibled.Refusal { message, .. } => return failed(message) } }
+            if !late && !is_over(engine.state, all) { return .Waits }
+            .Ends { text: standing(mut engine, all), failed: false }
+        },
+        .Advice { advisor } => {
+            if engine.state.works(advisor) { return if late { failed("the advisor did not answer in 20 minutes") } else { .Waits } }
+            .Ends { text: last_answer(engine.said(advisor).1) ?? "The advisor gave no answer.", failed: false }
+        },
+    }
+}

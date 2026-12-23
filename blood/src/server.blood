@@ -55,7 +55,7 @@ priv fn Client.answer(mut c: Client, asked: crucibled.messages.Asked, payload: [
     let start = c.out.len()
     let refused = try {
         if hands.ask(c.pipe.key, asked, payload, agents, mut engine)? { return }
-        if crucibled.own.ask(asked, agents, mut engine, mut c.out)? { return }
+        if crucibled.own.ask(c.pipe.key, asked, agents, mut engine, mut c.out)? { return }
         if terminals.ask(c.pipe.key, asked, mut engine, mut port, crucibled.engine.now(), mut c.out)? { return }
         match agents.answer(asked, mut port, mut engine)? {
             .NotMine => (),
@@ -212,6 +212,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         let next = agents.wake(mut port, mut engine)
         for client in mut clients { client.told_of(mut agents) }
         if hands.wake(mut agents, mut port, mut engine) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
+        if crucibled.own.wake(agents, mut engine) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         hands.work(mut agents, mut port, mut engine)
         let round = rounds.wake(mut hands, mut agents, mut port, mut engine, common)
         next = .Some(std.num.min(next ?? round, round))
@@ -222,6 +223,11 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         hands.read(common, mut agents, mut port, engine)
         hands.give(jobs, errands, stops, common)
         spread(mut clients, mut engine)
+        for (key, frame) in move std.mem.take(mut engine.own.done) {
+            let Option.Some(at) = clients.find_index { it => it.pipe.key == key } else { continue }
+            clients[at].out.push_bytes(frame.view_of())
+            clients[at].write()
+        }
         if engine.broken { return hands.is_busy() }
         let got = port.wait(next)?
         for i in 0..got {
@@ -272,6 +278,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
             spread(mut clients, mut engine)
             if ending is .Some(key) && key == arrival.key && clients[at].is_done() { return hands.is_busy() }
             if clients[at].pipe.is_gone() { terminals.leave(arrival.key, .None) }
+            if clients[at].pipe.is_gone() { engine.own.gone(arrival.key) }
             if clients[at].pipe.is_gone() { let _ = clients.swap_remove(at) catch { std.NotFound { .. } => continue } }
         }
     }

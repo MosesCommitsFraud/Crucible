@@ -8,11 +8,13 @@ pub struct Seen {
     pub modes: Vec<crucibled.model.Mode>,
     pub efforts: Vec<str>,
     pub models: Vec<crucibled.speech.Model>,
-    /// Nothing can start with it now, or it is the same login as another one.
-    priv unusable: bool,
+    /// Something can start with it now.
+    pub works: bool,
+    /// It is the same login as another one.
+    pub same: bool,
 }
 
-pub fn Seen.is_usable(s: Seen) -> bool { !s.unusable }
+pub fn Seen.is_usable(s: Seen) -> bool { s.works && !s.same }
 
 /// All of them as they are for what is done in `project`.
 pub fn Accounts.seen(a: Accounts, project: Option<str>) -> Vec<Seen> {
@@ -22,7 +24,7 @@ pub fn Accounts.seen(a: Accounts, project: Option<str>) -> Vec<Seen> {
         let it = a.all[order[at]]
         all.push(Seen {
             id: it.id.clone(), name: a.name(it), provider: id_of(it.kind).clone(), modes: it.found.modes.clone(), efforts: it.found.efforts.clone(), models: it.models(),
-            unusable: it.program is .None || it.setup.is_off_in(project) || it.problem() is .Some(_) || a.same_as(order, at) is .Some(_),
+            works: it.program is .Some(_) && !it.setup.is_off_in(project) && it.problem() is .None, same: a.same_as(order, at) is .Some(_),
         })
     }
     all

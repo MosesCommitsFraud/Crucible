@@ -21,10 +21,7 @@ priv const RARE: [str; 9] = [
 priv const THERE: [str; 6] = ["threads", "thread-control", "projects", "mcp-control", "agents", "machine"]
 
 /// Tools of those groups that are still to come.
-priv const LATER: [str; 17] = [
-    "request_secret", "tell_user", "list_projects", "change_project", "mcp_servers", "thread_worktree", "thread_start", "thread_change",
-    "thread_queue", "agent_send", "agent_wait", "task_start", "task_status", "task_cancel", "task_report", "advisor_ask", "",
-]
+priv const LATER: [str; 1] = ["mcp_servers"]
 
 priv fn is_there(tool: str) -> bool { among(THERE, group(tool)) && !among(LATER, tool) }
 
@@ -70,7 +67,26 @@ pub struct Own {
     priv off: Vec<str>,
     priv on: Vec<str>,
     leaves: Vec<Leave>,
+    pub tasks: Tasks,
+    /// How often the chain of messages was passed on that a thread got last.
+    hops: std.Map<str, u64>,
+    /// The advisor of a thread, and how often it was asked since the user wrote.
+    advisors: std.Map<str, (str, u64)>,
+    pub quiet: Quiet,
+    /// What a thread is to do at the end of this turn.
+    afterwards: std.Map<str, (str, Afterwards)>,
+    waiting: Vec<Waiting>,
+    /// What the user said to Crucible's own questions, by the request.
+    answers: Vec<(str, crucibled.model.Answer)>,
+    /// What others are to look at, and answers for clients.
+    pub errands: Vec<crucibled.errands.Errand>,
+    pub done: Vec<(u64, std.bytes.Bytes)>,
     ids: crucibled.model.Ids,
+}
+
+fn Own.new_id(mut o: Own) -> str needs { std.sys.Clock, std.sys.Random } {
+    o.ids.renew()
+    o.ids.next()
 }
 
 /// Leave to use a tool without asking, for the agents of an account in a project.
@@ -100,7 +116,8 @@ pub fn Own.open(folder: str) -> Own needs { std.sys.Fs } {
     let leaves: Vec<Leave> = if kept(folder, LEAVES_FILE) is .Some(text) { try { std.json.decode<Vec<Leave>>(text)? } catch { std.json.Bad { .. } => [] } } else { [] }
     Own {
         folder: folder.clone(), program: .None, version: "", started: 0, tokens: std.Map.new(), found: std.Map.new(), off: names(folder, OFF_FILE),
-        on: names(folder, ON_FILE), leaves, ids: crucibled.model.Ids.new(),
+        on: names(folder, ON_FILE), leaves, tasks: Tasks.open(folder), hops: std.Map.new(), advisors: std.Map.new(), quiet: Quiet.open(folder), afterwards: std.Map.new(),
+        waiting: [], answers: [], errands: [], done: [], ids: crucibled.model.Ids.new(),
     }
 }
 
@@ -162,7 +179,7 @@ pub fn Own.crucible(mut o: Own, thread: str) -> Option<crucibled.speech.Crucible
 }
 
 /// The thread that a token belongs to.
-priv fn Own.holder(o: Own, token: str) -> str fails { crucibled.Refusal } {
+fn Own.holder(o: Own, token: str) -> str fails { crucibled.Refusal } {
     let found: Option<str> = .None
     o.tokens.for_each { thread, known => if known == token { found = .Some(thread.clone()) } }
     found ?? fail crucibled.Refusal { kind: "not_allowed", message: "this token belongs to no thread" }
@@ -172,12 +189,15 @@ fn project_in(state: crucibled.state.State, thread: str) -> Option<str> { if sta
 fn project_of(engine: crucibled.engine.Engine, thread: str) -> Option<str> { project_in(engine.state, thread) }
 
 /// The tools that a thread's agent sees now.
-priv fn seen(engine: crucibled.engine.Engine, thread: str) -> Vec<Tool> {
+fn seen(engine: crucibled.engine.Engine, thread: str) -> Vec<Tool> {
     let off = groups_off(engine, project_of(engine, thread))
     let found = engine.own.found.get_cloned(thread) ?? []
+    let (advised, team) = (engine.own.tasks.is_advised(thread), engine.own.tasks.team(thread))
     let all: Vec<Tool> = []
     for it in move listed() {
         let group = group(it.name)
+        if it.name == "advisor_ask" && !advised { continue }
+        if it.name == "task_start" && team is .Some(team) { it.about.push(team_note(team)) }
         if !is_there(it.name) || off.contains(group) || among(RARE, group) && !found.contains(it.name) { continue }
         all.push(it)
     }
@@ -195,7 +215,7 @@ fn find(tools: Vec<Tool>, query: str) -> Vec<Tool> {
 }
 
 /// Finds tools that are not listed yet. They are from then on.
-priv fn load(mut engine: crucibled.engine.Engine, thread: str, query: str) -> str {
+fn load(mut engine: crucibled.engine.Engine, thread: str, query: str) -> str {
     let off = groups_off(engine, project_of(engine, thread))
     let seldom = listed().filter { it =>
         let group = group(it.name)
@@ -213,79 +233,6 @@ priv fn load(mut engine: crucibled.engine.Engine, thread: str, query: str) -> st
     "These are listed now:\n${std.text.join(lines, "\n")}"
 }
 
-/// What a tool is called with.
-pub struct Given { priv doc: std.json.Doc }
-
-pub fn Given.of(text: str) -> Given { Given { doc: crucibled.wire.parsed(text) } }
-
-/// A text without the space around it, if there is anything in it.
-fn Given.text(g: Given, key: str) -> Option<str> {
-    let .Some(it) = g.doc.root().get(key) else { return .None }
-    let said = std.text.trim(it.as_str() ?? "")
-    if said == "" { .None } else { .Some(said) }
-}
-
-fn Given.number(g: Given, key: str) -> Option<u64> { if g.doc.root().get(key) is .Some(it) { it.as_u64() } else { .None } }
-fn Given.yes(g: Given, key: str) -> bool { g.doc.root().get(key) is .Some(it) && it.as_bool() == Option.Some(true) }
-
-/// The texts in a list. `None` if it is no list, or if something else is in it.
-fn Given.texts(g: Given, key: str) -> Option<Vec<str>> {
-    let .Some(list) = g.doc.root().get(key) else { return .None }
-    if !list.is_array() { return .None }
-    let all: Vec<str> = []
-    for i in 0..list.len() {
-        let .Some(it) = list.at(i) else { return .None }
-        all.push(it.as_str() ?? return .None)
-    }
-    .Some(all)
-}
-
-/// The thread that the agent names.
-fn Given.thread(g: Given) -> str fails { crucibled.Refusal } {
-    let id = g.text("thread") ?? ""
-    crucibled.model.id(id) catch { std.Malformed { .. } => fail crucibled.invalid("name the thread by its id from list_threads") }
-}
-
-/// What a tool says to the agent.
-fn answer(mut out: std.bytes.Bytes, id: u64, text: str, failed: bool) {
-    crucibled.messages.said(mut out, id, "used", [("text", std.json.encode(text)), ("failed", "$failed")]) catch { std.json.Bad { .. } => () }
-}
-
-/// Answers what is asked about the tools. False if it is about something else.
-pub fn ask(asked: crucibled.messages.Asked, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine, mut out: std.bytes.Bytes) -> bool
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
-    let m = asked.message
-    match asked.call {
-        "own_tools" => {
-            let thread = engine.own.holder(m.field("token")?.as_str()?)?
-            let all = seen(engine, thread).map { it => "{\"name\":${std.json.encode(it.name)},\"description\":${std.json.encode(it.about)},\"schema\":${it.takes}}" }
-            crucibled.messages.said(mut out, asked.id, "own_tools", [("tools", crucibled.wire.list(all))])?
-        },
-        "use_tool" => {
-            let thread = engine.own.holder(m.field("token")?.as_str()?)?
-            let name = m.field("name")?.as_str()?
-            let given = Given.of(if m.opt_field("arguments")? is .Some(it) { std.text.from_utf8_slice(it.raw()?)? } else { "null" })
-            let group = group(name)
-            if groups_off(engine, project_of(engine, thread)).contains(group) {
-                answer(mut out, asked.id, "The user switched off the tools of the group \"$group\".", true)
-                return true
-            }
-            try { answer(mut out, asked.id, carry_out(thread, name, given, agents, mut engine)?, false) } catch {
-                crucibled.Refusal { message, .. } => answer(mut out, asked.id, message, true),
-            }
-        },
-        "tool_groups" | "switch_tool_group" | "revoke_tools" => {
-            if asked.call == "switch_tool_group" { engine.own.switch(m.field("group")?.as_str()?, m.field("on")?.as_bool()?)? }
-            if asked.call == "revoke_tools" { engine.own.revoke(m.field("leaves")?.decode<Vec<Leave>>()?)? }
-            // Nothing can use what is left of a project that is gone.
-            let leaves = engine.own.leaves.filter { it => engine.state.projects.contains(it.project) }
-            crucibled.messages.said(mut out, asked.id, "tool_groups", [("off", std.json.encode(engine.own.groups_off())), ("leaves", std.json.encode(leaves))])?
-        },
-        _ => return false,
-    }
-    true
-}
-
 fn Own.revoke(mut o: Own, gone: Vec<Leave>) needs { std.sys.Fs } fails { crucibled.Refusal } {
     o.keep_leaves(o.leaves.filter { it => !gone.contains(it) })?
 }
@@ -300,51 +247,4 @@ fn Own.give_leave(mut o: Own, leave: Leave) needs { std.sys.Fs } fails { crucibl
 priv fn Own.keep_leaves(mut o: Own, move all: Vec<Leave>) needs { std.sys.Fs } fails { crucibled.Refusal } {
     keep(o.folder, LEAVES_FILE, std.json.encode_pretty(all))?
     o.leaves = all
-}
-
-/// Uses a tool for a thread, and says what the agent hears of it.
-priv fn carry_out(thread: str, name: str, given: Given, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> str
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
-    match name {
-        "find_tools" => load(mut engine, thread, given.text("query") ?? ""),
-        "machine_status" => {
-            let active = 0u64
-            engine.state.turns.for_each { _, kept => if kept.it.state.is_active() { active += 1 } }
-            "Crucible ${engine.own.version} runs since ${engine.own.started / 1000} (seconds since 1970). It knows ${engine.state.threads.len()} threads, $active agents work now. Messages between agents are on."
-        },
-        "rename_thread" => {
-            let .Some(title) = given.text("title") else { fail crucibled.invalid("Give the thread a title.") }
-            run(mut engine, [("command", "\"rename\""), ("thread", std.json.encode(thread)), ("title", std.json.encode(title))])?
-            "The thread is called \"$title\" now."
-        },
-        "about_thread" => about(engine.state, thread)?,
-        "list_threads" => siblings(engine.state, thread, given, []),
-        "agent_read" => {
-            let other = given.thread()?
-            near(engine.state, thread, other)?
-            page(engine.said(other).1, View.of(given))?
-        },
-        "list_accounts" => {
-            let all = agents.accounts.seen(project_of(engine, thread))
-            let .Some(id) = given.said("account") else { return usable_accounts(all) }
-            let .Some(at) = all.find_index { it => it.id == id && it.is_usable() } else { fail crucibled.invalid("there is no usable account $id") }
-            choices(all[at])
-        },
-        _ => fail crucibled.Refusal { kind: "not_found", message: "there is no tool called $name" },
-    }
-}
-
-/// A text as it was given, also if nothing is in it.
-fn Given.said(g: Given, key: str) -> Option<str> { if g.doc.root().get(key) is .Some(it) { it.as_str() } else { .None } }
-
-/// Has the engine carry out a command for an agent.
-fn run(mut engine: crucibled.engine.Engine, fields: Vec<(str, str)>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
-    engine.own.ids.renew()
-    let id = engine.own.ids.next()
-    let body = crucibled.bytes_of(crucibled.wire.object(fields))
-    let _ = try { engine.run(id, body.view_of())? } catch {
-        crucibled.Refusal { kind, message, reason } => fail crucibled.Refusal { kind, message, reason },
-        std.json.Bad { expected, .. } => fail crucibled.invalid("malformed control message: $expected is missing"),
-        std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id or a text is none"),
-    }
 }

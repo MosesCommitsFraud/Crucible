@@ -789,10 +789,8 @@ priv fn Agents.do_now(mut a: Agents, effect: crucibled.state.Effect, mut port: c
             a.deliver(thread, text, attachments, mut port, mut engine)
         },
         .Close { thread } => a.close(thread),
-        // That is for the workers.
-        .Forget { .. } => (),
-        // There are no tools of Crucible for agents yet.
-        .Remember { .. } => (),
+        // These are for others.
+        .Forget { .. } | .Remember { .. } => (),
         .Kill { thread } => {
             a.close(thread)
             engine.hear(thread, .Exited { error: .None })
@@ -1094,6 +1092,10 @@ priv fn Session.pass_on(mut s: Session, it: crucibled.state.Heard, now: u64, mut
         return
     }
     s.tell(now, mut engine)
+    if it is .RequestOpened { native, kind, .. } && crucibled.own.may(engine, s.thread, kind) {
+        engine.todo.push(.Answer { thread: s.thread.clone(), native: native.clone(), answer: .Allow })
+        return
+    }
     if it is .TurnEnded { .. } { s.stopping = .None }
     engine.hear(s.thread, it.clone())
 }

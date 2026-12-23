@@ -225,11 +225,10 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         while listener.is_ready() { welcome(mut listener, mut port, mut clients)? }
         let next = agents.wake(mut port, mut engine)
         for client in mut clients { client.told_of(mut agents) }
+        if clients.len() > 0 && agents.look_after(engine.state.terms.chores, mut port, crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if hands.wake(mut agents, mut port, mut engine) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if crucibled.own.wake(agents, mut engine) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         hands.work(mut agents, mut port, mut engine)
-        // Nobody sees how the agents are without a window, and asking them all takes some power.
-        if clients.len() > 0 { agents.look_after(engine.state.terms.chores, mut port, crucibled.engine.now()) }
         let round = rounds.wake(mut hands, mut agents, mut port, mut engine, common)
         next = .Some(std.num.min(next ?? round, round))
         if agents.soon(crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
@@ -342,6 +341,17 @@ priv fn Client.told_of(mut c: Client, mut agents: crucibled.agents.Agents) needs
     if c.waits.len() == 0 { return }
     let written = ""
     for (id, told) in move std.mem.take(mut c.waits) {
+        if told is .Reset { account } {
+            if agents.uses_credit(account) {
+                c.waits.push((id, told))
+                continue
+            }
+            try { crucibled.messages.said(mut c.out, id, "limits_reset", [("outcome", std.json.encode(agents.credit_used(account)?)), ("accounts", agents.accounts.write())])? } catch {
+                crucibled.Refusal { kind, message, reason } => crucibled.messages.refuse(mut c.out, id, crucibled.Refusal { kind, message, reason }),
+                _ => crucibled.messages.refuse(mut c.out, id, crucibled.Refusal.because(.NoReset)),
+            }
+            continue
+        }
         let .Accounts { after, all } = told else { continue }
         if (all || after is .Some(_)) && agents.is_looking(after.clone()) {
             c.waits.push((id, told))

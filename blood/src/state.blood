@@ -198,7 +198,7 @@ pub fn State.decide(s: State, now: u64, mut ids: crucibled.model.Ids, move comma
         },
         .SetActions { project: id, actions } => {
             if !crucibled.model.Action.are_usable(actions) { fail crucibled.invalid("an action needs a command and a name of its own") }
-            project(crucibled.model.Project { actions, own_actions: true, ..s.project(id)? })
+            project(crucibled.model.Project { actions: crucibled.model.Action.known(actions), own_actions: true, ..s.project(id)? })
         },
         .ShareActions { project: id } => project(crucibled.model.Project { actions: [], own_actions: false, ..s.project(id)? }),
         .AgreeToSetup { project: id, setup } => {

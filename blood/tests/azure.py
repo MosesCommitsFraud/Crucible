@@ -28,6 +28,8 @@ class Daemon(forge["Daemon"]):
         shutil.copytree(self.programs, os.path.join(self.programs, "windows", "System32"))
         with open(os.path.join(self.programs, "az.cmd"), "w") as file:
             file.write('@"%STAND_IN_PYTHON%" "%STAND_IN_AZ%" %*\n')
+        # The tools for agents have to lie beside the daemon.
+        shutil.copy(os.path.join(os.path.dirname(forge["turns"]["base"]["RUST"]), "crucible.exe"), self.programs)
         super().__init__(name, shutil.copy(program, os.path.join(self.programs, "crucibled.exe")))
         environment = self.space["ENVIRONMENT"]
         script = os.path.join(HERE, "az.py")

@@ -25,6 +25,11 @@ pub struct Action {
     pub ends: bool = false,
 }
 
+/// Those with a sign that only a newer version knows get the usual one: it only says how they look.
+pub fn Action.known(all: Vec<Action>) -> Vec<Action> {
+    all.map({ it => Action { sign: match it.sign { "test" | "lint" | "configure" | "build" | "debug" => it.sign.clone(), _ => "play" }, ..it.clone() } })
+}
+
 /// Whether each has a command and a name of its own.
 pub fn Action.are_usable(all: [Action]) -> bool {
     for i in 0..all.len() {

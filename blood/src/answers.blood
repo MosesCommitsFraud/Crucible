@@ -183,6 +183,9 @@ pub fn answer(common: crucibled.common.Common, call: str, payload: [u8], id: u64
     } else if call == "save_worktree_setup" {
         crucibled.setups.write(folder, asked.field("setup")?.decode<crucibled.model.Setup>()?)?
         crucibled.messages.Letter.reply(mut out, id, "done").respond(mut out)
+    } else if call == "declared_actions" {
+        let actions = crucibled.declared.read(folder)
+        crucibled.messages.said(mut out, id, "declared_actions", [("invalid", std.json.encode(actions is .None)), ("actions", std.json.encode(actions ?? []))])?
     } else if call == "worktree_setup" {
         let setup = crucibled.setups.read(folder)?
         let l = crucibled.messages.Letter.reply(mut out, id, "worktree_setup")

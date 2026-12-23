@@ -370,12 +370,15 @@ priv fn is_spent(common: crucibled.common.Common, it: crucibled.state.Resting, t
         let adds_nothing = adds_nothing(repository, it.folder, place.base) catch { crucibled.Refusal { .. } => false }
         if it.rules.unchanged && adds_nothing { return true }
         // Commits that came after the pull request are in no other place.
-        it.rules.merged && merged(it.folder) is .Some(head) && (adds_nothing || crucibled.git.found(it.folder, ["rev-parse", "--verify", "--quiet", "HEAD"])? == Option.Some(head))
+        it.rules.merged && merged(common, place) is .Some(head) && (adds_nothing || crucibled.git.found(it.folder, ["rev-parse", "--verify", "--quiet", "HEAD"])? == Option.Some(head))
     } catch { crucibled.Refusal { .. } => false }
 }
 
 /// The last commit of the pull request of this worktree, if that was merged.
-priv fn merged(folder: str) -> Option<str> { .None }
+priv fn merged(common: crucibled.common.Common, place: crucibled.desk.Place) -> Option<str> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let .Pull(it) = crucibled.servers.pull(common, crucibled.forge.Repo.open(common, place.about())) else { return .None }
+    if it.state == .Merged { .Some(it.head) } else { .None }
+}
 
 /// Whether nothing was committed in a worktree that is not where work on it began anyway: at the branch `base`, at what
 /// `repository` is on, or at the main branch of the server.

@@ -96,6 +96,7 @@ pub fn Hands.work(mut h: Hands, mut agents: crucibled.agents.Agents, mut port: c
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     for it in move std.mem.take(mut engine.own.errands) { h.errands.push(it) }
     for it in move std.mem.take(mut engine.dropped) { h.errands.push(crucibled.errands.Errand.drop(it)) }
+    for (thread, call, all) in move std.mem.take(mut engine.shown) { h.errands.push(crucibled.errands.Errand.show(thread, call, all)) }
     for folder in move std.mem.take(mut engine.trash) { let _ = h.desk.add(crucibled.desk.Place { folder }, .Change, .Clear) }
     for first in move std.mem.take(mut engine.firsts) { if agents.titling(engine, first) is .Some(errand) { h.errands.push(errand) } }
     while (engine.todo.len() > 0 || engine.moments.len() > 0) && !engine.broken {
@@ -249,10 +250,14 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
         .Guide(work) => h.guides.push(crucibled.errands.Errand { client: 0, id: 0, call: "work_on_guide", payload: std.bytes.Bytes.new(), known: .Guide(work.clone()) }),
         .Guided => h.guiding -= 1,
         .Service { it: new, .. } => engine.choices.generators.put(new) catch { crucibled.Refusal { message, .. } => crucibled.log.note(engine.log, "a text generator was not kept: $message") },
+        .Pictured { thread, call, kept } => agents.pictured(thread, call, kept, mut engine),
         .Registry { said, .. } => { agents.registry = .Some(said.clone()) },
         .Secrets { gone } => h.news.push(gone.clone()),
         .Looked { thread, seen, rest } => {
             h.rounds.hear(thread, seen, agents, mut engine)
+            if seen is .Pull { ended: true, .. } && engine.state.threads.get_view(thread) is .Some(kept) && engine.state.trees.of(kept.it.project).2.merged {
+                h.errands.push(crucibled.errands.Errand.clean(kept.it.workdir))
+            }
             if rest.len() > 0 { h.errands.push(crucibled.errands.Errand.look(rest)) }
         },
         .Next(errand) => h.errands.push(crucibled.errands.Errand { client: it.client, ..errand.clone() }),

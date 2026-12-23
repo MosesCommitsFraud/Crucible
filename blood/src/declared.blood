@@ -1,0 +1,49 @@
+/// The actions that a project offers in a file, for everyone who works on it. Reading them runs nothing: they do nothing
+/// before the user has taken one over, and from then on it is the user's own copy. As in Rust (`apps/daemon/src/declared.rs`).
+namespace crucibled.declared
+
+priv const FILE: str = ".crucible\\actions.json"
+priv const LONGEST_FILE: u64 = 65_536
+priv const MOST: u64 = 50
+
+@derive(std.Json)
+priv struct Declared { actions: Vec<crucibled.model.Action> }
+
+/// None without the file. Nothing at all if it is there but says nothing that can be used.
+pub fn read(project: str) -> Option<Vec<crucibled.model.Action>> needs { crucibled.win.Sys, std.sys.Fs } {
+    let none: Vec<crucibled.model.Action> = []
+    let path = "$project\\$FILE"
+    let _ = std.sys.Fs.lstat(path) catch { std.sys.IoError { kind, .. } => return if kind == .NotFound { Option.Some(none) } else { Option<Vec<crucibled.model.Action>>.None } }
+    // A link could show what is in a file somewhere else.
+    let (.Some(real), .Some(top)) = (crucibled.win.real(path), crucibled.win.real(project)) else { return .None }
+    if !crucibled.files.is_below(top, real) || !crucibled.agents.is_file(path) { return .None }
+    let content = try {
+        if std.sys.Fs.stat(path)?.len > LONGEST_FILE { return .None }
+        std.text.from_utf8_slice(std.sys.Fs.read(path)?)?.clone()
+    } catch { _ => return .None }
+    if content.len() > LONGEST_FILE { return .None }
+    let read = std.json.decode<Declared>(std.text.strip_prefix(content, "\u{feff}") ?? content) catch { _ => return .None }
+    if read.actions.len() > MOST || !crucibled.model.Action.are_usable(read.actions) { return .None }
+    if read.actions.any({ it => !is_plain(it.name) || !is_plain(it.page) || !is_said(it.command) }) { return .None }
+    // Which keys start something is up to the user.
+    .Some(crucibled.model.Action.known(read.actions).map({ it => crucibled.model.Action { keys: "", ..it.clone() } }))
+}
+
+/// Whether the user sees all of a command as it is: some signs hide others or turn their order around.
+priv fn is_said(it: str) -> bool {
+    for sign in it.chars() {
+        let sign: u32 = sign
+        if sign < 32 && sign != 9 && sign != 10 || sign >= 0x7f && sign <= 0x9f { return false }
+        if sign == 0xad || sign == 0x61c || sign == 0x180e || sign >= 0x200b && sign <= 0x200f || sign >= 0x2028 && sign <= 0x202e { return false }
+        if sign >= 0x2060 && sign <= 0x206f || sign == 0xfeff || sign >= 0xe0000 && sign <= 0xe007f { return false }
+    }
+    true
+}
+
+/// The same for what stands in one line.
+priv fn is_plain(it: str) -> bool { is_said(it) && !std.text.contains(it, "\n") && !std.text.contains(it, "\t") }
+
+test "commands that hide something are not offered" {
+    assert is_said("cargo test\n\techo ä 🎉") && is_said("") && !is_said("a\u{202e}b") && !is_said("a\rb") && !is_said("a\u{85}b") && !is_said("a\u{e0041}")
+    assert is_plain("Run it") && !is_plain("a\nb") && !is_plain("a\tb")
+}

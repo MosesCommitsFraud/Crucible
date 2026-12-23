@@ -1,0 +1,179 @@
+/// Grok Build as it speaks. As in Rust (`crates/acp/src/grok/tests.rs`).
+namespace crucibled.acp
+
+priv const TASK: str = "01a0d660-f98d-7ef3-a291-97af1c2b6455"
+priv const STATE: str = r#"{"currentModelId":"grok-4.6","availableModels":[{"modelId":"grok-4.6-fast","name":"grok-4.6-fast","_meta":{"supportsReasoningEffort":true,"reasoningEfforts":[{"id":"high","value":"high"},{"id":"low","value":"low"}],"totalContextTokens":1000}},{"modelId":"grok-4.6","name":"grok-4.6","_meta":{"supportsReasoningEffort":true,"reasoningEfforts":[{"id":"xhigh","value":"xhigh"},{"id":"low","value":"low"}],"totalContextTokens":1000}}]}"#
+
+/// Answers everything until it is ready. Gives what was asked for.
+priv fn Stage.opens(mut s: Stage, options: str) -> Vec<str> {
+    let all: Vec<str> = []
+    s.start()
+    while s.said.len() > 0 {
+        all.push(s.said[0].clone())
+        s.answered(s.told(0, ["id"]), match s.told(0, ["method"]) {
+            "initialize" => "{\"_meta\":{\"modelState\":$STATE,\"availableCommands\":[{\"name\":\"review\",\"description\":\"Reviews\"},{\"name\":\"always-approve\"}]}}",
+            "session/new" => "{\"sessionId\":\"own\",\"models\":$STATE,\"configOptions\":$options}",
+            _ => "{}",
+        })
+    }
+    all
+}
+
+/// A session in the middle of a turn, with the id of its prompt.
+priv fn grok_works(mode: crucibled.model.Mode) -> (Stage, str) {
+    let s = Stage.of(.Grok, spec_of(mode))
+    let _ = s.opens("null")
+    s.send("go")
+    (s, s.told(0, ["id"]))
+}
+
+priv fn Stage.notes(mut s: Stage, method: str, fields: str) { s.hears("{\"method\":\"$method\",\"params\":{\"sessionId\":\"own\",$fields}}") }
+
+test "models of Grok are read from either list" {
+    let state = parsed(STATE)
+    let known: Vec<(str, str)> = []
+    for it in grok_models(state.root()) { known.push((it.id.clone(), std.text.join(it.efforts, " "))) }
+    assert known == [("grok-4.6", "low xhigh"), ("grok-4.6-fast", "low high")]
+    let listed: Vec<str> = []
+    for it in grok_listed("You are logged in\n\nModels:\n  - a\n  * b (default)\n  - a\n") { listed.push(it.id.clone()) }
+    assert listed == ["b", "a"]
+}
+
+test "the model and the effort of Grok are set" {
+    let chosen = crucibled.speech.Spec { model: .Some("grok-4.6"), effort: .Some("low"), ..supervised() }
+    let s = Stage.of(.Grok, chosen)
+    let said = s.opens("null")
+    let methods: Vec<str> = []
+    for it in said {
+        let doc = parsed(it)
+        methods.push(word(doc.root(), ["method"]))
+    }
+    assert methods == ["initialize", "authenticate", "session/new", "session/set_model"]
+    let (hello, model) = (parsed(said[0]), parsed(said[3]))
+    assert word(hello.root(), ["params", "_meta", "clientType"]) == "extension"
+    assert raw(model.root(), ["params", "_meta"]) == "{\"reasoningEffort\":\"low\"}"
+    assert s.all.contains("skills 1")
+    // Later versions have a setting for it.
+    let s = Stage.of(.Grok, chosen)
+    let said = s.opens(r#"[{"id":"model","category":"model","currentValue":"grok-4.6","options":[{"value":"grok-4.6"},{"value":"b"}]},{"id":"reasoning_effort","category":"thought_level","currentValue":"xhigh","options":[{"value":"xhigh"},{"value":"low"}]}]"#)
+    let set: Vec<(str, str)> = []
+    for it in said {
+        let doc = parsed(it)
+        if word(doc.root(), ["method"]) == "session/set_config_option" { set.push((word(doc.root(), ["params", "configId"]), word(doc.root(), ["params", "value"]))) }
+    }
+    assert set == [("model", "grok-4.6"), ("reasoning_effort", "low")]
+}
+
+test "a turn of Grok ends with whichever word comes first" {
+    let (s, prompt) = grok_works(.Full)
+    s.notes("session/update", "\"update\":${chunk("agent_message_chunk", "Hi")},\"_meta\":{\"totalTokens\":70}")
+    s.notes("_x.ai/session_notification", "\"update\":{\"sessionUpdate\":\"turn_completed\",\"prompt_id\":\"crucible-$prompt\",\"stop_reason\":\"end_turn\",\"usage\":{\"inputTokens\":50,\"cachedReadTokens\":40,\"outputTokens\":5,\"costUsdTicks\":5000000000}}")
+    let usage = s.usage()
+    assert s.heard() == ["ended finished"]
+    assert usage.input == 10 && usage.cache_read == 40 && usage.output == 5 && usage.cost == Option.Some(0.5)
+    assert usage.context == Option.Some(crucibled.model.Context { used: 70, size: .Some(1000), compacts: .None })
+    // The answer to the prompt comes too late.
+    s.answered(prompt, "{\"stopReason\":\"end_turn\"}")
+    assert s.step.heard.len() == 0
+
+    let (s, prompt) = grok_works(.Full)
+    s.notes("x.ai/session/prompt_complete", "\"promptId\":\"crucible-$prompt\",\"stopReason\":\"rate_limit\"")
+    assert s.heard() == ["ended failed The usage limit of Grok Build is reached"]
+}
+
+test "commands of Grok go on in the background" {
+    let (s, prompt) = grok_works(.Full)
+    s.tells("own", r#"{"sessionUpdate":"tool_call","toolCallId":"c","title":"run","kind":"execute","rawInput":{"variant":"Bash","command":"sleep 9"}}"#)
+    s.tells("own", "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"c\",\"status\":\"completed\",\"rawOutput\":{\"type\":\"BackgroundTaskStarted\",\"task_id\":\"$TASK\"}}")
+    s.answered(prompt, "{\"stopReason\":\"end_turn\"}")
+    assert s.all[s.all.len() - 1] == "ended finished" && s.c.busy()
+    s.notes("_x.ai/task_completed", "\"update\":{\"task_snapshot\":{\"task_id\":\"$TASK\",\"exit_code\":0,\"output\":\"done\"}}")
+    assert !s.c.busy()
+
+    // It hears of that by itself, in a turn that nobody asked for.
+    s.notes("session/update", "\"update\":${chunk("agent_message_chunk", "It ended")},\"_meta\":{\"promptId\":\"task-completed-1\"}")
+    assert s.heard()[0] == "own turn"
+    s.notes("session/update", "\"update\":{\"sessionUpdate\":\"turn_completed\",\"prompt_id\":\"task-completed-1\",\"stop_reason\":\"end_turn\"}")
+    assert s.heard() == ["own turn ended finished"]
+    // Anything else after a turn belongs to nothing.
+    s.tells("own", chunk("agent_message_chunk", "late"))
+    assert s.step.heard.len() == 0
+}
+
+test "a subagent of Grok is through once it says so" {
+    let (s, _) = grok_works(.Full)
+    s.tells("own", r#"{"sessionUpdate":"tool_call","toolCallId":"s","title":"spawn_subagent","rawInput":{"description":"Look around","prompt":"Look.","subagent_type":"general"}}"#)
+    s.tells("own", "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"s\",\"status\":\"completed\",\"rawOutput\":{\"type\":\"Text\",\"text\":\"Subagent started in background.\\nsubagent_id: $TASK\\ntype: general\"}}")
+    assert s.tools()[0].class == .Task && s.tools()[0].state == .Running
+    s.notes("_x.ai/session/update", "\"update\":{\"sessionUpdate\":\"subagent_finished\",\"child_session_id\":\"$TASK\",\"status\":\"completed\",\"output\":\"35 files\\nAgent ID: $TASK (resume supported)\"}")
+    let tool = s.tools()[0].clone()
+    assert tool.title == "Look around" && tool.output == "35 files" && tool.state == .Done
+}
+
+test "calls of Grok are shown with what they did" {
+    let (s, _) = grok_works(.Full)
+    s.tells("own", r#"{"sessionUpdate":"tool_call","toolCallId":"m","title":"use_tool","rawInput":{"tool_name":"pencil__browser","tool_input":{"url":"a"}},"_meta":{"x.ai/tool":{"name":"use_tool"}}}"#)
+    s.tells("own", r#"{"sessionUpdate":"tool_call_update","toolCallId":"m","status":"failed","rawOutput":{"type":"MCP","output":{"Error":"Page not found"}}}"#)
+    s.tells("own", r#"{"sessionUpdate":"tool_call","toolCallId":"b","title":"Tool","kind":"execute","rawOutput":{"type":"Bash","output":[104,105],"exit_code":2,"command":"ls"}}"#)
+    let tools = s.tools()
+    let (server, command) = (tools[0].clone(), tools[1].clone())
+    assert server.name == "mcp__pencil__browser" && server.output == "Page not found" && server.input == "{\"url\":\"a\"}"
+    assert command.title == "ls" && command.output == "hi"
+    assert server.state == .Failed && command.state == .Failed
+}
+
+test "questions and plans of Grok are the user's" {
+    let (s, _) = grok_works(.Full)
+    s.hears(r#"{"id":7,"method":"_x.ai/ask_user_question","params":{"method":"_x.ai/ask_user_question","params":{"sessionId":"own","toolCallId":"q","mode":"default","questions":[{"question":"One?","multiSelect":false,"options":[{"label":"A"},{"label":"B"}]},{"question":"More?","multiSelect":true,"options":[{"label":"A"},{"label":"B"}]}]}}}"#)
+    let .Some((native, .Question { questions })) = s.request() else {
+        assert false
+        return
+    }
+    assert !questions[0].multiple && questions[1].multiple
+    s.answer(native, .Choices { choices: [["my own"], ["A", "B"]] })
+    assert crucibled.speech.same(s.told(0, ["result"]), r#"{"outcome":"accepted","answers":{"One?":["Other"],"More?":["A","B"]},"annotations":{"One?":{"notes":"my own"}}}"#)
+
+    s.hears(r##"{"id":8,"method":"x.ai/exit_plan_mode","params":{"sessionId":"own","toolCallId":"p","planContent":"# Plan"}}"##)
+    let .Some((native, .Plan { plan })) = s.request() else {
+        assert false
+        return
+    }
+    assert plan == "# Plan"
+    s.answer(native, .Deny { reason: "shorter" })
+    assert crucibled.speech.same(s.told(0, ["result"]), r#"{"outcome":"request_changes","feedback":"shorter"}"#)
+}
+
+test "a message joins the turn of Grok or follows it" {
+    let (s, prompt) = grok_works(.Full)
+    s.steer("one")
+    assert s.told(0, ["method"]) == "_x.ai/interject" && s.told(0, ["params", "text"]) == "one"
+    s.answered(s.told(0, ["id"]), "{\"result\":{\"status\":\"queued\"}}")
+    s.steer("two")
+    s.hears("{\"id\":${s.told(0, ["id"])},\"error\":{\"message\":\"no turn\"}}")
+    s.answered(prompt, "{\"stopReason\":\"end_turn\"}")
+    assert crucibled.speech.same(s.told(0, ["params", "prompt"]), r#"[{"type":"text","text":"two"}]"#)
+    s.interrupt()
+    assert s.told(0, ["params", "_meta", "cancelTrigger"]) == "ctrl_c"
+}
+
+test "a session of Grok is loaded once it falls silent" {
+    let s = Stage.of(.Grok, crucibled.speech.Spec { native: .Some("own"), ..spec_of(.Full) })
+    s.start()
+    s.answered(s.told(0, ["id"]), "{\"agentCapabilities\":{\"loadSession\":true}}")
+    s.answered(s.told(0, ["id"]), "{}")
+    assert s.told(0, ["method"]) == "session/load"
+    let load = s.told(0, ["id"])
+    s.send("go")
+    assert s.c.due() is .None
+    s.tells("own", chunk("agent_message_chunk", "from before"))
+    assert s.step.heard.len() == 0
+    s.wake(0)
+    assert s.said.len() == 0 && s.c.due() is .Some(_)
+    s.wake(2_100)
+    assert s.told(0, ["method"]) == "session/prompt"
+    // The answer after all changes nothing.
+    s.answered(load, "{}")
+    assert s.said.len() == 0 && s.step.heard.len() == 0
+    s.tells("own", chunk("agent_message_chunk", "new"))
+    assert s.texts() == ["new"] && s.items.len() == 1
+}

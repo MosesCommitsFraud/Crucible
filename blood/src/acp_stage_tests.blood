@@ -1,0 +1,224 @@
+/// Plays the part of an agent in tests, with lines of its own or with what was recorded of the real programs.
+namespace crucibled.acp
+
+struct Stage {
+    c: Acp,
+    ids: crucibled.model.Ids,
+    now: u64 = 1_000,
+    /// What Crucible said last, line by line.
+    said: Vec<str>,
+    /// What the last line of the agent came to.
+    step: crucibled.speech.Step,
+    /// The items as they are now, in their order.
+    items: Vec<(str, crucibled.model.ItemKind)>,
+    /// All that happened, by its name.
+    all: Vec<str>,
+}
+
+fn spec_of(mode: crucibled.model.Mode) -> crucibled.speech.Spec {
+    crucibled.speech.Spec {
+        thread: "t", workdir: "/work", native: .None, from: .None, model: .None, effort: .None, extras: [], mode, off: [], crucible: .None, servers: [],
+        asks_to_compact: false, goal: .None, unsigned: false, note: "",
+    }
+}
+
+fn plain(name: str) -> crucibled.speech.Start { crucibled.speech.Start { name: name.clone(), arguments: [], variables: [] } }
+
+fn Stage.of(kind: crucibled.speech.Kind, spec: crucibled.speech.Spec) -> Stage {
+    Stage { c: Acp.of(Agent.new(kind, plain("OpenCode"), false), spec), ids: crucibled.model.Ids.new(), said: [], step: crucibled.speech.Step.new(), items: [], all: [] }
+}
+
+priv fn Stage.take(mut s: Stage, out: std.bytes.Bytes) {
+    s.said = []
+    for it in std.text.lines(std.text.from_utf8_lossy(out.view_of())) { if it != "" { s.said.push(it.clone()) } }
+}
+
+fn Stage.start(mut s: Stage) {
+    let out = std.bytes.Bytes.new()
+    s.c.start(mut s.ids, mut out)
+    s.take(out)
+}
+
+fn Stage.send(mut s: Stage, text: str) {
+    let out = std.bytes.Bytes.new()
+    s.c.send(mut s.ids, mut out, crucibled.speech.Prompt.of(text))
+    s.take(out)
+}
+
+fn Stage.steer(mut s: Stage, text: str) {
+    let out = std.bytes.Bytes.new()
+    s.c.steer(mut s.ids, mut out, crucibled.speech.Prompt.of(text))
+    s.take(out)
+}
+
+fn Stage.interrupt(mut s: Stage) {
+    let out = std.bytes.Bytes.new()
+    s.c.interrupt(mut s.ids, mut out)
+    s.take(out)
+}
+
+fn Stage.answer(mut s: Stage, native: str, answer: crucibled.model.Answer) {
+    let out = std.bytes.Bytes.new()
+    s.c.answer(mut s.ids, mut out, native, answer)
+    s.take(out)
+}
+
+fn Stage.wake(mut s: Stage, later: u64) {
+    s.now += later
+    let out = std.bytes.Bytes.new()
+    let step = s.c.wake(s.now, mut s.ids, mut out)
+    s.take(out)
+    s.follow(step)
+}
+
+/// A line of the agent, where the files matter.
+fn Stage.hears_there(mut s: Stage, line: str) needs { std.sys.Fs } {
+    let out = std.bytes.Bytes.new()
+    let step = s.c.read(line, s.now, mut s.ids, mut out)
+    s.take(out)
+    s.follow(step)
+}
+
+fn Stage.hears(mut s: Stage, line: str) { provide { std.sys.MemFs } { s.hears_there(line) } }
+
+fn Stage.answered_there(mut s: Stage, id: str, result: str) needs { std.sys.Fs } { s.hears_there("{\"id\":$id,\"result\":$result}") }
+
+fn Stage.answered(mut s: Stage, id: str, result: str) { s.hears("{\"id\":$id,\"result\":$result}") }
+
+fn Stage.tells(mut s: Stage, session: str, update: str) {
+    s.hears("{\"method\":\"session/update\",\"params\":{\"sessionId\":\"$session\",\"update\":$update}}")
+}
+
+fn chunk(kind: str, text: str) -> str { "{\"sessionUpdate\":\"$kind\",\"content\":{\"type\":\"text\",\"text\":${std.json.encode(text)}}}" }
+
+priv fn Stage.follow(mut s: Stage, move step: crucibled.speech.Step) {
+    for it in step.heard {
+        match it {
+            .Item { id, kind } => {
+                s.all.push("item")
+                if (s.items.find_index { known => known.0 == id }) is .Some(at) { s.items[at] = (id.clone(), kind.clone()) } else { s.items.push((id.clone(), kind.clone())) }
+            },
+            .Append { id, text } => {
+                s.all.push("append")
+                if (s.items.find_index { known => known.0 == id }) is .Some(at) {
+                    let kind = s.items[at].1.clone()
+                    s.items[at] = (id.clone(), match kind {
+                        .Text { text: before } => .Text { text: "$before$text" },
+                        .Thinking { text: before, done } => .Thinking { text: "$before$text", done },
+                        other => other.clone(),
+                    })
+                }
+            },
+            other => s.all.push(called(other)),
+        }
+    }
+    s.step = step
+}
+
+/// What happened in a word or two.
+fn called(it: crucibled.state.Heard) -> str {
+    match it {
+        .Session { native } => "session $native", .Working => "working", .Item { .. } => "item", .Append { text, .. } => "append $text",
+        .RequestOpened { native, .. } => "asked $native", .Context(it) => "context ${it.used}", .Reached { at } => "reached $at", .TurnEnded { how, .. } => "ended ${ended(how)}",
+        .OwnTurn { .. } => "own turn", .OwnTurnEnded { how, .. } => "own turn ended ${ended(how)}", .Background { tasks } => "background ${tasks.len()}",
+        .Skills { all } => "skills ${all.len()}", .Pictures { call, all } => "pictures $call ${std.text.join(all, " ")}", _ => "other",
+    }
+}
+
+fn ended(how: crucibled.state.Ended) -> str { match how { .Finished => "finished", .Stopped => "stopped", .Failed { error } => "failed $error" } }
+
+/// What the last line came to, in words.
+fn Stage.heard(s: Stage) -> Vec<str> {
+    let all: Vec<str> = []
+    for it in s.step.heard { all.push(called(it)) }
+    all
+}
+
+/// A field of the line Crucible said there.
+fn Stage.told(s: Stage, at: u64, path: [str]) -> str {
+    if at >= s.said.len() { return "nothing" }
+    let doc = parsed(s.said[at])
+    said(doc.root(), path) ?? raw(doc.root(), path)
+}
+
+fn Stage.texts(s: Stage) -> Vec<str> {
+    let all: Vec<str> = []
+    for (_, it) in s.items { if it is .Text { text } { all.push(text.clone()) } }
+    all
+}
+
+fn Stage.tools(s: Stage) -> Vec<crucibled.model.Tool> {
+    let all: Vec<crucibled.model.Tool> = []
+    for (_, it) in s.items { if it is .Tool(tool) { all.push(tool.clone()) } }
+    all
+}
+
+/// The request that was opened last.
+fn Stage.request(s: Stage) -> Option<(str, crucibled.model.RequestKind)> {
+    let last: Option<(str, crucibled.model.RequestKind)> = .None
+    for it in s.step.heard { if it is .RequestOpened { native, kind, .. } { last = .Some((native.clone(), kind.clone())) } }
+    last
+}
+
+fn Stage.usage(s: Stage) -> crucibled.model.Usage {
+    let last = crucibled.model.Usage.new()
+    for it in s.step.heard { if it is .TurnEnded { usage, .. } && usage is .Some(usage) { last = usage.clone() } }
+    last
+}
+
+/// Plays a session that was recorded with the real program. The agent's side comes from the recording, and what Crucible
+/// says has to be what was said then. Requests are allowed. Gives the first thing that is different, or nothing.
+fn Stage.replay(mut s: Stage, name: str) -> str needs { std.sys.Fs } {
+    let recording = std.sys.Fs.read_text("../crates/acp/fixtures/$name.ndjson") catch { _ => return "no recording" }
+    let waiting: Vec<str> = []
+    let open: Vec<str> = []
+    let asked: Vec<(str, str)> = []
+    s.start()
+    waiting.append_move(s.said.clone())
+    for line in std.text.lines(recording) {
+        if std.text.trim(line) == "" { continue }
+        let doc = parsed(line)
+        let line = doc.root()
+        if one(line, "asks") is .Some(method) {
+            if waiting.len() == 0 {
+                if method == "session/prompt" { s.send(word(line, ["params", "text"])) }
+                if method == "session/cancel" { s.interrupt() }
+                if std.text.ends_with(method, "steer") { s.steer(word(line, ["params", "message"])) }
+                if std.text.ends_with(method, "compact") { s.send(crucibled.state.COMPACT) }
+                waiting.append_move(s.said.clone())
+            }
+            if waiting.len() == 0 { return "$method was not said" }
+            let first = waiting[0].clone()
+            let _ = waiting.try_remove(0)
+            let mine = parsed(first)
+            if word(mine.root(), ["method"]) != method { return "$method came as ${word(mine.root(), ["method"])}" }
+            for key in ["configId", "value", "_meta"] {
+                let (one, other) = (raw(mine.root(), ["params", key.clone()]), raw(line, ["params", key.clone()]))
+                if !crucibled.speech.same(one, other) { return "$method has $one as $key and not $other" }
+            }
+            asked.retain { it => it.0 != method }
+            asked.push((method, raw(mine.root(), ["id"])))
+            continue
+        }
+        if has(line, ["replies"]) {
+            if open.len() == 0 { return "nothing was asked" }
+            let native = open[0].clone()
+            let _ = open.try_remove(0)
+            s.answer(native, .Allow)
+            let mine = parsed(s.said[0])
+            if !crucibled.speech.same(raw(mine.root(), ["result"]), raw(line, ["replies"])) { return "the reply was ${s.said[0]}" }
+            continue
+        }
+        if one(line, "answers") is .Some(method) {
+            let id = "null"
+            for (name, known) in asked { if name == method { id = known.clone() } }
+            s.answered_there(id, raw(line, ["result"]))
+        } else { s.hears_there(raw(line, ["says"])) }
+        if s.step.fatal is .Some(why) { return why.clone() }
+        waiting.append_move(s.said.clone())
+        for it in s.step.heard { if it is .RequestOpened { native, .. } { open.push(native.clone()) } }
+    }
+    if waiting.len() > 0 { "${waiting[0]} was not expected" } else { "" }
+}
+
+fn Stage.count(s: Stage, begin: str) -> u64 { s.all.count { it => std.text.starts_with(it, begin) } }

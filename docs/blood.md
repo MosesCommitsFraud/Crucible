@@ -18,28 +18,53 @@ Das Fenster spricht nur über eine benannte Pipe (Windows) oder einen Socket (ma
 
 ## Stand
 
-Stufe 1 bis 3 sind fertig. Das unveränderte Fenster startet den Daemon in Blood, zeigt Projekte und Threads aus dessen Datenbank und ändert sie. Neustart und Absturz übersteht alles, was bestätigt war. Agenten, Git und Terminal kann er noch nicht. Was er nicht kennt, lehnt er ab und schreibt es in `crucibled.log`; das Fenster meldet es dann oben als Fehler.
+Stufe 1 bis 4 sind fertig. **Hier ist der vereinbarte Halt:** Ob es mit Stufe 5 weitergeht, ist zu entscheiden.
 
-Dieselben 66 Befehle an beide Daemons ergeben dieselben Antworten, Ablehnungen und Ereignisse, auch nach einem Abschuss (`blood/tests/state.py`). Der Test schießt sie außerdem mitten in der Arbeit ab und lässt Zuhörer einschlafen oder verschwinden.
+Das unveränderte Fenster startet den Daemon in Blood, zeigt Projekte und Threads aus dessen Datenbank und lässt Claude Code darin arbeiten: Text im Entstehen, Werkzeuge mit Diffs, Aufgabenliste, Freigaben, Rückfragen und Pläne, Warteschlange, Lenken, Anhalten, Arbeit im Hintergrund. Neustart und Absturz übersteht alles, was bestätigt war. Eine unterbrochene Arbeit geht danach weiter.
 
-Beide Daemons auf demselben Rechner (Windows 11, Release-Builds), je drei Läufe von `blood/tests/boundary.py` und einer mit gefüllter Datenbank:
+**Mit dem echten Claude Code ist noch nichts davon gelaufen,** nur mit einem nachgestellten, der dieselben Zeilen schreibt. Mit ihm sagen beide Daemons in 676 Antworten und Ereignissen dasselbe (`blood/tests/agent.py`). Dieselben Befehle ohne Agenten vergleicht `blood/tests/state.py`, auch nach einem Abschuss mitten in der Arbeit.
+
+Was der Daemon nicht kennt, lehnt er ab und schreibt es in `crucibled.log`; das Fenster meldet es dann über dem Eingabefeld als Fehler. Das ist zurzeit in jedem Thread zu sehen, weil das Fenster nach den Änderungen im Ordner fragt (Stufe 5).
+
+### Gemessen
+
+Beide Daemons auf demselben Rechner (Windows 11, Release-Builds). Mit dem nachgestellten Agenten (`blood/tests/speed.py`, Median aus drei Runden):
 
 | | Blood | Rust |
 |---|---|---|
-| Vom Start bis zur Begrüßung, leer | 7–8 ms | 53–56 ms |
-| Dasselbe mit 20 Projekten und 500 Threads | 13 ms | 50 ms |
-| Diese 500 Threads an das Fenster geben | 1,4 ms | 2,0 ms |
-| Ein Befehl, gespeichert und beantwortet | 160–170 µs | 170–175 µs |
-| Eine Frage und ihre Antwort, Median | 17 µs | 22–23 µs |
-| 200 Fragen auf einmal | 253.000–256.000 Antworten/s | 185.000–203.000 Antworten/s |
-| Eigener Speicher in Ruhe | 8,3 MB | 7,8–8,1 MB |
-| Dasselbe mit 500 Threads | 12,3 MB | 11,1 MB |
+| Erster Durchlauf eines Threads, mit Start des Agenten | 61 ms | 66 ms |
+| Ein weiterer kurzer Durchlauf | 0,8 ms | 1,0 ms |
+| Rechenzeit des Daemons dafür | 0,6 ms | 1,6 ms |
+| Rechenzeit für eine Antwort aus 20.000 Stücken | 0,05 s | 0,17 s |
+| Last, während 8 Agenten gleichzeitig schreiben | 2–4 % eines Kerns | 3–7 % eines Kerns |
+| Last, während 8 Agenten ruhen | 0 % | 0 % |
+| Eigener Speicher mit 8 Agenten | 14 MB | 13 MB |
+
+Ohne Agenten (`blood/tests/boundary.py` dreimal, `state.py`, und einmal mit gefüllter Datenbank):
+
+| | Blood | Rust |
+|---|---|---|
+| Vom Start bis zur Begrüßung, leer | 11–13 ms | 54–56 ms |
+| Dasselbe mit 20 Projekten und 500 Threads | 19 ms | 49 ms |
+| Diese 500 Threads an das Fenster geben | 1,4 ms | 2,1 ms |
+| Ein Befehl, gespeichert und beantwortet | 198 µs | 204 µs |
+| Eine Frage und ihre Antwort, Median | 16–18 µs | 20–23 µs |
+| 200 Fragen auf einmal | 250.000–282.000 Antworten/s | 186.000–210.000 Antworten/s |
+| Eigener Speicher in Ruhe | 8,5 MB | 8,0 MB |
+| Dasselbe mit 500 Threads | 12,5 MB | 11,2 MB |
 | Eigener Speicher mit 150 Verbindungen | 28 MB | 16 MB |
-| Programmdatei | 6,1 MB | 35 MB |
+| Programmdatei | 7,1 MB | 35 MB |
 
-**Das ist noch kein Urteil über die Sprache.** Der Daemon in Rust sucht beim Start die Agenten und kann viel mehr. Vergleichbar sind die Antwortzeiten und das Speichern, und auch dort arbeitet Rust mit mehreren Threads und Blood mit einer einzigen Schleife. Beim Speichern liegen beide gleichauf. Aussagekräftig wird es nach Stufe 4. Den Speicher je Verbindung braucht Blood für zwei feste Puffer zu 64 KB.
+**Was die Zahlen sagen und was nicht:**
 
-Bauen dauert mit der Datenbank unter zehn Sekunden, vorher waren es knapp zwei. Wie das bei 100.000 Zeilen aussieht, ist offen. Der Compiler selbst brauchte zum Bauen etwa drei Minuten und dabei über 4 GB Speicher.
+- Blood ist hier überall mindestens so schnell wie Rust und braucht weniger Rechenzeit. Ein Teil davon liegt an der Arbeit, die der Daemon in Rust zusätzlich hat: Er sucht beim Start alle Agenten, sortiert Gesagtes für die Volltextsuche ein und stellt den Agenten eigene Werkzeuge bereit. Wie groß dieser Teil ist, wissen wir nicht.
+- Für den Nutzer ist der Unterschied kaum zu merken. Ein Durchlauf dauert so lange, wie das Modell braucht. Merken lässt sich höchstens der Start.
+- Der Speicher ist fast gleich. Je Verbindung braucht Blood mehr, wegen zweier fester Puffer zu 64 KB.
+- Übersetzen dauert bei 5.500 Zeilen nach einer kleinen Änderung gut eine Sekunde. Den Release-Daemon in Rust zu bauen dauert von vorn etwa fünf Minuten. Er hat aber mehr als zehnmal so viel Code.
+
+### Was in Stufe 4 fehlt
+
+Ziele, Abläufe und Nebenfragen, Eingabedialoge von MCP-Servern (Blood bricht sie ab, Rust fragt), Anhänge und Zitate, Skills, Server und Plugins, die Werkzeuge von Crucible für Agenten, Checkpoints und Zurücksetzen, Abzweigen eines Threads, das Schreiben von Titeln durch ein Modell, An- und Abmelden, eigene Endpunkte, Claude Code als `.cmd`, Weitermachen nach einem Limit und Zusammenfassen im Leerlauf.
 
 ## Was wir über Blood wissen
 
@@ -50,6 +75,8 @@ Aus Doku und Repository von Version 0.0.19, auf die sich der Branch festlegt.
 - Schalter für den Linker lässt Blood kaum zu. Der Daemon ist deshalb ein Konsolenprogramm. Beim Start durch das Fenster stört das nicht, von Hand gestartet öffnet er eine Konsole.
 - Vorhanden sind JSON, Prozesse mit Pipes, Aufgaben mit Abbruch und Zeitlimit, HTTP, JSON-RPC, Pseudoterminals auch für Windows, ein eigener Nachbau von SQLite und ein Terminal-Zustand.
 - Der Nachbau von SQLite (`bsqlite`) ist unter Windows von sich aus langsam, rund 0,9 ms je Speichern gegen 0,04 ms beim Original. Er sucht bei jedem Befehl vier Dateinamen zweimal nach. Liegt vor dem Öffnen eine leere `-shm`-Datei bereit, lässt er das, und es sind etwa 0,05 ms. Der Daemon legt sie deshalb selbst an. Das echte SQLite fand danach keinen Fehler in der Datei.
+- Ein `UPDATE` über eine Id aus Text liest bei `bsqlite` die ganze Tabelle, auch wenn es einen Index gibt. Ein `INSERT … ON CONFLICT DO UPDATE` tut das nicht. Ohne Grenze behält `bsqlite` bis zu 8 MB Seiten, der Daemon wuchs dabei auf 28 MB. Mit einer Grenze von 2 MB bleibt er bei 11 MB.
+- Ein Enum mit 34 großen Varianten ließ sich nicht übersetzen, der Compiler brach mit einem inneren Fehler ab. Auf zwei verteilt geht es.
 - `bsqlite` kann die Datenbank des Daemons in Rust nicht öffnen, weil ihm `auto_vacuum` und die Suche mit Trigrammen fehlen. Der Daemon in Blood hat eine eigene, `blood.db`. Die Volltextsuche braucht später einen anderen Weg.
 - Die Prüfung der Speichersicherheit hat bekannte Lücken. TLS und Kryptografie hat niemand unabhängig geprüft.
 - Neue Versionen können bestehenden Code brechen. Der Branch legt sich deshalb auf eine Version fest.
@@ -69,7 +96,7 @@ Aus Doku und Repository von Version 0.0.19, auf die sich der Branch festlegt.
 | **1 Werkzeug** ✅ | Compiler für Windows bauen, Version festlegen, ein kleines Programm bauen und testen | `blood test` läuft unter Windows |
 | **2 Grenze** ✅ | Protokoll lesen und schreiben, Pipe nur für den eigenen Nutzer, Begrüßung, Beenden | Das Fenster verbindet sich und zeigt eine leere Liste |
 | **3 Zustand** ✅ | Ereignisse, Projekte, Threads, Datenbank | Projekte und Threads überstehen einen Neustart |
-| **4 Erster Agent** | Prozesse starten und lesen, Claude Code, Freigaben und Rückfragen | Ein Turn läuft vom Senden bis zum Ende |
+| **4 Erster Agent** ✅ | Prozesse starten und lesen, Claude Code, Freigaben und Rückfragen | Ein Turn läuft vom Senden bis zum Ende |
 | **5 Git und Dateien** | Status, Diffs, Worktrees, Checkpoints, Dateien, Terminal | Diffs und Terminal gehen im Fenster |
 | **6 Übrige Anbieter** | Codex, dann ACP und die anderen | Ihre Tests laufen gegen die nachgestellten Programme |
 | **7 Rest** | Pull Requests, Issues, Nutzung, Browser, Maschinen, Werkzeuge für Agenten | Die Tests über die Pipe sind alle grün |
@@ -79,8 +106,9 @@ Aus Doku und Repository von Version 0.0.19, auf die sich der Branch festlegt.
 ## Was offen ist
 
 - Wie die Threads durchsucht werden, wenn `bsqlite` keine Trigramme kennt.
-- Wie lange der Compiler für ein Programm dieser Größe braucht.
-- Wie die Tests in Rust den Daemon in Blood starten. Dort läuft er meist im selben Prozess. Bis Stufe 3 vergleichen eigene Tests in Python beide Fassungen über die Pipe.
+- Wie lange der Compiler für ein Programm dieser Größe braucht. Bei 5.500 Zeilen ist es noch kein Thema.
+- Ob das echte Claude Code sich so verhält wie das nachgestellte.
+- Wie die Tests in Rust den Daemon in Blood starten. Dort läuft er meist im selben Prozess. Bis Stufe 4 vergleichen eigene Tests in Python beide Fassungen über die Pipe.
 
 ## Bauen unter Windows
 
@@ -97,6 +125,9 @@ blood test
 blood build crucibled.main -o crucibled.exe
 python tests\boundary.py crucibled.exe C:\leerer\ordner
 python tests\state.py <crucibled.exe in Rust> crucibled.exe C:\noch\ein\leerer\ordner
+rustc -O tests\stand_in.rs -o C:\nachgestellt\claude.exe
+python tests\agent.py <crucibled.exe in Rust> crucibled.exe C:\nachgestellt C:\dritter\leerer\ordner
+python tests\speed.py <crucibled.exe in Rust> crucibled.exe C:\nachgestellt C:\vierter\leerer\ordner
 ```
 
 `bsqlite` holt `blood pkg fetch` aus dem Repository von Blood, festgelegt in `package.lock`. Ausprobiert ist das hier nur mit einer lokalen Kopie. Aus einer flachen Kopie des Repositorys (`git clone --depth`) geht das nicht, `blood pkg` bleibt dann hängen.

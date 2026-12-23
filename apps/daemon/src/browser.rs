@@ -26,6 +26,7 @@ mod icon;
 mod page;
 mod record;
 mod stays;
+mod taken;
 mod tools;
 pub use drawn::{Drawn, Source};
 use page::{Heard, Page, Reach, Told};
@@ -119,18 +120,17 @@ type UsedAt = Arc<std::sync::Mutex<HashMap<Place, (Instant, usize)>>>;
 
 /// A tab of `project` that a window watches, until it is dropped.
 struct Watching {
-    used_at: UsedAt,
+    browsers: Browsers,
     place: Place,
-    seen: Seen,
     tab: String,
 }
 
 impl Drop for Watching {
     fn drop(&mut self) {
-        let mut used = self.used_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut used = self.browsers.used_at();
         let it = used.entry(self.place).or_insert((Instant::now(), 0));
         *it = (Instant::now(), it.1.saturating_sub(1));
-        let mut seen = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut seen = self.browsers.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(at) = seen.iter().position(|it| *it == self.tab) {
             seen.swap_remove(at);
         }
@@ -358,6 +358,7 @@ impl Browsers {
         let mut tabs = tabs(&browser).await?;
         // Chromium may still name it for a moment.
         tabs.retain(|it| Some(&it.id) != closed.as_ref());
+        self.forget_films(place, &tabs).await;
         if tabs.is_empty() {
             // A browser without a page is of no use to anyone.
             browser
@@ -397,7 +398,7 @@ impl Browsers {
         if watched.answers {
             self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(tab.clone());
         }
-        let watching = Watching { used_at: self.used_at.clone(), place, seen: self.seen.clone(), tab };
+        let watching = Watching { browsers: self.clone(), place, tab };
         let wish = if watched.answers {
             self.wishes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&watched.tab)
         } else {
@@ -525,7 +526,8 @@ fn file_address(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use crucible_proto::{
-        Asking, BrowserAnswer, BrowserAsk, BrowserInput, BrowserSeen, Channel, FilePiece, GivenFile,
+        Asking, BrowserAnswer, BrowserAsk, BrowserInput, BrowserSeen, BrowserTaken, Channel, FilePiece,
+        GivenFile,
     };
 
     use super::*;
@@ -839,6 +841,52 @@ mod tests {
         let Reply::Browser { tabs: all, .. } = act(BrowserAct::List).await.unwrap() else { panic!() };
         assert_eq!(all.iter().find(|it| it.id == new).unwrap().opener.as_ref(), Some(&tab));
         act(BrowserAct::Close { tab: new }).await.unwrap();
+        // The user takes a picture, and records the page while agents leave it alone. Both come like a download.
+        let there = |it: &BrowserSeen| matches!(it, BrowserSeen::Taken(BrowserTaken::There { .. }));
+        input.send(BrowserInput::Shoot.encode()).unwrap();
+        let BrowserSeen::Taken(BrowserTaken::There { file, path, film: false, .. }) = seen(&there).await
+        else {
+            panic!()
+        };
+        assert!(file.name.starts_with("screenshot-") && file.name.ends_with(".png"), "{}", file.name);
+        let png = std::fs::read(path).unwrap();
+        input.send(BrowserInput::Keep { id: file.id }.encode()).unwrap();
+        let mut came = Vec::new();
+        loop {
+            match seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Piece(_))).await {
+                BrowserSeen::Piece(FilePiece::More(bytes)) => came.extend(bytes),
+                BrowserSeen::Piece(FilePiece::End) => break,
+                _ => panic!(),
+            }
+        }
+        assert!(came == png && png.starts_with(b"\x89PNG"));
+        for _ in 0..2 {
+            input.send(BrowserInput::Film { on: true }.encode()).unwrap();
+            seen(&|it: &BrowserSeen| *it == BrowserSeen::Taken(BrowserTaken::Films)).await;
+        }
+        let stops = browsers.tool(Place::Project(None), "browser_record_stop", &json!({})).await;
+        assert!(stops.is_err(), "it is the user's");
+        input.send(BrowserInput::Film { on: false }.encode()).unwrap();
+        let BrowserSeen::Taken(BrowserTaken::There { path, film: true, cut: false, .. }) = seen(&there).await
+        else {
+            panic!()
+        };
+        assert!(std::fs::metadata(path).unwrap().len() > 0);
+        input.send(BrowserInput::Film { on: false }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Taken(BrowserTaken::Failed { .. }))).await;
+        // One whose tab goes is forgotten.
+        let act = |act| browsers.act(Place::Project(None), act);
+        let Reply::Browser { opened: Some(gone), .. } =
+            act(BrowserAct::Open { url: "data:text/html,Gone".into() }).await.unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(
+            browsers.take(Place::Project(None), &gone, taken::Take::Film).await.0,
+            BrowserTaken::Films
+        );
+        act(BrowserAct::Close { tab: gone.clone() }).await.unwrap();
+        assert!(browsers.films.lock().await.is_empty());
         // Another tab, such as one an agent opens, is told to whoever watches.
         let other = "data:text/html,<title>Other</title>";
         browsers.act(Place::Project(None), BrowserAct::Open { url: other.into() }).await.unwrap();
@@ -912,12 +960,7 @@ mod tests {
         assert_eq!(browsers.used_at().keys().copied().collect::<Vec<_>>(), vec![watched]);
         assert!(!shots.join("tab-1.png").exists());
         // Once the window lets go of it, it is idle from then on.
-        drop(Watching {
-            used_at: browsers.used_at.clone(),
-            place: watched,
-            seen: browsers.seen.clone(),
-            tab: String::new(),
-        });
+        drop(Watching { browsers: browsers.clone(), place: watched, tab: String::new() });
         assert_eq!(browsers.used_at()[&watched].1, 0);
     }
 

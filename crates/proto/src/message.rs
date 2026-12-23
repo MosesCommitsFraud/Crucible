@@ -1843,6 +1843,12 @@ mod tests {
         assert_eq!(BrowserSeen::decode(&[]), None);
         assert_eq!(BrowserSeen::decode(&[200, 1]), None);
         assert_eq!(BrowserSeen::decode(&BrowserSeen::FoundAt(3).encode()), Some(BrowserSeen::FoundAt(3)));
+        let file = crate::BrowserDownload { id: "1".into(), name: "a.png".into() };
+        let there = crate::BrowserTaken::There { file, path: "/a.png".into(), film: false, cut: false };
+        let taken = BrowserSeen::Taken(there);
+        assert_eq!(BrowserSeen::decode(&taken.encode()), Some(taken));
+        let film = BrowserInput::Film { on: true };
+        assert_eq!(BrowserInput::decode(&film.encode()), Some(film));
         let (x, y, button) = (4.5, 8.0, PointerButton::Left);
         let press = BrowserInput::Press { x, y, button, clicks: 2, modifiers: 2 };
         assert_eq!(BrowserInput::decode(&press.encode()), Some(press));

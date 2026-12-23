@@ -8,7 +8,7 @@ use rune::{
 };
 use rune_kit::{Menu, MenuEntry, MenuItem, Placement, TextInput};
 
-use super::{ADDRESS, View};
+use super::{ADDRESS, Live, View, taken};
 use crate::app::App;
 
 /// How high the bar is.
@@ -29,15 +29,9 @@ fn send(input: BrowserInput) -> impl Fn(&mut App) + 'static {
     move |app: &mut App| app.browser.send(&input)
 }
 
-pub(super) fn bar(
-    app: &App,
-    page: &BrowserPage,
-    said: &[BrowserSaid],
-    shown: bool,
-    look: &Look,
-    layer: &mut Vec<El>,
-) -> El {
+pub(super) fn bar(app: &App, live: &Live, shown: bool, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
+    let (page, said) = (&live.page, live.said.as_slice());
     let back = sign(&icons::ARROW_LEFT, texts.browser_back).enabled(page.back);
     let back = back.build(look, send(BrowserInput::Back)).key("back");
     let forward = sign(&icons::ARROW_RIGHT, texts.browser_forward).enabled(page.forward);
@@ -66,6 +60,7 @@ pub(super) fn bar(
         .children(profile_sign(app, look))
         .child(address(app, page, look))
         .children(said_button(said, look))
+        .children(page.shows().then(|| taken::button(live.films, shown, look)))
         .children(page.shows().then(|| {
             let float = sign(&icons::PICTURE_IN_PICTURE_2, texts.browser_float);
             float.build(look, App::float_browser).key("float")

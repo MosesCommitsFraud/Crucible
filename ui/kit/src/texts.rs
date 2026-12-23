@@ -4134,6 +4134,17 @@ texts! {
     browser_files_too_large: "Eine Seite auf einem anderen Rechner bekommt höchstens 11 MB auf einmal.", "A page on another computer gets at most 11 MB at once.";
     browser_choices: "Auswahloptionen der Seite", "Page select options";
     browser_downloaded: "„{name}“ heruntergeladen", "Downloaded {name}";
+    browser_shoot: "Screenshot erstellen", "Capture screenshot";
+    browser_shoot_or_film: "Screenshot · Shift-Klick zum Aufnehmen", "Screenshot · Shift-click to record";
+    browser_film_stop: "Aufnahme stoppen", "Stop recording";
+    browser_shot: "Screenshot gespeichert", "Screenshot saved";
+    browser_filmed: "Aufnahme gespeichert", "Recording saved";
+    browser_filmed_cut: "Aufnahme gespeichert. Sie endet früher, weil sie zu groß wurde.", "Recording saved. It ends early because it got too large.";
+    browser_to_chat: "An Chat anhängen", "Attach to chat";
+    browser_other_chat: "Öffne den Chat, aus dem diese Aufnahme stammt, und versuche es erneut.", "Open the chat this capture came from and try again.";
+    browser_no_shot: "Screenshot kann nicht erstellt werden", "Unable to capture screenshot";
+    browser_no_film: "Aufnahme kann nicht gestartet werden", "Unable to start recording";
+    browser_no_filmed: "Aufnahme kann nicht gestoppt werden", "Unable to stop recording";
     browser_not_saved: "„{name}“ konnte nicht heruntergeladen werden", "Could not download {name}";
     browser_missing: "Auf dem Rechner dieses Threads ist kein Chromium, Chrome oder Edge installiert. Crucible kann eine eigene Kopie von Chrome for Testing laden, gut 100 MB. Sie liegt dann bei den Daten von Crucible.", "The computer of this thread has no Chromium, Chrome or Edge installed. Crucible can download its own copy of Chrome for Testing, a little over 100 MB. It is then kept with Crucible's data.";
     browser_install: "Chromium laden", "Download Chromium";

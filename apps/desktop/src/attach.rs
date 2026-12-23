@@ -209,7 +209,7 @@ impl App {
         }
     }
 
-    fn attach(&mut self, given: Given) {
+    pub fn attach(&mut self, given: Given) {
         let draft = self.take_files();
         if let Some(link) = &self.link {
             let whole = !self.settings.fits_images;

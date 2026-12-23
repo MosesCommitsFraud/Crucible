@@ -2,15 +2,19 @@
 //! it gives. After DevBench, see THIRD_PARTY_NOTICES.md.
 
 use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crucible_kit::{Button, Kind, Look, Size, Texts};
-use crucible_proto::{Asking, Blob, BrowserAnswer, BrowserAsk, BrowserDownload, BrowserInput, GivenFile};
+use crucible_proto::{
+    Asking, Blob, BrowserAnswer, BrowserAsk, BrowserDownload, BrowserInput, GivenFile, ThreadId,
+};
 use crucible_theme::{font, size};
 use rune::{Color, El, FileDialogOptions, Shadow, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Menu, MenuItem, Placement, TextInput};
 
 use super::pointer::CLEAR;
+use super::taken::{Came, Taken};
 use super::{Browsing, PAGE, lock};
 use crate::app::App;
 use crate::reason::own;
@@ -33,24 +37,54 @@ impl Default for Answering {
     }
 }
 
-/// A download that is written to where the user wants it. What does not come whole does not stay.
+/// Where a file goes that comes from the computer of the browser.
+pub enum Goal {
+    File(File, PathBuf),
+    /// Into the next message of this thread.
+    Message(Option<ThreadId>, Vec<u8>),
+}
+
+impl Goal {
+    pub fn file(path: PathBuf) -> std::io::Result<Self> {
+        Ok(Self::File(File::create(&path)?, path))
+    }
+}
+
+/// A file that is on its way. What does not come whole does not stay.
 pub struct Saving {
-    pub file: File,
-    path: PathBuf,
+    goal: Goal,
     pub name: String,
     pub whole: bool,
 }
 
 impl Saving {
-    pub fn new(name: &str, path: PathBuf) -> std::io::Result<Self> {
-        Ok(Self { file: File::create(&path)?, path, name: name.to_owned(), whole: false })
+    pub fn new(name: &str, goal: Goal) -> Self {
+        Self { goal, name: name.to_owned(), whole: false }
+    }
+
+    pub fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        match &mut self.goal {
+            Goal::File(file, _) => file.write_all(bytes),
+            Goal::Message(_, picture) => {
+                picture.extend_from_slice(bytes);
+                Ok(())
+            }
+        }
+    }
+
+    /// What is for a message.
+    pub fn came(&mut self) -> Option<Came> {
+        let Goal::Message(thread, picture) = &mut self.goal else { return None };
+        Some(Came { thread: *thread, picture: std::mem::take(picture) })
     }
 }
 
 impl Drop for Saving {
     fn drop(&mut self) {
-        if !self.whole {
-            let _ = std::fs::remove_file(&self.path);
+        if let Goal::File(_, path) = &self.goal
+            && !self.whole
+        {
+            let _ = std::fs::remove_file(path);
         }
     }
 }
@@ -58,6 +92,7 @@ impl Drop for Saving {
 impl App {
     /// What the page wants to be done in the window at once.
     pub fn browser_heard(&mut self, tx: &mut Tx) {
+        self.hear_what_was_taken();
         let (ask, copied, opened, lost) = {
             let mut live = lock(&self.browser.live);
             (live.ask.clone(), live.copied.take(), live.opened.take(), live.lost.take())
@@ -131,19 +166,20 @@ impl App {
         }
     }
 
-    fn save_download(&mut self, given: BrowserDownload, tx: &mut Tx) {
+    pub(super) fn save_download(&mut self, given: BrowserDownload, tx: &mut Tx) {
         let options =
             FileDialogOptions { file_name: Some(given.name.clone()), ..FileDialogOptions::default() };
         tx.save_file(options, move |app: &mut App, chosen, _| {
             let file = match chosen {
                 Ok(None) => return,
-                Ok(Some(path)) => Saving::new(&given.name, path),
+                Ok(Some(path)) => Goal::file(path).map(|it| Saving::new(&given.name, it)),
                 Err(error) => return app.problem = Some(own(&error)),
             };
             match file {
                 Ok(saving) => {
                     let mut live = lock(&app.browser.live);
                     live.downloaded.retain(|it| it.id != given.id);
+                    live.taken.retain(|it| it.file.id != given.id);
                     live.saving = Some(saving);
                     drop(live);
                     app.browser.send(&BrowserInput::Keep { id: given.id.clone() });
@@ -177,12 +213,14 @@ pub(super) fn above(
     browsing: &Browsing,
     ask: Option<&BrowserAsk>,
     given: Option<&BrowserDownload>,
+    taken: Option<&Taken>,
     look: &Look,
 ) -> Option<El> {
-    match (ask, given) {
-        (Some(ask), _) => Some(question(browsing, ask, look)),
-        (None, Some(given)) => Some(download(browsing, given, look)),
-        (None, None) => None,
+    match (ask, given, taken) {
+        (Some(ask), ..) => Some(question(browsing, ask, look)),
+        (None, Some(given), _) => Some(download(browsing, given, look)),
+        (None, None, Some(taken)) => Some(taken.shown(browsing, look)),
+        (None, None, None) => None,
     }
 }
 
@@ -198,7 +236,8 @@ fn question(browsing: &Browsing, ask: &BrowserAsk, look: &Look) -> El {
         let no = Button::new(texts.cancel).size(Size::Sm).build(look, refuse);
         let choose = move |app: &mut App, tx: &mut Tx| app.give_files(id, many, tx);
         let yes = Button::new(act).kind(Kind::Main).size(Size::Sm).build(look, choose);
-        return shown(browsing, texts.browser_files, said.to_owned(), Vec::new(), [no, yes], look);
+        let acts = [("no", no), ("yes", yes)];
+        return shown(browsing, texts.browser_files, said.to_owned(), Vec::new(), acts, look);
     }
     let fields = match ask.what {
         Asking::Prompt { .. } => vec![field(browsing, WORDS, texts.browser_answer, "", look)],
@@ -211,7 +250,7 @@ fn question(browsing: &Browsing, ask: &BrowserAsk, look: &Look) -> El {
     let no = Button::new(texts.browser_dismiss).size(Size::Sm).build(look, refuse);
     let yes = Button::new(texts.browser_accept).kind(Kind::Main).size(Size::Sm);
     let yes = yes.build(look, App::accept_page);
-    shown(browsing, texts.browser_dialog, words(ask, texts), fields, [no, yes], look)
+    shown(browsing, texts.browser_dialog, words(ask, texts), fields, [("no", no), ("yes", yes)], look)
 }
 
 fn words(ask: &BrowserAsk, texts: &Texts) -> String {
@@ -256,16 +295,16 @@ fn download(browsing: &Browsing, given: &BrowserDownload, look: &Look) -> El {
     let save = move |app: &mut App, tx: &mut Tx| app.save_download(wanted.clone(), tx);
     let yes = Button::new(texts.save).kind(Kind::Main).size(Size::Sm).build(look, save);
     let said = texts.browser_downloaded.replace("{name}", &given.name);
-    shown(browsing, texts.browser_dialog, said, Vec::new(), [no, yes], look)
+    shown(browsing, texts.browser_dialog, said, Vec::new(), [("no", no), ("yes", yes)], look)
 }
 
 /// The box along the top of the page.
-fn shown(
+pub(super) fn shown(
     browsing: &Browsing,
     name: &str,
     said: String,
     fields: Vec<El>,
-    [no, yes]: [El; 2],
+    acts: impl IntoIterator<Item = (&'static str, El)>,
     look: &Look,
 ) -> El {
     const INSET: f32 = 8.0;
@@ -293,7 +332,14 @@ fn shown(
         .box_shadow(shade(4.0, 6.0, -4.0))
         .child(said)
         .children(fields)
-        .child(row().key("acts").w_full().gap(8.0).justify_end().child(no.key("no")).child(yes.key("yes")))
+        .child(
+            row()
+                .key("acts")
+                .w_full()
+                .gap(8.0)
+                .justify_end()
+                .children(acts.into_iter().map(|(key, act)| act.key(key))),
+        )
 }
 
 /// The options of a menu of the page, where that menu is.

@@ -237,7 +237,10 @@ impl Hands {
                 self.teller.tell(Some(BrowserSeen::Found(told(0)))).await;
                 self.teller.tell(Some(BrowserSeen::FoundAt(told(1)))).await;
             }
-            BrowserInput::Answer(_) | BrowserInput::Keep { .. } => {}
+            BrowserInput::Answer(_)
+            | BrowserInput::Keep { .. }
+            | BrowserInput::Shoot
+            | BrowserInput::Film { .. } => {}
         }
         Ok(())
     }

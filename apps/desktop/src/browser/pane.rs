@@ -16,7 +16,7 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let live = lock(&browsing.live);
     let page = &live.page;
     let shown = browsing.screening.lock().unwrap_or_else(PoisonError::into_inner).is_some();
-    let head = bar::bar(app, page, &live.said, shown, look, layer);
+    let head = bar::bar(app, &live, shown, look, layer);
     // A thread another agent started has a browser of its own, without the user's logins.
     let own = browsing.place.as_ref().is_some_and(|(_, whose)| whose.1.is_some()).then(|| {
         text(texts.browser_own_profile)
@@ -89,7 +89,7 @@ fn place(app: &App, ended: Option<El>, name: String, floats: bool, look: &Look, 
     let browsing = &app.browser;
     let shown = ended.is_none();
     let live = lock(&browsing.live);
-    let above = asks::above(browsing, live.ask.as_ref(), live.downloaded.first(), look);
+    let above = asks::above(browsing, live.ask.as_ref(), live.downloaded.first(), live.taken.first(), look);
     drop(live);
     let body = ended.unwrap_or_else(|| picture(browsing, name, floats, look));
     let choices = if shown { asks::choices(browsing, look, layer) } else { None };

@@ -3,7 +3,6 @@
 //! where the agent runs.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Write;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -35,6 +34,7 @@ mod pointer;
 mod servers;
 pub mod size;
 mod start;
+mod taken;
 pub mod visits;
 pub mod wishes;
 mod zoom;
@@ -43,6 +43,7 @@ pub use devices::{DeviceMenu, device_name, side_field, turn_button};
 pub use pane::{browser, floating};
 pub use pointer::Agent;
 use size::Size;
+use taken::{NotTaken, Taken};
 
 /// The address bar.
 pub const ADDRESS: &str = "browser-address";
@@ -103,9 +104,19 @@ pub struct Live {
     pub agent: Option<pointer::Agent>,
     /// Files the page gave that the user did not save or refuse yet.
     pub downloaded: Vec<BrowserDownload>,
+    /// Pictures and recordings of the page that the user did not take or refuse yet.
+    pub taken: Vec<Taken>,
+    /// The page is being recorded for the user.
+    pub films: bool,
+    /// What the daemon was asked for and did not answer yet.
+    takes: Option<NotTaken>,
+    /// One of them could not be made, and why.
+    not_taken: Option<(NotTaken, String)>,
     saving: Option<asks::Saving>,
     /// The file that could not be saved.
     lost: Option<String>,
+    /// A picture that came from another computer.
+    came: Option<taken::Came>,
     pub copied: Option<String>,
     /// The tab the page opened.
     opened: Option<String>,
@@ -416,6 +427,10 @@ pub fn take(bytes: ScreenBytes, live: &Mutex<Live>, show: impl Fn(u32, u32, Vec<
             lock(live).downloaded.push(given);
             true
         }
+        Some(BrowserSeen::Taken(taken)) => {
+            lock(live).hear_taken(taken);
+            true
+        }
         Some(BrowserSeen::Opened(tab)) => {
             lock(live).opened = Some(tab);
             true
@@ -450,15 +465,18 @@ pub fn take(bytes: ScreenBytes, live: &Mutex<Live>, show: impl Fn(u32, u32, Vec<
             let mut live = lock(live);
             let Some(saving) = &mut live.saving else { return false };
             let written = match piece {
-                FilePiece::More(bytes) if saving.file.write_all(&bytes).is_ok() => return false,
+                FilePiece::More(bytes) if saving.write(&bytes).is_ok() => return false,
                 FilePiece::End => true,
                 _ => false,
             };
             saving.whole = written;
-            if let Some(saving) = live.saving.take().filter(|it| !it.whole) {
-                live.lost = Some(saving.name.clone());
+            let Some(mut saving) = live.saving.take() else { return false };
+            if written {
+                live.came = saving.came();
+                return live.came.is_some();
             }
-            !written
+            live.lost = Some(saving.name.clone());
+            true
         }
         None => false,
     }
@@ -960,7 +978,7 @@ mod tests {
         assert!(!come(FilePiece::End));
         for (end, left) in [(FilePiece::End, Some("one two")), (FilePiece::Failed, None)] {
             let path = folder.path().join("a.txt");
-            lock(&live).saving = Some(asks::Saving::new("a.txt", path.clone()).unwrap());
+            lock(&live).saving = Some(asks::Saving::new("a.txt", asks::Goal::file(path.clone()).unwrap()));
             come(FilePiece::More(b"one ".to_vec()));
             come(FilePiece::More(b"two".to_vec()));
             assert_eq!(come(end), left.is_none());

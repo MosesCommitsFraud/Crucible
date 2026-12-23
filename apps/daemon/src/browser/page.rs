@@ -8,15 +8,16 @@ use std::time::Duration;
 
 use crucible_browser::{Browser, Event, Frame};
 use crucible_proto::{
-    BrowserDownload, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserWish, Channel, Failure,
-    FilePiece,
+    BrowserDownload, BrowserInput, BrowserPage, BrowserSaid, BrowserSeen, BrowserTaken, BrowserWish, Channel,
+    Failure, FilePiece,
 };
 use serde_json::{Value, json};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{Mutex, broadcast, mpsc};
 
 use super::asks::Asks;
 use super::hands::Hands;
 use super::stays::Dialogs;
+use super::taken::Take;
 use super::{Watched, Watching, failed, is_bad, said, tabs, text, text_of};
 use crate::connection::Out;
 
@@ -112,7 +113,9 @@ pub(super) struct Page {
     /// Where files go that pages give, and the names of those.
     downloads: PathBuf,
     names: HashMap<String, String>,
-    _watching: Watching,
+    /// Where the pictures and recordings are that the user took here.
+    taken: Arc<Mutex<HashMap<String, PathBuf>>>,
+    watching: Watching,
 }
 
 /// The window or the tab is gone.
@@ -150,7 +153,8 @@ impl Page {
             lost: None,
             downloads,
             names: HashMap::new(),
-            _watching: watching,
+            taken: Arc::default(),
+            watching,
         };
         Ok((page, hands))
     }
@@ -207,6 +211,10 @@ impl Page {
         if let Some(wish) = wish {
             told = self.tell(BrowserSeen::Wish(wish)).await;
         }
+        // It goes on while the user looks at another tab.
+        if self.watching.browsers.films_for_user(&self.tab).await {
+            told = self.tell(BrowserSeen::Taken(BrowserTaken::Films)).await;
+        }
         while told.is_ok() {
             told = tokio::select! {
                 event = heard.events.recv() => match event {
@@ -245,6 +253,19 @@ impl Page {
             if let Some(icon) = super::icon::of(&reach, &tab).await {
                 teller.tell(Some(BrowserSeen::Icon(icon))).await;
             }
+        });
+    }
+
+    /// Beside everything else, as a page that is busy gives its picture late.
+    fn have_taken(&self, wish: Take) {
+        let (browsers, place) = (self.watching.browsers.clone(), self.watching.place);
+        let (tab, files, teller) = (self.tab.clone(), self.taken.clone(), self.teller.clone());
+        tokio::spawn(async move {
+            let (taken, path) = browsers.take(place, &tab, wish).await;
+            if let (BrowserTaken::There { file, .. }, Some(path)) = (&taken, path) {
+                files.lock().await.insert(file.id.clone(), path);
+            }
+            teller.tell(Some(BrowserSeen::Taken(taken))).await;
         });
     }
 
@@ -340,7 +361,10 @@ impl Page {
             BrowserInput::Keep { id } if self.names.contains_key(&id) => {
                 tokio::spawn(send_file(self.downloads.join(id), self.teller.clone()));
             }
-            BrowserInput::Keep { .. } => self.tell(BrowserSeen::Piece(FilePiece::Failed)).await?,
+            BrowserInput::Keep { id } => match self.taken.lock().await.get(&id).cloned() {
+                Some(path) => drop(tokio::spawn(send_file(path, self.teller.clone()))),
+                None => self.tell(BrowserSeen::Piece(FilePiece::Failed)).await?,
+            },
             // The page stands still, and would do all of it at once later.
             BrowserInput::Move { .. }
             | BrowserInput::Press { .. }
@@ -349,6 +373,8 @@ impl Page {
             | BrowserInput::Write { .. }
             | BrowserInput::Key { .. }
                 if self.asks.stands() => {}
+            BrowserInput::Shoot => self.have_taken(Take::Picture),
+            BrowserInput::Film { on } => self.have_taken(if on { Take::Film } else { Take::Filmed }),
             input => {
                 let goes = matches!(
                     input,

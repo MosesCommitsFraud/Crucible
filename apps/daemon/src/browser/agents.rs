@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::page::{Reach, Told};
+use super::record::Recording;
 use super::stays::{Dialog, Dialogs, stay};
 use super::tools::{
     ACT, CLICK, CLOSE, CONSOLE, DIALOG, FILM, FILMED, GO, OPEN, READ, SCRIPT, SHOT, TABS, TYPE, VIEW, WAIT,
@@ -68,7 +69,7 @@ pub(super) struct Tab {
     pub(super) reach: Reach,
     pub(super) id: String,
     pub(super) told: tokio::sync::broadcast::Sender<Told>,
-    dialogs: Dialogs,
+    pub(super) dialogs: Dialogs,
 }
 
 impl Tab {
@@ -277,7 +278,7 @@ impl Browsers {
     }
 
     /// The way to `tab`, the same each time.
-    async fn reach(
+    pub(super) async fn reach(
         &self,
         browser: &Arc<crucible_browser::Browser>,
         tab: &str,
@@ -362,7 +363,10 @@ impl Browsers {
             return Err(Failure::new(FailureKind::Conflict, said));
         }
         let done = match name {
-            FILM => self.film(place, &tab).await,
+            FILM => match self.film(place, &tab, false).await {
+                Ok(()) => Ok(format!("Recording {}. End it with {FILMED}.", tab.state().await)),
+                Err(failure) => Err(failure),
+            },
             _ => self.use_tab(&tab, name, arguments).await,
         };
         tab.with_dialog(done)
@@ -382,15 +386,17 @@ impl Browsers {
         Ok(())
     }
 
-    async fn film(&self, place: Place, tab: &Tab) -> Result<String, Failure> {
+    pub(super) async fn film(&self, place: Place, tab: &Tab, by_user: bool) -> Result<(), Failure> {
         let mut films = self.films.lock().await;
         films.retain(|it| !it.is_over());
         if films.iter().any(|it| it.tab == tab.id) {
             return Err(Failure::new(FailureKind::Conflict, "this tab is being recorded already"));
         }
         let videos = *self.videos.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        films.push(tab.record(place, videos).await?);
-        Ok(format!("Recording {}. End it with {FILMED}.", tab.state().await))
+        let mut film = tab.record(place, videos).await?;
+        film.by_user = by_user;
+        films.push(film);
+        Ok(())
     }
 
     /// Also of a tab that is closed by now.
@@ -398,7 +404,8 @@ impl Browsers {
         let last = self.used.lock().await.get(&place).cloned();
         let film = {
             let mut films = self.films.lock().await;
-            let mine: Vec<_> = (0..films.len()).filter(|at| films[*at].place == place).collect();
+            let mine = |it: &Recording| it.place == place && !it.by_user;
+            let mine: Vec<_> = (0..films.len()).filter(|at| mine(&films[*at])).collect();
             let of = |tab: &str| mine.iter().find(|at| films[**at].tab == tab).copied();
             let found = match named {
                 Some(named) => of(named),

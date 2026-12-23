@@ -498,6 +498,9 @@ fn a_backup_is_chosen_when_the_database_is_damaged() {
         window.until(|app| app.breakage.is_some() && app.connection == Connection::Broken);
         window.click("/backup-5/restore");
         window.until(|app| app.breakage.is_none() && app.connection == Connection::Connected);
+        // An answer from before may still be on its way.
+        let late = News::Problem(crucible_proto::Reason::Broken.into());
+        window.rt.update(|app, _| app.hear(late));
         assert_eq!(window.rt.state.problem, None);
         assert!(window.rt.state.state.threads.is_empty());
     });

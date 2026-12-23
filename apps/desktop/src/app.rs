@@ -1628,7 +1628,10 @@ impl App {
                 if problem.reason == Some(Reason::Moved) {
                     self.look_at_changes();
                 }
-                self.problem = Some(problem);
+                // A damaged database has its own page, and this may only arrive once it is restored.
+                if problem.reason != Some(Reason::Broken) {
+                    self.problem = Some(problem);
+                }
             }
         }
     }

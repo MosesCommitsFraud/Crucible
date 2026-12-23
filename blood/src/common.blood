@@ -28,6 +28,13 @@ pub struct Common {
     pub stored: std.sync.Mutex<crucibled.storage.Stored>,
     /// Held while Crucible tidies up on its own.
     pub cleaning: std.sync.Mutex<bool>,
+    /// What Ollama downloads now.
+    pub pulling: std.sync.Mutex<Option<crucibled.local.Pulling>>,
+    pub llama: crucibled.llama.Llama,
+    /// What the computer was short of when somebody looked last, and when that was.
+    pub strain: std.sync.Mutex<Option<(crucibled.load.Strain, u64)>>,
+    /// The guides that are being written, and those that could not be, by the address of the pull request.
+    pub guides: std.sync.Mutex<std.Map<str, crucibled.guides.Run>>,
     /// What those share who sign in to MCP servers.
     pub signing: std.sync.Mutex<crucibled.mcp.Signing>,
     /// Projects that are being cloned.
@@ -69,6 +76,8 @@ pub enum Question {
     Free(u64),
     /// About the programs of the agents.
     Programs(crucibled.installs.Need),
+    /// What it takes to write about the work of a thread.
+    Describing { thread: str },
     /// Has a command carried out.
     Run { body: str },
     /// What a request for a secret asks for.
@@ -95,6 +104,7 @@ pub enum Answer {
     Stepped(crucibled.engine.Stepped),
     Number(u64),
     Programs(crucibled.installs.Known),
+    Describing(crucibled.writing.Describing),
     Wish(crucibled.model.SecretWish),
     Talk { among: Vec<str>, fresh: Vec<(i64, crucibled.model.Item)> },
     Text(str),
@@ -122,6 +132,10 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
         answers: std.sync.Channel.new<Answer>(0),
         stored: std.sync.Mutex.new(crucibled.storage.Stored.new()),
         cleaning: std.sync.Mutex.new(false),
+        pulling: std.sync.Mutex.new<Option<crucibled.local.Pulling>>(.None),
+        llama: crucibled.llama.Llama.new(),
+        strain: std.sync.Mutex.new<Option<(crucibled.load.Strain, u64)>>(.None),
+        guides: std.sync.Mutex.new(crucibled.guides.open(folder)),
         clones: std.sync.Mutex.new<Vec<crucibled.clones.Running>>([]),
         adding: std.sync.Mutex.new(false),
         installs: std.sync.Mutex.new(crucibled.installs.Installs.new()),
@@ -133,7 +147,7 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
 }
 
 pub fn Common.close(move c: Common) {
-    let Common { secrets, asking, quotas, services, forge, listed, registry, installing, reading, signing, stored, cleaning, clones, adding, installs, granted, over, questions, answers, turn, .. } = move c
+    let Common { secrets, asking, quotas, services, forge, listed, registry, installing, reading, signing, stored, cleaning, pulling, llama, strain, guides, clones, adding, installs, granted, over, questions, answers, turn, .. } = move c
     let _ = std.sync.Mutex.into_inner(move secrets)
     let _ = std.sync.Mutex.into_inner(move asking)
     let _ = std.sync.Mutex.into_inner(move quotas)
@@ -147,6 +161,10 @@ pub fn Common.close(move c: Common) {
     let _ = std.sync.Mutex.into_inner(move signing)
     let _ = std.sync.Mutex.into_inner(move stored)
     let _ = std.sync.Mutex.into_inner(move cleaning)
+    let _ = std.sync.Mutex.into_inner(move pulling)
+    let _ = std.sync.Mutex.into_inner(move strain)
+    crucibled.llama.Llama.close(move llama)
+    let _ = std.sync.Mutex.into_inner(move guides)
     let _ = std.sync.Mutex.into_inner(move clones)
     let _ = std.sync.Mutex.into_inner(move adding)
     let _ = std.sync.Mutex.into_inner(move installs)
@@ -209,8 +227,9 @@ pub fn Common.free(c: Common, number: u64) needs { crucibled.win.Sys } { let _ =
 pub fn Common.grant(c: Common, number: u64) { c.granted.with { mut all => all.push(number) } }
 
 /// Nobody answers any more.
-pub fn Common.ends(c: Common) {
+pub fn Common.ends(c: Common) needs { crucibled.win.Sys } {
     c.over.with { mut it => it = true }
     c.questions.close()
     c.answers.close()
+    c.llama.ends()
 }

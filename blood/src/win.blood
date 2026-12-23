@@ -7,7 +7,7 @@ namespace crucibled.win
 @repr(transparent)
 pub struct Raw { priv addr: u64 }
 
-priv fn raw(addr: u64) -> Option<Raw> {
+fn raw(addr: u64) -> Option<Raw> {
     if addr == 0 { .None } else { .Some(Raw { addr }) }
 }
 
@@ -92,6 +92,23 @@ pub shareable extern service Sys {
     fn join(socket: u64, @ptr address: [u64], length: i32) -> i32 = "connect";
     fn look_at_socket(@ptr mut all: [u64], count: u32, timeout: i32) -> i32 = "WSAPoll";
     fn close_socket(socket: u64) -> i32 = "closesocket";
+    fn take_port(socket: u64, @ptr address: [u64], length: i32) -> i32 = "bind";
+    fn system_times(mut idle: u64, mut kernel: u64, mut user: u64) -> i32 = "GetSystemTimes";
+    fn memory(@ptr mut into: [u64]) -> i32 = "GlobalMemoryStatusEx";
+    fn ticks() -> u64 = "GetTickCount64";
+    fn system_info(@ptr mut into: [u64]) = "GetSystemInfo";
+    fn first_volume(@ptr mut name: [u16], length: u32) -> u64 = "FindFirstVolumeW";
+    fn next_volume(find: u64, @ptr mut name: [u16], length: u32) -> i32 = "FindNextVolumeW";
+    fn end_volumes(find: u64) -> i32 = "FindVolumeClose";
+    fn volume_places(@ptr name: [u16], @ptr mut into: [u16], length: u32, mut needed: u32) -> i32 = "GetVolumePathNamesForVolumeNameW";
+    fn drive_kind(@ptr name: [u16]) -> u32 = "GetDriveTypeW";
+    fn volume(@ptr name: [u16], @ptr mut label: [u16], length: u32, serial: Option<Raw>, longest: Option<Raw>, flags: Option<Raw>, system: Option<Raw>, system_length: u32) -> i32 = "GetVolumeInformationW";
+    fn power(@ptr mut into: [u8]) -> i32 = "GetSystemPowerStatus";
+    fn session(server: u64, session: u32, what: u32, mut into: u64, mut length: u32) -> i32 = "WTSQuerySessionInformationW";
+    fn free_session(at: Option<Raw>) = "WTSFreeMemory";
+    fn interfaces(mut table: u64) -> u32 = "GetIfTable2";
+    fn free_table(at: Option<Raw>) = "FreeMibTable";
+    fn addresses(family: u32, flags: u32, reserved: Option<Raw>, into: Option<Raw>, mut length: u32) -> u32 = "GetAdaptersAddresses";
     // Objects that work on images. A number stands for each. What is negative was refused.
     fn begin_objects(reserved: u64, how: u32) -> i32 = "CoInitializeEx";
     fn end_objects() = "CoUninitialize";
@@ -133,7 +150,7 @@ pub struct Started { priv process: u64, priv thread: u64, priv pid: u32, priv th
 @derive(std.Eq, std.Show)
 pub struct Refused { pub what: str, pub code: u32 }
 
-priv const NO_HANDLE: u64 = 0xFFFF_FFFF_FFFF_FFFF
+const NO_HANDLE: u64 = 0xFFFF_FFFF_FFFF_FFFF
 priv const PENDING: u32 = 997
 priv const ALREADY_CONNECTED: u32 = 535
 pub const TIMED_OUT: u32 = 258
@@ -141,7 +158,7 @@ pub const TIMED_OUT: u32 = 258
 pub const STOPPED: u32 = 1223
 priv const FOREVER: u32 = 0xFFFF_FFFF
 
-priv fn refused(what: str) -> Refused needs { Sys } {
+fn refused(what: str) -> Refused needs { Sys } {
     Refused { what: what.clone(), code: Sys.last_error() }
 }
 
@@ -175,7 +192,7 @@ pub fn plain(path: str) -> str {
 }
 
 /// A path as Windows takes it, however long it is.
-priv fn wide(path: str) -> Vec<u16> {
+fn wide(path: str) -> Vec<u16> {
     let path = std.text.replace(plain(path), "/", "\\")
     std.sys.utf8_to_utf16_nul(if path.len() > 240 && !std.text.starts_with(path, "\\\\") { "\\\\?\\$path" } else { path })
 }
@@ -653,7 +670,7 @@ priv fn held(wide: [u16]) -> u64 needs { Sys } fails { Refused } {
     at
 }
 
-priv fn held_words(words: [u64]) -> u64 needs { Sys } fails { Refused } {
+fn held_words(words: [u64]) -> u64 needs { Sys } fails { Refused } {
     let bytes = words.len() * 8
     let at = addr(Sys.allocate(Sys.heap(), 0, bytes))
     if at == 0 { fail Refused { what: "HeapAlloc", code: 8 } }
@@ -661,7 +678,7 @@ priv fn held_words(words: [u64]) -> u64 needs { Sys } fails { Refused } {
     at
 }
 
-priv fn let_go(at: u64) needs { Sys } {
+fn let_go(at: u64) needs { Sys } {
     if at != 0 { let _ = Sys.release(Sys.heap(), 0, raw(at)) }
 }
 
@@ -936,7 +953,7 @@ pub fn Console.is_gone(c: Console) -> bool { c.input.is_gone() && c.output.is_go
 
 pub fn Console.has(c: Console, it: Arrival) -> bool { it.key == c.key || it.key == c.input.key || it.key == c.output.key }
 
-priv const MACHINE: u64 = 0xFFFF_FFFF_8000_0002
+const MACHINE: u64 = 0xFFFF_FFFF_8000_0002
 priv const USER: u64 = 0xFFFF_FFFF_8000_0001
 
 /// The variables that Windows keeps for everybody, or those of this user. A program that was installed since the daemon
@@ -969,7 +986,7 @@ pub fn variables(of_user: bool) -> Vec<(str, str)> needs { Sys } {
 }
 
 /// Up to the first 0.
-priv fn text_of(units: Vec<u16>) -> str {
+fn text_of(units: Vec<u16>) -> str {
     let end = (units.find_index { it => it == 0 }) ?? units.len()
     std.sys.utf16_slice_to_utf8(units[0..end]) catch { std.sys.Utf16Invalid { .. } => "" }
 }

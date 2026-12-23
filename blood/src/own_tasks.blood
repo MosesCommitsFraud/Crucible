@@ -242,6 +242,9 @@ priv fn Tasks.keep_templates(t: Tasks) needs { std.sys.Fs } fails { crucibled.Re
     keep(t.folder, TEMPLATES, crucibled.wire.object([("templates", std.json.encode(t.templates)), ("threads", ordered(t.templated))]))?
 }
 
+/// For those who pick a model among others than the accounts.
+pub fn Tasks.classes(t: Tasks) -> crucibled.classes.Classes { crucibled.classes.Classes { chosen: t.classes.clone() } }
+
 /// The classes, as chosen or, until then, as suggested from the models that the accounts have.
 fn Tasks.classes_of(t: Tasks, accounts: Vec<crucibled.agents.Seen>) -> Vec<ClassModel> {
     if t.classes is .Some(all) { return all.clone() }
@@ -253,7 +256,7 @@ fn Tasks.classes_of(t: Tasks, accounts: Vec<crucibled.agents.Seen>) -> Vec<Class
 }
 
 /// What a model is likely to be, by its name.
-priv fn class_of(model: str) -> Option<ModelClass> {
+pub fn class_of(model: str) -> Option<ModelClass> {
     let model = std.text.lower(model)
     if has_one(model, ["crucible-ollama/", "crucible-llama/", "ollama/"]) { return .Some(.Local) }
     if has_one(model, ["opus", "fable"]) { return .Some(.Strong) }

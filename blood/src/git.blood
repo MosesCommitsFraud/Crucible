@@ -17,8 +17,8 @@ pub shareable service Git {
     fn follow(ask: Ask, thread: str) -> crucibled.win.Ran fails { crucibled.Refusal };
     /// What a commit or a push of this thread is at, if there is one.
     fn underway(thread: str) -> Option<crucibled.hooks.Underway>;
-    /// Says that there is one from now on, or no more.
-    fn mark(thread: str, begins: bool);
+    /// Says what one is at from now on, or that there is none any more.
+    fn mark(thread: str, now: Option<crucibled.hooks.Underway>);
     /// How one is started by somebody who wants to hear what it says meanwhile.
     fn order(ask: Ask) -> crucibled.win.Order;
     /// Where files may be that are needed for a moment.
@@ -115,8 +115,8 @@ pub layer Real(move installed: Installed): Git needs { crucibled.win.Sys, std.sy
         }
     }
     fn underway(thread: str) -> Option<crucibled.hooks.Underway> { installed.ways.with { mut it => it.get_cloned(thread) } }
-    fn mark(thread: str, begins: bool) {
-        installed.ways.with { mut it => if begins { it.insert(thread.clone(), crucibled.hooks.Underway {}) } else { let _ = it.remove(thread) } }
+    fn mark(thread: str, now: Option<crucibled.hooks.Underway>) {
+        installed.ways.with { mut it => if now is .Some(now) { it.insert(thread.clone(), now.clone()) } else { let _ = it.remove(thread) } }
     }
     fn follow(ask: Ask, thread: str) -> crucibled.win.Ran fails { crucibled.Refusal } {
         let trace = "${installed.scratch}\\crucible-${crucibled.win.Sys.own_id()}-$thread.trace"

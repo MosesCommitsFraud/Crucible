@@ -1,0 +1,87 @@
+/// What the branch of a new thread is called: first after the message, then the way a model puts it. As in Rust
+/// (`apps/daemon/src/writing/branch.rs`).
+namespace crucibled.names
+
+/// What the clients begin a name with that they make up.
+priv const OWN: str = "crucible/"
+
+priv fn is_plain(byte: u8) -> bool { std.text.is_ascii_alnum(byte) || byte == '_' }
+
+/// Puts the prefix in front that the user chose, as far as Git takes it.
+priv fn prefixed(prefix: str, name: str) -> str {
+    let parts: Vec<str> = []
+    for part in std.text.split(prefix, "/") {
+        let bytes = std.bytes.Bytes.new()
+        for i in 0..part.len() {
+            if is_plain(part.byte(i)) { bytes.push_byte(part.byte(i)) } else if bytes.len() > 0 && i > 0 && is_plain(part.byte(i - 1)) { bytes.push_byte('-') }
+        }
+        let plain = bytes.into_str_lossy()
+        if std.text.ends_with(plain, "-") { plain = plain[0..plain.len() - 1].clone() }
+        if plain != "" { parts.push(plain) }
+    }
+    parts.push(name.clone())
+    std.text.join(parts, "/")
+}
+
+priv fn after(name: str, prefix: str) -> Option<str> { if std.text.starts_with(name, prefix) { .Some(name[prefix.len()..name.len()].clone()) } else { .None } }
+
+/// The issue that a client named the branch for.
+pub fn issue(branch: str) -> Option<u64> {
+    let rest = after(branch, "${OWN}issue-")?
+    let end = std.text.find(rest, "-") catch { std.NotFound { .. } => return .None }
+    if end == 0 { return .None }
+    for i in 0..end { if !std.text.is_ascii_digit(rest.byte(i)) { return .None } }
+    try { .Some(std.text.parse_u64(rest[0..end])?) } catch { std.Malformed { .. } | std.Overflow { .. } => .None }
+}
+
+/// Whether nobody chose this name: a client made it up from the first message. One that says which issue it is for stays as
+/// it is, because the pull request closes that one.
+pub fn made_up(branch: str, thread: str) -> bool {
+    let .Some(rest) = after(branch, OWN) else { return false }
+    std.text.ends_with(rest, thread[thread.len() - 6..thread.len()]) && issue(branch) is .None
+}
+
+/// The made up name with the prefix that the user chose, which stays if no model can say it better.
+pub fn plain(branch: str, w: crucibled.writing.Writing) -> str {
+    if w.naming == "prefix" && after(branch, OWN) is .Some(rest) { prefixed(w.prefix, rest) } else { branch.clone() }
+}
+
+/// The name a model wrote, the way the user wants names to be.
+pub fn written(answer: str, w: crucibled.writing.Writing) -> Option<str> {
+    // Of the user's own, Git says whether it is one.
+    let name = if w.naming == "own" { std.text.trim(answer) } else { fragment(answer) }
+    if name == "" { return .None }
+    .Some(if w.naming == "prefix" { prefixed(w.prefix, name) } else { name })
+}
+
+/// Whether there is no such branch yet.
+pub fn is_free(folder: str, branch: str) -> bool needs { crucibled.git.Git } {
+    try { !crucibled.git.holds(folder, ["show-ref", "--verify", "--quiet", "refs/heads/$branch"])? } catch { crucibled.Refusal { .. } => false }
+}
+
+/// Gives a branch another name that is checked out in the folder. Git says whether it can be one.
+pub fn rename(folder: str, from: str, to: str) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    if crucibled.past.branch(folder)? != Option.Some(from.clone()) { fail crucibled.git.trouble("the folder is on another branch by now") }
+    crucibled.git.run(folder, ["branch", "--move", "--", from.clone(), to.clone()])?.done()?
+}
+
+priv fn ways(naming: str, prefix: str) -> crucibled.writing.Writing { crucibled.writing.Writing { naming: naming.clone(), prefix: prefix.clone(), ..crucibled.writing.Writing.usual() } }
+
+test "the user says how branches are named" {
+    assert written("Add Search", ways("prefix", "crucible")) == Option.Some("crucible/add-search")
+    assert written("Add Search", ways("prefix", " My Team// x/")) == Option.Some("My-Team/x/add-search")
+    assert written("Add Search", ways("prefix", " / ")) == Option.Some("add-search")
+    assert written("Feat/Add Search", ways("kind", "no")) == Option.Some("feat/add-search")
+    assert written(" me/ABC-1_x\n", ways("own", "no")) == Option.Some("me/ABC-1_x")
+    for naming in ["prefix", "kind", "own"] { assert written(" ", ways(naming, "crucible")) is .None }
+}
+
+test "only a made up name is replaced" {
+    let (thread, other) = ("01900000-0000-7000-8000-00000abcdef1", "01900000-0000-7000-8000-00000abcdef2")
+    let own = "crucible/fix-it-bcdef1"
+    assert made_up(own, thread) && !made_up(own, other)
+    for it in ["crucible/issue-7-crash-bcdef1", "task/fix-bcdef1", "main"] { assert !made_up(it, thread) }
+    assert made_up("crucible/issue-tracker-bcdef1", thread)
+    assert issue("crucible/issue-7-crash") == Option.Some(7u64) && issue("feature/issue-7-x") is .None && issue("crucible/issue-7") is .None
+    assert plain(own, ways("prefix", "me")) == "me/fix-it-bcdef1" && plain(own, ways("kind", "me")) == own
+}

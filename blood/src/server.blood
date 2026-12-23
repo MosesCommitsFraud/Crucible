@@ -71,6 +71,10 @@ priv fn Client.answer(mut c: Client, asked: crucibled.messages.Asked, payload: [
                 return
             },
         }
+        if crucibled.choices.answer(asked, agents, mut engine)? is .Said { name, fields } {
+            crucibled.messages.said(mut c.out, asked.id, name, fields)?
+            return
+        }
         if asked.call == "run" { engine.accounts = agents.members() }
         if crucibled.messages.answer(asked, about, terminals.count(), mut engine, mut c.out)? is .Some(from) {
             c.told = .Some(from)
@@ -88,15 +92,17 @@ priv fn Client.answer(mut c: Client, asked: crucibled.messages.Asked, payload: [
     crucibled.messages.refuse(mut c.out, asked.id, refused)
 }
 
-/// Answers what only the agents can say, now that what was missing for it is there.
-priv fn Client.again(mut c: Client, payload: [u8], mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
+/// Goes on with a request, now that what was missing for it is there.
+priv fn Client.again(mut c: Client, payload: [u8], common: crucibled.common.Common, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut hands: crucibled.hands.Hands, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let id = 0u64
     let refused = try {
         let asked = crucibled.messages.read(payload)?
         id = asked.id
+        if hands.ask(c.pipe.key, asked, payload, common, agents, mut engine)? { return }
         match agents.answer(asked, mut port, mut engine)? {
-            .NotMine | .Said { .. } => (),
+            .NotMine => if crucibled.choices.answer(asked, agents, mut engine)? is .Said { name, fields } { crucibled.messages.said(mut c.out, id, name, fields)? },
+            .Said { .. } => (),
             told => c.waits.push((id, told.clone())),
         }
         c.told_of(mut agents)
@@ -166,6 +172,7 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
         let c = fork { crucibled.desk.work(jobs, results, bell, stops, common) }
         let d = fork { crucibled.desk.work(jobs, results, bell, stops, common) }
         let runners: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
+        let llama = fork { crucibled.llama.work(common) }
         for _ in 0..crucibled.errands.MOST { runners.push(fork { crucibled.errands.work(errands, results, bell, common) }) }
         let failed = try {
             // What Git still does for somebody who has left may take long, and nobody waits for it.
@@ -182,6 +189,7 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
         std.tasks.Task.join_ok(move b)
         std.tasks.Task.join_ok(move c)
         std.tasks.Task.join_ok(move d)
+        std.tasks.Task.join_ok(move llama)
         for it in move runners { std.tasks.Task.join_ok(move it) }
         failed
     }
@@ -197,6 +205,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
     engine.own.version = about.version.clone()
     engine.own.started = about.started
     let clients: Vec<Client> = []
+    engine.choices.generators = crucibled.generators.Generators.open(folder)
     // Whoever worked when the last daemon ended does not any more.
     engine.wake()
     let agents = crucibled.agents.Agents.new(folder, log)
@@ -216,7 +225,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         while listener.is_ready() { welcome(mut listener, mut port, mut clients)? }
         let next = agents.wake(mut port, mut engine)
         for client in mut clients { client.told_of(mut agents) }
-        if clients.len() > 0 && agents.look_after(crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
+        if clients.len() > 0 && agents.look_after(engine.state.terms.chores, crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if hands.wake(mut agents, mut port, mut engine) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if crucibled.own.wake(agents, mut engine) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         hands.work(mut agents, mut port, mut engine)
@@ -226,7 +235,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         if terminals.wake(crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         show(mut clients, mut terminals, mut port, mut engine)
         hands.serve(mut terminals)
-        hands.read(common, mut agents, mut port, engine)
+        hands.read(common, mut agents, mut port, mut engine)
         hands.give(jobs, errands, stops, common)
         spread(mut clients, mut engine)
         for (key, frame) in move std.mem.take(mut engine.own.done) {
@@ -236,6 +245,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         }
         if engine.broken { return hands.is_busy() }
         let got = port.wait(next)?
+        agents.local.llama = common.llama.offers()
         for i in 0..got {
             let arrival = port.arrival(i)
             if arrival.key == listener.key() {
@@ -251,7 +261,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
                     spread(mut clients, mut engine)
                     if done.goes_on { continue }
                     if (clients.find_index { it => it.pipe.key == done.client }) is .Some(at) {
-                        if done.then is .Registry { again: .Some(payload), .. } { clients[at].again(payload.view_of(), mut agents, mut port, mut engine) }
+                        if done.then.again() is .Some(payload) { clients[at].again(payload.view_of(), common, mut agents, mut port, mut hands, mut engine) }
                         if done.then is .Go(payload) {
                             let asked = crucibled.messages.read(payload.view_of()) catch { _ => continue }
                             clients[at].answer(asked, payload.view_of(), common, about, true, mut agents, mut terminals, mut port, mut hands, mut engine)
@@ -262,7 +272,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
                         clients[at].write()
                     }
                 }
-                hands.read(common, mut agents, mut port, engine)
+                hands.read(common, mut agents, mut port, mut engine)
                 hands.give(jobs, errands, stops, common)
                 continue
             }
@@ -276,7 +286,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
             hands.work(mut agents, mut port, mut engine)
             show(mut clients, mut terminals, mut port, mut engine)
             hands.serve(mut terminals)
-            hands.read(common, mut agents, mut port, engine)
+            hands.read(common, mut agents, mut port, mut engine)
             hands.give(jobs, errands, stops, common)
             if ending is .Some(key) && key == arrival.key && !engine.broken {
                 // Said while somebody may still hear it.

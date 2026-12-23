@@ -1,0 +1,77 @@
+/// What the user may mean while they write: people, labels, issues and pull requests on GitHub. And what GitHub would
+/// write about a release.
+namespace crucibled.github
+
+priv const PEOPLE: str = r"query=query($owner: String!, $name: String!, $words: String) { repository(owner: $owner, name: $name) { mentionableUsers(first: 50, query: $words) { nodes { login name } } } }"
+priv const LABELS: str = r"query=query($owner: String!, $name: String!, $words: String) { repository(owner: $owner, name: $name) { labels(first: 100, query: $words) { nodes { name color description } } } }"
+priv const FOUND: str = r"query=query($search: String!) { search(query: $search, type: ISSUE, first: 50) { nodes { __typename ... on Issue { number title state } ... on PullRequest { number title state } } } }"
+priv const NUMBERED: str = r"query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issueOrPullRequest(number: $number) { __typename ... on Issue { number title state } ... on PullRequest { number title state } } } }"
+
+pub fn suggest(common: crucibled.common.Common, repo: crucibled.forge.Repo, what: crucibled.servers.Suggest, words: str) -> crucibled.servers.Suggested
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let all = crucibled.servers.Suggested.new()
+    match what {
+        .People => { all.people = crucibled.read.all(ask(common, repo, of_repository(words, PEOPLE))?, "data.repository.mentionableUsers.nodes") { it => person(it) } },
+        .Labels => { all.labels = labels(ask(common, repo, of_repository(words, LABELS))?, "data.repository.labels.nodes") },
+        .References(sign) => {
+            if sign != "#" { fail crucibled.Refusal.because(.NotOffered) }
+            // A search would not find the one with this number.
+            let asked: Vec<Asked> = [of(["api", "graphql", "-F", "search=${searched(words)}", "-f", FOUND.clone()])]
+            if numbered(words) is .Some(number) { asked.push(of(["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", "number=$number", "-f", NUMBERED.clone()])) }
+            let ran = gh(common, repo, asked)
+            if ran.len() > 1 && maybe(ran[1]) is .Some(said) && crucibled.read.at(said, "data.repository.issueOrPullRequest") is .Some(it) && reference(it) is .Some(it) { all.references.push(it) }
+            for it in move crucibled.read.all(json(ran[0])?, "data.search.nodes", { it => reference(it) }) {
+                if all.references.len() == 0 || all.references[0].number != it.number { all.references.push(it) }
+            }
+        },
+    }
+    all
+}
+
+/// Only what `-F` gives is filled in by `gh`, and the user's words are left as they are.
+priv fn of_repository(words: str, query: str) -> Vec<str> { ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", "words=$words", "-f", query.clone()] }
+
+priv fn numbered(words: str) -> Option<u32> { try { .Some(std.num.parse_u32(words)?) } catch { std.Malformed { .. } | std.Overflow { .. } => .None } }
+
+/// The words stand between quotation marks, so that none of them asks for something else.
+priv fn searched(words: str) -> str {
+    let titled = ""
+    if std.text.find_byte_from(words, 0, { it => it < '0' || it > '9' }) is .Some(_) {
+        let plain = words.clone()
+        for it in ["\"", "\\", "{", "}"] { plain = std.text.replace(plain, it, " ") }
+        titled = "in:title \"${std.text.trim(plain)}\" "
+    }
+    "repo:{owner}/{repo} ${titled}sort:updated-desc"
+}
+
+priv fn person(it: std.json.Value) -> Option<crucibled.servers.Person> { .Some(crucibled.servers.Person { login: crucibled.read.some(it, "login")?, name: std.text.trim(crucibled.read.text(it, "name")) }) }
+
+priv fn reference(it: std.json.Value) -> Option<crucibled.servers.Reference> {
+    let state: crucibled.forge.PullState = match crucibled.read.some(it, "state")? { "MERGED" => .Merged, "CLOSED" => .Closed, _ => .Open }
+    .Some(crucibled.servers.Reference { number: crucibled.read.number(it, "number")?, title: crucibled.read.some(it, "title")?, pull: crucibled.read.says(it, "__typename", "PullRequest"), state })
+}
+
+/// The name and the text that GitHub would give a release of `tag`: the pull requests since the one before.
+pub fn release_notes(common: crucibled.common.Common, repo: crucibled.forge.Repo, tag: str, target: str) -> (str, str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let asked: Vec<str> = ["api", "repos/{owner}/{repo}/releases/generate-notes", "--method", "POST", "-f", "tag_name=${named(tag)?}"]
+    let target = std.text.trim(target)
+    if target != "" { asked.append_move(["-f", "target_commitish=$target"]) }
+    let said = ask(common, repo, asked)?
+    (crucibled.read.text(said, "name"), crucibled.read.text(said, "body"))
+}
+
+test "the words of the user ask for nothing else" {
+    assert searched("") == "repo:{owner}/{repo} sort:updated-desc" && searched("41") == "repo:{owner}/{repo} sort:updated-desc"
+    assert searched("a\" repo:other/one {owner}") == "repo:{owner}/{repo} in:title \"a  repo:other/one  owner\" sort:updated-desc"
+}
+
+priv fn referred(said: str) -> str {
+    let it = std.json.Value.parse(said) catch { std.json.Bad { .. } => std.json.Value.Null }
+    if reference(it) is .Some(it) { "${it.number} ${it.pull} ${std.json.encode(it.state)}" } else { "" }
+}
+
+test "issues and pull requests are told apart" {
+    assert referred("{\"__typename\":\"PullRequest\",\"number\":4,\"title\":\"Fix\",\"state\":\"MERGED\"}") == "4 true \"Merged\""
+    assert referred("{\"__typename\":\"Issue\",\"number\":5,\"title\":\"Broken\",\"state\":\"CLOSED\"}") == "5 false \"Closed\""
+    assert referred("{\"__typename\":\"Issue\"}") == ""
+}

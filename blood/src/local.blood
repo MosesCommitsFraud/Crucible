@@ -1,0 +1,277 @@
+/// Models on this computer: Ollama and llama-server, and the graphics cards they share with others. As in Rust
+/// (`apps/daemon/src/local.rs`).
+namespace crucibled.local
+
+/// A program that takes longer to answer is of no use here.
+priv const PATIENCE: u64 = 5_000
+/// Loading a large model from a slow disk takes its time.
+priv const LOADING: u64 = 300_000
+/// A large model over a slow line takes hours.
+priv const PULLING: u64 = 21_600_000
+
+@derive(std.Json)
+pub struct Gpu { pub name: str, pub used: u64, pub total: u64, pub busy: Option<u8> }
+
+@derive(std.Json)
+pub struct Consumer { pub pid: u32, pub name: str, pub used: Option<u64> }
+
+@derive(std.Json)
+pub struct Model { pub name: str, pub size: str, pub loaded: Option<str> }
+
+/// A download that runs.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Pulling { pub model: str, pub status: str, pub completed: u64 = 0, pub total: u64 = 0 }
+
+/// Loads, unloads, deletes or downloads a model of Ollama. Fails in Ollama's words where it has some.
+pub fn act(common: crucibled.common.Common, model: str, act: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let known = act == "load" || act == "unload" || act == "delete" || act == "pull"
+    if !known { fail crucibled.invalid("malformed control message: unknown variant `$act`, expected one of `load`, `unload`, `delete`, `pull`") }
+    if !is_named(model) { fail crucibled.conflict("${std.json.encode(model)} is no name of a model") }
+    match act {
+        // An empty request loads it, and it stays for as long as asked.
+        "load" => {
+            let (status, said) = talk(address(common), "/api/generate", "{\"keep_alive\":\"10m\",\"model\":${std.json.encode(model)}}", LOADING, "Ollama took too long") { _ => () }?
+            if status != 200 { fail crucibled.conflict(std.text.trim(said)) }
+        },
+        "pull" => pull(common, model)?,
+        _ => ollama(common, [if act == "unload" { "stop" } else { "rm" }, model.clone()])?,
+    }
+}
+
+priv fn ollama(common: crucibled.common.Common, arguments: Vec<str>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    match run(common, "ollama", arguments) {
+        .Some((true, _)) => (),
+        .Some((false, said)) => fail crucibled.conflict(said),
+        .None => fail crucibled.conflict("ollama did not answer"),
+    }
+}
+
+/// Such as `qwen2.5-coder:7b` or `library/llama3`.
+priv fn is_named(model: str) -> bool {
+    if model == "" || std.text.starts_with(model, "-") { return false }
+    for it in std.bytes.of_str(model) {
+        let fits = it >= 'a' && it <= 'z' || it >= 'A' && it <= 'Z' || it >= '0' && it <= '9' || std.text.contains(":._-/", std.text.from_utf8_lossy([it]))
+        if !fits { return false }
+    }
+    true
+}
+
+priv fn address(common: crucibled.common.Common) -> str {
+    let host = ""
+    for it in common.places.environment { if std.text.starts_with(std.text.lower(it), "ollama_host=") { host = it[12..it.len()].clone() } }
+    crucibled.opencode.address(host)
+}
+
+/// Asks Ollama's server on this computer, and gives back the status and what is left of the answer. `heard` can take
+/// away what there is of it already.
+priv fn talk(address: str, path: str, body: str, patience: u64, late: str, heard: |mut std.bytes.Bytes| -> ()) -> (u64, str) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let away = "Ollama's server at $address is not reached"
+    let .Some(to) = crucibled.serving.port_of(address) else { fail crucibled.conflict("$away: it is not on this computer") }
+    let request = std.bytes.Bytes.new()
+    crucibled.http.request(mut request, "POST", path, address, "", body)
+    let port = crucibled.win.Port.new() catch { crucibled.win.Refused { what, .. } => fail crucibled.conflict("$away: $what") }
+    defer port.close()
+    let exchange = crucibled.serving.Exchange.begin(mut port, to, request) catch { crucibled.win.Refused { what, .. } => fail crucibled.conflict("$away: $what") }
+    let due = crucibled.engine.now() + patience
+    while !exchange.is_over {
+        let now = crucibled.engine.now()
+        if now >= due { break }
+        // Nothing arrives when the server takes the connection.
+        let most = if exchange.go_on() { 5u64 } else { due - now }
+        for i in 0..port.wait(.Some(most)) catch { crucibled.win.Refused { .. } => 0 } {
+            let it = port.arrival(i)
+            if exchange.has(it) { exchange.arrived(it) }
+        }
+        if exchange.reply.status == 200 { heard(mut exchange.reply.body) }
+    }
+    let (over, status, said) = (exchange.is_over, exchange.reply.status, exchange.reply.body.clone().into_str_lossy())
+    let trouble = exchange.trouble
+    let pipe = exchange.leave()
+    // Windows may still write to its memory.
+    while !pipe.is_gone() {
+        let got = port.wait(.Some(5000)) catch { crucibled.win.Refused { .. } => 0 }
+        if got == 0 { break }
+        for i in 0..got { let _ = pipe.done(port.arrival(i)) }
+    }
+    if !over { fail crucibled.conflict(late) }
+    if status == 0 { fail crucibled.conflict("$away: ${(trouble ?? crucibled.http.Bad.HungUp).words("it")}") }
+    (status, said)
+}
+
+/// Downloads over Ollama's server, which says how far it is a line at a time.
+priv fn pull(common: crucibled.common.Common, model: str) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let other: Option<str> = common.pulling.with { mut now =>
+        if now is .Some(it) { .Some(it.model.clone()) } else {
+            now = .Some(Pulling { model: model.clone(), status: "starting" })
+            .None
+        }
+    }
+    if other is .Some(other) { fail crucibled.conflict("Ollama downloads $other already") }
+    defer common.pulling.with { mut now => now = .None }
+    let failed: Option<str> = .None
+    let (status, said) = talk(address(common), "/api/pull", "{\"model\":${std.json.encode(model)},\"stream\":true}", PULLING, "the download took longer than six hours") { mut body => if heard(common, model, mut body) is .Some(why) { failed = .Some(why) } }?
+    // The last line may have no end.
+    if step(said, model) is .Failed(why) { failed = .Some(why) }
+    if failed is .Some(why) { fail crucibled.conflict(why) }
+    if status != 200 { fail crucibled.conflict("Ollama's server answered with $status") }
+}
+
+/// Takes the whole lines away and notes how far it is. Says what went wrong.
+priv fn heard(common: crucibled.common.Common, model: str, mut body: std.bytes.Bytes) -> Option<str> {
+    let failed: Option<str> = .None
+    loop {
+        let end = std.bytes.find_byte(body.view_of(), 0, body.len(), 10)
+        if end >= body.len() { return failed }
+        match step(std.text.from_utf8_lossy(body.view_range(0, end)), model) {
+            .Failed(why) => { failed = .Some(why) },
+            .Going(it) => common.pulling.with { mut now => now = .Some(it.clone()) },
+            .Nothing => (),
+        }
+        body.consume(end + 1)
+    }
+}
+
+@derive(std.Eq, std.Show)
+priv enum Step { Going(Pulling), Failed(str), Nothing }
+
+/// A line such as `{"status":"pulling 6a0746a1ec1a","digest":"sha256:…","total":4683073184,"completed":241173}`.
+priv fn step(line: str, model: str) -> Step {
+    let line = std.text.trim(line)
+    if !std.text.starts_with(line, "{") { return .Nothing }
+    let doc = crucibled.wire.parsed(line)
+    let root = doc.root()
+    if !root.is_object() { return .Nothing }
+    if root.get("error") is .Some(why) && why.as_str() is .Some(why) { return .Failed(why) }
+    let status: str = if root.get("status") is .Some(it) { it.as_str() ?? "" } else { "" }
+    .Going(Pulling { model: model.clone(), status, completed: number(root, "completed"), total: number(root, "total") })
+}
+
+priv fn number(of: std.json.DocNode, key: str) -> u64 { if of.get(key) is .Some(it) { it.as_u64() ?? 0 } else { 0 } }
+
+/// Unloads every model that Ollama holds, so that the graphics card is free for another program.
+fn unload_all(common: crucibled.common.Common) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Some((true, running)) = run(common, "ollama", ["ps"]) else { return }
+    for row in table(running) { if row.len() > 0 && is_named(row[0]) { ollama(common, ["stop", row[0].clone()])? } }
+}
+
+/// The answer `local`: all there is of models, and who uses the graphics cards.
+pub fn say(common: crucibled.common.Common, id: u64, mut out: std.bytes.Bytes) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { std.json.Bad } {
+    let gpus: Vec<Gpu> = []
+    for line in cards(common, "--query-gpu=name,memory.used,memory.total,utilization.gpu") { if gpu(line) is .Some(it) { gpus.push(it) } }
+    let consumers: Vec<Consumer> = []
+    if gpus.len() > 0 { for line in cards(common, "--query-compute-apps=pid,process_name,used_memory") { if consumer(line) is .Some(it) { consumers.push(it) } } }
+    let version: Option<str> = if run(common, "llama-server", ["--version"]) is .Some((_, said)) { llama_version(said) } else { .None }
+    let pulling = common.pulling.with { mut now => std.json.encode(now) }
+    crucibled.messages.said(mut out, id, "local", [
+        ("gpus", std.json.encode(gpus)), ("consumers", std.json.encode(consumers)), ("ollama", of_ollama(common)), ("llama_server", std.json.encode(version)),
+        ("llama_running", common.llama.said()), ("pulling", pulling),
+    ])?
+}
+
+/// What the program wrote, if it said that all went well, and else what it wrote as its error. None if it is not there or
+/// too slow.
+priv fn run(common: crucibled.common.Common, name: str, arguments: Vec<str>) -> Option<(bool, str)> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let said = crucibled.programs.run(common.places, name, arguments, crucibled.programs.Around { folder: common.folder.clone(), patience: PATIENCE }) catch {
+        crucibled.programs.Trouble { .. } => return .None,
+    }
+    .Some((said.fine, std.text.trim(if said.fine { said.out } else { said.errors }).clone()))
+}
+
+priv fn cards(common: crucibled.common.Common, query: str) -> Vec<str> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if run(common, "nvidia-smi", [query.clone(), "--format=csv,noheader,nounits"]) is .Some((true, said)) { std.text.lines(said) } else { [] }
+}
+
+priv fn of_ollama(common: crucibled.common.Common) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    // Without its server it says so, and still its own version.
+    let .Some((_, said)) = run(common, "ollama", ["--version"]) else { return "null" }
+    let version: Option<str> = .None
+    for word in std.text.split_whitespace(said) { if version is .None && word.byte(0) >= '0' && word.byte(0) <= '9' { version = .Some(word.clone()) } }
+    let models = match run(common, "ollama", ["list"]) {
+        .Some((true, listed)) => {
+            let loaded = if run(common, "ollama", ["ps"]) is .Some((true, running)) { table(running) } else { [] }
+            "{\"Ok\":${std.json.encode(models(listed, loaded))}}"
+        },
+        .Some((false, why)) => "{\"Err\":${std.json.encode(why)}}",
+        .None => "{\"Err\":\"ollama did not answer\"}",
+    }
+    "{\"version\":${std.json.encode(version)},\"models\":$models}"
+}
+
+/// As in Rust, one that writes its version as an error and still ends well counts as not there.
+priv fn llama_version(said: str) -> Option<str> {
+    for line in std.text.lines(said) {
+        if !std.text.starts_with(line, "version") { continue }
+        let words = std.text.split_whitespace(line)
+        return if words.len() > 1 { .Some(words[1].clone()) } else { .None }
+    }
+    .None
+}
+
+priv fn fields(line: str) -> Vec<str> { std.text.split(line, ",").map { it => std.text.trim(it).clone() } }
+
+priv fn count(text: str) -> Option<u64> { try { .Some(std.text.parse_u64(text)?) } catch { _ => .None } }
+
+/// A line such as `NVIDIA GeForce RTX 4090, 1234, 24564, 5`.
+priv fn gpu(line: str) -> Option<Gpu> {
+    let all = fields(line)
+    if all.len() != 4 { return .None }
+    let (.Some(used), .Some(total)) = (count(all[1]), count(all[2])) else { return .None }
+    let busy: Option<u8> = if count(all[3]) is .Some(it) && it < 256 { .Some(it.to_u8()) } else { .None }
+    .Some(Gpu { name: all[0].clone(), used, total, busy })
+}
+
+/// A line such as `4242, C:\llama\llama-server.exe, 9000`. Windows often says `[N/A]` for the memory.
+priv fn consumer(line: str) -> Option<Consumer> {
+    let all = fields(line)
+    if all.len() != 3 { return .None }
+    let .Some(pid) = count(all[0]) else { return .None }
+    let name = if crucibled.last_cut(std.text.replace(all[1], "\\", "/"), "/") is .Some((_, name)) { name } else { all[1].clone() }
+    .Some(Consumer { pid: pid.to_u32(), name, used: count(all[2]) })
+}
+
+/// The rows of a table that Ollama prints, by its columns, which two spaces or more part. The header goes.
+priv fn table(said: str) -> Vec<Vec<str>> {
+    let (rows, is_header): (Vec<Vec<str>>, bool) = ([], true)
+    for line in std.text.lines(said) {
+        if !is_header && std.text.trim(line) != "" { rows.push(std.text.split(line, "  ").map({ it => std.text.trim(it).clone() }).filter { it => it != "" }) }
+        is_header = false
+    }
+    rows
+}
+
+/// The models of `ollama list`, with where `ollama ps` says the loaded ones run.
+priv fn models(listed: str, running: Vec<Vec<str>>) -> Vec<Model> {
+    table(listed).map { row =>
+        let loaded: Option<str> = .None
+        for it in running { if it[0] == row[0] && it.len() > 3 && loaded is .None { loaded = .Some(it[3].clone()) } }
+        Model { name: row[0].clone(), size: if row.len() > 2 { row[2].clone() } else { "" }, loaded }
+    }
+}
+
+test "a line of a download says how far it is" {
+    let going = step("{\"status\":\"pulling 6a0746a1ec1a\",\"digest\":\"sha256:6a07\",\"total\":4683073184,\"completed\":241173}", "m")
+    assert going == Step.Going(Pulling { model: "m", status: "pulling 6a0746a1ec1a", completed: 241_173, total: 4_683_073_184 })
+    assert step("{\"error\":\"pull model manifest: file does not exist\"}", "m") == Step.Failed("pull model manifest: file does not exist")
+    assert step("1f4", "m") == Step.Nothing
+}
+
+test "only names of models go to Ollama" {
+    assert is_named("qwen2.5-coder:7b") && is_named("library/llama3:latest")
+    for it in ["", "--help", "a b", "x;y", "ä"] { assert !is_named(it) }
+}
+
+test "graphics cards and their consumers are read" {
+    let .Some(card) = gpu("NVIDIA GeForce RTX 4090, 1234, 24564, 5") else { assert false }
+    assert card.name == "NVIDIA GeForce RTX 4090" && card.used == 1234 && card.total == 24_564 && card.busy == Option.Some(5)
+    assert gpu("[N/A]") is .None
+    let .Some(one) = consumer("4242, C:\\llama\\llama-server.exe, 9000") else { assert false }
+    assert one.pid == 4242 && one.name == "llama-server.exe" && one.used == Option.Some(9000)
+    let .Some(other) = consumer("17, /usr/bin/python3, [N/A]") else { assert false }
+    assert other.used is .None && other.name == "python3"
+}
+
+test "the models of Ollama say which are loaded" {
+    let listed = "NAME               ID              SIZE      MODIFIED\nllama3.2:latest    a80c4f17acd5    2.0 GB    3 weeks ago\nqwen2.5-coder:7b   2b0496514337    4.7 GB    2 days ago\n"
+    let running = "NAME               ID              SIZE      PROCESSOR    CONTEXT    UNTIL\nqwen2.5-coder:7b   2b0496514337    6.0 GB    100% GPU     4096       4 minutes from now\n"
+    assert std.json.encode(models(listed, table(running))) == "[{\"name\":\"llama3.2:latest\",\"size\":\"2.0 GB\",\"loaded\":null},{\"name\":\"qwen2.5-coder:7b\",\"size\":\"4.7 GB\",\"loaded\":\"100% GPU\"}]"
+}

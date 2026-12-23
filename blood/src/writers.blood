@@ -1,0 +1,116 @@
+/// Who among the accounts can write something for the daemon.
+namespace crucibled.agents
+
+/// All accounts, in the order clients read them, as they are in this project or outside of one.
+pub fn Agents.candidates(a: Agents, project: Option<str>) -> Vec<crucibled.classes.Candidate> {
+    a.accounts.order().map { at => a.accounts.all[at].candidate(project) }
+}
+
+priv fn Account.candidate(it: Account, project: Option<str>) -> crucibled.classes.Candidate {
+    let works = it.program is .Some(_) && !it.setup.is_off_in(project) && it.problem() is .None
+    let left = (it.found.limits.find_index { one => one.reached }) is .None
+    crucibled.classes.Candidate {
+        id: it.id.clone(), kind: id_of(it.kind), own: it.own, works, writes: works && left && it.found.writes, studies: it.found.studies, models: it.models(), efforts: it.found.efforts.clone(),
+    }
+}
+
+/// The model that writes for this thread, for the forge or for its title.
+pub fn Agents.author(a: Agents, engine: crucibled.engine.Engine, thread: str, forge: bool) -> Option<crucibled.writing.Author> {
+    let .Some(kept) = engine.state.threads.get_view(thread) else { return .None }
+    let of = kept.it
+    let c = engine.choices
+    let all = a.writers(c, of.project)
+    let (classes, writing) = (engine.own.tasks.classes().of(all), c.writing.of(of.project))
+    let chosen = if forge && writing.forge_writer is .Some(_) { writing.forge_writer.clone() } else { writing.writer.clone() }
+    // Whoever works with a model on their own computer does not expect their words to leave it.
+    if chosen is .None && (classes.find_index { it => it.class == .Local && it.account == of.account && Option.Some(it.model.clone()) == of.model }) is .Some(_) { return .None }
+    a.author_of(c, crucibled.writing.pick(all, classes, chosen)?)
+}
+
+priv fn Agents.author_of(a: Agents, c: crucibled.choices.Choices, chosen: crucibled.overview.Chosen) -> Option<crucibled.writing.Author> {
+    let chosen = chosen.clone()
+    for it in c.generators.all { if it.id == chosen.account { return .Some(crucibled.writing.Author { chosen, by: .Service(it.clone()) }) } }
+    let account = a.accounts.get(chosen.account)?
+    let program = account.program.clone()?
+    .Some(crucibled.writing.Author {
+        chosen,
+        by: .Agent(crucibled.writing.Helper { kind: account.kind, program, place: a.place(account), environment: a.environment(account), version: account.found.version.clone(), local: a.local.clone() }),
+    })
+}
+
+/// Who writes guides through the pull requests of a project, unless the user has them off.
+pub fn Agents.guiding(a: Agents, engine: crucibled.engine.Engine, project: str) -> crucibled.guides.Guiding fails { crucibled.Refusal } {
+    let root = engine.project_place(project)?.folder.clone()
+    let of = Option.Some(project.clone())
+    let c = engine.choices
+    let writing = c.writing.of(of)
+    if !writing.guides { fail crucibled.conflict("guides through pull requests are off") }
+    let .Some(chosen) = writing.writers(engine.own.tasks.classes(), a.writers(c, of)).guide_writer else { fail crucibled.Refusal.because(.NoWriter) }
+    let .Some(author) = a.author_of(c, chosen) else { fail crucibled.Refusal.because(.NoWriter) }
+    crucibled.guides.Guiding { author, wishes: writing.guide_words.clone(), root }
+}
+
+/// What a title for this thread has to go by, besides what was said.
+priv fn about(engine: crucibled.engine.Engine, thread: str, said: str) -> crucibled.writing.About {
+    let id: Option<str> = if engine.state.threads.get_view(thread) is .Some(kept) { kept.it.project.clone() } else { .None }
+    let project: Option<str> = if engine.state.projects.get_view(id ?? "") is .Some(kept) { .Some(kept.it.name.clone()) } else { .None }
+    crucibled.writing.About { said: said.clone(), project, wishes: engine.choices.writing.of(id).titles }
+}
+
+/// Where issues are that this thread may be about. Nothing is asked in the name of a project that is not trusted.
+fn crucibled.engine.Engine.home_of(e: crucibled.engine.Engine, thread: str) -> Option<crucibled.forge.About> {
+    let project = e.state.threads.get_view(thread)?.it.project.clone()?
+    let of = e.state.projects.get_view(project)?.it
+    if of.trusted { .Some(crucibled.forge.About { folder: of.root.clone(), hosts: e.state.repos.hosts.clone() }) } else { .None }
+}
+
+/// Has a better title written than the first line of the message, if a model can.
+pub fn Agents.titling(a: Agents, engine: crucibled.engine.Engine, first: crucibled.engine.First) -> Option<crucibled.errands.Errand> {
+    let author = a.author(engine, first.thread, false)?
+    let about = crucibled.writing.About { attached: crucibled.writing.names_of(first.attachments), ..about(engine, first.thread, first.text) }
+    .Some(crucibled.errands.Errand {
+        client: 0, id: 0, call: "first_title", payload: std.bytes.Bytes.new(),
+        known: .Title { author, about, home: engine.home_of(first.thread), attachments: first.attachments.clone(), thread: first.thread.clone(), before: first.before.clone() },
+    })
+}
+
+/// What is needed to write the title of a thread anew, from all that was said in it.
+pub fn Agents.retitling(a: Agents, mut engine: crucibled.engine.Engine, thread: str) -> crucibled.errands.Known needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Some(kept) = engine.state.threads.get_view(thread) else { fail crucibled.Refusal.because(.NoThread) }
+    let before = kept.it.title.clone()
+    let said = crucibled.writing.said(engine.items(thread), crucibled.writing.FOR_TITLE)
+    if said == "" { fail crucibled.conflict("nothing was said in this thread yet") }
+    let .Some(author) = a.author(engine, thread, false) else { fail crucibled.Refusal.because(.NoWriter) }
+    .Title { author, about: crucibled.writing.About { before: .Some(before.clone()), ..about(engine, thread, said) }, home: engine.home_of(thread), attachments: [], thread: thread.clone(), before }
+}
+
+/// What is needed to write about the work of a thread.
+pub fn Agents.describing(a: Agents, mut engine: crucibled.engine.Engine, thread: str) -> crucibled.writing.Describing needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Some(kept) = engine.state.threads.get_view(thread) else { fail crucibled.Refusal.because(.NoThread) }
+    let (title, writing) = (kept.it.title.clone(), engine.choices.writing.of(kept.it.project))
+    let said = crucibled.writing.said(engine.items(thread), crucibled.writing.FOR_PULL)
+    crucibled.writing.Describing { author: a.author(engine, thread, true), writing, title, said }
+}
+
+/// How the branch is named that this first message makes, or none if it has its name for a reason.
+pub fn Agents.naming(a: Agents, engine: crucibled.engine.Engine, thread: str, text: str, attachments: Vec<crucibled.model.Attachment>) -> Option<crucibled.writing.Naming> {
+    let of = engine.state.threads.get_view(thread)?.it
+    if of.native is .Some(_) || of.origin is .Some(_) || std.text.trim(text) == crucibled.state.COMPACT { return .None }
+    if !crucibled.names.made_up(of.branch.clone()?, thread) { return .None }
+    .Some(crucibled.writing.Naming { said: text.clone(), attachments: attachments.clone(), writing: engine.choices.writing.of(of.project), author: a.author(engine, thread, true) })
+}
+
+/// What no service may be called, so that nobody takes it for an account.
+pub fn Agents.names(a: Agents) -> Vec<str> {
+    let all: Vec<str> = []
+    for it in a.accounts.all { all.append_move([it.id.clone(), id_of(it.kind).clone()]) }
+    all
+}
+
+/// Those whose program is not being replaced, and the services that only write.
+pub fn Agents.writers(a: Agents, c: crucibled.choices.Choices, project: Option<str>) -> Vec<crucibled.classes.Candidate> {
+    let all: Vec<crucibled.classes.Candidate> = []
+    for at in a.accounts.order() { if !a.is_held(a.accounts.all[at].kind) { all.push(a.accounts.all[at].candidate(project)) } }
+    for it in c.generators.all { all.push(it.candidate()) }
+    all
+}

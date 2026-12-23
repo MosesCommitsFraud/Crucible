@@ -1,0 +1,42 @@
+/// Forms for pull requests, and what one is called without a model, with the real Git in a folder of its own.
+namespace crucibled.pull_forms
+
+priv fn say(folder: str, arguments: Vec<str>) needs { crucibled.git.Git } {
+    let all: Vec<str> = ["-c", "user.name=Ada", "-c", "user.email=ada@example.org", "-c", "core.autocrlf=false", "-c", "commit.gpgSign=false"]
+    all.append_cloned(arguments)
+    let _ = crucibled.git.run(folder, all) catch { crucibled.Refusal { .. } => return }
+}
+
+/// The form that is found among these files.
+priv fn with(files: Vec<(str, str)>) -> str needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } {
+    let dir = try { crucibled.scratch.temporary()? } catch { crucibled.Refusal { message, .. } => return message }
+    defer { std.sys.Fs.remove_tree(dir) catch { std.sys.IoError { .. } => () } }
+    say(dir, ["init", "--quiet", "--initial-branch=main"])
+    for (name, text) in files {
+        let path = "$dir\\${std.text.replace(name, "/", "\\")}"
+        let at = std.text.rfind(path, "\\") catch { std.NotFound { .. } => 0 }
+        std.sys.Fs.make_dir_all(path[0..at]) catch { std.sys.IoError { .. } => () }
+        std.sys.Fs.write(path, crucibled.bytes_of(text).into_vec()) catch { std.sys.IoError { .. } => () }
+    }
+    say(dir, ["add", "."])
+    say(dir, ["commit", "--quiet", "--allow-empty", "--message", "forms"])
+    try { pull(dir, "HEAD")? ?? "none" } catch { crucibled.Refusal { message, .. } => "failed: $message" }
+}
+
+priv fn all() -> Vec<str> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } {
+    let (root, one, lab) = (("Pull_Request_Template.md", "root"), (".github/PULL_REQUEST_TEMPLATE/one.md", "one"), (".gitlab/merge_request_templates/Default.md", "lab"))
+    let long = with([("docs/pull_request_template.txt", std.text.repeat("a", 9000))])
+    [
+        with([("README.md", "x")]), with([root.clone()]), with([root.clone(), (".github/PULL_REQUEST_TEMPLATE.md", " hub\n")]), with([root, (".github/pull_request_template.md", " ")]),
+        with([lab, (".gitlab/merge_request_templates/Other.md", "no")]), "${std.text.ends_with(long, "a\n\n[truncated]") && long.len() < 8100}",
+        // Of several that nobody chose, none counts.
+        with([one.clone()]), with([one, (".github/PULL_REQUEST_TEMPLATE/two.md", "two")]),
+    ]
+}
+
+test "the form is found where the servers look" {
+    provide { crucibled.win.Sys, std.sys.Host } {
+        let git = crucibled.git.Installed.find("C:\\Windows")
+        provide { crucibled.git.Real(move git) } { assert all() == ["none", "root", "hub", "root", "lab", "true", "one", "none"] }
+    }
+}

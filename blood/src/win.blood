@@ -100,6 +100,37 @@ pub shareable extern service Sys {
     fn interfaces(mut table: u64) -> u32 = "GetIfTable2";
     fn free_table(at: Option<Raw>) = "FreeMibTable";
     fn addresses(family: u32, flags: u32, reserved: Option<Raw>, into: Option<Raw>, mut length: u32) -> u32 = "GetAdaptersAddresses";
+    // Objects that work on images. A number stands for each. What is negative was refused.
+    fn begin_objects(reserved: u64, how: u32) -> i32 = "CoInitializeEx";
+    fn end_objects() = "CoUninitialize";
+    fn set_object(mut object: u64, to: u64) = "IUnknown_Set";
+    fn memory_stream(@ptr bytes: [u8], length: u32) -> u64 = "SHCreateMemStream";
+    fn stream_size(stream: u64, mut length: u64) -> i32 = "IStream_Size";
+    fn stream_begin(stream: u64) -> i32 = "IStream_Reset";
+    fn stream_read(stream: u64, @ptr mut into: [u8], length: u32) -> i32 = "IStream_Read";
+    fn image_factory(version: u32, mut factory: u64) -> i32 = "WICCreateImagingFactory_Proxy";
+    fn image_decoder(factory: u64, stream: u64, vendor: u64, options: u32, mut decoder: u64) -> i32 = "IWICImagingFactory_CreateDecoderFromStream_Proxy";
+    fn image_frame(decoder: u64, which: u32, mut frame: u64) -> i32 = "IWICBitmapDecoder_GetFrame_Proxy";
+    fn image_size(image: u64, mut width: u32, mut height: u32) -> i32 = "IWICBitmapSource_GetSize_Proxy";
+    fn image_like(@ptr pixels: [u8], image: u64, mut other: u64) -> i32 = "WICConvertBitmapSource";
+    fn image_in_memory(factory: u64, image: u64, when: u32, mut other: u64) -> i32 = "IWICImagingFactory_CreateBitmapFromSource_Proxy";
+    fn image_notes(frame: u64, mut notes: u64) -> i32 = "IWICBitmapFrameDecode_GetMetadataQueryReader_Proxy";
+    fn image_note(notes: u64, @ptr name: [u16], @ptr mut said: [u64]) -> i32 = "IWICMetadataQueryReader_GetMetadataByName_Proxy";
+    fn image_turner(factory: u64, mut turner: u64) -> i32 = "IWICImagingFactory_CreateBitmapFlipRotator_Proxy";
+    fn turn_image(turner: u64, image: u64, how: u32) -> i32 = "IWICBitmapFlipRotator_Initialize_Proxy";
+    fn image_scaler(factory: u64, mut scaler: u64) -> i32 = "IWICImagingFactory_CreateBitmapScaler_Proxy";
+    fn scale_image(scaler: u64, image: u64, width: u32, height: u32, how: u32) -> i32 = "IWICBitmapScaler_Initialize_Proxy";
+    fn image_pixels(image: u64, part: u64, row: u32, length: u32, @ptr mut into: [u8]) -> i32 = "IWICBitmapSource_CopyPixels_Proxy";
+    fn image_of(factory: u64, width: u32, height: u32, @ptr pixels: [u8], row: u32, length: u32, @ptr bytes: [u8], mut image: u64) -> i32 = "IWICImagingFactory_CreateBitmapFromMemory_Proxy";
+    fn image_encoder(factory: u64, @ptr kind: [u8], vendor: u64, mut encoder: u64) -> i32 = "IWICImagingFactory_CreateEncoder_Proxy";
+    fn begin_image(encoder: u64, stream: u64, keeps: u32) -> i32 = "IWICBitmapEncoder_Initialize_Proxy";
+    fn new_frame(encoder: u64, mut frame: u64, mut options: u64) -> i32 = "IWICBitmapEncoder_CreateNewFrame_Proxy";
+    fn set_options(options: u64, count: u32, about: u64, values: u64) -> i32 = "IPropertyBag2_Write_Proxy";
+    fn begin_frame(frame: u64, options: u64) -> i32 = "IWICBitmapFrameEncode_Initialize_Proxy";
+    fn size_frame(frame: u64, width: u32, height: u32) -> i32 = "IWICBitmapFrameEncode_SetSize_Proxy";
+    fn write_frame(frame: u64, image: u64, part: u64) -> i32 = "IWICBitmapFrameEncode_WriteSource_Proxy";
+    fn end_frame(frame: u64) -> i32 = "IWICBitmapFrameEncode_Commit_Proxy";
+    fn end_image(encoder: u64) -> i32 = "IWICBitmapEncoder_Commit_Proxy";
 }
 
 /// What Windows says of a process it started.
@@ -511,6 +542,16 @@ pub fn Listener.accept(mut l: Listener, mut port: Port) -> Pipe needs { Sys } fa
     let pipe = Pipe { key: l.key, handle: l.next, room: Room.new(PIECE, PIECE)?, reading: false, writing: false, open: true }
     l.offer(mut port, false)?
     pipe
+}
+
+/// So that a JPEG keeps its colors at the edges of letters, and gets no larger than it needs to be.
+pub fn set_jpeg(options: u64) needs { Sys } fails { Refused } {
+    let names = [held(std.sys.utf8_to_utf16_nul("ImageQuality"))?, held(std.sys.utf8_to_utf16_nul("JpegYCrCbSubsampling"))?]
+    // One is a number of four bytes with a point, 0.85, and one of a single byte, which means that nothing is left out.
+    let about = held_words([4 << 32, 0, names[0], 0, 0, 17 << 32, 0, names[1], 0, 0])?
+    let values = held_words([4, 0x3F59_999A, 0, 17, 3, 0])?
+    let _ = Sys.set_options(options, 2, about, values)
+    for it in [names[0], names[1], about, values] { let _ = Sys.release(Sys.heap(), 0, raw(it)) }
 }
 
 /// Something that Windows reads while it starts a process.

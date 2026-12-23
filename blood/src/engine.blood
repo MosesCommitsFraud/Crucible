@@ -237,10 +237,7 @@ priv fn Engine.placed(e: Engine, move command: crucibled.state.Command) -> cruci
                 let .Some(root) = root else { fail crucibled.invalid("a worktree needs a project") }
                 workdir = e.place_of_tree(crucibled.model.id(id)?, root)
             } else if project is .None && workdir == "" {
-                workdir = "${e.folder}\\folders\\${crucibled.model.id(id)?}"
-                try { std.sys.Fs.make_dir_all(workdir)? } catch {
-                    std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "could not make a folder: $kind" },
-                }
+                workdir = e.free_folder(crucibled.model.id(id)?)?
             }
             .CreateThread { id, project, account, workdir, branch, base, origin, beside, remote, model, effort, mode }
         },

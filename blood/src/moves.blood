@@ -1,0 +1,174 @@
+/// Moves the files of threads, to another folder here or to another computer. The window carries what goes to another
+/// computer: this daemon packs it up or unpacks it, and knows of no other. Both sides keep the id of the handover, so a
+/// step whose answer got lost can be matched up.
+namespace crucibled.moves
+
+priv fn unknown() -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: "the loop answered something else" } }
+
+/// Lets a thread go on in a worktree of its own, or in the folder of the project. With `carry`, what is not committed
+/// goes along.
+pub fn move_thread(common: crucibled.common.Common, thread: str, branch: Option<str>, carry: bool)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Departure { from, root, tree } = common.step(.Depart { thread: thread.clone(), branch: branch.clone() })? else { fail unknown() }
+    let to = if tree is .Some(it) { it.folder.clone() } else { root.clone() }
+    // The last turn may have ended just now.
+    let held = common.hold([crucibled.desk.PLACES, from.clone(), to.clone()])?
+    defer common.free(held)
+    let carry = carry && crucibled.trees.exists(from)
+    let own: Option<str> = .None
+    if tree is .Some(tree) { own = .Some(receive(tree, if carry { .Some(from.clone()) } else { .None })?) } else if carry { crucibled.parcels.carry(from, root)? }
+    let _ = common.step(.Arrive { thread: thread.clone(), workdir: to, branch: own })?
+}
+
+/// Gets a worktree ready for a thread that comes from another folder, with what is not committed there if it is given.
+/// Says what it is on, because one that was there before may be on another branch by now. Without changes, a new one is
+/// only made once there is work for it.
+priv fn receive(tree: crucibled.trees.Tree, from: Option<str>) -> str needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let new = !tree.is_made()
+    if from is .Some(from) {
+        if new { tree.make()? }
+        let failed: Option<crucibled.Refusal> = try {
+            crucibled.parcels.carry(from, tree.folder)?
+            .None
+        } catch { crucibled.Refusal { kind, message, reason } => .Some(crucibled.Refusal { kind, message, reason }) }
+        if failed is .Some(why) {
+            // Nobody has worked in there.
+            if new { let _ = crucibled.unsaved.remove(tree.repository, tree.folder, false) catch { crucibled.Refusal { .. } => [] } }
+            fail why.clone()
+        }
+    }
+    let found: Option<str> = .None
+    if !new { found = crucibled.past.branch(tree.folder)? }
+    found ?? tree.branch.clone()
+}
+
+/// Lets a thread go on with another branch: where that is checked out already, or else it is checked out where the
+/// thread works.
+pub fn switch_thread(common: crucibled.common.Common, thread: str, branch: str, create: bool)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let place = place_of(common, thread)?
+    if !create {
+        let home = if place.repository is .Some(root) { (crucibled.past.branch(root) catch { crucibled.Refusal { .. } => .None }) == Option.Some(branch.clone()) } else { false }
+        let .Joined(joined) = common.step(.Join { thread: thread.clone(), branch: branch.clone(), home })? else { fail unknown() }
+        if joined { return }
+    }
+    if !place.trusted { fail crucibled.Refusal.because(.Untrusted) }
+    if !crucibled.trees.exists(place.folder) { fail crucibled.Refusal.because(.NoFolder) }
+    let held = common.hold([place.folder.clone()])?
+    defer common.free(held)
+    let was = crucibled.past.branch(place.folder)?
+    crucibled.commit.switch(place.folder, branch, create)?
+    // One of a server has a name of its own here.
+    let now = crucibled.past.branch(place.folder)?
+    if was is .Some(was) && now is .Some(now) { let _ = common.step(.Branched { thread: thread.clone(), was, branch: now })? }
+}
+
+priv fn place_of(common: crucibled.common.Common, thread: str) -> crucibled.desk.Place needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let .Place(place) = move common.ask(.Place { thread: thread.clone() })? else { fail unknown() }
+    place
+}
+
+/// The user does not want to wait until a new worktree is made ready.
+pub fn skip_setup(common: crucibled.common.Common, thread: str) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Place(place) = move common.ask(.Release { thread: thread.clone() })? else { fail unknown() }
+    let held = common.hold([place.folder.clone()])?
+    defer common.free(held)
+    if place.tree is .Some(tree) { tree.finish() }
+}
+
+/// Bytes as they are sent.
+priv fn blob(bytes: std.bytes.Bytes) -> str { "\"${std.enc.base64_str(bytes.view_of(), .Standard)}\"" }
+
+/// Locks a thread and packs up what another computer needs to go on with it. As fields of the answer.
+pub fn hand_out(common: crucibled.common.Common, thread: str, handover: str) -> Vec<(str, str)>
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let .Packing { thread: known, root, story } = common.step(.Pack { thread: thread.clone() })? else { fail unknown() }
+    if !crucibled.git.in_repository(root) { fail crucibled.Refusal.because(.NoRepository) }
+    let _ = common.step(.HandOut { thread: thread.clone(), handover: handover.clone() })?
+    let failed = try {
+        let packed = crucibled.parcels.pack(known.workdir, known.base)?
+        let sum = packed.sum()?
+        let remote = origin(root)
+        let fields: Vec<(str, str)> = [
+            ("handover", "\"$handover\""), ("thread", "\"$thread\""), ("title", std.json.encode(known.title)), ("remote", std.json.encode(remote)),
+            ("branch", std.json.encode(known.branch)), ("from", std.json.encode(known.base)), ("base", std.json.encode(packed.base)), ("head", std.json.encode(packed.head)),
+            ("bundle", blob(packed.bundle)), ("patch", blob(packed.patch)), ("commits", "${packed.commits}"), ("files", std.json.encode(packed.files)),
+            ("sum", std.json.encode(sum)), ("story", std.json.encode(story)), ("model", std.json.encode(known.model)), ("effort", std.json.encode(known.effort)),
+        ]
+        if known.extras.len() > 0 { fields.push(("extras", std.json.encode(known.extras))) }
+        return fields
+    } catch { crucibled.Refusal { kind, message, reason } => crucibled.Refusal { kind, message, reason } }
+    // Nothing left, so nothing is locked.
+    let _ = common.step(.HandBack { thread: thread.clone(), handover: handover.clone() }) catch { crucibled.Refusal { .. } => .Done }
+    fail failed
+}
+
+/// The address of a repository on its server, if there is one.
+fn origin(folder: str) -> Option<str> needs { crucibled.git.Git } {
+    try { crucibled.remote.Settings.read(crucibled.git.run(folder, crucibled.remote.asked())?)?.origin(folder)? } catch { crucibled.Refusal { .. } => .None }
+}
+
+/// What a thread that is handed over comes with.
+@derive(std.Json)
+pub struct Parcel {
+    pub handover: str,
+    pub title: str,
+    @std.Json(default: true) pub remote: Option<str>,
+    @std.Json(default: true) pub branch: Option<str>,
+    @std.Json(default: true) pub from: Option<str>,
+    pub base: str,
+    pub head: str,
+    pub bundle: str,
+    pub patch: str,
+    pub commits: u64,
+    pub files: Vec<str>,
+    pub sum: str,
+    @std.Json(default: true) pub model: Option<str>,
+    @std.Json(default: true) pub effort: Option<str>,
+    @std.Json(default: true) pub extras: std.Map<str, str>,
+}
+
+priv fn bytes(blob: str) -> std.bytes.Bytes fails { crucibled.Refusal } {
+    let found = std.enc.base64_decode_vec(blob, .Standard) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: the work is not written as base64") }
+    let all = std.bytes.Bytes.new()
+    all.push_bytes(found[0..found.len()])
+    all
+}
+
+/// Unpacks a thread from another computer into a project here. It stays locked until that computer gave it up. Says which
+/// thread it is.
+pub fn take_over(common: crucibled.common.Common, parcel: Parcel, project: str, account: str, from: str, story: str) -> str
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let handover = crucibled.model.id(parcel.handover) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id is none") }
+    let .Unpacking { thread, root, folder, known } = common.step(.Unpack { project: project.clone(), handover: handover.clone() })? else { fail unknown() }
+    if known is .Some(it) { return it.clone() }
+    let packed = crucibled.parcels.Packed {
+        base: parcel.base.clone(), head: parcel.head.clone(), bundle: bytes(parcel.bundle)?, patch: bytes(parcel.patch)?, commits: parcel.commits, files: parcel.files.clone(),
+    }
+    if packed.sum()? != parcel.sum { fail crucibled.Refusal.because(.Damaged) }
+    if parcel.remote is .Some(there) && origin(root) is .Some(here) && !crucibled.parcels.is_same(there, here) { fail crucibled.Refusal.because(.OtherRepository) }
+    let held = common.hold([crucibled.desk.PLACES, folder.clone()])?
+    defer common.free(held)
+    let short = handover[handover.len() - 8..].clone()
+    let branch = parcel.branch.clone() ?? "handover-$short"
+    let taken = try {
+        crucibled.parcels.unpack(root, folder, branch, packed)?
+        false
+    } catch { crucibled.Refusal { kind, message, reason } => {
+        if reason != Option.Some("folder_taken") { fail crucibled.Refusal { kind, message, reason } }
+        true
+    } }
+    if taken {
+        // That name is used here for something else.
+        branch = "$branch-$short"
+        crucibled.parcels.unpack(root, folder, branch, packed)?
+    }
+    let now = crucibled.engine.now()
+    let _ = common.step(.TakeOver(crucibled.model.Thread {
+        id: thread.clone(), project: .Some(project.clone()), title: parcel.title.clone(), account: account.clone(), model: parcel.model.clone(), effort: parcel.effort.clone(),
+        extras: parcel.extras.clone(), workdir: folder, branch: .Some(branch), base: parcel.from.clone(), origin: .None, remote: .None, snoozed_until: .None, revived: .None,
+        settled: .None, kept: [], queue: [], native: .None, background: [], goal: .None, from: .None, dropped: [], ran_on: .None, created: now, updated: now,
+        came: .Some(crucibled.model.Came { id: handover, from: from.clone(), story: if std.text.trim(story) == "" { .None } else { .Some(story.clone()) } }),
+    }))?
+    thread
+}

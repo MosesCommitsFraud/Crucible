@@ -1,0 +1,236 @@
+/// The files inside an archive of the kind Office files are, and the parts of an XML file one after the other, as far as
+/// the text of a document needs them.
+namespace crucibled.markup
+
+/// So much is unpacked of one archive, against small ones that become huge.
+priv const MOST: u64 = 33_554_432
+
+priv struct Packed { how: u64, length: u64, head: u64 }
+
+pub struct Archive { priv bytes: Vec<u8>, priv files: std.Map<str, Packed>, priv left: u64 }
+
+/// A number of so many bytes, with the smallest first.
+priv fn number(bytes: [u8], at: u64, length: u64) -> Option<u64> {
+    if at + length > bytes.len() { return .None }
+    let all = 0u64
+    for i in 0..length { all = all | bytes[at + i].to_u64() << (8 * i).to_u32() }
+    .Some(all)
+}
+
+pub fn Archive.open(move bytes: Vec<u8>) -> Option<Archive> {
+    if bytes.len() < 22 { return .None }
+    // The list of files is at the end, before a remark of at most 64 KiB.
+    let end = bytes.len() - 4
+    let first = bytes.len().saturating_sub(22 + 0xFFFF)
+    while number(bytes, end, 4) != Option.Some(0x0605_4B50u64) {
+        if end == first { return .None }
+        end -= 1
+    }
+    let (.Some(count), .Some(at)) = (number(bytes, end + 10, 2), number(bytes, end + 16, 4)) else { return .None }
+    let files: std.Map<str, Packed> = std.Map.new()
+    for _ in 0..count {
+        if number(bytes, at, 4) != Option.Some(0x0201_4B50u64) || at + 46 > bytes.len() { return .None }
+        let name = number(bytes, at + 28, 2) ?? 0
+        if at + 46 + name > bytes.len() { return .None }
+        // One with a password is as good as none.
+        if (number(bytes, at + 8, 2) ?? 0) & 1 == 0 {
+            let packed = Packed { how: number(bytes, at + 10, 2) ?? 0, length: number(bytes, at + 20, 4) ?? 0, head: number(bytes, at + 42, 4) ?? 0 }
+            files.insert(std.text.from_utf8_lossy(bytes[at + 46..at + 46 + name]), packed)
+        }
+        at += 46 + name + (number(bytes, at + 30, 2) ?? 0) + (number(bytes, at + 32, 2) ?? 0)
+    }
+    .Some(Archive { bytes, files, left: MOST })
+}
+
+/// The text of a file in there.
+pub fn Archive.read(mut a: Archive, name: str) -> Option<str> {
+    let .Some(it) = a.files.get_view(if std.text.starts_with(name, "/") { name[1..].clone() } else { name.clone() }) else { return .None }
+    let (.Some(name), .Some(extra)) = (number(a.bytes, it.head + 26, 2), number(a.bytes, it.head + 28, 2)) else { return .None }
+    let from = it.head + 30 + name + extra
+    if from + it.length > a.bytes.len() { return .None }
+    let packed: [u8] = a.bytes[from..from + it.length]
+    let text = ""
+    let length = 0u64
+    if it.how == 0 {
+        length = packed.len()
+        if length <= a.left { text = decoded(packed) }
+    } else if it.how == 8 {
+        let bytes = std.compress.deflate.inflate_raw(packed, a.left) catch { _ => return .None }
+        length = bytes.len()
+        text = decoded(bytes)
+    } else { return .None }
+    if length > a.left { return .None }
+    a.left -= length
+    // Some programs lock what is inside and not the archive, which leaves no XML.
+    if std.text.starts_with(std.text.trim_start_view(text), "<") { .Some(text) } else { .None }
+}
+
+/// XML is written in UTF-8 or UTF-16.
+priv fn decoded(bytes: [u8]) -> str {
+    if bytes.len() >= 2 && (bytes[0] == 0xFF && bytes[1] == 0xFE || bytes[0] == 0xFE && bytes[1] == 0xFF) {
+        let low = if bytes[0] == 0xFF { 0u64 } else { 1u64 }
+        let units: Vec<u32> = Vec.with_capacity(bytes.len() / 2)
+        let at = 2u64
+        while at + 2 <= bytes.len() {
+            units.push(bytes[at + low].to_u32() | bytes[at + 1 - low].to_u32() << 8)
+            at += 2
+        }
+        return of_units(units)
+    }
+    let text = std.text.from_utf8_lossy(bytes)
+    if std.text.starts_with(text, "\u{feff}") { text[3..].clone() } else { text }
+}
+
+/// The text of UTF-16. A half that stands alone becomes the sign for what cannot be read.
+pub fn of_units(units: Vec<u32>) -> str {
+    let (text, at) = ("", 0u64)
+    while at < units.len() {
+        let it = units[at]
+        at += 1
+        if it >= 0xD800 && it < 0xDC00 && at < units.len() && units[at] >= 0xDC00 && units[at] < 0xE000 {
+            std.text.push_scalar(mut text, 0x10000 + ((it - 0xD800) << 10) + units[at] - 0xDC00)
+            at += 1
+        } else { std.text.push_scalar(mut text, if it >= 0xD800 && it < 0xE000 { 0xFFFD } else { it }) }
+    }
+    text
+}
+
+/// By its name without a prefix.
+pub struct Tag { pub name: str, priv rest: str }
+
+/// One that closes at once is opened and closed.
+pub enum Part { Open(Tag), Close(str), Text(str) }
+
+pub struct Parts { priv text: str, priv at: u64, priv closes: Option<str> }
+
+pub fn parts(move text: str) -> Parts { Parts { text, at: 0, closes: .None } }
+
+pub fn Parts.next(mut p: Parts) -> Option<Part> {
+    if p.closes is .Some(_) { return if std.mem.replace(mut p.closes, .None) is .Some(name) { .Some(.Close(name.clone())) } else { .None } }
+    let end = p.text.len()
+    while p.at < end {
+        let from = p.at
+        if p.text.byte(from) != '<' {
+            p.at = std.text.find_byte_in(p.text, from, end, '<')
+            return .Some(.Text(plain(p.text[from..p.at].clone())))
+        }
+        if begins(p.text, from, "<![CDATA[") {
+            let close = std.text.find_sub_in(p.text, from + 9, end, "]]>")
+            p.at = if close is .Some(at) { at + 3 } else { end }
+            return .Some(.Text(p.text[from + 9..close ?? end].clone()))
+        }
+        let skipped = if begins(p.text, from, "<!--") { "-->" } else if begins(p.text, from, "<?") { "?>" } else if begins(p.text, from, "<!") { ">" } else { "" }
+        if skipped != "" {
+            let .Some(close) = std.text.find_sub_in(p.text, from + 1, end, skipped) else { break }
+            p.at = close + skipped.len()
+            continue
+        }
+        let .Some(close) = end_of(p.text, from + 1) else { break }
+        p.at = close + 1
+        if begins(p.text, from, "</") { return .Some(.Close(local(std.text.trim(p.text[from + 2..close])))) }
+        let closes = close > from + 1 && p.text.byte(close - 1) == '/'
+        let last = if closes { close - 1 } else { close }
+        let split = from + 1
+        while split < last && !(p.text.byte(split) == ' ' || p.text.byte(split) >= 9 && p.text.byte(split) <= 13) { split += 1 }
+        let name = local(p.text[from + 1..split].clone())
+        if closes { p.closes = .Some(name.clone()) }
+        return .Some(.Open(Tag { name, rest: p.text[split..last].clone() }))
+    }
+    p.at = end
+    .None
+}
+
+/// By its bytes, for a letter may take more of them than the mark has.
+priv fn begins(text: str, at: u64, mark: str) -> bool {
+    if at + mark.len() > text.len() { return false }
+    for i in 0..mark.len() { if text.byte(at + i) != mark.byte(i) { return false } }
+    true
+}
+
+/// Where a tag ends. A value may have the same sign in it.
+priv fn end_of(text: str, from: u64) -> Option<u64> {
+    let quote = 0u8
+    for at in from..text.len() {
+        let it = text.byte(at)
+        if quote != 0 {
+            if it == quote { quote = 0 }
+        } else if it == '>' { return .Some(at) } else if it == 0x22 || it == 0x27 { quote = it }
+    }
+    .None
+}
+
+priv fn local(name: str) -> str { if crucibled.last_cut(name, ":") is .Some((_, it)) { it } else { name.clone() } }
+
+/// The value of an attribute, by its name without a prefix.
+pub fn Tag.get(t: Tag, name: str) -> Option<str> { t.value(name, false) }
+
+/// The same for one that has a prefix, which tells it from another one.
+pub fn Tag.prefixed(t: Tag, name: str) -> Option<str> { t.value(name, true) }
+
+priv fn Tag.value(t: Tag, name: str, prefixed: bool) -> Option<str> {
+    let (at, end) = (0u64, t.rest.len())
+    loop {
+        let equals = std.text.find_byte_in(t.rest, at, end, '=')
+        if equals >= end { return .None }
+        let from = equals + 1
+        while from < end && (t.rest.byte(from) == ' ' || t.rest.byte(from) >= 9 && t.rest.byte(from) <= 13) { from += 1 }
+        if from >= end || t.rest.byte(from) != 0x22 && t.rest.byte(from) != 0x27 { return .None }
+        let close = std.text.find_byte_in(t.rest, from + 1, end, t.rest.byte(from))
+        if close >= end { return .None }
+        let key = std.text.trim(t.rest[at..equals])
+        let fits = if prefixed { std.text.contains(key, ":") && std.text.split(key, ":").len() == 2 && local(key) == name } else { local(key) == name }
+        if fits { return .Some(plain(t.rest[from + 1..close].clone())) }
+        at = close + 1
+    }
+}
+
+/// Without the names that stand for signs.
+priv fn plain(text: str) -> str {
+    let (all, at, end) = ("", 0u64, text.len())
+    loop {
+        let sign = std.text.find_byte_in(text, at, end, '&')
+        if at == 0 && sign >= end { return text.clone() }
+        all.push(text[at..std.num.min(sign, end)])
+        if sign >= end { return all }
+        // Such a name is short. Anything else is an `&` that should not be there.
+        let close = std.text.find_byte_in(text, sign + 1, std.num.min(sign + 11, end), ';')
+        let known: Option<u32> = if close < std.num.min(sign + 11, end) { letter(text[sign + 1..close]) } else { .None }
+        std.text.push_scalar(mut all, known ?? 0x26)
+        at = if known is .Some(_) { close + 1 } else { sign + 1 }
+    }
+}
+
+priv fn letter(name: str) -> Option<u32> {
+    match name { "amp" => return .Some(0x26), "lt" => return .Some(0x3C), "gt" => return .Some(0x3E), "quot" => return .Some(0x22), "apos" => return .Some(0x27), "nbsp" => return .Some(0x20), _ => () }
+    if !std.text.starts_with(name, "#") || name.len() < 2 { return .None }
+    let hex = name.byte(1) | 0x20 == 'x'
+    let code = 0u64
+    for i in (if hex { 2u64 } else { 1u64 })..name.len() {
+        let .Some(it) = digit(name.byte(i)) else { return .None }
+        if !hex && it > 9 { return .None }
+        code = code * (if hex { 16 } else { 10 }) + it
+    }
+    if name.len() == 2 && hex || code >= 0x110000 || code >= 0xD800 && code < 0xE000 { return .None }
+    .Some(code.to_u32())
+}
+
+/// What a digit of a number to the base 16 is worth.
+pub fn digit(it: u8) -> Option<u64> {
+    if it >= '0' && it <= '9' { return .Some((it - '0').to_u64()) }
+    let small = it | 0x20
+    if small >= 'a' && small <= 'f' { .Some((small - 'a').to_u64() + 10) } else { .None }
+}
+
+test "a file comes in parts" {
+    let all = parts("<?xml version='1.0'?><!-- <x> --><w:a b:c=\"1 &gt; 0\" d='>'>x &amp; &#228;&#x41; & y<b/><![CDATA[<z>]]></w:a>")
+    let said: Vec<str> = []
+    while all.next() is .Some(part) {
+        said.push(match part { .Open(tag) => "+${tag.name} ${tag.get("c") ?? "-"} ${tag.get("d") ?? "-"}", .Close(name) => "-$name", .Text(text) => text.clone() })
+    }
+    assert said == ["+a 1 > 0 >", "x & äA & y", "+b - -", "-b", "<z>", "-a"]
+    for text in ["<a", "<a b='", "<!-- x", "<a b", "&", "<", "<![CDATA[", "&#x;", "&#99999999;"] {
+        let (all, count) = (parts(text.clone()), 0u64)
+        while all.next() is .Some(_) { count += 1 }
+        assert count <= 1
+    }
+}

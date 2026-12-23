@@ -109,6 +109,8 @@ pub enum Then {
     Named { number: u64, name: Option<str> },
     /// The request can be done now that a model wrote what was missing in it.
     Worded { again: std.bytes.Bytes },
+    /// What was asked can be answered now.
+    Go(std.bytes.Bytes),
     /// Conversations from before Crucible.
     Brought(Vec<crucibled.bygone.Story>),
     /// Something to be seen in the turn that waits.

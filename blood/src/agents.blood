@@ -847,6 +847,7 @@ priv fn Agents.do_now(mut a: Agents, effect: crucibled.state.Effect, mut port: c
                         return engine.hear(thread, .Exited { error: .Some(message) })
                     },
                 }
+                prompt.text.push(crucibled.documents.told(engine.folder, attachments))
             }
             a.sessions[at].carry_out(effect, prompt, mut a.ids, now)
             a.sessions[at].serving.go_on(mut port, now)
@@ -914,7 +915,7 @@ priv fn Agents.deliver(mut a: Agents, thread: str, text: str, attachments: Vec<c
     let now = crucibled.engine.now()
     let prompt = try {
         let prompt = crucibled.speech.Prompt.new(crucibled.quotes.told(text), attachments)?
-        prompt.text = engine.told(record, prompt.text)
+        prompt.text = engine.told(record, "${prompt.text}${crucibled.documents.told(engine.folder, attachments)}")
         a.open(record, mut port, now)?
         prompt
     } catch {

@@ -209,8 +209,10 @@ pub fn answer(asked: Asked, about: About, terminals: u64, mut engine: crucibled.
         none(mut out, id, "listening", "programs")
     } else if asked.call == "skills" {
         none(mut out, id, "skills", "skills")
-    } else if asked.call == "clones" {
-        none(mut out, id, "clones", "clones")
+    } else if engine.answer_move(asked)? {
+        said(mut out, id, "done", [])?
+    } else if asked.call == "logs" {
+        said(mut out, id, "logs", [("lines", std.json.encode(crucibled.log.tail(engine.log, asked.message.field("lines")?.as_u64()?)?))])?
     } else if asked.call == "shutdown" {
         Letter.reply(mut out, id, "shutting_down").respond(mut out)
     } else {

@@ -23,19 +23,35 @@ pub enum Known {
     Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
     Dropped(crucibled.storage.Dropped),
     Bygone(crucibled.bygone.Asked),
+    Files(Vec<crucibled.model.Attachment>),
+}
+
+priv const NO_ID: crucibled.Refusal = crucibled.Refusal { kind: "invalid", message: "malformed control message: an id is none" }
+
+priv fn id(asked: std.json.Cursor, name: str) -> str fails { crucibled.Refusal, std.json.Bad } {
+    let named = asked.field(name)?.as_str()?
+    crucibled.model.id(named) catch { std.Malformed { .. } => fail NO_ID.clone() }
 }
 
 /// So many are done at the same time.
 pub const MOST: u64 = 16
 
 /// Takes in what a client asked, if it is something for them.
-pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand> needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
-    let kept = std.bytes.Bytes.new()
-    kept.push_bytes(payload)
+pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], common: crucibled.common.Common, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand> needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     let known: Known = match asked.call {
         "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" => .Nothing,
         "local" | "local_model" | "llama" | "load" => .Nothing,
-        "storage" | "clear" | "clean_storage" | "remove_leftover" | "last_storage" => .Nothing,
+        "storage" | "clear" | "clean_storage" | "remove_leftover" | "last_storage" | "attach" => .Nothing,
+        "run" => {
+            let body = asked.message.field("body")?
+            let command = body.field("command")?.as_str()?
+            if command != "send" && command != "change_queued" { return .None }
+            let .Some(all) = body.opt_field("attachments")? else { return .None }
+            let files = all.decode<Vec<crucibled.model.Attachment>>()?
+            // A large document takes a while, which nothing else should have to wait for.
+            if !crucibled.documents.has_new("${engine.folder}\\attachments", files) { return .None }
+            .Files(files)
+        },
         "known_projects" | "bring_threads" | "agent_sessions" | "bring_session" | "forget_session" => {
             let (project, root) = ("", "")
             if asked.call != "known_projects" {
@@ -45,6 +61,14 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
             }
             let place = agents.temporary()
             .Bygone(crucibled.bygone.Asked { workers: agents.workers(), project, root, home: engine.home.clone(), temporary: place })
+        },
+        "move_thread" | "switch_thread" | "skip_setup" | "hand_out" | "take_over" | "reach_repository" | "create_project" => .Nothing,
+        "clone_project" | "clone_beside" => {
+            // From now on, it is in the list.
+            let beside = asked.call == "clone_beside"
+            let project = id(asked.message, if beside { "clone" } else { "project" })?
+            crucibled.clones.begin(common, project, asked.message.field("folder")?.as_str()?, if beside { "" } else { asked.message.opt_str("within")? ?? "" })?
+            .Nothing
         },
         "search_threads" => .Fresh(engine.unsorted()?),
         "spent" | "spent_elsewhere" | "count_elsewhere" => .Costs { sources: agents.sources(), prices: agents.accounts.prices() },
@@ -63,6 +87,8 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
         },
         _ => return .None,
     }
+    let kept = std.bytes.Bytes.new()
+    kept.push_bytes(payload)
     .Some(Errand { client, id: asked.id, call: asked.call.clone(), payload: kept, known })
 }
 
@@ -215,6 +241,54 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "remove_leftover" => {
             let unsaved = crucibled.storage.remove_leftover(common, asked.field("path")?.as_str()?, asked.opt_bool("discard")? ?? false)?
             crucibled.messages.said(mut out, e.id, "removed_worktree", [("unsaved", std.json.encode(unsaved))])?
+        },
+        "run" => {
+            if e.known is .Files(files) { crucibled.documents.prepare(common, files) }
+            return .Go(e.payload.clone())
+        },
+        "move_thread" => {
+            crucibled.moves.move_thread(common, id(asked, "thread")?, asked.opt_str("branch")?, asked.field("carry")?.as_bool()?)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
+        },
+        "switch_thread" => {
+            crucibled.moves.switch_thread(common, id(asked, "thread")?, asked.field("branch")?.as_str()?, asked.opt_bool("create")? ?? false)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
+        },
+        "skip_setup" => {
+            crucibled.moves.skip_setup(common, id(asked, "thread")?)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
+        },
+        "hand_out" => crucibled.messages.said(mut out, e.id, "parcel", crucibled.moves.hand_out(common, id(asked, "thread")?, id(asked, "handover")?)?)?,
+        "take_over" => {
+            let parcel = asked.field("parcel")?.decode<crucibled.moves.Parcel>()?
+            let thread = crucibled.moves.take_over(common, parcel, id(asked, "project")?, asked.field("account")?.as_str()?, asked.field("from")?.as_str()?, asked.field("story")?.as_str()?)?
+            crucibled.messages.said(mut out, e.id, "taken_over", [("thread", "\"$thread\"")])?
+        },
+        "reach_repository" => {
+            crucibled.clones.reach(asked.field("address")?.as_str()?)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
+        },
+        "create_project" => {
+            let seq = crucibled.clones.create(common, id(asked, "project")?, asked.field("folder")?.as_str()?)?
+            crucibled.messages.said(mut out, e.id, "accepted", [("seq", "$seq")])?
+        },
+        "clone_project" => {
+            let project = id(asked, "project")?
+            defer crucibled.clones.end(common, project)
+            let seq = crucibled.clones.clone_project(common, project, asked.field("address")?.as_str()?, asked.field("folder")?.as_str()?, asked.opt_str("within")? ?? "")?
+            crucibled.messages.said(mut out, e.id, "accepted", [("seq", "$seq")])?
+        },
+        "clone_beside" => {
+            let clone = id(asked, "clone")?
+            defer crucibled.clones.end(common, clone)
+            crucibled.clones.clone_beside(common, id(asked, "project")?, clone, asked.field("address")?.as_str()?, asked.field("folder")?.as_str()?)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
+        },
+        "attach" => {
+            let written = asked.field("data")?.as_str()?
+            let data = std.enc.base64_decode_vec(written, .Standard) catch { std.Malformed { .. } => fail crucibled.invalid("the file is not written as base64") }
+            let kept = crucibled.pictures.keep(common.folder, asked.field("name")?.as_str()?, data, asked.opt_bool("whole")? ?? false, asked.opt_bool("file")? ?? false)?
+            crucibled.messages.said(mut out, e.id, "attached", [("attachment", std.json.encode(kept))])?
         },
         "known_projects" => {
             if e.known is .Bygone(it) { crucibled.messages.said(mut out, e.id, "known_projects", [("projects", std.json.encode(crucibled.bygone.projects(common, it)?))])? }

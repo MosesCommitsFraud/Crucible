@@ -986,7 +986,8 @@ const OWN: &[Scene] = &[
     }),
     ("file-unfetched", |app| {
         previews::afar(app);
-        let path = previews::open_afar(app, "docs/report.pdf");
+        // Not a PDF: that is for another program on Linux, so nothing is brought here.
+        let path = previews::open_afar(app, "docs/interview.wav");
         app.afar.bring(&path, Err(Failure::from(Reason::NoFile).into()));
     }),
     ("file-sound", |app| previews::open(app, "interview.wav", &previews::silence(83))),

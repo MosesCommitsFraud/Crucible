@@ -1,0 +1,336 @@
+/// Services that only write, asked with the user's own key: one question at a time, and no agent. The key stays here: a
+/// window only learns that there is one. As in Rust (`apps/daemon/src/generators.rs`), and in the same file.
+namespace crucibled.generators
+
+priv const FILE: str = "generators.json"
+/// In seconds.
+priv const LISTING: u64 = 25
+priv const WRITING: u64 = 120
+/// Anthropic gives its models in pages of this many, and this many pages are enough.
+priv const PAGE: u64 = 1000
+priv const PAGES: u64 = 10
+/// The most a service writes at once. Anthropic wants to hear it.
+priv const LONGEST: u64 = 8192
+/// The most of what a service says about a mistake.
+priv const REASON: u64 = 300
+priv const VERSION: str = "2023-06-01"
+
+/// How such a service is asked: as OpenAI does it, and most others after it, or as Anthropic does.
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Kind { OpenAi, Anthropic }
+
+@derive(std.Json, std.Eq)
+pub struct Generator {
+    /// No account has the same. It gets one if it is empty.
+    pub id: str = "",
+    pub kind: Kind = Kind.OpenAi,
+    /// What the user calls it, or empty.
+    pub name: str = "",
+    /// Without what is asked for, such as `https://api.openai.com/v1`.
+    pub url: str = "",
+    /// An empty one from a window leaves the one that is there, for the same address.
+    @std.Json(omit_empty: true) pub key: str = "",
+    /// Where the key is read from instead.
+    @std.Json(omit_empty: true) pub key_from: Option<crucibled.agents.SecretReference>,
+    pub has_key: bool = false,
+    pub off: bool = false,
+    /// Those it had when it was last asked.
+    @std.Json(default: true) pub models: Vec<crucibled.speech.Model>,
+}
+
+/// The services everybody knows: which logo they have, their name and their address.
+priv const KNOWN: [(str, str, Kind, str); 3] = [
+    ("openai", "OpenAI", Kind.OpenAi, "https://api.openai.com/v1"),
+    ("openrouter", "OpenRouter", Kind.OpenAi, "https://openrouter.ai/api/v1"),
+    ("anthropic", "Anthropic", Kind.Anthropic, "https://api.anthropic.com/v1"),
+]
+/// Any other that is asked as OpenAI is.
+priv const OTHER: str = "openai-compatible"
+
+priv fn bare(url: str) -> str {
+    let end = url.len()
+    while end > 0 && url.byte(end - 1) == '/' { end -= 1 }
+    url[0..end].clone()
+}
+
+/// The server with its port.
+priv fn Generator.host(g: Generator) -> str {
+    let (_, rest) = crucibled.git.cut(g.url, "://") ?? ("", g.url.clone())
+    std.text.split(rest, "/")[0].clone()
+}
+
+pub fn Generator.called(g: Generator) -> str {
+    if g.name != "" { return g.name.clone() }
+    for (_, name, kind, url) in KNOWN { if kind == g.kind && url == bare(g.url) { return name.clone() } }
+    g.host()
+}
+
+/// Which logo it has.
+pub fn Generator.brand(g: Generator) -> str {
+    if g.kind == .Anthropic { return "anthropic" }
+    let (name, port) = crucibled.git.cut(g.host(), ":") ?? (g.host(), "")
+    if name == "openrouter.ai" || std.text.ends_with(name, ".openrouter.ai") { return "openrouter" }
+    if name == "api.openai.com" { return "openai" }
+    if port == "11434" || std.text.contains(name, "ollama") { "ollama" } else { OTHER }
+}
+
+/// The same as somebody who can write, and nothing else.
+pub fn Generator.candidate(g: Generator) -> crucibled.classes.Candidate {
+    crucibled.classes.Candidate { id: g.id.clone(), kind: g.brand(), service: true, works: !g.off, writes: !g.off, models: g.models.clone(), efforts: [] }
+}
+
+pub struct Generators { priv file: str, pub all: Vec<Generator> }
+
+pub fn Generators.open(folder: str) -> Generators needs { crucibled.win.Sys, std.sys.Fs } {
+    let file = "$folder\\$FILE"
+    let all: Vec<Generator> = if crucibled.private.read(file) is .Some(text) { std.json.decode<Vec<Generator>>(text) catch { std.json.Bad { .. } => [] } } else { [] }
+    Generators { file, all }
+}
+
+pub fn Generators.none(folder: str) -> Generators { Generators { file: "$folder\\$FILE", all: [] } }
+
+/// As a window may see them.
+pub fn Generators.shown(g: Generators) -> Vec<Generator> { g.all.map { it => Generator { has_key: it.key != "" || it.key_from is .Some(_), key: "", ..it.clone() } } }
+
+pub fn one(all: Vec<Generator>, id: str) -> Generator fails { crucibled.Refusal } {
+    for it in all { if it.id == id { return it.clone() } }
+    fail crucibled.Refusal.because(.NoGenerator)
+}
+
+/// What a window wants to keep, as it was meant: with the key from before, and with an id that is not `taken`.
+pub fn complete(all: Vec<Generator>, wanted: Generator, taken: Vec<str>) -> Generator fails { crucibled.Refusal } {
+    let new = checked(wanted)?
+    if (all.find_index { it => it.id == new.id }) is .Some(at) {
+        // The key goes nowhere but where it was meant for.
+        if new.key == "" && new.key_from is .None && all[at].url == new.url { new.key = all[at].key.clone() }
+        return new
+    }
+    let base = new.brand()
+    new.id = base.clone()
+    let more = 2u64
+    while taken.contains(new.id) || (all.find_index { it => it.id == new.id }) is .Some(_) {
+        new.id = "$base-$more"
+        more += 1
+    }
+    new
+}
+
+/// With its models. Takes the place of the one with the same id.
+pub fn Generators.put(mut g: Generators, new: Generator) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let all = g.all.clone()
+    if (all.find_index { it => it.id == new.id }) is .Some(at) { all[at] = new.clone() } else { all.push(new.clone()) }
+    g.keep(all)?
+}
+
+pub fn Generators.switch(mut g: Generators, id: str, on: bool) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let all = g.all.clone()
+    let .Some(at) = all.find_index { it => it.id == id } else { fail crucibled.Refusal.because(.NoGenerator) }
+    all[at].off = !on
+    g.keep(all)?
+}
+
+pub fn Generators.forget(mut g: Generators, id: str) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } { g.keep(g.all.filter { it => it.id != id })? }
+
+/// Takes away the keys that are read from there.
+pub fn Generators.forget_secrets(mut g: Generators, store: str) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let all = g.all.clone()
+    let changed = false
+    for it in mut all {
+        if !(it.key_from is .Some(from) && from.store == store) { continue }
+        it.key_from = .None
+        changed = true
+    }
+    if changed { g.keep(all)? }
+}
+
+priv fn Generators.keep(mut g: Generators, all: Vec<Generator>) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    crucibled.private.write(g.file, crucibled.bytes_of(std.json.encode_pretty(all)).view_of())?
+    g.all = all.clone()
+}
+
+priv fn checked(it: Generator) -> Generator fails { crucibled.Refusal } {
+    let url = bare(std.text.trim(it.url))
+    let rest = ""
+    for scheme in ["https://", "http://"] { if std.text.starts_with(url, scheme) { rest = url[scheme.len()..url.len()].clone() } }
+    if rest == "" || !crucibled.is_graphic(rest) || std.text.contains(rest, "@") || std.text.contains(rest, "?") || std.text.contains(rest, "#") {
+        fail crucibled.Refusal.because(.BadAddress)
+    }
+    if it.key_from is .Some(from) && !crucibled.secrets.is_reference(from.path) { fail crucibled.Refusal.because(.NoSecret) }
+    let key = if it.key_from is .Some(_) { "" } else { std.text.trim(it.key) }
+    // It becomes a line of the request.
+    if !crucibled.is_graphic(key) { fail crucibled.Refusal.because(.BadToken) }
+    Generator { url, key, name: std.text.trim(it.name), has_key: false, ..it.clone() }
+}
+
+/// The same with its key, wherever that is.
+pub fn Generator.opened(g: Generator, common: crucibled.common.Common) -> Generator needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Some(from) = g.key_from else { return g.clone() }
+    let key = std.text.trim(crucibled.secrets.get(common, from)?)
+    if !crucibled.is_graphic(key) { fail crucibled.Refusal.because(.BadToken) }
+    Generator { key, ..g.clone() }
+}
+
+/// What went wrong, in words for whoever set it up.
+fn refused(called: str, status: u64, answer: str) -> str {
+    let why = match status {
+        401 | 403 => "rejected the API key",
+        404 => "could not find that model or address",
+        429 => "is asked too often right now",
+        _ => "answered with status $status",
+    }
+    let more = std.text.trim(crucibled.speech.some(crucibled.wire.parsed(answer).root().get("error"), "message"))
+    if more == "" { "$called $why" } else { "$called $why: ${first_letters(more, REASON)}" }
+}
+
+priv fn first_letters(text: str, most: u64) -> str {
+    let count = 0u64
+    for (at, _) in std.text.char_indices(text) {
+        if count == most { return text[0..at].clone() }
+        count += 1
+    }
+    text.clone()
+}
+
+/// What `path` answers. A service that does not do what it is asked for says why.
+priv fn Generator.ask(g: Generator, common: crucibled.common.Common, path: str, body: Option<str>, patience: u64) -> str
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let headers: Vec<str> = []
+    if g.kind == .Anthropic {
+        headers.push("x-api-key: ${g.key}")
+        headers.push("anthropic-version: $VERSION")
+    } else if g.key != "" { headers.push("Authorization: Bearer ${g.key}") }
+    let called = g.called()
+    let asked = crucibled.web.Asked { method: if body is .Some(_) { "POST" } else { "GET" }, url: "${g.url}$path", headers, body: body.clone(), patience }
+    let answer = crucibled.web.send(common.places, asked) catch {
+        crucibled.programs.Trouble { missing, why } => {
+            if missing { fail crucibled.conflict("curl is missing") }
+            crucibled.log.note(common.log, "$called: $why")
+            fail crucibled.conflict("could not reach $called. Check the address and your connection")
+        },
+    }
+    if !answer.went() { fail crucibled.conflict(refused(called, answer.status, answer.text)) }
+    let _ = std.json.Doc.parse(answer.text) catch { std.json.Bad { .. } => fail crucibled.conflict("$called gave an answer that cannot be read") }
+    answer.text
+}
+
+pub fn Generator.list(g: Generator, common: crucibled.common.Common) -> Vec<crucibled.speech.Model> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let models: Vec<crucibled.speech.Model> = []
+    let after = ""
+    for _ in 0..PAGES {
+        let path = if g.kind == .OpenAi { "/models" } else if after == "" { "/models?limit=$PAGE" } else { "/models?limit=$PAGE&after_id=$after" }
+        let answer = crucibled.wire.parsed(g.ask(common, path, .None, LISTING)?)
+        if !models_in(answer, mut models) { fail crucibled.conflict("${g.called()} did not say its models") }
+        let next = crucibled.speech.text(answer.root(), "last_id")
+        if !crucibled.speech.is_true(answer.root(), "has_more") || next == "" || next == after || !crucibled.has_only(next, "-_.") { break }
+        after = next
+    }
+    models.sort_by_key { it => it.id.clone() }
+    models
+}
+
+/// Adds those that are new. False if it names none at all.
+fn models_in(answer: std.json.Doc, mut models: Vec<crucibled.speech.Model>) -> bool {
+    let .Some(data) = answer.root().get("data") else { return false }
+    if !data.is_array() { return false }
+    for i in 0..data.len() {
+        let .Some(it) = data.at(i) else { continue }
+        let id = std.text.trim(crucibled.speech.text(it, "id"))
+        if id == "" || (models.find_index { one => one.id == id }) is .Some(_) { continue }
+        // The first of them that is a text counts, even if there is nothing in it.
+        let name: Option<str> = .None
+        for key in ["display_name", "name"] { if name is .None && it.get(key) is .Some(one) { name = one.as_str() } }
+        let name = std.text.trim(name ?? "")
+        models.push(crucibled.speech.Model.new(id, if name == "" { id } else { name }))
+    }
+    true
+}
+
+/// What the model says to that.
+pub fn Generator.write(g: Generator, common: crucibled.common.Common, model: str, said: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let anthropic = g.kind == .Anthropic
+    let body = "\"model\":${std.json.encode(model)},\"messages\":[{\"role\":\"user\",\"content\":${std.json.encode(said)}}]"
+    if anthropic { body = "\"max_tokens\":$LONGEST,$body" }
+    let answer = crucibled.wire.parsed(g.ask(common, if anthropic { "/messages" } else { "/chat/completions" }, .Some("{$body}"), WRITING)?)
+    let (text, cut) = if anthropic { by_anthropic(answer) } else { by_openai(answer) }
+    if cut { fail crucibled.conflict("${g.called()} reached the most it may write") }
+    if text == "" { fail crucibled.conflict("${g.called()} said nothing") }
+    text
+}
+
+fn by_openai(answer: std.json.Doc) -> (str, bool) {
+    let .Some(choices) = answer.root().get("choices") else { return ("", false) }
+    let .Some(first) = choices.at(0) else { return ("", false) }
+    (std.text.trim(crucibled.speech.some(first.get("message"), "content")), crucibled.speech.text(first, "finish_reason") == "length")
+}
+
+fn by_anthropic(answer: std.json.Doc) -> (str, bool) {
+    let all = ""
+    if answer.root().get("content") is .Some(parts) && parts.is_array() {
+        for i in 0..parts.len() { if parts.at(i) is .Some(it) && crucibled.speech.text(it, "type") == "text" { all.push(crucibled.speech.text(it, "text")) } }
+    }
+    (std.text.trim(all), crucibled.speech.text(answer.root(), "stop_reason") == "max_tokens")
+}
+
+/// The answer to a question as an agent would be asked it. Without its images: what is asked for can be told from the words.
+pub fn Generator.errand(g: Generator, common: crucibled.common.Common, e: crucibled.speech.Errand) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let words = "${e.prompt.text}\n\nAnswer with nothing but a JSON object that follows this JSON Schema:\n${e.shape}"
+    let said = g.opened(common)?.write(common, e.model, words)?
+    crucibled.speech.object_in(said) ?? fail crucibled.conflict("the answer is not JSON")
+}
+
+priv fn mine(kind: Kind, url: str) -> Generator { Generator { id: "mine", kind, url: url.clone(), key: "k3y", key_from: .None, models: [] } }
+
+test "a service is known by its address" {
+    for (brand, name, kind, url) in KNOWN { assert mine(kind, url).brand() == brand && mine(kind, url).called() == name }
+    let ollama = mine(.OpenAi, "http://localhost:11434/v1")
+    assert ollama.brand() == "ollama" && ollama.called() == "localhost:11434"
+    let own = Generator { name: "Mine", ..mine(.OpenAi, "http://localhost:1234/v1") }
+    assert own.brand() == OTHER && own.called() == "Mine"
+}
+
+test "a service that does not want to says why" {
+    assert refused("Mine", 401, "{\"error\":{\"message\":\"Incorrect API key.\"}}") == "Mine rejected the API key: Incorrect API key."
+    assert refused("Mine", 500, "\"broken\"") == "Mine answered with status 500" && refused("Mine", 404, "") == "Mine could not find that model or address"
+    let long = std.text.repeat("ä", 400)
+    assert refused("Mine", 429, "{\"error\":{\"message\":\"$long\"}}") == "Mine is asked too often right now: ${std.text.repeat("ä", 300)}"
+}
+
+priv fn doc(text: str) -> std.json.Doc { crucibled.wire.parsed(text) }
+
+test "models and answers are read as both say them" {
+    let models: Vec<crucibled.speech.Model> = []
+    assert models_in(doc("{\"data\":[{\"id\":\"small\"},{\"id\":\"large\",\"name\":\"The large one\"},{\"id\":\" \"},{\"id\":\"small\",\"name\":\"x\"},{\"id\":\"c\",\"display_name\":\" \",\"name\":\"C\"}]}"), mut models)
+    assert models.map { it => "${it.id}=${it.name}" } == ["small=small", "large=The large one", "c=c"]
+    assert !models_in(doc("{}"), mut models) && !models_in(doc("{\"data\":{}}"), mut models)
+    assert by_openai(doc("{\"choices\":[{\"message\":{\"content\":\" OK \"},\"finish_reason\":\"length\"}]}")) == ("OK", true) && by_openai(doc("{}")) == ("", false)
+    assert by_anthropic(doc("{\"content\":[{\"type\":\"thinking\",\"text\":\"x\"},{\"type\":\"text\",\"text\":\" O\"},{\"type\":\"text\",\"text\":\"K \"}],\"stop_reason\":\"max_tokens\"}")) == ("OK", true)
+}
+
+/// Why it was refused, or nothing.
+priv fn reason(all: Vec<Generator>, it: Generator) -> str {
+    try {
+        let _ = complete(all, it, [])?
+        ""
+    } catch { crucibled.Refusal { reason, .. } => reason ?? "?" }
+}
+
+test "a key goes only where it was meant for" {
+    try {
+        let wanted = Generator { id: "", ..mine(.OpenAi, "https://api.openai.com/v1/") }
+        let first = complete([], wanted, ["openai"])?
+        assert first.id == "openai-2" && first.url == "https://api.openai.com/v1"
+        let all: Vec<Generator> = [first.clone()]
+        let shown = Generators { file: "", all: all.clone() }.shown()
+        assert shown[0].key == "" && shown[0].has_key
+        let again = complete(all, Generator { name: " Mine ", ..shown[0].clone() }, [])?
+        assert again.key == "k3y" && again.id == "openai-2" && again.name == "Mine" && !again.has_key
+        assert complete(all, Generator { url: "http://localhost/v1", ..shown[0].clone() }, [])?.key == ""
+        let from = crucibled.agents.SecretReference { store: "work", path: "op://a/b/key" }
+        assert complete(all, Generator { key_from: .Some(from), ..again.clone() }, [])?.key == ""
+        assert complete(all, wanted, [])?.id == "openai"
+        for url in ["", "api.openai.com", "https://", "https://a:b@c.org", "http://a?b", "http://a b"] { assert reason(all, Generator { url: url.clone(), ..wanted.clone() }) == "bad_address" }
+        assert reason(all, Generator { key: "a\nHost: b", ..wanted.clone() }) == "bad_token"
+        assert reason(all, Generator { key_from: .Some(crucibled.agents.SecretReference { store: "work", path: "a" }), ..wanted }) == "no_secret"
+    } catch { crucibled.Refusal { .. } => assert false }
+}

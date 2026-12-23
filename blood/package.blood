@@ -73,6 +73,23 @@ Package {
             "connect",
             "WSAPoll",
             "closesocket",
+            "bind",
+            "GetSystemTimes",
+            "GlobalMemoryStatusEx",
+            "GetTickCount64",
+            "GetSystemInfo",
+            "FindFirstVolumeW",
+            "FindNextVolumeW",
+            "FindVolumeClose",
+            "GetVolumePathNamesForVolumeNameW",
+            "GetDriveTypeW",
+            "GetVolumeInformationW",
+            "GetSystemPowerStatus",
+            "WTSQuerySessionInformationW",
+            "WTSFreeMemory",
+            "GetIfTable2",
+            "FreeMibTable",
+            "GetAdaptersAddresses",
             "CoInitializeEx",
             "CoUninitialize",
             "IUnknown_Set",
@@ -104,7 +121,7 @@ Package {
             "IWICBitmapFrameEncode_Commit_Proxy",
             "IWICBitmapEncoder_Commit_Proxy",
         ]
-        windows: Link { libs: ["advapi32", "ws2_32", "iphlpapi", "ntdll", "ole32", "shlwapi", "windowscodecs"] }
+        windows: Link { libs: ["advapi32", "ws2_32", "iphlpapi", "ntdll", "wtsapi32", "ole32", "shlwapi", "windowscodecs"] }
     }
     deps: [Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }]
 }

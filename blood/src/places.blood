@@ -36,7 +36,7 @@ pub fn Engine.known_place(e: Engine, thread: str) -> Option<crucibled.desk.Place
         }
     }
     .Some(crucibled.desk.Place {
-        folder: it.workdir.clone(), thread: it.id.clone(), repository, base: it.base.clone(), trusted, busy: e.is_busy(it.workdir),
+        folder: it.workdir.clone(), thread: it.id.clone(), repository, base: it.base.clone(), trusted, busy: e.is_busy(it.workdir), chores: e.state.terms.chores.clone(),
     })
 }
 
@@ -52,7 +52,7 @@ priv fn Engine.is_busy(e: Engine, folder: str) -> bool {
 /// The folder of a project.
 pub fn Engine.project_place(e: Engine, project: str) -> crucibled.desk.Place fails { crucibled.Refusal } {
     let .Some(kept) = e.state.projects.get_view(project) else { fail crucibled.Refusal.because(.NoProject) }
-    crucibled.desk.Place { folder: kept.it.root.clone(), trusted: kept.it.trusted }
+    crucibled.desk.Place { folder: kept.it.root.clone(), trusted: kept.it.trusted, chores: e.state.terms.chores.clone() }
 }
 
 /// What there is to know for asking about a thread's pull request.

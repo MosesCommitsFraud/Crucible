@@ -4,6 +4,8 @@ namespace crucibled.hooks
 /// What a commit or a push of a thread is at. All of it is empty while Git itself works.
 @derive(std.Eq)
 pub struct Underway {
+    /// The message is being written.
+    pub writing: bool = false,
     /// The hook that runs, such as `pre-commit`, and since when.
     pub hook: Option<(str, u64)> = Option.None,
     /// The line said last.
@@ -12,6 +14,7 @@ pub struct Underway {
 
 pub fn Underway.json(u: Underway) -> str {
     let fields: Vec<str> = []
+    if u.writing { fields.push("\"writing\":true") }
     if u.hook is .Some((name, at)) { fields.push("\"hook\":[${std.json.encode(name)},$at]") }
     if u.said is .Some(line) { fields.push("\"said\":${std.json.encode(line)}") }
     "{${std.text.join(fields, ",")}}"

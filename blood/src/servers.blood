@@ -29,7 +29,7 @@ pub fn is_about(call: str) -> Option<Of> {
     match call {
         "pulls" | "pull_detail" | "pull_diff" | "act_on_pull" | "take_pull" | "review_pull" | "pull_options" | "edit_pull" | "merge_on_page" | "discuss" | "check_log" | "pull_artifacts" => .Some(.Project),
         "issues" | "issue_detail" | "issue_templates" | "create_issue" | "act_on_issue" | "releases" | "release_detail" | "save_release" | "delete_release" => .Some(.Project),
-        "runs" | "run_detail" | "act_on_run" | "project_folders" | "publish_project" => .Some(.Project),
+        "runs" | "run_detail" | "act_on_run" | "project_folders" | "publish_project" | "suggest" | "release_notes" => .Some(.Project),
         "pull" | "ready_pull" | "merge_pull" => .Some(.Thread),
         // It is about a thread, but asked whether or not there is one.
         "underway" => .Some(.Nobody),
@@ -121,6 +121,12 @@ pub fn answer(common: crucibled.common.Common, call: str, wanted: Wanted, asked:
             let made = create_issue(common, repo, crucibled.forge.IssueTemplate { title: asked.field("title")?.as_str()?, body: asked.opt_str("body")? ?? "", labels, assignees })?
             crucibled.messages.said(mut out, id, "issue", [("number", "$made")])?
         },
+        "suggest" => crucibled.messages.whole(mut out, id, "suggested", std.json.encode(suggest(common, repo, asked)?)),
+        "release_notes" => {
+            if repo.kind != .GitHub { fail not_offered() }
+            let (name, body) = crucibled.github.release_notes(common, repo, asked.field("tag")?.as_str()?, asked.opt_str("target")? ?? "")?
+            crucibled.messages.said(mut out, id, "release_notes", [("name", std.json.encode(name)), ("body", std.json.encode(body))])?
+        },
         "releases" => crucibled.messages.said(mut out, id, "releases", [("releases", std.json.encode(releases(common, repo)?))])?,
         "release_detail" => crucibled.messages.whole(mut out, id, "release_detail", std.json.encode(release_detail(common, repo, crucibled.github.named(asked.field("tag")?.as_str()?)?)?)),
         "runs" => crucibled.messages.said(mut out, id, "runs", [("runs", std.json.encode(runs(common, repo)?))])?,
@@ -182,24 +188,29 @@ pub fn seen(mut out: std.bytes.Bytes, id: u64, it: crucibled.github.Seen) fails 
     crucibled.messages.said(mut out, id, "pull", [("pull", pull), ("missing", if it is .Missing { "true" } else { "false" })])?
 }
 
-/// Opens a pull request for the branch that is on the server by now.
+/// Opens a pull request for the branch that is on the server by now. With `write`, a model writes what is left empty.
 pub fn open_pull(common: crucibled.common.Common, wanted: Wanted, asked: std.json.Cursor, id: u64, mut out: std.bytes.Bytes)
-    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
     let found = crucibled.repository.outgoing(wanted.about.folder, wanted.base)?
     let .Some(found) = found else { fail crucibled.Refusal.because(.NoBranch) }
     let .Some(branch) = found.branch else { fail crucibled.Refusal.because(.NoBranch) }
     let .Some(onto) = found.onto else { fail crucibled.Refusal.because(.NoBranch) }
+    let (title, body) = (std.text.trim(asked.field("title")?.as_str()?), std.text.trim(asked.opt_str("body")? ?? ""))
+    if (asked.opt_bool("write")? ?? false) && (title == "" || body == "") {
+        let .Describing(of) = common.ask(.Describing { thread: asked.field("thread")?.as_str()? })? else { fail crucibled.Refusal.because(.Stopping) }
+        let written = of.words(common, wanted.about.folder, found)
+        if title == "" { title = written.0.clone() }
+        if body == "" { body = written.1.clone() }
+    }
     let repo = crucibled.forge.Repo.open(common, wanted.about)
-    open(common, repo, branch, onto, std.text.trim(asked.field("title")?.as_str()?), std.text.trim(asked.opt_str("body")? ?? ""), asked.opt_bool("draft")? ?? false)?
+    open(common, repo, branch, onto, title, body, asked.opt_bool("draft")? ?? false)?
     seen(mut out, id, pull(common, repo))?
 }
 
 /// Whether it can be opened like this at all. Said before anything is pushed.
 pub fn is_fit_to_open(asked: std.json.Cursor) fails { crucibled.Refusal, std.json.Bad } {
     let (title, body) = (std.text.trim(asked.field("title")?.as_str()?), std.text.trim(asked.opt_str("body")? ?? ""))
-    // A model would write what is left empty. That is not here yet: it belongs to what writes texts (`engine/writing.rs`).
-    if (asked.opt_bool("write")? ?? false) && (title == "" || body == "") { fail crucibled.unknown("open_pull with write") }
-    if title == "" { fail crucibled.invalid("a pull request needs a title") }
+    if title == "" && !(asked.opt_bool("write")? ?? false) { fail crucibled.invalid("a pull request needs a title") }
     if crucibled.credits.credits_agent(body) || crucibled.credits.credits_agent(title) { fail crucibled.Refusal.because(.CreditsAgent) }
 }
 

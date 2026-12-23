@@ -40,7 +40,7 @@ priv fn Flow.dispose(mut f: Flow, b: Browsers, conn: u64, context: str) needs { 
 }
 
 /// Makes a video until somebody wants to have it, or it is forgotten.
-fn Flow.make_film(mut f: Flow, b: Browsers, tab: Way, videos: crucibled.overview.Videos, to: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+fn Flow.make_film(mut f: Flow, b: Browsers, tab: Way, videos: crucibled.overview.Videos, to: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     let conn = tab.reach.conn
     let studio = try {
         let made = f.call(b, root(conn), "Target.createBrowserContext", "{}")?
@@ -142,7 +142,7 @@ priv fn Flow.set_up(mut f: Flow, b: Browsers, tab: Way, context: str, videos: cr
 
 /// The video as a file, and whether it was cut off because it got too large. Without `tab` if that is closed. `busy` is the
 /// picture that is being taken in, and `newest` the one after it.
-priv fn Flow.written(mut f: Flow, b: Browsers, id: str, tab: Option<Way>, studio: Studio, busy: u64, newest: Option<Shown>) -> (str, bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+priv fn Flow.written(mut f: Flow, b: Browsers, id: str, tab: Option<Way>, studio: Studio, busy: u64, newest: Option<Shown>) -> (str, bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     if tab is .Some(_) { f.leave(b, studio.hand) } else { f.forget(b, studio.hand) }
     if busy != 0 { let _ = f.wait(LAST) { it => if it is .Answer { id, .. } && id == busy { Option.Some(true) } else { .None } } }
     if newest is .Some(it) { let _ = f.ask(b, studio.encoder, "Runtime.evaluate", in_studio(frame_of(it)), LAST) catch { crucibled.Refusal { .. } => "" } }

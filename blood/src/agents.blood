@@ -139,7 +139,7 @@ pub struct Agents {
     priv parting: Vec<crucibled.win.Pipe>,
     /// At most one.
     priv asking: Vec<Asking>,
-    priv local: crucibled.speech.Local,
+    pub local: crucibled.speech.Local,
     priv later: Vec<Later>,
     /// Something of that may be able to go on.
     priv hurries: bool,
@@ -178,6 +178,9 @@ pub fn Agents.is_looking(a: Agents, account: Option<str>) -> bool {
     (a.probes.find_index { it => it.account == id }) is .Some(_) || a.unread.contains(id) || a.due.contains(id)
 }
 
+/// How often to see whether what speaks against looking at them is over, in milliseconds.
+priv const LOOKING: u64 = 10_000
+
 /// Asks all programs again what they are, apart from those that are not used.
 pub fn Agents.look(mut a: Agents, now: u64) {
     a.looks = true
@@ -187,10 +190,14 @@ pub fn Agents.look(mut a: Agents, now: u64) {
 
 /// The same now and then, as often as the user wants, and says when that is next. Nobody sees how they are without a
 /// window, and asking them all takes some power.
-pub fn Agents.look_after(mut a: Agents, now: u64) -> Option<u64> {
+pub fn Agents.look_after(mut a: Agents, chores: crucibled.overview.Chores, now: u64) -> Option<u64> needs { crucibled.win.Sys } {
     let every = a.accounts.upkeep().every * 1000
     if every == 0 { return .None }
-    if now >= a.begun + every { a.look(now) }
+    if now >= a.begun + every {
+        // Something speaks against it at the moment, such as an empty battery.
+        if crucibled.load.waits(chores) { return .Some(LOOKING) }
+        a.look(now)
+    }
     .Some(a.begun + every - now)
 }
 
@@ -320,7 +327,7 @@ fn Agents.go_ask(mut a: Agents, account: str, stage: u64, move found: crucibled.
 }
 
 /// Where the program of an account keeps its files.
-priv fn Agents.place(a: Agents, it: Account) -> crucibled.speech.Place {
+fn Agents.place(a: Agents, it: Account) -> crucibled.speech.Place {
     let environment: Vec<(str, str)> = []
     for one in a.places.environment { environment.push(variable(one)) }
     for one in it.environment() { environment.push(one.clone()) }
@@ -381,7 +388,7 @@ pub fn Agents.workers(a: Agents) -> Vec<crucibled.bygone.Worker> {
 }
 
 /// What the program of an account finds in its environment besides the usual.
-priv fn Agents.environment(a: Agents, it: Account) -> Vec<(str, str)> {
+fn Agents.environment(a: Agents, it: Account) -> Vec<(str, str)> {
     let more: Vec<(str, str)> = []
     for one in it.start().variables { if one.len() == 2 { more.push((one[0].clone(), one[1].clone())) } }
     // The user knows better than the registry.
@@ -532,7 +539,7 @@ priv fn Agents.look_around(mut a: Agents, mut port: crucibled.win.Port, now: u64
         if std.text.lower(name) == "ollama_host" { host = value }
     }
     let address = crucibled.opencode.address(host)
-    a.local = crucibled.speech.Local { address: address.clone(), models: [] }
+    a.local = crucibled.speech.Local { address: address.clone(), models: [], llama: a.local.llama.clone() }
     a.hurries = true
     let .Some(to) = crucibled.serving.port_of(address) else { return }
     let request = std.bytes.Bytes.new()
@@ -613,7 +620,7 @@ priv fn Agents.has_session(a: Agents, record: crucibled.model.Thread, spec: cruc
 }
 
 /// A new one for a server that only the daemon is to talk to. It is written nowhere.
-priv fn password() -> str needs { std.sys.Random, std.sys.Clock } {
+pub fn password() -> str needs { std.sys.Random, std.sys.Clock } {
     let all = ""
     // Each has 74 random bits.
     for _ in 0..2 { all.push(try { std.text.replace(std.Uuid.v7()?.text(), "-", "") } catch { std.os.Errno { .. } => "" }) }
@@ -646,6 +653,9 @@ pub fn Agents.help(mut a: Agents, need: crucibled.installs.Need, mut port: cruci
     let upkeep = a.accounts.upkeep()
     crucibled.installs.Known { versions, theirs, updates: upkeep.updates, installs: upkeep.installs, rests: !engine.works(), looks: a.is_looking(.None) }
 }
+
+/// Whether nothing starts with it now.
+fn Agents.is_held(a: Agents, kind: crucibled.speech.Kind) -> bool { a.held.contains(kind) }
 
 pub fn Agents.release(mut a: Agents, kind: crucibled.speech.Kind) {
     if (a.held.find_index { it => it == kind }) is .Some(at) { let _ = a.held.swap_remove(at) catch { std.NotFound { .. } => return } }

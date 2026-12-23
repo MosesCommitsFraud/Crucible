@@ -112,7 +112,7 @@ priv fn cut(text: str, most: u64) -> str {
     "${text[0..end]}\n…"
 }
 
-priv fn Flow.use_tab(mut f: Flow, b: Browsers, t: Way, name: str, arguments: std.json.Value) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+priv fn Flow.use_tab(mut f: Flow, b: Browsers, t: Way, name: str, arguments: std.json.Value) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match name {
         "browser_go" => {
             f.go(b, t, arguments)?

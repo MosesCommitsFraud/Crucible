@@ -175,7 +175,7 @@ priv fn end_box(move it: Box) needs { std.tasks.Tasks } {
 
 priv fn pass(boxes: Vec<Box>, to: u64, mail: Mail) { for it in boxes { if it.number == to { let _ = it.sink.send(mail.clone()) } } }
 
-priv fn Hub.take(mut h: Hub, move order: Order, b: Browsers, common: crucibled.common.Common, mut boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+priv fn Hub.take(mut h: Hub, move order: Order, b: Browsers, common: crucibled.common.Common, mut boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     match order {
         .Do { .. } | .Ended { .. } => (),
         .Pass { to, mail } => pass(boxes, to, mail),
@@ -269,7 +269,7 @@ priv fn Hub.listen(mut h: Hub, common: crucibled.common.Common, boxes: Vec<Box>)
 }
 
 /// Goes on with connecting where that has been taken or refused.
-priv fn Hub.join(mut h: Hub, at: u64, common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+priv fn Hub.join(mut h: Hub, at: u64, common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys } {
     if h.conns[at].joining == 0 || h.conns[at].path == "" { return }
     let joined: Option<bool> = if h.conns[at].pipe.len() > 0 { h.conns[at].pipe[0].joined() } else { .Some(false) }
     if joined is .None { return }
@@ -282,7 +282,7 @@ priv fn Hub.join(mut h: Hub, at: u64, common: crucibled.common.Common, boxes: Ve
 
 priv fn Conn.starts_reading(mut c: Conn) -> bool needs { crucibled.win.Sys } { c.pipe.len() > 0 && c.pipe[0].read() }
 
-priv fn Hub.arrived(mut h: Hub, at: u64, it: crucibled.win.Arrival, common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+priv fn Hub.arrived(mut h: Hub, at: u64, it: crucibled.win.Arrival, common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys } {
     if h.conns[at].pipe.len() > 0 && h.conns[at].pipe[0].key == it.key {
         match h.conns[at].pipe[0].done(it) {
             .Read { bytes } => {
@@ -313,7 +313,7 @@ priv fn Hub.arrived(mut h: Hub, at: u64, it: crucibled.win.Arrival, common: cruc
 }
 
 /// The connection ended, or there was none.
-priv fn Hub.lost(mut h: Hub, at: u64, common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+priv fn Hub.lost(mut h: Hub, at: u64, common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys } {
     let conn = h.conns[at].id
     common.browser.kept.with { mut it => it.alive.retain { id => id != conn } }
     if h.conns[at].pipe.len() > 0 { h.conns[at].pipe[0].close() }
@@ -324,7 +324,7 @@ priv fn Hub.lost(mut h: Hub, at: u64, common: crucibled.common.Common, boxes: Ve
 }
 
 /// Forgets what is over.
-priv fn Hub.settle(mut h: Hub, common: crucibled.common.Common) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+priv fn Hub.settle(mut h: Hub, common: crucibled.common.Common) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     let at = 0u64
     while at < h.conns.len() {
         let c = h.conns[at]
@@ -405,7 +405,7 @@ fn piece(bytes: [u8], at: u64) -> Option<Piece> {
 }
 
 /// Hears what came. False if the browser says no more.
-priv fn Hub.hear(mut h: Hub, at: u64, common: crucibled.common.Common, boxes: Vec<Box>) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+priv fn Hub.hear(mut h: Hub, at: u64, common: crucibled.common.Common, boxes: Vec<Box>) -> bool needs { crucibled.win.Sys } {
     // Taken out, so that messages can be read where they are.
     let read = std.mem.replace(mut h.conns[at].read, std.bytes.Bytes.new())
     let (seen, goes_on) = (0u64, true)
@@ -443,7 +443,7 @@ priv fn Hub.hear(mut h: Hub, at: u64, common: crucibled.common.Common, boxes: Ve
 }
 
 /// One message of the DevTools: an answer, or something a page or the browser tells.
-priv fn Hub.message(mut h: Hub, at: u64, bytes: [u8], common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+priv fn Hub.message(mut h: Hub, at: u64, bytes: [u8], common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys } {
     try {
         let all = std.json.Cursor.new(bytes)
         let (id, method, session): (Option<u64>, str, str) = (.None, "", "")

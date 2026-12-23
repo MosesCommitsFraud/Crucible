@@ -125,6 +125,14 @@ def issues(d):
 
 def others(d):
     ask = d.ask
+    d.says(["members/all", 0, json.dumps([{"username": "ana", "name": "Ana"}, {"username": "ben"}, {"name": "x"}]), ""])
+    for what in ("People", "Labels", {"References": "#"}, {"References": "!"}, {"References": "?"}):
+        for words in ("", " log in ", "7"):
+            ask("suggest", project=P, what=what, words=words)
+    d.says(["labels?", 1, "", "glab: 403 (HTTP 403)"])
+    ask("suggest", project=P, what="Labels", words="")
+    d.says()
+    ask("release_notes", project=P, tag="v2", target="main")
     ask("releases", project=P)
     for tag in ("v2", "a/b"):
         ask("release_detail", project=P, tag=tag)

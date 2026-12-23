@@ -165,16 +165,12 @@ priv fn snapshot(mut out: std.bytes.Bytes, id: u64, seq: u64, engine: crucibled.
     l.respond(mut out)
 }
 
-/// How short texts are written in a new installation, although nothing writes them yet.
-priv const WRITING: str = "{\"writer\":null,\"forge_writer\":null,\"titles\":\"\",\"style\":\"project\",\"style_words\":\"\",\"templates\":true,\"naming\":\"prefix\",\"prefix\":\"crucible\",\"naming_words\":\"\",\"guides\":false,\"guide_writer\":null,\"guide_words\":\"\"}"
-
-
 /// Answers `asked`. What a client that subscribes has to hear from then on begins after the number returned.
 pub fn answer(asked: Asked, about: About, terminals: u64, mut engine: crucibled.engine.Engine, mut out: std.bytes.Bytes) -> Option<u64>
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     let id = asked.id
     if asked.call == "run" {
-        let seq = engine.run(asked.message.field("command")?.as_str()?, asked.message.field("body")?.raw()?)?
+        let seq = engine.obey(asked.message.field("command")?.as_str()?, asked.message.field("body")?.raw()?)?
         let l = Letter.reply(mut out, id, "accepted")
         l.w.field_u64("seq", seq)
         l.respond(mut out)
@@ -222,11 +218,6 @@ pub fn answer(asked: Asked, about: About, terminals: u64, mut engine: crucibled.
         l.w.field_bool("agents_paused", engine.own.quiet.paused)
         l.w.field_u64("tasks_at_once", engine.own.tasks.most)
         l.w.field_u64("held", engine.own.quiet.held.len())
-        l.respond(mut out)
-    } else if asked.call == "writing" {
-        let l = Letter.reply(mut out, id, "writing")
-        l.w.field_raw("writing", WRITING)?
-        for name in ["writer", "forge_writer", "guide_writer"] { l.w.field_null(name) }
         l.respond(mut out)
     } else if engine.answer_move(asked)? {
         said(mut out, id, "done", [])?

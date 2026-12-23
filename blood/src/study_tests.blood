@@ -1,0 +1,71 @@
+/// What changes are laid out for, with the real Git in a folder of its own.
+namespace crucibled.study
+
+priv fn say(folder: str, arguments: Vec<str>) -> str needs { crucibled.git.Git } {
+    let all: Vec<str> = ["-c", "user.name=Ada", "-c", "user.email=ada@example.org", "-c", "core.autocrlf=false", "-c", "commit.gpgSign=false"]
+    all.append_cloned(arguments)
+    try { crucibled.git.said(folder, all)? } catch { crucibled.Refusal { message, .. } => "failed: $message" }
+}
+
+priv fn write(path: str, text: str) needs { std.sys.Fs } { std.sys.Fs.write(path, crucibled.bytes_of(text).into_vec()) catch { std.sys.IoError { .. } => () } }
+
+/// A server with a branch `work`, and a clone that has never heard of it. Says the last commit of the branch.
+priv fn places(dir: str) -> str needs { crucibled.git.Git, std.sys.Fs } {
+    let server = "$dir\\server"
+    std.sys.Fs.make_dir_all(server) catch { std.sys.IoError { .. } => () }
+    let _ = say(server, ["init", "--quiet", "--initial-branch=main"])
+    write("$server\\file", "one\n")
+    let _ = say(server, ["add", "."])
+    let _ = say(server, ["commit", "--quiet", "--message", "first"])
+    let _ = say(dir, ["clone", "--quiet", server.clone(), "$dir\\mine"])
+    let _ = say(server, ["switch", "--quiet", "--create", "work"])
+    write("$server\\file", "two\nthree\n")
+    write("$server\\new one", "x\n")
+    let _ = say(server, ["add", "."])
+    let _ = say(server, ["commit", "--quiet", "--message", "second"])
+    let head = say(server, ["rev-parse", "HEAD"])
+    let _ = say(server, ["switch", "--quiet", "main"])
+    write("$server\\later", "x")
+    let _ = say(server, ["add", "."])
+    let _ = say(server, ["commit", "--quiet", "--message", "meanwhile"])
+    head
+}
+
+priv fn state(folder: str) -> str needs { crucibled.git.Git } { "${say(folder, ["for-each-ref", "--format=%(refname) %(objectname)"])}\n${say(folder, ["worktree", "list"])}" }
+
+/// What is wrong, if anything is.
+priv fn laid_out(dir: str) -> str needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let head = places(dir)
+    let (mine, folder) = ("$dir\\mine", "$dir\\study")
+    let before = state(mine)
+    let differs = try {
+        let study = Study.new(mine, folder, Wanted { remote: "origin", onto: "main", head: head[0..12].clone(), sources: ["refs/heads/work"] })?
+        defer Study.clear(move study)
+        study.differing()?
+    } catch { crucibled.Refusal { message, .. } => return message }
+    // Not what came to the other branch since.
+    if differs.files != ["file", "new one"] { return "files: ${std.text.join(differs.files, ",")}" }
+    if differs.parts != [Part { path: "file", old: (1, 2), new: (1, 3) }, Part { path: "new one", old: (0, 0), new: (1, 2) }] { return "other lines" }
+    if crucibled.trees.exists(folder) || state(mine) != before { return "something is left" }
+    for (onto, commit) in [("main", "0123456789012345678901234567890123456789"), ("gone", head.clone()), ("a:b", head.clone()), ("main", "--help")] {
+        let found = try {
+            Study.clear(move Study.new(mine, folder, Wanted { remote: "origin", onto: onto.clone(), head: commit.clone(), sources: [] })?)
+            true
+        } catch { crucibled.Refusal { .. } => false }
+        if found || crucibled.trees.exists(folder) { return "$onto $commit" }
+    }
+    if std.text.contains(state(mine), "refs/crucible") { "a reference is left" } else { "" }
+}
+
+test "a change is laid out and leaves nothing behind" {
+    provide { crucibled.win.Sys, std.sys.Host } {
+        let git = crucibled.git.Installed.find("C:\\Windows")
+        let dir = "${std.sys.Env.var("TEMP") ?? "C:\\Windows\\Temp"}\\crucible-study-${crucibled.win.unique()}"
+        provide { crucibled.git.Real(move git) } {
+            let _ = std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { .. } => () }
+            let wrong = laid_out(dir)
+            std.sys.Fs.remove_tree(dir) catch { std.sys.IoError { .. } => () }
+            assert wrong == ""
+        }
+    }
+}

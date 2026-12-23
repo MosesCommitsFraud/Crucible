@@ -15,6 +15,17 @@ pub enum Known {
     Fresh(Vec<(i64, crucibled.model.Item)>),
     /// The agents that the user has from the registry.
     Registered(Vec<str>),
+    /// All services that write, and the ids that none of them may have.
+    Services { all: Vec<crucibled.generators.Generator>, taken: Vec<str> },
+    /// What a title is written for, and what it replaces. The server of `home` is asked what it is about.
+    Title { author: crucibled.writing.Author, about: crucibled.writing.About, home: Option<crucibled.forge.About>, attachments: Vec<crucibled.model.Attachment>, thread: str, before: str },
+    /// The branch of a turn that is being made ready.
+    Branch { naming: crucibled.writing.Naming, number: u64 },
+    /// A commit whose message is to be written.
+    Commit { of: crucibled.writing.Describing, place: crucibled.desk.Place, within: Option<str> },
+    /// Who writes a guide, and what is to be written once that is known.
+    Guiding { of: crucibled.guides.Guiding, about: crucibled.forge.About },
+    Guide(crucibled.guides.Work),
     Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
     Dropped(crucibled.storage.Dropped),
     /// A file or a folder.
@@ -42,13 +53,14 @@ priv fn id(asked: std.json.Cursor, name: str) -> str fails { crucibled.Refusal, 
 }
 
 /// So many are done at the same time.
-pub const MOST: u64 = 8
+pub const MOST: u64 = 16
 
 /// Takes in what a client asked, if it is something for them. With `within`, another repository of the project is meant.
 pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: Option<str>, common: crucibled.common.Common, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand>
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     let known: Known = match asked.call {
         "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" | "installs" | "listening" | "end_program" | "answer_secret" => .Nothing,
+        "local" | "local_model" | "llama" | "load" => .Nothing,
         "written" => .One(engine.written_to(asked.message.field("thread")?.as_str()?, asked.message.field("task")?.as_str()?)),
         "install" => {
             // From now on, it is being updated.
@@ -100,6 +112,21 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: 
         "search_threads" => .Fresh(engine.unsorted()?),
         "spent" | "spent_elsewhere" | "count_elsewhere" => .Costs { sources: agents.sources(), prices: agents.accounts.prices() },
         "acp_agents" | "fetch_acp" => .Registered(agents.registered()),
+        "keep_generator" | "look_at_generator" | "try_generator" => .Services { all: engine.choices.generators.all.clone(), taken: agents.names() },
+        "guide" => .Nothing,
+        "write_guide" => {
+            let of = agents.guiding(engine, id(asked.message, "project")?)?
+            .Guiding { of, about: engine.wanted(asked, .Project, .None)?.about }
+        },
+        "write_title" => agents.retitling(mut engine, crucibled.model.id(asked.message.field("thread")?.as_str()?)?)?,
+        "commit" | "commit_part" => {
+            if !(asked.message.opt_bool("write")? ?? false) || std.text.trim(asked.message.field("message")?.as_str()?) != "" { return .None }
+            let thread = crucibled.model.id(asked.message.field("thread")?.as_str()?)?
+            let place = engine.place_of(thread)?
+            if within is .Some(other) { engine.go_within(mut place, other)? }
+            crucibled.answers.allowed(place)?
+            .Commit { of: agents.describing(mut engine, thread)?, place, within: within.clone() }
+        },
         "add_account" => {
             if asked.message.opt_field("acp")? is .Some(it) && it.field("from")?.as_str()? == "registry" { .Nothing } else { return .None }
         },
@@ -173,6 +200,64 @@ priv fn Errand.run(e: Errand, common: crucibled.common.Common) -> crucibled.desk
     crucibled.desk.Done { number: 0, client: e.client, frame, said: "refused `${e.call}`: ${refused.message}" }
 }
 
+/// Has a model write something.
+priv fn Errand.write(e: Errand, common: crucibled.common.Common, asked: std.json.Cursor, mut out: std.bytes.Bytes) -> crucibled.desk.Then
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
+    match e.known {
+        .Title { author, about, home, attachments, thread, before } => {
+            let about = about.clone()
+            if home is .Some(home) { about.linked = crucibled.servers.linked(common, home, about.said) }
+            let first = e.call == "first_title"
+            let title: Option<str> = if first {
+                author.first_title(common, about, attachments) catch {
+                    crucibled.Refusal { message, .. } => {
+                        crucibled.log.note(common.log, "thread $thread keeps its first title: $message")
+                        .None
+                    },
+                }
+            } else { author.title(common, about, attachments)? }
+            if !first { crucibled.messages.said(mut out, e.id, "done", [])? }
+            if title is .Some(title) && title != before { .Titled { thread: thread.clone(), before: before.clone(), title } } else { .Nothing }
+        },
+        .Branch { naming, number } => {
+            let name: Option<str> = try { .Some(naming.name(common)?) } catch {
+                crucibled.Refusal { message, .. } => {
+                    crucibled.log.note(common.log, "a branch keeps its name: $message")
+                    .None
+                },
+            }
+            .Named { number, name }
+        },
+        .Commit { of, place, within } => {
+            if place.belongs is .Some(it) { it.check(place.folder)? }
+            crucibled.git.Git.mark(place.thread, .Some(crucibled.hooks.Underway { writing: true }))
+            defer crucibled.git.Git.mark(place.thread, .None)
+            let paths: Option<Vec<str>> = if asked.opt_field("paths")? is .Some(some) { .Some(some.decode<Vec<str>>()?) } else { .None }
+            let message = of.commit(common, place.folder, paths)
+            let more = if paths is .Some(some) { ",\"paths\":${std.json.encode(some)}" } else { "" }
+            let again = "{\"id\":${e.id},\"call\":\"${e.call}\",\"thread\":${std.json.encode(asked.field("thread")?.as_str()?)},\"message\":${std.json.encode(message)},\"apart\":${asked.opt_bool("apart")? ?? false}$more}"
+            if within is .Some(other) { again = "{\"id\":${e.id},\"call\":\"within\",\"repository\":${std.json.encode(other)},\"ask\":$again}" }
+            .Worded { again: crucibled.bytes_of(again) }
+        },
+        _ => .Nothing,
+    }
+}
+
+/// Asks a service that only writes, to be kept or to be tried.
+priv fn Errand.service(e: Errand, common: crucibled.common.Common, asked: std.json.Cursor, mut out: std.bytes.Bytes) -> crucibled.desk.Then
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
+    let .Services { all, taken } = e.known else { return .Nothing }
+    let of = if e.call == "keep_generator" { asked.field("generator")?.decode<crucibled.generators.Generator>()? } else { crucibled.generators.one(all, asked.field("generator")?.as_str()?)? }
+    if e.call == "try_generator" {
+        let _ = of.opened(common)?.write(common, asked.field("model")?.as_str()?, "Reply with OK.")?
+        crucibled.messages.said(mut out, e.id, "done", [])?
+        return .Nothing
+    }
+    let new = crucibled.generators.complete(all, of, taken)?
+    new.models = new.opened(common)?.list(common)?
+    .Service { it: new, again: crucibled.bytes_of("{\"id\":${e.id},\"call\":\"writing\"}") }
+}
+
 /// Writes the answer into `out`, and says what else is to be done.
 priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.bytes.Bytes) -> crucibled.desk.Then
     needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
@@ -206,6 +291,17 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "keep_key" => {
             let key = if asked.opt_field("from")? is .Some(from) { crucibled.secrets.check(common, from.decode<crucibled.agents.SecretReference>()?)? } else { asked.opt_str("key")? ?? "" }
             crucibled.messages.said(mut out, e.id, "key_kept", [("file", std.json.encode(crucibled.keys.keep(common.folder, key)?))])?
+        },
+        "load" => crucibled.load.say(common, e.id, mut out)?,
+        "local" | "local_model" | "llama" => {
+            if e.call == "local_model" { crucibled.local.act(common, asked.field("model")?.as_str()?, asked.field("act")?.as_str()?)? }
+            if e.call == "llama" {
+                let start: Option<crucibled.llama.Start> = if asked.opt_field("start")? is .Some(it) { .Some(it.decode<crucibled.llama.Start>()?) } else { .None }
+                crucibled.llama.turn(common, start)?
+                // What it writes first comes right away.
+                std.time.sleep(std.time.millis(300))
+            }
+            crucibled.local.say(common, e.id, mut out)?
         },
         "open_pull" => if e.known is .Server(wanted) { crucibled.servers.open_pull(common, wanted, asked, e.id, mut out)? },
         "look_at_pulls" => if e.known is .Looks(all) && all.len() > 0 {
@@ -390,6 +486,21 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             let own = asked.opt_field("setup")? is .Some(setup) && std.text.trim(setup.opt_str("program")? ?? "") != ""
             if !own { crucibled.registry.install(common, registry, asked.field("acp")?.field("agent")?.as_str()?)? }
             return .Registry { said: registry, again: .Some(e.payload.clone()) }
+        },
+        "keep_generator" | "look_at_generator" | "try_generator" => return e.service(common, asked, mut out)?,
+        "write_title" | "first_title" | "name_branch" | "commit" | "commit_part" => return e.write(common, asked, mut out)?,
+        "guide" => crucibled.messages.said(mut out, e.id, "guide", crucibled.guides.known(common, asked.field("url")?.as_str()?))?,
+        "write_guide" => {
+            let .Guiding { of, about } = e.known else { return .Nothing }
+            let subject = crucibled.servers.subject(common, about, asked.field("number")?.as_u64()?)?
+            let url = subject.url.clone()
+            let work = crucibled.guides.begin(common, of, subject)?
+            crucibled.messages.said(mut out, e.id, "guide", crucibled.guides.known(common, url))?
+            if work is .Some(work) { return .Guide(work) }
+        },
+        "work_on_guide" => {
+            if e.known is .Guide(work) { work.write(common) }
+            return .Guided
         },
         "read_secrets" => {
             if e.known is .Secrets(all) { crucibled.secrets.read(common, all) }

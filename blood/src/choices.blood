@@ -1,0 +1,65 @@
+/// What the user chose for the texts that models write, and the services that only write.
+namespace crucibled.choices
+
+pub struct Choices {
+    pub folder: str,
+    pub writing: crucibled.writing.Writing,
+    pub generators: crucibled.generators.Generators,
+}
+
+/// All but the services, which only the daemon itself may read.
+pub fn Choices.open(folder: str) -> Choices needs { std.sys.Fs } {
+    Choices {
+        folder: folder.clone(), writing: crucibled.writing.open(folder), generators: crucibled.generators.Generators.none(folder),
+    }
+}
+
+/// Whole or not at all.
+pub fn keep(file: str, text: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    std.sys.Fs.write_atomic(file, crucibled.bytes_of(text).view_of()) catch {
+        std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "could not keep it: $kind" },
+    }
+}
+
+/// How texts are written and who writes them now.
+priv fn writing(agents: crucibled.agents.Agents, engine: crucibled.engine.Engine) -> crucibled.agents.Told {
+    let c = engine.choices
+    let classes = engine.own.tasks.classes()
+    let now = c.writing.writers(classes, agents.writers(c, .None))
+    let fields: Vec<(str, str)> = [
+        ("writing", std.json.encode(c.writing)), ("writer", std.json.encode(now.writer)), ("forge_writer", std.json.encode(now.forge_writer)),
+        ("guide_writer", std.json.encode(now.guide_writer)),
+    ]
+    if c.generators.all.len() > 0 { fields.push(("generators", std.json.encode(c.generators.shown()))) }
+    let projects: std.Map<str, crucibled.writing.Writers> = std.Map.new()
+    for it in c.writing.projects.keys() {
+        let project = Option.Some(it.clone())
+        projects.insert(it.clone(), c.writing.of(project).writers(classes, agents.writers(c, project)))
+    }
+    if projects.len() > 0 { fields.push(("projects", std.json.encode(projects))) }
+    .Said { name: "writing", fields }
+}
+
+/// Answers what is asked about them, after a change if there is one.
+pub fn answer(asked: crucibled.messages.Asked, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> crucibled.agents.Told
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    let m = asked.message
+    match asked.call {
+        "writing" => writing(agents, engine),
+        "set_writing" => {
+            let new = crucibled.writing.Writing.read(std.text.from_utf8_slice(m.field("writing")?.raw()?)?)?
+            new.keep(engine.choices.folder)?
+            engine.choices.writing = new
+            writing(agents, engine)
+        },
+        "switch_generator" => {
+            engine.choices.generators.switch(m.field("generator")?.as_str()?, m.field("on")?.as_bool()?)?
+            writing(agents, engine)
+        },
+        "remove_generator" => {
+            engine.choices.generators.forget(m.field("generator")?.as_str()?)?
+            writing(agents, engine)
+        },
+        _ => .NotMine,
+    }
+}

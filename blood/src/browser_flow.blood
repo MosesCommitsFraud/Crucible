@@ -204,6 +204,6 @@ priv fn write(v: std.json.Value, line: str, step: str, gap: str) -> str {
 
 test "values are written with sorted names" {
     let it = parsed(r#"{"b":[1,{"z":null,"a":"x"}],"a":{},"c":[],"d":1e+21}"#)
-    assert compact(it) == r#"{"a":{},"b":[1,{"a":"x","z":null}],"c":[],"d":1e21}"#
-    assert pretty(it) == "{\n  \"a\": {},\n  \"b\": [\n    1,\n    {\n      \"a\": \"x\",\n      \"z\": null\n    }\n  ],\n  \"c\": [],\n  \"d\": 1e21\n}"
+    assert compact(it) == r#"{"a":{},"b":[1,{"a":"x","z":null}],"c":[],"d":1e+21}"#
+    assert pretty(it) == "{\n  \"a\": {},\n  \"b\": [\n    1,\n    {\n      \"a\": \"x\",\n      \"z\": null\n    }\n  ],\n  \"c\": [],\n  \"d\": 1e+21\n}"
 }

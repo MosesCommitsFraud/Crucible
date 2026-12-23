@@ -672,7 +672,7 @@ pub fn Places.find(p: Places, name: str) -> Option<str> needs { std.sys.Fs } {
 }
 
 /// A variable that is written as `NAME=value`.
-fn variable(it: str) -> (str, str) {
+pub fn variable(it: str) -> (str, str) {
     let at = std.text.find(it, "=") catch { std.NotFound { .. } => return (it.clone(), "") }
     (it[0..at].clone(), it[at + 1..it.len()].clone())
 }

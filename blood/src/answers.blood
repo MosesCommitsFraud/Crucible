@@ -31,14 +31,14 @@ priv fn unused(place: crucibled.desk.Place) -> Kept needs { crucibled.git.Git, s
 @derive(std.Json) priv struct Since { since: Kept }
 @derive(std.Json) priv struct Restore { to: Kept }
 @derive(std.Json) priv struct Discard { since: Option<Kept> = Option.None, paths: Vec<str>, section: Option<crucibled.keep.Section> = Option.None, against: Option<str> = Option.None }
-@derive(std.Json) priv struct Commit { message: str, write: bool = false, paths: Option<Vec<str>> = Option.None, apart: bool = false }
+@derive(std.Json) priv struct Commit { message: str, paths: Option<Vec<str>> = Option.None, apart: bool = false }
 @derive(std.Json) priv struct Search { words: str, how: crucibled.files.Strictly = crucibled.files.Strictly {} }
 
 /// Without a folder there is nothing to say about it.
 priv fn is_there(folder: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(folder) catch { std.sys.IoError { .. } => false } }
 
 /// Fails unless Git may run what the project brings along in there.
-priv fn allowed(place: crucibled.desk.Place) needs { std.sys.Fs } fails { crucibled.Refusal } {
+pub fn allowed(place: crucibled.desk.Place) needs { std.sys.Fs } fails { crucibled.Refusal } {
     if !place.trusted { fail crucibled.Refusal.because(.Untrusted) }
     if !is_there(place.folder) { fail crucibled.Refusal.because(.NoFolder) }
 }
@@ -56,8 +56,8 @@ pub fn answer(common: crucibled.common.Common, call: str, payload: [u8], id: u64
     let folder = place.folder.clone()
     if place.belongs is .Some(it) { it.check(folder)? }
     let waits = match call { "commit" | "commit_part" | "push" => true, _ => false }
-    if waits { crucibled.git.Git.mark(place.thread, true) }
-    defer { if waits { crucibled.git.Git.mark(place.thread, false) } }
+    if waits { crucibled.git.Git.mark(place.thread, .Some(crucibled.hooks.Underway {})) }
+    defer { if waits { crucibled.git.Git.mark(place.thread, .None) } }
     if call == "repository" || call == "init_repository" || call == "switch" {
         if call == "init_repository" { crucibled.commit.init(folder)? }
         if call == "switch" { crucibled.commit.switch(folder, asked.field("branch")?.as_str()?, asked.opt_bool("create")? ?? false)? }
@@ -69,10 +69,10 @@ pub fn answer(common: crucibled.common.Common, call: str, payload: [u8], id: u64
     } else if call == "tracking" || call == "sync" {
         if call == "sync" { crucibled.commit.sync(folder)? }
         // Asked by itself now and then, so a server that cannot be reached is no failure: what is known stays.
-        if asked.opt_bool("fetch")? ?? false { fetch(folder) }
+        if (asked.opt_bool("fetch")? ?? false) && !crucibled.load.waits(place.chores) { fetch(folder) }
         one(mut out, id, "tracking", "tracking", crucibled.repository.tracking(folder)?)
     } else if call == "outgoing" {
-        if (asked.opt_bool("fetch")? ?? false) && place.trusted { fetch(folder) }
+        if (asked.opt_bool("fetch")? ?? false) && place.trusted && !crucibled.load.waits(place.chores) { fetch(folder) }
         outgoing(common, place, id, mut out)?
     } else if call == "uncommitted" {
         one(mut out, id, "uncommitted", "files", crucibled.commit.touched(folder)?)
@@ -143,7 +143,6 @@ pub fn answer(common: crucibled.common.Common, call: str, payload: [u8], id: u64
     } else if call == "commit" || call == "commit_part" {
         let it = std.json.decode_bytes<Commit>(payload)?
         allowed(place)?
-        if it.write && std.text.trim(it.message) == "" { fail crucibled.invalid("the daemon in Blood cannot write a message yet") }
         if it.apart {
             let (was, branch) = crucibled.commit.commit_apart(folder, it.message, it.paths, place.thread)?
             outgoing(common, place, id, mut out)?

@@ -110,6 +110,8 @@ def pulls(d):
         ask("review_pull", project=P, number=7, head="c0ffee", verdict=verdict, **more)
     ask("review_pull", project=P, number=7, head="other", verdict="Approve")
     ask("pull_options", project=P)
+    ask("suggest", project=P, what="People", words="")
+    ask("release_notes", project=P, tag="v2", target="")
     for facet, name, on in (("Labels", "bug", True), ("Labels", "a b", False), ("Reviewers", " Ben ", True), ("Reviewers", "nobody", True), ("Reviewers", "Cleo", False), ("Reviewers", "nobody", False), ("Assignees", "Ben", True), ("Milestone", "v 2", True), ("Labels", " ", True)):
         ask("edit_pull", project=P, number=7, edit={"facet": facet, "name": name, "on": on})
     for id in ("7/1", "1", "7/x"):

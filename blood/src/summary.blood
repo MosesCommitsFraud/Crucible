@@ -1,0 +1,67 @@
+/// What a commit or a branch is about, for whoever writes a few words on it. As in Rust (`crates/git/src/summary.rs`).
+namespace crucibled.summary
+
+pub struct Summary {
+    /// The commits, the newest first, one in each line.
+    pub commits: str = "",
+    /// The files, one in each line, with what happened to them.
+    pub files: str,
+    pub patch: str,
+}
+
+/// The user's settings for diffs are meant for people.
+priv const PLAIN: [str; 4] = ["-c", "core.quotePath=false", "-c", "diff.relative=false"]
+priv const PATCH: [str; 5] = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--minimal"]
+
+priv fn arguments(first: [str], more: Vec<str>) -> Vec<str> {
+    let all: Vec<str> = []
+    for it in PLAIN { all.push(it.clone()) }
+    for it in first { all.push(it.clone()) }
+    all.append_cloned(more)
+    all
+}
+
+priv fn said(ran: crucibled.win.Ran) -> str fails { crucibled.Refusal } {
+    let text = std.text.trim_end(std.text.from_utf8_lossy(ran.out.view_of()))
+    ran.done()?
+    text
+}
+
+/// Tells the copy of the index about these files alone.
+priv fn add_some(scratch: crucibled.scratch.Scratch, paths: Vec<str>) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    // Without a commit, it begins with nothing.
+    if scratch.run(["read-tree", "HEAD"])?.code != 0 { scratch.run(["read-tree", "--empty"])?.done()? }
+    if paths.len() == 0 { return }
+    let input = std.bytes.Bytes.new()
+    for it in paths { input.push_str("${crucibled.git.at(it)}\0") }
+    let ask = scratch.ask(["add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"])
+    ask.input = input
+    crucibled.git.one(ask)?.done()?
+}
+
+/// What a commit of everything would take, or of only these paths. Changes nothing, not even Git's index.
+pub fn uncommitted(folder: str, paths: Option<Vec<str>>) -> Summary needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let scratch = crucibled.scratch.Scratch.new(folder, true, "")?
+    defer crucibled.scratch.Scratch.close(move scratch)
+    if paths is .Some(some) { add_some(scratch, some)? } else { scratch.add()? }
+    let files = said(scratch.run(arguments([], ["diff", "--cached", "--no-color", "--name-status", "HEAD"]))?)?
+    Summary { files, patch: said(scratch.run(arguments(PATCH, ["--cached", "HEAD"]))?)? }
+}
+
+/// What the checked-out branch has that the branch `onto` of the server `remote` does not.
+pub fn of_branch(folder: str, remote: str, onto: str) -> Summary needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let base = "refs/remotes/$remote/$onto"
+    // The changes count from where the branch began, whatever came to the other one since.
+    let (range, since) = ("$base..HEAD", "$base...HEAD")
+    Summary {
+        commits: said(crucibled.git.run(folder, arguments([], ["log", "--oneline", "--no-color", "--no-decorate", "--no-show-signature", range, "--"]))?)?,
+        files: said(crucibled.git.run(folder, arguments([], ["diff", "--stat", "--no-color", since.clone(), "--"]))?)?,
+        patch: said(crucibled.git.run(folder, arguments(PATCH, [since, "--"]))?)?,
+    }
+}
+
+/// What the last commits are called, the newest first.
+pub fn recent_titles(folder: str, most: u64) -> Vec<str> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let all = said(crucibled.git.run(folder, ["log", "--max-count=$most", "--no-merges", "--no-show-signature", "--format=%s"])?)?
+    std.text.lines(all).map { it => std.text.trim(it) }.filter { it => it != "" }
+}

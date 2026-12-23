@@ -1,6 +1,17 @@
-# 0013: Backend in Rust, Blood später
+# 0013: Zwei Backends, Rust und Blood
 
-**Auf diesem Branch aufgehoben, 23.12.2026:** `crucible-blood` baut das Backend zum Ausprobieren in Blood. Wie, steht in [blood.md](../blood.md). Für `main` gilt weiter, was hier steht.
+**Entscheidung vom 23.12.2026:** Das Backend in Blood kommt auf `main` und steht dort neben dem in Rust. Es wird im eigenen Alltag benutzt, denn nur so zeigt sich, ob es taugt. Was es kann und wie man es baut, steht in [blood.md](../blood.md).
+
+- **Das Backend in Rust bleibt.** Pakete, macOS, Linux, Updates und CI benutzen weiter nur dieses. Es ist der Rückweg und der Maßstab, an dem die Vergleiche das andere messen.
+- **Jedes hat eigene Daten.** Threads des einen erscheinen im anderen nicht.
+- **Beide sagen dasselbe.** Ändert sich etwas am Protokoll oder daran, was der Daemon tut, dann in beiden. Sonst stimmt die Fassung in Blood nicht mehr.
+- **Bekannt und in Kauf genommen:** Blood ist vor 1.0, Windows gilt dort als experimentell, die Prüfung der Speichersicherheit hat Lücken. In ausgelieferte Pakete kommt es deshalb erst nach einer eigenen Entscheidung.
+
+Entschieden wird danach, ob ein bis zwei Wochen Alltag ohne Datenverlust und Hänger vergehen, auch mit Codex, Freigaben und langen Läufen.
+
+## Die Entscheidung davor
+
+Was folgt, galt vom 22. bis zum 23.12.2026 und nennt die Gründe von damals.
 
 Stand 22.12.2026. Gehört zu [Plan, Abschnitt 5](../plan.md#5-blood) und [Issue 11](https://github.com/MosesCommitsFraud/Crucible/issues/11).
 
@@ -39,5 +50,3 @@ Aus demselben Grund kommt auch keine andere zweite Sprache dazu, etwa Zig.
 1. Die bekannten Lücken bei der Speichersicherheit sind geschlossen.
 2. Es gibt stabile Versionen, die bestehenden Code nicht mehr brechen.
 3. Der Versuch zeigt einen messbaren Vorteil gegenüber Rust.
-
-Grenze und Stufen dafür stehen in [Plan, Abschnitt 5](../plan.md#5-blood).

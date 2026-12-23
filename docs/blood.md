@@ -1,8 +1,8 @@
 # Backend in Blood
 
-Stand 23.12.2026. Gilt nur für den Branch `crucible-blood`. Auf `main` bleibt das Backend in Rust, siehe [0013](entscheidungen/0013-blood.md).
+Stand 23.12.2026. Auf `main` stehen beide Backends nebeneinander, siehe [0013](entscheidungen/0013-blood.md). Pakete und CI benutzen das in Rust.
 
-**Ziel:** Das ganze Backend läuft in Blood, und wir sehen im Alltag, wie gut das geht. Ob es auf `main` kommt, entscheiden wir danach.
+**Ziel:** Das ganze Backend läuft in Blood, und wir sehen im Alltag, wie gut das geht. Ob es das in Rust ablöst, entscheiden wir danach.
 
 ## Was sich ändert
 
@@ -21,7 +21,7 @@ Das Fenster spricht nur über eine benannte Pipe (Windows) oder einen Socket (ma
 
 Alle Stufen sind geschrieben, auch `crucible.exe`, rund 67.000 Zeilen mit 560 eigenen Tests. Das unveränderte Fenster arbeitet mit dem Daemon in Blood, und der kann, was der in Rust kann: alle sechs Anbieter und eigene ACP-Agenten, Konten, Git, Terminals, Pull Requests und Issues bei GitHub, GitLab und Azure DevOps, Nutzung und Suche, das Übernehmen alter Gespräche, Browser, Maschinen und die Werkzeuge, die Agenten von Crucible bekommen.
 
-**Mit echten Agenten und echten Servern ist noch nichts davon gelaufen,** nur mit nachgestellten, die dieselben Zeilen schreiben. Das gilt auch für Maschinen und Passwortspeicher. Echt waren Git, Shells, das Fenster und ein Edge: Den haben beide Daemons auf einer lokalen Seite bedient, mit denselben Ergebnissen. Ausprobiert ist alles nur unter Windows.
+**Mit echten Agenten ist es kaum erprobt:** zwei kurze Antworten von Claude Code, ohne Werkzeuge und Freigaben. Alles andere lief nur mit nachgestellten, die dieselben Zeilen schreiben. Das gilt auch für Server, Maschinen und Passwortspeicher. Echt waren Git, Shells, das Fenster und ein Edge: Den haben beide Daemons auf einer lokalen Seite bedient, mit denselben Ergebnissen. Ausprobiert ist alles nur unter Windows.
 
 Beide Daemons bekommen dieselben Aufgaben, in echten Repositorys und mit echten Shells, und ihre Antworten müssen gleich sein. Die Skripte liegen in `blood/tests/`:
 
@@ -169,7 +169,7 @@ Die 4,1 s braucht die Konsole von Windows, nicht der Daemon. Bei Rust kommt an S
 
 ## Was wir über Blood wissen
 
-Aus Doku und Repository von Version 0.0.20, auf die sich der Branch festlegt, und aus der Arbeit damit.
+Aus Doku und Repository von Version 0.0.20, auf die sich Crucible festlegt, und aus der Arbeit damit.
 
 - Windows ist experimentell, und es gibt kein fertiges Paket. Der erste Compiler entsteht unter Linux, zum Beispiel in WSL. Mit 0.0.19 und 0.0.20 hat das ohne Änderung an Blood geklappt. Der Wechsel zwischen beiden brauchte keine Änderung am Backend.
 - Eine Pipe nur für den eigenen Nutzer bietet `std` nicht. Die Aufrufe von Windows gehen aber direkt aus Blood, ohne C. An der Pipe geprüft: Besitzer und Rechte sind dieselben wie bei Rust.
@@ -185,7 +185,7 @@ Aus Doku und Repository von Version 0.0.20, auf die sich der Branch festlegt, un
 - Ein Paket hat genau ein Programm. `crucible` ist deshalb ein zweites Paket, das den Code des Daemons mitbenutzt. `blood/workspace.blood` hält beide zusammen.
 - `blood lint` prüft mehr als der Compiler. Drei Warnungen bleiben: Dort kommt als Fehler nur ein Enum in Frage, und einzeln aufzählen hilft nicht. In `blood/blood-lint.json` ausgeschaltet ist `empty_catch_swallow`. Es meldet jede Stelle, an der ein Fehler mit Absicht folgenlos bleibt, etwa beim Löschen einer Zwischendatei. Diese rund 100 Stellen sind durchgesehen und nennen, welchen Fehler sie erwarten. Von den Ratschlägen sind etwa 350 offen, die meisten über gleiche Namen für eine Angabe und eine Variable.
 - `blood lint --dead --entry crucibled.main` zeigt, was kein Programm erreicht. So fiel auf, dass das Anmelden im Terminal fehlte.
-- Neue Versionen können bestehenden Code brechen. Der Branch legt sich deshalb auf eine Version fest.
+- Neue Versionen können bestehenden Code brechen. Crucible legt sich deshalb auf eine Version fest.
 
 ## Regeln
 
@@ -211,7 +211,8 @@ Aus Doku und Repository von Version 0.0.20, auf die sich der Branch festlegt, un
 
 - Ob echte Agenten, Server, Maschinen und Passwortspeicher sich so verhalten wie die nachgestellten.
 - macOS und Linux. Der Daemon ruft an vielen Stellen Windows direkt auf.
-- Ob Blood auf `main` kommt.
+- Ob es das Backend in Rust ablöst.
+- Die CI baut und prüft den Teil in Blood nicht, weil es für Windows keinen fertigen Compiler gibt. `blood check`, `blood test` und die Vergleiche laufen von Hand.
 
 ## Bauen unter Windows
 

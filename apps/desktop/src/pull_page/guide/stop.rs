@@ -121,7 +121,7 @@ fn excerpt(app: &App, at: usize, it: &Excerpt, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let caption = (!it.caption.trim().is_empty())
         .then(|| prose(&format!("caption-{at}"), &it.caption, font::SMALL, t.muted_foreground, look));
-    let access = Access { piece: Some(at), ..code::FILES };
+    let access = Access { piece: Some(at), fetch: None, ..code::FILES };
     let shown = crucible_diff::excerpt(app, look, access, |app: &mut App, path: &str, _: &mut Tx| {
         app.seek_file(path.to_owned());
     });
@@ -191,7 +191,7 @@ fn files(app: &App, stop: &Stop, look: &Look, wide: f32) -> Option<El> {
         let body = open.then(|| {
             let body = col().key("body").w_full().border_sides([1.0, 0.0, 0.0, 0.0], line(look));
             if app.pulls.files.has_piece(piece) {
-                let access = Access { piece: Some(piece), ..code::FILES };
+                let access = Access { piece: Some(piece), fetch: None, ..code::FILES };
                 return body.child(crucible_diff::whole_file(app, look, access));
             }
             let said = if is_loading(app) { texts.diff_loading } else { texts.file_not_there };

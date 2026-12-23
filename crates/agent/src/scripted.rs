@@ -85,6 +85,7 @@ impl Provider for Scripted {
             models: Vec::new(),
             limits: Vec::new(),
             limits_at: None,
+            resets: None,
         }
     }
 

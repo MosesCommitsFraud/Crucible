@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use crucible_agent::history::History;
 use crucible_agent::past::Past;
 use crucible_agent::process::{self, MARK, Program, SharedAccount};
 use crucible_agent::{Environment, Events, Keeper, Provider, Session, SessionSpec, Setup, SignIn};
@@ -40,6 +41,8 @@ pub struct Kind {
     pub agent: fn(&'static Kind) -> Box<dyn Agent>,
     /// Looks at the login and the models. A problem means that it cannot be used.
     pub look: fn(&Look, &mut Account),
+    /// Its own records of its conversations, which are where its environment says.
+    pub history: Option<fn(&Environment) -> Option<History>>,
     /// For one the user added, which is only looked at by greeting it.
     pub more: Option<More>,
 }
@@ -323,6 +326,10 @@ impl Provider for Speaker {
     fn check(&self) {
         self.program.look(|| located(self.kind.program));
         self.look();
+    }
+
+    fn history(&self) -> Option<History> {
+        self.kind.history?(&self.program.environment())
     }
 
     fn sign_in(&self) -> Option<SignIn> {

@@ -3,11 +3,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crucible_agent::history::{Answer, Found, Reader, Tokens, key, shared, time};
+use crucible_agent::history::{Answer, Found, Reader, Speed, Tokens, key, shared, time};
 use serde::Deserialize;
 
 /// US dollars for a million tokens: input, written to the cache for five minutes and for an hour, read from
-/// it, output. From <https://platform.claude.com/docs/en/about-claude/pricing>, 2026-12-20.
+/// it, output. From <https://platform.claude.com/docs/en/about-claude/pricing>, 2026-12-23.
 const PRICES: &[(&str, [f64; 5])] = &[
     ("claude-fable-5-2", [8.0, 10.0, 16.0, 0.2, 40.0]),
     ("claude-mythos-5-2", [8.0, 10.0, 16.0, 0.2, 40.0]),
@@ -15,6 +15,7 @@ const PRICES: &[(&str, [f64; 5])] = &[
     ("claude-mythos-5-1", [10.0, 12.5, 20.0, 0.25, 50.0]),
     ("claude-fable-5", [10.0, 12.5, 20.0, 1.0, 50.0]),
     ("claude-mythos-5", [10.0, 12.5, 20.0, 1.0, 50.0]),
+    ("claude-opus-5-6", [4.0, 5.0, 8.0, 0.2, 20.0]),
     ("claude-opus-5-5", [4.0, 5.0, 8.0, 0.2, 20.0]),
     ("claude-opus-5", [5.0, 6.25, 10.0, 0.5, 25.0]),
     ("claude-opus-4-8", [5.0, 6.25, 10.0, 0.5, 25.0]),
@@ -23,6 +24,7 @@ const PRICES: &[(&str, [f64; 5])] = &[
     ("claude-opus-4-5", [5.0, 6.25, 10.0, 0.5, 25.0]),
     ("claude-opus-4-1", [15.0, 18.75, 30.0, 1.5, 75.0]),
     ("claude-opus-4", [15.0, 18.75, 30.0, 1.5, 75.0]),
+    ("claude-sonnet-5-6", [2.0, 2.5, 4.0, 0.1, 10.0]),
     ("claude-sonnet-5-5", [2.0, 2.5, 4.0, 0.1, 10.0]),
     ("claude-sonnet-5", [2.0, 2.5, 4.0, 0.2, 10.0]),
     ("claude-sonnet-4-6", [3.0, 3.75, 6.0, 0.3, 15.0]),
@@ -32,7 +34,8 @@ const PRICES: &[(&str, [f64; 5])] = &[
     ("claude-haiku-4-5", [1.0, 1.25, 2.0, 0.1, 5.0]),
 ];
 /// These cost twice as much where they answer faster.
-const FASTER: &[&str] = &["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-5", "claude-opus-5"];
+const FASTER: &[&str] =
+    &["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5"];
 /// A longer prompt of this model costs five times as much.
 const LONG: (&str, u64, f64) = ("claude-haiku-5-5", 100_000, 5.0);
 
@@ -55,7 +58,7 @@ pub fn price(answer: &Answer) -> Option<f64> {
         + kept as f64 * long
         + tokens.cache_read as f64 * read
         + tokens.output as f64 * output;
-    let fast = if answer.fast && FASTER.contains(&model) { 2.0 } else { 1.0 };
+    let fast = if answer.speed != Speed::Standard && FASTER.contains(&model) { 2.0 } else { 1.0 };
     let far = if model == LONG.0 && tokens.prompt() > LONG.1 { LONG.2 } else { 1.0 };
     Some(sum * fast * far / 1_000_000.0)
 }
@@ -199,7 +202,7 @@ impl Reader for Claude {
             effort: None,
             folder: it.cwd.as_deref().map(|it| shared(&mut self.folder, it)),
             tokens: usage.counts.tokens(),
-            fast: usage.speed.as_deref() == Some("fast"),
+            speed: Speed::of(usage.speed.as_deref()),
             cost: it.cost,
             // An agent of its own answers the agent and not the user.
             asked: if it.is_sidechain { 0 } else { std::mem::take(&mut self.asked) },
@@ -277,29 +280,33 @@ mod tests {
     #[test]
     fn an_answer_costs_what_the_list_says() {
         let answer = &read(&[said("a", "claude-opus-5-5", 9)])[0];
-        let cost = |model: &str, fast, tokens| {
-            price(&Answer { model: model.into(), fast, tokens, ..answer.clone() })
+        let cost = |model: &str, speed, tokens| {
+            price(&Answer { model: model.into(), speed, tokens, ..answer.clone() })
                 .map(|it| (it * 1e6).round() as u64)
         };
         // 10 read anew, 10 kept briefly, 20 kept for an hour, 100 from the cache and 9 written.
         let sum = 10 * 4 + 10 * 5 + 20 * 8 + 100 / 5 + 9 * 20;
-        assert_eq!(cost("claude-opus-5-5", false, answer.tokens), Some(sum));
-        assert_eq!(cost("claude-opus-5-5[1m]", true, answer.tokens), Some(sum * 2));
+        assert_eq!(cost("claude-opus-5-5", Speed::Standard, answer.tokens), Some(sum));
+        assert_eq!(cost("claude-opus-5-5[1m]", Speed::Fast, answer.tokens), Some(sum * 2));
         let output = Tokens { output: 1_000_000, ..Tokens::default() };
-        assert_eq!(cost("claude-opus-4-5-20251101", false, output), Some(25_000_000));
-        assert_eq!(cost("claude-opus-4-20250514", true, output), Some(75_000_000));
-        assert_eq!(cost("claude-unheard-of-9", false, output), None, "nobody guesses");
+        assert_eq!(cost("claude-opus-4-5-20251101", Speed::Standard, output), Some(25_000_000));
+        assert_eq!(cost("claude-opus-4-20250514", Speed::Fast, output), Some(75_000_000));
+        assert_eq!(cost("claude-unheard-of-9", Speed::Standard, output), None, "nobody guesses");
         let long = Tokens { input: 200_000, ..Tokens::default() };
-        assert_eq!(cost("claude-haiku-5-5", false, long), Some(100_000));
+        assert_eq!(cost("claude-haiku-5-5", Speed::Standard, long), Some(100_000));
         assert_eq!(price(&Answer { cost: Some(0.5), ..answer.clone() }), Some(0.5));
-        assert_eq!(cost("sonnet", false, output), Some(10_000_000), "the newest");
-        assert_eq!(cost("claude", false, output), None);
+        assert_eq!(cost("sonnet", Speed::Standard, output), Some(10_000_000), "the newest");
+        assert_eq!(cost("claude", Speed::Standard, output), None);
     }
 
     #[test]
     fn each_kind_of_token_has_its_part_of_the_cost() {
-        let history =
-            History { folders: Vec::new(), reader: || Box::new(Claude::default()), price, teller: None };
+        let history = History {
+            folders: Vec::new(),
+            reader: || Box::new(Claude::default()),
+            price: Arc::new(price),
+            teller: None,
+        };
         let tokens = Tokens { input: 1_000_000, output: 200_000, cache_read: 5_000_000, ..Tokens::default() };
         let of = |cost| history.kinds("claude-opus-5-5", &tokens, cost).unwrap();
         let rounded = |it: f64| (it * 1000.0).round() / 1000.0;

@@ -28,7 +28,7 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 **Abgeleitet:**
 
 - Kosten sind der Gegenwert nach API-Preisen, so wie der Agent ihn meldet, und so beschriftet: nicht deine Abrechnung.
-- Für Anfragen in Crucible rechnet Crucible keine Preise selbst aus. Meldet ein Agent keinen Preis, steht dort „Preis unbekannt“, und unter der Summe steht, wie viele Anfragen fehlen. Eine Null wäre eine falsche Auskunft.
+- Meldet ein Agent für eine Anfrage in Crucible keinen Preis und kennt Crucible keinen für das Modell, steht dort „Preis unbekannt“, und unter der Summe steht, wie viele Anfragen fehlen. Eine Null wäre eine falsche Auskunft.
 - Die Seite zählt Kosten, bis man selbst wählt. Nennt im gezeigten Zeitraum keine einzige Anfrage einen Preis, zählt sie von selbst Tokens: Eine Seite, auf der überall „Preis unbekannt“ steht und das Diagramm leer bleibt, sagt nichts. Wer Kosten wählt, bekommt sie trotzdem.
 - Der Satz, wie viele Anfragen ohne Preis fehlen, steht beim Preis und nicht bei den Tokens, denn Tokens zählen jede Anfrage mit. Fehlt der Preis überall, sagt „Preis unbekannt“ schon alles, und der Satz entfällt in der Token-Ansicht.
 - Jede Anfrage hält fest, auf welches Modell und welchen Aufwand ihr Thread gestellt war, als sie begann. Die Aufteilung nach Modell nimmt das Modell der Anfrage. Ein Wechsel mitten im Thread verschiebt deshalb nichts.
@@ -59,12 +59,13 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 - Ein Ordner innerhalb eines Projekts zählt zum Projekt, jeder andere steht unter seinem Namen.
 - Der Daemon merkt sich, wie weit er eine Datei gelesen hat, und liest danach nur, was dazukam. Nach einem Neustart liest er einmal alles.
 - Claude Code und Codex löschen alte Verlaufsdateien nach einer Weile. Deshalb legt der Daemon jede gelesene Antwort in einer eigenen Datei in seinem Datenordner ab, mit denselben Angaben wie oben und ohne Text. Was dort steht, zählt weiter, auch wenn die Verlaufsdatei fehlt oder der Daemon neu startet. Älter als 400 Tage fällt weg. Wer das Lesen ausschaltet, löscht auch diese Ablage für den Agenten.
-- Die Verlaufsdateien nennen meist keinen Preis. Crucible rechnet ihn für sie nach den veröffentlichten API-Preisen der Hersteller aus (Stand 20.12.2026, in `crates/claude/src/history.rs` und `crates/codex/src/history.rs`). Ein Modell, das dort fehlt, hat „Preis unbekannt“. Für Anfragen in Crucible gilt weiter, was der Agent meldet.
+- Grok Build schreibt am Ende jeder Anfrage in seine Verlaufsdateien, was sie verbraucht und gekostet hat, je Modell. Crucible liest auch sie erst nach einem Ja. Den Ordner einer Sitzung nennen sie nicht.
+- Die Verlaufsdateien von Claude Code und Codex nennen meist keinen Preis. Crucible rechnet ihn für sie nach den veröffentlichten API-Preisen der Hersteller aus (Stand 23.12.2026, in `crates/claude/src/history.rs` und `crates/codex/src/history.rs`). Für Anfragen in Crucible gilt, was der Agent meldet, sonst dieselbe Rechnung.
+- Fehlt ein Modell dort, etwa weil es neuer ist als diese Version, holt der Daemon die öffentliche Preisliste von LiteLLM von GitHub und nimmt daraus nur, was beim Hersteller selbst gilt. Ohne ein solches Modell fragt er nie danach. Er sendet dabei nichts über die Nutzung, hält die Seite höchstens zehn Sekunden auf, versucht es höchstens einmal je Minute und hält eine gute Liste einen Tag lang für aktuell. Die eigenen Preise von Crucible gehen vor, denn sie sind bei den Herstellern nachgesehen. Steht ein Modell auch dort nicht, bleibt „Preis unbekannt“.
 
 ## Offen
 
 - Limits von OpenCode, sobald es sie meldet.
-- Claude Code löscht alte Verlaufsdateien von selbst. Was vor der ersten Zählung gelöscht wurde, fehlt, und was danach gelöscht wird, fehlt auch. Crucible müsste die Summen dafür selbst aufheben (Plan 7.5).
-- Verläufe, die Codex gepackt hat (`.jsonl.zst`), und die Nutzung von OpenCode außerhalb von Crucible.
-- Preise von Codex-Anfragen in Crucible. Dort steht noch „Preis unbekannt“.
+- Was Claude Code oder Codex gelöscht haben, bevor Crucible es zum ersten Mal las, fehlt.
+- Die Nutzung von OpenCode und Antigravity außerhalb von Crucible. Antigravity schreibt sie in eigene Datenbanken, deren Aufbau es nicht beschreibt.
 - Aufteilung nach Rolle im Team und nach Rechner (Plan 7.5).

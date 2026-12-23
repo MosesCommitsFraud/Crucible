@@ -43,6 +43,7 @@ impl Added {
             sign_out: &[],
             agent: |kind| Box::new(Plain(kind)),
             look: |_, _| {},
+            history: None,
             more: Some(More { arguments: self.arguments, version: self.version, method: self.method }),
         }))
     }

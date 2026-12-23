@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 pub use crucible_core::{Ended, ProviderEvent};
-use crucible_proto::{Account, AgentSessions, Answer, Extras, Mode, Point, Skill, Time};
+use crucible_proto::{Account, AgentSessions, Answer, Extras, LimitReset, Mode, Point, Skill, Time};
 pub use prompt::Prompt;
 use tokio::sync::mpsc;
 
@@ -182,6 +182,12 @@ pub trait Provider: Send + Sync {
 
     /// Asks how much of the limits of the subscription is left, where the program can say so without a turn.
     fn check_limits(&self) {}
+
+    /// Uses up a credit of the subscription that starts its limits over, and looks at them again. `None` where there
+    /// are no such credits. Called again after a failure it must not use up a second one.
+    fn reset_limits(&self) -> Option<Result<LimitReset>> {
+        None
+    }
 
     fn sign_in(&self) -> Option<SignIn> {
         None

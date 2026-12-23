@@ -2,7 +2,7 @@
 
 use crucible_kit::{Button, Kind, Look, Size, Texts};
 use crucible_theme::{font, icons, size};
-use rune::{Color, El, TextStyle, col, el, row, text};
+use rune::{Color, El, TextStyle, col, el, row, spacer, text};
 
 use super::figures::{Slots, count, grouped, money, share};
 use super::sums::{Sum, Used, caused, sessions};
@@ -255,16 +255,24 @@ fn saved(sum: &Sum, texts: &Texts) -> String {
     }
 }
 
-/// What kinds of tokens it was, or what each kind cost.
+/// What kinds of tokens it was, or what each kind cost and what was paid for speed.
 pub fn types(used: &[Used], measure: Measure, look: &Look, room: f32) -> El {
     let sum = Sum::of(used);
-    let wide = if room < NARROW { room } else { (room - 48.0) / 2.0 };
-    col().key("types").w_full().children(kinds(&sum, measure, look).map(|it| it.w(wide)))
+    let speeds = (measure == Measure::Cost).then(|| speeds(&sum, look)).flatten();
+    let bars = [kinds(&sum, measure, look), speeds].into_iter().flatten();
+    if room < NARROW {
+        return col().key("types").w_full().gap(32.0).children(bars.map(|it| it.w(room)));
+    }
+    let wide = (room - 48.0) / 2.0;
+    row().key("types").w_full().gap(48.0).items_start().children(bars.map(|it| it.w(wide)))
 }
 
-/// One bar with a part for each kind, and what each part is below it. Nothing where nothing was used.
+/// A part of a bar: how much, what it is, and how strong its ink is.
+type Part = (f64, &'static str, u8);
+
+/// One bar with a part for each kind of token. Nothing where nothing was used.
 pub fn kinds(sum: &Sum, measure: Measure, look: &Look) -> Option<El> {
-    let (t, texts) = (&look.theme.t, look.texts);
+    let texts = look.texts;
     let kinds = &sum.kinds;
     // Less than half a cent is not worth a part of its own.
     let other = if sum.unsplit >= 0.005 { sum.unsplit } else { 0.0 };
@@ -291,11 +299,48 @@ pub fn kinds(sum: &Sum, measure: Measure, look: &Look) -> Option<El> {
             (texts.tokens_by_type, all)
         }
     };
+    bar("kinds", heading(look, title), &amounts, measure, look)
+}
+
+/// One bar with what each speed cost, and beside its name how much more that was than at the usual one. Nothing where
+/// no answer came faster.
+pub fn speeds(sum: &Sum, look: &Look) -> Option<El> {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let speeds = &sum.speeds;
+    let faster = speeds.fast + speeds.ultrafast;
+    if faster <= 0.0 {
+        return None;
+    }
+    let amounts = [
+        ((sum.cost - faster).max(0.0), texts.extra_normal, 34),
+        (speeds.fast, texts.extra_fast, 66),
+        (speeds.ultrafast, texts.extra_ultrafast, 100),
+    ];
+    let small = |words: String| text(words).font(font::even(font::SMALL));
+    let premium = row()
+        .key("premium")
+        .gap(4.0)
+        .child(small(texts.speed_premium.to_owned()).color(t.muted_foreground))
+        .child(small(money(speeds.premium, texts)).color(t.foreground));
+    let head = row()
+        .key("head")
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .child(heading(look, texts.cost_by_speed))
+        .child(spacer())
+        .child(premium);
+    bar("speeds", head, &amounts, Measure::Cost, look)
+}
+
+/// One bar, and what each part of it is below it. Nothing where all of them are empty.
+fn bar(key: &'static str, head: El, amounts: &[Part], measure: Measure, look: &Look) -> Option<El> {
+    let (t, texts) = (&look.theme.t, look.texts);
     let whole: f64 = amounts.iter().map(|it| it.0).sum();
     let parts: Vec<_> = amounts
-        .into_iter()
+        .iter()
         .filter(|it| it.0 > 0.0)
-        .map(|(amount, name, share)| ((amount, name), ink(look, share)))
+        .map(|&(amount, name, share)| ((amount, name), ink(look, share)))
         .collect();
     if parts.is_empty() {
         return None;
@@ -326,10 +371,10 @@ pub fn kinds(sum: &Sum, measure: Measure, look: &Look) -> Option<El> {
     });
     Some(
         col()
-            .key("kinds")
+            .key(key)
             .min_w(0.0)
             .gap(10.0)
-            .child(heading(look, title))
+            .child(head)
             .child(row().key("bar").w_full().h(8.0).gap(2.0).clip_rounded(4.0).children(bar))
             .child(row().key("legend").w_full().flex_wrap().gaps(4.0, 16.0).children(legend)),
     )

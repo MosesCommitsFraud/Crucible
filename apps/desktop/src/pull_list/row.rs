@@ -1,9 +1,9 @@
 //! A pull request as two lines of the list.
 
 use crucible_kit::{Look, Tone, badge, label_ink};
-use crucible_proto::{CheckState, Label, Pull, PullState, Reviewed};
+use crucible_proto::{CheckState, Label, LinkKey, Pull, PullState, Reviewed};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, TextStyle, col, icon, row, spacer, text};
+use rune::{Color, Cursor, El, Icon, TextStyle, Tx, col, icon, row, spacer, text};
 
 use super::filters::face;
 use super::hints;
@@ -248,9 +248,11 @@ pub fn line(app: &App, entry: &Entry, words: &str, (room, narrow): (f32, bool), 
         .child(spacer())
         .children(beside);
     // Beside a chat, what is open has a tab of its own.
+    let ahead = LinkKey { project, issue: false, number };
     let shown = app.board.is_some() && app.pulls.viewing == Some((project, number));
     let face = row()
         .key(super::sweep::key((project, number)))
+        .on_hover_change(move |app: &mut App, inside, _: &mut Tx| app.point_ahead(ahead, inside))
         .w_full()
         .px(12.0)
         .py(10.0)

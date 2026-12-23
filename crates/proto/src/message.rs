@@ -18,10 +18,10 @@ use crate::model::{
     Account, AccountSetup, AgentSession, AgentSessions, Attachment, Blamed, Broken, Changes, ClassModel,
     Cloning, Command, Compared, Content, Conversation, Discussing, Elsewhere, Event, Files, Folder, Found,
     FoundSetup, Install, Issue, IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject,
-    LineRemark, Listening, Load, Local, Logged, McpFound, McpSetup, McpState, Measured, MergeAct, Merging,
-    ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Prices, Program,
-    ProjectFolder, Pull, PullAct, PullArtifacts, PullDetail, PullEdit, PullOptions, QuotaSource, Release,
-    ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service,
+    LimitReset, LineRemark, Listening, Load, Local, Logged, McpFound, McpSetup, McpState, Measured, MergeAct,
+    Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Prices,
+    Program, ProjectFolder, Pull, PullAct, PullArtifacts, PullDetail, PullEdit, PullOptions, QuotaSource,
+    Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service,
     ServiceKey, SignedIn, Skill, Span, Spent, Step, Strictly, Suggest, Suggested, TaskLink, Team,
     TeamTemplate, Terminal, TerminalPlace, ToolLeave, Touched, TrackedFolder, Tracking, Underway, Upkeep,
     Verdict, VmAct, Vms, WorktreeSetup,
@@ -63,6 +63,11 @@ pub enum Call {
     CheckAccounts,
     /// Asks the agents that can say so how much of their limits is left, then answers like [`Call::Accounts`].
     CheckLimits,
+    /// Uses up one of the [`ResetCredits`](crate::ResetCredits) of an account, which nobody can undo. Answered with
+    /// [`Reply::LimitsReset`].
+    ResetLimits {
+        account: String,
+    },
     /// Another account of the same provider. It still has to be signed in. Without a name it gets a number.
     AddAccount {
         provider: String,
@@ -1571,6 +1576,11 @@ pub enum Reply {
     Quotas {
         sources: Vec<QuotaSource>,
     },
+    LimitsReset {
+        outcome: LimitReset,
+        /// As they were looked at again after that.
+        accounts: Vec<Account>,
+    },
     Upkeep {
         upkeep: Upkeep,
         /// When the programs were looked at the last time.
@@ -1675,6 +1685,7 @@ reasons! {
     BadArguments Invalid "a quotation mark in the launch arguments is not closed",
     BadWindow Invalid "a conversation is summed up after 100000 to 1000000 tokens",
     BadPrices Invalid "a price is below nothing, or models count as each other",
+    NoReset Conflict "the reset credit could not be used",
     NoSecret Conflict "this secret could not be read. Check the settings of the secret provider and that it is unlocked",
     BadEndpoint Invalid "this is not the address of a server",
     McpNoSignIn Conflict "this server offers no sign-in with OAuth",
@@ -1855,6 +1866,7 @@ mod tests {
             Call::Accounts,
             Call::CheckAccounts,
             Call::CheckLimits,
+            Call::ResetLimits { account: "codex".into() },
             Call::AddAccount {
                 provider: ACP.into(),
                 name: "Work".into(),

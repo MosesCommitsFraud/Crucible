@@ -17,12 +17,12 @@ use crucible_git::Keeping;
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, AccountSetup, AcpSource, Answer, Attachment, Blob, COMPACT, Changes, Chores, Cleared, Command,
-    CommandId, Commit, Content, Cookies, Discussing, Event, Failure, FailureKind, Files, FolderState,
-    HandoverId, HtmlPage, IssueAct, IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept, LargeFile,
-    LineRemark, LinkKey, LinkedItem, Listening, Logged, McpSetup, McpState, Measured, Merging, NameKind,
-    Named, NoticeAct, Outgoing, Prices, Project, ProjectAction, ProjectId, PullQuery, PullState, Reason,
-    ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind, SecretReference, SecretWish, Section,
-    Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolLeave,
+    CommandId, Commit, Content, Cookies, Discussing, Elsewhere, Event, Failure, FailureKind, Files,
+    FolderState, HandoverId, HtmlPage, IssueAct, IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept,
+    LargeFile, LineRemark, LinkKey, LinkedItem, Listening, Logged, McpSetup, McpState, Measured, Merging,
+    NameKind, Named, NoticeAct, Outgoing, Prices, Project, ProjectAction, ProjectId, PullQuery, PullState,
+    Reason, ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind, SecretReference, SecretWish,
+    Section, Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolLeave,
     TrackedFolder, Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup, told_quotes,
 };
 use crucible_store::{Store, StoreError};
@@ -682,6 +682,7 @@ pub struct Engine {
     profile: Profile,
     elsewhere: elsewhere::Shared,
     quotas: crate::quotas::Shared,
+    listed: Arc<crate::listed::Listed>,
     browsers: crate::browser::Browsers,
     machines: crate::machines::Machines,
     found: Found,
@@ -977,26 +978,60 @@ impl Engine {
         self.accounts().await
     }
 
+    /// Uses up a credit of the account that starts its limits over.
+    pub async fn reset_limits(&self, account: &str) -> Answered {
+        let mut providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let provider = providers.remove(account).ok_or(Reason::NoAccount)?;
+        let reset = tokio::task::spawn_blocking(move || provider.reset_limits()).await;
+        let reset = reset.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
+        let outcome = reset.ok_or(Reason::NoReset)?.map_err(|error| {
+            log::warn!("a reset credit could not be used: {error:#}");
+            Reason::NoReset
+        })?;
+        let Reply::Accounts { accounts } = self.accounts().await? else { unreachable!() };
+        Ok(Reply::LimitsReset { outcome, accounts })
+    }
+
     /// What the turns in Crucible used since then.
     pub async fn spent(&self, since: Time) -> Answered {
         let providers = self.ask(|reply| Message::Providers { reply }).await?;
         let histories =
             providers.into_iter().filter_map(|(id, it)| Some((id, (it.account(), it.history()?))));
-        let histories = histories.collect();
+        let histories: HashMap<_, _> = histories.collect();
         let Reply::Prices(prices) = self.prices(None).await? else { unreachable!() };
-        said::spent(self.profile.database(), histories, prices, since).await
+        let count = async || {
+            let listed = histories.iter().map(|(id, (account, history))| {
+                (id.clone(), (account.clone(), self.listed.with(history.clone())))
+            });
+            said::spent(self.profile.database(), listed.collect(), prices.clone(), since).await
+        };
+        let (spent, unpriced) = count().await?;
+        if self.listed.ask(&unpriced, now()).await { Ok(count().await?.0) } else { Ok(spent) }
     }
 
     /// What the agents used without Crucible. Accounts that only Crucible uses have nothing to say about that.
     pub async fn spent_elsewhere(&self, since: Time, allow: Option<(String, bool)>) -> Answered {
+        let spent = self.read_elsewhere(since, allow).await?;
+        let unpriced = spent.uses.iter().filter(|it| it.cost.is_none()).map(|it| it.model.clone());
+        let spent = if self.listed.ask(&unpriced.collect(), now()).await {
+            self.read_elsewhere(since, None).await?
+        } else {
+            spent
+        };
+        Ok(Reply::SpentElsewhere(spent))
+    }
+
+    async fn read_elsewhere(&self, since: Time, allow: Option<(String, bool)>) -> Result<Elsewhere, Failure> {
         let providers = self.ask(|reply| Message::Providers { reply }).await?;
         let Reply::Prices(prices) = self.prices(None).await? else { unreachable!() };
-        let (reading, database) = (self.elsewhere.clone(), self.profile.database());
+        let (reading, database, listed) =
+            (self.elsewhere.clone(), self.profile.database(), self.listed.clone());
         let look = move || {
             let others = providers.into_values().map(|it| (it.account(), it));
             let others = others.filter(|(account, _)| !account.own && !account.missing);
             let sources = others.filter_map(|(it, provider)| {
-                Some(elsewhere::Source { account: it.id.clone(), about: it, history: provider.history()? })
+                let history = listed.with(provider.history()?);
+                Some(elsewhere::Source { account: it.id.clone(), about: it, history })
             });
             let sources: Vec<_> = sources.collect();
             let own = crucible_store::natives(&database).map_err(|it| internal(&it))?;
@@ -1007,7 +1042,7 @@ impl Engine {
                 }
                 reading.allow(&account, allowed)?;
             }
-            Ok(Reply::SpentElsewhere(reading.spent(&sources, &own, &prices, since)))
+            Ok(reading.spent(&sources, &own, &prices, since))
         };
         let spent = tokio::task::spawn_blocking(look).await;
         spent.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?
@@ -2670,6 +2705,7 @@ struct Worker {
     ways: underway::Ways,
     guides: Arc<guides::Guides>,
     quotas: crate::quotas::Shared,
+    listed: Arc<crate::listed::Listed>,
     /// When old checkpoints were looked for.
     tidied: Option<Instant>,
     /// When the forge was last asked about the pull request of a resting thread.
@@ -2754,11 +2790,13 @@ pub fn start(
     let ways = underway::Ways::default();
     let guides = Arc::new(guides::Guides::open(profile));
     let quotas = Arc::new(crate::quotas::Quotas::open(profile, &secrets));
+    let listed = Arc::new(crate::listed::Listed::new(profile));
     let mut worker = Worker {
         found: found.clone(),
         guides: guides.clone(),
         ways: ways.clone(),
         quotas: quotas.clone(),
+        listed: listed.clone(),
         browsers: browsers.clone(),
         machines: machines.clone(),
         confirming: HashMap::new(),
@@ -2868,6 +2906,7 @@ pub fn start(
         within: None,
         registry,
         quotas,
+        listed,
     };
     engine.look_after_secrets();
     tokio::spawn(key_files.look_after());
@@ -4931,6 +4970,7 @@ impl Worker {
             profile: self.profile.clone(),
             elsewhere: self.elsewhere.clone(),
             quotas: self.quotas.clone(),
+            listed: self.listed.clone(),
             browsers,
             machines: self.machines.clone(),
             found: self.found.clone(),

@@ -13,6 +13,8 @@ use crucible_proto::{KindCosts, Time};
 
 use crate::past::Teller;
 
+pub type Price = Arc<dyn Fn(&Answer) -> Option<f64> + Send + Sync>;
+
 /// Where a provider's program keeps its conversations, and how they are read.
 #[derive(Clone)]
 pub struct History {
@@ -20,7 +22,7 @@ pub struct History {
     pub folders: Vec<PathBuf>,
     pub reader: fn() -> Box<dyn Reader>,
     /// What the API would charge for an answer, in US dollars, if its model has a known price.
-    pub price: fn(&Answer) -> Option<f64>,
+    pub price: Price,
     /// How to read what was said in them, where a thread can go on with one.
     pub teller: Option<fn() -> Box<dyn Teller>>,
 }
@@ -32,8 +34,8 @@ impl History {
         const FEW: u64 = 1000;
         let each = |tokens: Tokens| {
             let (session, model) = ("".into(), model.into());
-            let (key, at, effort, folder, fast, cost, asked) = (0, 0, None, None, false, None, 0);
-            let answer = Answer { key, session, at, model, effort, folder, tokens, fast, cost, asked };
+            let (key, at, effort, folder, speed, cost, asked) = (0, 0, None, None, Speed::Standard, None, 0);
+            let answer = Answer { key, session, at, model, effort, folder, tokens, speed, cost, asked };
             (self.price)(&answer).map(|it| it / FEW as f64)
         };
         let none = Tokens::default();
@@ -55,6 +57,38 @@ impl History {
             cache_write: known.cache_write * scale,
             saved: saved * scale,
         })
+    }
+
+    /// How many times the usual price an answer of a model costs at that speed, where both are known.
+    pub fn faster(&self, model: &str, speed: Speed, at: Time) -> Option<f64> {
+        let tokens = Tokens { output: 1000, ..Tokens::default() };
+        let of = |speed| {
+            let (session, model) = ("".into(), model.into());
+            let (key, effort, folder, cost, asked) = (0, None, None, None, 0);
+            let answer = Answer { key, session, at, model, effort, folder, tokens, speed, cost, asked };
+            (self.price)(&answer).filter(|it| *it > 0.0)
+        };
+        Some(of(speed)? / of(Speed::Standard)?)
+    }
+}
+
+/// How fast a model answered. Faster costs more.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Speed {
+    #[default]
+    Standard,
+    Fast,
+    Ultrafast,
+}
+
+impl Speed {
+    /// By the name an agent gives it.
+    pub fn of(name: Option<&str>) -> Self {
+        match name {
+            Some("fast" | "priority") => Self::Fast,
+            Some("ultrafast") => Self::Ultrafast,
+            _ => Self::Standard,
+        }
     }
 }
 
@@ -109,8 +143,7 @@ pub struct Answer {
     /// Where the agent worked.
     pub folder: Option<Arc<str>>,
     pub tokens: Tokens,
-    /// Answered faster for more money.
-    pub fast: bool,
+    pub speed: Speed,
     /// The price as the program wrote it down, if it did.
     pub cost: Option<f64>,
     /// How many messages of the user came right before it.
@@ -258,7 +291,7 @@ mod tests {
                 effort: None,
                 folder: None,
                 tokens: Tokens { output: 1, ..Tokens::default() },
-                fast: false,
+                speed: Speed::Standard,
                 cost: None,
                 asked: 1,
             });

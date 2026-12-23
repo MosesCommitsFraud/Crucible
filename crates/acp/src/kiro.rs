@@ -29,6 +29,7 @@ pub static KIND: Kind = Kind {
     sign_out: &["logout"],
     agent: |_| Box::new(Kiro::default()),
     look,
+    history: None,
     more: None,
 };
 

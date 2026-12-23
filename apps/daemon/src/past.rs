@@ -265,7 +265,7 @@ mod tests {
         let history = History {
             folders: vec![folder.to_owned()],
             reader: || unreachable!("nothing here is about use"),
-            price: |_| None,
+            price: std::sync::Arc::new(|_| None),
             teller: Some(|| Box::new(Plain)),
         };
         Source { account: Account { id: "one".into(), ..Account::default() }, history }

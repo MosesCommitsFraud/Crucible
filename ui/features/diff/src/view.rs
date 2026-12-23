@@ -47,6 +47,9 @@ pub struct Access<S> {
     pub typed: Option<fn(&mut S, &KeyEvent) -> bool>,
     /// What stands between the bar and the files.
     pub above: Option<Above<S>>,
+    /// Asks for the file at this path as a whole, where only the lines around the changes are there. It goes to
+    /// [`Review::set_text`].
+    pub fetch: Option<fn(&mut S, &str)>,
 }
 
 /// Draws what is above the files, if there is anything.
@@ -198,15 +201,16 @@ pub(crate) fn lined<S: 'static>(state: &S, look: &Look, access: Access<S>) -> Di
                 let line = lines::line(review, row, &rows, &paper, access);
                 let marks = pieces::marks(state, row, &rows, access);
                 let notes = comments::notes(state, review, row, &rows, &paper, access);
-                match (marks, notes) {
-                    (None, None) => line,
-                    (marks, notes) => {
-                        // What is said stands right below its line, so the end of the file comes after it.
-                        let end = if lines::last(&review.diff, row) { lines::END } else { 0.0 };
-                        let line = line.key("line").mb(0.0);
-                        col().w_full().pb(end).child(line).children(marks).children(notes)
-                    }
+                let last = lines::last(&review.diff, row);
+                let more = last && gaps::may_go_on(review, row.file, access);
+                let more = more.then(|| gaps::end(review, row.file, &rows, &paper, access));
+                if marks.is_none() && notes.is_none() && more.is_none() {
+                    return line;
                 }
+                // What is said stands right below its line, so the end of the file comes after it.
+                let end = if last && more.is_none() { lines::END } else { 0.0 };
+                let line = line.key("line").mb(0.0);
+                col().w_full().pb(end).child(line).children(marks).children(notes).children(more)
             }
             DiffRowKind::Gap(_) if pieces::is_alone(state, access) => col(),
             DiffRowKind::Gap(gap) => gaps::gap(review, row.file, gap, &rows, &paper, access),

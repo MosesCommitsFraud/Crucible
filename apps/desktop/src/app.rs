@@ -532,6 +532,7 @@ pub struct App {
     /// What the page of a project lists. `None` where a new thread starts.
     pub listed: Option<Listed>,
     pub pulls: Pulls,
+    pub ahead: crate::ahead::Ahead,
     pub history: crate::history::History,
     pub stand: crate::stand::Stand,
     pub releases: crate::releases::Releases,
@@ -871,6 +872,7 @@ impl App {
             all_waiting: false,
             listed: None,
             pulls: Pulls::default(),
+            ahead: crate::ahead::Ahead::default(),
             history: crate::history::History::default(),
             stand: crate::stand::Stand::default(),
             releases: crate::releases::Releases::default(),
@@ -1245,6 +1247,7 @@ impl App {
         self.keep_inbox(now);
         self.keep_pulls(now, tx);
         self.keep_issues(now, tx);
+        self.keep_ahead(now, tx);
         self.keep_news(now, tx);
         self.keep_lists(now, tx);
         self.keep_guides(now, tx);
@@ -1359,6 +1362,7 @@ impl App {
             News::Cleared(result) => self.storage_cleared(result),
             News::Prices(home, result) => self.prices_known(home, result),
             News::Quotas(home, result) => self.quotas_known(home, result),
+            News::LimitsReset(home, account, result) => self.limits_reset(home, account, result),
             News::Spent(home, result) => self.spent_known(home, result),
             News::Elsewhere(home, result) => self.elsewhere_known(home, result),
             News::Machine(result) => self.machine_known(result),
@@ -1494,7 +1498,13 @@ impl App {
             News::ReleaseChanged(project, saved, done) => self.release_changed(project, saved, done),
             News::ReleaseNotes(project, found) => self.release_notes_known(project, found),
             News::FilesAt(project, at, found) => self.stand_known(project, &at, found),
-            News::PullFile(commit, path, text) => self.pull_file_known(&commit, path, text),
+            News::PullFile(commit, path, found) => {
+                self.pull_text_known(&commit, &path, &found);
+                // Without it, the lines around an excerpt stay hidden, and nothing else is missing.
+                if let Ok(Some(text)) = found {
+                    self.pull_file_known(&commit, path, text);
+                }
+            }
             News::FileAt(project, commit, path, found) => {
                 self.stand_file_known(project, &commit, &path, found)
             }

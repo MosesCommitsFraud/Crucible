@@ -1,5 +1,6 @@
 //! Closes several pull requests in one go: the pointer goes from the button of a line over those of others.
 
+use crucible_proto::LinkKey;
 use rune::{Drag, Phase, Tx};
 
 use super::order::Kind;
@@ -38,7 +39,7 @@ impl Batch {
 
 /// How the element of a line is known.
 pub fn key((project, number): Of) -> String {
-    format!("pull-{project}-{number}")
+    crate::ahead::line(LinkKey { project, issue: false, number })
 }
 
 impl App {

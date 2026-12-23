@@ -253,8 +253,8 @@ pub enum News {
     FilesAt(ProjectId, String, Result<(Option<String>, Files), Failure>),
     /// For the commit and the path.
     FileAt(ProjectId, String, String, Result<(Option<Content>, Option<Blob>), Failure>),
-    /// The commit, the path in it and the text.
-    PullFile(String, String, String),
+    /// The commit, the path in it and the text, `None` for a file that has none.
+    PullFile(String, String, Result<Option<String>, Failure>),
     Reviewed(ProjectId, u64, Result<(), Failure>),
     /// The pull request and the discussion on it.
     Discussed(ProjectId, u64, String, Result<(), Failure>),
@@ -276,6 +276,8 @@ pub enum News {
     /// What the turns used.
     /// The servers of a computer that say what is left of quotas.
     Quotas(Option<Arc<str>>, Result<Vec<crucible_proto::QuotaSource>, Failure>),
+    /// What came of using up a reset credit of that account.
+    LimitsReset(Option<Arc<str>>, String, Result<crucible_proto::LimitReset, Failure>),
     /// What the user says models cost on a computer.
     Prices(Option<Arc<str>>, Result<Prices, Failure>),
     Spent(Option<Arc<str>>, Result<Spent, Failure>),
@@ -503,6 +505,7 @@ enum Wish {
     /// Since then.
     Prices(Option<Prices>),
     Quotas(Call),
+    ResetLimits(String),
     Spent(Time),
     Elsewhere(Time, Option<(String, bool)>),
     Machine,
@@ -736,6 +739,9 @@ fn from_other(address: Arc<str>, report: Report) -> Report {
             News::Vms(None, vms, acted) => News::Vms(Some(address.clone()), vms, acted),
             News::Hosts(None, asked, said) => News::Hosts(Some(address.clone()), asked, said),
             News::Quotas(None, quotas) => News::Quotas(Some(address.clone()), quotas),
+            News::LimitsReset(None, account, outcome) => {
+                News::LimitsReset(Some(address.clone()), account, outcome)
+            }
             News::Prices(None, prices) => News::Prices(Some(address.clone()), prices),
             News::Spent(None, spent) => News::Spent(Some(address.clone()), spent),
             News::Elsewhere(None, spent) => News::Elsewhere(Some(address.clone()), spent),
@@ -1429,7 +1435,7 @@ impl Link {
         self.wish(Wish::FileAt(project, commit, path));
     }
 
-    /// What a file holds at the last commit of a pull request. Answered with [`News::PullFile`] if it is a text.
+    /// What a file holds at the last commit of a pull request. Answered with [`News::PullFile`].
     pub fn pull_file(&self, project: ProjectId, number: u64, commit: String, path: String) {
         self.wish(Wish::PullFile(project, number, commit, path));
     }
@@ -1516,6 +1522,11 @@ impl Link {
     /// One of the calls about servers that say what is left of quotas, answered with [`News::Quotas`].
     pub fn quotas(&self, home: Option<&str>, call: Call) {
         self.wish_at(home, Wish::Quotas(call));
+    }
+
+    /// Uses up a reset credit of an account. Answered with [`News::LimitsReset`].
+    pub fn reset_limits(&self, home: Option<&str>, account: String) {
+        self.wish_at(home, Wish::ResetLimits(account));
     }
 
     /// Changes them before that, if there are any. Answered with [`News::Prices`].
@@ -2316,12 +2327,15 @@ async fn serve(
                     tokio::spawn(async move {
                         let pull = Some(number);
                         let call = Call::FileAt { project, commit: commit.clone(), path: path.clone(), pull };
-                        // Without it, the lines around an excerpt stay hidden, and nothing else is missing.
-                        if let Ok(Reply::FileAt { content: Some(Content::Text { text, .. }), .. }) =
-                            client.call(call).await
-                        {
-                            report(News::PullFile(commit, path, text));
-                        }
+                        let found = match client.call(call).await {
+                            Ok(Reply::FileAt { content: Some(Content::Text { text, .. }), .. }) => {
+                                Ok(Some(text))
+                            }
+                            Ok(Reply::FileAt { .. }) => Ok(None),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::PullFile(commit, path, found));
                     });
                 }
                 Some(Wish::CheckLog(project, url)) => {
@@ -2412,6 +2426,20 @@ async fn serve(
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         }));
+                    });
+                }
+                Some(Wish::ResetLimits(account)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let outcome = match client.call(Call::ResetLimits { account: account.clone() }).await {
+                            Ok(Reply::LimitsReset { outcome, accounts }) => {
+                                report(News::Accounts(accounts));
+                                Ok(outcome)
+                            }
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::LimitsReset(None, account, outcome));
                     });
                 }
                 Some(Wish::Prices(set)) => {

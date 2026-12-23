@@ -75,6 +75,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::McpAgain) => texts.because_mcp_again,
         Some(Reason::McpOtherAddress) => texts.because_mcp_other_address,
         Some(Reason::McpDeclined) => texts.because_mcp_declined,
+        Some(Reason::NoReset) => texts.because_no_reset,
         Some(Reason::McpRefused) => texts.because_mcp_refused,
         Some(Reason::BadVariable) => texts.because_bad_variable,
         Some(Reason::AccountUsed) => texts.because_account_used,

@@ -8,8 +8,8 @@ use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, inside};
 use crucible_proto::{
     Answer, COMPACT, Choice, Context, Extra, Goal, GoalState, GoalWish, ItemId, ItemKind, Limit, Mode,
-    NO_GOAL, Question, RequestId, RequestKind, Retry, Server, Time, Tool, ToolClass, ToolState, TurnId,
-    Usage,
+    NO_GOAL, Question, RequestId, RequestKind, ResetCredits, Retry, Server, Time, Tool, ToolClass, ToolState,
+    TurnId, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -939,6 +939,21 @@ pub(crate) fn read_limits(result: &Value, into: &mut Vec<Limit>) {
     }
 }
 
+/// The credits that start the limits over, from the answer to [`protocol::read_limits_and_credits`].
+pub(crate) fn read_credits(result: &Value) -> Option<ResetCredits> {
+    let said = &result["rateLimitResetCredits"];
+    let left = said["availableCount"].as_i64()?.max(0);
+    let credits = said["credits"].as_array().into_iter().flatten().filter(|it| it["status"] == "available");
+    let expires = credits.filter_map(|it| moment(&it["expiresAt"])).min();
+    Some(ResetCredits { left: u32::try_from(left).unwrap_or(u32::MAX), expires })
+}
+
+/// Codex writes times in seconds; milliseconds would be a thousand times larger.
+fn moment(said: &Value) -> Option<Time> {
+    let at = said.as_u64().filter(|it| *it > 0)?;
+    Some(if at < 100_000_000_000 { at * 1000 } else { at })
+}
+
 /// Takes in what Codex says about the windows of the subscription: a first and a second one, each with how much is
 /// used, how long it lasts and when it starts over. A report leaves out what did not change, so a window keeps it.
 /// Another bucket than the usual one, for a model of its own, is named after it.
@@ -960,11 +975,7 @@ fn limits(snapshot: &Value, into: &mut Vec<Limit>) {
             Some(bucket) => format!("{name}_{bucket}"),
             None => name,
         };
-        // Seconds, as Codex writes them; milliseconds would be a thousand times larger.
-        let resets = window["resetsAt"]
-            .as_u64()
-            .filter(|it| *it > 0)
-            .map(|it| if it < 100_000_000_000 { it * 1000 } else { it });
+        let resets = moment(&window["resetsAt"]);
         let used = percent / 100.0;
         let limit =
             Limit { window: name, lasts, used: Some(used), resets, warned: false, reached: used >= 1.0 };

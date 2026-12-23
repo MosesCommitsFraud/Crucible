@@ -8,7 +8,7 @@ use std::time::Duration;
 use crucible_agent::question::{Purpose, Question};
 use crucible_agent::{Ended, Login, Provider, ProviderEvent, Session, SessionSpec, Setup};
 use crucible_codex::Codex;
-use crucible_proto::{Answer, ItemKind, Mode};
+use crucible_proto::{Answer, ItemKind, LimitReset, Mode, ResetCredits};
 use tokio::sync::mpsc::{Receiver, channel};
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -224,7 +224,41 @@ async fn the_installation_is_looked_at_once() {
     let limit = account.limits.first().expect("it asked for the limits");
     assert_eq!((limit.window.as_str(), limit.used), ("five_hour", Some(0.25)));
     assert!(account.limits_at.is_some());
+    let first = 1_800_000_600_000;
+    assert_eq!(
+        account.resets,
+        Some(ResetCredits { left: 2, expires: Some(first) }),
+        "one is used up already"
+    );
     assert!(Codex::detect(None).open(&spec(), channel(1).0).is_err());
+}
+
+#[test]
+fn a_credit_is_used_up_once_however_often_it_is_tried() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("reset");
+    let codex = fake();
+    codex.set_up(Setup {
+        variables: vec![("RESET".into(), file.to_str().unwrap().into())],
+        ..Setup::default()
+    });
+    let reset = |outcome: &str| {
+        std::fs::write(&file, outcome).unwrap();
+        codex.reset_limits().unwrap().ok()
+    };
+    // Nobody knows what came of it when Codex ends without an answer.
+    assert_eq!((reset("end"), reset("end")), (None, None));
+    assert_eq!(reset("reset"), Some(LimitReset::Done));
+    assert_eq!(reset("error"), None);
+    assert_eq!(reset("noCredit"), Some(LimitReset::NoCredit));
+    assert_eq!(reset("nothingToReset"), Some(LimitReset::Nothing));
+    assert_eq!(reset("alreadyRedeemed"), Some(LimitReset::Again));
+    let keys = std::fs::read_to_string(file.with_extension("keys")).unwrap();
+    let keys: Vec<_> = keys.lines().collect();
+    assert_eq!((keys.len(), keys[0] == keys[1], keys[1] == keys[2]), (7, true, true));
+    assert_eq!(keys[3], keys[4], "it may be used up even after an error");
+    let others: std::collections::HashSet<_> = keys.iter().collect();
+    assert_eq!(others.len(), 4, "each has one of its own once it is known what came of the last");
 }
 
 /// Opens a thread in the installed program without sending anything: `cargo test -p crucible-codex -- --ignored opens`.

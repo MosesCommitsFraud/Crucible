@@ -1,9 +1,9 @@
 //! An issue as two lines of the list.
 
 use crucible_kit::Look;
-use crucible_proto::{Issue, Label};
+use crucible_proto::{Issue, Label, LinkKey};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, col, icon, row, spacer, text};
+use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, spacer, text};
 
 use super::Entry;
 use super::keeper::{Keeper, place};
@@ -137,9 +137,11 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, (room, narrow): (f32, bool),
         .child(spacer())
         .children(when);
 
+    let of = LinkKey { project, issue: true, number };
     let shown = app.board.is_some() && app.issues.viewing == Some((project, number));
     let face = row()
-        .key(format!("issue-{project}-{number}"))
+        .key(crate::ahead::line(of))
+        .on_hover_change(move |app: &mut App, inside, _: &mut Tx| app.point_ahead(of, inside))
         .w_full()
         .px(12.0)
         .py(10.0)

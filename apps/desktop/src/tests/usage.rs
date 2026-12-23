@@ -94,6 +94,24 @@ fn usage_is_told_apart_by_model_and_by_time() {
 }
 
 #[test]
+fn what_speed_cost_is_told_where_answers_came_faster() {
+    let texts = texts();
+    let mut window = tall("usage");
+    let shown = |window: &Window| window.shows(texts.cost_by_speed) && window.shows(texts.speed_premium);
+    assert!(shown(&window) && window.shows(texts.extra_fast) && !window.shows(texts.extra_ultrafast));
+    window.click("/topic/topic-1");
+    window.settle();
+    assert!(!shown(&window), "tokens are the same at any speed");
+    let mut window = Window::sized((1280.0, 2400.0), |app| {
+        *app = scene("usage");
+        let (_, turns) = app.spending.here.known.as_mut().unwrap();
+        turns.iter_mut().for_each(|it| it.speeds = None);
+    });
+    window.settle();
+    assert!(window.shows(texts.cost_by_type) && !shown(&window));
+}
+
+#[test]
 fn plain_letters_lead_through_the_page_and_stop_below_what_covers_it() {
     let mut window = tall("usage");
     let topic = |window: &Window| window.rt.state.spending.shown.topic;
@@ -188,7 +206,7 @@ fn usage_counts_a_turn_towards_the_model_it_was_asked_with() {
         });
         window.settle();
     };
-    set(&mut window, Some(Using { model: Some("another".to_owned()), effort: None }));
+    set(&mut window, Some(Using { model: Some("another".to_owned()), effort: None, speed: None }));
     assert_eq!(rows(&window), before + 1);
     // One from before its model was kept goes with its thread.
     set(&mut window, None);
@@ -197,7 +215,7 @@ fn usage_counts_a_turn_towards_the_model_it_was_asked_with() {
     window.rt.update(|app, _| app.spending.cause = Cause::Effort);
     window.settle();
     let before = rows(&window);
-    set(&mut window, Some(Using { model: None, effort: Some("unheard".to_owned()) }));
+    set(&mut window, Some(Using { model: None, effort: Some("unheard".to_owned()), speed: None }));
     assert_eq!(rows(&window), before + 1);
     assert!(window.shows("unheard"));
 }
@@ -288,6 +306,31 @@ fn the_usage_shows_the_limits_a_subscription_reported_last() {
     });
     window.settle();
     assert!(window.shows(texts.limits_unknown) && !window.shows(texts.limit_five_hours));
+}
+
+#[test]
+fn a_reset_credit_is_used_only_after_a_yes() {
+    use crucible_proto::LimitReset;
+    let texts = texts();
+    let mut window = tall("limits");
+    let labels = |window: &Window| -> Vec<String> {
+        window.rt.elements().iter().filter_map(|it| it.label.clone()).collect()
+    };
+    let banked = (texts.reset_credits)(2);
+    assert!(labels(&window).iter().any(|it| it.ends_with(&banked)), "the bar says it as well");
+    window.click("/credits-0/banked/use");
+    window.settle();
+    assert!(window.shows(texts.use_credit_ask) && window.shows(texts.use_credit_detail));
+    window.click_text(texts.cancel);
+    window.settle();
+    assert!(!window.shows(texts.use_credit_ask) && !window.shows(texts.using_credit));
+    // What came of it stands below, also once the last credit is gone.
+    window.rt.update(|app, _| {
+        app.accounts.iter_mut().for_each(|it| it.resets = None);
+        app.limits_reset(None, "codex".into(), Ok(LimitReset::Done));
+    });
+    window.settle();
+    assert!(window.shows(texts.reset_done) && !there(&window, "/credits-0/banked/use"));
 }
 
 #[test]
@@ -386,7 +429,7 @@ impl Provider for Recorded {
     }
 
     fn history(&self) -> Option<crucible_agent::history::History> {
-        use crucible_agent::history::{Answer, Found, History, Reader, Tokens, key};
+        use crucible_agent::history::{Answer, Found, History, Reader, Speed, Tokens, key};
         struct Lines;
         impl Reader for Lines {
             fn marks(&self) -> &'static [&'static str] {
@@ -406,7 +449,7 @@ impl Provider for Recorded {
                     effort,
                     folder,
                     tokens,
-                    fast: false,
+                    speed: Speed::Standard,
                     cost: None,
                     asked: 1,
                 });
@@ -415,7 +458,7 @@ impl Provider for Recorded {
         Some(History {
             folders: vec![self.0.clone()],
             reader: || Box::new(Lines),
-            price: |_| Some(2.0),
+            price: std::sync::Arc::new(|_| Some(2.0)),
             teller: None,
         })
     }

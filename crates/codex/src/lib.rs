@@ -12,14 +12,15 @@ mod shadow;
 mod translate;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use crucible_agent::history::History;
 use crucible_agent::process::{MARK, Program, SharedAccount, start};
 use crucible_agent::question::{Answering, Question};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, Setup, SignIn, skills};
-use crucible_proto::{Account, Capabilities, Mode, Skill, SkillSource};
+use crucible_proto::{Account, Capabilities, CommandId, LimitReset, Mode, Skill, SkillSource};
 use tokio::process::Command;
 
 pub use install::find;
@@ -34,6 +35,9 @@ pub struct Codex {
     program: Program,
     login: Option<Login>,
     account: SharedAccount,
+    /// What the use of a credit is known by, until it is known what came of it. So trying again uses up no other.
+    /// Held meanwhile, so that there is one at a time.
+    credit: Arc<Mutex<Option<String>>>,
 }
 
 impl Codex {
@@ -50,7 +54,7 @@ impl Codex {
             Some(login) => Account { id: login.id.clone(), name: login.name.clone(), own: true, ..account },
             None => account,
         });
-        Self { program, login, account }
+        Self { program, login, account, credit: Arc::default() }
     }
 
     fn environment(&self) -> Environment {
@@ -111,6 +115,21 @@ impl Codex {
             account.limits = found.limits;
             account.limits_at = Some(crucible_agent::now());
         }
+        account.resets = found.resets;
+    }
+}
+
+/// Codex may need a moment until it tells the new limits.
+const LOOKS: [u64; 4] = [0, 1, 2, 4];
+
+impl Codex {
+    fn use_credit(&self, program: &Path) -> Result<LimitReset> {
+        let mut credit = self.credit.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = credit.get_or_insert_with(|| CommandId::new().to_string()).clone();
+        let outcome = install::reset(program, &self.environment(), &key);
+        let outcome = outcome.context("Codex could not use the reset credit")?;
+        *credit = None;
+        Ok(outcome)
     }
 }
 
@@ -133,6 +152,23 @@ impl Provider for Codex {
         if !self.account.lock().missing {
             self.look();
         }
+    }
+
+    fn reset_limits(&self) -> Option<Result<LimitReset>> {
+        let program = self.program.path()?;
+        let outcome = match self.use_credit(&program) {
+            Ok(outcome) => outcome,
+            error => return Some(error),
+        };
+        let before = self.account.lock().limits_at;
+        for wait in LOOKS {
+            std::thread::sleep(Duration::from_secs(wait));
+            self.look();
+            if outcome != LimitReset::Done || self.account.lock().limits_at != before {
+                return Some(Ok(outcome));
+            }
+        }
+        Some(Ok(LimitReset::Unconfirmed))
     }
 
     fn sign_in(&self) -> Option<SignIn> {
@@ -182,7 +218,7 @@ impl Provider for Codex {
         Some(History {
             folders: ["sessions", "archived_sessions"].map(|it| folder.join(it)).to_vec(),
             reader: || Box::new(history::Codex::default()),
-            price: history::price,
+            price: Arc::new(history::price),
             teller: Some(|| Box::new(past::Codex::default())),
         })
     }
@@ -252,5 +288,6 @@ fn undetected(installed: bool) -> Account {
         models: Vec::new(),
         limits: Vec::new(),
         limits_at: None,
+        resets: None,
     }
 }

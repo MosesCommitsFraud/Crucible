@@ -2,7 +2,7 @@
 //! add kinds and fields.
 
 use crucible_agent::{Prompt, SessionSpec};
-use crucible_proto::{Extra, Mode, Model, Offer, Pick, Server, ServerState, Skill, SkillSource};
+use crucible_proto::{Extra, LimitReset, Mode, Model, Offer, Pick, Server, ServerState, Skill, SkillSource};
 use serde_json::{Value, json};
 
 use crate::items::text;
@@ -15,6 +15,7 @@ pub const THREAD: u64 = 3;
 pub const SKILLS: u64 = 4;
 pub const LIMITS: u64 = 5;
 pub const SERVERS: u64 = 6;
+pub const RESET: u64 = 7;
 pub const FIRST_ID: u64 = 10;
 
 pub fn request(id: u64, method: &str, params: &Value) -> String {
@@ -125,6 +126,27 @@ pub fn server_state(params: &Value, servers: &mut [Server]) -> bool {
 /// Asks how much of the subscription is used. Later changes come as `account/rateLimits/updated`.
 pub fn read_limits() -> String {
     request(LIMITS, "account/rateLimits/read", &json!({ "excludeResetCreditDetails": true }))
+}
+
+/// The same with the credits that start the limits over.
+pub fn read_limits_and_credits() -> String {
+    request(LIMITS, "account/rateLimits/read", &json!({}))
+}
+
+/// Uses up one of these credits. The same `key` never uses up a second one.
+pub fn use_credit(key: &str) -> String {
+    request(RESET, "account/rateLimitResetCredit/consume", &json!({ "idempotencyKey": key }))
+}
+
+/// What the answer to [`use_credit`] means.
+pub fn used_credit(result: &Value) -> Option<LimitReset> {
+    Some(match result["outcome"].as_str() {
+        Some("reset") => LimitReset::Done,
+        Some("nothingToReset") => LimitReset::Nothing,
+        Some("noCredit") => LimitReset::NoCredit,
+        Some("alreadyRedeemed") => LimitReset::Again,
+        _ => return None,
+    })
 }
 
 /// Starts or continues the thread. What needs the user's consent depends on the mode.

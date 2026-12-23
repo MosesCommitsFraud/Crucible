@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
-use crucible_proto::{Account, KindCosts, SpentTurn, ThreadId, Time, Use};
+use crucible_proto::{Account, KindCosts, SpeedCosts, SpentTurn, ThreadId, Time, Use};
 
 use super::Measure;
 use super::figures::Slots;
@@ -28,6 +28,7 @@ pub struct Used<'a> {
     pub cache_write: u64,
     pub cost: Option<f64>,
     pub kinds: Option<KindCosts>,
+    pub speeds: Option<SpeedCosts>,
     /// The other computer it was on, if it was not this one.
     pub home: Option<&'a str>,
     /// Whose it was. Nobody knows once the thread is deleted.
@@ -37,7 +38,7 @@ pub struct Used<'a> {
 
 impl<'a> Used<'a> {
     pub fn turn(it: &'a SpentTurn, home: Option<&'a str>, account: Option<&'a Account>) -> Self {
-        let SpentTurn { at, input, output, thinking, cache_read, cache_write, cost, kinds, .. } = *it;
+        let SpentTurn { at, input, output, thinking, cache_read, cache_write, cost, kinds, speeds, .. } = *it;
         let place = Place::Here(it);
         Self {
             at,
@@ -49,6 +50,7 @@ impl<'a> Used<'a> {
             cache_write,
             cost,
             kinds,
+            speeds,
             home,
             account,
             place,
@@ -56,7 +58,7 @@ impl<'a> Used<'a> {
     }
 
     pub fn outside(it: &'a Use, home: Option<&'a str>, account: Option<&'a Account>) -> Self {
-        let Use { at, input, output, thinking, cache_read, cache_write, cost, kinds, .. } = *it;
+        let Use { at, input, output, thinking, cache_read, cache_write, cost, kinds, speeds, .. } = *it;
         let (turns, place) = (it.turns as usize, Place::Elsewhere(it));
         Self {
             at,
@@ -68,6 +70,7 @@ impl<'a> Used<'a> {
             cache_write,
             cost,
             kinds,
+            speeds,
             home,
             account,
             place,
@@ -94,6 +97,8 @@ pub struct Sum {
     pub cache_write: u64,
     pub cost: f64,
     pub kinds: KindCosts,
+    /// What of the cost was for answers that came faster.
+    pub speeds: SpeedCosts,
     /// What of the cost belongs to no kind of token, because the prices are not known.
     pub unsplit: f64,
     /// Some of what was read from the cache has a known price, and some has none.
@@ -123,6 +128,7 @@ impl Sum {
             return;
         };
         self.cost += cost;
+        self.speeds += used.speeds.unwrap_or_default();
         let Some(kinds) = used.kinds else {
             self.unsplit += cost;
             return;
@@ -252,6 +258,7 @@ mod tests {
             cache_write: 0,
             cost,
             kinds: None,
+            speeds: None,
             limits,
         }
     }
@@ -279,6 +286,11 @@ mod tests {
         assert_eq!((total.unpriced, total.unpriced_tokens, total.unknown_cost()), (1, 50, false));
         assert_eq!((total.kinds, total.unsplit), (split, 0.5));
         assert_eq!(sessions(&week), 2);
+
+        // What came faster is told apart, without what has no price.
+        let faster = SpeedCosts { fast: 0.5, premium: 0.25, ..SpeedCosts::default() };
+        let fast = |at: usize| Used { speeds: Some(faster), ..Used::turn(&turns[at], None, None) };
+        assert_eq!(Sum::of(&[fast(3), fast(2)]).speeds, faster);
 
         // What the cache saved is only known where the price of each kind is.
         let cached = |kinds| Used { cache_read: 5, kinds, ..Used::turn(&turns[2], None, None) };

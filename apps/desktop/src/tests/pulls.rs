@@ -78,6 +78,54 @@ fn filters_narrow_the_list_before_the_forge_answers() {
 }
 
 #[test]
+fn what_the_pointer_or_the_keyboard_rests_on_is_there_when_it_is_opened() {
+    let mut window = listed();
+    let (app, number) = (&window.rt.state, 17);
+    let named = |it: &&ProjectId| app.known_pull(**it, number).is_some_and(|it| it.title == NODE);
+    let project = *app.state.projects.keys().find(named).unwrap();
+    let of = |number| crucible_proto::LinkKey { project, issue: false, number };
+    let rest = |window: &mut Window, after: Time| {
+        window.rt.update(|app, tx| {
+            let now = (app.clock)();
+            app.keep_ahead(now, tx);
+            app.keep_ahead(now + after, tx);
+        });
+        window.rt.state.rested_on()
+    };
+    window.rt.update(|app, _| app.point_ahead(of(number), true));
+    assert_eq!(rest(&mut window, 100), None, "it may only pass over");
+    assert_eq!(rest(&mut window, 200), Some(of(number)));
+    window.rt.update(|app, _| app.point_ahead(of(number), false));
+    window.rt.update(|_, tx| tx.focus(crate::ahead::line(of(number)), true));
+    window.settle();
+    assert_eq!(rest(&mut window, 200), Some(of(number)));
+
+    let said = |body: &str| Ok(PullDetail { body: body.into(), ..PullDetail::default() });
+    window.rt.update(|app, _| {
+        app.pull_detail_known(project, number, said("known ahead"));
+        app.view_pull(project, number);
+    });
+    window.settle();
+    assert!(window.shows("known ahead"));
+    // Another one does not show it, and it is still there when the user comes back.
+    window.rt.update(|app, _| app.view_pull(project, 999));
+    window.settle();
+    assert!(!window.shows("known ahead"));
+    window.rt.update(|app, _| app.view_pull(project, number));
+    window.settle();
+    assert!(window.shows("known ahead"));
+
+    window.rt.update(|app, _| {
+        let issue = Some(Box::new(crucible_proto::Issue { number: 7, ..crucible_proto::Issue::default() }));
+        let detail = IssueDetail { issue, body: "a known issue".into(), ..IssueDetail::default() };
+        app.issue_detail_known(&app.issues_of(project), 7, Ok(detail));
+        app.go_to_issue(project, 7);
+    });
+    window.settle();
+    assert!(window.shows("a known issue"));
+}
+
+#[test]
 fn a_search_shows_what_is_known_at_once_and_asks_when_the_user_stops_typing() {
     let mut window = listed();
     write(&mut window, "csv");

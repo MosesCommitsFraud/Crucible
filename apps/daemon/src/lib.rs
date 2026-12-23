@@ -26,6 +26,7 @@ mod installs;
 mod issues;
 mod known;
 mod leaves;
+mod listed;
 mod llama;
 mod load;
 mod local;

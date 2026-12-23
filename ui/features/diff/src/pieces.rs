@@ -6,7 +6,7 @@ use rune::{El, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::diff::{self, DiffRowMeta, FileDiff, FileStatus, Hunk, Line, LineKind, Side};
 
 use crate::view::{Access, lined};
-use crate::{CONTEXT, Found, Review, head};
+use crate::{Found, Review, head};
 
 /// Of a file with more lines than these only some are drawn, and it scrolls by itself.
 const LONG: usize = 400;
@@ -119,9 +119,10 @@ fn level(file: &mut FileDiff) {
     file.hunks.insert(0, empty);
 }
 
-/// Whether the lines that the changes show are those of this text.
-fn fits(file: &FileDiff, text: &str) -> bool {
-    let plain = |it: &str| it.trim_end_matches(['\r', '\n']).to_owned();
+/// Whether the lines that the changes show are those of this text. Spaces may differ, as changes that leave them out
+/// have only one side of them.
+pub(crate) fn fits(file: &FileDiff, text: &str) -> bool {
+    let plain = |it: &str| it.split_whitespace().collect::<String>();
     let all: Vec<&str> = text.split('\n').collect();
     let mut lines = file.hunks.iter().flat_map(|it| &it.lines);
     lines.all(|it| {
@@ -161,7 +162,7 @@ impl Review {
     fn cut(&mut self, cuts: Vec<Cut>) {
         let files = match &self.found {
             // Also those that are left out elsewhere.
-            Found::Changes(it) if !cuts.is_empty() => diff::parse_folded(&it.patch, CONTEXT),
+            Found::Changes(it) if !cuts.is_empty() => self.parse(&it.patch),
             _ => Vec::new(),
         };
         let pieces = cuts.into_iter().map(|it| {

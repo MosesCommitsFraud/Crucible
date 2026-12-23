@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use crucible_agent::history::{Answer, Conversation, History, Tokens, key};
+use crucible_agent::history::{Answer, Conversation, History, Speed, Tokens, key};
 use crucible_client::Profile;
 use crucible_proto::{Account, Elsewhere, Failure, FailureKind, KindCosts, Prices, Records, Time, Use};
 use serde::{Deserialize, Serialize};
@@ -88,6 +88,9 @@ struct Line {
     cache_long: u64,
     #[serde(default)]
     fast: bool,
+    /// Even faster than that, in which case `fast` is set as well.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    ultrafast: bool,
     #[serde(default)]
     cost: Option<f64>,
     #[serde(default)]
@@ -110,7 +113,8 @@ impl Line {
             cache_read: it.tokens.cache_read,
             cache_write: it.tokens.cache_write,
             cache_long: it.tokens.cache_long,
-            fast: it.fast,
+            fast: it.speed != Speed::Standard,
+            ultrafast: it.speed == Speed::Ultrafast,
             cost: it.cost,
             asked: it.asked,
         }
@@ -133,7 +137,11 @@ impl Line {
             effort: self.effort.map(Into::into),
             folder: self.folder.map(Into::into),
             tokens,
-            fast: self.fast,
+            speed: match (self.fast, self.ultrafast) {
+                (_, true) => Speed::Ultrafast,
+                (true, _) => Speed::Fast,
+                _ => Speed::Standard,
+            },
             cost: self.cost,
             asked: self.asked,
         };
@@ -353,9 +361,12 @@ impl Reading {
             sum.thinking += answer.tokens.thinking;
             sum.cache_read += answer.tokens.cache_read;
             sum.cache_write += answer.tokens.cache_write;
-            let (cost, kinds) = prices::answer(prices, &source.history, &named, answer);
-            sum.cost = sum.cost.zip(cost).map(|(one, other)| one + other);
-            sum.kinds = sum.kinds.zip(kinds).map(|(one, other)| KindCosts {
+            let cost = prices::answer(prices, &source.history, &named, answer);
+            if let Some(speeds) = cost.speeds {
+                *sum.speeds.get_or_insert_default() += speeds;
+            }
+            sum.cost = sum.cost.zip(cost.all).map(|(one, other)| one + other);
+            sum.kinds = sum.kinds.zip(cost.kinds).map(|(one, other)| KindCosts {
                 input: one.input + other.input,
                 output: one.output + other.output,
                 cache_read: one.cache_read + other.cache_read,
@@ -419,7 +430,7 @@ mod tests {
                 effort: None,
                 folder: Some("/code".into()),
                 tokens: Tokens { output: 10, ..Tokens::default() },
-                fast: false,
+                speed: Speed::Standard,
                 cost: None,
                 asked: 1,
             });
@@ -445,7 +456,7 @@ mod tests {
         let history = History {
             folders: vec![folder.clone(), dir.path().join("gone")],
             reader: || Box::new(Lines),
-            price: |it| (&*it.model == "m").then_some(0.5),
+            price: Arc::new(|it| (&*it.model == "m").then_some(0.5)),
             teller: None,
         };
         let sources = [Source { account: "one".into(), about: Account::default(), history }];

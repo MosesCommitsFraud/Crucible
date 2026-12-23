@@ -129,3 +129,26 @@ fn a_review_that_was_not_sent_is_there_again() {
     assert_eq!(window.rt.state.pulls.files.comments(), comments);
     assert_eq!(window.rt.state.pulls.summary.text, "Almost.");
 }
+
+#[test]
+fn lines_below_the_last_change_come_when_they_are_asked_for() {
+    let path = ".node-version";
+    let asked = |text: &str| {
+        let mut window = shown("harbor-pull-code");
+        window.click_text(texts().more_context);
+        window.settle();
+        window.rt.update(|app, _| {
+            let head = app.seen_head().unwrap();
+            app.hear(News::PullFile(head, path.into(), Ok(Some(text.into()))));
+        });
+        window.settle();
+        window
+    };
+    let window = asked("24\nhydrogen\n");
+    assert!(window.shows("hydrogen") && !window.shows(texts().more_context));
+    // Lines of another state do not get in between, and it can be asked for again.
+    let window = asked("26\nhydrogen\n");
+    assert!(!window.shows("hydrogen"));
+    assert!(window.shows(texts().more_context));
+    assert_eq!(window.rt.state.toasts.entries().len(), 1);
+}

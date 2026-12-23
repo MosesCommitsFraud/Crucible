@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crucible_agent::history::{Answer, Found, Reader, Tokens, key, shared, time};
+use crucible_agent::history::{Answer, Found, Reader, Speed, Tokens, key, shared, time};
 use crucible_proto::Time;
 use serde::Deserialize;
 
@@ -33,6 +33,20 @@ const PRICES: &[(&str, [f64; 4])] = &[
 const LONG: u64 = 272_000;
 const SHORT: &[&str] = &["gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.3-codex", "gpt-5.2", "gpt-5.1"];
 
+/// Ultrafast answers of these cost half of what they will from then on, after 2027-02-28 in California.
+const CHEAPER: (&[&str], Time) = (&["gpt-6.2-astra", "gpt-6.2-sol"], 1_803_888_000_000);
+
+/// How many times the usual price a model costs.
+fn faster(model: &str, speed: Speed, at: Time) -> f64 {
+    match speed {
+        Speed::Standard => 1.0,
+        Speed::Fast if model == "gpt-5.5" => 2.5,
+        Speed::Fast => 2.0,
+        Speed::Ultrafast if CHEAPER.0.contains(&model) && at < CHEAPER.1 => 3.0,
+        Speed::Ultrafast => 6.0,
+    }
+}
+
 pub fn price(answer: &Answer) -> Option<f64> {
     let model = &*answer.model;
     let [input, read, write, output] = PRICES.iter().find(|it| it.0 == model)?.1;
@@ -42,12 +56,7 @@ pub fn price(answer: &Answer) -> Option<f64> {
     let prompt =
         tokens.input as f64 * input + tokens.cache_read as f64 * read + tokens.cache_write as f64 * write;
     let sum = prompt * sent + tokens.output as f64 * output * said;
-    let fast = match model {
-        _ if !answer.fast => 1.0,
-        "gpt-5.5" => 2.5,
-        _ => 2.0,
-    };
-    Some(sum * fast / 1_000_000.0)
+    Some(sum * faster(model, answer.speed, answer.at) / 1_000_000.0)
 }
 
 #[derive(Deserialize)]
@@ -124,7 +133,7 @@ pub struct Codex {
     folder: Option<Arc<str>>,
     model: Option<Arc<str>>,
     effort: Option<Arc<str>>,
-    fast: bool,
+    speed: Speed,
     turn: Option<String>,
     /// Messages of the user that nothing answered yet.
     asked: u32,
@@ -154,7 +163,7 @@ impl Codex {
             effort: self.effort.clone(),
             folder: self.folder.clone(),
             tokens: count.tokens(),
-            fast: self.fast,
+            speed: self.speed,
             cost: None,
             asked: std::mem::take(&mut self.asked),
         });
@@ -239,7 +248,7 @@ impl Reader for Codex {
             }
             (_, Some("thread_settings_applied")) => {
                 let tier = payload.thread_settings.and_then(|it| it.service_tier);
-                self.fast = matches!(tier.as_deref(), Some("priority" | "fast"));
+                self.speed = Speed::of(tier.as_deref());
             }
             (_, Some("token_count")) => {
                 let (Some(at), Some(info)) = (at, payload.info) else { return };
@@ -304,8 +313,8 @@ mod tests {
             // Written again from before.
             (21, "event_msg", told(7, 12)),
         ]);
-        let said: Vec<_> = answers.iter().map(|it| (it.tokens.output, it.asked, it.fast)).collect();
-        assert_eq!(said, [(5, 1, false), (7, 0, false), (3, 1, true)]);
+        let said: Vec<_> = answers.iter().map(|it| (it.tokens.output, it.asked, it.speed)).collect();
+        assert_eq!(said, [(5, 1, Speed::Standard), (7, 0, Speed::Standard), (3, 1, Speed::Fast)]);
         let first = &answers[0];
         let tokens = Tokens { input: 40, output: 5, cache_read: 60, ..Tokens::default() };
         assert_eq!((first.tokens, &*first.session), (tokens, "s"));
@@ -336,16 +345,21 @@ mod tests {
     #[test]
     fn an_answer_costs_what_the_list_says() {
         let answers = read(&[(0, "turn_context", turn("a")), (5, "event_msg", told(5, 5))]);
-        let cost = |model: &str, fast, tokens| {
-            price(&Answer { model: model.into(), fast, tokens, ..answers[0].clone() })
+        let cost = |model: &str, speed, tokens| {
+            price(&Answer { model: model.into(), speed, tokens, ..answers[0].clone() })
                 .map(|it| (it * 1e6).round() as u64)
         };
         let sum = 40 * 5 + 60 / 2 + 5 * 30;
-        assert_eq!(cost("gpt-5.5", false, answers[0].tokens), Some(sum));
-        assert_eq!(cost("gpt-5.5", true, answers[0].tokens), Some(sum * 5 / 2));
+        assert_eq!(cost("gpt-5.5", Speed::Standard, answers[0].tokens), Some(sum));
+        assert_eq!(cost("gpt-5.5", Speed::Fast, answers[0].tokens), Some(sum * 5 / 2));
+        let output = Tokens { output: 1000, ..Tokens::default() };
+        assert_eq!(cost("gpt-6.1-sol", Speed::Ultrafast, output), Some(1000 * 60));
+        assert_eq!(cost("gpt-6.2-sol", Speed::Ultrafast, output), Some(1000 * 30));
+        let later = Answer { at: CHEAPER.1, speed: Speed::Ultrafast, tokens: output, ..answers[0].clone() };
+        assert_eq!(price(&later).map(|it| (it * 1e6).round() as u64), Some(1000 * 60));
         let long = Tokens { input: 300_000, output: 1000, ..Tokens::default() };
-        assert_eq!(cost("gpt-6.2-sol", false, long), Some(300_000 * 4 + 1000 * 15));
-        assert_eq!(cost("gpt-5.1", false, long), Some(375_000 + 1000 * 10));
-        assert_eq!(cost("gpt-unheard-of", false, long), None, "nobody guesses");
+        assert_eq!(cost("gpt-6.2-sol", Speed::Standard, long), Some(300_000 * 4 + 1000 * 15));
+        assert_eq!(cost("gpt-5.1", Speed::Standard, long), Some(375_000 + 1000 * 10));
+        assert_eq!(cost("gpt-unheard-of", Speed::Standard, long), None, "nobody guesses");
     }
 }

@@ -472,7 +472,7 @@ fn guided(app: &mut App, written: bool) {
     app.pull_diff_known(project, number, None, Ok(Changes { patch, ..Changes::default() }));
     let guide = written.then(|| told(&head));
     app.hear(News::Guide(address(app), Box::new(GuideNow { guide, run: None })));
-    app.hear(News::PullFile(head, "src/images/build.ts".into(), build_file()));
+    app.hear(News::PullFile(head, "src/images/build.ts".into(), Ok(Some(build_file()))));
     if written {
         app.go_to_stop(1);
     }

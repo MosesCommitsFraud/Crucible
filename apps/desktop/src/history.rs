@@ -140,6 +140,7 @@ const FILES: crucible_diff::Access<App> = crucible_diff::Access {
     ticked: None,
     typed: None,
     above: None,
+    fetch: None,
 };
 
 impl App {

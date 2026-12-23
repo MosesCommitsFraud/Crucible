@@ -164,7 +164,7 @@ impl Provider for Claude {
         Some(History {
             folders: vec![self.folder()?.join("projects")],
             reader: || Box::new(history::Claude::default()),
-            price: history::price,
+            price: Arc::new(history::price),
             teller: Some(|| Box::new(past::Claude::default())),
         })
     }
@@ -243,5 +243,6 @@ fn undetected(installed: bool) -> Account {
         ],
         limits: Vec::new(),
         limits_at: None,
+        resets: None,
     }
 }

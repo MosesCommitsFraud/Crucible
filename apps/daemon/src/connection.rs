@@ -420,6 +420,11 @@ async fn read(
                 later(message.id, &outgoing, async move { engine.check_limits().await });
                 continue;
             }
+            Call::ResetLimits { account } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.reset_limits(&account).await });
+                continue;
+            }
             // These only look, and Git or the system may take its time for it. A window asks all of them when
             // it opens a thread, and the conversation must not wait for them.
             Call::Repository { project } => {

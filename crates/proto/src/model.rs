@@ -1431,6 +1431,9 @@ pub struct SpentTurn {
     /// What of it each kind of token cost, where the prices of the model are known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kinds: Option<KindCosts>,
+    /// What of it was for answers that came faster, if any did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speeds: Option<SpeedCosts>,
     /// See [`Turn::using`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub using: Option<Using>,
@@ -1515,6 +1518,24 @@ pub struct KindCosts {
     pub saved: f64,
 }
 
+/// What answers that came faster cost, in US dollars.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SpeedCosts {
+    pub fast: f64,
+    pub ultrafast: f64,
+    /// How much less both would have been at the usual speed, where the prices are known.
+    pub premium: f64,
+}
+
+impl std::ops::AddAssign for SpeedCosts {
+    fn add_assign(&mut self, other: Self) {
+        self.fast += other.fast;
+        self.ultrafast += other.ultrafast;
+        self.premium += other.premium;
+    }
+}
+
 /// What the agents used outside Crucible, as their own records say.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Elsewhere {
@@ -1559,6 +1580,9 @@ pub struct Use {
     /// As in [`SpentTurn`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kinds: Option<KindCosts>,
+    /// As in [`SpentTurn`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speeds: Option<SpeedCosts>,
     /// One number for each conversation it was in, only to count them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sessions: Vec<u64>,
@@ -1785,13 +1809,16 @@ pub struct Rewound {
     pub to: Option<Point>,
 }
 
-/// The model and the effort a turn was asked with. `None` is what the agent takes by itself.
+/// The model, the effort and the speed a turn was asked with. `None` is what the agent takes by itself.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Using {
     #[serde(default)]
     pub model: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
+    /// See [`Extra::Speed`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2424,6 +2451,34 @@ pub struct Account {
     /// When [`Account::limits`] were said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits_at: Option<Time>,
+    /// What can start the limits over before their time, where the agent's program says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets: Option<ResetCredits>,
+}
+
+/// Credits of a subscription, each of which starts its limits over once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResetCredits {
+    pub left: u32,
+    /// When the first of them is lost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<Time>,
+}
+
+/// What came of using one of the [`ResetCredits`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitReset {
+    Done,
+    /// It was used, but the new limits could not be read yet.
+    Unconfirmed,
+    /// The limits are whole as they are.
+    Nothing,
+    NoCredit,
+    /// This credit was used before.
+    Again,
+    #[serde(other)]
+    Unknown,
 }
 
 impl Account {

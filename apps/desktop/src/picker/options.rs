@@ -48,6 +48,7 @@ impl Group {
         match (extra, id) {
             (Extra::Speed, None | Some("default")) => texts.extra_normal.into(),
             (Extra::Speed, Some("fast" | "priority")) => texts.extra_fast.into(),
+            (Extra::Speed, Some("ultrafast")) => texts.extra_ultrafast.into(),
             (Extra::Thinking, None) => texts.on.into(),
             (Extra::Thinking, Some("off")) => texts.off.into(),
             (Extra::Window, Some("1m")) => texts.extra_large.into(),

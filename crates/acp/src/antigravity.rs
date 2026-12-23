@@ -37,6 +37,7 @@ pub static KIND: Kind = Kind {
     sign_out: &[],
     agent: |_| Box::new(Antigravity::default()),
     look,
+    history: None,
     more: None,
 };
 

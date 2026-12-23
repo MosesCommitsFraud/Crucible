@@ -55,6 +55,7 @@ priv fn Client.answer(mut c: Client, asked: crucibled.messages.Asked, payload: [
     let start = c.out.len()
     let refused = try {
         if hands.ask(c.pipe.key, asked, payload, agents, mut engine)? { return }
+        if crucibled.own.ask(asked, agents, mut engine, mut c.out)? { return }
         if terminals.ask(c.pipe.key, asked, mut engine, mut port, crucibled.engine.now(), mut c.out)? { return }
         match agents.answer(asked, mut port, mut engine)? {
             .NotMine => (),
@@ -189,6 +190,9 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
     // Only now, for whoever has the pipe is the only one with this folder.
     let engine = crucibled.engine.Engine.open(folder, log)?
     defer crucibled.engine.Engine.close(move engine)
+    engine.own.program = about.tools.clone()
+    engine.own.version = about.version.clone()
+    engine.own.started = about.started
     let clients: Vec<Client> = []
     // Whoever worked when the last daemon ended does not any more.
     engine.wake()

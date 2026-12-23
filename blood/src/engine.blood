@@ -46,6 +46,8 @@ pub linear struct Engine {
     pub accounts: Vec<Member>,
     /// Folders that nobody needs any more.
     pub trash: Vec<str>,
+    /// What the tools of agents need.
+    pub own: crucibled.own.Own,
     ids: crucibled.model.Ids,
 }
 
@@ -54,7 +56,7 @@ pub fn Engine.open(folder: str, log: str) -> Engine needs { std.sys.Fs, std.sys.
     let store = crucibled.store.Store.open(folder, now())?
     errdefer crucibled.store.Store.close(move store)
     let state = store.load()?
-    Engine { state, store: move store, folder: folder.clone(), home: "", log: log.clone(), news: [], broken: false, todo: [], moments: [], fates: [], accounts: [], trash: [], ids: crucibled.model.Ids.new() }
+    Engine { state, store: move store, folder: folder.clone(), home: "", log: log.clone(), news: [], broken: false, todo: [], moments: [], fates: [], accounts: [], trash: [], own: crucibled.own.Own.open(folder), ids: crucibled.model.Ids.new() }
 }
 
 pub fn Engine.close(move e: Engine) needs { std.sys.Fs } {

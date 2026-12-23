@@ -1,0 +1,350 @@
+/// Crucible's own tools, which every agent gets over MCP for its own thread. `crucible mcp` serves them, and the daemon
+/// decides what a token may do. As in Rust (`apps/daemon/src/own.rs`).
+namespace crucibled.own
+
+/// The groups of tools, which the user can switch off each. `browser-logins` is no tool, but a permission.
+priv const GROUPS: [str; 16] = [
+    "threads", "thread-control", "projects", "mcp-control", "agents", "machine", "machines", "storage", "models", "model-control", "vms",
+    "vm-control", "forge", "forge-write", "browser", "browser-logins",
+]
+/// The groups that change something on the computer or for others to see: off until the user switches them on.
+priv const OPT_IN: [str; 6] = ["mcp-control", "model-control", "vm-control", "forge-write", "browser", "browser-logins"]
+/// The groups whose tools an agent needs seldom: not listed until it finds them with `find_tools`, to keep what it reads
+/// at the start short.
+priv const RARE: [str; 9] = [
+    "thread-control", "projects", "mcp-control", "storage", "vms", "vm-control", "model-control", "forge-write", "browser",
+]
+
+/// The groups whose tools this daemon has. The others are neither listed nor found, and a call is told that there is no
+/// such tool. Whoever adds one of them names it here, sees to it in [[group]] and [[carry_out]], and that is all.
+/// GAP: `machines`, `storage`, `models`, `model-control`, `vms`, `vm-control`, `forge`, `forge-write` and `browser`.
+priv const THERE: [str; 6] = ["threads", "thread-control", "projects", "mcp-control", "agents", "machine"]
+
+/// Tools of those groups that are still to come.
+priv const LATER: [str; 17] = [
+    "request_secret", "tell_user", "list_projects", "change_project", "mcp_servers", "thread_worktree", "thread_start", "thread_change",
+    "thread_queue", "agent_send", "agent_wait", "task_start", "task_status", "task_cancel", "task_report", "advisor_ask", "",
+]
+
+priv fn is_there(tool: str) -> bool { among(THERE, group(tool)) && !among(LATER, tool) }
+
+priv fn among(all: [str], it: str) -> bool {
+    for one in all { if one == it { return true } }
+    false
+}
+
+/// The group a tool belongs to.
+fn group(tool: str) -> str {
+    match tool {
+        "rename_thread" | "about_thread" | "list_threads" | "find_tools" | "request_secret" | "tell_user" => "threads",
+        "list_projects" | "change_project" => "projects",
+        "mcp_servers" => "mcp-control",
+        "thread_worktree" | "thread_start" | "thread_change" | "thread_queue" => "thread-control",
+        "machine_status" => "machine",
+        "local_models" => "models",
+        "list_vms" => "vms",
+        "vm_control" => "vm-control",
+        "storage_status" | "clean_build_folder" => "storage",
+        "model_load" | "model_unload" | "llama_server_start" | "llama_server_stop" => "model-control",
+        "list_issues" | "read_issue" | "list_pull_requests" | "read_pull_request" | "read_check_log" | "read_pull_request_guide" => "forge",
+        "write_pull_request_guides" | "link_pull_request" | "unlink_pull_request" | "link_issue" | "unlink_issue" => "forge",
+        "create_issue" | "change_issue" | "comment" | "open_pull_request" | "change_pull_request" => "forge-write",
+        "review_pull_request" | "merge_pull_request" | "rerun_check" | "watch_pull_request" => "forge-write",
+        _ => if std.text.starts_with(tool, "browser_") { "browser" } else { "agents" },
+    }
+}
+
+/// What the daemon knows for the tools. Only the loop has it.
+pub struct Own {
+    folder: str,
+    /// The program that serves the tools to the agents, if it is there.
+    pub program: Option<str>,
+    pub version: str,
+    pub started: u64,
+    /// What each thread's sessions say who they are with. A token stays while the daemon runs, so that a session that has
+    /// it can go on.
+    tokens: std.Map<str, str>,
+    /// The tools of rare groups that a thread's agent found.
+    found: std.Map<str, Vec<str>>,
+    /// The groups that the user switched off, and those of [[OPT_IN]] that they switched on.
+    priv off: Vec<str>,
+    priv on: Vec<str>,
+    leaves: Vec<Leave>,
+    ids: crucibled.model.Ids,
+}
+
+/// Leave to use a tool without asking, for the agents of an account in a project.
+@derive(std.Json, std.Eq)
+pub struct Leave { pub project: str, pub account: str, pub tool: str }
+
+priv const OFF_FILE: str = "tool-groups-off.json"
+priv const ON_FILE: str = "tool-groups-on.json"
+priv const LEAVES_FILE: str = "tool-leaves.json"
+
+/// What is in a file of the daemon, if it can be read.
+fn kept(folder: str, name: str) -> Option<str> needs { std.sys.Fs } { try { .Some(std.sys.Fs.read_text("$folder\\$name")?) } catch { _ => .None } }
+
+/// Keeps it whole or not at all.
+fn keep(folder: str, name: str, text: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    std.sys.Fs.write_atomic("$folder\\$name", crucibled.bytes_of(text).view_of()) catch {
+        std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "could not keep it: $kind" },
+    }
+}
+
+priv fn names(folder: str, name: str) -> Vec<str> needs { std.sys.Fs } {
+    let .Some(text) = kept(folder, name) else { return [] }
+    try { std.json.decode<Vec<str>>(text)? } catch { std.json.Bad { .. } => [] }
+}
+
+pub fn Own.open(folder: str) -> Own needs { std.sys.Fs } {
+    let leaves: Vec<Leave> = if kept(folder, LEAVES_FILE) is .Some(text) { try { std.json.decode<Vec<Leave>>(text)? } catch { std.json.Bad { .. } => [] } } else { [] }
+    Own {
+        folder: folder.clone(), program: .None, version: "", started: 0, tokens: std.Map.new(), found: std.Map.new(), off: names(folder, OFF_FILE),
+        on: names(folder, ON_FILE), leaves, ids: crucibled.model.Ids.new(),
+    }
+}
+
+/// The groups that are off everywhere, by name.
+pub fn Own.groups_off(o: Own) -> Vec<str> {
+    let all = o.off.clone()
+    for it in OPT_IN { if !o.on.contains(it) && !all.contains(it) { all.push(it.clone()) } }
+    all.sort_by { one, other => std.Ord.cmp(one, other) }
+    all.dedup()
+    all
+}
+
+fn Own.switch(mut o: Own, group: str, on: bool) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if !among(GROUPS, group) { fail crucibled.invalid("there is no group $group") }
+    let opt_in = among(OPT_IN, group)
+    let all = if opt_in { o.on.clone() } else { o.off.clone() }
+    all = all.filter { it => it != group }
+    if on == opt_in { all.push(group.clone()) }
+    all.sort_by { one, other => std.Ord.cmp(one, other) }
+    keep(o.folder, if opt_in { ON_FILE } else { OFF_FILE }, std.json.encode_pretty(all))?
+    if opt_in { o.on = all } else { o.off = all }
+}
+
+/// The groups that are off where a project says itself whether agents may use the browser.
+fn off_in(all: Vec<str>, browser: Option<bool>) -> Vec<str> {
+    let .Some(on) = browser else { return all.clone() }
+    let rest = all.filter { it => it != "browser" }
+    if !on { rest.push("browser") }
+    rest
+}
+
+/// The groups of tools that agents in the project do not have.
+pub fn groups_off(engine: crucibled.engine.Engine, project: Option<str>) -> Vec<str> {
+    let browser: Option<bool> = if project is .Some(id) && engine.state.defaults.projects.get_view(id) is .Some(it) { it.browser } else { .None }
+    off_in(engine.own.groups_off(), browser)
+}
+
+/// What an agent is told about where it runs.
+pub fn note(off: Vec<str>, unsigned: bool) -> str {
+    let said: Vec<str> = [WHERE.clone()]
+    if among(THERE, "forge") && !off.contains("forge") { said.push(LINKS.clone()) }
+    if unsigned { said.push(UNSIGNED.clone()) }
+    std.text.join(said, " ")
+}
+
+priv const WHERE: str = "You work in Crucible, an app in which the user follows this conversation. Mention that only if it matters. Your answers are shown as Markdown with tables, TeX formulas and Mermaid diagrams, and with images, films and sounds from files: `![what it shows](/full/path/shot.png)`. Link the project's files that you name, with the line if it matters, so that the user can open them: `[main.rs:42](src/main.rs:42)`. Neither path may have spaces."
+priv const LINKS: str = "Link every pull request and issue that you open or take on to this thread with link_pull_request and link_issue. Only the pull request of the thread's branch is there without that."
+priv const UNSIGNED: str = "The user is the only author of commits and pull requests: no Co-authored-by trailer and no line there that names you or your program, whatever else you were told about attribution."
+
+/// How a session of the thread reaches the tools, where the program for them is there.
+pub fn Own.crucible(mut o: Own, thread: str) -> Option<crucibled.speech.Crucible> needs { std.sys.Clock, std.sys.Random } {
+    let .Some(program) = o.program.clone() else { return .None }
+    if !o.tokens.contains(thread) {
+        o.ids.renew()
+        // Two of them, for more random bits than one has.
+        o.tokens.put(thread.clone(), "${o.ids.next()}${o.ids.next()}")
+    }
+    .Some(crucibled.speech.Crucible { program, data: o.folder.clone(), token: o.tokens.get_cloned(thread) ?? "" })
+}
+
+/// The thread that a token belongs to.
+priv fn Own.holder(o: Own, token: str) -> str fails { crucibled.Refusal } {
+    let found: Option<str> = .None
+    o.tokens.for_each { thread, known => if known == token { found = .Some(thread.clone()) } }
+    found ?? fail crucibled.Refusal { kind: "not_allowed", message: "this token belongs to no thread" }
+}
+
+fn project_in(state: crucibled.state.State, thread: str) -> Option<str> { if state.threads.get_view(thread) is .Some(it) { it.it.project.clone() } else { .None } }
+fn project_of(engine: crucibled.engine.Engine, thread: str) -> Option<str> { project_in(engine.state, thread) }
+
+/// The tools that a thread's agent sees now.
+priv fn seen(engine: crucibled.engine.Engine, thread: str) -> Vec<Tool> {
+    let off = groups_off(engine, project_of(engine, thread))
+    let found = engine.own.found.get_cloned(thread) ?? []
+    let all: Vec<Tool> = []
+    for it in move listed() {
+        let group = group(it.name)
+        if !is_there(it.name) || off.contains(group) || among(RARE, group) && !found.contains(it.name) { continue }
+        all.push(it)
+    }
+    all
+}
+
+/// The tools that every word of `query` fits, by name, group or description, without regard to case.
+fn find(tools: Vec<Tool>, query: str) -> Vec<Tool> {
+    let words = std.text.split_whitespace(std.text.lower(query))
+    if words.len() == 0 { return [] }
+    tools.filter { it =>
+        let said = std.text.lower("${it.name} ${group(it.name)} ${it.about}")
+        words.all { word => std.text.contains(said, word) }
+    }
+}
+
+/// Finds tools that are not listed yet. They are from then on.
+priv fn load(mut engine: crucibled.engine.Engine, thread: str, query: str) -> str {
+    let off = groups_off(engine, project_of(engine, thread))
+    let seldom = listed().filter { it =>
+        let group = group(it.name)
+        among(RARE, group) && is_there(it.name) && !off.contains(group)
+    }
+    let hits = find(seldom, query)
+    if hits.len() == 0 { return "No tool fits. Some groups may be off; the user switches them on in Crucible." }
+    let known = engine.own.found.get_cloned(thread) ?? []
+    let lines: Vec<str> = []
+    for it in hits {
+        if !known.contains(it.name) { known.push(it.name.clone()) }
+        lines.push("- ${it.name}: ${it.about}")
+    }
+    engine.own.found.put(thread.clone(), known)
+    "These are listed now:\n${std.text.join(lines, "\n")}"
+}
+
+/// What a tool is called with.
+pub struct Given { priv doc: std.json.Doc }
+
+pub fn Given.of(text: str) -> Given { Given { doc: crucibled.wire.parsed(text) } }
+
+/// A text without the space around it, if there is anything in it.
+fn Given.text(g: Given, key: str) -> Option<str> {
+    let .Some(it) = g.doc.root().get(key) else { return .None }
+    let said = std.text.trim(it.as_str() ?? "")
+    if said == "" { .None } else { .Some(said) }
+}
+
+fn Given.number(g: Given, key: str) -> Option<u64> { if g.doc.root().get(key) is .Some(it) { it.as_u64() } else { .None } }
+fn Given.yes(g: Given, key: str) -> bool { g.doc.root().get(key) is .Some(it) && it.as_bool() == Option.Some(true) }
+
+/// The texts in a list. `None` if it is no list, or if something else is in it.
+fn Given.texts(g: Given, key: str) -> Option<Vec<str>> {
+    let .Some(list) = g.doc.root().get(key) else { return .None }
+    if !list.is_array() { return .None }
+    let all: Vec<str> = []
+    for i in 0..list.len() {
+        let .Some(it) = list.at(i) else { return .None }
+        all.push(it.as_str() ?? return .None)
+    }
+    .Some(all)
+}
+
+/// The thread that the agent names.
+fn Given.thread(g: Given) -> str fails { crucibled.Refusal } {
+    let id = g.text("thread") ?? ""
+    crucibled.model.id(id) catch { std.Malformed { .. } => fail crucibled.invalid("name the thread by its id from list_threads") }
+}
+
+/// What a tool says to the agent.
+fn answer(mut out: std.bytes.Bytes, id: u64, text: str, failed: bool) {
+    crucibled.messages.said(mut out, id, "used", [("text", std.json.encode(text)), ("failed", "$failed")]) catch { std.json.Bad { .. } => () }
+}
+
+/// Answers what is asked about the tools. False if it is about something else.
+pub fn ask(asked: crucibled.messages.Asked, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine, mut out: std.bytes.Bytes) -> bool
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    let m = asked.message
+    match asked.call {
+        "own_tools" => {
+            let thread = engine.own.holder(m.field("token")?.as_str()?)?
+            let all = seen(engine, thread).map { it => "{\"name\":${std.json.encode(it.name)},\"description\":${std.json.encode(it.about)},\"schema\":${it.takes}}" }
+            crucibled.messages.said(mut out, asked.id, "own_tools", [("tools", crucibled.wire.list(all))])?
+        },
+        "use_tool" => {
+            let thread = engine.own.holder(m.field("token")?.as_str()?)?
+            let name = m.field("name")?.as_str()?
+            let given = Given.of(if m.opt_field("arguments")? is .Some(it) { std.text.from_utf8_slice(it.raw()?)? } else { "null" })
+            let group = group(name)
+            if groups_off(engine, project_of(engine, thread)).contains(group) {
+                answer(mut out, asked.id, "The user switched off the tools of the group \"$group\".", true)
+                return true
+            }
+            try { answer(mut out, asked.id, carry_out(thread, name, given, agents, mut engine)?, false) } catch {
+                crucibled.Refusal { message, .. } => answer(mut out, asked.id, message, true),
+            }
+        },
+        "tool_groups" | "switch_tool_group" | "revoke_tools" => {
+            if asked.call == "switch_tool_group" { engine.own.switch(m.field("group")?.as_str()?, m.field("on")?.as_bool()?)? }
+            if asked.call == "revoke_tools" { engine.own.revoke(m.field("leaves")?.decode<Vec<Leave>>()?)? }
+            // Nothing can use what is left of a project that is gone.
+            let leaves = engine.own.leaves.filter { it => engine.state.projects.contains(it.project) }
+            crucibled.messages.said(mut out, asked.id, "tool_groups", [("off", std.json.encode(engine.own.groups_off())), ("leaves", std.json.encode(leaves))])?
+        },
+        _ => return false,
+    }
+    true
+}
+
+fn Own.revoke(mut o: Own, gone: Vec<Leave>) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    o.keep_leaves(o.leaves.filter { it => !gone.contains(it) })?
+}
+
+fn Own.give_leave(mut o: Own, leave: Leave) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if o.leaves.contains(leave) { return }
+    let all = o.leaves.clone()
+    all.push(leave.clone())
+    o.keep_leaves(all)?
+}
+
+priv fn Own.keep_leaves(mut o: Own, move all: Vec<Leave>) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    keep(o.folder, LEAVES_FILE, std.json.encode_pretty(all))?
+    o.leaves = all
+}
+
+/// Uses a tool for a thread, and says what the agent hears of it.
+priv fn carry_out(thread: str, name: str, given: Given, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> str
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    match name {
+        "find_tools" => load(mut engine, thread, given.text("query") ?? ""),
+        "machine_status" => {
+            let active = 0u64
+            engine.state.turns.for_each { _, kept => if kept.it.state.is_active() { active += 1 } }
+            "Crucible ${engine.own.version} runs since ${engine.own.started / 1000} (seconds since 1970). It knows ${engine.state.threads.len()} threads, $active agents work now. Messages between agents are on."
+        },
+        "rename_thread" => {
+            let .Some(title) = given.text("title") else { fail crucibled.invalid("Give the thread a title.") }
+            run(mut engine, [("command", "\"rename\""), ("thread", std.json.encode(thread)), ("title", std.json.encode(title))])?
+            "The thread is called \"$title\" now."
+        },
+        "about_thread" => about(engine.state, thread)?,
+        "list_threads" => siblings(engine.state, thread, given, []),
+        "agent_read" => {
+            let other = given.thread()?
+            near(engine.state, thread, other)?
+            page(engine.said(other).1, View.of(given))?
+        },
+        "list_accounts" => {
+            let all = agents.accounts.seen(project_of(engine, thread))
+            let .Some(id) = given.said("account") else { return usable_accounts(all) }
+            let .Some(at) = all.find_index { it => it.id == id && it.is_usable() } else { fail crucibled.invalid("there is no usable account $id") }
+            choices(all[at])
+        },
+        _ => fail crucibled.Refusal { kind: "not_found", message: "there is no tool called $name" },
+    }
+}
+
+/// A text as it was given, also if nothing is in it.
+fn Given.said(g: Given, key: str) -> Option<str> { if g.doc.root().get(key) is .Some(it) { it.as_str() } else { .None } }
+
+/// Has the engine carry out a command for an agent.
+fn run(mut engine: crucibled.engine.Engine, fields: Vec<(str, str)>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    engine.own.ids.renew()
+    let id = engine.own.ids.next()
+    let body = crucibled.bytes_of(crucibled.wire.object(fields))
+    let _ = try { engine.run(id, body.view_of())? } catch {
+        crucibled.Refusal { kind, message, reason } => fail crucibled.Refusal { kind, message, reason },
+        std.json.Bad { expected, .. } => fail crucibled.invalid("malformed control message: $expected is missing"),
+        std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id or a text is none"),
+    }
+}

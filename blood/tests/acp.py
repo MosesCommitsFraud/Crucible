@@ -8,7 +8,6 @@ gets to the network. The folder must be empty or not there.
 """
 import json
 import os
-import re
 import shutil
 import sys
 import threading
@@ -110,17 +109,6 @@ class Speaker(Daemon):
             if file == name or file.startswith(name + "-"):
                 lines += [json.loads(it) for it in open(os.path.join(self.home, file), encoding="utf-8")]
         return lines
-
-
-def plain(message):
-    """Without Crucible's own tools, which only the daemon in Rust has."""
-    params = message.get("params")
-    if isinstance(params, dict):
-        params.pop("mcpServers", None)
-        prompt = params.get("_meta", {}).get("antigravity", {}).get("systemPrompt", {})
-        if "append" in prompt:
-            prompt["append"] = re.sub("Link every pull request.*?without that. ", "", prompt["append"])
-    return message
 
 
 def work(d, account, at, more):
@@ -325,10 +313,10 @@ def main():
         texts = []
         for d in both:
             kind = KINDS[account]
-            said = d.told + d.said + [("what the agent heard", plain(it)) for it in d.heard("heard-" + kind)]
+            said = d.told + d.said + [("what the agent heard", it) for it in d.heard("heard-" + kind)]
             text = "".join("%s\n%s\n" % (d.even(what), json.dumps(d.even(it), ensure_ascii=False, indent=1)) for what, it in said)
             # How often it was asked about itself differs, but not what.
-            asked = {json.dumps(d.even(plain(it)), sort_keys=True) for it in d.heard("asked-" + kind)}
+            asked = {json.dumps(d.even(it), sort_keys=True) for it in d.heard("asked-" + kind)}
             texts.append(text + "what it was asked about itself\n" + "\n".join(sorted(asked)) + "\n")
             with open(os.path.join(ROOT, d.name + ".txt"), "w", encoding="utf-8") as file:
                 file.write(texts[-1])

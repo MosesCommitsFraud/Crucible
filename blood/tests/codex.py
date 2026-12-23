@@ -7,7 +7,6 @@ nothing is ever sent to a model. The folder must be empty or not there.
 """
 import json
 import os
-import re
 import sys
 import threading
 import time
@@ -76,20 +75,6 @@ class Daemon(space["Daemon"]):
             for name in self.made:
                 it = it.replace(name, "<account %d>" % self.made.index(name))
         return it
-
-
-def plain(line):
-    """Without the tools of Crucible, which only the daemon in Rust has, and what it says of them."""
-    line = json.loads(line)
-    params = line.get("heard", {}).get("params", {})
-    if "config" in params:
-        params["config"] = {key: value for key, value in params["config"].items() if key != "mcp_servers.crucible"}
-        if not params["config"]:
-            del params["config"]
-    if "additionalContext" in params:
-        note = params["additionalContext"]["crucible"]
-        note["value"] = re.sub("Link every pull request.*?without that. ", "", note["value"])
-    return line
 
 
 def story(d):
@@ -212,7 +197,7 @@ def story(d):
         path = os.path.join(d.folder(at), "heard")
         if os.path.exists(path):
             with open(path, encoding="utf-8") as file:
-                d.told.append(("what thread %d said to Codex" % at, [plain(line) for line in file]))
+                d.told.append(("what thread %d said to Codex" % at, [json.loads(line) for line in file]))
 
 
 def logins(d):

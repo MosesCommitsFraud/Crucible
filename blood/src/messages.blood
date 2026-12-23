@@ -2,7 +2,13 @@
 namespace crucibled.messages
 
 /// What every client needs to know about this daemon.
-pub struct About { pub version: str, pub pid: u32, pub started: u64 }
+pub struct About {
+    pub version: str,
+    pub pid: u32,
+    pub started: u64,
+    /// The program that serves the daemon's tools to the agents, if it is there.
+    pub tools: Option<str>,
+}
 
 /// What was asked. What it was asked with is only looked at by whoever answers it.
 pub struct Asked { pub id: u64, pub call: str, pub message: std.json.Cursor }

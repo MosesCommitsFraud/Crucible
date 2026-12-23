@@ -20,7 +20,7 @@ def is_probe(noted):
 
 
 def plain(noted):
-    """Without Crucible's own tools, which only the daemon in Rust has."""
+    """Without what differs in how it is written."""
     told = noted.get("told")
     if not told:
         return noted
@@ -28,10 +28,6 @@ def plain(noted):
     if told.get("method") == "initialize":
         params["capabilities"] = {}
         params["clientInfo"]["version"] = ""
-    servers = params.get("config", {}).get("mcpServers", {})
-    servers.pop("crucible", None)
-    if not servers:
-        params.pop("config", None)
     # The daemon in Rust writes the folder in the way of Windows' own here.
     if "workspaceRoots" in params:
         params["workspaceRoots"] = [it.replace("\\\\?\\", "") for it in params["workspaceRoots"]]

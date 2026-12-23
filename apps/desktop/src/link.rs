@@ -17,11 +17,12 @@ use crucible_proto::{
     Conversation, Cookies, Discussing, Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found,
     GuideNow, Issue, IssueAct, IssueDetail, IssueQuery, IssueTemplate, Kept, KnownProject, LineRemark,
     Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program,
-    ProjectFolder, ProjectId, Publish, Published, Pull, PullAct, PullArtifacts, PullDetail, PullEdit,
-    PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository,
-    RequestId, Run, RunAct, RunDetail, Said, SecretReference, SecretStore, SecretStoreChange, Section,
-    Server, Skill, Span, Spent, Strictly, Suggest, Suggested, TerminalData, TerminalId, TerminalPlace,
-    ThreadId, Time, ToolLeave, Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing, WritingNow,
+    ProjectAction, ProjectFolder, ProjectId, Publish, Published, Pull, PullAct, PullArtifacts, PullDetail,
+    PullEdit, PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply,
+    Repository, RequestId, Run, RunAct, RunDetail, Said, SecretReference, SecretStore, SecretStoreChange,
+    Section, Server, Skill, Span, Spent, Strictly, Suggest, Suggested, TerminalData, TerminalId,
+    TerminalPlace, ThreadId, Time, ToolLeave, Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing,
+    WritingNow,
 };
 use tokio::sync::{mpsc, oneshot};
 

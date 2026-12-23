@@ -5,7 +5,7 @@ use rune::{Color, El, Tx};
 use rune_kit::{Dialog, DialogMetrics};
 
 use super::clip::{self, Clip, Whose};
-use super::{Kind, Previews, What};
+use super::{Previews, What};
 use crate::app::App;
 
 pub struct Full {
@@ -17,7 +17,13 @@ pub struct Full {
 impl Previews {
     fn with<T>(&self, whose: &Whose, draw: impl FnOnce(&Clip, &str) -> T) -> Option<T> {
         match whose {
-            Whose::Talk(path) => Some(self.in_talk(path, Kind::Film, |clip| draw(clip, path))),
+            // It was drawn in the conversation just before, and stays as long as it is drawn here.
+            Whose::Talk(path) => {
+                let mut talk = self.talk.borrow_mut();
+                let it = talk.get_mut(path)?;
+                it.1 = true;
+                Some(draw(&it.0, path))
+            }
             Whose::File => match self.shown.borrow().as_ref() {
                 Some(super::Shown { path, what: What::Clip(clip), .. }) => {
                     Some(draw(clip, &path.to_string_lossy()))

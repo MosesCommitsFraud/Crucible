@@ -164,7 +164,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             let title = if of_several { texts.remove_checkout_named } else { texts.remove_project_named };
             let why = if of_several { texts.remove_checkout_why } else { texts.remove_project_why };
             let place = app.name_of(&app.home_of(Thing::Project(project.id)));
-            let place = Some(place).filter(|_| !app.others.all.is_empty());
+            let place = (!app.others.all.is_empty()).then_some(place);
             lines.extend(
                 [Some(project.root.clone()), place]
                     .into_iter()

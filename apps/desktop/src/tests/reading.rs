@@ -46,6 +46,10 @@ fn a_drawing_goes_to_an_agent_as_a_file() {
     let mut window = Window::new(|app| *app = scene("file-drawing"));
     window.settle();
     window.click("/picture");
+    // The large view reads it once more, and offers this when it is there.
+    window.wait("the button", |it| {
+        it.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/add-it"))
+    });
     window.settle();
     window.click("/add-it");
     window.settle();

@@ -608,7 +608,7 @@ fn forget(tx: &Transaction<'_>, thread: &str) -> Result<()> {
         "UPDATE turns SET cut = 1 WHERE thread = ?1",
         "DELETE FROM requests WHERE data ->> 'thread' = ?1",
         "DELETE FROM events WHERE data ->> '$.data.thread' = ?1 OR data ->> '$.data.id' = ?1",
-        "DELETE FROM receipts WHERE body ->> '$.data.thread' = ?1",
+        "DELETE FROM receipts WHERE body ->> '$.thread' = ?1 OR body ->> '$.id' = ?1",
     ] {
         tx.prepare_cached(sql)?.execute([thread])?;
     }

@@ -3,7 +3,7 @@ what they tell and what they say to them.
 
     python acp.py <crucibled.exe in Rust> <crucibled.exe in Blood> <folder with the stand-in> <folder of its own> [agent]
 
-Windows only, takes about a minute, and ends with 1 if something differs. Neither daemon can find a real agent, and none
+Windows only, takes a few minutes, and ends with 1 if something differs. Neither daemon can find a real agent, and none
 gets to the network. The folder must be empty or not there.
 """
 import json
@@ -104,8 +104,12 @@ class Speaker(Daemon):
         return it
 
     def heard(self, name):
-        path = os.path.join(self.home, name)
-        return [json.loads(it) for it in open(path, encoding="utf-8")] if os.path.exists(path) else []
+        """What was said to those that worked, or to all that were only looked at."""
+        lines = []
+        for file in sorted(os.listdir(self.home)):
+            if file == name or file.startswith(name + "-"):
+                lines += [json.loads(it) for it in open(os.path.join(self.home, file), encoding="utf-8")]
+        return lines
 
 
 def plain(message):
@@ -282,10 +286,8 @@ def registry(d):
     shutil.copy(os.path.join(d.stand, "mine.exe"), os.path.join(place, "boat.exe"))
     d.told.append(("the boat", d.ask("fetch_acp", agent="boat")))
     d.flag("locked", False)
-    for name in ("", ""):
-        added = d.ask("add_account", provider="acp", acp={"from": "registry", "agent": "boat", "method": "web"}, name=name, account="boat" if not d.heard("boats") else "")
-        with open(os.path.join(d.home, "boats"), "a") as file:
-            file.write("1\n")
+    for name in ("boat", ""):
+        added = d.ask("add_account", provider="acp", acp={"from": "registry", "agent": "boat", "method": "web"}, name="", account=name)
         d.told.append(("whether the boat was added", "ok" in added))
     added = d.ask("add_account", provider="acp", acp={"from": "registry", "agent": "sail"}, account="sail", setup={"program": os.path.join(d.stand, "mine.exe"), "arguments": "x"})
     d.told.append(("whether the sail was added", "ok" in added))

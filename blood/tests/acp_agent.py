@@ -70,8 +70,10 @@ def asked_about_itself():
 class Agent:
     def __init__(self):
         self.session, self.at, self.waits, self.memory = None, 100, [], {}
-        self.kept = os.path.join(HOME, "sessions-%s.json" % KIND)
-        self.log = ("heard-" if "CRUCIBLE_THREAD" in os.environ else "asked-") + KIND
+        # Several may be looked at at once, and how often is not always the same.
+        works = "CRUCIBLE_THREAD" in os.environ
+        self.kept = os.path.join(HOME, "sessions-%s.json" % (KIND if works else os.getpid()))
+        self.log = "heard-" + KIND if works else "asked-%s-%d" % (KIND, os.getpid())
         self.settings = {}
 
     def tell(self, **message):

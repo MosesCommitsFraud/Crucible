@@ -227,8 +227,8 @@ pub fn tools() -> Vec<OwnTool> {
             name: FIND.into(),
             description: "Load tools that are not listed yet, by words of what they do. There are tools for \
                           storage and build folders, virtual machines and their control, the control of local \
-                          models, changing issues and pull requests, and a browser. What is found is listed from \
-                          then on."
+                          models, changing issues and pull requests, the user's projects, MCP servers, and a \
+                          browser. What is found is listed from then on."
                 .into(),
             schema: json!({
                 "type": "object",

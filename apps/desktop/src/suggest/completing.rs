@@ -86,7 +86,7 @@ impl App {
         let pulls = &self.pulls;
         let desk = self.desk(On::Pull).writing.as_ref().filter(|it| it.0 != Field::Title);
         let all = [
-            Some((compose::FIELD, &pulls.comment)),
+            Some((compose::comment_field(self), &pulls.comment)),
             Some((compose::FIELD, &pulls.summary)),
             pulls.answering.as_ref().map(|it| (remarks::ANSWER, &it.1)),
             desk.map(|it| (words::FIELD, &it.1)),
@@ -98,7 +98,7 @@ impl App {
     fn written_words(&mut self) -> Option<&mut TextEdit> {
         let key = self.written_field()?.0;
         match key {
-            compose::FIELD if self.pulls.comment.focused => Some(&mut self.pulls.comment),
+            _ if self.pulls.comment.focused => Some(&mut self.pulls.comment),
             compose::FIELD => Some(&mut self.pulls.summary),
             remarks::ANSWER => self.pulls.answering.as_mut().map(|it| &mut it.1),
             words::FIELD => self.desk_mut(On::Pull).writing.as_mut().map(|it| &mut it.1),

@@ -3,43 +3,57 @@
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{Issue, IssueAct, IssueDetail, LinkKey, PullFacet};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, LoopSpec, TextStyle, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, LoopSpec, Tx, col, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, Placement};
 
 use super::SIDE;
 use crate::app::App;
 use crate::desk::panel::{small, who};
 use crate::desk::people::{FACE, chip_of, choose, labels, line, none, values};
-use crate::desk::{Field, On, words};
+use crate::desk::{Field, On, rail, words};
 use crate::issue_list::keeper::place;
 use crate::issue_list::row::{sign, tags};
 use crate::overview;
 use crate::palette::View;
 use crate::pull_list::filters::face;
+use crate::pull_list::row::headline;
 use crate::views::GAP;
 
-const NAME: TextStyle = TextStyle::new(16.0, 600.0).lh(22.0);
-
-pub fn head(app: &App, issue: &Issue, detail: Option<&IssueDetail>, look: &Look, layer: &mut Vec<El>) -> El {
+/// `whole` says that nothing stands at the right of the page, so that all of it is said here.
+pub fn head(
+    app: &App,
+    issue: &Issue,
+    detail: Option<&IssueDetail>,
+    whole: bool,
+    look: &Look,
+    layer: &mut Vec<El>,
+) -> El {
     let editing = words::is_writing(app, On::Issue, &Field::Title);
     let title = if editing {
         words::title(app, On::Issue, look.texts.issue_title, look)
     } else {
         title(issue, detail, look)
     };
-    let people = detail.map(|it| people(app, issue, it, look, layer).mt(16.0));
+    let people = detail.filter(|_| whole).map(|it| people(app, issue, it, look, layer).mt(16.0));
     col()
         .key("head")
         .w_full()
         .px(SIDE)
-        .pb(4.0)
-        .child(crumbs(app, issue, detail, look, layer))
-        .child(title.mt(4.0))
-        .child(meta(app, issue, detail, look).mt(8.0))
+        .pb(if whole { 4.0 } else { 12.0 })
+        .child(crumbs(app, issue, detail, whole, look, layer))
+        .child(title.mt(8.0))
+        .child(meta(app, issue, detail, look).mt(10.0))
         .children(people)
 }
 
-fn crumbs(app: &App, issue: &Issue, detail: Option<&IssueDetail>, look: &Look, layer: &mut Vec<El>) -> El {
+fn crumbs(
+    app: &App,
+    issue: &Issue,
+    detail: Option<&IssueDetail>,
+    whole: bool,
+    look: &Look,
+    layer: &mut Vec<El>,
+) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let project = app.issues.viewing.map(|it| it.0);
     let scope =
@@ -83,7 +97,7 @@ fn crumbs(app: &App, issue: &Issue, detail: Option<&IssueDetail>, look: &Look, l
         .child(scope.truncate().shrink())
         .children((!issue.url.is_empty()).then_some(number))
         .child(spacer())
-        .child(state(app, issue, detail, look, layer))
+        .children(whole.then(|| state(app, issue, detail, look, layer)))
         .children(key.and_then(|it| linked_from(app, it, look)))
         .children(key.map(|it| link(app, it, look)))
         .child(work)
@@ -110,7 +124,7 @@ pub fn linked_from(app: &App, key: LinkKey, look: &Look) -> Option<El> {
 }
 
 /// The state, and what else it can be.
-fn state(app: &App, issue: &Issue, detail: Option<&IssueDetail>, look: &Look, layer: &mut Vec<El>) -> El {
+pub fn state(app: &App, issue: &Issue, detail: Option<&IssueDetail>, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let (glyph, color, name) = sign(issue, look);
     let of = |closed, not_planned, duplicate| Issue { closed, not_planned, duplicate, ..Issue::default() };
@@ -159,7 +173,7 @@ fn state(app: &App, issue: &Issue, detail: Option<&IssueDetail>, look: &Look, la
 }
 
 fn title(issue: &Issue, detail: Option<&IssueDetail>, look: &Look) -> El {
-    let name = text(issue.title.clone()).key("name").font(NAME).color(look.theme.t.foreground);
+    let name = headline(&issue.title, font::DIALOG, look).key("name").role("heading");
     let whole = issue.title.clone();
     let edit = detail.is_some_and(|it| it.can.rename).then(|| {
         words::pencil(look, look.texts.edit_title, move |app: &mut App, tx: &mut Tx| {
@@ -170,12 +184,11 @@ fn title(issue: &Issue, detail: Option<&IssueDetail>, look: &Look) -> El {
     row()
         .key("title")
         .w_full()
-        .min_h(24.0)
         .gap(4.0)
-        .center_y()
+        .items_start()
         .hover_group()
-        .child(name.role("heading").wrap().wrap_anywhere().selectable(true).w(0.0).grow(1.0))
-        .children(edit)
+        .child(name.wrap().wrap_anywhere().selectable(true).shrink())
+        .children(edit.map(|it| it.mt(2.0)))
 }
 
 /// What belongs to it in a few words, with dots between.
@@ -218,25 +231,45 @@ fn meta(app: &App, issue: &Issue, detail: Option<&IssueDetail>, look: &Look) -> 
     dotted(parts, look).key("meta")
 }
 
+/// The button to change its labels or whose it is, if the user can.
+fn picker(app: &App, detail: &IssueDetail, facet: PullFacet, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    let (glyph, said) = match facet {
+        PullFacet::Labels => (&icons::TAG, look.texts.change_labels),
+        _ => (&icons::USER_PLUS, look.texts.change_assignees),
+    };
+    detail.can.give.then(|| choose(app, On::Issue, facet, glyph, said, look, layer))
+}
+
 fn people(app: &App, issue: &Issue, detail: &IssueDetail, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
-    let gives = detail.can.give;
-    let mut picker = |facet, glyph: &'static Icon, said: &str| {
-        gives.then(|| choose(app, On::Issue, facet, glyph, said, look, layer))
-    };
     let own = labels(app, On::Issue, &tags(issue), &issue.labels);
     let given = values(4.0)
         .children(own.is_empty().then(|| none(look)))
         .children(own.iter().map(|it| chip_of(it, look)))
-        .children(picker(PullFacet::Labels, &icons::TAG, texts.change_labels));
+        .children(picker(app, detail, PullFacet::Labels, look, layer));
     let people = values(6.0)
         .children(issue.assignees.is_empty().then(|| none(look)))
         .children(issue.assignees.iter().map(|it| person(it, look)))
-        .children(picker(PullFacet::Assignees, &icons::USER_PLUS, texts.change_assignees));
+        .children(picker(app, detail, PullFacet::Assignees, look, layer));
     col()
         .key("people")
         .w_full()
         .gap(8.0)
         .child(line("labels", &icons::TAG, texts.facet_labels, look).child(given))
         .child(line("assignees", &icons::USERS, texts.facet_assignees, look).child(people))
+}
+
+/// The same at the right of the page.
+pub fn given(app: &App, issue: &Issue, detail: &IssueDetail, look: &Look, layer: &mut Vec<El>) -> [El; 2] {
+    let texts = look.texts;
+    let nobody = issue.assignees.is_empty().then(|| none(look));
+    let all = issue.assignees.iter().map(|it| rail::person(it, look));
+    let change = picker(app, detail, PullFacet::Assignees, look, layer);
+    let people = rail::part("assignees", texts.facet_assignees, change, look, all.chain(nobody).collect());
+    let own = labels(app, On::Issue, &tags(issue), &issue.labels);
+    let chips = values(4.0)
+        .children(own.is_empty().then(|| none(look)))
+        .children(own.iter().map(|it| chip_of(it, look)));
+    let change = picker(app, detail, PullFacet::Labels, look, layer);
+    [people, rail::part("labels", texts.facet_labels, change, look, vec![chips])]
 }

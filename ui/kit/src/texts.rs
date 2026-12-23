@@ -831,7 +831,6 @@ texts! {
     filter_comments: "Kommentare filtern", "Filter comments";
     bot_comments: "Kommentare von Bots", "Bot comments";
     settled_comments: "Erledigte oder verworfene", "Resolved or dismissed";
-    comments_name: "Kommentare", "Comments";
     oldest_first: "Älteste zuerst", "Oldest first";
     newest_first: "Neueste zuerst", "Newest first";
     show_oldest_comments: "Älteste Kommentare zuerst zeigen", "Show oldest comments first";

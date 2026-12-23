@@ -49,7 +49,7 @@ pub fn split(
     let wide = wide(app, on, room);
     let size = [wide - 1.0, frame.high - look.bar];
     let page = match on {
-        On::Issue => crate::issue_page::page(app, look, layer),
+        On::Issue => crate::issue_page::page(app, look, size[0], layer),
         On::Pull | On::New => crate::pull_page::page(app, look, size, layer),
     };
     let alone = wide >= room;
@@ -132,8 +132,10 @@ fn strip(app: &App, on: On, look: &Look, start: f32, buttons: f32) -> El {
     } else {
         (&icons::MAXIMIZE_2, texts.maximize_panel)
     };
-    let size =
-        Button::sign(glyph, said).ink(ink).build(look, move |app: &mut App| app.desk_mut(on).large = !large);
+    let size = Button::sign(glyph, said).ink(ink).build(look, move |app: &mut App| {
+        app.desk_mut(on).large = !large;
+        app.look_at_kinds();
+    });
     let away = Button::sign(&icons::PANEL_RIGHT, texts.close_panel).ink(ink).on(true);
     row()
         .key("strip")

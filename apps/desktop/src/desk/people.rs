@@ -57,12 +57,19 @@ pub fn labels(app: &App, on: On, own: &[Label], names: &[String]) -> Vec<Label> 
     names.iter().map(of).collect()
 }
 
+/// A label: its colour as a dot, and its name.
 pub fn chip_of(label: &Label, look: &Look) -> El {
-    let tone = label
-        .color
-        .map_or(crucible_kit::Tone::Secondary, |it| crucible_kit::Tone::Label(rune::Color::srgb(it)));
-    let chip = crucible_kit::badge(look, tone, &label.name, false).key(format!("label-{}", label.name));
-    let chip = chip.max_w(192.0);
+    let t = &look.theme.t;
+    let dot = el().size(6.0, 6.0).radius(3.0).fill(label_color(look, label)).a11y_hidden();
+    let chip = row()
+        .key(format!("label-{}", label.name))
+        .h(20.0)
+        .max_w(192.0)
+        .pr(6.0)
+        .gap(6.0)
+        .center_y()
+        .child(dot)
+        .child(small(label.name.clone(), t.muted_foreground).truncate().shrink());
     if label.about.is_empty() { chip } else { chip.help(label.about.clone()) }
 }
 

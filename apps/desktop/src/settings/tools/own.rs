@@ -18,6 +18,7 @@ pub fn switches(app: &App, look: &Look) -> Option<El> {
     let off = app.machine.groups_off.as_ref()?;
     let groups = [
         ("threads", texts.tools_threads, texts.tools_threads_detail),
+        ("thread-control", texts.tools_thread_control, texts.tools_thread_control_detail),
         ("agents", texts.tools_agents, texts.tools_agents_detail),
         ("machine", texts.tools_machine, texts.tools_machine_detail),
         ("machines", texts.machines, texts.tools_machines_detail),

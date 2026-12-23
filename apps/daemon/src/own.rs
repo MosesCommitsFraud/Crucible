@@ -1,20 +1,23 @@
 //! Crucible's own tools, which every agent gets over MCP for its own thread. `crucible mcp` serves them; the
 //! daemon decides what a token may do.
 
+pub mod reading;
+pub mod threads;
+
 use std::collections::HashMap;
 
 use crucible_core::State;
 use crucible_proto::{
-    Conversation, Failure, FailureKind, ItemKind, LinkedItem, MOST_FIELDS, OwnTool, Reason, SecretField,
-    SecretWish, ThreadId, ThreadState, is_key_name, question_from, without_quotes,
+    Conversation, Failure, FailureKind, ItemKind, LinkedItem, MOST_FIELDS, Mode, OwnTool, Reason,
+    SecretField, SecretWish, ThreadId, ThreadState, is_key_name, question_from, without_quotes,
 };
 use serde_json::json;
 
+use reading::SIBLINGS;
+
 pub const RENAME: &str = "rename_thread";
 pub const ABOUT: &str = "about_thread";
-pub const SIBLINGS: &str = "list_threads";
 pub const SEND: &str = "agent_send";
-pub const READ: &str = "agent_read";
 pub const TASK_START: &str = "task_start";
 pub const TASK_STATUS: &str = "task_status";
 pub const TASK_CANCEL: &str = "task_cancel";
@@ -27,7 +30,7 @@ pub const SECRET: &str = "request_secret";
 pub const MOST_ADVICE: u8 = 3;
 
 /// What an agent asks for with `task_start`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct TaskWish {
     pub title: String,
     pub task: String,
@@ -38,6 +41,11 @@ pub struct TaskWish {
     pub model: Option<String>,
     /// One of [`KINDS`].
     pub kind: Option<String>,
+    /// What it may do without asking, unless that is as in the parent.
+    pub mode: Option<Mode>,
+    pub effort: Option<String>,
+    /// Not a subagent of the thread, but a thread of the user's beside it.
+    pub apart: bool,
 }
 
 /// The kinds of task `task_start` knows.
@@ -102,8 +110,9 @@ pub const LLAMA_START: &str = "llama_server_start";
 pub const LLAMA_STOP: &str = "llama_server_stop";
 
 /// The groups of tools, which the user can switch off each.
-pub const GROUPS: [&str; 13] = [
+pub const GROUPS: [&str; 14] = [
     "threads",
+    "thread-control",
     "agents",
     "machine",
     "machines",
@@ -125,7 +134,8 @@ pub const OPT_IN: [&str; 5] = ["model-control", "vm-control", "forge-write", "br
 
 /// The groups whose tools an agent needs seldom: not listed until it finds them with `find_tools`, to keep
 /// what it reads at the start short.
-pub const RARE: [&str; 6] = ["storage", "vms", "vm-control", "model-control", "forge-write", "browser"];
+pub const RARE: [&str; 7] =
+    ["thread-control", "storage", "vms", "vm-control", "model-control", "forge-write", "browser"];
 
 /// The group of the tools that use the browser.
 pub const BROWSER: &str = "browser";
@@ -146,6 +156,7 @@ pub fn group(tool: &str) -> &'static str {
     match tool {
         RENAME | ABOUT | SIBLINGS | FIND | SECRET => "threads",
         tool if crate::html::TOOLS.contains(&tool) => "threads",
+        tool if threads::ALL.contains(&tool) => "thread-control",
         MACHINE => "machine",
         MODELS => "models",
         VMS => "vms",
@@ -161,9 +172,13 @@ pub fn group(tool: &str) -> &'static str {
     }
 }
 
+/// The tools that wait for the user or for another thread.
+pub const WAITS: [&str; 8] =
+    [SECRET, SEND, TASK_START, ADVISOR, reading::WAIT, threads::START, threads::CHANGE, threads::QUEUE];
+
 /// How often a message may be passed on from agent to agent before the user has to write again.
 pub const MOST_HOPS: u8 = 8;
-/// How many of the newest messages `agent_read` gives.
+/// How many of the newest messages an advisor gets.
 const NEWEST: usize = 10;
 
 fn linking(name: &str, description: &str) -> OwnTool {
@@ -204,11 +219,6 @@ pub fn tools() -> Vec<OwnTool> {
         OwnTool {
             name: ABOUT.into(),
             description: "Say what this thread is: its title, project, branch, folder and state.".into(),
-            schema: none.clone(),
-        },
-        OwnTool {
-            name: SIBLINGS.into(),
-            description: "List the other threads of this project with their id, state and branch.".into(),
             schema: none.clone(),
         },
         OwnTool {
@@ -464,8 +474,13 @@ pub fn tools() -> Vec<OwnTool> {
         },
         OwnTool {
             name: ACCOUNTS.into(),
-            description: "List the accounts that a subagent can run with: their id, name and agent.".into(),
-            schema: json!({ "type": "object", "properties": {} }),
+            description: "List the accounts that a subagent can run with: their id, name and agent. With account \
+                          the models, efforts and modes of that one."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "account": { "type": "string", "description": "The id of an account" } },
+            }),
         },
         OwnTool {
             name: TASK_START.into(),
@@ -493,6 +508,13 @@ pub fn tools() -> Vec<OwnTool> {
                         "enum": ["search", "light", "normal", "hard"],
                         "description": "How hard the task is, which decides the class of model",
                     },
+                    "effort": { "type": "string", "description": "How hard the model thinks, one that list_accounts names for it" },
+                    "mode": {
+                        "type": "string",
+                        "enum": reading::MODES.map(|it| it.0),
+                        "description": "What it may do without asking, never more than you. As you if left out",
+                    },
+                    "wait": { "type": "boolean", "description": "Up to 10 minutes for the result, if you cannot go on without it" },
                 },
                 "required": ["title", "task"],
             }),
@@ -538,17 +560,10 @@ pub fn tools() -> Vec<OwnTool> {
                 "required": ["question"],
             }),
         },
-        OwnTool {
-            name: READ.into(),
-            description: "Read the newest messages of another thread of this project.".into(),
-            schema: json!({
-                "type": "object",
-                "properties": { "thread": { "type": "string", "description": "The id of the thread, from list_threads" } },
-                "required": ["thread"],
-            }),
-        },
     ]
     .into_iter()
+    .chain(reading::tools())
+    .chain(threads::tools())
     .chain(crate::browser::agent_tools())
     .collect()
 }
@@ -598,19 +613,6 @@ pub fn told(state: &State, id: ThreadId, tool: &str) -> Result<String, Failure> 
                 LinkedItem::Issue(it) => format!("Linked issue: #{} {}", it.number, it.title),
             }));
             Ok(said.join("\n"))
-        }
-        SIBLINGS => {
-            let others = state.threads.values().filter(|it| {
-                it.id != id && it.project == thread.project && it.state != ThreadState::Archived
-            });
-            let lines: Vec<String> = others
-                .map(|it| {
-                    let title = if it.title.is_empty() { "(no title)" } else { &it.title };
-                    let branch = it.branch.as_ref().map(|it| format!(", branch {it}")).unwrap_or_default();
-                    format!("- {title} ({}{branch}), id {}", name(it.state), it.id)
-                })
-                .collect();
-            Ok(if lines.is_empty() { "No other threads.".into() } else { lines.join("\n") })
         }
         _ => Err(Failure::new(
             crucible_proto::FailureKind::NotFound,
@@ -719,16 +721,7 @@ pub fn advice(title: &str, asker: ThreadId, said: &str, question: &str, first: b
 
 /// What the advisor said after the last question to it.
 pub fn answer(conversation: &Conversation) -> String {
-    let asked = conversation.items.iter().rposition(|it| matches!(it.kind, ItemKind::User { .. }));
-    let after = asked.map_or(&conversation.items[..], |at| &conversation.items[at + 1..]);
-    let said: Vec<&str> = after
-        .iter()
-        .filter_map(|it| match &it.kind {
-            ItemKind::Text { text } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect();
-    if said.is_empty() { "The advisor gave no answer.".into() } else { said.join("\n\n") }
+    reading::answer(conversation).unwrap_or_else(|| "The advisor gave no answer.".into())
 }
 
 /// The newest messages of a conversation, the oldest of them first.
@@ -785,6 +778,77 @@ pub fn accounts(found: impl Iterator<Item = crucible_proto::Account>) -> String 
         })
         .collect();
     if lines.is_empty() { "No account can be used now.".into() } else { lines.join("\n") }
+}
+
+/// What `task_start` and `thread_start` are asked for.
+pub fn wish(arguments: &serde_json::Value) -> Result<TaskWish, Failure> {
+    let wrong = |said: &str| Failure::new(FailureKind::Invalid, said);
+    let text = |key: &str| {
+        let said = arguments[key].as_str().map(str::trim).filter(|it| !it.is_empty());
+        said.map(str::to_owned)
+    };
+    let kind = text("kind");
+    if kind.as_deref().is_some_and(|it| !KINDS.contains(&it)) {
+        return Err(wrong("kind is one of search, light, normal and hard"));
+    }
+    let mode = match text("mode") {
+        None => None,
+        Some(mode) => {
+            let known = reading::MODES.iter().find(|it| it.0 == mode);
+            let known = known.ok_or_else(|| {
+                wrong("mode is one of read_only, supervised, accept_edits, automatic and full")
+            })?;
+            Some(known.1)
+        }
+    };
+    let (Some(title), Some(task)) = (text("title"), text("task")) else {
+        return Err(wrong("a task needs a title and what to do"));
+    };
+    Ok(TaskWish {
+        title,
+        task,
+        worktree: arguments["worktree"] == true,
+        account: text("account"),
+        model: text("model"),
+        kind,
+        mode,
+        effort: text("effort"),
+        apart: false,
+    })
+}
+
+/// What `list_accounts` says about one of them.
+pub fn choices(account: &crucible_proto::Account) -> String {
+    let named = |it: &&(&'static str, Mode)| account.capabilities.modes.contains(&it.1);
+    let modes: Vec<&str> = reading::MODES.iter().filter(named).map(|it| it.0).collect();
+    let mut said = vec![format!("Modes: {}", modes.join(", "))];
+    if !account.capabilities.efforts.is_empty() {
+        said.push(format!("Efforts: {}", account.capabilities.efforts.join(", ")));
+    }
+    said.extend(account.models.iter().map(|it| {
+        let efforts = if it.efforts.is_empty() || it.steady {
+            String::new()
+        } else {
+            format!(", efforts {}", it.efforts.join(", "))
+        };
+        format!("- {}: {}{efforts}", it.id, it.name)
+    }));
+    said.join("\n")
+}
+
+/// Whether the account takes this effort for the model, or for the one it takes by itself.
+pub fn effort_fits(
+    account: &crucible_proto::Account,
+    model: Option<&str>,
+    effort: &str,
+) -> Result<(), Failure> {
+    let known = model.and_then(|id| account.models.iter().find(|it| it.id == id));
+    let own = known.map(|it| &it.efforts).filter(|it| !it.is_empty());
+    let efforts = own.unwrap_or(&account.capabilities.efforts);
+    if efforts.iter().any(|it| it == effort) {
+        return Ok(());
+    }
+    Err(Failure::new(FailureKind::Invalid, format!("effort is one of: {}", efforts.join(", "))))
 }
 
 /// What `local_models` says.
@@ -1016,6 +1080,25 @@ mod tests {
         let said = accounts([account("a", None), account("b", Some("signed out"))].into_iter());
         assert_eq!(said, "- a: A, agent codex");
         assert_eq!(accounts(std::iter::empty()), "No account can be used now.");
+    }
+
+    #[test]
+    fn an_account_says_what_there_is_to_choose() {
+        let mut account = crucible_proto::Account::default();
+        account.capabilities.modes = vec![Mode::Full, Mode::ReadOnly];
+        account.capabilities.efforts = vec!["low".into()];
+        let deep = crucible_proto::Model {
+            efforts: vec!["max".into()],
+            ..crucible_proto::Model::new("deep", "Deep")
+        };
+        account.models = vec![crucible_proto::Model::new("quick", "Quick"), deep];
+        assert_eq!(
+            choices(&account),
+            "Modes: read_only, full\nEfforts: low\n- quick: Quick\n- deep: Deep, efforts max"
+        );
+        assert!(effort_fits(&account, Some("quick"), "low").is_ok());
+        assert!(effort_fits(&account, None, "low").is_ok());
+        assert!(effort_fits(&account, Some("deep"), "low").is_err());
     }
 
     #[test]

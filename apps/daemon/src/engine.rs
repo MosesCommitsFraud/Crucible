@@ -22,8 +22,8 @@ use crucible_proto::{
     LineRemark, LinkKey, LinkedItem, Listening, Logged, McpSetup, McpState, Measured, Merging, NameKind,
     Named, NoticeAct, Outgoing, Prices, Project, ProjectAction, ProjectId, PullQuery, PullState, Reason,
     ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind, SecretReference, SecretWish, Section,
-    Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolClass,
-    ToolLeave, TrackedFolder, Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup, told_quotes,
+    Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolLeave,
+    TrackedFolder, Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup, told_quotes,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -44,7 +44,11 @@ use crate::storage::{Owners, Rest, own, refused, remember};
 use crate::terminals::{Around, Starts, Terminals};
 use crate::tuning::Tuning;
 
+use crate::own::reading::View;
+use crate::own::threads::{Change, Waiting};
+use agents::{Act, Letter};
 use scripts::Begins;
+use threads::{Afterwards, Aim};
 
 /// How long a provider has to confirm a stop before its process is ended.
 const STOP_TIME: Duration = Duration::from_secs(10);
@@ -111,10 +115,75 @@ remember what happened there. This is what the user asked and what was answered:
 before you rely on them.)",
 ];
 
+/// What a new thread of an agent runs with. `other` and `classed` say where that is not as in the one that starts it.
+struct Runs {
+    other: Option<String>,
+    classed: Option<(String, String)>,
+    model: Option<String>,
+    mode: crucible_proto::Mode,
+}
+
 /// Whose login is to go, and how its program forgets it. Without a way it is asked to.
 type Leaving = Result<(Arc<dyn Provider>, Option<SignIn>), Failure>;
 
 enum Message {
+    /// Whether the agent of `from` may touch the thread `to`, and whether that is one of its own.
+    Aim {
+        from: ThreadId,
+        to: ThreadId,
+        reply: oneshot::Sender<Result<Aim, Failure>>,
+    },
+    ChangeThread {
+        thread: ThreadId,
+        change: (Change, serde_json::Value),
+        reply: oneshot::Sender<Result<String, Failure>>,
+    },
+    ChangeQueue {
+        thread: ThreadId,
+        what: Waiting,
+        reply: oneshot::Sender<Result<String, Failure>>,
+    },
+    /// What a thread is to do once its turn has ended.
+    Afterwards {
+        thread: ThreadId,
+        what: Afterwards,
+        reply: oneshot::Sender<Result<(), Failure>>,
+    },
+    /// The turn has ended that this waited for.
+    AfterTurn {
+        thread: ThreadId,
+        what: Afterwards,
+    },
+    /// Whether a thread like this could be started.
+    MayStart {
+        from: ThreadId,
+        wish: crate::own::TaskWish,
+        reply: oneshot::Sender<Result<(), Failure>>,
+    },
+    /// What an agent wants from the state with one of its tools.
+    Act {
+        thread: ThreadId,
+        act: Act,
+        reply: oneshot::Sender<Result<String, Failure>>,
+    },
+    /// The other threads of the project.
+    Peers {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<Vec<ThreadId>, Failure>>,
+    },
+    /// What is to be said about the threads once there is nothing to wait for any more, or at once if it is `late`.
+    Standing {
+        thread: ThreadId,
+        threads: Vec<ThreadId>,
+        late: bool,
+        reply: oneshot::Sender<Result<Option<String>, Failure>>,
+    },
+    /// The title of the other thread, if it may do more without asking.
+    Wider {
+        from: ThreadId,
+        to: ThreadId,
+        reply: oneshot::Sender<Result<Option<String>, Failure>>,
+    },
     /// Whether the agent of the thread may change anything outside of it.
     MayChange {
         thread: ThreadId,
@@ -519,19 +588,13 @@ enum Message {
     StartTask {
         from: ThreadId,
         wish: crate::own::TaskWish,
-        reply: oneshot::Sender<Result<String, Failure>>,
+        reply: oneshot::Sender<Result<(ThreadId, String), Failure>>,
     },
     /// What the tasks of `from` do, its report to the thread that gave it, or the end of one of its tasks.
     Tasks {
         from: ThreadId,
         report: Option<String>,
         cancel: Option<ThreadId>,
-        reply: oneshot::Sender<Result<String, Failure>>,
-    },
-    /// The newest messages of another thread.
-    Peek {
-        from: ThreadId,
-        to: ThreadId,
         reply: oneshot::Sender<Result<String, Failure>>,
     },
     /// What one of Crucible's own tools says about the thread, as it is now.
@@ -1848,32 +1911,8 @@ impl Engine {
             self.ask(|reply| Message::MayChange { thread, reply }).await?;
         }
         if let Some(question) = self.machines.question(tool, arguments)? {
-            let (answer, answered) = oneshot::channel();
             let crate::machines::agents::Question { title, input } = question;
-            let kind = RequestKind::Permission {
-                tool: tool.to_owned(),
-                class: ToolClass::Other,
-                title,
-                input,
-                lasting: false,
-                always: None,
-            };
-            let id = self.ask(|reply| Message::Confirm { thread, kind, answer, reply }).await?;
-            match tokio::time::timeout(CONFIRMING, answered).await {
-                Ok(Ok(Answer::Allow | Answer::AllowSession)) => {}
-                Ok(Ok(Answer::Deny { reason })) if !reason.trim().is_empty() => {
-                    let said = format!("The user declined: {}", reason.trim());
-                    return Err(Failure::new(FailureKind::NotAllowed, said));
-                }
-                Ok(_) => return Err(Failure::new(FailureKind::NotAllowed, "The user declined.")),
-                Err(_) => {
-                    let _ = self.inbox.send(Message::Unconfirmed { thread, id }).await;
-                    return Err(Failure::new(
-                        FailureKind::Conflict,
-                        "The user did not answer in 10 minutes.",
-                    ));
-                }
-            }
+            self.confirmed(thread, tool, title, input).await?;
         }
         log::info!("thread {thread}: {tool} on {}", arguments["machine"].as_str().unwrap_or("all machines"));
         self.machines.tool(tool, arguments, &self.profile.data().join("browser-pictures")).await
@@ -2062,6 +2101,9 @@ impl Engine {
             name if crate::machines::agents::ALL.contains(&name) => {
                 self.machine_tool(thread, name, &arguments).await
             }
+            name if crate::own::threads::ALL.contains(&name) => {
+                self.thread_tool(thread, name, &arguments).await
+            }
             crate::own::SECRET => self.secret_tool(thread, &arguments).await,
             name if crate::html::TOOLS.contains(&name) => self.page_tool(thread, name, &arguments).await,
             name if crate::browser::TOOLS.contains(&name) => {
@@ -2091,40 +2133,36 @@ impl Engine {
                         Err(Failure::new(FailureKind::Invalid, "the message is empty"))
                     }
                     Ok(to) => {
-                        let text = text.to_owned();
                         let urgent =
                             arguments.get("urgent").and_then(serde_json::Value::as_bool) == Some(true);
-                        self.ask(|reply| Message::Relay { from: thread, to, text, urgent, reply }).await
+                        self.send_letter(thread, Letter { to, text: text.to_owned(), urgent }).await
                     }
                     Err(failure) => Err(failure),
                 }
             }
             crate::own::ACCOUNTS => match self.ask(|reply| Message::AccountsFor { thread, reply }).await {
-                Ok(Reply::Accounts { accounts }) => Ok(crate::own::accounts(accounts.into_iter())),
+                Ok(Reply::Accounts { accounts }) => match arguments["account"].as_str() {
+                    Some(id) => {
+                        let found = accounts.iter().find(|it| it.id == id && crate::own::usable(it));
+                        let none =
+                            || Failure::new(FailureKind::Invalid, format!("there is no usable account {id}"));
+                        found.map(crate::own::choices).ok_or_else(none)
+                    }
+                    None => Ok(crate::own::accounts(accounts.into_iter())),
+                },
                 Ok(_) => unreachable!(),
                 Err(failure) => Err(failure),
             },
             crate::own::TASK_START => {
-                let text = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str).map(str::trim);
-                let kind = text("kind").filter(|it| !it.is_empty());
-                match (text("title").filter(|it| !it.is_empty()), text("task").filter(|it| !it.is_empty())) {
-                    _ if kind.is_some_and(|it| !crate::own::KINDS.contains(&it)) => Err(Failure::new(
-                        FailureKind::Invalid,
-                        "kind is one of search, light, normal and hard",
-                    )),
-                    (Some(title), Some(task)) => {
-                        let wish = crate::own::TaskWish {
-                            title: title.to_owned(),
-                            task: task.to_owned(),
-                            worktree: arguments.get("worktree").and_then(serde_json::Value::as_bool)
-                                == Some(true),
-                            account: text("account").filter(|it| !it.is_empty()).map(str::to_owned),
-                            model: text("model").filter(|it| !it.is_empty()).map(str::to_owned),
-                            kind: kind.map(str::to_owned),
-                        };
-                        self.ask(|reply| Message::StartTask { from: thread, wish, reply }).await
+                let started = match crate::own::wish(&arguments) {
+                    Ok(wish) => self.ask(|reply| Message::StartTask { from: thread, wish, reply }).await,
+                    Err(failure) => Err(failure),
+                };
+                match started {
+                    Ok((child, _)) if arguments["wait"] == true => {
+                        self.wait_for(thread, vec![child], 10).await
                     }
-                    _ => Err(Failure::new(FailureKind::Invalid, "a task needs a title and what to do")),
+                    started => started.map(|it| it.1),
                 }
             }
             crate::own::TASK_STATUS => {
@@ -2184,8 +2222,13 @@ impl Engine {
                     None => Err(Failure::new(FailureKind::Invalid, "ask a question")),
                 }
             }
-            crate::own::READ => match crate::own::named(&arguments) {
-                Ok(to) => self.ask(|reply| Message::Peek { from: thread, to, reply }).await,
+            crate::own::reading::READ => match crate::own::named(&arguments) {
+                Ok(to) => self.act(thread, Act::Read { to, view: View::of(&arguments) }).await,
+                Err(failure) => Err(failure),
+            },
+            crate::own::reading::SIBLINGS => self.siblings(thread, &arguments).await,
+            crate::own::reading::WAIT => match crate::own::reading::awaited(&arguments) {
+                Ok((threads, minutes)) => self.wait_for(thread, threads, minutes).await,
                 Err(failure) => Err(failure),
             },
             _ => self.ask(|reply| Message::Told { thread, tool: name, reply }).await,
@@ -2609,6 +2652,8 @@ struct Worker {
     advisors: HashMap<ThreadId, (ThreadId, u8)>,
     /// Who waits for the answer of an advisor.
     advice: HashMap<ThreadId, oneshot::Sender<String>>,
+    /// What waits for the end of the turn that runs in a thread.
+    afterwards: HashMap<ThreadId, Afterwards>,
     /// Whether messages between agents wait.
     quiet: crate::quiet::Quiet,
     /// The groups of own tools that are off.
@@ -2748,6 +2793,7 @@ pub fn start(
         hops: HashMap::new(),
         advisors: HashMap::new(),
         advice: HashMap::new(),
+        afterwards: HashMap::new(),
         quiet: crate::quiet::Quiet::open(profile),
         groups: crate::groups::Groups::open(profile),
         leaves: crate::leaves::Leaves::open(profile),
@@ -3120,6 +3166,34 @@ impl Worker {
                 let none = || Failure::new(FailureKind::Conflict, "this belongs to a running turn");
                 let _ = reply.send(works.then_some(()).ok_or_else(none));
             }
+            Message::Aim { from, to, reply } => {
+                let _ = reply.send(self.aim(from, to));
+            }
+            Message::ChangeThread { thread, change: (change, arguments), reply } => {
+                let _ = reply.send(self.change_thread(thread, change, &arguments));
+            }
+            Message::ChangeQueue { thread, what, reply } => {
+                let _ = reply.send(self.change_queue(thread, what));
+            }
+            Message::Afterwards { thread, what, reply } => {
+                let _ = reply.send(self.note_afterwards(thread, what));
+            }
+            Message::AfterTurn { thread, what } => self.after_turn(thread, what),
+            Message::MayStart { from, wish, reply } => {
+                let _ = reply.send(self.wished(from, &wish).map(drop));
+            }
+            Message::Act { thread, act, reply } => {
+                let _ = reply.send(self.acted(thread, act));
+            }
+            Message::Peers { thread, reply } => {
+                let _ = reply.send(Ok(self.peers(thread)));
+            }
+            Message::Standing { thread, threads, late, reply } => {
+                let _ = reply.send(self.standing(thread, &threads, late));
+            }
+            Message::Wider { from, to, reply } => {
+                let _ = reply.send(self.wider(from, to));
+            }
             Message::MayChange { thread, reply } => {
                 let _ = reply.send(self.only_reads(thread));
             }
@@ -3321,13 +3395,6 @@ impl Worker {
                     it.project
                         .ok_or_else(|| Failure::new(FailureKind::Invalid, "this thread is in no project"))
                 }));
-            }
-            Message::Peek { from, to, reply } => {
-                let read = crate::own::peer(&self.state, from, to).and_then(|_| {
-                    let conversation = self.store.conversation(to).map_err(|error| internal(&error))?;
-                    Ok(crate::own::recent(&conversation))
-                });
-                let _ = reply.send(read);
             }
             Message::Told { thread, tool, reply } => {
                 let _ = reply.send(crate::own::told(&self.state, thread, &tool));
@@ -3860,6 +3927,11 @@ impl Worker {
             {
                 self.keep(turn, "end");
                 self.worked = true;
+                if let Some(what) = self.afterwards.remove(&turn.thread) {
+                    // Not in the middle of this step.
+                    let (inbox, thread) = (self.inbox.clone(), turn.thread);
+                    tokio::spawn(async move { inbox.send(Message::AfterTurn { thread, what }).await });
+                }
                 if let Some(waiting) = self.advice.remove(&turn.thread) {
                     let said = self.store.conversation(turn.thread).map(|it| crate::own::answer(&it));
                     let _ = waiting
@@ -4273,13 +4345,86 @@ impl Worker {
 
     /// A new thread like `from`, in its folder, with the task as its first message.
     /// With `worktree`, the subagent gets a folder and a branch of its own, which start at the parent's.
-    fn start_task(&mut self, from: ThreadId, wish: &crate::own::TaskWish) -> Result<String, Failure> {
-        self.only_reads(from)?;
-        let crate::own::TaskWish { title, task, worktree, account, model, kind } = wish;
-        let worktree = *worktree;
+    fn start_task(
+        &mut self,
+        from: ThreadId,
+        wish: &crate::own::TaskWish,
+    ) -> Result<(ThreadId, String), Failure> {
+        let Runs { other, classed, model: runs, mode: wanted } = self.wished(from, wish)?;
+        let crate::own::TaskWish { title, task, worktree, effort, apart, .. } = wish;
+        let (worktree, apart) = (*worktree, *apart);
         let parent = self.state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?.clone();
-        if worktree && parent.project.is_none() {
+        let child = ThreadId::new();
+        let create = Command::CreateThread {
+            id: child,
+            project: parent.project,
+            account: other.clone().unwrap_or_else(|| parent.account.clone()),
+            workdir: parent.workdir.clone(),
+            branch: worktree.then(|| crate::own::task_branch(title, child)),
+            // Where the parent's own branch is, or else what the project is on.
+            base: if worktree { parent.branch.clone().or(parent.base.clone()) } else { None },
+            origin: None,
+            beside: None,
+            remote: None,
+            effort: if effort.is_some() {
+                effort.clone()
+            } else if runs != parent.model || other.is_some() {
+                None
+            } else {
+                parent.effort.clone()
+            },
+            model: runs,
+            mode: wanted,
+        };
+        self.run(CommandId::new(), create)?;
+        if other.is_none() && classed.is_none() && !parent.extras.is_empty() {
+            self.run(CommandId::new(), Command::SetExtras { thread: child, extras: parent.extras.clone() })?;
+        }
+        if let Some(on) = parent.work_on.clone() {
+            self.run(CommandId::new(), Command::WorkOn { thread: child, on: Some(on) })?;
+        }
+        if !apart {
+            self.tasks.add(from, child)?;
+        }
+        self.run(CommandId::new(), Command::Rename { thread: child, title: title.to_owned() })?;
+        let parent_title = if parent.title.is_empty() { "(no title)" } else { &parent.title };
+        crate::own::hop(&mut self.hops, from, child)?;
+        let text = if apart { task.clone() } else { crucible_proto::task_from(parent_title, from, task) };
+        let send = Command::Send {
+            thread: child,
+            text,
+            attachments: Vec::new(),
+            delivery: crucible_proto::Delivery::Queue,
+        };
+        self.run(CommandId::new(), send)?;
+        let place = match self.state.threads.get(&child).and_then(|it| it.branch.as_ref()) {
+            Some(branch) => format!(" on the branch {branch}"),
+            None => String::new(),
+        };
+        let with = match &classed {
+            Some((account, model)) => format!(" with {model} of {account}"),
+            None => String::new(),
+        };
+        let said = if apart {
+            format!("The thread {child} works{place}{with}.")
+        } else {
+            format!("The task runs in the thread {child}{place}{with}. Its result comes as a message.")
+        };
+        Ok((child, said))
+    }
+
+    /// What a new thread of an agent would run with, or why it may not start one like this.
+    fn wished(&self, from: ThreadId, wish: &crate::own::TaskWish) -> Result<Runs, Failure> {
+        self.only_reads(from)?;
+        let crate::own::TaskWish { worktree, account, model, kind, mode, effort, apart, .. } = wish;
+        let parent = self.state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?;
+        if *worktree && parent.project.is_none() {
             return Err(Failure::new(FailureKind::Invalid, "a worktree needs a thread in a project"));
+        }
+        let wanted = mode.unwrap_or(parent.mode);
+        if crate::own::reading::wider(wanted, parent.mode) {
+            let said = "it may not do more without asking than the thread that starts it";
+            return Err(Failure::new(FailureKind::NotAllowed, said));
         }
         // Another account brings its own models: the parent's would mean nothing there.
         let other = match account {
@@ -4302,7 +4447,7 @@ impl Worker {
         let classed = match (kind, account.as_ref().or(model.as_ref())) {
             (Some(kind), None) => {
                 let accounts = self.accounts_in(parent.project);
-                let mode = parent.mode;
+                let mode = wanted;
                 let team = self.tasks.teams().get(&from).copied();
                 // A template of the user's own names a class first; the base's come after it.
                 let at = crate::own::KINDS.iter().position(|it| it == kind);
@@ -4319,11 +4464,16 @@ impl Worker {
         };
         let busy =
             |it: ThreadId| self.state.turns.values().any(|turn| turn.thread == it && turn.state.is_active());
-        self.tasks.may_start(from, busy)?;
+        // One that goes on apart from this thread is no subagent, and the user agreed to it.
+        if !apart {
+            self.tasks.may_start(from, busy)?;
+        }
         let threads = &self.state.threads;
         let account_of = |it: ThreadId| threads.get(&it).map(|it| it.account.clone());
         let chosen = other.as_deref().unwrap_or(&parent.account);
-        self.tasks.account_allows(chosen, busy, account_of)?;
+        if !apart {
+            self.tasks.account_allows(chosen, busy, account_of)?;
+        }
         if let Some(model) = model {
             let account = self.providers.get(chosen).map(|it| self.tuning.dress(it.account()));
             if !account.is_some_and(|it| it.models.iter().any(|it| it.id == *model)) {
@@ -4331,60 +4481,26 @@ impl Worker {
                 return Err(Failure::new(FailureKind::Invalid, said));
             }
         }
-        let child = ThreadId::new();
-        let create = Command::CreateThread {
-            id: child,
-            project: parent.project,
-            account: other.clone().unwrap_or_else(|| parent.account.clone()),
-            workdir: parent.workdir.clone(),
-            branch: worktree.then(|| crate::own::task_branch(title, child)),
-            // Where the parent's own branch is, or else what the project is on.
-            base: if worktree { parent.branch.clone().or(parent.base.clone()) } else { None },
-            origin: None,
-            beside: None,
-            remote: None,
-            model: match &classed {
-                Some((_, model)) => Some(model.clone()),
-                None if model.is_some() => model.clone(),
-                None if other.is_some() => None,
-                None => parent.model.clone(),
-            },
-            effort: if other.is_some() || classed.is_some() || model.is_some() {
-                None
-            } else {
-                parent.effort.clone()
-            },
-            // Never more than the parent may.
-            mode: parent.mode,
+        let runs = match &classed {
+            Some((_, model)) => Some(model.clone()),
+            None if model.is_some() => model.clone(),
+            None if other.is_some() => None,
+            None => parent.model.clone(),
         };
-        self.run(CommandId::new(), create)?;
-        if other.is_none() && classed.is_none() && !parent.extras.is_empty() {
-            self.run(CommandId::new(), Command::SetExtras { thread: child, extras: parent.extras.clone() })?;
+        if mode.is_some() || effort.is_some() {
+            let account = self.providers.get(chosen).map(|it| self.tuning.dress(it.account()));
+            let account = account.ok_or_else(|| {
+                Failure::new(FailureKind::Invalid, format!("there is no usable account {chosen}"))
+            })?;
+            if mode.is_some() && !account.capabilities.modes.contains(&wanted) {
+                let said = format!("the account {chosen} does not know this mode, see list_accounts");
+                return Err(Failure::new(FailureKind::Invalid, said));
+            }
+            if let Some(effort) = effort {
+                crate::own::effort_fits(&account, runs.as_deref(), effort)?;
+            }
         }
-        if let Some(on) = parent.work_on.clone() {
-            self.run(CommandId::new(), Command::WorkOn { thread: child, on: Some(on) })?;
-        }
-        self.tasks.add(from, child)?;
-        self.run(CommandId::new(), Command::Rename { thread: child, title: title.to_owned() })?;
-        let parent_title = if parent.title.is_empty() { "(no title)" } else { &parent.title };
-        crate::own::hop(&mut self.hops, from, child)?;
-        let text = crucible_proto::task_from(parent_title, from, task);
-        let send = Command::Send {
-            thread: child,
-            text,
-            attachments: Vec::new(),
-            delivery: crucible_proto::Delivery::Queue,
-        };
-        self.run(CommandId::new(), send)?;
-        let place = match self.state.threads.get(&child).and_then(|it| it.branch.as_ref()) {
-            Some(branch) => format!(" on the branch {branch}"),
-            None => String::new(),
-        };
-        let with = match &classed {
-            Some((account, model)) => format!(" with {model} of {account}"),
-            None => String::new(),
-        };
-        Ok(format!("The task runs in the thread {child}{place}{with}. Its result comes as a message."))
+        Ok(Runs { other, classed, model: runs, mode: wanted })
     }
 
     fn task_links(&self) -> Reply {
@@ -5378,11 +5494,13 @@ fn tracked(it: crucible_git::Tracking) -> crucible_proto::Tracking {
     crucible_proto::Tracking { branch: it.branch, upstream: it.upstream, ahead: it.ahead, behind: it.behind }
 }
 
+mod agents;
 mod commit;
 mod comparing;
 mod publish;
 mod scripts;
 mod secrets;
+mod threads;
 mod underway;
 mod wanted;
 mod wishes;

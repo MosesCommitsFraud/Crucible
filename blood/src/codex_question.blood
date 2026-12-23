@@ -1,0 +1,146 @@
+/// One question to Codex apart from every session: without tools that act, hooks, plugins and MCP servers, and without
+/// leaving a conversation behind. As in Rust (`crates/codex/src/question.rs`).
+namespace crucibled.codex
+
+/// None of these has any business here.
+priv const PLAIN: [str; 6] = ["--config", "features.connectors=false", "--config", "features.plugins=false", "--config", "features.apps=false"]
+/// Hooks have had two names.
+priv const NO_HOOKS: [str; 4] = ["--config", "features.codex_hooks=false", "--config", "features.hooks=false"]
+
+/// How it is asked first which MCP servers it has, which has to be done within ten seconds. One that cannot say it has none
+/// to switch off.
+pub fn errand_lists() -> Vec<str> {
+    let all: Vec<str> = []
+    for it in PLAIN { all.push(it.clone()) }
+    all.append_move(["mcp", "list", "--json"])
+    all
+}
+
+/// Those that are switched on, from what it printed.
+pub fn errand_servers(printed: str) -> Vec<str> {
+    let found: Vec<str> = []
+    let doc = std.json.Doc.parse(printed) catch { std.json.Bad { .. } => return found }
+    let all = doc.root()
+    if !all.is_array() { return found }
+    for i in 0..all.len() {
+        let .Some(it) = all.at(i) else { continue }
+        if it.get("enabled") is .Some(enabled) && enabled.as_bool() == Option.Some(false) { continue }
+        if word(it, "name") is .Some(name) { found.push(name) }
+    }
+    found
+}
+
+/// A file for this question alone. Whoever runs it writes [[crucibled.speech.Errand.shape]] into the one for `shape` before,
+/// and removes both afterwards.
+priv fn file(it: crucibled.speech.Errand, kind: str) -> str {
+    let folder = it.folder.clone()
+    let (end, separator) = (folder.len(), "/")
+    for i in 0..folder.len() {
+        if !crucibled.speech.is_separator(folder.byte(i)) { continue }
+        separator = folder[i..i + 1].clone()
+        // What it studies stays as it is.
+        if it.purpose.studies() && i > 0 { end = i }
+    }
+    // Several may run in the same folder.
+    let mark = 5381u64
+    for text in [source(it.purpose), it.prompt.text.clone(), it.model.clone()] { for i in 0..text.len() { mark = (mark * 33 + text.byte(i).to_u64()) % 1_000_000_007 } }
+    "${folder[0..end]}$separator$kind-$mark.json"
+}
+
+/// Where the JSON Schema of the answer has to be before the errand starts.
+pub fn errand_shape(it: crucibled.speech.Errand) -> str { file(it, "shape") }
+
+pub fn errand(it: crucibled.speech.Errand) -> crucibled.speech.Launch { errand_without(it, []) }
+
+/// The same without these MCP servers.
+pub fn errand_without(it: crucibled.speech.Errand, servers: Vec<str>) -> crucibled.speech.Launch {
+    let answer = file(it, "answer")
+    crucibled.speech.Launch { arguments: arguments_of(it, servers, errand_shape(it), answer), environment: [], input: it.prompt.text.clone(), file: .Some(answer) }
+}
+
+/// The answer, from what is in the file.
+pub fn errand_answer(printed: str) -> str fails { crucibled.Refusal } {
+    if !std.text.contains(printed, "{") { fail crucibled.conflict("the answer is not JSON") }
+    crucibled.speech.object_in(printed) ?? fail crucibled.conflict("the answer is not JSON")
+}
+
+/// The first version that can say what a thread is for is 0.150. Others would count these as the user's own.
+priv fn says_source(version: str) -> bool {
+    let parts = std.text.split(version, ".")
+    let numbers: Vec<u64> = parts.map { it => std.num.parse_u64(it) catch { _ => 0 } }
+    numbers[0] > 0 || numbers.len() > 1 && numbers[1] >= 150
+}
+
+priv fn source(purpose: crucibled.speech.Purpose) -> str {
+    match purpose { .Title => "thread_title", .Branch => "branch_name", .Commit => "commit_message", .Pull => "pr_content", .Guide => "review_guide" }
+}
+
+/// A text as TOML, in the quotation marks that need the least.
+fn toml(text: str) -> str {
+    let (escapes, single, odd) = (false, false, false)
+    for i in 0..text.len() {
+        let it = text.byte(i)
+        if it == '\\' || it == '"' { escapes = true }
+        if it == '\'' { single = true }
+        if it < 32 || it == 127 { odd = true }
+    }
+    if odd || !escapes { return quoted(text) }
+    if !single { return "'$text'" }
+    if std.text.contains(text, "'''") || std.text.ends_with(text, "'") { quoted(text) } else { "'''$text'''" }
+}
+
+priv fn arguments_of(it: crucibled.speech.Errand, servers: Vec<str>, shape: str, answer: str) -> Vec<str> {
+    let all: Vec<str> = ["exec"]
+    // It takes as many as follow, so another flag has to come after them.
+    for image in it.prompt.images { all.append_move(["--image", image.path.clone()]) }
+    if servers.len() > 0 {
+        let off = servers.map { it => "${toml(it)}={enabled=false}" }
+        all.append_move(["--config", "mcp_servers={${std.text.join(off, ",")}}"])
+    }
+    for one in PLAIN { all.push(one.clone()) }
+    // Tables are laid over each other in some versions and replaced in others. A name with a dot has no path.
+    for one in servers { if !std.text.contains(one, ".") && !std.text.contains(one, "=") { all.append_move(["--config", "mcp_servers.$one.enabled=false"]) } }
+    all.push("--ephemeral")
+    if says_source(it.version ?? "") { all.append_move(["--thread-source", source(it.purpose)]) }
+    all.append_move(["--skip-git-repo-check", "-s", "read-only", "--model", it.model.clone(), "--config", "model_reasoning_effort=\"${it.effort ?? "low"}\""])
+    for one in NO_HOOKS { all.push(one.clone()) }
+    all.append_move(["--output-schema", shape.clone(), "--output-last-message", answer.clone(), "-"])
+    all
+}
+
+priv fn an_errand() -> crucibled.speech.Errand {
+    crucibled.speech.Errand {
+        purpose: .Commit, prompt: crucibled.speech.Prompt.of("Name this"), shape: "{\"type\":\"object\"}", folder: "/none/it", model: "mini", effort: .None, version: .Some("0.179.0"),
+    }
+}
+
+test "it can change nothing and keeps nothing" {
+    assert arguments_of(an_errand(), [], "/none/shape", "/none/answer") == [
+        "exec", "--config", "features.connectors=false", "--config", "features.plugins=false", "--config", "features.apps=false", "--ephemeral",
+        "--thread-source", "commit_message", "--skip-git-repo-check", "-s", "read-only", "--model", "mini", "--config", "model_reasoning_effort=\"low\"",
+        "--config", "features.codex_hooks=false", "--config", "features.hooks=false", "--output-schema", "/none/shape", "--output-last-message", "/none/answer", "-",
+    ]
+    assert !errand(crucibled.speech.Errand { version: .Some("0.149.3"), ..an_errand() }).arguments.contains("--thread-source")
+    assert errand(crucibled.speech.Errand { version: .Some("1.0"), ..an_errand() }).arguments.contains("--thread-source")
+}
+
+test "servers are switched off and images come first" {
+    let names = errand_servers("[{\"name\":\"docs\",\"enabled\":true},{\"name\":\"a.b\"},{\"name\":\"old\",\"enabled\":false}]")
+    assert names == ["docs", "a.b"] && errand_servers("not JSON").len() == 0
+    let image = crucibled.speech.Image { path: "/i.png", media: "image/png", data: "" }
+    let prompt = crucibled.speech.Prompt { images: [image], ..crucibled.speech.Prompt.of("Name this") }
+    let all = errand_without(crucibled.speech.Errand { effort: .Some("high"), prompt, ..an_errand() }, names).arguments
+    assert all[1] == "--image" && all[2] == "/i.png" && all[3] == "--config"
+    assert all[4] == "mcp_servers={\"docs\"={enabled=false},\"a.b\"={enabled=false}}"
+    assert all.contains("mcp_servers.docs.enabled=false") && !all.contains("mcp_servers.a.b.enabled=false") && all.contains("model_reasoning_effort=\"high\"")
+}
+
+test "files stay out of what is studied" {
+    let shape = errand_shape(an_errand())
+    assert std.text.starts_with(shape, "/none/it/shape-") && errand(an_errand()).file == Option.Some(std.text.replace(shape, "shape-", "answer-"))
+    assert std.text.starts_with(errand_shape(crucibled.speech.Errand { purpose: .Guide, folder: "C:\\a\\it", ..an_errand() }), "C:\\a\\shape-")
+}
+
+test "a text takes the quotation marks that fit" {
+    assert toml("a b") == "\"a b\"" && toml("C:\\a") == "'C:\\a'" && toml("C:\\it's") == "'''C:\\it's'''" && toml("it's") == "\"it's\""
+}

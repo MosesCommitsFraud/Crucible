@@ -126,7 +126,7 @@ fn skill(name: str, source: crucibled.model.SkillSource) -> crucibled.model.Skil
 }
 
 /// The ones that are switched on.
-fn skills(data: std.json.DocNode) -> Vec<crucibled.model.Skill> {
+fn skills_of(data: std.json.DocNode) -> Vec<crucibled.model.Skill> {
     let found: Vec<crucibled.model.Skill> = []
     for i in listed(data) {
         let .Some(folder) = data.at(i) else { continue }

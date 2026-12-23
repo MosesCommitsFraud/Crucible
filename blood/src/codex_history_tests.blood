@@ -1,0 +1,102 @@
+/// Records as Codex writes them, as in Rust (`crates/codex/src/history.rs` and `past.rs`).
+namespace crucibled.codex
+
+/// What stands in lines written at these seconds of one hour.
+priv fn answers(lines: Vec<(u64, str, str)>) -> Vec<crucibled.records.Answer> {
+    let (reader, found) = (Reader.new(), crucibled.records.Answers.new())
+    for (second, kind, payload) in lines {
+        let at = "2026-12-20T10:0${second / 60}:${second % 60 / 10}${second % 10}.000Z"
+        reader.read("{\"timestamp\":\"$at\",\"type\":\"$kind\",\"payload\":$payload}", mut found)
+    }
+    found.all.clone()
+}
+
+priv fn used(output: u64) -> str { "{\"input_tokens\":100,\"cached_input_tokens\":60,\"output_tokens\":$output}" }
+
+priv fn tells(last: u64, total: u64) -> str { "{\"type\":\"token_count\",\"info\":{\"last_token_usage\":${used(last)},\"total_token_usage\":${used(total)}}}" }
+
+priv fn a_turn(id: str) -> str { "{\"turn_id\":\"$id\",\"cwd\":\"/code/idea\",\"model\":\"gpt-6.2-sol\",\"effort\":\"high\"}" }
+
+test "an answer counts once however often it is told" {
+    let all = answers([
+        (0, "session_meta", "{\"id\":\"s\",\"cwd\":\"/code\"}"),
+        (1, "turn_context", a_turn("a")),
+        (9, "event_msg", tells(5, 5)),
+        (9, "event_msg", tells(5, 5)),
+        (10, "event_msg", "{\"type\":\"token_count\",\"info\":null}"),
+        (20, "turn_context", a_turn("a")),
+        (21, "event_msg", tells(7, 12)),
+        (30, "event_msg", "{\"type\":\"thread_settings_applied\",\"thread_settings\":{\"service_tier\":\"priority\"}}"),
+        (31, "turn_context", a_turn("b")),
+        (40, "token_usage_record", "{\"response_id\":\"r1\",\"usage\":${used(3)}}"),
+        (41, "event_msg", tells(3, 15)),
+        // Written again from before.
+        (21, "event_msg", tells(7, 12)),
+    ])
+    assert all.map { it => (it.tokens.output, it.asked, it.speed) } == [(5, 1, crucibled.records.Speed.Standard), (7, 0, crucibled.records.Speed.Standard), (3, 1, crucibled.records.Speed.Fast)]
+    assert all[0].tokens == crucibled.records.Tokens { input: 40, output: 5, cache_read: 60 } && all[0].session == "s"
+    assert all[0].effort == Option.Some("high") && all[0].folder == Option.Some("/code/idea")
+}
+
+test "what was copied from another conversation is not counted again" {
+    for (meta, session, asked) in [
+        ("{\"id\":\"s\",\"forked_from_id\":\"old\"}", "s", 1u64), ("{\"id\":\"s\",\"source\":{\"subagent\":{\"thread_spawn\":{\"parent_thread_id\":\"parent\"}}}}", "parent", 0u64),
+    ] {
+        let all = answers([
+            (0, "session_meta", meta.clone()), (0, "session_meta", "{\"id\":\"old\"}"), (0, "turn_context", a_turn("a")), (0, "event_msg", tells(5, 5)),
+            (0, "event_msg", tells(7, 12)), (8, "turn_context", a_turn("b")), (14, "event_msg", tells(4, 16)),
+        ])
+        assert all.len() == 1 && all[0].session == session && all[0].tokens.output == 4 && all[0].asked == asked
+    }
+}
+
+/// In millionths of a dollar.
+priv fn costs(model: str, speed: crucibled.records.Speed, tokens: crucibled.records.Tokens, at: u64) -> u64 {
+    let all = answers([(0, "turn_context", a_turn("a")), (5, "event_msg", tells(5, 5))])
+    let .Some(cost) = price(crucibled.records.Answer { model: model.clone(), speed, tokens, at, ..all[0].clone() }) else { return 0 }
+    (cost * 1_000_000.0 + 0.5).to_u64()
+}
+
+test "an answer costs what the list says" {
+    let tokens = crucibled.records.Tokens { input: 40, output: 5, cache_read: 60 }
+    let sum = 40u64 * 5 + 60 / 2 + 5 * 30
+    assert costs("gpt-5.5", .Standard, tokens, 0) == sum && costs("gpt-5.5", .Fast, tokens, 0) == sum * 5 / 2
+    let output = crucibled.records.Tokens { output: 1000 }
+    assert costs("gpt-6.1-sol", .Ultrafast, output, 0) == 60_000 && costs("gpt-6.2-sol", .Ultrafast, output, 0) == 30_000
+    assert costs("gpt-6.2-sol", .Ultrafast, output, CHEAPER) == 60_000
+    let long = crucibled.records.Tokens { input: 300_000, output: 1000 }
+    assert costs("gpt-6.2-sol", .Standard, long, 0) == 300_000 * 4 + 1000 * 15
+    assert costs("gpt-5.1", .Standard, long, 0) == 375_000 + 1000 * 10
+    // Nobody guesses.
+    assert costs("gpt-unheard-of", .Standard, long, 0) == 0
+}
+
+priv fn past_of(lines: Vec<(str, str)>) -> crucibled.records.Past {
+    let (teller, past) = (Teller.new(), crucibled.records.Past.new())
+    for (kind, payload) in lines { teller.read("{\"timestamp\":\"2026-12-20T10:00:00.000Z\",\"type\":\"$kind\",\"payload\":$payload}", mut past) }
+    past
+}
+
+priv fn message(role: str, text: str) -> (str, str) { ("response_item", "{\"type\":\"message\",\"role\":\"$role\",\"content\":[{\"type\":\"input_text\",\"text\":\"$text\"}]}") }
+
+test "a message that is told twice counts once" {
+    let past = past_of([
+        ("session_meta", "{\"id\":\"own\",\"cwd\":\"/code/idea\",\"source\":\"cli\"}"),
+        ("session_meta", "{\"id\":\"older\",\"cwd\":\"/code/idea\",\"source\":\"cli\"}"),
+        message("developer", "Be brief"),
+        message("user", "<environment_context>…</environment_context>"),
+        message("user", "Fix it"),
+        ("event_msg", "{\"type\":\"user_message\",\"message\":\"Fix it\"}"),
+        ("turn_context", "{\"model\":\"gpt-6.2-sol\"}"),
+        message("assistant", "Done."),
+        ("event_msg", "{\"type\":\"agent_message\",\"message\":\"Done.\"}"),
+        ("event_msg", "{\"type\":\"user_message\",\"message\":\"Thanks\"}"),
+    ])
+    assert past.said.map { it => (it.user, it.text.clone()) } == [(true, "Fix it"), (false, "Done."), (true, "Thanks")]
+    assert past.native == Option.Some("own") && past.title == Option.Some("Fix it") && past.model == Option.Some("gpt-6.2-sol")
+    assert past.folder == Option.Some("/code/idea") && past.is_whole()
+}
+
+test "a conversation of an agent with its own is not the user's" {
+    assert past_of([("session_meta", "{\"id\":\"a\",\"cwd\":\"/code\",\"source\":{\"subagent\":{\"thread_spawn\":{\"parent_thread_id\":\"p\"}}}}")]).inner
+}

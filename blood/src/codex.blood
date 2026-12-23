@@ -265,7 +265,7 @@ priv fn Codex.response(
     } else if id == SKILLS {
         // Older versions do not know the request.
         if result is .Some(it) && it.get("data") is .Some(data) {
-            let all = skills(data)
+            let all = skills_of(data)
             if all.len() > 0 { step.heard.push(crucibled.state.Heard.Skills { all }) }
         }
     } else if id == SERVERS {

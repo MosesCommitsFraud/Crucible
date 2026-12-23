@@ -3,8 +3,7 @@
     python guides.py <crucibled.exe in Rust> <crucibled.exe in Blood> <folder with stand_in.rs built as claude.exe, codex.exe, gh.exe and op.exe> <folder of its own>
 
 Windows only, needs Git, takes about half a minute, and ends with 1 if something differs. Nothing is ever sent to a model,
-`gh` is a stand-in, and Git may not speak with any server. It needs gh.py and "write_guide", which the daemon in Blood has
-once it asks the servers for pull requests.
+`gh` is a stand-in, and Git may not speak with any server.
 """
 import json
 import os

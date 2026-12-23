@@ -9,6 +9,7 @@ pub struct Azure {
     pub base: str,
     pub project: str,
     pub repository: str,
+    pub patience: u64 = crucibled.forge.PATIENCE,
 }
 
 /// None if the address leads elsewhere on that server.
@@ -38,7 +39,7 @@ pub fn Azure.new(organization: str, project: str, repository: str, folder: str) 
     Azure { folder: folder.clone(), base: "https://dev.azure.com/${crucibled.read.part(organization)}", project: project.clone(), repository: repository.clone() }
 }
 
-pub fn Azure.of(repo: crucibled.forge.Repo) -> Azure { Azure.read(repo.address, repo.about.folder) ?? Azure.new("", "", "", repo.about.folder) }
+pub fn Azure.of(repo: crucibled.forge.Repo) -> Azure { Azure { patience: repo.patience, ..Azure.read(repo.address, repo.about.folder) ?? Azure.new("", "", "", repo.about.folder) } }
 
 /// A part of an address as it is written, `My%20Project`.
 fn decoded(said: str) -> Option<str> {
@@ -96,7 +97,7 @@ priv fn Azure.asked(a: Azure, it: Request, header: str) -> crucibled.web.Asked {
     let headers: Vec<str> = [header.clone(), "Accept: ${it.kind}"]
     // A list of changes to fields, instead of the fields themselves.
     if it.body is .Some(body) && std.text.starts_with(body, "[") { headers.push("Content-Type: application/json-patch+json") }
-    crucibled.web.Asked { method: it.method.clone(), url, headers, body: it.body.clone() }
+    crucibled.web.Asked { method: it.method.clone(), url, headers, body: it.body.clone(), patience: a.patience / 1000 }
 }
 
 priv fn heard(came: crucibled.web.Came) -> Heard {

@@ -380,6 +380,7 @@ pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals
                 h.desk.done(number)
                 .Done
             },
+            .Describing { thread } => .Describing(agents.describing(mut engine, crucibled.model.id(thread)?)?),
             .Run { body } => .Number(crucibled.own.run_for(mut engine, body)?),
             .Wish { request } => .Wish(crucibled.own.wish_of(engine.state, request)?),
             .Talk { thread } => {

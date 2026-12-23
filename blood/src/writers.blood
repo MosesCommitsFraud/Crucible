@@ -57,13 +57,20 @@ priv fn about(engine: crucibled.engine.Engine, thread: str, said: str) -> crucib
     crucibled.writing.About { said: said.clone(), project, wishes: engine.choices.writing.of(id).titles }
 }
 
+/// Where issues are that this thread may be about. Nothing is asked in the name of a project that is not trusted.
+fn crucibled.engine.Engine.home_of(e: crucibled.engine.Engine, thread: str) -> Option<crucibled.forge.About> {
+    let project = e.state.threads.get_view(thread)?.it.project.clone()?
+    let of = e.state.projects.get_view(project)?.it
+    if of.trusted { .Some(crucibled.forge.About { folder: of.root.clone(), hosts: e.state.repos.hosts.clone() }) } else { .None }
+}
+
 /// Has a better title written than the first line of the message, if a model can.
 pub fn Agents.titling(a: Agents, engine: crucibled.engine.Engine, first: crucibled.engine.First) -> Option<crucibled.errands.Errand> {
     let author = a.author(engine, first.thread, false)?
     let about = crucibled.writing.About { attached: crucibled.writing.names_of(first.attachments), ..about(engine, first.thread, first.text) }
     .Some(crucibled.errands.Errand {
         client: 0, id: 0, call: "first_title", payload: std.bytes.Bytes.new(),
-        known: .Title { author, about, attachments: first.attachments.clone(), thread: first.thread.clone(), before: first.before.clone() },
+        known: .Title { author, about, home: engine.home_of(first.thread), attachments: first.attachments.clone(), thread: first.thread.clone(), before: first.before.clone() },
     })
 }
 
@@ -74,7 +81,7 @@ pub fn Agents.retitling(a: Agents, mut engine: crucibled.engine.Engine, thread: 
     let said = crucibled.writing.said(engine.items(thread), crucibled.writing.FOR_TITLE)
     if said == "" { fail crucibled.conflict("nothing was said in this thread yet") }
     let .Some(author) = a.author(engine, thread, false) else { fail crucibled.Refusal.because(.NoWriter) }
-    .Title { author, about: crucibled.writing.About { before: .Some(before.clone()), ..about(engine, thread, said) }, attachments: [], thread: thread.clone(), before }
+    .Title { author, about: crucibled.writing.About { before: .Some(before.clone()), ..about(engine, thread, said) }, home: engine.home_of(thread), attachments: [], thread: thread.clone(), before }
 }
 
 /// What is needed to write about the work of a thread.

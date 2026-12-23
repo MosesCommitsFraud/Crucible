@@ -17,14 +17,14 @@ pub enum Known {
     Registered(Vec<str>),
     /// All services that write, and the ids that none of them may have.
     Services { all: Vec<crucibled.generators.Generator>, taken: Vec<str> },
-    /// What a title is written for, and what it replaces.
-    Title { author: crucibled.writing.Author, about: crucibled.writing.About, attachments: Vec<crucibled.model.Attachment>, thread: str, before: str },
+    /// What a title is written for, and what it replaces. The server of `home` is asked what it is about.
+    Title { author: crucibled.writing.Author, about: crucibled.writing.About, home: Option<crucibled.forge.About>, attachments: Vec<crucibled.model.Attachment>, thread: str, before: str },
     /// The branch of a turn that is being made ready.
     Branch { naming: crucibled.writing.Naming, number: u64 },
     /// A commit whose message is to be written.
-    Commit { of: crucibled.writing.Describing, folder: str },
+    Commit { of: crucibled.writing.Describing, place: crucibled.desk.Place, within: Option<str> },
     /// Who writes a guide, and what is to be written once that is known.
-    Guiding(crucibled.guides.Guiding),
+    Guiding { of: crucibled.guides.Guiding, about: crucibled.forge.About },
     Guide(crucibled.guides.Work),
     Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
     Dropped(crucibled.storage.Dropped),
@@ -107,14 +107,18 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: 
         "acp_agents" | "fetch_acp" => .Registered(agents.registered()),
         "keep_generator" | "look_at_generator" | "try_generator" => .Services { all: engine.choices.generators.all.clone(), taken: agents.names() },
         "guide" => .Nothing,
-        "write_guide" => .Guiding(agents.guiding(engine, id(asked.message, "project")?)?),
+        "write_guide" => {
+            let of = agents.guiding(engine, id(asked.message, "project")?)?
+            .Guiding { of, about: engine.wanted(asked, .Project, .None)?.about }
+        },
         "write_title" => agents.retitling(mut engine, crucibled.model.id(asked.message.field("thread")?.as_str()?)?)?,
         "commit" | "commit_part" => {
             if !(asked.message.opt_bool("write")? ?? false) || std.text.trim(asked.message.field("message")?.as_str()?) != "" { return .None }
             let thread = crucibled.model.id(asked.message.field("thread")?.as_str()?)?
             let place = engine.place_of(thread)?
+            if within is .Some(other) { engine.go_within(mut place, other)? }
             crucibled.answers.allowed(place)?
-            .Commit { of: agents.describing(mut engine, thread)?, folder: place.folder }
+            .Commit { of: agents.describing(mut engine, thread)?, place, within: within.clone() }
         },
         "add_account" => {
             if asked.message.opt_field("acp")? is .Some(it) && it.field("from")?.as_str()? == "registry" { .Nothing } else { return .None }
@@ -184,7 +188,9 @@ priv fn Errand.run(e: Errand, common: crucibled.common.Common) -> crucibled.desk
 priv fn Errand.write(e: Errand, common: crucibled.common.Common, asked: std.json.Cursor, mut out: std.bytes.Bytes) -> crucibled.desk.Then
     needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
     match e.known {
-        .Title { author, about, attachments, thread, before } => {
+        .Title { author, about, home, attachments, thread, before } => {
+            let about = about.clone()
+            if home is .Some(home) { about.linked = crucibled.servers.linked(common, home, about.said) }
             let first = e.call == "first_title"
             let title: Option<str> = if first {
                 author.first_title(common, about, attachments) catch {
@@ -206,11 +212,15 @@ priv fn Errand.write(e: Errand, common: crucibled.common.Common, asked: std.json
             }
             .Named { number, name }
         },
-        .Commit { of, folder } => {
+        .Commit { of, place, within } => {
+            if place.belongs is .Some(it) { it.check(place.folder)? }
+            crucibled.git.Git.mark(place.thread, .Some(crucibled.hooks.Underway { writing: true }))
+            defer crucibled.git.Git.mark(place.thread, .None)
             let paths: Option<Vec<str>> = if asked.opt_field("paths")? is .Some(some) { .Some(some.decode<Vec<str>>()?) } else { .None }
-            let message = of.commit(common, folder, paths)
+            let message = of.commit(common, place.folder, paths)
             let more = if paths is .Some(some) { ",\"paths\":${std.json.encode(some)}" } else { "" }
             let again = "{\"id\":${e.id},\"call\":\"${e.call}\",\"thread\":${std.json.encode(asked.field("thread")?.as_str()?)},\"message\":${std.json.encode(message)},\"apart\":${asked.opt_bool("apart")? ?? false}$more}"
+            if within is .Some(other) { again = "{\"id\":${e.id},\"call\":\"within\",\"repository\":${std.json.encode(other)},\"ask\":$again}" }
             .Worded { again: crucibled.bytes_of(again) }
         },
         _ => .Nothing,
@@ -453,9 +463,14 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "keep_generator" | "look_at_generator" | "try_generator" => return e.service(common, asked, mut out)?,
         "write_title" | "first_title" | "name_branch" | "commit" | "commit_part" => return e.write(common, asked, mut out)?,
         "guide" => crucibled.messages.said(mut out, e.id, "guide", crucibled.guides.known(common, asked.field("url")?.as_str()?))?,
-        // GAP: this needs what the server says of the pull request (branch blood-forge). It makes a `guide.Subject` of the
-        // detail, calls `guides.begin`, answers as "guide" does and returns `.Guide` with what is to be written.
-        "write_guide" => fail crucibled.unknown(e.call),
+        "write_guide" => {
+            let .Guiding { of, about } = e.known else { return .Nothing }
+            let subject = crucibled.servers.subject(common, about, asked.field("number")?.as_u64()?)?
+            let url = subject.url.clone()
+            let work = crucibled.guides.begin(common, of, subject)?
+            crucibled.messages.said(mut out, e.id, "guide", crucibled.guides.known(common, url))?
+            if work is .Some(work) { return .Guide(work) }
+        },
         "work_on_guide" => {
             if e.known is .Guide(work) { work.write(common) }
             return .Guided

@@ -56,8 +56,8 @@ pub fn answer(common: crucibled.common.Common, call: str, payload: [u8], id: u64
     let folder = place.folder.clone()
     if place.belongs is .Some(it) { it.check(folder)? }
     let waits = match call { "commit" | "commit_part" | "push" => true, _ => false }
-    if waits { crucibled.git.Git.mark(place.thread, true) }
-    defer { if waits { crucibled.git.Git.mark(place.thread, false) } }
+    if waits { crucibled.git.Git.mark(place.thread, .Some(crucibled.hooks.Underway {})) }
+    defer { if waits { crucibled.git.Git.mark(place.thread, .None) } }
     if call == "repository" || call == "init_repository" || call == "switch" {
         if call == "init_repository" { crucibled.commit.init(folder)? }
         if call == "switch" { crucibled.commit.switch(folder, asked.field("branch")?.as_str()?, asked.opt_bool("create")? ?? false)? }

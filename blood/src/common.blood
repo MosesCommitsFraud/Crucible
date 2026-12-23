@@ -76,6 +76,8 @@ pub enum Question {
     Free(u64),
     /// About the programs of the agents.
     Programs(crucibled.installs.Need),
+    /// What it takes to write about the work of a thread.
+    Describing { thread: str },
     /// Has a command carried out.
     Run { body: str },
     /// What a request for a secret asks for.
@@ -102,6 +104,7 @@ pub enum Answer {
     Stepped(crucibled.engine.Stepped),
     Number(u64),
     Programs(crucibled.installs.Known),
+    Describing(crucibled.writing.Describing),
     Wish(crucibled.model.SecretWish),
     Talk { among: Vec<str>, fresh: Vec<(i64, crucibled.model.Item)> },
     Text(str),

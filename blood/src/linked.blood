@@ -1,9 +1,6 @@
 /// What a thread is about if its message only names issues and pull requests by their address. As in Rust
 /// (`apps/daemon/src/writing/subjects.rs`).
-///
-/// GAP: whoever asks the servers (branch blood-forge) is to look up what [[Linked.all]] finds, at most [[MOST]] of them and
-/// each for at most three seconds, in projects that are trusted. [[Linked.told]] of each, with an empty line between them,
-/// then is `writing.About.linked` of a title.
+/// [[crucibled.servers.linked]] looks them up.
 namespace crucibled.linked
 
 /// So many are looked up at most. Nobody waits longer for a title.

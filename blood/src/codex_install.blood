@@ -1,0 +1,14 @@
+/// What is found out about Codex and its login. As in Rust (`crates/codex/src/install.rs`).
+namespace crucibled.codex
+
+pub fn undetected() -> crucibled.speech.Found { crucibled.speech.Found.new() }
+pub fn ask(stage: u64, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> { .None }
+pub fn told(stage: u64, said: str, mut found: crucibled.speech.Found) { }
+pub fn hear(stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool { true }
+
+/// What it is started with in a terminal to sign the user in.
+pub fn sign_in(found: crucibled.speech.Found) -> Option<Vec<str>> { .None }
+/// How it is asked to forget the login.
+pub fn leave(found: crucibled.speech.Found) -> Option<crucibled.speech.Question> { .None }
+/// What its files say before it is asked.
+pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } { }

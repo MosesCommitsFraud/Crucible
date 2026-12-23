@@ -1,0 +1,252 @@
+/// The lines written to Codex, and its lists of models, skills and servers. As in Rust (`crates/codex/src/protocol.rs`).
+namespace crucibled.codex
+
+/// Ids of the requests every session starts with. Later ones count up from [[FIRST_ID]].
+const INITIALIZE: u64 = 0
+const MODELS: u64 = 1
+const ACCOUNT: u64 = 2
+const THREAD: u64 = 3
+const SKILLS: u64 = 4
+const LIMITS: u64 = 5
+const SERVERS: u64 = 6
+const CREDIT: u64 = 7
+const FIRST_ID: u64 = 10
+
+/// What Codex calls the speed without anything paid for it.
+priv const USUAL_SPEED: str = "default"
+
+/// A text as JSON.
+fn quoted(text: str) -> str { std.json.encode(text) }
+
+/// The same of one that may be missing.
+fn quoted_or_null(text: Option<str>) -> str {
+    let .Some(it) = text else { return "null" }
+    quoted(it)
+}
+
+/// The text of a field, if it is one.
+fn word(n: std.json.DocNode, key: str) -> Option<str> {
+    let .Some(it) = n.get(key) else { return .None }
+    it.as_str()
+}
+
+/// The same of something that may be nothing.
+fn word_in(n: Option<std.json.DocNode>, key: str) -> Option<str> {
+    let .Some(it) = n else { return .None }
+    word(it, key)
+}
+
+/// A line that asks Codex for something.
+fn asking(id: u64, method: str, params: str) -> str { "{\"id\":$id,\"method\":\"$method\",\"params\":$params}\n" }
+
+/// Answers a request of Codex. `id` is the JSON it came with.
+fn replying(id: str, result: str) -> str { "{\"id\":$id,\"result\":$result}\n" }
+
+/// Codex waits for an answer to every request, also to those we do not know.
+fn unsupported(id: str, method: str) -> str {
+    "{\"id\":$id,\"error\":{\"code\":-32601,\"message\":${quoted("Crucible does not handle $method")}}}\n"
+}
+
+/// What has to be said before anything else. Without the abilities it refuses rights that are more than one word, see
+/// [[opening]].
+fn greet(mut out: std.bytes.Bytes) {
+    let client = "{\"name\":\"crucible\",\"title\":\"Crucible\",\"version\":\"${crucibled.VERSION}\"}"
+    out.push_str(asking(INITIALIZE, "initialize", "{\"clientInfo\":$client,\"capabilities\":{\"experimentalApi\":true}}"))
+    out.push_str("{\"method\":\"initialized\"}\n")
+    out.push_str(asking(MODELS, "model/list", "{}"))
+}
+
+/// Starts or continues the thread. What needs the user's consent depends on the mode.
+fn opening(spec: crucibled.speech.Spec) -> str {
+    // Under `never` Codex also refuses what an MCP server wants to know, without a word to the user.
+    let only_servers = "{\"granular\":{\"mcp_elicitations\":true,\"request_permissions\":false,\"rules\":false,\"sandbox_approval\":false,\"skill_approval\":false}}"
+    let (policy, sandbox, reviewer) = match spec.mode {
+        .ReadOnly => ("\"never\"", "read-only", "user"),
+        .Supervised => ("\"untrusted\"", "read-only", "user"),
+        .AcceptEdits => ("\"on-request\"", "workspace-write", "user"),
+        .Automatic => ("\"on-request\"", "workspace-write", "auto_review"),
+        .Full => (only_servers, "danger-full-access", "user"),
+    }
+    let params: Vec<str> = ["\"cwd\":${quoted(spec.workdir)}", "\"approvalPolicy\":$policy", "\"sandbox\":\"$sandbox\"", "\"approvalsReviewer\":\"$reviewer\""]
+    if spec.model is .Some(model) { params.push("\"model\":${quoted(model)}") }
+    if spec.chose("speed") is .Some(speed) { params.push("\"serviceTier\":${quoted(speed)}") }
+    let config = settings(spec)
+    if config.len() > 0 { params.push("\"config\":{${std.text.join(config, ",")}}") }
+    let method = "thread/start"
+    if spec.native is .Some(native) {
+        // Crucible has the conversation already.
+        params.append_move(["\"threadId\":${quoted(native)}", "\"excludeTurns\":true"])
+        method = "thread/resume"
+    } else if spec.from is .Some(from) {
+        params.append_move(["\"threadId\":${quoted(from.native)}", "\"lastTurnId\":${quoted(from.at)}", "\"excludeTurns\":true"])
+        method = "thread/fork"
+    }
+    asking(THREAD, method, "{${std.text.join(params, ",")}}")
+}
+
+/// The same as `-c mcp_servers.NAME.enabled=false` and so on, for this thread alone.
+priv fn settings(spec: crucibled.speech.Spec) -> Vec<str> {
+    let all: Vec<str> = []
+    // Codex cannot leave out one skill: Crucible offers that only for Claude Code.
+    for it in spec.off { if crucibled.speech.is_server(it) { all.push("${quoted("mcp_servers.$it.enabled")}:false") } }
+    for it in spec.servers {
+        // Codex knows a server over HTTP by its address alone, and calls what it sends along `http_headers`.
+        let server = if it.url is .Some(url) {
+            let headers = if it.headers.len() > 0 { ",\"http_headers\":${crucibled.speech.object(it.headers)}" } else { "" }
+            "{\"url\":${quoted(url)}$headers}"
+        } else { "{\"command\":${quoted(it.command)},\"args\":${std.json.encode(it.arguments)},\"env\":${crucibled.speech.object(it.variables)}}" }
+        all.push("${quoted("mcp_servers.${it.name}")}:$server")
+    }
+    if spec.crucible is .Some(crucible) {
+        let server = crucible.server()
+        // Some of its tools wait for the user, who has ten minutes. Codex would give up after one.
+        all.push("\"mcp_servers.${crucibled.speech.CRUCIBLE}\":${server[0..server.len() - 1]},\"tool_timeout_sec\":660}")
+    }
+    all
+}
+
+/// The words and the images of a message.
+fn input(prompt: crucibled.speech.Prompt) -> str {
+    let parts: Vec<str> = []
+    if prompt.text != "" { parts.push("{\"type\":\"text\",\"text\":${quoted(prompt.text)}}") }
+    for it in prompt.images { parts.push("{\"type\":\"localImage\",\"path\":${quoted(it.path)}}") }
+    "[${std.text.join(parts, ",")}]"
+}
+
+/// Those of a list that are not hidden, by their places.
+priv fn listed(all: std.json.DocNode) -> Vec<u64> {
+    let found: Vec<u64> = []
+    if !all.is_array() { return found }
+    for i in 0..all.len() { if all.at(i) is .Some(it) && !crucibled.speech.is_true(it, "hidden") { found.push(i) } }
+    found
+}
+
+fn skill(name: str, source: crucibled.model.SkillSource) -> crucibled.model.Skill {
+    crucibled.model.Skill { name: name.clone(), text: "$$$name", source: .Some(source) }
+}
+
+/// The ones that are switched on.
+fn skills(data: std.json.DocNode) -> Vec<crucibled.model.Skill> {
+    let found: Vec<crucibled.model.Skill> = []
+    for i in listed(data) {
+        let .Some(folder) = data.at(i) else { continue }
+        let .Some(all) = folder.get("skills") else { continue }
+        if !all.is_array() { continue }
+        for j in 0..all.len() {
+            let .Some(it) = all.at(j) else { continue }
+            if it.get("enabled") is .Some(enabled) && enabled.as_bool() == Option.Some(false) { continue }
+            let .Some(name) = word(it, "name") else { continue }
+            let detail = word_in(it.get("interface"), "shortDescription") ?? crucibled.speech.text(it, "description")
+            let source: crucibled.model.SkillSource = if std.text.contains(std.text.replace(crucibled.speech.text(it, "path"), "\\", "/"), "/plugins/") { .App } else {
+                match crucibled.speech.text(it, "scope") { "user" => .Personal, "repo" => .Repo, "system" => .System, _ => .Other }
+            }
+            found.push(crucibled.model.Skill { detail, ..skill(name, source) })
+        }
+    }
+    found
+}
+
+fn servers(data: std.json.DocNode) -> Vec<crucibled.model.McpServer> {
+    let found: Vec<crucibled.model.McpServer> = []
+    if !data.is_array() { return found }
+    for i in 0..data.len() {
+        let .Some(it) = data.at(i) else { continue }
+        let .Some(name) = word(it, "name") else { continue }
+        let problem = word(it, "toolsError")
+        let state: crucibled.model.ServerState = if crucibled.speech.text(it, "authStatus") == "notLoggedIn" { .SignIn } else {
+            match crucibled.speech.text(it, "runtimeStatus") {
+                "authenticationRequired" => .SignIn,
+                "connected" => .Ready,
+                "notStarted" | "starting" => .Starting,
+                "failed" | "cancelled" => .Failed,
+                "disabled" => .Off,
+                // Before a thread runs it is known only whether the tools could be listed.
+                _ => if problem is .Some(_) { .Failed } else { .Ready },
+            }
+        }
+        let tools: Vec<str> = if it.get("tools") is .Some(tools) { crucibled.forms.keys(tools) } else { [] }
+        found.push(crucibled.model.McpServer { name, state, tools, problem })
+    }
+    found
+}
+
+/// A change of one server's state. Says whether it is one of them.
+fn server_state(params: std.json.DocNode, mut all: Vec<crucibled.model.McpServer>) -> bool {
+    let name = crucibled.speech.text(params, "name")
+    let .Some(at) = all.find_index { it => it.name == name } else { return false }
+    all[at].state = match crucibled.speech.text(params, "status") {
+        "starting" => .Starting,
+        "ready" => .Ready,
+        _ => if crucibled.speech.text(params, "failureReason") == "reauthenticationRequired" { .SignIn } else { .Failed },
+    }
+    all[at].problem = word(params, "error")
+    true
+}
+
+fn models(data: std.json.DocNode) -> Vec<crucibled.speech.Model> {
+    let usual = efforts(data)
+    let found: Vec<crucibled.speech.Model> = []
+    for i in listed(data) {
+        let .Some(it) = data.at(i) else { continue }
+        let id = word(it, "model") ?? crucibled.speech.text(it, "id")
+        if id == "" { continue }
+        let name = word(it, "displayName") ?? id.clone()
+        // Older versions do not say what it takes.
+        let blind = it.get("inputModalities") is .Some(takes) && takes.is_array() && !crucibled.speech.strings(it, "inputModalities").contains("image")
+        let own = efforts_of(it)
+        let offers: Vec<crucibled.speech.Offer> = []
+        if speeds(it) is .Some(offer) { offers.push(offer) }
+        found.push(crucibled.speech.Model { id, name, blind, steady: own.len() == 0 && usual.len() > 0, efforts: if own == usual { [] } else { own }, offers })
+    }
+    found
+}
+
+/// The speeds besides the usual one, which can be chosen too: the user's own settings may say another.
+priv fn speeds(model: std.json.DocNode) -> Option<crucibled.speech.Offer> {
+    let choices: Vec<crucibled.speech.Pick> = [crucibled.speech.Pick { id: USUAL_SPEED, name: "Standard" }]
+    if model.get("serviceTiers") is .Some(tiers) && tiers.is_array() {
+        for i in 0..tiers.len() {
+            let .Some(it) = tiers.at(i) else { continue }
+            let .Some(id) = word(it, "id") else { continue }
+            if id == USUAL_SPEED { continue }
+            let name = word(it, "name") ?? id.clone()
+            choices.push(crucibled.speech.Pick { id, name, detail: crucibled.speech.text(it, "description") })
+        }
+    }
+    if choices.len() == 1 {
+        // Older versions only have their names.
+        for it in crucibled.speech.strings(model, "additionalSpeedTiers") { choices.push(crucibled.speech.Pick { id: it.clone(), name: it.clone() }) }
+    }
+    if choices.len() == 1 { return .None }
+    .Some(crucibled.speech.Offer { extra: "speed", choices })
+}
+
+/// What the default model offers.
+fn efforts(data: std.json.DocNode) -> Vec<str> {
+    for i in listed(data) { if data.at(i) is .Some(it) && crucibled.speech.is_true(it, "isDefault") { return efforts_of(it) } }
+    []
+}
+
+priv fn efforts_of(model: std.json.DocNode) -> Vec<str> {
+    let found: Vec<str> = []
+    let .Some(all) = model.get("supportedReasoningEfforts") else { return found }
+    if !all.is_array() { return found }
+    for i in 0..all.len() {
+        if all.at(i) is .Some(it) && word(it, "reasoningEffort") is .Some(effort) { found.push(effort) }
+    }
+    found
+}
+
+/// A value in the order and without the spaces that Rust writes it with, where the user gets to see it.
+fn tidy(n: std.json.DocNode) -> str {
+    let all: Vec<str> = []
+    if n.is_object() {
+        for key in crucibled.forms.keys(n) { if n.get(key) is .Some(it) { all.push("${quoted(key)}:${tidy(it)}") } }
+        return "{${std.text.join(all, ",")}}"
+    }
+    if n.is_array() {
+        for i in 0..n.len() { if n.at(i) is .Some(it) { all.push(tidy(it)) } }
+        return "[${std.text.join(all, ",")}]"
+    }
+    if n.as_str() is .Some(it) { quoted(it) } else { crucibled.speech.written(n) }
+}

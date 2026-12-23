@@ -1,0 +1,197 @@
+/// What Codex works toward on its own, over as many turns as that takes: how `/goal` is read and asked for. As in Rust
+/// (`crates/codex/src/goal.rs`).
+namespace crucibled.codex
+
+/// How long an objective may be.
+priv const LONGEST: u64 = 4000
+
+/// Reads a message that only says something about the goal. One with images is a usual message.
+fn wish(message: crucibled.speech.Prompt) -> Option<crucibled.model.GoalWish> {
+    if message.images.len() > 0 { .None } else { crucibled.model.GoalWish.read(message.text) }
+}
+
+/// Why Codex would refuse an objective.
+priv fn refused(objective: str) -> Option<str> {
+    let long = std.text.char_count(objective)
+    if long <= LONGEST { return .None }
+    .Some("The goal has $long characters, Codex takes at most $LONGEST. The goal was not changed.")
+}
+
+/// The goal in an answer or a report.
+fn read_goal(said: Option<std.json.DocNode>) -> Option<crucibled.model.Goal> {
+    let .Some(it) = said else { return .None }
+    let .Some(goal) = it.get("goal") else { return .None }
+    let objective = std.text.trim(crucibled.speech.text(goal, "objective")).clone()
+    if objective == "" { return .None }
+    let state: crucibled.model.GoalState = match crucibled.speech.text(goal, "status") {
+        "active" => .Active, "paused" => .Paused, "blocked" => .Blocked, "usageLimited" => .UsageLimited, "budgetLimited" => .BudgetLimited,
+        "complete" => .Complete, _ => .Unknown,
+    }
+    .Some(crucibled.model.Goal {
+        objective, state, tokens: crucibled.speech.count(goal, "tokensUsed"), budget: crucibled.speech.count(goal, "tokenBudget"),
+        seconds: crucibled.speech.count(goal, "timeUsedSeconds"), checks: .None,
+    })
+}
+
+/// What the agent hears when it starts on a new goal. The objective alone would only be repeated, and the word start lets
+/// it set the goal once more, which Codex refuses.
+priv fn starting_on(objective: str) -> str { "This thread's goal is already set. Do not call create_goal. Start working on it now: $objective" }
+
+priv fn describe(goal: crucibled.model.Goal) -> str {
+    let state = match goal.state {
+        .Active => "active", .Paused => "paused", .Blocked => "blocked", .UsageLimited => "usage limited", .BudgetLimited => "budget limited",
+        .Complete => "complete", .Unknown => "set",
+    }
+    "Goal $state: ${goal.objective}"
+}
+
+/// What a thread's goal becomes. The user asked for each of these.
+fn Codex.change(c: Codex, objective: Option<str>, state: str) -> str {
+    let more = if objective is .Some(it) { ",\"objective\":${quoted(it)}" } else { "" }
+    "{\"threadId\":${quoted_or_null(c.native)},\"status\":\"$state\",\"origin\":\"user\"$more}"
+}
+
+/// Whether Codex works toward a goal, and so goes on after its turn.
+fn Codex.active(c: Codex) -> bool { c.goal is .Some(goal) && goal.state == .Active }
+
+fn Codex.ask(mut c: Codex, mut out: std.bytes.Bytes, method: str, params: str, move asked: Asked) {
+    let id = c.id()
+    c.asked = .Some(Asking { id, asked })
+    out.push_str(asking(id, method, params))
+}
+
+/// Does something to the goal. What it is has to be known first.
+fn Codex.look(mut c: Codex, mut out: std.bytes.Bytes, wish: crucibled.model.GoalWish) {
+    c.ask(mut out, "thread/goal/get", "{\"threadId\":${quoted_or_null(c.native)}}", .Goal { wish: wish.clone() })
+}
+
+fn Codex.go(mut c: Codex, mut out: std.bytes.Bytes) { c.ask(mut out, "thread/goal/set", c.change(.None, "active"), .Goes) }
+
+fn Codex.know(mut c: Codex, goal: Option<crucibled.model.Goal>, mut step: crucibled.speech.Step) {
+    c.goal = goal.clone()
+    // Between the change and the turn it is not what the user asked for yet.
+    if c.starts { return }
+    if c.asked is .Some(it) && (it.asked is .Goes || it.asked is .Changed { message: .Some(_) }) { return }
+    c.tell(mut step)
+    if c.holds && !c.active() { c.finish(c.way(), mut step) }
+}
+
+fn Codex.tell(mut c: Codex, mut step: crucibled.speech.Step) {
+    if c.goal == c.told { return }
+    c.told = c.goal.clone()
+    step.heard.push(crucibled.state.Heard.Goal { goal: c.goal.clone() })
+}
+
+/// How a turn ends that nothing went wrong in.
+priv fn Codex.way(c: Codex) -> crucibled.state.Ended { if c.interrupted { .Stopped } else { .Finished } }
+
+/// Ends the turn that a wish began, unless Codex works on something in it.
+priv fn Codex.answered(mut c: Codex, said: Option<str>, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    if said is .Some(text) { step.heard.push(crucibled.state.Heard.Item { id: ids.next(), kind: .Notice { text: text.clone() } }) }
+    if c.open && c.turn is .None && !c.holds { c.finish(c.way(), mut step) }
+}
+
+/// The answer to what was `asked` about the goal.
+fn Codex.heard(
+    mut c: Codex, asked: Asked, error: Option<str>, result: Option<std.json.DocNode>, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes,
+    mut step: crucibled.speech.Step,
+) {
+    if error is .Some(error) {
+        match asked {
+            // It is asked again with the next message.
+            .Before => c.catch_up(mut out),
+            .Goes | .Rests => {
+                let known: Option<crucibled.model.Goal> = if c.goal is .Some(goal) { .Some(crucibled.model.Goal { state: .Paused, ..goal.clone() }) } else { .None }
+                c.rest(known, mut step)
+            },
+            _ => if c.turn is .Some(_) { c.answered(.Some(error.clone()), mut ids, mut step) } else { c.finish(.Failed { error: error.clone() }, mut step) },
+        }
+        return
+    }
+    let goal = read_goal(result)
+    match asked {
+        .Before => {
+            c.know(goal, mut step)
+            if c.interrupted { c.early = [] }
+            if c.turn is .None {
+                if c.interrupted { c.finish(.Stopped, mut step) } else { c.catch_up(mut out) }
+            } else if c.early.len() > 0 { c.push(mut out, crucibled.speech.Prompt.join(std.mem.take(mut c.early))) }
+        },
+        .Goal { wish } => {
+            c.know(goal, mut step)
+            if c.interrupted && c.turn is .None { c.finish(.Stopped, mut step) } else { c.fulfil(wish, mut ids, mut out, mut step) }
+        },
+        .Cleared => {
+            c.know(.None, mut step)
+            let none = result is .Some(it) && it.get("cleared") is .Some(it) && it.as_bool() == Option.Some(false)
+            c.answered(if none { .Some(crucibled.model.NO_GOAL) } else { .None }, mut ids, mut step)
+        },
+        .Changed { message } => {
+            c.goal = goal
+            if c.interrupted && c.turn is .None {
+                c.finish(.Stopped, mut step)
+            } else if message is .Some(message) {
+                if c.turn is .Some(_) {
+                    // Codex was faster with a turn of its own.
+                    c.push(mut out, message)
+                    c.go(mut out)
+                } else {
+                    c.starts = true
+                    c.holds = false
+                    c.begin(mut out, message)
+                }
+            } else {
+                c.tell(mut step)
+                c.answered(.None, mut ids, mut step)
+            }
+        },
+        .Goes | .Rests => c.rest(goal, mut step),
+    }
+}
+
+/// What became of the goal after it was to go on or to rest. A stop may have waited for nothing else.
+priv fn Codex.rest(mut c: Codex, goal: Option<crucibled.model.Goal>, mut step: crucibled.speech.Step) {
+    c.know(goal, mut step)
+    if c.open && c.interrupted && c.turn is .None && c.starting is .None { c.finish(.Stopped, mut step) }
+}
+
+/// The goal is known now.
+priv fn Codex.fulfil(
+    mut c: Codex, wish: crucibled.model.GoalWish, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step,
+) {
+    let runs = c.turn is .Some(_)
+    let clear = "{\"threadId\":${quoted_or_null(c.native)},\"origin\":\"user\"}"
+    match wish {
+        .Clear => c.ask(mut out, "thread/goal/clear", clear, .Cleared),
+        .Set { goal: objective } => {
+            if refused(objective) is .Some(why) {
+                if runs { c.answered(.Some(why), mut ids, mut step) } else { c.finish(.Failed { error: why }, mut step) }
+                return
+            }
+            // Else what the last one took would count for this one.
+            if c.goal is .Some(_) { out.push_str(asking(c.id(), "thread/goal/clear", clear)) }
+            let message = crucibled.speech.Prompt.of(starting_on(objective))
+            let params = c.change(.Some(objective.clone()), if runs { "active" } else { "paused" })
+            c.ask(mut out, "thread/goal/set", params, .Changed { message: if runs { .None } else { .Some(message.clone()) } })
+            if runs { c.push(mut out, message) }
+        },
+        _ => {
+            let .Some(goal) = c.goal.clone() else {
+                c.answered(.Some(crucibled.model.NO_GOAL), mut ids, mut step)
+                return
+            }
+            if wish is .Show {
+                c.answered(.Some(describe(goal)), mut ids, mut step)
+            } else if wish is .Pause {
+                c.ask(mut out, "thread/goal/set", c.change(.None, "paused"), .Changed { message: .None })
+            } else if runs {
+                // The turn that runs already is followed by the next one.
+                c.ask(mut out, "thread/goal/set", c.change(.None, "active"), .Changed { message: .None })
+            } else {
+                c.starts = true
+                c.holds = false
+                c.begin(mut out, crucibled.speech.Prompt.of(""))
+            }
+        },
+    }
+}

@@ -1,0 +1,190 @@
+/// Codex's items as Crucible shows them. As in Rust (`crates/codex/src/items.rs`).
+namespace crucibled.codex
+
+/// What an item is for the user. Most are one entry, a change of several files is one for each, and some are nobody's
+/// business.
+fn kinds(item: std.json.DocNode, workdir: str, done: bool) -> Vec<crucibled.model.ItemKind> {
+    match crucibled.speech.text(item, "type") {
+        "agentMessage" | "plan" => [.Text { text: crucibled.speech.text(item, "text") }],
+        "reasoning" => {
+            let thought = std.text.join(crucibled.speech.strings(item, "summary"), "\n\n")
+            if thought == "" { thought = std.text.join(crucibled.speech.strings(item, "content"), "\n\n") }
+            if thought == "" { [] } else { [.Thinking { text: thought, done }] }
+        },
+        "commandExecution" => {
+            let (class, title) = command(item, workdir)
+            let input = "{\"command\":${quoted(shell(crucibled.speech.text(item, "command")))}}"
+            let output = crucibled.speech.clip(std.text.trim_end(crucibled.speech.text(item, "aggregatedOutput")))
+            [.Tool(crucibled.model.Tool { input, output, ..tool(item, "Shell", class, title) })]
+        },
+        "fileChange" => {
+            let all: Vec<crucibled.model.ItemKind> = []
+            let .Some(changes) = item.get("changes") else { return all }
+            if !changes.is_array() { return all }
+            for i in 0..changes.len() {
+                let .Some(change) = changes.at(i) else { continue }
+                let path = crucibled.speech.inside(crucibled.speech.text(change, "path"), workdir)
+                all.push(.Tool(crucibled.model.Tool { diff: .Some(diff(change, path)), ..tool(item, "Edit", .Edit, path) }))
+            }
+            all
+        },
+        "mcpToolCall" => {
+            let name = "${crucibled.speech.text(item, "server")}: ${crucibled.speech.text(item, "tool")}"
+            let said: Vec<str> = []
+            if item.get("result") is .Some(result) && result.get("content") is .Some(blocks) && blocks.is_array() {
+                for i in 0..blocks.len() { if blocks.at(i) is .Some(it) && word(it, "text") is .Some(text) { said.push(text) } }
+            }
+            let output = if said.len() == 0 { crucibled.speech.some(item.get("error"), "message") } else { std.text.join(said, "\n") }
+            [.Tool(crucibled.model.Tool {
+                input: crucibled.speech.written_field(item, "arguments"), output: crucibled.speech.clip(std.text.trim(output)), ..tool(item, name, .Other, argument(item)),
+            })]
+        },
+        "dynamicToolCall" => [.Tool(tool(item, crucibled.speech.text(item, "tool"), .Other, argument(item)))],
+        "webSearch" => {
+            let action = item.get("action")
+            let title = crucibled.speech.text(item, "query")
+            if title == "" { title = crucibled.speech.some(action, "query") }
+            if title == "" { title = crucibled.speech.some(action, "url") }
+            [.Tool(tool(item, "Web search", .Web, title))]
+        },
+        // Waiting for agents and closing them says nothing new.
+        "collabAgentToolCall" => {
+            if crucibled.speech.text(item, "tool") != "spawnAgent" { return [] }
+            let lines = std.text.lines(crucibled.speech.text(item, "prompt"))
+            let input = "{\"model\":${crucibled.speech.written_field(item, "model")},\"prompt\":${crucibled.speech.written_field(item, "prompt")}}"
+            [.Tool(crucibled.model.Tool { input, ..tool(item, "Agent", .Task, if lines.len() > 0 { lines[0].clone() } else { "" }) })]
+        },
+        // Rust also shows the image itself. A tool has no place for that here yet.
+        "imageView" => [.Tool(tool(item, "Image", .Read, crucibled.speech.inside(crucibled.speech.text(item, "path"), workdir)))],
+        "contextCompaction" => if done { [.Notice { text: "The conversation was compacted." }] } else { [] },
+        _ => [],
+    }
+}
+
+/// The steps Codex plans to take, as one entry that changes.
+fn plan(params: std.json.DocNode) -> crucibled.model.ItemKind {
+    let lines: Vec<str> = []
+    let title: Option<str> = .None
+    if params.get("plan") is .Some(steps) && steps.is_array() {
+        for i in 0..steps.len() {
+            let .Some(it) = steps.at(i) else { continue }
+            let step = crucibled.speech.text(it, "step")
+            let mark = match crucibled.speech.text(it, "status") {
+                "completed" => "x",
+                "inProgress" => {
+                    if title is .None { title = .Some(step.clone()) }
+                    "~"
+                },
+                _ => " ",
+            }
+            lines.push("- [$mark] $step")
+        }
+    }
+    .Tool(crucibled.model.Tool {
+        call: "plan", name: "Plan", class: .Todo, title: title ?? "", input: "null", output: std.text.join(lines, "\n"), diff: .None, state: .Done, parent: .None,
+    })
+}
+
+priv fn tool(item: std.json.DocNode, name: str, class: crucibled.model.ToolClass, title: str) -> crucibled.model.Tool {
+    let state: crucibled.model.ToolState = match crucibled.speech.text(item, "status") {
+        "inProgress" => .Running,
+        "failed" => .Failed,
+        "declined" | "interrupted" => .Cancelled,
+        _ => .Done,
+    }
+    crucibled.model.Tool {
+        call: crucibled.speech.text(item, "id"), name: name.clone(), class, title: title.clone(), input: "null", output: "", diff: .None, state, parent: .None,
+    }
+}
+
+/// Codex says what it takes a command to do. Only if all of it just looks around, the command does.
+priv fn command(item: std.json.DocNode, workdir: str) -> (crucibled.model.ToolClass, str) {
+    let (reads, looks) = (0u64, 0u64)
+    let (paths, searches): (Vec<str>, Vec<str>) = ([], [])
+    if item.get("commandActions") is .Some(actions) && actions.is_array() && actions.len() > 0 {
+        for i in 0..actions.len() {
+            let .Some(it) = actions.at(i) else { continue }
+            match crucibled.speech.text(it, "type") { "read" => { reads += 1 }, "search" | "listFiles" => { looks += 1 }, _ => () }
+            let (query, path) = (crucibled.speech.text(it, "query"), crucibled.speech.inside(crucibled.speech.text(it, "path"), workdir))
+            paths.push(path.clone())
+            searches.push(if query == "" && path == "" { crucibled.speech.text(it, "command") } else if query == "" { path } else if path == "" { query } else { "$query in $path" })
+        }
+        if reads == actions.len() { return (.Read, std.text.join(paths, ", ")) }
+        if looks == actions.len() { return (.Search, std.text.join(searches, ", ")) }
+    }
+    (.Command, shell(crucibled.speech.text(item, "command")))
+}
+
+/// Codex runs everything through a shell; what the shell is told is the command.
+fn shell(command: str) -> str {
+    for by in [" -lc ", " -c "] {
+        let at = std.text.find(command, by) catch { std.NotFound { .. } => continue }
+        // The name of a shell has no spaces. In front of the second one stands more if the first one was there.
+        if std.text.contains(command[0..at], " ") { return command.clone() }
+        let told = command[at + by.len()..command.len()]
+        if told.len() > 1 && told.byte(0) == told.byte(told.len() - 1) {
+            let inner = told[1..told.len() - 1].clone()
+            if told.byte(0) == '\'' { return std.text.replace(inner, "'\\''", "'") }
+            if told.byte(0) == '"' { return std.text.replace(inner, "\\\"", "\"") }
+        }
+        return told.clone()
+    }
+    command.clone()
+}
+
+/// The change as a unified diff. Codex leaves out the header, and gives only the text of a new or deleted file.
+priv fn diff(change: std.json.DocNode, path: str) -> str {
+    let body = crucibled.speech.text(change, "diff")
+    let kind = change.get("kind")
+    match crucibled.speech.some(kind, "type") {
+        "add" => "--- /dev/null\n+++ $path\n@@ -0,0 +1,${std.text.lines(body).len()} @@\n${marked("+", body)}",
+        "delete" => "--- $path\n+++ /dev/null\n@@ -1,${std.text.lines(body).len()} +0,0 @@\n${marked("-", body)}",
+        _ => {
+            let end = std.text.find(body, "\n\nMoved to: ") catch { std.NotFound { .. } => body.len() }
+            while end > 0 && body.byte(end - 1) == '\n' { end -= 1 }
+            let body = body[0..end]
+            let target = word_in(kind, "move_path") ?? path.clone()
+            let header = if std.text.starts_with(body, "---") { "" } else { "--- $path\n+++ $target\n" }
+            "$header$body\n"
+        },
+    }
+}
+
+priv fn marked(mark: str, body: str) -> str {
+    let all = ""
+    for line in std.text.lines(body) { all.push("$mark$line\n") }
+    all
+}
+
+/// The argument that says most about a call.
+priv fn argument(item: std.json.DocNode) -> str {
+    let .Some(arguments) = item.get("arguments") else { return "" }
+    for key in ["path", "file_path", "query", "url", "command", "name", "title"] {
+        if word(arguments, key) is .Some(it) {
+            let lines = std.text.lines(it)
+            return if lines.len() > 0 { lines[0].clone() } else { "" }
+        }
+    }
+    ""
+}
+
+/// More than these are seldom looked at.
+priv const MOST: u64 = 8
+
+/// The images among the parts of what a tool gave back, as base64.
+fn pictures(parts: std.json.DocNode) -> Vec<str> {
+    let found: Vec<str> = []
+    if !parts.is_array() { return found }
+    for i in 0..parts.len() {
+        if found.len() == MOST { break }
+        let .Some(part) = parts.at(i) else { continue }
+        // Some put each of them into another one.
+        let inner = if crucibled.speech.text(part, "type") == "content" { part.get("content") } else { Option.Some(part) }
+        let .Some(it) = inner else { continue }
+        if crucibled.speech.text(it, "type") != "image" { continue }
+        let data = word(it, "data") ?? crucibled.speech.some(it.get("source"), "data")
+        let _ = std.enc.base64_decode_vec(data, .Standard) catch { std.Malformed { .. } => continue }
+        if data != "" { found.push(data) }
+    }
+    found
+}

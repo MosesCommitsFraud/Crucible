@@ -2,8 +2,8 @@
 /// transaction, so after a crash all of it is there or none of it.
 namespace crucibled.store
 
-/// Each entry brings the schema one version further. Released entries never change.
-priv const SCHEMA: str = """
+/// The first version. Released ones never change.
+priv const FIRST: str = """
     CREATE TABLE projects (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;
     CREATE TABLE threads (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;
     CREATE TABLE terms (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;
@@ -14,7 +14,19 @@ priv const SCHEMA: str = """
     CREATE TABLE schema (version INTEGER NOT NULL) STRICT;
     INSERT INTO schema (version) VALUES (1);
     """
-priv const VERSION: i64 = 1
+/// Conversations. Streamed text is kept in pieces until its turn is over, so that a long answer is not written anew
+/// with each of them.
+priv const SECOND: str = """
+    CREATE TABLE turns (position INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, thread TEXT NOT NULL, data TEXT NOT NULL) STRICT;
+    CREATE INDEX turns_of_thread ON turns (thread, position);
+    CREATE TABLE items (position INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, thread TEXT NOT NULL, data TEXT NOT NULL) STRICT;
+    CREATE INDEX items_of_thread ON items (thread, position);
+    CREATE TABLE requests (id TEXT PRIMARY KEY, thread TEXT NOT NULL, data TEXT NOT NULL) STRICT;
+    CREATE TABLE pieces (position INTEGER PRIMARY KEY, thread TEXT NOT NULL, item TEXT NOT NULL, text TEXT NOT NULL) STRICT;
+    CREATE INDEX pieces_of_item ON pieces (thread, item, position);
+    UPDATE schema SET version = 2;
+    """
+priv const VERSION: i64 = 2
 /// How many events a client that comes back can catch up on. A few more may be there.
 priv const EVENT_WINDOW: u64 = 20_000
 priv const SPARE_EVENTS: u64 = 1000
@@ -46,7 +58,8 @@ pub fn Store.open(folder: str, now: u64) -> Store needs { std.sys.Fs } fails { T
         if found > VERSION { fail Trouble { why: "it was written by a newer version (schema $found, this one knows $VERSION)" } }
         // A power cut can lose the last moments, but never leaves half a transaction.
         let _ = db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?
-        if is_new { let _ = db.exec("BEGIN; $SCHEMA COMMIT;")? }
+        if found < 1 { let _ = db.exec("BEGIN; $FIRST COMMIT;")? }
+        if found < 2 { let _ = db.exec("BEGIN; $SECOND COMMIT;")? }
         forget_receipts(mut db, now)?
         let seq = number(mut db, "SELECT coalesce(max(seq), 0) FROM events")?.to_u64()
         let first = number(mut db, "SELECT coalesce(min(seq), 1) FROM events")?.to_u64()
@@ -115,11 +128,85 @@ pub fn Store.load(mut s: Store) -> crucibled.state.State needs { std.sys.Fs } fa
             state.threads.insert(it.id.clone(), crucibled.state.Kept { it, text: data })
         }
         for data in s.records("terms")? { state.terms = std.json.decode<crucibled.overview.Terms>(data)? }
+        for data in move s.column("SELECT data FROM turns WHERE position IN (SELECT max(position) FROM turns GROUP BY thread)", [])? {
+            let it = std.json.decode<crucibled.model.Turn>(data)?
+            state.turns.insert(it.thread.clone(), crucibled.state.Kept { it, text: data })
+        }
+        for data in move s.records("requests")? {
+            let it = crucibled.model.Request.read(data)?
+            state.requests.insert(it.id.clone(), crucibled.state.Kept { it, text: data })
+        }
+        for thread in state.turns.keys_cloned() {
+            if !state.works(thread) { continue }
+            for data in s.items(thread)? { state.apply(.Item(crucibled.model.Item.read(data)?), "") }
+        }
     } catch {
-        std.json.Bad { expected, .. } => fail Trouble { why: "a record cannot be read, $expected is missing" },
+        std.json.Bad { expected, .. } => fail unreadable(expected),
         e => fail trouble(e),
     }
     state
+}
+
+priv fn unreadable(expected: str) -> Trouble { Trouble { why: "a record cannot be read, $expected is missing" } }
+
+/// The first column of all rows.
+priv fn Store.column(mut s: Store, sql: str, with: [bsqlite.OwnedVal]) -> Vec<str> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows = s.db.query_params(sql, with)?
+    let all: Vec<str> = Vec.with_capacity(rows.len())
+    for i in 0..rows.len() {
+        if rows.cell(i, 0) is .Some(cell) && cell.as_str() is .Some(data) { all.push(data) }
+    }
+    all
+}
+
+/// What was streamed and is not in its item yet.
+priv struct Streamed { item: str, text: str }
+
+priv fn Store.streamed(mut s: Store, thread: str) -> Vec<Streamed> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows = s.db.query_params("SELECT item, text FROM pieces WHERE thread = ?1 ORDER BY item, position", [text(thread)])?
+    let all: Vec<Streamed> = []
+    for i in 0..rows.len() {
+        if rows.cell(i, 0) is .Some(item) && item.as_str() is .Some(item) && rows.cell(i, 1) is .Some(more) && more.as_str() is .Some(more) {
+            let last = all.len()
+            if last > 0 && all[last - 1].item == item { all[last - 1].text.push(more) } else { all.push(Streamed { item, text: more }) }
+        }
+    }
+    all
+}
+
+/// The items of a thread as they are now.
+priv fn Store.items(mut s: Store, thread: str) -> Vec<str> needs { std.sys.Fs } fails { bsqlite.Error, std.json.Bad } {
+    let streamed = s.streamed(thread)?
+    let rows = s.db.query_params("SELECT id, data FROM items WHERE thread = ?1 ORDER BY position", [text(thread)])?
+    let all: Vec<str> = Vec.with_capacity(rows.len())
+    for i in 0..rows.len() {
+        if rows.cell(i, 0) is .Some(id) && id.as_str() is .Some(id) && rows.cell(i, 1) is .Some(data) && data.as_str() is .Some(data) {
+            match (streamed.find_index { it => it.item == id }) {
+                .Some(at) => all.push(longer(data, streamed[at].text)?),
+                .None => all.push(data),
+            }
+        }
+    }
+    all
+}
+
+/// An item with more text.
+priv fn longer(data: str, more: str) -> str fails { std.json.Bad } {
+    let crucibled.model.Item { id, thread, turn, started, ended, kind } = crucibled.model.Item.read(data)?
+    crucibled.model.Item { id, thread, turn, started, ended, kind: kind.with(more) }.write()
+}
+
+/// All that was said in a thread, each record as it is written.
+pub struct Conversation { pub turns: Vec<str>, pub items: Vec<str> }
+
+pub fn Store.conversation(mut s: Store, thread: str) -> Conversation needs { std.sys.Fs } fails { Trouble } {
+    try {
+        let turns = s.column("SELECT data FROM turns WHERE thread = ?1 ORDER BY position", [text(thread)])?
+        Conversation { turns, items: s.items(thread)? }
+    } catch {
+        std.json.Bad { expected, .. } => fail unreadable(expected),
+        e => fail trouble(e),
+    }
 }
 
 /// What came of a command that was stored before.
@@ -162,12 +249,15 @@ pub fn Store.commit(mut s: Store, now: u64, given: Option<Given>, events: [cruci
             let _ = s.db.exec_params("INSERT INTO receipts (command, thread, body, seq, at) VALUES (?1, ?2, ?3, ?4, ?5)", [text(it.id), thread, text(it.body), int(seq), int(now)])?
         }
         let _ = s.db.exec("COMMIT")?
-    } catch { e => fail trouble(e) }
+    } catch {
+        std.json.Bad { expected, .. } => fail unreadable(expected),
+        e => fail trouble(e),
+    }
     s.seq = seq
     s.gone = gone
 }
 
-priv fn Store.record(mut s: Store, event: crucibled.model.Event, data: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+priv fn Store.record(mut s: Store, event: crucibled.model.Event, data: str) needs { std.sys.Fs } fails { bsqlite.Error, std.json.Bad } {
     match event {
         .Project(it) => s.put("projects", it.id, data)?,
         .ProjectRemoved { id } => s.remove("projects", id)?,
@@ -176,9 +266,24 @@ priv fn Store.record(mut s: Store, event: crucibled.model.Event, data: str) need
         .ThreadRemoved { id } => {
             s.remove("threads", id)?
             // Nothing of a deleted thread stays, and that includes what was told about it.
-            let _ = s.db.exec_params("DELETE FROM events WHERE thread = ?1", [text(id)])?
-            let _ = s.db.exec_params("DELETE FROM receipts WHERE thread = ?1", [text(id)])?
+            for table in ["events", "receipts", "turns", "items", "requests", "pieces"] {
+                let _ = s.db.exec_params("DELETE FROM $table WHERE thread = ?1", [text(id)])?
+            }
         },
+        .Turn(it) => {
+            s.put_in("turns", it.id, it.thread, data)?
+            if !it.state.is_active() { s.gather(it.thread)? }
+        },
+        .Item(it) => {
+            let _ = s.db.exec_params("DELETE FROM pieces WHERE thread = ?1 AND item = ?2", [text(it.thread), text(it.id)])?
+            s.put_in("items", it.id, it.thread, data)?
+        },
+        .Append { thread, item, text: more } => {
+            let _ = s.db.exec_params("INSERT INTO pieces (thread, item, text) VALUES (?1, ?2, ?3)", [text(thread), text(item), text(more)])?
+        },
+        .Unsaid { item, .. } => s.remove("items", item)?,
+        .RequestOpened(it) => s.put_in("requests", it.id, it.thread, data)?,
+        .RequestClosed { request, .. } => s.remove("requests", request)?,
     }
 }
 
@@ -186,8 +291,28 @@ priv fn Store.record(mut s: Store, event: crucibled.model.Event, data: str) need
 priv fn about(event: crucibled.model.Event) -> bsqlite.OwnedVal {
     match event {
         .Thread(it) => text(it.id),
+        .Turn(it) => text(it.thread),
+        .Item(it) => text(it.thread),
+        .RequestOpened(it) => text(it.thread),
+        .Append { thread, .. } | .Unsaid { thread, .. } | .RequestClosed { thread, .. } => text(thread),
         _ => bsqlite.OwnedVal.Null,
     }
+}
+
+priv fn Store.put_in(mut s: Store, table: str, id: str, thread: str, data: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = s.db.exec_params("INSERT INTO $table (id, thread, data) VALUES (?1, ?2, ?3) ON CONFLICT (id) DO UPDATE SET data = excluded.data", [text(id), text(thread), text(data)])?
+}
+
+/// Puts what was streamed in a turn that is over into its items.
+priv fn Store.gather(mut s: Store, thread: str) needs { std.sys.Fs } fails { bsqlite.Error, std.json.Bad } {
+    let streamed = s.streamed(thread)?
+    if streamed.len() == 0 { return }
+    for it in streamed {
+        for data in s.column("SELECT data FROM items WHERE id = ?1", [text(it.item)])? {
+            let _ = s.db.exec_params("UPDATE items SET data = ?2 WHERE id = ?1", [text(it.item), text(longer(data, it.text)?)])?
+        }
+    }
+    let _ = s.db.exec_params("DELETE FROM pieces WHERE thread = ?1", [text(thread)])?
 }
 
 priv fn Store.put(mut s: Store, table: str, id: str, data: str) needs { std.sys.Fs } fails { bsqlite.Error } {

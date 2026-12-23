@@ -1,7 +1,7 @@
 namespace crucibled.messages
 
 /// What a daemon with nothing in its folder says to a call.
-priv fn told(call: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.json.Bad, crucibled.frame.TooLarge, std.Malformed, crucibled.Refusal, crucibled.store.Trouble } {
+priv fn told(call: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.json.Bad, crucibled.frame.TooLarge, std.Malformed, crucibled.Refusal, crucibled.store.Trouble } {
     let engine = crucibled.engine.Engine.open("/data", "/data/log")?
     defer crucibled.engine.Engine.close(move engine)
     let out = std.bytes.Bytes.new()
@@ -13,14 +13,14 @@ priv fn told(call: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.j
 }
 
 test "a request is answered with its number" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
         assert told("shutdown")? == "{\"message\":\"response\",\"id\":7,\"ok\":{\"reply\":\"shutting_down\"}}"
         assert told("status")?.starts_with("{\"message\":\"response\",\"id\":7,\"ok\":{\"reply\":\"status\",\"version\":\"1\",\"pid\":2,\"started\":3,\"threads\":0,")
     }
 }
 
 test "what this daemon does not know is refused" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
         let why = try { told("nonsense")? } catch {
             crucibled.Refusal { message, .. } => message,
             _ => ?
@@ -30,7 +30,7 @@ test "what this daemon does not know is refused" {
 }
 
 test "a new installation has nothing, and says how it is set" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
         let text = told("subscribe")?
         assert text.contains("\"reply\":\"snapshot\",\"seq\":0,\"overview\":{\"projects\":[],\"threads\":[],")
         assert text.contains("\"idle\":null,\"settled\":null,\"unchanged\":false,\"keep\":\"changes\"},\"shots\":1,\"logs\":null}")

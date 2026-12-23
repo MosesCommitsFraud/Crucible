@@ -9,10 +9,18 @@ pub struct State {
     pub projects: std.BTreeMap<str, Kept<crucibled.model.Project>>,
     pub threads: std.BTreeMap<str, Kept<crucibled.model.Thread>>,
     pub terms: crucibled.overview.Terms,
+    /// The latest turn of each thread.
+    pub turns: std.BTreeMap<str, Kept<crucibled.model.Turn>>,
+    pub requests: std.BTreeMap<str, Kept<crucibled.model.Request>>,
+    /// What can still change on its own: calls that run, unfinished thoughts, and messages nobody has read yet.
+    pub open_items: std.BTreeMap<str, crucibled.model.Item>,
 }
 
 pub fn State.new() -> State {
-    State { projects: std.BTreeMap.new(), threads: std.BTreeMap.new(), terms: crucibled.overview.Terms.usual() }
+    State {
+        projects: std.BTreeMap.new(), threads: std.BTreeMap.new(), terms: crucibled.overview.Terms.usual(),
+        turns: std.BTreeMap.new(), requests: std.BTreeMap.new(), open_items: std.BTreeMap.new(),
+    }
 }
 
 pub fn State.apply(mut s: State, move event: crucibled.model.Event, move text: str) {
@@ -21,7 +29,25 @@ pub fn State.apply(mut s: State, move event: crucibled.model.Event, move text: s
         .ProjectRemoved { id } => { let _ = s.projects.remove(id) },
         .Terms(it) => { s.terms = it },
         .Thread(it) => s.threads.insert(it.id.clone(), Kept { it, text }),
-        .ThreadRemoved { id } => { let _ = s.threads.remove(id) },
+        .ThreadRemoved { id } => {
+            let _ = s.threads.remove(id)
+            let _ = s.turns.remove(id)
+            for request in s.requests_of(id) { let _ = s.requests.remove(request) }
+            for (item, it) in s.open_items.entries_cloned() { if it.thread == id { let _ = s.open_items.remove(item) } }
+        },
+        .Turn(it) => s.turns.insert(it.thread.clone(), Kept { it, text }),
+        .Item(it) => {
+            if it.kind.is_open() || it.is_unread() { s.open_items.insert(it.id.clone(), it) } else { let _ = s.open_items.remove(it.id) }
+        },
+        .Append { item, text, .. } => {
+            if s.open_items.remove(item) is .Some(it) {
+                let crucibled.model.Item { id, thread, turn, started, ended, kind } = move it
+                s.open_items.insert(item, crucibled.model.Item { id, thread, turn, started, ended, kind: kind.with(text) })
+            }
+        },
+        .Unsaid { item, .. } => { let _ = s.open_items.remove(item) },
+        .RequestOpened(it) => s.requests.insert(it.id.clone(), Kept { it, text }),
+        .RequestClosed { request, .. } => { let _ = s.requests.remove(request) },
     }
 }
 
@@ -87,7 +113,7 @@ priv fn State.project(s: State, id: str) -> crucibled.model.Project fails { cruc
     }
 }
 
-priv fn State.thread(s: State, id: str) -> crucibled.model.Thread fails { crucibled.Refusal, std.Malformed } {
+fn State.thread(s: State, id: str) -> crucibled.model.Thread fails { crucibled.Refusal, std.Malformed } {
     match s.threads.get_view(crucibled.model.id(id)?) {
         .Some(kept) => kept.it.clone(),
         .None => fail crucibled.Refusal.because(.NoThread),
@@ -108,11 +134,12 @@ priv fn State.has_threads(s: State, project: str) -> bool {
     found
 }
 
-priv fn project(move it: crucibled.model.Project) -> Vec<crucibled.model.Event> { [crucibled.model.Event.Project(it)] }
-priv fn thread(move it: crucibled.model.Thread) -> Vec<crucibled.model.Event> { [crucibled.model.Event.Thread(it)] }
+fn only(move it: crucibled.model.Event) -> Decision { Decision { events: [it], effects: [] } }
+priv fn project(move it: crucibled.model.Project) -> Decision { only(crucibled.model.Event.Project(it)) }
+fn thread(move it: crucibled.model.Thread) -> Decision { only(crucibled.model.Event.Thread(it)) }
 
 /// What the command changes. A refused one changes nothing.
-pub fn State.decide(s: State, now: u64, move command: Command) -> Vec<crucibled.model.Event>
+pub fn State.decide(s: State, now: u64, mut ids: crucibled.model.Ids, move command: Command) -> Decision
     fails { crucibled.Refusal, std.Malformed } {
     match move command {
         .AddProject { id, name, root } => {
@@ -123,16 +150,26 @@ pub fn State.decide(s: State, now: u64, move command: Command) -> Vec<crucibled.
         },
         .TrustProject { project: id, trusted } => {
             let it = s.project(id)?
+            let closes: Vec<Effect> = []
+            if !trusted {
+                for of in s.threads.keys_cloned() {
+                    if !(s.threads.get_view(of) is .Some(kept) && kept.it.project == Option.Some(it.id.clone())) { continue }
+                    if s.works(of) { fail crucibled.Refusal.because(.Running) }
+                    closes.push(Effect.Close { thread: of.clone() })
+                }
+            }
             it.trusted = trusted
             it.folder = .None
             // Whoever gets trust again is asked again.
             if !trusted { it.setup = .None }
-            project(it)
+            let d = project(it)
+            d.effects = closes
+            d
         },
         .RemoveProject { project: id } => {
             let it = s.project(id)?
             if s.has_threads(it.id) { fail crucibled.Refusal.because(.ThreadsLeft) }
-            [crucibled.model.Event.ProjectRemoved { id: it.id }]
+            only(crucibled.model.Event.ProjectRemoved { id: it.id })
         },
         .RenameProject { project: id, name } => {
             let name = std.text.trim(name)
@@ -161,7 +198,7 @@ pub fn State.decide(s: State, now: u64, move command: Command) -> Vec<crucibled.
             it.setup = if setup.is_empty() { .None } else { .Some(setup) }
             project(it)
         },
-        .SetTerms { terms } => [crucibled.model.Event.Terms(terms)],
+        .SetTerms { terms } => only(crucibled.model.Event.Terms(terms)),
         .CreateThread { id, project, account, workdir, branch, base, origin, beside, remote, model, effort, mode } => {
             let id = crucibled.model.id(id)?
             if s.threads.contains(id) { fail crucibled.conflict("this thread already exists") }
@@ -173,7 +210,7 @@ pub fn State.decide(s: State, now: u64, move command: Command) -> Vec<crucibled.
             if project is .Some(it) { project = .Some(s.project(it)?.id) }
             thread(crucibled.model.Thread {
                 id, project, title: "", account, model, effort, extras: std.Map.new(), mode, workdir, branch, base,
-                snoozed_until: .None, revived: .None, settled: .None, kept: [], queue: [], native: .None,
+                snoozed_until: .None, revived: .None, settled: .None, kept: [], queue: [], native: .None, background: [], dropped: [],
                 created: now, updated: now,
             })
         },
@@ -201,6 +238,7 @@ pub fn State.decide(s: State, now: u64, move command: Command) -> Vec<crucibled.
         },
         .SetState { thread: id, state } => {
             let it = s.thread(id)?
+            if state != .Active && s.works(it.id) { fail crucibled.Refusal.because(.Running) }
             if state == .Active {
                 if it.state != state { it.revived = .Some(now) }
                 it.settled = .None
@@ -209,21 +247,30 @@ pub fn State.decide(s: State, now: u64, move command: Command) -> Vec<crucibled.
                 it.settled = .Some(now)
             }
             it.state = state
-            thread(it)
+            let of = it.id.clone()
+            let d = thread(it)
+            if state != .Active { d.effects.push(Effect.Close { thread: of }) }
+            d
         },
         .MarkRead { thread: id } => thread(crucibled.model.Thread { unread: false, ..s.thread(id)? }),
         .MarkUnread { thread: id } => thread(crucibled.model.Thread { unread: true, ..s.thread(id)? }),
         .SettleAlone { thread: id, on } => thread(crucibled.model.Thread { stays: !on, ..s.thread(id)? }),
-        .DeleteThread { thread: id } => [crucibled.model.Event.ThreadRemoved { id: s.thread(id)?.id }],
+        .DeleteThread { thread: id } => {
+            let id = s.thread(id)?.id
+            if s.works(id) { fail crucibled.Refusal.because(.Running) }
+            let d = only(crucibled.model.Event.ThreadRemoved { id: id.clone() })
+            d.effects.push(Effect.Close { thread: id })
+            d
+        },
     }
 }
 
 /// The folder of a project is this one now. The first one seen is the one that was trusted.
-pub fn State.look_at(s: State, id: str, folder: str) -> Vec<crucibled.model.Event> {
-    let .Some(kept) = s.projects.get_view(id) else { return [] }
-    if !kept.it.trusted { return [] }
+pub fn State.look_at(s: State, id: str, folder: str) -> Decision {
+    let .Some(kept) = s.projects.get_view(id) else { return Decision.new() }
+    if !kept.it.trusted { return Decision.new() }
     if kept.it.folder is .Some(known) {
-        if known == folder { return [] }
+        if known == folder { return Decision.new() }
         return project(crucibled.model.Project { trusted: false, folder: .None, setup: .None, ..kept.it.clone() })
     }
     project(crucibled.model.Project { folder: .Some(folder.clone()), ..kept.it.clone() })

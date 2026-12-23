@@ -75,6 +75,21 @@ pub fn refuse(mut out: std.bytes.Bytes, id: u64, it: crucibled.Refusal) {
     l.respond(mut out)
 }
 
+/// The agents there are, as `known` says them.
+pub fn accounts(mut out: std.bytes.Bytes, id: u64, known: str) {
+    let start = out.len()
+    let l = Letter.reply(mut out, id, "accounts")
+    try {
+        l.w.field_raw("accounts", known)?
+        l.respond(mut out)
+    } catch {
+        std.json.Bad { .. } => {
+            out.truncate(start)
+            refuse(mut out, id, crucibled.invalid("the accounts cannot be written"))
+        },
+    }
+}
+
 /// Something that happened, to a client that subscribed.
 pub fn tell(mut out: std.bytes.Bytes, it: crucibled.store.Numbered) {
     // It was written by us, so nothing in it has to be looked at again.
@@ -106,11 +121,14 @@ priv fn snapshot(mut out: std.bytes.Bytes, id: u64, seq: u64, engine: crucibled.
     l.w.begin_array()
     engine.state.threads.for_each { _, kept => l.w.raw(kept.text)? }
     l.w.end_array()
-    for name in ["turns", "requests"] {
-        l.w.key(name)
-        l.w.begin_array()
-        l.w.end_array()
-    }
+    l.w.key("turns")
+    l.w.begin_array()
+    engine.state.turns.for_each { _, kept => l.w.raw(kept.text)? }
+    l.w.end_array()
+    l.w.key("requests")
+    l.w.begin_array()
+    engine.state.requests.for_each { _, kept => l.w.raw(kept.text)? }
+    l.w.end_array()
     l.w.field("terms", engine.state.terms)
     l.w.field("defaults", engine.usual.defaults)
     l.w.field("trees", engine.usual.trees)
@@ -119,15 +137,12 @@ priv fn snapshot(mut out: std.bytes.Bytes, id: u64, seq: u64, engine: crucibled.
     l.respond(mut out)
 }
 
-/// Threads can be made for it, but nothing runs yet.
-priv const ACCOUNTS: str = "[{\"id\":\"claude\",\"name\":\"Claude Code\",\"version\":null,\"provider\":\"claude\",\"own\":false,\"signs_in\":false,\"unchecked\":null,\"missing\":false,\"problem\":\"The daemon in Blood cannot run agents yet.\",\"setup\":{\"off\":false,\"projects\":{},\"program\":\"\",\"home\":\"\",\"shadow\":\"\",\"arguments\":\"\",\"variables\":[],\"color\":\"\",\"models\":[],\"hidden\":[],\"starred\":[],\"order\":[]},\"capabilities\":{\"steer\":true,\"reads\":true,\"resume\":true,\"fork\":true,\"modes\":[\"read_only\",\"supervised\",\"accept_edits\",\"automatic\",\"full\"],\"efforts\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\"],\"writes\":true,\"studies\":true},\"models\":[{\"id\":\"opus\",\"name\":\"Opus\"},{\"id\":\"sonnet\",\"name\":\"Sonnet\"},{\"id\":\"haiku\",\"name\":\"Haiku\"}]}]"
-
 /// How short texts are written in a new installation, although nothing writes them yet.
 priv const WRITING: str = "{\"writer\":null,\"forge_writer\":null,\"titles\":\"\",\"style\":\"project\",\"style_words\":\"\",\"templates\":true,\"naming\":\"prefix\",\"prefix\":\"crucible\",\"naming_words\":\"\",\"guides\":false,\"guide_writer\":null,\"guide_words\":\"\"}"
 
 /// Answers `asked`. What a client that subscribes has to hear from then on begins after the number returned.
 pub fn answer(asked: Asked, about: About, mut engine: crucibled.engine.Engine, mut out: std.bytes.Bytes) -> Option<u64>
-    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     let id = asked.id
     if asked.call == "run" {
         let seq = engine.run(asked.message.field("command")?.as_str()?, asked.message.field("body")?.raw()?)?
@@ -160,13 +175,17 @@ pub fn answer(asked: Asked, about: About, mut engine: crucibled.engine.Engine, m
     } else if asked.call == "conversation" {
         let thread = crucibled.model.id(asked.message.field("thread")?.as_str()?)?
         if !engine.state.threads.contains(thread) { fail crucibled.Refusal.because(.NoThread) }
+        let crucibled.store.Conversation { turns, items } = engine.conversation(thread)?
         let l = Letter.reply(mut out, id, "conversation")
         l.w.field_u64("seq", engine.seq())
-        for name in ["turns", "items"] {
-            l.w.key(name)
-            l.w.begin_array()
-            l.w.end_array()
-        }
+        l.w.key("turns")
+        l.w.begin_array()
+        for it in turns { l.w.raw(it)? }
+        l.w.end_array()
+        l.w.key("items")
+        l.w.begin_array()
+        for it in items { l.w.raw(it)? }
+        l.w.end_array()
         l.respond(mut out)
     } else if asked.call == "status" {
         let l = Letter.reply(mut out, id, "status")
@@ -174,14 +193,14 @@ pub fn answer(asked: Asked, about: About, mut engine: crucibled.engine.Engine, m
         l.w.field_u64("pid", about.pid.to_u64())
         l.w.field_u64("started", about.started)
         l.w.field_u64("threads", engine.state.threads.len())
-        for name in ["active_turns", "open_requests", "terminals"] { l.w.field_u64(name, 0) }
+        let active = 0u64
+        engine.state.turns.for_each { _, kept => if kept.it.state.is_active() { active += 1 } }
+        l.w.field_u64("active_turns", active)
+        l.w.field_u64("open_requests", engine.state.requests.len())
+        l.w.field_u64("terminals", 0)
         l.w.field_bool("agents_paused", false)
         l.w.field_u64("tasks_at_once", 6)
         l.w.field_u64("held", 0)
-        l.respond(mut out)
-    } else if asked.call == "accounts" {
-        let l = Letter.reply(mut out, id, "accounts")
-        l.w.field_raw("accounts", ACCOUNTS)?
         l.respond(mut out)
     } else if asked.call == "quotas" {
         none(mut out, id, "quotas", "sources")

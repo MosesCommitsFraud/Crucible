@@ -1,0 +1,236 @@
+/// Claude Code's tools as clients show them. As in Rust (`crates/claude/src/tools.rs`).
+namespace crucibled.claude
+
+pub fn class(name: str) -> crucibled.model.ToolClass {
+    match name {
+        "Read" | "LS" | "NotebookRead" => .Read,
+        "Grep" | "Glob" | "ToolSearch" => .Search,
+        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => .Edit,
+        "Bash" | "PowerShell" => .Command,
+        "WebFetch" | "WebSearch" => .Web,
+        "Agent" | "Task" => .Task,
+        "TodoWrite" | "TaskCreate" | "TaskUpdate" => .Todo,
+        _ => .Other,
+    }
+}
+
+/// `mcp__server__tool` reads better as `server: tool`.
+pub fn shown(name: str) -> str {
+    if !std.text.starts_with(name, "mcp__") { return name.clone() }
+    let rest = name[5..name.len()]
+    let at = std.text.find(rest, "__") ?? rest.len()
+    if at == rest.len() { return name.clone() }
+    "${rest[0..at]}: ${rest[at + 2..rest.len()]}"
+}
+
+/// The text of a field, or nothing.
+fn text(n: std.json.DocNode, key: str) -> str {
+    let .Some(it) = n.get(key) else { return "" }
+    it.as_str() ?? ""
+}
+
+fn number(n: std.json.DocNode, key: str) -> u64 {
+    let .Some(it) = n.get(key) else { return 0 }
+    it.as_u64() ?? 0
+}
+
+fn is_true(n: std.json.DocNode, key: str) -> bool {
+    let .Some(it) = n.get(key) else { return false }
+    it.as_bool() ?? false
+}
+
+/// A value as it is written.
+fn written(n: std.json.DocNode) -> str { std.text.from_utf8_lossy(n.raw_bytes()) }
+
+/// A field as it is written, or `null`.
+fn written_field(n: std.json.DocNode, key: str) -> str {
+    let .Some(it) = n.get(key) else { return "null" }
+    written(it)
+}
+
+priv fn is_separator(b: u8) -> bool { b == '/' || b == '\\' }
+
+/// A path from the folder of the thread on, if it is in there.
+pub fn inside(path: str, workdir: str) -> str {
+    let length = workdir.len()
+    while length > 0 && is_separator(workdir.byte(length - 1)) { length -= 1 }
+    if length == 0 || path.len() <= length + 1 || !is_separator(path.byte(length)) { return path.clone() }
+    for i in 0..length {
+        let (one, other) = (path.byte(i), workdir.byte(i))
+        // The letter of a drive is written either way.
+        let same = one == other || is_separator(one) && is_separator(other) || i == 0 && path.byte(1) == ':' && (one | 32) == (other | 32)
+        if !same { return path.clone() }
+    }
+    path[length + 1..path.len()].clone()
+}
+
+/// The first line that says something.
+priv fn first_line(text: str) -> str {
+    for line in std.text.lines(text) {
+        let line = std.text.trim(line)
+        if line != "" { return line }
+    }
+    ""
+}
+
+/// One line that says what the call is about.
+pub fn title(input: std.json.DocNode, workdir: str) -> str {
+    for key in ["file_path", "notebook_path", "path"] {
+        if input.get(key) is .Some(path) && path.as_str() is .Some(path) {
+            let shown = inside(path, workdir)
+            if input.get("pattern") is .Some(pattern) && pattern.as_str() is .Some(pattern) { return "$pattern in $shown" }
+            return shown
+        }
+    }
+    for key in ["command", "pattern", "url", "query", "description", "subject", "skill"] {
+        if input.get(key) is .Some(it) && it.as_str() is .Some(said) { return first_line(said) }
+    }
+    if input.get("questions") is .Some(all) && all.at(0) is .Some(first) { return first_line(text(first, "question")) }
+    ""
+}
+
+/// Most that is kept of what a tool gave back.
+priv const OUTPUT: u64 = 65536
+
+fn clip(text: str) -> str {
+    if text.len() <= OUTPUT { return text.clone() }
+    let end = OUTPUT
+    while end > 0 && (text.byte(end) & 0xC0) == 0x80 { end -= 1 }
+    "${text[0..end]}\n… ${text.len() - end} more bytes"
+}
+
+/// The text of a result: a string, or a list of blocks.
+pub fn output(content: Option<std.json.DocNode>) -> str {
+    let .Some(content) = content else { return "" }
+    let said = ""
+    if content.as_str() is .Some(it) {
+        said = it
+    } else if content.is_array() {
+        let parts: Vec<str> = []
+        for i in 0..content.len() {
+            if content.at(i) is .Some(block) && block.get("text") is .Some(it) && it.as_str() is .Some(it) { parts.push(it) }
+        }
+        said = std.text.join(parts, "\n")
+    }
+    said = std.text.trim(said)
+    said = std.text.strip_prefix(said, "<tool_use_error>") ?? said
+    said = std.text.strip_suffix(said, "</tool_use_error>") ?? said
+    clip(said)
+}
+
+/// The change as a unified diff, from the structured part of an edit's result.
+pub fn diff(result: Option<std.json.DocNode>, path: str) -> Option<str> {
+    let .Some(result) = result else { return .None }
+    if text(result, "type") == "create" {
+        let .Some(content) = result.get("content") else { return .None }
+        let .Some(content) = content.as_str() else { return .None }
+        let lines = std.text.lines(content)
+        let diff = "--- /dev/null\n+++ $path\n@@ -0,0 +1,${lines.len()} @@\n"
+        for line in lines { diff.push("+$line\n") }
+        return .Some(diff)
+    }
+    let .Some(hunks) = result.get("structuredPatch") else { return .None }
+    if !hunks.is_array() || hunks.len() == 0 { return .None }
+    let diff = "--- $path\n+++ $path\n"
+    for i in 0..hunks.len() {
+        let .Some(hunk) = hunks.at(i) else { continue }
+        diff.push("@@ -${number(hunk, "oldStart")},${number(hunk, "oldLines")} +${number(hunk, "newStart")},${number(hunk, "newLines")} @@\n")
+        let .Some(lines) = hunk.get("lines") else { continue }
+        for j in 0..lines.len() {
+            if lines.at(j) is .Some(line) && line.as_str() is .Some(line) { diff.push("$line\n") }
+        }
+    }
+    .Some(diff)
+}
+
+/// An object without some of its fields.
+fn without(object: str, gone: [str]) -> str fails { std.json.Bad } {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    let fields = std.json.Cursor.new(object)
+    while fields.next_field()? is .Some(field) {
+        let key = field.key_str()?
+        let stays = true
+        for it in gone { if it == key { stays = false } }
+        if stays { w.field_raw(key, std.text.from_utf8_lossy(field.value.raw()?))? }
+    }
+    w.end_object()
+    w.finish()
+}
+
+/// The rules that let this call through for the rest of the session, after what Claude `suggests`.
+pub fn rules(name: str, suggests: Option<std.json.DocNode>) -> str {
+    let kept: Vec<str> = []
+    if suggests is .Some(all) && all.is_array() {
+        for i in 0..all.len() {
+            let .Some(rule) = all.at(i) else { continue }
+            // The mode stays the one that clients show.
+            if !rule.is_object() || text(rule, "type") == "setMode" { continue }
+            let rest = try { without(written(rule), ["destination"])? } catch { std.json.Bad { .. } => continue }
+            kept.push(with_field(rest, "destination", "\"session\""))
+        }
+    }
+    if kept.len() > 0 { return "[${std.text.join(kept, ",")}]" }
+    "[{\"type\":\"addRules\",\"rules\":[{\"toolName\":${std.json.encode(name)}}],\"behavior\":\"allow\",\"destination\":\"session\"}]"
+}
+
+/// An object with one more field.
+fn with_field(object: str, key: str, value: str) -> str {
+    if object == "{}" { return "{\"$key\":$value}" }
+    "${object[0..object.len() - 1]},\"$key\":$value}"
+}
+
+/// The task and the file that the result of a command names which goes on in the background.
+fn file(result: str) -> Option<(str, str)> {
+    let start = std.text.find(result, "Output is being written to: ") ?? result.len()
+    if start == result.len() { return .None }
+    let rest = result[start + 28..result.len()]
+    let line = rest[0..std.text.find_byte_in(rest, 0, rest.len(), '\n')]
+    let end = std.text.find(line, ".output") ?? line.len()
+    if end == line.len() { return .None }
+    let file = line[0..end + 7]
+    let at = end
+    while at > 0 && !is_separator(file.byte(at - 1)) { at -= 1 }
+    if at < 2 || !std.path.OsPath.from_str(file).is_absolute() || !std.text.ends_with(file[0..at - 1], "tasks") { return .None }
+    .Some((file[at..end].clone(), file.clone()))
+}
+
+/// The agent's list of things to do. Claude Code either writes the whole list or changes one entry of it.
+priv struct Todo { id: str, text: str, state: str }
+pub struct Todos { priv all: Vec<Todo> }
+
+pub fn Todos.new() -> Todos { Todos { all: [] } }
+
+/// The whole list after a call that worked, one `- [x] text` for each entry. `None` if part of it is unknown, because
+/// it was made before this process started.
+fn Todos.after(mut t: Todos, name: str, input: std.json.DocNode, output: str) -> Option<str> {
+    if name == "TodoWrite" {
+        let .Some(todos) = input.get("todos") else { return .None }
+        if !todos.is_array() { return .None }
+        t.all = []
+        for i in 0..todos.len() {
+            if todos.at(i) is .Some(it) { t.all.push(Todo { id: "", text: text(it, "content"), state: text(it, "status") }) }
+        }
+    } else if name == "TaskCreate" {
+        // "Task #3 created successfully: ..."
+        if !std.text.starts_with(output, "Task #") || input.get("subject") is .None { return .None }
+        let words = std.text.split_whitespace(output[6..output.len()])
+        if words.len() == 0 { return .None }
+        t.all.push(Todo { id: words[0].clone(), text: text(input, "subject"), state: "pending" })
+    } else if name == "TaskUpdate" {
+        let id = text(input, "taskId")
+        let .Some(at) = t.all.find_index { it => it.id == id } else { return .None }
+        if text(input, "status") == "deleted" {
+            t.all = t.all.filter { it => it.id != id }
+        } else {
+            if text(input, "subject") != "" { t.all[at].text = text(input, "subject") }
+            if text(input, "status") != "" { t.all[at].state = text(input, "status") }
+        }
+    } else { return .None }
+    let lines: Vec<str> = []
+    for it in t.all {
+        let mark = if it.state == "completed" { "x" } else if it.state == "in_progress" { "~" } else { " " }
+        lines.push("- [$mark] ${it.text}")
+    }
+    .Some(std.text.join(lines, "\n"))
+}

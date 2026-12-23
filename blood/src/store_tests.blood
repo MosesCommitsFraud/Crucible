@@ -2,3 +2,22 @@ namespace crucibled.store
 
 /// What a query counts.
 fn Store.count(mut s: Store, sql: str) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } { number(mut s.db, sql)? }
+
+/// Makes one as it was at first.
+priv fn first(path: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_rw(path)?
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec("PRAGMA journal_mode = WAL; BEGIN; $FIRST COMMIT;")?
+}
+
+test "a database of the first version is taken over" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/old")?
+        first("/old/blood.db")?
+        for _ in 0..2 {
+            let store = Store.open("/old", 1)?
+            defer Store.close(move store)
+            assert store.count("SELECT version FROM schema")? == 2 && store.count("SELECT count(*) FROM turns")? == 0
+        }
+    }
+}

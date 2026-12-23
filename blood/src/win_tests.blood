@@ -1,0 +1,79 @@
+namespace crucibled.win
+
+/// Everything a program says until it and its outputs have ended, and its code.
+priv struct Said { output: std.bytes.Bytes, errors: std.bytes.Bytes, code: u32 }
+
+priv fn said(line: str, folder: str, environment: Vec<str>, input: str) -> Said needs { Sys } fails { Refused } {
+    let port = Port.new()?
+    let process = Process.start(mut port, line, folder, environment)?
+    let said = Said { output: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new(), code: 999 }
+    let _ = process.output.read()
+    let _ = process.errors.read()
+    if input == "" { process.input.close() } else { let _ = process.input.write(input) }
+    let ended = false
+    while !ended || process.output.is_open() || process.errors.is_open() {
+        for i in 0..port.wait(.Some(20_000))? {
+            let it = port.arrival(i)
+            if it.key == process.output.key {
+                if process.output.done(it) is .Read { bytes } {
+                    process.output.take(bytes, mut said.output)
+                    if !process.output.read() { process.output.close() }
+                } else { process.output.close() }
+            } else if it.key == process.errors.key {
+                if process.errors.done(it) is .Read { bytes } {
+                    process.errors.take(bytes, mut said.errors)
+                    if !process.errors.read() { process.errors.close() }
+                } else { process.errors.close() }
+            } else if it.key == process.input.key {
+                let _ = process.input.done(it)
+                process.input.close()
+            } else if process.ended(it) is .Some(code) {
+                said.code = code
+                ended = true
+                process.end()
+            }
+        }
+    }
+    process.close()
+    said
+}
+
+priv fn environment() -> Vec<str> needs { std.sys.Env } {
+    let all: Vec<str> = []
+    for (name, value) in std.sys.Env.vars() { all.push("$name=$value") }
+    all.push("CRUCIBLE_SAYS=hällo wörld")
+    all
+}
+
+test "a program says what it has to say, and how it ended" {
+    provide { Sys, std.sys.Host } {
+        let it = said("cmd.exe /d /c \"echo %CRUCIBLE_SAYS%& cd& echo oh>&2& exit 3\"", "C:\\Windows", environment(), "")?
+        assert it.code == 3
+        assert std.text.contains(it.output.into_str_lossy(), "C:\\Windows")
+        assert std.text.trim(it.errors.into_str_lossy()) == "oh"
+    }
+}
+
+test "a program hears what it is told" {
+    provide { Sys, std.sys.Host } {
+        let it = said("findstr /n .", "C:\\Windows", environment(), "one\ntwo\n")?
+        assert it.code == 0
+        let output = it.output.into_str_lossy()
+        assert output == "1:one\r\n2:two\r\n" || output == "1:one\n2:two\n"
+    }
+}
+
+test "what a program started ends with it" {
+    provide { Sys, std.sys.Host } {
+        // The one in the background would hold the outputs open for a minute.
+        let it = said("cmd.exe /d /c \"start /b ping -n 60 127.0.0.1& exit 0\"", "C:\\Windows", environment(), "")?
+        assert it.code == 0
+    }
+}
+
+test "a program that is not there is refused" {
+    provide { Sys, std.sys.Host } {
+        let what = try { let _ = said("no-such-program.exe", "C:\\Windows", environment(), "")?; "" } catch { Refused { what, .. } => what }
+        assert what == "CreateProcessW"
+    }
+}

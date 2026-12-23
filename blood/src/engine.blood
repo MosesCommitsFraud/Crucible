@@ -12,16 +12,19 @@ pub linear struct Engine {
     /// Something could not be stored, and nobody knows how much of it was. The daemon ends, and the next one reads
     /// what there is.
     pub broken: bool,
+    /// What is still to be done outside.
+    pub todo: Vec<crucibled.state.Effect>,
+    priv ids: crucibled.model.Ids,
 }
 
-/// The accounts a thread can be made with. The first agent comes in the next stage.
+/// The only account a thread can be made with.
 pub const ACCOUNT: str = "claude"
 
 pub fn Engine.open(folder: str, log: str) -> Engine needs { std.sys.Fs, std.sys.Clock } fails { crucibled.store.Trouble } {
     let store = crucibled.store.Store.open(folder, now())?
     errdefer crucibled.store.Store.close(move store)
     let state = store.load()?
-    Engine { state, store: move store, usual: crucibled.overview.Usual.new(), folder: folder.clone(), log: log.clone(), news: [], broken: false }
+    Engine { state, store: move store, usual: crucibled.overview.Usual.new(), folder: folder.clone(), log: log.clone(), news: [], broken: false, todo: [], ids: crucibled.model.Ids.new() }
 }
 
 pub fn Engine.close(move e: Engine) needs { std.sys.Fs } {
@@ -38,7 +41,7 @@ priv fn internal(why: str) -> crucibled.Refusal { crucibled.Refusal { kind: "int
 
 /// Carries out a command, once for each id. Returns the number of its last event.
 pub fn Engine.run(mut e: Engine, id: str, body: [u8]) -> u64
-    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     if e.broken { fail crucibled.Refusal.because(.Broken) }
     let said = std.json.Cursor.new(body)
     let name = said.field("command")?.as_str()?
@@ -50,12 +53,21 @@ pub fn Engine.run(mut e: Engine, id: str, body: [u8]) -> u64
         .Different => fail crucibled.conflict("this command id was already used for something else"),
         .None => (),
     }
+    if crucibled.state.orders(name) {
+        let order = std.json.decode<crucibled.state.Order>(given.body)?
+        e.ids.renew()
+        let decision = e.state.follow(now(), mut e.ids, order)?
+        e.step(.Some(given), decision)?
+        return e.store.seq
+    }
     if !crucibled.state.knows(name) { fail crucibled.unknown(name) }
     let command = std.json.decode<crucibled.state.Command>(given.body)?
     let looks: Option<str> = .None
     if command is .TrustProject { project, trusted } && trusted { looks = .Some(project.clone()) }
-    let events = e.state.decide(now(), e.placed(move command)?)?
-    e.step(.Some(given), move events)?
+    let command = e.placed(move command)?
+    e.ids.renew()
+    let decision = e.state.decide(now(), mut e.ids, command)?
+    e.step(.Some(given), decision)?
     let seq = e.store.seq
     if looks is .Some(project) { e.look_at(crucibled.model.id(project)?)? }
     seq
@@ -85,20 +97,25 @@ priv fn Engine.placed(e: Engine, move command: crucibled.state.Command) -> cruci
 }
 
 /// Trust was given to a folder, not to whatever may take its place later.
-priv fn Engine.look_at(mut e: Engine, project: str) needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+priv fn Engine.look_at(mut e: Engine, project: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
     let .Some(kept) = e.state.projects.get_view(project) else { return }
     // A folder that is not there, such as one on a drive, may come back as it was.
     let folder = try {
         let found = std.sys.Fs.stat(kept.it.root)?
         "${found.dev}-${found.inode_hi}-${found.inode}"
     } catch { std.sys.IoError { .. } => return }
-    let events = e.state.look_at(project, folder)
-    if events.len() > 0 { e.step(.None, move events)? }
+    let decision = e.state.look_at(project, folder)
+    e.step(.None, decision)?
 }
 
 /// Stores what happened, and only then lets it count.
-fn Engine.step(mut e: Engine, given: Option<crucibled.store.Given>, move events: Vec<crucibled.model.Event>)
-    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn Engine.step(mut e: Engine, given: Option<crucibled.store.Given>, move decision: crucibled.state.Decision)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let crucibled.state.Decision { events, effects } = move decision
+    if given is .None && events.len() == 0 {
+        for it in move effects { e.todo.push(it) }
+        return
+    }
     let written = events.map { it => it.write() }
     let seq = e.store.seq
     try { e.store.commit(now(), given, events, written)? } catch {
@@ -114,6 +131,7 @@ fn Engine.step(mut e: Engine, given: Option<crucibled.store.Given>, move events:
         at += 1
         e.news.push(crucibled.store.Numbered { seq: seq + at, event: written[at - 1].event.clone() })
     }
+    for it in move effects { e.todo.push(it) }
 }
 
 /// How a client begins: with the events it missed, or with everything.

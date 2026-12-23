@@ -1,0 +1,322 @@
+/// Turns, what is said and done in them, and what an agent asks. As in Rust (`crates/proto/src/model.rs`).
+namespace crucibled.model
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum TurnState { Starting, Running, Waiting, Stopping, Finished, Stopped, Interrupted, Failed }
+
+/// Whether an agent still works on it.
+pub fn TurnState.is_active(s: TurnState) -> bool {
+    match s {
+        .Starting | .Running | .Waiting | .Stopping => true,
+        .Finished | .Stopped | .Interrupted | .Failed => false,
+    }
+}
+
+/// How full the model's memory of the conversation is, in tokens.
+@derive(std.Json, std.Eq, Copy)
+pub struct Context {
+    pub used: u64,
+    pub size: Option<u64>,
+    /// At how many it sums up by itself what was said before.
+    @std.Json(omit_empty: true) pub compacts: Option<u64>,
+}
+
+/// One window of a subscription's limits.
+@derive(std.Json)
+pub struct Limit {
+    pub window: str,
+    @std.Json(omit_empty: true) pub lasts: Option<u64>,
+    pub used: Option<f64>,
+    pub resets: Option<u64>,
+    pub warned: bool = false,
+    pub reached: bool = false,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Piece { pub name: str, pub tokens: u64 }
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum ShareKind { System, Tools, Mcp, Agents, Rules, Skills, Other }
+
+/// A part of the model's memory that does not come from the conversation.
+@derive(std.Json, std.Eq)
+pub struct Share {
+    pub kind: ShareKind,
+    pub tokens: u64,
+    @std.Json(omit_empty: true, default: true) pub pieces: Vec<Piece>,
+}
+
+@derive(std.Json)
+pub struct Usage {
+    pub input: u64 = 0,
+    pub output: u64 = 0,
+    pub thinking: u64 = 0,
+    pub cache_read: u64 = 0,
+    pub cache_write: u64 = 0,
+    /// What the API would charge, in US dollars.
+    pub cost: Option<f64>,
+    pub context: Option<Context>,
+    /// Until when the provider has the conversation at hand.
+    @std.Json(omit_empty: true) pub kept: Option<u64>,
+    @std.Json(omit_empty: true, default: true) pub limits: Vec<Limit>,
+    @std.Json(omit_empty: true, default: true) pub setup: Vec<Share>,
+}
+
+pub fn Usage.new() -> Usage { Usage { cost: .None, context: .None, kept: .None, limits: [], setup: [] } }
+
+/// The model, the effort and the speed a turn was asked with.
+@derive(std.Json, std.Eq)
+pub struct Using {
+    pub model: Option<str>,
+    pub effort: Option<str>,
+    @std.Json(omit_empty: true) pub speed: Option<str>,
+}
+
+/// A place in a conversation, as the provider knows it.
+@derive(std.Json, std.Eq)
+pub struct Point { pub native: str, pub at: str }
+
+/// One message and everything the agent does about it.
+@derive(std.Json)
+pub struct Turn {
+    pub id: str,
+    pub thread: str,
+    pub state: TurnState,
+    pub started: u64,
+    pub ended: Option<u64>,
+    pub usage: Option<Usage>,
+    pub error: Option<str>,
+    /// The agent began it without a message from the user.
+    pub on_its_own: bool = false,
+    /// Only sums up the conversation.
+    pub compacts: bool = false,
+    /// Its session knows nothing of the turns before.
+    pub fresh: bool = false,
+    @std.Json(omit_empty: true) pub using: Option<Using>,
+    @std.Json(omit_empty: true) pub at: Option<Point>,
+}
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum ToolState { Running, Done, Failed, Cancelled }
+
+/// What a tool does, so that a client can show it without knowing the provider's names.
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum ToolClass { Read, Search, Edit, Command, Web, Task, Todo, Other }
+
+/// A call of a tool.
+@derive(std.Json)
+pub struct Tool {
+    /// The provider's id for this call.
+    pub call: str,
+    pub name: str,
+    pub class: ToolClass,
+    /// One line: the file, the command or the search.
+    pub title: str,
+    @std.Json(raw: true) pub input: str,
+    pub output: str,
+    /// The change as a unified diff, for edits.
+    pub diff: Option<str>,
+    pub state: ToolState,
+    /// The call of the subagent this ran in.
+    pub parent: Option<str>,
+}
+
+/// The provider did not answer, and its agent asks again by itself.
+@derive(std.Json)
+pub struct Retry {
+    pub attempt: u64,
+    pub most: Option<u64>,
+    /// How many milliseconds it waits before.
+    pub wait: Option<u64>,
+    pub why: str,
+    pub limited: bool = false,
+    pub state: ToolState,
+}
+
+/// What is said or done in a turn.
+@derive(std.Json)
+@std.Json(tag: "kind", rename_all: "snake_case")
+pub enum ItemKind {
+    User { text: str },
+    Text { text: str },
+    Thinking { text: str, done: bool = false },
+    Tool(Tool),
+    /// What a subagent said, to the agent that asked it.
+    Said { text: str, parent: str },
+    Notice { text: str },
+    Retry(Retry),
+}
+
+/// Whether it can still change on its own.
+pub fn ItemKind.is_open(k: ItemKind) -> bool {
+    match k {
+        .Tool(it) => it.state == .Running,
+        .Retry(it) => it.state == .Running,
+        .Thinking { done, .. } => !done,
+        _ => false,
+    }
+}
+
+/// With streamed text behind what it has.
+pub fn ItemKind.with(move k: ItemKind, more: str) -> ItemKind {
+    match move k {
+        .Text { text } => {
+            text.push(more)
+            .Text { text }
+        },
+        .Thinking { text, done } => {
+            text.push(more)
+            .Thinking { text, done }
+        },
+        .Tool(it) => {
+            it.output.push(more)
+            .Tool(it)
+        },
+        other => other,
+    }
+}
+
+pub struct Item {
+    pub id: str,
+    pub thread: str,
+    pub turn: str,
+    /// When it began and was done, for what takes time.
+    pub started: Option<u64>,
+    pub ended: Option<u64>,
+    pub kind: ItemKind,
+}
+
+/// The fields of an item beside those of its kind.
+@derive(std.Json)
+priv struct Head {
+    id: str,
+    thread: str,
+    turn: str,
+    @std.Json(omit_empty: true) started: Option<u64>,
+    @std.Json(omit_empty: true) ended: Option<u64>,
+}
+
+/// Two objects as one.
+priv fn joined(one: str, two: str) -> str { "${one[0..one.len() - 1]},${two[1..two.len()]}" }
+
+pub fn Item.write(it: Item) -> str {
+    let head = Head { id: it.id.clone(), thread: it.thread.clone(), turn: it.turn.clone(), started: it.started, ended: it.ended }
+    // A record in a variant would become a field of its own.
+    let kind = match it.kind {
+        .Tool(tool) => joined("{\"kind\":\"tool\"}", std.json.encode(tool)),
+        .Retry(retry) => joined("{\"kind\":\"retry\"}", std.json.encode(retry)),
+        kind => std.json.encode(kind),
+    }
+    joined(std.json.encode(head), kind)
+}
+
+pub fn Item.read(text: str) -> Item fails { std.json.Bad } {
+    let head = std.json.decode<Head>(text)?
+    let kind: ItemKind = match std.json.Cursor.new(text).field("kind")?.as_str()? {
+        "tool" => .Tool(std.json.decode<Tool>(text)?),
+        "retry" => .Retry(std.json.decode<Retry>(text)?),
+        _ => std.json.decode<ItemKind>(text)?,
+    }
+    Item { id: head.id, thread: head.thread, turn: head.turn, started: head.started, ended: head.ended, kind }
+}
+
+/// Whether it is a message into a running turn that the agent has not read yet.
+pub fn Item.is_unread(it: Item) -> bool { it.kind is .User { .. } && it.started is .Some(_) && it.ended is .None }
+
+/// As it stays when its turn ended in `state`.
+pub fn Item.closed(move it: Item, state: TurnState, now: u64) -> Item {
+    let Item { id, thread, turn, started, kind, .. } = move it
+    let kind: ItemKind = match move kind {
+        .Tool(tool) => .Tool(Tool { state: if state == .Finished { .Done } else { .Cancelled }, ..tool }),
+        .Thinking { text, .. } => .Thinking { text, done: true },
+        .Retry(retry) => .Retry(Retry { state: if state == .Finished { .Done } else if state == .Failed { .Failed } else { .Cancelled }, ..retry }),
+        other => other,
+    }
+    Item { id, thread, turn, started, ended: .Some(now), kind }
+}
+
+@derive(std.Json, std.Eq)
+pub struct Choice { pub label: str, pub description: str = "" }
+
+@derive(std.Json, std.Eq)
+pub struct Question {
+    pub header: str,
+    pub text: str,
+    pub multiple: bool = false,
+    @std.Json(default: true) pub options: Vec<Choice>,
+}
+
+/// What an agent asks for.
+@derive(std.Json)
+@std.Json(tag: "kind", rename_all: "snake_case")
+pub enum RequestKind {
+    Permission { tool: str, class: ToolClass, title: str, @std.Json(raw: true) input: str, lasting: bool = false },
+    Question { questions: Vec<Question> },
+    Plan { plan: str },
+}
+
+pub struct Request {
+    pub id: str,
+    pub thread: str,
+    pub turn: str,
+    /// The session that asked. An answer only counts for that one.
+    pub generation: u64,
+    /// The provider's id for this request.
+    pub native: str,
+    pub kind: RequestKind,
+}
+
+@derive(std.Json)
+priv struct RequestHead { id: str, thread: str, turn: str, generation: u64, native: str }
+
+pub fn Request.write(it: Request) -> str {
+    let head = RequestHead { id: it.id.clone(), thread: it.thread.clone(), turn: it.turn.clone(), generation: it.generation, native: it.native.clone() }
+    joined(std.json.encode(head), std.json.encode(it.kind))
+}
+
+pub fn Request.read(text: str) -> Request fails { std.json.Bad } {
+    let it = std.json.decode<RequestHead>(text)?
+    Request { id: it.id, thread: it.thread, turn: it.turn, generation: it.generation, native: it.native, kind: std.json.decode<RequestKind>(text)? }
+}
+
+/// The user's decision, for exactly the request it names.
+@derive(std.Json)
+@std.Json(tag: "answer", rename_all: "snake_case")
+pub enum Answer { Allow, AllowSession, AllowAlways, Deny { reason: str = "" }, Choices { choices: Vec<Vec<str>> } }
+
+/// How a message reaches a thread that is already working.
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Delivery { Queue, Steer, Fresh }
+
+/// A command or an agent that goes on in the background.
+@derive(std.Json, std.Eq)
+pub struct Background {
+    pub id: str,
+    @std.Json(omit_empty: true) pub call: Option<str>,
+    /// The file that a command writes to.
+    @std.Json(omit_empty: true) pub file: Option<str>,
+    pub title: str,
+    pub class: ToolClass,
+    pub since: u64 = 0,
+}
+
+/// Gives new ids. Later ones are greater, also within one step.
+pub struct Ids { priv last: std.Uuid }
+
+pub fn Ids.new() -> Ids { Ids { last: std.Uuid.nil() } }
+
+pub fn Ids.next(mut i: Ids) -> str {
+    i.last = i.last.after()
+    i.last.text()
+}
+
+/// Goes on from the present time, with new chance. The system always has some.
+pub fn Ids.renew(mut i: Ids) needs { std.sys.Random, std.sys.Clock } {
+    let fresh = try { std.Uuid.v7()? } catch { std.os.Errno { .. } => return }
+    if std.Ord.cmp(fresh, i.last) is Ordering.Greater { i.last = fresh }
+}

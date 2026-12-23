@@ -9,7 +9,7 @@ pub fn invalid(message: str) -> Refusal { Refusal { kind: "invalid", message: me
 pub fn conflict(message: str) -> Refusal { Refusal { kind: "conflict", message: message.clone() } }
 
 @derive(Copy)
-pub enum Reason { Broken, NoThread, NoProject, NoAccount, KnownProject, ThreadsLeft, Running, Untrusted }
+pub enum Reason { Broken, NoThread, NoProject, NoAccount, KnownProject, ThreadsLeft, Running, Untrusted, NothingRuns, NotQueued, Closed, SessionEnded }
 
 pub fn Refusal.because(reason: Reason) -> Refusal {
     let (name, kind, message) = match reason {
@@ -21,6 +21,10 @@ pub fn Refusal.because(reason: Reason) -> Refusal {
         .ThreadsLeft => ("threads_left", "conflict", "archive the project's threads first"),
         .Running => ("running", "conflict", "stop the running turn first"),
         .Untrusted => ("untrusted", "not_allowed", "trust this project first"),
+        .NothingRuns => ("nothing_runs", "conflict", "nothing is running"),
+        .NotQueued => ("not_queued", "conflict", "this message is no longer queued"),
+        .Closed => ("closed", "conflict", "this request is no longer open"),
+        .SessionEnded => ("session_ended", "conflict", "the session that asked has ended"),
     }
     Refusal { kind, message, reason: .Some(name) }
 }

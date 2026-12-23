@@ -1,0 +1,112 @@
+/// What happens while an agent works, down to the database. The agent is told here what to say.
+namespace crucibled.engine
+
+priv fn send(text: str) -> str { "{\"command\":\"send\",\"thread\":\"$THREAD\",\"text\":\"$text\"}" }
+
+/// A trusted project with a thread, and a first message in it.
+priv fn working(mut e: Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.json.Bad, std.Malformed } {
+    let commands = begin()
+    commands.append_move(["{\"command\":\"trust_project\",\"project\":\"$PROJECT\",\"trusted\":true}", send("Hello\\nthere")])
+    let _ = run(mut e, commands)?
+}
+
+priv fn state(e: Engine) -> Option<crucibled.model.TurnState> {
+    if e.state.turns.get_view(THREAD) is .Some(kept) { .Some(kept.it.state) } else { .None }
+}
+
+/// What a client reads while an agent speaks.
+priv fn streamed() -> crucibled.store.Conversation needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { std.json.Bad, std.Malformed, crucibled.Refusal, crucibled.store.Trouble } {
+    let engine = opened()?
+    defer crucibled.engine.Engine.close(move engine)
+    working(mut engine)?
+    engine.hear(THREAD, .Item { id: "i1", kind: .Text { text: "" } })
+    engine.hear(THREAD, .Append { id: "i1", text: "One" })
+    engine.hear(THREAD, .Append { id: "i1", text: " two" })
+    engine.conversation(THREAD)?
+}
+
+test "streamed text is there again, whether its turn ended or not" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
+        let running = streamed()?
+        // That daemon ended without a word, and the next one closes the turn.
+        let engine = opened()?
+        defer crucibled.engine.Engine.close(move engine)
+        assert state(engine) == Option.Some(.Running)
+        engine.recover()
+        assert state(engine) == Option.Some(.Interrupted)
+        let after = engine.conversation(THREAD)?
+        assert engine.store.count("SELECT count(*) FROM pieces")? == 0
+        assert running.items == after.items && after.items.len() == 2 && after.turns.len() == 1
+        assert crucibled.model.Item.read(after.items[1])?.kind is .Text { text } && text == "One two"
+        assert engine.state.threads.get_view(THREAD) is .Some(kept) && kept.it.title == "Hello" && kept.it.unread
+    }
+}
+
+test "what the agent never read is said again" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
+        let engine = opened()?
+        defer crucibled.engine.Engine.close(move engine)
+        working(mut engine)?
+        engine.hear(THREAD, .Working)
+        for text in ["one", "two", "three"] {
+            let _ = run(mut engine, ["{\"command\":\"send\",\"thread\":\"$THREAD\",\"text\":\"$text\",\"delivery\":\"steer\"}"])?
+        }
+        engine.hear(THREAD, .Read)
+        engine.hear(THREAD, .TurnEnded { how: .Finished, usage: .None })
+        // The first one goes on at once, and the other one waits.
+        assert engine.state.threads.get_view(THREAD) is .Some(kept) && kept.it.queue.len() == 1 && kept.it.queue[0].text == "three"
+        assert state(engine) == Option.Some(.Starting)
+        assert engine.conversation(THREAD)?.items.len() == 3
+    }
+}
+
+test "only the session that asked is answered" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
+        let engine = opened()?
+        defer crucibled.engine.Engine.close(move engine)
+        working(mut engine)?
+        engine.hear(THREAD, .RequestOpened { id: PROJECT, native: "r1", kind: .Plan { plan: "Do it" } })
+        assert state(engine) == Option.Some(.Waiting)
+        let answer = "{\"command\":\"answer\",\"thread\":\"$THREAD\",\"request\":\"$PROJECT\",\"answer\":{\"answer\":\"allow\"}}"
+        let wrong = "{\"command\":\"answer\",\"thread\":\"$THREAD\",\"request\":\"$PROJECT\",\"answer\":{\"answer\":\"allow_session\"}}"
+        assert run(mut engine, [wrong])? == "this answer does not fit the request"
+        assert run(mut engine, [answer.clone()])? == ""
+        assert engine.todo[engine.todo.len() - 1] is .Answer { native, .. } && native == "r1"
+        assert run(mut engine, [answer.clone()])? == "closed" && state(engine) == Option.Some(.Running)
+        engine.hear(THREAD, .RequestOpened { id: PROJECT, native: "r2", kind: .Plan { plan: "Do it" } })
+        engine.hear(THREAD, .Exited { error: .Some("gone") })
+        assert run(mut engine, [answer.clone()])? == "closed" && state(engine) == Option.Some(.Interrupted)
+    }
+}
+
+test "a turn that was cut short goes on, but not for ever" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
+        for at in 0..5 {
+            let engine = opened()?
+            defer crucibled.engine.Engine.close(move engine)
+            if at == 0 { working(mut engine)? } else { engine.wake() }
+            engine.hear(THREAD, .Working)
+            // Three times it is told to go on.
+            assert state(engine) == (if at < 4 { Option.Some(.Running) } else { Option.Some(.Interrupted) })
+            engine.rest()
+        }
+    }
+}
+
+test "a new session hears what was said before" {
+    assert story([], []) == ""
+    let turns: Vec<crucibled.model.Turn> = [turn("a", .Finished), turn("b", .Starting)]
+    let items: Vec<crucibled.model.Item> = [said("a", .User { text: " Hi " }), said("a", .Text { text: "Let me see" }), said("a", .Text { text: "Hello" }), said("b", .User { text: "Now" })]
+    assert story(turns, items) == "User: Hi\n\nAgent: Hello"
+    items.insert(0, said("a", .User { text: std.text.repeat("ä", 13000) }))?
+    assert story(turns, items) == "…\n\nUser: Hi\n\nAgent: Hello"
+}
+
+priv fn turn(id: str, state: crucibled.model.TurnState) -> crucibled.model.Turn {
+    crucibled.model.Turn { id: id.clone(), thread: THREAD, state, started: 1, ended: .None, usage: .None, error: .None, using: .None, at: .None }
+}
+
+priv fn said(turn: str, move kind: crucibled.model.ItemKind) -> crucibled.model.Item {
+    crucibled.model.Item { id: "i", thread: THREAD, turn: turn.clone(), started: .None, ended: .None, kind }
+}

@@ -27,6 +27,15 @@ Package {
             "LocalFree",
             "lstrlenW",
             "memcpy",
+            "CreateFileW",
+            "CreateJobObjectW",
+            "SetInformationJobObject",
+            "AssignProcessToJobObject",
+            "TerminateJobObject",
+            "CreateProcessW",
+            "ResumeThread",
+            "TerminateProcess",
+            "GetExitCodeProcess",
         ]
         windows: Link { libs: ["advapi32"] }
     }

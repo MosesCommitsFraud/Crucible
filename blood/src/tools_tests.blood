@@ -1,0 +1,31 @@
+namespace crucibled.claude
+
+test "a path is shown from the folder of the thread on" {
+    assert inside("C:\\code\\app\\src\\a.rs", "c:/code/app/") == "src\\a.rs"
+    assert inside("C:\\code\\apple\\a.rs", "C:\\code\\app") == "C:\\code\\apple\\a.rs"
+    assert inside("C:\\code\\app", "C:\\code\\app") == "C:\\code\\app"
+    assert inside("src/a.rs", "") == "src/a.rs"
+}
+
+test "tools of servers are named with them" {
+    assert shown("mcp__docs__find_it") == "docs: find_it" && shown("mcp__odd") == "mcp__odd" && shown("Bash") == "Bash"
+}
+
+test "a long output is cut between two characters" {
+    let long = clip(std.text.repeat("ä", 40000))
+    assert std.text.ends_with(long, "ä\n… 14464 more bytes")
+    let odd = clip("x${std.text.repeat("ä", 40000)}")
+    assert std.text.ends_with(odd, "ä\n… 14466 more bytes")
+}
+
+test "only what a command says at the end of its call names its file" {
+    assert file("Running. Output is being written to: C:\\t\\tasks\\b1.output. More") == Option.Some(("b1", "C:\\t\\tasks\\b1.output"))
+    assert file("Output is being written to: C:\\t\\other\\b1.output") is .None
+    assert file("Output is being written to: tasks\\b1.output") is .None && file("") is .None
+}
+
+test "what a call asks for is not lost in a rule for the session" {
+    let doc = std.json.Doc.parse("[{\"type\":\"setMode\"},{\"type\":\"addRules\",\"destination\":\"userSettings\",\"rules\":[]}]")?
+    assert rules("Bash", .Some(doc.root())) == "[{\"type\":\"addRules\",\"rules\":[],\"destination\":\"session\"}]"
+    assert std.text.contains(rules("Bash", .None), "\"toolName\":\"Bash\"")
+}

@@ -105,7 +105,12 @@ pub struct Project {
 
 /// A message that waits for the running turn to end.
 @derive(std.Json, std.Eq)
-pub struct Queued { pub turn: str, pub text: str }
+pub struct Queued {
+    pub turn: str,
+    pub text: str,
+    /// In a session that knows nothing of what was said before.
+    pub fresh: bool = false,
+}
 
 @derive(std.Json, std.Eq)
 pub struct Thread {
@@ -139,6 +144,11 @@ pub struct Thread {
     @std.Json(default: true) pub queue: Vec<Queued>,
     /// The provider's own session, to resume it.
     pub native: Option<str>,
+    @std.Json(omit_empty: true, default: true) pub background: Vec<Background>,
+    /// Its session could not be continued, and the next one is told what was said.
+    pub lost: bool = false,
+    /// What went on in the background when a session ended by itself.
+    @std.Json(omit_empty: true, default: true) pub dropped: Vec<Background>,
     pub generation: u64 = 0,
     pub created: u64,
     pub updated: u64,
@@ -151,7 +161,18 @@ pub enum Event {
     Terms(crucibled.overview.Terms),
     Thread(Thread),
     ThreadRemoved { id: str },
+    Turn(Turn),
+    Item(Item),
+    /// More text for a text, a thought or a tool's output.
+    Append { thread: str, item: str, text: str },
+    /// The agent never read this message. It waits in the queue again.
+    Unsaid { thread: str, item: str },
+    RequestOpened(Request),
+    RequestClosed { thread: str, request: str },
 }
+
+@derive(std.Json)
+priv struct More { thread: str, item: str, text: str }
 
 /// The event as JSON, and the record in it alone.
 pub struct Written { pub event: str, pub record: str }
@@ -167,6 +188,12 @@ pub fn Event.write(e: Event) -> Written {
         .Terms(it) => named("terms", std.json.encode(it)),
         .Thread(it) => named("thread", std.json.encode(it)),
         .ThreadRemoved { id } => named("thread_removed", std.json.encode(id)),
+        .Turn(it) => named("turn", std.json.encode(it)),
+        .Item(it) => named("item", it.write()),
+        .Append { thread, item, text } => named("append", std.json.encode(More { thread: thread.clone(), item: item.clone(), text: text.clone() })),
+        .Unsaid { thread, item } => named("unsaid", "{\"thread\":\"$thread\",\"item\":\"$item\"}"),
+        .RequestOpened(it) => named("request_opened", it.write()),
+        .RequestClosed { thread, request } => named("request_closed", "{\"thread\":\"$thread\",\"request\":\"$request\"}"),
     }
 }
 

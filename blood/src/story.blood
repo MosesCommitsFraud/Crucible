@@ -1,0 +1,117 @@
+/// What a new session is told of the conversation before it, and the work of agents in the engine.
+namespace crucibled.engine
+
+/// What a story may be long at most, in characters. The agent there reads all of it.
+priv const STORY: u64 = 12_000
+
+priv const FORGOTTEN: str = "(Note from the app: your session of this conversation could not be continued, so you do not remember it. This is what the user asked and what you answered before the message above:"
+priv const UNTOUCHED: str = "The files are as you left them. Read a file before you rely on what is said here about it.)"
+
+priv const ENDED: str = "(Note from the app: your session ended by itself in between, not by the user. This work in the background ended with it and will not report back. Start again what you still need:"
+/// Most that is named of what ended with a session.
+priv const NAMED: u64 = 10
+
+/// What an agent hears of work in the background that ended without the user or itself wanting that.
+priv fn dropped(work: Vec<crucibled.model.Background>) -> str {
+    let lines: Vec<str> = [ENDED]
+    for i in 0..std.num.min(work.len(), NAMED) { lines.push("- ${work[i].title}") }
+    if work.len() > NAMED { lines.push("- and ${work.len() - NAMED} more") }
+    "${std.text.join(lines, "\n")})"
+}
+
+/// What the user said and the agent answered in the turns that are over.
+fn story(turns: Vec<crucibled.model.Turn>, items: Vec<crucibled.model.Item>) -> str {
+    let said: Vec<str> = []
+    for turn in turns {
+        if turn.state.is_active() { continue }
+        // What the agent said last in a turn is its answer. What came before were steps towards it.
+        let answer = ""
+        for item in items {
+            if item.turn != turn.id { continue }
+            if item.kind is .User { text } { said.push("User: ${std.text.trim(text)}") }
+            if item.kind is .Text { text } && std.text.trim(text) != "" { answer = std.text.trim(text) }
+        }
+        if answer != "" { said.push("Agent: $answer") }
+    }
+    let all = std.text.join(said, "\n\n")
+    let length = std.text.char_count(all)
+    if length <= STORY { return all }
+    let start = 0u64
+    let count = 0u64
+    for (at, _) in std.text.char_indices(all) {
+        start = at
+        if count == length - STORY { break }
+        count += 1
+    }
+    let rest = all[start..all.len()].clone()
+    // Begins at a whole message.
+    let none = rest.len()
+    let at = std.text.find(rest, "\n\nUser: ") ?? none
+    if at == none { at = std.text.find(rest, "\n\nAgent: ") ?? none }
+    "…\n\n${rest[(if at == none { 0 } else { at + 2 })..rest.len()]}"
+}
+
+/// What `text` says to an agent, with what it has to know besides. At the end, since a message may begin with a command.
+pub fn Engine.told(mut e: Engine, thread: crucibled.model.Thread, text: str) -> str needs { std.sys.Fs, std.sys.Clock } {
+    if std.text.trim(text) == crucibled.state.COMPACT { return text.clone() }
+    let all = text.clone()
+    if thread.dropped.len() > 0 { all = "$all\n\n${dropped(thread.dropped)}" }
+    if thread.lost {
+        let (turns, items) = e.said(thread.id)
+        let before = story(turns, items)
+        if before != "" { all = "$all\n\n$FORGOTTEN\n\n$before\n\n$UNTOUCHED" }
+    }
+    all
+}
+
+priv fn Engine.said(mut e: Engine, thread: str) -> (Vec<crucibled.model.Turn>, Vec<crucibled.model.Item>) needs { std.sys.Fs, std.sys.Clock } {
+    let turns: Vec<crucibled.model.Turn> = []
+    let items: Vec<crucibled.model.Item> = []
+    try {
+        let all = e.store.conversation(thread)?
+        for it in all.turns { turns.push(std.json.decode<crucibled.model.Turn>(it)?) }
+        for it in all.items { items.push(crucibled.model.Item.read(it)?) }
+    } catch {
+        crucibled.store.Trouble { why } => crucibled.log.note(e.log, "a conversation cannot be told: $why"),
+        std.json.Bad { expected, .. } => crucibled.log.note(e.log, "a conversation cannot be told: $expected is missing"),
+    }
+    (turns, items)
+}
+
+/// What the user said first in a turn.
+pub fn Engine.first_message(mut e: Engine, thread: str, turn: str) -> Option<str> needs { std.sys.Fs, std.sys.Clock } {
+    let (_, items) = e.said(thread)
+    for it in items { if it.turn == turn && it.kind is .User { text } { return .Some(text.clone()) } }
+    .None
+}
+
+/// Everything said in a thread, as clients read it.
+pub fn Engine.conversation(mut e: Engine, thread: str) -> crucibled.store.Conversation needs { std.sys.Fs } fails { crucibled.Refusal } {
+    try { e.store.conversation(thread)? } catch { crucibled.store.Trouble { why } => fail internal(why) }
+}
+
+/// Takes in what an agent said of its work in a thread.
+pub fn Engine.hear(mut e: Engine, thread: str, move heard: crucibled.state.Heard) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    if e.broken { return }
+    e.ids.renew()
+    let decision = e.state.hear(now(), mut e.ids, thread, heard)
+    e.keep(decision)
+}
+
+/// Nobody confirmed that a turn was stopped.
+pub fn Engine.timed_out(mut e: Engine, thread: str, turn: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    e.keep(e.state.timed_out(thread, turn))
+}
+
+/// No agent works any more, because the daemon ends or has just begun.
+fn Engine.recover(mut e: Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    if e.broken { return }
+    e.ids.renew()
+    let decision = e.state.recover(now(), mut e.ids)
+    e.keep(decision)
+}
+
+/// If it cannot be stored, the engine is broken and says so itself.
+fn Engine.keep(mut e: Engine, move decision: crucibled.state.Decision) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    try { e.step(.None, decision)? } catch { crucibled.Refusal { .. } => () }
+}

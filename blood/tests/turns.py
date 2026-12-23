@@ -133,7 +133,7 @@ def attempt(d):
     try:
         story(d)
     except Exception as error:
-        print("%s: %s" % (d.name, error))
+        print("%s: %r" % (d.name, error))
         d.process.kill()
         return 1
     return 0

@@ -1,0 +1,166 @@
+/// Build folders and installed packages: finding them, how large they are, and deleting them. As in Rust
+/// (`crates/disk`).
+///
+/// Finding one does not mean that it may be deleted. That needs [[check]]: Cargo or a package manager made it, it is a
+/// real folder within the one it belongs to, Git tracks nothing in it and no build holds its lock. The name alone never
+/// counts.
+namespace crucibled.disk
+
+priv const CACHE_TAG: str = "Signature: 8a477f597d28d172789f06886806bc55"
+
+/// What a package manager leaves in `node_modules` once it is done, and the files that let it install the same again.
+priv const INSTALLERS: [(str, str, str); 4] = [
+    (".package-lock.json", "package-lock.json", "npm-shrinkwrap.json"), (".modules.yaml", "pnpm-lock.yaml", ""),
+    (".yarn-integrity", "yarn.lock", ""), (".yarn-state.yml", "yarn.lock", ""),
+]
+
+/// What a folder takes, and when something in it was last written.
+@derive(Copy, std.Eq)
+pub struct Size { pub bytes: u64, pub used: Option<u64> }
+
+/// The same place written in one way only.
+pub fn key(path: str) -> str { std.text.lower(crucibled.win.plain(path)) }
+
+/// Whether one is the other or in it.
+pub fn is_in(path: str, folder: str) -> bool {
+    let (path, folder) = (key(path), key(folder))
+    path == folder || std.text.starts_with(path, "$folder/")
+}
+
+priv fn has(inside: Vec<crucibled.win.Entry>, name: str) -> bool { (inside.find_index { it => it.kind == .File && it.name == name }) is .Some(_) }
+
+priv fn name_of(folder: str) -> str {
+    let plain = crucibled.win.plain(folder)
+    if crucibled.last_cut(plain, "/") is .Some((_, name)) { name } else { plain }
+}
+
+/// The one it is in.
+pub fn parent(folder: str) -> str { if crucibled.last_cut(crucibled.win.plain(folder), "/") is .Some((above, _)) { above } else { "" } }
+
+fn made_by_cargo(folder: str, inside: Vec<crucibled.win.Entry>) -> bool needs { std.sys.Fs } {
+    if !has(inside, ".rustc_info.json") || !has(inside, "CACHEDIR.TAG") { return false }
+    let said = std.sys.Fs.read_text("$folder\\CACHEDIR.TAG") catch { _ => return false }
+    std.text.starts_with(said, CACHE_TAG)
+}
+
+/// When a package manager last finished its work in this folder, if it can install the same again.
+fn installed(folder: str, inside: Vec<crucibled.win.Entry>) -> Option<u64> needs { std.sys.Fs } {
+    if name_of(folder) != "node_modules" { return .None }
+    let above = parent(folder)
+    if !crucibled.trees.exists("$above\\package.json") { return .None }
+    for (mark, lock, other) in INSTALLERS {
+        let .Some(at) = inside.find_index { it => it.kind == .File && it.name == mark } else { continue }
+        if crucibled.trees.exists("$above\\$lock") || other != "" && crucibled.trees.exists("$above\\$other") { return .Some(inside[at].changed) }
+    }
+    .None
+}
+
+/// Every folder at or below `root` that Cargo made for its builds or a package manager for what it installed. Links and
+/// other drives are not followed.
+pub fn build_folders(root: str) -> Vec<str> needs { crucibled.win.Sys, std.sys.Fs } {
+    let found: Vec<str> = []
+    let left: Vec<str> = [root.clone()]
+    while left.try_pop() is .Some(folder) {
+        let inside = crucibled.win.entries(folder)
+        if made_by_cargo(folder, inside) || installed(folder, inside) is .Some(_) {
+            found.push(folder)
+            continue
+        }
+        // One that is not installed holds no build folder of the project, just as little as what Git has. Both can be
+        // very large.
+        if name_of(folder) == "node_modules" && folder != root { continue }
+        for it in inside { if it.kind == .Folder && it.name != ".git" { left.push("$folder\\${it.name}") } }
+    }
+    sort(mut found)
+    found
+}
+
+/// By their parts, so that what is in a folder comes right after it.
+pub fn sort(mut all: Vec<str>) { all.sort_by_key { it => std.text.replace(crucibled.win.plain(it), "/", "\u{1}") } }
+
+/// Measures without following links. What cannot be read counts as nothing.
+pub fn size(folder: str) -> Size needs { crucibled.win.Sys } { size_without(folder, []) }
+
+/// What these folders within it take does not count.
+pub fn size_without(folder: str, others: Vec<str>) -> Size needs { crucibled.win.Sys } {
+    let size = Size { bytes: 0, used: .None }
+    let left: Vec<str> = [folder.clone()]
+    while left.try_pop() is .Some(folder) {
+        for it in crucibled.win.entries(folder) {
+            if it.kind == .Folder {
+                let path = "$folder\\${it.name}"
+                if others.len() == 0 || !others.contains(path) { left.push(path) }
+            } else if it.kind == .File {
+                size.bytes += it.bytes
+                size.used = .Some(std.num.max(size.used ?? 0, it.changed))
+            }
+        }
+    }
+    size
+}
+
+/// How many bytes are free on the drive that `folder` is on.
+pub fn free(folder: str) -> Option<u64> needs { crucibled.win.Sys } { crucibled.win.free(folder) }
+
+/// Whether this is a folder and no link to one.
+pub fn is_plain(folder: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.lstat(folder)?.kind == .Dir } catch { std.sys.IoError { .. } => false }
+}
+
+/// Fails with the reason why `target` must not be deleted. `owner` is the project or worktree it belongs to.
+pub fn check(owner: str, target: str) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    if !is_plain(target) { fail crucibled.git.trouble("not a plain directory") }
+    if !is_in(target, owner) || key(target) == key(owner) { fail crucibled.git.trouble("outside its worktree") }
+    let inside = crucibled.win.plain(target)[crucibled.win.plain(owner).len() + 1..].clone()
+    // A link anywhere on the way there would lead elsewhere.
+    let real = try { key(std.sys.Fs.resolve(target)?) == key("${std.sys.Fs.resolve(owner)?}/$inside") } catch { std.sys.IoError { .. } => false }
+    if !real { fail crucibled.git.trouble("outside its worktree") }
+    let entries = crucibled.win.entries(target)
+    if !made_by_cargo(target, entries) && installed(target, entries) is .None { fail crucibled.git.trouble("not made by Cargo or a package manager") }
+    if is_tracked(owner, inside)? { fail crucibled.Refusal.because(.Tracked) }
+    // With `--target`, there is one more folder in between.
+    for it in entries {
+        if it.kind != .Folder { continue }
+        let place = "$target\\${it.name}"
+        for one in crucibled.win.entries(place) {
+            if one.kind == .File && one.name == ".cargo-lock" && crucibled.win.is_locked("$place\\${one.name}") { fail crucibled.Refusal.because(.Building) }
+            if one.kind == .Folder && crucibled.win.is_locked("$place\\${one.name}\\.cargo-lock") { fail crucibled.Refusal.because(.Building) }
+        }
+    }
+}
+
+/// Deletes a build folder if every check passes right before that. Windows deletes no file that is open.
+pub fn delete(owner: str, target: str) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    check(owner, target)?
+    try { std.sys.Fs.remove_tree(target)? } catch { std.sys.IoError { .. } => fail crucibled.git.trouble("could not delete all of $target") }
+}
+
+/// Whether somebody may have changed the packages in this folder since they were installed, so that installing them again
+/// would not bring back the same. A build folder of Cargo never counts as changed.
+pub fn is_changed(folder: str) -> bool needs { crucibled.win.Sys, std.sys.Fs } {
+    let entries = crucibled.win.entries(folder)
+    if made_by_cargo(folder, entries) { return false }
+    let .Some(installed) = installed(folder, entries) else { return true }
+    let left: Vec<str> = [folder.clone()]
+    while left.try_pop() is .Some(place) {
+        for it in crucibled.win.entries(place) {
+            if it.kind == .Folder {
+                // Tools keep their caches in hidden folders at the top. pnpm has the packages in one.
+                let hidden = place == folder && std.text.starts_with(it.name, ".") && it.name != ".pnpm"
+                if !hidden { left.push("$place\\${it.name}") }
+            } else if it.kind == .File && it.changed > installed { return true }
+        }
+    }
+    false
+}
+
+/// Outside of a repository nothing is.
+priv fn is_tracked(owner: str, inside: str) -> bool needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    if !crucibled.git.holds(owner, ["rev-parse", "--is-inside-work-tree"])? {
+        if crucibled.trees.exists("$owner\\.git") { fail crucibled.git.trouble("Git cannot read its repository") }
+        return false
+    }
+    let files = crucibled.git.run(owner, ["--literal-pathspecs", "ls-files", "--", inside.clone()])?
+    if !files.went() { fail crucibled.git.trouble("Git cannot say what it tracks in there") }
+    files.out.len() > 0
+}

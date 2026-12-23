@@ -19,17 +19,50 @@ pub struct Common {
     pub installing: std.sync.Mutex<bool>,
     /// What the agents used outside Crucible. Held as long as that is read.
     pub reading: std.sync.Mutex<crucibled.elsewhere.Reading>,
-    /// What is to be read from the database, and what was found. Only the loop has it open, for on Windows there cannot be
-    /// a second connection.
+    /// What was measured and tidied up.
+    pub stored: std.sync.Mutex<crucibled.storage.Stored>,
+    /// Held while Crucible tidies up on its own.
+    pub cleaning: std.sync.Mutex<bool>,
+    /// What only the loop knows or can do, and its answers.
     pub questions: std.sync.Channel<Question>,
-    pub answers: std.sync.Channel<std.Result<bsqlite.RowSet, str>>,
+    pub answers: std.sync.Channel<Answer>,
+    /// Places that somebody has for themselves now, by the numbers they waited with.
+    priv granted: std.sync.Mutex<Vec<u64>>,
+    /// Nobody answers any more.
+    priv over: std.sync.Mutex<bool>,
     /// Held from a question to its answer.
     priv turn: std.sync.Mutex<bool>,
     priv bell: crucibled.win.Bell,
 }
 
 /// So little that the loop does not notice.
-pub struct Question { pub sql: str, pub given: Vec<bsqlite.OwnedVal> }
+pub enum Question {
+    /// Something from the database. Only the loop has it open, for on Windows there cannot be a second connection.
+    Rows { sql: str, given: Vec<bsqlite.OwnedVal> },
+    /// Whether the file of the database stays as it is. What is written meanwhile goes into another one.
+    Still(bool),
+    /// Where everybody works now.
+    Owners,
+    /// How long it is kept how files were.
+    Keeping,
+    /// The folder of a thread, once it is sure that it is still the one that is trusted.
+    Place { thread: str },
+    /// The worktree of a thread at rest, for whoever removes it.
+    Release { thread: str },
+    /// To have places for oneself, as soon as nobody else is in the way.
+    Hold(Vec<crucibled.desk.Use>),
+    Free(u64),
+}
+
+pub enum Answer {
+    Rows(bsqlite.RowSet),
+    Owners(crucibled.storage.Owners),
+    Keeping(crucibled.expiry.Keeping),
+    Place(crucibled.desk.Place),
+    Number(u64),
+    Done,
+    Refused(crucibled.Refusal),
+}
 
 pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common needs { std.sys.Env, std.sys.Fs, crucibled.win.Sys } {
     Common {
@@ -42,14 +75,18 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
         installing: std.sync.Mutex.new(false),
         reading: std.sync.Mutex.new(crucibled.elsewhere.Reading.new()),
         questions: std.sync.Channel.new<Question>(0),
-        answers: std.sync.Channel.new<std.Result<bsqlite.RowSet, str>>(0),
+        answers: std.sync.Channel.new<Answer>(0),
+        stored: std.sync.Mutex.new(crucibled.storage.Stored.new()),
+        cleaning: std.sync.Mutex.new(false),
+        granted: std.sync.Mutex.new<Vec<u64>>([]),
+        over: std.sync.Mutex.new(false),
         turn: std.sync.Mutex.new(false),
         bell,
     }
 }
 
 pub fn Common.close(move c: Common) {
-    let Common { secrets, asking, quotas, listed, registry, installing, reading, questions, answers, turn, .. } = move c
+    let Common { secrets, asking, quotas, listed, registry, installing, reading, stored, cleaning, granted, over, questions, answers, turn, .. } = move c
     let _ = std.sync.Mutex.into_inner(move secrets)
     let _ = std.sync.Mutex.into_inner(move asking)
     let _ = std.sync.Mutex.into_inner(move quotas)
@@ -58,25 +95,63 @@ pub fn Common.close(move c: Common) {
     let _ = std.sync.Mutex.into_inner(move installing)
     let _ = std.sync.Mutex.into_inner(move reading)
     let _ = std.sync.Mutex.into_inner(move turn)
+    let _ = std.sync.Mutex.into_inner(move stored)
+    let _ = std.sync.Mutex.into_inner(move cleaning)
+    let _ = std.sync.Mutex.into_inner(move granted)
+    let _ = std.sync.Mutex.into_inner(move over)
     std.sync.Channel.release(move questions)
     std.sync.Channel.release(move answers)
 }
 
+/// Asks the loop. Nobody may do that who holds a lock that the loop needs.
+pub fn Common.ask(c: Common, move question: Question) -> Answer needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let found = c.turn.with { mut _ =>
+        let _ = c.questions.send(move question)
+        c.bell.ring()
+        c.answers.recv() catch { std.sync.ChannelClosed { .. } => .Refused(ENDS) }
+    }
+    if found is .Refused(why) { fail why.clone() }
+    move found
+}
+
+priv const ENDS: crucibled.Refusal = crucibled.Refusal { kind: "internal", message: "Crucible ends" }
+
 /// Has the loop read something from the database. What may be long is to be asked for in parts, so that it never waits.
 pub fn Common.rows(c: Common, sql: str, move given: Vec<bsqlite.OwnedVal>) -> bsqlite.RowSet needs { crucibled.win.Sys } fails { crucibled.Refusal } {
-    let found = c.turn.with { mut _ =>
-        let _ = c.questions.send(Question { sql: sql.clone(), given: given.clone() })
-        c.bell.ring()
-        c.answers.recv() catch { std.sync.ChannelClosed { .. } => .Err("Crucible ends") }
-    }
-    match move found {
-        .Ok(it) => it,
-        .Err(why) => fail crucibled.Refusal { kind: "internal", message: "the database cannot be read: $why", reason: .None },
+    let .Rows(it) = move c.ask(.Rows { sql: sql.clone(), given })? else { fail ENDS.clone() }
+    it
+}
+
+pub fn Common.owners(c: Common) -> crucibled.storage.Owners needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let .Owners(it) = move c.ask(.Owners)? else { fail ENDS.clone() }
+    it
+}
+
+/// Waits until nobody else is in these folders, neither a worker nor a turn that begins, and keeps them out. The number
+/// is for [[Common.free]].
+pub fn Common.hold(c: Common, folders: Vec<str>) -> u64 needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Number(number) = c.ask(.Hold(folders.map { it => crucibled.desk.Use.whole(it) }))? else { fail ENDS.clone() }
+    loop {
+        let granted = c.granted.with { mut all =>
+            let at = all.find_index { it => it == number }
+            if at is .Some(at) { let _ = all.try_remove(at) }
+            at is .Some(_)
+        }
+        if granted { return number }
+        let over = c.over.with { mut it => it }
+        if over { fail ENDS.clone() }
+        std.time.sleep(std.time.millis(5))
     }
 }
 
+pub fn Common.free(c: Common, number: u64) needs { crucibled.win.Sys } { let _ = c.ask(.Free(number)) catch { crucibled.Refusal { .. } => return } }
+
+/// The loop says that somebody can have the places now.
+pub fn Common.grant(c: Common, number: u64) { c.granted.with { mut all => all.push(number) } }
+
 /// Nobody answers any more.
 pub fn Common.ends(c: Common) {
+    c.over.with { mut it => it = true }
     c.questions.close()
     c.answers.close()
 }

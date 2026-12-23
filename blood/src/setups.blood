@@ -236,13 +236,15 @@ pub fn begin(tree: crucibled.trees.Tree, number: u64, results: std.sync.Channel<
     true
 }
 
-/// Removes a worktree and keeps its branch. Says what is not saved, and then removes nothing unless `discard` says that
-/// it may be lost.
-pub fn remove(tree: crucibled.trees.Tree, discard: bool) -> Vec<str>
+/// What may be lost with a worktree: all, or nothing of what matters to that.
+pub enum Lose { Anything, Unless(crucibled.unsaved.Keep) }
+
+/// Removes a worktree and keeps its branch. Says what is not saved, and then removes nothing if that matters to `lose`.
+pub fn remove(tree: crucibled.trees.Tree, lose: Lose) -> Vec<str>
     needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let agreed = tree.setup ?? crucibled.model.Setup { copy: [] }
-    if !discard {
-        let unsaved = kept_from(tree, agreed)?
+    if lose is .Unless(keep) {
+        let unsaved = kept_from(tree, agreed, keep)?
         if unsaved.len() > 0 { return unsaved }
     }
     let cleans = agreed.cleanup != "" && (read(tree.repository) catch { crucibled.Refusal { .. } => .None }) == Option.Some(agreed.clone())
@@ -250,18 +252,18 @@ pub fn remove(tree: crucibled.trees.Tree, discard: bool) -> Vec<str>
         // It goes whatever comes of that.
         let _ = try { crucibled.win.run([order(tree.folder, agreed.cleanup, variables(tree.repository, tree.folder))], crucibled.win.Limits { milliseconds: LONGEST_CLEANUP, bytes: crucibled.git.MOST })?.len() } catch { crucibled.win.Refused { .. } => 0 }
         // The cleanup may leave something itself.
-        if !discard {
-            let unsaved = kept_from(tree, agreed)?
+        if lose is .Unless(keep) {
+            let unsaved = kept_from(tree, agreed, keep)?
             if unsaved.len() > 0 { return unsaved }
         }
     }
     // So that they do not keep it from being removed.
     for (_, place) in copies(tree.repository, tree.folder, agreed) { try { std.sys.Fs.remove(place)? } catch { std.sys.IoError { .. } => () } }
-    crucibled.unsaved.remove(tree.repository, tree.folder, discard)?
+    crucibled.unsaved.remove(tree.repository, tree.folder, !(lose is .Unless(.All)))?
 }
 
 /// What would be lost, besides files that are still the same in the project.
-priv fn kept_from(tree: crucibled.trees.Tree, agreed: crucibled.model.Setup) -> Vec<str> needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+priv fn kept_from(tree: crucibled.trees.Tree, agreed: crucibled.model.Setup, keep: crucibled.unsaved.Keep) -> Vec<str> needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
     let same = copies(tree.repository, tree.folder, agreed).map { it => it.0.clone() }
-    crucibled.unsaved.unsaved(tree.folder)?.filter { it => !same.contains(it) }
+    crucibled.unsaved.unsaved(tree.folder, keep)?.filter { it => !same.contains(it) }
 }

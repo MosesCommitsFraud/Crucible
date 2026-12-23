@@ -18,7 +18,7 @@ pub enum Effect {
     StopBackground { thread: str, id: str },
     Close { thread: str },
     /// The thread is gone, and nobody goes back to its files any more.
-    Forget { thread: str, folder: str },
+    Forget { thread: str, folder: str, workdir: str },
 }
 
 pub struct Decision { pub events: Vec<crucibled.model.Event>, pub effects: Vec<Effect> }

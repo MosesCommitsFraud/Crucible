@@ -13,7 +13,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUST, BLOOD, ROOT = map(os.path.abspath, sys.argv[1:4])
 # What one of them always writes and the other one leaves out. A reader fills in the same.
-USUAL = {"own_actions": False, "stays": False, "lost": False, "extras": {}}
+USUAL = {"own_actions": False, "stays": False, "lost": False, "extras": {}, "moved": False, "was_away": False, "ahead": False}
 
 
 def wire(daemon, folder):
@@ -34,6 +34,14 @@ P1, P2 = number(1, 1), number(1, 2)
 T1, T2, T3 = (number(2, at) for at in (1, 2, 3))
 TURN = number(3, 1)
 AWAY = "C:\\nowhere\\at all"
+
+
+def pull(number, title):
+    return {"pull": {"number": number, "title": title, "url": "https://example.com/%d" % number, "state": "Open"}}
+
+
+def issue(number):
+    return {"issue": {"number": number, "title": "It fails", "url": "https://example.com/i/%d" % number}}
 
 
 def commands(there):
@@ -110,6 +118,45 @@ def commands(there):
         thread("mark_unread", T2),
         thread("mark_read", T2),
         thread("settle_alone", on=False),
+        thread("link", T2, project=P1, item=pull(4, "One")),
+        thread("link", T2, project=P1, item=issue(4)),
+        thread("link", T2, project=P1, item=pull(4, "Two")),
+        thread("link", T2, project=number(1, 9), item=issue(4)),
+        thread("unlink", T2, link={"project": P1, "issue": True, "number": 4}),
+        thread("unlink", T2, link={"project": P1, "issue": True, "number": 5}),
+        thread("work_on", T2, on={"machine": "atlas"}),
+        thread("work_on", T2, on={"machine": "atlas", "vm": "one"}),
+        thread("work_on", T2, on=None),
+        thread("told", T2, told=["a"], since=1),
+        thread("watch", T2, on=True),
+        thread("watch", T2, on=True),
+        thread("told", T2, told=["b", "a", "b"], since=9007199254740000),
+        thread("watch", T2, on=False),
+        thread("resume", T2, turn=TURN, resumes=True),
+        thread("go_back", T2, turn=TURN),
+        thread("go_back", T2, turn=None),
+        thread("go_back", T3, turn=TURN),
+        {"command": "fork", "id": T3, "thread": T2},
+        {"command": "fork", "id": T3, "thread": T3},
+        thread("merge_back", T2),
+        {"command": "set_defaults", "defaults": {
+            "start": {"model": {"account": "claude", "model": "opus", "extras": {"speed": "fast"}}, "mode": "full", "apart": True},
+            "projects": {P1: {"browser": False}, P2: {}}, "later": [{"after": 0}, {"at": ["friday", 5000]}] * 5,
+            "folder": "~/code", "profiles": [{"id": number(5, 1), "name": " Work \u0007"}, {"id": number(5, 2), "name": " "}],
+            "profile": number(5, 2), "videos": {"smooth": True}, "actions": [action]}},
+        {"command": "set_defaults", "defaults": {"fallback": {"account": "codex", "model": "x", "effort": "low"}, "profile": number(5, 1),
+                                                 "profiles": [{"id": number(5, 1), "name": "A"}], "actions": [action, action]}},
+        {"command": "set_defaults", "defaults": {}},
+        {"command": "set_trees", "trees": {"folder": "trees"}},
+        {"command": "set_trees", "trees": {"folder": " C:/trees ", "remote": False, "submodules": "top", "clearing": {"idle": 0, "keep": "tracked"},
+                                           "projects": {P1: {"remote": True, "clearing": "never"}, P2: {}}, "shots": 0, "logs": 9999}},
+        {"command": "set_trees", "trees": {"folder": "~/trees", "clearing": {"deleted": True, "settled": 0},
+                                           "projects": {P1: {"submodules": "none", "clearing": {"rules": {"idle": 0}}}}}},
+        {"command": "set_trees", "trees": {"folder": "C:/trees", "shots": None}},
+        {"command": "set_repos", "repos": {"pull": True, "strip": False, "way": "squash", "offered": {"github": False, "gitlab": True, "azure": False},
+                                           "hosts": {"github.com": {}, "a.example": {"off": True, "owners": {"me": "x"}}},
+                                           "projects": {P1: {"way": "rebase"}, P2: {}}}},
+        {"command": "set_repos", "repos": {}},
         project("trust_project", trusted=False),
         project("remove_project"),
         thread("set_state", state="archived"),
@@ -126,8 +173,9 @@ def even(it, folder, times):
     """Without what has to differ: when it was, and where the daemon keeps its data."""
     if isinstance(it, dict):
         return {
-            key: times.setdefault(key, "a time") if key in ("created", "updated", "settled", "revived") and value
+            key: times.setdefault(key, "a time") if key in ("created", "updated", "settled", "revived", "at", "since") and value
             else "a folder" if key == "folder" and value
+            else {kind: (it["number"], it["title"]) for kind, it in value.items()} if key == "item"
             else even(value, folder, times)
             for key, value in it.items()
             if not (key in USUAL and value == USUAL[key])
@@ -291,15 +339,27 @@ def sleepy(name, daemon):
     return fine
 
 
+def apart(one, other, place=""):
+    """Where two answers differ."""
+    if isinstance(one, dict) and isinstance(other, dict):
+        for key in {**one, **other}:
+            yield from apart(one.get(key, "nothing"), other.get(key, "nothing"), "%s.%s" % (place, key))
+    elif isinstance(one, list) and isinstance(other, list) and len(one) == len(other):
+        for at, (here, there) in enumerate(zip(one, other)):
+            yield from apart(here, there, "%s[%d]" % (place, at))
+    elif one != other:
+        yield place, one, other
+
+
 def main():
     if os.path.exists(ROOT) and os.listdir(ROOT):
         sys.exit("%s is not empty" % ROOT)
     rust, blood = story("rust", RUST), story("blood", BLOOD)
     differ = len(rust) != len(blood)
     for (what, one), (_, other) in zip(rust, blood):
-        if one != other:
+        for place, here, there in apart(one, other):
             differ = True
-            print("DIFFERS", what, "\n  Rust ", json.dumps(one)[:1500], "\n  Blood", json.dumps(other)[:1500])
+            print("DIFFERS", what[:150], "at", place, "\n  Rust ", json.dumps(here)[:300], "\n  Blood", json.dumps(there)[:300])
     print("%d answers and events, %s" % (len(rust), "some differ" if differ else "all the same"))
     fine = [crash("rust", RUST), crash("blood", BLOOD), sleepy("rust", RUST), sleepy("blood", BLOOD)]
     return int(differ or not all(fine))

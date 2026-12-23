@@ -528,7 +528,7 @@ fn Accounts.set_prices(mut a: Accounts, prices: Prices) needs { std.sys.Fs } fai
 }
 
 /// Where programs are looked for, and what they find in their environment.
-pub struct Places { environment: Vec<str>, path: Vec<str>, home: str, local: str }
+pub struct Places { environment: Vec<str>, path: Vec<str>, pub home: str, local: str }
 
 fn Places.new() -> Places needs { std.sys.Env } {
     let p = Places { environment: [], path: [], home: "", local: "" }

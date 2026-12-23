@@ -144,9 +144,9 @@ priv fn snapshot(mut out: std.bytes.Bytes, id: u64, seq: u64, engine: crucibled.
     engine.state.requests.for_each { _, kept => l.w.raw(kept.text)? }
     l.w.end_array()
     l.w.field("terms", engine.state.terms)
-    l.w.field("defaults", engine.usual.defaults)
-    l.w.field("trees", engine.usual.trees)
-    l.w.field("repos", engine.usual.repos)
+    l.w.field("defaults", engine.state.defaults)
+    l.w.field("trees", engine.state.trees)
+    l.w.field("repos", engine.state.repos)
     l.w.end_object()
     l.respond(mut out)
 }

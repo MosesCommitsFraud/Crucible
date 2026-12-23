@@ -67,6 +67,7 @@ priv fn Client.answer(mut c: Client, asked: crucibled.messages.Asked, payload: [
                 return
             },
         }
+        if asked.call == "run" { engine.accounts = agents.members() }
         if crucibled.messages.answer(asked, about, terminals.count(), mut engine, mut c.out)? is .Some(from) {
             c.told = .Some(from)
             if c.shows { crucibled.messages.terminals(mut c.out, terminals.said()) }
@@ -163,7 +164,8 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
     engine.wake()
     let agents = crucibled.agents.Agents.new(folder, log)
     defer agents.end()
-    for it in agents.accounts.all { engine.accounts.push(it.id.clone()) }
+    engine.accounts = agents.members()
+    engine.home = agents.places.home.clone()
     agents.look(mut port, crucibled.engine.now())
     let hands = crucibled.hands.Hands.new()
     let terminals = crucibled.terminals.Terminals.new(folder)

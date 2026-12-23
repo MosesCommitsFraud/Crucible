@@ -14,21 +14,60 @@ priv const NAMED: u64 = 10
 /// What an agent hears of work in the background that ended without the user or itself wanting that.
 priv fn dropped(work: Vec<crucibled.model.Background>) -> str {
     let lines: Vec<str> = [ENDED]
-    for i in 0..std.num.min(work.len(), NAMED) { lines.push("- ${work[i].title}") }
+    for i in 0..std.num.min(work.len(), NAMED) { lines.push("- ${shortened(work[i].title)}") }
     if work.len() > NAMED { lines.push("- and ${work.len() - NAMED} more") }
     "${std.text.join(lines, "\n")})"
 }
 
-/// What the user said and the agent answered in the turns that are over.
+/// The first line, and not too much of it.
+priv fn shortened(title: str) -> str {
+    let line = std.text.split(title, "\n")[0].clone()
+    let count = 0u64
+    for (at, _) in std.text.char_indices(line) {
+        if count == 200 { return line[0..at].clone() }
+        count += 1
+    }
+    line
+}
+
+/// Before and after what was said in a thread that branched off from this one.
+priv const MERGED: str = "(Note from the app: a copy of this conversation went on by itself, and the user has brought it back. You do not remember what happened there. This is what the user asked and what was answered:"
+priv const MERGED_END: str = "Its changes to files count here only if it worked in the same folder or its branch was merged. Read a file before you rely on them.)"
+/// Before and after what happened on the computer a thread came from.
+priv const CAME: str = "(Note from the app: this conversation began on another computer and was handed over to this one. You do not remember it. The branch and the files came along, also what was not committed. What was said there, as the user confirmed it:"
+priv const CAME_END: str = "Work only here from now on.)"
+/// What the agent reads after the user took back a part of the conversation.
+priv const AHEAD: str = "(Note from the app: the user has gone back to this point of the conversation. The files in this folder may already hold work from messages that you no longer see. Read a file before you rely on what you remember of it.)"
+/// The same after the thread moved, with the new folder in between.
+priv const MOVED: str = "(Note from the app: since your last turn, the user has moved this conversation to another folder. From now on, work only in"
+priv const MOVED_END: str = "and not in the folder from before. Files can be different there, and some of your changes may be missing. Read a file again before you rely on what you remember of it.)"
+
+/// What was said since then, if a turn there came to its end.
+fn story_since(turns: Vec<crucibled.model.Turn>, items: Vec<crucibled.model.Item>, since: u64) -> str {
+    let late: Vec<crucibled.model.Turn> = []
+    let finished = false
+    for it in turns {
+        if it.started < since { continue }
+        if it.state == .Finished { finished = true }
+        late.push(it.clone())
+    }
+    if finished { story(late, items) } else { "" }
+}
+
+/// The same of the turns that are over.
+fn story_before(turns: Vec<crucibled.model.Turn>, items: Vec<crucibled.model.Item>) -> str {
+    story(turns.filter { it => !it.state.is_active() }, items)
+}
+
+/// What the user said and the agent answered in these turns.
 fn story(turns: Vec<crucibled.model.Turn>, items: Vec<crucibled.model.Item>) -> str {
     let said: Vec<str> = []
     for turn in turns {
-        if turn.state.is_active() { continue }
         // What the agent said last in a turn is its answer. What came before were steps towards it.
         let answer = ""
         for item in items {
             if item.turn != turn.id { continue }
-            if item.kind is .User { text } { said.push("User: ${std.text.trim(text)}") }
+            if item.kind is .User { text, .. } { said.push("User: ${crucibled.quotes.without(std.text.trim(text))}") }
             if item.kind is .Text { text } && std.text.trim(text) != "" { answer = std.text.trim(text) }
         }
         if answer != "" { said.push("Agent: $answer") }
@@ -59,16 +98,20 @@ pub fn Engine.told(mut e: Engine, thread: crucibled.model.Thread, text: str) -> 
     if std.text.trim(text) == crucibled.state.COMPACT { return text.clone() }
     let all = text.clone()
     if thread.restored { all = "$all\n\n$RESTORED" }
+    if thread.ahead { all = "$all\n\n$AHEAD" }
+    if thread.moved { all = "$all\n\n$MOVED ${thread.workdir} $MOVED_END" }
     if thread.dropped.len() > 0 { all = "$all\n\n${dropped(thread.dropped)}" }
     if thread.lost {
         let (turns, items) = e.said(thread.id)
-        let before = story(turns, items)
+        let before = story_before(turns, items)
         if before != "" { all = "$all\n\n$FORGOTTEN\n\n$before\n\n$UNTOUCHED" }
     }
+    for it in thread.merged { all = "$all\n\n$MERGED\n\n${it.story}\n\n$MERGED_END" }
+    if thread.came is .Some(came) && came.story is .Some(before) { all = "$all\n\n$CAME\n\n$before\n\n$CAME_END" }
     all
 }
 
-priv fn Engine.said(mut e: Engine, thread: str) -> (Vec<crucibled.model.Turn>, Vec<crucibled.model.Item>) needs { std.sys.Fs, std.sys.Clock } {
+fn Engine.said(mut e: Engine, thread: str) -> (Vec<crucibled.model.Turn>, Vec<crucibled.model.Item>) needs { std.sys.Fs, std.sys.Clock } {
     let turns: Vec<crucibled.model.Turn> = []
     let items: Vec<crucibled.model.Item> = []
     try {
@@ -83,10 +126,10 @@ priv fn Engine.said(mut e: Engine, thread: str) -> (Vec<crucibled.model.Turn>, V
 }
 
 /// What the user said first in a turn.
-pub fn Engine.first_message(mut e: Engine, thread: str, turn: str) -> Option<str> needs { std.sys.Fs, std.sys.Clock } {
+pub fn Engine.first_message(mut e: Engine, thread: str, turn: str) -> (str, Vec<crucibled.model.Attachment>) needs { std.sys.Fs, std.sys.Clock } {
     let (_, items) = e.said(thread)
-    for it in items { if it.turn == turn && it.kind is .User { text } { return .Some(text.clone()) } }
-    .None
+    for it in items { if it.turn == turn && it.kind is .User { text, attachments } { return (text.clone(), attachments.clone()) } }
+    ("", [])
 }
 
 /// Everything said in a thread, as clients read it.
@@ -98,7 +141,8 @@ pub fn Engine.conversation(mut e: Engine, thread: str) -> crucibled.store.Conver
 pub fn Engine.hear(mut e: Engine, thread: str, move heard: crucibled.state.Heard) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
     if e.broken { return }
     e.ids.renew()
-    let decision = e.state.hear(now(), mut e.ids, thread, heard)
+    let goals: crucibled.state.Goals = if e.member(thread) is .Some(it) { it.goals() } else { .Unknown }
+    let decision = e.state.hear(now(), mut e.ids, goals, thread, heard)
     e.keep(decision)
 }
 

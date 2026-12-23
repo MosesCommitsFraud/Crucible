@@ -78,10 +78,26 @@ pub fn Engine.note_in(mut e: Engine, thread: str, text: str) needs { std.sys.Fs,
 /// A worktree of a thread is made in here.
 priv fn Engine.trees(e: Engine) -> str { "${e.folder}\\worktrees" }
 
+/// The place that the user chose, or `None` for the daemon's own folder.
+priv fn Engine.place_written(e: Engine, written: str) -> Option<str> {
+    if written == "" { return .None }
+    if !std.text.starts_with(written, "~") { return .Some(written.clone()) }
+    if e.home == "" { return .None }
+    .Some(if written.len() <= 2 { e.home.clone() } else { "${e.home}\\${written[2..written.len()]}" })
+}
+
+/// Everywhere the threads' own worktrees are or were made, this daemon's own folder first.
+pub fn Engine.tree_places(e: Engine) -> Vec<str> {
+    let all: Vec<str> = [e.trees()]
+    if e.place_written(e.state.trees.folder) is .Some(it) { all.push(it) }
+    for it in e.state.trees.former { if e.place_written(it) is .Some(it) { all.push(it) } }
+    all
+}
+
 /// Where the worktree of a new thread goes. The end of an id is random, its start is the time.
 pub fn Engine.place_of_tree(e: Engine, thread: str, root: str) -> str {
     let name = std.path.file_name(crucibled.win.plain(root)) catch { std.NotFound { .. } => "project" }
-    "${e.trees()}\\$name-${thread[thread.len() - 8..]}"
+    "${e.place_written(e.state.trees.folder) ?? e.trees()}\\$name-${thread[thread.len() - 8..]}"
 }
 
 /// The thread's own worktree, there or not.
@@ -93,9 +109,9 @@ pub fn Engine.tree(e: Engine, thread: str) -> Option<crucibled.trees.Tree> {
     let .Some(of) = e.state.projects.get_view(project) else { return .None }
     let origin: Option<str> = if it.origin is .Some(from) { .Some(crucibled.keep.of_turn(from.thread, from.turn, "start")) } else { .None }
     let first: Vec<str> = []
-    for action in of.it.actions { if action.on_worktree && action.first { first.push(action.command.clone()) } }
+    for action in e.state.defaults.actions_of(of.it) { if action.on_worktree && action.first { first.push(action.command.clone()) } }
     .Some(crucibled.trees.Tree {
-        repository: of.it.root.clone(), folder: it.workdir.clone(), branch, base: it.base.clone(), origin, remote: it.remote ?? e.usual.trees.remote,
+        repository: of.it.root.clone(), folder: it.workdir.clone(), branch, base: it.base.clone(), origin, remote: it.remote ?? e.state.trees.of(it.project).0,
         setup: of.it.setup.clone(), first,
     })
 }
@@ -104,7 +120,7 @@ pub fn Engine.tree(e: Engine, thread: str) -> Option<crucibled.trees.Tree> {
 pub fn Engine.beside(e: Engine, thread: str) -> Vec<crucibled.model.Action> {
     let .Some(kept) = e.state.threads.get_view(thread) else { return [] }
     let .Some(of) = e.state.projects.get_view(kept.it.project ?? "") else { return [] }
-    of.it.actions.filter { it => it.on_worktree && !it.first }
+    e.state.defaults.actions_of(of.it).filter { it => it.on_worktree && !it.first }
 }
 
 /// What runs once the thread is done, with its repository and its worktree. None if whoever else works there would lose
@@ -117,14 +133,14 @@ pub fn Engine.last(e: Engine, thread: str) -> Option<(str, str, Vec<crucibled.mo
     let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
     let .Some(of) = e.state.projects.get_view(kept.it.project ?? "") else { return .None }
     if shared || !of.it.trusted { return .None }
-    .Some((tree.repository.clone(), tree.folder.clone(), of.it.actions.filter { it => it.on_settle }))
+    .Some((tree.repository.clone(), tree.folder.clone(), e.state.defaults.actions_of(of.it).filter { it => it.on_settle }))
 }
 
 /// The action of this name in the project of a thread, or in a project.
 pub fn Engine.action(e: Engine, thread: Option<str>, project: Option<str>, name: str) -> crucibled.model.Action fails { crucibled.Refusal } {
     let project: Option<str> = if thread is .Some(thread) && e.state.threads.get_view(thread) is .Some(kept) { kept.it.project.clone() } else { project.clone() }
     if project is .Some(project) && e.state.projects.get_view(project) is .Some(of) {
-        for it in of.it.actions { if it.name == name { return it.clone() } }
+        for it in e.state.defaults.actions_of(of.it) { if it.name == name { return it.clone() } }
     }
     fail crucibled.Refusal.because(.NoAction)
 }
@@ -132,7 +148,10 @@ pub fn Engine.action(e: Engine, thread: Option<str>, project: Option<str>, name:
 /// Lets go of the worktree of a thread at rest, so that nobody changes anything in it.
 pub fn Engine.release(mut e: Engine, mut place: crucibled.desk.Place) fails { crucibled.Refusal } {
     let tree = e.tree(place.thread)
-    if !std.text.starts_with(std.text.lower(crucibled.win.plain(place.folder)), "${std.text.lower(crucibled.win.plain(e.trees()))}/") { tree = .None }
+    let folder = std.text.lower(crucibled.win.plain(place.folder))
+    let ours = false
+    for it in e.tree_places() { if std.text.starts_with(folder, "${std.text.lower(crucibled.win.plain(it))}/") { ours = true } }
+    if !ours { tree = .None }
     if tree is .None { fail crucibled.Refusal.because(.NoWorktree) }
     if place.busy { fail crucibled.Refusal.because(.Running) }
     place.tree = tree

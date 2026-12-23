@@ -1,0 +1,276 @@
+/// What the user set for new threads, worktrees and repositories. As in Rust (`crates/proto/src/{defaults,trees,repos}.rs`).
+namespace crucibled.overview
+
+@derive(std.Json, std.Eq)
+pub struct Chosen {
+    pub account: str,
+    pub model: str,
+    @std.Json(omit_empty: true) pub effort: Option<str>,
+    @std.Json(omit_empty: true, default: true) pub extras: std.Map<str, str>,
+}
+
+/// What a new thread begins with. What is missing is as for all projects, or as the user had it last.
+@derive(std.Json, std.Eq)
+pub struct Start {
+    @std.Json(omit_empty: true) pub model: Option<Chosen> = Option.None,
+    @std.Json(omit_empty: true) pub mode: Option<crucibled.model.Mode> = Option.None,
+    @std.Json(omit_empty: true) pub apart: Option<bool> = Option.None,
+    @std.Json(omit_empty: true) pub browser: Option<bool> = Option.None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Profile { pub id: str, pub name: str }
+
+@derive(std.Json, Copy)
+pub struct Videos { pub smooth: bool = false, pub keys: bool = false, pub presses: bool = false }
+
+priv const LATER: str = "[{\"after\":60},{\"after\":180},{\"at\":[\"today\",1080]},{\"at\":[\"tomorrow\",540]},{\"at\":[\"monday\",540]}]"
+
+@derive(std.Json)
+pub struct Defaults {
+    pub start: Start = Start {},
+    /// By project.
+    @std.Json(omit_empty: true, default: true) pub projects: std.Map<str, Start>,
+    /// Who goes on where an account has reached its limit.
+    @std.Json(omit_empty: true) pub fallback: Option<Chosen>,
+    /// The times a thread can be put off to.
+    @std.Json(raw: true) pub later: str = LATER,
+    pub folder: str = "",
+    pub by_host: bool = false,
+    /// Those of browsers.
+    @std.Json(omit_empty: true, default: true) pub profiles: Vec<Profile>,
+    @std.Json(omit_empty: true) pub profile: Option<str>,
+    pub videos: Videos = Videos {},
+    /// Those for all projects that have none of their own.
+    @std.Json(omit_empty: true, default: true) pub actions: Vec<crucibled.model.Action>,
+}
+
+pub fn Defaults.usual() -> Defaults { Defaults { projects: std.Map.new(), fallback: .None, profiles: [], profile: .None, actions: [] } }
+
+priv const DAYS: Vec<str> = ["today", "tomorrow", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+/// So many times can be offered, and so many browser profiles there can be.
+priv const MOST_TIMES: u64 = 8
+priv const MOST_PROFILES: u64 = 24
+/// How many characters the name of a profile has at most.
+priv const LONGEST_NAME: u64 = 48
+
+/// The times that can be, without more than fit.
+priv fn times(later: str) -> str fails { std.json.Bad, crucibled.Refusal } {
+    let doc = std.json.Doc.parse(later)?
+    let all: Vec<str> = []
+    for at in 0..doc.root().len() {
+        let .Some(it) = doc.root().at(at) else { break }
+        if it.get("after") is .Some(minutes) && minutes.as_u64() is .Some(minutes) {
+            all.push("{\"after\":${std.num.max(std.num.min(minutes, 43_200), 1)}}")
+        } else if it.get("at") is .Some(at) && at.at(0) is .Some(day) && day.as_str() is .Some(day) && DAYS.contains(day) && at.at(1) is .Some(minute) && minute.as_u64() is .Some(minute) {
+            all.push("{\"at\":[\"$day\",${std.num.min(minute, 1439)}]}")
+        } else { fail crucibled.invalid("a time to put a thread off to cannot be read") }
+    }
+    while all.len() > MOST_TIMES { let _ = all.try_pop() }
+    "[${std.text.join(all, ",")}]"
+}
+
+/// Without what no window offers.
+priv fn plain_name(name: str) -> str {
+    let kept = std.bytes.Bytes.new()
+    for i in 0..name.len() { if name.byte(i) >= ' ' && name.byte(i) != 127 { kept.push_byte(name.byte(i)) } }
+    let name = std.text.trim(std.text.from_utf8_slice(kept.view_of()) ?? "").clone()
+    let count = 0u64
+    for (at, _) in std.text.char_indices(name) {
+        if count == LONGEST_NAME { return name[0..at].clone() }
+        count += 1
+    }
+    name
+}
+
+/// With what cannot be brought back to what can.
+pub fn Defaults.sound(move d: Defaults) -> Defaults fails { std.json.Bad, crucibled.Refusal } {
+    d.later = times(d.later)?
+    d.projects = std.Map.filter(d.projects, { _, it => it != Start {} })
+    if !crucibled.model.Action.are_usable(d.actions) { d.actions = [] }
+    let profiles: Vec<Profile> = []
+    for it in d.profiles {
+        let name = plain_name(it.name)
+        if name != "" && profiles.len() < MOST_PROFILES { profiles.push(Profile { id: it.id.clone(), name }) }
+    }
+    if d.profile is .Some(it) && (profiles.find_index { one => one.id == it }) is .None { d.profile = .None }
+    d.profiles = profiles
+    d
+}
+
+/// The actions a project goes by.
+pub fn Defaults.actions_of(d: Defaults, p: crucibled.model.Project) -> Vec<crucibled.model.Action> {
+    if p.own_actions || p.actions.len() > 0 { p.actions.clone() } else { d.actions.clone() }
+}
+
+/// When worktrees go by themselves, and what has to be saved before.
+@derive(std.Json, std.Eq)
+pub struct Clearing {
+    pub deleted: bool = false,
+    pub merged: bool = false,
+    /// After so many days in which nobody did anything there, or since its threads are settled.
+    pub idle: Option<u32> = Option.None,
+    pub settled: Option<u32> = Option.None,
+    pub unchanged: bool = false,
+    pub keep: str = "changes",
+}
+
+pub fn Clearing.is_on(c: Clearing) -> bool { c.deleted || c.merged || c.idle is .Some(_) || c.settled is .Some(_) || c.unchanged }
+
+priv const LONGEST: u32 = 3650
+
+priv fn days(it: Option<u32>, least: u32) -> Option<u32> { if it is .Some(it) { .Some(std.num.max(std.num.min(it, LONGEST), least)) } else { .None } }
+
+/// A word that is known, or the usual one.
+priv fn one_of(it: str, known: Vec<str>, usual: str) -> str { if known.contains(it) { it.clone() } else { usual.clone() } }
+
+priv fn Clearing.sound(c: Clearing) -> Clearing {
+    Clearing { idle: days(c.idle, 1), settled: days(c.settled, 0), keep: one_of(c.keep, ["any", "tracked"], "changes"), ..c.clone() }
+}
+
+/// What a project does otherwise.
+@derive(std.Json)
+pub struct OwnTrees {
+    @std.Json(omit_empty: true) pub remote: Option<bool>,
+    @std.Json(omit_empty: true) pub submodules: Option<str>,
+    /// `never`, or `rules` with a [[Clearing]].
+    @std.Json(omit_empty: true, raw: true) pub clearing: str = "",
+}
+
+priv fn OwnTrees.rules(o: OwnTrees) -> Option<Clearing> {
+    if o.clearing == "" { return .None }
+    let none = Clearing {}
+    try {
+        let doc = std.json.Doc.parse(o.clearing)?
+        if doc.root().get("rules") is .Some(rules) { .Some(std.json.decode<Clearing>(rules.encode())?.sound()) } else { .Some(none) }
+    } catch { std.json.Bad { .. } => .Some(none) }
+}
+
+@derive(std.Json)
+pub struct Trees {
+    /// Where they are made. Empty for a folder of the daemon.
+    pub folder: str = "",
+    /// Where they were made before.
+    @std.Json(omit_empty: true, default: true) pub former: Vec<str>,
+    pub remote: bool = true,
+    pub submodules: str = "all",
+    pub clearing: Clearing = Clearing {},
+    @std.Json(omit_empty: true, default: true) pub projects: std.Map<str, OwnTrees>,
+    /// After so many days, pictures of browsers and logs go.
+    pub shots: Option<u32> = Option.Some(1),
+    pub logs: Option<u32> = Option.None,
+}
+
+pub fn Trees.usual() -> Trees { Trees { former: [], projects: std.Map.new() } }
+
+/// Whether new worktrees of a project start at what the server has, how submodules come along, and when they go.
+pub fn Trees.of(t: Trees, project: Option<str>) -> (bool, str, Clearing) {
+    if project is .Some(id) && t.projects.get_view(id) is .Some(own) {
+        return (own.remote ?? t.remote, own.submodules.clone() ?? t.submodules.clone(), own.rules() ?? t.clearing.clone())
+    }
+    (t.remote, t.submodules.clone(), t.clearing.clone())
+}
+
+pub fn Trees.is_place(folder: str) -> bool {
+    folder == "" || folder == "~" || std.text.starts_with(folder, "~/") || std.text.starts_with(folder, "~\\") || std.path.OsPath.from_str(folder).is_absolute()
+}
+
+/// What comes after this, which remembers where worktrees were.
+pub fn Trees.followed_by(t: Trees, move next: Trees) -> Trees {
+    let folder = std.text.trim(next.folder).clone()
+    let former: Vec<str> = []
+    for it in t.former { if it != folder { former.push(it.clone()) } }
+    if t.folder != "" && t.folder != folder && !former.contains(t.folder) { former.push(t.folder.clone()) }
+    let projects: std.Map<str, OwnTrees> = std.Map.new()
+    next.projects.for_each { id, own =>
+        let submodules: Option<str> = if own.submodules is .Some(it) { .Some(one_of(it, ["top", "none"], "all")) } else { .None }
+        let clearing = if own.clearing == "" { "" } else if std.text.contains(own.clearing, "\"rules\"") && own.rules() is .Some(rules) { "{\"rules\":${std.json.encode(rules)}}" } else { "\"never\"" }
+        if own.remote is .Some(_) || submodules is .Some(_) || clearing != "" { projects.insert(id.clone(), OwnTrees { remote: own.remote, submodules, clearing }) }
+    }
+    Trees {
+        folder, former, projects, remote: next.remote, submodules: one_of(next.submodules, ["top", "none"], "all"), clearing: next.clearing.sound(),
+        shots: days(next.shots, 1), logs: days(next.logs, 1),
+    }
+}
+
+/// What a project does otherwise.
+@derive(std.Json, std.Eq)
+pub struct OwnRepos {
+    @std.Json(omit_empty: true) pub pull: Option<bool> = Option.None,
+    @std.Json(omit_empty: true) pub strip: Option<bool> = Option.None,
+    @std.Json(omit_empty: true) pub way: Option<str> = Option.None,
+}
+
+/// What the user chose about one server.
+@derive(std.Json, std.Eq)
+pub struct Host {
+    pub off: bool = false,
+    @std.Json(omit_empty: true) pub account: Option<str>,
+    @std.Json(omit_empty: true, default: true) pub owners: std.Map<str, str>,
+    @std.Json(omit_empty: true, default: true) pub repositories: std.Map<str, str>,
+}
+
+@derive(std.Json)
+pub struct Repos {
+    /// Whether a project's own folder follows its server.
+    pub pull: bool = false,
+    /// Whether lines that name an agent as an author are left out of merge messages.
+    pub strip: bool = true,
+    pub way: str = "last",
+    /// The kinds of servers that are offered where that is not as usual.
+    @std.Json(omit_empty: true, default: true) pub offered: std.Map<str, bool>,
+    @std.Json(omit_empty: true, default: true) pub hosts: std.Map<str, Host>,
+    @std.Json(omit_empty: true, default: true) pub projects: std.Map<str, OwnRepos>,
+}
+
+pub fn Repos.usual() -> Repos { Repos { offered: std.Map.new(), hosts: std.Map.new(), projects: std.Map.new() } }
+
+pub fn Repos.of(r: Repos, project: Option<str>) -> (bool, bool, str) {
+    if project is .Some(id) && r.projects.get_view(id) is .Some(own) { return (own.pull ?? r.pull, own.strip ?? r.strip, own.way.clone() ?? r.way.clone()) }
+    (r.pull, r.strip, r.way.clone())
+}
+
+pub fn Repos.offers(r: Repos, kind: str) -> bool { r.offered.get_cloned(kind) ?? (kind == "github") }
+
+pub fn Repos.sound(move r: Repos) -> Repos {
+    let ways: Vec<str> = ["merge", "squash", "rebase"]
+    r.way = one_of(r.way, ways, "last")
+    r.offered = std.Map.filter(r.offered, { kind, on => (kind == "github" || kind == "gitlab" || kind == "azure") && on != (kind == "github") })
+    r.hosts = std.Map.filter(r.hosts, { _, it => it.off || it.account is .Some(_) || it.owners.len() > 0 || it.repositories.len() > 0 })
+    let projects: std.Map<str, OwnRepos> = std.Map.new()
+    let nothing = OwnRepos {}
+    r.projects.for_each { id, own =>
+        let way: Option<str> = if own.way is .Some(it) { .Some(one_of(it, ways, "last")) } else { .None }
+        if own != nothing { projects.insert(id.clone(), OwnRepos { way, ..own.clone() }) }
+    }
+    r.projects = projects
+    r
+}
+
+test "a project only changes what it says" {
+    let trees = Trees { clearing: Clearing { merged: true }, ..Trees.usual() }
+    trees.projects.insert("a", OwnTrees { remote: .Some(false), submodules: .None })
+    trees.projects.insert("b", OwnTrees { remote: .None, submodules: .None, clearing: "\"never\"" })
+    let (remote, submodules, clearing) = trees.of(.Some("a"))
+    assert !remote && submodules == "all" && clearing.merged
+    assert !trees.of(.Some("b")).2.is_on() && trees.of(.None).2.is_on()
+}
+
+test "earlier places are remembered and odd numbers brought back" {
+    let first = Trees.usual().followed_by(Trees { folder: " C:/a ", ..Trees.usual() })
+    assert first.folder == "C:/a" && first.former.len() == 0
+    let then = first.followed_by(Trees { folder: "C:/b", clearing: Clearing { idle: .Some(0), settled: .Some(0) }, ..Trees.usual() })
+    assert then.former == ["C:/a"] && then.clearing.idle == Option.Some(1) && then.clearing.settled == Option.Some(0)
+    assert then.followed_by(Trees { folder: "C:/a", ..Trees.usual() }).former == ["C:/b"]
+    let odd = std.json.decode<Trees>("{\"submodules\":\"x\",\"clearing\":{\"keep\":\"y\",\"idle\":3}}")?
+    let read = Trees.usual().followed_by(odd)
+    assert read.submodules == "all" && read.clearing.keep == "changes" && read.clearing.idle == Option.Some(3) && read.shots == Option.Some(1)
+    assert Trees.is_place("") && Trees.is_place("~/trees") && !Trees.is_place("trees")
+}
+
+test "what cannot be is brought back to what can" {
+    assert times("[{\"after\":0},{\"at\":[\"friday\",5000]}]")? == "[{\"after\":1},{\"at\":[\"friday\",1439]}]"
+    assert times(LATER)? == LATER
+    assert plain_name(" Work \u{7}") == "Work" && plain_name(std.text.repeat("x", 99)).len() == 48
+    assert std.json.encode(Defaults.usual().sound()?) == std.json.encode(std.json.decode<Defaults>("{}")?)
+}

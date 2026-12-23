@@ -318,7 +318,6 @@ pub fn Agents.answer(mut a: Agents, asked: crucibled.messages.Asked, mut port: c
                     },
                 }
             }
-            engine.accounts.push(id.clone())
             a.look_at(a.accounts.at(id)?, 0, mut port, now)
             .Accounts { after: .Some(id), all: false }
         },
@@ -361,7 +360,6 @@ pub fn Agents.answer(mut a: Agents, asked: crucibled.messages.Asked, mut port: c
             for thread in archived { a.close(thread) }
             engine.trash.push(a.accounts.remove(id)?)
             a.forget_probe(id)
-            if (engine.accounts.find_index { it => it == id }) is .Some(at) { let _ = engine.accounts.swap_remove(at) catch { std.NotFound { .. } => "" } }
             .Accounts { after: .None, all: false }
         },
         "upkeep" | "set_upkeep" => {
@@ -438,14 +436,16 @@ pub fn Agents.carry_out(mut a: Agents, effect: crucibled.state.Effect, mut port:
     let now = crucibled.engine.now()
     a.ids.renew()
     match effect {
-        .Deliver { thread, text, .. } => a.deliver(thread, text, mut port, mut engine),
+        .Deliver { thread, text, attachments, .. } => a.deliver(thread, text, attachments, mut port, mut engine),
         .Again { thread, turn } => {
-            let text = engine.first_message(thread, turn) ?? ""
-            a.deliver(thread, text, mut port, mut engine)
+            let (text, attachments) = engine.first_message(thread, turn)
+            a.deliver(thread, text, attachments, mut port, mut engine)
         },
         .Close { thread } => a.close(thread),
         // That is for the workers.
         .Forget { .. } => (),
+        // There are no tools of Crucible for agents yet.
+        .Remember { .. } => (),
         .Kill { thread } => {
             a.close(thread)
             engine.hear(thread, .Exited { error: .None })
@@ -454,24 +454,43 @@ pub fn Agents.carry_out(mut a: Agents, effect: crucibled.state.Effect, mut port:
             let .Some(at) = a.sessions.find_index { it => it.thread == thread } else {
                 return engine.hear(thread, .Exited { error: .Some("the agent's session has ended") })
             }
-            a.sessions[at].carry_out(effect, mut a.ids, now)
+            let prompt = crucibled.speech.Prompt.of("")
+            if effect is .Steer { text, attachments, .. } {
+                prompt = try { crucibled.speech.Prompt.new(crucibled.quotes.told(text), attachments)? } catch {
+                    crucibled.Refusal { message, .. } => {
+                        a.close(thread)
+                        return engine.hear(thread, .Exited { error: .Some(message) })
+                    },
+                }
+            }
+            a.sessions[at].carry_out(effect, prompt, mut a.ids, now)
         },
     }
 }
 
+/// What the engine has to know of the accounts.
+pub fn Agents.members(a: Agents) -> Vec<crucibled.engine.Member> {
+    a.accounts.all.map { it =>
+        crucibled.engine.Member {
+            id: it.id.clone(), kind: id_of(it.kind).clone(), steer: it.found.steer, reads: it.found.reads, fork: it.found.fork, off: it.setup.off,
+            projects: it.setup.projects.clone(), held: a.held.contains(it.kind),
+        }
+    }
+}
+
 /// Writes to the process what the effect asks for.
-priv fn Session.carry_out(mut s: Session, effect: crucibled.state.Effect, mut ids: crucibled.model.Ids, now: u64) needs { crucibled.win.Sys } {
+priv fn Session.carry_out(mut s: Session, effect: crucibled.state.Effect, prompt: crucibled.speech.Prompt, mut ids: crucibled.model.Ids, now: u64) needs { crucibled.win.Sys } {
     match effect {
-        .Steer { text, .. } => s.dialect.steer(mut ids, mut s.talk.out, crucibled.speech.Prompt.of(text)),
+        .Steer { .. } => s.dialect.steer(mut ids, mut s.talk.out, prompt),
         .Answer { native, answer, .. } => s.dialect.answer(mut ids, mut s.talk.out, native, answer),
         .Interrupt { turn, .. } => {
             s.stopping = .Some(Stopping { turn: turn.clone(), due: now + STOP })
             s.dialect.interrupt(mut ids, mut s.talk.out)
         },
         .StopBackground { id: task, .. } => s.dialect.stop_background(mut ids, mut s.talk.out, task),
-        .Deliver { text, .. } => {
+        .Deliver { .. } => {
             s.stopping = .None
-            s.dialect.send(mut ids, mut s.talk.out, crucibled.speech.Prompt.of(text))
+            s.dialect.send(mut ids, mut s.talk.out, prompt)
         },
         _ => (),
     }
@@ -480,17 +499,22 @@ priv fn Session.carry_out(mut s: Session, effect: crucibled.state.Effect, mut id
 }
 
 /// Brings the first message of a turn to the thread's session, which is started if there is none like that.
-priv fn Agents.deliver(mut a: Agents, thread: str, text: str, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
+priv fn Agents.deliver(mut a: Agents, thread: str, text: str, attachments: Vec<crucibled.model.Attachment>, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let .Some(kept) = engine.state.threads.get_view(thread) else { return }
     let record = kept.it.clone()
-    let text = engine.told(record, text)
     let now = crucibled.engine.now()
-    try { a.open(record, mut port, now)? } catch {
+    let prompt = try {
+        let prompt = crucibled.speech.Prompt.new(crucibled.quotes.told(text), attachments)?
+        prompt.text = engine.told(record, prompt.text)
+        a.open(record, mut port, now)?
+        prompt
+    } catch {
+        crucibled.Refusal { message, .. } => return engine.hear(thread, .Exited { error: .Some(message) }),
         Failed { why } => return engine.hear(thread, .Exited { error: .Some(why) }),
     }
     let .Some(at) = a.sessions.find_index { it => it.thread == thread } else { return }
-    a.sessions[at].carry_out(.Deliver { thread: thread.clone(), turn: "", text }, mut a.ids, now)
+    a.sessions[at].carry_out(.Deliver { thread: thread.clone(), turn: "", text: "", attachments: [] }, prompt, mut a.ids, now)
 }
 
 /// What a thread's session is opened with.

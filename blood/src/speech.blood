@@ -129,6 +129,25 @@ pub struct Prompt {
 }
 
 pub fn Prompt.of(text: str) -> Prompt { Prompt { text: text.clone(), images: [], calls: .None } }
+/// With the names of the files that came with it. Reads the images.
+pub fn Prompt.new(text: str, attachments: Vec<crucibled.model.Attachment>) -> Prompt needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let prompt = Prompt.of(text)
+    let named = false
+    for it in attachments {
+        if it.image { continue }
+        if !named { prompt.text.push(if std.text.trim(text) == "" { "Attached files:" } else { "\n\nAttached files:" }) }
+        named = true
+        prompt.text.push("\n${it.path}")
+    }
+    for it in attachments {
+        if !it.image { continue }
+        let bytes = try { std.sys.Fs.read(it.path)? } catch { std.sys.IoError { .. } => fail crucibled.conflict("the image ${it.name} is gone") }
+        let .Some(kind) = media(bytes.view_of()) else { fail crucibled.conflict("${it.name} is not an image") }
+        prompt.images.push(Image { path: it.path.clone(), media: kind, data: std.enc.base64_str(bytes.view_of(), .Standard) })
+    }
+    prompt
+}
+
 pub fn Prompt.is_empty(p: Prompt) -> bool { p.text == "" && p.images.len() == 0 }
 
 /// Whether it asks to sum up the conversation.

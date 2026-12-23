@@ -90,12 +90,26 @@ pub struct Turn {
     pub error: Option<str>,
     /// The agent began it without a message from the user.
     pub on_its_own: bool = false,
+    /// Another agent worked in the same folder meanwhile, so its changes cannot be told apart.
+    pub shared: bool = false,
     /// Only sums up the conversation.
     pub compacts: bool = false,
     /// Its session knows nothing of the turns before.
     pub fresh: bool = false,
     @std.Json(omit_empty: true) pub using: Option<Using>,
     @std.Json(omit_empty: true) pub at: Option<Point>,
+}
+
+/// The window of a subscription that stopped it. Of several, the one that starts over last.
+pub fn Turn.stopped_by(t: Turn) -> Option<Limit> {
+    let last: Option<Limit> = .None
+    if t.state != .Failed || t.usage is .None { return last }
+    if t.usage is .Some(usage) {
+        for it in usage.limits {
+            if it.reached && (last is .None || last is .Some(before) && (it.resets ?? 0) >= (before.resets ?? 0)) { last = .Some(it.clone()) }
+        }
+    }
+    last
 }
 
 @derive(std.Json, std.Eq, Copy)
@@ -137,18 +151,80 @@ pub struct Retry {
     pub state: ToolState,
 }
 
+/// Something the user gave to a message.
+@derive(std.Json, std.Eq)
+pub struct Attachment {
+    pub name: str,
+    /// Where the daemon runs.
+    pub path: str,
+    /// The model sees it. Any other file is for the agent to read.
+    pub image: bool = false,
+}
+
+/// A page of HTML that an agent drew for the conversation, such as a chart.
+@derive(std.Json)
+pub struct Page { pub title: str, pub path: str, pub height: u32 = 0 }
+
+@derive(std.Json, std.Eq)
+pub struct FlowPhase { pub index: u64, pub title: str }
+
+@derive(std.Json, std.Eq)
+pub struct FlowAgent {
+    pub index: u64,
+    pub name: str,
+    /// The index of its phase.
+    pub phase: Option<u64>,
+    pub model: Option<str>,
+    /// How often it was begun.
+    pub attempt: u64 = 0,
+    /// `None` while it waits for its turn.
+    pub state: Option<ToolState>,
+    pub started: Option<u64>,
+    pub ended: Option<u64>,
+    pub task: str = "",
+    /// What it came back with, or why it failed.
+    pub result: str = "",
+}
+
+/// Work that an agent splits up among several others in phases.
+@derive(std.Json, std.Eq)
+pub struct Flow {
+    /// The provider's id for the call that began it.
+    pub call: str,
+    pub name: str,
+    pub about: str = "",
+    /// The program that says who does what.
+    pub script: str = "",
+    @std.Json(default: true) pub phases: Vec<FlowPhase>,
+    @std.Json(default: true) pub agents: Vec<FlowAgent>,
+    pub state: ToolState,
+}
+
+/// No agent goes on when the whole does not.
+pub fn Flow.end(mut f: Flow, state: ToolState, now: Option<u64>) {
+    f.state = state
+    for it in mut f.agents {
+        if it.state is .Some(now) && now != .Running { continue }
+        it.ended = if it.started is .Some(_) { now } else { .None }
+        it.state = .Some(.Cancelled)
+    }
+}
+
 /// What is said or done in a turn.
 @derive(std.Json)
 @std.Json(tag: "kind", rename_all: "snake_case")
 pub enum ItemKind {
-    User { text: str },
+    User { text: str, @std.Json(omit_empty: true, default: true) attachments: Vec<Attachment> },
     Text { text: str },
     Thinking { text: str, done: bool = false },
     Tool(Tool),
     /// What a subagent said, to the agent that asked it.
     Said { text: str, parent: str },
     Notice { text: str },
+    Page(Page),
     Retry(Retry),
+    /// Goes on when its turn is over, for as long as the session lives.
+    Flow(Flow),
 }
 
 /// Whether it can still change on its own.
@@ -156,6 +232,7 @@ pub fn ItemKind.is_open(k: ItemKind) -> bool {
     match k {
         .Tool(it) => it.state == .Running,
         .Retry(it) => it.state == .Running,
+        .Flow(it) => it.state == .Running,
         .Thinking { done, .. } => !done,
         _ => false,
     }
@@ -209,6 +286,8 @@ pub fn Item.write(it: Item) -> str {
     let kind = match it.kind {
         .Tool(tool) => joined("{\"kind\":\"tool\"}", std.json.encode(tool)),
         .Retry(retry) => joined("{\"kind\":\"retry\"}", std.json.encode(retry)),
+        .Page(page) => joined("{\"kind\":\"page\"}", std.json.encode(page)),
+        .Flow(flow) => joined("{\"kind\":\"flow\"}", std.json.encode(flow)),
         kind => std.json.encode(kind),
     }
     joined(std.json.encode(head), kind)
@@ -219,6 +298,8 @@ pub fn Item.read(text: str) -> Item fails { std.json.Bad } {
     let kind: ItemKind = match std.json.Cursor.new(text).field("kind")?.as_str()? {
         "tool" => .Tool(std.json.decode<Tool>(text)?),
         "retry" => .Retry(std.json.decode<Retry>(text)?),
+        "page" => .Page(std.json.decode<Page>(text)?),
+        "flow" => .Flow(std.json.decode<Flow>(text)?),
         _ => std.json.decode<ItemKind>(text)?,
     }
     Item { id: head.id, thread: head.thread, turn: head.turn, started: head.started, ended: head.ended, kind }
@@ -234,6 +315,10 @@ pub fn Item.closed(move it: Item, state: TurnState, now: u64) -> Item {
         .Tool(tool) => .Tool(Tool { state: if state == .Finished { .Done } else { .Cancelled }, ..tool }),
         .Thinking { text, .. } => .Thinking { text, done: true },
         .Retry(retry) => .Retry(Retry { state: if state == .Finished { .Done } else if state == .Failed { .Failed } else { .Cancelled }, ..retry }),
+        .Flow(flow) => {
+            flow.end(.Cancelled, .Some(now))
+            .Flow(flow)
+        },
         other => other,
     }
     Item { id, thread, turn, started, ended: .Some(now), kind }
@@ -250,13 +335,38 @@ pub struct Question {
     @std.Json(default: true) pub options: Vec<Choice>,
 }
 
+/// Something secret that an agent wants to use without seeing it.
+@derive(std.Json, std.Eq)
+pub struct SecretField {
+    /// What the agent knows it by. Empty for the single value of a wish without fields.
+    pub name: str,
+    pub label: str,
+    @std.Json(omit_empty: true) pub placeholder: Option<str>,
+    /// Whether it is shown while it is typed, such as an address.
+    pub plain: bool = false,
+    pub optional: bool = false,
+}
+
+@derive(std.Json, std.Eq)
+pub struct SecretWish {
+    pub label: str,
+    /// What it is for, and where to get it.
+    pub reason: str = "",
+    /// The page where the user finds it.
+    @std.Json(omit_empty: true) pub url: Option<str>,
+    @std.Json(omit_empty: true) pub placeholder: Option<str>,
+    /// Without any it is about a single value.
+    @std.Json(omit_empty: true, default: true) pub fields: Vec<SecretField>,
+}
+
 /// What an agent asks for.
 @derive(std.Json)
 @std.Json(tag: "kind", rename_all: "snake_case")
 pub enum RequestKind {
-    Permission { tool: str, class: ToolClass, title: str, @std.Json(raw: true) input: str, lasting: bool = false },
+    Permission { tool: str, class: ToolClass, title: str, @std.Json(raw: true) input: str, lasting: bool = false, @std.Json(omit_empty: true) always: Option<str> = Option.None },
     Question { questions: Vec<Question> },
     Plan { plan: str },
+    Secret(SecretWish),
 }
 
 pub struct Request {
@@ -275,18 +385,32 @@ priv struct RequestHead { id: str, thread: str, turn: str, generation: u64, nati
 
 pub fn Request.write(it: Request) -> str {
     let head = RequestHead { id: it.id.clone(), thread: it.thread.clone(), turn: it.turn.clone(), generation: it.generation, native: it.native.clone() }
-    joined(std.json.encode(head), std.json.encode(it.kind))
+    let kind = match it.kind {
+        .Secret(wish) => joined("{\"kind\":\"secret\"}", std.json.encode(wish)),
+        kind => std.json.encode(kind),
+    }
+    joined(std.json.encode(head), kind)
 }
 
 pub fn Request.read(text: str) -> Request fails { std.json.Bad } {
     let it = std.json.decode<RequestHead>(text)?
-    Request { id: it.id, thread: it.thread, turn: it.turn, generation: it.generation, native: it.native, kind: std.json.decode<RequestKind>(text)? }
+    let kind: RequestKind = if std.json.Cursor.new(text).field("kind")?.as_str()? == "secret" { .Secret(std.json.decode<SecretWish>(text)?) } else { std.json.decode<RequestKind>(text)? }
+    Request { id: it.id, thread: it.thread, turn: it.turn, generation: it.generation, native: it.native, kind }
 }
 
 /// The user's decision, for exactly the request it names.
 @derive(std.Json)
 @std.Json(tag: "answer", rename_all: "snake_case")
-pub enum Answer { Allow, AllowSession, AllowAlways, Deny { reason: str = "" }, Choices { choices: Vec<Vec<str>> } }
+pub enum Answer {
+    Allow,
+    AllowSession,
+    /// This tool of Crucible for good in the project of the thread.
+    AllowAlways,
+    Deny { reason: str = "" },
+    Choices { choices: Vec<Vec<str>> },
+    /// Where the daemon has put the values that were asked for, by the names of the fields.
+    Saved { files: std.Map<str, str> },
+}
 
 /// How a message reaches a thread that is already working.
 @derive(std.Json, std.Eq, Copy)

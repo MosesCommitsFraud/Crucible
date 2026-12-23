@@ -5,11 +5,13 @@ namespace crucibled.state
 /// What is to be done outside, once what happened is stored.
 pub enum Effect {
     /// The first message of a turn.
-    Deliver { thread: str, turn: str, text: str },
+    Deliver { thread: str, turn: str, text: str, attachments: Vec<crucibled.model.Attachment> },
     /// The same once more, to a new session.
     Again { thread: str, turn: str },
-    Steer { thread: str, text: str },
+    Steer { thread: str, text: str, attachments: Vec<crucibled.model.Attachment> },
     Answer { thread: str, native: str, answer: crucibled.model.Answer },
+    /// From now on the agents of the thread's account may use this tool of Crucible in its project without asking.
+    Remember { thread: str, tool: str },
     Interrupt { thread: str, turn: str },
     /// The stop was not confirmed.
     Kill { thread: str },
@@ -64,27 +66,69 @@ pub enum Heard {
 @derive(std.Json)
 @std.Json(tag: "command", rename_all: "snake_case")
 pub enum Order {
-    Send { thread: str, text: str, delivery: crucibled.model.Delivery = crucibled.model.Delivery.Queue },
+    Send { thread: str, text: str, @std.Json(default: true) attachments: Vec<crucibled.model.Attachment>, delivery: crucibled.model.Delivery = crucibled.model.Delivery.Queue },
     Compact { thread: str, idle: bool = false },
     Unqueue { thread: str, turn: str },
-    ChangeQueued { thread: str, turn: str, text: str },
+    ChangeQueued { thread: str, turn: str, text: str, @std.Json(default: true) attachments: Vec<crucibled.model.Attachment> },
     MoveQueued { thread: str, turn: str, before: Option<str> },
     Answer { thread: str, request: str, answer: crucibled.model.Answer },
     Stop { thread: str },
     StopBackground { thread: str, id: str },
     Restart { thread: str },
+    GoBack { thread: str, turn: Option<str> },
+    Fork { id: str, thread: str, before: Option<str>, branch: Option<str>, side: bool = false },
+    MergeBack { thread: str },
+    WorkOn { thread: str, on: Option<crucibled.model.WorkOn> },
+    Watch { thread: str, on: bool },
+    Told { thread: str, told: Vec<str>, since: u64 },
+    Resume { thread: str, turn: str, resumes: bool },
+    Link { thread: str, project: str, @std.Json(raw: true) item: str },
+    Unlink { thread: str, link: crucibled.model.LinkKey },
+    SetDefaults { defaults: crucibled.overview.Defaults },
+    SetTrees { trees: crucibled.overview.Trees },
+    SetRepos { repos: crucibled.overview.Repos },
+}
+
+/// How a thread's agent takes a message about its goal.
+@derive(std.Eq, Copy)
+pub enum Goals {
+    /// Like any other message.
+    Unknown,
+    /// Only while it rests, and it cannot pause one.
+    Resting,
+    /// At any time.
+    Always,
+}
+
+/// What a decision needs to know from outside.
+pub struct Around {
+    /// The agent takes messages into a running turn.
+    pub steer: bool = false,
+    /// It says when it has read one.
+    pub reads: bool = false,
+    pub goals: Goals = Goals.Unknown,
+    /// What was said in the thread, for going back, branching off and bringing back.
+    pub turns: Vec<crucibled.model.Turn> = [],
+    pub items: Vec<crucibled.model.Item> = [],
+    /// Where a new thread works, if not in the same folder.
+    pub workdir: Option<str> = Option.None,
+    /// What is told of a thread that is brought back.
+    pub story: str = "",
 }
 
 /// Whether `name` is an [[Order]].
 pub fn orders(name: str) -> bool {
-    let all: Vec<str> = ["send", "compact", "unqueue", "change_queued", "move_queued", "answer", "stop", "stop_background", "restart"]
+    let all: Vec<str> = [
+        "send", "compact", "unqueue", "change_queued", "move_queued", "answer", "stop", "stop_background", "restart",
+        "go_back", "fork", "merge_back", "work_on", "watch", "told", "resume", "link", "unlink", "set_defaults", "set_trees", "set_repos",
+    ]
     all.contains(name)
 }
 
-pub fn State.follow(s: State, now: u64, mut ids: crucibled.model.Ids, move order: Order) -> Decision
-    fails { crucibled.Refusal, std.Malformed } {
+pub fn State.follow(s: State, now: u64, mut ids: crucibled.model.Ids, move order: Order, around: Around) -> Decision
+    fails { crucibled.Refusal, std.Malformed, std.json.Bad } {
     match move order {
-        .Send { thread: id, text, delivery } => s.send(now, mut ids, id, text, delivery)?,
+        .Send { thread: id, text, attachments, delivery } => s.send(now, mut ids, id, text, attachments, delivery, around)?,
         .Compact { thread: id, idle } => s.compact(now, mut ids, id, idle)?,
         .Unqueue { thread: id, turn } => {
             let it = s.thread(id)?
@@ -92,10 +136,12 @@ pub fn State.follow(s: State, now: u64, mut ids: crucibled.model.Ids, move order
             it.queue = it.queue.filter { known => known.turn != turn }
             thread(it)
         },
-        .ChangeQueued { thread: id, turn, text } => {
-            if std.text.trim(text) == "" { fail crucibled.invalid("the message is empty") }
+        .ChangeQueued { thread: id, turn, text, attachments } => {
+            if std.text.trim(text) == "" && attachments.len() == 0 { fail crucibled.invalid("the message is empty") }
             let it = s.thread(id)?
-            it.queue[queued(it, turn)?].text = text
+            let at = queued(it, turn)?
+            it.queue[at].text = text
+            it.queue[at].attachments = attachments
             thread(it)
         },
         .MoveQueued { thread: id, turn, before } => {
@@ -109,7 +155,7 @@ pub fn State.follow(s: State, now: u64, mut ids: crucibled.model.Ids, move order
             it.queue = put(it.queue, to, moved)
             thread(it)
         },
-        .Answer { thread: id, request, answer } => s.answer(now, mut ids, id, request, answer)?,
+        .Answer { thread: id, request, answer } => s.answer(now, mut ids, id, request, answer, around)?,
         .Stop { thread: id } => s.stop(id)?,
         .StopBackground { thread: id, id: task } => {
             let it = s.thread(id)?
@@ -121,6 +167,52 @@ pub fn State.follow(s: State, now: u64, mut ids: crucibled.model.Ids, move order
             if s.works(id) { fail crucibled.Refusal.because(.Running) }
             Decision { events: [], effects: [Effect.Close { thread: id }] }
         },
+        .GoBack { thread: id, turn } => s.go_back(id, turn, around)?,
+        .Fork { id, thread: from, before, branch, side } => s.fork(now, mut ids, id, from, before, branch, side, around)?,
+        .MergeBack { thread: id } => s.merge_back(id, around.story)?,
+        .WorkOn { thread: id, on } => {
+            let it = s.thread(id)?
+            // An agent that was never told of a machine needs no word that it is here.
+            it.was_away = it.was_away || it.work_on is .Some(_) && it.native is .Some(_)
+            it.work_on = on
+            thread(it)
+        },
+        .Watch { thread: id, on } => {
+            let it = s.thread(id)?
+            if !on { it.watching = .None } else if it.watching is .None { it.watching = .Some(crucibled.model.Watching { told: [], since: now }) }
+            thread(it)
+        },
+        .Told { thread: id, told, since } => {
+            let it = s.thread(id)?
+            let .Some(watching) = it.watching.clone() else { fail crucibled.invalid("the thread is not watched") }
+            for one in told { if !watching.told.contains(one) { watching.told.push(one.clone()) } }
+            watching.told.sort_by { one, other => std.Ord.cmp(one, other) }
+            watching.since = std.num.max(watching.since, since)
+            it.watching = .Some(watching)
+            thread(it)
+        },
+        .Resume { thread: id, turn, resumes } => {
+            let it = s.thread(id)?
+            let turn = crucibled.model.id(turn)?
+            let limited = s.turns.get_view(it.id) is .Some(kept) && kept.it.id == turn && kept.it.stopped_by() is .Some(_)
+            if !limited { fail crucibled.invalid("no limit stopped this turn") }
+            it.resumes = "[\"$turn\",$resumes]"
+            thread(it)
+        },
+        .Link { thread: id, project, item } => s.link(now, id, project, item)?,
+        .Unlink { thread: id, link } => {
+            let it = s.thread(id)?
+            let left: Vec<crucibled.model.Linked> = []
+            for one in it.links { if one.key()? != link { left.push(one.clone()) } }
+            it.links = left
+            thread(it)
+        },
+        .SetDefaults { defaults } => only(crucibled.model.Event.Defaults(defaults.sound()?)),
+        .SetTrees { trees } => {
+            if !crucibled.overview.Trees.is_place(std.text.trim(trees.folder)) { fail crucibled.Refusal.because(.NoWholePath) }
+            only(crucibled.model.Event.Trees(s.trees.followed_by(trees)))
+        },
+        .SetRepos { repos } => only(crucibled.model.Event.Repos(repos.sound())),
     }
 }
 
@@ -153,9 +245,9 @@ fn State.requests_of(s: State, thread: str) -> Vec<str> {
     found
 }
 
-priv fn turn(mut d: Decision, move it: crucibled.model.Turn) { d.events.push(crucibled.model.Event.Turn(it)) }
-priv fn item(mut d: Decision, move it: crucibled.model.Item) { d.events.push(crucibled.model.Event.Item(it)) }
-priv fn record(mut d: Decision, move it: crucibled.model.Thread) { d.events.push(crucibled.model.Event.Thread(it)) }
+fn turn(mut d: Decision, move it: crucibled.model.Turn) { d.events.push(crucibled.model.Event.Turn(it)) }
+fn item(mut d: Decision, move it: crucibled.model.Item) { d.events.push(crucibled.model.Event.Item(it)) }
+fn record(mut d: Decision, move it: crucibled.model.Thread) { d.events.push(crucibled.model.Event.Thread(it)) }
 
 priv fn State.close_requests(s: State, mut d: Decision, thread: str) {
     for request in s.requests_of(thread) {
@@ -181,7 +273,7 @@ fn put(queue: Vec<crucibled.model.Queued>, at: u64, move it: crucibled.model.Que
 
 /// The first line of a message, cut at a word.
 fn title(text: str) -> str {
-    let text = std.text.trim(text)
+    let text = std.text.trim(crucibled.quotes.with_key_names(text)).clone()
     let line = std.text.trim(text[0..std.text.find_byte_in(text, 0, text.len(), '\n')])
     if std.text.char_count(line) <= TITLE_LENGTH { return line }
     let end = 0u64
@@ -206,65 +298,83 @@ priv fn new_turn(thread: crucibled.model.Thread, id: str, now: u64) -> crucibled
 }
 
 /// A thread whose session is gone, with all it had started.
-priv fn without_session(move it: crucibled.model.Thread) -> crucibled.model.Thread {
+fn without_session(move it: crucibled.model.Thread) -> crucibled.model.Thread {
     it.generation += 1
     it.background = []
     it
 }
 
 /// The same where the session ended by itself. The next one hears of what ended with it.
-priv fn cut_off(move it: crucibled.model.Thread) -> crucibled.model.Thread {
+fn cut_off(move it: crucibled.model.Thread) -> crucibled.model.Thread {
     for task in it.background { it.dropped.push(task.clone()) }
     without_session(it)
 }
 
 /// With `fresh` in a session that knows nothing of what was said before.
-priv fn start_turn(mut d: Decision, now: u64, mut ids: crucibled.model.Ids, move thread: crucibled.model.Thread, id: str, text: str, fresh: bool) {
+priv fn start_turn(mut d: Decision, now: u64, mut ids: crucibled.model.Ids, move thread: crucibled.model.Thread, id: str, text: str, attachments: Vec<crucibled.model.Attachment>, fresh: bool) {
     let of = thread.id.clone()
     if fresh {
         d.effects.push(Effect.Close { thread: of.clone() })
         // It finds the files as they are, so there is nothing to tell about them.
-        thread = crucibled.model.Thread { native: .None, restored: false, lost: false, dropped: [], ..without_session(thread) }
+        thread = crucibled.model.Thread { native: .None, from: .None, goal: .None, ahead: false, restored: false, moved: false, lost: false, dropped: [], ..without_session(thread) }
     }
-    if thread.title == "" { thread.title = title(text) }
+    if thread.title == "" {
+        let said = crucibled.quotes.without(text)
+        // An image alone has only its name.
+        if std.text.trim(said) == "" && attachments.len() > 0 { said = attachments[0].name.clone() }
+        thread.title = title(said)
+    }
     thread.state = .Active
     thread.snoozed_until = .None
     thread.updated = now
-    let begun = crucibled.model.Turn { compacts: std.text.trim(text) == COMPACT, fresh, ..new_turn(thread, id, now) }
+    let begun = crucibled.model.Turn { compacts: std.text.trim(text) == COMPACT && attachments.len() == 0, fresh, ..new_turn(thread, id, now) }
     record(mut d, thread)
     turn(mut d, begun)
     if fresh { item(mut d, said(mut ids, of, id, .Notice { text: FRESH })) }
-    item(mut d, said(mut ids, of, id, .User { text: text.clone() }))
-    d.effects.push(Effect.Deliver { thread: of, turn: id.clone(), text: text.clone() })
+    item(mut d, said(mut ids, of, id, .User { text: text.clone(), attachments: attachments.clone() }))
+    d.effects.push(Effect.Deliver { thread: of, turn: id.clone(), text: text.clone(), attachments: attachments.clone() })
 }
 
-fn State.send(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, text: str, delivery: crucibled.model.Delivery) -> Decision
+fn State.send(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, text: str, attachments: Vec<crucibled.model.Attachment>, delivery: crucibled.model.Delivery, around: Around) -> Decision
     fails { crucibled.Refusal, std.Malformed } {
     let thread = s.thread(id)?
     let id = thread.id.clone()
-    if std.text.trim(text) == "" { fail crucibled.invalid("the message is empty") }
+    thread.is_free()?
+    if std.text.trim(text) == "" && attachments.len() == 0 { fail crucibled.invalid("the message is empty") }
     if thread.project is .Some(project) {
         let trusted = s.projects.get_view(project) is .Some(kept) && kept.it.trusted
         if !trusted { fail crucibled.Refusal.because(.Untrusted) }
     }
+    let wish: Option<crucibled.model.GoalWish> = if around.goals == .Resting && attachments.len() == 0 { crucibled.model.GoalWish.read(text) } else { .None }
+    if wish is .Some(it) && (it is .Pause || it is .Resume) { fail crucibled.Refusal.because(.GoalStays) }
     let d = Decision.new()
     let .Some(works) = s.active_turn(id) else {
+        let thread = cut(mut d, thread)
         // A question may have outlived the session that asked it.
         s.close_requests(mut d, id)
         let fresh = delivery == .Fresh
         let turn = ids.next()
-        start_turn(mut d, now, mut ids, thread, turn, text, fresh)
+        start_turn(mut d, now, mut ids, thread, turn, text, attachments, fresh)
+        return d
+    }
+    if wish is .Some(_) {
+        // The work toward a goal ends only with the goal, so waiting for that would be waiting forever.
+        thread.queue = put(thread.queue, 0, crucibled.model.Queued { turn: ids.next(), text: text.clone(), attachments: [] })
+        record(mut d, thread)
+        let stop = s.stop(id)?
+        d.events.append_move(stop.events)
+        d.effects.append_move(stop.effects)
         return d
     }
     // A turn that starts has no agent yet who could be told something.
-    if delivery == .Steer && (works.state == .Running || works.state == .Waiting) && !works.compacts {
-        let told = said(mut ids, id, works.id, .User { text: text.clone() })
-        told.started = .Some(now)
+    if delivery == .Steer && around.steer && (works.state == .Running || works.state == .Waiting) && !works.compacts {
+        let told = said(mut ids, id, works.id, .User { text: text.clone(), attachments: attachments.clone() })
+        if around.reads { told.started = .Some(now) }
         item(mut d, told)
-        d.effects.push(Effect.Steer { thread: id, text: text.clone() })
+        d.effects.push(Effect.Steer { thread: id, text: text.clone(), attachments: attachments.clone() })
         return d
     }
-    thread.queue.push(crucibled.model.Queued { turn: ids.next(), text: text.clone(), fresh: delivery == .Fresh })
+    thread.queue.push(crucibled.model.Queued { turn: ids.next(), text: text.clone(), attachments: attachments.clone(), fresh: delivery == .Fresh })
     record(mut d, thread)
     d
 }
@@ -272,13 +382,15 @@ fn State.send(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, text: s
 fn State.compact(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, idle: bool) -> Decision
     fails { crucibled.Refusal, std.Malformed } {
     let thread = s.thread(id)?
+    thread.is_free()?
     if s.works(thread.id) { fail crucibled.Refusal.because(.Running) }
     let d = Decision.new()
+    let thread = cut(mut d, thread)
     let id = ids.next()
     // Neither a new time nor a place among the active ones: the user did nothing in it.
     turn(mut d, crucibled.model.Turn { on_its_own: true, compacts: true, ..new_turn(thread, id, now) })
     item(mut d, said(mut ids, thread.id, id, .Notice { text: if idle { COMPACTS_IDLE } else { COMPACTS_FIRST } }))
-    d.effects.push(Effect.Deliver { thread: thread.id.clone(), turn: id, text: COMPACT })
+    d.effects.push(Effect.Deliver { thread: thread.id.clone(), turn: id, text: COMPACT, attachments: [] })
     d
 }
 
@@ -309,13 +421,14 @@ priv fn answered(request: crucibled.model.Request, choices: Vec<Vec<str>>) -> st
     std.text.join(lines, "\n\n")
 }
 
-priv fn fits(kind: crucibled.model.RequestKind, answer: crucibled.model.Answer) -> bool {
+priv fn fits(kind: crucibled.model.RequestKind, answer: crucibled.model.Answer, in_project: bool) -> bool {
     match answer {
         .Deny { .. } => true,
         .Allow => kind is .Permission { .. } || kind is .Plan { .. },
         .AllowSession => kind is .Permission { lasting, .. } && lasting,
-        // Only for tools of Crucible itself, which there are none of here.
-        .AllowAlways => false,
+        // Only a project can keep it.
+        .AllowAlways => in_project && kind is .Permission { always, .. } && always is .Some(_),
+        .Saved { .. } => kind is .Secret(_),
         .Choices { choices } => kind is .Question { questions } && questions.len() == choices.len(),
     }
 }
@@ -328,7 +441,7 @@ priv fn State.resume_if_answered(s: State, mut d: Decision, request: crucibled.m
     }
 }
 
-fn State.answer(s: State, now: u64, mut ids: crucibled.model.Ids, thread: str, request: str, move answer: crucibled.model.Answer) -> Decision
+fn State.answer(s: State, now: u64, mut ids: crucibled.model.Ids, thread: str, request: str, move answer: crucibled.model.Answer, around: Around) -> Decision
     fails { crucibled.Refusal, std.Malformed } {
     let thread = crucibled.model.id(thread)?
     let .Some(kept) = s.requests.get_view(crucibled.model.id(request)?) else { fail crucibled.Refusal.because(.Closed) }
@@ -343,14 +456,20 @@ fn State.answer(s: State, now: u64, mut ids: crucibled.model.Ids, thread: str, r
                 return d
             },
             // The session that asked is gone.
-            .Choices { choices } => return s.send(now, mut ids, thread, answered(request, choices)?, .Queue)?,
+            .Choices { choices } => return s.send(now, mut ids, thread, answered(request, choices)?, [], .Queue, around)?,
             _ => fail crucibled.Refusal.because(.SessionEnded),
         }
     }
-    if s.thread(thread)?.generation != request.generation { fail crucibled.Refusal.because(.SessionEnded) }
-    if !fits(request.kind, answer) { fail crucibled.invalid("this answer does not fit the request") }
+    let of = s.thread(thread)?
+    if of.generation != request.generation { fail crucibled.Refusal.because(.SessionEnded) }
+    if !fits(request.kind, answer, of.project is .Some(_)) { fail crucibled.invalid("this answer does not fit the request") }
     d.events.push(closed)
     s.resume_if_answered(mut d, request)
+    // To the agent it is a yes to this one call.
+    if answer is .AllowAlways && request.kind is .Permission { always, .. } && always is .Some(tool) {
+        d.effects.push(Effect.Remember { thread: thread.clone(), tool: tool.clone() })
+        answer = .Allow
+    }
     d.effects.push(Effect.Answer { thread, native: request.native, answer })
     d
 }
@@ -361,7 +480,7 @@ priv fn running(mut d: Decision, works: Option<crucibled.model.Turn>) {
 }
 
 /// What an agent says of its work in a thread. What it says of a turn that has ended comes late and changes nothing.
-pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, move heard: Heard) -> Decision {
+pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, goals: Goals, id: str, move heard: Heard) -> Decision {
     let d = Decision.new()
     let .Some(kept) = s.threads.get_view(id) else { return d }
     let thread = kept.it.clone()
@@ -373,26 +492,34 @@ pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, mov
         _ => false,
     }
     // Nothing but the request to sum up is in that message.
-    if reads && works is .Some(it) && !it.compacts && (thread.lost || thread.restored || thread.dropped.len() > 0) {
+    let untold = thread.lost || thread.restored || thread.dropped.len() > 0 || thread.moved || thread.ahead || thread.merged.len() > 0 || thread.came is .Some(it) && it.story is .Some(_)
+    if reads && works is .Some(it) && !it.compacts && untold {
         thread.restored = false
         thread.lost = false
         thread.dropped = []
+        thread.moved = false
+        thread.ahead = false
+        thread.merged = []
+        if thread.came is .Some(it) { thread.came = .Some(crucibled.model.Came { story: .None, ..it.clone() }) }
         record(mut d, thread.clone())
     }
     match move heard {
         .Session { native } => {
-            if thread.native != Option.Some(native.clone()) { record(mut d, crucibled.model.Thread { native: .Some(native), ..thread }) }
+            if thread.native != Option.Some(native.clone()) { record(mut d, crucibled.model.Thread { native: .Some(native), from: .None, ..thread }) }
         },
         .Working => running(mut d, works),
         .Item { id: it, kind } => {
-            let .Some(of) = works else { return d }
-            running(mut d, .Some(of.clone()))
-            let open = kind.is_open()
             let known = s.open_items.get_view(it)
+            let of = if works is .Some(of) { of.id.clone() } else { "" }
+            // A workflow goes on when its turn is over.
+            if known is .Some(before) && kind is .Flow(_) { of = before.turn.clone() }
+            if of == "" { return d }
+            running(mut d, works)
+            let open = kind.is_open()
             let since: Option<u64> = if open { .Some(now) } else { .None }
             let started = if known is .Some(before) { before.started } else { since }
             let ended: Option<u64> = if known is .Some(_) && !open { .Some(now) } else { .None }
-            item(mut d, crucibled.model.Item { id: it, thread: id.clone(), turn: of.id, started, ended, kind })
+            item(mut d, crucibled.model.Item { id: it, thread: id.clone(), turn: of, started, ended, kind })
         },
         .Read => {
             // Their ids count up with the time.
@@ -445,14 +572,17 @@ pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, mov
         .TurnEnded { how, usage } => {
             let .Some(of) = works else { return d }
             let (state, error) = outcome(of, how)
-            s.end_turn(mut d, now, mut ids, thread, state, error, usage)
+            s.end_turn(mut d, now, mut ids, goals, thread, state, error, usage)
         },
         .OwnTurn { turn: own } => {
             // The user was faster. What the agent does now is shown as a part of their turn.
             if works is .Some(_) { return d }
             thread.state = .Active
             thread.snoozed_until = .None
+            thread.resumes = ""
             thread.updated = now
+            // It goes on from where it is, not from where the user went back to.
+            thread.rewound = .None
             let begun = crucibled.model.Turn { on_its_own: true, state: .Running, ..new_turn(thread, own, now) }
             record(mut d, thread)
             turn(mut d, begun)
@@ -461,7 +591,7 @@ pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, mov
             let .Some(of) = works else { return d }
             if of.id != own { return d }
             let (state, error) = outcome(of, how)
-            s.end_turn(mut d, now, mut ids, thread, state, error, usage)
+            s.end_turn(mut d, now, mut ids, goals, thread, state, error, usage)
         },
         .Background { tasks } => {
             for task in mut tasks {
@@ -481,24 +611,24 @@ pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, mov
                 item(mut d, said(mut ids, id, of.id, .Notice { text: LOST }))
                 d.effects.push(Effect.Again { thread: id.clone(), turn: of.id.clone() })
             } else {
-                s.gone(mut d, now, mut ids, thread, error)
+                s.gone(mut d, now, mut ids, goals, thread, error)
             }
         },
-        .Exited { error } => s.gone(mut d, now, mut ids, thread, error),
+        .Exited { error } => s.gone(mut d, now, mut ids, goals, thread, error),
     }
     d
 }
 
 /// The session of the thread is gone.
-priv fn State.gone(s: State, mut d: Decision, now: u64, mut ids: crucibled.model.Ids, move thread: crucibled.model.Thread, move error: Option<str>) {
+priv fn State.gone(s: State, mut d: Decision, now: u64, mut ids: crucibled.model.Ids, goals: Goals, move thread: crucibled.model.Thread, move error: Option<str>) {
     let works = s.active_turn(thread.id)
     let next = cut_off(thread)
     match works {
         .Some(of) => {
             if of.state == .Stopping {
-                s.end_turn(mut d, now, mut ids, next, .Stopped, .None, .None)
+                s.end_turn(mut d, now, mut ids, goals, next, .Stopped, .None, .None)
             } else {
-                s.end_turn(mut d, now, mut ids, next, .Interrupted, error, .None)
+                s.end_turn(mut d, now, mut ids, goals, next, .Interrupted, error, .None)
             }
         },
         .None => record(mut d, next),
@@ -521,6 +651,7 @@ priv fn State.end_turn(
     mut d: Decision,
     now: u64,
     mut ids: crucibled.model.Ids,
+    goals: Goals,
     move thread: crucibled.model.Thread,
     state: crucibled.model.TurnState,
     move error: Option<str>,
@@ -531,10 +662,10 @@ priv fn State.end_turn(
     let unread: Vec<crucibled.model.Queued> = []
     let unsaid: Vec<str> = []
     s.open_items.for_each { _, it =>
-        if it.thread == thread.id {
-            if it.is_unread() && it.kind is .User { text } {
+        if it.thread == thread.id && !(it.kind is .Flow(_)) {
+            if it.is_unread() && it.kind is .User { text, attachments } {
                 unsaid.push(it.id.clone())
-                unread.push(crucibled.model.Queued { turn: "", text: text.clone() })
+                unread.push(crucibled.model.Queued { turn: "", text: text.clone(), attachments: attachments.clone() })
             } else {
                 item(mut d, it.clone().closed(state, now))
             }
@@ -544,7 +675,7 @@ priv fn State.end_turn(
     for i in 0..unread.len() {
         let at = unread.len() - 1 - i
         d.events.push(crucibled.model.Event.Unsaid { thread: thread.id.clone(), item: unsaid[at].clone() })
-        thread.queue = put(thread.queue, 0, crucibled.model.Queued { turn: ids.next(), text: unread[at].text.clone() })
+        thread.queue = put(thread.queue, 0, crucibled.model.Queued { turn: ids.next(), text: unread[at].text.clone(), attachments: unread[at].attachments.clone() })
     }
     let full: Option<crucibled.model.Usage> = match move usage {
         .Some(it) => {
@@ -556,10 +687,12 @@ priv fn State.end_turn(
     turn(mut d, crucibled.model.Turn { state, ended: .Some(now), error, usage: full, ..of })
     thread.unread = true
     thread.updated = now
-    if state == .Finished && thread.queue.len() > 0 {
+    // One about the goal is what the turn was stopped for.
+    let asks = state == .Stopped && goals == .Resting && thread.queue.len() > 0 && crucibled.model.GoalWish.read(thread.queue[0].text) is .Some(_)
+    if (state == .Finished || asks) && thread.queue.len() > 0 {
         let next = thread.queue[0].clone()
         thread.queue = thread.queue.filter { it => it.turn != next.turn }
-        start_turn(mut d, now, mut ids, thread, next.turn, next.text, next.fresh)
+        start_turn(mut d, now, mut ids, thread, next.turn, next.text, next.attachments, next.fresh)
     } else {
         record(mut d, thread)
     }
@@ -595,7 +728,7 @@ pub fn State.cut_short(s: State) -> Vec<Cut> {
 pub fn State.go_on(s: State, now: u64, mut ids: crucibled.model.Ids, cut: Cut) -> Option<Decision> {
     let .Some(last) = s.turns.get_view(cut.thread) else { return .None }
     let .Some(kept) = s.threads.get_view(cut.thread) else { return .None }
-    if !s.terms.carry_on || last.it.id != cut.turn || last.it.state != .Interrupted || kept.it.state != .Active { return .None }
+    if !s.terms.carry_on || last.it.id != cut.turn || last.it.state != .Interrupted || kept.it.state != .Active || kept.it.gone is .Some(_) { return .None }
     if kept.it.snoozed_until is .Some(until) && until > now { return .None }
     if cut.unheard {
         let d = Decision.new()
@@ -603,7 +736,7 @@ pub fn State.go_on(s: State, now: u64, mut ids: crucibled.model.Ids, cut: Cut) -
         d.effects.push(Effect.Again { thread: cut.thread.clone(), turn: cut.turn.clone() })
         return .Some(d)
     }
-    try { .Some(s.send(now, mut ids, cut.thread, CUT_SHORT, .Queue)?) } catch { _ => .None }
+    try { .Some(s.send(now, mut ids, cut.thread, CUT_SHORT, [], .Queue, Around {})?) } catch { _ => .None }
 }
 
 /// The daemon that owned the turns went away.
@@ -616,10 +749,10 @@ pub fn State.recover(s: State, now: u64, mut ids: crucibled.model.Ids) -> Decisi
             continue
         }
         let ended = Decision.new()
-        s.end_turn(mut ended, now, mut ids, cut_off(kept.it.clone()), .Interrupted, .None, .None)
+        s.end_turn(mut ended, now, mut ids, .Unknown, cut_off(kept.it.clone()), .Interrupted, .None, .None)
         for event in move ended.events {
             // Nobody can answer the agent any more, but it can be told the answers.
-            let stays = event is .RequestClosed { request, .. } && s.requests.get_view(request) is .Some(asked) && asked.it.kind is .Question { .. }
+            let stays = kept.it.side is .None && event is .RequestClosed { request, .. } && s.requests.get_view(request) is .Some(asked) && asked.it.kind is .Question { .. }
             if !stays { d.events.push(event) }
         }
     }

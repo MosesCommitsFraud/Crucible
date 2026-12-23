@@ -26,7 +26,14 @@ priv const SECOND: str = """
     CREATE INDEX pieces_of_item ON pieces (thread, item, position);
     UPDATE schema SET version = 2;
     """
-priv const VERSION: i64 = 2
+/// What the user set for new threads, worktrees and repositories.
+priv const THIRD: str = """
+    CREATE TABLE defaults (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;
+    CREATE TABLE trees (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;
+    CREATE TABLE repos (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;
+    UPDATE schema SET version = 3;
+    """
+priv const VERSION: i64 = 3
 /// How many events a client that comes back can catch up on. A few more may be there.
 priv const EVENT_WINDOW: u64 = 20_000
 priv const SPARE_EVENTS: u64 = 1000
@@ -60,6 +67,7 @@ pub fn Store.open(folder: str, now: u64) -> Store needs { std.sys.Fs } fails { T
         let _ = db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -2048;")?
         if found < 1 { let _ = db.exec("BEGIN; $FIRST COMMIT;")? }
         if found < 2 { let _ = db.exec("BEGIN; $SECOND COMMIT;")? }
+        if found < 3 { let _ = db.exec("BEGIN; $THIRD COMMIT;")? }
         forget_receipts(mut db, now)?
         let seq = number(mut db, "SELECT coalesce(max(seq), 0) FROM events")?.to_u64()
         let first = number(mut db, "SELECT coalesce(min(seq), 1) FROM events")?.to_u64()
@@ -128,6 +136,9 @@ pub fn Store.load(mut s: Store) -> crucibled.state.State needs { std.sys.Fs } fa
             state.threads.insert(it.id.clone(), crucibled.state.Kept { it, text: data })
         }
         for data in s.records("terms")? { state.terms = std.json.decode<crucibled.overview.Terms>(data)? }
+        for data in s.records("defaults")? { state.defaults = std.json.decode<crucibled.overview.Defaults>(data)? }
+        for data in s.records("trees")? { state.trees = std.json.decode<crucibled.overview.Trees>(data)? }
+        for data in s.records("repos")? { state.repos = std.json.decode<crucibled.overview.Repos>(data)? }
         for data in move s.column("SELECT data FROM turns WHERE position IN (SELECT max(position) FROM turns GROUP BY thread)", [])? {
             let it = std.json.decode<crucibled.model.Turn>(data)?
             state.turns.insert(it.thread.clone(), crucibled.state.Kept { it, text: data })
@@ -262,6 +273,9 @@ priv fn Store.record(mut s: Store, event: crucibled.model.Event, data: str) need
         .Project(it) => s.put("projects", it.id, data)?,
         .ProjectRemoved { id } => s.remove("projects", id)?,
         .Terms(_) => s.put("terms", "all", data)?,
+        .Defaults(_) => s.put("defaults", "all", data)?,
+        .Trees(_) => s.put("trees", "all", data)?,
+        .Repos(_) => s.put("repos", "all", data)?,
         .Thread(it) => s.put("threads", it.id, data)?,
         .ThreadRemoved { id } => {
             s.remove("threads", id)?
@@ -282,6 +296,7 @@ priv fn Store.record(mut s: Store, event: crucibled.model.Event, data: str) need
             let _ = s.db.exec_params("INSERT INTO pieces (thread, item, text) VALUES (?1, ?2, ?3)", [text(thread), text(item), text(more)])?
         },
         .Unsaid { item, .. } => s.remove("items", item)?,
+        .Cut { thread, turn } => s.cut(thread, turn)?,
         .RequestOpened(it) => s.put_in("requests", it.id, it.thread, data)?,
         .RequestClosed { request, .. } => s.remove("requests", request)?,
     }
@@ -294,9 +309,22 @@ priv fn about(event: crucibled.model.Event) -> bsqlite.OwnedVal {
         .Turn(it) => text(it.thread),
         .Item(it) => text(it.thread),
         .RequestOpened(it) => text(it.thread),
-        .Append { thread, .. } | .Unsaid { thread, .. } | .RequestClosed { thread, .. } => text(thread),
+        .Append { thread, .. } | .Unsaid { thread, .. } | .Cut { thread, .. } | .RequestClosed { thread, .. } => text(thread),
         _ => bsqlite.OwnedVal.Null,
     }
+}
+
+/// Removes a turn and all after it, with what was said in them.
+priv fn Store.cut(mut s: Store, thread: str, turn: str) needs { std.sys.Fs } fails { bsqlite.Error, std.json.Bad } {
+    let gone = s.column("SELECT id FROM turns WHERE thread = ?1 AND position >= (SELECT position FROM turns WHERE id = ?2 AND thread = ?1)", [text(thread), text(turn)])?
+    if gone.len() == 0 { return }
+    for data in s.column("SELECT data FROM items WHERE thread = ?1", [text(thread)])? {
+        let it = crucibled.model.Item.read(data)?
+        if !gone.contains(it.turn) { continue }
+        let _ = s.db.exec_params("DELETE FROM pieces WHERE thread = ?1 AND item = ?2", [text(thread), text(it.id)])?
+        s.remove("items", it.id)?
+    }
+    for id in gone { s.remove("turns", id)? }
 }
 
 priv fn Store.put_in(mut s: Store, table: str, id: str, thread: str, data: str) needs { std.sys.Fs } fails { bsqlite.Error } {

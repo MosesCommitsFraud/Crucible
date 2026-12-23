@@ -1,11 +1,35 @@
 /// Owns the state and the database, and answers for them.
 namespace crucibled.engine
 
+/// An account, and what the engine has to know of it.
+pub struct Member {
+    pub id: str,
+    /// The id of its program, such as `claude`.
+    pub kind: str,
+    pub steer: bool = false,
+    pub reads: bool = false,
+    pub fork: bool = false,
+    /// Whether nothing starts with it, and in which projects that is otherwise.
+    pub off: bool = false,
+    pub projects: std.Map<str, bool>,
+    /// Its program is being updated.
+    pub held: bool = false,
+}
+
+fn Member.goals(m: Member) -> crucibled.state.Goals {
+    match m.kind {
+        "codex" => .Always,
+        "claude" => .Resting,
+        _ => .Unknown,
+    }
+}
+
 pub linear struct Engine {
     pub state: crucibled.state.State,
     priv store: crucibled.store.Store,
-    pub usual: crucibled.overview.Usual,
     folder: str,
+    /// The user's own folder.
+    pub home: str,
     pub log: str,
     /// What happened and was not told to the clients yet.
     pub news: Vec<crucibled.store.Numbered>,
@@ -19,7 +43,7 @@ pub linear struct Engine {
     /// What the terminals of threads and projects have to follow.
     pub fates: Vec<Fate>,
     /// The accounts a thread can be made with.
-    pub accounts: Vec<str>,
+    pub accounts: Vec<Member>,
     /// Folders that nobody needs any more.
     pub trash: Vec<str>,
     ids: crucibled.model.Ids,
@@ -30,7 +54,7 @@ pub fn Engine.open(folder: str, log: str) -> Engine needs { std.sys.Fs, std.sys.
     let store = crucibled.store.Store.open(folder, now())?
     errdefer crucibled.store.Store.close(move store)
     let state = store.load()?
-    Engine { state, store: move store, usual: crucibled.overview.Usual.new(), folder: folder.clone(), log: log.clone(), news: [], broken: false, todo: [], moments: [], fates: [], accounts: [], trash: [], ids: crucibled.model.Ids.new() }
+    Engine { state, store: move store, folder: folder.clone(), home: "", log: log.clone(), news: [], broken: false, todo: [], moments: [], fates: [], accounts: [], trash: [], ids: crucibled.model.Ids.new() }
 }
 
 pub fn Engine.close(move e: Engine) needs { std.sys.Fs } {
@@ -61,22 +85,85 @@ pub fn Engine.run(mut e: Engine, id: str, body: [u8]) -> u64
     }
     if crucibled.state.orders(name) {
         let order = std.json.decode<crucibled.state.Order>(given.body)?
+        let around = e.around(order)?
         e.ids.renew()
-        let decision = e.state.follow(now(), mut e.ids, order)?
+        let decision = e.state.follow(now(), mut e.ids, order, around)?
         e.step(.Some(given), decision)?
         return e.store.seq
     }
     if !crucibled.state.knows(name) { fail crucibled.unknown(name) }
     let command = std.json.decode<crucibled.state.Command>(given.body)?
     let looks: Option<str> = .None
-    if command is .TrustProject { project, trusted } && trusted { looks = .Some(project.clone()) }
+    let distrusts = ""
+    if command is .TrustProject { project, trusted } { if trusted { looks = .Some(project.clone()) } else { distrusts = crucibled.model.id(project)? } }
     let command = e.placed(move command)?
     e.ids.renew()
     let decision = e.state.decide(now(), mut e.ids, command)?
     e.step(.Some(given), decision)?
     let seq = e.store.seq
     if looks is .Some(project) { e.look_at(crucibled.model.id(project)?)? }
+    // A resting agent would still use what it found there.
+    if distrusts != "" {
+        let theirs: Vec<str> = []
+        e.state.threads.for_each { id, kept => if kept.it.project == Option.Some(distrusts.clone()) { theirs.push(id.clone()) } }
+        for thread in move theirs { e.todo.push(crucibled.state.Effect.Close { thread }) }
+    }
     seq
+}
+
+fn Engine.member(e: Engine, thread: str) -> Option<Member> {
+    let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
+    for it in e.accounts { if it.id == kept.it.account { return .Some(it.clone()) } }
+    .None
+}
+
+/// What the rules need to know for an order besides the state. Says no where the thread's account cannot do it.
+priv fn Engine.around(mut e: Engine, order: crucibled.state.Order) -> crucibled.state.Around
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.Malformed } {
+    let around = crucibled.state.Around {}
+    match order {
+        .Send { thread, .. } | .Compact { thread } => {
+            let thread = crucibled.model.id(thread)?
+            let project: Option<str> = if e.state.threads.get_view(thread) is .Some(kept) { kept.it.project.clone() } else { .None }
+            if e.member(thread) is .Some(it) {
+                let off = it.off
+                if project is .Some(project) && it.projects.get_cloned(project) is .Some(on) { off = !on }
+                if off { fail crucibled.Refusal.because(.AccountOff) }
+                if it.held { fail crucibled.Refusal.because(.Updating) }
+                around.steer = it.steer
+                around.reads = it.reads
+                around.goals = it.goals()
+            }
+            if project is .Some(project) { e.look_at(project)? }
+        },
+        .GoBack { thread, turn } => if turn is .Some(_) { e.in_conversation(mut around, crucibled.model.id(thread)?)? },
+        .Fork { id, thread, branch, .. } => {
+            let thread = crucibled.model.id(thread)?
+            e.in_conversation(mut around, thread)?
+            if branch is .Some(_) {
+                let project = if e.state.threads.get_view(thread) is .Some(kept) { kept.it.project.clone() ?? "" } else { "" }
+                let .Some(of) = e.state.projects.get_view(project) else { fail crucibled.Refusal.because(.NoWorktree) }
+                around.workdir = .Some(e.place_of_tree(crucibled.model.id(id)?, of.it.root))
+            }
+        },
+        .MergeBack { thread } => {
+            let thread = crucibled.model.id(thread)?
+            let since = if e.state.threads.get_view(thread) is .Some(kept) { kept.it.created } else { 0 }
+            let (turns, items) = e.said(thread)
+            around.story = story_since(turns, items, since)
+        },
+        _ => (),
+    }
+    around
+}
+
+/// With what was said in a thread whose agent can go on from any point of it.
+priv fn Engine.in_conversation(mut e: Engine, mut around: crucibled.state.Around, thread: str) needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if !e.state.threads.contains(thread) { fail crucibled.Refusal.because(.NoThread) }
+    if !(e.member(thread) is .Some(it) && it.fork) { fail crucibled.Refusal.because(.NoWayBack) }
+    let (turns, items) = e.said(thread)
+    around.turns = turns
+    around.items = items
 }
 
 priv fn Engine.known(mut e: Engine, given: crucibled.store.Given) -> crucibled.store.Receipt
@@ -89,7 +176,7 @@ priv fn Engine.placed(e: Engine, move command: crucibled.state.Command) -> cruci
     needs { std.sys.Fs } fails { crucibled.Refusal, std.Malformed } {
     match move command {
         .CreateThread { id, project, account, workdir, branch, base, origin, beside, remote, model, effort, mode } => {
-            if !e.accounts.contains(account) { fail crucibled.Refusal.because(.NoAccount) }
+            if (e.accounts.find_index { it => it.id == account }) is .None { fail crucibled.Refusal.because(.NoAccount) }
             if beside is .Some(it) {
                 let theirs = e.state.threads.get_view(crucibled.model.id(it)?)
                 if theirs is .Some(kept) && kept.it.branch is .Some(_) {
@@ -128,7 +215,7 @@ fn Engine.look_at(mut e: Engine, project: str) needs { std.sys.Fs, std.sys.Clock
 /// Stores what happened, and only then lets it count.
 fn Engine.step(mut e: Engine, given: Option<crucibled.store.Given>, move decision: crucibled.state.Decision)
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
-    let crucibled.state.Decision { events, effects } = move decision
+    let crucibled.state.Decision { events, effects } = e.state.finished(now(), decision)
     if given is .None && events.len() == 0 {
         for it in move effects { e.todo.push(it) }
         return

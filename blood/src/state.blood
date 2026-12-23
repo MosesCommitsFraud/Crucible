@@ -9,6 +9,9 @@ pub struct State {
     pub projects: std.BTreeMap<str, Kept<crucibled.model.Project>>,
     pub threads: std.BTreeMap<str, Kept<crucibled.model.Thread>>,
     pub terms: crucibled.overview.Terms,
+    pub defaults: crucibled.overview.Defaults,
+    pub trees: crucibled.overview.Trees,
+    pub repos: crucibled.overview.Repos,
     /// The latest turn of each thread.
     pub turns: std.BTreeMap<str, Kept<crucibled.model.Turn>>,
     pub requests: std.BTreeMap<str, Kept<crucibled.model.Request>>,
@@ -19,6 +22,7 @@ pub struct State {
 pub fn State.new() -> State {
     State {
         projects: std.BTreeMap.new(), threads: std.BTreeMap.new(), terms: crucibled.overview.Terms.usual(),
+        defaults: crucibled.overview.Defaults.usual(), trees: crucibled.overview.Trees.usual(), repos: crucibled.overview.Repos.usual(),
         turns: std.BTreeMap.new(), requests: std.BTreeMap.new(), open_items: std.BTreeMap.new(),
     }
 }
@@ -28,6 +32,9 @@ pub fn State.apply(mut s: State, move event: crucibled.model.Event, move text: s
         .Project(it) => s.projects.insert(it.id.clone(), Kept { it, text }),
         .ProjectRemoved { id } => { let _ = s.projects.remove(id) },
         .Terms(it) => { s.terms = it },
+        .Defaults(it) => { s.defaults = it },
+        .Trees(it) => { s.trees = it },
+        .Repos(it) => { s.repos = it },
         .Thread(it) => s.threads.insert(it.id.clone(), Kept { it, text }),
         .ThreadRemoved { id } => {
             let _ = s.threads.remove(id)
@@ -46,6 +53,8 @@ pub fn State.apply(mut s: State, move event: crucibled.model.Event, move text: s
             }
         },
         .Unsaid { item, .. } => { let _ = s.open_items.remove(item) },
+        // The one before is only in the conversation. What cuts begins another one at once.
+        .Cut { thread, .. } => { let _ = s.turns.remove(thread) },
         .RequestOpened(it) => s.requests.insert(it.id.clone(), Kept { it, text }),
         .RequestClosed { request, .. } => { let _ = s.requests.remove(request) },
     }
@@ -106,7 +115,7 @@ pub fn knows(name: str) -> bool {
     known.contains(name)
 }
 
-priv fn State.project(s: State, id: str) -> crucibled.model.Project fails { crucibled.Refusal, std.Malformed } {
+fn State.project(s: State, id: str) -> crucibled.model.Project fails { crucibled.Refusal, std.Malformed } {
     match s.projects.get_view(crucibled.model.id(id)?) {
         .Some(kept) => kept.it.clone(),
         .None => fail crucibled.Refusal.because(.NoProject),
@@ -120,7 +129,7 @@ fn State.thread(s: State, id: str) -> crucibled.model.Thread fails { crucibled.R
     }
 }
 
-priv fn State.has_root(s: State, root: str) -> bool {
+fn State.has_root(s: State, root: str) -> bool {
     let found = false
     s.projects.for_each { _, kept => if kept.it.root == root { found = true } }
     found

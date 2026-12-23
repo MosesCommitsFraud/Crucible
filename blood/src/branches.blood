@@ -1,0 +1,189 @@
+/// Going back in a conversation, branching off from it, and what links a thread to other things. As in Rust
+/// (`crates/core/src/decide.rs`).
+namespace crucibled.state
+
+/// Nothing new happens in a thread while it is somewhere else or on its way.
+fn crucibled.model.Thread.is_free(it: crucibled.model.Thread) fails { crucibled.Refusal } {
+    if it.gone is .Some(_) { fail crucibled.Refusal.because(.HandedOver) }
+    if it.came is .Some(came) && !came.open { fail crucibled.Refusal.because(.OtherHandover) }
+}
+
+/// Leaves what the user went back from. The session that knew it ends, and the next one branches off before it.
+fn cut(mut d: Decision, move it: crucibled.model.Thread) -> crucibled.model.Thread {
+    let .Some(back) = it.rewound.clone() else { return it }
+    d.events.push(crucibled.model.Event.Cut { thread: it.id.clone(), turn: back.turn.clone() })
+    d.effects.push(Effect.Close { thread: it.id.clone() })
+    // Files that went back meanwhile are told of already.
+    let ahead = !it.restored
+    crucibled.model.Thread { native: .None, from: back.to, rewound: .None, ahead, goal: .None, ..without_session(it) }
+}
+
+/// Where the conversation stood before a turn, or at its end. `None` if there was nothing yet.
+fn point_before(turns: Vec<crucibled.model.Turn>, before: Option<str>) -> Option<crucibled.model.Point> fails { crucibled.Refusal } {
+    let end = turns.len()
+    if before is .Some(before) {
+        let .Some(at) = turns.find_index { it => it.id == before } else { fail crucibled.Refusal.because(.NoWayBack) }
+        end = at
+    }
+    while end > 0 {
+        end -= 1
+        let it = turns[end]
+        if it.at is .Some(_) { return it.at.clone() }
+        // One that failed before the agent said anything left nothing to go on from.
+        if it.state == .Finished { fail crucibled.Refusal.because(.NoWayBack) }
+        // What was said before it is not in this conversation any more.
+        if it.fresh { return .None }
+    }
+    .None
+}
+
+/// Whether the conversation can go on from before this turn.
+pub fn can_go_on(turns: Vec<crucibled.model.Turn>, before: str) -> bool {
+    try {
+        let _ = point_before(turns, .Some(before.clone()))?
+        true
+    } catch { crucibled.Refusal { .. } => false }
+}
+
+fn State.go_back(s: State, id: str, turn: Option<str>, around: Around) -> Decision fails { crucibled.Refusal, std.Malformed } {
+    let it = s.thread(id)?
+    it.is_free()?
+    let .Some(turn) = turn else { return thread(crucibled.model.Thread { rewound: .None, ..it }) }
+    if s.works(it.id) { fail crucibled.Refusal.because(.Running) }
+    let turn = crucibled.model.id(turn)?
+    let to = point_before(around.turns, .Some(turn.clone()))?
+    thread(crucibled.model.Thread { rewound: .Some(crucibled.model.Rewound { turn, to }), ..it })
+}
+
+/// The title of another thread that says the same: "Title", "Title (2)", "Title (3)".
+fn numbered(title: str) -> str {
+    let number = 1u64
+    let bare = title.clone()
+    if std.text.ends_with(title, ")") {
+        let parts = std.text.split(title[0..title.len() - 1].clone(), " (")
+        if parts.len() > 1 {
+            let last = parts[parts.len() - 1].clone()
+            let known: Option<u64> = try { .Some(std.num.parse_u64(last)?) } catch { _ => .None }
+            if known is .Some(known) && known < 4_294_967_296 {
+                number = known
+                bare = title[0..title.len() - last.len() - 3].clone()
+            }
+        }
+    }
+    "$bare (${number + 1})"
+}
+
+/// The new thread says the same until then. It works in the same folder, unless it gets a place of its own.
+fn State.fork(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, from: str, move before: Option<str>, branch: Option<str>, side: bool, around: Around) -> Decision
+    fails { crucibled.Refusal, std.Malformed } {
+    let id = crucibled.model.id(id)?
+    if s.threads.contains(id) { fail crucibled.conflict("this thread already exists") }
+    let source = s.thread(from)?
+    if before is .Some(it) { before = .Some(crucibled.model.id(it)?) } else if source.rewound is .Some(back) { before = .Some(back.turn.clone()) }
+    if before is .None && s.works(source.id) { fail crucibled.Refusal.because(.Running) }
+    let point = point_before(around.turns, before)?
+    let end = around.turns.len()
+    if before is .Some(before) && (around.turns.find_index { it => it.id == before }) is .Some(at) { end = at }
+    let it = source.clone()
+    // Only those files are from before that turn.
+    it.ahead = before is .Some(_) && around.workdir is .None
+    if around.workdir is .Some(workdir) && branch is .Some(branch) {
+        it.workdir = workdir.clone()
+        it.branch = .Some(branch.clone())
+        it.base = .None
+        it.origin = if before is .Some(turn) { .Some(crucibled.model.Origin { thread: source.id.clone(), turn: turn.clone() }) } else { .None }
+        it.restored = false
+        it.moved = true
+    }
+    let d = Decision.new()
+    record(mut d, crucibled.model.Thread {
+        id: id.clone(), title: if end == 0 || side { "" } else { numbered(source.title) }, side: if side { .Some(source.id.clone()) } else { .None },
+        state: .Active, pinned: false, watching: .None, snoozed_until: .None, resumes: "", stays: false, revived: .None, settled: .None, kept: [],
+        unread: false, queue: [], background: [], goal: .None, native: .None, from: point, rewound: .None, gone: .None,
+        forked: if side { .None } else { .Some(source.id.clone()) }, merged: [], came: .None, ran_on: .None, brought: .None, remote: .None, generation: 0,
+        created: now, updated: now, ..it
+    })
+    let known: std.Map<str, str> = std.Map.new()
+    for at in 0..end {
+        let one = around.turns[at].clone()
+        let new = ids.next()
+        known.insert(one.id.clone(), new.clone())
+        // What it cost is counted where it was spent.
+        let usage: Option<crucibled.model.Usage> = if one.usage is .Some(was) { .Some(crucibled.model.Usage { context: was.context, setup: was.setup.clone(), ..crucibled.model.Usage.new() }) } else { .None }
+        turn(mut d, crucibled.model.Turn { id: new, thread: id.clone(), usage, ..one })
+    }
+    for one in around.items {
+        if known.get_cloned(one.turn) is .Some(of) { item(mut d, crucibled.model.Item { id: ids.next(), thread: id.clone(), turn: of, ..one.clone() }) }
+    }
+    d
+}
+
+/// Tells the thread this one branched off from what was said and done here since then.
+fn State.merge_back(s: State, from: str, story: str) -> Decision fails { crucibled.Refusal, std.Malformed } {
+    let source = s.thread(from)?
+    source.is_free()?
+    let .Some(kept) = s.threads.get_view(source.forked ?? "") else { fail crucibled.Refusal.because(.NoFork) }
+    let to = kept.it.clone()
+    if to.state == .Archived { fail crucibled.Refusal.because(.NoFork) }
+    to.is_free()?
+    if s.works(source.id) { fail crucibled.Refusal.because(.Running) }
+    // It would count as told with the next sign of work there.
+    if s.works(to.id) || to.queue.len() > 0 { fail crucibled.Refusal.because(.OriginWorks) }
+    if std.text.trim(story) == "" { fail crucibled.Refusal.because(.NothingNew) }
+    to.merged = to.merged.filter { it => it.from != source.id }
+    to.merged.push(crucibled.model.Merged { from: source.id.clone(), title: source.title.clone(), story: story.clone() })
+    thread(to)
+}
+
+/// All links are sent with every change of their thread.
+priv const MOST_LINKS: u64 = 200
+
+fn State.link(s: State, now: u64, id: str, project: str, item: str) -> Decision fails { crucibled.Refusal, std.Malformed, std.json.Bad } {
+    let project = crucibled.model.id(project)?
+    if !s.projects.contains(project) { fail crucibled.invalid("there is no such project") }
+    let link = crucibled.model.Linked { project, item: item.clone(), at: now }
+    let key = link.key()?
+    let it = s.thread(id)?
+    for one in mut it.links {
+        if one.key()? != key { continue }
+        one.item = item.clone()
+        return thread(it)
+    }
+    if it.links.len() >= MOST_LINKS { fail crucibled.invalid("the thread has too many links") }
+    it.links.push(link)
+    thread(it)
+}
+
+/// What follows from a decision: a turn that begins while another thread works in the same folder shares what changes
+/// there, and so does the other one. Workflows end with the session they are in.
+pub fn State.finished(s: State, now: u64, move d: Decision) -> Decision {
+    let others: Vec<crucibled.model.Event> = []
+    let over: Vec<str> = []
+    for at in 0..d.events.len() {
+        if d.events[at] is .Thread(it) && s.threads.get_view(it.id) is .Some(old) && old.it.generation != it.generation { over.push(it.id.clone()) }
+        let begun = if d.events[at] is .Turn(it) { it.clone() } else { continue }
+        if s.turns.get_view(begun.thread) is .Some(last) && last.it.id == begun.id { continue }
+        let .Some(of) = s.threads.get_view(begun.thread) else { continue }
+        s.threads.for_each { id, other =>
+            if other.it.id != of.it.id && other.it.workdir == of.it.workdir && s.active_turn(id) is .Some(works) {
+                begun.shared = true
+                if !works.shared { others.push(crucibled.model.Event.Turn(crucibled.model.Turn { shared: true, ..works })) }
+            }
+        }
+        if begun.shared { d.events[at] = .Turn(begun) }
+    }
+    d.events.append_move(others)
+    if over.len() == 0 { return d }
+    let ended: Vec<crucibled.model.Event> = []
+    s.open_items.for_each { _, it =>
+        if it.kind is .Flow(_) && over.contains(it.thread) { ended.push(crucibled.model.Event.Item(it.clone().closed(.Interrupted, now))) }
+    }
+    if ended.len() == 0 { return d }
+    // Before a turn that they are in is cut out.
+    ended.append_move(d.events)
+    Decision { events: ended, effects: d.effects }
+}
+
+test "a copy of a copy counts up" {
+    assert numbered("Title") == "Title (2)" && numbered("Title (2)") == "Title (3)" && numbered("Title (x)") == "Title (x) (2)"
+}

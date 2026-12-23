@@ -97,10 +97,10 @@ test "a turn that was cut short goes on, but not for ever" {
 test "a new session hears what was said before" {
     assert story([], []) == ""
     let turns: Vec<crucibled.model.Turn> = [turn("a", .Finished), turn("b", .Starting)]
-    let items: Vec<crucibled.model.Item> = [said("a", .User { text: " Hi " }), said("a", .Text { text: "Let me see" }), said("a", .Text { text: "Hello" }), said("b", .User { text: "Now" })]
-    assert story(turns, items) == "User: Hi\n\nAgent: Hello"
-    items.insert(0, said("a", .User { text: std.text.repeat("ä", 13000) }))?
-    assert story(turns, items) == "…\n\nUser: Hi\n\nAgent: Hello"
+    let items: Vec<crucibled.model.Item> = [said("a", .User { text: " Hi ", attachments: [] }), said("a", .Text { text: "Let me see" }), said("a", .Text { text: "Hello" }), said("b", .User { text: "Now", attachments: [] })]
+    assert story_before(turns, items) == "User: Hi\n\nAgent: Hello"
+    items.insert(0, said("a", .User { text: std.text.repeat("ä", 13000), attachments: [] }))?
+    assert story_before(turns, items) == "…\n\nUser: Hi\n\nAgent: Hello"
 }
 
 priv fn turn(id: str, state: crucibled.model.TurnState) -> crucibled.model.Turn {

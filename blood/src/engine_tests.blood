@@ -19,7 +19,7 @@ priv fn run(mut e: Engine, commands: Vec<str>) -> str needs { std.sys.Fs, std.sy
 priv fn opened() -> Engine needs { std.sys.Fs, std.sys.Clock } fails { crucibled.store.Trouble } {
     try { std.sys.Fs.make_dir_all("/data")? } catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
     let e = Engine.open("/data", "/log")?
-    e.accounts.push("claude")
+    e.accounts.push(Member { id: "claude", kind: "claude", steer: true, reads: true, fork: true, projects: std.Map.new() })
     e
 }
 
@@ -90,7 +90,7 @@ test "what is not allowed changes nothing" {
         assert run(mut engine, ["{\"command\":\"agree_to_setup\",\"project\":\"$PROJECT\",\"setup\":{}}"])? == "untrusted"
         assert run(mut engine, ["{\"command\":\"pin\",\"thread\":\"$PROJECT\",\"pinned\":true}"])? == "no_thread"
         assert run(mut engine, ["{\"command\":\"send\",\"thread\":\"$THREAD\",\"text\":\"a\"}"])? == "untrusted"
-        assert run(mut engine, ["{\"command\":\"fork\",\"thread\":\"$THREAD\"}"])? == "the daemon in Blood does not know `fork` yet"
+        assert run(mut engine, ["{\"command\":\"fly\",\"thread\":\"$THREAD\"}"])? == "the daemon in Blood does not know `fly` yet"
         assert engine.seq() == 2 && engine.news.len() == 2
     }
 }

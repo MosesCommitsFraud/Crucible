@@ -1,0 +1,91 @@
+/// Threads that go to another folder, another project or another computer, and those that come from there. As in Rust
+/// (`crates/core/src/decide.rs`).
+namespace crucibled.state
+
+/// A thread at rest works in this folder from now on, perhaps on a branch of its own.
+pub fn State.move_to(s: State, id: str, project: Option<str>, workdir: str, branch: Option<str>) -> Decision fails { crucibled.Refusal, std.Malformed } {
+    let it = s.thread(id)?
+    it.is_free()?
+    if project is .Some(project) { let _ = s.project(project)? }
+    if s.works(it.id) { fail crucibled.Refusal.because(.Running) }
+    // An agent without a session knows no other folder.
+    it.moved = it.moved || it.native is .Some(_) && it.workdir != workdir
+    thread(crucibled.model.Thread { workdir: workdir.clone(), branch: branch.clone(), base: .None, origin: .None, project: project.clone(), ..it })
+}
+
+/// The folder of a project is this one from now on. It may hold anything, so it is not trusted yet.
+pub fn State.root_at(s: State, id: str, root: str) -> Decision fails { crucibled.Refusal, std.Malformed } {
+    let it = s.project(id)?
+    if s.has_root(root) { fail crucibled.Refusal.because(.KnownProject) }
+    only(crucibled.model.Event.Project(crucibled.model.Project { root: root.clone(), trusted: false, folder: .None, setup: .None, ..it }))
+}
+
+/// Locks a thread at rest for a handover. Asked again with the same id, nothing changes.
+pub fn State.hand_out(s: State, id: str, handover: str) -> Decision fails { crucibled.Refusal, std.Malformed } {
+    let it = s.thread(id)?
+    if it.gone is .Some(gone) {
+        if gone.to is .Some(_) { fail crucibled.Refusal.because(.HandedOver) }
+        if gone.id != handover { fail crucibled.Refusal.because(.OtherHandover) }
+        return Decision.new()
+    }
+    it.is_free()?
+    if s.works(it.id) { fail crucibled.Refusal.because(.Running) }
+    if s.asks(it.id) { fail crucibled.Refusal.because(.Asking) }
+    thread(crucibled.model.Thread { gone: .Some(crucibled.model.Gone { id: handover.clone(), to: .None }), ..it })
+}
+
+/// The handover did not happen. The thread is free again.
+pub fn State.hand_back(s: State, id: str, handover: str) -> Decision fails { crucibled.Refusal, std.Malformed } {
+    let it = s.thread(id)?
+    if !(it.gone is .Some(gone) && gone.id == handover) { return Decision.new() }
+    if it.gone is .Some(gone) && gone.to is .Some(_) { fail crucibled.Refusal.because(.HandedOver) }
+    thread(crucibled.model.Thread { gone: .None, ..it })
+}
+
+/// The thread goes on at `to`. Here it is only read from now on.
+pub fn State.handed_over(s: State, id: str, handover: str, to: str) -> Decision fails { crucibled.Refusal, std.Malformed } {
+    let it = s.thread(id)?
+    let .Some(gone) = it.gone.clone() else { fail crucibled.Refusal.because(.OtherHandover) }
+    if gone.id != handover { fail crucibled.Refusal.because(.OtherHandover) }
+    if gone.to is .Some(known) {
+        if known == to { return Decision.new() }
+        fail crucibled.Refusal.because(.OtherHandover)
+    }
+    thread(crucibled.model.Thread { gone: .Some(crucibled.model.Gone { id: gone.id, to: .Some(to.clone()) }), ..it })
+}
+
+/// A thread from another computer, unpacked in its folder. Locked until [[State.arrived]].
+pub fn State.taken_over(s: State, move it: crucibled.model.Thread) -> Decision fails { crucibled.Refusal, std.Malformed } {
+    if s.threads.get_view(it.id) is .Some(known) {
+        // Asked again after an answer that got lost.
+        let before: Option<str> = if known.it.came is .Some(came) { .Some(came.id.clone()) } else { .None }
+        let now: Option<str> = if it.came is .Some(came) { .Some(came.id.clone()) } else { .None }
+        if before == now { return Decision.new() }
+        fail crucibled.conflict("this thread already exists")
+    }
+    if it.project is .Some(project) { let _ = s.project(project)? }
+    thread(it)
+}
+
+/// The computer the thread came from gave it up.
+pub fn State.arrived(s: State, id: str, handover: str) -> Decision fails { crucibled.Refusal, std.Malformed } {
+    let it = s.thread(id)?
+    let .Some(came) = it.came.clone() else { fail crucibled.Refusal.because(.OtherHandover) }
+    if came.id != handover { fail crucibled.Refusal.because(.OtherHandover) }
+    if came.open { return Decision.new() }
+    thread(crucibled.model.Thread { came: .Some(crucibled.model.Came { open: true, ..came }), ..it })
+}
+
+/// A conversation that the agent's program had before Crucible, with everything that was said in it.
+pub fn State.bring(s: State, move it: crucibled.model.Thread, move turns: Vec<crucibled.model.Turn>, move items: Vec<crucibled.model.Item>) -> Decision
+    fails { crucibled.Refusal, std.Malformed } {
+    let known = it.native is .None
+    s.threads.for_each { _, kept => if kept.it.account == it.account && kept.it.native == it.native { known = true } }
+    if known { return Decision.new() }
+    if it.project is .Some(project) { let _ = s.project(project)? }
+    let d = Decision.new()
+    record(mut d, it)
+    for one in move turns { turn(mut d, one) }
+    for one in move items { item(mut d, one) }
+    d
+}

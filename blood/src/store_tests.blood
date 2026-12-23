@@ -17,7 +17,7 @@ test "a database of the first version is taken over" {
         for _ in 0..2 {
             let store = Store.open("/old", 1)?
             defer Store.close(move store)
-            assert store.count("SELECT version FROM schema")? == 2 && store.count("SELECT count(*) FROM turns")? == 0
+            assert store.count("SELECT version FROM schema")? == VERSION && store.count("SELECT count(*) FROM turns")? == 0
         }
     }
 }

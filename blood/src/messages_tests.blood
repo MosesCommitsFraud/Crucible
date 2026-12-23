@@ -3,7 +3,7 @@ namespace crucibled.messages
 /// What a daemon with nothing in its folder says to a call.
 priv fn told(call: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.json.Bad, crucibled.frame.TooLarge, std.Malformed, crucibled.Refusal, crucibled.store.Trouble } {
     let engine = crucibled.engine.Engine.open("/data", "/data/log")?
-    engine.accounts.push("claude")
+    engine.accounts.push(crucibled.engine.Member { id: "claude", kind: "claude", steer: true, projects: std.Map.new() })
     defer crucibled.engine.Engine.close(move engine)
     let out = std.bytes.Bytes.new()
     let _ = answer(read("{\"id\":7,\"call\":\"$call\"}")?, About { version: "1", pid: 2, started: 3 }, 0, mut engine, mut out)?

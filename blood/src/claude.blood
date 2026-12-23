@@ -202,7 +202,8 @@ pub fn Claude.answer(mut c: Claude, mut ids: crucibled.model.Ids, mut out: std.b
             let rest = try { without(ask.input, ["answers"])? } catch { std.json.Bad { .. } => "{}" }
             reply(mut out, native, "{\"behavior\":\"allow\",\"updatedInput\":${with_field(rest, "answers", "{${std.text.join(said, ",")}}")}}")
         },
-        .Deny { .. } => (),
+        // It is told of files by the tool that asked.
+        .Deny { .. } | .Saved { .. } => (),
     }
 }
 

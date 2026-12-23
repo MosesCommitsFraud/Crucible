@@ -2,7 +2,7 @@
 namespace crucibled.hands
 
 /// A turn whose agent does not know of it yet, because its folder is being made ready.
-priv struct Preparing { thread: str, turn: str, text: str, number: u64, making: Option<u64>, due: Option<u64> }
+priv struct Preparing { thread: str, turn: str, text: str, attachments: Vec<crucibled.model.Attachment>, number: u64, making: Option<u64>, due: Option<u64> }
 
 pub struct Hands {
     priv desk: crucibled.desk.Desk,
@@ -73,10 +73,10 @@ priv fn Hands.keep(mut h: Hands, it: crucibled.engine.Moment, engine: crucibled.
 priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, mut engine: crucibled.engine.Engine) -> bool
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
     match effect {
-        .Deliver { thread, turn, text } => h.prepare(thread, turn, text, engine),
+        .Deliver { thread, turn, text, attachments } => h.prepare(thread, turn, text, attachments, engine),
         .Again { thread, turn } => {
-            let text = engine.first_message(thread, turn) ?? ""
-            h.prepare(thread, turn, text, engine)
+            let (text, attachments) = engine.first_message(thread, turn)
+            h.prepare(thread, turn, text, attachments, engine)
         },
         .Forget { thread, folder } => {
             let _ = h.desk.add(crucibled.desk.Place { folder: folder.clone(), thread: thread.clone() }, .Change, .Forget)
@@ -97,7 +97,7 @@ priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, mut engine: cr
 }
 
 /// Makes the folder ready first, if there is something to do in it.
-priv fn Hands.prepare(mut h: Hands, thread: str, turn: str, text: str, engine: crucibled.engine.Engine) -> bool needs { std.sys.Fs, std.sys.Clock } {
+priv fn Hands.prepare(mut h: Hands, thread: str, turn: str, text: str, attachments: Vec<crucibled.model.Attachment>, engine: crucibled.engine.Engine) -> bool needs { std.sys.Fs, std.sys.Clock } {
     let .Some(place) = engine.known_place(thread) else { return false }
     let making: Option<u64> = .None
     place.tree = engine.tree(thread)
@@ -109,7 +109,7 @@ priv fn Hands.prepare(mut h: Hands, thread: str, turn: str, text: str, engine: c
     } else if !crucibled.git.in_repository(place.folder) { return false }
     let number = h.desk.add(place, if making is .Some(_) { .Change } else { .Keep }, .Prepare { turn: turn.clone() })
     let due: Option<u64> = if making is .None { .Some(crucibled.engine.now() + PATIENCE) } else { .None }
-    h.preparing.push(Preparing { thread: thread.clone(), turn: turn.clone(), text: text.clone(), number, making, due })
+    h.preparing.push(Preparing { thread: thread.clone(), turn: turn.clone(), text: text.clone(), attachments: attachments.clone(), number, making, due })
     true
 }
 
@@ -128,7 +128,7 @@ pub fn Hands.wake(mut h: Hands, mut agents: crucibled.agents.Agents, mut port: c
 
 priv fn begin(it: Preparing, kept: bool, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
-    agents.carry_out(.Deliver { thread: it.thread.clone(), turn: it.turn.clone(), text: it.text.clone() }, mut port, mut engine)
+    agents.carry_out(.Deliver { thread: it.thread.clone(), turn: it.turn.clone(), text: it.text.clone(), attachments: it.attachments.clone() }, mut port, mut engine)
     if !kept { engine.note_in(it.thread, UNKEPT) }
 }
 

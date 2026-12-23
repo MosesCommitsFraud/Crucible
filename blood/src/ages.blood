@@ -1,0 +1,181 @@
+/// What time does to threads: they settle, their worktrees go, and what a limit stopped goes on. As in Rust
+/// (`crates/core/src/state.rs`).
+namespace crucibled.state
+
+priv const DAY: u64 = 86_400_000
+/// A limit that started over longer ago than this is no reason to go on any more.
+priv const OVERDUE: u64 = 86_400_000
+/// What an agent hears whose turn was stopped or cut off by a limit.
+pub const GO_ON: str = "Continue where you left off."
+/// How many tokens are worth it to sum them up.
+priv const LEAST: u64 = 200_000
+/// It takes a while until the agent begins, and the state is only looked at now and then.
+priv const AHEAD: u64 = 180_000
+
+/// Whether so many days are over since then.
+priv fn passed(days: u32, since: u64, now: u64) -> bool { now.saturating_sub(since) >= days.to_u64() * DAY }
+
+/// The same, but with zero they never are.
+priv fn over(days: u32, since: u64, now: u64) -> bool { days > 0 && passed(days, since, now) }
+
+/// The threads' own worktrees that nobody has worked in for a while, because every thread in them is done.
+pub fn State.unused_worktrees(s: State, now: u64) -> Vec<str> {
+    let unused: std.BTreeMap<str, bool> = std.BTreeMap.new()
+    s.threads.for_each { _, kept =>
+        let it = kept.it
+        let keeps = it.project is .Some(project) && s.projects.get_view(project) is .Some(of) && of.it.keep_builds
+        if it.branch is .Some(_) && !keeps { unused.insert(it.workdir.clone(), true) }
+    }
+    s.threads.for_each { id, kept =>
+        let it = kept.it
+        // Settled before this was remembered, its last work has to do.
+        let done = it.state != .Active && it.queue.len() == 0 && it.background.len() == 0 && over(s.terms.clean, it.settled ?? it.updated, now) && !s.works(id)
+        if !done { let _ = unused.remove(it.workdir) }
+    }
+    s.projects.for_each { _, kept => let _ = unused.remove(kept.it.root) }
+    unused.keys_cloned()
+}
+
+/// A worktree of threads in which nobody works or waits.
+pub struct Resting {
+    pub folder: str,
+    pub threads: Vec<str>,
+    /// When somebody last did something there.
+    pub used: u64,
+    /// What the user wants of it.
+    pub rules: crucibled.overview.Clearing,
+    /// It has rested long enough to go.
+    pub due: bool,
+}
+
+/// The threads' own worktrees that could go.
+pub fn State.resting_worktrees(s: State, now: u64) -> Vec<Resting> {
+    let folders: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+    s.threads.for_each { id, kept =>
+        let all = folders.remove(kept.it.workdir) ?? []
+        all.push(id.clone())
+        folders.insert(kept.it.workdir.clone(), all)
+    }
+    s.projects.for_each { _, kept => let _ = folders.remove(kept.it.root) }
+    let resting: Vec<Resting> = []
+    folders.for_each { folder, threads =>
+        let own = false
+        let rests = true
+        let done = true
+        let used = 0u64
+        let settled = 0u64
+        let project: Option<str> = .None
+        for id in threads {
+            let .Some(kept) = s.threads.get_view(id) else { continue }
+            let it = kept.it
+            if it.branch is .Some(_) { own = true }
+            if project is .None { project = it.project.clone() }
+            let resumes = s.resumes(id) is .Some((_, goes)) && goes
+            if it.queue.len() > 0 || it.background.len() > 0 || it.gone is .Some(_) || s.works(id) || s.asks(id) || resumes { rests = false }
+            if it.state == .Active { done = false }
+            used = std.num.max(used, std.num.max(it.updated, it.revived ?? 0))
+            settled = std.num.max(settled, it.settled ?? it.updated)
+        }
+        if own && rests {
+            let rules = s.trees.of(project).2
+            let due = rules.idle is .Some(days) && passed(days, used, now) || done && rules.settled is .Some(days) && passed(days, settled, now)
+            resting.push(Resting { folder: folder.clone(), threads: threads.clone(), used, rules, due })
+        }
+    }
+    resting
+}
+
+/// Whether the thread's worktree goes with it, as nobody else works there and the user wants that.
+pub fn State.takes_worktree(s: State, id: str) -> bool {
+    let .Some(kept) = s.threads.get_view(id) else { return false }
+    if kept.it.branch is .None || !s.trees.of(kept.it.project).2.deleted { return false }
+    let alone = true
+    s.threads.for_each { _, other => if other.it.id != kept.it.id && other.it.workdir == kept.it.workdir { alone = false } }
+    alone
+}
+
+/// Nothing works or waits there, and the user neither pinned it nor keeps it from settling.
+priv fn State.rests(s: State, it: crucibled.model.Thread) -> bool {
+    it.state == .Active && !it.pinned && !it.stays && it.queue.len() == 0 && !s.works(it.id) && !s.asks(it.id)
+}
+
+/// Threads that nobody needed for a long time. Never one that works, waits for the user or a message, or that the user
+/// pinned or put off until later.
+pub fn State.stale(s: State, now: u64) -> Vec<str> {
+    let stale: Vec<str> = []
+    s.threads.for_each { id, kept =>
+        let used = std.num.max(kept.it.updated, std.num.max(kept.it.snoozed_until ?? 0, kept.it.revived ?? 0))
+        if s.rests(kept.it) && over(s.terms.settle, used, now) { stale.push(id.clone()) }
+    }
+    stale
+}
+
+/// Threads on a branch of their own that may be settled once its pull request is merged or closed.
+pub fn State.may_settle_by_pull(s: State) -> Vec<str> {
+    let all: Vec<str> = []
+    s.threads.for_each { id, kept => if kept.it.branch is .Some(_) && kept.it.snoozed_until is .None && s.rests(kept.it) { all.push(id.clone()) } }
+    all
+}
+
+/// Whether the thread goes on by itself once the limit starts over that stopped its last turn, and when that is.
+/// `None` if no limit did, or nobody knows until when.
+pub fn State.resumes(s: State, id: str) -> Option<(u64, bool)> {
+    let .Some(kept) = s.threads.get_view(id) else { return .None }
+    let .Some(last) = s.turns.get_view(id) else { return .None }
+    let .Some(limit) = last.it.stopped_by() else { return .None }
+    let .Some(resets) = limit.resets else { return .None }
+    // One that was over before the turn failed says nothing about when it could work again.
+    if resets <= (last.it.ended ?? last.it.started) { return .None }
+    .Some((resets, kept.it.said_of(last.it.id) ?? s.terms.resume))
+}
+
+/// What the user said about going on with this turn.
+priv fn crucibled.model.Thread.said_of(it: crucibled.model.Thread, turn: str) -> Option<bool> {
+    if !std.text.contains(it.resumes, turn) { return .None }
+    .Some(std.text.ends_with(it.resumes, "true]"))
+}
+
+/// A thread that a limit stopped, and what is to be done about it: it is put off until then, or goes on now.
+pub enum AfterLimit { PutOff { thread: str, until: u64 }, GoOn { thread: str } }
+
+pub fn State.after_limits(s: State, now: u64) -> Vec<AfterLimit> {
+    let all: Vec<AfterLimit> = []
+    s.threads.for_each { id, kept =>
+        let it = kept.it
+        let away = it.snoozed_until is .Some(until) && until > now
+        if s.resumes(id) is .Some((resets, resumes)) && s.turns.get_view(id) is .Some(last) && it.state == .Active && it.gone is .None && !away && !s.asks(id) {
+            if resets > now {
+                // The user may have brought it back already.
+                if s.terms.put_off && it.snoozed_until is .None && (it.revived ?? 0) <= (last.it.ended ?? 0) { all.push(.PutOff { thread: id.clone(), until: resets }) }
+            } else if resumes && (now - resets <= OVERDUE || it.said_of(last.it.id) == Option.Some(true)) { all.push(.GoOn { thread: id.clone() }) }
+        }
+    }
+    all
+}
+
+/// Whether the last turn can be gone on with: it was stopped, cut off or ended by a limit, and its agent had begun.
+pub fn State.can_carry_on(s: State, id: str) -> bool {
+    let .Some(kept) = s.threads.get_view(id) else { return false }
+    let .Some(last) = s.turns.get_view(id) else { return false }
+    let short = last.it.state == .Stopped || last.it.state == .Interrupted
+    (short || last.it.stopped_by() is .Some(_)) && kept.it.native is .Some(_) && !s.asks(id)
+}
+
+/// The conversations to sum up now, because their providers forget them soon. `own` is what is set for an account alone.
+pub fn State.to_compact(s: State, now: u64, own: |str| -> Option<str>) -> Vec<str> {
+    let due: Vec<str> = []
+    s.threads.for_each { id, kept =>
+        let it = kept.it
+        if (own(it.account) ?? s.terms.idle.clone()) == "expiring" && s.turns.get_view(id) is .Some(last) && last.it.usage is .Some(usage) {
+            let large = usage.context is .Some(context) && context.used >= LEAST
+            let soon = usage.kept is .Some(until) && now < until && until - now <= AHEAD
+            // With another model, nothing of it is at hand anyway.
+            let same = last.it.using is .Some(using) && using.model == it.model
+            let rests = last.it.state == .Finished && it.queue.len() == 0 && it.background.len() == 0 && !s.asks(id)
+            let here = it.state == .Active && it.gone is .None && it.side is .None && it.rewound is .None
+            let away = it.snoozed_until is .Some(until) && until > now
+            if large && soon && same && rests && here && !away && !last.it.compacts { due.push(id.clone()) }
+        }
+    }
+    due
+}

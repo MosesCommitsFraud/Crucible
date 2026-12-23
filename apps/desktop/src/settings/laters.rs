@@ -148,13 +148,18 @@ impl App {
     }
 }
 
-pub fn laters(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
+/// Whether they are the ones offered at first. Their order depends on the time of day.
+pub fn are_usual(all: Vec<Later>) -> bool {
     let sorted = |mut it: Vec<Later>| {
         it.sort_by_key(|it| format!("{it:?}"));
         it
     };
-    let changed = sorted(app.laters.all()) != sorted(Defaults::default().later);
+    sorted(all) == sorted(Defaults::default().later)
+}
+
+pub fn laters(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let changed = !are_usual(app.laters.all());
     let reset =
         changed.then(|| put_back(look, |app, _| app.set_defaults(|it| it.later = Defaults::default().later)));
     let shown: Vec<_> = app.laters.lines.iter().map(|it| snooze::preset(it.later, app.now, texts)).collect();
@@ -363,4 +368,18 @@ fn clock(line: &Line, look: &Look) -> El {
     let sign = icon(&icons::CLOCK, 14.0).color(t.foreground).a11y_hidden();
     let sign = row().key("sign").absolute(FIELD - 28.0, 0.0).h(HEIGHT).center_y().inert().child(sign);
     row().key("clock").child(field).child(sign)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_usual_ones_stay_the_usual_ones_in_any_order() {
+        let mut all = Defaults::default().later;
+        all.rotate_left(2);
+        assert!(are_usual(all.clone()));
+        all.pop();
+        assert!(!are_usual(all));
+    }
 }

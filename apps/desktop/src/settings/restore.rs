@@ -193,7 +193,7 @@ impl Kept {
                 every || terms(|now, usual| now.chores != usual.chores)
             }
             Self::Updates => app.agents.care.upkeep.is_some_and(|it| it.updates != Upkeep::default().updates),
-            Self::Laters => now.later != usual.later,
+            Self::Laters => !super::laters::are_usual(now.later.clone()),
             Self::Apart => now.start.apart.is_some(),
             Self::Folder => !now.folder.is_empty(),
             Self::ByHost => now.by_host != usual.by_host,

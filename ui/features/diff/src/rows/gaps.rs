@@ -8,6 +8,7 @@ use rune_kit::diff::{DiffState, Expand, FileStatus};
 use super::{EDGE, Paper};
 use crate::Review;
 use crate::view::Access;
+use crate::whole::ends;
 
 pub(crate) const HIGH: f32 = 24.0;
 /// Between it and the edges of the list.
@@ -22,7 +23,7 @@ type Way = (Expand, &'static Icon, String);
 pub(crate) fn may_go_on<S>(review: &Review, file: usize, access: Access<S>) -> bool {
     let Some(it) = review.diff.files().get(file).filter(|_| access.fetch.is_some()) else { return false };
     let both = matches!(it.status, FileStatus::Modified | FileStatus::Renamed);
-    both && !it.hunks.is_empty() && review.diff.hidden(file, it.hunks.len()).is_none()
+    both && !it.hunks.is_empty() && !ends(it) && review.diff.hidden(file, it.hunks.len()).is_none()
 }
 
 /// What stands below the last line then.

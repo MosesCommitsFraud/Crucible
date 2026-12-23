@@ -12,6 +12,12 @@ fn shows_all(file: &FileDiff) -> bool {
     both && file.old_len() == Some(hunk.old_count)
 }
 
+/// Whether its last line shows, which is known if that one has no line break.
+pub(crate) fn ends(file: &FileDiff) -> bool {
+    let lines = file.hunks.last().map(|it| it.lines.as_slice()).unwrap_or_default();
+    lines.iter().any(|it| it.no_newline && it.new.is_some())
+}
+
 impl Review {
     /// The changes that come from now on have only a few of the lines around them, as those of a server do.
     pub fn sees_excerpts(&mut self) {
@@ -81,6 +87,16 @@ mod tests {
             review.diff.hidden(0, 1)
         };
         assert_eq!((hidden(false), hidden(true)), (Some(0), None));
+    }
+
+    #[test]
+    fn a_last_line_without_a_line_break_is_the_end() {
+        let ends = |patch: &str| super::ends(&rune_kit::diff::parse(patch)[0]);
+        let end = "\\ No newline at end of file\n";
+        assert!(!ends(PATCH));
+        assert!(ends(&format!("{PATCH}{end}")));
+        // Only the old one ended there.
+        assert!(!ends(&PATCH.replace("-d\n+D\n e\n", &format!("-d\n{end}+d\n+e\n"))));
     }
 
     #[test]

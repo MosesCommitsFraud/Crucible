@@ -12,6 +12,7 @@ use anyhow::{Context, Result};
 use crucible_proto::{
     Blob, Content, Failure, FailureKind, Files, Found, FoundLine, IgnoredFile, Reason, Reply, Strictly,
 };
+use crucible_store::plain;
 
 /// Nobody looks through more.
 const MOST: usize = 50_000;
@@ -79,10 +80,10 @@ pub(crate) struct Part {
     pub before: usize,
 }
 
-/// The part of a line with the words, which are in lower case. What is left out is marked.
+/// The part of a line with the words, which are [`plain`]. What is left out is marked.
 pub(crate) fn around(line: &str, words: &str, part: Part) -> String {
     let line = line.trim();
-    let lower = line.to_lowercase();
+    let lower = plain(line);
     let at = lower.find(words).map_or(0, |at| lower[..at].chars().count());
     shortened(line, at, words.chars().count(), part).0
 }

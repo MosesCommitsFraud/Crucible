@@ -588,6 +588,7 @@ fn merge_box(said: &Value, checks: &[Check], rules: Rules) -> MergeBox {
         behind: None,
         can_rebase: false,
         queued: false,
+        dropped: None,
         deletes_branch: options["deleteSourceBranch"] == true,
         foreign: said["forkSource"].is_object(),
     }

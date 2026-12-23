@@ -3702,12 +3702,25 @@ pub struct MergeBox {
     /// It waits in the merge queue.
     #[serde(default)]
     pub queued: bool,
+    /// When the merge queue last dropped it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropped: Option<Dropped>,
     /// The forge deletes its branch by itself after the merge.
     #[serde(default)]
     pub deletes_branch: bool,
     /// Its branch is in another repository, so it is not deleted from here.
     #[serde(default)]
     pub foreign: bool,
+}
+
+/// A pull request left the merge queue without being merged.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dropped {
+    pub id: String,
+    pub at: Time,
+    /// In the words of the forge, or empty.
+    #[serde(default)]
+    pub why: String,
 }
 
 /// Whether a pull request can be merged now, or why not.

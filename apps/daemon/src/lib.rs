@@ -43,6 +43,7 @@ mod quotas;
 mod registry;
 mod releases;
 mod renewing;
+mod returning;
 mod runs;
 mod said;
 mod secrets;
@@ -176,6 +177,13 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     };
     let attachments = Attachments::new(home.profile.attachments());
     let terminals = Terminals::new();
+    terminals.bring_back(returning::read(&home.profile, |place| match place {
+        TerminalPlace::Thread { thread } => {
+            state.threads.get(&thread).is_some_and(|it| it.state != ThreadState::Archived)
+        }
+        TerminalPlace::Project { project } => state.projects.contains_key(&project),
+        TerminalPlace::Machine => true,
+    }));
     let (engine, mut stopped) = engine::start(
         (store, state),
         providers,
@@ -197,6 +205,7 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
         machines,
         profile: home.profile.clone(),
     };
+    let keeping = tokio::spawn(returning::keep_on(home.profile.clone(), common.terminals.clone()));
     let renewing = tokio::spawn(renewing::renew(common.engine.clone(), common.installs.clone()));
     let mut connections = JoinSet::new();
     let terminated = terminated();
@@ -237,6 +246,8 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     connections.shutdown().await;
     closing.abort();
     renewing.abort();
+    keeping.abort();
+    returning::keep(&home.profile, &common.terminals);
     common.terminals.close_all();
     #[cfg(unix)]
     let _ = fs::remove_file(home.profile.endpoint());

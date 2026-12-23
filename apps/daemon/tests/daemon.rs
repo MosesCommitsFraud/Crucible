@@ -2024,6 +2024,14 @@ impl Shown {
         rows.collect::<Vec<_>>().join("\n")
     }
 
+    /// Also what has gone off the top.
+    fn all(&self) -> String {
+        let mut shown = self.0.lock().unwrap();
+        let Some(screen) = &mut shown.0 else { return String::new() };
+        screen.select_all();
+        screen.selected().unwrap_or_default()
+    }
+
     fn size(&self) -> Option<(u16, u16)> {
         self.0.lock().unwrap().0.as_ref().map(|it| (it.columns(), it.rows()))
     }
@@ -2113,6 +2121,49 @@ async fn a_terminal_goes_on_without_a_window() {
     first.until("its own size", |it| it.size() == Some((100, 30))).await;
 
     soon(app.client.call(Call::CloseTerminal { terminal: id })).await.unwrap();
+    terminals(&mut app, <[_]>::is_empty).await;
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_terminal_comes_back_with_its_text_and_a_new_shell() {
+    let (dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let app = App::open(&profile).await;
+    let place = project(&app, dir.path()).await;
+    let id = TerminalId::new();
+    let open = Call::OpenTerminal {
+        terminal: id,
+        place,
+        columns: 80,
+        rows: 24,
+        colors: None,
+        program: None,
+        action: None,
+        login: None,
+        server: None,
+    };
+    soon(app.client.call(open)).await.unwrap();
+    let (shown, watching) = Shown::watch(&app.client, id);
+    watching.send(types(SAY));
+    shown.until("answer", |it| it.text().contains("\nabc")).await;
+    drop(watching);
+    daemon.stop().await;
+
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let list = terminals(&mut app, |it| !it.is_empty()).await;
+    assert_eq!((list.len(), list[0].id, list[0].place, list[0].ended), (1, id, place, false));
+    let (shown, watching) = Shown::watch(&app.client, id);
+    shown.until("text from before", |it| it.all().contains("\nabc")).await;
+    watching.send(types(&SAY.replace("bc", "new")));
+    shown.until("both", |it| it.all().contains("\nabc") && it.all().contains("\nanew")).await;
+
+    // One that is closed stays closed.
+    soon(app.client.call(Call::CloseTerminal { terminal: id })).await.unwrap();
+    daemon.stop().await;
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
     terminals(&mut app, <[_]>::is_empty).await;
     daemon.stop().await;
 }

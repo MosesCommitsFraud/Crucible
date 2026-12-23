@@ -44,6 +44,24 @@ pub enum Event {
     Ended(Option<u32>),
 }
 
+/// They tell of the terminal or program the daemon came from, and would mislead whatever runs in this one.
+const OF_OTHERS: [&str; 14] = [
+    "TERM_PROGRAM",
+    "TERM_PROGRAM_VERSION",
+    "COLUMNS",
+    "LINES",
+    "PORT",
+    "ELECTRON_RENDERER_PORT",
+    "ELECTRON_RUN_AS_NODE",
+    "TMUX",
+    "TMUX_PANE",
+    "STY",
+    "WINDOW",
+    "ZELLIJ",
+    "ZELLIJ_SESSION_NAME",
+    "ZELLIJ_PANE_ID",
+];
+
 type Master = Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>;
 
 /// A program in its terminal. Dropping this closes the terminal and ends the program.
@@ -75,7 +93,7 @@ impl Terminal {
             command.env(name, value);
         }
         // Set if the daemon itself was started from another terminal.
-        for variable in ["TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLUMNS", "LINES"] {
+        for variable in OF_OTHERS {
             command.env_remove(variable);
         }
         let child = pair.slave.spawn_command(command).context("could not start the program")?;

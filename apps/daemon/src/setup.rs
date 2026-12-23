@@ -1,6 +1,7 @@
 //! Makes a new worktree ready to work in, the way the project says in [`FILE`], and tidies up before it goes.
 //! Commands only run as the user agreed to them, since anyone who works on the project can change the file.
 
+use std::ffi::OsString;
 use std::io::{ErrorKind, Read as _};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
@@ -25,6 +26,15 @@ const LONGEST_CLEANUP: Duration = Duration::from_secs(120);
 const PENDING: &str = "crucible-setup";
 /// Tells the commands where the project is.
 const PROJECT: &str = "CRUCIBLE_PROJECT";
+/// Tells them which worktree they run in, unless it is the project itself.
+const WORKTREE: &str = "CRUCIBLE_WORKTREE";
+
+/// The same for a terminal that starts in `folder`.
+pub fn variables(project: &Path, folder: &Path) -> Vec<(OsString, OsString)> {
+    let mut all = vec![(PROJECT.into(), project.into())];
+    all.extend((project != folder).then(|| (WORKTREE.into(), folder.into())));
+    all
+}
 
 /// What the project's file says now, or `None` without one that says anything.
 pub fn read(repository: &Path) -> Result<Option<WorktreeSetup>> {
@@ -173,7 +183,7 @@ pub async fn run(
     if setup.setup.is_empty() {
         return Ok(());
     }
-    step.run(folder, &[(PROJECT, repository)], stop).await
+    step.run(folder, &[(PROJECT, repository), (WORKTREE, folder)], stop).await
 }
 
 /// Runs an action of the project before the agent begins. Shows it as a step.
@@ -185,7 +195,7 @@ pub async fn action(
     stop: &Notify,
 ) -> Result<()> {
     let step = Step { id: ItemId::new(), name: "setup", line, report };
-    step.run(folder, &[(PROJECT, repository)], stop).await
+    step.run(folder, &[(PROJECT, repository), (WORKTREE, folder)], stop).await
 }
 
 /// Gets the repositories that belong into this one, as the user wants it. Shows it as a step.
@@ -341,7 +351,8 @@ pub async fn clean_up(repository: &Path, folder: &Path, agreed: Option<&Worktree
     }
     let (said, mut heard) = mpsc::channel(64);
     let run = async {
-        let mut shell = Shell::start(&setup.cleanup, folder, &[(PROJECT, repository)], said)?;
+        let mut shell =
+            Shell::start(&setup.cleanup, folder, &[(PROJECT, repository), (WORKTREE, folder)], said)?;
         let listen = async { while heard.recv().await.is_some() {} };
         let (status, ()) =
             tokio::time::timeout(LONGEST_CLEANUP, async { tokio::join!(shell.wait(), listen) }).await?;
@@ -388,6 +399,17 @@ mod tests {
             std::fs::write(project.join("deep/file"), "x").unwrap();
             assert!(copy(&project, &tree, "deep/file").is_err());
         }
+    }
+
+    #[test]
+    fn a_terminal_knows_its_project_and_its_worktree() {
+        let names = |project: &str, folder: &str| {
+            let all = variables(Path::new(project), Path::new(folder)).into_iter();
+            all.map(|(name, value)| format!("{}={}", name.display(), value.display())).collect::<Vec<_>>()
+        };
+        assert_eq!(names("/work/a", "/work/a"), ["CRUCIBLE_PROJECT=/work/a"]);
+        let both = ["CRUCIBLE_PROJECT=/work/a", "CRUCIBLE_WORKTREE=/trees/one"];
+        assert_eq!(names("/work/a", "/trees/one"), both);
     }
 
     #[test]

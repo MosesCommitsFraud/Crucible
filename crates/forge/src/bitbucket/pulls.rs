@@ -454,6 +454,7 @@ fn merge_box(said: &Value, checks: &[Check], conflicts: Option<bool>) -> MergeBo
         behind: None,
         can_rebase: false,
         queued: said["queued"] == true,
+        dropped: None,
         deletes_branch: said["close_source_branch"] == true,
         foreign: said["source"]["repository"]["full_name"] != said["destination"]["repository"]["full_name"],
     }

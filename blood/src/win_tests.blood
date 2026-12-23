@@ -67,3 +67,9 @@ test "programs run at the same time" {
         assert ran.map { it => it.code } == [0u32, 0, 0, 0, 4]
     }
 }
+
+test "a path is made plain" {
+    assert plain("C:\\a\\b/../.git/./index") == "C:/a/.git/index"
+    assert plain("C:/a") == "C:/a"
+    assert plain("\\\\server\\share\\x\\..\\y") == "//server/share/y"
+}

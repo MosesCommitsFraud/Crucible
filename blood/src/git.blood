@@ -174,7 +174,7 @@ pub fn in_repository(folder: str) -> bool needs { std.sys.Fs } { crucibled.git.t
 
 /// The innermost folder around this one with a repository.
 pub fn top(folder: str) -> Option<str> needs { std.sys.Fs } {
-    let at = std.path.normalize(folder)
+    let at = crucibled.win.plain(folder)
     loop {
         if std.sys.Fs.exists(std.path.join(at, ".git")) catch { std.sys.IoError { .. } => false } { return .Some(at) }
         let above = std.path.parent(at) catch { std.NotFound { .. } => return .None }

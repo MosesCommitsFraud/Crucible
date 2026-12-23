@@ -102,9 +102,17 @@ pub fn user() -> str needs { Sys } fails { Refused } {
     said.into_str_lossy()
 }
 
+/// Without `.` and `..`, and with `/` between the names, because `std.path` knows only that.
+pub fn plain(path: str) -> str {
+    let even = std.text.replace(path, "\\", "/")
+    let kept = std.path.normalize(even)
+    // The name of another computer begins with two of them.
+    if std.text.starts_with(even, "//") && !std.text.starts_with(kept, "//") { "/$kept" } else { kept }
+}
+
 /// A path as Windows takes it, however long it is.
 priv fn wide(path: str) -> Vec<u16> {
-    let path = std.path.normalize(path)
+    let path = std.text.replace(plain(path), "/", "\\")
     std.sys.utf8_to_utf16_nul(if path.len() > 240 && !std.text.starts_with(path, "\\\\") { "\\\\?\\$path" } else { path })
 }
 

@@ -105,7 +105,7 @@ pub fn answer(call: str, payload: [u8], id: u64, place: crucibled.desk.Place, mu
     } else if call == "changes_since" {
         let name = std.json.decode_bytes<Since>(payload)?.since.name(place.thread)
         let found: Option<crucibled.scratch.Changes> = .None
-        if is_there(folder) && (name == "HEAD" || crucibled.keep.is_known(folder, name)?) {
+        if is_there(folder) && crucibled.keep.is_known(folder, name)? {
             let it = crucibled.scratch.changes(folder, name, false)?
             it.apart = crucibled.scratch.apart(folder, name)?
             found = .Some(it)

@@ -21,7 +21,7 @@ pub fn all(folder: str) -> Vec<Part> needs { crucibled.git.Git, std.sys.Fs } fai
         for entry in crucibled.git.names(crucibled.git.run(around.folder, ["ls-files", "--stage", "-z"])?.whole_text()?) {
             if !std.text.starts_with(entry, "160000 ") { continue }
             let .Some((_, path)) = crucibled.git.cut(entry, "\t") else { continue }
-            let part = Part { folder: std.path.normalize(std.path.join(around.folder, path)), prefix: "${around.prefix}$path/" }
+            let part = Part { folder: crucibled.win.plain(std.path.join(around.folder, path)), prefix: "${around.prefix}$path/" }
             if !(std.sys.Fs.exists(std.path.join(part.folder, ".git")) catch { std.sys.IoError { .. } => false }) { continue }
             found.push(part.clone())
             left.push(part)

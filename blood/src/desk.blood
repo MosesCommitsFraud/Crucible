@@ -83,7 +83,7 @@ pub fn Desk.new() -> Desk { Desk { waiting: [], running: [], last: 0 } }
 /// Takes something in, and says its number.
 pub fn Desk.add(mut d: Desk, move place: Place, way: Way, move work: Work) -> u64 {
     d.last += 1
-    let uses: Vec<Use> = [Use { folder: std.text.lower(std.path.normalize(place.folder)), way }]
+    let uses: Vec<Use> = [Use { folder: std.text.lower(crucibled.win.plain(place.folder)), way }]
     d.waiting.push(Job { number: d.last, place, work, uses })
     d.last
 }
@@ -161,7 +161,11 @@ priv fn Job.carry_out(move job: Job) -> Done needs { crucibled.git.Git, crucible
                 let then = crucibled.answers.answer(call, payload.view_of(), id, place, mut frame)?
                 return Done { number, client, frame, then }
             } catch {
-                crucibled.Refusal { kind, message, reason } => crucibled.Refusal { kind, message, reason },
+                crucibled.Refusal { kind, message, reason } => {
+                    // Nobody can do anything about it in these.
+                    let ours = only_looks(call) && (reason is .None || reason == Option.Some("no_branch"))
+                    if ours { crucibled.Refusal { kind: "internal", message } } else { crucibled.Refusal { kind, message, reason } }
+                },
                 std.json.Bad { expected, .. } => crucibled.invalid("malformed control message: $expected is missing"),
             }
             let said = "refused `$call`: ${refused.message}"
@@ -181,6 +185,14 @@ priv fn Job.carry_out(move job: Job) -> Done needs { crucibled.git.Git, crucible
             let said = kept(place, crucibled.keep.of_turn(place.thread, turn, "start"))
             Done { number, then: .Ready { kept: said == "" }, said }
         },
+    }
+}
+
+/// Whether it is no fault of who asks if Git fails.
+priv fn only_looks(call: str) -> bool {
+    match call {
+        "repository" | "changes" | "changes_since" | "outgoing" | "names" | "files_at" | "file_at" | "uncommitted" | "files" | "project_files" | "ignored_files" => true,
+        _ => false,
     }
 }
 

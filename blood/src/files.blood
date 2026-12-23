@@ -392,14 +392,14 @@ priv fn goes_in(path: str) -> bool {
 }
 
 priv fn real(folder: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
-    std.path.normalize(std.sys.Fs.resolve(folder) catch { std.sys.IoError { .. } => fail crucibled.Refusal.because(.NoFolder) })
+    crucibled.win.plain(std.sys.Fs.resolve(folder) catch { std.sys.IoError { .. } => fail crucibled.Refusal.because(.NoFolder) })
 }
 
 /// Where a file really is. One that a link leads to outside of the folder does not belong to it.
 priv fn inside(folder: str, path: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
     if !goes_in(path) { fail crucibled.Refusal.because(.NoFile) }
     let folder = real(folder)?
-    let found = std.path.normalize(std.sys.Fs.resolve(std.path.join(folder, path)) catch { std.sys.IoError { kind, .. } => fail gone(kind) })
+    let found = crucibled.win.plain(std.sys.Fs.resolve(std.path.join(folder, path)) catch { std.sys.IoError { kind, .. } => fail gone(kind) })
     let about = std.sys.Fs.stat(found) catch { std.sys.IoError { kind, .. } => fail gone(kind) }
     if !is_below(folder, found) || about.kind != .File { fail crucibled.Refusal.because(.NoFile) }
     found
@@ -409,13 +409,13 @@ priv fn inside(folder: str, path: str) -> str needs { std.sys.Fs } fails { cruci
 priv fn place_of(folder: str, path: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
     if !goes_in(path) { fail crucibled.Refusal.because(.NoFile) }
     let folder = real(folder)?
-    let wanted = std.path.normalize(std.path.join(folder, path))
+    let wanted = crucibled.win.plain(std.path.join(folder, path))
     let above = wanted.clone()
     loop {
         above = std.path.parent(above) catch { std.NotFound { .. } => fail crucibled.Refusal.because(.NoFile) }
         if std.sys.Fs.exists(above) catch { std.sys.IoError { .. } => false } { break }
     }
-    let real = std.path.normalize(std.sys.Fs.resolve(above) catch { std.sys.IoError { kind, .. } => fail gone(kind) })
+    let real = crucibled.win.plain(std.sys.Fs.resolve(above) catch { std.sys.IoError { kind, .. } => fail gone(kind) })
     if real == folder || is_below(folder, real) { wanted } else { fail crucibled.Refusal.because(.NoFile) }
 }
 

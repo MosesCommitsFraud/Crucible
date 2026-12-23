@@ -780,6 +780,48 @@ async fn a_worktree_is_made_ready_the_way_the_user_agreed_to() {
 }
 
 #[tokio::test]
+async fn an_agent_goes_on_in_a_worktree_after_its_turn() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    std::fs::write(root.join("file"), "one\n").unwrap();
+    git(&root, &["add", "file"]);
+    git(&root, &["commit", "--quiet", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let project = ProjectId::new();
+    branch_in(&mut app, &root, project).await;
+    let mut create = create(ThreadId::new());
+    if let Command::CreateThread { id, project: of, workdir, .. } = &mut create {
+        (*of, *workdir) = (Some(project), root.to_string_lossy().into_owned());
+        app.thread = *id;
+    }
+    soon(app.client.run(create)).await.unwrap();
+    app.send("crucible").await;
+    app.turn(TurnState::Finished).await;
+    let token = app.token().await;
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    let using = |arguments| Call::UseTool { token: token.clone(), name: "thread_worktree".into(), arguments };
+    let enter = serde_json::json!({ "act": "enter", "branch": "crucible/apart", "then": "say arrived" });
+    let entered = soon(app.client.call(using(enter))).await.unwrap();
+    assert!(matches!(entered, Reply::Used { failed: false, .. }), "{entered:?}");
+    soon(app.client.run(Command::Stop { thread: app.thread })).await.unwrap();
+    app.turn(TurnState::Stopped).await;
+    // Nobody but the agent itself asked it to go on.
+    app.turn(TurnState::Finished).await;
+    let status = soon(app.client.call(using(serde_json::json!({ "act": "status" })))).await.unwrap();
+    let Reply::Used { text, failed: false } = status else { panic!("{status:?}") };
+    assert!(text.contains("(branch crucible/apart)") && text.contains("(branch main)"), "{text}");
+    let items = app.conversation().await.items;
+    let told =
+        |it: &ItemKind| matches!(it, ItemKind::User { text, .. } if text.contains("This thread has moved"));
+    assert!(items.iter().any(|it| told(&it.kind)), "{items:?}");
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn a_thread_moves_to_a_worktree_and_back_with_its_changes() {
     let (dir, profile) = profile();
     let root = dir.path().join("project");

@@ -129,20 +129,28 @@ def secrets(d, one):
 def letters(d, one, two, far):
     for more in ({"thread": two}, {"text": "Hi"}, {"thread": one, "text": "Hi"}, {"thread": far, "text": "Hi"}, {"thread": number(2, 99), "text": "Hi"}):
         d.use(one, "agent_send", **more)
+    before = d.turns[two]["id"]
+
+    def read():
+        """What is told comes over another connection than the answer to a tool, so the turn may not be known yet."""
+        nonlocal before
+        d.until(lambda: d.turns[two]["id"] != before and d.rests(two), "it was read")
+        before = d.turns[two]["id"]
+
     d.use(one, "agent_send", thread=two, text="  Hello there  ")
-    d.until(lambda: d.rests(two), "it was read")
+    read()
     for path, text in ((os.path.join(d.work, "a b.txt"), "Some text"), (os.path.join(d.work, "sub", "c.txt"), "More"), (os.path.join(d.data, "..", "outside.txt"), "x")):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as file:
             file.write(text)
     for files in (["none.txt"], ["sub"], ["../outside.txt"], ["a%d" % it for it in range(9)], ["a b.txt", "./sub/../sub/c.txt", os.path.join(d.work, "a b.txt")]):
         d.use(one, "agent_send", thread=two, text="Look at this", files=files)
-    d.until(lambda: d.rests(two), "it was read")
+    read()
     d.run(command="configure", thread=two, model=None, effort=None, mode="full")
     d.no(one, "agent_send", thread=two, text="May I?")
     d.no(one, "agent_send", thread=two, text="May I?", why=" Not now ")
     d.yes(one, "agent_send", thread=two, text="May I?")
-    d.until(lambda: d.rests(two), "it was read")
+    read()
     for paused in (True, False):
         d.asked("pause_agents", paused=paused)
         d.use(one, "machine_status")

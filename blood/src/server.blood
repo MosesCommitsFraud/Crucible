@@ -312,6 +312,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
             }
             if clients[at].arrived(arrival, common, about, hello, mut agents, mut terminals, mut screens, mut port, mut hands, mut engine) { ending = .Some(arrival.key) }
             clients[at].told_of(mut agents)
+            agents.asked()
             screens.read_on(arrival.key, clients[at].out.len() - clients[at].sent)
             hands.work(mut agents, mut port, mut engine)
             show(mut clients, mut terminals, mut port, mut engine)

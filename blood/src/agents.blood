@@ -158,6 +158,8 @@ pub struct Agents {
     priv due: Vec<str>,
     /// All of them are being looked at, and when that began last.
     priv looks: bool,
+    /// Until when nobody is looked at, so that a window that opens has its answers first.
+    priv quiet: u64,
     priv begun: u64,
 }
 
@@ -167,7 +169,7 @@ pub fn Agents.new(folder: str, log: str) -> Agents needs { std.sys.Env, std.sys.
     let accounts = Accounts.open(folder, log, places)
     Agents {
         sessions: [], leaving: [], parting: [], asking: [], local: crucibled.speech.Local { models: [] }, later: [], hurries: false, accounts, registry: .None, places,
-        ids: crucibled.model.Ids.new(), probes: [], held: [], unread: [], credits: [], due: [], looks: false, begun: crucibled.engine.now(),
+        ids: crucibled.model.Ids.new(), probes: [], held: [], unread: [], credits: [], due: [], looks: false, begun: crucibled.engine.now(), quiet: crucibled.engine.now() + ALONE,
     }
 }
 
@@ -180,6 +182,13 @@ pub fn Agents.is_looking(a: Agents, account: Option<str>) -> bool {
 
 /// How often to see whether what speaks against looking at them is over, in milliseconds.
 priv const LOOKING: u64 = 10_000
+
+/// How long the first look at the agents waits for a window, and how long for what it asks next, in milliseconds.
+priv const ALONE: u64 = 1000
+priv const ASKS_ON: u64 = 100
+
+/// A client has asked for something.
+pub fn Agents.asked(mut a: Agents) needs { std.sys.Clock } { if a.quiet != 0 { a.quiet = std.num.min(a.quiet, crucibled.engine.now() + ASKS_ON) } }
 
 /// Asks all programs again what they are, apart from those that are not used.
 pub fn Agents.look(mut a: Agents, now: u64) {
@@ -205,7 +214,8 @@ pub fn Agents.look_after(mut a: Agents, chores: crucibled.overview.Chores, now: 
 /// it was.
 pub fn Agents.learn(mut a: Agents, common: crucibled.common.Common, mut port: crucibled.win.Port, now: u64) -> Vec<SecretReference> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let all: Vec<SecretReference> = []
-    if a.due.len() > 0 {
+    if a.due.len() > 0 && now >= a.quiet {
+        a.quiet = 0
         let id = a.due.try_remove(0) ?? ""
         if (a.accounts.all.find_index { it => it.id == id }) is .Some(at) { a.look_once(at, mut port, now) }
     }
@@ -1352,8 +1362,8 @@ pub fn Agents.wake(mut a: Agents, mut port: crucibled.win.Port, mut engine: cruc
 
 /// In how many milliseconds a server or what waits needs something, also if that is so since it was woken.
 pub fn Agents.soon(a: Agents, now: u64) -> Option<u64> {
-    if a.due.len() > 0 { return .Some(0) }
     let due: Option<u64> = if a.asking.len() > 0 { .Some(std.num.min(a.asking[0].due, now + 5)) } else if a.hurries { .Some(now) } else { .None }
+    if a.due.len() > 0 { due = sooner(due, a.quiet) }
     for it in a.sessions { if it.serving.due() is .Some(at) { due = sooner(due, at) } }
     for it in a.probes { if it.serving.due() is .Some(at) { due = sooner(due, at) } }
     let .Some(due) = due else { return .None }

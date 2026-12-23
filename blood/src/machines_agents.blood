@@ -22,7 +22,10 @@ priv const AFTER: u64 = 700
 priv const TAKING: u64 = 60
 priv const PICTURE_SIZE: u64 = 67_108_864
 
-pub fn is_tool(name: str) -> bool { std.text.starts_with(name, "machine_") && name != "machine_status" }
+pub fn is_tool(name: str) -> bool {
+    for it in [LIST, LOOK_AT, RUN, READ, WRITE, WAKE, TURN, VM_POWER, SHOT, USE] { if it == name { return true } }
+    false
+}
 
 /// Whether it leaves everything as it is.
 pub fn only_looks(tool: str) -> bool { tool == LIST || tool == LOOK_AT || tool == READ || tool == SHOT }

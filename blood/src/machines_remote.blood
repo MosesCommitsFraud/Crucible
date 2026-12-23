@@ -112,7 +112,8 @@ fn Desk.write(d: Desk, common: crucibled.common.Common, path: str, text: str) ->
 }
 
 fn Desk.edit(d: Desk, common: crucibled.common.Common, path: str, edits: Vec<Edit>) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
-    let text = edited(d.text(common, path)?, edits) catch { crucibled.Refusal { message, .. } => fail crucibled.invalid("$path: $message") }
+    let before = d.text(common, path)?
+    let text = edited(before, edits) catch { crucibled.Refusal { message, .. } => fail crucibled.invalid("$path: $message") }
     d.write(common, path, text)?
 }
 

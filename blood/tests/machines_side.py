@@ -1,5 +1,6 @@
 """Plays `ssh` and `virsh` for machines.py. Nothing here reaches another computer. Each call is noted in the folder that
 STAND_IN_NOTED names, with what it was given to read. The file `plays` there changes what is played."""
+import base64
 import json
 import os
 import sys
@@ -42,6 +43,7 @@ dom|1|balloon.unused=-5
 """
 WINDOWS = "mem|17179869184|8589934592\r\ndisk|500|100\r\ncpu|4|33\r\nvnc|5902\r\n"
 LINUX = "vnc|5905\nmem|100|50\ncpu|2|1.25\n"
+FILES = {"notes.txt": b"\xef\xbb\xbfone\r\ntwo\r\nthree\r\n", "plain.txt": "ä\nb\nb\n".encode(), "odd.bin": b"\xff\xfe", "large.bin": b"x" * (2 * 1024 * 1024 + 5), "long.txt": b"y" * 90000 + b"\n" + b"z" * 90000 + b"\n"}
 out = sys.stdout.buffer
 noted = 0
 
@@ -103,15 +105,14 @@ def wanted(stream, count):
 
 
 class Server:
-    """A VNC server that speaks as RFB says, and draws a picture that moves with every key and click."""
-    SIZE = (1700, 40)
+    """A VNC server that speaks as RFB says, and draws a picture that changes with every key and click."""
 
-    def __init__(self, stdin, send):
-        self.read, self.send, self.drawn = (lambda count: wanted(stdin, count)), send, 0
+    def __init__(self, stdin, send, size):
+        self.read, self.send, self.size, self.events, self.asked, self.changed = (lambda count: wanted(stdin, count)), send, size, 0, False, True
 
     def serve(self):
         self.read(1)
-        width, height = self.SIZE
+        width, height = self.size
         self.send(width.to_bytes(2, "big") + height.to_bytes(2, "big") + bytes([32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0]) + b"\0\0\0\4desk")
         while True:
             kind = self.read(1)[0]
@@ -121,25 +122,36 @@ class Server:
                 count = int.from_bytes(self.read(3)[1:], "big")
                 note({"encodings": self.read(4 * count).hex()})
             elif kind == 3:
-                asked = self.read(9)
-                if not asked[0] or not self.drawn:
-                    self.draw()
-                elif self.drawn == 1:
-                    self.draw()
+                self.changed = not self.read(9)[0] or self.changed
+                self.asked = True
             elif kind == 4:
-                note({"key": self.read(7).hex()})
-                self.drawn = 1
+                key = self.read(7)
+                note({"key": key.hex()})
+                # F5 makes the screen smaller.
+                if key[-2:] == b"\xff\xc2" and key[0]:
+                    self.size = (640, 30)
+                    self.send(b"\0\0\0\1" + bytes(4) + (640).to_bytes(2, "big") + (30).to_bytes(2, "big") + b"\xff\xff\xff\x21")
+                self.happens()
             elif kind == 5:
                 note({"pointer": self.read(5).hex()})
-                self.drawn = 1
+                self.happens()
             elif kind == 6:
                 note({"cut": self.read(int.from_bytes(self.read(7)[3:], "big")).hex()})
+            if self.asked and self.changed:
+                self.draw()
+
+    def happens(self):
+        self.events += 1
+        self.changed = True
 
     def draw(self):
-        self.drawn += 1
-        width, height = self.SIZE
-        row = b"".join(bytes([x & 255, x >> 4 & 255, 40 * (self.drawn % 6), 0]) for x in range(width))
-        self.send(b"\0\0\0\1" + bytes(4) + width.to_bytes(2, "big") + height.to_bytes(2, "big") + bytes(4) + row * height)
+        self.asked, self.changed = False, False
+        width, height = self.size
+        row = b"".join(bytes([x & 255, x >> 4 & 255, 40 * (self.events % 6), 0]) for x in range(width))
+        half = height // 2 * width * 4
+        # The lower half is a copy of the upper one.
+        self.send(b"\2\0\0\0\2" + bytes(4) + width.to_bytes(2, "big") + (height // 2).to_bytes(2, "big") + bytes(4) + (row * height)[:half]
+                  + bytes(2) + (height // 2).to_bytes(2, "big") + width.to_bytes(2, "big") + (height // 2).to_bytes(2, "big") + b"\0\0\0\1" + bytes(4))
 
 
 def screen(port):
@@ -179,7 +191,7 @@ def screen(port):
         wanted(stdin, 1)
     send(bytes(4))
     if port >= 5910:
-        Server(stdin, send).serve()
+        Server(stdin, send, (1700, 40) if port < 5912 else (64, 16)).serve()
     send(b"first words")
     while True:
         data = os.read(0, 65536)
@@ -194,6 +206,28 @@ def screen(port):
                 os._exit(0)
             else:
                 send(it.upper())
+
+
+def work(line, read):
+    """What agents do there. The files have the same names on both systems."""
+    windows = line.startswith("powershell")
+    script = base64.b64decode(line.rsplit(" ", 1)[1]).decode("utf-16-le") if windows else line
+    note({"script": script})
+    name = next((it for it in FILES if it in script), None)
+    if "ReadAllBytes" in script or script.startswith("cat -- "):
+        if name is None:
+            say("", 1, "cat: no such file\r\n" + "x" * 600)
+        text = FILES[name]
+        say(base64.encodebytes(text).replace(b"\n", b"\r\n") if windows else text)
+    if "CreateDirectory" in script or "mkdir -p" in script:
+        say("", 0 if name else 1, "" if name else "it is full")
+    script = read if windows else line
+    at = script.find("play ")
+    if at >= 0:
+        play = json.loads(script[at + 5:])
+        time.sleep(play.get("sleeps", 0))
+        say(play.get("out", "") * play.get("times", 1), play.get("code", 0) if not windows or not play.get("code") else 1,
+            play.get("errors", "") + ("crucible-exit:%d\r\n" % play.get("code", 0) if windows else ""))
 
 
 def ssh(arguments):
@@ -214,6 +248,11 @@ def ssh(arguments):
         say("crucible-going\n", 255, "Connection to atlas closed by remote host.\n")
     if read.startswith(b"export LC_ALL=C\necho"):
         say(HOST % (plays().get("up", 86400), plays().get("win11", "running")))
+    if "screenshot" in line:
+        say(*{"plain": (b"P6\n# from QEMU\n4 2\n255\n" + bytes(range(24)),), "builder": (b"P6 4 2 255 cut",)}.get(next((it for it in ("plain", "builder", "gone") if it in line), ""), ("", 1, "error: Domain is off\n")))
+    if "awk" in line and "ipv4" in line:
+        say({"plain": "192.168.122.7\n"}.get(next((it for it in ("plain", "stuck") if it in line), ""), "192.168.122.5\n" if "win11" in line else ""))
+    work(line, read.decode())
     if target.startswith("me@"):
         say(LINUX)
     if line.startswith("powershell"):

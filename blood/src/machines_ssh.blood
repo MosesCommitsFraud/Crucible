@@ -11,6 +11,8 @@ fn Said.complaint(s: Said) -> str { std.text.from_utf8_lossy(s.errors.view_of())
 /// What `ssh` itself ends with when it could not reach or enter the machine.
 const NO_WAY: i64 = 255
 
+priv const MOST_LINE: u64 = 32_766
+
 /// A line to run there, and what it can read.
 struct Call { way: Way, line: str, input: std.bytes.Bytes = std.bytes.Bytes.new() }
 
@@ -32,6 +34,8 @@ fn run_all(common: crucibled.common.Common, calls: Vec<Call>, seconds: u64, most
         line: std.sys.win_build_command_line(program, it.way.call([], .Some(it.line.clone()))), folder: common.folder.clone(),
         environment: common.places.with([]), input: it.input.clone(),
     } }
+    // Windows takes no longer one, and says so like this.
+    if orders.any({ it => it.line.len() > MOST_LINE }) { fail no_ssh("The filename or extension is too long. (os error 206)") }
     let ran = crucibled.win.run_apart(orders, crucibled.win.Limits { milliseconds: seconds * 1000, bytes: most, each: true, cuts: true }) catch {
         crucibled.win.Refused { what, code } => fail no_ssh("$what failed with $code"),
     }

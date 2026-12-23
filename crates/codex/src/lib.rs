@@ -218,7 +218,7 @@ impl Provider for Codex {
         Some(History {
             folders: ["sessions", "archived_sessions"].map(|it| folder.join(it)).to_vec(),
             reader: || Box::new(history::Codex::default()),
-            price: history::price,
+            price: Arc::new(history::price),
             teller: Some(|| Box::new(past::Codex::default())),
         })
     }

@@ -458,7 +458,7 @@ impl Provider for Recorded {
         Some(History {
             folders: vec![self.0.clone()],
             reader: || Box::new(Lines),
-            price: |_| Some(2.0),
+            price: std::sync::Arc::new(|_| Some(2.0)),
             teller: None,
         })
     }

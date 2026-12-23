@@ -21,6 +21,7 @@ pub static KIND: Kind = Kind {
     sign_out: &[],
     agent: |_| Box::new(Fx),
     look,
+    history: None,
     more: None,
 };
 

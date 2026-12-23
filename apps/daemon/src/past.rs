@@ -48,7 +48,7 @@ pub fn found(sources: &[Source], own: &HashMap<String, Time>, since: Time) -> Ve
     for (source, of) in sources.iter().enumerate() {
         let Some(teller) = of.history.teller else { continue };
         let mut files = Vec::new();
-        of.history.folders.iter().for_each(|it| conversations(it, &mut files));
+        of.history.folders.iter().for_each(|it| conversations(it, false, &mut files));
         for (path, about) in files {
             let changed = about.modified().ok().and_then(|it| it.duration_since(UNIX_EPOCH).ok());
             let changed = changed.map_or(0, |it| it.as_millis() as Time);
@@ -265,7 +265,7 @@ mod tests {
         let history = History {
             folders: vec![folder.to_owned()],
             reader: || unreachable!("nothing here is about use"),
-            price: |_| None,
+            price: Arc::new(|_| None),
             teller: Some(|| Box::new(Plain)),
         };
         Source { account: Account { id: "one".into(), ..Account::default() }, history }

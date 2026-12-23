@@ -123,7 +123,7 @@ impl Provider for Kept {
         Some(History {
             folders: vec![self.0.clone()],
             reader: || unreachable!("the user did not want that"),
-            price: |_| None,
+            price: std::sync::Arc::new(|_| None),
             teller: Some(|| Box::new(Lines)),
         })
     }

@@ -13,6 +13,8 @@ use crucible_proto::{KindCosts, Time};
 
 use crate::past::Teller;
 
+pub type Price = Arc<dyn Fn(&Answer) -> Option<f64> + Send + Sync>;
+
 /// Where a provider's program keeps its conversations, and how they are read.
 #[derive(Clone)]
 pub struct History {
@@ -20,7 +22,7 @@ pub struct History {
     pub folders: Vec<PathBuf>,
     pub reader: fn() -> Box<dyn Reader>,
     /// What the API would charge for an answer, in US dollars, if its model has a known price.
-    pub price: fn(&Answer) -> Option<f64>,
+    pub price: Price,
     /// How to read what was said in them, where a thread can go on with one.
     pub teller: Option<fn() -> Box<dyn Teller>>,
 }
@@ -209,6 +211,9 @@ pub fn time(text: &str) -> Option<Time> {
 /// How much before the place where reading goes on has to be unchanged.
 const GUARD: usize = 64;
 
+/// What the names of files end in that were packed with Zstandard, as Codex does with old ones.
+pub const PACKED: &str = "zst";
+
 /// A file that was read, and what is needed to read on when it grows.
 pub struct Conversation {
     reader: Box<dyn Reader>,
@@ -229,6 +234,9 @@ impl Conversation {
 
     /// Reads what was added since. `false` if the file is not a longer version of what was read before.
     pub fn read_on(&mut self, path: &Path) -> io::Result<bool> {
+        if path.extension().is_some_and(|it| it == PACKED) {
+            return self.read_packed(path);
+        }
         let mut file = File::open(path)?;
         let mut before = vec![0; self.guard.len()];
         file.seek(SeekFrom::Start(self.end - self.guard.len() as u64))?;
@@ -247,12 +255,32 @@ impl Conversation {
             self.end += length as u64;
             self.guard.extend_from_slice(&line[line.len().saturating_sub(GUARD)..]);
             self.guard.drain(..self.guard.len().saturating_sub(GUARD));
-            let Ok(text) = std::str::from_utf8(&line) else { continue };
-            if self.reader.marks().iter().any(|it| text.contains(it)) {
-                self.reader.read(text, &mut self.found);
-            }
+            self.take(&line);
         }
         Ok(true)
+    }
+
+    /// Nobody knows where a packed file goes on, so it is read as a whole, each time from the beginning.
+    fn read_packed(&mut self, path: &Path) -> io::Result<bool> {
+        if self.end > 0 {
+            return Ok(false);
+        }
+        // Fails at the end of one that is still being written.
+        let mut file = BufReader::with_capacity(256 * 1024, zstd::Decoder::new(File::open(path)?)?);
+        let mut line = Vec::new();
+        while file.read_until(b'\n', &mut line)? > 0 {
+            self.end += line.len() as u64;
+            self.take(&line);
+            line.clear();
+        }
+        Ok(true)
+    }
+
+    fn take(&mut self, line: &[u8]) {
+        let Ok(text) = std::str::from_utf8(line) else { return };
+        if self.reader.marks().iter().any(|it| text.contains(it)) {
+            self.reader.read(text, &mut self.found);
+        }
     }
 }
 
@@ -315,5 +343,24 @@ mod tests {
         assert!(!conversation.read_on(&path).unwrap());
         std::fs::write(&path, "").unwrap();
         assert!(!conversation.read_on(&path).unwrap());
+    }
+
+    #[test]
+    fn a_packed_file_is_read_as_a_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("one.jsonl.zst");
+        // Several packages in one file, as after something was added.
+        let packed = ["k1\nnothing\n", "k2\nk1\nk3"].map(|it| zstd::encode_all(it.as_bytes(), 0).unwrap());
+        std::fs::write(&path, packed.concat()).unwrap();
+        let mut conversation = Conversation::new(Box::new(Keys));
+        assert!(conversation.read_on(&path).unwrap());
+        assert_eq!(conversation.answers().len(), 3, "nothing is written to it any more");
+        assert!(!conversation.read_on(&path).unwrap(), "it has to begin anew");
+        // One that is still being written, and one that is something else.
+        let whole = packed.concat();
+        for wrong in [&whole[..whole.len() - 3], b"k1\n"] {
+            std::fs::write(&path, wrong).unwrap();
+            assert!(Conversation::new(Box::new(Keys)).read_on(&path).is_err());
+        }
     }
 }

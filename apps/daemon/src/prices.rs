@@ -48,6 +48,11 @@ impl<'a> Named<'a> {
         all.get(&*self.known).or_else(|| all.get(self.own))
     }
 
+    /// The name its price is looked for by.
+    pub fn priced<'b>(&'b self, prices: &'b Prices) -> &'b str {
+        self.counts_as(prices).unwrap_or(self.own)
+    }
+
     /// What it counts as, where the user says so.
     pub fn counts_as<'b>(&self, prices: &'b Prices) -> Option<&'b str> {
         let mut at = self.find(&prices.counts_as)?;
@@ -168,10 +173,10 @@ mod tests {
             folders: Vec::new(),
             reader: || unreachable!(),
             teller: None,
-            price: |it| {
+            price: std::sync::Arc::new(|it| {
                 let faster = if it.speed == Speed::Standard { 1.0 } else { 4.0 };
                 (&*it.model == "listed").then(|| (it.tokens.prompt() + it.tokens.output) as f64 * faster)
-            },
+            }),
         }
     }
 

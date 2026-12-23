@@ -1,6 +1,6 @@
 //! Finds what was said in all threads, and what they used.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use crucible_agent::history::{History, Speed, Tokens};
@@ -30,14 +30,15 @@ pub async fn search(database: PathBuf, words: &str, among: Option<Vec<ThreadId>>
 /// What every turn since then used. The window adds it up, because it knows the threads and their projects.
 ///
 /// `histories` know what the API charges, by the account they belong to, which a turn costs whose agent named
-/// nothing. `prices` are those of the user.
+/// nothing. `prices` are those of the user. Also says which models have none.
 pub async fn spent(
     database: PathBuf,
     histories: HashMap<String, (Account, History)>,
     prices: Prices,
     since: Time,
-) -> Result<Reply, Failure> {
+) -> Result<(Reply, HashSet<String>), Failure> {
     blocking(move || {
+        let mut unpriced = HashSet::new();
         let turns = crucible_store::spent(&database, since).map_err(|error| internal(&error.into()))?;
         let agents = crucible_store::agents(&database).map_err(|error| internal(&error.into()))?;
         let turns = turns.into_iter().filter_map(|turn| {
@@ -61,6 +62,9 @@ pub async fn spent(
             let speed = Speed::of(turn.using.as_ref().and_then(|it| it.speed.as_deref()));
             let at = (speed, turn.started);
             let cost = prices::turn(&prices, history, model.as_ref(), &tokens, usage.cost, at);
+            if let (None, Some(_), Some(model)) = (cost.all, source, &model) {
+                unpriced.insert(model.priced(&prices).to_owned());
+            }
             let counts_as = model.and_then(|it| it.counts_as(&prices)).map(str::to_owned);
             Some(SpentTurn {
                 thread: turn.thread,
@@ -78,7 +82,8 @@ pub async fn spent(
                 limits: usage.limits,
             })
         });
-        Ok(Reply::Spent(Spent { turns: turns.collect() }))
+        let turns = turns.collect();
+        Ok((Reply::Spent(Spent { turns }), unpriced))
     })
     .await
 }

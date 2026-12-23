@@ -1,5 +1,7 @@
 //! Grok Build, the agent of xAI.
 
+mod history;
+
 use std::collections::HashMap;
 
 use crucible_agent::SessionSpec;
@@ -23,12 +25,13 @@ pub static KIND: Kind = Kind {
     sign_out: &[],
     agent: |_| Box::new(Grok::default()),
     look,
+    history: Some(history::of),
     more: None,
 };
 
 const KEY: &str = "XAI_API_KEY";
 /// It counts dollars in these.
-const TICKS: f64 = 10_000_000_000.0;
+pub(crate) const TICKS: f64 = 10_000_000_000.0;
 /// How the prompts are called that it gives itself once something in the background is through.
 const OWN_PROMPTS: [&str; 2] = ["task-completed-", "subagent-completed-"];
 /// The first would undo the mode the user chose, the second says nothing here.

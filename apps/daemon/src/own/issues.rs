@@ -95,8 +95,8 @@ pub fn changes(arguments: &Value) -> Result<Vec<IssueAct>, Failure> {
 pub fn list() -> OwnTool {
     OwnTool {
         name: LIST.into(),
-        description: "List the issues of this thread's project, the newest first, from where it has them: \
-                      GitHub, GitLab, Forgejo, Azure DevOps, Linear or Jira. Reads only."
+        description: "List the issues of this thread's project, the newest first, on GitHub, \
+                      GitLab or Azure DevOps. Reads only."
             .into(),
         schema: json!({
             "type": "object",

@@ -101,26 +101,25 @@ impl Engine {
             issues::CREATE => {
                 let issue = issues::created(arguments)?;
                 confirmed(format!("Open the issue \"{}\"", issue.title)).await?;
-                let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
-                let number = crate::issues::create(&place, &issue).await?;
-                Ok(format!("Issue {} is open.", place.called(number)))
+                let root = self.ask(|reply| Message::Root { project, reply }).await?;
+                let number = crate::issues::create(&root, &issue).await?;
+                Ok(format!("Issue #{number} is open."))
             }
             issues::CHANGE => {
                 let (number, acts) = (number()?, issues::changes(arguments)?);
-                let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
-                let called = place.called(number);
+                let root = self.ask(|reply| Message::Root { project, reply }).await?;
                 let what = match acts.last() {
                     Some(IssueAct::Close { .. }) => "Close",
                     Some(IssueAct::Reopen) => "Open again:",
                     _ => "Change",
                 };
-                confirmed(format!("{what} issue {called}")).await?;
+                confirmed(format!("{what} issue #{number}")).await?;
                 let all = acts.len();
                 for (done, act) in acts.iter().enumerate() {
-                    let made = crate::issues::change(&place, number, act).await;
+                    let made = crate::issues::change(&root, number, act).await;
                     made.map_err(|failure| halfway(done, all, failure))?;
                 }
-                Ok(format!("Issue {called} is changed."))
+                Ok(format!("Issue #{number} is changed."))
             }
             issues::COMMENT => self.remark(thread, project, number()?, arguments).await,
             _ => Err(Reason::Unknown.into()),
@@ -163,9 +162,9 @@ impl Engine {
             self.act_on_pull(project, number, PullAct::Comment { body }).await?;
             return Ok(format!("The comment is on pull request #{number}."));
         }
-        let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
-        confirmed(format!("Comment on issue {}", place.called(number))).await?;
-        crate::issues::change(&place, number, &IssueAct::Comment { body }).await?;
-        Ok(format!("The comment is on {}.", place.called(number)))
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        confirmed(format!("Comment on issue #{number}")).await?;
+        crate::issues::change(&root, number, &IssueAct::Comment { body }).await?;
+        Ok(format!("The comment is on #{number}."))
     }
 }

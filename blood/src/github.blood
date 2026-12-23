@@ -107,11 +107,8 @@ fn job(url: str) -> Option<str> {
     .Some(job[0..end].clone())
 }
 
-/// Who is signed in at GitHub.
-pub fn account(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Option<str> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
-    let ran = gh(common, repo, [of(["api", "user", "--jq", ".login"])])
-    if ran[0] is .Said(it) && it.fine && std.text.trim(it.out) != "" { .Some(std.text.trim(it.out)) } else { .None }
-}
+/// Asks who is signed in at GitHub.
+pub fn who(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> crucibled.forge.Start { start(common, repo, of(["api", "user", "--jq", ".login"])) }
 
 test "what gh says is told in words of our own where there are any" {
     assert refusal("To get started with GitHub CLI, please run:  gh auth login").reason == Option.Some("no_forge_login")

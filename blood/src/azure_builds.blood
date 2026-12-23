@@ -1,0 +1,121 @@
+/// Builds of Azure DevOps, which are called runs here.
+namespace crucibled.azure
+
+pub fn runs(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Vec<crucibled.forge.Run> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let id = crucibled.read.text(a.ask(common, a.git(""))?, "id")
+    crucibled.read.all(a.ask(common, a.at("build/builds?repositoryId=$id&repositoryType=TfsGit&queryOrder=queueTimeDescending&$$top=50"))?, "value") { it => build(a, it) }
+}
+
+priv fn build_at(a: Azure, run: u64, rest: str) -> str { a.at("build/builds/$run$rest") }
+
+priv fn build(a: Azure, said: std.json.Value) -> Option<crucibled.forge.Run> {
+    let .Some(id) = crucibled.read.number(said, "id") else { return .None }
+    let title = crucibled.read.text(said, "buildNumber")
+    // The names have a dot in them.
+    if crucibled.read.at(said, "triggerInfo") is .Some(why) {
+        if why.get_view("ci.message") is .Some(it) && it.as_str() is .Some(message) && message != "" { title = std.text.lines(message)[0].clone() }
+        else if why.get_view("pr.title") is .Some(it) && it.as_str() is .Some(it) { title = it }
+    }
+    .Some(crucibled.forge.Run {
+        id, workflow: crucibled.read.text(said, "definition.name"), title, branch: short(crucibled.read.text(said, "sourceBranch")), event: crucibled.read.text(said, "reason"),
+        state: run_state(said, "status"), at: crucibled.read.at_time(said, "queueTime"), url: a.page("_build/results?buildId=$id"),
+    })
+}
+
+/// How something ended is told apart from that it did.
+priv fn run_state(said: std.json.Value, field: str) -> crucibled.forge.RunState {
+    match crucibled.read.text(said, field) {
+        "completed" => match crucibled.read.text(said, "result") {
+            "succeeded" | "partiallySucceeded" | "succeededWithIssues" => .Passed,
+            "canceled" | "abandoned" => .Cancelled,
+            "skipped" => .Skipped,
+            _ => .Failed,
+        },
+        "inProgress" | "cancelling" => .Running,
+        _ => .Waiting,
+    }
+}
+
+/// A part of a build, from its stages down to its steps.
+priv struct Record { kind: str, id: str, parent: str, name: str, state: crucibled.forge.RunState, failed: bool, order: u64, starts: u64, log: Option<u64> }
+
+/// All of them, in the order of the steps in a job.
+priv fn records(common: crucibled.common.Common, a: Azure, run: u64) -> Vec<Record> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let all = crucibled.read.all(a.ask(common, build_at(a, run, "/timeline"))?, "records") { it => Option.Some(Record {
+        kind: crucibled.read.text(it, "type"), id: crucibled.read.text(it, "id"), parent: crucibled.read.text(it, "parentId"), name: crucibled.read.text(it, "name"), state: run_state(it, "state"),
+        failed: crucibled.read.says(it, "result", "failed"), order: if crucibled.read.number(it, "order") is .Some(at) { at + 1 } else { 0 }, starts: crucibled.read.at_time(it, "startTime") ?? 18_446_744_073_709_551_615,
+        log: crucibled.read.number(it, "log.id"),
+    }) }
+    all.sort_by_key { it => it.order }
+    all
+}
+
+pub fn run_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, run: u64) -> crucibled.forge.RunDetail needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let all = records(common, a, run)?
+    // Those that wait still come last.
+    all.sort_by_key { it => it.starts }
+    let jobs: Vec<crucibled.forge.Job> = []
+    for job in all {
+        if job.kind != "Job" { continue }
+        let mine: Vec<(u64, str, crucibled.forge.RunState)> = []
+        for it in all { if it.kind == "Task" && it.parent == job.id { mine.push((it.order, it.name.clone(), it.state)) } }
+        mine.sort_by_key { it => it.0 }
+        let steps: Vec<(str, crucibled.forge.RunState)> = []
+        for (_, name, state) in mine { steps.push((name.clone(), state)) }
+        let page = a.page("_build/results?buildId=$run&view=logs")
+        jobs.push(crucibled.forge.Job { name: job.name.clone(), state: job.state, url: if job.id == "" { page } else { "$page&j=${job.id}" }, steps: crucibled.forge.steps(steps) })
+    }
+    crucibled.forge.RunDetail { jobs }
+}
+
+pub fn act_on_run(common: crucibled.common.Common, repo: crucibled.forge.Repo, run: u64, how: crucibled.forge.RunAct) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let path = build_at(a, run, "")
+    match how {
+        .Cancel => a.change(common, "PATCH", path, object([("status", word("cancelling"))]))?,
+        .RerunFailed => a.change(common, "PATCH", "$path?retry=true", "{}")?,
+        .Rerun => {
+            let said = a.ask(common, path)?
+            let fields: Vec<(str, str)> = [("definition", object([("id", crucibled.read.written(said, "definition.id"))]))]
+            for it in ["sourceBranch", "sourceVersion"] { fields.push((it.clone(), crucibled.read.written(said, it))) }
+            a.change(common, "POST", a.at("build/builds"), object(fields))?
+        },
+    }
+}
+
+/// The failed steps of the build or of the job at this address, or all of them if none failed.
+pub fn log(common: crucibled.common.Common, repo: crucibled.forge.Repo, url: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let start = a.page("_build/results?")
+    if !std.text.starts_with(url, start) { fail crucibled.Refusal.because(.NoLog) }
+    let (run, job): (Option<str>, Option<str>) = (.None, .None)
+    for it in std.text.split(url[start.len()..url.len()].clone(), "&") {
+        if run is .None && std.text.starts_with(it, "buildId=") { run = .Some(it[8..it.len()].clone()) }
+        if job is .None && std.text.starts_with(it, "j=") { job = .Some(it[2..it.len()].clone()) }
+    }
+    let .Some(run) = run else { fail crucibled.Refusal.because(.NoLog) }
+    let run = std.num.parse_u64(run) catch { std.Malformed { .. } | std.Overflow { .. } => fail crucibled.Refusal.because(.NoLog) }
+    let (steps, failed): (Vec<u64>, Vec<u64>) = ([], [])
+    for it in records(common, a, run)? {
+        if it.kind != "Task" || job is .Some(job) && it.parent != job { continue }
+        let .Some(id) = it.log else { continue }
+        steps.push(id)
+        if it.failed { failed.push(id) }
+    }
+    if failed.len() > 0 { steps = failed }
+    let lines: Vec<str> = []
+    for heard in a.say(common, steps.map { id => Request { path: build_at(a, run, "/logs/$id"), kind: "text/plain" } }) {
+        for it in std.text.lines(heard.text()?) { lines.push(untimed(it)) }
+    }
+    crucibled.read.log(std.text.join(lines, "\n"))
+}
+
+/// A line of a log without the time in front of it.
+priv fn untimed(line: str) -> str {
+    if crucibled.git.cut(line, " ") is .Some((time, rest)) && crucibled.read.instant(time) is .Some(_) { rest } else { line.clone() }
+}
+
+/// A branch without what Git puts before it.
+fn short(branch: str) -> str { std.text.strip_prefix(branch, "refs/heads/") ?? branch.clone() }

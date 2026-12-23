@@ -55,6 +55,8 @@ pub fn Repo.open(common: crucibled.common.Common, about: About) -> Repo needs { 
     let (git_dir, address) = look(about.folder)
     let place: Option<crucibled.remote.Place> = if address is .Some(it) { crucibled.remote.Place.read(it) } else { .None }
     let kind = if place is .Some(it) { kind_of(common, it) } else { Kind.GitHub }
+    // It has pages of its own that belong to no repository.
+    if kind == .Azure && crucibled.azure.Azure.read(address ?? "", about.folder) is .None { kind = .GitHub }
     let refused: Option<crucibled.Refusal> = .None
     let environment = if kind == .GitHub { asked_as(common, about, place, mut refused) } else { [] }
     Repo { about: about.clone(), git_dir, place, address: address ?? "", kind, environment, refused }
@@ -181,6 +183,9 @@ pub fn start(common: crucibled.common.Common, all: Vec<Start>, patience: u64) ->
     }
     answers
 }
+
+/// The only thing it printed, if it was content.
+pub fn printed(ran: Ran) -> Option<str> { if ran is .Said(it) && it.fine && std.text.trim(it.out) != "" { .Some(std.text.trim(it.out)) } else { .None } }
 
 pub fn one(common: crucibled.common.Common, it: Start) -> Ran needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     for ran in move start(common, [it.clone()], PATIENCE) { return ran }

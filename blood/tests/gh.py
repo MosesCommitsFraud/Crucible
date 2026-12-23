@@ -4,6 +4,22 @@ import json
 import os
 import sys
 import tempfile
+import time
+
+
+def note_down(note):
+    """Several run at the same time, and Windows appends in two steps, so they take turns."""
+    turn = os.environ["STAND_IN_ASKED"] + ".turn"
+    while True:
+        try:
+            os.close(os.open(turn, os.O_CREAT | os.O_EXCL))
+            break
+        except OSError:
+            time.sleep(0.005)
+    with open(os.environ["STAND_IN_ASKED"], "ab", buffering=0) as file:
+        file.write(json.dumps(note).encode() + b"\n")
+    os.remove(turn)
+
 
 args = sys.argv[1:]
 asked = " ".join(args)
@@ -11,8 +27,7 @@ given = sys.stdin.read() if "-" in args else ""
 here = os.path.normcase(os.path.realpath(os.getcwd()))
 note = {"args": args, "input": given, "in": "temp" if here == os.path.normcase(os.path.realpath(tempfile.gettempdir())) else here,
         **{it: os.environ[it] for it in ("GIT_DIR", "GH_TOKEN", "GH_HOST", "GH_ENTERPRISE_TOKEN", "GH_PROMPT_DISABLED", "GH_NO_UPDATE_NOTIFIER") if it in os.environ}}
-with open(os.environ["STAND_IN_ASKED"], "ab", buffering=0) as file:
-    file.write(json.dumps(note).encode() + b"\n")
+note_down(note)
 
 
 def say(it, error="", code=0):

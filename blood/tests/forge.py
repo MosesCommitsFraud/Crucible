@@ -49,6 +49,8 @@ class Daemon(turns["Daemon"]):
             for folder in (self.top, os.path.realpath(self.top), os.path.normcase(self.top)):
                 for one in (json.dumps(folder)[1:-1], folder, folder.replace("\\", "/")):
                     it = it.replace(one, "<top>")
+            # Each has its own words for a text that is no JSON.
+            it = it.replace("expected value at line 1 column 1", "this is no JSON")
         return super().even(it, key)
 
     def questions(self):

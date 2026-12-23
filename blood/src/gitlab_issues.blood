@@ -1,0 +1,219 @@
+/// Issues as GitLab tells them.
+namespace crucibled.gitlab
+
+/// As much as GitLab gives at once.
+const PAGE: u64 = 100
+
+/// The name of whoever is signed in, asked once in a while. Empty if nobody is.
+pub fn GitLab.me(g: GitLab, common: crucibled.common.Common) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    // Somebody else may sign in while the daemon runs.
+    let (now, holds) = (crucibled.engine.now(), 300_000u64)
+    if (common.forge.with { mut it => it.names.get_cloned(g.host) }) is .Some((at, name)) && now < at + holds { return name }
+    let name = g.whoami(common) catch { crucibled.Refusal { .. } => return "" }
+    if name != "" { common.forge.with { mut it => it.names.insert(g.host.clone(), (now, name.clone())) } }
+    name
+}
+
+fn GitLab.whoami(g: GitLab, common: crucibled.common.Common) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    crucibled.read.text(g.ask(common, "user")?, "username")
+}
+
+pub fn issues(common: crucibled.common.Common, repo: crucibled.forge.Repo, query: crucibled.forge.IssueQuery, most: u64) -> (Vec<crucibled.forge.Issue>, bool)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    // GitLab does not look for those that mention somebody.
+    if query.role == Option.Some(.Mentioned) { fail crucibled.Refusal.because(.NotOffered) }
+    let asks_for_me = query.role is .Some(_) || query.assignee is .Some(it) && crucibled.forge.is_me(it)
+    let me = if asks_for_me { g.me(common) } else { "" }
+    if asks_for_me && me == "" { fail crucibled.Refusal.because(.NotOffered) }
+    let author = if query.role == Option.Some(.Author) { me.clone() } else { "" }
+    let assigned = query.role == Option.Some(.Assigned)
+    let assignee = if query.assignee is .Some(it) { if crucibled.forge.is_me(it) { me.clone() } else { it.clone() } } else if assigned { me.clone() } else { "" }
+    let page = if most + 1 < PAGE { most + 1 } else { PAGE }
+    let wanted = crucibled.read.query([
+        ("scope", "all"),
+        ("state", if query.closed is .Some(it) { if it { "closed" } else { "opened" } } else { "all" }),
+        ("order_by", if query.newest { "created_at" } else { "updated_at" }),
+        ("sort", "desc"),
+        ("per_page", "$page"),
+        ("with_labels_details", "true"),
+        ("search", std.text.trim(query.words)),
+        ("labels", std.text.join(query.labels, ",")),
+        ("author_username", author),
+        ("assignee_username", assignee.clone()),
+    ])
+    let found: Vec<crucibled.forge.Issue> = []
+    let number = 1u64
+    loop {
+        let next = if number > 1 { "&page=$number" } else { "" }
+        let said = g.ask(common, g.at("issues?$wanted$next"))?
+        found.append_move(crucibled.read.all(said, "") { it => issue(it) })
+        if crucibled.read.count(said, "") < page || found.len() > most { break }
+        number += 1
+    }
+    // Both may be wanted at once, and only one can be said.
+    if assigned && assignee != me { found = found.filter { it => it.assignees.contains(me) } }
+    let more = found.len() > most
+    found.truncate(most)
+    (found, more)
+}
+
+priv fn issue_at(g: GitLab, number: u64, rest: str) -> str { g.at("issues/$number$rest") }
+
+pub fn issue_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.IssueDetail
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let paths: Vec<str> = ["", "/notes?sort=asc&$ALL", "/links", "/related_merge_requests", "/closed_by"]
+    let heard = g.say(common, paths.map { it => get(issue_at(g, number, it)) })
+    let (said, notes, links) = (heard[0].json()?, heard[1].json()?, heard[2].maybe())
+    let pulls = crucibled.read.all(heard[4].maybe(), "") { it => issue_pull(it, true) }
+    let related = crucibled.read.all(heard[3].maybe(), "") { it => issue_pull(it, false) }
+    for it in related {
+        if (pulls.find_index { known => known.url == it.url }) is .None { pulls.push(it.clone()) }
+    }
+    let page = crucibled.read.text(said, "web_url")
+    let remarks = crucibled.read.all(notes, "") { it => remark(it, "") }
+    if std.text.starts_with(page, "https://") { for it in mut remarks { it.url = .Some("$page#note_${it.id}") } }
+    let detail = crucibled.forge.IssueDetail.new()
+    detail.issue = issue(said)
+    detail.body = crucibled.read.long(said, "description")
+    detail.remarks = remarks
+    // Everything is an issue there, so only what is more than that is worth a word.
+    if crucibled.read.some(said, "issue_type") is .Some(it) && it != "issue" { detail.kind = .Some(it) }
+    detail.blocked_by = crucibled.read.all(links, "") { it => link(it, "is_blocked_by", g.project) }
+    detail.blocking = crucibled.read.all(links, "") { it => link(it, "blocks", g.project) }
+    detail.pulls = pulls
+    detail.can = crucibled.forge.IssueCan { reasons: false, describe: true, give: true }
+    detail
+}
+
+pub fn create_issue(common: crucibled.common.Common, repo: crucibled.forge.Repo, it: crucibled.forge.IssueTemplate) -> u64
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    // GitLab takes a comma between two labels.
+    for one in it.labels { if std.text.contains(one, ",") { fail crucibled.read.strange() } }
+    let asked: Vec<(str, str)> = [("title", word(std.text.trim(it.title))), ("description", word(it.body))]
+    if it.labels.len() > 0 { asked.push(("labels", word(std.text.join(it.labels, ",")))) }
+    if it.assignees.len() > 0 {
+        let ids: Vec<u64> = []
+        for said in g.say(common, it.assignees.map { name => get(person_at(name)) }) { ids.push(id_of(said.json()?)?) }
+        asked.push(("assignee_ids", std.json.encode(ids)))
+    }
+    let made = g.send(common, "POST", g.at("issues"), object(asked))?
+    crucibled.read.number(made, "iid") ?? fail crucibled.read.failed("GitLab: no number")
+}
+
+pub fn change_issue(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, what: crucibled.forge.IssueAct)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let path = issue_at(g, number, "")
+    let asked: Vec<(str, str)> = match what {
+        .Comment { body } => {
+            g.change(common, "POST", "$path/notes", object([("body", word(body))]))?
+            return
+        },
+        // GitLab does not tell why one is closed.
+        .Close { .. } => [("state_event", word("close"))],
+        .Reopen => [("state_event", word("reopen"))],
+        .Rename { title } => [("title", word(std.text.trim(title)))],
+        .Describe { body } => [("description", word(body))],
+        .Give { change } => {
+            let name = std.text.trim(change.name)
+            if !is_name(name) { fail crucibled.read.strange() }
+            match change.facet {
+                .Labels => [(if change.on { "add_labels" } else { "remove_labels" }, word(name))],
+                .Assignees => g.people(common, path, "assignees", "assignee_ids", change)?,
+                _ => fail crucibled.Refusal.because(.NotOffered),
+            }
+        },
+        .React { .. } => fail crucibled.Refusal.because(.NotOffered),
+    }
+    g.change(common, "PUT", path, object(asked))?
+}
+
+/// GitLab takes a comma between two names.
+fn is_name(name: str) -> bool { name != "" && !std.text.contains(name, ",") && !std.text.contains(name, "\n") && !std.text.contains(name, "\r") }
+
+/// What is to be said of people: GitLab takes all of them at once, by their numbers.
+fn GitLab.people(g: GitLab, common: crucibled.common.Common, path: str, now: str, field: str, change: crucibled.forge.PullEdit) -> Vec<(str, str)>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let name = std.text.trim(change.name)
+    let asked: Vec<Request> = [get(path)]
+    if change.on { asked.push(get(person_at(name))) }
+    let heard = g.say(common, asked)
+    let ids = crucibled.read.all(heard[0].json()?, now) { it => if crucibled.read.says(it, "username", name) { Option<u64>.None } else { crucibled.read.number(it, "id") } }
+    if change.on { ids.push(id_of(heard[1].json()?)?) }
+    [(field.clone(), std.json.encode(ids))]
+}
+
+priv fn person_at(name: str) -> str { "users?${crucibled.read.query([("username", name.clone())])}" }
+
+/// The number of the first that was found.
+fn id_of(found: std.json.Value) -> u64 fails { crucibled.Refusal } {
+    let all = crucibled.read.all(found, "") { it => crucibled.read.number(it, "id") }
+    if all.len() == 0 { fail crucibled.read.strange() }
+    all[0]
+}
+
+fn word(it: str) -> str { std.json.encode(it) }
+
+fn object(fields: Vec<(str, str)>) -> str { crucibled.read.object(fields) }
+
+fn issue(said: std.json.Value) -> Option<crucibled.forge.Issue> {
+    let .Some(number) = crucibled.read.number(said, "iid") else { return .None }
+    let tags = crucibled.read.all(said, "labels") { it => tag(it) }
+    let closed = crucibled.read.says(said, "state", "closed")
+    .Some(crucibled.forge.Issue {
+        number, title: crucibled.read.text(said, "title"), closed, author: crucibled.read.text(said, "author.username"), labels: tags.map { it => it.name.clone() }, tags,
+        assignees: crucibled.read.names(said, "assignees", "username"), created: crucibled.read.at_time(said, "created_at"), ended: if closed { crucibled.read.at_time(said, "closed_at") } else { .None },
+        comments: crucibled.read.number(said, "user_notes_count") ?? 0, updated: crucibled.read.at_time(said, "updated_at"), url: crucibled.read.text(said, "web_url"),
+    })
+}
+
+/// A list tells all of each label, an issue by itself only their names.
+priv fn tag(it: std.json.Value) -> Option<crucibled.forge.Label> {
+    if it.as_str() is .Some(name) { .Some(crucibled.forge.Label { name }) } else { label(it, "name") }
+}
+
+/// A label, whose name is in the field `name`.
+fn label(it: std.json.Value, name: str) -> Option<crucibled.forge.Label> {
+    let .Some(name) = crucibled.read.some(it, name) else { return .None }
+    .Some(crucibled.forge.Label { name, color: crucibled.read.color(crucibled.read.text(it, "color")), about: crucibled.read.text(it, "description") })
+}
+
+fn state(said: std.json.Value) -> Option<crucibled.forge.PullState> {
+    let state = crucibled.read.some(said, "state") ?? return .None
+    match state {
+        "merged" => .Some(.Merged),
+        "closed" => .Some(.Closed),
+        _ => .Some(if crucibled.read.is_true(said, "draft") { .Draft } else { .Open }),
+    }
+}
+
+priv fn issue_pull(said: std.json.Value, closes: bool) -> Option<crucibled.forge.IssuePull> {
+    let .Some(number) = crucibled.read.number(said, "iid") else { return .None }
+    let url = crucibled.read.text(said, "web_url")
+    if !std.text.starts_with(url, "https://") { return .None }
+    let .Some(state) = state(said) else { return .None }
+    // Such as `team/app!6`.
+    let repository = std.text.split(crucibled.read.text(said, "references.full"), "!")[0].clone()
+    .Some(crucibled.forge.IssuePull { number, title: crucibled.read.text(said, "title"), url, repository, state, closes })
+}
+
+/// A remark, on lines if `on` says where.
+fn remark(said: std.json.Value, on: str) -> Option<crucibled.forge.Remark> {
+    let body = crucibled.read.long(said, "body")
+    // GitLab writes down as a remark what happened, too.
+    if crucibled.read.is_true(said, "system") || std.text.trim(body) == "" { return .None }
+    let id = if crucibled.read.number(said, "id") is .Some(it) { "$it" } else { "" }
+    .Some(crucibled.forge.Remark { author: crucibled.read.text(said, "author.username"), at: crucibled.read.at_time(said, "created_at") ?? 0, body, on: on.clone(), id, reactions: [] })
+}
+
+priv fn link(said: std.json.Value, kind: str, own: str) -> Option<crucibled.forge.IssueLink> {
+    if !crucibled.read.says(said, "link_type", kind) { return .None }
+    let .Some(number) = crucibled.read.number(said, "iid") else { return .None }
+    // Such as `team/app#12`.
+    let repository = std.text.split(crucibled.read.text(said, "references.full"), "#")[0].clone()
+    if std.text.lower(repository) == std.text.lower(own) { repository = "" }
+    .Some(crucibled.forge.IssueLink { number, title: crucibled.read.text(said, "title"), closed: crucibled.read.says(said, "state", "closed"), repository, url: crucibled.read.text(said, "web_url") })
+}

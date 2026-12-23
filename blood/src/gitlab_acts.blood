@@ -1,0 +1,226 @@
+/// What is done with a merge request of GitLab, and what is read of one alone.
+namespace crucibled.gitlab
+
+pub fn diff(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, commit: Option<str>) -> crucibled.scratch.Changes
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let patch = if commit is .Some(it) { joined(g.ask(common, g.at("repository/commits/${crucibled.read.part(it)}/diff?$ALL"))?, "") } else { patch(common, g, number)? }
+    crucibled.forge.bounded(patch, crucibled.forge.LARGEST_PATCH)
+}
+
+priv fn patch(common: crucibled.common.Common, g: GitLab, number: u64) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    // Since GitLab 16.4. Before that each file is told apart.
+    let heard = g.say(common, [get(one(g, number, "/raw_diffs"))])
+    if heard[0] is .Said(it) { return it.clone() }
+    joined(g.ask(common, one(g, number, "/changes?access_raw_diffs=true"))?, "changes")
+}
+
+/// Files that GitLab tells apart, as Git writes them all.
+priv fn joined(files: std.json.Value, path: str) -> str {
+    let patch = std.bytes.Bytes.new()
+    crucibled.read.each(files, path) { it => {
+        let deleted = crucibled.read.is_true(it, "deleted_file")
+        crucibled.patch.File {
+            old: crucibled.read.text(it, "old_path"), new: crucibled.read.text(it, "new_path"), made: crucibled.read.is_true(it, "new_file"), deleted,
+            mode: crucibled.read.text(it, if deleted { "a_mode" } else { "b_mode" }), sections: crucibled.read.text(it, "diff"),
+        }.write(mut patch)
+    } }
+    patch.into_str_lossy()
+}
+
+pub fn act_on_pull(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, what: crucibled.forge.PullAct)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let path = one(g, number, "")
+    let asked: Vec<(str, str)> = match what {
+        .Close { .. } => [("state_event", word("close"))],
+        .Reopen { .. } => [("state_event", word("reopen"))],
+        .Draft => [("title", word("Draft: ${crucibled.read.finished(crucibled.read.text(g.ask(common, path)?, "title"), drafts())}"))],
+        .Rename { title } => [("title", word(std.text.trim(title)))],
+        .Describe { body } => [("description", word(body))],
+        .Reword { remark, body } => {
+            g.change(common, "PUT", one(g, number, "/notes/${crucibled.read.part(remark)}"), object([("body", word(body))]))?
+            return
+        },
+        .Rerun { url } => {
+            let (project, job) = job_at(url, g.host) ?? fail crucibled.read.strange()
+            g.tell(common, "POST", "projects/${crucibled.read.part(project)}/jobs/$job/retry")?
+            return
+        },
+        .DeleteBranch => {
+            let branch = crucibled.read.text(g.ask(common, path)?, "source_branch")
+            g.tell(common, "DELETE", g.at("repository/branches/${crucibled.read.part(branch)}"))?
+            return
+        },
+        _ => fail crucibled.Refusal.because(.NotOffered),
+    }
+    g.change(common, "PUT", path, object(asked))?
+}
+
+pub fn open(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str, onto: str, title: str, body: str, draft: bool)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let title = if draft { "Draft: $title" } else { title.clone() }
+    g.change(common, "POST", g.at("merge_requests"), object([("source_branch", word(branch)), ("target_branch", word(onto)), ("title", word(title)), ("description", word(body))]))?
+}
+
+/// Whether it is a draft is only in its title.
+pub fn ready(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let title = crucibled.read.finished(crucibled.read.text(g.ask(common, one(g, number, ""))?, "title"), drafts())
+    g.change(common, "PUT", one(g, number, ""), object([("title", word(title))]))?
+}
+
+pub fn merge(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, what: crucibled.forge.MergeAct)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let (how, delete, later) = match what {
+        .StopAuto => {
+            g.tell(common, "POST", one(g, number, "/cancel_merge_when_pipeline_succeeds"))?
+            return
+        },
+        .Update | .UpdateByRebase => {
+            g.tell(common, "PUT", one(g, number, "/rebase"))?
+            return
+        },
+        .Merge { how, delete } => (how, delete, false),
+        .Auto(how) => (how, false, true),
+    }
+    let asked: Vec<(str, str)> = [("sha", word(head)), ("squash", if how == .Squash { "true" } else { "false" })]
+    // Otherwise it stays with what the merge request itself says.
+    if delete { asked.push(("should_remove_source_branch", "true")) }
+    // The first name is that of GitLab 17.11 and later.
+    if later { asked.append_move([("auto_merge", "true"), ("merge_when_pipeline_succeeds", "true")]) }
+    if repo.about.strip {
+        let said = g.query(common, WORDS, [("number", word("$number"))])?
+        for (name, field) in [("defaultMergeCommitMessage", "merge_commit_message"), ("defaultSquashCommitMessage", "squash_commit_message")] {
+            let .Some(usual) = crucibled.read.some(said, "mergeRequest.$name") else { continue }
+            let left = crucibled.credits.without_credits(usual)
+            // Without any words it would write its own again.
+            if left != usual { asked.push((field.clone(), word(if std.text.trim(left) == "" { crucibled.read.some(said, "mergeRequest.title") ?? usual } else { left }))) }
+        }
+    }
+    g.change(common, "PUT", one(g, number, "/merge"), object(asked))?
+}
+
+/// Gives it a reviewer, an assignee, a label or a milestone, or takes it away.
+pub fn edit(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, change: crucibled.forge.PullEdit)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let (name, path) = (std.text.trim(change.name), one(g, number, ""))
+    let free = change.facet == .Milestone && !change.on
+    if !free && !is_name(name) { fail crucibled.read.strange() }
+    let asked: Vec<(str, str)> = match change.facet {
+        .Labels => [(if change.on { "add_labels" } else { "remove_labels" }, word(name))],
+        .Milestone => if free { [("milestone_id", "0")] } else {
+            [("milestone_id", "${id_of(g.ask(common, g.at("milestones?${crucibled.read.query([("title", name), ("include_ancestors", "true")])}"))?)?}")]
+        },
+        .Reviewers => g.people(common, path, "reviewers", "reviewer_ids", change)?,
+        .Assignees => g.people(common, path, "assignees", "assignee_ids", change)?,
+    }
+    g.change(common, "PUT", path, object(asked))?
+}
+
+/// Its name here is the number of the merge request and GitLab's own name.
+pub fn discuss(common: crucibled.common.Common, repo: crucibled.forge.Repo, discussion: str, what: crucibled.forge.Discussing)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let .Some((number, id)) = crucibled.git.cut(discussion, "/") else { fail crucibled.read.strange() }
+    let number = std.num.parse_u64(number) catch { std.Malformed { .. } | std.Overflow { .. } => fail crucibled.read.strange() }
+    let path = one(g, number, "/discussions/${crucibled.read.part(id)}")
+    match what {
+        .Answer(body) => g.change(common, "POST", "$path/notes", object([("body", word(body))]))?,
+        .Settle => g.change(common, "PUT", path, "{\"resolved\":true}")?,
+        .Reopen => g.change(common, "PUT", path, "{\"resolved\":false}")?,
+    }
+}
+
+pub fn comment(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, body: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    g.change(common, "POST", one(g, number, "/notes"), object([("body", word(body))]))?
+}
+
+/// GitLab has no review as a whole, so its parts are sent one after the other. Approving comes last, so that a review
+/// that was sent only in part never approves.
+pub fn review(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, verdict: crucibled.forge.Verdict, body: str, remarks: Vec<crucibled.forge.LineRemark>)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let said = g.ask(common, one(g, number, ""))?
+    if !crucibled.read.says(said, "diff_refs.head_sha", head) { fail crucibled.Refusal.because(.PullMoved) }
+    let patch = if remarks.len() == 0 { "" } else { patch(common, g, number)? }
+    // Before anything is sent, so that nothing is sent in part because of a line that is not there.
+    let placed: Vec<str> = []
+    for it in remarks { placed.push(place(patch, said, it) ?? fail crucibled.Refusal.because(.PullMoved)) }
+    if verdict == .RequestChanges {
+        // It counts only for somebody who was asked for a review.
+        let me = g.whoami(common)?
+        g.query(common, JOIN, [("number", word("$number")), ("people", "[${word(me)}]")])?
+        g.query(common, REFUSE, [("number", word("$number"))])?
+    }
+    for it in placed { g.change(common, "POST", one(g, number, "/discussions"), it)? }
+    if std.text.trim(body) != "" { comment(common, repo, number, body)? }
+    if verdict == .Approve { g.change(common, "POST", one(g, number, "/approve"), object([("sha", word(head))]))? }
+}
+
+/// A remark on lines, as of the commits that the merge request names. GitLab wants to know the last of them on both sides.
+priv fn place(patch: str, said: std.json.Value, remark: crucibled.forge.LineRemark) -> Option<str> {
+    let .Some(line) = crucibled.patch.line(patch, remark.path, remark.removed, remark.to) else { return .None }
+    let position: Vec<(str, str)> = [("position_type", word("text")), ("old_path", word(line.old_path)), ("new_path", word(line.new_path))]
+    for it in ["base_sha", "head_sha", "start_sha"] { position.push((it.clone(), written(said, "diff_refs.$it"))) }
+    if line.old is .Some(it) { position.push(("old_line", "$it")) }
+    if line.new is .Some(it) { position.push(("new_line", "$it")) }
+    .Some(object([("body", word(remark.spoken())), ("position", object(position))]))
+}
+
+/// Whether the server guards the branch, and how.
+pub fn guard(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str) -> Option<crucibled.forge.Guard> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let g = GitLab.of(repo)
+    let said = g.say(common, [get(g.at("repository/branches/${crucibled.read.part(branch)}"))])[0].maybe()
+    if crucibled.read.is_true(said, "protected") { .Some(crucibled.forge.Guard { pulls_only: written(said, "can_push") == "false" }) } else { .None }
+}
+
+/// The log of the check at this address.
+pub fn log(common: crucibled.common.Common, repo: crucibled.forge.Repo, url: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let (project, job) = job_at(url, g.host) ?? fail crucibled.Refusal.because(.NoLog)
+    let said = g.one(common, get("projects/${crucibled.read.part(project)}/jobs/$job/trace"))?
+    let lines: Vec<str> = []
+    for it in std.text.lines(said) { if traced(it) is .Some(line) { lines.push(line) } }
+    crucibled.read.log(std.text.join(lines, "\n"))
+}
+
+/// The project and the number of the job in the address of a check.
+fn job_at(url: str, host: str) -> Option<(str, str)> {
+    let .Some((_, rest)) = crucibled.git.cut(url, "://") else { return .None }
+    if !std.text.starts_with(rest, "$host/") { return .None }
+    let .Some((project, rest)) = crucibled.git.cut(rest[host.len() + 1..rest.len()], "/-/jobs/") else { return .None }
+    let end = std.text.find_byte_from(rest, 0, { it => it == '/' || it == '?' || it == '#' }) ?? rest.len()
+    let job = rest[0..end].clone()
+    if job == "" || std.text.find_byte_from(job, 0, { it => it < '0' || it > '9' }) is .Some(_) { return .None }
+    .Some((project, job))
+}
+
+/// A line of a log without its time and without the marks that fold it.
+fn traced(line: str) -> Option<str> {
+    let line = line.clone()
+    // Since GitLab 17.1, `2026-12-20T09:03:12.250000Z 01O ` stands before each, or `01O+` if it goes on.
+    if crucibled.git.cut(line, " ") is .Some((time, rest)) && std.text.ends_with(time, "Z") && std.text.contains(time, "T") { line = if rest.len() >= 4 { rest[4..rest.len()].clone() } else { "" } }
+    if !std.text.contains(line, "section_start:") && !std.text.contains(line, "section_end:") { return .Some(line) }
+    let shown = if crucibled.last_cut(line, "\r") is .Some((_, after)) { after } else { line.clone() }
+    let bare = shown.clone()
+    while std.text.starts_with(bare, "\u{1b}[0K") { bare = bare[4..bare.len()].clone() }
+    if std.text.trim(bare) == "" || std.text.contains(shown, "section_") { .None } else { .Some(shown) }
+}
+
+test "the project and the job are read from an address" {
+    assert job_at("https://gitlab.work.org/team/app/-/jobs/11?x#L5", "gitlab.work.org") == Option.Some(("team/app", "11"))
+    for it in ["https://ci.example.com/team/app/-/jobs/11", "https://gitlab.work.org/team/app/-/jobs/1x", "gitlab.work.org/team/app/-/jobs/11"] { assert job_at(it, "gitlab.work.org") is .None }
+}
+
+test "a log is read without times and folds" {
+    let all: Vec<str> = []
+    for it in ["2026-12-20T09:03:12.250000Z 00O \u{1b}[0Ksection_start:1:prepare\r\u{1b}[0K\u{1b}[36mPreparing\u{1b}[0m", "2026-12-20T09:03:13.250000Z 01O $$ make", "error: no", "section_end:2:prepare\r\u{1b}[0K"] {
+        if traced(it) is .Some(line) { all.push(line) }
+    }
+    assert crucibled.read.log(std.text.join(all, "\n")) == "Preparing\n$$ make\nerror: no"
+}

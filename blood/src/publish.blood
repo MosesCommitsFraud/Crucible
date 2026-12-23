@@ -3,8 +3,14 @@ namespace crucibled.publish
 
 /// The servers a repository can be put on, and who is signed in there.
 pub fn hosts(common: crucibled.common.Common, about: crucibled.forge.About) -> Vec<crucibled.forge.Host> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
-    let account = crucibled.github.account(common, crucibled.forge.Repo.nowhere(common, about))
-    [crucibled.forge.Host { kind: "github", name: "github.com", account }]
+    let nowhere = crucibled.forge.Repo.nowhere(common, about)
+    let asked: Vec<crucibled.forge.Start> = [crucibled.github.who(common, nowhere), crucibled.gitlab.which(common)]
+    // A token does not say whose it is.
+    let own = crucibled.azure.token(common) is .Some(_)
+    if !own { asked.push(crucibled.azure.who(common)) }
+    let ran = crucibled.forge.start(common, asked, crucibled.forge.PATIENCE)
+    let account = if own { Option.Some("") } else { crucibled.forge.printed(ran[2]) }
+    [crucibled.forge.Host { kind: "github", name: "github.com", account: crucibled.forge.printed(ran[0]) }, crucibled.gitlab.host(common, ran[1]), crucibled.forge.Host { kind: "azure", name: "dev.azure.com", account }]
 }
 
 pub fn is_named(asked: crucibled.forge.Publish) fails { crucibled.Refusal } {
@@ -44,6 +50,8 @@ priv fn make(common: crucibled.common.Common, about: crucibled.forge.About, aske
     let name = std.text.trim(asked.repository)
     match asked.host.kind {
         "github" => crucibled.github.make(common, crucibled.forge.Repo.nowhere(common, about), name, asked.private)?,
+        "gitlab" => crucibled.gitlab.make(common, asked.host.name, name, asked.private)?,
+        "azure" => crucibled.azure.make(common, name)?,
         _ => fail crucibled.Refusal.because(.NotOffered),
     }
 }

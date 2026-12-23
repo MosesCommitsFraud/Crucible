@@ -106,6 +106,16 @@ pub fn GitLab.send(g: GitLab, common: crucibled.common.Common, method: str, path
     heard[0].json()?
 }
 
+/// Changes something where nothing is read of the answer.
+pub fn GitLab.change(g: GitLab, common: crucibled.common.Common, method: str, path: str, body: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let _ = g.send(common, method, path, body)?
+}
+
+/// The same without a body.
+pub fn GitLab.tell(g: GitLab, common: crucibled.common.Common, method: str, path: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let _ = g.one(common, Request { method: method.clone(), path: path.clone() })?
+}
+
 /// Asks GraphQL, which says what went wrong in what it answers. `variables` are the fields besides the path of the project.
 pub fn GitLab.query(g: GitLab, common: crucibled.common.Common, query: str, variables: Vec<(str, str)>) -> std.json.Value needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     answered(g.send(common, "POST", "graphql", g.asked(query, variables))?)?

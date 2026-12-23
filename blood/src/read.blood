@@ -81,6 +81,16 @@ pub fn count(v: std.json.Value, path: str) -> u64 {
 
 pub fn at_time(v: std.json.Value, path: str) -> Option<u64> { instant(text(v, path)) }
 
+/// What is there as JSON, `null` if nothing is.
+pub fn written(v: std.json.Value, path: str) -> str { if at(v, path) is .Some(it) { it.encode() } else { "null" } }
+
+/// An object of fields that are written already.
+pub fn object(fields: Vec<(str, str)>) -> str {
+    let all: Vec<str> = []
+    for (name, value) in fields { all.push("${std.json.encode(name)}:$value") }
+    "{${std.text.join(all, ",")}}"
+}
+
 /// An answer without a sense.
 pub fn failed(said: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: said.clone() } }
 

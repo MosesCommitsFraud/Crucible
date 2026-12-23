@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use crucible_kit::{Look, raised};
 use crucible_proto::{Project, ProjectId, ThreadId};
 use crucible_theme::{icons, size};
-use rune::{Color, Cursor, El, LoopSpec, ScrollSpec, Shadow, Tx, col, el, icon, row};
+use rune::{Color, Cursor, El, Icon, LoopSpec, ScrollSpec, Shadow, Tx, col, el, icon, row};
 
 use super::foot;
 use crate::app::App;
@@ -93,7 +93,8 @@ fn place(app: &App, project: &Project, chosen: bool, signs: Signs, look: &Look) 
     let id = project.id;
     let mut label = app.title_of(project);
     let works = signs.works.then_some(look.texts.works);
-    for said in signs.state.map(|it| it.said(look)).into_iter().chain(works) {
+    let state = signs.state.and_then(|it| super::state::sign(it, true, false, look));
+    for said in state.map(|(_, said, _)| said).into_iter().chain(works) {
         label = format!("{label}, {said}");
     }
     if let Some(machine) = app.place_of(Thing::Project(id)).filter(|_| app.places_of(id).len() == 1) {
@@ -110,7 +111,7 @@ fn place(app: &App, project: &Project, chosen: bool, signs: Signs, look: &Look) 
     };
     let tile = tile(look, &label, chosen, face, sign, signs.works.then(|| light(look)))
         .key(id.to_string())
-        .children(signs.state.map(|it| badge(it, look)))
+        .children(state.map(|(sign, _, color)| badge(sign, color, look)))
         .on_press(move |app: &mut App| app.go_in_rail(Some(id)))
         .on_secondary_press(move |app: &mut App, at, _| app.list.project_menu = Some((id, at)));
     drags(Row::Project(id), takes(app, Row::Project(id), tile, look))
@@ -166,30 +167,15 @@ fn lifted(face: El) -> El {
     face.box_shadow(Shadow { y: 2.0, blur: 6.0, color: Color::BLACK.alpha(0.18), ..Shadow::default() })
 }
 
-/// What the threads of a project say together: what needs the user first, then what failed, and then news.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum State {
-    News,
-    Failed,
-    Waits,
-}
-
-impl State {
-    fn of(status: Status, unread: bool) -> Option<Self> {
-        match status {
-            Status::Limited => Some(Self::Waits),
-            it if it.waits() => Some(Self::Waits),
-            Status::Failed => Some(Self::Failed),
-            _ => unread.then_some(Self::News),
-        }
-    }
-
-    fn said(self, look: &Look) -> &'static str {
-        match self {
-            Self::News => look.texts.unread,
-            Self::Failed => look.texts.status_failed,
-            Self::Waits => look.texts.needs_you,
-        }
+/// How much a state says about a whole project: what needs the user first, then what failed, and then news.
+fn weight(status: Status) -> u8 {
+    match status {
+        Status::Permission => 5,
+        Status::Question => 4,
+        Status::Plan => 3,
+        Status::Limited => 2,
+        Status::Failed => 1,
+        Status::Working(_) | Status::Idle(_) => 0,
     }
 }
 
@@ -197,7 +183,8 @@ impl State {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Signs {
     pub works: bool,
-    pub state: Option<State>,
+    /// The weightiest state of its threads besides that. One where nothing happens has news.
+    pub state: Option<Status>,
 }
 
 /// Those of every project that has some, by the first of those that are one with it.
@@ -209,24 +196,32 @@ pub fn states(app: &App) -> HashMap<ProjectId, Signs> {
             continue;
         }
         let status = overview::status(app, thread);
-        let (works, state) = (matches!(status, Status::Working(_)), State::of(status, thread.unread));
+        let works = matches!(status, Status::Working(_));
+        let state = (!works && (weight(status) > 0 || thread.unread)).then_some(status);
         if works || state.is_some() {
             let known = states.entry(app.first_of(project)).or_default();
-            *known = Signs { works: known.works || works, state: known.state.max(state) };
+            let state = known.state.into_iter().chain(state).max_by_key(|it| weight(*it));
+            *known = Signs { works: known.works || works, state };
         }
     }
     states
 }
 
-/// The state at the corner of a tile. Each has a shape of its own.
-fn badge(state: State, look: &Look) -> El {
-    let t = &look.theme.t;
-    let (side, round, color) = match state {
-        State::News => (8.0, 4.0, t.success),
-        State::Failed => (9.0, 2.0, t.destructive),
-        State::Waits => (10.0, 5.0, t.warning),
-    };
-    chip(side + 5.0, look).child(el().key("dot").size(side, side).radius(round).fill(color))
+/// The state at the corner of a tile, with the sign that the threads in the list have for it.
+fn badge(sign: &'static Icon, color: Color, look: &Look) -> El {
+    const SIGN: f32 = 15.0;
+    // It is cut out of the tile and of the light around it.
+    const CUT: f32 = SIGN + 4.0;
+    let end = (size::RAIL - 1.0 + size::RAIL_TILE) / 2.0;
+    row()
+        .key("badge")
+        .absolute(end - CUT + 6.0, -6.0)
+        .size(CUT, CUT)
+        .center()
+        .radius(CUT / 2.0)
+        .fill(look.theme.rail_edge)
+        .child(icon(sign, SIGN).key("sign").color(color))
+        .a11y_hidden()
 }
 
 /// A light that runs around the tile while an agent works there. It rests where it is under reduced motion.
@@ -251,14 +246,6 @@ fn light(look: &Look) -> El {
         .child(ring)
         .child(ground)
         .a11y_hidden()
-}
-
-/// Keeps a badge apart from the tile below it.
-fn chip(side: f32, look: &Look) -> El {
-    let end = (size::RAIL - 1.0 + size::RAIL_TILE) / 2.0;
-    let ground =
-        row().key("badge").absolute(end - side + 4.0, -4.0).size(side, side).center().radius(side / 2.0);
-    ground.fill(look.theme.rail_edge).a11y_hidden()
 }
 
 impl App {

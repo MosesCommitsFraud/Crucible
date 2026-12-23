@@ -63,7 +63,9 @@ class Daemon(space["Daemon"]):
         for it in found:
             if it["id"] != "codex" and it["id"] not in self.made:
                 self.made.append(it["id"])
-        self.told.append(("%s %s" % (call, json.dumps(more)), found if "ok" in answer else answer))
+        # The daemon in Rust does not wait here until the program was asked.
+        said = "ok" not in answer and answer or call != "add_account" and found
+        self.told.append(("%s %s" % (call, json.dumps(more)), said))
         return found
 
     def even(self, it, key=""):

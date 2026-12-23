@@ -178,9 +178,8 @@ priv fn Agents.ask(mut a: Agents, account: str, stage: u64, move found: crucible
         return
     }
     if stage != crucibled.speech.LEAVING && it.shadow(a.places) is .Some((shared, own)) && crucibled.codex.share(shared, own) is .Some(why) {
-        found.problem = .Some(why)
-        found.limits = a.accounts.all[at].found.limits.clone()
-        a.accounts.all[at].found = found
+        // The rest stays as it was known.
+        a.accounts.all[at].found.problem = .Some(why)
         a.accounts.all[at].asked = true
         return
     }

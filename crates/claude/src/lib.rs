@@ -229,6 +229,8 @@ fn undetected(installed: bool) -> Account {
             efforts: models::EFFORTS.map(str::to_owned).to_vec(),
             writes: true,
             studies: true,
+            lists: false,
+            forgets: false,
         },
         // Aliases every version knows, until a session has reported the real list.
         models: vec![

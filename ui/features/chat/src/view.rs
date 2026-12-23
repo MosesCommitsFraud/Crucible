@@ -206,6 +206,9 @@ impl<S: 'static> Rows<'_, S> {
         if text == COMPACTED {
             return self.compacted(self.look.texts.compacted, None);
         }
+        if text == crucible_proto::UNTOLD {
+            return self.line(Some(&icons::INFO), self.look.texts.session_untold);
+        }
         if text == FRESH {
             return self.line(Some(&icons::ERASER), self.look.texts.new_session);
         }

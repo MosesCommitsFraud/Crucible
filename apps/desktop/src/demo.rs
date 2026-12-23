@@ -3308,6 +3308,8 @@ fn overview(app: &mut App) {
             efforts: efforts.iter().map(|it| it.to_string()).collect(),
             writes: true,
             studies: id != "opencode",
+            lists: false,
+            forgets: false,
         },
         models: models.iter().map(|it| Model::new(it.to_lowercase(), *it)).collect(),
         limits: Vec::new(),

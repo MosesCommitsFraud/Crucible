@@ -111,8 +111,8 @@ remember what happened there. This is what the user asked and what was answered:
 before you rely on them.)",
 ];
 
-/// Whose login is to go, and how its program forgets it.
-type Leaving = Result<(Arc<dyn Provider>, SignIn), Failure>;
+/// Whose login is to go, and how its program forgets it. Without a way it is asked to.
+type Leaving = Result<(Arc<dyn Provider>, Option<SignIn>), Failure>;
 
 enum Message {
     /// Whether the agent of the thread may change anything outside of it.
@@ -787,7 +787,14 @@ impl Engine {
 
     pub async fn sign_out_account(&self, account: String) -> Answered {
         let (provider, how) = self.ask(|reply| Message::SignOut { account, reply }).await?;
-        let done = crucible_agent::process::run_alone(how).await;
+        let done = match how {
+            Some(how) => crucible_agent::process::run_alone(how).await,
+            None => {
+                let keeper = provider.keeper();
+                let leave = move || keeper.map_or(Ok(()), |it| it.sign_out());
+                tokio::task::spawn_blocking(leave).await.map_err(Into::into).flatten()
+            }
+        };
         let agent = provider.account().provider;
         let look = tokio::task::spawn_blocking(move || provider.check()).await;
         self.hold(&agent, false).await?;
@@ -3409,7 +3416,11 @@ impl Worker {
     fn accounts(&self) -> Reply {
         let account = |it: &Arc<dyn Provider>| {
             let account = it.account();
-            let signs_out = account.email.is_some() && account.problem.is_none() && it.sign_out().is_some();
+            let leaves = || match account.email {
+                Some(_) => it.sign_out().is_some(),
+                None => it.keeper().is_some_and(|it| it.leaves()),
+            };
+            let signs_out = account.problem.is_none() && leaves();
             self.tuning.dress(Account { unchecked: catalog::unchecked(&account), signs_out, ..account })
         };
         let mut accounts: Vec<_> = self.providers.values().map(account).collect();
@@ -3498,7 +3509,10 @@ impl Worker {
     /// Returns how its program forgets the login. Until then nothing starts with the agent.
     fn sign_out(&mut self, account: &str) -> Leaving {
         let provider = self.providers.get(account).ok_or(Reason::NoAccount)?.clone();
-        let how = provider.sign_out().ok_or(Reason::NoAccount)?;
+        let how = provider.sign_out();
+        if how.is_none() && provider.keeper().is_none_or(|it| !it.leaves()) {
+            return Err(Reason::NoAccount.into());
+        }
         if !self.held.insert(provider.account().provider) {
             return Err(Reason::AgentWorks.into());
         }

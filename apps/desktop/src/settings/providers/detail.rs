@@ -8,7 +8,7 @@ use rune_kit::TextInput;
 
 use super::super::lines::{held, line, line_with, put_back, ruled};
 use super::super::veil::veiled;
-use super::{coloring, dot, models, setup, state, update, variables, version};
+use super::{coloring, dot, models, sessions, setup, state, update, variables, version};
 use crate::agents::care::{self, Part, fields};
 use crate::agents::{extensions, tasks};
 use crate::app::App;
@@ -38,6 +38,8 @@ pub fn all(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> Ve
     all.push(section(look, "servers", title(texts.mcp_servers), servers));
     all.push(section(look, "skills", title(texts.skills), extensions::skills(app, account, look)));
     all.push(section(look, "plugins", title(texts.plugins), extensions::plugins(app, account, look)));
+    let sessions = sessions::rows(app, account, look, layer);
+    all.extend(sessions.map(|it| section(look, "sessions", title(texts.own_sessions), it)));
     let limit = tasks(app, account, look);
     all.extend(limit.map(|it| section(look, "tasks", title(texts.tasks), vec![it])));
     all

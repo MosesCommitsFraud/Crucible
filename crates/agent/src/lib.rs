@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 pub use crucible_core::{Ended, ProviderEvent};
-use crucible_proto::{Account, Answer, Extras, Mode, Point, Skill, Time};
+use crucible_proto::{Account, AgentSessions, Answer, Extras, Mode, Point, Skill, Time};
 pub use prompt::Prompt;
 use tokio::sync::mpsc;
 
@@ -192,6 +192,11 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    /// How it is asked about the sessions it keeps, if it can be.
+    fn keeper(&self) -> Option<Box<dyn Keeper>> {
+        None
+    }
+
     /// The skills it would have in `root`, as far as they lie in folders. This starts nothing.
     fn skills(&self, _root: Option<&Path>) -> Vec<Skill> {
         Vec::new()
@@ -211,6 +216,19 @@ pub trait Provider: Send + Sync {
     /// Opens or continues a session. Everything it reports goes to `events`, ending with
     /// [`ProviderEvent::Exited`].
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>>;
+}
+
+/// A program that keeps its sessions where only it can read them, and answers for them. Every question starts it, and
+/// may take a minute. An account says with its [`Capabilities`](crucible_proto::Capabilities) which it can be asked.
+pub trait Keeper: Send {
+    /// Its sessions in this folder, from where the last answer ended.
+    fn list(&self, root: &Path, after: Option<&str>) -> Result<AgentSessions>;
+    /// What was said in one of them. Without a word if the agent only goes on with it.
+    fn tell(&self, root: &Path, session: &str) -> Result<past::Past>;
+    fn forget(&self, root: &Path, session: &str) -> Result<()>;
+    /// Whether it can be asked to forget its login.
+    fn leaves(&self) -> bool;
+    fn sign_out(&self) -> Result<()>;
 }
 
 /// A running session. Calls only hand something over; what comes of it arrives as events.

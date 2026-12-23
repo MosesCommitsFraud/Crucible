@@ -1,9 +1,11 @@
 //! The page about the agents: which are listed, how one is set up, and what is asked before a program is changed.
 
+use crucible_client::Profile;
 use crucible_proto::{AccountSetup, Variable};
 use rune::Key;
 
 use super::{Window, scene, texts, with_daemon};
+use crate::link::Link;
 use crate::settings::Page;
 
 fn there(window: &Window, end: &str) -> bool {
@@ -456,4 +458,38 @@ fn an_agent_is_added_from_the_choice_of_a_model() {
     window.settle();
     let app = &window.rt.state;
     assert!(app.picker.is_none() && app.page.is_none() && app.agents.draft.is_some());
+}
+
+#[test]
+fn the_sessions_an_agent_keeps_can_be_imported_and_deleted() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 3000.0), |app| *app = scene("providers-sessions"));
+    // Nobody is at the other end, so what is asked stays without an answer.
+    let dir = tempfile::tempdir().unwrap();
+    let link = Link::start(Profile::new(dir.path().to_owned()), |_| Ok(()), |_| {}).unwrap();
+    window.rt.state.link = Some(link);
+    window.settle();
+    assert!(window.shows(texts.session_brought) && window.shows(texts.load_more));
+    // It has a thread already, so it can neither be imported nor deleted.
+    let pressable = |window: &Window, words: &str, name: &str| {
+        let label = format!("{words}: {name}");
+        window.rt.elements().iter().any(|it| it.label.as_deref() == Some(&label) && !it.disabled)
+    };
+    assert!(!pressable(&window, texts.session_brought, "Paint the hull"));
+    assert!(!pressable(&window, texts.delete, "Paint the hull"));
+    assert!(pressable(&window, texts.session_bring, "Why does the crane stop?"));
+
+    let crane = "4e9a7d10-22c3-4f1b-8a6e-6f7081920a1b";
+    window.click(&format!("session-{crane}/acts/delete"));
+    window.settle();
+    assert!(window.shows(texts.session_delete_detail));
+    window.click_text(texts.cancel);
+    window.settle();
+    assert!(!window.shows(texts.session_delete_detail) && window.shows(crane));
+
+    window.click(&format!("session-{crane}/acts/bring"));
+    window.settle();
+    assert!(window.shows(texts.session_bringing));
+    // One thing after the other.
+    assert!(!pressable(&window, texts.delete, "Why does the crane stop?"));
 }

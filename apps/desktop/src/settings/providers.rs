@@ -7,6 +7,7 @@ mod custom;
 mod detail;
 mod models;
 pub mod quotas;
+pub mod sessions;
 mod setup;
 mod update;
 mod variables;

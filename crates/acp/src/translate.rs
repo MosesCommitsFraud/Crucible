@@ -1,6 +1,7 @@
 //! Messages of the Agent Client Protocol as provider events. Does no input or output, so recorded sessions
 //! can be replayed.
 
+pub mod asking;
 mod asks;
 mod session;
 

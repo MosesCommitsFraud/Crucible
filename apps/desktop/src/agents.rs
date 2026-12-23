@@ -84,6 +84,8 @@ pub struct Agents {
     /// The account that is about to be removed.
     pub removing: Option<String>,
     pub signing: Option<Signing>,
+    /// The sessions that an added agent keeps itself.
+    pub sessions: crate::settings::Sessions,
     /// How many subagents of each limited account may work at once, once the daemon said it.
     pub task_limits: Option<std::collections::BTreeMap<String, u32>>,
     /// Which models are in which class, once the daemon said it.
@@ -352,6 +354,7 @@ pub fn tasks(app: &App, account: &Account, look: &Look) -> Option<El> {
 pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     let texts = look.texts;
     provider_dialogs(app, look, layer);
+    crate::settings::session_dialog(app, look, layer);
     if let Some(signing) = &app.agents.signing {
         sign_in(app, signing, look, layer);
     }

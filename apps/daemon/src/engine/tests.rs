@@ -4,7 +4,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use crucible_agent::Events;
 use crucible_agent::scripted::Scripted;
 use crucible_core::Decision;
-use crucible_proto::{Account, Answer, Clearing, Delivery, Mode, Project, TerminalId, Terms, Thread};
+use crucible_proto::{
+    Account, AgentSession, AgentSessions, Answer, Clearing, Delivery, Mode, Project, TerminalId, Terms,
+    Thread,
+};
 
 use super::*;
 
@@ -254,6 +257,96 @@ async fn an_account_that_is_switched_off_does_nothing_until_it_is_on_again() {
 
     engine.shut_down().await;
     stopped.await.unwrap();
+}
+
+/// Keeps two sessions, of which it repeats only one.
+struct Keeps(Watched, Arc<std::sync::Mutex<Vec<String>>>);
+
+impl crucible_agent::Keeper for Keeps {
+    fn list(&self, _: &Path, after: Option<&str>) -> Result<AgentSessions> {
+        assert_eq!(after, None);
+        let of = |it: &String| AgentSession { session: it.clone(), ..AgentSession::default() };
+        Ok(AgentSessions { sessions: self.1.lock().unwrap().iter().map(of).collect(), next: None })
+    }
+
+    fn tell(&self, _: &Path, session: &str) -> Result<crucible_agent::past::Past> {
+        let mut past = crucible_agent::past::Past::default();
+        if session == "told" {
+            past.say(true, "Paint it", 5);
+            past.say(false, "Blue.", 5);
+        }
+        Ok(past)
+    }
+
+    fn forget(&self, _: &Path, session: &str) -> Result<()> {
+        self.1.lock().unwrap().retain(|it| it != session);
+        Ok(())
+    }
+
+    fn leaves(&self) -> bool {
+        false
+    }
+
+    fn sign_out(&self) -> Result<()> {
+        unreachable!("it does not offer that")
+    }
+}
+
+impl Provider for Keeps {
+    fn account(&self) -> Account {
+        let mut account = Scripted.account();
+        (account.capabilities.lists, account.capabilities.forgets) = (true, true);
+        account
+    }
+
+    fn keeper(&self) -> Option<Box<dyn crucible_agent::Keeper>> {
+        Some(Box::new(Keeps(Watched::default(), self.1.clone())))
+    }
+
+    fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
+        self.0.open(spec, events)
+    }
+}
+
+#[tokio::test]
+async fn sessions_that_an_agent_keeps_become_threads() {
+    let dir = tempfile::tempdir().unwrap();
+    let all = ["told", "silent", "old"].map(str::to_owned).to_vec();
+    let provider = Arc::new(Keeps(Watched::default(), Arc::new(std::sync::Mutex::new(all))));
+    let providers: Providers = BTreeMap::from([("scripted".into(), provider as Arc<dyn Provider>)]);
+    let attachments = Attachments::new(dir.path().join("attachments"));
+    let profile = Profile::new(dir.path().to_owned());
+    std::fs::create_dir_all(profile.database().parent().unwrap()).unwrap();
+    let store = opened(Store::open(&profile.database()).unwrap());
+    let (engine, stopped) = start(store, providers, &profile, attachments, Terminals::new(), None).unwrap();
+    let project = ProjectId::new();
+    let root = dir.path().to_string_lossy().into_owned();
+    let create = Command::AddProject { id: project, name: "Boat".into(), root };
+    engine.run(CommandId::new(), create).await.unwrap();
+    let here = async || {
+        let Ok(Reply::AgentSessions(listed)) = engine.agent_sessions("scripted", project, None).await else {
+            panic!("no list")
+        };
+        listed.sessions.into_iter().map(|it| (it.session, it.here)).collect::<Vec<_>>()
+    };
+    let of = |it: &str| AgentSession { session: it.into(), title: Some("Hull".into()), ..Default::default() };
+    for (session, threads) in [("told", 1), ("silent", 1), ("told", 0)] {
+        let brought = engine.bring_session("scripted", project, of(session)).await.unwrap();
+        assert_eq!(brought, Reply::Brought { threads, failed: 0 });
+    }
+    // One that a thread goes on with stays.
+    let kept = engine.forget_session("scripted", project, "told".into()).await;
+    assert_eq!(kept.err(), Some(Reason::SessionInUse.into()));
+    engine.forget_session("scripted", project, "old".into()).await.unwrap();
+    assert_eq!(here().await, [("told".into(), true), ("silent".into(), true)]);
+    assert_eq!(engine.agent_sessions("other", project, None).await.err(), Some(Reason::NoAccount.into()));
+    engine.shut_down().await;
+    stopped.await.unwrap();
+
+    let state = Store::open(&profile.database()).unwrap().load().unwrap();
+    let threads: Vec<_> = state.threads.values().collect();
+    assert_eq!(threads.len(), 2);
+    assert!(threads.iter().all(|it| it.state == ThreadState::Active && it.title == "Hull"));
 }
 
 /// Its login is a file, which its program deletes to forget it.

@@ -79,6 +79,8 @@ impl Provider for Scripted {
                 efforts: Vec::new(),
                 writes: false,
                 studies: false,
+                lists: false,
+                forgets: false,
             },
             models: Vec::new(),
             limits: Vec::new(),

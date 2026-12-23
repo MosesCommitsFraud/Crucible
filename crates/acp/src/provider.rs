@@ -1,21 +1,23 @@
 //! A program that speaks the protocol, as a provider.
 
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use crucible_agent::past::Past;
 use crucible_agent::process::{self, MARK, Program, SharedAccount};
-use crucible_agent::{Environment, Events, Provider, Session, SessionSpec, Setup, SignIn};
-use crucible_proto::{ACP, Account, Capabilities, Mode, Model};
-use serde_json::Value;
+use crucible_agent::{Environment, Events, Keeper, Provider, Session, SessionSpec, Setup, SignIn};
+use crucible_proto::{ACP, Account, AgentSessions, Capabilities, Mode, Model};
+use serde_json::{Value, json};
 use tokio::process::Command;
 
 use crate::added::{More, know, located, terminal};
 use crate::agent::Agent;
-use crate::translate::{Translator, hello, probe};
+use crate::translate::{Translator, asking, hello, probe};
 
 /// How long a program gets to answer a question about itself.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -129,6 +131,75 @@ pub struct Speaker {
     account: SharedAccount,
     /// How one that was added signs in by a command, once it said so.
     door: Arc<Mutex<Option<Door>>>,
+    /// Whether it can be asked to forget its login.
+    leaves: Arc<AtomicBool>,
+}
+
+/// One that was added, to be asked about its sessions.
+struct Asked {
+    kind: &'static Kind,
+    more: &'static More,
+    look: Look,
+    leaves: bool,
+}
+
+impl Asked {
+    fn ask(
+        &self,
+        root: &Path,
+        question: impl FnOnce(&Value) -> Result<(&'static str, Value)>,
+        hear: impl FnMut(&Value),
+    ) -> Result<Value> {
+        let arguments: Vec<&str> = self.more.arguments.iter().map(String::as_str).collect();
+        let mut command = self.look.command(&arguments);
+        command.current_dir(root);
+        let agent = (self.kind.agent)(self.kind);
+        let answer = async move {
+            let mut child = process::spawn(command, self.kind.name)?;
+            let pid = child.id();
+            let answer = asking::ask(&mut child, &*agent, self.kind.name, question, hear).await;
+            process::end(&mut child, pid);
+            answer
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+        let answer = runtime.block_on(async { tokio::time::timeout(LONG, answer).await });
+        answer.with_context(|| format!("{} does not answer", self.kind.name))?
+    }
+}
+
+impl Keeper for Asked {
+    fn list(&self, root: &Path, after: Option<&str>) -> Result<AgentSessions> {
+        let mut params = json!({ "cwd": root });
+        if let Some(after) = after {
+            params["cursor"] = after.into();
+        }
+        Ok(asking::listed(&self.ask(root, |_| Ok(("session/list", params)), |_| {})?))
+    }
+
+    fn tell(&self, root: &Path, session: &str) -> Result<Past> {
+        let mut listener = asking::Listener::new(crucible_agent::now());
+        let params = json!({ "sessionId": session, "cwd": root, "mcpServers": [] });
+        let question = |abilities: &Value| match () {
+            () if asking::repeats(abilities) => Ok(("session/load", params)),
+            // Whether it still knows the session shows all the same.
+            () => Ok(("session/resume", params)),
+        };
+        self.ask(root, question, |update| listener.hear(update))?;
+        Ok(Past { native: Some(session.to_owned()), ..listener.end() })
+    }
+
+    fn forget(&self, root: &Path, session: &str) -> Result<()> {
+        let params = json!({ "sessionId": session });
+        self.ask(root, |_| Ok(("session/delete", params)), |_| {}).map(|_| ())
+    }
+
+    fn leaves(&self) -> bool {
+        self.leaves
+    }
+
+    fn sign_out(&self) -> Result<()> {
+        self.ask(&std::env::temp_dir(), |_| Ok(("logout", json!({}))), |_| {}).map(|_| ())
+    }
 }
 
 impl Speaker {
@@ -139,7 +210,13 @@ impl Speaker {
 
     pub fn of(kind: &'static Kind, program: Option<PathBuf>) -> Self {
         let account = SharedAccount::new(undetected(kind, program.is_some()));
-        let speaker = Self { kind, program: Program::new(program), account, door: Arc::default() };
+        let speaker = Self {
+            kind,
+            program: Program::new(program),
+            account,
+            door: Arc::default(),
+            leaves: Arc::default(),
+        };
         let it = speaker.clone();
         std::thread::spawn(move || it.look());
         speaker
@@ -172,6 +249,9 @@ impl Speaker {
                 account.version = more.version.clone().or(said);
                 know(&mut account, &hello, models.as_deref(), &*agent);
                 able(&mut account, &hello, &*agent);
+                let (lists, forgets, leaves) = asking::able(&hello["agentCapabilities"]);
+                (account.capabilities.lists, account.capabilities.forgets) = (lists, forgets);
+                self.leaves.store(leaves, Ordering::Relaxed);
                 let door = terminal(self.kind, &hello);
                 account.signs_in = door.is_some();
                 *self.door() = door;
@@ -260,6 +340,13 @@ impl Provider for Speaker {
         let arguments: Vec<_> = self.kind.sign_out.iter().map(|it| (*it).to_owned()).collect();
         let program = self.program.path().filter(|_| !arguments.is_empty())?;
         Some(SignIn { program, arguments, environment: self.program.environment() })
+    }
+
+    fn keeper(&self) -> Option<Box<dyn Keeper>> {
+        let more = self.kind.more.as_ref()?;
+        let (variables, environment) = (self.kind.variables, self.program.environment());
+        let look = Look { program: self.program.path()?, variables, environment };
+        Some(Box::new(Asked { kind: self.kind, more, look, leaves: self.leaves.load(Ordering::Relaxed) }))
     }
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {

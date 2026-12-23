@@ -1,0 +1,312 @@
+/// The tools that agents get for the machines, as far as the user allows it for each machine. As in Rust
+/// (`apps/daemon/src/machines/agents.rs`).
+namespace crucibled.machines
+
+const LIST: str = "machine_list"
+const LOOK_AT: str = "machine_look"
+const RUN: str = "machine_run"
+const READ: str = "machine_read_file"
+const WRITE: str = "machine_write_file"
+const WAKE: str = "machine_wake"
+const TURN: str = "machine_power"
+const VM_POWER: str = "machine_vm_power"
+const SHOT: str = "machine_screenshot"
+const USE: str = "machine_use_screen"
+
+/// In seconds.
+priv const MOST_RUN: u64 = 600
+priv const MOST_ACTIONS: u64 = 50
+/// How long a screen has to show what an action did, in milliseconds.
+priv const AFTER: u64 = 700
+/// How long libvirt has for a picture, in seconds, and how large that may be.
+priv const TAKING: u64 = 60
+priv const PICTURE_SIZE: u64 = 67_108_864
+
+pub fn is_tool(name: str) -> bool {
+    for it in [LIST, LOOK_AT, RUN, READ, WRITE, WAKE, TURN, VM_POWER, SHOT, USE] { if it == name { return true } }
+    false
+}
+
+/// Whether it leaves everything as it is.
+pub fn only_looks(tool: str) -> bool { tool == LIST || tool == LOOK_AT || tool == READ || tool == SHOT }
+
+/// What the user has to allow for a tool, and how it is told when they did not.
+priv fn needed(tool: str, may: AgentAccess) -> (bool, str) {
+    match tool {
+        "machine_list" => (may.any(), "know of"),
+        "machine_look" | "machine_screenshot" => (may.see, "see"),
+        "machine_run" | "machine_read_file" | "machine_write_file" => (may.run, "run commands on"),
+        "machine_wake" | "machine_power" | "machine_vm_power" => (may.power, "turn on or off"),
+        _ => (may.control, "use the mouse and keyboard of"),
+    }
+}
+
+/// Whether at least one machine allows the use of a tool.
+pub fn allows(all: Vec<Machine>, tool: str) -> bool { all.any({ it => needed(tool, it.agents).0 }) }
+
+priv fn is_called(asked: str, id: str, name: str) -> bool { asked == id || std.text.eq_ignore_ascii_case(asked, name) }
+
+/// The machine asked for, if the user allows agents to do that with it.
+priv fn allowed(all: Vec<Machine>, tool: str, asked: Asked) -> Machine fails { crucibled.Refusal } {
+    let wanted = std.text.trim(asked.machine)
+    let .Some(at) = all.find_index { it => is_called(wanted, it.id, it.name) && it.agents.any() } else { fail crucibled.invalid("machine_list knows no machine \"$wanted\"") }
+    let (may, what) = needed(tool, all[at].agents)
+    if may { return all[at].clone() }
+    fail crucibled.Refusal { kind: "not_allowed", message: "The user does not let agents $what ${all[at].name}. They can allow it in Crucible's settings under Machines." }
+}
+
+priv fn find_vm(machine: Machine, asked: str) -> MachineVm fails { crucibled.Refusal } {
+    let asked = std.text.trim(asked)
+    let .Some(at) = machine.vms.find_index { it => is_called(asked, it.id, it.name) || it.domain == asked } else { fail crucibled.invalid("${machine.name} has no virtual machine \"$asked\"") }
+    machine.vms[at].clone()
+}
+
+priv fn wanted_vm(machine: Machine, asked: Asked) -> Option<MachineVm> fails { crucibled.Refusal } {
+    if asked.vm is .Some(it) && std.text.trim(it) != "" { .Some(find_vm(machine, it)?) } else { .None }
+}
+
+priv fn turn_of(act: str) -> MachineAct fails { crucibled.Refusal } {
+    match act { "shut_down" => .ShutDown, "restart" => .Restart, _ => fail crucibled.invalid("act is shut_down or restart") }
+}
+
+priv fn vm_turn_of(act: str) -> VmPower fails { crucibled.Refusal } {
+    match act {
+        "start" => .Start, "shut_down" => .ShutDown, "reboot" => .Reboot, "power_off" => .PowerOff,
+        _ => fail crucibled.invalid("act is start, shut_down, reboot or power_off"),
+    }
+}
+
+/// What the user has to agree to first, if this use of a tool needs that: in words, and what they see of it.
+pub fn question(all: Vec<Machine>, tool: str, given: str) -> Option<(str, str)> fails { crucibled.Refusal } {
+    if tool != TURN && tool != VM_POWER { return .None }
+    let asked = Asked.of(given)?
+    let machine = allowed(all, tool, asked)?
+    let (name, act) = (machine.name.clone(), ("act", std.json.encode(asked.act)))
+    if tool == TURN {
+        let what = if turn_of(asked.act)? == MachineAct.Restart { "Restart" } else { "Shut down" }
+        return .Some(("$what $name and the virtual machines running on it", crucibled.wire.object([act, ("machine", std.json.encode(name))])))
+    }
+    let vm = find_vm(machine, asked.vm ?? "")?
+    let what = match vm_turn_of(asked.act)? { .Start => return .None, .ShutDown => "Shut down", .Reboot => "Restart", .PowerOff => "Force off" }
+    .Some(("$what the virtual machine ${vm.name} on $name", crucibled.wire.object([act, ("machine", std.json.encode(name)), ("vm", std.json.encode(vm.name))])))
+}
+
+/// Uses one of the tools. What it needs the user's word for has that by now.
+pub fn use_tool(common: crucibled.common.Common, tool: str, given: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let now = moment()
+    if tool == LIST { return common.machines.with { mut it => it.told(now) } }
+    let asked = Asked.of(given)?
+    let machine = allowed(common.machines.with { mut it => it.all.clone() }, tool, asked)?
+    match tool {
+        "machine_look" => {
+            act(common, machine.id, .Look)?
+            let now = moment()
+            let told: Option<str> = common.machines.with { mut it => if it.get(machine.id) is .Some(one) { .Some(it.said(one, now)) } else { .None } }
+            told ?? fail crucibled.Refusal.because(.NoMachine)
+        },
+        "machine_run" => {
+            if std.text.trim(asked.command) == "" { fail crucibled.invalid("the command is empty") }
+            desk(common, machine, asked)?.runs(common, asked.command, asked.folder, std.num.clamp(asked.seconds ?? 60, 1, MOST_RUN))?
+        },
+        "machine_read_file" | "machine_write_file" if std.text.trim(asked.path) == "" => fail crucibled.invalid("the path is empty"),
+        "machine_read_file" => desk(common, machine, asked)?.read(common, asked.path, asked.from ?? 1, asked.lines)?,
+        "machine_write_file" => {
+            if asked.text is .Some(text) && asked.edits is .None { return desk(common, machine, asked)?.write(common, asked.path, text)? }
+            if asked.edits is .Some(edits) && asked.text is .None && edits.len() > 0 { return desk(common, machine, asked)?.edit(common, asked.path, edits)? }
+            fail crucibled.invalid("give either text or edits")
+        },
+        "machine_wake" => {
+            if machine.wake is .None { fail crucibled.conflict("The user set up no way to turn it on. Ask them to do it.") }
+            act(common, machine.id, .Wake)?
+            "${machine.name} is on."
+        },
+        "machine_power" => {
+            let turn = turn_of(asked.act)?
+            act(common, machine.id, turn)?
+            "${machine.name} ${if turn == MachineAct.Restart { "starts again" } else { "shuts down" }}."
+        },
+        "machine_vm_power" => {
+            let vm = find_vm(machine, asked.vm ?? "")?
+            act(common, machine.id, .Vm { vm: vm.id.clone(), act: vm_turn_of(asked.act)? })?
+            "Done: ${asked.act} ${vm.name}. machine_look says how it is."
+        },
+        "machine_screenshot" => {
+            let vm = wanted_vm(machine, asked)?
+            keep(common, picture(common, machine, vm)?, machine, vm)?
+        },
+        "machine_use_screen" => use_screen(common, machine, asked)?,
+        _ => fail crucibled.unknown(tool),
+    }
+}
+
+priv fn use_screen(common: crucibled.common.Common, machine: Machine, asked: Asked) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if asked.actions.len() == 0 || asked.actions.len() > MOST_ACTIONS { fail crucibled.invalid("give 1 to $MOST_ACTIONS actions") }
+    let vm = wanted_vm(machine, asked)?
+    let spot = Spot { machine: machine.id.clone(), vm: if vm is .Some(it) { .Some(it.id.clone()) } else { .None } }
+    agent_uses(common, spot)?
+    let sight = Sight.open(common, spot)?
+    defer sight.close()
+    // Nothing happens if one of them cannot be done.
+    let (width, height) = (sight.session.width, sight.session.height)
+    let steps: Vec<Vec<Step>> = []
+    for it in asked.actions { steps.push(it.plan(width, height, scale(width, height))?) }
+    for at in 0..steps.len() {
+        agent_uses(common, spot) catch { crucibled.Refusal { kind, message, .. } => fail crucibled.Refusal { kind, message: "$message Done so far: $at actions." } }
+        sight.act(steps[at])?
+    }
+    let done = "Did ${steps.len()} actions."
+    if !machine.agents.see { return done }
+    "$done ${keep(common, sight.picture(AFTER)?, machine, vm)?}"
+}
+
+/// A PNG of what a screen shows. Libvirt can take one of a virtual machine that shows itself in no other way.
+priv fn picture(common: crucibled.common.Common, machine: Machine, vm: Option<MachineVm>) -> Vec<u8> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Some(vm) = vm else { return shown_at(common, Spot { machine: machine.id.clone(), vm: .None })? }
+    shown_at(common, Spot { machine: machine.id.clone(), vm: .Some(vm.id.clone()) }) catch {
+        crucibled.Refusal { kind, message, reason } => {
+            let has_none = reason == Option.Some("no_machine_screen")
+            still(common, machine, vm) catch { crucibled.Refusal { kind: other_kind, message: other, reason: why } => {
+                if has_none { fail crucibled.Refusal { kind: other_kind, message: other, reason: why } }
+                fail crucibled.Refusal { kind, message, reason }
+            } }
+        },
+    }
+}
+
+priv fn shown_at(common: crucibled.common.Common, spot: Spot) -> Vec<u8> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let sight = Sight.open(common, spot)?
+    defer sight.close()
+    sight.picture(0)?
+}
+
+/// What libvirt sees of a virtual machine.
+priv fn still(common: crucibled.common.Common, machine: Machine, vm: MachineVm) -> Vec<u8> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let said = run(common, way_to(machine, 10), picture_line(machine, vm), "", TAKING, PICTURE_SIZE + 1)?
+    let .Some(code) = said.code else { fail crucibled.Refusal.because(.NoAnswer) }
+    if code == NO_WAY { fail unreachable(said.complaint()) }
+    if code != 0 { fail crucibled.conflict("There is no picture of ${vm.name}: ${trouble(said.complaint())} Is it running?") }
+    if said.out.len() > PICTURE_SIZE { fail crucibled.conflict("The picture of ${vm.name} is too large.") }
+    taken(said.out) ?? fail crucibled.conflict("What libvirt sent for ${vm.name} is no picture.")
+}
+
+/// Puts a picture where the agent can look at it, and says where.
+priv fn keep(common: crucibled.common.Common, png: Vec<u8>, machine: Machine, vm: Option<MachineVm>) -> str needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let path = "${common.folder}\\browser-pictures\\machine-${machine.id}-${crucibled.engine.now()}.png"
+    try {
+        std.sys.Fs.make_dir_all("${common.folder}\\browser-pictures")?
+        std.sys.Fs.write(path, png)?
+    } catch { std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "$kind" } }
+    "The picture of ${if vm is .Some(it) { it.name.clone() } else { machine.name.clone() }} is in $path. Look at it with your tool for images."
+}
+
+/// Where commands and files go: the machine, or one of its guests.
+priv fn desk(common: crucibled.common.Common, machine: Machine, asked: Asked) -> Desk needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Some(vm) = wanted_vm(machine, asked)? else { return Desk { way: way_to(machine, 10), windows: false, name: machine.name.clone() } }
+    let .Some(guest) = vm.guest.clone() else { fail crucibled.conflict("${vm.name} has no guest access in Crucible's settings under Machines, so nothing can run inside of it") }
+    // It may have another address since the last start.
+    let found: Option<str> = if guest.address is .Some(_) { .None } else {
+        let said = tell(common, machine, address_line(machine, vm), SCREEN)?
+        .Some(address(said) ?? fail crucibled.conflict("${vm.name} has no address: is it running?"))
+    }
+    Desk { way: way_inside(machine, guest, found, 10) ?? fail crucibled.Refusal.because(.NoMachine), windows: guest.windows, name: vm.name.clone() }
+}
+
+/// What `machine_list` tells: only machines that the user lets agents use.
+priv fn Machines.told(mut m: Machines, now: u64) -> str {
+    // Those that nobody looked at for a while are looked at next.
+    let _ = m.list(false, now)
+    let all: Vec<str> = []
+    for it in m.all { if it.agents.any() { all.push(m.said(it, now)) } }
+    if all.len() == 0 { "The user lets agents use no machine." } else { std.text.join(all, "\n\n") }
+}
+
+priv fn doing(it: Doing) -> str { match it { .Starting => "starting", .Stopping => "shutting down", .Restarting => "restarting" } }
+
+priv fn state_of(it: VmRuns) -> str {
+    match it {
+        .Running => "running", .Paused => "paused", .Off => "off", .Stopping => "shutting down", .Crashed => "crashed", .Asleep => "asleep", .Unknown => "not known",
+    }
+}
+
+priv fn used_words(it: Used) -> str {
+    let parts: Vec<str> = []
+    if it.cpu is .Some(cpu) { parts.push("processors ${std.text.fmt_f32_fixed_ties_even(cpu, 0)} % of ${it.cpus ?? 1}") }
+    if it.memory is .Some(all) && it.memory_free is .Some(free) { parts.push("${crucibled.storage.sized(free)} of ${crucibled.storage.sized(all)} memory free") }
+    if it.disk is .Some(all) && it.disk_free is .Some(free) { parts.push("${crucibled.storage.sized(free)} of ${crucibled.storage.sized(all)} disk free") }
+    for card in it.cards { parts.push(if card.busy is .Some(busy) { "${card.name} at ${std.text.fmt_f32_fixed_ties_even(busy, 0)} %" } else { card.name.clone() }) }
+    std.text.join(parts, ", ")
+}
+
+/// A machine in words, as far as the user lets agents see it.
+priv fn Machines.said(m: Machines, machine: Machine, now: u64) -> str {
+    let may = machine.agents
+    let allowed: Vec<str> = []
+    for (on, what) in [(may.see, "see it"), (may.run, "run commands"), (may.power, "turn it on and off"), (may.control, "use mouse and keyboard")] { if on { allowed.push(what.clone()) } }
+    let said: Vec<str> = ["${machine.name} (${machine.id}). You may: ${std.text.join(allowed, ", ")}."]
+    let known: Option<Known> = if m.known.get_view(machine.id) is .Some(it) { .Some(it.to_owned()) } else { .None }
+    let seen: Option<MachineSeen> = if may.see && known is .Some(it) { it.seen.clone() } else { .None }
+    if may.see {
+        let begun: Option<Begun> = if known is .Some(it) { it.begun } else { .None }
+        let state = if begun is .Some(it) && !it.is_over(now) { doing(it.what) } else if seen is .Some(it) {
+            match it.answers {
+                .Yes => "on",
+                .No => "does not answer, so it is off or away",
+                .Badly => "on, but does not let Crucible in: ${it.why ?? ""}",
+            }
+        } else { "not looked at yet, use machine_look" }
+        said.push("State: $state.")
+        if seen is .Some(it) && it.host is .Some(host) {
+            said.push("System: ${host.system}. In use: ${used_words(host.used)}.")
+            if host.screen is .Some(_) || machine.screen is .Some(_) { said.push("It has a desktop to see.") }
+        }
+    }
+    for vm in machine.vms {
+        let line = "- Virtual machine ${vm.name} (${vm.id})"
+        if seen is .Some(it) && (it.vms.find_index { one => one.id == Option.Some(vm.id.clone()) }) is .Some(at) {
+            let state = state_of(it.vms[at].runs)
+            if known is .Some(all) { for (id, begun) in all.vms { if id == vm.id && !begun.is_over(now) { state = doing(begun.what) } } }
+            line.push(": $state")
+            if it.vms[at].screen != FoundScreen.None || vm.screen is .Some(_) { line.push(", has a screen") }
+        }
+        line.push(if vm.guest is .Some(guest) { if guest.windows { ", commands can run inside (Windows)" } else { ", commands can run inside (Linux)" } } else { ", no commands inside" })
+        said.push(line)
+    }
+    std.text.join(said, "\n")
+}
+
+priv fn two(agents: AgentAccess) -> Vec<Machine> {
+    let atlas = Machine { id: "atlas", name: "Atlas", ssh: SshWay { target: "nobody.invalid" }, agents, vms: [MachineVm { id: "win", name: "Windows", domain: "win11" }] }
+    [atlas.clone(), Machine { id: "own", name: "Own", agents: AgentAccess {}, ..atlas }]
+}
+
+priv fn asks(all: Vec<Machine>, tool: str, given: str) -> str {
+    let found = question(all, tool, given) catch { crucibled.Refusal { kind, .. } => return kind.clone() }
+    if found is .Some((title, _)) { title.clone() } else { "" }
+}
+
+test "the user is asked before anything goes off" {
+    let all = two(AgentAccess { power: true })
+    assert asks(all, TURN, r#"{"machine":"atlas","act":"shut_down"}"#) == "Shut down Atlas and the virtual machines running on it"
+    assert asks(all, VM_POWER, r#"{"machine":"atlas","vm":"win11","act":"start"}"#) == ""
+    assert asks(all, VM_POWER, r#"{"machine":"atlas","vm":"win11","act":"power_off"}"#) == "Force off the virtual machine Windows on Atlas"
+    assert asks(all, VM_POWER, r#"{"machine":"atlas","vm":"win11","act":"explode"}"#) == "invalid"
+    assert asks(all, WAKE, r#"{"machine":"atlas"}"#) == ""
+    assert asks(two(AgentAccess {}), TURN, r#"{"machine":"atlas","act":"restart"}"#) == "invalid"
+}
+
+priv fn refused(all: Vec<Machine>, tool: str, machine: str) -> str {
+    try {
+        let _ = allowed(all, tool, Asked { machine: machine.clone() })?
+        ""
+    } catch { crucibled.Refusal { kind, .. } => kind.clone() }
+}
+
+test "only what the user allows is done" {
+    let all = two(AgentAccess { power: true })
+    for tool in [LOOK_AT, RUN, READ, WRITE, SHOT, USE] { assert refused(all, tool, "Atlas") == "not_allowed" }
+    // One without any access is not even known.
+    assert refused(all, WAKE, "own") == "invalid" && refused(all, WAKE, " ATLAS ") == ""
+    let machines = Machines { all, known: std.Map.new(), held: [], used: [], due: [], changes: 0 }
+    let told = machines.told(0)
+    assert std.text.contains(told, "Atlas (atlas). You may: turn it on and off.") && !std.text.contains(told, "Own") && !std.text.contains(told, "State")
+}

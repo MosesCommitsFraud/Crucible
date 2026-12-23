@@ -1,0 +1,140 @@
+/// A screen as an agent sees and uses it: a connection of its own, for one picture or a few actions. As in Rust
+/// (`apps/daemon/src/machines/sight.rs`).
+namespace crucibled.machines
+
+/// The longer edge of a picture. More only takes room without helping.
+priv const EDGE: u32 = 1600
+/// How long the first picture may take, in milliseconds like the others.
+priv const FIRST: u64 = 15_000
+/// A picture is taken once nothing changed for a moment, or after a while if something always moves.
+priv const STILL: u64 = 250
+priv const MOST: u64 = 2_000
+
+struct Sight { port: crucibled.win.Port, link: crucibled.links.Link, session: Session }
+
+priv fn away_now(why: str) -> crucibled.Refusal { crucibled.conflict("the screen went away: $why") }
+
+/// How many times smaller than the screen its picture is.
+fn scale(width: u64, height: u64) -> f64 { std.num.max(std.num.max(width, height), EDGE.to_u64()).to_f64() / EDGE.to_f64() }
+
+/// Of a screen, once it showed itself.
+fn Sight.open(common: crucibled.common.Common, spot: Spot) -> Sight needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let line = line(common, spot)?
+    let port = crucibled.win.Port.new() catch { crucibled.win.Refused { what, code } => fail no_ssh("$what failed with $code") }
+    let link = crucibled.links.Link.program(mut port, line.text, line.password, common.folder, common.places.with([])) catch {
+        crucibled.win.Refused { what, code } => {
+            port.close()
+            fail no_ssh("$what failed with $code")
+        },
+    }
+    let sight = Sight { port, link, session: Session.new() }
+    sight.begin() catch {
+        crucibled.Refusal { kind, message, reason } => {
+            sight.close()
+            fail crucibled.Refusal { kind, message, reason }
+        },
+    }
+    sight
+}
+
+priv fn Sight.begin(mut s: Sight) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let due = moment() + SCREEN * 1000
+    while s.link.state != .Open {
+        if s.link.state == .Over { fail crucibled.conflict(if s.link.refused is .Some(why) { why.clone() } else { "" }) }
+        if moment() >= due { s.link.give_up() } else { let _ = s.take(due)? }
+    }
+    s.say()
+    // What the server said right after it let the daemon in.
+    if !s.reads()? && !s.hear(moment() + FIRST)? { fail crucibled.conflict("the screen did not show itself") }
+}
+
+fn Sight.close(mut s: Sight) needs { crucibled.win.Sys } {
+    s.link.close()
+    // Windows may still write to its memory.
+    while !s.link.is_gone() {
+        let got = s.port.wait(.Some(5000)) catch { crucibled.win.Refused { .. } => break }
+        if got == 0 { break }
+        for i in 0..got { s.link.forget(s.port.arrival(i)) }
+    }
+    s.port.close()
+}
+
+priv fn Sight.say(mut s: Sight) needs { crucibled.win.Sys } {
+    if s.session.out.len() == 0 { return }
+    s.link.say(s.session.out.view_of())
+    s.session.out.clear()
+}
+
+/// Takes what comes next, until `end` at the latest. False if that was nothing.
+priv fn Sight.take(mut s: Sight, end: u64) -> bool needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    s.link.read()
+    let got = s.port.wait(.Some(end.saturating_sub(moment()))) catch { crucibled.win.Refused { what, code } => fail away_now("$what failed with $code") }
+    let before = s.session.taken.len()
+    for i in 0..got { s.link.arrived(s.port.arrival(i), mut s.session.taken) }
+    s.session.taken.len() > before
+}
+
+/// What came makes a picture. Whether it is another one.
+priv fn Sight.reads(mut s: Sight) -> bool needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let seen = s.session.go_on()
+    s.say()
+    match seen { .Nothing => false, .Changed => true, .Refused(why) => fail crucibled.conflict(why) }
+}
+
+/// Reads until the picture changed, or until `end`. Whether it did.
+priv fn Sight.hear(mut s: Sight, end: u64) -> bool needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    while moment() < end {
+        if s.take(end)? { if s.reads()? { return true } } else if s.link.state == .Over { fail away_now("it closed the connection") }
+    }
+    false
+}
+
+/// Goes on reading, so that the other end does not wait.
+priv fn Sight.wait(mut s: Sight, time: u64) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let end = moment() + time
+    while moment() < end { let _ = s.hear(end)? }
+}
+
+fn Sight.act(mut s: Sight, steps: Vec<Step>) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    for step in steps {
+        match step {
+            .Pointer { x, y, buttons } => s.session.pointer(x, y, buttons),
+            .Key { symbol, down } => s.session.key(symbol, down),
+            .Wait(time) => s.wait(time)?,
+        }
+        s.say()
+    }
+}
+
+/// A PNG, taken when the screen came to rest after `at_least`.
+fn Sight.picture(mut s: Sight, at_least: u64) -> Vec<u8> needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    s.wait(at_least)?
+    let end = moment() + MOST
+    while moment() < end && s.hear(std.num.min(end, moment() + STILL))? {}
+    crucibled.pictures.drawn(s.session.width.to_u32(), s.session.height.to_u32(), true, s.session.pixels.view_of(), EDGE) ?? fail crucibled.Refusal { kind: "internal", message: "the picture failed" }
+}
+
+/// The same from what libvirt wrote: a PPM of QEMU, or a PNG.
+fn taken(bytes: std.bytes.Bytes) -> Option<Vec<u8>> needs { crucibled.win.Sys } {
+    if bytes.len() < 2 || bytes.byte(0) != 'P' || bytes.byte(1) != '6' { return crucibled.pictures.redrawn(bytes.view_of(), EDGE) }
+    let (at, numbers): (u64, Vec<u64>) = (2, [])
+    while numbers.len() < 3 {
+        if at >= bytes.len() { return .None }
+        let sign = bytes.byte(at)
+        if sign == '#' {
+            while at < bytes.len() && bytes.byte(at) != '\n' { at += 1 }
+        } else if std.text.is_ascii_space(sign) { at += 1 } else {
+            let number = 0u64
+            while at < bytes.len() && std.text.is_ascii_digit(bytes.byte(at)) && number < 1_000_000 {
+                number = number * 10 + (bytes.byte(at) - '0').to_u64()
+                at += 1
+            }
+            if at >= bytes.len() || !std.text.is_ascii_space(bytes.byte(at)) { return .None }
+            numbers.push(number)
+        }
+    }
+    let (width, height, start) = (numbers[0], numbers[1], at + 1)
+    let size = width * height * 3
+    if numbers[2] != 255 || width > 65_535 || height > 65_535 || bytes.len() < start + size { return .None }
+    crucibled.pictures.drawn(width.to_u32(), height.to_u32(), false, bytes.view_range(start, start + size), EDGE)
+}

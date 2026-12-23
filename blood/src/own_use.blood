@@ -85,15 +85,18 @@ fn carry_out(thread: str, name: str, given: Given, agreed: bool, agents: crucibl
         "thread_change" => return change_thread(mut engine, agents.accounts.seen(project_of(engine, thread)), thread, given, agreed)?,
         "thread_queue" => return change_queue(mut engine, thread, given, agreed)?,
         "thread_worktree" => return worktree(mut engine, thread, given)?,
-        "storage_status" | "clean_build_folder" => return .Errand { extra: "" },
+        "storage_status" | "clean_build_folder" | "list_vms" | "vm_control" => return .Errand { extra: "" },
         "local_models" | "model_load" | "model_unload" | "llama_server_start" | "llama_server_stop" => return .Errand { extra: "" },
         "list_projects" => projects(engine.state, thread),
         "mcp_servers" => return servers(mut engine, thread, given, agreed)?,
         "change_project" => return change_project(mut engine, thread, given, agreed)?,
-        _ => {
-            if is_forging(name) { return forge(mut engine, thread, name, given, agreed)? }
-            fail crucibled.Refusal { kind: "not_found", message: "there is no tool called $name" }
+        _ if is_forging(name) => return forge(mut engine, thread, name, given, agreed)?,
+        _ if crucibled.machines.is_tool(name) => {
+            if !crucibled.machines.only_looks(name) { engine.own.only_reads(thread)? }
+            if !agreed && crucibled.machines.question(engine.machines.all, name, given.written())? is .Some((title, input)) { return .Asks { title, input: .Some(input) } }
+            return .Errand { extra: "" }
         },
+        _ => fail crucibled.Refusal { kind: "not_found", message: "there is no tool called $name" },
     })
 }
 
@@ -208,7 +211,9 @@ priv fn found_out(common: crucibled.common.Common, thread: str, name: str, given
             }
             said
         },
-        _ => if is_forging(name) { forged(common, thread, extra, name, Given.of(given))? } else { fail crucibled.unknown(name) },
+        _ if is_forging(name) => forged(common, thread, extra, name, Given.of(given))?,
+        _ if crucibled.own_machines.is_one(name) => crucibled.own_machines.use_one(common, name, given)?,
+        _ => fail crucibled.unknown(name),
     }
 }
 

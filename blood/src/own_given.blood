@@ -6,6 +6,9 @@ pub struct Given { priv doc: std.json.Doc }
 
 pub fn Given.of(text: str) -> Given { Given { doc: crucibled.wire.parsed(text) } }
 
+/// All of it as it was written.
+fn Given.written(g: Given) -> str { g.doc.root().encode() }
+
 /// A text without the space around it, if there is anything in it.
 fn Given.text(g: Given, key: str) -> Option<str> {
     let .Some(it) = g.doc.root().get(key) else { return .None }

@@ -55,6 +55,8 @@ pub linear struct Engine {
     /// What the tools of agents need.
     pub own: crucibled.own.Own,
     pub mcp: crucibled.mcp.Mcp,
+    /// The machines of the user as they are now.
+    pub machines: crucibled.machines.Described,
     /// Worktrees that go with their threads.
     pub dropped: Vec<crucibled.storage.Dropped>,
     /// A turn has ended since builds were measured.
@@ -67,7 +69,7 @@ pub fn Engine.open(folder: str, log: str) -> Engine needs { std.sys.Fs, std.sys.
     let store = crucibled.store.Store.open(folder, now())?
     errdefer crucibled.store.Store.close(move store)
     let state = store.load()?
-    Engine { state, store: move store, folder: folder.clone(), home: "", log: log.clone(), news: [], broken: false, todo: [], moments: [], fates: [], accounts: [], choices: crucibled.choices.Choices.open(folder), firsts: [], trash: [], shown: [], dropped: [], worked: false, own: crucibled.own.Own.open(folder), mcp: crucibled.mcp.Mcp.new(), ids: crucibled.model.Ids.new() }
+    Engine { state, store: move store, folder: folder.clone(), home: "", log: log.clone(), news: [], broken: false, todo: [], moments: [], fates: [], accounts: [], choices: crucibled.choices.Choices.open(folder), firsts: [], trash: [], shown: [], dropped: [], worked: false, own: crucibled.own.Own.open(folder), mcp: crucibled.mcp.Mcp.new(), machines: crucibled.machines.Described.none(), ids: crucibled.model.Ids.new() }
 }
 
 pub fn Engine.close(move e: Engine) needs { std.sys.Fs } {

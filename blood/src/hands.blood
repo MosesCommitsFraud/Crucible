@@ -246,7 +246,7 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
         h.preparing[at].naming = .None
     }
     match it.then {
-        .Nothing | .Go(_) => (),
+        .Nothing | .Go(_) | .Screen(_) => (),
         .Guide(work) => h.guides.push(crucibled.errands.Errand.guide(work)),
         .Guided => h.guiding -= 1,
         .Service { it: new, .. } => engine.choices.generators.put(new) catch { crucibled.Refusal { message, .. } => crucibled.log.note(engine.log, "a text generator was not kept: $message") },
@@ -341,7 +341,12 @@ pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, erra
             continue
         }
         h.away += 1
-        let _ = errands.send(move it)
+        // Nobody else waits for a computer that may not answer.
+        let _ = if it.is_afar() { common.afar.send(move it) } else { errands.send(move it) }
+    }
+    for it in crucibled.machines.due(common) {
+        h.away += 1
+        let _ = common.afar.send(crucibled.errands.Errand { client: 0, id: 0, call: "look_at_machine", payload: std.bytes.Bytes.new(), known: .Machine(it.clone()) })
     }
 }
 

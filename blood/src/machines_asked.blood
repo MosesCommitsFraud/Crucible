@@ -1,0 +1,189 @@
+/// What agents call the tools for machines with. What does not fit is refused in the same words as in Rust, for the agent
+/// learns from them what to write instead.
+namespace crucibled.machines
+
+struct Edit { old: str, new: str }
+
+struct Asked {
+    machine: str = "",
+    vm: Option<str> = Option.None,
+    command: str = "",
+    folder: Option<str> = Option.None,
+    seconds: Option<u64> = Option.None,
+    path: str = "",
+    from: Option<u64> = Option.None,
+    lines: Option<u64> = Option.None,
+    text: Option<str> = Option.None,
+    edits: Option<Vec<Edit>> = Option.None,
+    act: str = "",
+    actions: Vec<Action> = [],
+}
+
+priv fn is_whole(n: std.json.DocNode) -> bool {
+    for it in n.raw_bytes() { if it == '.' || it == 'e' || it == 'E' { return false } }
+    true
+}
+
+/// What is there instead.
+priv fn found(n: std.json.DocNode) -> str {
+    let raw = n.encode()
+    if n.is_null() { "null" } else if n.is_bool() { "boolean `$raw`" } else if n.is_str() { "string $raw" } else if n.is_array() { "sequence" }
+    else if n.is_object() { "map" } else if is_whole(n) { "integer `$raw`" } else { "floating point `$raw`" }
+}
+
+priv fn other(n: std.json.DocNode, wanted: str) -> crucibled.Refusal { crucibled.invalid("invalid type: ${found(n)}, expected $wanted") }
+
+priv fn text(n: std.json.DocNode) -> str fails { crucibled.Refusal } { n.as_str() ?? fail other(n, "a string") }
+priv fn maybe(n: std.json.DocNode) -> Option<str> fails { crucibled.Refusal } { if n.is_null() { .None } else { .Some(text(n)?) } }
+priv fn flag(n: std.json.DocNode) -> bool fails { crucibled.Refusal } { n.as_bool() ?? fail other(n, "a boolean") }
+
+/// A number that fits into what Rust calls `kind`.
+priv fn whole(n: std.json.DocNode, kind: str) -> i64 fails { crucibled.Refusal } {
+    if !n.is_number() || !is_whole(n) { fail other(n, kind) }
+    let it = n.as_i64() ?? fail crucibled.invalid("invalid value: ${found(n)}, expected $kind")
+    if kind == "i32" && (it < -0x8000_0000 || it > 0x7FFF_FFFF) || kind != "i32" && it < 0 { fail crucibled.invalid("invalid value: ${found(n)}, expected $kind") }
+    it
+}
+
+priv fn positive(n: std.json.DocNode, kind: str) -> Option<u64> fails { crucibled.Refusal } { if n.is_null() { .None } else { .Some(whole(n, kind)?.to_u64()) } }
+
+priv fn real(n: std.json.DocNode) -> f64 fails { crucibled.Refusal } {
+    if !n.is_number() { fail other(n, "f64") }
+    n.as_f64() ?? fail other(n, "f64")
+}
+
+/// The fields of an object by name, as Rust looks at them. The first that does not fit is told.
+priv fn fields(n: std.json.DocNode, what: str) -> Vec<(str, str)> fails { crucibled.Refusal } {
+    if !n.is_object() { fail other(n, what) }
+    let all = crucibled.wire.fields(n)
+    all.sort_by { one, other => std.Ord.cmp(one.0, other.0) }
+    all
+}
+
+priv fn missing(name: str) -> crucibled.Refusal { crucibled.invalid("missing field `$name`") }
+
+fn Asked.of(given: str) -> Asked fails { crucibled.Refusal } {
+    let (all, doc) = (Asked {}, crucibled.wire.parsed(given))
+    if doc.root().is_null() { return all }
+    for (name, value) in fields(doc.root(), "struct Asked")? {
+        let doc = crucibled.wire.parsed(value)
+        let it = doc.root()
+        match name {
+            "machine" => all.machine = text(it)?,
+            "vm" => all.vm = maybe(it)?,
+            "command" => all.command = text(it)?,
+            "folder" => all.folder = maybe(it)?,
+            "seconds" => all.seconds = positive(it, "u64")?,
+            "path" => all.path = text(it)?,
+            "from" => all.from = positive(it, "usize")?,
+            "lines" => all.lines = positive(it, "usize")?,
+            "text" => all.text = maybe(it)?,
+            "act" => all.act = text(it)?,
+            "edits" => if !it.is_null() {
+                let edits: Vec<Edit> = []
+                for one in items(it)? { edits.push(edit(one)?) }
+                all.edits = .Some(edits)
+            },
+            "actions" => for one in items(it)? { all.actions.push(action(one)?) },
+            _ => (),
+        }
+    }
+    all
+}
+
+priv fn items(n: std.json.DocNode) -> Vec<str> fails { crucibled.Refusal } {
+    if !n.is_array() { fail other(n, "a sequence") }
+    let all: Vec<str> = []
+    for i in 0..n.len() { if n.at(i) is .Some(it) { all.push(it.encode()) } }
+    all
+}
+
+priv fn edit(given: str) -> Edit fails { crucibled.Refusal } {
+    let (doc, old, new): (std.json.Doc, Option<str>, Option<str>) = (crucibled.wire.parsed(given), .None, .None)
+    for (name, value) in fields(doc.root(), "struct Edit")? {
+        if name == "old" { old = .Some(text(crucibled.wire.parsed(value).root())?) }
+        if name == "new" { new = .Some(text(crucibled.wire.parsed(value).root())?) }
+    }
+    Edit { old: old ?? fail missing("old"), new: new ?? fail missing("new") }
+}
+
+priv const ACTIONS: str = "`move`, `click`, `drag`, `scroll`, `type`, `key`, `wait`"
+
+/// What was found of an action so far.
+priv struct Parts { x: Option<f64>, y: Option<f64>, to_x: Option<f64>, to_y: Option<f64>, button: Button, double: bool, dx: i64, dy: i64, text: Option<str>, keys: Option<str>, ms: Option<u64> }
+
+priv fn action(given: str) -> Action fails { crucibled.Refusal } {
+    let doc = crucibled.wire.parsed(given)
+    let all = fields(doc.root(), "internally tagged enum Action")?
+    let kind = {
+        let .Some(it) = doc.root().get("type") else { fail missing("type") }
+        it.as_str() ?? fail other(it, "variant identifier")
+    }
+    let takes: Vec<str> = match kind {
+        "move" => ["x", "y"],
+        "click" => ["x", "y", "button", "double"],
+        "drag" => ["x", "y", "to_x", "to_y", "button"],
+        "scroll" => ["x", "y", "dx", "dy"],
+        "type" => ["text"],
+        "key" => ["keys"],
+        "wait" => ["ms"],
+        _ => fail crucibled.invalid("unknown variant `$kind`, expected one of $ACTIONS"),
+    }
+    let p = Parts { x: .None, y: .None, to_x: .None, to_y: .None, button: .Left, double: false, dx: 0, dy: 0, text: .None, keys: .None, ms: .None }
+    for (name, value) in all {
+        if !takes.contains(name) { continue }
+        let doc = crucibled.wire.parsed(value)
+        let it = doc.root()
+        match name {
+            "x" => p.x = .Some(real(it)?),
+            "y" => p.y = .Some(real(it)?),
+            "to_x" => p.to_x = .Some(real(it)?),
+            "to_y" => p.to_y = .Some(real(it)?),
+            "double" => p.double = flag(it)?,
+            "dx" => p.dx = whole(it, "i32")?,
+            "dy" => p.dy = whole(it, "i32")?,
+            "text" => p.text = .Some(text(it)?),
+            "keys" => p.keys = .Some(text(it)?),
+            "ms" => p.ms = .Some(whole(it, "u64")?.to_u64()),
+            _ => {
+                let which = it.as_str() ?? fail other(it, "string or map")
+                p.button = match which {
+                    "left" => .Left,
+                    "middle" => .Middle,
+                    "right" => .Right,
+                    _ => fail crucibled.invalid("unknown variant `$which`, expected one of `left`, `middle`, `right`"),
+                }
+            },
+        }
+    }
+    match kind {
+        "type" => return .Type { text: p.text ?? fail missing("text") },
+        "key" => return .Key { keys: p.keys ?? fail missing("keys") },
+        "wait" => return .Wait { ms: p.ms ?? fail missing("ms") },
+        _ => (),
+    }
+    let (x, y) = (p.x ?? fail missing("x"), p.y ?? fail missing("y"))
+    match kind {
+        "move" => .Move { x, y },
+        "click" => .Click { x, y, button: p.button, double: p.double },
+        "drag" => .Drag { x, y, to_x: p.to_x ?? fail missing("to_x"), to_y: p.to_y ?? fail missing("to_y"), button: p.button },
+        _ => .Scroll { x, y, dx: p.dx, dy: p.dy },
+    }
+}
+
+priv fn why_not(given: str) -> str {
+    try {
+        let _ = Asked.of(given)?
+        ""
+    } catch { crucibled.Refusal { message, .. } => message.clone() }
+}
+
+test "what does not fit is told in words" {
+    assert why_not("null") == "" && why_not(r#"{"machine":"a","vm":null,"more":1}"#) == ""
+    assert why_not(r#"{"seconds":"5"}"#) == "invalid type: string \"5\", expected u64"
+    assert why_not(r#"{"from":-1}"#) == "invalid value: integer `-1`, expected usize"
+    assert why_not(r#"{"actions":[{"type":"jump"}]}"#) == "unknown variant `jump`, expected one of $ACTIONS"
+    assert why_not(r#"{"actions":[{"type":"click","x":1}]}"#) == "missing field `y`"
+    assert why_not(r#"{"actions":[{"type":"wait","ms":1.5}]}"#) == "invalid type: floating point `1.5`, expected u64"
+    assert why_not(r#"{"edits":[{"new":"a"}]}"#) == "missing field `old`"
+}

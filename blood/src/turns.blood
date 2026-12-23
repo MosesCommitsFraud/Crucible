@@ -137,6 +137,8 @@ pub struct Tool {
     pub state: ToolState,
     /// The call of the subagent this ran in.
     pub parent: Option<str>,
+    /// What it showed.
+    @std.Json(omit_empty: true) pub images: Option<Vec<Attachment>> = Option.None,
 }
 
 /// The provider did not answer, and its agent asks again by itself.

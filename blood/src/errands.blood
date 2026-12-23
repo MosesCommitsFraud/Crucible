@@ -17,6 +17,10 @@ pub enum Known {
     Registered(Vec<str>),
     Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
     Dropped(crucibled.storage.Dropped),
+    /// A file or a folder.
+    One(str),
+    /// What a tool showed, as base64.
+    Shown { thread: str, call: str, all: Vec<str> },
     /// A tool that an agent uses, with what the loop found out for it.
     Tool { thread: str, name: str, given: str, extra: str },
     Bygone(crucibled.bygone.Asked),
@@ -43,6 +47,7 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: 
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     let known: Known = match asked.call {
         "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" | "installs" | "listening" | "end_program" | "answer_secret" => .Nothing,
+        "written" => .One(engine.written_to(asked.message.field("thread")?.as_str()?, asked.message.field("task")?.as_str()?)),
         "install" => {
             // From now on, it is being updated.
             crucibled.installs.begin(common, asked.message.field("provider")?.as_str()?)?
@@ -117,6 +122,14 @@ pub fn Errand.look(all: Vec<crucibled.watch.Look>) -> Errand {
 pub fn Errand.renew(all: Vec<crucibled.mcp.Setup>) -> Errand {
     Errand { client: 0, id: 0, call: "renew_mcp", payload: std.bytes.Bytes.new(), known: .Servers(all.clone()) }
 }
+
+/// Keeps what a tool of a session showed.
+pub fn Errand.show(thread: str, call: str, all: Vec<str>) -> Errand {
+    Errand { client: 0, id: 0, call: "show", payload: std.bytes.Bytes.new(), known: .Shown { thread: thread.clone(), call: call.clone(), all: all.clone() } }
+}
+
+/// Removes this worktree if the user does not want to keep it any longer.
+pub fn Errand.clean(worktree: str) -> Errand { Errand { client: 0, id: 0, call: "clean_worktree", payload: std.bytes.Bytes.new(), known: .One(worktree.clone()) } }
 
 /// Something that nobody asked for.
 pub fn Errand.own(call: str) -> Errand { Errand { client: 0, id: 0, call: call.clone(), payload: std.bytes.Bytes.new(), known: .Nothing } }
@@ -311,6 +324,17 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             crucibled.messages.said(mut out, e.id, "skills", all)?
         },
         "tidy" => crucibled.rounds.tidy(common)?,
+        "clean_worktree" => { if e.known is .One(folder) { crucibled.storage.clean_worktrees(common, .Some(folder.clone()), mut [])? } },
+        "written" => { if e.known is .One(file) { crucibled.messages.said(mut out, e.id, "written", [("text", std.json.encode(crucibled.read.end_of(file)))])? } },
+        "show" => {
+            let .Shown { thread, call, all } = e.known else { return .Nothing }
+            let kept: Vec<crucibled.model.Attachment> = []
+            for i in 0..all.len() {
+                let bytes = std.enc.base64_decode_vec(all[i], .Standard) catch { std.Malformed { .. } => continue }
+                kept.push(crucibled.pictures.keep(common.folder, "image-${i + 1}", bytes, false, false) catch { crucibled.Refusal { .. } => continue })
+            }
+            return .Pictured { thread: thread.clone(), call: call.clone(), kept }
+        },
         "measure" => crucibled.storage.measure(common)?,
         "drop_worktree" => { if e.known is .Dropped(it) { crucibled.storage.drop(common, it) } },
         "search_threads" => {

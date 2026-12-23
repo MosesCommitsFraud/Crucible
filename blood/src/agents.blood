@@ -32,6 +32,11 @@ priv struct Session {
     used: u64,
     /// The models that its login can use, if it said so just now.
     models: Option<Vec<crucibled.speech.Model>>,
+    /// The tool whose pictures are being kept, and what it said since then.
+    shows: Option<str>,
+    after: Vec<crucibled.state.Heard>,
+    /// What tools showed, by their calls.
+    images: std.Map<str, Vec<crucibled.model.Attachment>>,
 }
 
 /// What is written to a process and what of its output is no whole line yet.
@@ -149,6 +154,9 @@ pub struct Agents {
     /// Accounts whose secrets have to be known before their program is looked at.
     priv unread: Vec<str>,
     credits: Vec<Credit>,
+    /// All of them are being looked at, and when that began last.
+    priv looks: bool,
+    priv begun: u64,
 }
 
 /// Finds the programs, but starts none yet. `folder` is the daemon's.
@@ -157,7 +165,7 @@ pub fn Agents.new(folder: str, log: str) -> Agents needs { std.sys.Env, std.sys.
     let accounts = Accounts.open(folder, log, places)
     Agents {
         sessions: [], leaving: [], parting: [], asking: [], local: crucibled.speech.Local { models: [] }, later: [], hurries: false, accounts, registry: .None, places,
-        ids: crucibled.model.Ids.new(), probes: [], held: [], unread: [], credits: [],
+        ids: crucibled.model.Ids.new(), probes: [], held: [], unread: [], credits: [], looks: false, begun: crucibled.engine.now(),
     }
 }
 
@@ -170,7 +178,18 @@ pub fn Agents.is_looking(a: Agents, account: Option<str>) -> bool {
 
 /// Asks all programs again what they are, apart from those that are not used.
 pub fn Agents.look(mut a: Agents, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    a.looks = true
+    a.begun = now
     for at in 0..a.accounts.all.len() { if !a.accounts.all[at].setup.is_unused() { a.look_once(at, mut port, now) } }
+}
+
+/// The same now and then, as often as the user wants, and says when that is next. Nobody sees how they are without a
+/// window, and asking them all takes some power.
+pub fn Agents.look_after(mut a: Agents, mut port: crucibled.win.Port, now: u64) -> Option<u64> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let every = a.accounts.upkeep().every * 1000
+    if every == 0 { return .None }
+    if now >= a.begun + every { a.look(mut port, now) }
+    .Some(a.begun + every - now)
 }
 
 /// Says what has to be read from a password manager before some of them can be looked at, and looks at those for which
@@ -1039,7 +1058,7 @@ priv fn Agents.open(mut a: Agents, record: crucibled.model.Thread, mut port: cru
     a.sessions.push(Session {
         thread: record.id.clone(), account: account.id.clone(), kind: account.kind, name: account.agent(), dialect, spec, process, serving, talk,
         errors: std.bytes.Bytes.new(), code: .None,
-        held: .None, told: 0, stopping: .None, used: now, models: .None,
+        held: .None, told: 0, stopping: .None, used: now, models: .None, shows: .None, after: [], images: std.Map.new(),
     })
 }
 
@@ -1094,6 +1113,8 @@ priv fn Agents.end_with(mut a: Agents, at: u64, last: Option<crucibled.state.Hea
         if (a.accounts.all.find_index { it => it.id == account }) is .Some(it) { a.accounts.all[it].found.models = with_efforts(models, a.accounts.all[it].found.models) }
     }
     if last is .Some(last) {
+        // Nobody waits for pictures any more.
+        while a.sessions[at].shows is .Some(_) { a.sessions[at].showed(now, mut engine) }
         a.sessions[at].tell(now, mut engine)
         let thread = a.sessions[at].thread.clone()
         a.close(thread)
@@ -1165,6 +1186,11 @@ priv fn Session.take(mut s: Session, move step: crucibled.speech.Step, now: u64,
 /// Tells the engine. Streamed text waits for more of it for a moment, because each piece that is told is also stored.
 priv fn Session.pass_on(mut s: Session, it: crucibled.state.Heard, now: u64, mut engine: crucibled.engine.Engine)
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    // The item of the tool comes next, and what follows keeps its order.
+    if s.shows is .Some(_) {
+        s.after.push(it.clone())
+        return
+    }
     if it is .Append { id, text } {
         if s.held is .Some(held) && held.item == id {
             s.held = .Some(Held { item: id.clone(), text: "${held.text}$text" })
@@ -1176,12 +1202,36 @@ priv fn Session.pass_on(mut s: Session, it: crucibled.state.Heard, now: u64, mut
         return
     }
     s.tell(now, mut engine)
+    if it is .Pictures { call, all } {
+        s.shows = .Some(call.clone())
+        engine.shown.push((s.thread.clone(), call.clone(), all.clone()))
+        return
+    }
+    if it is .Item { id, kind: .Tool(tool) } && s.images.get_cloned(tool.call) is .Some(images) && images.len() > 0 {
+        let shown = tool.clone()
+        shown.images = .Some(images)
+        return engine.hear(s.thread, .Item { id: id.clone(), kind: .Tool(shown) })
+    }
     if it is .RequestOpened { native, kind, .. } && crucibled.own.may(engine, s.thread, kind) {
         engine.todo.push(.Answer { thread: s.thread.clone(), native: native.clone(), answer: .Allow })
         return
     }
     if it is .TurnEnded { .. } { s.stopping = .None }
     engine.hear(s.thread, it.clone())
+}
+
+/// Passes on what waited for that, up to the next pictures.
+priv fn Session.showed(mut s: Session, now: u64, mut engine: crucibled.engine.Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    s.shows = .None
+    for it in move std.mem.take(mut s.after) { s.pass_on(it, now, mut engine) }
+}
+
+/// What a tool of the session in this thread showed is kept.
+pub fn Agents.pictured(mut a: Agents, thread: str, call: str, kept: Vec<crucibled.model.Attachment>, mut engine: crucibled.engine.Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    // Another session may be there by now.
+    let .Some(at) = a.sessions.find_index { it => it.thread == thread && it.shows == Option.Some(call.clone()) } else { return }
+    a.sessions[at].images.insert(call.clone(), kept.clone())
+    a.sessions[at].showed(crucibled.engine.now(), mut engine)
 }
 
 priv fn Session.tell(mut s: Session, now: u64, mut engine: crucibled.engine.Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
@@ -1276,7 +1326,10 @@ pub fn Agents.wake(mut a: Agents, mut port: crucibled.win.Port, mut engine: cruc
     }
     for it in a.probes { next = sooner(next, it.due - now) }
     if a.go_on_with_credits(mut port, now) is .Some(it) { next = sooner(next, it) }
-    if !a.is_looking(.None) && a.accounts.checked is .None { a.accounts.checked = .Some(now) }
+    if a.looks && !a.is_looking(.None) {
+        a.looks = false
+        a.accounts.checked = .Some(now)
+    }
     if a.soon(now) is .Some(it) { next = sooner(next, it) }
     next
 }

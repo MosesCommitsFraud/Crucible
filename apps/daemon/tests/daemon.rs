@@ -1420,6 +1420,21 @@ async fn files_go_back_to_before_a_turn_only_at_rest_and_never_for_good() {
         assert_eq!(heard.contains("earlier state"), told, "{heard}");
         assert_eq!(said, [message]);
     }
+    // The agent hears of it even if its files cannot be kept this time.
+    restore(&app, app.thread, start).await.unwrap();
+    let kept = root.join(".git/refs/crucible").join(app.thread.to_string());
+    std::fs::remove_dir_all(&kept).unwrap();
+    std::fs::write(&kept, "").unwrap();
+    app.send("say three").await;
+    app.turn(TurnState::Finished).await;
+    let items = app.conversation().await.items;
+    let last = items.iter().rposition(|it| matches!(it.kind, ItemKind::User { .. })).unwrap();
+    let is_notice =
+        |it: &Item| matches!(&it.kind, ItemKind::Notice { text } if text == crucible_proto::UNKEPT);
+    assert!(items[last..].iter().any(is_notice));
+    let heard =
+        |it: &Item| matches!(&it.kind, ItemKind::Text { text, .. } if text.contains("Note from the app"));
+    assert!(items[last..].iter().any(heard), "{items:?}");
     daemon.stop().await;
 }
 

@@ -8,6 +8,8 @@ differs. `gh` and the agent are stand-ins. The folder must be empty or not there
 import json
 import os
 import sys
+import re
+import sqlite3
 import threading
 import time
 
@@ -39,6 +41,18 @@ def story(d, wait):
     d.questions()
     wait.wait()
     time.sleep(75)
+    d.end()
+    # As if all of it had been two hours ago: a worktree goes once its pull request was merged and it was left alone.
+    db = sqlite3.connect(os.path.join(d.data, "state.db" if d.name == "rust" else "blood.db"))
+    for table in ("threads", "turns", "items"):
+        for row, data in db.execute("SELECT rowid, data FROM %s" % table).fetchall():
+            db.execute("UPDATE %s SET data = ? WHERE rowid = ?" % table, (re.sub(r"\b(1[789]\d{11})\b", lambda it: str(int(it[1]) - 7200000), data), row))
+    db.commit()
+    db.close()
+    d.begin()
+    d.run(command="set_trees", trees={"clearing": {"merged": True}})
+    d.said.append(("cleared", json.loads(re.sub(r'"bytes": [1-9]\d*', '"bytes": 1', json.dumps({key: it for key, it in d.client.ask("clear").items() if key != "id"})))))
+    d.said.append(("the worktrees", sorted(os.listdir(os.path.join(d.data, "worktrees")))))
     d.end()
 
 

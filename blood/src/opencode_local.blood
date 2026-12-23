@@ -4,6 +4,8 @@ namespace crucibled.opencode
 
 /// The provider's name in OpenCode, apart from any `ollama` the user set up there.
 const PROVIDER: str = "crucible-ollama"
+/// The same for llama-server, while Crucible runs it.
+const LLAMA: str = "crucible-llama"
 /// Settings that OpenCode finds in its environment.
 const CONTENT: str = "OPENCODE_CONFIG_CONTENT"
 
@@ -32,19 +34,34 @@ pub fn models_here(answer: str) -> Vec<str> {
     all
 }
 
+/// How a model file is called in a list: without its folder and its ending.
+priv fn name_of(file: str) -> str {
+    let name = if crucibled.last_cut(std.text.replace(file, "\\", "/"), "/") is .Some((_, name)) { name } else { file.clone() }
+    if crucibled.last_cut(name, ".") is .Some((stem, _)) && stem != "" { stem } else { name }
+}
+
+priv fn provider(name: str, address: str, models: Vec<(str, str)>) -> str {
+    crucibled.wire.object([
+        ("npm", "\"@ai-sdk/openai-compatible\""), ("name", std.json.encode(name)),
+        ("options", "{\"baseURL\":${std.json.encode("http://$address/v1")}}"), ("models", crucibled.wire.object(models)),
+    ])
+}
+
 /// What offers these models beside the `settings` that are to be given already.
 fn offered(local: crucibled.speech.Local, settings: str) -> Vec<str> {
-    if local.models.len() == 0 { return if settings == "" { [] } else { ["$CONTENT=$settings"] } }
-    let models: Vec<(str, str)> = []
-    for it in local.models { crucibled.wire.set(mut models, it, "{\"name\":${std.json.encode("$it (Ollama)")}}") }
-    let provider = crucibled.wire.object([
-        ("npm", "\"@ai-sdk/openai-compatible\""),
-        ("name", "\"Ollama (Crucible)\""),
-        ("options", "{\"baseURL\":${std.json.encode("http://${local.address}/v1")}}"),
-        ("models", crucibled.wire.object(models)),
-    ])
+    let providers: Vec<(str, str)> = []
+    if local.models.len() > 0 {
+        let models: Vec<(str, str)> = []
+        for it in local.models { crucibled.wire.set(mut models, it, "{\"name\":${std.json.encode("$it (Ollama)")}}") }
+        providers.push((PROVIDER, provider("Ollama (Crucible)", local.address, models)))
+    }
+    if local.llama is .Some((port, file)) {
+        let name = name_of(file)
+        providers.push((LLAMA, provider("llama-server (Crucible)", "127.0.0.1:$port", [(name, "{\"name\":${std.json.encode("$name (llama-server)")}}")])))
+    }
+    if providers.len() == 0 { return if settings == "" { [] } else { ["$CONTENT=$settings"] } }
     let all = crucibled.wire.fields(crucibled.wire.parsed(settings).root())
-    all.push(("provider", "{\"$PROVIDER\":$provider}"))
+    all.push(("provider", crucibled.wire.object(providers)))
     ["$CONTENT=${crucibled.wire.object(all)}"]
 }
 

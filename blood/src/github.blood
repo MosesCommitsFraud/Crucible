@@ -9,7 +9,7 @@ pub fn of(arguments: Vec<str>) -> Asked { Asked { arguments: arguments.clone() }
 /// Asks all of them at the same time.
 pub fn gh(common: crucibled.common.Common, repo: crucibled.forge.Repo, all: Vec<Asked>) -> Vec<crucibled.forge.Ran> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     if repo.refused is .Some(why) { return all.map { _ => crucibled.forge.Ran.Refused(why.clone()) } }
-    crucibled.forge.start(common, all.map { it => start(common, repo, it) }, crucibled.forge.PATIENCE)
+    crucibled.forge.start(common, all.map { it => start(common, repo, it) }, repo.patience)
 }
 
 priv fn start(common: crucibled.common.Common, repo: crucibled.forge.Repo, it: Asked) -> crucibled.forge.Start {

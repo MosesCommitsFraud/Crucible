@@ -89,12 +89,12 @@ pub fn hear(stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: 
     done
 }
 
-fn noted(found: crucibled.speech.Found, name: str) -> Option<str> {
+pub fn noted(found: crucibled.speech.Found, name: str) -> Option<str> {
     for (key, value) in found.notes { if key == name { return .Some(value.clone()) } }
     .None
 }
 
-fn note(mut found: crucibled.speech.Found, name: str, value: str) {
+pub fn note(mut found: crucibled.speech.Found, name: str, value: str) {
     found.notes = found.notes.filter { it => it.0 != name }
     found.notes.push((name.clone(), value.clone()))
 }

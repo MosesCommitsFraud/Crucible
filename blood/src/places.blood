@@ -36,7 +36,7 @@ pub fn Engine.known_place(e: Engine, thread: str) -> Option<crucibled.desk.Place
         }
     }
     .Some(crucibled.desk.Place {
-        folder: it.workdir.clone(), thread: it.id.clone(), repository, base: it.base.clone(), trusted, busy: e.is_busy(it.workdir),
+        folder: it.workdir.clone(), thread: it.id.clone(), repository, base: it.base.clone(), trusted, busy: e.is_busy(it.workdir), chores: e.state.terms.chores.clone(),
     })
 }
 
@@ -52,7 +52,7 @@ priv fn Engine.is_busy(e: Engine, folder: str) -> bool {
 /// The folder of a project.
 pub fn Engine.project_place(e: Engine, project: str) -> crucibled.desk.Place fails { crucibled.Refusal } {
     let .Some(kept) = e.state.projects.get_view(project) else { fail crucibled.Refusal.because(.NoProject) }
-    crucibled.desk.Place { folder: kept.it.root.clone(), trusted: kept.it.trusted }
+    crucibled.desk.Place { folder: kept.it.root.clone(), trusted: kept.it.trusted, chores: e.state.terms.chores.clone() }
 }
 
 /// What there is to know for asking about a thread's pull request.
@@ -60,6 +60,12 @@ pub fn Engine.look(e: Engine, thread: str) -> Option<crucibled.watch.Look> {
     let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
     let about = crucibled.forge.About { folder: kept.it.workdir.clone(), hosts: e.state.repos.hosts.clone() }
     .Some(crucibled.watch.Look { thread: thread.clone(), about, watching: .None, merged: e.state.terms.merged })
+}
+
+/// Where a command in the background of a thread writes what it says, or nothing.
+pub fn Engine.written_to(e: Engine, thread: str, task: str) -> str {
+    if e.state.threads.get_view(thread) is .Some(kept) { for it in kept.it.background { if it.id == task { return it.file.clone() ?? "" } } }
+    ""
 }
 
 /// Puts a thread away that nobody asked to put away.
@@ -182,7 +188,7 @@ pub fn Engine.tree(e: Engine, thread: str) -> Option<crucibled.trees.Tree> {
     for action in e.state.defaults.actions_of(of.it) { if action.on_worktree && action.first { first.push(action.command.clone()) } }
     .Some(crucibled.trees.Tree {
         repository: of.it.root.clone(), folder: it.workdir.clone(), branch, base: it.base.clone(), origin, remote: it.remote ?? e.state.trees.of(it.project).0,
-        setup: of.it.setup.clone(), first,
+        submodules: e.state.trees.of(it.project).1, setup: of.it.setup.clone(), first,
     })
 }
 

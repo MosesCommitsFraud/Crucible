@@ -1,0 +1,123 @@
+/// Keeps what a model reads short, and what it wrote clean. As in Rust (`apps/daemon/src/writing/limit.rs`).
+namespace crucibled.writing
+
+priv const EARLIER: str = "[Earlier content truncated]\n\n"
+priv const CUT: str = "\n[Content truncated]\n"
+/// The longest title of a thread.
+priv const TITLE: u64 = 120
+
+/// Where the letter with this number begins.
+priv fn place_of(text: str, letters: u64) -> u64 {
+    let count = 0u64
+    for (at, _) in std.text.char_indices(text) {
+        if count == letters { return at }
+        count += 1
+    }
+    text.len()
+}
+
+/// Its first letters.
+fn first_letters(text: str, most: u64) -> str { text[0..place_of(text, most)].clone() }
+
+/// Leaves out what is too much at the end.
+fn end(text: str, most: u64) -> str {
+    let cut = place_of(text, most)
+    if cut == text.len() { text.clone() } else { "${text[0..cut]}\n\n[truncated]" }
+}
+
+/// Leaves out what is too much in the middle: a message says at both ends what it wants.
+fn middle(text: str, most: u64) -> str {
+    let letters = std.text.char_count(text)
+    if letters <= most { return text.clone() }
+    let left = if most > CUT.len() { most - CUT.len() } else { 0u64 }
+    let (head, tail) = ((left + 1) / 2, left / 2)
+    "${text[0..place_of(text, head)]}$CUT${text[place_of(text, letters - tail)..text.len()]}"
+}
+
+/// What of a conversation says what it is about: the first message of the user, then the newest of both. Each part says
+/// whether it is of the user.
+fn conversation(said: Vec<(bool, str)>, most: u64, each: u64) -> str {
+    let left = if most > EARLIER.len() { most - EARLIER.len() } else { 0u64 }
+    // Answers get what is left, but at least the newest one has a place.
+    let spare = if (said.find_index { it => !it.0 }) is .Some(_) { each } else { 0 }
+    let order: Vec<u64> = []
+    if (said.find_index { it => it.0 }) is .Some(first) { order.push(first) }
+    for users in [true, false] {
+        let at = said.len()
+        while at > 0 {
+            at -= 1
+            if said[at].0 == users { order.push(at) }
+        }
+    }
+    let kept: Vec<Option<str>> = said.map { _ => .None }
+    for at in order {
+        let (users, text) = said[at]
+        let name = if users { "USER:\n" } else { "ASSISTANT:\n" }
+        let taken = (if users { spare } else { 0 }) + name.len() + 2
+        let room = std.num.min(if left > taken { left - taken } else { 0u64 }, each)
+        if kept[at] is .Some(_) || room <= CUT.len() { continue }
+        let part = "$name${middle(std.text.trim(text), room)}"
+        let length = std.text.char_count(part) + 2
+        left = if left > length { left - length } else { 0u64 }
+        kept[at] = .Some(part)
+    }
+    let whole = true
+    let parts: Vec<str> = []
+    for at in 0..said.len() {
+        if kept[at] is .Some(part) {
+            if !std.text.ends_with(part, std.text.trim(said[at].1)) { whole = false }
+            parts.push(part.clone())
+        } else { whole = false }
+    }
+    "${if whole { "" } else { EARLIER }}${std.text.join(parts, "\n\n")}"
+}
+
+/// The title of a thread as the model wrote it, or none if it is none.
+fn title_in(written: str) -> Option<str> {
+    let written = written.clone()
+    // Some put the whole answer into the title.
+    let doc = crucibled.wire.parsed(written)
+    if doc.root().get("title") is .Some(inner) && inner.as_str() is .Some(it) { written = it }
+    let lines = std.text.lines(std.text.trim(written))
+    if lines.len() == 0 { return .None }
+    let line = std.text.trim(lines[0])
+    for sign in ["'", "\"", "`"] {
+        if line.len() < 2 || !std.text.starts_with(line, sign) || !std.text.ends_with(line, sign) { continue }
+        let inner = line[1..line.len() - 1].clone()
+        if !std.text.contains(inner, "'") && !std.text.contains(inner, "\"") && !std.text.contains(inner, "`") { line = inner }
+        break
+    }
+    let title = std.text.join(std.text.split_whitespace(line), " ")
+    let small = std.text.lower(title)
+    if title == "" || small == "new thread" || small == "title" { return .None }
+    if std.text.char_count(title) <= TITLE { return .Some(title) }
+    .Some("${std.text.trim_end(first_letters(title, TITLE - 3))}...")
+}
+
+test "long texts are cut where it hurts least" {
+    assert end("äbc", 3) == "äbc" && end("äbcd", 3) == "äbc\n\n[truncated]"
+    let long = "${std.text.repeat("a", 50)}${std.text.repeat("z", 50)}"
+    assert middle(long, 41) == "${std.text.repeat("a", 10)}$CUT${std.text.repeat("z", 10)}" && middle("short", 41) == "short"
+}
+
+test "the first message and the newest stay" {
+    assert conversation([(true, "fix it"), (false, "done")], 1000, 200) == "USER:\nfix it\n\nASSISTANT:\ndone"
+    let long: Vec<(bool, str)> = []
+    for it in 0..20u64 {
+        long.push((true, "ask $it ${std.text.repeat("x", 60)}"))
+        long.push((false, "answer $it"))
+    }
+    let kept = conversation(long, 600, 100)
+    assert std.text.starts_with(kept, "[Earlier content truncated]\n\nUSER:\nask 0 ")
+    assert std.text.contains(kept, "ask 19 ") && std.text.ends_with(kept, "ASSISTANT:\nanswer 19")
+    assert !std.text.contains(kept, "ask 5 ") && std.text.char_count(kept) <= 600
+}
+
+test "a title is one clean line" {
+    assert title_in("  \"Fix   the login\"  \nmore") == Option.Some("Fix the login")
+    assert title_in("{\"title\": \"Fix the login\"}") == Option.Some("Fix the login")
+    assert title_in("Say \"no\"") == Option.Some("Say \"no\"") && title_in("'It's \"so\"'") == Option.Some("'It's \"so\"'")
+    assert title_in(" \n") is .None && title_in("New thread") is .None && title_in("title") is .None
+    let long = title_in(std.text.repeat("wörd ", 40)) ?? ""
+    assert std.text.ends_with(long, "...") && std.text.char_count(long) <= 120
+}

@@ -1,0 +1,156 @@
+/// Puts a guide right that a model wrote: it only shows what changed, and leaves no file out. As in Rust
+/// (`apps/daemon/src/writing/guide/shape.rs`).
+namespace crucibled.guide
+
+/// The most lines of an excerpt.
+priv const LONGEST: u32 = 25
+
+/// As the model answers.
+@derive(std.Json)
+pub struct Told { stops: Vec<Telling> }
+
+@derive(std.Json)
+struct Telling {
+    title: str,
+    summary: str = "",
+    attention: Option<Attention> = Option.None,
+    @std.Json(default: true) excerpts: Vec<Shown>,
+    @std.Json(default: true) files: Vec<Covered>,
+    @std.Json(default: true) notes: Vec<Note>,
+    @std.Json(default: true) questions: Vec<str>,
+}
+
+@derive(std.Json)
+struct Shown { path: str, side: str, start: u32, end: u32, caption: str = "" }
+
+priv fn says(it: str) -> bool { std.text.trim(it) != "" }
+
+pub fn settle(told: Told, differing: crucibled.study.Differing) -> Vec<Stop> {
+    let stops: Vec<Stop> = []
+    for it in told.stops { if says(it.title) { stops.push(stop(it, differing)) } }
+    // Each file stands in one place, and rather where something of it is shown.
+    let placed: Vec<str> = []
+    for it in stops { for shown in it.excerpts { placed.push(shown.path.clone()) } }
+    for at in 0..stops.len() {
+        let files: Vec<Covered> = []
+        for file in stops[at].files {
+            if placed.contains(file.path) { continue }
+            placed.push(file.path.clone())
+            files.push(file.clone())
+        }
+        stops[at].files = files
+    }
+    let left = differing.files.filter { it => !placed.contains(it) }
+    if left.len() > 0 {
+        stops.push(Stop {
+            title: "Other files", summary: "Changed files the tour does not otherwise cover.", excerpts: [], files: left.map { it => Covered { path: it.clone() } }, notes: [], questions: [],
+        })
+    }
+    stops
+}
+
+priv fn stop(it: Telling, differing: crucibled.study.Differing) -> Stop {
+    let shown: Vec<Excerpt> = []
+    for one in it.excerpts { if within(one, differing) is .Some(some) { shown.push(some) } }
+    let excerpts = joined(shown)
+    let notes = it.notes.filter { note => says(note.title) && explains(note, excerpts) }
+    let attention: Option<Attention> = if it.attention is .Some(some) && says(some.note) { .Some(some.known()) } else { .None }
+    Stop {
+        title: it.title.clone(), summary: it.summary.clone(), attention, notes, excerpts,
+        files: it.files.filter { file => differing.files.contains(file.path) },
+        questions: it.questions.filter { question => says(question) },
+    }
+}
+
+priv fn explains(note: Note, excerpts: Vec<Excerpt>) -> bool {
+    (excerpts.find_index { it => it.path == note.path && it.from <= note.line && note.line <= it.to }) is .Some(_)
+}
+
+/// As much of it as differs, or `None` if nothing does.
+priv fn within(it: Shown, differing: crucibled.study.Differing) -> Option<Excerpt> {
+    let (from, to) = (std.num.min(it.start, it.end), std.num.max(it.start, it.end))
+    let removed = it.side == "old"
+    let (first, last): (Option<(u32, u32)>, u32) = (.None, 0)
+    for part in differing.parts {
+        if part.path != it.path { continue }
+        let (start, end) = if removed { part.old } else { part.new }
+        if start == end || start > to || from >= end { continue }
+        if first is .None { first = .Some((start, end)) }
+        last = end
+    }
+    let .Some((start, _)) = first else { return .None }
+    .Some(Excerpt { path: it.path.clone(), removed, from: std.num.max(from, start), to: std.num.min(to, last - 1), caption: it.caption.clone() })
+}
+
+priv fn Excerpt.touches(a: Excerpt, b: Excerpt) -> bool {
+    a.path == b.path && a.removed == b.removed && a.from.to_u64() <= b.to.to_u64() + 1 && b.from.to_u64() <= a.to.to_u64() + 1
+}
+
+/// Those that touch become one, in the place of the first of them.
+priv fn joined(excerpts: Vec<Excerpt>) -> Vec<Excerpt> {
+    let all: Vec<Excerpt> = []
+    for new in excerpts {
+        let it = new.clone()
+        let .Some(place) = all.find_index { other => other.touches(it) } else {
+            all.push(it)
+            continue
+        }
+        let group = all.filter { other => other.touches(it) }
+        let others = all.filter { other => !other.touches(it) }
+        for i in 0..group.len() {
+            let other = group[group.len() - 1 - i].clone()
+            it.from = std.num.min(it.from, other.from)
+            it.to = std.num.max(it.to, other.to)
+            if other.caption != "" { it.caption = other.caption }
+        }
+        others.insert(place, it) catch { std.NotFound { .. } => () }
+        all = others
+    }
+    for it in mut all { it.to = std.num.min(it.to.to_u64(), it.from.to_u64() + LONGEST.to_u64() - 1).to_u32() }
+    all
+}
+
+priv fn differing() -> crucibled.study.Differing {
+    crucibled.study.Differing {
+        files: ["a.rs", "b.rs", "c.lock"],
+        parts: [
+            crucibled.study.Part { path: "a.rs", old: (0, 0), new: (10, 21) }, crucibled.study.Part { path: "a.rs", old: (40, 45), new: (50, 100) },
+            crucibled.study.Part { path: "b.rs", old: (1, 9), new: (1, 1) },
+        ],
+    }
+}
+
+priv fn settled(stops: str) -> Vec<Stop> { settle(std.json.decode<Told>("{\"stops\":$stops}") catch { std.json.Bad { .. } => Told { stops: [] } }, differing()) }
+
+priv fn shown(all: Vec<(str, str, u32, u32)>) -> str {
+    let each = all.map { it => "{\"path\":\"${it.0}\",\"side\":\"${it.1}\",\"start\":${it.2},\"end\":${it.3},\"caption\":\"${it.2}\"}" }
+    "\"excerpts\":[${std.text.join(each, ",")}]"
+}
+
+priv fn seen(s: Stop) -> Vec<str> { s.excerpts.map { it => "${it.path} ${it.removed} ${it.from}-${it.to} ${it.caption}" } }
+
+test "excerpts show only what differs" {
+    let some = shown([("a.rs", "new", 30, 5), ("a.rs", "new", 25, 30), ("a.rs", "old", 42, 60), ("b.rs", "new", 1, 3), ("b.rs", "old", 2, 3), ("gone.rs", "new", 1, 3)])
+    let stops = settled("[{\"title\":\"One\",$some},{\"title\":\" \"}]")
+    assert seen(stops[0]) == ["a.rs false 10-20 30", "a.rs true 42-44 42", "b.rs true 2-3 2"]
+    // The one without a name is gone, and one has the rest.
+    assert stops.len() == 2
+}
+
+test "excerpts that touch become one and none is too long" {
+    let some = shown([("a.rs", "new", 50, 52), ("a.rs", "new", 60, 65), ("a.rs", "old", 40, 41), ("a.rs", "new", 53, 59), ("a.rs", "new", 66, 99)])
+    assert seen(settled("[{\"title\":\"One\",$some}]")[0]) == ["a.rs false 50-74 50", "a.rs true 40-41 40"]
+}
+
+test "every file has one place" {
+    let some = shown([("a.rs", "new", 10, 12)])
+    let stops = settled(r#"[{"title":"One","attention":{"kind":"risk","note":" "},"files":[{"path":"a.rs","note":""},{"path":"b.rs","note":"x"},{"path":"no","note":""}],"questions":["","Why?"]},{"title":"Two","files":[{"path":"b.rs","note":"again"}],"notes":[{"path":"a.rs","line":11,"title":"Here","body":""},{"path":"a.rs","line":13,"title":"Below","body":""},{"path":"a.rs","line":10,"title":"","body":""}],"#.concat("$some}]"))
+    let files = stops.map { it => std.text.join(it.files.map { it => it.path.clone() }, " ") }
+    assert files == ["b.rs", "", "c.lock"] && stops[0].attention is .None && stops[0].questions == ["Why?"]
+    assert stops[1].notes.map { it => it.title.clone() } == ["Here"] && stops[2].title == "Other files"
+}
+
+test "a call for judgment that nobody knows is a risk" {
+    let stops = settled(r#"[{"title":"One","attention":{"kind":"taste","note":"x"}},{"title":"Two","attention":{"kind":"product","note":"x"}}]"#)
+    assert stops[0].attention == Option.Some(Attention { kind: "risk", note: "x" }) && stops[1].attention == Option.Some(Attention { kind: "product", note: "x" })
+}

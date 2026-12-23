@@ -48,6 +48,8 @@ pub struct Repo {
     /// What `gh` has to know to ask the server as the user wants it, or why it is not asked at all.
     pub environment: Vec<(str, str)>,
     pub refused: Option<crucibled.Refusal>,
+    /// How long each answer may take, in milliseconds.
+    pub patience: u64 = PATIENCE,
 }
 
 /// Looks where the folder belongs to. Without a server that is known, GitHub's program is left to say what is wrong.

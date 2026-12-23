@@ -662,6 +662,8 @@ enum Message {
         turn: TurnId,
         text: String,
         attachments: Vec<Attachment>,
+        /// Whether its files were kept as they were before.
+        kept: bool,
         result: Result<()>,
     },
     /// The branch of a thread was named after what it is for.
@@ -3575,14 +3577,21 @@ impl Worker {
             Message::StopTimedOut { thread, turn } => {
                 let _ = self.step(None, Input::StopTimedOut { thread, turn });
             }
-            Message::Placed { thread, turn, text, attachments, result } => {
+            Message::Placed { thread, turn, text, attachments, kept, result } => {
                 // The user may have stopped the turn meanwhile.
                 if self.preparing.get(&thread).is_none_or(|it| it.0 != turn) {
                     return;
                 }
                 self.preparing.remove(&thread);
                 match result {
-                    Ok(()) => self.deliver(thread, &text, &attachments),
+                    Ok(()) => {
+                        self.deliver(thread, &text, &attachments);
+                        // Only now: whatever is said in a turn means that the agent knows what it had to be told.
+                        if !kept {
+                            let kind = ItemKind::Notice { text: crucible_proto::UNKEPT.into() };
+                            self.report(thread, ProviderEvent::Item { id: ItemId::new(), kind });
+                        }
+                    }
                     Err(error) if error.is::<setup::Failed>() => {
                         let how = Ended::Failed(error.to_string());
                         self.report(thread, ProviderEvent::TurnEnded { how, usage: None });
@@ -4217,11 +4226,9 @@ impl Worker {
                         None => Ok(()),
                     };
                     let name = checkpoint(thread, turn, "start");
-                    if result.is_ok() && !keeping::keep_first(folder, name, &keeping, last).await {
-                        let kind = ItemKind::Notice { text: crucible_proto::UNKEPT.into() };
-                        report.say(ProviderEvent::Item { id: ItemId::new(), kind }).await;
-                    }
-                    let _ = inbox.send(Message::Placed { thread, turn, text, attachments, result }).await;
+                    let kept = result.is_err() || keeping::keep_first(folder, name, &keeping, last).await;
+                    let placed = Message::Placed { thread, turn, text, attachments, kept, result };
+                    let _ = inbox.send(placed).await;
                 });
                 return;
             }

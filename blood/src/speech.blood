@@ -49,7 +49,12 @@ pub struct Server {
 
 /// The models of Ollama on this computer, and where it listens.
 @derive(std.Eq)
-pub struct Local { pub address: str = "", pub models: Vec<str> }
+pub struct Local {
+    pub address: str = "",
+    pub models: Vec<str>,
+    /// Port and model file of the llama-server that Crucible runs.
+    pub llama: Option<(u16, str)> = Option.None,
+}
 
 /// What is found out right before a session starts, for the agents that need it.
 @derive(std.Eq)

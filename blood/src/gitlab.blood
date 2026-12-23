@@ -11,11 +11,12 @@ pub struct GitLab {
     pub host: str,
     /// With its groups, such as `team/app/core`.
     pub project: str,
+    pub patience: u64 = crucibled.forge.PATIENCE,
 }
 
 pub fn GitLab.of(repo: crucibled.forge.Repo) -> GitLab {
     let .Some(it) = repo.place else { return GitLab { host: "gitlab.com", project: "" } }
-    GitLab { host: it.host.clone(), project: it.path.clone() }
+    GitLab { host: it.host.clone(), project: it.path.clone(), patience: repo.patience }
 }
 
 /// The address of something in the project.
@@ -53,7 +54,7 @@ pub fn signed_in(common: crucibled.common.Common, host: str) -> bool needs { cru
 /// Asks all of them at the same time.
 pub fn GitLab.say(g: GitLab, common: crucibled.common.Common, all: Vec<Request>) -> Vec<Heard> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     let starts = all.map { it => glab(common, g.host, arguments(it), it.body.clone() ?? "") }
-    crucibled.forge.start(common, starts, crucibled.forge.PATIENCE).map { it => heard(it) }
+    crucibled.forge.start(common, starts, g.patience).map { it => heard(it) }
 }
 
 priv fn arguments(it: Request) -> Vec<str> {

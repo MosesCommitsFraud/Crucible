@@ -490,3 +490,59 @@ priv fn may(common: crucibled.common.Common) -> bool needs { crucibled.win.Sys }
     let known = need(common, .Known)?
     known.installs && known.updates && known.rests
 }
+
+test "package managers only name what is old" {
+    let codex = "@openai/codex"
+    let one: [u8] = "{\"@openai/codex\":{\"current\":\"0.1.0\",\"latest\":\"0.2.0\"}}"
+    let two: [u8] = "{\"@openai/codex\":[{\"latest\":\"0.3.0\"},{\"latest\":\"0.3.0\"}]}"
+    let none: [u8] = "{}"
+    let wrong: [u8] = "{\"error\":{\"code\":\"ENOTFOUND\"}}"
+    let empty: [u8] = ""
+    assert outdated(one, codex, "0.1.0") == .Some("0.2.0")
+    assert outdated(two, codex, "0.1.0") == .Some("0.3.0")
+    assert outdated(none, codex, "0.1.0") == .Some("0.1.0")
+    assert outdated(wrong, codex, "0.1.0") == .None
+    assert outdated(empty, codex, "0.1.0") == .None
+}
+
+test "the line that helps is found" {
+    assert reason(["npm error code EACCES", "npm error syscall mkdir", "npm error Error: EACCES: permission denied", "npm error A complete log of this run can be found in: a.log"]) == .Some("Error: EACCES: permission denied")
+    assert reason(["Download failed: 404", "Try the doctor"]) == .Some("Download failed: 404")
+    assert reason(["a", "b"]) == .Some("b")
+    assert reason([]) == .None
+}
+
+test "lines lose what is for a terminal" {
+    assert tidy("\u{1b}[32m  50 %\u{1b}[0m\tdone") == "50 % done"
+    let long = ""
+    for _ in 0..500u64 { long.push("a") }
+    assert tidy(long).len() == LONG
+}
+
+test "versions are compared by their numbers" {
+    for (one, other) in [("2.10.0", "2.9.9"), ("v1.0.1", "1.0.0"), ("1.0.0", "1.0.0-beta.3"), ("1.0.0-beta.10", "1.0.0-beta.9"), ("1.2.3-R12.1", "1.2.3-R9")] {
+        assert is_newer(one, other) && !is_newer(other, one)
+    }
+    for (one, other) in [("1.0.0", "1.0.0"), ("1.0.0+a", "1.0.0"), ("1.2.3-R2", "1.2.3"), ("latest", "1.0.0")] {
+        assert !is_newer(one, other) && !is_newer(other, one)
+    }
+}
+
+test "a new version waits for a day and is tried a few times" {
+    let all = Installs.new()
+    let it = Install { provider: "codex", name: "Codex", version: .Some("1.0.0"), newest: .Some("1.1.0"), outdated: true, place: .Some("C:\\codex.exe"), broken: false, way: "npm", runs: true, line: .None, running: .None, problem: .None }
+    assert !ripe(mut all, it, 1000) && !ripe(mut all, it, 999 + DAY) && ripe(mut all, it, 1000 + DAY)
+    // It gets as much time as the first after it went wrong.
+    for i in 1..=TRIES {
+        assert ripe(mut all, it, 1000 + DAY * i)
+        tried(mut all, "codex", 1000 + DAY * i)
+        assert !ripe(mut all, it, 1000 + DAY * i)
+    }
+    assert !ripe(mut all, it, 1000 + DAY * 100)
+    it.newest = .Some("1.2.0")
+    assert !ripe(mut all, it, 1000 + DAY * 100) && ripe(mut all, it, 1000 + DAY * 101)
+    it.outdated = false
+    assert !ripe(mut all, it, 1000 + DAY * 102)
+    it.outdated = true
+    assert !ripe(mut all, it, 1000 + DAY * 102)
+}

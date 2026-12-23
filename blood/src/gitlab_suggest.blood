@@ -1,0 +1,38 @@
+/// What the user may mean while they write, on GitLab.
+namespace crucibled.gitlab
+
+pub fn suggest(common: crucibled.common.Common, repo: crucibled.forge.Repo, what: crucibled.servers.Suggest, words: str) -> crucibled.servers.Suggested
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let all = crucibled.servers.Suggested.new()
+    // The window shows only a few, and narrows them as the user goes on.
+    match what {
+        .People => { all.people = crucibled.read.all(g.ask(common, g.at("members/all?${crucibled.read.query([("query", words.clone()), ("per_page", MOST.clone())])}"))?, "") { it => person(it) } },
+        .Labels => { all.labels = crucibled.read.all(g.ask(common, g.at("labels?${crucibled.read.query([("search", words.clone()), ("per_page", MOST.clone())])}"))?, "") { it => label(it, "name") } },
+        .References(sign) => {
+            if sign != "#" && sign != "!" { fail crucibled.Refusal.because(.NotOffered) }
+            let pulls = sign == "!"
+            all.references = crucibled.read.all(g.ask(common, g.at("${if pulls { "merge_requests" } else { "issues" }}?${searched(words)}"))?, "") { it => reference(it, pulls) }
+        },
+    }
+    all
+}
+
+/// A number means that one, everything else a title.
+priv fn searched(words: str) -> str {
+    let is_number = words != "" && std.text.find_byte_from(words, 0, { it => it < '0' || it > '9' }) is .None
+    let sorted = crucibled.read.query([("state", "all"), ("order_by", "updated_at"), ("per_page", MOST.clone()), (if is_number { "iids[]" } else { "search" }, words.clone())])
+    if is_number { sorted } else { "$sorted&in=title" }
+}
+
+priv fn person(it: std.json.Value) -> Option<crucibled.servers.Person> { .Some(crucibled.servers.Person { login: crucibled.read.some(it, "username")?, name: crucibled.read.text(it, "name") }) }
+
+priv fn reference(it: std.json.Value, pull: bool) -> Option<crucibled.servers.Reference> {
+    let state: crucibled.forge.PullState = match crucibled.read.some(it, "state")? { "merged" => .Merged, "closed" | "locked" => .Closed, _ => .Open }
+    .Some(crucibled.servers.Reference { number: crucibled.read.number(it, "iid")?, title: crucibled.read.text(it, "title"), pull, state })
+}
+
+test "a number is looked for as one and words in the titles" {
+    assert std.text.contains(searched("12"), "=12") && !std.text.contains(searched("12"), "search")
+    assert std.text.ends_with(searched("log in"), "&in=title") && !std.text.contains(searched("log in"), "log in")
+}

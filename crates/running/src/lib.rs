@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::Result;
+use listeners::SocketState;
 use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessesToUpdate, Signal, System, UpdateKind};
 
 /// The variable and what it says.
@@ -22,7 +23,9 @@ pub struct Program {
 /// The programs with this mark, the oldest first. Agents themselves may listen too, which nobody needs to know:
 /// they are children of this process, or have a name in `agents`.
 pub fn listening(mark: Mark, agents: &[&str]) -> Result<Vec<Program>> {
-    let found = listeners::get_all().map_err(|error| anyhow::anyhow!("{error}"))?;
+    let mut found = listeners::get_all().map_err(|error| anyhow::anyhow!("{error}"))?;
+    // Connections to somewhere else are among them, too.
+    found.retain(|it| it.state == SocketState::Listen);
     let pids: BTreeSet<u32> = found.iter().map(|it| it.process.pid).collect();
     let pids: Vec<Pid> = pids.into_iter().map(Pid::from_u32).collect();
     let system = look_at(&pids)?;

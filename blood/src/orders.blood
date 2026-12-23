@@ -1,0 +1,49 @@
+/// What the daemon orders by itself, as if a client had.
+namespace crucibled.engine
+
+/// Carries out a command that is written as JSON. Says why, if it is refused.
+priv fn Engine.refuses(mut e: Engine, body: str) -> Option<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    e.ids.renew()
+    let id = e.ids.next()
+    try {
+        let _ = e.run(id, crucibled.bytes_of(body).view_of())?
+        .None
+    } catch {
+        crucibled.Refusal { message, .. } => .Some(message),
+        std.json.Bad { .. } | std.Malformed { .. } => .Some("the order cannot be read"),
+    }
+}
+
+/// The first message of a thread, for which a better title is wanted than its first line.
+pub struct First { pub thread: str, pub before: str, pub text: str, pub attachments: Vec<crucibled.model.Attachment> }
+
+/// Carries out what a client wants.
+pub fn Engine.obey(mut e: Engine, id: str, body: [u8]) -> u64 needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    let said = std.json.Cursor.new(body)
+    let first: Option<First> = .None
+    if said.field("command")?.as_str()? == "send" {
+        let thread = crucibled.model.id(said.field("thread")?.as_str()?)?
+        if e.state.threads.get_view(thread) is .Some(kept) && kept.it.title == "" {
+            let attachments: Vec<crucibled.model.Attachment> = if said.opt_field("attachments")? is .Some(all) { all.decode<Vec<crucibled.model.Attachment>>()? } else { [] }
+            first = .Some(First { thread, before: "", text: said.field("text")?.as_str()?, attachments })
+        }
+    }
+    let seq = e.run(id, body)?
+    if first is .Some(it) && std.text.trim(it.text) != crucibled.state.COMPACT && e.state.threads.get_view(it.thread) is .Some(kept) {
+        e.firsts.push(First { before: kept.it.title.clone(), ..it.clone() })
+    }
+    seq
+}
+
+/// Everything that was said and done in a thread.
+pub fn Engine.items(mut e: Engine, thread: str) -> Vec<crucibled.model.Item> needs { std.sys.Fs, std.sys.Clock } {
+    let (_, items) = e.said(thread)
+    items
+}
+
+/// Whoever renamed the thread meanwhile knows better.
+pub fn Engine.titled(mut e: Engine, thread: str, before: str, title: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let .Some(kept) = e.state.threads.get_view(thread) else { return }
+    if kept.it.title != before { return }
+    if e.refuses("{\"command\":\"rename\",\"thread\":\"$thread\",\"title\":${std.json.encode(title)}}") is .Some(why) { crucibled.log.note(e.log, "thread $thread keeps its title: $why") }
+}

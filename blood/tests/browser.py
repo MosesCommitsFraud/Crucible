@@ -49,6 +49,7 @@ class Daemon(base["Daemon"]):
             it = re.sub(r"(<temporary>[\\/]+)[^\\/\"]+", r"\1<one>", it)
             # How the reader of a message names what is wrong with it is its own.
             it = re.sub(r"(malformed control message).*", r"\1", it)
+            it = re.sub(r"after \d+ ms", "after a moment", it)
             it = re.sub(r"\b1\d{12}\b", "<time>", it.replace(os.path.dirname(self.chromium), "<chromium>"))
             it = re.sub(r"crucible\.frame\('[^']*', (\d+)(\.0)?\)", r"crucible.frame(a picture, \1)", it)
             for folder in (self.work, self.data):

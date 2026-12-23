@@ -154,18 +154,64 @@ fn unload_all(common: crucibled.common.Common) needs { crucibled.win.Sys, std.sy
     for row in table(running) { if row.len() > 0 && is_named(row[0]) { ollama(common, ["stop", row[0].clone()])? } }
 }
 
-/// The answer `local`: all there is of models, and who uses the graphics cards.
-pub fn say(common: crucibled.common.Common, id: u64, mut out: std.bytes.Bytes) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { std.json.Bad } {
+/// Ollama on this computer. Without its server it says so in `trouble`.
+priv struct Ollama { version: Option<str>, models: Vec<Model>, trouble: Option<str> }
+
+/// All there is of models, and who uses the graphics cards.
+priv struct Found { gpus: Vec<Gpu>, consumers: Vec<Consumer>, ollama: Option<Ollama>, llama_server: Option<str> }
+
+priv fn look(common: crucibled.common.Common) -> Found needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     let gpus: Vec<Gpu> = []
     for line in cards(common, "--query-gpu=name,memory.used,memory.total,utilization.gpu") { if gpu(line) is .Some(it) { gpus.push(it) } }
     let consumers: Vec<Consumer> = []
     if gpus.len() > 0 { for line in cards(common, "--query-compute-apps=pid,process_name,used_memory") { if consumer(line) is .Some(it) { consumers.push(it) } } }
     let version: Option<str> = if run(common, "llama-server", ["--version"]) is .Some((_, said)) { llama_version(said) } else { .None }
+    Found { gpus, consumers, ollama: of_ollama(common), llama_server: version }
+}
+
+/// The answer `local`.
+pub fn say(common: crucibled.common.Common, id: u64, mut out: std.bytes.Bytes) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { std.json.Bad } {
+    let found = look(common)
+    let ollama = if found.ollama is .Some(it) {
+        let models = if it.trouble is .Some(why) { "{\"Err\":${std.json.encode(why)}}" } else { "{\"Ok\":${std.json.encode(it.models)}}" }
+        "{\"version\":${std.json.encode(it.version)},\"models\":$models}"
+    } else { "null" }
     let pulling = common.pulling.with { mut now => std.json.encode(now) }
     crucibled.messages.said(mut out, id, "local", [
-        ("gpus", std.json.encode(gpus)), ("consumers", std.json.encode(consumers)), ("ollama", of_ollama(common)), ("llama_server", std.json.encode(version)),
+        ("gpus", std.json.encode(found.gpus)), ("consumers", std.json.encode(found.consumers)), ("ollama", ollama), ("llama_server", std.json.encode(found.llama_server)),
         ("llama_running", common.llama.said()), ("pulling", pulling),
     ])?
+}
+
+/// The same for an agent.
+pub fn told(common: crucibled.common.Common) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } { look(common).lines(common.llama.last()) }
+
+priv fn Found.lines(f: Found, running: Option<(crucibled.llama.Start, Option<str>)>) -> str {
+    let said: Vec<str> = []
+    for it in f.gpus {
+        let busy = if it.busy is .Some(busy) { ", $busy% busy" } else { "" }
+        said.push("GPU ${it.name}: ${it.used} of ${it.total} MiB in use$busy")
+    }
+    if f.gpus.len() == 0 { said.push("No graphics card by NVIDIA found.") }
+    for it in f.consumers {
+        let used = if it.used is .Some(used) { ", $used MiB" } else { "" }
+        said.push("Uses the GPU: ${it.name} (process ${it.pid}$used)")
+    }
+    if f.ollama is .Some(ollama) {
+        said.push("Ollama ${ollama.version.clone() ?? "(version unknown)"}")
+        if ollama.trouble is .Some(why) { said.push("Its models could not be listed: $why") } else if ollama.models.len() == 0 { said.push("No models yet.") }
+        for it in ollama.models {
+            let loaded = if it.loaded is .Some(on) { ", loaded on $on" } else { "" }
+            said.push("- ${it.name} (${it.size}$loaded)")
+        }
+    } else { said.push("Ollama is not installed.") }
+    said.push(if f.llama_server is .Some(version) { "llama-server $version is installed." } else { "llama-server is not installed." })
+    if running is .Some((start, ended)) {
+        said.push(if ended is .Some(how) { "llama-server ran ${start.model} and $how." } else {
+            "llama-server runs ${start.model} on http://127.0.0.1:${start.port} with ${start.context} tokens of context."
+        })
+    }
+    std.text.join(said, "\n")
 }
 
 /// What the program wrote, if it said that all went well, and else what it wrote as its error. None if it is not there or
@@ -181,20 +227,19 @@ priv fn cards(common: crucibled.common.Common, query: str) -> Vec<str> needs { c
     if run(common, "nvidia-smi", [query.clone(), "--format=csv,noheader,nounits"]) is .Some((true, said)) { std.text.lines(said) } else { [] }
 }
 
-priv fn of_ollama(common: crucibled.common.Common) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+priv fn of_ollama(common: crucibled.common.Common) -> Option<Ollama> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     // Without its server it says so, and still its own version.
-    let .Some((_, said)) = run(common, "ollama", ["--version"]) else { return "null" }
+    let .Some((_, said)) = run(common, "ollama", ["--version"]) else { return .None }
     let version: Option<str> = .None
     for word in std.text.split_whitespace(said) { if version is .None && word.byte(0) >= '0' && word.byte(0) <= '9' { version = .Some(word.clone()) } }
-    let models = match run(common, "ollama", ["list"]) {
+    .Some(match run(common, "ollama", ["list"]) {
         .Some((true, listed)) => {
             let loaded = if run(common, "ollama", ["ps"]) is .Some((true, running)) { table(running) } else { [] }
-            "{\"Ok\":${std.json.encode(models(listed, loaded))}}"
+            Ollama { version, models: models(listed, loaded), trouble: .None }
         },
-        .Some((false, why)) => "{\"Err\":${std.json.encode(why)}}",
-        .None => "{\"Err\":\"ollama did not answer\"}",
-    }
-    "{\"version\":${std.json.encode(version)},\"models\":$models}"
+        .Some((false, why)) => Ollama { version, models: [], trouble: .Some(why) },
+        .None => Ollama { version, models: [], trouble: .Some("ollama did not answer") },
+    })
 }
 
 /// As in Rust, one that writes its version as an error and still ends well counts as not there.
@@ -274,4 +319,15 @@ test "the models of Ollama say which are loaded" {
     let listed = "NAME               ID              SIZE      MODIFIED\nllama3.2:latest    a80c4f17acd5    2.0 GB    3 weeks ago\nqwen2.5-coder:7b   2b0496514337    4.7 GB    2 days ago\n"
     let running = "NAME               ID              SIZE      PROCESSOR    CONTEXT    UNTIL\nqwen2.5-coder:7b   2b0496514337    6.0 GB    100% GPU     4096       4 minutes from now\n"
     assert std.json.encode(models(listed, table(running))) == "[{\"name\":\"llama3.2:latest\",\"size\":\"2.0 GB\",\"loaded\":null},{\"name\":\"qwen2.5-coder:7b\",\"size\":\"4.7 GB\",\"loaded\":\"100% GPU\"}]"
+}
+
+test "an agent hears of local models in lines" {
+    let found = Found {
+        gpus: [Gpu { name: "RTX", used: 10, total: 20, busy: .Some(3) }], consumers: [Consumer { pid: 7, name: "game", used: .None }],
+        ollama: .Some(Ollama { version: .Some("0.13.0"), models: [Model { name: "qwen", size: "4.7 GB", loaded: .Some("100% GPU") }], trouble: .None }), llama_server: .None,
+    }
+    let start = crucibled.llama.Start { model: "a.gguf", context: 512, gpu_layers: 1, port: 8080 }
+    assert found.lines(.Some((start.clone(), .None))) == "GPU RTX: 10 of 20 MiB in use, 3% busy\nUses the GPU: game (process 7)\nOllama 0.13.0\n- qwen (4.7 GB, loaded on 100% GPU)\nllama-server is not installed.\nllama-server runs a.gguf on http://127.0.0.1:8080 with 512 tokens of context."
+    let nothing = Found { gpus: [], consumers: [], ollama: .None, llama_server: .Some("b1") }
+    assert nothing.lines(.Some((start, .Some("ended")))) == "No graphics card by NVIDIA found.\nOllama is not installed.\nllama-server b1 is installed.\nllama-server ran a.gguf and ended."
 }

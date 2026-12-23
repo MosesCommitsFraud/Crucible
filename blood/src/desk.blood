@@ -83,8 +83,19 @@ pub enum Then {
     Secrets { gone: Option<str> },
     /// What the registry of agents says. With `again`, a request can be answered now that waited for it.
     Registry { said: crucibled.registry.Registry, again: Option<std.bytes.Bytes> },
+    /// This service can be kept, now that it said its models. The request `again` is answered after that.
+    Service { it: crucibled.generators.Generator, again: std.bytes.Bytes },
     /// Something to be seen in the turn that waits.
     Heard(crucibled.state.Heard),
+}
+
+/// What can be answered now that the loop has taken this in.
+pub fn Then.again(t: Then) -> Option<std.bytes.Bytes> {
+    match t {
+        .Registry { again, .. } => again.clone(),
+        .Service { again, .. } => .Some(again.clone()),
+        _ => .None,
+    }
 }
 
 pub struct Done {

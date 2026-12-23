@@ -559,6 +559,9 @@ priv fn password() -> str needs { std.sys.Random, std.sys.Clock } {
 /// Nothing starts with this agent until it is let go again.
 pub fn Agents.hold(mut a: Agents, kind: crucibled.speech.Kind) { a.held.push(kind) }
 
+/// Whether nothing starts with it now.
+fn Agents.is_held(a: Agents, kind: crucibled.speech.Kind) -> bool { a.held.contains(kind) }
+
 pub fn Agents.release(mut a: Agents, kind: crucibled.speech.Kind) {
     if (a.held.find_index { it => it == kind }) is .Some(at) { let _ = a.held.swap_remove(at) catch { std.NotFound { .. } => return } }
 }

@@ -1,0 +1,225 @@
+/// How the daemon has short texts written, such as titles of threads: what the user chose for that, and which model writes
+/// now. As in Rust (`crates/proto/src/writing.rs` and `apps/daemon/src/writing/pick.rs`), and in the same file.
+namespace crucibled.writing
+
+priv const FILE: str = "writing.json"
+
+/// What a project does differently. What is left open is as it is for all projects.
+@derive(std.Json)
+pub struct OwnWriting {
+    @std.Json(omit_empty: true) pub writer: Option<crucibled.overview.Chosen>,
+    /// As it is written, since `null` is something else than nothing: it takes the model for everything else, even if all
+    /// other projects have another one. The same for `guide_writer`.
+    @std.Json(omit_empty: true, raw: true) pub forge_writer: str = "",
+    @std.Json(omit_empty: true) pub titles: Option<str>,
+    @std.Json(omit_empty: true) pub style: Option<str>,
+    @std.Json(omit_empty: true) pub style_words: Option<str>,
+    @std.Json(omit_empty: true) pub templates: Option<bool>,
+    @std.Json(omit_empty: true, raw: true) pub guide_writer: str = "",
+    @std.Json(omit_empty: true) pub guide_words: Option<str>,
+    @std.Json(omit_empty: true) pub naming: Option<str>,
+    @std.Json(omit_empty: true) pub prefix: Option<str>,
+    @std.Json(omit_empty: true) pub naming_words: Option<str>,
+}
+
+/// What the user chose.
+@derive(std.Json)
+pub struct Writing {
+    /// None leaves it to the daemon, which takes a cheap one.
+    pub writer: Option<crucibled.overview.Chosen>,
+    /// Another one for commits, pull requests and branches.
+    pub forge_writer: Option<crucibled.overview.Chosen>,
+    /// What the user wants of titles of threads.
+    pub titles: str = "",
+    /// What commits and pull requests follow: `conventional`, `own` or what the `project` did so far.
+    pub style: str = "project",
+    pub style_words: str = "",
+    /// The description of a pull request follows the project's template.
+    pub templates: bool = true,
+    /// What comes before the name of a new branch: its `kind`, always the same `prefix`, or what the user wants as their `own`.
+    pub naming: str = "prefix",
+    pub prefix: str = "crucible",
+    pub naming_words: str = "",
+    @std.Json(omit_empty: true, default: true) pub projects: std.Map<str, OwnWriting>,
+    /// An agent may write guides through pull requests.
+    pub guides: bool = false,
+    pub guide_writer: Option<crucibled.overview.Chosen>,
+    pub guide_words: str = "",
+}
+
+pub fn Writing.usual() -> Writing { Writing { writer: .None, forge_writer: .None, projects: std.Map.new(), guide_writer: .None } }
+
+priv fn style(it: str) -> str { if it == "conventional" || it == "own" { it.clone() } else { "project" } }
+priv fn naming(it: str) -> str { if it == "kind" || it == "own" { it.clone() } else { "prefix" } }
+
+priv fn chosen_in(raw: str) -> Option<crucibled.overview.Chosen> { if raw == "" { .None } else { std.json.decode<Option<crucibled.overview.Chosen>>(raw) catch { std.json.Bad { .. } => .None } } }
+
+/// The same with only what is known of it. A later version may have written more.
+priv fn Writing.settled(move w: Writing) -> Writing fails { std.json.Bad, std.Malformed } {
+    w.style = style(w.style)
+    w.naming = naming(w.naming)
+    let projects: std.Map<str, OwnWriting> = std.Map.new()
+    for project in w.projects.keys() {
+        let .Some(own) = w.projects.get_cloned(project) else { continue }
+        if own.style is .Some(it) { own.style = .Some(style(it)) }
+        if own.naming is .Some(it) { own.naming = .Some(naming(it)) }
+        if own.forge_writer != "" { own.forge_writer = std.json.encode(std.json.decode<Option<crucibled.overview.Chosen>>(own.forge_writer)?) }
+        if own.guide_writer != "" { own.guide_writer = std.json.encode(std.json.decode<Option<crucibled.overview.Chosen>>(own.guide_writer)?) }
+        projects.insert(crucibled.model.id(project)?, own)
+    }
+    w.projects = projects
+    w
+}
+
+/// From a message or a file.
+pub fn Writing.read(text: str) -> Writing fails { std.json.Bad, std.Malformed } { std.json.decode<Writing>(text)?.settled()? }
+
+pub fn open(folder: str) -> Writing needs { std.sys.Fs } { try { Writing.read(std.sys.Fs.read_text("$folder\\$FILE")?)? } catch { _ => Writing.usual() } }
+
+pub fn Writing.keep(w: Writing, folder: str) needs { std.sys.Fs } fails { crucibled.Refusal } { crucibled.choices.keep("$folder\\$FILE", std.json.encode_pretty(w))? }
+
+/// How it is for a project.
+pub fn Writing.of(w: Writing, project: Option<str>) -> Writing {
+    let all = w.clone()
+    let .Some(project) = project else { return all }
+    let .Some(own) = w.projects.get_cloned(project) else { return all }
+    if own.writer is .Some(it) { all.writer = .Some(it.clone()) }
+    if own.forge_writer != "" { all.forge_writer = chosen_in(own.forge_writer) }
+    if own.guide_writer != "" { all.guide_writer = chosen_in(own.guide_writer) }
+    all.titles = own.titles ?? all.titles
+    all.style = own.style ?? all.style
+    all.style_words = own.style_words ?? all.style_words
+    all.templates = own.templates ?? all.templates
+    all.guide_words = own.guide_words ?? all.guide_words
+    all.naming = own.naming ?? all.naming
+    all.prefix = own.prefix ?? all.prefix
+    all.naming_words = own.naming_words ?? all.naming_words
+    all
+}
+
+/// The agents in the order they are asked.
+priv const AGENTS: [str; 3] = ["codex", "claude", "opencode"]
+/// Costs nothing.
+priv const FREE: str = "opencode/big-pickle"
+/// Enough for a few words.
+priv const EFFORT: str = "low"
+
+/// The model the user chose, or else the first cheap one. None rather than one that is not cheap: that is up to the user.
+pub fn pick(all: Vec<crucibled.classes.Candidate>, classes: Vec<crucibled.classes.Member>, chosen: Option<crucibled.overview.Chosen>) -> Option<crucibled.overview.Chosen> {
+    if chosen is .Some(chosen) {
+        for it in all {
+            if it.id != chosen.account || !it.writes { continue }
+            let found = chosen.clone()
+            // It may take other efforts than the model before it.
+            if it.model(chosen.model) is .Some(model) && chosen.effort is .Some(effort) && !it.efforts_of(model).contains(effort) { found.effort = .None }
+            return .Some(found)
+        }
+    }
+    // A service that only writes costs money of its own, so the user has to choose it.
+    for rank in 0..4u64 {
+        for own in [false, true] {
+            for it in all {
+                let (place, at) = (3u64, 0u64)
+                for agent in AGENTS {
+                    if agent == it.kind { place = at }
+                    at += 1
+                }
+                if !it.writes || it.service || it.own != own || place != rank { continue }
+                let model = it.model(FREE)
+                for one in classes { if model is .None && one.class == .Cheap && one.account == it.id { model = it.model(one.model) } }
+                let .Some(model) = model else { continue }
+                let effort: Option<str> = if it.efforts_of(model).contains(EFFORT) { .Some(EFFORT) } else { .None }
+                return .Some(crucibled.overview.Chosen { account: it.id.clone(), model: model.id.clone(), effort, extras: std.Map.new() })
+            }
+        }
+    }
+    .None
+}
+
+/// Who writes now.
+@derive(std.Json)
+pub struct Writers {
+    pub writer: Option<crucibled.overview.Chosen>,
+    pub forge_writer: Option<crucibled.overview.Chosen>,
+    pub guide_writer: Option<crucibled.overview.Chosen>,
+}
+
+/// `writing` is how it is for the project, and `all` who there is in it.
+pub fn Writing.writers(w: Writing, classes: crucibled.classes.Classes, all: Vec<crucibled.classes.Candidate>) -> Writers {
+    let known = classes.of(all)
+    let forge = w.forge_writer.clone()
+    if forge is .None { forge = w.writer.clone() }
+    let guide = w.guide_writer.clone()
+    if guide is .None { guide = forge.clone() }
+    // Whoever writes everything else may not be able to look into a folder.
+    let studies = all.filter { it => it.studies }
+    Writers { writer: pick(all, known, w.writer), forge_writer: pick(all, known, forge), guide_writer: pick(studies, classes.of(studies), guide) }
+}
+
+priv fn account(id: str, kind: str, models: Vec<str>) -> crucibled.classes.Candidate {
+    crucibled.classes.Candidate {
+        id: id.clone(), kind: kind.clone(), own: id != kind, works: true, writes: true, models: models.map { it => crucibled.speech.Model.new(it, it) }, efforts: ["low", "high"],
+    }
+}
+
+priv fn picked(all: Vec<crucibled.classes.Candidate>, chosen: Option<crucibled.overview.Chosen>) -> str {
+    let classes = crucibled.classes.Classes.none().of(all)
+    if pick(all, classes, chosen) is .Some(it) { "${it.account} ${it.model} ${it.effort ?? "-"}" } else { "" }
+}
+
+priv fn chosen(account: str, model: str, effort: Option<str>) -> crucibled.overview.Chosen {
+    crucibled.overview.Chosen { account: account.clone(), model: model.clone(), effort: effort.clone(), extras: std.Map.new() }
+}
+
+test "the first cheap model that can work writes" {
+    let all: Vec<crucibled.classes.Candidate> = [
+        account("claude-1", "claude", ["claude-haiku-5-5"]), account("claude", "claude", ["claude-opus-5-6", "claude-haiku-5-5"]),
+        account("opencode", "opencode", ["anthropic/claude-haiku-5-5", FREE.clone()]), account("codex", "codex", ["gpt-6.3-astra", "gpt-6-luna"]),
+    ]
+    assert picked(all, .None) == "codex gpt-6-luna low"
+    all[3].writes = false
+    assert picked(all, .None) == "claude claude-haiku-5-5 low"
+    all[1].writes = false
+    assert picked(all, .None) == "claude-1 claude-haiku-5-5 low"
+    all[0].writes = false
+    assert picked(all, .None) == "opencode $FREE low"
+    all[2].writes = false
+    assert picked(all, .None) == "" && picked([account("codex", "codex", ["gpt-6.3-astra"])], .None) == ""
+    assert picked([crucibled.classes.Candidate { service: true, ..account("openai", "openai", ["mini"]) }], .None) == ""
+}
+
+test "the choice of the user counts while it can work" {
+    let all: Vec<crucibled.classes.Candidate> = [account("claude", "claude", ["claude-opus-5-6", "claude-haiku-5-5"]), account("codex", "codex", ["gpt-6-luna"])]
+    all[0].models[1].steady = true
+    let opus = chosen("claude", "claude-opus-5-6", .Some("high"))
+    assert picked(all, .Some(opus.clone())) == "claude claude-opus-5-6 high"
+    assert picked(all, .Some(chosen("claude", "claude-haiku-5-5", .Some("high")))) == "claude claude-haiku-5-5 -"
+    all[0].writes = false
+    assert picked(all, .Some(opus)) == "codex gpt-6-luna low"
+}
+
+priv const P: str = "01900000-0000-7000-8000-000100000001"
+
+test "a project writes as it says and else like all" {
+    try {
+        let all = Writing { naming_words: "short", forge_writer: .Some(chosen("one", "large", .None)), ..Writing.usual() }
+        all.projects.insert(P.clone(), std.json.decode<OwnWriting>("{\"prefix\":\"\"}")?)
+        let here = all.of(.Some(P))
+        assert here.naming == "prefix" && here.prefix == "" && here.naming_words == "short" && here.forge_writer is .Some(_)
+        assert all.of(.Some("other")).prefix == "crucible"
+        // It takes the model for everything else, while the others have another one.
+        all.projects.insert(P.clone(), std.json.decode<OwnWriting>("{\"forge_writer\":null,\"writer\":{\"account\":\"one\",\"model\":\"small\"}}")?)
+        let here = all.of(.Some(P))
+        assert here.forge_writer is .None && here.writer == Option.Some(chosen("one", "small", .None))
+        let written = std.json.encode(all)
+        assert std.text.contains(written, "\"forge_writer\":null}") && std.json.encode(Writing.read(written)?) == written
+    } catch { std.json.Bad { .. } | std.Malformed { .. } => assert false }
+}
+
+test "choices of another version are read as far as they are known" {
+    try {
+        let read = Writing.read("{\"style\":\"haiku\",\"naming\":\"own\",\"naming_words\":\"x\",\"new\":1}")?
+        assert std.json.encode(read) == std.json.encode(Writing { naming: "own", naming_words: "x", ..Writing.usual() })
+        assert std.json.encode(Writing.read("{}")?) == std.json.encode(Writing.usual())
+    } catch { std.json.Bad { .. } | std.Malformed { .. } => assert false }
+}

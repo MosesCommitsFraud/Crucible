@@ -108,11 +108,14 @@ priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, mut engine: cr
 }
 
 /// Has read what the agents need from a password manager, and tells them.
-pub fn Hands.read(mut h: Hands, common: crucibled.common.Common, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, engine: crucibled.engine.Engine)
+pub fn Hands.read(mut h: Hands, common: crucibled.common.Common, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     for gone in move std.mem.take(mut h.news) {
         h.asking = false
         agents.told_secrets(gone, common, engine)
+        if gone is .Some(store) {
+            engine.choices.generators.forget_secrets(store) catch { crucibled.Refusal { message, .. } => crucibled.log.note(engine.log, "a text generator still reads from there: $message") }
+        }
     }
     let wanted = agents.learn(common, mut port, crucibled.engine.now())
     if wanted.len() == 0 || h.asking { return }
@@ -165,6 +168,7 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
     if it.said != "" { crucibled.log.note(engine.log, it.said) }
     match it.then {
         .Nothing => (),
+        .Service { it: new, .. } => engine.choices.generators.put(new) catch { crucibled.Refusal { message, .. } => crucibled.log.note(engine.log, "a text generator was not kept: $message") },
         .Registry { said, .. } => { agents.registry = .Some(said.clone()) },
         .Secrets { gone } => h.news.push(gone.clone()),
         .Restored { folder } => engine.restored(folder),

@@ -12,6 +12,8 @@ pub enum Known {
     Fresh(Vec<(i64, crucibled.model.Item)>),
     /// The agents that the user has from the registry.
     Registered(Vec<str>),
+    /// All services that write, and the ids that none of them may have.
+    Services { all: Vec<crucibled.generators.Generator>, taken: Vec<str> },
     Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
 }
 
@@ -27,6 +29,7 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
         "search_threads" => .Fresh(engine.unsorted()?),
         "spent" | "spent_elsewhere" | "count_elsewhere" => .Costs { sources: agents.sources(), prices: agents.accounts.prices() },
         "acp_agents" | "fetch_acp" => .Registered(agents.registered()),
+        "keep_generator" | "look_at_generator" | "try_generator" => .Services { all: engine.choices.generators.all.clone(), taken: agents.names() },
         "add_account" => {
             if asked.message.opt_field("acp")? is .Some(it) && it.field("from")?.as_str()? == "registry" { .Nothing } else { return .None }
         },
@@ -64,6 +67,21 @@ priv fn Errand.run(e: Errand, common: crucibled.common.Common) -> crucibled.desk
     let frame = std.bytes.Bytes.new()
     crucibled.messages.refuse(mut frame, e.id, refused)
     crucibled.desk.Done { number: 0, client: e.client, frame, said: "refused `${e.call}`: ${refused.message}" }
+}
+
+/// Asks a service that only writes, to be kept or to be tried.
+priv fn Errand.service(e: Errand, common: crucibled.common.Common, asked: std.json.Cursor, mut out: std.bytes.Bytes) -> crucibled.desk.Then
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
+    let .Services { all, taken } = e.known else { return .Nothing }
+    let of = if e.call == "keep_generator" { asked.field("generator")?.decode<crucibled.generators.Generator>()? } else { crucibled.generators.one(all, asked.field("generator")?.as_str()?)? }
+    if e.call == "try_generator" {
+        let _ = of.opened(common)?.write(common, asked.field("model")?.as_str()?, "Reply with OK.")?
+        crucibled.messages.said(mut out, e.id, "done", [])?
+        return .Nothing
+    }
+    let new = crucibled.generators.complete(all, of, taken)?
+    new.models = new.opened(common)?.list(common)?
+    .Service { it: new, again: crucibled.bytes_of("{\"id\":${e.id},\"call\":\"writing\"}") }
 }
 
 /// Writes the answer into `out`, and says what else is to be done.
@@ -148,6 +166,7 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             if !own { crucibled.registry.install(common, registry, asked.field("acp")?.field("agent")?.as_str()?)? }
             return .Registry { said: registry, again: .Some(e.payload.clone()) }
         },
+        "keep_generator" | "look_at_generator" | "try_generator" => return e.service(common, asked, mut out)?,
         "read_secrets" => {
             if e.known is .Secrets(all) { crucibled.secrets.read(common, all) }
             return .Secrets { gone: .None }

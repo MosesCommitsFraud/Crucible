@@ -1,0 +1,30 @@
+/// Who among the accounts can write something for the daemon.
+namespace crucibled.agents
+
+/// All accounts, in the order clients read them, as they are in this project or outside of one.
+pub fn Agents.candidates(a: Agents, project: Option<str>) -> Vec<crucibled.classes.Candidate> {
+    a.accounts.order().map { at => a.accounts.all[at].candidate(project) }
+}
+
+priv fn Account.candidate(it: Account, project: Option<str>) -> crucibled.classes.Candidate {
+    let works = it.program is .Some(_) && !it.setup.is_off_in(project) && it.problem() is .None
+    let left = (it.found.limits.find_index { one => one.reached }) is .None
+    crucibled.classes.Candidate {
+        id: it.id.clone(), kind: id_of(it.kind), own: it.own, works, writes: works && left && it.found.writes, studies: it.found.studies, models: it.models(), efforts: it.found.efforts.clone(),
+    }
+}
+
+/// What no service may be called, so that nobody takes it for an account.
+pub fn Agents.names(a: Agents) -> Vec<str> {
+    let all: Vec<str> = []
+    for it in a.accounts.all { all.append_move([it.id.clone(), id_of(it.kind).clone()]) }
+    all
+}
+
+/// Those whose program is not being replaced, and the services that only write.
+pub fn Agents.writers(a: Agents, c: crucibled.choices.Choices, project: Option<str>) -> Vec<crucibled.classes.Candidate> {
+    let all: Vec<crucibled.classes.Candidate> = []
+    for at in a.accounts.order() { if !a.is_held(a.accounts.all[at].kind) { all.push(a.accounts.all[at].candidate(project)) } }
+    for it in c.generators.all { all.push(it.candidate()) }
+    all
+}

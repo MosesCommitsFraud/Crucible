@@ -1,0 +1,28 @@
+/// What the daemon orders by itself, as if a client had.
+namespace crucibled.engine
+
+/// Carries out a command that is written as JSON. Says what was refused.
+priv fn Engine.order(mut e: Engine, body: str) -> Option<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    e.ids.renew()
+    let id = e.ids.next()
+    try {
+        let _ = e.run(id, crucibled.bytes_of(body).view_of())?
+        .None
+    } catch {
+        crucibled.Refusal { message, .. } => .Some(message),
+        std.json.Bad { .. } | std.Malformed { .. } => .Some("the order cannot be read"),
+    }
+}
+
+/// Lets a message between agents go on that waited.
+pub fn Engine.pass_on(mut e: Engine, it: crucibled.tasks.Held) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let body = "{\"command\":\"send\",\"thread\":\"${it.to}\",\"text\":${std.json.encode(it.text)},\"attachments\":${std.json.encode(it.files)},\"delivery\":\"queue\"}"
+    if e.order(body) is .Some(why) { crucibled.log.note(e.log, "thread ${it.to}: a message from thread ${it.from} was lost: $why") }
+}
+
+/// Whoever renamed the thread meanwhile knows better.
+pub fn Engine.titled(mut e: Engine, thread: str, before: str, title: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let .Some(kept) = e.state.threads.get_view(thread) else { return }
+    if kept.it.title != before { return }
+    if e.order("{\"command\":\"rename\",\"thread\":\"$thread\",\"title\":${std.json.encode(title)}}") is .Some(why) { crucibled.log.note(e.log, "thread $thread keeps its title: $why") }
+}

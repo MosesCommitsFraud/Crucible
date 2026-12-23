@@ -274,6 +274,15 @@ priv fn Account.unchecked(a: Account) -> str {
     "null"
 }
 
+/// Those its program names, and those the user added.
+fn Account.models(a: Account) -> Vec<crucibled.speech.Model> {
+    let models = a.found.models.clone()
+    for own in a.setup.models {
+        if (models.find_index { one => one.id == own.id }) is .None { models.push(crucibled.speech.Model { custom: true, ..own.clone() }) }
+    }
+    models
+}
+
 /// As clients read it.
 priv fn Account.write(a: Account, name: str, same_as: Option<str>) -> str {
     let it = a.found
@@ -294,11 +303,7 @@ priv fn Account.write(a: Account, name: str, same_as: Option<str>) -> str {
     let setup = a.setup.clone()
     for one in mut setup.variables { if one.secret { one.value = "" } }
     fields.push("\"setup\":${std.json.encode(setup)}")
-    let models = it.models.clone()
-    for own in a.setup.models {
-        if (models.find_index { one => one.id == own.id }) is .None { models.push(crucibled.speech.Model { custom: true, ..own.clone() }) }
-    }
-    fields.push("\"models\":${std.json.encode(models)}")
+    fields.push("\"models\":${std.json.encode(a.models())}")
     fields.push("\"capabilities\":{\"steer\":${it.steer},\"reads\":${it.reads},\"resume\":${it.resume},\"fork\":${it.fork},\"modes\":${std.json.encode(it.modes)},\"efforts\":${std.json.encode(it.efforts)},\"writes\":${it.writes},\"studies\":${it.studies},\"lists\":${it.lists},\"forgets\":${it.forgets}}")
     "{${std.text.join(fields, ",")}}"
 }
@@ -412,8 +417,8 @@ pub fn Accounts.name(a: Accounts, it: Account) -> str {
     it.name.clone()
 }
 
-/// The accounts as clients read them. The first ones are what a new window begins with.
-pub fn Accounts.write(a: Accounts) -> str {
+/// The order clients read them in. The first ones are what a new window begins with.
+fn Accounts.order(a: Accounts) -> Vec<u64> {
     let order: Vec<u64> = []
     for common in [true, false] {
         let some: Vec<u64> = []
@@ -421,6 +426,12 @@ pub fn Accounts.write(a: Accounts) -> str {
         some.sort_by { one, other => std.Ord.cmp(a.all[one].id, a.all[other].id) }
         for i in some { order.push(i) }
     }
+    order
+}
+
+/// The accounts as clients read them.
+pub fn Accounts.write(a: Accounts) -> str {
+    let order = a.order()
     let written: Vec<str> = []
     for at in 0..order.len() {
         let it = a.all[order[at]]

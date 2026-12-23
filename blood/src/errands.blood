@@ -21,11 +21,23 @@ pub enum Known {
     Tool { thread: str, name: str, given: str, extra: str },
     Bygone(crucibled.bygone.Asked),
     Files(Vec<crucibled.model.Attachment>),
+    Machine(crucibled.machines.Machine),
+    /// A screen that a window wants to see: of a machine, or else of a virtual machine here.
+    Screen { number: u64, vm: str, spot: Option<crucibled.machines.Spot> },
     /// The MCP servers that are set up.
     Servers(Vec<crucibled.mcp.Setup>),
     Homes(crucibled.mcp.Homes),
     /// An agent whose folders are looked into for its skills, and the folder of the project.
     Skills { account: str, project: Option<str>, agent: Option<(crucibled.speech.Kind, crucibled.speech.Place)>, root: Option<str> },
+}
+
+/// Whether another computer may hold it up for minutes.
+pub fn Errand.is_afar(e: Errand) -> bool {
+    match e.known {
+        .Screen { .. } | .Machine(_) => true,
+        .Tool { name, .. } => crucibled.own_machines.is_one(name),
+        _ => crucibled.machines.is_afar(e.call),
+    }
 }
 
 priv const NO_ID: crucibled.Refusal = crucibled.Refusal { kind: "invalid", message: "malformed control message: an id is none" }
@@ -82,6 +94,7 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: 
             }
             .Skills { agent: agents.whereabouts(account), account, project, root }
         },
+        "vms" | "vm_act" | "try_machine" | "machine_act" | "power" => .Nothing,
         "move_thread" | "switch_thread" | "skip_setup" | "hand_out" | "take_over" | "reach_repository" | "create_project" => .Nothing,
         "clone_project" | "clone_beside" => {
             // From now on, it is in the list.
@@ -175,6 +188,7 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
                 if gone is .Some(store) { 
                     crucibled.quotas.forget_secrets(common, store)?
                     crucibled.services.forget_secrets(common, store)?
+                    crucibled.machines.forget_secrets(common, store)?
                 }
                 crucibled.secrets.change(common, change)?
             }
@@ -195,6 +209,7 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "look_at_pulls" => if e.known is .Looks(all) && all.len() > 0 {
             return .Looked { thread: all[0].thread.clone(), seen: all[0].seen(common), rest: all[1..all.len()].to_vec() }
         },
+        "vms" | "vm_act" | "try_machine" | "machine_act" | "power" | "look_at_machine" | "watch_screen" | "watch_machine_screen" => return crucibled.machines.answer(common, e, asked, mut out)?,
         "answer_secret" => crucibled.messages.said(mut out, e.id, "accepted", [("seq", "${crucibled.own.answer_secret(common, asked)?}")])?,
         "use_tool" => { if e.known is .Tool { thread, name, given, extra } { crucibled.own.errand(common, thread, name, given, extra, e.id, mut out)? } },
         "last_storage" => crucibled.storage.said(common, mut out, e.id)?,

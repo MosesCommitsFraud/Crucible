@@ -1,0 +1,4 @@
+/// The tools with which agents use machines and virtual machines.
+namespace crucibled.own_machines
+
+pub fn is_one(tool: str) -> bool { std.text.starts_with(tool, "machine_") || tool == "list_vms" || tool == "vm_control" }

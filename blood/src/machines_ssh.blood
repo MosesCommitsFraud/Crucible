@@ -1,0 +1,66 @@
+/// The user's own `ssh`, which does the talking with their settings and keys. Nothing here asks for a password.
+namespace crucibled.machines
+
+/// What a command there said. There is no code if it took too long.
+struct Said { code: Option<i64>, out: std.bytes.Bytes, errors: std.bytes.Bytes }
+
+fn Said.text(s: Said) -> str { std.text.from_utf8_lossy(s.out.view_of()) }
+
+fn Said.complaint(s: Said) -> str { std.text.from_utf8_lossy(s.errors.view_of()) }
+
+/// What `ssh` itself ends with when it could not reach or enter the machine.
+const NO_WAY: i64 = 255
+
+/// A line to run there, and what it can read.
+struct Call { way: Way, line: str, input: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+fn no_ssh(why: str) -> crucibled.Refusal { crucibled.Refusal { kind: "not_found", message: "ssh: $why" } }
+
+fn unreachable(said: str) -> crucibled.Refusal { crucibled.conflict(trouble(said)) }
+
+/// The user's `ssh`, as Windows finds it.
+pub fn ssh(common: crucibled.common.Common) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
+    crucibled.programs.find(common.places, "ssh") ?? fail no_ssh("program not found")
+}
+
+/// Runs all of them at the same time. At most `most` bytes are kept of what one says, and the rest is read, so that the
+/// command there can go on. There is nothing for one that could not be started.
+fn run_all(common: crucibled.common.Common, calls: Vec<Call>, seconds: u64, most: u64) -> Vec<Option<Said>>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let program = ssh(common)?
+    let orders = calls.map { it => crucibled.win.Order {
+        line: std.sys.win_build_command_line(program, it.way.call([], .Some(it.line.clone()))), folder: common.folder.clone(),
+        environment: common.places.with([]), input: it.input.clone(),
+    } }
+    let ran = crucibled.win.run_apart(orders, crucibled.win.Limits { milliseconds: seconds * 1000, bytes: most, each: true, cuts: true }) catch {
+        crucibled.win.Refused { what, code } => fail no_ssh("$what failed with $code"),
+    }
+    let all: Vec<Option<Said>> = []
+    for it in move ran {
+        let .Some(it) = move it else {
+            all.push(.None)
+            continue
+        }
+        let crucibled.win.Ran { code, out, errors, whole } = move it
+        errors.truncate(std.num.min(errors.len(), most))
+        let code: Option<i64> = if !whole && code == crucibled.win.TIMED_OUT { .None } else { .Some(signed(code)) }
+        all.push(.Some(Said { code, out, errors }))
+    }
+    all
+}
+
+/// A code as programs mean it, which may be below zero.
+priv fn signed(code: u32) -> i64 { if code >= 0x8000_0000 { code.to_i64() - 0x1_0000_0000 } else { code.to_i64() } }
+
+/// Runs `line` there and gives it `input`. Fails only if there is no `ssh` here.
+fn run(common: crucibled.common.Common, way: Way, line: str, input: str, seconds: u64, most: u64) -> Said
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let call = Call { way: way.clone(), line: line.clone(), input: crucibled.bytes_of(input) }
+    for it in move run_all(common, [call], seconds, most)? { if move it is .Some(it) { return it } }
+    fail no_ssh("it could not be started")
+}
+
+/// The command line of a connection to `host` and `port` as the machine sees them. No port is opened for it here.
+fn through(program: str, way: Way, host: str, port: u16) -> str { std.sys.win_build_command_line(program, way.call(["-W", "$host:$port"], .None)) }
+
+test "a code is what the program meant" { assert signed(255) == 255 && signed(0xFFFF_FFFF) == -1 }

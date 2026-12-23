@@ -105,6 +105,8 @@ pub enum Then {
     Heard(crucibled.state.Heard),
     /// What a server said about the pull request of a thread, and which are still to be asked about.
     Looked { thread: str, seen: crucibled.watch.Seen, rest: Vec<crucibled.watch.Look> },
+    /// Where a screen is that a window wants to see.
+    Screen(crucibled.screens.Found),
     /// The rest is for those who run errands, and so is the answer.
     Next(crucibled.errands.Errand),
 }

@@ -1,0 +1,21 @@
+/// Restarts this computer or shuts it down. Only when a client asks for it.
+namespace crucibled.power
+
+/// No program waits longer than that to say whether it may.
+priv const PATIENCE: u64 = 10_000
+
+/// What the system is asked for that.
+priv fn arguments(restart: bool) -> Vec<str> { [if restart { "/r" } else { "/s" }, "/t", "0"] }
+
+/// Says why not, in the system's words.
+pub fn now(common: crucibled.common.Common, restart: bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let said = crucibled.programs.run(common.places, "shutdown", arguments(restart), crucibled.programs.Around { folder: common.folder.clone(), patience: PATIENCE }) catch {
+        crucibled.programs.Trouble { missing, why } => fail no(if missing { "shutdown: program not found" } else { why }),
+    }
+    if said.fine { return }
+    fail no(std.text.trim(said.errors))
+}
+
+priv fn no(why: str) -> crucibled.Refusal { crucibled.Refusal { kind: "not_allowed", message: why.clone() } }
+
+test "it is asked for right away" { assert arguments(true) == ["/r", "/t", "0"] && arguments(false) == ["/s", "/t", "0"] }

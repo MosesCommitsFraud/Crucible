@@ -197,7 +197,7 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
     if (h.stopped.find_index { number => number == it.number }) is .Some(at) && !it.goes_on { let _ = h.stopped.swap_remove(at) catch { std.NotFound { .. } => return } }
     if it.said != "" { crucibled.log.note(engine.log, it.said) }
     match it.then {
-        .Nothing | .Go(_) => (),
+        .Nothing | .Go(_) | .Screen(_) => (),
         .Registry { said, .. } => { agents.registry = .Some(said.clone()) },
         .Secrets { gone } => h.news.push(gone.clone()),
         .Looked { thread, seen, rest } => {
@@ -248,7 +248,12 @@ pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, erra
             continue
         }
         h.away += 1
-        let _ = errands.send(move it)
+        // Nobody else waits for a computer that may not answer.
+        let _ = if it.is_afar() { common.afar.send(move it) } else { errands.send(move it) }
+    }
+    for it in crucibled.machines.due(common) {
+        h.away += 1
+        let _ = common.afar.send(crucibled.errands.Errand { client: 0, id: 0, call: "look_at_machine", payload: std.bytes.Bytes.new(), known: .Machine(it.clone()) })
     }
 }
 

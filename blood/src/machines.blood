@@ -1,0 +1,439 @@
+/// Servers that the user looks after from here, over their own `ssh`: whether they are on, what they use, their virtual
+/// machines and screens. Nothing is asked of a machine that the user did not describe, and nothing is started there unless
+/// the user presses for it. As in Rust (`apps/daemon/src/machines.rs`).
+namespace crucibled.machines
+
+priv const FILE: str = "machines.json"
+/// How long after a look the next one starts while a window asks for them, in milliseconds.
+priv const CHANGING: u64 = 3_000
+priv const WATCHED: u64 = 4_000
+priv const ONLINE: u64 = 30_000
+priv const OFFLINE: u64 = 10_000
+/// In seconds, like all that follow.
+priv const LOOKS: u64 = 20
+priv const LOOK_INSIDE: u64 = 12
+/// What a look prints is a few kilobytes.
+const LOOK_SIZE: u64 = 262_144
+/// How long a machine may take to wake up.
+priv const WAKING: u64 = 180
+priv const POWER_TAKES: u64 = VMS_GO + 30
+priv const ACT: u64 = 60
+const SCREEN: u64 = 20
+/// How long after its last action an agent still counts as using a screen, in milliseconds.
+priv const USES: u64 = 10_000
+
+/// A screen: of a machine, and of which of its virtual machines.
+@derive(std.Eq)
+pub struct Spot { pub machine: str, pub vm: Option<str> }
+
+/// The VNC servers found on the machine, and by the id of a virtual machine in its guest.
+struct Ports { all: Vec<(Option<str>, Vec<u16>)> = [] }
+
+struct Known {
+    seen: Option<MachineSeen> = Option.None,
+    begun: Option<Begun> = Option.None,
+    vms: Vec<(str, Begun)> = [],
+    looking: bool = false,
+    looked: Option<u64> = Option.None,
+    ports: Ports = Ports {},
+}
+
+/// The machines, and what is known of each. All windows and agents share them.
+pub struct Machines {
+    pub all: Vec<Machine>,
+    /// By the id of the machine.
+    known: std.Map<str, Known>,
+    /// The screens whose mouse and keyboard users have, and how many windows.
+    held: Vec<(Spot, u64)>,
+    /// When agents last did something on a screen.
+    used: Vec<(Spot, u64)>,
+    /// Those that are to be looked at now.
+    due: Vec<Machine>,
+}
+
+priv fn Machines.of(all: Vec<Machine>) -> Machines { Machines { all: all.clone(), known: std.Map.new(), held: [], used: [], due: [] } }
+
+pub fn open(folder: str) -> Machines needs { crucibled.win.Sys, std.sys.Fs } {
+    let all: Vec<Machine> = if crucibled.private.read("$folder\\$FILE") is .Some(text) { try { std.json.decode<Vec<Machine>>(text)? } catch { std.json.Bad { .. } => [] } } else { [] }
+    // The file may have been written by hand.
+    all.retain { it => it.wrong() is .None }
+    Machines.of(all)
+}
+
+/// Milliseconds that only go on.
+fn moment() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+fn Machines.get(m: Machines, id: str) -> Option<Machine> {
+    for it in m.all { if it.id == id { return .Some(it.clone()) } }
+    .None
+}
+
+fn get(common: crucibled.common.Common, id: str) -> Machine fails { crucibled.Refusal } {
+    let found = common.machines.with { mut it => it.get(id) }
+    found ?? fail crucibled.Refusal.because(.NoMachine)
+}
+
+priv fn Machines.is_due(m: Machines, machine: Machine, watched: bool, now: u64) -> bool {
+    let .Some(known) = m.known.get_view(machine.id) else { return true }
+    if known.looking { return false }
+    let .Some(looked) = known.looked else { return true }
+    let changing = known.begun is .Some(it) && !it.is_over(now) || known.vms.any({ it => !it.1.is_over(now) })
+    let online = known.seen is .Some(it) && it.answers == .Yes
+    let wait = if changing { CHANGING } else if !online { OFFLINE } else if watched { WATCHED } else { ONLINE }
+    now - looked >= wait
+}
+
+priv fn Machines.change(mut m: Machines, id: str, how: |mut Known| -> ()) {
+    let known = m.known.take_or(id, Known {})
+    how(mut known)
+    let _ = m.known.put(id.clone(), move known)
+}
+
+/// What is known now, as a window learns it. Notes which machines are to be looked at now. `watched` says that the user sees
+/// the figures.
+pub fn list(common: crucibled.common.Common, watched: bool) -> str needs { std.sys.Clock } {
+    let now = moment()
+    common.machines.with { mut it => it.list(watched, now) }
+}
+
+priv fn Machines.list(mut m: Machines, watched: bool, now: u64) -> str {
+    for at in 0..m.all.len() {
+        if !m.is_due(m.all[at], watched, now) { continue }
+        let machine = m.all[at].clone()
+        m.change(machine.id) { mut it => it.looking = true }
+        m.due.push(machine)
+    }
+    let parts = m.all.map { it => m.shown(it, now) }
+    "[${std.text.join(parts, ",")}]"
+}
+
+/// A machine and what is known of it.
+priv fn Machines.shown(m: Machines, machine: Machine, now: u64) -> str {
+    let fields: Vec<(str, str)> = [("machine", std.json.encode(machine.veiled()))]
+    if m.known.get_view(machine.id) is .Some(known) {
+        if known.seen is .Some(it) { fields.push(("seen", std.json.encode(it))) }
+        if known.begun is .Some(it) && !it.is_over(now) { fields.push(("doing", std.json.encode(it.what))) }
+        let vms: Vec<(str, str)> = []
+        for (id, it) in known.vms { if !it.is_over(now) { vms.push((id.clone(), std.json.encode(it.what))) } }
+        vms.sort_by_key { it => it.0.clone() }
+        if vms.len() > 0 { fields.push(("vms_doing", crucibled.read.object(vms))) }
+    }
+    let uses = m.uses(machine.id, now)
+    if uses.len() > 0 { fields.push(("agent_uses", std.json.encode(uses))) }
+    crucibled.read.object(fields)
+}
+
+/// The screens of a machine that an agent uses right now, its own first.
+priv fn Machines.uses(m: Machines, id: str, now: u64) -> Vec<Option<str>> {
+    let own = m.used.any({ it => it.0.machine == id && it.0.vm is .None && now - it.1 < USES })
+    let vms: Vec<str> = []
+    for (spot, at) in m.used { if spot.machine == id && spot.vm is .Some(vm) && now - at < USES { vms.push(vm.clone()) } }
+    vms.sort()
+    let all: Vec<Option<str>> = if own { [.None] } else { [] }
+    for it in move vms { all.push(.Some(it)) }
+    all
+}
+
+/// Takes those that are to be looked at.
+pub fn due(common: crucibled.common.Common) -> Vec<Machine> { common.machines.with { mut it => std.mem.take(mut it.due) } }
+
+priv fn write(folder: str, all: Vec<Machine>) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    crucibled.private.write("$folder\\$FILE", crucibled.bytes_of(std.json.encode_pretty(all)).view_of())?
+}
+
+priv fn Machines.drop(mut m: Machines, id: str) -> Option<crucibled.Refusal> {
+    m.all.retain { it => it.id != id }
+    .None
+}
+
+priv fn Machines.forget(mut m: Machines, id: str) { let _ = m.known.remove(id) }
+
+/// Changes them all or none. `how` says no with a refusal.
+priv fn change(common: crucibled.common.Common, how: |mut Machines| -> Option<crucibled.Refusal>) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let refused: Option<crucibled.Refusal> = common.machines.with { mut it =>
+        let before = it.all.clone()
+        let why = how(mut it)
+        if why is .None {
+            why = try {
+                write(common.folder, it.all)?
+                .None
+            } catch { crucibled.Refusal { kind, message, reason } => .Some(crucibled.Refusal { kind, message, reason }) }
+        }
+        if why is .Some(_) { it.all = before }
+        why
+    }
+    if refused is .Some(it) { fail it }
+}
+
+/// Adds the machine or takes the place of the one with this id.
+pub fn save(common: crucibled.common.Common, machine: Machine) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    change(common) { mut it => it.save(machine) }?
+    // What was found may be about another computer.
+    common.machines.with { mut it => it.forget(machine.id) }
+}
+
+priv fn Machines.save(mut m: Machines, machine: Machine) -> Option<crucibled.Refusal> {
+    let new = machine.unveiled(m.get(machine.id))
+    if new.wrong() is .Some(_) { return .Some(crucibled.Refusal.because(.BadMachine)) }
+    if (m.all.find_index { it => it.id == machine.id }) is .Some(at) { m.all[at] = new } else { m.all.push(new) }
+    .None
+}
+
+/// Only forgets it. Nothing happens on the machine.
+pub fn remove(common: crucibled.common.Common, id: str) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    change(common) { mut it => it.drop(id) }?
+    common.machines.with { mut it => it.forget(id) }
+}
+
+/// Nothing is read from that account of a password manager any more.
+pub fn forget_secrets(common: crucibled.common.Common, store: str) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let reads = common.machines.with { mut it => it.all.any({ one => one.reads(store) }) }
+    if !reads { return }
+    change(common) { mut it => it.forget_secrets(store) }?
+}
+
+priv fn Machines.forget_secrets(mut m: Machines, store: str) -> Option<crucibled.Refusal> {
+    for at in 0..m.all.len() { m.all[at] = m.all[at].forgets(store) }
+    .None
+}
+
+/// A look at a machine that may not be saved yet.
+pub fn try_out(common: crucibled.common.Common, machine: Machine) -> MachineSeen needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let machine = common.machines.with { mut it => machine.unveiled(it.get(machine.id)) }
+    if machine.wrong() is .Some(_) { fail crucibled.Refusal.because(.BadMachine) }
+    let ports = Ports {}
+    probe(common, machine, mut ports)
+}
+
+/// Looks at a machine and keeps what it saw.
+pub fn look(common: crucibled.common.Common, machine: Machine) -> MachineSeen needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let began = moment()
+    let ports = Ports {}
+    common.machines.with { mut it => it.change(machine.id) { mut known =>
+        known.looking = true
+        ports = known.ports.clone()
+    } }
+    let seen = probe(common, machine, mut ports)
+    let now = moment()
+    common.machines.with { mut it => it.saw(machine, seen, ports, began, now) }
+    seen
+}
+
+priv fn Machines.saw(mut m: Machines, machine: Machine, seen: MachineSeen, ports: Ports, began: u64, now: u64) {
+    // It may have been changed or removed meanwhile.
+    if !m.all.contains(machine) { return }
+    m.change(machine.id) { mut known =>
+        known.looking = false
+        known.looked = .Some(now)
+        known.ports = ports.clone()
+        if known.begun is .Some(it) && !it.goes_on(seen, began) { known.begun = .None }
+        let left: Vec<(str, Begun)> = []
+        for (id, begun) in known.vms {
+            let begun = begun
+            if machine.vm(id) is .Some(vm) && begun.vm_goes_on(vm, seen, began) { left.push((id.clone(), begun)) }
+        }
+        known.vms = left
+        known.seen = .Some(seen.clone())
+    }
+}
+
+/// What the machine or one of its virtual machines does from now on.
+priv fn Known.does(mut k: Known, vm: Option<str>, begun: Option<Begun>) {
+    let .Some(vm) = vm else {
+        k.begun = begun
+        return
+    }
+    let left: Vec<(str, Begun)> = []
+    for (id, it) in k.vms { if id != vm { left.push((id.clone(), it)) } }
+    if begun is .Some(it) { left.push((vm.clone(), it)) }
+    k.vms = left
+}
+
+priv fn begin(common: crucibled.common.Common, id: str, vm: Option<str>, what: Doing) needs { std.sys.Clock } {
+    let now = moment()
+    common.machines.with { mut it => it.change(id) { mut known => known.does(vm, .Some(if vm is .None { Begun.machine(what, now) } else { Begun.vm(what, now) })) } }
+}
+
+/// Nothing came of what was begun.
+priv fn give_up(common: crucibled.common.Common, id: str, vm: Option<str>) {
+    common.machines.with { mut it => if it.known.contains(id) { it.change(id) { mut known => known.does(vm, .None) } } }
+}
+
+pub fn act(common: crucibled.common.Common, id: str, act: MachineAct) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let machine = get(common, id)?
+    match act {
+        .Look => { let _ = look(common, machine) },
+        .Wake => wake(common, machine)?,
+        .ShutDown | .Restart => {
+            begin(common, id, .None, if act == MachineAct.Restart { .Restarting } else { .Stopping })
+            power(common, machine, act == MachineAct.Restart) catch {
+                crucibled.Refusal { kind, message, reason } => {
+                    give_up(common, id, .None)
+                    fail crucibled.Refusal { kind, message, reason }
+                },
+            }
+        },
+        .Vm { vm, act } => {
+            let .Some(vm) = machine.vm(vm) else { fail crucibled.Refusal.because(.NoMachine) }
+            match act {
+                .Start => begin(common, id, .Some(vm.id.clone()), .Starting),
+                // Without a way in, nobody can say when it is back.
+                .Reboot => if vm.guest is .Some(_) { begin(common, id, .Some(vm.id.clone()), .Restarting) },
+                .ShutDown | .PowerOff => begin(common, id, .Some(vm.id.clone()), .Stopping),
+            }
+            let _ = tell(common, machine, act_line(machine, vm, act), ACT) catch {
+                crucibled.Refusal { kind, message, reason } => {
+                    give_up(common, id, .Some(vm.id.clone()))
+                    fail crucibled.Refusal { kind, message, reason }
+                },
+            }
+            let _ = look(common, machine)
+        },
+    }
+}
+
+/// Waits until the machine answers.
+priv fn wake(common: crucibled.common.Common, machine: Machine) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Some(way) = machine.wake.clone() else { fail crucibled.Refusal.because(.BadMachine) }
+    begin(common, machine.id, .None, .Starting)
+    call(way) catch {
+        crucibled.win.Refused { what, code } => {
+            give_up(common, machine.id, .None)
+            fail crucibled.conflict("$what failed with $code")
+        },
+    }
+    let end = moment() + WAKING * 1000
+    while moment() < end && !common.is_over() {
+        std.time.sleep(std.time.millis(5000))
+        if look(common, machine).answers == .Yes { return }
+    }
+    give_up(common, machine.id, .None)
+    fail crucibled.Refusal.because(.StillAsleep)
+}
+
+/// Six times `ff`, then the address of the card sixteen times.
+priv fn packet(card: Vec<u8>) -> std.bytes.Bytes {
+    let all = std.bytes.Bytes.with_capacity(102)
+    for _ in 0..6u64 { all.push_byte(0xff) }
+    for _ in 0..16u64 { all.push_bytes(card.view_of()) }
+    all
+}
+
+/// Calls the network card of a machine that sleeps.
+priv fn call(way: WakeWay) needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
+    let .Some(card) = mac(way.mac) else { return }
+    let .Some(to) = v4(way.broadcast ?? BROADCAST) else { return }
+    // One may get lost.
+    crucibled.win.call([to[0], to[1], to[2], to[3]], way.port ?? WAKE_PORT, packet(card).view_of(), 3)?
+}
+
+pub fn hold(common: crucibled.common.Common, spot: Spot) { common.machines.with { mut it => it.hold(spot, true) } }
+
+/// The user has given the mouse and keyboard back.
+pub fn let_go(common: crucibled.common.Common, spot: Spot) { common.machines.with { mut it => it.hold(spot, false) } }
+
+priv fn Machines.hold(mut m: Machines, spot: Spot, on: bool) {
+    let at = m.held.find_index { it => it.0 == spot }
+    let count = if at is .Some(at) { m.held[at].1 } else { 0 }
+    m.held.retain { it => it.0 != spot }
+    let count = if on { count + 1 } else { count.saturating_sub(1) }
+    if count > 0 { m.held.push((spot.clone(), count)) }
+}
+
+/// Notes that an agent does something on a screen, unless the user has it.
+fn agent_uses(common: crucibled.common.Common, spot: Spot) needs { std.sys.Clock } fails { crucibled.Refusal } {
+    let now = moment()
+    if (common.machines.with { mut it => it.agent_uses(spot, now) }) { return }
+    fail crucibled.conflict("The user has taken control of this screen. Wait until they give it back, or ask them.")
+}
+
+priv fn Machines.agent_uses(mut m: Machines, spot: Spot, now: u64) -> bool {
+    if m.held.any({ it => it.0 == spot }) { return false }
+    m.used.retain { it => it.0 != spot && now - it.1 < USES }
+    m.used.push((spot.clone(), now))
+    true
+}
+
+/// Runs a line on the machine and gives what it printed.
+fn tell(common: crucibled.common.Common, machine: Machine, line: str, seconds: u64) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let said = run(common, way_to(machine, 10), line, "", seconds, LOOK_SIZE)?
+    let .Some(code) = said.code else { fail crucibled.Refusal.because(.NoAnswer) }
+    if code != 0 { fail unreachable(said.complaint()) }
+    said.text()
+}
+
+priv fn power(common: crucibled.common.Common, machine: Machine, restart: bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let said = run(common, way_to(machine, 10), "sh -s", power_script(machine, restart), POWER_TAKES, LOOK_SIZE)?
+    let .Some(code) = said.code else { fail crucibled.Refusal.because(.NoAnswer) }
+    // The machine may be gone before it could say that all went well.
+    if code == 0 || code == NO_WAY && std.text.contains(said.text(), GOING) { return }
+    fail unreachable(said.complaint())
+}
+
+priv fn Ports.of(p: Ports, vm: Option<str>) -> Vec<u16> {
+    for (known, all) in p.all { if known == vm { return all.clone() } }
+    []
+}
+
+priv fn Ports.keep(mut p: Ports, vm: Option<str>, found: Vec<u16>) {
+    p.all.retain { it => it.0 != vm }
+    p.all.push((vm.clone(), found.clone()))
+}
+
+/// Looks at a machine and into its guests. `ports` are the VNC servers that were found before.
+priv fn probe(common: crucibled.common.Common, machine: Machine, mut ports: Ports) -> MachineSeen needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let said = run(common, way_to(machine, 5), "sh -s", look_script(machine, ports.of(.None)), LOOKS, LOOK_SIZE) catch {
+        crucibled.Refusal { message, .. } => return failed(machine, .Badly, message),
+    }
+    let .Some(code) = said.code else { return failed(machine, .Badly, "it did not answer in time") }
+    if code != 0 {
+        let complaint = said.complaint()
+        return failed(machine, if code == NO_WAY && is_away(complaint) { .No } else { .Badly }, trouble(complaint))
+    }
+    let text = said.text()
+    ports.keep(.None, screens(text))
+    let Read { host, no_libvirt, vms } = read(machine, text)
+    look_into(common, machine, mut vms, mut ports)
+    MachineSeen { at: crucibled.engine.now(), answers: .Yes, host: .Some(host), no_libvirt, vms }
+}
+
+priv fn failed(machine: Machine, answers: Answers, why: str) -> MachineSeen needs { std.sys.Clock } {
+    let none: Vec<VmSeen> = []
+    MachineSeen { at: crucibled.engine.now(), answers, why: .Some(why.clone()), vms: described(machine, mut none) }
+}
+
+/// What the guests say about themselves, if they let the daemon in.
+priv fn look_into(common: crucibled.common.Common, machine: Machine, mut vms: Vec<VmSeen>, mut ports: Ports) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let (calls, whose): (Vec<Call>, Vec<u64>) = ([], [])
+    for at in 0..machine.vms.len() {
+        if at >= vms.len() || vms[at].runs != .Running { continue }
+        let .Some(guest) = machine.vms[at].guest.clone() else { continue }
+        let .Some(way) = way_inside(machine, guest, vms[at].address, 5) else { continue }
+        let known = ports.of(.Some(machine.vms[at].id.clone()))
+        calls.push(if guest.windows { Call { way, line: look_inside_windows() } } else { Call { way, line: "sh -s", input: crucibled.bytes_of(look_inside(known)) } })
+        whose.push(at)
+    }
+    if calls.len() == 0 { return }
+    let said = run_all(common, calls, LOOK_INSIDE, LOOK_SIZE) catch { crucibled.Refusal { .. } => [] }
+    for i in 0..whose.len() {
+        let at = whose[i]
+        vms[at].let_in = .Some(false)
+        if i >= said.len() || !(said[i] is .Some(it) && it.code == Option.Some(0i64)) { continue }
+        let text = if said[i] is .Some(it) { it.text() } else { "" }
+        let found = screens(text)
+        vms[at].let_in = .Some(true)
+        if vms[at].screen == .None && found.len() > 0 { vms[at].screen = .Inside(found[0]) }
+        ports.keep(.Some(machine.vms[at].id.clone()), found)
+        vms[at].used = together(vms[at].used, used(text))
+    }
+}
+
+/// The guest knows better than its machine what it uses.
+priv fn together(outside: Used, inside: Used) -> Used {
+    let all = inside.clone()
+    if all.cpus is .None { all.cpus = outside.cpus }
+    if all.cpu is .None { all.cpu = outside.cpu }
+    if all.memory is .None { all.memory = outside.memory }
+    if all.memory_free is .None { all.memory_free = outside.memory_free }
+    all
+}

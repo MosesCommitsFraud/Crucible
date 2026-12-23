@@ -70,6 +70,8 @@ Package {
             "WSASocketW",
             "ioctlsocket",
             "connect",
+            "setsockopt",
+            "sendto",
             "WSAPoll",
             "closesocket",
             "CoInitializeEx",

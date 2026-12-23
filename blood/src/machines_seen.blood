@@ -136,7 +136,6 @@ priv fn domains(said: str) -> Vec<(str, Used)> {
         if fields[0] != "dom" { continue }
         if std.text.starts_with(rest, "Domain: '") && std.text.ends_with(rest, "'") && rest.len() > 9 {
             let name = rest[9..rest.len() - 1].clone()
-            samples[at].retain { it => it.name != name }
             samples[at].push(Sample { name, fields: [] })
         } else if samples[at].len() > 0 && crucibled.git.cut(rest, "=") is .Some((name, value)) && decimal(value) is .Some(value) {
             let last = samples[at].len() - 1

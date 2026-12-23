@@ -194,14 +194,22 @@ def try_everything(process, client):
     for i in range(400):
         slow.send({"id": i, "call": "subscribe"})
     check("one that does not read keeps nobody waiting", works(client))
+    before = written()
     second = subprocess.run([DAEMON], env=ENVIRONMENT, stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
     check("a second daemon for the same folder ends by itself", second.returncode != 0)
+    check("and writes nothing into the log of the first", written() == before)
     check("it says that it stops", client.ask("shutdown")["ok"]["reply"] == "shutting_down")
     try:
         check("and does, although one does not read", process.wait(20) == 0)
     except subprocess.TimeoutExpired:
         check("and does, although one does not read", False)
     slow.close()
+
+
+def written():
+    """The log without what clients leave in it."""
+    with open(os.path.join(DATA, "crucibled.log"), encoding="utf-8") as log:
+        return [line for line in log if "connected" not in line]
 
 
 def main():

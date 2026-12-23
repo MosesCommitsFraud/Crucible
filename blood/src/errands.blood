@@ -31,7 +31,12 @@ pub const MOST: u64 = 8
 /// Takes in what a client asked, if it is something for them.
 pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], common: crucibled.common.Common, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand> needs { std.sys.Fs } fails { crucibled.Refusal, std.json.Bad } {
     let known: Known = match asked.call {
-        "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" => .Nothing,
+        "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" | "installs" => .Nothing,
+        "install" => {
+            // From now on, it is being updated.
+            crucibled.installs.begin(common, asked.message.field("provider")?.as_str()?)?
+            .Nothing
+        },
         "storage" | "clear" | "clean_storage" | "remove_leftover" | "last_storage" | "attach" => .Nothing,
         "run" => {
             let body = asked.message.field("body")?
@@ -234,6 +239,12 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             crucibled.bygone.forget(common, it, asked.field("account")?.as_str()?, asked.field("session")?.as_str()?)?
             crucibled.messages.said(mut out, e.id, "done", [])?
         },
+        "installs" => crucibled.messages.said(mut out, e.id, "installs", [("installs", std.json.encode(crucibled.installs.list(common, asked.opt_bool("fresh")? ?? false)?))])?,
+        "install" => {
+            crucibled.installs.install(common, asked.field("provider")?.as_str()?)?
+            crucibled.messages.said(mut out, e.id, "installs", [("installs", std.json.encode(crucibled.installs.list(common, false)?))])?
+        },
+        "renew" => crucibled.installs.renew(common)?,
         "tidy" => crucibled.rounds.tidy(common)?,
         "measure" => crucibled.storage.measure(common)?,
         "drop_worktree" => { if e.known is .Dropped(it) { crucibled.storage.drop(common, it) } },

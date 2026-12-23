@@ -205,6 +205,11 @@ pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, erra
     stops.with { mut all => if all.len() != h.stopped.len() { all = h.stopped.clone() } }
     for job in move h.desk.next() { if job.work is .Hold { common.grant(job.number) } else { let _ = jobs.send(move job) } }
     for it in move std.mem.take(mut h.errands) {
+        // One waits here for the other, and not where somebody could do something else.
+        if it.call == "install" && !crucibled.installs.take(common) {
+            h.errands.push(it)
+            continue
+        }
         h.away += 1
         let _ = errands.send(move it)
     }
@@ -223,8 +228,8 @@ pub fn Hands.fetch(mut h: Hands, move place: crucibled.desk.Place) {
 pub fn Hands.send(mut h: Hands, move errand: crucibled.errands.Errand) { h.errands.push(errand) }
 
 /// Answers what somebody on an errand cannot know.
-pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals: crucibled.terminals.Terminals, mut engine: crucibled.engine.Engine) -> crucibled.common.Answer
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals: crucibled.terminals.Terminals, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine) -> crucibled.common.Answer
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let refused = try {
         return match question {
             .Rows { sql, given } => match move engine.rows(sql, given) {
@@ -244,6 +249,7 @@ pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals
                 .Place(place)
             },
             .Step(step) => .Stepped(engine.move_on(step, h.desk.places())?),
+            .Programs(need) => .Programs(agents.help(need, mut port, engine)?),
             .Hold(uses) => .Number(h.desk.hold(uses.map { it => it.again() })),
             .Free(number) => {
                 h.desk.done(number)

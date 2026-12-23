@@ -229,7 +229,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
                 continue
             }
             if arrival.key == bell.key {
-                while common.questions.try_recv() is .Ok(it) { let _ = common.answers.send(hands.answer(it, terminals, mut engine)) }
+                while common.questions.try_recv() is .Ok(it) { let _ = common.answers.send(hands.answer(it, terminals, mut agents, mut port, mut engine)) }
                 while results.try_recv() is .Ok(done) {
                     hands.done(done, mut agents, mut port, mut engine)
                     hands.work(mut agents, mut port, mut engine)

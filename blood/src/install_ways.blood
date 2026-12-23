@@ -1,0 +1,309 @@
+/// What is known about the agents' programs: how one came to this computer, what updates it, and where its newest version is
+/// written. As in Rust (`crates/install`), without the tools that Windows does not have.
+namespace crucibled.installs
+
+/// How a program came here.
+@derive(Copy, std.Eq)
+pub enum Way { Own, Npm, Pnpm, Bun, Yarn, Volta, Mise, Winget, Chocolatey, Unknown }
+
+pub fn Way.name(w: Way) -> str {
+    match w {
+        .Own => "own", .Npm => "npm", .Pnpm => "pnpm", .Bun => "bun", .Yarn => "yarn", .Volta => "volta", .Mise => "mise",
+        .Winget => "winget", .Chocolatey => "chocolatey", .Unknown => "unknown",
+    }
+}
+
+/// Where its maker says which version its own update brings.
+enum Source {
+    /// The package on npm.
+    Package,
+    /// A page with nothing but the version.
+    Text(str),
+    /// A page in JSON with the version in this field, after these letters.
+    Field { page: str, field: str, before: str },
+    /// It does not say.
+    Nowhere,
+}
+
+/// What a program is called there.
+struct Names { winget: Option<str>, chocolatey: Option<str>, mise: Option<str> }
+
+const NAMELESS: Names = Names { winget: Option<str>.None, chocolatey: Option<str>.None, mise: Option<str>.None }
+
+fn at_mise(name: str) -> Names { Names { winget: .None, chocolatey: .None, mise: .Some(name.clone()) } }
+
+fn named(winget: str, chocolatey: str, mise: str) -> Names { Names { winget: .Some(winget.clone()), chocolatey: .Some(chocolatey.clone()), mise: .Some(mise.clone()) } }
+
+pub struct Program {
+    /// The provider it belongs to.
+    pub provider: str,
+    pub name: str,
+    pub command: str,
+    source: Source,
+    /// Its names at WinGet, Chocolatey and mise.
+    names: Names = NAMELESS,
+    /// The script of its maker that installs it.
+    script: Option<str> = Option<str>.None,
+}
+
+/// All of them, in the order in which they are shown.
+pub fn programs() -> Vec<Program> {
+    [
+        Program {
+            provider: "claude", name: "Claude Code", command: "claude", source: .Text("https://downloads.claude.ai/claude-code-releases/"),
+            names: named("Anthropic.ClaudeCode", "claude-code", "claude"),
+            script: .Some("irm https://claude.ai/install.ps1 | iex"),
+        },
+        Program {
+            provider: "codex", name: "Codex", command: "codex",
+            source: .Field { page: "https://releases.openai.com/codex/channels/latest", field: "tag_name", before: "rust-v" },
+            names: named("OpenAI.Codex", "codex", "codex"),
+            script: .Some("$$env:CODEX_NON_INTERACTIVE='1'; irm https://chatgpt.com/codex/install.ps1 | iex"),
+        },
+        Program {
+            provider: "opencode", name: "OpenCode", command: "opencode", source: .Package,
+            names: named("SST.opencode", "opencode", "opencode"),
+        },
+        Program {
+            provider: "antigravity", name: "Antigravity", command: "agy",
+            source: .Field { page: "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/windows_amd64.json", field: "version", before: "" },
+            script: .Some("irm https://antigravity.google/cli/install.ps1 | iex"),
+        },
+        Program { provider: "fx", name: "fx", command: "fx", source: .Text("https://releases.fx.sh/latest.txt") },
+        Program { provider: "grok", name: "Grok Build", command: "grok", source: .Package, names: at_mise("grok") },
+        Program { provider: "kiro", name: "Kiro", command: "kiro-cli", source: .Nowhere },
+        Program {
+            provider: "muse", name: "Muse Code", command: "muse",
+            source: .Field { page: "https://api.meta.ai/muse-code/channels/muse-stable", field: "version", before: "" }, names: at_mise("muse"),
+        },
+        Program { provider: "pi", name: "Pi", command: "pi", source: .Package, names: at_mise("pi") },
+    ]
+}
+
+/// Its package on npm.
+fn package(provider: str, installed: Option<str>) -> Option<str> {
+    match provider {
+        "claude" => .Some("@anthropic-ai/claude-code"),
+        "codex" => .Some("@openai/codex"),
+        // The second version is another package. Going there changes the user's data, which is theirs to decide.
+        "opencode" => .Some(if installed is .Some(it) && (std.text.starts_with(it, "0.") || std.text.starts_with(it, "1.")) { "opencode-ai" } else { "@opencode/cli" }),
+        "grok" => .Some("@xai-official/grok"),
+        "pi" => .Some("@earendil-works/pi-coding-agent"),
+        _ => .None,
+    }
+}
+
+/// Something that installs or updates a program.
+pub struct Run {
+    pub program: str,
+    pub arguments: Vec<str>,
+    /// Set, or taken away if there is a `-` before the name.
+    pub variables: Vec<(str, str)>,
+    /// How a user would type it.
+    pub shown: str,
+}
+
+/// The folder that something is in, written as before.
+priv fn above(path: str) -> str {
+    for i in 0..path.len() {
+        let at = path.len() - 1 - i
+        if path.byte(at) == '\\' || path.byte(at) == '/' { return path[0..at].clone() }
+    }
+    ""
+}
+
+priv fn exists(path: str) -> bool needs { std.sys.Fs } {
+    let _ = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return false }
+    true
+}
+
+priv fn number(text: str) -> Option<u64> { try { .Some(std.text.parse_u64(text)?) } catch { _ => .None } }
+
+priv fn typed(word: str) -> str { if std.text.contains(word, " ") || std.text.contains(word, "'") { "\"$word\"" } else { word.clone() } }
+
+fn Run.of(program: str, arguments: Vec<str>, variables: Vec<(str, str)>) -> Run {
+    let shown = typed(program)
+    for it in arguments { shown.push(" ${typed(it)}") }
+    Run { program: program.clone(), arguments: arguments.clone(), variables: variables.clone(), shown }
+}
+
+/// Installs it with the script of its maker, which needs neither Node nor more rights.
+fn Program.install(p: Program, places: crucibled.agents.Places) -> Option<Run> needs { std.sys.Fs } {
+    let .Some(script) = p.script.clone() else { return .None }
+    let .Some(shell) = places.find("powershell") else { return .None }
+    let run = Run.of(shell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script.clone()], [])
+    run.shown = script
+    .Some(run)
+}
+
+/// Where a program is: as it is found, and what that leads to.
+priv struct Paths { found: str, real: str }
+
+/// Forward slashes, lower case.
+priv fn even(path: str) -> str { std.text.lower(std.text.replace(path, "\\", "/")) }
+
+priv fn Paths.any(p: Paths, parts: Vec<str>) -> bool {
+    let (found, real) = (even(p.found), even(p.real))
+    parts.any { it => std.text.contains(found, it) || std.text.contains(real, it) }
+}
+
+/// The folder that has this in it.
+priv fn Paths.before(p: Paths, part: str) -> Option<str> {
+    for path in [p.real.clone(), p.found.clone()] {
+        let path = std.text.replace(path, "\\", "/")
+        // As long as the path itself, for only letters of one byte are changed.
+        let small = ""
+        for at in 0..path.len() { if path.byte(at) >= 0x80 { small.push("?") } else { small.push(std.text.lower(path[at..at + 1])) } }
+        let at = std.text.find(small, part) catch { std.NotFound { .. } => continue }
+        return .Some(if at == 0 { "/" } else { path[0..at].clone() })
+    }
+    .None
+}
+
+/// In no other program's packages, where its own update might change the wrong one.
+priv fn Paths.is_free(p: Paths) -> bool { !p.any(["/node_modules/", "/cellar/", "/caskroom/"]) }
+
+/// The folder below which npm keeps the package for everyone.
+priv fn Paths.npm(p: Paths, package: str) -> Option<str> needs { std.sys.Fs } {
+    if p.before("/lib/node_modules/${std.text.lower(package)}/") is .Some(it) { return .Some(it) }
+    // A script beside the packages starts it.
+    let folder = above(p.found)
+    if crucibled.agents.is_file("$folder\\node_modules\\$package\\package.json") { .Some(folder) } else { .None }
+}
+
+/// Whether it came from its own installer, and how it updates itself then.
+priv fn own(provider: str, p: Paths) -> Option<Run> needs { std.sys.Fs } {
+    match provider {
+        // Elsewhere, a plain file in `~/.local/bin` is someone's wrapper.
+        "claude" => if p.any(["/.local/bin/claude.exe", "/.local/share/claude/", "/claude/versions/"]) { .Some(Run.of(p.found, ["update"], [])) } else { .None },
+        "codex" => {
+            // It looks for itself below this folder, whichever login is used.
+            let .Some(home) = p.before("/packages/standalone/") else { return .None }
+            .Some(Run.of(p.found, ["update"], [("CODEX_HOME", home)]))
+        },
+        "opencode" => {
+            let .Some(home) = p.before("/.opencode/bin/") else { return .None }
+            .Some(Run.of(p.found, ["upgrade", "--method", "curl"], [("HOME", home)]))
+        },
+        "antigravity" => if p.any(["/appdata/local/agy/bin/agy.exe"]) { .Some(Run.of(p.found, ["update"], [("-AGY_CLI_DISABLE_AUTO_UPDATE", "")])) } else { .None },
+        "fx" => if p.is_free() { .Some(Run.of(p.found, ["upgrade"], [])) } else { .None },
+        // Set if npx started the daemon, and then it would update another way.
+        "grok" => if p.is_free() { .Some(Run.of(p.found, ["update"], [("-npm_config_user_agent", "")])) } else { .None },
+        // Kiro updates itself as it likes, and cannot be told to.
+        "muse" => {
+            // Its launcher brings the newest one each time it is told to look, which it otherwise does at night.
+            if !std.text.contains(small(p.real), "muse-code/launcher-") { return .None }
+            .Some(Run.of(p.found, ["--version"], [("MUSE_SYNC_UPDATE", "1"), ("MUSE_NO_AUTO_UPDATE", "0"), ("MUSE_UPDATE_INTERVAL_SECONDS", "0")]))
+        },
+        "pi" => {
+            // As a single file it refuses to update itself. These come with this folder.
+            let single = exists("${above(p.real)}\\export-html")
+            if p.is_free() && !single { .Some(Run.of(p.found, ["update", "--self"], [])) } else { .None }
+        },
+        _ => .None,
+    }
+}
+
+/// The text of a script, which is never large. Nothing for what is none.
+priv fn small(file: str) -> str needs { std.sys.Fs } {
+    try {
+        if std.sys.Fs.stat(file)?.len > 131_072 { return "" }
+        std.text.from_utf8(std.sys.Fs.read(file)?)?
+    } catch { _ => "" }
+}
+
+pub struct Found {
+    pub way: Way,
+    /// Updates it.
+    pub update: Option<Run>,
+    /// The same as a line, or what the user has to run where Crucible cannot.
+    pub line: Option<str>,
+    /// The folder of npm.
+    folder: str = "",
+}
+
+priv fn by_hand(way: Way, line: str, name: Option<str>) -> Found {
+    Found { way, update: .None, line: if name is .Some(it) { .Some("$line $it") } else { .None } }
+}
+
+priv fn through(places: crucibled.agents.Places, way: Way, tool: str, arguments: Vec<str>, variables: Vec<(str, str)>) -> Found needs { std.sys.Fs } {
+    let shown = Run.of(tool, arguments, []).shown
+    let update: Option<Run> = .None
+    if places.find(tool) is .Some(it) { update = .Some(Run { shown: shown.clone(), ..Run.of(it, arguments, variables) }) }
+    Found { way, update, line: .Some(shown) }
+}
+
+/// How the program that was found in this place came there. `installed` is its version.
+fn look(program: Program, found: str, installed: Option<str>, places: crucibled.agents.Places) -> Found needs { crucibled.win.Sys, std.sys.Fs } {
+    judge(program, Paths { found: found.clone(), real: crucibled.win.real(found) ?? found.clone() }, installed, places)
+}
+
+priv fn judge(program: Program, p: Paths, installed: Option<str>, places: crucibled.agents.Places) -> Found needs { std.sys.Fs } {
+    let Names { winget, chocolatey, mise } = program.names.clone()
+    // Their own updates end well from in here without changing anything, or need more rights.
+    if p.any(["/winget/"]) { return by_hand(.Winget, "winget upgrade", winget) }
+    if p.any(["/chocolatey/"]) { return by_hand(.Chocolatey, "choco upgrade", chocolatey) }
+    // Which version it keeps to is written in the user's files.
+    let node = p.any(["/mise/installs/node/"])
+    if !node && p.any(["/mise/installs/", "/mise/shims/"]) || std.text.ends_with(even(p.real), "/mise") { return by_hand(.Mise, "mise upgrade", mise) }
+    if package(program.provider, installed) is .Some(package) {
+        let latest = "$package@latest"
+        // Without the variable, another folder may be meant.
+        if p.before("/.bun/bin/") is .Some(home) { return through(places, .Bun, "bun", ["i", "-g", latest], [("BUN_INSTALL", "$home/.bun")]) }
+        if p.any(["/.local/share/pnpm/", "/library/pnpm/", "/appdata/local/pnpm/", "/pnpm/global/"]) {
+            return through(places, .Pnpm, "pnpm", ["add", "-g", "--allow-build=$package", latest], [])
+        }
+        if p.any(["/yarn/global/node_modules/", "/yarn/data/global/node_modules/"]) { return through(places, .Yarn, "yarn", ["global", "add", latest], []) }
+        if exists("${above(above(p.found))}\\tools\\image\\packages\\$package") {
+            return through(places, .Volta, "volta", ["install", latest], [])
+        }
+        if p.npm(package) is .Some(folder) {
+            // Later versions of npm would leave out the program itself otherwise.
+            return Found { folder: folder.clone(), ..through(places, .Npm, "npm", ["install", "-g", "--prefix", folder, "--allow-scripts=$package", latest], []) }
+        }
+    }
+    let .Some(run) = own(program.provider, p) else { return by_hand(.Unknown, "", .None) }
+    Found { way: .Own, line: .Some(run.shown.clone()), update: .Some(run) }
+}
+
+/// Whether the first version is newer than the second. Not if either is not written like a version.
+pub fn is_newer(one: str, other: str) -> bool {
+    let (Option.Some((one, what)), Option.Some((other, than))) = (parts(one), parts(other)) else { return false }
+    for at in 0..3 { if one[at] != other[at] { return one[at] > other[at] } }
+    let (built, before) = (std.text.starts_with(what, "R"), std.text.starts_with(than, "R"))
+    // Muse Code counts builds of a version like this, and does not always name them.
+    if built != before { return false }
+    // What still leads to a version comes before it.
+    if !built && (what == "" || than == "") { return what == "" && than != "" }
+    let (what, than) = (numbers(what), numbers(than))
+    for at in 0..std.num.min(what.len(), than.len()) { if what[at] != than[at] { return what[at] > than[at] } }
+    what.len() > than.len()
+}
+
+priv fn parts(version: str) -> Option<(Vec<u64>, str)> {
+    let version = std.text.trim(version)
+    while std.text.starts_with(version, "v") { version = version[1..version.len()].clone() }
+    version = std.text.split(version, "+")[0].clone()
+    let (plain, more) = (version.clone(), "")
+    if (try { Option.Some(std.text.find(version, "-")?) } catch { std.NotFound { .. } => Option<u64>.None }) is .Some(at) {
+        plain = version[0..at].clone()
+        more = version[at + 1..version.len()].clone()
+    }
+    let all: Vec<u64> = []
+    for it in std.text.split(plain, ".") { all.push(number(it) ?? return .None) }
+    if all.len() == 3 { .Some((all, more)) } else { .None }
+}
+
+/// The numbers in a text. Those that are too large are left out.
+priv fn numbers(text: str) -> Vec<u64> {
+    let (all, digits): (Vec<u64>, str) = ([], "")
+    for at in 0..text.len() + 1 {
+        if at < text.len() && text.byte(at) >= '0' && text.byte(at) <= '9' {
+            digits.push(text[at..at + 1])
+            continue
+        }
+        if digits != "" && number(digits) is .Some(it) { all.push(it) }
+        digits = ""
+    }
+    all
+}

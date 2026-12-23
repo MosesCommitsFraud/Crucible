@@ -58,6 +58,7 @@ pub shareable extern service Sys {
     fn attributes(list: Option<Raw>, count: u32, flags: u32, mut size: u64) -> i32 = "InitializeProcThreadAttributeList";
     fn attribute(list: Option<Raw>, flags: u32, which: u64, value: Option<Raw>, size: u64, before: Option<Raw>, after: Option<Raw>) -> i32 = "UpdateProcThreadAttribute";
     fn forget_attributes(list: Option<Raw>) = "DeleteProcThreadAttributeList";
+    fn real_name(file: u64, @ptr mut into: [u16], most: u32, how: u32) -> u32 = "GetFinalPathNameByHandleW";
     fn copy_file(@ptr from: [u16], @ptr to: [u16], only_new: i32) -> i32 = "CopyFileW";
     fn free_space(@ptr folder: [u16], @ptr mut free: [u64], @ptr mut total: [u64], @ptr mut all: [u64]) -> i32 = "GetDiskFreeSpaceExW";
     fn execution_state(flags: u32) -> u32 = "SetThreadExecutionState";
@@ -227,6 +228,18 @@ pub fn is_locked(path: str) -> bool needs { Sys } {
     let free = Sys.lock_file(file, 3, 0, 0xFFFF_FFFF, 0xFFFF_FFFF, mut at) != 0
     let _ = Sys.close_handle(file)
     !free
+}
+
+/// Where a file or folder really is, once all links are followed.
+pub fn real(path: str) -> Option<str> needs { Sys } {
+    let file = Sys.create_file(wide(path), 0, 7, .None, 3, 0x0200_0000, 0)
+    if file == NO_HANDLE { return .None }
+    defer { let _ = Sys.close_handle(file) }
+    let into: Vec<u16> = Vec.filled(32_768, 0u16)
+    let length = Sys.real_name(file, mut into, 32_768, 0).to_u64()
+    if length == 0 || length >= 32_768 { return .None }
+    let name = std.utf16.utf16_to_utf8_lossy(into[0..length])
+    .Some(if std.text.starts_with(name, "\\\\?\\") && !std.text.starts_with(name, "\\\\?\\UNC\\") { name[4..name.len()].clone() } else { name })
 }
 
 /// Copies a file with the time it was changed. False if that does not work.
@@ -886,7 +899,7 @@ priv const COMPLAINTS: u64 = 1_048_576
 /// What a program is started with. `input` is all that it can read.
 pub struct Order { pub line: str, pub folder: str, pub environment: Vec<str>, pub input: std.bytes.Bytes = std.bytes.Bytes.new() }
 
-priv struct Running { process: Process, ran: Ran, sent: u64, ended: bool }
+priv struct Running { of: u64, process: Process, ran: Ran, sent: u64, ended: bool }
 
 /// Runs these programs at the same time, each to its end, and gives back what they say in the same order. Only this
 /// thread waits for them. One that takes too long or cannot be started ends all of them.
@@ -897,14 +910,31 @@ pub fn run(orders: Vec<Order>, limits: Limits) -> Vec<Ran> needs { Sys, std.sys.
 /// The same for somebody who wants to know what they say while they do. `heard` gets it at least every `pace`
 /// milliseconds, also if it is nothing, and can end them all.
 pub fn listen(orders: Vec<Order>, limits: Limits, pace: u64, heard: |[u8]| -> bool) -> Vec<Ran> needs { Sys, std.sys.Clock } fails { Refused } {
+    let ran: Vec<Ran> = []
+    for it in move attend(orders, limits, pace, true, heard)? { if it is .Some(it) { ran.push(it) } }
+    ran
+}
+
+/// The same, but none ends the others. There is nothing from one that takes too long or cannot be started.
+pub fn run_apart(orders: Vec<Order>, limits: Limits) -> Vec<Option<Ran>> needs { Sys, std.sys.Clock } fails { Refused } {
+    attend(orders, limits, 60_000, false) { _ => true }?
+}
+
+priv fn attend(orders: Vec<Order>, limits: Limits, pace: u64, together: bool, heard: |[u8]| -> bool) -> Vec<Option<Ran>> needs { Sys, std.sys.Clock } fails { Refused } {
     let port = Port.new()?
     defer port.close()
     let all: Vec<Running> = []
     let failed: Option<Refused> = try {
         let due = std.sys.Clock.now() + limits.milliseconds * 1_000_000
-        for it in orders {
-            let process = Process.start(mut port, it.line, it.folder, it.environment)?
-            all.push(Running { process, ran: Ran { code: 0, out: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new(), whole: true }, sent: 0, ended: false })
+        for of in 0..orders.len() {
+            let it = orders[of]
+            let process = Process.start(mut port, it.line, it.folder, it.environment) catch {
+                Refused { what, code } => {
+                    if !together { continue }
+                    fail Refused { what, code }
+                },
+            }
+            all.push(Running { of, process, ran: Ran { code: 0, out: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new(), whole: true }, sent: 0, ended: false })
             let at = all.len() - 1
             all[at].begin(it.input)
         }
@@ -915,7 +945,7 @@ pub fn listen(orders: Vec<Order>, limits: Limits, pace: u64, heard: |[u8]| -> bo
             for i in 0..port.wait(.Some(std.num.min((due - now) / 1_000_000 + 1, pace)))? {
                 let arrival = port.arrival(i)
                 let .Some(at) = all.find_index { it => it.process.has(arrival) } else { continue }
-                all[at].arrived(arrival, orders[at].input, limits.bytes)
+                all[at].arrived(arrival, orders[all[at].of].input, limits.bytes)
             }
             for at in 0..all.len() {
                 let goes_on = heard(all[at].ran.out.view_range(before[at].0, all[at].ran.out.len()))
@@ -924,8 +954,10 @@ pub fn listen(orders: Vec<Order>, limits: Limits, pace: u64, heard: |[u8]| -> bo
         }
         .None
     } catch { Refused { what, code } => .Some(Refused { what, code }) }
+    let ran: Vec<Option<Ran>> = orders.map { _ => Option<Ran>.None }
     for it in mut all {
-        if failed is .None && it.ran.whole { let _ = try { it.process.release()? } catch { Refused { .. } => () } } else { it.process.end() }
+        if it.is_over() && !together { ran[it.of] = .Some(it.ran.clone()) }
+        if (failed is .None || !together && it.is_over()) && it.ran.whole { let _ = try { it.process.release()? } catch { Refused { .. } => () } } else { it.process.end() }
         it.process.drop()
     }
     // Windows may still write to their memory.
@@ -937,9 +969,9 @@ pub fn listen(orders: Vec<Order>, limits: Limits, pace: u64, heard: |[u8]| -> bo
             for it in mut all { it.process.forget(arrival) }
         }
     }
+    if !together { return ran }
     if failed is .Some(why) { fail Refused { what: why.what.clone(), code: why.code } }
-    let ran: Vec<Ran> = []
-    for it in move all { ran.push(it.ran) }
+    for it in move all { ran[it.of] = .Some(it.ran) }
     ran
 }
 

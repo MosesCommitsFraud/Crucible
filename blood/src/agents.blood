@@ -577,8 +577,32 @@ priv fn password() -> str needs { std.sys.Random, std.sys.Clock } {
     all
 }
 
-/// Nothing starts with this agent until it is let go again.
-pub fn Agents.hold(mut a: Agents, kind: crucibled.speech.Kind) { a.held.push(kind) }
+/// Helps whoever installs a program.
+pub fn Agents.help(mut a: Agents, need: crucibled.installs.Need, mut port: crucibled.win.Port, engine: crucibled.engine.Engine) -> crucibled.installs.Known
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    match need {
+        .Known => (),
+        .Hold(provider) => {
+            let .Some(kind) = kind_of(provider) else { fail crucibled.Refusal.because(.NoAccount) }
+            let open: Vec<str> = []
+            for it in a.accounts.all { if it.kind == kind { open.append_move(a.threads_of(it.id)) } }
+            if open.any({ it => a.works(it, engine) }) { fail crucibled.Refusal.because(.AgentWorks) }
+            for it in open { a.close(it) }
+            // Nothing starts with this agent until it is let go again.
+            if !a.held.contains(kind) { a.held.push(kind) }
+        },
+        .LetGo(provider) => { if kind_of(provider) is .Some(kind) { a.release(kind) } },
+        .Look => a.look(mut port, crucibled.engine.now()),
+    }
+    let (versions, theirs): (Vec<(str, Option<str>)>, Vec<str>) = ([], [])
+    for it in a.accounts.all {
+        if it.own { continue }
+        versions.push((it.id.clone(), it.found.version.clone()))
+        if !it.setup.is_unused() && it.setup.program == "" { theirs.push(it.id.clone()) }
+    }
+    let upkeep = a.accounts.upkeep()
+    crucibled.installs.Known { versions, theirs, updates: upkeep.updates, installs: upkeep.installs, rests: !engine.works(), looks: a.is_looking(.None) }
+}
 
 pub fn Agents.release(mut a: Agents, kind: crucibled.speech.Kind) {
     if (a.held.find_index { it => it == kind }) is .Some(at) { let _ = a.held.swap_remove(at) catch { std.NotFound { .. } => return } }

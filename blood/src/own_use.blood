@@ -35,10 +35,10 @@ fn carry_out(thread: str, name: str, given: Given, agreed: bool, agents: crucibl
             let to = given.thread()?
             let text = given.text("text") ?? fail crucibled.invalid("the message is empty")
             if !agreed && beyond(engine, thread, to)? is .Some(title) { return .Asks { title: "Send a message to the thread \"$title\", which may do more without asking" } }
-            engine.own.only_reads(thread)?
-            // GAP: files, until attachments can be kept.
-            if given.names("files").len() > 0 { fail crucibled.unknown("attach") }
-            relay(mut engine, thread, to, text, given.yes("urgent"), [])?
+            let files = given.names("files").len()
+            if files > MOST_FILES { fail crucibled.invalid("at most $MOST_FILES files") }
+            if files > 0 { return .Errand { extra: "" } }
+            pass_on(mut engine, thread, given, [])?
         },
         "list_accounts" => {
             let all = agents.accounts.seen(project_of(engine, thread))
@@ -91,6 +91,38 @@ fn carry_out(thread: str, name: str, given: Given, agreed: bool, agents: crucibl
     })
 }
 
+/// How many files go along with a message, and how large each may be.
+priv const MOST_FILES: u64 = 8
+priv const LARGEST: u64 = 20_971_520
+
+priv fn pass_on(mut engine: crucibled.engine.Engine, thread: str, given: Given, files: Vec<crucibled.model.Attachment>) -> str
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    engine.own.only_reads(thread)?
+    relay(mut engine, thread, given.thread()?, given.text("text") ?? "", given.yes("urgent"), files)?
+}
+
+/// Sends a message whose files are kept by now.
+pub fn letter(mut engine: crucibled.engine.Engine, thread: str, given: str, files: Vec<crucibled.model.Attachment>) -> str
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } { pass_on(mut engine, thread, Given.of(given), files)? }
+
+/// Files from the folder of a thread, kept so that another one can be given them.
+priv fn enclosed(common: crucibled.common.Common, folder: str, paths: Vec<str>) -> Vec<crucibled.model.Attachment>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let all: Vec<crucibled.model.Attachment> = []
+    for path in paths {
+        let none = "there is no file $path in the folder of this thread"
+        let named = if std.path.OsPath.from_str(path).is_absolute() { path.clone() } else { std.path.join(folder, path) }
+        let found = crucibled.win.plain(std.sys.Fs.resolve(named) catch { std.sys.IoError { .. } => fail crucibled.invalid(none) })
+        if !crucibled.files.is_below(crucibled.files.real(folder)?, found) { fail crucibled.invalid(none) }
+        let about = std.sys.Fs.stat(found) catch { std.sys.IoError { .. } => fail crucibled.invalid(none) }
+        if about.kind != .File { fail crucibled.invalid(none) }
+        if about.len > LARGEST { fail crucibled.invalid("a file may have at most 20 MiB") }
+        let bytes = std.sys.Fs.read(found) catch { std.sys.IoError { kind, .. } => fail crucibled.invalid("$kind") }
+        all.push(crucibled.pictures.keep(common.folder, crucibled.disk.name(found), bytes, false, true)?)
+    }
+    all
+}
+
 /// Has the engine carry out a command for an agent.
 fn run(mut engine: crucibled.engine.Engine, fields: Vec<(str, str)>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
     let _ = run_for(mut engine, crucibled.wire.object(fields))?
@@ -98,15 +130,22 @@ fn run(mut engine: crucibled.engine.Engine, fields: Vec<(str, str)>) needs { std
 
 /// What a tool does that takes long. It is no use to the loop, so somebody on an errand does it.
 pub fn errand(common: crucibled.common.Common, thread: str, name: str, given: str, extra: str, id: u64, mut out: std.bytes.Bytes)
-    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     try { answer(mut out, id, found_out(common, thread, name, given, extra)?, false) } catch {
         crucibled.Refusal { message, .. } => answer(mut out, id, message, true),
     }
 }
 
 priv fn found_out(common: crucibled.common.Common, thread: str, name: str, given: str, extra: str) -> str
-    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
     match name {
+        "agent_send" => {
+            let .Place(place) = common.ask(.Place { thread: thread.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
+            let files = enclosed(common, place.folder, Given.of(given).names("files"))?
+            crucibled.documents.prepare(common, files)
+            let .Text(said) = common.ask(.Letter { thread: thread.clone(), given: given.clone(), files })? else { fail crucibled.Refusal.because(.Stopping) }
+            said
+        },
         "list_threads" => {
             let .Talk { among, fresh } = common.ask(.Talk { thread: thread.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
             let found: Vec<str> = []

@@ -58,6 +58,8 @@ pub enum Question {
     Wish { request: str },
     /// The threads that the agent of one may read, and what is being said right now.
     Talk { thread: str },
+    /// Has the message of an agent sent, now that its files are kept.
+    Letter { thread: str, given: str, files: Vec<crucibled.model.Attachment> },
     /// Those of them where something was found, as the agent hears of them.
     Siblings { thread: str, given: str, found: Vec<str> },
 }

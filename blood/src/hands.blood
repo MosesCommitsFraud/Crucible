@@ -261,6 +261,7 @@ pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals
                 let (among, fresh) = crucibled.own.talk(mut engine, thread)?
                 .Talk { among, fresh }
             },
+            .Letter { thread, given, files } => .Text(crucibled.own.letter(mut engine, thread, given, files)?),
             .Siblings { thread, given, found } => .Text(crucibled.own.siblings_said(engine.state, thread, given, found)),
         }
     } catch { crucibled.Refusal { kind, message, reason } => crucibled.Refusal { kind, message, reason } }

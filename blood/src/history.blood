@@ -15,17 +15,19 @@ pub struct Source {
 
 /// None if an agent keeps nothing that can be read.
 pub fn folders(kind: crucibled.speech.Kind, place: crucibled.speech.Place) -> Option<Vec<str>> {
-    match kind { .Claude => .Some(crucibled.claude.records(place)), .Codex => .Some(crucibled.codex.records(place)), _ => .None }
+    match kind { .Claude => .Some(crucibled.claude.records(place)), .Codex => .Some(crucibled.codex.records(place)), .Grok => .Some([crucibled.acp.grok_records(place)]), _ => .None }
 }
 
 /// What the API charges for an answer, in US dollars, if its model has a known price.
 priv fn own_price(kind: crucibled.speech.Kind, answer: crucibled.records.Answer) -> Option<f64> {
-    match kind { .Claude => crucibled.claude.price(answer), .Codex => crucibled.codex.price(answer), _ => .None }
+    match kind { .Claude => crucibled.claude.price(answer), .Codex => crucibled.codex.price(answer), .Grok => answer.cost, _ => .None }
 }
 
-pub enum Reader { Claude(crucibled.claude.Reader), Codex(crucibled.codex.Reader) }
+pub enum Reader { Claude(crucibled.claude.Reader), Codex(crucibled.codex.Reader), Grok(crucibled.acp.GrokReader) }
 
-pub fn Reader.new(kind: crucibled.speech.Kind) -> Reader { if kind == .Codex { .Codex(crucibled.codex.Reader.new()) } else { .Claude(crucibled.claude.Reader.new()) } }
+pub fn Reader.new(kind: crucibled.speech.Kind) -> Reader {
+    match kind { .Codex => .Codex(crucibled.codex.Reader.new()), .Grok => .Grok(crucibled.acp.GrokReader.new()), _ => .Claude(crucibled.claude.Reader.new()) }
+}
 
 /// Whether a line may say something about use. Far most do not, and are not even parsed.
 pub fn wants(kind: crucibled.speech.Kind, line: [u8]) -> bool {
@@ -33,6 +35,7 @@ pub fn wants(kind: crucibled.speech.Kind, line: [u8]) -> bool {
         for it in crucibled.codex.MARKS { if has(line, it) { return true } }
         return false
     }
+    if kind == .Grok { return has(line, crucibled.acp.GROK_MARK) }
     has(line, "\"usage\"") || has(line, "\"type\":\"user\"")
 }
 
@@ -48,9 +51,14 @@ pub fn Reader.read(move r: Reader, line: str, mut found: crucibled.records.Answe
             it.read(line, mut found)
             .Codex(it)
         },
+        .Grok(it) => {
+            it.read(line, mut found)
+            .Grok(it)
+        },
     }
 }
 
+/// Only of those that Crucible can go on with.
 pub enum Teller { Claude(crucibled.claude.Teller), Codex(crucibled.codex.Teller) }
 
 pub fn Teller.new(kind: crucibled.speech.Kind) -> Teller { if kind == .Codex { .Codex(crucibled.codex.Teller.new()) } else { .Claude(crucibled.claude.Teller.new()) } }

@@ -21,7 +21,7 @@ pub struct GrokReader {
 pub fn GrokReader.new() -> GrokReader { GrokReader { session: .None, asked: std.Map.new() } }
 
 /// Only a line with this in it can say something.
-pub fn GrokReader.mark(r: GrokReader) -> str { "\"turn_completed\"" }
+pub const GROK_MARK: str = "\"turn_completed\""
 
 priv struct Part { model: str, tokens: crucibled.records.Tokens, cost: Option<f64> }
 

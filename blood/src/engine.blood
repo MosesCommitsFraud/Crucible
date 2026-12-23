@@ -157,6 +157,14 @@ priv fn Engine.around(mut e: Engine, order: crucibled.state.Order) -> crucibled.
     around
 }
 
+/// Gives an order that comes from nobody but the daemon.
+fn Engine.order(mut e: Engine, move order: crucibled.state.Order) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.Malformed, std.json.Bad } {
+    let around = e.around(order)?
+    e.ids.renew()
+    let decision = e.state.follow(now(), mut e.ids, order, around)?
+    e.step(.None, decision)?
+}
+
 /// With what was said in a thread whose agent can go on from any point of it.
 priv fn Engine.in_conversation(mut e: Engine, mut around: crucibled.state.Around, thread: str) needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     if !e.state.threads.contains(thread) { fail crucibled.Refusal.because(.NoThread) }

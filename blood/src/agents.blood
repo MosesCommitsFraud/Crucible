@@ -443,7 +443,7 @@ priv fn Agents.threads_of(a: Agents, account: str) -> Vec<str> {
 }
 
 /// Whether something would be lost with the thread's session.
-priv fn Agents.works(a: Agents, thread: str, engine: crucibled.engine.Engine) -> bool {
+pub fn Agents.works(a: Agents, thread: str, engine: crucibled.engine.Engine) -> bool {
     for it in a.sessions { if it.thread == thread && it.dialect.busy() { return true } }
     engine.state.works(thread) || engine.state.asks(thread)
 }

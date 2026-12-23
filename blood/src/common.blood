@@ -12,6 +12,8 @@ pub struct Common {
     /// Held as long as the password manager is asked: there must only be one thing to unlock at a time.
     pub asking: std.sync.Mutex<bool>,
     pub quotas: std.sync.Mutex<Vec<crucibled.quotas.Kept>>,
+    /// The user's own tokens for servers of GitHub.
+    pub services: std.sync.Mutex<Vec<crucibled.services.Kept>>,
     pub forge: std.sync.Mutex<crucibled.forge.Memory>,
     /// Those who ask a server for a list take turns.
     pub lists: std.sync.Semaphore,
@@ -23,15 +25,17 @@ pub fn Common.open(folder: str, log: str) -> Common needs { std.sys.Env, std.sys
         secrets: std.sync.Mutex.new(crucibled.secrets.Secrets.open(folder)),
         asking: std.sync.Mutex.new(false),
         quotas: std.sync.Mutex.new(crucibled.quotas.open(folder)),
+        services: std.sync.Mutex.new(crucibled.services.open(folder)),
         forge: std.sync.Mutex.new(crucibled.forge.Memory.new()),
         lists: std.sync.Semaphore.new(crucibled.forge.AT_ONCE),
     }
 }
 
 pub fn Common.close(move c: Common) {
-    let Common { secrets, asking, quotas, forge, .. } = move c
+    let Common { secrets, asking, quotas, services, forge, .. } = move c
     let _ = std.sync.Mutex.into_inner(move secrets)
     let _ = std.sync.Mutex.into_inner(move asking)
     let _ = std.sync.Mutex.into_inner(move quotas)
+    let _ = std.sync.Mutex.into_inner(move services)
     let _ = std.sync.Mutex.into_inner(move forge)
 }

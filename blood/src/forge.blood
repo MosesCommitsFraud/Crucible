@@ -7,8 +7,6 @@ pub enum Kind { GitHub, GitLab, Azure }
 
 /// What the parts that ask servers remember for a while. Times are in milliseconds.
 pub struct Memory {
-    /// The user's own tokens for servers of GitHub, as `(host, token)`.
-    pub tokens: Vec<(str, str)>,
     /// Tokens that `gh` handed out, by host and account.
     pub handed: std.Map<str, (u64, str)>,
     /// Who is signed in on GitHub and whether the repository is private, by folder.
@@ -24,7 +22,7 @@ pub struct Memory {
 }
 
 pub fn Memory.new() -> Memory {
-    Memory { tokens: [], handed: std.Map.new(), viewers: std.Map.new(), guards: std.Map.new(), kinds: std.Map.new(), names: std.Map.new(), azure: .None }
+    Memory { handed: std.Map.new(), viewers: std.Map.new(), guards: std.Map.new(), kinds: std.Map.new(), names: std.Map.new(), azure: .None }
 }
 
 /// A window may ask for all its projects in one go. Each answer costs a process and the patience of the server.

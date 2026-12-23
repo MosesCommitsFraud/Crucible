@@ -5,7 +5,7 @@ namespace crucibled.errands
 /// `known` is what the loop knows that is needed for it.
 pub struct Errand { pub client: u64, pub id: u64, pub call: str, pub payload: std.bytes.Bytes, pub known: Known }
 
-pub enum Known { Nothing, Secrets(Vec<crucibled.agents.SecretReference>), Server(crucibled.servers.Wanted) }
+pub enum Known { Nothing, Secrets(Vec<crucibled.agents.SecretReference>), Server(crucibled.servers.Wanted), Looks(Vec<crucibled.watch.Look>) }
 
 /// So many are done at the same time.
 pub const MOST: u64 = 8
@@ -25,6 +25,11 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: 
 /// Reads all that was not read yet, which nobody asked for.
 pub fn Errand.read(all: Vec<crucibled.agents.SecretReference>) -> Errand {
     Errand { client: 0, id: 0, call: "read_secrets", payload: std.bytes.Bytes.new(), known: .Secrets(all.clone()) }
+}
+
+/// Asks about the pull requests of these threads, one after the other.
+pub fn Errand.look(all: Vec<crucibled.watch.Look>) -> Errand {
+    Errand { client: 0, id: 0, call: "look_at_pulls", payload: std.bytes.Bytes.new(), known: .Looks(all.clone()) }
 }
 
 /// One of them. Ends when there is nothing more to be done and nothing will come.
@@ -68,7 +73,10 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             let gone: Option<str> = .None
             if asked.opt_field("change")? is .Some(change) {
                 gone = change.opt_str("Remove")?
-                if gone is .Some(store) { crucibled.quotas.forget_secrets(common, store)? }
+                if gone is .Some(store) { 
+                    crucibled.quotas.forget_secrets(common, store)?
+                    crucibled.services.forget_secrets(common, store)?
+                }
                 crucibled.secrets.change(common, change)?
             }
             let stores = common.secrets.with { mut it => std.json.encode(it.stores) }
@@ -85,6 +93,9 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             crucibled.messages.said(mut out, e.id, "key_kept", [("file", std.json.encode(crucibled.keys.keep(common.folder, key)?))])?
         },
         "open_pull" => if e.known is .Server(wanted) { crucibled.servers.open_pull(common, wanted, asked, e.id, mut out)? },
+        "look_at_pulls" => if e.known is .Looks(all) && all.len() > 0 {
+            return .Looked { thread: all[0].thread.clone(), seen: all[0].seen(common), rest: all[1..all.len()].to_vec() }
+        },
         "read_secrets" => {
             if e.known is .Secrets(all) { crucibled.secrets.read(common, all) }
             return .Secrets { gone: .None }

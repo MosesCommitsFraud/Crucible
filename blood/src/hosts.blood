@@ -224,8 +224,7 @@ fn crucibled.overview.Host.accounts_for(h: crucibled.overview.Host, path: str) -
 pub fn known(common: crucibled.common.Common, choices: std.Map<str, crucibled.overview.Host>, host: str, path: str) -> Vec<(str, str)>
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     if is_off(choices, host) { fail crucibled.Refusal.because(.HostOff) }
-    let own = common.forge.with { mut it => if (it.tokens.find_index { one => one.0 == host }) is .Some(at) { Option.Some(it.tokens[at].1.clone()) } else { Option<str>.None } }
-    if own is .Some(token) { return with(host, token) }
+    if crucibled.services.token(common, host) is .Some(token) { return with(host, token) }
     if of_system(common, host) { return [] }
     let .Some(choice) = choices.get_view(host) else { return [] }
     for account in choice.accounts_for(path) { if handed_out(common, host, account) is .Some(token) { return with(host, token) } }

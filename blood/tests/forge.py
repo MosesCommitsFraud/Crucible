@@ -25,7 +25,10 @@ class Daemon(turns["Daemon"]):
         super().__init__(name, program)
         self.top = os.path.dirname(self.data)
         self.asked = os.path.join(self.top, "asked")
-        self.space["ENVIRONMENT"].update(STAND_IN_GH=os.path.join(HERE, "gh.py"), STAND_IN_ASKED=self.asked)
+        secrets = os.path.join(self.top, "secrets.json")
+        with open(secrets, "w", encoding="utf-8") as file:
+            json.dump({"my.1password.com": {"op://a/b/token": "tok-op"}}, file)
+        self.space["ENVIRONMENT"].update(STAND_IN_OP=os.path.join(HERE, "op.py"), STAND_IN_SECRETS=secrets, STAND_IN_GH=os.path.join(HERE, "gh.py"), STAND_IN_ASKED=self.asked)
         with open(os.path.join(self.space["ENVIRONMENT"]["HOME"], ".gitconfig"), "a") as file:
             # Nothing may reach a real server.
             file.write('[protocol "https"]\n\tallow = never\n[protocol "http"]\n\tallow = never\n[protocol "ssh"]\n\tallow = never\n')
@@ -98,6 +101,7 @@ def story(d):
     threads(d)
     repositories(d)
     choices(d)
+    services(d)
     without(d)
     d.end()
 
@@ -307,6 +311,35 @@ def choices(d):
     d.run(command="set_repos", repos={})
 
 
+def services(d):
+    """Who is signed in where, and the user's own tokens."""
+    ask = d.ask
+    ask("hosts")
+    ask("services")
+    ask("secret_stores", change={"Keep": {"id": "", "name": "Work", "account": "my.1password.com"}})
+    secret = {"store": "work", "path": "op://a/b/token"}
+    for key in ({"host": " https://GitHub.com/ ", "token": " tok-eve\n"}, {"site": "work.ghe.com", "token": "tok-ana-w"}, {"host": "git.work.org", "token": "tok-ben"}, {"host": "github.com", "token": "bad"},
+                {"host": "github.com/x", "token": "tok-x"}, {"host": "github.com", "token": "a b"}, {"host": "github.com"}, {"host": "git.work.org", "token_from": {**secret, "path": "op://a/b/gone"}}, {"host": "git.work.org", "token_from": secret}):
+        ask("sign_in_to", key=key)
+    ask("hosts", "with tokens")
+    ask("runs", "with a token", project=P)
+    d.git("remote", "set-url", "origin", "git@git.work.org:team/it.git")
+    ask("runs", "with a token from elsewhere", project=P)
+    ask("sign_out_of", host="github.com")
+    d.end()
+    d.begin()
+    ask("runs", "after a restart", project=P)
+    ask("services", "after a restart")
+    with open(os.path.join(d.data, "services.json"), encoding="utf-8") as file:
+        d.heard.append(("services.json", json.load(file)))
+    ask("secret_stores", change={"Remove": "work"})
+    ask("services", "without the secrets")
+    d.git("remote", "set-url", "origin", "https://ada:hush@github.com/o/r.git")
+    d.run(command="set_repos", repos={"hosts": {"github.com": {"off": True}}, "strip": False})
+    ask("hosts", "with one that is off")
+    d.run(command="set_repos", repos={})
+
+
 def without(d):
     """The same where there is no `gh`."""
     d.end()
@@ -340,4 +373,5 @@ def main():
     sys.exit(1 if wrong or differs or len(told[0]) != len(told[1]) else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -33,7 +33,7 @@ pub fn is_about(call: str) -> Option<Of> {
         "pull" | "ready_pull" | "merge_pull" => .Some(.Thread),
         // It is about a thread, but asked whether or not there is one.
         "underway" => .Some(.Nobody),
-        "inbox" | "act_on_notice" | "forge_hosts" => .Some(.Nobody),
+        "inbox" | "act_on_notice" | "forge_hosts" | "hosts" | "services" | "sign_in_to" | "sign_out_of" => .Some(.Nobody),
         _ => .None,
     }
 }
@@ -62,6 +62,16 @@ pub fn answer(common: crucibled.common.Common, call: str, wanted: Wanted, asked:
         "issue_templates" => return crucibled.messages.said(mut out, id, "issue_templates", [("templates", std.json.encode(crucibled.templates.read(wanted.about.folder)))])?,
         "forge_hosts" => return crucibled.messages.said(mut out, id, "forge_hosts", [("hosts", std.json.encode(crucibled.publish.hosts(common, wanted.about)))])?,
         "publish_project" => return published(mut out, id, crucibled.publish.put(common, wanted.about, asked.field("publish")?.decode<crucibled.forge.Publish>()?)?)?,
+        "hosts" => {
+            let tokens = common.services.with { mut it => it.map { it => it.host.clone() } }
+            let (git, hosts) = crucibled.hosts.all(common, wanted.about.hosts, tokens)
+            return crucibled.messages.said(mut out, id, "hosts", [("git", std.json.encode(git)), ("hosts", std.json.encode(hosts))])?
+        },
+        "services" | "sign_in_to" | "sign_out_of" => {
+            if call == "sign_in_to" { crucibled.services.sign_in(common, asked.field("key")?)? }
+            if call == "sign_out_of" { crucibled.services.sign_out(common, asked.field("host")?.as_str()?)? }
+            return crucibled.messages.said(mut out, id, "services", [("services", crucibled.services.write(common))])?
+        },
         "underway" => {
             let found = crucibled.git.Git.underway(asked.field("thread")?.as_str()?)
             return crucibled.messages.said(mut out, id, "underway", [("underway", if found is .Some(it) { it.json() } else { "null" })])?

@@ -157,6 +157,13 @@ def answer():
     if what == ["pr", "view"]:
         if args[2] == "--json" and os.environ.get("GIT_DIR", "").endswith("lone"):
             return say("", 'no pull requests found for branch "x"\n', 1)
+        if args[2] == "--json" and os.path.exists(pulls := os.environ["STAND_IN_ASKED"] + ".pulls"):
+            # The pull requests by the branch that is checked out, as Git writes it down.
+            with open(os.path.join(os.environ["GIT_DIR"], "HEAD"), encoding="utf-8") as file:
+                branch = file.read().strip().rsplit("/", 1)[-1]
+            known = json.load(open(pulls, encoding="utf-8"))
+            if branch in known:
+                return only({**PULL, **known[branch]}) if known[branch] else say("", 'no pull requests found for branch "x"\n', 1)
         number = 7 if args[2] == "--json" else int(args[2])
         return only(PULLS[number]) if number in PULLS else say("", "GraphQL: Could not resolve to a PullRequest with the number of %d.\n" % number, 1)
     if what == ["pr", "list"]:

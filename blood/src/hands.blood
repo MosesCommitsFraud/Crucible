@@ -18,9 +18,11 @@ pub struct Hands {
     priv news: Vec<Option<str>>,
     /// It is being asked.
     priv asking: bool,
+    /// The pull requests that are asked about now and then.
+    priv rounds: crucibled.watch.Rounds,
 }
 
-pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [], errands: [], away: 0, news: [], asking: false } }
+pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [], errands: [], away: 0, news: [], asking: false, rounds: crucibled.watch.Rounds.new() } }
 
 /// Keeping the files takes at most so long. After that, the agent begins without it.
 priv const PATIENCE: u64 = 10_000
@@ -150,11 +152,14 @@ priv fn Hands.prepare(mut h: Hands, thread: str, turn: str, text: str, attachmen
     true
 }
 
-/// Lets the agent begin after all where that took too long. Says when to ask again.
+/// Lets the agent begin after all where that took too long, and asks about pull requests when it is time. Says when to ask
+/// again.
 pub fn Hands.wake(mut h: Hands, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine) -> Option<u64>
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let now = crucibled.engine.now()
-    let next: Option<u64> = .None
+    let (next, looks) = h.rounds.wake(agents, mut engine)
+    let next: Option<u64> = .Some(next)
+    for it in looks { h.errands.push(crucibled.errands.Errand.look(it)) }
     while (h.preparing.find_index { it => it.due is .Some(due) && now >= due }) is .Some(at) {
         let it = h.preparing.swap_remove(at) catch { std.NotFound { .. } => return next }
         begin(it, false, mut agents, mut port, mut engine)
@@ -179,6 +184,10 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
     match it.then {
         .Nothing => (),
         .Secrets { gone } => h.news.push(gone.clone()),
+        .Looked { thread, seen, rest } => {
+            h.rounds.hear(thread, seen, agents, mut engine)
+            if rest.len() > 0 { h.errands.push(crucibled.errands.Errand.look(rest)) }
+        },
         .Next(errand) => h.errands.push(crucibled.errands.Errand { client: it.client, ..errand.clone() }),
         .Restored { folder } => engine.restored(folder),
         .Branched { thread, was, branch } => engine.branched(thread, was, branch),

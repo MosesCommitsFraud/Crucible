@@ -55,6 +55,34 @@ pub fn Engine.project_place(e: Engine, project: str) -> crucibled.desk.Place fai
     crucibled.desk.Place { folder: kept.it.root.clone(), trusted: kept.it.trusted }
 }
 
+/// What there is to know for asking about a thread's pull request.
+pub fn Engine.look(e: Engine, thread: str) -> Option<crucibled.watch.Look> {
+    let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
+    let about = crucibled.forge.About { folder: kept.it.workdir.clone(), hosts: e.state.repos.hosts.clone() }
+    .Some(crucibled.watch.Look { thread: thread.clone(), about, watching: .None, merged: e.state.terms.merged })
+}
+
+/// Puts a thread away that nobody asked to put away.
+pub fn Engine.settle(mut e: Engine, thread: str, why: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let failed = try {
+        e.ids.renew()
+        let decision = e.state.decide(now(), mut e.ids, .SetState { thread: thread.clone(), state: .Settled })?
+        e.step(.None, decision)?
+        "settled, $why"
+    } catch { crucibled.Refusal { message, .. } => message, std.Malformed { .. } => "is not known" }
+    crucibled.log.note(e.log, "thread $thread: $failed")
+}
+
+/// Tells the agent of a thread about its pull request. Notes that first, so that it is told once even if sending fails.
+pub fn Engine.tell_of_pull(mut e: Engine, thread: str, told: Vec<str>, since: u64, said: Vec<str>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let failed = try {
+        e.order(.Told { thread: thread.clone(), told: told.clone(), since })?
+        for text in said { e.order(.Send { thread: thread.clone(), text: text.clone(), attachments: [], delivery: .Queue })? }
+        return
+    } catch { crucibled.Refusal { message, .. } => message, std.Malformed { .. } => "it is not known", std.json.Bad { .. } => "it is not known" }
+    crucibled.log.note(e.log, "thread $thread: could not tell its agent about its pull request: $failed")
+}
+
 /// Means another repository of the thread's project instead. No state of the others is kept with a turn, and a worktree
 /// has only the files of its own repository.
 pub fn Engine.go_within(e: Engine, mut place: crucibled.desk.Place, repository: str) fails { crucibled.Refusal } {

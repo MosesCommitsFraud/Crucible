@@ -17,8 +17,8 @@ priv const RARE: [str; 9] = [
 
 /// The groups whose tools this daemon has. The others are neither listed nor found, and a call is told that there is no
 /// such tool. Whoever adds one of them names it here, sees to it in [[group]] and [[carry_out]], and that is all.
-/// GAP: `machines`, `models`, `model-control`, `vms`, `vm-control`, `forge`, `forge-write` and `browser`.
-priv const THERE: [str; 7] = ["threads", "storage", "thread-control", "projects", "mcp-control", "agents", "machine"]
+/// GAP: `models`, `model-control`, `forge`, `forge-write` and `browser`.
+priv const THERE: [str; 10] = ["threads", "storage", "thread-control", "projects", "mcp-control", "agents", "machine", "machines", "vms", "vm-control"]
 
 priv fn is_there(tool: str) -> bool { among(THERE, group(tool)) }
 
@@ -44,7 +44,7 @@ fn group(tool: str) -> str {
         "write_pull_request_guides" | "link_pull_request" | "unlink_pull_request" | "link_issue" | "unlink_issue" => "forge",
         "create_issue" | "change_issue" | "comment" | "open_pull_request" | "change_pull_request" => "forge-write",
         "review_pull_request" | "merge_pull_request" | "rerun_check" | "watch_pull_request" => "forge-write",
-        _ => if std.text.starts_with(tool, "browser_") { "browser" } else { "agents" },
+        _ => if std.text.starts_with(tool, "browser_") { "browser" } else if crucibled.machines.is_tool(tool) { "machines" } else { "agents" },
     }
 }
 
@@ -198,6 +198,7 @@ fn seen(engine: crucibled.engine.Engine, thread: str) -> Vec<Tool> {
         if !is_there(it.name) || off.contains(group) || among(RARE, group) && !found.contains(it.name) { continue }
         all.push(it)
     }
+    if !off.contains("machines") { for it in move crucibled.own_machines.listed(engine.machines.all) { all.push(it) } }
     all
 }
 

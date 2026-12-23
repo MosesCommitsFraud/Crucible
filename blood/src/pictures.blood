@@ -161,7 +161,7 @@ priv fn Shop.fit(mut s: Shop, bytes: [u8], kind: str, whole: bool) -> Fit needs 
         it = 0
         let done = crucibled.win.Sys.image_scaler(s.factory, mut it)
         let scaler = s.took("the scaler", done, it)?
-        went("scaling", crucibled.win.Sys.scale_image(scaler, image, part(width, most), part(height, most), 4))?
+        went("scaling", crucibled.win.Sys.scale_image(scaler, image, part(width, most, SIDE), part(height, most, SIDE), 4))?
         // It would do it all again for each that asks.
         it = 0
         let done = crucibled.win.Sys.image_in_memory(s.factory, scaler, 2, mut it)
@@ -176,7 +176,7 @@ priv fn Shop.fit(mut s: Shop, bytes: [u8], kind: str, whole: bool) -> Fit needs 
     .Smaller { kind: "jpeg", bytes: s.written(three, JPEG)? }
 }
 
-priv fn part(side: u32, most: u64) -> u32 { std.num.max((side.to_u64() * SIDE.to_u64() + most / 2) / most, 1).to_u32() }
+priv fn part(side: u32, most: u64, edge: u32) -> u32 { std.num.max((side.to_u64() * edge.to_u64() + most / 2) / most, 1).to_u32() }
 
 priv fn size(image: u64) -> (u32, u32) needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
     let (width, height) = (0u32, 0u32)
@@ -269,4 +269,69 @@ test "what is transparent becomes white" {
     let pixels: Vec<u8> = [0, 0, 0, 0, 0, 10, 0, 255, 100, 0, 200, 51]
     whiten(mut pixels)
     assert pixels == [255, 255, 255, 255, 0, 10, 0, 255, 224, 204, 244, 255]
+}
+
+/// Pixels of three bytes, red first, and of four, of which the last says nothing.
+priv const RED_FIRST: [u8; 16] = [0x24, 0xc3, 0xdd, 0x6f, 0x03, 0x4e, 0xfe, 0x4b, 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0d]
+priv const RED_FIRST_FOUR: [u8; 16] = [0x95, 0x6b, 0x8c, 0xd9, 0xfe, 0x3e, 0xd6, 0x47, 0xbb, 0x25, 0xeb, 0x17, 0x48, 0xab, 0x0c, 0xf1]
+
+/// Pixels as a PNG that is no wider and no higher than `edge`. Each has three bytes, red, green and blue, or with `four`
+/// one more that says nothing.
+pub fn drawn(width: u32, height: u32, four: bool, pixels: [u8], edge: u32) -> Option<Vec<u8>> needs { crucibled.win.Sys } {
+    if width == 0 || height == 0 { return .None }
+    let _ = crucibled.win.Sys.begin_objects(0, 0)
+    let shop = Shop { factory: 0, held: [] }
+    let made: Option<Vec<u8>> = try {
+        let it = 0u64
+        let done = crucibled.win.Sys.image_factory(0x237, mut it)
+        shop.factory = shop.took("the factory", done, it)?
+        it = 0
+        let row = if four { width * 4 } else { width * 3 }
+        let done = crucibled.win.Sys.image_of(shop.factory, width, height, if four { RED_FIRST_FOUR } else { RED_FIRST }, row, row * height, pixels, mut it)
+        .Some(shop.shrunk(shop.took("an image", done, it)?, edge)?)
+    } catch { crucibled.win.Refused { .. } => .None }
+    shop.close()
+    crucibled.win.Sys.end_objects()
+    made
+}
+
+/// An image that is a file as such a PNG.
+pub fn redrawn(bytes: [u8], edge: u32) -> Option<Vec<u8>> needs { crucibled.win.Sys } {
+    let .Some(kind) = crucibled.speech.media(bytes) else { return .None }
+    if kind == "image/png" && !is_complete(bytes) { return .None }
+    let _ = crucibled.win.Sys.begin_objects(0, 0)
+    let shop = Shop { factory: 0, held: [] }
+    let made: Option<Vec<u8>> = try { shop.opened(bytes, edge)? } catch { crucibled.win.Refused { .. } => .None }
+    shop.close()
+    crucibled.win.Sys.end_objects()
+    made
+}
+
+priv fn Shop.opened(mut s: Shop, bytes: [u8], edge: u32) -> Option<Vec<u8>> needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
+    let it = 0u64
+    let done = crucibled.win.Sys.image_factory(0x237, mut it)
+    s.factory = s.took("the factory", done, it)?
+    let file = s.took("the memory", 0, crucibled.win.Sys.memory_stream(bytes, bytes.len().to_u32()))?
+    it = 0
+    let done = crucibled.win.Sys.image_decoder(s.factory, file, 0, 0, mut it)
+    let decoder = s.took("the decoder", done, it)?
+    it = 0
+    let done = crucibled.win.Sys.image_frame(decoder, 0, mut it)
+    let frame = s.took("the image", done, it)?
+    let (width, height) = size(frame)?
+    if width.to_u64() * height.to_u64() * 4 > MEMORY || width == 0 || height == 0 { return .None }
+    .Some(s.shrunk(frame, edge)?)
+}
+
+priv fn Shop.shrunk(mut s: Shop, image: u64, edge: u32) -> Vec<u8> needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
+    let image = s.like(image, THREE)?
+    let (width, height) = size(image)?
+    let most = std.num.max(width, height).to_u64()
+    if most <= edge.to_u64() { return s.written(image, PNG)? }
+    let it = 0u64
+    let done = crucibled.win.Sys.image_scaler(s.factory, mut it)
+    let scaler = s.took("the scaler", done, it)?
+    // 3 takes the mean of all pixels that become one, so that thin lines and letters stay.
+    went("scaling", crucibled.win.Sys.scale_image(scaler, image, part(width, most, edge), part(height, most, edge), 3))?
+    s.written(scaler, PNG)?
 }

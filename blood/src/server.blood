@@ -226,6 +226,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
     let rounds = crucibled.rounds.Rounds.new()
     hands.renew(engine)
     loop {
+        engine.machines.renew(common)
         while listener.is_ready() { welcome(mut listener, mut port, mut clients)? }
         let next = agents.wake(mut port, mut engine)
         for client in mut clients { client.told_of(mut agents) }

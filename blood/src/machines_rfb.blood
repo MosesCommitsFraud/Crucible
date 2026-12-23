@@ -1,0 +1,233 @@
+/// A screen as VNC sends it (RFB 3.8), for the pictures that agents get: raw pixels, copied rectangles, and a screen that
+/// changes its size. Bytes go in as they come. As in Rust (`crates/client/src/rfb.rs`), but the daemon has signed in
+/// already.
+namespace crucibled.machines
+
+/// What became of the bytes. The size and the name alone are no change of the picture.
+@derive(std.Eq, std.Show)
+enum Seen { Nothing, Changed, Refused(str) }
+
+struct Session {
+    /// What came and is not used yet, from `at` on.
+    taken: std.bytes.Bytes,
+    priv at: u64,
+    priv runs: bool,
+    width: u64,
+    height: u64,
+    /// Red, green, blue and one byte that says nothing, rows top first.
+    pixels: std.bytes.Bytes,
+    /// To send to the machine.
+    out: std.bytes.Bytes,
+    /// Rectangles still to come in the update that is read now.
+    priv rects: u64,
+}
+
+/// 32 bits, little endian, red in the lowest byte. Then each pixel arrives as it is kept.
+priv const PIXEL_FORMAT: [u8; 16] = [32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 0, 8, 16, 0, 0, 0]
+priv const RAW: u32 = 0
+priv const COPY: u32 = 1
+/// -223
+priv const DESKTOP_SIZE: u32 = 0xFFFF_FF21
+
+/// Begins by saying that others who look at the screen stay.
+fn Session.new() -> Session {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(1)
+    Session { taken: std.bytes.Bytes.new(), at: 0, runs: false, width: 0, height: 0, pixels: std.bytes.Bytes.new(), out, rects: 0 }
+}
+
+priv fn Session.has(s: Session, count: u64) -> bool { s.taken.len() - s.at >= count }
+priv fn Session.byte(s: Session, at: u64) -> u64 { s.taken.byte(s.at + at).to_u64() }
+priv fn Session.word(s: Session, at: u64) -> u64 { s.byte(at) << 8 | s.byte(at + 1) }
+priv fn Session.long(s: Session, at: u64) -> u64 { s.word(at) << 16 | s.word(at + 2) }
+
+/// Takes in what was added to `taken`.
+fn Session.go_on(mut s: Session) -> Seen {
+    let seen: Seen = .Nothing
+    loop {
+        let before = s.at
+        match s.step() {
+            .Nothing => if s.at == before { break },
+            .Changed => seen = .Changed,
+            .Refused(why) => return .Refused(why),
+        }
+    }
+    s.taken.consume(s.at)
+    s.at = 0
+    seen
+}
+
+priv fn Session.step(mut s: Session) -> Seen { if !s.runs { s.begin() } else if s.rects > 0 { s.rect() } else { s.message() } }
+
+/// The size and the name of the screen.
+priv fn Session.begin(mut s: Session) -> Seen {
+    if !s.has(24) || !s.has(24 + s.long(20)) { return .Nothing }
+    let length = 24 + s.long(20)
+    s.resize(s.word(0), s.word(2))
+    s.at += length
+    for _ in 0..4u64 { s.out.push_byte(0) }
+    s.out.push_bytes(PIXEL_FORMAT)
+    s.out.push_byte(2)
+    s.out.push_byte(0)
+    s.out.push_u16_be(3)
+    for it in [RAW, COPY, DESKTOP_SIZE] { s.out.push_u32_be(it) }
+    s.request(false)
+    s.runs = true
+    .Nothing
+}
+
+/// It starts black.
+priv fn Session.resize(mut s: Session, width: u64, height: u64) {
+    s.width = width
+    s.height = height
+    s.pixels = std.bytes.Bytes.zeroed(width * height * 4)
+}
+
+/// Asks for what changed, or for everything.
+priv fn Session.request(mut s: Session, changes: bool) {
+    s.out.push_byte(3)
+    s.out.push_byte(if changes { 1 } else { 0 })
+    s.out.push_u32_be(0)
+    s.out.push_u16_be(s.width.to_u16())
+    s.out.push_u16_be(s.height.to_u16())
+}
+
+priv fn Session.message(mut s: Session) -> Seen {
+    if !s.has(1) { return .Nothing }
+    match s.byte(0) {
+        // An update, and how many rectangles follow.
+        0 => if s.has(4) {
+            s.rects = s.word(2)
+            s.at += 4
+            if s.rects == 0 { s.request(true) }
+        },
+        // Colours for a palette that nobody asked for.
+        1 => if s.has(6) && s.has(6 + s.word(4) * 6) { s.at += 6 + s.word(4) * 6 },
+        // A bell.
+        2 => s.at += 1,
+        // Text that was copied there.
+        3 => if s.has(8) && s.has(8 + s.long(4)) { s.at += 8 + s.long(4) },
+        other => return .Refused("the screen sent message $other, which Crucible does not know"),
+    }
+    .Nothing
+}
+
+priv fn Session.fits(s: Session, x: u64, y: u64, width: u64, height: u64) -> bool { x + width <= s.width && y + height <= s.height }
+
+priv fn Session.rect(mut s: Session) -> Seen {
+    if !s.has(12) { return .Nothing }
+    let (x, y, width, height, kind) = (s.word(0), s.word(2), s.word(4), s.word(6), s.long(8).to_u32())
+    let stride = s.width * 4
+    match kind {
+        RAW => {
+            if !s.has(12 + width * height * 4) { return .Nothing }
+            if !s.fits(x, y, width, height) { return .Refused("the screen sent pixels outside of itself") }
+            for row in 0..height { s.pixels.copy_from_slice((y + row) * stride + x * 4, s.taken.view_of(), s.at + 12 + row * width * 4, width * 4) }
+            s.at += 12 + width * height * 4
+        },
+        COPY => {
+            if !s.has(16) { return .Nothing }
+            let (from_x, from_y) = (s.word(12), s.word(14))
+            if !s.fits(x, y, width, height) || !s.fits(from_x, from_y, width, height) { return .Refused("the screen copied pixels outside of itself") }
+            // Both may lie over each other, so no row is written before it was read.
+            for i in 0..height {
+                let row = if y > from_y { height - 1 - i } else { i }
+                s.pixels.copy_within((y + row) * stride + x * 4, (from_y + row) * stride + from_x * 4, width * 4)
+            }
+            s.at += 16
+        },
+        DESKTOP_SIZE => {
+            s.resize(width, height)
+            s.at += 12
+        },
+        other => return .Refused("the screen sent pixels as ${signed(other)}, which Crucible did not ask for"),
+    }
+    s.rects -= 1
+    // A picture is shown once all of its rectangles are there.
+    if s.rects > 0 { return .Nothing }
+    s.request(true)
+    if kind == DESKTOP_SIZE { .Nothing } else { .Changed }
+}
+
+/// Where the pointer is, and which buttons are held: 1 left, 2 middle, 4 right, 8 and 16 the wheel.
+fn Session.pointer(mut s: Session, x: u16, y: u16, buttons: u8) {
+    if !s.runs { return }
+    s.out.push_byte(5)
+    s.out.push_byte(buttons)
+    s.out.push_u16_be(std.num.min(x.to_u64(), s.width.saturating_sub(1)).to_u16())
+    s.out.push_u16_be(std.num.min(y.to_u64(), s.height.saturating_sub(1)).to_u16())
+}
+
+/// A key as X11 names it.
+fn Session.key(mut s: Session, symbol: u32, down: bool) {
+    if !s.runs { return }
+    s.out.push_byte(4)
+    s.out.push_byte(if down { 1 } else { 0 })
+    s.out.push_u16_be(0)
+    s.out.push_u32_be(symbol)
+}
+
+/// The X11 name of a character: Latin-1 as it is, the rest of Unicode above `0x0100_0000`.
+fn keysym(sign: u32) -> u32 { if sign >= 0x20 && sign <= 0x7E || sign >= 0xA0 && sign <= 0xFF { sign } else { 0x0100_0000 + sign } }
+
+/// Feeds it.
+priv fn Session.hears(mut s: Session, bytes: Vec<u8>) -> Seen {
+    s.taken.push_bytes(bytes)
+    s.go_on()
+}
+
+priv fn Session.says(mut s: Session) -> Vec<u8> {
+    let all = s.out.view_of().to_vec()
+    s.out.clear()
+    all
+}
+
+/// A screen of 4 by 2 called `vm`.
+priv fn greeted() -> Session {
+    let s = Session.new()
+    assert s.says() == [1]
+    // In two parts, as it may come.
+    assert s.hears([0, 4, 0, 2, 32, 24, 0, 1, 0, 255]) == .Nothing
+    assert s.hears([0, 255, 0, 255, 16, 8, 0, 0, 0, 0, 0, 0, 0, 2, 'v', 'm']) == .Nothing
+    let out = s.says()
+    assert out[0..4] == [0u8, 0, 0, 0] && out[4..20] == PIXEL_FORMAT && out[20..24] == [2u8, 0, 0, 3]
+    assert out[24..36] == [0u8, 0, 0, 0, 0, 0, 0, 1, 255, 255, 255, 33] && out[36..46] == [3u8, 0, 0, 0, 0, 0, 0, 4, 0, 2]
+    s
+}
+
+test "pixels arrive raw and copied" {
+    let s = greeted()
+    // One red pixel at (1, 0), copied to (2, 1).
+    let update: Vec<u8> = [0, 0, 0, 2, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 255, 0, 0, 0, 0, 2, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0]
+    assert s.hears(update) == .Changed
+    let seen = s.pixels.view_of()
+    assert seen[4..8] == [255u8, 0, 0, 0] && seen[24..28] == [255u8, 0, 0, 0] && seen[0..4] == [0u8, 0, 0, 0]
+    // Then it asks for what changes next.
+    assert s.says() == [3, 1, 0, 0, 0, 0, 0, 4, 0, 2]
+}
+
+test "the screen may change its size" {
+    let s = greeted()
+    assert s.hears([0, 0, 0, 1, 0, 0, 0, 0, 0, 8, 0, 6, 0xFF, 0xFF, 0xFF, 0x21]) == .Nothing
+    assert s.width == 8 && s.height == 6 && s.pixels.len() == 192
+    assert s.says() == [3, 1, 0, 0, 0, 0, 0, 8, 0, 6]
+}
+
+test "pixels outside of the screen are refused" {
+    let s = greeted()
+    assert s.hears([0, 0, 0, 1, 0, 3, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]) is .Refused(_)
+    let s = greeted()
+    assert s.hears([9]) == .Refused("the screen sent message 9, which Crucible does not know")
+}
+
+test "the pointer and keys are sent once it runs" {
+    let s = Session.new()
+    s.out.clear()
+    s.pointer(1, 1, 1)
+    assert s.says().len() == 0
+    let s = greeted()
+    s.pointer(9, 1, 1)
+    s.key(keysym('a'), true)
+    assert s.says() == [5, 1, 0, 3, 0, 1, 4, 1, 0, 0, 0, 0, 0, 0x61]
+    assert keysym(0xE4) == 0xE4 && keysym(0x20AC) == 0x0100_20AC
+}

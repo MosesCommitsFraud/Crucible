@@ -100,6 +100,7 @@ pub fn Engine.told(mut e: Engine, thread: crucibled.model.Thread, text: str) -> 
     if thread.restored { all = "$all\n\n$RESTORED" }
     if thread.ahead { all = "$all\n\n$AHEAD" }
     if thread.moved { all = "$all\n\n$MOVED ${thread.workdir} $MOVED_END" }
+    if crucibled.machines.note(e.machines.all, thread.work_on, thread.was_away) is .Some(place) { all = "$all\n\n$place" }
     if thread.dropped.len() > 0 { all = "$all\n\n${dropped(thread.dropped)}" }
     if thread.lost {
         let (turns, items) = e.said(thread.id)

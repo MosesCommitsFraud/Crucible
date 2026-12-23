@@ -191,13 +191,15 @@ pub fn Errand.tool(client: u64, id: u64, thread: str, name: str, given: str, ext
     Errand { client, id, call: "use_tool", payload: std.bytes.Bytes.new(), known: .Tool { thread: thread.clone(), name: name.clone(), given: given.clone(), extra: extra.clone() } }
 }
 
-/// One of them. Ends when there is nothing more to be done and nothing will come.
-pub fn work(errands: std.sync.Channel<Errand>, done: std.sync.Channel<crucibled.desk.Done>, bell: crucibled.win.Bell, common: crucibled.common.Common)
+/// One of the crew. Ends when there is nothing more to be done and nothing will come.
+pub fn work(crew: crucibled.crew.Crew, kind: crucibled.crew.Kind, errands: std.sync.Channel<Errand>, done: std.sync.Channel<crucibled.desk.Done>, bell: crucibled.win.Bell, common: crucibled.common.Common)
     needs { std.tasks.Tasks, crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     loop {
         let errand = errands.recv() catch { std.sync.ChannelClosed { .. } => return }
+        crew.leave(kind)
         done.send(errand.run(common))
         bell.ring()
+        crew.back(kind)
     }
 }
 

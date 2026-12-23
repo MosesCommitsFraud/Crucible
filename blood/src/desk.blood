@@ -275,13 +275,15 @@ pub fn tell(results: std.sync.Channel<Done>, bell: crucibled.win.Bell, number: u
 /// Whether nobody waits any more for what is being done under this number.
 pub fn is_stopped(stops: std.sync.Mutex<Vec<u64>>, number: u64) -> bool { stops.with { mut all => all.contains(number) } }
 
-/// One of them. Ends when there is nothing more to be done and nothing will come.
-pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, bell: crucibled.win.Bell, stops: std.sync.Mutex<Vec<u64>>, common: crucibled.common.Common)
+/// One of the crew. Ends when there is nothing more to be done and nothing will come.
+pub fn work(crew: crucibled.crew.Crew, jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, bell: crucibled.win.Bell, stops: std.sync.Mutex<Vec<u64>>, common: crucibled.common.Common)
     needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     loop {
         let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => return }
+        crew.leave(.Desk)
         done.send(move job.carry_out(done, bell, stops, common))
         bell.ring()
+        crew.back(.Desk)
     }
 }
 

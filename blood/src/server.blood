@@ -179,16 +179,12 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
     defer std.sync.Channel.release(move results)
     let stops = std.sync.Mutex.new<Vec<u64>>([])
     defer { let _ = std.sync.Mutex.into_inner(move stops) }
+    let crew = crucibled.crew.Crew.new()
+    defer crucibled.crew.Crew.close(move crew)
     scope {
-        let a = fork { crucibled.desk.work(jobs, results, bell, stops, common) }
-        let b = fork { crucibled.desk.work(jobs, results, bell, stops, common) }
-        let c = fork { crucibled.desk.work(jobs, results, bell, stops, common) }
-        let d = fork { crucibled.desk.work(jobs, results, bell, stops, common) }
-        let runners: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
         let llama = fork { crucibled.llama.work(common) }
-        for _ in 0..crucibled.errands.MOST { runners.push(fork { crucibled.errands.work(errands, results, bell, common) }) }
         let browsers = fork { crucibled.browser.tend(common, results) }
-        for _ in 0..crucibled.machines.WORKERS { runners.push(fork { crucibled.errands.work(common.afar, results, bell, common) }) }
+        let workers = fork { crucibled.crew.lead(crew, jobs, errands, results, bell, stops, common) }
         let failed = try {
             let busy = listen(mut port, mut listener, bell, jobs, errands, common, results, stops, about, hello, folder, log)? || common.browser.is_busy()
             common.browser.end()
@@ -203,12 +199,9 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
         errands.close()
         common.browser.end()
         common.ends()
-        std.tasks.Task.join_ok(move a)
-        std.tasks.Task.join_ok(move b)
-        std.tasks.Task.join_ok(move c)
-        std.tasks.Task.join_ok(move d)
+        crew.wanted.close()
         std.tasks.Task.join_ok(move llama)
-        for it in move runners { std.tasks.Task.join_ok(move it) }
+        std.tasks.Task.join_ok(move workers)
         std.tasks.Task.join_ok(move browsers)
         failed
     }

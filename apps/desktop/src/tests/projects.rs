@@ -273,7 +273,7 @@ fn an_action_of_the_repository_does_nothing_before_the_user_took_it_over() {
         window.settle();
         assert!(window.rt.state.actions().is_empty());
 
-        window.press_on("menu", |it| it.path.ends_with("/offered-actions"));
+        window.press_on("menu", |it| it.path.ends_with("/offered-actions-trigger"));
         window.settle();
         window.press_on("offered", |it| it.path.ends_with("/offered-0"));
         window.settle();

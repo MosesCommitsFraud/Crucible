@@ -5861,6 +5861,9 @@ fn a_project_without_threads_leaves_the_list() {
         window.rt.state.archive(thread);
         window.until(|app| app.state.threads[&thread].state == ThreadState::Archived);
         remove(&mut window);
+        // Nothing goes before the user is sure.
+        assert_eq!(window.rt.state.state.projects.len(), 1);
+        window.click("/buttons/act");
         window.until(|app| app.state.projects.is_empty());
         assert!(folder.path().is_dir());
     });

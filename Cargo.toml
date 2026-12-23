@@ -64,7 +64,6 @@ toml = "1"
 uuid = { version = "1", features = ["serde", "v7"] }
 windows = { version = "0.62", features = ["Data_Pdf", "Foundation", "Storage_Streams"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_Threading"] }
-zstd = { version = "0.13", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -20,7 +20,9 @@ const ADDRESS: &str =
 const FILE: &str = "model-prices.json";
 /// It is a fourth of that. More is something else.
 const LARGEST: usize = 32 << 20;
+/// How long the user waits for it, and how long it may take.
 const PATIENCE: Duration = Duration::from_secs(10);
+const LONGEST: Duration = Duration::from_secs(60);
 /// How long it is good for.
 const FRESH: Time = 24 * 3_600_000;
 /// At least this long passes between two attempts.
@@ -144,6 +146,9 @@ impl Model {
     }
 }
 
+/// Names that stand for no model in particular, so no list has a price for them.
+const NO_MODEL: &[&str] = &["", "<synthetic>", "default", "fable", "haiku", "opus", "sonnet"];
+
 type Models = BTreeMap<String, Model>;
 
 /// The models of their makers by their names alone. The list also names them as `maker/model`, and some only stand
@@ -181,6 +186,9 @@ fn models(text: &str) -> Option<Models> {
 struct Kept {
     at: Time,
     models: Models,
+    /// Models that it did not know. Another one is a reason to fetch it early, these are not.
+    #[serde(default)]
+    unheard: HashSet<String>,
 }
 
 #[derive(Default)]
@@ -189,8 +197,6 @@ struct State {
     opened: bool,
     kept: Arc<Kept>,
     tried: Time,
-    /// Models that a list did not know either.
-    unheard: HashSet<String>,
 }
 
 pub struct Listed {
@@ -233,12 +239,26 @@ impl Listed {
         History { price: Arc::new(price), ..history }
     }
 
-    /// Fetches the list if that may help models without a price, or if it was needed and is old. Says whether there are other prices now.
-    pub async fn ask(&self, unpriced: &HashSet<String>, now: Time) -> bool {
+    /// Fetches the list if that may help models without a price, or if it was needed and is old. Says whether what was
+    /// priced before is to be priced anew. A slow connection goes on fetching after that, for the next time.
+    pub async fn ask(self: &Arc<Self>, unpriced: &HashSet<String>, now: Time) -> bool {
+        let named = |it: &&String| !NO_MODEL.contains(&it.split('[').next().unwrap_or_default());
+        let unpriced: Vec<String> = unpriced.iter().filter(named).cloned().collect();
+        let (it, wanted) = (self.clone(), unpriced.clone());
+        let fetching = tokio::spawn(async move { it.fetch(&wanted, now).await });
+        let other = matches!(tokio::time::timeout(PATIENCE, fetching).await, Ok(Ok(true)));
+        // Someone else may have fetched it since these were priced.
+        let kept = self.state().kept.clone();
+        other || unpriced.iter().any(|it| find(&kept.models, it).is_some())
+    }
+
+    async fn fetch(&self, unpriced: &[String], now: Time) -> bool {
         let _turn = self.turn.lock().await;
         let due = |state: &State| {
-            let new = unpriced.iter().any(|it| !state.unheard.contains(it));
-            let old = now.saturating_sub(state.kept.at) >= FRESH;
+            let kept = &state.kept;
+            let new =
+                unpriced.iter().any(|it| !kept.unheard.contains(it) && find(&kept.models, it).is_none());
+            let old = now.saturating_sub(kept.at) >= FRESH;
             let needed = !unpriced.is_empty() || self.used.load(Ordering::Relaxed);
             needed && (new || old) && now.saturating_sub(state.tried) >= APART
         };
@@ -250,7 +270,7 @@ impl Listed {
             state.tried = now;
         }
         let asked = Asked { method: "GET", url: &self.address, headers: &[], body: None };
-        let answer = send_for(asked, PATIENCE).await.ok().filter(|it| it.status == 200);
+        let answer = send_for(asked, LONGEST).await.ok().filter(|it| it.status == 200);
         let new = answer.filter(|it| it.text.len() <= LARGEST).and_then(|it| models(&it.text));
         let Some(models) = new else {
             log::info!("the list with the prices of models could not be read");
@@ -258,9 +278,10 @@ impl Listed {
         };
         self.used.store(false, Ordering::Relaxed);
         let mut state = self.state();
-        state.unheard = unpriced.iter().filter(|it| find(&models, it).is_none()).cloned().collect();
+        let unheard = state.kept.unheard.iter().chain(unpriced).filter(|it| find(&models, it).is_none());
+        let unheard = unheard.cloned().collect();
         let other = state.kept.models != models;
-        state.kept = Arc::new(Kept { at: now, models });
+        state.kept = Arc::new(Kept { at: now, models, unheard });
         let written = serde_json::to_vec(&*state.kept).map_err(Into::into);
         if let Err(error) = written.and_then(|it| std::fs::write(&self.file, it)) {
             log::warn!("the prices of models are not kept: {error}");
@@ -365,7 +386,7 @@ mod tests {
             }
         });
         let asked = || asked.load(std::sync::atomic::Ordering::SeqCst);
-        let listed = Listed { address, ..Listed::new(&profile) };
+        let listed = Arc::new(Listed { address, ..Listed::new(&profile) });
         let names = |names: &[&str]| names.iter().map(|it| (*it).to_owned()).collect::<HashSet<_>>();
         let history = || History {
             folders: Vec::new(),
@@ -383,11 +404,17 @@ mod tests {
         let start = 100 * FRESH;
         assert!(!listed.ask(&names(&[]), start).await);
         assert_eq!((asked(), price(&listed, "new-1")), (0, None), "every model has a price");
+        assert!(!listed.ask(&names(&["<synthetic>", "opus[1m]"]), start).await);
+        assert_eq!(asked(), 0, "these are no models");
         assert!(listed.ask(&names(&["new-1", "secret"]), start).await);
+        assert!(listed.ask(&names(&["new-1"]), start).await, "it is known by now");
         assert_eq!((asked(), price(&listed, "new-1"), price(&listed, "known")), (1, Some(2e-6), Some(7.0)));
         // One that is not on the list either is looked for again only with a newer list.
-        assert!(!listed.ask(&names(&["secret"]), start + APART).await);
-        assert_eq!(asked(), 1);
+        let again = Arc::new(Listed { address: listed.address.clone(), ..Listed::new(&profile) });
+        for of in [&listed, &again] {
+            assert!(!of.ask(&names(&["secret"]), start + APART).await);
+            assert_eq!(asked(), 1);
+        }
         assert!(!listed.ask(&names(&["secret", "later"]), start + APART).await);
         assert_eq!(asked(), 2);
         assert!(!listed.ask(&names(&["later"]), start + APART + 1).await);

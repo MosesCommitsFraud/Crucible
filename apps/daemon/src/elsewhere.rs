@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use crucible_agent::history::{Answer, Conversation, History, PACKED, Speed, Tokens, key};
+use crucible_agent::history::{Answer, Conversation, History, Speed, Tokens, key};
 use crucible_client::Profile;
 use crucible_proto::{Account, Elsewhere, Failure, FailureKind, KindCosts, Prices, Records, Time, Use};
 use serde::{Deserialize, Serialize};
@@ -278,7 +278,7 @@ impl Reading {
         let mut jobs = Vec::new();
         for source in sources {
             let mut files = Vec::new();
-            source.history.folders.iter().for_each(|it| conversations(it, true, &mut files));
+            source.history.folders.iter().for_each(|it| conversations(it, &mut files));
             for (path, about) in files {
                 let (size, changed) = (about.len(), about.modified().ok());
                 if changed.is_some_and(|it| it < since) || !found.insert(path.clone()) {
@@ -393,20 +393,14 @@ fn read(path: &Path, source: &Source, before: Option<Conversation>) -> std::io::
     Ok(conversation)
 }
 
-fn lines(path: &Path, packed: bool) -> bool {
-    let ends = |path: &Path, with: &str| path.extension().is_some_and(|it| it == with);
-    ends(path, "jsonl")
-        || packed && ends(path, PACKED) && path.file_stem().is_some_and(|it| ends(it.as_ref(), "jsonl"))
-}
-
-/// All files of lines below a folder, `packed` ones as well. One that is not there has none.
-pub fn conversations(folder: &Path, packed: bool, found: &mut Vec<(PathBuf, Metadata)>) {
+/// All files of lines below a folder. One that is not there has none.
+pub fn conversations(folder: &Path, found: &mut Vec<(PathBuf, Metadata)>) {
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         // Does not follow links, so it comes to an end.
         let (path, Ok(about)) = (entry.path(), entry.metadata()) else { continue };
         if about.is_dir() {
-            conversations(&path, packed, found);
-        } else if about.is_file() && lines(&path, packed) {
+            conversations(&path, found);
+        } else if about.is_file() && path.extension().is_some_and(|it| it == "jsonl") {
             found.push((path, about));
         }
     }
@@ -499,16 +493,6 @@ mod tests {
         // What was said is not kept.
         let kept = std::fs::read_to_string(profile.data().join(KEPT)).unwrap();
         assert!(kept.lines().count() >= 5 && !kept.contains("one.jsonl"), "{kept}");
-
-        // One that was packed meanwhile is the same.
-        std::fs::create_dir_all(&folder).unwrap();
-        let packed =
-            zstd::encode_all(format!("{first}s e {} m\ns f {} m\n", hour(53), hour(54)).as_bytes(), 0);
-        std::fs::write(folder.join("one.jsonl.zst"), packed.unwrap()).unwrap();
-        std::fs::write(folder.join("other.zst"), "s z 1 m\n").unwrap();
-        let more = [&later[..], &[(hour(54), 1, 10, Some(0.5))]].concat();
-        assert_eq!(said(&reading.spent(&sources, &own, &Prices::default(), hour(52))), more);
-        std::fs::remove_dir_all(&folder).unwrap();
 
         // Long ago is forgotten.
         let mut reading = Reading::open(&profile, hour(53) + KEEP + 1).unwrap();

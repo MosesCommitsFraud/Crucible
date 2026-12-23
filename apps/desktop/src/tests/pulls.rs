@@ -86,8 +86,9 @@ fn what_the_pointer_or_the_keyboard_rests_on_is_there_when_it_is_opened() {
     let of = |number| crucible_proto::LinkKey { project, issue: false, number };
     let rest = |window: &mut Window, after: Time| {
         window.rt.update(|app, tx| {
-            app.keep_ahead(1_000_000, tx);
-            app.keep_ahead(1_000_000 + after, tx);
+            let now = (app.clock)();
+            app.keep_ahead(now, tx);
+            app.keep_ahead(now + after, tx);
         });
         window.rt.state.rested_on()
     };

@@ -297,7 +297,7 @@ async fn repositories_inside_stay_as_they_are() {
     let root = dir.path();
     repository_in(root).await;
     std::fs::write(root.join(".gitignore"), "ignored\n").unwrap();
-    assert!(inner_repositories(root).await.unwrap().is_empty());
+    assert!(inner_repositories(root, "HEAD").await.unwrap().is_empty());
     for inner in ["tools/one", "ignored"] {
         std::fs::create_dir_all(root.join(inner)).unwrap();
         repository_in(&root.join(inner)).await;
@@ -306,7 +306,7 @@ async fn repositories_inside_stay_as_they_are() {
     say(&root.join("empty"), &["init", "--quiet"]).await;
     std::fs::write(root.join("empty/file"), "one").unwrap();
     checkpoint(root, "refs/crucible/a").await.unwrap();
-    assert_eq!(inner_repositories(root).await.unwrap(), ["empty", "tools/one"]);
+    assert_eq!(inner_repositories(root, "HEAD").await.unwrap(), ["empty", "tools/one"]);
 
     for changed in ["file", "tools/one/file", "empty/file"] {
         std::fs::write(root.join(changed), "other").unwrap();

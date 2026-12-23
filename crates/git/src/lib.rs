@@ -2,6 +2,7 @@
 //! and sign-ins apply as they do in a terminal.
 
 mod blame;
+mod checkpoint;
 mod clone;
 mod comparing;
 mod credits;
@@ -10,17 +11,21 @@ mod history;
 mod hooks;
 mod naming;
 mod outgoing;
+mod parts;
 mod picking;
 mod remotes;
 mod removal;
 mod revision;
+mod running;
 mod search;
 mod steps;
 mod study;
 mod summary;
 mod sync;
 mod template;
+mod turn;
 mod unsaved;
+mod warm;
 
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
@@ -32,7 +37,11 @@ use anyhow::{Context, Result, bail, ensure};
 use tempfile::TempDir;
 use tokio::process::Command;
 
+use checkpoint::{LASTING, replace, stage, staged, stands_in};
+use running::finished;
+
 pub use blame::{Chunk, blame};
+pub use checkpoint::{checkpoint, checkpoint_unless, restore};
 pub use clone::{clone, create, init, reach};
 pub use comparing::{Base, Beyond, base, beyond_base};
 pub use credits::{credits_agent, without_credits};
@@ -53,6 +62,7 @@ pub use study::{Differing, Part, Study, Wanted, find};
 pub use summary::{Summary, branch_summary, recent_titles, uncommitted_summary};
 pub use sync::{Tracking, bring, catch_up, fetch, forward, server_tip, sync, take_branch, tracking};
 pub use template::pull_template;
+pub use turn::changes_of_turn;
 pub use unsaved::{Keeping, unsaved, unsaved_but};
 
 /// The branch a folder is on, if it belongs to a repository.
@@ -213,6 +223,11 @@ async fn make_worktree(
         (_, Some(kept)) => {
             let then = run(repository, ["rev-parse", "--verify", "--quiet", &format!("{kept}^1")]).await?;
             let then = then.status.success().then(|| text(&then.stdout));
+            let then = match then {
+                // There was no commit yet that the branch could start at.
+                Some(then) if stands_in(repository, &then).await? => head(repository).await?,
+                then => then,
+            };
             if known {
                 // Once there are commits on the branch, they are what counts.
                 let kept = (then.is_some() && then == tip(repository, branch).await?).then_some(kept);
@@ -320,10 +335,26 @@ pub struct Changes {
 struct Scratch<'a> {
     folder: &'a Path,
     index: PathBuf,
+    /// The folder the user's own is in.
+    place: PathBuf,
+    /// What the paths in a patch begin with.
+    prefix: String,
     /// Where new objects go and where the known ones are, unless they belong in the repository.
     objects: Option<(PathBuf, OsString)>,
     _dir: TempDir,
 }
+
+/// Git only looks into a file that changed in the same second if the index is not newer than that.
+fn copy_index(from: &Path, to: &Path) -> Result<()> {
+    let copied = || {
+        let modified = std::fs::metadata(from)?.modified()?;
+        std::fs::copy(from, to)?;
+        std::fs::File::options().write(true).open(to)?.set_modified(modified)
+    };
+    copied().context("could not copy Git's index")
+}
+
+const ADD: &[&str] = &["add", "--all", "--ignore-errors", "--", "."];
 
 impl<'a> Scratch<'a> {
     async fn new(folder: &'a Path) -> Result<Self> {
@@ -333,15 +364,16 @@ impl<'a> Scratch<'a> {
         let dir = tempfile::tempdir().context("could not make a temporary folder")?;
         let index = dir.path().join("index");
         if original.exists() {
-            let copied = || {
-                let modified = std::fs::metadata(&original)?.modified()?;
-                std::fs::copy(&original, &index)?;
-                // Git only looks into a file that changed in the same second if the index is not newer than that.
-                std::fs::File::options().write(true).open(&index)?.set_modified(modified)
-            };
-            copied().context("could not copy Git's index")?;
+            copy_index(&original, &index)?;
         }
-        Ok(Self { folder, index, objects: None, _dir: dir })
+        let place = original.parent().context("Git's index is in no folder")?.to_owned();
+        Ok(Self { folder, index, place, prefix: String::new(), objects: None, _dir: dir })
+    }
+
+    /// Names the paths in patches as they are seen from the repository around this one.
+    fn below(mut self, prefix: &str) -> Self {
+        prefix.clone_into(&mut self.prefix);
+        self
     }
 
     /// Leaves nothing behind in the repository.
@@ -359,6 +391,10 @@ impl<'a> Scratch<'a> {
     /// Git, working with this copy.
     fn git(&self) -> Command {
         let mut command = git(self.folder);
+        // Told to be strict about the ends of lines, Git would take nothing at all because of a single file.
+        command.args(["-c", "core.safecrlf=false"]);
+        // What goes away again need not be on the disk.
+        command.args(if self.objects.is_some() { &["-c", "core.fsync=none"] } else { LASTING });
         command.env("GIT_INDEX_FILE", &self.index);
         if let Some((own, known)) = &self.objects {
             command.env("GIT_OBJECT_DIRECTORY", own).env("GIT_ALTERNATE_OBJECT_DIRECTORIES", known);
@@ -375,7 +411,14 @@ impl<'a> Scratch<'a> {
     /// Tells the copy about every file that is not ignored. What Git cannot take, such as a repository without
     /// a commit inside this one, is left out.
     async fn add(&self) -> Result<()> {
-        self.run(&["add", "--all", "--ignore-errors", "--", "."]).await.map(drop)
+        self.run(ADD).await.map(drop)
+    }
+
+    /// The same where it matters that nothing else is missing.
+    async fn add_whole(&self) -> Result<()> {
+        let added = self.run(ADD).await?;
+        // It goes on after what it cannot take, and says so with a one.
+        if added.status.code() == Some(1) { Ok(()) } else { done(added) }
     }
 
     /// Gives the files in the folder the content of this copy. They were kept under `before`, and only those at
@@ -392,6 +435,9 @@ impl<'a> Scratch<'a> {
 
     /// `range` is two commits, or `--cached` and the commit to compare this copy with.
     async fn diff(&self, range: &[&str], limit: usize, ignore_space: bool) -> Result<Changes> {
+        let (before, after) =
+            (format!("--src-prefix=a/{}", self.prefix), format!("--dst-prefix=b/{}", self.prefix));
+        let most = limit as u64;
         let patch = async |context: &str| {
             // The user's settings for diffs are meant for people, not for a program that reads them.
             let mut arguments = vec![
@@ -402,23 +448,25 @@ impl<'a> Scratch<'a> {
                 "--no-ext-diff",
                 "--no-textconv",
                 "--find-renames",
-                "--src-prefix=a/",
-                "--dst-prefix=b/",
+                &before,
+                &after,
                 context,
             ];
             arguments.extend(ignore_space.then_some("--ignore-all-space"));
             arguments.extend(range);
             arguments.extend(["--", "."]);
-            let output = self.run(&arguments).await?;
+            let mut command = self.git();
+            command.args(arguments);
+            // Nobody gets to see more, and it could be more than fits into memory.
+            let (output, whole) = running::within(command, running::LONGEST, most).await?;
             let patch = String::from_utf8_lossy(&output.stdout).into_owned();
-            done(output)?;
-            anyhow::Ok(patch)
+            if whole {
+                done(output)?;
+            }
+            anyhow::Ok(clip(patch, limit, whole))
         };
         let whole = patch("--unified=1000000").await?;
-        if whole.len() <= limit {
-            return Ok(Changes { patch: whole, cut: false });
-        }
-        Ok(clip(patch("--unified=3").await?, limit))
+        if whole.cut { patch("--unified=3").await } else { Ok(whole) }
     }
 }
 
@@ -427,9 +475,12 @@ impl<'a> Scratch<'a> {
 /// whole, so that a reader can unfold what stayed the same. With `ignore_space`, lines that differ only in spaces
 /// count as the same.
 pub async fn changes(folder: &Path, since: &str, limit: usize, ignore_space: bool) -> Result<Changes> {
-    let scratch = Scratch::new(folder).await?.without_a_trace().await?;
-    scratch.add().await?;
-    scratch.diff(&["--cached", since], limit, ignore_space).await
+    parts::together(folder, since, limit, |part| async move {
+        let scratch = Scratch::new(&part.folder).await?.without_a_trace().await?.below(&part.prefix);
+        scratch.add().await?;
+        scratch.diff(&["--cached", since], limit, ignore_space).await
+    })
+    .await
 }
 
 /// Makes what is not committed in the folder `from` in the folder `to` as well, which has another worktree of the
@@ -483,8 +534,8 @@ async fn uncommitted(folder: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Folders within this one that have a repository of their own. No checkpoint has what is in them.
-pub async fn inner_repositories(folder: &Path) -> Result<Vec<String>> {
+/// Folders within this one that have a repository of their own, and what was in them is not in the checkpoint `name`.
+pub async fn inner_repositories(folder: &Path, name: &str) -> Result<Vec<String>> {
     let scratch = Scratch::new(folder).await?.without_a_trace().await?;
     scratch.add().await?;
     let listed = async |arguments: &[&str]| {
@@ -503,6 +554,8 @@ pub async fn inner_repositories(folder: &Path) -> Result<Vec<String>> {
     let mut found: Vec<String> =
         paths.filter(|it| folder.join(it).join(".git").exists()).map(str::to_owned).collect();
     found.sort();
+    let kept = parts::with_checkpoint(folder, name).await?;
+    found.retain(|it| !kept.iter().any(|kept| kept.folder == folder.join(it)));
     Ok(found)
 }
 
@@ -514,7 +567,13 @@ pub async fn changes_between(
     limit: usize,
     ignore_space: bool,
 ) -> Result<Changes> {
-    Scratch::new(folder).await?.diff(&[from, to], limit, ignore_space).await
+    parts::together(folder, from, limit, |part| async move {
+        if !part.prefix.is_empty() && !known(&part.folder, to).await? {
+            return Ok(Changes::default());
+        }
+        Scratch::new(&part.folder).await?.below(&part.prefix).diff(&[from, to], limit, ignore_space).await
+    })
+    .await
 }
 
 /// What one commit changed, compared to the one before it, or to `since`. `None` if there is no such commit.
@@ -552,80 +611,31 @@ pub fn in_repository(folder: &Path) -> bool {
     folder.ancestors().any(|it| it.join(".git").exists())
 }
 
-/// Keeps how `folder` looks now under the reference `name`, which must not be a branch: a commit of all files
-/// that are not ignored. Its parents are what is checked out and, where that can be told, a commit of the index.
-/// Neither the files nor the index nor any branch change.
-pub async fn checkpoint(folder: &Path, name: &str) -> Result<()> {
-    let head = run(folder, ["rev-parse", "--verify", "HEAD^{commit}"]).await?;
-    let commit = text(&head.stdout);
-    done(head)?;
-    let keep = async |tree: Output, parents: &[&str]| {
-        let id = text(&tree.stdout);
-        done(tree)?;
-        let mut command = git(folder);
-        // Nobody sees these commits, and the user wrote none of them.
-        for role in ["AUTHOR", "COMMITTER"] {
-            command.env(format!("GIT_{role}_NAME"), "Crucible");
-            command.env(format!("GIT_{role}_EMAIL"), "checkpoint@crucible.invalid");
-        }
-        command.args(["commit-tree", &id, "-m", "Crucible checkpoint"]);
-        command.args(parents.iter().flat_map(|it| ["-p", it]));
-        let output = finished(command).await?;
-        let commit = text(&output.stdout);
-        done(output)?;
-        anyhow::Ok(commit)
-    };
-    let scratch = Scratch::new(folder).await?;
-    // Fails in the middle of a merge, when the index has no single version of a file.
-    let staged = keep(scratch.run(&["write-tree"]).await?, &[&commit]).await.ok();
-    scratch.add().await?;
-    let parents: Vec<&str> = [Some(commit.as_str()), staged.as_deref()].into_iter().flatten().collect();
-    let files = keep(scratch.run(&["write-tree"]).await?, &parents).await?;
-    done(run(folder, ["update-ref", name, &files]).await?)
-}
-
-/// Makes the files in `folder`, which must be a whole worktree, what they were at the checkpoint `name`. How they
-/// look now is kept under `before` first. What is checked out stays, so commits made since then are not lost: the
-/// files just differ from them. Ignored files stay too, and repositories inside this one.
-///
-/// Git refuses, and changes nothing, if a file changes after it was kept.
-pub async fn restore(folder: &Path, name: &str, before: &str) -> Result<()> {
-    checkpoint(folder, before).await?;
-    ensure!(staged(folder, before).await?.is_some(), Refusal::Merging);
-    replace(folder, before, name).await?;
-    if let Some(index) = staged(folder, name).await? {
-        stage(folder, &index).await?;
-    }
-    Ok(())
-}
-
-/// The tree of what was in the index at a checkpoint, if that could be kept.
-async fn staged(folder: &Path, name: &str) -> Result<Option<String>> {
-    let found = run(folder, ["rev-parse", "--verify", "--quiet", &format!("{name}^2^{{tree}}")]).await?;
-    Ok(found.status.success().then(|| text(&found.stdout)))
-}
-
-async fn stage(folder: &Path, tree: &str) -> Result<()> {
-    done(run(folder, ["read-tree", tree]).await?)?;
-    // Says which files differ, which is no failure.
-    run(folder, ["update-index", "-q", "--refresh"]).await?;
-    Ok(())
-}
-
 /// Makes only the files at `paths`, counted from the top of the repository, what they were in the commit or
 /// checkpoint `since`. How everything looks now is kept under `before` first. Every path has to be one that
 /// [`changes`] since then lists.
 pub async fn discard(folder: &Path, since: &str, paths: &[String], before: &str) -> Result<()> {
-    let target = differing(folder, since, paths, before).await?;
-    for path in paths {
-        let remove = ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", &at(path)];
-        done(target.run(&remove).await?)?;
-        // Nothing if the file is new.
-        if let Some(entry) = Entry::of(folder, since, path).await? {
-            entry.put(&target).await?;
+    ensure!(!paths.is_empty(), "nothing was chosen");
+    checkpoint(folder, before).await?;
+    let sorted = parts::sorted(folder, since, paths).await?;
+    let mut targets = Vec::new();
+    // Nothing changes before it is known that everything can.
+    for (folder, paths) in &sorted {
+        let target = differing(folder, since, paths, before).await?;
+        for path in paths {
+            let remove = ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", &at(path)];
+            done(target.run(&remove).await?)?;
+            // Nothing if the file is new.
+            if let Some(entry) = Entry::of(folder, since, path).await? {
+                entry.put(&target).await?;
+            }
         }
+        targets.push((target, paths));
     }
-    target.apply(before, paths).await
+    for (target, paths) in targets {
+        target.apply(before, paths).await?;
+    }
+    Ok(())
 }
 
 /// Lines in a row that differ, as a patch shows them.
@@ -646,8 +656,11 @@ pub async fn discard_section(
     section: &Section,
     before: &str,
 ) -> Result<()> {
-    let paths = [path.to_owned()];
-    let target = differing(folder, since, &paths, before).await?;
+    checkpoint(folder, before).await?;
+    let sorted = parts::sorted(folder, since, &[path.to_owned()]).await?;
+    let (folder, paths) = sorted.first_key_value().context("nothing was chosen")?;
+    let path = paths[0].as_str();
+    let target = differing(folder, since, paths, before).await?;
     let (Some(was), Some(is)) =
         (Entry::of(folder, since, path).await?, Entry::of(folder, before, path).await?)
     else {
@@ -669,7 +682,7 @@ pub async fn discard_section(
     let object = text(&written.stdout);
     done(written)?;
     Entry { object, ..is }.put(&target).await?;
-    target.apply(before, &paths).await
+    target.apply(before, paths).await
 }
 
 impl Section {
@@ -740,10 +753,9 @@ impl<'a> Entry<'a> {
     }
 }
 
-/// Keeps how everything in `folder` looks now under `before`, and returns an index of it to change. All `paths`
-/// have to differ from the commit `since`.
+/// An index of how everything in `folder` looks now, which was kept under `before`, to change it. All `paths` have to
+/// differ from the commit `since`.
 async fn differing<'a>(folder: &'a Path, since: &str, paths: &[String], before: &str) -> Result<Scratch<'a>> {
-    checkpoint(folder, before).await?;
     let merging = run(folder, ["rev-parse", "--verify", "--quiet", &format!("{before}^2")]).await?;
     ensure!(merging.status.success(), Refusal::Merging);
     let target = Scratch::new(folder).await?;
@@ -752,7 +764,6 @@ async fn differing<'a>(folder: &'a Path, since: &str, paths: &[String], before: 
         target.run(&["diff", "--name-only", "--no-renames", "-z", before, since, "--", "."]).await?;
     let names = String::from_utf8_lossy(&changed.stdout).into_owned();
     done(changed)?;
-    ensure!(!paths.is_empty(), "nothing was chosen");
     for path in paths {
         ensure!(names.split('\0').any(|it| it == path), "{path} has no changes to discard");
     }
@@ -801,21 +812,6 @@ pub enum Refusal {
 /// One path from the top of the repository, whatever characters it has.
 fn at(path: &str) -> String {
     format!(":(top,literal){path}")
-}
-
-/// Changes the files in `folder` from the tree `before`, which is how they are now, to the tree `name`.
-async fn replace(folder: &Path, before: &str, name: &str) -> Result<()> {
-    let scratch = Scratch::new(folder).await?;
-    scratch.add().await?;
-    // Git would replace ignored files without a word, and no checkpoint has them.
-    let added = ["diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", before, name, "--"];
-    let added = scratch.run(&added).await?;
-    let paths = String::from_utf8_lossy(&added.stdout).into_owned();
-    done(added)?;
-    for path in paths.split('\0').filter(|it| !it.is_empty()) {
-        ensure!(folder.join(path).symlink_metadata().is_err(), "{path} is ignored now and would be replaced");
-    }
-    done(scratch.run(&["read-tree", "-m", "-u", before, name]).await?)
 }
 
 /// A state of the files that was kept, with the reference to it.
@@ -872,12 +868,12 @@ pub async fn checkpoints_size(folder: &Path, prefix: &str, oldest: u64) -> Resul
     Ok(sizes.lines().filter_map(|it| it.parse::<u64>().ok()).sum())
 }
 
-/// Removes the references, unless one means something else by now. Git gets rid of the files itself later.
+/// Removes the references, also in submodules, unless one means something else by now. Git gets rid of the files itself later.
 pub async fn forget(folder: &Path, checkpoints: &[Checkpoint]) -> Result<()> {
     for it in checkpoints {
         done(run(folder, ["update-ref", "-d", &it.name, &it.commit]).await?)?;
     }
-    Ok(())
+    parts::forget(folder, checkpoints).await
 }
 
 /// Whether a reference exists.
@@ -885,8 +881,9 @@ pub async fn known(folder: &Path, name: &str) -> Result<bool> {
     Ok(run(folder, ["show-ref", "--verify", "--quiet", name]).await?.status.success())
 }
 
-fn clip(mut patch: String, limit: usize) -> Changes {
-    let cut = patch.len() > limit;
+/// Not more than `limit` of a patch, and only whole files unless it is `whole`.
+fn clip(mut patch: String, limit: usize, whole: bool) -> Changes {
+    let cut = !whole || patch.len() > limit;
     if cut {
         let end = patch.floor_char_boundary(limit);
         patch.truncate(patch[..end].rfind("\ndiff --git ").map_or(0, |it| it + 1));
@@ -938,10 +935,6 @@ pub async fn git_dir(folder: &Path) -> Result<PathBuf> {
     let found = run(folder, ["rev-parse", "--absolute-git-dir"]).await?;
     let dir = PathBuf::from(text(&found.stdout));
     done(found).map(|()| dir)
-}
-
-async fn finished(mut command: Command) -> Result<Output> {
-    command.output().await.context("could not run git")
 }
 
 fn git(folder: &Path) -> Command {

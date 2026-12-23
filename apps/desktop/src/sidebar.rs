@@ -18,15 +18,17 @@ mod list;
 mod menu;
 mod notice;
 pub mod parts;
+mod rail;
 pub mod row;
 mod scope;
 mod state;
 mod unsent;
 
-pub use edge::{Edge, edge, shown, wide, width};
+pub use edge::{Edge, edge, shown, taken, wide, width};
 pub use head::{signs, toggle};
 pub use layout::{Below, Layout};
 pub use menu::{LEAD as MENU_LEAD, Submenu, item as menu_item};
+pub use rail::{State as RailState, rail, states as rail_states};
 pub use row::titled as title_of;
 pub use scope::Scope;
 pub use state::{slot as state_slot, word as state_word};

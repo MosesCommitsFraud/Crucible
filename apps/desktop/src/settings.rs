@@ -175,6 +175,8 @@ pub struct Settings {
     /// The panel at the right is as wide in every thread.
     pub same_panel: bool,
     pub ways: crate::sidebar::Ways,
+    /// Whether the projects stand in a bar of their own beside the threads.
+    pub rail: bool,
     /// The title of the window begins with where the thread stands.
     pub title_says: bool,
     /// Changes begin without lines that differ only in spaces.
@@ -288,6 +290,7 @@ impl Default for Settings {
             shows_used: false,
             same_panel: false,
             ways: Default::default(),
+            rail: true,
             title_says: false,
             hides_space: true,
             folds_files: true,

@@ -288,6 +288,8 @@ texts! {
     rests: "Ruht", "Idle";
     unread: "Fertig, noch nicht gelesen", "Done, not read yet";
     in_work: "In Arbeit", "Working";
+    rail: "Projektleiste", "Project bar";
+    rail_detail: "Zeigt die Projekte links in einer eigenen Leiste. Daneben stehen nur die Threads des gewählten Projekts.", "Shows the projects in a bar of their own at the left. Beside it are only the threads of the chosen one.";
     ways_shown: "Navigationseinträge", "Navigation entries";
     ways_shown_detail: "Wähle die Links für die Seitenleiste. Einstellungen bleibt immer sichtbar.", "Choose which links appear in the sidebar. Settings always stays visible.";
     ways_count: "{} von {} an", "{} of {} on";

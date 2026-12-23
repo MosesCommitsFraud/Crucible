@@ -232,19 +232,37 @@ fn folders(folder: &Path) -> Vec<PathBuf> {
 }
 
 /// Square, `side` points wide. Its project is named next to it.
-pub fn emblem(app: &App, project: &Project, look: &Look, side: f32) -> El {
-    let place = row().key("emblem").size(side, side).center().a11y_hidden();
-    // Without one of its own it has that of another one of the same repository.
+/// Whose picture a project has. Without one of its own it has that of another one of the same repository.
+fn pictured<'a>(app: &'a App, project: &'a Project) -> &'a Project {
     let picture = |it: &Project| match it.icon {
         Some(ProjectIcon::File { .. }) | None => {
             app.others.homes.of(Thing::Project(it.id)).is_none() && app.emblems.get(it).is_some()
         }
         Some(_) => true,
     };
-    let project = Some(project)
+    Some(project)
         .filter(|it| picture(it))
         .or_else(|| app.alike(project.id).into_iter().find(|it| picture(it)))
-        .unwrap_or(project);
+        .unwrap_or(project)
+}
+
+/// The letters of a project that has no picture, and their colour.
+pub fn letters_of(app: &App, project: &Project, look: &Look) -> Option<(String, Color)> {
+    let project = pictured(app, project);
+    match &project.icon {
+        Some(ProjectIcon::Icon { .. } | ProjectIcon::Emoji { .. }) => None,
+        Some(ProjectIcon::Letters { text, color }) => Some((text.clone(), look.theme.hue(color))),
+        Some(ProjectIcon::File { .. }) | None => {
+            let here = app.others.homes.of(Thing::Project(project.id)).is_none();
+            let drawn = here && app.emblems.get(project).is_some();
+            (!drawn).then(|| (letters(&project.name), look.theme.named(&project.name)))
+        }
+    }
+}
+
+pub fn emblem(app: &App, project: &Project, look: &Look, side: f32) -> El {
+    let place = row().key("emblem").size(side, side).center().a11y_hidden();
+    let project = pictured(app, project);
     match &project.icon {
         Some(ProjectIcon::Icon { name, color }) => {
             let glyph = icon_named(name).unwrap_or(&icons::FOLDER_CODE);
@@ -274,7 +292,7 @@ pub fn lettered(signs: String, color: Color, side: f32) -> El {
     square.fill(color.alpha(TINT)).child(written(signs, color, side))
 }
 
-fn written(signs: String, color: Color, side: f32) -> El {
+pub fn written(signs: String, color: Color, side: f32) -> El {
     let height = side * 0.515;
     text(signs).font(TextStyle::new(height, 700.0).mono().lh(side)).color(color).a11y_hidden()
 }

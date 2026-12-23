@@ -2173,6 +2173,9 @@ impl App {
 
     /// Goes to the next project of the list or to the one before. After the last it starts again.
     pub fn step_project(&mut self, down: bool, tx: &mut Tx) {
+        if self.settings.rail {
+            return self.step_in_rail(down, tx);
+        }
         let all = overview::groups(self).into_iter().map(|it| it.id);
         let all: Vec<_> = all.filter(|it| self.lists_project(*it)).collect();
         if all.is_empty() {
@@ -2195,8 +2198,8 @@ impl App {
     pub fn show_project(&mut self, project: ProjectId) {
         (self.page, self.sidebar, self.inbox.shown) = (None, true, false);
         self.fold_project(project, false);
-        if !self.limits().has_project(Some(project)) {
-            self.limit_to(vec![project]);
+        if self.settings.rail || !self.limits().has_project(Some(project)) {
+            self.limit_to(vec![self.first_of(project)]);
         }
         let same = |it: Option<ProjectId>| it.is_some_and(|it| self.is_same(it, project));
         if self.thread().is_some_and(|it| same(it.project)) {
@@ -2222,6 +2225,7 @@ impl App {
         self.note_search();
         self.board = None;
         self.open = Some(thread);
+        self.follow_thread_in_rail(thread);
         self.entered = true;
         self.list.reveal = true;
         let project = self.thread().and_then(|it| it.project);
@@ -2325,6 +2329,9 @@ impl App {
         self.leave();
         self.board = None;
         self.project = wanted.filter(|it| self.state.projects.contains_key(it));
+        if self.project.is_some() {
+            self.follow_in_rail(self.project);
+        }
         (self.open, self.listed) = (None, None);
         self.anywhere();
         self.wished = false;

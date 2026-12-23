@@ -95,6 +95,11 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
         }
         Grouping::Project => {
             list.extend(pinned(app, look));
+            if let Some(project) = app.railed() {
+                let rows = folder::rows(app, overview::folder(app, project).shown, look);
+                list.extend(rows.map(|it| group("alone", None, Some(it))));
+                return finished(app, list, look);
+            }
             list.extend(overview::shown_projects(app).into_iter().map(|it| folder::folder(app, it, look)));
             let free = overview::without_project(app);
             if !free.is_empty() {
@@ -103,6 +108,11 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
             }
         }
     }
+    finished(app, list, look)
+}
+
+/// The list with what stands above and below the threads that are active.
+fn finished(app: &App, mut list: Vec<El>, look: &Look) -> Vec<El> {
     if list.is_empty() {
         list.push(nobody(app, look));
     }

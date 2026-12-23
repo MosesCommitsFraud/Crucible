@@ -191,7 +191,9 @@ pub fn nested(app: &App, thread: &Thread, look: &Look) -> El {
     let end = end(app, thread, Some(state::slot(&facts, 12.0, false, look)), look);
     let first = row().key("top").w_full().h(24.0).gap(10.0).center_y();
     let first = first.children(parts::unsent(&facts, look)).child(title);
-    let face = col().pl(NESTED).pr(10.0).justify_center().gap(2.0);
+    // Without the name of the project above it there is nothing to stand below.
+    let start = if app.railed().is_some() { 10.0 } else { NESTED };
+    let face = col().pl(start).pr(10.0).justify_center().gap(2.0);
     let face = if app.settings.two_lines {
         let (beside, below) = parts::nested(app, &facts, layout, look);
         let high = if below.is_some() { size::THREAD } else { size::THREAD_LOW };

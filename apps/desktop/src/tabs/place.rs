@@ -58,7 +58,7 @@ impl App {
     }
 
     pub fn panel_width(&self) -> f32 {
-        let room = self.wide.get() - sidebar::width(self);
+        let room = self.wide.get() - sidebar::taken(self);
         match place(self, self.wide.get(), room) {
             Place::Nowhere | Place::Alone => room,
             Place::Beside(wide) | Place::Over(wide) => wide,

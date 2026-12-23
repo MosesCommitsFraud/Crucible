@@ -1,0 +1,285 @@
+//! The bar at the very left: the projects as places one goes between, and at its foot the ways to what is about all
+//! of them. It is there with the list and without it.
+
+use std::collections::HashMap;
+
+use crucible_kit::{Look, raised, working};
+use crucible_proto::{Project, ProjectId, ThreadId};
+use crucible_theme::{icons, size};
+use rune::{Color, Cursor, El, ScrollSpec, Shadow, Tx, col, el, icon, row};
+
+use super::foot;
+use crate::app::App;
+use crate::emblem::{self, emblem};
+use crate::others::Thing;
+use crate::overview::{self, Shelf, Status};
+use crate::sorting::{Row, drags, takes};
+
+/// The picture of a project on its tile, and its letters, which take all of it.
+const PICTURE: f32 = 26.0;
+const LETTERS: f32 = 34.0;
+/// How strong the colour of letters is on a tile, at rest, under the pointer and when it is chosen.
+const TINT: [f32; 3] = [0.17, 0.27, 0.34];
+
+/// How much of the window it takes.
+pub fn width(app: &App) -> f32 {
+    if app.settings.rail && !crate::start::shown(app) { size::RAIL } else { 0.0 }
+}
+
+/// `lights` is what the window's own buttons take at the left.
+pub fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Option<El> {
+    if width(app) == 0.0 {
+        return None;
+    }
+    let (t, texts) = (&look.theme.t, look.texts);
+    let scoped = app.scoped();
+    let sign = icon(&icons::CRUCIBLE, PICTURE).color(t.sidebar_foreground).a11y_hidden();
+    let sign = if scoped.is_empty() { sign } else { sign.group_opacity(0.6, 1.0) };
+    // The mark stands for itself, without a tile around it.
+    let home = tile(look, texts.all_projects, scoped.is_empty(), Face::Bare, sign)
+        .key("home")
+        .on_press(|app: &mut App| app.go_in_rail(None));
+    // The window's own buttons stand there on macOS.
+    let (above, below) = if lights > 0.0 { (None, Some(home)) } else { (Some(home), None) };
+    let states = states(app);
+    let projects = app.in_rail().into_iter().map(|project| {
+        let state = states.get(&project.id).copied();
+        place(app, project, scoped.contains(&project.id), state, look)
+    });
+    let add = icon(&icons::PLUS, 18.0).color(super::quiet(look)).group_color(t.sidebar_foreground);
+    let add = tile(look, texts.add_project, false, Face::Plain, add.a11y_hidden())
+        .key("add")
+        .on_press(|app: &mut App, tx: &mut Tx| app.add_project_from(tx));
+    let line = el().key("line").size(24.0, 1.0).fill(t.sidebar_border);
+    let active = match scoped.as_slice() {
+        [one] => one.to_string(),
+        _ => String::new(),
+    };
+    let column = col()
+        .key("places")
+        .grow(1.0)
+        .h_full()
+        .items_center()
+        .child(
+            row().key("head").w_full().h(look.bar.max(size::HEADER)).center().window_drag().children(above),
+        )
+        .children(below)
+        .child(row().key("rule").w_full().h(9.0).justify_center().child(line))
+        .child(
+            col()
+                .key("projects")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .py(6.0)
+                .gap(8.0)
+                .items_center()
+                .scroll(ScrollSpec::default())
+                .role("list")
+                .label(texts.projects)
+                // One stop for Tab, at the project that is chosen. The arrows go on from there.
+                .focus_group()
+                .focus_group_active(active)
+                .children(projects)
+                .child(add),
+        )
+        .child(foot::beside(app, look, layer));
+    let edge = el().key("edge").w(1.0).h_full().fill(t.sidebar_border);
+    Some(look.theme.rail.under(row().key("rail").w(size::RAIL).h_full()).child(column).child(edge))
+}
+
+/// A project as a place one can go to.
+fn place(app: &App, project: &Project, chosen: bool, state: Option<State>, look: &Look) -> El {
+    let id = project.id;
+    let mut label = app.title_of(project);
+    if let Some(said) = state.map(|it| it.said(look)) {
+        label = format!("{label}, {said}");
+    }
+    if let Some(machine) = app.place_of(Thing::Project(id)).filter(|_| app.places_of(id).len() == 1) {
+        label = format!("{label} · {machine}");
+    }
+    // Its own picture lies on the tile, its letters take the whole of it.
+    let (face, sign) = match emblem::letters_of(app, project, look) {
+        Some((letters, color)) => (Face::Tinted(color), emblem::written(letters, color, LETTERS)),
+        None => (Face::Plain, emblem(app, project, look, PICTURE)),
+    };
+    let tile = tile(look, &label, chosen, face, sign)
+        .key(id.to_string())
+        .children(state.map(|it| badge(it, look)))
+        .on_press(move |app: &mut App| app.go_in_rail(Some(id)))
+        .on_secondary_press(move |app: &mut App, at, _| app.list.project_menu = Some((id, at)));
+    drags(Row::Project(id), takes(app, Row::Project(id), tile, look))
+}
+
+/// What lies below the sign of a tile.
+enum Face {
+    /// Nothing. The sign is enough.
+    Bare,
+    Plain,
+    /// The colour of a project that has only letters.
+    Tinted(Color),
+}
+
+/// The chosen one stands out and has a bar at the edge of the window.
+fn tile(look: &Look, label: &str, chosen: bool, below: Face, sign: El) -> El {
+    let t = &look.theme.t;
+    let side = size::RAIL_TILE;
+    let bar = el()
+        .key("bar")
+        .absolute(0.0, (side - 20.0) / 2.0)
+        .size(3.0, 20.0)
+        .corners([0.0, 2.0, 2.0, 0.0])
+        .fill(t.sidebar_foreground)
+        .a11y_hidden();
+    // The ring of the keyboard lies around the face, not around the row, which is as wide as the bar of projects.
+    let face = row().key("face").size(side, side).center().radius(size::RAIL_RADIUS).child(sign);
+    let face = match (chosen, below) {
+        (_, Face::Bare) => face,
+        (true, Face::Plain) => lifted(raised(look, face).fill(t.row_active)),
+        (true, Face::Tinted(tint)) => lifted(face.fill(tint.alpha(TINT[2])).border(1.0, tint.alpha(TINT[2]))),
+        (false, Face::Plain) => face.fill(t.row_hover).group_fill(t.row_active),
+        (false, Face::Tinted(tint)) => face.fill(tint.alpha(TINT[0])).group_fill(tint.alpha(TINT[1])),
+    };
+    row()
+        .w_full()
+        .h(side)
+        .shrink_0()
+        .justify_center()
+        .hover_group()
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(label.to_owned())
+        .help(label.to_owned())
+        .a11y_selected(chosen)
+        .focusable(true)
+        .focus_ring(2.0, -2.0, look.focus)
+        .children(chosen.then_some(bar))
+        .child(face)
+}
+
+fn lifted(face: El) -> El {
+    face.box_shadow(Shadow { y: 2.0, blur: 6.0, color: Color::BLACK.alpha(0.18), ..Shadow::default() })
+}
+
+/// What the threads of a project say together: what needs the user first, then what failed, then news, and then
+/// who works.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum State {
+    Works,
+    News,
+    Failed,
+    Waits,
+}
+
+impl State {
+    fn of(status: Status, unread: bool) -> Option<Self> {
+        match status {
+            Status::Limited => Some(Self::Waits),
+            it if it.waits() => Some(Self::Waits),
+            Status::Failed => Some(Self::Failed),
+            Status::Working(_) => Some(Self::Works),
+            _ => unread.then_some(Self::News),
+        }
+    }
+
+    fn said(self, look: &Look) -> &'static str {
+        match self {
+            Self::Works => look.texts.works,
+            Self::News => look.texts.unread,
+            Self::Failed => look.texts.status_failed,
+            Self::Waits => look.texts.needs_you,
+        }
+    }
+}
+
+/// That of every project that has one, by the first of those that are one with it.
+pub fn states(app: &App) -> HashMap<ProjectId, State> {
+    let mut states = HashMap::new();
+    for thread in app.state.threads.values() {
+        let Some(project) = thread.project else { continue };
+        if overview::shelf(app, thread) != Shelf::Active || app.is_side_chat(thread) {
+            continue;
+        }
+        let Some(state) = State::of(overview::status(app, thread), thread.unread) else { continue };
+        let known = states.entry(app.first_of(project)).or_insert(state);
+        *known = state.max(*known);
+    }
+    states
+}
+
+/// The state at the corner of a tile. Each has a shape of its own.
+fn badge(state: State, look: &Look) -> El {
+    let t = &look.theme.t;
+    let (side, round, color) = match state {
+        State::Works => return chip(17.0, look).child(working(look, t.info_foreground)),
+        State::News => (8.0, 4.0, t.success),
+        State::Failed => (9.0, 2.0, t.destructive),
+        State::Waits => (10.0, 5.0, t.warning),
+    };
+    chip(side + 5.0, look).child(el().key("dot").size(side, side).radius(round).fill(color))
+}
+
+/// Keeps a badge apart from the tile below it.
+fn chip(side: f32, look: &Look) -> El {
+    let end = (size::RAIL - 1.0 + size::RAIL_TILE) / 2.0;
+    let ground =
+        row().key("badge").absolute(end - side + 4.0, -4.0).size(side, side).center().radius(side / 2.0);
+    ground.fill(look.theme.rail_edge).a11y_hidden()
+}
+
+impl App {
+    /// The projects of the bar, the pinned ones first.
+    fn in_rail(&self) -> Vec<&Project> {
+        let mut all = overview::offered(self);
+        all.retain(|it| self.lists_project(it.id));
+        all
+    }
+
+    /// The one project that is chosen in the bar. The list shows only its threads then, without its name above them.
+    pub fn railed(&self) -> Option<ProjectId> {
+        match self.scoped().as_slice() {
+            [one] if self.settings.rail => Some(*one),
+            _ => None,
+        }
+    }
+
+    /// Goes to a project of the bar, or to all of them. The list stays hidden if it is.
+    pub fn go_in_rail(&mut self, project: Option<ProjectId>) {
+        let Some(project) = project else {
+            (self.page, self.inbox.shown) = (None, false);
+            return self.limit_to(Vec::new());
+        };
+        let shown = self.sidebar;
+        self.show_project(project);
+        self.sidebar = shown;
+    }
+
+    /// The next place of the bar, or the one before. All projects stand above the first.
+    pub fn step_in_rail(&mut self, down: bool, tx: &mut Tx) {
+        let projects = self.in_rail().into_iter().map(|it| Some(it.id));
+        let all: Vec<_> = std::iter::once(None).chain(projects).collect();
+        let here = self.railed();
+        let at = all.iter().position(|it| *it == here).unwrap_or(0);
+        let next = all[(at + if down { 1 } else { all.len() - 1 }) % all.len()];
+        self.go_in_rail(next);
+        if let Some(project) = next {
+            tx.scroll_into_view_in("rail", project.to_string());
+        }
+    }
+
+    /// Whoever opens something of another project than the chosen one is there afterwards.
+    pub fn follow_in_rail(&mut self, project: Option<ProjectId>) {
+        let Some(chosen) = self.railed() else { return };
+        match project {
+            Some(it) if self.is_same(it, chosen) => {}
+            Some(it) => self.limit_to(vec![self.first_of(it)]),
+            None => self.limit_to(Vec::new()),
+        }
+    }
+
+    pub fn follow_thread_in_rail(&mut self, thread: ThreadId) {
+        if let Some(project) = self.state.threads.get(&thread).map(|it| it.project) {
+            self.follow_in_rail(project);
+        }
+    }
+}

@@ -98,6 +98,10 @@ pub mod size {
     pub const MESSAGE_RADIUS: f32 = 16.0;
     /// The sidebar, at first.
     pub const SIDEBAR: f32 = 256.0;
+    /// The bar of the projects beside it, a tile in that, and how round it is.
+    pub const RAIL: f32 = 60.0;
+    pub const RAIL_TILE: f32 = 40.0;
+    pub const RAIL_RADIUS: f32 = 12.0;
     /// How far a dialog stays from the edge of the window. The window's own buttons lie above everything, and a
     /// dialog that reached under them would have its own button to close it below the one that minimizes.
     pub const DIALOG_MARGIN: f32 = BAR;
@@ -281,6 +285,9 @@ pub struct Theme {
     /// the frame and of the card.
     pub scene: Option<Scene>,
     pub side: Ground,
+    /// The bar of the projects at the very left, and what keeps a badge apart from its tile.
+    pub rail: Ground,
+    pub rail_edge: Color,
     pub main: Ground,
     /// A panel beside the main part, and the terminals below it.
     pub beside: Ground,
@@ -484,6 +491,7 @@ impl Theme {
             (t.nav, t.nav_selected) = (Color::TRANSPARENT, t.row_active);
         }
         let backdrop = controls::glass(dark, wishes.glass, scene.is_some());
+        let rail = t.sidebar.mix(Color::BLACK, if dark { 0.3 } else { 0.04 });
         let code = if dark { &CODE.dark } else { &CODE.light };
         let told_apart = code.told_apart(dark);
         let code = if wishes.blue_orange { &told_apart } else { code };
@@ -521,6 +529,8 @@ impl Theme {
             },
             dark,
             frame: t.sidebar,
+            rail: scene.map_or(Ground::plain(rail), |it| it.rail),
+            rail_edge: if scene.is_some() { t.background } else { rail },
             side: scene.map_or(Ground::plain(t.sidebar), |it| it.side),
             main: scene.map_or(Ground::plain(t.background), |it| it.main),
             beside: scene.map_or(Ground::plain(t.background), |it| it.panel),

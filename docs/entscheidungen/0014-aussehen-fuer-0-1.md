@@ -22,6 +22,23 @@ Stand 23.12.2026. Anlass: Vor dem ersten Release soll Crucible an einigen Stelle
 
 **Offen:** weitere Bilder, und ob man ein eigenes Bild wählen kann, das Crucible selbst rastert.
 
+## Projektleiste
+
+**Entschieden:** Die Leiste mit den Projekten aus [0005](0005-projekt-leiste.md) kommt zurück. Die Projekte stehen links wie die Server bei Discord, daneben nur die Threads des gewählten.
+
+**Abgeleitet:**
+
+- Oben steht das Zeichen von Crucible für alle Projekte, darunter jedes Projekt als Kachel von 40 px mit seinem Bild oder seinen zwei Buchstaben. Das gewählte hebt sich ab und hat einen Strich am Rand des Fensters.
+- An der Ecke einer Kachel steht, was in diesem Projekt am wichtigsten ist: etwas wartet, etwas ist fehlgeschlagen, etwas ist neu oder etwas arbeitet. Jedes hat eine eigene Form.
+- Unten in der Leiste stehen die Wege, die vorher unter der Liste standen: Pull Requests, Issues, Nutzung, Umgebungen, Maschinen, Eingang und in der Ecke die Einstellungen.
+- Ist ein Projekt gewählt, steht sein Name über der Liste und öffnet sein Menü. In der Liste entfällt die Überschrift, und alle seine Threads stehen da. Bei allen Projekten sieht die Liste aus wie bisher.
+- Wer einen Thread oder einen neuen Entwurf eines anderen Projekts öffnet, ist danach in der Leiste dort. Sind alle Projekte gewählt, bleibt es dabei.
+- Wer ein Projekt wählt, kommt zu dem Thread, den er dort zuletzt offen hatte.
+- Strg+Alt+↓ und Strg+Alt+↑ gehen durch die Leiste, mit „Alle Projekte“ über dem ersten.
+- Kacheln lassen sich ziehen, ein Rechtsklick öffnet das Menü des Projekts. Angeheftete Projekte stehen oben.
+- Die Leiste bleibt, wenn die Liste ausgeblendet ist. Wer sie nicht will, schaltet sie unter „Allgemein“ ab. Dann ist alles wie vorher, mit dem Filter über der Liste.
+- Der Filter über der Liste ist mit der Leiste nur da, wo es mehrere Computer gibt, oder solange die Liste auf mehrere Projekte beschränkt ist.
+
 ## Die Seite über Crucible
 
 **Entschieden:** Sie sieht wieder aus wie vor dem Umbau: oben das Zeichen, der Name, ein Satz und die Version zum Kopieren, darunter die Angaben und die Arbeit anderer.

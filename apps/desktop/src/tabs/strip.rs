@@ -28,7 +28,7 @@ const FADE: f32 = 24.0;
 pub fn strip(app: &App, look: &Look, lights: f32, buttons: f32, end: Option<El>, layer: &mut Vec<El>) -> El {
     menu(app, look, layer);
     let bare = app.panel.maximized && !sidebar::shown(app);
-    let start = if bare { sidebar::signs(lights) } else { 8.0 };
+    let start = if bare { sidebar::signs(app, lights) } else { 8.0 };
     let tabs = app.panel.tabs.iter().map(|it| tab(app, look, *it));
     let list = row()
         .key("list")

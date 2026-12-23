@@ -56,6 +56,7 @@ mod pull;
 mod pull_code;
 mod pulls;
 mod queue;
+mod rail;
 mod reading;
 mod repos;
 mod resuming;

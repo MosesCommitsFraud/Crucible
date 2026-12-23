@@ -189,8 +189,12 @@ pub struct Folder<'a> {
 /// The open thread is always there, so that one sees where one is.
 pub fn folder(app: &App, project: ProjectId) -> Folder<'_> {
     let threads = of_project(app, project);
-    let long = threads.len() > PREVIEW;
-    let first = if app.is_folded(project) {
+    // The list has room for all of them where it shows no other project.
+    let alone = app.railed() == Some(app.first_of(project));
+    let long = !alone && threads.len() > PREVIEW;
+    let first = if alone {
+        threads.len()
+    } else if app.is_folded(project) {
         0
     } else if app.list.whole_folders.contains(&project) {
         threads.len()

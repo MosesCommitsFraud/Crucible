@@ -7,6 +7,7 @@ use rune_kit::{
     PopupRowMetrics, SegmentedLook, SegmentedMetrics, SelectMetrics, SwitchLook, SwitchMetrics,
 };
 
+use crate::scene::BLUR;
 use crate::{LEGIBLE, Tokens, above_all, floating, font, icons, size};
 
 /// What the kit's faintest writing stands on: the card, what opens, and code.
@@ -14,9 +15,13 @@ pub(crate) fn faint_grounds(kit: &Kit, code: Color) -> [Color; 4] {
     [kit.c.bg_base, kit.c.surface_raised, kit.c.layer_01, code]
 }
 
-/// What lies above the window lets it show through, blurred, and covers `glass` percent of it.
-pub(crate) fn glass(dark: bool, glass: u16) -> PopupBackdrop {
+/// What lies above the window lets it show through, blurred, and covers `glass` percent of it. Over a picture it is
+/// clearer and blurs more.
+pub(crate) fn glass(dark: bool, glass: u16, picture: bool) -> PopupBackdrop {
     let share = f32::from(glass.min(100)) / 100.0;
+    if picture {
+        return PopupBackdrop::frosted(if glass >= 100 { 0.0 } else { BLUR }, clearer(share));
+    }
     let blur = match (glass >= 100, dark) {
         (true, _) => 0.0,
         (_, true) => 16.0,
@@ -25,13 +30,19 @@ pub(crate) fn glass(dark: bool, glass: u16) -> PopupBackdrop {
     PopupBackdrop::frosted(blur, share)
 }
 
+/// Half of it is covered where everything else would cover as much as it usually does.
+pub(crate) fn clearer(share: f32) -> f32 {
+    const USUAL: f32 = 0.8;
+    if share <= USUAL { share / USUAL * 0.5 } else { 0.5 + (share - USUAL) / (1.0 - USUAL) * 0.5 }
+}
+
 /// A menu covers a little more, so that its lines stay readable.
 fn frosted(it: PopupBackdrop) -> PopupBackdrop {
     PopupBackdrop::frosted(it.sigma, 0.18 + 0.82 * it.fill_alpha)
 }
 
 /// `floor` is the contrast the faintest writing is held to.
-pub(crate) fn shape(kit: &mut Kit, t: &Tokens, dark: bool, percent: u16, floor: f32) {
+pub(crate) fn shape(kit: &mut Kit, t: &Tokens, dark: bool, backdrop: PopupBackdrop, floor: f32) {
     colours(kit, t, dark, floor);
     kit.ty.ui = font::UI;
     kit.ty.ui_medium = font::UI_MEDIUM;
@@ -54,7 +65,7 @@ pub(crate) fn shape(kit: &mut Kit, t: &Tokens, dark: bool, percent: u16, floor: 
     kit.elevation.switch_off = Vec::new();
     kit.elevation.elements = Vec::new();
     measures(kit, t, dark);
-    kit.metrics.popup_backdrop = Some(frosted(glass(dark, percent)));
+    kit.metrics.popup_backdrop = Some(frosted(backdrop));
 }
 
 fn colours(kit: &mut Kit, t: &Tokens, dark: bool, floor: f32) {

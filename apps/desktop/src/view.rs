@@ -130,7 +130,10 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     }
     let (tokens, dark) = app.seen(cx.system_dark());
     app.dark.set(dark);
-    let (theme, focus) = dressed(cx, (&tokens, dark), app.contrast, app.settings.wishes());
+    // Who asks the system for less to see through gets the theme without its picture.
+    let scene = if cx.system_reduced_transparency() { None } else { app.scene(dark) };
+    let wishes = Wishes { scene, ..app.settings.wishes() };
+    let (theme, focus) = dressed(cx, (&tokens, dark), app.contrast, wishes);
     let look = Look {
         theme: Rc::new(theme),
         texts: app.texts(cx.locale()),
@@ -168,13 +171,12 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         tabs::Place::Alone => panel,
         _ => slide.beside("panel-place", Edge::Trailing, room - width, panel),
     };
-    let card = col().key("card").grow(1.0).min_w(0.0).min_h(0.0).h_full().fill(look.theme.card).child(
-        if app.breakage.is_some() {
-            broken::page(app, &look)
-        } else {
-            row().key("panes").w_full().h_full().children(chat).children(panel)
-        },
-    );
+    let card = col().key("card").grow(1.0).min_w(0.0).min_h(0.0).h_full();
+    let card = look.theme.main.under(card).child(if app.breakage.is_some() {
+        broken::page(app, &look)
+    } else {
+        row().key("panes").w_full().h_full().children(chat).children(panel)
+    });
     let bar = if lights > 0.0 || buttons > 0.0 { look.bar } else { 0.0 };
     crate::cite::tools(app, &look, cx, &mut layer);
     crate::cite::comment::view(app, &look, cx, &mut layer);
@@ -235,6 +237,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .h_full()
         .fill(look.theme.frame)
         .motion(app.settings.motion())
+        .children(crate::scene::behind(app, &look, (wide, high), cx.env().scale))
         .child(below)
         .children(slide.beside("sidebar-place", Edge::Leading, sidebar::width(app), sidebar))
         .child(card)

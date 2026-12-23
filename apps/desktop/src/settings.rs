@@ -417,6 +417,7 @@ impl Settings {
             contrast: self.contrast.clamp(CONTRAST.0, CONTRAST.1),
             glass: self.glass.clamp(GLASS.0, GLASS.1),
             blue_orange: self.blue_orange,
+            scene: None,
         }
     }
 

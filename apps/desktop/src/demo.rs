@@ -1,6 +1,7 @@
 //! Made-up states to look at: `crucible-desktop --snap out.png --scene conversation --theme dark`.
 //!
-//! `CRUCIBLE_DEMO_LANGUAGE=en` or `=de` writes a scene in that language, whatever the system speaks.
+//! `CRUCIBLE_DEMO_LANGUAGE=en` or `=de` writes a scene in that language, whatever the system speaks, and
+//! `CRUCIBLE_DEMO_THEME=cloudbreaker` draws it in that theme.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -160,6 +161,12 @@ pub fn language() -> Option<Language> {
         "en" => Some(Language::English),
         _ => None,
     }
+}
+
+/// The theme asked for in the environment, for looking at any scene in it.
+pub fn theme() -> Option<Named> {
+    let asked = std::env::var("CRUCIBLE_DEMO_THEME").ok()?;
+    Named::ALL.into_iter().find(|it| format!("{it:?}").eq_ignore_ascii_case(&asked))
 }
 
 /// Every scene there is.
@@ -1089,6 +1096,14 @@ const OWN: &[Scene] = &[
     ("theme-grove", |app| {
         conversation(app, TurnState::Finished);
         app.settings.theme = themes::both(Named::Grove);
+    }),
+    ("theme-cloudbreaker", |app| {
+        harbor::show(app, "Sync offline edits on reconnect");
+        app.settings.theme = themes::both(Named::Cloudbreaker);
+    }),
+    ("theme-cloudbreaker-bright", |app| {
+        harbor::show(app, "Sync offline edits on reconnect");
+        app.settings.theme = themes::both(Named::CloudbreakerBright);
     }),
     ("theme-ember", |app| {
         conversation(app, TurnState::Finished);

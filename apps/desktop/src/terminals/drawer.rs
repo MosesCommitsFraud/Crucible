@@ -65,7 +65,9 @@ fn faint(look: &Look, part: f32) -> rune::Color {
 
 /// The terminals that are seen there, with what can be done with them.
 pub fn panes(app: &App, look: &Look, spot: Spot) -> El {
-    let place = row().key("panes").w_full().grow(1.0).min_h(0.0).fill(look.theme.t.background);
+    let place = row().key("panes").w_full().grow(1.0).min_h(0.0);
+    // A tab lies on the ground of its panel.
+    let place = if spot == Spot::Below { look.theme.beside.under(place) } else { place };
     let Some(group) = app.group(spot) else { return place };
     let views = if group.stacked { col() } else { row() };
     let views = group.ids.iter().enumerate().fold(views.key("views"), |views, (at, id)| {

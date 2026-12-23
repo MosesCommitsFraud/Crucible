@@ -1,5 +1,6 @@
 //! The themes that come with Crucible.
 
+use rune::Color;
 use serde::{Deserialize, Serialize};
 
 use crate::palette::Both;
@@ -18,11 +19,22 @@ pub enum Named {
     Ocean,
     Ember,
     Iris,
+    /// With a picture behind the window, which there is only for the dark.
+    Cloudbreaker,
+    CloudbreakerBright,
 }
 
 impl Named {
-    pub const ALL: [Self; 6] =
-        [Self::Crucible, Self::Orchid, Self::Grove, Self::Ocean, Self::Ember, Self::Iris];
+    pub const ALL: [Self; 8] = [
+        Self::Crucible,
+        Self::Cloudbreaker,
+        Self::CloudbreakerBright,
+        Self::Orchid,
+        Self::Grove,
+        Self::Ocean,
+        Self::Ember,
+        Self::Iris,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -32,12 +44,22 @@ impl Named {
             Self::Ocean => "Ocean",
             Self::Ember => "Ember",
             Self::Iris => "Iris",
+            Self::Cloudbreaker => "Cloudbreaker Evening",
+            Self::CloudbreakerBright => "Cloudbreaker Bright",
         }
     }
 
+    /// Whether it has a version for the dark, or for the light.
+    pub fn has(self, dark: bool) -> bool {
+        dark || !matches!(self, Self::Cloudbreaker | Self::CloudbreakerBright)
+    }
+
+    /// Where it has no such version, it is the first theme.
     pub fn colors(self, dark: bool) -> &'static Colors {
         let both: &'static Both<Colors> = match self {
-            Self::Crucible => &CRUCIBLE,
+            Self::Cloudbreaker if dark => return &CLOUDBREAKER,
+            Self::CloudbreakerBright if dark => return &CLOUDBREAKER_BRIGHT,
+            Self::Crucible | Self::Cloudbreaker | Self::CloudbreakerBright => &CRUCIBLE,
             Self::Orchid => &ORCHID,
             Self::Grove => &GROVE,
             Self::Ocean => &OCEAN,
@@ -50,7 +72,14 @@ impl Named {
     /// The default theme is made of veils, which its opaque colours only come close to.
     pub fn tokens(self, dark: bool) -> Tokens {
         match self {
+            it if !it.has(dark) => Tokens::standard(dark),
             Self::Crucible => Tokens::standard(dark),
+            Self::Cloudbreaker | Self::CloudbreakerBright => Tokens {
+                info: Color::srgb(0x7896a3),
+                info_foreground: Color::srgb(0xd5e2e8),
+                mention: Color::srgb(0xa9cbd9),
+                ..Tokens::of(self.colors(dark), dark)
+            },
             _ => Tokens::of(self.colors(dark), dark),
         }
     }
@@ -183,3 +212,28 @@ const IRIS: Both<Colors> = Both {
         0xb4aeb5,
     ]),
 };
+
+// These come from Cloudbreaker. What it leaves out is as in the first theme, and its last two digits say how much a
+// colour covers. The window itself is the colour of its panels, for whatever has to cover something.
+
+const CLOUDBREAKER: Colors = Colors::veiled([
+    0x0c0e0fff, 0x0c0e0fff, 0x0c0e0fff, 0xf5f5f5ff, 0x00000000, 0x111111ff, 0xf5f5f5ff, 0xffffff0a,
+    0x111111ff, 0x111111ff, 0x111111ff, 0xf5f5f5ff, 0xb1b6b8ff, 0xffffff14, 0xffffff1c, 0x7896a3ff,
+    0x4e707fff, 0xffffffff, 0xffffff08, 0xf5f5f5ff, 0xffffff08, 0xb1b6b8ff, 0xb1b6b8ff, 0xb1b6b8ff,
+    0xb1b6b8ff, 0xd9363fff, 0xff9ea1ff, 0xf93e4b29, 0xfe9a00ff, 0xffb900ff, 0xff9b0029, 0x4e707fff,
+    0xc3d3daff, 0x4e707f29, 0xffffff0a, 0xf5f5f5ff, 0x1e1e1eff, 0xf5f5f5ff, 0x4e707fff, 0xffffffff,
+    0x3e5966ff, 0x101010ff, 0xf5f5f5ff, 0x8c6c1fff, 0xf5f5f5ff, 0xeea52bff, 0x21180aff, 0x0c0e0fff,
+    0xf1f3f7ff, 0xb1b6b8ff, 0xffffff08, 0xf2f2f214, 0xedf6f61c, 0xf1f1f112, 0xffffff00, 0x0c0e0fff,
+    0xf5f5f5ff, 0xc3d3daff, 0x4e707f66, 0x222222ff, 0x363636ff,
+]);
+
+const CLOUDBREAKER_BRIGHT: Colors = Colors::veiled([
+    0x0c0e0fff, 0x0c0e0fff, 0x0c0e0fff, 0xf5f5f5ff, 0x00000000, 0x111111ff, 0xf5f5f5ff, 0xffffff0a,
+    0x111111ff, 0x111111ff, 0x111111ff, 0xf5f5f5ff, 0xcbd0d2ff, 0xffffff14, 0xffffff1c, 0x7896a3ff,
+    0x4e707fff, 0xffffffff, 0xffffff08, 0xf5f5f5ff, 0xffffff08, 0xcbd0d2ff, 0xcbd0d2ff, 0xcbd0d2ff,
+    0xcbd0d2ff, 0xd9363fff, 0xff9ea1ff, 0xf93e4b29, 0xfe9a00ff, 0xffb900ff, 0xff9b0029, 0x4e707fff,
+    0xc3d3daff, 0x4e707f29, 0xffffff0a, 0xf5f5f5ff, 0x1e1e1eff, 0xf5f5f5ff, 0x4e707fff, 0xffffffff,
+    0x3e5966ff, 0x101010ff, 0xf5f5f5ff, 0x8c6c1fff, 0xf5f5f5ff, 0xeea52bff, 0x21180aff, 0x0c0e0fff,
+    0xf1f3f7ff, 0xcbd0d2ff, 0xffffff08, 0xf2f2f214, 0xedf6f61c, 0xf1f1f112, 0xffffff00, 0x0c0e0fff,
+    0xf5f5f5ff, 0xc3d3daff, 0x4e707f66, 0x222222ff, 0x363636ff,
+]);

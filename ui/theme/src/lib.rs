@@ -16,11 +16,12 @@ mod palette;
 mod pierre;
 pub mod programs;
 mod roles;
+pub mod scene;
 mod shades;
 mod tokens;
 mod vscode;
 
-use rune::{Color, Family, Shadow, TextStyle};
+use rune::{Color, El, Family, Shadow, TextStyle};
 use rune_kit::diff::DiffLook;
 use rune_kit::markdown::MarkdownStyle;
 use rune_kit::syntax::SyntaxTheme;
@@ -35,6 +36,7 @@ pub use filetypes::{FileIcon, file_icon, language_icon};
 pub use palette::{Both, CLEAR, LEGIBLE, Rgb};
 use palette::{CODE, TERMINAL};
 pub use roles::{Colors, Role};
+use scene::{Ground, Scene};
 pub use shades::{Shade, Shades};
 pub use tokens::Tokens;
 pub use vscode::vscode_tone;
@@ -252,11 +254,13 @@ pub struct Wishes {
     pub glass: u16,
     /// What is new in changes is blue and what is gone orange, instead of green and red.
     pub blue_orange: bool,
+    /// What lies behind the window.
+    pub scene: Option<Scene>,
 }
 
 impl Default for Wishes {
     fn default() -> Self {
-        Self { fonts: Fonts::default(), contrast: 100, glass: 80, blue_orange: false }
+        Self { fonts: Fonts::default(), contrast: 100, glass: 80, blue_orange: false, scene: None }
     }
 }
 
@@ -273,6 +277,15 @@ pub struct Theme {
     pub frame: Color,
     pub frame_text: Color,
     pub frame_muted: Color,
+    /// The picture behind the window, and what the parts of the window lay over it. Without one these are the colours of
+    /// the frame and of the card.
+    pub scene: Option<Scene>,
+    pub side: Ground,
+    pub main: Ground,
+    /// A panel beside the main part, and the terminals below it.
+    pub beside: Ground,
+    /// A window over the window.
+    pub sheet: Ground,
     /// Lies over the frame where the projects are, so that the list beside them stands out.
     pub rail: Color,
     /// The same as one colour, for what has to cover something there.
@@ -408,6 +421,7 @@ impl Theme {
     /// The theme for a system that asks for more contrast. It keeps its colours and makes second lines, the
     /// faintest writing and the edges stronger.
     pub fn clearer(t: &Tokens, dark: bool, wishes: Wishes) -> Self {
+        let wishes = Wishes { scene: None, ..wishes };
         Self::held(t.contrasted(dark, wishes.contrast).clearer(), dark, wishes, CLEAR)
     }
 
@@ -417,7 +431,7 @@ impl Theme {
     pub fn forced(asks: &rune::SystemContrast, wishes: Wishes) -> Self {
         let dark = asks.window.luminance() < asks.text.luminance();
         let t = Tokens::of(&Eight::forced(asks).colors(dark), dark);
-        let mut theme = Self::held(t, dark, wishes, CLEAR);
+        let mut theme = Self::held(t, dark, Wishes { scene: None, ..wishes }, CLEAR);
         let (clear, edge) = (Color::TRANSPARENT, asks.button_text);
         let kit = &mut theme.kit;
         kit.forced = Some(asks.highlight);
@@ -463,7 +477,13 @@ impl Theme {
     }
 
     /// `floor` is the contrast the faintest writing is held to.
-    fn held(t: Tokens, dark: bool, wishes: Wishes, floor: f32) -> Self {
+    fn held(mut t: Tokens, dark: bool, wishes: Wishes, floor: f32) -> Self {
+        let scene = wishes.scene.map(|it| it.covering(wishes.glass));
+        if scene.is_some() {
+            // The list of pages lies on the glass of its window.
+            (t.nav, t.nav_selected) = (Color::TRANSPARENT, t.row_active);
+        }
+        let backdrop = controls::glass(dark, wishes.glass, scene.is_some());
         let code = if dark { &CODE.dark } else { &CODE.light };
         let told_apart = code.told_apart(dark);
         let code = if wishes.blue_orange { &told_apart } else { code };
@@ -485,7 +505,7 @@ impl Theme {
         if floor > LEGIBLE {
             kit = kit.increased_contrast();
         }
-        shape(&mut kit, &t, dark, wishes.glass, floor);
+        shape(&mut kit, &t, dark, backdrop, floor);
         let syntax = code.syntax(&kit, &[window, over(t.code)], text);
         let diff_dots = if wishes.blue_orange { code.dots() } else { (t.success, t.destructive) };
         let shades = |ground| code.shades(ground, Rgb::of(t.code_foreground), diff_dots, dark);
@@ -501,6 +521,11 @@ impl Theme {
             },
             dark,
             frame: t.sidebar,
+            side: scene.map_or(Ground::plain(t.sidebar), |it| it.side),
+            main: scene.map_or(Ground::plain(t.background), |it| it.main),
+            beside: scene.map_or(Ground::plain(t.background), |it| it.panel),
+            sheet: scene.map_or(Ground::plain(t.background), |it| it.panel),
+            scene,
             rail: Color::TRANSPARENT,
             rail_edge: t.sidebar,
             relief,
@@ -522,8 +547,11 @@ impl Theme {
             ),
             panel: t.card,
             field: relief.top,
-            composer: t.background.mix(over(t.composer).color(), f32::from(wishes.glass.min(100)) / 100.0),
-            glass: controls::glass(dark, wishes.glass),
+            composer: scene.map_or_else(
+                || t.background.mix(over(t.composer).color(), f32::from(wishes.glass.min(100)) / 100.0),
+                |it| it.composer,
+            ),
+            glass: backdrop,
             found: FindHighlightColors {
                 bg: t.found,
                 fg: Some(t.found_foreground),
@@ -552,6 +580,14 @@ impl Theme {
             fonts: wishes.fonts,
             kit,
             t,
+        }
+    }
+
+    /// The ground of the strongest button, instead of its one colour.
+    pub fn strong(&self, it: El) -> El {
+        match &self.scene {
+            Some(scene) => scene::sheen(it, scene.sheen),
+            None => it.fill(self.t.primary),
         }
     }
 
@@ -653,6 +689,36 @@ mod tests {
                 for below in faint_grounds(&theme.kit, theme.code) {
                     let reads = ratio(theme.kit.c.text_faint, below);
                     assert!(reads >= LEGIBLE, "{named:?} dark: {dark}, {reads}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn everything_can_be_read_on_the_brightest_spot_of_the_picture() {
+        // The sky of Cloudbreaker's picture.
+        let sky = Color::srgb(0x979c9c);
+        for named in [Named::Cloudbreaker, Named::CloudbreakerBright] {
+            let wishes = Wishes { scene: Scene::of(named), ..Wishes::default() };
+            let theme = Theme::new(&named.tokens(true), true, wishes);
+            let t = &theme.t;
+            let below = on(sky, theme.scene.unwrap().over);
+            let parts = [("side", theme.side), ("main", theme.main), ("panel", theme.beside)];
+            for (part, ground) in parts {
+                let below = on(below, ground.lightest());
+                let inks = [
+                    t.foreground,
+                    t.prose,
+                    t.muted_foreground,
+                    t.mention,
+                    t.info_foreground,
+                    t.success_foreground,
+                    t.warning_foreground,
+                    t.destructive_foreground,
+                ];
+                for (at, ink) in inks.into_iter().enumerate() {
+                    let reads = ratio(on(below, ink), below);
+                    assert!(reads >= LEGIBLE, "{named:?}, {part}, ink {at}: {reads}");
                 }
             }
         }

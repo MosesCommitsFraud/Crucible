@@ -54,7 +54,8 @@ pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Opti
         .child(full(app, look, layer).key("full").w_full().grow(1.0).min_h(0.0))
         .children(app.dropping_folders.then(|| drop_here(look)));
     let edge = el().key("edge").w(1.0).h_full().fill(t.sidebar_border);
-    Some(row().key("sidebar").w(width(app)).h_full().fill(t.sidebar).child(column).child(edge))
+    let whole = look.theme.side.under(row().key("sidebar").w(width(app)).h_full());
+    Some(whole.child(column).child(edge))
 }
 
 fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {

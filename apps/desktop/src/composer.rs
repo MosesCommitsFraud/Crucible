@@ -249,10 +249,10 @@ fn other_way(app: &App, texts: &Texts) -> Option<String> {
 
 pub fn send(look: &Look, (says, glyph): (&str, &'static Icon), can: bool, act: fn(&mut App)) -> El {
     let t = &look.theme.t;
-    let (ink, fill) = if can { (t.primary_foreground, Some(t.primary)) } else { (t.muted_foreground, None) };
+    let ink = if can { t.primary_foreground } else { t.muted_foreground };
     let sign = icon(glyph, size::ICON).key("sign").color(ink).a11y_hidden();
-    let face = round(says, size::SEND, fill, sign).key("send");
-    if can { face.on_press(act) } else { face.fill(t.foreground.alpha(0.12)) }
+    let face = round(says, size::SEND, can.then_some(t.primary), sign).key("send");
+    if can { look.theme.strong(face).on_press(act) } else { face.fill(t.foreground.alpha(0.12)) }
 }
 
 /// Leads from one question to the next and sends the answers in the end. Stopping stays possible.

@@ -1,0 +1,35 @@
+/// What an agent may do without asking the user, where it leaves that to Crucible. As in Rust (`crates/acp/src/rights.rs`).
+namespace crucibled.wire
+
+/// Whether a file is in this folder or would be, wherever links lead.
+pub fn is_inside(path: str, folder: str) -> bool needs { std.sys.Fs } {
+    let path = local(path)
+    if std.text.trim(path) == "" { return false }
+    let folder = std.path.resolve(folder) catch { std.sys.IoError { .. } => return false }
+    let whole = std.text.replace(if std.path.OsPath.from_str(path).is_absolute() { path } else { "$folder/$path" }, "\\", "/")
+    let parts: Vec<str> = []
+    for part in std.text.split(whole, "/") {
+        // What is not there yet cannot go back up through a link either.
+        if part == ".." { return false }
+        if part != "" && part != "." { parts.push(part.clone()) }
+    }
+    let rooted = std.text.starts_with(whole, "/")
+    // The last part of the way that is there.
+    let there = parts.len()
+    loop {
+        if there == 0 { return false }
+        let so_far = "${if rooted { "/" } else { "" }}${std.text.join(parts.slice(0, there), "/")}${if there == 1 { "/" } else { "" }}"
+        let is_there = try {
+            let _ = std.sys.Fs.lstat(so_far)?
+            true
+        } catch { std.sys.IoError { .. } => false }
+        if is_there {
+            let real = std.path.resolve(so_far) catch { std.sys.IoError { .. } => return false }
+            for at in there..parts.len() { real = "$real/${parts[at]}" }
+            let real = std.text.replace(real, "\\", "/")
+            let folder = std.text.trim_matches(std.text.replace(folder, "\\", "/"), "/")
+            return std.text.starts_with("${std.text.trim_matches(real, "/")}/", "$folder/")
+        }
+        there -= 1
+    }
+}

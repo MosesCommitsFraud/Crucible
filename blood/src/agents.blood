@@ -567,7 +567,14 @@ priv fn Agents.end_with(mut a: Agents, at: u64, last: Option<crucibled.state.Hea
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     if std.mem.replace(mut a.sessions[at].models, Option.None) is .Some(models) {
         let account = a.sessions[at].account.clone()
-        if (a.accounts.all.find_index { it => it.id == account }) is .Some(it) { a.accounts.all[it].found.models = models }
+        if (a.accounts.all.find_index { it => it.id == account }) is .Some(it) {
+            for model in mut models {
+                // Not every session says how far they can think.
+                if model.efforts.len() > 0 { continue }
+                for known in a.accounts.all[it].found.models { if known.id == model.id { model.efforts = known.efforts.clone() } }
+            }
+            a.accounts.all[it].found.models = models
+        }
     }
     if last is .Some(last) {
         a.sessions[at].tell(now, mut engine)

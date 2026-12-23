@@ -100,7 +100,7 @@ class Daemon(SPACE["Daemon"]):
 
 
 def compare(stand_in, story, plain, is_probe, variables=None):
-    """`plain` takes away what only one of them can have, and `is_probe` knows a program that was only asked what it is."""
+    """`plain` takes away what only one of them can have, or all of it, and `is_probe` knows a program that was only asked what it is."""
     if os.path.exists(ROOT) and os.listdir(ROOT):
         sys.exit("%s is not empty" % ROOT)
     both = [Daemon(name, SPACE[name.upper()], stand_in, variables or {}) for name in ("rust", "blood")]
@@ -121,7 +121,7 @@ def compare(stand_in, story, plain, is_probe, variables=None):
         it.join()
     texts = []
     for d in both:
-        noted = [[plain(it) for it in all] for all in d.noted()]
+        noted = [[it for it in map(plain, all) if it] for all in d.noted()]
         # How often it is asked what it is does not matter, only how.
         probes = {json.dumps(d.even(it), sort_keys=True) for it in noted if is_probe(it)}
         # When an answer comes between the events differs from run to run.

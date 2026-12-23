@@ -68,6 +68,7 @@ fn prepare(k: crucibled.speech.Kind, mut spec: crucibled.speech.Spec, folder: st
             crucibled.muse.prepare(mut spec)
             []
         },
+        .Pi => crucibled.pi.prepare(spec, folder)?,
         _ => [],
     }
 }
@@ -369,7 +370,7 @@ fn Dialect.answer(mut d: Dialect, mut ids: crucibled.model.Ids, mut out: std.byt
     }
 }
 
-fn Dialect.read(mut d: Dialect, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step {
+fn Dialect.read(mut d: Dialect, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step needs { std.sys.Fs } {
     let step = crucibled.speech.Step.new()
     d = match move std.mem.replace(mut d, .None) {
         .None => .None,

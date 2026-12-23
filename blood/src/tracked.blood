@@ -160,10 +160,33 @@ priv fn address(folder: str) -> Option<str> needs { crucibled.git.Git } {
     .Some(crucibled.remote.without_login(it))
 }
 
+/// What a project has once this one belongs to it as well, or nothing if it does already.
+pub fn with(root: str, added: Vec<crucibled.model.Folder>, folder: str) -> Option<Vec<crucibled.model.Folder>> needs { std.sys.Fs } {
+    // The window may have written the signs between the folders in another way.
+    let new = tracked(evened(folder))
+    if holds(found(root), new.path) || holds(added, new.path) { return .None }
+    let all = added.clone()
+    all.push(new)
+    .Some(all)
+}
+
+/// `C:/a//b/` as `C:\a\b`.
+priv fn evened(path: str) -> str {
+    let written = std.text.replace(path, "/", "\\")
+    let parts = std.text.split(written, "\\").filter { it => it != "" && it != "." }
+    let start = if std.text.starts_with(written, "\\\\") { "\\\\" } else { "" }
+    let all = "$start${std.text.join(parts, "\\")}"
+    if parts.len() == 1 && start == "" { "$all\\" } else { all }
+}
+
 /// Whether the project has this one, just as it was named by `list`.
 pub fn has(root: str, added: Vec<crucibled.model.Folder>, path: str) -> bool needs { std.sys.Fs } {
     if (added.find_index { it => it.path == path }) is .Some(_) { return true }
     (found(root).find_index { it => it.path == path }) is .Some(_)
+}
+
+test "a folder is written as Windows does" {
+    for (said, meant) in [("C:/a//b/", "C:\\a\\b"), ("C:\\a\\.\\b", "C:\\a\\b"), ("//host/share/a", "\\\\host\\share\\a"), ("C:/", "C:\\")] { assert evened(said) == meant }
 }
 
 test "a list of an editor is read without what only editors allow" {

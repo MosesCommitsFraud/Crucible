@@ -21,6 +21,7 @@ fn spec() -> SessionSpec {
         asks_to_compact: false,
         goal: None,
         unsigned: false,
+        note: String::new(),
     }
 }
 
@@ -93,16 +94,15 @@ fn a_message_waits_for_the_thread() {
 }
 
 #[test]
-fn it_signs_nothing_if_the_user_wants_that() {
-    let mut codex = Translator::new(SessionSpec { unsigned: true, ..spec() });
+fn it_is_told_where_it_runs_beside_the_message() {
+    let mut codex = Translator::new(SessionSpec { note: "In Crucible.".into(), ..spec() });
     let start = codex.start();
     // The user may have instructions of their own for Codex, which these would replace.
     assert!(asked(start.last().unwrap()).1.get("developerInstructions").is_none());
     codex.send("hello".into());
     let (_, params) = asked(&thread(&mut codex).replies[0]);
-    let told = &params["additionalContext"]["crucible_authors"];
-    assert_eq!(told["kind"], "application");
-    assert!(told["value"].as_str().unwrap().contains("Co-authored-by"));
+    let told = json!({ "crucible": { "kind": "application", "value": "In Crucible." } });
+    assert_eq!(params["additionalContext"], told);
 }
 
 #[test]

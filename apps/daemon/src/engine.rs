@@ -3306,9 +3306,7 @@ impl Worker {
                 let _ = reply.send(answer);
             }
             Message::GroupsOff { thread, reply } => {
-                let project = self.state.threads.get(&thread).and_then(|it| it.project);
-                let own = project.and_then(|it| self.state.defaults.projects.get(&it));
-                let off = crate::own::off_in(self.groups.off(), own.and_then(|it| it.browser));
+                let off = self.groups_off(self.state.threads.get(&thread).and_then(|it| it.project));
                 let _ = reply.send(Ok(Reply::ToolGroups { off, leaves: Vec::new() }));
             }
             Message::UsualProfile { reply } => {
@@ -4878,6 +4876,12 @@ impl Worker {
         }
     }
 
+    /// The groups of tools that agents in the project do not have.
+    fn groups_off(&self, project: Option<ProjectId>) -> Vec<String> {
+        let own = project.and_then(|it| self.state.defaults.projects.get(&it));
+        crate::own::off_in(self.groups.off(), own.and_then(|it| it.browser))
+    }
+
     /// The thread's session, opened or continued if necessary.
     fn session(&mut self, id: ThreadId) -> Result<&mut dyn Session> {
         let crucible = self.crucible(id);
@@ -4898,6 +4902,7 @@ impl Worker {
                 != crucible_proto::Idle::Never,
             goal: thread.goal.clone(),
             unsigned: self.state.repos.of(thread.project).1,
+            note: crate::own::note(&self.groups_off(thread.project), self.state.repos.of(thread.project).1),
         };
         // A token was made new meanwhile, or a setting changed. That is no reason to stop what runs.
         let works = self.state.active_turn(id).is_some_and(|it| it.state != TurnState::Starting);

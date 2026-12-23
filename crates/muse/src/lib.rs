@@ -205,7 +205,13 @@ fn plain(folder: &Path) -> PathBuf {
 
 /// The servers of a session. Without them it still works.
 fn servers(spec: &SessionSpec) -> Value {
-    let own = spec.crucible.iter().map(|it| (Crucible::NAME.to_owned(), it.server()));
+    let own = spec.crucible.iter().map(|it| {
+        let mut server = it.server();
+        if !spec.note.is_empty() {
+            server["env"][Crucible::NOTE] = spec.note.as_str().into();
+        }
+        (Crucible::NAME.to_owned(), server)
+    });
     let servers = spec.servers.iter().map(set_up).chain(own).map(|(name, mut server)| {
         let far = server["url"].is_string();
         if let Some(server) = server.as_object_mut() {

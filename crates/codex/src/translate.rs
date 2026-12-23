@@ -152,8 +152,8 @@ impl Translator {
         if let Some(speed) = self.spec.extras.get(&Extra::Speed) {
             params["serviceTier"] = speed.as_str().into();
         }
-        if self.spec.unsigned {
-            params["additionalContext"] = protocol::unsigned();
+        if !self.spec.note.is_empty() {
+            params["additionalContext"] = protocol::beside(&self.spec.note);
         }
         protocol::request(id, "turn/start", &params)
     }

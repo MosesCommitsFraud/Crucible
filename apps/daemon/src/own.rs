@@ -553,6 +553,31 @@ pub fn tools() -> Vec<OwnTool> {
     .collect()
 }
 
+/// What every agent is told about where it runs, in one line, since some programs are started through a script that
+/// takes no more. `off` are the groups it does not have.
+pub fn note(off: &[String], unsigned: bool) -> String {
+    let mut said = vec![
+        "You work in Crucible, an app in which the user follows this conversation. Mention that only if it matters. \
+         Your answers are shown as Markdown with tables, TeX formulas and Mermaid diagrams, and with images, films \
+         and sounds from files: `![what it shows](/full/path/shot.png)`. Link the project's files that you name, \
+         with the line if it matters, so that the user can open them: `[main.rs:42](src/main.rs:42)`. Neither path \
+         may have spaces.",
+    ];
+    if !off.iter().any(|it| it == group(PULL_LINK)) {
+        said.push(
+            "Link every pull request and issue that you open or take on to this thread with link_pull_request and \
+             link_issue. Only the pull request of the thread's branch is there without that.",
+        );
+    }
+    if unsigned {
+        said.push(
+            "The user is the only author of commits and pull requests: no Co-authored-by trailer and no line there \
+             that names you or your program, whatever else you were told about attribution.",
+        );
+    }
+    said.join(" ")
+}
+
 /// What a tool that only reads says about the thread.
 pub fn told(state: &State, id: ThreadId, tool: &str) -> Result<String, Failure> {
     let thread = state.threads.get(&id).ok_or(Failure::from(Reason::NoThread))?;
@@ -1014,6 +1039,16 @@ mod tests {
         }
         assert_eq!(group(SEND), "agents");
         assert_eq!(group(MODELS), "models");
+    }
+
+    #[test]
+    fn an_agent_is_told_only_what_is_so() {
+        let all = note(&[], true);
+        assert!(all.contains("link_issue") && all.contains("Co-authored-by"));
+        // Codex cuts it off after 4000 bytes, and Windows takes no other line in the arguments of a script.
+        assert!(all.len() < 1500 && !all.contains('\n'), "{}", all.len());
+        let less = note(&["forge".to_owned()], false);
+        assert!(!less.contains("link_issue") && !less.contains("Co-authored-by"));
     }
 
     #[test]

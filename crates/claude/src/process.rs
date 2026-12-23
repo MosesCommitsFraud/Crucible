@@ -105,6 +105,9 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
     if !settings.is_empty() {
         add_more(&mut arguments, "--settings", &serde_json::Value::Object(settings).to_string());
     }
+    if !spec.note.is_empty() {
+        add_more(&mut arguments, "--append-system-prompt", &spec.note);
+    }
     let mut servers: serde_json::Map<String, serde_json::Value> =
         spec.servers.iter().map(crucible_agent::set_up).collect();
     if let Some(crucible) = &spec.crucible {
@@ -205,12 +208,15 @@ mod tests {
             asks_to_compact: false,
             goal: None,
             unsigned: false,
+            note: String::new(),
         };
         let has =
             |arguments: &[String], wanted: &[&str]| arguments.windows(wanted.len()).any(|it| it == wanted);
         let crucible =
             Crucible { program: "/bin/crucible".into(), data: "/data".into(), token: "t0k".into() };
-        let own = arguments(&SessionSpec { crucible: Some(crucible), ..spec(None) });
+        let own = SessionSpec { crucible: Some(crucible), note: "In Crucible.".into(), ..spec(None) };
+        let own = arguments(&own);
+        assert!(has(&own, &["--append-system-prompt", "In Crucible."]));
         let at = own.iter().position(|it| it == "--mcp-config").expect("Crucible's own server");
         let config: serde_json::Value = serde_json::from_str(&own[at + 1]).unwrap();
         let server = &config["mcpServers"]["crucible"];

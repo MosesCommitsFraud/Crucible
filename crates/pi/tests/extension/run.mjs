@@ -24,8 +24,8 @@ for (const toolName of ["read", "write", "grep"]) {
   const gone = await handlers.get("tool_call")?.({ toolCallId: "c", toolName, input: { path: "a" } }, { ui });
   outcome.push(gone?.block ?? false);
 }
-handlers.get("before_agent_start")({}, { ui });
+const { systemPrompt } = handlers.get("before_agent_start")({ systemPrompt: "Be Pi." }, { ui });
 const said = await tools.get("mcp__one__echo").execute("c", { text: "hello" });
 const failed = await tools.get("mcp__one__none").execute("c", { text: "hello" });
 handlers.get("session_shutdown")();
-console.log(JSON.stringify({ outcome, asked, said, failed: failed.isError, tools: [...tools.keys()] }));
+console.log(JSON.stringify({ outcome, asked, said, systemPrompt, failed: failed.isError, tools: [...tools.keys()] }));

@@ -170,6 +170,11 @@ impl Talk {
             .collect();
         let variables = json!({ "variables": variables });
         wanted.push(self.ask(About::Extra, "PUT", self.here("/environment"), Some(variables)));
+        if !self.spec.note.is_empty() {
+            let path = format!("/api/experimental/session/{native}/instructions/entries/{}", Crucible::NAME);
+            let note = json!({ "value": self.spec.note });
+            wanted.push(self.ask(About::Extra, "PUT", path, Some(note)));
+        }
         self.settings.extend(wanted.iter().map(|it| it.id));
         step.replies.extend(wanted);
     }

@@ -124,13 +124,20 @@ impl Agent for Antigravity {
         line.contains(SIGN_IN).then(|| "Antigravity is not signed in".to_owned())
     }
 
-    fn session(&self, hello: &Value) -> Value {
+    fn session(&self, hello: &Value, note: &str) -> Value {
+        let mut own = serde_json::Map::new();
         let version = hello["agentInfo"]["version"].as_str().and_then(version);
         if version.is_some_and(|it| it >= NAMES_SERVERS) {
-            json!({ "antigravity": { "eagerMcpServers": [crucible_agent::Crucible::NAME] } })
-        } else {
-            Value::Null
+            own.insert("eagerMcpServers".into(), json!([crucible_agent::Crucible::NAME]));
         }
+        if self.appends(hello) && !note.is_empty() {
+            own.insert("systemPrompt".into(), json!({ "append": note }));
+        }
+        if own.is_empty() { Value::Null } else { json!({ "antigravity": own }) }
+    }
+
+    fn appends(&self, hello: &Value) -> bool {
+        hello["agentCapabilities"]["_meta"]["antigravity"]["systemPrompt"]["append"] == true
     }
 
     fn opened(&mut self, native: &str) {

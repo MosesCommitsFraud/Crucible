@@ -29,11 +29,12 @@ fn it_asks_and_brings_the_servers_along() {
     let one = json!({ "name": "one", "command": "node", "args": [folder.path().join("server.mjs")],
         "env": { "TOKEN": "secret" } });
     let gone = json!({ "name": "gone", "command": folder.path().join("nothing") });
-    let told = json!({ "asks": true, "servers": [one, gone] });
+    let told = json!({ "asks": true, "servers": [one, gone], "note": "In Crucible." });
     let run = node(&["run.mjs"]).current_dir(&folder).env("CRUCIBLE_PI", told.to_string()).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
 
     let said: Value = serde_json::from_slice(&run.stdout).unwrap();
+    assert_eq!(said["systemPrompt"], "Be Pi.\n\nIn Crucible.");
     // Reading goes through, the first question is allowed and the second is not.
     assert_eq!(said["outcome"], json!([false, false, true]));
     assert_eq!(said["asked"][0]["builtin"], true);

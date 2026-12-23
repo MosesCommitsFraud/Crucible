@@ -13,11 +13,12 @@ const LATEST: &str = "2025-06-18";
 pub async fn serve() -> Result<()> {
     let token = std::env::var("CRUCIBLE_TOKEN")
         .context("CRUCIBLE_TOKEN is not set: only an agent that Crucible started has one")?;
+    let note = std::env::var("CRUCIBLE_NOTE").ok();
     let (client, _updates) = Client::start(&Profile::from_environment()?, "crucible-mcp");
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut out = tokio::io::stdout();
     while let Some(line) = lines.next_line().await? {
-        if let Some(answer) = answer(&client, &token, &line).await {
+        if let Some(answer) = answer(&client, &token, note.as_deref(), &line).await {
             out.write_all(format!("{answer}\n").as_bytes()).await?;
             // Tools that were found are listed from now on, once the agent asks again.
             if found_tools(&line, &answer) {
@@ -30,8 +31,8 @@ pub async fn serve() -> Result<()> {
     Ok(())
 }
 
-/// The answer to one line. Notifications and answers to nothing get none.
-async fn answer(client: &Client, token: &str, line: &str) -> Option<Value> {
+/// The answer to one line. `note` is for agents that are told in no other way where they run. Notifications and answers to nothing get none.
+async fn answer(client: &Client, token: &str, note: Option<&str>, line: &str) -> Option<Value> {
     if line.trim().is_empty() {
         return None;
     }
@@ -44,11 +45,17 @@ async fn answer(client: &Client, token: &str, line: &str) -> Option<Value> {
     let id = message.get("id")?.clone();
     let params = message.get("params").cloned().unwrap_or(Value::Null);
     let result = match method {
-        "initialize" => Ok(json!({
-            "protocolVersion": params["protocolVersion"].as_str().unwrap_or(LATEST),
-            "capabilities": { "tools": { "listChanged": true } },
-            "serverInfo": { "name": "crucible", "version": env!("CARGO_PKG_VERSION") },
-        })),
+        "initialize" => {
+            let mut hello = json!({
+                "protocolVersion": params["protocolVersion"].as_str().unwrap_or(LATEST),
+                "capabilities": { "tools": { "listChanged": true } },
+                "serverInfo": { "name": "crucible", "version": env!("CARGO_PKG_VERSION") },
+            });
+            if let Some(note) = note {
+                hello["instructions"] = note.into();
+            }
+            Ok(hello)
+        }
         "ping" => Ok(json!({})),
         "tools/list" => tools(client, token).await,
         "tools/call" => Ok(used(client, token, &params).await),
@@ -116,7 +123,7 @@ mod tests {
     async fn it_speaks_mcp_without_asking_the_daemon_where_it_need_not() {
         let dir = tempfile::tempdir().unwrap();
         let (client, _updates) = Client::start(&Profile::new(dir.path()), "test");
-        let ask = |line: &'static str| answer(&client, "t", line);
+        let ask = |line: &'static str| answer(&client, "t", None, line);
         let start = ask(
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#,
         );
@@ -125,6 +132,10 @@ mod tests {
         assert_eq!(start["result"]["protocolVersion"], "2025-03-26");
         assert_eq!(start["result"]["serverInfo"]["name"], "crucible");
         assert!(start["result"]["capabilities"]["tools"].is_object());
+        assert!(start["result"].get("instructions").is_none());
+        let hello = r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#;
+        let told = answer(&client, "t", Some("In Crucible."), hello).await.unwrap();
+        assert_eq!(told["result"]["instructions"], "In Crucible.");
         assert_eq!(ask(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).await, None);
         assert_eq!(ask(r#"{"jsonrpc":"2.0","id":2,"result":{}}"#).await, None);
         assert_eq!(ask("").await, None);

@@ -22,6 +22,7 @@ fn spec() -> SessionSpec {
         asks_to_compact: false,
         goal: None,
         unsigned: false,
+        note: String::new(),
     }
 }
 
@@ -101,8 +102,12 @@ fn begin(talk: &mut Talk, session: &str, call: &str, name: &str, input: Value) -
 
 #[test]
 fn a_message_waits_until_everything_is_set() {
-    let mut talk =
-        Talk::new(SessionSpec { model: Some("a/b/c".into()), effort: Some("high".into()), ..spec() });
+    let mut talk = Talk::new(SessionSpec {
+        model: Some("a/b/c".into()),
+        effort: Some("high".into()),
+        note: "In Crucible.".into(),
+        ..spec()
+    });
     assert!(talk.send("go".into()).is_empty());
     let asks = talk.start();
     let (asks, _) = settle(&mut talk, asks);
@@ -112,6 +117,8 @@ fn a_message_waits_until_everything_is_set() {
     assert_eq!(made["model"], json!({ "providerID": "a", "id": "b/c", "variant": "high" }));
     let at = |path: &str| paths.iter().position(|it| *it == path).unwrap();
     assert!(at("/api/session/ses_1/prompt") > at("/api/session/ses_1/environment"));
+    let note = at("/api/experimental/session/ses_1/instructions/entries/crucible");
+    assert_eq!(asks[note].body, Some(json!({ "value": "In Crucible." })));
     assert_eq!(asks[at("/api/session/ses_1/prompt")].body.as_ref().unwrap()["text"], "go");
 }
 

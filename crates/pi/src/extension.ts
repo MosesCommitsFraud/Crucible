@@ -143,7 +143,7 @@ function content(result) {
 }
 
 export default async function crucible(pi) {
-  const { asks, servers } = told();
+  const { asks, servers, note } = told();
   // Another extension may have a tool of the same name.
   const builtin = (name) => {
     const search = name === "tool_search";
@@ -190,8 +190,11 @@ export default async function crucible(pi) {
       }
     }),
   );
-  pi.on("before_agent_start", (_event, ctx) => {
+  pi.on("before_agent_start", (event, ctx) => {
     for (const problem of problems.splice(0)) ctx.ui.notify(problem, "warning");
+    if (note && typeof event.systemPrompt === "string") {
+      return { systemPrompt: `${event.systemPrompt}\n\n${note}` };
+    }
   });
   pi.on("session_shutdown", () => lines.forEach((line) => line.end()));
 }

@@ -62,6 +62,12 @@ pub fn Engine.look(e: Engine, thread: str) -> Option<crucibled.watch.Look> {
     .Some(crucibled.watch.Look { thread: thread.clone(), about, watching: .None, merged: e.state.terms.merged })
 }
 
+/// Where a command in the background of a thread writes what it says, or nothing.
+pub fn Engine.written_to(e: Engine, thread: str, task: str) -> str {
+    if e.state.threads.get_view(thread) is .Some(kept) { for it in kept.it.background { if it.id == task { return it.file.clone() ?? "" } } }
+    ""
+}
+
 /// Puts a thread away that nobody asked to put away.
 pub fn Engine.settle(mut e: Engine, thread: str, why: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let failed = try {
@@ -182,7 +188,7 @@ pub fn Engine.tree(e: Engine, thread: str) -> Option<crucibled.trees.Tree> {
     for action in e.state.defaults.actions_of(of.it) { if action.on_worktree && action.first { first.push(action.command.clone()) } }
     .Some(crucibled.trees.Tree {
         repository: of.it.root.clone(), folder: it.workdir.clone(), branch, base: it.base.clone(), origin, remote: it.remote ?? e.state.trees.of(it.project).0,
-        setup: of.it.setup.clone(), first,
+        submodules: e.state.trees.of(it.project).1, setup: of.it.setup.clone(), first,
     })
 }
 

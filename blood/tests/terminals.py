@@ -11,6 +11,7 @@ import msvcrt
 import os
 import re
 import struct
+import subprocess
 import sys
 import time
 
@@ -225,7 +226,6 @@ def shell(d, w):
     w.look(1, "in its size again")
     d.said.append(("how many there are", w.ask("status")["terminals"]))
     w.type(5, "exit 3\r")
-    time.sleep(3.2 if PART == "" else 0)
     w.rests()
     w.tell("close_terminal", terminal=terminal(1))
     w.list("it is closed", count(0))
@@ -339,14 +339,28 @@ def again(d, w):
     d.said.append(("how many there are", w.ask("status")["terminals"]))
 
 
+PARTS = {"shell": shell, "ends": ends, "alone": alone, "much": much, "again": again}
+
+
 def story(d):
-    w = begun(d)
-    for name, part in (("shell", shell), ("ends", ends), ("alone", alone), ("much", much), ("again", again)):
-        if PART == name:
-            part(d, w)
+    PARTS[PART](d, begun(d))
     d.end()
+
+
+def every_part():
+    """Each in a folder of its own, two at a time: the consoles of Windows are what takes so long."""
+    folder, wrong, waiting = sys.argv[4], 0, list(PARTS)
+    os.makedirs(folder, exist_ok=True)
+    while waiting:
+        both = [(it, subprocess.Popen([sys.executable, *sys.argv[:4], os.path.join(folder, it), it], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")) for it in waiting[:2]]
+        waiting = waiting[2:]
+        for name, it in both:
+            said = it.communicate()[0]
+            print("%s: %s" % (name, said.strip()))
+            wrong += it.returncode != 0
+    return 1 if wrong else 0
 
 
 if __name__ == "__main__":
     turns["Daemon"], turns["story"] = Daemon, story
-    sys.exit(turns["main"]())
+    sys.exit(turns["main"]() if PART else every_part())

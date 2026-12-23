@@ -107,7 +107,8 @@ priv fn Engine.depart(mut e: Engine, thread: str, branch: Option<str>, places: b
     if branch is .Some(branch) {
         // It goes on with what is here.
         tree = .Some(crucibled.trees.Tree {
-            repository: root.clone(), folder: e.place_of_tree(it.id, root), branch: branch.clone(), base: .None, origin: .None, remote: false, setup: of.it.setup.clone(), first: [],
+            repository: root.clone(), folder: e.place_of_tree(it.id, root), branch: branch.clone(), base: .None, origin: .None, remote: false,
+            submodules: e.state.trees.of(it.project).1, setup: of.it.setup.clone(), first: [],
         })
     }
     let to = if tree is .Some(tree) { tree.folder.clone() } else { root.clone() }

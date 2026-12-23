@@ -12,6 +12,8 @@ pub struct Tree {
     pub origin: Option<str>,
     /// A new one starts at what the server has.
     pub remote: bool,
+    /// Which repositories that belong into it come along: "all", "top" or "none".
+    pub submodules: str,
     /// What the user agreed to.
     pub setup: Option<crucibled.model.Setup>,
     /// What runs before the agent begins.

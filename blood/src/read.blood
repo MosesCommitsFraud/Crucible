@@ -174,6 +174,27 @@ pub fn finished(title: str, drafts: Vec<str>) -> str {
 priv const LOG_LINES: u64 = 400
 
 /// A log as it is read, without the signs that colour a terminal or write over a line.
+/// So much of the end of a file is read. The window only shows a few lines of it.
+priv const MOST_WRITTEN: u64 = 16_384
+
+/// The end of a file that is still being written, as a terminal would show it but without colours.
+pub fn end_of(file: str) -> str needs { std.sys.Fs } {
+    // Opening something else, such as a pipe, could wait forever.
+    if !crucibled.agents.is_file(file) { return "" }
+    let bytes = std.bytes.Bytes.new()
+    let from = try {
+        let open = std.sys.Fs.open(file, .Read)?
+        defer std.sys.Fs.close_quiet(move open)
+        let size = std.sys.Fs.stat(file)?.len
+        let from = size.saturating_sub(MOST_WRITTEN)
+        std.sys.Fs.read_at(open, from, size - from, mut bytes)?
+        from
+    } catch { std.sys.IoError { .. } => return "" }
+    let text = bytes.into_str_lossy()
+    // The first line is cut off somewhere, unless there is no other.
+    log(if from > 0 && crucibled.git.cut(text, "\n") is .Some((_, rest)) { rest } else { text })
+}
+
 pub fn log(said: str) -> str { last_lines(std.text.lines(said).map { it => unwritten(it) }) }
 
 pub fn last_lines(all: Vec<str>) -> str {
@@ -230,4 +251,18 @@ test "a log has no signs for a terminal" {
 
 test "a text is cut between two letters" {
     assert first("üäö", 2) == "üä" && first("ab", 2) == "ab"
+}
+
+test "only the end of what a command writes is read" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/x")?
+        assert end_of("/x/none") == "" && end_of("/x") == "" && end_of("") == ""
+        std.sys.Fs.write("/x/a", crucibled.bytes_of("\u{1b}[32mready\u{1b}[0m\r\n10%\r20%\n").view_of().to_vec())?
+        assert end_of("/x/a") == "ready\n20%"
+        let many = ""
+        for i in 0..9000u64 { many.push("line $i\n") }
+        std.sys.Fs.write("/x/b", crucibled.bytes_of(many).view_of().to_vec())?
+        let read = end_of("/x/b")
+        assert std.text.starts_with(read, "line ") && std.text.ends_with(read, "line 8999") && read.len() < 16_384
+    }
 }

@@ -101,6 +101,8 @@ pub enum Then {
     Go(std.bytes.Bytes),
     /// Conversations from before Crucible.
     Brought(Vec<crucibled.bygone.Story>),
+    /// What a tool of a session showed is kept now.
+    Pictured { thread: str, call: str, kept: Vec<crucibled.model.Attachment> },
     /// Something to be seen in the turn that waits.
     Heard(crucibled.state.Heard),
     /// What a server said about the pull request of a thread, and which are still to be asked about.

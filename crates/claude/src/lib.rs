@@ -2,6 +2,7 @@
 //! directions; it keeps its own login, settings and limits.
 
 mod aside;
+mod flows;
 mod goal;
 mod history;
 mod install;
@@ -11,6 +12,7 @@ mod past;
 mod process;
 mod protocol;
 mod question;
+mod returning;
 mod todos;
 mod tools;
 mod translate;
@@ -184,6 +186,7 @@ impl Provider for Claude {
         let program = self.program.path().context(MISSING)?;
         let goal = Pursuit::new(spec.goal.clone());
         let translator = Translator::new(spec.workdir.clone(), &self.account.lock().limits, goal);
+        let translator = translator.asking_to_compact(spec.asks_to_compact);
         let mut command = process::command(&program, spec);
         command.args(self.program.arguments()).envs(self.environment()).env(MARK, &spec.thread);
         start(command, "Claude Code", translator, events, self.account.clone())

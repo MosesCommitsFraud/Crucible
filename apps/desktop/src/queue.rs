@@ -1,9 +1,10 @@
 //! The messages that wait for the running turn, where they will end up.
 
+use crucible_chat::{TALLEST, sender_line, sender_name, sent_by_crucible};
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{Queued, Thread, TurnId, with_key_names, without_quotes};
+use crucible_proto::{Queued, Sender, Thread, TurnId, sender_of, with_key_names, without_quotes};
 use crucible_theme::{font, icons, size};
-use rune::{El, Tx, col, icon, row, text};
+use rune::{El, ScrollSpec, Tx, col, icon, row, text};
 
 use crate::app::App;
 use crate::approval::cards;
@@ -80,8 +81,10 @@ fn queued(app: &App, thread: &Thread, waiting: &Queued, first: bool, steers: boo
         let files = files.map(|it| shown(app, look, it, size::ROW).key(it.path.clone()));
         row().key("attached").gap(4.0).flex_wrap().children(files)
     });
-    let said = (!waiting.text.is_empty()).then(|| {
-        text(with_key_names(&without_quotes(&waiting.text)))
+    let sender = sender_of(&waiting.text);
+    let words = sender.as_ref().map_or(waiting.text.as_str(), |it| it.1);
+    let said = (!words.is_empty()).then(|| {
+        text(with_key_names(&without_quotes(words)))
             .key("said")
             .font(font::UI)
             .color(ink)
@@ -89,19 +92,45 @@ fn queued(app: &App, thread: &Thread, waiting: &Queued, first: bool, steers: boo
             .wrap_anywhere()
             .selectable(true)
     });
+    let widest = look.chat * 0.8;
     let bubble = col()
         .key("bubble")
-        .max_w(look.chat * 0.8)
+        .max_w(widest)
         .shrink()
-        .px(13.0)
-        .py(9.0)
-        .gap(8.0)
         .radius(size::MESSAGE_RADIUS)
         .border(1.0, edge)
-        .border_dash(3.0, 3.0)
-        .children(files)
-        .children(said);
-    let actions = row().key("actions").gap(2.0).pr(4.0).center_y();
+        .border_dash(3.0, 3.0);
+    let from = match &sender {
+        Some((Sender::Agent { thread, title }, _)) => Some((*thread, title)),
+        _ => None,
+    };
+    let bubble = if let Some((thread, title)) = from {
+        let key = format!("queued-{turn}");
+        let open = app.chat.is_open(&key, false);
+        let now = app.state.threads.get(&thread).map(|it| it.title.as_str());
+        let line = sender_line(look, widest, sender_name(now, title).as_deref(), words, open);
+        let line = line.on_press(move |app: &mut App| app.chat.toggle(&key, false));
+        let said = said.filter(|_| open).map(|it| {
+            col()
+                .key("words")
+                .w_full()
+                .max_h(TALLEST)
+                .px(12.0)
+                .pb(8.0)
+                .scroll(ScrollSpec::default())
+                .child(it)
+        });
+        let bubble = bubble.child(line).children(said);
+        if open { bubble.w(widest) } else { bubble }
+    } else {
+        bubble.px(13.0).py(9.0).gap(8.0).children(files).children(said)
+    };
+    let leads = from.filter(|it| app.state.threads.contains_key(&it.0)).map(|(thread, _)| {
+        let leads = Button::new(texts.open_thread).kind(Kind::GhostMuted).size(Size::Xs);
+        let leads = leads.build(look, move |app: &mut App, tx: &mut Tx| app.open_named(Some(thread), tx));
+        row().key("open").group_opacity(0.0, 1.0).child(leads)
+    });
+    let actions = row().key("actions").gap(2.0).pr(4.0).center_y().children(leads);
     let actions = if changing {
         actions.children(leaves(thread, look))
     } else {
@@ -116,6 +145,7 @@ fn queued(app: &App, thread: &Thread, waiting: &Queued, first: bool, steers: boo
         .hover_group()
         .role("group")
         .label(texts.queued)
+        .children(matches!(sender, Some((Sender::Crucible, _))).then(|| sent_by_crucible(look)))
         .child(bubble)
         .child(actions)
 }

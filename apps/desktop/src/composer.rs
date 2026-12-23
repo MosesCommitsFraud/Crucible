@@ -3,15 +3,20 @@
 use crucible_kit::{Button, KeepsFocus, Kind, Link, Look, Place, Size, Texts};
 use crucible_proto::{Delivery, RequestKind};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, Key, KeyEvent, Shadow, Tx, auto_grow, col, el, icon, row, spacer, text};
+use rune::{
+    Color, Cursor, El, Icon, Key, KeyEvent, Mods, Shadow, Tx, auto_grow, col, el, icon, row, spacer, text,
+};
 
 use crate::app::App;
 use crate::attach::{attached, blind};
 use crate::banner::above;
 use crate::picker::picker;
+use crate::shortcuts::Shortcut;
 use crate::{field, menus, modes, pasted, stash, strip};
 
 const FIELD: &str = "composer-field";
+/// Held while the button to send is pressed, it does what it else does not.
+const OTHER_WAY: Mods = if cfg!(target_os = "macos") { Mods::CMD } else { Mods::CTRL };
 /// How many lines the field shows before it scrolls.
 const LINES: (usize, usize) = (2, 9);
 
@@ -198,8 +203,29 @@ fn controls(app: &App, look: &Look) -> El {
         send = send.label(blocked).help(blocked);
     } else if let Some(help) = compacts {
         send = send.label(texts.compact_and_send).help(help);
+    } else if let Some(help) = other_way(app, texts).filter(|_| can) {
+        send = send.help(help).on_press_with(OTHER_WAY, |app: &mut App| app.send_as(app.delivery(true)));
     }
     place.gap(8.0).children(crate::compact::toggle(app, look)).child(send)
+}
+
+/// Says what a press on the button does while the agent works, and how to do the other thing.
+fn other_way(app: &App, texts: &Texts) -> Option<String> {
+    let steers = app.delivery(false) == Delivery::Steer;
+    if app.asked().is_some() || steers == (app.delivery(true) == Delivery::Steer) {
+        return None;
+    }
+    let mac = cfg!(target_os = "macos");
+    let modifier = if mac { "⌘" } else { texts.key_ctrl };
+    let keys = app.shortcuts.said(Shortcut::SendOther, texts);
+    let help = match (steers, &keys) {
+        (true, None) => texts.steer_or_queue,
+        (true, Some(_)) => texts.steer_or_queue_by,
+        (false, None) => texts.queue_or_steer,
+        (false, Some(_)) => texts.queue_or_steer_by,
+    };
+    let help = help.replacen("{modifier}", modifier, 1);
+    Some(keys.map_or_else(|| help.clone(), |keys| help.replacen("{shortcut}", &keys, 1)))
 }
 
 pub fn send(look: &Look, (says, glyph): (&str, &'static Icon), can: bool, act: fn(&mut App)) -> El {

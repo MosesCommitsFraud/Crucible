@@ -1,7 +1,7 @@
 use crucible_kit::{ENGLISH, GERMAN};
 use crucible_proto::{
-    COMPACTED, COMPACTS_FIRST, Context, Conversation, Event, HtmlPage, Item, ItemId, ItemKind, RequestId,
-    ThreadId, Tool, ToolClass, ToolState, Turn, TurnId, TurnState, Usage,
+    COMPACTED, COMPACTS_FIRST, Context, Conversation, Event, Flow, HtmlPage, Item, ItemId, ItemKind,
+    RequestId, ThreadId, Tool, ToolClass, ToolState, Turn, TurnId, TurnState, Usage,
 };
 
 use crate::filling::heading;
@@ -372,6 +372,28 @@ fn a_page_stays_in_sight_and_takes_the_place_of_its_step() {
     let of = |it: ItemId| talk.conversation.items.iter().find(|item| item.id == it).map(|it| it.turn);
     let folded = fold(all, &talk.conversation.turns, of, |_| false);
     assert_eq!(folded, [Row::User(asked), Row::Worked(turn, None), Row::Page(page), Row::Answer(done)]);
+}
+
+#[test]
+fn a_workflow_stays_in_sight() {
+    let mut talk = Talk::new();
+    let turn = talk.turn(TurnState::Finished);
+    let asked = talk.add(user("look at all"));
+    talk.add(ItemKind::Tool(tool("a", ToolClass::Read, ToolState::Done)));
+    let flow = Flow {
+        call: "w".into(),
+        name: "audit".into(),
+        about: String::new(),
+        script: String::new(),
+        phases: Vec::new(),
+        agents: Vec::new(),
+        state: ToolState::Running,
+    };
+    let flow = talk.add(ItemKind::Flow(flow));
+    let done = talk.add(answer("it runs"));
+    let of = |it: ItemId| talk.conversation.items.iter().find(|item| item.id == it).map(|it| it.turn);
+    let folded = fold(rows(&talk.conversation, Calls::All, None), &talk.conversation.turns, of, |_| false);
+    assert_eq!(folded, [Row::User(asked), Row::Worked(turn, None), Row::Flow(flow), Row::Answer(done)]);
 }
 
 #[test]

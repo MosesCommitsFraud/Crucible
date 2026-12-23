@@ -358,6 +358,7 @@ pub(crate) fn is_open(kind: &ItemKind) -> bool {
         ItemKind::Tool(tool) => tool.state == ToolState::Running,
         ItemKind::Thinking { done, .. } => !done,
         ItemKind::Retry(retry) => retry.state == ToolState::Running,
+        ItemKind::Flow(flow) => flow.state == ToolState::Running,
         _ => false,
     }
 }
@@ -372,6 +373,7 @@ pub fn append(kind: &mut ItemKind, more: &str) {
         | ItemKind::Notice { .. }
         | ItemKind::Page(_)
         | ItemKind::Retry(_)
+        | ItemKind::Flow(_)
         | ItemKind::Unknown => {}
     }
 }
@@ -390,6 +392,7 @@ pub(crate) fn closed(mut item: Item, state: TurnState, now: Time) -> Item {
                 _ => ToolState::Cancelled,
             }
         }
+        ItemKind::Flow(flow) => flow.end(ToolState::Cancelled, Some(now)),
         _ => {}
     }
     item

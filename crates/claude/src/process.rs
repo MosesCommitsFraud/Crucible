@@ -133,7 +133,7 @@ fn id() -> String {
 
 impl Dialect for Translator {
     fn start(&mut self) -> Vec<String> {
-        vec![protocol::begin(INITIALIZE)]
+        vec![protocol::begin(INITIALIZE, self.asks_to_compact)]
     }
 
     fn send(&mut self, prompt: Prompt) -> Vec<String> {
@@ -195,6 +195,7 @@ mod tests {
             off: Vec::new(),
             crucible: None,
             servers: Vec::new(),
+            asks_to_compact: false,
             goal: None,
         };
         let has =

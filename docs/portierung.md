@@ -124,10 +124,8 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Unter der Maus nennt die Zeile „Kontext“ die genauen Zahlen und, bei Claude Code, ab wann er von selbst komprimiert. Lange Ausgaben von Befehlen lassen sich in der Höhe ziehen. Fragt Claude Code oder Codex einen Anbieter erneut, der nicht antwortet, steht das im Verlauf, mit Zahl, Grund und Wartezeit
 - [x] Freigaben, Fragen, Subagenten, Seitenchats, Bearbeiten und Abzweigen, Suche im Thread
 - [x] Ziele mit `/goal` bei Codex und Claude Code: Der Thread arbeitet weiter, bis das Ziel erreicht ist, und zeigt am Ende des Verlaufs, wie weit es ist. Ein Stopp hält das Ziel von Codex an, „Fortsetzen“ nimmt es wieder auf. Alle Turns für ein Ziel stehen als einer im Verlauf.
+- [x] Nachrichten anderer Agenten und solche von Crucible selbst sind als solche zu erkennen, im Verlauf und in der Warteschlange. Lange Nachrichten des Nutzers sind gefaltet
 - [ ] Noch offen:
-  - Abläufe aus mehreren Agenten mit ihren Phasen
-  - Dateien an der Antwort auf eine Frage des Agenten
-  - nach langer Pause fragen, ob Claude Code das Gespräch vorher zusammenfassen soll („Context compacted after … idle“)
   - auf der Seite „Details“ zu Hintergrundarbeit die laufende Ausgabe eines Befehls von Claude Code. Es schreibt sie in eine Datei und meldet nur das Ende.
 
 Bewusst weggelassen:

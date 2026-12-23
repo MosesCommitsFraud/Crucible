@@ -4,6 +4,8 @@
 use crucible_agent::Prompt;
 use serde_json::{Value, json};
 
+use crate::returning;
+
 fn line(value: &Value) -> String {
     format!("{value}\n")
 }
@@ -37,9 +39,13 @@ pub fn control(id: &str, subtype: &str) -> String {
     line(&json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } }))
 }
 
-/// Starts a session that also tells what its subagents say, not only what they call.
-pub fn begin(id: &str) -> String {
-    let request = json!({ "subtype": "initialize", "forwardSubagentText": true });
+/// Starts a session that also tells what its subagents say, not only what they call. With `returns` it may ask
+/// after a long rest whether to sum up what was said.
+pub fn begin(id: &str, returns: bool) -> String {
+    let mut request = json!({ "subtype": "initialize", "forwardSubagentText": true });
+    if returns {
+        request["supportedDialogKinds"] = json!([returning::KIND]);
+    }
     line(&json!({ "type": "control_request", "request_id": id, "request": request }))
 }
 
@@ -79,8 +85,8 @@ pub fn deny(id: &str, message: &str) -> String {
     answer(id, &json!({ "behavior": "deny", "message": message }))
 }
 
-/// What an MCP server asked through Claude.
-pub fn elicited(id: &str, reply: &Value) -> String {
+/// To what an MCP server or Claude Code itself asked.
+pub fn reply(id: &str, reply: &Value) -> String {
     answer(id, reply)
 }
 

@@ -1,6 +1,6 @@
 //! Earlier messages of the open thread come back into the empty field with the arrow keys, as in a shell.
 
-use crucible_proto::ItemKind;
+use crucible_proto::{ItemKind, sender_of};
 use rune::{Key, KeyEvent, TextEdit};
 
 use crate::app::App;
@@ -14,7 +14,9 @@ impl App {
             .iter()
             .rev()
             .filter_map(|it| match &it.kind {
-                ItemKind::User { text, .. } if !text.trim().is_empty() => Some(text.clone()),
+                ItemKind::User { text, .. } if !text.trim().is_empty() && sender_of(text).is_none() => {
+                    Some(text.clone())
+                }
                 _ => None,
             })
             .collect()

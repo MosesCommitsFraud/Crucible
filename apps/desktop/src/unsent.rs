@@ -297,7 +297,7 @@ impl App {
 
     /// Under which name an answer about what is attached here comes back, as another one may be written by then.
     pub fn attach_as(&self) -> Option<ThreadId> {
-        self.open.or(Some(self.unsent.writing))
+        self.takes_files().or(Some(self.unsent.writing))
     }
 
     /// Where it belongs now. `Err` if it is not in the field.

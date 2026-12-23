@@ -474,6 +474,8 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("harbor-steered", steered),
+    ("harbor-long", long),
+    ("harbor-senders", senders),
     ("harbor-held", |app| {
         show(app, "Sync offline edits on reconnect");
         app.draft_mut().insert("The banner should look like this.");
@@ -484,6 +486,11 @@ pub const SCENES: &[Scene] = &[
         background(app, 3);
         helped(app);
         app.background = true;
+    }),
+    ("harbor-workflow", |app| {
+        background(app, 1);
+        flow(app);
+        app.chat.open_all();
     }),
     ("harbor-helper", |app| {
         background(app, 3);
@@ -1392,6 +1399,39 @@ fn named(app: &mut App, sign: &str) {
     app.hear(Update::Event { seq: 9, event: Event::Item(more) }.into());
 }
 
+/// What another agent and Crucible itself sent, and one that still waits.
+fn senders(app: &mut App) {
+    show(app, "Dark mode for the notes editor");
+    let last = app.chat.items().last().expect("it was asked").clone();
+    let other = app.state.threads.values().find(|it| it.title.starts_with("Sync offline"));
+    let (other, title) = other.map(|it| (it.id, it.title.clone())).expect("it is there");
+    let asked =
+        "The editor keeps its colours in `theme.css` now.\n\nPlease use those for the selection, too.";
+    let news =
+        "Pull request #42 has conflicts with main. Bring the branch up to date with it and resolve them.";
+    let said = [from_agent(&title, other, asked), from_crucible(news)];
+    for (at, text) in said.into_iter().enumerate() {
+        let kind = ItemKind::User { text, attachments: Vec::new() };
+        let more = Item { id: ItemId::new(), kind, started: Some(NOW), ended: Some(NOW), ..last };
+        app.hear(Update::Event { seq: 90 + at as u64, event: Event::Item(more) }.into());
+    }
+    let thread = app.open.and_then(|it| app.state.threads.get_mut(&it)).expect("it is open");
+    let text = from_agent(&title, other, "The migration is through, so go on.");
+    thread.queue = vec![Queued { turn: TurnId::new(), text, attachments: Vec::new(), fresh: false }];
+}
+
+/// Asked for with much text, which the timeline folds.
+fn long(app: &mut App) {
+    show(app, "Dark mode for the notes editor");
+    let last = app.chat.items().last().expect("it was asked").clone();
+    let line =
+        |at| format!("{at}. The border of a note has to keep its contrast, also while it is selected.");
+    let text = (1..=24).map(line).collect::<Vec<_>>().join("\n");
+    let kind = ItemKind::User { text, attachments: Vec::new() };
+    let more = Item { id: ItemId::new(), kind, started: Some(NOW), ended: Some(NOW), ..last };
+    app.hear(Update::Event { seq: 90, event: Event::Item(more) }.into());
+}
+
 /// Two messages into a turn under way, of which the agent has read the first one.
 fn steered(app: &mut App) {
     show(app, "Dark mode for the notes editor");
@@ -1535,6 +1575,59 @@ fn helped(app: &mut App) -> ItemId {
         it.call = Some(task.into());
     }
     first
+}
+
+/// A workflow in its second phase.
+fn flow(app: &mut App) {
+    let last = app.chat.items().last().expect("it was asked").clone();
+    let agent = |index, phase, name: &str, state, times: (Option<u64>, Option<u64>), said: &str| FlowAgent {
+        index,
+        name: name.into(),
+        phase: Some(phase),
+        model: Some("claude-sonnet-5-6".into()),
+        attempt: 1,
+        state,
+        started: times.0.map(|it| NOW - it),
+        ended: times.1.map(|it| NOW - it),
+        task: said.into(),
+        result: String::new(),
+    };
+    let (run, done, failed) = (ToolState::Running, ToolState::Done, ToolState::Failed);
+    let phases = ["Read", "Check"].into_iter().zip(1..);
+    let script = "export const meta = {\n  name: 'audit-queue',\n  description: 'Look for lost edits',\n};\n\n\
+        phase('Read');\nconst places = await parallel([\n  () => agent('Read src/queue.ts'),\n  \
+        () => agent('Read src/sync.ts'),\n  () => agent('Read the tests'),\n]);\n\nphase('Check');\n\
+        return await pipeline(places.filter(Boolean), (it) => agent(`Check ${it}`));\n";
+    let flow = Flow {
+        call: "toolu_flow".into(),
+        name: "audit-queue".into(),
+        about: "Look for edits that get lost on reconnect".into(),
+        script: script.into(),
+        phases: phases.map(|(title, index)| FlowPhase { index, title: title.into() }).collect(),
+        agents: vec![
+            agent(1, 1, "queue", Some(done), (Some(190_000), Some(121_000)), "`drain` keeps the order."),
+            agent(2, 1, "sync", Some(done), (Some(190_000), Some(96_000)), "Two places write to the queue."),
+            agent(3, 1, "tests", Some(failed), (Some(190_000), Some(150_000)), "The model did not answer."),
+            agent(
+                4,
+                2,
+                "check:queue",
+                Some(run),
+                (Some(64_000), None),
+                "Check that no edit overtakes another.",
+            ),
+            agent(5, 2, "check:sync", None, (None, None), "Check both places that write."),
+        ],
+        state: run,
+    };
+    let item = Item {
+        id: ItemId::new(),
+        kind: ItemKind::Flow(flow),
+        started: Some(NOW - 192_000),
+        ended: None,
+        ..last
+    };
+    app.hear(Update::Event { seq: 90, event: Event::Item(item) }.into());
 }
 
 /// An answer with a diagram and a command to run.

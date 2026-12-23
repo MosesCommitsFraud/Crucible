@@ -39,6 +39,7 @@ mod keys;
 mod linking;
 mod links;
 mod lists;
+mod long;
 mod lost;
 mod named;
 mod notices;
@@ -60,6 +61,7 @@ mod placing;
 mod ports;
 mod searching;
 mod secrets;
+mod senders;
 mod sending;
 mod sliding;
 mod speed;
@@ -3786,6 +3788,53 @@ fn questions_are_answered_one_after_the_other() {
     window.click("/head/toggle");
     window.settle();
     assert!(has(&window, "/toggle/asks") && !has(&window, "/options"));
+}
+
+#[test]
+fn an_answer_takes_files_of_its_own() {
+    let mut window = Window::new(|app| *app = scene("harbor-question"));
+    let file = |name: &str| Path::new("/shots").join(name);
+    window.rt.update(|app, _| {
+        // One of the message that is written meanwhile, which stays there.
+        app.attached
+            .entry(app.open)
+            .or_default()
+            .files
+            .push(crate::attach::plain(Path::new("/shots/own.txt")));
+        app.attach_files(&[file("log.txt")]);
+    });
+    window.settle();
+    assert!(window.shows("log.txt") && !window.shows("own.txt"));
+    let told =
+        |name: &str| format!("Attached file \"{name}\": {}", serde_json::json!(file(name).to_string_lossy()));
+    // A file alone is an answer, and it goes along with own words.
+    assert!(window.rt.state.can_send());
+    assert_eq!(window.rt.state.answers(), [[told("log.txt")]]);
+    window.click("/line/text/input");
+    window.press(Key::Text("See there".into()));
+    assert_eq!(window.rt.state.answers(), [[format!("See there\n\n{}", told("log.txt"))]]);
+    // The next question has none, and while one is on its way it cannot be answered.
+    window.press(Key::Enter);
+    window.settle();
+    assert!(!window.shows("log.txt") && !window.rt.state.can_send());
+    window.press(Key::Text("Yes".into()));
+    window.rt.update(|app, _| {
+        let place = app.take_files();
+        app.attached.entry(place).or_default().pending = 1;
+    });
+    window.settle();
+    assert!(!window.rt.state.can_send());
+    // Only what belongs to messages is kept for later, and what belongs to the question goes with it.
+    window.rt.update(|app, _| {
+        assert_eq!(app.kept().attached_to.len(), 1);
+        let name = app.takes_files();
+        app.taken(name, Ok(crate::attach::plain(&file("more.txt"))));
+        app.state.requests.clear();
+        app.keep_asks();
+        assert_eq!(app.attached.len(), 1);
+    });
+    window.settle();
+    assert!(window.shows("own.txt"));
 }
 
 #[test]

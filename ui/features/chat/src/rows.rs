@@ -29,7 +29,9 @@ impl Calls {
                 true
             }
             (Self::Zen, ItemKind::Text { .. }) => !last,
-            (Self::Zen, it) => matches!(it, ItemKind::Tool(_) | ItemKind::Thinking { .. }),
+            (Self::Zen, it) => {
+                matches!(it, ItemKind::Tool(_) | ItemKind::Flow(_) | ItemKind::Thinking { .. })
+            }
             (_, ItemKind::Tool(tool)) if matches!(tool.class, ToolClass::Task | ToolClass::Todo) => false,
             (Self::Failed, ItemKind::Tool(tool)) => tool.state == ToolState::Done,
             (Self::None, ItemKind::Tool(_)) => true,
@@ -48,6 +50,7 @@ pub(crate) enum Row {
     Todo(ItemId),
     /// A subagent and what it did.
     Task(ItemId, Vec<ItemId>),
+    Flow(ItemId),
     Notice(ItemId),
     Page(ItemId),
     /// A turn that only sums up the conversation, and that nobody asked for.
@@ -73,6 +76,7 @@ impl Row {
             | Self::Notice(id)
             | Self::Page(id)
             | Self::Todo(id)
+            | Self::Flow(id)
             | Self::Task(id, _) => id.to_string(),
             Self::Steps(ids) => ids[0].to_string(),
             Self::Working(turn) => format!("working-{turn}"),
@@ -87,9 +91,12 @@ impl Row {
     /// Whether this item is shown there, be it folded up.
     pub(crate) fn holds(&self, item: ItemId) -> bool {
         match self {
-            Self::User(id) | Self::Answer(id) | Self::Notice(id) | Self::Page(id) | Self::Todo(id) => {
-                *id == item
-            }
+            Self::User(id)
+            | Self::Answer(id)
+            | Self::Notice(id)
+            | Self::Page(id)
+            | Self::Todo(id)
+            | Self::Flow(id) => *id == item,
             Self::Steps(ids) => ids.contains(&item),
             Self::Task(id, children) => *id == item || children.contains(&item),
             Self::OnItsOwn(_)
@@ -101,7 +108,7 @@ impl Row {
         }
     }
 
-    /// Whether it says what the agent did, and not what it said.
+    /// Whether it says what the agent did, and not what it said. A workflow can still go on, so it is not folded away.
     pub(crate) fn is_step(&self) -> bool {
         matches!(self, Self::Steps(_) | Self::Todo(_) | Self::Task(..) | Self::Working(_) | Self::Notice(_))
     }
@@ -113,6 +120,7 @@ impl Row {
             | Self::Notice(id)
             | Self::Page(id)
             | Self::Todo(id)
+            | Self::Flow(id)
             | Self::Task(id, _) => of(*id),
             Self::Steps(ids) => of(ids[0]),
             Self::Working(turn)
@@ -185,6 +193,7 @@ fn fold_turn(group: Vec<Row>, turn: TurnId, opened: impl Fn(&str) -> bool, shown
                     | Row::Ended(_)
                     | Row::Notice(_)
                     | Row::Page(_)
+                    | Row::Flow(_)
             )
     };
     // What the user wrote last, unless the turn began with it, and whether the way from there has its line yet.
@@ -286,6 +295,7 @@ pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemI
             }
             ItemKind::Notice { .. } | ItemKind::Retry(_) => rows.push(Row::Notice(id)),
             ItemKind::Page(_) => rows.push(Row::Page(id)),
+            ItemKind::Flow(_) => rows.push(Row::Flow(id)),
             ItemKind::Tool(tool) => {
                 busy = tool.state == ToolState::Running;
                 let owner = tool.parent.as_deref().and_then(|parent| tasks.iter().find(|it| it.0 == parent));

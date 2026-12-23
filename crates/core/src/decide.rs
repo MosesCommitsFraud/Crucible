@@ -217,7 +217,25 @@ impl State {
     pub fn decide(&self, context: Context, input: Input) -> Decided {
         let mut decision = self.decided(context, input)?;
         self.mark_shared(&mut decision);
+        self.end_flows(context.now, &mut decision);
         Ok(decision)
+    }
+
+    /// A workflow goes on in the background, until its session is over.
+    fn end_flows(&self, now: Time, decision: &mut Decision) {
+        let over = |event: &Event| match event {
+            Event::Thread(it) => {
+                self.threads.get(&it.id).is_some_and(|old| old.generation != it.generation).then_some(it.id)
+            }
+            _ => None,
+        };
+        let over: Vec<_> = decision.events.iter().filter_map(over).collect();
+        let flows = self.open_items.values().filter(|it| matches!(it.kind, ItemKind::Flow(_)));
+        let flows = flows.filter(|it| over.contains(&it.thread));
+        let ended: Vec<_> =
+            flows.map(|it| Event::Item(closed(it.clone(), TurnState::Interrupted, now))).collect();
+        // Before a turn that they are in is cut out.
+        decision.events.splice(0..0, ended);
     }
 
     /// A turn that begins while another thread works in the same folder shares what changes there, and so does the
@@ -1100,14 +1118,15 @@ impl State {
             }
             ProviderEvent::Working => running(&mut decision, turn),
             ProviderEvent::Item { id: item, kind } => {
-                let Some(turn) = turn else { return decision };
-                running(&mut decision, Some(turn));
                 let before = self.open_items.get(&item);
+                let flow = before.filter(|_| matches!(kind, ItemKind::Flow(_)));
+                let Some(of) = flow.map(|it| it.turn).or(turn.map(|it| it.id)) else { return decision };
+                running(&mut decision, turn);
                 let open = is_open(&kind);
                 decision.events.push(Event::Item(Item {
                     id: item,
                     thread: id,
-                    turn: turn.id,
+                    turn: of,
                     started: before.map_or(open.then_some(context.now), |it| it.started),
                     ended: before.filter(|_| !open).map(|_| context.now),
                     kind,
@@ -1242,6 +1261,7 @@ impl State {
         let now = context.now;
         self.close_requests(decision, thread.id);
         let open = self.open_items.values().filter(|item| item.thread == thread.id);
+        let open = open.filter(|it| !matches!(it.kind, ItemKind::Flow(_)));
         decision.events.extend(open.map(|item| Event::Item(closed(item.clone(), state, now))));
         let usage = match (usage, turn.usage.clone()) {
             (Some(usage), Some(old)) if usage.setup.is_empty() => Some(Usage { setup: old.setup, ..usage }),
@@ -1263,7 +1283,6 @@ impl State {
     }
 }
 
-/// A thread whose session is gone, with all it had started.
 /// Nothing new happens in a thread while it is somewhere else or on its way.
 fn free(thread: &Thread) -> Result<(), Failure> {
     if thread.gone.is_some() {
@@ -1275,6 +1294,7 @@ fn free(thread: &Thread) -> Result<(), Failure> {
     Ok(())
 }
 
+/// A thread whose session is gone, with all it had started.
 fn without_session(thread: &Thread) -> Thread {
     Thread { generation: thread.generation + 1, background: Vec::new(), ..thread.clone() }
 }

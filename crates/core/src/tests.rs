@@ -683,6 +683,51 @@ fn what_goes_on_in_the_background_is_known_and_ends_with_the_session() {
 }
 
 #[test]
+fn a_workflow_goes_on_after_its_turn_until_the_session_is_over() {
+    use crucible_proto::{Flow, FlowAgent};
+    let mut world = World::new();
+    world.send("go");
+    let begun = world.state.turns[&world.thread].id;
+    let id = ItemId::new();
+    let flow = |name: &str| {
+        let agent = FlowAgent {
+            index: 1,
+            name: "one".into(),
+            phase: None,
+            model: None,
+            attempt: 1,
+            state: Some(ToolState::Running),
+            started: Some(1),
+            ended: None,
+            task: String::new(),
+            result: String::new(),
+        };
+        let (call, name) = ("w".into(), name.into());
+        let (about, script) = Default::default();
+        let state = ToolState::Running;
+        ItemKind::Flow(Flow { call, name, about, script, phases: Vec::new(), agents: vec![agent], state })
+    };
+    world.report(ProviderEvent::Item { id, kind: flow("a") });
+    world.report(ProviderEvent::TurnEnded { how: Ended::Finished, usage: None });
+    let ItemKind::Flow(open) = &world.state.open_items[&id].kind else { panic!("it goes on") };
+    assert_eq!(open.state, ToolState::Running);
+    // What it says later stays where it began, also while another turn runs.
+    for name in ["b", "c"] {
+        let told = world.report(ProviderEvent::Item { id, kind: flow(name) });
+        assert!(told.events.iter().any(|it| matches!(it, Event::Item(it) if it.turn == begun)), "{told:?}");
+        world.send("and this");
+    }
+    let over = world.report(ProviderEvent::Exited { error: None });
+    let ended = over.events.iter().find_map(|it| match it {
+        Event::Item(Item { kind: ItemKind::Flow(flow), ended, .. }) => Some((flow, ended)),
+        _ => None,
+    });
+    let (flow, ended) = ended.expect("the session is over");
+    assert_eq!((flow.state, flow.agents[0].state), (ToolState::Cancelled, Some(ToolState::Cancelled)));
+    assert!(ended.is_some() && world.state.open_items.is_empty());
+}
+
+#[test]
 fn the_user_decides_when_crucible_tidies_up() {
     let mut world = World::new();
     let thread = world.thread;

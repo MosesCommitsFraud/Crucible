@@ -7,6 +7,7 @@ mod callout;
 mod excerpt;
 mod filling;
 mod find;
+mod flow;
 mod message;
 mod minimap;
 mod named;
@@ -38,6 +39,7 @@ use rune_kit::diff::{self, DiffState};
 pub use bookmark::{Bookmark, ROWS};
 pub use filling::{Bucket, Filling, Level, Part, Piece};
 pub use find::find_bar;
+pub use message::sender::{TALLEST, sender_line, sender_name, sent_by_crucible};
 pub use minimap::{minimap, opening};
 pub use pace::Pace;
 pub use page::{Page, PagePart, page};
@@ -47,6 +49,7 @@ pub use rows::Calls;
 use rows::Row;
 pub use select::{End, Selected};
 pub use table::{Copied, copied};
+pub use turn::moved_from;
 pub use view::{After, Around, GUTTER, transcript};
 
 /// The open conversation and what the user opened and closed in it.
@@ -391,11 +394,12 @@ impl Chat {
         blocks
     }
 
-    fn is_open(&self, key: &str, usually: bool) -> bool {
+    /// Whether something that can be folded is open, by its name.
+    pub fn is_open(&self, key: &str, usually: bool) -> bool {
         self.toggled.get(key).copied().unwrap_or(usually)
     }
 
-    fn toggle(&mut self, key: &str, usually: bool) {
+    pub fn toggle(&mut self, key: &str, usually: bool) {
         let open = self.is_open(key, usually);
         self.toggled.insert(key.to_owned(), !open);
         self.arrange();
@@ -484,6 +488,8 @@ pub struct Access<S> {
     pub retry: fn(&mut S, TurnId, bool),
     /// Shows the whole work of a subagent.
     pub open_agent: fn(&mut S, ItemId, &mut Tx),
+    /// What a thread is called whose agent sent a message, if it is still there.
+    pub title_of: fn(&S, ThreadId) -> Option<&str>,
     /// The skills the user may name in a message.
     pub skills: fn(&S) -> &[Skill],
     /// The logo of the agent an account runs, by its id, and its colour if it has one.

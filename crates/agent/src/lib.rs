@@ -46,6 +46,8 @@ pub struct SessionSpec {
     pub crucible: Option<Crucible>,
     /// The MCP servers set up in Crucible for this thread's project.
     pub servers: Vec<crucible_proto::McpSetup>,
+    /// Whether the agent may ask after a long rest if the conversation is to be summed up before it goes on.
+    pub asks_to_compact: bool,
     /// What the thread works toward, as it was known last.
     pub goal: Option<crucible_proto::Goal>,
 }
@@ -115,7 +117,13 @@ impl SessionSpec {
     /// Whether a session opened with `self` can go on under `wanted`. Where it started is not a setting:
     /// the native id only appears once the session runs.
     pub fn serves(&self, wanted: &Self) -> bool {
-        let settings = |spec: &Self| Self { native: None, from: None, goal: None, ..spec.clone() };
+        let settings = |spec: &Self| Self {
+            native: None,
+            from: None,
+            goal: None,
+            asks_to_compact: false,
+            ..spec.clone()
+        };
         settings(self) == settings(wanted)
     }
 }

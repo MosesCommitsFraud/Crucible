@@ -774,6 +774,24 @@ pub const COMPACT: &str = "/compact";
 /// What the notice says where an agent summed up the conversation. Nothing above it is in its memory any more.
 pub const COMPACTED: &str = "The conversation was compacted.";
 
+const COMPACTED_AFTER: (&str, &str) = ("The conversation was compacted after a rest of ", ".");
+
+/// What it says where the user wanted that when they came back after so many minutes.
+pub fn compacted_after(minutes: u64) -> String {
+    format!("{}{}{}", COMPACTED_AFTER.0, rested(minutes), COMPACTED_AFTER.1)
+}
+
+/// Whether a notice says that the conversation was summed up, and after what rest if it says one.
+pub fn compacted_in(notice: &str) -> Option<Option<&str>> {
+    let rest = notice.strip_prefix(COMPACTED_AFTER.0).and_then(|it| it.strip_suffix(COMPACTED_AFTER.1));
+    (notice == COMPACTED || rest.is_some()).then_some(rest)
+}
+
+/// So many minutes, such as `1h 5m`.
+pub fn rested(minutes: u64) -> String {
+    if minutes < 60 { format!("{minutes}m") } else { format!("{}h {}m", minutes / 60, minutes % 60) }
+}
+
 /// What it says first in a turn that sums up without a message, before the message that the user sent meanwhile.
 pub const COMPACTS_FIRST: &str = "The conversation is compacted before the next message.";
 
@@ -1827,6 +1845,8 @@ pub enum ItemKind {
     },
     Page(HtmlPage),
     Retry(Retry),
+    /// Goes on when its turn is over, for as long as the session lives.
+    Flow(crate::Flow),
     #[serde(other)]
     Unknown,
 }

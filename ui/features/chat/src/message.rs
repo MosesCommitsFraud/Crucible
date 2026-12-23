@@ -2,16 +2,21 @@
 
 use crucible_kit::{Button, Kind, Size, clock};
 use crucible_proto::{
-    Item, ItemId, ItemKind, Quote, TurnId, cited_quotes, file_quotes_apart, models_in, quotes_in,
+    Item, ItemId, ItemKind, Quote, Sender, TurnId, cited_quotes, file_quotes_apart, models_in, quotes_in,
+    sender_of,
 };
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, text};
+
+mod long;
+pub mod sender;
 
 use crate::Chat;
 use crate::attached::{GAP, TIGHT};
 use crate::named::names_any;
 use crate::prose::Names;
 use crate::view::Rows;
+use sender::sent_by_crucible;
 
 /// How much of the column a message of the user may take.
 const WIDEST: f32 = 0.8;
@@ -28,6 +33,12 @@ impl<S: 'static> Rows<'_, S> {
         else {
             return col();
         };
+        let sender = sender_of(said);
+        if let Some((Sender::Agent { thread, title }, said)) = &sender {
+            return self.sent(state, id, (*thread, title), said);
+        }
+        let own = sender.is_some();
+        let said = sender.map_or(said.as_str(), |it| it.1);
         let theme = &self.look.theme;
         let widest = self.wide * WIDEST;
         let attached = self.attached(state, attachments, widest, !said.is_empty());
@@ -44,7 +55,7 @@ impl<S: 'static> Rows<'_, S> {
                     size::MESSAGE_RADIUS,
                 ])
                 .fill(theme.t.message)
-                .child(self.parts(state, id, said))
+                .child(self.folded(id, said, widest - 24.0, self.parts(state, id, said)))
         });
         let words = cited_quotes(said);
         let copy = (!words.is_empty()).then(|| {
@@ -64,6 +75,7 @@ impl<S: 'static> Rows<'_, S> {
         col()
             .hover_group()
             .items_end()
+            .children(own.then(|| sent_by_crucible(self.look)))
             .children(self.steered(id))
             .children(attached.map(|it| it.mb(if said.is_empty() { 0.0 } else { GAP })))
             .children(bubble)

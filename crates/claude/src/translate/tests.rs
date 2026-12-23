@@ -410,6 +410,64 @@ fn background_work_is_known_until_the_list_is_empty() {
 }
 
 #[test]
+fn a_workflow_tells_of_its_phases_and_agents() {
+    let mut run = Run::new();
+    run.message("a");
+    run.tool("w", "Workflow", &json!({ "script": "phase('Read')" }));
+    let system = |subtype: &str, more: Value| {
+        let mut line = json!({ "type": "system", "subtype": subtype, "task_id": "t", "tool_use_id": "w" });
+        line.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        line
+    };
+    let flow = |events: Vec<ProviderEvent>| match <[_; 1]>::try_from(events) {
+        Ok([ProviderEvent::Item { id, kind: ItemKind::Flow(flow) }]) => (id, flow),
+        other => panic!("{other:?}"),
+    };
+    let about =
+        json!({ "task_type": "local_workflow", "workflow_name": "audit", "description": "Look at all" });
+    let (id, begun) = flow(run.read(system("task_started", about)).events);
+    assert_eq!((&*begun.name, &*begun.about, &*begun.script), ("audit", "Look at all", "phase('Read')"));
+    // Its call says no more than that it began.
+    let result = json!({ "type": "tool_result", "tool_use_id": "w", "content": "Workflow launched." });
+    assert_eq!(run.read(json!({ "type": "user", "message": { "content": [result] } })).events, []);
+
+    let phase = json!({ "type": "workflow_phase", "index": 1, "title": "Read" });
+    let agent = |index: u32, state: &str, more: Value| {
+        let mut entry = json!({ "type": "workflow_agent", "index": index, "label": "one", "state": state, "phaseIndex": 1 });
+        entry.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        entry
+    };
+    let progress = |entries: Value| system("task_progress", json!({ "workflow_progress": entries }));
+    let first = json!([
+        phase,
+        agent(1, "start", json!({ "startedAt": 5, "promptPreview": "do" })),
+        agent(2, "start", json!({}))
+    ]);
+    let (same, now) = flow(run.read(progress(first.clone())).events);
+    let states = |flow: &crucible_proto::Flow| flow.agents.iter().map(|it| it.state).collect::<Vec<_>>();
+    assert_eq!((same, states(&now)), (id, vec![Some(ToolState::Running), None]));
+    assert_eq!(run.read(progress(first.clone())).events, [], "nothing new");
+    let done = agent(1, "done", json!({ "lastProgressAt": 9, "resultPreview": "all read" }));
+    let (_, now) = flow(run.read(progress(json!([done]))).events);
+    let one = &now.agents[0];
+    assert_eq!((one.started, one.ended, &*one.task, &*one.result), (Some(5), Some(9), "do", "all read"));
+    // A line that comes late does not take that back, a new attempt does.
+    assert_eq!(run.read(progress(first)).events, []);
+    let again = agent(1, "start", json!({ "startedAt": 20, "attempt": 2 }));
+    let (_, now) = flow(run.read(progress(json!([again]))).events);
+    assert_eq!((now.agents[0].state, now.agents[0].ended), (Some(ToolState::Running), None));
+
+    // It goes on after the turn, and those that are stopped with it did not fail.
+    run.result(json!({}));
+    let failed = json!([agent(1, "error", json!({ "attempt": 2 }))]);
+    let end = system("task_notification", json!({ "status": "stopped", "workflow_progress": failed }));
+    let (same, over) = flow(run.read(end.clone()).events);
+    assert_eq!((same, over.state), (id, ToolState::Cancelled));
+    assert_eq!(states(&over), [Some(ToolState::Cancelled); 2]);
+    assert_eq!(run.read(end).events, []);
+}
+
+#[test]
 fn a_turn_says_for_how_long_the_provider_keeps_the_conversation() {
     let mut run = Run::new();
     let mut kept = |written: Value| {
@@ -687,4 +745,53 @@ fn a_provider_that_does_not_answer_is_asked_again_visibly() {
     let start = json!({ "type": "message_start", "message": { "id": "m", "model": "claude", "usage": {} } });
     let answered = of(run.read(json!({ "type": "stream_event", "event": start })));
     assert_eq!((answered.0, answered.1.state), (id, ToolState::Done));
+}
+
+#[test]
+fn after_a_long_rest_it_asks_whether_to_sum_up() {
+    let ask = |run: &mut Run| {
+        let payload = json!({ "sessionAgeMinutes": 65.4, "estimatedTokens": 412_345 });
+        let request =
+            json!({ "subtype": "request_user_dialog", "dialog_kind": "resume_return", "payload": payload });
+        let step = run.read(json!({ "type": "control_request", "request_id": "d1", "request": request }));
+        let Some(ProviderEvent::RequestOpened { kind: RequestKind::Question { questions }, .. }) =
+            step.events.into_iter().next()
+        else {
+            panic!("it asks")
+        };
+        questions
+    };
+    let boundary = |run: &mut Run| {
+        let events = run.read(json!({ "type": "system", "subtype": "compact_boundary" })).events;
+        let Some(ProviderEvent::Item { kind: ItemKind::Notice { text }, .. }) = events.into_iter().next()
+        else {
+            panic!("it says so")
+        };
+        text
+    };
+    let mut run = Run::new();
+    let question = &ask(&mut run)[0];
+    assert_eq!(
+        question.text,
+        "This session is 1h 5m old and uses 412,345 tokens. Compact it before continuing?"
+    );
+    let choices = vec![vec![question.options[0].label.clone()]];
+    let line = run.0.answer("d1", &Answer::Choices { choices }).unwrap();
+    assert!(line.contains(r#""result":"compact""#) && line.contains(r#""behavior":"completed""#), "{line}");
+    assert_eq!(crucible_proto::compacted_in(&boundary(&mut run)), Some(Some("1h 5m")));
+    assert_eq!(crucible_proto::compacted_in(&boundary(&mut run)), Some(None));
+
+    let question = &ask(&mut run)[0];
+    let choices = vec![vec![question.options[1].label.clone()]];
+    let line = run.0.answer("d1", &Answer::Choices { choices }).unwrap();
+    assert!(line.contains(r#""result":"continue""#), "{line}");
+    ask(&mut run);
+    let line = run.0.answer("d1", &Answer::Deny { reason: String::new() }).unwrap();
+    assert!(line.contains(r#""behavior":"cancelled""#), "{line}");
+}
+
+#[test]
+fn only_who_wants_to_be_asked_is() {
+    assert!(protocol::begin("a", true).contains("resume_return"));
+    assert!(!protocol::begin("a", false).contains("supportedDialogKinds"));
 }

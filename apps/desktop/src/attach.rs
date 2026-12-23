@@ -159,12 +159,12 @@ pub fn plain(path: &Path) -> Attachment {
 
 impl App {
     pub fn attached(&self) -> &[Attachment] {
-        self.attached.get(&self.open).map(|it| it.files.as_slice()).unwrap_or_default()
+        self.attached.get(&self.takes_files()).map(|it| it.files.as_slice()).unwrap_or_default()
     }
 
     /// Whether something is still on its way to the daemon.
     pub fn attaching(&self) -> bool {
-        self.attached.get(&self.open).is_some_and(|it| it.pending > 0)
+        self.attached.get(&self.takes_files()).is_some_and(|it| it.pending > 0)
     }
 
     pub fn attach_files(&mut self, files: &[PathBuf]) {
@@ -172,7 +172,8 @@ impl App {
             if is_image(path) || self.elsewhere().is_some() {
                 self.attach(Given::File(path.clone()));
             } else {
-                self.add(self.open, plain(path));
+                let draft = self.take_files();
+                self.add(draft, plain(path));
             }
         }
     }
@@ -202,10 +203,11 @@ impl App {
     }
 
     fn attach(&mut self, given: Given) {
+        let draft = self.take_files();
         if let Some(link) = &self.link {
             let whole = !self.settings.fits_images;
             link.attach(self.attach_as(), given, self.project().map(Thing::Project), whole);
-            self.attached.entry(self.open).or_default().pending += 1;
+            self.attached.entry(draft).or_default().pending += 1;
             self.stop_holding(self.open);
         }
     }
@@ -245,7 +247,7 @@ impl App {
     }
 
     fn detach(&mut self, path: &str) {
-        if let Some(attached) = self.attached.get_mut(&self.open) {
+        if let Some(attached) = self.attached.get_mut(&self.takes_files()) {
             attached.files.retain(|it| it.path != path);
             self.stop_holding(self.open);
         }
@@ -281,8 +283,7 @@ impl App {
     }
 
     pub fn paste_as_file(&mut self, text: &str) -> bool {
-        // An answer to a question takes no files.
-        if text.len() < LONG_PASTE || self.link.is_none() || self.question().is_some() {
+        if text.len() < LONG_PASTE || self.link.is_none() {
             return false;
         }
         let taken = |name: &str| self.attached().iter().any(|it| it.name.eq_ignore_ascii_case(name));

@@ -7,7 +7,7 @@ use rune::{Align, Cursor, El, Icon, ScrollSpec, Side, Tx, col, icon, row, text};
 
 use super::{Offer, Sign, Word};
 use crate::app::App;
-use crate::{emblem, pull};
+use crate::{emblem, issue_list, pull};
 
 /// How far the card stands in from the sides of the field.
 pub const INSET: f32 = 22.0;
@@ -44,7 +44,7 @@ pub fn card(app: &App, look: &Look, field: &str, width: f32) -> Option<El> {
                 Sign::Command => look.texts.list_of_commands,
                 Sign::File => look.texts.files_and_folders,
                 Sign::Skill => look.texts.skills,
-                Sign::Pull => look.texts.pull_requests,
+                Sign::Pull => look.texts.issues_and_pulls,
             })
             .scroll(ScrollSpec::default())
             .scroll_edge_fade(24.0)
@@ -72,15 +72,15 @@ pub fn from_behind(look: &Look, field: &str, width: f32, inside: El) -> El {
 /// Why nothing is offered.
 fn none(app: &App, look: &Look, asked: Word) -> String {
     let texts = look.texts;
-    let pulls = &app.menus.pulls;
+    let forge = &app.menus.forge;
     let said = match asked.sign {
         Sign::Command => texts.no_command,
         Sign::Skill => texts.no_skill,
         Sign::File if app.menus.files.is_none() && app.link.is_some() => texts.searching_files,
         Sign::File => texts.no_file,
         Sign::Pull if app.named_project().is_none() => texts.no_pulls_here,
-        Sign::Pull if pulls.awaited > 0 => texts.searching_pulls,
-        Sign::Pull if pulls.failed => texts.pulls_unreadable,
+        Sign::Pull if forge.is_awaited() => texts.searching_pulls,
+        Sign::Pull if forge.is_unreadable() => texts.pulls_unreadable,
         Sign::Pull if asked.word.is_empty() => texts.no_pulls_in_repo,
         Sign::Pull => return texts.no_pull_like.replacen("{}", asked.word, 1),
     };
@@ -147,13 +147,22 @@ fn line(app: &App, look: &Look, sign: Sign, offer: Offer, at: usize, (pointed, w
             (Some(sign), "", name, root)
         }
         Offer::Pull(number) => {
-            let pull = app.menus.pulls.known.iter().find(|it| it.number == *number);
+            let pull = app.menus.forge.pull(*number);
             let sign = pull.map(|it| {
                 let (glyph, color, _, state) = pull::signs(it, look);
                 icon(glyph, size::ICON).key("sign").color(color).role("img").label(state)
             });
             let title = pull.map(|it| it.title.clone()).unwrap_or_default();
             (sign, "", format!("#{number}"), title)
+        }
+        Offer::Issue(called) => {
+            let issue = app.menus.forge.issue(called);
+            let sign = issue.map(|it| {
+                let (glyph, color, state) = issue_list::row::sign(it, look);
+                icon(glyph, size::ICON).key("sign").color(color).role("img").label(state)
+            });
+            let title = issue.map(|it| it.title.clone()).unwrap_or_default();
+            (sign, "", called.clone(), title)
         }
     };
     // Two files may share a name, so what is read aloud is the whole path.

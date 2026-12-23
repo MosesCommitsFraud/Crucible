@@ -1371,6 +1371,7 @@ texts! {
     tasks_done: "Aufgaben {}", "Tasks {}";
     open_diff: "Diff öffnen", "Open diff";
     show_whole: "Ganz anzeigen", "Show all";
+    show_whole_message: "Vollständige Nachricht anzeigen", "Show full message";
     show_less: "Weniger anzeigen", "Show less";
     copy_answer: "Antwort kopieren", "Copy response";
     key_cite: "Chat: Auswahl zitieren", "Chat: Cite Selection";
@@ -1428,6 +1429,7 @@ texts! {
     cancelled: "Abgebrochen", "Cancelled";
     no_output: "Keine Ausgabe", "No output";
     compacted: "Kontext komprimiert", "Context compacted";
+    compacted_after: "Kontext nach {} Inaktivität komprimiert", "Context compacted after {} idle";
     compacted_first: "Kontext vor dem Senden komprimiert", "Context compacted before sending";
     compacted_idle: "Vor Ablauf des Caches automatisch komprimiert", "Auto-compacted before cache expiry";
     compacting: "Kontext wird komprimiert", "Compacting context";
@@ -1475,6 +1477,10 @@ texts! {
     needs_input: "Wartet auf Eingabe", "Needs input";
     agent_runs: "Läuft", "Running";
     agent_ran: "Fertig", "Completed";
+    workflow: "Workflow", "Workflow";
+    workflow_waits: "Wartet", "Queued";
+    no_agents_yet: "Noch keine Agenten", "No agents yet";
+    show_full_script: "Vollständiges Skript anzeigen", "Show full script";
     agents_working: "{} arbeiten", "{} working";
     agents_done: "{} fertig", "{} done";
     agents_failed: "{} fehlgeschlagen", "{} failed";
@@ -1536,10 +1542,11 @@ texts! {
     no_file: "Keine passenden Dateien oder Ordner.", "No matching files or folders.";
     searching_files: "Dateien im Arbeitsbereich werden durchsucht...", "Searching workspace files...";
     no_pulls_here: "Für dieses Projekt sind keine Pull Requests verfügbar.", "Pull requests are not available for this project.";
-    searching_pulls: "Pull Request wird gesucht...", "Finding pull request...";
+    issues_and_pulls: "Issues und Pull Requests", "Issues and pull requests";
+    searching_pulls: "Issues und Pull Requests werden gesucht …", "Finding issues and pull requests...";
     pulls_unreadable: "Die Pull Requests dieses Projekts konnten nicht gelesen werden.", "Pull requests could not be read for this project.";
-    no_pulls_in_repo: "In diesem Repository wurden keine Pull Requests gefunden.", "No pull requests found in this repository.";
-    no_pull_like: "Kein Pull Request passt zu {}.", "No pull request matches {}.";
+    no_pulls_in_repo: "In diesem Projekt wurden keine Issues oder Pull Requests gefunden.", "No issues or pull requests found in this project.";
+    no_pull_like: "Kein Issue und kein Pull Request passt zu {}.", "No issue or pull request matches {}.";
     runs_command: "Anbieterbefehl ausführen", "Run provider command";
     runs_skill: "Anbieter-Skill ausführen", "Run provider skill";
     source_app: "App", "App";
@@ -1667,6 +1674,10 @@ texts! {
     kind_task: "Hintergrundaufgabe", "background task";
     resume_thread: "Thread fortsetzen", "Resume thread";
     steer: "Nachricht zum Umlenken senden", "Steer message";
+    steer_or_queue: "Klicken zum Umlenken, {modifier}-Klick zum Einreihen", "Click to steer, {modifier}-click to queue";
+    steer_or_queue_by: "Klicken zum Umlenken, {modifier}-Klick oder {shortcut} zum Einreihen", "Click to steer, {modifier}-click or {shortcut} to queue";
+    queue_or_steer: "Klicken zum Einreihen, {modifier}-Klick zum Umlenken", "Click to queue, {modifier}-click to steer";
+    queue_or_steer_by: "Klicken zum Einreihen, {modifier}-Klick oder {shortcut} zum Umlenken", "Click to queue, {modifier}-click or {shortcut} to steer";
     stop: "Generierung stoppen", "Stop generation";
     stop_background: "Stoppen", "Stop";
     goes_on: "Läuft · ", "Running · ";
@@ -3251,6 +3262,9 @@ texts! {
     told_started: "Im Hintergrund gestartet", "Started in background";
     told_interrupted: "Thread unterbrochen", "Thread interrupted";
     open_thread: "Thread öffnen", "Open thread";
+    thread_moved_from: "Thread verschoben von {}", "Thread moved from {}";
+    sent_by_crucible: "Von Crucible gesendet", "Sent by Crucible";
+    agent_sender: "Agent", "Agent";
     dismiss_notice: "Mitteilung schließen", "Dismiss notification";
     thread_notices: "Mitteilungen zu Threads", "Thread notifications";
     thread_notices_detail: "Dein System meldet sich, wenn ein Thread fertig ist, fehlschlägt oder eine Eingabe oder Freigabe braucht. Das gilt für dieses Gerät, solange Crucible offen ist.", "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while Crucible is open.";
@@ -4400,6 +4414,7 @@ texts! {
     closed_pulls: ("1 Pull Request geschlossen", "{n} Pull Requests geschlossen"), ("Closed 1 pull request", "Closed {n} pull requests");
     tools_allowed: ("1 immer erlaubt", "{n} immer erlaubt"), ("1 always allowed", "{n} always allowed");
     merge_behind_by: ("Diesem Branch fehlt {n} Commit von {{base}}.", "Diesem Branch fehlen {n} Commits von {{base}}."), ("This branch is out-of-date with {{base}} by {n} commit.", "This branch is out-of-date with {{base}} by {n} commits.");
+    flow_agents: ("1 Agent", "{n} Agenten"), ("1 agent", "{n} agents");
     subagents_count: ("1 Subagent", "{n} Subagenten"), ("1 subagent", "{n} subagents");
     settled_talks: ("Erledigtes Gespräch", "{n} erledigte Gespräche"), ("Resolved conversation", "{n} resolved conversations");
     discussion_size: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");

@@ -81,7 +81,10 @@ priv const WISHES: u64 = 4_000
 /// The most of a remark that is settled.
 priv const REMARK: u64 = 200
 
+/// In the order of the names, as Rust writes it.
 priv fn object(properties: Vec<(str, str)>) -> str {
+    let properties = properties.clone()
+    properties.sort_by_key { it => it.0.clone() }
     let names = std.json.encode(properties.map { it => it.0.clone() })
     let all = std.text.join(properties.map { it => "\"${it.0}\":${it.1}" }, ",")
     "{\"additionalProperties\":false,\"properties\":{$all},\"required\":$names,\"type\":\"object\"}"
@@ -205,6 +208,6 @@ test "the model is told what belongs to it and what is settled" {
 
 test "every part of the answer is required" {
     let doc = crucibled.wire.parsed(shape())
-    assert std.text.contains(shape(), "\"required\":[\"title\",\"summary\",\"attention\",\"excerpts\",\"files\",\"notes\",\"questions\"]")
-    assert std.text.contains(shape(), "\"required\":[\"path\",\"side\",\"start\",\"end\",\"caption\"]") && doc.root().get("properties") is .Some(_)
+    assert std.text.contains(shape(), "\"required\":[\"attention\",\"excerpts\",\"files\",\"notes\",\"questions\",\"summary\",\"title\"]")
+    assert std.text.contains(shape(), "\"required\":[\"caption\",\"end\",\"path\",\"side\",\"start\"]") && doc.root().get("properties") is .Some(_)
 }

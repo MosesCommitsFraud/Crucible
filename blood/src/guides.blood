@@ -116,7 +116,7 @@ priv fn Work.stops(w: Work, common: crucibled.common.Common) -> Vec<crucibled.gu
     let prompt = crucibled.speech.Prompt.of(crucibled.guide.prompt(w.subject, study.base, w.of.wishes))
     let answer = w.of.author.ask(common, .Guide, prompt, crucibled.guide.shape(), .Some(study.folder.clone()))?
     let told = std.json.decode<crucibled.guide.Told>(answer) catch {
-        std.json.Bad { expected, .. } => fail crucibled.Refusal { kind: "internal", message: "the answer is no guide: $expected is missing" },
+        std.json.Bad { expected, .. } => fail crucibled.Refusal { kind: "internal", message: "the answer is no guide: it lacks $expected" },
     }
     crucibled.guide.settle(told, study.differing()?)
 }

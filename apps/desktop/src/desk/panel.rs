@@ -55,14 +55,8 @@ pub fn split(
     let alone = wide >= room;
     let start =
         if alone && !crate::sidebar::shown(app) { crate::sidebar::signs(app, frame.lights) } else { 8.0 };
-    let panel = col()
-        .key("board-panel")
-        .w_full()
-        .h_full()
-        .min_w(0.0)
-        .fill(look.theme.card)
-        .child(strip(app, on, look, start, frame.buttons))
-        .child(page);
+    let panel = col().key("board-panel").w_full().h_full().min_w(0.0);
+    let panel = look.theme.beside.under(panel).child(strip(app, on, look, start, frame.buttons)).child(page);
     // The list, which says what went wrong otherwise, is out of sight then.
     if alone {
         return panel.children(crate::trouble::banner(app, look, wide, false));
@@ -190,11 +184,11 @@ pub fn section(
         .pr(SIDE)
         .gap(4.0)
         .center_y()
-        .sticky_top(0.0)
-        .fill(look.theme.card)
         .hover_group()
         .child(turn)
         .children(acts);
+    // Over a picture nothing hides what scrolls below it, so it goes along there.
+    let head = if look.theme.scene.is_some() { head } else { head.sticky_top(0.0).fill(look.theme.card) };
     let body = open.then(|| col().key("body").w_full().px(SIDE).pb(SIDE).children(body()));
     col().key(part).w_full().child(head).children(body)
 }

@@ -509,6 +509,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "crucible-setup"
+version = "0.1.0"
+dependencies = [
+ "rune",
+ "rune-update",
+]
+
+[[package]]
 name = "crucible-store"
 version = "0.1.0"
 dependencies = [

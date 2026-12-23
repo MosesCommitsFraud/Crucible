@@ -1,0 +1,24 @@
+[package]
+name = "crucible-setup"
+description = "The setup of Crucible for Windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Pictures of the window from the command line: `--snap out.png --at 2.0`.
+stills = ["rune-small/tooling"]
+
+[dependencies]
+rune-small = { workspace = true, features = ["accessibility", "cpu-boot", "desktop-shell", "embedded-sans", "icons", "layer-effects", "native-file-dialog", "wgsl-compiler"] }
+
+[target.'cfg(windows)'.dependencies]
+rune-update = { workspace = true, features = ["win-install"] }
+
+[build-dependencies]
+rune-update = { workspace = true, features = ["win-resources"] }
+
+[lints]
+workspace = true

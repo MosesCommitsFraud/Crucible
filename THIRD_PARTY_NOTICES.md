@@ -231,6 +231,34 @@ Which computers the list shows in `apps/desktop/src/sidebar/scope/computers.rs`,
 
 The kinds of callouts, their signs and colours in `ui/features/chat/src/callout.rs` follow `apps/web/src/components/ChatMarkdown.tsx`, `apps/web/src/markdown/wordsHast.ts` and `packages/shared/src/markdownGithubAlerts.ts` of DevBench at commit `1699841f`. The code is new.
 
+## refined-t3code
+
+The lists of pull requests and of issues in `apps/desktop/src/pull_list`, `apps/desktop/src/issue_list` and `apps/desktop/src/views.rs`, and the pages of one of them in `apps/desktop/src/pull_page`, `apps/desktop/src/issue_page` and `apps/desktop/src/desk` (`rail.rs`, `talk.rs`) follow `apps/web/src/components/pullRequest` and `apps/web/src/components/issue` of [refined-t3code](https://github.com/giovaborgogno/refined-t3code), a fork of T3 Code, at commit `5f81959e770ea85cf9c660131e473fddccc5c11b`, in what stands on them, where, and in their measures: the lines and their order of signs (`PullRequestRow.tsx`, `PullRequestsColumn.tsx`, `PullRequestListFilters.tsx`, `pullRequestPresentation.tsx`), the name whose beginning is quieter, what stands at the right of a page (`PullRequestDetailLayout.tsx`, `PullRequestSummaryRail.tsx`), what happened between the comments (`PullRequestActivityEvent.tsx`, `pullRequestDetail.logic.ts`) and the field below them (`PullRequestComposer.tsx`). The tabs without a groove in `ui/kit/src/segments.rs` have their measures from there. The code is new.
+
+```text
+MIT License
+
+Copyright (c) 2026 T3 Tools Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## OpenCode
 
 The view of what fills an agent's context, in `apps/desktop/src/context.rs` and `ui/features/chat/src/filling.rs`, follows the one of [OpenCode](https://github.com/anomalyco/opencode) at commit `a5dcc7b5`: `packages/desktop/plugins/context` and `packages/core/src/session/context-usage.ts`.

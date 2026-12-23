@@ -2,10 +2,12 @@
 
 use crucible_kit::{Look, sign_toggle, split_path, zoom_button, zoom_scale, zoom_strip};
 use crucible_theme::icons;
-use rune::{Cursor, El, PointerPress, SurfaceFit, Tx, col, el, row};
+use rune::{Cursor, El, MagnifyEvent, PointerPress, ScrollPos, SurfaceFit, Tx, col, el, row};
 
 use crate::view::Access;
 
+/// What scrolls the image.
+const SCROLLS: &str = "file-image";
 /// Around the image.
 const AROUND: f32 = 16.0;
 /// How much larger one step makes it, and the least and the most there is.
@@ -19,6 +21,8 @@ pub(crate) struct Sight {
     zoom: Option<f32>,
     /// What there is room for, once that is laid out.
     room: [f32; 2],
+    /// How far it is scrolled.
+    moved: [f32; 2],
 }
 
 impl Sight {
@@ -39,6 +43,25 @@ impl Sight {
 
     fn by(&mut self, factor: f32, size: [f32; 2]) {
         self.zoom = Some((self.scale(size) * factor).clamp(RANGE.0, RANGE.1));
+    }
+
+    /// By a pinch, or by Ctrl and the wheel. Gives how far it has to be scrolled for what is under the pointer to
+    /// stay there. One that is already smaller than the least does not grow by making it smaller.
+    fn pinch(&mut self, factor: f32, at: [f32; 2], size: [f32; 2]) -> Option<[f32; 2]> {
+        let before = self.scale(size);
+        if factor <= 0.0 || factor == 1.0 || (factor < 1.0 && before <= RANGE.0) {
+            return None;
+        }
+        self.by(factor, size);
+        let after = self.scale(size);
+        Some([0, 1].map(|side| {
+            let starts = |scale: f32| {
+                let long = size[side] * scale;
+                ((long + 2.0 * AROUND).max(self.room[side]) - long) / 2.0
+            };
+            let on = (at[side] + self.moved[side] - starts(before)) / before;
+            (on * after + starts(after) - at[side]).max(0.0)
+        }))
     }
 }
 
@@ -101,12 +124,26 @@ pub(crate) fn picture<S: 'static>(
         .center()
         .children(shown);
     let view = col()
-        .key("image")
+        .key(SCROLLS)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .scroll_xy()
         .on_layout(move |state: &mut S, [_, _, wide, high]| write(state).sight.room = [wide, high])
+        .on_scroll_offset_state(move |state: &mut S, at: ScrollPos, tx: &mut Tx| {
+            write(state).sight.moved = at.offset;
+            tx.live_only();
+        })
+        .on_magnify(move |state: &mut S, pinch: MagnifyEvent, tx: &mut Tx| {
+            let sight = &mut write(state).sight;
+            let moved = if there { sight.pinch(1.0 + pinch.delta, [pinch.x, pinch.y], known) } else { None };
+            if let Some([x, y]) = moved {
+                // More of these can come before the next frame.
+                sight.moved = [x, y];
+                tx.scroll_to_instant(SCROLLS, x, y);
+            }
+            there
+        })
         .child(page);
     Some(
         col()
@@ -125,12 +162,25 @@ mod tests {
 
     #[test]
     fn an_image_fits_its_room_and_no_small_one_grows() {
-        let mut sight = Sight { zoom: None, room: [432.0, 232.0] };
+        let mut sight = Sight { room: [432.0, 232.0], ..Sight::default() };
         assert_eq!(sight.scale([800.0, 400.0]), 0.5);
         assert_eq!(sight.scale([100.0, 50.0]), 1.0);
         sight.by(STEP, [800.0, 400.0]);
         assert_eq!(sight.zoom, Some(0.625));
         sight.by(100.0, [800.0, 400.0]);
         assert_eq!(sight.zoom, Some(8.0));
+    }
+
+    #[test]
+    fn a_pinch_keeps_what_is_under_it() {
+        let mut sight = Sight { room: [432.0, 232.0], ..Sight::default() };
+        let size = [800.0, 400.0];
+        // Half as large, its corner is 16 from that of the room, and this is 100 and 50 into it.
+        assert_eq!(sight.pinch(2.0, [116.0, 66.0], size), Some([100.0, 50.0]));
+        sight.moved = [100.0, 50.0];
+        assert_eq!(sight.pinch(0.5, [116.0, 66.0], size), Some([0.0, 0.0]));
+        let mut small = Sight { room: [432.0, 232.0], ..Sight::default() };
+        assert_eq!(small.pinch(0.5, [9.0, 9.0], [80000.0, 400.0]), None);
+        assert_eq!(small.zoom, None);
     }
 }

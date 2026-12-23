@@ -3,7 +3,8 @@
 use crucible_kit::{Button, Kind, Look, Size, file, framed};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Color, Cursor, Drag, El, Icon, Image, Key, KeyEvent, Phase, PointerPress, Tx, col, el, row, text,
+    Color, Cursor, Drag, El, Icon, Image, Key, KeyEvent, MagnifyEvent, Phase, PointerPress, Tx, col, el, row,
+    text,
 };
 use rune_kit::{Dialog, DialogMetrics};
 
@@ -177,6 +178,12 @@ fn picture(
                     it.keep_in(fitted, room);
                 }
             }
+        })
+        .on_magnify(move |app: &mut App, pinch: MagnifyEvent, _: &mut Tx| {
+            if let Some(it) = &mut app.enlarged {
+                it.zoom_to(it.zoom * (1.0 + pinch.delta), Some([pinch.x, pinch.y]), fitted, room);
+            }
+            true
         })
         .on_secondary_press(|app: &mut App, at: PointerPress, _: &mut Tx| {
             if let Some(path) = app.enlarged.as_ref().map(|it| it.image().path.clone()) {

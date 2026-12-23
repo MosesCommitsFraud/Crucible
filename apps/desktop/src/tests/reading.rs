@@ -75,3 +75,22 @@ fn a_list_that_failed_says_so_until_there_is_one() {
     window.settle();
     assert!(!window.shows(&again) && window.shows("one.md"));
 }
+
+#[test]
+fn a_picture_grows_under_the_pointer_with_ctrl_and_the_wheel() {
+    let mut window = Window::new(|app| *app = scene("file-drawing"));
+    window.settle();
+    let whole = |window: &Window| window.rect("the picture", |it| it.path.ends_with("/picture"));
+    let before = whole(&window);
+    let (x, y) = (before[0] + 120.0, before[1] + 20.0);
+    window.rt.pointer_move(x, y);
+    // Notches of the wheel, each larger by a fifth.
+    assert!(window.rt.pinch_wheel(x, y, 40.0, Some(6.0)));
+    window.settle();
+    let after = whole(&window);
+    let grown = after[2] / before[2];
+    assert!((grown - 1.2_f32.powi(6)).abs() < 0.01, "{grown}");
+    // It is still not as high as its room, so it only stays in place across.
+    let on = (x - after[0]) / grown;
+    assert!((on - 120.0).abs() < 1.0, "{on}");
+}

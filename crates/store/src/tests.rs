@@ -329,6 +329,22 @@ fn an_older_database_gets_an_index_and_can_get_smaller() {
     assert!(pages() <= before - 1000);
 }
 
+/// Otherwise everything gets slower the longer a thread is and the more commands there were.
+#[test]
+fn nothing_that_happens_all_the_time_reads_everything() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("state.db")).unwrap();
+    let plan = |query: &str, values: &[&str]| -> String {
+        let mut query = store.db.prepare(&format!("EXPLAIN QUERY PLAN {query}")).unwrap();
+        let steps =
+            query.query_map(rusqlite::params_from_iter(values), |row| row.get::<_, String>(3)).unwrap();
+        steps.map(Result::unwrap).collect::<Vec<_>>().join("\n")
+    };
+    let (receipts, said) = (plan(crate::OLD_RECEIPTS, &["1"]), plan(crate::SORT_IN, &["a", "b"]));
+    assert!(receipts.contains("receipts_by_time (at<?)"), "{receipts}");
+    assert!(said.contains("items_by_turn (thread=? AND <expr>=?)"), "{said}");
+}
+
 #[test]
 fn what_was_used_is_known_for_each_turn() {
     let dir = tempfile::tempdir().unwrap();

@@ -6,6 +6,7 @@ use rune::Icon;
 pub use crate::lucide::*;
 pub use crate::own::*;
 pub use crate::pierre::*;
+pub use crate::refurnish::*;
 #[rustfmt::skip]
 pub use crate::lucide::{
     CIRCLE_ALERT as ALERT_CIRCLE,
@@ -13,27 +14,30 @@ pub use crate::lucide::{
     UNDO_2 as ARROW_BACK_UP,
     ARROW_RIGHT_LEFT as ARROWS_EXCHANGE,
     ZAP as BOLT,
-    MONITOR as DEVICE_DESKTOP,
     TABLET as DEVICE_TABLET,
-    SMARTPHONE as DEVICE_MOBILE,
     ELLIPSIS as DOTS,
     SQUARE_PEN as EDIT,
-    LIST_FILTER as FILTER,
     GIT_COMMIT_VERTICAL as GIT_COMMIT,
     HAND as HAND_STOP,
     CIRCLE_QUESTION_MARK as HELP_CIRCLE,
     INFO as INFO_CIRCLE,
     COLUMNS_2 as COLUMNS,
-    PANEL_RIGHT as LAYOUT_SIDEBAR_RIGHT,
-    PANEL_LEFT as LAYOUT_SIDEBAR,
     LAYOUT_LIST as LIST_DETAILS,
     MESSAGE_SQUARE as MESSAGE,
     TERMINAL as PROMPT,
     REFRESH_CW as REFRESH,
     SQUARE_TERMINAL as TERMINAL_2,
     WRENCH as TOOL,
-    TRASH_2 as TRASH,
     GLOBE as WORLD,
+};
+#[rustfmt::skip]
+pub use crate::refurnish::{
+    MONITOR as DEVICE_DESKTOP,
+    SMARTPHONE as DEVICE_MOBILE,
+    LIST_FILTER as FILTER,
+    PANEL_RIGHT as LAYOUT_SIDEBAR_RIGHT,
+    PANEL_LEFT as LAYOUT_SIDEBAR,
+    TRASH_2 as TRASH,
 };
 
 macro_rules! filled {

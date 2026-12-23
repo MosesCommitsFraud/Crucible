@@ -41,9 +41,6 @@ own! {
     GAUGE_FAST "gauge-fast";
     /// On into another computer.
     HAND_OVER "hand-over";
-    /// A chip with few legs, so that it is still one at 12 points.
-    CHIP "chip";
-    LOCAL_SERVERS "local-servers";
     /// Through a port.
     PORT "port";
     /// Turns while something loads.

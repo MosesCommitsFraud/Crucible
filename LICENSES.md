@@ -40,6 +40,37 @@ The signs for lines left out in `ui/theme/src/pierre.rs` come from [`@pierre/dif
 
 The signs for kinds of files in `ui/theme/src/filetypes.rs`, and which file gets which, come from [`@pierre/trees`](https://github.com/pierrecomputer/pierre) 1.0.0, Copyright 2025 Pierre Computer Company, under the [Apache License 2.0](ui/theme/assets/licenses/Apache-2.0.txt), with the additions of T3 Code in `packages/shared/src/fileTreeIcons.ts` at commit `21ade2d3701`. Among those are icons of Lucide, of Pierre VS Code Icons 0.0.10 under the MIT License and of [Simple Icons](https://github.com/simple-icons/simple-icons) under CC0. The shapes are unchanged, only their colours are set by Crucible. Logos of languages and tools are trademarks of their owners and only say which kind of file is meant.
 
+## Icons of refurnish
+
+The icons in `ui/theme/src/refurnish.rs` come from `apps/web/src/classicIcons.tsx` of [refurnish](https://github.com/maria-rcks/refurnish) at commit `f5a2881cfb5`. Those under `drawn!` it draws itself:
+
+```text
+MIT License
+
+Copyright (c) 2026 T3 Tools Inc.
+Copyright (c) 2026 maria-rcks
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+Those under `pierre!` are the beta icons of [`@pierre/icons`](https://github.com/pierrecomputer/pierre) 2.0.0-beta.6, Copyright 2026 Pierre Computer Company, under the [Apache License 2.0](ui/theme/assets/licenses/Apache-2.0.txt). Some are turned, otherwise their shapes are unchanged.
+
 ## Fonts
 
 OpenMono is included as published, Inter in the files that Rune comes with. Both are under the SIL Open Font License 1.1.

@@ -16,6 +16,7 @@ mod own;
 mod palette;
 mod pierre;
 pub mod programs;
+mod refurnish;
 mod roles;
 pub mod scene;
 mod shades;

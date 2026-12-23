@@ -43,6 +43,7 @@ dom|1|balloon.unused=-5
 WINDOWS = "mem|17179869184|8589934592\r\ndisk|500|100\r\ncpu|4|33\r\nvnc|5902\r\n"
 LINUX = "vnc|5905\nmem|100|50\ncpu|2|1.25\n"
 out = sys.stdout.buffer
+noted = 0
 
 
 def plays():
@@ -53,7 +54,9 @@ def plays():
 
 
 def note(it):
-    name = "%020d-%d.json" % (time.time_ns(), os.getpid())
+    global noted
+    noted += 1
+    name = "%020d-%d-%06d.json" % (time.time_ns(), os.getpid(), noted)
     with open(os.path.join(NOTED, name + "~"), "w", encoding="utf-8") as file:
         json.dump(it, file)
     os.replace(os.path.join(NOTED, name + "~"), os.path.join(NOTED, name))

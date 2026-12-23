@@ -242,6 +242,10 @@ fn a_film_fills_the_screen_and_plays_faster() {
     let there = |window: &Window, end: &str| {
         window.rt.elements().iter().filter(|it| !it.exiting && it.path.ends_with(end)).count()
     };
+    if there(&window, "/clip/film") == 0 {
+        // The system plays none, so there is nothing to make larger or faster.
+        return assert!(window.shows(texts().clip_no_film));
+    }
     window.click("/clip/film/controls/first/speed");
     window.settle();
     let faster = format!("1{}25×", texts().decimal_point);

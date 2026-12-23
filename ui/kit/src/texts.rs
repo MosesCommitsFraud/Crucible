@@ -2794,7 +2794,6 @@ texts! {
     automatic_detail: "Unterstützte Anbieter genehmigen Routineaktionen; andere fragen weiterhin nach.", "Supported providers approve routine actions; others still ask.";
     full_access: "Vollzugriff", "Full access";
     full_access_detail: "Befehle und Änderungen ohne Nachfrage erlauben.", "Allow commands and edits without prompts.";
-    not_offered: "Bietet dieser Agent nicht an", "This agent does not offer it";
     next_step: "Nächsten Schritt vorschlagen", "Suggest the next step";
     next_step_detail: "Steht nach einem Turn grau im leeren Feld. Tab übernimmt ihn, abgeschickt wird nichts von selbst.", "Shown in grey in the empty field after a turn. Tab takes it over, nothing is sent by itself.";
     next_go_on: "Mach dort weiter, wo du aufgehört hast", "Go on where you stopped";
@@ -3254,7 +3253,6 @@ texts! {
     status: "Zustand", "Status";
     account: "Konto", "Account";
     add: "Hinzufügen", "Add";
-    add_account_detail: "Ein weiteres Konto desselben Agenten, mit eigener Anmeldung und eigenen Einstellungen.", "Another account of the same agent, with a login and settings of its own.";
     own_login_detail: "Dieser Agent verwaltet seine Anmeldung selbst, in seinem eigenen Programm.", "This agent keeps its login itself, in its own program.";
     general: "Allgemein", "General";
     chat_page: "Chat", "Chat";
@@ -3755,9 +3753,7 @@ texts! {
     watch_pull: "Rückmeldungen zum Pull Request an den Agenten", "Pass feedback on the pull request to the agent";
     unwatch_pull: "Rückmeldungen zum Pull Request nicht mehr weitergeben", "Stop passing feedback on the pull request to the agent";
     because_no_log: "Dieser Check hat hier kein Log.", "This check has no log here.";
-    about_crucible: "Über Crucible", "About Crucible";
     system: "System", "System";
-    about_detail: "Coding-Agenten an einem Ort.", "Coding agents in one place.";
     license: "Lizenz", "License";
     version_now: "Aktuelle Version der Anwendung.", "Current version of the application.";
     version_copy: "Version {version} kopieren", "Copy version {version}";
@@ -3791,7 +3787,6 @@ texts! {
     newer_all_more: "Suche nach weiteren …", "Checking for more…";
     newer_all_restarts: "startet neu", "restarts";
     newer_all_after: "nach dem Neustart", "after the restart";
-    newer_all_skipped: "Übersprungen", "Skipped";
     newer_all_off: "ausgeschaltet", "turned off";
     newer_all_unreached: "nicht verbunden", "not connected";
     newer_all_underway: "wird bereits aktualisiert", "already updating";

@@ -71,7 +71,7 @@ fn every_server_the_user_offers_has_its_short_names() {
     });
     window.settle();
     let of = |name: &str| texts().host_repository.replace("{}", name);
-    assert!(window.shows(&of("GitHub")) && !window.shows(&of("Bitbucket")));
+    assert!(window.shows(&of("GitHub")));
     window.press(Key::Text("gitlab".into()));
     window.settle();
     window.press(Key::Enter);

@@ -404,16 +404,6 @@ const LINES: &[(&str, &str, &str)] = &[
         "pull request merge squash rebase zuletzt gewählt",
     ),
     (
-        "trackers/rows/linear",
-        "linear jira issues tracker team api key connect bind project",
-        "linear jira issues tracker team api-schlüssel verbinden zuordnen projekt",
-    ),
-    (
-        "trackers/rows/jira",
-        "linear jira issues tracker team api key connect bind project",
-        "linear jira issues tracker team api-schlüssel verbinden zuordnen projekt",
-    ),
-    (
         "commits/rows/style",
         "repository conventions conventional commits custom instructions commit messages change pr pull \
          request merge titles descriptions body style prompt write my own",

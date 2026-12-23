@@ -18,7 +18,6 @@ pub use dialog::{Linking, dialog};
 pub use panel::{menu, panel};
 
 use crate::app::App;
-use crate::link::IssuesOf;
 use crate::others::Thing;
 use crate::overview;
 use crate::palette::View;
@@ -106,7 +105,7 @@ impl App {
             self.link_thread(thread, key);
         } else if let Some(link) = &self.link {
             if key.issue {
-                link.issue_detail(self.issues_of(key.project), key.number);
+                link.issue_detail(key.project, key.number);
             } else {
                 link.pull_detail(key.project, key.number);
             }
@@ -177,7 +176,7 @@ impl App {
         keys.truncate(ASKED);
         for key in &keys {
             if key.issue {
-                link.issue_detail(self.issues_of(key.project), key.number);
+                link.issue_detail(key.project, key.number);
             } else {
                 link.pull_detail(key.project, key.number);
             }
@@ -202,11 +201,13 @@ impl App {
         self.linking_known(key, found);
     }
 
-    pub fn linked_issue_known(&mut self, of: &IssuesOf, number: u64, found: &Result<IssueDetail, Failure>) {
-        if self.issues_of(of.project) != *of {
-            return;
-        }
-        let key = LinkKey { project: of.project, issue: true, number };
+    pub fn linked_issue_known(
+        &mut self,
+        project: ProjectId,
+        number: u64,
+        found: &Result<IssueDetail, Failure>,
+    ) {
+        let key = LinkKey { project, issue: true, number };
         let missing = Failure::from(Reason::NotOffered);
         let found = match found {
             Ok(it) => it.issue.clone().map(LinkedItem::Issue).ok_or(&missing),

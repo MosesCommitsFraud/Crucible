@@ -84,8 +84,7 @@ fn an_issue_is_linked_to_a_thread_and_seen_in_both() {
         let key = LinkKey { project, issue: true, number: 7 };
         window.rt.update(|app, _| app.show_issues());
         window.rt.update(|app, _| {
-            let (of, asked) =
-                app.asked_issues().into_iter().find(|it| it.0.project == project).expect("it is asked");
+            let (of, asked) = app.asked_issues().into_iter().find(|it| it.0 == project).expect("it is asked");
             let found = IssuesFound { issues: vec![issue("Crash on start")], more: false };
             app.hear(News::Issues(of, asked, Ok(found)));
             app.view_issue(project, 7);
@@ -104,7 +103,7 @@ fn an_issue_is_linked_to_a_thread_and_seen_in_both() {
         window.rt.update(|app, _| {
             let detail =
                 IssueDetail { issue: Some(Box::new(issue("Crash at once"))), ..IssueDetail::default() };
-            app.hear(News::IssueDetail(app.issues_of(project), 7, Ok(detail)));
+            app.hear(News::IssueDetail(project, 7, Ok(detail)));
         });
         window.until(|app| links(app, thread)[0].1 == "Crash at once");
 
@@ -236,7 +235,7 @@ fn one_that_nobody_looked_at_is_linked_once_it_is_known() {
             assert!(!app.is_linked(thread, key));
             let detail =
                 IssueDetail { issue: Some(Box::new(issue("Crash on start"))), ..IssueDetail::default() };
-            app.hear(News::IssueDetail(app.issues_of(project), 7, Ok(detail)));
+            app.hear(News::IssueDetail(project, 7, Ok(detail)));
         });
         window.until(|app| links(app, thread) == [(key, "Crash on start".to_owned())]);
         // The user hears why one cannot be.

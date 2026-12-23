@@ -14,7 +14,7 @@ use crate::toasts::Tone;
 
 /// Who a repository belongs to where the account says it. Elsewhere it needs more than a name.
 fn owner(host: &ForgeHost) -> Option<&str> {
-    let known = matches!(host.kind, HostKind::Github | HostKind::Gitlab | HostKind::Forgejo);
+    let known = matches!(host.kind, HostKind::Github | HostKind::Gitlab);
     let account = host.account.as_deref().filter(|_| known)?;
     (!account.is_empty() && !account.contains([' ', '@', '/'])).then_some(account)
 }
@@ -121,8 +121,7 @@ mod tests {
         for (kind, account) in [
             (HostKind::Github, None),
             (HostKind::Gitlab, Some("")),
-            (HostKind::Forgejo, Some("anna@work.org")),
-            (HostKind::Bitbucket, Some("anna")),
+            (HostKind::Gitlab, Some("anna@work.org")),
             (HostKind::Azure, Some("anna")),
         ] {
             assert_eq!(owner(&host(kind, account)), None, "{kind:?} {account:?}");

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::hosts::{HostChoice, HostKind};
 use crate::ids::ProjectId;
@@ -54,13 +54,20 @@ pub struct Repos {
     pub strip: bool,
     pub way: MergeWay,
     /// Which kinds of servers are offered for a new project, where that is not as usual.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "known")]
     pub offered: BTreeMap<HostKind, bool>,
     /// What the user chose for single servers of GitHub, by their name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub hosts: BTreeMap<String, HostChoice>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub projects: BTreeMap<ProjectId, OwnRepos>,
+}
+
+/// Without the kinds that Crucible knew once.
+fn known<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeMap<HostKind, bool>, D::Error> {
+    let all = BTreeMap::<String, bool>::deserialize(from)?;
+    let kind = |name: &str| serde_json::from_value(name.into()).ok();
+    Ok(all.into_iter().filter_map(|(name, on)| Some((kind(&name)?, on))).collect())
 }
 
 impl Default for Repos {
@@ -117,5 +124,14 @@ mod tests {
         let read: Repos = serde_json::from_str(r#"{ "way": "octopus" }"#).unwrap();
         assert_eq!(read, Repos::default());
         assert_eq!((read.way.fixed(), MergeWay::Rebase.fixed()), (None, Some(Merging::Rebase)));
+    }
+
+    #[test]
+    fn a_kind_of_server_from_before_does_not_harm_the_rest() {
+        let repos: Repos =
+            serde_json::from_str(r#"{"pull":true,"offered":{"bitbucket":true,"gitlab":true}}"#)
+                .expect("the rest is as it was");
+        assert!(repos.pull && repos.offers(HostKind::Gitlab));
+        assert_eq!(repos.offered.len(), 1);
     }
 }

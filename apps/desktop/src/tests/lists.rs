@@ -167,8 +167,7 @@ fn an_issue_can_be_made_beside_a_chat_for_its_project() {
     assert_eq!(window.rt.state.issue_targets(), [project]);
     window.rt.update(|app, _| {
         app.issues.creating.as_mut().unwrap().busy = true;
-        let of = app.issues_of(project);
-        app.issue_created(&of, Ok(50));
+        app.issue_created(project, Ok(50));
     });
     window.settle();
     assert_eq!(window.rt.state.panel.shown, Tab::Issue(project, 50));

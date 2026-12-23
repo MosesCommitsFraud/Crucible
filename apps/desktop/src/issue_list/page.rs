@@ -147,7 +147,7 @@ fn group(app: &App, group: &Group, several: bool, wide: f32, look: &Look) -> El 
         let said = if words { texts.no_issue_matches } else { texts.no_issues_filtered };
         row().key("none").w_full().px(12.0).child(text(said).font(font::UI).color(t.muted_foreground))
     });
-    let mut scopes: Vec<_> = group.entries.iter().map(|it| rows::scope(app, it).to_lowercase()).collect();
+    let mut scopes: Vec<_> = group.entries.iter().map(|it| rows::scope(it).to_lowercase()).collect();
     scopes.sort();
     scopes.dedup();
     let shows = rows::Shows { scope: scopes.len() > 1, keeper: several.then_some(keeper) };

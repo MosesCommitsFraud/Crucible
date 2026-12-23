@@ -497,7 +497,6 @@ impl State {
                     actions: Vec::new(),
                     own_actions: false,
                     setup: None,
-                    issues: None,
                     icon: None,
                     pinned: false,
                     archived: false,
@@ -553,10 +552,6 @@ impl State {
                     return Err(invalid("a folder needs a path of its own and a name"));
                 }
                 let project = Project { tracked: folders, ..self.project(project)?.clone() };
-                Ok(Decision::event(Event::Project(project)))
-            }
-            Command::TakeIssues { project, from } => {
-                let project = Project { issues: from, ..self.project(project)?.clone() };
                 Ok(Decision::event(Event::Project(project)))
             }
             Command::SetActions { project, actions } => {

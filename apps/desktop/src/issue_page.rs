@@ -124,7 +124,7 @@ fn pulls(app: &App, issue: &Issue, detail: &IssueDetail, look: &Look) -> Option<
         let project = app.issues.viewing.map(|it| it.0).filter(|_| there.is_empty());
         entry(format!("pull-{there}-{number}"), sign, &it.title, said, look).on_press(
             move |app: &mut App, tx: &mut Tx| match project {
-                Some(project) if app.issues_of(project).source.is_none() => app.visit_pull(project, number),
+                Some(project) => app.visit_pull(project, number),
                 _ => drop(tx.open_url(&url)),
             },
         )
@@ -152,8 +152,7 @@ fn linked(app: &App, detail: &IssueDetail, look: &Look) -> Option<El> {
         let like = Issue { closed: it.closed, ..Issue::default() };
         let (glyph, color, state) = crate::issue_list::row::sign(&like, look);
         let sign = icon(glyph, size::ICON).key("state").color(color).label(state.to_owned());
-        let called =
-            if it.key.is_empty() { format!("{}#{}", it.repository, it.number) } else { it.key.clone() };
+        let called = format!("{}#{}", it.repository, it.number);
         let (number, url) = (it.number, it.url.clone());
         let here = project.filter(|_| it.repository.is_empty());
         entry(format!("{why}-{at}"), sign, &it.title, called, look).on_press(

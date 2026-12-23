@@ -151,11 +151,7 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::SourceControl, "version-control/rows/jujutsu", "Jujutsu"),
         (Page::SourceControl, "hosts/rows/github", "GitHub"),
         (Page::SourceControl, "hosts/rows/gitlab", "GitLab"),
-        (Page::SourceControl, "hosts/rows/forgejo", "Forgejo / Gitea"),
-        (Page::SourceControl, "hosts/rows/bitbucket", "Bitbucket"),
         (Page::SourceControl, "hosts/rows/azure", "Azure DevOps"),
-        (Page::SourceControl, "trackers/rows/linear", "Linear"),
-        (Page::SourceControl, "trackers/rows/jira", "Jira"),
         (Page::Threads, "background/rows/talk", texts.agents_talk),
         (Page::Threads, "background/rows/at-once", texts.tasks_at_once),
         (Page::General, "terminal/rows/shell", texts.shell),
@@ -282,7 +278,7 @@ impl App {
         self.folds.space |= ["warnings/", "own"].iter().any(|it| line.starts_with(it));
         self.folds.browser |= line.starts_with("browsing/rows/more/");
         // What is searched for there is mostly behind the line.
-        let server = ["hosts/rows/", "trackers/rows/"].iter().find_map(|it| line.strip_prefix(it));
+        let server = line.strip_prefix("hosts/rows/");
         self.forges.open.extend(server.map(str::to_owned));
         // These are there only while each font is set for itself.
         self.settings.fonts_apart |= ["type/rows/prompt-font", "type/rows/terminal-font"].contains(&line);

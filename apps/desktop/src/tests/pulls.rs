@@ -118,7 +118,7 @@ fn what_the_pointer_or_the_keyboard_rests_on_is_there_when_it_is_opened() {
     window.rt.update(|app, _| {
         let issue = Some(Box::new(crucible_proto::Issue { number: 7, ..crucible_proto::Issue::default() }));
         let detail = IssueDetail { issue, body: "a known issue".into(), ..IssueDetail::default() };
-        app.issue_detail_known(&app.issues_of(project), 7, Ok(detail));
+        app.issue_detail_known(project, 7, Ok(detail));
         app.go_to_issue(project, 7);
     });
     window.settle();

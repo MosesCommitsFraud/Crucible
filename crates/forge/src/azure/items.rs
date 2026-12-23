@@ -304,6 +304,5 @@ fn link(it: Issue) -> IssueLink {
         closed: it.closed,
         repository: String::new(),
         url: it.url,
-        key: it.key,
     }
 }

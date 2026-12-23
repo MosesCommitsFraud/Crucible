@@ -530,11 +530,10 @@ impl App {
         Some((self.project_at(place(address))?, order::number(address)?))
     }
 
-    /// The same of an issue, unless the issues of that project are kept somewhere else.
+    /// The same of an issue.
     fn issue_at(&self, address: &str) -> Option<(ProjectId, u64)> {
         let number = keeper::number(address)?;
-        let project = self.project_at(keeper::place(address))?;
-        self.issues_of(project).source.is_none().then_some((project, number))
+        Some((self.project_at(keeper::place(address))?, number))
     }
 
     /// The pull request or the issue behind an address, if a project here has its repository.

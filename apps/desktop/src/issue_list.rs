@@ -6,17 +6,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crucible_kit::Look;
-use crucible_proto::{
-    Failure, Issue, IssuePlace, IssueQuery, IssueRole, IssueSource, ProjectId, PullOptions, Reason, Time,
-    is_me,
-};
+use crucible_proto::{Failure, Issue, IssueQuery, IssueRole, ProjectId, PullOptions, Reason, Time, is_me};
 use rune::{TextEdit, Tx};
 use rune_kit::MenuState;
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
-use crate::link::{IssuesAsked, IssuesFound, IssuesOf};
-use crate::others::Thing;
+use crate::link::{IssuesAsked, IssuesFound};
 use crate::overview;
 use crate::tabs::Tab;
 use crate::views::{Said, Viewed, Views};
@@ -147,8 +143,6 @@ impl Viewed for Wanted {
 
 /// What one project answered to one question.
 struct Answer {
-    /// Where its issues were then. The same number means another one elsewhere.
-    source: Option<IssueSource>,
     query: IssueQuery,
     most: u16,
     found: Option<IssuesFound>,
@@ -179,8 +173,6 @@ pub struct IssueList {
     /// Nothing is asked for: the tests bring what the forge would say.
     #[cfg(test)]
     pub held: bool,
-    /// Where else the issues of the projects could be, by the project of a computer that was asked for it.
-    places: BTreeMap<ProjectId, Vec<IssuePlace>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -258,9 +250,9 @@ fn fits(issue: &Issue, wanted: &Wanted) -> bool {
 #[cfg(any(debug_assertions, test))]
 impl App {
     /// What the page wants to know, for whoever answers in place of a daemon.
-    pub fn asked_issues(&self) -> Vec<(IssuesOf, IssuesAsked)> {
+    pub fn asked_issues(&self) -> Vec<(ProjectId, IssuesAsked)> {
         let query = self.issue_list.wanted.query();
-        let asked = |it: ProjectId| (self.issues_of(it), IssuesAsked { query: query.clone(), most: STEP });
+        let asked = |it: ProjectId| (it, IssuesAsked { query: query.clone(), most: STEP });
         self.issue_places().map(asked).collect()
     }
 
@@ -310,12 +302,6 @@ impl App {
         self.view_issue(project, number);
     }
 
-    /// Where the issues of a project are now.
-    pub fn issues_of(&self, project: ProjectId) -> IssuesOf {
-        let source = self.state.projects.get(&project).and_then(|it| it.issues.clone());
-        IssuesOf { project, source }
-    }
-
     /// The projects whose issues are in sight.
     fn issue_places(&self) -> impl Iterator<Item = ProjectId> + '_ {
         let hidden = &self.issue_list.wanted.hidden;
@@ -333,33 +319,33 @@ impl App {
             self.ask_for_issues(project, &query, STEP.saturating_mul(more + 1).min(MOST));
         }
         (self.issue_list.asked, self.issue_list.due) = ((self.clock)(), None);
-        self.ask_for_places();
     }
 
     fn ask_for_issues(&mut self, project: ProjectId, query: &IssueQuery, most: u16) {
-        let of = self.issues_of(project);
         let held = self.issue_list.is_held();
         let answers = self.issue_list.answers.entry(project).or_default();
-        answers.retain(|it| it.source == of.source);
         let at = answers.iter().position(|it| it.query == *query).unwrap_or_else(|| {
-            let (source, query) = (of.source.clone(), query.clone());
-            answers.push(Answer { source, query, most: 0, found: None, failed: None, asking: false });
+            let query = query.clone();
+            answers.push(Answer { query, most: 0, found: None, failed: None, asking: false });
             answers.len() - 1
         });
         let answer = &mut answers[at];
         if !answer.asking {
             answer.asking = true;
             if let Some(link) = self.link.as_ref().filter(|_| !held) {
-                link.issues(of, IssuesAsked { query: query.clone(), most: most.max(answer.most) });
+                link.issues(project, IssuesAsked { query: query.clone(), most: most.max(answer.most) });
             }
         }
     }
 
-    /// Only an answer about where the issues are now counts.
-    pub fn issues_known(&mut self, of: &IssuesOf, asked: IssuesAsked, found: Result<IssuesFound, Failure>) {
-        let answers = self.issue_list.answers.entry(of.project).or_default();
-        let place = |it: &Answer| it.query == asked.query && it.source == of.source;
-        let Some(at) = answers.iter().position(place) else { return };
+    pub fn issues_known(
+        &mut self,
+        project: ProjectId,
+        asked: IssuesAsked,
+        found: Result<IssuesFound, Failure>,
+    ) {
+        let answers = self.issue_list.answers.entry(project).or_default();
+        let Some(at) = answers.iter().position(|it| it.query == asked.query) else { return };
         // The newest stands last, so that the oldest go first.
         let mut answer = answers.remove(at);
         (answer.asking, answer.most) = (false, asked.most);
@@ -440,35 +426,11 @@ impl App {
         }
     }
 
-    /// Where else issues could be is the same for all projects of a computer.
-    pub fn ask_for_places(&self) {
-        let asks = self.board == Some(Board::Issues) && !self.issue_list.is_held();
-        let Some(link) = self.link.as_ref().filter(|_| asks) else { return };
-        let mut seen = HashSet::new();
-        for project in overview::projects(self) {
-            if seen.insert(self.machine_of(Thing::Project(project.id)).map(str::to_owned)) {
-                link.issue_places(project.id);
-            }
-        }
-    }
-
-    pub fn issue_places_known(&mut self, project: ProjectId, places: Vec<IssuePlace>) {
-        self.services.places.clone_from(&places);
-        self.issue_list.places.insert(project, places);
-    }
-
-    fn places_for(&self, project: ProjectId) -> &[IssuePlace] {
-        let home = |it: ProjectId| self.machine_of(Thing::Project(it));
-        let found = self.issue_list.places.iter().find(|it| home(*it.0) == home(project));
-        found.map_or(&[], |it| it.1.as_slice())
-    }
-
     /// Who keeps the issues of a project, as far as that is known.
     pub fn keeper(&self, project: ProjectId) -> Option<Keeper> {
-        let source = self.state.projects.get(&project)?.issues.as_ref();
         let listed = self.issue_list.known(project).map(|it| it.url.as_str()).find(|it| !it.is_empty());
         let home = self.repositories.get(&project).and_then(Option::as_ref).and_then(|it| it.home.as_deref());
-        Keeper::of(source, listed.or(home))
+        Some(Keeper::of(listed.or(home)?))
     }
 
     /// What the page shows of what is known.

@@ -7,7 +7,7 @@ use anyhow::Result;
 use crate::{done, file_at, run};
 
 /// Where the servers look for it, in the order that counts.
-const PLACES: [&str; 7] = [".github/", ".forgejo/", ".gitea/", ".azuredevops/", ".vsts/", "", "docs/"];
+const PLACES: [&str; 5] = [".github/", ".azuredevops/", ".vsts/", "", "docs/"];
 const NAME: &str = "pull_request_template";
 /// GitLab has a folder of them and takes this one by itself.
 const GITLAB: &str = ".gitlab/merge_request_templates/";

@@ -899,19 +899,12 @@ async fn read(
             Call::Services => engine.services(None).await,
             Call::SignInTo { key } => {
                 let engine = engine.clone();
-                // It asks the service first.
+                // It asks the server first.
                 let look = async move { engine.sign_in_to(key).await };
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
-            Call::SignOutOf { service, account } => {
-                engine.services(Some(crate::services::Change::Forget(service, account))).await
-            }
-            Call::IssuePlaces => {
-                let look = async { Ok(Reply::IssuePlaces { places: crucible_forge::places().await? }) };
-                looking.spawn(answer(message.id, &outgoing, look));
-                continue;
-            }
+            Call::SignOutOf { host } => engine.services(Some(crate::services::Change::Forget(host))).await,
             Call::McpSetups => engine.mcp_setups(None).await,
             Call::McpStates { fresh } => {
                 let engine = engine.clone();

@@ -1,6 +1,6 @@
 //! Where a repository is on a server, read from its address.
 
-/// `owner/name` on GitHub and Forgejo. GitLab puts groups in groups, so there may be more parts.
+/// `owner/name` on GitHub. GitLab puts groups in groups, so there may be more parts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Remote {
     /// With the port, if a page of it has one.
@@ -46,12 +46,8 @@ impl Remote {
         let path = path.trim_matches('/');
         let path = path.strip_suffix(".git").unwrap_or(path);
         let host = host.to_lowercase();
-        // Where a firewall lets only pages through, these also take the shell under another name.
-        let host = match host.as_str() {
-            "altssh.gitlab.com" => "gitlab.com".into(),
-            "altssh.bitbucket.org" => "bitbucket.org".into(),
-            _ => host,
-        };
+        // Where a firewall lets only pages through, GitLab also takes the shell under another name.
+        let host = if host == "altssh.gitlab.com" { "gitlab.com".into() } else { host };
         (!host.is_empty() && path.contains('/')).then(|| Self { host, path: path.to_owned(), way })
     }
 

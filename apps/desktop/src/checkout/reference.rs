@@ -12,25 +12,16 @@ pub struct Reference {
 }
 
 /// What each command is before it says which one.
-const COMMANDS: [&[&str]; 14] = [
+const COMMANDS: [&[&str]; 5] = [
     &["gh", "pr", "checkout"],
     &["gh", "pr", "co"],
     &["gh", "co"],
     &["glab", "mr", "checkout"],
     &["az", "repos", "pr", "checkout", "--id"],
-    &["fj", "pr", "checkout"],
-    &["fj", "pr", "co"],
-    &["gt", "pr", "checkout"],
-    &["gt", "pr", "co"],
-    &["tea", "pr", "checkout"],
-    &["tea", "pr", "co"],
-    &["tea", "pull", "checkout"],
-    &["tea", "pulls", "checkout"],
-    &["tea", "pulls", "co"],
 ];
 
 /// What stands between the repository and the number, on each kind of server.
-const BETWEEN: [&str; 5] = ["/-/merge_requests/", "/pull-requests/", "/pullrequest/", "/pulls/", "/pull/"];
+const BETWEEN: [&str; 3] = ["/-/merge_requests/", "/pullrequest/", "/pull/"];
 
 impl Reference {
     pub fn read(typed: &str) -> Option<Self> {
@@ -84,7 +75,7 @@ mod tests {
         for typed in ["42", " #42 ", "gh pr checkout 42", "GH  pr co #42", "glab mr checkout 42"] {
             assert_eq!(number(typed), Some((42, None)), "{typed}");
         }
-        for typed in ["az repos pr checkout --id 42", "tea pulls co 42", "fj pr checkout 42"] {
+        for typed in ["az repos pr checkout --id 42", "glab mr checkout 42"] {
             assert_eq!(number(typed), Some((42, None)), "{typed}");
         }
         for (typed, place) in [
@@ -92,8 +83,6 @@ mod tests {
             ("https://github.com/o/r/pull/42/files?w=1#diff", "github.com/o/r"),
             ("gh pr checkout https://github.com/o/r/pull/42", "github.com/o/r"),
             ("https://gitlab.com/a/b/c/-/merge_requests/42", "gitlab.com/a/b/c"),
-            ("https://codeberg.org/o/r/pulls/42", "codeberg.org/o/r"),
-            ("https://bitbucket.org/o/r/pull-requests/42", "bitbucket.org/o/r"),
             ("https://dev.azure.com/o/p/_git/r/pullrequest/42", "dev.azure.com/o/p/_git/r"),
         ] {
             assert_eq!(number(typed), Some((42, Some(place.to_owned()))), "{typed}");

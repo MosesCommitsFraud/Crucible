@@ -48,8 +48,7 @@ pub enum Offer {
     File(String),
     Folder(String),
     Pull(u64),
-    /// By what it is called, such as `#12` or `ENG-12`.
-    Issue(String),
+    Issue(u64),
     Thread(ThreadId),
     /// One that the agent may use, by its id.
     Machine(String),
@@ -324,12 +323,7 @@ impl App {
             Offer::Command(at) => skill(*at).map_or_else(String::new, |it| format!("{} ", it.text)),
             Offer::Skill(at) => skill(*at).map_or_else(String::new, |it| format!("${} ", it.name)),
             Offer::File(path) | Offer::Folder(path) => chips::file(path) + " ",
-            Offer::Pull(number) => format!("#{number} "),
-            // The agent finds one of another service only by its address.
-            Offer::Issue(called) => match self.menus.forge.issue(called) {
-                Some(it) if !it.key.is_empty() && !it.url.is_empty() => format!("[{called}]({}) ", it.url),
-                _ => format!("{called} "),
-            },
+            Offer::Pull(number) | Offer::Issue(number) => format!("#{number} "),
             Offer::Thread(id) => self.thread_named(*id) + " ",
             Offer::Machine(id) => {
                 let name = self.machine_named(id).map_or_else(|| id.clone(), |it| it.name.clone());

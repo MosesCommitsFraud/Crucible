@@ -4,16 +4,13 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::forgejo::{self, SignIn};
 use crate::gitlab;
 use crate::remote::Remote;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Azure,
-    Bitbucket,
     GitLab,
-    Forgejo,
 }
 
 /// A sign-in that was just made should count soon.
@@ -40,22 +37,16 @@ pub async fn kind(remote: &Remote) -> Option<Kind> {
     if let Some((_, kind)) = held.filter(|it| it.0.elapsed() < HOLDS) {
         return kind;
     }
-    let (gitlab, forgejo) = tokio::join!(gitlab::signed_in(&remote.host), forgejo::sign_in(remote));
-    let kind = if gitlab { Some(Kind::GitLab) } else { forgejo.map(|_: SignIn| Kind::Forgejo) };
+    let kind = gitlab::signed_in(&remote.host).await.then_some(Kind::GitLab);
     asked.lock().unwrap_or_else(PoisonError::into_inner).insert(remote.host.clone(), (Instant::now(), kind));
     kind
 }
 
 fn by_name(name: &str) -> Option<Kind> {
-    let part = |wanted: &str| name.split('.').any(|it| it == wanted);
     if ["dev.azure.com", "ssh.dev.azure.com"].contains(&name) || name.ends_with(".visualstudio.com") {
         Some(Kind::Azure)
-    } else if name == "bitbucket.org" {
-        Some(Kind::Bitbucket)
-    } else if part("gitlab") {
+    } else if name.split('.').any(|it| it == "gitlab") {
         Some(Kind::GitLab)
-    } else if part("codeberg") || part("forgejo") || part("gitea") {
-        Some(Kind::Forgejo)
     } else {
         None
     }
@@ -76,15 +67,11 @@ mod tests {
         for host in ["gitlab.com", "gitlab.work.org", "code.gitlab.work.org"] {
             assert_eq!(by_name(host), Some(Kind::GitLab), "{host}");
         }
-        for host in ["codeberg.org", "gitea.com", "forgejo.work.org"] {
-            assert_eq!(by_name(host), Some(Kind::Forgejo), "{host}");
-        }
         for host in ["dev.azure.com", "ssh.dev.azure.com", "vs-ssh.visualstudio.com", "work.visualstudio.com"]
         {
             assert_eq!(by_name(host), Some(Kind::Azure), "{host}");
         }
-        assert_eq!(by_name("bitbucket.org"), Some(Kind::Bitbucket));
-        for host in ["notgitlab.org", "dev.azure.com.evil.org"] {
+        for host in ["notgitlab.org", "dev.azure.com.evil.org", "bitbucket.org", "codeberg.org"] {
             assert_eq!(by_name(host), None, "{host}");
         }
     }

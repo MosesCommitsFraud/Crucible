@@ -155,14 +155,14 @@ fn line(app: &App, look: &Look, sign: Sign, offer: Offer, at: usize, (pointed, w
             let title = pull.map(|it| it.title.clone()).unwrap_or_default();
             (sign, "", format!("#{number}"), title)
         }
-        Offer::Issue(called) => {
-            let issue = app.menus.forge.issue(called);
+        Offer::Issue(number) => {
+            let issue = app.menus.forge.issue(*number);
             let sign = issue.map(|it| {
                 let (glyph, color, state) = issue_list::row::sign(it, look);
                 icon(glyph, size::ICON).key("sign").color(color).role("img").label(state)
             });
             let title = issue.map(|it| it.title.clone()).unwrap_or_default();
-            (sign, "", called.clone(), title)
+            (sign, "", format!("#{number}"), title)
         }
     };
     // Two files may share a name, so what is read aloud is the whole path.

@@ -1,11 +1,10 @@
 //! What a thread is about if its message only names issues and pull requests by their address.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::time::Duration;
 
 use crucible_forge::Remote;
-
-use crate::issues::Place;
 
 /// So many are looked up at most, and so long each may take. Nobody waits longer for a title.
 const MOST: usize = 2;
@@ -21,16 +20,16 @@ struct Linked {
 }
 
 /// The title and the beginning of the text of each, for a model.
-pub async fn look_up(said: &str, place: &Place) -> Option<String> {
+pub async fn look_up(said: &str, root: &Path) -> Option<String> {
     let addresses = addresses(said);
     if addresses.is_empty() {
         return None;
     }
-    let origin = crucible_git::origin(&place.root).await.ok()??;
+    let origin = crucible_git::origin(root).await.ok()??;
     let home = Remote::read(&origin)?;
     let mut found = Vec::new();
     for it in all(&addresses, &home).into_iter().take(MOST) {
-        let subject = tokio::time::timeout(PATIENCE, subject(&it, place)).await.ok().flatten();
+        let subject = tokio::time::timeout(PATIENCE, subject(&it, root)).await.ok().flatten();
         found.push(match subject {
             Some((title, body)) => {
                 let cut = |text: &str, most| text.chars().take(most).collect::<String>();
@@ -43,14 +42,12 @@ pub async fn look_up(said: &str, place: &Place) -> Option<String> {
     (!found.is_empty()).then(|| found.join("\n\n"))
 }
 
-async fn subject(of: &Linked, place: &Place) -> Option<(String, String)> {
+async fn subject(of: &Linked, root: &Path) -> Option<(String, String)> {
     if of.pull {
-        let detail = crate::forge::detail(&place.root, of.number).await.ok()?;
+        let detail = crate::forge::detail(root, of.number).await.ok()?;
         return Some((detail.pull?.title, detail.body));
     }
-    // The address is one of the repository, also if the project keeps its issues elsewhere.
-    let place = Place { root: place.root.clone(), source: None };
-    let detail = crate::issues::detail(&place, of.number).await.ok()?;
+    let detail = crate::issues::detail(root, of.number).await.ok()?;
     Some((detail.issue?.title, detail.body))
 }
 
@@ -82,7 +79,7 @@ fn linked(address: &str, home: &Remote) -> Option<Linked> {
     let mut parts = rest.strip_prefix('/')?.trim_start_matches("-/").split('/');
     let pull = match parts.next()? {
         "issues" | "work_items" => false,
-        "pull" | "pulls" | "merge_requests" | "pull-requests" => true,
+        "pull" | "merge_requests" => true,
         _ => return None,
     };
     Some(Linked { address: address.to_owned(), pull, number: parts.next()?.parse().ok()? })

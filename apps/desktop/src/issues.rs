@@ -9,7 +9,6 @@ use rune_kit::MenuState;
 use crate::app::App;
 use crate::desk::Desk;
 use crate::issue_list::row::tags;
-use crate::link::IssuesOf;
 use crate::overview;
 
 #[derive(Default)]
@@ -83,8 +82,8 @@ impl App {
         let (creating, new_desk) = (before.creating, before.new_desk);
         let viewing = Some((project, number));
         self.issues = Issues { viewing, desk, creating, new_desk, ..Issues::default() };
-        let ahead = self.issue_ahead(&self.issues_of(project), number);
         let of = LinkKey { project, issue: true, number };
+        let ahead = self.issue_ahead(of);
         let asks = !self.is_ahead(of, ahead.as_ref().map(|it| it.0));
         self.issues.detail = ahead.map(|it| Ok(it.1));
         if asks {
@@ -96,16 +95,15 @@ impl App {
     fn keep_viewed_issue(&mut self) {
         if let (Some((project, number)), Some(Ok(detail))) = (self.issues.viewing, self.issues.detail.take())
         {
-            self.keep_issue_ahead(self.issues_of(project), number, detail, 0);
+            self.keep_issue_ahead(LinkKey { project, issue: true, number }, detail, 0);
         }
     }
 
     fn ask_for_issue(&mut self) {
         let Some((project, number)) = self.issues.viewing else { return };
         self.issues.refreshing = self.issues.detail.is_some();
-        let of = self.issues_of(project);
         if let Some(link) = &self.link {
-            link.issue_detail(of, number);
+            link.issue_detail(project, number);
         }
     }
 
@@ -142,16 +140,17 @@ impl App {
         self.look_at_issues();
     }
 
-    /// Whether an answer is about the issue in sight. The same number means another one elsewhere.
-    fn is_issue_in_sight(&self, of: &IssuesOf, number: u64) -> bool {
-        self.issues.viewing == Some((of.project, number)) && self.issues_of(of.project) == *of
-    }
-
-    pub fn issue_detail_known(&mut self, of: &IssuesOf, number: u64, found: Result<IssueDetail, Failure>) {
-        self.heard_ahead(LinkKey { project: of.project, issue: true, number });
-        if !self.is_issue_in_sight(of, number) {
-            if let (Ok(detail), true) = (found, self.issues_of(of.project) == *of) {
-                self.keep_issue_ahead(of.clone(), number, detail, (self.clock)());
+    pub fn issue_detail_known(
+        &mut self,
+        project: ProjectId,
+        number: u64,
+        found: Result<IssueDetail, Failure>,
+    ) {
+        let of = LinkKey { project, issue: true, number };
+        self.heard_ahead(of);
+        if self.issues.viewing != Some((project, number)) {
+            if let Ok(detail) = found {
+                self.keep_issue_ahead(of, detail, (self.clock)());
             }
             return;
         }
@@ -168,14 +167,13 @@ impl App {
             return;
         }
         let Some((project, number)) = self.issues.viewing else { return };
-        let of = self.issues_of(project);
         let Some(link) = &self.link else { return };
-        link.act_on_issue(of, number, act.clone());
+        link.act_on_issue(project, number, act.clone());
         self.issues.acting = Some(act);
     }
 
-    pub fn issue_changed(&mut self, of: &IssuesOf, number: u64, done: Result<(), Failure>) {
-        if !self.is_issue_in_sight(of, number) {
+    pub fn issue_changed(&mut self, project: ProjectId, number: u64, done: Result<(), Failure>) {
+        if self.issues.viewing != Some((project, number)) {
             return;
         }
         let act = self.issues.acting.take();
@@ -184,7 +182,6 @@ impl App {
             // It may have been done in part, or somebody else was faster.
             return self.refresh_issue();
         }
-        let project = of.project;
         match act {
             Some(IssueAct::Comment { .. }) => self.issues.comment = TextEdit::default(),
             Some(IssueAct::Rename { title }) => {
@@ -259,14 +256,13 @@ impl App {
         let Some(creating) = &mut self.issues.creating else { return };
         (creating.project, creating.labels, creating.assignees) = (project, Vec::new(), Vec::new());
         creating.templates.clear();
-        let of = self.issues_of(project);
         if let Some(link) = &self.link {
-            link.issue_templates(of);
+            link.issue_templates(project);
         }
     }
 
-    pub fn issue_templates_known(&mut self, of: &IssuesOf, templates: Vec<IssueTemplate>) {
-        if let Some(creating) = self.issues.creating.as_mut().filter(|it| it.project == of.project) {
+    pub fn issue_templates_known(&mut self, project: ProjectId, templates: Vec<IssueTemplate>) {
+        if let Some(creating) = self.issues.creating.as_mut().filter(|it| it.project == project) {
             creating.templates = templates;
         }
     }
@@ -284,7 +280,6 @@ impl App {
         let Some(project) = self.issues.creating.as_ref().filter(|it| it.ready()).map(|it| it.project) else {
             return;
         };
-        let of = self.issues_of(project);
         let (Some(creating), Some(link)) = (&mut self.issues.creating, &self.link) else { return };
         (creating.busy, creating.failed) = (true, None);
         let issue = IssueTemplate {
@@ -294,11 +289,11 @@ impl App {
             assignees: creating.assignees.clone(),
             ..IssueTemplate::default()
         };
-        link.create_issue(of, issue);
+        link.create_issue(project, issue);
     }
 
-    pub fn issue_created(&mut self, of: &IssuesOf, found: Result<u64, Failure>) {
-        let Some(creating) = self.issues.creating.as_mut().filter(|it| it.busy && it.project == of.project)
+    pub fn issue_created(&mut self, project: ProjectId, found: Result<u64, Failure>) {
+        let Some(creating) = self.issues.creating.as_mut().filter(|it| it.busy && it.project == project)
         else {
             return;
         };
@@ -307,7 +302,7 @@ impl App {
             Ok(number) => {
                 self.issues.creating = None;
                 self.look_at_issues();
-                self.visit_issue(of.project, number);
+                self.visit_issue(project, number);
             }
             Err(failure) => creating.failed = Some(failure),
         }

@@ -17,7 +17,7 @@ const WIDTH: f32 = 576.0;
 /// Who keeps the pull requests of a project.
 fn keeper(app: &App, project: ProjectId) -> Option<Keeper> {
     let home = app.repositories.get(&project)?.as_ref()?.home.as_deref()?;
-    Keeper::of(None, Some(home))
+    Some(Keeper::of(home))
 }
 
 /// Its sign, or that of a pull request.

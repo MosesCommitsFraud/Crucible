@@ -17,14 +17,14 @@ use crate::model::IgnoredFile;
 use crate::model::{
     Account, AccountSetup, AgentSession, AgentSessions, Attachment, Blamed, Broken, Changes, ClassModel,
     Cloning, Command, Compared, Content, Conversation, Discussing, Elsewhere, Event, Files, Folder, Found,
-    FoundSetup, Install, Issue, IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject,
+    FoundSetup, HostKey, Install, Issue, IssueAct, IssueDetail, IssueTemplate, Kept, KnownProject,
     LimitReset, LineRemark, Listening, Load, Local, Logged, McpFound, McpSetup, McpState, McpTrouble,
     Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel,
     Plugin, Prices, Program, ProjectFolder, Pull, PullAct, PullArtifacts, PullDetail, PullEdit, PullOptions,
     QuotaSource, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section,
-    Server, Service, ServiceKey, SignedIn, Skill, Span, Spent, Step, Strictly, Suggest, Suggested, TaskLink,
-    Team, TeamTemplate, Terminal, TerminalPlace, ToolLeave, Touched, TrackedFolder, Tracking, Underway,
-    Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
+    Server, SignedIn, Skill, Span, Spent, Step, Strictly, Suggest, Suggested, TaskLink, Team, TeamTemplate,
+    Terminal, TerminalPlace, ToolLeave, Touched, TrackedFolder, Tracking, Underway, Upkeep, Verdict, VmAct,
+    Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::model::{ForgeHost, Publish, Published};
@@ -779,22 +779,16 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<SecretReference>,
     },
-    /// The services Crucible has a token of the user for. Answered with [`Reply::Services`], as all calls about them.
+    /// The servers of GitHub Crucible has a token of the user for. Answered with [`Reply::Services`], as all calls about them.
     Services,
-    /// Keeps the token unless the service refuses it, in place of one from before.
+    /// Keeps the token unless the server refuses it, in place of one from before.
     SignInTo {
-        key: ServiceKey,
+        key: HostKey,
     },
-    /// Forgets the token. The service still knows it.
+    /// Forgets the token. The server still knows it.
     SignOutOf {
-        service: Service,
-        /// Its id, which is empty for the first.
-        #[serde(default)]
-        account: String,
+        host: String,
     },
-    /// The teams and projects of the services with issues that the user signed in to, for a project of Crucible to have
-    /// its issues there. Answered with [`Reply::IssuePlaces`].
-    IssuePlaces,
     /// The user's own team templates. Answered with [`Reply::TeamTemplates`], as all calls about them.
     TeamTemplates,
     /// Adds the template, or replaces the one of the same name for the same project.
@@ -1544,9 +1538,6 @@ pub enum Reply {
     Services {
         services: Vec<SignedIn>,
     },
-    IssuePlaces {
-        places: Vec<IssuePlace>,
-    },
     TeamTemplates {
         templates: Vec<TeamTemplate>,
     },
@@ -1748,15 +1739,10 @@ reasons! {
     NoHost Invalid "this is not the name of a server, such as github.com",
     HostOff NotAllowed "this server is turned off in the settings for source control",
     NoGitlabLogin NotAllowed "sign in to GitLab with `glab auth login` first",
-    NoForgejoLogin NotAllowed "sign in with `fj auth login` or `gt auth login` first",
     NoAzureProgram NotFound "the Azure CLI (az) is not installed",
     NoAzureLogin NotAllowed "sign in to Azure DevOps with `az login` first",
     BadToken Invalid "this is no token",
-    NoBitbucketKey NotAllowed "Bitbucket needs a token of yours, or does not take the one it has",
-    NoLinearKey NotAllowed "Linear needs a key of yours, or does not take the one it has",
-    NoJiraKey NotAllowed "Jira needs a token of yours, or does not take the one it has",
-    NoJiraSite Invalid "this is no address of a Jira site",
-    NoForge NotFound "this repository has no server on GitHub, GitLab, Forgejo, Gitea, Bitbucket or Azure DevOps",
+    NoForge NotFound "this repository has no server on GitHub, GitLab or Azure DevOps",
     NotOffered Invalid "the server of this project does not offer that",
     PullMoved Conflict "the pull request has changed since",
     NoServer Conflict "this repository has no server to push to",
@@ -1993,17 +1979,9 @@ mod tests {
             },
             Call::Services,
             Call::SignInTo {
-                key: ServiceKey {
-                    service: Service::Jira,
-                    id: String::new(),
-                    site: "acme".into(),
-                    user: "anna@example.org".into(),
-                    token: "t0".into(),
-                    token_from: None,
-                },
+                key: HostKey { host: "github.com".into(), token: "t0".into(), token_from: None },
             },
-            Call::SignOutOf { service: Service::Bitbucket, account: String::new() },
-            Call::IssuePlaces,
+            Call::SignOutOf { host: "github.com".into() },
             Call::ModelClass {
                 account: "claude-1".into(),
                 model: "claude-haiku-5-5".into(),
@@ -2085,11 +2063,7 @@ mod tests {
             Call::PublishProject {
                 project: ProjectId::new(),
                 publish: Publish {
-                    host: ForgeHost {
-                        kind: crate::HostKind::Forgejo,
-                        name: "git.team".into(),
-                        account: None,
-                    },
+                    host: ForgeHost { kind: crate::HostKind::Gitlab, name: "git.team".into(), account: None },
                     repository: "anna/app".into(),
                     private: true,
                     remote: "origin".into(),

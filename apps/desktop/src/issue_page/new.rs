@@ -64,9 +64,8 @@ impl App {
     /// Who keeps the issues of a project, and what it is called there.
     fn issue_target(&self, project: ProjectId) -> (Keeper, String) {
         let keeper = self.keeper(project).unwrap_or_default();
-        let source = self.issues_of(project).source;
         let home = || self.repositories.get(&project)?.as_ref()?.home.as_deref();
-        let scope = source.map(|it| it.place).or_else(|| Some(place(home()?).1.to_owned()));
+        let scope = home().map(|it| place(it).1.to_owned());
         let name = || self.state.projects.get(&project).map(|it| it.name.clone());
         (keeper, scope.filter(|it| !it.is_empty()).or_else(name).unwrap_or_default())
     }
@@ -209,9 +208,6 @@ fn description(app: &App, new: &Creating, look: &Look) -> El {
 
 /// What it is labelled with and who works on it, where that can be said at once.
 fn given(app: &App, new: &Creating, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    if app.issues_of(new.project).source.is_some() {
-        return None;
-    }
     let (t, texts) = (&look.theme.t, look.texts);
     let mut entry = |facet, glyph, said: &str, name: &'static str, none: &str, names: &[String]| {
         let (words, ink) = if names.is_empty() {

@@ -210,7 +210,7 @@ impl App {
                 self.inbox.shown = false;
                 self.go_to_pull(project, number);
             }
-            (Some(project), NoticeKind::Issue, Some(number)) if self.issues_of(project).source.is_none() => {
+            (Some(project), NoticeKind::Issue, Some(number)) => {
                 self.inbox.shown = false;
                 self.go_to_issue(project, number);
             }

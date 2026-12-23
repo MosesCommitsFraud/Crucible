@@ -25,8 +25,6 @@ pub fn sign(kind: HostKind, side: f32, ink: Color) -> El {
     match kind {
         HostKind::Github => icon(&programs::GITHUB, side).color(ink).a11y_hidden(),
         HostKind::Gitlab => marks::GITLAB.build(side),
-        HostKind::Forgejo => marks::FORGEJO.build(side),
-        HostKind::Bitbucket => marks::BITBUCKET.build(side),
         HostKind::Azure => marks::AZURE.build(side),
     }
 }
@@ -35,9 +33,8 @@ pub fn sign(kind: HostKind, side: f32, ink: Color) -> El {
 fn hint(kind: HostKind) -> &'static str {
     match kind {
         HostKind::Gitlab => "group/project",
-        HostKind::Bitbucket => "workspace/repository",
         HostKind::Azure => "organization/project/repository",
-        _ => "owner/repo",
+        HostKind::Github => "owner/repo",
     }
 }
 

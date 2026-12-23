@@ -10,7 +10,7 @@ use super::row::{self, Shows};
 use super::{MOST, STEP, State};
 use crate::app::App;
 #[cfg(test)]
-use crate::link::{IssuesAsked, IssuesOf};
+use crate::link::IssuesAsked;
 use crate::pull_list::page::{Search, apart, ghosts, is_narrow};
 use crate::reason;
 use crate::tabs::lists::{self, Frame, note};
@@ -48,10 +48,10 @@ impl App {
 #[cfg(test)]
 impl App {
     /// What the list wants to know, for whoever answers in place of a daemon.
-    pub fn asked_issues_beside(&self) -> Option<(IssuesOf, IssuesAsked)> {
+    pub fn asked_issues_beside(&self) -> Option<(ProjectId, IssuesAsked)> {
         let (project, list) = (self.project()?, &self.lists.issues);
         let asked = IssuesAsked { query: list.wanted.query(), most: STEP * (list.more + 1) };
-        Some((self.issues_of(project), asked))
+        Some((project, asked))
     }
 }
 

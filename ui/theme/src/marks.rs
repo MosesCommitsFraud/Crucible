@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use rune::{El, Icon, Pixels, SurfaceFit, el};
+use rune::{El, Pixels, SurfaceFit, el};
 
 /// One in colours of its own.
 pub struct Mark {
@@ -61,22 +61,6 @@ pub static GITLAB: Mark = Mark {
     body: r##"<path fill="#E24329" d="m31.46 12.78-.04-.12-4.35-11.35A1.14 1.14 0 0 0 25.94.6c-.24 0-.47.1-.66.24-.19.15-.33.36-.39.6l-2.94 9h-11.9l-2.94-9A1.14 1.14 0 0 0 6.07.58a1.15 1.15 0 0 0-1.14.72L.58 12.68l-.05.11a8.1 8.1 0 0 0 2.68 9.34l.02.01.04.03 6.63 4.97 3.28 2.48 2 1.52a1.35 1.35 0 0 0 1.62 0l2-1.52 3.28-2.48 6.67-5h.02a8.09 8.09 0 0 0 2.7-9.36Z"/><path fill="#FC6D26" d="m31.46 12.78-.04-.12a14.75 14.75 0 0 0-5.86 2.64l-9.55 7.24 6.09 4.6 6.67-5h.02a8.09 8.09 0 0 0 2.67-9.36Z"/><path fill="#FCA326" d="m9.9 27.14 3.28 2.48 2 1.52a1.35 1.35 0 0 0 1.62 0l2-1.52 3.28-2.48-6.1-4.6-6.07 4.6Z"/><path fill="#FC6D26" d="M6.44 15.3a14.71 14.71 0 0 0-5.86-2.63l-.05.12a8.1 8.1 0 0 0 2.68 9.34l.02.01.04.03 6.63 4.97 6.1-4.6-9.56-7.24Z"/>"##,
 };
 
-/// The mark of Forgejo.
-#[rustfmt::skip]
-pub static FORGEJO: Mark = Mark {
-    name: "forgejo",
-    view: "-6 -6 212 212",
-    body: r##"<path fill="none" stroke="#ff6600" stroke-width="25" d="M58 168 v-98 a50 50 0 0 1 50-50 h20"/><path fill="none" stroke="#d40000" stroke-width="25" d="M58 168 v-30 a50 50 0 0 1 50-50 h20"/><path fill="none" stroke="#ff6600" stroke-width="15" d="M124 20 a18 18 0 1 0 36 0 a18 18 0 1 0 -36 0z"/><path fill="none" stroke="#d40000" stroke-width="15" d="M124 88 a18 18 0 1 0 36 0 a18 18 0 1 0 -36 0z"/><path fill="none" stroke="#d40000" stroke-width="15" d="M40 180 a18 18 0 1 0 36 0 a18 18 0 1 0 -36 0z"/>"##,
-};
-
-/// The mark of Bitbucket.
-#[rustfmt::skip]
-pub static BITBUCKET: Mark = Mark {
-    name: "bitbucket",
-    view: "8.4 14.39 2481.29 2231.21",
-    body: r##"<defs><linearGradient id="ba" gradientUnits="userSpaceOnUse" x1="945.1094" y1="1524.8389" x2="944.4923" y2="1524.1893" gradientTransform="matrix(1996.6343 0 0 -1480.3047 -1884485.625 2258195)"><stop offset="0.18" stop-color="#0052CC"/><stop offset="1" stop-color="#2684FF"/></linearGradient></defs><path fill="#2684FF" d="M88.92,14.4C45.02,13.83,8.97,48.96,8.41,92.86c-0.06,4.61,0.28,9.22,1.02,13.77l337.48,2048.72 c8.68,51.75,53.26,89.8,105.74,90.24h1619.03c39.38,0.5,73.19-27.9,79.49-66.78l337.49-2071.78c7.03-43.34-22.41-84.17-65.75-91.2 c-4.55-0.74-9.15-1.08-13.76-1.02L88.92,14.4z M1509.99,1495.09H993.24l-139.92-731h781.89L1509.99,1495.09z"/><path fill="url(#ba)" d="M2379.27,763.06h-745.5l-125.12,730.42H992.31l-609.67,723.67c19.32,16.71,43.96,26,69.5,26.21h1618.13 c39.35,0.51,73.14-27.88,79.44-66.72L2379.27,763.06z"/>"##,
-};
-
 /// The mark of Azure DevOps.
 #[rustfmt::skip]
 pub static AZURE: Mark = Mark {
@@ -85,29 +69,13 @@ pub static AZURE: Mark = Mark {
     body: r##"<defs><linearGradient id="aa" gradientUnits="userSpaceOnUse" x1="58.027" y1="356.668" x2="58.027" y2="100.668" gradientTransform="matrix(1 0 0 -1 0 514)"><stop offset="0" stop-color="#163697"/><stop offset="0.276" stop-color="#2052cb"/><stop offset="0.518" stop-color="#2764e7"/><stop offset="0.879" stop-color="#367af2"/></linearGradient><linearGradient id="ab" gradientUnits="userSpaceOnUse" x1="58.027" y1="351.334" x2="58.027" y2="292.668" gradientTransform="matrix(1 0 0 -1 0 514)"><stop offset="0" stop-color="#102784"/><stop offset="1" stop-color="#2052cb" stop-opacity="0"/></linearGradient><linearGradient id="ac" gradientUnits="userSpaceOnUse" x1="389.98" y1="57.935" x2="107.314" y2="193.935" gradientTransform="matrix(1 0 0 -1 0 514)"><stop offset="0" stop-color="#163697"/><stop offset="0.301" stop-color="#2052cb"/><stop offset="0.626" stop-color="#2764e7"/><stop offset="0.926" stop-color="#367af2"/></linearGradient><linearGradient id="ad" gradientUnits="userSpaceOnUse" x1="391.996" y1="76.552" x2="341.385" y2="78.224" gradientTransform="matrix(1 0 0 -1 0 514)"><stop offset="0" stop-color="#102784"/><stop offset="1" stop-color="#2052cb" stop-opacity="0"/></linearGradient><linearGradient id="ae" gradientUnits="userSpaceOnUse" x1="442.24" y1="54.769" x2="442.24" y2="419.38" gradientTransform="matrix(1 0 0 -1 0 514)"><stop offset="0.043" stop-color="#2052cb"/><stop offset="0.489" stop-color="#367af2"/><stop offset="0.943" stop-color="#16bbda"/></linearGradient><linearGradient id="af" gradientUnits="userSpaceOnUse" x1="435.596" y1="270.413" x2="425.732" y2="385.266" gradientTransform="matrix(1 0 0 -1 0 514)"><stop offset="0.134" stop-color="#16bbda" stop-opacity="0"/><stop offset="0.932" stop-color="#6be7a0" stop-opacity="0.8629"/></linearGradient><linearGradient id="ag" gradientUnits="userSpaceOnUse" x1="437.081" y1="204.362" x2="507.893" y2="119.081" gradientTransform="matrix(1 0 0 -1 0 514)"><stop offset="0" stop-color="#2c68e0" stop-opacity="0"/><stop offset="0.898" stop-color="#66c0ff" stop-opacity="0.5"/></linearGradient><linearGradient id="ah" gradientUnits="userSpaceOnUse" x1="99.399" y1="279.26" x2="352.75" y2="498.676" gradientTransform="matrix(1 0 0 -1 0 514)"><stop offset="0.005" stop-color="#367af2"/><stop offset="0.507" stop-color="#0fafff"/><stop offset="1" stop-color="#26cfe8"/></linearGradient><linearGradient id="ai" gradientUnits="userSpaceOnUse" x1="184.342" y1="356.795" x2="338.581" y2="480.642" gradientTransform="matrix(1 0 0 -1 0 514)"><stop offset="0.443" stop-color="#26cfe8" stop-opacity="0"/><stop offset="0.897" stop-color="#6be7a0" stop-opacity="0.8629"/></linearGradient></defs><path fill="url(#aa)" d="M116.1 73.4c-5.8 5.8-13.7 13.8-13.7 22.6v216.4c0 8.9-3.3 17.3-9 23.4s-13.3 9.2-21.1 8.5l-42.7-3.1c-7.9-.5-15-3.9-20.3-9.3-5.7-5.7-9.3-13.7-9.3-22.6V202.7c0-8.9 3.6-16.9 9.4-22.6l2-1.9z"/><path fill="url(#ab)" d="M116.1 73.4c-5.8 5.8-13.7 13.8-13.7 22.6v216.4c0 8.9-3.3 17.3-9 23.4s-13.3 9.2-21.1 8.5l-42.7-3.1c-7.9-.5-15-3.9-20.3-9.3-5.7-5.7-9.3-13.7-9.3-22.6V202.7c0-8.9 3.6-16.9 9.4-22.6l2-1.9z"/><path fill="url(#ac)" d="m500.5 366-128 106.7c-5.5 4.6-12.7 7.4-20.5 7.4q-2.4 0-4.8-.3l-112.5-16.9v27.8c0 11.7-9.6 21.3-21.3 21.3-7.3 0-13.5-3.6-17.5-9.1l-36.2-51.4-5.4-7.6-36.6-51.9-7-10c-2.6-3.5-3.9-7.8-3.9-12.3 0-6 2.5-11.6 6.8-15.7 3.8-3.7 9.1-5.8 14.5-5.8.4 0 1 .1 1.5.1l105.2 7.5L384 366.5l93.7 6.7c.7.1 1.6.1 2.3.1 7.8 0 14.9-2.7 20.5-7.3"/><path fill="url(#ad)" d="m500.5 366-128 106.7c-5.5 4.6-12.7 7.4-20.5 7.4q-2.4 0-4.8-.3l-112.5-16.9v27.8c0 11.7-9.6 21.3-21.3 21.3-7.3 0-13.5-3.6-17.5-9.1l-36.2-51.4-5.4-7.6-36.6-51.9-7-10c-2.6-3.5-3.9-7.8-3.9-12.3 0-6 2.5-11.6 6.8-15.7 3.8-3.7 9.1-5.8 14.5-5.8.4 0 1 .1 1.5.1l105.2 7.5L384 366.5l93.7 6.7c.7.1 1.6.1 2.3.1 7.8 0 14.9-2.7 20.5-7.3"/><path fill="url(#ae)" d="M512 170.7v170.7c0 9.9-4.5 18.8-11.5 24.6l-128 106.7c7-5.9 11.5-14.7 11.5-24.6V175.3c0-16.7 13-30.7 29.8-31.9l63.9-4.6c.7-.1 1.6-.1 2.3-.1 7.8 0 14.9 2.8 20.5 7.4 7 5.8 11.5 14.6 11.5 24.6"/><path fill="url(#af)" fill-opacity="0.7" d="M512 170.7v170.7c0 9.9-4.5 18.8-11.5 24.6l-128 106.7c7-5.9 11.5-14.7 11.5-24.6V175.3c0-16.7 13-30.7 29.8-31.9l63.9-4.6c.7-.1 1.6-.1 2.3-.1 7.8 0 14.9 2.8 20.5 7.4 7 5.8 11.5 14.6 11.5 24.6"/><path fill="url(#ag)" d="M512 170.7v170.7c0 9.9-4.5 18.8-11.5 24.6l-128 106.7c7-5.9 11.5-14.7 11.5-24.6V175.3c0-16.7 13-30.7 29.8-31.9l63.9-4.6c.7-.1 1.6-.1 2.3-.1 7.8 0 14.9 2.8 20.5 7.4 7 5.8 11.5 14.6 11.5 24.6"/><path fill="url(#ah)" d="M384 125.5c0 11.2-8.6 20.5-19.8 21.3-.5 0-1.1.1-1.6.1l-127.9 9.2-132.3 9.1-72.7 5.5c-6.9.4-13.2 3.1-18.2 7.4L116.1 73.4c4.7-4.7 10.9-8 17.8-9.1l100.8-15.1V21.3C234.7 9.6 244.3 0 256 0c5.8 0 11.1 2.3 14.9 6.1l33.4 32.6 16.9 16.5 40.3 39.3 16.1 15.8c4.1 3.9 6.4 9.4 6.4 15.2"/><path fill="url(#ai)" fill-opacity="0.5" d="M384 125.5c0 11.2-8.6 20.5-19.8 21.3-.5 0-1.1.1-1.6.1l-127.9 9.2-132.3 9.1-72.7 5.5c-6.9.4-13.2 3.1-18.2 7.4L116.1 73.4c4.7-4.7 10.9-8 17.8-9.1l100.8-15.1V21.3C234.7 9.6 244.3 0 256 0c5.8 0 11.1 2.3 14.9 6.1l33.4 32.6 16.9 16.5 40.3 39.3 16.1 15.8c4.1 3.9 6.4 9.4 6.4 15.2"/>"##,
 };
 
-/// The mark of Linear, in the colour of the words around it.
-#[rustfmt::skip]
-pub static LINEAR: Icon = Icon {
-    name: "linear",
-    view: 100.0,
-    body: r#"<path fill="currentColor" d="M1.225 61.523c-.222-.949.908-1.546 1.597-.857l36.512 36.512c.69.69.092 1.82-.857 1.597C20.15 94.612 5.388 79.85 1.225 61.523ZM.002 46.889a.99.99 0 0 0 .29.76l52.062 52.061a.99.99 0 0 0 .76.29c2.765-.169 5.47-.559 8.1-1.152.75-.169 1.014-1.084.47-1.63L2.784 38.32c-.545-.545-1.46-.28-1.63.47A50.229 50.229 0 0 0 .002 46.89ZM4.472 29.34a.99.99 0 0 0 .208 1.104l64.878 64.877a.99.99 0 0 0 1.104.208 50.293 50.293 0 0 0 5.807-3.132.99.99 0 0 0 .154-1.53L9.135 23.38a.99.99 0 0 0-1.53.154 50.29 50.29 0 0 0-3.132 5.807ZM12.293 18.229c-.309-.309-.334-.803-.045-1.13C21.376 6.626 34.637 0 49.45 0 76.869 0 99.1 22.231 99.1 49.65c0 14.813-6.626 28.074-17.099 37.202-.327.29-.821.264-1.13-.045L12.293 18.23Z"/>"#,
-};
-
-/// The mark of Jira, in the colour of the words around it.
-#[rustfmt::skip]
-pub static JIRA: Icon = Icon {
-    name: "jira",
-    view: 24.0,
-    body: r#"<path fill="currentColor" d="M11.571 11.513H0a5.218 5.218 0 0 0 5.232 5.215h2.13v2.057A5.215 5.215 0 0 0 12.575 24V12.518a1.005 1.005 0 0 0-1.005-1.005zm5.723-5.756H5.736a5.215 5.215 0 0 0 5.215 5.214h2.129v2.058a5.218 5.218 0 0 0 5.215 5.214V6.758a1.001 1.001 0 0 0-1.001-1.001zM23.013 0H11.455a5.215 5.215 0 0 0 5.215 5.215h2.129v2.057A5.215 5.215 0 0 0 24 12.483V1.005A1.001 1.001 0 0 0 23.013 0Z"/>"#,
-};
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn every_mark_can_be_drawn() {
-        for mark in [&GIT, &JUJUTSU, &GITLAB, &FORGEJO, &BITBUCKET, &AZURE] {
+        for mark in [&GIT, &JUJUTSU, &GITLAB, &AZURE] {
             assert!(mark.picture().is_some(), "{}", mark.name);
         }
     }

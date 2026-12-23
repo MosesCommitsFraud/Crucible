@@ -1,10 +1,9 @@
-//! The page about Git, the servers of repositories and what keeps issues.
+//! The page about Git, the servers of repositories.
 
-use crucible_proto::{HostKind, IssueSource, Reason, Service, SignedIn};
+use crucible_proto::{HostKind, Reason, SignedIn};
 
 use super::*;
 use crate::rules::About;
-use crate::services::{Slot, Wrong};
 
 fn page(name: &str) -> Window {
     let mut window = Window::sized((1280.0, 3400.0), |app| *app = scene(name));
@@ -27,84 +26,45 @@ fn a_server_is_offered_once_the_user_wants_it() {
 }
 
 #[test]
-fn bitbucket_takes_a_token_and_says_why_it_does_not() {
+fn a_token_that_is_not_taken_stays_and_says_why() {
     let texts = texts();
     let mut window = page("source-control");
-    assert!(!window.shows(texts.access_token));
-    window.click("/bitbucket/line/end/toggle");
+    window.click("/github/line/end/toggle");
     window.settle();
-    assert!(window.shows(texts.access_token) && window.shows(texts.atlassian_email));
-    let own = Slot { form: crate::services::BITBUCKET_API.into(), ..Slot::new(Service::Bitbucket, "") };
     window.rt.update(|app, _| {
-        app.services.form_mut(&own.form).token = rune::TextEdit::new(" t0k ");
-        app.sign_in_to(&own);
+        app.services.form_mut().token = rune::TextEdit::new(" t0k ");
+        app.services.busy = true;
+        app.hear(News::Services(Err(Reason::BadToken.into())));
     });
     window.settle();
-    // A token of an account is of no use without the address of the account.
-    assert!(window.shows(&texts.enter_first.replace("{}", texts.atlassian_email)));
+    assert!(window.shows(texts.because_bad_token));
+    assert_eq!(window.rt.state.services.form().token.text, " t0k ");
+    let signed = SignedIn { host: "github.com".into(), name: "Anna".into(), token_from: None };
     window.rt.update(|app, _| {
-        app.services.busy = Some(own.form.clone());
-        app.hear(News::Services(Err(Reason::NoBitbucketKey.into())));
-    });
-    window.settle();
-    assert!(window.shows(texts.because_no_bitbucket_key));
-    assert_eq!(window.rt.state.services.form(&own.form).token.text, " t0k ");
-    let signed = SignedIn {
-        service: Service::Bitbucket,
-        id: String::new(),
-        site: String::new(),
-        name: "Anna".into(),
-        user: String::new(),
-        token_from: None,
-    };
-    window.rt.update(|app, _| {
-        app.services.busy = Some(own.form.clone());
+        app.services.busy = true;
         app.hear(News::Services(Ok(vec![signed])));
     });
     window.settle();
-    assert!(window.rt.state.services.wrong.is_none() && !window.shows(texts.because_no_bitbucket_key));
-    assert!(window.rt.state.services.form(&own.form).token.text.is_empty() && window.shows(texts.remove));
+    assert!(window.rt.state.services.wrong.is_none() && !window.shows(texts.because_bad_token));
+    assert!(window.rt.state.services.form().token.text.is_empty() && window.shows(texts.remove));
 }
 
-#[test]
-fn jira_wants_to_know_where_it_is() {
-    let mut window = page("source-control");
-    window.click("/jira/line/end/toggle");
-    window.settle();
-    let slot = Slot::new(Service::Jira, "");
-    let missing = |window: &Window| match &window.rt.state.services.wrong {
-        Some((_, Wrong::Missing(what))) => what(texts()),
-        _ => "",
-    };
-    window.rt.update(|app, _| {
-        app.services.form_mut(&slot.form).token = rune::TextEdit::new("t0k");
-        app.sign_in_to(&slot);
-    });
-    assert_eq!(missing(&window), texts().jira_site);
-    window.rt.update(|app, _| {
-        app.services.form_mut(&slot.form).site = rune::TextEdit::new("harbor.atlassian.net");
-        app.sign_in_to(&slot);
-    });
-    assert_eq!(missing(&window), texts().account_email);
-}
-
-/// What a password manager has is not typed, and not asked for again only because its field is left.
+/// What a password manager has is not typed.
 #[test]
 fn a_token_can_lie_in_a_password_manager() {
     let texts = texts();
     let mut window = page("servers-secrets");
-    assert!(window.shows("op://Private/Linear/credential"));
-    let slot = Slot::new(Service::Linear, "");
-    let from = |window: &Window| window.rt.state.services.form(&slot.form).from;
-    window.rt.update(|app, _| app.services.form_mut(&slot.form).from.place = rune::TextEdit::new("Linear"));
+    assert!(window.shows("op://Private/GitHub/token"));
+    window.rt.update(|app, _| app.services.form_mut().from.place = rune::TextEdit::new("GitHub"));
     window.settle();
     assert!(window.shows(texts.bad_secret_reference));
+    let from = |window: &Window| window.rt.state.services.form().from;
     assert!(from(&window).misplaced() && !from(&window).is_ready(&rune::TextEdit::new("typed")));
     // Removing the account of the password manager says what stops working.
     let uses = window.rt.state.secret_uses("work", texts);
-    assert!(uses.iter().any(|it| it.starts_with("Linear")) && uses.iter().any(|it| it.starts_with("GitHub")));
+    assert!(uses.iter().any(|it| it.starts_with("GitHub (github.com)")));
     // Typed here again, the field is empty.
-    window.choose("token-source-linear", 0);
+    window.choose("token-source", 0);
     window.settle();
     assert_eq!(from(&window).store, None);
     assert!(!window.shows(texts.bad_secret_reference));
@@ -135,54 +95,6 @@ fn accounts_of_github_can_be_read_only_when_asked_and_chosen_for_each_server() {
     window.click("/on-git.harbor.dev/line/choice");
     window.settle();
     assert!(hosts(&window)["git.harbor.dev"].off);
-}
-
-#[test]
-fn a_project_takes_its_issues_from_a_team() {
-    let texts = texts();
-    with_daemon(|profile| {
-        let folder = tempfile::tempdir().unwrap();
-        let mut window = Window::in_project(profile, folder.path());
-        window.rt.update(|app, _| app.show_page(Page::SourceControl));
-        window.until(|app| app.services.list.is_some() && app.forges.known.is_some());
-        let from = IssueSource { service: Service::Linear, account: String::new(), place: "WEB".into() };
-        let place = crucible_proto::IssuePlace { source: from.clone(), name: "Website".into() };
-        let name = "Anna".to_owned();
-        let signed = SignedIn {
-            service: Service::Linear,
-            id: String::new(),
-            site: String::new(),
-            name,
-            user: String::new(),
-            token_from: None,
-        };
-        window.rt.update(|app, _| {
-            app.services.list = Some(vec![signed]);
-            app.services.places = vec![place];
-        });
-        window.settle();
-        window.click("/linear/line/end/toggle");
-        window.settle();
-        let id = *window.rt.state.state.projects.keys().next().unwrap();
-        assert!(window.shows(texts.linear_projects));
-        window.choose(&format!("issues-linear-{id}"), 1);
-        window.until(|app| app.state.projects[&id].issues == Some(from.clone()));
-    });
-}
-
-#[test]
-fn a_second_account_is_kept_beside_the_first() {
-    let texts = texts();
-    let mut window = page("servers");
-    window.click("/linear/line/end/toggle");
-    window.settle();
-    window.click("/another/add");
-    window.settle();
-    assert!(window.shows(&texts.for_new_account.replace("{}", "Linear")));
-    let services = &window.rt.state.services;
-    assert_eq!(services.next(Service::Linear).id, "2");
-    // The second account of Jira has one already.
-    assert_eq!(services.next(Service::Jira).id, "3");
 }
 
 #[test]

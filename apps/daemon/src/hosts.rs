@@ -7,8 +7,8 @@ use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use crucible_proto::{
-    Failure, FailureKind, HostAccount, HostChoice, HostKind, HostSeen, HostSign, Reason, Service, ServiceKey,
-    SignedIn, account_on,
+    Failure, FailureKind, HostAccount, HostChoice, HostKey, HostKind, HostSeen, HostSign, Reason, SignedIn,
+    account_on,
 };
 use serde_json::Value;
 use tokio::process::Command;
@@ -60,11 +60,9 @@ async fn ask(program: &str, arguments: &[&str], known: &[(&str, String)]) -> Opt
     Some(Said { fine: output.status.success(), out: read(&output.stdout), error: read(&output.stderr) })
 }
 
-/// What a program says about itself. Another program is called `gt` too, and it does not know `version`. `az` looks
-/// for updates on `--version`.
+/// What a program says about itself. `az` looks for updates on `--version`.
 async fn version(program: &str) -> Option<String> {
     let how: &[&str] = match program {
-        "fj" | "gt" => &["version"],
         "az" => &["version", "--output", "tsv"],
         _ => &["--version"],
     };
@@ -82,12 +80,10 @@ fn named(program: &str, said: &str) -> Option<String> {
 }
 
 /// The version of Git, and what there is of each kind of server.
-pub async fn all(services: Vec<SignedIn>) -> (Option<String>, Vec<HostSeen>) {
-    let tokens: Vec<String> =
-        services.iter().filter(|it| it.service == Service::Github).map(|it| it.site.clone()).collect();
-    let (git, github, gitlab, forgejo, azure) =
-        tokio::join!(version("git"), github(&tokens), gitlab(), forgejo(), azure());
-    (git, vec![github, gitlab, forgejo, bitbucket(&services), azure])
+pub async fn all(signed_in: Vec<SignedIn>) -> (Option<String>, Vec<HostSeen>) {
+    let tokens: Vec<String> = signed_in.into_iter().map(|it| it.host).collect();
+    let (git, github, gitlab, azure) = tokio::join!(version("git"), github(&tokens), gitlab(), azure());
+    (git, vec![github, gitlab, azure])
 }
 
 fn seen(kind: HostKind, program: &str, version: Option<String>, sign: HostSign) -> HostSeen {
@@ -129,12 +125,12 @@ async fn whose(host: &str) -> HostSign {
 }
 
 /// Asks the server whose token it is.
-pub async fn owner(key: &ServiceKey) -> Result<String, Failure> {
+pub async fn owner(key: &HostKey) -> Result<String, Failure> {
     if version("gh").await.is_none() {
         return Err(Reason::NoForgeProgram.into());
     }
-    let known = with(&key.site, key.token.clone());
-    match ask("gh", &["api", "--hostname", &key.site, "user", "--jq", ".login"], &known).await {
+    let known = with(&key.host, key.token.clone());
+    match ask("gh", &["api", "--hostname", &key.host, "user", "--jq", ".login"], &known).await {
         Some(said) if said.fine => Ok(said.out),
         Some(said) if said.error.contains("HTTP 401") => Err(Reason::BadToken.into()),
         Some(said) => Err(Failure::new(FailureKind::Internal, format!("gh: {}", said.error))),
@@ -199,51 +195,6 @@ fn logged_in(said: &str) -> Option<(String, String)> {
         let account = rest.split([' ', '(']).next().filter(|it| !it.is_empty())?;
         Some((host.trim().to_owned(), account.to_owned()))
     })
-}
-
-/// `fj` goes first, as it does for a project.
-async fn forgejo() -> HostSeen {
-    let (fj, gt) = tokio::join!(version("fj"), version("gt"));
-    let hosts = crucible_forge::forgejo_hosts();
-    if let (Some(version), Some(host)) = (&fj, hosts.first()) {
-        let said = ask("fj", &["--host", &format!("https://{host}"), "whoami"], &[]).await;
-        let sign = match said {
-            Some(said) if said.fine => HostSign::In { account: signed_in_as(&said.out), host: host.clone() },
-            Some(said) if said.error.contains("error sending request for url") => {
-                HostSign::Unknown { said: host.clone() }
-            }
-            Some(_) => HostSign::Out,
-            None => HostSign::Unknown { said: String::new() },
-        };
-        return seen(HostKind::Forgejo, "fj", Some(version.clone()), sign);
-    }
-    let Some(version) = gt else { return seen(HostKind::Forgejo, "fj", fj, HostSign::Out) };
-    let said = ask("gt", &["auth", "status", "--json", "host,user,active"], &[]).await;
-    let sign = match said.map(|it| serde_json::from_str::<Value>(&it.out)) {
-        None => HostSign::Unknown { said: String::new() },
-        Some(said) => said.ok().as_ref().and_then(of_gt).unwrap_or(HostSign::Out),
-    };
-    seen(HostKind::Forgejo, "gt", Some(version), sign)
-}
-
-/// `currently signed in to anna@codeberg.org`.
-fn signed_in_as(said: &str) -> String {
-    let word = said.split_whitespace().find(|it| it.contains('@')).unwrap_or_default();
-    word.split('@').next().unwrap_or_default().to_owned()
-}
-
-fn of_gt(said: &Value) -> Option<HostSign> {
-    let all = said.as_array()?;
-    let one = all.iter().find(|it| it["active"] == true).or_else(|| all.first())?;
-    let host = one["host"].as_str()?;
-    let host = host.split_once("://").map_or(host, |it| it.1).trim_end_matches('/');
-    Some(HostSign::In { account: one["user"].as_str()?.to_owned(), host: host.to_owned() })
-}
-
-fn bitbucket(services: &[SignedIn]) -> HostSeen {
-    let ours = services.iter().find(|it| it.service == Service::Bitbucket);
-    let sign = ours.map(|it| HostSign::In { account: it.name.clone(), host: "bitbucket.org".into() });
-    seen(HostKind::Bitbucket, "", None, sign.unwrap_or(HostSign::Out))
 }
 
 async fn azure() -> HostSeen {
@@ -376,16 +327,9 @@ mod tests {
     }
 
     #[test]
-    fn the_other_programs_say_who_is_signed_in() {
+    fn glab_says_who_is_signed_in() {
         let glab = "gitlab.com\n  ✓ Logged in to gitlab.com as anna (/data/glab-cli/config.yml)\n";
         assert_eq!(logged_in(glab), Some(("gitlab.com".into(), "anna".into())));
         assert_eq!(logged_in("x gitlab.com: API call failed"), None);
-        assert_eq!(signed_in_as("currently signed in to anna@codeberg.org"), "anna");
-        let gt = serde_json::json!([
-            { "host": "https://gitea.com", "user": "ben", "active": false },
-            { "host": "https://git.work.org/", "user": "anna", "active": true },
-        ]);
-        let anna = HostSign::In { account: "anna".into(), host: "git.work.org".into() };
-        assert_eq!(of_gt(&gt), Some(anna));
     }
 }

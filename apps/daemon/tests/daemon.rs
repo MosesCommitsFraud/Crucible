@@ -3004,7 +3004,7 @@ fn refused(result: Result<Reply, ClientError>) -> Option<Reason> {
 async fn a_service_is_signed_in_to_only_with_a_token() {
     let (_dir, profile) = profile();
     std::fs::create_dir_all(profile.data()).unwrap();
-    let kept = r#"[{ "service": "bitbucket", "token": "t0", "name": "Anna" }]"#;
+    let kept = r#"[{ "service": "github", "site": "github.com", "token": "t0", "name": "Anna" }]"#;
     std::fs::write(profile.data().join("services.json"), kept).unwrap();
     let daemon = Daemon::start(&profile);
     let app = App::open(&profile).await;
@@ -3013,18 +3013,14 @@ async fn a_service_is_signed_in_to_only_with_a_token() {
         _ => panic!("another answer"),
     };
     assert_eq!(names(Call::Services).await, ["Anna"]);
-    let service = crucible_proto::Service::Bitbucket;
-    let key = crucible_proto::ServiceKey {
-        service,
-        id: String::new(),
-        site: String::new(),
-        user: String::new(),
+    let key = crucible_proto::HostKey {
+        host: "github.com".into(),
         token: "two lines\nhere".into(),
         token_from: None,
     };
     assert_eq!(refused(soon(app.client.call(Call::SignInTo { key })).await), Some(Reason::BadToken));
     assert_eq!(names(Call::Services).await, ["Anna"]);
-    assert!(names(Call::SignOutOf { service, account: String::new() }).await.is_empty());
+    assert!(names(Call::SignOutOf { host: "github.com".into() }).await.is_empty());
     daemon.stop().await;
 }
 

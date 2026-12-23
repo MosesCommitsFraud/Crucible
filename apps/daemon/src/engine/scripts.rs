@@ -10,10 +10,17 @@ use tokio::sync::Notify;
 
 use super::{Engine, Message, Report, Worker};
 use crate::setup;
-use crate::terminals::{Starts, Terminals};
+use crate::terminals::{Around, Starts, Terminals};
 
 /// Nobody looks yet. The first window that does says how large it is.
 const ROOM: (u16, u16) = (120, 30);
+
+/// What runs once a thread is done, and where.
+pub struct Last {
+    project: PathBuf,
+    folder: PathBuf,
+    actions: Vec<ProjectAction>,
+}
 
 /// What runs in a new worktree besides its setup.
 pub struct Begins {
@@ -38,16 +45,17 @@ impl Begins {
     }
 
     /// The others go on in terminals of the thread.
-    pub fn beside(&self, folder: &Path) {
+    pub fn beside(&self, repository: &Path, folder: &Path) {
         for it in self.actions.iter().filter(|it| !it.first) {
-            begin(&self.terminals, self.thread, folder, Starts::Action(it.clone()));
+            begin(&self.terminals, self.thread, (repository, folder), Starts::Action(it.clone()));
         }
     }
 }
 
-fn begin(terminals: &Terminals, thread: ThreadId, folder: &Path, starts: Starts) {
+fn begin(terminals: &Terminals, thread: ThreadId, (project, folder): (&Path, &Path), starts: Starts) {
     let place = TerminalPlace::Thread { thread };
-    if let Err(error) = terminals.open(TerminalId::new(), place, folder.to_owned(), ROOM, None, starts) {
+    let around = Around { folder: folder.to_owned(), environment: setup::variables(project, folder) };
+    if let Err(error) = terminals.open(TerminalId::new(), place, around, ROOM, None, starts) {
         log::warn!("thread {thread}: an action did not start by itself: {}", error.message);
     }
 }
@@ -57,16 +65,16 @@ impl Engine {
     pub async fn settled(&self, thread: ThreadId, terminals: &Terminals) {
         terminals.settle(TerminalPlace::Thread { thread });
         let last = self.ask(|reply| Message::Last { thread, reply }).await;
-        let Ok((folder, actions)) = last else { return };
+        let Ok(Last { project, folder, actions }) = last else { return };
         for it in actions {
-            begin(terminals, thread, &folder, Starts::Once(it));
+            begin(terminals, thread, (&project, &folder), Starts::Once(it));
         }
     }
 }
 
 impl Worker {
     /// The thread's own worktree and what runs there once the thread is done.
-    pub(super) fn last(&self, thread: ThreadId) -> Result<(PathBuf, Vec<ProjectAction>), Failure> {
+    pub(super) fn last(&self, thread: ThreadId) -> Result<Last, Failure> {
         let tree = self
             .worktree(thread)
             .filter(|it| it.made() && it.folder != it.repository)
@@ -80,6 +88,6 @@ impl Worker {
         let project = project.and_then(|it| self.state.projects.get(&it)).filter(|it| it.trusted);
         let actions =
             project.into_iter().flat_map(|it| self.state.defaults.actions_of(it)).filter(|it| it.on_settle);
-        Ok((tree.folder, actions.cloned().collect()))
+        Ok(Last { project: tree.repository, folder: tree.folder, actions: actions.cloned().collect() })
     }
 }

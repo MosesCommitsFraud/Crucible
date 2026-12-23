@@ -41,7 +41,7 @@ use crate::logins::{Logins, New};
 use crate::said;
 use crate::setup;
 use crate::storage::{Owners, Rest, own, refused, remember};
-use crate::terminals::{Starts, Terminals};
+use crate::terminals::{Around, Starts, Terminals};
 use crate::tuning::Tuning;
 
 use scripts::Begins;
@@ -363,7 +363,7 @@ enum Message {
     /// See [`Worker::last`].
     Last {
         thread: ThreadId,
-        reply: oneshot::Sender<Result<(PathBuf, Vec<ProjectAction>), Failure>>,
+        reply: oneshot::Sender<Result<scripts::Last, Failure>>,
     },
     Status {
         reply: oneshot::Sender<Answered>,
@@ -579,6 +579,11 @@ enum Message {
         thread: ThreadId,
         found: crate::watch::Found,
     },
+    /// Nobody needs the thread's session at the moment. With `serves` a server of its agent still listens.
+    Resting {
+        thread: ThreadId,
+        serves: bool,
+    },
     /// Time to look for sessions nobody needs at the moment.
     Round,
     ShutDown,
@@ -743,6 +748,19 @@ impl Engine {
             TerminalPlace::Machine => std::env::home_dir().unwrap_or_else(std::env::temp_dir),
         };
         if folder.is_dir() { Ok(folder) } else { Err(Failure::from(Reason::NoFolder)) }
+    }
+
+    /// The same, with what the programs there are to know.
+    pub async fn around(&self, place: TerminalPlace) -> Result<Around, Failure> {
+        let folder = self.folder(place).await?;
+        let project = match place {
+            TerminalPlace::Thread { thread } => {
+                self.place(thread, None).await?.repository.unwrap_or_else(|| folder.clone())
+            }
+            TerminalPlace::Project { .. } => folder.clone(),
+            TerminalPlace::Machine => return Ok(folder.into()),
+        };
+        Ok(Around { environment: setup::variables(&project, &folder), folder })
     }
 
     /// With `acp` it is an agent that is not known, which is fetched first if it is not here.
@@ -3391,9 +3409,13 @@ impl Worker {
             }
             Message::PullSeen { thread, open } => drop(self.open_pulls.insert(thread, open)),
             Message::Watched { thread, found } => self.tell_watched(thread, found),
+            Message::Resting { thread, serves } => self.end_resting(thread, serves),
             Message::Round => {
                 self.signing.renew(self.setups.all());
                 self.rest();
+                if let Err(error) = self.store.shrink() {
+                    log::warn!("the database does not get smaller: {error}");
+                }
                 self.after_limits();
                 self.compact();
                 self.settle();
@@ -4810,23 +4832,50 @@ impl Worker {
 
     /// Ends sessions that only take up memory.
     fn rest(&mut self) {
-        let state = &self.state;
-        let providers = &self.providers;
-        self.sessions.retain(|id, open| {
-            let Some(thread) = state.threads.get(id) else { return true };
-            let resumes = providers.get(&thread.account).is_some_and(|it| it.account().capabilities.resume);
-            let needed = state.active_turn(*id).is_some()
-                || state.requests_of(*id).next().is_some()
-                || open.session.busy()
-                || open.used.elapsed() < REST;
-            // Without the provider's id, the conversation could not go on.
-            if needed || !resumes || thread.native.is_none() {
-                return true;
+        let resting: Vec<_> = self.sessions.keys().copied().filter(|it| self.rests(*it)).collect();
+        if resting.is_empty() {
+            return;
+        }
+        let inbox = self.inbox.clone();
+        tokio::task::spawn_blocking(move || {
+            for thread in resting {
+                // What the agent started ends with it, also a server that nobody waits for.
+                let found = crucible_running::listening((MARK, &thread.to_string()), &AGENTS);
+                let serves = found.is_ok_and(|it| !it.is_empty());
+                let _ = inbox.blocking_send(Message::Resting { thread, serves });
             }
-            log::info!("thread {id}: ending the resting session");
-            open.session.kill();
-            false
         });
+    }
+
+    /// Whether nobody needs the thread's session at the moment, and it can be continued later.
+    fn rests(&self, id: ThreadId) -> bool {
+        let (Some(open), Some(thread)) = (self.sessions.get(&id), self.state.threads.get(&id)) else {
+            return false;
+        };
+        let account = self.providers.get(&thread.account);
+        let resumes = account.is_some_and(|it| it.account().capabilities.resume);
+        let needed = self.state.active_turn(id).is_some()
+            || self.state.requests_of(id).next().is_some()
+            || open.session.busy()
+            || open.used.elapsed() < REST;
+        // Without the provider's id, the conversation could not go on.
+        !needed && resumes && thread.native.is_some()
+    }
+
+    fn end_resting(&mut self, thread: ThreadId, serves: bool) {
+        // Somebody may have written meanwhile.
+        if !self.rests(thread) {
+            return;
+        }
+        if serves {
+            // Looked at again after as long a rest.
+            if let Some(open) = self.sessions.get_mut(&thread) {
+                open.used = Instant::now();
+            }
+        } else if let Some(mut open) = self.sessions.remove(&thread) {
+            log::info!("thread {thread}: ending the resting session");
+            open.session.kill();
+        }
     }
 
     /// The thread's session, opened or continued if necessary.
@@ -5187,7 +5236,7 @@ impl Worktree {
             }
             setup::finish(&self.folder);
             if let Some(begins) = &self.begins {
-                begins.beside(&self.folder);
+                begins.beside(&self.repository, &self.folder);
             }
         }
         Ok(())

@@ -18,6 +18,7 @@ Nur `crates/term` kennt die Bibliothek. Ein späterer Wechsel bleibt damit auf e
 ## Aufbau
 
 - Der Daemon führt den Bildschirm jedes Terminals und beantwortet die Anfragen der Programme, auch ohne Fenster.
+- Endet der Daemon, endet auch, was in den Terminals läuft. Ihr Text liegt unter `terminals/` im Datenordner. Der nächste Daemon zeigt ihn wieder, und sobald jemand hinsieht, geht darunter eine neue Shell weiter.
 - Ein Fenster führt einen eigenen Bildschirm mit derselben Bibliothek. Beim Öffnen schickt der Daemon Ausgabe, die Verlauf, Bildschirm, Cursor und Modi nachbaut. Danach folgt nur noch die Ausgabe des Programms.
 - Gezeichnet wird mit dem Zeichenraster `grid` von Rune.
 

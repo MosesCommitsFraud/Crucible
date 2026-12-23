@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail, ensure};
 use crucible_forge::{Forge, Made};
 use crucible_proto::{
-    Changes, Check, CheckEnd, CheckState, Checks, Discussing, Discussion, Failure, FailureKind, Guard,
-    LineRemark, MergeAct, MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet, PullOptions,
-    PullState, Reason, Remark, Reviewed, Time, Verdict,
+    Changes, Check, CheckEnd, CheckState, Checks, Discussing, Discussion, Dropped, Failure, FailureKind,
+    Guard, LineRemark, MergeAct, MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet,
+    PullOptions, PullState, Reason, Remark, Reviewed, Time, Verdict,
 };
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
@@ -163,7 +163,16 @@ const MERGE: &str = "query=query($owner: String!, $name: String!, $number: Int!)
     repository(owner: $owner, name: $name) { squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed \
     deleteBranchOnMerge viewerDefaultMergeMethod pullRequest(number: $number) { mergeStateStatus \
     isCrossRepository isInMergeQueue autoMergeRequest { mergeMethod } viewerCanUpdateBranch \
-    viewerCanEnableAutoMerge } } }";
+    viewerCanEnableAutoMerge timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT]) { nodes { \
+    ... on RemovedFromMergeQueueEvent { id createdAt reason } } } } } }";
+
+fn dropped(said: &Value) -> Option<Dropped> {
+    Some(Dropped {
+        id: said["id"].as_str()?.to_owned(),
+        at: said["createdAt"].as_str().and_then(instant)?,
+        why: said["reason"].as_str().unwrap_or_default().to_owned(),
+    })
+}
 
 fn merge_box(said: &Value) -> Option<MergeBox> {
     let repository = &said["data"]["repository"];
@@ -206,6 +215,7 @@ fn merge_box(said: &Value) -> Option<MergeBox> {
         behind: None,
         can_rebase: yes(&pull["viewerCanUpdateBranch"]),
         queued: yes(&pull["isInMergeQueue"]),
+        dropped: dropped(&pull["timelineItems"]["nodes"][0]),
         deletes_branch: yes(&repository["deleteBranchOnMerge"]),
         foreign: yes(&pull["isCrossRepository"]),
     })

@@ -597,6 +597,7 @@ fn merge_box(said: &Value, settings: &Value, checks: &[Check], scheduled: bool) 
         behind: None,
         can_rebase: can_update && settings["allow_rebase_update"] == true,
         queued: false,
+        dropped: None,
         deletes_branch: settings["default_delete_branch_after_merge"] == true,
         foreign: said["head"]["repo"]["full_name"] != said["base"]["repo"]["full_name"],
         ways,

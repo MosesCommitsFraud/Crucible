@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use crucible_agent::history::{History, Tokens};
 use crucible_proto::{Account, Failure, Prices, Reply, Said, SaidLine, Spent, SpentTurn, ThreadId, Time};
-use crucible_store::Hit;
+use crucible_store::{Hit, plain};
 
 use crate::files::{Part, around, blocking, internal};
 use crate::prices::{self, Named};
@@ -82,8 +82,9 @@ pub async fn spent(
 
 /// The first line with any of the words.
 fn line(hit: Hit, words: &[String]) -> SaidLine {
+    let words: Vec<String> = words.iter().map(|it| plain(it)).collect();
     let found = hit.text.lines().find_map(|line| {
-        let lower = line.to_lowercase();
+        let lower = plain(line);
         let word = words.iter().filter_map(|it| Some((lower.find(it.as_str())?, it))).min()?.1;
         Some(around(line, word, SHOWN))
     });
@@ -103,6 +104,8 @@ mod tests {
             line(hit, &words.iter().map(|it| (*it).to_owned()).collect::<Vec<_>>()).text
         };
         assert_eq!(said("Eins\n  Zwei und DREI\nzwei", &["drei", "zwei"]), "Zwei und DREI");
+        assert_eq!(said("Tee\nZwei Cafés", &["cafe"]), "Zwei Cafés");
+        assert_eq!(said("Tee\nZwei Cafes", &["café"]), "Zwei Cafes");
         let late = "Der Puffer wird erst beim nächsten Log geleert.";
         assert_eq!(said(late, &["log"]), "…im nächsten Log geleert.");
         let long = format!("{}Wort", "ä".repeat(200));

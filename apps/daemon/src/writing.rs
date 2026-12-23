@@ -7,6 +7,7 @@ pub mod guide;
 mod limit;
 mod pick;
 pub mod prompts;
+pub mod subjects;
 
 use std::path::PathBuf;
 use std::sync::Arc;

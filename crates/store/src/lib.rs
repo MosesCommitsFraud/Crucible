@@ -26,7 +26,20 @@ const MIGRATIONS: &[&str] = &[
          json_object('clearing', json_object('settled', json_extract(data, '$.clean'), 'keep', 'any'))
      FROM terms WHERE json_extract(data, '$.worktrees') AND json_extract(data, '$.clean') > 0;",
     "CREATE TABLE repos (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;",
+    // Messages and answers by all their parts of three letters. What a turn says comes in when it is over, since it
+    // is written word by word. It knows no texts, only where they are, so nothing is there twice.
+    "CREATE VIRTUAL TABLE said USING fts5(
+         text, content='', contentless_delete=1, tokenize='trigram remove_diacritics 1');
+     INSERT INTO said (rowid, text) SELECT position, data ->> 'text' FROM items
+         WHERE data ->> 'kind' IN ('user', 'text');
+     CREATE TRIGGER unsaid AFTER DELETE ON items WHEN old.data ->> 'kind' IN ('user', 'text') BEGIN
+         DELETE FROM said WHERE rowid = old.position;
+     END;",
 ];
+/// What `auto_vacuum` says if pages can be given back.
+const INCREMENTAL: u32 = 2;
+/// So many free pages are kept for what comes next, and so many are given back at a time.
+const SPARE: u32 = 1000;
 /// How many events a reconnecting client can catch up on.
 const EVENT_WINDOW: u64 = 20_000;
 /// How long a command can be repeated and still gets its first answer.
@@ -98,7 +111,27 @@ impl Store {
         }
         tx.pragma_update(None, "user_version", MIGRATIONS.len())?;
         tx.commit()?;
+        let frees: u32 = db.pragma_query_value(None, "auto_vacuum", |row| row.get(0))?;
+        if frees != INCREMENTAL {
+            // It takes effect once everything was written anew, which needs as much room again. Without that, the
+            // file only stays as large as it once was.
+            let rewritten = db.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;");
+            if let Err(error) = rewritten {
+                log::warn!("the database cannot get smaller: {error}");
+            }
+        }
         Ok(Self { db })
+    }
+
+    /// Gives back some of the room that nothing needs any more. Not all at once, because it holds up everything else.
+    pub fn shrink(&self) -> Result<()> {
+        let free: u32 = self.db.pragma_query_value(None, "freelist_count", |row| row.get(0))?;
+        if free > SPARE {
+            let mut query = self.db.prepare(&format!("PRAGMA incremental_vacuum({SPARE})"))?;
+            let mut rows = query.query([])?;
+            while rows.next()?.is_some() {}
+        }
+        Ok(())
     }
 
     /// The state as the last commit left it.
@@ -153,6 +186,7 @@ impl Store {
             write(&tx, event)?;
             tx.prepare_cached("INSERT INTO events (data) VALUES (?1)")?.execute([json(event)?])?;
         }
+        sort_in(&tx, &decision.events)?;
         let seq = last_seq(&tx)?;
         tx.prepare_cached("DELETE FROM events WHERE seq <= ?1")?
             .execute([seq.saturating_sub(EVENT_WINDOW)])?;
@@ -296,6 +330,40 @@ fn reading(path: &Path) -> Result<Connection> {
     Ok(db)
 }
 
+/// Letters without their accents, as the index of what was said knows them.
+const ACCENTED: [(&str, char); 21] = [
+    ("àáâãäåāăąǎ", 'a'),
+    ("çćĉċč", 'c'),
+    ("ď", 'd'),
+    ("èéêëēĕėęě", 'e'),
+    ("ĝğġģ", 'g'),
+    ("ĥ", 'h'),
+    ("ìíîïĩīĭį", 'i'),
+    ("ĵ", 'j'),
+    ("ķ", 'k'),
+    ("ĺļľ", 'l'),
+    ("ñńņň", 'n'),
+    ("òóôõöōŏőơ", 'o'),
+    ("ŕŗř", 'r'),
+    ("śŝşšș", 's'),
+    ("ţťț", 't'),
+    ("ùúûüũūŭůűųư", 'u'),
+    ("ŵ", 'w'),
+    ("ýÿŷ", 'y'),
+    ("źżž", 'z'),
+    ("ς", 'σ'),
+    ("ё", 'е'),
+];
+
+/// In lower case and without accents, so that both ways to write a word are the same.
+pub fn plain(text: &str) -> String {
+    let bare = |letter: char| {
+        let known = ACCENTED.iter().find(|it| !letter.is_ascii() && it.0.contains(letter));
+        known.map_or(letter, |it| it.1)
+    };
+    text.to_lowercase().chars().map(bare).collect()
+}
+
 /// A message or an answer in which something was found.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
@@ -306,8 +374,8 @@ pub struct Hit {
     pub own: bool,
 }
 
-/// The latest `most` messages and answers with all of the words, however they are capitalized, and whether
-/// there are more. At most `each` come from the same thread.
+/// The latest `most` messages and answers with all of the words, however they are capitalized or accented, and
+/// whether there are more. At most `each` come from the same thread.
 ///
 /// It only reads, with a connection of its own, so nobody has to wait for it.
 pub fn search(
@@ -318,41 +386,77 @@ pub fn search(
     each: usize,
 ) -> Result<(Vec<Hit>, bool)> {
     let among: Option<HashSet<String>> = among.map(|it| it.iter().map(ToString::to_string).collect());
-    let words: Vec<String> = words.iter().map(|it| it.to_lowercase()).collect();
+    let words: Vec<String> = words.iter().map(|it| plain(it)).collect();
     if words.is_empty() {
         return Ok((Vec::new(), false));
     }
     let db = reading(path)?;
-    let mut query = db.prepare(
-        "SELECT thread, id, data ->> 'text', data ->> 'kind' = 'user' FROM items
-         WHERE data ->> 'kind' IN ('user', 'text') ORDER BY position DESC",
-    )?;
-    let mut rows = query.query([])?;
-    let (mut hits, mut cut) = (Vec::new(), false);
-    let mut of_thread: HashMap<String, usize> = HashMap::new();
-    while let Some(row) = rows.next()? {
-        let thread: String = row.get(0)?;
-        if among.as_ref().is_some_and(|it| !it.contains(&thread)) {
-            continue;
-        }
-        let text: String = row.get(2)?;
-        let lower = text.to_lowercase();
-        if !words.iter().all(|it| lower.contains(it.as_str())) {
-            continue;
-        }
-        let known = of_thread.entry(thread.clone()).or_default();
-        *known += 1;
-        if *known > each {
-            cut = true;
-            continue;
-        }
-        if hits.len() == most {
-            return Ok((hits, true));
-        }
-        let id: String = row.get(1)?;
-        hits.push(Hit { thread: parsed(&thread)?, item: parsed(&id)?, text, own: row.get(3)? });
+    let mut found = Found { hits: Vec::new(), cut: false, of_thread: HashMap::new(), among, most, each };
+    // The index knows parts of three letters.
+    let (long, short): (Vec<_>, Vec<_>) = words.into_iter().partition(|it| it.chars().count() >= 3);
+    if long.is_empty() {
+        let all = "SELECT thread, id, data ->> 'text', data ->> 'kind' = 'user' FROM items
+            WHERE data ->> 'kind' IN ('user', 'text') ORDER BY position DESC";
+        found.take(db.prepare(all)?.query([])?, &short)?;
+        return Ok((found.hits, found.cut));
     }
-    Ok((hits, cut))
+    // What is being said right now is not in it yet.
+    let now = "SELECT thread, id, data ->> 'text', data ->> 'kind' = 'user' FROM items
+        WHERE thread IN (SELECT thread FROM turns
+            WHERE data ->> 'state' IN ('starting', 'running', 'waiting', 'stopping'))
+        AND data ->> 'kind' IN ('user', 'text')
+        AND NOT EXISTS (SELECT 1 FROM said_docsize WHERE id = position) ORDER BY position DESC";
+    let both: Vec<String> = long.iter().chain(&short).cloned().collect();
+    if found.take(db.prepare(now)?.query([])?, &both)? {
+        let words: Vec<_> = long.iter().map(|it| format!("\"{}\"", it.replace('"', "\"\""))).collect();
+        let sorted = "SELECT thread, id, data ->> 'text', data ->> 'kind' = 'user' FROM said
+            JOIN items ON position = said.rowid WHERE said MATCH ?1 ORDER BY said.rowid DESC";
+        found.take(db.prepare(sorted)?.query([words.join(" ")])?, &short)?;
+    }
+    Ok((found.hits, found.cut))
+}
+
+struct Found {
+    hits: Vec<Hit>,
+    /// Whether there are more.
+    cut: bool,
+    of_thread: HashMap<String, usize>,
+    among: Option<HashSet<String>>,
+    most: usize,
+    each: usize,
+}
+
+impl Found {
+    /// Takes the rows with all of these words, and says whether there is room for more.
+    fn take(&mut self, mut rows: rusqlite::Rows<'_>, words: &[String]) -> Result<bool> {
+        while let Some(row) = rows.next()? {
+            let thread: String = row.get(0)?;
+            if self.among.as_ref().is_some_and(|it| !it.contains(&thread)) {
+                continue;
+            }
+            let text: String = row.get(2)?;
+            if !words.is_empty() {
+                let lower = plain(&text);
+                if !words.iter().all(|it| lower.contains(it.as_str())) {
+                    continue;
+                }
+            }
+            let known = self.of_thread.entry(thread.clone()).or_default();
+            *known += 1;
+            if *known > self.each {
+                self.cut = true;
+                continue;
+            }
+            if self.hits.len() == self.most {
+                self.cut = true;
+                return Ok(false);
+            }
+            let id: String = row.get(1)?;
+            let hit = Hit { thread: parsed(&thread)?, item: parsed(&id)?, text, own: row.get(3)? };
+            self.hits.push(hit);
+        }
+        Ok(true)
+    }
 }
 
 /// The turns that began at `since` or later and say what they used, the oldest first.
@@ -426,6 +530,23 @@ fn last_seq(db: &Connection) -> Result<u64> {
         .query_row([], |row| row.get(0))
         .optional()?;
     Ok(seq.unwrap_or(0))
+}
+
+/// Puts what was said in turns that are over into the index.
+fn sort_in(tx: &Transaction<'_>, events: &[Event]) -> Result<()> {
+    let over = events.iter().filter_map(|it| match it {
+        Event::Turn(turn) if !turn.state.is_active() => Some(turn),
+        _ => None,
+    });
+    for turn in over {
+        tx.prepare_cached(
+            "INSERT INTO said (rowid, text) SELECT position, data ->> 'text' FROM items
+             WHERE thread = ?1 AND data ->> 'turn' = ?2 AND data ->> 'kind' IN ('user', 'text')
+             AND NOT EXISTS (SELECT 1 FROM said_docsize WHERE id = position)",
+        )?
+        .execute([turn.thread.to_string(), turn.id.to_string()])?;
+    }
+    Ok(())
 }
 
 fn write(tx: &Transaction<'_>, event: &Event) -> Result<()> {

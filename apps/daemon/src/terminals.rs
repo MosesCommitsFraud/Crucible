@@ -1,7 +1,8 @@
-//! Terminals that go on without a window. They are not part of the stored state, because they end with the
-//! daemon.
+//! Terminals that go on without a window. They are not part of the stored state, because what runs in them ends with
+//! the daemon. Their text comes back, see [`crate::returning`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -15,6 +16,7 @@ use crucible_term::{Colors, Screen};
 use tokio::sync::{broadcast, watch};
 
 use crate::programs::Found;
+use crate::returning::Kept;
 
 /// More than anyone looks at, and few enough for the system.
 const MOST: usize = 64;
@@ -22,6 +24,19 @@ const MOST: usize = 64;
 const BEHIND: usize = 256;
 /// A program that fails this soon never really ran. Its terminal stays, so that its message can be read.
 const SOON: Duration = Duration::from_secs(3);
+
+/// The folder a terminal starts in, and what its programs find in their environment.
+#[derive(Clone)]
+pub struct Around {
+    pub folder: PathBuf,
+    pub environment: Vec<(OsString, OsString)>,
+}
+
+impl From<PathBuf> for Around {
+    fn from(folder: PathBuf) -> Self {
+        Self { folder, environment: Vec::new() }
+    }
+}
 
 /// What a terminal begins with.
 pub enum Starts {
@@ -50,13 +65,19 @@ struct Open {
     started: Instant,
     /// It is over once its thread is done.
     ends: bool,
+    /// Where a shell goes on with the next daemon, or `None` for what only runs once.
+    returns: Option<Around>,
     state: Mutex<State>,
 }
 
 struct State {
     screen: Screen,
-    /// Empty once it has ended.
+    /// Empty once it has ended, and until somebody looks at one that has come back.
     program: Option<crucible_pty::Terminal>,
+    /// It has come back, and this starts once somebody looks.
+    waiting: Option<Spec>,
+    /// Its text has changed since it was kept.
+    changed: bool,
     ended: Option<Option<u32>>,
     /// What the windows get, as they get it.
     live: Option<broadcast::Sender<Arc<[u8]>>>,
@@ -92,7 +113,7 @@ impl Terminals {
         &self,
         id: TerminalId,
         place: TerminalPlace,
-        folder: PathBuf,
+        around: impl Into<Around>,
         size: (u16, u16),
         colors: Option<([u8; 3], [u8; 3])>,
         starts: Starts,
@@ -112,13 +133,19 @@ impl Terminals {
         let state = State {
             screen,
             program: None,
+            waiting: None,
+            changed: true,
             ended: None,
             live: Some(broadcast::Sender::new(BEHIND)),
             rooms: BTreeMap::new(),
             holder: None,
             next: 0,
         };
-        let mut spec = Spec { program: None, arguments: Vec::new(), environment: Vec::new(), folder, size };
+        let around = around.into();
+        let once = matches!(starts, Starts::Once(_) | Starts::SignIn(..));
+        let returns = (!once).then(|| around.clone());
+        let Around { folder, environment } = around;
+        let mut spec = Spec { program: None, arguments: Vec::new(), environment, folder, size };
         let mut typed = None;
         let ends = matches!(&starts, Starts::Action(it) if it.ends);
         let name = match starts {
@@ -145,14 +172,10 @@ impl Terminals {
             }
         };
         let terminal =
-            Arc::new(Open { place, name, started: Instant::now(), ends, state: Mutex::new(state) });
+            Arc::new(Open { place, name, started: Instant::now(), ends, returns, state: Mutex::new(state) });
         // Held until the program is in place, because its first output may already be a question.
         let mut state = locked(&terminal.state);
-        let (shared, reported) = (Arc::downgrade(&self.0), Arc::downgrade(&terminal));
-        let report = move |event| took(&shared, &reported, id, event);
-        let program = crucible_pty::Terminal::open(&spec, report);
-        let failed = |error| Failure::new(FailureKind::Internal, format!("{error:#}"));
-        let program = program.map_err(failed)?;
+        let program = self.begin(id, &terminal, &spec)?;
         if let Some(typed) = typed {
             // As if the user had typed it, so it runs with all their settings, and the shell is still there after it.
             program.write(format!("{typed}\r").as_bytes());
@@ -163,6 +186,84 @@ impl Terminals {
         drop(open);
         self.0.changed();
         Ok(())
+    }
+
+    fn begin(
+        &self,
+        id: TerminalId,
+        terminal: &Arc<Open>,
+        spec: &Spec,
+    ) -> Result<crucible_pty::Terminal, Failure> {
+        let (shared, reported) = (Arc::downgrade(&self.0), Arc::downgrade(terminal));
+        let report = move |event| took(&shared, &reported, id, event);
+        let program = crucible_pty::Terminal::open(spec, report);
+        program.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))
+    }
+
+    /// Shows again what the daemon before kept.
+    pub fn bring_back(&self, all: Vec<Kept>) {
+        let mut open = locked(&self.0.open);
+        for kept in all.into_iter().take(MOST) {
+            let mut screen = Screen::new(kept.columns, kept.rows);
+            screen.feed(&kept.above());
+            let around = Around { folder: kept.folder.clone(), environment: kept.environment.clone() };
+            let spec = Spec {
+                program: None,
+                arguments: Vec::new(),
+                environment: kept.environment.clone(),
+                folder: kept.folder.clone(),
+                size: kept.size(),
+            };
+            let state = State {
+                screen,
+                program: None,
+                waiting: Some(spec),
+                changed: false,
+                ended: None,
+                live: Some(broadcast::Sender::new(BEHIND)),
+                rooms: BTreeMap::new(),
+                holder: None,
+                next: 0,
+            };
+            let terminal = Open {
+                place: kept.place,
+                name: kept.name,
+                started: Instant::now(),
+                ends: kept.ends,
+                returns: Some(around),
+                state: Mutex::new(state),
+            };
+            open.insert(kept.id, Arc::new(terminal));
+        }
+        drop(open);
+        self.0.changed();
+    }
+
+    /// The terminals that come back with the next daemon, and the text of those that changed since the last time.
+    pub fn changed_since(&self) -> (BTreeSet<TerminalId>, Vec<Kept>) {
+        // Nobody else waits for the list while the texts are put together.
+        let open: Vec<_> = locked(&self.0.open).iter().map(|(id, it)| (*id, it.clone())).collect();
+        let (mut all, mut changed) = (BTreeSet::new(), Vec::new());
+        for (id, it) in open {
+            let Some(around) = &it.returns else { continue };
+            all.insert(id);
+            let mut state = locked(&it.state);
+            if !std::mem::take(&mut state.changed) {
+                continue;
+            }
+            changed.push(Kept {
+                id,
+                place: it.place,
+                name: it.name.clone(),
+                ends: it.ends,
+                folder: around.folder.clone(),
+                environment: around.environment.clone(),
+                columns: state.screen.columns(),
+                rows: state.screen.rows(),
+                text: String::from_utf8_lossy(&state.screen.replay()).into_owned(),
+            });
+        }
+        (all, changed)
     }
 
     /// Ends what runs in it.
@@ -196,6 +297,11 @@ impl Terminals {
     pub fn view(&self, id: TerminalId) -> Result<View, Failure> {
         let open = locked(&self.0.open).get(&id).cloned().ok_or(Failure::from(Reason::NoTerminal))?;
         let mut state = locked(&open.state);
+        if let Some(spec) = state.waiting.take() {
+            // With the size and colors that count by now.
+            let size = Size { columns: state.screen.columns(), rows: state.screen.rows() };
+            state.program = Some(self.begin(id, &open, &Spec { size, ..spec })?);
+        }
         state.next += 1;
         let number = state.next;
         drop(state);
@@ -271,6 +377,7 @@ fn took(shared: &Weak<Shared>, open: &Weak<Open>, id: TerminalId, event: Event) 
         Event::Output(output) => {
             let title = state.screen.title().to_owned();
             let answer = state.screen.feed(&output);
+            state.changed = true;
             if let Some(program) = state.program.as_ref().filter(|_| !answer.is_empty()) {
                 program.write(&answer);
             }

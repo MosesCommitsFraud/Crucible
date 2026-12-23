@@ -1036,8 +1036,8 @@ async fn read(
             Call::SkipSetup { thread } => engine.skip_setup(thread).await,
             Call::RemoveLeftover { path, discard } => engine.remove_leftover(path.as_ref(), discard).await,
             Call::OpenTerminal { terminal, place, columns, rows, colors, program, action, login, server } => {
-                match engine.folder(place).await {
-                    Ok(folder) => {
+                match engine.around(place).await {
+                    Ok(around) => {
                         let starts = match (action, program) {
                             _ if login.is_some() && server.is_some() => {
                                 let server = server.unwrap_or_default();
@@ -1050,7 +1050,7 @@ async fn read(
                         };
                         starts
                             .and_then(|it| {
-                                terminals.open(terminal, place, folder, (columns, rows), colors, it)
+                                terminals.open(terminal, place, around, (columns, rows), colors, it)
                             })
                             .map(|()| Reply::Done)
                     }

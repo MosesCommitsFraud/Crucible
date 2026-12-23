@@ -1,6 +1,6 @@
 //! Which threads get texts that a model wrote, and what becomes of them.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::time::Duration;
 
@@ -15,7 +15,7 @@ use tokio::sync::{Mutex, Notify};
 use super::{Answered, Engine, Message, Report, Worker, Worktree, internal};
 use crate::generators;
 use crate::writing::forge::{self, Manner};
-use crate::writing::{self, Desk, prompts};
+use crate::writing::{self, Desk, prompts, subjects};
 
 /// The agent waits for the name of its branch, so it may not take long.
 const NAMING: Duration = Duration::from_secs(20);
@@ -24,6 +24,7 @@ const NAMING: Duration = Duration::from_secs(20);
 pub struct Retitling {
     desk: Desk,
     about: prompts::Title,
+    issues: Option<crate::issues::Place>,
     before: String,
 }
 
@@ -179,8 +180,11 @@ impl Engine {
 
     /// Writes the title of a thread anew, from all that was said in it.
     pub async fn write_title(&self, thread: ThreadId) -> Answered {
-        let Retitling { desk, about, before } =
+        let Retitling { desk, mut about, issues, before } =
             self.ask(|reply| Message::Retitling { thread, reply }).await?;
+        if let Some(place) = issues {
+            about.linked = subjects::look_up(&about.said, &place).await;
+        }
         let written = desk.title(&about, &[]).await;
         let written = written.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
         if let Some(title) = written.filter(|it| *it != before) {
@@ -334,13 +338,17 @@ impl Worker {
             return;
         }
         let Some(desk) = self.desk(thread, false) else { return };
-        let about = prompts::Title {
+        let issues = self.issues_of(thread);
+        let mut about = prompts::Title {
             said: text.to_owned(),
             attached: writing::names(&attachments),
             ..self.about(thread)
         };
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
+            if let Some(place) = issues {
+                about.linked = subjects::look_up(&about.said, &place).await;
+            }
             match desk.first_title(&about, &attachments).await {
                 Ok(Some(title)) => {
                     let _ = inbox.send(Message::Titled { thread, before, title }).await;
@@ -360,7 +368,14 @@ impl Worker {
         }
         let desk = self.desk(thread, false).ok_or(Reason::NoWriter)?;
         let about = prompts::Title { said, before: Some(before.clone()), ..self.about(thread) };
-        Ok(Retitling { desk, about, before })
+        Ok(Retitling { desk, about, issues: self.issues_of(thread), before })
+    }
+
+    /// Nothing is asked in the name of a project that is not trusted.
+    fn issues_of(&self, thread: ThreadId) -> Option<crate::issues::Place> {
+        let project = self.state.projects.get(&self.state.threads.get(&thread)?.project?)?;
+        let place = || crate::issues::Place { root: PathBuf::from(&project.root), source: None };
+        project.trusted.then(place)
     }
 
     /// Whoever renamed the thread meanwhile knows better.

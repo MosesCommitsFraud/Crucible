@@ -1,4 +1,4 @@
-//! Watched pull requests. What fails in their checks, what reviewers say and conflicts with their base go to the
+//! Watched pull requests. How their checks end, what reviewers say and conflicts with their base go to the
 //! thread's agent, each once, also while no window is open. A message waits while the agent works, like any other.
 
 use std::path::Path;
@@ -23,6 +23,12 @@ enum Telling {
     Said(String),
     Check { name: String, url: Option<String> },
 }
+
+/// So often remarks are told without a new commit. A bot that answers every answer would otherwise never end. What
+/// comes after that waits for the next commit.
+const ROUNDS: usize = 10;
+/// Begins what is noted of a commit whose checks were seen running.
+const RUNNING: &str = "running:";
 
 /// Asks the forge about the pull request of the branch in `folder`.
 pub async fn look(folder: &Path, watching: &Watching) -> Option<Found> {
@@ -71,14 +77,42 @@ fn decide(watching: &Watching, pull: &Pull, detail: Option<&PullDetail>) -> (Fou
         let telling = Telling::Check { name: check.name.clone(), url: check.url.clone() };
         tell(&mut found, format!("check:{}:{}", check.name, pull.head), telling);
     }
+    let all = |state| !detail.checks.is_empty() && detail.checks.iter().all(|it| it.state == state);
+    // Only news if they were seen running, and not if all was well before anybody watched.
+    let ran = watching.told.iter().any(|it| it.starts_with(RUNNING));
+    if detail.checks.iter().any(|it| it.state == CheckState::Pending) {
+        let key = format!("{RUNNING}{}", pull.head);
+        if !watching.told.contains(&key) {
+            found.told.push(key);
+        }
+    } else if ran && all(CheckState::Passed) {
+        let count = detail.checks.len();
+        let said = format!("All checks of pull request #{number} have passed ({count}).");
+        tell(&mut found, format!("passed:{}", pull.head), Telling::Said(said));
+    }
+    // The queue checks a commit of its own, so the checks here may all be fine.
+    let dropped = detail.merge.as_ref().filter(|it| !it.queued).and_then(|it| it.dropped.as_ref());
+    if let Some(dropped) = dropped.filter(|it| it.at > watching.since) {
+        let why = Some(dropped.why.replace('_', " ")).filter(|it| !it.is_empty());
+        let why = why.map(|it| format!(" ({it})")).unwrap_or_default();
+        let said = format!(
+            "Pull request #{number} has left the merge queue{why}. Find out why, and fix what kept it from being merged."
+        );
+        tell(&mut found, format!("queue:{}", dropped.id), Telling::Said(said));
+    }
     let remarks: Vec<_> = detail
         .remarks
         .iter()
         .filter(|it| it.at > watching.since)
         .filter(|it| !it.body.trim().is_empty() || it.review == Some(Reviewed::Refused))
+        // The agent answers in the name of the user, and need not hear that.
+        .filter(|it| detail.me.is_empty() || !it.author.eq_ignore_ascii_case(&detail.me))
         .collect();
-    if let Some(last) = remarks.iter().map(|it| it.at).max() {
+    let round = format!("remarks:{}:", pull.head);
+    let rounds = watching.told.iter().filter(|it| it.starts_with(&round)).count();
+    if let Some(last) = remarks.iter().map(|it| it.at).max().filter(|_| rounds < ROUNDS) {
         found.since = last;
+        found.told.push(format!("{round}{rounds}"));
         let lines = remarks.iter().map(|it| {
             let body =
                 if it.body.trim().is_empty() { "Wants changes before it is merged." } else { it.body.trim() };
@@ -107,7 +141,7 @@ fn fix(check: &str, number: u64, log: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crucible_proto::{Check, Remark};
+    use crucible_proto::{Check, Dropped, MergeBox, Remark};
 
     fn pull(head: &str, conflicts: bool) -> Pull {
         let mut pull: Pull = serde_json::from_value(serde_json::json!({
@@ -150,6 +184,24 @@ mod tests {
     }
 
     #[test]
+    fn passed_checks_are_told_once_if_they_were_seen_running() {
+        let check = |state| Check { state, ..failed("Tests", None) };
+        let with = |state| PullDetail { checks: vec![check(state)], ..PullDetail::default() };
+        let (passed, running) = (with(CheckState::Passed), with(CheckState::Pending));
+        let watching = Watching::default();
+        assert!(decide(&watching, &pull("a1", false), Some(&passed)).1.is_empty(), "they had passed before");
+        let (found, tellings) = decide(&watching, &pull("a1", false), Some(&running));
+        assert!(tellings.is_empty());
+        let watching = noted(watching, &found);
+        let (found, tellings) = decide(&watching, &pull("a1", false), Some(&passed));
+        assert!(matches!(&tellings[..], [Telling::Said(said)] if said.contains("#7")), "{tellings:?}");
+        let watching = noted(watching, &found);
+        assert!(decide(&watching, &pull("a1", false), Some(&passed)).1.is_empty());
+        // The next commit may be through before anybody looks.
+        assert_eq!(decide(&watching, &pull("b2", false), Some(&passed)).1.len(), 1);
+    }
+
+    #[test]
     fn remarks_since_watching_began_are_told_together_once() {
         let watching = Watching { since: 100, ..Watching::default() };
         let remarks = vec![
@@ -166,6 +218,42 @@ mod tests {
         assert!(said.contains("(`src/a.rs`:12)") && !said.contains("From before"), "{said}");
         assert_eq!(found.since, 160);
         assert!(decide(&noted(watching, &found), &pull("a1", false), Some(&detail)).1.is_empty());
+    }
+
+    #[test]
+    fn a_talk_with_a_bot_or_with_itself_ends() {
+        let mut watching = Watching::default();
+        let own =
+            PullDetail { me: "Ana".into(), remarks: vec![remark(5, "Done", None)], ..Default::default() };
+        assert!(decide(&watching, &pull("a1", false), Some(&own)).1.is_empty());
+        let mut round = |at, head| {
+            let detail = PullDetail { remarks: vec![remark(at, "And now?", None)], ..PullDetail::default() };
+            let (found, tellings) = decide(&watching, &pull(head, false), Some(&detail));
+            watching = noted(watching.clone(), &found);
+            tellings.len()
+        };
+        assert_eq!((1..=12).map(|at| round(at, "a1")).sum::<usize>(), ROUNDS);
+        assert_eq!(round(12, "b2"), 1);
+    }
+
+    #[test]
+    fn leaving_the_merge_queue_is_told_once() {
+        let left = |id: &str, at| {
+            let dropped = Some(Dropped { id: id.into(), at, why: "failed_checks".into() });
+            let merge = Some(Box::new(MergeBox { dropped, ..MergeBox::default() }));
+            PullDetail { merge, ..PullDetail::default() }
+        };
+        let watching = Watching { since: 100, ..Watching::default() };
+        assert!(
+            decide(&watching, &pull("a1", false), Some(&left("a", 50))).1.is_empty(),
+            "before it was watched"
+        );
+        let (found, tellings) = decide(&watching, &pull("a1", false), Some(&left("b", 150)));
+        let [Telling::Said(said)] = &tellings[..] else { panic!("{tellings:?}") };
+        assert!(said.contains("(failed checks)"), "{said}");
+        let watching = noted(watching, &found);
+        assert!(decide(&watching, &pull("a1", false), Some(&left("b", 150))).1.is_empty());
+        assert_eq!(decide(&watching, &pull("a1", false), Some(&left("c", 160))).1.len(), 1);
     }
 
     #[test]

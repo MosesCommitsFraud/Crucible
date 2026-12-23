@@ -734,6 +734,7 @@ fn merge_box(said: &Value, settings: &Value) -> MergeBox {
         behind: None,
         can_rebase: false,
         queued: false,
+        dropped: None,
         deletes_branch: said["force_remove_source_branch"] == true
             || said["should_remove_source_branch"] == true,
         foreign: said["source_project_id"] != said["target_project_id"],

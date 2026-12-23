@@ -511,6 +511,7 @@ version = "0.0.1"
 dependencies = [
  "crucible-core",
  "crucible-proto",
+ "log",
  "rusqlite",
  "serde",
  "serde_json",

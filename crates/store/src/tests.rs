@@ -263,6 +263,54 @@ fn what_was_said_is_found_in_every_thread() {
     assert_eq!(found("", 10, 10), (Vec::new(), false));
     let (hits, cut) = found("datei", 1, 10);
     assert_eq!((hits.len(), cut), (1, true));
+
+    // Before and after the turn is over, and however it is accented. Two letters are too few for the index.
+    for over in [false, true] {
+        if over {
+            world.report(ProviderEvent::TurnEnded { how: Ended::Stopped, usage: None });
+            let sorted = |it: &World| -> u32 {
+                it.store.db.query_row("SELECT count(*) FROM said_docsize", [], |row| row.get(0)).unwrap()
+            };
+            assert_eq!(sorted(&world), 1);
+        }
+        assert_eq!(found("offne log", 10, 10).0.len(), 1);
+        assert_eq!(found("welche di", 10, 10).0.len(), 1);
+        assert_eq!(found("di", 10, 10).0.len(), 2);
+        assert_eq!(found("welche nicht", 10, 10).0, Vec::new());
+        assert_eq!(found("\"log", 10, 10).0, Vec::new());
+    }
+    world.step(Input::Command(Command::DeleteThread { thread: world.thread }));
+    assert_eq!(found("log", 10, 10).0.iter().map(|it| it.thread).collect::<Vec<_>>(), [first]);
+}
+
+#[test]
+fn an_older_database_gets_an_index_and_can_get_smaller() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let thread = ThreadId::new();
+    let old = Connection::open(&path).unwrap();
+    MIGRATIONS[..6].iter().for_each(|it| old.execute_batch(it).unwrap());
+    old.pragma_update(None, "user_version", 6).unwrap();
+    let text = "The bridge is open. ".repeat(500);
+    for at in 0..2000 {
+        let kind = ItemKind::Text { text: format!("{text}{at}") };
+        let item = Item { id: ItemId::new(), thread, turn: TurnId::new(), started: None, ended: None, kind };
+        old.execute(
+            "INSERT INTO items (id, thread, data) VALUES (?1, ?2, ?3)",
+            [item.id.to_string(), thread.to_string(), serde_json::to_string(&item).unwrap()],
+        )
+        .unwrap();
+    }
+    drop(old);
+    let store = Store::open(&path).unwrap();
+    let (hits, _) = search(&path, &["1234".into(), "bridge".into()], None, 10, 10).unwrap();
+    assert_eq!(hits.iter().filter(|it| it.text.ends_with("1234")).count(), 1);
+
+    store.db.execute("DELETE FROM items", []).unwrap();
+    let pages = || -> u32 { store.db.pragma_query_value(None, "page_count", |row| row.get(0)).unwrap() };
+    let before = pages();
+    store.shrink().unwrap();
+    assert!(pages() <= before - 1000);
 }
 
 #[test]

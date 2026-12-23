@@ -24,6 +24,8 @@ pub(super) const FILES: Access<App> = Access {
     discard: |_, _, _| {},
     open_file: |_, _, _, _| {},
     send: App::pull_comments_to_agent,
+    quote: |_, _, _, _| {},
+    can_quote: |_| false,
     thread: false,
     file_history: None,
     start: Some(scope),

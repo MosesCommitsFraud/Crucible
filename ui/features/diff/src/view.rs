@@ -5,7 +5,7 @@ use rune::{El, KeyEvent, Tx, col, row, spacer, text};
 use rune_kit::diff::{DiffLabel, DiffRowKind, DiffView, FileStatus};
 
 use crate::rows::{Paper, gaps, lines};
-use crate::{Found, Review, Scopes, Source, bar, comments, find, head, pieces, tree};
+use crate::{Comment, Found, Review, Scopes, Source, bar, comments, find, head, pieces, tree};
 
 /// How the view finds its state within the window's, and what it cannot do by itself.
 pub struct Access<S> {
@@ -27,6 +27,10 @@ pub struct Access<S> {
     pub open_file: fn(&mut S, &str, Option<usize>, &mut Tx),
     /// The collected comments should go to the agent.
     pub send: fn(&mut S, &'static Texts),
+    /// Puts the lines of a comment that is being written into the message, with what was written so far.
+    pub quote: fn(&mut S, Comment, &'static Texts, &mut Tx),
+    /// Whether there is a message to put them into.
+    pub can_quote: fn(&S) -> bool,
     /// Whether they are the changes of a thread, with a choice of what to compare and files to open in it.
     pub thread: bool,
     /// Shows the commits that changed the file at this path, where there are commits to show.

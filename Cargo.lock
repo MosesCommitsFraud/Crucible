@@ -331,6 +331,7 @@ name = "crucible-desktop"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "base64",
  "crucible-agent",
  "crucible-chat",
  "crucible-client",
@@ -1397,6 +1398,11 @@ version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=fd7aa097b05b9a5860ba29aa591cffbfd06b4599#fd7aa097b05b9a5860ba29aa591cffbfd06b4599"
 
 [[package]]
+name = "rune-avif-parse"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=fd7aa097b05b9a5860ba29aa591cffbfd06b4599#fd7aa097b05b9a5860ba29aa591cffbfd06b4599"
+
+[[package]]
 name = "rune-base64"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=fd7aa097b05b9a5860ba29aa591cffbfd06b4599#fd7aa097b05b9a5860ba29aa591cffbfd06b4599"
@@ -1624,7 +1630,9 @@ version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=fd7aa097b05b9a5860ba29aa591cffbfd06b4599#fd7aa097b05b9a5860ba29aa591cffbfd06b4599"
 dependencies = [
  "js-sys",
+ "libc",
  "procwatch",
+ "rune-avif-parse",
  "rune-codecs",
  "rune-core",
  "rune-deflate",
@@ -1983,6 +1991,7 @@ source = "git+https://github.com/anomalyco/rune?rev=fd7aa097b05b9a5860ba29aa591c
 dependencies = [
  "rune-core",
  "rune-deflate",
+ "rune-font",
 ]
 
 [[package]]

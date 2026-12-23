@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crucible_kit::{Look, explorer, left_for_files};
+use crucible_kit::{Link, Look, explorer, left_for_files};
 use crucible_theme::font;
 use rune::{El, Image, PointerPress, Tx, col, row, text};
 
@@ -55,16 +55,22 @@ pub struct Access<S> {
     pub trash: fn(&mut S, &str, &mut Tx),
     /// The file as an image, if it is one. With another version it has to be loaded again.
     pub picture: fn(&S, &str, &str) -> Option<Image>,
+    /// An image that a file names, by its path.
+    pub pictured: fn(&S, &str) -> Option<Image>,
     /// Opens the menu for an image, by its path.
     pub offer_picture: Option<fn(&mut S, &str, PointerPress)>,
     /// The image that these bytes are, which are always the same for a name.
     pub inline: fn(&S, &str, &Arc<[u8]>) -> Option<Image>,
-    /// Shows the open image in the whole window.
+    /// Shows an image in the whole window.
     pub enlarge: fn(&mut S, &str),
     /// What is in a file that is no text and no image, or a page of HTML, `room` wide, where the app can show it.
     pub preview: fn(&S, &Look, &str, &str, f32) -> Option<El>,
     /// Shows a file in the app's own browser.
     pub browse: Option<fn(&mut S, &str, &mut Tx)>,
+    /// Goes where a link leads that leaves the files.
+    pub follow: fn(&mut S, Link, &mut Tx),
+    /// Opens the menu for a link.
+    pub offer_link: fn(&mut S, Link, PointerPress),
     /// Shows a diagram in the whole window.
     pub enlarge_diagram: fn(&mut S, String),
     /// Says in the language of the app why a file cannot be read.

@@ -178,3 +178,29 @@ fn what_is_said_about_a_quote_goes_with_it() {
     window.settle();
     assert!(window.shows(texts().shorten_comment));
 }
+
+#[test]
+fn changed_lines_go_into_the_message_with_or_without_words() {
+    let mut window = Window::new(|app| *app = scene("changes"));
+    window.settle();
+    let mut quote = |row: &str, words: &str| {
+        let end = format!("/{row}/number");
+        window.press_on(&end, |it| it.path.ends_with(&end));
+        window.settle();
+        window.click(&format!("/{row}/comment"));
+        window.settle();
+        if !words.is_empty() {
+            window.press(Key::Text(words.into()));
+        }
+        window.click("/actions/quote");
+        window.settle();
+        assert!(window.rt.state.review.comments().is_empty() && window.rt.state.review.written().is_none());
+        window.rt.state.written_text()
+    };
+    let kept = quote("df1.c6", "");
+    let found = crucible_proto::file_quotes_in(&kept);
+    assert!(matches!(found.as_slice(), [(_, it)] if it.lines.0 == it.lines.1), "{kept}");
+    // Lines that are gone cannot be led to, so they are written out.
+    let gone = quote("df1.o3", "Why?");
+    assert!(gone.contains(&format!("({}):", texts().before)) && gone.trim_end().ends_with("Why?"), "{gone}");
+}

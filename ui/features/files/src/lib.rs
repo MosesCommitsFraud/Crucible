@@ -10,6 +10,7 @@ mod image;
 mod manage;
 mod notebook;
 mod page;
+mod prose;
 mod saving;
 mod table;
 mod view;
@@ -21,6 +22,7 @@ use rune::{TextEdit, Tx};
 use rune_kit::{FileNode, FileTree, MenuState, TreeModel};
 use serde::{Deserialize, Serialize};
 
+pub use browse::Dragged;
 pub use habits::Habits;
 pub use manage::Change;
 pub use page::place;

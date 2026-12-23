@@ -8,7 +8,7 @@ use rune::{El, Icon, PointerPress, Tx, el};
 use rune_kit::{MenuItem, context_menu};
 
 use crate::app::App;
-use crate::attach::{is_image, plain};
+use crate::attach::{can_show, plain};
 use crate::browser::file_address;
 
 pub struct LinkMenu {
@@ -81,7 +81,7 @@ fn of_file(app: &App, root: &Path, place: &Place, look: &Look) -> Vec<MenuItem> 
     let line = place.line.map(|it| format!(":{it}")).unwrap_or_default();
     let mut items = Vec::new();
     if here {
-        if is_image(&whole) {
+        if can_show(&whole) {
             let image = crucible_proto::Attachment { image: true, ..plain(&whole) };
             items.push(item("preview", &icons::IMAGE, texts.preview_media, move |app, _| {
                 app.enlarge(image.clone());

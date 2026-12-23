@@ -234,3 +234,30 @@ fn films_and_sounds_play_where_they_are_and_stop_out_of_sight() {
     window.settle();
     assert_eq!(window.rt.state.previews.kept(), 0);
 }
+
+#[test]
+fn a_film_fills_the_screen_and_plays_faster() {
+    let mut window = Window::sized((1440.0, 1600.0), |app| *app = scene("harbor-played"));
+    window.settle();
+    let there = |window: &Window, end: &str| {
+        window.rt.elements().iter().filter(|it| !it.exiting && it.path.ends_with(end)).count()
+    };
+    if there(&window, "/clip/film") == 0 {
+        // The system plays none, so there is nothing to make larger or faster.
+        return assert!(window.shows(texts().clip_no_film));
+    }
+    window.click("/clip/film/controls/first/speed");
+    window.settle();
+    let faster = format!("1{}25×", texts().decimal_point);
+    assert!(window.shows(&faster));
+    window.click("/clip/film/controls/first/full");
+    window.settle();
+    // Only one of the two has controls, and they still know how fast it plays.
+    assert_eq!((there(&window, "/all/film"), there(&window, "/film/controls")), (1, 1));
+    assert!(window.shows(&faster));
+    let film = window.rect("the film", |it| it.path.ends_with("/all/film"));
+    assert_eq!(film[2], 1440.0);
+    window.press(Key::Escape);
+    window.settle();
+    assert_eq!((there(&window, "/all/film"), there(&window, "/clip/film/controls")), (0, 1));
+}

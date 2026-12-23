@@ -55,13 +55,21 @@ pub(crate) fn bar<S: 'static>(
     let sign = |glyph: &'static Icon, said: &str| {
         Button::sign(glyph, said).kind(Kind::GhostMuted).size(Size::Sm).sign_size(14.0).help(said).face(look)
     };
-    let turn = browser.reads().map(|it| {
+    // Where it cannot be drawn there is only the text.
+    let drawn = |path: &str| {
+        let page = page.filter(|_| browser.reads() == Some(Reads::Picture));
+        page.is_none_or(|it| {
+            (access.picture)(state, path, &it.version).is_some_and(|it| it.error().is_none())
+        })
+    };
+    let turn = browser.reads().filter(|_| open.is_some_and(drawn)).map(|it| {
         let (source, reads) = match it {
             Reads::Markdown => (texts.show_markdown_source, texts.show_markdown),
             Reads::Diagram => (texts.show_diagram_source, texts.show_rendered_diagram),
             Reads::Page => (texts.show_html_source, texts.show_page),
             Reads::Notebook => (texts.show_source, texts.show_notebook),
             Reads::Table(_) => (texts.show_source, texts.show_table),
+            Reads::Picture => (texts.show_source, texts.show_picture),
         };
         let (glyph, said) = if rendered { (&icons::CODE_XML, source) } else { (&icons::EYE, reads) };
         sign_toggle(look, glyph, said, rendered, move |state: &mut S| write(state).render(!rendered))

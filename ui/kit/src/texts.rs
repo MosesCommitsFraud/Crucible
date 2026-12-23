@@ -2031,6 +2031,7 @@ texts! {
     notebook_outputs: "Eine Notebook-Zelle hat zu viele Ausgaben für die Vorschau.", "A notebook cell has too many outputs to preview.";
     page_unloaded: "Dateivorschau kann nicht geladen werden.", "Unable to load file preview.";
     show_table: "Tabelle anzeigen", "Show table";
+    show_picture: "Bild anzeigen", "Show image";
     show_source: "Quelltext anzeigen", "Show source";
     no_diagram: "Dieses Diagramm lässt sich nicht zeichnen. Sieh dir den Mermaid-Quelltext an.", "This diagram cannot be drawn. Show Mermaid source to inspect it.";
     show_diagram_source: "Mermaid-Quelltext anzeigen", "Show Mermaid source";
@@ -2102,6 +2103,7 @@ texts! {
     clip_unmute: "Stummschaltung aufheben", "Unmute";
     clip_volume: "Lautstärke", "Volume";
     clip_time: "Position", "Position";
+    clip_speed: "Wiedergabegeschwindigkeit", "Playback speed";
     clip_no_sound: "Audio kann nicht geladen werden.", "Unable to load audio.";
     clip_no_film: "Video nicht verfügbar", "Video unavailable";
     clip_film_again: "Video erneut versuchen", "Retry video";
@@ -3881,6 +3883,7 @@ texts! {
     vm_screen_connecting: "Verbinde mit dem Bildschirm …", "Connecting to the screen …";
     screen_own_window: "In eigenem Fenster öffnen", "Open in its own window";
     full_screen: "Vollbild", "Full screen";
+    leave_full_screen: "Vollbild beenden", "Exit full screen";
     window_not_opened: "Das Fenster konnte nicht geöffnet werden", "The window could not be opened";
     vm_screen_gone: "Der Bildschirm ist nicht mehr da", "The screen is gone";
     machines: "Maschinen", "Machines";

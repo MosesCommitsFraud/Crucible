@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crucible_kit::image_sources;
 use crucible_proto::Attachment;
 use rune::{Cursor, El, Image, ImageCache, PointerPress, Tx};
 use rune_kit::Markdown;
@@ -13,19 +14,6 @@ use crate::view::Rows;
 
 /// How wide and high one gets.
 const MOST: f32 = 480.0;
-
-/// Where the images of a text are, in their order.
-fn sources(said: &str) -> impl Iterator<Item = &str> {
-    said.match_indices("](").filter_map(|(at, _)| {
-        let open = said[..at].rfind('[')?;
-        let rest = &said[at + 2..];
-        let end = match rest.strip_prefix('<') {
-            Some(rest) => return said[..open].ends_with('!').then(|| rest.split('>').next()).flatten(),
-            None => rest.find(|it: char| it == ')' || it.is_whitespace())?,
-        };
-        said[..open].ends_with('!').then_some(&rest[..end])
-    })
-}
 
 /// Stands where a film or a sound will be drawn, since Markdown only knows images.
 fn stand_in() -> Image {
@@ -39,7 +27,7 @@ impl<S: 'static> Rows<'_, S> {
         let mut files: Vec<Attachment> = Vec::new();
         let mut found: HashMap<String, (usize, Image)> = HashMap::new();
         let mut clips: HashMap<String, Vec<El>> = HashMap::new();
-        for source in sources(said) {
+        for source in image_sources(said) {
             if let Some(clip) = (access.clip)(state, self.look, source) {
                 clips.entry(source.to_owned()).or_default().push(clip);
                 continue;
@@ -86,15 +74,4 @@ impl<S: 'static> Rows<'_, S> {
 
 fn framed(drawn: El, wide: f32) -> El {
     drawn.max_w(wide).radius(8.0).cursor(Cursor::ZoomIn).role("button").focusable(true)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::sources;
-
-    #[test]
-    fn only_images_are_found() {
-        let said = "See [a](a.png), ![b](out/b.png), ![c c](<c c.png>) and ![](d.png \"D\").";
-        assert_eq!(sources(said).collect::<Vec<_>>(), ["out/b.png", "c c.png", "d.png"]);
-    }
 }

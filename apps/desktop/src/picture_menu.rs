@@ -9,7 +9,7 @@ use rune::{El, FileDialogOptions, Icon, PointerPress, Tx, el};
 use rune_kit::{MenuItem, context_menu};
 
 use crate::app::App;
-use crate::attach::is_image;
+use crate::attach::can_show;
 use crate::reason::own;
 
 pub struct PictureMenu {
@@ -24,11 +24,12 @@ impl App {
         self.picture_menu = Some(PictureMenu { path: path.to_owned(), at, opened: false });
     }
 
-    /// The image of the file view.
-    pub fn offer_opened_picture(&mut self, path: &str, at: PointerPress) {
+    /// The image of the file view, or one that the open file names.
+    pub fn offer_file_picture(&mut self, path: &str, at: PointerPress) {
+        let opened = self.files.opened() == Some(path);
         if let Some(path) = self.full_path(path) {
             let path = path.to_string_lossy().into_owned();
-            self.picture_menu = Some(PictureMenu { path, at, opened: true });
+            self.picture_menu = Some(PictureMenu { path, at, opened });
         }
     }
 
@@ -61,7 +62,7 @@ pub fn image_at(app: &App, root: &str, source: &str) -> Option<Attachment> {
     }
     let path = crucible_kit::Place::read(source)?.path;
     let path = Path::new(root).join(path.replace('/', MAIN_SEPARATOR_STR));
-    is_image(&path).then(|| Attachment { image: true, ..crate::attach::plain(&path) })
+    can_show(&path).then(|| Attachment { image: true, ..crate::attach::plain(&path) })
 }
 
 /// The kit leaves it to the entry to close the menu.

@@ -928,6 +928,14 @@ const OWN: &[Scene] = &[
         let content = Content::Binary { bytes: 1, version: "1".into() };
         app.hear(News::File(app.open.expect("just opened"), image, 0, Ok(content)));
     }),
+    ("file-markdown", |app| {
+        let image = picture("Aufbau.png", (640, 280)).path;
+        app.pictures.start(Arc::new(|| {}));
+        let _ = app.pictures.get(&image).map(|it| it.wait().is_ok());
+        written(app, "docs/aufbau.md", &previews::plan(&image));
+        app.files.set_habits(Habits { rendered: true, ..app.files.habits() });
+    }),
+    ("file-drawing", previews::drawing),
     ("file-gone", |app| {
         files(app, None);
         app.open_file("docs/gone.md", None, &mut Tx::default());

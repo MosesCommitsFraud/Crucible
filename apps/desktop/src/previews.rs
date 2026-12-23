@@ -2,10 +2,11 @@
 
 mod clip;
 mod font;
+mod full;
 pub mod page;
 mod pdf;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -16,6 +17,8 @@ use rune::{El, PointerPress, Tx, Waker};
 
 use self::clip::{Clip, Whose};
 use self::font::Font;
+use self::full::Full;
+pub use self::full::dialog as full_dialog;
 use self::pdf::Pdf;
 use crate::app::App;
 
@@ -82,6 +85,10 @@ pub struct Previews {
     talk: RefCell<HashMap<Rc<str>, (Clip, bool)>>,
     /// The film over the whole window.
     large: Option<String>,
+    /// The film over the whole screen.
+    full: Option<Full>,
+    /// Whether the window fills the screen.
+    fills: Cell<bool>,
 }
 
 impl Previews {
@@ -90,7 +97,8 @@ impl Previews {
     }
 
     /// Before everything is drawn: what was out of sight the last time falls silent and is let go.
-    pub fn begin(&self) {
+    pub fn begin(&self, fills: bool) {
+        self.fills.set(fills);
         self.talk.borrow_mut().retain(|_, it| std::mem::take(&mut it.1));
     }
 
@@ -181,6 +189,9 @@ impl App {
                 None => {}
             }
         }
+        self.keep_full(tx);
+        let previews = &mut self.previews;
+        let talk = previews.talk.get_mut();
         let mut moved = false;
         let mut plays = false;
         let mut follow = |clip: &mut Clip| {

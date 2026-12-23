@@ -26,6 +26,8 @@ const TALK: f32 = 480.0;
 const HEARD: f32 = 400.0;
 const KNOB: f32 = 12.0;
 const RAIL: f32 = 4.0;
+/// How fast a clip can play, in the order in which presses go through them.
+const SPEEDS: [f32; 6] = [1.0, 1.25, 1.5, 2.0, 0.5, 0.75];
 
 /// Where a clip is shown, which is how its controls find it again.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +46,8 @@ pub struct Clip {
     drawn: (u64, PlayerState),
     /// How wide the rail for the time is, which only shows once it is laid out.
     wide: f32,
+    /// It is drawn over the whole screen, so its other place has no controls.
+    pub full: bool,
     path: std::path::PathBuf,
     waker: Option<Waker>,
 }
@@ -57,7 +61,8 @@ impl Clip {
         }
         player.preload();
         let (path, waker) = (path.to_owned(), waker.cloned());
-        Self { whose, player, held: None, drawn: (0, PlayerState::Loading), wide: 0.0, path, waker }
+        let drawn = (0, PlayerState::Loading);
+        Self { whose, player, held: None, drawn, wide: 0.0, full: false, path, waker }
     }
 
     pub fn plays(&self) -> bool {
@@ -94,7 +99,15 @@ impl Clip {
     }
 
     fn try_again(&mut self) {
+        let (full, speed) = (self.full, self.player.rate());
         *self = Self::open(self.whose.clone(), &self.path, self.player.is_audio(), self.waker.as_ref());
+        self.full = full;
+        self.player.set_rate(speed);
+    }
+
+    fn next_speed(&mut self) {
+        let now = SPEEDS.iter().position(|it| *it == self.player.rate()).unwrap_or_default();
+        self.player.set_rate(SPEEDS[(now + 1) % SPEEDS.len()]);
     }
 }
 
@@ -139,19 +152,19 @@ fn player(clip: &Clip, name: &str, look: &Look, wide: f32) -> El {
         .child(turn(clip, look, &inks))
         .child(time(clip, &inks))
         .child(rail(clip, look, &inks).grow(1.0))
+        .children((wide >= ROOMY).then(|| speed(clip, look, &inks)))
         .children(volume(clip, look, &inks, wide))
 }
 
 fn film(clip: &Clip, name: &str, look: &Look, room: f32) -> El {
     const AROUND: f32 = 16.0;
     let most = (room - 2.0 * AROUND).clamp(size::TARGET, FILM);
-    let frame = screen(clip, name, look, [most, f32::INFINITY]);
+    let frame = screen(clip, name, look, fitted(clip, [most, f32::INFINITY]), false);
     col().key("films").w_full().grow(1.0).min_h(0.0).padding(AROUND).center().child(frame)
 }
 
 /// The controls lie over the lower end of the picture, and go away while it plays and nobody points at it.
-fn screen(clip: &Clip, name: &str, look: &Look, most: [f32; 2]) -> El {
-    let (wide_most, ratio) = fitted(clip, most);
+fn screen(clip: &Clip, name: &str, look: &Look, (wide_most, ratio): (f32, f32), full: bool) -> El {
     let inks = Inks { ink: Color::WHITE, rail: Color::WHITE.alpha(0.3), over: Color::WHITE.alpha(0.15) };
     let first = row()
         .key("first")
@@ -161,7 +174,9 @@ fn screen(clip: &Clip, name: &str, look: &Look, most: [f32; 2]) -> El {
         .child(turn(clip, look, &inks))
         .child(time(clip, &inks))
         .child(spacer())
-        .children(volume(clip, look, &inks, wide_most));
+        .children(volume(clip, look, &inks, wide_most))
+        .child(speed(clip, look, &inks))
+        .child(filling(clip, look, &inks));
     let measure = clip.held.is_some() || !clip.plays();
     let controls = col()
         .key("controls")
@@ -194,19 +209,22 @@ fn screen(clip: &Clip, name: &str, look: &Look, most: [f32; 2]) -> El {
         .on_key(move |app: &mut App, key: &KeyEvent, _: &mut Tx| by_key(app, &whose, key))
         .child(picture)
         .child(spacer())
-        .child(controls);
+        .children((full || !clip.full).then_some(controls));
     // Where there is no end to the room below, this says how high it is.
-    if matches!(clip.whose, Whose::Talk(_)) { frame.max_h(wide_most / ratio) } else { frame }
+    if full || matches!(clip.whose, Whose::Talk(_)) { frame.max_h(wide_most / ratio) } else { frame }
+}
+
+/// The ratio of its sides, as far as it is known.
+fn ratio(clip: &Clip) -> f32 {
+    clip.player.natural_size().map_or(16.0 / 9.0, |(wide, high)| wide as f32 / high as f32)
 }
 
 /// How wide a film may be there, and the ratio of its sides.
 fn fitted(clip: &Clip, most: [f32; 2]) -> (f32, f32) {
-    let Some((wide, high)) = clip.player.natural_size().map(|(x, y)| (x as f32, y as f32)) else {
-        return (most[0].min(most[1] * 16.0 / 9.0), 16.0 / 9.0);
-    };
-    let ratio = wide / high;
+    let ratio = ratio(clip);
+    let Some((wide, _)) = clip.player.natural_size() else { return (most[0].min(most[1] * ratio), ratio) };
     // No larger than it is, but large enough for its controls.
-    (wide.max(320.0).min(most[0]).min(most[1] * ratio), ratio)
+    ((wide as f32).max(320.0).min(most[0]).min(most[1] * ratio), ratio)
 }
 
 /// A clip among the words of an answer, or a sound the user sent.
@@ -217,7 +235,7 @@ pub fn in_talk(clip: &Clip, name: &str, look: &Look) -> El {
     if clip.player.is_audio() {
         return col().key("clip").w_full().child(player(clip, name, look, HEARD).w_full().max_w(HEARD));
     }
-    let frame = screen(clip, name, look, [TALK, TALK]);
+    let frame = screen(clip, name, look, fitted(clip, [TALK, TALK]), false);
     let edge = look.theme.t.border;
     let frame = frame.radius(size::CARD_RADIUS).clip_rounded(size::CARD_RADIUS);
     col().key("clip").w_full().child(frame.border(1.0, edge.alpha(edge.a * 0.4)))
@@ -254,8 +272,20 @@ pub fn large(clip: &Clip, name: &str, look: &Look, most: [f32; 2]) -> El {
     if matches!(clip.player.state(), PlayerState::Failed(_)) {
         return col().key("clip").w(TALK.min(most[0])).child(broken(clip, name, look, TALK));
     }
-    let frame = screen(clip, name, look, most).radius(size::CONTROL_RADIUS);
-    col().key("clip").w(fitted(clip, most).0).child(frame.clip_rounded(size::CONTROL_RADIUS))
+    let fitted = fitted(clip, most);
+    let frame = screen(clip, name, look, fitted, false).radius(size::CONTROL_RADIUS);
+    col().key("clip").w(fitted.0).child(frame.clip_rounded(size::CONTROL_RADIUS))
+}
+
+/// A film over the whole screen, as large as that lets it be.
+pub fn full(clip: &Clip, name: &str, look: &Look, [wide, high]: [f32; 2]) -> El {
+    let shown = if matches!(clip.player.state(), PlayerState::Failed(_)) {
+        broken(clip, name, look, TALK)
+    } else {
+        let ratio = ratio(clip);
+        screen(clip, name, look, (wide.min(high * ratio), ratio), true)
+    };
+    col().key("all").size(wide, high).center().child(shown)
 }
 
 /// The arrows lead on and back wherever the keyboard is in a film.
@@ -301,6 +331,40 @@ fn turning(clip: &Clip, look: &Look) -> (&'static Icon, &'static str) {
 fn turn(clip: &Clip, look: &Look, inks: &Inks) -> El {
     let (glyph, said) = turning(clip, look);
     press("turn", glyph, said, look, inks).on_press(on(clip, Clip::turn))
+}
+
+/// Shows how fast it plays, and the next one with a press.
+fn speed(clip: &Clip, look: &Look, inks: &Inks) -> El {
+    let named = clip.player.rate().to_string().replace('.', look.texts.decimal_point) + "×";
+    let words = text(named.clone()).font(font::even(TextStyle::new(12.0, 500.0).lh(16.0))).color(inks.ink);
+    row()
+        .key("speed")
+        .h(32.0)
+        .min_w(40.0)
+        .px(6.0)
+        .center()
+        .radius(16.0)
+        .cursor(Cursor::Pointer)
+        .hover_fill(inks.over)
+        .focusable(true)
+        .focus_ring(2.0, 0.0, look.focus)
+        .role("button")
+        .label(format!("{}: {named}", look.texts.clip_speed))
+        .help(look.texts.clip_speed)
+        .child(words)
+        .on_press(on(clip, Clip::next_speed))
+}
+
+/// Lets it fill the whole screen, or no longer.
+fn filling(clip: &Clip, look: &Look, inks: &Inks) -> El {
+    let (glyph, said) = if clip.full {
+        (&icons::MINIMIZE_2, look.texts.leave_full_screen)
+    } else {
+        (&icons::MAXIMIZE_2, look.texts.full_screen)
+    };
+    let whose = clip.whose.clone();
+    press("full", glyph, said, look, inks)
+        .on_press(move |app: &mut App, tx: &mut Tx| app.turn_full(&whose, tx))
 }
 
 /// Minutes and seconds, and hours only where there are some.

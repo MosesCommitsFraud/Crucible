@@ -11,7 +11,7 @@ use rune::{El, FileDialogOptions, Tx};
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
-use crate::attach::is_image;
+use crate::attach::can_show;
 use crate::enlarged::Enlarged;
 use crate::field::chips;
 use crate::info::place::program;
@@ -49,9 +49,13 @@ const FILES: Access<App> = Access {
             return None;
         }
         let path = Path::new(&app.thread()?.workdir).join(path);
-        if is_image(&path) { app.pictures.large(&path, version) } else { None }
+        if can_show(&path) { app.pictures.large(&path, version) } else { None }
     },
-    offer_picture: Some(App::offer_opened_picture),
+    pictured: |app, path| {
+        let path = app.full_path(path).filter(|it| app.elsewhere().is_none() && can_show(it))?;
+        app.pictures.get(&path.to_string_lossy())
+    },
+    offer_picture: Some(App::offer_file_picture),
     inline: |app, name, bytes| app.pictures.part(name, bytes),
     enlarge: |app, path| {
         if let Some(path) = app.full_path(path).map(|it| it.to_string_lossy().into_owned()) {
@@ -61,6 +65,8 @@ const FILES: Access<App> = Access {
     },
     preview: previews::preview,
     browse: Some(previews::page::browse),
+    follow: App::follow_link,
+    offer_link: App::offer_link,
     enlarge_diagram: |app, source| app.enlarged_diagram = Some(source),
     said,
     writable: true,

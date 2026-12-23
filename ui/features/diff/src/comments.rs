@@ -50,6 +50,14 @@ impl Comment {
         })
     }
 
+    /// Which lines they are, such as `lines 2–3`.
+    pub fn lines(&self, texts: &Texts) -> String {
+        match self.from == self.to {
+            true => format!("{} {}", texts.line, self.from),
+            false => format!("{} {}–{}", texts.lines, self.from, self.to),
+        }
+    }
+
     /// Whether its lines say something else now than when it was written, or are no longer among the changes.
     /// Where its whole file no longer differs, it is not shown anyway.
     pub fn changed(&self, diff: &DiffState) -> bool {
@@ -106,10 +114,7 @@ pub fn message(comments: &[Comment], texts: &Texts) -> String {
 fn marked(comments: &[Comment], changed: impl Fn(&Comment) -> bool, texts: &Texts) -> String {
     let mut message = texts.comments_lead.to_owned();
     for it in comments {
-        let lines = match it.from == it.to {
-            true => format!("{} {}", texts.line, it.from),
-            false => format!("{} {}–{}", texts.lines, it.from, it.to),
-        };
+        let lines = it.lines(texts);
         let before = match (it.removed, changed(it)) {
             (false, false) => String::new(),
             (true, false) => format!(" ({})", texts.before),
@@ -215,6 +220,13 @@ impl Review {
         self.set_comments(self.comments());
     }
 
+    /// The new comment as it is, also without words, to be put elsewhere.
+    fn take_written(&mut self) -> Option<Comment> {
+        let Writing { comment, field, .. } = self.writing.take()?;
+        self.annotate();
+        Some(Comment { text: field.text.trim().to_owned(), ..comment })
+    }
+
     fn cancel(&mut self) {
         self.writing = None;
         self.annotate();
@@ -260,7 +272,7 @@ pub(crate) fn notes<S: 'static>(
         let own = review.diff.annotations().iter().filter(|it| it.file == row_.file && it.at == at);
         let own = own.map(|it| match (it.id.strip_prefix(TALK), access.talk) {
             (Some(id), Some(talk)) => talk(state, id, look),
-            _ => note((access.read)(state), &it.id, look, access),
+            _ => note(state, &it.id, look, access),
         });
         let notes = own.collect::<Vec<_>>();
         (!notes.is_empty()).then(|| col().key(if side == Side::Old { "old" } else { "new" }).children(notes))
@@ -280,10 +292,15 @@ pub(crate) fn notes<S: 'static>(
 }
 
 /// The comment, or the field for the one that is being written.
-fn note<S: 'static>(review: &Review, id: &str, look: &Look, access: Access<S>) -> El {
+fn note<S: 'static>(state: &S, id: &str, look: &Look, access: Access<S>) -> El {
+    let review = (access.read)(state);
     let (theme, t) = (&look.theme, &look.theme.t);
     if id == WRITING {
-        return review.writing.as_ref().map_or_else(row, |it| field(&it.field, look, access));
+        return review.writing.as_ref().map_or_else(row, |it| {
+            let quotes =
+                it.place.is_none() && !it.comment.code.trim().is_empty() && (access.can_quote)(state);
+            field(&it.field, quotes, look, access)
+        });
     }
     let found = id.parse().ok().and_then(|place: usize| Some((place, review.comments.get(place)?)));
     let Some((place, comment)) = found else { return row() };
@@ -331,7 +348,8 @@ fn note<S: 'static>(review: &Review, id: &str, look: &Look, access: Access<S>) -
         .child(remove)
 }
 
-fn field<S: 'static>(field: &TextEdit, look: &Look, access: Access<S>) -> El {
+/// With `quotes` the lines can go straight into the message.
+fn field<S: 'static>(field: &TextEdit, quotes: bool, look: &Look, access: Access<S>) -> El {
     let (theme, texts, write) = (&look.theme, look.texts, access.write);
     let input = TextArea::new(field)
         .plain()
@@ -378,6 +396,19 @@ fn field<S: 'static>(field: &TextEdit, look: &Look, access: Access<S>) -> El {
                 .build(look, move |state: &mut S| write(state).cancel())
                 .key("discard"),
         )
+        .children(quotes.then(|| {
+            Button::new(texts.quote_lines)
+                .glyph(&icons::QUOTE)
+                .kind(Kind::Outline)
+                .size(Size::Xs)
+                .help(texts.quote_lines_help)
+                .build(look, move |state: &mut S, tx: &mut Tx| {
+                    if let Some(comment) = write(state).take_written() {
+                        (access.quote)(state, comment, texts, tx);
+                    }
+                })
+                .key("quote")
+        }))
         .child(
             Button::new(texts.comment)
                 .kind(Kind::Main)
@@ -498,6 +529,11 @@ mod tests {
         assert_eq!(review.comments()[0].text, "Why?");
         review.remove(0);
         assert!(review.comments().is_empty());
+        // What goes elsewhere does not stay here, with or without words.
+        write(&mut review, lines(Side::Old, 2, 2), "");
+        let quoted = review.take_written().unwrap();
+        assert_eq!((quoted.code.as_str(), quoted.text.as_str(), quoted.removed), ("old", "", true));
+        assert!(review.writing.is_none() && review.diff.annotations().is_empty());
         // Nothing was written, so nothing remains.
         write(&mut review, lines(Side::New, 2, 2), "  ");
         review.finish();

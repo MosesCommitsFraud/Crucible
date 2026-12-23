@@ -68,7 +68,7 @@ pub fn run(formats: Option<&str>) -> Result<()> {
         // It is an AppImage itself, and not every system can mount one.
         bundle.env("APPIMAGE_EXTRACT_AND_RUN", "1");
     }
-    for name in ["LICENSE", "THIRD_PARTY_NOTICES.md"] {
+    for name in ["LICENSE", "LICENSES.md", "THIRD_PARTY_NOTICES.md"] {
         bundle.args(["--resource", path(&root.join(name))?]);
     }
     let out = target.join("pakete");

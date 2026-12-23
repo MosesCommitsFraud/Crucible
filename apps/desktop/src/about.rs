@@ -181,8 +181,7 @@ mod tests {
     #[test]
     fn every_notice_is_read_without_the_signs_of_markdown() {
         let names: Vec<_> = sections().map(|it| it.0).collect();
-        assert!(names.contains(&"OpenCode") && names.contains(&"Fonts"));
-        assert_eq!(names.len(), NOTICES.lines().filter(|it| it.starts_with("## ")).count());
+        assert_eq!(names, ["Lucide", "T3 Code", "OpenCode", "Blood"]);
         for (name, body) in sections() {
             let parts = parts(body);
             assert!(!parts.is_empty(), "{name}");

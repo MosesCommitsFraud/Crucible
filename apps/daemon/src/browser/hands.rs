@@ -118,7 +118,9 @@ impl Hands {
         let _ = self.reach.call("Page.stopScreencast", json!({})).await;
         // Without a size, Chromium makes the pictures one pixel a point.
         let scale = f64::from(scale).clamp(0.5, DRAWN);
-        let (wide, high) = (f64::from(width) * scale, f64::from(height) * scale);
+        // It takes whole numbers only, and a screen at 125 % does not give any.
+        let (wide, high) =
+            ((f64::from(width) * scale).round() as u32, (f64::from(height) * scale).round() as u32);
         let format = json!({ "format": "jpeg", "quality": 80, "everyNthFrame": 1, "maxWidth": wide, "maxHeight": high });
         self.reach.call("Page.startScreencast", format).await?;
         Ok(())

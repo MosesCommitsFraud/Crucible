@@ -928,6 +928,17 @@ const OWN: &[Scene] = &[
         let content = Content::Binary { bytes: 1, version: "1".into() };
         app.hear(News::File(app.open.expect("just opened"), image, 0, Ok(content)));
     }),
+    ("file-gone", |app| {
+        files(app, None);
+        app.open_file("docs/gone.md", None, &mut Tx::default());
+        let thread = app.open.expect("just opened");
+        app.hear(News::File(thread, "docs/gone.md".into(), 0, Err(Reason::NoFile.into())));
+    }),
+    ("files-unlisted", |app| {
+        files(app, None);
+        app.files.close();
+        app.files.not_listed(Reason::NoFolder.into());
+    }),
     ("file-sound", |app| previews::open(app, "interview.wav", &previews::silence(83))),
     ("file-pdf", |app| previews::open(app, "report.pdf", &previews::document(3))),
     ("file-font", |app| previews::open(app, "display.ttf", crucible_theme::fonts::FILES[0])),

@@ -35,6 +35,7 @@ const FILES: Access<App> = Access {
         }
     },
     full_path: App::whole_path,
+    root: |app| app.thread().map(|it| it.workdir.clone()),
     mention: chips::file,
     add_to_chat: |app, path, tx| app.add_to_draft(&format!("{} ", chips::file(path)), tx),
     change: |app, change| {
@@ -284,7 +285,7 @@ impl App {
         }
         match result {
             Ok(files) => self.files.list(files),
-            Err(problem) => self.problem = Some(problem),
+            Err(problem) => self.files.not_listed(problem),
         }
         if again {
             self.look_at_files();

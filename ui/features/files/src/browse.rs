@@ -3,8 +3,9 @@
 use std::collections::HashSet;
 
 use crucible_kit::{Button, Kind, Look, Size, tree_item, tree_style};
+use crucible_proto::Failure;
 use crucible_theme::{font, icons};
-use rune::{El, Tx, col, row, text};
+use rune::{Cursor, El, TextStyle, Tx, col, row, text};
 use rune_kit::{FileNode, TextInput, Tree};
 
 use crate::view::{Access, NAMES, more};
@@ -41,8 +42,10 @@ impl Browser {
 pub(crate) fn pane<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El {
     let browser = (access.read)(state);
     let project = (access.project)(state);
+    let failed = browser.unlisted.as_ref().map(|it| unlisted(it, look, access));
     let body = match &browser.files {
         _ if browser.contents.on => contents::found(browser, look, access),
+        None if failed.is_some() => col().key("list").w_full().grow(1.0),
         None => said(look, look.texts.files_loading),
         Some(_) if browser.tree.is_empty() => said(look, look.texts.no_files),
         Some(files) => {
@@ -57,7 +60,33 @@ pub(crate) fn pane<S: 'static>(state: &S, look: &Look, access: Access<S>) -> El 
                 .children(more)
         }
     };
-    col().key("all").w_full().h_full().min_h(0.0).child(head(browser, look, access, &project)).child(body)
+    col()
+        .key("all")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .child(head(browser, look, access, &project))
+        .children(failed)
+        .child(body)
+}
+
+/// Says why there is no list, or only an old one. A press asks again, where that is possible.
+fn unlisted<S: 'static>(failure: &Failure, look: &Look, access: Access<S>) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let why = (access.said)(failure, texts);
+    let said = if access.refresh.is_some() { texts.press_to_retry.replacen("{}", &why, 1) } else { why };
+    let words = text(said.clone()).key("words").w_full().font(TextStyle::new(12.0, 400.0).lh(20.0));
+    let row = row().key("unlisted").w_full().padding(16.0).child(words.color(t.destructive).wrap());
+    match access.refresh {
+        Some(refresh) => row
+            .role("button")
+            .label(said)
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .focus_ring(2.0, -2.0, look.focus)
+            .on_press(move |state: &mut S| refresh(state)),
+        None => row.role("alert"),
+    }
 }
 
 /// One sentence instead of the tree.

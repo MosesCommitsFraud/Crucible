@@ -2018,6 +2018,9 @@ texts! {
     copy_mention: "Erwähnung kopieren", "Copy mention";
     add_to_chat: "Zum Chat hinzufügen", "Add to chat";
     toggle_files: "Dateien ein- oder ausblenden", "Show or hide the files";
+    press_to_retry: "{} Klicke zum Wiederholen.", "{} Click to retry.";
+    path_tried: "Versuchter Pfad", "Attempted path";
+    folder_tried: "Arbeitsbereichsordner: {}. Prüfe den Pfad des Links oder suche die Datei unter Dateien.", "Workspace folder: {}. Check the link's path or locate the file in Files.";
     files_loading: "Dateien werden geladen…", "Loading files…";
     files_cut: "Es gibt noch mehr. Gezeigt werden nur die ersten Dateien.", "There is more. Only the first files are shown.";
     find_contents: "Inhalte der Dateien durchsuchen", "Search in all files";

@@ -52,6 +52,8 @@ pub struct Save {
 #[derive(Default)]
 pub struct Browser {
     files: Option<Files>,
+    /// Why they could not be listed the last time.
+    unlisted: Option<Failure>,
     tree: TreeModel<FileNode<()>>,
     search: TextEdit,
     open: Option<String>,
@@ -137,6 +139,7 @@ impl Browser {
 
     /// Folders that are open stay open.
     pub fn list(&mut self, files: Files) {
+        self.unlisted = None;
         if self.files.as_ref() != Some(&files) {
             self.files = Some(files);
             // A name that is being written would be lost.
@@ -144,6 +147,11 @@ impl Browser {
                 self.plant();
             }
         }
+    }
+
+    /// They could not be listed. What was known before stays in sight.
+    pub fn not_listed(&mut self, failure: Failure) {
+        self.unlisted = Some(failure);
     }
 
     fn plant(&mut self) {

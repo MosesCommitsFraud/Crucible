@@ -44,6 +44,8 @@ pub struct Access<S> {
     pub reveal: fn(&mut S, &str, &mut Tx),
     /// The full path of a file.
     pub full_path: fn(&S, &str) -> String,
+    /// The folder of all files, where it is known.
+    pub root: fn(&S) -> Option<String>,
     /// How a message mentions a file.
     pub mention: fn(&str) -> String,
     /// Mentions a file in the message that is being written.

@@ -18,9 +18,9 @@ Das Fenster spricht nur über eine benannte Pipe (Windows) oder einen Socket (ma
 
 ## Stand
 
-Alle Stufen sind geschrieben. Das unveränderte Fenster arbeitet mit dem Daemon in Blood, und der kann, was der in Rust kann: alle sechs Anbieter und eigene ACP-Agenten, Konten, Git, Terminals, Pull Requests und Issues bei GitHub, GitLab und Azure DevOps, Nutzung und Suche, das Übernehmen alter Gespräche, Browser, Maschinen und die Werkzeuge, die Agenten von Crucible bekommen.
+Alle Stufen sind geschrieben, rund 66.000 Zeilen mit 551 eigenen Tests. Das unveränderte Fenster arbeitet mit dem Daemon in Blood, und der kann, was der in Rust kann: alle sechs Anbieter und eigene ACP-Agenten, Konten, Git, Terminals, Pull Requests und Issues bei GitHub, GitLab und Azure DevOps, Nutzung und Suche, das Übernehmen alter Gespräche, Browser, Maschinen und die Werkzeuge, die Agenten von Crucible bekommen.
 
-**Mit echten Agenten und echten Servern ist noch nichts davon gelaufen,** nur mit nachgestellten, die dieselben Zeilen schreiben. Das gilt auch für Maschinen und Passwortspeicher. Ausprobiert ist alles nur unter Windows.
+**Mit echten Agenten und echten Servern ist noch nichts davon gelaufen,** nur mit nachgestellten, die dieselben Zeilen schreiben. Das gilt auch für Maschinen und Passwortspeicher. Echt waren Git, Shells, das Fenster und ein Edge: Den haben beide Daemons auf einer lokalen Seite bedient, mit denselben Ergebnissen. Ausprobiert ist alles nur unter Windows.
 
 Beide Daemons bekommen dieselben Aufgaben, in echten Repositorys und mit echten Shells, und ihre Antworten müssen gleich sein. Die Skripte liegen in `blood/tests/`:
 
@@ -28,14 +28,16 @@ Beide Daemons bekommen dieselben Aufgaben, in echten Repositorys und mit echten 
 |---|---|---|
 | `state.py` | Befehle ohne Agenten, auch nach einem Abschuss mitten in der Arbeit | 24 |
 | `agent.py`, `follows.py` | Claude Code: Freigaben, Rückfragen, Pläne, Warteschlange, Ziele, Abläufe | 676 und 354 |
+| `choices.py`, `words.py`, `guides.py`, `local.py` | Auswahl für neue Threads, geschriebene Titel und Texte, Anleitungen zu Pull Requests, Modelle auf dem Rechner | 171, 104, 18 und 84 |
 | `codex.py`, `opencode.py`, `muse.py`, `pi.py` | Die anderen Anbieter | 1.103, 847, 619 und 693 |
 | `acp.py` | Grok, Kiro, Factory, Antigravity und ein eigener Agent | 478 bis 593 je Agent |
-| `accounts.py`, `quotas.py`, `installs.py`, `running.py` | Konten, Grenzen, neue Fassungen, vergessene Programme | 63, 64, 114 und 9 |
-| `files.py`, `trees.py`, `turns.py`, `branches.py`, `moving.py` | Diffs, Commits, Worktrees, Checkpoints, Umzüge | 313, 169, 40, 327 und 129 |
+| `accounts.py`, `quotas.py`, `installs.py`, `running.py` | Konten, Grenzen, neue Fassungen, laufende Server | 63, 64, 114 und 14 |
+| `files.py`, `trees.py`, `turns.py`, `branches.py`, `moving.py` | Diffs, Commits, Worktrees, Checkpoints, Umzüge | 313, 169, 40, 327 und 147 |
 | `terminals.py`, `declared.py` | Terminals und Aktionen | 135 und 38 |
-| `forge.py`, `gitlab.py`, `azure.py`, `watch.py` | Server, und was ohne Zutun nach ihnen gefragt wird | 415, 265, 457 und 76 |
+| `forge.py`, `gitlab.py`, `azure.py`, `forging.py`, `watch.py` | Server, was Agenten dort tun, und was ohne Zutun gefragt wird | 415, 399, 459, 178 und 76 |
 | `usage.py`, `documents.py`, `bygone.py`, `storage.py`, `attach.py` | Nutzung, Suche und Export, alte Gespräche, Speicher, Anhänge | 94, 174, 430, 109 und 35 |
 | `tools.py`, `mcp.py`, `together.py` | Werkzeuge für Agenten, MCP-Server, Aufgaben und Teams | 66, 192 und 199 |
+| `browser.py`, `machines.py`, `machine_tools.py` | Browser, Maschinen, und beides in der Hand von Agenten | 346, 188 und 397 |
 | `broken.py` | Eine beschädigte Datenbank und ihre Sicherungen | 35 |
 
 Was anders ist als in Rust, und so bleiben kann:
@@ -43,7 +45,10 @@ Was anders ist als in Rust, und so bleiben kann:
 - Wartet ein Agent auf einen anderen, hört er sofort davon und nicht bis zu einer halben Sekunde später.
 - Bei manchen Fehlern lautet der Text anders. Der Grund, nach dem das Fenster sich richtet, ist derselbe.
 - Wird das Fenster in der Größe geändert, bricht ein Terminal lange Zeilen in etwa 6 % der zufälligen Prüfungen anders um. In den angesehenen Fällen zerriss Rust dabei Zeilen, und Blood behielt den Text.
-- Direkt nach einem Neustart dauert die erste Suche länger, siehe unten.
+- Direkt nach einem Neustart dauert die erste Suche länger, siehe „Große Datenbank“.
+- Höchstens acht Anleitungen entstehen gleichzeitig, und höchstens zwölf Aufträge an Maschinen laufen nebeneinander. In Rust gibt es keine Grenze.
+- Ein Bild vom Schirm einer Maschine wartet, bis der Schirm ganz da ist.
+- Codex sieht die Variablen einer umgebenden Sitzung von Claude Code nicht.
 
 ### Gemessen
 
@@ -76,10 +81,35 @@ Ohne Agenten (`blood/tests/boundary.py` dreimal, `state.py`, und einmal mit gef�
 
 **Was die Zahlen sagen und was nicht:**
 
-- Blood ist hier überall mindestens so schnell wie Rust und braucht weniger Rechenzeit. Ein Teil davon liegt an der Arbeit, die der Daemon in Rust zusätzlich hat: Er sucht beim Start alle Agenten, sortiert Gesagtes für die Volltextsuche ein und stellt den Agenten eigene Werkzeuge bereit. Wie groß dieser Teil ist, wissen wir nicht.
-- Für den Nutzer ist der Unterschied kaum zu merken. Ein Durchlauf dauert so lange, wie das Modell braucht. Merken lässt sich höchstens der Start.
-- Der Speicher ist fast gleich. Je Verbindung braucht Blood mehr, wegen zweier fester Puffer zu 64 KB.
-- Übersetzen dauert bei 5.500 Zeilen nach einer kleinen Änderung gut eine Sekunde. Den Release-Daemon in Rust zu bauen dauert von vorn etwa fünf Minuten. Er hat aber mehr als zehnmal so viel Code.
+- Für den Nutzer ist der Unterschied kaum zu merken. Ein Durchlauf dauert so lange, wie das Modell braucht. Merken lässt sich der Unterschied bei großen Verläufen, siehe unten.
+- Vom vorgemerkten Speicher benutzt Blood nur einen kleinen Teil: Jeder feste Arbeiter merkt 1 MB vor. Der Daemon in Rust merkt wenig vor und benutzt fast alles davon.
+- Der Compiler prüft alle 66.000 Zeilen in @CHECK@ und baut den Release-Daemon in @BUILD@.
+
+### Große Datenbank
+
+60.000 Nachrichten, Release-Builds, ein Lauf:
+
+| | Blood | Rust |
+|---|---|---|
+| Vom Start bis zur Begrüßung | 257 ms | 503 ms |
+| Ein häufiges Wort suchen | 4,2 ms | 8,1 ms |
+| Nur zwei Buchstaben suchen | 43 ms | 179 ms |
+| Ein Wort suchen, das es nicht gibt | 48 ms | 1,3 ms |
+| Erste Suche nach einem Neustart | 452 ms | 144 ms |
+| Nutzung zum ersten Mal zählen | 362 ms | 452 ms |
+| Nutzung noch einmal zählen | 25 ms | 66 ms |
+| Eigener Speicher | 48 MB | 54 MB |
+
+Langsamer ist Blood dort, wo der Index von SQLite in Rust hilft, den `bsqlite` nicht hat.
+
+### Browser und Programme, die lauschen
+
+| | Blood | Rust |
+|---|---|---|
+| 1.500 Bilder zu 150 KB vom nachgestellten Browser zum Fenster | 0,70 s | 0,80 s |
+| Rechenzeit des Daemons dafür | 0,28 s | 0,39 s |
+| Einen echten Edge öffnen, einmal gemessen | 0,41 s | 0,73 s |
+| Alle Programme finden, die lauschen | 1–3 ms | 15–23 ms |
 
 ### Gemessen in Stufe 5
 
@@ -108,8 +138,6 @@ Terminals, je zwei Läufe mit den Release-Builds:
 
 Die 4,1 s braucht die Konsole von Windows, nicht der Daemon. Bei Rust kommt an Speicher etwas dazu, sobald Terminals liefen (36 statt 8 MB). Blood bleibt bei 16 MB.
 
-Am Ende von Stufe 5 sind es vom Start bis zur Begrüßung 15 ms (Rust 53 ms), 13,4 MB eigener Speicher in Ruhe (Rust 8,2 MB) und 8,2 MB Programmdatei (Rust 35 MB). Der Zuwachs an Speicher kommt von vier festen Arbeitern für Git. Jeder merkt 1 MB vor, benutzt davon aber fast nichts, siehe unten.
-
 ## Was wir über Blood wissen
 
 Aus Doku und Repository von Version 0.0.19, auf die sich der Branch festlegt.
@@ -123,6 +151,7 @@ Aus Doku und Repository von Version 0.0.19, auf die sich der Branch festlegt.
 - Ein Enum mit 34 großen Varianten ließ sich nicht übersetzen, der Compiler brach mit einem inneren Fehler ab. Auf zwei verteilt geht es.
 - `bsqlite` kann die Datenbank des Daemons in Rust nicht öffnen, weil ihm `auto_vacuum` und die Suche mit Trigrammen fehlen. Der Daemon in Blood hat eine eigene, `blood.db`. Die Volltextsuche hat deshalb einen eigenen Index.
 - Die Prüfung der Speichersicherheit hat bekannte Lücken. TLS und Kryptografie hat niemand unabhängig geprüft.
+- Lücken in `std` unter Windows, um die wir herumgebaut haben: Verweise auf Ordner verfolgt es nicht überall, ein einzelner `\` gilt als voller Pfad, und die Angaben zu einer Datei zu holen dauert rund 40 µs. Dort ruft der Daemon Windows direkt auf.
 - Neue Versionen können bestehenden Code brechen. Der Branch legt sich deshalb auf eine Version fest.
 
 ## Regeln
@@ -143,9 +172,7 @@ Aus Doku und Repository von Version 0.0.19, auf die sich der Branch festlegt.
 | **4 Erster Agent** ✅ | Prozesse starten und lesen, Claude Code, Freigaben und Rückfragen | Ein Turn läuft vom Senden bis zum Ende |
 | **5 Git und Dateien** ✅ | Status, Diffs, Worktrees, Checkpoints, Dateien, Terminal | Diffs und Terminal gehen im Fenster |
 | **6 Übrige Anbieter** ✅ | Codex, dann ACP und die anderen | Ihre Tests laufen gegen die nachgestellten Programme |
-| **7 Rest** | Pull Requests, Issues, Nutzung, Browser, Maschinen, Werkzeuge für Agenten | Die Tests über die Pipe sind alle grün |
-
-**Halt nach Stufe 2 und nach Stufe 4:** Beide sind vorbei, es geht weiter.
+| **7 Rest** ✅ | Pull Requests, Issues, Nutzung, Browser, Maschinen, Werkzeuge für Agenten | Die Tests über die Pipe sind alle grün |
 
 ## Was offen ist
 
@@ -173,7 +200,7 @@ python tests\agent.py <crucibled.exe in Rust> crucibled.exe C:\nachgestellt C:\d
 python tests\speed.py <crucibled.exe in Rust> crucibled.exe C:\nachgestellt C:\vierter\leerer\ordner
 ```
 
-`turns.py`, `trees.py` und `terminals.py` nehmen dieselben Angaben wie `agent.py`. Bei `files.py` sind es die von `state.py`.
+Die übrigen Skripte sagen oben in der Datei, was sie brauchen.
 
 `bsqlite` holt `blood pkg fetch` aus dem Repository von Blood, festgelegt in `package.lock`. Ausprobiert ist das hier nur mit einer lokalen Kopie. Aus einer flachen Kopie des Repositorys (`git clone --depth`) geht das nicht, `blood pkg` bleibt dann hängen.
 

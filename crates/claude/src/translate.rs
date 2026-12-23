@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use crucible_agent::elicit::{self, Elicited};
 use crucible_agent::process::Step;
-use crucible_agent::{Ended, Prompt, ProviderEvent};
+use crucible_agent::{Ended, Prompt, ProviderEvent, pictures};
 use crucible_proto::{
     Answer, Background, Choice, Context, ItemId, ItemKind, Limit, Piece, Plugin, Question, RequestId,
     RequestKind, Retry, Server, ServerState, Share, ShareKind, Skill, SkillSource, Time, Tool, ToolClass,
@@ -84,6 +84,8 @@ pub struct Translator {
     /// Those, and the calls that began them and others.
     tasks: Vec<Background>,
     begun: HashMap<String, String>,
+    /// Where those write to that are commands, by the names of the tasks.
+    files: HashMap<String, String>,
     flows: Flows,
     /// Steering messages Claude has not taken yet. It goes on with them after the result.
     steers: HashSet<String>,
@@ -319,6 +321,7 @@ impl Translator {
                     .map(|it| Background {
                         id: text(&it["task_id"]).into(),
                         call: self.begun.get(text(&it["task_id"])).cloned(),
+                        file: self.files.get(text(&it["task_id"])).cloned(),
                         title: text(&it["description"]).lines().next().unwrap_or_default().into(),
                         class: match text(&it["task_type"]) {
                             "local_bash" => ToolClass::Command,
@@ -503,6 +506,7 @@ impl Translator {
             diff: None,
             state: ToolState::Running,
             parent: parent.map(str::to_owned),
+            images: Vec::new(),
         };
         let id = ItemId::new();
         step.events.push(ProviderEvent::Item { id, kind: ItemKind::Tool(tool.clone()) });
@@ -535,6 +539,9 @@ impl Translator {
             let failed = block["is_error"] == true;
             tool.state = if failed { ToolState::Failed } else { ToolState::Done };
             tool.output = tools::output(&block["content"]);
+            if tool.class == ToolClass::Command && !failed {
+                self.goes_to(&tool, step);
+            }
             if tool.class == ToolClass::Todo
                 && !failed
                 && let Some(list) = self.todos.after(&tool)
@@ -551,7 +558,25 @@ impl Translator {
                     });
                 }
             }
+            let all = pictures(&block["content"]);
+            if !all.is_empty() {
+                step.events.push(ProviderEvent::Pictures { call: tool.call.clone(), all });
+            }
             step.events.push(ProviderEvent::Item { id, kind: ItemKind::Tool(tool) });
+        }
+    }
+
+    /// A command that goes on in the background writes to a file, and only the result of its call says to which.
+    fn goes_to(&mut self, tool: &Tool, step: &mut Step) {
+        let Some((id, file)) = tools::file(&tool.output) else { return };
+        // What any command writes can look like that.
+        if self.begun.get(id).is_none_or(|call| *call != tool.call) {
+            return;
+        }
+        self.files.insert(id.into(), file.into());
+        if let Some(task) = self.tasks.iter_mut().find(|it| it.id == id) {
+            task.file = Some(file.into());
+            step.events.push(ProviderEvent::Background(self.tasks.clone()));
         }
     }
 

@@ -233,6 +233,7 @@ impl Step<'_> {
             diff: None,
             state,
             parent: None,
+            images: Vec::new(),
         });
         self.report.say(ProviderEvent::Item { id: self.id, kind }).await;
     }

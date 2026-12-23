@@ -587,6 +587,11 @@ pub enum Call {
     Listening {
         thread: ThreadId,
     },
+    /// The end of what a command in the background wrote to its file.
+    Written {
+        thread: ThreadId,
+        task: String,
+    },
     /// Ends one of them. Refused if it is another one by now.
     EndProgram {
         thread: ThreadId,
@@ -1540,6 +1545,10 @@ pub enum Reply {
     Listening {
         programs: Vec<Listening>,
     },
+    /// Without the signs that colour a terminal.
+    Written {
+        text: String,
+    },
     KnownProjects {
         projects: Vec<KnownProject>,
     },
@@ -2300,6 +2309,7 @@ mod tests {
             Call::Status,
             Call::Logs { lines: 5 },
             Call::Shutdown,
+            Call::Written { thread, task: "b1".into() },
         ] {
             let message = ClientMessage { id: 4, call };
             let json = serde_json::to_string(&message).unwrap();

@@ -183,6 +183,8 @@ pub enum News {
     /// What Git says about itself, and the servers.
     Forges(Result<(Option<String>, Vec<crucible_proto::HostSeen>), Failure>),
     Listening(ThreadId, Vec<Listening>),
+    /// What a command in the background wrote last.
+    Written(ThreadId, String, String),
     KnownProjects(Result<Vec<KnownProject>, Failure>),
     /// What an agent said about the sessions it keeps, with the list if that was asked for.
     AgentSessions(crate::settings::AskedSessions, Result<Option<AgentSessions>, Failure>),
@@ -432,6 +434,7 @@ enum Wish {
     ReachAgain,
     Power(bool),
     Listening(ThreadId),
+    Written(ThreadId, String),
     KnownProjects,
     AgentSessions(crate::settings::AskedSessions, Call),
     BringThreads(ProjectId, Option<Command>),
@@ -582,6 +585,7 @@ impl Wish {
             Self::Run(command) | Self::SkipSetup(_, command) => about(command),
             Self::Open(it)
             | Self::Listening(it)
+            | Self::Written(it, _)
             | Self::EndProgram(it, ..)
             | Self::WriteTitle(it)
             | Self::MoveThread(it, ..)
@@ -944,6 +948,11 @@ impl Link {
     /// Answered with [`News::PageDrawn`].
     pub fn draw_page(&self, thread: ThreadId, asked: crate::html::Asked) {
         self.wish(Wish::DrawPage(thread, asked));
+    }
+
+    /// Answered with [`News::Written`]. `task` is something in the background of that thread.
+    pub fn written(&self, thread: ThreadId, task: &str) {
+        self.wish(Wish::Written(thread, task.to_owned()));
     }
 
     /// Answered with [`News::Listening`].
@@ -2806,6 +2815,13 @@ async fn serve(
                 Some(Wish::Listening(thread)) => {
                     ask(&client, Call::Listening { thread }, &report, move |it| listening(thread, it));
                 }
+                Some(Wish::Written(thread, id)) => {
+                    let call = Call::Written { thread, task: id.clone() };
+                    ask(&client, call, &report, move |it| match it {
+                        Reply::Written { text } => Some(News::Written(thread, id, text)),
+                        _ => None,
+                    });
+                }
                 Some(Wish::EndProgram(thread, pid, since)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
@@ -3371,8 +3387,11 @@ async fn write_new(client: &Client, thread: ThreadId, path: String, text: String
 /// Whether nothing is missing if the connection is lost before the answer: the window asks again once it is back,
 /// or that is what it wanted.
 fn asked_again(call: &Call) -> bool {
-    use Call::{Accounts, Clones, Conversation, LastStorage, Programs, Shutdown};
-    matches!(call, Accounts | Clones | Conversation { .. } | LastStorage | Programs | Shutdown)
+    use Call::{Accounts, Clones, Conversation, LastStorage, Programs, Shutdown, Written};
+    matches!(
+        call,
+        Accounts | Clones | Conversation { .. } | LastStorage | Programs | Shutdown | Written { .. }
+    )
 }
 
 fn repository(project: ProjectId, reply: Reply) -> Option<News> {

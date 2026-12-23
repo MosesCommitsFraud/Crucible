@@ -1,7 +1,7 @@
 //! Everything that goes on in the background, one after the other, with its command and what it wrote last.
 
 use crucible_kit::{Button, Kind, Look, Size, duration};
-use crucible_proto::{Background, Tool, ToolClass, ToolState};
+use crucible_proto::{Background, ThreadId, Tool, ToolClass, ToolState};
 use crucible_theme::{font, size};
 use rune::{El, Tx, col, icon, row, spacer, text};
 
@@ -10,9 +10,31 @@ use crate::app::App;
 use crate::sheet::Sheet;
 
 impl App {
+    pub fn open_background(&mut self) {
+        self.background = true;
+        self.written.clear();
+        self.look_at_written();
+    }
+
     /// With the last task there is nothing left to show.
     pub fn keep_background(&mut self) {
         self.background &= self.thread().is_some_and(|it| !it.background.is_empty());
+    }
+
+    /// Reads what the commands write that do so to a file, as nobody tells of it.
+    pub fn look_at_written(&self) {
+        let (Some(thread), Some(link)) = (self.thread().filter(|_| self.background), &self.link) else {
+            return;
+        };
+        for task in thread.background.iter().filter(|it| it.file.is_some()) {
+            link.written(thread.id, &task.id);
+        }
+    }
+
+    pub fn saw_written(&mut self, thread: ThreadId, task: String, text: String) {
+        if self.background && self.open == Some(thread) {
+            self.written.insert(task, text);
+        }
     }
 }
 
@@ -80,7 +102,10 @@ fn task(app: &App, task: &Background, look: &Look) -> El {
             .border(1.0, t.border)
             .child(code(it).selectable(true))
     });
-    let output = tool.and_then(written).map(|it| code(&it).key("output").selectable(true));
+    let output = tool
+        .and_then(written)
+        .or_else(|| last(app.written.get(&task.id)?))
+        .map(|it| code(&it).key("output").selectable(true));
     let open = helper.map(|item| {
         let open = Button::new(texts.open_subagent).kind(Kind::Outline).size(Size::Sm);
         let open = open.build(look, move |app: &mut App, _: &mut Tx| {
@@ -111,10 +136,12 @@ fn task(app: &App, task: &Background, look: &Look) -> El {
 
 /// The end of what a command wrote that has not come to its own end.
 fn written(tool: &Tool) -> Option<String> {
-    let written = tool.output.trim_end();
-    if tool.class != ToolClass::Command || tool.state != ToolState::Running || written.is_empty() {
-        return None;
-    }
-    let lines: Vec<&str> = written.lines().collect();
-    Some(lines[lines.len().saturating_sub(LINES)..].join("\n"))
+    let runs = tool.class == ToolClass::Command && tool.state == ToolState::Running;
+    last(&tool.output).filter(|_| runs)
+}
+
+fn last(written: &str) -> Option<String> {
+    let lines: Vec<&str> = written.trim_end().lines().collect();
+    let last = lines[lines.len().saturating_sub(LINES)..].join("\n");
+    Some(last).filter(|it| !it.is_empty())
 }

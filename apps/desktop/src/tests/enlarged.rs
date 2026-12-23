@@ -163,3 +163,16 @@ fn an_image_in_an_answer_opens_and_has_a_menu() {
     let shown = window.rt.state.enlarged.as_ref().expect("it is shown").image();
     assert_eq!(clipboard.text().map(|it| it.to_string()), Some(shown.path.clone()));
 }
+
+#[test]
+fn the_images_a_tool_gave_back_open() {
+    let mut window = Window::new(|app| *app = scene("harbor-given"));
+    window.settle();
+    assert!(!window.shows(texts().no_output), "the images are what it gave back");
+    let found = |it: &rune::ElementInfo| it.role == "button" && it.label.as_deref() == Some("image-1");
+    let [_, _, wide, high] = window.rect("the image", found);
+    assert!((wide / high - 1.6).abs() < 0.02, "{wide} x {high}");
+    window.press_on("the image", found);
+    window.settle();
+    assert_eq!(window.rt.state.enlarged.as_ref().expect("it is shown").image().name, "image-1");
+}

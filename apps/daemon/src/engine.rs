@@ -405,6 +405,12 @@ enum Message {
         kind: ItemKind,
         reply: oneshot::Sender<Result<(), Failure>>,
     },
+    /// The file that a command in the background writes to.
+    WrittenTo {
+        thread: ThreadId,
+        id: String,
+        reply: oneshot::Sender<Result<Option<PathBuf>, Failure>>,
+    },
     ProjectOf {
         thread: ThreadId,
         reply: oneshot::Sender<Result<ProjectId, Failure>>,
@@ -749,6 +755,14 @@ impl Engine {
     }
 
     pub async fn run(&self, id: CommandId, command: Command) -> Answered {
+        if let Command::Send { attachments, .. } | Command::ChangeQueued { attachments, .. } = &command
+            && !attachments.is_empty()
+        {
+            // A large document takes a while, which nothing else should have to wait for.
+            let (folder, files) = (self.profile.attachments(), attachments.clone());
+            let read = tokio::task::spawn_blocking(move || crate::documents::prepare(&folder, &files));
+            let _ = read.await;
+        }
         self.ask(|reply| Message::Run { id, command, reply }).await
     }
 
@@ -1869,6 +1883,15 @@ impl Engine {
         let setup = setup::read(&root).map_err(refused)?;
         let found = if setup.is_none() { setup::find(&root) } else { None };
         Ok(Reply::WorktreeSetup { setup, found })
+    }
+
+    /// What a command in the background wrote last. Nothing if it has no file or that is gone.
+    pub async fn written(&self, thread: ThreadId, id: String) -> Answered {
+        let Some(file) = self.ask(|reply| Message::WrittenTo { thread, id, reply }).await? else {
+            return Ok(Reply::Written { text: String::new() });
+        };
+        let read = tokio::task::spawn_blocking(move || crate::written::end(&file).unwrap_or_default());
+        Ok(Reply::Written { text: read.await.unwrap_or_default() })
     }
 
     pub async fn save_worktree_setup(&self, project: ProjectId, setup: WorktreeSetup) -> Answered {
@@ -3436,6 +3459,11 @@ impl Worker {
             Message::GivenBy { thread, reply } => {
                 let _ = reply.send(Ok(self.tasks.parent_of(thread)));
             }
+            Message::WrittenTo { thread, id, reply } => {
+                let tasks = self.state.threads.get(&thread).map_or(&[][..], |it| &it.background);
+                let task = tasks.iter().find(|it| it.id == id);
+                let _ = reply.send(Ok(task.and_then(|it| it.file.as_ref()).map(PathBuf::from)));
+            }
             Message::ProjectOf { thread, reply } => {
                 let found = self.state.threads.get(&thread).ok_or(Failure::from(Reason::NoThread));
                 let _ = reply.send(found.and_then(|it| {
@@ -4235,7 +4263,9 @@ impl Worker {
     fn prompt(&self, thread: ThreadId, text: &str, attachments: &[Attachment]) -> anyhow::Result<Prompt> {
         let of = self.state.threads.get(&thread).map(|it| (it.account.clone(), it.project));
         let known = of.map_or(&[][..], |it| self.known_skills(&it));
-        Ok(Prompt::new(&told_quotes(text), attachments)?.call(known))
+        let mut prompt = Prompt::new(&told_quotes(text), attachments)?;
+        prompt.text.push_str(&crate::documents::told(&self.profile.attachments(), attachments));
+        Ok(prompt.call(known))
     }
 
     fn deliver(&mut self, thread: ThreadId, text: &str, attachments: &[Attachment]) {
@@ -5091,7 +5121,7 @@ impl Worker {
             let instance = self.instances;
             let (events, reports) = mpsc::channel(256);
             let session = provider.open(&spec, events)?;
-            tokio::spawn(collect(id, instance, reports, self.inbox.clone()));
+            tokio::spawn(collect(id, instance, reports, self.inbox.clone(), self.attachments.clone()));
             self.sessions.insert(id, Open { instance, spec, session, used: Instant::now() });
         }
         let open = self.sessions.get_mut(&id).context("the session did not open")?;
@@ -5501,8 +5531,11 @@ async fn collect(
     instance: u64,
     mut reports: mpsc::Receiver<ProviderEvent>,
     inbox: mpsc::Sender<Message>,
+    attachments: Attachments,
 ) {
     let mut held: Option<(ItemId, String)> = None;
+    // What each tool call gave back, as it may be told of again.
+    let mut images: HashMap<String, Vec<Attachment>> = HashMap::new();
     let mut since = Instant::now();
     loop {
         let next = match &held {
@@ -5527,7 +5560,24 @@ async fn collect(
                 held = Some((id, text));
                 since = Instant::now();
             }
-            Ok(Some(event)) => {
+            Ok(Some(ProviderEvent::Pictures { call, all })) => {
+                let mut kept = Vec::new();
+                for (at, picture) in all.into_iter().enumerate() {
+                    let name = format!("image-{}", at + 1);
+                    if let Ok(Reply::Attached { attachment }) =
+                        attachments.keep(name, picture.0, false, false).await
+                    {
+                        kept.push(attachment);
+                    }
+                }
+                images.insert(call, kept);
+            }
+            Ok(Some(mut event)) => {
+                if let ProviderEvent::Item { kind: ItemKind::Tool(tool), .. } = &mut event
+                    && let Some(kept) = images.get(&tool.call)
+                {
+                    tool.images.clone_from(kept);
+                }
                 if inbox.send(Message::Provider { thread, instance, event }).await.is_err() {
                     return;
                 }

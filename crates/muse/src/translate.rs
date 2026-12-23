@@ -254,6 +254,7 @@ impl Translator {
                 self.beyond.push(Background {
                     id: name.clone(),
                     call: Some(tool.call.clone()),
+                    file: None,
                     title: tool.title.clone(),
                     class: tool.class,
                     since: 0,

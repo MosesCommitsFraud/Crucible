@@ -10,6 +10,7 @@ mod chores;
 mod classes;
 mod clones;
 mod connection;
+mod documents;
 mod drives;
 mod elsewhere;
 mod engine;
@@ -63,6 +64,7 @@ mod tuning;
 mod vm;
 mod watch;
 mod writing;
+mod written;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, TryLockError};

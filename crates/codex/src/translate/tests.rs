@@ -168,6 +168,23 @@ fn commands_say_what_they_do() {
 }
 
 #[test]
+fn images_of_tools_are_known() {
+    let mut codex = working();
+    let content = json!([{ "type": "text", "text": "Taken" }, { "type": "image", "data": "AQI=", "mimeType": "image/png" }]);
+    let item = json!({ "id": "m", "type": "mcpToolCall", "server": "page", "tool": "picture", "status": "completed",
+        "result": { "content": content } });
+    let events = note(&mut codex, "item/completed", json!({ "item": item }));
+    let all = vec![crucible_proto::Blob(vec![1, 2])];
+    assert_eq!(events[0], ProviderEvent::Pictures { call: "m".into(), all });
+    assert_eq!(tool(&events[1]).output, "Taken");
+
+    let item = json!({ "id": "v", "type": "imageView", "path": "/work/shots/a.png", "status": "completed" });
+    let events = note(&mut codex, "item/completed", json!({ "item": item }));
+    let [image] = &tool(&events[0]).images[..] else { panic!("{events:?}") };
+    assert_eq!((image.name.as_str(), image.path.as_str()), ("a.png", "/work/shots/a.png"));
+}
+
+#[test]
 fn every_changed_file_has_its_own_diff() {
     let mut codex = working();
     let changes = json!([

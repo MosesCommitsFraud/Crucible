@@ -285,6 +285,18 @@ pub fn clip(text: &str) -> String {
     format!("{}\n… {} more bytes", &text[..end], text.len() - end)
 }
 
+/// The images among the parts of what a tool gave back, as MCP and Anthropic write them.
+pub fn pictures(content: &serde_json::Value) -> Vec<crucible_proto::Blob> {
+    /// More than these are seldom looked at.
+    const MOST: usize = 8;
+    let parts = content.as_array().into_iter().flatten();
+    // The protocol of Zed puts each of them into another one.
+    let parts = parts.map(|it| if it["type"] == "content" { &it["content"] } else { it });
+    let images = parts.filter(|it| it["type"] == "image");
+    let data = images.map(|it| if it["data"].is_string() { &it["data"] } else { &it["source"]["data"] });
+    data.filter_map(|it| serde_json::from_value(it.clone()).ok()).take(MOST).collect()
+}
+
 /// Milliseconds since 1970, as the protocol counts time.
 pub fn now() -> Time {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);

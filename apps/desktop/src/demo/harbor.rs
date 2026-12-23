@@ -116,6 +116,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("harbor-sent", sent),
     ("harbor-pictured", pictured),
+    ("harbor-given", given),
     ("harbor-played", played),
     ("harbor-played-large", played_large),
     ("harbor-new", |app| seed(app)),
@@ -486,6 +487,9 @@ pub const SCENES: &[Scene] = &[
         background(app, 3);
         helped(app);
         app.background = true;
+        let said = "  VITE v7.3.1  ready in 412 ms\n\n  ➜  Local:   http://localhost:5173/\n\
+            09:41:07 [vite] hmr update /src/queue.ts";
+        app.written.insert("b3".into(), said.into());
     }),
     ("harbor-workflow", |app| {
         background(app, 1);
@@ -690,6 +694,7 @@ fn tool(at: Time, took: Time, class: ToolClass, title: &str, output: &str) -> (T
         diff: None,
         state: ToolState::Done,
         parent: None,
+        images: Vec::new(),
     };
     (at, took, ItemKind::Tool(tool))
 }
@@ -1499,6 +1504,7 @@ fn background(app: &mut App, count: usize) {
     let task = |(id, title, class, since): (&str, &str, ToolClass, Time)| Background {
         id: id.into(),
         call: None,
+        file: None,
         title: title.into(),
         class,
         since: NOW - since,
@@ -1548,6 +1554,7 @@ fn helped(app: &mut App) -> ItemId {
         diff: None,
         state,
         parent: (call != task).then(|| task.to_owned()),
+        images: Vec::new(),
     };
     let said = |text: &str| ItemKind::Said { text: text.into(), parent: task.into() };
     let prompt = "Read `src/queue.ts` and look for edits that can overtake each other on reconnect.";
@@ -1798,6 +1805,31 @@ fn played_large(app: &mut App) {
     played(app);
     let film = app.attached().first().expect("it was attached").clone();
     app.enlarge(film);
+}
+
+/// A tool that gave back pictures, in its open step.
+fn given(app: &mut App) {
+    let held = fill(app);
+    let id = titled(app, "Fix the flaky checkout test").expect("it is one of the threads");
+    let conversation = held.iter().find(|it| it.0 == id).map(|it| it.1.clone());
+    let mut conversation = conversation.expect("it was said");
+    let images = vec![picture("image-1", (960, 600)), picture("image-2", (360, 640))];
+    app.pictures.start(std::sync::Arc::new(|| {}));
+    let tool = conversation.items.iter_mut().rev().find_map(|it| match &mut it.kind {
+        ItemKind::Tool(tool) if tool.diff.is_none() => Some(tool),
+        _ => None,
+    });
+    if let Some(tool) = tool {
+        let title = "Take a picture of the page".into();
+        (tool.class, tool.title, tool.output) = (ToolClass::Other, title, String::new());
+        tool.images.clone_from(&images);
+    }
+    app.open(id);
+    for image in &images {
+        let _ = app.pictures.get(&image.path).map(|it| it.wait().is_ok());
+    }
+    app.hear(News::Conversation(id, conversation));
+    app.chat.open_all();
 }
 
 /// An answer that shows a picture among its words.

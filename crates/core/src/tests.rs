@@ -109,6 +109,7 @@ fn tool(state: ToolState) -> ItemKind {
         diff: None,
         state,
         parent: None,
+        images: Vec::new(),
     })
 }
 
@@ -659,6 +660,7 @@ fn what_goes_on_in_the_background_is_known_and_ends_with_the_session() {
     let mut world = World::new();
     let mut tasks = vec![Background {
         call: None,
+        file: None,
         id: "b1".into(),
         title: "npm run dev".into(),
         class: ToolClass::Command,

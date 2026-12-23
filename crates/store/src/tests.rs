@@ -239,6 +239,21 @@ fn attachments_are_found_where_they_are_sent_or_waiting() {
         }));
     }
     assert_eq!(world.store.attachments().unwrap(), ["/sent", "/waiting"].map(String::from).into());
+    let tool = Tool {
+        call: "a".into(),
+        name: "Read".into(),
+        class: ToolClass::Read,
+        title: "a.png".into(),
+        input: Default::default(),
+        output: String::new(),
+        diff: None,
+        state: ToolState::Done,
+        parent: None,
+        images: vec![Attachment { name: "it".into(), path: "/given".into(), image: true }],
+    };
+    let event = ProviderEvent::Item { id: ItemId::new(), kind: ItemKind::Tool(tool) };
+    world.step(Input::Provider { thread: world.thread, generation: 0, event });
+    assert!(world.store.attachments().unwrap().contains("/given"));
 }
 
 #[test]

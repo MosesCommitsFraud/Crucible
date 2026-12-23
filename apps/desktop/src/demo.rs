@@ -450,6 +450,7 @@ const OWN: &[Scene] = &[
             diff: None,
             state: ToolState::Failed,
             parent: None,
+            images: Vec::new(),
         };
         let words = "Prüfe, ob der Logger auch unter Windows alles schreibt.".into();
         let kinds = [ItemKind::User { text: words, attachments: Vec::new() }, ItemKind::Tool(step)];
@@ -2988,6 +2989,7 @@ fn filled(app: &mut App, open: Option<Part>) {
         diff: None,
         state: ToolState::Done,
         parent: None,
+        images: Vec::new(),
     };
     let reading = reading.map(|it| tool(ToolClass::Read, it.0, it.1));
     let running = running.map(|it| tool(ToolClass::Command, it.0, it.1));
@@ -3063,6 +3065,7 @@ fn changed_files(app: &mut App) {
             diff: Some(format!("--- {from}\n+++ b/{path}\n{at}\n{lines}")),
             state: ToolState::Done,
             parent: None,
+            images: Vec::new(),
         };
         let kind = ItemKind::Tool(tool);
         items.push(Item { id: ItemId::new(), thread, turn: turn.id, started: None, ended: None, kind });
@@ -3087,6 +3090,7 @@ fn work(app: &mut App) {
     if let Some(thread) = app.open.and_then(|it| app.state.threads.get_mut(&it)) {
         let task = |id: &str, title: &str, since| Background {
             call: None,
+            file: None,
             id: id.into(),
             title: title.into(),
             class: ToolClass::Command,
@@ -3118,6 +3122,7 @@ fn work(app: &mut App) {
         diff: None,
         state,
         parent: None,
+        images: Vec::new(),
     };
     let plan = "- [x] Ursache finden\n- [x] `main` anpassen\n- [~] Andere Programme im Repository prüfen\n- [ ] Eintrag im Changelog ergänzen";
     let tools = [
@@ -3662,6 +3667,7 @@ fn conversation(app: &mut App, state: TurnState) {
         diff: None,
         state: ToolState::Done,
         parent: None,
+        images: Vec::new(),
     };
     let mut items = vec![
         item(ItemKind::User { text: "Der Logger verliert beim Beenden die letzten Zeilen. Finde heraus, warum, und behebe es.".into(), attachments: Vec::new() }),

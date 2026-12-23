@@ -57,7 +57,7 @@ impl<S: 'static> Rows<'_, S> {
         let key = format!("step-{id}");
         let readable = match (kind, tool) {
             (ItemKind::Thinking { text, .. }, _) => !text.trim().is_empty(),
-            (_, Some(tool)) if tool.diff.is_some() => true,
+            (_, Some(tool)) if tool.diff.is_some() || !tool.images.is_empty() => true,
             (_, Some(tool)) if tool.class == ToolClass::Command => !running || !tool.output.trim().is_empty(),
             (_, Some(tool)) => !tool.output.trim().is_empty(),
             _ => false,
@@ -77,7 +77,7 @@ impl<S: 'static> Rows<'_, S> {
             (ItemKind::Thinking { text, done }, _) => self.thought(id, text, *done),
             (_, Some(tool)) if tool.class == ToolClass::Todo => self.todos(tool),
             (_, Some(tool)) if tool.diff.is_some() => self.change(state, id, tool),
-            (_, Some(tool)) => self.output(id, tool),
+            (_, Some(tool)) => self.output(state, id, tool),
             _ => col(),
         });
         self.opening(head, key, body, if inner { Step::INNER_EDGE } else { Step::EDGE })

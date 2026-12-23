@@ -141,6 +141,20 @@ fn a_failed_command_keeps_its_output() {
 }
 
 #[test]
+fn the_images_a_tool_gave_back_come_before_it() {
+    let mut run = Run::new();
+    run.message("a");
+    run.tool("t1", "Read", &json!({ "file_path": "a.png" }));
+    let source = json!({ "type": "base64", "media_type": "image/png", "data": "AQI=" });
+    let content = json!([{ "type": "image", "source": source }, { "type": "text", "text": "[1x1]" }]);
+    let result = json!({ "type": "tool_result", "tool_use_id": "t1", "content": content });
+    let events = run.read(json!({ "type": "user", "message": { "content": [result] } })).events;
+    let all = vec![crucible_proto::Blob(vec![1, 2])];
+    assert_eq!(events[0], ProviderEvent::Pictures { call: "t1".into(), all });
+    assert_eq!(last_tool(&events).output, "[1x1]");
+}
+
+#[test]
 fn the_tools_of_a_subagent_name_their_parent() {
     let mut run = Run::new();
     let content = json!([
@@ -407,6 +421,56 @@ fn background_work_is_known_until_the_list_is_empty() {
     assert!(tasks(json!([])).is_empty());
     let stop = protocol::stop_task("i", "b1");
     assert!(stop.contains("\"subtype\":\"stop_task\"") && stop.contains("\"task_id\":\"b1\""));
+}
+
+#[test]
+fn a_command_in_the_background_says_which_file_it_writes_to() {
+    let folder = std::env::temp_dir().join("tasks");
+    let file = |id: &str| folder.join(format!("{id}.output")).to_string_lossy().into_owned();
+    let said = |id: &str, how: &str| {
+        format!("Command {how}. Output is being written to: {}. You will be notified.", file(id))
+    };
+    let mut run = Run::new();
+    run.message("a");
+    let known = |events: &[ProviderEvent]| {
+        let known = events.iter().find_map(|it| match it {
+            ProviderEvent::Background(tasks) => Some(tasks.iter().map(|it| it.file.clone()).collect()),
+            _ => None,
+        });
+        known.unwrap_or_else(Vec::new)
+    };
+    let tasks = |ids: &[&str]| {
+        let tasks: Vec<_> = ids
+            .iter()
+            .map(|it| json!({ "task_id": it, "task_type": "local_bash", "description": "x" }))
+            .collect();
+        json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": tasks })
+    };
+    let begin = |run: &mut Run, call: &str, id: &str| {
+        run.tool(call, "Bash", &json!({ "command": "npm run dev" }));
+        run.read(json!({ "type": "system", "subtype": "task_started", "task_id": id, "tool_use_id": call }));
+    };
+    let ends = |run: &mut Run, call: &str, content: String| {
+        let result = json!({ "type": "tool_result", "tool_use_id": call, "content": content });
+        run.read(json!({ "type": "user", "message": { "content": [result] } })).events
+    };
+    // The list may come before the result or after it.
+    begin(&mut run, "c1", "b1");
+    assert_eq!(known(&run.read(tasks(&["b1"])).events), [None]);
+    assert_eq!(
+        known(&ends(&mut run, "c1", said("b1", "running in background with ID: b1"))),
+        [Some(file("b1"))]
+    );
+    begin(&mut run, "c2", "b2");
+    ends(&mut run, "c2", said("b2", "was moved to the background (ID: b2) after running for 180s"));
+    assert_eq!(known(&run.read(tasks(&["b1", "b2"])).events), [Some(file("b1")), Some(file("b2"))]);
+    // Any command can print that, also with the name of another task.
+    begin(&mut run, "c3", "b3");
+    let printed = ["b2", "b4"].map(|it| said(it, "says")).join("\n");
+    assert_eq!(known(&ends(&mut run, "c3", printed)), []);
+    let elsewhere = "Output is being written to: secrets/b3.output.".to_owned();
+    begin(&mut run, "c4", "b3");
+    assert_eq!(known(&ends(&mut run, "c4", elsewhere)), []);
 }
 
 #[test]

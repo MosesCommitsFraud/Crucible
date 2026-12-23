@@ -85,6 +85,7 @@ fn tool(call: &str, class: ToolClass, state: ToolState) -> Tool {
         diff: None,
         state,
         parent: None,
+        images: Vec::new(),
     }
 }
 

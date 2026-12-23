@@ -543,6 +543,7 @@ impl Talk {
                 diff: None,
                 state: ToolState::Running,
                 parent,
+                images: Vec::new(),
             };
             let id = ItemId::new();
             step.events.push(ProviderEvent::Item { id, kind: ItemKind::Tool(tool.clone()) });
@@ -612,7 +613,14 @@ impl Talk {
             return;
         }
         let call = Some(self.children.get(id).map_or(id, |it| it).to_owned());
-        self.background.push(Background { id: id.into(), call, title: title.into(), class, since: now() });
+        self.background.push(Background {
+            id: id.into(),
+            call,
+            file: None,
+            title: title.into(),
+            class,
+            since: now(),
+        });
         step.events.push(ProviderEvent::Background(self.background.clone()));
     }
 

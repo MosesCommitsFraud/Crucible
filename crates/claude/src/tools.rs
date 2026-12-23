@@ -78,6 +78,16 @@ pub fn output(content: &Value) -> String {
     clip(text)
 }
 
+/// The task and the file that the result of a command names which goes on in the background.
+pub fn file(result: &str) -> Option<(&str, &str)> {
+    const ENDS: &str = ".output";
+    let rest = result.split_once("Output is being written to: ")?.1.lines().next()?;
+    let file = &rest[..rest.find(ENDS)? + ENDS.len()];
+    let (folder, name) = file.rsplit_once(['/', '\\'])?;
+    let in_tasks = folder.ends_with("tasks") && Path::new(file).is_absolute();
+    in_tasks.then_some((name.strip_suffix(ENDS)?, file))
+}
+
 /// The change as a unified diff, from the structured part of an edit's result.
 pub fn diff(result: &Value, path: &str) -> Option<String> {
     if result["type"] == "create" {

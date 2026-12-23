@@ -234,7 +234,15 @@ fn a_call_stays_one_entry_until_it_is_done() {
     assert_eq!((ended.name.as_str(), ended.title.as_str()), ("bash", "cargo test"));
     assert_eq!((ended.output.as_str(), ended.state), ("ok", ToolState::Done));
     // Nothing new, nothing to say.
-    assert!(update(&mut agent, done).is_empty());
+    assert!(update(&mut agent, done.clone()).is_empty());
+    // An image is, even where no word changes.
+    let image = json!({ "type": "image", "data": "AQI=", "mimeType": "image/png" });
+    let mut more = done;
+    more["content"].as_array_mut().unwrap().push(json!({ "type": "content", "content": image }));
+    let events = update(&mut agent, more);
+    let all = vec![Blob(vec![1, 2])];
+    assert_eq!(events[0], ProviderEvent::Pictures { call: "c".into(), all });
+    assert_eq!(tool(&events[1]).output, "ok");
 }
 
 #[test]

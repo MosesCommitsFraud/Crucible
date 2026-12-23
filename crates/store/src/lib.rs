@@ -268,8 +268,13 @@ impl Store {
             ItemKind::Page(page) => Some(page.path),
             _ => None,
         });
+        let tools: Vec<Item> = self.all("SELECT data FROM items WHERE data LIKE '%\"images\":[%'")?;
+        let tools = tools.into_iter().filter_map(|it| match it.kind {
+            ItemKind::Tool(tool) => Some(tool.images),
+            _ => None,
+        });
         let waiting = threads.into_iter().flat_map(|it| it.queue).map(|it| it.attachments);
-        Ok(sent.chain(waiting).flatten().map(|it| it.path).chain(pages).collect())
+        Ok(sent.chain(waiting).chain(tools).flatten().map(|it| it.path).chain(pages).collect())
     }
 
     fn items(&self, thread: ThreadId) -> Result<Vec<Item>> {

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crucible_agent::{clip, inside};
-use crucible_proto::{ItemKind, Tool, ToolClass, ToolState};
+use crucible_proto::{Attachment, ItemKind, Tool, ToolClass, ToolState};
 use serde_json::{Value, json};
 
 pub fn text(value: &Value) -> &str {
@@ -71,7 +71,11 @@ pub fn kinds(item: &Value, workdir: &Path, done: bool) -> Vec<ItemKind> {
             vec![ItemKind::Tool(Tool { input, ..tool("Agent", ToolClass::Task, task.into()) })]
         }
         "imageView" => {
-            vec![ItemKind::Tool(tool("Image", ToolClass::Read, inside(text(&item["path"]), workdir)))]
+            let path = text(&item["path"]);
+            let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+            let image = Attachment { name: name.into(), path: path.into(), image: true };
+            let tool = tool("Image", ToolClass::Read, inside(path, workdir));
+            vec![ItemKind::Tool(Tool { images: vec![image], ..tool })]
         }
         "contextCompaction" if done => {
             vec![ItemKind::Notice { text: crucible_proto::COMPACTED.into() }]
@@ -103,6 +107,7 @@ pub fn plan(params: &Value) -> ItemKind {
         diff: None,
         state: ToolState::Done,
         parent: None,
+        images: Vec::new(),
     })
 }
 
@@ -123,6 +128,7 @@ fn tool(item: &Value, name: &str, class: ToolClass, title: String) -> Tool {
         diff: None,
         state,
         parent: None,
+        images: Vec::new(),
     }
 }
 

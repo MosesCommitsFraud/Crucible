@@ -30,6 +30,7 @@ crucible-pty.workspace = true
 crucible-running.workspace = true
 crucible-store.workspace = true
 crucible-term.workspace = true
+flate2.workspace = true
 image.workspace = true
 log.workspace = true
 serde.workspace = true

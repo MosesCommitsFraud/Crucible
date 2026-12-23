@@ -59,11 +59,12 @@ impl<S: 'static> Rows<'_, S> {
     }
 
     /// What a tool gave back. A command stands above that as a whole, because its line may have cut it off.
-    pub(crate) fn output(&self, id: ItemId, tool: &Tool) -> El {
+    pub(crate) fn output(&self, state: &S, id: ItemId, tool: &Tool) -> El {
         let (theme, texts) = (&self.look.theme, self.look.texts);
         let shown = end_of(tool.output.trim_end(), SHOWN_OUTPUT);
         let running = tool.state == ToolState::Running;
-        let shown = if shown.is_empty() && !running { texts.no_output } else { shown };
+        let shown =
+            if shown.is_empty() && !running && tool.images.is_empty() { texts.no_output } else { shown };
         let font = theme.fonts.output();
         let code = |said: &str, color| {
             text(said.to_owned()).font(font).color(color).wrap().wrap_anywhere().selectable(true)
@@ -91,7 +92,9 @@ impl<S: 'static> Rows<'_, S> {
                 .child(col().w_full().px(12.0).py(6.0).child(code(shown, theme.muted)))
         });
         let handle = (shown.lines().count() as f32 * font.line_height > OUTPUT).then(|| self.height_of(id));
-        self.boxed().key(format!("output-{id}")).children(command).children(said).children(handle)
+        let images = (!tool.images.is_empty()).then(|| self.given(state, &tool.images));
+        let output = self.boxed().key(format!("output-{id}")).children(command).children(said);
+        output.children(handle).children(images)
     }
 
     /// What the output is made higher or lower by, below it.

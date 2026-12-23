@@ -212,6 +212,7 @@ mod tests {
         let task = |since| Background {
             id: String::new(),
             call: None,
+            file: None,
             title: String::new(),
             class: Default::default(),
             since,

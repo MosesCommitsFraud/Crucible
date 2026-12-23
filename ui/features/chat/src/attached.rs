@@ -109,6 +109,17 @@ impl<S: 'static> Rows<'_, S> {
         })
     }
 
+    /// The images that a tool gave back.
+    pub(crate) fn given(&self, state: &S, all: &[Attachment]) -> El {
+        let images = all.iter().map(|it| {
+            let image = self.loaded(state, it);
+            let size = image.as_ref().and_then(Image::intrinsic_size).unwrap_or([HIGHEST, HIGHEST]);
+            let [wide, high] = alone(size, FRAME.min(self.wide / 2.0));
+            self.image(it, image).size(wide, high).radius(TIGHT)
+        });
+        row().key("images").w_full().padding(APART).gap(APART).flex_wrap().children(images)
+    }
+
     fn film(&self, state: &S, it: &Attachment, wide: f32) -> Option<El> {
         let film = (self.access.film)(state, self.look, &it.path, [wide, (wide * FILM).round()])?;
         Some(film.key(it.path.clone()))

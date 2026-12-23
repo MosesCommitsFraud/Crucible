@@ -762,6 +762,11 @@ async fn read(
                 later(message.id, &outgoing, engine::listening(thread));
                 continue;
             }
+            Call::Written { thread, task } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move { engine.written(thread, task).await });
+                continue;
+            }
             Call::EndProgram { thread, pid, since } => engine::end_program(thread, pid, since).await,
             Call::ReachRepository { address } => {
                 later(message.id, &outgoing, async move {

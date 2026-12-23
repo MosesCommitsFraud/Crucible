@@ -1,6 +1,6 @@
 //! Everyone who works for a thread, in a tab beside it.
 
-use crucible_proto::ItemKind;
+use crucible_proto::{ItemKind, ThreadId};
 use rune::Key;
 
 use super::{Window, scene, texts};
@@ -77,6 +77,22 @@ fn the_background_work_closes_with_its_last_task() {
     });
     window.settle();
     assert!(!window.shows(texts().background_title));
+}
+
+#[test]
+fn a_command_shows_what_it_wrote_to_its_file() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-background-details"));
+    window.settle();
+    assert!(window.shows("hmr update"));
+    window.rt.update(|app, _| {
+        let open = app.open.unwrap();
+        let lines: Vec<String> = (1..=20).map(|it| format!("line-{it}.")).collect();
+        app.saw_written(open, "b3".into(), lines.join("\n") + "\n\n");
+        app.saw_written(ThreadId::new(), "b1".into(), "of another thread".into());
+    });
+    window.settle();
+    assert!(window.shows("line-20.") && window.shows("line-9.") && !window.shows("line-8."));
+    assert!(!window.shows("of another thread"));
 }
 
 #[test]

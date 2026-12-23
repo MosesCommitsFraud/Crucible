@@ -3,7 +3,7 @@
 //!
 //! `think <text>`, `say <text>`, `tool <command>`, `ask <command>`, `wait` (until stopped), `ignore stops`,
 //! `slowly <text>` (100 words a second), `limit <milliseconds>` (until it starts over), `fail <error>`, `crash`, `server <name>` (one that
-//! wants a sign-in), `crucible` (says the token of Crucible's own
+//! wants a sign-in), `background <title>`, `writes <file>` (what that writes to), `crucible` (says the token of Crucible's own
 //! tools). Any other line is repeated as the answer.
 
 use std::sync::Arc;
@@ -267,10 +267,16 @@ impl Actor {
                     self.background.push(Background {
                         id: ItemId::new().to_string(),
                         call: None,
+                        file: None,
                         title: rest.into(),
                         class: ToolClass::Command,
                         since: 0,
                     });
+                    self.emit(ProviderEvent::Background(self.background.clone())).await;
+                }
+                // The last one in the background writes there.
+                "writes" => {
+                    self.background.last_mut().into_iter().for_each(|it| it.file = Some(rest.into()));
                     self.emit(ProviderEvent::Background(self.background.clone())).await;
                 }
                 "skill" => {
@@ -349,6 +355,7 @@ impl Actor {
                 diff: None,
                 state,
                 parent: None,
+                images: Vec::new(),
             })
         };
         self.emit(ProviderEvent::Item { id, kind: tool(ToolState::Running, "") }).await;

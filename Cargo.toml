@@ -40,6 +40,7 @@ crucible-term = { path = "crates/term" }
 crucible-files = { path = "ui/features/files" }
 crucible-terminal = { path = "ui/features/terminal" }
 crucible-theme = { path = "ui/theme" }
+flate2 = "1.1"
 fs4 = "1.1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "pnm", "webp"] }

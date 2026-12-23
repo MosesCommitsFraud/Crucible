@@ -58,15 +58,15 @@ pub fn linked(app: &App, link: LinkKey, texts: &Texts) -> Vec<Item> {
 }
 
 /// Where something was said.
-pub fn said(app: &App, line: &SaidLine, texts: &Texts) -> Option<Item> {
+pub fn said(app: &App, line: &SaidLine, words: &str, texts: &Texts) -> Option<Item> {
     let of = app.state.threads.get(&line.thread)?;
     let mut item = thread(app, of, None, texts);
     if let Some(project) = overview::project(app, of) {
         item = item.about(&*project.name);
     }
-    let (thread, said) = (line.thread, line.item);
+    let (said, words) = (line.clone(), words.to_owned());
     item.does =
-        Item::act("", &icons::MESSAGE_SQUARE, "", move |app, _, tx| app.open_said(thread, said, tx)).does;
+        Item::act("", &icons::MESSAGE_SQUARE, "", move |app, _, tx| app.open_said(&said, &words, tx)).does;
     Some(item.below(Below::Said(line.text.clone(), line.own)))
 }
 

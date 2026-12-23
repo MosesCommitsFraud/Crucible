@@ -4,7 +4,7 @@
 use crucible_kit::{Look, Texts};
 use crucible_proto::ProjectId;
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, ScrollSpec, Tx, col, icon, row, text};
+use rune::{Cursor, El, Icon, ScrollSpec, col, icon, row, text};
 use rune_kit::Checkbox;
 
 use super::Scope;
@@ -49,30 +49,29 @@ impl App {
     }
 
     /// Leaves out what is on these. A project that is on no other is not chosen any more.
-    pub fn leave_out(&mut self, without: Vec<Home>, tx: &mut Tx) {
+    pub fn leave_out(&mut self, without: Vec<Home>) {
         let nothing = self.homes().iter().all(|it| without.contains(it));
-        self.list.only.without = without;
+        self.limit(Only { without, ..self.list.only.clone() });
         let mut projects = self.list.only.projects.clone();
         if !nothing {
             projects.retain(|it| self.lists_project(*it));
         }
-        self.limit(Only { projects, ..self.list.only.clone() });
-        tx.scroll_to_y("column", 0.0);
+        self.limit_to(projects);
     }
 
-    fn turn_home(&mut self, home: &Home, tx: &mut Tx) {
+    fn turn_home(&mut self, home: &Home) {
         let mut without = self.list.only.without.clone();
         match without.iter().position(|it| it == home) {
             Some(at) => _ = without.remove(at),
             None => without.push(home.clone()),
         }
-        self.leave_out(without, tx);
+        self.leave_out(without);
     }
 
-    fn turn_all_homes(&mut self, tx: &mut Tx) {
+    fn turn_all_homes(&mut self) {
         let limited = self.homes().iter().any(|it| self.list.only.without.contains(it));
         let without = if limited { Vec::new() } else { self.homes() };
-        self.leave_out(without, tx);
+        self.leave_out(without);
     }
 }
 
@@ -109,7 +108,7 @@ pub(super) fn filter(app: &App, scope: &Scope, look: &Look) -> Option<El> {
                 .then(|| text(texts.this_machine).key("own").font(font::SMALL).color(t.muted_foreground));
             let glyph = sign(app.picture_of(&home), 14.0, look);
             let (said, check) = (app.name_of(&home), Checkbox::new(shown.contains(&home)));
-            let turn = move |app: &mut App, tx: &mut Tx| app.turn_home(&home, tx);
+            let turn = move |app: &mut App| app.turn_home(&home);
             choice(&format!("computer-{at}"), check, &said, look, turn)
                 .child(glyph)
                 .child(name(&said, look))
@@ -158,9 +157,9 @@ fn choice(
     check: Checkbox,
     said: &str,
     look: &Look,
-    turn: impl Fn(&mut App, &mut Tx) + Clone + 'static,
+    turn: impl Fn(&mut App) + Clone + 'static,
 ) -> El {
-    let check = check.label(said).hide_label().on_toggle_tx(turn.clone()).build(&look.theme.kit);
+    let check = check.label(said).hide_label().on_toggle(turn.clone()).build(&look.theme.kit);
     // It can be hit as large as the line is high.
     let check = check.key("take").padding(4.0).mx(-4.0).my(-4.0);
     line(key, look).child(check).on_press(turn)

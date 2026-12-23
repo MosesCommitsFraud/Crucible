@@ -210,7 +210,7 @@ fn said(app: &App, palette: &Palette, words: &str, listed: &[Group], texts: &Tex
     let mut known: Vec<String> = listed.iter().flat_map(|it| &it.items).map(|it| it.key.clone()).collect();
     let mut items = Vec::new();
     for line in &said.lines {
-        let Some(item) = places::said(app, line, texts).filter(|it| !known.contains(&it.key)) else {
+        let Some(item) = places::said(app, line, words, texts).filter(|it| !known.contains(&it.key)) else {
             continue;
         };
         known.push(item.key.clone());

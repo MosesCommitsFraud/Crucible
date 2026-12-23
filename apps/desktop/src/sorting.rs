@@ -2,10 +2,11 @@
 //!
 //! Threads go by their last work unless they are pinned. So dragging one between pinned threads pins it there, and
 //! dragging it onto another thread or the heading of its project lets go of it. Where nothing is pinned yet, a
-//! line above all projects takes the first one.
+//! line above all projects takes the first one. On the folder of another project it is asked to move there.
 
 use crucible_kit::Look;
 use crucible_proto::{ProjectId, Thread, ThreadId};
+use crucible_theme::size;
 use rune::{DragPayload, El, PayloadHover, PointerEvent, Tx, col, el};
 
 use crate::app::App;
@@ -56,6 +57,7 @@ impl App {
             (Row::Thread(moved), Row::Top(project)) => {
                 let own = |it: &Thread| it.project.is_some_and(|it| self.is_same(it, project));
                 thread(moved).is_some_and(|it| it.pinned && own(it))
+                    || self.moves_to(moved, project).is_some()
             }
             (Row::Thread(moved), Row::Thread(target)) if moved != target => {
                 let (Some(moved), Some(target)) = (thread(moved), thread(target)) else { return false };
@@ -68,6 +70,11 @@ impl App {
     fn move_row(&mut self, moved: Row, (target, below): Place) {
         if !self.can_move(moved, target) {
             return;
+        }
+        if let (Row::Thread(thread), Row::Top(folder)) = (moved, target)
+            && let Some(project) = self.moves_to(thread, folder)
+        {
+            return self.ask_to_relocate_to(thread, Some(project));
         }
         match (moved, target) {
             (Row::Project(moved), Row::Project(target)) => {
@@ -104,9 +111,14 @@ pub fn sortable(app: &App, row: Row, element: El, look: &Look) -> El {
         Row::Project(_) | Row::Pins => return element,
         Row::Thread(_) => row,
     };
+    drags(dragged, element)
+}
+
+/// Lets a row be dragged away, also where it takes no others.
+pub fn drags(row: Row, element: El) -> El {
     element
-        .drag_payload(dragged)
-        .on_payload_drag_start(move |app: &mut App, _, _| app.list.dragged = Some(dragged))
+        .drag_payload(row)
+        .on_payload_drag_start(move |app: &mut App, _, _| app.list.dragged = Some(row))
         .on_payload_drag_end(|app: &mut App, _, _| (app.list.dragged, app.list.over) = (None, None))
 }
 
@@ -116,7 +128,16 @@ pub fn takes(app: &App, row: Row, element: El, look: &Look) -> El {
     let wants = move |app: &App, payload: &DragPayload| {
         payload.downcast_ref::<Row>().is_some_and(|it| app.can_move(*it, row))
     };
-    let line = app.list.over.filter(|it| it.0 == row).map(|(_, below)| {
+    let over = app.list.over.filter(|it| it.0 == row);
+    let into = match (row, app.list.dragged) {
+        (Row::Top(folder), Some(Row::Thread(thread))) => app.moves_to(thread, folder).is_some(),
+        _ => false,
+    };
+    let around = over.filter(|_| into).map(|_| {
+        let around = el().key("moves-here").absolute(0.0, 0.0).w_full().h_full().a11y_hidden();
+        around.radius(size::CONTROL_RADIUS).border(1.0, look.theme.t.primary.alpha(0.7))
+    });
+    let line = over.filter(|_| !into).map(|(_, below)| {
         let below = below || matches!(row, Row::Top(_));
         let line = el().key("goes-here").h(2.0).radius(1.0).fill(look.theme.frame_text).a11y_hidden();
         let place = col().key("between").absolute(0.0, 0.0).w_full().h_full();
@@ -136,6 +157,7 @@ pub fn takes(app: &App, row: Row, element: El, look: &Look) -> El {
             }
         })
         .children(line)
+        .children(around)
 }
 
 #[cfg(test)]

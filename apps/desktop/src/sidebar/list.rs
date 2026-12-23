@@ -2,6 +2,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
+use std::time::Duration;
 
 use crucible_kit::Look;
 use crucible_proto::{Thread, ThreadId};
@@ -12,8 +13,11 @@ use super::{RING, folder, parts, row as thread, small, unsent};
 use crate::app::{App, Connection};
 use crate::making;
 use crate::overview::{self, Grouping, Shelf};
+use crate::prefetch;
 use crate::said;
-use crate::sorting::{Row, sortable, takes};
+use crate::shifts;
+use crate::sorting::{self, Row, sortable, takes};
+use crate::sweep;
 
 /// How many threads that were put away are shown at first.
 const SHELF: usize = 10;
@@ -23,7 +27,7 @@ const DEEPER: usize = 25;
 pub fn list(app: &App, look: &Look) -> El {
     let search = app.list.search.text.trim();
     let list = if search.is_empty() { overview(app, look) } else { results(app, search, look) };
-    col()
+    let list = col()
         .key("threads")
         .w_full()
         .grow(1.0)
@@ -38,17 +42,26 @@ pub fn list(app: &App, look: &Look) -> El {
         .focus_group()
         .focus_group_active(app.thread().map(|it| it.id.to_string()).unwrap_or_default())
         .children(list)
-        .children(making::clones(app, look).filter(|_| search.is_empty()))
+        .children(making::clones(app, look).filter(|_| search.is_empty()));
+    sweep::takes(None, list)
 }
 
 fn results(app: &App, search: &str, look: &Look) -> Vec<El> {
-    let (found, said) = (overview::matching(app, search), said::hits(app, look));
+    let picked = app.picked_hit();
+    let (found, said) = (overview::matching(app, search), said::hits(app, picked, look));
     if found.is_empty() && said.is_empty() {
         return vec![nothing(look, look.texts.no_threads_found).key("nothing")];
     }
     let mut lists = Vec::new();
     if !found.is_empty() {
-        lists.push(group("found", None, on_demand(found, size::THREAD_LOW, look, thread::slim)));
+        lists.push(group(
+            "found",
+            None,
+            on_demand(found, (size::THREAD_LOW, 0.0), look, move |app, it, look| {
+                let row = col().w_full().child(loose(app, it, look));
+                said::pickable(said::Hit::Thread(it.id), picked, row, look)
+            }),
+        ));
     }
     if !said.is_empty() {
         let heading = heading(look.texts.in_threads, said.len(), look);
@@ -139,7 +152,7 @@ fn nobody(app: &App, look: &Look) -> El {
     let (scoped, texts) = (app.scoped(), look.texts);
     if scoped.is_empty() && !app.list.only.without.is_empty() {
         let all = small(look, None, texts.show_all_environments).key("all-environments");
-        let all = all.on_press(|app: &mut App, tx: &mut Tx| app.leave_out(Vec::new(), tx));
+        let all = all.on_press(|app: &mut App| app.leave_out(Vec::new()));
         return nothing(look, texts.no_threads_there).key("empty").child(all);
     }
     if scoped.is_empty() {
@@ -226,7 +239,7 @@ fn shelf(app: &App, shelf: Shelf, look: &Look) -> Option<El> {
         step(&icons::HISTORY, false, texts.all_settled, look).key("all").on_press(App::show_settled)
     });
     let rows = threads.into_iter().take(shown).collect();
-    let group = group(key, Some(heading), on_demand(rows, size::THREAD_LOW, look, thread::slim));
+    let group = group(key, Some(heading), on_demand(rows, (size::THREAD_LOW, 0.0), look, loose));
     Some(group.children(more).children(all))
 }
 
@@ -280,25 +293,47 @@ pub fn step(glyph: &'static Icon, turned: bool, said: &str, look: &Look) -> El {
 
 /// Threads that say themselves which project they belong to.
 fn cards(app: &App, threads: Vec<&Thread>, look: &Look) -> Option<El> {
-    on_demand(threads, parts::high(&app.list.layout) + 4.0, look, |app, it, look| {
-        // What takes the press is what it is dragged by.
-        col().w_full().py(2.0).child(movable(app, it, thread::card(app, it, look), look))
+    // What takes the press is what it is dragged by.
+    on_demand(threads, (parts::high(&app.list.layout), 2.0), look, |app, it, look| {
+        movable(app, it, thread::card(app, it, look), look)
     })
+}
+
+/// A thread that was put away or found. It has no place of its own among the others, but can be dragged out.
+fn loose(app: &App, thread: &Thread, look: &Look) -> El {
+    let row = thread::slim(app, thread, look);
+    if is_renamed(app, thread) { row } else { sorting::drags(Row::Thread(thread.id), row) }
+}
+
+fn is_renamed(app: &App, thread: &Thread) -> bool {
+    app.list.renaming.as_ref().is_some_and(|it| it.0 == thread.id)
 }
 
 /// A thread that can be dragged to another place, unless it is being renamed.
 pub fn movable(app: &App, thread: &Thread, row: El, look: &Look) -> El {
-    if app.list.renaming.as_ref().is_some_and(|renaming| renaming.0 == thread.id) {
+    if is_renamed(app, thread) {
         return row;
     }
     sortable(app, Row::Thread(thread.id), row, look)
+}
+
+/// Around the row of a thread, what it does wherever it stands.
+fn place(app: &App, id: ThreadId, apart: f32, row: El) -> El {
+    let place = col()
+        .w_full()
+        .py(apart)
+        .hover_delays(prefetch::RESTS, Duration::ZERO)
+        .on_hover_change(move |app: &mut App, inside, tx: &mut Tx| app.rest_on(id, inside, tx))
+        .child(row)
+        .children(shifts::guard(app, id));
+    sweep::takes(Some(id), place)
 }
 
 /// The rows of threads. Only those in sight are built at all, so a long list costs no more than a short one.
 /// A folded group has none: rows that leave it go at once, as they do elsewhere, instead of fading in its place.
 pub fn on_demand(
     threads: Vec<&Thread>,
-    high: f32,
+    (high, apart): (f32, f32),
     look: &Look,
     row: impl Fn(&App, &Thread, &Look) -> El + 'static,
 ) -> Option<El> {
@@ -307,9 +342,12 @@ pub fn on_demand(
         let (keys, look) = (ids.clone(), look.clone());
         col().key("rows").w_full().gap(1.0).growth(GrowthSpec::default()).virtual_rows(
             ids.len(),
-            high,
+            high + 2.0 * apart,
             move |_: &App, i| keys[i].to_string().into(),
-            move |app: &App, i| app.state.threads.get(&ids[i]).map_or_else(el, |it| row(app, it, &look)),
+            move |app: &App, i| {
+                let thread = app.state.threads.get(&ids[i]);
+                thread.map_or_else(el, |it| place(app, it.id, apart, row(app, it, &look)))
+            },
         )
     })
 }

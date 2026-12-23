@@ -224,7 +224,7 @@ impl App {
         let Some(item) = item else { return };
         let old = |it: &&Thread| it.links.iter().any(|it| it.key() == key && !same(&it.item, &item));
         for thread in self.state.threads.values().filter(old) {
-            self.run(Command::Link { thread: thread.id, project: key.project, item: item.clone() });
+            self.run_unasked(Command::Link { thread: thread.id, project: key.project, item: item.clone() });
         }
     }
 

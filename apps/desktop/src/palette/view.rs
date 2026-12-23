@@ -21,7 +21,7 @@ use crate::others::Thing;
 use crate::overview;
 use crate::said;
 use crate::settings::tiny_balls;
-use crate::{pull, reason, sidebar};
+use crate::{dragged, pull, reason, sidebar};
 
 pub const WIDTH: f32 = 576.0;
 const HEIGHT: f32 = 420.0;
@@ -409,6 +409,10 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
     if item.off {
         return line.opacity(0.64).disabled(true);
     }
+    let line = match item.of {
+        Some(thread) => dragged::out_of_palette(thread, item.title.clone(), line, look),
+        None => line,
+    };
     line.cursor(Cursor::Pointer).on_press(move |app: &mut App, tx: &mut Tx| {
         app.follow(does.clone(), texts, tx);
     })

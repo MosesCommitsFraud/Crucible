@@ -220,17 +220,16 @@ fn the_list_shows_only_some_computers() {
 #[test]
 fn a_new_thread_starts_where_the_list_looks() {
     let (mut app, here, there) = ready();
-    let mut tx = rune::Tx::default();
     app.new_thread(Some(here));
     assert_eq!(app.starts_in(here), here);
     app.limit_to(vec![here]);
-    app.leave_out(vec![None], &mut tx);
+    app.leave_out(vec![None]);
     assert_eq!((app.starts_in(here), app.place()), (there, Some(there)));
     // One that is only here is not chosen any more, and not offered.
-    app.leave_out(Vec::new(), &mut tx);
+    app.leave_out(Vec::new());
     let only = app.state.projects.keys().copied().find(|it| app.alike(*it).len() == 1).unwrap();
     app.limit_to(vec![only]);
-    app.leave_out(vec![app.home_of(Thing::Project(only))], &mut tx);
+    app.leave_out(vec![app.home_of(Thing::Project(only))]);
     assert!(app.scoped().is_empty() && !app.lists_project(only));
 }
 
@@ -278,13 +277,23 @@ fn a_thread_that_works_on_a_lost_computer_says_so() {
     let mut window = Window::sized((1280.0, 800.0), move |it| *it = app);
     window.settle();
     let home = window.rt.state.home_of(Thing::Thread(id)).unwrap();
+    let says = |window: &Window, said: &str| {
+        let word =
+            |it: &rune::ElementInfo| it.path.contains(&format!("/{id}/")) && it.path.ends_with("/word");
+        window.rt.elements().iter().any(word) && window.shows(said)
+    };
+    window.rt.update(|app, _| app.others.get_mut(&home).unwrap().reach = Reach::Connecting);
+    window.settle();
+    assert!(!says(&window, texts().connects_again), "it may be back in a moment");
+    window.rt.state.away.values_mut().for_each(|it| it.since -= 2_000);
     for (reach, said) in
         [(Reach::Connecting, texts().connects_again), (Reach::Lost(String::new()), texts().host_offline)]
     {
         window.rt.update(|app, _| app.others.get_mut(&home).unwrap().reach = reach);
         window.settle();
-        let word =
-            |it: &rune::ElementInfo| it.path.contains(&format!("/{id}/")) && it.path.ends_with("/word");
-        assert!(window.rt.elements().iter().any(word) && window.shows(said), "{said}");
+        assert!(says(&window, said), "{said}");
     }
+    window.rt.update(|app, _| app.others.get_mut(&home).unwrap().reach = Reach::Connected);
+    window.settle();
+    assert!(!says(&window, texts().host_offline));
 }

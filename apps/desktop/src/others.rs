@@ -236,6 +236,7 @@ impl App {
 
     /// Everything that belongs to a computer is replaced, `None` for this one. The rest stays.
     pub fn take_over(&mut self, of: Option<&Arc<str>>, overview: Overview) {
+        let (rows, missed) = (self.listed_rows(), self.missed(&overview));
         let homes = &self.others.homes;
         let old = std::mem::take(&mut self.state);
         let mut next = State::new(overview);
@@ -254,6 +255,8 @@ impl App {
         next.requests.extend(old.requests.into_iter().filter(|it| of_thread(it.1.thread)));
         next.open_items.extend(old.open_items.into_iter().filter(|it| of_thread(it.1.thread)));
         self.state = next;
+        self.note_shifts(&rows);
+        self.tell_missed(missed);
     }
 
     /// The list of one computer, which leaves those of the others as they are.

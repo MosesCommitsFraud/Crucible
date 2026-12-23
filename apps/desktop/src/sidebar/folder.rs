@@ -24,7 +24,7 @@ pub fn folder(app: &App, project: &Project, look: &Look) -> El {
         let said = look.texts.no_threads_in.replacen("{}", &app.title_of(project), 1);
         super::hint(&said, look).key("none").pl(36.0)
     });
-    let threads = list::on_demand(folder.shown, thread::high(app), look, |app, it, look| {
+    let threads = list::on_demand(folder.shown, (thread::high(app), 0.0), look, |app, it, look| {
         list::movable(app, it, thread::nested(app, it, look), look)
     });
     let group = col()

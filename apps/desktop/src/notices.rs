@@ -2,7 +2,7 @@
 //! the window. What is told and when follows T3 Code and DevBench, see THIRD_PARTY_NOTICES.md.
 
 use crucible_kit::{Look, Texts};
-use crucible_proto::{Event, ThreadId, TurnState};
+use crucible_proto::{Event, Request, ThreadId, Turn, TurnState};
 use rune::El;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -136,11 +136,16 @@ pub type Teller = Box<dyn Fn(Say)>;
 impl App {
     /// Looks at an event before it is applied, because only a change is worth telling.
     pub fn tell(&mut self, event: &Event) {
-        let Some(told) = self.notice(event) else { return };
+        if let Some(told) = self.notice(event) {
+            self.announce(told, true);
+        }
+    }
+
+    pub fn announce(&mut self, told: Told, sounds: bool) {
         let wanted = self.settings.notices;
         let quiet = wanted.needed && told.why == Why::Done;
         let threads = if quiet { Tells::Off } else { wanted.threads };
-        if let Some(teller) = self.teller.as_ref().filter(|_| threads.sounds()) {
+        if let Some(teller) = self.teller.as_ref().filter(|_| sounds && threads.sounds()) {
             teller(Say::Play(told.why.sound()));
         }
         if self.focused {
@@ -181,43 +186,48 @@ impl App {
     }
 
     fn notice(&self, event: &Event) -> Option<Told> {
-        let (thread, why) = match event {
-            Event::RequestOpened(request) => {
-                let asks = request.kind.wants_input();
-                // What another agent asks for is answered where the user talks to the one that started it.
-                let thread = self.tasks.get(&request.thread).copied().unwrap_or(request.thread);
-                (thread, if asks { Why::Question } else { Why::Permission })
-            }
+        match event {
+            Event::RequestOpened(request) => self.asked_by(request),
             Event::Turn(turn) => {
                 let before = self.state.turns.get(&turn.thread)?;
-                if before.id != turn.id || !before.state.is_active() || self.tasks.contains_key(&turn.thread)
-                    // Nobody asked for it, so nobody waits for it.
-                    || (turn.compacts && turn.on_its_own)
-                {
-                    return None;
-                }
-                let thread = self.state.threads.get(&turn.thread)?;
-                let why = match turn.state {
-                    TurnState::Finished => {
-                        // With a message waiting, the thread goes on by itself.
-                        let goes_on = !thread.queue.is_empty();
-                        let away = thread.state == crucible_proto::ThreadState::Archived
-                            || thread.snoozed_until.is_some_and(|it| it > (self.clock)());
-                        (!goes_on && !away).then_some(Why::Done)
-                    }
-                    TurnState::Failed if turn.stopped_by().is_some() || self.used_up(&thread.account) => {
-                        Some(Why::Limit)
-                    }
-                    TurnState::Failed => Some(Why::Failed),
-                    TurnState::Interrupted => Some(Why::Interrupted),
-                    _ => None,
-                };
-                (turn.thread, why?)
+                let ends = before.id == turn.id && before.state.is_active();
+                ends.then(|| self.ended_by(turn))?
             }
-            _ => return None,
-        };
+            _ => None,
+        }
+    }
+
+    pub fn asked_by(&self, request: &Request) -> Option<Told> {
+        // What another agent asks for is answered where the user talks to the one that started it.
+        let thread = self.tasks.get(&request.thread).copied().unwrap_or(request.thread);
+        let why = if request.kind.wants_input() { Why::Question } else { Why::Permission };
         let title = self.state.threads.get(&thread)?.title.clone();
         Some(Told { thread, title, why })
+    }
+
+    /// What there is to say about a turn that has ended.
+    pub fn ended_by(&self, turn: &Turn) -> Option<Told> {
+        // Nobody asked for the second, so nobody waits for it.
+        if self.tasks.contains_key(&turn.thread) || (turn.compacts && turn.on_its_own) {
+            return None;
+        }
+        let thread = self.state.threads.get(&turn.thread)?;
+        let why = match turn.state {
+            TurnState::Finished => {
+                // With a message waiting, the thread goes on by itself.
+                let goes_on = !thread.queue.is_empty();
+                let away = thread.state == crucible_proto::ThreadState::Archived
+                    || thread.snoozed_until.is_some_and(|it| it > (self.clock)());
+                (!goes_on && !away).then_some(Why::Done)
+            }
+            TurnState::Failed if turn.stopped_by().is_some() || self.used_up(&thread.account) => {
+                Some(Why::Limit)
+            }
+            TurnState::Failed => Some(Why::Failed),
+            TurnState::Interrupted => Some(Why::Interrupted),
+            _ => None,
+        };
+        Some(Told { thread: thread.id, title: thread.title.clone(), why: why? })
     }
 }
 

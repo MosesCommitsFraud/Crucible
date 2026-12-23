@@ -55,7 +55,11 @@ pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .text_style(font::UI_MEDIUM)
         .width(None)
         .on_edit(|app: &mut App| &mut app.list.search)
-        .on_change(|app: &mut App, _| app.search_said())
+        .on_change(|app: &mut App, _| {
+            app.list.picked = None;
+            app.search_said();
+        })
+        .on_key_preview(App::hit_key)
         .on_submit(|app: &mut App, _| app.note_search())
         .build(&kit)
         .key(SEARCH);
@@ -82,7 +86,7 @@ pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             app.stop_search();
             tx.focus(SEARCH, true);
         });
-        search.child(clear.key("clear")).on_escape(|app: &mut App, _| app.stop_search())
+        search.child(clear.key("clear"))
     };
     let any = !app.state.projects.is_empty();
     let new = button(&icons::SQUARE_PEN, look.texts.new_thread, look, SIDE, size::ICON).key("new");
@@ -335,7 +339,12 @@ impl Scope {
 }
 
 impl App {
+    /// What was marked may not be listed any more, and another list starts at its top.
     pub fn limit(&mut self, only: Only) {
+        if self.list.only != only {
+            self.list.marks.clear();
+            self.list.to_top = true;
+        }
         self.list.only = only;
         self.search_said();
     }
@@ -445,9 +454,10 @@ impl App {
         }
     }
 
-    fn stop_search(&mut self) {
+    pub fn stop_search(&mut self) {
         self.note_search();
         self.list.search = TextEdit::new("");
+        self.list.picked = None;
         self.search_said();
     }
 }

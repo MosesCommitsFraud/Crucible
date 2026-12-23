@@ -197,6 +197,9 @@ fn back(look: &Look) -> El {
 }
 
 fn connection(app: &App, look: &Look) -> Option<El> {
+    if app.steady_reach(&None) == Reach::Connected {
+        return None;
+    }
     let said = match app.connection {
         // The other says it where the chat is.
         Connection::Connected | Connection::Broken => return None,

@@ -1,0 +1,223 @@
+/// What the answers of all servers that hold repositories are read with.
+namespace crucibled.read
+
+/// Nobody reads more than this of one text here, and it is sent to a window.
+pub const LONGEST: u64 = 60_000
+
+/// What is at `path`, such as `data.viewer.login`.
+pub fn at(v: std.json.Value, path: str) -> Option<view std.json.Value> from { v } {
+    let dot = std.text.find_byte_from(path, 0, { it => it == '.' }) ?? path.len()
+    if dot == path.len() { return v.get_view(path) }
+    let .Some(next) = v.get_view(path[0..dot]) else { return .None }
+    at(next, path[dot + 1..path.len()])
+}
+
+pub fn text(v: std.json.Value, path: str) -> str { if at(v, path) is .Some(it) { it.as_str() ?? "" } else { "" } }
+
+/// A text, unless there is none.
+pub fn some(v: std.json.Value, path: str) -> Option<str> { if at(v, path) is .Some(it) { it.as_str() } else { .None } }
+
+/// The first `most` letters.
+pub fn first(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let (count, end) = (0u64, 0u64)
+    while end < text.len() {
+        if (text.byte(end) & 0xC0) != 0x80 {
+            if count == most { break }
+            count += 1
+        }
+        end += 1
+    }
+    text[0..end].clone()
+}
+
+/// A text somebody wrote, which may be of any length.
+pub fn long(v: std.json.Value, path: str) -> str { first(text(v, path), LONGEST) }
+
+pub fn number(v: std.json.Value, path: str) -> Option<u64> { if at(v, path) is .Some(it) { it.as_u64() } else { .None } }
+
+pub fn is_true(v: std.json.Value, path: str) -> bool { at(v, path) is .Some(it) && it.as_bool() == Option.Some(true) }
+
+pub fn is_object(v: std.json.Value, path: str) -> bool { at(v, path) is .Some(it) && it.is_object() }
+
+/// Whether it is this very text.
+pub fn says(v: std.json.Value, path: str, what: str) -> bool { some(v, path) == Option.Some(what.clone()) }
+
+/// Such a link can be followed.
+pub fn link(v: std.json.Value, path: str) -> Option<str> {
+    let .Some(it) = some(v, path) else { return .None }
+    if std.text.starts_with(it, "https://") { .Some(it) } else { .None }
+}
+
+/// Everything in the list that is there. It may be the whole answer, with an empty path.
+pub fn each(v: std.json.Value, path: str, seen: |std.json.Value| -> ()) {
+    let .Some(it) = if path == "" { Option<view std.json.Value>.Some(v) } else { at(v, path) } else { return }
+    if !it.is_array() { return }
+    for i in 0..it.len() { if it.at_view(i) is .Some(one) { seen(one) } }
+}
+
+/// What `read` makes of everything in the list.
+pub fn all<T>(v: std.json.Value, path: str, read: |std.json.Value| -> Option<T>) -> Vec<T> {
+    let all: Vec<T> = []
+    each(v, path) { it => if read(it) is .Some(one) { all.push(move one) } }
+    all
+}
+
+/// This field of each entry, such as the names of people.
+pub fn names(v: std.json.Value, path: str, field: str) -> Vec<str> { all(v, path) { it => some(it, field) } }
+
+/// `d73a4a`, maybe with a `#` before it.
+pub fn color(said: str) -> Option<u32> {
+    let digits = if std.text.starts_with(said, "#") { said[1..said.len()].clone() } else { said.clone() }
+    let all = std.num.parse_i64_radix(digits, 16) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    if all < 0 || all > 4_294_967_295 { .None } else { .Some(all.to_u32()) }
+}
+
+/// How many there are in the list.
+pub fn count(v: std.json.Value, path: str) -> u64 {
+    let .Some(it) = if path == "" { Option<view std.json.Value>.Some(v) } else { at(v, path) } else { return 0 }
+    if it.is_array() { it.len() } else { 0 }
+}
+
+pub fn at_time(v: std.json.Value, path: str) -> Option<u64> { instant(text(v, path)) }
+
+/// An answer without a sense.
+pub fn failed(said: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: said.clone() } }
+
+/// What the servers refuse without a word of why, as in Rust.
+pub fn strange() -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: "unknown", reason: .Some("unknown") } }
+
+/// JSON that a program printed.
+pub fn json(said: str, program: str) -> std.json.Value fails { crucibled.Refusal } {
+    if std.text.trim(said) == "" { fail failed("$program: EOF while parsing a value at line 1 column 0") }
+    std.json.Value.parse(said) catch { std.json.Bad { .. } => fail failed("$program: this is no JSON") }
+}
+
+/// A moment as servers write it, such as `2026-12-20T09:03:12.250+01:00`, in milliseconds since 1970.
+pub fn instant(said: str) -> Option<u64> {
+    try {
+        let .Some((day, time)) = crucibled.git.cut(said, "T") else { return .None }
+        let day = std.text.split(day, "-")
+        if day.len() < 3 { return .None }
+        let (year, month, date) = (std.num.parse_i64(day[0])?, std.num.parse_i64(day[1])?, std.num.parse_i64(day[2])?)
+        let .Some(ends) = std.text.find_byte_from(time, 0, { it => it == 'Z' || it == '+' || it == '-' }) else { return .None }
+        let zone = time[ends..time.len()].clone()
+        let daytime = time[0..ends].clone()
+        let clock = std.text.split(daytime, ":")
+        if clock.len() < 2 { return .None }
+        let (hour, minute) = (std.num.parse_i64(clock[0])?, std.num.parse_i64(clock[1])?)
+        let second = if clock.len() > 2 { std.num.parse_i64(std.text.split(clock[2], ".")[0])? } else { 0 }
+        let ahead = 0i64
+        if zone != "Z" {
+            let bare = std.text.replace(std.text.replace(std.text.replace(zone, ":", ""), "+", ""), "-", "")
+            let digits = std.num.parse_i64(bare)?
+            ahead = digits / 100 * 60 + digits % 100
+            if zone.byte(0) == '-' { ahead = -ahead }
+        }
+        if month < 1 || month > 12 || date < 1 || date > 31 || year < 1970 { return .None }
+        // Years begin in March, so that the day that is there only sometimes is the last one.
+        let (year, month) = if month <= 2 { (year - 1, month + 9) } else { (year, month - 3) }
+        let days = year * 365 + year / 4 - year / 100 + year / 400 + (153 * month + 2) / 5 + date - 1 - 719_468
+        let seconds = days * 86_400 + hour * 3600 + (minute - ahead) * 60 + second
+        if seconds < 0 { .None } else { .Some((seconds * 1000).to_u64()) }
+    } catch { std.Malformed { .. } | std.Overflow { .. } => .None }
+}
+
+/// A name as one part of an address, with these besides letters and digits.
+fn escaped(name: str, safe: str) -> str {
+    let all = std.bytes.Bytes.new()
+    let digits = "0123456789ABCDEF"
+    for i in 0..name.len() {
+        let it = name.byte(i)
+        if crucibled.is_plain(it) || std.text.find_byte_from(safe, 0, { one => one == it }) is .Some(_) { all.push_byte(it) } else {
+            all.push_byte('%')
+            all.push_byte(digits.byte((it >> 4).to_u64()))
+            all.push_byte(digits.byte((it & 15).to_u64()))
+        }
+    }
+    all.into_str_lossy()
+}
+
+/// The same with its slashes.
+pub fn part(name: str) -> str { escaped(name, "-._~") }
+
+/// A branch's name as a part of an address. Its slashes stay, since the address of a branch has them too.
+pub fn in_path(name: str) -> str { escaped(name, "-._~/") }
+
+/// The end of an address that says what is wanted.
+pub fn query(wanted: Vec<(str, str)>) -> str {
+    let all: Vec<str> = []
+    for (name, value) in wanted { if value != "" { all.push("$name=${part(value)}") } }
+    std.text.join(all, "&")
+}
+
+/// The title without the words that make a draft of it.
+pub fn finished(title: str, drafts: Vec<str>) -> str {
+    let title = std.text.trim(title)
+    loop {
+        let .Some(at) = drafts.find_index { it => std.text.starts_with(std.text.lower(title), std.text.lower(it)) } else { return title }
+        title = std.text.trim_start(title[drafts[at].len()..title.len()])
+    }
+}
+
+/// How many lines of a log go to the window, the last ones.
+priv const LOG_LINES: u64 = 400
+
+/// A log as it is read, without the signs that colour a terminal or write over a line.
+pub fn log(said: str) -> str { last_lines(std.text.lines(said).map { it => unwritten(it) }) }
+
+pub fn last_lines(all: Vec<str>) -> str {
+    let last: Vec<str> = []
+    let from = if all.len() > LOG_LINES { all.len() - LOG_LINES } else { 0 }
+    for i in from..all.len() { last.push(all[i].clone()) }
+    std.text.join(last, "\n")
+}
+
+priv fn unwritten(said: str) -> str {
+    let line = plain(said)
+    while line.len() > 0 && line.byte(line.len() - 1) == '\r' { line = line[0..line.len() - 1].clone() }
+    if crucibled.last_cut(line, "\r") is .Some((_, after)) { after } else { line }
+}
+
+/// Without the signs that colour a terminal, each up to and with the letter that ends it.
+pub fn plain(line: str) -> str {
+    if !std.text.contains(line, "\u{1b}") { return line.clone() }
+    let all = std.bytes.Bytes.new()
+    let hidden = false
+    for i in 0..line.len() {
+        let it = line.byte(i)
+        if hidden { if it >= 'a' && it <= 'z' || it >= 'A' && it <= 'Z' { hidden = false } }
+        else if it == 0x1b { hidden = true } else { all.push_byte(it) }
+    }
+    all.into_str_lossy()
+}
+
+test "a moment counts from 1970 wherever it was written" {
+    assert instant("1970-01-02T00:00:07Z") == Option.Some(86_407_000)
+    assert instant("2026-12-20T09:03:12.250Z") == Option.Some(1_797_757_392_000)
+    assert instant("2026-12-20T10:03:12+01:00") == instant("2026-12-20T09:03:12Z")
+    assert instant("2026-12-20T03:33:12.1-0530") == instant("2026-12-20T09:03:12Z")
+    for none in ["", "yesterday", "2026-13-20T09:03:12Z", "2026-12-20"] { assert instant(none) is .None }
+}
+
+test "names are safe in an address" {
+    assert part("team/über b") == "team%2F%C3%BCber%20b"
+    assert in_path("team/über") == "team/%C3%BCber"
+    assert query([("state", "open"), ("search", ""), ("q", "a&b")]) == "state=open&q=a%26b"
+}
+
+test "a title loses all that makes a draft" {
+    assert finished(" wip: [WIP] Fix it", ["WIP:", "[WIP]"]) == "Fix it"
+    assert finished("Wipe the disk", ["WIP:"]) == "Wipe the disk"
+}
+
+test "a log has no signs for a terminal" {
+    assert log("\u{1b}[32;1mok\u{1b}[0m\r\n10%\r100%\nend") == "ok\n100%\nend"
+    let many = ""
+    for i in 0..1000u64 { many.push("$i\n") }
+    assert std.text.starts_with(log(many), "600\n")
+}
+
+test "a text is cut between two letters" {
+    assert first("üäö", 2) == "üä" && first("ab", 2) == "ab"
+}

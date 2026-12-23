@@ -1,0 +1,418 @@
+/// What there is to know about pull requests, issues, runs and releases, whichever server has them. Spelled as in Rust
+/// (`crates/proto/src/model.rs`, `issues.rs` and `pulls.rs`).
+namespace crucibled.forge
+
+@derive(std.Json, std.Eq, Copy)
+pub enum PullState { Open, Draft, Merged, Closed }
+
+@derive(std.Json, std.Eq, Copy)
+pub enum Reviewed { Approved, Refused, Needed }
+
+@derive(std.Json, std.Eq, Copy)
+pub struct Checks { pub passed: u32 = 0, pub failed: u32 = 0, pub pending: u32 = 0 }
+
+@derive(std.Json, std.Eq)
+pub struct Label { pub name: str, pub color: Option<u32> = Option.None, pub about: str = "" }
+
+@derive(std.Json, std.Eq)
+pub struct Pull {
+    pub number: u64 = 0,
+    pub title: str = "",
+    pub url: str = "",
+    pub state: PullState = .Open,
+    pub checks: Checks = Checks {},
+    @std.Json(omit_empty: true) pub ended: Option<u64> = Option.None,
+    pub base: str = "",
+    /// The last commit.
+    pub head: str = "",
+    pub conflicts: bool = false,
+    pub branch: str = "",
+    pub author: str = "",
+    pub updated: u64 = 0,
+    pub added: u64 = 0,
+    pub removed: u64 = 0,
+    pub review: Option<Reviewed> = Option.None,
+    pub created: u64 = 0,
+    @std.Json(default: true) pub labels: Vec<Label>,
+    /// By whoever is signed in, or asked of them.
+    pub mine: bool = false,
+    pub asked: bool = false,
+    pub private: bool = false,
+}
+
+pub fn Pull.new() -> Pull { Pull { labels: [] } }
+pub fn Pull.is_open(p: Pull) -> bool { p.state == .Open || p.state == .Draft }
+
+@derive(std.Json, std.Eq, Copy)
+pub enum CheckState { Failed, Pending, Passed }
+
+/// Failed ones come first.
+pub fn CheckState.place(c: CheckState) -> u64 { match c { .Failed => 0, .Pending => 1, .Passed => 2 } }
+
+@derive(std.Json, std.Eq, Copy)
+pub enum CheckEnd { Skipped, Cancelled, Neutral, Waits }
+
+@derive(std.Json, std.Eq)
+pub struct Check {
+    pub name: str,
+    pub state: CheckState,
+    pub url: Option<str>,
+    @std.Json(omit_empty: true) pub exact: Option<CheckEnd> = Option.None,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum ReactionKind { ThumbsUp, ThumbsDown, Laugh, Hooray, Confused, Heart, Rocket, Eyes }
+
+pub const REACTIONS: [ReactionKind; 8] = [.ThumbsUp, .ThumbsDown, .Laugh, .Hooray, .Confused, .Heart, .Rocket, .Eyes]
+
+@derive(std.Json, std.Eq, Copy)
+pub struct Reaction { pub kind: ReactionKind, pub count: u32, pub mine: bool = false }
+
+@derive(std.Json, std.Eq)
+pub struct Remark {
+    pub author: str = "",
+    pub at: u64 = 0,
+    pub body: str = "",
+    pub review: Option<Reviewed> = Option.None,
+    /// The file and the line it is about, as `[path, line]`.
+    @std.Json(omit_empty: true, raw: true) pub on: str = "",
+    @std.Json(omit_empty: true) pub id: str = "",
+    @std.Json(omit_empty: true) pub url: Option<str> = Option.None,
+    pub reviews: bool = false,
+    pub dismissed: bool = false,
+    pub bot: bool = false,
+    pub can_edit: bool = false,
+    pub can_react: bool = false,
+    @std.Json(omit_empty: true, default: true) pub reactions: Vec<Reaction>,
+}
+
+pub fn Remark.new() -> Remark { Remark { reactions: [] } }
+
+/// Where a remark on a line is.
+pub fn on(path: str, line: u64) -> str { "[${std.json.encode(path)},$line]" }
+
+@derive(std.Json, std.Eq)
+pub struct Discussion {
+    pub id: str,
+    pub path: str,
+    pub line: u64,
+    @std.Json(omit_empty: true) pub removed: Option<bool>,
+    pub settled: bool,
+    pub outdated: bool,
+    pub remarks: Vec<Remark>,
+}
+
+/// The files in order, and the lines in each.
+pub fn sort_discussions(mut all: Vec<Discussion>) {
+    all.sort_by { a, b => if a.path == b.path { std.Ord.cmp(a.line, b.line) } else { std.Ord.cmp(a.path, b.path) } }
+}
+
+@derive(std.Json, std.Eq)
+pub struct PullCommit { pub id: str, pub title: str, pub author: str = "", pub at: u64 = 0, pub added: u64 = 0, pub removed: u64 = 0 }
+
+@derive(std.Json, std.Eq, Copy)
+pub struct PullCan {
+    pub comment: bool = false,
+    pub edit: bool = false,
+    pub close: bool = false,
+    pub reopen: bool = false,
+    pub draft: bool = false,
+    pub rerun: bool = false,
+    pub delete_branch: bool = false,
+    pub commits: bool = false,
+    pub revert: bool = false,
+    pub allow_runs: bool = false,
+    pub only_advises: bool = false,
+    pub artifacts: bool = false,
+    @std.Json(omit_empty: true) pub maintainers: Option<bool> = Option.None,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum MergeState { Unknown, Clean, Unstable, Blocked, Behind, Conflicts, Draft }
+
+@derive(std.Json, std.Eq, Copy)
+pub enum Merging { Squash, Merge, Rebase }
+
+@derive(std.Json, std.Eq)
+pub struct Dropped { pub id: str, pub at: u64, pub why: str }
+
+@derive(std.Json, std.Eq)
+pub struct MergeBox {
+    pub state: MergeState = .Unknown,
+    pub ways: Vec<Merging>,
+    pub auto: Option<Merging> = Option.None,
+    pub can_auto: bool = false,
+    pub can_update: bool = false,
+    @std.Json(omit_empty: true) pub behind: Option<u64> = Option.None,
+    pub can_rebase: bool = false,
+    pub queued: bool = false,
+    @std.Json(omit_empty: true) pub dropped: Option<Dropped> = Option.None,
+    pub deletes_branch: bool = false,
+    pub foreign: bool = false,
+}
+
+@derive(std.Json, std.Eq)
+pub struct PullDetail {
+    @std.Json(omit_empty: true) pub pull: Option<Pull> = Option.None,
+    pub body: str = "",
+    pub checks: Vec<Check>,
+    pub remarks: Vec<Remark>,
+    @std.Json(omit_empty: true) pub discussions: Vec<Discussion>,
+    @std.Json(omit_empty: true) pub viewed: Option<Vec<str>> = Option.None,
+    pub reviewers: Vec<str>,
+    pub assignees: Vec<str>,
+    pub labels: Vec<str>,
+    pub milestone: Option<str> = Option.None,
+    @std.Json(omit_empty: true) pub merge: Option<MergeBox> = Option.None,
+    pub files: u64 = 0,
+    @std.Json(omit_empty: true) pub commits: Vec<PullCommit>,
+    pub can: PullCan = PullCan {},
+    /// Who is signed in.
+    @std.Json(omit_empty: true) pub me: str = "",
+}
+
+pub fn PullDetail.new() -> PullDetail { PullDetail { checks: [], remarks: [], discussions: [], reviewers: [], assignees: [], labels: [], commits: [] } }
+
+/// Failed checks first, and what was said in the order it was said.
+pub fn PullDetail.sort(mut d: PullDetail) {
+    d.checks.sort_by_key { it => it.state.place() }
+    d.remarks.sort_by_key { it => it.at }
+}
+
+@derive(std.Json, std.Eq)
+pub enum ArtifactBody { Markdown(str), Html(str) }
+
+@derive(std.Json, std.Eq)
+pub struct PullArtifact {
+    pub number: u64,
+    pub name: str,
+    @std.Json(omit_empty: true) pub author: str,
+    @std.Json(omit_empty: true) pub commit: str,
+    @std.Json(omit_empty: true) pub body: Option<ArtifactBody>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct PullArtifacts { pub all: Vec<PullArtifact>, pub more: bool }
+
+@derive(std.Json, std.Eq)
+pub struct PullOptions { pub people: Vec<str>, pub labels: Vec<str>, pub milestones: Vec<str>, @std.Json(omit_empty: true) pub tags: Vec<Label> }
+
+@derive(std.Json, std.Eq)
+pub enum PullAct {
+    Comment { body: str },
+    Close { body: str = "" },
+    Reopen { body: str = "" },
+    Ready,
+    Draft,
+    Rename { title: str },
+    Describe { body: str },
+    Reword { remark: str, body: str },
+    React { remark: str, kind: ReactionKind, on: bool },
+    Rerun { url: str },
+    DeleteBranch,
+    Revert,
+    AllowRuns,
+    Seen { path: str, seen: bool },
+    Maintainers { may: bool },
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum MergeAct { Merge { how: Merging, delete: bool }, Auto(Merging), StopAuto, Update, UpdateByRebase }
+
+@derive(std.Json, std.Eq)
+pub enum Discussing { Answer(str), Settle, Reopen }
+
+@derive(std.Json, std.Eq, Copy)
+pub enum PullFacet { Reviewers, Assignees, Labels, Milestone }
+
+@derive(std.Json, std.Eq)
+pub struct PullEdit { pub facet: PullFacet, pub name: str, pub on: bool }
+
+@derive(std.Json, std.Eq, Copy)
+pub enum Verdict { Comment, Approve, RequestChanges }
+
+@derive(std.Json, std.Eq)
+pub struct LineRemark { pub path: str, pub removed: bool, pub from: u64, pub to: u64, pub text: str }
+
+/// One on several lines, where the server hangs it on the last of them: it says itself where they begin.
+pub fn LineRemark.spoken(r: LineRemark) -> str { if r.from < r.to { "L${r.from}-L${r.to}: ${r.text}" } else { r.text.clone() } }
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum PullWhich { Open, Ended, Merged, Closed }
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum PullRole { Author, Reviewer }
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum ReviewWanted { Approved, Refused, Needed, None }
+
+@derive(std.Json, std.Eq)
+pub struct PullTraits {
+    pub draft: Option<bool> = Option.None,
+    pub review: Option<ReviewWanted> = Option.None,
+    pub passing: Option<bool> = Option.None,
+    pub author: Option<str> = Option.None,
+    @std.Json(default: true) pub labels: Vec<Vec<str>>,
+    @std.Json(default: true) pub without: Vec<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct PullQuery {
+    pub which: Option<PullWhich> = Option.None,
+    pub role: Option<PullRole> = Option.None,
+    pub words: str = "",
+    pub traits: PullTraits = PullTraits { labels: [], without: [] },
+}
+
+pub fn PullQuery.new(which: PullWhich) -> PullQuery { PullQuery { which: .Some(which) } }
+
+pub fn is_me(login: str) -> bool {
+    let from = std.text.find_byte_from(login, 0, { it => it != '@' }) ?? login.len()
+    std.text.lower(login[from..login.len()]) == "me"
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct Guard { pub pulls_only: bool }
+
+@derive(std.Json, std.Eq)
+pub struct Issue {
+    pub number: u64 = 0,
+    pub title: str = "",
+    pub closed: bool = false,
+    pub not_planned: bool = false,
+    pub duplicate: bool = false,
+    pub author: str = "",
+    pub labels: Vec<str>,
+    @std.Json(omit_empty: true) pub tags: Vec<Label>,
+    @std.Json(omit_empty: true) pub assignees: Vec<str>,
+    @std.Json(omit_empty: true) pub created: Option<u64> = Option.None,
+    @std.Json(omit_empty: true) pub ended: Option<u64> = Option.None,
+    pub comments: u64 = 0,
+    pub updated: Option<u64> = Option.None,
+    pub url: str = "",
+    pub pinned: bool = false,
+}
+
+@derive(std.Json, std.Eq)
+pub struct IssueLink { pub number: u64, pub title: str, pub closed: bool, pub repository: str, pub url: str = "" }
+
+@derive(std.Json, std.Eq)
+pub struct IssuePull { pub number: u64, pub title: str, pub url: str, pub repository: str, pub state: PullState, pub closes: bool }
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Happened { Closed, Reopened, Labeled, Unlabeled, Assigned, Unassigned, Renamed, Referenced }
+
+@derive(std.Json, std.Eq)
+pub struct IssueEvent {
+    pub kind: Happened,
+    pub by: str = "",
+    pub at: u64 = 0,
+    @std.Json(omit_empty: true) pub what: str = "",
+    @std.Json(omit_empty: true) pub url: Option<str> = Option.None,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct IssueCan {
+    pub comment: bool = true,
+    pub close: bool = true,
+    pub reasons: bool = true,
+    pub duplicate: bool = false,
+    pub rename: bool = true,
+    pub describe: bool = false,
+    pub give: bool = false,
+}
+
+@derive(std.Json, std.Eq)
+pub struct IssueDetail {
+    pub issue: Option<Issue> = Option.None,
+    pub body: str = "",
+    pub remarks: Vec<Remark>,
+    pub kind: Option<str> = Option.None,
+    pub parent: Option<IssueLink> = Option.None,
+    pub parts: Vec<IssueLink>,
+    pub blocked_by: Vec<IssueLink>,
+    pub blocking: Vec<IssueLink>,
+    @std.Json(omit_empty: true) pub about: Option<Remark> = Option.None,
+    @std.Json(omit_empty: true) pub pulls: Vec<IssuePull>,
+    @std.Json(omit_empty: true) pub events: Vec<IssueEvent>,
+    pub can: IssueCan = IssueCan {},
+}
+
+pub fn IssueDetail.new() -> IssueDetail { IssueDetail { remarks: [], parts: [], blocked_by: [], blocking: [], pulls: [], events: [] } }
+
+@derive(std.Json, std.Eq)
+pub struct IssueTemplate {
+    pub name: str = "",
+    pub about: str = "",
+    pub title: str = "",
+    pub body: str = "",
+    @std.Json(omit_empty: true, default: true) pub labels: Vec<str>,
+    @std.Json(omit_empty: true, default: true) pub assignees: Vec<str>,
+}
+
+@derive(std.Json, std.Eq)
+@std.Json(tag: "act", rename_all: "snake_case")
+pub enum IssueAct {
+    Comment { body: str },
+    Close { not_planned: bool = false, duplicate: bool = false },
+    Reopen,
+    Rename { title: str },
+    Describe { body: str },
+    React { remark: str, kind: ReactionKind, on: bool },
+    Give { change: PullEdit },
+}
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum IssueRole { Assigned, Author, Mentioned }
+
+@derive(std.Json, std.Eq)
+pub struct IssueQuery {
+    pub closed: Option<bool> = Option.None,
+    pub role: Option<IssueRole> = Option.None,
+    pub words: str = "",
+    @std.Json(default: true) pub labels: Vec<str>,
+    pub assignee: Option<str> = Option.None,
+    pub newest: bool = false,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Release { pub tag: str, pub name: str, pub draft: bool, pub prerelease: bool, pub latest: bool, pub at: Option<u64> }
+
+@derive(std.Json, std.Eq)
+pub struct ReleaseDetail { pub body: str, pub url: str, pub author: str, pub target: str }
+
+@derive(std.Json, std.Eq)
+pub struct ReleaseDraft { pub tag: str, pub name: str = "", pub body: str = "", pub draft: bool = false, pub prerelease: bool = false, pub target: str = "" }
+
+@derive(std.Json, std.Eq, Copy)
+pub enum RunState { Failed, Running, Waiting, Passed, Cancelled, Skipped }
+
+@derive(std.Json, std.Eq)
+pub struct Run { pub id: u64, pub workflow: str, pub title: str, pub branch: str, pub event: str, pub state: RunState, pub at: Option<u64>, pub url: str }
+
+@derive(std.Json, std.Eq)
+pub struct Job {
+    pub name: str,
+    pub state: RunState,
+    pub url: str,
+    /// Each as `[name, state]`.
+    @std.Json(raw: true) pub steps: str = "[]",
+}
+
+/// The steps of a job as they are written.
+pub fn steps(all: Vec<(str, RunState)>) -> str {
+    let written: Vec<str> = []
+    for (name, state) in all { written.push("[${std.json.encode(name)},${std.json.encode(state)}]") }
+    "[${std.text.join(written, ",")}]"
+}
+
+@derive(std.Json, std.Eq)
+pub struct RunDetail { pub jobs: Vec<Job> }
+
+@derive(std.Json, std.Eq, Copy)
+pub enum RunAct { RerunFailed, Rerun, Cancel }

@@ -1,0 +1,314 @@
+/// What is done with a pull request on GitHub.
+namespace crucibled.github
+
+pub fn act_on_pull(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, it: crucibled.forge.PullAct)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    match it {
+        .Close { body } | .Reopen { body } => if std.text.trim(body) != "" { comment(common, repo, number, body)? },
+        .DeleteBranch => {
+            let said = ask(common, repo, ["pr", "view", "$number", "--json", FIELDS])?
+            let .Some(pull) = read(said) else { fail crucibled.read.strange() }
+            if pull.branch == "" { fail crucibled.read.strange() }
+            return delete_branch(common, repo, pull.branch)?
+        },
+        .Revert => {
+            let query = "query=mutation($$id: ID!) { revertPullRequest(input: {pullRequestId: $$id}) { clientMutationId } }"
+            return answered(ask(common, repo, ["api", "graphql", "-f", "id=${id_of(common, repo, number)?}", "-f", query])?)?
+        },
+        .AllowRuns => return allow(common, repo, number)?,
+        .Seen { path, seen } => return mark(common, repo, number, path, seen)?,
+        _ => (),
+    }
+    let .Some(asked) = asked(number, it) else { fail crucibled.read.strange() }
+    if asked.arguments[0] != "api" { return act_here(common, repo, asked.arguments, asked.input)? }
+    answered(ask(common, repo, asked.arguments)?)?
+}
+
+/// What GitHub calls the pull request in GraphQL.
+priv fn id_of(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    crucibled.read.some(ask(common, repo, ["pr", "view", "$number", "--json", "id"])?, "id") ?? fail crucibled.read.strange()
+}
+
+/// None if it makes no sense.
+fn asked(number: u64, it: crucibled.forge.PullAct) -> Option<Asked> {
+    let input = ""
+    let arguments: Vec<str> = match it {
+        .Comment { body } => {
+            if std.text.trim(body) == "" { return .None }
+            input = body.clone()
+            ["pr", "comment", "$number", "--body-file", "-"]
+        },
+        .Close { .. } => ["pr", "close", "$number"],
+        .Reopen { .. } => ["pr", "reopen", "$number"],
+        .Ready => ["pr", "ready", "$number"],
+        .Draft => ["pr", "ready", "$number", "--undo"],
+        .Rename { title } => {
+            let title = std.text.trim(title)
+            if title == "" || std.text.contains(title, "\n") || std.text.contains(title, "\r") { return .None }
+            ["pr", "edit", "$number", "--title=$title"]
+        },
+        .Describe { body } => {
+            input = body.clone()
+            ["pr", "edit", "$number", "--body-file", "-"]
+        },
+        .Reword { remark, body } => {
+            if std.text.trim(body) == "" { return .None }
+            // What it is called says what it is.
+            let (what, field) = match std.text.split(remark, "_")[0] {
+                "IC" => ("updateIssueComment", "id"),
+                "PRR" => ("updatePullRequestReview", "pullRequestReviewId"),
+                "PRRC" => ("updatePullRequestReviewComment", "pullRequestReviewCommentId"),
+                _ => return .None,
+            }
+            if !std.text.contains(remark, "_") { return .None }
+            let query = "query=mutation($$id: ID!, $$body: String!) { $what(input: {$field: $$id, body: $$body}) { clientMutationId } }"
+            // Raw, so that `gh` reads no file for a text that starts with `@`.
+            ["api", "graphql", "-f", "id=$remark", "-f", "body=$body", "-f", query]
+        },
+        .React { remark, kind, on } => {
+            let what = if on { "addReaction" } else { "removeReaction" }
+            let query = "query=mutation($$id: ID!, $$kind: ReactionContent!) { $what(input: {subjectId: $$id, content: $$kind}) { clientMutationId } }"
+            ["api", "graphql", "-f", "id=$remark", "-f", "kind=${reaction_name(kind)}", "-f", query]
+        },
+        .Rerun { url } => {
+            let .Some(job) = job(url) else { return .None }
+            ["run", "rerun", "--job", job]
+        },
+        .Maintainers { may } => ["api", "-X", "PATCH", "repos/{owner}/{repo}/pulls/$number", "-F", "maintainer_can_modify=$may"],
+        _ => return .None,
+    }
+    .Some(Asked { arguments, input })
+}
+
+/// Deletes a branch of the repository, unless pull requests that are open go into it.
+priv fn delete_branch(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let onto = ask(common, repo, ["pr", "list", "--base", branch.clone(), "--state", "open", "--json", "number"])?
+    if !onto.is_array() || onto.len() > 0 { fail crucibled.invalid("other pull requests go into $branch") }
+    act(common, repo, ["api", "-X", "DELETE", "repos/{owner}/{repo}/git/refs/heads/${crucibled.read.in_path(branch)}"], "")?
+}
+
+/// Says something about it. Elsewhere than on GitHub an issue may have the same number.
+pub fn comment(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, body: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if std.text.trim(body) == "" { fail crucibled.read.strange() }
+    act_here(common, repo, ["pr", "comment", "$number", "--body-file", "-"], body)?
+}
+
+pub fn ready(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    act_here(common, repo, ["pr", "ready", "$number"], "")?
+}
+
+/// Opens one for `branch`, which is on the server already.
+pub fn open(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str, onto: str, title: str, body: str, draft: bool)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let arguments: Vec<str> = ["pr", "create", "--head", branch.clone(), "--base", onto.clone(), "--title", title.clone(), "--body-file", "-"]
+    if draft { arguments.push("--draft") }
+    act_here(common, repo, arguments, body)?
+}
+
+/// GitHub tells of a hundred files at a time. Of a pull request with more than this many of them, only the first ones are
+/// looked at.
+priv const PAGES: u64 = 10
+
+fn files(number: u64, after: Option<str>) -> Asked {
+    let one = graph(VIEWED, number, [])
+    if after is .Some(it) { one.arguments.append_move(["-f", "after=$it"]) }
+    one
+}
+
+/// Which files the user marked as viewed. One that was changed since it was viewed counts as not viewed.
+fn viewed(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, first: crucibled.forge.Ran) -> Option<Vec<str>> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let all: Vec<str> = []
+    let page = maybe(first)
+    for i in 0..PAGES {
+        let .Some(said) = page.clone() else { return .None }
+        let .Some(files) = crucibled.read.at(said, "data.repository.pullRequest.files") else { return .None }
+        let .Some(these) = marked(files) else { return .None }
+        all.append_move(these)
+        if !crucibled.read.is_true(files, "pageInfo.hasNextPage") || i + 1 == PAGES { break }
+        let .Some(after) = crucibled.read.some(files, "pageInfo.endCursor") else { break }
+        let more = gh(common, repo, [crucibled.github.files(number, .Some(after))])
+        page = maybe(more[0])
+    }
+    .Some(all)
+}
+
+fn marked(files: std.json.Value) -> Option<Vec<str>> {
+    let .Some(nodes) = files.get_view("nodes") else { return .None }
+    if !nodes.is_array() { return .None }
+    .Some(crucibled.read.all(nodes, "") { it => if crucibled.read.says(it, "viewerViewedState", "VIEWED") { crucibled.read.some(it, "path") } else { .None } })
+}
+
+priv fn mark(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, path: str, seen: bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let id = id_of(common, repo, number)?
+    let what = if seen { "markFileAsViewed" } else { "unmarkFileAsViewed" }
+    let query = "query=mutation($$id: ID!, $$path: String!) { $what(input: {pullRequestId: $$id, path: $$path}) { clientMutationId } }"
+    answered(ask(common, repo, ["api", "graphql", "-f", "id=$id", "-f", "path=$path", "-f", query])?)?
+}
+
+/// Which commit of which branch the runs of a pull request are on. Without the branch, those of another one with the
+/// same commit would be allowed as well.
+priv struct Head { commit: str, branch: str, owner: str }
+
+priv fn head(v: std.json.Value) -> Option<Head> {
+    let it = Head { commit: crucibled.read.text(v, "headRefOid"), branch: crucibled.read.text(v, "headRefName"), owner: crucibled.read.text(v, "headRepositoryOwner.login") }
+    if it.commit == "" || it.branch == "" || it.owner == "" { .None } else { .Some(it) }
+}
+
+priv fn ask_head(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> Head needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    head(ask(common, repo, ["pr", "view", "$number", "--json", "headRefOid,headRefName,headRepositoryOwner"])?) ?? fail crucibled.read.strange()
+}
+
+/// The runs on it that wait.
+priv fn Head.waiting(h: Head, said: std.json.Value) -> Vec<u64> {
+    crucibled.read.all(said, "workflow_runs") { it =>
+        let ours = crucibled.read.says(it, "head_sha", h.commit) && crucibled.read.says(it, "head_branch", h.branch) && std.text.lower(crucibled.read.text(it, "head_repository.owner.login")) == std.text.lower(h.owner)
+        if ours { crucibled.read.number(it, "id") } else { .None }
+    }
+}
+
+priv fn Head.ask(h: Head, common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Vec<u64> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    h.waiting(ask(common, repo, ["api", "repos/{owner}/{repo}/actions/runs?head_sha=${crucibled.read.in_path(h.commit)}&event=pull_request&status=action_required&per_page=100"])?)
+}
+
+/// Whether some wait until somebody of the repository allows them. Where that cannot be known, nothing is offered.
+fn waits(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    try { ask_head(common, repo, number)?.ask(common, repo)?.len() > 0 } catch { crucibled.Refusal { .. } => false }
+}
+
+/// Lets those begin that wait on the commit it has right now.
+priv fn allow(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let head = ask_head(common, repo, number)?
+    for run in head.ask(common, repo)? {
+        // Somebody may have pushed since, and nobody looked at that.
+        if ask_head(common, repo, number)?.commit != head.commit { fail crucibled.Refusal.because(.PullMoved) }
+        act(common, repo, ["api", "-X", "POST", "repos/{owner}/{repo}/actions/runs/$run/approve"], "")?
+    }
+}
+
+/// Who may be asked or assigned, and the labels and open milestones of the repository. What cannot be asked stays empty,
+/// since the rest still helps.
+pub fn options(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> crucibled.forge.PullOptions needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let ran = gh(common, repo, [
+        of(["api", "repos/{owner}/{repo}/assignees?per_page=100"]), of(["label", "list", "--limit", "200", "--json", "name,color,description"]),
+        of(["api", "repos/{owner}/{repo}/milestones?state=open&per_page=100"]),
+    ])
+    let people = crucibled.read.names(json(ran[0])?, "", "login")
+    let known = maybe(ran[1]) ?? std.json.Value.Null
+    crucibled.forge.PullOptions {
+        people, labels: crucibled.read.names(known, "", "name"), milestones: crucibled.read.names(maybe(ran[2]) ?? std.json.Value.Null, "", "title"), tags: labels(known, ""),
+    }
+}
+
+/// Gives the pull request a reviewer, an assignee, a label or a milestone, or takes it away.
+pub fn edit(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, change: crucibled.forge.PullEdit) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    act(common, repo, ["pr", "edit", "$number", edit_flag(change)?], "")?
+}
+
+/// The flag of `gh pr edit` for it, with the name joined to it so that no name is taken as an option.
+pub fn edit_flag(change: crucibled.forge.PullEdit) -> str fails { crucibled.Refusal } {
+    let name = std.text.trim(change.name)
+    if change.facet == .Milestone && !change.on { return "--remove-milestone" }
+    // `gh` takes a comma between two names.
+    if name == "" || std.text.find_byte_from(name, 0, { it => it == '\n' || it == '\r' || it == ',' }) is .Some(_) { fail crucibled.read.strange() }
+    let what = match change.facet { .Reviewers => "reviewer", .Assignees => "assignee", .Labels => "label", .Milestone => return "--milestone=$name" }
+    if change.on { "--add-$what=$name" } else { "--remove-$what=$name" }
+}
+
+/// Answers a discussion on lines, or settles or reopens it.
+pub fn discuss(common: crucibled.common.Common, repo: crucibled.forge.Repo, discussion: str, it: crucibled.forge.Discussing) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    // Raw, so that `gh` reads no file for a text that starts with `@`.
+    let asked: Vec<str> = ["api", "graphql", "-f", "id=$discussion"]
+    match it {
+        .Answer(text) => asked.append_move(["-f", "body=$text", "-f", "query=mutation($$id: ID!, $$body: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $$id, body: $$body}) { comment { id } } }"]),
+        .Settle => asked.append_move(["-f", "query=mutation($$id: ID!) { resolveReviewThread(input: {threadId: $$id}) { thread { id } } }"]),
+        .Reopen => asked.append_move(["-f", "query=mutation($$id: ID!) { unresolveReviewThread(input: {threadId: $$id}) { thread { id } } }"]),
+    }
+    answered(ask(common, repo, asked)?)?
+}
+
+/// Whether the branch is guarded, and how. A branch it does not have or one that it does not say it of: none.
+pub fn guard(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str) -> Option<crucibled.forge.Guard> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if branch == "" || std.text.starts_with(branch, "-") || std.text.find_byte_from(branch, 0, { it => it == '?' || it == '#' || it == ' ' }) is .Some(_) { return .None }
+    // Rules of the repository are read by anybody who may push, the protection itself only by its admins.
+    let ran = gh(common, repo, [of(["api", "repos/{owner}/{repo}/branches/$branch"]), of(["api", "repos/{owner}/{repo}/rules/branches/$branch"])])
+    let .Some(said) = maybe(ran[0]) else { return .None }
+    guarded(said, maybe(ran[1]) ?? std.json.Value.Null)
+}
+
+fn guarded(branch: std.json.Value, rules: std.json.Value) -> Option<crucibled.forge.Guard> {
+    let pulls_only = crucibled.read.is_object(branch, "protection.required_pull_request_reviews")
+    crucibled.read.each(rules, "") { it => if crucibled.read.says(it, "type", "pull_request") { pulls_only = true } }
+    if pulls_only || crucibled.read.is_true(branch, "protected") { .Some(crucibled.forge.Guard { pulls_only }) } else { .None }
+}
+
+/// Sends a review as of the commit `head`, so that it is about what the user saw.
+pub fn review(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, verdict: crucibled.forge.Verdict, body: str, remarks: Vec<crucibled.forge.LineRemark>)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let input = review_input(head, verdict, body, remarks)
+    let ran = gh(common, repo, [Asked { arguments: ["api", "--method", "POST", "repos/{owner}/{repo}/pulls/$number/reviews", "--input", "-"], input }])
+    let said = heard(ran[0])?
+    if said.fine { return }
+    // GitHub says why in what it answers, `gh` only that it failed.
+    let why = std.text.trim(said.errors)
+    let answer = std.json.Value.parse(said.out) catch { std.json.Bad { .. } => std.json.Value.Null }
+    crucibled.read.each(answer, "errors") { it => if it.as_str() is .Some(one) { why.push(" $one") } else if crucibled.read.some(it, "message") is .Some(one) { why.push(" $one") } }
+    fail refusal(why)
+}
+
+fn review_input(head: str, verdict: crucibled.forge.Verdict, body: str, remarks: Vec<crucibled.forge.LineRemark>) -> str {
+    let event = match verdict { .Comment => "COMMENT", .Approve => "APPROVE", .RequestChanges => "REQUEST_CHANGES" }
+    let comments: Vec<str> = []
+    for it in remarks {
+        let side = if it.removed { "LEFT" } else { "RIGHT" }
+        let more = if it.from < it.to { ",\"start_line\":${it.from},\"start_side\":\"$side\"" } else { "" }
+        comments.push("{\"path\":${std.json.encode(it.path)},\"body\":${std.json.encode(it.text)},\"line\":${it.to},\"side\":\"$side\"$more}")
+    }
+    "{\"commit_id\":${std.json.encode(head)},\"event\":\"$event\",\"body\":${std.json.encode(body)},\"comments\":[${std.text.join(comments, ",")}]}"
+}
+
+/// What a pull request changes, as Git writes it, or only what one of its commits changes.
+pub fn diff(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, commit: Option<str>) -> crucibled.scratch.Changes
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let asked: Vec<str> = if commit is .Some(it) { ["api", "repos/{owner}/{repo}/commits/$it", "-H", "Accept: application/vnd.github.diff"] } else { ["pr", "diff", "$number", "--color", "never"] }
+    let ran = gh(common, repo, [of(asked)])
+    let said = heard(ran[0])?
+    if !said.fine { fail refusal(said.errors) }
+    crucibled.forge.bounded(said.out, crucibled.forge.LARGEST_PATCH)
+}
+
+/// The failed steps of a job of GitHub Actions, or all of it if none failed.
+pub fn log(common: crucibled.common.Common, repo: crucibled.forge.Repo, url: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Some(job) = job(url) else { fail crucibled.Refusal.because(.NoLog) }
+    let all = ""
+    for which in ["--log-failed", "--log"] {
+        let ran = gh(common, repo, [of(["run", "view", "--job", job.clone(), which.clone()])])
+        let said = heard(ran[0])?
+        if !said.fine { fail refusal(said.errors) }
+        all = said.out.clone()
+        if std.text.trim(all) != "" { break }
+    }
+    readable(all)
+}
+
+/// Each line without the name of its job, its time and colours, as it is read. A step is named once, above its lines.
+fn readable(said: str) -> str {
+    let current = ""
+    let lines: Vec<str> = []
+    for line in std.text.lines(said) {
+        let (step, rest) = ("", line.clone())
+        if crucibled.git.cut(line, "\t") is .Some((_, behind)) {
+            if crucibled.git.cut(behind, "\t") is .Some((name, words)) {
+                step = name.clone()
+                rest = words.clone()
+            } else { step = behind.clone() }
+        }
+        // The time GitHub put in front, such as `2026-12-20T19:19:26.9796161Z `.
+        if crucibled.git.cut(rest, " ") is .Some((time, after)) && std.text.ends_with(time, "Z") && std.text.contains(time, "T") { rest = after.clone() }
+        if step != "" && step != current {
+            lines.push("── $step")
+            current = step
+        }
+        lines.push(crucibled.read.plain(rest))
+    }
+    crucibled.read.last_lines(lines)
+}

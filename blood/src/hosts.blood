@@ -1,0 +1,315 @@
+/// The servers that source control goes to: which program speaks with each and who is signed in there, and as whom `gh`
+/// asks.
+namespace crucibled.hosts
+
+/// `az` takes seconds to start. One that takes longer than this is of no use.
+priv const PATIENCE: u64 = 10_000
+/// Where `gh` goes if nothing else is said.
+pub const GITHUB: str = "github.com"
+/// How long a token that `gh` handed out is used without asking again.
+priv const HOLDS: u64 = 300_000
+
+@derive(std.Json, std.Eq)
+@std.Json(tag: "state", rename_all: "snake_case")
+pub enum Sign { In { account: str, host: str }, Out, Off, Unknown { said: str } }
+
+/// Somebody that `gh` knows on a server.
+@derive(std.Json, std.Eq)
+pub struct Account {
+    pub host: str,
+    pub name: str,
+    pub works: bool,
+    pub active: bool,
+    pub said: str,
+    /// The variable of the system that the token is from.
+    pub variable: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Seen { pub kind: str, pub program: str, pub version: Option<str>, pub sign: Sign, pub accounts: Vec<Account> }
+
+/// What such a program is told so that it never waits for an answer nobody gives.
+pub fn quiet(more: Vec<(str, str)>) -> Vec<(str, str)> {
+    let all = more.clone()
+    all.append_move([("GH_PROMPT_DISABLED", "1"), ("GH_NO_UPDATE_NOTIFIER", "1")])
+    all
+}
+
+priv struct Said { fine: bool, out: str, error: str }
+
+/// Asks all of them at the same time. A folder with a repository would have a say in the answer.
+priv fn ask(common: crucibled.common.Common, all: Vec<(str, Vec<str>)>, known: Vec<(str, str)>) -> Vec<Option<Said>> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let starts: Vec<crucibled.forge.Start> = []
+    for (program, arguments) in all {
+        starts.push(crucibled.forge.Start { program: program.clone(), arguments: arguments.clone(), folder: crucibled.forge.nowhere(common), environment: quiet(known) })
+    }
+    crucibled.forge.start(common, starts, PATIENCE).map { it => heard(it) }
+}
+
+priv fn heard(ran: crucibled.forge.Ran) -> Option<Said> {
+    if ran is .Said(it) { .Some(Said { fine: it.fine, out: std.text.trim(it.out), error: std.text.trim(it.errors) }) } else { .None }
+}
+
+priv fn ask_one(common: crucibled.common.Common, program: str, arguments: Vec<str>, known: Vec<(str, str)>) -> Option<Said> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    for it in move ask(common, [(program.clone(), arguments.clone())], known) { return it }
+    .None
+}
+
+/// The first line of what a program says about itself. `az` gives only numbers, its own first.
+fn named(program: str, said: str) -> Option<str> {
+    let line = std.text.trim(std.text.split(said, "\n")[0])
+    if line == "" { return .None }
+    if program != "az" { return .Some(line) }
+    let end = std.text.find_byte_from(line, 0, { it => it == ' ' || it == '\t' }) ?? line.len()
+    .Some("azure-cli ${line[0..end]}")
+}
+
+priv fn version(program: str, said: Option<Said>) -> Option<str> {
+    let .Some(it) = said else { return .None }
+    if it.fine { named(program, it.out) } else { .None }
+}
+
+/// The version of Git, and what there is of each kind of server. `tokens` are the hosts that the user gave a token for.
+pub fn all(common: crucibled.common.Common, choices: std.Map<str, crucibled.overview.Host>, tokens: Vec<str>) -> (Option<str>, Vec<Seen>)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    // `az` looks for updates on `--version`. All of it at once, as the programs that are there answer the rest too.
+    let said = ask(common, [
+        ("git", ["--version"]), ("gh", ["--version"]), ("glab", ["--version"]), ("az.cmd", ["version", "--output", "tsv"]),
+    ], [])
+    let versions = (version("gh", said[1].clone()), version("glab", said[2].clone()), version("az", said[3].clone()))
+    let next: Vec<(str, Vec<str>)> = []
+    if versions.0 is .Some(_) { next.push(("gh", ["auth", "status", "--json", "hosts"])) }
+    if versions.1 is .Some(_) { next.push(("glab", ["auth", "status", "--all"])) }
+    if versions.2 is .Some(_) { next.push(("az.cmd", ["account", "show", "--query", "user.name", "--output", "tsv"])) }
+    let answers = ask(common, next, [])
+    let at = 0u64
+    let seen: Vec<Seen> = []
+    let about: Option<Said> = .None
+    if versions.0 is .Some(_) {
+        about = answers[at].clone()
+        at += 1
+    }
+    seen.push(github(common, choices, tokens, versions.0, about))
+    about = .None
+    if versions.1 is .Some(_) {
+        about = answers[at].clone()
+        at += 1
+    }
+    seen.push(gitlab(common, versions.1, about))
+    about = .None
+    if versions.2 is .Some(_) { about = answers[at].clone() }
+    seen.push(azure(versions.2, about))
+    (version("git", said[0].clone()), seen)
+}
+
+priv fn github(common: crucibled.common.Common, choices: std.Map<str, crucibled.overview.Host>, tokens: Vec<str>, version: Option<str>, about: Option<Said>) -> Seen
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if version is .None { return Seen { kind: "github", program: "gh", version: .None, sign: .Out, accounts: [] } }
+    let found: Option<Vec<Account>> = if about is .Some(it) { accounts(it.out) } else { .None }
+    let own: Option<str> = .None
+    for it in tokens { if own is .None && !is_off(choices, it) { own = .Some(it.clone()) } }
+    let sign = if own is .Some(host) { whose(common, choices, host) } else if found is .Some(all) { signed(all, choices) } else {
+        // One that is older cannot say who.
+        match ask_one(common, "gh", ["auth", "status"], []) {
+            .Some(said) => if said.fine { Sign.In { account: "", host: GITHUB } } else { Sign.Out },
+            .None => Sign.Unknown { said: "" },
+        }
+    }
+    Seen { kind: "github", program: "gh", version: version.clone(), sign, accounts: found ?? Vec<Account>.new() }
+}
+
+priv fn is_off(choices: std.Map<str, crucibled.overview.Host>, host: str) -> bool { choices.get_view(host) is .Some(it) && it.off }
+
+priv fn login(host: str) -> Vec<str> { ["api", "--hostname", host.clone(), "user", "--jq", ".login"] }
+
+/// Whose the token is that the user gave Crucible for the server.
+priv fn whose(common: crucibled.common.Common, choices: std.Map<str, crucibled.overview.Host>, host: str) -> Sign needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let known = known(common, choices, host, "") catch { crucibled.Refusal { .. } => return .Out }
+    let .Some(said) = ask_one(common, "gh", login(host), known) else { return .Unknown { said: "" } }
+    if said.fine { .In { account: said.out.clone(), host: host.clone() } } else { .Unknown { said: std.text.split(said.error, "\n")[0].clone() } }
+}
+
+/// Asks the server whose token it is.
+pub fn owner(common: crucibled.common.Common, host: str, token: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if version("gh", ask_one(common, "gh", ["--version"], [])) is .None { fail crucibled.Refusal.because(.NoForgeProgram) }
+    let .Some(said) = ask_one(common, "gh", login(host), with(host, token)) else { fail crucibled.read.failed("gh did not answer") }
+    if said.fine { return said.out.clone() }
+    if std.text.contains(said.error, "HTTP 401") { fail crucibled.Refusal.because(.BadToken) }
+    fail crucibled.read.failed("gh: ${said.error}")
+}
+
+/// The server everybody has first, then the others.
+fn signed(all: Vec<Account>, choices: std.Map<str, crucibled.overview.Host>) -> Sign {
+    let hosts = all.map { it => it.host.clone() }
+    hosts.sort_by_key { it => if it == GITHUB { "" } else { it.clone() } }
+    for host in hosts { if account_on(host, all, choices) is .Some(it) { return .In { account: it.name.clone(), host: it.host.clone() } } }
+    if (all.find_index { it => it.works }) is .Some(_) { .Off } else { .Out }
+}
+
+/// The account that is used there: the one from the system, the chosen one, or the active one.
+fn account_on(host: str, all: Vec<Account>, choices: std.Map<str, crucibled.overview.Host>) -> Option<Account> {
+    if is_off(choices, host) { return .None }
+    let usable = all.filter { it => it.host == host && it.works }
+    if usable.len() == 0 { return .None }
+    if (usable.find_index { it => it.variable != "" }) is .Some(at) { return .Some(usable[at].clone()) }
+    if choices.get_view(host) is .Some(choice) && choice.account is .Some(name) && (usable.find_index { it => it.name == name }) is .Some(at) { return .Some(usable[at].clone()) }
+    .Some(usable[(usable.find_index { it => it.active }) ?? 0].clone())
+}
+
+/// As `gh` lists them. None if it is too old for that.
+fn accounts(said: str) -> Option<Vec<Account>> {
+    let said = std.json.Value.parse(said) catch { std.json.Bad { .. } => return .None }
+    let .Some(hosts) = said.get_view("hosts") else { return .None }
+    let all: Vec<Account> = []
+    match hosts {
+        .Object { values, .. } => for i in 0..values.len() {
+            crucibled.read.each(values.get(i), "") { it => {
+                let one = Account {
+                    host: std.text.lower(std.text.trim(crucibled.read.text(it, "host"))), name: std.text.trim(crucibled.read.text(it, "login")), works: crucibled.read.says(it, "state", "success"),
+                    active: crucibled.read.is_true(it, "active"), said: std.text.trim(crucibled.read.text(it, "error")), variable: variable(std.text.trim(crucibled.read.text(it, "tokenSource"))),
+                }
+                if one.host != "" && one.name != "" { all.push(one) }
+            } }
+        },
+        _ => return .None,
+    }
+    all.sort_by_key { it => it.host.clone() }
+    .Some(all)
+}
+
+priv fn variable(it: str) -> str {
+    if (std.text.starts_with(it, "GH_") || std.text.starts_with(it, "GITHUB_")) && std.text.ends_with(it, "TOKEN") { it.clone() } else { "" }
+}
+
+priv fn gitlab(common: crucibled.common.Common, version: Option<str>, about: Option<Said>) -> Seen needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if version is .None { return Seen { kind: "gitlab", program: "glab", version: .None, sign: .Out, accounts: [] } }
+    let said = about.clone()
+    // One that is older always tells of all of them.
+    if about is .Some(it) && std.text.contains(it.error, "unknown flag") { said = ask_one(common, "glab", ["auth", "status"], []) }
+    let sign: Sign = .Unknown { said: "" }
+    if said is .Some(it) { sign = if logged_in("${it.out}\n${it.error}") is .Some((host, account)) { .In { account, host } } else { .Out } }
+    Seen { kind: "gitlab", program: "glab", version: version.clone(), sign, accounts: [] }
+}
+
+/// The first in `✓ Logged in to gitlab.com as anna (keyring)`.
+fn logged_in(said: str) -> Option<(str, str)> {
+    for line in std.text.lines(said) {
+        let .Some((_, rest)) = crucibled.git.cut(line, "Logged in to ") else { continue }
+        let .Some((host, rest)) = crucibled.git.cut(rest, " as ") else { continue }
+        let end = std.text.find_byte_from(rest, 0, { it => it == ' ' || it == '(' }) ?? rest.len()
+        if end > 0 { return .Some((std.text.trim(host), rest[0..end].clone())) }
+    }
+    .None
+}
+
+priv fn azure(version: Option<str>, about: Option<Said>) -> Seen {
+    if version is .None { return Seen { kind: "azure", program: "az", version: .None, sign: .Out, accounts: [] } }
+    let sign: Sign = .Unknown { said: "" }
+    if about is .Some(it) { sign = if it.fine && it.out != "" { .In { account: it.out.clone(), host: "dev.azure.com" } } else { .Out } }
+    Seen { kind: "azure", program: "az", version: version.clone(), sign, accounts: [] }
+}
+
+/// The accounts that are used for `owner/name`, the most exact choice first.
+fn crucibled.overview.Host.accounts_for(h: crucibled.overview.Host, path: str) -> Vec<str> {
+    let path = std.text.lower(path)
+    let all: Vec<str> = []
+    if h.repositories.get_view(path) is .Some(it) { all.push(it.to_owned()) }
+    if h.owners.get_view(std.text.split(path, "/")[0]) is .Some(it) { all.push(it.to_owned()) }
+    if h.account is .Some(it) { all.push(it.clone()) }
+    all
+}
+
+/// What `gh` has to know to ask the server for `owner/name` as the user wants it. Nothing where they want nothing of
+/// their own.
+pub fn known(common: crucibled.common.Common, choices: std.Map<str, crucibled.overview.Host>, host: str, path: str) -> Vec<(str, str)>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if is_off(choices, host) { fail crucibled.Refusal.because(.HostOff) }
+    let own = common.forge.with { mut it => if (it.tokens.find_index { one => one.0 == host }) is .Some(at) { Option.Some(it.tokens[at].1.clone()) } else { Option<str>.None } }
+    if own is .Some(token) { return with(host, token) }
+    if of_system(common, host) { return [] }
+    let .Some(choice) = choices.get_view(host) else { return [] }
+    for account in choice.accounts_for(path) { if handed_out(common, host, account) is .Some(token) { return with(host, token) } }
+    []
+}
+
+/// `gh` takes a token from a variable, and it is another one for servers that are not run by GitHub.
+priv fn with(host: str, token: str) -> Vec<(str, str)> {
+    if on_githubs_own(host) { [("GH_TOKEN", token.clone())] } else { [("GH_ENTERPRISE_TOKEN", token.clone()), ("GH_HOST", host.clone())] }
+}
+
+priv fn on_githubs_own(host: str) -> bool { host == GITHUB || std.text.ends_with(host, ".ghe.com") }
+
+/// Whether a token of the system goes before what the user chose.
+priv fn of_system(common: crucibled.common.Common, host: str) -> bool {
+    let (one, other) = if on_githubs_own(host) { ("GH_TOKEN", "GITHUB_TOKEN") } else { ("GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN") }
+    common.places.variable(one) is .Some(_) || common.places.variable(other) is .Some(_)
+}
+
+/// The token of an account `gh` is signed in with. None if it is signed out by now.
+priv fn handed_out(common: crucibled.common.Common, host: str, account: str) -> Option<str> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let place = "$host\n$account"
+    let now = crucibled.engine.now()
+    let held = common.forge.with { mut it => it.handed.get_cloned(place) }
+    if held is .Some((at, token)) && now < at + HOLDS { return .Some(token.clone()) }
+    let .Some(said) = ask_one(common, "gh", ["auth", "token", "--hostname", host.clone(), "--user", account.clone()], []) else { return .None }
+    if !said.fine || said.out == "" { return .None }
+    common.forge.with { mut it => it.handed.insert(place.clone(), (now, said.out.clone())) }
+    .Some(said.out.clone())
+}
+
+priv fn account(name: str, active: bool, variable: str) -> Account {
+    Account { host: "github.com", name: name.clone(), works: name != "gone", active, said: "", variable: variable.clone() }
+}
+
+priv fn chosen(name: str) -> std.Map<str, crucibled.overview.Host> {
+    let all: std.Map<str, crucibled.overview.Host> = std.Map.new()
+    all.insert("github.com", crucibled.overview.Host { account: .Some(name.clone()), owners: std.Map.new(), repositories: std.Map.new() })
+    all
+}
+
+priv fn who(all: Vec<Account>, choices: std.Map<str, crucibled.overview.Host>) -> str { if account_on("github.com", all, choices) is .Some(it) { it.name.clone() } else { "" } }
+
+test "the account is the one from the system or the chosen or the active one" {
+    let all = [account("anna", false, ""), account("ben", true, ""), account("gone", false, "")].to_vec()
+    assert who(all, std.Map.new()) == "ben"
+    for (it, used) in [("anna", "anna"), ("gone", "ben"), ("nobody", "ben")] { assert who(all, chosen(it)) == used }
+    all.push(account("robot", false, "GH_TOKEN"))
+    assert who(all, chosen("anna")) == "robot"
+    let off: std.Map<str, crucibled.overview.Host> = std.Map.new()
+    off.insert("github.com", crucibled.overview.Host { off: true, account: .None, owners: std.Map.new(), repositories: std.Map.new() })
+    assert who(all, off) == "" && signed(all, off) == Sign.Off
+}
+
+test "the most exact choice goes first" {
+    let choice = crucibled.overview.Host { account: .Some("anna"), owners: std.Map.new(), repositories: std.Map.new() }
+    choice.owners.insert("harbor", "anna-w")
+    choice.repositories.insert("harbor/site", "robot")
+    assert std.text.join(choice.accounts_for("Harbor/Site"), " ") == "robot anna-w anna"
+    assert std.text.join(choice.accounts_for("harbor/app"), " ") == "anna-w anna"
+    assert std.text.join(choice.accounts_for("harbors/site"), " ") == "anna"
+}
+
+test "programs say who they are" {
+    assert named("az", "2.67.0\t2.67.0\t1.1.0") == Option.Some("azure-cli 2.67.0")
+    assert named("gh", "gh version 2.60.1 (2026-10-25)\nhttps://example.org") == Option.Some("gh version 2.60.1 (2026-10-25)")
+    assert named("git", "") is .None
+    assert logged_in("gitlab.com\n  ✓ Logged in to gitlab.com as anna (/data/glab-cli/config.yml)\n") == Option.Some(("gitlab.com", "anna"))
+    assert logged_in("x gitlab.com: API call failed") is .None
+}
+
+priv fn off(hosts: Vec<str>) -> std.Map<str, crucibled.overview.Host> {
+    let all: std.Map<str, crucibled.overview.Host> = std.Map.new()
+    for it in hosts { all.insert(it.clone(), crucibled.overview.Host { off: true, account: .None, owners: std.Map.new(), repositories: std.Map.new() }) }
+    all
+}
+
+test "everyone who is signed in with gh is found" {
+    let said = "{\"hosts\":{\"github.com\":[{\"state\":\"success\",\"active\":true,\"host\":\"github.com\",\"login\":\"anna\",\"tokenSource\":\"keyring\"},{\"state\":\"error\",\"error\":\"HTTP 401\",\"active\":false,\"host\":\"github.com\",\"login\":\"ben\",\"tokenSource\":\"keyring\"},{\"state\":\"success\",\"active\":false,\"host\":\"github.com\",\"login\":\"robot\",\"tokenSource\":\"GH_TOKEN\"}],\"work.ghe.com\":[{\"state\":\"success\",\"active\":true,\"host\":\"work.ghe.com\",\"login\":\"anna-w\"}]}}"
+    let all = accounts(said) ?? []
+    assert all.len() == 4 && !all[1].works && all[1].said == "HTTP 401" && all[0].variable == "" && all[2].variable == "GH_TOKEN"
+    assert accounts("unknown flag: --json") is .None
+    assert signed(all, off([])) == Sign.In { account: "robot", host: "github.com" }
+    assert signed(all, off(["github.com"])) == Sign.In { account: "anna-w", host: "work.ghe.com" }
+    assert signed(all, off(["github.com", "work.ghe.com"])) == Sign.Off
+    assert signed([], off([])) == Sign.Out
+}

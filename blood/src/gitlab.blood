@@ -1,0 +1,168 @@
+/// GitLab, through `glab`, which knows the sign-ins and passes requests on.
+namespace crucibled.gitlab
+
+/// More than anybody scrolls through. The rest is on the server.
+const MOST: str = "50"
+/// As much as GitLab gives at once.
+const ALL: str = "per_page=100"
+
+/// A project on a server.
+pub struct GitLab {
+    pub host: str,
+    /// With its groups, such as `team/app/core`.
+    pub project: str,
+}
+
+pub fn GitLab.of(repo: crucibled.forge.Repo) -> GitLab {
+    let .Some(it) = repo.place else { return GitLab { host: "gitlab.com", project: "" } }
+    GitLab { host: it.host.clone(), project: it.path.clone() }
+}
+
+/// The address of something in the project.
+pub fn GitLab.at(g: GitLab, rest: str) -> str {
+    let project = "projects/${crucibled.read.part(g.project)}"
+    if rest == "" { project } else { "$project/$rest" }
+}
+
+/// One request. A body does not go among the arguments, which every program can read.
+pub struct Request { pub method: str = "GET", pub path: str, pub body: Option<str> = Option.None }
+
+pub fn get(path: str) -> Request { Request { path: path.clone() } }
+
+pub fn post(method: str, path: str, body: str) -> Request { Request { method: method.clone(), path: path.clone(), body: .Some(body.clone()) } }
+
+/// It must never wait for an answer nobody gives.
+priv fn glab(common: crucibled.common.Common, host: str, arguments: Vec<str>, input: str) -> crucibled.forge.Start {
+    let environment: Vec<(str, str)> = [("GITLAB_HOST", host.clone()), ("NO_PROMPT", "1"), ("GLAB_CHECK_UPDATE", "false")]
+    let usual = common.places.variable("GITLAB_HOST") ?? "gitlab.com"
+    if std.text.starts_with(usual, "https://") { usual = usual[8..usual.len()].clone() }
+    if std.text.lower(usual) != std.text.lower(host) {
+        // These tokens are for the host `glab` asks when nobody names one. Any other host would get them too.
+        for it in ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"] { environment.push((it.clone(), "")) }
+    }
+    crucibled.forge.Start { program: "glab", arguments: arguments.clone(), input: input.clone(), folder: crucibled.forge.nowhere(common), environment }
+}
+
+/// Whether `glab` has a sign-in for this host, whatever the host is called.
+pub fn signed_in(common: crucibled.common.Common, host: str) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let ran = crucibled.forge.one(common, glab(common, host, ["auth", "status", "--hostname", host.clone()], ""))
+    // With a sign-in that has run out the host is known too, and what is asked next says what to do.
+    ran is .Said(it) && (it.fine || std.text.contains("${it.errors}${it.out}", "$host: API call failed"))
+}
+
+/// Asks all of them at the same time.
+pub fn GitLab.say(g: GitLab, common: crucibled.common.Common, all: Vec<Request>) -> Vec<Heard> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let starts = all.map { it => glab(common, g.host, arguments(it), it.body.clone() ?? "") }
+    crucibled.forge.start(common, starts, crucibled.forge.PATIENCE).map { it => heard(it) }
+}
+
+priv fn arguments(it: Request) -> Vec<str> {
+    let all: Vec<str> = ["api", it.path.clone(), "--method", it.method.clone()]
+    if it.body is .Some(_) { all.append_move(["--input", "-", "--header", "Content-Type: application/json"]) }
+    all
+}
+
+/// What came of a request.
+pub enum Heard { Said(str), Refused(crucibled.Refusal) }
+
+priv fn heard(ran: crucibled.forge.Ran) -> Heard {
+    match ran {
+        .Said(it) => if it.fine { .Said(it.out.clone()) } else { .Refused(refusal(it)) },
+        .Missing => .Refused(crucibled.Refusal.because(.NoGitlabProgram)),
+        .Refused(it) => .Refused(it.clone()),
+        .Late => .Refused(crucibled.read.failed("glab did not answer")),
+        .Failed(why) => .Refused(crucibled.read.failed(why)),
+    }
+}
+
+pub fn Heard.text(h: Heard) -> str fails { crucibled.Refusal } {
+    match h {
+        .Said(it) => it.clone(),
+        .Refused(it) => fail it.clone(),
+    }
+}
+
+pub fn Heard.json(h: Heard) -> std.json.Value fails { crucibled.Refusal } {
+    let said = h.text()?
+    if std.text.trim(said) == "" { return .Null }
+    crucibled.read.json(said, "glab")?
+}
+
+/// The same where an answer that cannot be had only leaves something out.
+pub fn Heard.maybe(h: Heard) -> std.json.Value { try { h.json()? } catch { crucibled.Refusal { .. } => .Null } }
+
+pub fn GitLab.one(g: GitLab, common: crucibled.common.Common, request: Request) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let heard = g.say(common, [request.clone()])
+    heard[0].text()?
+}
+
+pub fn GitLab.ask(g: GitLab, common: crucibled.common.Common, path: str) -> std.json.Value needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let heard = g.say(common, [get(path)])
+    heard[0].json()?
+}
+
+pub fn GitLab.send(g: GitLab, common: crucibled.common.Common, method: str, path: str, body: str) -> std.json.Value needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let heard = g.say(common, [post(method, path, body)])
+    heard[0].json()?
+}
+
+/// Asks GraphQL, which says what went wrong in what it answers. `variables` are the fields besides the path of the project.
+pub fn GitLab.query(g: GitLab, common: crucibled.common.Common, query: str, variables: Vec<(str, str)>) -> std.json.Value needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    answered(g.send(common, "POST", "graphql", g.asked(query, variables))?)?
+}
+
+/// The body of such a question.
+pub fn GitLab.asked(g: GitLab, query: str, variables: Vec<(str, str)>) -> str {
+    let fields: Vec<str> = []
+    for (name, value) in variables { fields.push("${std.json.encode(name)}:$value") }
+    fields.push("\"path\":${std.json.encode(g.project)}")
+    "{\"query\":${std.json.encode(query)},\"variables\":{${std.text.join(fields, ",")}}}"
+}
+
+/// What it says of the project.
+pub fn answered(said: std.json.Value) -> std.json.Value fails { crucibled.Refusal } {
+    let why: Option<str> = .None
+    crucibled.read.each(said, "errors") { it => if why is .None { why = crucibled.read.some(it, "message") } }
+    if why is .Some(it) { fail crucibled.read.failed("GitLab: $it") }
+    if said.get_view("data") is .Some(data) {
+        if data is .Object { values, .. } {
+            for i in 0..values.len() { crucibled.read.each(values.get(i), "errors") { it => if why is .None { why = it.as_str() } } }
+        }
+        if why is .Some(it) { fail crucibled.read.failed("GitLab: $it") }
+        if data.get_view("project") is .Some(project) { return project.to_owned() }
+    }
+    .Null
+}
+
+/// GitLab says why in what it answers, `glab` often only that it failed.
+fn refusal(said: crucibled.programs.Said) -> crucibled.Refusal {
+    let error = std.text.trim(said.errors)
+    for it in ["glab auth login", "invalid_grant", "(HTTP 401)"] { if std.text.contains(error, it) { return crucibled.Refusal.because(.NoGitlabLogin) } }
+    let answer = std.json.Value.parse(said.out) catch { std.json.Bad { .. } => std.json.Value.Null }
+    let why: Option<str> = .None
+    for name in ["message", "error_description", "error"] {
+        if why is .Some(_) { break }
+        if answer.get_view(name) is .Some(it) && !it.is_null() { why = .Some(told(it)) }
+    }
+    crucibled.read.failed("GitLab: ${why ?? error}")
+}
+
+/// A text, or several one after the other, or whatever it is as it was written.
+priv fn told(it: std.json.Value) -> str {
+    if it.as_str() is .Some(text) { return text }
+    if !it.is_array() { return it.encode() }
+    let all: Vec<str> = []
+    crucibled.read.each(it, "") { one => all.push(one.as_str() ?? one.encode()) }
+    std.text.join(all, " ")
+}
+
+test "a refusal says what to do or why" {
+    let why = refusal(crucibled.programs.Said { fine: false, out: "", errors: "could not be authenticated: run `glab auth login`" })
+    assert why.reason == Option.Some("no_gitlab_login")
+    assert refusal(crucibled.programs.Said { fine: false, out: "{\"message\":\"401 Unauthorized\"}", errors: "glab: 401 (HTTP 401)" }).reason == Option.Some("no_gitlab_login")
+    for (out, said) in [
+        ("{\"message\":[\"Another open merge request exists\"]}", "GitLab: Another open merge request exists"),
+        ("{\"message\":\"405 Method Not Allowed\"}", "GitLab: 405 Method Not Allowed"),
+        ("<html>", "GitLab: glab: failed (HTTP 400)"),
+    ] { assert refusal(crucibled.programs.Said { fine: false, out: out.clone(), errors: "glab: failed (HTTP 400)" }).message == said }
+}

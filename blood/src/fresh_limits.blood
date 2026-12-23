@@ -1,0 +1,98 @@
+/// Uses up a credit of an account that starts its limits over. As in Rust (`crates/codex/src/lib.rs`), where a thread waits
+/// for it. Here the loop looks at it again and again.
+namespace crucibled.agents
+
+/// After so many seconds it is looked whether the limits are new. They may take a moment.
+priv const LOOKS: [u64; 4] = [0, 1, 2, 4]
+
+/// A credit that is being used up, or that was used last.
+struct Credit {
+    account: str,
+    /// What Codex knows it by. It stays until Codex says what came of it, so that trying again uses up no other.
+    key: str,
+    step: Step,
+    /// When the limits were read before.
+    before: Option<u64> = Option.None,
+}
+
+enum Step {
+    Wanted,
+    Asked,
+    /// It was used. The limits are asked for then, or are being asked for.
+    Looks { outcome: str, looks: u64, due: u64, asks: bool },
+    Over(str),
+    Failed,
+}
+
+/// Begins, unless it is being done.
+fn Agents.use_credit(mut a: Agents, account: str) needs { std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let .Some(at) = a.accounts.all.find_index { it => it.id == account } else { fail crucibled.Refusal.because(.NoAccount) }
+    if a.accounts.all[at].kind != .Codex || a.accounts.all[at].program is .None { fail crucibled.Refusal.because(.NoReset) }
+    if a.uses_credit(account) { return }
+    let failed = a.credits.find_index { it => it.account == account && it.step is .Failed }
+    a.ids.renew()
+    let key = if failed is .Some(at) { a.credits[at].key.clone() } else { a.ids.next() }
+    a.credits = (move std.mem.take(mut a.credits)).filter { it => it.account != account }
+    a.credits.push(Credit { account: account.clone(), key, step: .Wanted })
+    a.hurries = true
+}
+
+/// Whether somebody still has to wait for it.
+pub fn Agents.uses_credit(a: Agents, account: str) -> bool {
+    a.credits.any { it => it.account == account && !(it.step is .Over(_) || it.step is .Failed) }
+}
+
+/// What came of it.
+pub fn Agents.credit_used(a: Agents, account: str) -> str fails { crucibled.Refusal } {
+    for it in a.credits { if it.account == account && it.step is .Over(outcome) { return outcome.clone() } }
+    fail crucibled.Refusal.because(.NoReset)
+}
+
+/// Codex has said it, or has said nothing.
+fn Agents.used_credit(mut a: Agents, account: str, found: crucibled.speech.Found, now: u64) {
+    let .Some(at) = a.credits.find_index { it => it.account == account } else { return }
+    let .Some(it) = a.accounts.all.find_index { it => it.id == account } else { return }
+    a.credits[at].before = a.accounts.all[it].found.limits_at
+    a.credits[at].step = if crucibled.codex.noted(found, crucibled.codex.RESET_TO) is .Some(outcome) { Step.Looks { outcome, looks: 0, due: now, asks: false } } else { Step.Failed }
+    a.hurries = true
+}
+
+/// Goes on with them, and says in how many milliseconds there is more to do.
+fn Agents.go_on_with_credits(mut a: Agents, mut port: crucibled.win.Port, now: u64) -> Option<u64> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let next: Option<u64> = .None
+    for i in 0..a.credits.len() {
+        let account = a.credits[i].account.clone()
+        let busy = a.is_looking(.Some(account.clone()))
+        let .Some(at) = a.accounts.all.find_index { it => it.id == account } else {
+            a.credits[i].step = Step.Failed
+            continue
+        }
+        match a.credits[i].step.clone() {
+            .Wanted => if !busy {
+                let found = a.accounts.all[at].found.clone()
+                crucibled.codex.note(mut found, crucibled.codex.CREDIT_KEY, a.credits[i].key)
+                a.credits[i].step = Step.Asked
+                a.go_ask(account, crucibled.speech.RESET, found, mut port, now)
+            },
+            // Its program did not start, or was stopped.
+            .Asked => if !busy { a.credits[i].step = Step.Failed },
+            .Looks { outcome, looks, due, asks } => if !asks {
+                if now < due { next = sooner(next, due - now) } else if !busy {
+                    a.look_at(at, crucibled.speech.LIMITS, mut port, now)
+                    a.credits[i].step = Step.Looks { outcome, looks, due, asks: true }
+                    // Without a program nothing begins.
+                    next = sooner(next, 1000)
+                }
+            } else if !busy {
+                let is_new = a.accounts.all[at].found.limits_at != a.credits[i].before
+                if outcome != "done" || is_new { a.credits[i].step = Step.Over(outcome) } else if looks + 1 == LOOKS.len() { a.credits[i].step = Step.Over("unconfirmed") } else {
+                    let wait = LOOKS[looks + 1] * 1000
+                    a.credits[i].step = Step.Looks { outcome, looks: looks + 1, due: now + wait, asks: false }
+                    next = sooner(next, wait)
+                }
+            },
+            _ => {},
+        }
+    }
+    next
+}

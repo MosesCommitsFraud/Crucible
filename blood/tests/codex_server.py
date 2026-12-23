@@ -91,6 +91,17 @@ def answer(line):
             return True
         result = {"rateLimits": limits(25), "rateLimitsByLimitId": {"codex": limits(25), "codex_small": limits(5.5, "codex_small")},
                   "rateLimitResetCredits": {"availableCount": 2, "credits": [{"status": "available", "expiresAt": 2000000100}, {"status": "used", "expiresAt": 5}]}}
+    elif method == "account/rateLimitResetCredit/consume":
+        # A file says what comes of it. The key stays the same until something did.
+        path = os.path.join(os.environ["USERPROFILE"], "credit.txt")
+        with open(path, encoding="utf-8") as file:
+            outcome, *keys = file.read().split()
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(" ".join([outcome, *keys, params["idempotencyKey"]]))
+        if outcome == "refuse":
+            say(id=id, error={"code": -32600, "message": "not now"})
+            return True
+        result = {"outcome": outcome}
     elif method == "skills/list":
         path = "/x/.codex/skills/tidy/SKILL.md"
         result = {"data": [{"cwd": os.getcwd(), "errors": [], "skills": [

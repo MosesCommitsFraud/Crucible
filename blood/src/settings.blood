@@ -87,7 +87,7 @@ priv fn plain_name(name: str) -> str {
 pub fn Defaults.sound(move d: Defaults) -> Defaults fails { std.json.Bad, crucibled.Refusal } {
     d.later = times(d.later)?
     d.projects = std.Map.filter(d.projects, { _, it => it != Start {} })
-    if !crucibled.model.Action.are_usable(d.actions) { d.actions = [] }
+    d.actions = if crucibled.model.Action.are_usable(d.actions) { crucibled.model.Action.known(d.actions) } else { [] }
     let profiles: Vec<Profile> = []
     for it in d.profiles {
         let name = plain_name(it.name)

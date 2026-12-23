@@ -194,7 +194,7 @@ pub fn Desk.drop(mut d: Desk, number: u64) -> bool {
 pub fn way_of(call: str) -> Option<Way> {
     match call {
         "repository" | "tracking" | "outgoing" | "uncommitted" | "names" | "files_at" | "file_at" | "history" | "steps" | "blame" | "commit_diff" => .Some(.Look),
-        "worktree_setup" | "save_worktree_setup" | "files" | "project_files" | "ignored_files" | "take_file" | "place_file" | "search" | "file" | "file_part" | "create_file" | "move_file" | "save_file" => .Some(.Look),
+        "declared_actions" | "worktree_setup" | "save_worktree_setup" | "files" | "project_files" | "ignored_files" | "take_file" | "place_file" | "search" | "file" | "file_part" | "create_file" | "move_file" | "save_file" => .Some(.Look),
         "changes" | "compared" => .Some(.Look),
         "changes_since" => .Some(.Recall),
         "restore" | "discard" | "commit" | "commit_part" | "push" | "catch_up" | "switch" | "init_repository" | "sync" | "go_back" | "remove_worktree" | "publish" | "open_pull" => .Some(.Change),

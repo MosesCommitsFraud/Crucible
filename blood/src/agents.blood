@@ -148,6 +148,7 @@ pub struct Agents {
     priv held: Vec<crucibled.speech.Kind>,
     /// Accounts whose secrets have to be known before their program is looked at.
     priv unread: Vec<str>,
+    credits: Vec<Credit>,
 }
 
 /// Finds the programs, but starts none yet. `folder` is the daemon's.
@@ -156,7 +157,7 @@ pub fn Agents.new(folder: str, log: str) -> Agents needs { std.sys.Env, std.sys.
     let accounts = Accounts.open(folder, log, places)
     Agents {
         sessions: [], leaving: [], parting: [], asking: [], local: crucibled.speech.Local { models: [] }, later: [], hurries: false, accounts, registry: .None, places,
-        ids: crucibled.model.Ids.new(), probes: [], held: [], unread: [],
+        ids: crucibled.model.Ids.new(), probes: [], held: [], unread: [], credits: [],
     }
 }
 
@@ -216,7 +217,7 @@ pub fn Agents.look_at_limits(mut a: Agents, mut port: crucibled.win.Port, now: u
 }
 
 /// Begins to ask one of them, unless that is being done.
-priv fn Agents.look_at(mut a: Agents, at: u64, stage: u64, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+fn Agents.look_at(mut a: Agents, at: u64, stage: u64, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let id = a.accounts.all[at].id.clone()
     if a.is_looking(.Some(id.clone())) { return }
     if stage == 0 { a.accounts.all[at].find(a.places) }
@@ -239,11 +240,11 @@ priv fn Agents.look_at(mut a: Agents, at: u64, stage: u64, mut port: crucibled.w
         look_in(it.kind, it.start(), a.place(it), mut found)
         if looks_around(it.kind) { a.look_around(mut port, now) }
     }
-    a.ask(id, stage, move found, mut port, now)
+    a.go_ask(id, stage, move found, mut port, now)
 }
 
 /// Asks the next question, or keeps what was found out.
-priv fn Agents.ask(mut a: Agents, account: str, stage: u64, move found: crucibled.speech.Found, mut port: crucibled.win.Port, now: u64)
+fn Agents.go_ask(mut a: Agents, account: str, stage: u64, move found: crucibled.speech.Found, mut port: crucibled.win.Port, now: u64)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let .Some(at) = a.accounts.all.find_index { it => it.id == account } else { return }
     let it = a.accounts.all[at].clone()
@@ -479,12 +480,13 @@ priv fn Agents.next(mut a: Agents, at: u64, mut port: crucibled.win.Port, now: u
         a.accounts.all[it].refused = if why is .Some(why) { .Some("could not sign out: $why") } else { .None }
         return a.look_at(it, 0, mut port, now)
     }
+    if stage == crucibled.speech.RESET { return a.used_credit(account, found, now) }
     if !talks {
         let said = talk.rest.into_str_lossy()
         if errors is .Some(errors) { said = if code == Option.Some(0) { "$said\n${errors.into_str_lossy()}" } else { "" } }
         told(kind, start, stage, said, mut found)
     }
-    if !looks_around(kind) { return a.ask(account, stage + 1, found, mut port, now) }
+    if !looks_around(kind) { return a.go_ask(account, stage + 1, found, mut port, now) }
     if stage == 0 && (a.accounts.all.find_index { it => it.id == account }) is .Some(it) {
         // It can be used while its models are looked up, which takes longer.
         a.accounts.all[it].found.version = found.version.clone()
@@ -535,7 +537,7 @@ priv fn Agents.go_on(mut a: Agents, mut port: crucibled.win.Port, mut engine: cr
             .Ask { account, stage, found } => {
                 let found = found
                 found.local = a.local.clone()
-                a.ask(account, stage, found, mut port, now)
+                a.go_ask(account, stage, found, mut port, now)
             },
             .Effect(effect) => if a.must_wait(effect, engine) { a.later.push(.Effect(effect)) } else { a.do_now(effect, mut port, mut engine) },
         }
@@ -630,6 +632,8 @@ pub enum Told {
     NotMine,
     /// All accounts, once this one was looked at again, or all of them. At once without either.
     Accounts { after: Option<str>, all: bool },
+    /// The same once a credit of this one was used, or not.
+    Reset { account: str },
     /// These fields of the answer.
     Said { name: str, fields: Vec<(str, str)> },
 }
@@ -648,6 +652,11 @@ pub fn Agents.answer(mut a: Agents, asked: crucibled.messages.Asked, mut port: c
         "check_limits" => {
             a.look_at_limits(mut port, now)
             .Accounts { after: .None, all: true }
+        },
+        "reset_limits" => {
+            let account = m.field("account")?.as_str()?
+            a.use_credit(account)?
+            .Reset { account }
         },
         "add_account" => {
             a.ids.renew()
@@ -694,7 +703,7 @@ pub fn Agents.answer(mut a: Agents, asked: crucibled.messages.Asked, mut port: c
                 if works { engine.hear(thread, .Exited { error: .Some("the account was signed out") }) }
             }
             a.forget_probe(it.id)
-            a.ask(it.id, crucibled.speech.LEAVING, it.found.clone(), mut port, now)
+            a.go_ask(it.id, crucibled.speech.LEAVING, it.found.clone(), mut port, now)
             .Accounts { after: .Some(it.id.clone()), all: false }
         },
         "remove_account" => {
@@ -1266,6 +1275,7 @@ pub fn Agents.wake(mut a: Agents, mut port: crucibled.win.Port, mut engine: cruc
         a.next(at, mut port, now)
     }
     for it in a.probes { next = sooner(next, it.due - now) }
+    if a.go_on_with_credits(mut port, now) is .Some(it) { next = sooner(next, it) }
     if !a.is_looking(.None) && a.accounts.checked is .None { a.accounts.checked = .Some(now) }
     if a.soon(now) is .Some(it) { next = sooner(next, it) }
     next
@@ -1280,6 +1290,6 @@ pub fn Agents.soon(a: Agents, now: u64) -> Option<u64> {
     .Some(if due > now { due - now } else { 0 })
 }
 
-priv fn sooner(one: Option<u64>, other: u64) -> Option<u64> {
+fn sooner(one: Option<u64>, other: u64) -> Option<u64> {
     match one { .Some(it) => .Some(std.num.min(it, other)), .None => .Some(other) }
 }

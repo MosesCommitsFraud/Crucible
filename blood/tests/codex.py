@@ -56,7 +56,7 @@ class Daemon(space["Daemon"]):
 
     def accounts(self, call="check_accounts", **more):
         """Those of Codex, as they are after a call."""
-        answer = self.ask(call, **more)
+        self.answer = answer = self.ask(call, **more)
         found = [it for it in answer.get("ok", {}).get("accounts", []) if it["provider"] == "codex"]
         found.sort(key=lambda it: it["name"])
         for it in found:
@@ -202,6 +202,18 @@ def story(d):
 
 def logins(d):
     """Accounts of one's own, and one that shares all but the login."""
+    for outcome in ("refuse", "refuse", "reset", "nothingToReset", "noCredit", "alreadyRedeemed", "odd", "reset"):
+        path = os.path.join(d.home, "credit.txt")
+        keys = open(path, encoding="utf-8").read().split()[1:] if os.path.exists(path) else []
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(" ".join([outcome, *keys]))
+        d.accounts("reset_limits", account="codex")
+        d.told.append(("the answer", {key: it for key, it in d.answer.get("ok", d.answer).items() if key != "accounts"}))
+        # Trying again uses up no other one.
+        keys = open(path, encoding="utf-8").read().split()[1:]
+        d.told.append(("keys", [keys.index(it) for it in keys]))
+    for account in ("claude", "none"):
+        d.accounts("reset_limits", account=account)
     d.accounts("add_account", provider="codex", name="Work")
     d.accounts()
     own = next(it["id"] for it in d.accounts() if it["name"] == "Work")

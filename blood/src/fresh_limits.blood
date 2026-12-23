@@ -58,7 +58,7 @@ fn Agents.used_credit(mut a: Agents, account: str, found: crucibled.speech.Found
 }
 
 /// Goes on with them, and says in how many milliseconds there is more to do.
-fn Agents.go_on_with_credits(mut a: Agents, mut port: crucibled.win.Port, now: u64) -> Option<u64> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+fn Agents.go_on_with_credits(mut a: Agents, mut port: crucibled.win.Port, now: u64) -> Option<u64> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Random } {
     let next: Option<u64> = .None
     for i in 0..a.credits.len() {
         let account = a.credits[i].account.clone()

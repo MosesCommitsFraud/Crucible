@@ -6,7 +6,7 @@ Stand 23.12.2026. Gilt nur für den Branch `crucible-blood`. Auf `main` bleibt d
 
 ## Was sich ändert
 
-Das Fenster spricht nur über eine benannte Pipe (Windows) oder einen Socket (macOS, Linux) mit dem Daemon. Diese Grenze bleibt, wie sie ist. In Blood entsteht ein zweites Programm `crucibled`, das dasselbe sagt und versteht. Das Fenster bleibt in Rust.
+Das Fenster spricht nur über eine benannte Pipe (Windows) oder einen Socket (macOS, Linux) mit dem Daemon. Diese Grenze bleibt, wie sie ist. In Blood entsteht ein zweites Programm `crucibled`, das dasselbe sagt und versteht, und dazu `crucible` für die Kommandozeile und die Werkzeuge der Agenten. Das Fenster bleibt in Rust.
 
 | Teil | Heute, Zeilen Rust mit Tests | In Blood |
 |---|---|---|
@@ -15,10 +15,11 @@ Das Fenster spricht nur über eine benannte Pipe (Windows) oder einen Socket (ma
 | Anbieter (`agent`, `claude`, `codex`, `opencode`, `muse`, `pi`, `acp`) | 25.800 | neu |
 | Git und Server (`git`, `forge`) | 12.200 | neu. Ruft wie bisher `git`, `gh`, `glab` und `az` auf |
 | Datenbank, Terminal, Übriges | 4.800 | neu |
+| `crucible` (Kommandozeile und MCP-Brücke) | 420 | neu, ein eigenes Paket in `blood/cli` |
 
 ## Stand
 
-Alle Stufen sind geschrieben, rund 66.000 Zeilen mit 552 eigenen Tests. Das unveränderte Fenster arbeitet mit dem Daemon in Blood, und der kann, was der in Rust kann: alle sechs Anbieter und eigene ACP-Agenten, Konten, Git, Terminals, Pull Requests und Issues bei GitHub, GitLab und Azure DevOps, Nutzung und Suche, das Übernehmen alter Gespräche, Browser, Maschinen und die Werkzeuge, die Agenten von Crucible bekommen.
+Alle Stufen sind geschrieben, auch `crucible.exe`, rund 67.000 Zeilen mit 557 eigenen Tests. Das unveränderte Fenster arbeitet mit dem Daemon in Blood, und der kann, was der in Rust kann: alle sechs Anbieter und eigene ACP-Agenten, Konten, Git, Terminals, Pull Requests und Issues bei GitHub, GitLab und Azure DevOps, Nutzung und Suche, das Übernehmen alter Gespräche, Browser, Maschinen und die Werkzeuge, die Agenten von Crucible bekommen.
 
 **Mit echten Agenten und echten Servern ist noch nichts davon gelaufen,** nur mit nachgestellten, die dieselben Zeilen schreiben. Das gilt auch für Maschinen und Passwortspeicher. Echt waren Git, Shells, das Fenster und ein Edge: Den haben beide Daemons auf einer lokalen Seite bedient, mit denselben Ergebnissen. Ausprobiert ist alles nur unter Windows.
 
@@ -33,7 +34,8 @@ Beide Daemons bekommen dieselben Aufgaben, in echten Repositorys und mit echten 
 | `acp.py` | Grok, Kiro, Factory, Antigravity und ein eigener Agent | 478 bis 593 je Agent |
 | `accounts.py`, `quotas.py`, `installs.py`, `running.py` | Konten, Grenzen, neue Fassungen, laufende Server | 63, 64, 114 und 14 |
 | `files.py`, `trees.py`, `turns.py`, `branches.py`, `moving.py` | Diffs, Commits, Worktrees, Checkpoints, Umzüge | 313, 169, 40, 327 und 147 |
-| `terminals.py`, `declared.py` | Terminals und Aktionen | 135 und 38 |
+| `terminals.py`, `declared.py` | Terminals, Anmelden bei einem Agenten im Terminal, Aktionen | 171 und 38 |
+| `commands.py` | `crucible.exe`: Befehle, Ausgaben, Fehler und die MCP-Brücke | 58 |
 | `forge.py`, `gitlab.py`, `azure.py`, `forging.py`, `watch.py` | Server, was Agenten dort tun, und was ohne Zutun gefragt wird | 415, 399, 459, 178 und 76 |
 | `usage.py`, `documents.py`, `bygone.py`, `storage.py`, `attach.py` | Nutzung, Suche und Export, alte Gespräche, Speicher, Anhänge | 94, 174, 430, 109 und 35 |
 | `tools.py`, `mcp.py`, `together.py` | Werkzeuge für Agenten, MCP-Server, Aufgaben und Teams | 66, 192 und 199 |
@@ -79,7 +81,9 @@ Ohne Agenten (`blood/tests/boundary.py` dreimal, `state.py`, und einmal mit gef�
 | In Ruhe vorgemerkter Speicher | 18 MB | 8 MB |
 | Vorgemerkt mit 500 Threads | 23 MB | 11 MB |
 | Vorgemerkt mit 150 Verbindungen | 37 MB | 16 MB |
-| Programmdatei | 16 MB | 35 MB |
+| Programmdatei des Daemons | 16 MB | 35 MB |
+| Programmdatei von `crucible.exe` | 0,7 MB | 5,1 MB |
+| `crucible status`, vom Start bis zum Ende | 5,3 ms | 6,7 ms |
 
 **Was die Zahlen sagen und was nicht:**
 
@@ -144,9 +148,9 @@ Die 4,1 s braucht die Konsole von Windows, nicht der Daemon. Bei Rust kommt an S
 
 ## Was wir über Blood wissen
 
-Aus Doku und Repository von Version 0.0.19, auf die sich der Branch festlegt.
+Aus Doku und Repository von Version 0.0.20, auf die sich der Branch festlegt, und aus der Arbeit damit.
 
-- Windows ist experimentell, und es gibt kein fertiges Paket. Der erste Compiler entsteht unter Linux, zum Beispiel in WSL. Mit Version 0.0.19 hat das ohne Änderung an Blood geklappt.
+- Windows ist experimentell, und es gibt kein fertiges Paket. Der erste Compiler entsteht unter Linux, zum Beispiel in WSL. Mit 0.0.19 und 0.0.20 hat das ohne Änderung an Blood geklappt. Der Wechsel zwischen beiden brauchte keine Änderung am Backend.
 - Eine Pipe nur für den eigenen Nutzer bietet `std` nicht. Die Aufrufe von Windows gehen aber direkt aus Blood, ohne C. An der Pipe geprüft: Besitzer und Rechte sind dieselben wie bei Rust.
 - Schalter für den Linker lässt Blood kaum zu. Der Daemon ist deshalb ein Konsolenprogramm. Beim Start durch das Fenster stört das nicht, von Hand gestartet öffnet er eine Konsole.
 - Vorhanden sind JSON, Prozesse mit Pipes, Aufgaben mit Abbruch und Zeitlimit, HTTP, JSON-RPC, Pseudoterminals auch für Windows, ein eigener Nachbau von SQLite und ein Terminal-Zustand.
@@ -156,6 +160,9 @@ Aus Doku und Repository von Version 0.0.19, auf die sich der Branch festlegt.
 - `bsqlite` kann die Datenbank des Daemons in Rust nicht öffnen, weil ihm `auto_vacuum` und die Suche mit Trigrammen fehlen. Der Daemon in Blood hat eine eigene, `blood.db`. Die Volltextsuche hat deshalb einen eigenen Index.
 - Die Prüfung der Speichersicherheit hat bekannte Lücken. TLS und Kryptografie hat niemand unabhängig geprüft.
 - Lücken in `std` unter Windows, um die wir herumgebaut haben: Verweise auf Ordner verfolgt es nicht überall, ein einzelner `\` gilt als voller Pfad, und die Angaben zu einer Datei zu holen dauert rund 40 µs. Dort ruft der Daemon Windows direkt auf.
+- Ein Paket hat genau ein Programm. `crucible` ist deshalb ein zweites Paket, das den Code des Daemons mitbenutzt. `blood/workspace.blood` hält beide zusammen.
+- `blood lint` prüft mehr als der Compiler. Drei Warnungen bleiben: Dort kommt als Fehler nur ein Enum in Frage, und einzeln aufzählen hilft nicht. In `blood/blood-lint.json` ausgeschaltet ist `empty_catch_swallow`. Es meldet jede Stelle, an der ein Fehler mit Absicht folgenlos bleibt, etwa beim Löschen einer Zwischendatei. Diese rund 100 Stellen sind durchgesehen und nennen, welchen Fehler sie erwarten. Von den Ratschlägen sind etwa 350 offen, die meisten über gleiche Namen für eine Angabe und eine Variable.
+- `blood lint --dead --entry crucibled.main` zeigt, was kein Programm erreicht. So fiel auf, dass das Anmelden im Terminal fehlte.
 - Neue Versionen können bestehenden Code brechen. Der Branch legt sich deshalb auf eine Version fest.
 
 ## Regeln
@@ -186,9 +193,9 @@ Aus Doku und Repository von Version 0.0.19, auf die sich der Branch festlegt.
 
 ## Bauen unter Windows
 
-Gebraucht werden Blood 0.0.19 für Windows, LLVM (Clang ab 16 und `lld-link`) und Visual Studio mit C++. So entsteht der Compiler:
+Gebraucht werden Blood 0.0.20 für Windows, LLVM (Clang ab 16 und `lld-link`) und Visual Studio mit C++. So entsteht der Compiler:
 
-1. In WSL das fertige Blood 0.0.19 für Linux holen, das Repository bei `v0.0.19` auschecken und dort `blood load .` und `blood build blood.drive.main --emit-ir --target x86_64-pc-windows-msvc -o ir-win` ausführen.
+1. In WSL das fertige Blood 0.0.20 für Linux holen, das Repository bei `v0.0.20` auschecken und dort `blood load .` und `blood build blood.drive.main --emit-ir --target x86_64-pc-windows-msvc -o ir-win` ausführen.
 2. `ir-win` nach Windows kopieren und in einer Developer PowerShell `powershell -File ir-win\bootstrap.ps1` starten. Das übersetzt 279 Teile nacheinander, gleichzeitig dauert es eine halbe Minute.
 3. Weiter wie in `docs/windows-bootstrap.md` von Blood: mit `blood0.exe` den Compiler bauen, damit die Standardbibliothek. Danach zeigt `BLOOD_STD_STORE` auf sie und `BLOOD_CC` auf `clang.exe`.
 
@@ -196,7 +203,8 @@ Dann im Ordner `blood/`, wieder in einer Developer PowerShell:
 
 ```powershell
 blood test
-blood build crucibled.main -o crucibled.exe
+blood build crucibled.main --release -o crucibled.exe
+blood build crucible.main --release -o crucible.exe
 python tests\boundary.py crucibled.exe C:\leerer\ordner
 python tests\state.py <crucibled.exe in Rust> crucibled.exe C:\noch\ein\leerer\ordner
 rustc -O tests\stand_in.rs -o C:\nachgestellt\claude.exe
@@ -206,6 +214,6 @@ python tests\speed.py <crucibled.exe in Rust> crucibled.exe C:\nachgestellt C:\v
 
 Die übrigen Skripte sagen oben in der Datei, was sie brauchen.
 
-`bsqlite` holt `blood pkg fetch` aus dem Repository von Blood, festgelegt in `package.lock`. Ausprobiert ist das hier nur mit einer lokalen Kopie. Aus einer flachen Kopie des Repositorys (`git clone --depth`) geht das nicht, `blood pkg` bleibt dann hängen.
+`bsqlite` holt `blood pkg fetch` aus dem Repository von Blood, festgelegt in `package.lock`. Ausprobiert ist das hier nur mit einer lokalen Kopie. Mit einer flachen Kopie des Repositorys (`git clone --depth`) blieb `blood pkg` bei 0.0.19 hängen, bei 0.0.20 ging es im dritten Anlauf.
 
 Zum Ausprobieren mit dem Fenster `crucibled.exe` neben ein `crucible-desktop.exe` legen und `CRUCIBLE_DATA` auf einen eigenen Ordner setzen. Ohne die Variable startet der Daemon in Blood nicht, und einen Ordner mit den Daten des Daemons in Rust lehnt er ab.

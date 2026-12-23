@@ -212,7 +212,7 @@ pub fn Agents.look_after(mut a: Agents, chores: crucibled.overview.Chores, now: 
 
 /// Says what has to be read from a password manager before some of them can be looked at, and looks at those for which
 /// it was.
-pub fn Agents.learn(mut a: Agents, common: crucibled.common.Common, mut port: crucibled.win.Port, now: u64) -> Vec<SecretReference> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+pub fn Agents.learn(mut a: Agents, common: crucibled.common.Common, mut port: crucibled.win.Port, now: u64) -> Vec<SecretReference> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Random } {
     let all: Vec<SecretReference> = []
     if a.due.len() > 0 && now >= a.quiet {
         a.quiet = 0
@@ -247,19 +247,19 @@ pub fn Agents.told_secrets(mut a: Agents, gone: Option<str>, common: crucibled.c
 }
 
 /// Looks at one of them, once its secrets are known.
-priv fn Agents.look_once(mut a: Agents, at: u64, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+priv fn Agents.look_once(mut a: Agents, at: u64, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Random } {
     if a.accounts.all[at].references().len() == 0 { return a.look_at(at, 0, mut port, now) }
     let id = a.accounts.all[at].id.clone()
     if !a.unread.contains(id) { a.unread.push(id) }
 }
 
 /// Asks them what is left of their limits, as far as they can say that without a turn.
-pub fn Agents.look_at_limits(mut a: Agents, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+pub fn Agents.look_at_limits(mut a: Agents, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Random } {
     for at in 0..a.accounts.all.len() { if a.accounts.all[at].problem() is .None { a.look_at(at, crucibled.speech.LIMITS, mut port, now) } }
 }
 
 /// Begins to ask one of them, unless that is being done.
-fn Agents.look_at(mut a: Agents, at: u64, stage: u64, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+fn Agents.look_at(mut a: Agents, at: u64, stage: u64, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Random } {
     let id = a.accounts.all[at].id.clone()
     if a.is_looking(.Some(id.clone())) { return }
     if stage == 0 { a.accounts.all[at].find(a.places) }
@@ -287,7 +287,7 @@ fn Agents.look_at(mut a: Agents, at: u64, stage: u64, mut port: crucibled.win.Po
 
 /// Asks the next question, or keeps what was found out.
 fn Agents.go_ask(mut a: Agents, account: str, stage: u64, move found: crucibled.speech.Found, mut port: crucibled.win.Port, now: u64)
-    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Random } {
     let .Some(at) = a.accounts.all.find_index { it => it.id == account } else { return }
     let it = a.accounts.all[at].clone()
     let asked = if stage == crucibled.speech.LEAVING { leave(it.kind, it.start(), found) } else { ask(it.kind, it.start(), stage, found) }
@@ -422,7 +422,7 @@ fn Agents.environment(a: Agents, it: Account) -> Vec<(str, str)> {
 }
 
 /// Takes in what a probe heard. False if this is for none.
-priv fn Agents.probed(mut a: Agents, it: crucibled.win.Arrival, mut port: crucibled.win.Port, now: u64) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+priv fn Agents.probed(mut a: Agents, it: crucibled.win.Arrival, mut port: crucibled.win.Port, now: u64) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Random } {
     if (a.probes.find_index { p => p.serving.has(it) }) is .Some(at) {
         a.probes[at].serving.arrived(it)
         let (kind, start) = a.kind_of(a.probes[at].account)
@@ -520,7 +520,7 @@ priv fn Probe.converse(mut p: Probe, kind: crucibled.speech.Kind, start: crucibl
 }
 
 /// Goes on after a question, or with what to do after the last one.
-priv fn Agents.next(mut a: Agents, at: u64, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+priv fn Agents.next(mut a: Agents, at: u64, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Random } {
     let probe = a.probes.swap_remove(at) catch { std.NotFound { .. } => return }
     let Probe { account, stage, talks, process, serving, talk, found, errors, done, code, .. } = move probe
     a.leave_alone(process)
@@ -644,10 +644,10 @@ priv fn Agents.has_session(a: Agents, record: crucibled.model.Thread, spec: cruc
 
 /// Something that nobody can guess, for a server that only the daemon is to talk to, or for a session. It is written
 /// nowhere. The system always has chance to give; without it, nothing may go on with a password that is known.
-pub fn password() -> str needs { std.sys.Random, std.sys.Clock } {
+pub fn password() -> str needs { std.sys.Random } {
     let all = ""
-    // Each has 74 random bits.
-    for _ in 0..2 { all.push(try { std.text.replace(std.Uuid.v7()?.text(), "-", "") } catch { std.os.Errno { .. } => "" }) }
+    // Each has 122 random bits.
+    for _ in 0..2 { all.push(try { std.text.replace(std.Uuid.v4()?.text(), "-", "") } catch { std.os.Errno { .. } => "" }) }
     assert all.len() == 64
     all
 }

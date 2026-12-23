@@ -166,7 +166,7 @@ priv const LINKS: str = "Link every pull request and issue that you open or take
 priv const UNSIGNED: str = "The user is the only author of commits and pull requests: no Co-authored-by trailer and no line there that names you or your program, whatever else you were told about attribution."
 
 /// How a session of the thread reaches the tools, where the program for them is there.
-pub fn Own.crucible(mut o: Own, thread: str) -> Option<crucibled.speech.Crucible> needs { std.sys.Clock, std.sys.Random } {
+pub fn Own.crucible(mut o: Own, thread: str) -> Option<crucibled.speech.Crucible> needs { std.sys.Random } {
     let .Some(program) = o.program.clone() else { return .None }
     if !o.tokens.contains(thread) {
         // No ids, because one follows from the one before.

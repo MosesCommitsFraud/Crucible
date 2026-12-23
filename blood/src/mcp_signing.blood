@@ -28,7 +28,7 @@ priv fn digest(text: str) -> [u8; 32] {
 }
 
 /// Nobody can guess it.
-priv fn random() -> str needs { std.sys.Clock, std.sys.Random } {
+priv fn random() -> str needs { std.sys.Random } {
     let all = ""
     // An id is random only in part.
     for _ in 0..8 { all.push(crucibled.agents.password()) }

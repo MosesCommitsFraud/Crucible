@@ -19,6 +19,8 @@ TIMES = {"created", "updated", "started", "ended", "since", "kept", "limits_at",
 # What one of them always writes and the other one leaves out. A reader fills in the same.
 USUAL = ({}, [], None, False, 0, "")
 ID = re.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+# What lets an agent use the tools of Crucible: two ids in Rust, pure chance in Blood.
+TOKEN = re.compile("(?:%s){2}|[0-9a-f]{64}" % ID.pattern)
 
 
 def number(kind, at):
@@ -186,6 +188,7 @@ class Daemon:
             it = it.replace(self.served, "<crucible>").replace(json.dumps(self.served)[1:-1], "<crucible>")
             # Rust says besides why a file cannot be read.
             it = re.sub(r"(the image .* is gone): .*", r"\1", re.sub(r"session-\d+", "session", it))
+            it = TOKEN.sub("<token>", it)
             return ID.sub(lambda found: self.names.setdefault(found[0], "#%d" % len(self.names)), it)
         return it
 

@@ -3755,10 +3755,11 @@ texts! {
     because_no_log: "Dieser Check hat hier kein Log.", "This check has no log here.";
     system: "System", "System";
     license: "Lizenz", "License";
+    about_detail: "Coding-Agenten an einem Ort.", "Coding agents in one place.";
+    updates: "Updates", "Updates";
     version_now: "Aktuelle Version der Anwendung.", "Current version of the application.";
     version_copy: "Version {version} kopieren", "Copy version {version}";
     newer_there: "Update verfügbar.", "Update available.";
-    newer_off: "Automatische Updates sind in diesem Build nicht verfügbar.", "Automatic updates are not available in this build.";
     newer_look: "Nach Updates suchen", "Check for updates";
     newer_look_button: "Nach Updates suchen", "Check for Updates";
     newer_looking: "Es wird nach Updates gesucht …", "Checking for updates…";
@@ -3820,12 +3821,7 @@ texts! {
     track_detail: "Welche Versionen Crucible anbietet. Vorschauen kommen früher und sind weniger erprobt.", "Which versions Crucible offers. Previews come earlier and are less tested.";
     track_stable: "Stable", "Stable";
     track_preview: "Vorschau", "Preview";
-    about_app: "App", "App";
-    legal: "Rechtliches", "Legal";
-    work_of_others: "Open-Source-Lizenzen", "Open source licenses";
-    work_of_others_detail: "Hinweise zu Abhängigkeiten, Assets und optionalen Tools, die Crucible verwendet.", "Notices for dependencies, assets, and optional tools used by Crucible.";
-    licenses_show: "Lizenzen anzeigen", "View licenses";
-    licenses_hide: "Lizenzen ausblenden", "Hide licenses";
+    work_of_others: "Arbeit anderer", "Work of others";
     browser_videos: "Aufnahmen", "Recordings";
     browser_video_rate: "Bildrate für Browser-Aufnahmen", "Browser recording frame rate";
     browser_video_rate_detail: "Maximale Aufnahmerate. 30 fps spart CPU und Speicher, 60 fps ist flüssiger.", "Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.";

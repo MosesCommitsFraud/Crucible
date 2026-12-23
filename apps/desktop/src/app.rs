@@ -343,8 +343,6 @@ pub struct App {
     pub others: Others,
     /// Which work of others is unfolded on the page about the program.
     pub notice: Option<usize>,
-    /// Whether that work is listed there.
-    pub licenses: bool,
     pub agents: Agents,
     pub chat: Chat,
     pub review: Review,
@@ -776,7 +774,6 @@ impl App {
             accounts: Vec::new(),
             others: Others::default(),
             notice: None,
-            licenses: false,
             agents: Agents::default(),
             chat: Chat::default(),
             review: Review::new(Settings::default().wrap),

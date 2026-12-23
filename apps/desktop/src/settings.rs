@@ -57,7 +57,7 @@ pub use browser::{Clearing, ProfilesWritten};
 pub use chores::{Tuning, dialog as chores_dialog};
 pub use forges::Forges;
 pub use laters::Laters;
-pub use lines::{List, Pick, card, group, headed, led, line, line_with, panel, pick, setting};
+pub use lines::{List, Pick, card, group, headed, led, line, panel, pick, setting};
 pub use looks::rows::{Arranging, dialog as rows_dialog};
 pub use looks::{Folds, small_balls, tiny_balls};
 pub use pages::Page;

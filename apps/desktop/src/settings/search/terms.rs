@@ -476,7 +476,7 @@ const LINES: &[(&str, &str, &str)] = &[
         "wiederherstellen wieder öffnen gelöscht verlauf projekte",
     ),
     (
-        "app/rows/version",
+        "about/which/version",
         "about check for updates download install upgrade release",
         "info nach updates suchen herunterladen installieren upgrade version",
     ),

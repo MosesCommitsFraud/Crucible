@@ -36,8 +36,9 @@ impl World {
     }
 
     fn step(&mut self, input: Input) {
+        let command = if let Input::Command(it) = &input { Some(it.clone()) } else { None };
         let decision = self.state.decide(Context { now: 5, ..Context::default() }, input).unwrap();
-        self.store.commit(5, None, &decision).unwrap();
+        self.store.commit(5, command.as_ref().map(|it| (CommandId::new(), it)), &decision).unwrap();
         decision.events.iter().for_each(|event| self.state.apply(event));
     }
 
@@ -328,6 +329,22 @@ fn an_older_database_gets_an_index_and_can_get_smaller() {
     assert!(pages() <= before - 1000);
 }
 
+/// Otherwise everything gets slower the longer a thread is and the more commands there were.
+#[test]
+fn nothing_that_happens_all_the_time_reads_everything() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("state.db")).unwrap();
+    let plan = |query: &str, values: &[&str]| -> String {
+        let mut query = store.db.prepare(&format!("EXPLAIN QUERY PLAN {query}")).unwrap();
+        let steps =
+            query.query_map(rusqlite::params_from_iter(values), |row| row.get::<_, String>(3)).unwrap();
+        steps.map(Result::unwrap).collect::<Vec<_>>().join("\n")
+    };
+    let (receipts, said) = (plan(crate::OLD_RECEIPTS, &["1"]), plan(crate::SORT_IN, &["a", "b"]));
+    assert!(receipts.contains("receipts_by_time (at<?)"), "{receipts}");
+    assert!(said.contains("items_by_turn (thread=? AND <expr>=?)"), "{said}");
+}
+
 #[test]
 fn what_was_used_is_known_for_each_turn() {
     let dir = tempfile::tempdir().unwrap();
@@ -378,9 +395,11 @@ fn nothing_of_a_deleted_thread_stays_but_what_it_used() {
     let left = world.store.conversation(thread).unwrap();
     assert_eq!((left.turns.len(), left.items.len()), (0, 0));
     assert_eq!(spent(&path, 0).unwrap().len(), 1, "it was paid for");
-    let events = "SELECT count(*) FROM events WHERE data LIKE '%secret%'";
-    let events: u64 = world.store.db.query_row(events, [], |row| row.get(0)).unwrap();
-    assert_eq!(events, 0);
+    for (table, column) in [("events", "data"), ("receipts", "body")] {
+        let left = format!("SELECT count(*) FROM {table} WHERE {column} LIKE '%secret%'");
+        let left: u64 = world.store.db.query_row(&left, [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 0, "in {table}");
+    }
 }
 
 #[test]

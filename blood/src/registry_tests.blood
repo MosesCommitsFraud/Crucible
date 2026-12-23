@@ -99,14 +99,18 @@ test "an agent is brought here in the way that fits it" {
 }
 
 test "the bytes have to be the ones that were meant" {
-    let right = Archive { url: "", file: "", sha256: .Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") }
-    right.check("abc")?
-    let why = try {
-        right.check("abd")?
-        ""
-    } catch { crucibled.Refusal { message, .. } => message }
-    assert std.text.contains(why, "the download is not the one expected: its SHA-256 is ")
-    Archive { url: "", file: "", sha256: .None }.check("abd")?
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write_atomic("/right", "abc")?
+        std.sys.Fs.write_atomic("/wrong", "abd")?
+        let meant = Archive { url: "", file: "", sha256: .Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") }
+        meant.check("/right")?
+        let why = try {
+            meant.check("/wrong")?
+            ""
+        } catch { crucibled.Refusal { message, .. } => message }
+        assert std.text.contains(why, "the download is not the one expected: its SHA-256 is ")
+        Archive { url: "", file: "", sha256: .None }.check("/wrong")?
+    }
 }
 
 test "a package is started by the program it names" {

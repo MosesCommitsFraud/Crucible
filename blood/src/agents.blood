@@ -118,7 +118,8 @@ pub struct Agents {
     /// Ended ones to whose memory Windows may still write.
     priv leaving: Vec<crucibled.win.Process>,
     pub accounts: Accounts,
-    priv registry: crucibled.registry.Registry,
+    /// What the registry said when an agent of it was added last.
+    pub registry: Option<crucibled.registry.Registry>,
     priv places: Places,
     priv ids: crucibled.model.Ids,
     priv probes: Vec<Probe>,
@@ -132,7 +133,7 @@ pub struct Agents {
 pub fn Agents.new(folder: str, log: str) -> Agents needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
     let places = Places.new()
     let accounts = Accounts.open(folder, log, places)
-    Agents { sessions: [], leaving: [], accounts, registry: crucibled.registry.Registry.new(folder), places, ids: crucibled.model.Ids.new(), probes: [], held: [], unread: [] }
+    Agents { sessions: [], leaving: [], accounts, registry: .None, places, ids: crucibled.model.Ids.new(), probes: [], held: [], unread: [] }
 }
 
 /// Whether it is still being found out what an account is, or any of them.
@@ -414,11 +415,7 @@ pub fn Agents.answer(mut a: Agents, asked: crucibled.messages.Asked, mut port: c
             let provider = m.field("provider")?.as_str()?
             let setup: Option<Setup> = if m.opt_field("setup")? is .Some(it) { .Some(it.decode<Setup>()?) } else { .None }
             let added: Option<Added> = .None
-            if m.opt_field("acp")? is .Some(it) {
-                // The user may have the program elsewhere.
-                let own = setup is .Some(setup) && std.text.trim(setup.program) != ""
-                added = .Some(a.added(it.decode<Source>()?, !own, now)?)
-            }
+            if m.opt_field("acp")? is .Some(it) { added = .Some(a.added(it.decode<Source>()?)?) }
             let id = a.accounts.add(provider, m.opt_str("name")? ?? "", m.opt_str("account")? ?? "", move added, a.ids.next(), a.places)?
             if setup is .Some(setup) {
                 let _ = try { a.accounts.set_up(id, setup)? } catch {
@@ -430,15 +427,6 @@ pub fn Agents.answer(mut a: Agents, asked: crucibled.messages.Asked, mut port: c
             }
             a.look_once(a.accounts.at(id)?, mut port, now)
             .Accounts { after: .Some(id), all: false }
-        },
-        "acp_agents" => {
-            a.read_registry(now)?
-            .Said { name: "acp_agents", fields: [("agents", std.json.encode(a.registry.search(m.opt_str("query")? ?? "", a.registered())))] }
-        },
-        "fetch_acp" => {
-            let agent = m.field("agent")?.as_str()?
-            let _ = a.fetch(agent, now)?
-            .Said { name: "acp_agents", fields: [("agents", "[${std.json.encode(a.registry.listed(agent)?)}]")] }
         },
         "rename_account" => {
             a.accounts.rename(m.field("account")?.as_str()?, m.field("name")?.as_str()?)?
@@ -495,31 +483,10 @@ pub fn Agents.answer(mut a: Agents, asked: crucibled.messages.Asked, mut port: c
 }
 
 /// The ids of the agents that the user has from the registry.
-priv fn Agents.registered(a: Agents) -> Vec<str> {
+pub fn Agents.registered(a: Agents) -> Vec<str> {
     let all: Vec<str> = []
     for it in a.accounts.all { if it.registered() is .Some(id) { all.push(id) } }
     all
-}
-
-priv fn Agents.tools(a: Agents) -> crucibled.registry.Tools needs { std.sys.Fs } { crucibled.registry.Tools { npm: a.places.find("npm"), uv: a.places.find("uv") } }
-
-/// Has what the registry says, as it was read a short while ago or as it was the last time.
-priv fn Agents.read_registry(mut a: Agents, now: u64) needs { std.sys.Fs } fails { crucibled.Refusal } {
-    if !a.registry.is_old(now) { return }
-    // TODO: HTTPS. What `crucibled.registry.ADDRESS` answers with status 200 belongs here instead of `.None`, which means
-    // that it could not be reached. Whoever asked has to wait for it.
-    let said: Option<str> = .None
-    a.registry.arrived(said, a.tools(), now)?
-}
-
-/// How an agent of the registry starts, once it is here.
-priv fn Agents.fetch(mut a: Agents, agent: str, now: u64) -> crucibled.speech.Start needs { std.sys.Fs } fails { crucibled.Refusal } {
-    a.read_registry(now)?
-    let start = a.registry.start(agent)?
-    if start.program != "" { return start }
-    // TODO: HTTPS. `Registry.fetch` says what is downloaded, checked with `Archive.check` and run, one after the other.
-    // After that, `Registry.start` knows the program.
-    fail crucibled.registry.trouble("the download failed")
 }
 
 /// Where the user has an agent from, as a client describes it.
@@ -532,15 +499,13 @@ priv struct Source {
     pub arguments: Option<Vec<str>>,
 }
 
-/// An agent that is not known. One of the registry is fetched if it is not here.
-priv fn Agents.added(mut a: Agents, source: Source, fetch: bool, now: u64) -> Added needs { std.sys.Fs } fails { crucibled.Refusal } {
+/// An agent that is not known. One of the registry was brought here already, unless the user has it elsewhere.
+priv fn Agents.added(a: Agents, source: Source) -> Added needs { std.sys.Fs } fails { crucibled.Refusal } {
     match source.from {
         "registry" => {
             let .Some(agent) = source.agent.clone() else { fail incomplete("agent") }
-            let start = if fetch { a.fetch(agent, now)? } else {
-                a.read_registry(now)?
-                crucibled.speech.Start { program: "", ..a.registry.start(agent)? }
-            }
+            let .Some(registry) = a.registry else { fail crucibled.Refusal.because(.NoAcpRegistry) }
+            let start = registry.start(agent)?
             let method = if source.method is .Some(it) { ",\"method\":${std.json.encode(it)}" } else { "" }
             Added { source: "{\"from\":\"registry\",\"agent\":${std.json.encode(agent)}$method}", start }
         },

@@ -10,6 +10,8 @@ pub enum Known {
     Secrets(Vec<crucibled.agents.SecretReference>),
     /// What is being said, the latest first, with its place.
     Fresh(Vec<(i64, crucibled.model.Item)>),
+    /// The agents that the user has from the registry.
+    Registered(Vec<str>),
     Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
 }
 
@@ -17,13 +19,17 @@ pub enum Known {
 pub const MOST: u64 = 8
 
 /// Takes in what a client asked, if it is something for them.
-pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand> needs { std.sys.Fs } fails { crucibled.Refusal } {
+pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand> needs { std.sys.Fs } fails { crucibled.Refusal, std.json.Bad } {
     let kept = std.bytes.Bytes.new()
     kept.push_bytes(payload)
     let known: Known = match asked.call {
         "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" => .Nothing,
         "search_threads" => .Fresh(engine.unsorted()?),
         "spent" | "spent_elsewhere" | "count_elsewhere" => .Costs { sources: agents.sources(), prices: agents.accounts.prices() },
+        "acp_agents" | "fetch_acp" => .Registered(agents.registered()),
+        "add_account" => {
+            if asked.message.opt_field("acp")? is .Some(it) && it.field("from")?.as_str()? == "registry" { .Nothing } else { return .None }
+        },
         _ => return .None,
     }
     .Some(Errand { client, id: asked.id, call: asked.call.clone(), payload: kept, known })
@@ -124,6 +130,23 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             if uses.listed { crucibled.listed.use(common) }
             if crucibled.listed.ask(common, uses.unpriced, now) { uses = crucibled.elsewhere.spent(common, others, own, prices, since, now, .None)?.1 }
             crucibled.messages.said(mut out, e.id, "spent_elsewhere", [("records", std.json.encode(records)), ("uses", std.json.encode(uses.all))])?
+        },
+        "acp_agents" | "fetch_acp" => {
+            let registry = crucibled.registry.latest(common, crucibled.engine.now())?
+            let agents: Vec<crucibled.registry.Listed> = []
+            if e.call == "fetch_acp" {
+                let agent = asked.field("agent")?.as_str()?
+                crucibled.registry.install(common, registry, agent)?
+                agents.push(registry.listed(agent)?)
+            } else if e.known is .Registered(all) { agents = registry.search(asked.opt_str("query")? ?? "", all) }
+            crucibled.messages.said(mut out, e.id, "acp_agents", [("agents", std.json.encode(agents))])?
+        },
+        "add_account" => {
+            let registry = crucibled.registry.latest(common, crucibled.engine.now())?
+            // The user may have the program elsewhere.
+            let own = asked.opt_field("setup")? is .Some(setup) && std.text.trim(setup.opt_str("program")? ?? "") != ""
+            if !own { crucibled.registry.install(common, registry, asked.field("acp")?.field("agent")?.as_str()?)? }
+            return .Registry { said: registry, again: .Some(e.payload.clone()) }
         },
         "read_secrets" => {
             if e.known is .Secrets(all) { crucibled.secrets.read(common, all) }

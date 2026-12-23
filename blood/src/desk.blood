@@ -81,6 +81,8 @@ pub enum Then {
     Nearly { fresh: bool },
     /// Secrets were read from the password manager, or nothing is read from one place any more.
     Secrets { gone: Option<str> },
+    /// What the registry of agents says. With `again`, a request can be answered now that waited for it.
+    Registry { said: crucibled.registry.Registry, again: Option<std.bytes.Bytes> },
     /// Something to be seen in the turn that waits.
     Heard(crucibled.state.Heard),
 }

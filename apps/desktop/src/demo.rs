@@ -1381,7 +1381,6 @@ const OWN: &[Scene] = &[
     }),
     ("licenses", |app| {
         overview(app);
-        app.licenses = true;
         app.notice = Some(3);
         app.page = Some(Page::About);
     }),

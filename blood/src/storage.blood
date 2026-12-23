@@ -38,15 +38,15 @@ pub struct Kept { pub kind: str, pub message: str, @std.Json(omit_empty: true, d
 priv fn Kept.of(it: crucibled.Refusal) -> Kept { Kept { kind: it.kind.clone(), message: it.message.clone(), reason: it.reason.clone() } }
 
 @derive(std.Json)
-priv struct BuildFolder {
-    path: str,
+pub struct BuildFolder {
+    pub path: str,
     owner: str,
     project: Option<str>,
     threads: Vec<str>,
-    bytes: u64,
+    pub bytes: u64,
     used: Option<u64>,
     changed: bool,
-    kept: Option<Kept>,
+    pub kept: Option<Kept>,
 }
 
 @derive(std.Json)

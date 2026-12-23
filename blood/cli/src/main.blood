@@ -1,0 +1,6 @@
+/// `crucible`: asks the daemon from the command line, and serves its tools to an agent.
+namespace crucible
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, crucibled.win.Sys } { crucibled.cli.start(std.os.args()) }
+}

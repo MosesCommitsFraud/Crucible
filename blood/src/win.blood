@@ -22,6 +22,8 @@ pub struct Count { priv value: u32 }
 @target(os: "windows")
 pub shareable extern service Sys {
     fn create_named_pipe(@ptr name: [u16], open_mode: u32, pipe_mode: u32, instances: u32, out_size: u32, in_size: u32, timeout: u32, @ptr security: Option<[u64]>) -> u64 = "CreateNamedPipeW";
+    fn security(of: Option<Raw>, kind: i32, what: u32, mut owner: u64, group: Option<Raw>, allowed: Option<Raw>, watched: Option<Raw>, mut descriptor: u64) -> u32 = "GetSecurityInfo";
+    fn full_path(@ptr path: [u16], most: u32, @ptr mut into: [u16], name: Option<Raw>) -> u32 = "GetFullPathNameW";
     fn connect_named_pipe(pipe: u64, overlapped: Option<Raw>) -> i32 = "ConnectNamedPipe";
     fn create_port(file: u64, port: u64, key: u64, threads: u32) -> u64 = "CreateIoCompletionPort";
     fn wait(port: u64, @ptr mut entries: [u64], most: u32, mut got: u32, timeout: u32, alertable: i32) -> i32 = "GetQueuedCompletionStatusEx";
@@ -172,8 +174,13 @@ pub fn user() -> str needs { Sys } fails { Refused } {
     let found: Vec<u64> = Vec.filled(32, 0u64)
     let needed: u32 = 0
     if Sys.token_information(token, 1, mut found, 256, mut needed) == 0 { fail refused("GetTokenInformation") }
+    identifier(found[0])?
+}
+
+/// The user at `at`, as Windows writes it.
+priv fn identifier(at: u64) -> str needs { Sys } fails { Refused } {
     let text: u64 = 0
-    if Sys.identifier_text(raw(found[0]), mut text) == 0 { fail refused("ConvertSidToStringSidW") }
+    if Sys.identifier_text(raw(at), mut text) == 0 { fail refused("ConvertSidToStringSidW") }
     defer { let _ = Sys.local_free(text) }
     let length = Sys.wide_length(raw(text)).to_u64()
     let wide = std.bytes.Bytes.zeroed(length * 2)
@@ -182,6 +189,27 @@ pub fn user() -> str needs { Sys } fails { Refused } {
     // Only letters, digits and dashes.
     for i in 0..length { said.push_byte(wide.byte(i * 2)) }
     said.into_str_lossy()
+}
+
+/// The user that something open belongs to.
+priv fn owner(of: u64) -> str needs { Sys } fails { Refused } {
+    let (who, descriptor) = (0u64, 0u64)
+    let code = Sys.security(raw(of), 6, 1, mut who, .None, .None, .None, mut descriptor)
+    if code != 0 { fail Refused { what: "GetSecurityInfo", code } }
+    // The identifier is inside of it.
+    defer { let _ = Sys.local_free(descriptor) }
+    identifier(who)?
+}
+
+/// Where a path leads from here, whether or not something is there.
+pub fn absolute(path: str) -> str needs { Sys } fails { Refused } {
+    if path == "" { fail Refused { what: "an empty path", code: 87 } }
+    if std.text.starts_with(path, "\\\\?\\") { return path.clone() }
+    let into: Vec<u16> = Vec.filled(32768, 0u16)
+    let length = Sys.full_path(std.sys.utf8_to_utf16_nul(path), 32768, mut into, .None).to_u64()
+    if length == 0 || length >= into.len() { fail refused("GetFullPathNameW") }
+    into.truncate(length)
+    std.utf16.utf16_to_utf8_lossy(into)
 }
 
 /// Without `.` and `..`, and with `/` between the names, because `std.path` knows only that.
@@ -459,6 +487,29 @@ pub struct Pipe {
     priv writing: bool,
     priv open: bool,
     priv is_socket: bool = false,
+}
+
+/// One that was never open.
+pub fn Pipe.none() -> Pipe { Pipe { key: 0, handle: NO_HANDLE, room: Room { at: 0, reads: 0, writes: 0 }, reading: false, writing: false, open: false } }
+
+/// Every instance is taken until the next one is offered.
+priv const BUSY: u32 = 231
+
+/// Takes a pipe that a [[Listener]] offers. Fails if it belongs to another user, who may have taken the name first.
+pub fn Pipe.open(mut port: Port, name: str) -> Pipe needs { Sys, std.sys.Clock } fails { Refused } {
+    let (wide, handle) = (std.sys.utf8_to_utf16_nul(name), NO_HANDLE)
+    for _ in 0..50u64 {
+        // To read and write, not waiting. Whoever offers it may know who this is, but not act in their name.
+        handle = Sys.create_file(wide, 0xC000_0000, 0, .None, 3, 0x4011_0000, 0)
+        if handle != NO_HANDLE || Sys.last_error() != BUSY { break }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    if handle == NO_HANDLE { fail refused("CreateFileW") }
+    errdefer { let _ = Sys.close_handle(handle) }
+    if owner(handle)? != user()? { fail Refused { what: "the owner of the pipe", code: 5 } }
+    let key = port.key()
+    if Sys.create_port(handle, port.handle, key, 0) == 0 { fail refused("CreateIoCompletionPort") }
+    Pipe { key, handle, room: Room.new(PIECE, PIECE)?, reading: false, writing: false, open: true }
 }
 
 /// Neither waits nor says at the port when it is through, so [[Pipe.joined]] has to be asked.

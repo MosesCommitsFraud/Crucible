@@ -1,0 +1,148 @@
+/// Asks the daemon from another program, one call after the other. As much of `crates/client` as that needs: it does not
+/// subscribe, so it hears nothing but the answers.
+namespace crucibled.caller
+
+@derive(Copy, std.Eq, std.Show)
+pub enum How {
+    /// There is no daemon, or not any more.
+    Lost,
+    /// It took too long.
+    Late,
+    /// The daemon said no.
+    Refused,
+}
+
+pub struct Failed { pub how: How, pub message: str }
+
+priv fn lost() -> Failed { Failed { how: .Lost, message: "the connection to the daemon was lost" } }
+
+pub struct Caller {
+    priv endpoint: str,
+    priv hello: crucibled.hello.Hello,
+    priv port: crucibled.win.Port,
+    priv pipe: crucibled.win.Pipe,
+    priv decoder: crucibled.frame.Decoder,
+    /// What came with one read.
+    priv piece: std.bytes.Bytes,
+    priv written: u64,
+    /// Nothing more comes. What came before that still counts.
+    priv over: bool,
+    priv next: u64,
+}
+
+/// Connects once it is asked something.
+pub fn Caller.new(endpoint: str, program: str) -> Caller needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
+    Caller {
+        endpoint: endpoint.clone(), hello: crucibled.hello.Hello.new(program, crucibled.VERSION), port: crucibled.win.Port.new()?, pipe: crucibled.win.Pipe.none(),
+        decoder: crucibled.frame.Decoder.new(crucibled.frame.HANDSHAKE_LIMIT), piece: std.bytes.Bytes.new(), written: 0, over: true, next: 0,
+    }
+}
+
+/// Ends the connection. Windows may still write to its memory until everything has arrived.
+pub fn Caller.close(mut c: Caller) needs { crucibled.win.Sys } {
+    c.over = true
+    c.pipe.close()
+    while !c.pipe.is_gone() {
+        let got = c.port.wait(.Some(5000)) catch { crucibled.win.Refused { .. } => 0 }
+        if got == 0 { break }
+        for i in 0..got {
+            let it = c.port.arrival(i)
+            if it.key == c.pipe.key { let _ = c.pipe.done(it) }
+        }
+    }
+}
+
+/// Takes what is done by now, or by `due`.
+priv fn Caller.step(mut c: Caller, due: Option<u64>) needs { crucibled.win.Sys, std.sys.Clock } fails { Failed } {
+    let most: Option<u64> = .None
+    if due is .Some(due) {
+        let now = std.sys.Clock.now()
+        if now >= due { fail Failed { how: .Late, message: "the daemon does not answer" } }
+        most = .Some((due - now) / 1_000_000 + 1)
+    }
+    c.take(most)
+}
+
+priv fn Caller.take(mut c: Caller, most: Option<u64>) needs { crucibled.win.Sys } {
+    let got = c.port.wait(most) catch { crucibled.win.Refused { .. } => {
+        c.over = true
+        0
+    } }
+    for i in 0..got {
+        let it = c.port.arrival(i)
+        if it.key != c.pipe.key { continue }
+        match c.pipe.done(it) {
+            .Read { bytes } => {
+                c.piece.clear()
+                c.pipe.take(bytes, mut c.piece)
+                c.decoder.push(c.piece.view_of())
+                if !c.pipe.read() { c.over = true }
+            }
+            .Written { bytes } => { c.written += bytes }
+            .Ended => { c.over = true }
+        }
+    }
+}
+
+priv fn Caller.send(mut c: Caller, message: str, due: Option<u64>) needs { crucibled.win.Sys, std.sys.Clock } fails { Failed } {
+    let bytes = std.bytes.Bytes.with_capacity(crucibled.frame.HEADER + message.len())
+    bytes.push_u32_le(message.len().to_u32())
+    bytes.push_u32_le(crucibled.frame.CONTROL)
+    bytes.push_bytes(message)
+    c.written = 0
+    while c.written < bytes.len() {
+        if c.over { fail lost() }
+        if !c.pipe.is_writing() && !c.pipe.write(bytes.view_range(c.written, bytes.len())) { fail lost() }
+        c.step(due)?
+    }
+}
+
+/// The next message.
+priv fn Caller.hear(mut c: Caller, due: Option<u64>) -> std.bytes.Bytes needs { crucibled.win.Sys, std.sys.Clock } fails { Failed } {
+    loop {
+        let found = c.decoder.next() catch { crucibled.frame.TooLarge { .. } => fail lost() }
+        if found is .Some(it) {
+            if it.channel != crucibled.frame.CONTROL { continue }
+            let message = std.bytes.Bytes.new()
+            message.push_bytes(c.decoder.payload(it))
+            return message
+        }
+        if c.over { fail lost() }
+        c.step(due)?
+    }
+}
+
+priv fn Caller.connect(mut c: Caller, due: Option<u64>) needs { crucibled.win.Sys, std.sys.Clock } fails { Failed } {
+    c.close()
+    c.pipe = crucibled.win.Pipe.open(mut c.port, c.endpoint) catch { crucibled.win.Refused { .. } => fail lost() }
+    c.decoder = crucibled.frame.Decoder.new(crucibled.frame.HANDSHAKE_LIMIT)
+    c.over = !c.pipe.read()
+    c.send(std.json.encode(c.hello), due)?
+    let said = c.hear(due)?
+    let agreed = try { c.hello.agree(std.json.decode<crucibled.hello.Hello>(said.into_str_lossy())?)? } catch {
+        std.json.Bad { .. } => fail lost(),
+        crucibled.hello.Incompatible { .. } => fail lost(),
+    }
+    c.decoder.set_limit(agreed.max_payload)
+}
+
+/// What the daemon answers, as it is written. Every one of `fields` is written already. Waits for `patience` milliseconds.
+pub fn Caller.call(mut c: Caller, call: str, fields: Vec<(str, str)>, patience: Option<u64>) -> str needs { crucibled.win.Sys, std.sys.Clock } fails { Failed } {
+    let due: Option<u64> = match patience { .Some(it) => .Some(std.sys.Clock.now() + it * 1_000_000), .None => .None }
+    // The daemon may have gone since the last call, and another one may be there.
+    if !c.over { c.take(.Some(0)) }
+    if c.over { c.connect(due)? }
+    c.next += 1
+    let message = "{\"id\":${c.next},\"call\":${std.json.encode(call)}"
+    for (name, value) in fields { message.push(",${std.json.encode(name)}:$value") }
+    message.push("}")
+    c.send(message, due)?
+    loop {
+        let heard = c.hear(due)?
+        let said = std.json.Doc.parse_bytes(heard.view_of()) catch { std.json.Bad { .. } => fail lost() }
+        let root = said.root()
+        if crucibled.speech.count(root, "id") != .Some(c.next) { continue }
+        if root.get("ok") is .Some(it) { return crucibled.speech.written(it) }
+        fail Failed { how: .Refused, message: crucibled.speech.some(root.get("err"), "message") }
+    }
+}

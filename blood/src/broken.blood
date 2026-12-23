@@ -1,0 +1,126 @@
+/// What the daemon does while it cannot use its database: it says so, and puts a backup in its place if asked to. As in Rust
+/// (`apps/daemon/src/broken.rs`).
+namespace crucibled.server
+
+/// The engine, as soon as the database can be used. Nothing if somebody asked the daemon to stop before that.
+fn opened(mut port: crucibled.win.Port, mut listener: crucibled.win.Listener, hello: crucibled.hello.Hello, folder: str, log: str) -> Option<crucibled.engine.Engine>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.win.Refused, crucibled.store.Trouble } {
+    loop {
+        let trouble = try {
+            crucibled.backups.before_upgrade(folder, log)?
+            return .Some(crucibled.engine.Engine.open(folder, log)?)
+        } catch { crucibled.store.Trouble { why, cause } => crucibled.store.Trouble { why, cause } }
+        if trouble.cause == .Other { fail trouble }
+        crucibled.log.note(log, trouble.why)
+        if !wait(mut port, mut listener, hello, folder, log, trouble)? { return .None }
+    }
+}
+
+/// How it goes on with a client: `Restored` and `ShutDown` once it was told so.
+@derive(Copy, std.Eq)
+priv enum Next { GoOn, Restored, ShutDown }
+
+/// Serves clients until the database can be used again, or nobody wants that.
+priv fn wait(mut port: crucibled.win.Port, mut listener: crucibled.win.Listener, hello: crucibled.hello.Hello, folder: str, log: str, trouble: crucibled.store.Trouble) -> bool
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.win.Refused } {
+    let is_damaged = trouble.cause == .Damage
+    let backups = if is_damaged { crucibled.backups.usable(folder) } else { [] }
+    let said: Vec<(str, str)> = [
+        ("cause", if is_damaged { "\"damage\"" } else { "\"newer_version\"" }), ("detail", std.json.encode(trouble.why)), ("backups", std.json.encode(backups)),
+    ]
+    let clients: Vec<Client> = []
+    let next: Next = .GoOn
+    while next == .GoOn || clients.any({ it => !it.is_done() }) {
+        while next == .GoOn && listener.is_ready() { welcome(mut listener, mut port, mut clients)? }
+        // Whoever does not read what it is told is not waited for.
+        let got = port.wait(if next == .GoOn { .None } else { .Some(1000) })?
+        if got == 0 { break }
+        for i in 0..got {
+            let arrival = port.arrival(i)
+            if arrival.key == listener.key() {
+                // Whoever comes now is answered once the database is there.
+                if next == .GoOn { welcome(mut listener, mut port, mut clients)? } else { listener.put_off() }
+                continue
+            }
+            let .Some(at) = clients.find_index { it => it.pipe.key == arrival.key } else { continue }
+            match clients[at].pipe.done(arrival) {
+                .Ended => clients[at].pipe.close(),
+                .Written { bytes } => clients[at].sent += bytes,
+                .Read { bytes } => {
+                    let read = std.bytes.Bytes.with_capacity(bytes)
+                    clients[at].pipe.take(bytes, mut read)
+                    clients[at].decoder.push(read)
+                    if next == .GoOn {
+                        next = try { clients[at].listen_to(hello, folder, log, said, is_damaged, trouble.why)? } catch {
+                            _ => {
+                                clients[at].leaving = true
+                                Next.GoOn
+                            },
+                        }
+                    }
+                    if !clients[at].leaving && !clients[at].pipe.read() { clients[at].pipe.close() }
+                },
+            }
+            clients[at].write()
+            if clients[at].leaving && clients[at].is_done() { clients[at].pipe.close() }
+            if clients[at].pipe.is_gone() { let _ = clients.swap_remove(at) catch { std.NotFound { .. } => continue } }
+        }
+    }
+    // They connect again and then see the database. Windows may still write to their memory.
+    for it in mut clients { it.pipe.close() }
+    while clients.any({ it => !it.pipe.is_gone() }) {
+        let got = port.wait(.Some(1000))?
+        if got == 0 { break }
+        for i in 0..got {
+            let arrival = port.arrival(i)
+            if arrival.key == listener.key() { listener.put_off() }
+            for it in mut clients { if it.pipe.key == arrival.key { let _ = it.pipe.done(arrival) } }
+        }
+        for it in mut clients { it.pipe.close() }
+    }
+    next == .Restored
+}
+
+/// Answers what a client asks.
+priv fn Client.listen_to(mut c: Client, hello: crucibled.hello.Hello, folder: str, log: str, said: Vec<(str, str)>, is_damaged: bool, detail: str) -> Next
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.frame.TooLarge, std.json.Bad, crucibled.hello.Incompatible, std.Malformed } {
+    while c.decoder.next()? is .Some(found) {
+        if found.channel != crucibled.frame.CONTROL { continue }
+        if !c.greeted {
+            let theirs = std.json.decode<crucibled.hello.Hello>(std.text.from_utf8_slice(c.decoder.payload(found))?)?
+            crucibled.messages.greeting(hello, mut c.out)
+            c.decoder.set_limit(hello.agree(theirs)?.max_payload)
+            c.greeted = true
+            continue
+        }
+        let asked = crucibled.messages.read(c.decoder.payload(found))?
+        let start = c.out.len()
+        let refused = try {
+            match asked.call {
+                "subscribe" => crucibled.messages.said(mut c.out, asked.id, "broken", said)?,
+                "logs" => crucibled.messages.said(mut c.out, asked.id, "logs", [("lines", std.json.encode(crucibled.log.tail(log, asked.message.field("lines")?.as_u64()?)?))])?,
+                "restore_database" if is_damaged => {
+                    crucibled.backups.restore(folder, asked.message.opt_u64("backup")?, log)?
+                    crucibled.messages.said(mut c.out, asked.id, "restored_database", [])?
+                    return .Restored
+                },
+                "shutdown" => {
+                    crucibled.messages.said(mut c.out, asked.id, "shutting_down", [])?
+                    return .ShutDown
+                },
+                _ => {
+                    let refused = crucibled.Refusal.because(.Broken)
+                    refused.message = detail.clone()
+                    fail refused
+                },
+            }
+            continue
+        } catch {
+            crucibled.Refusal { kind, message, reason } => crucibled.Refusal { kind, message, reason },
+            std.json.Bad { expected, .. } => crucibled.invalid("malformed control message: $expected is missing"),
+        }
+        c.out.truncate(start)
+        crucibled.messages.refuse(mut c.out, asked.id, refused)
+    }
+    .GoOn
+}

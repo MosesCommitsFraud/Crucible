@@ -2,7 +2,7 @@
 /// reader keeps neither its own requests nor those of others waiting.
 namespace crucibled.server
 
-priv struct Client {
+struct Client {
     pipe: crucibled.win.Pipe,
     decoder: crucibled.frame.Decoder,
     /// What still has to be written, from `sent` on.
@@ -132,7 +132,7 @@ priv fn hang_up(log: str, why: str) -> Then needs { std.sys.Fs, std.sys.Clock } 
 }
 
 /// Writes on, if there is something and nothing is being written.
-priv fn Client.write(mut c: Client) needs { crucibled.win.Sys } {
+fn Client.write(mut c: Client) needs { crucibled.win.Sys } {
     if c.pipe.is_writing() || !c.pipe.is_open() { return }
     if c.sent == c.out.len() {
         c.out.clear()
@@ -171,7 +171,7 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
             Option.None
         } catch {
             crucibled.win.Refused { what, code } => Option.Some("$what failed with $code"),
-            crucibled.store.Trouble { why } => Option.Some("the database cannot be used: $why"),
+            crucibled.store.Trouble { why, .. } => Option.Some(why),
         }
         jobs.close()
         errands.close()
@@ -189,7 +189,7 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
 priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listener, bell: crucibled.win.Bell, jobs: std.sync.Channel<crucibled.desk.Job>, errands: std.sync.Channel<crucibled.errands.Errand>, common: crucibled.common.Common, results: std.sync.Channel<crucibled.desk.Done>, stops: std.sync.Mutex<Vec<u64>>, about: crucibled.messages.About, hello: crucibled.hello.Hello, folder: str, log: str) -> bool
     needs { crucibled.win.Sys, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.win.Refused, crucibled.store.Trouble } {
     // Only now, for whoever has the pipe is the only one with this folder.
-    let engine = crucibled.engine.Engine.open(folder, log)?
+    let .Some(engine) = opened(mut port, mut listener, hello, folder, log)? else { return false }
     defer crucibled.engine.Engine.close(move engine)
     let clients: Vec<Client> = []
     // Whoever worked when the last daemon ended does not any more.
@@ -331,7 +331,7 @@ priv fn Client.told_of(mut c: Client, mut agents: crucibled.agents.Agents) needs
     c.write()
 }
 
-priv fn welcome(mut listener: crucibled.win.Listener, mut port: crucibled.win.Port, mut clients: Vec<Client>)
+fn welcome(mut listener: crucibled.win.Listener, mut port: crucibled.win.Port, mut clients: Vec<Client>)
     needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
     let pipe = listener.accept(mut port)?
     if !pipe.read() {
@@ -352,7 +352,7 @@ priv fn welcome(mut listener: crucibled.win.Listener, mut port: crucibled.win.Po
 }
 
 /// Whether nothing more has to be written, or can be.
-priv fn Client.is_done(c: Client) -> bool {
+fn Client.is_done(c: Client) -> bool {
     c.pipe.is_gone() || c.sent == c.out.len() && !c.pipe.is_writing()
 }
 

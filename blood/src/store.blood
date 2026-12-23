@@ -57,9 +57,48 @@ pub linear struct Store {
 }
 
 /// The database cannot be used, and why.
-pub struct Trouble { pub why: str }
+pub struct Trouble { pub why: str, pub cause: Cause = Cause.Other }
 
-priv fn trouble(e: bsqlite.Error) -> Trouble { Trouble { why: bsqlite.error_text(e) } }
+/// Whether the file itself is the problem, and not for example a full drive.
+@derive(Copy, std.Eq)
+pub enum Cause {
+    Other,
+    Damage,
+    /// Nothing is wrong with it.
+    Newer,
+}
+
+priv fn trouble(e: bsqlite.Error) -> Trouble {
+    let cause: Cause = match e { .Corrupt | .InvalidHeader | .Truncated => .Damage, _ => .Other }
+    Trouble { why: "database: ${bsqlite.error_text(e)}", cause }
+}
+
+/// The schema of the database, if it is an older one that this version would change. What is still beside the file is in
+/// it then.
+pub fn outdated(folder: str) -> Option<i64> needs { std.sys.Fs } fails { Trouble } {
+    let path = std.path.join(folder, "blood.db")
+    let _ = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return .None }
+    try {
+        let db = bsqlite.Database.open_rw(path)?
+        defer bsqlite.Database.close(move db)
+        if number(mut db, "SELECT count(*) FROM sqlite_schema")? == 0 { return .None }
+        let found = number(mut db, "SELECT version FROM schema")?
+        if found < 1 || found >= VERSION { return .None }
+        let _ = db.exec("PRAGMA wal_checkpoint(TRUNCATE);")?
+        .Some(found)
+    } catch { e => fail trouble(e) }
+}
+
+/// Whether a copy is whole, and this version can read it. Leaves it as it is.
+pub fn is_usable(copy: str) -> bool needs { std.sys.Fs } {
+    try {
+        // This walks through all of its pages.
+        let db = bsqlite.Database.open_rw(copy)?
+        defer bsqlite.Database.close(move db)
+        let found = number(mut db, "SELECT version FROM schema")?
+        found >= 1 && found <= VERSION
+    } catch { _ => false }
+}
 
 /// Opens the database in `folder`, or makes it.
 pub fn Store.open(folder: str, now: u64) -> Store needs { std.sys.Fs } fails { Trouble } {
@@ -70,7 +109,7 @@ pub fn Store.open(folder: str, now: u64) -> Store needs { std.sys.Fs } fails { T
         errdefer bsqlite.Database.close(move db)
         let is_new = number(mut db, "SELECT count(*) FROM sqlite_schema")? == 0
         let found = if is_new { 0 } else { number(mut db, "SELECT version FROM schema")? }
-        if found > VERSION { fail Trouble { why: "it was written by a newer version (schema $found, this one knows $VERSION)" } }
+        if found > VERSION { fail Trouble { why: "the database was written by a newer version (schema $found, this version knows $VERSION)", cause: .Newer } }
         // A power cut can lose the last moments, but never leaves half a transaction.
         let _ = db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -2048;")?
         if found < 1 { let _ = db.exec("BEGIN; $FIRST COMMIT;")? }
@@ -87,7 +126,7 @@ pub fn Store.open(folder: str, now: u64) -> Store needs { std.sys.Fs } fails { T
         Store { db: move db, seq, gone: first - 1 }
     } catch {
         std.sys.IoError { kind, .. } => fail Trouble { why: "${kind}" },
-        Trouble { why } => fail Trouble { why },
+        Trouble { why, cause } => fail Trouble { why, cause },
         std.json.Bad { expected, .. } => fail unreadable(expected),
         e => fail trouble(e),
     }
@@ -233,7 +272,7 @@ pub fn Store.load(mut s: Store) -> crucibled.state.State needs { std.sys.Fs } fa
     state
 }
 
-priv fn unreadable(expected: str) -> Trouble { Trouble { why: "a record cannot be read, $expected is missing" } }
+priv fn unreadable(expected: str) -> Trouble { Trouble { why: "unreadable record: $expected is missing", cause: .Damage } }
 
 /// The first column of all rows.
 priv fn Store.column(mut s: Store, sql: str, with: [bsqlite.OwnedVal]) -> Vec<str> needs { std.sys.Fs } fails { bsqlite.Error } {

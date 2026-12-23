@@ -62,7 +62,7 @@ VERSIONS = [
 def script(path, name, more=""):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\r\n") as file:
-        file.write('@rem %s\n@"%%STAND_IN_PYTHON%%" "%s" %s %%*\n' % (more, os.path.join(HERE, "tools.py"), name))
+        file.write('@rem %s\n@"%%STAND_IN_PYTHON%%" "%s" %s %%*\n' % (more, os.path.join(HERE, "installers.py"), name))
 
 
 class Place(Daemon):
@@ -92,7 +92,7 @@ class Place(Daemon):
         for agent in ("claude", "agy"):
             file = os.path.join(self.notes, "as-%s.py" % agent)
             with open(file, "w", encoding="utf-8") as out:
-                out.write("import runpy, sys\nsys.argv[1:1] = [%r]\nrunpy.run_path(%r, run_name='__main__')\n" % (agent, os.path.join(HERE, "tools.py")))
+                out.write("import runpy, sys\nsys.argv[1:1] = [%r]\nrunpy.run_path(%r, run_name='__main__')\n" % (agent, os.path.join(HERE, "installers.py")))
             environment["STAND_IN_" + agent.upper()] = file
         environment.update(PATH=";".join(folders), LOCALAPPDATA=os.path.join(self.home, "AppData", "Local"), TOOLS=self.notes, VERSIONS=json.dumps(VERSIONS[at]),
                            npm_config_user_agent="npx", AGY_CLI_DISABLE_AUTO_UPDATE="1", CODEX_HOME=os.path.join(self.home, "other"))

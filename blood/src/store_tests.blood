@@ -21,3 +21,14 @@ test "a database of the first version is taken over" {
         }
     }
 }
+
+test "a copy is only used if it is whole" {
+    provide { std.sys.MemFs } {
+        Store.close(move Store.open("/one", 1)?)
+        assert is_usable("/one/blood.db") && !is_usable("/one/none.db")
+        let half = std.sys.Fs.read("/one/blood.db")?
+        for i in half.len() / 2..half.len() { half[i] = 90 }
+        std.sys.Fs.write("/one/other.db", half)?
+        assert !is_usable("/one/other.db")
+    }
+}

@@ -1,6 +1,6 @@
 """Stands in the place of what installs programs, and of the agents that would be installed: see `installs.py`.
 
-    python tools.py <name of the tool> <its arguments>
+    python installers.py <name of the tool> <its arguments>
 
 Writes down what it was asked to do. A file `next.json` says what the next installation says and how it ends.
 """

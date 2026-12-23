@@ -1,0 +1,50 @@
+/// Which programs an agent has started that listen for connections, and ending them. They are told by a variable that
+/// everything an agent starts inherits, because a server often outlives the shell it came from. As in Rust
+/// (`crates/running`).
+namespace crucibled.running
+
+/// The variable. It says which thread the agent works in.
+pub const MARK: str = "CRUCIBLE_THREAD"
+
+/// Agents themselves may listen too, which nobody needs to know.
+priv const AGENTS: Vec<str> = ["agy", "claude", "codex", "fx", "grok", "kiro-cli", "muse", "opencode", "pi"]
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Program {
+    pub pid: u64,
+    pub name: str,
+    pub ports: Vec<u64>,
+    pub since: u64,
+}
+
+/// The programs of a thread, the oldest first.
+pub fn listening(thread: str) -> Vec<Program> needs { crucibled.win.Sys } {
+    let ports = crucibled.win.ports()
+    ports.sort_by_key { it => it.0.to_u64() << 16 | it.1.to_u64() }
+    let (all, own): (Vec<Program>, u64) = ([], crucibled.win.own_id())
+    let at = 0u64
+    while at < ports.len() {
+        let pid = ports[at].0
+        let program = Program { pid: pid.to_u64(), name: "", ports: [], since: 0 }
+        while at < ports.len() && ports[at].0 == pid {
+            let port = ports[at].1.to_u64()
+            if program.ports.len() == 0 || program.ports[program.ports.len() - 1] != port { program.ports.push(port) }
+            at += 1
+        }
+        let .Some(seen) = crucibled.win.look_at(pid) else { continue }
+        if !carries(seen, thread) || seen.parent == own { continue }
+        program.name = crucibled.agents.stem(seen.name)
+        program.since = seen.since * 1000
+        if !AGENTS.contains(program.name) { all.push(program) }
+    }
+    all.sort_by_key { it => (it.since, it.pid) }
+    all
+}
+
+/// Ends a program of a thread at once, if it is still the one that was found.
+pub fn end(thread: str, pid: u64, since: u64) -> bool needs { crucibled.win.Sys } {
+    if pid > 0xFFFF_FFFF { return false }
+    crucibled.win.end_other(pid.to_u32()) { seen => seen.since == since / 1000 && carries(seen, thread) }
+}
+
+priv fn carries(seen: crucibled.win.Seen, thread: str) -> bool { seen.environment.contains("$MARK=$thread") }

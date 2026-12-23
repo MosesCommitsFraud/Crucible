@@ -41,8 +41,20 @@ class Server:
 def story(d):
     """What it says, and how long it took to say what listens."""
     one, two = number(2, 1), number(2, 2)
-    servers = [Server(one, 3), Server(two, 1), Server(one, 1, LONG="ä" * 20000), Server(one, 0)]
+    servers = [Server(one, 3), Server(two, 1), Server(one, 0)]
+    # Which started first is known by the second.
+    time.sleep(1.1)
+    servers.append(Server(one, 1, LONG="ä" * 20000))
     d.begin()
+    try:
+        return tell(d, one, two, servers)
+    finally:
+        for it in servers:
+            it.process.kill()
+        d.process.kill()
+
+
+def tell(d, one, two, servers):
     said = []
 
     def ask(call, **more):
@@ -79,8 +91,6 @@ def story(d):
     ask("listening", thread=one)
     ask("end_program", thread=one, pid=first["pid"], since=first["since"])
     d.end()
-    for it in servers:
-        it.process.kill()
     return said, min(took) * 1000
 
 
@@ -89,9 +99,9 @@ def main():
         sys.exit("%s is not empty" % ROOT)
     told, took = [], []
     for name, program in (("rust", space["RUST"]), ("blood", space["BLOOD"])):
-        said, time = story(Daemon(name, program))
+        said, needed = story(Daemon(name, program))
         told.append(said)
-        took.append(time)
+        took.append(needed)
     wrong = ["DIFFERENT\n  rust:  %s\n  blood: %s" % pair for pair in zip(*told) if pair[0] != pair[1]]
     print("\n".join(wrong) if wrong else "%d answers, all the same. What listens: Rust %.0f ms, Blood %.0f ms" % (len(told[0]), *took))
     sys.exit(1 if wrong else 0)

@@ -316,6 +316,9 @@ pub fn look_at(pid: u32) -> Option<Seen> needs { Sys } {
 }
 
 priv fn seen(process: u64) -> Option<Seen> needs { Sys } {
+    // One that is just ending still holds its ports for a moment.
+    let code: u32 = 0
+    if Sys.exit_code(process, mut code) != 0 && code != 259 { return .None }
     let about: Vec<u64> = Vec.filled(6, 0u64)
     if Sys.about_process(process, 0, mut about, 48, .None) < 0 || about[1] == 0 { return .None }
     let (began, ended, inside, outside) = (0u64, 0u64, 0u64, 0u64)
@@ -338,7 +341,7 @@ priv fn seen(process: u64) -> Option<Seen> needs { Sys } {
         from = at + 1
     }
     let (name, size): (Vec<u16>, u32) = (Vec.filled(32_768, 0u16), 32_768)
-    if Sys.process_name(process, 0, mut name, mut size) == 0 { size = 0 }
+    if Sys.process_name(process, 0, mut name, mut size) == 0 { return .None }
     .Some(Seen { name: std.utf16.utf16_to_utf8_lossy(name[0..size.to_u64()]), since: (began / 10_000_000).saturating_sub(11_644_473_600), parent: about[5], environment: all })
 }
 

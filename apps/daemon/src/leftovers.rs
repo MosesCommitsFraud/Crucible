@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use crucible_agent::process::{MARK, end_group};
 use crucible_client::Profile;
 use crucible_proto::ThreadId;
+use crucible_running::Now;
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "agents.json";
@@ -31,12 +32,21 @@ impl Leftovers {
             std::fs::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default();
         for Agent { thread, pid, since } in &left {
             match crucible_running::is_still((MARK, &thread.to_string()), *pid, *since) {
-                Ok(true) => {
+                Ok(Now::Same) => {
                     log::warn!("thread {thread}: ending the agent that the last daemon left behind");
                     end_group(*pid);
                 }
-                Ok(false) => {}
-                Err(error) => log::warn!("thread {thread}: {error:#}"),
+                Ok(Now::Gone) => {
+                    log::info!("thread {thread}: its agent of the last daemon, process {pid}, is gone")
+                }
+                Ok(Now::Another) => {
+                    log::info!(
+                        "thread {thread}: process {pid} is no longer the agent of the last daemon, so it stays"
+                    );
+                }
+                Err(error) => {
+                    log::warn!("thread {thread}: an agent of the last daemon may still run: {error:#}");
+                }
             }
         }
         let new = Self { path, agents: Vec::new() };

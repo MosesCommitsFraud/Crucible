@@ -1,15 +1,18 @@
 //! What is in the open file.
 
 use crucible_kit::{Look, button, diagram, no_preview, placeholder, split_path};
+use crucible_proto::Failure;
 use crucible_theme::{Theme, font, icons, size};
-use rune::{Align, Color, Cursor, El, Key, KeyEvent, ScrollSpec, TextHighlight, Tx, col, icon, row, text};
+use rune::{
+    Align, Color, Cursor, El, Key, KeyEvent, ScrollSpec, TextHighlight, TextStyle, Tx, col, icon, row, text,
+};
 use rune_kit::code_editor::CodeEditor;
 use rune_kit::syntax::lang_for_path;
 use rune_kit::{GutterLineFill, Kit};
 
 use crate::habits::Reads;
 use crate::view::Access;
-use crate::{Browser, CODE, Marking, Other, Text, find, image, notebook, table};
+use crate::{Browser, CODE, Marking, Other, Text, crumbs, find, image, notebook, table};
 
 /// `room` is how wide it is.
 pub(crate) fn page<S: 'static>(state: &S, path: &str, room: f32, look: &Look, access: Access<S>) -> El {
@@ -45,7 +48,7 @@ pub(crate) fn page<S: 'static>(state: &S, path: &str, room: f32, look: &Look, ac
                     }
                 })
         }
-        (None, Some(Other::Failed(failure))) => placeholder(look, &(access.said)(failure, texts)),
+        (None, Some(Other::Failed(failure))) => failed(state, path, failure, look, access),
         (None, None) => placeholder(look, texts.file_loading),
     };
     col()
@@ -57,6 +60,58 @@ pub(crate) fn page<S: 'static>(state: &S, path: &str, room: f32, look: &Look, ac
         .children(find::bar(browser, look, access))
         .children(page.filter(|it| it.newer.is_some()).map(|_| newer(look, access)))
         .child(shown)
+}
+
+/// Says why a file cannot be read, and where it was looked for.
+fn failed<S: 'static>(state: &S, path: &str, failure: &Failure, look: &Look, access: Access<S>) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let style = TextStyle::new(12.0, 400.0).lh(20.0);
+    let line = |key: &'static str, said: String, ink: Color| {
+        text(said).key(key).w_full().font(style).color(ink).align(Align::Center).wrap()
+    };
+    let native = |path: String| {
+        // One of another computer may be joined with the signs of this one.
+        if path.starts_with('/') {
+            path.replace('\\', "/")
+        } else if path.contains('\\') {
+            path.replace('/', "\\")
+        } else {
+            path
+        }
+    };
+    let whole = native((access.full_path)(state, path));
+    let tried = text(whole)
+        .key("path")
+        .w_full()
+        .font(TextStyle { size: 12.0, line_height: 20.0, ..look.theme.fonts.code })
+        .color(t.foreground)
+        .align(Align::Center)
+        .wrap()
+        .wrap_anywhere()
+        .selectable(true);
+    let tried = col()
+        .key("tried")
+        .w_full()
+        .child(line("said", texts.path_tried.to_owned(), t.muted_foreground))
+        .child(tried);
+    let folder = (!crumbs::is_foreign(path)).then(|| (access.root)(state)).flatten().map(|folder| {
+        line("folder", texts.folder_tried.replacen("{}", &native(folder), 1), t.muted_foreground)
+            .wrap_anywhere()
+            .selectable(true)
+    });
+    col()
+        .key("unread")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .justify_center()
+        .px(24.0)
+        .py(24.0)
+        .gap(12.0)
+        .role("alert")
+        .child(line("why", (access.said)(failure, texts), t.destructive))
+        .child(tried)
+        .children(folder)
 }
 
 /// Says of a file that is no text which programs could show it.

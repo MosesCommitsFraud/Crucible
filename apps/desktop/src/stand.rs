@@ -45,6 +45,7 @@ const FILES: Access<App> = Access {
     open_with: |_, _, _, _| {},
     reveal: |_, _, _| {},
     full_path: |_, path| path.to_owned(),
+    root: |_| None,
     mention: chips::file,
     add_to_chat: |_, _, _| {},
     change: |_, _| {},

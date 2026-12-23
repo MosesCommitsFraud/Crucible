@@ -1,0 +1,156 @@
+/// The work in a worktree on its way to another folder or another computer: its commits and what is not committed. What
+/// Git ignores, such as `.env`, stays where it is.
+namespace crucibled.parcels
+
+/// What another computer needs to go on where a worktree is now.
+pub struct Packed {
+    /// A commit that the other computer most likely has: where the work began, as far as a server knows it. Empty if the
+    /// bundle has all of the history.
+    pub base: str,
+    /// The last commit.
+    pub head: str,
+    /// `git bundle` of the commits after `base`. Empty if there are none.
+    pub bundle: std.bytes.Bytes,
+    /// What is not committed, as a binary patch against `head`.
+    pub patch: std.bytes.Bytes,
+    pub commits: u64,
+    /// Every file that differs from `base`, committed or not.
+    pub files: Vec<str>,
+}
+
+/// Of everything that is moved, so the other side can tell that it arrived as it left. Git counts it.
+pub fn Packed.sum(p: Packed) -> str needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let input = std.bytes.Bytes.new()
+    for part in [crucibled.bytes_of(p.base), crucibled.bytes_of(p.head), p.bundle.clone(), p.patch.clone()] {
+        input.push_u64_le(part.len())
+        input.push_bytes(part.view_of())
+    }
+    crucibled.git.one(crucibled.git.Ask { folder: crucibled.git.Git.scratch(), arguments: ["hash-object", "--stdin"], input })?.text()?
+}
+
+/// Packs the worktree in `folder`. `base` is the branch it started from, if it is known.
+pub fn pack(folder: str, base: Option<str>) -> Packed needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let head = crucibled.git.found(folder, ["rev-parse", "--verify", "HEAD^{commit}"])? ?? ""
+    if head == "" { fail crucibled.git.trouble("there is no commit yet") }
+    let base = known_start(folder, base)?
+    let range = if base == "" { head.clone() } else { "$base..$head" }
+    let commits = crucibled.git.number(crucibled.git.found(folder, ["rev-list", "--count", range])? ?? "")
+    let bundle = std.bytes.Bytes.new()
+    if commits > 0 {
+        let arguments: Vec<str> = ["bundle", "create", "--quiet", "-", "HEAD"]
+        if base != "" { arguments.push("^$base") }
+        let ran = crucibled.git.run(folder, arguments)?
+        ran.done()?
+        bundle = ran.out.clone()
+    }
+    let patch = uncommitted(folder)?
+    let files = changed(folder, base)?
+    Packed { base, head, bundle, patch, commits, files }
+}
+
+/// Where the work began, as far as a server knows it: the upstream, the branch it started from, or what the server is
+/// on. Empty if the repository was never on a server.
+priv fn known_start(folder: str, base: Option<str>) -> str needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let candidates: Vec<str> = ["@{upstream}"]
+    if base is .Some(it) { candidates.push("origin/$it") }
+    candidates.push("origin/HEAD")
+    for it in crucibled.git.all(folder, candidates.map { it => ["merge-base", "HEAD", it.clone()] })? { if it.went() { return it.text()? } }
+    ""
+}
+
+/// The tree without any file.
+priv const NOTHING: str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+priv fn changed(folder: str, base: str) -> Vec<str> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let scratch = crucibled.scratch.Scratch.new(folder, true, "")?
+    defer crucibled.scratch.Scratch.close(move scratch)
+    scratch.add()?
+    crucibled.git.names(scratch.run(["diff", "--cached", "--name-only", "--no-renames", "-z", if base == "" { NOTHING } else { base.clone() }])?.whole_text()?)
+}
+
+/// What is not committed in the worktree `folder`, also new files, as a binary patch against its last commit.
+priv fn uncommitted(folder: str) -> std.bytes.Bytes needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let scratch = crucibled.scratch.Scratch.new(folder, true, "")?
+    defer crucibled.scratch.Scratch.close(move scratch)
+    scratch.add()?
+    let ran = scratch.run([
+        "diff", "--cached", "--binary", "--full-index", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv",
+        // The user may have chosen others.
+        "--src-prefix=a/", "--dst-prefix=b/", "HEAD",
+    ])?
+    ran.done()?
+    ran.out.clone()
+}
+
+priv fn apply(folder: str, patch: std.bytes.Bytes) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    if patch.len() == 0 { return }
+    let ran = crucibled.git.one(crucibled.git.Ask { folder: folder.clone(), arguments: ["apply", "--whitespace=nowarn", "-"], input: patch.clone() })?
+    if !ran.went() { fail crucibled.Refusal.because(.NoFit) }
+}
+
+/// Makes what is not committed in the folder `from` in the folder `to` as well, which has another worktree of the same
+/// repository. All of it or nothing, and never over something that is there. What is ignored stays behind.
+pub fn carry(from: str, to: str) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let (from, to) = (top(from)?, top(to)?)
+    apply(to, uncommitted(from)?)?
+}
+
+priv fn top(folder: str) -> str needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let top = crucibled.git.said(folder, ["rev-parse", "--show-toplevel"])?
+    if crucibled.git.run(top, ["ls-files", "--unmerged"])?.out.len() > 0 { fail crucibled.Refusal.because(.Merging) }
+    top
+}
+
+/// Checks the packed work out in `folder`, a new worktree of `repository` on the new branch `branch`, with the files as
+/// they were. Asks the server for `base` if it is not there yet.
+pub fn unpack(repository: str, folder: str, branch: str, packed: Packed) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    if packed.base != "" && !has(repository, packed.base)? {
+        // The server may have it, even if this clone has not seen it yet.
+        crucibled.repository.fetch(repository) catch { crucibled.Refusal { .. } => () }
+        if !has(repository, packed.base)? { fail crucibled.Refusal.because(.NoStart) }
+    }
+    if packed.bundle.len() > 0 {
+        let dir = crucibled.scratch.temporary()?
+        defer { std.sys.Fs.remove_tree(dir) catch { std.sys.IoError { .. } => () } }
+        let file = "$dir\\work.bundle"
+        try { std.sys.Fs.write(file, packed.bundle.clone().into_vec())? } catch { std.sys.IoError { .. } => fail crucibled.git.trouble("could not make a temporary file") }
+        crucibled.git.run(repository, ["fetch", "--quiet", "--no-tags", file, "HEAD"])?.done()?
+        if crucibled.git.found(repository, ["rev-parse", "--verify", "FETCH_HEAD^{commit}"])? != Option.Some(packed.head.clone()) {
+            fail crucibled.git.trouble("the bundle does not end at ${packed.head}")
+        }
+    }
+    if crucibled.keep.is_known(repository, "refs/heads/$branch")? { fail crucibled.Refusal.because(.FolderTaken) }
+    crucibled.git.run(repository, ["worktree", "add", "--quiet", "--force", "--no-track", "-b", branch.clone(), folder.clone(), packed.head.clone()])?.done()?
+    apply(folder, packed.patch)?
+}
+
+priv fn has(repository: str, commit: str) -> bool needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    crucibled.git.holds(repository, ["cat-file", "-e", "$commit^{commit}"])?
+}
+
+/// Whether two addresses of a repository on a server name the same one: `git@host:owner/name.git` is
+/// `https://host/owner/name`.
+pub fn is_same(one: str, other: str) -> bool { plain(one) == plain(other) }
+
+priv fn plain(address: str) -> str {
+    let address = std.text.trim(address)
+    while std.text.ends_with(address, "/") { address = address[0..address.len() - 1].clone() }
+    while std.text.ends_with(address, ".git") { address = address[0..address.len() - 4].clone() }
+    address = std.text.lower(address)
+    if crucibled.git.cut(address, "://") is .Some((_, rest)) { address = rest }
+    if crucibled.git.cut(address, "@") is .Some((_, rest)) { address = rest }
+    // `host:owner/name` in the short form of SSH, or `host:port/owner/name`.
+    let .Some((host, rest)) = crucibled.git.cut(address, ":") else { return address }
+    if crucibled.git.cut(rest, "/") is .Some((port, path)) && port != "" && std.text.find_byte_from(port, 0, { it => it < '0' || it > '9' }) is .None { rest = path }
+    "$host/$rest"
+}
+
+test "a repository has many addresses" {
+    let names = [
+        "git@github.com:owner/Name.git", "https://github.com/owner/name", "https://user@github.com/owner/name.git/",
+        "ssh://git@github.com:22/owner/name.git", "ssh://git@github.com/owner/name",
+    ]
+    for one in names { for other in names { assert is_same(one, other) } }
+    assert !is_same("git@github.com:owner/name.git", "git@github.com:owner/other.git")
+    assert !is_same("git@github.com:owner/name.git", "git@gitlab.com:owner/name.git")
+}

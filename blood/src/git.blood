@@ -19,6 +19,8 @@ pub shareable service Git {
     fn underway(thread: str) -> Option<crucibled.hooks.Underway>;
     /// Says that there is one from now on, or no more.
     fn mark(thread: str, begins: bool);
+    /// How one is started by somebody who wants to hear what it says meanwhile.
+    fn order(ask: Ask) -> crucibled.win.Order;
     /// Where files may be that are needed for a moment.
     fn scratch() -> str;
     /// What programs are told of the world here.
@@ -76,14 +78,14 @@ priv fn for_files() -> Vec<str> { ["fetch", "worktree", "submodule", "switch", "
 /// All of it is in memory, so more than this is an error.
 pub const MOST: u64 = 1_073_741_824
 
-/// Unless it is told to, Git passes over files whose path is longer than Windows once allowed, without failing. They
-/// would count as saved then.
-priv fn Installed.order(g: Installed, it: Ask) -> crucibled.win.Order {
+priv fn Installed.order(i: Installed, it: Ask) -> crucibled.win.Order {
+    // Unless it is told to, Git passes over files whose path is longer than Windows once allowed, without failing. They
+    // would count as saved then.
     let arguments: Vec<str> = ["-C", it.folder.clone(), "-c", "core.longpaths=true"]
-    for argument in it.arguments { arguments.push(argument.clone()) }
-    let environment = g.environment.clone()
-    for more in it.environment { environment.push(more.clone()) }
-    crucibled.win.Order { line: std.sys.win_build_command_line(g.program, arguments), folder: g.nowhere.clone(), environment, input: it.input.clone() }
+    arguments.append_cloned(it.arguments)
+    let environment = i.environment.clone()
+    environment.append_cloned(it.environment)
+    crucibled.win.Order { line: std.sys.win_build_command_line(i.program, arguments), folder: i.nowhere.clone(), environment, input: it.input.clone() }
 }
 
 priv fn note(ways: std.sync.Mutex<std.Map<str, crucibled.hooks.Underway>>, thread: str, now: crucibled.hooks.Underway) {
@@ -99,6 +101,7 @@ pub layer Real(move installed: Installed): Git needs { crucibled.win.Sys, std.sy
     defer Installed.close(move installed)
     fn scratch() -> str { installed.scratch.clone() }
     fn environment() -> Vec<str> { installed.everything.clone() }
+    fn order(ask: Ask) -> crucibled.win.Order { installed.order(ask) }
     fn answer(asks: Vec<Ask>, most: u64) -> Vec<crucibled.win.Ran> fails { crucibled.Refusal } {
         let longest = LONGEST
         let slow = for_files()

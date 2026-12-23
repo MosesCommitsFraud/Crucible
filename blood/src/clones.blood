@@ -1,0 +1,248 @@
+/// New projects: copies of repositories on a server, and empty ones. A copy goes on without a window.
+namespace crucibled.clones
+
+@derive(std.Json)
+pub struct Cloning {
+    pub project: str,
+    pub name: str,
+    pub folder: str,
+    pub percent: u64 = 0,
+}
+
+/// `stops` once the user does not want it any more.
+pub struct Running { pub about: Cloning, pub stops: bool = false }
+
+/// Answers what the loop can say about them. False if it was something else.
+pub fn answer(common: crucibled.common.Common, asked: crucibled.messages.Asked, mut out: std.bytes.Bytes) -> bool fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    if asked.call == "clones" {
+        let all = common.clones.with { mut it => it.map { it => it.about.clone() } }
+        all.sort_by_key { it => it.project.clone() }
+        crucibled.messages.said(mut out, asked.id, "clones", [("clones", std.json.encode(all))])?
+    } else if asked.call == "stop_clone" {
+        let project = crucibled.model.id(asked.message.field("project")?.as_str()?)?
+        let known = common.clones.with { mut all => stop(mut all, project) }
+        if !known { fail crucibled.Refusal.because(.NothingRuns) }
+        crucibled.messages.said(mut out, asked.id, "done", [])?
+    } else { return false }
+    true
+}
+
+/// Whether this leads into a folder and not out of it.
+priv fn is_within(path: str) -> bool {
+    if path == "" { return true }
+    if path.len() > 1 && path.byte(1) == ':' { return false }
+    let parts = std.text.split(crucibled.win.plain(path), "/")
+    if parts[0] == "." || parts[0] == "" { return false }
+    parts.find_index { it => it == ".." } is .None
+}
+
+priv fn root_of(folder: str, within: str) -> str { if within == "" { folder.clone() } else { "$folder\\$within" } }
+
+priv fn stop(mut all: Vec<Running>, project: str) -> bool {
+    for it in mut all {
+        if it.about.project == project {
+            it.stops = true
+            return true
+        }
+    }
+    false
+}
+
+/// Whether something is cloned into that folder already. Takes it in otherwise.
+priv fn is_taken(mut all: Vec<Running>, move about: Cloning) -> bool {
+    for it in all { if it.about.folder == about.folder { return true } }
+    if (all.find_index { it => it.about.project == about.project }) is .Some(at) { let _ = all.try_remove(at) }
+    all.push(Running { about })
+    false
+}
+
+/// It is in the list from now on, until [[end]].
+pub fn begin(common: crucibled.common.Common, project: str, folder: str, within: str) fails { crucibled.Refusal } {
+    if !is_within(within) { fail crucibled.Refusal.because(.NoFolder) }
+    let name = crucibled.disk.name(root_of(folder, within))
+    let taken = common.clones.with { mut all => is_taken(mut all, Cloning { project: project.clone(), name: name.clone(), folder: folder.clone() }) }
+    if taken { fail crucibled.Refusal.because(.FolderTaken) }
+}
+
+priv fn drop(mut all: Vec<Running>, project: str) { if (all.find_index { it => it.about.project == project }) is .Some(at) { let _ = all.try_remove(at) } }
+
+pub fn end(common: crucibled.common.Common, project: str) {
+    common.clones.with { mut all => drop(mut all, project) }
+}
+
+/// Copies the repository at `address`, and makes a project of it or of a folder in it. The number of its event.
+pub fn clone_project(common: crucibled.common.Common, project: str, address: str, folder: str, within: str) -> u64
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    fetch(common, project, address, folder)?
+    let root = root_of(folder, within)
+    // What is checked out may not have that folder.
+    if !crucibled.terminals.is_folder(root) { fail crucibled.Refusal.because(.NoFolder) }
+    // It leaves the list last, so that it is never missing from both.
+    add(common, project, root)?
+}
+
+/// Copies the repository at `address`, unless it is in the folder already, for a project that is there.
+pub fn clone_beside(common: crucibled.common.Common, project: str, clone: str, address: str, folder: str)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if !is_of(folder, address) { fetch(common, clone, address, folder)? }
+    fail crucibled.unknown("clone_beside")
+}
+
+/// Whether the repository is in this folder already, whichever way it was cloned.
+priv fn is_of(folder: str, address: str) -> bool needs { crucibled.git.Git, std.sys.Fs } {
+    if !crucibled.trees.exists("$folder\\.git") { return false }
+    let .Some(origin) = crucibled.moves.origin(folder) else { return false }
+    if origin == address { return true }
+    let .Some(here) = crucibled.remote.Place.read(origin) else { return false }
+    let .Some(there) = crucibled.remote.Place.read(address) else { return false }
+    std.text.lower("${here.host}/${here.path}") == std.text.lower("${there.host}/${there.path}")
+}
+
+priv fn add(common: crucibled.common.Common, project: str, root: str) -> u64 needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let body = "{\"command\":\"add_project\",\"id\":\"$project\",\"name\":${std.json.encode(crucibled.disk.name(root))},\"root\":${std.json.encode(root)}}"
+    let .Told(seq) = common.step(.Command { body })? else { return 0 }
+    seq
+}
+
+/// Makes a folder with an empty repository, and a project of it.
+pub fn create(common: crucibled.common.Common, project: str, folder: str) -> u64
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let _ = made_in(folder)?
+    try { std.sys.Fs.make_dir_all(folder)? } catch { std.sys.IoError { kind, .. } => fail crucibled.git.trouble("could not make the folder: $kind") }
+    try { crucibled.git.run(folder, ["init", "--quiet"])?.done()? } catch { crucibled.Refusal { kind, message, reason } => {
+        remove(folder)?
+        fail crucibled.Refusal { kind, message, reason }
+    } }
+    add(common, project, folder)?
+}
+
+/// How long a server may take to say whether it has a repository.
+priv const PATIENCE: u64 = 30_000
+
+/// Whether the repository at `address` could be copied: it is there, and the user may read it.
+pub fn reach(address: str) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let address = std.text.trim(address)
+    if address == "" { fail crucibled.git.trouble("there is no address") }
+    // Outside of any repository, or the address could be the name of a remote there.
+    let order = crucibled.git.Git.order(crucibled.git.Ask { folder: crucibled.git.Git.scratch(), arguments: ["ls-remote", "--quiet", "--", address, "HEAD"] })
+    let ran = try { crucibled.win.run([order], crucibled.win.Limits { milliseconds: PATIENCE, bytes: crucibled.git.MOST })? } catch {
+        crucibled.win.Refused { code, .. } => fail crucibled.git.trouble(if code == crucibled.win.TIMED_OUT { "the server takes too long" } else { "could not run git" }),
+    }
+    ran[0].done()?
+}
+
+/// The folder that a new one will be in.
+priv fn made_in(folder: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if !std.path.OsPath.from_str(folder).is_absolute() { fail crucibled.git.trouble("the folder needs a full path") }
+    // Also a link that leads nowhere counts.
+    if (try { std.sys.Fs.lstat(folder)?.len >= 0 } catch { std.sys.IoError { .. } => false }) { fail crucibled.Refusal.because(.FolderTaken) }
+    let parent = crucibled.disk.parent(folder)
+    if !crucibled.terminals.is_folder(parent) { fail crucibled.Refusal.because(.NoParent) }
+    parent
+}
+
+priv fn note(mut all: Vec<Running>, project: str, percent: u64) { for it in mut all { if it.about.project == project { it.about.percent = percent } } }
+
+priv fn stops(all: Vec<Running>, project: str) -> bool { all.find_index { it => it.about.project == project && it.stops } is .Some(_) }
+
+priv fn progress(common: crucibled.common.Common, project: str, percent: u64) { common.clones.with { mut all => note(mut all, project, percent) } }
+
+priv fn is_stopped(common: crucibled.common.Common, project: str) -> bool { common.clones.with { mut all => stops(all, project) } }
+
+/// A clone may take as long as it takes. The user can stop it.
+priv const LONGEST: u64 = 604_800_000
+
+/// Copies a repository to `folder`, which must not exist yet. Folders above it that are missing are made. What is not
+/// whole does not stay.
+priv fn fetch(common: crucibled.common.Common, project: str, address: str, folder: str)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let address = std.text.trim(address)
+    if address == "" { fail crucibled.git.trouble("there is no address") }
+    if !std.path.OsPath.from_str(folder).is_absolute() { fail crucibled.git.trouble("the folder needs a full path") }
+    // The innermost first.
+    let missing: Vec<str> = []
+    let above = crucibled.disk.parent(folder)
+    while above != "" && !crucibled.trees.exists(above) {
+        missing.push(above.clone())
+        above = crucibled.disk.parent(above)
+    }
+    if missing.len() > 0 { try { std.sys.Fs.make_dir_all(missing[0])? } catch { std.sys.IoError { .. } => fail crucibled.Refusal.because(.NoParent) } }
+    copy_to(common, project, address, folder) catch { crucibled.Refusal { kind, message, reason } => {
+        // Only as far as nobody else put something there.
+        try { for it in missing { std.sys.Fs.remove(it)? } } catch { std.sys.IoError { .. } => () }
+        fail crucibled.Refusal { kind, message, reason }
+    } }
+}
+
+priv fn copy_to(common: crucibled.common.Common, project: str, address: str, folder: str)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let parent = made_in(folder)?
+    let order = crucibled.git.Git.order(crucibled.git.Ask { folder: parent, arguments: ["clone", "--progress", "--", address.clone(), folder.clone()] })
+    let line = std.bytes.Bytes.new()
+    let last: Vec<str> = []
+    let stopped = false
+    let code = try {
+        let ran = crucibled.win.listen([order], crucibled.win.Limits { milliseconds: LONGEST, bytes: crucibled.git.MOST }, 200) { part =>
+            // It writes over its own line, so not every line ends like one.
+            for i in 0..part.len() {
+                if part[i] != 0x0D && part[i] != 0x0A {
+                    line.push_bytes(part[i..i + 1])
+                    continue
+                }
+                let read = std.text.trim(std.text.from_utf8_lossy(line.view_of()))
+                line.clear()
+                if percent(read) is .Some(done) { progress(common, project, done) } else if std.text.starts_with(read, "fatal:") || std.text.starts_with(read, "error:") { last.push(read) }
+            }
+            !is_stopped(common, project)
+        }?
+        ran[0].code
+    } catch { crucibled.win.Refused { code, .. } => {
+        stopped = code == crucibled.win.STOPPED
+        1
+    } }
+    if code == 0 { return }
+    remove(folder)?
+    if stopped { fail crucibled.Refusal.because(.Stopped) }
+    // Git has tidied up itself, unless it was ended from outside.
+    fail if last.len() == 0 { crucibled.git.trouble("git failed: exit code: $code") } else { crucibled.git.trouble("git: ${std.text.join(last, "\n")}") }
+}
+
+/// Deletes what is left. Helpers of Git may still write for a moment after it has ended.
+priv fn remove(folder: str) needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let kept = ""
+    for pause in [0i64, 50, 200, 1000] {
+        std.time.sleep(std.time.millis(pause))
+        try { std.sys.Fs.remove_tree(folder)? } catch { std.sys.IoError { kind, .. } => kept = ": $kind" }
+        if !crucibled.trees.exists(folder) { return }
+    }
+    fail crucibled.git.trouble("could not delete $folder$kept")
+}
+
+/// How far Git is with the whole, from what it says about one part of it.
+priv fn percent(said: str) -> Option<u64> {
+    let .Some((part, rest)) = crucibled.git.cut(said, ":") else { return .None }
+    // What comes first takes the longest.
+    let (from, to) = match std.text.trim(part) {
+        "Receiving objects" => (0u64, 80u64),
+        "Resolving deltas" => (80u64, 95u64),
+        "Updating files" => (95u64, 100u64),
+        _ => return .None,
+    }
+    let .Some((done, _)) = crucibled.git.cut(rest, "%") else { return .None }
+    let done = std.num.parse_u64(std.text.trim(done)) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    .Some(from + (to - from) * std.num.min(done, 100) / 100)
+}
+
+test "every part of a clone counts for the whole" {
+    assert percent("Receiving objects:   0% (1/321)") == Option.Some(0)
+    assert percent("Receiving objects:  50% (160/321), 1.2 MiB | 2 MiB/s") == Option.Some(40)
+    assert percent("Resolving deltas: 100% (9/9), done.") == Option.Some(95)
+    assert percent("Updating files: 100% (9/9), done.") == Option.Some(100)
+    assert percent("remote: Counting objects: 100% (9/9), done.") is .None
+    assert percent("Cloning into 'to'...") is .None
+}
+
+test "a folder in a clone does not lead out of it" {
+    for it in ["", "a", "a/b", "a\\b"] { assert is_within(it) }
+    for it in ["..", "a/../..", "/a", "C:\\a", ".", "\\a"] { assert !is_within(it) }
+}

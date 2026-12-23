@@ -476,9 +476,8 @@ priv fn Hub.message(mut h: Hub, at: u64, bytes: [u8], common: crucibled.common.C
             if about && noted is .Some(tab) {
                 if method == "Page.javascriptDialogClosed" { common.browser.over(tab) } else {
                     let (text, what) = asking(std.json.Value.parse(params)?)
-                    common.browser.kept.with { mut it =>
-                        if !(it.dialogs.any { d => d.tab == tab }) { it.dialogs.push(Dialog { tab: tab.clone(), reach: Reach { conn, session: session.clone() }, text: text.clone(), what: what.clone() }) }
-                    }
+                    let dialog = Dialog { tab: tab.clone(), reach: Reach { conn, session: session.clone() }, text, what }
+                    common.browser.kept.with { mut it => it.note(dialog) }
                     for it in boxes { let _ = it.sink.send(.Dialog { tab: tab.clone() }) }
                 }
             }

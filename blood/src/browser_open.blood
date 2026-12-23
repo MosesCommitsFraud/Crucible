@@ -75,7 +75,7 @@ priv fn Flow.started(mut f: Flow, b: Browsers, common: crucibled.common.Common, 
 }
 
 fn Browsers.running(b: Browsers, place: Place) -> Option<u64> {
-    b.kept.with { mut it => if (it.running.find_index { r => r.0 == place }) is .Some(at) { Option.Some(it.running[at].1) } else { .None } }
+    b.kept.with { mut it => it.running_at(place) }
 }
 
 /// Starts `program` without a window, with the profile in `folder`, where it stays for the next time. Without one, it goes

@@ -103,7 +103,7 @@ fn Flow.watch(mut f: Flow, common: crucibled.common.Common, place: Place, client
 /// No window watches it any more.
 priv fn Page.unwatch(p: Page, b: Browsers) needs { std.sys.Clock } {
     b.use_at(p.place, -1)
-    b.kept.with { mut it => if (it.seen.find_index { t => t == p.watched.tab }) is .Some(at) { let _ = it.seen.try_remove(at) } }
+    b.kept.with { mut it => it.unsee(p.watched.tab) }
 }
 
 priv fn Page.ask(mut p: Page, text: str, what: Asking, move waits: Waits) {
@@ -164,11 +164,8 @@ fn Flow.attend(mut f: Flow, b: Browsers, move p: Page, move hands: Hands) needs 
     p.look_for_icon(b)
     if p.asks.len() > 0 { p.show_asks(b) }
     if p.watched.answers {
-        let wish = b.kept.with { mut it =>
-            let at = it.wishes.find_index { w => w.0 == p.watched.tab }
-            if at is .Some(at) { it.wishes.try_remove(at) } else { Option.None }
-        }
-        if wish is .Some((_, it)) { p.show(b, WISH, it.write()) }
+        let wish = b.kept.with { mut it => it.take_wish(p.watched.tab) }
+        if wish is .Some(it) { p.show(b, WISH, it.write()) }
     }
     // It goes on while the user looks at another tab.
     if b.films_for_user(p.watched.tab) { p.show(b, TAKEN, "{\"taken\":\"films\"}") }

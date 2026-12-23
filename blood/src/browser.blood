@@ -222,7 +222,7 @@ pub fn Browsers.run(b: Browsers, move errand: crucibled.errands.Errand) needs { 
 fn Browsers.is_alive(b: Browsers, conn: u64) -> bool { b.kept.with { mut it => it.alive.contains(conn) } }
 
 fn Browsers.dialog(b: Browsers, tab: str) -> Option<Dialog> {
-    b.kept.with { mut it => if (it.dialogs.find_index { d => d.tab == tab }) is .Some(at) { Option.Some(it.dialogs[at].clone()) } else { .None } }
+    b.kept.with { mut it => it.dialog(tab) }
 }
 
 /// The dialog of this tab is closed.
@@ -231,14 +231,7 @@ fn Browsers.over(b: Browsers, tab: str) { b.kept.with { mut it => it.dialogs.ret
 /// A browser is used now, and by so many windows more.
 fn Browsers.use_at(b: Browsers, place: Place, watched: i64) needs { std.sys.Clock } {
     let now = std.sys.Clock.now()
-    b.kept.with { mut it =>
-        let at = it.used.find_index { u => u.place == place } ?? {
-            it.used.push(Used { place: place.clone(), at: now, watched: 0 })
-            it.used.len() - 1
-        }
-        it.used[at].at = now
-        it.used[at].watched = if watched < 0 { it.used[at].watched.saturating_sub(1) } else { it.used[at].watched + watched.to_u64() }
-    }
+    b.kept.with { mut it => it.use_at(place, watched, now) }
 }
 
 fn internal(said: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: said.clone() } }

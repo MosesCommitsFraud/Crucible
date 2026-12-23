@@ -196,20 +196,12 @@ fn Flow.end_film(mut f: Flow, b: Browsers, film: Film, tab: Option<Way>) -> (str
 }
 
 fn Browsers.films_for_user(b: Browsers, tab: str) -> bool {
-    b.kept.with { mut it => it.films.any { film => film.by_user && film.tab == tab && it.alive.contains(film.conn) } }
+    b.kept.with { mut it => it.films_for_user(tab) }
 }
 
 /// Ends recordings of the user whose tab in this browser is gone, as nobody can end them any more.
 fn Flow.forget_films(f: Flow, b: Browsers, place: Place, all: Vec<Tab>) needs { crucibled.win.Sys } {
-    let gone: Vec<u64> = b.kept.with { mut it =>
-        let gone: Vec<u64> = []
-        let kept: Vec<Film> = []
-        for film in move std.mem.take(mut it.films) {
-            if film.by_user && film.place == place && !(all.any { tab => tab.id == film.tab }) { gone.push(film.flow) } else { kept.push(film) }
-        }
-        it.films = kept
-        gone
-    }
+    let gone = b.kept.with { mut it => it.drop_films(place, all) }
     for flow in gone { b.order(.Pass { to: flow, mail: .Left }) }
 }
 
@@ -247,10 +239,7 @@ fn Flow.have_taken(mut f: Flow, common: crucibled.common.Common, place: Place, t
                 ("", false)
             },
             .Filmed => {
-                let film = common.browser.kept.with { mut it =>
-                    let at = it.films.find_index { film => film.by_user && film.tab == tab }
-                    if at is .Some(at) { it.films.try_remove(at) } else { Option.None }
-                }
+                let film = common.browser.kept.with { mut it => it.take_film(tab) }
                 let way: Option<Way> = try { .Some(f.watched(common, place, tab)?) } catch { crucibled.Refusal { .. } => .None }
                 f.end_film(common.browser, film ?? fail crucibled.conflict("nothing is being recorded there"), way)?
             },

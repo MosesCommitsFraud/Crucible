@@ -1,0 +1,83 @@
+/// What all flows know, as it is asked and changed.
+namespace crucibled.browser
+
+fn Kept.running_at(k: Kept, place: Place) -> Option<u64> { if (k.running.find_index { it => it.0 == place }) is .Some(at) { .Some(k.running[at].1) } else { .None } }
+
+fn Kept.dialog(k: Kept, tab: str) -> Option<Dialog> { if (k.dialogs.find_index { it => it.tab == tab }) is .Some(at) { .Some(k.dialogs[at].clone()) } else { .None } }
+
+/// A dialog opened. Whoever hears of it first is the way to answer it.
+fn Kept.note(mut k: Kept, dialog: Dialog) { if k.dialog(dialog.tab) is .None { k.dialogs.push(dialog.clone()) } }
+
+fn Kept.use_at(mut k: Kept, place: Place, watched: i64, now: u64) {
+    let at = k.used.find_index { it => it.place == place } ?? {
+        k.used.push(Used { place: place.clone(), at: now, watched: 0 })
+        k.used.len() - 1
+    }
+    k.used[at].at = now
+    k.used[at].watched = if watched < 0 { k.used[at].watched.saturating_sub(1) } else { k.used[at].watched + watched.to_u64() }
+}
+
+fn Kept.last_tab(k: Kept, place: Place) -> Option<str> { if (k.last.find_index { it => it.0 == place }) is .Some(at) { .Some(k.last[at].1.clone()) } else { .None } }
+
+fn Kept.stay(k: Kept, tab: str) -> Option<Reach> { if (k.stays.find_index { it => it.0 == tab }) is .Some(at) { .Some(k.stays[at].1.clone()) } else { .None } }
+
+/// Forgets the ways to tabs that are gone, and says which those were. `all` are the tabs of `conn`.
+fn Kept.drop_stays(mut k: Kept, conn: u64, all: Vec<Tab>) -> Vec<(str, Reach)> {
+    let (gone, stays): (Vec<(str, Reach)>, Vec<(str, Reach)>) = ([], [])
+    for it in move std.mem.take(mut k.stays) {
+        let there = k.alive.contains(it.1.conn) && (it.1.conn != conn || all.any { tab => tab.id == it.0 })
+        if there { stays.push(it) } else { gone.push(it) }
+    }
+    k.stays = stays
+    gone
+}
+
+fn Kept.unsee(mut k: Kept, tab: str) { if (k.seen.find_index { it => it == tab }) is .Some(at) { let _ = k.seen.try_remove(at) } }
+
+fn Kept.wish(mut k: Kept, tab: str, wish: Wish) {
+    let at = k.wishes.find_index { it => it.0 == tab } ?? {
+        k.wishes.push((tab.clone(), Wish {}))
+        k.wishes.len() - 1
+    }
+    let all = k.wishes[at].1.clone()
+    all.add(wish)
+    k.wishes[at] = (tab.clone(), all)
+}
+
+fn Kept.take_wish(mut k: Kept, tab: str) -> Option<Wish> {
+    let .Some(at) = k.wishes.find_index { it => it.0 == tab } else { return .None }
+    let .Some((_, wish)) = k.wishes.try_remove(at) else { return .None }
+    .Some(wish)
+}
+
+fn Kept.films_for_user(k: Kept, tab: str) -> bool { k.films.any { it => it.by_user && it.tab == tab && k.alive.contains(it.conn) } }
+
+fn Kept.take_film(mut k: Kept, tab: str) -> Option<Film> {
+    let .Some(at) = k.films.find_index { it => it.by_user && it.tab == tab } else { return .None }
+    k.films.try_remove(at)
+}
+
+/// The recording an agent means: of the tab it named, else of the one used last, else the only one there is.
+fn Kept.film_of_agent(mut k: Kept, place: Place, named: Option<str>, last: Option<str>) -> Option<Film> {
+    let (mine, found): (Vec<u64>, Option<u64>) = ([], .None)
+    let wanted = (if named is .Some(_) { named.clone() } else { last.clone() }) ?? ""
+    for at in 0..k.films.len() {
+        if k.films[at].by_user || k.films[at].place != place { continue }
+        mine.push(at)
+        if found is .None && k.films[at].tab == wanted { found = .Some(at) }
+    }
+    if found is .None && named is .None && mine.len() == 1 { found = .Some(mine[0]) }
+    let .Some(at) = found else { return .None }
+    k.films.try_remove(at)
+}
+
+/// Forgets the recordings of the user whose tab is gone, and says which flows make them.
+fn Kept.drop_films(mut k: Kept, place: Place, all: Vec<Tab>) -> Vec<u64> {
+    let (gone, kept): (Vec<u64>, Vec<Film>) = ([], [])
+    for it in move std.mem.take(mut k.films) {
+        let there = all.any { tab => tab.id == it.tab }
+        if it.by_user && it.place == place && !there { gone.push(it.flow) } else { kept.push(it) }
+    }
+    k.films = kept
+    gone
+}

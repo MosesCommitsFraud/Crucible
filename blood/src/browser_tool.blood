@@ -91,27 +91,13 @@ priv fn Flow.wish_for(mut f: Flow, b: Browsers, t: Way, wish: Wish) needs { cruc
         return
     }
     f.look(b, t, wish)?
-    b.kept.with { mut it =>
-        let at = it.wishes.find_index { w => w.0 == t.id } ?? {
-            it.wishes.push((t.id.clone(), Wish {}))
-            it.wishes.len() - 1
-        }
-        it.wishes[at].1.add(wish)
-    }
+    b.kept.with { mut it => it.wish(t.id, wish) }
 }
 
 /// Ends a recording, also of a tab that is closed by now.
 priv fn Flow.filmed(mut f: Flow, common: crucibled.common.Common, place: Place, named: Option<str>) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
     let last = common.browser.last(place)
-    let film = common.browser.kept.with { mut it =>
-        let mine: Vec<u64> = []
-        for at in 0..it.films.len() { if it.films[at].place == place && !it.films[at].by_user { mine.push(at) } }
-        let wanted = if named is .Some(_) { named.clone() } else { last }
-        let at: Option<u64> = .None
-        for i in mine { if wanted == Option.Some(it.films[i].tab.clone()) { at = .Some(i) } }
-        if at is .None && named is .None && mine.len() == 1 { at = .Some(mine[0]) }
-        if at is .Some(i) { it.films.try_remove(i) } else { Option.None }
-    }
+    let film = common.browser.kept.with { mut it => it.film_of_agent(place, named, last) }
     let film = film ?? fail crucibled.invalid("nothing is being recorded there")
     let t: Option<Way> = try { .Some(f.tab(common, place, .Some(film.tab.clone()))?) } catch { crucibled.Refusal { .. } => .None }
     let (path, cut) = f.end_film(common.browser, film, t)?

@@ -8,17 +8,9 @@ struct Way { id: str, reach: Reach }
 /// nobody watches.
 fn Flow.reach(mut f: Flow, b: Browsers, conn: u64, tab: str, all: Vec<Tab>) -> Way needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
     b.staying.with_try { mut _ =>
-        let gone: Vec<(str, Reach)> = b.kept.with { mut it =>
-            let (alive, gone, stays): (Vec<u64>, Vec<(str, Reach)>, Vec<(str, Reach)>) = (it.alive.clone(), [], [])
-            for s in move std.mem.take(mut it.stays) {
-                let there = alive.contains(s.1.conn) && (s.1.conn != conn || all.any { t => t.id == s.0 })
-                if there { stays.push(s) } else { gone.push(s) }
-            }
-            it.stays = stays
-            gone
-        }
-        for (_, reach) in gone { b.order(.Forget { conn: reach.conn, session: reach.session, to: 0 }) }
-        let known = b.kept.with { mut it => if (it.stays.find_index { s => s.0 == tab }) is .Some(at) { Option.Some(it.stays[at].1.clone()) } else { Option.None } }
+        let gone = b.kept.with { mut it => it.drop_stays(conn, all) }
+        for (_, reach) in gone { b.order(.Forget { conn: reach.conn, session: reach.session.clone(), to: 0 }) }
+        let known = b.kept.with { mut it => it.stay(tab) }
         if known is .Some(reach) { return Way { id: tab.clone(), reach } }
         let session = f.attach(b, conn, tab)?
         b.order(.Listen { conn, session: session.clone(), route: .Stay { tab: tab.clone() } })
@@ -47,7 +39,7 @@ fn Flow.tab(mut f: Flow, common: crucibled.common.Common, place: Place, named: O
 
 /// The tab the agents used last there.
 fn Browsers.last(b: Browsers, place: Place) -> Option<str> {
-    b.kept.with { mut it => if (it.last.find_index { l => l.0 == place }) is .Some(at) { Option.Some(it.last[at].1.clone()) } else { .None } }
+    b.kept.with { mut it => it.last_tab(place) }
 }
 
 /// The value of a script; a thrown error is the failure.

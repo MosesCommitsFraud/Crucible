@@ -49,10 +49,8 @@ pub shareable extern service Sys {
     fn create_file(@ptr name: [u16], access: u32, share: u32, @ptr security: Option<[u64]>, how: u32, flags: u32, like: u64) -> u64 = "CreateFileW";
     fn create_job(security: Option<Raw>, name: Option<Raw>) -> u64 = "CreateJobObjectW";
     fn set_job(job: u64, class: u32, info: Option<Raw>, length: u32) -> i32 = "SetInformationJobObject";
-    fn assign(job: u64, process: u64) -> i32 = "AssignProcessToJobObject";
     fn end_job(job: u64, code: u32) -> i32 = "TerminateJobObject";
     fn create_process(program: Option<Raw>, line: Option<Raw>, process_security: Option<Raw>, thread_security: Option<Raw>, inherits: i32, flags: u32, environment: Option<Raw>, folder: Option<Raw>, startup: Option<Raw>, mut started: Started) -> i32 = "CreateProcessW";
-    fn resume(thread: u64) -> u32 = "ResumeThread";
     fn end_process(process: Option<Raw>, code: u32) -> i32 = "TerminateProcess";
     fn exit_code(process: u64, mut code: u32) -> i32 = "GetExitCodeProcess";
     fn attributes(list: Option<Raw>, count: u32, flags: u32, mut size: u64) -> i32 = "InitializeProcThreadAttributeList";
@@ -726,21 +724,26 @@ priv fn pair(mut port: Port, way: Way, room: u64) -> Pair needs { Sys } fails { 
     Pair { pipe: Pipe { key, handle: ours, room, reading: false, writing: false, open: true }, theirs }
 }
 
-/// One thing more that a process is started with.
+/// What a process is started with besides the usual.
 @derive(Copy)
 priv struct Attributes { at: u64 }
 
 priv const HANDLES: u64 = 0x2_0002
+/// The jobs that it is in from its first moment. Put in there afterwards, it would have to wait for that, and for ever if
+/// the daemon ended in between.
+priv const JOBS: u64 = 0x2_000D
 
-priv fn Attributes.new(which: u64, value: u64, size: u64) -> Attributes needs { Sys } fails { Refused } {
+/// Each has what it is, where its value is and how long that is.
+priv fn Attributes.new(all: [(u64, u64, u64)]) -> Attributes needs { Sys } fails { Refused } {
     let length: u64 = 0
+    let count = all.len().to_u32()
     // Fails, and says how much it needs.
-    let _ = Sys.attributes(.None, 1, 0, mut length)
+    let _ = Sys.attributes(.None, count, 0, mut length)
     let at = addr(Sys.allocate(Sys.heap(), 8, length))
     if at == 0 { fail Refused { what: "HeapAlloc", code: 8 } }
     errdefer let_go(at)
-    if Sys.attributes(raw(at), 1, 0, mut length) == 0 { fail refused("InitializeProcThreadAttributeList") }
-    if Sys.attribute(raw(at), 0, which, raw(value), size, .None, .None) == 0 { fail refused("UpdateProcThreadAttribute") }
+    if Sys.attributes(raw(at), count, 0, mut length) == 0 { fail refused("InitializeProcThreadAttributeList") }
+    for (which, value, size) in all { if Sys.attribute(raw(at), 0, which, raw(value), size, .None, .None) == 0 { fail refused("UpdateProcThreadAttribute") } }
     Attributes { at }
 }
 
@@ -798,23 +801,19 @@ pub fn Process.start(mut port: Port, line: str, folder: str, environment: Vec<st
     // is not its own keeps it open.
     let handles = held_words([input.theirs, output.theirs, errors.theirs])?
     defer let_go(handles)
-    let list = Attributes.new(HANDLES, handles, 24)?
+    let jobs = held_words([job])?
+    defer let_go(jobs)
+    let list = Attributes.new([(HANDLES, handles, 24), (JOBS, jobs, 8)])?
     defer list.free()
     // Its size, that it has these three handles, and them.
     let startup = held_words([112, 0, 0, 0, 0, 0, 0, 0x100_0000_0000, 0, 0, input.theirs, output.theirs, errors.theirs, list.at])?
     defer let_go(startup)
     let started = Started { process: 0, thread: 0, pid: 0, thread_id: 0 }
-    // No window, an environment in UTF-16, and not running before it is in the job.
-    if Sys.create_process(.None, raw(line), .None, .None, 1, 0x0808_0404, raw(environment), raw(folder), raw(startup), mut started) == 0 {
+    // No window, and an environment in UTF-16.
+    if Sys.create_process(.None, raw(line), .None, .None, 1, 0x0808_0400, raw(environment), raw(folder), raw(startup), mut started) == 0 {
         fail refused("CreateProcessW")
     }
-    defer { let _ = Sys.close_handle(started.thread) }
-    errdefer {
-        let _ = Sys.end_process(raw(started.process), 1)
-        let _ = Sys.close_handle(started.process)
-    }
-    if Sys.assign(job, started.process) == 0 { fail refused("AssignProcessToJobObject") }
-    let _ = Sys.resume(started.thread)
+    let _ = Sys.close_handle(started.thread)
     Process { key, pid: started.pid, input: input.pipe, output: output.pipe, errors: errors.pipe, handle: started.process, job }
 }
 
@@ -913,23 +912,19 @@ pub fn Console.start(mut port: Port, program: str, line: str, folder: str, envir
     defer let_go(folder)
     let environment = held(std.sys.win_build_env_block(environment))?
     defer let_go(environment)
-    let list = Attributes.new(CONSOLE, console, 8)?
+    let jobs = held_words([job])?
+    defer let_go(jobs)
+    let list = Attributes.new([(CONSOLE, console, 8), (JOBS, jobs, 8)])?
     defer list.free()
     // Without handles of ours, or it would write to them and not to its console.
     let startup = held_words([112, 0, 0, 0, 0, 0, 0, 0x100_0000_0000, 0, 0, NO_HANDLE, NO_HANDLE, NO_HANDLE, list.at])?
     defer let_go(startup)
     let started = Started { process: 0, thread: 0, pid: 0, thread_id: 0 }
-    // An environment in UTF-16, and not running before it is in the job.
-    if Sys.create_process(raw(program), raw(line), .None, .None, 0, 0x0008_0404, raw(environment), raw(folder), raw(startup), mut started) == 0 {
+    // An environment in UTF-16.
+    if Sys.create_process(raw(program), raw(line), .None, .None, 0, 0x0008_0400, raw(environment), raw(folder), raw(startup), mut started) == 0 {
         fail refused("CreateProcessW")
     }
-    defer { let _ = Sys.close_handle(started.thread) }
-    errdefer {
-        let _ = Sys.end_process(raw(started.process), 1)
-        let _ = Sys.close_handle(started.process)
-    }
-    if Sys.assign(job, started.process) == 0 { fail refused("AssignProcessToJobObject") }
-    let _ = Sys.resume(started.thread)
+    let _ = Sys.close_handle(started.thread)
     Console { key, pid: started.pid, input: input.pipe, output: output.pipe, handle: started.process, job, console }
 }
 

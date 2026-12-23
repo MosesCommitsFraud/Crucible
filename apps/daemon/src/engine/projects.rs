@@ -183,12 +183,15 @@ impl Engine {
         let mut files = Vec::new();
         for path in paths {
             let path = projects::file(&folder, path)?;
-            let unread = |error: std::io::Error| Failure::new(FailureKind::Invalid, error.to_string());
-            if tokio::fs::metadata(&path).await.map_err(unread)?.len() > LARGEST {
-                return Err(Failure::new(FailureKind::Invalid, "a file may have at most 20 MiB"));
-            }
-            let bytes = tokio::fs::read(&path).await.map_err(unread)?;
             let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let bytes = crate::files::blocking(move || {
+                let unread = |error: std::io::Error| Failure::new(FailureKind::Invalid, error.to_string());
+                if std::fs::metadata(&path).map_err(unread)?.len() > LARGEST {
+                    return Err(Failure::new(FailureKind::Invalid, "a file may have at most 20 MiB"));
+                }
+                std::fs::read(&path).map_err(unread)
+            })
+            .await?;
             let Reply::Attached { attachment } = kept.keep(name, bytes, false, true).await? else {
                 unreachable!()
             };

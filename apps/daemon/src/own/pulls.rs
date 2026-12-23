@@ -25,7 +25,7 @@ pub(super) fn text<'a>(from: &'a Value, key: &str) -> Option<&'a str> {
     from[key].as_str().map(str::trim).filter(|it| !it.is_empty())
 }
 
-pub(super) fn names(from: &Value, key: &str) -> Vec<String> {
+pub fn names(from: &Value, key: &str) -> Vec<String> {
     let all = from[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::trim);
     all.filter(|it| !it.is_empty()).map(str::to_owned).collect()
 }

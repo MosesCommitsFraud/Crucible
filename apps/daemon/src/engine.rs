@@ -3495,7 +3495,8 @@ impl Worker {
                 let answer = match (report, cancel) {
                     (Some(result), _) => match self.tasks.parent_of(from) {
                         Some(parent) => {
-                            self.relay(from, parent, &format!("The result of the task:\n\n{result}"), false)
+                            let said = format!("The result of the task:\n\n{result}");
+                            self.relay((from, parent), &said, false, Vec::new())
                         }
                         None => Err(Failure::new(FailureKind::NotAllowed, "this thread was given no task")),
                     },

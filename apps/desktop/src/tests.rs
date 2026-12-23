@@ -6222,8 +6222,10 @@ fn the_smallest_window_shows_every_choice_of_the_settings_whole() {
         let mut window = Window::sized((width, 1500.0), |app| *app = scene("windows-settings"));
         window.settle();
         let tile = |name: &str| window.rect(name, |it| it.path.ends_with(&format!("/cards/row-0/{name}")));
-        let row: Vec<[f32; 4]> = ["Crucible", "Orchid", "Grove", "Ocean", "Ember", "Iris"]
-            .into_iter()
+        let names = Named::ALL.map(|it| format!("{it:?}"));
+        let row: Vec<[f32; 4]> = names
+            .iter()
+            .map(String::as_str)
             .filter(|name| window.rt.elements().iter().any(|it| it.path.ends_with(&format!("/row-0/{name}"))))
             .map(tile)
             .collect();

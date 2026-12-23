@@ -292,7 +292,7 @@ def places(d, one, two):
     """Turns that end, since a thread only moves then, and folders that builds fill."""
     def ends(why):
         d.run(command="stop", thread=one)
-        d.until(lambda: d.state(one) != "running", why)
+        d.until(lambda: d.rests(one), why)
 
     def goes_on(then):
         d.until(lambda: then in json.dumps(d.turns.get(one)) + d.words and d.rests(one), "it goes on with %r" % then)

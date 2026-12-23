@@ -1,8 +1,10 @@
 name: Packages
 
-# Builds and tries what people would install. Nothing is published: the files only stay with the run.
+# Builds and tries what people would install. Nothing is published: the files only stay with the run, and release.yml
+# takes them from there.
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - .github/workflows/packages.yml

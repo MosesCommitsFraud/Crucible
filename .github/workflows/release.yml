@@ -1,0 +1,84 @@
+name: Release
+
+# A tag `v<version>` builds the packages of Windows, macOS and Linux, tries them, signs what tells installed programs
+# about them, and publishes all of it together. Started by hand it does everything but sign and publish.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag, Cargo.toml and the notes are about the same version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          echo "version $version"
+          test -s "docs/versionen/$version.md"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+
+  packages:
+    needs: version
+    uses: ./.github/workflows/packages.yml
+
+  publish:
+    name: Publish
+    needs: packages
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Only this environment has the key that updates are signed with, and only tags get into it.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Without a cache, so that nothing another run has left ends up beside the key.
+      - run: cargo build --locked -p xtask
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: crucible-*
+          path: target/systems
+      - name: Put the packages of all systems together
+        run: |
+          for system in Windows macOS Linux; do
+            (cd "target/systems/crucible-$system" && sha256sum --check SHA256SUMS && rm SHA256SUMS)
+          done
+          mkdir -p target/pakete
+          mv target/systems/*/* target/pakete/
+          cd target/pakete
+          ls *-setup.exe *.app.zip *.AppImage *.deb
+          sha256sum -- * | tee "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+      - name: Sign the manifest
+        env:
+          CRUCIBLE_UPDATE_SEED: ${{ secrets.CRUCIBLE_UPDATE_SEED }}
+        run: cargo xtask manifest stable
+      # Nobody sees it before every file is there.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --draft --verify-tag --title "Crucible ${TAG#v}" \
+            --notes-file "docs/versionen/${TAG#v}.md" target/pakete/*
+          gh release edit "$TAG" --draft=false --latest

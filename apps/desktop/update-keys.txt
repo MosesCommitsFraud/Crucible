@@ -1,3 +1,6 @@
 # The public halves of the keys that updates of Crucible are signed with: one Ed25519 key of 64 hexadecimal digits
 # in each line. A build takes an update if any of them signed it. Without a key it does not look for updates.
 # docs/entscheidungen/0012-updates.md says how a key is made and how it is replaced.
+
+# Since 0.1.0.
+d29f072334a32725f5edf4bee9ed2dab0e538754b54c4e8949ed1a7f294d9413

@@ -1,6 +1,6 @@
 //! How an image over the whole window is drawn.
 
-use crucible_kit::{Button, Kind, Look, Size, file, framed};
+use crucible_kit::{Button, Kind, Look, Size, file, framed, spinner};
 use crucible_theme::{font, icons, size};
 use rune::{
     Color, Cursor, Drag, El, Icon, Image, Key, KeyEvent, MagnifyEvent, Phase, PointerPress, Tx, col, el, row,
@@ -9,6 +9,7 @@ use rune::{
 use rune_kit::{Dialog, DialogMetrics};
 
 use super::{Enlarged, draw};
+use crate::afar::{Here, OPENED};
 use crate::app::App;
 use crate::previews::{is_film, large};
 
@@ -26,7 +27,7 @@ pub fn dialog(app: &App, look: &Look, (wide, high): (f32, f32), layer: &mut Vec<
     let panel = [wide * AROUND[0], high * 0.92];
     let most = [panel[0] - BESIDE, (high * AROUND[1]).min(high - ABOVE_AND_BELOW)].map(|it| it.max(1.0));
     let film = is_film(&it.image().path);
-    let image = if film { None } else { app.pictures.enlarged(&it.image().path) };
+    let image = if film { None } else { app.enlarged_picture(&it.image().path) };
     let ready = image.as_ref().filter(|it| it.error().is_none());
     let natural = ready.and_then(Image::intrinsic_size).map(|it| it.map(|it| it.max(1.0)));
     let fitted = natural.map(|[w, h]| {
@@ -36,8 +37,14 @@ pub fn dialog(app: &App, look: &Look, (wide, high): (f32, f32), layer: &mut Vec<
     let shown = match (ready, natural, fitted) {
         (Some(image), Some(natural), Some(fitted)) => picture(app, look, it, image, natural, fitted, most),
         (Some(_), ..) => el().size(most[0].min(320.0), 200.0),
-        _ if film => large(app, look, &it.image().path, most),
-        _ => missing(look, it),
+        _ if matches!(app.here(&it.image().path, None, OPENED), Some(Here::Coming(..))) => {
+            let turns = spinner(look, 20.0, Color::WHITE);
+            el().key("coming").size(most[0].min(320.0), 200.0).center().role("status").child(turns)
+        }
+        _ => film
+            .then(|| large(app, look, &it.image().path, most))
+            .flatten()
+            .unwrap_or_else(|| missing(look, it)),
     };
     let tools = natural.and_then(|it| draw::tools(app, look, it));
     let shown = col().key("shown").gap(8.0).items_center().children(tools).child(shown).child(below(

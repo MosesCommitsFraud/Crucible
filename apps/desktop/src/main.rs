@@ -6,6 +6,7 @@
 mod about;
 mod access;
 mod actions;
+mod afar;
 mod against;
 mod agents;
 mod ahead;

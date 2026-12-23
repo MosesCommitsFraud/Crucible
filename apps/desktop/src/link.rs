@@ -17,11 +17,12 @@ use crucible_proto::{
     Conversation, Cookies, Discussing, Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found,
     GuideNow, Issue, IssueAct, IssueDetail, IssueQuery, IssueTemplate, Kept, KnownProject, LineRemark,
     Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program,
-    ProjectFolder, ProjectId, Publish, Published, Pull, PullAct, PullArtifacts, PullDetail, PullEdit,
-    PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply, Repository,
-    RequestId, Run, RunAct, RunDetail, Said, SecretReference, SecretStore, SecretStoreChange, Section,
-    Server, Skill, Span, Spent, Strictly, Suggest, Suggested, TerminalData, TerminalId, TerminalPlace,
-    ThreadId, Time, ToolLeave, Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing, WritingNow,
+    ProjectAction, ProjectFolder, ProjectId, Publish, Published, Pull, PullAct, PullArtifacts, PullDetail,
+    PullEdit, PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply,
+    Repository, RequestId, Run, RunAct, RunDetail, Said, SecretReference, SecretStore, SecretStoreChange,
+    Section, Server, Skill, Span, Spent, Strictly, Suggest, Suggested, TerminalData, TerminalId,
+    TerminalPlace, ThreadId, Time, ToolLeave, Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing,
+    WritingNow,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -40,6 +41,7 @@ use crate::tracked::Listed;
 use crate::worktree::Tree;
 
 pub mod copy;
+pub mod fetch;
 pub mod repository;
 
 /// Which pull requests of a project are wanted, and how many at most.
@@ -114,6 +116,8 @@ pub enum News {
     ToCopy(ThreadId, Conversation),
     /// How the project wants new worktrees made ready.
     Setup(ProjectId, Known),
+    /// What the project's file offers. `None` if it cannot be used.
+    Declared(ProjectId, Option<Vec<ProjectAction>>),
     /// A page of a conversation as pictures, and how high it is.
     PageDrawn(crate::html::Asked, Result<(Vec<Blob>, u32), Failure>),
     Skills((String, Option<ProjectId>), Vec<Skill>, Vec<Server>, Vec<crucible_proto::Plugin>),
@@ -345,6 +349,10 @@ pub enum News {
     /// The version of a file after it was written, or why it was not.
     SavedFile(ThreadId, String, Result<String, Failure>),
     WrittenFile(ThreadId, String, Result<(), Failure>),
+    /// A file is on its way here, by its number.
+    Fetching(u64),
+    /// How large it is, or why it is not here.
+    Fetched(u64, Result<u64, fetch::Unfetched>),
     /// The terminal that is shown has something new.
     Drawn,
     /// Something the user asked for did not work.
@@ -384,6 +392,7 @@ enum Wish {
     Clonable(ProjectId),
     Switch(ProjectId, String, bool),
     Setup(ProjectId),
+    Declared(ProjectId),
     Skills(String, Option<ProjectId>),
     SwitchServer(String, String, bool),
     SwitchSkill(String, String, bool),
@@ -536,6 +545,7 @@ enum Wish {
     SearchThreads(String, Seeker, Option<Vec<ThreadId>>),
     ChangeFile(ThreadId, Change),
     File(ThreadId, String, u64),
+    Fetch(ThreadId, fetch::Fetch),
     SaveFile(ThreadId, Save),
     /// A new file with this text.
     WriteFile(ThreadId, String, String),
@@ -596,6 +606,7 @@ impl Wish {
             | Self::Search(it, ..)
             | Self::ChangeFile(it, _)
             | Self::File(it, ..)
+            | Self::Fetch(it, _)
             | Self::SaveFile(it, _)
             | Self::WriteFile(it, ..)
             | Self::KeepKey(Some(it), ..)
@@ -609,6 +620,7 @@ impl Wish {
             | Self::MoveProject(it, _)
             | Self::Switch(it, ..)
             | Self::Setup(it)
+            | Self::Declared(it)
             | Self::Skills(_, Some(it))
             | Self::SaveSetup(it, _)
             | Self::Pulls(it, _)
@@ -928,6 +940,11 @@ impl Link {
 
     pub fn switch(&self, project: ProjectId, branch: String, create: bool) {
         self.wish(Wish::Switch(project, branch, create));
+    }
+
+    /// Answered with [`News::Declared`].
+    pub fn declared(&self, project: ProjectId) {
+        self.wish(Wish::Declared(project));
     }
 
     /// Answered with [`News::Setup`].
@@ -1685,6 +1702,11 @@ impl Link {
 
     pub fn file(&self, thread: ThreadId, path: String, asked: u64) {
         self.wish(Wish::File(thread, path, asked));
+    }
+
+    /// Answered with [`News::Fetched`].
+    pub fn fetch(&self, fetch: fetch::Fetch) {
+        self.wish(Wish::Fetch(fetch.thread, fetch));
     }
 
     pub fn change_file(&self, thread: ThreadId, change: Change) {
@@ -2651,6 +2673,11 @@ async fn serve(
                         report(News::File(thread, path, asked, content));
                     });
                 }
+                Some(Wish::Fetch(_, fetch)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    let ask = async move |call| client.call(call).await.map_err(Failure::from);
+                    tokio::spawn(fetch::fetch(fetch, ask, report));
+                }
                 Some(Wish::WriteFile(thread, path, text)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
@@ -2735,6 +2762,17 @@ async fn serve(
                 Some(Wish::Switch(project, branch, create)) => {
                     let call = Call::Switch { project, branch, create };
                     ask(&client, call, &report, move |it| repository(project, it));
+                }
+                Some(Wish::Declared(project)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        // An older daemon offers none, which is nothing to tell the user.
+                        if let Ok(Reply::DeclaredActions { actions, invalid }) =
+                            client.call(Call::DeclaredActions { project }).await
+                        {
+                            report(News::Declared(project, (!invalid).then_some(actions)));
+                        }
+                    });
                 }
                 Some(Wish::Setup(project)) => {
                     ask(&client, Call::WorktreeSetup { project }, &report, move |it| setup(project, it));

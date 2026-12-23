@@ -288,6 +288,13 @@ async fn read(
                 });
                 continue;
             }
+            Call::FilePart { thread, path, from } => {
+                let engine = engine.clone();
+                later(message.id, &outgoing, async move {
+                    files::part(engine.folder_of(thread).await?, path, from).await
+                });
+                continue;
+            }
             Call::CreateFile { thread, path } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move {
@@ -757,6 +764,7 @@ async fn read(
                 engine.switch_thread(thread, branch, create).await
             }
             Call::WorktreeSetup { project } => engine.worktree_setup(project).await,
+            Call::DeclaredActions { project } => engine.declared_actions(project).await,
             Call::SaveWorktreeSetup { project, setup } => engine.save_worktree_setup(project, setup).await,
             Call::Listening { thread } => {
                 later(message.id, &outgoing, engine::listening(thread));

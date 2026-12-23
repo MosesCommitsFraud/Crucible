@@ -1,5 +1,6 @@
 //! What is in a file that is no text, as far as this computer can show it.
 
+mod afar;
 mod clip;
 mod font;
 mod full;
@@ -20,7 +21,10 @@ use self::font::Font;
 use self::full::Full;
 pub use self::full::dialog as full_dialog;
 use self::pdf::Pdf;
+use crate::afar::{Here, OPENED, PLAYED};
 use crate::app::App;
+use crate::attach::is_image;
+use crate::picture_menu::named_file;
 
 /// How often a rail is moved on while something plays.
 const PACE: Duration = Duration::from_millis(66);
@@ -72,6 +76,8 @@ impl What {
 /// The open file, once something of it was drawn.
 struct Shown {
     path: PathBuf,
+    /// Where it is read. That is another place if it was brought here from another computer.
+    file: PathBuf,
     version: String,
     what: What,
 }
@@ -102,12 +108,19 @@ impl Previews {
         self.talk.borrow_mut().retain(|_, it| std::mem::take(&mut it.1));
     }
 
-    fn in_talk<T>(&self, path: &str, kind: Kind, draw: impl FnOnce(&Clip) -> T) -> T {
+    /// Nothing of the thread that was open is held any more.
+    pub fn forget(&mut self) {
+        self.shown.get_mut().take();
+        self.talk.get_mut().clear();
+    }
+
+    /// The clip is read from `file`, and is known by its path.
+    fn in_talk<T>(&self, path: &str, file: &Path, kind: Kind, draw: impl FnOnce(&Clip) -> T) -> T {
         let mut talk = self.talk.borrow_mut();
         if !talk.contains_key(path) {
             let name: Rc<str> = path.into();
             let sound = kind == Kind::Sound;
-            let clip = Clip::open(Whose::Talk(name.clone()), Path::new(path), sound, self.waker.as_ref());
+            let clip = Clip::open(Whose::Talk(name.clone()), file, sound, self.waker.as_ref());
             talk.insert(name, (clip, true));
         }
         let it = talk.get_mut(path).expect("it was just put there");
@@ -129,7 +142,7 @@ impl Previews {
     /// Opens a film and waits until its size is known, for a still.
     #[cfg(debug_assertions)]
     pub fn wait_for(&self, path: &Path) {
-        let known = || self.in_talk(&path.to_string_lossy(), Kind::Film, Clip::is_known);
+        let known = || self.in_talk(&path.to_string_lossy(), path, Kind::Film, Clip::is_known);
         for _ in 0..200 {
             if known() {
                 return;
@@ -156,12 +169,14 @@ impl Previews {
     }
 
     /// Opens the file, unless it is the one that is open. What plays goes on although the file has changed.
-    fn open(&self, path: PathBuf, version: &str, kind: Kind) {
+    fn open(&self, path: PathBuf, file: PathBuf, version: &str, kind: Kind) {
         let mut shown = self.shown.borrow_mut();
-        shown.take_if(|it| it.path != path || (it.version != version && !it.what.plays()));
+        let changed = |it: &Shown| it.version != version || it.file != file;
+        shown.take_if(|it| it.path != path || (changed(it) && !it.what.plays()));
         shown.get_or_insert_with(|| Shown {
-            what: What::open(kind, &path, self.waker.as_ref()),
+            what: What::open(kind, &file, self.waker.as_ref()),
             path,
+            file,
             version: version.to_owned(),
         });
     }
@@ -222,30 +237,35 @@ pub fn is_film(path: &str) -> bool {
 /// A film or a sound that an answer in the folder `root` names, or that the user sent, to be played where it is.
 pub fn in_talk(app: &App, look: &Look, root: &str, source: &str) -> Option<El> {
     let kind = Kind::of(source).filter(|it| matches!(it, Kind::Film | Kind::Sound))?;
-    if app.elsewhere().is_some() {
-        return None;
-    }
-    let path = Place::read(source)?.path;
-    let path = Path::new(root).join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+    let path = named_file(app, root, source)?;
     let path = path.to_string_lossy();
-    let clip = app.previews.in_talk(&path, kind, |clip| clip::in_talk(clip, split_path(&path).1, look));
+    let name = split_path(&path).1;
+    let clip = match app.here(&path, None, PLAYED)? {
+        Here::At(file) => app.previews.in_talk(&path, &file, kind, |clip| clip::in_talk(clip, name, look)),
+        Here::Coming(..) => afar::coming(look, name),
+        // It is named like any other file, and can be opened.
+        Here::Large | Here::Failed(_) => return None,
+    };
     Some(offering(clip, &path))
 }
 
 /// The first picture of a film the user sent, in this size. A press shows it large.
 pub fn tile(app: &App, look: &Look, path: &str, size: [f32; 2]) -> Option<El> {
-    if !is_film(path) || app.elsewhere().is_some() {
+    if !is_film(path) {
         return None;
     }
+    let file = app.file_here(path, None, PLAYED)?;
     let name = split_path(path).1;
-    let tile = app.previews.in_talk(path, Kind::Film, |clip| clip::tile(clip, name, look, size));
+    let tile = app.previews.in_talk(path, &file, Kind::Film, |clip| clip::tile(clip, name, look, size));
     let film = crate::attach::plain(Path::new(path));
     Some(offering(tile, path).on_press(move |app: &mut App| app.enlarge(film.clone())))
 }
 
-/// A film over the whole window.
-pub fn large(app: &App, look: &Look, path: &str, most: [f32; 2]) -> El {
-    app.previews.in_talk(path, Kind::Film, |clip| clip::large(clip, split_path(path).1, look, most))
+/// A film over the whole window, as soon as it is here.
+pub fn large(app: &App, look: &Look, path: &str, most: [f32; 2]) -> Option<El> {
+    let name = split_path(path).1;
+    let file = app.file_here(path, None, OPENED)?;
+    Some(app.previews.in_talk(path, &file, Kind::Film, |clip| clip::large(clip, name, look, most)))
 }
 
 /// The menu of its file.
@@ -256,16 +276,23 @@ fn offering(it: El, path: &str) -> El {
     })
 }
 
-/// A file as it looks or sounds, if it is of a kind that can be shown and lies on this computer.
+/// A file as it looks or sounds, if it is of a kind that can be shown. While one is brought here from another
+/// computer, this says how far it is.
 pub fn preview(app: &App, look: &Look, path: &str, version: &str, room: f32) -> Option<El> {
     if page::is_page(path) {
         return Some(page::view(app, look, path, version, room));
     }
-    let kind = Kind::of(path)?;
-    if app.elsewhere().is_some() {
+    let kind = Kind::of(path);
+    if kind.is_none() && !is_image(Path::new(path)) {
         return None;
     }
-    app.previews.open(app.full_path(path)?, version, kind);
+    let whole = app.full_path(path)?;
+    let file = match app.here(&whole.to_string_lossy(), Some(version), OPENED)? {
+        Here::At(file) => file,
+        there => return Some(afar::view(look, &there)),
+    };
+    // An image has a view of its own.
+    app.previews.open(whole, file, version, kind?);
     let shown = app.previews.shown.borrow();
     Some(match &shown.as_ref()?.what {
         What::Clip(clip) => clip::view(clip, path, look, room),

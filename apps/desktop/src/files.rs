@@ -10,6 +10,7 @@ use crucible_proto::{Attachment, Content, Failure, Files, Found, Reason, Strictl
 use rune::{El, FileDialogOptions, Tx};
 use serde::{Deserialize, Serialize};
 
+use crate::afar::{OPENED, PICTURE, joined};
 use crate::app::App;
 use crate::attach::can_show;
 use crate::enlarged::Enlarged;
@@ -45,15 +46,12 @@ const FILES: Access<App> = Access {
     },
     trash: App::trash_file,
     picture: |app, path, version| {
-        if app.elsewhere().is_some() {
-            return None;
-        }
-        let path = Path::new(&app.thread()?.workdir).join(path);
-        if can_show(&path) { app.pictures.large(&path, version) } else { None }
+        let path = app.full_path(path).filter(|it| can_show(it))?;
+        app.pictures.large(&app.file_here(&path.to_string_lossy(), Some(version), OPENED)?, version)
     },
     pictured: |app, path| {
-        let path = app.full_path(path).filter(|it| app.elsewhere().is_none() && can_show(it))?;
-        app.pictures.get(&path.to_string_lossy())
+        let path = app.full_path(path).filter(|it| can_show(it))?;
+        app.pictures.get(&app.file_here(&path.to_string_lossy(), None, PICTURE)?.to_string_lossy())
     },
     offer_picture: Some(App::offer_file_picture),
     inline: |app, name, bytes| app.pictures.part(name, bytes),
@@ -384,9 +382,11 @@ impl App {
         self.full_path(path).map_or_else(|| path.to_owned(), |it| it.to_string_lossy().into_owned())
     }
 
-    /// The same path with the one of the thread's folder before it.
+    /// The same path with the one of the thread's folder before it, in the way of writing of its computer.
     pub fn full_path(&self, path: &str) -> Option<PathBuf> {
-        Some(Path::new(&self.thread()?.workdir).join(path))
+        let folder = &self.thread()?.workdir;
+        let here = self.elsewhere().is_none();
+        Some(if here { Path::new(folder).join(path) } else { joined(folder, path).into() })
     }
 
     /// What the folder of all files is called: like the project, or else as it is named itself.
@@ -399,18 +399,24 @@ impl App {
     /// Writes a file somewhere else too.
     fn keep_copy(&mut self, path: &str, tx: &mut Tx) {
         let name = split_path(path).1.to_owned();
-        let from = self.full_path(path).filter(|_| self.elsewhere().is_none());
+        let from = self.full_path(path);
+        let there = from.as_ref().filter(|_| self.elsewhere().is_some());
+        let there = there.map(|it| self.whose_file(&it.to_string_lossy()));
         // What is typed here counts, and what is no text is taken as it is.
         let open = self.files.opened() == Some(path);
         let text = self.files.opened_text().filter(|_| open).map(str::to_owned);
         let options = FileDialogOptions { file_name: Some(name), ..FileDialogOptions::default() };
         tx.save_file(options, move |app: &mut App, chosen, _| {
-            let done = match (chosen, text, from) {
-                (Ok(None), ..) => return,
-                (Ok(Some(to)), Some(text), _) => std::fs::write(to, text),
-                (Ok(Some(to)), None, Some(from)) => std::fs::copy(from, to).map(drop),
-                (Ok(Some(_)), None, None) => return app.problem = Some(Reason::OtherMachine.into()),
-                (Err(error), ..) => return app.problem = Some(own(&error)),
+            let to = match chosen {
+                Ok(Some(to)) => to,
+                Ok(None) => return,
+                Err(error) => return app.problem = Some(own(&error)),
+            };
+            let done = match (text, there, from) {
+                (Some(text), ..) => std::fs::write(to, text),
+                (None, Some(Some((thread, inside))), _) => return app.bring_copy(thread, inside, to),
+                (None, None, Some(from)) => std::fs::copy(from, to).map(drop),
+                _ => return app.problem = Some(Reason::NoFile.into()),
             };
             if let Err(error) = done {
                 app.problem = Some(own(&error));

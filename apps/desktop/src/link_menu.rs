@@ -7,6 +7,7 @@ use crucible_theme::icons;
 use rune::{El, Icon, PointerPress, Tx, el};
 use rune_kit::{MenuItem, context_menu};
 
+use crate::afar::joined;
 use crate::app::App;
 use crate::attach::{can_show, plain};
 use crate::browser::file_address;
@@ -75,18 +76,21 @@ fn of_file(app: &App, root: &Path, place: &Place, look: &Look) -> Vec<MenuItem> 
     let texts = look.texts;
     let here = app.elsewhere().is_none();
     // On another computer the signs between folders may be others.
-    let whole =
-        if here { root.join(place.path.replace('/', MAIN_SEPARATOR_STR)) } else { root.join(&place.path) };
+    let whole = if here {
+        root.join(place.path.replace('/', MAIN_SEPARATOR_STR))
+    } else {
+        joined(&root.to_string_lossy(), &place.path).into()
+    };
     let name = whole.to_string_lossy().into_owned();
     let line = place.line.map(|it| format!(":{it}")).unwrap_or_default();
     let mut items = Vec::new();
+    if can_show(&whole) && (here || app.whose_file(&name).is_some()) {
+        let image = crucible_proto::Attachment { image: true, ..plain(&whole) };
+        items.push(item("preview", &icons::IMAGE, texts.preview_media, move |app, _| {
+            app.enlarge(image.clone());
+        }));
+    }
     if here {
-        if can_show(&whole) {
-            let image = crucible_proto::Attachment { image: true, ..plain(&whole) };
-            items.push(item("preview", &icons::IMAGE, texts.preview_media, move |app, _| {
-                app.enlarge(image.clone());
-            }));
-        }
         let opened = name.clone();
         items.push(item("editor", &icons::EXTERNAL_LINK, texts.open_in_editor, move |app, tx| {
             app.open_in_usual(&opened, tx);

@@ -39,6 +39,7 @@ impl App {
         self.read_said();
         if let (Some(project), Some(link)) = (self.scope(), &self.link) {
             link.setup(project);
+            link.declared(project);
         }
         if let Some(project) = self.scope() {
             self.look_at_tracked(project);

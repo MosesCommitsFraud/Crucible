@@ -10,6 +10,7 @@ mod chores;
 mod classes;
 mod clones;
 mod connection;
+mod declared;
 mod documents;
 mod drives;
 mod elsewhere;

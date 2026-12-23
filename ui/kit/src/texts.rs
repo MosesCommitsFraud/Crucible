@@ -143,7 +143,6 @@ texts! {
     try_again: "Erneut versuchen", "Try again";
     go_on_without_setup: "Ohne Einrichtung weiterarbeiten", "Go on without the setup";
     distrust: "Vertrauen entziehen", "Stop trusting";
-    remove_project: "Aus der Liste entfernen", "Remove from the list";
     projects: "Projekte", "Projects";
     settings: "Einstellungen", "Settings";
     toggle_sidebar: "Hauptseitenleiste umschalten", "Toggle main sidebar";
@@ -2092,6 +2091,9 @@ texts! {
     usual_program: "Standardprogramm", "Default program";
     show_in_folder: "Im Ordner zeigen", "Show in its folder";
     file_loading: "Datei wird geladen", "Loading file";
+    loaded_of: "{} von {} geladen", "{} of {} loaded";
+    copy_begun: "„{}“ wird gespeichert", "Saving “{}”";
+    copy_saved: "„{}“ gespeichert", "Saved “{}”";
     image_loading: "Bild wird geladen …", "Loading image...";
     image_fit: "Bild einpassen", "Fit image";
     image_actual: "Tatsächliche Bildgröße", "Actual image size";
@@ -3044,7 +3046,18 @@ texts! {
     no_actions: "Keine Aktionen eingerichtet.", "No actions configured.";
     danger: "Gefahrenbereich", "Danger";
     distrust_detail: "Bis du dem Ordner wieder vertraust, arbeitet dort kein Agent.", "No agent works in the folder until you trust it again.";
+    import_actions: "Aktionen übernehmen", "Import actions";
+    from_actions_file: "Aus .crucible/actions.json", "From .crucible/actions.json";
+    from_actions_file_why: "Diese Aktionen schlägt das Repository vor. Du siehst jede ganz, bevor du sie speicherst.", "The repository suggests these actions. You see each of them in full before you save it.";
+    take_over_action: "Übernehmen", "Import";
+    actions_file_invalid: ".crucible/actions.json ist ungültig", ".crucible/actions.json is invalid";
+    actions_file_invalid_detail: "Die Datei ist da, lässt sich aber nicht lesen. Deshalb wird keine Aktion daraus angeboten. Prüfe die Schreibweise und ob jede Aktion einen eigenen Namen und einen Befehl hat.", "The file is there but cannot be read, so none of its actions is offered. Check the JSON syntax, and whether every action has a name of its own and a command.";
     drop_project: "Projekt entfernen", "Remove project";
+    remove_project_named: "Projekt „{}“ entfernen?", "Remove project \"{}\"?";
+    remove_project_why: "Der Eintrag verschwindet mit seinem Symbol, seinen Aktionen und seinen anderen Einstellungen. Die Dateien auf der Festplatte und die archivierten Threads bleiben.", "The entry goes together with its icon, its actions and its other settings. The files on disk and the archived threads stay.";
+    remove_checkout_named: "Checkout „{}“ entfernen?", "Remove checkout \"{}\"?";
+    remove_checkout_why: "Dieser Eintrag verschwindet mit seinem Symbol, seinen Aktionen und seinen anderen Einstellungen. Die übrigen Checkouts des Projekts, die Dateien auf der Festplatte und die archivierten Threads bleiben.", "This entry goes together with its icon, its actions and its other settings. The other checkouts of the project, the files on disk and the archived threads stay.";
+    remove_checkout_at: "Checkout {} entfernen", "Remove checkout {}";
     remove_project_detail: "Nimmt das Projekt aus der Liste. Dateien auf der Festplatte bleiben unberührt.", "Takes the project off the list. Files on disk are not touched.";
     remove_project_used: "Archiviere zuerst seine Threads. Dateien auf der Festplatte bleiben in jedem Fall unberührt.", "Archive its threads first. Files on disk are not touched either way.";
     choose_project_icon: "Projektsymbol auswählen", "Choose project icon";

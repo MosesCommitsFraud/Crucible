@@ -2,10 +2,10 @@
 //! measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
 
 use crucible_kit::{Button, Kind, Look, Size, empty_page, ground};
-use crucible_proto::{Command, Project, ProjectAction, ProjectIcon, ProjectId, Thread, ThreadState};
+use crucible_proto::{Command, Project, ProjectAction, ProjectIcon, ProjectId};
 use crucible_theme::{HUES, font, icons, size};
 use rune::{Color, Cursor, El, TextEdit, TextStyle, Tx, col, icon, row, text};
-use rune_kit::{ControlSize, Switch, TextInput};
+use rune_kit::{ControlSize, Menu, MenuItem, Placement, Switch, TextInput};
 
 use super::lines::{line_with, put_back};
 use super::{agreed, checkouts, group, line, lines, scope, starts, tracked};
@@ -21,6 +21,8 @@ const APART: f32 = 24.0;
 const BELOW: f32 = 16.0;
 /// Of the field with the name.
 const NAME: f32 = 256.0;
+/// Of the menu with what a project's file offers.
+const OFFERED: f32 = 320.0;
 
 impl App {
     /// The name of the project shown, as long as nobody is changing it here.
@@ -87,7 +89,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (title, words) = (texts.choose_project, texts.choose_to_manage);
     let choose =
         empty_page(look, &icons::FOLDER_OPEN, title, words, Some(add)).key("choose").pt(8.0).pb(BELOW);
-    let shared = group(look, "all-actions", Some(texts.all_actions), actions(app, None, look));
+    let shared = group(look, "all-actions", Some(texts.all_actions), actions(app, None, look, layer));
     vec![sentence, choose, import(look).pb(BELOW), list.pb(BELOW), shared]
 }
 
@@ -112,7 +114,7 @@ fn one(app: &App, project: &Project, look: &Look, layer: &mut Vec<El>, sentence:
     let groups = [
         group(look, "about-project", None, about),
         group(look, "new-threads", Some(texts.new_threads), threads),
-        group(look, "own-actions", Some(texts.actions), actions(app, Some(project), look)),
+        group(look, "own-actions", Some(texts.actions), actions(app, Some(project), look, layer)),
         tracked::section(app, project, look),
         group(
             look,
@@ -222,7 +224,7 @@ fn archive(app: &App, project: &Project, look: &Look) -> El {
 }
 
 /// Those of a project, or without one those for all projects.
-fn actions(app: &App, project: Option<&Project>, look: &Look) -> Vec<El> {
+fn actions(app: &App, project: Option<&Project>, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (t, texts, id) = (&look.theme.t, look.texts, project.map(|it| it.id));
     let shown = project.map_or(&app.state.defaults.actions[..], |it| app.actions_of(it));
     let own = project.is_some_and(Project::has_own_actions);
@@ -242,13 +244,67 @@ fn actions(app: &App, project: Option<&Project>, look: &Look) -> Vec<El> {
         .glyph(&icons::PLUS)
         .build(look, move |app: &mut App, tx: &mut Tx| app.edit_action(id, None, tx))
         .key("add-action");
-    let head = line_with(look, texts.actions, Some(about), reset).key("head").child(add);
+    let offered = project.and_then(|it| offered(app, it, look, layer));
+    let buttons = row().key("buttons").gap(6.0).center_y().children(offered).child(add);
+    let head = line_with(look, texts.actions, Some(about), reset).key("head").child(buttons);
+    let invalid = project.filter(|it| app.declared.get(&it.id).is_some_and(Option::is_none)).map(|_| {
+        line(look, texts.actions_file_invalid, Some(texts.actions_file_invalid_detail))
+            .key("invalid")
+            .role("alert")
+            .child(icon(&icons::TRIANGLE_ALERT, size::ICON).color(t.warning_foreground).a11y_hidden())
+    });
     let none = shown.is_empty().then(|| {
         let said = text(texts.no_actions).font(font::UI).color(t.muted_foreground);
         row().key("none").w_full().px(16.0).py(8.0).child(said)
     });
     let all = shown.iter().enumerate().map(|(at, it)| action(id, at, it, look));
-    [head].into_iter().chain(none).chain(all).collect()
+    [head].into_iter().chain(none).chain(all).chain(invalid).collect()
+}
+
+/// What the project's file offers and is not there yet.
+fn offered(app: &App, project: &Project, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    let (t, texts, id) = (&look.theme.t, look.texts, project.id);
+    let offered = app.offered_actions(project);
+    if offered.is_empty() {
+        return None;
+    }
+    let trigger = Button::new(texts.import_actions)
+        .kind(Kind::Ghost)
+        .size(Size::Xs)
+        .face(look)
+        .child(icon(&icons::CHEVRON_DOWN, 14.0).a11y_hidden());
+    let about = col()
+        .key("about")
+        .w_full()
+        .px(8.0)
+        .pt(6.0)
+        .pb(8.0)
+        .gap(4.0)
+        .child(text(texts.from_actions_file).font(font::SMALL_MEDIUM).color(t.muted_foreground))
+        .child(text(texts.from_actions_file_why).font(font::SMALL).color(t.muted_foreground).wrap());
+    let menu = Menu::new("offered-actions")
+        .label(texts.import_actions)
+        .trigger(trigger)
+        .open_state(&app.offered_menu, |app: &mut App| &mut app.offered_menu)
+        .placement(Placement::BottomEnd)
+        .gutter(4.0)
+        .min_width(OFFERED)
+        .max_width(OFFERED)
+        .custom(about);
+    let menu = offered.into_iter().enumerate().fold(menu, |menu, (at, it)| {
+        let taken = it.clone();
+        // A command of several lines is shown in full in the dialog.
+        let command = match it.command.trim().split_once('\n') {
+            Some((first, _)) => format!("{} …", first.trim_end()),
+            None => it.command.trim().to_owned(),
+        };
+        let sign = icon(glyph(it.sign), size::ICON).color(t.muted_foreground).a11y_hidden();
+        let item = MenuItem::new(it.name.clone()).key(format!("offered-{at}")).lead(sign);
+        menu.item(item.description(command).on_select_tx(move |app: &mut App, tx: &mut Tx| {
+            app.take_action(id, taken.clone(), tx);
+        }))
+    });
+    Some(menu.build(&look.theme.kit, layer))
 }
 
 /// One of them, with what it does by itself. The button to change it is seen once the pointer is on the line.
@@ -319,9 +375,7 @@ fn danger(app: &App, project: &Project, look: &Look) -> Vec<El> {
         let act = red(texts.distrust).build(look, move |app: &mut App| app.distrust(id)).key("distrust");
         line(look, texts.distrust, Some(texts.distrust_detail)).key("trust").child(act)
     });
-    // The threads in it would have nowhere to be.
-    let used = |it: &Thread| it.project == Some(id) && it.state != ThreadState::Archived;
-    let empty = !app.state.threads.values().any(used);
+    let empty = app.is_empty(id);
     let detail = if empty { texts.remove_project_detail } else { texts.remove_project_used };
     let remove = red(texts.drop_project)
         .glyph(&icons::TRASH_2)

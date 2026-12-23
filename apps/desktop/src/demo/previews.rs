@@ -5,6 +5,7 @@ use rune::Tx;
 
 use crate::app::App;
 use crate::link::News;
+use crate::others::Thing;
 
 /// Opens a file with these bytes.
 pub fn open(app: &mut App, name: &str, bytes: &[u8]) {
@@ -45,6 +46,27 @@ pub fn drawing(app: &mut App) {
     app.open_file(&path, None, &mut Tx::default());
     let content = Content::Text { text: SVG.into(), version: "1".into() };
     app.hear(News::File(app.open.expect("just opened"), path, 0, Ok(content)));
+}
+
+/// A thread on another computer, whose files are brought here once they are needed.
+pub fn afar(app: &mut App) {
+    super::files(app, None);
+    super::machines(app);
+    let thread = app.open.expect("just opened");
+    app.others.homes.put(Thing::Thread(thread), &"anna@server".into());
+    app.state.threads.get_mut(&thread).expect("it is open").workdir = "/srv/code/api".into();
+    let folder = tempfile::tempdir().expect("there is room for a folder").keep();
+    app.afar.start(&folder);
+}
+
+/// Opens a file of that thread, and says how it is on its way.
+pub fn open_afar(app: &mut App, name: &str) -> String {
+    app.open_file(name, None, &mut Tx::default());
+    let content = Content::Binary { bytes: 1, version: "1".into() };
+    app.hear(News::File(app.open.expect("just opened"), name.into(), 0, Ok(content)));
+    let whole = app.whole_path(name);
+    let _ = app.here(&whole, Some("1"), crate::afar::OPENED);
+    whole
 }
 
 /// The film of the demo, a few seconds of slowly moving color.

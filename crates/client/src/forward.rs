@@ -135,7 +135,8 @@ async fn leads_here(dial: &impl Fn(u16) -> Vec<OsString>) -> Result<bool, Refusa
         loop {
             let Ok((mut stream, _)) = listener.accept().await else { return };
             let mut said = [0; 8];
-            let read = tokio::time::timeout(Duration::from_secs(2), stream.read_exact(&mut said)).await;
+            // On a slow line it comes well after the connection, and giving up early would mean a way into itself.
+            let read = tokio::time::timeout(Duration::from_secs(10), stream.read_exact(&mut said)).await;
             if matches!(read, Ok(Ok(_))) && said == mark {
                 return;
             }

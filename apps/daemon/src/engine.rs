@@ -1924,6 +1924,12 @@ impl Engine {
         Ok(Reply::Written { text: read.await.unwrap_or_default() })
     }
 
+    pub async fn declared_actions(&self, project: ProjectId) -> Answered {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let read = crate::files::blocking(move || Ok(crate::declared::read(&root))).await?;
+        Ok(Reply::DeclaredActions { invalid: read.is_err(), actions: read.unwrap_or_default() })
+    }
+
     pub async fn save_worktree_setup(&self, project: ProjectId, setup: WorktreeSetup) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         // Says no if the project is not trusted.

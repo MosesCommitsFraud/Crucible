@@ -384,6 +384,7 @@ pub struct App {
     /// The choice of a team for the open thread.
     pub team_menu: MenuState,
     pub action_menu: MenuState,
+    pub offered_menu: MenuState,
     pub way_menu: MenuState,
     /// What can run in a terminal besides the user's own shell.
     pub programs: Vec<Program>,
@@ -443,6 +444,7 @@ pub struct App {
     pub attached: HashMap<Option<ThreadId>, Attached>,
     pub pictures: Pictures,
     pub previews: crate::previews::Previews,
+    pub afar: crate::afar::Afar,
     pub emblems: Emblems,
     pub suggestions: crate::suggest::Suggestions,
     pub math: rune_kit::math::Client,
@@ -619,6 +621,8 @@ pub struct App {
     pub editing: Option<Editing>,
     /// How the projects want new worktrees made ready, as far as it is known.
     pub setups: HashMap<ProjectId, Known>,
+    /// What the files of the projects offer, or `None` for one that cannot be used.
+    pub declared: HashMap<ProjectId, Option<Vec<ProjectAction>>>,
     /// What the user does not want to run in new worktrees, until the app ends.
     pub declined: HashMap<ProjectId, WorktreeSetup>,
     pub preparing: Option<Preparing>,
@@ -801,6 +805,7 @@ impl App {
             editor_menu: MenuState::new(),
             team_menu: MenuState::new(),
             action_menu: MenuState::new(),
+            offered_menu: MenuState::new(),
             way_menu: MenuState::new(),
             programs: Vec::new(),
             opening: Vec::new(),
@@ -850,6 +855,7 @@ impl App {
             enlarged_page: None,
             pages: crate::html::Pages::default(),
             previews: Default::default(),
+            afar: Default::default(),
             pictures: Pictures::default(),
             emblems: Emblems::default(),
             suggestions: crate::suggest::Suggestions::default(),
@@ -943,6 +949,7 @@ impl App {
             area: None,
             editing: None,
             setups: HashMap::new(),
+            declared: HashMap::new(),
             skills: HashMap::new(),
             mcp: HashMap::new(),
             plugins: HashMap::new(),
@@ -1042,6 +1049,7 @@ impl App {
     /// Continues where the last window stopped, and writes down what changes from now on.
     pub fn remember(&mut self, folder: &Path) -> anyhow::Result<()> {
         let (memory, kept) = Memory::open(folder)?;
+        self.afar.start(folder);
         let drafts = kept.drafts.into_iter().map(|(thread, text)| (Some(thread), text));
         for (thread, text) in drafts.chain([(None, kept.draft)]).filter(|it| !it.1.is_empty()) {
             let edit = self.editing(text);
@@ -1385,6 +1393,7 @@ impl App {
             News::Rehomed(result) => self.rehomed(result),
             News::Stands(thread, path, found) => self.folder_seen(thread, path, found),
             News::Setup(project, known) => self.setup_known(project, known),
+            News::Declared(project, actions) => drop(self.declared.insert(project, actions)),
             News::PageDrawn(asked, drawn) => self.page_drawn(asked, drawn),
             News::AgentSessions(asked, answer) => self.sessions_known(asked, answer),
             News::KnownProjects(projects) => self.projects_found(projects),
@@ -1600,6 +1609,8 @@ impl App {
             News::Mentionable(place, paths) => self.mentionable(place, paths),
             News::Files(thread, result) => self.files_listed(thread, result),
             News::File(thread, path, asked, content) => self.file_read(thread, &path, asked, content),
+            News::Fetching(number) => self.fetching(number),
+            News::Fetched(number, result) => self.fetched(number, result),
             News::WrittenFile(thread, path, done) => self.file_written(thread, path, done),
             News::SavedFile(thread, path, result) => self.file_saved(thread, &path, result),
             News::RestoredDatabase(result) => self.restored_database(result),
@@ -1748,6 +1759,7 @@ impl App {
             Event::Thread(thread) => self.mind_change(thread.id),
             Event::Defaults(_) => self.defaults_known(),
             Event::Trees(_) => self.trees_known(),
+            Event::ProjectRemoved(it) => self.project_is_gone(*it),
             Event::Project(it) => {
                 self.became(it.id);
                 self.name_known();
@@ -2288,6 +2300,8 @@ impl App {
         self.chat.clear();
         self.servers.clear();
         self.pictures.forget();
+        self.previews.forget();
+        self.afar.clear();
         self.forget_pages();
         self.review.clear();
         self.settle_front();
@@ -2355,6 +2369,9 @@ impl App {
         if let (Some(project), Some(link)) = (project, &self.link) {
             link.repository(project);
             link.setup(project);
+        }
+        if let (Some(project), Some(link)) = (self.in_front(), &self.link) {
+            link.declared(project);
         }
     }
 
@@ -2903,11 +2920,6 @@ impl App {
 
     pub fn set_terms(&self, terms: Terms) {
         self.run(Command::SetTerms { terms });
-    }
-
-    /// Nothing in its folder changes. Only a project without threads can go.
-    pub fn remove_project(&self, project: ProjectId) {
-        self.run(Command::RemoveProject { project });
     }
 
     /// Without a project they are those for all projects.

@@ -49,8 +49,6 @@ pub struct Project {
     /// What the user agreed to have done with new worktrees. It only runs while the project's file says the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<WorktreeSetup>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub issues: Option<IssueSource>,
     /// What it is recognised by, if the user chose something.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<ProjectIcon>,
@@ -2148,12 +2146,6 @@ pub enum Command {
         project: ProjectId,
         folders: Vec<TrackedFolder>,
     },
-    /// Shows and changes the issues of this team or project, or without one those of the repository.
-    TakeIssues {
-        project: ProjectId,
-        #[serde(default)]
-        from: Option<IssueSource>,
-    },
     /// All of them, in their order.
     SetActions {
         project: ProjectId,
@@ -3261,15 +3253,12 @@ pub struct Issue {
     /// Pinned to the top of the repository's issues.
     #[serde(default)]
     pub pinned: bool,
-    /// What it is called where a number is not enough, such as `ENG-12`.
-    #[serde(default)]
-    pub key: String,
 }
 
 impl Issue {
-    /// `#12` or `ENG-12`.
+    /// `#12`.
     pub fn called(&self) -> String {
-        if self.key.is_empty() { format!("#{}", self.number) } else { self.key.clone() }
+        format!("#{}", self.number)
     }
 }
 
@@ -3317,21 +3306,18 @@ pub struct IssueLink {
     pub title: String,
     #[serde(default)]
     pub closed: bool,
-    /// Such as `owner/name` or the key of a team, or nothing for one in the same place.
+    /// Such as `owner/name`, or nothing for one in the same place.
     #[serde(default)]
     pub repository: String,
     /// Its page, where it is not the usual one of GitHub.
     #[serde(default)]
     pub url: String,
-    /// What it is called where a number is not enough, such as `ENG-12`.
-    #[serde(default)]
-    pub key: String,
 }
 
 impl IssueLink {
-    /// `#12`, `owner/name#12` or `ENG-12`.
+    /// `#12` or `owner/name#12`.
     pub fn called(&self) -> String {
-        if self.key.is_empty() { format!("{}#{}", self.repository, self.number) } else { self.key.clone() }
+        format!("{}#{}", self.repository, self.number)
     }
 }
 
@@ -4246,31 +4232,12 @@ pub struct ClassModel {
     pub class: ModelClass,
 }
 
-/// A service for pull requests or issues that the user gives Crucible a token for, mostly because no program on the
-/// computer signs in to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Service {
-    Bitbucket,
-    /// Keeps issues, like Jira.
-    Linear,
-    Jira,
-    /// In place of the sign-in of its program.
-    Github,
-}
-
+/// The user's own token for a server of GitHub, in place of the sign-in of its program.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ServiceKey {
-    pub service: Service,
-    /// Tells several of the same service apart. Empty for the first, and the server for one of GitHub.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub id: String,
-    /// Where it is, for one that each customer has under an address of its own.
-    #[serde(default)]
-    pub site: String,
-    /// The address of the account, where the token belongs to a person.
-    #[serde(default)]
-    pub user: String,
+pub struct HostKey {
+    /// Tells several apart. It was called a site once.
+    #[serde(alias = "site")]
+    pub host: String,
     /// Empty where it is read from somewhere else.
     #[serde(default)]
     pub token: String,
@@ -4279,43 +4246,16 @@ pub struct ServiceKey {
     pub token_from: Option<crate::SecretReference>,
 }
 
-/// A service the daemon has a token for, which it keeps to itself.
+/// A server the daemon has a token for, which it keeps to itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignedIn {
-    pub service: Service,
-    /// As in the [`ServiceKey`].
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub id: String,
-    /// Where it is, if that is not the same for everybody.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub site: String,
-    /// What the service calls whoever the token belongs to. Empty if it does not say.
+    pub host: String,
+    /// What the server calls whoever the token belongs to. Empty if it does not say.
     #[serde(default)]
     pub name: String,
-    /// The address the token goes with, where a service wants one.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub user: String,
     /// Where the token is read from, if that is not kept here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_from: Option<crate::SecretReference>,
-}
-
-/// Where the issues of a project are, if not at the server of its repository.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IssueSource {
-    pub service: Service,
-    /// Whose sign-in is used, by its id. Empty for the first.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub account: String,
-    /// The key of the team or project there, such as `ENG`.
-    pub place: String,
-}
-
-/// A team or project whose issues a project of Crucible could have.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IssuePlace {
-    pub source: IssueSource,
-    pub name: String,
 }
 
 /// An MCP server set up in Crucible, for the sessions of one project or, without one, of all.

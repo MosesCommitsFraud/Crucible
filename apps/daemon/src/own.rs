@@ -319,7 +319,7 @@ pub fn tools() -> Vec<OwnTool> {
         },
         OwnTool {
             name: ISSUES.into(),
-            description: "List the issues of this thread's project, the newest first, from where it has them: GitHub, GitLab, Forgejo, Azure DevOps, Linear or Jira. Reads only.".into(),
+            description: "List the issues of this thread's project, the newest first, on GitHub, GitLab or Azure DevOps. Reads only.".into(),
             schema: json!({
                 "type": "object",
                 "properties": {
@@ -330,7 +330,7 @@ pub fn tools() -> Vec<OwnTool> {
         },
         OwnTool {
             name: ISSUE.into(),
-            description: "Read an issue of this thread's project with its comments. The number of ENG-12 is 12.                           Reads only."
+            description: "Read an issue of this thread's project with its comments. Reads only."
                 .into(),
             schema: json!({
                 "type": "object",
@@ -340,7 +340,7 @@ pub fn tools() -> Vec<OwnTool> {
         },
         OwnTool {
             name: PULLS.into(),
-            description: "List the pull requests of this thread's project on GitHub, GitLab, Forgejo, Bitbucket or Azure DevOps with their checks. Reads only."
+            description: "List the pull requests of this thread's project on GitHub, GitLab or Azure DevOps with their checks. Reads only."
                 .into(),
             schema: json!({
                 "type": "object",
@@ -397,7 +397,7 @@ pub fn tools() -> Vec<OwnTool> {
         linking(
             ISSUE_LINK,
             "Link an issue of this thread's project to this thread, so that the user sees it beside the thread. \
-             Link every issue you work on or open. The number of ENG-12 is 12.",
+             Link every issue you work on or open.",
         ),
         linking(ISSUE_UNLINK, "Remove the link to an issue from this thread. The issue stays as it is."),
         OwnTool {

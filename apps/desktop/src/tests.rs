@@ -3186,7 +3186,6 @@ fn a_full_drive_or_a_large_project_is_pointed_out() {
         actions: Vec::new(),
         own_actions: false,
         setup: None,
-        issues: None,
         icon: None,
         pinned: false,
         archived: false,
@@ -5198,7 +5197,7 @@ fn a_notice_marked_done_can_be_brought_back_and_one_leads_to_its_issue() {
                 body: "It stops.".into(),
                 ..IssueDetail::default()
             };
-            app.issue_detail_known(&app.issues_of(project), 7, Ok(detail));
+            app.issue_detail_known(project, 7, Ok(detail));
         });
         window.settle();
         assert!(window.shows("It stops.") && window.shows(texts().issue_done));
@@ -6854,7 +6853,7 @@ fn only_the_servers_the_user_wants_are_offered_to_publish_on() {
     app.state.repos.offered = Default::default();
     let publishing = |app: &App| app.leaving.as_ref().unwrap().publish.as_ref().unwrap().hosts.clone();
     let all = publishing(app).unwrap();
-    assert_eq!(all.len(), 4);
+    assert_eq!(all.len(), 3);
     app.forge_hosts_known(Ok(all));
     let left: Vec<_> = publishing(app).unwrap().into_iter().map(|it| it.kind).collect();
     assert_eq!(left, [crucible_proto::HostKind::Github]);
@@ -6870,7 +6869,7 @@ fn a_repository_on_no_server_is_published_in_steps() {
         (it.chosen.unwrap(), it.name.text.clone(), it.public)
     };
     assert_eq!(asked(&window), (HostKind::Github, "ada/".into(), false));
-    window.click("/host-Forgejo");
+    window.click("/host-Gitlab");
     window.settle();
     window.click("/buttons/act");
     window.settle();
@@ -6878,7 +6877,7 @@ fn a_repository_on_no_server_is_published_in_steps() {
     window.settle();
     window.click("/public");
     window.settle();
-    assert_eq!(asked(&window), (HostKind::Forgejo, "ada/crucible".into(), true));
+    assert_eq!(asked(&window), (HostKind::Gitlab, "ada/crucible".into(), true));
     assert!(window.rt.state.leaving.as_ref().unwrap().publish.as_ref().unwrap().is_ready());
     window.press(Key::Escape);
     window.settle();

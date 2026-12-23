@@ -408,10 +408,6 @@ enum Message {
         project: ProjectId,
         reply: oneshot::Sender<Result<PathBuf, Failure>>,
     },
-    IssuePlace {
-        project: ProjectId,
-        reply: oneshot::Sender<Result<crate::issues::Place, Failure>>,
-    },
     /// The groups of tools that are off for a thread, as its project has them.
     GroupsOff {
         thread: ThreadId,
@@ -1315,30 +1311,30 @@ impl Engine {
     }
 
     pub async fn issues(&self, project: ProjectId, query: IssueQuery, most: Option<u16>) -> Answered {
-        let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
-        let (issues, more) = crate::issues::list(&place, &query, most).await?;
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let (issues, more) = crate::issues::list(&root, &query, most).await?;
         Ok(Reply::Issues { issues, more })
     }
 
     pub async fn issue_detail(&self, project: ProjectId, number: u64) -> Answered {
-        let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
-        Ok(Reply::IssueDetail(Box::new(crate::issues::detail(&place, number).await?)))
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::IssueDetail(Box::new(crate::issues::detail(&root, number).await?)))
     }
 
     pub async fn issue_templates(&self, project: ProjectId) -> Answered {
-        let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
-        let read = tokio::task::spawn_blocking(move || crate::issues::templates(&place));
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let read = tokio::task::spawn_blocking(move || crate::issues::templates(&root));
         Ok(Reply::IssueTemplates { templates: read.await.unwrap_or_default() })
     }
 
     pub async fn create_issue(&self, project: ProjectId, issue: IssueTemplate) -> Answered {
-        let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
-        Ok(Reply::Issue { number: crate::issues::create(&place, &issue).await? })
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::Issue { number: crate::issues::create(&root, &issue).await? })
     }
 
     pub async fn act_on_issue(&self, project: ProjectId, number: u64, act: IssueAct) -> Answered {
-        let place = self.ask(|reply| Message::IssuePlace { project, reply }).await?;
-        crate::issues::change(&place, number, &act).await?;
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        crate::issues::change(&root, number, &act).await?;
         Ok(Reply::Done)
     }
 
@@ -2346,7 +2342,6 @@ impl Engine {
     ) -> Result<String, Failure> {
         let project = self.ask(|reply| Message::ProjectOf { thread, reply }).await?;
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        let place = || self.ask(|reply| Message::IssuePlace { project, reply });
         let flag = |key: &str| arguments.get(key).and_then(serde_json::Value::as_bool) == Some(true);
         let text = |key: &str| arguments.get(key).and_then(serde_json::Value::as_str).map(str::trim);
         let number = || {
@@ -2357,14 +2352,13 @@ impl Engine {
         };
         match name {
             crate::own::ISSUES => {
-                let place = place().await?;
                 let search = arguments.get("search").and_then(serde_json::Value::as_str).unwrap_or_default();
                 let query = IssueQuery::plain(flag("closed"), search);
-                Ok(crate::own::issues(&crate::issues::list(&place, &query, None).await?.0))
+                Ok(crate::own::issues(&crate::issues::list(&root, &query, None).await?.0))
             }
             crate::own::ISSUE => {
-                let (number, place) = (number()?, place().await?);
-                Ok(crate::own::issue(number, &crate::issues::detail(&place, number).await?))
+                let number = number()?;
+                Ok(crate::own::issue(number, &crate::issues::detail(&root, number).await?))
             }
             crate::own::PULLS => {
                 let which = if flag("ended") { PullQuery::ended() } else { PullQuery::open() };
@@ -2383,11 +2377,10 @@ impl Engine {
             crate::own::ISSUE_CREATE => {
                 let title =
                     text("title").ok_or_else(|| Failure::new(FailureKind::Invalid, "give a title"))?;
-                let place = place().await?;
                 let (title, body) = (title.to_owned(), text("body").unwrap_or_default().to_owned());
                 let issue = IssueTemplate { title, body, ..IssueTemplate::default() };
-                let number = crate::issues::create(&place, &issue).await?;
-                Ok(format!("Issue {} is open.", place.called(number)))
+                let number = crate::issues::create(&root, &issue).await?;
+                Ok(format!("Issue #{number} is open."))
             }
             crate::own::COMMENT => {
                 let (number, body) = (number()?, text("body").unwrap_or_default().to_owned());
@@ -2395,15 +2388,14 @@ impl Engine {
                     crate::forge::comment(&root, number, &body).await?;
                     return Ok(format!("The comment is on pull request #{number}."));
                 }
-                let place = place().await?;
-                crate::issues::change(&place, number, &crucible_proto::IssueAct::Comment { body }).await?;
-                Ok(format!("The comment is on {}.", place.called(number)))
+                crate::issues::change(&root, number, &crucible_proto::IssueAct::Comment { body }).await?;
+                Ok(format!("The comment is on #{number}."))
             }
             crate::own::ISSUE_CLOSE => {
-                let (number, place) = (number()?, place().await?);
+                let number = number()?;
                 let act = IssueAct::Close { not_planned: flag("not_planned"), duplicate: false };
-                crate::issues::change(&place, number, &act).await?;
-                Ok(format!("Issue {} is closed.", place.called(number)))
+                crate::issues::change(&root, number, &act).await?;
+                Ok(format!("Issue #{number} is closed."))
             }
             crate::own::PULL_LINK => {
                 let number = number()?;
@@ -2413,11 +2405,11 @@ impl Engine {
                 Ok(format!("Pull request #{number} is linked to this thread."))
             }
             crate::own::ISSUE_LINK => {
-                let (number, place) = (number()?, place().await?);
-                let issue = crate::issues::detail(&place, number).await?.issue.ok_or(Reason::Unknown)?;
+                let number = number()?;
+                let issue = crate::issues::detail(&root, number).await?.issue.ok_or(Reason::Unknown)?;
                 let item = LinkedItem::Issue(issue);
                 self.run(CommandId::new(), Command::Link { thread, project, item }).await?;
-                Ok(format!("Issue {} is linked to this thread.", place.called(number)))
+                Ok(format!("Issue #{number} is linked to this thread."))
             }
             crate::own::PULL_UNLINK | crate::own::ISSUE_UNLINK => {
                 let link = LinkKey { project, issue: name == crate::own::ISSUE_UNLINK, number: number()? };
@@ -2632,12 +2624,9 @@ impl Engine {
     }
 
     /// Keeps the token unless the service refuses it.
-    pub async fn sign_in_to(&self, key: crucible_proto::ServiceKey) -> Answered {
+    pub async fn sign_in_to(&self, key: crucible_proto::HostKey) -> Answered {
         let key = crate::services::opened(key, &self.secrets).await?;
-        let name = match key.service {
-            crucible_proto::Service::Github => crate::hosts::owner(&key).await?,
-            _ => crucible_forge::owner(&key).await?,
-        };
+        let name = crate::hosts::owner(&key).await?;
         self.services(Some(crate::services::Change::Keep(key, name))).await
     }
 
@@ -3194,13 +3183,6 @@ impl Worker {
                 let found = self.state.projects.get(&project).map(|it| PathBuf::from(&it.root));
                 let missing = || Failure::from(Reason::NoProject);
                 let _ = reply.send(found.ok_or_else(missing));
-            }
-            Message::IssuePlace { project, reply } => {
-                let found = self.state.projects.get(&project).map(|it| crate::issues::Place {
-                    root: PathBuf::from(&it.root),
-                    source: it.issues.clone(),
-                });
-                let _ = reply.send(found.ok_or_else(|| Reason::NoProject.into()));
             }
             Message::Hand { input, reply } => {
                 let out = match &input {

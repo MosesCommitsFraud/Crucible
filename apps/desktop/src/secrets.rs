@@ -141,7 +141,7 @@ impl App {
         let keys = keys.map(|it| format!("{} · {}", it.called(), texts.generator_key));
         let token = |name: &str| format!("{name} · {}", texts.token);
         let services = self.services.list.iter().flatten().filter(|it| reads(&it.token_from));
-        let services = services.map(|it| token(crate::services::name(it.service)));
+        let services = services.map(|it| token(&format!("GitHub ({})", it.host)));
         let quotas = self.spending.here.quotas.iter().filter(|it| reads(&it.token_from));
         let quotas = quotas.map(|it| token(crate::usage::quota_name(it)));
         let machines = self.hosts.known.get(&None).into_iter().flatten().map(|it| &it.machine);

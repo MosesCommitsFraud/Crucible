@@ -228,11 +228,11 @@ mod tests {
         publishing.know(vec![
             host(HostKind::Github, None),
             host(HostKind::Gitlab, Some("anna")),
-            host(HostKind::Bitbucket, Some("Anna B")),
+            host(HostKind::Azure, Some("Anna B")),
         ]);
         let kinds: Vec<_> = publishing.hosts.iter().flatten().map(|it| it.kind).collect();
-        assert_eq!(kinds, [HostKind::Bitbucket, HostKind::Gitlab, HostKind::Github]);
-        assert_eq!((publishing.chosen, publishing.name.text.as_str()), (Some(HostKind::Bitbucket), ""));
+        assert_eq!(kinds, [HostKind::Azure, HostKind::Gitlab, HostKind::Github]);
+        assert_eq!((publishing.chosen, publishing.name.text.as_str()), (Some(HostKind::Azure), ""));
         publishing.choose(HostKind::Gitlab);
         assert_eq!(publishing.name.text, "anna/");
         assert!(!publishing.is_ready());

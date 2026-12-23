@@ -1,26 +1,27 @@
-//! The user's tokens for services that no program signs in to. They stay here: a window only learns whose they are.
+//! The user's own tokens for servers of GitHub. They stay here: a window only learns whose they are.
 
 use std::path::PathBuf;
 
 use crucible_client::Profile;
-use crucible_proto::{Failure, FailureKind, Reason, SecretReference, Service, ServiceKey, SignedIn};
+use crucible_proto::{Failure, FailureKind, HostKey, Reason, SecretReference, SignedIn};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::secrets::{Known, Secrets};
 
 const FILE: &str = "services.json";
 
 pub enum Change {
-    /// With what the service calls its owner. Takes the place of the one from before.
-    Keep(ServiceKey, String),
-    /// By its id, which is empty for the first.
-    Forget(Service, String),
+    /// With what the server calls its owner. Takes the place of the one from before.
+    Keep(HostKey, String),
+    /// By its host.
+    Forget(String),
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Kept {
     #[serde(flatten)]
-    key: ServiceKey,
+    key: HostKey,
     #[serde(default)]
     name: String,
 }
@@ -31,13 +32,17 @@ pub struct Services {
     secrets: Secrets,
 }
 
+/// Those of services that Crucible knew once are left out, and go with the next change.
+fn read(file: &[u8]) -> Vec<Kept> {
+    let all: Vec<Value> = serde_json::from_slice(file).unwrap_or_default();
+    let ours = all.into_iter().filter(|it| it["service"].as_str().is_none_or(|it| it == "github"));
+    ours.filter_map(|it| serde_json::from_value(it).ok()).collect()
+}
+
 impl Services {
     pub fn open(profile: &Profile, secrets: &Secrets) -> Self {
         let path = profile.data().join(FILE);
-        let all: Vec<Kept> = crate::private::read(&path)
-            .ok()
-            .and_then(|it| serde_json::from_slice(&it).ok())
-            .unwrap_or_default();
+        let all = crate::private::read(&path).map(|it| read(&it)).unwrap_or_default();
         let services = Self { path, all, secrets: secrets.clone() };
         services.tell();
         services
@@ -49,24 +54,17 @@ impl Services {
 
     pub fn change(&mut self, change: Change) -> Result<(), Failure> {
         let mut all = self.all.clone();
-        let bare = |key: ServiceKey| match &key.token_from {
-            Some(_) => ServiceKey { token: String::new(), ..key },
-            None => key,
-        };
-        let place = |all: &[Kept], service, id: &str| {
-            all.iter().position(|it| it.key.service == service && it.key.id == id)
-        };
         match change {
-            // What is read from somewhere is not written down here.
-            Change::Keep(key, name) => match place(&all, key.service, &key.id) {
-                Some(at) => all[at] = Kept { key: bare(key), name },
-                None => all.push(Kept { key: bare(key), name }),
-            },
-            Change::Forget(service, id) => {
-                if let Some(at) = place(&all, service, &id) {
-                    all.remove(at);
+            Change::Keep(key, name) => {
+                // What is read from somewhere is not written down here.
+                let token = if key.token_from.is_some() { String::new() } else { key.token };
+                let kept = Kept { key: HostKey { token, ..key }, name };
+                match all.iter_mut().find(|it| it.key.host == kept.key.host) {
+                    Some(it) => *it = kept,
+                    None => all.push(kept),
                 }
             }
+            Change::Forget(host) => all.retain(|it| it.key.host != host),
         }
         self.keep(all)
     }
@@ -90,7 +88,7 @@ impl Services {
         let known = |it: &Kept| match &it.key.token_from {
             None => Some(it.key.clone()),
             Some(from) => match self.secrets.known(from) {
-                Known::Is(token) => Some(ServiceKey { token: token.trim().to_owned(), ..it.key.clone() }),
+                Known::Is(token) => Some(HostKey { token: token.trim().to_owned(), ..it.key.clone() }),
                 Known::Unread | Known::Refused => None,
             },
         };
@@ -111,62 +109,42 @@ impl Services {
 
 fn signed_in(kept: &Kept) -> SignedIn {
     let Kept { key, name } = kept;
-    SignedIn {
-        service: key.service,
-        id: key.id.clone(),
-        site: key.site.clone(),
-        name: name.clone(),
-        user: key.user.clone(),
-        token_from: key.token_from.clone(),
-    }
+    SignedIn { host: key.host.clone(), name: name.clone(), token_from: key.token_from.clone() }
 }
 
 /// The name of a server as `gh` has it, however it was written.
-fn server(site: &str) -> Option<String> {
-    let site = site.trim().to_lowercase();
-    let site = site.split_once("://").map_or(site.as_str(), |it| it.1).trim_end_matches('/');
+fn server(host: &str) -> Option<String> {
+    let host = host.trim().to_lowercase();
+    let host = host.split_once("://").map_or(host.as_str(), |it| it.1).trim_end_matches('/');
     let fine = |it: u8| it.is_ascii_alphanumeric() || b".-:".contains(&it);
-    (site.starts_with(|it: char| it.is_ascii_alphanumeric()) && site.bytes().all(fine))
-        .then(|| site.to_owned())
+    (host.starts_with(|it: char| it.is_ascii_alphanumeric()) && host.bytes().all(fine))
+        .then(|| host.to_owned())
 }
 
 /// The same with its token, which may be read from somewhere else.
-pub async fn opened(key: ServiceKey, secrets: &Secrets) -> Result<ServiceKey, Failure> {
+pub async fn opened(key: HostKey, secrets: &Secrets) -> Result<HostKey, Failure> {
     let Some(from) = &key.token_from else { return checked(key) };
     // It was changed there if it was refused before, so what was read earlier does not count.
     let token = secrets.check(from).await?;
-    checked(ServiceKey { token, ..key })
+    checked(HostKey { token, ..key })
 }
 
 /// A token as it was pasted, without what would end up as a line of its own in the request.
-pub fn checked(key: ServiceKey) -> Result<ServiceKey, Failure> {
-    let (user, token) = (key.user.trim(), key.token.trim());
-    let site = match key.service {
-        Service::Jira => crucible_forge::site(&key.site).ok_or(Reason::NoJiraSite)?,
-        Service::Github => server(&key.site).ok_or(Reason::NoHost)?,
-        _ => String::new(),
-    };
-    let id = if key.service == Service::Github { site.clone() } else { key.id.clone() };
-    let fine = |it: &str| it.bytes().all(|it| it.is_ascii_graphic());
-    if token.is_empty() || !fine(token) || !fine(user) || user.contains(':') {
+pub fn checked(key: HostKey) -> Result<HostKey, Failure> {
+    let host = server(&key.host).ok_or(Reason::NoHost)?;
+    let token = key.token.trim();
+    if token.is_empty() || !token.bytes().all(|it| it.is_ascii_graphic()) {
         return Err(Reason::BadToken.into());
     }
-    Ok(ServiceKey { id, site, user: user.to_owned(), token: token.to_owned(), ..key })
+    Ok(HostKey { host, token: token.to_owned(), ..key })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn key(user: &str, token: &str) -> ServiceKey {
-        ServiceKey {
-            service: Service::Bitbucket,
-            id: String::new(),
-            site: String::new(),
-            user: user.into(),
-            token: token.into(),
-            token_from: None,
-        }
+    fn key(host: &str, token: &str) -> HostKey {
+        HostKey { host: host.into(), token: token.into(), token_from: None }
     }
 
     #[test]
@@ -175,22 +153,32 @@ mod tests {
         let path = folder.path().join(FILE);
         let (secrets, _) = crate::secrets::tests::stand_in(folder.path());
         let mut services = Services { path: path.clone(), all: Vec::new(), secrets };
-        services.change(Change::Keep(key("a@b.org", "one"), "Anna".into())).unwrap();
-        services.change(Change::Keep(key("", "two"), String::new())).unwrap();
+        services.change(Change::Keep(key("github.com", "one"), "Anna".into())).unwrap();
+        services.change(Change::Keep(key("github.com", "two"), String::new())).unwrap();
         let all = services.all();
-        assert_eq!((all.len(), all[0].service, all[0].name.as_str()), (1, Service::Bitbucket, ""));
-        let kept: Vec<Kept> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!((kept.len(), &kept[0].key), (1, &key("", "two")));
-        // Another account of the same service stands beside it.
-        services
-            .change(Change::Keep(ServiceKey { id: "2".into(), ..key("", "three") }, "Ben".into()))
-            .unwrap();
-        assert_eq!(services.all().iter().map(|it| it.id.as_str()).collect::<Vec<_>>(), ["", "2"]);
-        services.change(Change::Forget(Service::Bitbucket, String::new())).unwrap();
-        assert_eq!(services.all().iter().map(|it| it.name.as_str()).collect::<Vec<_>>(), ["Ben"]);
-        services.change(Change::Forget(Service::Bitbucket, "2".into())).unwrap();
+        assert_eq!((all.len(), all[0].host.as_str(), all[0].name.as_str()), (1, "github.com", ""));
+        let kept = read(&std::fs::read(&path).unwrap());
+        assert_eq!((kept.len(), &kept[0].key), (1, &key("github.com", "two")));
+        // One for another server stands beside it.
+        services.change(Change::Keep(key("git.work.org", "three"), "Ben".into())).unwrap();
+        let hosts = |of: &Services| of.all().into_iter().map(|it| it.host).collect::<Vec<_>>();
+        assert_eq!(hosts(&services), ["github.com", "git.work.org"]);
+        services.change(Change::Forget("github.com".into())).unwrap();
+        assert_eq!(hosts(&services), ["git.work.org"]);
+        services.change(Change::Forget("git.work.org".into())).unwrap();
         assert!(services.all().is_empty());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[]");
+    }
+
+    #[test]
+    fn what_was_kept_for_a_service_of_before_does_not_harm_the_rest() {
+        let file = br#"[{"service":"bitbucket","token":"a","name":"Anna"},
+            {"service":"jira","site":"https://acme.atlassian.net","user":"a@b.org","token":"b"},
+            {"service":"github","id":"github.com","site":"github.com","user":"","token":"c","name":"Ben"}]"#;
+        let kept = read(file);
+        assert_eq!(kept.len(), 1);
+        assert_eq!((&kept[0].key, kept[0].name.as_str()), (&key("github.com", "c"), "Ben"));
+        assert!(read(b"nothing").is_empty());
     }
 
     #[tokio::test]
@@ -200,7 +188,7 @@ mod tests {
         let (secrets, _) = crate::secrets::tests::stand_in(folder.path());
         let from = |path: &str| {
             let place = SecretReference { store: "work".into(), path: format!("op://a/b/{path}") };
-            ServiceKey { token_from: Some(place), ..key("", "") }
+            HostKey { token_from: Some(place), ..key("github.com", "") }
         };
         assert_eq!(opened(from("gone"), &secrets).await.unwrap_err().reason, Some(Reason::NoSecret));
         let read = opened(from("key"), &secrets).await.unwrap();
@@ -219,23 +207,16 @@ mod tests {
 
     #[test]
     fn a_token_is_taken_as_it_was_pasted_but_never_with_a_line_of_its_own() {
-        assert_eq!(checked(key(" a@b.org ", " t0k\n")).unwrap(), key("a@b.org", "t0k"));
-        for (user, token) in [("", ""), ("", "a\r\nHost: x"), ("a:b", "t"), ("a b", "t")] {
+        assert_eq!(checked(key(" https://Work.GHE.com/ ", " t0k\n")).unwrap(), key("work.ghe.com", "t0k"));
+        for token in ["", "a\r\nHost: x", "a b"] {
             assert_eq!(
-                checked(key(user, token)).unwrap_err().reason,
+                checked(key("github.com", token)).unwrap_err().reason,
                 Some(Reason::BadToken),
-                "{user} {token}"
+                "{token}"
             );
         }
-        let jira =
-            |site: &str| ServiceKey { service: Service::Jira, site: site.into(), ..key("a@b.org", "t") };
-        assert_eq!(checked(jira("acme")).unwrap().site, "https://acme.atlassian.net");
-        let github = |site: &str| ServiceKey { service: Service::Github, site: site.into(), ..key("", "t") };
-        let kept = checked(github(" https://Work.GHE.com/ ")).unwrap();
-        assert_eq!((kept.id.as_str(), kept.site.as_str()), ("work.ghe.com", "work.ghe.com"));
-        for site in ["", "a b", "--jq", "github.com/anna"] {
-            assert_eq!(checked(github(site)).unwrap_err().reason, Some(Reason::NoHost), "{site}");
+        for host in ["", "a b", "--jq", "github.com/anna"] {
+            assert_eq!(checked(key(host, "t")).unwrap_err().reason, Some(Reason::NoHost), "{host}");
         }
-        assert_eq!(checked(jira("http://acme.org")).unwrap_err().reason, Some(Reason::NoJiraSite));
     }
 }

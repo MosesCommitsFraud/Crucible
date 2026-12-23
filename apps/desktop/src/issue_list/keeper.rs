@@ -1,6 +1,5 @@
-//! Who keeps issues: a server with repositories, or a service that has only issues.
+//! The server that keeps issues.
 
-use crucible_proto::{IssueSource, Service};
 use crucible_theme::{icons, programs};
 use rune::Icon;
 
@@ -28,33 +27,20 @@ pub fn number(url: &str) -> Option<u64> {
 }
 
 impl Keeper {
-    /// By where the issues of a project are, and the address of one of them or of its repository.
-    pub fn of(source: Option<&IssueSource>, url: Option<&str>) -> Option<Self> {
-        let host = url.map(|it| place(it).0.to_lowercase());
-        if let Some(source) = source {
-            let usual = match source.service {
-                Service::Linear => "linear.app",
-                Service::Jira => "atlassian.net",
-                Service::Bitbucket => "bitbucket.org",
-                Service::Github => "github.com",
-            };
-            let name = crate::services::name(source.service).to_owned();
-            return Some(Self { name, host: host.unwrap_or_else(|| usual.to_owned()) });
-        }
-        let host = host?;
+    /// By the address of an issue or of a repository.
+    pub fn of(url: &str) -> Self {
+        let host = place(url).0.to_lowercase();
         let has = |part: &str| host.split('.').any(|it| it == part);
         let name = if has("github") || host.ends_with(".ghe.com") {
             "GitHub"
-        } else if has("gitlab") || url.is_some_and(|it| it.contains("/-/")) {
+        } else if has("gitlab") || url.contains("/-/") {
             "GitLab"
-        } else if host == "bitbucket.org" {
-            "Bitbucket"
         } else if host == "dev.azure.com" || host.ends_with(".visualstudio.com") {
             "Azure DevOps"
         } else {
             &host
         };
-        Some(Self { name: name.to_owned(), host: host.clone() })
+        Self { name: name.to_owned(), host: host.clone() }
     }
 
     pub fn sign(&self) -> &'static Icon {
@@ -68,7 +54,10 @@ mod tests {
 
     #[test]
     fn the_address_says_who_keeps_them() {
-        let of = |url: &str| Keeper::of(None, Some(url)).map(|it| (it.name, it.host)).unwrap();
+        let of = |url: &str| {
+            let it = Keeper::of(url);
+            (it.name, it.host)
+        };
         let named = |name: &str, host: &str| (name.to_owned(), host.to_owned());
         assert_eq!(of("https://github.com/o/r/issues/7"), named("GitHub", "github.com"));
         assert_eq!(of("github.example.org/o/r"), named("GitHub", "github.example.org"));
@@ -77,9 +66,6 @@ mod tests {
             of("https://code.example.org/a/b/issues/1"),
             named("code.example.org", "code.example.org")
         );
-        assert_eq!(Keeper::of(None, None), None);
-        let linear = IssueSource { service: Service::Linear, account: String::new(), place: "ENG".into() };
-        assert_eq!(Keeper::of(Some(&linear), None).unwrap().host, "linear.app");
         assert_eq!(place("https://git.example.org/a/b/c/-/issues/12#note_3").1, "a/b/c");
     }
 }

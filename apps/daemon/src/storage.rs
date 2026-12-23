@@ -324,7 +324,6 @@ mod tests {
             actions: Vec::new(),
             own_actions: false,
             setup: None,
-            issues: None,
             icon: None,
             pinned: false,
             archived: false,

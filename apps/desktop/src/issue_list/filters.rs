@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crucible_kit::{Button, Kind, Look, Texts};
-use crucible_proto::{Command, IssueSource, Label, ProjectId};
+use crucible_proto::{Label, ProjectId};
 use crucible_theme::{font, icons, size};
 use rune::{El, Icon, TextEdit, Tx, el, icon, row, text};
 use rune_kit::{Menu, MenuEntry, MenuItem, MenuState, Placement};
@@ -110,11 +110,10 @@ fn hosts(app: &App) -> Vec<super::Keeper> {
     by_host.into_values().collect()
 }
 
-/// Which host is shown. Where a service keeps issues too, this is also where the user says whose they are.
+/// Which host is shown.
 pub fn host(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let (texts, chosen, all) = (look.texts, app.issue_list.wanted.host.clone(), hosts(app));
-    let sources = sources(app, look);
-    if all.is_empty() && chosen.is_none() && sources.is_empty() {
+    if all.is_empty() && chosen.is_none() {
         return None;
     }
     let mut choices =
@@ -138,45 +137,7 @@ pub fn host(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .gutter(GAP)
         .open_state(state(app, HOST), |app: &mut App| &mut app.issue_list.menus[HOST]);
     let menu = choices.into_iter().map(|it| it.item(look, false)).fold(menu, Menu::item);
-    let menu = if sources.is_empty() { menu } else { menu.custom(rule(look)) };
-    Some(sources.into_iter().fold(menu, Menu::item).build(&look.theme.kit, layer))
-}
-
-/// Lets the user choose for each project where its issues are, once there is a choice.
-fn sources(app: &App, look: &Look) -> Vec<MenuItem> {
-    let texts = look.texts;
-    let of = |project: ProjectId, name: &str| {
-        let own = app.issues_of(project).source;
-        let places = app.places_for(project);
-        if places.is_empty() && own.is_none() {
-            return None;
-        }
-        let named = |it: &IssueSource, name: &str| {
-            let accounts = app.services.signed(it.service);
-            let several = accounts.clone().count() > 1;
-            let account = accounts.into_iter().find(|account| several && account.id == it.account);
-            let account = account.map(|it| format!(" · {}", it.name)).unwrap_or_default();
-            format!("{}{account} · {name}", crate::services::name(it.service))
-        };
-        let mut all = vec![(None, texts.issue_source_own.to_owned())];
-        all.extend(places.iter().map(|it| (Some(it.source.clone()), named(&it.source, &it.name))));
-        // The service may not say so any more, or not yet.
-        if let Some(own) = own.as_ref().filter(|own| places.iter().all(|it| it.source != **own)) {
-            all.push((Some(own.clone()), named(own, &own.place)));
-        }
-        let now = all.iter().find(|it| it.0 == own).map(|it| it.1.clone()).unwrap_or_default();
-        let lines = all.into_iter().enumerate().map(|(at, (from, name))| {
-            let item = MenuItem::new(name).key(format!("source-{at}")).checked(from == own);
-            MenuEntry::item(item.selected(from == own).on_select(move |app: &mut App| {
-                app.run(Command::TakeIssues { project, from: from.clone() });
-            }))
-        });
-        let key = format!("source-of-{project}");
-        let item = MenuItem::new(name.to_owned()).key(key.clone()).shortcut(now);
-        let item = item.a11y_description(texts.issue_source);
-        Some(opens(app, item, key, lines.collect()))
-    };
-    overview::projects(app).into_iter().filter_map(|it| of(it.id, &it.name)).collect()
+    Some(menu.build(&look.theme.kit, layer))
 }
 
 /// A line with more of them beside it.

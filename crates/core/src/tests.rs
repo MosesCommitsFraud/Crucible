@@ -752,12 +752,6 @@ fn the_user_decides_when_crucible_tidies_up() {
     world.run(Command::KeepBuilds { project, keep: true });
     assert_eq!(unused(&world), 0);
     world.run(Command::KeepBuilds { project, keep: false });
-    let place = "ENG".into();
-    let from = Some(IssueSource { service: Service::Linear, account: String::new(), place });
-    world.run(Command::TakeIssues { project, from: from.clone() });
-    assert_eq!(world.state.projects[&project].issues, from);
-    world.run(Command::TakeIssues { project, from: None });
-    assert_eq!(world.state.projects[&project].issues, None);
     world.run(Command::RenameProject { project, name: " Harbor ".into() });
     assert_eq!(world.state.projects[&project].name, "Harbor");
     assert_eq!(world.refused(Command::RenameProject { project, name: " ".into() }), FailureKind::Invalid);

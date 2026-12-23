@@ -231,6 +231,5 @@ fn link(said: &Value, own: &str) -> Option<IssueLink> {
         closed: said["state"] == "closed",
         repository: if repository.eq_ignore_ascii_case(own) { "" } else { repository }.to_owned(),
         url: text(&said["web_url"]),
-        key: String::new(),
     })
 }

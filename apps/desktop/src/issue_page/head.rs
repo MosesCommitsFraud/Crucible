@@ -42,9 +42,8 @@ pub fn head(app: &App, issue: &Issue, detail: Option<&IssueDetail>, look: &Look,
 fn crumbs(app: &App, issue: &Issue, detail: Option<&IssueDetail>, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let project = app.issues.viewing.map(|it| it.0);
-    let source = project.and_then(|it| app.issues_of(it).source);
-    let scope = source.map_or_else(|| place(&issue.url).1.to_owned(), |it| it.place);
-    let scope = text(scope).key("scope").font(font::SMALL_MEDIUM).color(t.muted_foreground);
+    let scope =
+        text(place(&issue.url).1.to_owned()).key("scope").font(font::SMALL_MEDIUM).color(t.muted_foreground);
     let (_, color, _) = sign(issue, look);
     let keeper = project.and_then(|it| app.keeper(it)).map(|it| it.name).unwrap_or_default();
     let said = texts.open_issue_on.replacen("{}", &issue.called(), 1).replacen("{}", &keeper, 1);

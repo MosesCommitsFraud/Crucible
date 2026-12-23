@@ -10,9 +10,6 @@ pub fn hint(host: HostKind) -> &'static str {
     match host {
         HostKind::Github => "owner/repo",
         HostKind::Gitlab => "group/project",
-        // Nobody knows on which of them it is.
-        HostKind::Forgejo => "host/owner/repo",
-        HostKind::Bitbucket => "workspace/repository",
         HostKind::Azure => "organization/project/repository",
     }
 }
@@ -23,8 +20,6 @@ pub fn mark(host: HostKind, look: &Look) -> El {
             return icon(&programs::GITHUB, size::ICON).color(look.theme.t.muted_foreground).a11y_hidden();
         }
         HostKind::Gitlab => &marks::GITLAB,
-        HostKind::Forgejo => &marks::FORGEJO,
-        HostKind::Bitbucket => &marks::BITBUCKET,
         HostKind::Azure => &marks::AZURE,
     };
     mark.build(size::ICON)
@@ -42,8 +37,6 @@ pub fn address(host: HostKind, said: &str) -> String {
         (HostKind::Github, [_, _]) => format!("https://github.com/{short}.git"),
         // Groups may stand in groups.
         (HostKind::Gitlab, [_, _, ..]) => format!("https://gitlab.com/{short}.git"),
-        (HostKind::Forgejo, [server, _, _]) if server.contains('.') => format!("https://{short}.git"),
-        (HostKind::Bitbucket, [_, _]) => format!("https://bitbucket.org/{short}.git"),
         (HostKind::Azure, [organization, project, repository]) => {
             format!("https://dev.azure.com/{organization}/{project}/_git/{repository}")
         }
@@ -80,7 +73,7 @@ pub fn of_page(address: &str) -> String {
     // The user may stand before the name of the server.
     let server = parts.first().map(|it| it.rsplit('@').next().unwrap_or(it));
     match (server, &parts[..]) {
-        (Some("github.com" | "bitbucket.org" | "codeberg.org"), [server, owner, name, _, ..]) => {
+        (Some("github.com"), [server, owner, name, _, ..]) => {
             format!("{scheme}://{server}/{owner}/{name}")
         }
         _ => whole(),
@@ -97,7 +90,7 @@ mod tests {
             ("https://github.com/team/tool/pull/3#issue", "https://github.com/team/tool"),
             ("https://github.com/team/tool/tree/main?tab=readme", "https://github.com/team/tool"),
             ("https://git.example.org/a/b/c/-/blob/main/x", "https://git.example.org/a/b/c"),
-            ("https://anna@bitbucket.org/team/tool/src/main/", "https://anna@bitbucket.org/team/tool"),
+            ("https://anna@github.com/team/tool/tree/main/", "https://anna@github.com/team/tool"),
         ] {
             assert_eq!(of_page(page), repository);
         }
@@ -113,7 +106,7 @@ mod tests {
 
     #[test]
     fn half_a_name_is_not_asked_for() {
-        assert!(lacks_parts(HostKind::Github, "team/") && lacks_parts(HostKind::Forgejo, "team/tool"));
+        assert!(lacks_parts(HostKind::Github, "team/"));
         for whole in ["team/tool", "https://github.com/team", "git@github.com:team/tool.git"] {
             assert!(!lacks_parts(HostKind::Github, whole));
         }
@@ -125,8 +118,6 @@ mod tests {
             (HostKind::Github, "team/tool", "https://github.com/team/tool.git"),
             (HostKind::Github, "team/tool.git", "https://github.com/team/tool.git"),
             (HostKind::Gitlab, "team/inner/tool", "https://gitlab.com/team/inner/tool.git"),
-            (HostKind::Forgejo, "code.example.org/team/tool", "https://code.example.org/team/tool.git"),
-            (HostKind::Bitbucket, "team/tool", "https://bitbucket.org/team/tool.git"),
             (HostKind::Azure, "team/idea/tool", "https://dev.azure.com/team/idea/_git/tool"),
         ] {
             assert_eq!(address(host, said), whole);

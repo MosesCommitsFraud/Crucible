@@ -2,7 +2,6 @@
 //! words are those of DevBench, see THIRD_PARTY_NOTICES.md.
 
 mod github;
-mod trackers;
 
 use std::collections::BTreeSet;
 use std::f32::consts::PI;
@@ -59,7 +58,7 @@ impl App {
 pub fn groups(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let texts = look.texts;
     let hosts = &app.forges;
-    let mut page = match &hosts.known {
+    match &hosts.known {
         Some((git, seen)) => {
             let seen = seen.iter().map(|it| host(app, it, look, layer)).collect();
             vec![
@@ -80,9 +79,7 @@ pub fn groups(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             ),
             headed("hosts", head(look, texts.hosts, None), card(look, waiting(look))),
         ],
-    };
-    page.push(trackers::group(app, look, layer));
-    page
+    }
 }
 
 /// The title of a group, with something at its end.
@@ -323,8 +320,6 @@ pub(super) fn key(kind: HostKind) -> &'static str {
     match kind {
         HostKind::Github => "github",
         HostKind::Gitlab => "gitlab",
-        HostKind::Forgejo => "forgejo",
-        HostKind::Bitbucket => "bitbucket",
         HostKind::Azure => "azure",
     }
 }
@@ -334,8 +329,6 @@ fn hint(kind: HostKind, look: &Look) -> &'static str {
     match kind {
         HostKind::Github => texts.install_gh,
         HostKind::Gitlab => texts.install_glab,
-        HostKind::Forgejo => texts.install_fj,
-        HostKind::Bitbucket => texts.add_bitbucket,
         HostKind::Azure => texts.install_az,
     }
 }
@@ -370,8 +363,6 @@ fn host(app: &App, seen: &HostSeen, look: &Look, layer: &mut Vec<El>) -> El {
     let sign = match kind {
         HostKind::Github => plain(look, &programs::GITHUB),
         HostKind::Gitlab => marks::GITLAB.build(MARK),
-        HostKind::Forgejo => marks::FORGEJO.build(MARK),
-        HostKind::Bitbucket => marks::BITBUCKET.build(MARK),
         HostKind::Azure => marks::AZURE.build(MARK),
     };
     let out = matches!(seen.sign, HostSign::Out | HostSign::Off) && seen.there();
@@ -393,7 +384,6 @@ fn host(app: &App, seen: &HostSeen, look: &Look, layer: &mut Vec<El>) -> El {
         .help(texts.offer_host);
     let more: Option<Box<dyn FnOnce() -> El + '_>> = match kind {
         HostKind::Github => Some(Box::new(|| github::details(app, seen, look, layer))),
-        HostKind::Bitbucket => Some(Box::new(|| trackers::bitbucket(app, look, layer))),
         _ => None,
     };
     let line = Row {

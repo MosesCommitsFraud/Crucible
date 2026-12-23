@@ -3,7 +3,7 @@
 use super::*;
 use crate::desk::On;
 use crate::issue_list::{Part, State};
-use crate::link::{IssuesAsked, IssuesFound, IssuesOf};
+use crate::link::{IssuesAsked, IssuesFound};
 use crate::way::Board;
 
 const OFFLINE: &str = "Notes typed offline are lost on reload";
@@ -29,8 +29,8 @@ fn project(window: &Window, name: &str) -> ProjectId {
 }
 
 /// What the page wants to know of a project.
-fn asked(app: &App, project: ProjectId) -> (IssuesOf, IssuesAsked) {
-    app.asked_issues().into_iter().find(|it| it.0.project == project).expect("it is asked")
+fn asked(app: &App, project: ProjectId) -> (ProjectId, IssuesAsked) {
+    app.asked_issues().into_iter().find(|it| it.0 == project).expect("it is asked")
 }
 
 /// Answers what the page asks about a project, in place of its forge.
@@ -44,8 +44,7 @@ fn known(window: &mut Window, project: ProjectId, issues: Vec<Issue>) {
 
 fn detailed(window: &mut Window, project: ProjectId, number: u64, detail: IssueDetail) {
     window.rt.update(|app, _| {
-        let of = app.issues_of(project);
-        app.hear(News::IssueDetail(of, number, Ok(detail)));
+        app.hear(News::IssueDetail(project, number, Ok(detail)));
     });
     window.settle();
 }
@@ -63,10 +62,6 @@ fn issues_stand_below_the_place_they_are_kept_at() {
     let texts = texts();
     let place = format!("· github.harbor.test · {}", (texts.projects_count)(2));
     assert!(window.shows("GitHub") && window.shows(&place));
-
-    let window = shown("harbor-issues-elsewhere");
-    assert_eq!(titles(&window), [OFFLINE, COLOUR, FLAKY, SLOW]);
-    assert!(window.shows("Linear") && window.shows("ENG-16"));
 }
 
 #[test]
@@ -193,8 +188,7 @@ fn what_was_done_with_an_issue_shows_at_once() {
     let done = |window: &mut Window, act| {
         window.rt.update(|app, _| {
             app.issues.acting = Some(act);
-            let of = app.issues_of(harbor);
-            app.hear(News::IssueChanged(of, 44, Ok(())));
+            app.hear(News::IssueChanged(harbor, 44, Ok(())));
         });
         window.settle();
     };
@@ -213,8 +207,7 @@ fn what_was_done_with_an_issue_shows_at_once() {
     window.rt.update(|app, _| {
         app.issues.comment = TextEdit::new("Thanks");
         app.issues.acting = Some(IssueAct::Comment { body: "Thanks".into() });
-        let of = app.issues_of(harbor);
-        app.hear(News::IssueChanged(of, 44, Err(Reason::NoForgeLogin.into())));
+        app.hear(News::IssueChanged(harbor, 44, Err(Reason::NoForgeLogin.into())));
     });
     let app = &mut window.rt.state;
     assert!(app.problem.take().is_some() && app.issues.comment.text == "Thanks");
@@ -279,8 +272,7 @@ fn a_new_issue_opens_once_the_forge_has_it() {
     let created = |window: &mut Window, found| {
         window.rt.update(|app, _| {
             app.issues.creating.as_mut().unwrap().busy = true;
-            let of = app.issues_of(harbor);
-            app.hear(News::IssueCreated(of, found));
+            app.hear(News::IssueCreated(harbor, found));
         });
         window.settle();
     };
@@ -290,52 +282,6 @@ fn a_new_issue_opens_once_the_forge_has_it() {
     created(&mut window, Ok(48));
     assert!(window.rt.state.issues.creating.is_none());
     assert_eq!(window.rt.state.issues.viewing, Some((harbor, 48)));
-}
-
-#[test]
-fn a_project_takes_its_issues_from_elsewhere() {
-    use crucible_proto::{IssuePlace, IssueSource, Service};
-    let texts = texts();
-    with_daemon(|profile| {
-        let folder = tempfile::tempdir().unwrap();
-        let mut window = Window::in_project(profile, folder.path());
-        let project = window.rt.state.project().unwrap();
-        window.rt.state.issue_list.held = true;
-        let engine = IssueSource { service: Service::Linear, account: String::new(), place: "ENG".into() };
-        let place = IssuePlace { source: engine.clone(), name: "Engine".into() };
-        let own = Issue { number: 7, title: "Crash".into(), ..Issue::default() };
-        window.rt.update(|app, _| app.show_issues());
-        let before = asked(&window.rt.state, project);
-        known(&mut window, project, vec![own.clone()]);
-        assert!(window.shows("#7"));
-        window.rt.update(|app, _| app.issue_places_known(project, vec![place]));
-        window.settle();
-        let choose = |window: &mut Window, at: usize| {
-            window.click("/issues-by-host-trigger");
-            window.settle();
-            window.click(&format!("/source-of-{project}"));
-            window.settle();
-            window.click(&format!("/source-{at}"));
-        };
-        choose(&mut window, 1);
-        window.until(|app| app.state.projects[&project].issues.is_some());
-        assert_eq!(window.rt.state.state.projects[&project].issues, Some(engine));
-        // An answer that was still on its way is about the other place.
-        let (late, question) = before;
-        window.rt.update(|app, _| {
-            app.look_at_issues();
-            let found = IssuesFound { issues: vec![own.clone()], more: false };
-            app.hear(News::Issues(late.clone(), question, Ok(found)));
-            app.hear(News::IssueCreated(late, Ok(7)));
-        });
-        window.settle();
-        assert!(!window.shows("#7") && window.rt.state.issues.viewing.is_none());
-        known(&mut window, project, vec![Issue { key: "ENG-7".into(), ..own }]);
-        assert!(window.shows("ENG-7") && window.shows("Linear"));
-        assert!(!window.shows(texts.issue_source_own));
-        choose(&mut window, 0);
-        window.until(|app| app.state.projects[&project].issues.is_none());
-    });
 }
 
 #[test]

@@ -3,21 +3,16 @@
 //! What a server calls a merge request is a pull request here, as everywhere in Crucible.
 
 mod azure;
-mod bitbucket;
-mod forgejo;
 mod gitlab;
 mod html;
-mod jira;
 mod keys;
 mod known;
-mod linear;
 mod making;
 mod me;
 mod patch;
 mod read;
 mod remote;
 pub mod run;
-mod tracker;
 pub mod web;
 
 use std::path::Path;
@@ -29,25 +24,17 @@ use crucible_proto::{
 };
 
 pub use azure::Azure;
-pub use bitbucket::Bitbucket;
-pub use forgejo::{Forgejo, SignIn, Who, hosts as forgejo_hosts};
 pub use gitlab::GitLab;
-pub use jira::{Jira, site};
-pub use keys::{any_token, know, owner, token};
-pub use linear::Linear;
+pub use keys::{any_token, know, token};
 pub use making::{Made, hosts, make};
 pub use read::log;
 pub use remote::{Remote, Way, without_login};
 pub use run::Trouble;
-pub use tracker::{Tracker, places};
 
 /// The server a project is on.
 pub enum Forge {
     GitLab(GitLab),
-    /// And Gitea.
-    Forgejo(Forgejo),
     Azure(Azure),
-    Bitbucket(Bitbucket),
 }
 
 /// Whether the branches of the folder are pushed to GitHub.
@@ -61,9 +48,7 @@ macro_rules! pass {
     ($self:ident.$($call:tt)+) => {
         match $self {
             Self::GitLab(it) => it.$($call)+.await,
-            Self::Forgejo(it) => it.$($call)+.await,
             Self::Azure(it) => it.$($call)+.await,
-            Self::Bitbucket(it) => it.$($call)+.await,
         }
     };
 }
@@ -76,12 +61,8 @@ impl Forge {
         let nowhere = std::env::temp_dir();
         let remote = Remote::read(&address)?;
         match known::kind(&remote).await? {
-            known::Kind::Bitbucket => Bitbucket::new(&remote).map(Self::Bitbucket),
             known::Kind::Azure => Azure::new(folder, &remote).map(Self::Azure),
             known::Kind::GitLab => Some(Self::GitLab(GitLab::new(&nowhere, &remote))),
-            known::Kind::Forgejo => {
-                Some(Self::Forgejo(Forgejo::new(&nowhere, &remote, forgejo::sign_in(&remote).await)))
-            }
         }
     }
 
@@ -129,8 +110,7 @@ impl Forge {
     pub fn pull_ref(&self, number: u64) -> Option<String> {
         match self {
             Self::GitLab(_) => Some(format!("refs/merge-requests/{number}/head")),
-            Self::Forgejo(_) => Some(format!("refs/pull/{number}/head")),
-            Self::Azure(_) | Self::Bitbucket(_) => None,
+            Self::Azure(_) => None,
         }
     }
 
@@ -168,8 +148,7 @@ impl Forge {
     pub async fn suggest(&self, what: Suggest, words: &str) -> Result<Suggested, Failure> {
         match self {
             Self::GitLab(it) => it.suggest(what, words).await,
-            Self::Forgejo(it) => it.suggest(what).await,
-            Self::Azure(_) | Self::Bitbucket(_) => Err(Reason::NotOffered.into()),
+            Self::Azure(_) => Err(Reason::NotOffered.into()),
         }
     }
 

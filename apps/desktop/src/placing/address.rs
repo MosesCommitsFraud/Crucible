@@ -63,9 +63,6 @@ pub fn over(address: &str, way: Way) -> Option<String> {
         }
         (_, "ssh.dev.azure.com" | "dev.azure.com", _) => return None,
         (_, host, _) if host.ends_with(".visualstudio.com") => return None,
-        (Way::Https, "ssh.bitbucket.org" | "altssh.bitbucket.org", _) => {
-            format!("https://bitbucket.org/{}", parts.path)
-        }
         (Way::Https, "altssh.gitlab.com", _) => format!("https://gitlab.com/{}", parts.path),
         (Way::Https, ..) => format!("https://{}/{}", parts.host, parts.path),
         (Way::Shell, ..) => format!("git@{}:{}", parts.host, parts.path),

@@ -24,7 +24,7 @@ const NAMING: Duration = Duration::from_secs(20);
 pub struct Retitling {
     desk: Desk,
     about: prompts::Title,
-    issues: Option<crate::issues::Place>,
+    issues: Option<PathBuf>,
     before: String,
 }
 
@@ -372,10 +372,9 @@ impl Worker {
     }
 
     /// Nothing is asked in the name of a project that is not trusted.
-    fn issues_of(&self, thread: ThreadId) -> Option<crate::issues::Place> {
+    fn issues_of(&self, thread: ThreadId) -> Option<PathBuf> {
         let project = self.state.projects.get(&self.state.threads.get(&thread)?.project?)?;
-        let place = || crate::issues::Place { root: PathBuf::from(&project.root), source: None };
-        project.trusted.then(place)
+        project.trusted.then(|| PathBuf::from(&project.root))
     }
 
     /// Whoever renamed the thread meanwhile knows better.

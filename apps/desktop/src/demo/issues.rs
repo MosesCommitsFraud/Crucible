@@ -26,23 +26,6 @@ pub const SCENES: &[Scene] = &[
         app.show_issues();
         answer(app, &all(), true);
     }),
-    ("harbor-issues-elsewhere", |app| {
-        seed(app);
-        let engine = IssueSource { service: Service::Linear, account: String::new(), place: "ENG".into() };
-        let project =
-            app.state.projects.values_mut().find(|it| it.name == "harbor-api").expect("it is there");
-        project.issues = Some(engine.clone());
-        let id = project.id;
-        app.show_issues();
-        let mut all = all();
-        for it in all.iter_mut().filter(|it| it.url.contains("harbor-api")) {
-            (it.key, it.url) = ("ENG-16".into(), "https://linear.app/harbor-api/issue/ENG-16".into());
-        }
-        answer(app, &all, false);
-        let place = |source, name: &str| IssuePlace { source, name: name.into() };
-        let web = IssueSource { service: Service::Jira, account: String::new(), place: "WEB".into() };
-        app.issue_places_known(id, vec![place(engine, "Engine"), place(web, "Website")]);
-    }),
     ("harbor-issues-loading", |app| {
         seed(app);
         app.show_issues();
@@ -79,8 +62,7 @@ pub const SCENES: &[Scene] = &[
     ("harbor-issue-failed", |app| {
         listed(app);
         let project = view(app, 44);
-        let of = app.issues_of(project);
-        app.hear(News::IssueDetail(of, 44, Err(Reason::NoForgeLogin.into())));
+        app.hear(News::IssueDetail(project, 44, Err(Reason::NoForgeLogin.into())));
     }),
     ("harbor-issue-loading", |app| {
         listed(app);
@@ -145,7 +127,7 @@ fn write(app: &mut App) {
 /// What the trackers say to all that was asked, each project with its own.
 fn answer(app: &mut App, all: &[Issue], more: bool) {
     for (of, asked) in app.asked_issues() {
-        let name = &app.state.projects[&of.project].name;
+        let name = &app.state.projects[&of].name;
         if !name.starts_with("harbor") {
             app.hear(News::Issues(of, asked, Err(Reason::NoForge.into())));
             continue;
@@ -255,7 +237,7 @@ fn linked(app: &mut App) {
 
 /// What is known of the one that is in sight.
 fn lost(app: &mut App) {
-    let of = app.issues_of(app.issues.viewing.expect("it is in sight").0);
+    let of = app.issues.viewing.expect("it is in sight").0;
     app.hear(News::IssueDetail(of, 44, Ok(detail())));
 }
 
@@ -331,6 +313,6 @@ fn happened(app: &mut App) {
             ..event(Happened::Referenced, "alex-rivera", 2, "harbor#45")
         },
     ];
-    let of = app.issues_of(app.issues.viewing.expect("it is open").0);
+    let of = app.issues.viewing.expect("it is open").0;
     app.hear(News::IssueDetail(of, 44, Ok(detail)));
 }

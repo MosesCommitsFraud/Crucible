@@ -46,10 +46,9 @@ pub struct Shows<'a> {
     pub keeper: Option<&'a Keeper>,
 }
 
-/// Where it is, such as `owner/name` or the key of a team.
-pub fn scope(app: &App, entry: &Entry) -> String {
-    let source = app.issues_of(entry.project).source;
-    source.map_or_else(|| place(&entry.issue.url).1.to_owned(), |it| it.place)
+/// Where it is, such as `owner/name`.
+pub fn scope(entry: &Entry) -> String {
+    place(&entry.issue.url).1.to_owned()
 }
 
 /// `room` is how wide the line is.
@@ -107,7 +106,7 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, (room, narrow): (f32, bool),
     let keeper = shows
         .keeper
         .map(|it| icon(it.sign(), 12.0).key("keeper").color(t.muted_foreground).label(it.name.clone()));
-    let scope = shows.scope.then(|| small(scope(app, entry)).key("scope").truncate().shrink());
+    let scope = shows.scope.then(|| small(scope(entry)).key("scope").truncate().shrink());
     let machine = (!app.others.all.is_empty()).then(|| {
         small(app.name_of(&app.home_of(Thing::Project(project)))).key("machine").truncate().shrink()
     });

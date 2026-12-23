@@ -296,12 +296,8 @@ fn open_on(url: &str, look: &Look) -> String {
     let of = |part: &str| url.contains(part);
     let host = if of("/-/merge_requests/") {
         "GitLab"
-    } else if of("/pull-requests/") {
-        "Bitbucket"
     } else if of("/pullrequest/") {
         "Azure DevOps"
-    } else if of("/pulls/") {
-        "Forgejo"
     } else {
         "GitHub"
     };

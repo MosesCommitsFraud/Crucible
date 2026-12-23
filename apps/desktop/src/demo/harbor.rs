@@ -217,7 +217,6 @@ pub const SCENES: &[Scene] = &[
         app.hosts_for_project(&[
             host(HostKind::Github, "github.com", Some("mira")),
             host(HostKind::Gitlab, "gitlab.com", Some("mira")),
-            host(HostKind::Bitbucket, "bitbucket.org", None),
         ]);
         if let Some(palette) = &mut app.palette {
             palette.search = TextEdit::new("lighthouse");
@@ -1157,7 +1156,6 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
         name: name.into(),
         root: format!("/work/{name}"),
         trusted: true,
-        issues: None,
         icon: None,
         pinned: false,
         archived: false,

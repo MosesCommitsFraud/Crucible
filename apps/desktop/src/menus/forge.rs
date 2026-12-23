@@ -4,7 +4,7 @@ use crucible_proto::{Failure, Issue, IssueQuery, ProjectId, Pull, PullQuery};
 
 use super::Offer;
 use crate::app::App;
-use crate::link::{IssuesAsked, IssuesFound, IssuesOf, PullsAsked, PullsFound};
+use crate::link::{IssuesAsked, IssuesFound, PullsAsked, PullsFound};
 
 /// So many of each are asked for.
 const MANY: u16 = 50;
@@ -15,8 +15,8 @@ const FEW: usize = 4;
 
 #[derive(Default)]
 pub(super) struct Forge {
-    /// Whose they are, and where its issues are.
-    of: Option<IssuesOf>,
+    /// Whose they are.
+    of: Option<ProjectId>,
     /// The issues, the pull requests that wait and those that ended come one after the other.
     awaited: u8,
     pulls: Vec<Pull>,
@@ -37,8 +37,8 @@ impl Forge {
         self.pulls.iter().find(|it| it.number == number)
     }
 
-    pub(super) fn issue(&self, called: &str) -> Option<&Issue> {
-        self.issues.iter().find(|it| it.called() == called)
+    pub(super) fn issue(&self, number: u64) -> Option<&Issue> {
+        self.issues.iter().find(|it| it.number == number)
     }
 
     fn pulls_like(&self, word: &str) -> impl Iterator<Item = Offer> {
@@ -48,23 +48,22 @@ impl Forge {
         self.pulls.iter().filter(like).map(|it| Offer::Pull(it.number))
     }
 
-    /// The one that is called like that comes first.
+    /// The one with that number comes first.
     fn issues_like(&self, word: &str) -> impl Iterator<Item = Offer> {
         let mut like: Vec<_> = self.issues.iter().map(Issue::called).zip(&self.issues).collect();
         like.retain(|(called, it)| format!("{called} {}", it.title).to_lowercase().contains(word));
-        like.sort_by_key(|it| !is(&it.0, word));
-        like.into_iter().map(|it| Offer::Issue(it.0))
+        like.sort_by_key(|it| !is(it.1.number, word));
+        like.into_iter().map(|it| Offer::Issue(it.1.number))
     }
 }
 
-/// Whether an issue is called by that word.
-fn is(called: &str, word: &str) -> bool {
-    called.trim_start_matches('#').eq_ignore_ascii_case(word)
+fn is(number: u64, word: &str) -> bool {
+    word.parse() == Ok(number)
 }
 
 impl App {
     fn has_forge(&self) -> bool {
-        self.named_project().is_some_and(|it| self.menus.forge.of == Some(self.issues_of(it)))
+        self.named_project().is_some_and(|it| self.menus.forge.of == Some(it))
     }
 
     pub(super) fn ask_forge(&mut self) {
@@ -72,15 +71,14 @@ impl App {
         if self.menus.forge.is_awaited() {
             return;
         }
-        let of = self.issues_of(project);
         let Some(link) = &self.link else { return };
         for query in [PullQuery::open(), PullQuery::ended()] {
             link.pulls(project, PullsAsked { query, most: MANY });
         }
-        link.issues(of.clone(), IssuesAsked { query: IssueQuery::open(), most: MANY });
+        link.issues(project, IssuesAsked { query: IssueQuery::open(), most: MANY });
         let known = std::mem::take(&mut self.menus.forge);
-        let known = if known.of.as_ref() == Some(&of) { known } else { Forge::default() };
-        self.menus.forge = Forge { of: Some(of), awaited: 3, failed: false, ..known };
+        let known = if known.of == Some(project) { known } else { Forge::default() };
+        self.menus.forge = Forge { of: Some(project), awaited: 3, failed: false, ..known };
     }
 
     pub fn namable_pulls(
@@ -93,9 +91,8 @@ impl App {
         if !ended && asked.query != PullQuery::open() {
             return;
         }
-        let of = self.issues_of(project);
         let forge = &mut self.menus.forge;
-        if forge.of.get_or_insert(of).project != project {
+        if *forge.of.get_or_insert(project) != project {
             return;
         }
         forge.awaited = forge.awaited.saturating_sub(1);
@@ -112,12 +109,12 @@ impl App {
 
     pub fn namable_issues(
         &mut self,
-        of: &IssuesOf,
+        project: ProjectId,
         asked: &IssuesAsked,
         result: &Result<IssuesFound, Failure>,
     ) {
         let forge = &mut self.menus.forge;
-        if asked.query != IssueQuery::open() || forge.of.get_or_insert_with(|| of.clone()) != of {
+        if asked.query != IssueQuery::open() || *forge.of.get_or_insert(project) != project {
             return;
         }
         forge.awaited = forge.awaited.saturating_sub(1);
@@ -137,7 +134,7 @@ impl App {
             pulls.truncate(MOST / 2);
             issues.truncate(MOST / 2);
         }
-        let exact = matches!(issues.first(), Some(Offer::Issue(called)) if is(called, word));
+        let exact = matches!(issues.first(), Some(Offer::Issue(number)) if is(*number, word));
         if exact { [issues, pulls].concat() } else { [pulls, issues].concat() }
     }
 

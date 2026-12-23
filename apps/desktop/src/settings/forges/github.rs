@@ -2,18 +2,21 @@
 
 pub mod overrides;
 
-use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{HostAccount, HostSeen, Service};
+use crucible_kit::{Button, Kind, Look, Size, ground};
+use crucible_proto::{HostAccount, HostSeen};
 use crucible_theme::{font, icons, size};
 use rune::{El, Tx, col, row, text};
-use rune_kit::{ControlSize, Switch};
+use rune_kit::{ControlSize, Switch, TextInput};
 
 use super::super::lines::{List, held};
-use super::trackers::{field, token, wrong};
-use super::{account, coded, linked};
+use super::super::secrets::source;
+use super::{DETAIL, account, coded, linked};
 use crate::app::App;
 use crate::rules::Logins;
-use crate::services::{GITHUB, Slot};
+use crate::services::{Form, GITHUB};
+
+/// How wide the field for the name of a server is.
+const HOST: f32 = 192.0;
 
 pub fn details(app: &App, seen: &HostSeen, look: &Look, layer: &mut Vec<El>) -> El {
     let accounts = seen.there().then(|| accounts(app, seen, look, layer));
@@ -23,44 +26,45 @@ pub fn details(app: &App, seen: &HostSeen, look: &Look, layer: &mut Vec<El>) -> 
 /// A token goes before everything else, so that nobody has to sign in to `gh`.
 fn token_form(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let form = app.services.form("github");
-    let host = form.site.text.trim().to_lowercase();
-    let saved: Vec<_> = app.services.signed(Service::Github).map(|it| it.id.as_str()).collect();
+    let (form, busy) = (app.services.form(), app.services.busy);
+    let host = form.host.text.trim().to_lowercase();
+    let saved: Vec<_> = app.services.signed().map(|it| it.host.as_str()).collect();
     let kept = saved.contains(&host.as_str());
-    let slot = Slot { service: Service::Github, id: host.clone(), form: "github".into() };
     let page = if host.is_empty() { GITHUB } else { &host };
     let page = format!("https://{page}/settings/personal-access-tokens/new");
     let about = linked(look, texts.github_token_detail, t.muted_foreground, texts.create_token, page);
     let label =
         |said: &str| text(said.to_owned()).font(font::UI_MEDIUM.lh(16.0)).color(t.foreground).a11y_hidden();
-    let place = field(app, &slot, look, ("host", texts.host_name, GITHUB, Some(192.0)), |it| &mut it.site);
-    let hint = if kept { texts.secret_kept } else { texts.not_set };
-    let (picked, secret) = token(app, &slot, look, (texts.token, hint, None), layer);
-    let secret = col().w(0.0).grow(1.0).child(secret.build(look));
+    let place = TextInput::new(&form.host)
+        .label(texts.host_name)
+        .placeholder(GITHUB)
+        .width(Some(HOST))
+        .on_edit(|app: &mut App| &mut app.services.form_mut().host);
+    let place = field(look, place, busy).key("host").w(HOST);
+    let (picked, secret) = token(app, &form, kept, look, layer);
+    let secret = col().w(0.0).grow(1.0).child(secret);
     let secret = row().w_full().gap(6.0).center_y().children(picked).child(secret);
     let fields = row()
         .key("fields")
         .w_full()
         .gap(12.0)
-        .child(col().gap(6.0).child(label(texts.host_name)).child(place.build(look)))
+        .child(col().gap(6.0).child(label(texts.host_name)).child(place))
         .child(col().w(0.0).grow(1.0).gap(6.0).child(label(texts.token)).child(secret));
     let said = match saved.is_empty() {
         true => texts.no_token_saved.to_owned(),
         false => texts.token_saved_for.replace("{}", &saved.join(", ")),
     };
     let said = text(said).key("saved").font(font::SMALL).color(t.muted_foreground).wrap().grow(1.0).shrink();
-    let gone = slot.clone();
+    let ready = !host.is_empty() && form.from.is_ready(&form.token) && !busy;
     let remove = kept.then(|| {
-        let remove = Button::new(texts.remove).kind(Kind::Outline).size(Size::Xs);
-        let remove = remove.enabled(!app.services.is_busy());
-        remove.build(look, move |app: &mut App, _: &mut Tx| app.sign_out_of(&gone)).key("remove")
+        let remove = Button::new(texts.remove).kind(Kind::Outline).size(Size::Xs).enabled(!busy);
+        remove.build(look, move |app: &mut App, _: &mut Tx| app.sign_out_of(host.clone())).key("remove")
     });
-    let ready = !host.is_empty() && form.from.is_ready(&form.token) && !app.services.is_busy();
     let save = Button::new(texts.save)
         .kind(Kind::Main)
         .size(Size::Xs)
         .enabled(ready)
-        .build(look, move |app: &mut App, _: &mut Tx| app.sign_in_to(&slot))
+        .build(look, |app: &mut App, _: &mut Tx| app.sign_in_to_host())
         .key("save");
     let buttons = row().gap(8.0).children(remove).child(save);
     let end = row().key("end").w_full().gap(12.0).center_y().child(said).child(held(look, buttons));
@@ -70,8 +74,50 @@ fn token_form(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .gap(12.0)
         .child(row().w_full().max_w(672.0).child(about.key("about")))
         .child(held_wide(look, fields))
-        .children(wrong(app, "github", look))
+        .children(wrong(app, &form, look))
         .child(end)
+}
+
+/// Why the token was not taken.
+fn wrong(app: &App, form: &Form, look: &Look) -> Option<El> {
+    let said = match &app.services.wrong {
+        _ if form.from.misplaced() => look.texts.bad_secret_reference.to_owned(),
+        wrong => crate::reason::said(wrong.as_ref()?, look.texts),
+    };
+    let ink = look.theme.t.destructive;
+    Some(text(said).key("wrong").font(DETAIL).color(ink).wrap().role("alert"))
+}
+
+/// A field with the measures of this page. It may not be changed while it is on its way.
+fn field(look: &Look, input: TextInput, busy: bool) -> El {
+    let field = input.build(&look.theme.kit).h(28.0).fill(ground(look)).border(1.0, look.theme.t.input);
+    if busy { field.inert() } else { field }
+}
+
+/// The field for the token, or for where it lies in a password manager, with the choice between the two before it.
+fn token(app: &App, form: &Form, kept: bool, look: &Look, layer: &mut Vec<El>) -> (Option<El>, El) {
+    let (texts, store) = (look.texts, form.from.store.as_deref());
+    let picked = source::offered(app, store).then(|| {
+        let choose =
+            |app: &mut App, store: Option<String>, _: &mut Tx| app.services.form_mut().from.store = store;
+        source::pick(app, look, "token-source".to_owned(), texts.token, store, choose, layer)
+    });
+    let (input, key) = if store.is_some() {
+        let input = TextInput::new(&form.from.place)
+            .label(texts.secret_reference_of.replacen("{}", texts.token, 1))
+            .placeholder("op://vault/item/field")
+            .on_edit(|app: &mut App| &mut app.services.form_mut().from.place);
+        (input, "token-place")
+    } else {
+        let input = TextInput::new(&form.token)
+            .label(texts.token)
+            .placeholder(if kept { texts.secret_kept } else { texts.not_set })
+            .secure()
+            .on_edit(|app: &mut App| &mut app.services.form_mut().token);
+        (input, "token")
+    };
+    let input = input.width(None).on_submit(|app: &mut App, _| app.sign_in_to_host());
+    (picked, field(look, input, app.services.busy).key(key).w_full())
 }
 
 fn held_wide(look: &Look, fields: El) -> El {

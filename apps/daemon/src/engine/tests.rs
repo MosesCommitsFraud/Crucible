@@ -463,7 +463,6 @@ fn project(root: &Path) -> Project {
         actions: Vec::new(),
         own_actions: false,
         setup: None,
-        issues: None,
         icon: None,
         pinned: false,
         archived: false,

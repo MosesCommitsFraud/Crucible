@@ -7,7 +7,6 @@ use crucible_proto::{IssueDetail, LinkKey, PullDetail, Time};
 use rune::Tx;
 
 use crate::app::App;
-use crate::link::IssuesOf;
 
 /// How long it has to rest there. Passing over asks for nothing.
 const REST: Time = 150;
@@ -25,7 +24,7 @@ pub struct Ahead {
     /// What was asked for and has not come yet.
     awaited: Option<LinkKey>,
     pulls: Vec<(LinkKey, Time, PullDetail)>,
-    issues: Vec<(IssuesOf, u64, Time, IssueDetail)>,
+    issues: Vec<(LinkKey, Time, IssueDetail)>,
 }
 
 /// How the line of one is known.
@@ -70,9 +69,8 @@ impl App {
 
     fn ask_ahead(&mut self, of: LinkKey, now: Time) {
         let viewing = if of.issue { self.issues.viewing } else { self.pulls.viewing };
-        let tracker = self.issues_of(of.project);
         let at = if of.issue {
-            self.ahead.issues.iter().find(|it| it.0 == tracker && it.1 == of.number).map(|it| it.2)
+            self.ahead.issues.iter().find(|it| it.0 == of).map(|it| it.1)
         } else {
             self.ahead.pulls.iter().find(|it| it.0 == of).map(|it| it.1)
         };
@@ -82,7 +80,7 @@ impl App {
         }
         let Some(link) = &self.link else { return };
         if of.issue {
-            link.issue_detail(tracker, of.number);
+            link.issue_detail(of.project, of.number);
         } else {
             link.pull_detail(of.project, of.number);
         }
@@ -118,16 +116,16 @@ impl App {
         Some((at, detail))
     }
 
-    pub fn keep_issue_ahead(&mut self, of: IssuesOf, number: u64, detail: IssueDetail, at: Time) {
+    pub fn keep_issue_ahead(&mut self, of: LinkKey, detail: IssueDetail, at: Time) {
         let kept = &mut self.ahead.issues;
-        kept.retain(|it| it.0 != of || it.1 != number);
-        kept.insert(0, (of, number, at, detail));
+        kept.retain(|it| it.0 != of);
+        kept.insert(0, (of, at, detail));
         kept.truncate(KEPT);
     }
 
-    pub fn issue_ahead(&mut self, of: &IssuesOf, number: u64) -> Option<(Time, IssueDetail)> {
-        let at = self.ahead.issues.iter().position(|it| it.0 == *of && it.1 == number)?;
-        let (_, _, at, detail) = self.ahead.issues.remove(at);
+    pub fn issue_ahead(&mut self, of: LinkKey) -> Option<(Time, IssueDetail)> {
+        let at = self.ahead.issues.iter().position(|it| it.0 == of)?;
+        let (_, at, detail) = self.ahead.issues.remove(at);
         Some((at, detail))
     }
 }

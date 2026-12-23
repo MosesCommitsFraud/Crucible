@@ -9,21 +9,16 @@ use serde::{Deserialize, Serialize};
 pub enum HostKind {
     Github,
     Gitlab,
-    /// And Gitea.
-    Forgejo,
-    Bitbucket,
     Azure,
 }
 
 impl HostKind {
-    pub const ALL: [Self; 5] = [Self::Github, Self::Gitlab, Self::Forgejo, Self::Bitbucket, Self::Azure];
+    pub const ALL: [Self; 3] = [Self::Github, Self::Gitlab, Self::Azure];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Github => "GitHub",
             Self::Gitlab => "GitLab",
-            Self::Forgejo => "Forgejo / Gitea",
-            Self::Bitbucket => "Bitbucket",
             Self::Azure => "Azure DevOps",
         }
     }

@@ -36,6 +36,13 @@ Package {
             "ResumeThread",
             "TerminateProcess",
             "GetExitCodeProcess",
+            "InitializeProcThreadAttributeList",
+            "UpdateProcThreadAttribute",
+            "DeleteProcThreadAttributeList",
+            "PostQueuedCompletionStatus",
+            "CopyFileW",
+            "QueryPerformanceCounter",
+            "GetCurrentThreadId",
         ]
         windows: Link { libs: ["advapi32"] }
     }

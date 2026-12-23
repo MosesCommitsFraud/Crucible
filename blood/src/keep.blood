@@ -1,0 +1,241 @@
+/// How the files of a folder looked at some moment, kept in its repository.
+namespace crucibled.keep
+
+/// Who made these commits. Nobody sees them, and the user wrote none of them.
+priv const MAKER: str = "checkpoint@crucible.invalid"
+
+/// Where they are.
+pub const PREFIX: str = "refs/crucible/"
+
+/// How a thread's folder looked when a turn began or ended.
+pub fn of_turn(thread: str, turn: str, moment: str) -> str { "$PREFIX$thread/$turn/$moment" }
+
+pub fn is_known(folder: str, name: str) -> bool needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    crucibled.git.holds(folder, ["show-ref", "--verify", "--quiet", name.clone()])?
+}
+
+/// Keeps how `folder` looks now under the reference `name`, which must not be a branch: a commit of all files that are
+/// not ignored. Its parents are what is checked out and, where that can be told, a commit of the index. Neither the
+/// files nor the index nor any branch change. Submodules each keep one with the same name.
+pub fn checkpoint(folder: str, name: str) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    // The folder itself is last, so what it has a checkpoint of is complete.
+    for part in crucibled.parts.all(folder)? {
+        // One that does not work is no reason to go without the others.
+        try { checkpoint_one(part.folder, name)? } catch { crucibled.Refusal { .. } => () }
+    }
+    checkpoint_one(folder, name)?
+}
+
+priv fn checkpoint_one(folder: str, name: str) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let scratch = crucibled.scratch.Scratch.new(folder, false, "")?
+    defer crucibled.scratch.Scratch.close(move scratch)
+    // Fails in the middle of a merge, when the index has no single version of a file.
+    let ran = crucibled.git.Git.answer([
+        crucibled.git.Ask { folder: folder.clone(), arguments: ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"] },
+        scratch.ask(["write-tree"]),
+    ], crucibled.git.MOST)?
+    let commit = if ran[0].went() { ran[0].text()? } else { stand_in(folder)? }
+    let parents: Vec<str> = [commit.clone()]
+    if ran[1].went() { parents.push(commit_of(folder, ran[1].text()?, [commit])?) }
+    scratch.add_whole()?
+    let files = commit_of(folder, scratch.tree()?, parents)?
+    let arguments = crucibled.scratch.lasting()
+    arguments.append_move(["update-ref", name.clone(), files])
+    crucibled.git.run(folder, arguments)?.done()?
+}
+
+/// Makes a commit of a tree.
+priv fn commit_of(folder: str, tree: str, parents: Vec<str>) -> str needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let arguments = crucibled.scratch.lasting()
+    arguments.append_move(["commit-tree", tree.clone(), "-m", "Crucible checkpoint"])
+    for it in parents { arguments.append_move(["-p", it.clone()]) }
+    let environment: Vec<str> = []
+    for role in ["AUTHOR", "COMMITTER"] { environment.append_move(["GIT_${role}_NAME=Crucible", "GIT_${role}_EMAIL=$MAKER"]) }
+    crucibled.git.one(crucibled.git.Ask { folder: folder.clone(), arguments, environment })?.text()?
+}
+
+/// An empty commit to stand for what is checked out in a repository without a commit yet.
+priv fn stand_in(folder: str) -> str needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let branch = crucibled.git.found(folder, ["symbolic-ref", "--quiet", "HEAD"])? ?? ""
+    if branch == "" || is_known(folder, branch)? { fail crucibled.git.trouble("what is checked out cannot be read") }
+    commit_of(folder, crucibled.git.said(folder, ["mktree"])?, [])?
+}
+
+/// Whether `commit` is one that only stands for none.
+pub fn stands_in(folder: str, commit: str) -> bool needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    crucibled.git.said(folder, ["show", "--no-patch", "--no-show-signature", "--format=%ae", commit.clone()])? == MAKER
+}
+
+/// Makes the files in `folder`, which must be a whole worktree, what they were at the checkpoint `name`. How they look
+/// now is kept under `before` first. What is checked out stays, so commits made since then are not lost: the files just
+/// differ from them. Ignored files stay too, and repositories inside this one other than its submodules.
+///
+/// Git refuses, and changes nothing, if a file changes after it was kept.
+pub fn restore(folder: str, name: str, before: str) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    checkpoint(folder, before)?
+    let places: Vec<str> = [folder.clone()]
+    for part in crucibled.parts.having(folder, name)? { places.push(part.folder.clone()) }
+    for place in places { if staged(place, before)? is .None { fail crucibled.Refusal.because(.Merging) } }
+    for place in places {
+        replace(place, before, name)?
+        if staged(place, name)? is .Some(index) { stage(place, index)? }
+    }
+}
+
+/// The tree of what was in the index at a checkpoint, if that could be kept.
+pub fn staged(folder: str, name: str) -> Option<str> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    crucibled.git.found(folder, ["rev-parse", "--verify", "--quiet", "$name^2^{tree}"])?
+}
+
+pub fn stage(folder: str, tree: str) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    crucibled.git.run(folder, ["read-tree", tree.clone()])?.done()?
+    // Says which files differ, which is no failure.
+    let _ = crucibled.git.run(folder, ["update-index", "-q", "--refresh"])?
+}
+
+/// Changes the files in `folder` from the tree `before`, which is how they are now, to the tree `name`.
+pub fn replace(folder: str, before: str, name: str) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let scratch = crucibled.scratch.Scratch.new(folder, false, "")?
+    defer crucibled.scratch.Scratch.close(move scratch)
+    scratch.add_whole()?
+    // Git would replace ignored files without a word, and no checkpoint has them.
+    let added = scratch.run(["diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", before.clone(), name.clone(), "--"])?
+    for path in crucibled.git.names(added.whole_text()?) {
+        let there = try { let _ = std.sys.Fs.lstat(std.path.join(folder, path))?; true } catch { std.sys.IoError { .. } => false }
+        if there { fail crucibled.git.trouble("$path is ignored now and would be replaced") }
+    }
+    scratch.run(["read-tree", "-m", "-u", before.clone(), name.clone()])?.done()?
+}
+
+/// Lines in a row that differ, as a patch shows them.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Section {
+    /// The number of its first line before and after the change. Without any there, of the line that follows.
+    pub old: u64,
+    pub new: u64,
+    pub removed: Vec<str>,
+    pub added: Vec<str>,
+}
+
+/// Makes only the files at `paths`, counted from the top of the repository, what they were in the commit or checkpoint
+/// `since`, or only one section of the one file. How everything looks now is kept under `before` first.
+pub fn discard(folder: str, since: str, paths: Vec<str>, section: Option<Section>, before: str)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    if paths.len() == 0 { fail crucibled.git.trouble("nothing was chosen") }
+    checkpoint(folder, before)?
+    let sorted = crucibled.parts.sorted(folder, since, paths)?
+    // Nothing changes before it is known that everything can.
+    let trees: Vec<str> = []
+    for it in sorted { trees.push(without(it.folder, since, it.paths, section, before)?) }
+    let at = 0u64
+    for it in sorted {
+        replace(it.folder, before, trees[at])?
+        at += 1
+        let unstage: Vec<str> = ["reset", "--quiet", "--"]
+        for path in it.paths { unstage.push(crucibled.git.at(path)) }
+        crucibled.git.run(it.folder, unstage)?.done()?
+    }
+}
+
+/// The tree of how everything in `folder` looks now, which was kept under `before`, but without these changes.
+priv fn without(folder: str, since: str, paths: Vec<str>, section: Option<Section>, before: str) -> str
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    if !crucibled.git.holds(folder, ["rev-parse", "--verify", "--quiet", "$before^2"])? { fail crucibled.Refusal.because(.Merging) }
+    let scratch = crucibled.scratch.Scratch.new(folder, false, "")?
+    defer crucibled.scratch.Scratch.close(move scratch)
+    scratch.run(["read-tree", before.clone()])?.done()?
+    let changed = crucibled.git.names(scratch.run(["diff", "--name-only", "--no-renames", "-z", before.clone(), since.clone(), "--", "."])?.whole_text()?)
+    for path in paths { if !changed.contains(path) { fail crucibled.git.trouble("$path has no changes to discard") } }
+    for path in paths {
+        let was = Entry.of(folder, since, path)?
+        if section is .Some(section) {
+            let (.Some(was), .Some(is)) = (was, Entry.of(folder, before, path)?) else { fail crucibled.Refusal.because(.Moved) }
+            is.without(folder, was, section, scratch)?.put(scratch, path)?
+            continue
+        }
+        scratch.run(["rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", crucibled.git.at(path)])?.done()?
+        // Nothing if the file is new.
+        if was is .Some(was) { was.put(scratch, path)? }
+    }
+    scratch.tree()?
+}
+
+/// A file as Git keeps it.
+pub struct Entry { pub mode: str, pub object: str }
+
+/// The file at `path`, counted from the top of the repository, in a commit.
+pub fn Entry.of(folder: str, commit: str, path: str) -> Option<Entry> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let line = crucibled.git.run(folder, ["ls-tree", "-z", "--full-tree", commit.clone(), "--", path.clone()])?.whole_text()?
+    // Mode, kind, object and, after a tab, the path.
+    let .Some((about, _)) = crucibled.git.cut(line, "\t") else { return .None }
+    let about = std.text.split(about, " ")
+    if about.len() != 3 { fail crucibled.git.trouble("could not read $path as it was") }
+    .Some(Entry { mode: about[0].clone(), object: about[2].clone() })
+}
+
+/// A file or a link, and not a folder or a submodule.
+pub fn Entry.is_file(e: Entry) -> bool { std.text.starts_with(e.mode, "100") || e.mode == "120000" }
+
+pub fn Entry.content(e: Entry, folder: str) -> std.bytes.Bytes needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let ran = crucibled.git.run(folder, ["cat-file", "blob", e.object.clone()])?
+    ran.done()?
+    ran.out
+}
+
+priv fn Entry.put(e: Entry, scratch: crucibled.scratch.Scratch, path: str) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    scratch.run(["update-index", "--add", "--cacheinfo", "${e.mode},${e.object},$path"])?.done()?
+}
+
+/// It with the section as it was. Refused if the section is not there any more.
+priv fn Entry.without(e: Entry, folder: str, was: Entry, section: Section, scratch: crucibled.scratch.Scratch) -> Entry
+    needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    // The lines alone do not say where removed ones belong, so Git has to see the same section.
+    let compared = crucibled.git.run(folder, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=0", "--inter-hunk-context=0", was.object.clone(), e.object.clone()])?
+    let head = "@@ ${place("-", section.old, section.removed.len())} ${place("+", section.new, section.added.len())} @@"
+    let listed = (std.text.split(compared.whole_text()?, "\n").find_index { it => std.text.starts_with(it, head) }) is .Some(_)
+    let .Some(content) = section.undone(was.content(folder)?, e.content(folder)?) else { fail crucibled.Refusal.because(.Moved) }
+    if !listed { fail crucibled.Refusal.because(.Moved) }
+    let file = "${scratch.dir}\\content"
+    try { std.sys.Fs.write_atomic(file, content.view_of())? } catch { std.sys.IoError { .. } => fail crucibled.git.trouble("could not write a temporary file") }
+    Entry { mode: e.mode.clone(), object: scratch.run(["hash-object", "-w", "--no-filters", "--", file])?.text()? }
+}
+
+/// Where a patch without context says that a section is.
+priv fn place(sign: str, first: u64, count: u64) -> str {
+    // Git names the line before, then.
+    if count == 0 { return "$sign${if first == 0 { 0 } else { first - 1 }},0" }
+    if count == 1 { "$sign$first" } else { "$sign$first,$count" }
+}
+
+/// `is` with the section as it was. None if the lines are others.
+priv fn Section.undone(s: Section, was: std.bytes.Bytes, is: std.bytes.Bytes) -> Option<std.bytes.Bytes> {
+    let .Some((old, old_end)) = bytes_of(was, s.old, s.removed) else { return .None }
+    let .Some((new, new_end)) = bytes_of(is, s.new, s.added) else { return .None }
+    let undone = std.bytes.Bytes.new()
+    undone.push_bytes(is.view_range(0, new))
+    undone.push_bytes(was.view_range(old, old_end))
+    undone.push_bytes(is.view_range(new_end, is.len()))
+    .Some(undone)
+}
+
+/// From where to where these lines are, the first of them being line `first`. None if there are others.
+priv fn bytes_of(content: std.bytes.Bytes, first: u64, lines: Vec<str>) -> Option<(u64, u64)> {
+    if first == 0 { return .None }
+    let length = content.len()
+    let at = 0u64
+    for _ in 1..first {
+        if at >= length { return .None }
+        at = std.num.min(std.bytes.find_byte(content, at, length, 10) + 1, length)
+    }
+    let start = at
+    for line in lines {
+        if at >= length { return .None }
+        let end = std.bytes.find_byte(content, at, length, 10)
+        if bare(std.text.from_utf8_lossy(content.view_range(at, std.num.min(end, length)))) != bare(line) { return .None }
+        at = std.num.min(end + 1, length)
+    }
+    .Some((start, at))
+}
+
+/// Without the end of the line.
+priv fn bare(line: str) -> str { line[0..std.text.rskip_bytes(line, line.len(), { it => it == 13 || it == 10 })].clone() }

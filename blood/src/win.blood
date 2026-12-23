@@ -54,6 +54,13 @@ pub shareable extern service Sys {
     fn resume(thread: u64) -> u32 = "ResumeThread";
     fn end_process(process: Option<Raw>, code: u32) -> i32 = "TerminateProcess";
     fn exit_code(process: u64, mut code: u32) -> i32 = "GetExitCodeProcess";
+    fn attributes(list: Option<Raw>, count: u32, flags: u32, mut size: u64) -> i32 = "InitializeProcThreadAttributeList";
+    fn attribute(list: Option<Raw>, flags: u32, which: u64, value: Option<Raw>, size: u64, before: Option<Raw>, after: Option<Raw>) -> i32 = "UpdateProcThreadAttribute";
+    fn forget_attributes(list: Option<Raw>) = "DeleteProcThreadAttributeList";
+    fn copy_file(@ptr from: [u16], @ptr to: [u16], only_new: i32) -> i32 = "CopyFileW";
+    fn counter(mut count: i64) -> i32 = "QueryPerformanceCounter";
+    fn own_thread() -> u32 = "GetCurrentThreadId";
+    fn post(port: u64, bytes: u32, key: u64, overlapped: Option<Raw>) -> i32 = "PostQueuedCompletionStatus";
 }
 
 /// What Windows says of a process it started.
@@ -93,6 +100,22 @@ pub fn user() -> str needs { Sys } fails { Refused } {
     // Only letters, digits and dashes.
     for i in 0..length { said.push_byte(wide.byte(i * 2)) }
     said.into_str_lossy()
+}
+
+/// A path as Windows takes it, however long it is.
+priv fn wide(path: str) -> Vec<u16> {
+    let path = std.path.normalize(path)
+    std.sys.utf8_to_utf16_nul(if path.len() > 240 && !std.text.starts_with(path, "\\\\") { "\\\\?\\$path" } else { path })
+}
+
+/// Copies a file with the time it was changed. False if that does not work.
+pub fn copy(from: str, to: str) -> bool needs { Sys } { Sys.copy_file(wide(from), wide(to), 0) != 0 }
+
+/// A name that nothing else has now.
+pub fn unique() -> str needs { Sys } {
+    let count: i64 = 0
+    let _ = Sys.counter(mut count)
+    "${Sys.own_id()}-${Sys.own_thread()}-$count"
 }
 
 /// Room that stays where it is while Windows reads into it or writes from it: what it needs to know about each of the
@@ -206,6 +229,18 @@ pub fn Port.new() -> Port needs { Sys } fails { Refused } {
     Port { handle, entries: Vec.filled(MOST * 4, 0u64), keys: 0 }
 }
 
+/// Nobody waits at it any more.
+pub fn Port.close(p: Port) needs { Sys } { let _ = Sys.close_handle(p.handle) }
+
+/// Lets another thread say that there is something to do.
+@derive(Copy)
+pub struct Bell { priv port: u64, pub key: u64 }
+
+pub fn Port.bell(mut p: Port) -> Bell { Bell { port: p.handle, key: p.key() } }
+
+/// An arrival with its key comes to the port.
+pub fn Bell.ring(b: Bell) needs { Sys } { let _ = Sys.post(b.port, 0, b.key, .None) }
+
 /// Waits until something is done, or `most` milliseconds have passed. How many things are done.
 pub fn Port.wait(mut p: Port, most: Option<u64>) -> u64 needs { Sys } fails { Refused } {
     let got: u32 = 0
@@ -309,11 +344,12 @@ priv struct Pair { pipe: Pipe, theirs: u64 }
 
 priv fn pair(mut port: Port, way: Way, room: u64) -> Pair needs { Sys } fails { Refused } {
     let key = port.key()
-    let name = held(std.sys.utf8_to_utf16_nul("\\\\.\\pipe\\crucible-agent-${Sys.own_id()}-$key"))?
+    // Every port counts its own keys.
+    let units = std.sys.utf8_to_utf16_nul("\\\\.\\pipe\\crucible-agent-${Sys.own_id()}-${port.handle}-$key")
+    let name = held(units)?
     defer let_go(name)
     // It is the first and only one, does not wait, and takes nobody from another computer.
     let (mode, access): (u32, u32) = if way == .In { (0x4008_0002, 0x8000_0000) } else { (0x4008_0001, 0x4000_0000) }
-    let units = std.sys.utf8_to_utf16_nul("\\\\.\\pipe\\crucible-agent-${Sys.own_id()}-$key")
     let ours = Sys.create_named_pipe(units, mode, 8, 1, room.to_u32(), room.to_u32(), 0, .None)
     if ours == NO_HANDLE { fail refused("CreateNamedPipeW") }
     errdefer { let _ = Sys.close_handle(ours) }
@@ -325,6 +361,29 @@ priv fn pair(mut port: Port, way: Way, room: u64) -> Pair needs { Sys } fails { 
     if Sys.create_port(ours, port.handle, key, 0) == 0 { fail refused("CreateIoCompletionPort") }
     let room = if way == .In { Room.new(0, room)? } else { Room.new(room, 0)? }
     Pair { pipe: Pipe { key, handle: ours, room, reading: false, writing: false, open: true }, theirs }
+}
+
+/// One thing more that a process is started with.
+@derive(Copy)
+priv struct Attributes { at: u64 }
+
+priv const HANDLES: u64 = 0x2_0002
+
+priv fn Attributes.new(which: u64, value: u64, size: u64) -> Attributes needs { Sys } fails { Refused } {
+    let length: u64 = 0
+    // Fails, and says how much it needs.
+    let _ = Sys.attributes(.None, 1, 0, mut length)
+    let at = addr(Sys.allocate(Sys.heap(), 8, length))
+    if at == 0 { fail Refused { what: "HeapAlloc", code: 8 } }
+    errdefer let_go(at)
+    if Sys.attributes(raw(at), 1, 0, mut length) == 0 { fail refused("InitializeProcThreadAttributeList") }
+    if Sys.attribute(raw(at), 0, which, raw(value), size, .None, .None) == 0 { fail refused("UpdateProcThreadAttribute") }
+    Attributes { at }
+}
+
+priv fn Attributes.free(a: Attributes) needs { Sys } {
+    Sys.forget_attributes(raw(a.at))
+    let_go(a.at)
 }
 
 /// A process that the daemon talks to. Whatever it starts ends with it, and all of it ends with the daemon.
@@ -372,12 +431,18 @@ pub fn Process.start(mut port: Port, line: str, folder: str, environment: Vec<st
     defer let_go(folder)
     let environment = held(std.sys.win_build_env_block(environment))?
     defer let_go(environment)
+    // It gets these alone. Other threads may start something at the same moment, and what holds the end of a pipe that
+    // is not its own keeps it open.
+    let handles = held_words([input.theirs, output.theirs, errors.theirs])?
+    defer let_go(handles)
+    let list = Attributes.new(HANDLES, handles, 24)?
+    defer list.free()
     // Its size, that it has these three handles, and them.
-    let startup = held_words([104, 0, 0, 0, 0, 0, 0, 0x100_0000_0000, 0, 0, input.theirs, output.theirs, errors.theirs])?
+    let startup = held_words([112, 0, 0, 0, 0, 0, 0, 0x100_0000_0000, 0, 0, input.theirs, output.theirs, errors.theirs, list.at])?
     defer let_go(startup)
     let started = Started { process: 0, thread: 0, pid: 0, thread_id: 0 }
     // No window, an environment in UTF-16, and not running before it is in the job.
-    if Sys.create_process(.None, raw(line), .None, .None, 1, 0x0800_0404, raw(environment), raw(folder), raw(startup), mut started) == 0 {
+    if Sys.create_process(.None, raw(line), .None, .None, 1, 0x0808_0404, raw(environment), raw(folder), raw(startup), mut started) == 0 {
         fail refused("CreateProcessW")
     }
     defer { let _ = Sys.close_handle(started.thread) }
@@ -404,11 +469,23 @@ pub fn Process.end(p: Process) needs { Sys } { let _ = Sys.end_job(p.job, 1) }
 /// Nobody waits for it any more.
 pub fn Process.close(mut p: Process) needs { Sys } {
     p.end()
+    p.drop()
+}
+
+priv fn Process.drop(mut p: Process) needs { Sys } {
     p.input.close()
     p.output.close()
     p.errors.close()
     let _ = Sys.close_handle(p.handle)
     let _ = Sys.close_handle(p.job)
+}
+
+/// Lets what it started live on, such as Git that tidies up behind everybody's back.
+priv fn Process.release(p: Process) needs { Sys } fails { Refused } {
+    let limits: Vec<u64> = Vec.filled(18, 0u64)
+    let limits = held_words(limits)?
+    defer let_go(limits)
+    let _ = Sys.set_job(p.job, 9, raw(limits), 144)
 }
 
 /// Whether nothing of it is left that Windows still writes to.
@@ -422,4 +499,103 @@ pub fn Process.forget(mut p: Process, it: Arrival) needs { Sys } {
     if it.key == p.input.key { let _ = p.input.done(it) }
     if it.key == p.output.key { let _ = p.output.done(it) }
     if it.key == p.errors.key { let _ = p.errors.done(it) }
+}
+
+/// How a program ran that was only started to hear what it says.
+pub struct Ran {
+    pub code: u32,
+    pub out: std.bytes.Bytes,
+    pub errors: std.bytes.Bytes,
+    /// It said no more than was asked for. Otherwise it was ended, and nobody knows how it would have.
+    pub whole: bool,
+}
+
+/// What a program may cost.
+@derive(Copy)
+pub struct Limits { pub milliseconds: u64, pub bytes: u64 }
+
+/// So much is kept of what a program complains about.
+priv const COMPLAINTS: u64 = 1_048_576
+
+/// What a program is started with. `input` is all that it can read.
+pub struct Order { pub line: str, pub folder: str, pub environment: Vec<str>, pub input: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+priv struct Running { process: Process, ran: Ran, sent: u64, ended: bool }
+
+/// Runs these programs at the same time, each to its end, and gives back what they say in the same order. Only this
+/// thread waits for them. One that takes too long or cannot be started ends all of them.
+pub fn run(orders: Vec<Order>, limits: Limits) -> Vec<Ran> needs { Sys, std.sys.Clock } fails { Refused } {
+    let port = Port.new()?
+    defer port.close()
+    let all: Vec<Running> = []
+    let failed: Option<Refused> = try {
+        let due = std.sys.Clock.now() + limits.milliseconds * 1_000_000
+        for it in orders {
+            let process = Process.start(mut port, it.line, it.folder, it.environment)?
+            all.push(Running { process, ran: Ran { code: 0, out: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new(), whole: true }, sent: 0, ended: false })
+            let at = all.len() - 1
+            all[at].begin(it.input)
+        }
+        while (all.find_index { it => !it.is_over() }) is .Some(_) {
+            let now = std.sys.Clock.now()
+            if now >= due { fail Refused { what: "the time it may take", code: TIMED_OUT } }
+            for i in 0..port.wait(.Some((due - now) / 1_000_000 + 1))? {
+                let arrival = port.arrival(i)
+                let .Some(at) = all.find_index { it => it.process.has(arrival) } else { continue }
+                all[at].arrived(arrival, orders[at].input, limits.bytes)
+            }
+        }
+        .None
+    } catch { Refused { what, code } => .Some(Refused { what, code }) }
+    for it in mut all {
+        if failed is .None && it.ran.whole { let _ = try { it.process.release()? } catch { Refused { .. } => () } } else { it.process.end() }
+        it.process.drop()
+    }
+    // Windows may still write to their memory.
+    while (all.find_index { it => !it.process.is_gone() }) is .Some(_) {
+        let got = port.wait(.Some(5000))?
+        if got == 0 { break }
+        for i in 0..got {
+            let arrival = port.arrival(i)
+            for it in mut all { it.process.forget(arrival) }
+        }
+    }
+    if failed is .Some(why) { fail Refused { what: why.what.clone(), code: why.code } }
+    let ran: Vec<Ran> = []
+    for it in move all { ran.push(it.ran) }
+    ran
+}
+
+priv fn Running.is_over(r: Running) -> bool { !r.ran.whole || r.ended && !r.process.output.is_open() && !r.process.errors.is_open() }
+
+priv fn Running.begin(mut r: Running, input: std.bytes.Bytes) needs { Sys } {
+    if !r.process.output.read() { r.process.output.close() }
+    if !r.process.errors.read() { r.process.errors.close() }
+    if input.len() == 0 || !r.process.input.write(input) { r.process.input.close() }
+}
+
+priv fn Running.arrived(mut r: Running, it: Arrival, input: std.bytes.Bytes, most: u64) needs { Sys } {
+    if it.key == r.process.output.key {
+        if r.process.output.done(it) is .Read { bytes } {
+            r.process.output.take(bytes, mut r.ran.out)
+            if r.ran.out.len() > most {
+                r.ran.out.truncate(most)
+                r.ran.whole = false
+                r.process.output.close()
+            } else if !r.process.output.read() { r.process.output.close() }
+        } else { r.process.output.close() }
+    } else if it.key == r.process.errors.key {
+        if r.process.errors.done(it) is .Read { bytes } {
+            if r.ran.errors.len() < COMPLAINTS { r.process.errors.take(bytes, mut r.ran.errors) }
+            if !r.process.errors.read() { r.process.errors.close() }
+        } else { r.process.errors.close() }
+    } else if it.key == r.process.input.key {
+        if r.process.input.done(it) is .Written { bytes } {
+            r.sent += bytes
+            if r.sent == input.len() || !r.process.input.write(input.view_range(r.sent, input.len())) { r.process.input.close() }
+        } else { r.process.input.close() }
+    } else if r.process.ended(it) is .Some(code) {
+        r.ran.code = code
+        r.ended = true
+    }
 }

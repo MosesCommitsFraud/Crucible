@@ -9,7 +9,12 @@ pub fn invalid(message: str) -> Refusal { Refusal { kind: "invalid", message: me
 pub fn conflict(message: str) -> Refusal { Refusal { kind: "conflict", message: message.clone() } }
 
 @derive(Copy)
-pub enum Reason { Broken, NoThread, NoProject, NoAccount, KnownProject, ThreadsLeft, Running, Untrusted, NothingRuns, NotQueued, Closed, SessionEnded }
+pub enum Reason {
+    Broken, NoThread, NoProject, NoAccount, KnownProject, ThreadsLeft, Running, Untrusted, NothingRuns, NotQueued, Closed, SessionEnded, NotKept, NoWorktree, Placing, NoFolder,
+    Merging, CreditsAgent, NotOffered, NoServer, NoBranch, NoCommit, Behind, Protected, LargeFile, PrivateEmail, NoPermission, NoSignIn, Diverged,
+    NoFile, Moved, NoFit, FileExists, FolderTaken, NoParent, Stopped, NoTerminal, TooManyTerminals, NoProgram, NoAction, TooLargeToCopy, Working,
+    Unsaved, Open, NoStart,
+}
 
 pub fn Refusal.because(reason: Reason) -> Refusal {
     let (name, kind, message) = match reason {
@@ -25,6 +30,39 @@ pub fn Refusal.because(reason: Reason) -> Refusal {
         .NotQueued => ("not_queued", "conflict", "this message is no longer queued"),
         .Closed => ("closed", "conflict", "this request is no longer open"),
         .SessionEnded => ("session_ended", "conflict", "the session that asked has ended"),
+        .NotKept => ("not_kept", "not_found", "this state of the files was not kept"),
+        .NoWorktree => ("no_worktree", "conflict", "this thread has no worktree of its own"),
+        .Placing => ("placing", "conflict", "another worktree is being made or removed"),
+        .NoFolder => ("no_folder", "not_found", "this thread's folder does not exist"),
+        .Merging => ("merging", "conflict", "finish or abort the merge in this folder first"),
+        .CreditsAgent => ("credits_agent", "conflict", "the message names an agent as an author"),
+        .NotOffered => ("not_offered", "invalid", "the server of this project does not offer that"),
+        .NoServer => ("no_server", "conflict", "this repository has no server to push to"),
+        .NoBranch => ("no_branch", "conflict", "no branch is checked out"),
+        .NoCommit => ("no_commit", "not_found", "this commit does not exist"),
+        .Behind => ("behind", "conflict", "the server has newer commits on this branch"),
+        .Protected => ("protected", "not_allowed", "the branch is protected on the server"),
+        .LargeFile => ("large_file", "conflict", "a commit holds a file that is too large for the server"),
+        .PrivateEmail => ("private_email", "not_allowed", "a commit shows an email address that is private on GitHub"),
+        .NoPermission => ("no_permission", "not_allowed", "this account may not push to this repository"),
+        .NoSignIn => ("no_sign_in", "not_allowed", "Git could not sign in to the server"),
+        .Diverged => ("diverged", "conflict", "the branch and its branch on the server went apart"),
+        .NoFile => ("no_file", "not_found", "this file does not exist"),
+        .Moved => ("moved", "conflict", "the file has changed since"),
+        .NoFit => ("no_fit", "conflict", "the changes do not fit the files there"),
+        .FileExists => ("file_exists", "conflict", "there is already a file with this name"),
+        .FolderTaken => ("folder_taken", "conflict", "there is already something in this place"),
+        .NoParent => ("no_parent", "not_found", "the folder it should be in does not exist"),
+        .Stopped => ("stopped", "conflict", "it was stopped"),
+        .NoTerminal => ("no_terminal", "not_found", "this terminal does not exist"),
+        .TooManyTerminals => ("too_many_terminals", "conflict", "close a terminal first"),
+        .NoProgram => ("no_program", "not_found", "this program is not installed here"),
+        .TooLargeToCopy => ("too_large_to_copy", "invalid", "this file is too large to copy"),
+        .Working => ("working", "conflict", "an agent is working there"),
+        .Unsaved => ("unsaved", "conflict", "not everything in it is saved"),
+        .Open => ("open", "conflict", "a terminal is open there"),
+        .NoStart => ("no_start", "conflict", "the commit the work started from is not in this repository, nor on its server"),
+        .NoAction => ("no_action", "not_found", "this project has no such action"),
     }
     Refusal { kind, message, reason: .Some(name) }
 }

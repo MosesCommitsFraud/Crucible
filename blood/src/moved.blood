@@ -1,0 +1,24 @@
+/// What happens to threads because of their files.
+namespace crucibled.state
+
+/// The files in a folder went back to an earlier state. An agent without a session has seen none yet.
+pub fn State.restored(s: State, folder: str) -> Decision {
+    s.changed({ it => it.workdir == folder && it.native is .Some(_) && !it.restored }, { it => crucibled.model.Thread { restored: true, ..it.clone() } })
+}
+
+pub fn State.ran_on(s: State, thread: str, branch: Option<str>) -> Decision {
+    s.changed({ it => it.id == thread && it.ran_on != branch }, { it => crucibled.model.Thread { ran_on: branch.clone(), ..it.clone() } })
+}
+
+/// Others may work in the same worktree.
+pub fn State.branched(s: State, thread: str, was: str, branch: str) -> Decision {
+    let .Some(kept) = s.threads.get_view(thread) else { return Decision.new() }
+    let folder = kept.it.workdir.clone()
+    s.changed({ it => it.workdir == folder && it.branch == Option.Some(was.clone()) }, { it => crucibled.model.Thread { branch: .Some(branch.clone()), ..it.clone() } })
+}
+
+priv fn State.changed(s: State, which: |crucibled.model.Thread| -> bool, how: |crucibled.model.Thread| -> crucibled.model.Thread) -> Decision {
+    let d = Decision.new()
+    s.threads.for_each { _, kept => if which(kept.it) { record(mut d, how(kept.it)) } }
+    d
+}

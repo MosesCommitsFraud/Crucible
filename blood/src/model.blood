@@ -149,6 +149,8 @@ pub struct Thread {
     pub lost: bool = false,
     /// What went on in the background when a session ended by itself.
     @std.Json(omit_empty: true, default: true) pub dropped: Vec<Background>,
+    /// The branch its folder was on when it last worked there, if it has none of its own.
+    @std.Json(omit_empty: true) pub ran_on: Option<str>,
     pub generation: u64 = 0,
     pub created: u64,
     pub updated: u64,

@@ -1,0 +1,191 @@
+/// What takes longer than the loop may wait, such as everything that asks Git. A few workers do it, and the loop only
+/// passes their answers on.
+namespace crucibled.desk
+
+/// Where something is done, as the state says it.
+pub struct Place {
+    pub folder: str,
+    pub thread: str = "",
+    /// What the thread's own worktree branched off from.
+    pub repository: Option<str> = Option.None,
+    pub base: Option<str> = Option.None,
+    /// The project may run programs of its own.
+    pub trusted: bool = false,
+    /// A thread works in there right now.
+    pub busy: bool = false,
+    /// The turn that is asked about still runs.
+    pub running: bool = false,
+}
+
+/// How something gets along with what else happens in a folder.
+@derive(Copy, std.Eq)
+pub enum Way {
+    /// Reads what is there now.
+    Look,
+    /// Reads what was kept, and so waits for what is being kept.
+    Recall,
+    /// Keeps how the files are now, one after the other.
+    Keep,
+    /// Changes files or commits. Turns wait for it.
+    Change,
+}
+
+priv fn in_the_way(one: Way, other: Way) -> bool {
+    match one {
+        .Look => false,
+        .Recall => other == .Keep,
+        .Keep => other != .Look,
+        .Change => other == .Keep || other == .Change,
+    }
+}
+
+pub struct Use { folder: str, way: Way }
+
+pub enum Work {
+    /// What a client asked.
+    Answer { client: u64, id: u64, call: str, payload: std.bytes.Bytes },
+    /// Keeps how the files are when a turn begins or ends.
+    Keep { turn: str, moment: str },
+    /// Makes sure that a turn can begin: that its folder is there, and that it is kept how the files are.
+    Prepare { turn: str },
+}
+
+pub struct Job { pub number: u64, pub place: Place, pub work: Work, uses: Vec<Use> }
+
+/// What the loop does with the result besides passing it on.
+pub enum Then {
+    Nothing,
+    /// The files of a folder went back to an earlier state.
+    Restored { folder: str },
+    /// A branch has another name now.
+    Branched { thread: str, was: str, branch: str },
+    /// What a thread worked on.
+    RanOn { thread: str, branch: Option<str> },
+    /// The turn can begin.
+    Ready { kept: bool },
+}
+
+pub struct Done {
+    pub number: u64,
+    /// Who hears `frame`.
+    pub client: u64 = 0,
+    pub frame: std.bytes.Bytes = std.bytes.Bytes.new(),
+    pub then: Then = Then.Nothing,
+    /// Goes to the log.
+    pub said: str = "",
+}
+
+/// What waits and what is being done. Only the loop has it.
+pub struct Desk { priv waiting: Vec<Job>, priv running: Vec<(u64, Vec<Use>)>, priv last: u64 }
+
+pub fn Desk.new() -> Desk { Desk { waiting: [], running: [], last: 0 } }
+
+/// Takes something in, and says its number.
+pub fn Desk.add(mut d: Desk, move place: Place, way: Way, move work: Work) -> u64 {
+    d.last += 1
+    let uses: Vec<Use> = [Use { folder: std.text.lower(std.path.normalize(place.folder)), way }]
+    d.waiting.push(Job { number: d.last, place, work, uses })
+    d.last
+}
+
+/// What can begin now.
+pub fn Desk.next(mut d: Desk) -> Vec<Job> {
+    let ready: Vec<Job> = []
+    let waiting: Vec<Job> = []
+    for job in move std.mem.take(mut d.waiting) {
+        let free = d.running.find_index { it => clash(it.1, job.uses) } is .None && waiting.find_index { it => clash(it.uses, job.uses) } is .None
+        if free {
+            d.running.push((job.number, job.uses.map { it => Use { folder: it.folder.clone(), way: it.way } }))
+            ready.push(move job)
+        } else { waiting.push(move job) }
+    }
+    d.waiting = waiting
+    ready
+}
+
+priv fn clash(one: Vec<Use>, other: Vec<Use>) -> bool {
+    for a in one { for b in other { if a.folder == b.folder && in_the_way(a.way, b.way) { return true } } }
+    false
+}
+
+pub fn Desk.is_busy(d: Desk) -> bool { d.running.len() > 0 }
+
+pub fn Desk.done(mut d: Desk, number: u64) {
+    if (d.running.find_index { it => it.0 == number }) is .Some(at) { let _ = d.running.swap_remove(at) catch { std.NotFound { .. } => return } }
+}
+
+/// Drops what has not begun yet. False if it has.
+pub fn Desk.drop(mut d: Desk, number: u64) -> bool {
+    let .Some(at) = d.waiting.find_index { it => it.number == number } else { return false }
+    let _ = d.waiting.remove(at) catch { std.NotFound { .. } => return false }
+    true
+}
+
+/// How a call is done, if it is one for the workers. None for all others.
+pub fn way_of(call: str) -> Option<Way> {
+    match call {
+        "repository" | "tracking" | "outgoing" | "uncommitted" | "names" | "files_at" | "file_at" | "history" | "steps" | "blame" | "commit_diff" => .Some(.Look),
+        "files" | "project_files" | "ignored_files" | "take_file" | "place_file" | "search" | "file" | "file_part" | "create_file" | "move_file" | "save_file" => .Some(.Look),
+        "changes" | "compared" => .Some(.Look),
+        "changes_since" => .Some(.Recall),
+        "restore" | "discard" | "commit" | "commit_part" | "push" | "catch_up" | "switch" | "init_repository" | "sync" | "go_back" => .Some(.Change),
+        _ => .None,
+    }
+}
+
+/// Whether a call is about the folder of a thread. The others are about that of a project.
+pub fn is_of_thread(call: str) -> bool {
+    match call {
+        "outgoing" | "uncommitted" | "files" | "search" | "file" | "file_part" | "create_file" | "move_file" | "save_file" => true,
+        "changes" | "compared" | "changes_since" | "restore" | "discard" | "commit" | "commit_part" | "push" | "catch_up" => true,
+        _ => false,
+    }
+}
+
+/// One of them. Ends when there is nothing more to be done and nothing will come.
+pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, bell: crucibled.win.Bell)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    loop {
+        let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => return }
+        done.send(move job.carry_out())
+        bell.ring()
+    }
+}
+
+priv fn Job.carry_out(move job: Job) -> Done needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let Job { number, place, work, .. } = move job
+    match move work {
+        .Answer { client, id, call, payload } => {
+            let frame = std.bytes.Bytes.new()
+            let refused = try {
+                let then = crucibled.answers.answer(call, payload.view_of(), id, place, mut frame)?
+                return Done { number, client, frame, then }
+            } catch {
+                crucibled.Refusal { kind, message, reason } => crucibled.Refusal { kind, message, reason },
+                std.json.Bad { expected, .. } => crucibled.invalid("malformed control message: $expected is missing"),
+            }
+            let said = "refused `$call`: ${refused.message}"
+            // Of an answer that was begun, nothing may stay.
+            let frame = std.bytes.Bytes.new()
+            crucibled.messages.refuse(mut frame, id, refused)
+            Done { number, client, frame, said }
+        },
+        .Keep { turn, moment } => {
+            let said = kept(place, crucibled.keep.of_turn(place.thread, turn, moment))
+            let branch = crucibled.past.branch(place.folder) catch { crucibled.Refusal { .. } => return Done { number, said } }
+            // One in a worktree of its own stays on the branch of that.
+            if place.repository is .Some(_) { return Done { number, said } }
+            Done { number, said, then: .RanOn { thread: place.thread, branch } }
+        },
+        .Prepare { turn } => {
+            let said = kept(place, crucibled.keep.of_turn(place.thread, turn, "start"))
+            Done { number, then: .Ready { kept: said == "" }, said }
+        },
+    }
+}
+
+/// Says what went wrong, or nothing.
+priv fn kept(place: Place, name: str) -> str needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } {
+    try { crucibled.keep.checkpoint(place.folder, name)? } catch { crucibled.Refusal { message, .. } => return "no checkpoint $name: $message" }
+    ""
+}

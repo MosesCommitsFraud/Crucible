@@ -14,7 +14,9 @@ pub linear struct Engine {
     pub broken: bool,
     /// What is still to be done outside.
     pub todo: Vec<crucibled.state.Effect>,
-    priv ids: crucibled.model.Ids,
+    /// When the files of a thread are to be kept, now that a turn began or ended.
+    pub moments: Vec<Moment>,
+    ids: crucibled.model.Ids,
 }
 
 /// The only account a thread can be made with.
@@ -24,7 +26,7 @@ pub fn Engine.open(folder: str, log: str) -> Engine needs { std.sys.Fs, std.sys.
     let store = crucibled.store.Store.open(folder, now())?
     errdefer crucibled.store.Store.close(move store)
     let state = store.load()?
-    Engine { state, store: move store, usual: crucibled.overview.Usual.new(), folder: folder.clone(), log: log.clone(), news: [], broken: false, todo: [], ids: crucibled.model.Ids.new() }
+    Engine { state, store: move store, usual: crucibled.overview.Usual.new(), folder: folder.clone(), log: log.clone(), news: [], broken: false, todo: [], moments: [], ids: crucibled.model.Ids.new() }
 }
 
 pub fn Engine.close(move e: Engine) needs { std.sys.Fs } {
@@ -97,7 +99,7 @@ priv fn Engine.placed(e: Engine, move command: crucibled.state.Command) -> cruci
 }
 
 /// Trust was given to a folder, not to whatever may take its place later.
-priv fn Engine.look_at(mut e: Engine, project: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+fn Engine.look_at(mut e: Engine, project: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
     let .Some(kept) = e.state.projects.get_view(project) else { return }
     // A folder that is not there, such as one on a drive, may come back as it was.
     let folder = try {
@@ -127,6 +129,12 @@ fn Engine.step(mut e: Engine, given: Option<crucibled.store.Given>, move decisio
     }
     let at = 0u64
     for event in move events {
+        if event is .Turn(turn) {
+            // One that a user began is kept before its agent hears of it.
+            let begins = turn.on_its_own && !turn.compacts && !(e.state.turns.get_view(turn.thread) is .Some(last) && last.it.id == turn.id)
+            if begins { e.moments.push(Moment { thread: turn.thread.clone(), turn: turn.id.clone(), ends: false }) }
+            if turn.ended is .Some(_) { e.moments.push(Moment { thread: turn.thread.clone(), turn: turn.id.clone(), ends: true }) }
+        }
         e.state.apply(move event, written[at].record.clone())
         at += 1
         e.news.push(crucibled.store.Numbered { seq: seq + at, event: written[at - 1].event.clone() })

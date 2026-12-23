@@ -1,0 +1,205 @@
+/// A copy of Git's index to work with, so that the user's own stays as it is, and what differs according to it.
+namespace crucibled.scratch
+
+/// What changed in a folder, as a patch.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Changes {
+    pub patch: str,
+    /// There was more than fits. The patch ends with a whole file.
+    pub cut: bool,
+    /// Folders whose files are not in it, since they have a repository of their own.
+    @std.Json(omit_empty: true, default: true) pub apart: Vec<str>,
+}
+
+/// The longest patch anybody gets to see.
+pub const LONGEST: u64 = 2_097_152
+
+/// Removed with [[Scratch.close]].
+pub linear struct Scratch {
+    pub folder: str,
+    /// The temporary folder that all of it is in.
+    pub dir: str,
+    /// Where the folder is in its repository, with a slash behind it.
+    pub within: str,
+    priv environment: Vec<str>,
+    /// Nothing of it stays in the repository.
+    priv traceless: bool,
+    /// What the paths in a patch begin with.
+    priv prefix: str,
+}
+
+/// On its own, Git does not wait until a reference is on the disk. After a power cut it could be empty, and then Git
+/// finds fault with the whole repository. All objects are waited for together.
+pub fn lasting() -> Vec<str> { ["-c", "core.fsync=objects,reference", "-c", "core.fsyncMethod=batch"] }
+
+/// With `traceless`, new objects go into the temporary folder too. `prefix` is what the paths in patches begin with,
+/// as they are seen from the repository around this one.
+pub fn Scratch.new(folder: str, traceless: bool, prefix: str) -> Scratch needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let found = crucibled.git.lines(crucibled.git.run(folder, ["rev-parse", "--show-prefix", "--git-path", "index", "--git-path", "objects"])?.whole_text()?)
+    let original = std.path.join(folder, found[1])
+    let dir = temporary()?
+    errdefer remove(dir)
+    let index = "$dir\\index"
+    // Git only looks into a file that changed in the same second if the index is not newer than that, and a copy is as
+    // old as what it was made of.
+    if (std.sys.Fs.exists(original) catch { std.sys.IoError { .. } => false }) && !crucibled.win.copy(original, index) {
+        fail crucibled.git.trouble("could not copy Git's index")
+    }
+    let environment: Vec<str> = ["GIT_INDEX_FILE=$index"]
+    if traceless {
+        let known = std.path.join(folder, found[2])
+        try { std.sys.Fs.make_dir_all("$dir\\objects")? } catch { std.sys.IoError { .. } => fail crucibled.git.trouble("could not make a temporary folder") }
+        // A path with the list's own separator in it cannot be handed over. Git then cleans up later.
+        if !std.text.contains(known, ";") { environment.append_move(["GIT_OBJECT_DIRECTORY=$dir\\objects", "GIT_ALTERNATE_OBJECT_DIRECTORIES=$known"]) }
+    }
+    Scratch { folder: folder.clone(), dir, within: found[0].clone(), environment, traceless, prefix: prefix.clone() }
+}
+
+pub fn Scratch.close(move s: Scratch) needs { std.sys.Fs } {
+    let Scratch { dir, .. } = move s
+    remove(dir)
+}
+
+priv fn remove(dir: str) needs { std.sys.Fs } { try { std.sys.Fs.remove_tree(dir)? } catch { std.sys.IoError { .. } => () } }
+
+/// A new folder that nobody else has.
+pub fn temporary() -> str needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let dir = "${crucibled.git.Git.scratch()}\\crucible-${crucibled.win.unique()}"
+    try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => fail crucibled.git.trouble("could not make a temporary folder") }
+    dir
+}
+
+pub fn Scratch.ask(s: Scratch, arguments: Vec<str>) -> crucibled.git.Ask {
+    // Told to be strict about the ends of lines, Git would take nothing at all because of a single file.
+    let all: Vec<str> = ["-c", "core.safecrlf=false"]
+    // What goes away again need not be on the disk.
+    all.append_move(if s.traceless { ["-c", "core.fsync=none"] } else { lasting() })
+    all.append_cloned(arguments)
+    crucibled.git.Ask { folder: s.folder.clone(), arguments: all, environment: s.environment.clone() }
+}
+
+pub fn Scratch.run(s: Scratch, arguments: Vec<str>) -> crucibled.win.Ran needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    crucibled.git.one(s.ask(arguments))?
+}
+
+priv fn everything() -> Vec<str> { ["add", "--all", "--ignore-errors", "--", "."] }
+
+/// Tells the copy about every file that is not ignored. What Git cannot take, such as a repository without a commit
+/// inside this one, is left out.
+pub fn Scratch.add(s: Scratch) needs { crucibled.git.Git } fails { crucibled.Refusal } { let _ = s.run(everything())? }
+
+/// The same where it matters that nothing else is missing.
+pub fn Scratch.add_whole(s: Scratch) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let added = s.run(everything())?
+    // It goes on after what it cannot take, and says so with a one.
+    if added.code != 1 { added.done()? }
+}
+
+/// The tree with the content of this copy.
+pub fn Scratch.tree(s: Scratch) -> str needs { crucibled.git.Git } fails { crucibled.Refusal } { s.run(["write-tree"])?.text()? }
+
+/// `range` is two commits, or `--cached` and the commit to compare this copy with. If it fits, the patch has the
+/// changed files as a whole, so that a reader can unfold what stayed the same.
+pub fn Scratch.diff(s: Scratch, range: Vec<str>, ignore_space: bool) -> Changes needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let whole = s.patch(range, ignore_space, "--unified=1000000")?
+    if whole.cut { s.patch(range, ignore_space, "--unified=3")? } else { whole }
+}
+
+priv fn Scratch.patch(s: Scratch, range: Vec<str>, ignore_space: bool, context: str) -> Changes needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    // The user's settings for diffs are meant for people, not for a program that reads them.
+    let arguments: Vec<str> = [
+        "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames",
+        "--src-prefix=a/${s.prefix}", "--dst-prefix=b/${s.prefix}", context.clone(),
+    ]
+    if ignore_space { arguments.push("--ignore-all-space") }
+    arguments.append_cloned(range)
+    arguments.append_move(["--", "."])
+    // Nobody gets to see more, and it could be more than fits into memory.
+    for ran in move crucibled.git.Git.answer([s.ask(arguments)], LONGEST)? {
+        if ran.whole { ran.done()? }
+        return clip(ran.out.into_str_lossy(), ran.whole)
+    }
+    fail crucibled.git.trouble("could not run git")
+}
+
+/// Not more than fits of a patch, and only whole files unless it is `whole`.
+pub fn clip(move patch: str, whole: bool) -> Changes {
+    if whole && patch.len() <= LONGEST { return Changes { patch, cut: false, apart: [] } }
+    let end = std.num.min(patch.len(), LONGEST)
+    while end > 0 && !patch.is_char_boundary(end) { end -= 1 }
+    let last = std.text.rfind(patch[0..end], "\ndiff --git ") catch { std.NotFound { .. } => return Changes { patch: "", cut: true, apart: [] } }
+    Changes { patch: patch[0..last + 1].clone(), cut: true, apart: [] }
+}
+
+/// What changed in a part of the folder too.
+pub fn Changes.join(mut c: Changes, more: Changes) {
+    c.patch.push(more.patch)
+    c.cut = c.cut || more.cut
+}
+
+pub fn Changes.fitting(move c: Changes) -> Changes {
+    let Changes { patch, cut, apart } = move c
+    if patch.len() <= LONGEST { Changes { patch, cut, apart } } else { clip(patch, false) }
+}
+
+/// Everything in `folder` that differs from the commit `since`: committed or not, new files included, ignored ones not.
+/// Changes nothing, not even Git's index.
+pub fn changes(folder: str, since: str, ignore_space: bool) -> Changes needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let all = changes_in(folder, "", since, ignore_space)?
+    for part in crucibled.parts.having(folder, since)? { all.join(changes_in(part.folder, part.prefix, since, ignore_space)?) }
+    all.fitting()
+}
+
+priv fn changes_in(folder: str, prefix: str, since: str, ignore_space: bool) -> Changes
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let scratch = Scratch.new(folder, true, prefix)?
+    defer Scratch.close(move scratch)
+    scratch.add()?
+    scratch.diff(["--cached", since.clone()], ignore_space)?
+}
+
+/// What differs between two commits, such as two checkpoints.
+pub fn changes_between(folder: str, from: str, to: str, ignore_space: bool) -> Changes
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let scratch = Scratch.new(folder, false, "")?
+    defer Scratch.close(move scratch)
+    scratch.diff([from.clone(), to.clone()], ignore_space)?
+}
+
+/// What one commit changed, compared to the one before it, or to `since`. None if there is no such commit.
+pub fn changes_of(folder: str, commit: str, since: Option<str>, ignore_space: bool) -> Option<Changes>
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    // Git also understands names and options here, but only an id is meant.
+    if !crucibled.git.is_id(commit) || since is .Some(it) && !crucibled.git.is_id(it) { return .None }
+    let ran = crucibled.git.all(folder, [
+        ["rev-parse", "--verify", "--quiet", "$commit^{commit}"], ["rev-parse", "--verify", "--quiet", "${since ?? "$commit^1"}^{commit}"],
+    ])?
+    if !ran[0].went() || !ran[1].went() && since is .Some(_) { return .None }
+    // The very first commit follows on nothing, which Git knows as the empty tree.
+    let before = if ran[1].went() { ran[1].text()? } else { crucibled.git.said(folder, ["hash-object", "-t", "tree", "--stdin"])? }
+    .Some(changes_between(folder, before, ran[0].text()?, ignore_space)?)
+}
+
+/// Folders within this one that have a repository of their own, and what was in them is not in the checkpoint `name`.
+pub fn apart(folder: str, name: str) -> Vec<str> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let scratch = Scratch.new(folder, true, "")?
+    defer Scratch.close(move scratch)
+    scratch.add()?
+    // Git only notes the commit of one, and leaves out one without a commit.
+    let found: Vec<str> = []
+    for it in crucibled.git.names(scratch.run(["ls-files", "--stage", "-z"])?.whole_text()?) {
+        if std.text.starts_with(it, "160000 ") && crucibled.git.cut(it, "\t") is .Some((_, path)) { found.push(path.clone()) }
+    }
+    for it in crucibled.git.names(scratch.run(["ls-files", "--others", "--exclude-standard", "-z"])?.whole_text()?) {
+        if std.text.ends_with(it, "/") { found.push(it[0..it.len() - 1].clone()) }
+    }
+    let kept = crucibled.parts.having(folder, name)?
+    let left: Vec<str> = []
+    for it in found {
+        let place = std.path.normalize(std.path.join(folder, it))
+        if !(std.sys.Fs.exists(std.path.join(place, ".git")) catch { std.sys.IoError { .. } => false }) { continue }
+        if (kept.find_index { part => part.folder == place }) is .None { left.push(it.clone()) }
+    }
+    left.sort_by_key { it => it.clone() }
+    left
+}

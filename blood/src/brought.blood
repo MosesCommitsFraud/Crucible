@@ -1,0 +1,125 @@
+/// What a turn changed in a folder, without what only came to it from elsewhere.
+namespace crucibled.brought
+
+/// What differs between the checkpoint `from`, where a turn began, and the checkpoint `to`, or what is there now. If the
+/// folder went to another branch meanwhile or took commits from one, files that differ only because of that are left out.
+pub fn of_turn(folder: str, from: str, to: Option<str>, ignore_space: bool) -> crucibled.scratch.Changes
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let all = in_one(folder, "", from, to, ignore_space)?
+    for part in crucibled.parts.having(folder, from)? {
+        if to is .Some(end) && !crucibled.keep.is_known(part.folder, end)? { continue }
+        all.join(in_one(part.folder, part.prefix, from, to, ignore_space)?)
+    }
+    all.fitting()
+}
+
+priv fn in_one(folder: str, prefix: str, from: str, to: Option<str>, ignore_space: bool) -> crucibled.scratch.Changes
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let scratch = crucibled.scratch.Scratch.new(folder, true, prefix)?
+    defer crucibled.scratch.Scratch.close(move scratch)
+    let (tree, head) = if to is .Some(end) { ("$end^{tree}", "$end^1") } else {
+        scratch.add()?
+        (scratch.tree()?, "HEAD")
+    }
+    // Too much is better than nothing.
+    let start = try { without(scratch, from, tree, head, to)? } catch { crucibled.Refusal { .. } => from.clone() }
+    scratch.diff([start, tree], ignore_space)?
+}
+
+/// The tree `from` with the files as they are at the end that differ only because of commits not made in the turn.
+priv fn without(scratch: crucibled.scratch.Scratch, from: str, tree: str, head: str, to: Option<str>) -> str needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let folder = scratch.folder
+    let ran = crucibled.git.all(folder, [
+        ["rev-parse", "--verify", "--quiet", "$from^1^{commit}"], ["rev-parse", "--verify", "--quiet", "$head^{commit}"],
+    ])?
+    if !ran[0].went() || !ran[1].went() { return from.clone() }
+    let (began, ended) = (ran[0].text()?, ran[1].text()?)
+    if began == ended || crucibled.keep.stands_in(folder, began)? { return from.clone() }
+    let since = made(folder, from)?
+    let until = if to is .Some(end) { made(folder, end)? } else { 0xFFFF_FFFF_FFFF }
+    let moves = moves(folder, since, until)?
+    let came = false
+    for it in moves {
+        if !it.brings() { continue }
+        // Going back to an earlier commit is a change like any other.
+        if std.text.starts_with(it.what, "reset:") && crucibled.git.holds(folder, ["merge-base", "--is-ancestor", it.commit.clone(), began.clone()])? { continue }
+        came = true
+    }
+    if !came { return from.clone() }
+
+    // Others may have made commits for this turn as well, in worktrees of their own. No server has seen those.
+    let asked = std.bytes.Bytes.new()
+    for id in crucibled.git.lines(crucibled.git.said(folder, ["rev-list", "--max-age=$since", ended.clone(), "--not", began.clone(), "--remotes"])?) { asked.push_str("$id\n") }
+    for it in moves { if it.makes() { asked.push_str("${it.commit}\n") } }
+    // Of a merge, only what is in none of its sides. What was not committed at the beginning or at the end is the
+    // turn's as well.
+    let ran = crucibled.git.Git.answer([
+        crucibled.git.Ask { folder: folder.clone(), arguments: ["diff-tree", "--stdin", "--no-commit-id", "--root", "-r", "-c", "--name-only", "-z"], input: asked },
+        scratch.ask(differing(began, from)), scratch.ask(differing(ended, tree)),
+        scratch.ask(["diff-tree", "-r", "--no-renames", "--raw", "-z", from.clone(), tree.clone()]),
+    ], crucibled.git.MOST)?
+    let touched: std.Set<str> = std.Set.new()
+    for i in 0..3u64 { for name in crucibled.git.names(ran[i].whole_text()?) { touched.insert(name.clone()) } }
+    let entries = std.bytes.Bytes.new()
+    let all = std.text.split(ran[3].whole_text()?, "\0")
+    let i = 0u64
+    while i + 1 < all.len() && all[i] != "" {
+        // The modes and the objects before and after, and a letter.
+        let fields = std.text.split(all[i], " ")
+        let path = all[i + 1]
+        if fields.len() == 5 && !touched.contains(path) { entries.push_str("${fields[1]} ${fields[3]}\t$path\0") }
+        i += 2
+    }
+    if entries.len() == 0 { return from.clone() }
+    scratch.run(["read-tree", from.clone()])?.done()?
+    let put = scratch.ask(["update-index", "-z", "--index-info"])
+    put.input = entries
+    crucibled.git.one(put)?.done()?
+    scratch.tree()?
+}
+
+priv fn differing(one: str, other: str) -> Vec<str> { ["diff-tree", "-r", "--no-renames", "--name-only", "-z", one.clone(), other.clone()] }
+
+/// When a commit was made, in seconds since 1970.
+priv fn made(folder: str, commit: str) -> u64 needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let said = crucibled.git.said(folder, ["rev-list", "--max-count=1", "--timestamp", commit.clone()])?
+    crucibled.git.number(std.text.split(said, " ")[0])
+}
+
+/// A step from one commit to another.
+priv struct Move { commit: str, what: str }
+
+/// The word it begins with.
+priv fn Move.act(m: Move) -> str { std.text.split(std.text.split(m.what, " ")[0], ":")[0].clone() }
+
+/// Whether commits from elsewhere may have come with it. A merge brings some and makes one.
+priv fn Move.brings(m: Move) -> bool {
+    let act = m.act()
+    std.text.starts_with(m.what, "commit (merge)") || !(act == "commit" || act == "cherry-pick" || act == "revert" || act == "am")
+}
+
+/// Whether the commit was made by it. Otherwise, it was there before.
+priv fn Move.makes(m: Move) -> bool {
+    let (act, how) = crucibled.git.cut(m.what, ":") ?? (m.what.clone(), "")
+    let merges = std.text.starts_with(std.text.trim_start(how), "Merge made")
+    let word = std.text.split(act, " ")[0]
+    if word == "commit" || word == "cherry-pick" || word == "revert" || word == "am" { return true }
+    if word == "merge" { return merges }
+    if word != "pull" && word != "rebase" { return false }
+    // Of these, only some do.
+    for it in ["(pick)", "(reword)", "(squash)", "(fixup)", "(edit)", "(continue)"] { if std.text.ends_with(act, it) { return true } }
+    merges
+}
+
+/// What was checked out in the folder one after the other in this time, as Git noted it.
+priv fn moves(folder: str, since: u64, until: u64) -> Vec<Move> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let log = crucibled.git.said(folder, ["log", "--walk-reflogs", "--no-show-signature", "--date=unix", "--format=%H %gd %gs", "HEAD", "--"])?
+    let moves: Vec<Move> = []
+    for line in crucibled.git.lines(log) {
+        let .Some((commit, rest)) = crucibled.git.cut(line, " HEAD@{") else { continue }
+        let .Some((at, what)) = crucibled.git.cut(rest, "} ") else { continue }
+        let at = crucibled.git.number(at)
+        if at >= since && at <= until { moves.push(Move { commit: commit.clone(), what: what.clone() }) }
+    }
+    moves
+}

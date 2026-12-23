@@ -1,0 +1,65 @@
+/// Where threads and projects have their files, and what changed there.
+namespace crucibled.engine
+
+/// The files are to be kept now, because a turn began or ended.
+pub struct Moment { pub thread: str, pub turn: str, pub ends: bool }
+
+/// The folder of a thread, once it is sure that it is still the one that is trusted.
+pub fn Engine.place_of(mut e: Engine, thread: str) -> crucibled.desk.Place needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let .Some(kept) = e.state.threads.get_view(thread) else { fail crucibled.Refusal.because(.NoThread) }
+    if kept.it.project.clone() is .Some(project) { e.look_at(project)? }
+    e.known_place(thread) ?? fail crucibled.Refusal.because(.NoThread)
+}
+
+/// The same without looking.
+pub fn Engine.known_place(e: Engine, thread: str) -> Option<crucibled.desk.Place> {
+    let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
+    let it = kept.it
+    let repository: Option<str> = .None
+    let trusted = true
+    if it.project is .Some(project) {
+        trusted = false
+        if e.state.projects.get_view(project) is .Some(of) {
+            trusted = of.it.trusted
+            if it.branch is .Some(_) { repository = .Some(of.it.root.clone()) }
+        }
+    }
+    .Some(crucibled.desk.Place {
+        folder: it.workdir.clone(), thread: it.id.clone(), repository, base: it.base.clone(), trusted, busy: e.is_busy(it.workdir),
+    })
+}
+
+/// Whether an agent works in there right now.
+priv fn Engine.is_busy(e: Engine, folder: str) -> bool {
+    let busy = false
+    e.state.turns.for_each { thread, kept => {
+        if kept.it.state.is_active() && e.state.threads.get_view(thread) is .Some(of) && of.it.workdir == folder { busy = true }
+    } }
+    busy
+}
+
+/// The folder of a project.
+pub fn Engine.project_place(e: Engine, project: str) -> crucibled.desk.Place fails { crucibled.Refusal } {
+    let .Some(kept) = e.state.projects.get_view(project) else { fail crucibled.Refusal.because(.NoProject) }
+    crucibled.desk.Place { folder: kept.it.root.clone(), trusted: kept.it.trusted }
+}
+
+/// Everyone who works in the same folder has to know that its files went back.
+pub fn Engine.restored(mut e: Engine, folder: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } { e.keep(e.state.restored(folder)) }
+
+/// What the folder of a thread is on, now that it worked there.
+pub fn Engine.ran_on(mut e: Engine, thread: str, branch: Option<str>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    e.keep(e.state.ran_on(thread, branch))
+}
+
+/// The branch `was` of a thread has another name now.
+pub fn Engine.branched(mut e: Engine, thread: str, was: str, branch: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    e.keep(e.state.branched(thread, was, branch))
+}
+
+/// Shows something in the turn that works.
+pub fn Engine.note_in(mut e: Engine, thread: str, text: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    e.ids.renew()
+    let id = e.ids.next()
+    e.hear(thread, .Item { id, kind: .Notice { text: text.clone() } })
+}

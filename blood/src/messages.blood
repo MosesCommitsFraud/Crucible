@@ -13,23 +13,23 @@ pub fn read(payload: [u8]) -> Asked from { payload } fails { std.json.Bad } {
 }
 
 /// One control frame at the end of what goes out. Its length is known once the JSON is written.
-priv struct Letter { start: u64, w: std.json.Writer }
+pub struct Letter { priv start: u64, pub w: std.json.Writer }
 
-priv fn Letter.begin(mut out: std.bytes.Bytes) -> Letter {
+pub fn Letter.begin(mut out: std.bytes.Bytes) -> Letter {
     let start = out.len()
     out.push_u32_le(0)
     out.push_u32_le(crucibled.frame.CONTROL)
     Letter { start, w: std.json.Writer.from_bytes(std.mem.take(mut out)) }
 }
 
-priv fn Letter.end(move l: Letter, mut out: std.bytes.Bytes) {
+pub fn Letter.end(move l: Letter, mut out: std.bytes.Bytes) {
     let start = l.start
     out = l.w.finish_bytes()
     out.put_u32_le(start, (out.len() - start - crucibled.frame.HEADER).to_u32())
 }
 
 /// Begins the answer to request `id`: an object, and in it one named `outcome`.
-priv fn Letter.response(mut out: std.bytes.Bytes, id: u64, outcome: str) -> Letter {
+pub fn Letter.response(mut out: std.bytes.Bytes, id: u64, outcome: str) -> Letter {
     let l = Letter.begin(mut out)
     l.w.begin_object()
     l.w.field_str("message", "response")
@@ -39,7 +39,7 @@ priv fn Letter.response(mut out: std.bytes.Bytes, id: u64, outcome: str) -> Lett
     l
 }
 
-priv fn Letter.reply(mut out: std.bytes.Bytes, id: u64, name: str) -> Letter {
+pub fn Letter.reply(mut out: std.bytes.Bytes, id: u64, name: str) -> Letter {
     let l = Letter.response(mut out, id, "ok")
     l.w.field_str("reply", name)
     l
@@ -54,7 +54,7 @@ priv fn none(mut out: std.bytes.Bytes, id: u64, name: str, list: str) {
     l.respond(mut out)
 }
 
-priv fn Letter.respond(move l: Letter, mut out: std.bytes.Bytes) {
+pub fn Letter.respond(move l: Letter, mut out: std.bytes.Bytes) {
     l.w.end_object()
     l.w.end_object()
     l.end(mut out)

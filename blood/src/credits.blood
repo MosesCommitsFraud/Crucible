@@ -1,0 +1,21 @@
+/// Lines that name an agent as an author. Such a commit must not go to a server.
+namespace crucibled.credits
+
+/// Parts of the names and addresses agents sign with.
+priv const AGENTS: [str; 8] = ["claude", "anthropic", "codex", "openai", "opencode", "copilot", "cursoragent", "gemini"]
+
+pub fn names_agent(person: str) -> bool {
+    let person = std.text.lower(person)
+    for agent in AGENTS { if std.text.contains(person, agent) { return true } }
+    false
+}
+
+/// Whether a message has a line that names an agent as an author. Writing about one is fine.
+pub fn credits_agent(message: str) -> bool {
+    for line in std.text.split(message, "\n") {
+        let line = std.text.lower(std.text.trim(line))
+        if std.text.starts_with(line, "co-authored-by:") && names_agent(line) { return true }
+        if std.text.contains(line, "generated with") && names_agent(line) { return true }
+    }
+    false
+}

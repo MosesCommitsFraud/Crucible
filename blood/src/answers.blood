@@ -1,0 +1,283 @@
+/// Answers what clients ask about folders. A worker does that, so it may take its time.
+namespace crucibled.answers
+
+/// Which part of what a thread changed.
+@derive(std.Json, std.Eq)
+@std.Json(tag: "kind", rename_all: "snake_case")
+pub enum Span { All, Turn { turn: str }, Uncommitted, Commit { id: str } }
+
+/// A state of the files that was kept.
+@derive(std.Json, std.Eq)
+@std.Json(tag: "kept", rename_all: "snake_case")
+pub enum Kept { Before { turn: str }, Restored { at: u64 }, Committed }
+
+/// The reference to it.
+priv fn Kept.name(k: Kept, thread: str) -> str {
+    match k {
+        .Before { turn } => crucibled.keep.of_turn(thread, turn, "start"),
+        .Restored { at } => "${crucibled.keep.PREFIX}$thread/restored/$at",
+        .Committed => "HEAD",
+    }
+}
+
+/// A name for how the files are now. Every state has its own, so that none is lost if this is done more than once.
+priv fn unused(place: crucibled.desk.Place) -> Kept needs { crucibled.git.Git, std.sys.Clock } fails { crucibled.Refusal } {
+    let at = crucibled.engine.now()
+    while crucibled.keep.is_known(place.folder, Kept.Restored { at }.name(place.thread))? { at += 1 }
+    .Restored { at }
+}
+
+@derive(std.Json) priv struct Changes { span: Span = Span.All, ignore_space: bool = false, against: Option<str> = Option.None }
+@derive(std.Json) priv struct Since { since: Kept }
+@derive(std.Json) priv struct Restore { to: Kept }
+@derive(std.Json) priv struct Discard { since: Option<Kept> = Option.None, paths: Vec<str>, section: Option<crucibled.keep.Section> = Option.None, against: Option<str> = Option.None }
+@derive(std.Json) priv struct Commit { message: str, write: bool = false, paths: Option<Vec<str>> = Option.None, apart: bool = false }
+@derive(std.Json) priv struct Search { words: str, how: crucibled.files.Strictly = crucibled.files.Strictly {} }
+
+/// Without a folder there is nothing to say about it.
+priv fn is_there(folder: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(folder) catch { std.sys.IoError { .. } => false } }
+
+/// Fails unless Git may run what the project brings along in there.
+priv fn allowed(place: crucibled.desk.Place) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if !place.trusted { fail crucibled.Refusal.because(.Untrusted) }
+    if !is_there(place.folder) { fail crucibled.Refusal.because(.NoFolder) }
+}
+
+/// The same while nobody works there.
+priv fn resting(place: crucibled.desk.Place) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if place.busy { fail crucibled.Refusal.because(.Running) }
+    allowed(place)?
+}
+
+/// Writes the answer into `out`, and says what else is to be done.
+pub fn answer(call: str, payload: [u8], id: u64, place: crucibled.desk.Place, mut out: std.bytes.Bytes) -> crucibled.desk.Then
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
+    let asked = std.json.Cursor.new(payload)
+    let folder = place.folder.clone()
+    if call == "repository" || call == "init_repository" || call == "switch" {
+        if call == "init_repository" { crucibled.commit.init(folder)? }
+        if call == "switch" { crucibled.commit.switch(folder, asked.field("branch")?.as_str()?, asked.opt_bool("create")? ?? false)? }
+        let found = crucibled.repository.look(folder)?
+        let l = crucibled.messages.Letter.reply(mut out, id, "repository")
+        l.w.field("repository", found)
+        if found is .None && crucibled.git.in_repository(folder) { l.w.field_bool("fresh", true) }
+        l.respond(mut out)
+    } else if call == "tracking" || call == "sync" {
+        if call == "sync" { crucibled.commit.sync(folder)? }
+        // Asked by itself now and then, so a server that cannot be reached is no failure: what is known stays.
+        if asked.opt_bool("fetch")? ?? false { fetch(folder) }
+        one(mut out, id, "tracking", "tracking", crucibled.repository.tracking(folder)?)
+    } else if call == "outgoing" {
+        if (asked.opt_bool("fetch")? ?? false) && place.trusted { fetch(folder) }
+        outgoing(place, id, mut out)?
+    } else if call == "uncommitted" {
+        one(mut out, id, "uncommitted", "files", crucibled.commit.touched(folder)?)
+    } else if call == "names" {
+        one(mut out, id, "names", "names", crucibled.past.names(folder)?)
+    } else if call == "files_at" {
+        let commit = crucibled.past.resolve(folder, asked.field("at")?.as_str()?)?
+        let l = crucibled.messages.Letter.reply(mut out, id, "files_at")
+        l.w.field("commit", commit)
+        l.w.field("files", if commit is .Some(it) { crucibled.past.files_at(folder, it)? } else { crucibled.files.Files { paths: [], cut: false } })
+        l.respond(mut out)
+    } else if call == "file_at" {
+        file_at(folder, asked.field("commit")?.as_str()?, asked.field("path")?.as_str()?, id, mut out)?
+    } else if call == "history" {
+        one(mut out, id, "history", "commits", crucibled.past.history(folder, asked.opt_str("file")?)?)
+    } else if call == "steps" {
+        one(mut out, id, "steps", "steps", crucibled.past.steps(folder)?)
+    } else if call == "blame" {
+        let blame = crucibled.past.blame(folder, asked.field("file")?.as_str()?)?
+        let l = crucibled.messages.Letter.reply(mut out, id, "blame")
+        l.w.field("chunks", blame.chunks)
+        l.w.field_bool("cut", blame.cut)
+        l.respond(mut out)
+    } else if call == "go_back" {
+        crucibled.commit.go_back(folder, asked.field("to")?.as_str()?)?
+        done(mut out, id)
+    } else if call == "commit_diff" {
+        let .Some(found) = crucibled.scratch.changes_of(folder, asked.field("commit")?.as_str()?, asked.opt_str("since")?, false)? else {
+            fail crucibled.Refusal.because(.NoCommit)
+        }
+        changes(mut out, id, .Some(found))
+    } else if call == "changes" {
+        changes(mut out, id, changed(place, std.json.decode_bytes<Changes>(payload)?)?)
+    } else if call == "changes_since" {
+        let name = std.json.decode_bytes<Since>(payload)?.since.name(place.thread)
+        let found: Option<crucibled.scratch.Changes> = .None
+        if is_there(folder) && (name == "HEAD" || crucibled.keep.is_known(folder, name)?) {
+            let it = crucibled.scratch.changes(folder, name, false)?
+            it.apart = crucibled.scratch.apart(folder, name)?
+            found = .Some(it)
+        }
+        changes(mut out, id, found)
+    } else if call == "compared" {
+        let found: Option<crucibled.past.Compared> = .None
+        if is_there(folder) && crucibled.past.has_commit(folder)? {
+            found = .Some(crucibled.past.compared(folder, place.thread, crucibled.past.base(folder, place.repository, place.base, asked.opt_str("against")?)?)?)
+        }
+        one(mut out, id, "compared", "compared", found)
+    } else if call == "restore" {
+        let to = std.json.decode_bytes<Restore>(payload)?.to
+        if place.repository is .None { fail crucibled.Refusal.because(.NoWorktree) }
+        if place.busy { fail crucibled.Refusal.because(.Running) }
+        let name = to.name(place.thread)
+        if name == "HEAD" || !is_there(folder) || !crucibled.keep.is_known(folder, name)? { fail crucibled.Refusal.because(.NotKept) }
+        let before = unused(place)?
+        crucibled.keep.restore(folder, name, before.name(place.thread))?
+        one(mut out, id, "restored", "before", before)
+        return .Restored { folder }
+    } else if call == "discard" {
+        let it = std.json.decode_bytes<Discard>(payload)?
+        resting(place)?
+        if it.section is .Some(_) && it.paths.len() != 1 { fail crucibled.invalid("a section belongs to one file") }
+        let since = if it.since is .Some(kept) { kept.name(place.thread) } else { crucibled.past.base(folder, place.repository, place.base, it.against)?.commit }
+        let before = unused(place)?
+        crucibled.keep.discard(folder, since, it.paths, it.section, before.name(place.thread))?
+        one(mut out, id, "restored", "before", before)
+        return .Restored { folder }
+    } else if call == "commit" || call == "commit_part" {
+        let it = std.json.decode_bytes<Commit>(payload)?
+        allowed(place)?
+        if it.write && std.text.trim(it.message) == "" { fail crucibled.invalid("the daemon in Blood cannot write a message yet") }
+        if it.apart {
+            let (was, branch) = crucibled.commit.commit_apart(folder, it.message, it.paths)?
+            outgoing(place, id, mut out)?
+            if was is .Some(was) { return .Branched { thread: place.thread.clone(), was: was.clone(), branch: branch.clone() } }
+        } else {
+            crucibled.commit.commit(folder, it.message, it.paths)?
+            outgoing(place, id, mut out)?
+        }
+    } else if call == "push" {
+        allowed(place)?
+        crucibled.commit.push(folder)?
+        outgoing(place, id, mut out)?
+    } else if call == "catch_up" {
+        allowed(place)?
+        let taken = crucibled.commit.catch_up(folder)?
+        let l = crucibled.messages.Letter.reply(mut out, id, "caught_up")
+        l.w.field_u64("taken", taken)
+        l.w.field("outgoing", crucibled.repository.outgoing(folder, place.base)?)
+        l.respond(mut out)
+    } else { return files(call, mut asked, payload, id, folder, mut out)? }
+    .Nothing
+}
+
+/// What is asked about the files in a folder.
+priv fn files(call: str, mut asked: std.json.Cursor, payload: [u8], id: u64, folder: str, mut out: std.bytes.Bytes) -> crucibled.desk.Then
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
+    if !is_there(folder) { fail crucibled.Refusal.because(.NoFolder) }
+    if call == "files" || call == "project_files" {
+        let files = crucibled.files.all(folder)?
+        let l = crucibled.messages.Letter.reply(mut out, id, "files")
+        l.w.field("paths", files.paths)
+        l.w.field_bool("cut", files.cut)
+        l.respond(mut out)
+    } else if call == "search" {
+        let it = std.json.decode_bytes<Search>(payload)?
+        let found = crucibled.files.search(folder, it.words, it.how)?
+        let l = crucibled.messages.Letter.reply(mut out, id, "found")
+        l.w.field("lines", found.lines)
+        l.w.field_bool("cut", found.cut)
+        l.w.field_bool("invalid", found.invalid)
+        l.respond(mut out)
+    } else if call == "file" {
+        let content = crucibled.files.read(folder, asked.field("path")?.as_str()?)?
+        let l = crucibled.messages.Letter.reply(mut out, id, "file")
+        content.write(mut l.w)
+        l.respond(mut out)
+    } else if call == "file_part" {
+        let part = crucibled.files.part(folder, asked.field("path")?.as_str()?, asked.field("from")?.as_u64()?)?
+        let l = crucibled.messages.Letter.reply(mut out, id, "file_part")
+        l.w.field_str("data", std.enc.base64_str(part.data.view_of(), .Standard))
+        l.w.field_u64("bytes", part.bytes)
+        l.w.field_str("version", part.version)
+        l.respond(mut out)
+    } else if call == "ignored_files" {
+        let (files, cut) = crucibled.files.ignored(folder, asked.opt_str("words")? ?? "")?
+        let l = crucibled.messages.Letter.reply(mut out, id, "ignored")
+        l.w.field("files", files)
+        l.w.field_bool("cut", cut)
+        l.respond(mut out)
+    } else if call == "take_file" {
+        let data = crucibled.files.take(folder, asked.field("path")?.as_str()?)?
+        let l = crucibled.messages.Letter.reply(mut out, id, "taken")
+        l.w.field_str("data", std.enc.base64_str(data.view_of(), .Standard))
+        l.respond(mut out)
+    } else if call == "place_file" {
+        let written = asked.field("data")?.as_str()?
+        let data = std.enc.base64_decode_vec(written, .Standard) catch { std.Malformed { .. } => fail crucibled.invalid("the file is not written as base64") }
+        crucibled.files.put(folder, asked.field("path")?.as_str()?, data.view_of())?
+        done(mut out, id)
+    } else if call == "create_file" {
+        crucibled.files.put(folder, asked.field("path")?.as_str()?, [])?
+        done(mut out, id)
+    } else if call == "move_file" {
+        crucibled.files.rename(folder, asked.field("from")?.as_str()?, asked.field("to")?.as_str()?)?
+        done(mut out, id)
+    } else if call == "save_file" {
+        let version = crucibled.files.save(folder, asked.field("path")?.as_str()?, asked.field("text")?.as_str()?, asked.field("version")?.as_str()?)?
+        let l = crucibled.messages.Letter.reply(mut out, id, "saved")
+        l.w.field_str("version", version)
+        l.respond(mut out)
+    } else { fail crucibled.unknown(call) }
+    .Nothing
+}
+
+/// An answer with one thing in it.
+priv fn one<T: std.Json>(mut out: std.bytes.Bytes, id: u64, name: str, field: str, it: T) {
+    let l = crucibled.messages.Letter.reply(mut out, id, name)
+    l.w.field(field, it)
+    l.respond(mut out)
+}
+
+priv fn done(mut out: std.bytes.Bytes, id: u64) { crucibled.messages.Letter.reply(mut out, id, "done").respond(mut out) }
+
+priv fn changes(mut out: std.bytes.Bytes, id: u64, it: Option<crucibled.scratch.Changes>) { one(mut out, id, "changes", "changes", it) }
+
+priv fn fetch(folder: str) needs { crucibled.git.Git } { try { crucibled.repository.fetch(folder)? } catch { crucibled.Refusal { .. } => () } }
+
+priv fn outgoing(place: crucibled.desk.Place, id: u64, mut out: std.bytes.Bytes) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let found: Option<crucibled.repository.Outgoing> = if is_there(place.folder) { crucibled.repository.outgoing(place.folder, place.base)? } else { .None }
+    one(mut out, id, "outgoing", "outgoing", found)
+}
+
+priv fn changed(place: crucibled.desk.Place, asked: Changes) -> Option<crucibled.scratch.Changes>
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let folder = place.folder
+    if !is_there(folder) { return .None }
+    if asked.span is .Turn { turn } {
+        let end = crucibled.keep.of_turn(place.thread, turn, "end")
+        let start = crucibled.keep.of_turn(place.thread, turn, "start")
+        if !crucibled.keep.is_known(folder, start)? { return .None }
+        let ended = crucibled.keep.is_known(folder, end)?
+        if !ended && !place.running { return .None }
+        return .Some(crucibled.brought.of_turn(folder, start, if ended { Option.Some(end) } else { Option.None }, asked.ignore_space)?)
+    }
+    // What follows needs a commit.
+    if !crucibled.past.has_commit(folder)? { return .None }
+    if asked.span is .Commit { id } { return crucibled.scratch.changes_of(folder, id, .None, asked.ignore_space)? }
+    let since = if asked.span is .Uncommitted { "HEAD" } else { crucibled.past.base(folder, place.repository, place.base, asked.against)?.commit }
+    .Some(crucibled.scratch.changes(folder, since, asked.ignore_space)?)
+}
+
+priv fn file_at(folder: str, commit: str, path: str, id: u64, mut out: std.bytes.Bytes) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    // Only what a commit is, not a name that may have moved since.
+    let known = crucibled.past.resolve(folder, commit)?
+    let found: Option<std.bytes.Bytes> = .None
+    if known is .Some(it) && it == commit { found = crucibled.past.file_at(folder, commit, path)? }
+    let l = crucibled.messages.Letter.reply(mut out, id, "file_at")
+    if found is .Some(bytes) {
+        let version = commit.clone()
+        let text = crucibled.files.is_text(bytes.view_of())
+        let content: crucibled.files.Content = if bytes.len() > crucibled.files.LARGEST { .Large { bytes: bytes.len(), version } } else if text {
+            .Text { text: std.text.from_utf8_lossy(bytes.view_of()), version }
+        } else { .Binary { bytes: bytes.len(), version } }
+        l.w.key("content")
+        l.w.begin_object()
+        content.write(mut l.w)
+        l.w.end_object()
+        if content is .Binary { .. } { l.w.field_str("data", std.enc.base64_str(bytes.view_of(), .Standard)) }
+    } else { l.w.field_null("content") }
+    l.respond(mut out)
+}

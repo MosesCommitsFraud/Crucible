@@ -214,7 +214,7 @@ priv fn start_turn(mut d: Decision, now: u64, mut ids: crucibled.model.Ids, move
     if fresh {
         d.effects.push(Effect.Close { thread: of.clone() })
         // It finds the files as they are, so there is nothing to tell about them.
-        thread = crucibled.model.Thread { native: .None, lost: false, dropped: [], ..without_session(thread) }
+        thread = crucibled.model.Thread { native: .None, restored: false, lost: false, dropped: [], ..without_session(thread) }
     }
     if thread.title == "" { thread.title = title(text) }
     thread.state = .Active
@@ -363,7 +363,8 @@ pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, mov
         _ => false,
     }
     // Nothing but the request to sum up is in that message.
-    if reads && works is .Some(it) && !it.compacts && (thread.lost || thread.dropped.len() > 0) {
+    if reads && works is .Some(it) && !it.compacts && (thread.lost || thread.restored || thread.dropped.len() > 0) {
+        thread.restored = false
         thread.lost = false
         thread.dropped = []
         record(mut d, thread.clone())

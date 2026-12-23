@@ -210,7 +210,7 @@ pub fn State.decide(s: State, now: u64, mut ids: crucibled.model.Ids, move comma
             if project is .Some(it) { project = .Some(s.project(it)?.id) }
             thread(crucibled.model.Thread {
                 id, project, title: "", account, model, effort, extras: std.Map.new(), mode, workdir, branch, base,
-                snoozed_until: .None, revived: .None, settled: .None, kept: [], queue: [], native: .None, background: [], dropped: [],
+                snoozed_until: .None, revived: .None, settled: .None, kept: [], queue: [], native: .None, background: [], dropped: [], ran_on: .None,
                 created: now, updated: now,
             })
         },

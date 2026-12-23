@@ -1,41 +1,13 @@
 namespace crucibled.win
 
-/// Everything a program says until it and its outputs have ended, and its code.
-priv struct Said { output: std.bytes.Bytes, errors: std.bytes.Bytes, code: u32 }
+priv const USUAL: Limits = Limits { milliseconds: 20_000, bytes: 1_000_000 }
 
-priv fn said(line: str, folder: str, environment: Vec<str>, input: str) -> Said needs { Sys } fails { Refused } {
-    let port = Port.new()?
-    let process = Process.start(mut port, line, folder, environment)?
-    let said = Said { output: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new(), code: 999 }
-    let _ = process.output.read()
-    let _ = process.errors.read()
-    if input == "" { process.input.close() } else { let _ = process.input.write(input) }
-    let ended = false
-    while !ended || process.output.is_open() || process.errors.is_open() {
-        for i in 0..port.wait(.Some(20_000))? {
-            let it = port.arrival(i)
-            if it.key == process.output.key {
-                if process.output.done(it) is .Read { bytes } {
-                    process.output.take(bytes, mut said.output)
-                    if !process.output.read() { process.output.close() }
-                } else { process.output.close() }
-            } else if it.key == process.errors.key {
-                if process.errors.done(it) is .Read { bytes } {
-                    process.errors.take(bytes, mut said.errors)
-                    if !process.errors.read() { process.errors.close() }
-                } else { process.errors.close() }
-            } else if it.key == process.input.key {
-                let _ = process.input.done(it)
-                process.input.close()
-            } else if process.ended(it) is .Some(code) {
-                said.code = code
-                ended = true
-                process.end()
-            }
-        }
-    }
-    process.close()
-    said
+priv fn one(line: str, folder: str, input: str, limits: Limits) -> Ran needs { Sys, std.sys.Env, std.sys.Clock } fails { Refused } {
+    let read = std.bytes.Bytes.new()
+    read.push_bytes(input)
+    let ran = run([Order { line: line.clone(), folder: folder.clone(), environment: environment(), input: read }], limits)?
+    for it in move ran { return it }
+    fail Refused { what: "nothing", code: 0 }
 }
 
 priv fn environment() -> Vec<str> needs { std.sys.Env } {
@@ -47,33 +19,51 @@ priv fn environment() -> Vec<str> needs { std.sys.Env } {
 
 test "a program says what it has to say, and how it ended" {
     provide { Sys, std.sys.Host } {
-        let it = said("cmd.exe /d /c \"echo %CRUCIBLE_SAYS%& cd& echo oh>&2& exit 3\"", "C:\\Windows", environment(), "")?
+        let it = one("cmd.exe /d /c \"echo %CRUCIBLE_SAYS%& cd& echo oh>&2& exit 3\"", "C:\\Windows", "", USUAL)?
         assert it.code == 3
-        assert std.text.contains(it.output.into_str_lossy(), "C:\\Windows")
+        assert std.text.contains(it.out.into_str_lossy(), "C:\\Windows")
         assert std.text.trim(it.errors.into_str_lossy()) == "oh"
     }
 }
 
 test "a program hears what it is told" {
     provide { Sys, std.sys.Host } {
-        let it = said("findstr /n .", "C:\\Windows", environment(), "one\ntwo\n")?
+        let it = one("findstr /n .", "C:\\Windows", "one\ntwo\n", USUAL)?
         assert it.code == 0
-        let output = it.output.into_str_lossy()
+        let output = it.out.into_str_lossy()
         assert output == "1:one\r\n2:two\r\n" || output == "1:one\n2:two\n"
     }
 }
 
-test "what a program started ends with it" {
+test "what takes too long ends with all it started" {
     provide { Sys, std.sys.Host } {
-        // The one in the background would hold the outputs open for a minute.
-        let it = said("cmd.exe /d /c \"start /b ping -n 60 127.0.0.1& exit 0\"", "C:\\Windows", environment(), "")?
-        assert it.code == 0
+        // The one in the background holds the outputs open for a minute.
+        let line = "cmd.exe /d /c \"start /b ping -n 60 127.0.0.1& exit 0\""
+        let what = try { let _ = one(line, "C:\\Windows", "", Limits { milliseconds: 500, bytes: 1_000_000 })?; "" } catch { Refused { what, .. } => what }
+        assert what == "the time it may take"
+    }
+}
+
+test "only so much is heard" {
+    provide { Sys, std.sys.Host } {
+        let it = one("cmd.exe /d /c \"for /l %i in (1,1,100000) do @echo %i\"", "C:\\Windows", "", Limits { milliseconds: 20_000, bytes: 1000 })?
+        assert !it.whole && it.out.len() == 1000
     }
 }
 
 test "a program that is not there is refused" {
     provide { Sys, std.sys.Host } {
-        let what = try { let _ = said("no-such-program.exe", "C:\\Windows", environment(), "")?; "" } catch { Refused { what, .. } => what }
+        let what = try { let _ = one("no-such-program.exe", "C:\\Windows", "", USUAL)?; "" } catch { Refused { what, .. } => what }
         assert what == "CreateProcessW"
+    }
+}
+
+test "programs run at the same time" {
+    provide { Sys, std.sys.Host } {
+        let waits = Order { line: "ping -n 2 127.0.0.1", folder: "C:\\Windows", environment: environment() }
+        let begun = std.sys.Clock.now()
+        let ran = run([waits.clone(), waits.clone(), waits.clone(), waits.clone(), Order { line: "cmd.exe /d /c exit 4", ..waits }], USUAL)?
+        assert std.sys.Clock.now() - begun < 3_000_000_000
+        assert ran.map { it => it.code } == [0u32, 0, 0, 0, 4]
     }
 }

@@ -298,15 +298,8 @@ pub fn Agents.end(mut a: Agents) needs { crucibled.win.Sys } {
 /// What does not work with a session: it could not be started, or there is none.
 priv struct Failed { why: str }
 
-/// Does everything that is to be done outside, until nothing is left.
-pub fn Agents.work(mut a: Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
-    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
-    while engine.todo.len() > 0 && !engine.broken {
-        for effect in std.mem.take(mut engine.todo) { a.carry_out(effect, mut port, mut engine) }
-    }
-}
-
-priv fn Agents.carry_out(mut a: Agents, effect: crucibled.state.Effect, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
+/// Does what is to be done outside.
+pub fn Agents.carry_out(mut a: Agents, effect: crucibled.state.Effect, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let now = crucibled.engine.now()
     a.ids.renew()

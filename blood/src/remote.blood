@@ -1,0 +1,114 @@
+/// The servers of a repository, as its settings name them.
+namespace crucibled.remote
+
+/// What Git has written down about its servers and branches. Read at once, since every single question takes as long.
+pub struct Settings { priv known: Vec<(str, str)>, pub names: Vec<str>, priv rewritten: bool }
+
+pub fn asked() -> Vec<str> { ["config", "-z", "--get-regexp", "^(remote|branch|url)[.]"] }
+
+pub fn Settings.read(ran: crucibled.win.Ran) -> Settings fails { crucibled.Refusal } {
+    let settings = Settings { known: [], names: [], rewritten: false }
+    // There are none.
+    if ran.code == 1 { return settings }
+    for entry in std.text.split(ran.whole_text()?, "\0") {
+        if entry == "" { continue }
+        // Without a line break it is a name alone, which stands for yes.
+        let (key, value) = crucibled.git.cut(entry, "\n") ?? (entry.clone(), "")
+        if std.text.starts_with(key, "url.") { settings.rewritten = true }
+        if std.text.starts_with(key, "remote.") {
+            let end = std.text.rfind(key, ".") catch { std.NotFound { .. } => 0 }
+            if end > 7 {
+                let name = key[7..end].clone()
+                if !settings.names.contains(name) { settings.names.push(name) }
+            }
+        }
+        settings.known.push((key, value))
+    }
+    settings.names.sort_by_key { it => it.clone() }
+    settings
+}
+
+/// The one that counts, which is the last.
+priv fn Settings.value(s: Settings, key: str) -> Option<str> {
+    let found: Option<str> = .None
+    for (name, value) in s.known { if name == key { found = .Some(value.clone()) } }
+    found
+}
+
+/// Where a branch is pushed. The same choice as Git's: what the user set, then `origin`, then the only one there is.
+pub fn Settings.of(s: Settings, branch: str) -> Option<str> {
+    for key in ["branch.$branch.pushremote", "remote.pushdefault", "branch.$branch.remote"] {
+        if s.value(key) is .Some(it) { return .Some(it) }
+    }
+    if s.names.contains("origin") { return .Some("origin") }
+    if s.names.len() == 1 { .Some(s.names[0].clone()) } else { .None }
+}
+
+/// The address the branches of the folder are pushed to by default.
+pub fn Settings.origin(s: Settings, folder: str) -> Option<str> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let .Some(name) = s.of("") else { return .None }
+    let address = if s.rewritten { crucibled.git.found(folder, ["remote", "get-url", name])? } else { s.first("remote.$name.url") }
+    if address is .Some(it) && it != "" { .Some(it) } else { .None }
+}
+
+/// More than one address can be set. Git reads from the first.
+priv fn Settings.first(s: Settings, key: str) -> Option<str> {
+    for (name, value) in s.known { if name == key { return .Some(value.clone()) } }
+    .None
+}
+
+/// Where a repository is on a server, such as `owner/name` on GitHub.
+pub struct Place { pub host: str, pub path: str }
+
+/// Takes what Git takes: `https://host/path.git`, `ssh://git@host:22/path` and `git@host:path`.
+pub fn Place.read(address: str) -> Option<Place> {
+    let address = std.text.trim(address)
+    let (host, path) = if crucibled.git.cut(address, "://") is .Some((scheme, rest)) {
+        let .Some((login, path)) = crucibled.git.cut(rest, "/") else { return .None }
+        let shell = scheme == "ssh" || scheme == "git+ssh"
+        if !shell && scheme != "https" && scheme != "http" { return .None }
+        // The port is that of the shell then, not of the pages.
+        (named(login, shell), path.clone())
+    } else {
+        let .Some((host, path)) = crucibled.git.cut(address, ":") else { return .None }
+        // `C:\work` is a folder.
+        if host.len() < 2 || std.text.contains(host, "/") || std.text.contains(host, "\\") || std.text.starts_with(path, "\\") { return .None }
+        (behind(host), path.clone())
+    }
+    let path = std.text.trim_bytes(path, { it => it == 47 })
+    let path = std.text.strip_suffix(path, ".git") catch { std.NotFound { .. } => path }
+    let host = std.text.lower(host)
+    // Where a firewall lets only pages through, GitLab also takes the shell under another name.
+    if host == "altssh.gitlab.com" { host = "gitlab.com" }
+    if host == "" || !std.text.contains(path, "/") { .None } else { .Some(Place { host, path }) }
+}
+
+priv fn before(text: str, mark: str) -> str { if crucibled.git.cut(text, mark) is .Some((first, _)) { first } else { text.clone() } }
+
+/// The name of a server. For the shell, a port behind it is not that of the pages.
+priv fn named(login: str, shell: bool) -> str {
+    if shell { before(behind(login), ":") } else { behind(login) }
+}
+
+/// Without the name of who signs in.
+priv fn behind(host: str) -> str {
+    let at = std.text.rfind(host, "@") catch { std.NotFound { .. } => return host.clone() }
+    host[at + 1..host.len()].clone()
+}
+
+pub fn Place.is_github(p: Place) -> bool {
+    let name = before(p.host, ":")
+    name == "github.com" || std.text.ends_with(name, ".ghe.com")
+}
+
+/// An address as it can be told to others: without a password, and without a token in the place of a name. `ssh` needs
+/// the name of the user.
+pub fn without_login(address: str) -> str {
+    let address = std.text.trim(address)
+    let .Some((scheme, rest)) = crucibled.git.cut(address, "://") else { return address }
+    let (place, path) = crucibled.git.cut(rest, "/") ?? (rest.clone(), "")
+    let shell = scheme == "ssh" || scheme == "git+ssh" || scheme == "ssh+git"
+    if !shell { return "$scheme://${behind(place)}/${before(before(path, "?"), "#")}" }
+    let login = if std.text.contains(place, "@") { before(before(place, "@"), ":") } else { "" }
+    if login == "" { "$scheme://${behind(place)}/$path" } else { "$scheme://$login@${behind(place)}/$path" }
+}

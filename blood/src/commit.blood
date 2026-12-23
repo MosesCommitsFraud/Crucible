@@ -1,0 +1,145 @@
+/// What changes branches: committing, pushing, fetching and going to another one.
+namespace crucibled.commit
+
+/// A file that differs from the last commit.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Touched {
+    /// From the top of the repository.
+    pub path: str,
+    /// The lines that came and went. None if it is no text.
+    @std.Json(omit_empty: true) pub lines: Option<Vec<u64>>,
+}
+
+/// The files that a commit of everything would take. Changes nothing, not even Git's index.
+pub fn touched(folder: str) -> Vec<Touched> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let scratch = crucibled.scratch.Scratch.new(folder, true, "")?
+    defer crucibled.scratch.Scratch.close(move scratch)
+    scratch.add()?
+    let said = scratch.run(["-c", "diff.relative=false", "diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--numstat", "-z"])?
+    let found: Vec<Touched> = []
+    for it in crucibled.git.names(said.whole_text()?) {
+        let parts = std.text.splitn(it, "\t", 3)
+        if parts.len() < 3 { continue }
+        let counted: Vec<u64> = [crucibled.git.number(std.text.trim_start(parts[0])), crucibled.git.number(parts[1])]
+        // A file that is no text has a dash instead.
+        found.push(Touched { path: parts[2].clone(), lines: if parts[1] == "-" { Option.None } else { Option.Some(counted) } })
+    }
+    found
+}
+
+/// Commits everything in the folder that is not ignored, and what was staged before, or only these files the way they
+/// are now, and then what was staged stays staged. The user's hooks run, and Git names the user as the author.
+pub fn commit(folder: str, message: str, paths: Option<Vec<str>>) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let message = std.text.trim(message)
+    if message == "" { fail crucibled.git.trouble("a commit needs a message") }
+    if crucibled.credits.credits_agent(message) { fail crucibled.Refusal.because(.CreditsAgent) }
+    let .Some(paths) = paths else {
+        crucibled.git.run(folder, ["add", "--all", "--", "."])?.done()?
+        crucibled.git.run(folder, ["commit", "--quiet", "-m", message])?.done()?
+        return
+    }
+    if paths.len() == 0 { fail crucibled.git.trouble("a commit needs a file") }
+    let new = crucibled.git.names(crucibled.git.run(folder, ["ls-files", "--others", "--exclude-standard", "--full-name", "-z"])?.whole_text()?)
+    // Git only commits what it has heard of.
+    let unknown = new.filter { it => paths.contains(it) }
+    if unknown.len() > 0 { with(folder, ["add", "--intent-to-add"], unknown)? }
+    with(folder, ["commit", "--quiet", "--only", "-m", message], paths)?
+}
+
+/// Runs Git for these paths. There may be more than fit into a command line.
+priv fn with(folder: str, move arguments: Vec<str>, paths: Vec<str>) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let input = std.bytes.Bytes.new()
+    for it in paths { input.push_str("${crucibled.git.at(it)}\0") }
+    arguments.append_move(["--pathspec-from-file=-", "--pathspec-file-nul"])
+    crucibled.git.one(crucibled.git.Ask { folder: folder.clone(), arguments, input })?.done()?
+}
+
+/// The same on a new branch that is named after the message. Says where the folder was, and is.
+pub fn commit_apart(folder: str, message: str, paths: Option<Vec<str>>) -> (Option<str>, str) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let was = crucibled.past.branch(folder)?
+    let lines = crucibled.git.lines(std.text.trim(message))
+    let branch = crucibled.names.free(folder, crucibled.names.feature(if lines.len() > 0 { lines[0].clone() } else { "" }))?
+    switch(folder, branch, true)?
+    try { commit(folder, message, paths)? } catch {
+        crucibled.Refusal { kind, message, reason } => {
+            // Without its commit, the branch is of no use.
+            if was is .Some(was) {
+                try {
+                    switch(folder, was, false)?
+                    crucibled.git.run(folder, ["branch", "--quiet", "--delete", "--", branch.clone()])?.done()?
+                } catch { crucibled.Refusal { .. } => () }
+            }
+            fail crucibled.Refusal { kind, message, reason }
+        },
+    }
+    (was, branch)
+}
+
+/// Checks out a branch. One of a server gets a branch here that follows it, unless there is one already. With `create`
+/// it is a new one at the commit that is checked out. Files that are changed here stay as they are, and Git refuses
+/// where they are in the way.
+pub fn switch(folder: str, branch: str, create: bool) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    // Git would read it as an option.
+    if std.text.starts_with(branch, "-") { fail crucibled.git.trouble("there is no branch $branch") }
+    if create { return crucibled.git.run(folder, ["switch", "--quiet", "--create", branch.clone()])?.done()? }
+    let go = branch.clone()
+    if !crucibled.keep.is_known(folder, "refs/heads/$branch")? && crucibled.keep.is_known(folder, "refs/remotes/$branch")? {
+        for it in crucibled.git.lines(crucibled.git.said(folder, ["remote"])?) {
+            // A server's name may hold a slash too.
+            if crucibled.repository.below(branch, "$it/") is .Some(own) {
+                go = own
+                break
+            }
+        }
+        if !crucibled.keep.is_known(folder, "refs/heads/$go")? {
+            return crucibled.git.run(folder, ["switch", "--quiet", "--track", "--create", go, branch.clone()])?.done()?
+        }
+    }
+    crucibled.git.run(folder, ["switch", "--quiet", "--no-guess", go])?.done()?
+}
+
+/// Makes a repository of a folder that is in none.
+pub fn init(folder: str) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    // One in there would hide the one that is around it.
+    if !crucibled.git.in_repository(folder) { crucibled.git.run(folder, ["init", "--quiet"])?.done()? }
+}
+
+/// Moves the branch back to a commit. Changes that are not committed stay, and Git refuses if one of them is in a file
+/// that would change. Going back is itself a step that can be undone.
+pub fn go_back(folder: str, to: str) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    if !crucibled.git.is_id(to) { fail crucibled.git.trouble("this is not a commit") }
+    if crucibled.past.branch(folder)? is .None { fail crucibled.Refusal.because(.NoBranch) }
+    crucibled.git.run(folder, ["reset", "--keep", "--quiet", to.clone()])?.done()?
+}
+
+/// Pushes the branch that is checked out, and never by force. A new one is followed from then on.
+pub fn push(folder: str) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let .Some(now) = crucibled.repository.outgoing(folder, .None)? else { fail crucibled.Refusal.because(.NoBranch) }
+    let .Some(branch) = now.branch else { fail crucibled.Refusal.because(.NoBranch) }
+    for it in now.commits { if it.credits_agent { fail crucibled.git.trouble("the commit \"${it.title}\" names an agent as an author") } }
+    let .Some(server) = now.remote else { fail crucibled.Refusal.because(.NoServer) }
+    let arguments: Vec<str> = ["push", "--quiet"]
+    if now.upstream is .None { arguments.append_move(["--set-upstream", server.clone(), "refs/heads/$branch:refs/heads/$branch"]) }
+    crucibled.repository.went(crucibled.git.run(folder, arguments)?)?
+}
+
+/// Fetches and takes what the server has, if nothing here is in its way. Says how many commits came.
+pub fn catch_up(folder: str) -> u64 needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let .Some(before) = crucibled.repository.tracking(folder)? else { fail crucibled.Refusal.because(.NoBranch) }
+    if before.upstream is .Some(_) { crucibled.repository.fetch(folder)? }
+    let .Some(now) = crucibled.repository.tracking(folder)? else { fail crucibled.Refusal.because(.NoBranch) }
+    if now.behind > 0 {
+        if now.ahead > 0 { fail crucibled.Refusal.because(.Diverged) }
+        // Only forward: files the user changed and the server changed too stop it, and nothing is lost.
+        crucibled.git.run(folder, ["merge", "--ff-only", "--quiet", "@{upstream}"])?.done()?
+    }
+    now.behind
+}
+
+/// The same, and then pushes what the server does not have. A branch that is not on a server yet is put there. Branches
+/// that went apart stay as they are, since only a merge or a rebase brings them together, and that is the user's choice.
+pub fn sync(folder: str) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let _ = catch_up(folder)?
+    let .Some(now) = crucibled.repository.tracking(folder)? else { fail crucibled.Refusal.because(.NoBranch) }
+    if now.upstream is .None || now.ahead > 0 { push(folder)? }
+}

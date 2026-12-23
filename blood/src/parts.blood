@@ -1,0 +1,75 @@
+/// The repositories in a folder that belong to it: submodules that are checked out. Each keeps its own checkpoints under
+/// the same names, since Git only notes in the one around it which commit they are on.
+namespace crucibled.parts
+
+/// One of them, or the folder itself.
+@derive(std.Eq, std.Show)
+pub struct Part {
+    pub folder: str,
+    /// Its path from the top of the outermost repository with a slash behind it, or nothing for the folder itself.
+    pub prefix: str,
+}
+
+/// All that are in `folder`, also those in others, the outer ones first.
+pub fn all(folder: str) -> Vec<Part> needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let .Some(top) = crucibled.git.top(folder) else { return [] }
+    if !(std.sys.Fs.exists(std.path.join(top, ".gitmodules")) catch { std.sys.IoError { .. } => false }) { return [] }
+    let left: Vec<Part> = [Part { folder: folder.clone(), prefix: crucibled.git.said(folder, ["rev-parse", "--show-prefix"])? }]
+    let found: Vec<Part> = []
+    while left.len() > 0 {
+        let around = left.pop() catch { std.NotFound { .. } => break }
+        for entry in crucibled.git.names(crucibled.git.run(around.folder, ["ls-files", "--stage", "-z"])?.whole_text()?) {
+            if !std.text.starts_with(entry, "160000 ") { continue }
+            let .Some((_, path)) = crucibled.git.cut(entry, "\t") else { continue }
+            let part = Part { folder: std.path.normalize(std.path.join(around.folder, path)), prefix: "${around.prefix}$path/" }
+            if !(std.sys.Fs.exists(std.path.join(part.folder, ".git")) catch { std.sys.IoError { .. } => false }) { continue }
+            found.push(part.clone())
+            left.push(part)
+        }
+    }
+    found.sort_by_key { it => it.folder.clone() }
+    found
+}
+
+/// Those that have a checkpoint with this name.
+pub fn having(folder: str, name: str) -> Vec<Part> needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let found: Vec<Part> = []
+    // Anything else is a commit of the outer one.
+    if !std.text.starts_with(name, "refs/") { return found }
+    for part in move crucibled.parts.all(folder)? { if crucibled.keep.is_known(part.folder, name)? { found.push(part) } }
+    found
+}
+
+/// Which paths, counted from the top of the repository, are in which part, and what they are called there.
+pub struct Sorted { pub folder: str, pub paths: Vec<str> }
+
+pub fn sorted(folder: str, since: str, paths: Vec<str>) -> Vec<Sorted> needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let parts = having(folder, since)?
+    // The innermost comes last.
+    parts.reverse()
+    let sorted: Vec<Sorted> = []
+    for path in paths {
+        let (of, inside) = (folder.clone(), path.clone())
+        for part in parts {
+            if crucibled.repository.below(path, part.prefix) is .Some(it) {
+                of = part.folder.clone()
+                inside = it
+                break
+            }
+        }
+        if (sorted.find_index { it => it.folder == of }) is .Some(at) { sorted[at].paths.push(inside) } else { sorted.push(Sorted { folder: of, paths: [inside] }) }
+    }
+    sorted
+}
+
+/// Removes these references in the parts too, whatever they are there.
+pub fn forget(folder: str, names: Vec<str>) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    for part in crucibled.parts.all(folder)? {
+        let input = std.bytes.Bytes.new()
+        for name in crucibled.git.lines(crucibled.git.said(part.folder, ["for-each-ref", "--format=%(refname)"])?) {
+            if names.contains(name) { input.push_str("delete $name\n") }
+        }
+        if input.len() == 0 { continue }
+        crucibled.git.one(crucibled.git.Ask { folder: part.folder.clone(), arguments: ["update-ref", "--stdin"], input })?.done()?
+    }
+}

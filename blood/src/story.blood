@@ -51,10 +51,14 @@ fn story(turns: Vec<crucibled.model.Turn>, items: Vec<crucibled.model.Item>) -> 
     "…\n\n${rest[(if at == none { 0 } else { at + 2 })..rest.len()]}"
 }
 
+/// What the agent reads below the first message after its files went back. The user sees only their own words.
+priv const RESTORED: str = "(Note from the app: since your last turn, the user has set the files in this folder back to an earlier state. Your later changes may be gone. Read a file again before you rely on what you remember of it.)"
+
 /// What `text` says to an agent, with what it has to know besides. At the end, since a message may begin with a command.
 pub fn Engine.told(mut e: Engine, thread: crucibled.model.Thread, text: str) -> str needs { std.sys.Fs, std.sys.Clock } {
     if std.text.trim(text) == crucibled.state.COMPACT { return text.clone() }
     let all = text.clone()
+    if thread.restored { all = "$all\n\n$RESTORED" }
     if thread.dropped.len() > 0 { all = "$all\n\n${dropped(thread.dropped)}" }
     if thread.lost {
         let (turns, items) = e.said(thread.id)

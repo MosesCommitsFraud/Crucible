@@ -1,0 +1,336 @@
+/// What branch a folder is on, and what of it is not on the server.
+namespace crucibled.repository
+
+/// The branch a folder is on, if it belongs to a repository.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Repository {
+    /// None while no branch is checked out.
+    pub branch: Option<str>,
+    /// Its own branches and those last seen on servers, such as `origin/main`, the latest commits first.
+    pub branches: Vec<str>,
+    @std.Json(omit_empty: true, default: true) pub servers: Vec<str>,
+    /// The branch that `origin` has as its usual one.
+    @std.Json(omit_empty: true) pub usual: Option<str>,
+    /// Where its pages are.
+    @std.Json(omit_empty: true) pub home: Option<str>,
+    /// The folder in it that was asked about, empty if that is all of it.
+    pub within: str,
+    /// What another computer can clone it from.
+    @std.Json(omit_empty: true) pub address: Option<str>,
+}
+
+/// More branches than this are of no help to anyone who looks for one.
+priv const BRANCHES: str = "--count=500"
+
+/// The repository `folder` belongs to, or none if there is none with at least one commit.
+pub fn look(folder: str) -> Option<Repository> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let ran = crucibled.git.all(folder, [
+        ["rev-parse", "--show-prefix", "--symbolic-full-name", "HEAD"],
+        ["for-each-ref", "--sort=-committerdate", BRANCHES, "--format=%(refname)%09%(symref)", "refs/heads", "refs/remotes"],
+        crucibled.remote.asked(),
+    ])?
+    if !ran[0].went() { return .None }
+    let here = crucibled.git.lines(ran[0].whole_text()?)
+    let branches: Vec<str> = []
+    let usual: Option<str> = .None
+    for line in crucibled.git.lines(ran[1].text()?) {
+        let (name, other) = crucibled.git.cut(line, "\t") ?? (line.clone(), "")
+        if name == "refs/remotes/origin/HEAD" { usual = below(other, "refs/remotes/origin/") }
+        // What a server is on is only another name for one of the others.
+        if other != "" { continue }
+        if short(name) is .Some(short) && !branches.contains(short) { branches.push(short) }
+    }
+    let settings = crucibled.remote.Settings.read(ran[2])?
+    // A folder of this computer is nothing to another one, and the address may hold a password.
+    let (home, address): (Option<str>, Option<str>) = (.None, .None)
+    if settings.origin(folder)? is .Some(known) && crucibled.remote.Place.read(known) is .Some(place) {
+        home = .Some("${place.host}/${place.path}")
+        address = .Some(crucibled.remote.without_login(known))
+    }
+    .Some(Repository {
+        branch: below(here[1], "refs/heads/"), branches, servers: settings.names.clone(), usual, home,
+        within: std.text.trim_bytes(here[0], { it => it == 47 }), address,
+    })
+}
+
+priv fn short(name: str) -> Option<str> {
+    if below(name, "refs/heads/") is .Some(it) { return .Some(it) }
+    below(name, "refs/remotes/")
+}
+
+/// What is behind `prefix`.
+pub fn below(name: str, prefix: str) -> Option<str> {
+    if std.text.starts_with(name, prefix) { .Some(name[prefix.len()..name.len()].clone()) } else { .None }
+}
+
+/// The checked-out branch and its branch on the server.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Tracking {
+    pub branch: str,
+    /// Such as `origin/main`. None while the branch is not on a server.
+    pub upstream: Option<str>,
+    /// Commits here that the server does not have.
+    pub ahead: u64,
+    /// Commits on the server that are not here.
+    pub behind: u64,
+}
+
+/// What `git status` says of the branch, and of the files it lists.
+priv struct Status { oid: Option<str>, branch: Option<str>, upstream: Option<str>, ahead: u64, behind: u64, entries: u64 }
+
+priv fn Status.read(said: str) -> Status {
+    let s = Status { oid: .None, branch: .None, upstream: .None, ahead: 0, behind: 0, entries: 0 }
+    let follows: Option<str> = .None
+    for line in std.text.split(said, "\0") {
+        if line == "" { continue }
+        if !std.text.starts_with(line, "# ") {
+            s.entries += 1
+            continue
+        }
+        if below(line, "# branch.oid ") is .Some(it) && it != "(initial)" { s.oid = .Some(it) }
+        if below(line, "# branch.head ") is .Some(it) && it != "(detached)" { s.branch = .Some(it) }
+        if below(line, "# branch.upstream ") is .Some(it) { follows = .Some(it) }
+        if below(line, "# branch.ab ") is .Some(it) {
+            // Only said if the branch it follows is known here.
+            s.upstream = follows.clone()
+            let counts = std.text.split(it, " ")
+            if counts.len() == 2 {
+                s.ahead = crucibled.git.number(below(counts[0], "+") ?? "")
+                s.behind = crucibled.git.number(below(counts[1], "-") ?? "")
+            }
+        }
+    }
+    s
+}
+
+priv fn status(files: str) -> Vec<str> {
+    ["status", "--porcelain=v2", "--branch", "--ahead-behind", "-z", "--untracked-files=$files", "--", "."]
+}
+
+/// None without a branch, or before the first commit.
+pub fn tracking(folder: str) -> Option<Tracking> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let ran = crucibled.git.run(folder, ["-c", "status.showUntrackedFiles=no", "status", "--porcelain=v2", "--branch", "--ahead-behind", "-z", "--ignore-submodules=all"])?
+    if !ran.went() { return .None }
+    let Status { oid, branch, upstream, ahead, behind, .. } = Status.read(ran.whole_text()?)
+    if oid is .None { return .None }
+    let .Some(branch) = branch else { return .None }
+    .Some(Tracking { branch, upstream, ahead, behind })
+}
+
+/// Asks the servers what is new. Nothing here changes but what is known of them.
+pub fn fetch(folder: str) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    went(crucibled.git.run(folder, ["fetch", "--quiet", "--prune"])?)?
+}
+
+/// Fails with what the server said, if it is something that the user can do something about.
+pub fn went(ran: crucibled.win.Ran) fails { crucibled.Refusal } {
+    if !ran.went() && rejected(std.text.from_utf8_lossy(ran.errors.view_of())) is .Some(reason) { fail crucibled.Refusal.because(reason) }
+    ran.done()?
+}
+
+/// Why a server refused, as far as what Git and GitHub said tells it.
+pub fn rejected(said: str) -> Option<crucibled.Reason> {
+    let said = std.text.lower(said)
+    if has(said, ["gh001", "large files detected", "exceeds github's file size limit"]) { return .Some(.LargeFile) }
+    if has(said, ["gh007", "would publish a private email"]) { return .Some(.PrivateEmail) }
+    if has(said, ["gh006", "protected branch", "gh013", "repository rule violations"]) { return .Some(.Protected) }
+    if has(said, ["(fetch first)", "(non-fast-forward)"]) { return .Some(.Behind) }
+    if has(said, ["authentication failed", "could not read username", "permission denied (publickey)"]) { return .Some(.NoSignIn) }
+    if has(said, ["the requested url returned error: 403"]) || std.text.contains(said, "permission to") && std.text.contains(said, "denied") {
+        return .Some(.NoPermission)
+    }
+    .None
+}
+
+priv fn has(said: str, any: Vec<str>) -> bool { any.find_index { it => std.text.contains(said, it) } is .Some(_) }
+
+/// What has not left a folder yet.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Outgoing {
+    pub branch: Option<str>,
+    /// Whether files in the folder differ from the last commit, new ones included.
+    pub uncommitted: bool,
+    /// Commits that are not on the server, the newest first.
+    pub commits: Vec<Commit>,
+    /// Where they would go. None without a branch or a server.
+    pub remote: Option<str>,
+    /// The branch on the server that this one follows, such as `origin/main`.
+    @std.Json(omit_empty: true) pub upstream: Option<str>,
+    /// How many commits it has that are not here, as far as it is known here.
+    pub behind: u64,
+    /// The branch on the server that this one is meant for, and what that one does not have yet.
+    pub onto: Option<str>,
+    pub beyond: Vec<Commit>,
+    /// Files that a commit would take and that a server may refuse, with their size, the largest first.
+    @std.Json(omit_empty: true, default: true) pub large: Vec<Large>,
+    /// The same in commits that are not on the server.
+    @std.Json(omit_empty: true, default: true) pub pushed_large: Vec<Large>,
+    @std.Json(omit_empty: true) pub github: Option<bool>,
+    /// The repository has no commit at all yet.
+    @std.Json(omit_empty: true) pub fresh: Option<bool>,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Commit {
+    pub id: str,
+    pub title: str,
+    /// Names an agent as its author or co-author, so it must not be pushed like this.
+    pub credits_agent: bool,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Large { pub path: str, pub bytes: u64 }
+
+/// GitHub warns about files from this size on, and refuses them from twice as much.
+priv const LARGE: u64 = 52_428_800
+/// What `commits` reads.
+priv const COMMITS: str = "--format=%H%x1f%s%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e"
+
+priv fn commits(log: crucibled.win.Ran) -> Vec<Commit> fails { crucibled.Refusal } {
+    let found: Vec<Commit> = []
+    for entry in std.text.split(log.whole_text()?, "\x1e") {
+        let fields = std.text.splitn(std.text.trim_start(entry), "\x1f", 5)
+        if fields.len() < 5 { continue }
+        let credits_agent = crucibled.credits.names_agent(fields[2]) || crucibled.credits.names_agent(fields[3]) || crucibled.credits.credits_agent(fields[4])
+        found.push(Commit { id: fields[0].clone(), title: fields[1].clone(), credits_agent })
+    }
+    found
+}
+
+/// None without a repository. `base` is the branch that the folder's own one began at.
+pub fn outgoing(folder: str, base: Option<str>) -> Option<Outgoing> needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let ran = crucibled.git.all(folder, [
+        status("normal"),
+        crucibled.remote.asked(),
+        ["for-each-ref", "--format=%(refname)%09%(symref)", "refs/remotes"],
+        ["rev-parse", "--show-toplevel"],
+    ])?
+    if !ran[3].went() { return .None }
+    let now = Status.read(ran[0].whole_text()?)
+    let settings = crucibled.remote.Settings.read(ran[1])?
+    let github: Option<bool> = .None
+    if settings.origin(folder)? is .Some(address) && crucibled.remote.Place.read(address) is .Some(place) && place.is_github() { github = .Some(true) }
+    let uncommitted = now.entries > 0
+    let calls: Vec<Vec<str>> = []
+    // The paths start at the top of the repository, whatever the folder.
+    if uncommitted { calls.push(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."]) }
+    let known = Known.read(ran[2].text()?)
+    let remote: Option<str> = .None
+    let onto: Option<str> = .None
+    let range: Vec<str> = []
+    if now.branch is .Some(branch) {
+        remote = settings.of(branch)
+        if now.oid is .Some(_) {
+            // Without one, nothing of this branch is known to be on the server, only what other branches share with it.
+            range = if now.upstream is .Some(there) { ["${known.whole(there)}..HEAD"] } else { ["HEAD", "--not", "--remotes"] }
+            // What is known already need not be asked.
+            if now.upstream is .None || now.ahead > 0 {
+                let log: Vec<str> = ["log", COMMITS]
+                log.append_cloned(range)
+                calls.push(log)
+            }
+            if remote is .Some(server) {
+                onto = known.meant(server, base, branch)
+                if onto is .Some(name) { calls.push(["log", COMMITS, "--max-count=100", "refs/remotes/$server/$name..HEAD", "--"]) }
+            }
+        }
+    }
+    let more = crucibled.git.all(folder, calls)?
+    let at = 0u64
+    let found = Outgoing {
+        branch: now.branch, uncommitted, commits: [], remote, upstream: now.upstream, behind: now.behind, onto, beyond: [], large: [], pushed_large: [],
+        github, fresh: if now.oid is .None { .Some(true) } else { .None },
+    }
+    if uncommitted {
+        found.large = large(ran[3].text()?, more[at].whole_text()?)
+        at += 1
+    }
+    if range.len() > 0 && (found.upstream is .None || now.ahead > 0) {
+        found.commits = commits(more[at])?
+        at += 1
+        // Without a server, all of history would count, and nothing is pushed anyway.
+        if found.remote is .Some(_) && found.commits.len() > 0 { found.pushed_large = in_commits(folder, range)? }
+    }
+    if found.onto is .Some(_) { found.beyond = commits(more[at])? }
+    .Some(found)
+}
+
+/// The branches of servers that are known here.
+pub struct Known { priv names: Vec<str>, priv usual: Vec<(str, str)> }
+
+pub fn Known.read(listed: str) -> Known {
+    let known = Known { names: [], usual: [] }
+    for line in crucibled.git.lines(listed) {
+        let (name, other) = crucibled.git.cut(line, "\t") ?? (line.clone(), "")
+        known.names.push(name.clone())
+        if other != "" { known.usual.push((name, other)) }
+    }
+    known
+}
+
+/// The whole name of a branch that another one follows.
+priv fn Known.whole(k: Known, short: str) -> str {
+    let there = "refs/remotes/$short"
+    if k.names.contains(there) { there } else { "refs/heads/$short" }
+}
+
+/// The branch of the server that `branch` is meant for: `base` if the server has it, otherwise the server's usual one.
+/// None if it is that one itself.
+priv fn Known.meant(k: Known, server: str, base: Option<str>, branch: str) -> Option<str> {
+    let name: Option<str> = if base is .Some(it) && k.names.contains("refs/remotes/$server/$it") { .Some(it.clone()) } else { k.usual_of(server) }
+    if name is .Some(it) && it != branch { .Some(it) } else { .None }
+}
+
+/// The branch the server calls its usual one, as far as it is known here, or else the one that is most often.
+pub fn Known.usual_of(k: Known, server: str) -> Option<str> {
+    let there = "refs/remotes/$server/"
+    for (name, other) in k.usual { if name == "${there}HEAD" { return below(other, there) } }
+    for name in ["main", "master"] { if k.names.contains("$there$name") { return .Some(name.clone()) } }
+    .None
+}
+
+/// The files that differ from the last commit and are large.
+priv fn large(top: str, listed: str) -> Vec<Large> needs { std.sys.Fs } {
+    let found: Vec<Large> = []
+    let entries = std.text.split(listed, "\0")
+    let i = 0u64
+    while i < entries.len() {
+        let entry = entries[i].clone()
+        i += 1
+        if entry.len() < 4 { continue }
+        // A moved or copied file names where it came from next.
+        if std.text.starts_with(entry, "R") || std.text.starts_with(entry, "C") { i += 1 }
+        if std.text.contains(entry[0..2], "D") { continue }
+        let path = entry[3..entry.len()].clone()
+        let bytes = try {
+            let it = std.sys.Fs.stat(std.path.join(top, path))?
+            if it.kind == .File { it.len } else { 0 }
+        } catch { std.sys.IoError { .. } => 0 }
+        if bytes >= LARGE { found.push(Large { path, bytes }) }
+    }
+    found.sort_by_key { it => std.num.max(0u64, 0xFFFF_FFFF_FFFF - it.bytes) }
+    found
+}
+
+/// The large files in the commits of `range`, each once.
+priv fn in_commits(folder: str, range: Vec<str>) -> Vec<Large> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    // Git leaves out the large ones when asked, and names what it left out. Nearly always there are none.
+    let sifted: Vec<str> = ["rev-list", "--objects", "--no-object-names", "--filter=blob:limit=${LARGE - 1}", "--filter-print-omitted"]
+    sifted.append_cloned(range)
+    let left: Vec<str> = []
+    for line in crucibled.git.lines(crucibled.git.said(folder, sifted)?) { if below(line, "~") is .Some(id) { left.push(id) } }
+    if left.len() == 0 { return [] }
+    let all: Vec<str> = ["rev-list", "--objects"]
+    all.append_cloned(range)
+    let found: Vec<Large> = []
+    let known: Vec<str> = []
+    for line in crucibled.git.lines(crucibled.git.run(folder, all)?.whole_text()?) {
+        let .Some((id, path)) = crucibled.git.cut(line, " ") else { continue }
+        if !left.contains(id) || known.contains(id) { continue }
+        let bytes = crucibled.git.number(crucibled.git.said(folder, ["cat-file", "-s", id.clone()])?)
+        if bytes >= LARGE { found.push(Large { path, bytes }) }
+        known.push(id)
+    }
+    found.sort_by_key { it => std.num.max(0u64, 0xFFFF_FFFF_FFFF - it.bytes) }
+    found
+}

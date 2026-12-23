@@ -1,0 +1,218 @@
+/// What is found out about Codex and its login. As in Rust (`crates/codex/src/install.rs` and `lib.rs`).
+namespace crucibled.codex
+
+/// What was answered so far, among [[crucibled.speech.Found.notes]].
+priv const ANSWERED: str = "answered"
+/// Whoever wants to use up a credit notes under this name what that is known by, and keeps it until [[RESET_TO]] says what
+/// came of it. So trying again uses up no other.
+pub const CREDIT_KEY: str = "credit"
+/// What came of it: `done`, `nothing`, `no_credit` or `again`. It may be used up even if this is not there.
+pub const RESET_TO: str = "reset"
+
+/// What is known of it before it was asked.
+pub fn undetected() -> crucibled.speech.Found {
+    let found = crucibled.speech.Found.new()
+    found.steer = true
+    found.fork = true
+    found.writes = true
+    found.studies = true
+    found.modes = [.ReadOnly, .Supervised, .AcceptEdits, .Automatic, .Full]
+    found.efforts = ["low", "medium", "high"]
+    found
+}
+
+/// Its version first. Then a short-lived server is asked for the rest: it says its models anyway.
+pub fn ask(stage: u64, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> {
+    if stage == 0 { return .Some(crucibled.speech.Question.of(["--version"])) }
+    let input = std.bytes.Bytes.new()
+    greet(mut input)
+    if stage == crucibled.speech.RESET {
+        let .Some(key) = noted(found, CREDIT_KEY) else { return .None }
+        input.push_str(asking(CREDIT, "account/rateLimitResetCredit/consume", "{\"idempotencyKey\":${quoted(key)}}"))
+    } else if stage == crucibled.speech.LIMITS || stage == 1 && found.problem is .None {
+        input.push_str(asking(ACCOUNT, "account/read", "{}"))
+        // Older versions do not know the credits that start the limits over and say nothing of them.
+        input.push_str(asking(LIMITS, "account/rateLimits/read", "{}"))
+    } else { return .None }
+    // The list of models may come from the network. For a credit somebody waits.
+    let patience: u64 = if stage == crucibled.speech.RESET { 20_000 } else { 30_000 }
+    .Some(crucibled.speech.Question { arguments: ["app-server"], environment: [], input, talks: true, patience })
+}
+
+/// All it said to the first question.
+pub fn told(stage: u64, said: str, mut found: crucibled.speech.Found) {
+    if stage != 0 { return }
+    let words = std.text.split_whitespace(said)
+    found.version = if words.len() > 0 { .Some(words[words.len() - 1].clone()) } else { .None }
+    found.problem = if words.len() > 0 { .None } else { .Some("$NAME does not start") }
+}
+
+/// A line of the short-lived server. True once it has answered everything, if only with an error.
+pub fn hear(stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool {
+    let doc = try { std.json.Doc.parse_bytes(line)? } catch { std.json.Bad { .. } => return false }
+    let said = doc.root()
+    if !said.is_object() || word(said, "method") is .Some(_) { return false }
+    let .Some(id) = crucibled.speech.count(said, "id") else { return false }
+    let result = said.get("result")
+    if stage == crucibled.speech.RESET {
+        if id != CREDIT { return false }
+        let outcome = match crucibled.speech.some(result, "outcome") {
+            "reset" => "done", "nothingToReset" => "nothing", "noCredit" => "no_credit", "alreadyRedeemed" => "again", _ => "",
+        }
+        if outcome != "" { note(mut found, RESET_TO, outcome) }
+        return true
+    }
+    // Always the first answer. What is noted from before is about another server.
+    let answered = if id == INITIALIZE { "" } else { noted(found, ANSWERED) ?? "" }
+    if id == MODELS {
+        if result is .Some(it) && it.get("data") is .Some(data) {
+            let all = models(data)
+            if all.len() > 0 { found.models = all }
+            let usual = efforts(data)
+            if usual.len() > 0 { found.efforts = usual }
+        }
+        answered.push("m")
+    } else if id == ACCOUNT {
+        signed_in(result, mut found)
+        answered.push("a")
+    } else if id == LIMITS {
+        found.limits = []
+        found.resets = .None
+        if result is .Some(it) {
+            read_limits(it, mut found.limits)
+            found.resets = read_credits(it)
+        }
+        answered.push("l")
+    }
+    let done = std.text.contains(answered, "m") && std.text.contains(answered, "a") && std.text.contains(answered, "l")
+    note(mut found, ANSWERED, answered)
+    done
+}
+
+fn noted(found: crucibled.speech.Found, name: str) -> Option<str> {
+    for (key, value) in found.notes { if key == name { return .Some(value.clone()) } }
+    .None
+}
+
+fn note(mut found: crucibled.speech.Found, name: str, value: str) {
+    found.notes = found.notes.filter { it => it.0 != name }
+    found.notes.push((name.clone(), value.clone()))
+}
+
+/// Takes in whose login it is.
+priv fn signed_in(result: Option<std.json.DocNode>, mut found: crucibled.speech.Found) {
+    found.problem = .None
+    found.plan = .None
+    found.email = .None
+    found.who = .None
+    let .Some(it) = result else { return }
+    let account = it.get("account")
+    if account is .None || account is .Some(account) && account.is_null() {
+        if crucibled.speech.is_true(it, "requiresOpenaiAuth") { found.problem = .Some("$NAME is not signed in") }
+        return
+    }
+    let .Some(account) = account else { return }
+    let kind = crucibled.speech.text(account, "planType")
+    found.plan = plan_of(crucibled.speech.text(account, "type"), kind)
+    found.email = word(account, "email")
+    if found.email is .Some(email) { found.who = .Some(std.text.lower("$email $kind")) }
+}
+
+/// What a login or its subscription is called where it is sold.
+priv fn plan_of(login: str, kind: str) -> Option<str> {
+    if login == "apiKey" { return .Some("OpenAI API Key") }
+    if login == "amazonBedrock" { return .Some("Amazon Bedrock") }
+    if login != "chatgpt" || kind == "" { return .None }
+    let name = match kind {
+        "free" => " Free",
+        "go" => " Go",
+        "plus" => " Plus",
+        "pro" => " Pro 200",
+        "prolite" => " Pro 100",
+        "promax" => " Pro 500",
+        "self_serve_business_prolite" => " Business Premium",
+        "team" | "business" | "self_serve_business_usage_based" => " Business",
+        "ent26" | "enterprise" | "enterprise_cbp_automation" | "enterprise_cbp_usage_based" => " Enterprise",
+        "edu" | "edu_plus" | "edu_pro" => " Edu",
+        _ => "",
+    }
+    .Some("ChatGPT$name Subscription")
+}
+
+/// What it is started with in a terminal to sign the user in.
+pub fn sign_in(found: crucibled.speech.Found) -> Option<Vec<str>> { .Some(["login"]) }
+
+/// The same at one of its MCP servers.
+pub fn sign_in_at(server: str) -> Vec<str> { ["mcp", "login", server.clone()] }
+
+/// How it is asked to forget the login, if there is one of a person.
+pub fn leave(found: crucibled.speech.Found) -> Option<crucibled.speech.Question> {
+    if found.email is .None { return .None }
+    .Some(crucibled.speech.Question { patience: 30_000, ..crucibled.speech.Question.of(["logout"]) })
+}
+
+/// What is known once it is installed.
+pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } { found.signs_in = true }
+
+/// Where its settings and conversations are.
+priv fn home(place: crucibled.speech.Place) -> str { place.folder.clone() ?? place.variable("CODEX_HOME") ?? "${place.home}\\.codex" }
+
+/// The folders with its records. An account of its own that shares them with another one has none.
+pub fn records(place: crucibled.speech.Place) -> Vec<str> {
+    let home = home(place)
+    ["$home\\sessions", "$home\\archived_sessions"]
+}
+
+/// The folders it was asked about trust for. The rest of the file is nobody's business here.
+pub fn projects(place: crucibled.speech.Place) -> Vec<str> needs { std.sys.Fs } {
+    trusted(try { std.sys.Fs.read_text("${home(place)}\\config.toml")? } catch { _ => return [] })
+}
+
+/// Codex writes each as a table of its own, such as `[projects."/code"]`.
+priv fn trusted(settings: str) -> Vec<str> {
+    let found: Vec<str> = []
+    // Texts of several lines may hold anything.
+    let inside = false
+    for line in std.text.lines(settings) {
+        let line = std.text.trim(line)
+        let marks = std.text.split(line, "\"\"\"").len() + std.text.split(line, "'''").len()
+        if marks % 2 == 1 { inside = !inside }
+        if inside || !std.text.starts_with(line, "[projects.") { continue }
+        let rest = line["[projects.".len()..line.len()]
+        let key = if std.text.starts_with(rest, "'") { rest[1..until(rest, 1, '\'')].clone() } else if std.text.starts_with(rest, "\"") {
+            let end = until(rest, 1, '"')
+            if end == rest.len() { continue }
+            std.json.decode<str>(rest[0..end + 1]) catch { std.json.Bad { .. } => continue }
+        } else { std.text.trim(rest[0..std.num.min(until(rest, 0, ']'), until(rest, 0, '.'))]).clone() }
+        if key != "" && !found.contains(key) { found.push(key) }
+    }
+    found.sort_by_key { it => it.clone() }
+    found
+}
+
+/// Where `end` is in a text from `at` on, or its end. A backslash takes the next one along in quotation marks.
+priv fn until(text: str, at: u64, end: u8) -> u64 {
+    let i = at
+    while i < text.len() && text.byte(i) != end { i += if end == '"' && text.byte(i) == '\\' { 2 } else { 1 } }
+    std.num.min(i, text.len())
+}
+
+/// The skills that lie in its folders, for the time before a session has said which ones it has.
+pub fn skills(place: crucibled.speech.Place, root: Option<str>) -> Vec<crucibled.model.Skill> needs { std.sys.Fs } {
+    let own = "${home(place)}\\skills"
+    let all = folder_of_skills(own, .Personal)
+    all.append_move(folder_of_skills("${place.home}\\.agents\\skills", .Personal))
+    if root is .Some(root) { all.append_move(folder_of_skills("$root\\.agents\\skills", .Repo)) }
+    all.append_move(folder_of_skills("$own\\.system", .System))
+    all
+}
+
+priv fn folder_of_skills(folder: str, source: crucibled.model.SkillSource) -> Vec<crucibled.model.Skill> needs { std.sys.Fs } {
+    crucibled.skills.read(folder).map { it => crucibled.model.Skill { detail: it.detail.clone(), ..skill(it.name ?? it.folder, source) } }
+}
+
+test "only the folders are taken from the settings" {
+    assert trusted("model = 'x'\n[projects.\"/code/b\"]\ntrust_level = \"trusted\"\n[projects.'C:\\code\\a']\n[projects.\"D:\\\\x\"]\n[projects.plain]\n") == ["/code/b", "C:\\code\\a", "D:\\x", "plain"]
+    assert trusted("text = \"\"\"\n[projects.no]\n\"\"\"\n[projects.yes]").len() == 1
+    assert trusted("not = TOML").len() == 0 && trusted("").len() == 0
+}

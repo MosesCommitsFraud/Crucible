@@ -1,0 +1,192 @@
+/// A folder for one more login of Codex that shares everything else with another one: all in it but the login leads to the
+/// shared folder. As in Rust (`crates/codex/src/shadow.rs`).
+namespace crucibled.codex
+
+priv const WRITERS: str = "thread-writer-locks"
+priv const LOGIN: str = "auth.json"
+/// Made in the shared folder, so that Codex does not make them apart.
+priv const SHARED: [str; 11] = [
+    "sessions", "archived_sessions", "sqlite", "shell_snapshots", "worktrees", "skills", "plugins", "cache", "logs", "mcp-oauth-locks", WRITERS,
+]
+
+/// Codex may have made these before they were shared. They guard what is shared, so they have to be too.
+priv fn is_lock(name: str) -> bool { name == "mcp-oauth-locks" || name == WRITERS || name == ".sqlite-maintenance.lock" }
+
+/// The login, and the models it offers.
+priv fn is_private(name: str) -> bool {
+    if name == LOGIN || name == "auth.lock" || name == "models_cache.json" { return true }
+    let (before, after) = ("models_cache.", ".json")
+    if name.len() <= before.len() + after.len() || !std.text.starts_with(name, before) || !std.text.ends_with(name, after) { return false }
+    !std.text.contains(name[before.len()..name.len() - after.len()], ".")
+}
+
+/// What each folder has of its own.
+priv fn is_local(name: str) -> bool { match name { "log" | "memories" | "tmp" | ".DS_Store" => true, _ => false } }
+
+/// Why the folder cannot be used.
+priv struct Unfit { why: str }
+
+/// Makes `folder` one that shares all but the login with `shared`, or brings it up to date. Says why that does not work.
+pub fn share(shared: str, folder: str) -> Option<str> needs { std.sys.Fs, crucibled.win.Sys } {
+    try {
+        lay_out(shared, folder)?
+        .None
+    } catch { Unfit { why } => .Some(why) }
+}
+
+/// What it is started with then, before the arguments of the user, so that theirs win. Codex only takes its own plugins from
+/// below its folder, and the shared settings name the other one.
+pub fn share_arguments(folder: str) -> Vec<str> { ["-c", "marketplaces.openai-bundled.source=${toml("$folder\\.tmp\\bundled-marketplaces\\openai-bundled")}"] }
+
+priv fn lay_out(shared: str, folder: str) needs { std.sys.Fs, crucibled.win.Sys } fails { Unfit } {
+    let (shared, folder) = (absolute(shared)?, absolute(folder)?)
+    make(folder)?
+    for it in SHARED { make("$shared\\$it")? }
+    // Links into itself would never end.
+    let (from, to) = (real(shared)?, real(folder)?)
+    if is_in(from, to) || is_in(to, "$from\\sessions") { fail Unfit { why: "the shadow home has to be another folder than CODEX_HOME" } }
+    for name in names(folder)? {
+        let own = "$folder\\$name"
+        if !is_private(name) || !is_link(own)? { continue }
+        if name == LOGIN { fail Unfit { why: "$own has to be a file of its own, not a link" } }
+        remove(own)?
+    }
+    let all = names(shared)?.filter { it => !is_private(it) && !is_local(it) }
+    for it in SHARED { if !all.contains(it) { all.push(it.clone()) } }
+    all.sort_by_key { it => it.clone() }
+    for it in all { lead(it, "$shared\\$it", "$folder\\$it")? }
+}
+
+priv fn absolute(path: str) -> str needs { std.sys.Fs } fails { Unfit } {
+    let whole = std.text.replace(path, "/", "\\").clone()
+    while whole.len() > 3 && std.text.ends_with(whole, "\\") { whole = whole[0..whole.len() - 1].clone() }
+    if std.path.OsPath.from_str(whole).is_absolute() { whole } else { real(whole)? }
+}
+
+/// Without any link in it.
+priv fn real(path: str) -> str needs { std.sys.Fs } fails { Unfit } {
+    let found = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => fail Unfit { why: "$path cannot be read" } }
+    std.text.replace(found, "/", "\\").clone()
+}
+
+/// Whether `path` is `folder` or below it. Windows does not care about capital letters.
+priv fn is_in(path: str, folder: str) -> bool {
+    let (path, folder) = (std.text.lower(path), std.text.lower(folder))
+    path == folder || std.text.starts_with(path, "$folder\\")
+}
+
+priv fn make(folder: str) needs { std.sys.Fs } fails { Unfit } {
+    std.sys.Fs.make_dir_all(folder) catch { std.sys.IoError { .. } => fail Unfit { why: "$folder cannot be made" } }
+}
+
+priv fn names(folder: str) -> Vec<str> needs { std.sys.Fs } fails { Unfit } {
+    let all = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => fail Unfit { why: "$folder cannot be read" } }
+    all.map { it => it.name.clone() }
+}
+
+priv fn kind_of(path: str) -> std.sys.FileKind needs { std.sys.Fs } fails { Unfit } {
+    let it = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => fail Unfit { why: "$path cannot be read" } }
+    it.kind
+}
+
+priv fn is_link(path: str) -> bool needs { std.sys.Fs } fails { Unfit } { kind_of(path)? == .Symlink }
+
+/// Takes away what is there. Of a link only the link, not what it leads to.
+priv fn remove(path: str) needs { std.sys.Fs } fails { Unfit } {
+    std.sys.Fs.remove_tree(path) catch { std.sys.IoError { .. } => fail Unfit { why: "$path cannot be removed" } }
+}
+
+/// Makes `to` lead to `from`, unless it does.
+priv fn lead(name: str, from: str, to: str) needs { std.sys.Fs, crucibled.win.Sys } fails { Unfit } {
+    if std.sys.Fs.exists(to) catch { std.sys.IoError { .. } => fail Unfit { why: "$to cannot be read" } } {
+        if is_link(to)? {
+            // One that leads nowhere is made anew.
+            let now = std.sys.Fs.resolve(to) catch { std.sys.IoError { .. } => "" }
+            if std.text.lower(std.text.replace(now, "/", "\\")) == std.text.lower(real(from)?) { return }
+        } else {
+            if !is_lock(name) { fail Unfit { why: "$to is there already and is no link to $from" } }
+            // Codex removes the lock of a thread when it is done with it, so one that is left may still be held. It is
+            // shared later.
+            if name == WRITERS && (names(to)?.any { it => std.text.ends_with(it, ".lock") && it != ".coordination.lock" }) { return }
+        }
+        remove(to)?
+    }
+    let why = "$to cannot be linked to $from"
+    if kind_of(real(from)?)? == .Dir {
+        make(to)?
+        crucibled.win.link_folder(from, to) catch { crucibled.win.Refused { what, code } => {
+            remove(to)?
+            fail Unfit { why: "$why: $what: $code" }
+        } }
+        return
+    }
+    crucibled.win.link_file(from, to) catch { crucibled.win.Refused { what, code } => {
+        fail Unfit { why: if code == crucibled.win.NOT_ALLOWED { "$why: Windows only allows links to files in its developer mode" } else { "$why: $what: $code" } }
+    } }
+}
+
+/// An empty folder for one test.
+priv fn a_place(name: str) -> str needs { std.sys.Fs, std.sys.Env, crucibled.win.Sys } fails { std.sys.IoError } {
+    let place = std.text.replace("${std.sys.Env.var("TEMP") ?? "."}\\crucible-$name-${crucibled.win.unique()}", "/", "\\")
+    std.sys.Fs.make_dir_all(place)?
+    place
+}
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(text)
+    std.sys.Fs.write(path, bytes.into_vec())?
+}
+
+test "everything but the login is shared" {
+    provide { crucibled.win.Sys, std.sys.Host } {
+        let place = a_place("shared")?
+        defer { std.sys.Fs.remove_tree(place) catch { std.sys.IoError { .. } => () } }
+        let (shared, folder) = ("$place\\a b & c", "$place\\own!")
+        for it in ["$shared\\sessions", "$shared\\prompts", "$shared\\log", "$folder\\$WRITERS"] { std.sys.Fs.make_dir_all(it)? }
+        put("$shared\\auth.json", "one")?
+        put("$shared\\sessions\\thread", "said")?
+        put("$folder\\auth.json", "two")?
+        for _ in 0..2 { assert share(shared, folder) is .None }
+        assert std.sys.Fs.read_text("$folder\\sessions\\thread")? == "said" && std.sys.Fs.read_text("$folder\\auth.json")? == "two"
+        assert is_link("$folder\\prompts")? && is_link("$folder\\$WRITERS")? && !std.sys.Fs.exists("$folder\\log")?
+
+        // Shared with another folder, the links follow. What they led to stays.
+        let other = "$place\\other"
+        assert share(other, folder) is .None
+        assert !std.sys.Fs.exists("$folder\\sessions\\thread")? && std.sys.Fs.exists("$shared\\sessions\\thread")?
+
+        // Not every system lets the test make links to files.
+        put("$other\\config.toml", "")?
+        let why = share(other, folder)
+        assert why is .None && is_link("$folder\\config.toml")? || std.text.ends_with(why ?? "", "in its developer mode")
+    }
+}
+
+test "nothing of the user is replaced" {
+    provide { crucibled.win.Sys, std.sys.Host } {
+        let place = a_place("mine")?
+        defer { std.sys.Fs.remove_tree(place) catch { std.sys.IoError { .. } => () } }
+        let (shared, folder) = ("$place\\shared", "$place\\own")
+        assert share(shared, shared) == Option.Some("the shadow home has to be another folder than CODEX_HOME")
+        std.sys.Fs.make_dir_all("$folder\\sessions")?
+        put("$folder\\sessions\\thread", "mine")?
+        assert share(shared, folder) == Option.Some("$folder\\sessions is there already and is no link to $shared\\sessions")
+        assert std.sys.Fs.read_text("$folder\\sessions\\thread")? == "mine"
+    }
+}
+
+test "a lock that may be held stays" {
+    provide { crucibled.win.Sys, std.sys.Host } {
+        let place = a_place("lock")?
+        defer { std.sys.Fs.remove_tree(place) catch { std.sys.IoError { .. } => () } }
+        std.sys.Fs.make_dir_all("$place\\own\\$WRITERS")?
+        put("$place\\own\\$WRITERS\\thread.lock", "")?
+        assert share("$place\\shared", "$place\\own") is .None && !is_link("$place\\own\\$WRITERS")?
+    }
+}
+
+test "only the login and its models are private" {
+    assert is_private("auth.json") && is_private("models_cache.json") && is_private("models_cache.x.json")
+    assert !is_private("models_cache..json") && !is_private("models_cache.a.b.json") && !is_private("config.toml")
+}

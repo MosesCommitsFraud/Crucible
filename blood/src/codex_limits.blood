@@ -1,0 +1,65 @@
+/// What is used of the subscription, as Codex says it. As in Rust (the end of `crates/codex/src/translate.rs`).
+namespace crucibled.codex
+
+priv const MINUTE: u64 = 60_000
+
+/// Asks how much of the subscription is used. Later changes come as `account/rateLimits/updated`.
+fn ask_limits(mut out: std.bytes.Bytes) { out.push_str(asking(LIMITS, "account/rateLimits/read", "{\"excludeResetCreditDetails\":true}")) }
+
+/// Takes in the answer to [[ask_limits]]: every bucket where it lists them all, else the one it has always named.
+fn read_limits(result: std.json.DocNode, mut into: Vec<crucibled.model.Limit>) {
+    if result.get("rateLimitsByLimitId") is .Some(buckets) && buckets.is_object() {
+        let names = crucibled.forms.keys(buckets)
+        for name in names { if buckets.get(name) is .Some(it) { limits(it, mut into) } }
+        if names.len() > 0 { return }
+    }
+    if result.get("rateLimits") is .Some(it) { limits(it, mut into) }
+}
+
+/// The credits that start the limits over.
+fn read_credits(result: std.json.DocNode) -> Option<crucibled.speech.Resets> {
+    let .Some(said) = result.get("rateLimitResetCredits") else { return .None }
+    let .Some(count) = said.get("availableCount") else { return .None }
+    let .Some(left) = count.as_i64() else { return .None }
+    let expires: Option<u64> = .None
+    if said.get("credits") is .Some(credits) && credits.is_array() {
+        for i in 0..credits.len() {
+            let .Some(it) = credits.at(i) else { continue }
+            if crucibled.speech.text(it, "status") != "available" { continue }
+            let .Some(at) = moment(it, "expiresAt") else { continue }
+            expires = .Some(std.num.min(expires ?? at, at))
+        }
+    }
+    .Some(crucibled.speech.Resets { left: if left > 0 { left.to_u64() } else { 0 }, expires })
+}
+
+/// Codex writes times in seconds; milliseconds would be a thousand times larger.
+priv fn moment(n: std.json.DocNode, key: str) -> Option<u64> {
+    let at = crucibled.speech.number(n, key)
+    if at == 0 { .None } else if at < 100_000_000_000 { .Some(at * 1000) } else { .Some(at) }
+}
+
+/// Takes in what Codex says about the windows of the subscription: a first and a second one, each with how much is used,
+/// how long it lasts and when it starts over. A report leaves out what did not change, so a window keeps it. Another
+/// bucket than the usual one, for a model of its own, is named after it.
+fn limits(snapshot: std.json.DocNode, mut into: Vec<crucibled.model.Limit>) {
+    let bucket = crucibled.speech.text(snapshot, "limitId")
+    for key in ["primary", "secondary"] {
+        let .Some(window) = snapshot.get(key) else { continue }
+        let .Some(percent) = window.get("usedPercent") else { continue }
+        let .Some(percent) = percent.as_f64() else { continue }
+        let minutes = crucibled.speech.number(window, "windowDurationMins")
+        if !(percent >= 0.0) || minutes == 0 { continue }
+        let name = match minutes { 300 => "five_hour", 10_080 => "seven_day", _ => "${minutes}_minutes" }
+        if bucket != "" && bucket != "codex" { name.push("_$bucket") }
+        let used = percent / 100.0
+        let limit = crucibled.model.Limit { window: name, lasts: .Some(minutes * MINUTE), used: .Some(used), resets: moment(window, "resetsAt"), reached: used >= 1.0 }
+        match (into.find_index { it => it.window == limit.window }) {
+            .Some(at) => {
+                if limit.resets is .None { limit.resets = into[at].resets }
+                into[at] = limit
+            },
+            .None => into.push(limit),
+        }
+    }
+}

@@ -1,0 +1,264 @@
+/// What Codex's own records of its conversations say about use, and what was said in them. As in Rust
+/// (`crates/codex/src/history.rs` and `past.rs`).
+namespace crucibled.codex
+
+/// US dollars for a million tokens: input, read from the cache, written to it for half an hour, output. From
+/// <https://developers.openai.com/api/docs/pricing>, 2026-12-20. What it names no price for costs as input.
+priv fn prices(model: str) -> Option<(f64, f64, f64, f64)> {
+    match model {
+        "gpt-6.3-astra" | "gpt-6.2-astra" => .Some((8.0, 0.4, 10.0, 40.0)),
+        "gpt-6-astra" => .Some((10.0, 1.0, 12.5, 50.0)),
+        "gpt-6.2-sol" | "gpt-6.1-sol" => .Some((2.0, 0.1, 2.5, 10.0)),
+        "gpt-6-sol" => .Some((2.0, 0.2, 2.5, 10.0)),
+        "gpt-6.1-terra" => .Some((1.0, 0.05, 1.25, 5.0)),
+        "gpt-6-luna" => .Some((0.1, 0.01, 0.125, 0.5)),
+        "gpt-5.6-sol" => .Some((5.0, 0.5, 6.25, 30.0)),
+        "gpt-5.6-terra" => .Some((2.0, 0.2, 2.5, 12.0)),
+        "gpt-5.6-luna" => .Some((0.2, 0.02, 0.25, 1.2)),
+        "gpt-5.5" => .Some((5.0, 0.5, 5.0, 30.0)),
+        "gpt-5.4" => .Some((2.5, 0.25, 2.5, 15.0)),
+        "gpt-5.4-mini" => .Some((0.75, 0.075, 0.75, 4.5)),
+        "gpt-5.4-nano" => .Some((0.2, 0.02, 0.2, 1.25)),
+        "gpt-5.3-codex" | "gpt-5.2" => .Some((1.75, 0.175, 1.75, 14.0)),
+        "gpt-5.1" => .Some((1.25, 0.125, 1.25, 10.0)),
+        _ => .None,
+    }
+}
+
+/// Above this many tokens in the prompt, models with a long context cost twice as much, and their output half as much
+/// again.
+priv const LONG: u64 = 272_000
+
+priv fn is_short(model: str) -> bool { match model { "gpt-5.4-mini" | "gpt-5.4-nano" | "gpt-5.3-codex" | "gpt-5.2" | "gpt-5.1" => true, _ => false } }
+
+/// Ultrafast answers of some cost half of what they will from then on, after 2027-02-28 in California.
+priv const CHEAPER: u64 = 1_803_888_000_000
+
+/// How many times the usual price a model costs.
+priv fn faster(model: str, speed: crucibled.records.Speed, at: u64) -> f64 {
+    match speed {
+        .Standard => 1.0,
+        .Fast => if model == "gpt-5.5" { 2.5 } else { 2.0 },
+        .Ultrafast => if (model == "gpt-6.2-astra" || model == "gpt-6.2-sol") && at < CHEAPER { 3.0 } else { 6.0 },
+    }
+}
+
+/// What the API would charge for it, if that is known.
+pub fn price(answer: crucibled.records.Answer) -> Option<f64> {
+    let .Some((input, cached, stored, output)) = prices(answer.model) else { return .None }
+    let tokens = answer.tokens
+    let long = tokens.prompt() > LONG && !is_short(answer.model)
+    let (sent, said): (f64, f64) = if long { (2.0, 1.5) } else { (1.0, 1.0) }
+    let prompt = tokens.input.to_f64() * input + tokens.cache_read.to_f64() * cached + tokens.cache_write.to_f64() * stored
+    let sum = prompt * sent + tokens.output.to_f64() * output * said
+    .Some(sum * faster(answer.model, answer.speed, answer.at) / 1_000_000.0)
+}
+
+/// Only lines with one of these say something to a [[Reader]].
+pub const MARKS: [str; 5] = ["\"token_count\"", "\"token_usage_record\"", "\"turn_context\"", "\"thread_settings_applied\"", "\"session_meta\""]
+
+@derive(std.Eq, Copy)
+priv struct Count { input: u64, cached: u64, stored: u64, output: u64, thinking: u64 }
+
+priv fn count_of(n: std.json.DocNode, key: str) -> Option<Count> {
+    let .Some(it) = n.get(key) else { return .None }
+    if !it.is_object() { return .None }
+    .Some(Count {
+        input: crucibled.speech.number(it, "input_tokens"), cached: crucibled.speech.number(it, "cached_input_tokens"),
+        stored: crucibled.speech.number(it, "cache_write_input_tokens"), output: crucibled.speech.number(it, "output_tokens"),
+        thinking: crucibled.speech.number(it, "reasoning_output_tokens"),
+    })
+}
+
+priv fn Count.tokens(c: Count) -> crucibled.records.Tokens {
+    // What was read from the cache and written to it is part of the input here.
+    let kept = c.cached + c.stored
+    crucibled.records.Tokens {
+        input: if c.input > kept { c.input - kept } else { 0 }, output: c.output, thinking: std.num.min(c.thinking, c.output), cache_read: c.cached, cache_write: c.stored,
+    }
+}
+
+priv fn shown(count: Option<Count>) -> str {
+    let .Some(it) = count else { return "-" }
+    "${it.input}/${it.cached}/${it.stored}/${it.output}/${it.thinking}"
+}
+
+/// A conversation that branched off begins with copies of the old one, written down in one go. Nobody gets an answer that
+/// fast.
+priv const COPIED: u64 = 1000
+
+/// Reads one file of records, line by line.
+pub struct Reader {
+    /// The conversation that started this one, if an agent did, else its own.
+    priv session: Option<str>,
+    priv inner: bool,
+    priv folder: Option<str>,
+    priv model: Option<str>,
+    priv effort: Option<str>,
+    priv speed: crucibled.records.Speed,
+    priv turn: Option<str>,
+    /// Messages of the user that nothing answered yet.
+    priv asked: u64,
+    /// When the last copied line was written, while there are any.
+    priv copying: Option<u64>,
+    /// Everything so far, as it was last told, and when.
+    priv total: Option<Count>,
+    priv told: u64,
+    priv last: Option<Count>,
+    /// Each answer is told by its id, so the sums say nothing new.
+    priv by_id: bool,
+}
+
+pub fn Reader.new() -> Reader {
+    Reader {
+        session: .None, inner: false, folder: .None, model: .None, effort: .None, speed: .Standard, turn: .None, asked: 0, copying: .None, total: .None, told: 0,
+        last: .None, by_id: false,
+    }
+}
+
+priv fn Reader.copied(mut r: Reader, at: u64) -> bool {
+    let .Some(before) = r.copying else { return false }
+    r.copying = if at < before + COPIED { .Some(at) } else { .None }
+    r.copying is .Some(_)
+}
+
+priv fn Reader.answer(mut r: Reader, key: str, at: u64, count: Count, mut found: crucibled.records.Answers) {
+    let .Some(model) = r.model.clone() else { return }
+    let session = r.session.clone() ?? ""
+    found.add(crucibled.records.Answer {
+        key: "$session $key", session, at, model, effort: r.effort.clone(), folder: r.folder.clone(), tokens: count.tokens(), speed: r.speed, cost: .None, asked: r.asked,
+    })
+    r.asked = 0
+}
+
+priv fn Reader.begin(mut r: Reader, payload: std.json.DocNode, at: Option<u64>) {
+    // Later ones are copied from the conversation this one branched off from.
+    if r.session is .Some(_) { return }
+    let parent = parent_of(payload)
+    if parent is .Some(_) || word(payload, "forked_from_id") is .Some(_) { r.copying = at }
+    r.inner = parent is .Some(_)
+    r.session = .Some(parent ?? crucibled.speech.text(payload, "id"))
+    r.folder = word(payload, "cwd")
+}
+
+/// The conversation of the agent that began this one.
+priv fn parent_of(payload: std.json.DocNode) -> Option<str> {
+    let .Some(source) = payload.get("source") else { return .None }
+    let .Some(inner) = source.get("subagent") else { return .None }
+    word_in(inner.get("thread_spawn"), "parent_thread_id")
+}
+
+priv fn Reader.turned(mut r: Reader, payload: std.json.DocNode, at: Option<u64>) {
+    r.by_id = false
+    if crucibled.speech.text(payload, "model") != "" { r.model = word(payload, "model") }
+    r.effort = word(payload, "effort")
+    if word(payload, "cwd") is .Some(folder) { r.folder = .Some(folder) }
+    // The same turn says it again when something about it changes.
+    let turn = word(payload, "turn_id")
+    let again = turn is .Some(_) && turn == r.turn
+    r.turn = turn
+    let copied = at is .Some(at) && r.copied(at)
+    if !copied && !r.inner && !again { r.asked += 1 }
+}
+
+/// Of what is counted, one part is the last answer, the other everything until then.
+priv fn Reader.count(mut r: Reader, at: u64, last: Option<Count>, total: Option<Count>, mut found: crucibled.records.Answers) {
+    // An old state may be told again.
+    if total is .Some(_) && (total == r.total || at < r.told) { return }
+    let again = total is .None && last == r.last
+    if total is .Some(_) { r.total = total }
+    r.told = at
+    r.last = last
+    let .Some(count) = last else { return }
+    if count.input + count.output == 0 || again || r.by_id { return }
+    // Where a conversation was moved to another folder, both say the same at the same time.
+    r.answer("$at ${shown(last)} ${shown(total)}", at, count, mut found)
+}
+
+pub fn Reader.read(mut r: Reader, line: str, mut found: crucibled.records.Answers) {
+    let doc = std.json.Doc.parse(line) catch { std.json.Bad { .. } => return }
+    let said = doc.root()
+    let .Some(payload) = said.get("payload") else { return }
+    if !payload.is_object() { return }
+    let at = crucibled.records.time(crucibled.speech.text(said, "timestamp"))
+    let kind = crucibled.speech.text(said, "type")
+    if kind == "session_meta" { return r.begin(payload, at) }
+    if kind == "turn_context" { return r.turned(payload, at) }
+    if kind == "token_usage_record" {
+        let (.Some(at), .Some(count), .Some(id)) = (at, count_of(payload, "usage"), word(payload, "response_id")) else { return }
+        if r.copied(at) { return }
+        r.by_id = true
+        return r.answer(id, at, count, mut found)
+    }
+    let what = crucibled.speech.text(payload, "type")
+    if what == "thread_settings_applied" { r.speed = crucibled.records.Speed.of(crucibled.speech.some(payload.get("thread_settings"), "service_tier")) }
+    if what != "token_count" { return }
+    let (.Some(at), .Some(info)) = (at, payload.get("info")) else { return }
+    if !info.is_object() { return }
+    let (last, total) = (count_of(info, "last_token_usage"), count_of(info, "total_token_usage"))
+    if !r.copied(at) { return r.count(at, last, total, mut found) }
+    if total is .Some(_) { r.total = total }
+    r.told = at
+    r.last = last
+}
+
+/// Reads what was said in one file of records, line by line. They hold every message twice: as the model got it, and as an
+/// event.
+pub struct Teller { priv begun: bool }
+
+pub fn Teller.new() -> Teller { Teller { begun: false } }
+
+/// Whether the program put it before the first message, so that the model knows where it is.
+priv fn is_setting(text: str) -> bool {
+    for it in [
+        "# AGENTS.md instructions", "<environment_context", "<user_instructions", "<INSTRUCTIONS", "<recommended_plugins", "<permissions",
+        "<in-app-browser-context", "<external_codex_apps_open_page", "<turn_aborted",
+    ] { if std.text.starts_with(text, it) { return true } }
+    false
+}
+
+priv fn asked_of(text: str, at: u64, mut past: crucibled.records.Past) {
+    let known = past.said.len() > 0 && past.said[past.said.len() - 1].user && past.said[past.said.len() - 1].text == text
+    if text == "" || known || is_setting(text) { return }
+    if past.title is .None { past.title = crucibled.records.name(text) }
+    past.say(true, text, at)
+}
+
+pub fn Teller.read(mut t: Teller, line: str, mut past: crucibled.records.Past) {
+    let doc = std.json.Doc.parse(line) catch { std.json.Bad { .. } => return }
+    let said = doc.root()
+    let .Some(payload) = said.get("payload") else { return }
+    let kind = crucibled.speech.text(said, "type")
+    if kind == "session_meta" {
+        // Later ones are copied from the conversation this one branched off from.
+        if t.begun { return }
+        t.begun = true
+        past.inner = payload.get("source") is .Some(source) && source.get("subagent") is .Some(it) && !it.is_null()
+        let id = crucibled.speech.text(payload, "id")
+        past.native = if id == "" { .None } else { .Some(id) }
+        past.folder = word(payload, "cwd")
+        return
+    }
+    if kind == "turn_context" {
+        if word(payload, "model") is .Some(model) { past.model = .Some(model) }
+        return
+    }
+    let .Some(at) = crucibled.records.time(crucibled.speech.text(said, "timestamp")) else { return }
+    let what = crucibled.speech.text(payload, "type")
+    if kind == "event_msg" && what == "user_message" { return asked_of(std.text.trim(crucibled.speech.text(payload, "message")), at, mut past) }
+    if kind != "response_item" || what != "message" { return }
+    let parts: Vec<str> = []
+    if payload.get("content") is .Some(content) && content.is_array() {
+        for i in 0..content.len() {
+            let .Some(it) = content.at(i) else { continue }
+            let text = std.text.trim(crucibled.speech.text(it, "text")).clone()
+            if text != "" { parts.push(text) }
+        }
+    }
+    let text = std.text.join(parts, "\n")
+    match crucibled.speech.text(payload, "role") {
+        "user" => asked_of(text, at, mut past),
+        "assistant" => if text != "" { past.say(false, text, at) },
+        _ => (),
+    }
+}

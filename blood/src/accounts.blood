@@ -348,9 +348,22 @@ fn Account.find(mut a: Account, places: Places) needs { std.sys.Fs } {
 
 /// Where its settings, its login and its conversations are, if that is not where its program has them by itself.
 fn Account.folder(a: Account, data: str, places: Places) -> Option<str> {
+    if a.shadow(places) is .Some((_, own)) { return .Some(own) }
     if a.own { return .Some("$data\\accounts\\${a.id}") }
     if std.text.trim(a.setup.home) != "" { return .Some(places.expanded(std.text.trim(a.setup.home))) }
     .None
+}
+
+/// The folder it shares all but its login with, and the one it has for that, if the user wants this. Only Codex can.
+fn Account.shadow(a: Account, places: Places) -> Option<(str, str)> {
+    let (shadow, home) = (std.text.trim(a.setup.shadow), std.text.trim(a.setup.home))
+    if a.kind != .Codex || shadow == "" { return .None }
+    let usual = "${places.home}\\.codex"
+    for it in places.environment {
+        let (name, value) = variable(it)
+        if std.text.lower(name) == "codex_home" { usual = value }
+    }
+    .Some((if home != "" { places.expanded(home) } else { usual }, places.expanded(shadow)))
 }
 
 pub fn Accounts.get(a: Accounts, id: str) -> Option<Account> {

@@ -177,6 +177,12 @@ priv fn Agents.ask(mut a: Agents, account: str, stage: u64, move found: crucible
         a.accounts.all[at].asked = true
         return
     }
+    if stage != crucibled.speech.LEAVING && it.shadow(a.places) is .Some((shared, own)) && crucibled.codex.share(shared, own) is .Some(why) {
+        // The rest stays as it was known.
+        a.accounts.all[at].found.problem = .Some(why)
+        a.accounts.all[at].asked = true
+        return
+    }
     let more = a.environment(it)
     for one in question.environment { more.push(variable(one)) }
     let process = try { crucibled.win.Process.start(mut port, crucibled.speech.line(program, question.arguments), a.accounts.folder, a.places.with(more))? } catch {
@@ -540,6 +546,10 @@ priv fn Agents.open(mut a: Agents, record: crucibled.model.Thread, mut port: cru
     let .Some(program) = account.program else { fail Failed { why: "${name_of(account.kind)} is not installed" } }
     if !(std.sys.Fs.exists(record.workdir) catch { std.sys.IoError { .. } => false }) { fail Failed { why: "the folder ${record.workdir} does not exist" } }
     let arguments = arguments(account.kind, account.start(), spec)
+    if account.shadow(a.places) is .Some((shared, own)) {
+        if crucibled.codex.share(shared, own) is .Some(why) { fail Failed { why } }
+        arguments.append_move(crucibled.codex.share_arguments(own))
+    }
     arguments.append_move(words(account.setup.arguments) ?? [])
     let more = a.environment(account)
     for one in environment(account.kind, account.start(), spec) { more.push(variable(one)) }

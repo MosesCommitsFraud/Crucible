@@ -5,6 +5,8 @@ namespace crucibled.engine
 pub enum Step {
     /// Carries out a command, such as one that adds a project.
     Command { body: str },
+    /// What a project has besides its own folder.
+    Tracked { project: str },
     /// Ends the session of a thread that goes on in a worktree of its own on `branch`, or in the folder of the project.
     Depart { thread: str, branch: Option<str> },
     /// Its files are there.
@@ -25,6 +27,7 @@ pub enum Stepped {
     Done,
     /// The number of the last event.
     Told(u64),
+    Tracked { root: str, folders: Vec<crucibled.model.Folder> },
     /// Whether it goes on somewhere.
     Joined(bool),
     Departure { from: str, root: str, tree: Option<crucibled.trees.Tree> },
@@ -41,6 +44,10 @@ pub fn Engine.move_on(mut e: Engine, step: Step, places: bool) -> Stepped
             e.ids.renew()
             let written = crucibled.bytes_of(body)
             return .Told(e.run(e.ids.next(), written.view_of())?)
+        },
+        .Tracked { project } => {
+            let .Some(kept) = e.state.projects.get_view(project) else { fail crucibled.Refusal.because(.NoProject) }
+            return .Tracked { root: kept.it.root.clone(), folders: kept.it.tracked.clone() }
         },
         .Depart { thread, branch } => return e.depart(thread, branch, places)?,
         .Arrive { thread, workdir, branch } => {

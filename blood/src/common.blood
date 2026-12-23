@@ -12,6 +12,11 @@ pub struct Common {
     /// Held as long as the password manager is asked: there must only be one thing to unlock at a time.
     pub asking: std.sync.Mutex<bool>,
     pub quotas: std.sync.Mutex<Vec<crucibled.quotas.Kept>>,
+    /// The user's own tokens for servers of GitHub.
+    pub services: std.sync.Mutex<Vec<crucibled.services.Kept>>,
+    pub forge: std.sync.Mutex<crucibled.forge.Memory>,
+    /// Those who ask a server for a list take turns.
+    pub lists: std.sync.Semaphore,
     /// What models cost by the public list.
     pub listed: std.sync.Mutex<crucibled.listed.Listed>,
     pub registry: std.sync.Mutex<crucibled.registry.Registry>,
@@ -82,6 +87,9 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
         secrets: std.sync.Mutex.new(crucibled.secrets.Secrets.open(folder)),
         asking: std.sync.Mutex.new(false),
         quotas: std.sync.Mutex.new(crucibled.quotas.open(folder)),
+        services: std.sync.Mutex.new(crucibled.services.open(folder)),
+        forge: std.sync.Mutex.new(crucibled.forge.Memory.new()),
+        lists: std.sync.Semaphore.new(crucibled.forge.AT_ONCE),
         listed: std.sync.Mutex.new(crucibled.listed.open(folder)),
         registry: std.sync.Mutex.new(crucibled.registry.Registry.new(folder)),
         installing: std.sync.Mutex.new(false),
@@ -101,10 +109,12 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
 }
 
 pub fn Common.close(move c: Common) {
-    let Common { secrets, asking, quotas, listed, registry, installing, reading, stored, cleaning, clones, adding, installs, granted, over, questions, answers, turn, .. } = move c
+    let Common { secrets, asking, quotas, services, forge, listed, registry, installing, reading, stored, cleaning, clones, adding, installs, granted, over, questions, answers, turn, .. } = move c
     let _ = std.sync.Mutex.into_inner(move secrets)
     let _ = std.sync.Mutex.into_inner(move asking)
     let _ = std.sync.Mutex.into_inner(move quotas)
+    let _ = std.sync.Mutex.into_inner(move services)
+    let _ = std.sync.Mutex.into_inner(move forge)
     let _ = std.sync.Mutex.into_inner(move listed)
     let _ = std.sync.Mutex.into_inner(move registry)
     let _ = std.sync.Mutex.into_inner(move installing)

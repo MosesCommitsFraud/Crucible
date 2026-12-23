@@ -165,6 +165,7 @@ pub struct Outgoing {
     @std.Json(omit_empty: true, default: true) pub large: Vec<Large>,
     /// The same in commits that are not on the server.
     @std.Json(omit_empty: true, default: true) pub pushed_large: Vec<Large>,
+    @std.Json(omit_empty: true) pub guarded: Option<crucibled.forge.Guard>,
     @std.Json(omit_empty: true) pub github: Option<bool>,
     /// The repository has no commit at all yet.
     @std.Json(omit_empty: true) pub fresh: Option<bool>,
@@ -238,7 +239,7 @@ pub fn outgoing(folder: str, base: Option<str>) -> Option<Outgoing> needs { cruc
     let more = crucibled.git.all(folder, calls)?
     let at = 0u64
     let found = Outgoing {
-        branch: now.branch, uncommitted, commits: [], remote, upstream: now.upstream, behind: now.behind, onto, beyond: [], large: [], pushed_large: [],
+        branch: now.branch, uncommitted, commits: [], remote, upstream: now.upstream, behind: now.behind, onto, beyond: [], large: [], pushed_large: [], guarded: .None,
         github, fresh: if now.oid is .None { .Some(true) } else { .None },
     }
     if uncommitted {

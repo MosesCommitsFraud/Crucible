@@ -7,6 +7,9 @@ pub struct Errand { pub client: u64, pub id: u64, pub call: str, pub payload: st
 
 pub enum Known {
     Nothing,
+    Server(crucibled.servers.Wanted),
+    /// Threads whose pull requests are looked at.
+    Looks(Vec<crucibled.watch.Look>),
     Secrets(Vec<crucibled.agents.SecretReference>),
     /// What is being said, the latest first, with its place.
     Fresh(Vec<(i64, crucibled.model.Item)>),
@@ -28,8 +31,9 @@ priv fn id(asked: std.json.Cursor, name: str) -> str fails { crucibled.Refusal, 
 /// So many are done at the same time.
 pub const MOST: u64 = 8
 
-/// Takes in what a client asked, if it is something for them.
-pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], common: crucibled.common.Common, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand> needs { std.sys.Fs } fails { crucibled.Refusal, std.json.Bad } {
+/// Takes in what a client asked, if it is something for them. With `within`, another repository of the project is meant.
+pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: Option<str>, common: crucibled.common.Common, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand>
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     let known: Known = match asked.call {
         "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" | "installs" | "listening" | "end_program" => .Nothing,
         "install" => {
@@ -72,7 +76,7 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], common: 
         "add_account" => {
             if asked.message.opt_field("acp")? is .Some(it) && it.field("from")?.as_str()? == "registry" { .Nothing } else { return .None }
         },
-        _ => return .None,
+        _ => if crucibled.servers.is_about(asked.call) is .Some(of) { .Server(engine.wanted(asked, of, within)?) } else { return .None },
     }
     let kept = std.bytes.Bytes.new()
     kept.push_bytes(payload)
@@ -82,6 +86,11 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], common: 
 /// Reads all that was not read yet, which nobody asked for.
 pub fn Errand.read(all: Vec<crucibled.agents.SecretReference>) -> Errand {
     Errand { client: 0, id: 0, call: "read_secrets", payload: std.bytes.Bytes.new(), known: .Secrets(all.clone()) }
+}
+
+/// Asks about the pull requests of these threads, one after the other.
+pub fn Errand.look(all: Vec<crucibled.watch.Look>) -> Errand {
+    Errand { client: 0, id: 0, call: "look_at_pulls", payload: std.bytes.Bytes.new(), known: .Looks(all.clone()) }
 }
 
 /// Something that nobody asked for.
@@ -133,7 +142,10 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             let gone: Option<str> = .None
             if asked.opt_field("change")? is .Some(change) {
                 gone = change.opt_str("Remove")?
-                if gone is .Some(store) { crucibled.quotas.forget_secrets(common, store)? }
+                if gone is .Some(store) { 
+                    crucibled.quotas.forget_secrets(common, store)?
+                    crucibled.services.forget_secrets(common, store)?
+                }
                 crucibled.secrets.change(common, change)?
             }
             let stores = common.secrets.with { mut it => std.json.encode(it.stores) }
@@ -148,6 +160,10 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "keep_key" => {
             let key = if asked.opt_field("from")? is .Some(from) { crucibled.secrets.check(common, from.decode<crucibled.agents.SecretReference>()?)? } else { asked.opt_str("key")? ?? "" }
             crucibled.messages.said(mut out, e.id, "key_kept", [("file", std.json.encode(crucibled.keys.keep(common.folder, key)?))])?
+        },
+        "open_pull" => if e.known is .Server(wanted) { crucibled.servers.open_pull(common, wanted, asked, e.id, mut out)? },
+        "look_at_pulls" => if e.known is .Looks(all) && all.len() > 0 {
+            return .Looked { thread: all[0].thread.clone(), seen: all[0].seen(common), rest: all[1..all.len()].to_vec() }
         },
         "last_storage" => crucibled.storage.said(common, mut out, e.id)?,
         "storage" => {
@@ -308,7 +324,7 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             if e.known is .Secrets(all) { crucibled.secrets.read(common, all) }
             return .Secrets { gone: .None }
         },
-        _ => fail crucibled.unknown(e.call),
+        _ => if e.known is .Server(wanted) { crucibled.servers.answer(common, e.call, wanted, asked, e.id, mut out)? } else { fail crucibled.unknown(e.call) },
     }
     .Nothing
 }

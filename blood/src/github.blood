@@ -1,0 +1,122 @@
+/// GitHub, through `gh`, which brings its own sign-in.
+namespace crucibled.github
+
+/// One question for `gh`.
+pub struct Asked { pub arguments: Vec<str>, pub input: str = "" }
+
+pub fn of(arguments: Vec<str>) -> Asked { Asked { arguments: arguments.clone() } }
+
+/// Asks all of them at the same time.
+pub fn gh(common: crucibled.common.Common, repo: crucibled.forge.Repo, all: Vec<Asked>) -> Vec<crucibled.forge.Ran> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if repo.refused is .Some(why) { return all.map { _ => crucibled.forge.Ran.Refused(why.clone()) } }
+    crucibled.forge.start(common, all.map { it => start(common, repo, it) }, crucibled.forge.PATIENCE)
+}
+
+priv fn start(common: crucibled.common.Common, repo: crucibled.forge.Repo, it: Asked) -> crucibled.forge.Start {
+    let environment = crucibled.hosts.quiet(repo.environment)
+    let folder = repo.about.folder.clone()
+    // It waits for the network, and a worktree it works in could not be deleted. Opening a pull request looks at the files.
+    let looks = it.arguments.len() > 1 && it.arguments[0] == "pr" && it.arguments[1] == "create"
+    if !looks && repo.git_dir is .Some(place) {
+        environment.push(("GIT_DIR", place.clone()))
+        folder = crucibled.forge.nowhere(common)
+    }
+    crucibled.forge.Start { program: "gh", arguments: it.arguments.clone(), input: it.input.clone(), folder, environment }
+}
+
+priv const LATE: str = "gh did not answer: deadline has elapsed"
+
+/// What it printed if it was content.
+pub fn told(ran: crucibled.forge.Ran) -> str fails { crucibled.Refusal } {
+    match ran {
+        .Said(it) => if it.fine { it.out.clone() } else { fail refusal(it.errors) },
+        .Missing => fail crucibled.Refusal.because(.NoForgeProgram),
+        .Refused(why) => fail why.clone(),
+        .Late => fail crucibled.read.failed(LATE),
+        .Failed(why) => fail crucibled.read.failed(why),
+    }
+}
+
+pub fn json(ran: crucibled.forge.Ran) -> std.json.Value fails { crucibled.Refusal } { crucibled.read.json(told(ran)?, "gh")? }
+
+/// The same where an answer that cannot be had only leaves something out.
+pub fn maybe(ran: crucibled.forge.Ran) -> Option<std.json.Value> { try { .Some(json(ran)?) } catch { crucibled.Refusal { .. } => .None } }
+
+/// What it said, whether it was content or not. Fails if it did not come to that.
+fn heard(ran: crucibled.forge.Ran) -> crucibled.programs.Said fails { crucibled.Refusal } {
+    match ran {
+        .Said(it) => it.clone(),
+        .Missing => fail crucibled.read.failed("gh: program not found"),
+        .Refused(why) => fail crucibled.read.failed(why.message),
+        .Late => fail crucibled.read.failed(LATE),
+        .Failed(why) => fail crucibled.read.failed(why),
+    }
+}
+
+/// Fails if it was not content.
+pub fn done(ran: crucibled.forge.Ran) fails { crucibled.Refusal } {
+    let said = heard(ran)?
+    if !said.fine { fail crucibled.read.failed("gh: ${std.text.trim(said.errors)}") }
+}
+
+pub fn ask(common: crucibled.common.Common, repo: crucibled.forge.Repo, arguments: Vec<str>) -> std.json.Value
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let ran = gh(common, repo, [of(arguments)])
+    json(ran[0])?
+}
+
+pub fn act(common: crucibled.common.Common, repo: crucibled.forge.Repo, arguments: Vec<str>, input: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let ran = gh(common, repo, [Asked { arguments: arguments.clone(), input: input.clone() }])
+    done(ran[0])?
+}
+
+/// The same where the user is told why as of something in the way.
+pub fn act_here(common: crucibled.common.Common, repo: crucibled.forge.Repo, arguments: Vec<str>, input: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if repo.refused is .Some(why) { fail why.clone() }
+    act(common, repo, arguments, input) catch { crucibled.Refusal { message, .. } => fail crucibled.conflict(message) }
+}
+
+/// A question in GraphQL about one thing of the repository.
+fn graph(query: str, number: u64, more: Vec<str>) -> Asked {
+    let all: Vec<str> = ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", "number=$number"]
+    for it in more { all.push(it.clone()) }
+    all.append_move(["-f", query.clone()])
+    Asked { arguments: all }
+}
+
+/// GraphQL says what went wrong in what it answers.
+pub fn answered(said: std.json.Value) fails { crucibled.Refusal } {
+    let why: Option<str> = .None
+    crucibled.read.each(said, "errors") { it => if why is .None { why = .Some(crucibled.read.some(it, "message") ?? "GitHub refused it") } }
+    if why is .Some(it) { fail refusal(it) }
+}
+
+pub fn refusal(said: str) -> crucibled.Refusal {
+    if std.text.contains(said, "gh auth login") { return crucibled.Refusal.because(.NoForgeLogin) }
+    for it in ["known GitHub host", "no git remotes found", "not a git repository"] { if std.text.contains(said, it) { return crucibled.Refusal.because(.NoForge) } }
+    crucibled.read.failed("gh: ${std.text.trim(said)}")
+}
+
+/// The number of the job in the address of a check.
+fn job(url: str) -> Option<str> {
+    if !std.text.starts_with(url, "https://") { return .None }
+    let .Some((_, rest)) = crucibled.git.cut(url, "/actions/runs/") else { return .None }
+    let .Some((_, job)) = crucibled.git.cut(rest, "/job/") else { return .None }
+    let end = std.text.find_byte_from(job, 0, { it => it == '/' || it == '?' || it == '#' }) ?? job.len()
+    if end == 0 || std.text.find_byte_from(job[0..end], 0, { it => it < '0' || it > '9' }) is .Some(_) { return .None }
+    .Some(job[0..end].clone())
+}
+
+/// Asks who is signed in at GitHub.
+pub fn who(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> crucibled.forge.Start { start(common, repo, of(["api", "user", "--jq", ".login"])) }
+
+test "what gh says is told in words of our own where there are any" {
+    assert refusal("To get started with GitHub CLI, please run:  gh auth login").reason == Option.Some("no_forge_login")
+    assert refusal("none of the git remotes configured for this repository point to a known GitHub host.").reason == Option.Some("no_forge")
+    assert refusal(" no network\n").message == "gh: no network"
+}
+
+test "a job is found in the address of its check" {
+    assert job("https://github.com/a/b/actions/runs/5/job/61?pr=3") == Option.Some("61")
+    assert job("https://a.example/61") is .None && job("https://github.com/a/b/actions/runs/5/job/x") is .None
+}

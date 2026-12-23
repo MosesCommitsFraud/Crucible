@@ -1,0 +1,323 @@
+/// Pull requests as Azure DevOps tells them.
+namespace crucibled.azure
+
+/// How many come at once, and how often more are asked for.
+priv const PAGE: u64 = 50
+priv const PAGES: u64 = 5
+/// The rules of a branch that are about builds, about what other programs say, and about the ways to merge. All others
+/// wait for people.
+priv const BUILD: str = "0609b952-1397-4640-95ec-e00a01b2c241"
+priv const STATUS: str = "cbdc66da-9728-4af8-aada-9a5a32e4a226"
+priv const WAYS: str = "fa4e907d-c16b-4a4c-9dfa-4916e5d171ab"
+/// Taken as who lets it be merged by itself, it means nobody does.
+const NOBODY: str = "00000000-0000-0000-0000-000000000000"
+
+fn one(a: Azure, number: u64, rest: str) -> str { a.git("pullrequests/$number$rest") }
+
+priv fn listed_at(a: Azure, wanted: Vec<(str, str)>, page: u64) -> Request {
+    let skip = if page > 0 { "&$$skip=${page * PAGE}" } else { "" }
+    get(a.git("pullrequests?$$top=$PAGE$skip&${crucibled.read.query(wanted)}"))
+}
+
+/// The pull request of a branch: the open one, or else the last there was.
+pub fn pull(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> crucibled.github.Seen needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let branch = crucibled.past.branch(repo.about.folder) catch { crucibled.Refusal { .. } => return .Unknown }
+    let .Some(branch) = branch else { return .Unknown }
+    try { if of_branch(common, Azure.of(repo), branch)? is .Some(it) { .Pull(it) } else { .Missing } } catch { crucibled.Refusal { .. } => .Unknown }
+}
+
+priv fn of_branch(common: crucibled.common.Common, a: Azure, branch: str) -> Option<crucibled.forge.Pull> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let asked = listed_at(a, [("searchCriteria.status", "all"), ("searchCriteria.sourceRefName", "refs/heads/$branch")], 0)
+    let said = a.say(common, [asked])[0].json()?
+    // One from elsewhere may have a branch of the same name.
+    let all = crucibled.read.all(said, "value") { it => if crucibled.read.written(it, "forkSource") == "null" { Option.Some(it.clone()) } else { Option<std.json.Value>.None } }
+    if all.len() == 0 { return .None }
+    let first = all.find_index { it => crucibled.read.says(it, "status", "active") } ?? 0
+    let .Some(pull) = read(a, all[first]) else { return .None }
+    let heard = a.say(common, [rules_at(a, all[first]), get(one(a, pull.number, "/statuses"))])
+    pull.checks = counted(checks(a, heard[0].maybe(), heard[1].maybe()))
+    .Some(pull)
+}
+
+/// How the checks of each went would take a request for each, so the list says nothing about them.
+pub fn pulls(common: crucibled.common.Common, repo: crucibled.forge.Repo, query: crucibled.forge.PullQuery, most: u64) -> (Vec<crucibled.forge.Pull>, bool)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let me = known_me(common, a)
+    if query.role is .Some(_) && me == "" { fail crucibled.Refusal.because(.NoAzureLogin) }
+    let left: Vec<str> = match query.which {
+        .None => ["all"],
+        .Some(.Open) => ["active"],
+        .Some(.Merged) => ["completed"],
+        .Some(.Closed) => ["abandoned"],
+        .Some(.Ended) => ["completed", "abandoned"],
+    }
+    let found: std.Map<str, Vec<crucibled.forge.Pull>> = std.Map.new()
+    for it in left { found.insert(it.clone(), []) }
+    let (order, more, page) = (left.clone(), false, 0u64)
+    while left.len() > 0 {
+        let heard = a.say(common, left.map { it => listed_at(a, criteria(it, query, me), page) })
+        page += 1
+        let next: Vec<str> = []
+        for at in 0..left.len() {
+            let said = heard[at].json()?
+            let some = found.get_cloned(left[at]) ?? Vec<crucibled.forge.Pull>.new()
+            some.append_move(crucibled.read.all(said, "value") { it => if fits(it, query.words) { listed(a, it, me) } else { Option<crucibled.forge.Pull>.None } })
+            if crucibled.read.count(said, "value") >= PAGE { if some.len() > most || page == PAGES { more = true } else { next.push(left[at].clone()) } }
+            found.insert(left[at].clone(), some)
+        }
+        left = next
+    }
+    let all: Vec<crucibled.forge.Pull> = []
+    for it in order { all.append_move(found.get_cloned(it) ?? Vec<crucibled.forge.Pull>.new()) }
+    all.sort_by { a, b => std.Ord.cmp(b.updated, a.updated) }
+    if all.len() > most { more = true }
+    all.truncate(most)
+    (all, more)
+}
+
+priv fn criteria(status: str, query: crucibled.forge.PullQuery, me: str) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = [("searchCriteria.status", status.clone())]
+    if query.role is .Some(it) { all.push((if it == .Author { "searchCriteria.creatorId" } else { "searchCriteria.reviewerId" }, me.clone())) }
+    all
+}
+
+/// Whether all these words are in it. The server cannot look for them itself.
+priv fn fits(pull: std.json.Value, words: str) -> bool {
+    if std.text.trim(words) == "" { return true }
+    let all = "#${crucibled.read.number(pull, "pullRequestId") ?? 0} ${crucibled.read.text(pull, "createdBy.displayName")}"
+    for it in ["title", "description", "sourceRefName"] { all.push(" ${crucibled.read.text(pull, it)}") }
+    all = std.text.lower(all)
+    for it in std.text.split(std.text.lower(words), " ") { if !std.text.contains(all, std.text.trim(it)) { return false } }
+    true
+}
+
+/// With what only a list says.
+priv fn listed(a: Azure, said: std.json.Value, me: str) -> Option<crucibled.forge.Pull> {
+    let .Some(pull) = read(a, said) else { return .None }
+    pull.created = crucibled.read.at_time(said, "creationDate") ?? 0
+    pull.labels = crucibled.read.all(said, "labels") { it => label(it) }
+    pull.mine = me != "" && crucibled.read.says(said, "createdBy.id", me)
+    pull.private = crucibled.read.says(said, "repository.project.visibility", "private")
+    crucibled.read.each(said, "reviewers") { it => if me != "" && crucibled.read.says(it, "id", me) { pull.asked = true } }
+    .Some(pull)
+}
+
+priv fn label(it: std.json.Value) -> Option<crucibled.forge.Label> {
+    let name = crucibled.read.some(it, "name") ?? return .None
+    .Some(crucibled.forge.Label { name, color: crucibled.read.color(crucibled.read.text(it, "color")), about: crucibled.read.text(it, "description") })
+}
+
+priv fn read(a: Azure, said: std.json.Value) -> Option<crucibled.forge.Pull> {
+    let number = crucibled.read.number(said, "pullRequestId") ?? return .None
+    let status = crucibled.read.some(said, "status") ?? return .None
+    let ended = crucibled.read.at_time(said, "closedDate")
+    let state: crucibled.forge.PullState = match status {
+        "completed" => .Merged,
+        "abandoned" => .Closed,
+        _ => if crucibled.read.is_true(said, "isDraft") { .Draft } else { .Open },
+    }
+    .Some(crucibled.forge.Pull {
+        number, title: crucibled.read.text(said, "title"), url: a.page("_git/${crucibled.read.part(a.repository)}/pullrequest/$number"), state, ended,
+        base: short(crucibled.read.text(said, "targetRefName")), head: crucibled.read.text(said, "lastMergeSourceCommit.commitId"), conflicts: crucibled.read.says(said, "mergeStatus", "conflicts"),
+        branch: short(crucibled.read.text(said, "sourceRefName")), author: crucibled.read.text(said, "createdBy.displayName"),
+        // It does not say when something else changed.
+        updated: ended ?? (crucibled.read.at_time(said, "creationDate") ?? 0), review: reviewed(said), labels: [],
+    })
+}
+
+/// From 10, approved, to -10, rejected.
+priv fn reviewed(said: std.json.Value) -> Option<crucibled.forge.Reviewed> {
+    let (refused, needed, approved) = (false, false, false)
+    crucibled.read.each(said, "reviewers") { it => if crucibled.read.at(it, "vote") is .Some(vote) && vote.as_i64() is .Some(vote) {
+        if vote < 0 { refused = true }
+        if vote > 0 { approved = true }
+        if vote == 0 && crucibled.read.is_true(it, "isRequired") { needed = true }
+    } }
+    if refused { .Some(.Refused) } else if needed { .Some(.Needed) } else if approved { .Some(.Approved) } else { .None }
+}
+
+/// Asks for the rules of the branch, and how they went.
+priv fn rules_at(a: Azure, said: std.json.Value) -> Request {
+    let about = "vstfs:///CodeReview/CodeReviewId/${crucibled.read.text(said, "repository.project.id")}/${crucibled.read.number(said, "pullRequestId") ?? 0}"
+    get(a.at("policy/evaluations?${crucibled.read.query([("artifactId", about), ("api-version", "7.1-preview.1")])}"))
+}
+
+/// The builds and what other programs say. Worth knowing, but not worth failing for.
+priv fn checks(a: Azure, rules: std.json.Value, statuses: std.json.Value) -> Vec<crucibled.forge.Check> {
+    let all = crucibled.read.all(rules, "value") { it => rule(a, it) }
+    let others = crucibled.read.all(statuses, "value") { it => status(it) }
+    // The newest of each comes last.
+    others.reverse()
+    for it in others { if (all.find_index { known => known.name == it.name }) is .None { all.push(it.clone()) } }
+    all.sort_by_key { it => it.state.place() }
+    all
+}
+
+priv fn is_on(rule: std.json.Value) -> bool { !is_false(rule, "configuration.isEnabled") && !crucibled.read.is_true(rule, "configuration.isDeleted") }
+
+priv fn is_done(rule: std.json.Value) -> bool { crucibled.read.says(rule, "status", "approved") || crucibled.read.says(rule, "status", "notApplicable") }
+
+priv fn rule(a: Azure, said: std.json.Value) -> Option<crucibled.forge.Check> {
+    let kind = crucibled.read.text(said, "configuration.type.id")
+    if kind != BUILD && kind != STATUS || !is_on(said) { return .None }
+    let status = crucibled.read.some(said, "status") ?? return .None
+    // Nobody has started one that is started by hand, and it holds nothing up.
+    if status == "queued" && crucibled.read.is_true(said, "configuration.settings.manualQueueOnly") && !crucibled.read.is_true(said, "configuration.isBlocking") { return .None }
+    let name = ""
+    for it in ["configuration.settings.displayName", "configuration.settings.defaultDisplayName", "context.buildDefinitionName", "configuration.settings.statusName", "configuration.type.displayName"] {
+        if std.text.trim(name) == "" { name = crucibled.read.text(said, it) }
+    }
+    if std.text.trim(name) == "" { return .None }
+    let state: crucibled.forge.CheckState = if is_done(said) { .Passed } else if status == "rejected" || status == "broken" { .Failed } else { .Pending }
+    let url: Option<str> = if crucibled.read.number(said, "context.buildId") is .Some(it) { .Some(a.page("_build/results?buildId=$it")) } else { .None }
+    .Some(crucibled.forge.Check { name, state, url })
+}
+
+priv fn status(said: std.json.Value) -> Option<crucibled.forge.Check> {
+    let state: crucibled.forge.CheckState = match crucibled.read.some(said, "state") ?? "" {
+        "" => if crucibled.read.some(said, "state") is .None { return .None } else { .Pending },
+        "succeeded" | "notApplicable" => .Passed,
+        "failed" | "error" => .Failed,
+        _ => .Pending,
+    }
+    let url = crucibled.read.text(said, "targetUrl")
+    .Some(crucibled.forge.Check { name: crucibled.read.text(said, "context.name"), state, url: if std.text.starts_with(url, "https://") { .Some(url) } else { .None } })
+}
+
+priv fn counted(checks: Vec<crucibled.forge.Check>) -> crucibled.forge.Checks {
+    let all = crucibled.forge.Checks {}
+    for it in checks { match it.state {
+        .Passed => { all.passed += 1 },
+        .Pending => { all.pending += 1 },
+        .Failed => { all.failed += 1 },
+    } }
+    all
+}
+
+pub fn detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.PullDetail
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let paths: Vec<str> = ["", "/threads", "/commits", "/statuses"]
+    let heard = a.say(common, paths.map { it => get(one(a, number, it)) })
+    let said = heard[0].json()?
+    let (talks, rules) = (heard[1].maybe(), a.say(common, [rules_at(a, said)])[0].maybe())
+    let me = known_me(common, a)
+    let detail = crucibled.forge.PullDetail.new()
+    detail.checks = checks(a, rules, heard[3].maybe())
+    detail.body = crucibled.read.long(said, "description")
+    detail.reviewers = crucibled.read.names(said, "reviewers", "displayName")
+    detail.labels = crucibled.read.names(said, "labels", "name")
+    detail.merge = .Some(merge_box(said, detail.checks, rules))
+    detail.pull = listed(a, said, me)
+    if detail.pull is .Some(it) { detail.pull = .Some(crucibled.forge.Pull { checks: counted(detail.checks), ..it.clone() }) }
+    detail.commits = crucibled.read.all(heard[2].maybe(), "value") { it => commit(it) }
+    detail.commits.reverse()
+    // It does not say what somebody may do, and refuses what they may not.
+    let open = crucibled.read.says(said, "status", "active")
+    detail.can = crucibled.forge.PullCan { comment: true, edit: open, close: open, reopen: crucibled.read.says(said, "status", "abandoned"), draft: open && !crucibled.read.is_true(said, "isDraft") }
+    detail.discussions = crucibled.read.all(talks, "value") { it => discussion(number, it) }
+    crucibled.forge.sort_discussions(mut detail.discussions)
+    crucibled.read.each(talks, "value") { it => if place_of(it) is .None && !crucibled.read.is_true(it, "isDeleted") { detail.remarks.append_move(crucibled.read.all(it, "comments") { one => remark(one, "") }) } }
+    for it in detail.discussions { for remark in it.remarks { detail.remarks.push(remark.clone()) } }
+    detail.remarks.append_move(crucibled.read.all(talks, "value") { it => vote(it) })
+    detail.remarks.sort_by_key { it => it.at }
+    detail
+}
+
+priv fn commit(said: std.json.Value) -> Option<crucibled.forge.PullCommit> {
+    let id = crucibled.read.some(said, "commitId") ?? return .None
+    let at = crucibled.read.at_time(said, "committer.date") ?? (crucibled.read.at_time(said, "author.date") ?? 0)
+    let title = std.text.split(crucibled.read.text(said, "comment"), "\n")[0].clone()
+    .Some(crucibled.forge.PullCommit { id, title: std.text.strip_suffix(title, "\r") ?? title, author: crucibled.read.text(said, "author.name"), at })
+}
+
+priv fn merge_box(said: std.json.Value, checks: Vec<crucibled.forge.Check>, rules: std.json.Value) -> crucibled.forge.MergeBox {
+    let (blocks, asked) = (false, false)
+    let ways: Vec<crucibled.forge.Merging> = []
+    crucibled.read.each(rules, "value") { it => if is_on(it) {
+        if crucibled.read.is_true(it, "configuration.isBlocking") && !is_done(it) { blocks = true }
+        if !asked && crucibled.read.says(it, "configuration.type.id", WAYS) {
+            asked = true
+            if crucibled.read.is_true(it, "configuration.settings.allowSquash") || crucibled.read.is_true(it, "configuration.settings.useSquashMerge") { ways.push(.Squash) }
+            if crucibled.read.is_true(it, "configuration.settings.allowNoFastForward") { ways.push(.Merge) }
+            if crucibled.read.is_true(it, "configuration.settings.allowRebase") { ways.push(.Rebase) }
+        }
+    } }
+    // Every way is allowed.
+    if ways.len() == 0 { ways = [.Merge, .Squash, .Rebase] }
+    let unhappy = (checks.find_index { it => it.state != .Passed }) is .Some(_)
+    let merges = crucibled.read.text(said, "mergeStatus")
+    let state: crucibled.forge.MergeState = if crucibled.read.is_true(said, "isDraft") { .Draft } else if merges == "conflicts" { .Conflicts } else if blocks || merges == "rejectedByPolicy" { .Blocked }
+        else if merges != "succeeded" { .Unknown } else if unhappy { .Unstable } else { .Clean }
+    let set = crucibled.read.some(said, "autoCompleteSetBy.id") is .Some(it) && it != NOBODY
+    let way: crucibled.forge.Merging = match crucibled.read.text(said, "completionOptions.mergeStrategy") {
+        "squash" => .Squash,
+        "rebase" | "rebaseMerge" => .Rebase,
+        _ => if crucibled.read.is_true(said, "completionOptions.squashMerge") { .Squash } else { .Merge },
+    }
+    crucibled.forge.MergeBox {
+        state, ways, auto: if set { .Some(way) } else { .None }, can_auto: !set && state == .Blocked, deletes_branch: crucibled.read.is_true(said, "completionOptions.deleteSourceBranch"),
+        foreign: crucibled.read.is_object(said, "forkSource"),
+    }
+}
+
+/// A remark, on lines if `on` says where.
+priv fn remark(said: std.json.Value, on: str) -> Option<crucibled.forge.Remark> {
+    let body = crucibled.read.long(said, "content")
+    // It writes down as a remark what happened, too.
+    if crucibled.read.says(said, "commentType", "system") || crucibled.read.is_true(said, "isDeleted") || std.text.trim(body) == "" { return .None }
+    .Some(crucibled.forge.Remark { author: crucibled.read.text(said, "author.displayName"), at: crucibled.read.at_time(said, "publishedDate") ?? 0, body, on: on.clone(), reactions: [] })
+}
+
+/// A vote is written down as a talk of the server with itself.
+priv fn vote(said: std.json.Value) -> Option<crucibled.forge.Remark> {
+    if !crucibled.read.says(said, "properties.CodeReviewThreadType.$$value", "VoteUpdate") { return .None }
+    let vote = std.text.trim(crucibled.read.text(said, "properties.CodeReviewVoteResult.$$value"))
+    let vote = std.num.parse_i64(vote) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    let author = crucibled.read.some(said, "properties.CodeReviewVotedByDisplayName.$$value")
+    if author is .None { author = crucibled.read.some(said, "identities.${crucibled.read.text(said, "properties.CodeReviewVotedByIdentity.$$value")}.displayName") }
+    let .Some(author) = author else { return .None }
+    if vote == 0 { return .None }
+    .Some(crucibled.forge.Remark { author, at: crucibled.read.at_time(said, "publishedDate") ?? 0, review: .Some(if vote < 0 { .Refused } else { .Approved }), reviews: true, reactions: [] })
+}
+
+priv fn place_of(talk: std.json.Value) -> Option<(str, u64)> {
+    let path = crucibled.read.some(talk, "threadContext.filePath") ?? return .None
+    while std.text.starts_with(path, "/") { path = path[1..path.len()].clone() }
+    if crucibled.read.number(talk, "threadContext.rightFileEnd.line") is .Some(line) { return .Some((path, line)) }
+    let line = crucibled.read.number(talk, "threadContext.leftFileEnd.line") ?? return .None
+    .Some((path, line))
+}
+
+priv fn discussion(number: u64, talk: std.json.Value) -> Option<crucibled.forge.Discussion> {
+    let .Some((path, line)) = place_of(talk) else { return .None }
+    let on = crucibled.forge.on(path, line)
+    let remarks = crucibled.read.all(talk, "comments") { it => remark(it, on) }
+    if remarks.len() == 0 || crucibled.read.is_true(talk, "isDeleted") { return .None }
+    let id = crucibled.read.number(talk, "id") ?? return .None
+    let settled = match crucibled.read.text(talk, "status") { "fixed" | "wontFix" | "closed" | "byDesign" => true, _ => false }
+    let removed: Option<bool> = if crucibled.read.written(talk, "threadContext.rightFileEnd.line") == "null" { .Some(true) } else { .None }
+    .Some(crucibled.forge.Discussion { id: "$number/$id", path, line, removed, settled, outdated: false, remarks })
+}
+
+/// The branch of a pull request and whether it is in another repository.
+pub fn branch_of(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> (str, bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let said = a.ask(common, one(a, number, ""))?
+    (short(crucibled.read.text(said, "sourceRefName")), crucibled.read.is_object(said, "forkSource"))
+}
+
+/// Who is signed in, kept for a while, or nothing without a sign-in.
+priv fn known_me(common: crucibled.common.Common, a: Azure) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let (now, holds) = (crucibled.engine.now(), 300_000u64)
+    if (common.forge.with { mut it => it.names.get_cloned(a.base) }) is .Some((at, name)) && now < at + holds { return name }
+    let name = me(common, a) catch { crucibled.Refusal { .. } => return "" }
+    if name != "" { common.forge.with { mut it => it.names.insert(a.base.clone(), (now, name.clone())) } }
+    name
+}
+
+/// By the number the server has for them.
+fn me(common: crucibled.common.Common, a: Azure) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    crucibled.read.some(a.ask(common, "_apis/connectionData?api-version=7.1-preview.1")?, "authenticatedUser.id") ?? fail crucibled.Refusal.because(.NoAzureLogin)
+}

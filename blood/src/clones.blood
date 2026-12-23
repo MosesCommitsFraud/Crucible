@@ -85,7 +85,19 @@ pub fn clone_project(common: crucibled.common.Common, project: str, address: str
 pub fn clone_beside(common: crucibled.common.Common, project: str, clone: str, address: str, folder: str)
     needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     if !is_of(folder, address) { fetch(common, clone, address, folder)? }
-    fail crucibled.unknown("clone_beside")
+    // Two may be there at once, and each adds to what the project has.
+    if common.adding.with({ mut _ => track(common, project, folder) }) is .Some(why) { fail why.clone() }
+}
+
+/// Lets a repository belong to a project, unless it does already. What kept it from that, if something did.
+priv fn track(common: crucibled.common.Common, project: str, folder: str) -> Option<crucibled.Refusal> needs { crucibled.win.Sys, std.sys.Fs } {
+    try {
+        let .Tracked { root, folders } = common.step(.Tracked { project: project.clone() })? else { return .None }
+        if crucibled.tracked.with(root, folders, folder) is .Some(all) {
+            let _ = common.step(.Command { body: "{\"command\":\"track_folders\",\"project\":\"$project\",\"folders\":${std.json.encode(all)}}" })?
+        }
+        .None
+    } catch { crucibled.Refusal { kind, message, reason } => .Some(crucibled.Refusal { kind, message, reason }) }
 }
 
 /// Whether the repository is in this folder already, whichever way it was cloned.

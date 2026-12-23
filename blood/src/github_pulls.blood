@@ -1,0 +1,310 @@
+/// Pull requests as GitHub tells them.
+namespace crucibled.github
+
+const FIELDS: str = "number,title,url,state,isDraft,statusCheckRollup,mergedAt,closedAt,baseRefName,headRefOid,mergeable,headRefName,author,updatedAt,additions,deletions,reviewDecision"
+
+/// What is known about the pull request of a branch.
+pub enum Seen {
+    Pull(crucibled.forge.Pull),
+    /// The server says there is none, so one can be opened.
+    Missing,
+    /// Without the program, without a sign-in, or with a server that nobody knows.
+    Unknown,
+}
+
+/// The pull request of the branch that is checked out in the folder.
+pub fn pull(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Seen needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let ran = gh(common, repo, [of(["pr", "view", "--json", FIELDS])])
+    let ran = heard(ran[0]) catch { crucibled.Refusal { .. } => return .Unknown }
+    // The program speaks English whatever the system speaks.
+    if !ran.fine { return if std.text.contains(ran.errors, "no pull requests found for branch") { .Missing } else { .Unknown } }
+    let said = std.json.Value.parse(ran.out) catch { std.json.Bad { .. } => return .Unknown }
+    if read(said) is .Some(it) { .Pull(it) } else { .Unknown }
+}
+
+fn author(v: std.json.Value) -> str { crucibled.read.text(v, "author.login") }
+
+fn read(v: std.json.Value) -> Option<crucibled.forge.Pull> {
+    let .Some(state) = state(v) else { return .None }
+    let .Some(number) = crucibled.read.number(v, "number") else { return .None }
+    let .Some(url) = crucibled.read.some(v, "url") else { return .None }
+    .Some(crucibled.forge.Pull {
+        number, title: crucibled.read.text(v, "title"), url, state, checks: checks(v),
+        ended: if crucibled.read.at_time(v, "mergedAt") is .Some(at) { .Some(at) } else { crucibled.read.at_time(v, "closedAt") },
+        base: crucibled.read.text(v, "baseRefName"), head: crucibled.read.text(v, "headRefOid"), conflicts: crucibled.read.says(v, "mergeable", "CONFLICTING"),
+        branch: crucibled.read.text(v, "headRefName"), author: author(v), updated: crucibled.read.at_time(v, "updatedAt") ?? 0,
+        added: crucibled.read.number(v, "additions") ?? 0, removed: crucibled.read.number(v, "deletions") ?? 0, review: reviewed(crucibled.read.text(v, "reviewDecision")), labels: [],
+    })
+}
+
+/// How it stands. An issue names pull requests in the same words.
+fn state(v: std.json.Value) -> Option<crucibled.forge.PullState> {
+    let .Some(said) = crucibled.read.some(v, "state") else { return .None }
+    .Some(match said { "MERGED" => .Merged, "CLOSED" => .Closed, _ => if crucibled.read.is_true(v, "isDraft") { .Draft } else { .Open } })
+}
+
+fn reviewed(said: str) -> Option<crucibled.forge.Reviewed> {
+    match said { "APPROVED" => .Some(.Approved), "CHANGES_REQUESTED" => .Some(.Refused), "REVIEW_REQUIRED" => .Some(.Needed), _ => .None }
+}
+
+/// A check run says how it ended once it is done; a status of a commit says only its state.
+fn outcome(v: std.json.Value) -> crucibled.forge.CheckState {
+    let said = crucibled.read.text(v, "conclusion")
+    if said == "" {
+        let status = crucibled.read.some(v, "status")
+        said = if status is .Some(it) && it != "COMPLETED" { "PENDING" } else { crucibled.read.some(v, "state") ?? "PENDING" }
+    }
+    match said {
+        "SUCCESS" | "NEUTRAL" | "SKIPPED" => .Passed,
+        "PENDING" | "EXPECTED" | "QUEUED" | "IN_PROGRESS" => .Pending,
+        _ => .Failed,
+    }
+}
+
+fn checks(v: std.json.Value) -> crucibled.forge.Checks {
+    let all = crucibled.forge.Checks {}
+    crucibled.read.each(v, "statusCheckRollup") { it => match outcome(it) { .Passed => all.passed += 1, .Pending => all.pending += 1, .Failed => all.failed += 1 } }
+    all
+}
+
+fn check(v: std.json.Value) -> Option<crucibled.forge.Check> {
+    let .Some(name) = if crucibled.read.some(v, "name") is .Some(it) { Option.Some(it) } else { crucibled.read.some(v, "context") } else { return .None }
+    let url = if crucibled.read.some(v, "detailsUrl") is .Some(_) { crucibled.read.link(v, "detailsUrl") } else { crucibled.read.link(v, "targetUrl") }
+    let exact: Option<crucibled.forge.CheckEnd> = match crucibled.read.text(v, "conclusion") {
+        "SKIPPED" => .Some(.Skipped),
+        "CANCELLED" => .Some(.Cancelled),
+        "NEUTRAL" => .Some(.Neutral),
+        "ACTION_REQUIRED" => .Some(.Waits),
+        _ => .None,
+    }
+    .Some(crucibled.forge.Check { name, state: outcome(v), url, exact })
+}
+
+fn label(v: std.json.Value) -> Option<crucibled.forge.Label> {
+    let .Some(name) = crucibled.read.some(v, "name") else { return .None }
+    .Some(crucibled.forge.Label { name, color: crucibled.read.color(crucibled.read.text(v, "color")), about: crucibled.read.text(v, "description") })
+}
+
+fn labels(v: std.json.Value, path: str) -> Vec<crucibled.forge.Label> { crucibled.read.all(v, path) { it => label(it) } }
+
+pub fn detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.PullDetail
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let fields = "$FIELDS,body,comments,reviews,reviewRequests,assignees,labels,milestone,createdAt"
+    let detail = read_detail(ask(common, repo, ["pr", "view", "$number", "--json", fields])?)
+    // Remarks on lines come from elsewhere, as does what the user may do. Without them the rest still says something.
+    let more = gh(common, repo, [
+        graph(DISCUSSIONS, number, []), graph(MERGE, number, []), graph(ABOUT, number, []), graph(BEHIND, number, ["-f", "head=refs/pull/$number/head"]), files(number, .None),
+    ])
+    detail.viewed = viewed(common, repo, number, more[4])
+    if maybe(more[0]) is .Some(said) {
+        detail.discussions = discussions(said)
+        for it in detail.discussions { for remark in it.remarks { detail.remarks.push(remark.clone()) } }
+    } else {
+        let ran = gh(common, repo, [of(["api", "repos/{owner}/{repo}/pulls/$number/comments?per_page=100"])])
+        if maybe(ran[0]) is .Some(said) { detail.remarks.append_move(crucibled.read.all(said, "") { it => on_line(it) }) }
+    }
+    detail.remarks.sort_by_key { it => it.at }
+    let merge: Option<crucibled.forge.MergeBox> = if maybe(more[1]) is .Some(said) { merge_box(said) } else { .None }
+    if maybe(more[2]) is .Some(said) { add_about(mut detail, said) }
+    if merge is .Some(it) {
+        let behind: Option<u64> = if maybe(more[3]) is .Some(said) { behind(said) } else { .None }
+        let foreign = it.foreign
+        detail.merge = .Some(crucibled.forge.MergeBox { behind, ..it.clone() })
+        // Runs only wait for the changes of others.
+        if foreign && detail.can.rerun && detail.pull is .Some(pull) && pull.is_open() { detail.can.allow_runs = waits(common, repo, number) }
+    }
+    detail
+}
+
+priv fn behind(said: std.json.Value) -> Option<u64> {
+    if !crucibled.read.says(said, "data.repository.pullRequest.state", "OPEN") { return .None }
+    crucibled.read.number(said, "data.repository.pullRequest.baseRef.compare.behindBy")
+}
+
+fn read_detail(v: std.json.Value) -> crucibled.forge.PullDetail {
+    let detail = crucibled.forge.PullDetail.new()
+    if read(v) is .Some(it) { detail.pull = .Some(crucibled.forge.Pull { created: crucibled.read.at_time(v, "createdAt") ?? 0, labels: labels(v, "labels"), ..it.clone() }) }
+    detail.body = crucibled.read.long(v, "body")
+    detail.checks = crucibled.read.all(v, "statusCheckRollup") { it => check(it) }
+    detail.remarks = crucibled.read.all(v, "comments") { it => said(it, "createdAt") }
+    detail.remarks.append_move(crucibled.read.all(v, "reviews") { it => said(it, "submittedAt") })
+    detail.sort()
+    detail.reviewers = people(v, "reviewRequests", "login")
+    detail.assignees = people(v, "assignees", "login")
+    detail.labels = people(v, "labels", "name")
+    let milestone = crucibled.read.text(v, "milestone.title")
+    if milestone != "" { detail.milestone = .Some(milestone) }
+    detail
+}
+
+/// A team that is asked has a name and no login.
+priv fn people(v: std.json.Value, path: str, field: str) -> Vec<str> {
+    crucibled.read.all(v, path) { it => if crucibled.read.some(it, field) is .Some(name) { Option.Some(name) } else { crucibled.read.some(it, "name") } }
+}
+
+/// A review that only holds comments on lines says nothing here.
+priv fn said(v: std.json.Value, at: str) -> Option<crucibled.forge.Remark> {
+    let it = crucibled.forge.Remark {
+        author: author(v), at: crucibled.read.at_time(v, at) ?? 0, body: crucibled.read.long(v, "body"), review: reviewed(crucibled.read.text(v, "state")),
+        dismissed: crucibled.read.says(v, "state", "DISMISSED"), reviews: at == "submittedAt", ..remark(v),
+    }
+    if std.text.trim(it.body) == "" && it.review is .None && !it.dismissed { .None } else { .Some(it) }
+}
+
+/// A remark on a line of the changes, as the API of GitHub lists it.
+priv fn on_line(v: std.json.Value) -> Option<crucibled.forge.Remark> {
+    let line = if crucibled.read.number(v, "line") is .Some(it) { it } else { crucibled.read.number(v, "original_line") ?? return .None }
+    let .Some(path) = crucibled.read.some(v, "path") else { return .None }
+    let body = crucibled.read.long(v, "body")
+    if std.text.trim(body) == "" { return .None }
+    .Some(crucibled.forge.Remark { author: crucibled.read.text(v, "user.login"), at: crucibled.read.at_time(v, "created_at") ?? 0, body, on: crucibled.forge.on(path, line), reactions: [] })
+}
+
+fn discussions(said: std.json.Value) -> Vec<crucibled.forge.Discussion> {
+    let all = crucibled.read.all(said, "data.repository.pullRequest.reviewThreads.nodes") { it => discussion(it) }
+    crucibled.forge.sort_discussions(mut all)
+    all
+}
+
+priv fn discussion(v: std.json.Value) -> Option<crucibled.forge.Discussion> {
+    let .Some(path) = crucibled.read.some(v, "path") else { return .None }
+    let line = if crucibled.read.number(v, "line") is .Some(it) { it } else { crucibled.read.number(v, "originalLine") ?? return .None }
+    let .Some(id) = crucibled.read.some(v, "id") else { return .None }
+    let on = crucibled.forge.on(path, line)
+    let remarks: Vec<crucibled.forge.Remark> = []
+    crucibled.read.each(v, "comments.nodes") { it => {
+        let body = crucibled.read.long(it, "body")
+        if std.text.trim(body) != "" { remarks.push(crucibled.forge.Remark { author: author(it), at: crucibled.read.at_time(it, "createdAt") ?? 0, body, on: on.clone(), ..remark(it) }) }
+    } }
+    if remarks.len() == 0 { return .None }
+    .Some(crucibled.forge.Discussion {
+        id, path, line, removed: if crucibled.read.says(v, "diffSide", "LEFT") { .Some(true) } else { .None }, settled: crucibled.read.is_true(v, "isResolved"),
+        outdated: crucibled.read.is_true(v, "isOutdated"), remarks,
+    })
+}
+
+priv fn way(v: std.json.Value, path: str) -> Option<crucibled.forge.Merging> {
+    match crucibled.read.text(v, path) { "SQUASH" => .Some(.Squash), "MERGE" => .Some(.Merge), "REBASE" => .Some(.Rebase), _ => .None }
+}
+
+fn merge_box(said: std.json.Value) -> Option<crucibled.forge.MergeBox> {
+    let .Some(repository) = crucibled.read.at(said, "data.repository") else { return .None }
+    let .Some(pull) = repository.get_view("pullRequest") else { return .None }
+    let .Some(state) = crucibled.read.some(pull, "mergeStateStatus") else { return .None }
+    let state: crucibled.forge.MergeState = match state {
+        "CLEAN" | "HAS_HOOKS" => .Clean,
+        "UNSTABLE" => .Unstable,
+        "BLOCKED" => .Blocked,
+        "BEHIND" => .Behind,
+        "DIRTY" => .Conflicts,
+        "DRAFT" => .Draft,
+        _ => .Unknown,
+    }
+    let ways: Vec<crucibled.forge.Merging> = []
+    let usual = way(repository, "viewerDefaultMergeMethod")
+    if crucibled.read.is_true(repository, "squashMergeAllowed") { ways.push(.Squash) }
+    if crucibled.read.is_true(repository, "mergeCommitAllowed") { ways.push(.Merge) }
+    if crucibled.read.is_true(repository, "rebaseMergeAllowed") { ways.push(.Rebase) }
+    // The usual one first.
+    ways.sort_by_key { it => if Option.Some(it) == usual { 0u64 } else { 1u64 } }
+    let update = crucibled.read.is_true(pull, "viewerCanUpdateBranch")
+    let dropped: Option<crucibled.forge.Dropped> = .None
+    let first = true
+    crucibled.read.each(pull, "timelineItems.nodes") { it => {
+        if first && crucibled.read.some(it, "id") is .Some(id) && crucibled.read.at_time(it, "createdAt") is .Some(at) { dropped = .Some(crucibled.forge.Dropped { id, at, why: crucibled.read.text(it, "reason") }) }
+        first = false
+    } }
+    .Some(crucibled.forge.MergeBox {
+        state, ways, auto: way(pull, "autoMergeRequest.mergeMethod"), can_auto: crucibled.read.is_true(pull, "viewerCanEnableAutoMerge"), can_update: update, can_rebase: update,
+        queued: crucibled.read.is_true(pull, "isInMergeQueue"), dropped, deletes_branch: crucibled.read.is_true(repository, "deleteBranchOnMerge"), foreign: crucibled.read.is_true(pull, "isCrossRepository"),
+    })
+}
+
+/// What `read` says of the pull request, which knows neither these remarks nor what one may do.
+fn add_about(mut detail: crucibled.forge.PullDetail, said: std.json.Value) {
+    let .Some(repository) = crucibled.read.at(said, "data.repository") else { return }
+    let .Some(pull) = repository.get_view("pullRequest") else { return }
+    if !pull.is_object() { return }
+    detail.remarks = known(detail.remarks, pull, ["comments.nodes", "reviews.nodes"])
+    detail.me = crucibled.read.text(said, "data.viewer.login")
+    detail.files = crucibled.read.number(pull, "changedFiles") ?? 0
+    detail.commits = crucibled.read.all(pull, "commits.nodes") { it => commit(it) }
+    let state: Option<crucibled.forge.PullState> = if detail.pull is .Some(it) { .Some(it.state) } else { .None }
+    let ended = state == Option.Some(crucibled.forge.PullState.Merged) || state == Option.Some(crucibled.forge.PullState.Closed)
+    let writes = may(repository, ["ADMIN", "MAINTAIN", "WRITE"])
+    let branch = crucibled.read.is_object(pull, "headRef")
+    let updates = crucibled.read.is_true(pull, "viewerCanUpdate")
+    let own = crucibled.read.is_true(pull, "viewerDidAuthor") && crucibled.read.is_true(pull, "isCrossRepository") && crucibled.read.says(pull, "headRepositoryOwner.__typename", "User")
+    detail.can = crucibled.forge.PullCan {
+        comment: !crucibled.read.is_true(pull, "locked") || writes,
+        edit: updates,
+        close: !ended && crucibled.read.is_true(pull, "viewerCanClose"),
+        reopen: state == Option.Some(crucibled.forge.PullState.Closed) && crucibled.read.is_true(pull, "viewerCanReopen"),
+        draft: state == Option.Some(crucibled.forge.PullState.Open) && updates,
+        rerun: writes,
+        delete_branch: ended && crucibled.read.is_true(pull, "viewerCanDeleteHeadRef") && branch,
+        commits: true,
+        revert: state == Option.Some(crucibled.forge.PullState.Merged) && writes,
+        only_advises: !writes,
+        // Servers of companies do not have them.
+        artifacts: detail.pull is .Some(it) && std.text.starts_with(it.url, "https://github.com/"),
+        maintainers: if !ended && own && branch { .Some(crucibled.read.is_true(pull, "maintainerCanModify")) } else { .None },
+    }
+}
+
+fn may(repository: std.json.Value, any: Vec<str>) -> bool { any.contains(crucibled.read.text(repository, "viewerPermission")) }
+
+/// The remarks with what is known of them besides what they say.
+fn known(remarks: Vec<crucibled.forge.Remark>, v: std.json.Value, lists: Vec<str>) -> Vec<crucibled.forge.Remark> {
+    let all: Vec<crucibled.forge.Remark> = []
+    for it in lists { crucibled.read.each(v, it) { one => all.push(remark(one)) } }
+    remarks.map { it => with(it, all) }
+}
+
+priv fn with(it: crucibled.forge.Remark, all: Vec<crucibled.forge.Remark>) -> crucibled.forge.Remark {
+    if it.id == "" { return it.clone() }
+    let .Some(at) = all.find_index { one => one.id == it.id } else { return it.clone() }
+    let known = all[at].clone()
+    crucibled.forge.Remark { can_edit: known.can_edit, can_react: known.can_react, bot: known.bot, url: known.url.clone(), reactions: known.reactions.clone(), ..it.clone() }
+}
+
+priv fn commit(v: std.json.Value) -> Option<crucibled.forge.PullCommit> {
+    let .Some(it) = v.get_view("commit") else { return .None }
+    let .Some(id) = crucibled.read.some(it, "oid") else { return .None }
+    let author = crucibled.read.some(it, "author.user.login") ?? crucibled.read.text(it, "author.name")
+    .Some(crucibled.forge.PullCommit {
+        id, title: crucibled.read.text(it, "messageHeadline"), author, at: crucibled.read.at_time(it, "committedDate") ?? 0,
+        added: crucibled.read.number(it, "additions") ?? 0, removed: crucibled.read.number(it, "deletions") ?? 0,
+    })
+}
+
+/// What there is to know about a remark apart from what it says.
+fn remark(v: std.json.Value) -> crucibled.forge.Remark {
+    crucibled.forge.Remark {
+        id: crucibled.read.text(v, "id"), url: crucibled.read.link(v, "url"),
+        bot: crucibled.read.says(v, "author.__typename", "Bot") || std.text.ends_with(author(v), "[bot]"),
+        can_edit: crucibled.read.is_true(v, "viewerCanUpdate"), can_react: crucibled.read.is_true(v, "viewerCanReact"), reactions: crucibled.read.all(v, "reactionGroups") { it => reaction(it) },
+    }
+}
+
+priv fn reaction(v: std.json.Value) -> Option<crucibled.forge.Reaction> {
+    let count = crucibled.read.number(v, "reactors.totalCount") ?? 0
+    if count == 0 || count > 4_294_967_295 { return .None }
+    let content = crucibled.read.text(v, "content")
+    for kind in crucibled.forge.REACTIONS { if reaction_name(kind) == content { return .Some(crucibled.forge.Reaction { kind, count: count.to_u32(), mine: crucibled.read.is_true(v, "viewerHasReacted") }) } }
+    .None
+}
+
+/// What GitHub calls a reaction.
+fn reaction_name(kind: crucibled.forge.ReactionKind) -> str {
+    match kind {
+        .ThumbsUp => "THUMBS_UP",
+        .ThumbsDown => "THUMBS_DOWN",
+        .Laugh => "LAUGH",
+        .Hooray => "HOORAY",
+        .Confused => "CONFUSED",
+        .Heart => "HEART",
+        .Rocket => "ROCKET",
+        .Eyes => "EYES",
+    }
+}

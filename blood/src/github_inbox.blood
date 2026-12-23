@@ -1,0 +1,102 @@
+/// The notifications of GitHub for the user, with the project here each is about.
+namespace crucibled.inbox
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Kind { Issue, PullRequest, Release, Discussion, Commit, Other }
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Why { ReviewRequested, Mention, Assigned, Author, Comment, StateChange, Checks, Watching }
+
+@derive(std.Json, std.Eq)
+pub struct Notice {
+    pub id: str,
+    pub unread: bool,
+    pub why: Why,
+    pub kind: Kind,
+    pub title: str,
+    pub repository: str,
+    pub project: Option<str>,
+    pub number: Option<u64>,
+    pub updated: Option<u64>,
+    pub url: str,
+}
+
+/// `projects` are the folders of the projects here, to know which repository each one is.
+pub fn list(common: crucibled.common.Common, repo: crucibled.forge.Repo, all: bool, participating: bool, projects: Vec<(str, str)>) -> Vec<Notice>
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let said = crucibled.github.ask(common, repo, ["api", "notifications?all=$all&participating=$participating&per_page=${crucibled.github.MOST}"])?
+    let notices = crucibled.read.all(said, "") { it => read(it) }
+    if notices.len() == 0 { return notices }
+    let known: Vec<(str, str)> = []
+    for (project, root) in projects {
+        let address = try { crucibled.remote.Settings.read(crucibled.git.run(root, crucibled.remote.asked())?)?.origin(root)? } catch { crucibled.Refusal { .. } => .None }
+        if address is .Some(url) && repository(url) is .Some(name) { known.push((name, project.clone())) }
+    }
+    for it in mut notices {
+        let name = std.text.lower(it.repository)
+        if (known.find_index { one => one.0 == name }) is .Some(at) { it.project = .Some(known[at].1.clone()) }
+    }
+    notices
+}
+
+fn read(said: std.json.Value) -> Option<Notice> {
+    let .Some(what) = crucibled.read.some(said, "subject.type") else { return .None }
+    let kind: Kind = match what { "Issue" => .Issue, "PullRequest" => .PullRequest, "Release" => .Release, "Discussion" => .Discussion, "Commit" => .Commit, _ => .Other }
+    let why: Why = match crucibled.read.text(said, "reason") {
+        "review_requested" => .ReviewRequested,
+        "mention" | "team_mention" => .Mention,
+        "assign" => .Assigned,
+        "author" => .Author,
+        "comment" => .Comment,
+        "state_change" => .StateChange,
+        "ci_activity" => .Checks,
+        _ => .Watching,
+    }
+    let repository = crucibled.read.text(said, "repository.full_name")
+    let number: Option<u64> = .None
+    if kind == .Issue || kind == .PullRequest {
+        let parts = std.text.split(crucibled.read.text(said, "subject.url"), "/")
+        number = try { .Some(std.text.parse_u64(parts[parts.len() - 1])?) } catch { std.Malformed { .. } | std.Overflow { .. } => .None }
+    }
+    let own = "https://github.com/$repository"
+    let url = match kind { .Release => "$own/releases", .Discussion => "$own/discussions", _ => crucibled.read.text(said, "repository.html_url") }
+    if number is .Some(it) { url = if kind == .Issue { "$own/issues/$it" } else { "$own/pull/$it" } }
+    .Some(Notice {
+        id: crucibled.read.text(said, "id"), unread: crucibled.read.is_true(said, "unread"), why, kind, title: crucibled.read.text(said, "subject.title"), repository, project: .None, number,
+        updated: crucibled.read.at_time(said, "updated_at"), url,
+    })
+}
+
+/// `owner/name` of a repository on GitHub, from the address Git fetches it from.
+fn repository(url: str) -> Option<str> {
+    let .Some((_, path)) = crucibled.git.cut(url, "github.com") else { return .None }
+    let path = std.text.trim_bytes(path) { it => it == ':' || it == '/' }
+    if std.text.ends_with(path, ".git") { path = path[0..path.len() - 4].clone() }
+    let parts = std.text.split(path, "/")
+    if parts.len() != 2 || parts[0] == "" || parts[1] == "" { .None } else { .Some(std.text.lower(path)) }
+}
+
+pub fn change(common: crucibled.common.Common, repo: crucibled.forge.Repo, id: str, what: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if id == "" || std.text.find_byte_from(id, 0, { it => it < '0' || it > '9' }) is .Some(_) { fail crucibled.read.strange() }
+    let path = "notifications/threads/$id"
+    let asked: Vec<str> = match what {
+        "read" => ["api", path, "--method", "PATCH", "--silent"],
+        "done" => ["api", path, "--method", "DELETE", "--silent"],
+        "unsubscribe" => ["api", "$path/subscription", "--method", "DELETE", "--silent"],
+        _ => fail crucibled.invalid("malformed control message: there is no `$what`"),
+    }
+    crucibled.github.act(common, repo, asked, "")?
+}
+
+test "a notification says where it leads" {
+    let said = std.json.Value.parse("{\"id\":\"123\",\"unread\":true,\"reason\":\"review_requested\",\"updated_at\":\"2026-12-20T09:00:00Z\",\"subject\":{\"title\":\"Fix it\",\"type\":\"PullRequest\",\"url\":\"https://api.github.com/repos/a/b/pulls/12\"},\"repository\":{\"full_name\":\"a/b\",\"html_url\":\"https://github.com/a/b\"}}") catch { std.json.Bad { .. } => std.json.Value.Null }
+    let .Some(it) = read(said) else { assert false; return }
+    assert it.why == .ReviewRequested && it.kind == .PullRequest && it.number == Option.Some(12) && it.id == "123" && it.url == "https://github.com/a/b/pull/12" && it.unread
+}
+
+test "a repository is known by any address of it" {
+    for url in ["https://github.com/Owner/Name.git", "git@github.com:owner/name.git", "https://github.com/owner/name/"] { assert repository(url) == Option.Some("owner/name") }
+    assert repository("https://example.invalid/owner/name") is .None && repository("https://github.com/owner") is .None
+}

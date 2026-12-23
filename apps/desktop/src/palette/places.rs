@@ -132,7 +132,7 @@ pub fn themes(app: &App, texts: &Texts) -> Vec<Item> {
             Choice::Own(id) => format!("theme-{id}"),
         };
         let name = app.themes.name(choice, texts);
-        let item = Item::act(key, &icons::PALETTE, name, move |app, _, _| app.choose_theme(choice));
+        let item = Item::act(key, &icons::PALETTE, name, move |app, _, tx| app.pick_theme(choice, None, tx));
         let only = match (has(false), has(true)) {
             (true, false) => texts.for_light,
             (false, true) => texts.for_dark,

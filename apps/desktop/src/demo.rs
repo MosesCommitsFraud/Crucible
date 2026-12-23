@@ -1095,10 +1095,6 @@ const OWN: &[Scene] = &[
         overview(app);
         app.page = Some(Page::Appearance);
     }),
-    ("theme-grove", |app| {
-        conversation(app, TurnState::Finished);
-        app.settings.theme = themes::both(Named::Grove);
-    }),
     ("theme-cloudbreaker", |app| {
         harbor::show(app, "Sync offline edits on reconnect");
         app.settings.theme = themes::both(Named::Cloudbreaker);
@@ -1107,9 +1103,13 @@ const OWN: &[Scene] = &[
         harbor::show(app, "Sync offline edits on reconnect");
         app.settings.theme = themes::both(Named::CloudbreakerBright);
     }),
-    ("theme-ember", |app| {
-        conversation(app, TurnState::Finished);
-        app.settings.theme = themes::both(Named::Ember);
+    ("theme-aurora", |app| {
+        harbor::show(app, "Sync offline edits on reconnect");
+        app.settings.theme = themes::both(Named::Aurora);
+    }),
+    ("theme-carina", |app| {
+        harbor::show(app, "Sync offline edits on reconnect");
+        app.settings.theme = themes::both(Named::Carina);
     }),
     // Two of the contrast themes of Windows 11: "Night sky" and "Desert".
     ("contrast-night", |app| {

@@ -93,7 +93,7 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 
 - [x] Farben, Schriften, Radien, Schatten und Maße
 - [x] Knöpfe, Felder, Schalter, Auswahl, Menüs, Dialoge, Popover, Hinweise, Reiter, Tastenkürzel, Meldungen
-- [x] Themes Grove, Ocean, Ember und Iris, Kontrast, eigene Themes
+- [x] Themes mit Hintergrundbild, Kontrast, eigene Themes
 - [x] Im Theme-Editor eine Farbe aus dem Fenster wählen und sehen, wo eine Farbe verwendet wird. Das liest Crucible aus dem letzten Bild, ohne etwas doppelt zu zeichnen. Rollen mit genau derselben Farbe lassen sich so nicht unterscheiden, und der Rest des Fensters wird nicht abgedunkelt.
 
 ### 3. Fenster und Seitenleiste

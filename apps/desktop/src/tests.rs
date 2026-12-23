@@ -123,7 +123,7 @@ use crate::sidebar::{Below, Layout};
 use crate::sorting::Row;
 use crate::tabs::Tab;
 use crate::{demo, window};
-use crucible_theme::{Named, size};
+use crucible_theme::{Both, Named, size};
 
 const SIZE: (f32, f32) = (1340.0, 820.0);
 
@@ -3706,21 +3706,25 @@ fn settings_take_effect_at_once_and_are_kept() {
     window.click("/type/rows/more/head");
     window.settle();
     window.click("/ligatures/choice");
-    window.click("/cards/row-1/Ocean/foot");
+    // It is only for the dark, so that the window turns dark for it.
+    window.click("/pictures/row-0/Cloudbreaker/foot");
     let settings = window.rt.state.settings;
     assert_eq!(
         settings,
         Settings {
             language: demo::language().unwrap_or_default(),
-            brightness: Brightness::Light,
-            theme: crate::themes::both(Named::Ocean),
+            brightness: Brightness::Dark,
+            theme: Both {
+                dark: crate::themes::Choice::Named(Named::Cloudbreaker),
+                light: crate::themes::Choice::Named(Named::Crucible),
+            },
             chat_width: ChatWidth::Wide,
             effort_bars: true,
             ligatures: true,
             ..Settings::default()
         }
     );
-    assert!(!settings.dark(true));
+    assert!(settings.dark(false));
     assert_eq!(window.rt.state.list.grouping, Grouping::Flat);
 
     // What lies on top closes first.
@@ -6231,12 +6235,14 @@ fn the_smallest_window_shows_every_choice_of_the_settings_whole() {
     for (width, in_a_row) in [(crate::settings::SMALLEST.0, 1), (900.0, 2), (1280.0, 3)] {
         let mut window = Window::sized((width, 1500.0), |app| *app = scene("windows-settings"));
         window.settle();
-        let tile = |name: &str| window.rect(name, |it| it.path.ends_with(&format!("/cards/row-0/{name}")));
+        let tile = |name: &str| window.rect(name, |it| it.path.ends_with(&format!("/pictures/row-0/{name}")));
         let names = Named::ALL.map(|it| format!("{it:?}"));
         let row: Vec<[f32; 4]> = names
             .iter()
             .map(String::as_str)
-            .filter(|name| window.rt.elements().iter().any(|it| it.path.ends_with(&format!("/row-0/{name}"))))
+            .filter(|name| {
+                window.rt.elements().iter().any(|it| it.path.ends_with(&format!("/pictures/row-0/{name}")))
+            })
             .map(tile)
             .collect();
         assert_eq!(row.len(), in_a_row, "{width}");

@@ -4,12 +4,13 @@ use std::path::Path;
 
 use crucible_kit::{Look, Texts};
 use crucible_theme::{Both, Colors, Named, Tokens};
-use rune::{El, FileDialogOptions};
+use rune::{El, FileDialogOptions, Tx};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::app::App;
 use crate::reason::own;
+use crate::settings::Brightness;
 
 mod adding;
 mod collections;
@@ -194,6 +195,23 @@ impl App {
         for dark in [true, false] {
             self.choose_half(choice, dark);
         }
+    }
+
+    /// The user picks a theme to look at, for both versions or for one. A window that is always light turns dark for
+    /// one that is only dark, and the other way round. One that follows the system goes on doing so.
+    pub fn pick_theme(&mut self, choice: Choice, only: Option<bool>, tx: &mut Tx) {
+        match only {
+            Some(dark) => self.choose_half(choice, dark),
+            None => self.choose_theme(choice),
+        }
+        let has = |dark| only.is_none_or(|it| it == dark) && self.themes.half(choice, dark).is_some();
+        let turned = match self.settings.brightness {
+            Brightness::Light if !has(false) && has(true) => Brightness::Dark,
+            Brightness::Dark if !has(true) && has(false) => Brightness::Light,
+            _ => return,
+        };
+        self.settings.brightness = turned;
+        tx.set_color_scheme(self.settings.scheme());
     }
 
     /// For one version only.

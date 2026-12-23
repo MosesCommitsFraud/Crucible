@@ -1,10 +1,11 @@
-//! The themes that come with Crucible.
+//! The themes that come with Crucible: one without colour, for light and dark, and those of glass over a picture.
 
 use rune::Color;
 use serde::{Deserialize, Serialize};
 
 use crate::palette::Both;
 use crate::roles::Colors;
+use crate::scene::Picture;
 use crate::tokens::Tokens;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,80 +15,112 @@ pub enum Named {
     #[default]
     #[serde(alias = "monochrome")]
     Crucible,
-    Orchid,
-    Grove,
-    Ocean,
-    Ember,
-    Iris,
-    /// With a picture behind the window, which there is only for the dark.
     Cloudbreaker,
     CloudbreakerBright,
+    Alpenglow,
+    Ember,
+    /// Earlier versions had Orchid and Ocean, in about the same colours but without a picture.
+    #[serde(alias = "orchid")]
+    Rose,
+    Iris,
+    Aurora,
+    Grove,
+    #[serde(alias = "ocean")]
+    Carina,
+    Andromeda,
+    Keyhole,
+    Graphite,
 }
 
 impl Named {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 13] = [
         Self::Crucible,
         Self::Cloudbreaker,
         Self::CloudbreakerBright,
-        Self::Orchid,
-        Self::Grove,
-        Self::Ocean,
+        Self::Alpenglow,
         Self::Ember,
+        Self::Rose,
         Self::Iris,
+        Self::Aurora,
+        Self::Grove,
+        Self::Carina,
+        Self::Andromeda,
+        Self::Keyhole,
+        Self::Graphite,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Crucible => "Crucible",
-            Self::Orchid => "Orchid",
-            Self::Grove => "Grove",
-            Self::Ocean => "Ocean",
-            Self::Ember => "Ember",
-            Self::Iris => "Iris",
             Self::Cloudbreaker => "Cloudbreaker Evening",
             Self::CloudbreakerBright => "Cloudbreaker Bright",
+            Self::Alpenglow => "Alpenglow",
+            Self::Ember => "Ember",
+            Self::Rose => "Rose",
+            Self::Iris => "Iris",
+            Self::Aurora => "Aurora",
+            Self::Grove => "Grove",
+            Self::Carina => "Carina",
+            Self::Andromeda => "Andromeda",
+            Self::Keyhole => "Keyhole",
+            Self::Graphite => "Graphite",
         }
     }
 
-    /// Whether it has a version for the dark, or for the light.
+    /// What it is made of, if it lies over a picture.
+    pub(crate) fn glass(self) -> Option<&'static Glass> {
+        Some(match self {
+            Self::Crucible => return None,
+            Self::Cloudbreaker => &CLOUDBREAKER,
+            Self::CloudbreakerBright => &CLOUDBREAKER_BRIGHT,
+            Self::Alpenglow => &ALPENGLOW,
+            Self::Ember => &EMBER,
+            Self::Rose => &ROSE,
+            Self::Iris => &IRIS,
+            Self::Aurora => &AURORA,
+            Self::Grove => &GROVE,
+            Self::Carina => &CARINA,
+            Self::Andromeda => &ANDROMEDA,
+            Self::Keyhole => &KEYHOLE,
+            Self::Graphite => &GRAPHITE,
+        })
+    }
+
+    /// The picture behind the window.
+    pub fn picture(self) -> Option<&'static Picture> {
+        self.glass().map(|it| &it.picture)
+    }
+
+    /// Whether it has a version for the dark, or for the light. Those with a picture are only for the dark.
     pub fn has(self, dark: bool) -> bool {
-        dark || !matches!(self, Self::Cloudbreaker | Self::CloudbreakerBright)
+        dark || self.glass().is_none()
     }
 
     /// Where it has no such version, it is the first theme.
     pub fn colors(self, dark: bool) -> &'static Colors {
-        let both: &'static Both<Colors> = match self {
-            Self::Cloudbreaker if dark => return &CLOUDBREAKER,
-            Self::CloudbreakerBright if dark => return &CLOUDBREAKER_BRIGHT,
-            Self::Crucible | Self::Cloudbreaker | Self::CloudbreakerBright => &CRUCIBLE,
-            Self::Orchid => &ORCHID,
-            Self::Grove => &GROVE,
-            Self::Ocean => &OCEAN,
-            Self::Ember => &EMBER,
-            Self::Iris => &IRIS,
-        };
-        both.of(dark)
+        match self.glass() {
+            Some(it) if dark => &it.colors,
+            _ => CRUCIBLE.of(dark),
+        }
     }
 
     /// The default theme is made of veils, which its opaque colours only come close to.
     pub fn tokens(self, dark: bool) -> Tokens {
-        match self {
-            it if !it.has(dark) => Tokens::standard(dark),
-            Self::Crucible => Tokens::standard(dark),
-            Self::Cloudbreaker | Self::CloudbreakerBright => Tokens {
-                info: Color::srgb(0x7896a3),
-                info_foreground: Color::srgb(0xd5e2e8),
-                mention: Color::srgb(0xa9cbd9),
-                ..Tokens::of(self.colors(dark), dark)
+        match self.glass() {
+            Some(it) if dark => Tokens {
+                info: Color::srgb(it.tint.focus),
+                info_foreground: Color::srgb(it.tint.info),
+                mention: Color::srgb(it.tint.mention),
+                ..Tokens::of(&it.colors, dark)
             },
-            _ => Tokens::of(self.colors(dark), dark),
+            _ => Tokens::standard(dark),
         }
     }
 }
 
 // The values come from T3 Code and DevBench, see THIRD_PARTY_NOTICES.md. They stand in the order of the roles.
 
-const CRUCIBLE: Both<Colors> = Both {
+static CRUCIBLE: Both<Colors> = Both {
     dark: Colors::opaque([
         0x000000, 0x0a0a0a, 0x0a0a0a, 0xf5f5f5, 0x191919, 0x111111, 0xf5f5f5, 0x141414, 0x111111, 0x111111,
         0x111111, 0xf5f5f5, 0x818181, 0x191919, 0x1e1e1e, 0x346bf1, 0x346bf1, 0xffffff, 0x111111, 0xf5f5f5,
@@ -108,132 +141,314 @@ const CRUCIBLE: Both<Colors> = Both {
     ]),
 };
 
-const ORCHID: Both<Colors> = Both {
-    dark: Colors::opaque([
-        0x1f1a24, 0x1f1a24, 0x1f1a24, 0xf9f8fb, 0x27242c, 0x362d3d, 0xd4c7e1, 0x463753, 0x29232d, 0x2c2631,
-        0x100a0e, 0xf9f8fb, 0xe7d0dd, 0x27242c, 0x302029, 0xdb2777, 0xa3004c, 0xfbd0e8, 0x362d3d, 0xd4c7e1,
-        0x423a45, 0xe7d0dd, 0x968d9f, 0xe7d0dd, 0xd4c7e1, 0x9d174d, 0xfbd0e8, 0x331a2b, 0xf59e0b, 0xfbbf24,
-        0x412f20, 0xa3004c, 0xfbd0e8, 0x37152b, 0x463753, 0xf8f1f5, 0x2b2431, 0xf2ebfa, 0xa3004c, 0xfbd0e8,
-        0xa2004c, 0x1f1a24, 0xd8c3ef, 0x8c6c1f, 0xf5f5f5, 0xeea52b, 0x21180a, 0x171018, 0xf4f4f5, 0xe7d0dd,
-        0x261922, 0x261922, 0x261922, 0x261922, 0x322028, 0x1f1a24, 0xf9f8fb, 0xdb2777, 0x362d3d, 0x302029,
-        0x423a45,
-    ]),
-    light: Colors::opaque([
-        0xfdf7fd, 0xfdf7fd, 0xfdf7fd, 0x501854, 0xefbdeb, 0xf3e6f5, 0x501854, 0xeccfe3, 0xfaf3fb, 0xfdfafd,
-        0xffffff, 0x501854, 0xac1668, 0xeee1ed, 0xe7c1dc, 0xdb2777, 0xdb2777, 0xffffff, 0xf1c4e6, 0x77347c,
-        0xeaa7cb, 0x8d1255, 0x8b5f90, 0xac1668, 0xac1668, 0xf7086c, 0x9d174d, 0xfde4f1, 0xf59e0b, 0xb05109,
-        0xfcf0ea, 0xdb2777, 0xac1668, 0xfadfef, 0xf3e6f5, 0x454554, 0xf7def2, 0x492c61, 0xdb2777, 0xffffff,
-        0xc12269, 0xf5ecf9, 0x673c8b, 0xffdf9c, 0x21180a, 0xeea52b, 0x21180a, 0xf2e1f4, 0x454554, 0xac1668,
-        0xf8f8f7, 0xf8f8f7, 0xf8f8f7, 0xf8f8f7, 0xeceae9, 0xfdf7fd, 0x501854, 0xdb2777, 0xf1c4e6, 0xe7c1dc,
-        0xeaa7cb,
-    ]),
-};
+/// A theme of glass over a picture.
+pub(crate) struct Glass {
+    pub tint: Tint,
+    pub picture: Picture,
+    colors: Colors,
+}
 
-const GROVE: Both<Colors> = Both {
-    dark: Colors::opaque([
-        0x1b2821, 0x1b2821, 0x1b2821, 0xfffaff, 0x36654c, 0x2a4b39, 0xfffaff, 0x325c46, 0x1b2821, 0x36413c,
-        0x444d49, 0xfffaff, 0x919595, 0x415f4f, 0x4f725f, 0x69d69a, 0x69d69a, 0x241523, 0x2a4b39, 0xfffaff,
-        0x253e31, 0x9da5a2, 0xa9abab, 0x919595, 0x919595, 0xfb414a, 0xff6668, 0x3f2c28, 0xfe9a00, 0xffb900,
-        0x3f3a1c, 0x69d69a, 0x9ee4be, 0x345f48, 0x325c46, 0xfffaff, 0x37664d, 0xfffaff, 0xe3b34e, 0x241523,
-        0xe6bc63, 0x28342e, 0xfffaff, 0x8c6c1f, 0xf5f5f5, 0xeea52b, 0x21180a, 0x21362b, 0xfffaff, 0x9da3a2,
-        0x45554d, 0x2a4938, 0x2f5641, 0x325c46, 0x6f7a75, 0x1b2821, 0xfffaff, 0x69d69a, 0x36654c, 0x7b807e,
-        0x989b9b,
-    ]),
-    light: Colors::opaque([
-        0xf3f7f4, 0xf3f7f4, 0xf3f7f4, 0x241523, 0xd5e6dd, 0xe2ede7, 0x241523, 0xd5e6dd, 0xf3f7f4, 0xecefed,
-        0xe7e9e8, 0x241523, 0x746c73, 0xcbd5d1, 0xbecbc5, 0x1b7d50, 0x1b7d50, 0xfffaff, 0xe2ede7, 0x241523,
-        0xe6f0ea, 0x6e696f, 0x716971, 0x746c73, 0x746c73, 0xfb2c36, 0xc10007, 0xf4e7e5, 0xfe9a00, 0xb64a00,
-        0xf4f0e1, 0x1b7d50, 0x125134, 0xd0e3da, 0xd5e6dd, 0x241523, 0xcce1d7, 0x241523, 0x8f6410, 0xfffaff,
-        0x7e580e, 0xeef1ef, 0x241523, 0xffdf9c, 0x21180a, 0xeea52b, 0x21180a, 0xe2ede7, 0x241523, 0x6b666c,
-        0xd3dcd8, 0xcae0d5, 0xbad7c9, 0xb2d2c3, 0xcbd3d0, 0xf3f7f4, 0x241523, 0x1b7d50, 0xcce1d7, 0xc5c5c6,
-        0xb1afb1,
-    ]),
-};
+/// The colours in which such themes differ. All else in them is white, black or says something.
+pub(crate) struct Tint {
+    /// The glass, and the window itself for whatever has to cover something: almost black.
+    pub ground: u32,
+    /// Second writing.
+    muted: u32,
+    /// What is chosen, and the rings around it.
+    focus: u32,
+    /// The main action, and the same while the pointer is on it. White is written on both.
+    pub accent: u32,
+    hover: u32,
+    /// The two ends of what a strong button goes through. The accent is its middle.
+    pub from: u32,
+    pub to: u32,
+    /// Links and news, from the strongest to the faintest.
+    ink: u32,
+    mention: u32,
+    info: u32,
+}
 
-const OCEAN: Both<Colors> = Both {
-    dark: Colors::opaque([
-        0x17212b, 0x17212b, 0x17212b, 0xfffaff, 0x36566f, 0x293f52, 0xfffaff, 0x324e66, 0x17212b, 0x333b45,
-        0x414851, 0xfffaff, 0x8d8f97, 0x405567, 0x4f677b, 0x70b9ee, 0x70b9ee, 0x241523, 0x293f52, 0xfffaff,
-        0x233544, 0x969ca6, 0xa4a4ac, 0x8d8f97, 0x8d8f97, 0xfb414a, 0xff6467, 0x3c2630, 0xfe9a00, 0xffb900,
-        0x3c3424, 0x70b9ee, 0xa2d2f4, 0x345269, 0x324e66, 0xfffaff, 0x375871, 0xfffaff, 0x5bd0d6, 0x241523,
-        0x6fd6db, 0x252e38, 0xfffaff, 0x8c6c1f, 0xf5f5f5, 0xeea52b, 0x21180a, 0x1e2d3b, 0xfffaff, 0x989ca5,
-        0x424e5a, 0x283e50, 0x2f495f, 0x324f66, 0x6d757f, 0x17212b, 0xfffaff, 0x70b9ee, 0x36566f, 0x797c84,
-        0x9798a0,
-    ]),
-    light: Colors::opaque([
-        0xf5f7f8, 0xf5f7f8, 0xf5f7f8, 0x241523, 0xd8e4ee, 0xe4ecf2, 0x241523, 0xd8e4ee, 0xf5f7f8, 0xedeff1,
-        0xe8e9eb, 0x241523, 0x746c75, 0xcdd4dc, 0xc0c9d4, 0x2672af, 0x2672af, 0xfffaff, 0xe4ecf2, 0x241523,
-        0xe8eff4, 0x6f6873, 0x716972, 0x746c75, 0x746c75, 0xfb2c36, 0xc10007, 0xf5e6e9, 0xfe9a00, 0xb74b00,
-        0xf6efe4, 0x2672af, 0x194a72, 0xd4e1ed, 0xd8e4ee, 0x241523, 0xd0dfeb, 0x241523, 0x0a6f75, 0xfffaff,
-        0x096267, 0xf0f1f3, 0x241523, 0xffdf9c, 0x21180a, 0xeea52b, 0x21180a, 0xe4ecf2, 0x241523, 0x6c6570,
-        0xd5dbe2, 0xcdddea, 0xbed4e5, 0xb7cfe2, 0xcdd2d9, 0xf5f7f8, 0x241523, 0x2672af, 0xd0dfeb, 0xc7c5c9,
-        0xb2aeb4,
-    ]),
-};
+/// The picture of that name with its small version.
+macro_rules! picture {
+    ($name:literal) => {
+        Picture {
+            bytes: include_bytes!(concat!("../assets/scenes/", $name, ".png")),
+            small: include_bytes!(concat!("../assets/scenes/small/", $name, ".png")),
+            wide: 768,
+            high: 480,
+        }
+    };
+}
 
-const EMBER: Both<Colors> = Both {
-    dark: Colors::opaque([
-        0x291e1a, 0x291e1a, 0x291e1a, 0xfffaff, 0x6e4934, 0x513728, 0xfffaff, 0x644330, 0x291e1a, 0x433835,
-        0x4f4543, 0xfffaff, 0x968e8f, 0x664c3f, 0x7a5d4d, 0xf09a64, 0xf09a64, 0x241523, 0x513728, 0xfffaff,
-        0x432e23, 0xa59996, 0xaba3a5, 0x968e8f, 0x968e8f, 0xfb414a, 0xff6467, 0x4a2321, 0xfe9a00, 0xffb900,
-        0x4b3215, 0xf09a64, 0xf5bd9a, 0x684631, 0x644330, 0xfffaff, 0x704b34, 0xfffaff, 0xf78a7a, 0x241523,
-        0xf8988a, 0x362b27, 0xfffaff, 0x8c6c1f, 0xf5f5f5, 0xeea52b, 0x21180a, 0x39281f, 0xfffaff, 0xa49998,
-        0x584943, 0x4f3528, 0x5d3f2d, 0x654330, 0x7e716e, 0x291e1a, 0xfffaff, 0xf09a64, 0x6e4934, 0x837a7a,
-        0x9f9798,
-    ]),
-    light: Colors::opaque([
-        0xf9f7f5, 0xf9f7f5, 0xf9f7f5, 0x241523, 0xeee0d9, 0xf3eae5, 0x241523, 0xeee0d9, 0xf9f7f5, 0xf1efee,
-        0xece9e9, 0x241523, 0x766c74, 0xddd2ce, 0xd4c6c1, 0xae552a, 0xae552a, 0xfffaff, 0xf3eae5, 0x241523,
-        0xf4ede9, 0x74686f, 0x736971, 0x766c74, 0x766c74, 0xfb2c36, 0xc10007, 0xf9e7e6, 0xfe9a00, 0xb84b00,
-        0xf9efe2, 0xae552a, 0x71381b, 0xedddd5, 0xeee0d9, 0x241523, 0xebdad1, 0x241523, 0xb23535, 0xfffaff,
-        0x9d2f2f, 0xf3f1f0, 0x241523, 0xffdf9c, 0x21180a, 0xeea52b, 0x21180a, 0xf3eae5, 0x241523, 0x71646b,
-        0xe2d9d6, 0xead8cf, 0xe5ccc0, 0xe2c6b8, 0xdad0ce, 0xf9f7f5, 0x241523, 0xae552a, 0xebdad1, 0xcac5c7,
-        0xb5afb2,
-    ]),
-};
+impl Glass {
+    /// What Cloudbreaker leaves out is as in the first theme.
+    const fn new(picture: Picture, tint: Tint) -> Self {
+        /// The last two digits say how much a colour covers.
+        const fn part(colour: u32, covers: u32) -> u32 {
+            colour << 8 | covers
+        }
+        const fn whole(colour: u32) -> u32 {
+            part(colour, 0xff)
+        }
+        let Tint { ground, muted, focus, accent, hover, ink, .. } = tint;
+        let (ground, muted) = (whole(ground), whole(muted));
+        let colors = Colors::veiled([
+            ground,
+            ground,
+            ground,
+            0xf5f5f5ff,
+            0x00000000,
+            0x111111ff,
+            0xf5f5f5ff,
+            0xffffff0a,
+            0x111111ff,
+            0x111111ff,
+            0x111111ff,
+            0xf5f5f5ff,
+            muted,
+            0xffffff14,
+            0xffffff1c,
+            whole(focus),
+            whole(accent),
+            0xffffffff,
+            0xffffff08,
+            0xf5f5f5ff,
+            0xffffff08,
+            muted,
+            muted,
+            muted,
+            muted,
+            0xd9363fff,
+            0xff9ea1ff,
+            0xf93e4b29,
+            0xfe9a00ff,
+            0xffb900ff,
+            0xff9b0029,
+            whole(accent),
+            whole(ink),
+            part(accent, 0x29),
+            0xffffff0a,
+            0xf5f5f5ff,
+            0x1e1e1eff,
+            0xf5f5f5ff,
+            whole(accent),
+            0xffffffff,
+            whole(hover),
+            0x101010ff,
+            0xf5f5f5ff,
+            0x8c6c1fff,
+            0xf5f5f5ff,
+            0xeea52bff,
+            0x21180aff,
+            ground,
+            0xf1f3f7ff,
+            muted,
+            0xffffff08,
+            0xf2f2f214,
+            0xedf6f61c,
+            0xf1f1f112,
+            0xffffff00,
+            ground,
+            0xf5f5f5ff,
+            whole(ink),
+            part(accent, 0x66),
+            0x222222ff,
+            0x363636ff,
+        ]);
+        Self { tint, picture, colors }
+    }
+}
 
-const IRIS: Both<Colors> = Both {
-    dark: Colors::opaque([
-        0x1d1929, 0x1d1929, 0x1d1929, 0xfffaff, 0x4a3c70, 0x362d51, 0xfffaff, 0x433765, 0x1d1929, 0x383443,
-        0x454250, 0xfffaff, 0x8e8a95, 0x4d4366, 0x5d527b, 0x9d7df2, 0x9d7df2, 0x241523, 0x362d51, 0xfffaff,
-        0x2d2643, 0x9690a1, 0xa29ea8, 0x8e8a95, 0x8e8a95, 0xfb414a, 0xff6467, 0x40202e, 0xfe9a00, 0xffb900,
-        0x412e23, 0x9d7df2, 0xbfabf7, 0x463969, 0x433765, 0xfffaff, 0x4b3d72, 0xfffaff, 0xf099d8, 0x241523,
-        0xf2a5dd, 0x2a2736, 0xfffaff, 0x8c6c1f, 0xf5f5f5, 0xeea52b, 0x21180a, 0x272139, 0xfffaff, 0x9792a0,
-        0x494459, 0x352c4f, 0x3f345e, 0x433766, 0x736d7e, 0x1d1929, 0xfffaff, 0x9d7df2, 0x4a3c70, 0x7c7883,
-        0x99959f,
-    ]),
-    light: Colors::opaque([
-        0xf8f7f9, 0xf8f7f9, 0xf8f7f9, 0x241523, 0xe5e0f0, 0xedeaf4, 0x241523, 0xe5e0f0, 0xf8f7f9, 0xf0eff2,
-        0xebe9ed, 0x241523, 0x766c76, 0xd6d1de, 0xccc5d6, 0x7253b9, 0x7253b9, 0xfffaff, 0xedeaf4, 0x241523,
-        0xf0edf6, 0x726874, 0x736973, 0x766c76, 0x766c76, 0xfb2c36, 0xc10007, 0xf8e6ea, 0xfe9a00, 0xb84b00,
-        0xf8efe5, 0x7253b9, 0x4a3678, 0xe2ddef, 0xe5e0f0, 0x241523, 0xe0d9ee, 0x241523, 0xa82c87, 0xfffaff,
-        0x942777, 0xf2f1f4, 0x241523, 0xffdf9c, 0x21180a, 0xeea52b, 0x21180a, 0xedeaf4, 0x241523, 0x6f6471,
-        0xddd9e3, 0xded8ed, 0xd4cce8, 0xcfc6e6, 0xd5d0db, 0xf8f7f9, 0x241523, 0x7253b9, 0xe0d9ee, 0xc9c5ca,
-        0xb4aeb5,
-    ]),
-};
+// The first two are those of Cloudbreaker. The others take their colours from their pictures.
 
-// These come from Cloudbreaker. What it leaves out is as in the first theme, and its last two digits say how much a
-// colour covers. The window itself is the colour of its panels, for whatever has to cover something.
+static CLOUDBREAKER: Glass = Glass::new(
+    picture!("cloudbreaker"),
+    Tint {
+        ground: 0x0c0e0f,
+        muted: 0xb1b6b8,
+        focus: 0x7896a3,
+        accent: 0x4e707f,
+        hover: 0x3e5966,
+        from: 0x1a2a32,
+        to: 0x7896a3,
+        ink: 0xc3d3da,
+        mention: 0xa9cbd9,
+        info: 0xd5e2e8,
+    },
+);
 
-const CLOUDBREAKER: Colors = Colors::veiled([
-    0x0c0e0fff, 0x0c0e0fff, 0x0c0e0fff, 0xf5f5f5ff, 0x00000000, 0x111111ff, 0xf5f5f5ff, 0xffffff0a,
-    0x111111ff, 0x111111ff, 0x111111ff, 0xf5f5f5ff, 0xb1b6b8ff, 0xffffff14, 0xffffff1c, 0x7896a3ff,
-    0x4e707fff, 0xffffffff, 0xffffff08, 0xf5f5f5ff, 0xffffff08, 0xb1b6b8ff, 0xb1b6b8ff, 0xb1b6b8ff,
-    0xb1b6b8ff, 0xd9363fff, 0xff9ea1ff, 0xf93e4b29, 0xfe9a00ff, 0xffb900ff, 0xff9b0029, 0x4e707fff,
-    0xc3d3daff, 0x4e707f29, 0xffffff0a, 0xf5f5f5ff, 0x1e1e1eff, 0xf5f5f5ff, 0x4e707fff, 0xffffffff,
-    0x3e5966ff, 0x101010ff, 0xf5f5f5ff, 0x8c6c1fff, 0xf5f5f5ff, 0xeea52bff, 0x21180aff, 0x0c0e0fff,
-    0xf1f3f7ff, 0xb1b6b8ff, 0xffffff08, 0xf2f2f214, 0xedf6f61c, 0xf1f1f112, 0xffffff00, 0x0c0e0fff,
-    0xf5f5f5ff, 0xc3d3daff, 0x4e707f66, 0x222222ff, 0x363636ff,
-]);
+static CLOUDBREAKER_BRIGHT: Glass = Glass::new(
+    picture!("cloudbreaker"),
+    Tint {
+        ground: 0x0c0e0f,
+        muted: 0xcbd0d2,
+        focus: 0x7896a3,
+        accent: 0x4e707f,
+        hover: 0x3e5966,
+        from: 0x1a2a32,
+        to: 0x7896a3,
+        ink: 0xc3d3da,
+        mention: 0xa9cbd9,
+        info: 0xd5e2e8,
+    },
+);
 
-const CLOUDBREAKER_BRIGHT: Colors = Colors::veiled([
-    0x0c0e0fff, 0x0c0e0fff, 0x0c0e0fff, 0xf5f5f5ff, 0x00000000, 0x111111ff, 0xf5f5f5ff, 0xffffff0a,
-    0x111111ff, 0x111111ff, 0x111111ff, 0xf5f5f5ff, 0xcbd0d2ff, 0xffffff14, 0xffffff1c, 0x7896a3ff,
-    0x4e707fff, 0xffffffff, 0xffffff08, 0xf5f5f5ff, 0xffffff08, 0xcbd0d2ff, 0xcbd0d2ff, 0xcbd0d2ff,
-    0xcbd0d2ff, 0xd9363fff, 0xff9ea1ff, 0xf93e4b29, 0xfe9a00ff, 0xffb900ff, 0xff9b0029, 0x4e707fff,
-    0xc3d3daff, 0x4e707f29, 0xffffff0a, 0xf5f5f5ff, 0x1e1e1eff, 0xf5f5f5ff, 0x4e707fff, 0xffffffff,
-    0x3e5966ff, 0x101010ff, 0xf5f5f5ff, 0x8c6c1fff, 0xf5f5f5ff, 0xeea52bff, 0x21180aff, 0x0c0e0fff,
-    0xf1f3f7ff, 0xcbd0d2ff, 0xffffff08, 0xf2f2f214, 0xedf6f61c, 0xf1f1f112, 0xffffff00, 0x0c0e0fff,
-    0xf5f5f5ff, 0xc3d3daff, 0x4e707f66, 0x222222ff, 0x363636ff,
-]);
+static ALPENGLOW: Glass = Glass::new(
+    picture!("alpenglow"),
+    Tint {
+        ground: 0x110d0f,
+        muted: 0xd4cbcc,
+        focus: 0xc49088,
+        accent: 0x985a5f,
+        hover: 0x7c474d,
+        from: 0x30222d,
+        to: 0xbc8075,
+        ink: 0xf0cfc6,
+        mention: 0xe8bcb0,
+        info: 0xf6ded6,
+    },
+);
+
+static EMBER: Glass = Glass::new(
+    picture!("ember"),
+    Tint {
+        ground: 0x100d0a,
+        muted: 0xd4cdc5,
+        focus: 0xcd9d69,
+        accent: 0x905c36,
+        hover: 0x754a2a,
+        from: 0x351d12,
+        to: 0xb4804e,
+        ink: 0xf2d3ae,
+        mention: 0xe6c298,
+        info: 0xf8e2c6,
+    },
+);
+
+static ROSE: Glass = Glass::new(
+    picture!("rose"),
+    Tint {
+        ground: 0x100c0f,
+        muted: 0xd4cbd0,
+        focus: 0xc4879f,
+        accent: 0x95506e,
+        hover: 0x794059,
+        from: 0x371e32,
+        to: 0xbe7e89,
+        ink: 0xf0c8d6,
+        mention: 0xe6b6c7,
+        info: 0xf7dce6,
+    },
+);
+
+static IRIS: Glass = Glass::new(
+    picture!("iris"),
+    Tint {
+        ground: 0x0d0c12,
+        muted: 0xd0cbd6,
+        focus: 0xb891c4,
+        accent: 0x814c8b,
+        hover: 0x683c71,
+        from: 0x201f49,
+        to: 0xb579a2,
+        ink: 0xecc9ee,
+        mention: 0xdeb6e1,
+        info: 0xf5dff6,
+    },
+);
+
+static AURORA: Glass = Glass::new(
+    picture!("aurora"),
+    Tint {
+        ground: 0x0b0f0e,
+        muted: 0xc9d1cd,
+        focus: 0x73ae8f,
+        accent: 0x3c765c,
+        hover: 0x30604a,
+        from: 0x252a47,
+        to: 0x5f977a,
+        ink: 0xbfe6d2,
+        mention: 0xa3d7bd,
+        info: 0xd7f0e3,
+    },
+);
+
+static GROVE: Glass = Glass::new(
+    picture!("grove"),
+    Tint {
+        ground: 0x0c0f0d,
+        muted: 0xcad0cb,
+        focus: 0x8aa391,
+        accent: 0x536f5b,
+        hover: 0x415949,
+        from: 0x18261e,
+        to: 0x7c9a84,
+        ink: 0xc9dccd,
+        mention: 0xb4d0bb,
+        info: 0xdcebdf,
+    },
+);
+
+static CARINA: Glass = Glass::new(
+    picture!("carina"),
+    Tint {
+        ground: 0x0b0d11,
+        muted: 0xcbcfd5,
+        focus: 0x789ec7,
+        accent: 0x3f6795,
+        hover: 0x325278,
+        from: 0x12233e,
+        to: 0x6e96c0,
+        ink: 0xc4dcf4,
+        mention: 0xaacae9,
+        info: 0xdcebfa,
+    },
+);
+
+static ANDROMEDA: Glass = Glass::new(
+    picture!("andromeda"),
+    Tint {
+        ground: 0x0d0c11,
+        muted: 0xcdcbd6,
+        focus: 0x8f89c5,
+        accent: 0x5a549c,
+        hover: 0x494480,
+        from: 0x1d1b38,
+        to: 0x9781b9,
+        ink: 0xd3cdf3,
+        mention: 0xbcb6e5,
+        info: 0xe4e0f9,
+    },
+);
+
+static KEYHOLE: Glass = Glass::new(
+    picture!("keyhole"),
+    Tint {
+        ground: 0x110c0b,
+        muted: 0xd4cbc8,
+        focus: 0xc2826f,
+        accent: 0x974c3b,
+        hover: 0x7b3c2f,
+        from: 0x243137,
+        to: 0xbe7c62,
+        ink: 0xf2cbbd,
+        mention: 0xe6b5a5,
+        info: 0xf8ddd4,
+    },
+);
+
+static GRAPHITE: Glass = Glass::new(
+    picture!("graphite"),
+    Tint {
+        ground: 0x0d0d0d,
+        muted: 0xcfcfcf,
+        focus: 0x9b9d9f,
+        accent: 0x606365,
+        hover: 0x4e5052,
+        from: 0x232425,
+        to: 0x8b8d8f,
+        ink: 0xd6d8da,
+        mention: 0xc5c8cb,
+        info: 0xe6e7e8,
+    },
+);

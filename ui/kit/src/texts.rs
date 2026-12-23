@@ -2255,6 +2255,11 @@ texts! {
     use_light: "Helles Farbschema verwenden", "Use light mode";
     use_dark: "Dunkles Farbschema verwenden", "Use dark mode";
     themes: "Themes", "Themes";
+    base_themes: "Schlicht", "Plain";
+    picture_themes: "Mit Hintergrundbild", "With a picture";
+    own_themes: "Eigene", "Your own";
+    base_light: "Crucible Hell", "Crucible Light";
+    base_dark: "Crucible Dunkel", "Crucible Dark";
     create_theme: "Theme erstellen", "Create theme";
     add_theme: "Theme hinzufügen", "Add theme";
     theme_for_both: "Für hell und dunkel verwenden", "Use for both light and dark";

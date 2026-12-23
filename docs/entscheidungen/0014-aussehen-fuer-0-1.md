@@ -12,7 +12,7 @@ Stand 23.12.2026. Anlass: Vor dem ersten Release soll Crucible an einigen Stelle
 
 **Abgeleitet:**
 
-- Es sind zwei Themes, „Cloudbreaker Evening“ und „Cloudbreaker Bright“. Beide gibt es nur dunkel. Wer das Fenster hell stellt, bekommt dort das Theme, das für hell gewählt ist.
+- Cloudbreaker gibt es als zwei Themes, „Cloudbreaker Evening“ und „Cloudbreaker Bright“.
 - Das Bild deckt das ganze Fenster und steht in seiner Mitte. Jeder Punkt des Bilds ist genau eine ganze Zahl von Punkten des Bildschirms breit, bei jeder Skalierung. Sonst flimmert das Raster.
 - Liste und Chat dunkeln das Bild nur ab. Das Panel rechts, die Terminals unten, die Einstellungen und alles, was sich über dem Fenster öffnet, sind Glas mit Unschärfe dahinter.
 - Der Regler „Glas“ gilt auch hier. Ganz zugedreht gibt es keine Unschärfe.
@@ -20,7 +20,21 @@ Stand 23.12.2026. Anlass: Vor dem ersten Release soll Crucible an einigen Stelle
 - Wer das System um mehr Kontrast oder um weniger Durchsichtiges bittet, sieht kein Bild.
 - Quelltext, Diffs und Nachrichten behalten eine feste Fläche.
 
-**Offen:** weitere Bilder, und ob man ein eigenes Bild wählen kann, das Crucible selbst rastert.
+**Offen:** ob man ein eigenes Bild wählen kann, das Crucible selbst rastert, und ob es Bilder für ein helles Fenster gibt.
+
+## Themes
+
+**Entschieden:** Ohne Bild gibt es nur noch ein helles und ein dunkles Theme. Alle anderen liegen über einem Bild, von Bergen, Polarlicht oder dem Weltall, das wie das von Cloudbreaker gerastert ist. Knöpfe und Verläufe haben die Farben des Bilds. Die Auswahl in den Einstellungen richtet sich danach. Glas und Abdunklung sind so stark wie bei Cloudbreaker und die Farben nicht zu kräftig, damit jeder Text gut zu lesen ist.
+
+**Abgeleitet:**
+
+- Zu Cloudbreaker kommen zehn Themes: Alpenglow, Ember, Rose, Iris, Aurora, Grove, Carina, Andromeda, Keyhole und Graphite. Damit gilt die Liste der Themes in [0001](0001-design.md) nicht mehr.
+- Alle mit Bild gibt es nur dunkel. Wer das Fenster hell stellt, bekommt dort das Theme, das für hell gewählt ist.
+- Wer eines der früheren Themes gewählt hatte, bekommt im Dunkeln das mit Bild in derselben Farbe: Grove, Ember und Iris heißen noch so, aus Ocean wird Carina und aus Orchid wird Rose. Im Hellen bekommt er das helle Theme.
+- `tools/scenes.py` macht aus einem Foto das Bild: 768 × 480 Punkte, elf Stufen von Schwarz an in einer oder zwei Farben, geordnet gerastert, nach unten schwarz. Keine Stufe ist heller als der Himmel von Cloudbreaker, damit alles lesbar bleibt. Die Farben sind gedämpft, und was fein und unruhig ist, etwa Sterne, ist schwächer als auf dem Foto.
+- Die Fotos sind gemeinfrei oder unter CC0. Woher jedes kommt, steht in `THIRD_PARTY_NOTICES.md`.
+- In den Einstellungen steht jedes Theme als kleines Fenster mit seinem Bild: oben „Crucible Hell“ und „Crucible Dunkel“, darunter die mit Bild, zuletzt die eigenen.
+- Ein Klick zeigt das Theme sofort: Ein Fenster, das immer hell ist, wird für ein dunkles Theme dunkel, und umgekehrt. Wer dem System folgt, tut das weiter. Dann sind zwei Karten gewählt, und Sonne und Mond sagen, welche wofür gilt.
 
 ## Projektleiste
 

@@ -75,7 +75,7 @@ pub fn card(app: &App, look: &Look, group: &[&Own], wide: f32) -> El {
     let key = format!("collection-{first}");
     shell(look, key, said, texts.first_variants)
         .child(balls)
-        .child(foot(look, label, acts(look, Choice::Own(shown.id), Some(shown), &name, Some(label))))
+        .child(foot(look, label, acts(look, shown, &name, Some(label))))
         .on_press(move |app: &mut App| app.choose_collection(first))
 }
 

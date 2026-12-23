@@ -36,6 +36,9 @@ def png(width=2, height=2):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress((b"\0" + b"\1\2\3" * width) * height)) + chunk(b"IEND", b"")
 
 
+# More than three are only there to measure how fast they are passed on.
+PICTURES = int(os.environ.get("STAND_IN_PICTURES", 3))
+LARGE = base64.b64encode(os.urandom(150_000)).decode()
 PICTURE = base64.b64encode(png()).decode()
 listener = socket.create_server(("127.0.0.1", 0))
 note({"arguments": sys.argv[1:], "profile": os.path.exists(os.path.join(folder, "Cookies"))})
@@ -176,7 +179,7 @@ def asks(tab, kind, text, written, after=None):
 def shows(session, number):
     """Chromium draws the next picture once it hears that this one was taken."""
     casting[session] = number
-    data = base64.b64encode(b"\xff\xd8picture %d" % number + b"." * (4000 if number == 2 else 7)).decode()
+    data = LARGE if PICTURES > 3 else base64.b64encode(b"\xff\xd8picture %d" % number + b"." * (4000 if number == 2 else 7)).decode()
     tell("Page.screencastFrame", {"data": data, "metadata": {"deviceWidth": 640, "timestamp": number}, "sessionId": number}, session)
 
 
@@ -376,7 +379,7 @@ def do(session, method, params, answer):
         answer({})
         return shows(session, 1)
     elif method == "Page.screencastFrameAck":
-        if params["sessionId"] == casting.get(session) and casting[session] < 3:
+        if params["sessionId"] == casting.get(session) and casting[session] < PICTURES:
             answer({})
             return shows(session, casting[session] + 1)
     elif method == "Page.captureScreenshot":

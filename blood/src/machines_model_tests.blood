@@ -1,0 +1,93 @@
+namespace crucibled.machines
+
+fn plain() -> Machine {
+    Machine {
+        id: "server", name: "Home server", ssh: SshWay { target: "anna@server" }, vms: [MachineVm { id: "win11", name: "Windows 11", domain: "win11" }],
+    }
+}
+
+/// The same with a guest of its virtual machine that has this user.
+priv fn with_guest(user: str) -> Machine {
+    let it = plain()
+    it.vms[0].guest = .Some(Guest { user: .Some(user.clone()) })
+    it
+}
+
+test "nothing passes that a shell would read as something else" {
+    assert plain().wrong() is .None
+    assert Machine { id: "a/b", ..plain() }.wrong() == Option.Some(Wrong.Id)
+    assert Machine { name: " ", ..plain() }.wrong() == Option.Some(Wrong.Name)
+    for target in ["-oProxyCommand=x", "a b", "a;reboot", ""] {
+        assert Machine { ssh: SshWay { target: target.clone() }, ..plain() }.wrong() == Option.Some(Wrong.Target)
+    }
+    assert Machine { ssh: SshWay { target: "a", port: .Some(0) }, ..plain() }.wrong() == Option.Some(Wrong.Port)
+    assert Machine { ssh: SshWay { target: "a", key: .Some("~/.ssh/$$(x)") }, ..plain() }.wrong() == Option.Some(Wrong.Key)
+    assert Machine { ssh: SshWay { target: "a", jump: .Some("-J") }, ..plain() }.wrong() == Option.Some(Wrong.Jump)
+    assert Machine { libvirt: .Some("qemu:///it's"), ..plain() }.wrong() == Option.Some(Wrong.Libvirt)
+    assert Machine { wake: .Some(WakeWay { mac: "00:11" }), ..plain() }.wrong() == Option.Some(Wrong.Mac)
+    assert Machine { wake: .Some(WakeWay { mac: "00005E005301", broadcast: .Some("10.0.0.256") }), ..plain() }.wrong() == Option.Some(Wrong.Broadcast)
+    assert Machine { screen: .Some(ScreenWay { host: .Some("a -b") }), ..plain() }.wrong() == Option.Some(Wrong.ScreenHost)
+    let twice = plain()
+    twice.vms.push(twice.vms[0].clone())
+    assert twice.wrong() == Option.Some(Wrong.Id)
+    let bad = plain()
+    bad.vms[0].domain = "-c"
+    assert bad.wrong() == Option.Some(Wrong.Domain)
+    assert with_guest("a@b").wrong() == Option.Some(Wrong.GuestUser) && with_guest("anna").wrong() is .None
+    let fine = Machine {
+        ssh: SshWay { target: "anna@[2001:db8::1]", key: .Some("C:/Users/me/my keys/id_ed25519") },
+        screen: .Some(ScreenWay { host: .Some("[::1]"), port: .Some(5901) }), ..plain(),
+    }
+    assert fine.wrong() is .None
+}
+
+test "addresses are read as strictly as in Rust" {
+    for it in ["127.0.0.1", "0.0.0.0", "255.255.255.255"] { assert is_v4(it) }
+    for it in ["", "1.2.3", "1.2.3.4.5", "01.2.3.4", "1.2.3.256", "a.b.c.d", " 1.2.3.4"] { assert !is_v4(it) }
+    for it in ["::", "::1", "fe80::1", "1:2:3:4:5:6:7:8", "::ffff:1.2.3.4", "1::"] { assert is_v6(it) }
+    for it in ["", ":", "1:2:3:4:5:6:7", "1:2:3:4:5:6:7:8:9", "1::2::3", "12345::", "::1%eth0", "1.2.3.4::1", ":1"] { assert !is_v6(it) }
+}
+
+test "an address of a card is read however it is written" {
+    for it in ["00:00:5E:00:53:01", "00-00-5e-00-53-01", "0000.5E00.5301", " 00005E005301 "] {
+        assert mac(it) is .Some(all) && all == [0u8, 0, 0x5e, 0, 0x53, 1]
+    }
+    for it in ["", "00:00:5E:00:53", "00:00:5E:00:53:0g", "00:00:5E:00:53:01:02"] { assert mac(it) is .None }
+}
+
+test "a password stays with the daemon" {
+    let kept = Machine { screen: .Some(ScreenWay { password: .Is("secret") }), ..plain() }
+    kept.vms[0].screen = .Some(VmScreen { inside: true, way: ScreenWay { password: .Is("other") } })
+    let seen = kept.veiled()
+    let said = std.json.encode(seen)
+    assert !std.text.contains(said, "secret") && !std.text.contains(said, "other")
+    assert seen.unveiled(.Some(kept.clone())) == kept
+    // One that is new, taken away, or of a machine nobody knows.
+    let changed = Machine { screen: .Some(ScreenWay { password: .Is("new") }), ..seen.clone() }
+    changed.vms[0].screen = .Some(VmScreen { inside: true, way: ScreenWay {} })
+    assert changed.unveiled(.Some(kept.clone())) == changed
+    assert seen.unveiled(.None).screen == Option.Some(ScreenWay {})
+}
+
+test "a machine survives its way and needs little" {
+    let least = std.json.decode<Machine>(r#"{"id":"a","name":"A","ssh":{"target":"a"}}"#)?
+    assert !least.agents.any() && least.wrong() is .None
+    assert std.json.encode(least) == r#"{"id":"a","name":"A","ssh":{"target":"a"},"agents":{"see":false,"run":false,"power":false,"control":false}}"#
+    let all = plain()
+    all.vms[0].screen = .Some(VmScreen { inside: true, way: ScreenWay { port: .Some(5901) } })
+    all.vms[0].guest = .Some(Guest { windows: true })
+    assert std.json.encode(all.vms[0]) == r#"{"id":"win11","name":"Windows 11","domain":"win11","guest":{"windows":true},"screen":{"inside":true,"port":5901,"password":"none"}}"#
+    assert std.json.decode<Machine>(std.json.encode(all))? == all
+    let seen = VmSeen { domain: "a", runs: .Off, screen: .Inside(5901), used: Used { cpu: .Some(50.0f32), cpus: .Some(4) } }
+    assert std.json.encode(seen) == r#"{"domain":"a","runs":"off","screen":{"inside":5901},"used":{"cpus":4,"cpu":50.0}}"#
+    assert std.json.encode(Used { cpu: .Some(33.3f32) }) == r#"{"cpu":33.3}"#
+    let from = std.json.decode<Password>(r#"{"from":{"store":"work","path":"op://a/b/c"}}"#)?
+    assert from is .From(it) && it.store == "work" && std.json.encode(from) == r#"{"from":{"store":"work","path":"op://a/b/c"}}"#
+    assert std.json.decode<Password>("{\"is\":\"x\"}")? is .Is(it) && it == "x"
+    assert std.json.decode<MachineAct>(r#"{"vm":{"vm":"win","act":"power_off"}}"#)? == MachineAct.Vm { vm: "win", act: .PowerOff }
+    assert std.json.decode<MachineAct>("\"shut_down\"")? == MachineAct.ShutDown
+}
+
+test "what a program says is read line by line as Rust does" {
+    assert std.text.lines("a\r\nb\n\nc\n") == ["a", "b", "", "c"]
+}

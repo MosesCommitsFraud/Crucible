@@ -1,0 +1,239 @@
+/// What is said to a machine: the calls of `ssh` that reach it and its virtual machines, and the scripts that run there.
+/// The descriptions were checked by [[Machine.wrong]], so nothing in them ends up as an option or a command.
+namespace crucibled.machines
+
+/// A call of `ssh` without the command it runs there.
+@derive(std.Eq)
+struct Way { options: Vec<str>, target: str }
+
+/// All arguments after `ssh`, for `command` or, without one, with these `options` more.
+fn Way.call(w: Way, options: Vec<str>, command: Option<str>) -> Vec<str> {
+    let all = w.options.clone()
+    all.append_cloned(options)
+    all.push("--")
+    all.push(w.target.clone())
+    if command is .Some(it) { all.push(it.clone()) }
+    all
+}
+
+priv fn common_options(patience: u64) -> Vec<str> {
+    let all: Vec<str> = []
+    // An entry in the SSH settings may start a program of its own there.
+    for it in ["BatchMode=yes", "ConnectTimeout=$patience", "RemoteCommand=none", "RequestTTY=no", "ForwardAgent=no", "ServerAliveInterval=15", "ServerAliveCountMax=3"] {
+        all.push("-o")
+        all.push(it.clone())
+    }
+    all
+}
+
+priv fn add(mut all: Vec<str>, option: str, value: Option<str>) {
+    if value is .Some(it) {
+        all.push(option.clone())
+        all.push(it.clone())
+    }
+}
+
+priv fn port(it: Option<u16>) -> Option<str> { if it is .Some(it) { .Some("$it") } else { .None } }
+
+priv fn named(mut all: Vec<str>, ssh: SshWay) {
+    add(mut all, "-p", port(ssh.port))
+    add(mut all, "-i", ssh.key)
+    add(mut all, "-J", ssh.jump)
+}
+
+/// `patience` in seconds is how long a connection may take.
+fn way_to(it: Machine, patience: u64) -> Way {
+    let options = common_options(patience)
+    named(mut options, it.ssh)
+    Way { options, target: it.ssh.target.clone() }
+}
+
+/// The SSH server of a guest, reached through its machine, so that the guest opens no port to anyone else. `found` is the
+/// address libvirt reports, for a guest without one of its own.
+fn way_inside(it: Machine, guest: Guest, found: Option<str>, patience: u64) -> Option<Way> {
+    let .Some(address) = (if guest.address is .Some(_) { guest.address.clone() } else { found.clone() }) else { return .None }
+    let proxy: Vec<str> = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=$patience"]
+    named(mut proxy, it.ssh)
+    proxy.append_cloned(["-W", "%h:%p", "--", it.ssh.target.clone()])
+    // Windows splits this line. Double quotes keep a path whole for that and for a shell.
+    let proxy = proxy.map { it => if crucibled.has_only(it, "_@%+=:,./\\-") { it.clone() } else { "\"$it\"" } }
+    let options = common_options(patience)
+    options.append_cloned(["-o", "ProxyCommand=${std.text.join(proxy, " ")}"])
+    add(mut options, "-p", port(guest.port))
+    add(mut options, "-i", guest.key)
+    .Some(Way { options, target: if guest.user is .Some(user) { "$user@$address" } else { address } })
+}
+
+/// In single quotes, for a shell on Linux.
+fn quoted(it: str) -> str { "'${std.text.replace(it, "'", "'\\''")}'" }
+
+priv fn virsh(it: Machine) -> str { "virsh -c ${quoted(it.libvirt ?? LIBVIRT)}" }
+
+/// Puts `values` where the template has the sign for it.
+priv fn filled(template: str, values: Vec<str>) -> str {
+    let (text, at) = ("", 0u64)
+    for part in std.text.split(template, "§") {
+        text.push(part)
+        if at < values.len() { text.push(values[at]) }
+        at += 1
+    }
+    text
+}
+
+priv const VNC: str = r#"for p in $(ss -Hltn 2>/dev/null | awk '{n=split($4,a,":"); p=a[n]; if (p>=5900 && p<=5999) print p}' | sort -nu); do
+  case " § " in *" $p "*) echo "vnc|$p"; continue;; esac
+  g=$(timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/$p && head -c 4 <&3" 2>/dev/null); [ "$g" = "RFB " ] && echo "vnc|$p"
+done
+"#
+priv const TIMES: str = r#"awk '/^cpu /{t=0; for(n=2;n<=9;n++) t+=$n; print t, $5+$6; exit}' /proc/stat 2>/dev/null"#
+priv const USED: str = r#"[ -r /proc/meminfo ] && awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{printf "mem|%.0f|%.0f\n", t*1024, a*1024}' /proc/meminfo
+df -Pk / 2>/dev/null | awk 'NR==2{printf "disk|%.0f|%.0f\n", $2*1024, $4*1024}'
+command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits 2>/dev/null | sed 's/^/nvidia|/'
+for d in /sys/class/drm/card[0-9]*/device; do
+  [ -r "$d/gpu_busy_percent" ] && echo "amd|$(cat "$d/gpu_busy_percent")|$(cat "$d/mem_info_vram_used" 2>/dev/null)|$(cat "$d/mem_info_vram_total" 2>/dev/null)"
+done
+cpu0=$(§)
+§sleep 0.7
+cpu1=$(§)
+echo "cpu|$(getconf _NPROCESSORS_ONLN 2>/dev/null)|$(echo "$cpu0 $cpu1" | awk 'NF==4 && $3>$1 {printf "%.1f", 100*(1-($4-$2)/($3-$1))}')"
+"#
+priv const ADDRESS: str = r#"{ §; §; } | awk '$3=="ipv4"{split($4,a,"/"); print a[1]; exit}'"#
+priv const SAMPLE: str = r#"[ "$vms" = ok ] && { echo "domtime|§|$(date +%s%N)"; § domstats --cpu-total --vcpu --balloon 2>/dev/null | sed -n "s/^ *//; /^Domain:/p; /^cpu.time=/p; /^vcpu.current=/p; /^balloon.\(current\|unused\|usable\)=/p" | sed 's/^/dom|§|/'; }
+"#
+priv const LOOK: str = r#"export LC_ALL=C
+echo "host|$(hostname 2>/dev/null)"
+[ -r /etc/os-release ] && . /etc/os-release; echo "os|${PRETTY_NAME:-$(uname -s)}"
+[ -r /proc/uptime ] && echo "up|$(cut -d. -f1 /proc/uptime)"
+vms=no
+if command -v virsh >/dev/null 2>&1; then
+  if out=$(§ list --all 2>&1); then
+    vms=ok; echo "virsh|ok"
+    printf '%s\n' "$out" | awk 'NR>2 && NF>=3 {name=$2; $1=""; $2=""; sub(/^ +/, ""); print "vm|" name "|" $0}'
+    § list --name 2>/dev/null | while IFS= read -r d; do
+      [ -n "$d" ] || continue
+      a=$(§); [ -n "$a" ] && echo "addr|$d|$a"
+      v=$(§ domdisplay --type vnc "$d" 2>/dev/null | head -n 1); [ -n "$v" ] && echo "vmvnc|$d|$v"
+    done
+  else echo "virsh|error|$(printf %s "$out" | head -n 1)"; fi
+else echo "virsh|missing"; fi
+§§§exit 0
+"#
+priv const INSIDE: str = r#"$o=Get-CimInstance Win32_OperatingSystem
+'mem|{0}|{1}' -f ([int64]$o.TotalVisibleMemorySize*1024),([int64]$o.FreePhysicalMemory*1024)
+$d=Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'"
+'disk|{0}|{1}' -f $d.Size,$d.FreeSpace
+$c=@(Get-CimInstance Win32_Processor)
+'cpu|{0}|{1}' -f $env:NUMBER_OF_PROCESSORS,[int]($c|Measure-Object LoadPercentage -Average).Average
+[Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()|?{$_.Port -ge 5900 -and $_.Port -le 5999}|%{"vnc|$($_.Port)"}
+if(Get-Command nvidia-smi -ErrorAction SilentlyContinue){nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits|%{"nvidia|$_"}}"#
+priv const POWER: str = r#"export LC_ALL=C
+running() { § list --name 2>/dev/null | sed '/^$/d'; }
+if command -v virsh >/dev/null 2>&1; then
+  running | while IFS= read -r d; do § shutdown "$d" >/dev/null 2>&1; done
+  i=0
+  while [ -n "$(running)" ] && [ $i -lt § ]; do sleep 1; i=$((i + 1)); done
+  left=$(running)
+  [ -z "$left" ] || { echo "Still running: $(echo "$left" | tr "\n" " ")" >&2; exit 7; }
+fi
+echo §
+sudo -n systemctl § 2>/dev/null || systemctl --no-ask-password §
+"#
+priv const PICTURE: str = r#"export LC_ALL=C
+f=$(mktemp) || exit 1
+§ screenshot § --file "$f" >/dev/null || { rm -f "$f"; exit 3; }
+cat "$f"; code=$?; rm -f "$f"; exit $code"#
+
+/// Prints the ports that VNC servers listen on, told by how they greet. A port in `known` is not asked again: such a
+/// server counts a greeting without a sign-in as a failed one, and some lock everybody out after a few.
+priv fn vnc(known: Vec<u16>) -> str { filled(VNC, [std.text.join(known.map { it => "$it" }, " ")]) }
+
+/// Prints what memory, disk, graphics cards and processors do. `between` runs while the processors are watched.
+priv fn usage(between: str) -> str { filled(USED, [TIMES, between.clone(), TIMES]) }
+
+/// The first address of the older kind that libvirt knows: from its own DHCP, else from the network.
+priv fn address_script(it: Machine, domain: str) -> str {
+    let virsh = virsh(it)
+    filled(ADDRESS, ["$virsh domifaddr --source lease $domain 2>/dev/null", "$virsh domifaddr --source arp $domain 2>/dev/null"])
+}
+
+/// Everything a look at a machine asks, in one go. Each answer is a line that starts with what it is about, so a program
+/// that is not there only leaves its line out.
+fn look_script(it: Machine, known: Vec<u16>) -> str {
+    let virsh = virsh(it)
+    let (before, after) = (filled(SAMPLE, ["0", virsh.clone(), "0"]), filled(SAMPLE, ["1", virsh.clone(), "1"]))
+    filled(LOOK, [virsh.clone(), virsh.clone(), address_script(it, "\"$$d\""), virsh, vnc(known), usage(before), after])
+}
+
+/// What a guest with Linux says about itself.
+fn look_inside(known: Vec<u16>) -> str { "export LC_ALL=C\n${vnc(known)}${usage("")}exit 0\n" }
+
+/// The same for Windows, as a command rather than a script on the way in.
+fn look_inside_windows() -> str { powershell(INSIDE) }
+
+/// A script for Windows as one word, so that it means the same to whatever shell the guest's SSH server starts.
+fn powershell(script: str) -> str {
+    let wide = std.sys.utf8_to_utf16_nul("$$ProgressPreference='SilentlyContinue'\n$script")
+    let bytes = std.bytes.Bytes.with_capacity(wide.len() * 2)
+    // Without the zero at its end.
+    for i in 0..wide.len() - 1 { bytes.push_u16_le(wide[i]) }
+    "powershell -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ${std.enc.base64_str(bytes.view_of(), .Standard)}"
+}
+
+/// Said once all virtual machines are down and the machine is about to go.
+const GOING: str = "crucible-going"
+/// How long the virtual machines may take to go down, in seconds.
+const VMS_GO: u64 = 120
+
+/// Shuts the running virtual machines down, waits for them, and only then the machine. It stays on if one of them does not
+/// go down, because pulling its plug may break its disk.
+fn power_script(it: Machine, restart: bool) -> str {
+    let how = if restart { "reboot" } else { "poweroff" }
+    filled(POWER, [virsh(it), virsh(it), "$VMS_GO", GOING, how.clone(), how])
+}
+
+fn act_line(it: Machine, vm: MachineVm, act: VmPower) -> str {
+    let act = match act { .Start => "start", .ShutDown => "shutdown", .Reboot => "reboot", .PowerOff => "destroy" }
+    "${virsh(it)} $act ${quoted(vm.domain)}"
+}
+
+/// The address of a virtual machine that runs, for one the user gave none.
+fn address_line(it: Machine, vm: MachineVm) -> str { address_script(it, quoted(vm.domain)) }
+
+/// Where libvirt shows the screen of a virtual machine.
+fn display_line(it: Machine, vm: MachineVm) -> str { "${virsh(it)} domdisplay --type vnc ${quoted(vm.domain)}" }
+
+/// Prints the picture that libvirt takes of the screen of a virtual machine, which needs no VNC server for that.
+fn picture_line(it: Machine, vm: MachineVm) -> str { filled(PICTURE, [virsh(it), quoted(vm.domain)]) }
+
+priv fn server() -> Machine { Machine { ssh: SshWay { target: "anna@server", port: .Some(2222), key: .Some("C:/Users/me/a key"), jump: .Some("gate") }, ..plain() } }
+
+test "a machine is reached as the user described it and never asks" {
+    let call = way_to(server(), 5).call([], .Some("true"))
+    assert call[14..call.len()].to_vec() == ["-p", "2222", "-i", "C:/Users/me/a key", "-J", "gate", "--", "anna@server", "true"]
+    assert call.contains("BatchMode=yes") && call.contains("RemoteCommand=none")
+    let through = way_to(server(), 5).call(["-W", "127.0.0.1:5900"], .None)
+    assert through[through.len() - 4..through.len()].to_vec() == ["-W", "127.0.0.1:5900", "--", "anna@server"]
+}
+
+test "a guest is reached through its machine" {
+    let it = Guest { user: .Some("anna"), port: .Some(2200) }
+    assert way_inside(server(), it, .None, 5) is .None
+    assert way_inside(server(), it, .Some("192.168.122.5"), 5) is .Some(way) && way.target == "anna@192.168.122.5"
+        && way.options.contains("ProxyCommand=ssh -o BatchMode=yes -o ConnectTimeout=5 -p 2222 -i \"C:/Users/me/a key\" -J gate -W %h:%p -- anna@server")
+    let own = Guest { address: .Some("win") }
+    assert way_inside(server(), own, .Some("192.168.122.5"), 5) is .Some(way) && way.target == "win"
+}
+
+test "what the user named is only a word in the scripts" {
+    let it = Machine { libvirt: .Some("qemu+ssh://it"), ..server() }
+    let vm = MachineVm { id: "a", name: "a", domain: "it's;reboot" }
+    assert act_line(it, vm, .PowerOff) == r"virsh -c 'qemu+ssh://it' destroy 'it'\''s;reboot'"
+    assert std.text.contains(look_script(it, [5901]), "case \" 5901 \" in")
+    assert std.text.contains(picture_line(it, vm), "virsh -c 'qemu+ssh://it' screenshot 'it'\\''s;reboot' --file \"$$f\"")
+    // The machine only goes once its virtual machines are down.
+    let power = power_script(it, true)
+    assert std.text.find(power, "exit 7")? < std.text.find(power, "systemctl reboot")?
+    assert !std.text.contains(power, "destroy")
+}
+
+test "a script for Windows is one word" { assert std.text.split(powershell("'a b'"), " ").len() == 7 }

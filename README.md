@@ -2,7 +2,7 @@
 
 Crucible ist eine Desktop-App für die Arbeit mit mehreren Coding-Agenten. Im Mittelpunkt steht der Chat. Sie steuert die Programme, die du schon installiert hast: Claude Code, Codex, OpenCode, fx, Grok Build, Kiro, Antigravity, Muse Code und Pi. Anmeldung, Einstellungen und Limits bleiben dort.
 
-**Stand 19. Dezember 2026** · Frühe Entwicklung. Die App startet und führt Unterhaltungen, es gibt aber noch keine veröffentlichte Version. Ein Paket für dein System kannst du selbst bauen. Was als Nächstes kommt, steht in den [Issues](https://github.com/MosesCommitsFraud/Crucible/issues).
+**Stand 23. Dezember 2026** · Frühe Entwicklung. Die erste Version ist 0.1.0. Was als Nächstes kommt, steht in den [Issues](https://github.com/MosesCommitsFraud/Crucible/issues).
 
 ## Was schon geht
 
@@ -17,10 +17,23 @@ Crucible ist eine Desktop-App für die Arbeit mit mehreren Coding-Agenten. Im Mi
 - Eine Aufgabe an mehrere Modelle geben und die Ergebnisse vergleichen
 - Themes, auch eigene
 - Weiterarbeiten ohne Fenster: Die Agenten laufen im Daemon `crucibled`. Schließt du das Fenster, arbeiten sie weiter.
+- Pull Requests und Issues aller Projekte lesen, kommentieren und mergen
 
-Noch nicht dabei sind unter anderem Issues und Pull Requests, Subagenten als eigene Threads und andere Rechner.
+## Installieren
 
-## Starten
+Die Pakete hängen an der [neuesten Version](https://github.com/MosesCommitsFraud/Crucible/releases/latest):
+
+| System | Datei |
+|---|---|
+| Windows (x64) | `…-setup.exe`, oder das Archiv `.zip` ohne Installation |
+| macOS (Apple Silicon) | `….app.zip` |
+| Linux (x64) | `….AppImage`, `.deb` oder das Archiv `.tar.gz` |
+
+Die Pakete sind nicht mit einem Zertifikat von Microsoft oder Apple signiert. Windows warnt deshalb beim ersten Start („Weitere Informationen“, dann „Trotzdem ausführen“). macOS lässt die App erst zu, wenn du sie unter Systemeinstellungen › Datenschutz & Sicherheit freigibst. Ob eine Datei unverändert ist, zeigt der Vergleich mit `SHA256SUMS`.
+
+Das Setup und das AppImage aktualisieren sich danach auf Knopfdruck selbst. Bei allen anderen sagt Crucible Bescheid und öffnet die Seite der neuen Version.
+
+## Selbst bauen
 
 Du brauchst [Rust über rustup](https://rustup.rs) und mindestens einen der drei Agenten, installiert und angemeldet. Die passende Rust-Version wählt das Repository selbst.
 
@@ -41,11 +54,11 @@ Beim ersten Start zeigt die App die gefundenen Agenten und die Projekte, die Cla
 | `./target/debug/crucible logs` | zeigt das Ende seines Protokolls |
 | `./target/debug/crucible stop` | beendet ihn, laufende Agenten werden unterbrochen |
 
-Zum Installieren baut `cargo xtask pakete` ein Paket für das System, auf dem du es aufrufst: ein Setup für Windows, AppImage und `.deb` für Linux oder eine App für macOS. Die Pakete sind nicht signiert. Auf anderen Rechnern kann das System deshalb beim ersten Start warnen.
+Zum Installieren baut `cargo xtask pakete` ein Paket für das System, auf dem du es aufrufst: ein Setup für Windows, AppImage und `.deb` für Linux oder eine App für macOS. Wie eine Version veröffentlicht wird, steht in [0012](docs/entscheidungen/0012-updates.md).
 
 Mit der Umgebungsvariable `CRUCIBLE_DATA` nutzt Crucible einen anderen Datenordner, zum Beispiel zum Ausprobieren.
 
-**Plattformen** · Ziel sind Windows und Linux. Die CI baut und testet auf Windows, Linux und macOS.
+**Plattformen** · Die CI baut und testet auf Windows, Linux und macOS.
 
 ## Aufbau
 

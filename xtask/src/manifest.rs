@@ -2,16 +2,17 @@
 //! published.
 
 use std::path::Path;
+use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use toml::Table;
 
-use crate::pakete::{path, run_in, rune};
+use crate::pakete::{finish, path, run_in, rune};
 use crate::root;
 
 /// The secret half of a key in `apps/desktop/update-keys.txt`, as `rune-update-sign keygen` writes it.
-const SEED: &str = "CRUCIBLE_UPDATE_SEED";
+pub(crate) const SEED: &str = "CRUCIBLE_UPDATE_SEED";
 
 pub fn run(track: &str) -> Result<()> {
     if !["stable", "preview"].contains(&track) {
@@ -56,7 +57,7 @@ pub fn run(track: &str) -> Result<()> {
     let mut args = vec!["manifest", "--app", "crucible", "--artifact", "desktop", "--channel", track];
     args.extend(["--version", version, "--sequence", &sequence, "--key-env", SEED, "--out", path(&out)?]);
     args.extend(targets.iter().flat_map(|it| ["--target", it.as_str()]));
-    run_in(&root, path(&tool)?, &args)?;
+    finish(path(&tool)?, Command::new(&tool).args(&args).current_dir(&root))?;
     println!("manifest: {}", path(Path::new(&out))?);
     Ok(())
 }

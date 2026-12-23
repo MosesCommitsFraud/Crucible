@@ -31,13 +31,22 @@ Stand 22.12.2026. Anlass: Plan 7.11 und Schritt 9 in [portierung.md](../portieru
 - Agenten und Terminals laufen beim Update weiter. Der Daemon läuft bei einer Installation aus dem Setup deshalb aus einer Kopie bei den Daten, wie schon beim AppImage. Das neue Fenster ersetzt ihn, sobald er nichts mehr zu tun hat. Läuft doch einer aus dem Ordner des Programms, bricht das Update ab.
 - Die Daemons verbundener Rechner aktualisiert Crucible wie bisher beim Verbinden. Einen eigenen Schritt dafür gibt es nicht.
 
+## Wie eine Version veröffentlicht wird
+
+**Entschieden** (23.12.2026): Es gibt Pakete für Windows, macOS und Linux, gebaut von GitHub Actions. 0.1.0 sucht schon nach Updates. Der geheime Schlüssel liegt als Geheimnis in GitHub Actions.
+
+**Abgeleitet:**
+
+- Eine Version steigt in `Cargo.toml`, und was neu ist, steht in `docs/versionen/<Version>.md`. Dann löst der Tag `v<Version>` auf `main` den Workflow `release.yml` aus.
+- Er baut und probiert die Pakete mit `packages.yml` auf allen drei Systemen. Erst wenn alle drei gut sind, prüft er die Hashes, signiert `latest.json` und legt alles zusammen an ein GitHub-Release. Bis alle Dateien da sind, bleibt es ein Entwurf.
+- Von Hand gestartet, baut und probiert er nur.
+- Der Schlüssel heißt `CRUCIBLE_UPDATE_SEED` und gehört zur Umgebung `release`. Dort kommen nur Tags `v*` hinein. Der Job, der ihn bekommt, nutzt keinen Zwischenspeicher aus anderen Läufen, und was er dafür baut, sieht den Schlüssel nicht.
+- `rune-update-sign keygen --out <Datei>` erzeugt einen neuen. Wer den geheimen Teil hat, kann jedem Crucible ein Programm unterschieben, deshalb kommt er nie ins Repository. Der Besitzer bewahrt eine Kopie auf: Geht er verloren, nimmt keine installierte Version mehr ein Update an.
+- Die Adresse `releases/latest/download/latest.json` ist der Kanal Stable.
+
 ## Offen
 
-Bis das entschieden ist, sucht kein Build nach Updates.
-
-1. **Schlüssel.** `rune-update-sign keygen --out <Datei>` erzeugt ihn. Der öffentliche Teil kommt in `apps/desktop/update-keys.txt`, der geheime darf nie ins Repository. Zu entscheiden ist, wo er liegt: als Geheimnis einer geschützten Umgebung in GitHub Actions oder nur auf einem eigenen Rechner. Wer ihn hat, kann jedem Crucible ein Programm unterschieben.
-2. **Veröffentlichen.** Der Workflow `packages.yml` baut die Pakete und veröffentlicht nichts. Erwartet werden GitHub-Releases mit Tags `v<Version>`, an denen die Pakete hängen. Die Adresse `releases/latest/download/latest.json` ist der Kanal Stable. Der Kanal Vorschau ist ein Release mit dem Tag `preview`, als Vorabversion markiert, an dem nur `latest.json` hängt. `cargo xtask manifest <stable|preview>` schreibt die signierte Datei für alles in `target/pakete`. Die Pakete aller Systeme müssen vorher dort liegen, und es veröffentlicht nichts.
-3. **Version.** Sie steht in `Cargo.toml` und ist noch 0.0.1. Für jede Veröffentlichung muss sie steigen, sonst gibt es nichts Neues.
-4. **Signaturen der Systeme.** Ohne ein Zertifikat für Windows warnt SmartScreen beim ersten Setup. Ohne Developer ID kann sich die App unter macOS nicht selbst ersetzen.
-5. **Ablauf.** Plan 7.11 will Manifeste, die ablaufen. Das Format von `rune-update` kennt das nicht. Wer das Netz kontrolliert, kann ein Update deshalb zurückhalten, aber kein altes oder fremdes unterschieben.
-6. **Sicherung und Probestart** des Daemons aus Plan 7.11 fehlen noch.
+1. **Kanal Vorschau.** Er ist ein Release mit dem Tag `preview`, als Vorabversion markiert, an dem nur `latest.json` hängt. Das veröffentlicht noch kein Workflow.
+2. **Signaturen der Systeme.** Ohne ein Zertifikat für Windows warnt SmartScreen beim ersten Setup. Ohne Developer ID kann sich die App unter macOS nicht selbst ersetzen.
+3. **Ablauf.** Plan 7.11 will Manifeste, die ablaufen. Das Format von `rune-update` kennt das nicht. Wer das Netz kontrolliert, kann ein Update deshalb zurückhalten, aber kein altes oder fremdes unterschieben.
+4. **Sicherung und Probestart** des Daemons aus Plan 7.11 fehlen noch.

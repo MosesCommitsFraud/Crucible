@@ -30,7 +30,7 @@ pub fn Place.read(it: std.json.Cursor) -> Place fails { std.json.Bad, std.Malfor
     }
 }
 
-priv fn Place.text(p: Place) -> str {
+fn Place.text(p: Place) -> str {
     match p {
         .Thread { id } => "{\"in\":\"thread\",\"thread\":\"$id\"}",
         .Project { id } => "{\"in\":\"project\",\"project\":\"$id\"}",

@@ -220,7 +220,9 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
                 agents.end()
                 engine.rest()
                 terminals.keep(crucibled.engine.now())
-                for (file, text) in std.mem.take(mut terminals.keeping) { crucibled.terminals.put(file, text) catch { std.sys.IoError { .. } => () } }
+                for (file, text) in std.mem.take(mut terminals.keeping) {
+                    crucibled.terminals.put(file, text) catch { std.sys.IoError { kind, .. } => crucibled.log.note(log, "a terminal was not kept: $kind") }
+                }
             }
             spread(mut clients, mut engine)
             if ending is .Some(key) && key == arrival.key && clients[at].is_done() { return hands.is_busy() }

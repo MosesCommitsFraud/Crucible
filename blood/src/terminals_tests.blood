@@ -1,0 +1,20 @@
+namespace crucibled.terminals
+
+test "a shell is named by its program and not by its folder" {
+    assert short("C:\\WINDOWS\\system32\\cmd.exe") == "cmd"
+    assert short("C:\\WINDOWS\\system32\\cmd.exe - ping localhost") == "cmd - ping localhost"
+    assert short("\\\\server\\tools\\Shell.EXE") == "Shell"
+    for title in ["cmd.exe", "edit C:\\notes\\a.exe.txt", "C:\\notes\\a.exe.txt", "C:\\.exe", "vim", "", "\u{130} C:\\a.exe"] { assert short(title) == title }
+}
+
+test "a place is written as it is read" {
+    let id = "01900000-0000-7000-8000-000200000001"
+    for text in ["{\"in\":\"thread\",\"thread\":\"$id\"}", "{\"in\":\"project\",\"project\":\"$id\"}", "{\"in\":\"machine\"}"] {
+        assert Place.read(std.json.Cursor.new(text))?.text() == text
+    }
+}
+
+test "only a worktree is told apart from its project" {
+    assert Around.of("C:\\a", "C:\\a").environment == ["CRUCIBLE_PROJECT=C:\\a"]
+    assert Around.of("C:\\a", "C:\\b").environment == ["CRUCIBLE_PROJECT=C:\\a", "CRUCIBLE_WORKTREE=C:\\b"]
+}

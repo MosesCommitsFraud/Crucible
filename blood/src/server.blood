@@ -57,6 +57,8 @@ priv fn Client.answer(mut c: Client, asked: crucibled.messages.Asked, payload: [
         // What it had to wait for is there.
         if !ready && hands.ask(c.pipe.key, asked, payload, common, agents, mut engine)? { return }
         if crucibled.clones.answer(common, asked, mut c.out)? { return }
+        if crucibled.mcp.ask(asked, mut engine, mut c.out)? { return }
+        if crucibled.own.ask(c.pipe.key, asked, agents, mut engine, mut c.out)? { return }
         if terminals.ask(c.pipe.key, asked, mut engine, mut port, crucibled.engine.now(), mut c.out)? { return }
         match agents.answer(asked, mut port, mut engine)? {
             .NotMine => (),
@@ -165,10 +167,10 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
     let stops = std.sync.Mutex.new<Vec<u64>>([])
     defer { let _ = std.sync.Mutex.into_inner(move stops) }
     scope {
-        let a = fork { crucibled.desk.work(jobs, results, bell, stops) }
-        let b = fork { crucibled.desk.work(jobs, results, bell, stops) }
-        let c = fork { crucibled.desk.work(jobs, results, bell, stops) }
-        let d = fork { crucibled.desk.work(jobs, results, bell, stops) }
+        let a = fork { crucibled.desk.work(jobs, results, bell, stops, common) }
+        let b = fork { crucibled.desk.work(jobs, results, bell, stops, common) }
+        let c = fork { crucibled.desk.work(jobs, results, bell, stops, common) }
+        let d = fork { crucibled.desk.work(jobs, results, bell, stops, common) }
         let runners: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
         let llama = fork { crucibled.llama.work(common) }
         for _ in 0..crucibled.errands.MOST { runners.push(fork { crucibled.errands.work(errands, results, bell, common) }) }
@@ -199,6 +201,9 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
     // Only now, for whoever has the pipe is the only one with this folder.
     let .Some(engine) = opened(mut port, mut listener, hello, folder, log)? else { return false }
     defer crucibled.engine.Engine.close(move engine)
+    engine.own.program = about.tools.clone()
+    engine.own.version = about.version.clone()
+    engine.own.started = about.started
     let clients: Vec<Client> = []
     engine.choices.generators = crucibled.generators.Generators.open(folder)
     // Whoever worked when the last daemon ended does not any more.
@@ -207,6 +212,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
     defer agents.end()
     engine.accounts = agents.members()
     engine.home = agents.places.home.clone()
+    engine.mcp = crucibled.mcp.Mcp.open(folder, agents.places.environment)
     agents.look(mut port, crucibled.engine.now())
     let hands = crucibled.hands.Hands.new()
     let terminals = crucibled.terminals.Terminals.new(folder)
@@ -214,11 +220,13 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
     // Who asked to stop. It is told before that happens.
     let ending: Option<u64> = .None
     let rounds = crucibled.rounds.Rounds.new()
+    hands.renew(engine)
     loop {
         while listener.is_ready() { welcome(mut listener, mut port, mut clients)? }
         let next = agents.wake(mut port, mut engine)
         for client in mut clients { client.told_of(mut agents) }
         if hands.wake(mut agents, mut port, mut engine) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
+        if crucibled.own.wake(agents, mut engine) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         hands.work(mut agents, mut port, mut engine)
         // Nobody sees how the agents are without a window, and asking them all takes some power.
         if clients.len() > 0 { agents.look_after(engine.state.terms.chores, mut port, crucibled.engine.now()) }
@@ -231,6 +239,11 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         hands.read(common, mut agents, mut port, mut engine)
         hands.give(jobs, errands, stops, common)
         spread(mut clients, mut engine)
+        for (key, frame) in move std.mem.take(mut engine.own.done) {
+            let Option.Some(at) = clients.find_index { it => it.pipe.key == key } else { continue }
+            clients[at].out.push_bytes(frame.view_of())
+            clients[at].write()
+        }
         if engine.broken { return hands.is_busy() }
         let got = port.wait(next)?
         agents.local.llama = common.llama.offers()
@@ -282,12 +295,13 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
                 engine.rest()
                 terminals.keep(crucibled.engine.now())
                 for (file, text) in std.mem.take(mut terminals.keeping) {
-                    crucibled.terminals.put(file, text) catch { std.sys.IoError { kind, .. } => crucibled.log.note(log, "a terminal was not kept: $kind") }
+                    crucibled.terminals.put(file, text) catch { crucibled.Refusal { message, .. } => crucibled.log.note(log, "a terminal was not kept: $message") }
                 }
             }
             spread(mut clients, mut engine)
             if ending is .Some(key) && key == arrival.key && clients[at].is_done() { return hands.is_busy() }
             if clients[at].pipe.is_gone() { terminals.leave(arrival.key, .None) }
+            if clients[at].pipe.is_gone() { engine.own.gone(arrival.key) }
             if clients[at].pipe.is_gone() { let _ = clients.swap_remove(at) catch { std.NotFound { .. } => continue } }
         }
     }

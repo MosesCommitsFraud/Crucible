@@ -1,0 +1,218 @@
+/// Work items of Azure DevOps, which are called issues here. They belong to the project, not to one of its repositories.
+namespace crucibled.azure
+
+/// What a new one is, the first that the project has.
+priv const KINDS: [str; 5] = ["Issue", "Bug", "Task", "User Story", "Product Backlog Item"]
+priv const ITEM_FIELDS: str = "System.Id,System.Title,System.State,System.CreatedBy,System.Tags,System.ChangedDate,System.CommentCount,System.WorkItemType,System.AssignedTo,System.CreatedDate,Microsoft.VSTS.Common.ClosedDate"
+/// So many are told of at once.
+priv const MOST: u64 = 200
+
+/// A state that items of this kind can have, and what it means.
+priv struct State { kind: str, name: str, category: str }
+
+priv fn State.ends(s: State) -> bool { s.category == "Completed" || s.category == "Removed" }
+
+priv fn kinds_at(a: Azure) -> Request { get(a.at("wit/workitemtypes")) }
+
+priv fn states(said: std.json.Value) -> Vec<State> {
+    let all: Vec<State> = []
+    crucibled.read.each(said, "value") { kind => crucibled.read.each(kind, "states") { it => {
+        let state = State { kind: crucibled.read.text(kind, "name"), name: crucibled.read.text(it, "name"), category: crucibled.read.text(it, "category") }
+        if state.name != "" && state.category != "" { all.push(state) }
+    } } }
+    all
+}
+
+priv fn is_closed(states: Vec<State>, kind: str, name: str) -> bool { (states.find_index { it => it.kind == kind && it.name == name && it.ends() }) is .Some(_) }
+
+/// A field of an item. Their names have dots in them.
+priv fn field(fields: std.json.Value, name: str) -> str { if fields.get_view(name) is .Some(it) { it.as_str() ?? "" } else { "" } }
+
+priv fn person(fields: std.json.Value, name: str) -> str { if fields.get_view(name) is .Some(it) { crucibled.read.text(it, "displayName") } else { "" } }
+
+pub fn issues(common: crucibled.common.Common, repo: crucibled.forge.Repo, query: crucibled.forge.IssueQuery, most: u64) -> (Vec<crucibled.forge.Issue>, bool)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let states = states(a.say(common, [kinds_at(a)])[0].json()?)
+    let ended: Vec<str> = []
+    for it in states { if it.ends() && !ended.contains(quoted(it.name)) { ended.push(quoted(it.name)) } }
+    ended.sort_by_key { it => it.clone() }
+    let wanted = "[System.TeamProject] = @project"
+    if query.closed is .Some(closed) && ended.len() > 0 { wanted.push(" AND [System.State] ${if closed { "" } else { "NOT " }}IN (${std.text.join(ended, ", ")})") }
+    match query.role {
+        .Some(.Assigned) => wanted.push(" AND [System.AssignedTo] = @me"),
+        .Some(.Author) => wanted.push(" AND [System.CreatedBy] = @me"),
+        // Only those of the last days could be asked for.
+        .Some(.Mentioned) => fail crucibled.Refusal.because(.NotOffered),
+        .None => (),
+    }
+    if query.assignee is .Some(it) { wanted.push(" AND [System.AssignedTo] = ${if crucibled.forge.is_me(it) { "@me" } else { quoted(it) }}") }
+    for it in query.labels { wanted.push(" AND [System.Tags] CONTAINS ${quoted(it)}") }
+    if std.text.trim(query.words) != "" { wanted.push(" AND [System.Title] CONTAINS ${quoted(std.text.trim(query.words))}") }
+    let asked = "SELECT [System.Id] FROM WorkItems WHERE $wanted ORDER BY [${if query.newest { "System.CreatedDate" } else { "System.ChangedDate" }}] DESC"
+    let top = if most + 1 < MOST { most + 1 } else { MOST }
+    let ids = crucibled.read.all(a.send(common, "POST", a.at("wit/wiql?$$top=$top"), object([("query", word(asked))]))?, "workItems") { it => crucibled.read.number(it, "id") }
+    let items = items(common, a, ids, states)?
+    let found: Vec<crucibled.forge.Issue> = []
+    // They come in the order of their numbers.
+    for at in 0..ids.len() { if at < most && items.get_cloned(ids[at]) is .Some(it) { found.push(it) } }
+    (found, ids.len() > most)
+}
+
+priv fn items(common: crucibled.common.Common, a: Azure, ids: Vec<u64>, states: Vec<State>) -> std.Map<u64, crucibled.forge.Issue>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let found: std.Map<u64, crucibled.forge.Issue> = std.Map.new()
+    if ids.len() == 0 { return found }
+    let names: Vec<str> = []
+    for it in ids { if names.len() < MOST { names.push("$it") } }
+    let said = a.ask(common, a.at("wit/workitems?ids=${std.text.join(names, ",")}&errorPolicy=omit&fields=$ITEM_FIELDS"))?
+    for it in crucibled.read.all(said, "value", { it => item(a, it, states) }) { found.insert(it.number, it.clone()) }
+    found
+}
+
+priv fn item(a: Azure, said: std.json.Value, states: Vec<State>) -> Option<crucibled.forge.Issue> {
+    let .Some(number) = crucibled.read.number(said, "id") else { return .None }
+    let nothing = std.json.Value.Null
+    let fields = said.get_view("fields") ?? nothing
+    let closed = is_closed(states, field(fields, "System.WorkItemType"), field(fields, "System.State"))
+    let labels = tags(fields)
+    let assigned = person(fields, "System.AssignedTo")
+    .Some(crucibled.forge.Issue {
+        number, title: field(fields, "System.Title"), closed, not_planned: field(fields, "System.State") == "Removed", author: person(fields, "System.CreatedBy"),
+        tags: labels.map { it => crucibled.forge.Label { name: it.clone() } }, labels, assignees: if assigned == "" { [] } else { [assigned] }, created: crucibled.read.instant(field(fields, "System.CreatedDate")),
+        ended: if closed { crucibled.read.instant(field(fields, "Microsoft.VSTS.Common.ClosedDate")) } else { .None }, comments: if fields.get_view("System.CommentCount") is .Some(it) { it.as_u64() ?? 0 } else { 0 },
+        updated: crucibled.read.instant(field(fields, "System.ChangedDate")), url: a.page("_workitems/edit/$number"),
+    })
+}
+
+priv fn item_at(a: Azure, number: u64) -> str { a.at("wit/workitems/$number") }
+
+priv fn comments_at(a: Azure, number: u64, more: str) -> str { a.at("wit/workItems/$number/comments?api-version=7.1-preview.4$more") }
+
+pub fn issue_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.IssueDetail
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let heard = a.say(common, [get("${item_at(a, number)}?$$expand=relations"), get(comments_at(a, number, "&$$top=200&order=asc")), kinds_at(a)])
+    let (said, comments, states) = (heard[0].json()?, heard[1].json()?, states(heard[2].json()?))
+    let (before, after, above, below) = (related(said, "Dependency-Reverse"), related(said, "Dependency-Forward"), related(said, "Hierarchy-Reverse"), related(said, "Hierarchy-Forward"))
+    let all: Vec<u64> = []
+    for some in [before.clone(), after.clone(), above.clone(), below.clone()] { for it in some { all.push(it) } }
+    let known = items(common, a, all, states) catch { crucibled.Refusal { .. } => std.Map<u64, crucibled.forge.Issue>.new() }
+    let detail = crucibled.forge.IssueDetail.new()
+    detail.issue = item(a, said, states)
+    detail.body = body_text(said)
+    detail.remarks = crucibled.read.all(comments, "comments") { it => item_remark(it) }
+    if said.get_view("fields") is .Some(fields) && fields.get_view("System.WorkItemType") is .Some(it) { detail.kind = it.as_str() }
+    for it in move links(known, above) { detail.parent = .Some(it) }
+    detail.parts = links(known, below)
+    detail.blocked_by = links(known, before)
+    detail.blocking = links(known, after)
+    detail.can = crucibled.forge.IssueCan { describe: true, give: true }
+    detail
+}
+
+/// The numbers of those that stand to it like this.
+priv fn related(said: std.json.Value, kind: str) -> Vec<u64> { crucibled.read.all(said, "relations") { it => related_one(it, "System.LinkTypes.$kind") } }
+
+priv fn related_one(it: std.json.Value, kind: str) -> Option<u64> {
+    if !crucibled.read.says(it, "rel", kind) { return .None }
+    let url = crucibled.read.text(it, "url")
+    let last = if crucibled.last_cut(url, "/") is .Some((_, after)) { after } else { url }
+    try { .Some(std.num.parse_u64(last)?) } catch { std.Malformed { .. } | std.Overflow { .. } => .None }
+}
+
+priv fn links(known: std.Map<u64, crucibled.forge.Issue>, ids: Vec<u64>) -> Vec<crucibled.forge.IssueLink> {
+    let all: Vec<crucibled.forge.IssueLink> = []
+    for id in ids { if known.get_cloned(id) is .Some(it) { all.push(crucibled.forge.IssueLink { number: it.number, title: it.title.clone(), closed: it.closed, repository: "", url: it.url.clone() }) } }
+    all
+}
+
+pub fn create_issue(common: crucibled.common.Common, repo: crucibled.forge.Repo, it: crucibled.forge.IssueTemplate) -> u64
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let there = crucibled.read.all(a.say(common, [kinds_at(a)])[0].json()?, "value") { it => if crucibled.read.is_true(it, "isDisabled") { Option<str>.None } else { crucibled.read.some(it, "name") } }
+    let kind = ""
+    for it in KINDS { if kind == "" && there.contains(it) { kind = it.clone() } }
+    if kind == "" { fail crucibled.Refusal.because(.NotOffered) }
+    let asked: Vec<str> = [set("System.Title", std.text.trim(it.title))]
+    if std.text.trim(it.body) != "" { asked.append_move(described("System.Description", it.body)) }
+    if it.labels.len() > 0 { asked.push(set("System.Tags", std.text.join(it.labels, "; "))) }
+    // It takes only one.
+    if it.assignees.len() > 0 { asked.push(set("System.AssignedTo", it.assignees[0])) }
+    let made = a.send(common, "POST", a.at("wit/workitems/$$${crucibled.read.part(kind)}"), "[${std.text.join(asked, ",")}]")?
+    crucibled.read.number(made, "id") ?? fail crucibled.read.failed("Azure DevOps: no number")
+}
+
+pub fn change_issue(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, what: crucibled.forge.IssueAct)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let path = item_at(a, number)
+    let change: Vec<str> = match what {
+        .Comment { body } => return a.change(common, "POST", comments_at(a, number, "&format=markdown"), object([("text", word(body))]))?,
+        .Rename { title } => [set("System.Title", std.text.trim(title))],
+        .Describe { body } => described(body_field(a.ask(common, path)?) ?? "System.Description", body),
+        .Give { change } => {
+            let name = std.text.trim(change.name)
+            if name == "" || std.text.contains(name, ";") { fail crucibled.read.strange() }
+            let said = a.ask(common, path)?
+            let nothing = std.json.Value.Null
+            let fields = said.get_view("fields") ?? nothing
+            match change.facet {
+                .Labels => {
+                    let tags = tags(fields).filter { it => it != name }
+                    if change.on { tags.push(name) }
+                    [set("System.Tags", std.text.join(tags, "; "))]
+                },
+                .Assignees => {
+                    if !change.on && person(fields, "System.AssignedTo") != name { return }
+                    [set("System.AssignedTo", if change.on { name } else { "" })]
+                },
+                _ => fail crucibled.Refusal.because(.NotOffered),
+            }
+        },
+        .React { .. } => fail crucibled.Refusal.because(.NotOffered),
+        .Close { not_planned, duplicate } => [turned(common, a, path, if not_planned || duplicate { ["Removed", "Completed"] } else { ["Completed", "Completed"] })?],
+        .Reopen => [turned(common, a, path, ["Proposed", "InProgress"])?],
+    }
+    a.change(common, "PATCH", path, "[${std.text.join(change, ",")}]")?
+}
+
+/// Gives it the first state that means one of these.
+priv fn turned(common: crucibled.common.Common, a: Azure, path: str, wanted: [str; 2]) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let heard = a.say(common, [get(path), kinds_at(a)])
+    let (said, states) = (heard[0].json()?, states(heard[1].json()?))
+    let kind = if said.get_view("fields") is .Some(it) { field(it, "System.WorkItemType") } else { "" }
+    for category in wanted { for it in states { if it.kind == kind && it.category == category { return set("System.State", it.name) } } }
+    fail crucibled.Refusal.because(.NotOffered)
+}
+
+/// In a question a quote stands twice.
+priv fn quoted(said: str) -> str { "'${std.text.replace(said, "'", "''")}'" }
+
+priv fn set(field: str, value: str) -> str { object([("op", word("add")), ("path", word("/fields/$field")), ("value", word(value))]) }
+
+priv fn described(field: str, body: str) -> Vec<str> { [set(field, body), object([("op", word("add")), ("path", word("/multilineFieldsFormat/$field")), ("value", word("Markdown"))])] }
+
+priv fn tags(fields: std.json.Value) -> Vec<str> { std.text.split(field(fields, "System.Tags"), ";").map { it => std.text.trim(it) }.filter { it => it != "" } }
+
+/// The field with the description. Bugs keep it in another one.
+priv fn body_field(said: std.json.Value) -> Option<str> {
+    let .Some(fields) = said.get_view("fields") else { return .None }
+    for it in ["System.Description", "Microsoft.VSTS.TCM.ReproSteps"] { if field(fields, it) != "" { return .Some(it.clone()) } }
+    .None
+}
+
+priv fn body_text(said: std.json.Value) -> str {
+    let .Some(name) = body_field(said) else { return "" }
+    let format = if said.get_view("multilineFieldsFormat") is .Some(it) { field(it, name) } else { "" }
+    if said.get_view("fields") is .Some(it) { as_text(field(it, name), format) } else { "" }
+}
+
+/// Newer texts are kept as they were written, older ones as a page.
+priv fn as_text(said: str, format: str) -> str { crucibled.read.first(if std.text.lower(format) == "markdown" { said.clone() } else { crucibled.html.plain(said) }, crucibled.read.LONGEST) }
+
+priv fn item_remark(said: std.json.Value) -> Option<crucibled.forge.Remark> {
+    let body = as_text(crucibled.read.text(said, "text"), crucibled.read.text(said, "format"))
+    if std.text.trim(body) == "" || crucibled.read.is_true(said, "isDeleted") { return .None }
+    .Some(crucibled.forge.Remark { author: crucibled.read.text(said, "createdBy.displayName"), at: crucibled.read.at_time(said, "createdDate") ?? 0, body, reactions: [] })
+}

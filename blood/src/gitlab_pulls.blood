@@ -1,0 +1,436 @@
+/// Merge requests, which are called pull requests here.
+namespace crucibled.gitlab
+
+/// What a list shows of each. Old versions know neither the counts of a pipeline nor the lines of all at once, so those are asked for apart.
+priv const FIELDS: str = "iid title webUrl state draft mergedAt updatedAt sourceBranch targetBranch diffHeadSha conflicts author { username } approved approvedBy(first: 1) { nodes { username } } reviewers(first: 20) { nodes { username mergeRequestInteraction { reviewState } } } headPipeline { status }"
+priv const LINES: str = "query($$path: ID!, $$numbers: [String!]) { project(fullPath: $$path) { mergeRequests(iids: $$numbers, first: 100) { nodes { iid diffStatsSummary { additions deletions } } } } }"
+/// What it would write for a merge.
+const WORDS: str = "query($$path: ID!, $$number: String!) { project(fullPath: $$path) { mergeRequest(iid: $$number) { title defaultMergeCommitMessage defaultSquashCommitMessage } } }"
+priv const JOBS: str = "query($$path: ID!, $$number: String!) { project(fullPath: $$path) { mergeRequest(iid: $$number) { headPipeline { passed: jobs(retried: false, statuses: [SUCCESS, SKIPPED, MANUAL]) { count } failed: jobs(retried: false, statuses: [FAILED, CANCELED]) { count } all: jobs(retried: false) { count } } } } }"
+const JOIN: str = "mutation($$path: ID!, $$number: String!, $$people: [String!]!) { mergeRequestSetReviewers(input: { projectPath: $$path, iid: $$number, reviewerUsernames: $$people, operationMode: APPEND }) { errors } }"
+const REFUSE: str = "mutation($$path: ID!, $$number: String!) { mergeRequestRequestChanges(input: { projectPath: $$path, iid: $$number }) { errors } }"
+
+fn drafts() -> Vec<str> { ["Draft:", "[Draft]", "(Draft)", "WIP:", "[WIP]"] }
+
+/// A question for GraphQL, to be asked along with others.
+priv fn graph(g: GitLab, query: str, variables: Vec<(str, str)>) -> Request { post("POST", "graphql", g.asked(query, variables)) }
+
+/// What it says of the project, or why not.
+priv fn project(heard: Heard) -> std.json.Value fails { crucibled.Refusal } { answered(heard.json()?)? }
+
+priv fn maybe_project(heard: Heard) -> std.json.Value { try { project(heard)? } catch { crucibled.Refusal { .. } => .Null } }
+
+/// The pull request of a branch: the open one, or else the last there was.
+pub fn pull(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> crucibled.github.Seen needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let branch = crucibled.past.branch(repo.about.folder) catch { crucibled.Refusal { .. } => return .Unknown }
+    let .Some(branch) = branch else { return .Unknown }
+    try { if of_branch(common, GitLab.of(repo), branch)? is .Some(it) { .Pull(it) } else { .Missing } } catch { crucibled.Refusal { .. } => .Unknown }
+}
+
+priv fn of_branch(common: crucibled.common.Common, g: GitLab, branch: str) -> Option<crucibled.forge.Pull> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let asked = "query($$path: ID!, $$branch: String!) { project(fullPath: $$path) { mergeRequests(sourceBranches: [$$branch], sort: UPDATED_DESC, first: 20) { nodes { $FIELDS } } } }"
+    let all = crucibled.read.all(g.query(common, asked, [("branch", word(branch))])?, "mergeRequests.nodes") { it => read(it) }
+    all.sort_by_key { it => if it.is_open() { 0u64 } else { 1u64 } }
+    if all.len() == 0 { return .None }
+    let pull = all[0].clone()
+    let next: Vec<Request> = [lines_of(g, [pull.number])]
+    // Without them its pipeline counts as one check.
+    let checked = pull.checks != crucibled.forge.Checks {}
+    if checked { next.push(graph(g, JOBS, [("number", word("${pull.number}"))])) }
+    let heard = g.say(common, next)
+    if checked && counted(maybe_project(heard[1])) is .Some(it) { pull.checks = it }
+    for it in move with_lines([pull.clone()], maybe_project(heard[0])) { return .Some(it) }
+    .Some(pull)
+}
+
+priv fn lines_of(g: GitLab, numbers: Vec<u64>) -> Request { graph(g, LINES, [("numbers", std.json.encode(numbers.map { it => "$it" }))]) }
+
+/// Worth knowing, but not worth failing for.
+priv fn with_lines(pulls: Vec<crucibled.forge.Pull>, said: std.json.Value) -> Vec<crucibled.forge.Pull> {
+    let all = pulls.clone()
+    crucibled.read.each(said, "mergeRequests.nodes") { it => {
+        let number = crucibled.read.text(it, "iid")
+        for pull in mut all { if "${pull.number}" == number {
+            pull.added = crucibled.read.number(it, "diffStatsSummary.additions") ?? 0
+            pull.removed = crucibled.read.number(it, "diffStatsSummary.deletions") ?? 0
+        } }
+    } }
+    all
+}
+
+pub fn pulls(common: crucibled.common.Common, repo: crucibled.forge.Repo, query: crucibled.forge.PullQuery, most: u64) -> (Vec<crucibled.forge.Pull>, bool)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let me = g.me(common)
+    let states: Vec<str> = match query.which {
+        .None => ["all"],
+        .Some(.Open) => ["opened"],
+        .Some(.Merged) => ["merged"],
+        .Some(.Closed) => ["closed"],
+        .Some(.Ended) => ["merged", "closed"],
+    }
+    // One more tells whether there are more.
+    let found = numbers(common, g, states, wanted(query, me), most + 1)?
+    found.sort_by { a, b => std.Ord.cmp(b.1, a.1) }
+    let more = found.len() > most
+    found.truncate(most)
+    let asked: Vec<Request> = []
+    let from = 0u64
+    while from < found.len() {
+        let some: Vec<u64> = []
+        for at in from..found.len() { if at < from + PAGE { some.push(found[at].0) } }
+        asked.append_move([listing(g, some), lines_of(g, some)])
+        from += PAGE
+    }
+    let all: Vec<crucibled.forge.Pull> = []
+    let heard = g.say(common, asked)
+    for at in 0..heard.len() { if at % 2 == 0 { all.append_move(with_lines(listed(project(heard[at])?, me), maybe_project(heard[at + 1]))) } }
+    all.sort_by { a, b => std.Ord.cmp(b.updated, a.updated) }
+    (all, more)
+}
+
+/// The numbers of those that fit, and when they were updated. Only here GitLab looks for words in every version.
+priv fn numbers(common: crucibled.common.Common, g: GitLab, states: Vec<str>, wanted: str, most: u64) -> Vec<(u64, u64)>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let found: Vec<Vec<(u64, u64)>> = states.map { _ => Vec<(u64, u64)>.new() }
+    let left: Vec<u64> = []
+    for at in 0..states.len() { left.push(at) }
+    let page = 1u64
+    while left.len() > 0 {
+        let heard = g.say(common, left.map { at => get(g.at("merge_requests?state=${states[at]}&$wanted&order_by=updated_at&$ALL&page=$page")) })
+        let next: Vec<u64> = []
+        for i in 0..left.len() {
+            let said = heard[i].json()?
+            let at = left[i]
+            found[at].append_move(crucibled.read.all(said, "") { it => numbered(it) })
+            if crucibled.read.count(said, "") >= PAGE && found[at].len() < most { next.push(at) }
+        }
+        left = next
+        page += 1
+    }
+    let all: Vec<(u64, u64)> = []
+    for some in move found {
+        some.truncate(most)
+        all.append_move(some)
+    }
+    all
+}
+
+priv fn numbered(it: std.json.Value) -> Option<(u64, u64)> {
+    let .Some(number) = crucibled.read.number(it, "iid") else { return .None }
+    .Some((number, crucibled.read.at_time(it, "updated_at") ?? 0))
+}
+
+/// Asks for all that a list shows of these.
+priv fn listing(g: GitLab, numbers: Vec<u64>) -> Request {
+    let asked = "query($$path: ID!, $$numbers: [String!]) { project(fullPath: $$path) { visibility mergeRequests(iids: $$numbers, first: 100) { nodes { $FIELDS createdAt labels(first: 20) { nodes { title color description } } } } } }"
+    graph(g, asked, [("numbers", std.json.encode(numbers.map { it => "$it" }))])
+}
+
+priv fn listed(said: std.json.Value, me: str) -> Vec<crucibled.forge.Pull> {
+    let private = crucibled.read.some(said, "visibility") is .Some(it) && it != "public"
+    crucibled.read.all(said, "mergeRequests.nodes") { it => listed_one(it, me, private) }
+}
+
+priv fn listed_one(it: std.json.Value, me: str, private: bool) -> Option<crucibled.forge.Pull> {
+    let .Some(pull) = read(it) else { return .None }
+    pull.created = crucibled.read.at_time(it, "createdAt") ?? 0
+    pull.labels = crucibled.read.all(it, "labels.nodes") { one => label(one, "title") }
+    pull.mine = me != "" && pull.author == me
+    pull.private = private
+    crucibled.read.each(it, "reviewers.nodes") { one => if waits_for(one, me) { pull.asked = true } }
+    .Some(pull)
+}
+
+/// Whether a reviewer is the one who is signed in and has not answered yet.
+priv fn waits_for(reviewer: std.json.Value, me: str) -> bool {
+    if me == "" || !crucibled.read.says(reviewer, "username", me) { return false }
+    match crucibled.read.text(reviewer, "mergeRequestInteraction.reviewState") { "REVIEWED" | "REQUESTED_CHANGES" | "APPROVED" => false, _ => true }
+}
+
+/// What is looked for, as the address takes it. What GitLab cannot look for is left to whoever asks.
+fn wanted(query: crucibled.forge.PullQuery, me: str) -> str {
+    let traits = query.traits
+    let author = if query.role == Option.Some(.Author) { me.clone() } else if traits.author is .Some(it) { if crucibled.forge.is_me(it) { me.clone() } else { without_at(it) } } else { "" }
+    // All of them have to be there, so a choice of several cannot be said.
+    let labels: Vec<str> = []
+    for it in traits.labels { if it.len() == 1 { labels.push(it[0].clone()) } }
+    let words = std.text.trim(query.words)
+    crucibled.read.query([
+        ("search", words.clone()),
+        ("in", if words == "" { "" } else { "title,description" }),
+        ("scope", "all"),
+        ("author_username", author),
+        ("reviewer_username", if query.role == Option.Some(.Reviewer) { me.clone() } else { "" }),
+        ("wip", if traits.draft is .Some(it) { if it { "yes" } else { "no" } } else { "" }),
+        ("labels", std.text.join(labels, ",")),
+        ("not%5Blabels%5D", std.text.join(traits.without, ",")),
+    ])
+}
+
+priv fn without_at(login: str) -> str {
+    let from = std.text.find_byte_from(login, 0, { it => it != '@' }) ?? login.len()
+    login[from..login.len()].clone()
+}
+
+fn read(said: std.json.Value) -> Option<crucibled.forge.Pull> {
+    let .Some(state) = state(said) else { return .None }
+    let .Some(url) = address(said, "webUrl") else { return .None }
+    let number = std.num.parse_u64(crucibled.read.text(said, "iid")) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    let checks = crucibled.forge.Checks {}
+    if crucibled.read.some(said, "headPipeline.status") is .Some(it) {
+        match outcome(it) {
+            .Passed => { checks.passed = 1 },
+            .Pending => { checks.pending = 1 },
+            .Failed => { checks.failed = 1 },
+        }
+    }
+    let refused = false
+    crucibled.read.each(said, "reviewers.nodes") { it => if crucibled.read.says(it, "mergeRequestInteraction.reviewState", "REQUESTED_CHANGES") { refused = true } }
+    // Without any approval it may mean that none is needed.
+    let review: Option<crucibled.forge.Reviewed> = if refused { .Some(.Refused) } else if crucibled.read.count(said, "approvedBy.nodes") == 0 { .None } else if is_false(said, "approved") { .Some(.Needed) } else { .Some(.Approved) }
+    // Not every version says when it was closed.
+    let ended: Option<u64> = if state == .Merged || state == .Closed { crucibled.read.at_time(said, if crucibled.read.some(said, "mergedAt") is .Some(_) { "mergedAt" } else { "updatedAt" }) } else { .None }
+    .Some(crucibled.forge.Pull {
+        number, title: crucibled.read.text(said, "title"), url, state, checks, ended, base: crucibled.read.text(said, "targetBranch"), head: crucibled.read.text(said, "diffHeadSha"),
+        conflicts: crucibled.read.is_true(said, "conflicts"), branch: crucibled.read.text(said, "sourceBranch"), author: crucibled.read.text(said, "author.username"),
+        updated: crucibled.read.at_time(said, "updatedAt") ?? 0, review, labels: [],
+    })
+}
+
+priv fn is_false(v: std.json.Value, path: str) -> bool { crucibled.read.at(v, path) is .Some(it) && it.as_bool() == Option.Some(false) }
+
+/// A page, which not every server shows with `https`.
+fn address(said: std.json.Value, path: str) -> Option<str> {
+    let it = crucibled.read.text(said, path)
+    if std.text.starts_with(it, "https://") || std.text.starts_with(it, "http://") { .Some(it) } else { .None }
+}
+
+priv fn counted(said: std.json.Value) -> Option<crucibled.forge.Checks> {
+    let passed = crucibled.read.number(said, "mergeRequest.headPipeline.passed.count") ?? return .None
+    let failed = crucibled.read.number(said, "mergeRequest.headPipeline.failed.count") ?? return .None
+    let all = crucibled.read.number(said, "mergeRequest.headPipeline.all.count") ?? return .None
+    let pending = if all > passed + failed { all - passed - failed } else { 0 }
+    .Some(crucibled.forge.Checks { passed: passed.to_u32(), failed: failed.to_u32(), pending: pending.to_u32() })
+}
+
+/// How GitLab says that a pipeline or a job stands. One that waits for a click holds nothing up.
+fn outcome(said: str) -> crucibled.forge.CheckState {
+    match std.text.lower(said) {
+        "success" | "skipped" | "manual" => .Passed,
+        "failed" | "canceled" | "canceling" => .Failed,
+        _ => .Pending,
+    }
+}
+
+fn one(g: GitLab, number: u64, rest: str) -> str { g.at("merge_requests/$number$rest") }
+
+pub fn detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.PullDetail
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let me = g.me(common)
+    let paths: Vec<str> = ["", "/discussions?per_page=100", "/approvals", "/commits?per_page=100"]
+    let asked = paths.map { it => get(one(g, number, it)) }
+    asked.append_move([get(g.at("")), listing(g, [number]), lines_of(g, [number])])
+    let heard = g.say(common, asked)
+    let said = heard[0].json()?
+    let detail = about(said)
+    // Without the rest it still says something.
+    for it in move with_lines(listed(maybe_project(heard[5]), me), maybe_project(heard[6])) { detail.pull = .Some(it) }
+    let talks = heard[1].maybe()
+    detail.discussions = discussions(number, talks)
+    detail.remarks = remarks(talks)
+    for it in detail.discussions { for remark in it.remarks { detail.remarks.push(remark.clone()) } }
+    detail.remarks.append_move(approved(heard[2].maybe()))
+    detail.remarks.sort_by_key { it => it.at }
+    detail.commits = crucibled.read.all(heard[3].maybe(), "") { it => commit(it) }
+    detail.commits.reverse()
+    detail.me = me.clone()
+    if address(said, "web_url") is .Some(page) {
+        for it in mut detail.remarks { sign(mut it, page, me) }
+        for talk in mut detail.discussions { for it in mut talk.remarks { sign(mut it, page, me) } }
+    }
+    let settings: Option<std.json.Value> = try { .Some(heard[4].json()?) } catch { crucibled.Refusal { .. } => .None }
+    if settings is .Some(it) { detail.merge = .Some(merge_box(said, it)) }
+    detail.can = can(said, settings, me)
+    // What the first answers lead to.
+    let next: Vec<Request> = []
+    let branch = detail.can.delete_branch
+    if branch { next.push(get(g.at("repository/branches/${crucibled.read.part(crucibled.read.text(said, "source_branch"))}"))) }
+    let pipeline = crucibled.read.number(said, "head_pipeline.id")
+    if pipeline is .Some(id) {
+        // The one of a fork ran in the fork.
+        let project = if crucibled.read.number(said, "head_pipeline.project_id") is .Some(it) { "projects/$it" } else { g.at("") }
+        next.push(get("$project/pipelines/$id/jobs?$ALL"))
+    }
+    if next.len() == 0 { return detail }
+    let heard = g.say(common, next)
+    if branch { detail.can.delete_branch = is_answer(heard[0]) }
+    if pipeline is .Some(_) {
+        detail.checks = try { crucibled.read.all(heard[heard.len() - 1].json()?, "") { it => job(it) } } catch {
+            crucibled.Refusal { .. } => [crucibled.forge.Check { name: "Pipeline", state: outcome(crucibled.read.text(said, "head_pipeline.status")), url: address(said, "head_pipeline.web_url") }],
+        }
+        detail.checks.sort_by_key { it => it.state.place() }
+    }
+    detail
+}
+
+priv fn is_answer(heard: Heard) -> bool { try { !heard.json()?.is_null() || true } catch { crucibled.Refusal { .. } => false } }
+
+priv fn sign(mut it: crucibled.forge.Remark, page: str, me: str) {
+    if it.id == "" { return }
+    it.can_edit = me != "" && it.author == me
+    it.url = .Some("$page#note_${it.id}")
+}
+
+/// All but whether the branch is still there.
+priv fn can(said: std.json.Value, settings: Option<std.json.Value>, me: str) -> crucibled.forge.PullCan {
+    let access = 0u64
+    if settings is .Some(it) {
+        for path in ["permissions.project_access.access_level", "permissions.group_access.access_level"] { if crucibled.read.number(it, path) is .Some(level) && level > access { access = level } }
+    }
+    // From here on somebody may push.
+    let writes = access >= 30
+    let may = writes || me != "" && crucibled.read.says(said, "author.username", me)
+    let (open, closed) = (crucibled.read.says(said, "state", "opened"), crucibled.read.says(said, "state", "closed"))
+    crucibled.forge.PullCan {
+        comment: true, edit: may, close: may && open, reopen: may && closed, draft: may && open && !crucibled.read.is_true(said, "draft"), rerun: writes,
+        delete_branch: writes && !open && is_own(said), commits: true,
+    }
+}
+
+/// Whether its branch is in the project itself.
+priv fn is_own(said: std.json.Value) -> bool { written(said, "source_project_id") == written(said, "target_project_id") }
+
+priv fn about(said: std.json.Value) -> crucibled.forge.PullDetail {
+    let detail = crucibled.forge.PullDetail.new()
+    detail.body = crucibled.read.long(said, "description")
+    detail.reviewers = crucibled.read.names(said, "reviewers", "username")
+    detail.assignees = crucibled.read.names(said, "assignees", "username")
+    detail.labels = crucibled.read.all(said, "labels") { it => it.as_str() }
+    detail.milestone = crucibled.read.some(said, "milestone.title")
+    // Of very many it says `1000+`.
+    let files = crucibled.read.text(said, "changes_count")
+    while std.text.ends_with(files, "+") { files = files[0..files.len() - 1].clone() }
+    detail.files = std.num.parse_u64(files) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
+    detail
+}
+
+/// The file and the line a talk is about, and whether the line was removed.
+priv fn place_of(talk: std.json.Value) -> Option<(str, u64, bool)> {
+    let .Some(notes) = talk.get_view("notes") else { return .None }
+    let .Some(first) = notes.at_view(0) else { return .None }
+    let place = first.get_view("position") ?? return .None
+    let is_removed = written(place, "new_line") == "null"
+    if crucibled.read.number(place, "new_line") is .Some(line) { return .Some((crucibled.read.text(place, "new_path"), line, is_removed)) }
+    let line = crucibled.read.number(place, "old_line") ?? return .None
+    .Some((crucibled.read.text(place, "old_path"), line, is_removed))
+}
+
+/// The remarks that are not about lines.
+priv fn remarks(talks: std.json.Value) -> Vec<crucibled.forge.Remark> {
+    let all: Vec<crucibled.forge.Remark> = []
+    crucibled.read.each(talks, "") { it => if place_of(it) is .None { all.append_move(crucibled.read.all(it, "notes") { note => remark(note, "") }) } }
+    all
+}
+
+priv fn discussions(number: u64, talks: std.json.Value) -> Vec<crucibled.forge.Discussion> {
+    let all = crucibled.read.all(talks, "") { it => discussion(number, it) }
+    crucibled.forge.sort_discussions(mut all)
+    all
+}
+
+priv fn discussion(number: u64, talk: std.json.Value) -> Option<crucibled.forge.Discussion> {
+    let .Some((path, line, is_removed)) = place_of(talk) else { return .None }
+    let on = crucibled.forge.on(path, line)
+    let remarks = crucibled.read.all(talk, "notes") { it => remark(it, on) }
+    if remarks.len() == 0 { return .None }
+    let id = crucibled.read.some(talk, "id") ?? return .None
+    let settled = true
+    crucibled.read.each(talk, "notes") { it => if crucibled.read.is_true(it, "resolvable") && !crucibled.read.is_true(it, "resolved") { settled = false } }
+    let removed: Option<bool> = if is_removed { .Some(true) } else { .None }
+    // GitLab moves a talk along with its line, and says nothing where it cannot.
+    .Some(crucibled.forge.Discussion { id: "$number/$id", path, line, removed, settled, outdated: false, remarks })
+}
+
+priv fn approved(said: std.json.Value) -> Vec<crucibled.forge.Remark> {
+    // Older versions do not say when.
+    let usual = crucibled.read.at_time(said, "updated_at") ?? 0
+    let all: Vec<crucibled.forge.Remark> = []
+    crucibled.read.each(said, "approved_by") { it =>
+        all.push(crucibled.forge.Remark { author: crucibled.read.text(it, "user.username"), at: crucibled.read.at_time(it, "approved_at") ?? usual, review: .Some(.Approved), reviews: true, reactions: [] })
+    }
+    all
+}
+
+priv fn commit(said: std.json.Value) -> Option<crucibled.forge.PullCommit> {
+    let id = crucibled.read.some(said, "id") ?? return .None
+    let at = crucibled.read.at_time(said, "committed_date") ?? (crucibled.read.at_time(said, "created_at") ?? 0)
+    .Some(crucibled.forge.PullCommit { id, title: crucibled.read.text(said, "title"), author: crucibled.read.text(said, "author_name"), at })
+}
+
+priv fn job(said: std.json.Value) -> Option<crucibled.forge.Check> {
+    let status = crucibled.read.some(said, "status") ?? return .None
+    let name = job_name(said) ?? return .None
+    let state = outcome(status)
+    // It may fail, so nothing is wrong.
+    if state == .Failed && crucibled.read.is_true(said, "allow_failure") { state = .Passed }
+    let exact: Option<crucibled.forge.CheckEnd> = match status {
+        "skipped" => .Some(.Skipped),
+        "canceled" | "canceling" => .Some(.Cancelled),
+        "manual" => .Some(.Waits),
+        _ => .None,
+    }
+    .Some(crucibled.forge.Check { name, state, url: address(said, "web_url"), exact })
+}
+
+priv fn merge_box(said: std.json.Value, settings: std.json.Value) -> crucibled.forge.MergeBox {
+    let pipeline = crucibled.read.text(said, "head_pipeline.status")
+    let runs = pipeline != "" && outcome(pipeline) == .Pending
+    let fails = pipeline != "" && outcome(pipeline) == .Failed
+    let (exact, plainly) = (crucibled.read.text(said, "detailed_merge_status"), crucibled.read.text(said, "merge_status"))
+    let fits: crucibled.forge.MergeState = if runs || fails { .Unstable } else { .Clean }
+    let state: crucibled.forge.MergeState = if crucibled.read.is_true(said, "has_conflicts") { .Conflicts } else {
+        match exact {
+            "mergeable" => fits,
+            "conflict" => .Conflicts,
+            "draft_status" => .Draft,
+            "need_rebase" => .Behind,
+            "" => match plainly { "can_be_merged" => fits, "cannot_be_merged" => .Conflicts, _ => .Unknown },
+            "checking" | "unchecked" | "preparing" | "approvals_syncing" => .Unknown,
+            _ => .Blocked,
+        }
+    }
+    // How the commits get in is up to the project, only whether they become one is up to the user.
+    let plain: crucibled.forge.Merging = if crucibled.read.says(settings, "merge_method", "merge") { .Merge } else { .Rebase }
+    let ways: Vec<crucibled.forge.Merging> = match crucibled.read.text(settings, "squash_option") {
+        "always" => [.Squash],
+        "never" => [plain],
+        "default_on" => [.Squash, plain],
+        _ => [plain, .Squash],
+    }
+    let waits = crucibled.read.is_true(said, "merge_when_pipeline_succeeds")
+    let auto: Option<crucibled.forge.Merging> = if !waits { .None } else if crucibled.read.is_true(said, "squash") { .Some(.Squash) } else { .Some(plain) }
+    crucibled.forge.MergeBox {
+        state, ways, auto, can_auto: crucibled.read.is_true(said, "user.can_merge") && !waits && (runs || state == .Blocked), can_update: state == .Behind,
+        deletes_branch: crucibled.read.is_true(said, "force_remove_source_branch") || crucibled.read.is_true(said, "should_remove_source_branch"), foreign: !is_own(said),
+    }
+}
+
+/// The branch of a pull request and whether it is in another project.
+pub fn branch_of(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> (str, bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let said = g.ask(common, one(g, number, ""))?
+    (crucibled.read.text(said, "source_branch"), !is_own(said))
+}
+
+pub fn options(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> crucibled.forge.PullOptions needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let paths: Vec<str> = ["users?", "labels?", "milestones?state=active&include_ancestors=true&"]
+    let heard = g.say(common, paths.map { it => get(g.at("$it$ALL")) })
+    let labels = heard[1].maybe()
+    crucibled.forge.PullOptions {
+        people: crucibled.read.names(heard[0].json()?, "", "username"), labels: crucibled.read.names(labels, "", "name"), milestones: crucibled.read.names(heard[2].maybe(), "", "title"),
+        tags: crucibled.read.all(labels, "") { it => label(it, "name") },
+    }
+}

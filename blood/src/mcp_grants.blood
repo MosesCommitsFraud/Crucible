@@ -1,0 +1,108 @@
+/// Signing in to MCP servers with OAuth. Crucible does it once and keeps what it got to itself, and every agent gets what
+/// the server wants to see. What was given is with the loop. As in Rust (`apps/daemon/src/signing.rs`).
+namespace crucibled.mcp
+
+priv const SIGN_INS: str = "mcp-sign-ins.json"
+/// Whatever ends sooner than this is made new before it is used.
+const MARGIN: u64 = 300_000
+
+/// What a server gave for a sign-in.
+@derive(std.Json, std.Eq)
+pub struct Grant {
+    pub token: str,
+    /// What a new token is asked for with.
+    pub again: Option<str> = Option.None,
+    /// In milliseconds since 1970.
+    pub until: Option<u64> = Option.None,
+    /// Where new ones come from, and who vouches for that place.
+    pub tokens: str,
+    pub issuer: str,
+    pub client: str,
+    /// Only one that the server gave when Crucible introduced itself. The user's own stays with the server's settings.
+    pub secret: Option<str> = Option.None,
+    /// The user set the client up by themselves.
+    pub own: bool = false,
+    /// The secret goes along as HTTP takes a name and a password.
+    pub basic: bool = false,
+}
+
+fn Grant.ends_in(g: Grant, now: u64, margin: u64) -> bool { g.until is .Some(until) && until <= now + margin }
+
+fn granted(folder: str) -> std.Map<str, Grant> needs { crucibled.win.Sys, std.sys.Fs } {
+    if !crucibled.trees.exists("$folder\\$SIGN_INS") { return std.Map.new() }
+    let .Some(text) = crucibled.private.read("$folder\\$SIGN_INS") else { return std.Map.new() }
+    std.json.decode<std.Map<str, Grant>>(text) catch { std.json.Bad { .. } => std.Map.new() }
+}
+
+/// Two projects can call different servers the same.
+fn Setup.key(s: Setup) -> Option<str> { if s.url is .Some(url) { .Some("${s.name} $url") } else { .None } }
+
+fn Setup.has_token(s: Setup) -> bool { s.headers.any { it => std.text.lower(it[0]) == "authorization" } }
+
+/// The client that the user set, if there is one.
+fn Setup.own_client(s: Setup) -> Option<Client> { if s.client is .Some(it) && it.id != "" { .Some(it.clone()) } else { .None } }
+
+fn Setup.own_secret(s: Setup) -> Option<str> { if s.own_client() is .Some(it) && it.secret != "" { .Some(it.secret.clone()) } else { .None } }
+
+/// The same name, whether or not it ends in a slash.
+fn same(one: str, other: str) -> bool { bare(one) == bare(other) }
+priv fn bare(it: str) -> str { if std.text.ends_with(it, "/") { it[0..it.len() - 1].clone() } else { it.clone() } }
+
+/// Whether a client of the user's own may be used there. What a server says about itself never decides alone where a
+/// secret goes.
+fn Setup.issuer_fits(s: Setup, issuer: str) -> bool {
+    let .Some(client) = s.own_client() else { return true }
+    if client.issuer != "" { return same(client.issuer, issuer) }
+    if s.own_secret() is .None { return true }
+    let own: Option<str> = if s.url is .Some(url) { crucibled.web.origin(url) } else { .None }
+    own == crucibled.web.origin(issuer)
+}
+
+fn Setup.tokens_fit(s: Setup, issuer: str, tokens: str) -> bool {
+    if s.own_client() is .Some(it) && it.tokens != "" { return it.tokens == tokens }
+    s.own_secret() is .None || crucibled.web.origin(tokens) == crucibled.web.origin(issuer)
+}
+
+/// Whether what was given still is for the client that is set now.
+fn Setup.fits(s: Setup, own: bool, id: str, issuer: str, tokens: str) -> bool {
+    let named = if s.own_client() is .Some(it) { own && it.id == id } else { !own }
+    named && s.tokens_fit(issuer, tokens) && s.issuer_fits(issuer)
+}
+
+/// What was given for a server, if it still counts.
+fn Setup.granted(s: Setup, grants: std.Map<str, Grant>) -> Option<Grant> {
+    let .Some(key) = s.key() else { return .None }
+    let .Some(it) = grants.get_cloned(key) else { return .None }
+    if s.fits(it.own, it.client, it.issuer, it.tokens) { .Some(it) } else { .None }
+}
+
+fn Mcp.grant(m: Mcp, server: Setup) -> Option<Grant> { server.granted(m.grants) }
+
+/// Keeps what was given, or forgets it. If it is not `fresh`, only where there was something before: the user may have
+/// signed out meanwhile. Says whether it did.
+pub fn Mcp.give(mut m: Mcp, key: str, grant: Option<Grant>, fresh: bool) -> bool needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    if !fresh && !m.grants.contains(key) { return false }
+    if grant is .Some(it) { let _ = m.grants.put(key.clone(), it.clone()) } else { m.grants.retain { it, _ => it != key } }
+    m.keep_grants()?
+    true
+}
+
+/// Forgets the sign-ins of servers that are gone or have another address now.
+pub fn Mcp.keep_known(mut m: Mcp) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let known: Vec<str> = []
+    for it in m.all { if it.key() is .Some(key) { known.push(key) } }
+    let before = m.grants.len()
+    m.grants.retain { key, _ => known.contains(key) }
+    if m.grants.len() != before { m.keep_grants()? }
+}
+
+priv fn Mcp.keep_grants(m: Mcp) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let keys = m.grants.keys()
+    keys.sort()
+    let all: Vec<(str, str)> = []
+    for it in keys { if m.grants.get_cloned(it) is .Some(grant) { all.push((it.clone(), std.json.encode(grant))) } }
+    crucibled.private.write("${m.folder}\\$SIGN_INS", crucibled.bytes_of(crucibled.wire.object(all)).view_of())?
+}
+
+/// The servers whose sign-in ends soon. It is made new before a session has to wait for it.
+pub fn Mcp.ending(m: Mcp, now: u64) -> Vec<Setup> { m.all.filter { it => !it.is_off() && m.grant(it) is .Some(grant) && grant.ends_in(now, MARGIN) } }

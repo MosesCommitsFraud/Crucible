@@ -20,7 +20,7 @@ pub fn Agents.author(a: Agents, engine: crucibled.engine.Engine, thread: str, fo
     let of = kept.it
     let c = engine.choices
     let all = a.writers(c, of.project)
-    let (classes, writing) = (c.classes.of(all), c.writing.of(of.project))
+    let (classes, writing) = (engine.own.tasks.classes().of(all), c.writing.of(of.project))
     let chosen = if forge && writing.forge_writer is .Some(_) { writing.forge_writer.clone() } else { writing.writer.clone() }
     // Whoever works with a model on their own computer does not expect their words to leave it.
     if chosen is .None && (classes.find_index { it => it.class == .Local && it.account == of.account && Option.Some(it.model.clone()) == of.model }) is .Some(_) { return .None }
@@ -45,7 +45,7 @@ pub fn Agents.guiding(a: Agents, engine: crucibled.engine.Engine, project: str) 
     let c = engine.choices
     let writing = c.writing.of(of)
     if !writing.guides { fail crucibled.conflict("guides through pull requests are off") }
-    let .Some(chosen) = writing.writers(c.classes, a.writers(c, of)).guide_writer else { fail crucibled.Refusal.because(.NoWriter) }
+    let .Some(chosen) = writing.writers(engine.own.tasks.classes(), a.writers(c, of)).guide_writer else { fail crucibled.Refusal.because(.NoWriter) }
     let .Some(author) = a.author_of(c, chosen) else { fail crucibled.Refusal.because(.NoWriter) }
     crucibled.guides.Guiding { author, wishes: writing.guide_words.clone(), root }
 }

@@ -1,15 +1,5 @@
-/// Which models count as strong, medium, cheap or local, in the order they are tried. Templates and tasks name only a
-/// class, so a new model means changing one entry here. As in Rust (`apps/daemon/src/classes.rs`), and in the same file.
+/// Who can do something, and with which models. As in Rust (`apps/daemon/src/classes.rs`).
 namespace crucibled.classes
-
-priv const FILE: str = "model-classes.json"
-
-@derive(std.Json, std.Eq, std.Show, Copy)
-@std.Json(rename_all: "snake_case")
-pub enum Class { Strong, Medium, Cheap, Local }
-
-@derive(std.Json, std.Eq, std.Show)
-pub struct Member { pub account: str, pub model: str, pub class: Class }
 
 /// An account or a service, as far as it matters for who can do something.
 pub struct Candidate {
@@ -40,83 +30,15 @@ pub fn Candidate.efforts_of(c: Candidate, model: crucibled.speech.Model) -> Vec<
     if model.steady { [] } else if model.efforts.len() > 0 { model.efforts.clone() } else { c.efforts.clone() }
 }
 
-pub struct Classes {
-    priv file: str,
-    /// None while the user chose nothing and the suggestion holds.
-    priv chosen: Option<Vec<Member>>,
-}
+/// What a model is good for, as the user chose it.
+pub struct Classes { pub chosen: Option<Vec<crucibled.own.ClassModel>> }
 
-pub fn Classes.open(folder: str) -> Classes needs { std.sys.Fs } {
-    let file = "$folder\\$FILE"
-    let chosen: Option<Vec<Member>> = try { .Some(std.json.decode<Vec<Member>>(std.sys.Fs.read_text(file)?)?) } catch { _ => .None }
-    Classes { file, chosen }
-}
-
-pub fn Classes.none() -> Classes { Classes { file: "", chosen: .None } }
-
-/// As chosen or, until then, as suggested from the models the accounts have.
-pub fn Classes.of(c: Classes, all: Vec<Candidate>) -> Vec<Member> { if c.chosen is .Some(it) { it.clone() } else { suggest(all) } }
-
-/// Puts the model into `class` at its end, or takes it out of any class without one.
-pub fn Classes.set(mut c: Classes, all: Vec<Candidate>, account: str, model: str, class: Option<Class>) needs { std.sys.Fs } fails { crucibled.Refusal } {
-    let next = c.of(all).filter { it => !(it.account == account && it.model == model) }
-    if class is .Some(class) { next.push(Member { account: account.clone(), model: model.clone(), class }) }
-    c.chosen = .Some(next.clone())
-    crucibled.choices.keep(c.file, std.json.encode_pretty(next))?
-}
-
-/// The first model of `class` whose account can be used now, with that account.
-pub fn Classes.pick(c: Classes, all: Vec<Candidate>, class: Class) -> Option<(str, str)> {
-    for it in c.of(all) {
-        if it.class == class && (all.find_index { one => one.id == it.account && one.works }) is .Some(_) { return .Some((it.account.clone(), it.model.clone())) }
-    }
-    .None
-}
-
-/// What a model is likely to be, by its name.
-priv fn class_of(model: str) -> Option<Class> {
-    let model = std.text.lower(model)
-    for (class, words) in [
-        (Class.Local, "crucible-ollama/ crucible-llama/ ollama/"), (Class.Strong, "opus fable"), (Class.Medium, "sonnet"), (Class.Cheap, "haiku mini luna flash"),
-    ] {
-        for it in std.text.split(words, " ") { if std.text.contains(model, it) { return .Some(class) } }
-    }
-    .None
-}
-
-priv fn suggest(all: Vec<Candidate>) -> Vec<Member> {
-    let found: Vec<Member> = []
+/// As chosen or, until then, as suggested from the models that these have.
+pub fn Classes.of(c: Classes, all: Vec<Candidate>) -> Vec<crucibled.own.ClassModel> {
+    if c.chosen is .Some(it) { return it.clone() }
+    let found: Vec<crucibled.own.ClassModel> = []
     for account in all {
-        for it in account.models { if class_of(it.id) is .Some(class) { found.push(Member { account: account.id.clone(), model: it.id.clone(), class }) } }
+        for it in account.models { if crucibled.own.class_of(it.id) is .Some(class) { found.push(crucibled.own.ClassModel { account: account.id.clone(), model: it.id.clone(), class }) } }
     }
     found
-}
-
-fn one(id: str, models: Vec<str>) -> Candidate {
-    Candidate { id: id.clone(), kind: id.clone(), works: true, models: models.map { it => crucibled.speech.Model.new(it, it) }, efforts: [] }
-}
-
-test "models are sorted into classes until the user chooses" {
-    let all: Vec<Candidate> = [one("claude", ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "default"]), one("opencode", ["crucible-ollama/qwen2.5-coder:7b"])]
-    provide { std.sys.MemFs } {
-        try { std.sys.Fs.make_dir_all("/a")? } catch { std.sys.IoError { .. } => assert false }
-        let classes = Classes.open("/a")
-        let found = classes.of(all).map { it => it.class }
-        assert found == [Class.Strong, Class.Medium, Class.Cheap, Class.Local]
-        assert classes.pick(all, .Cheap) == Option.Some(("claude", "claude-haiku-5-5"))
-        // A model moved to another class goes to its end, and that stays after a restart.
-        try {
-            classes.set(all, "claude", "claude-sonnet-5-5", .Some(.Cheap))?
-            classes.set(all, "claude", "claude-haiku-5-5", .None)?
-        } catch { crucibled.Refusal { .. } => assert false }
-        let again = Classes.open("/a")
-        assert again.pick(all, .Cheap) == Option.Some(("claude", "claude-sonnet-5-5")) && again.pick(all, .Medium) is .None
-        assert (again.of(all).find_index { it => it.model == "claude-haiku-5-5" }) is .None
-    }
-}
-
-test "an account that cannot work is passed over" {
-    let all: Vec<Candidate> = [Candidate { works: false, ..one("claude", ["claude-opus-5-5"]) }, one("codex", ["gpt-6.3-astra"])]
-    let chosen: Vec<Member> = [Member { account: "claude", model: "claude-opus-5-5", class: .Strong }, Member { account: "codex", model: "gpt-6.3-astra", class: .Strong }]
-    assert Classes { file: "", chosen: .Some(chosen) }.pick(all, .Strong) == Option.Some(("codex", "gpt-6.3-astra"))
 }

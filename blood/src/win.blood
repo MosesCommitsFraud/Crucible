@@ -1002,7 +1002,12 @@ pub struct Ran {
 
 /// What a program may cost.
 @derive(Copy)
-pub struct Limits { pub milliseconds: u64, pub bytes: u64 }
+pub struct Limits {
+    pub milliseconds: u64,
+    pub bytes: u64,
+    /// One that takes too long is ended by itself, with [[TIMED_OUT]] as its code. What the others said counts.
+    pub each: bool = false,
+}
 
 /// So much is kept of what a program complains about.
 priv const COMPLAINTS: u64 = 1_048_576
@@ -1051,7 +1056,15 @@ priv fn attend(orders: Vec<Order>, limits: Limits, pace: u64, together: bool, he
         }
         while (all.find_index { it => !it.is_over() }) is .Some(_) {
             let now = std.sys.Clock.now()
-            if now >= due { fail Refused { what: "the time it may take", code: TIMED_OUT } }
+            if now >= due {
+                if !limits.each { fail Refused { what: "the time it may take", code: TIMED_OUT } }
+                for it in mut all {
+                    if it.is_over() { continue }
+                    it.ran.code = TIMED_OUT
+                    it.ran.whole = false
+                }
+                break
+            }
             let before = all.map { it => (it.ran.out.len(), it.ran.errors.len()) }
             for i in 0..port.wait(.Some(std.num.min((due - now) / 1_000_000 + 1, pace)))? {
                 let arrival = port.arrival(i)

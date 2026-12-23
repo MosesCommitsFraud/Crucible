@@ -66,6 +66,13 @@ def clones(d):
         d.said.append(("what is there of " + folder, [os.path.exists(d.here(*folder.split("/")[:it + 1])) for it in range(len(folder.split("/")))]))
         at += 1
     d.tell("clone_project", project=number(1, 40), address=d.server, folder="not whole")
+    # The last ones are in a project that nobody knows, in a folder that has something else, and in its own.
+    for project, address, folder in ((P, d.server, d.here("beside")), (P, d.server, d.here("beside")), (P, d.server, d.here("next").replace("\\", "/") + "/"), (P, d.server, d.here("one")), (number(1, 99), d.server, d.here("lost")),
+                                     (P, d.server, d.here("made")), (P, d.here("nothing"), d.here("never")), (P, d.server, os.path.join(d.work, "within"))):
+        d.tell("clone_beside", project=project, clone=number(1, 41), address=address, folder=folder)
+    d.tell("project_folders", project=P)
+    shutil.rmtree(os.path.join(d.work, "within"), onerror=lambda remove, path, _: (os.chmod(path, 0o700), remove(path)))
+    d.run(command="track_folders", project=P, folders=[])
     d.tell("stop_clone", project=number(1, 20))
     d.tell("clones")
 

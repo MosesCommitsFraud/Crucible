@@ -274,7 +274,7 @@ priv fn Account.unchecked(a: Account) -> str {
     "null"
 }
 
-/// Those its program names, and those the user added.
+/// Its own, and those that the user added.
 fn Account.models(a: Account) -> Vec<crucibled.speech.Model> {
     let models = a.found.models.clone()
     for own in a.setup.models {
@@ -417,7 +417,7 @@ pub fn Accounts.name(a: Accounts, it: Account) -> str {
     it.name.clone()
 }
 
-/// The order clients read them in. The first ones are what a new window begins with.
+/// Where each of them stands in a list. The first ones are what a new window begins with.
 fn Accounts.order(a: Accounts) -> Vec<u64> {
     let order: Vec<u64> = []
     for common in [true, false] {
@@ -429,22 +429,25 @@ fn Accounts.order(a: Accounts) -> Vec<u64> {
     order
 }
 
+/// The same login, in an account that comes before it. An agent's own one is before all others.
+fn Accounts.same_as(a: Accounts, order: Vec<u64>, at: u64) -> Option<str> {
+    let it = a.all[order[at]]
+    let .Some(who) = it.found.who else { return .None }
+    for before in 0..order.len() {
+        let other = a.all[order[before]]
+        let first = !other.own && it.own || other.own == it.own && before < at
+        if first && other.kind == it.kind && other.found.who == Option.Some(who.clone()) { return .Some(other.id.clone()) }
+    }
+    .None
+}
+
 /// The accounts as clients read them.
 pub fn Accounts.write(a: Accounts) -> str {
     let order = a.order()
     let written: Vec<str> = []
     for at in 0..order.len() {
         let it = a.all[order[at]]
-        // The same login, in an account that comes before it. An agent's own one is before all others.
-        let same: Option<str> = .None
-        if it.found.who is .Some(who) {
-            for before in 0..order.len() {
-                let other = a.all[order[before]]
-                let first = !other.own && it.own || other.own == it.own && before < at
-                if same is .None && first && other.kind == it.kind && other.found.who == Option.Some(who.clone()) { same = .Some(other.id.clone()) }
-            }
-        }
-        written.push(it.write(a.name(it), same))
+        written.push(it.write(a.name(it), a.same_as(order, at)))
     }
     "[${std.text.join(written, ",")}]"
 }

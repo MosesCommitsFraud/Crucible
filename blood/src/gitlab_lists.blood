@@ -1,0 +1,139 @@
+/// Releases and pipelines of GitLab, which are called runs here, and a project that is made there.
+namespace crucibled.gitlab
+
+pub fn releases(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Vec<crucibled.forge.Release> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let said = g.ask(common, g.at("releases?per_page=$MOST"))?
+    // They come the newest first, those of the future too.
+    let newest: Option<str> = .None
+    let looked = false
+    crucibled.read.each(said, "") { it => if !looked && !crucibled.read.is_true(it, "upcoming_release") {
+        looked = true
+        newest = crucibled.read.some(it, "tag_name")
+    } }
+    crucibled.read.all(said, "") { it => release(it, newest) }
+}
+
+priv fn release(said: std.json.Value, newest: Option<str>) -> Option<crucibled.forge.Release> {
+    let tag = crucibled.read.text(said, "tag_name")
+    if tag == "" { return .None }
+    let latest = newest is .Some(it) && it == tag
+    .Some(crucibled.forge.Release { tag, name: crucibled.read.text(said, "name"), draft: false, prerelease: false, latest, at: crucibled.read.at_time(said, "released_at") })
+}
+
+priv fn release_at(g: GitLab, tag: str) -> str { g.at("releases/${crucibled.read.part(tag)}") }
+
+pub fn release_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, tag: str) -> crucibled.forge.ReleaseDetail needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let said = g.ask(common, release_at(g, tag))?
+    crucibled.forge.ReleaseDetail { body: crucibled.read.long(said, "description"), url: crucibled.read.text(said, "_links.self"), author: crucibled.read.text(said, "author.username"), target: "" }
+}
+
+pub fn save_release(common: crucibled.common.Common, repo: crucibled.forge.Repo, was: Option<str>, release: crucibled.forge.ReleaseDraft)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    // GitLab knows neither drafts nor previews, and a tag cannot be changed.
+    if release.draft || release.prerelease || was is .Some(it) && it != release.tag { fail crucibled.Refusal.because(.NotOffered) }
+    let g = GitLab.of(repo)
+    let asked: Vec<(str, str)> = [("name", word(release.name)), ("description", word(release.body))]
+    if was is .Some(_) {
+        g.change(common, "PUT", release_at(g, release.tag), object(asked))?
+        return
+    }
+    // Without it GitLab takes only a tag that is there.
+    let onto = if release.target == "" { written(g.ask(common, g.at(""))?, "default_branch") } else { word(release.target) }
+    asked.append_move([("tag_name", word(release.tag)), ("ref", onto)])
+    g.change(common, "POST", g.at("releases"), object(asked))?
+}
+
+/// The tag stays.
+pub fn delete_release(common: crucibled.common.Common, repo: crucibled.forge.Repo, tag: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    g.tell(common, "DELETE", release_at(g, tag))?
+}
+
+fn written(said: std.json.Value, path: str) -> str { crucibled.read.written(said, path) }
+
+pub fn runs(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Vec<crucibled.forge.Run> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    crucibled.read.all(g.ask(common, g.at("pipelines?per_page=$MOST"))?, "") { it => run(it) }
+}
+
+priv fn run(said: std.json.Value) -> Option<crucibled.forge.Run> {
+    let .Some(id) = crucibled.read.number(said, "id") else { return .None }
+    .Some(crucibled.forge.Run {
+        // The list does not tell what the commit says.
+        id, workflow: crucibled.read.some(said, "name") ?? "Pipeline", title: crucibled.read.first(crucibled.read.text(said, "sha"), 8), branch: crucibled.read.text(said, "ref"),
+        event: crucibled.read.text(said, "source"), state: run_state(crucibled.read.text(said, "status")), at: crucibled.read.at_time(said, "created_at"), url: crucibled.read.text(said, "web_url"),
+    })
+}
+
+priv fn run_state(said: str) -> crucibled.forge.RunState {
+    match said {
+        "success" => .Passed,
+        "failed" => .Failed,
+        "canceled" | "canceling" => .Cancelled,
+        "skipped" => .Skipped,
+        "running" => .Running,
+        _ => .Waiting,
+    }
+}
+
+pub fn run_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, run: u64) -> crucibled.forge.RunDetail needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    let jobs = crucibled.read.all(g.ask(common, g.at("pipelines/$run/jobs?$ALL"))?, "") { it => run_job(it) }
+    // They come the newest first.
+    jobs.reverse()
+    crucibled.forge.RunDetail { jobs }
+}
+
+/// A job with the stage it is in.
+fn job_name(said: std.json.Value) -> Option<str> {
+    let stage = crucibled.read.some(said, "stage") ?? return .None
+    let name = crucibled.read.some(said, "name") ?? return .None
+    .Some("$stage / $name")
+}
+
+priv fn run_job(said: std.json.Value) -> Option<crucibled.forge.Job> {
+    let .Some(name) = job_name(said) else { return .None }
+    .Some(crucibled.forge.Job { name, state: run_state(crucibled.read.text(said, "status")), url: crucibled.read.text(said, "web_url") })
+}
+
+pub fn act_on_run(common: crucibled.common.Common, repo: crucibled.forge.Repo, run: u64, how: crucibled.forge.RunAct) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab.of(repo)
+    match how {
+        .RerunFailed => g.tell(common, "POST", g.at("pipelines/$run/retry"))?,
+        .Cancel => g.tell(common, "POST", g.at("pipelines/$run/cancel"))?,
+        // There is no such thing for a whole pipeline, only a new one for the same branch.
+        .Rerun => {
+            let branch = crucibled.read.some(g.ask(common, g.at("pipelines/$run"))?, "ref") ?? fail crucibled.Refusal.because(.NotOffered)
+            // The one of a merge request belongs to no branch.
+            if std.text.starts_with(branch, "refs/") { fail crucibled.Refusal.because(.NotOffered) }
+            g.change(common, "POST", g.at("pipeline"), object([("ref", word(branch))]))?
+        },
+    }
+}
+
+/// Asks which server `glab` asks by itself, which may be one of their own.
+pub fn which(common: crucibled.common.Common) -> crucibled.forge.Start { crucibled.forge.Start { program: "glab", arguments: ["config", "get", "host"], folder: crucibled.forge.nowhere(common) } }
+
+/// The server that a project can be made on, and who is signed in there.
+pub fn host(common: crucibled.common.Common, ran: crucibled.forge.Ran) -> crucibled.forge.Host needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let name = crucibled.forge.printed(ran) ?? ""
+    while std.text.starts_with(name, "https://") { name = name[8..name.len()].clone() }
+    if name == "" { name = "gitlab.com" }
+    let g = GitLab { host: name, project: "" }
+    let account: Option<str> = try { crucibled.read.some(g.ask(common, "user")?, "username") } catch { crucibled.Refusal { .. } => .None }
+    crucibled.forge.Host { kind: "gitlab", name: g.host.clone(), account }
+}
+
+pub fn make(common: crucibled.common.Common, host: str, project: str, private: bool) -> crucibled.forge.Made needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let g = GitLab { host: host.clone(), project: project.clone() }
+    let .Some((group, name)) = crucibled.last_cut(project, "/") else { fail crucibled.invalid("a repository is called like owner/name") }
+    let space = g.ask(common, "namespaces/${crucibled.read.part(group)}")?
+    let body = object([("name", word(name)), ("path", word(name)), ("namespace_id", written(space, "id")), ("visibility", word(if private { "private" } else { "public" }))])
+    let said = g.send(common, "POST", "projects", body)?
+    crucibled.forge.Made {
+        name: crucibled.read.text(said, "path_with_namespace"), page: crucibled.read.text(said, "web_url"), ssh: crucibled.read.text(said, "ssh_url_to_repo"),
+        https: crucibled.read.text(said, "http_url_to_repo"),
+    }
+}

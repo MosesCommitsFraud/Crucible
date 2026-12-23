@@ -1,0 +1,82 @@
+/// Merges pull requests on GitHub, and makes repositories there.
+namespace crucibled.github
+
+/// The way of a pull request into its base, as somebody saw it who looked at `head`.
+pub fn merge_on_page(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, what: crucibled.forge.MergeAct) -> str
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let deletes = false
+    let how: crucibled.forge.Merging = match what {
+        .StopAuto => {
+            act(common, repo, ["pr", "merge", "$number", "--disable-auto"], "")?
+            return ""
+        },
+        .Update => {
+            act(common, repo, ["pr", "update-branch", "$number"], "")?
+            return ""
+        },
+        .UpdateByRebase => {
+            act(common, repo, ["pr", "update-branch", "$number", "--rebase"], "")?
+            return ""
+        },
+        .Merge { how, delete } => {
+            deletes = delete
+            how
+        },
+        .Auto(how) => how,
+    }
+    if head == "" { fail crucibled.read.strange() }
+    let said = ask(common, repo, ["pr", "view", "$number", "--json", FIELDS.clone()])?
+    let .Some(pull) = read(said) else { fail crucibled.read.strange() }
+    let arguments = merging(pull, head, how, stripped(common, repo, number, how)?)
+    if what is .Auto(_) { arguments.push("--auto") }
+    act(common, repo, arguments, "")?
+    if !deletes || pull.branch == "" { return "" }
+    // It is merged. A branch that stays is no reason to say otherwise.
+    delete_branch(common, repo, pull.branch) catch { crucibled.Refusal { message, .. } => return "the branch of #$number stays: $message" }
+    ""
+}
+
+/// Merges the pull request of the branch that is checked out.
+pub fn merge(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, how: crucibled.forge.Merging)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let body = stripped(common, repo, number, how)?
+    if head == "" { fail crucibled.conflict("the last commit of the pull request is not known") }
+    let .Pull(pull) = pull(common, repo) else { fail crucibled.conflict("the pull request was not found") }
+    if pull.number != number { fail crucibled.conflict("the branch has another pull request now") }
+    act_here(common, repo, merging(pull, head, how, body), "")?
+}
+
+/// What GitHub would write below the title of the merge, without the lines that name an agent as an author, if there are
+/// any. Nothing is merged if it cannot be asked, since they would be in there then.
+priv fn stripped(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, how: crucibled.forge.Merging) -> Option<str>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    // The commits stay as they are.
+    if !repo.about.strip || how == .Rebase { return .None }
+    let ran = gh(common, repo, [graph(WORDS, number, ["-f", if how == .Squash { "way=SQUASH" } else { "way=MERGE" }])])
+    left(json(ran[0])?)
+}
+
+fn left(said: std.json.Value) -> Option<str> {
+    let .Some(usual) = crucibled.read.some(said, "data.repository.pullRequest.viewerMergeBodyText") else { return .None }
+    // A queue writes its own words, whatever one says.
+    let left = crucibled.credits.without_credits(usual)
+    if crucibled.read.is_true(said, "data.repository.pullRequest.isMergeQueueEnabled") || left == usual { .None } else { .Some(left) }
+}
+
+/// Without a `body` GitHub writes what the repository wants there.
+fn merging(pull: crucibled.forge.Pull, head: str, how: crucibled.forge.Merging, body: Option<str>) -> Vec<str> {
+    let way = match how { .Squash => "--squash", .Merge => "--merge", .Rebase => "--rebase" }
+    let arguments: Vec<str> = ["pr", "merge", "${pull.number}", way, "--match-head-commit", head.clone()]
+    if body is .Some(it) { arguments.append_move(["--body", it.clone()]) }
+    arguments
+}
+
+/// Makes a repository, such as `owner/name`.
+pub fn make(common: crucibled.common.Common, repo: crucibled.forge.Repo, name: str, private: bool) -> crucibled.forge.Made needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    // Not an option, whatever it begins with.
+    let name = "github.com/$name"
+    act_here(common, repo, ["repo", "create", name.clone(), if private { "--private" } else { "--public" }], "")?
+    let said = ask(common, repo, ["repo", "view", name, "--json", "nameWithOwner,url,sshUrl"])?
+    let page = crucibled.read.text(said, "url")
+    crucibled.forge.Made { name: crucibled.read.text(said, "nameWithOwner"), https: "$page.git", ssh: crucibled.read.text(said, "sshUrl"), page }
+}

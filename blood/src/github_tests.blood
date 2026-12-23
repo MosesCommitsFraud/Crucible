@@ -1,0 +1,103 @@
+namespace crucibled.github
+
+test "a pull request is read with how its checks went" {
+    let run = "{\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\"},{\"status\":\"COMPLETED\",\"conclusion\":\"SKIPPED\"},{\"status\":\"QUEUED\",\"conclusion\":\"\"},{\"status\":\"IN_PROGRESS\",\"conclusion\":\"\"},{\"status\":\"COMPLETED\",\"conclusion\":\"FAILURE\"},{\"status\":\"COMPLETED\",\"conclusion\":\"CANCELLED\"},{\"state\":\"SUCCESS\"},{\"state\":\"PENDING\"},{\"state\":\"ERROR\"}"
+    let said = json_of("{\"number\":372,\"title\":\"Lay out\",\"url\":\"https://example.org/pull/372\",\"state\":\"OPEN\",\"isDraft\":false,\"baseRefName\":\"main\",\"headRefOid\":\"c0ffee\",\"mergeable\":\"CONFLICTING\",\"statusCheckRollup\":[$run]}")
+    let .Some(pull) = read(said) else { assert false; return }
+    assert pull.number == 372 && pull.title == "Lay out" && pull.state == .Open && pull.checks == crucibled.forge.Checks { passed: 3, failed: 3, pending: 3 }
+    assert pull.base == "main" && pull.head == "c0ffee" && pull.conflicts
+    assert std.text.join(merging(pull, "c0ffee", .Squash, .Some("* One")), "|") == "pr|merge|372|--squash|--match-head-commit|c0ffee|--body|* One"
+    assert std.text.join(merging(pull, "c0ffee", .Rebase, .None), "|") == "pr|merge|372|--rebase|--match-head-commit|c0ffee"
+}
+
+priv fn words(body: str, queue: bool) -> Option<str> { left(json_of("{\"data\":{\"repository\":{\"pullRequest\":{\"isMergeQueueEnabled\":$queue,\"viewerMergeBodyText\":${std.json.encode(body)}}}}}")) }
+
+test "only a merge that would name an agent gets other words" {
+    let credited = "* One\n\nCo-authored-by: Claude <noreply@anthropic.com>"
+    assert words(credited, false) == Option.Some("* One") && words(credited, true) is .None && words("* One", false) is .None
+}
+
+test "a pull request tells its checks and what was said about it" {
+    let checks = "{\"name\":\"Rules\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\",\"detailsUrl\":\"https://a.example/1\"},{\"context\":\"deploy\",\"state\":\"PENDING\",\"targetUrl\":\"file:///etc/passwd\"},{\"name\":\"Tests\",\"status\":\"COMPLETED\",\"conclusion\":\"FAILURE\",\"detailsUrl\":\"\"}"
+    let reviews = "{\"author\":{\"login\":\"bob\"},\"body\":\"\",\"state\":\"APPROVED\",\"submittedAt\":\"1970-01-01T00:00:05Z\"},{\"author\":{\"login\":\"bob\"},\"body\":\"\",\"state\":\"COMMENTED\",\"submittedAt\":\"1970-01-01T00:00:06Z\"}"
+    let about = "\"reviewRequests\":[{\"login\":\"ana\"},{\"name\":\"core-team\"}],\"assignees\":[{\"login\":\"bob\"}],\"labels\":[{\"name\":\"bug\"},{\"name\":\"ui\"}],\"milestone\":{\"title\":\"v1\"}"
+    let detail = read_detail(json_of("{\"body\":\"Why\",\"statusCheckRollup\":[$checks],\"comments\":[{\"author\":{\"login\":\"ada\"},\"body\":\"Later\",\"createdAt\":\"1970-01-01T00:00:09Z\"}],\"reviews\":[$reviews],$about}"))
+    assert detail.body == "Why"
+    assert std.text.join(detail.checks.map { it => "${it.name} ${it.url ?? "-"}" }, ", ") == "Tests -, deploy -, Rules https://a.example/1"
+    assert detail.remarks.len() == 2 && detail.remarks[0].author == "bob" && detail.remarks[0].review == Option.Some(crucibled.forge.Reviewed.Approved) && detail.remarks[1].author == "ada"
+    assert std.text.join(detail.reviewers, " ") == "ana core-team" && std.text.join(detail.assignees, " ") == "bob" && std.text.join(detail.labels, " ") == "bug ui" && detail.milestone == Option.Some("v1")
+}
+
+test "discussions on lines hold their answers and whether they are settled" {
+    let one = "{\"id\":\"T2\",\"isResolved\":true,\"isOutdated\":true,\"path\":\"src/b.rs\",\"line\":null,\"originalLine\":3,\"diffSide\":\"LEFT\",\"comments\":{\"nodes\":[{\"author\":{\"login\":\"ana\"},\"body\":\"Gone since\",\"createdAt\":\"1970-01-01T00:00:08Z\"}]}}"
+    let two = "{\"id\":\"T1\",\"path\":\"src/a.rs\",\"line\":12,\"comments\":{\"nodes\":[{\"author\":{\"login\":\"ana\"},\"body\":\"Rename it\",\"createdAt\":\"1970-01-01T00:00:07Z\"},{\"author\":{\"login\":\"bob\"},\"body\":\"Done\",\"createdAt\":\"1970-01-01T00:00:09Z\"}]}}"
+    let none = "{\"id\":\"T3\",\"path\":\"src/c.rs\",\"line\":1,\"comments\":{\"nodes\":[{\"author\":{\"login\":\"bob\"},\"body\":\" \"}]}}"
+    let found = discussions(json_of("{\"data\":{\"repository\":{\"pullRequest\":{\"reviewThreads\":{\"nodes\":[$one,$two,$none]}}}}}"))
+    assert std.text.join(found.map { it => "${it.id} ${it.line} ${it.settled} ${it.outdated} ${it.removed ?? false}" }, ", ") == "T1 12 false false false, T2 3 true true true"
+    assert std.text.join(found[0].remarks.map { it => "${it.author} ${it.at}" }, ", ") == "ana 7000, bob 9000" && found[0].remarks[1].on == "[\"src/a.rs\",12]"
+}
+
+priv fn flag(facet: crucibled.forge.PullFacet, name: str, on: bool) -> str { edit_flag(crucibled.forge.PullEdit { facet, name: name.clone(), on }) catch { crucibled.Refusal { .. } => "-" } }
+
+test "a change of a pull request takes no name for an option" {
+    assert flag(.Labels, "--repo=x", true) == "--add-label=--repo=x" && flag(.Reviewers, " ana ", false) == "--remove-reviewer=ana"
+    assert flag(.Milestone, "v1", true) == "--milestone=v1" && flag(.Milestone, "", false) == "--remove-milestone"
+    assert flag(.Assignees, " ", true) == "-" && flag(.Labels, "a\nb", true) == "-" && flag(.Reviewers, "ana,bob", true) == "-"
+}
+
+priv fn guards(branch: str, rules: str) -> str { if guarded(json_of(branch), json_of(rules)) is .Some(it) { "${it.pulls_only}" } else { "-" } }
+
+test "a branch is guarded as far as the server says" {
+    let open = "{\"protected\":false,\"protection\":{\"enabled\":false}}"
+    assert guards(open, "[]") == "-" && guards("{\"protected\":true}", "") == "false"
+    assert guards("{\"protected\":true,\"protection\":{\"required_pull_request_reviews\":{}}}", "") == "true"
+    // A rule of the repository holds without the branch itself being protected.
+    assert guards(open, "[{\"type\":\"deletion\"},{\"type\":\"pull_request\"}]") == "true"
+}
+
+test "a review says where each remark belongs" {
+    let remarks: Vec<crucibled.forge.LineRemark> = [
+        crucibled.forge.LineRemark { path: "a.rs", removed: false, from: 3, to: 3, text: "one" }, crucibled.forge.LineRemark { path: "b.rs", removed: true, from: 4, to: 6, text: "more" },
+    ]
+    let one = "{\"path\":\"a.rs\",\"body\":\"one\",\"line\":3,\"side\":\"RIGHT\"}"
+    let two = "{\"path\":\"b.rs\",\"body\":\"more\",\"line\":6,\"side\":\"LEFT\",\"start_line\":4,\"start_side\":\"LEFT\"}"
+    assert review_input("c0ffee", .RequestChanges, "Please", remarks) == "{\"commit_id\":\"c0ffee\",\"event\":\"REQUEST_CHANGES\",\"body\":\"Please\",\"comments\":[$one,$two]}"
+}
+
+test "the log of a job is read without time and colours" {
+    assert readable("Rules\tRun cargo\t2026-12-20T19:19:26.9796161Z \u{1b}[31merror\u{1b}[0m: 2 problems\nplain line") == "── Run cargo\nerror: 2 problems\nplain line"
+    assert readable("j\ts\ta\nj\ts\tb\nj\tt\tc") == "── s\na\nb\n── t\nc"
+}
+
+test "what stands before a merge is read as the server says it" {
+    let pull = "{\"mergeStateStatus\":\"BEHIND\",\"isCrossRepository\":true,\"autoMergeRequest\":{\"mergeMethod\":\"SQUASH\"},\"viewerCanUpdateBranch\":true}"
+    let .Some(it) = merge_box(json_of("{\"data\":{\"repository\":{\"squashMergeAllowed\":true,\"rebaseMergeAllowed\":true,\"deleteBranchOnMerge\":true,\"viewerDefaultMergeMethod\":\"REBASE\",\"pullRequest\":$pull}}}")) else { assert false; return }
+    assert it.state == .Behind && it.ways.len() == 2 && it.ways[0] == .Rebase && it.ways[1] == .Squash && it.auto == Option.Some(crucibled.forge.Merging.Squash)
+    assert it.can_update && !it.can_auto && !it.queued && it.deletes_branch && it.foreign && merge_box(json_of("{}")) is .None
+}
+
+priv fn stood(state: str, draft: bool) -> Option<crucibled.forge.PullState> { if read(json_of("{\"number\":1,\"url\":\"u\",\"state\":\"$state\",\"isDraft\":$draft}")) is .Some(it) { .Some(it.state) } else { .None } }
+
+test "a draft is one until it is merged or closed" {
+    assert stood("OPEN", true) == Option.Some(crucibled.forge.PullState.Draft) && stood("MERGED", true) == Option.Some(crucibled.forge.PullState.Merged) && stood("CLOSED", false) == Option.Some(crucibled.forge.PullState.Closed)
+    assert read(json_of("{\"message\":\"no pull requests found\"}")) is .None
+    assert read(json_of("{\"number\":1,\"url\":\"u\",\"state\":\"MERGED\",\"mergedAt\":\"1970-01-01T00:00:01Z\",\"closedAt\":\"1970-01-01T00:00:02Z\"}")) is .Some(it) && it.ended == Option.Some(1000)
+}
+
+priv fn done_as(it: crucibled.forge.PullAct) -> str { if asked(7, it) is .Some(all) { "${std.text.join(all.arguments, " ")}|${all.input}" } else { "-" } }
+
+test "what is done with a pull request is asked of gh" {
+    assert done_as(.Close { body: "No" }) == "pr close 7|" && done_as(.Draft) == "pr ready 7 --undo|" && done_as(.Rename { title: " --body x " }) == "pr edit 7 --title=--body x|"
+    assert done_as(.Rename { title: " " }) == "-" && done_as(.Comment { body: "\n" }) == "-" && done_as(.Describe { body: "@why" }) == "pr edit 7 --body-file -|@why"
+    assert done_as(.Maintainers { may: false }) == "api -X PATCH repos/{owner}/{repo}/pulls/7 -F maintainer_can_modify=false|"
+    assert done_as(.Rerun { url: "https://github.com/a/b/actions/runs/5/job/61" }) == "run rerun --job 61|" && done_as(.Rerun { url: "https://a.example/61" }) == "-"
+}
+
+test "a remark is changed as what it is" {
+    for (remark, what) in [("IC_1", "updateIssueComment(input: {id: $$id"), ("PRRC_1", "updatePullRequestReviewComment("), ("PRR_1", "updatePullRequestReview(")] {
+        assert std.text.contains(done_as(.Reword { remark: remark.clone(), body: "@x" }), what)
+    }
+    assert done_as(.Reword { remark: "X_1", body: "@x" }) == "-"
+    let react = done_as(.React { remark: "IC_1", kind: .Eyes, on: false })
+    assert std.text.contains(react, "kind=EYES") && std.text.contains(react, "removeReaction(")
+}

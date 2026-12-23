@@ -21,6 +21,10 @@ pub struct Place {
     pub ways: Option<crucibled.writing.Writing> = Option.None,
     /// When what nobody asked for has to wait.
     pub chores: crucibled.overview.Chores = crucibled.overview.Chores {},
+    /// What the user chose for servers, where one may be asked.
+    pub hosts: std.Map<str, crucibled.overview.Host> = std.Map.new(),
+    /// It is another repository of the project, which has to have it.
+    pub belongs: Option<crucibled.servers.Belongs> = Option.None,
 }
 
 /// How something gets along with what else happens in a folder.
@@ -118,6 +122,10 @@ pub enum Then {
     Brought(Vec<crucibled.bygone.Story>),
     /// Something to be seen in the turn that waits.
     Heard(crucibled.state.Heard),
+    /// What a server said about the pull request of a thread, and which are still to be asked about.
+    Looked { thread: str, seen: crucibled.watch.Seen, rest: Vec<crucibled.watch.Look> },
+    /// The rest is for those who run errands, and so is the answer.
+    Next(crucibled.errands.Errand),
 }
 
 /// What can be answered now that the loop has taken this in.
@@ -227,7 +235,7 @@ pub fn way_of(call: str) -> Option<Way> {
         "worktree_setup" | "save_worktree_setup" | "files" | "project_files" | "ignored_files" | "take_file" | "place_file" | "search" | "file" | "file_part" | "create_file" | "move_file" | "save_file" => .Some(.Look),
         "changes" | "compared" => .Some(.Look),
         "changes_since" => .Some(.Recall),
-        "restore" | "discard" | "commit" | "commit_part" | "push" | "catch_up" | "switch" | "init_repository" | "sync" | "go_back" | "remove_worktree" => .Some(.Change),
+        "restore" | "discard" | "commit" | "commit_part" | "push" | "catch_up" | "switch" | "init_repository" | "sync" | "go_back" | "remove_worktree" | "publish" | "open_pull" => .Some(.Change),
         _ => .None,
     }
 }
@@ -236,9 +244,22 @@ pub fn way_of(call: str) -> Option<Way> {
 pub fn is_of_thread(call: str) -> bool {
     match call {
         "outgoing" | "uncommitted" | "files" | "search" | "file" | "file_part" | "create_file" | "move_file" | "save_file" => true,
-        "changes" | "compared" | "changes_since" | "restore" | "discard" | "commit" | "commit_part" | "push" | "catch_up" | "remove_worktree" => true,
+        "changes" | "compared" | "changes_since" | "restore" | "discard" | "commit" | "commit_part" | "push" | "catch_up" | "remove_worktree" | "publish" | "open_pull" => true,
         _ => false,
     }
+}
+
+/// What can be asked about any repository of a project. The rest is about a thread's own folder.
+pub fn is_within(call: str) -> bool {
+    match call {
+        "changes" | "compared" | "outgoing" | "uncommitted" | "commit" | "commit_part" | "push" | "publish" | "catch_up" | "pull" | "open_pull" | "ready_pull" | "merge_pull" => true,
+        _ => false,
+    }
+}
+
+/// Whether the answer may need a server of repositories.
+pub fn asks_server(call: str) -> bool {
+    match call { "outgoing" | "commit" | "commit_part" | "push" | "catch_up" | "publish" | "open_pull" => true, _ => false }
 }
 
 /// Tells the loop what happens meanwhile.
@@ -251,11 +272,11 @@ pub fn tell(results: std.sync.Channel<Done>, bell: crucibled.win.Bell, number: u
 pub fn is_stopped(stops: std.sync.Mutex<Vec<u64>>, number: u64) -> bool { stops.with { mut all => all.contains(number) } }
 
 /// One of them. Ends when there is nothing more to be done and nothing will come.
-pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, bell: crucibled.win.Bell, stops: std.sync.Mutex<Vec<u64>>)
+pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, bell: crucibled.win.Bell, stops: std.sync.Mutex<Vec<u64>>, common: crucibled.common.Common)
     needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     loop {
         let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => return }
-        done.send(move job.carry_out(done, bell, stops))
+        done.send(move job.carry_out(done, bell, stops, common))
         bell.ring()
     }
 }
@@ -263,14 +284,14 @@ pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, bell: cru
 /// The error of a turn that never began, because the command that makes its worktree ready failed.
 priv const SETUP_FAILED: str = "the setup of the worktree failed"
 
-priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: crucibled.win.Bell, stops: std.sync.Mutex<Vec<u64>>) -> Done
+priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: crucibled.win.Bell, stops: std.sync.Mutex<Vec<u64>>, common: crucibled.common.Common) -> Done
     needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let Job { number, place, work, .. } = move job
     match move work {
         .Answer { client, id, call, payload } => {
             let frame = std.bytes.Bytes.new()
             let refused = try {
-                let then = crucibled.answers.answer(call, payload.view_of(), id, place, mut frame)?
+                let then = crucibled.answers.answer(common, call, payload.view_of(), id, place, mut frame)?
                 return Done { number, client, frame, then }
             } catch {
                 crucibled.Refusal { kind, message, reason } => {
@@ -328,7 +349,7 @@ priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: cruc
             let said = try {
                 crucibled.terminals.put(file, text)?
                 ""
-            } catch { std.sys.IoError { kind, .. } => "a terminal was not kept: $kind" }
+            } catch { crucibled.Refusal { message, .. } => "a terminal was not kept: $message" }
             Done { number, said }
         },
         .Clear => {

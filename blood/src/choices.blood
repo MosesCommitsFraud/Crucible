@@ -1,21 +1,16 @@
-/// What the user chose for the texts that models write, for models and for teams, each in a file of its own.
+/// What the user chose for the texts that models write, and the services that only write.
 namespace crucibled.choices
 
 pub struct Choices {
     pub folder: str,
     pub writing: crucibled.writing.Writing,
-    pub classes: crucibled.classes.Classes,
     pub generators: crucibled.generators.Generators,
-    pub tasks: crucibled.tasks.Tasks,
-    pub templates: crucibled.tasks.Templates,
-    pub quiet: crucibled.tasks.Quiet,
 }
 
 /// All but the services, which only the daemon itself may read.
 pub fn Choices.open(folder: str) -> Choices needs { std.sys.Fs } {
     Choices {
-        folder: folder.clone(), writing: crucibled.writing.open(folder), classes: crucibled.classes.Classes.open(folder), generators: crucibled.generators.Generators.none(folder),
-        tasks: crucibled.tasks.Tasks.open(folder), templates: crucibled.tasks.Templates.open(folder), quiet: crucibled.tasks.Quiet.open(folder),
+        folder: folder.clone(), writing: crucibled.writing.open(folder), generators: crucibled.generators.Generators.none(folder),
     }
 }
 
@@ -26,16 +21,11 @@ pub fn keep(file: str, text: str) needs { std.sys.Fs } fails { crucibled.Refusal
     }
 }
 
-priv fn thread_in(m: std.json.Cursor) -> str fails { std.json.Bad, std.Malformed } { crucibled.model.id(m.field("thread")?.as_str()?)? }
-
-priv fn project_in(m: std.json.Cursor) -> Option<str> fails { std.json.Bad, std.Malformed } {
-    let .Some(it) = m.opt_str("project")? else { return .None }
-    .Some(crucibled.model.id(it)?)
-}
-
 /// How texts are written and who writes them now.
-priv fn writing(agents: crucibled.agents.Agents, c: Choices) -> crucibled.agents.Told {
-    let now = c.writing.writers(c.classes, agents.writers(c, .None))
+priv fn writing(agents: crucibled.agents.Agents, engine: crucibled.engine.Engine) -> crucibled.agents.Told {
+    let c = engine.choices
+    let classes = engine.own.tasks.classes()
+    let now = c.writing.writers(classes, agents.writers(c, .None))
     let fields: Vec<(str, str)> = [
         ("writing", std.json.encode(c.writing)), ("writer", std.json.encode(now.writer)), ("forge_writer", std.json.encode(now.forge_writer)),
         ("guide_writer", std.json.encode(now.guide_writer)),
@@ -44,78 +34,31 @@ priv fn writing(agents: crucibled.agents.Agents, c: Choices) -> crucibled.agents
     let projects: std.Map<str, crucibled.writing.Writers> = std.Map.new()
     for it in c.writing.projects.keys() {
         let project = Option.Some(it.clone())
-        projects.insert(it.clone(), c.writing.of(project).writers(c.classes, agents.writers(c, project)))
+        projects.insert(it.clone(), c.writing.of(project).writers(classes, agents.writers(c, project)))
     }
     if projects.len() > 0 { fields.push(("projects", std.json.encode(projects))) }
     .Said { name: "writing", fields }
 }
-
-priv fn tasks(c: Choices) -> crucibled.agents.Told { .Said { name: "tasks", fields: c.tasks.write(c.templates) } }
-
-priv fn done() -> crucibled.agents.Told { .Said { name: "done", fields: [] } }
 
 /// Answers what is asked about them, after a change if there is one.
 pub fn answer(asked: crucibled.messages.Asked, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> crucibled.agents.Told
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     let m = asked.message
     match asked.call {
-        "writing" => writing(agents, engine.choices),
+        "writing" => writing(agents, engine),
         "set_writing" => {
             let new = crucibled.writing.Writing.read(std.text.from_utf8_slice(m.field("writing")?.raw()?)?)?
             new.keep(engine.choices.folder)?
             engine.choices.writing = new
-            writing(agents, engine.choices)
+            writing(agents, engine)
         },
         "switch_generator" => {
             engine.choices.generators.switch(m.field("generator")?.as_str()?, m.field("on")?.as_bool()?)?
-            writing(agents, engine.choices)
+            writing(agents, engine)
         },
         "remove_generator" => {
             engine.choices.generators.forget(m.field("generator")?.as_str()?)?
-            writing(agents, engine.choices)
-        },
-        "model_classes" | "model_class" => {
-            let all = agents.candidates(.None)
-            if asked.call == "model_class" {
-                let class: Option<crucibled.classes.Class> = if m.opt_field("class")? is .Some(it) { .Some(it.decode<crucibled.classes.Class>()?) } else { .None }
-                engine.choices.classes.set(all, m.field("account")?.as_str()?, m.field("model")?.as_str()?, class)?
-            }
-            .Said { name: "model_classes", fields: [("classes", std.json.encode(engine.choices.classes.of(all)))] }
-        },
-        "account_tasks" | "account_tasks_at_once" => {
-            if asked.call == "account_tasks_at_once" { engine.choices.tasks.set_account(m.field("account")?.as_str()?, m.opt_u64("most")?)? }
-            .Said { name: "account_tasks", fields: [("limits", std.json.encode(engine.choices.tasks.per_account))] }
-        },
-        "tasks_at_once" => {
-            engine.choices.tasks.set_most(m.field("most")?.as_u64()?)?
-            done()
-        },
-        "tasks" => tasks(engine.choices),
-        "advised" => {
-            engine.choices.tasks.advise(thread_in(m)?, m.field("on")?.as_bool()?)?
-            tasks(engine.choices)
-        },
-        "team" => {
-            let thread = thread_in(m)?
-            let team: Option<crucibled.tasks.Team> = if m.opt_field("team")? is .Some(it) { .Some(it.decode<crucibled.tasks.Team>()?) } else { .None }
-            let template = m.opt_str("template")?
-            let project: Option<str> = if engine.state.threads.get_view(thread) is .Some(kept) { kept.it.project.clone() } else { .None }
-            if template is .Some(name) {
-                let .Some(found) = engine.choices.templates.find(name, project) else { fail crucibled.Refusal { kind: "not_found", message: "there is no template $name" } }
-                team = .Some(found.base)
-            }
-            engine.choices.tasks.set_team(thread, team)?
-            engine.choices.templates.choose(thread, template)?
-            tasks(engine.choices)
-        },
-        "team_templates" | "save_team_template" | "remove_team_template" => {
-            if asked.call == "save_team_template" { engine.choices.templates.set(m.field("template")?.decode<crucibled.tasks.Template>()?)? }
-            if asked.call == "remove_team_template" { engine.choices.templates.remove(m.field("name")?.as_str()?, project_in(m)?)? }
-            .Said { name: "team_templates", fields: [("templates", engine.choices.templates.write())] }
-        },
-        "pause_agents" => {
-            for it in engine.choices.quiet.pause(engine.choices.folder, m.field("paused")?.as_bool()?)? { engine.pass_on(it) }
-            done()
+            writing(agents, engine)
         },
         _ => .NotMine,
     }

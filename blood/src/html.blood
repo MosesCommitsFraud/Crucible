@@ -1,0 +1,112 @@
+/// Texts that a server keeps as a page, as the text a window shows.
+namespace crucibled.html
+
+/// Only what texts of people have in them: paragraphs, lists, links, bold words and code.
+pub fn plain(page: str) -> str {
+    let said = std.bytes.Bytes.new()
+    let links: Vec<(u64, str)> = []
+    let at = 0u64
+    while at < page.len() {
+        let opens = std.text.find_byte_in(page, at, page.len(), '<')
+        said.push_str(signs(page[at..opens].clone()))
+        if opens == page.len() { break }
+        let end = std.text.find_byte_in(page, opens, page.len(), '>')
+        if end == page.len() {
+            said.push_str(signs(page[opens..page.len()].clone()))
+            break
+        }
+        let closes = page.byte(opens + 1) == '/'
+        let tag = page[(if closes { opens + 2 } else { opens + 1 })..end].clone()
+        at = end + 1
+        let name = std.text.lower(tag[0..std.text.find_byte_from(tag, 0, { it => it == ' ' || it == '/' || it == '\n' }) ?? tag.len()])
+        match name {
+            "br" => said.push_byte('\n'),
+            "p" | "div" | "ul" | "ol" | "h1" | "h2" | "h3" | "h4" | "pre" | "tr" | "blockquote" => ends(mut said),
+            "li" => if !closes {
+                ends(mut said)
+                said.push_str("- ")
+            },
+            "b" | "strong" => said.push_str("**"),
+            "code" => said.push_byte('`'),
+            "a" => if !closes { links.push((said.len(), address(tag))) } else if links.len() > 0 {
+                let (start, link) = links[links.len() - 1].clone()
+                links.truncate(links.len() - 1)
+                if link == "" { continue }
+                let shown = std.text.from_utf8_lossy(said.view_range(start, said.len()))
+                if shown != link {
+                    said.truncate(start)
+                    said.push_str("[$shown]($link)")
+                }
+            },
+            "style" | "script" => if !closes { at = std.text.find_sub_in(page, at, page.len(), "</") ?? page.len() },
+            _ => (),
+        }
+    }
+    let lines = std.text.lines(said.into_str_lossy()).map { it => std.text.trim_end(it) }
+    let kept: Vec<str> = []
+    // One empty line is enough.
+    for it in lines { if it != "" || kept.len() > 0 && kept[kept.len() - 1] != "" { kept.push(it.clone()) } }
+    std.text.trim(std.text.join(kept, "\n"))
+}
+
+/// A new line, unless there is one.
+priv fn ends(mut said: std.bytes.Bytes) { if said.len() > 0 && said.byte(said.len() - 1) != '\n' { said.push_byte('\n') } }
+
+/// Where a link leads, or nothing.
+priv fn address(tag: str) -> str {
+    let .Some((_, rest)) = crucibled.git.cut(tag, "href=\"") else { return "" }
+    let it = signs(std.text.split(rest, "\"")[0])
+    if std.text.starts_with(it, "http") { it } else { "" }
+}
+
+/// The signs that a page writes as words.
+priv fn signs(said: str) -> str {
+    if !std.text.contains(said, "&") { return said.clone() }
+    let all = std.bytes.Bytes.new()
+    let at = 0u64
+    while at < said.len() {
+        let end = if said.byte(at) == '&' { std.text.find_byte_in(said, at, if at + 12 < said.len() { at + 12 } else { said.len() }, ';') } else { said.len() }
+        if said.byte(at) == '&' && end < said.len() && end < at + 12 && sign(said[at + 1..end]) is .Some(it) {
+            all.push_str(it)
+            at = end + 1
+        } else {
+            all.push_byte(said.byte(at))
+            at += 1
+        }
+    }
+    all.into_str_lossy()
+}
+
+priv fn sign(name: str) -> Option<str> {
+    match name {
+        "amp" => return .Some("&"),
+        "lt" => return .Some("<"),
+        "gt" => return .Some(">"),
+        "quot" => return .Some("\""),
+        "apos" => return .Some("'"),
+        "nbsp" => return .Some(" "),
+        _ => (),
+    }
+    if name.len() < 2 || name.byte(0) != '#' { return .None }
+    let hex = name.byte(1) == 'x' || name.byte(1) == 'X'
+    let number = std.num.parse_i64_radix(name[(if hex { 2 } else { 1 })..name.len()].clone(), if hex { 16 } else { 10 }) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    if number < 0 || number > 0x10ffff || number >= 0xd800 && number < 0xe000 { return .None }
+    let (it, all) = (number.to_u64(), std.bytes.Bytes.new())
+    if it < 0x80 { all.push_byte(it.to_u8()) } else {
+        if it < 0x800 { all.push_byte((0xc0 + it / 64).to_u8()) } else {
+            if it < 0x10000 { all.push_byte((0xe0 + it / 4096).to_u8()) } else {
+                all.push_byte((0xf0 + it / 262_144).to_u8())
+                all.push_byte((0x80 + it / 4096 % 64).to_u8())
+            }
+            all.push_byte((0x80 + it / 64 % 64).to_u8())
+        }
+        all.push_byte((0x80 + it % 64).to_u8())
+    }
+    .Some(all.into_str_lossy())
+}
+
+test "a page is read as a text" {
+    let page = "<div>It <b>crashes</b> &amp; burns&nbsp;&#8230;</div><div><br></div><ul><li>one</li><li>two <a href=\"https://a.b/?x=1&amp;y=2\">here</a></li></ul><p><a href=\"https://a.b\">https://a.b</a></p>"
+    assert plain(page) == "It **crashes** & burns \u{2026}\n\n- one\n- two [here](https://a.b/?x=1&y=2)\nhttps://a.b"
+    for (page, text) in [("a < b & c &unknown; &", "a < b & c &unknown; &"), ("<style>p { color: red }</style>Text", "Text"), ("", ""), ("&\u{e4}\u{f6}\u{fc}\u{e4}\u{f6}\u{fc}\u{e4}", "&\u{e4}\u{f6}\u{fc}\u{e4}\u{f6}\u{fc}\u{e4}"), ("&#x1F600;&#x20ac;&#xd800;", "\u{1f600}\u{20ac}&#xd800;")] { assert plain(page) == text }
+}

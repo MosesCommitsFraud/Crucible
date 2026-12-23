@@ -50,6 +50,9 @@ pub linear struct Engine {
     pub firsts: Vec<First>,
     /// Folders that nobody needs any more.
     pub trash: Vec<str>,
+    /// What the tools of agents need.
+    pub own: crucibled.own.Own,
+    pub mcp: crucibled.mcp.Mcp,
     /// Worktrees that go with their threads.
     pub dropped: Vec<crucibled.storage.Dropped>,
     /// A turn has ended since builds were measured.
@@ -62,7 +65,7 @@ pub fn Engine.open(folder: str, log: str) -> Engine needs { std.sys.Fs, std.sys.
     let store = crucibled.store.Store.open(folder, now())?
     errdefer crucibled.store.Store.close(move store)
     let state = store.load()?
-    Engine { state, store: move store, folder: folder.clone(), home: "", log: log.clone(), news: [], broken: false, todo: [], moments: [], fates: [], accounts: [], choices: crucibled.choices.Choices.open(folder), firsts: [], trash: [], dropped: [], worked: false, ids: crucibled.model.Ids.new() }
+    Engine { state, store: move store, folder: folder.clone(), home: "", log: log.clone(), news: [], broken: false, todo: [], moments: [], fates: [], accounts: [], choices: crucibled.choices.Choices.open(folder), firsts: [], trash: [], dropped: [], worked: false, own: crucibled.own.Own.open(folder), mcp: crucibled.mcp.Mcp.new(), ids: crucibled.model.Ids.new() }
 }
 
 pub fn Engine.close(move e: Engine) needs { std.sys.Fs } {
@@ -147,12 +150,7 @@ pub fn Engine.change(mut e: Engine, why: str, move command: crucibled.state.Comm
 }
 
 pub fn Engine.order(mut e: Engine, why: str, move order: crucibled.state.Order) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
-    try {
-        let around = e.around(order)?
-        e.ids.renew()
-        let decision = e.state.follow(now(), mut e.ids, order, around)?
-        e.step(.None, decision)?
-    } catch {
+    try { e.give(order)? } catch {
         crucibled.Refusal { message, .. } => crucibled.log.note(e.log, "$why: $message"),
         std.Malformed { .. } => (),
         std.json.Bad { .. } => (),
@@ -203,6 +201,14 @@ priv fn Engine.around(mut e: Engine, order: crucibled.state.Order) -> crucibled.
         _ => (),
     }
     around
+}
+
+/// Gives an order that comes from nobody but the daemon.
+fn Engine.give(mut e: Engine, move order: crucibled.state.Order) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.Malformed, std.json.Bad } {
+    let around = e.around(order)?
+    e.ids.renew()
+    let decision = e.state.follow(now(), mut e.ids, order, around)?
+    e.step(.None, decision)?
 }
 
 /// With what was said in a thread whose agent can go on from any point of it.

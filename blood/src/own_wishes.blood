@@ -1,0 +1,369 @@
+/// Tasks for new threads, the advisor of a thread and messages from one agent to another. As in Rust
+/// (`apps/daemon/src/own.rs`, `engine.rs` and `engine/agents.rs`).
+namespace crucibled.own
+
+/// How many questions an advisor answers until the user writes again.
+priv const MOST_ADVICE: u64 = 3
+/// How often a chain of messages is passed on until the user writes again.
+priv const MOST_HOPS: u64 = 8
+/// How many of the newest messages an advisor gets.
+priv const NEWEST: u64 = 10
+
+fn refused(said: str) -> crucibled.Refusal { crucibled.Refusal { kind: "not_allowed", message: said.clone() } }
+
+/// What a new thread of an agent is to be.
+struct TaskWish {
+    title: str,
+    task: str,
+    worktree: bool,
+    account: Option<str>,
+    model: Option<str>,
+    kind: Option<str>,
+    mode: Option<crucibled.model.Mode>,
+    effort: Option<str>,
+    /// It goes on apart from the one that starts it, and is no task of it.
+    apart: bool,
+}
+
+/// What `task_start` and `thread_start` are asked for.
+fn TaskWish.of(given: Given, apart: bool) -> TaskWish fails { crucibled.Refusal } {
+    let kind = given.text("kind")
+    if kind is .Some(it) && kind_at(it) is .None { fail crucibled.invalid("kind is one of search, light, normal and hard") }
+    let mode: Option<crucibled.model.Mode> = .None
+    if given.text("mode") is .Some(it) {
+        mode = mode_called(it)
+        if mode is .None { fail crucibled.invalid("mode is one of read_only, supervised, accept_edits, automatic and full") }
+    }
+    let wrong = crucibled.invalid("a task needs a title and what to do")
+    let title = given.text("title") ?? fail wrong
+    let task = given.text("task") ?? fail wrong
+    TaskWish { title, task, worktree: given.yes("worktree"), account: given.text("account"), model: given.text("model"), kind, mode, effort: given.text("effort"), apart }
+}
+
+/// What a new thread runs with: another account than that of its parent, what its kind of task chose, and the rest.
+struct Runs { other: Option<str>, classed: Option<(str, str)>, model: Option<str>, mode: crucibled.model.Mode }
+
+priv fn account_of(all: Vec<crucibled.agents.Seen>, id: str) -> Option<crucibled.agents.Seen> { all.find { it => it.id == id } }
+
+/// Whether the account takes this effort for the model, or for the one it takes by itself.
+fn effort_fits(account: crucibled.agents.Seen, model: Option<str>, effort: str) fails { crucibled.Refusal } {
+    let efforts = account.efforts.clone()
+    if model is .Some(id) && account.models.find({ it => it.id == id }) is .Some(it) && it.efforts.len() > 0 { efforts = it.efforts.clone() }
+    if !efforts.contains(effort) { fail crucibled.invalid("effort is one of: ${std.text.join(efforts, ", ")}") }
+}
+
+fn has_model(account: crucibled.agents.Seen, model: str) -> bool { account.models.any { it => it.id == model } }
+
+fn thread_in(state: crucibled.state.State, id: str) -> crucibled.model.Thread fails { crucibled.Refusal } {
+    if state.threads.get_view(id) is .Some(kept) { kept.it.clone() } else { fail crucibled.Refusal.because(.NoThread) }
+}
+
+/// What a new thread of an agent would run with, or why it may not start one like this.
+fn wished(engine: crucibled.engine.Engine, accounts: Vec<crucibled.agents.Seen>, from: str, wish: TaskWish) -> Runs fails { crucibled.Refusal } {
+    engine.own.only_reads(from)?
+    let parent = thread_in(engine.state, from)?
+    if wish.worktree && parent.project is .None { fail crucibled.invalid("a worktree needs a thread in a project") }
+    let wanted = wish.mode ?? parent.mode
+    if wider(wanted, parent.mode) { fail refused("it may not do more without asking than the thread that starts it") }
+    // Another account brings its own models: the parent's would mean nothing there.
+    let other: Option<str> = .None
+    if wish.account is .Some(id) && id != parent.account {
+        if !(account_of(accounts, id) is .Some(it) && it.is_usable()) { fail crucibled.invalid("there is no usable account $id") }
+        other = .Some(id.clone())
+    }
+    // A kind of task without an account takes the first model of its class that may work as the parent may.
+    let classed: Option<(str, str)> = .None
+    if wish.kind is .Some(kind) && wish.account is .None && wish.model is .None {
+        let classes: Vec<ModelClass> = []
+        // One of the user's own templates names a class first, and those of its base come after it.
+        if engine.own.tasks.templated(from, parent.project) is .Some(it) && kind_at(kind) is .Some(at) && at < it.workers.len() { classes.push(it.workers[at]) }
+        classes.append_move(move classes_for(kind, engine.own.tasks.team(from)))
+        for class in classes { if classed is .None { classed = engine.own.tasks.pick(accounts, class, wanted, .None) } }
+        if classed is .Some((account, _)) && account != parent.account { other = .Some(account.clone()) }
+    }
+    let chosen = other.clone() ?? parent.account.clone()
+    // One that goes on apart from this thread is no subagent, and the user agreed to it.
+    if !wish.apart {
+        engine.own.tasks.may_start(engine.state, from)?
+        engine.own.tasks.account_allows(engine.state, chosen)?
+    }
+    if wish.model is .Some(model) && !(account_of(accounts, chosen) is .Some(it) && has_model(it, model)) { fail crucibled.invalid("the account $chosen has no model $model") }
+    let model = parent.model.clone()
+    if classed is .Some((_, it)) { model = .Some(it.clone()) } else if wish.model is .Some(_) { model = wish.model.clone() } else if other is .Some(_) { model = .None }
+    if wish.mode is .Some(_) || wish.effort is .Some(_) {
+        let .Some(account) = account_of(accounts, chosen) else { fail crucibled.invalid("there is no usable account $chosen") }
+        if wish.mode is .Some(_) && !account.modes.contains(wanted) { fail crucibled.invalid("the account $chosen does not know this mode, see list_accounts") }
+        if wish.effort is .Some(effort) { effort_fits(account, model, effort)? }
+    }
+    Runs { other, classed, model, mode: wanted }
+}
+
+/// The branch of a subagent's worktree: its title in a few plain words, and part of its id, so that two of the same name
+/// do not meet.
+fn task_branch(title: str, child: str) -> str {
+    let words = ""
+    for (_, it) in std.text.char_indices(std.text.lower(title)) {
+        let plain = it >= 'a' && it <= 'z' || it >= '0' && it <= '9'
+        if plain { words.push_scalar(it) } else { words.push(" ") }
+    }
+    let name = std.text.join(std.text.split_whitespace(words), "-")
+    if name.len() > 40 { name = std.text.trim_bytes(name[0..40].clone(), { it => it == '-' }) }
+    let short = child[child.len() - 6..child.len()].clone()
+    if name == "" { "task/$short" } else { "task/$name-$short" }
+}
+
+/// Has a new thread made, with what is to be said of it if that is there.
+priv fn make(mut engine: crucibled.engine.Engine, id: str, parent: crucibled.model.Thread, account: str, model: Option<str>, effort: Option<str>, mode: crucibled.model.Mode, branch: Option<str>)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let base: Option<str> = if branch is .None { .None } else if parent.branch is .Some(it) { .Some(it.clone()) } else { parent.base.clone() }
+    run(mut engine, [
+        ("command", "\"create_thread\""), ("id", std.json.encode(id)), ("project", std.json.encode(parent.project)), ("account", std.json.encode(account)),
+        ("workdir", std.json.encode(parent.workdir)), ("branch", std.json.encode(branch)), ("base", std.json.encode(base)), ("model", std.json.encode(model)),
+        ("effort", std.json.encode(effort)), ("mode", std.json.encode(mode)),
+    ])?
+}
+
+priv fn set_extras(mut engine: crucibled.engine.Engine, thread: str, extras: std.Map<str, str>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    if extras.len() > 0 { run(mut engine, [("command", "\"set_extras\""), ("thread", std.json.encode(thread)), ("extras", std.json.encode(extras))])? }
+}
+
+fn rename(mut engine: crucibled.engine.Engine, thread: str, title: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    run(mut engine, [("command", "\"rename\""), ("thread", std.json.encode(thread)), ("title", std.json.encode(title))])?
+}
+
+fn send(mut engine: crucibled.engine.Engine, to: str, text: str, files: Vec<crucibled.model.Attachment>, urgent: bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    run(mut engine, [
+        ("command", "\"send\""), ("thread", std.json.encode(to)), ("text", std.json.encode(text)), ("attachments", std.json.encode(files)),
+        ("delivery", if urgent { "\"steer\"" } else { "\"queue\"" }),
+    ])?
+}
+
+/// Starts the new thread, and says which one it is and what the agent hears of it.
+fn start_task(mut engine: crucibled.engine.Engine, accounts: Vec<crucibled.agents.Seen>, from: str, wish: TaskWish) -> (str, str)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let runs = wished(engine, accounts, from, wish)?
+    let parent = thread_in(engine.state, from)?
+    let child = engine.own.new_id()
+    let same = runs.other is .None && runs.model == parent.model
+    let effort: Option<str> = if wish.effort is .Some(it) { .Some(it.clone()) } else if same { parent.effort.clone() } else { .None }
+    let branch: Option<str> = if wish.worktree { .Some(task_branch(wish.title, child)) } else { .None }
+    make(mut engine, child, parent, runs.other.clone() ?? parent.account.clone(), runs.model, effort, runs.mode, branch)?
+    if runs.other is .None && runs.classed is .None { set_extras(mut engine, child, parent.extras)? }
+    if parent.work_on is .Some(on) { run(mut engine, [("command", "\"work_on\""), ("thread", std.json.encode(child)), ("on", std.json.encode(on))])? }
+    if !wish.apart { engine.own.tasks.add(from, child)? }
+    rename(mut engine, child, wish.title)?
+    let _ = engine.own.hop(from, child)?
+    let title = title_or(parent.title, "(no title)")
+    let text = if wish.apart { wish.task.clone() } else {
+        "Task from the agent of the thread \"$title\" (id $from), not from the user. When it is done, report the result with the tool task_report.\n\n${wish.task}"
+    }
+    send(mut engine, child, text, [], false)?
+    let place = if engine.state.threads.get_view(child) is .Some(kept) && kept.it.branch is .Some(it) { " on the branch $it" } else { "" }
+    if runs.classed is .Some((account, model)) { place.push(" with $model of $account") }
+    (child, if wish.apart { "The thread $child works$place." } else { "The task runs in the thread $child$place. Its result comes as a message." })
+}
+
+/// The tasks of a thread, one a line.
+fn tasks_said(state: crucibled.state.State, children: Vec<str>) -> str {
+    let lines: Vec<str> = []
+    for id in children {
+        let .Some(kept) = state.threads.get_view(id) else { continue }
+        lines.push("- ${title_or(kept.it.title, "(no title)")} (${if state.works(id) { "working" } else { called(kept.it.state) }}), id $id")
+    }
+    if lines.len() == 0 { "No tasks yet." } else { std.text.join(lines, "\n") }
+}
+
+/// Stops the thread and every task below it, the lowest first.
+fn stop_with_tasks(mut engine: crucibled.engine.Engine, thread: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let all = engine.own.tasks.descendants(thread)
+    for i in 0..all.len() { stop(mut engine, all[all.len() - 1 - i]) }
+    stop(mut engine, thread)
+}
+
+fn stop(mut engine: crucibled.engine.Engine, thread: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    run(mut engine, [("command", "\"stop\""), ("thread", std.json.encode(thread))]) catch { crucibled.Refusal { .. } => () }
+}
+
+/// An advisor only reads: it passes nothing on and gives no tasks.
+fn Own.only_reads(o: Own, thread: str) fails { crucibled.Refusal } {
+    let advises = false
+    o.advisors.for_each { _, it => if it.0 == thread { advises = true } }
+    if advises { fail refused("an advisor only reads and advises") }
+}
+
+/// Passes a message on: `to` gets one hop more than `from` had.
+fn Own.hop(mut o: Own, from: str, to: str) -> u64 fails { crucibled.Refusal } {
+    let next = (o.hops.get_cloned(from) ?? 0) + 1
+    if next > MOST_HOPS { fail refused("this chain of messages was passed on $MOST_HOPS times: wait until the user writes") }
+    o.hops.put(to.clone(), std.num.max(o.hops.get_cloned(to) ?? 0, next))
+    next
+}
+
+/// The user wrote, so agents may pass messages on and ask again.
+fn Own.user_wrote(mut o: Own, thread: str) {
+    o.hops.retain { it, _ => it != thread }
+    if o.advisors.get_cloned(thread) is .Some((advisor, _)) { let _ = o.advisors.put(thread.clone(), (advisor, 0)) }
+}
+
+/// The title of the thread `from`, if it may reach `to`: another thread of the same project that is not put away.
+fn peer(state: crucibled.state.State, from: str, to: str) -> str fails { crucibled.Refusal } {
+    let sender = thread_in(state, from)?
+    let other = thread_in(state, to)?
+    if from == to { fail crucibled.invalid("this is the thread itself") }
+    if other.project != sender.project || other.state == .Archived { fail refused("only threads of the same project that are not archived") }
+    title_or(sender.title, "(no title)")
+}
+
+/// The title of `to` if it may do more without asking than `from`. The one that gave `from` its task expects to hear
+/// from it.
+fn beyond(engine: crucibled.engine.Engine, from: str, to: str) -> Option<str> fails { crucibled.Refusal } {
+    engine.own.only_reads(from)?
+    let _ = peer(engine.state, from, to)?
+    let (sender, other) = (thread_in(engine.state, from)?, thread_in(engine.state, to)?)
+    if wider(other.mode, sender.mode) && engine.own.tasks.parent_of(from) != Option.Some(to.clone()) { .Some(title_or(other.title, "(no title)")) } else { .None }
+}
+
+/// Brings a message of one agent to another. An urgent one goes into the running turn, where the provider allows that.
+fn relay(mut engine: crucibled.engine.Engine, from: str, to: str, text: str, urgent: bool, files: Vec<crucibled.model.Attachment>) -> str
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let title = peer(engine.state, from, to)?
+    let hops = engine.own.hop(from, to)?
+    let text = "Message from the agent of the thread \"$title\" (id $from), not from the user:\n\n$text"
+    if engine.own.quiet.paused {
+        engine.own.quiet.held.push(Held { from: from.clone(), to: to.clone(), text, files: files.clone() })
+        engine.own.keep_quiet()?
+        return "Held: the user paused the messages between agents. It goes out once they let them go on."
+    }
+    send(mut engine, to, text, files, urgent)?
+    "Sent. This chain was passed on $hops of at most $MOST_HOPS times."
+}
+
+/// Whether the user paused the messages between agents, and those that wait meanwhile.
+@derive(std.Json)
+pub struct Quiet { pub paused: bool, pub held: Vec<Held> }
+
+/// A message from one agent to another, already marked as from an agent.
+@derive(std.Json)
+pub struct Held { from: str, to: str, text: str, @std.Json(omit_empty: true, default: true) files: Vec<crucibled.model.Attachment> }
+
+priv const QUIET: str = "agents-paused.json"
+
+fn Quiet.open(folder: str) -> Quiet needs { std.sys.Fs } {
+    let it: Option<Quiet> = stored(folder, QUIET)
+    it ?? Quiet { paused: false, held: [] }
+}
+
+fn Own.keep_quiet(o: Own) needs { std.sys.Fs } fails { crucibled.Refusal } { keep(o.folder, QUIET, std.json.encode_pretty(o.quiet))? }
+
+/// Going on brings what waited where it was to go, the oldest first.
+fn pause(mut engine: crucibled.engine.Engine, paused: bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    engine.own.quiet.paused = paused
+    let free: Vec<Held> = if paused { [] } else { move std.mem.take(mut engine.own.quiet.held) }
+    engine.own.keep_quiet()?
+    for it in free {
+        send(mut engine, it.to, it.text, it.files, false) catch {
+            crucibled.Refusal { message, .. } => crucibled.log.note(engine.log, "a message from thread ${it.from} to ${it.to} was lost: $message"),
+        }
+    }
+}
+
+/// The newest messages of a conversation, the oldest of them first.
+fn recent(items: Vec<crucibled.model.Item>) -> str {
+    let said: Vec<str> = []
+    for it in items {
+        if it.kind is .User { text, .. } { said.push("User: ${crucibled.quotes.without(text)}") }
+        if it.kind is .Text { text } { said.push("Agent: $text") }
+    }
+    if said.len() == 0 { return "No messages yet." }
+    std.text.join(said.slice(if said.len() > NEWEST { said.len() - NEWEST } else { 0 }, said.len()), "\n\n")
+}
+
+/// Asks the advisor of `from`, which is made with the first question: a thread that may change nothing. Returns it.
+fn advise(mut engine: crucibled.engine.Engine, accounts: Vec<crucibled.agents.Seen>, from: str, question: str, named: Option<str>) -> str
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    engine.own.only_reads(from)?
+    let asker = thread_in(engine.state, from)?
+    let known = engine.own.advisors.get_cloned(from)
+    if known is .Some((it, _)) && !engine.state.threads.contains(it) { known = .None }
+    if known is .Some((_, asked)) && asked >= MOST_ADVICE { fail refused("the advisor was asked $asked times since the user wrote: decide yourself or ask the user") }
+    let (advisor, asked) = known ?? (new_advisor(mut engine, accounts, asker, named)?, 0)
+    if engine.state.works(advisor) { fail crucibled.conflict("the advisor still answers the last question") }
+    let said = recent(engine.said(from).1)
+    let how = if asked == 0 { ADVISES } else { "" }
+    send(mut engine, advisor, "${how}Question from the agent of the thread \"${title_or(asker.title, "(no title)")}\" (id $from). Its newest messages:\n\n$said\n\nQuestion: $question", [], false)?
+    engine.own.advisors.put(from.clone(), (advisor.clone(), asked + 1))
+    advisor
+}
+
+priv const ADVISES: str = "You advise the agent of another thread, not the user. You may read the project but change nothing. Answer in under 700 tokens with three parts: what you think, the next step, the greatest risk.\n\n"
+
+/// Unless the agent names an account, the first strong model that can be held to reading.
+priv fn new_advisor(mut engine: crucibled.engine.Engine, accounts: Vec<crucibled.agents.Seen>, asker: crucibled.model.Thread, named: Option<str>) -> str
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let tasks = engine.own.tasks
+    // A thorough team asks another provider first, for a view of its own.
+    let elsewhere = tasks.team(asker.id) == Option.Some(Team.Thorough) || tasks.templated(asker.id, asker.project) is .Some(it) && it.advisor_elsewhere
+    let strong: Option<(str, str)> = .None
+    if named is .None {
+        if elsewhere {
+            let provider: Option<str> = if account_of(accounts, asker.account) is .Some(it) { .Some(it.provider.clone()) } else { .None }
+            strong = tasks.pick(accounts, .Strong, .ReadOnly, provider)
+        }
+        if strong is .None { strong = tasks.pick(accounts, .Strong, .ReadOnly, .None) }
+    }
+    let chosen = if strong is .Some((account, _)) { account.clone() } else { named.clone() ?? asker.account.clone() }
+    let found = account_of(accounts, chosen)
+    if !(found is .Some(it) && it.is_usable()) { fail crucibled.invalid("there is no usable account $chosen") }
+    if !(found is .Some(it) && it.modes.contains(crucibled.model.Mode.ReadOnly)) { fail crucibled.invalid("the account $chosen cannot be held to reading only, so it cannot advise") }
+    let same = chosen == asker.account
+    let advisor = engine.own.new_id()
+    let model: Option<str> = if strong is .Some((_, it)) { .Some(it.clone()) } else if same { asker.model.clone() } else { .None }
+    make(mut engine, advisor, asker, chosen, model, if same { asker.effort.clone() } else { .None }, .ReadOnly, .None)?
+    if same { set_extras(mut engine, advisor, asker.extras)? }
+    engine.own.tasks.add(asker.id, advisor)?
+    rename(mut engine, advisor, if asker.title == "" { "Advisor" } else { "Advisor: ${asker.title}" })?
+    advisor
+}
+
+/// How many values can be asked for at once.
+priv const MOST_FIELDS: u64 = 8
+
+/// What an agent asks the user for, if it can be asked like this.
+fn secret_wish(given: Given) -> crucibled.model.SecretWish fails { crucibled.Refusal } {
+    let url = given.text("url")
+    if url is .Some(it) && !std.text.starts_with(it, "https://") && !std.text.starts_with(it, "http://") { fail crucibled.invalid("url has to begin with https:// or http://") }
+    let fields: Vec<crucibled.model.SecretField> = []
+    for it in given.parts("fields") {
+        let of = Given.of(it)
+        let field = crucibled.model.SecretField { name: of.needs("name")?, label: of.needs("label")?, placeholder: of.text("placeholder"), plain: of.no("secret"), optional: of.yes("optional") }
+        if !is_key_name(field.name) || fields.any({ other => other.name == field.name }) { fail crucibled.invalid("each field needs a name of its own of letters, digits and _") }
+        fields.push(field)
+    }
+    if fields.len() > MOST_FIELDS { fail crucibled.invalid("these are too many fields") }
+    crucibled.model.SecretWish { label: given.needs("label")?, reason: given.needs("reason")?, url, placeholder: given.text("placeholder"), fields }
+}
+
+priv fn Given.needs(g: Given, key: str) -> str fails { crucibled.Refusal } { g.text(key) ?? fail crucibled.invalid("$key is missing") }
+
+/// How the keys begin that could be a name as well. A key itself is no name.
+priv const KEYS: [str; 16] = [
+    "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "AIza", "gsk_", "r8_", "sk_live_", "sk_test_", "rk_live_", "rk_test_", "npm_", "lin_api_", "hf_",
+]
+
+fn is_key_name(name: str) -> bool {
+    if name == "" || name.len() > 64 || name.byte(0) >= '0' && name.byte(0) <= '9' { return false }
+    for i in 0..name.len() {
+        let it = name.byte(i)
+        let fine = it >= 'a' && it <= 'z' || it >= 'A' && it <= 'Z' || it >= '0' && it <= '9' || it == '_'
+        if !fine { return false }
+    }
+    for it in KEYS { if std.text.starts_with(name, it) && name.len() >= it.len() + 24 { return false } }
+    true
+}
+
+/// Whether the values answer it, by the names of the fields.
+pub fn takes(wish: crucibled.model.SecretWish, values: Vec<(str, str)>) -> bool {
+    let names: Vec<(str, bool)> = if wish.fields.len() == 0 { [("", false)] } else { wish.fields.map { it => (it.name.clone(), it.optional) } }
+    if values.len() == 0 || values.any({ it => std.text.trim(it.1) == "" || !names.any({ name => name.0 == it.0 }) }) { return false }
+    names.all { name => name.1 || values.any { it => it.0 == name.0 } }
+}

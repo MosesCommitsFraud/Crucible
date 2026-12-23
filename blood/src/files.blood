@@ -391,7 +391,7 @@ priv fn goes_in(path: str) -> bool {
     true
 }
 
-priv fn real(folder: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
+pub fn real(folder: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
     crucibled.win.plain(std.sys.Fs.resolve(folder) catch { std.sys.IoError { .. } => fail crucibled.Refusal.because(.NoFolder) })
 }
 
@@ -419,6 +419,6 @@ priv fn place_of(folder: str, path: str) -> str needs { std.sys.Fs } fails { cru
     if real == folder || is_below(folder, real) { wanted } else { fail crucibled.Refusal.because(.NoFile) }
 }
 
-priv fn is_below(folder: str, path: str) -> bool {
+pub fn is_below(folder: str, path: str) -> bool {
     path.len() > folder.len() + 1 && std.text.lower(path[0..folder.len()]) == std.text.lower(folder) && (path[folder.len()..folder.len() + 1] == "/" || path[folder.len()..folder.len() + 1] == "\\")
 }

@@ -1,0 +1,153 @@
+/// What the agents said about their servers, skills and plugins, and what the user hears of it. As in Rust
+/// (`apps/daemon/src/engine/troubles.rs` and `wanted.rs`).
+namespace crucibled.mcp
+
+/// Connections of the user's account at Claude. Each one they never connected wants a sign-in, too.
+priv const OF_CLAUDE: str = "claude.ai "
+/// The agents that take a server out of a session when they are told to.
+priv const LISTENING: [str; 3] = ["claude", "codex", "opencode"]
+
+/// What the agent of a session said about its servers last.
+priv struct Said { thread: str, account: str, project: Option<str>, servers: Vec<crucibled.model.McpServer> }
+
+/// All by the account and the project of the session, see [[place]].
+struct Brought {
+    skills: std.Map<str, Vec<crucibled.model.Skill>>,
+    /// Those that lie in the folders of an agent, which hold until it names them itself.
+    folders: std.Map<str, Vec<crucibled.model.Skill>>,
+    plugins: std.Map<str, Vec<crucibled.model.Plugin>>,
+    servers: std.Map<str, Said>,
+    /// The servers each thread was told about that want a sign-in.
+    told: std.Map<str, Vec<str>>,
+}
+
+fn Brought.new() -> Brought { Brought { skills: std.Map.new(), folders: std.Map.new(), plugins: std.Map.new(), servers: std.Map.new(), told: std.Map.new() } }
+
+priv fn place(account: str, project: Option<str>) -> str { "$account\n${project ?? ""}" }
+
+/// Takes in what the agent of `thread` said, if it is about these. Gives the names of the servers to tell the user about.
+pub fn Mcp.heard(mut m: Mcp, thread: crucibled.model.Thread, heard: crucibled.state.Heard, works: bool) -> Option<Vec<str>> {
+    let of = place(thread.account, thread.project)
+    let news: Vec<str> = []
+    match heard {
+        .Skills { all } => { let _ = m.brought.skills.put(of, all.clone()) },
+        .Plugins { all } => { let _ = m.brought.plugins.put(of, all.clone()) },
+        .Servers { all } => {
+            if works { news = m.wanted(thread.id, m.marked(thread.account, thread.project, all)) }
+            let _ = m.brought.servers.put(of, Said { thread: thread.id.clone(), account: thread.account.clone(), project: thread.project.clone(), servers: all.clone() })
+        },
+        _ => return .None,
+    }
+    .Some(news)
+}
+
+/// Who wants a sign-in and was not named in the thread yet. A server is named again only after it was signed in to.
+fn Mcp.wanted(mut m: Mcp, thread: str, servers: Vec<crucibled.model.McpServer>) -> Vec<str> {
+    let told = (m.brought.told.get_cloned(thread) ?? []).filter { name => !servers.any({ it => it.name == name && it.state == .Ready }) }
+    let news: Vec<str> = []
+    for it in servers {
+        if it.state != .SignIn || it.switched_off || std.text.starts_with(it.name, OF_CLAUDE) || told.contains(it.name) { continue }
+        told.push(it.name.clone())
+        news.push(it.name.clone())
+    }
+    let _ = m.brought.told.put(thread.clone(), told)
+    news
+}
+
+/// The thread is gone.
+pub fn Mcp.forget(mut m: Mcp, thread: str) { m.brought.told.retain { it, _ => it != thread } }
+
+/// What a server did under its old settings says nothing about it any more.
+pub fn Mcp.forget_server(mut m: Mcp, name: str) {
+    for of in m.brought.servers.keys() {
+        if m.brought.servers.get_cloned(of) is .Some(said) {
+            said.servers = said.servers.filter { it => it.name != name }
+            let _ = m.brought.servers.put(of.clone(), said.clone())
+        }
+    }
+}
+
+/// Says of each server of the account in the project whether it is off.
+priv fn Mcp.marked(m: Mcp, account: str, project: Option<str>, servers: Vec<crucibled.model.McpServer>) -> Vec<crucibled.model.McpServer> {
+    let own: Vec<str> = []
+    for it in m.all { if !it.is_off() && (it.project is .None || it.project == project) { own.push(it.name.clone()) } }
+    m.mark(account, servers, own)
+}
+
+/// The skills an agent has there, as far as it is known.
+pub fn Mcp.known_skills(m: Mcp, account: str, project: Option<str>) -> Vec<crucibled.model.Skill> {
+    let of = place(account, project)
+    m.brought.skills.get_cloned(of) ?? m.brought.folders.get_cloned(of) ?? []
+}
+
+/// What a session of the account has there, now that somebody looked into its folders.
+pub fn Mcp.brings(mut m: Mcp, account: str, project: Option<str>, found: Vec<crucibled.model.Skill>) -> Vec<(str, str)> {
+    let of = place(account, project)
+    let _ = m.brought.folders.put(of.clone(), found.clone())
+    let servers: Vec<crucibled.model.McpServer> = if m.brought.servers.get_cloned(of) is .Some(said) { said.servers.clone() } else { [] }
+    let plugins = m.mark_plugins(account, m.brought.plugins.get_cloned(of) ?? [])
+    let all = [
+        ("skills", std.json.encode(m.mark_skills(account, m.known_skills(account, project)))), ("servers", std.json.encode(m.marked(account, project, servers))),
+    ]
+    if plugins.len() > 0 { all.push(("plugins", std.json.encode(plugins))) }
+    all
+}
+
+/// Codex is told about a server by a key with its name in it.
+priv fn can_go(kind: str, name: str) -> bool { is_listening(kind) && (kind != "codex" || !std.text.contains(name, ".")) }
+priv fn is_listening(kind: str) -> bool { LISTENING.any { it => it == kind } }
+
+@derive(std.Json)
+priv struct Trouble {
+    name: str,
+    account: str,
+    project: Option<str>,
+    /// Where the agent said so.
+    thread: str,
+    signs_in: bool,
+    @std.Json(omit_empty: true) problem: Option<str>,
+    /// Whether the agent goes without it when it is told to.
+    can_go: bool,
+}
+
+/// The servers that did not start for an agent, and those the user keeps from all of them.
+pub fn Mcp.troubles(m: Mcp, accounts: Vec<crucibled.engine.Member>) -> Vec<(str, str)> {
+    let all: Vec<Trouble> = []
+    m.brought.servers.for_each { _, said =>
+        if kind_of(accounts, said.account) is .Some(kind) {
+            for it in m.marked(said.account, said.project, said.servers) {
+                let signs_in = it.state == .SignIn
+                // Crucible's own is no matter of the user's settings.
+                if !(signs_in || it.state == .Failed) || it.switched_off || it.name == crucibled.speech.CRUCIBLE || std.text.starts_with(it.name, OF_CLAUDE) { continue }
+                all.push(Trouble { name: it.name.clone(), account: said.account.clone(), project: said.project.clone(), thread: said.thread.clone(), signs_in, problem: it.problem.clone(), can_go: can_go(kind, it.name) })
+            }
+        }
+    }
+    all.sort_by { one, other => if one.name == other.name { std.Ord.cmp(one.account, other.account) } else { std.Ord.cmp(one.name, other.name) } }
+    [("barred", std.json.encode(m.barred())), ("troubles", std.json.encode(all))]
+}
+
+/// The id of the program that an account works with.
+pub fn kind_of(accounts: Vec<crucibled.engine.Member>, account: str) -> Option<str> {
+    for it in accounts { if it.id == account { return .Some(it.kind.clone()) } }
+    .None
+}
+
+/// What a session of the account goes without. A server set up in Crucible is no server of the agent's own. `home` is
+/// where the user has the settings of Codex.
+pub fn Mcp.goes_without(m: Mcp, account: str, kind: str, project: Option<str>, workdir: str, home: str) -> Vec<str> needs { std.sys.Fs } {
+    let off = m.off_of(account)
+    let barred = m.barred()
+    if barred.len() == 0 { return off }
+    let missing: Vec<str> = []
+    let own = m.ready(project, mut missing).map { it => it.name.clone() }
+    barred = barred.filter { it => !own.contains(it) }
+    // Codex refuses a session that switches off a server it has no settings of.
+    if kind == "codex" && barred.len() > 0 {
+        let known = of_codex(home, workdir)
+        barred = barred.filter { it => known.contains(it) && can_go(kind, it) }
+    } else if !is_listening(kind) { barred = [] }
+    for it in barred { if !off.contains(it) { off.push(it.clone()) } }
+    off.sort()
+    off
+}

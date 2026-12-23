@@ -34,9 +34,11 @@ pub struct Hands {
     priv news: Vec<Option<str>>,
     /// It is being asked.
     priv asking: bool,
+    /// The pull requests that are asked about now and then.
+    priv rounds: crucibled.watch.Rounds,
 }
 
-pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [], errands: [], away: 0, guides: [], guiding: 0, news: [], asking: false } }
+pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [], errands: [], away: 0, guides: [], guiding: 0, news: [], asking: false, rounds: crucibled.watch.Rounds.new() } }
 
 /// Keeping the files takes at most so long. After that, the agent begins without it.
 priv const PATIENCE: u64 = 10_000
@@ -50,7 +52,17 @@ priv const UNKEPT: str = "The files as they were before this turn were not kept.
 /// Takes in what a client asked, if it is something for the workers.
 pub fn Hands.ask(mut h: Hands, client: u64, asked: crucibled.messages.Asked, payload: [u8], common: crucibled.common.Common, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> bool
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
-    if crucibled.errands.ask(client, asked, payload, common, agents, mut engine)? is .Some(errand) {
+    if asked.call != "within" { return h.take(client, asked, payload, .None, common, agents, mut engine)? }
+    let ask = asked.message.field("ask")?
+    let call = ask.field("call")?.as_str()?
+    if !crucibled.desk.is_within(call) { fail crucibled.Refusal.because(.NotOffered) }
+    h.take(client, crucibled.messages.Asked { id: asked.id, call, message: ask }, ask.raw()?, .Some(asked.message.field("repository")?.as_str()?), common, agents, mut engine)?
+}
+
+/// With `within`, another repository of the thread's project is meant.
+priv fn Hands.take(mut h: Hands, client: u64, asked: crucibled.messages.Asked, payload: [u8], within: Option<str>, common: crucibled.common.Common, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> bool
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    if crucibled.errands.ask(client, asked, payload, within, common, agents, mut engine)? is .Some(errand) {
         h.errands.push(errand)
         return true
     }
@@ -59,10 +71,13 @@ pub fn Hands.ask(mut h: Hands, client: u64, asked: crucibled.messages.Asked, pay
         let place = engine.place_of(crucibled.model.id(asked.message.field("thread")?.as_str()?)?)?
         if asked.call == "changes" && asked.message.opt_field("span")? is .Some(span) && span.opt_str("turn")? is .Some(turn) {
             // What is being kept of that turn belongs to the answer.
+            if within is .Some(_) { fail crucibled.Refusal.because(.NotOffered) }
             way = .Recall
             place.running = engine.state.active_turn(place.thread) is .Some(works) && works.id == crucibled.model.id(turn)?
         }
         if asked.call == "remove_worktree" { engine.release(mut place)? }
+        if crucibled.desk.asks_server(asked.call) { place.hosts = engine.state.repos.hosts.clone() }
+        if within is .Some(other) { engine.go_within(mut place, other)? }
         place
     } else { engine.project_place(crucibled.model.id(asked.message.field("project")?.as_str()?)?)? }
     if asked.call == "save_worktree_setup" {
@@ -79,6 +94,7 @@ pub fn Hands.ask(mut h: Hands, client: u64, asked: crucibled.messages.Asked, pay
 /// Does what the engine wants to have done. What needs Git goes to the workers first.
 pub fn Hands.work(mut h: Hands, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    for it in move std.mem.take(mut engine.own.errands) { h.errands.push(it) }
     for it in move std.mem.take(mut engine.dropped) { h.errands.push(crucibled.errands.Errand.drop(it)) }
     for folder in move std.mem.take(mut engine.trash) { let _ = h.desk.add(crucibled.desk.Place { folder }, .Change, .Clear) }
     for first in move std.mem.take(mut engine.firsts) { if agents.titling(engine, first) is .Some(errand) { h.errands.push(errand) } }
@@ -110,7 +126,14 @@ priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, agents: crucib
             let (text, attachments) = engine.first_message(thread, turn)
             h.prepare(thread, turn, text, attachments, agents, engine)
         },
+        // One of Crucible's own questions. Its agent knows it only as a tool that takes its time.
+        .Answer { native, answer, .. } => engine.own.heard(native, answer),
+        .Remember { thread, tool } => {
+            crucibled.own.remember(mut engine, thread, tool)
+            true
+        },
         .Forget { thread, folder, workdir } => {
+            engine.mcp.forget(thread)
             h.desk.forget(crucibled.desk.Place { folder: folder.clone(), thread: thread.clone() }, workdir)
             true
         },
@@ -144,6 +167,12 @@ pub fn Hands.read(mut h: Hands, common: crucibled.common.Common, mut agents: cru
     h.errands.push(crucibled.errands.Errand.read(wanted))
 }
 
+/// Has the sign-ins to MCP servers made new that end soon.
+pub fn Hands.renew(mut h: Hands, engine: crucibled.engine.Engine) needs { std.sys.Clock } {
+    let ending = engine.mcp.ending(crucibled.engine.now())
+    if ending.len() > 0 { h.errands.push(crucibled.errands.Errand.renew(ending)) }
+}
+
 /// Makes the folder ready first, if there is something to do in it.
 priv fn Hands.prepare(mut h: Hands, thread: str, turn: str, text: str, attachments: Vec<crucibled.model.Attachment>, agents: crucibled.agents.Agents, engine: crucibled.engine.Engine) -> bool needs { std.sys.Fs, std.sys.Clock } {
     let .Some(place) = engine.known_place(thread) else { return false }
@@ -170,11 +199,14 @@ priv fn Hands.prepare(mut h: Hands, thread: str, turn: str, text: str, attachmen
     true
 }
 
-/// Lets the agent begin after all where that took too long. Says when to ask again.
+/// Lets the agent begin after all where that took too long, and asks about pull requests when it is time. Says when to ask
+/// again.
 pub fn Hands.wake(mut h: Hands, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine) -> Option<u64>
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let now = crucibled.engine.now()
-    let next: Option<u64> = .None
+    let (next, looks) = h.rounds.wake(agents, mut engine)
+    let next: Option<u64> = .Some(next)
+    for it in looks { h.errands.push(crucibled.errands.Errand.look(it)) }
     for at in 0..h.preparing.len() {
         if h.preparing[at].naming is .Some(due) && now >= due && h.preparing[at].name is .None && h.preparing[at].renaming is .None {
             crucibled.log.note(engine.log, "a branch keeps its name: the model takes too long")
@@ -219,6 +251,11 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
         .Service { it: new, .. } => engine.choices.generators.put(new) catch { crucibled.Refusal { message, .. } => crucibled.log.note(engine.log, "a text generator was not kept: $message") },
         .Registry { said, .. } => { agents.registry = .Some(said.clone()) },
         .Secrets { gone } => h.news.push(gone.clone()),
+        .Looked { thread, seen, rest } => {
+            h.rounds.hear(thread, seen, agents, mut engine)
+            if rest.len() > 0 { h.errands.push(crucibled.errands.Errand.look(rest)) }
+        },
+        .Next(errand) => h.errands.push(crucibled.errands.Errand { client: it.client, ..errand.clone() }),
         .Brought(stories) => { for it in stories { engine.bring(it) } },
         .Restored { folder } => engine.restored(folder),
         .Branched { thread, was, branch } => {
@@ -343,6 +380,20 @@ pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals
                 h.desk.done(number)
                 .Done
             },
+            .Run { body } => .Number(crucibled.own.run_for(mut engine, body)?),
+            .Wish { request } => .Wish(crucibled.own.wish_of(engine.state, request)?),
+            .Talk { thread } => {
+                let (among, fresh) = crucibled.own.talk(mut engine, thread)?
+                .Talk { among, fresh }
+            },
+            .Letter { thread, given, files } => .Text(crucibled.own.letter(mut engine, thread, given, files)?),
+            .Siblings { thread, given, found } => .Text(crucibled.own.siblings_said(engine.state, thread, given, found)),
+            .Grants => .Grants(engine.mcp.grants.clone()),
+            .Grant { key, grant, fresh } => {
+                let _ = engine.mcp.give(key, grant, fresh)?
+                .Done
+            },
+            .Brings { account, project, found } => .Brings(engine.mcp.brings(account, project, found)),
         }
     } catch {
         crucibled.Refusal { kind, message, reason } => crucibled.Refusal { kind, message, reason },

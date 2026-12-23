@@ -8,6 +8,7 @@ Code, so nothing is ever sent to a model. The folder must be empty or not there.
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -35,6 +36,15 @@ class Daemon:
         home = os.path.join(ROOT, name, "home")
         for folder in (self.data, self.work, home):
             os.makedirs(folder)
+        # Agents only get the daemon's own tools if the program that serves them lies beside it.
+        served = os.path.join(os.path.dirname(program), "crucible.exe")
+        if not os.path.exists(served):
+            beside = os.path.join(ROOT, name, "bin")
+            os.makedirs(beside)
+            shutil.copy(os.path.join(os.path.dirname(RUST), "crucible.exe"), beside)
+            self.program = program = shutil.copy(program, os.path.join(beside, "crucibled.exe"))
+            served = os.path.join(beside, "crucible.exe")
+        self.served = served
         source = open(os.path.join(HERE, "boundary.py"), encoding="utf-8").read()
         self.space = {"__name__": "boundary"}
         argv, sys.argv = sys.argv, ["boundary.py", program, self.data]
@@ -171,22 +181,27 @@ class Daemon:
         if key in TIMES and it or key == "folder" and it:
             return "a time"
         if isinstance(it, str):
-            for folder in (self.work, json.dumps(self.work)[1:-1], self.data):
-                it = it.replace(folder, "<folder>")
+            for folder in (self.work, self.data):
+                it = it.replace(folder, "<folder>").replace(json.dumps(folder)[1:-1], "<folder>")
+            it = links(it.replace(self.served, "<crucible>").replace(json.dumps(self.served)[1:-1], "<crucible>"))
             # Rust says besides why a file cannot be read.
             it = re.sub(r"(the image .* is gone): .*", r"\1", re.sub(r"session-\d+", "session", it))
             return ID.sub(lambda found: self.names.setdefault(found[0], "#%d" % len(self.names)), it)
         return it
 
 
+def links(note):
+    """Without the words about the tools for pull requests, which only the daemon in Rust has."""
+    return re.sub("Link every pull request.*?without that. ", "", note)
+
+
 def plain(arguments):
-    """Without the tools of Crucible, which only the daemon in Rust has."""
-    if "--mcp-config" in arguments:
-        at = arguments.index("--mcp-config")
-        del arguments[at:at + 2]
     at = arguments.index("--settings") + 1
     arguments[at] = json.loads(arguments[at])
-    return [re.sub("Link every pull request.*?without that. ", "", it) if isinstance(it, str) else it for it in arguments]
+    if "--mcp-config" in arguments:
+        at = arguments.index("--mcp-config") + 1
+        arguments[at] = json.loads(arguments[at])
+    return arguments
 
 
 def thread(at):

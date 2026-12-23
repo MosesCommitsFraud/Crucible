@@ -175,6 +175,51 @@ pub fn Prompt.new(text: str, attachments: Vec<crucibled.model.Attachment>) -> Pr
     prompt
 }
 
+/// Calls the skills that it names the way their agent wants them called.
+pub fn Prompt.call(p: Prompt, known: Vec<crucibled.model.Skill>) -> Prompt {
+    let made = Prompt { text: "", ..p.clone() }
+    let end = 0u64
+    for (from, to, skill) in skills_in(p.text, known) {
+        made.text.push(p.text[end..from])
+        let command = std.text.starts_with(skill.text, "/")
+        made.calls = if command && std.text.trim(made.text) != "" { .Some(made.text.len()) } else { .None }
+        made.text.push(skill.text)
+        // A command ends at the first space.
+        let after = p.text[to..p.text.len()].clone()
+        if command && after != "" && std.text.trim_start(after).len() == after.len() { made.text.push(" ") }
+        end = to
+    }
+    made.text.push(p.text[end..p.text.len()])
+    made
+}
+
+/// Where a message names one of the `known` skills with a dollar sign, as in `$$release-notes`.
+priv fn skills_in(text: str, known: Vec<crucibled.model.Skill>) -> Vec<(u64, u64, crucibled.model.Skill)> {
+    let found: Vec<(u64, u64, crucibled.model.Skill)> = []
+    for at in 0..text.len() {
+        if text.byte(at) != '$' { continue }
+        // Emphasis may surround it.
+        let before = at
+        while before > 0 && (text.byte(before - 1) == '*' || text.byte(before - 1) == '~') { before -= 1 }
+        let ahead = text[0..before].clone()
+        if ahead != "" && std.text.trim_end(ahead).len() == ahead.len() { continue }
+        let end = at + 1
+        while end < text.len() && (std.text.is_ascii_alnum(text.byte(end)) || text.byte(end) == '_' || text.byte(end) == '-' || text.byte(end) == ':') { end += 1 }
+        while end > at + 1 && text.byte(end - 1) == ':' { end -= 1 }
+        if begins_with_letter(text, end) { continue }
+        let name = text[at + 1..end].clone()
+        if known.find({ it => it.source is .Some(_) && it.name == name }) is .Some(skill) { found.push((at, end, skill)) }
+    }
+    found
+}
+
+/// Whether the name goes on there in a way that names do not.
+priv fn begins_with_letter(text: str, at: u64) -> bool {
+    if at >= text.len() { return false }
+    let it = text.byte(at)
+    std.text.is_ascii_alnum(it) || it >= 0xC3 && it < 0xE2 || it >= 0xE3 && it < 0xEF
+}
+
 pub fn Prompt.is_empty(p: Prompt) -> bool { p.text == "" && p.images.len() == 0 }
 
 /// Whether it asks to sum up the conversation.
@@ -514,4 +559,28 @@ pub fn line(program: str, arguments: Vec<str>) -> str {
         all.push(" \"$word${std.text.repeat("\\", slashes)}\"")
     }
     "$all\""
+}
+
+priv fn known(name: str, sign: str, source: Option<crucibled.model.SkillSource>) -> crucibled.model.Skill { crucibled.model.Skill { name: name.clone(), text: "$sign$name", source } }
+
+test "a dollar sign names a skill the agent knows" {
+    let all = [known("notes", "/", .Some(.Personal)), known("app:release-notes", "/", .Some(.App)), known("spec_2", "/", .Some(.Other)), known("init", "/", .None)].to_vec()
+    for text in ["$$notes", "Use **$$notes**, please", "with $$notes: all of it"] {
+        let found = skills_in(text, all)
+        assert found.len() == 1 && text[found[0].0..found[0].1] == "$$notes" && found[0].2.name == "notes"
+    }
+    assert skills_in("$$app:release-notes and $$notes", all).len() == 2
+    for text in ["US$$notes", "$$notesé", "$$init", "$$other", "$$", "$$ notes"] { assert skills_in(text, all).len() == 0 }
+}
+
+test "skills are called the way their agent wants" {
+    let slashes = [known("notes", "/", .Some(.Personal)), known("review", "/", .Some(.Personal))].to_vec()
+    assert Prompt.of("$$notes for 1.0").call(slashes) == Prompt.of("/notes for 1.0") && Prompt.of("$$notes, please").call(slashes) == Prompt.of("/notes , please")
+    let both = Prompt.of("Use $$review and then $$notes for 1.0").call(slashes)
+    assert both.text == "Use /review and then /notes for 1.0" && both.calls == Option.Some(21)
+    assert Prompt.of("It costs $$20").call(slashes) == Prompt.of("It costs $$20")
+    // This one reads the sign itself.
+    assert Prompt.of("Use $$notes, please").call([known("notes", "$$", .Some(.Personal))]) == Prompt.of("Use $$notes, please")
+    let all = Prompt.join([Prompt.of("one"), Prompt.of("use $$notes").call(slashes)])
+    assert all.calls is .Some(at) && all.text[at..all.text.len()] == "/notes"
 }

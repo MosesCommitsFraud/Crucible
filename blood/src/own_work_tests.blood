@@ -1,0 +1,121 @@
+namespace crucibled.own
+
+const TOP: str = "01900000-0000-7000-8000-000200000001"
+const CHILD: str = "01900000-0000-7000-8000-000200000002"
+const BELOW: str = "01900000-0000-7000-8000-000200000003"
+
+/// How it was refused, or "" if it was not.
+priv fn no<T>(it: std.Result<T, crucibled.Refusal>) -> str { match it { .Ok(_) => "", .Err(crucibled.Refusal { kind, .. }) => kind.clone() } }
+
+priv fn model(id: str, efforts: Vec<str>) -> crucibled.speech.Model {
+    let it = crucibled.speech.Model.new(id, id)
+    it.efforts = efforts.clone()
+    it
+}
+
+priv fn account(id: str, models: Vec<str>) -> crucibled.agents.Seen {
+    crucibled.agents.Seen {
+        id: id.clone(), name: id.clone(), provider: id.clone(), modes: [.Supervised, .Full], efforts: ["low"], models: models.map({ it => model(it, []) }), works: true, same: false,
+    }
+}
+
+test "a kind of task calls for the classes of the team" {
+    assert classes_for("hard", .None) == [ModelClass.Medium, .Cheap] && classes_for("search", .None) == [ModelClass.Cheap]
+    assert classes_for("light", .Some(.Frugal)) == [ModelClass.Local, .Cheap] && classes_for("hard", .Some(.Frugal)) == [ModelClass.Cheap, .Local]
+    assert classes_for("search", .Some(.Thorough)) == [ModelClass.Medium]
+    assert std.text.contains(team_note(.Frugal), "cheap or local")
+}
+
+test "an effort has to fit the model" {
+    let it = account("a", ["quick"])
+    it.models.push(model("deep", ["max"]))
+    assert no(try { .Ok(effort_fits(it, .Some("quick"), "low")?) } catch { e => .Err(e) }) == ""
+    assert no(try { .Ok(effort_fits(it, .None, "low")?) } catch { e => .Err(e) }) == ""
+    assert no(try { .Ok(effort_fits(it, .Some("deep"), "low")?) } catch { e => .Err(e) }) == "invalid"
+}
+
+test "a task's branch is named after its title" {
+    assert task_branch("Look it up, über Nacht!", CHILD) == "task/look-it-up-ber-nacht-000002"
+    assert task_branch("…", CHILD) == "task/000002"
+    let long = task_branch(std.text.repeat("word ", 20), CHILD)
+    assert long.len() <= 5 + 40 + 7 && !std.text.contains(long, "--")
+}
+
+test "a chain of messages stops after so many hops" {
+    provide { std.sys.MemFs } {
+        let own = Own.open("C:\\data")
+        for step in 1..=8u64 {
+            assert (if step % 2 == 1 { own.hop(TOP, CHILD)? } else { own.hop(CHILD, TOP)? }) == step
+        }
+        assert no(try { .Ok(own.hop(TOP, CHILD)?) } catch { e => .Err(e) }) == "not_allowed"
+        // Once the user writes, it starts again.
+        own.user_wrote(TOP)
+        assert own.hop(TOP, BELOW)? == 1
+    }
+}
+
+test "tasks go two deep, and stay so after a restart" {
+    provide { std.sys.MemFs } {
+        let state = crucibled.state.State.new()
+        std.sys.Fs.make_dir_all("C:\\data")?
+        let tasks = Tasks.open("C:\\data")
+        tasks.may_start(state, TOP)?
+        tasks.add(TOP, CHILD)?
+        tasks.may_start(state, CHILD)?
+        tasks.add(CHILD, BELOW)?
+        let again = Tasks.open("C:\\data")
+        assert no(try { .Ok(again.may_start(state, BELOW)?) } catch { e => .Err(e) }) == "not_allowed"
+        assert again.parent_of(BELOW) == Option.Some(CHILD.clone()) && again.descendants(TOP).len() == 2
+    }
+}
+
+test "models are sorted into classes until the user chooses" {
+    provide { std.sys.MemFs } {
+        let accounts: Vec<crucibled.agents.Seen> = [account("claude", ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "default"]), account("opencode", ["crucible-ollama/qwen2.5-coder:7b"])]
+        std.sys.Fs.make_dir_all("C:\\data")?
+        let tasks = Tasks.open("C:\\data")
+        let all = tasks.classes_of(accounts)
+        assert all.len() == 4 && all[0].class == .Strong && all[1].class == .Medium && all[2].class == .Cheap && all[3].class == .Local
+        assert tasks.pick(accounts, .Cheap, .Full, .None) == Option.Some(("claude", "claude-haiku-5-5"))
+        // A model moved to another class goes to its end, and that stays after a restart.
+        tasks.set_class(accounts, "claude", "claude-sonnet-5-5", .Some(.Cheap))?
+        tasks.set_class(accounts, "claude", "claude-haiku-5-5", .None)?
+        let again = Tasks.open("C:\\data")
+        assert again.pick(accounts, .Cheap, .Full, .None) == Option.Some(("claude", "claude-sonnet-5-5"))
+        assert again.pick(accounts, .Medium, .Full, .None) is .None && again.pick(accounts, .Cheap, .Full, .Some("claude")) is .None
+        accounts[0].works = false
+        assert again.pick(accounts, .Strong, .Full, .None) is .None
+    }
+}
+
+test "a project has its own template before the one for all" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("C:\\data")?
+        let tasks = Tasks.open("C:\\data")
+        let it = TeamTemplate { name: "careful", project: .None, base: .Balanced, workers: [.Cheap, .Cheap, .Cheap, .Cheap], advisor_elsewhere: false }
+        tasks.set_template(it.clone())?
+        tasks.set_template(TeamTemplate { name: " careful ", project: .Some("here"), ..it.clone() })?
+        assert no(try { .Ok(tasks.set_template(TeamTemplate { name: " ", ..it.clone() })?) } catch { e => .Err(e) }) == "invalid"
+        assert tasks.template("careful", .Some("here")) is .Some(own) && own.project == Option.Some("here")
+        tasks.set_team(TOP, .None, .None, .Some("careful"))?
+        tasks.remove_template("careful", .None)?
+        let again = Tasks.open("C:\\data")
+        assert again.templates.len() == 1 && again.templated.contains(TOP)
+        again.remove_template("careful", .Some("here"))?
+        assert !again.templated.contains(TOP)
+    }
+}
+
+test "one snoozes for some hours" {
+    assert pause_of(Given.of(r#"{"hours":0.5}"#))? == 30 * 60 * 1000
+    for it in [r#"{"hours":0}"#, "{}"] { assert no(try { .Ok(pause_of(Given.of(it))?) } catch { e => .Err(e) }) == "invalid" }
+}
+
+test "a secret is asked for with plain names" {
+    assert is_key_name("OPENAI_API_KEY") && is_key_name("sk_live_") && !is_key_name("1a") && !is_key_name("a b") && !is_key_name("")
+    assert !is_key_name("ghp_abcdefghijklmnopqrstuvwxyz0123456789")
+    let wish = secret_wish(Given.of(r#"{"label":"L","reason":"R","fields":[{"name":"user","label":"U"},{"name":"code","label":"C","optional":true}]}"#))?
+    assert takes(wish, [("user", "x")]) && !takes(wish, [("code", "x")]) && !takes(wish, [("user", "x"), ("other", "x")]) && !takes(wish, [])
+    let one = secret_wish(Given.of(r#"{"label":"L","reason":"R"}"#))?
+    assert takes(one, [("", "x")]) && !takes(one, [("", " ")])
+}

@@ -32,17 +32,25 @@ pub fn send(places: crucibled.agents.Places, asked: Asked) -> Answer
     follow(places, asked, read(said)?)?
 }
 
+/// What came of a question.
+pub enum Came { Answered(Answer), Failed(crucibled.programs.Trouble) }
+
 /// Asks all of them at the same time. Nothing for one that did not answer.
 pub fn send_all(places: crucibled.agents.Places, all: Vec<Asked>) -> Vec<Option<Answer>> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
-    let answers: Vec<Option<Answer>> = []
+    send_each(places, all).map { it => match it { .Answered(answer) => Option.Some(answer.clone()), .Failed(_) => Option<Answer>.None } }
+}
+
+/// The same with what kept one from answering.
+pub fn send_each(places: crucibled.agents.Places, all: Vec<Asked>) -> Vec<Came> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let answers: Vec<Came> = []
     if all.len() == 0 { return answers }
     let longest = 0u64
     for it in all { longest = std.num.max(longest, it.patience) }
     let said = crucibled.programs.run_all(places, "curl", ARGUMENTS.clone(), all.map { it => config(it, it.url) }, crucibled.programs.Around { patience: longest * 1000 + 1000, ..around(places, all[0]) }) catch {
-        crucibled.programs.Trouble { .. } => return all.map { _ => Option<Answer>.None },
+        crucibled.programs.Trouble { missing, why } => return all.map { _ => Came.Failed(crucibled.programs.Trouble { missing, why: why.clone() }) },
     }
     for at in 0..all.len() {
-        answers.push(try { .Some(follow(places, all[at], read(said[at])?)?) } catch { crucibled.programs.Trouble { .. } => .None })
+        answers.push(try { .Answered(follow(places, all[at], read(said[at])?)?) } catch { crucibled.programs.Trouble { missing, why } => .Failed(crucibled.programs.Trouble { missing, why }) })
     }
     answers
 }

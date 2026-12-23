@@ -1,0 +1,233 @@
+/// Watched pull requests. How their checks end, what reviewers say and conflicts with their base go to the thread's agent,
+/// each once, also while no window is open. A message waits while the agent works, like any other.
+namespace crucibled.watch
+
+/// What a look at a watched pull request found to tell.
+pub struct Found {
+    /// The keys of what is told, so that it is told only once.
+    pub told: Vec<str>,
+    /// Remarks up to then are told.
+    pub since: u64,
+    pub said: Vec<str>,
+}
+
+/// One thing to tell. A failed check is told with its log, which is read afterwards.
+@derive(std.Eq, std.Show)
+enum Telling { Said(str), Check { name: str, url: Option<str> } }
+
+/// So often remarks are told without a new commit. A bot that answers every answer would otherwise never end. What comes
+/// after that waits for the next commit.
+priv const ROUNDS: u64 = 10
+/// Begins what is noted of a commit whose checks were seen running.
+priv const RUNNING: str = "running:"
+/// What Crucible itself tells an agent begins with it.
+const OWN: str = "Message from Crucible, not from the user:\n\n"
+
+/// Asks the server about the pull request of the branch in the thread's folder.
+priv fn look(common: crucibled.common.Common, repo: crucibled.forge.Repo, watching: crucibled.model.Watching) -> Option<Found>
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let .Pull(pull) = crucibled.servers.pull(common, repo) else { return .None }
+    if !pull.is_open() { return .None }
+    let detail: Option<crucibled.forge.PullDetail> = try { .Some(crucibled.servers.detail(common, repo, pull.number)?) } catch { crucibled.Refusal { .. } => .None }
+    let (found, tellings) = decide(watching, pull, detail)
+    for telling in tellings {
+        match telling {
+            .Said(it) => found.said.push(it.clone()),
+            .Check { name, url } => {
+                let log: Option<str> = .None
+                if url is .Some(url) { log = try { .Some(crucibled.servers.log(common, repo, url)?) } catch { crucibled.Refusal { .. } => .None } }
+                found.said.push(fix(name, pull.number, log))
+            },
+        }
+    }
+    if found.told.len() > 0 || found.since > watching.since { .Some(found) } else { .None }
+}
+
+priv fn Found.tell(mut f: Found, watching: crucibled.model.Watching, key: str) -> bool {
+    if watching.told.contains(key) || f.told.contains(key) { return false }
+    f.told.push(key.clone())
+    true
+}
+
+/// What is new since the last look, without asking anybody.
+fn decide(watching: crucibled.model.Watching, pull: crucibled.forge.Pull, detail: Option<crucibled.forge.PullDetail>) -> (Found, Vec<Telling>) {
+    let found = Found { told: [], since: watching.since, said: [] }
+    let tellings: Vec<Telling> = []
+    let (number, head) = (pull.number, pull.head.clone())
+    if pull.conflicts && found.tell(watching, "conflicts:$head") {
+        tellings.push(.Said("Pull request #$number has conflicts with ${pull.base}. Bring the branch up to date with it and resolve them."))
+    }
+    let .Some(detail) = detail else { return (found, tellings) }
+    let (running, passed) = (0u64, 0u64)
+    for it in detail.checks {
+        match it.state {
+            .Failed => if found.tell(watching, "check:${it.name}:$head") { tellings.push(.Check { name: it.name.clone(), url: it.url.clone() }) },
+            .Pending => { running += 1 },
+            .Passed => { passed += 1 },
+        }
+    }
+    // Only news if they were seen running, and not if all was well before anybody watched.
+    let ran = (watching.told.find_index { it => std.text.starts_with(it, RUNNING) }) is .Some(_)
+    if running > 0 { let _ = found.tell(watching, "$RUNNING$head") }
+    else if ran && passed > 0 && passed == detail.checks.len() && found.tell(watching, "passed:$head") {
+        tellings.push(.Said("All checks of pull request #$number have passed ($passed)."))
+    }
+    // The queue checks a commit of its own, so the checks here may all be fine.
+    if detail.merge is .Some(merge) && !merge.queued && merge.dropped is .Some(dropped) && dropped.at > watching.since && found.tell(watching, "queue:${dropped.id}") {
+        let why = std.text.replace(dropped.why, "_", " ")
+        if why != "" { why = " ($why)" }
+        tellings.push(.Said("Pull request #$number has left the merge queue$why. Find out why, and fix what kept it from being merged."))
+    }
+    let lines: Vec<str> = []
+    let last = 0u64
+    for it in detail.remarks {
+        let body = std.text.trim(it.body)
+        if it.at <= watching.since || body == "" && it.review != Option.Some(crucibled.forge.Reviewed.Refused) { continue }
+        // The agent answers in the name of the user, and need not hear that.
+        if detail.me != "" && std.text.lower(it.author) == std.text.lower(detail.me) { continue }
+        last = std.num.max(last, it.at)
+        lines.push("**${it.author}**${place(it.on)}:\n\n${if body == "" { "Wants changes before it is merged." } else { body }}")
+    }
+    let round = "remarks:$head:"
+    let rounds = watching.told.filter { it => std.text.starts_with(it, round) }.len()
+    if lines.len() > 0 && rounds < ROUNDS {
+        found.since = last
+        found.told.push("$round$rounds")
+        tellings.push(.Said("New comments on pull request #$number. Go through them and change what is needed:\n\n${std.text.join(lines, "\n\n---\n\n")}"))
+    }
+    (found, tellings)
+}
+
+/// `["path",line]` as it is told.
+priv fn place(on: str) -> str {
+    if on == "" { return "" }
+    let it = std.json.Value.parse(on) catch { std.json.Bad { .. } => return "" }
+    let path = if it.at_view(0) is .Some(path) { path.as_str() ?? "" } else { "" }
+    let line = if it.at_view(1) is .Some(line) { line.as_u64() ?? 0 } else { 0 }
+    " (`$path`:$line)"
+}
+
+/// What the agent is asked about a failed check, with its log where there is one.
+fn fix(check: str, number: u64, log: Option<str>) -> str {
+    let asked = "The check \u{201c}$check\u{201d} of pull request #$number fails. Find the cause in the log and fix it."
+    if log is .Some(log) { "$asked\n\n```text\n${std.text.trim_end(log)}\n```\n" } else { asked }
+}
+
+/// How often the state is looked at.
+priv const ROUND: u64 = 60_000
+/// How often the server is asked about the branch of a thread that rests, and about a pull request that is watched.
+priv const PULLS: u64 = 1_800_000
+priv const WATCHED: u64 = 180_000
+
+/// A thread whose pull request is to be asked about. With `watching`, its agent wants to know.
+pub struct Look { pub thread: str, pub about: crucibled.forge.About, pub watching: Option<crucibled.model.Watching>, pub merged: bool }
+
+/// What came of it.
+pub enum Seen {
+    Nothing,
+    /// Whether the pull request is still open, and if it ended so that the thread is done, when that was.
+    Pull { open: bool, ended: bool, at: Option<u64> },
+    News(Found),
+}
+
+/// Asks about the first of them. The others wait, as the server has only so much patience.
+pub fn Look.seen(l: Look, common: crucibled.common.Common) -> Seen needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if !crucibled.trees.exists(l.about.folder) { return .Nothing }
+    let repo = crucibled.forge.Repo.open(common, l.about)
+    if l.watching is .Some(watching) { return if look(common, repo, watching) is .Some(found) { .News(found) } else { .Nothing } }
+    match crucibled.servers.pull(common, repo) {
+        .Unknown => .Nothing,
+        .Missing => .Pull { open: false, ended: false, at: .None },
+        .Pull(it) => .Pull { open: it.is_open(), ended: it.state == .Closed || l.merged && it.state == .Merged, at: it.ended },
+    }
+}
+
+/// When each was asked about last, and what is known.
+pub struct Rounds {
+    priv due: u64,
+    priv pulls: std.BTreeMap<str, u64>,
+    priv watched: std.Map<str, u64>,
+    /// Whether there is a pull request for a resting thread's branch that is still open.
+    priv open: std.Map<str, bool>,
+}
+
+pub fn Rounds.new() -> Rounds { Rounds { due: 0, pulls: std.BTreeMap.new(), watched: std.Map.new(), open: std.Map.new() } }
+
+/// Says how long it is until the next round, and whom to ask about if there is one now.
+pub fn Rounds.wake(mut r: Rounds, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> (u64, Vec<Vec<Look>>)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let now = crucibled.engine.now()
+    if r.due == 0 { r.due = now + ROUND }
+    if now < r.due { return (std.num.min(r.due - now, ROUND), []) }
+    r.due = now + ROUND
+    r.settle(agents, mut engine, now)
+    let all: Vec<Vec<Look>> = []
+    for it in [r.resting(engine, now), r.watching(engine, now)] { if it.len() > 0 { all.push(it.clone()) } }
+    (ROUND, all)
+}
+
+/// Puts threads away that nobody needed for a long time.
+priv fn Rounds.settle(r: Rounds, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine, now: u64) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    for thread in engine.state.stale(now) {
+        // The agent may have started something that goes on without a turn. And as long as nobody knows, a pull request
+        // may keep it.
+        let has_pull = engine.state.terms.keep_pulls && engine.state.threads.get_view(thread) is .Some(kept) && kept.it.branch is .Some(_) && (r.open.get_cloned(thread) ?? true)
+        if !has_pull && !agents.works(thread, engine) { engine.settle(thread, "after a long rest") }
+    }
+}
+
+/// The threads that rest and may be done once their pull request ended.
+priv fn Rounds.resting(mut r: Rounds, engine: crucibled.engine.Engine, now: u64) -> Vec<Look> {
+    let all: Vec<Look> = []
+    for thread in engine.state.may_settle_by_pull() {
+        if r.pulls.get_view(thread) is .Some(at) && now < at + PULLS { continue }
+        if engine.look(thread) is .Some(it) { all.push(it) }
+    }
+    if all.len() == 0 { return all }
+    for it in all { r.pulls.insert(it.thread.clone(), now) }
+    for thread in r.pulls.keys_cloned() {
+        if engine.state.threads.contains(thread) { continue }
+        let _ = r.pulls.remove(thread)
+        let _ = r.open.remove(thread)
+    }
+    all
+}
+
+/// The threads whose pull request is watched for their agent.
+priv fn Rounds.watching(mut r: Rounds, engine: crucibled.engine.Engine, now: u64) -> Vec<Look> {
+    let watched: Vec<str> = []
+    engine.state.threads.for_each { id, kept => if kept.it.state == .Active && kept.it.watching is .Some(_) { watched.push(id.clone()) } }
+    // One that is watched again is asked about at once.
+    let was = std.mem.take(mut r.watched)
+    let all: Vec<Look> = []
+    for thread in watched {
+        let at = was.get_cloned(thread) ?? 0
+        if now < at + WATCHED {
+            r.watched.insert(thread.clone(), at)
+            continue
+        }
+        if engine.look(thread) is .Some(it) {
+            if engine.state.threads.get_view(thread) is .Some(kept) { it.watching = kept.it.watching.clone() }
+            all.push(it)
+            // Asked about again once this is answered and it is time.
+            r.watched.insert(thread.clone(), now)
+        }
+    }
+    all
+}
+
+/// Takes in what the server said about the pull request of a thread.
+pub fn Rounds.hear(mut r: Rounds, thread: str, seen: Seen, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    match seen {
+        .Nothing => (),
+        .Pull { open, ended, at } => {
+            r.open.insert(thread.clone(), open)
+            // Not if the user brought it back after that, or it works again.
+            let rests = engine.state.may_settle_by_pull().contains(thread)
+            let revived: Option<u64> = if engine.state.threads.get_view(thread) is .Some(kept) { kept.it.revived } else { .None }
+            let since = if revived is .Some(revived) { at is .Some(at) && at > revived } else { true }
+            if ended && rests && since && !agents.works(thread, engine) { engine.settle(thread, "its pull request ended") }
+        },
+        .News(found) => engine.tell_of_pull(thread, found.told, found.since, found.said.map { it => "$OWN$it" }),
+    }
+}

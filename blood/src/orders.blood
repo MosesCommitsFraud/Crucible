@@ -35,12 +35,6 @@ pub fn Engine.obey(mut e: Engine, id: str, body: [u8]) -> u64 needs { std.sys.Fs
     seq
 }
 
-/// Lets a message between agents go on that waited.
-pub fn Engine.pass_on(mut e: Engine, it: crucibled.tasks.Held) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
-    let body = "{\"command\":\"send\",\"thread\":\"${it.to}\",\"text\":${std.json.encode(it.text)},\"attachments\":${std.json.encode(it.files)},\"delivery\":\"queue\"}"
-    if e.refuses(body) is .Some(why) { crucibled.log.note(e.log, "thread ${it.to}: a message from thread ${it.from} was lost: $why") }
-}
-
 /// Everything that was said and done in a thread.
 pub fn Engine.items(mut e: Engine, thread: str) -> Vec<crucibled.model.Item> needs { std.sys.Fs, std.sys.Clock } {
     let (_, items) = e.said(thread)

@@ -105,7 +105,7 @@ priv const FREE: str = "opencode/big-pickle"
 priv const EFFORT: str = "low"
 
 /// The model the user chose, or else the first cheap one. None rather than one that is not cheap: that is up to the user.
-pub fn pick(all: Vec<crucibled.classes.Candidate>, classes: Vec<crucibled.classes.Member>, chosen: Option<crucibled.overview.Chosen>) -> Option<crucibled.overview.Chosen> {
+pub fn pick(all: Vec<crucibled.classes.Candidate>, classes: Vec<crucibled.own.ClassModel>, chosen: Option<crucibled.overview.Chosen>) -> Option<crucibled.overview.Chosen> {
     if chosen is .Some(chosen) {
         for it in all {
             if it.id != chosen.account || !it.writes { continue }
@@ -163,7 +163,7 @@ priv fn account(id: str, kind: str, models: Vec<str>) -> crucibled.classes.Candi
 }
 
 priv fn picked(all: Vec<crucibled.classes.Candidate>, chosen: Option<crucibled.overview.Chosen>) -> str {
-    let classes = crucibled.classes.Classes.none().of(all)
+    let classes = crucibled.classes.Classes { chosen: .None }.of(all)
     if pick(all, classes, chosen) is .Some(it) { "${it.account} ${it.model} ${it.effort ?? "-"}" } else { "" }
 }
 

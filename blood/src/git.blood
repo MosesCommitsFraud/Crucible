@@ -13,6 +13,12 @@ pub struct Ask {
 pub shareable service Git {
     /// Answers all of them, at the same time. Those that say more than `most` bytes are ended.
     fn answer(asks: Vec<Ask>, most: u64) -> Vec<crucibled.win.Ran> fails { crucibled.Refusal };
+    /// The same for one that may start hooks. Meanwhile, `underway` knows what they do and say.
+    fn follow(ask: Ask, thread: str) -> crucibled.win.Ran fails { crucibled.Refusal };
+    /// What a commit or a push of this thread is at, if there is one.
+    fn underway(thread: str) -> Option<crucibled.hooks.Underway>;
+    /// Says that there is one from now on, or no more.
+    fn mark(thread: str, begins: bool);
     /// How one is started by somebody who wants to hear what it says meanwhile.
     fn order(ask: Ask) -> crucibled.win.Order;
     /// Where files may be that are needed for a moment.
@@ -22,7 +28,7 @@ pub shareable service Git {
 }
 
 /// Where it is and what it is told of the world.
-pub struct Installed { priv program: str, priv environment: Vec<str>, priv everything: Vec<str>, priv nowhere: str, priv scratch: str }
+pub struct Installed { priv program: str, priv environment: Vec<str>, priv everything: Vec<str>, priv nowhere: str, priv scratch: str, priv ways: std.sync.Mutex<std.Map<str, crucibled.hooks.Underway>> }
 
 /// Most of these would point to another repository. They are set if the daemon was started from a hook.
 priv fn strange() -> Vec<str> { [
@@ -59,7 +65,7 @@ pub fn Installed.find(nowhere: str) -> Installed needs { std.sys.Env, std.sys.Fs
     // Some of what it says is compared here, nobody could answer a question, and a look must not lock the index: a
     // commit of the user or of an agent at the same moment would fail.
     environment.append_move(["LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0"])
-    Installed { program, environment, everything, nowhere: nowhere.clone(), scratch: std.sys.Env.var("TEMP") ?? "C:\\Windows\\Temp" }
+    Installed { program, environment, everything, nowhere: nowhere.clone(), scratch: std.sys.Env.var("TEMP") ?? "C:\\Windows\\Temp", ways: std.sync.Mutex.new(std.Map.new()) }
 }
 
 /// Long enough for a large repository on a slow disk. A filter, a helper or a drive in the network that never answers
@@ -82,7 +88,17 @@ priv fn Installed.order(i: Installed, it: Ask) -> crucibled.win.Order {
     crucibled.win.Order { line: std.sys.win_build_command_line(i.program, arguments), folder: i.nowhere.clone(), environment, input: it.input.clone() }
 }
 
-pub layer Real(move installed: Installed): Git needs { crucibled.win.Sys, std.sys.Clock } {
+priv fn note(ways: std.sync.Mutex<std.Map<str, crucibled.hooks.Underway>>, thread: str, now: crucibled.hooks.Underway) {
+    ways.with { mut it => if it.contains(thread) { it.insert(thread.clone(), now.clone()) } }
+}
+
+priv fn Installed.close(move g: Installed) {
+    let Installed { ways, .. } = move g
+    let _ = std.sync.Mutex.into_inner(move ways)
+}
+
+pub layer Real(move installed: Installed): Git needs { crucibled.win.Sys, std.sys.Clock, std.sys.Fs } {
+    defer Installed.close(move installed)
     fn scratch() -> str { installed.scratch.clone() }
     fn environment() -> Vec<str> { installed.everything.clone() }
     fn order(ask: Ask) -> crucibled.win.Order { installed.order(ask) }
@@ -97,6 +113,33 @@ pub layer Real(move installed: Installed): Git needs { crucibled.win.Sys, std.sy
         try { crucibled.win.run(orders, crucibled.win.Limits { milliseconds: longest, bytes: most })? } catch {
             crucibled.win.Refused { what, code } => fail trouble("could not run git: $what failed with $code"),
         }
+    }
+    fn underway(thread: str) -> Option<crucibled.hooks.Underway> { installed.ways.with { mut it => it.get_cloned(thread) } }
+    fn mark(thread: str, begins: bool) {
+        installed.ways.with { mut it => if begins { it.insert(thread.clone(), crucibled.hooks.Underway {}) } else { let _ = it.remove(thread) } }
+    }
+    fn follow(ask: Ask, thread: str) -> crucibled.win.Ran fails { crucibled.Refusal } {
+        let trace = "${installed.scratch}\\crucible-${crucibled.win.Sys.own_id()}-$thread.trace"
+        defer { std.sys.Fs.remove(trace) catch { std.sys.IoError { .. } => () } }
+        let order = installed.order(ask)
+        order.environment.push("GIT_TRACE2_EVENT=$trace")
+        let listener = crucibled.hooks.Listener.new()
+        let complains = true
+        let all = try {
+            crucibled.win.listen([order], crucibled.win.Limits { milliseconds: LONGEST, bytes: MOST }, crucibled.hooks.LOOK) { said =>
+                // It gets both in turn.
+                complains = !complains
+                let written = std.sys.Fs.read(trace) catch { std.sys.IoError { .. } => [] }
+                listener.hear(said, complains, written, std.sys.Clock.wall().ns.to_u64() / 1_000_000)
+                note(installed.ways, thread, listener.now)
+                true
+            }?
+        } catch { crucibled.win.Refused { what, code } => fail trouble("could not run git: $what failed with $code") }
+        for it in move all {
+            it.fits()?
+            return it
+        }
+        fail trouble("could not run git")
     }
 }
 

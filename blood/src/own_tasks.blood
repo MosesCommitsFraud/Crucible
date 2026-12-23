@@ -1,0 +1,316 @@
+/// Tasks that the agent of one thread gave to a new thread, its subagent, which threads have an advisor or lead a team,
+/// and which models they take for that. Kept apart from the threads. As in Rust (`apps/daemon/src/tasks.rs`,
+/// `classes.rs` and `templates.rs`).
+namespace crucibled.own
+
+/// How many subagents may work at once on this computer unless the user chose otherwise, and what they may choose.
+priv const USUAL_TASKS: u64 = 6
+priv const TASK_CHOICES: [u64; 7] = [1, 2, 3, 4, 6, 8, 12]
+/// How deep tasks may go: a subagent may give one task more, and that one none.
+priv const DEPTH: u64 = 2
+/// How many subagents of one thread may be busy at once.
+priv const CHILDREN: u64 = 6
+
+priv const PARENTS: str = "tasks.json"
+priv const AT_ONCE: str = "tasks-at-once.json"
+priv const PER_ACCOUNT: str = "tasks-per-account.json"
+priv const ADVISED: str = "advised.json"
+priv const TEAMS: str = "teams.json"
+priv const CLASSES: str = "model-classes.json"
+priv const TEMPLATES: str = "team-templates.json"
+
+/// What a model is good for. Templates and tasks name a class, not a model.
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum ModelClass { Strong, Medium, Cheap, Local }
+
+/// A model of an account in a class. The models of a class are tried in the order they are listed.
+@derive(std.Json, std.Eq)
+pub struct ClassModel { pub account: str, pub model: str, pub class: ModelClass }
+
+/// How a thread works as a team: it gives parts to workers and asks an advisor.
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Team { Frugal, Balanced, Thorough }
+
+/// One of the user's own, made from one of the teams with other classes of model.
+@derive(std.Json, std.Eq)
+pub struct TeamTemplate {
+    pub name: str,
+    /// `None` for every project.
+    pub project: Option<str>,
+    pub base: Team,
+    /// The class the workers get first for search, light, normal and hard tasks.
+    pub workers: Vec<ModelClass>,
+    /// The advisor comes from another provider first.
+    pub advisor_elsewhere: bool = false,
+}
+
+@derive(std.Json)
+priv struct KeptTemplates { @std.Json(default: true) templates: Vec<TeamTemplate>, @std.Json(default: true) threads: std.Map<str, str> }
+
+pub struct Tasks {
+    priv folder: str,
+    /// The thread that gave each task, by the one it runs in.
+    priv parent: std.Map<str, str>,
+    pub most: u64,
+    priv per_account: std.Map<str, u64>,
+    priv advised: Vec<str>,
+    priv teams: std.Map<str, Team>,
+    /// What the user chose. Until then, a suggestion holds.
+    priv classes: Option<Vec<ClassModel>>,
+    templates: Vec<TeamTemplate>,
+    /// The threads that work with a template, with its name.
+    templated: std.Map<str, str>,
+}
+
+/// What is in a file of the daemon, if it can be read.
+fn stored<T: std.Json>(folder: str, name: str) -> Option<T> needs { std.sys.Fs } {
+    let .Some(text) = kept(folder, name) else { return .None }
+    try { .Some(std.json.decode<T>(text)?) } catch { std.json.Bad { .. } => .None }
+}
+
+/// An object with its names in order, as they are kept.
+fn ordered<V: std.Json + std.Clone>(all: std.Map<str, V>) -> str {
+    let entries = all.entries()
+    entries.sort_by { one, other => std.Ord.cmp(one.0, other.0) }
+    crucibled.wire.object(entries.map { it => (it.0.clone(), std.json.encode(it.1)) })
+}
+
+pub fn Tasks.open(folder: str) -> Tasks needs { std.sys.Fs } {
+    let most: Option<u64> = stored(folder, AT_ONCE)
+    let parent: Option<std.Map<str, str>> = stored(folder, PARENTS)
+    let per_account: Option<std.Map<str, u64>> = stored(folder, PER_ACCOUNT)
+    let advised: Option<Vec<str>> = stored(folder, ADVISED)
+    let teams: Option<std.Map<str, Team>> = stored(folder, TEAMS)
+    let classes: Option<Vec<ClassModel>> = stored(folder, CLASSES)
+    let templates: Option<KeptTemplates> = stored(folder, TEMPLATES)
+    let KeptTemplates { templates, threads } = templates ?? KeptTemplates { templates: [], threads: std.Map.new() }
+    Tasks {
+        folder: folder.clone(), parent: parent ?? std.Map.new(), most: if most is .Some(it) && is_choice(it) { it } else { USUAL_TASKS },
+        per_account: per_account ?? std.Map.new(), advised: advised ?? [], teams: teams ?? std.Map.new(), classes, templates, templated: threads,
+    }
+}
+
+priv fn is_choice(most: u64) -> bool {
+    for it in TASK_CHOICES { if it == most { return true } }
+    false
+}
+
+priv fn no_choice(most: u64) -> crucibled.Refusal { crucibled.invalid("$most subagents at once is no choice") }
+
+/// What clients hear of all that belongs to single threads.
+fn Tasks.said(t: Tasks) -> Vec<(str, str)> {
+    let links = t.parent.entries()
+    links.sort_by { one, other => std.Ord.cmp(one.0, other.0) }
+    let teams = t.teams.entries()
+    teams.sort_by { one, other => std.Ord.cmp(one.0, other.0) }
+    let templated = t.templated.entries()
+    templated.sort_by { one, other => std.Ord.cmp(one.0, other.0) }
+    [
+        ("tasks", crucibled.wire.list(links.map { it => crucibled.wire.object([("child", std.json.encode(it.0)), ("parent", std.json.encode(it.1))]) })),
+        ("advised", std.json.encode(t.advised)),
+        ("teams", crucibled.wire.list(teams.map { it => crucibled.wire.list([std.json.encode(it.0), std.json.encode(it.1)]) })),
+        ("templated", crucibled.wire.list(templated.map { it => crucibled.wire.texts([it.0.clone(), it.1.clone()]) })),
+    ]
+}
+
+fn Tasks.is_advised(t: Tasks, thread: str) -> bool { t.advised.contains(thread) || t.teams.contains(thread) }
+fn Tasks.team(t: Tasks, thread: str) -> Option<Team> { t.teams.get_cloned(thread) }
+
+fn Tasks.advise(mut t: Tasks, thread: str, on: bool) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let all = t.advised.filter { it => it != thread }
+    if on { all.push(thread.clone()) }
+    all.sort_by { one, other => std.Ord.cmp(one, other) }
+    keep(t.folder, ADVISED, std.json.encode_pretty(all))?
+    t.advised = all
+}
+
+/// The thread works as a team, or alone. One of the user's own templates comes before `team`.
+fn Tasks.set_team(mut t: Tasks, thread: str, project: Option<str>, team: Option<Team>, template: Option<str>) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let team = team
+    if template is .Some(name) {
+        let .Some(it) = t.template(name, project) else { fail crucibled.Refusal { kind: "not_found", message: "there is no template $name" } }
+        team = .Some(it.base)
+        t.templated.put(thread.clone(), name.clone())
+    } else { t.templated.retain { it, _ => it != thread } }
+    if team is .Some(it) { t.teams.put(thread.clone(), it) } else { t.teams.retain { it, _ => it != thread } }
+    keep(t.folder, TEAMS, ordered(t.teams))?
+    t.keep_templates()?
+}
+
+/// How many subagents of each account may work at once, where the user chose it.
+fn Tasks.limits(t: Tasks) -> str {
+    ordered(t.per_account)
+}
+
+/// `None` lifts the account's own limit.
+fn Tasks.limit(mut t: Tasks, account: str, most: Option<u64>) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if most is .Some(it) {
+        if !is_choice(it) { fail no_choice(it) }
+        t.per_account.put(account.clone(), it)
+    } else { t.per_account.retain { it, _ => it != account } }
+    keep(t.folder, PER_ACCOUNT, ordered(t.per_account))?
+}
+
+fn Tasks.set_most(mut t: Tasks, most: u64) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if !is_choice(most) { fail no_choice(most) }
+    t.most = most
+    keep(t.folder, AT_ONCE, "$most")?
+}
+
+fn Tasks.parent_of(t: Tasks, child: str) -> Option<str> { t.parent.get_cloned(child) }
+
+fn Tasks.children(t: Tasks, parent: str) -> Vec<str> {
+    let all: Vec<str> = []
+    t.parent.for_each { child, of => if of == parent { all.push(child.clone()) } }
+    all.sort_by { one, other => std.Ord.cmp(one, other) }
+    all
+}
+
+/// The thread's children, theirs, and so on.
+pub fn Tasks.descendants(t: Tasks, thread: str) -> Vec<str> {
+    let found = t.children(thread)
+    let at = 0u64
+    while at < found.len() {
+        for it in t.children(found[at].clone()) { if it != thread && !found.contains(it) { found.push(it.clone()) } }
+        at += 1
+    }
+    found
+}
+
+fn Tasks.add(mut t: Tasks, parent: str, child: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    t.parent.put(child.clone(), parent.clone())
+    keep(t.folder, PARENTS, ordered(t.parent))?
+}
+
+/// Whether the thread may give one task more, to be done with `account`.
+fn Tasks.may_start(t: Tasks, state: crucibled.state.State, parent: str) fails { crucibled.Refusal } {
+    let above = 0u64
+    let at = parent.clone()
+    while above <= DEPTH && t.parent_of(at) is .Some(it) {
+        at = it
+        above += 1
+    }
+    if above + 1 > DEPTH { fail refused("tasks go at most $DEPTH deep: do this one yourself") }
+    if t.children(parent).filter({ it => state.works(it) }).len() >= CHILDREN {
+        fail refused("$CHILDREN tasks of this thread are still busy: wait for a report or cancel one")
+    }
+    if t.parent.keys().filter({ it => state.works(it) }).len() >= t.most {
+        fail refused("the user allows ${t.most} subagents at once on this computer, and so many work now: wait for a report")
+    }
+}
+
+fn Tasks.account_allows(t: Tasks, state: crucibled.state.State, account: str) fails { crucibled.Refusal } {
+    let .Some(most) = t.per_account.get_cloned(account) else { return }
+    let working = t.parent.keys().filter { it => state.works(it) && state.threads.get_view(it) is .Some(kept) && kept.it.account == account }
+    if working.len() < most { return }
+    fail crucibled.Refusal {
+        kind: "not_allowed",
+        message: "the user allows $most subagents of the account $account at once, and so many work now: wait for a report or take another account",
+    }
+}
+
+/// The one of that name for `project`: the project's own before the one for every project.
+fn Tasks.template(t: Tasks, name: str, project: Option<str>) -> Option<TeamTemplate> {
+    if project is .Some(_) && t.templates.find({ it => it.name == name && it.project == project }) is .Some(it) { return .Some(it) }
+    t.templates.find { it => it.name == name && it.project is .None }
+}
+
+/// The user's own template that the thread works with, if that is still there.
+fn Tasks.templated(t: Tasks, thread: str, project: Option<str>) -> Option<TeamTemplate> {
+    let .Some(name) = t.templated.get_cloned(thread) else { return .None }
+    t.template(name, project)
+}
+
+/// Adds the template, or replaces the one of the same name for the same place.
+fn Tasks.set_template(mut t: Tasks, move it: TeamTemplate) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    it.name = std.text.trim(it.name)
+    if it.name == "" { fail crucibled.invalid("a template needs a name") }
+    if (t.templates.find_index { known => known.name == it.name && known.project == it.project }) is .Some(at) { t.templates[at] = it } else { t.templates.push(it) }
+    t.keep_templates()?
+}
+
+/// Threads that worked with it and find no other of that name keep its base.
+fn Tasks.remove_template(mut t: Tasks, name: str, project: Option<str>) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    t.templates = t.templates.filter { it => !(it.name == name && it.project == project) }
+    if !t.templates.any({ it => it.name == name }) { t.templated.retain { _, it => it != name } }
+    t.keep_templates()?
+}
+
+priv fn Tasks.keep_templates(t: Tasks) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    keep(t.folder, TEMPLATES, crucibled.wire.object([("templates", std.json.encode(t.templates)), ("threads", ordered(t.templated))]))?
+}
+
+/// For those who pick a model among others than the accounts.
+pub fn Tasks.classes(t: Tasks) -> crucibled.classes.Classes { crucibled.classes.Classes { chosen: t.classes.clone() } }
+
+/// The classes, as chosen or, until then, as suggested from the models that the accounts have.
+fn Tasks.classes_of(t: Tasks, accounts: Vec<crucibled.agents.Seen>) -> Vec<ClassModel> {
+    if t.classes is .Some(all) { return all.clone() }
+    let all: Vec<ClassModel> = []
+    for account in accounts {
+        for model in account.models { if class_of(model.id) is .Some(class) { all.push(ClassModel { account: account.id.clone(), model: model.id.clone(), class }) } }
+    }
+    all
+}
+
+/// What a model is likely to be, by its name.
+pub fn class_of(model: str) -> Option<ModelClass> {
+    let model = std.text.lower(model)
+    if has_one(model, ["crucible-ollama/", "crucible-llama/", "ollama/"]) { return .Some(.Local) }
+    if has_one(model, ["opus", "fable"]) { return .Some(.Strong) }
+    if has_one(model, ["sonnet"]) { return .Some(.Medium) }
+    if has_one(model, ["haiku", "mini", "luna", "flash"]) { return .Some(.Cheap) }
+    .None
+}
+
+priv fn has_one(text: str, words: Vec<str>) -> bool { words.any { it => std.text.contains(text, it) } }
+
+/// Puts the model into `class` at its end, or takes it out of any class.
+fn Tasks.set_class(mut t: Tasks, accounts: Vec<crucibled.agents.Seen>, account: str, model: str, class: Option<ModelClass>) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let all = t.classes_of(accounts).filter { it => !(it.account == account && it.model == model) }
+    if class is .Some(class) { all.push(ClassModel { account: account.clone(), model: model.clone(), class }) }
+    keep(t.folder, CLASSES, std.json.encode_pretty(all))?
+    t.classes = .Some(all)
+}
+
+/// The first model of `class` whose account works now and can be held to `mode`, with that account. Not of the
+/// provider `other`, if there is one.
+fn Tasks.pick(t: Tasks, accounts: Vec<crucibled.agents.Seen>, class: ModelClass, mode: crucibled.model.Mode, other: Option<str>) -> Option<(str, str)> {
+    for it in t.classes_of(accounts) {
+        if it.class != class { continue }
+        let fits = accounts.any { account => account.id == it.account && account.works && account.modes.contains(mode) && other != Option.Some(account.provider.clone()) }
+        if fits { return .Some((it.account.clone(), it.model.clone())) }
+    }
+    .None
+}
+
+priv const KINDS: [str; 4] = ["search", "light", "normal", "hard"]
+
+fn kind_at(kind: str) -> Option<u64> {
+    for i in 0..KINDS.len() { if KINDS[i] == kind { return .Some(i) } }
+    .None
+}
+
+/// The classes of model a kind of task calls for, the first that has a model that can work. Alone, a thread gives tasks as
+/// the balanced team does.
+fn classes_for(kind: str, team: Option<Team>) -> Vec<ModelClass> {
+    match team ?? .Balanced {
+        .Frugal => if kind == "search" || kind == "light" { [.Local, .Cheap] } else { [.Cheap, .Local] },
+        .Balanced => if kind == "hard" { [.Medium, .Cheap] } else { [.Cheap] },
+        .Thorough => [.Medium],
+    }
+}
+
+/// What a thread that works as a team is told with `task_start`.
+fn team_note(team: Team) -> str {
+    let workers = match team {
+        .Frugal => "cheap or local models",
+        .Balanced => "cheap models, medium ones for hard parts",
+        .Thorough => "medium models",
+    }
+    " The user wants you to lead a team: workers with $workers and an advisor with a strong model. $LEADS"
+}
+
+priv const LEADS: str = "Split the work into parts that each have one goal, the context they need, what they leave alone and a check that says they are done, and give each with a kind. Parts that touch the same files go one after the other, parallel ones with worktree. Ask advisor_ask after looking around and before settling on a way, when the same error comes twice or the approach changes, and before you say you are done. Check each report yourself, merge the results, and do small things yourself. If a worker fails twice, improve the task, use a harder kind or ask the advisor; never try the same a third time."

@@ -1,0 +1,356 @@
+/// What agents are told of each tool. As in Rust (`apps/daemon/src/own.rs`), in the same order.
+namespace crucibled.own
+
+@derive(std.Eq)
+struct Tool {
+    name: str,
+    about: str,
+    /// What it takes, as a JSON schema.
+    takes: str,
+}
+
+/// All of them, also those that nothing here can do yet.
+fn listed() -> Vec<Tool> {
+    [
+        Tool {
+            name: "find_tools",
+            about: r"Load tools that are not listed yet, by words of what they do. There are tools for storage and build folders, virtual machines and their control, the control of local models, changing issues and pull requests, the user's projects, MCP servers, and a browser. What is found is listed from then on.",
+            takes: r#"{"properties":{"query":{"description":"For example: browser, vm, storage","type":"string"}},"required":["query"],"type":"object"}"#,
+        },
+        Tool {
+            name: "rename_thread",
+            about: r"Give this thread a short title that says what it is about.",
+            takes: r#"{"properties":{"title":{"description":"A few words, in the user's language","type":"string"}},"required":["title"],"type":"object"}"#,
+        },
+        Tool {
+            name: "about_thread",
+            about: r"Say what this thread is: its title, project, branch, folder and state.",
+            takes: r#"{"properties":{},"type":"object"}"#,
+        },
+        Tool {
+            name: "request_secret",
+            about: r#"Ask the user for a password, key or code in a private card, one value for each input. Open it instead of offering it, and never ask for a secret in the conversation. You get a file with the value, never the value: read it only inside a command, such as `tool login "$(cat <file>)"`, and never print it. It is deleted after 24 hours."#,
+            takes: r#"{"properties":{"fields":{"description":"Several values in one card, such as an address and a password. You get files by their names","items":{"properties":{"label":{"type":"string"},"name":{"description":"Letters, digits and _","type":"string"},"optional":{"type":"boolean"},"placeholder":{"type":"string"},"secret":{"description":"false shows what is typed, such as an address","type":"boolean"}},"required":["name","label"],"type":"object"},"maxItems":8,"type":"array"},"label":{"description":"The title of the card, such as GitHub webhook secret","type":"string"},"placeholder":{"type":"string"},"reason":{"description":"What it is for and where to get it. A link goes into url","type":"string"},"url":{"description":"The page to sign in or to get the value","type":"string"}},"required":["label","reason"],"type":"object"}"#,
+        },
+        Tool {
+            name: "machine_status",
+            about: r"Say how Crucible's daemon on this computer is doing: its version, since when it runs, how many threads it knows and how many agents work right now.",
+            takes: r#"{"properties":{},"type":"object"}"#,
+        },
+        Tool {
+            name: "local_models",
+            about: r"List the graphics cards of this computer with their memory and who uses them, and the local models of Ollama and llama-server, and what llama-server runs and on which port.",
+            takes: r#"{"properties":{},"type":"object"}"#,
+        },
+        Tool {
+            name: "model_load",
+            about: r"Load a model of Ollama on this computer into memory, so that it answers at once. The name as local_models lists it.",
+            takes: r#"{"properties":{"model":{"type":"string"}},"required":["model"],"type":"object"}"#,
+        },
+        Tool {
+            name: "model_unload",
+            about: r"Unload a model of Ollama on this computer, so that its memory is free.",
+            takes: r#"{"properties":{"model":{"type":"string"}},"required":["model"],"type":"object"}"#,
+        },
+        Tool {
+            name: "llama_server_start",
+            about: r"Start llama-server on this computer with a GGUF file. It listens on 127.0.0.1, on the first free port from 8080 on, which local_models then tells. Ollama's models leave the graphics card first.",
+            takes: r#"{"properties":{"context":{"description":"Tokens of context, 8192 if left out","type":"integer"},"gpu_layers":{"description":"Layers on the graphics card, all if left out","type":"integer"},"model":{"description":"The path of the GGUF file","type":"string"}},"required":["model"],"type":"object"}"#,
+        },
+        Tool {
+            name: "llama_server_stop",
+            about: r"Stop the llama-server that Crucible started on this computer.",
+            takes: r#"{"properties":{},"type":"object"}"#,
+        },
+        Tool {
+            name: "read_issue",
+            about: r"Read an issue of this thread's project with its comments. Reads only.",
+            takes: r#"{"properties":{"number":{"type":"integer"}},"required":["number"],"type":"object"}"#,
+        },
+        Tool {
+            name: "list_pull_requests",
+            about: r"List the pull requests of this thread's project on GitHub, GitLab or Azure DevOps with their checks. Reads only.",
+            takes: r#"{"properties":{"ended":{"description":"The merged and closed ones instead of the open ones","type":"boolean"},"limit":{"description":"30 if left out","maximum":100,"minimum":1,"type":"integer"},"search":{"description":"Words to look for, as the search on the server takes them","type":"string"}},"type":"object"}"#,
+        },
+        Tool {
+            name: "read_pull_request",
+            about: r"Read a pull request of this thread's project with its checks, comments, reviews and unresolved discussions. Reads only.",
+            takes: r#"{"properties":{"number":{"type":"integer"}},"required":["number"],"type":"object"}"#,
+        },
+        Tool {
+            name: "read_pull_request_guide",
+            about: r"Read the guide through the changes of a pull request of this thread's project, if one was written, and whether one is being written. Never begins one.",
+            takes: r#"{"properties":{"number":{"type":"integer"}},"required":["number"],"type":"object"}"#,
+        },
+        Tool {
+            name: "write_pull_request_guides",
+            about: r"Have an agent write guides that lead a reviewer through pull requests of this thread's project. It takes minutes and costs the user's quota, so only do it when asked to. read_pull_request_guide says when one is there. Fails if the user has guides off.",
+            takes: r#"{"properties":{"numbers":{"items":{"type":"integer"},"maxItems":20,"minItems":1,"type":"array"}},"required":["numbers"],"type":"object"}"#,
+        },
+        Tool {
+            name: "link_pull_request",
+            about: r"Link a pull request of this thread's project to this thread, so that the user sees it beside the thread. The one of the thread's branch is there without that.",
+            takes: r#"{"properties":{"number":{"type":"integer"}},"required":["number"],"type":"object"}"#,
+        },
+        Tool {
+            name: "unlink_pull_request",
+            about: r"Remove the link to a pull request from this thread. The pull request stays as it is.",
+            takes: r#"{"properties":{"number":{"type":"integer"}},"required":["number"],"type":"object"}"#,
+        },
+        Tool {
+            name: "link_issue",
+            about: r"Link an issue of this thread's project to this thread, so that the user sees it beside the thread. Link every issue you work on or open.",
+            takes: r#"{"properties":{"number":{"type":"integer"}},"required":["number"],"type":"object"}"#,
+        },
+        Tool {
+            name: "unlink_issue",
+            about: r"Remove the link to an issue from this thread. The issue stays as it is.",
+            takes: r#"{"properties":{"number":{"type":"integer"}},"required":["number"],"type":"object"}"#,
+        },
+        Tool {
+            name: "storage_status",
+            about: r"Measure how much room is free where the projects are, and the build folders of this thread's folder with their size. Measuring takes a moment. Reads only.",
+            takes: r#"{"properties":{},"type":"object"}"#,
+        },
+        Tool {
+            name: "clean_build_folder",
+            about: r"Delete a build folder that storage_status listed, such as target or node_modules, in a folder only this thread works in. The next build makes it again.",
+            takes: r#"{"properties":{"path":{"type":"string"}},"required":["path"],"type":"object"}"#,
+        },
+        Tool {
+            name: "vm_control",
+            about: r"Start a virtual machine of this computer, shut it down, start it again or pull its plug, keep its state as a snapshot or go back to one. Going back loses what happened since. The names come from list_vms.",
+            takes: r#"{"properties":{"act":{"enum":["start","shut_down","reboot","power_off","snapshot","revert"],"type":"string"},"snapshot":{"description":"The name of the snapshot to keep or go back to","type":"string"},"vm":{"type":"string"}},"required":["vm","act"],"type":"object"}"#,
+        },
+        Tool {
+            name: "read_check_log",
+            about: r"Read the log of a check of a pull request, by the address read_pull_request gives for it. Reads only.",
+            takes: r#"{"properties":{"url":{"type":"string"}},"required":["url"],"type":"object"}"#,
+        },
+        Tool {
+            name: "list_vms",
+            about: r"List the virtual machines of this computer that libvirt knows, with their state, processors, memory, addresses and snapshots. Reads only.",
+            takes: r#"{"properties":{},"type":"object"}"#,
+        },
+        Tool {
+            name: "agent_send",
+            about: r"Send a message to the agent of another thread of this project. It does not wait for an answer: the other agent answers with a message of its own. The user sees both. Mark it urgent only if the other agent must change what it does right now: then it reaches its running turn, where the agent allows that.",
+            takes: r#"{"properties":{"files":{"description":"Up to 8 files from your folder, by their paths","items":{"type":"string"},"type":"array"},"text":{"type":"string"},"thread":{"description":"The id of the thread, from list_threads","type":"string"},"urgent":{"description":"Into the other agent's running turn","type":"boolean"}},"required":["thread","text"],"type":"object"}"#,
+        },
+        Tool {
+            name: "list_accounts",
+            about: r"List the accounts that a subagent can run with: their id, name and agent. With account the models, efforts and modes of that one.",
+            takes: r#"{"properties":{"account":{"description":"The id of an account","type":"string"}},"type":"object"}"#,
+        },
+        Tool {
+            name: "task_start",
+            about: r"Give a task to a subagent: a new thread of this project with the same agent and folder. It works on its own and reports back with a message; you do not need to ask. Tasks go two deep and six at once. With worktree it works in a folder of its own on a new branch that starts at yours, so that it changes none of your files. With account it runs with another account, even another agent, from list_accounts, with that account's usual model. With model it runs with that model of the account, or of yours if none is given. With kind and neither of both it runs with the first model the user put in the class that kind calls for: cheap for search, light and normal, medium for hard. Without either it keeps your model. Explaining a task that is quicker done than said costs more than doing it yourself.",
+            takes: r#"{"properties":{"account":{"description":"The id of an account, from list_accounts","type":"string"},"effort":{"description":"How hard the model thinks, one that list_accounts names for it","type":"string"},"kind":{"description":"How hard the task is, which decides the class of model","enum":["search","light","normal","hard"],"type":"string"},"mode":{"description":"What it may do without asking, never more than you. As you if left out","enum":["read_only","supervised","accept_edits","automatic","full"],"type":"string"},"model":{"description":"The id of a model of that account","type":"string"},"task":{"description":"What to do, with all it needs to know","type":"string"},"title":{"description":"A few words that name the task","type":"string"},"wait":{"description":"Up to 10 minutes for the result, if you cannot go on without it","type":"boolean"},"worktree":{"description":"A folder and a branch of its own","type":"boolean"}},"required":["title","task"],"type":"object"}"#,
+        },
+        Tool {
+            name: "task_status",
+            about: r"List the tasks this thread gave, with their id and state.",
+            takes: r#"{"properties":{},"type":"object"}"#,
+        },
+        Tool {
+            name: "task_cancel",
+            about: r"Stop a task this thread gave, and the tasks it gave in turn.",
+            takes: r#"{"properties":{"thread":{"description":"The id of the task's thread","type":"string"}},"required":["thread"],"type":"object"}"#,
+        },
+        Tool {
+            name: "task_report",
+            about: r"Report the result of the task this thread was given to the thread that gave it.",
+            takes: r#"{"properties":{"result":{"type":"string"}},"required":["result"],"type":"object"}"#,
+        },
+        Tool {
+            name: "advisor_ask",
+            about: r"Ask an advisor for a short second opinion: an agent that reads the project and this thread's newest messages but changes nothing. Ask after looking around and before choosing a way, when the same error comes twice or the approach changes, and before saying it is done. At most three questions until the user writes again. Waits for the answer, which says what it thinks, the next step and the greatest risk. If the advice contradicts what you see in the files, ask once more, then decide yourself.",
+            takes: r#"{"properties":{"account":{"description":"The id of the account the advisor runs with, from list_accounts. The first question decides it; this thread's account if left out","type":"string"},"question":{"description":"What to advise on, with what was tried","type":"string"}},"required":["question"],"type":"object"}"#,
+        },
+        Tool {
+            name: "list_threads",
+            about: r"List the other threads of this project with their id, state and branch.",
+            takes: r#"{"properties":{"archived":{"description":"The archived ones too","type":"boolean"},"search":{"description":"Only those with these words in the title, the branch or a message","type":"string"}},"type":"object"}"#,
+        },
+        Tool {
+            name: "agent_read",
+            about: r"Read another thread of this project, the newest messages last. Each has its position: with before you get older ones, with item one of them uncut.",
+            takes: r#"{"properties":{"activity":{"description":"Tools and thoughts too, not only messages","type":"boolean"},"before":{"description":"Only what stands before this position","type":"integer"},"item":{"description":"The position of the only one to read","type":"integer"},"limit":{"description":"10 if left out","maximum":100,"minimum":1,"type":"integer"},"thread":{"description":"The id of the thread, from list_threads","type":"string"}},"required":["thread"],"type":"object"}"#,
+        },
+        Tool {
+            name: "agent_wait",
+            about: r"Wait until threads of this project are done, or one of them waits for the user, and get their last answers. Only if you cannot go on without them: tasks report by themselves.",
+            takes: r#"{"properties":{"minutes":{"description":"10 if left out","maximum":10,"minimum":1,"type":"integer"},"threads":{"description":"Their ids","items":{"type":"string"},"maxItems":12,"type":"array"}},"required":["threads"],"type":"object"}"#,
+        },
+        Tool {
+            name: "thread_start",
+            about: r"Start a new top-level thread of this project, for work the user goes on with apart from this one. Asks the user. For a part of your own work use task_start.",
+            takes: r#"{"properties":{"account":{"description":"The id of an account, from list_accounts. Yours if left out","type":"string"},"effort":{"description":"One that list_accounts names for the model","type":"string"},"mode":{"description":"What it may do without asking. As you if left out","enum":["read_only","supervised","accept_edits","automatic","full"],"type":"string"},"model":{"description":"The id of a model of that account","type":"string"},"task":{"description":"Its first message, with all it needs to know","type":"string"},"title":{"description":"A few words that name it","type":"string"},"worktree":{"description":"A folder and a new branch of its own that starts at yours","type":"boolean"}},"required":["title","task"],"type":"object"}"#,
+        },
+        Tool {
+            name: "thread_change",
+            about: r"Change a thread of this project: rename, pin, unpin, snooze, wake, settle, reopen, archive, mark unread, stop its turn, configure its model, fork it, or merge_back what was said in a fork into the thread it came from. Asks the user before it touches a thread that is neither this one nor a task of yours. Settling or archiving this one and merging back happen when your turn ends.",
+            takes: r#"{"properties":{"act":{"enum":["rename","pin","unpin","snooze","wake","settle","reopen","archive","unread","stop","configure","fork","merge_back"],"type":"string"},"effort":{"description":"For configure","type":"string"},"hours":{"description":"For snooze","type":"number"},"model":{"description":"For configure","type":"string"},"thread":{"description":"Its id, from list_threads. This one if left out","type":"string"},"title":{"description":"For rename","type":"string"}},"required":["act"],"type":"object"}"#,
+        },
+        Tool {
+            name: "thread_queue",
+            about: r"List the messages that wait in a thread of this project for its turn to end, or change, remove, move or send_now one of them. Asks the user before any change.",
+            takes: r#"{"properties":{"act":{"enum":["list","change","remove","move","send_now"],"type":"string"},"before":{"description":"For move: the id of the message it goes before. Last if left out","type":"string"},"message":{"description":"The id of the message, from list","type":"string"},"text":{"description":"For change","type":"string"},"thread":{"description":"This one if left out","type":"string"}},"required":["act"],"type":"object"}"#,
+        },
+        Tool {
+            name: "tell_user",
+            about: r"Show the user a message in Markdown word for word before your turn ends, such as a draft or what a question of yours is about. Do not repeat it in your answer.",
+            takes: r#"{"properties":{"text":{"type":"string"}},"required":["text"],"type":"object"}"#,
+        },
+        Tool {
+            name: "list_projects",
+            about: r"List the user's projects in Crucible with their id, folder and number of threads. Reads only.",
+            takes: r#"{"properties":{},"required":[],"type":"object"}"#,
+        },
+        Tool {
+            name: "change_project",
+            about: r"Add a folder as a project, create or clone one, rename, archive, reopen or remove one. Asks the user. Removing leaves the folder on the disk, and only works once its threads are archived. A new project has to be trusted by the user before agents work there.",
+            takes: r#"{"properties":{"act":{"enum":["add","create","clone","rename","archive","reopen","remove"],"type":"string"},"address":{"description":"Of the repository, for clone","type":"string"},"folder":{"description":"The whole path, for add, create and clone","type":"string"},"name":{"description":"For rename","type":"string"},"project":{"description":"Its id, for rename, archive, reopen and remove","type":"string"}},"required":["act"],"type":"object"}"#,
+        },
+        Tool {
+            name: "thread_worktree",
+            about: r"Say where this thread works and which worktrees there are, or move this thread: enter a worktree of its own on a new branch, or leave it for the folder of the project. It moves when your turn ends, so call it last.",
+            takes: r#"{"properties":{"act":{"enum":["status","enter","leave"],"type":"string"},"branch":{"description":"The new one, for enter","type":"string"},"carry":{"description":"Take changes that are not committed along. Yes if left out","type":"boolean"},"then":{"description":"What you are told there to go on. Without it the thread waits for the user","type":"string"}},"required":["act"],"type":"object"}"#,
+        },
+        Tool {
+            name: "mcp_servers",
+            about: r"List the MCP servers that Crucible gives the agents of this project, set one up for this project or remove one of its own. Asks the user before a change, and works only where this thread may do everything without asking. Agents get it with their next session. Write a secret as ${NAME} of an environment variable, never as it is.",
+            takes: r#"{"properties":{"act":{"enum":["list","set","remove"],"type":"string"},"args":{"items":{"type":"string"},"type":"array"},"command":{"description":"The program, or else url","type":"string"},"env":{"additionalProperties":{"type":"string"},"type":"object"},"headers":{"additionalProperties":{"type":"string"},"type":"object"},"name":{"type":"string"},"url":{"description":"For one over HTTP","type":"string"}},"required":["act"],"type":"object"}"#,
+        },
+        Tool {
+            name: "list_issues",
+            about: r"List the issues of this thread's project, the newest first, on GitHub, GitLab or Azure DevOps. Reads only.",
+            takes: r#"{"properties":{"assignee":{"type":"string"},"labels":{"description":"They have all of these","items":{"type":"string"},"type":"array"},"limit":{"description":"30 if left out","maximum":100,"minimum":1,"type":"integer"},"search":{"description":"Words to look for, as the search on the server takes them","type":"string"},"state":{"description":"Open if left out","enum":["open","closed","all"],"type":"string"}},"type":"object"}"#,
+        },
+        Tool {
+            name: "create_issue",
+            about: r"Open an issue in this thread's project, in the user's name. Say in it that an agent wrote it. Asks the user.",
+            takes: r#"{"properties":{"assignees":{"items":{"type":"string"},"type":"array"},"body":{"type":"string"},"labels":{"items":{"type":"string"},"type":"array"},"title":{"type":"string"}},"required":["title","body"],"type":"object"}"#,
+        },
+        Tool {
+            name: "change_issue",
+            about: r"Change an issue of this thread's project, close it or open it again. Asks the user.",
+            takes: r#"{"properties":{"add_assignees":{"items":{"type":"string"},"type":"array"},"add_labels":{"items":{"type":"string"},"type":"array"},"body":{"description":"Takes the place of the old one","type":"string"},"number":{"type":"integer"},"remove_assignees":{"items":{"type":"string"},"type":"array"},"remove_labels":{"items":{"type":"string"},"type":"array"},"state":{"enum":["open","done","not_planned","duplicate"],"type":"string"},"title":{"type":"string"}},"required":["number"],"type":"object"}"#,
+        },
+        Tool {
+            name: "comment",
+            about: r"Comment on an issue or a pull request of this thread's project, in the user's name, or answer and settle a discussion on lines of a pull request. Asks the user.",
+            takes: r#"{"properties":{"body":{"type":"string"},"discussion":{"description":"The id of one, from read_pull_request","type":"string"},"number":{"type":"integer"},"pull_request":{"description":"Whether it is the number of a pull request. An issue may have the same one","type":"boolean"},"settled":{"description":"Settle the discussion, or with false open it again","type":"boolean"}},"required":["number"],"type":"object"}"#,
+        },
+        Tool {
+            name: "open_pull_request",
+            about: r"Push the branch of this thread and open its pull request. Commit first. Asks the user.",
+            takes: r#"{"properties":{"body":{"description":"In Markdown","type":"string"},"draft":{"type":"boolean"},"title":{"type":"string"}},"required":["title","body"],"type":"object"}"#,
+        },
+        Tool {
+            name: "change_pull_request",
+            about: r"Change the title, body, labels, reviewers or state of a pull request. Asks the user.",
+            takes: r#"{"properties":{"add_labels":{"description":"Names","items":{"type":"string"},"type":"array"},"body":{"description":"Takes the place of the old one","type":"string"},"number":{"type":"integer"},"remove_labels":{"description":"Names","items":{"type":"string"},"type":"array"},"reviewers":{"description":"Who to ask for a review","items":{"type":"string"},"type":"array"},"state":{"enum":["ready","draft","open","closed"],"type":"string"},"title":{"type":"string"}},"required":["number"],"type":"object"}"#,
+        },
+        Tool {
+            name: "review_pull_request",
+            about: r"Hand in a review of a pull request in the user's name. Asks the user. Refused if its head moved.",
+            takes: r#"{"properties":{"body":{"type":"string"},"comments":{"items":{"properties":{"from":{"description":"The first line, for some lines","type":"integer"},"line":{"type":"integer"},"path":{"type":"string"},"removed":{"description":"The lines are gone, counted as before","type":"boolean"},"text":{"type":"string"}},"required":["path","line","text"],"type":"object"},"type":"array"},"head":{"description":"From read_pull_request","type":"string"},"number":{"type":"integer"},"verdict":{"enum":["comment","approve","request_changes"],"type":"string"}},"required":["number","head","verdict"],"type":"object"}"#,
+        },
+        Tool {
+            name: "merge_pull_request",
+            about: r"Merge a pull request. Asks the user. Refused if its head moved.",
+            takes: r#"{"properties":{"auto":{"description":"Merge by itself once nothing stands in the way","type":"boolean"},"head":{"description":"From read_pull_request","type":"string"},"how":{"description":"Squash if left out","enum":["squash","merge","rebase"],"type":"string"},"number":{"type":"integer"}},"required":["number","head"],"type":"object"}"#,
+        },
+        Tool {
+            name: "rerun_check",
+            about: r"Run a check of a pull request again. Asks the user.",
+            takes: r#"{"properties":{"number":{"type":"integer"},"url":{"description":"Of the check, from read_pull_request","type":"string"}},"required":["number","url"],"type":"object"}"#,
+        },
+        Tool {
+            name: "watch_pull_request",
+            about: r"Watch the pull request of this thread's branch: this thread is sent a message when checks fail or pass, somebody comments or reviews, or it conflicts, until it is merged or closed. End your turn afterwards. Not for tasks.",
+            takes: r#"{"properties":{"on":{"description":"False to stop. On if left out","type":"boolean"}},"required":[],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_open",
+            about: r"Open an address in a new tab of this project's browser, which runs on the computer this thread works on, so localhost is yours. The user sees the tab beside the chat. Waits until it has loaded.",
+            takes: r#"{"properties":{"background":{"description":"Do not show it to the user now","type":"boolean"},"url":{"description":"Such as localhost:3000 or https://example.com","type":"string"}},"required":["url"],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_go",
+            about: r"Go to an address in a tab that is open, or back, forward, or load it again. Give either url or to.",
+            takes: r#"{"properties":{"tab":{"description":"The tab's id; the one used last if left out","type":"string"},"to":{"enum":["back","forward","reload"],"type":"string"},"url":{"type":"string"}},"required":[],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_tabs",
+            about: r"List the tabs of this project's browser.",
+            takes: r#"{"properties":{},"required":[],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_close",
+            about: r"Close a tab.",
+            takes: r#"{"properties":{"tab":{"description":"The tab's id; the one used last if left out","type":"string"}},"required":["tab"],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_read",
+            about: r"Read a tab: its title, address, text, and the elements that can be clicked or typed into, each with a number. Read again after the page changed: the numbers are only good until then.",
+            takes: r#"{"properties":{"tab":{"description":"The tab's id; the one used last if left out","type":"string"}},"required":[],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_click",
+            about: r"Click an element of a tab by its number from browser_read, as the user would with the mouse.",
+            takes: r#"{"properties":{"element":{"type":"integer"},"tab":{"description":"The tab's id; the one used last if left out","type":"string"}},"required":["element"],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_type",
+            about: r"Type text into a tab, into the element of that number from browser_read if given, else where the keyboard is. With enter, press Enter after it.",
+            takes: r#"{"properties":{"element":{"type":"integer"},"enter":{"type":"boolean"},"tab":{"description":"The tab's id; the one used last if left out","type":"string"},"text":{"type":"string"}},"required":["text"],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_act",
+            about: r"Do something else in a tab. Elements are numbers from browser_read. hover: element, shows menus and tooltips. press: one key such as Enter, Escape, ArrowDown or a, with modifiers, to what has the keyboard. scroll: by down and right in points, negative the other way, the page or the element. select: values of a native select, by value or label. drag: element onto onto. upload: absolute paths into a file input.",
+            takes: r#"{"properties":{"do":{"enum":["hover","press","scroll","select","drag","upload"],"type":"string"},"down":{"type":"number"},"element":{"type":"integer"},"key":{"type":"string"},"modifiers":{"items":{"enum":["alt","ctrl","meta","shift"],"type":"string"},"type":"array"},"onto":{"type":"integer"},"paths":{"items":{"type":"string"},"type":"array"},"right":{"type":"number"},"tab":{"description":"The tab's id; the one used last if left out","type":"string"},"values":{"items":{"type":"string"},"type":"array"}},"required":["do"],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_dialog",
+            about: r"Answer the dialog a page shows: an alert, a confirm, a prompt, or whether to leave. Nothing else goes on in the tab before. A sign-in is only the user's to answer.",
+            takes: r#"{"properties":{"accept":{"type":"boolean"},"tab":{"description":"The tab's id; the one used last if left out","type":"string"},"text":{"description":"For a prompt","type":"string"}},"required":["accept"],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_wait",
+            about: r"Wait until a tab has loaded and, if given, shows the text. At most 30 seconds.",
+            takes: r#"{"properties":{"seconds":{"type":"integer"},"tab":{"description":"The tab's id; the one used last if left out","type":"string"},"text":{"type":"string"}},"required":[],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_script",
+            about: r"Run JavaScript in a tab and get its value as JSON. A promise is waited for.",
+            takes: r#"{"properties":{"script":{"type":"string"},"tab":{"description":"The tab's id; the one used last if left out","type":"string"}},"required":["script"],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_screenshot",
+            about: r"Take a picture of what a tab shows. Gives the path of a PNG file to look at.",
+            takes: r#"{"properties":{"tab":{"description":"The tab's id; the one used last if left out","type":"string"}},"required":[],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_record_start",
+            about: r"Start recording a video of a tab, with where you point.",
+            takes: r#"{"properties":{"tab":{"description":"The tab's id; the one used last if left out","type":"string"}},"required":[],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_record_stop",
+            about: r"End the recording of a tab. Gives the path of the video, which has at most 50 MiB.",
+            takes: r#"{"properties":{"tab":{"description":"The tab's id; the one used last if left out","type":"string"}},"required":[],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_view",
+            about: r"Give a tab a size in points and light or dark colors, also where the user sees it. Leave out what stays.",
+            takes: r#"{"properties":{"colors":{"enum":["light","dark","system"],"type":"string"},"fill":{"description":"As large as its place","type":"boolean"},"height":{"type":"integer"},"tab":{"description":"The tab's id; the one used last if left out","type":"string"},"width":{"type":"integer"}},"required":[],"type":"object"}"#,
+        },
+        Tool {
+            name: "browser_console",
+            about: r"What a tab's page wrote to its console since it loaded: warnings, errors, uncaught exceptions and requests that failed. Plain logs only where the browser kept them.",
+            takes: r#"{"properties":{"errors":{"description":"Only warnings and errors","type":"boolean"},"tab":{"description":"The tab's id; the one used last if left out","type":"string"}},"required":[],"type":"object"}"#,
+        },
+    ]
+}

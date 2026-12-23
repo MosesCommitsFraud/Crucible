@@ -37,7 +37,7 @@ fn a_project_of_the_bar_shows_its_threads_alone() {
     assert_ne!(app.open, before);
     assert!(!has(&window, &format!("/{api}/heading")) && !has(&window, &format!("/{harbor}/heading")));
     assert!(window.shows("Rate limit the public search endpoint"));
-    assert!(overview::listed(app).iter().all(|it| it.pinned || it.project == Some(api)));
+    assert!(overview::listed(app).iter().all(|it| it.project == Some(api)));
 
     // Whoever goes back comes to the thread that was open last.
     window.click(&format!("/projects/{harbor}"));
@@ -113,10 +113,14 @@ fn a_step_goes_from_all_projects_to_the_first_and_around() {
 fn a_tile_says_what_is_most_important_in_its_project() {
     let window = harbor();
     let states = rail_states(&window.rt.state);
-    let of = |name: &str| states.get(&named(&window, name)).copied();
+    let of = |name: &str| states.get(&named(&window, name)).and_then(|it| it.state);
     // One waits, one failed. The one that waits counts.
     assert_eq!(of("harbor-api"), Some(RailState::Waits));
     assert_eq!(of("fieldnotes"), Some(RailState::News));
+    // Work goes on around the tile, whatever else there is to say.
+    let light = |name: &str| has(&window, &format!("/projects/{}/works", named(&window, name)));
+    assert!(light("harbor") && !light("fieldnotes"));
+    assert_eq!(states[&named(&window, "harbor")].state, None);
     let path = format!("/projects/{}/badge", named(&window, "harbor-api"));
     assert!(has(&window, &path));
     let label = window
@@ -150,4 +154,31 @@ fn the_bar_scrolls_to_the_project_the_keyboard_goes_to() {
         let inside = tile[1] >= room[1] - 0.5 && tile[1] + tile[3] <= room[1] + room[3] + 0.5;
         assert!(inside, "{tile:?} in {room:?}");
     }
+}
+
+#[test]
+fn a_thread_is_pinned_within_its_project() {
+    let mut window = harbor();
+    let (harbor, api) = (named(&window, "harbor"), named(&window, "harbor-api"));
+    let pinned = titled(&window.rt.state, "Export notes as CSV").id;
+    let first = |window: &Window, project| overview::folder(&window.rt.state, project).shown[0].id;
+    // Among all projects it is the first in its folder, and there is no place for pinned ones above them.
+    assert_eq!(first(&window, harbor), pinned);
+    assert!(has(&window, &format!("/{harbor}/rows/{pinned}/{pinned}/top/pinned")));
+    assert!(!has(&window, "/threads/pinned"));
+    // Another project does not show it.
+    window.click(&format!("/projects/{api}"));
+    window.settle();
+    assert!(!window.shows("Export notes as CSV"));
+    // Its own shows it first, and does not say which project it is from.
+    window.click(&format!("/projects/{harbor}"));
+    window.settle();
+    assert_eq!(overview::listed(&window.rt.state)[0].id, pinned);
+    assert!(
+        !window
+            .rt
+            .elements()
+            .iter()
+            .any(|it| { it.path.contains(&pinned.to_string()) && it.text.as_deref() == Some("harbor") })
+    );
 }

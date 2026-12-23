@@ -1,8 +1,8 @@
 //! Projects and threads are put in order by dragging them in the sidebar.
 //!
 //! Threads go by their last work unless they are pinned. So dragging one between pinned threads pins it there, and
-//! dragging it onto another thread or the heading of its project lets go of it. Where nothing is pinned yet, a
-//! line above all projects takes the first one. On the folder of another project it is asked to move there.
+//! dragging it onto another thread or the heading of its project lets go of it. It is pinned within its project, so
+//! only the threads there take it. Where nothing is pinned yet, a line above them takes the first one. On the folder of another project it is asked to move there.
 
 use crucible_kit::Look;
 use crucible_proto::{ProjectId, Thread, ThreadId};
@@ -10,7 +10,7 @@ use crucible_theme::size;
 use rune::{DragPayload, El, PayloadHover, PointerEvent, Tx, col, el};
 
 use crate::app::App;
-use crate::overview::{self, Order, Shelf, shelf};
+use crate::overview::{self, Grouping, Order, Shelf, shelf};
 
 /// What is being dragged, or where it would go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,7 +18,7 @@ pub enum Row {
     Project(ProjectId),
     /// The heading of its folder.
     Top(ProjectId),
-    /// Above everything, while nothing is pinned.
+    /// Above the threads of its project, while nothing is pinned there.
     Pins,
     Thread(ThreadId),
 }
@@ -61,7 +61,12 @@ impl App {
             }
             (Row::Thread(moved), Row::Thread(target)) if moved != target => {
                 let (Some(moved), Some(target)) = (thread(moved), thread(target)) else { return false };
-                [moved, target].iter().any(pinned)
+                let near = match (moved.project, target.project) {
+                    _ if overview::grouping(self) == Grouping::Flat => true,
+                    (Some(one), Some(other)) => self.is_same(one, other),
+                    (one, other) => one == other,
+                };
+                near && [moved, target].iter().any(pinned)
             }
             _ => false,
         }

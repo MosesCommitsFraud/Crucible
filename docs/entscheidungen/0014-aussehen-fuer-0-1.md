@@ -29,7 +29,9 @@ Stand 23.12.2026. Anlass: Vor dem ersten Release soll Crucible an einigen Stelle
 **Abgeleitet:**
 
 - Oben steht das Zeichen von Crucible für alle Projekte, darunter jedes Projekt als Kachel von 40 px mit seinem Bild oder seinen zwei Buchstaben. Das gewählte hebt sich ab und hat einen Strich am Rand des Fensters.
-- An der Ecke einer Kachel steht, was in diesem Projekt am wichtigsten ist: etwas wartet, etwas ist fehlgeschlagen, etwas ist neu oder etwas arbeitet. Jedes hat eine eigene Form.
+- An der Ecke einer Kachel steht, was in diesem Projekt am wichtigsten ist: etwas wartet, etwas ist fehlgeschlagen oder etwas ist neu. Jedes hat eine eigene Form.
+- Arbeitet in einem Projekt ein Agent, läuft ein Licht um den Rand seiner Kachel, auch neben einem solchen Zeichen. Ein Punkt sagt das nicht deutlich genug.
+- Angeheftete Threads stehen in ihrem Projekt oben und nirgends sonst. Ihr Projekt steht deshalb nicht an ihnen.
 - Unten in der Leiste stehen die Wege, die vorher unter der Liste standen: Pull Requests, Issues, Nutzung, Umgebungen, Maschinen, Eingang und in der Ecke die Einstellungen.
 - Ist ein Projekt gewählt, steht sein Name über der Liste und öffnet sein Menü. In der Liste entfällt die Überschrift, und alle seine Threads stehen da. Bei allen Projekten sieht die Liste aus wie bisher.
 - Wer einen Thread oder einen neuen Entwurf eines anderen Projekts öffnet, ist danach in der Leiste dort. Sind alle Projekte gewählt, bleibt es dabei.

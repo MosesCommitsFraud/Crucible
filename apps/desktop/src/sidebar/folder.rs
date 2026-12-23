@@ -24,6 +24,7 @@ pub fn folder(app: &App, project: &Project, look: &Look) -> El {
         let said = look.texts.no_threads_in.replacen("{}", &app.title_of(project), 1);
         super::hint(&said, look).key("none").pl(36.0)
     });
+    let here = list::pin_among(app, &folder.shown, look);
     let threads = rows(app, folder.shown, look);
     let group = col()
         .key(id.to_string())
@@ -31,6 +32,7 @@ pub fn folder(app: &App, project: &Project, look: &Look) -> El {
         .gap(1.0)
         .child(heading)
         .children(empty)
+        .children(here)
         .children(threads)
         .children(more);
     sortable(app, Row::Project(id), group, look)

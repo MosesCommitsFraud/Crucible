@@ -190,7 +190,8 @@ pub fn nested(app: &App, thread: &Thread, look: &Look) -> El {
     let title = rename(app, thread, look).unwrap_or_else(|| parts::title(&facts, false, look));
     let end = end(app, thread, Some(state::slot(&facts, 12.0, false, look)), look);
     let first = row().key("top").w_full().h(24.0).gap(10.0).center_y();
-    let first = first.children(parts::unsent(&facts, look)).child(title);
+    let pin = facts.pinned.then(|| parts::pin(look));
+    let first = first.children(parts::unsent(&facts, look)).child(title).children(pin);
     // Without the name of the project above it there is nothing to stand below.
     let start = if app.railed().is_some() { 10.0 } else { NESTED };
     let face = col().pl(start).pr(10.0).justify_center().gap(2.0);
@@ -249,7 +250,8 @@ pub fn slim(app: &App, thread: &Thread, look: &Look) -> El {
         .px(10.0)
         .gap(10.0)
         .center_y()
-        .child(sign)
+        // Where only one project is shown nobody asks which one it is.
+        .children(app.railed().is_none().then_some(sign))
         .children(parts::unsent(&facts, look))
         .child(title)
         .children(thread.pinned.then(|| parts::pin(look)))

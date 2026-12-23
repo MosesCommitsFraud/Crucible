@@ -1975,7 +1975,7 @@ fn the_list_is_one_stop_for_tab_and_arrows_walk_it() {
     window.rt.update(|app, _| app.list.menu = None);
     window.frame();
 
-    // The heading of a project comes below what is pinned. To the left it folds, to the right it unfolds, and it stays where it is.
+    // To the left it folds, to the right it unfolds, and it stays where it is.
     let mut heading = press(&mut window, Key::Home);
     while !heading.ends_with("/heading") {
         heading = press(&mut window, Key::Down);
@@ -2312,16 +2312,14 @@ fn projects_and_threads_are_sorted_by_dragging() {
         }
         let [one, two, three] = threads[..] else { panic!("{threads:?}") };
         let project = window.rt.state.thread().unwrap().project.unwrap();
-        let order = move |app: &App| {
-            let threads = overview::pinned_active(app).into_iter().chain(overview::of_project(app, project));
-            threads.map(|it| it.id).collect::<Vec<_>>()
-        };
+        let order =
+            move |app: &App| overview::of_project(app, project).iter().map(|it| it.id).collect::<Vec<_>>();
         window.until(|app| order(app) == [three, two, one]);
         // By their last work, there is nothing to sort.
         window.drag(&format!("/{one}"), &format!("/{three}"), 0.2);
         assert_eq!(order(&window.rt.state), [three, two, one]);
 
-        // While nothing is pinned, a line above all projects takes the first one and says so.
+        // While nothing is pinned, a line above the threads of its project takes the first one and says so.
         let here = texts().pin_here;
         assert!(!window.shows(here));
         window.hold(&format!("/{one}"));
@@ -2386,22 +2384,25 @@ fn a_long_folder_holds_back_what_is_old() {
     });
     window.settle();
     let project = window.rt.state.thread().and_then(|it| it.project).expect("it has a project");
-    let all = overview::of_project(&window.rt.state, project).len();
+    let threads = overview::of_project(&window.rt.state, project);
+    // What is pinned there stands above those.
+    let (all, first) = (threads.len(), 6 + threads.iter().filter(|it| it.pinned).count());
+    assert!(threads[0].pinned);
     let count = |window: &Window| overview::folder(&window.rt.state, project).shown.len();
     let more = format!("/{project}/more");
-    assert_eq!(count(&window), 6);
-    assert!(window.shows(&(texts().show_more)(all - 6)));
+    assert_eq!(count(&window), first);
+    assert!(window.shows(&(texts().show_more)(all - first)));
     window.click(&more);
     window.settle();
     assert_eq!(count(&window), all);
     window.click(&more);
     window.settle();
-    assert_eq!(count(&window), 6);
+    assert_eq!(count(&window), first);
     // The open thread is there wherever it stands, also in a folded one. Its heading says how many are hidden.
     let old = overview::folder(&window.rt.state, project).hidden[0].id;
     window.rt.update(|app, _| app.open(old));
     window.settle();
-    assert_eq!(count(&window), 7);
+    assert_eq!(count(&window), first + 1);
     window.click(&format!("/{project}/heading"));
     window.settle();
     assert_eq!(count(&window), 1);
@@ -6227,7 +6228,7 @@ fn the_computer_says_what_it_brings_along() {
 fn the_smallest_window_shows_every_choice_of_the_settings_whole() {
     let inside = |width: f32, it: [f32; 4]| it[0] >= 0.0 && it[0] + it[2] <= width;
     // The themes: fewer in a row, none over another.
-    for (width, in_a_row) in [(crate::settings::SMALLEST.0, 2), (1280.0, 3)] {
+    for (width, in_a_row) in [(crate::settings::SMALLEST.0, 1), (900.0, 2), (1280.0, 3)] {
         let mut window = Window::sized((width, 1500.0), |app| *app = scene("windows-settings"));
         window.settle();
         let tile = |name: &str| window.rect(name, |it| it.path.ends_with(&format!("/cards/row-0/{name}")));

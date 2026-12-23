@@ -294,7 +294,7 @@ texts! {
     ways_shown_detail: "Wähle die Links für die Seitenleiste. Einstellungen bleibt immer sichtbar.", "Choose which links appear in the sidebar. Settings always stays visible.";
     ways_count: "{} von {} an", "{} of {} on";
     boring_sidebar: "Schlichte Seitenleiste (nach Projekt gruppieren)", "Boring sidebar (group by project)";
-    boring_sidebar_detail: "Threads in der Seitenleiste in Projektordnern gruppieren. Angeheftete Threads bleiben oben, Zurückgestellte und Erledigte bleiben unter den Ordnern.", "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.";
+    boring_sidebar_detail: "Threads in der Seitenleiste in Projektordnern gruppieren. Angeheftete Threads stehen in ihrem Ordner oben, Zurückgestellte und Erledigte bleiben unter den Ordnern.", "Group sidebar threads into project folders. Pinned threads come first in their folder, and Snoozed and Settled stay below the folders.";
     two_lines: "Zweizeilige Ordnerzeilen", "Two-line folder rows";
     two_lines_detail: "Ordner-Threads in zwei Zeilen anzeigen: der Titel, darunter die Elemente, die du in „Darstellung“ auf der Thread-Karte der Seitenleiste platzierst.", "Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.";
     thread_rows: "Thread-Zeilen der Seitenleiste", "Sidebar thread rows";

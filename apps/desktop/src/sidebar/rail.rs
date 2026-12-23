@@ -3,10 +3,10 @@
 
 use std::collections::HashMap;
 
-use crucible_kit::{Look, raised, working};
+use crucible_kit::{Look, raised};
 use crucible_proto::{Project, ProjectId, ThreadId};
 use crucible_theme::{icons, size};
-use rune::{Color, Cursor, El, ScrollSpec, Shadow, Tx, col, el, icon, row};
+use rune::{Color, Cursor, El, LoopSpec, ScrollSpec, Shadow, Tx, col, el, icon, row};
 
 use super::foot;
 use crate::app::App;
@@ -36,18 +36,18 @@ pub fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Option<
     let sign = icon(&icons::CRUCIBLE, PICTURE).color(t.sidebar_foreground).a11y_hidden();
     let sign = if scoped.is_empty() { sign } else { sign.group_opacity(0.6, 1.0) };
     // The mark stands for itself, without a tile around it.
-    let home = tile(look, texts.all_projects, scoped.is_empty(), Face::Bare, sign)
+    let home = tile(look, texts.all_projects, scoped.is_empty(), Face::Bare, sign, None)
         .key("home")
         .on_press(|app: &mut App| app.go_in_rail(None));
     // The window's own buttons stand there on macOS.
     let (above, below) = if lights > 0.0 { (None, Some(home)) } else { (Some(home), None) };
     let states = states(app);
     let projects = app.in_rail().into_iter().map(|project| {
-        let state = states.get(&project.id).copied();
-        place(app, project, scoped.contains(&project.id), state, look)
+        let signs = states.get(&project.id).copied().unwrap_or_default();
+        place(app, project, scoped.contains(&project.id), signs, look)
     });
     let add = icon(&icons::PLUS, 18.0).color(super::quiet(look)).group_color(t.sidebar_foreground);
-    let add = tile(look, texts.add_project, false, Face::Plain, add.a11y_hidden())
+    let add = tile(look, texts.add_project, false, Face::Plain, add.a11y_hidden(), None)
         .key("add-project")
         .on_press(|app: &mut App, tx: &mut Tx| app.add_project_from(tx));
     let line = el().key("line").size(24.0, 1.0).fill(t.sidebar_border);
@@ -89,10 +89,11 @@ pub fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Option<
 }
 
 /// A project as a place one can go to.
-fn place(app: &App, project: &Project, chosen: bool, state: Option<State>, look: &Look) -> El {
+fn place(app: &App, project: &Project, chosen: bool, signs: Signs, look: &Look) -> El {
     let id = project.id;
     let mut label = app.title_of(project);
-    if let Some(said) = state.map(|it| it.said(look)) {
+    let works = signs.works.then_some(look.texts.works);
+    for said in signs.state.map(|it| it.said(look)).into_iter().chain(works) {
         label = format!("{label}, {said}");
     }
     if let Some(machine) = app.place_of(Thing::Project(id)).filter(|_| app.places_of(id).len() == 1) {
@@ -107,9 +108,9 @@ fn place(app: &App, project: &Project, chosen: bool, state: Option<State>, look:
         }
         None => (Face::Plain, emblem(app, project, look, PICTURE)),
     };
-    let tile = tile(look, &label, chosen, face, sign)
+    let tile = tile(look, &label, chosen, face, sign, signs.works.then(|| light(look)))
         .key(id.to_string())
-        .children(state.map(|it| badge(it, look)))
+        .children(signs.state.map(|it| badge(it, look)))
         .on_press(move |app: &mut App| app.go_in_rail(Some(id)))
         .on_secondary_press(move |app: &mut App, at, _| app.list.project_menu = Some((id, at)));
     drags(Row::Project(id), takes(app, Row::Project(id), tile, look))
@@ -124,8 +125,8 @@ enum Face {
     Tinted(Color),
 }
 
-/// The chosen one stands out and has a bar at the edge of the window.
-fn tile(look: &Look, label: &str, chosen: bool, below: Face, sign: El) -> El {
+/// The chosen one stands out and has a bar at the edge of the window. `around` lies behind it.
+fn tile(look: &Look, label: &str, chosen: bool, below: Face, sign: El, around: Option<El>) -> El {
     let t = &look.theme.t;
     let side = size::RAIL_TILE;
     let bar = el()
@@ -157,6 +158,7 @@ fn tile(look: &Look, label: &str, chosen: bool, below: Face, sign: El) -> El {
         .focusable(true)
         .focus_ring(2.0, -2.0, look.focus)
         .children(chosen.then_some(bar))
+        .children(around)
         .child(face)
 }
 
@@ -164,11 +166,9 @@ fn lifted(face: El) -> El {
     face.box_shadow(Shadow { y: 2.0, blur: 6.0, color: Color::BLACK.alpha(0.18), ..Shadow::default() })
 }
 
-/// What the threads of a project say together: what needs the user first, then what failed, then news, and then
-/// who works.
+/// What the threads of a project say together: what needs the user first, then what failed, and then news.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum State {
-    Works,
     News,
     Failed,
     Waits,
@@ -180,14 +180,12 @@ impl State {
             Status::Limited => Some(Self::Waits),
             it if it.waits() => Some(Self::Waits),
             Status::Failed => Some(Self::Failed),
-            Status::Working(_) => Some(Self::Works),
             _ => unread.then_some(Self::News),
         }
     }
 
     fn said(self, look: &Look) -> &'static str {
         match self {
-            Self::Works => look.texts.works,
             Self::News => look.texts.unread,
             Self::Failed => look.texts.status_failed,
             Self::Waits => look.texts.needs_you,
@@ -195,17 +193,27 @@ impl State {
     }
 }
 
-/// That of every project that has one, by the first of those that are one with it.
-pub fn states(app: &App) -> HashMap<ProjectId, State> {
-    let mut states = HashMap::new();
+/// What a tile says of its project.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Signs {
+    pub works: bool,
+    pub state: Option<State>,
+}
+
+/// Those of every project that has some, by the first of those that are one with it.
+pub fn states(app: &App) -> HashMap<ProjectId, Signs> {
+    let mut states: HashMap<_, Signs> = HashMap::new();
     for thread in app.state.threads.values() {
         let Some(project) = thread.project else { continue };
         if overview::shelf(app, thread) != Shelf::Active || app.is_side_chat(thread) {
             continue;
         }
-        let Some(state) = State::of(overview::status(app, thread), thread.unread) else { continue };
-        let known = states.entry(app.first_of(project)).or_insert(state);
-        *known = state.max(*known);
+        let status = overview::status(app, thread);
+        let (works, state) = (matches!(status, Status::Working(_)), State::of(status, thread.unread));
+        if works || state.is_some() {
+            let known = states.entry(app.first_of(project)).or_default();
+            *known = Signs { works: known.works || works, state: known.state.max(state) };
+        }
     }
     states
 }
@@ -214,12 +222,35 @@ pub fn states(app: &App) -> HashMap<ProjectId, State> {
 fn badge(state: State, look: &Look) -> El {
     let t = &look.theme.t;
     let (side, round, color) = match state {
-        State::Works => return chip(17.0, look).child(working(look, t.info_foreground)),
         State::News => (8.0, 4.0, t.success),
         State::Failed => (9.0, 2.0, t.destructive),
         State::Waits => (10.0, 5.0, t.warning),
     };
     chip(side + 5.0, look).child(el().key("dot").size(side, side).radius(round).fill(color))
+}
+
+/// A light that runs around the tile while an agent works there. It rests where it is under reduced motion.
+fn light(look: &Look) -> El {
+    const WIDE: f32 = 2.0;
+    const APART: f32 = 1.0;
+    let color = look.theme.t.info_foreground;
+    let around = |by: f32| {
+        let side = size::RAIL_TILE + 2.0 * by;
+        el().absolute((size::RAIL - 1.0 - side) / 2.0, -by).size(side, side).radius(size::RAIL_RADIUS + by)
+    };
+    // Its tail fades behind it, and the way it takes stays visible.
+    let way = color.alpha(0.16);
+    let ring = around(WIDE + APART)
+        .key("ring")
+        .conic_gradient([0.5, 0.5], 0.0, [(0.0, way), (0.45, way), (0.97, color), (1.0, way)])
+        .looping(LoopSpec::conic_angle(1.8));
+    let ground = around(APART).key("ground").fill(look.theme.rail_edge);
+    el().key("works")
+        .absolute(0.0, 0.0)
+        .size(size::RAIL - 1.0, size::RAIL_TILE)
+        .child(ring)
+        .child(ground)
+        .a11y_hidden()
 }
 
 /// Keeps a badge apart from the tile below it.

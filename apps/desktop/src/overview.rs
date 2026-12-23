@@ -160,22 +160,22 @@ pub fn threads(app: &App, shelf_: Shelf) -> Vec<&Thread> {
     }
 }
 
-/// Those that stand above all projects.
+/// Those that stand above all others where the list has no projects.
 pub fn pinned_active(app: &App) -> Vec<&Thread> {
     let mut threads = threads(app, Shelf::Active);
     threads.retain(|it| it.pinned);
     threads
 }
 
-/// Those in the folder of a project and of all that are one with it. The pinned ones stand above all of them.
+/// Those in the folder of a project and of all that are one with it, the pinned ones first.
 pub fn of_project(app: &App, project: ProjectId) -> Vec<&Thread> {
     let alike: Vec<_> = app.alike(project).into_iter().map(|it| it.id).collect();
     let mut threads = threads(app, Shelf::Active);
-    threads.retain(|it| it.project.is_some_and(|it| alike.contains(&it)) && !it.pinned);
+    threads.retain(|it| it.project.is_some_and(|it| alike.contains(&it)));
     threads
 }
 
-/// How many threads of a project are listed before the rest is asked for.
+/// How many threads of a project are listed below the pinned ones before the rest is asked for.
 const PREVIEW: usize = 6;
 
 /// What the folder of a project shows, and what it holds back.
@@ -191,7 +191,8 @@ pub fn folder(app: &App, project: ProjectId) -> Folder<'_> {
     let threads = of_project(app, project);
     // The list has room for all of them where it shows no other project.
     let alone = app.railed() == Some(app.first_of(project));
-    let long = !alone && threads.len() > PREVIEW;
+    let preview = threads.iter().filter(|it| it.pinned).count() + PREVIEW;
+    let long = !alone && threads.len() > preview;
     let first = if alone {
         threads.len()
     } else if app.is_folded(project) {
@@ -199,7 +200,7 @@ pub fn folder(app: &App, project: ProjectId) -> Folder<'_> {
     } else if app.list.whole_folders.contains(&project) {
         threads.len()
     } else {
-        PREVIEW
+        preview
     };
     let mut folder = Folder { shown: Vec::new(), hidden: Vec::new(), long };
     for (at, thread) in threads.into_iter().enumerate() {
@@ -212,7 +213,7 @@ pub fn folder(app: &App, project: ProjectId) -> Folder<'_> {
 /// Also those whose project is not in the list any more.
 pub fn without_project(app: &App) -> Vec<&Thread> {
     let mut threads = threads(app, Shelf::Active);
-    threads.retain(|it| project(app, it).is_none() && !it.pinned);
+    threads.retain(|it| project(app, it).is_none());
     threads
 }
 
@@ -342,13 +343,18 @@ pub fn pinned(app: &App) -> Vec<&Thread> {
     sorted(app, app.state.threads.values().filter(|it| it.pinned).collect())
 }
 
+/// One project alone needs no name on each of its threads, so they stand as in its folder.
+pub fn grouping(app: &App) -> Grouping {
+    if app.railed().is_some() { Grouping::Project } else { app.list.grouping }
+}
+
 /// The threads the sidebar lists right now, from top to bottom.
 pub fn listed(app: &App) -> Vec<&Thread> {
     let search = app.list.search.text.trim();
     if !search.is_empty() {
         return matching(app, search);
     }
-    let mut list: Vec<_> = match app.list.grouping {
+    let mut list: Vec<_> = match grouping(app) {
         Grouping::Flat => {
             let (waiting, working) = inbox(app);
             let working = working.into_iter().filter(|it| app.list.working || app.open == Some(it.id));
@@ -356,7 +362,7 @@ pub fn listed(app: &App) -> Vec<&Thread> {
         }
         Grouping::Project => {
             let folders = shown_projects(app).into_iter().flat_map(|it| folder(app, it.id).shown);
-            pinned_active(app).into_iter().chain(folders).chain(without_project(app)).collect()
+            folders.chain(without_project(app)).collect()
         }
     };
     for (shelf, open) in [(Shelf::Snoozed, app.list.snoozed), (Shelf::Settled, app.list.settled)] {

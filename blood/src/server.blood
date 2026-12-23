@@ -165,7 +165,7 @@ fn Client.write(mut c: Client) needs { crucibled.win.Sys } {
 
 /// Runs until a client asks it to stop. Says what went wrong otherwise.
 pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.hello.Hello, folder: str, log: str) -> Option<str>
-    needs { std.tasks.Tasks, crucibled.git.Git, crucibled.win.Sys, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Process } fails { crucibled.win.Refused } {
+    needs { std.tasks.Tasks, crucibled.git.Git, crucibled.win.Sys, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Process } fails { crucibled.win.Refused, crucibled.win.Taken } {
     let port = crucibled.win.Port.new()?
     let listener = crucibled.win.Listener.bind(endpoint, mut port)?
     let bell = port.bell()

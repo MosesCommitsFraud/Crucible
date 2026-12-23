@@ -683,8 +683,11 @@ pub struct Listener { priv name: Vec<u16>, priv rights: Vec<u16>, priv next: u64
 /// The key of the arrival that says somebody took the pipe offered now.
 pub fn Listener.key(l: Listener) -> u64 { l.key }
 
-/// Fails if another process already offers this pipe.
-pub fn Listener.bind(name: str, mut port: Port) -> Listener needs { Sys } fails { Refused } {
+/// Another process already offers the pipe.
+@derive(Copy)
+pub struct Taken {}
+
+pub fn Listener.bind(name: str, mut port: Port) -> Listener needs { Sys } fails { Refused, Taken } {
     let user = user()?
     let listener = Listener {
         name: std.sys.utf8_to_utf16_nul(name),
@@ -695,7 +698,11 @@ pub fn Listener.bind(name: str, mut port: Port) -> Listener needs { Sys } fails 
         room: Room.new(0, 0)?,
         ready: false,
     }
-    listener.offer(mut port, true)?
+    listener.offer(mut port, true) catch { Refused { what, code } => {
+        // What Windows says to whoever is not the first.
+        if what == "CreateNamedPipeW" && code == 5 { fail Taken {} }
+        fail Refused { what, code }
+    } }
     listener
 }
 

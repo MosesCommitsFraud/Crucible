@@ -24,7 +24,11 @@ pub fn main() -> u8 {
         let git = crucibled.git.Installed.find(folder)
         let failed = try {
             provide { std.tasks.PoolTasks, crucibled.git.Real(move git) } { crucibled.server.serve(crucibled.profile.endpoint(folder), about, hello, folder, log)? }
-        } catch { crucibled.win.Refused { what, code } => Option.Some("$what failed with $code") }
+        } catch {
+            crucibled.win.Refused { what, code } => Option.Some("$what failed with $code"),
+            // Every window starts one. The log belongs to the one that runs.
+            crucibled.win.Taken {} => return refuse("a daemon already runs for $folder"),
+        }
         let .Some(why) = failed else { return 0 }
         crucibled.log.note(log, why)
         refuse(why)

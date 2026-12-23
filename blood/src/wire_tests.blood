@@ -1,6 +1,14 @@
 /// What the tests of several agents look at.
 namespace crucibled.wire
 
+/// A session without anything special.
+pub fn spec() -> crucibled.speech.Spec {
+    crucibled.speech.Spec {
+        thread: "t", workdir: "/work", native: .None, from: .None, model: .None, effort: .None, extras: [], mode: .Supervised, off: [], crucible: .None, servers: [],
+        asks_to_compact: false, goal: .None, unsigned: false, note: "",
+    }
+}
+
 /// The items as they were last.
 pub fn items(heard: Vec<crucibled.state.Heard>) -> Vec<crucibled.model.ItemKind> {
     let names: Vec<str> = []

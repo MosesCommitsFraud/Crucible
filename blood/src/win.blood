@@ -68,6 +68,12 @@ pub shareable extern service Sys {
     fn value(key: u64, index: u32, @ptr mut name: [u16], mut name_length: u32, reserved: Option<Raw>, mut kind: u32, @ptr mut data: [u16], mut data_length: u32) -> i32 = "RegEnumValueW";
     fn close_key(key: u64) -> i32 = "RegCloseKey";
     fn expand(@ptr from: [u16], @ptr mut into: [u16], most: u32) -> u32 = "ExpandEnvironmentStringsW";
+    fn begin_network(version: u16, @ptr mut about: [u64]) -> i32 = "WSAStartup";
+    fn socket(family: i32, kind: i32, protocol: i32, info: Option<Raw>, group: u32, flags: u32) -> u64 = "WSASocketW";
+    fn set_socket(socket: u64, what: u32, mut value: u32) -> i32 = "ioctlsocket";
+    fn join(socket: u64, @ptr address: [u64], length: i32) -> i32 = "connect";
+    fn look_at_socket(@ptr mut all: [u64], count: u32, timeout: i32) -> i32 = "WSAPoll";
+    fn close_socket(socket: u64) -> i32 = "closesocket";
 }
 
 /// What Windows says of a process it started.
@@ -157,7 +163,7 @@ priv fn Room.free(r: Room) needs { Sys } {
     let _ = Sys.release(Sys.heap(), 0, raw(r.at))
 }
 
-/// One end of a pipe. Its owner says when it is read and written; what comes of it arrives at the port.
+/// One end of a pipe, or of a connection to a server on this computer. Its owner says when it is read and written; what comes of it arrives at the port.
 pub struct Pipe {
     /// What its arrivals carry.
     pub key: u64,
@@ -166,6 +172,42 @@ pub struct Pipe {
     priv reading: bool,
     priv writing: bool,
     priv open: bool,
+    priv is_socket: bool = false,
+}
+
+/// Neither waits nor says at the port when it is through, so [[Pipe.joined]] has to be asked.
+priv const NOT_WAITING: u32 = 0x8004_667E
+
+/// Begins to connect to a server on this computer, and to none elsewhere.
+pub fn Pipe.connect(mut port: Port, to: u16) -> Pipe needs { Sys } fails { Refused } {
+    if !port.has_network {
+        let about: Vec<u64> = Vec.filled(64, 0u64)
+        if Sys.begin_network(0x0202, mut about) != 0 { fail refused("WSAStartup") }
+        port.has_network = true
+    }
+    // Overlapped, and no process gets it.
+    let socket = Sys.socket(2, 1, 6, .None, 0, 0x81)
+    if socket == NO_HANDLE { fail refused("WSASocketW") }
+    errdefer { let _ = Sys.close_socket(socket) }
+    let key = port.key()
+    if Sys.create_port(socket, port.handle, key, 0) == 0 { fail refused("CreateIoCompletionPort") }
+    let yes: u32 = 1
+    if Sys.set_socket(socket, NOT_WAITING, mut yes) != 0 { fail refused("ioctlsocket") }
+    // The number of the port has its higher byte first, and so has 127.0.0.1.
+    let (high, low) = (to.to_u64() >> 8, to.to_u64() & 0xFF)
+    let _ = Sys.join(socket, [2 | high << 16 | low << 24 | 0x0100_007F << 32, 0], 16)
+    Pipe { key, handle: socket, room: Room.new(PIECE, PIECE)?, reading: false, writing: false, open: true, is_socket: true }
+}
+
+/// Whether the server took the connection. Nothing as long as that is not known.
+pub fn Pipe.joined(p: Pipe) -> Option<bool> needs { Sys } {
+    let all: Vec<u64> = [p.handle, 0x10]
+    if Sys.look_at_socket(mut all, 1, 0) <= 0 { return .None }
+    // It failed, or it can be written to.
+    let said = all[1] >> 16 & 0xFFFF
+    if said & 0x10 == 0 || said & 0x7 != 0 { return .Some(false) }
+    let no: u32 = 0
+    .Some(Sys.set_socket(p.handle, NOT_WAITING, mut no) == 0)
 }
 
 pub fn Pipe.is_writing(p: Pipe) -> bool { p.writing }
@@ -201,7 +243,7 @@ pub fn Pipe.close(mut p: Pipe) needs { Sys } {
     if p.open {
         p.open = false
         let _ = Sys.cancel(p.handle, .None)
-        let _ = Sys.close_handle(p.handle)
+        let _ = if p.is_socket { Sys.close_socket(p.handle) } else { Sys.close_handle(p.handle) }
         p.free_if_done()
     }
 }
@@ -226,7 +268,7 @@ pub fn Pipe.done(mut p: Pipe, it: Arrival) -> Done needs { Sys } {
     if is_read { p.reading = false } else { p.writing = false }
     p.free_if_done()
     if !p.open || it.failed { return .Ended }
-    // An empty read of a pipe says that nothing more comes.
+    // An empty read says that nothing more comes.
     if is_read && it.bytes == 0 { return .Ended }
     if is_read { .Read { bytes: it.bytes } } else { .Written { bytes: it.bytes } }
 }
@@ -235,7 +277,7 @@ pub fn Pipe.done(mut p: Pipe, it: Arrival) -> Done needs { Sys } {
 @derive(Copy)
 pub struct Arrival { pub key: u64, priv note: u64, priv failed: bool, priv bytes: u64 }
 
-pub struct Port { priv handle: u64, priv entries: Vec<u64>, priv keys: u64 }
+pub struct Port { priv handle: u64, priv entries: Vec<u64>, priv keys: u64, priv has_network: bool = false }
 
 /// Arrivals taken at once.
 priv const MOST: u64 = 64

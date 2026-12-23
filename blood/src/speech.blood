@@ -45,6 +45,22 @@ pub struct Server {
     pub headers: Vec<(str, str)>,
 }
 
+/// The models of Ollama on this computer, and where it listens.
+@derive(std.Eq)
+pub struct Local { pub address: str = "", pub models: Vec<str> }
+
+/// What is found out right before a session starts, for the agents that need it.
+@derive(std.Eq)
+pub struct Around {
+    /// The program's.
+    pub version: str = "",
+    pub local: Local,
+    /// What the daemon found in its environment.
+    pub variables: Vec<(str, str)>,
+}
+
+pub fn Around.none() -> Around { Around { local: Local { models: [] }, variables: [] } }
+
 /// Everything a session is opened with. A thread whose settings change gets a new session.
 @derive(std.Eq)
 pub struct Spec {
@@ -71,6 +87,7 @@ pub struct Spec {
     pub unsigned: bool,
     /// What the agent is told about where it runs, beside its own instructions and the user's.
     pub note: str,
+    pub around: Around = Around.none(),
 }
 
 pub const SKILL: str = "skill:"
@@ -228,6 +245,7 @@ pub struct Found {
     pub lists: bool = false,
     pub forgets: bool = false,
     pub signs_in: bool = false,
+    pub local: Local = Local { models: [] },
     /// What an adapter keeps from one question to the next.
     pub notes: Vec<(str, str)>,
 }
@@ -254,6 +272,8 @@ pub struct Question {
     pub input: std.bytes.Bytes,
     /// It is heard line by line until enough is known. Otherwise all it said counts once it has ended.
     pub talks: bool = false,
+    /// It is a server, and heard as [[crucibled.serving]] says.
+    pub serves: bool = false,
     /// How long it may take, in milliseconds.
     pub patience: u64 = 20_000,
 }

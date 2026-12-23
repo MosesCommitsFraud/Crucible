@@ -1,0 +1,136 @@
+/// What OpenCode says of itself and its models. It keeps its own logins and settings.
+namespace crucibled.opencode
+
+/// How often the models are asked for, and how long to wait in between. They are still being looked up right after the
+/// start.
+priv const TRIES: u64 = 20
+priv const PAUSE: u64 = 500
+
+/// What is known of it before it was asked.
+pub fn undetected() -> crucibled.speech.Found {
+    let found = crucibled.speech.Found.new()
+    found.modes = [.ReadOnly, .Supervised, .AcceptEdits, .Full]
+    found
+}
+
+/// What its files say before it is asked.
+pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } { }
+
+/// First its version, then its models. Nothing here opens a project.
+pub fn ask(stage: u64, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> {
+    if stage == 0 { return .Some(crucibled.speech.Question.of(["--version"])) }
+    if stage > 1 || found.problem is .Some(_) { return .None }
+    let .Some(version) = found.version.clone() else { return .None }
+    if is_first(version) { return .Some(crucibled.speech.Question.of(["models"])) }
+    // As long as the start and every answer may take.
+    .Some(crucibled.speech.Question { environment: around(found.local), serves: true, patience: 180_000, ..crucibled.speech.Question.of(serves()) })
+}
+
+priv const NONE: str = "OpenCode has no model to use"
+
+pub fn told(stage: u64, said: str, mut found: crucibled.speech.Found) {
+    if stage == 0 {
+        let words = std.text.split_whitespace(said)
+        let version = if words.len() > 0 { words[words.len() - 1].clone() } else { "" }
+        while std.text.starts_with(version, "v") { version = version[1..version.len()].clone() }
+        if words.len() == 0 {
+            found.problem = .Some("OpenCode does not start")
+            return
+        }
+        found.problem = .None
+        let later = !is_first(version)
+        found.steer = later
+        found.fork = later
+        found.writes = later
+        found.version = .Some(version)
+        return
+    }
+    if stage != 1 { return }
+    let models: Vec<crucibled.speech.Model> = []
+    for line in std.text.lines(said) {
+        let name = std.text.trim(line)
+        if std.text.contains(name, "/") && !std.text.contains(name, " ") { models.push(crucibled.speech.Model.new(name, name)) }
+    }
+    // Those of Ollama come with every session, as a provider of their own.
+    for it in found.local.models { models.push(crucibled.speech.Model.new("$PROVIDER/$it", "$it (Ollama)")) }
+    if models.len() == 0 { found.problem = .Some(NONE) }
+    // A session that was faster knows better names.
+    if found.models.len() == 0 { found.models = models }
+}
+
+/// The models that a server of version 2 has.
+pub fn hear(stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool {
+    let doc = try { std.json.Doc.parse_bytes(line)? } catch { std.json.Bad { .. } => return false }
+    let it = doc.root()
+    if it.get("listening") is .Some(_) {
+        crucibled.serving.ask(mut out, 1, "GET", MODELS, "")
+        return false
+    }
+    if it.get("failed") is .Some(why) {
+        found.problem = why.as_str()
+        return true
+    }
+    let .Some(id) = crucibled.speech.count(it, "answered") else { return false }
+    let nothing = crucibled.wire.parsed("null")
+    let body = it.get("body") ?? nothing.root()
+    if id > TRIES {
+        default_first(mut found.models, body)
+        return true
+    }
+    if it.get("error") is .Some(why) {
+        found.problem = why.as_str()
+        return true
+    }
+    let models = models(body)
+    if models.len() == 0 && id < TRIES {
+        crucibled.serving.ask(mut out, id + 1, "GET", MODELS, "", false, PAUSE)
+        return false
+    }
+    found.models = models.map { it => it.model.clone() }
+    if models.len() > 0 { crucibled.serving.ask(mut out, TRIES + 1, "GET", "/api/model/default", "") } else { found.problem = .Some(NONE) }
+    models.len() == 0
+}
+
+priv const MODELS: str = "/api/model"
+
+/// What it is started with in a terminal to sign the user in.
+pub fn sign_in(found: crucibled.speech.Found) -> Option<Vec<str>> { .None }
+/// How it is asked to forget the login.
+pub fn leave(found: crucibled.speech.Found) -> Option<crucibled.speech.Question> { .None }
+
+priv fn hears(mut found: crucibled.speech.Found, line: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let enough = hear(1, std.bytes.of_str(line), mut found, mut out)
+    "${if enough { "enough" } else { "" }}${std.text.replace(out.into_str_lossy(), "\t", " ")}"
+}
+
+test "the second version says more about itself" {
+    let found = undetected()
+    told(0, "opencode v2.9.8\n", mut found)
+    assert found.version == Option.Some("2.9.8") && found.steer && found.fork && found.writes
+    let .Some(question) = ask(1, found) else { return }
+    assert question.serves && question.arguments[0] == "serve" && question.environment == ["-OPENCODE_SERVER_PASSWORD"]
+    assert hears(mut found, "{\"listening\":true}") == "1 GET /api/model 0 0 \n"
+    // They are still being looked up.
+    assert hears(mut found, "{\"answered\":1,\"body\":{\"data\":[]}}") == "2 GET /api/model 0 500 \n"
+    let said = "{\"data\":[{\"providerID\":\"a\",\"id\":\"x\"},{\"providerID\":\"a\",\"id\":\"y\"}]}"
+    assert hears(mut found, "{\"answered\":2,\"body\":$said}") == "21 GET /api/model/default 0 0 \n"
+    assert hears(mut found, "{\"answered\":21,\"body\":{\"data\":{\"providerID\":\"a\",\"id\":\"y\"}}}") == "enough"
+    assert found.models[0].id == "a/y" && found.problem is .None && ask(2, found) is .None
+    assert hears(mut found, "{\"answered\":20,\"body\":null}") == "enough" && found.problem == Option.Some(NONE)
+    assert hears(mut found, "{\"failed\":\"out of memory\"}") == "enough" && found.problem == Option.Some("out of memory")
+}
+
+test "the first version does less" {
+    let found = undetected()
+    found.local.models = ["qwen:7b"]
+    told(0, "1.8.7", mut found)
+    assert !found.steer && !found.fork && !found.writes
+    let .Some(question) = ask(1, found) else { return }
+    assert question.arguments == ["models"] && !question.serves
+    told(1, "Looking for models / one moment\nsome/model\n", mut found)
+    assert found.models.map({ it => it.id.clone() }) == ["some/model", "crucible-ollama/qwen:7b"]
+    let found = undetected()
+    told(0, "", mut found)
+    assert found.problem == Option.Some("OpenCode does not start") && ask(1, found) is .None
+}

@@ -107,6 +107,8 @@ pub enum Then {
     Looked { thread: str, seen: crucibled.watch.Seen, rest: Vec<crucibled.watch.Look> },
     /// The rest is for those who run errands, and so is the answer.
     Next(crucibled.errands.Errand),
+    /// A page that an agent shows in its thread.
+    Page { thread: str, page: crucibled.model.Page },
 }
 
 pub struct Done {

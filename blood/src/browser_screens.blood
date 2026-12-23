@@ -1,0 +1,107 @@
+/// The channels on which clients watch tabs, as the loop of the daemon sees them.
+namespace crucibled.browser
+
+/// As long as so much waits for a client, it gets no further picture and no further piece of a file.
+priv const ENOUGH: u64 = 1_048_576
+
+/// A channel is taken from when a client asks to watch something there until it says that it does not any more.
+priv struct Screen { client: u64, channel: u32, held: Option<Post> }
+
+pub struct Screens { priv all: Vec<Screen>, priv rooms: Vec<(u64, u64)> }
+
+pub fn Screens.new() -> Screens { Screens { all: [], rooms: [] } }
+
+priv fn Screens.at(s: Screens, client: u64, channel: u32) -> Option<u64> { s.all.find_index { it => it.client == client && it.channel == channel } }
+
+/// Answers what is only about channels. False if there is more to be done. `views` says whether a terminal is shown on one.
+pub fn Screens.ask(mut s: Screens, common: crucibled.common.Common, client: u64, asked: crucibled.messages.Asked, terminals: crucibled.terminals.Terminals, mut out: std.bytes.Bytes) -> bool
+    needs { crucibled.win.Sys } fails { crucibled.Refusal, std.json.Bad } {
+    if asked.call == "watch_browser" {
+        let channel = Watched.read(asked.message)?.channel
+        if channel == crucibled.frame.CONTROL || terminals.is_shown(client, channel) || s.at(client, channel) is .Some(_) { fail crucibled.invalid("this channel is taken") }
+        s.all.push(Screen { client, channel, held: .None })
+        return false
+    }
+    if asked.call != "unwatch_screen" { return false }
+    let channel = asked.message.field("channel")?.as_u64()?.to_u32()
+    if s.at(client, channel) is .Some(at) {
+        let _ = s.all.try_remove(at)
+        common.browser.order(.Leave { client, channel: .Some(channel) })
+    }
+    crucibled.messages.said(mut out, asked.id, "done", [])?
+    true
+}
+
+/// Passes on what a client does on a channel, if a tab is watched there.
+pub fn Screens.take(s: Screens, common: crucibled.common.Common, client: u64, channel: u32, payload: [u8]) -> bool needs { crucibled.win.Sys } {
+    if s.at(client, channel) is .None { return false }
+    let bytes = std.bytes.Bytes.with_capacity(payload.len())
+    bytes.push_bytes(payload)
+    common.browser.order(.Input { client, channel, bytes })
+    true
+}
+
+/// A client is gone.
+pub fn Screens.leave(mut s: Screens, common: crucibled.common.Common, client: u64) needs { crucibled.win.Sys } {
+    s.all.retain { it => it.client != client }
+    s.rooms.retain { it => it.0 != client }
+    if common.browser.is_busy() { common.browser.order(.Leave { client, channel: .None }) }
+}
+
+/// What can be passed on now. `waiting` says how much waits for each client. Of pictures it only gets the newest.
+pub fn Screens.ready(mut s: Screens, common: crucibled.common.Common, waiting: Vec<(u64, u64)>) -> Vec<Post> needs { crucibled.win.Sys } {
+    let ready: Vec<Post> = []
+    while common.browser.posts.try_recv() is .Ok(post) {
+        if post.room != 0 { s.rooms.push((post.client, post.room)) }
+        let at = s.at(post.client, post.channel)
+        if post.ack is .Some(_) {
+            let Option.Some(at) = at else { continue }
+            if std.mem.replace(mut s.all[at].held, .Some(post)) is .Some(older) { common.browser.passed(older) }
+            continue
+        }
+        if post.payload.len() == 0 && at is .Some(at) { s.all[at].held = .None }
+        ready.push(post)
+    }
+    for it in mut s.all {
+        if it.held is .None || is_full(waiting, it.client) { continue }
+        if std.mem.replace(mut it.held, .None) is .Some(post) {
+            common.browser.passed(post)
+            ready.push(post)
+        }
+    }
+    let rooms: Vec<(u64, u64)> = []
+    for (client, flow) in std.mem.take(mut s.rooms) { if is_full(waiting, client) { rooms.push((client, flow)) } else { common.browser.order(.Pass { to: flow, mail: .Room }) } }
+    s.rooms = rooms
+    ready
+}
+
+priv fn is_full(waiting: Vec<(u64, u64)>, client: u64) -> bool { waiting.any { it => it.0 == client && it.1 > ENOUGH } }
+
+priv fn Browsers.passed(b: Browsers, post: Post) needs { crucibled.win.Sys } { if post.ack is .Some(ack) { b.order(.Ack(ack.clone())) } }
+
+/// What the loop knows for a call about browsers.
+pub fn known(asked: crucibled.messages.Asked, engine: crucibled.engine.Engine) -> crucibled.errands.Known fails { std.json.Bad, std.Malformed } {
+    if asked.call != "browse" && asked.call != "watch_browser" { return .Browser { place: .Project(.None), watched: .None } }
+    let m = asked.message
+    let project: Option<str> = if m.opt_str("project")? is .Some(it) { .Some(crucibled.model.id(it)?) } else { .None }
+    let thread: Option<str> = if m.opt_str("thread")? is .Some(it) { .Some(crucibled.model.id(it)?) } else { .None }
+    let profile: Option<Cookies> = if m.opt_field("profile")? is .Some(it) { .Some(Cookies.read(it)?) } else { .None }
+    if asked.call == "browse" { let _ = Act.read(m.field("act")?)? }
+    .Browser { place: place_of(engine, project, thread, profile), watched: if asked.call == "watch_browser" { .Some(Watched.read(m)?) } else { .None } }
+}
+
+/// The browser that is meant.
+pub fn place_of(engine: crucibled.engine.Engine, project: Option<str>, thread: Option<str>, profile: Option<Cookies>) -> Place {
+    let profile = profile ?? if engine.state.defaults.profile.clone() is .Some(id) { Cookies.Named(id) } else { .Usual }
+    let place: Place = if thread is .Some(thread) { Place.of(project, thread, crucibled.own.is_given(engine, thread), !engine.own.groups_off().contains("browser-logins")) } else { .Project(project.clone()) }
+    place.with(profile)
+}
+
+/// Whether those who see to browsers do this errand.
+pub fn is_about(it: crucibled.errands.Errand) -> bool {
+    match it.known {
+        .Browser { .. } => true,
+        .Tool { name, .. } => std.text.starts_with(name, "browser_") || std.text.starts_with(name, "html_"),
+        _ => false,
+    }
+}

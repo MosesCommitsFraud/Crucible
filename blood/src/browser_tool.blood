@@ -1,0 +1,190 @@
+/// What agents do in the browser of their project: the same browser the user sees beside the chat, so every step shows
+/// there. As in Rust (`apps/daemon/src/browser/agents.rs`).
+namespace crucibled.browser
+
+/// At most so many lines of a console are told, the newest.
+priv const MOST_SAID: u64 = 100
+/// How long an agent waits while the user controls the browser.
+priv const HOLD: u64 = 60 * SECOND
+/// How long a page may take to load, and the longest wait an agent may ask for.
+priv const LOADING: u64 = 15 * SECOND
+priv const MOST_SECONDS: u64 = 30
+/// How much of a page's text `browser_read` gives.
+priv const MOST_TEXT: u64 = 6000
+
+/// Uses one of the browser tools. Waits while the user controls the browser.
+fn Flow.tool(mut f: Flow, common: crucibled.common.Common, place: Place, name: str, arguments: std.json.Value) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let until = std.sys.Clock.now() + HOLD
+    while common.browser.kept.with({ mut it => it.held.contains(place) }) {
+        if std.sys.Clock.now() >= until { fail crucibled.conflict("the user controls the browser now. Do something else, or try again later.") }
+        std.time.sleep(std.time.millis(250))
+    }
+    let named = crucibled.read.some(arguments, "tab")
+    if name == "browser_open" {
+        let url = std.text.trim(crucibled.read.text(arguments, "url"))
+        if url == "" { fail crucibled.invalid("give the address") }
+        let conn = f.of(common, place)?
+        let made = f.call(common.browser, root(conn), "Target.createTarget", "{\"url\":${std.json.encode(address(url))}}")?
+        let id = crucibled.read.some(made, "targetId") ?? fail internal("no tab")
+        let t = f.tab(common, place, .Some(id))?
+        let note = f.settle(common.browser, t)
+        return common.browser.with_dialog(t, "${f.state(common.browser, t)}.$note Read it with browser_read.")
+    }
+    if name == "browser_tabs" {
+        let conn = f.of(common, place)?
+        return std.text.join(f.tabs(common.browser, conn)?.map { it => "${it.id}: \"${it.title}\" at ${it.url}" }, "\n")
+    }
+    if name == "browser_record_stop" { return f.filmed(common, place, named)? }
+    let t = f.tab(common, place, named)?
+    match name {
+        "browser_close" => {
+            let _ = f.act(common, place, .Close(t.id.clone()))?
+            return "Closed."
+        },
+        "browser_dialog" => return f.answered(common.browser, t, arguments)?,
+        "browser_view" => {
+            f.wish_for(common.browser, t, wish(arguments)?)?
+            return "Done. ${f.state(common.browser, t)}."
+        },
+        _ => (),
+    }
+    if common.browser.dialog(t.id) is .Some(dialog) { fail crucibled.conflict("the page stands still until browser_dialog answers it: ${dialog.told()}") }
+    let done = try {
+        if name == "browser_record_start" {
+            f.film(common.browser, place, t, false)?
+            "Recording ${f.state(common.browser, t)}. End it with browser_record_stop."
+        } else { f.use_tab(common.browser, t, name, arguments)? }
+    } catch { crucibled.Refusal { kind, message, reason } => {
+        // Whatever failed then only failed because of the dialog.
+        if common.browser.dialog(t.id) is .None { fail crucibled.Refusal { kind, message, reason } }
+        "Done."
+    } }
+    common.browser.with_dialog(t, done)
+}
+
+/// Says so if a dialog opened with what was done.
+priv fn Browsers.with_dialog(b: Browsers, t: Way, done: str) -> str {
+    let .Some(dialog) = b.dialog(t.id) else { return done.clone() }
+    "$done The page now shows a dialog and waits: ${dialog.told()}. Answer it with browser_dialog."
+}
+
+/// Waits for the page, and says so if that was not long enough.
+priv fn Flow.settle(mut f: Flow, b: Browsers, t: Way) -> str needs { crucibled.win.Sys, std.sys.Clock } { if f.loaded(b, t, "", LOADING) { "" } else { " It has not finished loading yet." } }
+
+priv fn Flow.answered(mut f: Flow, b: Browsers, t: Way, arguments: std.json.Value) -> str needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let dialog = b.dialog(t.id) ?? fail crucibled.invalid("no dialog is open there")
+    let said: Option<bool> = if crucibled.read.at(arguments, "accept") is .Some(it) { it.as_bool() } else { .None }
+    let accept = said ?? fail crucibled.invalid("give accept")
+    f.answer_dialog(b, dialog, accept, crucibled.read.text(arguments, "text"))?
+    b.over(t.id)
+    let _ = f.loaded(b, t, "", AFTER)
+    let state = if b.dialog(t.id) is .None { f.state(b, t) } else { "" }
+    b.with_dialog(t, "Answered. $state")
+}
+
+/// The window shows it if one watches the tab. Else it is done here, and told to the next one.
+priv fn Flow.wish_for(mut f: Flow, b: Browsers, t: Way, wish: Wish) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    if (b.kept.with { mut it => it.seen.contains(t.id) }) {
+        b.order(.Tell { tab: t.id.clone(), kind: WISH, value: wish.write() })
+        // Until the window has asked for that size.
+        std.time.sleep(std.time.millis(500))
+        return
+    }
+    f.look(b, t, wish)?
+    b.kept.with { mut it =>
+        let at = it.wishes.find_index { w => w.0 == t.id } ?? {
+            it.wishes.push((t.id.clone(), Wish {}))
+            it.wishes.len() - 1
+        }
+        it.wishes[at].1.add(wish)
+    }
+}
+
+/// Ends a recording, also of a tab that is closed by now.
+priv fn Flow.filmed(mut f: Flow, common: crucibled.common.Common, place: Place, named: Option<str>) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let last = common.browser.last(place)
+    let film = common.browser.kept.with { mut it =>
+        let mine: Vec<u64> = []
+        for at in 0..it.films.len() { if it.films[at].place == place && !it.films[at].by_user { mine.push(at) } }
+        let wanted = if named is .Some(_) { named.clone() } else { last }
+        let at: Option<u64> = .None
+        for i in mine { if wanted == Option.Some(it.films[i].tab.clone()) { at = .Some(i) } }
+        if at is .None && named is .None && mine.len() == 1 { at = .Some(mine[0]) }
+        if at is .Some(i) { it.films.try_remove(i) } else { Option.None }
+    }
+    let film = film ?? fail crucibled.invalid("nothing is being recorded there")
+    let t: Option<Way> = try { .Some(f.tab(common, place, .Some(film.tab.clone()))?) } catch { crucibled.Refusal { .. } => .None }
+    let (path, cut) = f.end_film(common.browser, film, t)?
+    "The recording is in $path.${if cut { " It ends early, as it got too large." } else { "" }}"
+}
+
+/// Not more than `most` bytes, but whole letters.
+priv fn cut(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let end = most
+    while end > 0 && text.byte(end) & 0xC0 == 0x80 { end -= 1 }
+    "${text[0..end]}\n…"
+}
+
+priv fn Flow.use_tab(mut f: Flow, b: Browsers, t: Way, name: str, arguments: std.json.Value) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    match name {
+        "browser_go" => {
+            f.go(b, t, arguments)?
+            let note = f.settle(b, t)
+            "${f.state(b, t)}.$note"
+        },
+        "browser_act" => {
+            let done = f.do_in(b, t, arguments)?
+            "$done. ${f.state(b, t)}."
+        },
+        "browser_read" => {
+            let read = parsed(f.run(b, t, OUTLINE)?.as_str() ?? "")
+            let elements = crucibled.read.all(read, "elements") { it => it.as_str() }
+            "Tab ${t.id}: \"${crucibled.read.text(read, "title")}\" at ${crucibled.read.text(read, "url")}\n\nText:\n${cut(crucibled.read.text(read, "text"), MOST_TEXT)}\n\nElements, by the number browser_click and browser_type take:\n${std.text.join(elements, "\n")}"
+        },
+        "browser_click" => {
+            f.click(b, t, crucibled.read.number(arguments, "element") ?? fail crucibled.invalid(NO_NUMBER))?
+            let _ = f.loaded(b, t, "", AFTER)
+            "Clicked. ${f.state(b, t)}."
+        },
+        "browser_type" => {
+            let written = crucibled.read.some(arguments, "text") ?? fail crucibled.invalid("give the text")
+            if crucibled.read.number(arguments, "element") is .Some(number) { f.click(b, t, number)? }
+            let _ = f.ask(b, t.reach, "Input.insertText", "{\"text\":${std.json.encode(written)}}", PATIENCE)?
+            if crucibled.read.is_true(arguments, "enter") {
+                for kind in ["keyDown", "keyUp"] {
+                    let _ = f.ask(b, t.reach, "Input.dispatchKeyEvent", "{\"type\":\"$kind\",\"key\":\"Enter\",\"code\":\"Enter\",\"windowsVirtualKeyCode\":13,\"text\":\"\\r\"}", PATIENCE)?
+                }
+                let _ = f.loaded(b, t, "", AFTER)
+            }
+            "Typed. ${f.state(b, t)}."
+        },
+        "browser_wait" => {
+            let seconds = std.num.clamp(crucibled.read.number(arguments, "seconds") ?? 10, 1, MOST_SECONDS)
+            let wanted = crucibled.read.some(arguments, "text")
+            let there = f.loaded(b, t, wanted ?? "", seconds * SECOND)
+            let what = if wanted is .Some(it) { "\"$it\" shows" } else { "The page has loaded" }
+            if there { "$what. ${f.state(b, t)}." } else { "Not after $seconds s: ${std.text.lower(what)}. ${f.state(b, t)}." }
+        },
+        "browser_script" => pretty(f.run(b, t, crucibled.read.some(arguments, "script") ?? fail crucibled.invalid("give the script"))?),
+        "browser_console" => {
+            let errors = crucibled.read.is_true(arguments, "errors")
+            let all: Vec<str> = []
+            for (level, text) in f.console(b, t)? { if !errors || is_bad(level) { all.push("[$level] $text") } }
+            let lines = if all.len() == 0 { "Nothing was written." } else { std.text.join(all[all.len().saturating_sub(MOST_SAID)..all.len()].to_vec(), "\n") }
+            "${f.state(b, t)}\n$lines"
+        },
+        "browser_screenshot" => {
+            // Not through the way that gives up at a dialog, as Rust.
+            let png = f.picture(b, Reach { tab: "", ..t.reach.clone() })?
+            let path = new_file(b.shots, t.id, "png")?
+            write_file(path, png)?
+            "The picture of ${f.state(b, t)} is in $path. Look at it with your tool for images."
+        },
+        _ => fail crucibled.invalid("no such tool"),
+    }
+}
+
+test "a long text ends between two letters" {
+    assert cut("abc", 3) == "abc" && cut("aböc", 3) == "ab\n…" && cut("abcd", 3) == "abc\n…"
+}

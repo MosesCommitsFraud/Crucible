@@ -304,6 +304,9 @@ pub fn Terminals.watch(mut t: Terminals, id: str, client: u64, channel: u32, mut
     t.open[at].views.push(View { client, channel, number: t.last, room: .None, behind: true })
 }
 
+/// Whether a client is shown a terminal on this channel.
+pub fn Terminals.is_shown(t: Terminals, client: u64, channel: u32) -> bool { t.open.any { it => it.views.any { view => view.client == client && view.channel == channel } } }
+
 /// A window does not show this any more. Without a channel, none of them.
 pub fn Terminals.leave(mut t: Terminals, client: u64, channel: Option<u32>) needs { crucibled.win.Sys } {
     t.posts.retain { it => !(it.client == client && (channel is .None || channel == Option.Some(it.channel))) }

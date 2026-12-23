@@ -1,0 +1,209 @@
+/// One thing that is done with a browser, from its beginning to its end. It waits only at its mailbox.
+namespace crucibled.browser
+
+/// What there is to do.
+enum Job {
+    /// What a client or an agent asked for. Watching a tab goes on after the answer.
+    Errand(crucibled.errands.Errand),
+    /// Does what the user does to a watched page.
+    Hands(Hands),
+    /// Looks for the icon of a page.
+    Icon { reach: Reach, tab: str, client: u64, channel: u32 },
+    /// Takes a picture of a tab for the user, or a recording. `page` is the flow of the window.
+    Take { place: Place, tab: str, what: Take, client: u64, channel: u32, page: u64 },
+    /// Sends a file to a window.
+    File { path: str, client: u64, channel: u32 },
+    /// Records a tab, and tells `to` when that has begun.
+    Film { tab: Way, videos: crucibled.overview.Videos, to: u64 },
+    /// Draws an icon where the page itself may not.
+    Closet { conn: u64, address: str, loaded: Option<Loaded>, to: u64 },
+    /// Ends browsers that nobody uses, and deletes what is old.
+    Tidy,
+    /// Deletes a folder of a program that has just ended.
+    Empty { folder: str },
+}
+
+fn Job.about(j: Job) -> About {
+    match j {
+        .Errand(it) => if it.known is .Browser { watched: .Some(w), .. } { About { tab: w.tab.clone(), client: it.client, channel: .Some(w.channel) } } else { About {} },
+        .File { client, .. } => About { client, channel: .None },
+        .Film { tab, .. } => About { tab: tab.id.clone() },
+        _ => About {},
+    }
+}
+
+pub struct Flow {
+    number: u64,
+    mail: std.sync.Channel<Mail>,
+    /// What came while something else was waited for.
+    aside: Vec<Mail>,
+    /// Nothing is waited for longer than until then.
+    due: Option<u64>,
+    /// The daemon ends.
+    over: bool = false,
+}
+
+/// Does one thing.
+fn work(starts: std.sync.Channel<Start>, common: crucibled.common.Common, results: std.sync.Channel<crucibled.desk.Done>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let got = starts.recv() catch { std.sync.ChannelClosed { .. } => return }
+    let Start { number, job, mail } = move got
+    let f = Flow { number, mail, aside: [], due: .None }
+    match job {
+        .Errand(it) => f.errand(common, it, results),
+        .Hands(hands) => {
+            let hands = hands.clone()
+            hands.work(mut f, common.browser)
+        },
+        .Icon { reach, tab, client, channel } => f.icon(common.browser, reach, tab, client, channel),
+        .Take { place, tab, what, client, channel, page } => f.have_taken(common, place, tab, what, (client, channel, page)),
+        .File { path, client, channel } => f.send_file(common.browser, path, client, channel),
+        .Film { tab, videos, to, .. } => f.make_film(common.browser, tab, videos, to),
+        .Closet { conn, address, loaded, to } => f.closet(common.browser, conn, address, loaded, to),
+        .Tidy => f.tidy(common.browser, std.sys.Clock.now(), crucibled.engine.now()),
+        .Empty { folder } => { let _ = empty(folder) catch { crucibled.Refusal { message, .. } => crucibled.log.note(common.log, "$folder stays: $message") } },
+    }
+    common.browser.order(.Ended { number })
+    let Flow { mail, .. } = move f
+    std.sync.Channel.release(move mail)
+}
+
+/// In nanoseconds.
+const SECOND: u64 = 1_000_000_000
+/// How long Chromium may take to start and to answer.
+const PATIENCE: u64 = 20 * SECOND
+/// A page that waits for an answer runs no script, and nothing here may wait with it for longer.
+const SOON: u64 = 500_000_000
+
+/// Why somebody gave up at [[Flow.due]].
+const LATE: str = "it takes too long"
+
+/// What comes next, within so long.
+fn Flow.next(mut f: Flow, within: u64) -> Option<Mail> needs { std.sys.Clock } {
+    let most = if f.due is .Some(due) { std.num.min(within, due.saturating_sub(std.sys.Clock.now())) } else { within }
+    if f.over { return .None }
+    match f.mail.recv_timeout(most) {
+        .Ok(.Over) => {
+            f.over = true
+            .None
+        },
+        .Ok(it) => .Some(it),
+        .Err(_) => .None,
+    }
+}
+
+fn Flow.is_late(f: Flow) -> bool needs { std.sys.Clock } { f.over || f.due is .Some(due) && std.sys.Clock.now() >= due }
+
+/// The next that is wanted, also if it came before. The others stay for later.
+fn Flow.wait<T>(mut f: Flow, within: u64, wanted: |Mail| -> Option<T>) -> Option<T> needs { std.sys.Clock } {
+    for at in 0..f.aside.len() {
+        if wanted(f.aside[at]) is .Some(it) {
+            let _ = f.aside.try_remove(at)
+            return .Some(it)
+        }
+    }
+    let until = std.sys.Clock.now() + within
+    loop {
+        let now = std.sys.Clock.now()
+        if now >= until { return .None }
+        let Option.Some(mail) = f.next(until - now) else {
+            if f.is_late() { return .None }
+            continue
+        }
+        if wanted(mail) is .Some(it) { return .Some(it) }
+        // Whoever asked for it does not wait any more.
+        if mail is .Answer { .. } { continue }
+        f.aside.push(mail)
+    }
+}
+
+/// Asks a page, or the browser, and waits for the answer.
+fn Flow.ask(mut f: Flow, b: Browsers, reach: Reach, method: str, params: str, within: u64) -> str needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    if reach.tab != "" && b.dialog(reach.tab) is .Some(_) { fail stands() }
+    if f.is_late() { fail internal(LATE) }
+    let id = b.number()
+    b.order(.Send { conn: reach.conn, to: f.number, id, text: question(id, reach.session, method, params) })
+    let until = std.sys.Clock.now() + within
+    loop {
+        let now = std.sys.Clock.now()
+        let mail: Option<Mail> = if now < until { f.next(until - now) } else { .None }
+        match mail {
+            .None => {
+                if f.is_late() { fail internal(LATE) }
+                if std.sys.Clock.now() >= until { fail internal("no answer to $method: deadline has elapsed") }
+            },
+            .Some(.Answer { id: of, text, failed }) => if of == id {
+                if failed { fail internal(text) }
+                return text
+            },
+            .Some(.Dialog { tab }) => if tab == reach.tab && b.dialog(tab) is .Some(_) { fail stands() },
+            .Some(other) => f.aside.push(other),
+        }
+    }
+}
+
+fn stands() -> crucibled.Refusal { crucibled.conflict("a dialog of the page is open") }
+
+fn question(id: u64, session: str, method: str, params: str) -> str {
+    let of = if session == "" { "" } else { ",\"sessionId\":${std.json.encode(session)}" }
+    "{\"id\":$id,\"method\":\"$method\",\"params\":$params$of}"
+}
+
+fn parsed(text: str) -> std.json.Value { std.json.Value.parse(text) catch { std.json.Bad { .. } => .Null } }
+
+fn Flow.call(mut f: Flow, b: Browsers, reach: Reach, method: str, params: str) -> std.json.Value needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } { parsed(f.ask(b, reach, method, params, PATIENCE)?) }
+
+/// The same, if the page answers at once.
+fn Flow.soon(mut f: Flow, b: Browsers, reach: Reach, method: str, params: str) -> Option<std.json.Value> needs { crucibled.win.Sys, std.sys.Clock } {
+    try { .Some(parsed(f.ask(b, reach, method, params, SOON)?)) } catch { crucibled.Refusal { .. } => .None }
+}
+
+/// The same, whatever comes of it.
+fn Flow.tell(mut f: Flow, b: Browsers, reach: Reach, method: str, params: str) needs { crucibled.win.Sys, std.sys.Clock } {
+    let _ = f.ask(b, reach, method, params, PATIENCE) catch { crucibled.Refusal { .. } => return }
+}
+
+/// Hears what a page tells from now on, or the browser itself.
+fn Flow.listen(f: Flow, b: Browsers, reach: Reach) needs { crucibled.win.Sys } { b.order(.Listen { conn: reach.conn, session: reach.session.clone(), route: .Flow(f.number) }) }
+
+fn Flow.forget(mut f: Flow, b: Browsers, reach: Reach) needs { crucibled.win.Sys } {
+    b.order(.Forget { conn: reach.conn, session: reach.session.clone(), to: f.number })
+    f.aside.retain { it => !(it is .Event(event) && event.session == reach.session) }
+}
+
+/// The next event of this page.
+fn Flow.event(mut f: Flow, reach: Reach, within: u64) -> Option<Event> needs { std.sys.Clock } {
+    f.wait(within) { it => if it is .Event(event) && event.session == reach.session { .Some(event.clone()) } else { .None } }
+}
+
+/// JSON without blanks and with sorted names.
+fn compact(v: std.json.Value) -> str { write(v, "", "", "") }
+
+/// JSON over several lines.
+fn pretty(v: std.json.Value) -> str { write(v, "\n", "  ", " ") }
+
+/// `line` is what each line begins with, and `step` what those further in have more.
+priv fn write(v: std.json.Value, line: str, step: str, gap: str) -> str {
+    match v {
+        .Number { .. } => std.text.replace(v.encode(), "e+", "e"),
+        .List { .. } => {
+            let all: Vec<str> = []
+            for i in 0..v.len() { if v.at_view(i) is .Some(it) { all.push("$line$step${write(it, "$line$step", step, gap)}") } }
+            if all.len() == 0 { "[]" } else { "[${std.text.join(all, ",")}$line]" }
+        },
+        .Object { keys, .. } => {
+            let names: Vec<str> = []
+            for i in 0..keys.len() { if !names.contains(keys[i]) { names.push(keys[i].clone()) } }
+            names.sort_by_key { it => it.clone() }
+            let all: Vec<str> = []
+            for name in names { if v.get_view(name) is .Some(it) { all.push("$line$step${std.json.encode(name)}:$gap${write(it, "$line$step", step, gap)}") } }
+            if all.len() == 0 { "{}" } else { "{${std.text.join(all, ",")}$line}" }
+        },
+        _ => v.encode(),
+    }
+}
+
+test "values are written with sorted names" {
+    let it = parsed(r#"{"b":[1,{"z":null,"a":"x"}],"a":{},"c":[],"d":1e+21}"#)
+    assert compact(it) == r#"{"a":{},"b":[1,{"a":"x","z":null}],"c":[],"d":1e21}"#
+    assert pretty(it) == "{\n  \"a\": {},\n  \"b\": [\n    1,\n    {\n      \"a\": \"x\",\n      \"z\": null\n    }\n  ],\n  \"c\": [],\n  \"d\": 1e21\n}"
+}

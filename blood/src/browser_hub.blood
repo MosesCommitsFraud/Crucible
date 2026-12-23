@@ -1,0 +1,527 @@
+/// The thread that has all connections to browsers.
+namespace crucibled.browser
+
+/// What a flow gets.
+enum Mail {
+    /// What came of a question, as JSON.
+    Answer { id: u64, text: str, failed: bool },
+    /// Something a page tells, or the browser if there is no session.
+    Event(Event),
+    /// A dialog opened in this tab.
+    Dialog { tab: str },
+    /// What an agent does in a tab that this flow is about.
+    Told { kind: u8, value: str },
+    /// From the window, as it came.
+    Input(std.bytes.Bytes),
+    /// The same for those who do it.
+    Hand(Input),
+    /// The window has room for more.
+    Room,
+    /// The window or the page that this belongs to is gone.
+    Left,
+    /// The daemon ends, so nobody waits any more.
+    Over,
+    /// This browser is gone, or the connection to it.
+    Gone { conn: u64 },
+    /// Its program has ended.
+    Ended { conn: u64 },
+    /// It could be started, or there is a connection to it. Otherwise why not.
+    Begun { why: Option<str> },
+    /// A recording has begun.
+    Films { why: Option<crucibled.Refusal> },
+    /// A recording is to end. `reach` is the way to its tab, if that is still there, and `to` waits for it.
+    Finish { reach: Option<Reach>, to: u64 },
+    /// A picture or a recording is there, by its name.
+    Made { id: str, path: str },
+    Filmed { path: str, cut: bool, why: Option<crucibled.Refusal> },
+}
+
+struct Event { session: str, method: str, params: str }
+
+enum Order {
+    Do { number: u64, job: Job },
+    /// To one flow.
+    Pass { to: u64, mail: Mail },
+    /// To those that are about this tab.
+    Tell { tab: str, kind: u8, value: str },
+    /// What a window sends to its page.
+    Input { client: u64, channel: u32, bytes: std.bytes.Bytes },
+    /// A client looks at nothing on this channel any more, or at nothing at all.
+    Leave { client: u64, channel: Option<u32> },
+    Start { conn: u64, to: u64, line: str, folder: str, environment: Vec<str>, temporary: Option<str> },
+    Join { conn: u64, to: u64, port: u16, path: str },
+    Send { conn: u64, to: u64, id: u64, text: str },
+    /// Where goes what a page tells. Without a session, it is the browser itself.
+    Listen { conn: u64, session: str, route: Route },
+    /// A flow does not listen to it any more, or nobody if it is 0.
+    Forget { conn: u64, session: str, to: u64 },
+    /// The window of a session gets nothing more, and is told so.
+    Close { conn: u64, session: str, client: u64, channel: u32 },
+    Ack(Ack),
+    /// Says once the program has ended.
+    Reap { conn: u64, to: u64 },
+    Kill { conn: u64 },
+    Ended { number: u64 },
+    /// The daemon ends.
+    End,
+}
+
+/// Where goes what a page tells.
+enum Route {
+    Flow(u64),
+    /// A window watches it. Its pictures go there directly. `notes` says that it can answer dialogs.
+    Window { to: u64, client: u64, channel: u32, tab: str, notes: bool },
+    /// Only its dialogs are of interest.
+    Stay { tab: str },
+}
+
+priv fn taker(r: Route) -> u64 { match r { .Flow(to) => to, .Window { to, .. } => to, .Stay { .. } => 0 } }
+
+/// A flow on its way.
+struct Start { number: u64, job: Job, mail: std.sync.Channel<Mail> }
+
+struct Box { number: u64, sink: std.sync.Sink<Mail>, task: std.tasks.Task<(), std.tasks.NoError>, about: About }
+
+/// What a flow is about: the tab whose agent it hears, and the window it belongs to. Without a channel only the client counts.
+struct About { tab: str = "", client: u64 = 0, channel: Option<u32> = Option.None }
+
+struct Conn {
+    id: u64,
+    process: crucibled.win.Process,
+    over: bool = false,
+    /// A folder that goes with the program.
+    temporary: Option<str>,
+    /// Who waits for its end.
+    reaping: u64 = 0,
+    /// Who waits until it is connected, and to what.
+    joining: u64 = 0,
+    path: str = "",
+    greeted: bool = false,
+    /// The connection, once there is one.
+    pipe: Vec<crucibled.win.Pipe> = [],
+    read: std.bytes.Bytes,
+    /// What a message that comes in parts has so far.
+    part: std.bytes.Bytes,
+    out: std.bytes.Bytes,
+    sent: u64 = 0,
+    /// The questions that are open, and who asked.
+    asked: Vec<(u64, u64)> = [],
+    routes: Vec<(str, Route)> = [],
+}
+
+struct Hub { conns: Vec<Conn>, port: crucibled.win.Port, ending: bool = false }
+
+/// Runs as long as the daemon.
+pub fn tend(common: crucibled.common.Common, results: std.sync.Channel<crucibled.desk.Done>)
+    needs { std.tasks.Tasks, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let first = common.browser.orders.recv() catch { std.sync.ChannelClosed { .. } => return }
+    let port = crucibled.win.Port.new() catch { crucibled.win.Refused { what, code } => {
+        crucibled.log.note(common.log, "there are no browsers: $what failed with $code")
+        return
+    } }
+    let bell = port.bell()
+    common.browser.hub.with { mut it => it = .Some(bell) }
+    let hub = Hub { conns: [], port }
+    let starts = std.sync.Channel.new<Start>(0)
+    scope {
+        let boxes: Vec<Box> = []
+        let orders: Vec<Order> = [first]
+        loop {
+            while common.browser.orders.try_recv() is .Ok(it) { orders.push(it) }
+            for order in move std.mem.take(mut orders) {
+                match order {
+                    .Do { number, job } => {
+                        let mail = std.sync.Channel.new<Mail>(0)
+                        let sink = mail.sink()
+                        let about = job.about()
+                        match starts.send(Start { number, job, mail }) {
+                            .Ok(_) => (),
+                            .Err(.Closed { item }) => drop_start(move item),
+                            .Err(.Full { item }) => drop_start(move item),
+                        }
+                        let task = fork { work(starts, common, results) }
+                        boxes.push(Box { number, sink, task, about })
+                        if hub.ending { pass(boxes, number, .Over) }
+                    },
+                    .Ended { number } => if (boxes.find_index { it => it.number == number }) is .Some(at) {
+                        match move boxes.try_remove(at) {
+                            .Some(it) => end_box(move it),
+                            .None => (),
+                        }
+                    },
+                    other => hub.take(other, common.browser, common, mut boxes),
+                }
+            }
+            if hub.ending && boxes.len() == 0 && hub.conns.len() == 0 { break }
+            hub.listen(common, boxes)
+        }
+        for it in move boxes { end_box(move it) }
+    }
+    hub.port.close()
+    starts.close()
+    std.sync.Channel.close_drain(move starts) { move it => drop_start(move it) }
+}
+
+priv fn drop_start(move it: Start) {
+    let Start { mail, .. } = move it
+    std.sync.Channel.release(move mail)
+}
+
+priv fn end_box(move it: Box) needs { std.tasks.Tasks } {
+    let Box { sink, task, .. } = move it
+    std.tasks.Task.join_ok(move task)
+    std.sync.Sink.release(move sink)
+}
+
+priv fn pass(boxes: Vec<Box>, to: u64, mail: Mail) { for it in boxes { if it.number == to { let _ = it.sink.send(mail.clone()) } } }
+
+priv fn Hub.take(mut h: Hub, move order: Order, b: Browsers, common: crucibled.common.Common, mut boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    match order {
+        .Do { .. } | .Ended { .. } => (),
+        .Pass { to, mail } => pass(boxes, to, mail),
+        .Tell { tab, kind, value } => { for it in boxes { if it.about.tab == tab { let _ = it.sink.send(.Told { kind, value: value.clone() }) } } },
+        .Input { client, channel, bytes } => {
+            for it in boxes { if it.about.client == client && it.about.channel == Option.Some(channel) { let _ = it.sink.send(.Input(bytes.clone())) } }
+        },
+        .Leave { client, channel } => for it in mut boxes {
+            if it.about.client != client || channel is .Some(_) && it.about.channel != channel { continue }
+            it.about.client = 0
+            let _ = it.sink.send(.Left)
+        },
+        .Start { conn, to, line, folder, environment, temporary } => {
+            if h.ending { return pass(boxes, to, .Begun { why: .Some("Crucible ends") }) }
+            let process = crucibled.win.Process.start(mut h.port, line, folder, environment) catch { crucibled.win.Refused { code, .. } => {
+                return pass(boxes, to, .Begun { why: .Some("$code") })
+            } }
+            // Nobody reads what it says, but it must not have to wait with it.
+            process.input.close()
+            if !process.output.read() { process.output.close() }
+            if !process.errors.read() { process.errors.close() }
+            h.conns.push(Conn { id: conn, process, temporary: temporary.clone(), read: std.bytes.Bytes.new(), part: std.bytes.Bytes.new(), out: std.bytes.Bytes.new() })
+            pass(boxes, to, .Begun { why: .None })
+        },
+        .Join { conn, to, port, path } => {
+            let Option.Some(at) = h.at(conn) else { return pass(boxes, to, .Begun { why: .Some("its program ended") }) }
+            let pipe = crucibled.win.Pipe.connect(mut h.port, port) catch { crucibled.win.Refused { what, code } => {
+                return pass(boxes, to, .Begun { why: .Some("$what failed with $code") })
+            } }
+            h.conns[at].pipe = [pipe]
+            h.conns[at].joining = to
+            h.conns[at].path = path.clone()
+        },
+        .Send { conn, to, id, text } => {
+            if h.open(conn) is .Some(at) {
+                if to != 0 { h.conns[at].asked.push((id, to)) }
+                h.conns[at].say(TEXT, text)
+                h.conns[at].write()
+            } else if to != 0 { pass(boxes, to, .Answer { id, text: AWAY, failed: true }) }
+        },
+        .Listen { conn, session, route } => {
+            if h.open(conn) is .Some(at) { h.conns[at].routes.push((session.clone(), route.clone())) } else { b.lose(conn, route, boxes) }
+        },
+        .Forget { conn, session, to } => { if h.at(conn) is .Some(at) { h.conns[at].forget(session, to) } },
+        .Close { conn, session, client, channel } => {
+            if h.at(conn) is .Some(at) { h.conns[at].forget(session, 0) }
+            b.post(Post { client, channel, payload: std.bytes.Bytes.new() })
+        },
+        .Ack(it) => if h.open(it.conn) is .Some(at) {
+            h.conns[at].say(TEXT, "{\"id\":${b.number()},\"method\":\"Page.screencastFrameAck\",\"params\":{\"sessionId\":${it.number}},\"sessionId\":${std.json.encode(it.session)}}")
+            h.conns[at].write()
+        },
+        .Reap { conn, to } => { if h.at(conn) is .Some(at) && !h.conns[at].over { h.conns[at].reaping = to } else { pass(boxes, to, .Ended { conn }) } },
+        .Kill { conn } => { if h.at(conn) is .Some(at) && !h.conns[at].over { h.conns[at].process.end() } },
+        .End => {
+            h.ending = true
+            for it in h.conns { if !it.over { it.process.end() } }
+            for it in boxes { let _ = it.sink.send(.Over) }
+            h.settle(common)
+        },
+    }
+}
+
+priv fn Hub.at(h: Hub, conn: u64) -> Option<u64> { h.conns.find_index { it => it.id == conn } }
+
+/// The place of a connection that can be used.
+priv fn Hub.open(h: Hub, conn: u64) -> Option<u64> { h.conns.find_index { it => it.id == conn && it.greeted && it.pipe.len() > 0 } }
+
+/// Whoever listened to this hears that nothing more comes.
+priv fn Browsers.lose(b: Browsers, conn: u64, route: Route, boxes: Vec<Box>) {
+    match route {
+        .Flow(to) => pass(boxes, to, .Gone { conn }),
+        .Window { to, .. } => pass(boxes, to, .Gone { conn }),
+        .Stay { tab } => b.over(tab),
+    }
+}
+
+/// Waits until something happens and sees to it.
+priv fn Hub.listen(mut h: Hub, common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let joins = (h.conns.find_index { it => it.joining != 0 && !it.greeted && it.out.len() == 0 }) is .Some(_)
+    let got = h.port.wait(if joins { .Some(5) } else { .None }) catch { crucibled.win.Refused { what, code } => {
+        crucibled.log.note(common.log, "the browsers: $what failed with $code")
+        0
+    } }
+    for i in 0..got {
+        let it = h.port.arrival(i)
+        if (h.conns.find_index { c => c.process.has(it) || c.pipe.any { pipe => pipe.key == it.key } }) is .Some(at) { h.arrived(at, it, common, boxes) }
+    }
+    for at in 0..h.conns.len() { h.join(at, common, boxes) }
+    h.settle(common)
+}
+
+/// Goes on with connecting where that has been taken or refused.
+priv fn Hub.join(mut h: Hub, at: u64, common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    if h.conns[at].joining == 0 || h.conns[at].greeted || h.conns[at].out.len() > 0 { return }
+    let joined: Option<bool> = if h.conns[at].pipe.len() > 0 { h.conns[at].pipe[0].joined() } else { .Some(false) }
+    if joined is .None { return }
+    if joined == Option.Some(false) || !h.conns[at].starts_reading() { return h.lost(at, common, boxes) }
+    h.conns[at].out.push_str("GET ${h.conns[at].path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: Y3J1Y2libGUtYnJvd3Nlcg==\r\n\r\n")
+    h.conns[at].write()
+}
+
+priv fn Conn.starts_reading(mut c: Conn) -> bool needs { crucibled.win.Sys } { c.pipe.len() > 0 && c.pipe[0].read() }
+
+priv fn Hub.arrived(mut h: Hub, at: u64, it: crucibled.win.Arrival, common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    if h.conns[at].pipe.len() > 0 && h.conns[at].pipe[0].key == it.key {
+        match h.conns[at].pipe[0].done(it) {
+            .Read { bytes } => {
+                h.conns[at].pipe[0].take(bytes, mut h.conns[at].read)
+                if !h.hear(at, common, boxes) || !h.conns[at].starts_reading() { h.lost(at, common, boxes) }
+            },
+            .Written { bytes } => {
+                h.conns[at].sent += bytes
+                h.conns[at].write()
+            },
+            .Ended => h.lost(at, common, boxes),
+        }
+        return
+    }
+    if h.conns[at].over { return h.conns[at].process.forget(it) }
+    if h.conns[at].process.ended(it) is .Some(_) {
+        h.conns[at].over = true
+        h.conns[at].process.close()
+        if h.conns[at].reaping != 0 { pass(boxes, h.conns[at].reaping, .Ended { conn: h.conns[at].id }) }
+        return
+    }
+    if it.key == h.conns[at].process.output.key {
+        if h.conns[at].process.output.done(it) is .Ended || !h.conns[at].process.output.read() { h.conns[at].process.output.close() }
+    } else if it.key == h.conns[at].process.errors.key {
+        if h.conns[at].process.errors.done(it) is .Ended || !h.conns[at].process.errors.read() { h.conns[at].process.errors.close() }
+    } else if it.key == h.conns[at].process.input.key { let _ = h.conns[at].process.input.done(it) }
+}
+
+/// The connection ended, or there was none.
+priv fn Hub.lost(mut h: Hub, at: u64, common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let conn = h.conns[at].id
+    common.browser.kept.with { mut it => it.alive.retain { id => id != conn } }
+    if h.conns[at].pipe.len() > 0 { h.conns[at].pipe[0].close() }
+    let joining = std.mem.take(mut h.conns[at].joining)
+    if joining != 0 { pass(boxes, joining, .Begun { why: .Some("could not reach the DevTools") }) }
+    for (id, to) in std.mem.take(mut h.conns[at].asked) { pass(boxes, to, .Answer { id, text: AWAY, failed: true }) }
+    for (_, route) in std.mem.take(mut h.conns[at].routes) { common.browser.lose(conn, route, boxes) }
+}
+
+/// Forgets what is over.
+priv fn Hub.settle(mut h: Hub, common: crucibled.common.Common) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let at = 0u64
+    while at < h.conns.len() {
+        let c = h.conns[at]
+        let left = c.pipe.len() > 0 && !c.pipe[0].is_gone()
+        if !c.over || !c.process.is_gone() || left {
+            at += 1
+            continue
+        }
+        if c.temporary.clone() is .Some(folder) {
+            if h.ending { let _ = empty(folder) catch { crucibled.Refusal { .. } => () } } else { let _ = common.browser.begin(.Empty { folder }) }
+        }
+        let _ = h.conns.swap_remove(at) catch { std.NotFound { .. } => return }
+    }
+    if h.ending && h.conns.len() == 0 { let _ = common.browser.gone.send(true) }
+}
+
+/// How failures say that the browser is no longer there.
+const AWAY: str = "the browser went away: channel closed"
+
+/// Kinds of messages of a WebSocket.
+priv const TEXT: u8 = 1
+priv const CLOSE: u8 = 8
+priv const PING: u8 = 9
+priv const PONG: u8 = 10
+
+/// Nobody hears what this page tells any more, or only this flow does not.
+priv fn Conn.forget(mut c: Conn, session: str, to: u64) {
+    let routes = std.mem.take(mut c.routes)
+    routes.retain { it => it.0 != session || to != 0 && taker(it.1) != to }
+    c.routes = routes
+}
+
+/// Adds a message to what is to be written. What a client says is masked, but with zeros nothing changes.
+priv fn Conn.say(mut c: Conn, kind: u8, text: str) {
+    c.out.push_byte(0x80 | kind)
+    if text.len() < 126 { c.out.push_byte(0x80 | text.len().to_u8()) } else if text.len() < 65536 {
+        c.out.push_byte(0x80 | 126)
+        c.out.push_u16_be(text.len().to_u16())
+    } else {
+        c.out.push_byte(0x80 | 127)
+        c.out.push_u64_be(text.len())
+    }
+    c.out.push_u32_le(0)
+    c.out.push_str(text)
+}
+
+priv fn Conn.write(mut c: Conn) needs { crucibled.win.Sys } {
+    if c.pipe.len() == 0 || c.pipe[0].is_writing() || !c.pipe[0].is_open() { return }
+    if c.sent == c.out.len() {
+        c.out.clear()
+        c.sent = 0
+        return
+    }
+    // If that fails, reading says so.
+    let _ = c.pipe[0].write(c.out.view_range(c.sent, c.out.len()))
+}
+
+/// The next message in `bytes` from `at` on: whether it is whole, its kind, and where what it says begins and ends.
+@derive(Copy, std.Eq, std.Show)
+struct Piece { whole: bool, kind: u8, from: u64, to: u64 }
+
+fn piece(bytes: [u8], at: u64) -> Option<Piece> {
+    if bytes.len() < at + 2 { return .None }
+    let (head, short) = (bytes[at], (bytes[at + 1] & 0x7F).to_u64())
+    let more: u64 = if short == 126 { 2 } else if short == 127 { 8 } else { 0 }
+    let from = at + 2 + more
+    if bytes.len() < from { return .None }
+    let length = short
+    if more > 0 {
+        length = 0
+        for i in 0..more { length = length << 8 | bytes[at + 2 + i].to_u64() }
+    }
+    if bytes.len() - from < length { return .None }
+    .Some(Piece { whole: head & 0x80 != 0, kind: head & 0x0F, from, to: from + length })
+}
+
+/// Hears what came. False if the browser says no more.
+priv fn Hub.hear(mut h: Hub, at: u64, common: crucibled.common.Common, boxes: Vec<Box>) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    // Taken out, so that messages can be read where they are.
+    let read = std.mem.replace(mut h.conns[at].read, std.bytes.Bytes.new())
+    let (seen, goes_on) = (0u64, true)
+    if !h.conns[at].greeted {
+        let end = std.bytes.find(read.view_of(), 0, read.len(), "\r\n\r\n")
+        if end >= read.len() {
+            let fits = read.len() < 65536
+            h.conns[at].read = read
+            return fits
+        }
+        let first = std.text.from_utf8_lossy(read.view_range(0, std.num.min(end, 32)))
+        if !std.text.contains(first, " 101") { return false }
+        seen = end + 4
+        let conn = h.conns[at].id
+        h.conns[at].greeted = true
+        common.browser.kept.with { mut it => it.alive.push(conn) }
+        pass(boxes, std.mem.take(mut h.conns[at].joining), .Begun { why: .None })
+    }
+    while goes_on && piece(read.view_of(), seen) is .Some(it) {
+        seen = it.to
+        if it.kind == CLOSE { goes_on = false } else if it.kind == PING {
+            h.conns[at].say(PONG, std.text.from_utf8_lossy(read.view_range(it.from, it.to)))
+            h.conns[at].write()
+        } else if it.kind == PONG { continue } else if it.whole && it.kind == TEXT { h.message(at, read.view_range(it.from, it.to), common, boxes) } else {
+            h.conns[at].part.push_bytes(read.view_range(it.from, it.to))
+            if it.whole {
+                let part = std.mem.replace(mut h.conns[at].part, std.bytes.Bytes.new())
+                h.message(at, part.view_of(), common, boxes)
+            }
+        }
+    }
+    read.consume(seen)
+    h.conns[at].read = read
+    goes_on
+}
+
+/// One message of the DevTools: an answer, or something a page or the browser tells.
+priv fn Hub.message(mut h: Hub, at: u64, bytes: [u8], common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    try {
+        let all = std.json.Cursor.new(bytes)
+        let (id, method, session): (Option<u64>, str, str) = (.None, "", "")
+        let failed = false
+        while all.next_field()? is .Some(it) {
+            if std.bytes.eq(it.key_raw, "id") { id = .Some(it.value.as_u64()?) }
+            if std.bytes.eq(it.key_raw, "method") { method = it.value.as_str()? }
+            if std.bytes.eq(it.key_raw, "sessionId") { session = it.value.as_str()? }
+            if std.bytes.eq(it.key_raw, "error") { failed = true }
+        }
+        let again = std.json.Cursor.new(bytes)
+        let said = again.opt_field(if failed { "error" } else if id is .Some(_) { "result" } else { "params" })?
+        let conn = h.conns[at].id
+        if id is .Some(id) {
+            let Option.Some(open) = h.conns[at].asked.find_index { it => it.0 == id } else { return }
+            let to = h.conns[at].asked[open].1
+            let _ = h.conns[at].asked.try_remove(open)
+            let text = if said is .Some(it) { std.text.from_utf8_lossy(it.raw()?) } else { "null" }
+            if failed { text = compact(std.json.Value.parse(text)?) }
+            pass(boxes, to, .Answer { id, text, failed })
+            return
+        }
+        for (of, route) in h.conns[at].routes {
+            if of != session { continue }
+            if method == "Page.screencastFrame" && route is .Window { client, channel, .. } {
+                if said is .Some(it) { picture(common.browser, it, client, channel, conn, session)? }
+                continue
+            }
+            let params = if said is .Some(it) { std.text.from_utf8_lossy(it.raw()?) } else { "null" }
+            let about = std.text.starts_with(method, "Page.javascriptDialog")
+            let noted: Option<str> = match route {
+                .Stay { tab } => .Some(tab.clone()),
+                .Window { tab, notes: true, .. } => .Some(tab.clone()),
+                _ => .None,
+            }
+            if about && noted is .Some(tab) {
+                if method == "Page.javascriptDialogClosed" { common.browser.over(tab) } else {
+                    let (text, what) = asking(std.json.Value.parse(params)?)
+                    common.browser.kept.with { mut it =>
+                        if !(it.dialogs.any { d => d.tab == tab }) { it.dialogs.push(Dialog { tab: tab.clone(), reach: Reach { conn, session: session.clone() }, text: text.clone(), what: what.clone() }) }
+                    }
+                    for it in boxes { let _ = it.sink.send(.Dialog { tab: tab.clone() }) }
+                }
+            }
+            let event = Event { session: session.clone(), method: method.clone(), params }
+            match route {
+                .Flow(to) => pass(boxes, to, .Event(event)),
+                .Window { to, .. } => pass(boxes, to, .Event(event)),
+                .Stay { .. } => (),
+            }
+        }
+    } catch { std.json.Bad { .. } => () }
+}
+
+/// Passes a picture on as it is, without the page's flow having to look at it.
+priv fn picture(b: Browsers, params: std.json.Cursor, client: u64, channel: u32, conn: u64, session: str) needs { crucibled.win.Sys } fails { std.json.Bad } {
+    let data = params.field("data")?.as_str_raw()?
+    let payload = std.bytes.Bytes.new()
+    payload.resize(data.len() / 4 * 3 + 4, PICTURE)
+    let length = std.enc.base64_decode_into(data, .Standard, mut payload.slice_mut(1, payload.len())) catch { std.Malformed { .. } => return }
+    payload.truncate(length + 1)
+    b.post(Post { client, channel, payload, ack: .Some(Ack { conn, session: session.clone(), number: params.opt_i64("sessionId")? ?? 0 }) })
+}
+
+/// The words of a dialog, and what it wants.
+fn asking(params: std.json.Value) -> (str, Asking) {
+    let what: Asking = match crucibled.read.text(params, "type") {
+        "confirm" => .Confirm,
+        "prompt" => .Prompt { written: crucibled.read.text(params, "defaultPrompt") },
+        "beforeunload" => .Leave,
+        _ => .Alert,
+    }
+    (crucibled.read.text(params, "message"), what)
+}
+
+test "messages of a socket are found where they are" {
+    let short: Vec<u8> = [0x81, 2, 104, 105, 0x81]
+    assert piece(short, 0) == Option.Some(Piece { whole: true, kind: 1, from: 2, to: 4 }) && piece(short, 4) == Option.None
+    let long: Vec<u8> = Vec.filled(304, 7u8)
+    long[0] = 0x01
+    long[1] = 126
+    long[2] = 1
+    long[3] = 44
+    assert piece(long, 0) == Option.Some(Piece { whole: false, kind: 1, from: 4, to: 304 })
+    let _ = long.try_pop()
+    assert piece(long, 0) == Option.None
+}

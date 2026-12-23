@@ -1,0 +1,479 @@
+/// One tab as a window watches it: its pictures and what changes there go out, what the user does comes in. As in Rust
+/// (`apps/daemon/src/browser/{page,asks}.rs`).
+namespace crucibled.browser
+
+/// What a window watches.
+pub struct Watched {
+    pub tab: str,
+    pub channel: u32,
+    pub width: u64,
+    pub height: u64,
+    pub scale: f64,
+    /// The window can answer what the page asks.
+    pub answers: bool,
+}
+
+pub fn Watched.read(asked: std.json.Cursor) -> Watched fails { std.json.Bad } {
+    Watched {
+        tab: asked.field("tab")?.as_str()?, channel: asked.field("channel")?.as_u64()?.to_u32(), width: asked.field("width")?.as_u64()?,
+        height: asked.field("height")?.as_u64()?, scale: asked.field("scale")?.as_f64()?, answers: asked.opt_bool("answers")? ?? false,
+    }
+}
+
+/// What Chromium wants to hear the answer to.
+priv enum Waits {
+    Dialog,
+    /// The request that needs the login.
+    Login(str),
+    /// The field that takes the files, as JSON.
+    Files(str),
+}
+
+/// Something a page waits for.
+priv struct Ask { id: u64, text: str, what: Asking, waits: Waits }
+
+struct Page {
+    reach: Reach,
+    place: Place,
+    watched: Watched,
+    client: u64,
+    /// The newest question is shown first: the others only go on after it.
+    asks: Vec<Ask>,
+    last: u64,
+    loading: bool,
+    /// The address that did not come, while Chromium shows its own page about that.
+    lost: Option<str>,
+    /// The names of files that the page gave.
+    names: std.Map<str, str>,
+    /// Where the pictures and recordings are that the user took here.
+    made: std.Map<str, str>,
+    /// Does what the user does.
+    hands: u64,
+    flow: u64,
+}
+
+/// What a page calls when its title changes.
+priv const TITLE_TOLD: str = "crucibleTitleTold"
+/// A downloaded file is sent in pieces of this size.
+priv const PART: u64 = 1_048_576
+/// Until something comes.
+const EVER: u64 = 3600 * SECOND
+
+fn Browsers.show(b: Browsers, client: u64, channel: u32, kind: u8, value: str) needs { crucibled.win.Sys } { b.post(Post { client, channel, payload: framed(kind, value) }) }
+
+priv fn Page.show(p: Page, b: Browsers, kind: u8, value: str) needs { crucibled.win.Sys } { b.show(p.client, p.watched.channel, kind, value) }
+
+/// Prepares a tab to be watched.
+fn Flow.watch(mut f: Flow, common: crucibled.common.Common, place: Place, client: u64, watched: Watched) -> (Page, Hands) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let conn = f.of(common, place)?
+    let session = f.attach(common.browser, conn, watched.tab) catch { crucibled.Refusal { message, .. } => {
+        if message == "no session for the tab" { fail internal(message) }
+        fail missing("the tab is gone: $message")
+    } }
+    let reach = Reach { conn, session: session.clone() }
+    common.browser.order(.Listen { conn, session, route: .Window { to: f.number, client, channel: watched.channel, tab: watched.tab.clone(), notes: watched.answers } })
+    f.listen(common.browser, root(conn))
+    common.browser.use_at(place, 1)
+    // Only a window that knows wishes counts.
+    if watched.answers { common.browser.kept.with { mut it => it.seen.push(watched.tab.clone()) } }
+    let p = Page { reach, place: place.clone(), watched: watched.clone(), client, asks: [], last: 0, loading: false, lost: .None, names: std.Map.new(), made: std.Map.new(), hands: 0, flow: f.number }
+    let hands = Hands.new(p.reach, client, watched)
+    errdefer p.unwatch(common.browser)
+    errdefer f.forget(common.browser, root(conn))
+    errdefer f.forget(common.browser, p.reach)
+    let _ = f.ask(common.browser, p.reach, "Page.enable", "{}", PATIENCE)?
+    // A title a script sets is not always told by Chromium, so the page tells it.
+    let _ = f.ask(common.browser, p.reach, "Runtime.enable", "{}", PATIENCE)?
+    // Also what the page said before: Chromium keeps it until it is asked.
+    let _ = f.ask(common.browser, p.reach, "Log.enable", "{}", PATIENCE)?
+    let _ = f.ask(common.browser, p.reach, "Runtime.addBinding", "{\"name\":\"$TITLE_TOLD\"}", PATIENCE)?
+    let _ = f.ask(common.browser, p.reach, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":${std.json.encode(TELL_TITLE)}}", PATIENCE)?
+    let _ = f.ask(common.browser, p.reach, "Runtime.evaluate", "{\"expression\":${std.json.encode(TELL_TITLE)}}", PATIENCE)?
+    if watched.answers {
+        // Only what is a page of its own asks for a login that a person can give.
+        let _ = f.ask(common.browser, p.reach, "Fetch.enable", "{\"handleAuthRequests\":true,\"patterns\":[{\"urlPattern\":\"*\",\"resourceType\":\"Document\"}]}", PATIENCE)?
+        let _ = f.ask(common.browser, p.reach, "Page.setInterceptFileChooserDialog", "{\"enabled\":true}", PATIENCE)?
+        // One that opened while nobody watched is not told again.
+        if common.browser.dialog(watched.tab) is .Some(it) { p.ask(it.text, it.what, .Dialog) }
+    }
+    hands.begin(mut f, common.browser)?
+    (p, hands)
+}
+
+/// No window watches it any more.
+priv fn Page.unwatch(p: Page, b: Browsers) needs { std.sys.Clock } {
+    b.use_at(p.place, -1)
+    b.kept.with { mut it => if (it.seen.find_index { t => t == p.watched.tab }) is .Some(at) { let _ = it.seen.try_remove(at) } }
+}
+
+priv fn Page.ask(mut p: Page, text: str, what: Asking, move waits: Waits) {
+    p.last += 1
+    p.asks.push(Ask { id: p.last, text: text.clone(), what: what.clone(), waits })
+}
+
+/// Whether the page stands still until it is answered.
+priv fn Page.stands(p: Page) -> bool { p.asks.any { it => it.waits is .Dialog } }
+
+priv fn Page.show_asks(p: Page, b: Browsers) needs { crucibled.win.Sys } {
+    p.show(b, ASKS, if p.asks.len() == 0 { "null" } else {
+        let it = p.asks[p.asks.len() - 1]
+        it.what.write(it.id, it.text)
+    })
+}
+
+/// The text a script gives, if the page answers at once.
+priv fn Page.read(p: Page, mut f: Flow, b: Browsers, script: str) -> Option<str> needs { crucibled.win.Sys, std.sys.Clock } {
+    let read = f.soon(b, p.reach, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)},\"returnByValue\":true}")
+    if read is .Some(it) { .Some(crucibled.read.text(it, "result.value")) } else { .None }
+}
+
+/// Tells how the page is now, if it can be asked.
+priv fn Page.tell(p: Page, mut f: Flow, b: Browsers) needs { crucibled.win.Sys, std.sys.Clock } {
+    let page = try {
+        let info = f.call(b, root(p.reach.conn), "Target.getTargetInfo", "{\"targetId\":${std.json.encode(p.watched.tab)}}")?
+        // Chromium's own title of the tab can lag behind the page's.
+        let title = if p.stands() { "" } else { p.read(mut f, b, "document.title") ?? "" }
+        if title == "" { title = crucibled.read.text(info, "targetInfo.title") }
+        // After the title, so that a new page never comes with the history of the one before.
+        let history = f.call(b, p.reach, "Page.getNavigationHistory", "{}")?
+        let at = crucibled.read.number(history, "currentIndex") ?? 0
+        let failed = if p.lost is .Some(_) { ",\"failed\":${std.json.encode(p.read(mut f, b, ERROR_CODE) ?? "")}" } else { "" }
+        let url = p.lost.clone() ?? crucibled.read.text(info, "targetInfo.url")
+        "{\"url\":${std.json.encode(url)},\"title\":${std.json.encode(title)},\"loading\":${p.loading},\"back\":${at > 0},\"forward\":${at + 1 < crucibled.read.count(history, "entries")}$failed}"
+    } catch { crucibled.Refusal { .. } => return }
+    p.show(b, PAGE, page)
+}
+
+/// Beside everything else, as the site may take its time to give it.
+priv fn Page.look_for_icon(p: Page, b: Browsers) needs { crucibled.win.Sys } {
+    if p.lost is .Some(_) || p.stands() { return }
+    let _ = b.begin(.Icon { reach: p.reach.clone(), tab: p.watched.tab.clone(), client: p.client, channel: p.watched.channel })
+}
+
+priv fn some(it: std.json.Value, path: str) -> Option<str> {
+    let said = crucibled.read.text(it, path)
+    if said == "" { .None } else { .Some(said) }
+}
+
+/// Passes changes of the page on until either side ends. Then an empty frame tells the window.
+fn Flow.attend(mut f: Flow, b: Browsers, move p: Page, move hands: Hands) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    p.hands = b.begin(.Hands(hands))
+    let all = f.call(b, p.reach, "Page.getFrameTree", "{}") catch { crucibled.Refusal { .. } => .Null }
+    p.lost = some(all, "frameTree.frame.unreachableUrl")
+    p.tell(mut f, b)
+    p.look_for_icon(b)
+    if p.asks.len() > 0 { p.show_asks(b) }
+    if p.watched.answers {
+        let wish = b.kept.with { mut it =>
+            let at = it.wishes.find_index { w => w.0 == p.watched.tab }
+            if at is .Some(at) { it.wishes.try_remove(at) } else { Option.None }
+        }
+        if wish is .Some((_, it)) { p.show(b, WISH, it.write()) }
+    }
+    // It goes on while the user looks at another tab.
+    if b.films_for_user(p.watched.tab) { p.show(b, TAKEN, "{\"taken\":\"films\"}") }
+    loop {
+        let mail: Option<Mail> = if f.aside.len() > 0 { f.aside.try_remove(0) } else { f.next(EVER) }
+        let goes_on = match mail {
+            .Some(.Event(it)) => if it.session == "" { p.hear_browser(mut f, b, it) } else { p.hear(mut f, b, it) },
+            .Some(.Told { kind, value }) => {
+                p.show(b, kind, value)
+                true
+            },
+            .Some(.Made { id, path }) => {
+                p.made.insert(id, path)
+                true
+            },
+            .Some(.Input(bytes)) => {
+                if Input.read(bytes.view_of()) is .Some(input) { p.take(mut f, b, input) }
+                true
+            },
+            .Some(.Left) | .Some(.Gone { .. }) => false,
+            .Some(_) => true,
+            .None => !f.is_late(),
+        }
+        if !goes_on { break }
+    }
+    b.order(.Pass { to: p.hands, mail: .Left })
+    b.order(.Close { conn: p.reach.conn, session: p.reach.session.clone(), client: p.client, channel: p.watched.channel })
+    let _ = p.end(mut f, b)
+    f.forget(b, root(p.reach.conn))
+    f.tell(b, root(p.reach.conn), "Target.detachFromTarget", "{\"sessionId\":${std.json.encode(p.reach.session)}}")
+    p.unwatch(b)
+}
+
+/// The level and text of a line of the console, or of Chromium's log, that an event tells.
+fn said(event: Event) -> Option<(str, str)> {
+    match event.method {
+        "Runtime.consoleAPICalled" => {
+            let it = parsed(event.params)
+            let parts = crucibled.read.all(it, "args") { arg =>
+                let value = crucibled.read.at(arg, "value")
+                if value is .Some(text) && text.is_str() { return Option.Some(text.as_str() ?? "") }
+                if value is .Some(other) && !other.is_null() { return .Some(compact(other)) }
+                .Some(some(arg, "description") ?? crucibled.read.text(arg, "type"))
+            }
+            .Some((crucibled.read.text(it, "type"), std.text.join(parts, " ")))
+        },
+        "Runtime.exceptionThrown" => {
+            let it = parsed(event.params)
+            .Some(("error", some(it, "exceptionDetails.exception.description") ?? crucibled.read.text(it, "exceptionDetails.text")))
+        },
+        "Log.entryAdded" => {
+            let it = parsed(event.params)
+            let text = crucibled.read.text(it, "entry.text")
+            let url = crucibled.read.text(it, "entry.url")
+            .Some((crucibled.read.text(it, "entry.level"), if url == "" { text } else { "$text ($url)" }))
+        },
+        _ => .None,
+    }
+}
+
+/// A warning or an error, in the words of the console and of Chromium's log.
+fn is_bad(level: str) -> bool { level == "warning" || level == "warn" || level == "error" || level == "assert" }
+
+/// Hears what the page tells. False if it is gone.
+priv fn Page.hear(mut p: Page, mut f: Flow, b: Browsers, event: Event) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    if said(event) is .Some((level, text)) {
+        if is_bad(level) { p.show(b, SAID, "{\"level\":${std.json.encode(level)},\"text\":${std.json.encode(text)}}") }
+        return true
+    }
+    let params = parsed(event.params)
+    if p.hears_asks(mut f, b, event, params) {
+        p.show_asks(b)
+        return true
+    }
+    match event.method {
+        "Page.frameNavigated" => {
+            if crucibled.read.at(params, "frame.parentId") is .Some(it) && !it.is_null() { return true }
+            p.lost = some(params, "frame.unreachableUrl")
+            p.show(b, LOADED, "")
+            p.show(b, CHOICES, "null")
+            if p.left(mut f, b) { p.show_asks(b) }
+        },
+        "Page.frameStartedLoading" => p.loading = true,
+        "Page.frameStoppedLoading" => p.loading = false,
+        "Page.loadEventFired" => {
+            p.loading = false
+            p.look_for_icon(b)
+        },
+        "Page.navigatedWithinDocument" | "Page.domContentEventFired" => (),
+        "Runtime.bindingCalled" => if !crucibled.read.says(params, "name", TITLE_TOLD) { return true },
+        "Inspector.detached" | "Target.detachedFromTarget" => return false,
+        _ => return true,
+    }
+    p.tell(mut f, b)
+    true
+}
+
+/// Hears what the browser tells of all its tabs. False if this one is gone.
+priv fn Page.hear_browser(mut p: Page, mut f: Flow, b: Browsers, event: Event) -> bool needs { crucibled.win.Sys, std.sys.Clock } {
+    let params = parsed(event.params)
+    match event.method {
+        "Browser.downloadWillBegin" => {
+            p.names.insert(crucibled.read.text(params, "guid"), crucibled.read.text(params, "suggestedFilename"))
+            return true
+        },
+        "Browser.downloadProgress" => {
+            let id = crucibled.read.text(params, "guid")
+            if crucibled.read.says(params, "state", "completed") && p.names.get_cloned(id) is .Some(name) {
+                p.show(b, DOWNLOADED, "{\"id\":${std.json.encode(id)},\"name\":${std.json.encode(name)}}")
+            }
+            return true
+        },
+        "Target.targetCreated" | "Target.targetDestroyed" | "Target.targetInfoChanged" => (),
+        _ => return true,
+    }
+    let is_page = crucibled.read.says(params, "targetInfo.type", "page")
+    if is_page || event.method == "Target.targetDestroyed" {
+        let all: Option<Vec<Tab>> = try { .Some(f.tabs(b, p.reach.conn)?) } catch { crucibled.Refusal { .. } => .None }
+        if all is .Some(all) { p.show(b, TABS, std.json.encode(all)) }
+    }
+    let tab = if crucibled.read.is_object(params, "targetInfo") { crucibled.read.text(params, "targetInfo.targetId") } else { crucibled.read.text(params, "targetId") }
+    let own = tab == p.watched.tab
+    if event.method == "Target.targetDestroyed" { return !own }
+    if event.method == "Target.targetInfoChanged" && own { p.tell(mut f, b) }
+    if event.method == "Target.targetCreated" && is_page && crucibled.read.says(params, "targetInfo.openerId", p.watched.tab) { p.show(b, OPENED, std.json.encode(tab)) }
+    true
+}
+
+/// Does what the window wants, or has it done.
+priv fn Page.take(mut p: Page, mut f: Flow, b: Browsers, input: Input) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    match input {
+        .Answer(answer) => {
+            let .Some(at) = p.asks.find_index { it => it.id == answer.id } else { return }
+            let .Some(it) = p.asks.try_remove(at) else { return }
+            p.pass(mut f, b, it.waits, answer) catch { crucibled.Refusal { .. } => () }
+            p.show_asks(b)
+        },
+        .Keep { id } => {
+            let path = if p.names.contains(id) { Option.Some("${b.folder}\\$DOWNLOADS\\$id") } else { p.made.get_cloned(id) }
+            if path is .Some(path) { let _ = b.begin(.File { path, client: p.client, channel: p.watched.channel }) } else { b.post(Post { client: p.client, channel: p.watched.channel, payload: piece_of(2, []) }) }
+        },
+        .Shoot => p.have_taken(b, .Picture),
+        .Film { on } => p.have_taken(b, if on { .Film } else { .Filmed }),
+        .Move { .. } | .Press { .. } | .Release { .. } | .Wheel { .. } | .Write { .. } | .Key { .. } => {
+            // A page that stands still would do all of it at once later.
+            if !p.stands() { b.order(.Pass { to: p.hands, mail: .Hand(input.clone()) }) }
+        },
+        _ => {
+            let goes = input is .Go { .. } || input is .Plain(_)
+            if goes && p.end(mut f, b) { p.show_asks(b) }
+            b.order(.Pass { to: p.hands, mail: .Hand(input.clone()) })
+        },
+    }
+}
+
+/// Beside everything else, as a page that is busy gives its picture late.
+priv fn Page.have_taken(p: Page, b: Browsers, what: Take) needs { crucibled.win.Sys } {
+    let _ = b.begin(.Take { place: p.place.clone(), tab: p.watched.tab.clone(), what, client: p.client, channel: p.watched.channel, page: p.flow })
+}
+
+/// Hears whether the page asks for something. True if something else is asked now.
+priv fn Page.hears_asks(mut p: Page, mut f: Flow, b: Browsers, event: Event, params: std.json.Value) -> bool needs { crucibled.win.Sys, std.sys.Clock } {
+    match event.method {
+        "Page.javascriptDialogOpening" => {
+            if !p.watched.answers {
+                f.tell(b, p.reach, "Page.handleJavaScriptDialog", "{\"accept\":false}")
+                return false
+            }
+            let (text, what) = asking(params)
+            p.ask(text, what, .Dialog)
+        },
+        "Page.javascriptDialogClosed" => {
+            let before = p.asks.len()
+            p.asks.retain { it => !(it.waits is .Dialog) }
+            return p.asks.len() != before
+        },
+        "Fetch.requestPaused" => {
+            f.tell(b, p.reach, "Fetch.continueRequest", "{\"requestId\":${crucibled.read.written(params, "requestId")}}")
+            return false
+        },
+        "Fetch.authRequired" => p.ask(crucibled.read.text(params, "authChallenge.origin"), .Login { proxy: crucibled.read.says(params, "authChallenge.source", "Proxy"), realm: crucibled.read.text(params, "authChallenge.realm") }, .Login(crucibled.read.text(params, "requestId"))),
+        "Page.fileChooserOpened" => {
+            let field = crucibled.read.written(params, "backendNodeId")
+            let accept = p.accepted(mut f, b, field)
+            p.asks.retain { it => !(it.waits is .Files(_)) }
+            p.ask("", .Files { many: crucibled.read.says(params, "mode", "selectMultiple"), accept }, .Files(field))
+        },
+        _ => return false,
+    }
+    true
+}
+
+/// Which files the field takes.
+priv fn Page.accepted(p: Page, mut f: Flow, b: Browsers, field: str) -> str needs { crucibled.win.Sys, std.sys.Clock } {
+    let .Some(found) = f.soon(b, p.reach, "DOM.resolveNode", "{\"backendNodeId\":$field}") else { return "" }
+    let asked = "{\"objectId\":${crucibled.read.written(found, "object.objectId")},\"functionDeclaration\":\"function () { return this.accept ?? '' }\",\"returnByValue\":true}"
+    let .Some(said) = f.soon(b, p.reach, "Runtime.callFunctionOn", asked) else { return "" }
+    crucibled.read.text(said, "result.value")
+}
+
+priv fn Page.pass(p: Page, mut f: Flow, b: Browsers, waits: Waits, answer: Answer) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    match waits {
+        // Whoever heard of it first has to answer.
+        .Dialog => if b.dialog(p.watched.tab) is .Some(dialog) {
+            f.answer_dialog(b, dialog, answer.accept, answer.text)?
+            b.over(p.watched.tab)
+        },
+        .Login(request) => {
+            let response = if answer.accept { "{\"response\":\"ProvideCredentials\",\"username\":${std.json.encode(answer.text)},\"password\":${std.json.encode(answer.password)}}" } else { "{\"response\":\"CancelAuth\"}" }
+            let _ = f.ask(b, p.reach, "Fetch.continueWithAuth", "{\"requestId\":${std.json.encode(request)},\"authChallengeResponse\":$response}", PATIENCE)?
+        },
+        .Files(field) => {
+            let files: Vec<str> = []
+            for it in answer.files { files.push(placed(b, it)?) }
+            if answer.accept && files.len() > 0 { let _ = f.ask(b, p.reach, "DOM.setFileInputFiles", "{\"files\":${std.json.encode(files)},\"backendNodeId\":$field}", PATIENCE)? }
+        },
+    }
+}
+
+fn Flow.answer_dialog(mut f: Flow, b: Browsers, dialog: Dialog, accept: bool, written: str) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let _ = f.ask(b, dialog.reach, "Page.handleJavaScriptDialog", "{\"accept\":$accept,\"promptText\":${std.json.encode(written)}}", PATIENCE)?
+}
+
+/// Where Chromium finds the file on this computer.
+priv fn placed(b: Browsers, file: Given) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    match file {
+        .Here(path) => path.clone(),
+        .Sent { name, data } => {
+            let folder = "${b.folder}\\$GIVEN\\${new_id()}"
+            make(folder)?
+            let path = "$folder\\${safe_name(name)}"
+            write_file(path, data)?
+            path
+        },
+    }
+}
+
+/// The name of a file counts, but not as a way to somewhere else.
+priv fn safe_name(name: str) -> str {
+    let parts = std.text.split(std.text.replace(name, "\\", "/"), "/")
+    let last = parts[parts.len() - 1].clone()
+    if last == "" || last == "." || last == ".." { "file" } else { last }
+}
+
+fn new_id() -> str needs { std.sys.Clock, std.sys.Random } {
+    let ids = crucibled.model.Ids.new()
+    ids.renew()
+    ids.next()
+}
+
+/// The page is left: what it asked for is over, apart from dialogs. Says whether something was.
+priv fn Page.left(mut p: Page, mut f: Flow, b: Browsers) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let (over, open): (Vec<Ask>, Vec<Ask>) = ([], [])
+    for it in move std.mem.take(mut p.asks) { if it.waits is .Dialog { open.push(it) } else { over.push(it) } }
+    p.asks = open
+    p.refuse(mut f, b, over)
+}
+
+/// Nobody answers any more. Says whether something was asked.
+priv fn Page.end(mut p: Page, mut f: Flow, b: Browsers) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let all = std.mem.take(mut p.asks)
+    p.refuse(mut f, b, all)
+}
+
+priv fn Page.refuse(p: Page, mut f: Flow, b: Browsers, all: Vec<Ask>) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    for it in all { p.pass(mut f, b, it.waits, Answer {}) catch { crucibled.Refusal { .. } => () } }
+    all.len() > 0
+}
+
+/// A part of a file for a window, or its end.
+priv fn piece_of(what: u8, bytes: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(bytes.len() + 2)
+    out.push_byte(PIECE)
+    out.push_byte(what)
+    out.push_bytes(bytes)
+    out
+}
+
+fn Flow.send_file(mut f: Flow, b: Browsers, path: str, client: u64, channel: u32) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let fine = try {
+        let from = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move from)
+        let (at, part) = (0u64, std.bytes.Bytes.new())
+        loop {
+            part.clear()
+            let got = std.sys.Fs.read_at(from, at, PART, mut part)?
+            if got == 0 { break }
+            at += got
+            b.post(Post { client, channel, payload: piece_of(0, part.view_of()), room: f.number })
+            // The window gets the next one once it has taken this.
+            let room = f.wait(EVER) { it => match it { .Room => Option.Some(true), .Left => .Some(false), _ => .None } }
+            if room != Option.Some(true) { return }
+        }
+        true
+    } catch { std.sys.IoError { .. } => false }
+    b.post(Post { client, channel, payload: piece_of(if fine { 1 } else { 2 }, []) })
+}
+
+test "a file from elsewhere keeps only its name" {
+    assert safe_name("../a.txt") == "a.txt" && safe_name(r"C:\x\b") == "b" && safe_name("..") == "file" && safe_name("a/") == "file"
+}
+
+test "lines of a console are told as the console writes them" {
+    let of = said(Event { session: "", method: "Runtime.consoleAPICalled", params: r#"{"type":"warning","args":[{"type":"string","value":"slow"},{"type":"number","value":3},{"type":"object","value":null,"description":"Object"},{"type":"undefined"}]}"# })
+    assert of == Option.Some(("warning", "slow 3 Object undefined"))
+    assert said(Event { session: "", method: "Log.entryAdded", params: r#"{"entry":{"level":"error","text":"404","url":"http://a/"}}"# }) == Option.Some(("error", "404 (http://a/)"))
+    assert said(Event { session: "", method: "Page.loadEventFired", params: "{}" }) == Option.None
+}

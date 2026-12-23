@@ -26,6 +26,8 @@ pub enum Known {
     Homes(crucibled.mcp.Homes),
     /// An agent whose folders are looked into for its skills, and the folder of the project.
     Skills { account: str, project: Option<str>, agent: Option<(crucibled.speech.Kind, crucibled.speech.Place)>, root: Option<str> },
+    /// The browser that is meant, and what of it is watched.
+    Browser { place: crucibled.browser.Place, watched: Option<crucibled.browser.Watched> },
 }
 
 priv const NO_ID: crucibled.Refusal = crucibled.Refusal { kind: "invalid", message: "malformed control message: an id is none" }
@@ -96,6 +98,7 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: 
         "add_account" => {
             if asked.message.opt_field("acp")? is .Some(it) && it.field("from")?.as_str()? == "registry" { .Nothing } else { return .None }
         },
+        "browse" | "clear_profile" | "watch_browser" | "draw_page" => crucibled.browser.known(asked, engine)?,
         _ => if crucibled.servers.is_about(asked.call) is .Some(of) { .Server(engine.wanted(asked, of, within)?) } else { return .None },
     }
     let kept = std.bytes.Bytes.new()

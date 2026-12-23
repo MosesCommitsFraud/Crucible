@@ -39,6 +39,7 @@ pub fn Rounds.wake(mut r: Rounds, mut hands: crucibled.hands.Hands, mut agents: 
     engine.after_limits()
     engine.compact(agents.accounts)
     hands.renew(engine)
+    common.browser.tidy()
     r.keep_up(mut hands, engine, now)
     if now >= r.renews {
         r.renews = now + PROGRAMS.1

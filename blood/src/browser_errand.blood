@@ -1,0 +1,62 @@
+/// What clients and agents ask about browsers.
+namespace crucibled.browser
+
+/// Answers one of them. Whoever watches a tab goes on with that.
+fn Flow.errand(mut f: Flow, common: crucibled.common.Common, it: crucibled.errands.Errand, results: std.sync.Channel<crucibled.desk.Done>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let (frame, then): (std.bytes.Bytes, crucibled.desk.Then) = (std.bytes.Bytes.new(), .Nothing)
+    let watching: Option<(Page, Hands)> = .None
+    let refused: Option<crucibled.Refusal> = try {
+        let asked = std.json.Cursor.new(it.payload.view_of())
+        match it.call {
+            "browse" => {
+                let (tabs, opened) = f.act(common, meant(it), Act.read(asked.field("act")?)?)?
+                crucibled.messages.said(mut frame, it.id, "browser", [("tabs", std.json.encode(tabs)), ("opened", std.json.encode(opened))])?
+            },
+            "clear_profile" => {
+                f.clear(common.browser, Cookies.read(asked.field("profile")?)?)?
+                crucibled.messages.said(mut frame, it.id, "done", [])?
+            },
+            "watch_browser" => {
+                watching = .Some(f.watch(common, meant(it), it.client, Watched.read(asked)?)?)
+                crucibled.messages.said(mut frame, it.id, "done", [])?
+            },
+            "draw_page" => {
+                let drawn = f.draw_page(common, asked)?
+                crucibled.messages.said(mut frame, it.id, "page_drawn", [("pictures", std.json.encode(drawn.parts)), ("height", "${drawn.height}")])?
+            },
+            _ => if it.known is .Tool { thread, name, given, extra } { then = f.for_agent(common, thread, name, given, extra, it.id, mut frame) },
+        }
+        .None
+    } catch {
+        crucibled.Refusal { kind, message, reason } => .Some(crucibled.Refusal { kind, message, reason }),
+        std.json.Bad { expected, .. } => .Some(crucibled.invalid("malformed control message: $expected is missing")),
+        std.Malformed { .. } => .Some(crucibled.invalid("malformed control message")),
+    }
+    let said = ""
+    if refused is .Some(why) {
+        // Of an answer that was begun, nothing may stay.
+        frame = std.bytes.Bytes.new()
+        crucibled.messages.refuse(mut frame, it.id, why)
+        said = "refused `${it.call}`: ${why.message}"
+    }
+    let _ = results.send(crucibled.desk.Done { number: 0, client: it.client, frame, then, said })
+    common.browser.bell.ring()
+    if watching is .Some((page, hands)) { f.attend(common.browser, page, hands) }
+}
+
+priv fn meant(it: crucibled.errands.Errand) -> Place { if it.known is .Browser { place, .. } { place.clone() } else { .Project(.None) } }
+
+/// Uses a tool, and tells the agent what came of it.
+priv fn Flow.for_agent(mut f: Flow, common: crucibled.common.Common, thread: str, name: str, given: str, extra: str, id: u64, mut out: std.bytes.Bytes) -> crucibled.desk.Then needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let then: crucibled.desk.Then = .Nothing
+    let (text, failed) = try {
+        let arguments = parsed(given)
+        if std.text.starts_with(name, "browser_") { (f.tool(common, Place.read(extra), name, arguments)?, false) } else {
+            let (text, page) = f.page_tool(common, name, arguments, extra)?
+            if page is .Some(it) { then = .Page { thread: thread.clone(), page: it } }
+            (text, false)
+        }
+    } catch { crucibled.Refusal { message, .. } => (message, true) }
+    crucibled.messages.said(mut out, id, "used", [("text", std.json.encode(text)), ("failed", "$failed")]) catch { std.json.Bad { .. } => () }
+    then
+}

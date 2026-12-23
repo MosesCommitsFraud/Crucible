@@ -164,7 +164,7 @@ impl Themes {
     /// A theme in one version, if it has it.
     pub fn half(&self, choice: Choice, dark: bool) -> Option<&Colors> {
         match choice {
-            Choice::Named(it) => Some(it.colors(dark)),
+            Choice::Named(it) => it.has(dark).then(|| it.colors(dark)),
             Choice::Own(id) => self.find(id)?.theme.half(dark),
         }
     }

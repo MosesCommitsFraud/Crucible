@@ -115,6 +115,17 @@ impl Colors {
         Self(tones)
     }
 
+    /// The same with how much each covers in the last two digits.
+    pub(crate) const fn veiled(values: [u32; Role::COUNT]) -> Self {
+        let mut tones = [Tone { rgb: rgb(0), alpha: u8::MAX }; Role::COUNT];
+        let mut at = 0;
+        while at < Role::COUNT {
+            tones[at] = Tone { rgb: rgb(values[at] >> 8), alpha: (values[at] & 0xff) as u8 };
+            at += 1;
+        }
+        Self(tones)
+    }
+
     pub fn get(&self, role: Role) -> Tone {
         self.0[role as usize]
     }

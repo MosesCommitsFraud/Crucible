@@ -126,6 +126,7 @@ mod rules;
 mod run_on;
 mod runs;
 mod said;
+mod scene;
 mod screen;
 mod secrets;
 mod sending;
@@ -215,6 +216,10 @@ fn window() -> Window<App> {
             #[cfg(debug_assertions)]
             if let Some(language) = demo::language() {
                 app.settings.language = language;
+            }
+            #[cfg(debug_assertions)]
+            if let Some(theme) = demo::theme() {
+                app.settings.theme = themes::both(theme);
             }
         }),
         #[cfg(debug_assertions)]

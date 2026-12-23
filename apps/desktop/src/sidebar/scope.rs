@@ -109,7 +109,6 @@ pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .h(48.0)
         .px(size::INSET)
         .center_y()
-        .fill(t.sidebar)
         .child(search)
         .children(any.then(|| menu(app, look, layer)))
         .child(new)

@@ -322,6 +322,34 @@ That the actions a repository declares are offered for taking over in `apps/desk
 
 What draws formulas comes with Rune as a module that runs in a sandbox. It holds [RaTeX](https://github.com/erweixin/RaTeX) 0.1.16 under the MIT License and `unicode-normalization` 0.1.26 under the MIT License or Apache License 2.0, and the Unicode License v3.
 
+## Cloudbreaker
+
+The two themes of that name come from [Cloudbreaker](https://github.com/Haaris-7/Cloudbreaker) at commit `bdb888136173f90d7084ef5f7fcf15a57aea96a9`: their colours in `ui/theme/src/builtin.rs`, how the parts of the window lie on the picture in `ui/theme/src/scene.rs`, and the picture `ui/theme/assets/scenes/cloudbreaker.png`. The picture is `themes/cloudbreaker-evening.png` with one point for each of its blocks of five by five, which loses nothing. The repository does not say which photograph it was made from.
+
+```text
+MIT License
+
+Copyright (c) 2026 Haaris-7
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Kladde
 
 `apps/desktop/src/field/inline.rs` comes from `crates/composer` of [Kladde](https://github.com/MosesCommitsFraud/kladde-gpui) at commit `1e32051`. That repository belongs to the author of Crucible and has no licence file of its own. It reads marks as the composer of T3 Code does, whose licence is above.

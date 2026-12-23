@@ -64,11 +64,13 @@ pub fn window(app: &App, look: &Look, room: (f32, f32), (bar, calm): (f32, bool)
         .child(col().key(format!("{page:?}")).w_full().grow(1.0).min_h(0.0).child(scrolled));
     let shade = Color::BLACK.alpha(0.4);
     let opening = || Transition::scale(0.985).combined(Transition::opacity());
-    let surface = row()
+    let surface = look
+        .theme
+        .sheet
+        .under(row())
         .w(wide)
         .h(high)
         .radius(size::DIALOG_RADIUS)
-        .fill(t.background)
         .box_shadow(Shadow { y: 25.0, blur: 50.0, spread: -12.0, color: shade, ..Shadow::default() })
         .transition(opening());
     // Whatever is cut at the round corners has no shadow of its own.

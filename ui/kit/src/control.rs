@@ -372,6 +372,7 @@ impl<'a> Button<'a> {
             .children(after)
             .children(self.cap.map(|it| keycaps(look, &[it.to_owned()]).key("cap").mr(-2.0).a11y_hidden()));
         let face = if bare { face.w(high) } else { face.px(padding) };
+        let face = if self.kind == Kind::Main && !self.on { theme.strong(face) } else { face };
         let face = match self.kind {
             Kind::Main | Kind::Destructive if self.enabled && !self.on => {
                 let light =

@@ -121,7 +121,7 @@ pub fn body(
     let panel = |lights, layer: &mut Vec<El>| {
         let content = content(app, look, lights, buttons, None, layer);
         let named = col().key("panel").h_full().role("region").label(look.texts.workspace_panel);
-        named.fill(t.background).child(content)
+        look.theme.beside.under(named).child(content)
     };
     match place {
         Place::Nowhere | Place::Over(_) => None,

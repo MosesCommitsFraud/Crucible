@@ -41,6 +41,8 @@ Package {
             "DeleteProcThreadAttributeList",
             "PostQueuedCompletionStatus",
             "CopyFileW",
+            "CreateSymbolicLinkW",
+            "DeviceIoControl",
             "QueryPerformanceCounter",
             "GetCurrentThreadId",
             "CreatePseudoConsole",

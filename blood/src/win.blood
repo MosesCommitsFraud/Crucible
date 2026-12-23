@@ -67,6 +67,8 @@ pub shareable extern service Sys {
     fn open_key(root: u64, @ptr path: [u16], options: u32, access: u32, mut key: u64) -> i32 = "RegOpenKeyExW";
     fn value(key: u64, index: u32, @ptr mut name: [u16], mut name_length: u32, reserved: Option<Raw>, mut kind: u32, @ptr mut data: [u16], mut data_length: u32) -> i32 = "RegEnumValueW";
     fn close_key(key: u64) -> i32 = "RegCloseKey";
+    fn create_link(@ptr link: [u16], @ptr target: [u16], flags: u32) -> u8 = "CreateSymbolicLinkW";
+    fn control(file: u64, what: u32, @ptr input: [u8], length: u32, output: Option<Raw>, room: u32, mut wrote: u32, overlapped: Option<Raw>) -> i32 = "DeviceIoControl";
     fn expand(@ptr from: [u16], @ptr mut into: [u16], most: u32) -> u32 = "ExpandEnvironmentStringsW";
 }
 
@@ -127,6 +129,41 @@ priv fn wide(path: str) -> Vec<u16> {
 
 /// Copies a file with the time it was changed. False if that does not work.
 pub fn copy(from: str, to: str) -> bool needs { Sys } { Sys.copy_file(wide(from), wide(to), 0) != 0 }
+
+/// What Windows says if only somebody with more rights, or in its developer mode, may do that.
+pub const NOT_ALLOWED: u32 = 1314
+
+/// Makes `link` one to the file `target`. Not everybody may do that, see [[NOT_ALLOWED]].
+pub fn link_file(target: str, link: str) needs { Sys } fails { Refused } {
+    let (link, target) = (wide(link), wide(target))
+    // The developer mode only counts for whoever asks for it, which old versions do not know.
+    if Sys.create_link(link, target, 2) != 0 { return }
+    if Sys.last_error() == 87 && Sys.create_link(link, target, 0) != 0 { return }
+    fail refused("CreateSymbolicLinkW")
+}
+
+/// Turns the empty folder `link` into a junction, which leads to the folder `target`. Everybody may do that.
+pub fn link_folder(target: str, link: str) needs { Sys } fails { Refused } {
+    let name = std.text.replace(plain(target), "/", "\\")
+    // Both end with a zero, which their lengths leave out.
+    let (real, seen) = (std.sys.utf8_to_utf16_nul("\\??\\$name"), std.sys.utf8_to_utf16_nul(name))
+    let (first, second) = (real.len() * 2, seen.len() * 2)
+    let input = std.bytes.Bytes.new()
+    input.push_u32_le(0xA000_0003)
+    for it in [8 + first + second, 0, 0, first - 2, first, second - 2] { input.push_u16_le(it.to_u16()) }
+    for it in real { input.push_u16_le(it) }
+    for it in seen { input.push_u16_le(it) }
+    let path = wide(link)
+    let room = Room.new(path.len() * 2, 0)?
+    defer { room.free() }
+    let _ = Sys.copy_wide(raw(room.incoming()), path, std.ffi.CSize.from_u64(path.len() * 2))
+    // To write to it, even if it is a folder, and not to what it leads to.
+    let file = Sys.open_file(raw(room.incoming()), 0x4000_0000, 7, .None, 3, 0x0220_0000, 0)
+    if file == NO_HANDLE { fail refused("CreateFileW") }
+    defer { let _ = Sys.close_handle(file) }
+    let wrote: u32 = 0
+    if Sys.control(file, 0x0009_00A4, input.view_of(), input.len().to_u32(), .None, 0, mut wrote, .None) == 0 { fail refused("DeviceIoControl") }
+}
 
 /// A name that nothing else has now.
 pub fn unique() -> str needs { Sys } {

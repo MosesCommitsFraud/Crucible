@@ -45,7 +45,7 @@ pub struct Commit {
 }
 
 pub async fn outgoing(folder: &Path) -> Result<Outgoing> {
-    let status = run(folder, ["status", "--porcelain=v1", "--", "."]).await?;
+    let status = run(folder, ["status", "--porcelain=v1", "--untracked-files=normal", "--", "."]).await?;
     let uncommitted = !status.stdout.is_empty();
     done(status)?;
     let large = if uncommitted { large(folder).await? } else { Vec::new() };

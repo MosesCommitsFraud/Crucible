@@ -1045,6 +1045,19 @@ async fn a_worktree_is_removed_only_at_rest_and_comes_back_with_the_next_message
     app.send("say back").await;
     app.turn(TurnState::Finished).await;
     assert_eq!(git(&tree, &["branch", "--show-current"]), "crucible/work");
+
+    // Even without its branch it goes on where the server has it.
+    let server = dir.path().join("server");
+    git(&root, &["init", "--quiet", "--bare", server.to_str().unwrap()]);
+    git(&root, &["remote", "add", "origin", server.to_str().unwrap()]);
+    git(&tree, &["commit", "--quiet", "--allow-empty", "--message", "pushed"]);
+    git(&tree, &["push", "--quiet", "origin", "crucible/work"]);
+    assert_eq!(remove(&app, app.thread, false).await.unwrap(), gone);
+    git(&root, &["branch", "--quiet", "-D", "crucible/work"]);
+    app.send("say again").await;
+    app.turn(TurnState::Finished).await;
+    assert_eq!(git(&tree, &["log", "-1", "--format=%s"]), "pushed");
+    assert_eq!(git(&tree, &["branch", "--show-current"]), "crucible/work");
     daemon.stop().await;
 }
 

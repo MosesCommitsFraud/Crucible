@@ -5245,11 +5245,16 @@ impl Worktree {
     /// The commit a new one starts at, if the server has it. Asking takes a moment.
     async fn start(&self) -> Option<String> {
         let known = crucible_git::has_branch(&self.repository, &self.branch).await.unwrap_or(true);
-        if !self.remote || self.origin.is_some() || known {
+        if !self.remote || self.origin.is_some() || known || self.pushed().await.is_some() {
             return None;
         }
         let tip = crucible_git::server_tip(&self.repository, self.base.as_deref()).await;
         tip.inspect_err(|error| log::info!("a worktree starts at what is here: {error:#}")).ok().flatten()
+    }
+
+    /// Where its branch was last seen on a server. New ones get a name that none there has, so it is this one.
+    async fn pushed(&self) -> Option<String> {
+        crucible_git::pushed(&self.repository, &self.branch).await.ok().flatten()
     }
 
     async fn make(&self, start: Option<&str>) -> Result<()> {
@@ -5257,9 +5262,15 @@ impl Worktree {
             return Ok(());
         }
         let Self { repository, folder, branch, base, origin, .. } = self;
-        match origin {
-            Some(origin) => crucible_git::add_worktree_from(repository, folder, branch, origin).await,
-            None => crucible_git::add_worktree(repository, folder, branch, start.or(base.as_deref())).await,
+        let known = crucible_git::has_branch(repository, branch).await?;
+        // Someone may have deleted the branch here, but not the work on it.
+        let pushed = if known { None } else { self.pushed().await };
+        match (&pushed, origin) {
+            (None, Some(origin)) => crucible_git::add_worktree_from(repository, folder, branch, origin).await,
+            _ => {
+                let start = pushed.as_deref().or(start).or(base.as_deref());
+                crucible_git::add_worktree(repository, folder, branch, start).await
+            }
         }
     }
 }

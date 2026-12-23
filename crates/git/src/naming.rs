@@ -12,6 +12,23 @@ pub async fn has_branch(folder: &Path, branch: &str) -> Result<bool> {
     Ok(run(folder, ["show-ref", "--verify", "--quiet", &name]).await?.status.success())
 }
 
+/// The last commit of a branch as it was last seen on a server, on `origin` if more than one has it.
+pub async fn pushed(folder: &Path, branch: &str) -> Result<Option<String>> {
+    let listed = run(folder, ["remote"]).await?;
+    let remotes = text(&listed.stdout);
+    done(listed)?;
+    let mut remotes: Vec<&str> = remotes.lines().collect();
+    remotes.sort_by_key(|it| *it != "origin");
+    for remote in remotes {
+        let name = format!("refs/remotes/{remote}/{branch}^{{commit}}");
+        let found = run(folder, ["rev-parse", "--verify", "--quiet", &name]).await?;
+        if found.status.success() {
+            return Ok(Some(text(&found.stdout)));
+        }
+    }
+    Ok(None)
+}
+
 /// `wanted` if nobody has it, here or on a server, otherwise with a number behind it. Git takes no branch below
 /// another one, so a part of the name may get the number too.
 pub async fn free_name(folder: &Path, wanted: &str) -> Result<String> {

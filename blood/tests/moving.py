@@ -31,7 +31,7 @@ class Daemon(trees["Daemon"]):
             for folder in (json.dumps(os.path.dirname(self.data))[1:-1], os.path.dirname(self.data)):
                 it = it.replace(folder, "<folder>")
             # The end of a random id. Those of the others are known.
-            it = re.sub(r"(worktrees\\+work-)(?!0+\d)[0-9a-f]{8}", r"\1<random>", it)
+            it = re.sub(r"(worktrees\\+work-)(?!000)[0-9a-f]{8}", r"\1<random>", it)
         return super().even(it, key)
 
     def asks(self, call, **more):

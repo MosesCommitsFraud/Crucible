@@ -85,6 +85,52 @@ fn the_system_tells_what_the_user_does_not_see() {
     assert!(said.take().is_empty());
 }
 
+/// Everything as the daemon would say it anew.
+fn anew(app: &App) -> Overview {
+    let state = &app.state;
+    Overview {
+        projects: state.projects.values().cloned().collect(),
+        threads: state.threads.values().cloned().collect(),
+        turns: state.turns.values().cloned().collect(),
+        requests: state.requests.values().cloned().collect(),
+        terms: state.terms,
+        defaults: state.defaults.clone(),
+        trees: state.trees.clone(),
+        repos: state.repos.clone(),
+    }
+}
+
+#[test]
+fn what_happened_while_the_connection_was_lost_is_told_after_it() {
+    let mut app = scene("working");
+    let said = listen(&mut app);
+    let work = Working::new(&mut app);
+    let thread = work.turn.thread;
+    app.settings.notices.threads = Tells::Both;
+    app.focused = false;
+    let mut back = |change: &dyn Fn(&mut Overview)| {
+        app.state.turns.insert(thread, work.turn.clone());
+        let mut overview = anew(&app);
+        change(&mut overview);
+        app.hear(Update::Snapshot { seq: 30, overview }.into());
+        said.take()
+    };
+    let end = |overview: &mut Overview, unread: bool| {
+        let turn = overview.turns.iter_mut().find(|it| it.thread == thread).unwrap();
+        turn.state = TurnState::Finished;
+        overview.threads.iter_mut().find(|it| it.id == thread).unwrap().unread = unread;
+    };
+    assert!(back(&|_| ()).is_empty(), "nothing happened");
+    assert!(back(&|it| end(it, false)).is_empty(), "it was read somewhere else");
+    assert_eq!(back(&|it| end(it, true)), [Say::Play(Sound::Done), Say::Show(work.told(Why::Done))]);
+    // Another turn began and ended meanwhile.
+    let another = back(&|it| {
+        end(it, true);
+        it.turns.iter_mut().find(|it| it.thread == thread).unwrap().id = TurnId::new();
+    });
+    assert_eq!(another.len(), 2);
+}
+
 #[test]
 fn nobody_hears_of_what_is_out_of_the_way() {
     let mut app = scene("working");

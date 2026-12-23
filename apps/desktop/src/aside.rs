@@ -167,6 +167,11 @@ impl App {
         }
     }
 
+    /// Whether its conversation is still to come.
+    pub fn aside_waits_for(&self, thread: ThreadId) -> bool {
+        self.aside.loading.as_ref().is_some_and(|it| it.thread == thread)
+    }
+
     pub fn aside_loaded(&mut self, thread: ThreadId, conversation: Conversation) {
         let Some(loading) = self.aside.loading.take_if(|it| it.thread == thread) else { return };
         self.aside.chat.show(thread, self.without_copied(thread, conversation));
@@ -200,7 +205,7 @@ impl App {
         }
         self.aside_arrived();
         if let Some(thread) = self.aside().filter(|it| it.unread).map(|it| it.id) {
-            self.run(Command::MarkRead { thread });
+            self.run_unasked(Command::MarkRead { thread });
         }
     }
 

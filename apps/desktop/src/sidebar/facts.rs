@@ -65,14 +65,14 @@ impl<'a> Facts<'a> {
             project: overview::project(app, thread),
             status: overview::status(app, thread),
             unsent: app.open != Some(id) && app.has_unsent(id),
-            away: match app.reach_of(&home) {
+            away: match app.steady_reach(&home) {
                 Reach::Connected => None,
                 Reach::Connecting => Some(false),
                 Reach::Lost(_) | Reach::Off => Some(true),
             },
             goal: crate::goal::pursued(thread),
             woke: app.open != Some(id) && overview::woke(app, thread),
-            lit: app.open == Some(id) || app.list.marks.has(id),
+            lit: app.open == Some(id) || app.list.marks.has(id) || app.is_swept(id),
             machine: (app.picture_of(&home), app.name_of(&home)),
             step: app.list.steps.get(&id).map(String::as_str),
             terminals: app.terminals.iter().any(|it| of_thread(it, id)),

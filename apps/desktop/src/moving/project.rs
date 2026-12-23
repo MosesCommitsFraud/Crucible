@@ -27,6 +27,13 @@ pub struct Relocating {
     problem: Option<Failure>,
 }
 
+impl Relocating {
+    #[cfg(test)]
+    pub fn goes_to(&self, thread: ThreadId, project: ProjectId) -> bool {
+        self.thread == thread && self.chosen == Some(Some(project))
+    }
+}
+
 impl App {
     /// Whether it may change its project, while it works or not.
     pub fn can_relocate(&self, thread: ThreadId) -> bool {
@@ -83,9 +90,14 @@ impl App {
     }
 
     pub fn ask_to_relocate(&mut self, thread: ThreadId) {
+        self.ask_to_relocate_to(thread, None);
+    }
+
+    /// The same with a project chosen already.
+    pub fn ask_to_relocate_to(&mut self, thread: ThreadId, project: Option<ProjectId>) {
         self.info = false;
-        let asked = Relocating { thread, chosen: None, leaves: false, waits: false, problem: None };
-        self.relocating = Some(asked);
+        let chosen = project.map(Some);
+        self.relocating = Some(Relocating { thread, chosen, leaves: false, waits: false, problem: None });
     }
 
     pub fn ask_to_leave_project(&mut self, thread: ThreadId) {
@@ -94,7 +106,7 @@ impl App {
     }
 
     /// The projects on its computer that it can go to. Its own is one of them if it is not in the folder of that.
-    fn ways_out_for(&self, thread: ThreadId) -> Vec<&Project> {
+    pub fn ways_out_for(&self, thread: ThreadId) -> Vec<&Project> {
         let Some(it) = self.state.threads.get(&thread) else { return Vec::new() };
         let home = self.home_of(Thing::Thread(thread));
         let fits = |project: &&Project| {

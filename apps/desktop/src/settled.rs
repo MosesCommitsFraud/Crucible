@@ -1,6 +1,6 @@
 //! All settled threads on a page of their own, to look one up long after.
 
-use crucible_proto::{ItemId, ProjectId, Said, SaidLine, Thread, ThreadId, Time};
+use crucible_proto::{ProjectId, Said, SaidLine, Thread, ThreadId, Time};
 use rune::{LocalTime, TextEdit, Tx};
 use rune_kit::MenuState;
 use serde::{Deserialize, Serialize};
@@ -165,9 +165,12 @@ impl App {
         self.search_settled();
     }
 
-    fn open_settled(&mut self, thread: ThreadId, item: Option<ItemId>, tx: &mut Tx) {
-        match item {
-            Some(item) => self.open_said(thread, item, tx),
+    fn open_settled(&mut self, thread: ThreadId, said: Option<&SaidLine>, tx: &mut Tx) {
+        match said {
+            Some(said) => {
+                let words = self.settled.search.text.trim().to_owned();
+                self.open_said(said, &words, tx);
+            }
             None => self.open(thread),
         }
     }

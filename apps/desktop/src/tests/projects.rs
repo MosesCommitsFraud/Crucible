@@ -212,9 +212,11 @@ fn folders_dropped_on_the_sidebar_become_projects_and_files_go_to_a_thread() {
         window.settle();
         assert!(window.shows(texts().drop_folders));
         window.rt.drop_files(vec![other.path().to_owned(), notes.clone()], over);
-        window.until(|app| app.state.projects.len() == 2);
+        // It is said at once and only for a while.
         window.settle();
         assert!(!window.rt.state.dropping_folders && window.shows(texts().only_folders));
+        window.until(|app| app.state.projects.len() == 2);
+        window.settle();
         assert!(window.rt.state.open.is_none());
 
         let [x, y, ..] = window.rect("the thread", |it| it.path.ends_with(&format!("/{id}")));

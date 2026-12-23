@@ -65,8 +65,9 @@ use crate::queue::change::Change;
 use crate::reason::own;
 use crate::restore::GoingBack;
 use crate::rewind::Coming;
-use crate::said::Hits;
+use crate::said::{Hits, Picked};
 use crate::settings::{Page, Picturing, Settings};
+use crate::shifts::Shifts;
 use crate::shortcuts::{Binding, Shortcuts};
 use crate::sidebar::{Below, Edge, Layout, Scope, Submenu};
 use crate::snooze::Custom;
@@ -74,6 +75,7 @@ use crate::sorting::{Place, Row};
 use crate::start::Start;
 use crate::stash::Stash;
 use crate::storage::Storage;
+use crate::sweep::Sweep;
 use crate::tabs::lists::Lists;
 use crate::tabs::{Eager, Extent, Panel, Strip, Tab};
 use crate::terminals::{Rack, Seen, Spot};
@@ -237,6 +239,8 @@ pub struct Sidebar {
     /// The thread the pointer rests on.
     pub pointed: Option<ThreadId>,
     pub hits: Hits,
+    /// The hit the arrows or the pointer chose.
+    pub picked: Option<Picked>,
     pub grouping: Grouping,
     /// What the row of a thread shows, and where.
     pub layout: Layout,
@@ -257,6 +261,10 @@ pub struct Sidebar {
     pub over: Option<Place>,
     /// The row that is dragged now.
     pub dragged: Option<Row>,
+    /// It is over the message, which would name it.
+    pub naming: bool,
+    /// The list shows something else now and has not gone to its top yet.
+    pub to_top: bool,
     /// A thread was opened and the list has not gone to it yet.
     pub reveal: bool,
     pub edge: Edge,
@@ -271,6 +279,11 @@ pub struct Sidebar {
     pub unsent_menu: Option<(ThreadId, PointerPress)>,
     pub submenu: Option<Submenu>,
     pub renaming: Option<(ThreadId, TextEdit)>,
+    pub shifts: Shifts,
+    /// The button of a thread is dragged over others.
+    pub sweep: Option<Sweep>,
+    /// The open thread, once its row was pressed and nothing was done since.
+    pub pressed: Option<ThreadId>,
     pub marks: Marks,
     /// Where the menu with the ways to a project is open.
     pub notice: Option<Notice>,
@@ -396,7 +409,7 @@ pub struct App {
     pub head: Head,
     /// The open thread, or `None` while a new one is being written.
     pub open: Option<ThreadId>,
-    loading: Option<Loading>,
+    pub loading: Option<Loading>,
     /// The threads whose next message begins a new session.
     pub cleared: HashSet<ThreadId>,
     /// Which answer the next message of a thread is about, by its beginning.
@@ -412,6 +425,8 @@ pub struct App {
     pub aside: Aside,
     /// Another thread was opened, and the keyboard has to go there.
     pub entered: bool,
+    pub prefetch: crate::prefetch::Prefetch,
+    pub away: crate::away::Away,
     /// The panel at the right went away, maybe with the keyboard.
     pub panel_left: bool,
     /// What had the keyboard last in each part of the window.
@@ -810,6 +825,8 @@ impl App {
             unsent: Drafts::new(clock()),
             aside: Aside::default(),
             entered: false,
+            prefetch: crate::prefetch::Prefetch::default(),
+            away: crate::away::Away::default(),
             panel_left: false,
             last_in: HashMap::new(),
             returning: None,
@@ -1218,7 +1235,10 @@ impl App {
         self.tell_own_screens();
         let problem = self.problem.is_some();
         self.seek_in_pull(tx);
+        self.keep_prefetch(now);
         let forgot = self.forget_notice(now, tx)
+            | self.keep_shifts(now, tx)
+            | self.keep_away(now, tx)
             | self.keep_did(now, tx)
             | self.keep_beyond(now, tx)
             | self.keep_toasts(tx)
@@ -1277,7 +1297,7 @@ impl App {
         self.watch_hosts(now, tx);
         let due = now / pace != self.now / pace;
         if due {
-            self.now = now;
+            self.pass_to(now);
             self.recall_storage();
             self.recall_spent();
             self.recall_limits(now);
@@ -1288,6 +1308,7 @@ impl App {
                 link.local();
             }
         }
+        self.slide_rows(tx);
         tx.wake_after(Duration::from_millis(pace - now % pace));
         // Not only if nothing else is new, since it takes note of them.
         let arrived = self.pictures.arrived()
@@ -1311,6 +1332,7 @@ impl App {
             return self.copy_conversation(thread, &conversation, tx);
         }
         self.hear(news);
+        self.slide_rows(tx);
         if std::mem::take(&mut self.pulls.brought) {
             self.write(tx);
         }
@@ -1669,6 +1691,7 @@ impl App {
 
     /// The connection is there again, and nothing was missed but answers.
     pub fn resumed(&mut self, machine: Option<&Arc<str>>) {
+        self.drop_ahead();
         if self.loading.is_some() && self.is_at(machine) {
             self.load();
         }
@@ -1676,6 +1699,7 @@ impl App {
 
     /// Everything about a computer was said anew.
     pub fn refreshed(&mut self, machine: Option<&Arc<str>>) {
+        self.drop_ahead();
         if self.open.is_some_and(|it| !self.state.threads.contains_key(&it)) && self.is_at(machine) {
             self.new_thread(None);
         }
@@ -1710,7 +1734,11 @@ impl App {
             self.thread_is_gone(*thread);
             self.forget_float(*thread);
         }
+        let order = self.order_before(&event);
         self.state.apply(&event);
+        if let Some(order) = order {
+            self.note_shifts(&order);
+        }
         match &event {
             Event::Thread(thread) => self.mind_change(thread.id),
             Event::Defaults(_) => self.defaults_known(),
@@ -1747,6 +1775,7 @@ impl App {
             }
         }
         self.aside_happened(seq, &event);
+        self.happened_ahead(seq, &event);
         if let Some(loading) = &mut self.loading {
             loading.missed.push((seq, event));
         } else {
@@ -1761,9 +1790,12 @@ impl App {
         self.read();
     }
 
-    fn loaded(&mut self, thread: ThreadId, conversation: Conversation) {
+    pub fn loaded(&mut self, thread: ThreadId, conversation: Conversation) {
         if self.loading.as_ref().is_none_or(|it| it.thread != thread) {
-            return self.aside_loaded(thread, conversation);
+            return match self.aside_waits_for(thread) {
+                true => self.aside_loaded(thread, conversation),
+                false => self.came_ahead(thread, conversation),
+            };
         }
         let Some(loading) = self.loading.take() else { return };
         let new = self.chat.thread() != Some(thread);
@@ -2017,6 +2049,9 @@ impl App {
 
     fn load(&mut self) {
         let Some(thread) = self.open else { return };
+        if self.takes_ahead(thread) {
+            return;
+        }
         self.loading = Some(Loading::new(thread));
         if let Some(link) = &self.link {
             link.open(thread);
@@ -2080,7 +2115,7 @@ impl App {
     /// An open thread counts as read.
     fn read(&self) {
         if let Some(thread) = self.thread().filter(|it| it.unread) {
-            self.run(Command::MarkRead { thread: thread.id });
+            self.run_unasked(Command::MarkRead { thread: thread.id });
         }
         // Whoever looks at a thread that came back knows that it did.
         if let Some(thread) = self.thread().filter(|it| overview::woke(self, it)) {
@@ -2192,6 +2227,7 @@ impl App {
         self.look_at_templates();
         self.look_at_aside();
         self.look_at_terminal();
+        self.show_ahead(thread);
         self.read();
     }
 
@@ -2205,7 +2241,11 @@ impl App {
     /// A thread opened from the palette, a notification or the usage may lie out of sight in the list. The list
     /// goes to it, just as far as it takes.
     fn reveal(&mut self, tx: &mut Tx) {
+        let to_top = std::mem::take(&mut self.list.to_top);
         if !std::mem::take(&mut self.list.reveal) {
+            if to_top {
+                tx.scroll_to_y("column", 0.0);
+            }
             return;
         }
         let Some(thread) = self.thread() else { return };
@@ -2698,7 +2738,8 @@ impl App {
         self.put_away(Notice::Settled(threads, open));
     }
 
-    /// If the open thread is among those that leave the list, the next one of it is opened. Says which one it was.
+    /// If the open thread is among those that leave the list, the next one of it is opened, after the last the
+    /// first. Says which one it was.
     pub fn move_on(&mut self, threads: &[ThreadId]) -> Option<ThreadId> {
         let open = self.open.filter(|it| threads.contains(it));
         if let Some(open) = open {
@@ -2707,9 +2748,7 @@ impl App {
                 listed.filter(|it| overview::shelf(self, it) == Shelf::Active).map(|it| it.id).collect();
             let stays = |it: &&ThreadId| !threads.contains(it);
             let at = listed.iter().position(|it| *it == open);
-            let next = at.and_then(|at| {
-                listed[at + 1..].iter().find(stays).or_else(|| listed[..at].iter().rev().find(stays))
-            });
+            let next = at.and_then(|at| listed[at + 1..].iter().chain(&listed[..at]).find(stays));
             match next.copied() {
                 Some(next) => self.open(next),
                 None => self.new_thread(self.place()),
@@ -2879,6 +2918,12 @@ impl App {
     }
 
     pub fn run(&self, command: Command) {
+        self.note_act();
+        self.run_unasked(command);
+    }
+
+    /// What the user did not ask for just now.
+    pub fn run_unasked(&self, command: Command) {
         if let Some(link) = &self.link {
             link.run(command);
         }

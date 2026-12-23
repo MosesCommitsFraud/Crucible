@@ -8,9 +8,7 @@ mod own;
 mod search;
 
 use crucible_kit::Texts;
-use crucible_proto::{
-    NamedMachine, NamedModel, NamedThread, ProjectId, Skill, TerminalPlace, ThreadId, ThreadState,
-};
+use crucible_proto::{NamedMachine, NamedModel, ProjectId, Skill, TerminalPlace, ThreadId, ThreadState};
 use rune::{Key, KeyEvent, Tx};
 
 use crate::app::App;
@@ -332,15 +330,7 @@ impl App {
                 Some(it) if !it.key.is_empty() && !it.url.is_empty() => format!("[{called}]({}) ", it.url),
                 _ => format!("{called} "),
             },
-            Offer::Thread(id) => {
-                let title = self.state.threads.get(id).map(|it| it.title.clone()).unwrap_or_default();
-                // An answer is given in plain words.
-                if self.question().is_some() {
-                    title + " "
-                } else {
-                    NamedThread { thread: *id, title }.written() + " "
-                }
-            }
+            Offer::Thread(id) => self.thread_named(*id) + " ",
             Offer::Machine(id) => {
                 let name = self.machine_named(id).map_or_else(|| id.clone(), |it| it.name.clone());
                 NamedMachine { id: id.clone(), name }.written() + " "

@@ -1,7 +1,7 @@
 //! Looks for words in what was said on both sides.
 
 use crucible_kit::Look;
-use crucible_proto::{ItemId, ItemKind, beside_quotes};
+use crucible_proto::{ItemId, ItemKind, ThreadId, beside_quotes};
 use rune::{El, TextEdit, Tx};
 use rune_kit::markdown::{self, Dialect};
 use rune_kit::search::{Fold, FoldScratch, FoldSearcher};
@@ -18,6 +18,14 @@ pub(crate) struct Finding {
     field: TextEdit,
     hits: Vec<ItemId>,
     current: usize,
+    /// The one to begin at, which may still have to be loaded.
+    first: Option<(ThreadId, ItemId)>,
+}
+
+impl Finding {
+    pub(crate) fn begins_in(&self, thread: ThreadId) -> bool {
+        self.first.is_some_and(|it| it.0 == thread)
+    }
 }
 
 impl Chat {
@@ -25,6 +33,25 @@ impl Chat {
     pub fn find(&mut self, tx: &mut Tx) {
         self.finding.get_or_insert_default();
         tx.focus_when_shown(FIELD, true);
+    }
+
+    /// Looks for words and begins with this message or answer.
+    pub fn find_in(&mut self, thread: ThreadId, item: ItemId, words: &str, tx: &mut Tx) {
+        let first = Some((thread, item));
+        // All of it is selected, so that one can type something else at once.
+        let mut field = TextEdit::new(words);
+        field.anchor = 0;
+        self.finding = Some(Finding { field, first, ..Finding::default() });
+        self.seek(thread, item);
+        self.search();
+        self.arrive(tx);
+        tx.focus_when_shown(FIELD, true);
+    }
+
+    /// The words that are looked for in the thread, and where they are shown now.
+    pub fn finds(&self) -> Option<(&str, Option<ItemId>)> {
+        let finding = self.finding.as_ref()?;
+        Some((&finding.field.text, finding.hits.get(finding.current).copied()))
     }
 
     /// Finds everything again after the words or the conversation are others.
@@ -46,6 +73,10 @@ impl Chat {
         let hits = self.items().iter().filter(|it| !words.is_empty() && has(&it.kind));
         finding.hits = hits.map(|it| it.id).collect();
         finding.current = finding.current.min(finding.hits.len().saturating_sub(1));
+        let first = finding.first.and_then(|(_, item)| finding.hits.iter().position(|it| *it == item));
+        if let Some(at) = first {
+            (finding.current, finding.first) = (at, None);
+        }
         self.finding = Some(finding);
     }
 
@@ -54,6 +85,7 @@ impl Chat {
         // What was said last matters most.
         if let Some(finding) = &mut self.finding {
             finding.current = finding.hits.len().saturating_sub(1);
+            finding.first = None;
         }
         self.show_hit(tx);
     }

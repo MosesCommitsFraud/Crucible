@@ -12,6 +12,7 @@ use rune::{
 use crate::app::App;
 use crate::attach::{attached, blind};
 use crate::banner::above;
+use crate::dragged::takes_threads;
 use crate::field::chips;
 use crate::picker::picker;
 use crate::shortcuts::Shortcut;
@@ -64,7 +65,8 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
         )
         .children(pasted::chips(app, look, layer))
         .child(row().key("foot").w_full().px(9.0).pb(9.0).child(actions));
-    let field = face(look, app.dropping || app.mentioning).key(FIELD).child(field);
+    let field =
+        takes_threads(face(look, app.dropping || app.mentioning || app.list.naming)).key(FIELD).child(field);
     let side = crate::info::side(app);
     let wide = (width - 2.0 * side).min(look.chat);
     layer.extend(menus::card(app, look, FIELD, wide).or_else(|| stash::card(app, look, FIELD, wide)));

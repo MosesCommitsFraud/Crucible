@@ -127,8 +127,9 @@ impl Chat {
     pub fn show(&mut self, thread: ThreadId, conversation: Conversation) {
         if self.thread() != Some(thread) {
             let sought = self.sought.take().filter(|it| it.0 == thread);
+            let finding = self.finding.take().filter(|it| it.begins_in(thread));
             self.clear();
-            self.sought = sought;
+            (self.sought, self.finding) = (sought, finding);
         }
         self.conversation = Some((thread, conversation));
         self.refresh(None);

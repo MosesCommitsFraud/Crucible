@@ -38,6 +38,9 @@ mod issues;
 mod keys;
 mod linking;
 mod links;
+mod list_drag;
+mod list_keys;
+mod list_quiet;
 mod lists;
 mod long;
 mod lost;
@@ -237,6 +240,7 @@ impl Window {
     /// Presses the middle of something. A page of the settings may be longer than their window, so it is scrolled
     /// there first.
     fn press_on(&mut self, what: &str, found: impl Fn(&ElementInfo) -> bool) {
+        self.until_rows_rest();
         let place = |window: &Self| {
             let elements = window.rt.elements();
             let it = elements.into_iter().find(|it| !it.exiting && found(it));
@@ -267,6 +271,17 @@ impl Window {
         self.press_at(x, y);
     }
 
+    /// A thread that has just moved in the list takes no press for a moment, which is over by itself unless the test
+    /// stops the clock.
+    fn until_rows_rest(&mut self) {
+        let start = Instant::now();
+        let moved = |it: &ElementInfo| !it.exiting && it.path.ends_with("/moved");
+        while self.rt.elements().iter().any(moved) && start.elapsed() < Duration::from_millis(700) {
+            std::thread::sleep(Duration::from_millis(5));
+            self.frame();
+        }
+    }
+
     /// Opens a list of choices of the settings and takes the one at the given place.
     fn choose(&mut self, setting: &str, at: usize) {
         self.click(&format!("/{setting}-choice-trigger"));
@@ -276,6 +291,7 @@ impl Window {
     }
 
     fn click_secondary(&mut self, path: &str) {
+        self.until_rows_rest();
         let [x, y, width, height] = self.rect(path, |it| it.path.ends_with(path));
         self.rt.pointer_move(x + width / 2.0, y + height / 2.0);
         self.rt.secondary_down(x + width / 2.0, y + height / 2.0);

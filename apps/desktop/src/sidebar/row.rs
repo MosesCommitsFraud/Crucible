@@ -5,7 +5,7 @@ use std::time::Duration;
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{Thread, ThreadId};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, Icon, Key, KeyEvent, Mods, Tx, col, el, icon, row, text};
 use rune_kit::TextInput;
 
 use super::facts::Facts;
@@ -14,6 +14,7 @@ use super::{RING, menu, parts, state, unsent};
 use crate::app::App;
 use crate::overview::{self, Shelf};
 use crate::snooze;
+use crate::sweep;
 use crate::tabs::Tab;
 
 /// Where the title starts, below the name of its project.
@@ -55,10 +56,28 @@ fn surface(app: &App, thread: &Thread, facts: &Facts, face: El, look: &Look) -> 
         .hover_delays(CARD_AFTER, CARD_FOR)
         .on_hover_change(move |app: &mut App, inside, _| app.point_at_thread(id, inside))
         .on_press(move |app: &mut App, tx: &mut Tx| app.press_thread(id, tx.mods()))
+        .on_double_press(move |app: &mut App, tx: &mut Tx| {
+            if tx.mods() == Mods::NONE {
+                app.rename_in_sidebar(id, tx);
+            }
+        })
+        .on_key(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| {
+            let renames = is_rename(key) && tx.key_on_focused();
+            if renames {
+                app.rename_in_sidebar(id, tx);
+            }
+            renames
+        })
+        .on_pressing_change(move |app: &mut App, pressing, tx: &mut Tx| app.rest_on(id, pressing, tx))
         .on_drop_files(move |app: &mut App, files, _| app.hand_files(id, files))
         .on_secondary_press(move |app: &mut App, at, _| app.list.menu = Some((id, at)));
     let face = lit(face, facts, open, look);
     face.child(el().key(anchor(id)).absolute(0.0, 0.0).w_full().h_full())
+}
+
+/// The key that renames what is chosen, as in the lists of the system.
+fn is_rename(key: &KeyEvent) -> bool {
+    key.key == Key::Function(2) && key.mods == Mods::NONE
 }
 
 pub fn titled<'a>(thread: &'a Thread, look: &Look) -> &'a str {
@@ -90,10 +109,14 @@ fn end(app: &App, thread: &Thread, shown: Option<El>, look: &Look) -> El {
     if let Some(at) = number {
         return self::number(at + 1, look);
     }
+    if let Some(badge) = sweep::badge(app, id, look) {
+        return place().child(badge);
+    }
     let renamed = app.list.renaming.as_ref().is_some_and(|it| it.0 == id);
     let act = action(app, thread, look).filter(|_| !renamed);
     let button = act.map(|(glyph, side, label, act)| {
-        aside(glyph, label).sign_size(side).build(look, move |app: &mut App| act(app, id))
+        let button = aside(glyph, label).sign_size(side);
+        sweep::starts(id, button.build(look, move |app: &mut App| act(app, id)))
     });
     let woke = shown.is_some() && state::says_woke(&Facts::of(app, thread), look);
     let shown = shown.unwrap_or_else(|| row().key("state"));
@@ -287,6 +310,18 @@ impl App {
         } else {
             drop(tx.open_url(&pull.url));
         }
+    }
+
+    /// The key to rename means the open thread right after a press on its row, although the keyboard is elsewhere.
+    pub fn rename_pressed(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
+        if matches!(key.key, Key::Modifier { .. }) {
+            return false;
+        }
+        let pressed = self.list.pressed.take().filter(|it| self.open == Some(*it) && is_rename(key));
+        if let Some(thread) = pressed {
+            self.rename_in_sidebar(thread, tx);
+        }
+        pressed.is_some()
     }
 
     fn point_at_thread(&mut self, thread: ThreadId, inside: bool) {

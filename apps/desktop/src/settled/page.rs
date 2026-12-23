@@ -228,7 +228,7 @@ fn nothing(app: &App, look: &Look) -> El {
 /// A thread with its project, its computer and its branch, and what can be done with it under the pointer.
 fn line(app: &App, hit: &Hit, look: &Look) -> El {
     let (t, texts, thread) = (&look.theme.t, look.texts, hit.thread);
-    let (id, item) = (thread.id, hit.said.map(|it| it.item));
+    let (id, said) = (thread.id, hit.said.cloned());
     let project = overview::project(app, thread);
     let small = |said: String| text(said).font(font::TINY).color(t.muted_foreground);
     let machine = (!app.others.all.is_empty()).then(|| app.name_of(&app.home_of(Thing::Thread(id))));
@@ -281,7 +281,7 @@ fn line(app: &App, hit: &Hit, look: &Look) -> El {
         .child(sign)
         .child(words)
         .child(acts(id, look))
-        .on_press(move |app: &mut App, tx: &mut Tx| app.open_settled(id, item, tx))
+        .on_press(move |app: &mut App, tx: &mut Tx| app.open_settled(id, said.as_ref(), tx))
 }
 
 fn excerpt(app: &App, hit: &SaidLine, look: &Look) -> El {

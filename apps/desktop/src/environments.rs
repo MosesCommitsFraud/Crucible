@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::{App, Connection};
 use crate::handing::Home;
-use crate::others::{Other, Reach, Thing};
+use crate::others::{Reach, Thing};
 
 pub mod balance;
 mod diagnosis;
@@ -238,8 +238,9 @@ pub fn reached(reach: &Reach, texts: &Texts) -> String {
 
 /// Says that what is in front of the user cannot go on at the moment.
 pub fn missing(app: &App, texts: &Texts) -> Option<String> {
-    let Other { address, reach, .. } = app.elsewhere().filter(|it| it.reach != Reach::Connected)?;
-    Some(format!("{}: {}", app.name_of(&Some(address.clone())), reached(reach, texts)))
+    let home = Some(app.elsewhere()?.address.clone());
+    let reach = app.steady_reach(&home);
+    (reach != Reach::Connected).then(|| format!("{}: {}", app.name_of(&home), reached(&reach, texts)))
 }
 
 #[cfg(test)]

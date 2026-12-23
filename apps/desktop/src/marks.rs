@@ -47,6 +47,7 @@ impl App {
             marks.from = Some(thread);
         } else {
             self.list.marks.clear();
+            self.list.pressed = self.open.filter(|it| *it == thread);
             self.open(thread);
         }
     }

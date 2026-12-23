@@ -153,6 +153,20 @@ def handover(d, two):
     d.tell("hand_out", thread=number(2, 99), handover=AWAY)
 
 
+def folders(d):
+    """What somebody at another computer picks a folder from."""
+    here = d.here("picked")
+    for name in ("b", "A", "ä", "Ä2", ".hidden", "$RECYCLE", "b/inside", "with space", "c.d"):
+        os.makedirs(os.path.join(here, name))
+    open(os.path.join(here, "file"), "w").close()
+    subprocess.run(["cmd", "/c", "mklink", "/J", os.path.join(here, "link"), os.path.join(here, "b")], capture_output=True, check=True)
+    for path in (here, " %s\\ " % here, here.replace("\\", "/") + "//b/./", here + "\\link", here + "\\b\\..", here + "\\file", here + "\\gone", "relative", "~else", "..", "/", "C:", "C:/", here[0] + ":\\"):
+        d.tell("folder", path=path)
+    for path in ("", "~", " ~/ ", "~/gone"):
+        found = d.tell("folder", path=path)
+        d.said[-1] = ("the folder %r" % path, [sorted(found), len(found.get("folders", []))])
+
+
 def projects(d):
     d.tell("move_project", project=OTHER, root=d.here("two"))
     d.run(command="create_thread", id=number(2, 50), project=OTHER, account="claude", workdir=d.here("one"))
@@ -170,6 +184,7 @@ def projects(d):
 def story(d):
     trees["begun"](d)
     d.run(command="trust_project", project=P, trusted=True)
+    folders(d)
     clones(d)
     two = moves(d)
     handover(d, two)

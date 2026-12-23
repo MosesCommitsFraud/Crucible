@@ -258,3 +258,69 @@ test "a folder in a clone does not lead out of it" {
     for it in ["", "a", "a/b", "a\\b"] { assert is_within(it) }
     for it in ["..", "a/../..", "/a", "C:\\a", ".", "\\a"] { assert !is_within(it) }
 }
+
+/// A folder of this computer and the names of those in it, for a window on another one that cannot open a dialog here.
+@derive(std.Eq, std.Show)
+pub struct Folder { pub path: str, pub above: Option<str>, pub folders: Vec<str> }
+
+/// More than anyone looks through.
+priv const LOOKED_THROUGH: u64 = 2000
+
+/// What is in `path`, or in the home folder if it is empty. Hidden folders are left out.
+pub fn look(common: crucibled.common.Common, path: str) -> Folder needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let .Some(place) = whole_path(path, common.places.home) else { fail crucibled.Refusal.because(.NoFolder) }
+    if !leads_to_folder(place) { fail crucibled.Refusal.because(.NoFolder) }
+    let folders: Vec<str> = []
+    for it in crucibled.win.entries(place) {
+        if std.text.starts_with(it.name, ".") || std.text.starts_with(it.name, "$$") || it.kind == .File { continue }
+        // A link may lead to a file, or nowhere.
+        if it.kind == .Link && !leads_to_folder("$place\\${it.name}") { continue }
+        folders.push(it.name.clone())
+        if folders.len() == LOOKED_THROUGH { break }
+    }
+    folders.sort_by_key { it => std.text.lower(it) }
+    Folder { above: above(place), path: place, folders }
+}
+
+priv fn leads_to_folder(path: str) -> bool needs { crucibled.win.Sys, std.sys.Fs } {
+    if crucibled.terminals.is_folder(path) { return true }
+    if crucibled.win.real(path) is .Some(it) { crucibled.terminals.is_folder(it) } else { false }
+}
+
+/// None for a drive and for what another computer shares.
+priv fn above(place: str) -> Option<str> {
+    let .Some((before, last)) = crucibled.last_cut(place, "\\") else { return .None }
+    if last == "" || (std.text.starts_with(place, "\\\\") && !before[2..before.len()].contains("\\")) { return .None }
+    if before.len() == 2 { .Some("$before\\") } else { .Some(before) }
+}
+
+/// The whole path that somebody wrote, without a separator at its end.
+priv fn whole_path(path: str, home: str) -> Option<str> {
+    let it = std.text.replace(std.text.trim(path), "/", "\\")
+    if it == "" || it == "~" { it = home.clone() } else if std.text.starts_with(it, "~\\") { it = "$home\\${it[2..it.len()].clone()}" }
+    let shared = std.text.starts_with(it, "\\\\")
+    if !shared && (it.len() < 3 || it.byte(1) != ':' || it.byte(2) != '\\') { return .None }
+    // Without a name at the end, such as a dot or a separator, it would be named after nothing.
+    let parts = std.text.split(it, "\\").filter { part => part != "" && part != "." }
+    let joined = std.text.join(parts, "\\")
+    if shared { .Some("\\\\$joined") } else if parts.len() == 1 { .Some("$joined\\") } else { .Some(joined) }
+}
+
+test "a path is made whole" {
+    let home = "C:\\Users\\ada"
+    assert whole_path("", home) == Option.Some(home.clone())
+    assert whole_path(" ~/ ", home) == Option.Some(home.clone())
+    assert whole_path("~/b//c/.", home) == Option.Some("C:\\Users\\ada\\b\\c")
+    assert whole_path("D:/", home) == Option.Some("D:\\")
+    assert whole_path("~else", home) is .None
+    assert whole_path("b/c", home) is .None
+    assert whole_path("/", home) is .None
+}
+
+test "what a folder is in" {
+    assert above("C:\\a\\b") == Option.Some("C:\\a")
+    assert above("C:\\a") == Option.Some("C:\\")
+    assert above("C:\\") is .None
+    assert above("\\\\pc\\share") is .None
+    assert above("\\\\pc\\share\\a") == Option.Some("\\\\pc\\share")
+}

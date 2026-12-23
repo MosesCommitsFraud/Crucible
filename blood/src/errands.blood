@@ -90,6 +90,7 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: 
             if !crucibled.documents.has_new("${engine.folder}\\attachments", files) { return .None }
             .Files(files)
         },
+        "folder" => .Nothing,
         "known_projects" | "bring_threads" | "agent_sessions" | "bring_session" | "forget_session" => {
             let (project, root) = ("", "")
             if asked.call != "known_projects" {
@@ -391,6 +392,10 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             let data = std.enc.base64_decode_vec(written, .Standard) catch { std.Malformed { .. } => fail crucibled.invalid("the file is not written as base64") }
             let kept = crucibled.pictures.keep(common.folder, asked.field("name")?.as_str()?, data, asked.opt_bool("whole")? ?? false, asked.opt_bool("file")? ?? false)?
             crucibled.messages.said(mut out, e.id, "attached", [("attachment", std.json.encode(kept))])?
+        },
+        "folder" => {
+            let it = crucibled.clones.look(common, asked.field("path")?.as_str()?)?
+            crucibled.messages.said(mut out, e.id, "folder", [("path", std.json.encode(it.path)), ("above", std.json.encode(it.above)), ("folders", std.json.encode(it.folders))])?
         },
         "known_projects" => {
             if e.known is .Bygone(it) { crucibled.messages.said(mut out, e.id, "known_projects", [("projects", std.json.encode(crucibled.bygone.projects(common, it)?))])? }

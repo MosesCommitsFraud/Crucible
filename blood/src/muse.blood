@@ -282,7 +282,8 @@ priv fn Muse.item(mut c: Muse, item: std.json.DocNode, mut ids: crucibled.model.
     let ours = c.is_mine(item) || kind == "compaction" && c.turn is .Some(_)
     if kind == "userMessage" || kind == "reminderChild" || !ours || is_hidden(item) { return }
     let known = c.items.find_index { it => it.name == name }
-    if known is .Some(at) && c.items[at].revision > 0 && crucibled.speech.number(item, "revision") <= c.items[at].revision { return }
+    let is_old = known is .Some(at) && c.items[at].revision > 0 && crucibled.speech.number(item, "revision") <= c.items[at].revision
+    if is_old { return }
     c.work(mut step)
     let at = known ?? c.items.len()
     if known is .None { c.items.push(Shown { name, id: ids.next(), item: "{}", kind: "", revision: 0, runs: false, text: "", part: 0 }) }
@@ -336,7 +337,7 @@ priv fn Muse.delta(mut c: Muse, params: std.json.DocNode, mut step: crucibled.sp
     }
     let of_part = std.text.starts_with(field, "summary.")
     if field != "text" && !of_part { return }
-    let part = if of_part { std.num.parse_u64(field[8..field.len()]) catch { _ => 0 } } else { 0 }
+    let part = if of_part { std.num.parse_u64(field[8..field.len()]) catch { std.Malformed { .. } | std.Overflow { .. } => 0 } } else { 0 }
     let new = c.items[at].text == ""
     if !new && part != c.items[at].part { more = "\n\n$more" }
     c.items[at].part = part

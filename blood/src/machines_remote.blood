@@ -39,7 +39,7 @@ exit $LASTEXITCODE"#
 priv fn windows_exit(errors: str) -> (str, Option<i64>) {
     let said = std.text.trim_end(errors)
     let at = std.text.rfind(said, EXIT) catch { std.NotFound { .. } => return (errors.clone(), .None) }
-    let code = std.num.parse_i32(said[at + EXIT.len()..said.len()]) catch { _ => return (errors.clone(), .None) }
+    let code = std.num.parse_i32(said[at + EXIT.len()..said.len()]) catch { std.Malformed { .. } | std.Overflow { .. } => return (errors.clone(), .None) }
     (std.text.trim_end(said[0..at]), .Some(code.to_i64()))
 }
 

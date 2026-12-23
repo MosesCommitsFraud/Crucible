@@ -39,7 +39,7 @@ pub fn processors() -> u64 needs { Sys } {
 pub fn system() -> str needs { Sys } {
     let path = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"
     let name = registered(path, "ProductName") ?? "Windows"
-    let build = std.text.parse_u64(registered(path, "CurrentBuildNumber") ?? "0") catch { _ => 0 }
+    let build = std.text.parse_u64(registered(path, "CurrentBuildNumber") ?? "0") catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
     // Windows 11 still calls itself 10 there.
     if build >= 22_000 { std.text.replace(name, "Windows 10 ", "Windows 11 ") } else { name }
 }

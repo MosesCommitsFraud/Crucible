@@ -504,7 +504,7 @@ priv fn Acp.told(mut c: Acp, told: Told, mut ids: crucibled.model.Ids) {
         .Done(done) => c.done(done, mut ids),
         .Over { prompt, answer, cost } => {
             let doc = parsed(answer)
-            let id = std.num.parse_u64(std.text.strip_prefix(prompt, PROMPT) ?? "") catch { _ => 0u64 }
+            let id = std.num.parse_u64(std.text.strip_prefix(prompt, PROMPT) ?? "") catch { std.Malformed { .. } | std.Overflow { .. } => 0u64 }
             if c.prompts.contains(id) {
                 c.cost = c.cost + cost
                 c.response(id, doc.root(), mut ids)

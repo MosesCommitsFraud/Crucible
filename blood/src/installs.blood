@@ -178,7 +178,7 @@ priv fn temporary(places: crucibled.agents.Places) -> str {
 }
 
 /// What each of these programs prints. Nothing if it is not there or takes too long.
-priv fn run_all(common: crucibled.common.Common, all: Vec<(str, Vec<str>)>) -> Vec<Option<crucibled.win.Ran>> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+priv fn run_all(common: crucibled.common.Common, all: Vec<(str, Vec<str>)>) -> Vec<Option<crucibled.win.Ran>> needs { crucibled.win.Sys, std.sys.Clock } {
     let folder = temporary(common.places)
     let environment = common.places.with([])
     let orders = all.map { it => crucibled.win.Order { line: crucibled.speech.line(it.0, it.1), folder: folder.clone(), environment: environment.clone() } }

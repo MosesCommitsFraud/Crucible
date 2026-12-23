@@ -87,17 +87,3 @@ pub fn State.arrived(s: State, id: str, handover: str) -> Decision fails { cruci
     if came.open { return Decision.new() }
     thread(crucibled.model.Thread { came: .Some(crucibled.model.Came { open: true, ..came }), ..it })
 }
-
-/// A conversation that the agent's program had before Crucible, with everything that was said in it.
-pub fn State.bring(s: State, move it: crucibled.model.Thread, move turns: Vec<crucibled.model.Turn>, move items: Vec<crucibled.model.Item>) -> Decision
-    fails { crucibled.Refusal, std.Malformed } {
-    let known = it.native is .None
-    s.threads.for_each { _, kept => if kept.it.account == it.account && kept.it.native == it.native { known = true } }
-    if known { return Decision.new() }
-    if it.project is .Some(project) { let _ = s.project(project)? }
-    let d = Decision.new()
-    record(mut d, it)
-    for one in move turns { turn(mut d, one) }
-    for one in move items { item(mut d, one) }
-    d
-}

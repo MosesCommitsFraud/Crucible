@@ -11,7 +11,7 @@ pub fn undetected() -> crucibled.speech.Found {
 }
 
 /// What its files say before it is asked.
-pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } { found.signs_in = true }
+pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) { found.signs_in = true }
 
 /// Whether this is a version from before 0.84.3. Earlier ones do not say how much of the context is used, and may not
 /// start at all. One that cannot be read is new.
@@ -23,7 +23,7 @@ priv fn is_old(version: str) -> bool {
     for part in parts {
         let end = 0u64
         while end < part.len() && part.byte(end) >= '0' && part.byte(end) <= '9' { end += 1 }
-        numbers.push(std.text.parse_u64(part[0..end].clone()) catch { _ => return false })
+        numbers.push(std.text.parse_u64(part[0..end].clone()) catch { std.Malformed { .. } | std.Overflow { .. } => return false })
     }
     for i in 0..3 { if numbers[i] != oldest[i] { return numbers[i] < oldest[i] } }
     false

@@ -17,7 +17,7 @@ pub fn all(folder: str) -> Vec<Backup> needs { crucibled.win.Sys } {
         if it.kind != .File || !std.text.ends_with(it.name, ".db") { continue }
         for kind in ["daily", "upgrade"] {
             if !std.text.starts_with(it.name, "$kind-") { continue }
-            let at = std.text.parse_u64(it.name[kind.len() + 1..it.name.len() - 3]) catch { _ => continue }
+            let at = std.text.parse_u64(it.name[kind.len() + 1..it.name.len() - 3]) catch { std.Malformed { .. } | std.Overflow { .. } => continue }
             found.push(Backup { at, kind: kind.clone(), path: "$folder\\backups\\${it.name}" })
         }
     }

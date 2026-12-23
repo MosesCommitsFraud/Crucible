@@ -9,7 +9,7 @@ fn pull(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> crucible
     }
 }
 
-fn ready(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn ready(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.ready(common, repo, number)?,
         .GitLab => crucibled.gitlab.ready(common, repo, number)?,
@@ -17,7 +17,7 @@ fn ready(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u6
     }
 }
 
-pub fn pulls(common: crucibled.common.Common, repo: crucibled.forge.Repo, query: crucibled.forge.PullQuery, most: u64) -> (Vec<crucibled.forge.Pull>, bool) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn pulls(common: crucibled.common.Common, repo: crucibled.forge.Repo, query: crucibled.forge.PullQuery, most: u64) -> (Vec<crucibled.forge.Pull>, bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.pulls(common, repo, query, most)?,
         .GitLab => crucibled.gitlab.pulls(common, repo, query, most)?,
@@ -25,7 +25,7 @@ pub fn pulls(common: crucibled.common.Common, repo: crucibled.forge.Repo, query:
     }
 }
 
-pub fn issues(common: crucibled.common.Common, repo: crucibled.forge.Repo, query: crucibled.forge.IssueQuery, most: u64) -> (Vec<crucibled.forge.Issue>, bool) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn issues(common: crucibled.common.Common, repo: crucibled.forge.Repo, query: crucibled.forge.IssueQuery, most: u64) -> (Vec<crucibled.forge.Issue>, bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.issues(common, repo, query, most)?,
         .GitLab => crucibled.gitlab.issues(common, repo, query, most)?,
@@ -33,7 +33,7 @@ pub fn issues(common: crucibled.common.Common, repo: crucibled.forge.Repo, query
     }
 }
 
-pub fn detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.PullDetail needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.PullDetail needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.detail(common, repo, number)?,
         .GitLab => crucibled.gitlab.detail(common, repo, number)?,
@@ -49,7 +49,7 @@ fn diff(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64
     }
 }
 
-fn options(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> crucibled.forge.PullOptions needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn options(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> crucibled.forge.PullOptions needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.options(common, repo)?,
         .GitLab => crucibled.gitlab.options(common, repo)?,
@@ -57,7 +57,7 @@ fn options(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> cruci
     }
 }
 
-pub fn log(common: crucibled.common.Common, repo: crucibled.forge.Repo, url: str) -> str needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn log(common: crucibled.common.Common, repo: crucibled.forge.Repo, url: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.log(common, repo, url)?,
         .GitLab => crucibled.gitlab.log(common, repo, url)?,
@@ -65,14 +65,14 @@ pub fn log(common: crucibled.common.Common, repo: crucibled.forge.Repo, url: str
     }
 }
 
-fn artifacts(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, page: u64) -> crucibled.forge.PullArtifacts needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn artifacts(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, page: u64) -> crucibled.forge.PullArtifacts needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.artifacts(common, repo, number, head, page)?,
         _ => fail crucibled.read.strange(),
     }
 }
 
-pub fn issue_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.IssueDetail needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn issue_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.IssueDetail needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.issue_detail(common, repo, number)?,
         .GitLab => crucibled.gitlab.issue_detail(common, repo, number)?,
@@ -80,7 +80,7 @@ pub fn issue_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo,
     }
 }
 
-pub fn create_issue(common: crucibled.common.Common, repo: crucibled.forge.Repo, it: crucibled.forge.IssueTemplate) -> u64 needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn create_issue(common: crucibled.common.Common, repo: crucibled.forge.Repo, it: crucibled.forge.IssueTemplate) -> u64 needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.create_issue(common, repo, it)?,
         .GitLab => {
@@ -94,7 +94,7 @@ pub fn create_issue(common: crucibled.common.Common, repo: crucibled.forge.Repo,
     }
 }
 
-fn releases(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Vec<crucibled.forge.Release> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn releases(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Vec<crucibled.forge.Release> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.releases(common, repo)?,
         .GitLab => crucibled.gitlab.releases(common, repo)?,
@@ -102,7 +102,7 @@ fn releases(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Vec<
     }
 }
 
-fn release_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, tag: str) -> crucibled.forge.ReleaseDetail needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn release_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, tag: str) -> crucibled.forge.ReleaseDetail needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.release_detail(common, repo, tag)?,
         .GitLab => crucibled.gitlab.release_detail(common, repo, tag)?,
@@ -110,7 +110,7 @@ fn release_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, t
     }
 }
 
-fn runs(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Vec<crucibled.forge.Run> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn runs(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Vec<crucibled.forge.Run> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.runs(common, repo)?,
         .GitLab => crucibled.gitlab.runs(common, repo)?,
@@ -118,7 +118,7 @@ fn runs(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Vec<cruc
     }
 }
 
-fn run_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, run: u64) -> crucibled.forge.RunDetail needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn run_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, run: u64) -> crucibled.forge.RunDetail needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.run_detail(common, repo, run)?,
         .GitLab => crucibled.gitlab.run_detail(common, repo, run)?,
@@ -126,7 +126,7 @@ fn run_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, run: 
     }
 }
 
-pub fn act_on_pull(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, it: crucibled.forge.PullAct) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn act_on_pull(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, it: crucibled.forge.PullAct) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.act_on_pull(common, repo, number, it)?,
         _ => {
@@ -163,7 +163,7 @@ priv fn merge_there(common: crucibled.common.Common, repo: crucibled.forge.Repo,
     }
 }
 
-pub fn review(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, verdict: crucibled.forge.Verdict, body: str, remarks: Vec<crucibled.forge.LineRemark>) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn review(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, verdict: crucibled.forge.Verdict, body: str, remarks: Vec<crucibled.forge.LineRemark>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.review(common, repo, number, head, verdict, body, remarks)?,
         .GitLab => crucibled.gitlab.review(common, repo, number, head, verdict, body, remarks)?,
@@ -171,7 +171,7 @@ pub fn review(common: crucibled.common.Common, repo: crucibled.forge.Repo, numbe
     }
 }
 
-pub fn edit(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, change: crucibled.forge.PullEdit) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn edit(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, change: crucibled.forge.PullEdit) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.edit(common, repo, number, change)?,
         .GitLab => crucibled.gitlab.edit(common, repo, number, change)?,
@@ -179,7 +179,7 @@ pub fn edit(common: crucibled.common.Common, repo: crucibled.forge.Repo, number:
     }
 }
 
-pub fn discuss(common: crucibled.common.Common, repo: crucibled.forge.Repo, discussion: str, it: crucibled.forge.Discussing) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn discuss(common: crucibled.common.Common, repo: crucibled.forge.Repo, discussion: str, it: crucibled.forge.Discussing) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.discuss(common, repo, discussion, it)?,
         .GitLab => crucibled.gitlab.discuss(common, repo, discussion, it)?,
@@ -187,7 +187,7 @@ pub fn discuss(common: crucibled.common.Common, repo: crucibled.forge.Repo, disc
     }
 }
 
-pub fn change_issue(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, what: crucibled.forge.IssueAct) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn change_issue(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, what: crucibled.forge.IssueAct) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.change_issue(common, repo, number, what)?,
         .GitLab => {
@@ -207,7 +207,7 @@ priv fn is_whole(what: crucibled.forge.IssueAct) fails { crucibled.Refusal } {
     if std.text.trim(words) == "" { fail crucibled.read.strange() }
 }
 
-fn save_release(common: crucibled.common.Common, repo: crucibled.forge.Repo, was: Option<str>, release: crucibled.forge.ReleaseDraft) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn save_release(common: crucibled.common.Common, repo: crucibled.forge.Repo, was: Option<str>, release: crucibled.forge.ReleaseDraft) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.save_release(common, repo, was, release)?,
         .GitLab => crucibled.gitlab.save_release(common, repo, was, release)?,
@@ -215,7 +215,7 @@ fn save_release(common: crucibled.common.Common, repo: crucibled.forge.Repo, was
     }
 }
 
-fn delete_release(common: crucibled.common.Common, repo: crucibled.forge.Repo, tag: str) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn delete_release(common: crucibled.common.Common, repo: crucibled.forge.Repo, tag: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.delete_release(common, repo, tag)?,
         .GitLab => crucibled.gitlab.delete_release(common, repo, tag)?,
@@ -223,7 +223,7 @@ fn delete_release(common: crucibled.common.Common, repo: crucibled.forge.Repo, t
     }
 }
 
-fn act_on_run(common: crucibled.common.Common, repo: crucibled.forge.Repo, run: u64, how: crucibled.forge.RunAct) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn act_on_run(common: crucibled.common.Common, repo: crucibled.forge.Repo, run: u64, how: crucibled.forge.RunAct) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.act_on_run(common, repo, run, how)?,
         .GitLab => crucibled.gitlab.act_on_run(common, repo, run, how)?,
@@ -231,7 +231,7 @@ fn act_on_run(common: crucibled.common.Common, repo: crucibled.forge.Repo, run: 
     }
 }
 
-fn open(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str, onto: str, title: str, body: str, draft: bool) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn open(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str, onto: str, title: str, body: str, draft: bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.open(common, repo, branch, onto, title, body, draft)?,
         .GitLab => crucibled.gitlab.open(common, repo, branch, onto, title, body, draft)?,
@@ -239,7 +239,7 @@ fn open(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str
     }
 }
 
-fn guard_of(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str) -> Option<crucibled.forge.Guard> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+fn guard_of(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str) -> Option<crucibled.forge.Guard> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     match repo.kind {
         .GitHub => crucibled.github.guard(common, repo, branch),
         .GitLab => crucibled.gitlab.guard(common, repo, branch),
@@ -247,7 +247,7 @@ fn guard_of(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch:
     }
 }
 
-fn branch_of(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> (str, bool) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn branch_of(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> (str, bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.branch_of(common, repo, number)?,
         .GitLab => crucibled.gitlab.branch_of(common, repo, number)?,
@@ -256,7 +256,7 @@ fn branch_of(common: crucibled.common.Common, repo: crucibled.forge.Repo, number
 }
 
 /// The way of a pull request into its base.
-pub fn merge_on_page(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, what: crucibled.forge.MergeAct) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn merge_on_page(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, what: crucibled.forge.MergeAct) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => {
             let problem = crucibled.github.merge_on_page(common, repo, number, head, what)?
@@ -267,7 +267,7 @@ pub fn merge_on_page(common: crucibled.common.Common, repo: crucibled.forge.Repo
 }
 
 /// The same for the branch that is checked out.
-fn merge(common: crucibled.common.Common, repo: crucibled.forge.Repo, asked: std.json.Cursor) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
+fn merge(common: crucibled.common.Common, repo: crucibled.forge.Repo, asked: std.json.Cursor) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
     let (number, head) = (asked.field("number")?.as_u64()?, asked.field("head")?.as_str()?)
     let how = asked.field("how")?.decode<crucibled.forge.Merging>()?
     match repo.kind {

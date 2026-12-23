@@ -316,7 +316,7 @@ priv fn misjudged(base: str) -> str needs { std.sys.Fs } fails { std.sys.IoError
 test "only changes in the folder go unasked" {
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
         let temp = std.r#test.TempDir.new()?
-        let said = misjudged(std.text.replace(temp.path(), "\\", "/")) catch { _ => "it failed" }
+        let said = misjudged(std.text.replace(temp.path(), "\\", "/")) catch { std.sys.IoError { .. } | std.Malformed { .. } => "it failed" }
         std.r#test.TempDir.close(move temp)?
         assert said == ""
     }

@@ -250,7 +250,7 @@ pub fn review(common: crucibled.common.Common, repo: crucibled.forge.Repo, numbe
     if said.fine { return }
     // GitHub says why in what it answers, `gh` only that it failed.
     let why = std.text.trim(said.errors)
-    let answer = std.json.Value.parse(said.out) catch { std.json.Bad { .. } => std.json.Value.Null }
+    let answer = json_of(said.out)
     crucibled.read.each(answer, "errors") { it => if it.as_str() is .Some(one) { why.push(" $one") } else if crucibled.read.some(it, "message") is .Some(one) { why.push(" $one") } }
     fail refusal(why)
 }

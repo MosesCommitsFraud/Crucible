@@ -13,7 +13,7 @@ pub fn write(file: str, bytes: [u8]) needs { crucibled.win.Sys, std.sys.Fs } fai
 
 /// Reads one, and closes it to everyone else if an older version left it open to them. None if there is none.
 pub fn read(file: str) -> Option<str> needs { crucibled.win.Sys, std.sys.Fs } {
-    let text = std.sys.Fs.read_text(file) catch { _ => return .None }
+    let text = std.sys.Fs.read_text(file) catch { std.sys.IoError { .. } | std.Malformed { .. } => return .None }
     let bytes = std.bytes.of_str(text)
     write(file, bytes.view_of()) catch { crucibled.Refusal { .. } => () }
     .Some(text)

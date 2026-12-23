@@ -74,7 +74,7 @@ priv fn Writing.settled(move w: Writing) -> Writing fails { std.json.Bad, std.Ma
 /// From a message or a file.
 pub fn Writing.read(text: str) -> Writing fails { std.json.Bad, std.Malformed } { std.json.decode<Writing>(text)?.settled()? }
 
-pub fn open(folder: str) -> Writing needs { std.sys.Fs } { try { Writing.read(std.sys.Fs.read_text("$folder\\$FILE")?)? } catch { _ => Writing.usual() } }
+pub fn open(folder: str) -> Writing needs { std.sys.Fs } { try { Writing.read(std.sys.Fs.read_text("$folder\\$FILE")?)? } catch { std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => Writing.usual() } }
 
 pub fn Writing.keep(w: Writing, folder: str) needs { std.sys.Fs } fails { crucibled.Refusal } { crucibled.choices.keep("$folder\\$FILE", std.json.encode_pretty(w))? }
 

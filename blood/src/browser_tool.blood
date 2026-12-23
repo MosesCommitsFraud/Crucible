@@ -13,7 +13,7 @@ priv const MOST_SECONDS: u64 = 30
 priv const MOST_TEXT: u64 = 6000
 
 /// Uses one of the browser tools. Waits while the user controls the browser.
-fn Flow.tool(mut f: Flow, common: crucibled.common.Common, place: Place, name: str, arguments: std.json.Value) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+fn Flow.tool(mut f: Flow, common: crucibled.common.Common, place: Place, name: str, arguments: std.json.Value) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let until = std.sys.Clock.now() + HOLD
     while common.browser.kept.with({ mut it => it.held.contains(place) }) {
         if std.sys.Clock.now() >= until { fail crucibled.conflict("the user controls the browser now. Do something else, or try again later.") }
@@ -95,7 +95,7 @@ priv fn Flow.wish_for(mut f: Flow, b: Browsers, t: Way, wish: Wish) needs { cruc
 }
 
 /// Ends a recording, also of a tab that is closed by now.
-priv fn Flow.filmed(mut f: Flow, common: crucibled.common.Common, place: Place, named: Option<str>) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+priv fn Flow.filmed(mut f: Flow, common: crucibled.common.Common, place: Place, named: Option<str>) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let last = common.browser.last(place)
     let film = common.browser.kept.with { mut it => it.film_of_agent(place, named, last) }
     let film = film ?? fail crucibled.invalid("nothing is being recorded there")

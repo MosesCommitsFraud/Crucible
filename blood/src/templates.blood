@@ -7,7 +7,7 @@ pub fn read(folder: str) -> Vec<crucibled.forge.IssueTemplate> needs { std.sys.F
     for place in ["$folder\\.github\\ISSUE_TEMPLATE", "$folder\\.gitlab\\issue_templates"] {
         for it in std.sys.Fs.list(place) catch { std.sys.IoError { .. } => continue } {
             if !std.text.ends_with(std.text.lower(it.name), ".md") { continue }
-            let text = try { std.sys.Fs.read_text("$place\\${it.name}")? } catch { _ => continue }
+            let text = try { std.sys.Fs.read_text("$place\\${it.name}")? } catch { std.sys.IoError { .. } | std.Malformed { .. } => continue }
             found.push(template(text, it.name[0..it.name.len() - 3].clone()))
         }
     }

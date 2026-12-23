@@ -79,7 +79,7 @@ priv fn phase(mut flow: crucibled.model.Flow, entry: std.json.DocNode) {
     if title.as_str() is .None { return }
     let new = crucibled.model.FlowPhase { index, title: field(entry, "title") }
     let at = flow.phases.find_index { it => it.index >= index } ?? flow.phases.len()
-    if at < flow.phases.len() && flow.phases[at].index == index { flow.phases[at] = new } else { flow.phases.insert(at, new) catch { _ => () } }
+    if at < flow.phases.len() && flow.phases[at].index == index { flow.phases[at] = new } else { flow.phases.insert(at, new) catch { std.NotFound { .. } => () } }
 }
 
 priv fn agent(mut flow: crucibled.model.Flow, entry: std.json.DocNode) {
@@ -105,7 +105,7 @@ priv fn agent(mut flow: crucibled.model.Flow, entry: std.json.DocNode) {
     }
     let at = flow.agents.find_index { it => it.index >= index } ?? flow.agents.len()
     if at == flow.agents.len() || flow.agents[at].index != index {
-        flow.agents.insert(at, new) catch { _ => () }
+        flow.agents.insert(at, new) catch { std.NotFound { .. } => () }
         return
     }
     let old = flow.agents[at].clone()
@@ -174,7 +174,7 @@ fn Pursuit.hears(mut p: Pursuit, line: std.json.DocNode) -> bool {
             let end = std.text.rfind(first, " (") catch { std.NotFound { .. } => return false }
             if end < ACTIVE.len() { return false }
             let turns = first[end + 2..first.len()].clone()
-            next = .Some(toward(first[ACTIVE.len()..end], std.num.parse_u64(turns[0..std.text.find_byte_in(turns, 0, turns.len(), ' ')]) catch { _ => 0 }))
+            next = .Some(toward(first[ACTIVE.len()..end], std.num.parse_u64(turns[0..std.text.find_byte_in(turns, 0, turns.len(), ' ')]) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }))
         }
     } else if kind == "user" && !inner && crucibled.speech.is_true(line, "isSynthetic") {
         // The check said that it is not reached yet, and Claude goes on.

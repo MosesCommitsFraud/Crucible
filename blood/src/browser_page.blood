@@ -64,7 +64,7 @@ fn Browsers.show(b: Browsers, client: u64, channel: u32, kind: u8, value: str) n
 priv fn Page.show(p: Page, b: Browsers, kind: u8, value: str) needs { crucibled.win.Sys } { b.show(p.client, p.watched.channel, kind, value) }
 
 /// Prepares a tab to be watched.
-fn Flow.watch(mut f: Flow, common: crucibled.common.Common, place: Place, client: u64, watched: Watched) -> (Page, Hands) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+fn Flow.watch(mut f: Flow, common: crucibled.common.Common, place: Place, client: u64, watched: Watched) -> (Page, Hands) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let conn = f.of(common, place)?
     let session = f.attach(common.browser, conn, watched.tab) catch { crucibled.Refusal { message, .. } => {
         if message == "no session for the tab" { fail internal(message) }
@@ -242,7 +242,8 @@ priv fn Page.hear(mut p: Page, mut f: Flow, b: Browsers, event: Event) -> bool n
     }
     match event.method {
         "Page.frameNavigated" => {
-            if crucibled.read.at(params, "frame.parentId") is .Some(it) && !it.is_null() { return true }
+            let is_inner = crucibled.read.at(params, "frame.parentId") is .Some(it) && !it.is_null()
+            if is_inner { return true }
             p.lost = some(params, "frame.unreachableUrl")
             p.show(b, LOADED, "")
             p.show(b, CHOICES, "null")
@@ -273,7 +274,7 @@ priv fn Page.hear_browser(mut p: Page, mut f: Flow, b: Browsers, event: Event) -
         },
         "Browser.downloadProgress" => {
             let id = crucibled.read.text(params, "guid")
-            if crucibled.read.says(params, "state", "completed") && p.names.get_cloned(id) is .Some(name) {
+            if crucibled.read.says(params, "state", "completed") && p.names.get_view(id) is .Some(name) {
                 p.show(b, DOWNLOADED, "{\"id\":${std.json.encode(id)},\"name\":${std.json.encode(name)}}")
             }
             return true

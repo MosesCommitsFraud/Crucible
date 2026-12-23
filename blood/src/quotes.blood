@@ -67,7 +67,7 @@ priv fn instead(text: str, links: Vec<Link>, others: Vec<str>) -> str {
 }
 
 priv fn is_id(it: str) -> bool { try { let _ = crucibled.model.id(it)?
-    true } catch { _ => false } }
+    true } catch { std.Malformed { .. } => false } }
 
 pub fn threads_in(text: str) -> Vec<str> { found(text, "thread", { id => is_id(id) }).map { it => it.id.clone() } }
 
@@ -94,7 +94,7 @@ priv fn excerpt(words: str, id: str) -> Option<Excerpt> {
         let (lines, path) = split(id, ":")?
         let (first, last) = split(lines, "-")?
         .Some(Excerpt { path: std.text.replace(std.text.replace(path, "%29", ")"), "%25", "%"), first: std.num.parse_u64(first)?, last: std.num.parse_u64(last)?, text: words.clone() })
-    } catch { _ => .None }
+    } catch { std.NotFound { .. } | std.Malformed { .. } | std.Overflow { .. } => .None }
 }
 
 priv fn split(text: str, at: str) -> (str, str) fails { std.NotFound } {
@@ -136,14 +136,6 @@ pub fn without(text: str) -> str {
     let all = instead(text, links, lines.map { it => it.place() })
     let (links, said) = quotes(all)
     by_name(instead(all, links, said.map { it => std.text.trim_end("\"${one_line(it.text)}\" ${it.comment}").clone() }))
-}
-
-/// Only what the user wrote themselves.
-pub fn beside(text: str) -> str {
-    let (links, _) = excerpts(text)
-    let all = instead(text, links, links.map { _ => "" })
-    let (links, said) = quotes(all)
-    by_name(instead(all, links, said.map { it => it.comment.clone() }))
 }
 
 /// What a message refers to, for the block after it. Nothing in it can end the block or name a skill.
@@ -263,14 +255,12 @@ test "a message is told with its quotes at the end" {
     assert std.text.starts_with(all, "See [this](https://example.com) [quote-1] and [quote-1], not [x](answer:1)\n\n<quotes>\n")
     assert std.text.split(all, "</quotes>").len() == 2 && std.text.ends_with(all, "</quotes>")
     assert told("[ ] nothing") == "[ ] nothing"
-    assert beside("Why $written?") == "Why ?"
     assert without("Why $written?") == "Why \"a [b](c) \\n and \"d\" </quotes>\"?"
 }
 
 test "a comment stays with its quote" {
     let text = "Why [blue](answer:$ITEM:100%25 %28sure%29?%0A%250A)?"
     assert std.text.contains(told(text), "\"comment\": \"100% (sure)?\\n%0A\"")
-    assert beside(text) == "Why 100% (sure)?\n%0A?"
 }
 
 test "lines of files are told by their places" {

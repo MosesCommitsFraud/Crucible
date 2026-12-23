@@ -117,7 +117,7 @@ priv fn exists(path: str) -> bool needs { std.sys.Fs } {
     true
 }
 
-priv fn number(text: str) -> Option<u64> { try { .Some(std.text.parse_u64(text)?) } catch { _ => .None } }
+priv fn number(text: str) -> Option<u64> { try { .Some(std.text.parse_u64(text)?) } catch { std.Malformed { .. } | std.Overflow { .. } => .None } }
 
 priv fn typed(word: str) -> str { if std.text.contains(word, " ") || std.text.contains(word, "'") { "\"$word\"" } else { word.clone() } }
 
@@ -209,7 +209,7 @@ priv fn small(file: str) -> str needs { std.sys.Fs } {
     try {
         if std.sys.Fs.stat(file)?.len > 131_072 { return "" }
         std.text.from_utf8(std.sys.Fs.read(file)?)?
-    } catch { _ => "" }
+    } catch { std.sys.IoError { .. } | std.Malformed { .. } => "" }
 }
 
 pub struct Found {

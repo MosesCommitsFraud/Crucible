@@ -86,7 +86,7 @@ pub fn GrokReader.read(mut r: GrokReader, line: str, mut found: crucibled.record
     for place in 0..parts.len() {
         let part = parts[place].clone()
         found.add(crucibled.records.Answer {
-            key: "$name\n${part.model}", session: session.clone(), at, model: part.model.clone(), effort: .None, folder: .None, tokens: part.tokens.clone(),
+            key: "$name\n${part.model}", session: session.clone(), at, model: part.model.clone(), effort: .None, folder: .None, tokens: part.tokens,
             speed: .Standard, cost: part.cost, asked: if asks && place == 0 { 1u64 } else { 0u64 },
         })
     }

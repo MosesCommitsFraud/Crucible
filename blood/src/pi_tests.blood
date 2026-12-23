@@ -117,7 +117,7 @@ priv fn Talk.notices(t: Talk) -> Vec<str> {
 
 /// Plays a session that was recorded with the real program.
 priv fn replay(name: str) -> Talk needs { std.sys.Fs } {
-    let recorded = std.sys.Fs.read_text("../crates/pi/fixtures/$name.ndjson") catch { _ => "" }
+    let recorded = std.sys.Fs.read_text("../crates/pi/fixtures/$name.ndjson") catch { std.sys.IoError { .. } | std.Malformed { .. } => "" }
     let t = Talk.new(crucibled.speech.Spec { model: .Some("openrouter/deepseek/deepseek-v4-flash"), effort: .Some("high"), ..spec(.Full) })
     for line in std.text.lines(recorded) {
         let doc = crucibled.wire.parsed(line)

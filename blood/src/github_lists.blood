@@ -214,6 +214,7 @@ pub fn act_on_run(common: crucibled.common.Common, repo: crucibled.forge.Repo, r
     act(common, repo, match how { .RerunFailed => ["run", "rerun", "$run", "--failed"], .Rerun => ["run", "rerun", "$run"], .Cancel => ["run", "cancel", "$run"] }, "")?
 }
 
+/// Nothing if it cannot be read.
 fn json_of(text: str) -> std.json.Value { std.json.Value.parse(text) catch { std.json.Bad { .. } => std.json.Value.Null } }
 
 test "who is asked for a review is told from teams" {

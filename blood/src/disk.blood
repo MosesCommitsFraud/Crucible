@@ -39,7 +39,7 @@ pub fn parent(folder: str) -> str { if crucibled.last_cut(crucibled.win.plain(fo
 
 fn made_by_cargo(folder: str, inside: Vec<crucibled.win.Entry>) -> bool needs { std.sys.Fs } {
     if !has(inside, ".rustc_info.json") || !has(inside, "CACHEDIR.TAG") { return false }
-    let said = std.sys.Fs.read_text("$folder\\CACHEDIR.TAG") catch { _ => return false }
+    let said = std.sys.Fs.read_text("$folder\\CACHEDIR.TAG") catch { std.sys.IoError { .. } | std.Malformed { .. } => return false }
     std.text.starts_with(said, CACHE_TAG)
 }
 

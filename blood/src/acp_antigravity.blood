@@ -14,7 +14,7 @@ priv fn version(said: str) -> Option<Vec<u64>> {
     for part in parts {
         let end = 0u64
         while end < part.len() && std.text.is_ascii_digit(part.byte(end)) { end += 1 }
-        all.push(std.num.parse_u64(part[0..end]) catch { _ => return .None })
+        all.push(std.num.parse_u64(part[0..end]) catch { std.Malformed { .. } | std.Overflow { .. } => return .None })
     }
     .Some(all)
 }

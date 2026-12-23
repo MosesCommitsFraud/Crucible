@@ -34,7 +34,7 @@ pub struct Kept {
 
 pub fn open(folder: str) -> Vec<Kept> needs { crucibled.win.Sys, std.sys.Fs } {
     let .Some(text) = crucibled.private.read("$folder\\$FILE") else { return [] }
-    try { std.json.decode<Vec<Kept>>(text)? } catch { _ => [] }
+    try { std.json.decode<Vec<Kept>>(text)? } catch { std.json.Bad { .. } => [] }
 }
 
 /// Changes them all or none. What they said is asked again after a start.

@@ -25,8 +25,8 @@ priv fn chain(kind: crucibled.speech.Kind, mut found: crucibled.speech.Found, an
 priv fn found_in(kind: crucibled.speech.Kind, variables: Vec<(str, str)>) -> crucibled.speech.Found {
     let found = undetected(kind)
     provide { std.sys.MemFs } {
-        let _ = std.sys.Fs.make_dir_all("C:\\me\\.fx") catch { _ => () }
-        let _ = std.sys.Fs.write_atomic("C:\\me\\.fx\\settings.json", r#"{"providers":{"mine":{},"a:b":{},"google":{}}}"#) catch { _ => () }
+        let _ = std.sys.Fs.make_dir_all("C:\\me\\.fx") catch { std.sys.IoError { .. } => () }
+        let _ = std.sys.Fs.write_atomic("C:\\me\\.fx\\settings.json", r#"{"providers":{"mine":{},"a:b":{},"google":{}}}"#) catch { std.sys.IoError { .. } => () }
         look(kind, crucibled.speech.Start.none(), crucibled.speech.Place { folder: .None, home: "C:\\me", environment: variables.clone() }, mut found)
     }
     found

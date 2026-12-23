@@ -53,7 +53,7 @@ priv fn is_list(n: std.json.DocNode, key: str) -> bool {
 /// The place of a numbered question.
 priv fn place(key: str) -> Option<u64> {
     if !std.text.starts_with(key, "q") { return .None }
-    let at = std.num.parse_u64(key[1..key.len()]) catch { _ => return .None }
+    let at = std.num.parse_u64(key[1..key.len()]) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
     .Some(at)
 }
 
@@ -189,12 +189,12 @@ priv fn filled(fields: Vec<Field>, choices: Vec<Vec<str>>) -> Option<Vec<Filled>
 }
 
 priv fn decimal(key: str, said: str) -> Option<Filled> {
-    let number = std.num.parse_f64(std.text.replace(said, ",", ".")) catch { _ => return .None }
+    let number = std.num.parse_f64(std.text.replace(said, ",", ".")) catch { std.Malformed { .. } => return .None }
     .Some(valued(key, std.json.encode(number)))
 }
 
 priv fn whole(key: str, said: str) -> Option<Filled> {
-    let number = std.num.parse_i64(said) catch { _ => return .None }
+    let number = std.num.parse_i64(said) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
     .Some(valued(key, std.json.encode(number)))
 }
 
@@ -204,7 +204,7 @@ priv fn written(content: Vec<Filled>) -> str {
 }
 
 /// The filled form as JSON, or nothing if an answer is missing that it needs.
-pub fn reply(fields: Vec<Field>, choices: Vec<Vec<str>>) -> Option<str> {
+priv fn reply(fields: Vec<Field>, choices: Vec<Vec<str>>) -> Option<str> {
     let .Some(content) = filled(fields, choices) else { return .None }
     .Some(written(content))
 }

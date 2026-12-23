@@ -195,7 +195,7 @@ fn Flow.page_tool(mut f: Flow, common: crucibled.common.Common, name: str, argum
 }
 
 /// Draws a page of a conversation for the window, or a file of the user with everything beside it that it uses.
-fn Flow.draw_page(mut f: Flow, common: crucibled.common.Common, asked: std.json.Cursor) -> Drawn needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
+fn Flow.draw_page(mut f: Flow, common: crucibled.common.Common, asked: std.json.Cursor) -> Drawn needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
     let (path, width) = (asked.field("path")?.as_str()?, std.num.clamp(asked.field("width")?.as_u64()?, NARROWEST, WIDEST))
     if asked.opt_bool("file")? ?? false {
         if !std.path.OsPath.from_str(path).is_absolute() || !crucibled.agents.is_file(path) || !is_page(path) { fail missing("this is no page") }

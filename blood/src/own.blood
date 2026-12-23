@@ -96,7 +96,7 @@ priv const ON_FILE: str = "tool-groups-on.json"
 priv const LEAVES_FILE: str = "tool-leaves.json"
 
 /// What is in a file of the daemon, if it can be read.
-fn kept(folder: str, name: str) -> Option<str> needs { std.sys.Fs } { try { .Some(std.sys.Fs.read_text("$folder\\$name")?) } catch { _ => .None } }
+fn kept(folder: str, name: str) -> Option<str> needs { std.sys.Fs } { try { .Some(std.sys.Fs.read_text("$folder\\$name")?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => .None } }
 
 /// Keeps it whole or not at all.
 fn keep(folder: str, name: str, text: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
@@ -169,9 +169,8 @@ priv const UNSIGNED: str = "The user is the only author of commits and pull requ
 pub fn Own.crucible(mut o: Own, thread: str) -> Option<crucibled.speech.Crucible> needs { std.sys.Clock, std.sys.Random } {
     let .Some(program) = o.program.clone() else { return .None }
     if !o.tokens.contains(thread) {
-        o.ids.renew()
-        // Two of them, for more random bits than one has.
-        o.tokens.put(thread.clone(), "${o.ids.next()}${o.ids.next()}")
+        // No ids, because one follows from the one before.
+        o.tokens.put(thread.clone(), crucibled.agents.password())
     }
     .Some(crucibled.speech.Crucible { program, data: o.folder.clone(), token: o.tokens.get_cloned(thread) ?? "" })
 }

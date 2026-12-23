@@ -743,7 +743,7 @@ pub fn State.go_on(s: State, now: u64, mut ids: crucibled.model.Ids, cut: Cut) -
         d.effects.push(Effect.Again { thread: cut.thread.clone(), turn: cut.turn.clone() })
         return .Some(d)
     }
-    try { .Some(s.send(now, mut ids, cut.thread, CUT_SHORT, [], .Queue, Around {})?) } catch { _ => .None }
+    try { .Some(s.send(now, mut ids, cut.thread, CUT_SHORT, [], .Queue, Around {})?) } catch { crucibled.Refusal { .. } | std.Malformed { .. } => .None }
 }
 
 /// The daemon that owned the turns went away.

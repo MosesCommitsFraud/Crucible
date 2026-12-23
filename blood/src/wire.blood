@@ -9,7 +9,6 @@ pub fn object(all: Vec<(str, str)>) -> str {
 }
 
 pub fn list(all: Vec<str>) -> str { "[${std.text.join(all, ",")}]" }
-pub fn quoted(it: str) -> str { std.json.encode(it) }
 pub fn texts(all: Vec<str>) -> str { std.json.encode(all) }
 
 /// The names and values of an object, or none.

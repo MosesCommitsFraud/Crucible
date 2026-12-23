@@ -62,7 +62,7 @@ priv fn key_called(name: str) -> Option<u32> {
         "altgr" => 0xFFEA,
         "win" | "super" | "cmd" | "meta" => 0xFFEB,
         _ => {
-            let number: u32 = if name.len() > 1 && name.byte(0) == 'f' { std.num.parse_u32(name[1..name.len()]) catch { _ => 0 } } else { 0 }
+            let number: u32 = if name.len() > 1 && name.byte(0) == 'f' { std.num.parse_u32(name[1..name.len()]) catch { std.Malformed { .. } | std.Overflow { .. } => 0 } } else { 0 }
             if number >= 1 && number <= 12 { 0xFFBD + number } else {
                 let signs: Vec<u32> = []
                 for it in std.text.chars(name) {

@@ -69,7 +69,7 @@ test "only what was said is taken" {
 
 test "the name the user gave counts most" {
     let lines: Vec<str> = [line("user", "\"Hi\""), "{\"sessionId\":\"s\",\"customTitle\":\"Mine\"}", "{\"sessionId\":\"s\",\"aiTitle\":\"Made\"}"]
-    assert past(lines.clone()).title == Option.Some("Mine")
+    assert past(lines).title == Option.Some("Mine")
     lines.push("{\"sessionId\":\"s\",\"customTitle\":\"\"}")
     assert past(lines).title == Option.Some("Made")
     assert past(["{\"isSidechain\":true,\"type\":\"user\"}"]).inner

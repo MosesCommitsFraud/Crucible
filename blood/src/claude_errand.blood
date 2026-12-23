@@ -38,7 +38,7 @@ pub fn Way.again(mut w: Way, errors: str) -> bool {
 /// others would allow more than there is to do. The folder it studies may come from anybody, so none are read there.
 /// They may hold secrets, which everybody could read among the arguments, so they belong into a file.
 pub fn own_settings(place: crucibled.speech.Place) -> str needs { std.sys.Fs } {
-    settings_from(try { std.sys.Fs.read_text("${home(place)}\\settings.json")? } catch { _ => "{}" })
+    settings_from(try { std.sys.Fs.read_text("${home(place)}\\settings.json")? } catch { std.sys.IoError { .. } | std.Malformed { .. } => "{}" })
 }
 
 priv fn settings_from(read: str) -> str {

@@ -80,7 +80,7 @@ fn field(line: str, path: Vec<str>) -> str {
     let text = line.clone()
     for key in path {
         let doc = std.json.Doc.parse(text) catch { std.json.Bad { .. } => return "null" }
-        let at = std.num.parse_u64(key) catch { _ => 1000 }
+        let at = std.num.parse_u64(key) catch { std.Malformed { .. } | std.Overflow { .. } => 1000 }
         let next = if doc.root().is_array() && doc.root().at(at) is .Some(it) { crucibled.speech.written(it) } else { crucibled.speech.written_field(doc.root(), key) }
         text = next
     }

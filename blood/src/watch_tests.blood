@@ -1,7 +1,7 @@
 /// What is told about a watched pull request, and how often. The same as in Rust (`apps/daemon/src/watch.rs`).
 namespace crucibled.watch
 
-priv fn pull(head: str, conflicts: bool) -> crucibled.forge.Pull { crucibled.forge.Pull { number: 7, base: "main", head: head.clone(), conflicts, ..crucibled.forge.Pull.new() } }
+priv fn pull(head: str, conflicts: bool) -> crucibled.forge.Pull { crucibled.forge.Pull { number: 7, base: "main", head: head.clone(), conflicts, labels: [] } }
 
 priv fn since(at: u64) -> crucibled.model.Watching { crucibled.model.Watching { told: [], since: at } }
 
@@ -10,7 +10,7 @@ priv fn check(state: crucibled.forge.CheckState) -> Option<crucibled.forge.PullD
 }
 
 priv fn remark(at: u64, body: str, review: Option<crucibled.forge.Reviewed>) -> crucibled.forge.Remark {
-    crucibled.forge.Remark { author: "ana", at, body: body.clone(), review, ..crucibled.forge.Remark.new() }
+    crucibled.forge.Remark { author: "ana", at, body: body.clone(), review, reactions: [] }
 }
 
 priv fn with(remarks: Vec<crucibled.forge.Remark>, me: str) -> Option<crucibled.forge.PullDetail> {

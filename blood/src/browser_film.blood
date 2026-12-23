@@ -215,14 +215,14 @@ enum Take {
 }
 
 /// The tab the user watches. It does not become the one that agents used last.
-priv fn Flow.watched(mut f: Flow, common: crucibled.common.Common, place: Place, tab: str) -> Way needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+priv fn Flow.watched(mut f: Flow, common: crucibled.common.Common, place: Place, tab: str) -> Way needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let conn = f.of(common, place)?
     let all = f.tabs(common.browser, conn)?
     f.reach(common.browser, conn, tab, all)?
 }
 
 /// Does it, and tells the window what became of it and where the file is.
-fn Flow.have_taken(mut f: Flow, common: crucibled.common.Common, place: Place, tab: str, what: Take, window: (u64, u32, u64)) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+fn Flow.have_taken(mut f: Flow, common: crucibled.common.Common, place: Place, tab: str, what: Take, window: (u64, u32, u64)) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     let said = try {
         let (path, cut) = match what {
             .Picture => {

@@ -31,7 +31,7 @@ priv fn digest(text: str) -> [u8; 32] {
 priv fn random() -> str needs { std.sys.Clock, std.sys.Random } {
     let all = ""
     // An id is random only in part.
-    for _ in 0..8 { all.push(try { std.Uuid.v7()?.text() } catch { std.os.Errno { .. } => "" }) }
+    for _ in 0..8 { all.push(crucibled.agents.password()) }
     base64(digest(all))
 }
 

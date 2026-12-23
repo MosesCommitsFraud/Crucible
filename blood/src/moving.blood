@@ -95,7 +95,7 @@ pub fn Engine.move_on(mut e: Engine, step: Step, places: bool) -> Stepped
 
 /// Nobody may work where the files come from or go.
 priv fn Engine.depart(mut e: Engine, thread: str, branch: Option<str>, places: bool) -> Stepped
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let _ = e.place_of(thread)?
     let .Some(kept) = e.state.threads.get_view(thread) else { fail crucibled.Refusal.because(.NoThread) }
     let it = kept.it
@@ -121,7 +121,7 @@ priv fn Engine.depart(mut e: Engine, thread: str, branch: Option<str>, places: b
 }
 
 priv fn Engine.join(mut e: Engine, thread: str, branch: str, home: bool) -> bool
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.Malformed } {
+    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.Malformed } {
     let .Some(kept) = e.state.threads.get_view(thread) else { fail crucibled.Refusal.because(.NoThread) }
     let it = kept.it.clone()
     let places: Vec<str> = []
@@ -142,7 +142,7 @@ priv fn Engine.join(mut e: Engine, thread: str, branch: str, home: bool) -> bool
 }
 
 /// Lets a thread go on in another project, or in none. Its files stay, even those of a worktree of its own.
-pub fn Engine.move_to(mut e: Engine, thread: str, project: Option<str>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.Malformed } {
+pub fn Engine.move_to(mut e: Engine, thread: str, project: Option<str>) needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.Malformed } {
     let .Some(kept) = e.state.threads.get_view(thread) else { fail crucibled.Refusal.because(.NoThread) }
     let it = kept.it.clone()
     // It works for another thread, in the folder of that one.
@@ -160,7 +160,7 @@ pub fn Engine.move_to(mut e: Engine, thread: str, project: Option<str>) needs { 
 }
 
 /// The folder of a project is at `root` now. All threads that worked in it go along.
-pub fn Engine.move_project(mut e: Engine, project: str, root: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.Malformed } {
+pub fn Engine.move_project(mut e: Engine, project: str, root: str) needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.Malformed } {
     let .Some(of) = e.state.projects.get_view(project) else { fail crucibled.Refusal.because(.NoProject) }
     let was = of.it.root.clone()
     if crucibled.terminals.is_folder(was) { fail crucibled.conflict("the folder of the project is still there") }
@@ -175,7 +175,7 @@ pub fn Engine.move_project(mut e: Engine, project: str, root: str) needs { std.s
     for thread in threads {
         e.todo.push(.Close { thread: thread.clone() })
         // One that went to another computer stays as it was.
-        let decision = e.state.move_to(thread, .Some(project.clone()), root, .None) catch { _ => continue }
+        let decision = e.state.move_to(thread, .Some(project.clone()), root, .None) catch { crucibled.Refusal { .. } | std.Malformed { .. } => continue }
         e.keep(decision)
     }
 }
@@ -191,7 +191,7 @@ fn Engine.free_folder(e: Engine, thread: str) -> str needs { std.sys.Fs } fails 
 
 /// Answers the calls about where threads and projects are that only the loop has to do with. False if it is none.
 pub fn Engine.answer_move(mut e: Engine, asked: crucibled.messages.Asked) -> bool
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     match asked.call {
         "move_thread_to" => {
             let project: Option<str> = if asked.message.opt_str("project")? is .Some(it) { .Some(crucibled.model.id(it)?) } else { .None }

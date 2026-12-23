@@ -163,7 +163,7 @@ priv fn Pi.check(mut c: Pi, mut out: std.bytes.Bytes) {
 
 priv fn Pi.response(mut c: Pi, message: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
     let name = std.text.strip_prefix(text(message, "id"), "crucible-") catch { std.NotFound { .. } => return }
-    let id = std.text.parse_u64(name) catch { _ => return }
+    let id = std.text.parse_u64(name) catch { std.Malformed { .. } | std.Overflow { .. } => return }
     let .Some(at) = c.asked.find_index { it => it.id == id } else { return }
     let .Some(asked) = c.asked.try_remove(at) else { return }
     let nothing = crucibled.wire.parsed("null")
@@ -507,7 +507,7 @@ pub fn prepare(spec: crucibled.speech.Spec, folder: str) -> Vec<str> needs { std
         if !is_file { fail crucibled.speech.Unready { why: "the agent no longer has this session", lost: true } }
     }
     let path = "$folder\\pi\\crucible.ts"
-    let known = std.sys.Fs.read_text(path) catch { _ => "" }
+    let known = std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } | std.Malformed { .. } => "" }
     if known != EXTENSION {
         try {
             std.sys.Fs.make_dir_all("$folder\\pi")?

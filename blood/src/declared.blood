@@ -20,9 +20,9 @@ pub fn read(project: str) -> Option<Vec<crucibled.model.Action>> needs { crucibl
     let content = try {
         if std.sys.Fs.stat(path)?.len > LONGEST_FILE { return .None }
         std.text.from_utf8_slice(std.sys.Fs.read(path)?)?.clone()
-    } catch { _ => return .None }
+    } catch { std.sys.IoError { .. } | std.Malformed { .. } => return .None }
     if content.len() > LONGEST_FILE { return .None }
-    let read = std.json.decode<Declared>(std.text.strip_prefix(content, "\u{feff}") ?? content) catch { _ => return .None }
+    let read = std.json.decode<Declared>(std.text.strip_prefix(content, "\u{feff}") ?? content) catch { std.json.Bad { .. } => return .None }
     if read.actions.len() > MOST || !crucibled.model.Action.are_usable(read.actions) { return .None }
     if read.actions.any({ it => !is_plain(it.name) || !is_plain(it.page) || !is_said(it.command) }) { return .None }
     // Which keys start something is up to the user.

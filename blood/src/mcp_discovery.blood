@@ -191,7 +191,7 @@ fn discover(common: crucibled.common.Common, urls: Vec<str>) -> Vec<Option<Desk>
     let now = crucibled.engine.now()
     let known = common.signing.with { mut it => it.known.clone() }
     let new: Vec<str> = []
-    for url in urls { if !(known.get_cloned(url) is .Some(it) && now < it.0 + KNOWN) && !new.contains(url) { new.push(url.clone()) } }
+    for url in urls { if !(known.get_view(url) is .Some(it) && now < it.0 + KNOWN) && !new.contains(url) { new.push(url.clone()) } }
     let found = look_up(common, new)
     let at = crucibled.engine.now()
     for i in 0..new.len() { known.insert(new[i].clone(), (at, found[i].clone())) }

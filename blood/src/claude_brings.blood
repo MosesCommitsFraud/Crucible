@@ -97,7 +97,7 @@ pub fn skills(place: crucibled.speech.Place, root: Option<str>) -> Vec<crucibled
 /// The folders it was opened in.
 pub fn projects(place: crucibled.speech.Place) -> Vec<str> needs { std.sys.Fs } {
     let folder = place.folder.clone() ?? place.variable("CLAUDE_CONFIG_DIR") ?? place.home.clone()
-    projects_in(try { std.sys.Fs.read_text("$folder\\.claude.json")? } catch { _ => return [] })
+    projects_in(try { std.sys.Fs.read_text("$folder\\.claude.json")? } catch { std.sys.IoError { .. } | std.Malformed { .. } => return [] })
 }
 
 priv fn projects_in(settings: str) -> Vec<str> {

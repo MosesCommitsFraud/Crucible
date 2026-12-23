@@ -73,7 +73,7 @@ pub fn Author.ask(a: Author, common: crucibled.common.Common, purpose: crucibled
 
 /// Runs the program to its end.
 priv fn Helper.run(h: Helper, common: crucibled.common.Common, name: str, folder: str, arguments: Vec<str>, input: str, due: u64) -> crucibled.programs.Said
-    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
     let order = crucibled.win.Order {
         line: crucibled.speech.line(h.program, arguments), folder: folder.clone(), environment: common.places.with(h.environment), input: crucibled.bytes_of(input),
     }
@@ -131,7 +131,7 @@ priv fn Helper.codex(h: Helper, common: crucibled.common.Common, e: crucibled.sp
 }
 
 priv fn Helper.opencode(h: Helper, common: crucibled.common.Common, e: crucibled.speech.Errand) -> str
-    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    needs { crucibled.win.Sys, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
     let password = crucibled.agents.password()
     let environment = h.environment.clone()
     for it in crucibled.opencode.errand_environment(h.local, password) { environment.push(crucibled.agents.variable(it)) }

@@ -71,7 +71,8 @@ fn Codex.know(mut c: Codex, goal: Option<crucibled.model.Goal>, mut step: crucib
     c.goal = goal.clone()
     // Between the change and the turn it is not what the user asked for yet.
     if c.starts { return }
-    if c.asked is .Some(it) && (it.asked is .Goes || it.asked is .Changed { message: .Some(_) }) { return }
+    let waits = c.asked is .Some(it) && (it.asked is .Goes || it.asked is .Changed { message: .Some(_) })
+    if waits { return }
     c.tell(mut step)
     if c.holds && !c.active() { c.finish(c.way(), mut step) }
 }

@@ -159,7 +159,7 @@ priv fn address(line: str) -> Option<str> {
 pub fn port_of(host: str) -> Option<u16> {
     let parts = std.text.split(host, ":")
     if parts.len() != 2 || parts[0] != "127.0.0.1" && std.text.lower(parts[0]) != "localhost" { return .None }
-    let port = std.text.parse_u64(parts[1]) catch { _ => return .None }
+    let port = std.text.parse_u64(parts[1]) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
     if port == 0 || port > 65_535 { .None } else { .Some(port.to_u16()) }
 }
 
@@ -188,8 +188,8 @@ pub fn Serving.take(mut s: Serving, mut out: std.bytes.Bytes) {
     for line in std.text.split(std.mem.take(mut out).into_str_lossy(), "\n") {
         let parts = std.text.splitn(line, "\t", 6)
         if parts.len() < 6 { continue }
-        let id = std.text.parse_u64(parts[0]) catch { _ => continue }
-        let after = std.text.parse_u64(parts[4]) catch { _ => 0 }
+        let id = std.text.parse_u64(parts[0]) catch { std.Malformed { .. } | std.Overflow { .. } => continue }
+        let after = std.text.parse_u64(parts[4]) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
         s.wanted.push(Wanted { id, method: parts[1].clone(), path: parts[2].clone(), apart: parts[3] == "1", after, body: parts[5].clone() })
         // Whoever asks something has begun.
         if id != 0 && !s.begun {

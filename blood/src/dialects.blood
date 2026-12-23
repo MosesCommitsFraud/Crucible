@@ -165,6 +165,11 @@ fn sign_in(k: crucibled.speech.Kind, start: crucibled.speech.Start, found: cruci
     }
 }
 
+/// The same for one of its MCP servers. Claude Code does that only in its own window, after `/mcp`.
+fn sign_in_at(k: crucibled.speech.Kind, server: str) -> Option<Vec<str>> {
+    match k { .Claude => .Some([]), .Codex => .Some(crucibled.codex.sign_in_at(server)), _ => .None }
+}
+
 /// What it finds in its environment then besides the usual.
 fn sign_in_environment(k: crucibled.speech.Kind, start: crucibled.speech.Start, found: crucibled.speech.Found) -> Vec<str> {
     match k { .Acp => crucibled.acp.sign_in_environment(start, found), _ => [] }

@@ -155,13 +155,13 @@ pub fn Engine.hear(mut e: Engine, thread: str, move heard: crucibled.state.Heard
 }
 
 /// Nobody confirmed that a turn was stopped.
-pub fn Engine.timed_out(mut e: Engine, thread: str, turn: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+pub fn Engine.timed_out(mut e: Engine, thread: str, turn: str) needs { std.sys.Fs, std.sys.Clock } {
     e.keep(e.state.timed_out(thread, turn))
 }
 
 /// No agent works any more, because the daemon ends or has just begun.
 /// A thread that goes on with a conversation from before Crucible.
-pub fn Engine.bring(mut e: Engine, it: crucibled.bygone.Story) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } { e.keep(e.state.brought(it)) }
+pub fn Engine.bring(mut e: Engine, it: crucibled.bygone.Story) needs { std.sys.Fs, std.sys.Clock } { e.keep(e.state.brought(it)) }
 
 fn Engine.recover(mut e: Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
     if e.broken { return }
@@ -171,6 +171,6 @@ fn Engine.recover(mut e: Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Rand
 }
 
 /// If it cannot be stored, the engine is broken and says so itself.
-fn Engine.keep(mut e: Engine, move decision: crucibled.state.Decision) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+fn Engine.keep(mut e: Engine, move decision: crucibled.state.Decision) needs { std.sys.Fs, std.sys.Clock } {
     try { e.step(.None, decision)? } catch { crucibled.Refusal { .. } => () }
 }

@@ -61,7 +61,7 @@ priv fn SignIn.next(mut s: SignIn, mut out: std.bytes.Bytes) -> bool {
             let version = std.text.from_utf8_lossy(s.said.view_range(0, 12))
             s.at = 12
             if !std.text.starts_with(version, "RFB 003.") { return s.refuse("this is no VNC server") }
-            let named = std.text.parse_u64(std.text.trim_end(version[8..version.len()])) catch { _ => return s.refuse("this is no VNC server") }
+            let named = std.text.parse_u64(std.text.trim_end(version[8..version.len()])) catch { std.Malformed { .. } | std.Overflow { .. } => return s.refuse("this is no VNC server") }
             // Servers name versions of their own, which they do not mean.
             s.minor = if named >= 8 { 8 } else if named == 7 { 7 } else { 3 }
             out.push_str("RFB 003.00${s.minor}\n")

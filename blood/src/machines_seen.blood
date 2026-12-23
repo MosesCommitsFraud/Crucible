@@ -8,12 +8,12 @@ struct Read { host: HostSeen, no_libvirt: Option<str>, vms: Vec<VmSeen> }
 
 priv fn field(fields: Vec<str>, at: u64) -> str { if at < fields.len() { std.text.trim(fields[at]) } else { "" } }
 
-priv fn number(it: str) -> Option<u64> { .Some(std.text.parse_u64(it) catch { _ => return .None }) }
+priv fn number(it: str) -> Option<u64> { .Some(std.text.parse_u64(it) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }) }
 
-priv fn count(it: str) -> Option<u32> { .Some(std.num.parse_u32(it) catch { _ => return .None }) }
+priv fn count(it: str) -> Option<u32> { .Some(std.num.parse_u32(it) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }) }
 
 priv fn part(it: str) -> Option<f32> {
-    let part = std.num.parse_f32(it) catch { _ => return .None }
+    let part = std.num.parse_f32(it) catch { std.Malformed { .. } => return .None }
     if part - part == 0.0f32 { .Some(part) } else { .None }
 }
 
@@ -64,7 +64,7 @@ fn screens(said: str) -> Vec<u16> {
     let ports: Vec<u16> = []
     for line in std.text.lines(said) {
         let line = std.text.trim(line)
-        if std.text.starts_with(line, "vnc|") { ports.push(std.num.parse_u16(line[4..line.len()]) catch { _ => continue }) }
+        if std.text.starts_with(line, "vnc|") { ports.push(std.num.parse_u16(line[4..line.len()]) catch { std.Malformed { .. } | std.Overflow { .. } => continue }) }
     }
     ports.sort()
     ports
@@ -99,7 +99,7 @@ fn display(said: str) -> Option<(str, u16)> {
         rest = more
     }
     let end = std.text.skip_bytes(rest, 0) { it => it >= '0' && it <= '9' }
-    let number = std.text.parse_u64(rest[0..end]) catch { _ => return .None }
+    let number = std.text.parse_u64(rest[0..end]) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
     if number > 65_535 - 5900 { return .None }
     if host == "" || host == "0.0.0.0" || host == "[::]" || host == "localhost" { host = "127.0.0.1" }
     if !crucibled.has_only(host, ".-:[]") || std.text.starts_with(host, "-") { return .None }
@@ -121,7 +121,7 @@ priv fn Sample.get(s: Sample, name: str) -> Option<f64> {
     found
 }
 
-priv fn decimal(it: str) -> Option<f64> { .Some(std.num.parse_f64(std.text.trim(it)) catch { _ => return .None }) }
+priv fn decimal(it: str) -> Option<f64> { .Some(std.num.parse_f64(std.text.trim(it)) catch { std.Malformed { .. } => return .None }) }
 
 /// Processors and memory of each virtual machine that runs, from two looks at them.
 priv fn domains(said: str) -> Vec<(str, Used)> {

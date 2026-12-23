@@ -38,7 +38,7 @@ pub fn own_folder(folder: str) -> Option<str> needs { std.sys.Fs } {
 
 /// Where a path leads that Git wrote down in a folder. It may be a whole one.
 pub fn from(folder: str, place: str) -> str {
-    let whole = std.path.OsPath.from_str(place.clone()).is_absolute() || std.text.starts_with(place, "/") || (place.len() > 1 && place[1..2] == ":")
+    let whole = std.path.OsPath.from_str(place).is_absolute() || std.text.starts_with(place, "/") || (place.len() > 1 && place[1..2] == ":")
     if whole { crucibled.win.plain(place) } else { crucibled.win.plain("${crucibled.win.plain(folder)}/$place") }
 }
 

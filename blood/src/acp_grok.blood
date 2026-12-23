@@ -284,7 +284,7 @@ fn Agent.grok_told(mut a: Agent, method: str, params: std.json.DocNode) -> Told 
         if name is .None { name = one(update, "task_id") }
         let .Some(name) = name else { return .None }
         let code = raw(update, ["task_snapshot", "exit_code"])
-        let failed = (std.num.parse_i64(code) catch { _ => 0i64 }) != 0
+        let failed = (std.num.parse_i64(code) catch { std.Malformed { .. } | std.Overflow { .. } => 0i64 }) != 0
         let .Some(call) = a.through(name) else { return .None }
         return .Done(Done { call, failed, output: said(update, ["task_snapshot", "output"]) })
     }

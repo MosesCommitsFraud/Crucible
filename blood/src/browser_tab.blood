@@ -22,7 +22,7 @@ fn Flow.reach(mut f: Flow, b: Browsers, conn: u64, tab: str, all: Vec<Tab>) -> W
 }
 
 /// The tab an agent named, else the one it used last, else the newest.
-fn Flow.tab(mut f: Flow, common: crucibled.common.Common, place: Place, named: Option<str>) -> Way needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+fn Flow.tab(mut f: Flow, common: crucibled.common.Common, place: Place, named: Option<str>) -> Way needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let conn = f.of(common, place)?
     let all = f.tabs(common.browser, conn)?
     let id: Option<str> = if named is .Some(_) { named.clone() } else { common.browser.last(place) }

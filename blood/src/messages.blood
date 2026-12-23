@@ -51,15 +51,6 @@ pub fn Letter.reply(mut out: std.bytes.Bytes, id: u64, name: str) -> Letter {
     l
 }
 
-/// An answer with a list that has nothing in it.
-priv fn none(mut out: std.bytes.Bytes, id: u64, name: str, list: str) {
-    let l = Letter.reply(mut out, id, name)
-    l.w.key(list)
-    l.w.begin_array()
-    l.w.end_array()
-    l.respond(mut out)
-}
-
 pub fn Letter.respond(move l: Letter, mut out: std.bytes.Bytes) {
     l.w.end_object()
     l.w.end_object()

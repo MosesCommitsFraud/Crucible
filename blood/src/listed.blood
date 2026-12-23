@@ -55,7 +55,7 @@ pub struct Listed { prices: Prices, tried: u64, used: bool }
 priv fn none() -> Prices { Prices { models: std.Map.new(), unheard: [] } }
 
 pub fn open(folder: str) -> Listed needs { std.sys.Fs } {
-    let text = std.sys.Fs.read_text("$folder\\$FILE") catch { _ => "" }
+    let text = std.sys.Fs.read_text("$folder\\$FILE") catch { std.sys.IoError { .. } | std.Malformed { .. } => "" }
     let prices = std.json.decode<Prices>(text) catch { std.json.Bad { .. } => none() }
     Listed { prices, tried: 0, used: false }
 }
@@ -132,7 +132,7 @@ priv fn model(entry: std.json.DocNode) -> Option<Model> {
         let .Some((_, rest)) = crucibled.git.cut(name, "input_cost_per_token_above_") else { continue }
         let .Some((many, rest)) = crucibled.git.cut(rest, "k_tokens") else { continue }
         if !std.text.starts_with(name, "input_") || rest != "" && rest != "_priority" && rest != "_ultrafast" { continue }
-        let many = std.num.parse_u64(many) catch { _ => continue }
+        let many = std.num.parse_u64(many) catch { std.Malformed { .. } | std.Overflow { .. } => continue }
         if many < 10_000_000 && !above.contains(many) { above.push(many) }
     }
     above.sort()
@@ -188,7 +188,7 @@ priv fn is_none(name: str) -> bool {
 
 /// Fetches the list if that may help models without a price, or if it was needed and is old. Says whether what was priced
 /// before is to be priced anew.
-pub fn ask(common: crucibled.common.Common, unpriced: Vec<str>, now: u64) -> bool needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+pub fn ask(common: crucibled.common.Common, unpriced: Vec<str>, now: u64) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     let wanted: Vec<str> = []
     for it in unpriced { if !is_none(it) && !wanted.contains(it) { wanted.push(it.clone()) } }
     let due = common.listed.with { mut it =>

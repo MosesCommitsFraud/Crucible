@@ -67,7 +67,7 @@ priv fn Homes.short(h: Homes, path: str) -> str {
 pub fn found(homes: Homes) -> Vec<Found> needs { std.sys.Fs } {
     let all: Vec<Found> = []
     for (agent, path) in homes.files() {
-        let said = std.sys.Fs.read_text(path) catch { _ => continue }
+        let said = std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } | std.Malformed { .. } => continue }
         for it in read(agent, said) {
             let project = if it.project is .Some(folder) { Option.Some(homes.short(folder)) } else { Option<str>.None }
             let source = Source { agent: agent.clone(), file: homes.short(path), project, off: it.off }
@@ -93,7 +93,7 @@ fn of_codex(home: str, workdir: str) -> Vec<str> needs { std.sys.Fs } {
     }
     let names: Vec<str> = []
     for it in files {
-        let said = std.sys.Fs.read_text(it) catch { _ => continue }
+        let said = std.sys.Fs.read_text(it) catch { std.sys.IoError { .. } | std.Malformed { .. } => continue }
         for one in codex(said) { names.push(one.setup.name.clone()) }
     }
     names

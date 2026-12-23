@@ -69,7 +69,7 @@ pub const MOST: u64 = 16
 
 /// Takes in what a client asked, if it is something for them. With `within`, another repository of the project is meant.
 pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: Option<str>, common: crucibled.common.Common, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand>
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     let known: Known = match asked.call {
         "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" | "installs" | "listening" | "end_program" | "answer_secret" => .Nothing,
         "local" | "local_model" | "llama" | "load" => .Nothing,

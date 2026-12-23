@@ -141,7 +141,7 @@ pub fn answer(common: crucibled.common.Common, call: str, wanted: Wanted, asked:
 
 /// Does what only has to be done, if it is that.
 priv fn is_done(common: crucibled.common.Common, repo: crucibled.forge.Repo, call: str, asked: std.json.Cursor) -> bool
-    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
     match call {
         "act_on_pull" => act_on_pull(common, repo, asked.field("number")?.as_u64()?, asked.field("act")?.decode<crucibled.forge.PullAct>()?)?,
         "review_pull" => {

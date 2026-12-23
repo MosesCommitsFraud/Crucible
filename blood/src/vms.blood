@@ -130,7 +130,7 @@ priv fn display(said: str) -> Option<(Vec<u8>, u16)> {
     let lines = std.text.lines(said).map { it => std.text.trim(it) }
     let .Some(at) = lines.find_index { it => it != "" } else { return .None }
     let .Some((host, number)) = crucibled.last_cut(lines[at], ":") else { return .None }
-    let number = std.text.parse_u64(number) catch { _ => return .None }
+    let number = std.text.parse_u64(number) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
     if number > 65_535 - 5900 { return .None }
     let port = (5900 + number).to_u16()
     while std.text.starts_with(host, "[") || std.text.starts_with(host, "]") { host = host[1..host.len()].clone() }
@@ -197,9 +197,9 @@ priv fn machines(table: str) -> Vec<(str, State)> {
 
 /// From `virsh dominfo`: the processors and the most memory, in bytes.
 priv fn size(info: str) -> (u32, u64) {
-    let cpus = std.num.parse_u32(field_of(info, "CPU(s)")) catch { _ => 0 }
+    let cpus = std.num.parse_u32(field_of(info, "CPU(s)")) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
     let words = std.text.split_whitespace(field_of(info, "Max memory"))
-    let memory = if words.len() == 0 { 0u64 } else { std.text.parse_u64(words[0]) catch { _ => 0 } }
+    let memory = if words.len() == 0 { 0u64 } else { std.text.parse_u64(words[0]) catch { std.Malformed { .. } | std.Overflow { .. } => 0 } }
     (cpus, memory * 1024)
 }
 

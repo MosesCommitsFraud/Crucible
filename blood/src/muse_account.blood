@@ -10,7 +10,7 @@ pub fn undetected() -> crucibled.speech.Found {
 }
 
 /// What its files say before it is asked.
-pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } { found.signs_in = true }
+pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) { found.signs_in = true }
 
 pub fn ask(stage: u64, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> {
     let quiet: Vec<str> = ["MUSE_NO_AUTO_UPDATE=1"]

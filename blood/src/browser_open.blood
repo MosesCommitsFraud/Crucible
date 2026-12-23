@@ -93,14 +93,14 @@ priv fn Flow.launch(mut f: Flow, b: Browsers, common: crucibled.common.Common, p
     ])
     let conn = b.number()
     b.order(.Start { conn, to: f.number, line, folder: common.folder.clone(), environment: common.places.with([]), temporary })
-    if f.begun() is .Some(code) { fail internal("could not start $program: ${crucibled.win.told(std.num.parse_u32(code) catch { _ => 0 })}") }
+    if f.begun() is .Some(code) { fail internal("could not start $program: ${crucibled.win.told(std.num.parse_u32(code) catch { std.Malformed { .. } | std.Overflow { .. } => 0 })}") }
     errdefer b.order(.Kill { conn })
     // Chromium writes the port it took and the path of the browser into this file once it listens.
     let until = std.sys.Clock.now() + PATIENCE
     let (port, path): (u16, str) = loop {
-        let text = std.sys.Fs.read_text(written) catch { _ => "" }
+        let text = std.sys.Fs.read_text(written) catch { std.sys.IoError { .. } | std.Malformed { .. } => "" }
         let lines = std.text.lines(text)
-        let named = if lines.len() >= 2 { std.num.parse_u16(lines[0]) catch { _ => 0 } } else { 0u16 }
+        let named = if lines.len() >= 2 { std.num.parse_u16(lines[0]) catch { std.Malformed { .. } | std.Overflow { .. } => 0 } } else { 0u16 }
         if named != 0 { break (named, lines[1].clone()) }
         if std.sys.Clock.now() > until { fail internal("$program did not open its port for the DevTools") }
         std.time.sleep(std.time.millis(50))
@@ -220,7 +220,7 @@ fn Flow.attach(mut f: Flow, b: Browsers, conn: u64, tab: str) -> str needs { cru
 }
 
 /// What a client does with a browser. Gives its tabs, and the one that was opened.
-fn Flow.act(mut f: Flow, common: crucibled.common.Common, place: Place, act: Act) -> (Vec<Tab>, Option<str>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+fn Flow.act(mut f: Flow, common: crucibled.common.Common, place: Place, act: Act) -> (Vec<Tab>, Option<str>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     if act == .Install {
         // One at a time: a second asks after the first is done, and finds it there.
         common.browser.installing.with_try { mut _ => fetch(common)? }

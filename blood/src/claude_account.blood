@@ -235,7 +235,7 @@ fn home(place: crucibled.speech.Place) -> str { place.folder.clone() ?? place.va
 /// What its files say before it is asked.
 pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } {
     found.signs_in = true
-    let set = try { std.sys.Fs.read_text("${home(place)}\\settings.json")? } catch { _ => "" }
+    let set = try { std.sys.Fs.read_text("${home(place)}\\settings.json")? } catch { std.sys.IoError { .. } | std.Malformed { .. } => "" }
     let address = place.variable(BASE) ?? ""
     let doc: Option<std.json.Doc> = try { Option.Some(std.json.Doc.parse(set)?) } catch { std.json.Bad { .. } => .None }
     if doc is .Some(doc) && doc.root().get("env") is .Some(env) && env.get(BASE) is .Some(it) && it.as_str() is .Some(it) { address = it.clone() }

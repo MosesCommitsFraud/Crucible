@@ -159,7 +159,7 @@ priv fn Reading.open(mut r: Reading, folder: str, now: u64) needs { std.sys.Fs }
         try { r.allowed = std.json.decode<std.Map<str, bool>>(std.sys.Fs.read_text("$folder\\$FILE")?)? } catch { _ => fail internal("$FILE cannot be read") }
     }
     r.opened = true
-    let text = std.sys.Fs.read_text("$folder\\$KEPT") catch { _ => return }
+    let text = std.sys.Fs.read_text("$folder\\$KEPT") catch { std.sys.IoError { .. } | std.Malformed { .. } => return }
     let lines = 0u64
     for line in std.text.lines(text) {
         // One that was cut off when the computer stopped says nothing.

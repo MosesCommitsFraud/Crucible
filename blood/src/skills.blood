@@ -10,7 +10,7 @@ pub fn read(folder: str) -> Vec<Lies> needs { std.sys.Fs } {
     let found: Vec<Lies> = []
     let entries = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => return found }
     for it in entries {
-        let about = try { std.sys.Fs.read_text("$folder\\${it.name}\\SKILL.md")? } catch { _ => continue }
+        let about = try { std.sys.Fs.read_text("$folder\\${it.name}\\SKILL.md")? } catch { std.sys.IoError { .. } | std.Malformed { .. } => continue }
         if about_it(it.name, about) is .Some(one) { found.push(one) }
     }
     found.sort_by_key { it => it.folder.clone() }

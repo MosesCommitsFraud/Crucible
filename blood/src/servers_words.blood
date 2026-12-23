@@ -74,7 +74,7 @@ pub fn linked(common: crucibled.common.Common, about: crucibled.forge.About, sai
 }
 
 /// The title and the text of one.
-priv fn known(common: crucibled.common.Common, repo: crucibled.forge.Repo, it: crucibled.linked.Linked) -> Option<(str, str)> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+priv fn known(common: crucibled.common.Common, repo: crucibled.forge.Repo, it: crucibled.linked.Linked) -> Option<(str, str)> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     try {
         if it.pull {
             let detail = detail(common, repo, it.number)?

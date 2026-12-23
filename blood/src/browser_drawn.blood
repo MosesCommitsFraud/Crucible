@@ -26,11 +26,11 @@ struct Drawn {
 }
 
 /// Draws a page as wide as `width`, whole.
-fn Flow.draw(mut f: Flow, common: crucibled.common.Common, source: Source, width: u64) -> Drawn needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+fn Flow.draw(mut f: Flow, common: crucibled.common.Common, source: Source, width: u64) -> Drawn needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     common.browser.drawing.with_permit(1) { f.drawn(common, source, width)? }
 }
 
-priv fn Flow.drawn(mut f: Flow, common: crucibled.common.Common, source: Source, width: u64) -> Drawn needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+priv fn Flow.drawn(mut f: Flow, common: crucibled.common.Common, source: Source, width: u64) -> Drawn needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let conn = f.of(common, .Pages)?
     let made = f.call(common.browser, root(conn), "Target.createTarget", "{\"url\":\"about:blank\"}")?
     let page = Reach { conn, session: f.attach(common.browser, conn, crucibled.read.text(made, "targetId"))? }

@@ -124,7 +124,7 @@ pub fn time(text: str) -> Option<u64> {
     if text.len() < 20 || text.byte(text.len() - 1) != 'Z' || text.byte(4) != '-' || text.byte(7) != '-' || text.byte(10) != 'T' || text.byte(13) != ':' || text.byte(16) != ':' { return .None }
     let parts: Vec<u64> = []
     for (from, to) in [(0u64, 4u64), (5u64, 7u64), (8u64, 10u64), (11u64, 13u64), (14u64, 16u64), (17u64, 19u64)] {
-        parts.push(std.num.parse_u64(text[from..to]) catch { _ => return .None })
+        parts.push(std.num.parse_u64(text[from..to]) catch { std.Malformed { .. } | std.Overflow { .. } => return .None })
     }
     let (year, month, day, hour, minute, second) = (parts[0], parts[1], parts[2], parts[3], parts[4], parts[5])
     if year < 1970 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60 { return .None }

@@ -233,7 +233,7 @@ priv fn halfway(done: u64, all: u64, why: crucibled.Refusal) -> crucibled.Refusa
     crucibled.Refusal { kind: why.kind.clone(), message: "$done of $all changes were made, then: ${why.message}" }
 }
 
-priv fn step(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, it: Step) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+priv fn step(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, it: Step) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match it {
         .Pull(act) => crucibled.servers.act_on_pull(common, repo, number, act)?,
         .Edit(change) => crucibled.servers.edit(common, repo, number, change)?,
@@ -241,7 +241,7 @@ priv fn step(common: crucibled.common.Common, repo: crucibled.forge.Repo, number
     }
 }
 
-priv fn go_through(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, steps: Vec<Step>) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+priv fn go_through(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, steps: Vec<Step>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     for i in 0..steps.len() {
         step(common, repo, number, steps[i]) catch { crucibled.Refusal { kind, message, reason } => fail halfway(i, steps.len(), crucibled.Refusal { kind, message, reason }) }
     }

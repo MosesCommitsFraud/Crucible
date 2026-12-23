@@ -78,6 +78,6 @@ pub fn deep(line: str, path: str) -> str {
 
 priv fn under(n: std.json.DocNode, path: Vec<str>, at: u64) -> str {
     if at == path.len() { return n.as_str() ?? crucibled.speech.written(n) }
-    let next = if n.is_array() { n.at(std.text.parse_u64(path[at]) catch { _ => 0 }) } else { n.get(path[at]) }
+    let next = if n.is_array() { n.at(std.text.parse_u64(path[at]) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }) } else { n.get(path[at]) }
     if next is .Some(it) { under(it, path, at + 1) } else { "" }
 }

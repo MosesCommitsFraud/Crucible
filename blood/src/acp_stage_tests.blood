@@ -169,7 +169,7 @@ fn Stage.usage(s: Stage) -> crucibled.model.Usage {
 /// Plays a session that was recorded with the real program. The agent's side comes from the recording, and what Crucible
 /// says has to be what was said then. Requests are allowed. Gives the first thing that is different, or nothing.
 fn Stage.replay(mut s: Stage, name: str) -> str needs { std.sys.Fs } {
-    let recording = std.sys.Fs.read_text("../crates/acp/fixtures/$name.ndjson") catch { _ => return "no recording" }
+    let recording = std.sys.Fs.read_text("../crates/acp/fixtures/$name.ndjson") catch { std.sys.IoError { .. } | std.Malformed { .. } => return "no recording" }
     let waiting: Vec<str> = []
     let open: Vec<str> = []
     let asked: Vec<(str, str)> = []

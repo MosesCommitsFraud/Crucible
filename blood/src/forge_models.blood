@@ -40,7 +40,6 @@ pub struct Pull {
     pub private: bool = false,
 }
 
-pub fn Pull.new() -> Pull { Pull { labels: [] } }
 pub fn Pull.is_open(p: Pull) -> bool { p.state == .Open || p.state == .Draft }
 
 @derive(std.Json, std.Eq, Copy)
@@ -85,8 +84,6 @@ pub struct Remark {
     pub can_react: bool = false,
     @std.Json(omit_empty: true, default: true) pub reactions: Vec<Reaction>,
 }
-
-pub fn Remark.new() -> Remark { Remark { reactions: [] } }
 
 /// Where a remark on a line is.
 pub fn on(path: str, line: u64) -> str { "[${std.json.encode(path)},$line]" }

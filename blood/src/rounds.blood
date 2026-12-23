@@ -79,7 +79,7 @@ priv fn Rounds.stay_awake(mut r: Rounds, engine: crucibled.engine.Engine, now: u
 }
 
 /// Asks the servers of projects that want to keep up with them, now and then, and takes what is new.
-priv fn Rounds.keep_up(mut r: Rounds, mut hands: crucibled.hands.Hands, engine: crucibled.engine.Engine, now: u64) needs { std.sys.Fs } {
+priv fn Rounds.keep_up(mut r: Rounds, mut hands: crucibled.hands.Hands, engine: crucibled.engine.Engine, now: u64) {
     let every = engine.state.terms.chores.fetch.to_u64() * 1000
     if every == 0 { return }
     let asked: Vec<str> = []

@@ -220,8 +220,6 @@ priv fn begins_with_letter(text: str, at: u64) -> bool {
     std.text.is_ascii_alnum(it) || it >= 0xC3 && it < 0xE2 || it >= 0xE3 && it < 0xEF
 }
 
-pub fn Prompt.is_empty(p: Prompt) -> bool { p.text == "" && p.images.len() == 0 }
-
 /// Whether it asks to sum up the conversation.
 pub fn Prompt.compacts(p: Prompt) -> bool { std.text.trim(p.text) == crucibled.state.COMPACT }
 

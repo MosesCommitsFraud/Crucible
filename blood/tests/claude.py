@@ -402,6 +402,10 @@ def main():
         return print("9.8.7 (Claude Code)")
     if ARGUMENTS[:2] == ["auth", "status"]:
         return print(json.dumps({"loggedIn": True, "email": "someone@example.com", "subscriptionType": "max", "orgId": "o"}))
+    if ARGUMENTS in ([], ["auth", "login"], ["login"]) or ARGUMENTS[:2] == ["mcp", "login"]:
+        # In a terminal, where the user signs in. It may run in the place of Codex too.
+        print("signing in with %s to %s in %s" % (ARGUMENTS, [os.environ.get(it) for it in ("CLAUDE_CONFIG_DIR", "CODEX_HOME")], os.getcwd()))
+        return input("and then? ")
     if "--resume" in ARGUMENTS and os.path.exists("forgotten"):
         os.remove("forgotten")
         print("No conversation found with session ID: " + SESSION, file=sys.stderr)

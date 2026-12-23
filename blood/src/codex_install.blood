@@ -152,7 +152,7 @@ pub fn leave(found: crucibled.speech.Found) -> Option<crucibled.speech.Question>
 }
 
 /// What is known once it is installed.
-pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } { found.signs_in = true }
+pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) { found.signs_in = true }
 
 /// Where its settings and conversations are.
 priv fn home(place: crucibled.speech.Place) -> str { place.folder.clone() ?? place.variable("CODEX_HOME") ?? "${place.home}\\.codex" }
@@ -165,7 +165,7 @@ pub fn records(place: crucibled.speech.Place) -> Vec<str> {
 
 /// The folders it was asked about trust for. The rest of the file is nobody's business here.
 pub fn projects(place: crucibled.speech.Place) -> Vec<str> needs { std.sys.Fs } {
-    trusted(try { std.sys.Fs.read_text("${home(place)}\\config.toml")? } catch { _ => return [] })
+    trusted(try { std.sys.Fs.read_text("${home(place)}\\config.toml")? } catch { std.sys.IoError { .. } | std.Malformed { .. } => return [] })
 }
 
 /// Codex writes each as a table of its own, such as `[projects."/code"]`.

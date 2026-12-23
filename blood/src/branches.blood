@@ -37,14 +37,6 @@ fn point_before(turns: Vec<crucibled.model.Turn>, before: Option<str>) -> Option
     .None
 }
 
-/// Whether the conversation can go on from before this turn.
-pub fn can_go_on(turns: Vec<crucibled.model.Turn>, before: str) -> bool {
-    try {
-        let _ = point_before(turns, .Some(before.clone()))?
-        true
-    } catch { crucibled.Refusal { .. } => false }
-}
-
 fn State.go_back(s: State, id: str, turn: Option<str>, around: Around) -> Decision fails { crucibled.Refusal, std.Malformed } {
     let it = s.thread(id)?
     it.is_free()?
@@ -63,7 +55,7 @@ fn numbered(title: str) -> str {
         let parts = std.text.split(title[0..title.len() - 1].clone(), " (")
         if parts.len() > 1 {
             let last = parts[parts.len() - 1].clone()
-            let known: Option<u64> = try { .Some(std.num.parse_u64(last)?) } catch { _ => .None }
+            let known: Option<u64> = try { .Some(std.num.parse_u64(last)?) } catch { std.Malformed { .. } | std.Overflow { .. } => .None }
             if known is .Some(known) && known < 4_294_967_296 {
                 number = known
                 bare = title[0..title.len() - last.len() - 3].clone()

@@ -135,7 +135,7 @@ test "what is here already is found" {
     provide { std.sys.SystemFs, std.sys.SystemEnv } {
         let temp = std.r#test.TempDir.new()?
         let folder = temp.path().clone()
-        let found = sail_in(folder) catch { _ => [] }
+        let found = sail_in(folder) catch { crucibled.Refusal { .. } | std.sys.IoError { .. } => [] }
         std.r#test.TempDir.close(move temp)?
         let wanted: Vec<str> = ["", "$folder\\agents\\boat\\1.2.0\\npm\\sail.cmd"]
         assert found == wanted

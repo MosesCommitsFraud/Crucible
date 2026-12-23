@@ -58,7 +58,7 @@ fn decoded(said: str) -> Option<str> {
             at += 1
         }
     }
-    try { .Some(std.text.from_utf8(all.view_of().to_vec())?) } catch { _ => .None }
+    try { .Some(std.text.from_utf8(all.view_of().to_vec())?) } catch { std.Malformed { .. } => .None }
 }
 
 /// The address of something in the project.

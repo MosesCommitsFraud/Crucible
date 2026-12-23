@@ -254,7 +254,7 @@ priv fn Browsers.lose(b: Browsers, conn: u64, route: Route, boxes: Vec<Box>) {
 }
 
 /// Waits until something happens and sees to it.
-priv fn Hub.listen(mut h: Hub, common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+priv fn Hub.listen(mut h: Hub, common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     let joins = (h.conns.find_index { it => it.joining != 0 && it.path != "" }) is .Some(_)
     let got = h.port.wait(if joins { .Some(5) } else { .None }) catch { crucibled.win.Refused { what, code } => {
         crucibled.log.note(common.log, "the browsers: $what failed with $code")

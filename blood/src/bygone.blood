@@ -154,11 +154,11 @@ priv fn over(id: str, thread: str, at: u64, on_its_own: bool) -> crucibled.model
     crucibled.model.Turn { id: id.clone(), thread: thread.clone(), state: .Finished, started: at, ended: .Some(at), usage: .None, error: .None, on_its_own, using: .None, at: .None }
 }
 
-priv fn item(mut ids: crucibled.model.Ids, thread: str, turn: str, move kind: crucibled.model.ItemKind) -> crucibled.model.Item needs { std.sys.Clock, std.sys.Random } {
+priv fn item(mut ids: crucibled.model.Ids, thread: str, turn: str, move kind: crucibled.model.ItemKind) -> crucibled.model.Item {
     crucibled.model.Item { id: ids.next(), thread: thread.clone(), turn: turn.clone(), started: .None, ended: .None, kind }
 }
 
-priv fn story(worker: Worker, past: crucibled.records.Past, asked: Asked, mut ids: crucibled.model.Ids, now: u64) -> Story needs { std.sys.Clock, std.sys.Random } {
+priv fn story(worker: Worker, past: crucibled.records.Past, asked: Asked, mut ids: crucibled.model.Ids, now: u64) -> Story {
     let id = ids.next()
     let (first, last) = if past.said.len() > 0 { (past.said[0].at, past.said[past.said.len() - 1].at) } else { (now, now) }
     let turns: Vec<crucibled.model.Turn> = []
@@ -309,7 +309,7 @@ priv fn Places.add(mut p: Places, agent: str, folder: str, at: Option<u64>) need
 }
 
 /// The folders that agents have worked in. Leaves out what is gone and what nobody would call a project. Sorted by name.
-pub fn projects(common: crucibled.common.Common, asked: Asked) -> Vec<Known> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn projects(common: crucibled.common.Common, asked: Asked) -> Vec<Known> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
     // Some agents also note the folder where they only write texts.
     let elsewhere: Vec<str> = [plain(asked.temporary), plain("${common.folder}\\writing")]
     let places = Places { all: [], known: std.Map.new(), home: plain(asked.home), elsewhere }

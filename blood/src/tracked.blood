@@ -69,7 +69,7 @@ priv fn listed(root: str) -> Option<(str, Vec<crucibled.model.Folder>)> needs { 
     let files = (std.sys.Fs.list(root) catch { std.sys.IoError { .. } => return .None }).map { it => it.name.clone() }.filter { it => std.text.ends_with(it, ".code-workspace") }
     files.sort()
     if files.len() == 0 { return .None }
-    let said = try { std.json.Value.parse(plain(std.sys.Fs.read_text(std.path.join(root, files[0]))?))? } catch { _ => return .None }
+    let said = try { std.json.Value.parse(plain(std.sys.Fs.read_text(std.path.join(root, files[0]))?))? } catch { std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => return .None }
     let .Some(own) = real(root) else { return .None }
     let folders: Vec<crucibled.model.Folder> = []
     let named = crucibled.read.all(said, "folders") { it => Option.Some((crucibled.read.text(it, "path"), std.text.trim(crucibled.read.text(it, "name")))) }

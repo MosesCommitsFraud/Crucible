@@ -8,7 +8,7 @@ priv const ALL: str = ""
 
 fn switched_off(folder: str) -> std.Map<str, Vec<str>> needs { std.sys.Fs } {
     let all: std.Map<str, Vec<str>> = std.Map.new()
-    let text = std.sys.Fs.read_text("$folder\\$OFF") catch { _ => return all }
+    let text = std.sys.Fs.read_text("$folder\\$OFF") catch { std.sys.IoError { .. } | std.Malformed { .. } => return all }
     let read = std.json.decode<std.Map<str, Vec<str>>>(text) catch { std.json.Bad { .. } => return all }
     read.for_each { account, names => all.insert(account.clone(), sorted(names)) }
     all

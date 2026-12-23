@@ -288,7 +288,7 @@ fn v4(it: str) -> Option<[u8; 4]> {
     for i in 0..4u64 {
         if parts[i] == "" || parts[i].len() > 3 || parts[i].len() > 1 && parts[i].byte(0) == '0' { return .None }
         for j in 0..parts[i].len() { if parts[i].byte(j) < '0' || parts[i].byte(j) > '9' { return .None } }
-        let number = std.text.parse_u64(parts[i]) catch { _ => return .None }
+        let number = std.text.parse_u64(parts[i]) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
         if number > 255 { return .None }
         all[i] = number.to_u8()
     }
@@ -323,7 +323,7 @@ priv fn groups(said: str, ends: bool) -> Option<Vec<u16>> {
             break
         }
         if parts[i] == "" || parts[i].len() > 4 { return .None }
-        let number = std.num.parse_u64_radix(parts[i], 16) catch { _ => return .None }
+        let number = std.num.parse_u64_radix(parts[i], 16) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
         all.push(number.to_u16())
     }
     .Some(all)

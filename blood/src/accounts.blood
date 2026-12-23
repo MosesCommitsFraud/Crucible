@@ -125,7 +125,7 @@ priv fn Setup.check(s: Setup) fails { crucibled.Refusal } {
         if !fine || std.text.contains(it.value, "\0") { fail crucibled.Refusal.because(.BadVariable) }
     }
     if s.window != "" {
-        let tokens = std.num.parse_u64(s.window) catch { _ => 0 }
+        let tokens = std.num.parse_u64(s.window) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
         if tokens < 100_000 || tokens > 1_000_000 { fail crucibled.Refusal.because(.BadWindow) }
     }
     if s.color != "" {
@@ -261,7 +261,7 @@ fn numbers(version: str) -> Option<Vec<u64>> {
     let parts = std.text.split(std.text.split(std.text.split(version, "-")[0], "+")[0], ".")
     if parts.len() != 3 { return .None }
     let all: Vec<u64> = []
-    for it in parts { all.push(std.num.parse_u64(it) catch { _ => return .None }) }
+    for it in parts { all.push(std.num.parse_u64(it) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }) }
     .Some(all)
 }
 

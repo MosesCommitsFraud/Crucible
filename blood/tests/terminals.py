@@ -339,7 +339,29 @@ def again(d, w):
     d.said.append(("how many there are", w.ask("status")["terminals"]))
 
 
-PARTS = {"shell": shell, "ends": ends, "alone": alone, "much": much, "again": again}
+def entrance(d, w):
+    """The user signs in to an account in a terminal, which is gone after that."""
+    own = "other-login"
+    w.ask("check_accounts")
+    w.ask("add_account", provider="claude", name="Other", account=own)
+    w.open(1, MACHINE, login="nobody")
+    w.open(1, MACHINE, login="nobody", server="files")
+    w.open(1, MACHINE, login="muse")
+    w.open(1, MACHINE, login="opencode", server="files")
+    for at, more in enumerate(({"login": "claude"}, {"login": "claude", "server": "files"}, {"login": own}, {"login": "codex"}, {"login": "codex", "server": "files"}), 2):
+        w.open(at, MACHINE, 180, 12, **more)
+        if "err" in w.answer:
+            continue
+        w.watch(at, at)
+        w.sees(at, "and then?")
+        screen = text_of(w.views[at]["output"])
+        d.said.append(("the screen of a way in", screen))
+        w.list("one is there", lambda all: len(all) == 1)
+        w.type(at, "done\r")
+        w.list("it is gone", lambda all: not all)
+
+
+PARTS = {"entrance": entrance, "shell": shell, "ends": ends, "alone": alone, "much": much, "again": again}
 
 
 def story(d):

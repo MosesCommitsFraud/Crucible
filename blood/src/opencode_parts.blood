@@ -140,12 +140,12 @@ priv fn number(said: str) -> str {
     try {
         let whole = std.text.parse_i64(said)?
         return "$whole"
-    } catch { _ => () }
+    } catch { std.Malformed { .. } | std.Overflow { .. } => () }
     // The server says what is wrong with anything else.
     try {
         let it = std.num.parse_f64(std.text.replace(said, ",", "."))?
         std.json.encode(it)
-    } catch { _ => std.json.encode(said) }
+    } catch { std.Malformed { .. } => std.json.encode(said) }
 }
 
 struct Known { model: crucibled.speech.Model, size: Option<u64> }
@@ -216,6 +216,7 @@ fn servers(answer: std.json.DocNode, off: Vec<str>) -> Vec<crucibled.model.McpSe
 test "a form becomes questions and the answers a form" {
     let said = r#"{"title":"Release","fields":[{"key":"how","type":"string","title":"How","description":"Which way?","options":[{"value":"a","label":"The short way","description":"Fast"}],"custom":true},{"key":"what","type":"multiselect","options":[{"value":"x","label":"X"},{"value":"y"}]},{"key":"sure","type":"boolean","title":"Sure?"},{"key":"often","type":"integer"},{"key":"secret","type":"string","hidden":true},{"key":"page","type":"external","url":"https://example.com"}]}"#
     let form = crucibled.wire.parsed(said)
+    assert questions(form.root()) is .Some(_)
     let .Some(found) = questions(form.root()) else { return }
     assert found.questions.map({ it => "${it.header}: ${it.text}" }) == ["How: Which way?", "Release: Release", "Sure?: Sure?", "Release: Release", "Release: https://example.com"]
     assert found.questions[0].options[0].description == "Fast" && found.questions[1].multiple && found.questions[1].options[1].label == "y"

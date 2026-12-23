@@ -153,14 +153,6 @@ pub fn State.after_limits(s: State, now: u64) -> Vec<AfterLimit> {
     all
 }
 
-/// Whether the last turn can be gone on with: it was stopped, cut off or ended by a limit, and its agent had begun.
-pub fn State.can_carry_on(s: State, id: str) -> bool {
-    let .Some(kept) = s.threads.get_view(id) else { return false }
-    let .Some(last) = s.turns.get_view(id) else { return false }
-    let short = last.it.state == .Stopped || last.it.state == .Interrupted
-    (short || last.it.stopped_by() is .Some(_)) && kept.it.native is .Some(_) && !s.asks(id)
-}
-
 /// The conversations to sum up now, because their providers forget them soon. `own` is what is set for an account alone.
 pub fn State.to_compact(s: State, now: u64, own: |str| -> Option<str>) -> Vec<str> {
     let due: Vec<str> = []

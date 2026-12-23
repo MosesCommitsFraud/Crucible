@@ -56,6 +56,8 @@ pub enum Starts {
     Action(crucibled.model.Action),
     /// It ends with what it does.
     Once(crucibled.model.Action),
+    /// The program of an account, which signs the user in and ends with that.
+    SignIn(crucibled.agents.Entrance),
 }
 
 /// Something that can run in a terminal instead of the user's own shell. Windows only name one of these, so that nobody
@@ -236,11 +238,13 @@ pub fn Terminals.begin(mut t: Terminals, move wish: Wish, move starts: Starts, m
     let screen = crucibled.screen.Screen.new(size.0, size.1)
     if colors is .Some((text, back)) { screen.set_colors(text, back) }
     let once = starts is .Once(_)
+    let stays = !once && !(starts is .SignIn(_))
     let ends = starts is .Action(it) && it.ends
     let typed = std.bytes.Bytes.new()
     let (name, console) = match starts {
         .Shell => ("", t.shell(around, screen, mut port)?),
         .Program(it) => (it.name.clone(), t.start(it.path, it.arguments, around, screen, mut port)?),
+        .SignIn(it) => (it.name.clone(), t.start(it.program, it.arguments, Around { folder: around.folder.clone(), environment: it.environment.clone() }, screen, mut port)?),
         .Action(it) | .Once(it) => {
             // As if the user had typed it, so it runs with all their settings, and the shell is still there after it.
             typed.push_str("${it.command}\r")
@@ -250,7 +254,7 @@ pub fn Terminals.begin(mut t: Terminals, move wish: Wish, move starts: Starts, m
         },
     }
     let it = Open {
-        id, place, name, started: now, ends, returns: if once { .None } else { .Some(around) }, screen, console: .Some(console), waits: false, typed, sent: 0,
+        id, place, name, started: now, ends, returns: if stays { .Some(around) } else { .None }, screen, console: .Some(console), waits: false, typed, sent: 0,
         changed: true, ended: false, code: .None, rests: .None, views: [], holder: .None,
     }
     it.write()
@@ -650,8 +654,8 @@ priv fn Terminals.by_itself(mut t: Terminals, thread: str, around: Around, move 
 }
 
 /// Answers what a client asks about terminals. False if it is about something else.
-pub fn Terminals.ask(mut t: Terminals, client: u64, asked: crucibled.messages.Asked, mut engine: crucibled.engine.Engine, mut port: crucibled.win.Port, now: u64, mut out: std.bytes.Bytes) -> bool
-    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+pub fn Terminals.ask(mut t: Terminals, client: u64, asked: crucibled.messages.Asked, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine, mut port: crucibled.win.Port, now: u64, mut out: std.bytes.Bytes) -> bool
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     let said = asked.message
     match asked.call {
         "open_terminal" => {
@@ -665,9 +669,10 @@ pub fn Terminals.ask(mut t: Terminals, client: u64, asked: crucibled.messages.As
                 colors = .Some((color(all[0], 0), color(all[1], 0)))
             }
             let around = t.around(place, mut engine)?
-            if said.opt_str("login")? is .Some(_) { fail crucibled.invalid("this daemon cannot sign in yet") }
             let starts: Starts = .Shell
-            if said.opt_str("action")? is .Some(name) {
+            if said.opt_str("login")? is .Some(account) {
+                starts = .SignIn(agents.entrance(account, said.opt_str("server")?)?)
+            } else if said.opt_str("action")? is .Some(name) {
                 starts = .Action(engine.action(match place { .Thread { id } => .Some(id.clone()), _ => .None }, match place { .Project { id } => .Some(id.clone()), _ => .None }, name)?)
             } else if said.opt_str("program")? is .Some(name) { starts = .Program(t.named(name)?) }
             t.begin(Wish { id, place, around, size, colors }, starts, mut port, now)?
@@ -698,7 +703,7 @@ pub fn Terminals.ask(mut t: Terminals, client: u64, asked: crucibled.messages.As
 
 /// Where a terminal of this place starts.
 priv fn Terminals.around(t: Terminals, place: Place, mut engine: crucibled.engine.Engine) -> Around
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let around = match place {
         .Thread { id } => {
             let it = engine.place_of(id)?

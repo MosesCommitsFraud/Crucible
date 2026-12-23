@@ -33,7 +33,7 @@ fn carry_out(thread: str, name: str, given: Given, agreed: bool, agents: crucibl
         },
         "agent_send" => {
             let to = given.thread()?
-            let text = given.text("text") ?? fail crucibled.invalid("the message is empty")
+            let _ = given.text("text") ?? fail crucibled.invalid("the message is empty")
             if !agreed && beyond(engine, thread, to)? is .Some(title) { return .Asks { title: "Send a message to the thread \"$title\", which may do more without asking" } }
             let files = given.names("files").len()
             if files > MOST_FILES { fail crucibled.invalid("at most $MOST_FILES files") }

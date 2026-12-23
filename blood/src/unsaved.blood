@@ -72,7 +72,7 @@ priv fn others(folder: str, places: Vec<str>) -> Vec<str> needs { crucibled.git.
     let left: Vec<str> = [""]
     while left.len() > 0 {
         let at = left.pop() catch { std.NotFound { .. } => break }
-        let here = if at == "" { folder.clone() } else { std.path.join(folder, at) }
+        let here = if at == "" { "$folder" } else { std.path.join(folder, at) }
         let inside = std.sys.Fs.list(here) catch {
             // It went away meanwhile.
             std.sys.IoError { kind: .NotFound, .. } => continue,

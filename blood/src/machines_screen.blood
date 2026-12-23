@@ -35,7 +35,7 @@ priv fn Machines.found(m: Machines, spot: Spot) -> (Option<u16>, Option<VmSeen>)
 
 priv fn place_of(common: crucibled.common.Common, machine: Machine, vm: MachineVm, seen: Option<VmSeen>) -> Place
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
-    let found: FoundScreen = if seen is .Some(it) { it.screen.clone() } else { .None }
+    let found: FoundScreen = if seen is .Some(it) { it.screen } else { .None }
     let (inside, host, port, password): (bool, Option<str>, Option<u16>, Password) = (found is .Inside(_), .None, .None, .None)
     if vm.screen is .Some(own) {
         inside = own.inside

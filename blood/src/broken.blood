@@ -52,7 +52,7 @@ priv fn wait(mut port: crucibled.win.Port, mut listener: crucibled.win.Listener,
                     clients[at].decoder.push(read)
                     if next == .GoOn {
                         next = try { clients[at].listen_to(hello, folder, log, said, is_damaged, trouble.why)? } catch {
-                            _ => {
+                            std.json.Bad { .. } | std.Malformed { .. } | crucibled.frame.TooLarge { .. } | crucibled.hello.Incompatible { .. } => {
                                 clients[at].leaving = true
                                 Next.GoOn
                             },

@@ -70,8 +70,8 @@ priv fn counted(said: str) -> Option<(u64, u64)> {
         let parts = std.text.split(word, "/")
         word = ""
         if parts.len() != 2 { continue }
-        let attempt = std.num.parse_u64(parts[0]) catch { _ => continue }
-        let most = std.num.parse_u64(parts[1]) catch { _ => continue }
+        let attempt = std.num.parse_u64(parts[0]) catch { std.Malformed { .. } | std.Overflow { .. } => continue }
+        let most = std.num.parse_u64(parts[1]) catch { std.Malformed { .. } | std.Overflow { .. } => continue }
         return if attempt > 0 && most > 0 { .Some((attempt, most)) } else { .None }
     }
     .None
@@ -162,7 +162,7 @@ priv fn Codex.item(mut c: Codex, item: std.json.DocNode, done: bool, mut ids: cr
     }
     let index = 0u64
     for kind in move all {
-        let key = if index == 0 { native.clone() } else { "$native/$index" }
+        let key = "$native${if index == 0 { "" } else { "/$index" }}"
         index += 1
         step.heard.push(crucibled.state.Heard.Item { id: c.known(key, mut ids), kind })
     }

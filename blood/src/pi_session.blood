@@ -91,8 +91,9 @@ priv fn Pi.settle(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.By
             return c.ask(.Model, "set_model", [("provider", std.json.encode(model.0)), ("modelId", std.json.encode(model.1))], mut out)
         }
     }
-    if std.mem.replace(mut c.spec.effort, Option.None) is .Some(effort) && c.effort != Option.Some(effort.clone()) {
-        return c.ask(.Effort, "set_thinking_level", [("level", std.json.encode(effort))], mut out)
+    let wanted = std.mem.replace(mut c.spec.effort, Option.None)
+    if wanted is .Some(effort) {
+        if c.effort != Option.Some(effort.clone()) { return c.ask(.Effort, "set_thinking_level", [("level", std.json.encode(effort))], mut out) }
     }
     c.ready = true
     step.heard.push(.Session { native })

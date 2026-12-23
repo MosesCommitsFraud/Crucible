@@ -78,7 +78,7 @@ priv fn place_of(common: crucibled.common.Common, thread: str) -> crucibled.desk
 }
 
 /// The user does not want to wait until a new worktree is made ready.
-pub fn skip_setup(common: crucibled.common.Common, thread: str) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn skip_setup(common: crucibled.common.Common, thread: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let .Place(place) = move common.ask(.Release { thread: thread.clone() })? else { fail unknown() }
     let held = common.hold([place.folder.clone()])?
     defer common.free(held)

@@ -338,7 +338,7 @@ fn look_around(kind: crucibled.speech.Kind, start: crucibled.speech.Start, place
             found.signs_in = true
             let folder = place.variable("FX_HOME") ?? ""
             if folder == "" { folder = "${place.home}\\.fx" }
-            let settings = std.sys.Fs.read_text("$folder\\settings.json") catch { _ => return }
+            let settings = std.sys.Fs.read_text("$folder\\settings.json") catch { std.sys.IoError { .. } | std.Malformed { .. } => return }
             put_down(mut found, "own", std.text.join(fx_own(settings), "\n"))
         },
         _ => { found.signs_in = true },

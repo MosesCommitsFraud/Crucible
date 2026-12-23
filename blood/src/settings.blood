@@ -230,8 +230,6 @@ pub fn Repos.of(r: Repos, project: Option<str>) -> (bool, bool, str) {
     (r.pull, r.strip, r.way.clone())
 }
 
-pub fn Repos.offers(r: Repos, kind: str) -> bool { r.offered.get_cloned(kind) ?? (kind == "github") }
-
 pub fn Repos.sound(move r: Repos) -> Repos {
     let ways: Vec<str> = ["merge", "squash", "rebase"]
     r.way = one_of(r.way, ways, "last")

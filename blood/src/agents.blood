@@ -349,6 +349,19 @@ pub fn Agents.whereabouts(a: Agents, account: str) -> Option<(crucibled.speech.K
     if a.accounts.get(account) is .Some(it) { .Some((it.kind, a.place(it))) } else { .None }
 }
 
+/// How the program of an account is started in a terminal to sign the user in.
+pub struct Entrance { pub name: str, pub program: str, pub arguments: Vec<str>, pub environment: Vec<str> }
+
+/// The way into an account, or into one of its MCP servers. Not every agent has one.
+pub fn Agents.entrance(a: Agents, account: str, server: Option<str>) -> Entrance fails { crucibled.Refusal } {
+    let .Some(it) = a.accounts.get(account) else { fail crucibled.Refusal.because(.NoAccount) }
+    let arguments = if server is .Some(server) { sign_in_at(it.kind, server) } else { sign_in(it.kind, it.start(), it.found) }
+    let (.Some(program), .Some(arguments)) = (it.program.clone(), arguments) else { fail crucibled.Refusal.because(.NoProgram) }
+    let environment = a.environment(it).map { one => "${one.0}=${one.1}" }
+    if server is .None { environment.append_move(sign_in_environment(it.kind, it.start(), it.found)) }
+    Entrance { name: it.name.clone(), program, arguments, environment }
+}
+
 /// Where the agents have the settings of the user.
 pub fn Agents.homes(a: Agents) -> crucibled.mcp.Homes {
     crucibled.mcp.Homes { user: a.places.home.clone(), claude: a.home_of("claude"), codex: a.home_of("codex"), environment: a.places.environment.map { it => variable(it) } }
@@ -629,17 +642,19 @@ priv fn Agents.has_session(a: Agents, record: crucibled.model.Thread, spec: cruc
     false
 }
 
-/// A new one for a server that only the daemon is to talk to. It is written nowhere.
+/// Something that nobody can guess, for a server that only the daemon is to talk to, or for a session. It is written
+/// nowhere. The system always has chance to give; without it, nothing may go on with a password that is known.
 pub fn password() -> str needs { std.sys.Random, std.sys.Clock } {
     let all = ""
     // Each has 74 random bits.
     for _ in 0..2 { all.push(try { std.text.replace(std.Uuid.v7()?.text(), "-", "") } catch { std.os.Errno { .. } => "" }) }
+    assert all.len() == 64
     all
 }
 
 /// Helps whoever installs a program.
 pub fn Agents.help(mut a: Agents, need: crucibled.installs.Need, mut port: crucibled.win.Port, engine: crucibled.engine.Engine) -> crucibled.installs.Known
-    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
     match need {
         .Known => (),
         .Hold(provider) => {

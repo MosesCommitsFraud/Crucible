@@ -63,7 +63,7 @@ priv fn Client.answer(mut c: Client, asked: crucibled.messages.Asked, payload: [
         if crucibled.clones.answer(common, asked, mut c.out)? { return }
         if crucibled.mcp.ask(asked, mut engine, mut c.out)? { return }
         if crucibled.own.ask(c.pipe.key, asked, agents, mut engine, mut c.out)? { return }
-        if terminals.ask(c.pipe.key, asked, mut engine, mut port, crucibled.engine.now(), mut c.out)? { return }
+        if terminals.ask(c.pipe.key, asked, agents, mut engine, mut port, crucibled.engine.now(), mut c.out)? { return }
         match agents.answer(asked, mut port, mut engine)? {
             .NotMine => (),
             .Said { name, fields } => {
@@ -281,7 +281,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
                     if (clients.find_index { it => it.pipe.key == done.client }) is .Some(at) {
                         if done.then.again() is .Some(payload) { clients[at].again(payload.view_of(), done.then is .Worded { .. }, common, mut agents, mut port, mut hands, mut engine) }
                         if done.then is .Go(payload) {
-                            let asked = crucibled.messages.read(payload.view_of()) catch { _ => continue }
+                            let asked = crucibled.messages.read(payload.view_of()) catch { std.json.Bad { .. } => continue }
                             clients[at].answer(asked, payload.view_of(), common, about, true, mut agents, mut terminals, mut screens, mut port, mut hands, mut engine)
                             hands.work(mut agents, mut port, mut engine)
                             spread(mut clients, mut engine)
@@ -394,12 +394,12 @@ priv fn Client.told_of(mut c: Client, mut agents: crucibled.agents.Agents) needs
             }
             try { crucibled.messages.said(mut c.out, id, "limits_reset", [("outcome", std.json.encode(agents.credit_used(account)?)), ("accounts", agents.accounts.write())])? } catch {
                 crucibled.Refusal { kind, message, reason } => crucibled.messages.refuse(mut c.out, id, crucibled.Refusal { kind, message, reason }),
-                _ => crucibled.messages.refuse(mut c.out, id, crucibled.Refusal.because(.NoReset)),
+                std.json.Bad { .. } => crucibled.messages.refuse(mut c.out, id, crucibled.Refusal.because(.NoReset)),
             }
             continue
         }
         let .Accounts { after, all } = told else { continue }
-        if (all || after is .Some(_)) && agents.is_looking(after.clone()) {
+        if (all || after is .Some(_)) && agents.is_looking(after) {
             c.waits.push((id, told))
             continue
         }

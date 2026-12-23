@@ -195,7 +195,7 @@ fn Entry.program(e: Entry, place: str) -> Option<str> needs { std.sys.Fs } {
         .Package { package } => {
             let .Some((name, _)) = named(package) else { return .None }
             if e.listed.form == .Uvx { "$place\\bin\\$name.exe" } else {
-                let about = std.sys.Fs.read_text("$place\\node_modules\\$name\\package.json") catch { _ => return .None }
+                let about = std.sys.Fs.read_text("$place\\node_modules\\$name\\package.json") catch { std.sys.IoError { .. } | std.Malformed { .. } => return .None }
                 let .Some(bin) = command(about, name) else { return .None }
                 "$place\\$bin.cmd"
             }

@@ -102,7 +102,7 @@ priv fn Talk.begins(mut t: Talk) -> str {
 priv fn Talk.ends(mut t: Talk, turn: str) { let _ = t.tells("turn/completed", "{\"turnId\":\"$turn\",\"terminal\":\"completed\"}") }
 
 priv fn recorded(name: str) -> str needs { std.sys.Fs } {
-    std.sys.Fs.read_text("../crates/muse/fixtures/$name.ndjson") catch { _ => "" }
+    std.sys.Fs.read_text("../crates/muse/fixtures/$name.ndjson") catch { std.sys.IoError { .. } | std.Malformed { .. } => "" }
 }
 
 /// Plays a recorded session. What was sent then is sent again.

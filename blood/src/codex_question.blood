@@ -50,9 +50,7 @@ priv fn file(it: crucibled.speech.Errand, kind: str) -> str {
 /// Where the JSON Schema of the answer has to be before the errand starts.
 pub fn errand_shape(it: crucibled.speech.Errand) -> str { file(it, "shape") }
 
-pub fn errand(it: crucibled.speech.Errand) -> crucibled.speech.Launch { errand_without(it, []) }
-
-/// The same without these MCP servers.
+/// One question with one answer, without these MCP servers.
 pub fn errand_without(it: crucibled.speech.Errand, servers: Vec<str>) -> crucibled.speech.Launch {
     let answer = file(it, "answer")
     crucibled.speech.Launch { arguments: arguments_of(it, servers, errand_shape(it), answer), environment: [], input: it.prompt.text.clone(), file: .Some(answer) }
@@ -67,7 +65,7 @@ pub fn errand_answer(printed: str) -> str fails { crucibled.Refusal } {
 /// The first version that can say what a thread is for is 0.150. Others would count these as the user's own.
 priv fn says_source(version: str) -> bool {
     let parts = std.text.split(version, ".")
-    let numbers: Vec<u64> = parts.map { it => std.num.parse_u64(it) catch { _ => 0 } }
+    let numbers: Vec<u64> = parts.map { it => std.num.parse_u64(it) catch { std.Malformed { .. } | std.Overflow { .. } => 0 } }
     numbers[0] > 0 || numbers.len() > 1 && numbers[1] >= 150
 }
 
@@ -120,8 +118,8 @@ test "it can change nothing and keeps nothing" {
         "--thread-source", "commit_message", "--skip-git-repo-check", "-s", "read-only", "--model", "mini", "--config", "model_reasoning_effort=\"low\"",
         "--config", "features.codex_hooks=false", "--config", "features.hooks=false", "--output-schema", "/none/shape", "--output-last-message", "/none/answer", "-",
     ]
-    assert !errand(crucibled.speech.Errand { version: .Some("0.149.3"), ..an_errand() }).arguments.contains("--thread-source")
-    assert errand(crucibled.speech.Errand { version: .Some("1.0"), ..an_errand() }).arguments.contains("--thread-source")
+    assert !errand_without(crucibled.speech.Errand { version: .Some("0.149.3"), ..an_errand() }, []).arguments.contains("--thread-source")
+    assert errand_without(crucibled.speech.Errand { version: .Some("1.0"), ..an_errand() }, []).arguments.contains("--thread-source")
 }
 
 test "servers are switched off and images come first" {
@@ -137,7 +135,7 @@ test "servers are switched off and images come first" {
 
 test "files stay out of what is studied" {
     let shape = errand_shape(an_errand())
-    assert std.text.starts_with(shape, "/none/it/shape-") && errand(an_errand()).file == Option.Some(std.text.replace(shape, "shape-", "answer-"))
+    assert std.text.starts_with(shape, "/none/it/shape-") && errand_without(an_errand(), []).file == Option.Some(std.text.replace(shape, "shape-", "answer-"))
     assert std.text.starts_with(errand_shape(crucibled.speech.Errand { purpose: .Guide, folder: "C:\\a\\it", ..an_errand() }), "C:\\a\\shape-")
 }
 

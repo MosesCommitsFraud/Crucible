@@ -125,3 +125,15 @@ fn the_layout_is_kept_and_an_older_second_line_is_taken_over() {
     };
     assert_eq!([older("nothing"), older("branch")], [(false, false, None), (true, true, None)]);
 }
+
+#[test]
+fn what_was_unfolded_in_the_list_is_so_after_a_restart() {
+    let mut before = App::new();
+    (before.list.working, before.list.settled) = (true, true);
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("window.json"), serde_json::to_vec(&before.kept()).unwrap()).unwrap();
+    let mut app = App::new();
+    assert!(!app.list.working);
+    app.remember(folder.path()).unwrap();
+    assert_eq!((app.list.working, app.list.settled, app.list.snoozed), (true, true, false));
+}

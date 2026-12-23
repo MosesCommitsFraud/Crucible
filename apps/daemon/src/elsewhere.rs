@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use crucible_agent::history::{Answer, Conversation, History, Speed, Tokens, key};
+use crucible_agent::history::{Answer, Conversation, History, Speed, Tokens, is_packed, key};
 use crucible_client::Profile;
 use crucible_proto::{Account, Elsewhere, Failure, FailureKind, KindCosts, Prices, Records, Time, Use};
 use serde::{Deserialize, Serialize};
@@ -393,14 +393,14 @@ fn read(path: &Path, source: &Source, before: Option<Conversation>) -> std::io::
     Ok(conversation)
 }
 
-/// All files of lines below a folder. One that is not there has none.
+/// All files of lines below a folder, also packed ones. One that is not there has none.
 pub fn conversations(folder: &Path, found: &mut Vec<(PathBuf, Metadata)>) {
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         // Does not follow links, so it comes to an end.
         let (path, Ok(about)) = (entry.path(), entry.metadata()) else { continue };
         if about.is_dir() {
             conversations(&path, found);
-        } else if about.is_file() && path.extension().is_some_and(|it| it == "jsonl") {
+        } else if about.is_file() && (path.extension().is_some_and(|it| it == "jsonl") || is_packed(&path)) {
             found.push((path, about));
         }
     }

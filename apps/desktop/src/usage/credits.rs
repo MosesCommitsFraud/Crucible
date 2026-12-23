@@ -83,7 +83,7 @@ pub fn line(app: &App, of: &Reported, several: bool, now: Time, look: &Look) -> 
         let button = Button::new(texts.use_credit)
             .kind(Kind::Outline)
             .size(Size::Xs)
-            .disabled(using)
+            .enabled(!using)
             .build(look, move |app: &mut App| app.spending.credits.asking = Some(asked.clone()));
         row()
             .key("banked")

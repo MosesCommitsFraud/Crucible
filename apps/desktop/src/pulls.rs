@@ -155,7 +155,7 @@ impl Pulls {
 impl App {
     /// Shows a pull request beside the list.
     pub fn view_pull(&mut self, project: ProjectId, number: u64) {
-        self.put_pull_by();
+        self.keep_viewed_pull();
         let mut before = std::mem::take(&mut self.pulls);
         let desk = before.desk.next(before.viewing.is_some_and(|it| it.0 == project));
         self.pulls = Pulls {
@@ -168,12 +168,26 @@ impl App {
             ..Pulls::default()
         };
         self.take_pull_up();
-        if let Some(link) = &self.link {
+        let of = LinkKey { project, issue: false, number };
+        let ahead = self.pull_ahead(of);
+        if let (false, Some(link)) = (self.is_ahead(of, ahead.as_ref().map(|it| it.0)), &self.link) {
             link.pull_detail(project, number);
         }
         (self.guides.listed, self.guides.details) = (false, false);
         self.guides.open.clear();
         self.look_at_guide();
+        if let Some((_, detail)) = ahead {
+            self.pulls.detail = Some(Ok(detail));
+            self.place_pull_detail();
+        }
+    }
+
+    /// What is known of the one in sight is kept for when it is opened again. The forge is asked then all the same.
+    fn keep_viewed_pull(&mut self) {
+        self.put_pull_by();
+        if let (Some((project, number)), Some(Ok(detail))) = (self.pulls.viewing, self.pulls.detail.take()) {
+            self.keep_pull_ahead(LinkKey { project, issue: false, number }, detail, 0);
+        }
     }
 
     /// Who reads the changes of others wants to see all of them.
@@ -212,7 +226,7 @@ impl App {
     }
 
     pub fn leave_pull(&mut self) {
-        self.put_pull_by();
+        self.keep_viewed_pull();
         (self.pulls.viewing, self.pulls.desk.large) = (None, false);
     }
 
@@ -238,10 +252,15 @@ impl App {
         number: u64,
         result: Result<PullDetail, Failure>,
     ) {
+        let of = LinkKey { project, issue: false, number };
+        self.heard_ahead(of);
         if let Ok(detail) = &result {
             self.own_pull_known(project, number, detail);
         }
         if !self.is_in_sight(project, number) {
+            if let Ok(detail) = result {
+                self.keep_pull_ahead(of, detail, (self.clock)());
+            }
             return;
         }
         // What is there says more than that it could not be read again.
@@ -252,6 +271,11 @@ impl App {
         if self.pulls.approval == Approval::Given {
             self.pulls.approval = Approval::None;
         }
+        self.place_pull_detail();
+    }
+
+    /// What is known of the one in sight goes where it belongs.
+    fn place_pull_detail(&mut self) {
         if self.guide_now().is_none() {
             self.look_at_guide();
         }

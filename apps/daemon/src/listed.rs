@@ -1,7 +1,7 @@
 //! What models cost by the list that LiteLLM keeps for everybody, for those the agents' own prices do not know, such as
 //! ones that came after this version. It is only fetched once such a model was used, and nothing is sent for it.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -180,14 +180,14 @@ fn models(text: &str) -> Option<Models> {
 #[derive(Default, Serialize, Deserialize)]
 struct Kept {
     at: Time,
-    models: Arc<Models>,
+    models: Models,
 }
 
 #[derive(Default)]
 struct State {
     /// The file was read.
     opened: bool,
-    kept: Kept,
+    kept: Arc<Kept>,
     tried: Time,
     /// Models that a list did not know either.
     unheard: HashSet<String>,
@@ -214,18 +214,18 @@ impl Listed {
         if !std::mem::replace(&mut state.opened, true)
             && let Ok(text) = std::fs::read(&self.file)
         {
-            state.kept = serde_json::from_slice(&text).unwrap_or_default();
+            state.kept = Arc::new(serde_json::from_slice(&text).unwrap_or_default());
         }
         state
     }
 
     /// A history that also knows the prices of the list, for models it knows none for itself.
     pub fn with(&self, history: History) -> History {
-        let (models, own) = (self.state().kept.models.clone(), history.price);
+        let (kept, own) = (self.state().kept.clone(), history.price);
         let used = self.used.clone();
         let price = move |answer: &Answer| {
             own(answer).or_else(|| {
-                let model = find(&models, &answer.model)?;
+                let model = find(&kept.models, &answer.model)?;
                 used.store(true, Ordering::Relaxed);
                 Some(model.price(answer))
             })
@@ -259,9 +259,9 @@ impl Listed {
         self.used.store(false, Ordering::Relaxed);
         let mut state = self.state();
         state.unheard = unpriced.iter().filter(|it| find(&models, it).is_none()).cloned().collect();
-        let other = *state.kept.models != models;
-        state.kept = Kept { at: now, models: Arc::new(models) };
-        let written = serde_json::to_vec(&state.kept).map_err(Into::into);
+        let other = state.kept.models != models;
+        state.kept = Arc::new(Kept { at: now, models });
+        let written = serde_json::to_vec(&*state.kept).map_err(Into::into);
         if let Err(error) = written.and_then(|it| std::fs::write(&self.file, it)) {
             log::warn!("the prices of models are not kept: {error}");
         }

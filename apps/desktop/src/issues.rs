@@ -76,13 +76,28 @@ impl Issues {
 impl App {
     /// Shows an issue beside the list.
     pub fn view_issue(&mut self, project: ProjectId, number: u64) {
+        self.keep_viewed_issue();
         let before = std::mem::take(&mut self.issues);
         let mut desk = before.desk;
         let desk = desk.next(before.viewing.is_some_and(|it| it.0 == project));
         let (creating, new_desk) = (before.creating, before.new_desk);
         let viewing = Some((project, number));
         self.issues = Issues { viewing, desk, creating, new_desk, ..Issues::default() };
-        self.ask_for_issue();
+        let ahead = self.issue_ahead(&self.issues_of(project), number);
+        let of = LinkKey { project, issue: true, number };
+        let asks = !self.is_ahead(of, ahead.as_ref().map(|it| it.0));
+        self.issues.detail = ahead.map(|it| Ok(it.1));
+        if asks {
+            self.ask_for_issue();
+        }
+    }
+
+    /// What is known of the one in sight is kept for when it is opened again. The forge is asked then all the same.
+    fn keep_viewed_issue(&mut self) {
+        if let (Some((project, number)), Some(Ok(detail))) = (self.issues.viewing, self.issues.detail.take())
+        {
+            self.keep_issue_ahead(self.issues_of(project), number, detail, 0);
+        }
     }
 
     fn ask_for_issue(&mut self) {
@@ -114,6 +129,7 @@ impl App {
     }
 
     pub fn leave_issue(&mut self) {
+        self.keep_viewed_issue();
         (self.issues.viewing, self.issues.desk.large) = (None, false);
     }
 
@@ -132,7 +148,11 @@ impl App {
     }
 
     pub fn issue_detail_known(&mut self, of: &IssuesOf, number: u64, found: Result<IssueDetail, Failure>) {
+        self.heard_ahead(LinkKey { project: of.project, issue: true, number });
         if !self.is_issue_in_sight(of, number) {
+            if let (Ok(detail), true) = (found, self.issues_of(of.project) == *of) {
+                self.keep_issue_ahead(of.clone(), number, detail, (self.clock)());
+            }
             return;
         }
         self.issues.refreshing = false;

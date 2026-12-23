@@ -532,6 +532,7 @@ pub struct App {
     /// What the page of a project lists. `None` where a new thread starts.
     pub listed: Option<Listed>,
     pub pulls: Pulls,
+    pub ahead: crate::ahead::Ahead,
     pub history: crate::history::History,
     pub stand: crate::stand::Stand,
     pub releases: crate::releases::Releases,
@@ -871,6 +872,7 @@ impl App {
             all_waiting: false,
             listed: None,
             pulls: Pulls::default(),
+            ahead: crate::ahead::Ahead::default(),
             history: crate::history::History::default(),
             stand: crate::stand::Stand::default(),
             releases: crate::releases::Releases::default(),
@@ -1245,6 +1247,7 @@ impl App {
         self.keep_inbox(now);
         self.keep_pulls(now, tx);
         self.keep_issues(now, tx);
+        self.keep_ahead(now, tx);
         self.keep_news(now, tx);
         self.keep_lists(now, tx);
         self.keep_guides(now, tx);

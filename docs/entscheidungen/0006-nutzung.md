@@ -68,5 +68,5 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 
 - Limits von OpenCode, sobald es sie meldet.
 - Was Claude Code oder Codex gelöscht haben, bevor Crucible es zum ersten Mal las, fehlt.
-- Die Nutzung von OpenCode außerhalb von Crucible.
+- Die Nutzung von OpenCode und Antigravity außerhalb von Crucible. Antigravity schreibt sie in eigene Datenbanken, deren Aufbau es nicht beschreibt.
 - Aufteilung nach Rolle im Team und nach Rechner (Plan 7.5).

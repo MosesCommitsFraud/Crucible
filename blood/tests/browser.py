@@ -226,7 +226,7 @@ def watch(d):
         d.does(5, "key", key=key, code=code, number=at, modifiers=held)
     d.sees(5, "copied")
     d.client.send(b"no input at all", 5)
-    d.does(5, "size", width=390, height=700, scale=2.0, mobile=True)
+    d.does(5, "size", width=391, height=701, scale=1.25, mobile=True)
     d.does(5, "scheme", dark=True)
     d.does(5, "scheme", dark=None)
     d.does(5, "find", words="there")

@@ -77,8 +77,11 @@ priv fn Hands.resize(h: Hands, mut f: Flow, b: Browsers) needs { crucibled.win.S
     f.tell(b, h.reach, "Page.stopScreencast", "{}")
     // Without a size, Chromium makes the pictures one pixel a point.
     let scale = if h.size.2 < 0.5 { 0.5 } else if h.size.2 > 2.0 { 2.0 } else { h.size.2 }
-    h.ask(mut f, b, "Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":80,\"everyNthFrame\":1,\"maxWidth\":${width.to_f64() * scale},\"maxHeight\":${height.to_f64() * scale}}")?
+    h.ask(mut f, b, "Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":80,\"everyNthFrame\":1,\"maxWidth\":${whole(width, scale)},\"maxHeight\":${whole(height, scale)}}")?
 }
+
+/// Chromium takes whole numbers only, and a screen at 125 % does not give any.
+priv fn whole(side: u64, scale: f64) -> u64 { (side.to_f64() * scale).round().to_u64() }
 
 /// Goes back or forward in the history, if there is something.
 fn Flow.go_by(mut f: Flow, b: Browsers, reach: Reach, by: i64) -> bool needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {

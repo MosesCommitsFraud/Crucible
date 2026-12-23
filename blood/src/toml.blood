@@ -1,0 +1,267 @@
+/// Settings written as TOML, such as those of Codex, turned into JSON. A text that is none gives nothing.
+namespace crucibled.toml
+
+@derive(std.Eq, Copy)
+priv enum Kind { Json, List, Table }
+/// `parts` are the places of what is in it, in [[Reader.all]]. Those of a list have no names.
+priv struct Node { kind: Kind, json: str, parts: Vec<(str, u64)> }
+priv struct Broken {}
+priv struct Reader { text: str, at: u64, all: Vec<Node> }
+
+/// The whole text as an object of JSON, with its names sorted.
+pub fn json(text: str) -> Option<str> {
+    let r = Reader { text: std.text.replace(text, "\r\n", "\n"), at: 0, all: [] }
+    try {
+        let whole = r.new(.Table, "")
+        r.read(whole)?
+        .Some(r.written(whole))
+    } catch { Broken { .. } => .None }
+}
+
+priv fn Reader.new(mut r: Reader, kind: Kind, json: str) -> u64 {
+    r.all.push(Node { kind, json: json.clone(), parts: [] })
+    r.all.len() - 1
+}
+
+priv fn Reader.written(r: Reader, node: u64) -> str {
+    let it = r.all[node]
+    if it.kind == .Json { return it.json.clone() }
+    let parts: Vec<(str, str)> = []
+    for part in it.parts { parts.push((part.0.clone(), r.written(part.1))) }
+    if it.kind == .List { return crucibled.wire.list(parts.map { one => one.1.clone() }) }
+    parts.sort_by { one, other => std.Ord.cmp(one.0, other.0) }
+    crucibled.wire.object(parts)
+}
+
+/// The byte that comes next, or 0 at the end.
+priv fn Reader.next(r: Reader) -> u8 { if r.at < r.text.len() { r.text.byte(r.at) } else { 0 } }
+priv fn Reader.begins(r: Reader, with: str) -> bool { r.at + with.len() <= r.text.len() && r.text[r.at..r.at + with.len()] == with }
+
+priv fn Reader.takes(mut r: Reader, it: u8) -> bool {
+    if r.next() != it { return false }
+    r.at += 1
+    true
+}
+
+priv fn Reader.space(mut r: Reader) { while r.next() == ' ' || r.next() == '\t' { r.at += 1 } }
+
+/// Space, lines without anything in them and remarks.
+priv fn Reader.blank(mut r: Reader) {
+    loop {
+        r.space()
+        if r.next() == '#' { while r.at < r.text.len() && r.next() != '\n' { r.at += 1 } }
+        if !r.takes('\n') { return }
+    }
+}
+
+/// Nothing more may stand on the line.
+priv fn Reader.ends(mut r: Reader) fails { Broken } {
+    r.space()
+    if r.at < r.text.len() && r.next() != '\n' && r.next() != '#' { fail Broken {} }
+}
+
+priv fn Reader.read(mut r: Reader, whole: u64) fails { Broken } {
+    let table = whole
+    loop {
+        r.blank()
+        if r.at >= r.text.len() { return }
+        if r.takes('[') {
+            let many = r.takes('[')
+            let names = r.names()?
+            if !r.takes(']') || many && !r.takes(']') { fail Broken {} }
+            table = r.enter(whole, names, many)?
+        } else {
+            let names = r.names()?
+            if !r.takes('=') { fail Broken {} }
+            r.space()
+            let value = r.value()?
+            r.put(table, names, value)?
+        }
+        r.ends()?
+    }
+}
+
+/// Names with points between them.
+priv fn Reader.names(mut r: Reader) -> Vec<str> fails { Broken } {
+    let all: Vec<str> = []
+    loop {
+        r.space()
+        let from = r.at
+        if r.next() == '"' || r.next() == '\'' { all.push(r.line()?) } else {
+            while std.text.is_ascii_alnum(r.next()) || r.next() == '_' || r.next() == '-' { r.at += 1 }
+            if r.at == from { fail Broken {} }
+            all.push(r.text[from..r.at].clone())
+        }
+        r.space()
+        if !r.takes('.') { return all }
+    }
+}
+
+priv fn Reader.value(mut r: Reader) -> u64 fails { Broken } {
+    let next = r.next()
+    if next == '"' || next == '\'' {
+        let text = if r.begins("\"\"\"") || r.begins("'''") { r.lines()? } else { r.line()? }
+        return r.new(.Json, std.json.encode(text))
+    }
+    if r.takes('[') {
+        let list = r.new(.List, "")
+        loop {
+            r.blank()
+            if r.takes(']') { return list }
+            let value = r.value()?
+            r.all[list].parts.push(("", value))
+            r.blank()
+            if !r.takes(',') && r.next() != ']' { fail Broken {} }
+        }
+    }
+    if r.takes('{') {
+        let table = r.new(.Table, "")
+        loop {
+            r.blank()
+            if r.takes('}') { return table }
+            let names = r.names()?
+            if !r.takes('=') { fail Broken {} }
+            r.space()
+            let value = r.value()?
+            r.put(table, names, value)?
+            r.blank()
+            if !r.takes(',') && r.next() != '}' { fail Broken {} }
+        }
+    }
+    let from = r.at
+    while r.at < r.text.len() && !std.text.contains(",]}#\n", r.text[r.at..r.at + 1]) { r.at += 1 }
+    let word = std.text.trim(r.text[from..r.at])
+    if word == "" { fail Broken {} }
+    if word == "true" || word == "false" { return r.new(.Json, word) }
+    let plain = std.text.replace(word, "_", "")
+    if std.text.starts_with(plain, "+") { plain = plain[1..plain.len()].clone() }
+    if crucibled.wire.parsed(plain).root().as_f64() is .Some(_) { return r.new(.Json, plain) }
+    // A date, or a number that JSON has no way to write.
+    let first = word.byte(0)
+    let odd = std.text.contains(word, "-") || std.text.contains(word, ":") || ["0x", "0o", "0b"].any({ it => std.text.starts_with(word, it) })
+    if first >= '0' && first <= '9' && odd || ["inf", "+inf", "-inf", "nan", "+nan", "-nan"].any({ it => it == word }) { return r.new(.Json, std.json.encode(word)) }
+    fail Broken {}
+}
+
+/// A text on one line.
+priv fn Reader.line(mut r: Reader) -> str fails { Broken } {
+    let mark = r.next()
+    r.at += 1
+    let made = std.bytes.Bytes.new()
+    loop {
+        let it = r.next()
+        if r.at >= r.text.len() || it == '\n' { fail Broken {} }
+        r.at += 1
+        if it == mark { return text_of(made)? }
+        if it == '\\' && mark == '"' { r.escaped(mut made)? } else { made.push_byte(it) }
+    }
+}
+
+/// A text of several lines.
+priv fn Reader.lines(mut r: Reader) -> str fails { Broken } {
+    let mark = r.next()
+    let end = if mark == '"' { "\"\"\"" } else { "'''" }
+    r.at += 3
+    let _ = r.takes('\n')
+    let made = std.bytes.Bytes.new()
+    loop {
+        if r.at >= r.text.len() { fail Broken {} }
+        if r.begins(end) {
+            r.at += 3
+            // Up to two of them may stand right before the end.
+            while r.takes(mark) { made.push_byte(mark) }
+            return text_of(made)?
+        }
+        let it = r.next()
+        r.at += 1
+        if it != '\\' || mark != '"' {
+            made.push_byte(it)
+            continue
+        }
+        let before = r.at
+        r.space()
+        if r.next() == '\n' { while r.next() == '\n' || r.next() == ' ' || r.next() == '\t' { r.at += 1 } } else {
+            r.at = before
+            r.escaped(mut made)?
+        }
+    }
+}
+
+/// What a backslash stands before.
+priv fn Reader.escaped(mut r: Reader, mut made: std.bytes.Bytes) fails { Broken } {
+    let it = r.next()
+    r.at += 1
+    if it == 'e' { return made.push_byte(0x1b) }
+    let length: u64 = if it == 'u' { 4 } else if it == 'U' { 8 } else if it == 'x' { 2 } else { 0 }
+    if length == 0 {
+        made.push_byte(match it { 'b' => 8, 't' => 9, 'n' => 10, 'f' => 12, 'r' => 13, '"' => '"', '\\' => '\\', _ => fail Broken {} })
+        return
+    }
+    if r.at + length > r.text.len() { fail Broken {} }
+    let code = 0u32
+    for i in 0..length {
+        let it = r.text.byte(r.at + i)
+        let digit = if it >= '0' && it <= '9' { it - '0' } else if it >= 'a' && it <= 'f' { it - 'a' + 10 } else if it >= 'A' && it <= 'F' { it - 'A' + 10 } else { fail Broken {} }
+        if code >= 0x1000_0000 { fail Broken {} }
+        code = code * 16 + digit.to_u32()
+    }
+    r.at += length
+    if code > 0x10_FFFF || code >= 0xD800 && code < 0xE000 { fail Broken {} }
+    made.push_str(std.text.from_scalar(code))
+}
+
+priv fn text_of(made: std.bytes.Bytes) -> str fails { Broken } { std.text.from_utf8_slice(made.view_of()) catch { _ => fail Broken {} } }
+
+priv fn Reader.part(r: Reader, node: u64, name: str) -> Option<u64> {
+    for it in r.all[node].parts { if it.0 == name { return .Some(it.1) } }
+    .None
+}
+
+/// The table of that name, or the last one if there are many. It is made if there is none.
+priv fn Reader.below(mut r: Reader, table: u64, name: str) -> u64 fails { Broken } {
+    let .Some(found) = r.part(table, name) else {
+        let made = r.new(.Table, "")
+        r.all[table].parts.push((name.clone(), made))
+        return made
+    }
+    let last = if r.all[found].kind == .List && r.all[found].parts.len() > 0 { r.all[found].parts[r.all[found].parts.len() - 1].1 } else { found }
+    if r.all[last].kind != .Table { fail Broken {} }
+    last
+}
+
+/// The table whose head was read, or the next one of many.
+priv fn Reader.enter(mut r: Reader, whole: u64, path: Vec<str>, many: bool) -> u64 fails { Broken } {
+    let at = whole
+    for i in 0..path.len() {
+        if !many || i + 1 < path.len() {
+            at = r.below(at, path[i])?
+            continue
+        }
+        let list = r.part(at, path[i]) ?? r.new(.List, "")
+        if r.all[list].kind != .List { fail Broken {} }
+        if r.part(at, path[i]) is .None { r.all[at].parts.push((path[i].clone(), list)) }
+        at = r.new(.Table, "")
+        r.all[list].parts.push(("", at))
+    }
+    at
+}
+
+/// Writes a value in its place, which must be free.
+priv fn Reader.put(mut r: Reader, table: u64, path: Vec<str>, value: u64) fails { Broken } {
+    let at = table
+    for i in 0..path.len() - 1 { at = r.below(at, path[i])? }
+    let name = path[path.len() - 1]
+    if r.part(at, name) is .Some(_) { fail Broken {} }
+    r.all[at].parts.push((name.clone(), value))
+}
+
+test "tables, lists and texts are read" {
+    assert json("a = 1 # one\n[b.\"c d\"]\ne = ['x', \"y\\n\\u00e9\", ]\nf.g = true\n") == Option.Some("{\"a\":1,\"b\":{\"c d\":{\"e\":[\"x\",\"y\\né\"],\"f\":{\"g\":true}}}}")
+    assert json("[[a]]\nb = {c = 1_000, d = {}}\n[[a]]\n[a.e]\nf = 1979-05-27\n") == Option.Some("{\"a\":[{\"b\":{\"c\":1000,\"d\":{}}},{\"e\":{\"f\":\"1979-05-27\"}}]}")
+    assert json("a = \"\"\"\none \\\n   two\"\"\"\nb = '''C:\\x'''\n") == Option.Some("{\"a\":\"one two\",\"b\":\"C:\\\\x\"}")
+    assert json("") == Option.Some("{}")
+}
+
+test "what is no TOML gives nothing" {
+    for it in ["a", "a = ", "a = b", "[a", "a = 1 b = 2", "a = 1\na = 2", "a = \"x", "a = \"\\q\"", "a = 1\n[a]\n", "a = [1 2]"] { assert json(it) is .None }
+}

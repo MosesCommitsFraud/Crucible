@@ -39,14 +39,12 @@ def is_probe(noted):
 
 
 def plain(noted):
-    """Without Crucible's own tools, which only the daemon in Rust has."""
+    """Without what differs in how it is written."""
     told = noted.get("told")
     if not told:
         config = noted["variables"].get("OPENCODE_CONFIG_CONTENT")
         noted["variables"]["OPENCODE_CONFIG_CONTENT"] = config and json.loads(config)
         return noted
-    if told["path"] == "/api/experimental/mcp/crucible":
-        return None
     if told["path"].endswith("/instructions/entries/crucible"):
         told["body"] = told["body"]["value"][:40]
     if told["path"].endswith("/environment"):
@@ -59,7 +57,7 @@ def plain(noted):
 def story(d):
     def even(it, key=""):
         if isinstance(it, str):
-            it = it.replace(os.path.join(ROOT, d.name), "<root>").replace(json.dumps(os.path.join(ROOT, d.name))[1:-1], "<root>")
+            it = it.replace(d.served, "<crucible>").replace(os.path.join(ROOT, d.name), "<root>").replace(json.dumps(os.path.join(ROOT, d.name))[1:-1], "<root>")
             it = re.sub(r"msg_crucible_[0-9a-f]+", lambda found: d.names.setdefault(found[0], "message %d" % len(d.names)), it)
         return old(it, key)
 

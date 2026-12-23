@@ -17,8 +17,15 @@ pub enum Known {
     Registered(Vec<str>),
     Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
     Dropped(crucibled.storage.Dropped),
+    /// A tool that an agent uses, with what the loop found out for it.
+    Tool { thread: str, name: str, given: str, extra: str },
     Bygone(crucibled.bygone.Asked),
     Files(Vec<crucibled.model.Attachment>),
+    /// The MCP servers that are set up.
+    Servers(Vec<crucibled.mcp.Setup>),
+    Homes(crucibled.mcp.Homes),
+    /// An agent whose folders are looked into for its skills, and the folder of the project.
+    Skills { account: str, project: Option<str>, agent: Option<(crucibled.speech.Kind, crucibled.speech.Place)>, root: Option<str> },
 }
 
 priv const NO_ID: crucibled.Refusal = crucibled.Refusal { kind: "invalid", message: "malformed control message: an id is none" }
@@ -35,7 +42,7 @@ pub const MOST: u64 = 8
 pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: Option<str>, common: crucibled.common.Common, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand>
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     let known: Known = match asked.call {
-        "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" | "installs" | "listening" | "end_program" => .Nothing,
+        "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" | "installs" | "listening" | "end_program" | "answer_secret" => .Nothing,
         "install" => {
             // From now on, it is being updated.
             crucibled.installs.begin(common, asked.message.field("provider")?.as_str()?)?
@@ -56,11 +63,24 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: 
             let (project, root) = ("", "")
             if asked.call != "known_projects" {
                 let named = asked.message.field("project")?.as_str()?
-                project = crucibled.model.id(named) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id is none") }
+                project = crucibled.model.id(named) catch { std.Malformed { .. } => fail NO_ID.clone() }
                 root = engine.project_place(project)?.folder.clone()
             }
             let place = agents.temporary()
             .Bygone(crucibled.bygone.Asked { workers: agents.workers(), project, root, home: engine.home.clone(), temporary: place })
+        },
+        "mcp_states" | "mcp_sign_in" | "mcp_signed_in" | "mcp_sign_out" => .Servers(engine.mcp.all.clone()),
+        "mcp_found" => .Homes(agents.homes()),
+        "skills" => {
+            let account = asked.message.field("account")?.as_str()?
+            let project = asked.message.opt_str("project")?
+            let root: Option<str> = .None
+            if project.clone() is .Some(it) {
+                let id = crucibled.model.id(it) catch { std.Malformed { .. } => fail NO_ID.clone() }
+                project = .Some(id.clone())
+                root = try { .Some(engine.project_place(id)?.folder.clone()) } catch { crucibled.Refusal { .. } => .None }
+            }
+            .Skills { agent: agents.whereabouts(account), account, project, root }
         },
         "move_thread" | "switch_thread" | "skip_setup" | "hand_out" | "take_over" | "reach_repository" | "create_project" => .Nothing,
         "clone_project" | "clone_beside" => {
@@ -93,12 +113,22 @@ pub fn Errand.look(all: Vec<crucibled.watch.Look>) -> Errand {
     Errand { client: 0, id: 0, call: "look_at_pulls", payload: std.bytes.Bytes.new(), known: .Looks(all.clone()) }
 }
 
+/// Has the sign-ins to these MCP servers made new, which end soon.
+pub fn Errand.renew(all: Vec<crucibled.mcp.Setup>) -> Errand {
+    Errand { client: 0, id: 0, call: "renew_mcp", payload: std.bytes.Bytes.new(), known: .Servers(all.clone()) }
+}
+
 /// Something that nobody asked for.
 pub fn Errand.own(call: str) -> Errand { Errand { client: 0, id: 0, call: call.clone(), payload: std.bytes.Bytes.new(), known: .Nothing } }
 
 /// The worktree of a thread that is gone goes too, if nothing is lost with it.
 pub fn Errand.drop(it: crucibled.storage.Dropped) -> Errand {
     Errand { client: 0, id: 0, call: "drop_worktree", payload: std.bytes.Bytes.new(), known: .Dropped(it.clone()) }
+}
+
+/// What an agent wants to know or have done that takes long.
+pub fn Errand.tool(client: u64, id: u64, thread: str, name: str, given: str, extra: str) -> Errand {
+    Errand { client, id, call: "use_tool", payload: std.bytes.Bytes.new(), known: .Tool { thread: thread.clone(), name: name.clone(), given: given.clone(), extra: extra.clone() } }
 }
 
 /// One of them. Ends when there is nothing more to be done and nothing will come.
@@ -165,6 +195,8 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "look_at_pulls" => if e.known is .Looks(all) && all.len() > 0 {
             return .Looked { thread: all[0].thread.clone(), seen: all[0].seen(common), rest: all[1..all.len()].to_vec() }
         },
+        "answer_secret" => crucibled.messages.said(mut out, e.id, "accepted", [("seq", "${crucibled.own.answer_secret(common, asked)?}")])?,
+        "use_tool" => { if e.known is .Tool { thread, name, given, extra } { crucibled.own.errand(common, thread, name, given, extra, e.id, mut out)? } },
         "last_storage" => crucibled.storage.said(common, mut out, e.id)?,
         "storage" => {
             crucibled.storage.measure(common)?
@@ -266,6 +298,18 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             crucibled.messages.said(mut out, e.id, "installs", [("installs", std.json.encode(crucibled.installs.list(common, false)?))])?
         },
         "renew" => crucibled.installs.renew(common)?,
+        "mcp_states" | "mcp_sign_in" | "mcp_signed_in" | "mcp_sign_out" => { if e.known is .Servers(all) { crucibled.mcp.answer(common, all, e.call, e.id, asked, mut out)? } },
+        "renew_mcp" => { if e.known is .Servers(all) { let _ = crucibled.mcp.tokens(common, all)? } },
+        "mcp_found" => { if e.known is .Homes(homes) { crucibled.messages.said(mut out, e.id, "mcp_found", [("servers", std.json.encode(crucibled.mcp.found(homes)))])? } },
+        "skills" => {
+            let .Skills { account, project, agent, root } = e.known else { return .Nothing }
+            let found: Vec<crucibled.model.Skill> = []
+            if agent is .Some((kind, place)) {
+                found = match kind { .Claude => crucibled.claude.skills(place, root), .Codex => crucibled.codex.skills(place, root), _ => [] }
+            }
+            let .Brings(all) = common.ask(.Brings { account: account.clone(), project: project.clone(), found })? else { fail crucibled.Refusal.because(.Stopping) }
+            crucibled.messages.said(mut out, e.id, "skills", all)?
+        },
         "tidy" => crucibled.rounds.tidy(common)?,
         "measure" => crucibled.storage.measure(common)?,
         "drop_worktree" => { if e.known is .Dropped(it) { crucibled.storage.drop(common, it) } },
@@ -275,7 +319,7 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
                 let all: Vec<str> = []
                 while list.next_elem()? is .Some(it) {
                     let id = it.as_str()?
-                    all.push(crucibled.model.id(id) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id is none") })
+                    all.push(crucibled.model.id(id) catch { std.Malformed { .. } => fail NO_ID.clone() })
                 }
                 among = .Some(all)
             }

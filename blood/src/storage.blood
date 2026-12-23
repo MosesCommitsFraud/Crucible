@@ -431,3 +431,35 @@ pub fn remove_leftover(common: crucibled.common.Common, path: str, discard: bool
     if !common.owners()?.is_left_over(path) { fail crucibled.Refusal.because(.NoWorktree) }
     crucibled.unsaved.remove_leftover(path, discard)?
 }
+
+/// Said to an agent.
+pub fn sized(bytes: u64) -> str {
+    if bytes >= 1_000_000_000 {
+        let tenths = (bytes + 50_000_000) / 100_000_000
+        return "${tenths / 10}.${tenths % 10} GB"
+    }
+    if bytes >= 1_000_000 { "${bytes / 1_000_000} MB" } else { "${bytes / 1000} kB" }
+}
+
+/// What was measured last, with the build folders of the thread only.
+pub fn said_to(common: crucibled.common.Common, thread: str) -> str { common.stored.with { mut it => it.for_thread(thread) } }
+
+priv fn Stored.for_thread(s: Stored, thread: str) -> str {
+    let all = [if s.free is .Some(free) { "Free where the projects are: ${sized(free)}." } else { "How much is free is not known." }].to_vec()
+    for it in s.folders {
+        if !it.threads.contains(thread) { continue }
+        all.push("- ${it.path}: ${sized(it.bytes)}${if it.threads.len() > 1 { ", shared with other threads, so it stays" } else { "" }}")
+    }
+    if all.len() == 1 { all.push("This thread's folder has no build folder.") }
+    std.text.join(all, "\n")
+}
+
+/// Who works in the folder of a build folder that was measured.
+pub fn threads_at(common: crucibled.common.Common, path: str) -> Option<Vec<str>> {
+    common.stored.with { mut it => it.threads_at(path) }
+}
+
+priv fn Stored.threads_at(s: Stored, path: str) -> Option<Vec<str>> {
+    for it in s.folders { if it.path == path { return .Some(it.threads.clone()) } }
+    .None
+}

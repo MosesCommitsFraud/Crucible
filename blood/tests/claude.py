@@ -272,6 +272,8 @@ def message(line):
     if first == "brings":
         more = {"skills": ["deploy"], "tools": ["Read", "mcp__docs__find"], "mcp_servers": [{"name": "docs", "status": "connected"}, {"name": "web", "status": "failed", "error": "no"}],
                 "plugins": [{"name": "notes", "path": "C:\\x\\cache\\market\\notes\\1"}]}
+    if first.startswith("servers "):
+        more = {"mcp_servers": [{"name": name, "status": status} for name, status in (it.rsplit(":", 1) for it in first[8:].split(","))]}
     say(type="system", subtype="init", session_id=SESSION, **more)
     if first == "tools":
         tools()
@@ -414,6 +416,9 @@ def main():
         elif line["type"] == "control_request":
             request, answer = line["request"]["subtype"], {}
             if request == "initialize":
+                if "STAND_IN_BEGINS" in os.environ:
+                    with open("begins", "a") as file:
+                        print(json.dumps(line["request"], sort_keys=True), file=file)
                 models = [{"value": "default", "displayName": "Default"},
                           {"value": "best", "displayName": "Best", "supportsEffort": True, "supportedEffortLevels": ["low", "high"], "supportsFastMode": True},
                           {"value": "claude-opus-4-6", "displayName": "Opus", "supportsThinkingOff": True}]

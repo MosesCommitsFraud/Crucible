@@ -20,7 +20,7 @@ def is_probe(noted):
 
 
 def plain(noted):
-    """Without Crucible's own tools, which only the daemon in Rust has, and where the extension is."""
+    """Without where the extension is, and what differs in how it is written."""
     # One that is ended at once may not get to read these any more.
     if noted.get("told", {}).get("id") in ("crucible-3", "crucible-4"):
         return None
@@ -29,7 +29,6 @@ def plain(noted):
         arguments[arguments.index("--extension") + 1] = "a file"
     if noted.get("variables", {}).get("CRUCIBLE_PI"):
         said = json.loads(noted["variables"]["CRUCIBLE_PI"])
-        said["servers"] = [it for it in said["servers"] if it["name"] != "crucible"]
         said["note"] = said["note"][:40]
         noted["variables"] = said
     return noted

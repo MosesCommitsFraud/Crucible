@@ -75,6 +75,7 @@ priv fn Hands.take(mut h: Hands, client: u64, asked: crucibled.messages.Asked, p
 /// Does what the engine wants to have done. What needs Git goes to the workers first.
 pub fn Hands.work(mut h: Hands, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    for it in move std.mem.take(mut engine.own.errands) { h.errands.push(it) }
     for it in move std.mem.take(mut engine.dropped) { h.errands.push(crucibled.errands.Errand.drop(it)) }
     for folder in move std.mem.take(mut engine.trash) { let _ = h.desk.add(crucibled.desk.Place { folder }, .Change, .Clear) }
     while (engine.todo.len() > 0 || engine.moments.len() > 0) && !engine.broken {
@@ -105,7 +106,14 @@ priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, mut engine: cr
             let (text, attachments) = engine.first_message(thread, turn)
             h.prepare(thread, turn, text, attachments, engine)
         },
+        // One of Crucible's own questions. Its agent knows it only as a tool that takes its time.
+        .Answer { native, answer, .. } => engine.own.heard(native, answer),
+        .Remember { thread, tool } => {
+            crucibled.own.remember(mut engine, thread, tool)
+            true
+        },
         .Forget { thread, folder, workdir } => {
+            engine.mcp.forget(thread)
             h.desk.forget(crucibled.desk.Place { folder: folder.clone(), thread: thread.clone() }, workdir)
             true
         },
@@ -134,6 +142,12 @@ pub fn Hands.read(mut h: Hands, common: crucibled.common.Common, mut agents: cru
     if wanted.len() == 0 || h.asking { return }
     h.asking = true
     h.errands.push(crucibled.errands.Errand.read(wanted))
+}
+
+/// Has the sign-ins to MCP servers made new that end soon.
+pub fn Hands.renew(mut h: Hands, engine: crucibled.engine.Engine) needs { std.sys.Clock } {
+    let ending = engine.mcp.ending(crucibled.engine.now())
+    if ending.len() > 0 { h.errands.push(crucibled.errands.Errand.renew(ending)) }
 }
 
 /// Makes the folder ready first, if there is something to do in it.
@@ -278,6 +292,20 @@ pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals
                 h.desk.done(number)
                 .Done
             },
+            .Run { body } => .Number(crucibled.own.run_for(mut engine, body)?),
+            .Wish { request } => .Wish(crucibled.own.wish_of(engine.state, request)?),
+            .Talk { thread } => {
+                let (among, fresh) = crucibled.own.talk(mut engine, thread)?
+                .Talk { among, fresh }
+            },
+            .Letter { thread, given, files } => .Text(crucibled.own.letter(mut engine, thread, given, files)?),
+            .Siblings { thread, given, found } => .Text(crucibled.own.siblings_said(engine.state, thread, given, found)),
+            .Grants => .Grants(engine.mcp.grants.clone()),
+            .Grant { key, grant, fresh } => {
+                let _ = engine.mcp.give(key, grant, fresh)?
+                .Done
+            },
+            .Brings { account, project, found } => .Brings(engine.mcp.brings(account, project, found)),
         }
     } catch {
         crucibled.Refusal { kind, message, reason } => crucibled.Refusal { kind, message, reason },

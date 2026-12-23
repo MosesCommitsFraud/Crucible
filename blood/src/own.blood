@@ -1,0 +1,247 @@
+/// Crucible's own tools, which every agent gets over MCP for its own thread. `crucible mcp` serves them, and the daemon
+/// decides what a token may do. As in Rust (`apps/daemon/src/own.rs`).
+namespace crucibled.own
+
+/// The groups of tools, which the user can switch off each. `browser-logins` is no tool, but a permission.
+priv const GROUPS: [str; 16] = [
+    "threads", "thread-control", "projects", "mcp-control", "agents", "machine", "machines", "storage", "models", "model-control", "vms",
+    "vm-control", "forge", "forge-write", "browser", "browser-logins",
+]
+/// The groups that change something on the computer or for others to see: off until the user switches them on.
+priv const OPT_IN: [str; 6] = ["mcp-control", "model-control", "vm-control", "forge-write", "browser", "browser-logins"]
+/// The groups whose tools an agent needs seldom: not listed until it finds them with `find_tools`, to keep what it reads
+/// at the start short.
+priv const RARE: [str; 9] = [
+    "thread-control", "projects", "mcp-control", "storage", "vms", "vm-control", "model-control", "forge-write", "browser",
+]
+
+/// The groups whose tools this daemon has. The others are neither listed nor found, and a call is told that there is no
+/// such tool. Whoever adds one of them names it here, sees to it in [[group]] and [[carry_out]], and that is all.
+/// GAP: `machines`, `models`, `model-control`, `vms`, `vm-control`, `forge`, `forge-write` and `browser`.
+priv const THERE: [str; 7] = ["threads", "storage", "thread-control", "projects", "mcp-control", "agents", "machine"]
+
+priv fn is_there(tool: str) -> bool { among(THERE, group(tool)) }
+
+priv fn among(all: [str], it: str) -> bool {
+    for one in all { if one == it { return true } }
+    false
+}
+
+/// The group a tool belongs to.
+fn group(tool: str) -> str {
+    match tool {
+        "rename_thread" | "about_thread" | "list_threads" | "find_tools" | "request_secret" | "tell_user" => "threads",
+        "list_projects" | "change_project" => "projects",
+        "mcp_servers" => "mcp-control",
+        "thread_worktree" | "thread_start" | "thread_change" | "thread_queue" => "thread-control",
+        "machine_status" => "machine",
+        "local_models" => "models",
+        "list_vms" => "vms",
+        "vm_control" => "vm-control",
+        "storage_status" | "clean_build_folder" => "storage",
+        "model_load" | "model_unload" | "llama_server_start" | "llama_server_stop" => "model-control",
+        "list_issues" | "read_issue" | "list_pull_requests" | "read_pull_request" | "read_check_log" | "read_pull_request_guide" => "forge",
+        "write_pull_request_guides" | "link_pull_request" | "unlink_pull_request" | "link_issue" | "unlink_issue" => "forge",
+        "create_issue" | "change_issue" | "comment" | "open_pull_request" | "change_pull_request" => "forge-write",
+        "review_pull_request" | "merge_pull_request" | "rerun_check" | "watch_pull_request" => "forge-write",
+        _ => if std.text.starts_with(tool, "browser_") { "browser" } else { "agents" },
+    }
+}
+
+/// What the daemon knows for the tools. Only the loop has it.
+pub struct Own {
+    folder: str,
+    /// The program that serves the tools to the agents, if it is there.
+    pub program: Option<str>,
+    pub version: str,
+    pub started: u64,
+    /// What each thread's sessions say who they are with. A token stays while the daemon runs, so that a session that has
+    /// it can go on.
+    tokens: std.Map<str, str>,
+    /// The tools of rare groups that a thread's agent found.
+    found: std.Map<str, Vec<str>>,
+    /// The groups that the user switched off, and those of [[OPT_IN]] that they switched on.
+    priv off: Vec<str>,
+    priv on: Vec<str>,
+    leaves: Vec<Leave>,
+    pub tasks: Tasks,
+    /// How often the chain of messages was passed on that a thread got last.
+    hops: std.Map<str, u64>,
+    /// The advisor of a thread, and how often it was asked since the user wrote.
+    advisors: std.Map<str, (str, u64)>,
+    pub quiet: Quiet,
+    /// What a thread is to do at the end of this turn.
+    afterwards: std.Map<str, (str, Afterwards)>,
+    waiting: Vec<Waiting>,
+    /// What the user said to Crucible's own questions, by the request.
+    answers: Vec<(str, crucibled.model.Answer)>,
+    /// What others are to look at, and answers for clients.
+    pub errands: Vec<crucibled.errands.Errand>,
+    pub done: Vec<(u64, std.bytes.Bytes)>,
+    ids: crucibled.model.Ids,
+}
+
+fn Own.new_id(mut o: Own) -> str needs { std.sys.Clock, std.sys.Random } {
+    o.ids.renew()
+    o.ids.next()
+}
+
+/// Leave to use a tool without asking, for the agents of an account in a project.
+@derive(std.Json, std.Eq)
+pub struct Leave { pub project: str, pub account: str, pub tool: str }
+
+priv const OFF_FILE: str = "tool-groups-off.json"
+priv const ON_FILE: str = "tool-groups-on.json"
+priv const LEAVES_FILE: str = "tool-leaves.json"
+
+/// What is in a file of the daemon, if it can be read.
+fn kept(folder: str, name: str) -> Option<str> needs { std.sys.Fs } { try { .Some(std.sys.Fs.read_text("$folder\\$name")?) } catch { _ => .None } }
+
+/// Keeps it whole or not at all.
+fn keep(folder: str, name: str, text: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    std.sys.Fs.write_atomic("$folder\\$name", crucibled.bytes_of(text).view_of()) catch {
+        std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "could not keep it: $kind" },
+    }
+}
+
+priv fn names(folder: str, name: str) -> Vec<str> needs { std.sys.Fs } {
+    let .Some(text) = kept(folder, name) else { return [] }
+    try { std.json.decode<Vec<str>>(text)? } catch { std.json.Bad { .. } => [] }
+}
+
+pub fn Own.open(folder: str) -> Own needs { std.sys.Fs } {
+    let leaves: Vec<Leave> = if kept(folder, LEAVES_FILE) is .Some(text) { try { std.json.decode<Vec<Leave>>(text)? } catch { std.json.Bad { .. } => [] } } else { [] }
+    Own {
+        folder: folder.clone(), program: .None, version: "", started: 0, tokens: std.Map.new(), found: std.Map.new(), off: names(folder, OFF_FILE),
+        on: names(folder, ON_FILE), leaves, tasks: Tasks.open(folder), hops: std.Map.new(), advisors: std.Map.new(), quiet: Quiet.open(folder), afterwards: std.Map.new(),
+        waiting: [], answers: [], errands: [], done: [], ids: crucibled.model.Ids.new(),
+    }
+}
+
+/// The groups that are off everywhere, by name.
+pub fn Own.groups_off(o: Own) -> Vec<str> {
+    let all = o.off.clone()
+    for it in OPT_IN { if !o.on.contains(it) && !all.contains(it) { all.push(it.clone()) } }
+    all.sort_by { one, other => std.Ord.cmp(one, other) }
+    all.dedup()
+    all
+}
+
+fn Own.switch(mut o: Own, group: str, on: bool) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if !among(GROUPS, group) { fail crucibled.invalid("there is no group $group") }
+    let opt_in = among(OPT_IN, group)
+    let all = if opt_in { o.on.clone() } else { o.off.clone() }
+    all = all.filter { it => it != group }
+    if on == opt_in { all.push(group.clone()) }
+    all.sort_by { one, other => std.Ord.cmp(one, other) }
+    keep(o.folder, if opt_in { ON_FILE } else { OFF_FILE }, std.json.encode_pretty(all))?
+    if opt_in { o.on = all } else { o.off = all }
+}
+
+/// The groups that are off where a project says itself whether agents may use the browser.
+fn off_in(all: Vec<str>, browser: Option<bool>) -> Vec<str> {
+    let .Some(on) = browser else { return all.clone() }
+    let rest = all.filter { it => it != "browser" }
+    if !on { rest.push("browser") }
+    rest
+}
+
+/// The groups of tools that agents in the project do not have.
+pub fn groups_off(engine: crucibled.engine.Engine, project: Option<str>) -> Vec<str> {
+    let browser: Option<bool> = if project is .Some(id) && engine.state.defaults.projects.get_view(id) is .Some(it) { it.browser } else { .None }
+    off_in(engine.own.groups_off(), browser)
+}
+
+/// What an agent is told about where it runs.
+pub fn note(off: Vec<str>, unsigned: bool) -> str {
+    let said: Vec<str> = [WHERE.clone()]
+    if among(THERE, "forge") && !off.contains("forge") { said.push(LINKS.clone()) }
+    if unsigned { said.push(UNSIGNED.clone()) }
+    std.text.join(said, " ")
+}
+
+priv const WHERE: str = "You work in Crucible, an app in which the user follows this conversation. Mention that only if it matters. Your answers are shown as Markdown with tables, TeX formulas and Mermaid diagrams, and with images, films and sounds from files: `![what it shows](/full/path/shot.png)`. Link the project's files that you name, with the line if it matters, so that the user can open them: `[main.rs:42](src/main.rs:42)`. Neither path may have spaces."
+priv const LINKS: str = "Link every pull request and issue that you open or take on to this thread with link_pull_request and link_issue. Only the pull request of the thread's branch is there without that."
+priv const UNSIGNED: str = "The user is the only author of commits and pull requests: no Co-authored-by trailer and no line there that names you or your program, whatever else you were told about attribution."
+
+/// How a session of the thread reaches the tools, where the program for them is there.
+pub fn Own.crucible(mut o: Own, thread: str) -> Option<crucibled.speech.Crucible> needs { std.sys.Clock, std.sys.Random } {
+    let .Some(program) = o.program.clone() else { return .None }
+    if !o.tokens.contains(thread) {
+        o.ids.renew()
+        // Two of them, for more random bits than one has.
+        o.tokens.put(thread.clone(), "${o.ids.next()}${o.ids.next()}")
+    }
+    .Some(crucibled.speech.Crucible { program, data: o.folder.clone(), token: o.tokens.get_cloned(thread) ?? "" })
+}
+
+/// The thread that a token belongs to.
+fn Own.holder(o: Own, token: str) -> str fails { crucibled.Refusal } {
+    let found: Option<str> = .None
+    o.tokens.for_each { thread, known => if known == token { found = .Some(thread.clone()) } }
+    found ?? fail crucibled.Refusal { kind: "not_allowed", message: "this token belongs to no thread" }
+}
+
+fn project_in(state: crucibled.state.State, thread: str) -> Option<str> { if state.threads.get_view(thread) is .Some(it) { it.it.project.clone() } else { .None } }
+fn project_of(engine: crucibled.engine.Engine, thread: str) -> Option<str> { project_in(engine.state, thread) }
+
+/// The tools that a thread's agent sees now.
+fn seen(engine: crucibled.engine.Engine, thread: str) -> Vec<Tool> {
+    let off = groups_off(engine, project_of(engine, thread))
+    let found = engine.own.found.get_cloned(thread) ?? []
+    let (advised, team) = (engine.own.tasks.is_advised(thread), engine.own.tasks.team(thread))
+    let all: Vec<Tool> = []
+    for it in move listed() {
+        let group = group(it.name)
+        if it.name == "advisor_ask" && !advised { continue }
+        if it.name == "task_start" && team is .Some(team) { it.about.push(team_note(team)) }
+        if !is_there(it.name) || off.contains(group) || among(RARE, group) && !found.contains(it.name) { continue }
+        all.push(it)
+    }
+    all
+}
+
+/// The tools that every word of `query` fits, by name, group or description, without regard to case.
+fn find(tools: Vec<Tool>, query: str) -> Vec<Tool> {
+    let words = std.text.split_whitespace(std.text.lower(query))
+    if words.len() == 0 { return [] }
+    tools.filter { it =>
+        let said = std.text.lower("${it.name} ${group(it.name)} ${it.about}")
+        words.all { word => std.text.contains(said, word) }
+    }
+}
+
+/// Finds tools that are not listed yet. They are from then on.
+fn load(mut engine: crucibled.engine.Engine, thread: str, query: str) -> str {
+    let off = groups_off(engine, project_of(engine, thread))
+    let seldom = listed().filter { it =>
+        let group = group(it.name)
+        among(RARE, group) && is_there(it.name) && !off.contains(group)
+    }
+    let hits = find(seldom, query)
+    if hits.len() == 0 { return "No tool fits. Some groups may be off; the user switches them on in Crucible." }
+    let known = engine.own.found.get_cloned(thread) ?? []
+    let lines: Vec<str> = []
+    for it in hits {
+        if !known.contains(it.name) { known.push(it.name.clone()) }
+        lines.push("- ${it.name}: ${it.about}")
+    }
+    engine.own.found.put(thread.clone(), known)
+    "These are listed now:\n${std.text.join(lines, "\n")}"
+}
+
+fn Own.revoke(mut o: Own, gone: Vec<Leave>) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    o.keep_leaves(o.leaves.filter { it => !gone.contains(it) })?
+}
+
+fn Own.give_leave(mut o: Own, leave: Leave) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if o.leaves.contains(leave) { return }
+    let all = o.leaves.clone()
+    all.push(leave.clone())
+    o.keep_leaves(all)?
+}
+
+priv fn Own.keep_leaves(mut o: Own, move all: Vec<Leave>) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    keep(o.folder, LEAVES_FILE, std.json.encode_pretty(all))?
+    o.leaves = all
+}

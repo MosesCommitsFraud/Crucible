@@ -363,6 +363,12 @@ pub fn Store.commit(mut s: Store, now: u64, given: Option<Given>, events: [cruci
             s.record(events[i], written[i].record)?
             let _ = s.db.exec_params("INSERT INTO events (seq, thread, data) VALUES (?1, ?2, ?3)", [int(seq), about(events[i]), text(written[i].event)])?
         }
+        // A forked thread gets its turns before what was said in them.
+        let over: Vec<str> = []
+        for it in events {
+            if it is .Turn(turn) && !turn.state.is_active() && !over.contains(turn.thread) { over.push(turn.thread.clone()) }
+        }
+        for it in over { sort_in(mut s.db, it)? }
         if seq > gone + EVENT_WINDOW + SPARE_EVENTS {
             gone = seq - EVENT_WINDOW
             let _ = s.db.exec_params("DELETE FROM events WHERE seq <= ?1", [int(gone)])?
@@ -403,7 +409,6 @@ priv fn Store.record(mut s: Store, event: crucibled.model.Event, data: str) need
             s.put_in("turns", it.id, it.thread, data)?
             if !it.state.is_active() {
                 s.gather(it.thread)?
-                sort_in(mut s.db, it.thread)?
             }
         },
         .Item(it) => {

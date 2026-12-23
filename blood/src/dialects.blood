@@ -1,0 +1,446 @@
+/// Picks the one that knows the language of an agent. A new agent is added in here, and nowhere else is it asked which
+/// one it is.
+namespace crucibled.agents
+
+/// In the order that clients see them.
+pub const ALL: [crucibled.speech.Kind; 9] = [.Claude, .Codex, .Opencode, .Antigravity, .Fx, .Grok, .Kiro, .Muse, .Pi]
+
+/// The id of the account that an agent has by itself.
+pub fn id_of(k: crucibled.speech.Kind) -> str {
+    match k {
+        .Claude => "claude", .Codex => "codex", .Opencode => "opencode", .Antigravity => "antigravity", .Fx => "fx", .Grok => "grok",
+        .Kiro => "kiro", .Muse => "muse", .Pi => "pi", .Acp => "acp",
+    }
+}
+
+pub fn name_of(k: crucibled.speech.Kind) -> str {
+    match k {
+        .Claude => crucibled.claude.NAME, .Codex => crucibled.codex.NAME, .Opencode => crucibled.opencode.NAME, .Antigravity => "Antigravity",
+        .Fx => "fx", .Grok => "Grok Build", .Kiro => "Kiro", .Muse => crucibled.muse.NAME, .Pi => crucibled.pi.NAME, .Acp => "Agent",
+    }
+}
+
+/// What its program is called.
+fn program_of(k: crucibled.speech.Kind) -> str {
+    match k { .Antigravity => "agy", .Kiro => "kiro-cli", other => id_of(other) }
+}
+
+/// Whether there can be more than one login of it.
+fn has_logins(k: crucibled.speech.Kind) -> bool { folder_of(k) is .Some(_) }
+
+/// Whether its program keeps one login only, so that there can be no other of its kind.
+fn is_only(k: crucibled.speech.Kind) -> bool {
+    match k { .Claude | .Codex | .Opencode | .Acp => false, _ => true }
+}
+
+/// Names the folder with its settings, its login and its conversations, where it takes one.
+fn folder_of(k: crucibled.speech.Kind) -> Option<str> {
+    match k { .Claude => .Some("CLAUDE_CONFIG_DIR"), .Codex => .Some("CODEX_HOME"), _ => .None }
+}
+
+fn arguments(k: crucibled.speech.Kind, start: crucibled.speech.Start, spec: crucibled.speech.Spec) -> Vec<str> {
+    match k {
+        .Claude => crucibled.claude.arguments(spec),
+        .Codex => crucibled.codex.arguments(spec),
+        .Opencode => crucibled.opencode.arguments(spec),
+        .Muse => crucibled.muse.arguments(spec),
+        .Pi => crucibled.pi.arguments(spec),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.arguments(k, start, spec),
+    }
+}
+
+fn environment(k: crucibled.speech.Kind, start: crucibled.speech.Start, spec: crucibled.speech.Spec) -> Vec<str> {
+    match k {
+        .Claude => crucibled.claude.environment(spec),
+        .Codex => crucibled.codex.environment(spec),
+        .Opencode => crucibled.opencode.environment(spec),
+        .Muse => crucibled.muse.environment(spec),
+        .Pi => crucibled.pi.environment(spec),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.environment(k, start, spec),
+    }
+}
+
+fn is_lost(k: crucibled.speech.Kind, said: str) -> bool {
+    match k {
+        .Claude => crucibled.claude.is_lost(said),
+        .Codex => crucibled.codex.is_lost(said),
+        .Opencode => crucibled.opencode.is_lost(said),
+        .Muse => crucibled.muse.is_lost(said),
+        .Pi => crucibled.pi.is_lost(said),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.is_lost(said),
+    }
+}
+
+/// What is known of it before it was asked.
+fn undetected(k: crucibled.speech.Kind) -> crucibled.speech.Found {
+    match k {
+        .Claude => crucibled.claude.undetected(),
+        .Codex => crucibled.codex.undetected(),
+        .Opencode => crucibled.opencode.undetected(),
+        .Muse => crucibled.muse.undetected(),
+        .Pi => crucibled.pi.undetected(),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.undetected(k),
+    }
+}
+
+/// What its files say of it, before it is asked.
+fn look_in(k: crucibled.speech.Kind, place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } {
+    match k {
+        .Claude => crucibled.claude.look(place, mut found),
+        .Codex => crucibled.codex.look(place, mut found),
+        .Opencode => crucibled.opencode.look(place, mut found),
+        .Muse => crucibled.muse.look(place, mut found),
+        .Pi => crucibled.pi.look(place, mut found),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.look(k, place, mut found),
+    }
+}
+
+/// What it is asked about itself next, if anything.
+fn ask(k: crucibled.speech.Kind, start: crucibled.speech.Start, stage: u64, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> {
+    match k {
+        .Claude => crucibled.claude.ask(stage, found),
+        .Codex => crucibled.codex.ask(stage, found),
+        .Opencode => crucibled.opencode.ask(stage, found),
+        .Muse => crucibled.muse.ask(stage, found),
+        .Pi => crucibled.pi.ask(stage, found),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.ask(k, start, stage, found),
+    }
+}
+
+/// All that it said to a question.
+fn told(k: crucibled.speech.Kind, stage: u64, said: str, mut found: crucibled.speech.Found) {
+    match k {
+        .Claude => crucibled.claude.told(stage, said, mut found),
+        .Codex => crucibled.codex.told(stage, said, mut found),
+        .Opencode => crucibled.opencode.told(stage, said, mut found),
+        .Muse => crucibled.muse.told(stage, said, mut found),
+        .Pi => crucibled.pi.told(stage, said, mut found),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.told(k, stage, said, mut found),
+    }
+}
+
+/// A line of what it says to one. True once enough is known.
+fn hear(k: crucibled.speech.Kind, stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool {
+    match k {
+        .Claude => crucibled.claude.hear(stage, line, mut found, mut out),
+        .Codex => crucibled.codex.hear(stage, line, mut found, mut out),
+        .Opencode => crucibled.opencode.hear(stage, line, mut found, mut out),
+        .Muse => crucibled.muse.hear(stage, line, mut found, mut out),
+        .Pi => crucibled.pi.hear(stage, line, mut found, mut out),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.hear(k, stage, line, mut found, mut out),
+    }
+}
+
+/// What its program is started with in a terminal to sign the user in, if it can be.
+fn sign_in(k: crucibled.speech.Kind, start: crucibled.speech.Start, found: crucibled.speech.Found) -> Option<Vec<str>> {
+    match k {
+        .Claude => crucibled.claude.sign_in(found),
+        .Codex => crucibled.codex.sign_in(found),
+        .Opencode => crucibled.opencode.sign_in(found),
+        .Muse => crucibled.muse.sign_in(found),
+        .Pi => crucibled.pi.sign_in(found),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.sign_in(k, start, found),
+    }
+}
+
+/// How it is asked to forget its login, if it can be. What it says then is a stage of its own, [[crucibled.speech.LEAVING]].
+fn leave(k: crucibled.speech.Kind, start: crucibled.speech.Start, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> {
+    match k {
+        .Claude => crucibled.claude.leave(found),
+        .Codex => crucibled.codex.leave(found),
+        .Opencode => crucibled.opencode.leave(found),
+        .Muse => crucibled.muse.leave(found),
+        .Pi => crucibled.pi.leave(found),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.leave(k, start, found),
+    }
+}
+
+/// Whoever translates in a session.
+enum Dialect {
+    None,
+    Claude(crucibled.claude.Claude),
+    Codex(crucibled.codex.Codex),
+    Acp(crucibled.acp.Acp),
+    Opencode(crucibled.opencode.OpenCode),
+    Muse(crucibled.muse.Muse),
+    Pi(crucibled.pi.Pi),
+}
+
+fn Dialect.new(k: crucibled.speech.Kind, spec: crucibled.speech.Spec) -> Dialect {
+    match k {
+        .Claude => .Claude(crucibled.claude.Claude.new(spec)),
+        .Codex => .Codex(crucibled.codex.Codex.new(spec)),
+        .Opencode => .Opencode(crucibled.opencode.OpenCode.new(spec)),
+        .Muse => .Muse(crucibled.muse.Muse.new(spec)),
+        .Pi => .Pi(crucibled.pi.Pi.new(spec)),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => .Acp(crucibled.acp.Acp.new(k, spec)),
+    }
+}
+
+fn Dialect.start(mut d: Dialect, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    d = match move std.mem.replace(mut d, .None) {
+        .None => .None,
+        .Claude(it) => {
+            it.start(mut ids, mut out)
+            .Claude(it)
+        },
+        .Codex(it) => {
+            it.start(mut ids, mut out)
+            .Codex(it)
+        },
+        .Acp(it) => {
+            it.start(mut ids, mut out)
+            .Acp(it)
+        },
+        .Opencode(it) => {
+            it.start(mut ids, mut out)
+            .Opencode(it)
+        },
+        .Muse(it) => {
+            it.start(mut ids, mut out)
+            .Muse(it)
+        },
+        .Pi(it) => {
+            it.start(mut ids, mut out)
+            .Pi(it)
+        },
+    }
+}
+
+fn Dialect.send(mut d: Dialect, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) {
+    d = match move std.mem.replace(mut d, .None) {
+        .None => .None,
+        .Claude(it) => {
+            it.send(mut ids, mut out, prompt)
+            .Claude(it)
+        },
+        .Codex(it) => {
+            it.send(mut ids, mut out, prompt)
+            .Codex(it)
+        },
+        .Acp(it) => {
+            it.send(mut ids, mut out, prompt)
+            .Acp(it)
+        },
+        .Opencode(it) => {
+            it.send(mut ids, mut out, prompt)
+            .Opencode(it)
+        },
+        .Muse(it) => {
+            it.send(mut ids, mut out, prompt)
+            .Muse(it)
+        },
+        .Pi(it) => {
+            it.send(mut ids, mut out, prompt)
+            .Pi(it)
+        },
+    }
+}
+
+fn Dialect.steer(mut d: Dialect, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) {
+    d = match move std.mem.replace(mut d, .None) {
+        .None => .None,
+        .Claude(it) => {
+            it.steer(mut ids, mut out, prompt)
+            .Claude(it)
+        },
+        .Codex(it) => {
+            it.steer(mut ids, mut out, prompt)
+            .Codex(it)
+        },
+        .Acp(it) => {
+            it.steer(mut ids, mut out, prompt)
+            .Acp(it)
+        },
+        .Opencode(it) => {
+            it.steer(mut ids, mut out, prompt)
+            .Opencode(it)
+        },
+        .Muse(it) => {
+            it.steer(mut ids, mut out, prompt)
+            .Muse(it)
+        },
+        .Pi(it) => {
+            it.steer(mut ids, mut out, prompt)
+            .Pi(it)
+        },
+    }
+}
+
+fn Dialect.interrupt(mut d: Dialect, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    d = match move std.mem.replace(mut d, .None) {
+        .None => .None,
+        .Claude(it) => {
+            it.interrupt(mut ids, mut out)
+            .Claude(it)
+        },
+        .Codex(it) => {
+            it.interrupt(mut ids, mut out)
+            .Codex(it)
+        },
+        .Acp(it) => {
+            it.interrupt(mut ids, mut out)
+            .Acp(it)
+        },
+        .Opencode(it) => {
+            it.interrupt(mut ids, mut out)
+            .Opencode(it)
+        },
+        .Muse(it) => {
+            it.interrupt(mut ids, mut out)
+            .Muse(it)
+        },
+        .Pi(it) => {
+            it.interrupt(mut ids, mut out)
+            .Pi(it)
+        },
+    }
+}
+
+fn Dialect.stop_background(mut d: Dialect, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, task: str) {
+    d = match move std.mem.replace(mut d, .None) {
+        .None => .None,
+        .Claude(it) => {
+            it.stop_background(mut ids, mut out, task)
+            .Claude(it)
+        },
+        .Codex(it) => {
+            it.stop_background(mut ids, mut out, task)
+            .Codex(it)
+        },
+        .Acp(it) => {
+            it.stop_background(mut ids, mut out, task)
+            .Acp(it)
+        },
+        .Opencode(it) => {
+            it.stop_background(mut ids, mut out, task)
+            .Opencode(it)
+        },
+        .Muse(it) => {
+            it.stop_background(mut ids, mut out, task)
+            .Muse(it)
+        },
+        .Pi(it) => {
+            it.stop_background(mut ids, mut out, task)
+            .Pi(it)
+        },
+    }
+}
+
+fn Dialect.answer(mut d: Dialect, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) {
+    d = match move std.mem.replace(mut d, .None) {
+        .None => .None,
+        .Claude(it) => {
+            it.answer(mut ids, mut out, native, answer)
+            .Claude(it)
+        },
+        .Codex(it) => {
+            it.answer(mut ids, mut out, native, answer)
+            .Codex(it)
+        },
+        .Acp(it) => {
+            it.answer(mut ids, mut out, native, answer)
+            .Acp(it)
+        },
+        .Opencode(it) => {
+            it.answer(mut ids, mut out, native, answer)
+            .Opencode(it)
+        },
+        .Muse(it) => {
+            it.answer(mut ids, mut out, native, answer)
+            .Muse(it)
+        },
+        .Pi(it) => {
+            it.answer(mut ids, mut out, native, answer)
+            .Pi(it)
+        },
+    }
+}
+
+fn Dialect.read(mut d: Dialect, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step {
+    let step = crucibled.speech.Step.new()
+    d = match move std.mem.replace(mut d, .None) {
+        .None => .None,
+        .Claude(it) => {
+            step = it.read(line, now, mut ids, mut out)
+            .Claude(it)
+        },
+        .Codex(it) => {
+            step = it.read(line, now, mut ids, mut out)
+            .Codex(it)
+        },
+        .Acp(it) => {
+            step = it.read(line, now, mut ids, mut out)
+            .Acp(it)
+        },
+        .Opencode(it) => {
+            step = it.read(line, now, mut ids, mut out)
+            .Opencode(it)
+        },
+        .Muse(it) => {
+            step = it.read(line, now, mut ids, mut out)
+            .Muse(it)
+        },
+        .Pi(it) => {
+            step = it.read(line, now, mut ids, mut out)
+            .Pi(it)
+        },
+    }
+    step
+}
+
+fn Dialect.wake(mut d: Dialect, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step {
+    let step = crucibled.speech.Step.new()
+    d = match move std.mem.replace(mut d, .None) {
+        .None => .None,
+        .Claude(it) => {
+            step = it.wake(now, mut ids, mut out)
+            .Claude(it)
+        },
+        .Codex(it) => {
+            step = it.wake(now, mut ids, mut out)
+            .Codex(it)
+        },
+        .Acp(it) => {
+            step = it.wake(now, mut ids, mut out)
+            .Acp(it)
+        },
+        .Opencode(it) => {
+            step = it.wake(now, mut ids, mut out)
+            .Opencode(it)
+        },
+        .Muse(it) => {
+            step = it.wake(now, mut ids, mut out)
+            .Muse(it)
+        },
+        .Pi(it) => {
+            step = it.wake(now, mut ids, mut out)
+            .Pi(it)
+        },
+    }
+    step
+}
+
+fn Dialect.busy(d: Dialect) -> bool {
+    match d {
+        .None => false,
+        .Claude(it) => it.busy(),
+        .Codex(it) => it.busy(),
+        .Acp(it) => it.busy(),
+        .Opencode(it) => it.busy(),
+        .Muse(it) => it.busy(),
+        .Pi(it) => it.busy(),
+    }
+}
+
+fn Dialect.due(d: Dialect) -> Option<u64> {
+    match d {
+        .None => .None,
+        .Claude(it) => it.due(),
+        .Codex(it) => it.due(),
+        .Acp(it) => it.due(),
+        .Opencode(it) => it.due(),
+        .Muse(it) => it.due(),
+        .Pi(it) => it.due(),
+    }
+}

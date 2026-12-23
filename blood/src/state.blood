@@ -217,7 +217,7 @@ pub fn State.decide(s: State, now: u64, mut ids: crucibled.model.Ids, move comma
             }
             thread(crucibled.model.Thread {
                 id, project, title: "", account, model, effort, extras: std.Map.new(), mode, workdir, branch, base, origin, remote,
-                snoozed_until: .None, revived: .None, settled: .None, kept: [], queue: [], native: .None, background: [], dropped: [], ran_on: .None,
+                snoozed_until: .None, revived: .None, settled: .None, kept: [], queue: [], native: .None, background: [], goal: .None, from: .None, dropped: [], ran_on: .None,
                 created: now, updated: now,
             })
         },

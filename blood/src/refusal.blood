@@ -13,7 +13,8 @@ pub enum Reason {
     Broken, NoThread, NoProject, NoAccount, KnownProject, ThreadsLeft, Running, Untrusted, NothingRuns, NotQueued, Closed, SessionEnded, NotKept, NoWorktree, Placing, NoFolder,
     Merging, CreditsAgent, NotOffered, NoServer, NoBranch, NoCommit, Behind, Protected, LargeFile, PrivateEmail, NoPermission, NoSignIn, Diverged,
     NoFile, Moved, NoFit, FileExists, FolderTaken, NoParent, Stopped, NoTerminal, TooManyTerminals, NoProgram, NoAction, TooLargeToCopy, Working,
-    Unsaved, Open, NoStart,
+    Unsaved, Open, NoStart, AccountOff, Updating, AgentWorks, AccountUsed, BadVariable,
+    BadWindow, BadArguments, BadPrices, BadAccountId, NoReset,
 }
 
 pub fn Refusal.because(reason: Reason) -> Refusal {
@@ -63,6 +64,16 @@ pub fn Refusal.because(reason: Reason) -> Refusal {
         .Open => ("open", "conflict", "a terminal is open there"),
         .NoStart => ("no_start", "conflict", "the commit the work started from is not in this repository, nor on its server"),
         .NoAction => ("no_action", "not_found", "this project has no such action"),
+        .AccountOff => ("account_off", "conflict", "this account is switched off in the settings"),
+        .Updating => ("updating", "conflict", "this agent is being updated"),
+        .AgentWorks => ("agent_works", "conflict", "a thread works with this agent"),
+        .AccountUsed => ("account_used", "conflict", "archive the account's threads first"),
+        .BadVariable => ("bad_variable", "invalid", "a variable needs a name of its own without spaces or ="),
+        .BadWindow => ("bad_window", "invalid", "a conversation is summed up after 100000 to 1000000 tokens"),
+        .BadArguments => ("bad_arguments", "invalid", "a quotation mark in the launch arguments is not closed"),
+        .BadPrices => ("bad_prices", "invalid", "a price is below nothing, or models count as each other"),
+        .BadAccountId => ("bad_account_id", "invalid", "an account needs an id of its own that begins with a letter and has only letters, digits, - or _"),
+        .NoReset => ("no_reset", "conflict", "the reset credit could not be used"),
     }
     Refusal { kind, message, reason: .Some(name) }
 }

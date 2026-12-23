@@ -1,10 +1,10 @@
 namespace crucibled.claude
 
 test "a path is shown from the folder of the thread on" {
-    assert inside("C:\\code\\app\\src\\a.rs", "c:/code/app/") == "src\\a.rs"
-    assert inside("C:\\code\\apple\\a.rs", "C:\\code\\app") == "C:\\code\\apple\\a.rs"
-    assert inside("C:\\code\\app", "C:\\code\\app") == "C:\\code\\app"
-    assert inside("src/a.rs", "") == "src/a.rs"
+    assert crucibled.speech.inside("C:\\code\\app\\src\\a.rs", "c:/code/app/") == "src\\a.rs"
+    assert crucibled.speech.inside("C:\\code\\apple\\a.rs", "C:\\code\\app") == "C:\\code\\apple\\a.rs"
+    assert crucibled.speech.inside("C:\\code\\app", "C:\\code\\app") == "C:\\code\\app"
+    assert crucibled.speech.inside("src/a.rs", "") == "src/a.rs"
 }
 
 test "tools of servers are named with them" {
@@ -12,9 +12,9 @@ test "tools of servers are named with them" {
 }
 
 test "a long output is cut between two characters" {
-    let long = clip(std.text.repeat("ä", 40000))
+    let long = crucibled.speech.clip(std.text.repeat("ä", 40000))
     assert std.text.ends_with(long, "ä\n… 14464 more bytes")
-    let odd = clip("x${std.text.repeat("ä", 40000)}")
+    let odd = crucibled.speech.clip("x${std.text.repeat("ä", 40000)}")
     assert std.text.ends_with(odd, "ä\n… 14466 more bytes")
 }
 

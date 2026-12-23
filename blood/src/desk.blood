@@ -56,6 +56,8 @@ pub enum Work {
     Forget,
     /// Writes a small file as a whole, or deletes it.
     Write { file: str, text: Option<str> },
+    /// Removes the folder with all that is in it. It is one that only the daemon writes to.
+    Clear,
     /// Closes a console, which waits until all it said was read.
     Shut { console: u64 },
 }
@@ -237,6 +239,13 @@ priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: cruc
                 crucibled.terminals.put(file, text)?
                 ""
             } catch { std.sys.IoError { kind, .. } => "a terminal was not kept: $kind" }
+            Done { number, said }
+        },
+        .Clear => {
+            let said = try {
+                std.sys.Fs.remove_tree(place.folder)?
+                ""
+            } catch { std.sys.IoError { kind, .. } => "a folder that nobody needs stays: $kind" }
             Done { number, said }
         },
         .Shut { console } => {

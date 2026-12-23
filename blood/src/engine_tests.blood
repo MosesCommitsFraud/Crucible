@@ -18,7 +18,9 @@ priv fn run(mut e: Engine, commands: Vec<str>) -> str needs { std.sys.Fs, std.sy
 
 priv fn opened() -> Engine needs { std.sys.Fs, std.sys.Clock } fails { crucibled.store.Trouble } {
     try { std.sys.Fs.make_dir_all("/data")? } catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
-    Engine.open("/data", "/log")?
+    let e = Engine.open("/data", "/log")?
+    e.accounts.push("claude")
+    e
 }
 
 priv fn begin() -> Vec<str> {

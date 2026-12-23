@@ -153,6 +153,9 @@ pub struct Thread {
     /// The provider's own session, to resume it.
     pub native: Option<str>,
     @std.Json(omit_empty: true, default: true) pub background: Vec<Background>,
+    @std.Json(omit_empty: true) pub goal: Option<Goal>,
+    /// Where its next session branches off, as long as it has none of its own.
+    @std.Json(omit_empty: true) pub from: Option<Point>,
     /// Its session could not be continued, and the next one is told what was said.
     pub lost: bool = false,
     /// What went on in the background when a session ended by itself.

@@ -1,0 +1,39 @@
+/// The language of agents that speak the Agent Client Protocol. Not written yet.
+namespace crucibled.acp
+
+pub fn arguments(kind: crucibled.speech.Kind, start: crucibled.speech.Start, spec: crucibled.speech.Spec) -> Vec<str> { [] }
+/// What it finds in its environment besides the usual, as `NAME=value`.
+pub fn environment(kind: crucibled.speech.Kind, start: crucibled.speech.Start, spec: crucibled.speech.Spec) -> Vec<str> { [] }
+
+pub struct Acp {
+    priv kind: crucibled.speech.Kind,
+    priv spec: crucibled.speech.Spec,
+}
+
+pub fn Acp.new(kind: crucibled.speech.Kind, spec: crucibled.speech.Spec) -> Acp { Acp { kind, spec: spec.clone() } }
+
+pub fn Acp.start(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) { }
+pub fn Acp.send(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) { }
+pub fn Acp.steer(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) { }
+pub fn Acp.interrupt(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) { }
+pub fn Acp.stop_background(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, task: str) { }
+pub fn Acp.answer(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) { }
+pub fn Acp.read(mut c: Acp, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step { crucibled.speech.Step.new() }
+pub fn Acp.busy(c: Acp) -> bool { false }
+pub fn Acp.due(c: Acp) -> Option<u64> { .None }
+pub fn Acp.wake(mut c: Acp, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step { crucibled.speech.Step.new() }
+
+/// Whether the last words of a program that ended mean that it does not have the session to continue.
+pub fn is_lost(said: str) -> bool { crucibled.speech.is_gone(said) }
+
+pub fn undetected(kind: crucibled.speech.Kind) -> crucibled.speech.Found { crucibled.speech.Found.new() }
+pub fn ask(kind: crucibled.speech.Kind, start: crucibled.speech.Start, stage: u64, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> { .None }
+pub fn told(kind: crucibled.speech.Kind, stage: u64, said: str, mut found: crucibled.speech.Found) { }
+pub fn hear(kind: crucibled.speech.Kind, stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool { true }
+
+/// What it is started with in a terminal to sign the user in.
+pub fn sign_in(kind: crucibled.speech.Kind, start: crucibled.speech.Start, found: crucibled.speech.Found) -> Option<Vec<str>> { .None }
+/// How it is asked to forget the login.
+pub fn leave(kind: crucibled.speech.Kind, start: crucibled.speech.Start, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> { .None }
+/// What its files say before it is asked.
+pub fn look(kind: crucibled.speech.Kind, place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } { }

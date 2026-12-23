@@ -46,6 +46,14 @@ pub enum Heard {
     OwnTurn { turn: str },
     OwnTurnEnded { turn: str, how: Ended, usage: Option<crucibled.model.Usage> },
     Background { tasks: Vec<crucibled.model.Background> },
+    /// What it works toward now, if anything.
+    Goal { goal: Option<crucibled.model.Goal> },
+    /// Images as base64 that this call gives back. They come before the item that says so.
+    Pictures { call: str, all: Vec<str> },
+    /// All skills, MCP servers or plugins that the session has. They change no thread.
+    Skills { all: Vec<crucibled.model.Skill> },
+    Servers { all: Vec<crucibled.model.McpServer> },
+    Plugins { all: Vec<crucibled.model.Plugin> },
     /// It does not have the session it was to continue.
     Lost { error: Option<str> },
     Exited { error: Option<str> },
@@ -462,6 +470,11 @@ pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, mov
             }
             if thread.background != tasks { record(mut d, crucibled.model.Thread { background: tasks, ..thread }) }
         },
+        .Goal { goal } => {
+            if thread.goal != goal { record(mut d, crucibled.model.Thread { goal, ..thread }) }
+        },
+        // They are kept elsewhere.
+        .Pictures { .. } | .Skills { .. } | .Servers { .. } | .Plugins { .. } => (),
         .Lost { error } => {
             if !thread.lost && works is .Some(of) && of.state == .Starting && !of.compacts {
                 record(mut d, crucibled.model.Thread { lost: true, ..cut_off(thread) })

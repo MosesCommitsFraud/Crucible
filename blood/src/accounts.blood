@@ -1,0 +1,596 @@
+/// The accounts there are: one for each agent, more logins of the same one that the user added, and how each of them was
+/// set up. As in Rust (`apps/daemon/src/logins.rs` and `tuning.rs`), and in the same two files.
+namespace crucibled.agents
+
+/// Where something is read from that the user keeps in a safe of their own.
+@derive(std.Json, std.Eq)
+pub struct SecretReference { pub store: str, pub path: str }
+
+@derive(std.Json, std.Eq)
+pub struct Variable {
+    pub name: str,
+    /// Empty for a secret that a client was told of. Told back like that, it stays what it was.
+    pub value: str = "",
+    pub secret: bool = false,
+    @std.Json(omit_empty: true) pub from: Option<SecretReference>,
+}
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Idle { Returning, Expiring, Never }
+
+/// How the user set up an account.
+@derive(std.Json, std.Eq)
+pub struct Setup {
+    /// Nothing starts with it, and nobody looks after its program.
+    pub off: bool = false,
+    /// The projects where that is different, and whether it is on there.
+    @std.Json(default: true) pub projects: std.Map<str, bool>,
+    /// A path, or a name that is looked for.
+    pub program: str = "",
+    /// The folder with its settings and conversations. Only for the login that the program has by itself.
+    pub home: str = "",
+    /// A folder that keeps its login apart, while all else is shared with the one in `home`. Only for Codex.
+    pub shadow: str = "",
+    /// More arguments for its sessions, as they are written in a terminal.
+    pub arguments: str = "",
+    @std.Json(default: true) pub variables: Vec<Variable>,
+    pub color: str = "",
+    /// Models that the agent does not name itself.
+    @std.Json(default: true) pub models: Vec<crucibled.speech.Model>,
+    @std.Json(default: true) pub hidden: Vec<str>,
+    @std.Json(default: true) pub starred: Vec<str>,
+    @std.Json(default: true) pub order: Vec<str>,
+    /// It sums up a conversation once that takes this many tokens, or empty for when it does so by itself.
+    @std.Json(omit_empty: true) pub window: str = "",
+    @std.Json(omit_empty: true) pub idle: Option<Idle>,
+}
+
+pub fn Setup.new() -> Setup { Setup { projects: std.Map.new(), variables: [], models: [], hidden: [], starred: [], order: [], idle: .None } }
+
+fn Setup.is_off_in(s: Setup, project: Option<str>) -> bool {
+    if project is .Some(it) && s.projects.get_view(it) is .Some(on) { return !on }
+    s.off
+}
+
+fn Setup.is_unused(s: Setup) -> bool {
+    if !s.off { return false }
+    let used = false
+    s.projects.for_each { _, on => if on { used = true } }
+    !used
+}
+
+/// Where Claude Code looks for how many tokens a conversation may take.
+priv const WINDOW: str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+
+/// What its program finds in its environment.
+fn Setup.environment(s: Setup) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = []
+    for it in s.variables { if it.from is .None { all.push((it.name.clone(), it.value.clone())) } }
+    // After the others, since the field says it more clearly.
+    if std.text.trim(s.window) != "" { all.push((WINDOW, std.text.trim(s.window))) }
+    all
+}
+
+/// What of it matters to the program. A change of anything else is no reason to look at that again.
+priv fn Setup.told(s: Setup) -> Setup {
+    let none = Setup.new()
+    Setup {
+        off: s.is_unused(), program: std.text.trim(s.program), home: std.text.trim(s.home), shadow: std.text.trim(s.shadow), arguments: s.arguments.clone(),
+        variables: s.variables.clone(), window: std.text.trim(s.window), ..none
+    }
+}
+
+/// The arguments as they are written in a terminal, or nothing if a quotation mark is not closed. A backslash is only
+/// itself, because paths have them.
+fn words(line: str) -> Option<Vec<str>> {
+    let all: Vec<str> = []
+    let word = ""
+    let begun = false
+    let quote = 0u8
+    let from = 0u64
+    // Everything that means something is a single byte, so what lies between is taken as it is.
+    for at in 0..line.len() + 1 {
+        let it = if at < line.len() { line.byte(at) } else { ' ' }
+        let ends = at == line.len()
+        let quotes = quote == 0 && (it == '"' || it == '\'')
+        let blank = quote == 0 && (it == ' ' || it == '\t' || it == '\n' || it == '\r')
+        if !(quotes || blank || ends || quote != 0 && it == quote) {
+            begun = true
+            continue
+        }
+        word.push(line[from..at])
+        from = at + 1
+        if ends && quote != 0 { return .None }
+        if quotes {
+            quote = it
+            begun = true
+        } else if quote != 0 { quote = 0 } else if begun {
+            all.push(std.mem.take(mut word))
+            begun = false
+        }
+    }
+    .Some(all)
+}
+
+priv fn Setup.check(s: Setup) fails { crucibled.Refusal } {
+    for at in 0..s.variables.len() {
+        let it = s.variables[at]
+        let fine = it.name != "" && !std.text.contains(it.name, "=") && std.text.split_whitespace(it.name).len() == 1 && !std.text.contains(it.name, "\0")
+        for before in 0..at { if s.variables[before].name == it.name { fine = false } }
+        if !fine || std.text.contains(it.value, "\0") { fail crucibled.Refusal.because(.BadVariable) }
+    }
+    if s.window != "" {
+        let tokens = std.num.parse_u64(s.window) catch { _ => 0 }
+        if tokens < 100_000 || tokens > 1_000_000 { fail crucibled.Refusal.because(.BadWindow) }
+    }
+    if s.color != "" {
+        let fine = s.color.len() == 7 && s.color.byte(0) == '#'
+        for i in 1..std.num.min(s.color.len(), 7) {
+            let it = s.color.byte(i) | 32
+            if !(it >= '0' && it <= '9' || it >= 'a' && it <= 'f') { fine = false }
+        }
+        if !fine { fail crucibled.invalid("a color is written like #2563eb") }
+    }
+    for at in 0..s.models.len() {
+        let id = s.models[at].id
+        let fine = id != "" && std.text.trim(id) == id && std.text.char_count(id) <= 256
+        for i in 0..id.len() { if id.byte(i) < 32 || id.byte(i) == 127 { fine = false } }
+        for before in 0..at { if s.models[before].id == id { fine = false } }
+        if !fine { fail crucibled.invalid("a model needs an id of its own") }
+    }
+    if words(s.arguments) is .None { fail crucibled.Refusal.because(.BadArguments) }
+}
+
+/// How the daemon looks after the programs of the agents by itself, while a window is open.
+@derive(std.Json, std.Eq, Copy)
+pub struct Upkeep { pub every: u64 = 300, pub updates: bool = true, pub installs: bool = false }
+
+/// In US dollars for a million tokens.
+@derive(std.Json)
+pub struct Price { pub input: f64, pub output: f64, @std.Json(omit_empty: true) pub cache_read: Option<f64>, @std.Json(omit_empty: true) pub cache_write: Option<f64> }
+
+/// What the user says models cost.
+@derive(std.Json)
+pub struct Prices { @std.Json(default: true) pub own: std.Map<str, Price>, @std.Json(default: true) pub counts_as: std.Map<str, str> }
+
+priv fn Prices.check(p: Prices) fails { crucibled.Refusal } {
+    let fine = true
+    p.own.for_each { model, it =>
+        if std.text.trim(model) == "" { fine = false }
+        for rate in [it.input, it.output, it.cache_read ?? 0.0, it.cache_write ?? 0.0] { if !(rate >= 0.0 && rate < 1.0e300) { fine = false } }
+    }
+    p.counts_as.for_each { model, other =>
+        if std.text.trim(model) == "" || std.text.trim(other) == "" { fine = false }
+        let at = model.clone()
+        let steps = 0u64
+        while p.counts_as.get_view(at) is .Some(next) && steps <= p.counts_as.len() {
+            at = next.to_owned()
+            steps += 1
+        }
+        if steps > p.counts_as.len() { fine = false }
+    }
+    if !fine { fail crucibled.Refusal.because(.BadPrices) }
+}
+
+/// `providers.json`.
+@derive(std.Json)
+struct Kept {
+    @std.Json(default: true) pub accounts: std.Map<str, Setup>,
+    /// What the agents' own logins are called instead. Accounts that were added have a name anyway.
+    @std.Json(default: true) pub names: std.Map<str, str>,
+    @std.Json(default: true) pub upkeep: Option<Upkeep>,
+    @std.Json(default: true) pub prices: Option<Prices>,
+}
+
+/// An agent that is not known: where the user has it from, and how it starts.
+@derive(std.Json)
+struct Added { @std.Json(raw: true) pub source: str, pub start: crucibled.speech.Start }
+
+/// One of `accounts.json`.
+@derive(std.Json)
+struct Known { pub id: str, pub provider: str, pub name: str, @std.Json(omit_empty: true) pub acp: Option<Added> }
+
+/// One login of one agent.
+pub struct Account {
+    pub id: str,
+    pub kind: crucibled.speech.Kind,
+    pub name: str,
+    /// Crucible keeps its login in a folder of its own, and the user can remove it.
+    pub own: bool,
+    pub setup: Setup,
+    pub found: crucibled.speech.Found,
+    priv added: Option<Added>,
+    /// Where its program is, if it is installed.
+    program: Option<str>,
+    /// It was asked at least once.
+    asked: bool = false,
+    /// Why what was wanted of it last did not work.
+    refused: Option<str>,
+}
+
+fn Account.start(a: Account) -> crucibled.speech.Start {
+    if a.added is .Some(it) { return it.start.clone() }
+    crucibled.speech.Start.none()
+}
+
+priv fn Account.is_common(a: Account) -> bool { a.kind == .Claude || a.kind == .Codex || a.kind == .Opencode }
+
+fn Account.problem(a: Account) -> Option<str> {
+    if !a.setup.is_unused() {
+        for it in a.setup.variables { if it.from is .Some(_) { return .Some("${it.name} could not be read. Check its settings and that it is unlocked") } }
+    }
+    if a.program is .None { return .Some("${name_of(a.kind)} is not installed") }
+    a.found.problem.clone()
+}
+
+/// The version of each agent that Crucible was last checked with.
+priv fn checked(k: crucibled.speech.Kind) -> Option<str> {
+    match k { .Claude => .Some("2.1.330"), .Codex => .Some("0.171.0"), .Opencode => .Some("1.19.6"), _ => .None }
+}
+
+/// The three numbers of a version. What follows them, such as `-beta.1`, does not count.
+fn numbers(version: str) -> Option<Vec<u64>> {
+    let parts = std.text.split(std.text.split(std.text.split(version, "-")[0], "+")[0], ".")
+    if parts.len() != 3 { return .None }
+    let all: Vec<u64> = []
+    for it in parts { all.push(std.num.parse_u64(it) catch { _ => return .None }) }
+    .Some(all)
+}
+
+/// Whether another version is installed than the one that was checked, and a newer one.
+priv fn Account.unchecked(a: Account) -> str {
+    let .Some(checked) = checked(a.kind) else { return "null" }
+    let .Some(version) = a.found.version else { return "null" }
+    let (.Some(one), .Some(other)) = (numbers(version), numbers(checked)) else { return "null" }
+    for i in 0..3u64 { if one[i] != other[i] { return "{\"checked\":\"$checked\",\"newer\":${one[i] > other[i]}}" } }
+    "null"
+}
+
+/// As clients read it.
+priv fn Account.write(a: Account, name: str, same_as: Option<str>) -> str {
+    let it = a.found
+    let problem = a.problem()
+    let fields: Vec<str> = [
+        "\"id\":${std.json.encode(a.id)}", "\"name\":${std.json.encode(name)}", "\"provider\":\"${id_of(a.kind)}\"", "\"own\":${a.own}",
+        "\"signs_in\":${it.signs_in}", "\"only\":${is_only(a.kind)}", "\"unchecked\":${a.unchecked()}", "\"version\":${std.json.encode(it.version)}",
+        "\"missing\":${a.program is .None}", "\"problem\":${std.json.encode(problem)}",
+        "\"signed_out\":${std.text.contains(problem ?? "", "is not signed in")}",
+        "\"signs_out\":${problem is .None && leave(a.kind, a.start(), it) is .Some(_)}",
+    ]
+    for (key, value) in [("plan", it.plan.clone()), ("email", it.email.clone()), ("endpoint", it.endpoint.clone()), ("same_as", same_as.clone())] {
+        if value is .Some(value) { fields.push("\"$key\":${std.json.encode(value)}") }
+    }
+    if it.limits.len() > 0 { fields.push("\"limits\":${std.json.encode(it.limits)},\"limits_at\":${std.json.encode(it.limits_at)}") }
+    if it.resets is .Some(resets) { fields.push("\"resets\":${std.json.encode(resets)}") }
+    // Secrets stay here. A client only learns that there is one.
+    let setup = a.setup.clone()
+    for one in mut setup.variables { if one.secret { one.value = "" } }
+    fields.push("\"setup\":${std.json.encode(setup)}")
+    let models = it.models.clone()
+    for own in a.setup.models {
+        if (models.find_index { one => one.id == own.id }) is .None { models.push(crucibled.speech.Model { custom: true, ..own.clone() }) }
+    }
+    fields.push("\"models\":${std.json.encode(models)}")
+    fields.push("\"capabilities\":{\"steer\":${it.steer},\"reads\":${it.reads},\"resume\":${it.resume},\"fork\":${it.fork},\"modes\":${std.json.encode(it.modes)},\"efforts\":${std.json.encode(it.efforts)},\"writes\":${it.writes},\"studies\":${it.studies},\"lists\":${it.lists},\"forgets\":${it.forgets}}")
+    "{${std.text.join(fields, ",")}}"
+}
+
+/// All accounts, and the files they are kept in.
+pub struct Accounts {
+    pub all: Vec<Account>,
+    /// The daemon's folder.
+    folder: str,
+    priv kept: Kept,
+    /// When all of them were looked at the last time.
+    pub checked: Option<u64>,
+}
+
+/// What is in a file of settings. One that is not there or cannot be read counts as empty, and is not written over.
+priv fn text_of(path: str, log: str) -> Option<str> needs { std.sys.Fs, std.sys.Clock } {
+    if !(std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }) { return .None }
+    try { .Some(std.sys.Fs.read_text(path)?) } catch {
+        std.sys.IoError { kind, .. } => {
+            crucibled.log.note(log, "$path cannot be read: $kind")
+            .None
+        },
+        std.Malformed { .. } => .None,
+    }
+}
+
+fn Accounts.open(folder: str, log: str, places: Places) -> Accounts needs { std.sys.Fs, std.sys.Clock } {
+    let kept = Kept { accounts: std.Map.new(), names: std.Map.new(), upkeep: .None, prices: .None }
+    if text_of("$folder\\providers.json", log) is .Some(text) {
+        kept = std.json.decode<Kept>(text) catch {
+            std.json.Bad { .. } => {
+                crucibled.log.note(log, "providers.json cannot be read")
+                kept
+            },
+        }
+    }
+    let a = Accounts { all: [], folder: folder.clone(), kept, checked: .None }
+    for kind in ALL { a.all.push(a.account(id_of(kind), kind, name_of(kind), false, .None, places)) }
+    if text_of("$folder\\accounts.json", log) is .Some(text) {
+        let known: Vec<Known> = std.json.decode<Vec<Known>>(text) catch {
+            std.json.Bad { .. } => {
+                crucibled.log.note(log, "accounts.json cannot be read")
+                []
+            },
+        }
+        for it in move known {
+            let .Some(kind) = kind_of(it.provider) else { continue }
+            a.all.push(a.account(it.id, kind, it.name, true, it.acp, places))
+        }
+    }
+    a
+}
+
+fn kind_of(provider: str) -> Option<crucibled.speech.Kind> {
+    for it in ALL { if id_of(it) == provider { return .Some(it) } }
+    if provider == "acp" { .Some(.Acp) } else { .None }
+}
+
+priv fn Accounts.account(a: Accounts, id: str, kind: crucibled.speech.Kind, name: str, own: bool, move added: Option<Added>, places: Places) -> Account needs { std.sys.Fs } {
+    let setup = a.kept.accounts.get(id) ?? Setup.new()
+    let it = Account { id: id.clone(), kind, name: name.clone(), own, setup, found: undetected(kind), added, program: .None, refused: .None }
+    it.find(places)
+    it
+}
+
+/// Looks where its program is now.
+fn Account.find(mut a: Account, places: Places) needs { std.sys.Fs } {
+    let wanted = std.text.trim(a.setup.program)
+    a.program = if wanted != "" {
+        // One that is not there says so when it is started.
+        .Some(places.find(wanted) ?? places.expanded(wanted))
+    } else if a.added is .Some(it) { places.find(it.start.program) } else { places.find(program_of(a.kind)) }
+}
+
+/// Where its settings, its login and its conversations are, if that is not where its program has them by itself.
+fn Account.folder(a: Account, data: str, places: Places) -> Option<str> {
+    if a.own { return .Some("$data\\accounts\\${a.id}") }
+    if std.text.trim(a.setup.home) != "" { return .Some(places.expanded(std.text.trim(a.setup.home))) }
+    .None
+}
+
+pub fn Accounts.get(a: Accounts, id: str) -> Option<Account> {
+    for it in a.all { if it.id == id { return .Some(it.clone()) } }
+    .None
+}
+
+fn Accounts.at(a: Accounts, id: str) -> u64 fails { crucibled.Refusal } {
+    let .Some(at) = a.all.find_index { it => it.id == id } else { fail crucibled.Refusal.because(.NoAccount) }
+    at
+}
+
+/// What it is called where the user sees it.
+pub fn Accounts.name(a: Accounts, it: Account) -> str {
+    if !it.own && a.kept.names.get_view(it.id) is .Some(name) { return name.to_owned() }
+    it.name.clone()
+}
+
+/// The accounts as clients read them. The first ones are what a new window begins with.
+pub fn Accounts.write(a: Accounts) -> str {
+    let order: Vec<u64> = []
+    for common in [true, false] {
+        let some: Vec<u64> = []
+        for i in 0..a.all.len() { if a.all[i].is_common() == common { some.push(i) } }
+        some.sort_by { one, other => std.Ord.cmp(a.all[one].id, a.all[other].id) }
+        for i in some { order.push(i) }
+    }
+    let written: Vec<str> = []
+    for at in 0..order.len() {
+        let it = a.all[order[at]]
+        // The same login, in an account that comes before it. An agent's own one is before all others.
+        let same: Option<str> = .None
+        if it.found.who is .Some(who) {
+            for before in 0..order.len() {
+                let other = a.all[order[before]]
+                let first = !other.own && it.own || other.own == it.own && before < at
+                if same is .None && first && other.kind == it.kind && other.found.who == Option.Some(who.clone()) { same = .Some(other.id.clone()) }
+            }
+        }
+        written.push(it.write(a.name(it), same))
+    }
+    "[${std.text.join(written, ",")}]"
+}
+
+priv fn unkept(kind: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: "could not keep the account: $kind" } }
+
+/// Whole or not at all.
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let all = std.bytes.Bytes.new()
+    all.push_str(text)
+    std.sys.Fs.write_atomic(path, all.view_of()) catch { std.sys.IoError { kind, .. } => fail unkept("$kind") }
+}
+
+priv fn Accounts.keep(a: Accounts) needs { std.sys.Fs } fails { crucibled.Refusal } { put("${a.folder}\\providers.json", std.json.encode_pretty(a.kept))? }
+
+priv fn Accounts.keep_added(a: Accounts) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let known: Vec<Known> = []
+    for it in a.all { if it.own { known.push(Known { id: it.id.clone(), provider: id_of(it.kind), name: it.name.clone(), acp: it.added.clone() }) } }
+    put("${a.folder}\\accounts.json", std.json.encode_pretty(known))?
+}
+
+/// Whether no account is called like that.
+priv fn Accounts.is_free(a: Accounts, name: str) -> bool { (a.all.find_index { it => a.name(it) == name || it.name == name }) is .None }
+
+priv fn taken() -> crucibled.Refusal { crucibled.invalid("an account needs a name of its own") }
+
+/// One to add. Without a name it is called like the first one of its agent, with a number.
+fn Accounts.add(mut a: Accounts, provider: str, called: str, id: str, move added: Option<Added>, random: str, places: Places) -> str
+    needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let .Some(kind) = kind_of(provider) else { fail crucibled.Refusal.because(.NoAccount) }
+    if added is .None && !has_logins(kind) { fail crucibled.Refusal.because(.NoAccount) }
+    let first = if added is .Some(it) { it.start.name.clone() } else { name_of(kind) }
+    let name = std.text.trim(called).clone()
+    if name == "" {
+        name = first.clone()
+        let number = 2u64
+        while !a.is_free(name) {
+            name = "$first $number"
+            number += 1
+        }
+    }
+    if !a.is_free(name) { fail taken() }
+    let id = std.text.trim(id).clone()
+    if id == "" { id = "$provider-${random[random.len() - 12..random.len()]}" }
+    if !is_id(id) || id == "acp" || (a.all.find_index { it => it.id == id }) is .Some(_) { fail crucibled.Refusal.because(.BadAccountId) }
+    // Its program is asked at once, and may insist on a folder that is there.
+    std.sys.Fs.make_dir_all("${a.folder}\\accounts\\$id") catch { std.sys.IoError { kind, .. } => fail unkept("$kind") }
+    a.all.push(a.account(id, kind, name, true, added, places))
+    a.keep_added() catch {
+        crucibled.Refusal { kind, message, reason } => {
+            let _ = a.all.try_pop()
+            fail crucibled.Refusal { kind, message, reason }
+        },
+    }
+    id
+}
+
+/// Whether an account the user names so can be told from others in files and settings.
+priv fn is_id(id: str) -> bool {
+    if id == "" || id.len() > 64 { return false }
+    for i in 0..id.len() {
+        let it = id.byte(i)
+        let letter = (it | 32) >= 'a' && (it | 32) <= 'z'
+        if !letter && (i == 0 || !(it >= '0' && it <= '9' || it == '-' || it == '_')) { return false }
+    }
+    true
+}
+
+fn Accounts.rename(mut a: Accounts, id: str, name: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let at = a.at(id)?
+    let name = std.text.trim(name)
+    if a.name(a.all[at]) == name { return }
+    if name != "" && (a.all.find_index { it => a.name(it) == name }) is .Some(_) { fail taken() }
+    if a.all[at].own {
+        if name == "" { fail taken() }
+        let before = std.mem.replace(mut a.all[at].name, name.clone())
+        a.keep_added() catch {
+            crucibled.Refusal { kind, message, reason } => {
+                a.all[at].name = before
+                fail crucibled.Refusal { kind, message, reason }
+            },
+        }
+        return
+    }
+    let _ = a.kept.names.remove(id)
+    if name != "" && name != a.all[at].name { a.kept.names.insert(id.clone(), name.clone()) }
+    a.keep()?
+}
+
+/// Whether its program has to be looked at again after that.
+fn Accounts.set_up(mut a: Accounts, id: str, setup: Setup) -> bool needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let at = a.at(id)?
+    let known = a.all[at].setup.clone()
+    let setup = setup.clone()
+    for it in mut setup.variables {
+        it.name = std.text.trim(it.name)
+        if it.from is .Some(_) {
+            it.secret = true
+            it.value = ""
+        } else if it.secret && it.value == "" {
+            for before in known.variables { if before.secret && before.name == it.name { it.value = before.value.clone() } }
+        }
+    }
+    setup.check()?
+    let _ = a.kept.accounts.remove(id)
+    if setup != Setup.new() { a.kept.accounts.insert(id.clone(), setup.clone()) }
+    a.keep()?
+    a.all[at].setup = setup.clone()
+    setup.told() != known.told()
+}
+
+/// With everything its program has kept for it, which a worker removes. Returns that folder.
+fn Accounts.remove(mut a: Accounts, id: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let at = a.at(id)?
+    if !a.all[at].own { fail crucibled.Refusal.because(.NoAccount) }
+    let was = a.all.remove(at) catch { std.NotFound { .. } => fail crucibled.Refusal.because(.NoAccount) }
+    a.keep_added()?
+    if a.kept.accounts.remove(id) is .Some(_) { a.keep()? }
+    "${a.folder}\\accounts\\${was.id}"
+}
+
+pub fn Accounts.upkeep(a: Accounts) -> Upkeep { a.kept.upkeep ?? Upkeep {} }
+
+fn Accounts.set_upkeep(mut a: Accounts, upkeep: Upkeep) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    a.kept.upkeep = .Some(upkeep)
+    a.keep()?
+}
+
+pub fn Accounts.prices(a: Accounts) -> Prices { if a.kept.prices is .Some(it) { it.clone() } else { Prices { own: std.Map.new(), counts_as: std.Map.new() } } }
+
+fn Accounts.set_prices(mut a: Accounts, prices: Prices) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    prices.check()?
+    a.kept.prices = .Some(prices.clone())
+    a.keep()?
+}
+
+/// Where programs are looked for, and what they find in their environment.
+pub struct Places { environment: Vec<str>, path: Vec<str>, home: str, local: str }
+
+fn Places.new() -> Places needs { std.sys.Env } {
+    let p = Places { environment: [], path: [], home: "", local: "" }
+    for (name, value) in std.sys.Env.vars() {
+        // Set if the daemon was started from within Claude Code, which would change how it behaves.
+        if name == "CLAUDECODE" || name == "CLAUDE_CODE_ENTRYPOINT" { continue }
+        p.environment.push("$name=$value")
+        let name = std.text.lower(name)
+        if name == "path" { p.path = std.text.split(value, ";") }
+        if name == "userprofile" { p.home = value.clone() }
+        if name == "localappdata" { p.local = value.clone() }
+    }
+    p
+}
+
+/// A path as people write it, with `~` for their own folder.
+fn Places.expanded(p: Places, path: str) -> str {
+    if p.home == "" || !std.text.starts_with(path, "~") { return path.clone() }
+    if path.len() == 1 { return p.home.clone() }
+    if !crucibled.speech.is_separator(path.byte(1)) { return path.clone() }
+    "${p.home}\\${path[2..path.len()]}"
+}
+
+priv fn is_file(it: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(it)?.kind == .File } catch { std.sys.IoError { .. } => false } }
+
+/// A program on the search path, or where its installers put it: a daemon started by the desktop often has a shorter
+/// path than a terminal.
+fn Places.find(p: Places, name: str) -> Option<str> needs { std.sys.Fs } {
+    if std.path.OsPath.from_str(name).is_absolute() || std.text.starts_with(name, "~") {
+        let path = p.expanded(name)
+        for it in ["$path.exe", "$path.cmd", path] { if is_file(it) { return .Some(it.clone()) } }
+        return .None
+    }
+    let folders = p.path.clone()
+    if p.home != "" { folders.append_move(["${p.home}\\.local\\bin", "${p.home}\\.$name\\bin"]) }
+    if p.local != "" { folders.append_move(["${p.local}\\Programs\\OpenAI\\Codex\\bin", "${p.local}\\agy\\bin"]) }
+    for folder in folders {
+        let folder = std.text.trim(folder)
+        if !std.path.OsPath.from_str(folder).is_absolute() { continue }
+        for it in ["$folder\\$name.exe", "$folder\\$name.cmd"] { if is_file(it) { return .Some(it.clone()) } }
+    }
+    .None
+}
+
+/// A variable that is written as `NAME=value`.
+fn variable(it: str) -> (str, str) {
+    let at = std.text.find(it, "=") catch { std.NotFound { .. } => return (it.clone(), "") }
+    (it[0..at].clone(), it[at + 1..it.len()].clone())
+}
+
+/// The usual environment, with `more` instead of what has the same name there.
+fn Places.with(p: Places, more: Vec<(str, str)>) -> Vec<str> {
+    let all: Vec<str> = []
+    for it in p.environment {
+        let name = std.text.lower(std.text.split(it, "=")[0])
+        if (more.find_index { one => std.text.lower(one.0) == name }) is .None { all.push(it.clone()) }
+    }
+    for at in 0..more.len() {
+        let (name, value) = more[at].clone()
+        let again = false
+        for later in at + 1..more.len() { if std.text.lower(more[later].0) == std.text.lower(name) { again = true } }
+        if !again { all.push("$name=$value") }
+    }
+    all
+}

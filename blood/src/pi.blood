@@ -1,0 +1,40 @@
+/// The language of Pi. Not written yet.
+namespace crucibled.pi
+
+pub const NAME: str = "Pi"
+
+pub fn arguments(spec: crucibled.speech.Spec) -> Vec<str> { [] }
+/// What it finds in its environment besides the usual, as `NAME=value`.
+pub fn environment(spec: crucibled.speech.Spec) -> Vec<str> { [] }
+
+pub struct Pi {
+    priv spec: crucibled.speech.Spec,
+}
+
+pub fn Pi.new(spec: crucibled.speech.Spec) -> Pi { Pi { spec: spec.clone() } }
+
+pub fn Pi.start(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) { }
+pub fn Pi.send(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) { }
+pub fn Pi.steer(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) { }
+pub fn Pi.interrupt(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) { }
+pub fn Pi.stop_background(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, task: str) { }
+pub fn Pi.answer(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) { }
+pub fn Pi.read(mut c: Pi, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step { crucibled.speech.Step.new() }
+pub fn Pi.busy(c: Pi) -> bool { false }
+pub fn Pi.due(c: Pi) -> Option<u64> { .None }
+pub fn Pi.wake(mut c: Pi, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step { crucibled.speech.Step.new() }
+
+/// Whether the last words of a program that ended mean that it does not have the session to continue.
+pub fn is_lost(said: str) -> bool { crucibled.speech.is_gone(said) }
+
+pub fn undetected() -> crucibled.speech.Found { crucibled.speech.Found.new() }
+pub fn ask(stage: u64, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> { .None }
+pub fn told(stage: u64, said: str, mut found: crucibled.speech.Found) { }
+pub fn hear(stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool { true }
+
+/// What it is started with in a terminal to sign the user in.
+pub fn sign_in(found: crucibled.speech.Found) -> Option<Vec<str>> { .None }
+/// How it is asked to forget the login.
+pub fn leave(found: crucibled.speech.Found) -> Option<crucibled.speech.Question> { .None }
+/// What its files say before it is asked.
+pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } { }

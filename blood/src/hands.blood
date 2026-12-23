@@ -49,6 +49,7 @@ pub fn Hands.ask(mut h: Hands, client: u64, asked: crucibled.messages.Asked, pay
 /// Does what the engine wants to have done. What needs Git goes to the workers first.
 pub fn Hands.work(mut h: Hands, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    for folder in move std.mem.take(mut engine.trash) { let _ = h.desk.add(crucibled.desk.Place { folder }, .Change, .Clear) }
     while (engine.todo.len() > 0 || engine.moments.len() > 0) && !engine.broken {
         for it in move std.mem.take(mut engine.moments) { h.keep(it, engine) }
         for effect in move std.mem.take(mut engine.todo) {

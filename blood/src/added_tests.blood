@@ -1,0 +1,24 @@
+/// Tests of the agents that the user added.
+namespace crucibled.agents
+
+test "an agent is called like its program" {
+    assert stem("C:\\tools\\my.agent.exe") == "my.agent" && stem("~/bin/agent") == "agent" && stem("agent") == "agent" && stem("C:\\tools\\agent\\") == "agent"
+    assert stem("") == "" && stem("C:\\") == "" && stem("a\\..") == "" && stem(".hidden") == ".hidden"
+}
+
+priv fn from(source: str) -> Account {
+    let start = crucibled.speech.Start { name: "Boat", version: "1.2.0", arguments: ["--acp"], variables: [["A", "b"]] }
+    Account {
+        id: "acp-1", kind: .Acp, name: "My boat", own: true, setup: Setup.new(), found: undetected(.Acp), added: .Some(Added { source: source.clone(), start }), program: .None,
+        refused: .None,
+    }
+}
+
+test "an agent that was added is called like its account and keeps how it signs in" {
+    let it = from(r#"{"from":"registry","agent":"boat","method":"web"}"#)
+    let start = it.start()
+    assert start.name == "My boat" && start.method == "web" && start.arguments == ["--acp"] && start.version == "1.2.0"
+    assert it.registered() == Option.Some("boat") && it.problem() == Option.Some("My boat is not installed")
+    let it = from(r#"{"from":"local","command":"boat","arguments":[],"method":"web"}"#)
+    assert it.start().method == "" && it.registered() is .None
+}

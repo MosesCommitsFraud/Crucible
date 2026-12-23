@@ -14,7 +14,7 @@ pub enum Reason {
     Merging, CreditsAgent, NotOffered, NoServer, NoBranch, NoCommit, Behind, Protected, LargeFile, PrivateEmail, NoPermission, NoSignIn, Diverged,
     NoFile, Moved, NoFit, FileExists, FolderTaken, NoParent, Stopped, NoTerminal, TooManyTerminals, NoProgram, NoAction, TooLargeToCopy, Working,
     Unsaved, Open, NoStart, AccountOff, Updating, AgentWorks, AccountUsed, BadVariable,
-    BadWindow, BadArguments, BadPrices, BadAccountId, NoReset,
+    BadWindow, BadArguments, BadPrices, BadAccountId, NoReset, NoAcp, NoAcpRegistry,
 }
 
 pub fn Refusal.because(reason: Reason) -> Refusal {
@@ -74,6 +74,8 @@ pub fn Refusal.because(reason: Reason) -> Refusal {
         .BadPrices => ("bad_prices", "invalid", "a price is below nothing, or models count as each other"),
         .BadAccountId => ("bad_account_id", "invalid", "an account needs an id of its own that begins with a letter and has only letters, digits, - or _"),
         .NoReset => ("no_reset", "conflict", "the reset credit could not be used"),
+        .NoAcp => ("no_acp", "not_found", "the registry has no such agent for this computer"),
+        .NoAcpRegistry => ("no_acp_registry", "conflict", "the registry of agents cannot be reached"),
     }
     Refusal { kind, message, reason: .Some(name) }
 }

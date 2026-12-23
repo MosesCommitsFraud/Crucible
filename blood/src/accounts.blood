@@ -221,6 +221,13 @@ fn Account.start(a: Account) -> crucibled.speech.Start {
 /// What its agent is called in messages.
 fn Account.agent(a: Account) -> str { if a.added is .Some(_) { a.name.clone() } else { name_of(a.kind).clone() } }
 
+/// Its id in the registry, if the user has it from there.
+fn Account.registered(a: Account) -> Option<str> {
+    let .Some(it) = a.added else { return .None }
+    let doc = std.json.Doc.parse(it.source) catch { std.json.Bad { .. } => return .None }
+    if crucibled.speech.text(doc.root(), "from") == "registry" { .Some(crucibled.speech.text(doc.root(), "agent")) } else { .None }
+}
+
 priv fn Account.is_common(a: Account) -> bool { a.kind == .Claude || a.kind == .Codex || a.kind == .Opencode }
 
 fn Account.problem(a: Account) -> Option<str> {

@@ -117,7 +117,7 @@ test "one that was added is met by opening a session" {
     let hello = r#"{"id":0,"result":{"agentInfo":{"version":"3.0"},"agentCapabilities":{"sessionCapabilities":{"list":{},"delete":{}},"auth":{"logout":{}}}}}"#
     let opened = r#"{"id":1,"result":{"sessionId":"s"}}"#
     let later = r#"{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"config_option_update","configOptions":[{"id":"m","category":"model","type":"select","currentValue":"a","options":[{"value":"a","name":"A"}]}]}}}"#
-    let (done, found, out.clone()) = met([hello.clone(), opened.clone(), later, r#"{"id":2,"result":null}"#])
+    let (done, found, out) = met([hello.clone(), opened.clone(), later, r#"{"id":2,"result":null}"#])
     assert done && found.problem is .None && found.version == Option.Some("3.0") && found.models.map { it => it.id.clone() } == ["a"]
     assert found.lists && found.forgets && !found.signs_in && leave(.Acp, added_one(), found) is .Some(_) && sign_in(.Acp, added_one(), found) is .None
     assert out.contains("\"method\":\"session/new\",\"params\":{\"cwd\":\"C:\\\\t\\\\\",\"mcpServers\":[]}") && out.contains("\"method\":\"session/delete\",\"params\":{\"sessionId\":\"s\"}")

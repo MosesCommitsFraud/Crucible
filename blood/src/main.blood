@@ -19,11 +19,18 @@ pub fn main() -> u8 {
             std.sys.Fs.make_dir_all(folder)?
         } catch { std.sys.IoError { .. } => return refuse("$folder cannot be used") }
         let hello = crucibled.hello.Hello { built: built(), ..crucibled.hello.Hello.new("crucibled", VERSION) }
-        let about = crucibled.messages.About { version: VERSION, pid: crucibled.win.Sys.own_id(), started: std.sys.Clock.wall().ns.to_u64() / 1_000_000, log: std.path.join(folder, "crucibled.log") }
+        let about = crucibled.messages.About { version: VERSION, pid: crucibled.win.Sys.own_id(), started: std.sys.Clock.wall().ns.to_u64() / 1_000_000 }
+        let log = std.path.join(folder, "crucibled.log")
         try {
-            crucibled.server.serve(crucibled.profile.endpoint(folder), about, hello)?
+            crucibled.server.serve(crucibled.profile.endpoint(folder), about, hello, folder, log)?
             0
-        } catch { crucibled.win.Refused { what, code } => refuse("$what failed with $code") }
+        } catch {
+            crucibled.win.Refused { what, code } => refuse("$what failed with $code"),
+            crucibled.store.Trouble { why } => {
+                crucibled.log.note(log, "the database cannot be used: $why")
+                refuse("the database cannot be used: $why")
+            },
+        }
     }
 }
 

@@ -1,0 +1,4 @@
+namespace crucibled.store
+
+/// What a query counts.
+fn Store.count(mut s: Store, sql: str) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } { number(mut s.db, sql)? }

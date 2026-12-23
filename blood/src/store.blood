@@ -1,0 +1,218 @@
+/// The state in SQLite. One process writes. What a command changes, its events and its receipt are stored in one
+/// transaction, so after a crash all of it is there or none of it.
+namespace crucibled.store
+
+/// Each entry brings the schema one version further. Released entries never change.
+priv const SCHEMA: str = """
+    CREATE TABLE projects (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;
+    CREATE TABLE threads (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;
+    CREATE TABLE terms (id TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;
+    CREATE TABLE events (seq INTEGER PRIMARY KEY, thread TEXT, data TEXT NOT NULL) STRICT;
+    CREATE INDEX events_of_thread ON events (thread) WHERE thread IS NOT NULL;
+    CREATE TABLE receipts (command TEXT PRIMARY KEY, thread TEXT, body TEXT NOT NULL, seq INTEGER NOT NULL, at INTEGER NOT NULL) STRICT;
+    CREATE INDEX receipts_of_thread ON receipts (thread) WHERE thread IS NOT NULL;
+    CREATE TABLE schema (version INTEGER NOT NULL) STRICT;
+    INSERT INTO schema (version) VALUES (1);
+    """
+priv const VERSION: i64 = 1
+/// How many events a client that comes back can catch up on. A few more may be there.
+priv const EVENT_WINDOW: u64 = 20_000
+priv const SPARE_EVENTS: u64 = 1000
+/// How long a command can be repeated and still gets its first answer, in milliseconds.
+priv const RECEIPT_TIME: u64 = 604_800_000
+
+pub linear struct Store {
+    priv db: bsqlite.Database,
+    /// The number of the last event. They are never used again.
+    pub seq: u64,
+    /// Up to this one, events were removed.
+    priv gone: u64,
+}
+
+/// The database cannot be used, and why.
+pub struct Trouble { pub why: str }
+
+priv fn trouble(e: bsqlite.Error) -> Trouble { Trouble { why: bsqlite.error_text(e) } }
+
+/// Opens the database in `folder`, or makes it.
+pub fn Store.open(folder: str, now: u64) -> Store needs { std.sys.Fs } fails { Trouble } {
+    let path = std.path.join(folder, "blood.db")
+    try {
+        share(path)?
+        let db = bsqlite.Database.open_rw(path)?
+        errdefer bsqlite.Database.close(move db)
+        let is_new = number(mut db, "SELECT count(*) FROM sqlite_schema")? == 0
+        let found = if is_new { 0 } else { number(mut db, "SELECT version FROM schema")? }
+        if found > VERSION { fail Trouble { why: "it was written by a newer version (schema $found, this one knows $VERSION)" } }
+        // A power cut can lose the last moments, but never leaves half a transaction.
+        let _ = db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?
+        if is_new { let _ = db.exec("BEGIN; $SCHEMA COMMIT;")? }
+        forget_receipts(mut db, now)?
+        let seq = number(mut db, "SELECT coalesce(max(seq), 0) FROM events")?.to_u64()
+        let first = number(mut db, "SELECT coalesce(min(seq), 1) FROM events")?.to_u64()
+        Store { db: move db, seq, gone: first - 1 }
+    } catch {
+        std.sys.IoError { kind, .. } => fail Trouble { why: "${kind}" },
+        Trouble { why } => fail Trouble { why },
+        e => fail trouble(e),
+    }
+}
+
+priv fn forget_receipts(mut db: bsqlite.Database, now: u64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.exec_params("DELETE FROM receipts WHERE at < ?1", [int(now.saturating_sub(RECEIPT_TIME))])?
+}
+
+/// Without this file, the database looks up four names twice with every statement, which makes a commit cost twenty
+/// times as much on Windows. With it, it relies on the files it holds open.
+priv fn share(path: str) needs { std.sys.Fs } fails { std.sys.IoError, bsqlite.Error } {
+    let index = "$path-shm"
+    if std.sys.Fs.exists(index)? { return }
+    if !std.sys.Fs.exists(path)? {
+        // It has to be a database with a log before.
+        let db = bsqlite.Database.open_rw(path)?
+        defer bsqlite.Database.close(move db)
+        let _ = db.exec("PRAGMA journal_mode = WAL;")?
+    }
+    std.sys.Fs.write_atomic(index, std.bytes.Bytes.zeroed(32768))?
+}
+
+pub fn Store.close(move s: Store) needs { std.sys.Fs } {
+    let Store { db, .. } = move s
+    bsqlite.Database.close(move db)
+}
+
+priv fn int(it: u64) -> bsqlite.OwnedVal { bsqlite.OwnedVal.Int(it.to_i64()) }
+priv fn text(it: str) -> bsqlite.OwnedVal { bsqlite.OwnedVal.text(it) }
+
+priv fn number(mut db: bsqlite.Database, sql: str) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows = db.query(sql)?
+    match rows.cell(0, 0) {
+        .Some(cell) => cell.as_i64() ?? 0,
+        .None => 0,
+    }
+}
+
+/// All records of a kind, in the order of their ids.
+priv fn Store.records(mut s: Store, table: str) -> Vec<str> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows = s.db.query("SELECT data FROM $table ORDER BY id")?
+    let all: Vec<str> = Vec.with_capacity(rows.len())
+    for i in 0..rows.len() {
+        if rows.cell(i, 0) is .Some(cell) && cell.as_str() is .Some(data) { all.push(data) }
+    }
+    all
+}
+
+/// The state as the last commit left it.
+pub fn Store.load(mut s: Store) -> crucibled.state.State needs { std.sys.Fs } fails { Trouble } {
+    let state = crucibled.state.State.new()
+    try {
+        for data in move s.records("projects")? {
+            let it = std.json.decode<crucibled.model.Project>(data)?
+            state.projects.insert(it.id.clone(), crucibled.state.Kept { it, text: data })
+        }
+        for data in move s.records("threads")? {
+            let it = std.json.decode<crucibled.model.Thread>(data)?
+            state.threads.insert(it.id.clone(), crucibled.state.Kept { it, text: data })
+        }
+        for data in s.records("terms")? { state.terms = std.json.decode<crucibled.overview.Terms>(data)? }
+    } catch {
+        std.json.Bad { expected, .. } => fail Trouble { why: "a record cannot be read, $expected is missing" },
+        e => fail trouble(e),
+    }
+    state
+}
+
+/// What came of a command that was stored before.
+pub enum Receipt { None, Same { seq: u64 }, Different }
+
+pub fn Store.receipt(mut s: Store, command: str, body: str) -> Receipt needs { std.sys.Fs } fails { Trouble } {
+    try {
+        let rows = s.db.query_params("SELECT body, seq FROM receipts WHERE command = ?1", [text(command)])?
+        let .Some(known) = rows.cell(0, 0) else { return .None }
+        if known.as_str() != Option.Some(body.clone()) { return .Different }
+        let .Some(seq) = rows.cell(0, 1) else { return .None }
+        .Same { seq: (seq.as_i64() ?? 0).to_u64() }
+    } catch { e => fail trouble(e) }
+}
+
+/// The id of a command, all of what it says, and the thread it is about.
+pub struct Given { pub id: str, pub body: str, pub thread: Option<str> }
+
+/// Stores what a command changed. The events get the numbers after [[Store.seq]].
+///
+/// If this fails, nobody knows whether it was stored. The database has to be opened anew then.
+pub fn Store.commit(mut s: Store, now: u64, given: Option<Given>, events: [crucibled.model.Event], written: [crucibled.model.Written])
+    needs { std.sys.Fs } fails { Trouble } {
+    let seq = s.seq
+    let gone = s.gone
+    try {
+        let _ = s.db.exec("BEGIN")?
+        for i in 0..events.len() {
+            seq += 1
+            s.record(events[i], written[i].record)?
+            let _ = s.db.exec_params("INSERT INTO events (seq, thread, data) VALUES (?1, ?2, ?3)", [int(seq), about(events[i]), text(written[i].event)])?
+        }
+        if seq > gone + EVENT_WINDOW + SPARE_EVENTS {
+            gone = seq - EVENT_WINDOW
+            let _ = s.db.exec_params("DELETE FROM events WHERE seq <= ?1", [int(gone)])?
+            forget_receipts(mut s.db, now)?
+        }
+        if given is .Some(it) {
+            let thread = match it.thread { .Some(id) => text(id), .None => bsqlite.OwnedVal.Null }
+            let _ = s.db.exec_params("INSERT INTO receipts (command, thread, body, seq, at) VALUES (?1, ?2, ?3, ?4, ?5)", [text(it.id), thread, text(it.body), int(seq), int(now)])?
+        }
+        let _ = s.db.exec("COMMIT")?
+    } catch { e => fail trouble(e) }
+    s.seq = seq
+    s.gone = gone
+}
+
+priv fn Store.record(mut s: Store, event: crucibled.model.Event, data: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    match event {
+        .Project(it) => s.put("projects", it.id, data)?,
+        .ProjectRemoved { id } => s.remove("projects", id)?,
+        .Terms(_) => s.put("terms", "all", data)?,
+        .Thread(it) => s.put("threads", it.id, data)?,
+        .ThreadRemoved { id } => {
+            s.remove("threads", id)?
+            // Nothing of a deleted thread stays, and that includes what was told about it.
+            let _ = s.db.exec_params("DELETE FROM events WHERE thread = ?1", [text(id)])?
+            let _ = s.db.exec_params("DELETE FROM receipts WHERE thread = ?1", [text(id)])?
+        },
+    }
+}
+
+/// The thread whose event it is.
+priv fn about(event: crucibled.model.Event) -> bsqlite.OwnedVal {
+    match event {
+        .Thread(it) => text(it.id),
+        _ => bsqlite.OwnedVal.Null,
+    }
+}
+
+priv fn Store.put(mut s: Store, table: str, id: str, data: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = s.db.exec_params("INSERT INTO $table (id, data) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET data = excluded.data", [text(id), text(data)])?
+}
+
+priv fn Store.remove(mut s: Store, table: str, id: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = s.db.exec_params("DELETE FROM $table WHERE id = ?1", [text(id)])?
+}
+
+/// An event that was stored, with its number.
+pub struct Numbered { pub seq: u64, pub event: str }
+
+/// The events after `after`, or `None` if some of them are gone and the client needs a snapshot.
+pub fn Store.after(mut s: Store, after: u64) -> Option<Vec<Numbered>> needs { std.sys.Fs } fails { Trouble } {
+    if after > s.seq || after < s.gone { return .None }
+    if after == s.seq { return .Some([]) }
+    try {
+        let rows = s.db.query_params("SELECT seq, data FROM events WHERE seq > ?1 ORDER BY seq", [int(after)])?
+        let all: Vec<Numbered> = Vec.with_capacity(rows.len())
+        for i in 0..rows.len() {
+            if rows.cell(i, 0) is .Some(seq) && rows.cell(i, 1) is .Some(data) && data.as_str() is .Some(event) {
+                all.push(Numbered { seq: (seq.as_i64() ?? 0).to_u64(), event })
+            }
+        }
+        .Some(all)
+    } catch { e => fail trouble(e) }
+}

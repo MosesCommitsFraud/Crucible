@@ -1,0 +1,122 @@
+namespace crucibled.engine
+
+priv const PROJECT: str = "01900000-0000-7000-8000-0000000000a1"
+priv const THREAD: str = "01900000-0000-7000-8000-0000000000b1"
+
+/// Runs one after the other, each with a new id, and returns why the last one was refused.
+priv fn run(mut e: Engine, commands: Vec<str>) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.json.Bad, std.Malformed } {
+    let why = ""
+    for body in commands {
+        let id = std.Uuid.v7_from(1, 0, e.seq() + 1).text()
+        why = try { let _ = e.run(id, body)?; "" } catch {
+            crucibled.Refusal { reason, message, .. } => reason ?? message,
+            _ => ?
+        }
+    }
+    why
+}
+
+priv fn opened() -> Engine needs { std.sys.Fs, std.sys.Clock } fails { crucibled.store.Trouble } {
+    try { std.sys.Fs.make_dir_all("/data")? } catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+    Engine.open("/data", "/log")?
+}
+
+priv fn begin() -> Vec<str> {
+    [
+        "{\"command\":\"add_project\",\"id\":\"$PROJECT\",\"name\":\"P\",\"root\":\"/none\"}",
+        "{\"command\":\"create_thread\",\"id\":\"$THREAD\",\"project\":\"$PROJECT\",\"account\":\"claude\",\"workdir\":\"/none\"}",
+    ]
+}
+
+priv fn remember() -> str needs { std.sys.Fs, std.sys.Clock } fails { crucibled.store.Trouble, std.json.Bad, std.Malformed } {
+    let engine = opened()?
+    defer crucibled.engine.Engine.close(move engine)
+    let commands = begin()
+    commands.push("{\"command\":\"rename\",\"thread\":\"$THREAD\",\"title\":\" Hello \"}")
+    run(mut engine, commands)?
+}
+
+test "projects and threads are there again after a restart" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        assert remember()? == ""
+        let engine = opened()?
+        defer crucibled.engine.Engine.close(move engine)
+        assert engine.seq() == 3
+        let .Some(thread) = engine.state.threads.get_view(THREAD) else { assert false; return }
+        assert thread.it.title == "Hello"
+        assert thread.it.project == Option.Some(PROJECT)
+        assert engine.state.projects.len() == 1
+    }
+}
+
+test "a command that comes twice counts once" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let engine = opened()?
+        defer crucibled.engine.Engine.close(move engine)
+        let add = begin()[0].clone()
+        assert engine.run(THREAD, add)? == 1
+        assert engine.run(THREAD, add)? == 1
+        assert engine.news.len() == 1
+        let other = try { let _ = engine.run(THREAD, begin()[1])?; "" } catch {
+            crucibled.Refusal { kind, .. } => kind,
+            _ => ?
+        }
+        assert other == "conflict"
+    }
+}
+
+test "a client that comes back hears only what it missed" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let engine = opened()?
+        defer crucibled.engine.Engine.close(move engine)
+        assert run(mut engine, begin())? == ""
+        let .Resumed { seq, missed } = engine.begin(.Some(1))? else { assert false; return }
+        assert seq == 2 && missed.len() == 1 && missed[0].seq == 2
+        assert missed[0].event.starts_with("{\"event\":\"thread\",\"data\":{\"id\":\"$THREAD\"")
+        assert engine.begin(.None)? is .Snapshot
+        // It knows more than there is, for example from a database that was put back.
+        assert engine.begin(.Some(9))? is .Snapshot
+    }
+}
+
+test "what is not allowed changes nothing" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let engine = opened()?
+        defer crucibled.engine.Engine.close(move engine)
+        assert run(mut engine, begin())? == ""
+        assert run(mut engine, ["{\"command\":\"remove_project\",\"project\":\"$PROJECT\"}"])? == "threads_left"
+        assert run(mut engine, ["{\"command\":\"agree_to_setup\",\"project\":\"$PROJECT\",\"setup\":{}}"])? == "untrusted"
+        assert run(mut engine, ["{\"command\":\"pin\",\"thread\":\"$PROJECT\",\"pinned\":true}"])? == "no_thread"
+        assert run(mut engine, ["{\"command\":\"send\",\"thread\":\"$THREAD\",\"text\":\"a\"}"])? == "the daemon in Blood does not know `send` yet"
+        assert engine.seq() == 2 && engine.news.len() == 2
+    }
+}
+
+test "trust ends when another folder takes the place" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let engine = opened()?
+        defer crucibled.engine.Engine.close(move engine)
+        assert run(mut engine, begin())? == ""
+        assert run(mut engine, ["{\"command\":\"trust_project\",\"project\":\"$PROJECT\",\"trusted\":true}"])? == ""
+        assert engine.state.look_at(PROJECT, "one").len() == 1
+        let first = engine.state.look_at(PROJECT, "one")
+        Engine.step(mut engine, .None, move first)?
+        assert engine.state.look_at(PROJECT, "one").len() == 0
+        let second = engine.state.look_at(PROJECT, "two")
+        Engine.step(mut engine, .None, move second)?
+        let .Some(kept) = engine.state.projects.get_view(PROJECT) else { assert false; return }
+        assert !kept.it.trusted && kept.it.folder is .None
+    }
+}
+
+test "nothing of a deleted thread stays in the database" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        assert remember()? == ""
+        let engine = opened()?
+        defer crucibled.engine.Engine.close(move engine)
+        assert run(mut engine, ["{\"command\":\"delete_thread\",\"thread\":\"$THREAD\"}"])? == ""
+        assert engine.store.count("SELECT count(*) FROM events WHERE data LIKE '%Hello%'")? == 0
+        assert engine.store.count("SELECT count(*) FROM receipts WHERE body LIKE '%Hello%'")? == 0
+        assert engine.store.count("SELECT count(*) FROM receipts")? == 2
+    }
+}

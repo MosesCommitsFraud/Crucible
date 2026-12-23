@@ -1,6 +1,6 @@
 # Third-party notices
 
-Parts of Crucible are based on the following work. Libraries from crates.io are listed in `Cargo.lock`.
+Parts of Crucible are based on the following work. Libraries from crates.io are listed in `Cargo.lock`, those from Blood in `blood/package.lock`.
 
 ## RuneBench
 

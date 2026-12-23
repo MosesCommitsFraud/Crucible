@@ -30,4 +30,5 @@ Package {
         ]
         windows: Link { libs: ["advapi32"] }
     }
+    deps: [Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }]
 }

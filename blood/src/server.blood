@@ -9,6 +9,8 @@ priv struct Client {
     out: std.bytes.Bytes,
     sent: u64,
     greeted: bool,
+    /// The number of the last event it was told, if it subscribed.
+    told: Option<u64>,
     /// Nothing more is heard from it. What it was told last still goes out.
     leaving: bool,
 }
@@ -18,7 +20,7 @@ priv struct Client {
 priv enum Then { GoOn, HangUp, ShutDown }
 
 /// What takes a client's side of the conversation.
-priv fn Client.hear(mut c: Client, about: crucibled.messages.About, hello: crucibled.hello.Hello) -> Then
+priv fn Client.hear(mut c: Client, about: crucibled.messages.About, hello: crucibled.hello.Hello, mut engine: crucibled.engine.Engine) -> Then
     needs { std.sys.Fs, std.sys.Clock } fails { crucibled.frame.TooLarge, std.json.Bad, crucibled.hello.Incompatible, std.Malformed } {
     while c.decoder.next()? is .Some(found) {
         if found.channel != crucibled.frame.CONTROL { continue }
@@ -29,19 +31,55 @@ priv fn Client.hear(mut c: Client, about: crucibled.messages.About, hello: cruci
             let agreed = hello.agree(theirs)?
             c.decoder.set_limit(agreed.max_payload)
             c.greeted = true
-            crucibled.log.note(about.log, "${theirs.program} ${theirs.version} connected")
+            crucibled.log.note(engine.log, "${theirs.program} ${theirs.version} connected")
             continue
         }
         let asked = crucibled.messages.read(c.decoder.payload(found))?
-        if asked.call is .Other(name) { crucibled.log.note(about.log, "asked for `$name`, which is not here yet") }
-        crucibled.messages.answer(asked, about, mut c.out)
-        if asked.call == .Shutdown { return .ShutDown }
+        let ends = asked.call == "shutdown"
+        c.answer(asked, about, mut engine)
+        if ends || engine.broken { return .ShutDown }
     }
     .GoOn
 }
 
-priv fn hang_up(about: crucibled.messages.About, why: str) -> Then needs { std.sys.Fs, std.sys.Clock } {
-    crucibled.log.note(about.log, "ended a connection: $why")
+priv fn Client.answer(mut c: Client, asked: crucibled.messages.Asked, about: crucibled.messages.About, mut engine: crucibled.engine.Engine)
+    needs { std.sys.Fs, std.sys.Clock } {
+    let start = c.out.len()
+    let refused = try {
+        if crucibled.messages.answer(asked, about, mut engine, mut c.out)? is .Some(from) { c.told = .Some(from) }
+        return
+    } catch {
+        crucibled.Refusal { kind, message, reason } => crucibled.Refusal { kind, message, reason },
+        std.json.Bad { expected, .. } => crucibled.invalid("malformed control message: $expected is missing"),
+        std.Malformed { .. } => crucibled.invalid("malformed control message: an id or a text is none"),
+    }
+    // Of an answer that was begun, nothing may stay.
+    c.out.truncate(start)
+    crucibled.log.note(engine.log, "refused `${asked.call}`: ${refused.message}")
+    crucibled.messages.refuse(mut c.out, asked.id, refused)
+}
+
+/// So much may wait for a client that does not read. After that, it is told that it missed something.
+priv const MOST_WAITING: u64 = 16_777_216
+
+/// Tells it what happened since it was told something last.
+priv fn Client.tell(mut c: Client, news: [crucibled.store.Numbered]) needs { crucibled.win.Sys } {
+    let .Some(told) = c.told else { return }
+    for it in news {
+        if it.seq <= told { continue }
+        if c.out.len() - c.sent > MOST_WAITING {
+            crucibled.messages.lagged(mut c.out)
+            c.told = .None
+            break
+        }
+        crucibled.messages.tell(mut c.out, it)
+        c.told = .Some(it.seq)
+    }
+    c.write()
+}
+
+priv fn hang_up(log: str, why: str) -> Then needs { std.sys.Fs, std.sys.Clock } {
+    crucibled.log.note(log, "ended a connection: $why")
     .HangUp
 }
 
@@ -57,10 +95,13 @@ priv fn Client.write(mut c: Client) needs { crucibled.win.Sys } {
 }
 
 /// Runs until a client asks it to stop.
-pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.hello.Hello)
-    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.win.Refused } {
+pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.hello.Hello, folder: str, log: str)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.win.Refused, crucibled.store.Trouble } {
     let port = crucibled.win.Port.new()?
     let listener = crucibled.win.Listener.bind(endpoint, port)?
+    // Only now, for whoever has the pipe is the only one with this folder.
+    let engine = crucibled.engine.Engine.open(folder, log)?
+    defer crucibled.engine.Engine.close(move engine)
     let clients: Vec<Client> = []
     // Who asked to stop. It is told before that happens.
     let ending: Option<u64> = .None
@@ -74,7 +115,11 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
                 continue
             }
             let .Some(at) = clients.find_index { it => it.pipe.key == arrival.key } else { continue }
-            if clients[at].arrived(arrival, about, hello) { ending = .Some(arrival.key) }
+            if clients[at].arrived(arrival, about, hello, mut engine) { ending = .Some(arrival.key) }
+            if engine.news.len() > 0 {
+                let news = std.mem.take(mut engine.news)
+                for client in mut clients { client.tell(news) }
+            }
             if ending is .Some(key) && key == arrival.key && clients[at].is_done() { return }
             if clients[at].pipe.is_gone() { let _ = clients.swap_remove(at) catch { std.NotFound { .. } => continue } }
         }
@@ -94,6 +139,7 @@ priv fn welcome(mut listener: crucibled.win.Listener, port: crucibled.win.Port, 
         out: std.bytes.Bytes.new(),
         sent: 0,
         greeted: false,
+        told: .None,
         leaving: false,
     })
 }
@@ -104,7 +150,7 @@ priv fn Client.is_done(c: Client) -> bool {
 }
 
 /// Goes on with a client. True if it asked the daemon to stop.
-priv fn Client.arrived(mut c: Client, it: crucibled.win.Arrival, about: crucibled.messages.About, hello: crucibled.hello.Hello) -> bool
+priv fn Client.arrived(mut c: Client, it: crucibled.win.Arrival, about: crucibled.messages.About, hello: crucibled.hello.Hello, mut engine: crucibled.engine.Engine) -> bool
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     let then: Then = match c.pipe.done(it) {
         .Ended => {
@@ -119,10 +165,10 @@ priv fn Client.arrived(mut c: Client, it: crucibled.win.Arrival, about: crucible
             let read = std.bytes.Bytes.with_capacity(bytes)
             c.pipe.take(bytes, mut read)
             c.decoder.push(read)
-            let then: Then = try { c.hear(about, hello)? } catch {
-                crucibled.frame.TooLarge { length, limit } => hang_up(about, "it sent $length bytes at once, and $limit are allowed"),
-                std.json.Bad { .. } | std.Malformed { .. } => hang_up(about, "it sent something that is no message"),
-                crucibled.hello.Incompatible { ours, theirs } => hang_up(about, "it speaks version $theirs, and this daemon $ours"),
+            let then: Then = try { c.hear(about, hello, mut engine)? } catch {
+                crucibled.frame.TooLarge { length, limit } => hang_up(engine.log, "it sent $length bytes at once, and $limit are allowed"),
+                std.json.Bad { .. } | std.Malformed { .. } => hang_up(engine.log, "it sent something that is no message"),
+                crucibled.hello.Incompatible { ours, theirs } => hang_up(engine.log, "it speaks version $theirs, and this daemon $ours"),
             }
             if then == .HangUp { c.leaving = true }
             if then == .GoOn && !c.pipe.read() { c.pipe.close() }

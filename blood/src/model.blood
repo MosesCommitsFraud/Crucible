@@ -1,0 +1,174 @@
+/// The records that clients see and the database keeps. They are spelled as in Rust (`crates/proto/src/model.rs`), and
+/// what cannot be set here yet is left out, for a reader fills that in.
+namespace crucibled.model
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Mode { ReadOnly, Supervised, AcceptEdits, Automatic, Full }
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum ThreadState { Active, Settled, Archived }
+
+/// A command that the user keeps for a project.
+@derive(std.Json, std.Eq)
+pub struct Action {
+    pub name: str = "",
+    pub command: str = "",
+    pub sign: str = "play",
+    @std.Json(omit_empty: true) pub keys: str = "",
+    @std.Json(omit_empty: true) pub page: str = "",
+    pub opens_page: bool = false,
+    pub on_worktree: bool = false,
+    pub first: bool = false,
+    pub on_settle: bool = false,
+    pub ends: bool = false,
+}
+
+/// Whether each has a command and a name of its own.
+pub fn Action.are_usable(all: [Action]) -> bool {
+    for i in 0..all.len() {
+        if std.text.trim(all[i].name) == "" || std.text.trim(all[i].command) == "" { return false }
+        for j in 0..i { if all[j].name == all[i].name { return false } }
+    }
+    true
+}
+
+/// How a new worktree of a project is made ready.
+@derive(std.Json, std.Eq)
+pub struct Setup {
+    @std.Json(omit_empty: true) pub setup: str = "",
+    @std.Json(omit_empty: true, default: true) pub copy: Vec<str>,
+    @std.Json(omit_empty: true) pub cleanup: str = "",
+}
+
+pub fn Setup.is_empty(s: Setup) -> bool { s.setup == "" && s.copy.len() == 0 && s.cleanup == "" }
+
+/// What a project is recognised by.
+@derive(std.Json, std.Eq)
+@std.Json(tag: "kind", rename_all: "snake_case")
+pub enum Icon { Icon { name: str, color: str }, Letters { text: str, color: str }, Emoji { emoji: str }, File { path: str } }
+
+priv fn is_word(it: str) -> bool {
+    if it.len() == 0 || it.len() > 60 { return false }
+    let bytes: [u8] = it
+    for b in bytes { if !(b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '-') { return false } }
+    true
+}
+
+priv fn is_short(it: str, most: u64) -> bool { it.len() <= most && std.text.trim(it) != "" }
+
+/// Whether something can be drawn of it.
+pub fn Icon.is_usable(i: Icon) -> bool {
+    match i {
+        .Icon { name, color } => is_word(name) && is_word(color),
+        .Letters { text, color } => is_short(text, 16) && is_word(color),
+        .Emoji { emoji } => is_short(emoji, 64),
+        .File { path } => is_short(path, 4096),
+    }
+}
+
+/// A folder from elsewhere whose repository belongs to a project.
+@derive(std.Json, std.Eq)
+pub struct Folder { pub path: str, pub name: str }
+
+/// So many of them a project can have.
+priv const MOST_FOLDERS: u64 = 128
+
+pub fn Folder.are_usable(all: [Folder]) -> bool {
+    if all.len() > MOST_FOLDERS { return false }
+    for i in 0..all.len() {
+        let name = std.text.trim(all[i].name)
+        if std.text.trim(all[i].path) == "" || name == "" || std.text.char_count(name) > 128 { return false }
+        for j in 0..i { if all[j].path == all[i].path { return false } }
+    }
+    true
+}
+
+@derive(std.Json, std.Eq)
+pub struct Project {
+    pub id: str,
+    pub name: str,
+    pub root: str,
+    pub trusted: bool = false,
+    /// Tells the trusted folder from another one that takes its place.
+    @std.Json(omit_empty: true) pub folder: Option<str>,
+    pub keep_builds: bool = false,
+    @std.Json(omit_empty: true, default: true) pub actions: Vec<Action>,
+    pub own_actions: bool = false,
+    @std.Json(omit_empty: true) pub setup: Option<Setup>,
+    @std.Json(omit_empty: true) pub icon: Option<Icon>,
+    @std.Json(omit_empty: true, default: true) pub tracked: Vec<Folder>,
+    pub pinned: bool = false,
+    pub archived: bool = false,
+}
+
+/// A message that waits for the running turn to end.
+@derive(std.Json, std.Eq)
+pub struct Queued { pub turn: str, pub text: str }
+
+@derive(std.Json, std.Eq)
+pub struct Thread {
+    pub id: str,
+    pub project: Option<str>,
+    pub title: str,
+    /// The provider account it runs with.
+    pub account: str,
+    pub model: Option<str>,
+    pub effort: Option<str>,
+    @std.Json(omit_empty: true, default: true) pub extras: std.Map<str, str>,
+    pub mode: Mode = Mode.Supervised,
+    pub workdir: str,
+    /// The branch of its own worktree, and where that one starts.
+    pub branch: Option<str>,
+    pub base: Option<str>,
+    pub state: ThreadState = ThreadState.Active,
+    pub pinned: bool = false,
+    pub snoozed_until: Option<u64>,
+    /// It never settles on its own.
+    pub stays: bool = false,
+    /// When the user last brought it back from the settled or archived ones.
+    pub revived: Option<u64>,
+    /// When it was settled or archived, unless that was undone.
+    pub settled: Option<u64>,
+    pub restored: bool = false,
+    /// Turns whose saved files the user wants to keep for good.
+    @std.Json(omit_empty: true, default: true) pub kept: Vec<str>,
+    /// Finished since the user last looked.
+    pub unread: bool = false,
+    @std.Json(default: true) pub queue: Vec<Queued>,
+    /// The provider's own session, to resume it.
+    pub native: Option<str>,
+    pub generation: u64 = 0,
+    pub created: u64,
+    pub updated: u64,
+}
+
+/// What happened, in the order it is told to clients and kept.
+pub enum Event {
+    Project(Project),
+    ProjectRemoved { id: str },
+    Terms(crucibled.overview.Terms),
+    Thread(Thread),
+    ThreadRemoved { id: str },
+}
+
+/// The event as JSON, and the record in it alone.
+pub struct Written { pub event: str, pub record: str }
+
+priv fn named(name: str, record: str) -> Written {
+    Written { event: "{\"event\":\"$name\",\"data\":$record}", record: record.clone() }
+}
+
+pub fn Event.write(e: Event) -> Written {
+    match e {
+        .Project(it) => named("project", std.json.encode(it)),
+        .ProjectRemoved { id } => named("project_removed", std.json.encode(id)),
+        .Terms(it) => named("terms", std.json.encode(it)),
+        .Thread(it) => named("thread", std.json.encode(it)),
+        .ThreadRemoved { id } => named("thread_removed", std.json.encode(id)),
+    }
+}
+
+/// An id as it is always written, whichever way it came.
+pub fn id(text: str) -> str fails { std.Malformed } { std.Uuid.parse(text)?.text() }

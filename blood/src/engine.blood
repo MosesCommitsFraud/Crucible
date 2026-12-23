@@ -1,0 +1,128 @@
+/// Owns the state and the database, and answers for them.
+namespace crucibled.engine
+
+pub linear struct Engine {
+    pub state: crucibled.state.State,
+    priv store: crucibled.store.Store,
+    pub usual: crucibled.overview.Usual,
+    priv folder: str,
+    pub log: str,
+    /// What happened and was not told to the clients yet.
+    pub news: Vec<crucibled.store.Numbered>,
+    /// Something could not be stored, and nobody knows how much of it was. The daemon ends, and the next one reads
+    /// what there is.
+    pub broken: bool,
+}
+
+/// The accounts a thread can be made with. The first agent comes in the next stage.
+pub const ACCOUNT: str = "claude"
+
+pub fn Engine.open(folder: str, log: str) -> Engine needs { std.sys.Fs, std.sys.Clock } fails { crucibled.store.Trouble } {
+    let store = crucibled.store.Store.open(folder, now())?
+    errdefer crucibled.store.Store.close(move store)
+    let state = store.load()?
+    Engine { state, store: move store, usual: crucibled.overview.Usual.new(), folder: folder.clone(), log: log.clone(), news: [], broken: false }
+}
+
+pub fn Engine.close(move e: Engine) needs { std.sys.Fs } {
+    let Engine { store, .. } = move e
+    crucibled.store.Store.close(move store)
+}
+
+/// Milliseconds since 1970.
+pub fn now() -> u64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.to_u64() / 1_000_000 }
+
+pub fn Engine.seq(e: Engine) -> u64 { e.store.seq }
+
+priv fn internal(why: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: "database: $why" } }
+
+/// Carries out a command, once for each id. Returns the number of its last event.
+pub fn Engine.run(mut e: Engine, id: str, body: [u8]) -> u64
+    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    if e.broken { fail crucibled.Refusal.because(.Broken) }
+    let said = std.json.Cursor.new(body)
+    let name = said.field("command")?.as_str()?
+    let thread = said.opt_str(if name == "create_thread" { "id" } else { "thread" })?
+    if thread is .Some(it) { thread = .Some(crucibled.model.id(it)?) }
+    let given = crucibled.store.Given { id: crucibled.model.id(id)?, body: std.text.from_utf8_slice(body)?, thread }
+    match e.known(given)? {
+        .Same { seq } => return seq,
+        .Different => fail crucibled.conflict("this command id was already used for something else"),
+        .None => (),
+    }
+    if !crucibled.state.knows(name) { fail crucibled.unknown(name) }
+    let command = std.json.decode<crucibled.state.Command>(given.body)?
+    let looks: Option<str> = .None
+    if command is .TrustProject { project, trusted } && trusted { looks = .Some(project.clone()) }
+    let events = e.state.decide(now(), e.placed(move command)?)?
+    e.step(.Some(given), move events)?
+    let seq = e.store.seq
+    if looks is .Some(project) { e.look_at(crucibled.model.id(project)?)? }
+    seq
+}
+
+priv fn Engine.known(mut e: Engine, given: crucibled.store.Given) -> crucibled.store.Receipt
+    needs { std.sys.Fs } fails { crucibled.Refusal } {
+    try { e.store.receipt(given.id, given.body)? } catch { crucibled.store.Trouble { why } => fail internal(why) }
+}
+
+/// A thread without a project gets an empty folder.
+priv fn Engine.placed(e: Engine, move command: crucibled.state.Command) -> crucibled.state.Command
+    needs { std.sys.Fs } fails { crucibled.Refusal, std.Malformed } {
+    match move command {
+        .CreateThread { id, project, account, workdir, branch, base, origin, beside, remote, model, effort, mode } => {
+            if account != ACCOUNT { fail crucibled.Refusal.because(.NoAccount) }
+            if project is .None && workdir == "" && branch is .None {
+                workdir = "${e.folder}\\folders\\${crucibled.model.id(id)?}"
+                try { std.sys.Fs.make_dir_all(workdir)? } catch {
+                    std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "could not make a folder: $kind" },
+                }
+            }
+            .CreateThread { id, project, account, workdir, branch, base, origin, beside, remote, model, effort, mode }
+        },
+        other => other,
+    }
+}
+
+/// Trust was given to a folder, not to whatever may take its place later.
+priv fn Engine.look_at(mut e: Engine, project: str) needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Some(kept) = e.state.projects.get_view(project) else { return }
+    // A folder that is not there, such as one on a drive, may come back as it was.
+    let folder = try {
+        let found = std.sys.Fs.stat(kept.it.root)?
+        "${found.dev}-${found.inode_hi}-${found.inode}"
+    } catch { std.sys.IoError { .. } => return }
+    let events = e.state.look_at(project, folder)
+    if events.len() > 0 { e.step(.None, move events)? }
+}
+
+/// Stores what happened, and only then lets it count.
+fn Engine.step(mut e: Engine, given: Option<crucibled.store.Given>, move events: Vec<crucibled.model.Event>)
+    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let written = events.map { it => it.write() }
+    let seq = e.store.seq
+    try { e.store.commit(now(), given, events, written)? } catch {
+        crucibled.store.Trouble { why } => {
+            crucibled.log.note(e.log, "could not store: $why")
+            e.broken = true
+            fail internal(why)
+        },
+    }
+    let at = 0u64
+    for event in move events {
+        e.state.apply(move event, written[at].record.clone())
+        at += 1
+        e.news.push(crucibled.store.Numbered { seq: seq + at, event: written[at - 1].event.clone() })
+    }
+}
+
+/// How a client begins: with the events it missed, or with everything.
+pub enum Begun { Resumed { seq: u64, missed: Vec<crucibled.store.Numbered> }, Snapshot { seq: u64 } }
+
+pub fn Engine.begin(mut e: Engine, after: Option<u64>) -> Begun needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if after is .Some(known) {
+        let missed = try { e.store.after(known)? } catch { crucibled.store.Trouble { why } => fail internal(why) }
+        if missed is .Some(missed) { return .Resumed { seq: e.store.seq, missed } }
+    }
+    .Snapshot { seq: e.store.seq }
+}

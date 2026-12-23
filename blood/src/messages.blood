@@ -2,27 +2,14 @@
 namespace crucibled.messages
 
 /// What every client needs to know about this daemon.
-pub struct About { pub version: str, pub pid: u32, pub started: u64, pub log: str }
+pub struct About { pub version: str, pub pid: u32, pub started: u64 }
 
-/// What was asked, as far as this daemon knows it.
-@derive(std.Eq, std.Show)
-pub enum Call { Subscribe, Status, Accounts, Upkeep, Quotas, Clones, Shutdown, Other { name: str } }
+/// What was asked. What it was asked with is only looked at by whoever answers it.
+pub struct Asked { pub id: u64, pub call: str, pub message: std.json.Cursor }
 
-pub struct Asked { pub id: u64, pub call: Call }
-
-pub fn read(payload: [u8]) -> Asked fails { std.json.Bad } {
+pub fn read(payload: [u8]) -> Asked from { payload } fails { std.json.Bad } {
     let message = std.json.Cursor.new(payload)
-    let name = message.field("call")?.as_str()?
-    let id = message.field("id")?.as_u64()?
-    let call: Call = if name == "subscribe" { .Subscribe }
-        else if name == "status" { .Status }
-        else if name == "accounts" { .Accounts }
-        else if name == "upkeep" { .Upkeep }
-        else if name == "quotas" { .Quotas }
-        else if name == "clones" { .Clones }
-        else if name == "shutdown" { .Shutdown }
-        else { .Other { name } }
-    Asked { id, call }
+    Asked { id: message.field("id")?.as_u64()?, call: message.field("call")?.as_str()?, message }
 }
 
 /// One control frame at the end of what goes out. Its length is known once the JSON is written.
@@ -79,54 +66,146 @@ pub fn greeting(hello: crucibled.hello.Hello, mut out: std.bytes.Bytes) {
     l.end(mut out)
 }
 
-/// Answers what does not change anything.
-pub fn answer(asked: Asked, about: About, mut out: std.bytes.Bytes) {
-    match asked.call {
-        .Subscribe => {
-            let l = Letter.reply(mut out, asked.id, "snapshot")
-            l.w.field_u64("seq", 0)
-            l.w.field("overview", crucibled.overview.Overview.empty())
-            l.respond(mut out)
-            let l = Letter.begin(mut out)
-            l.w.begin_object()
-            l.w.field_str("message", "terminals")
-            l.w.key("terminals")
+/// Refuses request `id`.
+pub fn refuse(mut out: std.bytes.Bytes, id: u64, it: crucibled.Refusal) {
+    let l = Letter.response(mut out, id, "err")
+    l.w.field_str("kind", it.kind)
+    l.w.field_str("message", it.message)
+    if it.reason is .Some(reason) { l.w.field_str("reason", reason) }
+    l.respond(mut out)
+}
+
+/// Something that happened, to a client that subscribed.
+pub fn tell(mut out: std.bytes.Bytes, it: crucibled.store.Numbered) {
+    // It was written by us, so nothing in it has to be looked at again.
+    let text = "{\"message\":\"event\",\"seq\":${it.seq},\"event\":${it.event}}"
+    out.push_u32_le(text.len().to_u32())
+    out.push_u32_le(crucibled.frame.CONTROL)
+    out.push_bytes(text)
+}
+
+/// A client that did not read for too long has to subscribe again.
+pub fn lagged(mut out: std.bytes.Bytes) {
+    let l = Letter.begin(mut out)
+    l.w.begin_object()
+    l.w.field_str("message", "lagged")
+    l.w.end_object()
+    l.end(mut out)
+}
+
+priv fn snapshot(mut out: std.bytes.Bytes, id: u64, seq: u64, engine: crucibled.engine.Engine) fails { std.json.Bad } {
+    let l = Letter.reply(mut out, id, "snapshot")
+    l.w.field_u64("seq", seq)
+    l.w.key("overview")
+    l.w.begin_object()
+    l.w.key("projects")
+    l.w.begin_array()
+    engine.state.projects.for_each { _, kept => l.w.raw(kept.text)? }
+    l.w.end_array()
+    l.w.key("threads")
+    l.w.begin_array()
+    engine.state.threads.for_each { _, kept => l.w.raw(kept.text)? }
+    l.w.end_array()
+    for name in ["turns", "requests"] {
+        l.w.key(name)
+        l.w.begin_array()
+        l.w.end_array()
+    }
+    l.w.field("terms", engine.state.terms)
+    l.w.field("defaults", engine.usual.defaults)
+    l.w.field("trees", engine.usual.trees)
+    l.w.field("repos", engine.usual.repos)
+    l.w.end_object()
+    l.respond(mut out)
+}
+
+/// Threads can be made for it, but nothing runs yet.
+priv const ACCOUNTS: str = "[{\"id\":\"claude\",\"name\":\"Claude Code\",\"version\":null,\"provider\":\"claude\",\"own\":false,\"signs_in\":false,\"unchecked\":null,\"missing\":false,\"problem\":\"The daemon in Blood cannot run agents yet.\",\"setup\":{\"off\":false,\"projects\":{},\"program\":\"\",\"home\":\"\",\"shadow\":\"\",\"arguments\":\"\",\"variables\":[],\"color\":\"\",\"models\":[],\"hidden\":[],\"starred\":[],\"order\":[]},\"capabilities\":{\"steer\":true,\"reads\":true,\"resume\":true,\"fork\":true,\"modes\":[\"read_only\",\"supervised\",\"accept_edits\",\"automatic\",\"full\"],\"efforts\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\"],\"writes\":true,\"studies\":true},\"models\":[{\"id\":\"opus\",\"name\":\"Opus\"},{\"id\":\"sonnet\",\"name\":\"Sonnet\"},{\"id\":\"haiku\",\"name\":\"Haiku\"}]}]"
+
+/// How short texts are written in a new installation, although nothing writes them yet.
+priv const WRITING: str = "{\"writer\":null,\"forge_writer\":null,\"titles\":\"\",\"style\":\"project\",\"style_words\":\"\",\"templates\":true,\"naming\":\"prefix\",\"prefix\":\"crucible\",\"naming_words\":\"\",\"guides\":false,\"guide_writer\":null,\"guide_words\":\"\"}"
+
+/// Answers `asked`. What a client that subscribes has to hear from then on begins after the number returned.
+pub fn answer(asked: Asked, about: About, mut engine: crucibled.engine.Engine, mut out: std.bytes.Bytes) -> Option<u64>
+    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    let id = asked.id
+    if asked.call == "run" {
+        let seq = engine.run(asked.message.field("command")?.as_str()?, asked.message.field("body")?.raw()?)?
+        let l = Letter.reply(mut out, id, "accepted")
+        l.w.field_u64("seq", seq)
+        l.respond(mut out)
+    } else if asked.call == "subscribe" {
+        let from = match engine.begin(asked.message.opt_u64("after")?)? {
+            .Resumed { seq, missed } => {
+                let l = Letter.reply(mut out, id, "resumed")
+                l.w.field_u64("seq", seq)
+                l.respond(mut out)
+                for it in missed { tell(mut out, it) }
+                seq
+            },
+            .Snapshot { seq } => {
+                snapshot(mut out, id, seq, engine)?
+                seq
+            },
+        }
+        let l = Letter.begin(mut out)
+        l.w.begin_object()
+        l.w.field_str("message", "terminals")
+        l.w.key("terminals")
+        l.w.begin_array()
+        l.w.end_array()
+        l.w.end_object()
+        l.end(mut out)
+        return .Some(from)
+    } else if asked.call == "conversation" {
+        let thread = crucibled.model.id(asked.message.field("thread")?.as_str()?)?
+        if !engine.state.threads.contains(thread) { fail crucibled.Refusal.because(.NoThread) }
+        let l = Letter.reply(mut out, id, "conversation")
+        l.w.field_u64("seq", engine.seq())
+        for name in ["turns", "items"] {
+            l.w.key(name)
             l.w.begin_array()
             l.w.end_array()
-            l.w.end_object()
-            l.end(mut out)
-        },
-        .Status => {
-            let l = Letter.reply(mut out, asked.id, "status")
-            l.w.field_str("version", about.version)
-            l.w.field_u64("pid", about.pid.to_u64())
-            l.w.field_u64("started", about.started)
-            for name in ["threads", "active_turns", "open_requests", "terminals"] { l.w.field_u64(name, 0) }
-            l.w.field_bool("agents_paused", false)
-            l.w.field_u64("tasks_at_once", 6)
-            l.w.field_u64("held", 0)
-            l.respond(mut out)
-        },
-        .Accounts => none(mut out, asked.id, "accounts", "accounts"),
-        .Quotas => none(mut out, asked.id, "quotas", "sources"),
-        .Clones => none(mut out, asked.id, "clones", "clones"),
-        .Upkeep => {
-            let l = Letter.reply(mut out, asked.id, "upkeep")
-            l.w.key("upkeep")
-            l.w.begin_object()
-            l.w.field_u64("every", 300)
-            l.w.field_bool("updates", true)
-            l.w.field_bool("installs", false)
-            l.w.end_object()
-            l.w.field_null("checked")
-            l.respond(mut out)
-        },
-        .Shutdown => Letter.reply(mut out, asked.id, "shutting_down").respond(mut out),
-        .Other { name } => {
-            let l = Letter.response(mut out, asked.id, "err")
-            l.w.field_str("kind", "invalid")
-            l.w.field_str("message", "the daemon in Blood does not know `$name` yet")
-            l.respond(mut out)
-        },
+        }
+        l.respond(mut out)
+    } else if asked.call == "status" {
+        let l = Letter.reply(mut out, id, "status")
+        l.w.field_str("version", about.version)
+        l.w.field_u64("pid", about.pid.to_u64())
+        l.w.field_u64("started", about.started)
+        l.w.field_u64("threads", engine.state.threads.len())
+        for name in ["active_turns", "open_requests", "terminals"] { l.w.field_u64(name, 0) }
+        l.w.field_bool("agents_paused", false)
+        l.w.field_u64("tasks_at_once", 6)
+        l.w.field_u64("held", 0)
+        l.respond(mut out)
+    } else if asked.call == "accounts" {
+        let l = Letter.reply(mut out, id, "accounts")
+        l.w.field_raw("accounts", ACCOUNTS)?
+        l.respond(mut out)
+    } else if asked.call == "quotas" {
+        none(mut out, id, "quotas", "sources")
+    } else if asked.call == "clones" {
+        none(mut out, id, "clones", "clones")
+    } else if asked.call == "upkeep" {
+        let l = Letter.reply(mut out, id, "upkeep")
+        l.w.key("upkeep")
+        l.w.begin_object()
+        l.w.field_u64("every", 300)
+        l.w.field_bool("updates", true)
+        l.w.field_bool("installs", false)
+        l.w.end_object()
+        l.w.field_null("checked")
+        l.respond(mut out)
+    } else if asked.call == "writing" {
+        let l = Letter.reply(mut out, id, "writing")
+        l.w.field_raw("writing", WRITING)?
+        for name in ["writer", "forge_writer", "guide_writer"] { l.w.field_null(name) }
+        l.respond(mut out)
+    } else if asked.call == "shutdown" {
+        Letter.reply(mut out, id, "shutting_down").respond(mut out)
+    } else {
+        fail crucibled.unknown(asked.call)
     }
+    .None
 }

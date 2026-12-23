@@ -1,22 +1,22 @@
-/// The state a window starts with. Until there are threads, that is what a new installation is set to.
+/// The settings that a new installation starts with.
 namespace crucibled.overview
 
 @derive(std.Json)
-pub struct Chores { pub way: str, pub fetch: u32, pub locked: bool, pub saving: bool, pub battery: bool }
+pub struct Chores { pub way: str = "balanced", pub fetch: u32 = 30, pub locked: bool = true, pub saving: bool = true, pub battery: bool = false }
 
 @derive(std.Json)
 pub struct Terms {
-    pub settle: u32,
-    pub merged: bool,
-    pub keep_pulls: bool,
-    pub clean: u32,
-    pub forget: u32,
-    pub resume: bool,
-    pub put_off: bool,
-    pub carry_on: bool,
-    pub awake: bool,
-    pub chores: Chores,
-    pub idle: str,
+    pub settle: u32 = 7,
+    pub merged: bool = true,
+    pub keep_pulls: bool = false,
+    pub clean: u32 = 3,
+    pub forget: u32 = 30,
+    pub resume: bool = false,
+    pub put_off: bool = false,
+    pub carry_on: bool = true,
+    pub awake: bool = true,
+    pub chores: Chores = Chores {},
+    pub idle: str = "returning",
 }
 
 @derive(std.Json)
@@ -54,38 +54,13 @@ pub struct Trees {
 @derive(std.Json)
 pub struct Repos { pub pull: bool, pub strip: bool, pub way: str }
 
-@derive(std.Json)
-pub struct Overview {
-    /// What is in these four comes with the state, in the next stage.
-    @std.Json(raw) pub projects: str,
-    @std.Json(raw) pub threads: str,
-    @std.Json(raw) pub turns: str,
-    @std.Json(raw) pub requests: str,
-    pub terms: Terms,
-    pub defaults: Defaults,
-    pub trees: Trees,
-    pub repos: Repos,
-}
+/// What changes nothing yet, because there is no way to set it here.
+pub struct Usual { pub defaults: Defaults, pub trees: Trees, pub repos: Repos }
 
-pub fn Overview.empty() -> Overview {
-    Overview {
-        projects: "[]",
-        threads: "[]",
-        turns: "[]",
-        requests: "[]",
-        terms: Terms {
-            settle: 7,
-            merged: true,
-            keep_pulls: false,
-            clean: 3,
-            forget: 30,
-            resume: false,
-            put_off: false,
-            carry_on: true,
-            awake: true,
-            chores: Chores { way: "balanced", fetch: 30, locked: true, saving: true, battery: false },
-            idle: "returning",
-        },
+pub fn Terms.usual() -> Terms { Terms { chores: Chores {} } }
+
+pub fn Usual.new() -> Usual {
+    Usual {
         defaults: Defaults {
             start: "{}",
             later: "[{\"after\":60},{\"after\":180},{\"at\":[\"today\",1080]},{\"at\":[\"tomorrow\",540]},{\"at\":[\"monday\",540]}]",

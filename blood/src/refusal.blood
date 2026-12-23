@@ -1,0 +1,29 @@
+/// Why something was refused. What a client can say in its own words has a reason, as in Rust
+/// (`crates/proto/src/message.rs`).
+namespace crucibled
+
+pub struct Refusal { pub kind: str, pub message: str, pub reason: Option<str> = Option.None }
+
+pub fn invalid(message: str) -> Refusal { Refusal { kind: "invalid", message: message.clone() } }
+
+pub fn conflict(message: str) -> Refusal { Refusal { kind: "conflict", message: message.clone() } }
+
+@derive(Copy)
+pub enum Reason { Broken, NoThread, NoProject, NoAccount, KnownProject, ThreadsLeft, Running, Untrusted }
+
+pub fn Refusal.because(reason: Reason) -> Refusal {
+    let (name, kind, message) = match reason {
+        .Broken => ("broken", "conflict", "the database cannot be used"),
+        .NoThread => ("no_thread", "not_found", "this thread does not exist"),
+        .NoProject => ("no_project", "not_found", "this project does not exist"),
+        .NoAccount => ("no_account", "not_found", "this account does not exist"),
+        .KnownProject => ("known_project", "conflict", "this folder is already a project"),
+        .ThreadsLeft => ("threads_left", "conflict", "archive the project's threads first"),
+        .Running => ("running", "conflict", "stop the running turn first"),
+        .Untrusted => ("untrusted", "not_allowed", "trust this project first"),
+    }
+    Refusal { kind, message, reason: .Some(name) }
+}
+
+/// What comes with a later stage.
+pub fn unknown(name: str) -> Refusal { Refusal { kind: "invalid", message: "the daemon in Blood does not know `$name` yet" } }

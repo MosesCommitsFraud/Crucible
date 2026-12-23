@@ -1,0 +1,455 @@
+namespace crucibled.opencode
+
+/// What was asked of the server.
+priv struct Wish { id: str, method: str, path: str, apart: bool, body: str }
+
+/// The server's side of a conversation, by hand.
+priv struct Talk { c: OpenCode, ids: crucibled.model.Ids, out: std.bytes.Bytes, now: u64, asked: Vec<Wish>, heard: Vec<crucibled.state.Heard>, step: crucibled.speech.Step }
+
+priv fn Talk.new(spec: crucibled.speech.Spec) -> Talk {
+    let t = Talk { c: OpenCode.new(spec), ids: crucibled.model.Ids.new(), out: std.bytes.Bytes.new(), now: 1000, asked: [], heard: [], step: crucibled.speech.Step.new() }
+    t.c.start(mut t.ids, mut t.out)
+    t.hears("{\"listening\":true}")
+    assert t.asked.len() == 1 && t.asked[0].path == "/api/event" && t.asked[0].apart
+    t.asked = []
+    t
+}
+
+priv fn Talk.note(mut t: Talk) {
+    let all = std.mem.take(mut t.out).into_str_lossy()
+    for line in std.text.lines(all) {
+        let parts = std.text.splitn(line, "\t", 6)
+        t.asked.push(Wish { id: parts[0].clone(), method: parts[1].clone(), path: parts[2].clone(), apart: parts[3] == "1", body: parts[5].clone() })
+    }
+}
+
+priv fn Talk.hears(mut t: Talk, line: str) {
+    t.step = t.c.read(std.bytes.of_str(line), t.now, mut t.ids, mut t.out)
+    t.note()
+    t.heard.append_move(std.mem.take(mut t.step.heard))
+}
+
+/// It heard the first word of the server, and so begins.
+priv fn Talk.begins(mut t: Talk) { t.hears("{\"event\":{\"type\":\"server.connected\",\"data\":{}}}") }
+
+priv fn Talk.next(mut t: Talk) -> Wish { t.asked.try_remove(0) ?? Wish { id: "", method: "", path: "", apart: false, body: "" } }
+
+priv fn Talk.answers(mut t: Talk, it: Wish, body: str) { t.hears("{\"answered\":${it.id},\"body\":$body}") }
+priv fn Talk.refuses(mut t: Talk, it: Wish, why: str) { t.hears("{\"answered\":${it.id},\"error\":\"$why\"}") }
+
+/// What the server says about its session, commands and so on.
+priv fn said(path: str) -> str {
+    match path {
+        "/api/command" => "{\"data\":[{\"name\":\"review\",\"description\":\"Looks at changes\"}]}",
+        "/api/skill" => "{\"data\":[{\"id\":\"pdf\",\"name\":\"PDF files\",\"description\":\"Reads\"}]}",
+        "/api/model" => "{\"data\":[{\"providerID\":\"a\",\"id\":\"one\",\"name\":\"One\",\"limit\":{\"context\":500}}]}",
+        "/api/mcp" => "{\"data\":[]}",
+        _ => "{\"data\":{\"id\":\"ses_1\",\"location\":{\"directory\":\"/work\"}}}",
+    }
+}
+
+/// Answers everything until nothing more is asked, and returns what was asked.
+priv fn Talk.settles(mut t: Talk) -> Vec<Wish> {
+    let all: Vec<Wish> = []
+    while t.asked.len() > 0 {
+        let it = t.next()
+        t.answers(it, said(it.path))
+        assert t.step.fatal is .None
+        all.push(it)
+    }
+    all
+}
+
+priv fn Talk.has_session(t: Talk) -> bool { t.heard.any { it => it is .Session { native } && native == "ses_1" } }
+
+priv fn ready() -> Talk {
+    let t = Talk.new(crucibled.wire.spec())
+    t.begins()
+    let _ = t.settles()
+    assert t.has_session()
+    t.heard = []
+    t
+}
+
+/// Tells something, and forgets what was heard before.
+priv fn Talk.tells(mut t: Talk, kind: str, data: str) {
+    let data = if std.text.contains(data, "sessionID\":\"ses_2\"") { data.clone() } else if data == "{}" { "{\"sessionID\":\"ses_1\"}" } else { "{\"sessionID\":\"ses_1\",${data[1..data.len()]}" }
+    t.heard = []
+    t.hears("{\"event\":{\"type\":\"$kind\",\"data\":$data}}")
+}
+
+priv fn Talk.sends(mut t: Talk, text: str) {
+    t.heard = []
+    t.c.send(mut t.ids, mut t.out, crucibled.speech.Prompt.of(text))
+    t.note()
+}
+
+priv fn Talk.decides(mut t: Talk, native: str, answer: crucibled.model.Answer) {
+    t.c.answer(mut t.ids, mut t.out, native, answer)
+    t.note()
+}
+
+/// A session at work on a message.
+priv fn working() -> Talk {
+    let t = ready()
+    t.sends("go")
+    let it = t.next()
+    assert it.path == "/api/session/ses_1/prompt"
+    t.answers(it, "{}")
+    t.tells("session.execution.started", "{}")
+    assert t.heard.len() == 0
+    t.tells("session.inbox.delivered", "{\"inboxID\":\"${crucibled.wire.deep(it.body, "id")}\"}")
+    assert t.heard.len() == 1 && t.heard[0] is .Working
+    t
+}
+
+priv fn Talk.tool(t: Talk) -> crucibled.model.Tool {
+    let all = crucibled.wire.tools(t.heard)
+    if all.len() > 0 { all[0].clone() } else { crucibled.wire.blank("none") }
+}
+
+priv fn Talk.calls(mut t: Talk, session: str, call: str, name: str, input: str) -> crucibled.model.Tool {
+    let whose = if session == "ses_1" { "" } else { "\"sessionID\":\"$session\"," }
+    t.tells("session.tool.input.started", "{$whose\"id\":\"$call\",\"name\":\"$name\"}")
+    assert t.heard.len() == 1
+    t.tells("session.tool.called", "{$whose\"id\":\"$call\",\"input\":$input}")
+    t.tool()
+}
+
+priv fn piece(text: str) -> str { "{\"assistantMessageID\":\"msg_a\",\"ordinal\":0,\"delta\":\"$text\",\"text\":\"$text\"}" }
+
+/// The end of a turn: how, or nothing.
+priv fn Talk.over(t: Talk) -> str {
+    let all = crucibled.wire.ended(t.heard)
+    if all.len() == 0 { return "" }
+    match all[all.len() - 1].how { .Finished => "finished", .Stopped => "stopped", .Failed { error } => error.clone() }
+}
+
+priv fn at(all: Vec<Wish>, path: str) -> u64 { (all.find_index { it => it.path == path }) ?? 99 }
+
+test "a message waits until everything is set" {
+    let t = Talk.new(crucibled.speech.Spec { model: .Some("a/b/c"), effort: .Some("high"), note: "In Crucible.", ..crucibled.wire.spec() })
+    t.sends("go")
+    assert t.asked.len() == 0
+    t.begins()
+    let all = t.settles()
+    assert all[0].path == "/api/session" && crucibled.wire.deep(all[0].body, "model") == "{\"providerID\":\"a\",\"id\":\"b/c\",\"variant\":\"high\"}"
+    let prompt = at(all, "/api/session/ses_1/prompt")
+    assert prompt < 99 && prompt > at(all, "/api/session/ses_1/environment")
+    assert all[at(all, "/api/experimental/session/ses_1/instructions/entries/crucible")].body == "{\"value\":\"In Crucible.\"}"
+    assert crucibled.wire.deep(all[prompt].body, "text") == "go"
+}
+
+test "a session that goes on gets the settings of now" {
+    let t = Talk.new(crucibled.speech.Spec { native: .Some("ses_1"), model: .Some("a/b"), ..crucibled.wire.spec() })
+    t.begins()
+    let all = t.settles()
+    assert all[0].method == "GET" && all[0].path == "/api/session/ses_1"
+    assert all.any({ it => it.method == "PATCH" && it.path == "/api/session/ses_1" }) && at(all, "/api/session/ses_1/model") < 99
+    // It is in this folder already.
+    assert at(all, "/api/session/ses_1/move") == 99
+}
+
+test "a session with too many rights never starts" {
+    let t = Talk.new(crucibled.speech.Spec { native: .Some("ses_1"), ..crucibled.wire.spec() })
+    t.begins()
+    let first = t.next()
+    t.answers(first, said(""))
+    let rules = t.asked.try_remove(at(t.asked, "/api/session/ses_1")) ?? t.next()
+    assert rules.method == "PATCH"
+    t.refuses(rules, "no")
+    assert t.step.fatal == Option.Some("no") && !t.step.lost
+}
+
+priv fn branching() -> Talk {
+    let t = Talk.new(crucibled.speech.Spec { from: .Some(crucibled.model.Point { native: "ses_0", at: "msg_2" }), ..crucibled.wire.spec() })
+    t.begins()
+    t
+}
+
+test "a branch ends before the message that followed" {
+    let t = branching()
+    let first = t.next()
+    assert first.path == "/api/session/ses_0/message?order=desc&limit=200"
+    t.asked = []
+    t.answers(first, "{\"data\":[{\"id\":\"msg_5\",\"type\":\"user\"},{\"id\":\"msg_4\",\"type\":\"assistant\"},{\"id\":\"msg_3\",\"type\":\"user\"}],\"cursor\":{\"next\":\"a=\"}}")
+    let next = t.next()
+    assert next.path == "/api/session/ses_0/message?limit=200&cursor=a%3D"
+    t.answers(next, "{\"data\":[{\"id\":\"msg_2\",\"type\":\"assistant\"}]}")
+    let branch = t.next()
+    assert branch.path == "/api/session/ses_0/fork" && branch.body == "{\"before\":\"msg_3\"}"
+    t.answers(branch, "{\"data\":{\"id\":\"ses_1\",\"location\":{\"directory\":\"/elsewhere\"}}}")
+    assert t.asked[0].path == "/api/session/ses_1/move"
+}
+
+test "a branch from the latest place takes everything" {
+    let t = branching()
+    let first = t.next()
+    t.asked = []
+    t.answers(first, "{\"data\":[{\"id\":\"msg_2\",\"type\":\"assistant\"}],\"cursor\":{\"next\":\"a\"}}")
+    assert t.asked[0].body == "{}"
+    let t = branching()
+    let first = t.next()
+    t.answers(first, "{\"data\":[],\"cursor\":{\"next\":\"a\"}}")
+    assert t.step.fatal == Option.Some("OpenCode no longer has this place in the conversation") && t.step.lost
+    for (why, lost) in [("Session not found: ses_1", true), ("connection refused", false)] {
+        let t = Talk.new(crucibled.speech.Spec { native: .Some("ses_1"), ..crucibled.wire.spec() })
+        t.begins()
+        let first = t.next()
+        t.refuses(first, why)
+        assert t.step.lost == lost && t.step.fatal is .Some(_)
+    }
+}
+
+test "servers come with the session and not in the environment" {
+    let docs = crucibled.speech.Server { name: "docs", command: "", arguments: [], variables: [], url: .Some("https://example.com"), headers: [("Authorization", "Bearer secret")] }
+    let own = crucibled.speech.Crucible { program: "/bin/crucible", data: "/data", token: "tie" }
+    let spec = crucibled.speech.Spec { crucible: .Some(own), servers: [docs], ..crucibled.wire.spec() }
+    assert environment(spec) == ["-OPENCODE_SERVER_PASSWORD"]
+    let t = Talk.new(spec)
+    t.begins()
+    let first = t.next()
+    assert first.method == "PUT" && first.path == "/api/experimental/mcp/docs" && crucibled.wire.deep(first.body, "config.headers.Authorization") == "Bearer secret"
+    assert t.asked[0].path == "/api/experimental/mcp/crucible" && crucibled.wire.deep(t.asked[0].body, "config.command") == "[\"/bin/crucible\",\"mcp\"]"
+    assert crucibled.wire.deep(t.asked[0].body, "config.environment.CRUCIBLE_TOKEN") == "tie"
+    // One that is refused does not keep the session from starting.
+    t.refuses(first, "bad address")
+    assert t.step.fatal is .None
+    let _ = t.settles()
+    assert t.has_session()
+}
+
+test "servers say how they are" {
+    let t = Talk.new(crucibled.speech.Spec { off: ["docs"], ..crucibled.wire.spec() })
+    t.begins()
+    let _ = t.settles()
+    t.tells("mcp.status.changed", "{\"server\":\"docs\"}")
+    let it = t.next()
+    t.answers(it, "{\"data\":[{\"name\":\"docs\",\"status\":{\"status\":\"failed\",\"error\":\"gone\"}}]}")
+    assert t.heard.len() == 1 && t.heard[0] is .Servers { all } && all[0].state == .Failed && all[0].switched_off && all[0].problem == Option.Some("gone")
+}
+
+test "a turn has text and thoughts and says what it used" {
+    let t = working()
+    t.tells("session.step.started", "{\"assistantMessageID\":\"msg_a\",\"model\":{\"providerID\":\"a\",\"id\":\"one\"}}")
+    t.tells("session.reasoning.delta", piece("Hm"))
+    assert t.heard.len() == 1 && t.heard[0] is .Item { kind, .. } && kind is .Thinking { done, .. } && !done
+    t.tells("session.reasoning.ended", piece("Hm"))
+    assert t.heard.len() == 1 && t.heard[0] is .Item { kind, .. } && kind is .Thinking { done, text } && done && text == "Hm"
+    t.tells("session.text.delta", piece("Yes"))
+    assert crucibled.wire.said_in(t.heard) == ["Yes"]
+    t.tells("session.text.delta", piece(", I do"))
+    assert t.heard.len() == 1 && t.heard[0] is .Append { text, .. } && text == ", I do"
+    t.tells("session.text.ended", piece("Yes, I do"))
+    assert t.heard.len() == 0
+    t.tells("session.step.ended", "{\"cost\":0.5,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":2,\"cache\":{\"read\":100,\"write\":3}}}")
+    assert t.heard.len() == 1 && t.heard[0] is .Context(it) && it.used == 120 && it.size == Option.Some(500)
+    t.tells("session.execution.succeeded", "{}")
+    assert t.heard[0] is .Reached { at } && at == "msg_a" && t.over() == "finished"
+    let usage = crucibled.wire.ended(t.heard)[0].usage
+    assert usage.input == 10 && usage.output == 7 && usage.cache_read == 100 && usage.cost == Option.Some(0.5)
+}
+
+test "a turn that fails says why" {
+    let t = working()
+    t.tells("session.execution.failed", "{\"error\":{\"message\":\"no credit\"}}")
+    assert t.heard.len() == 1 && t.over() == "no credit"
+}
+
+test "a message refused ends its turn" {
+    let t = ready()
+    t.sends("go")
+    let it = t.next()
+    t.refuses(it, "no such model")
+    assert t.heard.len() == 1 && t.over() == "no such model"
+}
+
+test "a stop before the agent begins takes the message back" {
+    let t = ready()
+    t.sends("go")
+    let message = crucibled.wire.deep(t.next().body, "id")
+    t.c.interrupt(mut t.ids, mut t.out)
+    t.note()
+    let stop = t.next()
+    t.answers(stop, "{\"interrupted\":false}")
+    assert t.asked[0].path == "/api/session/ses_1/inbox/$message" && t.over() == "stopped"
+}
+
+test "a stop before the session is there counts" {
+    let t = Talk.new(crucibled.wire.spec())
+    t.sends("go")
+    t.c.interrupt(mut t.ids, mut t.out)
+    t.note()
+    assert t.asked.len() == 0
+    t.begins()
+    let all = t.settles()
+    assert !all.any({ it => std.text.ends_with(it.path, "/prompt") }) && t.over() == "stopped"
+}
+
+test "calls show what they do" {
+    let t = working()
+    let call = t.calls("ses_1", "c", "shell", "{\"command\":\"ls\"}")
+    assert call.class == .Command && call.title == "ls" && call.state == .Running
+    t.tells("session.tool.success", "{\"id\":\"c\",\"content\":[{\"type\":\"text\",\"text\":\"a.txt\\n\"}],\"metadata\":{\"shellID\":\"sh_1\",\"exit\":0}}")
+    // It is over, so nothing goes on in the background.
+    assert t.heard.len() == 1 && t.tool().output == "a.txt" && t.tool().state == .Done
+    let _ = t.calls("ses_1", "d", "edit", "{\"path\":\"/work/a.txt\",\"newString\":\"b\"}")
+    let file = "{\"file\":\"/work/a.txt\",\"status\":\"modified\",\"patch\":\"Index: a.txt\\n--- a.txt\\n+++ a.txt\\n@@ -1 +1 @@\\n-a\\n+b\\n\"}"
+    t.tells("session.tool.success", "{\"id\":\"d\",\"content\":[{\"type\":\"text\",\"text\":\"Edited\"}],\"metadata\":{\"files\":[$file]}}")
+    assert t.tool().diff == Option.Some("--- a.txt\n+++ a.txt\n@@ -1 +1 @@\n-a\n+b\n") && t.tool().output == "" && t.tool().input == "{\"path\":\"/work/a.txt\"}"
+}
+
+test "a list of steps stays one entry" {
+    let t = working()
+    let todos = "[{\"content\":\"One\",\"status\":\"completed\"},{\"content\":\"Two\",\"status\":\"in_progress\"}]"
+    let ids: Vec<str> = []
+    for call in ["c", "d"] {
+        let _ = t.calls("ses_1", call, "todowrite", "{\"todos\":$todos}")
+        t.tells("session.tool.success", "{\"id\":\"$call\",\"content\":[],\"metadata\":{\"todos\":$todos}}")
+        assert t.heard[t.heard.len() - 1] is .Item { id, kind } && kind is .Tool(tool) && tool.output == "- [x] One\n- [~] Two"
+        if t.heard[t.heard.len() - 1] is .Item { id, .. } { ids.push(id.clone()) }
+    }
+    assert ids[0] == ids[1]
+}
+
+test "a permission is asked for and a refusal says why" {
+    let t = working()
+    let _ = t.calls("ses_1", "c", "shell", "{\"command\":\"rm -r x\"}")
+    t.tells("permission.asked", "{\"id\":\"per_1\",\"action\":\"shell\",\"resources\":[\"rm *\"],\"source\":{\"id\":\"c\"}}")
+    let asked = crucibled.wire.opened(t.heard)
+    assert asked.len() == 1 && asked[0].kind is .Permission { title, class, lasting, .. } && title == "rm -r x" && class == .Command && !lasting
+    t.decides("per_1", .Deny { reason: "keep it" })
+    assert t.asked[0].path == "/api/session/ses_1/synthetic" && t.asked[1].path == "/api/session/ses_1/permission/per_1/reply"
+    assert t.asked[1].body == "{\"decision\":\"reject\",\"message\":\"keep it\"}"
+    t.asked = []
+    t.tells("session.tool.failed", "{\"id\":\"c\",\"error\":{\"type\":\"tool\",\"message\":\"Unable to execute\"}}")
+    assert t.tool().state == .Cancelled
+    // It is answered once.
+    t.decides("per_1", .Allow)
+    assert t.asked.len() == 0
+}
+
+test "a second permission of a call says what it is about" {
+    let t = working()
+    let _ = t.calls("ses_1", "c", "read", "{\"path\":\"/etc/hosts\"}")
+    t.tells("permission.asked", "{\"id\":\"per_1\",\"action\":\"external_directory\",\"resources\":[\"/etc/*\"],\"source\":{\"id\":\"c\"}}")
+    let asked = crucibled.wire.opened(t.heard)
+    assert asked[0].kind is .Permission { title, tool, .. } && title == "/etc/*" && tool == "external_directory"
+    t.tells("permission.replied", "{\"requestID\":\"per_1\",\"reply\":\"once\"}")
+    assert t.heard.len() == 1 && t.heard[0] is .RequestClosed { .. }
+}
+
+priv fn Talk.asks(mut t: Talk, field: str) { t.tells("form.created", "{\"form\":{\"id\":\"frm_1\",\"sessionID\":\"ses_1\",\"title\":\"Question\",\"fields\":[$field]}}") }
+
+test "a question gets its answer" {
+    let t = working()
+    let field = "{\"key\":\"k\",\"type\":\"string\",\"options\":[{\"value\":\"v\",\"label\":\"This\"}]}"
+    t.asks(field)
+    assert crucibled.wire.opened(t.heard)[0].kind is .Question { .. }
+    t.decides("frm_1", .Choices { choices: [["This"]] })
+    let it = t.next()
+    assert it.path == "/api/session/ses_1/form/frm_1/reply" && it.body == "{\"answer\":{\"k\":\"v\"}}"
+    // It must not wait forever for an answer that was not taken.
+    t.refuses(it, "too short")
+    assert t.asked[0].method == "DELETE" && std.text.ends_with(t.next().path, "message=The%20answer%20was%20not%20taken%3A%20too%20short")
+    t.asks(field)
+    t.decides("frm_1", .Deny { reason: "" })
+    assert t.next().method == "DELETE"
+    // A form nobody can show is given back.
+    t.asks("{\"key\":\"k\",\"type\":\"something new\"}")
+    assert t.heard.len() == 0 && t.next().method == "DELETE"
+}
+
+test "a subagent shows its calls below its own" {
+    let t = working()
+    let _ = t.calls("ses_1", "c", "subagent", "{\"description\":\"Look around\"}")
+    // Its first call can come before anyone knows whose it is.
+    t.tells("session.tool.input.started", "{\"sessionID\":\"ses_2\",\"id\":\"x\",\"name\":\"read\"}")
+    assert t.heard.len() == 0
+    t.heard = []
+    t.hears("{\"event\":{\"type\":\"session.tool.progress\",\"data\":{\"sessionID\":\"ses_1\",\"id\":\"c\",\"metadata\":{\"sessionID\":\"ses_2\"}}}}")
+    assert t.tool().parent == Option.Some("c")
+    t.tells("session.text.ended", "{\"sessionID\":\"ses_2\",\"assistantMessageID\":\"m\",\"ordinal\":0,\"text\":\"I look.\"}")
+    assert t.heard[0] is .Item { kind, .. } && kind is .Said { text, parent } && text == "I look." && parent == "c"
+    t.tells("session.step.ended", "{\"sessionID\":\"ses_2\",\"cost\":0.25,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}")
+    // The context is another one.
+    assert t.heard.len() == 0
+    t.hears("{\"event\":{\"type\":\"session.tool.success\",\"data\":{\"sessionID\":\"ses_1\",\"id\":\"c\",\"content\":[],\"metadata\":{\"sessionID\":\"ses_2\",\"status\":\"running\"}}}}")
+    assert t.heard[1] is .Background { tasks } && tasks[0].id == "ses_2" && tasks[0].title == "Look around" && tasks[0].call == Option.Some("c") && t.c.busy()
+    t.c.stop_background(mut t.ids, mut t.out, "ses_2")
+    t.note()
+    assert t.next().path == "/api/session/ses_2/interrupt"
+    t.tells("session.execution.interrupted", "{\"sessionID\":\"ses_2\"}")
+    assert t.heard.len() == 1 && t.heard[0] is .Background { tasks } && tasks.len() == 0
+    t.tells("session.execution.succeeded", "{}")
+    assert crucibled.wire.ended(t.heard)[0].usage.cost == Option.Some(0.25)
+}
+
+test "a command in the background wakes the agent later" {
+    let t = working()
+    let _ = t.calls("ses_1", "c", "shell", "{\"command\":\"serve\"}")
+    t.tells("session.tool.success", "{\"id\":\"c\",\"content\":[],\"metadata\":{\"shellID\":\"sh_1\"}}")
+    assert crucibled.wire.background(t.heard) == 1
+    t.c.stop_background(mut t.ids, mut t.out, "sh_1")
+    t.note()
+    assert t.next().path == "/api/shell/sh_1"
+    t.tells("session.execution.succeeded", "{}")
+    t.tells("shell.exited", "{\"id\":\"sh_1\"}")
+    assert t.heard.len() == 1 && t.heard[0] is .Background { tasks } && tasks.len() == 0
+    t.tells("session.execution.started", "{}")
+    t.tells("session.text.delta", piece("It ended"))
+    assert t.heard[0] is .OwnTurn { .. }
+    // The user writes meanwhile. Their message waits for its own turn.
+    t.sends("and now?")
+    let message = crucibled.wire.deep(t.next().body, "id")
+    t.tells("session.inbox.delivered", "{\"inboxID\":\"$message\"}")
+    assert t.heard.len() == 2 && t.heard[0] is .OwnTurnEnded { .. } && t.heard[1] is .Working
+    t.tells("session.execution.succeeded", "{}")
+    assert t.heard.len() == 1 && t.over() == "finished"
+}
+
+test "a message may begin with a command or a skill" {
+    let t = ready()
+    t.sends("/review the last commit")
+    let it = t.next()
+    assert it.apart && std.text.ends_with(it.path, "/command") && it.body == "{\"text\":\"the last commit\",\"name\":\"review\"}"
+    t.answers(it, "null")
+    assert t.heard.len() == 1 && t.over() == "finished"
+    t.sends("/pdf a.pdf")
+    let it = t.next()
+    assert crucibled.wire.deep(it.body, "skills") == "[{\"id\":\"pdf\"}]" && crucibled.wire.deep(it.body, "text") == "a.pdf"
+    t.sends("/tmp/a is odd")
+    assert crucibled.wire.deep(t.next().body, "text") == "/tmp/a is odd"
+}
+
+test "a conversation is compacted when asked" {
+    let t = ready()
+    t.sends("/compact")
+    assert t.next().path == "/api/session/ses_1/compact"
+    t.tells("session.execution.started", "{}")
+    t.tells("session.compaction.started", "{}")
+    assert t.heard.len() == 1 && t.heard[0] is .Working
+    t.tells("session.compaction.ended", "{\"text\":\"…\"}")
+    assert t.heard.len() == 1 && t.heard[0] is .Item { kind, .. } && kind is .Notice { text } && text == "The conversation was compacted."
+    t.tells("session.execution.succeeded", "{}")
+    assert t.heard.len() == 1 && t.over() == "finished"
+}
+
+test "what is added to a turn steers it" {
+    let t = working()
+    let image = crucibled.speech.Image { path: "C:\\a b\\c.png", media: "image/png", data: "" }
+    t.c.steer(mut t.ids, mut t.out, crucibled.speech.Prompt { images: [image], ..crucibled.speech.Prompt.of("also this") })
+    t.note()
+    let it = t.next()
+    assert crucibled.wire.deep(it.body, "delivery") == "steer" && crucibled.wire.deep(it.body, "files.0.uri") == "file:///C:/a%20b/c.png"
+    t.tells("session.inbox.delivered", "{\"inboxID\":\"msg_x\"}")
+    assert t.heard.len() == 0
+}
+
+test "trouble is told once and kept current" {
+    let t = working()
+    t.hears("{\"event\":{\"type\":\"session.retry.scheduled\",\"data\":{\"sessionID\":\"ses_1\",\"attempt\":1,\"error\":{\"message\":\"overloaded\"}}}}")
+    t.hears("{\"event\":{\"type\":\"session.retry.scheduled\",\"data\":{\"sessionID\":\"ses_1\",\"attempt\":2,\"error\":{\"message\":\"overloaded\"}}}}")
+    let all = crucibled.wire.items(t.heard)
+    assert all[all.len() - 1] is .Notice { text } && text == "Trying again, attempt 2: overloaded" && all.len() == 1
+}

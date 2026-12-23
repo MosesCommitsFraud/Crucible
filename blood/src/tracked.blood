@@ -1,0 +1,196 @@
+/// The repositories that belong to a project besides its own folder: those that lie in it, found on disk, and those the
+/// user added from elsewhere.
+namespace crucibled.tracked
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum State { Git, Plain, Missing }
+
+@derive(std.Json, std.Eq)
+pub struct Folder {
+    pub path: str,
+    pub name: str,
+    /// It lies in the project's folder. The others were added.
+    pub found: bool,
+    pub state: State,
+    /// What another computer can clone it from, without any login that was in it. Only if it was asked for.
+    @std.Json(omit_empty: true) pub address: Option<str> = Option.None,
+}
+
+pub struct Listed { pub folders: Vec<Folder>, pub file: Option<str>, pub offered: Vec<crucibled.model.Folder> }
+
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { crucibled.terminals.is_folder(path) }
+
+/// A linked worktree and a submodule have a file there. Both follow another repository.
+priv fn has_history(folder: str) -> bool needs { std.sys.Fs } { is_folder("$folder\\.git") }
+
+priv fn name(folder: str) -> str { std.path.file_name(crucibled.win.plain(folder)) catch { std.NotFound { .. } => folder.clone() } }
+
+priv fn tracked(folder: str) -> crucibled.model.Folder { crucibled.model.Folder { path: folder.clone(), name: name(folder) } }
+
+priv fn real(path: str) -> Option<str> needs { std.sys.Fs } { try { .Some(std.text.replace(crucibled.win.plain(std.sys.Fs.resolve(path)?), "/", "\\")) } catch { std.sys.IoError { .. } => .None } }
+
+priv fn children(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = []
+    for it in std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => return all } {
+        if std.text.starts_with(it.name, ".") || it.name == "node_modules" { continue }
+        let path = if std.text.ends_with(folder, "\\") { "$folder${it.name}" } else { "$folder\\${it.name}" }
+        if is_folder(path) { all.push(path) }
+    }
+    all.sort()
+    all
+}
+
+priv fn lies_in(path: str, folder: str) -> bool { path == folder || std.text.starts_with(path, "$folder\\") }
+
+/// The repositories in this folder. A child without one is looked into once, since many are kept in folders such as
+/// `packages`.
+pub fn found(root: str) -> Vec<crucibled.model.Folder> needs { std.sys.Fs } {
+    let all: Vec<str> = []
+    for child in children(root) {
+        if has_history(child) { all.push(child.clone()) }
+        else if !crucibled.trees.exists("$child\\.git") { for it in children(child) { if has_history(it) { all.push(it.clone()) } } }
+    }
+    let .Some(root) = real(root) else { return [] }
+    let seen: Vec<str> = []
+    let kept: Vec<crucibled.model.Folder> = []
+    // A link may lead out of the folder, or to one that is there already.
+    for it in all {
+        if real(it) is .Some(place) && place != root && lies_in(place, root) && !seen.contains(place) {
+            kept.push(tracked(it))
+            seen.push(place)
+        }
+    }
+    kept
+}
+
+/// What an editor's list of folders names besides this one, and the name of the file.
+priv fn listed(root: str) -> Option<(str, Vec<crucibled.model.Folder>)> needs { std.sys.Fs } {
+    let files = (std.sys.Fs.list(root) catch { std.sys.IoError { .. } => return .None }).map { it => it.name.clone() }.filter { it => std.text.ends_with(it, ".code-workspace") }
+    files.sort()
+    if files.len() == 0 { return .None }
+    let said = try { std.json.Value.parse(plain(std.sys.Fs.read_text(std.path.join(root, files[0]))?))? } catch { std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => return .None }
+    let .Some(own) = real(root) else { return .None }
+    let folders: Vec<crucibled.model.Folder> = []
+    let named = crucibled.read.all(said, "folders") { it => Option.Some((crucibled.read.text(it, "path"), std.text.trim(crucibled.read.text(it, "name")))) }
+    for at in named {
+        if at.0 == "" { continue }
+        // Neither the project itself nor a folder it is in.
+        let .Some(path) = real(std.path.join(root, at.0)) else { continue }
+        if !is_folder(path) || lies_in(own, path) { continue }
+        folders.push(crucibled.model.Folder { name: if at.1 == "" { name(path) } else { at.1.clone() }, path })
+    }
+    .Some((files[0].clone(), folders))
+}
+
+/// JSON without the comments and the last commas that editors allow in theirs.
+fn plain(written: str) -> str {
+    let all = std.bytes.Bytes.new()
+    let quoted = false
+    let i = if std.text.starts_with(written, "\u{feff}") { 3u64 } else { 0u64 }
+    while i < written.len() {
+        let it = written.byte(i)
+        let next = if i + 1 < written.len() { written.byte(i + 1) } else { 0 }
+        i += 1
+        if quoted {
+            all.push_byte(it)
+            if it == '\\' && i < written.len() {
+                all.push_byte(next)
+                i += 1
+            } else if it == '"' { quoted = false }
+        } else if it == '/' && next == '/' {
+            while i < written.len() && written.byte(i) != '\n' { i += 1 }
+        } else if it == '/' && next == '*' {
+            i += 1
+            // The star that begins it does not end it.
+            let last: u8 = ' '
+            while i < written.len() {
+                let it = written.byte(i)
+                i += 1
+                if last == '*' && it == '/' { break }
+                last = it
+            }
+        } else {
+            if it == '"' { quoted = true }
+            if it == ']' || it == '}' {
+                let end = all.len()
+                while end > 0 && all.byte(end - 1) <= ' ' { end -= 1 }
+                if end > 0 && all.byte(end - 1) == ',' { all.truncate(end - 1) }
+            }
+            all.push_byte(it)
+        }
+    }
+    all.into_str_lossy()
+}
+
+priv fn state(folder: str) -> State needs { std.sys.Fs } { if crucibled.trees.exists("$folder\\.git") { .Git } else if is_folder(folder) { .Plain } else { .Missing } }
+
+priv fn same(a: str, b: str) -> bool needs { std.sys.Fs } {
+    if a == b { return true }
+    let one = real(a)
+    one is .Some(_) && one == real(b)
+}
+
+priv fn holds(all: Vec<crucibled.model.Folder>, path: str) -> bool needs { std.sys.Fs } {
+    for it in all { if same(it.path, path) { return true } }
+    false
+}
+
+/// All of a project's, those that were added first, and what else could be added.
+pub fn list(root: str, added: Vec<crucibled.model.Folder>, addresses: bool) -> Listed needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    if !is_folder(root) { fail crucibled.Refusal.because(.NoFolder) }
+    let inner: Vec<crucibled.model.Folder> = []
+    for it in found(root) { if !holds(added, it.path) { inner.push(it.clone()) } }
+    let folders: Vec<Folder> = []
+    for it in added { folders.push(Folder { path: it.path.clone(), name: it.name.clone(), found: false, state: state(it.path) }) }
+    for it in inner { folders.push(Folder { path: it.path.clone(), name: it.name.clone(), found: true, state: state(it.path) }) }
+    if addresses { for it in mut folders { if it.state == .Git { it.address = address(it.path) } } }
+    let offered: Vec<crucibled.model.Folder> = []
+    let .Some((file, others)) = listed(root) else { return Listed { folders, file: .None, offered } }
+    for it in others { if !holds(added, it.path) && !holds(inner, it.path) { offered.push(it.clone()) } }
+    Listed { folders, file: .Some(file), offered }
+}
+
+/// What another computer can clone it from. A folder of this computer is nothing to another one, and the address may
+/// hold a password.
+priv fn address(folder: str) -> Option<str> needs { crucibled.git.Git } {
+    let it = try { crucibled.remote.Settings.read(crucibled.git.run(folder, crucibled.remote.asked())?)?.origin(folder)? } catch { crucibled.Refusal { .. } => .None }
+    let .Some(it) = it else { return .None }
+    if crucibled.remote.Place.read(it) is .None { return .None }
+    .Some(crucibled.remote.without_login(it))
+}
+
+/// What a project has once this one belongs to it as well, or nothing if it does already.
+pub fn with(root: str, added: Vec<crucibled.model.Folder>, folder: str) -> Option<Vec<crucibled.model.Folder>> needs { std.sys.Fs } {
+    // The window may have written the signs between the folders in another way.
+    let new = tracked(evened(folder))
+    if holds(found(root), new.path) || holds(added, new.path) { return .None }
+    let all = added.clone()
+    all.push(new)
+    .Some(all)
+}
+
+/// `C:/a//b/` as `C:\a\b`.
+priv fn evened(path: str) -> str {
+    let written = std.text.replace(path, "/", "\\")
+    let parts = std.text.split(written, "\\").filter { it => it != "" && it != "." }
+    let start = if std.text.starts_with(written, "\\\\") { "\\\\" } else { "" }
+    let all = "$start${std.text.join(parts, "\\")}"
+    if parts.len() == 1 && start == "" { "$all\\" } else { all }
+}
+
+/// Whether the project has this one, just as it was named by `list`.
+pub fn has(root: str, added: Vec<crucibled.model.Folder>, path: str) -> bool needs { std.sys.Fs } {
+    if (added.find_index { it => it.path == path }) is .Some(_) { return true }
+    (found(root).find_index { it => it.path == path }) is .Some(_)
+}
+
+test "a folder is written as Windows does" {
+    for (said, meant) in [("C:/a//b/", "C:\\a\\b"), ("C:\\a\\.\\b", "C:\\a\\b"), ("//host/share/a", "\\\\host\\share\\a"), ("C:/", "C:\\")] { assert evened(said) == meant }
+}
+
+test "a list of an editor is read without what only editors allow" {
+    let said = plain("// Mine\n{ \"folders\": [ { \"path\": \".\" }, { \"path\": \"../docs\", /* a name */ \"name\": \"Docs, // all\\\"\" }, ], }")
+    let read = std.json.Value.parse(said) catch { std.json.Bad { .. } => std.json.Value.Null }
+    assert std.text.join(crucibled.read.names(read, "folders", "path"), " ") == ". ../docs" && crucibled.read.names(read, "folders", "name")[0] == "Docs, // all\""
+}

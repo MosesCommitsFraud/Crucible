@@ -1,0 +1,301 @@
+/// Has a model write a short text in the background, such as the title of a thread. Whoever asks for one goes on as before
+/// if there is no model that can, or if it fails. As in Rust (`apps/daemon/src/writing.rs`).
+namespace crucibled.writing
+
+/// How often a first title is tried, and how long it waits before it tries again. That doubles each time.
+priv const TRIES: u64 = 3
+priv const PAUSE: u64 = 2_000
+/// The most images that go along.
+priv const IMAGES: u64 = 4
+/// The most of a conversation, and of one message in it, that a new title is made from.
+pub const FOR_TITLE: (u64, u64) = (8_000, 2_000)
+/// The same for a pull request.
+pub const FOR_PULL: (u64, u64) = (16_000, 4_000)
+/// Longer than this no list of servers takes.
+priv const LISTING: u64 = 10_000
+/// The most a program may print.
+priv const LONGEST: u64 = 16_777_216
+
+/// A model that is ready to write.
+pub struct Author { pub chosen: crucibled.overview.Chosen, pub by: By }
+
+pub enum By {
+    /// A service that does nothing else.
+    Service(crucibled.generators.Generator),
+    Agent(Helper),
+}
+
+/// The program of an account, and how it is started.
+pub struct Helper {
+    pub kind: crucibled.speech.Kind,
+    pub program: str,
+    pub place: crucibled.speech.Place,
+    /// Besides the usual environment.
+    pub environment: Vec<(str, str)>,
+    pub version: Option<str>,
+    pub local: crucibled.speech.Local,
+}
+
+priv fn internal(why: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: why.clone() } }
+
+/// How long an answer may take, in milliseconds.
+fn patience(purpose: crucibled.speech.Purpose) -> u64 { if purpose.studies() { 900_000 } else { 180_000 } }
+
+/// An object with these texts.
+priv fn shape(keys: Vec<str>) -> str {
+    let texts = std.text.join(keys.map { it => "\"$it\":{\"type\":\"string\"}" }, ",")
+    "{\"additionalProperties\":false,\"properties\":{$texts},\"required\":${std.json.encode(keys)},\"type\":\"object\"}"
+}
+
+pub fn Author.is_claude(a: Author) -> bool { a.by is .Agent(it) && it.kind == .Claude }
+
+/// Asks for an object of this shape in a folder with nothing in it, or in the one it is to study.
+pub fn Author.ask(a: Author, common: crucibled.common.Common, purpose: crucibled.speech.Purpose, prompt: crucibled.speech.Prompt, shape: str, study: Option<str>) -> str
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    // Always the same one, because some keep notes about each folder they ran in.
+    let folder = if study is .Some(it) { it.clone() } else { "${common.folder}\\writing" }
+    std.sys.Fs.make_dir_all(folder) catch { std.sys.IoError { .. } => fail internal("the folder for written texts cannot be made") }
+    let e = crucibled.speech.Errand {
+        purpose, prompt: prompt.clone(), shape: shape.clone(), folder, model: a.chosen.model.clone(), effort: a.chosen.effort.clone(),
+        version: if a.by is .Agent(it) { it.version.clone() } else { .None },
+    }
+    let said = match a.by {
+        .Service(it) => it.errand(common, e)?,
+        .Agent(it) => match it.kind {
+            .Claude => it.claude(common, e)?,
+            .Codex => it.codex(common, e)?,
+            .Opencode => it.opencode(common, e)?,
+            _ => fail internal("this account cannot write texts"),
+        },
+    }
+    said
+}
+
+/// Runs the program to its end.
+priv fn Helper.run(h: Helper, common: crucibled.common.Common, name: str, folder: str, arguments: Vec<str>, input: str, due: u64) -> crucibled.programs.Said
+    needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let order = crucibled.win.Order {
+        line: crucibled.speech.line(h.program, arguments), folder: folder.clone(), environment: common.places.with(h.environment), input: crucibled.bytes_of(input),
+    }
+    let now = crucibled.engine.now()
+    let ran = crucibled.win.run([order], crucibled.win.Limits { milliseconds: if due > now { due - now } else { 1u64 }, bytes: LONGEST }) catch {
+        crucibled.win.Refused { code, .. } => fail internal(if code == crucibled.win.TIMED_OUT { "the model takes too long" } else { "$name does not start" }),
+    }
+    for it in ran { return crucibled.programs.Said { fine: it.code == 0, out: std.text.from_utf8_lossy(it.out.view_of()), errors: std.text.from_utf8_lossy(it.errors.view_of()) } }
+    fail internal("$name does not start")
+}
+
+priv fn put(path: str, text: str, why: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    try { std.sys.Fs.write(path, crucibled.bytes_of(text).into_vec())? } catch { std.sys.IoError { .. } => fail internal(why) }
+}
+
+priv fn drop(path: str) needs { std.sys.Fs } { try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => () } }
+
+priv fn Helper.claude(h: Helper, common: crucibled.common.Common, e: crucibled.speech.Errand) -> str
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let due = crucibled.engine.now() + patience(e.purpose)
+    let settings = crucibled.claude.NO_HOOKS
+    if e.purpose.studies() {
+        settings = "${common.folder}\\settings-${crucibled.win.unique()}.json"
+        put(settings, crucibled.claude.own_settings(h.place), "the settings cannot be written")?
+    }
+    defer { if e.purpose.studies() { drop(settings) } }
+    let way = crucibled.claude.Way.of(e)
+    loop {
+        let id = try { std.Uuid.v7()?.text() } catch { std.os.Errno { .. } => "" }
+        let launch = crucibled.claude.errand(e, way, settings, id)
+        let said = h.run(common, "Claude Code", e.folder, launch.arguments, launch.input, due)?
+        if !said.fine && way.again(said.errors) { continue }
+        return match crucibled.claude.errand_answer(said.out, said.errors, said.fine) { .Ok(it) => it, .Err(why) => fail internal(why) }
+    }
+}
+
+priv fn Helper.codex(h: Helper, common: crucibled.common.Common, e: crucibled.speech.Errand) -> str
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let began = crucibled.engine.now()
+    // One that cannot say it has none to switch off, or is about to fail anyway.
+    let listed = try { h.run(common, "Codex", e.folder, crucibled.codex.errand_lists(), "", began + LISTING)?.out } catch { crucibled.Refusal { .. } => "" }
+    let launch = crucibled.codex.errand_without(e, crucibled.codex.errand_servers(listed))
+    let (shape, answer) = (crucibled.codex.errand_shape(e), launch.file ?? "")
+    put(shape, e.shape, "the shape cannot be written")?
+    defer drop(shape)
+    drop(answer)
+    defer drop(answer)
+    let said = h.run(common, "Codex", e.folder, launch.arguments, launch.input, began + patience(e.purpose))?
+    if !said.fine {
+        for it in [said.errors, said.out] { if std.text.trim(it) != "" { fail internal(std.text.trim(it)) } }
+        fail internal("Codex gave no answer")
+    }
+    let written = try { std.sys.Fs.read_text(answer)? } catch { std.sys.IoError { .. } | std.Malformed { .. } => fail internal("Codex gave no answer") }
+    crucibled.codex.errand_answer(written)?
+}
+
+priv fn Helper.opencode(h: Helper, common: crucibled.common.Common, e: crucibled.speech.Errand) -> str
+    needs { crucibled.win.Sys, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let password = crucibled.agents.password()
+    let environment = h.environment.clone()
+    for it in crucibled.opencode.errand_environment(h.local, password) { environment.push(crucibled.agents.variable(it)) }
+    let order = crucibled.win.Order { line: crucibled.speech.line(h.program, crucibled.opencode.errand_arguments()), folder: e.folder.clone(), environment: common.places.with(environment) }
+    match crucibled.opencode.errand(e, order, password) { .Ok(it) => it, .Err(why) => fail internal(why) }
+}
+
+/// A text of the answer.
+priv fn text_in(answer: str, key: str) -> str fails { crucibled.Refusal } {
+    let doc = crucibled.wire.parsed(answer)
+    if doc.root().get(key) is .Some(it) && it.as_str() is .Some(text) { text } else { fail internal("the answer has no $key") }
+}
+
+/// An image that is gone only makes the text worse.
+priv fn with_images(text: str, attachments: Vec<crucibled.model.Attachment>) -> crucibled.speech.Prompt needs { std.sys.Fs } {
+    let prompt = crucibled.speech.Prompt.of(text)
+    let taken = 0u64
+    for it in attachments {
+        if !it.image || taken == IMAGES { continue }
+        taken += 1
+        let one = crucibled.speech.Prompt.new("", [it.clone()]) catch { crucibled.Refusal { .. } => continue }
+        for image in one.images { prompt.images.push(image.clone()) }
+    }
+    prompt
+}
+
+pub fn names_of(attachments: Vec<crucibled.model.Attachment>) -> Vec<str> { attachments.map { it => it.name.clone() } }
+
+/// A title, if the model found one.
+pub fn Author.title(a: Author, common: crucibled.common.Common, about: About, attachments: Vec<crucibled.model.Attachment>) -> Option<str>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    title_in(text_in(a.ask(common, .Title, with_images(title_prompt(about), attachments), shape(["title"]), .None)?, "title")?)
+}
+
+/// The title of a new thread. Nobody waits for it, so it may take another try.
+pub fn Author.first_title(a: Author, common: crucibled.common.Common, about: About, attachments: Vec<crucibled.model.Attachment>) -> Option<str>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let pause = PAUSE.to_i64()
+    for _ in 1..TRIES {
+        let why = try { return a.title(common, about, attachments)? } catch { crucibled.Refusal { message, .. } => message }
+        if refused_for_good(why) { fail internal(why) }
+        std.time.sleep(std.time.millis(pause))
+        pause *= 2
+    }
+    a.title(common, about, attachments)?
+}
+
+/// Whether the provider turned it down, as it would the next time.
+priv fn refused_for_good(error: str) -> bool {
+    let error = std.text.lower(error)
+    for it in ["forbidden", "unauthorized", "unauthorised", "quota", "limit", "not signed in"] { if std.text.contains(error, it) { return true } }
+    let word = ""
+    for i in 0..error.len() + 1 {
+        if i < error.len() && std.text.is_ascii_alnum(error.byte(i)) {
+            word.push(error[i..i + 1])
+            continue
+        }
+        if word == "401" || word == "403" { return true }
+        word = ""
+    }
+    false
+}
+
+/// The name for a branch, if the model found one.
+pub fn Author.branch(a: Author, common: crucibled.common.Common, w: Writing, said: str, attachments: Vec<crucibled.model.Attachment>) -> Option<str>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let prompt = with_images(branch_prompt(w, said, names_of(attachments)), attachments)
+    crucibled.names.written(text_in(a.ask(common, .Branch, prompt, shape(["branch"]), .None)?, "branch")?, w)
+}
+
+/// What was said in a thread, as far as it says what the thread is about.
+pub fn said(items: Vec<crucibled.model.Item>, length: (u64, u64)) -> str {
+    let all: Vec<(bool, str)> = []
+    for it in items {
+        if it.kind is .User { text, attachments } {
+            let words = crucibled.quotes.without(std.text.trim(text))
+            if attachments.len() > 0 {
+                let names = "[Attachments: ${std.text.join(names_of(attachments), ", ")}]"
+                words = if words == "" { names } else { "$words\n$names" }
+            }
+            if std.text.trim(words) != "" { all.push((true, words)) }
+        }
+        if it.kind is .Text { text } && std.text.trim(text) != "" { all.push((false, text.clone())) }
+    }
+    if all.len() == 0 { "" } else { conversation(all, length.0, length.1) }
+}
+
+/// How the branch of a new worktree is named after the first message.
+pub struct Naming { pub said: str, pub attachments: Vec<crucibled.model.Attachment>, pub writing: Writing, pub author: Option<Author> }
+
+/// The name that the model has for it.
+pub fn Naming.name(n: Naming, common: crucibled.common.Common) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let .Some(author) = n.author else { fail internal("no model can write") }
+    author.branch(common, n.writing, n.said, n.attachments)? ?? fail internal("the model has no name for it")
+}
+
+/// What it takes to write about the work of a thread.
+pub struct Describing {
+    pub author: Option<Author>,
+    pub writing: Writing,
+    /// What the thread is called.
+    pub title: str,
+    pub said: str,
+}
+
+priv fn Describing.written(d: Describing, common: crucibled.common.Common, folder: str, paths: Option<Vec<str>>) -> str
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let .Some(author) = d.author else { fail internal("no model can write") }
+    let changes = crucibled.summary.uncommitted(folder, paths)?
+    if changes.files == "" { fail internal("nothing has changed") }
+    let manner = d.writing.manner(folder, author.is_claude())
+    let prompt = commit_prompt(crucibled.past.branch(folder)?, manner, changes)
+    let answer = author.ask(common, .Commit, crucibled.speech.Prompt.of(prompt), shape(["subject", "body"]), .None)?
+    commit_message(text_in(answer, "subject")?, crucibled.speech.text(crucibled.wire.parsed(answer).root(), "body"), manner.conventional) ?? fail internal("the model has no message for it")
+}
+
+/// The message for what is not committed in the thread's folder. The title of the thread, if no model finds one.
+pub fn Describing.commit(d: Describing, common: crucibled.common.Common, folder: str, paths: Option<Vec<str>>) -> str
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    try { d.written(common, folder, paths)? } catch {
+        crucibled.Refusal { message, .. } => {
+            crucibled.log.note(common.log, "a commit is called like its thread: $message")
+            if d.title == "" { "Update project files" } else { d.title.clone() }
+        },
+    }
+}
+
+priv fn Describing.pull(d: Describing, common: crucibled.common.Common, folder: str, remote: str, branch: str, onto: str) -> (str, str)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let .Some(author) = d.author else { fail internal("no model can write") }
+    let changes = crucibled.summary.of_branch(folder, remote, onto)?
+    let template: Option<str> = if d.writing.templates { crucibled.pull_forms.pull(folder, "refs/remotes/$remote/$onto") catch { crucibled.Refusal { .. } => .None } } else { .None }
+    let prompt = pull_prompt(Pull { branch: branch.clone(), onto: onto.clone(), changes, template, said: d.said.clone() }, d.writing.manner(folder, author.is_claude()))
+    let answer = author.ask(common, .Pull, crucibled.speech.Prompt.of(prompt), shape(["title", "body"]), .None)?
+    let title = pull_title(text_in(answer, "title")?) ?? fail internal("the model has no title for it")
+    (title, unsigned(crucibled.speech.text(crucibled.wire.parsed(answer).root(), "body")))
+}
+
+/// The title and the description for what is on the thread's branch. Without a model, what the commits say.
+pub fn Describing.words(d: Describing, common: crucibled.common.Common, folder: str, found: crucibled.repository.Outgoing) -> (str, str)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let branch = found.branch ?? ""
+    let (title, body) = try { d.pull(common, folder, found.remote ?? "", branch, found.onto ?? "")? } catch {
+        crucibled.Refusal { message, .. } => {
+            crucibled.log.note(common.log, "a pull request is called like its thread: $message")
+            called(d.title, found.beyond.map { it => it.title.clone() })
+        },
+    }
+    (title, closing(body, crucibled.names.issue(branch)))
+}
+
+/// What a pull request with these commits is called without a model. The newest comes first.
+priv fn called(title: str, commits: Vec<str>) -> (str, str) {
+    if commits.len() == 1 { return (commits[0].clone(), "") }
+    let lines: Vec<str> = []
+    for i in 0..commits.len() { lines.push("- ${commits[commits.len() - 1 - i]}") }
+    (title.clone(), std.text.join(lines, "\n"))
+}
+
+test "without a model a pull request says what its commits say" {
+    assert called("Thread", ["Only"]) == ("Only", "") && called("Thread", ["Two", "One"]) == ("Thread", "- One\n- Two") && called("Thread", []) == ("Thread", "")
+}
+
+test "a refusal is not tried again" {
+    for it in ["status 403", "You've hit your limit", "Quota exceeded", "Unauthorized"] { assert refused_for_good(it) }
+    for it in ["status 500", "order 14031", "the model takes too long"] { assert !refused_for_good(it) }
+}

@@ -1,0 +1,1487 @@
+/// What a terminal shows, made from the output of its program. It answers what the program asks, and [[Screen.replay]]
+/// makes the screen of a window show the same. It does what `alacritty_terminal` does, which the windows use.
+namespace crucibled.screen
+
+/// How many lines above the screen are kept.
+pub const HISTORY: u64 = 5_000
+/// A program cannot make a title longer than this.
+priv const TITLE: u64 = 200
+/// So many signs may wait in a sequence that names something.
+priv const LONGEST: u64 = 65_536
+
+// What is true of a cell, above the 21 bits of its letter. The upper half says which marks belong to it.
+priv const LETTER: u64 = 0x1F_FFFF
+priv const BOLD: u64 = 0x20_0000
+priv const DIM: u64 = 0x40_0000
+priv const ITALIC: u64 = 0x80_0000
+priv const INVERSE: u64 = 0x100_0000
+priv const HIDDEN: u64 = 0x200_0000
+priv const STRUCK: u64 = 0x400_0000
+/// Three bits: which underline, from 1 on.
+priv const LINES: u64 = 0x3800_0000
+priv const LINE: u64 = 0x800_0000
+/// Both halves of a wide letter have one of these.
+priv const WIDE: u64 = 0x4000_0000
+priv const SPACER: u64 = 0x8000_0000
+/// Empty, because the wide letter after it did not fit.
+priv const LEADING: u64 = 0x1_0000_0000
+/// The last cell of a line that goes on in the next row.
+priv const WRAPS: u64 = 0x2_0000_0000
+priv const MARKS: u64 = 0xFFFF_FFFC_0000_0000
+priv const MARK: u64 = 0x4_0000_0000
+priv const STYLE: u64 = 0x3FE0_0000
+priv const BLANK: u64 = 0x20
+
+// Colors: none, one of 256, or red, green and blue. Text is below, the background above.
+priv const PALETTE: u64 = 0x100_0000
+priv const RGB: u64 = 0x200_0000
+priv const TEXT: u64 = 0xFFFF_FFFF
+priv const BACK: u64 = 0xFFFF_FFFF_0000_0000
+
+// What programs switch on and off.
+priv const SHOWS_CURSOR: u64 = 1
+priv const WRAPPING: u64 = 2
+priv const SCROLLS_KEYS: u64 = 4
+priv const APP_CURSOR: u64 = 8
+priv const APP_KEYPAD: u64 = 16
+priv const CLICKS: u64 = 32
+priv const DRAGS: u64 = 64
+priv const MOTION: u64 = 128
+priv const FOCUS: u64 = 256
+priv const UTF8_MOUSE: u64 = 512
+priv const SGR_MOUSE: u64 = 1024
+priv const PASTE: u64 = 2048
+priv const NEW_LINE: u64 = 4096
+priv const INSERT: u64 = 8192
+priv const ORIGIN: u64 = 16384
+priv const OTHER: u64 = 32768
+priv const URGENCY: u64 = 65536
+priv const AT_FIRST: u64 = 65543
+
+/// Where the next letter goes, and what it looks like.
+@derive(Copy)
+priv struct Spot {
+    line: u64 = 0,
+    column: u64 = 0,
+    /// The next letter begins a new row, for this one is full.
+    waits: bool = false,
+    style: u64 = 0,
+    colors: u64 = 0,
+    /// Which of the four alphabets draw lines, one bit for each.
+    drawing: u64 = 0,
+}
+
+/// Rows of cells. A row that scrolls only changes its place in `order`.
+priv struct Page {
+    letters: Vec<u64>,
+    colors: Vec<u64>,
+    order: Vec<u64>,
+    at: Spot,
+    saved: Spot,
+}
+
+priv fn Page.new(columns: u64, rows: u64) -> Page {
+    let order: Vec<u64> = []
+    for i in 0..rows { order.push(i * columns) }
+    Page { letters: Vec.filled(columns * rows, BLANK), colors: Vec.filled(columns * rows, 0u64), order, at: Spot {}, saved: Spot {} }
+}
+
+/// Makes the cells from `from` to `to` of a row empty, with the background of now.
+priv fn Page.wipe(mut p: Page, line: u64, from: u64, to: u64) {
+    let start = p.order[line]
+    let color = p.at.colors & BACK
+    for i in start + from..start + to {
+        p.letters[i] = BLANK
+        p.colors[i] = color
+    }
+}
+
+/// Moves the rows from `top` to before `end` up by `by`, which is not more than there are.
+priv fn Page.up(mut p: Page, top: u64, end: u64, by: u64, columns: u64) {
+    if by == 0 { return }
+    let gone: Vec<u64> = []
+    for i in top..top + by { gone.push(p.order[i]) }
+    for i in top..end - by { p.order[i] = p.order[i + by] }
+    for i in 0..by {
+        p.order[end - by + i] = gone[i]
+        p.wipe(end - by + i, 0, columns)
+    }
+}
+
+priv fn Page.down(mut p: Page, top: u64, end: u64, by: u64, columns: u64) {
+    if by == 0 { return }
+    let gone: Vec<u64> = []
+    for i in end - by..end { gone.push(p.order[i]) }
+    let i = end
+    while i > top + by {
+        i -= 1
+        p.order[i] = p.order[i - by]
+    }
+    for i in 0..by {
+        p.order[top + i] = gone[i]
+        p.wipe(top + i, 0, columns)
+    }
+}
+
+/// The number of columns up to the last one with something in it.
+priv fn Page.filled(p: Page, line: u64, columns: u64) -> u64 {
+    filled(p.letters, p.colors, p.order[line], columns)
+}
+
+/// Lines that are above the screen, as what draws them. The oldest one is overwritten when there are too many.
+priv struct Above {
+    texts: Vec<std.bytes.Bytes>,
+    /// For lines that go on in the next one how many columns they had, and 0 for the others.
+    wraps: Vec<u64>,
+    first: u64,
+    /// How the last cell of the last line looks if it is only empty because of the wide letter after it.
+    lead: Option<(u64, u64)>,
+}
+
+priv fn Above.new() -> Above { Above { texts: [], wraps: [], first: 0, lead: .None } }
+
+priv fn Above.push(mut a: Above, p: Page, line: u64, columns: u64, marks: Vec<str>) {
+    let start = p.order[line]
+    let end = p.letters[start + columns - 1]
+    let wraps: u64 = if end & WRAPS != 0 { columns } else { 0 }
+    a.lead = if end & LEADING != 0 { .Some((end & STYLE, p.colors[start + columns - 1])) } else { .None }
+    if a.texts.len() < HISTORY {
+        let text = std.bytes.Bytes.new()
+        p.draw(line, columns, marks, mut text)
+        a.texts.push(text)
+        a.wraps.push(wraps)
+        return
+    }
+    let at = a.first
+    a.texts[at].clear()
+    p.draw(line, columns, marks, mut a.texts[at])
+    a.wraps[at] = wraps
+    a.first = if at + 1 == HISTORY { 0 } else { at + 1 }
+}
+
+/// The wide letter after the last line is gone, so an empty cell takes its place.
+priv fn Above.settle(mut a: Above) {
+    let .Some((style, colors)) = a.lead else { return }
+    a.lead = .None
+    if a.texts.len() == 0 { return }
+    let last = (a.first + a.texts.len() - 1) % a.texts.len()
+    let is_plain = style == 0 && colors == 0
+    if !is_plain { set(style, colors, mut a.texts[last]) }
+    a.texts[last].push_byte(0x20)
+    if !is_plain { set(0, 0, mut a.texts[last]) }
+}
+
+/// Puts the oldest one at the beginning again, so that something can be taken from the end.
+priv fn Above.even(mut a: Above) {
+    if a.first == 0 { return }
+    let texts: Vec<std.bytes.Bytes> = []
+    let wraps: Vec<u64> = []
+    for i in 0..a.texts.len() {
+        let at = (a.first + i) % a.texts.len()
+        texts.push(std.mem.take(mut a.texts[at]))
+        wraps.push(a.wraps[at])
+    }
+    a.texts = texts
+    a.wraps = wraps
+    a.first = 0
+}
+
+/// In which part of a sequence the next sign is.
+@derive(Copy, std.Eq)
+priv enum State { Ground, Escape, Between, Entry, Param, CsiBetween, CsiSkip, Osc, Dcs, DcsBody, Text }
+
+pub struct Screen {
+    pub columns: u64,
+    pub rows: u64,
+    /// As the program set it, empty if it did not.
+    pub title: str,
+    priv page: Page,
+    /// The first one while the program has another in front, and the other way round.
+    priv behind: Page,
+    priv above: Above,
+    priv modes: u64,
+    priv top: u64,
+    priv end: u64,
+    priv tabs: Vec<bool>,
+    /// Which of the four alphabets is used.
+    priv alphabet: u64,
+    /// 1 a block, 3 an underline, 5 a beam, and one more if it does not blink.
+    priv cursor: u64,
+    priv titles: Vec<str>,
+    /// Signs that go above or below a letter. A cell knows the place in here.
+    priv marks: Vec<str>,
+    priv text_color: Option<u64>,
+    priv back_color: Option<u64>,
+    priv state: State,
+    /// Of a letter that was cut in two.
+    priv cut: std.bytes.Bytes,
+    priv last: u32,
+    priv values: Vec<u64>,
+    /// Which of the values belongs to the one before.
+    priv belongs: Vec<bool>,
+    priv value: u64,
+    priv joins: bool,
+    priv signs: Vec<u8>,
+    priv too_much: bool,
+    priv osc: std.bytes.Bytes,
+    priv answer: std.bytes.Bytes,
+}
+
+/// Less would not hold a wide letter, and far more than any screen only costs memory.
+priv fn side(it: u64) -> u64 { std.num.max(2, std.num.min(it, 1_000)) }
+
+priv fn tabs(columns: u64) -> Vec<bool> {
+    let all: Vec<bool> = []
+    for i in 0..columns { all.push(i % 8 == 0) }
+    all
+}
+
+pub fn Screen.new(columns: u64, rows: u64) -> Screen {
+    let columns = side(columns)
+    let rows = side(rows)
+    Screen {
+        columns, rows, title: "", page: Page.new(columns, rows), behind: Page.new(columns, rows), above: Above.new(), modes: AT_FIRST, top: 0, end: rows,
+        tabs: tabs(columns), alphabet: 0, cursor: 2, titles: [], marks: [], text_color: .None, back_color: .None, state: .Ground, cut: std.bytes.Bytes.new(),
+        last: 0, values: [], belongs: [], value: 0, joins: false, signs: [], too_much: false, osc: std.bytes.Bytes.new(), answer: std.bytes.Bytes.new(),
+    }
+}
+
+/// What the window draws text with, for programs that ask whether it is light or dark.
+pub fn Screen.set_colors(mut s: Screen, text: u64, back: u64) {
+    s.text_color = .Some(text)
+    s.back_color = .Some(back)
+}
+
+/// Takes output of the program. What it returns is for the program's input, from exactly one screen.
+pub fn Screen.feed(mut s: Screen, output: [u8]) -> std.bytes.Bytes {
+    if s.cut.len() > 0 {
+        let whole = std.mem.take(mut s.cut)
+        whole.push_bytes(output)
+        s.take_in(whole.view_of())
+    } else { s.take_in(output) }
+    std.mem.take(mut s.answer)
+}
+
+priv fn Screen.take_in(mut s: Screen, output: [u8]) {
+    let i = 0u64
+    let length = output.len()
+    while i < length {
+        if s.state != .Ground {
+            s.step(output[i])
+            i += 1
+            continue
+        }
+        let byte = output[i]
+        if byte >= 0x20 && byte < 0x7F {
+            let end = i + 1
+            while end < length && output[end] >= 0x20 && output[end] < 0x7F { end += 1 }
+            s.plain(output, i, end)
+            i = end
+        } else if byte == 0x1B {
+            s.escape()
+            i += 1
+        } else if byte < 0x20 {
+            s.control(byte)
+            i += 1
+        } else if byte == 0x7F {
+            s.last = 0x7F
+            i += 1
+        } else {
+            let (sign, size) = decode(output, i)
+            if size == 0 {
+                s.cut.push_bytes(output[i..])
+                return
+            }
+            i += size
+            if sign >= 0xA0 { s.put(sign) }
+        }
+    }
+}
+
+/// The letter that begins at `at`, and how many bytes it has. None at all if it may go on with what comes next.
+priv fn decode(all: [u8], at: u64) -> (u32, u64) {
+    let first = all[at]
+    let wrong = 0xFFFDu32
+    let size: u64 = if first >= 0xC2 && first < 0xE0 { 2 } else if first >= 0xE0 && first < 0xF0 { 3 } else if first >= 0xF0 && first < 0xF5 { 4 } else {
+        // One of the old control signs, which does nothing here.
+        return (if first < 0xA0 { 0x80 } else { wrong }, 1)
+    }
+    let sign: u32 = if size == 2 { first.to_u32() & 0x1F } else if size == 3 { first.to_u32() & 0x0F } else { first.to_u32() & 0x07 }
+    for i in 1..size {
+        if at + i == all.len() { return (0, 0) }
+        let byte = all[at + i]
+        let (low, high): (u8, u8) = if i > 1 { (0x80, 0xBF) } else {
+            match first {
+                0xE0 => (0xA0, 0xBF),
+                0xED => (0x80, 0x9F),
+                0xF0 => (0x90, 0xBF),
+                0xF4 => (0x80, 0x8F),
+                _ => (0x80, 0xBF),
+            }
+        }
+        if byte < low || byte > high { return (wrong, i) }
+        sign = sign << 6 | byte.to_u32() & 0x3F
+    }
+    (sign, size)
+}
+
+/// Letters that take one column each.
+priv fn Screen.plain(mut s: Screen, all: [u8], from: u64, to: u64) {
+    if s.modes & INSERT != 0 || s.page.at.drawing != 0 {
+        for i in from..to { s.put(all[i].to_u32()) }
+        return
+    }
+    let i = from
+    while i < to {
+        if s.page.at.waits { s.wrap() }
+        let column = s.page.at.column
+        let start = s.page.order[s.page.at.line] + column
+        let most = std.num.min(to - i, s.columns - column)
+        let style = s.page.at.style
+        let colors = s.page.at.colors
+        let done = 0u64
+        while done < most && s.page.letters[start + done] & (WIDE | SPACER) == 0 {
+            s.page.letters[start + done] = all[i + done].to_u64() | style
+            s.page.colors[start + done] = colors
+            done += 1
+        }
+        if done == 0 {
+            s.put(all[i].to_u32())
+            i += 1
+            continue
+        }
+        i += done
+        if column + done == s.columns {
+            s.page.at.column = s.columns - 1
+            s.page.at.waits = true
+        } else { s.page.at.column = column + done }
+    }
+    s.last = all[to - 1].to_u32()
+}
+
+/// A letter that is to be seen.
+priv fn Screen.put(mut s: Screen, sign: u32) {
+    s.last = sign
+    let width = crucibled.widths.of(sign).to_u64()
+    if width == 3 { return }
+    if width == 0 {
+        s.mark(sign)
+        return
+    }
+    if s.page.at.waits { s.wrap() }
+    if s.modes & INSERT != 0 && s.page.at.column + width < s.columns { s.shift(width) }
+    if width == 1 { s.write(sign, 0) } else {
+        if s.page.at.column + 1 >= s.columns {
+            if s.modes & WRAPPING == 0 {
+                s.page.at.waits = true
+                return
+            }
+            s.write(0x20, LEADING)
+            s.wrap()
+        }
+        s.write(sign, WIDE)
+        s.page.at.column += 1
+        s.write(0x20, SPACER)
+    }
+    if s.page.at.column + 1 < s.columns { s.page.at.column += 1 } else { s.page.at.waits = true }
+}
+
+/// Moves what is behind the cursor to the right, and what falls off the end to the cursor.
+priv fn Screen.shift(mut s: Screen, by: u64) {
+    let start = s.page.order[s.page.at.line]
+    let i = s.columns - by
+    while i > s.page.at.column {
+        i -= 1
+        let (one, other) = (start + i, start + i + by)
+        let (letter, color) = (s.page.letters[one], s.page.colors[one])
+        s.page.letters[one] = s.page.letters[other]
+        s.page.colors[one] = s.page.colors[other]
+        s.page.letters[other] = letter
+        s.page.colors[other] = color
+    }
+}
+
+/// Puts a letter where the cursor is, which stays there.
+priv fn Screen.write(mut s: Screen, sign: u32, kind: u64) {
+    let sign = if s.page.at.drawing >> s.alphabet & 1 == 1 { drawn(sign) } else { sign }
+    let (line, column) = (s.page.at.line, s.page.at.column)
+    let at = s.page.order[line] + column
+    let was = s.page.letters[at]
+    if was & (WIDE | SPACER) != 0 {
+        // The other half of a wide letter goes with it.
+        if was & WIDE != 0 && column + 1 < s.columns { s.page.letters[at + 1] &= ~SPACER } else if column > 0 {
+            s.page.letters[at - 1] = s.page.letters[at - 1] & ~(WIDE | MARKS | LETTER) | BLANK
+        }
+        if column <= 1 {
+            if line > 0 { s.page.letters[s.page.order[line - 1] + s.columns - 1] &= ~LEADING } else if s.modes & OTHER == 0 { s.above.settle() }
+        }
+    }
+    s.page.letters[at] = sign.to_u64() | s.page.at.style | kind
+    s.page.colors[at] = s.page.at.colors
+}
+
+/// A sign that goes with the letter before it.
+priv fn Screen.mark(mut s: Screen, sign: u32) {
+    let column = s.page.at.column
+    if !s.page.at.waits && column > 0 { column -= 1 }
+    let start = s.page.order[s.page.at.line]
+    if s.page.letters[start + column] & SPACER != 0 && column > 0 { column -= 1 }
+    let was = s.page.letters[start + column]
+    let all = if was & MARKS == 0 { "" } else { s.marks[was / MARK - 1].clone() }
+    if all.len() > 64 { return }
+    push_sign(mut all, sign)
+    if s.marks.len() >= 65_536 { s.tidy() }
+    s.marks.push(all)
+    s.page.letters[start + column] = was & ~MARKS | s.marks.len() * MARK
+}
+
+priv fn push_sign(mut into: str, sign: u32) {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_scalar(sign)
+    into = "$into${bytes.into_str_lossy()}"
+}
+
+/// Forgets the marks that no cell has any more.
+priv fn Screen.tidy(mut s: Screen) {
+    let all: Vec<str> = []
+    for i in 0..s.page.letters.len() {
+        let it = s.page.letters[i]
+        if it & MARKS != 0 {
+            all.push(s.marks[it / MARK - 1].clone())
+            s.page.letters[i] = it & ~MARKS | all.len() * MARK
+        }
+    }
+    for i in 0..s.behind.letters.len() {
+        let it = s.behind.letters[i]
+        if it & MARKS != 0 {
+            all.push(s.marks[it / MARK - 1].clone())
+            s.behind.letters[i] = it & ~MARKS | all.len() * MARK
+        }
+    }
+    s.marks = all
+}
+
+/// The letter of the alphabet that draws lines.
+priv fn drawn(sign: u32) -> u32 {
+    match sign {
+        0x5F => 0x20, 0x60 => 0x25C6, 0x61 => 0x2592, 0x62 => 0x2409, 0x63 => 0x240C, 0x64 => 0x240D, 0x65 => 0x240A, 0x66 => 0xB0, 0x67 => 0xB1,
+        0x68 => 0x2424, 0x69 => 0x240B, 0x6A => 0x2518, 0x6B => 0x2510, 0x6C => 0x250C, 0x6D => 0x2514, 0x6E => 0x253C, 0x6F => 0x23BA, 0x70 => 0x23BB,
+        0x71 => 0x2500, 0x72 => 0x23BC, 0x73 => 0x23BD, 0x74 => 0x251C, 0x75 => 0x2524, 0x76 => 0x2534, 0x77 => 0x252C, 0x78 => 0x2502, 0x79 => 0x2264,
+        0x7A => 0x2265, 0x7B => 0x3C0, 0x7C => 0x2260, 0x7D => 0xA3, 0x7E => 0xB7,
+        _ => sign,
+    }
+}
+
+/// The row is full, so the text goes on in the next one.
+priv fn Screen.wrap(mut s: Screen) {
+    if s.modes & WRAPPING == 0 { return }
+    let at = s.page.order[s.page.at.line] + s.page.at.column
+    s.page.letters[at] |= WRAPS
+    if s.page.at.line + 1 >= s.end { s.line_feed() } else { s.page.at.line += 1 }
+    s.page.at.column = 0
+    s.page.at.waits = false
+}
+
+priv fn Screen.line_feed(mut s: Screen) {
+    let next = s.page.at.line + 1
+    if next == s.end { s.up(s.top, 1) } else if next < s.rows { s.page.at.line = next }
+}
+
+/// Scrolls the rows from `from` to the end of those that scroll. What leaves the first screen at its top is kept.
+priv fn Screen.up(mut s: Screen, from: u64, by: u64) {
+    if from >= s.end { return }
+    let by = std.num.min(by, std.num.min(s.end - s.top, s.end - from))
+    if from == 0 && s.modes & OTHER == 0 { for line in 0..by { s.above.push(s.page, line, s.columns, s.marks) } }
+    s.page.up(from, s.end, by, s.columns)
+}
+
+priv fn Screen.down(mut s: Screen, from: u64, by: u64) {
+    if from >= s.end { return }
+    s.page.down(from, s.end, std.num.min(by, s.end - from), s.columns)
+}
+
+priv fn Screen.go(mut s: Screen, line: i64, column: u64) {
+    let (first, last): (u64, u64) = if s.modes & ORIGIN != 0 { (s.top, if s.end > 0 { s.end - 1 } else { 0 }) } else { (0, s.rows - 1) }
+    let line = line + first.to_i64()
+    s.page.at.line = if line < 0 { 0 } else { std.num.min(line.to_u64(), last) }
+    s.page.at.column = std.num.min(column, s.columns - 1)
+    s.page.at.waits = false
+}
+
+priv fn Screen.control(mut s: Screen, byte: u8) {
+    match byte {
+        8 => if s.page.at.column > 0 {
+            s.page.at.column -= 1
+            s.page.at.waits = false
+        },
+        9 => s.tab(),
+        10 | 11 | 12 => s.line_feed(),
+        13 => {
+            s.page.at.column = 0
+            s.page.at.waits = false
+        },
+        14 => s.alphabet = 1,
+        15 => s.alphabet = 0,
+        _ => (),
+    }
+}
+
+priv fn Screen.tab(mut s: Screen) {
+    if s.page.at.waits {
+        s.wrap()
+        return
+    }
+    let at = s.page.order[s.page.at.line] + s.page.at.column
+    if s.page.letters[at] & LETTER == BLANK { s.page.letters[at] = s.page.letters[at] & ~LETTER | 9 }
+    while s.page.at.column + 1 < s.columns {
+        s.page.at.column += 1
+        if s.tabs[s.page.at.column] { break }
+    }
+}
+
+priv fn Screen.escape(mut s: Screen) {
+    s.state = .Escape
+    s.signs.clear()
+    s.values.clear()
+    s.belongs.clear()
+    s.value = 0
+    s.joins = false
+    s.too_much = false
+}
+
+/// The next byte of a sequence.
+priv fn Screen.step(mut s: Screen, byte: u8) {
+    if s.state == .Osc {
+        match byte {
+            7 | 0x18 | 0x1A | 0x1B => {
+                s.name(byte == 7)
+                if byte == 0x1B { s.escape() } else { s.state = .Ground }
+            },
+            _ => if byte >= 0x20 && s.osc.len() < LONGEST { s.osc.push_byte(byte) },
+        }
+        return
+    }
+    if byte == 0x1B {
+        if s.state != .Escape { s.escape() }
+        return
+    }
+    if byte == 0x18 || byte == 0x1A {
+        s.state = .Ground
+        return
+    }
+    if s.state == .DcsBody {
+        if byte == 0x9C { s.state = .Ground }
+        return
+    }
+    if s.state == .Text { return }
+    if byte < 0x20 {
+        if s.state != .Dcs { s.control(byte) }
+        return
+    }
+    if byte >= 0x7F { return }
+    match s.state {
+        .Escape => match byte {
+            0x50 => s.state = .Dcs,
+            0x5B => s.state = .Entry,
+            0x5D => {
+                s.osc.clear()
+                s.state = .Osc
+            },
+            0x58 | 0x5E | 0x5F => s.state = .Text,
+            _ => if byte < 0x30 {
+                s.collect(byte)
+                s.state = .Between
+            } else { s.short(byte) },
+        },
+        .Between => if byte < 0x30 { s.collect(byte) } else { s.short(byte) },
+        .Dcs => if byte >= 0x40 { s.state = .DcsBody },
+        .CsiSkip => if byte >= 0x40 { s.state = .Ground },
+        _ => {
+            if byte >= 0x40 {
+                s.next_value(false)
+                s.state = .Ground
+                if !s.too_much { s.order(byte) }
+            } else if byte < 0x30 {
+                s.collect(byte)
+                s.state = .CsiBetween
+            } else if s.state == .CsiBetween || byte >= 0x3C && s.state == .Param { s.state = .CsiSkip } else {
+                if byte >= 0x3C { s.collect(byte) } else if byte == 0x3A { s.next_value(true) } else if byte == 0x3B { s.next_value(false) } else if s.values.len() >= 32 {
+                    s.too_much = true
+                } else { s.value = std.num.min(s.value * 10 + (byte - 0x30).to_u64(), 65_535) }
+                s.state = .Param
+            }
+        },
+    }
+}
+
+priv fn Screen.collect(mut s: Screen, byte: u8) { if s.signs.len() == 2 { s.too_much = true } else { s.signs.push(byte) } }
+
+/// A value is over. `joins` says that the next one belongs to it.
+priv fn Screen.next_value(mut s: Screen, joins: bool) {
+    if s.values.len() >= 32 {
+        s.too_much = true
+        return
+    }
+    s.values.push(s.value)
+    s.belongs.push(s.joins)
+    s.value = 0
+    s.joins = joins
+}
+
+/// Where the group after the one at `at` begins.
+priv fn Screen.after(s: Screen, at: u64) -> u64 {
+    let i = at + 1
+    while i < s.values.len() && s.belongs[i] { i += 1 }
+    i
+}
+
+/// The value number `at` that is no part of another, or `usual` if it is not there or 0.
+priv fn Screen.given(s: Screen, at: u64, usual: u64) -> u64 {
+    let i = 0u64
+    for _ in 0..at { i = s.after(i) }
+    if i < s.values.len() && s.values[i] != 0 { s.values[i] } else { usual }
+}
+
+/// A sequence without values.
+priv fn Screen.short(mut s: Screen, byte: u8) {
+    s.state = .Ground
+    if s.signs.len() > 0 {
+        let sign = s.signs[0]
+        if s.signs.len() == 1 && (byte == 0x42 || byte == 0x30) && sign >= 0x28 && sign <= 0x2B {
+            let bit = 1u64 << (sign - 0x28).to_u64()
+            if byte == 0x30 { s.page.at.drawing |= bit } else { s.page.at.drawing &= ~bit }
+        } else if s.signs.len() == 1 && byte == 0x38 && sign == 0x23 {
+            for i in 0..s.page.letters.len() {
+                s.page.letters[i] = 0x45
+                s.page.colors[i] = 0
+            }
+        }
+        return
+    }
+    match byte {
+        0x44 => s.line_feed(),
+        0x45 => {
+            s.line_feed()
+            s.control(13)
+        },
+        0x48 => s.tabs[s.page.at.column] = true,
+        0x4D => if s.page.at.line == s.top { s.down(s.top, 1) } else if s.page.at.line > 0 { s.page.at.line -= 1 },
+        0x5A => s.say("\u{1b}[?6c"),
+        0x63 => s.reset(),
+        0x37 => s.page.saved = s.page.at,
+        0x38 => s.page.at = s.page.saved,
+        0x3D => s.modes |= APP_KEYPAD,
+        0x3E => s.modes &= ~APP_KEYPAD,
+        _ => (),
+    }
+}
+
+priv fn Screen.say(mut s: Screen, text: str) { s.answer.push_str(text) }
+
+priv fn Screen.reset(mut s: Screen) {
+    s.page = Page.new(s.columns, s.rows)
+    s.behind = Page.new(s.columns, s.rows)
+    s.above = Above.new()
+    s.modes = AT_FIRST
+    s.top = 0
+    s.end = s.rows
+    s.tabs = tabs(s.columns)
+    s.alphabet = 0
+    s.cursor = 2
+    s.titles = []
+    s.marks = []
+}
+
+/// A sequence with values.
+priv fn Screen.order(mut s: Screen, action: u8) {
+    let one = s.given(0, 1)
+    if s.signs.len() > 0 {
+        s.special(action)
+        return
+    }
+    let line = s.page.at.line
+    let column = s.page.at.column
+    match action {
+        // @
+        0x40 => {
+            let by = std.num.min(one, s.columns - column)
+            let start = s.page.order[line]
+            let i = s.columns - by
+            while i > column {
+                i -= 1
+                s.page.letters[start + i + by] = s.page.letters[start + i]
+                s.page.colors[start + i + by] = s.page.colors[start + i]
+            }
+            s.page.wipe(line, column, column + by)
+        },
+        // A, B and e, C and a, D
+        0x41 => s.go(line.to_i64() - one.to_i64(), column),
+        0x42 | 0x65 => s.go((line + one).to_i64(), column),
+        0x43 | 0x61 => {
+            s.page.at.column = std.num.min(column + one, s.columns - 1)
+            s.page.at.waits = false
+        },
+        0x44 => {
+            s.page.at.column = if one > column { 0 } else { column - one }
+            s.page.at.waits = false
+        },
+        // b
+        0x62 => if s.last != 0 { for _ in 0..one { s.put(s.last) } },
+        // c
+        0x63 => if s.given(0, 0) == 0 { s.say("\u{1b}[?6c") },
+        // d, E, F, G and `
+        0x64 => s.go(one.to_i64() - 1, column),
+        0x45 => s.go((line + one).to_i64(), 0),
+        0x46 => s.go(line.to_i64() - one.to_i64(), 0),
+        0x47 | 0x60 => s.go(line.to_i64(), one - 1),
+        // g
+        0x67 => match s.given(0, 0) {
+            0 => s.tabs[column] = false,
+            3 => for i in 0..s.columns { s.tabs[i] = false },
+            _ => (),
+        },
+        // H and f
+        0x48 | 0x66 => s.go(one.to_i64() - 1, s.given(1, 1) - 1),
+        // h and l
+        0x68 | 0x6C => {
+            let i = 0u64
+            while i < s.values.len() {
+                let mode = if s.values[i] == 4 { INSERT } else if s.values[i] == 20 { NEW_LINE } else { 0 }
+                if action == 0x68 { s.modes |= mode } else { s.modes &= ~mode }
+                i = s.after(i)
+            }
+        },
+        // I and Z
+        0x49 => for _ in 0..std.num.min(one, s.columns) {
+            while s.page.at.column + 1 < s.columns {
+                s.page.at.column += 1
+                if s.tabs[s.page.at.column] { break }
+            }
+        },
+        0x5A => for _ in 0..std.num.min(one, s.columns) {
+            let i = s.page.at.column
+            while i > 0 {
+                i -= 1
+                if s.tabs[i] {
+                    s.page.at.column = i
+                    break
+                }
+            }
+        },
+        // J, K
+        0x4A => s.clear(s.given(0, 0)),
+        0x4B => match s.given(0, 0) {
+            0 => if !s.page.at.waits { s.page.wipe(line, column, s.columns) },
+            1 => s.page.wipe(line, 0, column + 1),
+            2 => s.page.wipe(line, 0, s.columns),
+            _ => (),
+        },
+        // L, M
+        0x4C => if line >= s.top && line < s.end { s.down(line, one) },
+        0x4D => if line >= s.top && line < s.end { s.up(line, std.num.min(one, s.rows - line)) },
+        // m
+        0x6D => s.paint(),
+        // n
+        0x6E => match s.given(0, 0) {
+            5 => s.say("\u{1b}[0n"),
+            6 => s.say("\u{1b}[${line + 1};${column + 1}R"),
+            _ => (),
+        },
+        // P
+        0x50 => {
+            let by = std.num.min(one, s.columns)
+            let end = std.num.min(column + by, s.columns - 1)
+            let start = s.page.order[line]
+            // What is moved away takes the place of what comes, and is empty then or not, just as the windows do it.
+            for i in 0..s.columns - end {
+                let (to, from) = (start + column + i, start + end + i)
+                let (letter, color) = (s.page.letters[to], s.page.colors[to])
+                s.page.letters[to] = s.page.letters[from]
+                s.page.colors[to] = s.page.colors[from]
+                s.page.letters[from] = letter
+                s.page.colors[from] = color
+            }
+            s.page.wipe(line, s.columns - by, s.columns)
+        },
+        // r
+        0x72 => s.set_margins(one, s.given(1, s.rows)),
+        // S, T
+        0x53 => s.up(s.top, one),
+        0x54 => s.down(s.top, one),
+        // s, u
+        0x73 => s.page.saved = s.page.at,
+        0x75 => s.page.at = s.page.saved,
+        // t
+        0x74 => match one {
+            18 => s.say("\u{1b}[8;${s.rows};${s.columns}t"),
+            22 => {
+                if s.titles.len() >= 4096 { let _ = s.titles.remove(0) catch { std.NotFound { .. } => "" } }
+                s.titles.push(s.title.clone())
+            },
+            23 => if s.titles.len() > 0 { s.title = s.titles.pop() catch { std.NotFound { .. } => "" } },
+            _ => (),
+        },
+        // X
+        0x58 => s.page.wipe(line, column, std.num.min(column + one, s.columns)),
+        _ => (),
+    }
+}
+
+priv fn Screen.set_margins(mut s: Screen, top: u64, bottom: u64) {
+    if top >= bottom { return }
+    s.top = std.num.min(top - 1, s.rows)
+    s.end = std.num.min(bottom, s.rows)
+    s.go(0, 0)
+}
+
+priv fn Screen.clear(mut s: Screen, how: u64) {
+    let line = s.page.at.line
+    match how {
+        0 => {
+            s.page.wipe(line, s.page.at.column, s.columns)
+            for i in line + 1..s.rows { s.page.wipe(i, 0, s.columns) }
+        },
+        1 => {
+            // The windows leave the first row alone if the cursor is in the second one.
+            if line > 1 { for i in 0..line { s.page.wipe(i, 0, s.columns) } }
+            s.page.wipe(line, 0, s.page.at.column + 1)
+        },
+        2 => {
+            if s.modes & OTHER == 0 {
+                // What was to be seen goes above.
+                let used = s.rows
+                while used > 0 && s.page.filled(used - 1, s.columns) == 0 { used -= 1 }
+                // The windows put an empty row there if nothing is, and rows are counted from the bottom.
+                if used == 0 && s.above.texts.len() == 0 { used = 1 }
+                for i in 0..used { s.above.push(s.page, i, s.columns, s.marks) }
+            }
+            for i in 0..s.rows { s.page.wipe(i, 0, s.columns) }
+        },
+        3 => if s.modes & OTHER == 0 { s.above = Above.new() },
+        _ => (),
+    }
+}
+
+/// A sequence with more signs before its values, or between them and its end.
+priv fn Screen.special(mut s: Screen, action: u8) {
+    let sign = s.signs[0]
+    if s.signs.len() == 2 {
+        if sign == 0x3F && s.signs[1] == 0x24 && action == 0x70 {
+            let mode = s.given(0, 0)
+            let is_on: Option<bool> = match mode {
+                2026 => .Some(false),
+                12 => .Some(s.cursor % 2 == 1),
+                _ => if private(mode) == 0 { .None } else { .Some(s.modes & private(mode) != 0) },
+            }
+            let state: u64 = match is_on { .None => 0, .Some(on) => if on { 1 } else { 2 } }
+            s.say("\u{1b}[?$mode;$state$$y")
+        }
+        return
+    }
+    match action {
+        // c
+        0x63 => if sign == 0x3E && s.given(0, 0) == 0 { s.say("\u{1b}[>0;2600;1c") },
+        // h, l
+        0x68 | 0x6C => if sign == 0x3F {
+            let i = 0u64
+            while i < s.values.len() {
+                s.switch(s.values[i], action == 0x68)
+                i = s.after(i)
+            }
+        },
+        // p
+        0x70 => if sign == 0x24 {
+            let mode = s.given(0, 0)
+            let bit = if mode == 4 { INSERT } else if mode == 20 { NEW_LINE } else { 0 }
+            let state: u64 = if bit == 0 { 0 } else if s.modes & bit != 0 { 1 } else { 2 }
+            s.say("\u{1b}[$mode;$state$$y")
+        },
+        // q
+        0x71 => if sign == 0x20 && s.given(0, 0) <= 6 { s.cursor = s.given(0, 2) },
+        _ => (),
+    }
+}
+
+/// The modes of terminals themselves that are only on or off.
+priv fn private(mode: u64) -> u64 {
+    match mode {
+        1 => APP_CURSOR,
+        6 => ORIGIN,
+        7 => WRAPPING,
+        25 => SHOWS_CURSOR,
+        1000 => CLICKS,
+        1002 => DRAGS,
+        1003 => MOTION,
+        1004 => FOCUS,
+        1005 => UTF8_MOUSE,
+        1006 => SGR_MOUSE,
+        1007 => SCROLLS_KEYS,
+        1042 => URGENCY,
+        1049 => OTHER,
+        2004 => PASTE,
+        _ => 0,
+    }
+}
+
+priv fn Screen.switch(mut s: Screen, mode: u64, on: bool) {
+    match mode {
+        3 => {
+            s.set_margins(1, s.rows)
+            for i in 0..s.rows { s.page.wipe(i, 0, s.columns) }
+        },
+        12 => s.cursor = (s.cursor - 1) / 2 * 2 + if on { 1 } else { 2 },
+        1049 => if (s.modes & OTHER == 0) == on {
+            if on {
+                // The other one begins empty, where the cursor is.
+                s.behind.at = s.page.at
+                s.page.saved = s.page.at
+                for i in 0..s.rows { s.behind.wipe(i, 0, s.columns) }
+            }
+            std.mem.swap(mut s.page, mut s.behind)
+            s.modes ^= OTHER
+        },
+        _ => {
+            if on && (mode == 1000 || mode == 1002 || mode == 1003) { s.modes &= ~(CLICKS | DRAGS | MOTION) }
+            if on && (mode == 1005 || mode == 1006) { s.modes &= ~(UTF8_MOUSE | SGR_MOUSE) }
+            if on { s.modes |= private(mode) } else { s.modes &= ~private(mode) }
+            if on && mode == 6 { s.go(0, 0) }
+        },
+    }
+}
+
+/// How letters look from now on.
+priv fn Screen.paint(mut s: Screen) {
+    let i = 0u64
+    while i < s.values.len() {
+        let next = s.after(i)
+        let it = s.values[i]
+        let more = next > i + 1
+        if it == 4 {
+            let which = if more { s.values[i + 1] } else { 1 }
+            let line = if which == 0 && more { 0 } else if which >= 2 && which <= 5 { which } else { 1 }
+            s.page.at.style = s.page.at.style & ~LINES | line * LINE
+        } else if it == 38 || it == 48 || it == 58 {
+            let color: Option<u64> = .None
+            if more {
+                // The place of the color room may be left out.
+                let first = if next - i > 5 { i + 3 } else { i + 2 }
+                color = s.color(s.values[i + 1], first, next, true)
+            } else if next < s.values.len() {
+                let kind = s.values[next]
+                let one = s.after(next)
+                if kind == 5 {
+                    color = s.color(5, one, s.values.len(), false)
+                    next = if one < s.values.len() { s.after(one) } else { one }
+                } else if kind == 2 {
+                    color = s.color(2, one, s.values.len(), false)
+                    next = one
+                    // One that is too large ends it.
+                    for _ in 0..3 {
+                        if next >= s.values.len() { break }
+                        let large = s.values[next] > 255
+                        next = s.after(next)
+                        if large { break }
+                    }
+                } else { next = one }
+            }
+            if color is .Some(color) {
+                if it == 38 { s.page.at.colors = s.page.at.colors & BACK | color } else if it == 48 { s.page.at.colors = s.page.at.colors & TEXT | color << 32 }
+            }
+        } else if !more { s.dress(it) }
+        i = next
+    }
+}
+
+/// The color whose parts begin at `at`.
+priv fn Screen.color(s: Screen, kind: u64, at: u64, end: u64, joined: bool) -> Option<u64> {
+    if kind == 5 { return if at < end && s.values[at] < 256 { .Some(PALETTE | s.values[at]) } else { .None } }
+    if kind != 2 { return .None }
+    let color = 0u64
+    let i = at
+    for _ in 0..3 {
+        if i >= end || s.values[i] > 255 { return .None }
+        color = color << 8 | s.values[i]
+        i = if joined { i + 1 } else { s.after(i) }
+    }
+    .Some(RGB | color)
+}
+
+priv fn Screen.dress(mut s: Screen, it: u64) {
+    if it >= 30 && it < 38 || it >= 90 && it < 98 {
+        s.page.at.colors = s.page.at.colors & BACK | PALETTE | if it >= 90 { it - 82 } else { it - 30 }
+        return
+    }
+    if it >= 40 && it < 48 || it >= 100 && it < 108 {
+        s.page.at.colors = s.page.at.colors & TEXT | (PALETTE | if it >= 100 { it - 92 } else { it - 40 }) << 32
+        return
+    }
+    match it {
+        0 => {
+            s.page.at.style = 0
+            s.page.at.colors = 0
+        },
+        1 => s.page.at.style |= BOLD,
+        2 => s.page.at.style |= DIM,
+        3 => s.page.at.style |= ITALIC,
+        7 => s.page.at.style |= INVERSE,
+        8 => s.page.at.style |= HIDDEN,
+        9 => s.page.at.style |= STRUCK,
+        21 => s.page.at.style &= ~BOLD,
+        22 => s.page.at.style &= ~(BOLD | DIM),
+        23 => s.page.at.style &= ~ITALIC,
+        24 => s.page.at.style &= ~LINES,
+        27 => s.page.at.style &= ~INVERSE,
+        28 => s.page.at.style &= ~HIDDEN,
+        29 => s.page.at.style &= ~STRUCK,
+        39 => s.page.at.colors &= BACK,
+        49 => s.page.at.colors &= TEXT,
+        _ => (),
+    }
+}
+
+/// A sequence that sets the title or asks for a color. Nothing in it reaches the clipboard.
+priv fn Screen.name(mut s: Screen, bell: bool) {
+    let parts: Vec<str> = std.text.split(std.text.from_utf8_lossy(s.osc.view_of()), ";")
+    s.osc.clear()
+    let most = std.num.min(parts.len(), 16)
+    let what = parts[0].clone()
+    if (what == "0" || what == "2") && most > 1 {
+        let whole = parts[1].clone()
+        for part in parts[2..most] { whole = "$whole;$part" }
+        whole = std.text.trim(whole).clone()
+        let title = std.bytes.Bytes.new()
+        let count = 0u64
+        for sign in std.text.chars(whole) {
+            let code: u32 = sign
+            if code < 0x20 || code >= 0x7F && code < 0xA0 { continue }
+            if count == TITLE { break }
+            title.push_scalar(code)
+            count += 1
+        }
+        s.title = title.into_str_lossy()
+    } else if what == "10" || what == "11" || what == "12" {
+        let at: u64 = if what == "10" { 10 } else if what == "11" { 11 } else { 12 }
+        for part in parts[1..most] {
+            if at > 12 { break }
+            let color = if at == 11 { s.back_color } else { s.text_color }
+            if part == "?" && color is .Some(color) {
+                let (r, g, b) = (two(color >> 16 & 255), two(color >> 8 & 255), two(color & 255))
+                s.say("\u{1b}]$at;rgb:$r$r/$g$g/$b$b${if bell { "\u{7}" } else { "\u{1b}\\" }}")
+            }
+            at += 1
+        }
+    } else if what == "50" && most > 1 && parts[1].len() >= 13 && parts[1][0..12] == "CursorShape=" {
+        let blinks = s.cursor % 2
+        match parts[1].byte(12) {
+            0x30 => s.cursor = 2 - blinks,
+            0x31 => s.cursor = 6 - blinks,
+            0x32 => s.cursor = 4 - blinks,
+            _ => (),
+        }
+    }
+}
+
+priv fn two(it: u64) -> str { std.text.fmt_hex_u64(it, 2) }
+
+/// Letters without rows, as they were before the end of a row broke them.
+priv struct Line { letters: Vec<u64>, colors: Vec<u64> }
+
+priv fn Line.new() -> Line { Line { letters: [], colors: [] } }
+
+/// Rows of the same width, which [[Line]]s are broken into.
+priv struct Rows { columns: u64, letters: Vec<u64>, colors: Vec<u64> }
+
+priv fn Rows.new(columns: u64) -> Rows { Rows { columns, letters: [], colors: [] } }
+
+priv fn Rows.count(r: Rows) -> u64 { r.letters.len() / r.columns }
+
+priv fn Rows.fill(mut r: Rows) { while r.letters.len() % r.columns != 0 { r.push(BLANK, 0) } }
+
+priv fn Rows.push(mut r: Rows, letter: u64, color: u64) {
+    r.letters.push(letter)
+    r.colors.push(color)
+}
+
+/// Breaks a line into rows. Returns where the sign number `wanted` is: its row and its column, which is one too far if it is
+/// behind the last column.
+priv fn Rows.lay(mut r: Rows, line: Line, wanted: u64) -> (u64, u64) {
+    let columns = r.columns
+    let count = line.letters.len()
+    let found: (u64, u64) = (0, 0)
+    for i in 0..count {
+        let it = line.letters[i]
+        let column = r.letters.len() % columns
+        let begins = i == 0
+        if !begins && column == 0 { r.letters[r.letters.len() - 1] |= WRAPS }
+        if it & WIDE != 0 && column + 1 == columns { r.push(BLANK | LEADING | WRAPS, 0) }
+        if i == wanted { found = (r.letters.len() / columns, r.letters.len() % columns) }
+        r.push(it, line.colors[i])
+    }
+    if wanted >= count {
+        let last = if count == 0 { r.count() } else { (r.letters.len() - 1) / columns }
+        let used = r.letters.len() - last * columns
+        if count == 0 { r.push(BLANK, 0) }
+        r.fill()
+        let column = used + wanted - count
+        // What is empty before the cursor was meant to be there.
+        while column > columns {
+            r.letters[r.letters.len() - 1] |= WRAPS
+            r.push(BLANK, 0)
+            r.fill()
+            last += 1
+            column -= columns
+        }
+        return (last, column)
+    }
+    r.fill()
+    found
+}
+
+/// Takes the last line above the screen away, with all of its rows.
+priv fn Screen.take_line(mut s: Screen, mut into: Line) {
+    let start = s.above.texts.len() - 1
+    while start > 0 && s.above.wraps[start - 1] != 0 { start -= 1 }
+    let reader = Screen.new(1_000, 2)
+    for i in start..s.above.texts.len() {
+        let _ = reader.feed(std.bytes.of_str("\r\u{1b}[2K").view_of())
+        let _ = reader.feed(s.above.texts[i].view_of())
+        let first = reader.page.order[reader.page.at.line]
+        for at in first..first + reader.page.at.column + if reader.page.at.waits { 1 } else { 0 } {
+            let it = reader.page.letters[at]
+            if it & MARKS != 0 {
+                s.marks.push(reader.marks[it / MARK - 1].clone())
+                it = it & ~MARKS | s.marks.len() * MARK
+            }
+            into.letters.push(it & ~WRAPS)
+            into.colors.push(reader.page.colors[at])
+        }
+    }
+    s.above.lead = .None
+    s.above.texts.truncate(start)
+    s.above.wraps.truncate(start)
+}
+
+/// Changes the size. Lines that the program broke itself stay as they are, the others are broken anew.
+pub fn Screen.resize(mut s: Screen, columns: u64, rows: u64) {
+    let columns = side(columns)
+    let rows = side(rows)
+    if columns == s.columns && rows == s.rows { return }
+    if s.modes & OTHER == 0 {
+        s.behind = Page.new(columns, rows).with_spots(s.behind.at, s.behind.saved, columns, rows)
+        let page = std.mem.replace(mut s.page, Page.new(2, 2))
+        s.page = s.rebreak(move page, columns, rows)
+    } else {
+        s.page.crop(s.columns, s.rows, columns, rows)
+        let page = std.mem.replace(mut s.behind, Page.new(2, 2))
+        s.behind = s.rebreak(move page, columns, rows)
+    }
+    let all = tabs(columns)
+    for i in 0..std.num.min(columns, s.columns) { all[i] = s.tabs[i] }
+    s.tabs = all
+    s.columns = columns
+    s.rows = rows
+    s.top = 0
+    s.end = rows
+}
+
+priv fn Page.with_spots(move p: Page, at: Spot, saved: Spot, columns: u64, rows: u64) -> Page {
+    p.at = at
+    p.saved = saved
+    p.at.line = std.num.min(at.line, rows - 1)
+    p.at.column = std.num.min(at.column, columns - 1)
+    p.saved.line = std.num.min(saved.line, rows - 1)
+    p.saved.column = std.num.min(saved.column, columns - 1)
+    p
+}
+
+/// Cuts off what does not fit any more. The programs that use such a page draw it again themselves.
+priv fn Page.crop(mut p: Page, had: u64, lines: u64, columns: u64, rows: u64) {
+    let by = if p.at.line + 1 > rows { p.at.line + 1 - rows } else { 0 }
+    let new = Page.new(columns, rows)
+    for line in 0..std.num.min(lines - by, rows) {
+        for i in 0..std.num.min(had, columns) {
+            new.letters[line * columns + i] = p.letters[p.order[line + by] + i]
+            new.colors[line * columns + i] = p.colors[p.order[line + by] + i]
+        }
+    }
+    let at = p.at
+    at.line -= by
+    p = move new.with_spots(at, p.saved, columns, rows)
+}
+
+/// The page in another size, with lines from above it if there is more room.
+priv fn Screen.rebreak(mut s: Screen, move p: Page, columns: u64, rows: u64) -> Page {
+    s.above.even()
+    let had = s.columns
+    let at = p.at
+    let saved = p.saved
+    // First the height, with rows as they were.
+    let old = Rows.new(had)
+    let from = 0u64
+    let to = s.rows
+    if rows < s.rows {
+        from = if at.line + 1 > rows { at.line + 1 - rows } else { 0 }
+        for line in 0..from { s.above.push(p, line, had, s.marks) }
+        s.above.even()
+        at.line -= from
+        to = from + rows
+    } else if rows > s.rows {
+        let pulled = s.pull(rows - s.rows, had)
+        at.line += pulled.count()
+        saved.line += pulled.count()
+        old = move pulled
+    }
+    for line in from..to { for i in p.order[line]..p.order[line] + had { old.push(p.letters[i], p.colors[i]) } }
+    while old.letters.len() < rows * old.columns { old.push(BLANK, 0) }
+    if columns != had {
+        if at.waits {
+            at.waits = false
+            at.column += 1
+        }
+        let below = rows - 1 - at.line
+        let new = Rows.new(columns)
+        let line = Line.new()
+        if s.above.wraps.len() > 0 && s.above.wraps[s.above.wraps.len() - 1] != 0 { s.take_line(mut line) }
+        let wanted: Option<u64> = .None
+        let place: (u64, u64) = (0, 0)
+        for row in 0..rows {
+            let start = row * had
+            let wraps = old.letters[start + had - 1] & WRAPS != 0
+            let length = had
+            if !wraps { length = filled(old.letters, old.colors, start, had) } else if old.letters[start + had - 1] & LEADING != 0 { length -= 1 }
+            if row == at.line { wanted = .Some(line.letters.len() + at.column) }
+            for i in start..start + length {
+                line.letters.push(old.letters[i] & ~WRAPS)
+                line.colors.push(old.colors[i])
+            }
+            if wraps && row + 1 < rows { continue }
+            let used = line.letters.len()
+            if length == 0 && used > 0 && used % columns == 0 && columns < had {
+                // The row was erased after the text had gone on in it, and it still has a place.
+                let there = new.lay(line, if wanted is .Some(it) { if it < used { it } else { 0 } } else { 0 })
+                new.letters[new.letters.len() - 1] |= WRAPS
+                if wanted is .Some(it) { place = if it >= used { new.lay(Line.new(), it - used) } else { there } } else { let _ = new.lay(Line.new(), 0) }
+                wanted = .None
+                line = Line.new()
+                continue
+            }
+            let there = new.lay(line, wanted ?? 0)
+            if wanted is .Some(_) { place = there }
+            wanted = .None
+            line = Line.new()
+        }
+        // Where the cursor is stays in place if there is more room now.
+        let (cursor, column) = place
+        let behind = new.count() - 1 - cursor
+        if columns > had && behind > below {
+            let gone = std.num.min(behind - below, std.num.min(below, new.count() + s.above.texts.len() - std.num.min(rows, new.count() + s.above.texts.len())))
+            new.letters.truncate((new.count() - gone) * columns)
+            new.colors.truncate(new.letters.len())
+        }
+        if new.count() < rows {
+            let pulled = s.pull(rows - new.count(), columns)
+            cursor += pulled.count()
+            for i in 0..new.letters.len() { pulled.push(new.letters[i], new.colors[i]) }
+            new = move pulled
+        }
+        let over = if new.count() > rows { new.count() - rows } else { 0 }
+        if over > 0 { s.keep(new, over) }
+        old = Rows.new(columns)
+        for i in over * columns..new.letters.len() { old.push(new.letters[i], new.colors[i]) }
+        while old.letters.len() < rows * old.columns { old.push(BLANK, 0) }
+        at.line = if cursor > over { cursor - over } else { 0 }
+        at.waits = column == columns
+        at.column = if at.waits { columns - 1 } else { column }
+    }
+    let new = Page.new(columns, rows)
+    new.letters = move old.letters
+    new.colors = move old.colors
+    new.with_spots(at, saved, columns, rows)
+}
+
+/// The number of cells up to the last one with something in it.
+priv fn filled(letters: Vec<u64>, colors: Vec<u64>, start: u64, count: u64) -> u64 {
+    let i = count
+    while i > 0 && is_empty(letters[start + i - 1], colors[start + i - 1]) { i -= 1 }
+    i
+}
+
+priv fn is_empty(it: u64, color: u64) -> bool {
+    let sign = it & LETTER
+    (sign == BLANK || sign == 9) && color == 0 && it & (INVERSE | LINES | STRUCK | WRAPS | SPACER | LEADING | MARKS) == 0
+}
+
+/// Puts the first rows above the screen.
+priv fn Screen.keep(mut s: Screen, rows: Rows, count: u64) {
+    let page = Page.new(rows.columns, 1)
+    for row in 0..count {
+        for i in 0..rows.columns {
+            page.letters[i] = rows.letters[row * rows.columns + i]
+            page.colors[i] = rows.colors[row * rows.columns + i]
+        }
+        s.above.push(page, 0, rows.columns, s.marks)
+    }
+    s.above.even()
+}
+
+/// Takes up to so many rows from above the screen.
+priv fn Screen.pull(mut s: Screen, count: u64, columns: u64) -> Rows {
+    let all = Rows.new(columns)
+    while all.count() < count && s.above.texts.len() > 0 {
+        let goes_on = s.above.wraps[s.above.wraps.len() - 1] != 0
+        let line = Line.new()
+        s.take_line(mut line)
+        let rows = Rows.new(columns)
+        let _ = rows.lay(line, 0)
+        if goes_on { rows.letters[rows.letters.len() - 1] |= WRAPS }
+        for i in 0..all.letters.len() { rows.push(all.letters[i], all.colors[i]) }
+        all = move rows
+    }
+    if all.count() <= count { return all }
+    // A line can have more rows than there is room for.
+    let over = all.count() - count
+    s.keep(all, over)
+    let rest = Rows.new(columns)
+    for i in over * columns..all.letters.len() { rest.push(all.letters[i], all.colors[i]) }
+    rest
+}
+
+/// Output that makes a new screen of the same size show the same, with the lines above it, and then go on the same way.
+/// Links are not in it.
+pub fn Screen.replay(s: Screen) -> std.bytes.Bytes {
+    let size = 4096u64
+    for text in s.above.texts { size += text.len() + 2 }
+    let out = std.bytes.Bytes.with_capacity(size)
+    let other = s.modes & OTHER != 0
+    let empty = Above.new()
+    if other {
+        // The first screen can only be drawn before the other one is in front.
+        s.behind.draw_all(s.above, s.columns, s.rows, s.marks, mut out)
+        s.behind.place(s.behind.at, 0, s.columns, s.marks, mut out)
+        out.push_str("\u{1b}[?1049h\u{1b}[H")
+        s.page.draw_all(empty, s.columns, s.rows, s.marks, mut out)
+    } else { s.page.draw_all(s.above, s.columns, s.rows, s.marks, mut out) }
+    let scrolls = s.top != 0 || s.end != s.rows
+    // One row or none at all cannot be named, but they come from a place below the last row.
+    if scrolls { out.push_str("\u{1b}[${s.top + 1};${if s.end <= s.top + 1 { s.rows + 2 } else { s.end }}r") }
+    s.page.place(s.page.saved, 0, s.columns, s.marks, mut out)
+    out.push_str("\u{1b}7")
+    // With this mode, places are counted from the first row that scrolls.
+    let origin = s.modes & ORIGIN != 0
+    if origin { out.push_str("\u{1b}[?6h") }
+    s.page.place(s.page.at, if origin { s.top } else { 0 }, s.columns, s.marks, mut out)
+    for (mode, text) in [
+        (APP_CURSOR, "[?1h"), (APP_KEYPAD, "="), (CLICKS, "[?1000h"), (DRAGS, "[?1002h"), (MOTION, "[?1003h"), (FOCUS, "[?1004h"), (UTF8_MOUSE, "[?1005h"),
+        (SGR_MOUSE, "[?1006h"), (PASTE, "[?2004h"), (NEW_LINE, "[20h"), (INSERT, "[4h"),
+    ] { if s.modes & mode != 0 { out.push_str("\u{1b}$text") } }
+    for (mode, text) in [(SHOWS_CURSOR, "[?25l"), (WRAPPING, "[?7l"), (SCROLLS_KEYS, "[?1007l")] { if s.modes & mode == 0 { out.push_str("\u{1b}$text") } }
+    out.push_str("\u{1b}[${s.cursor} q")
+    if s.title != "" { out.push_str("\u{1b}]2;${s.title}\u{7}") }
+    out
+}
+
+/// Every line from the oldest to the last, so that the same ones end up above the screen.
+priv fn Page.draw_all(p: Page, above: Above, columns: u64, rows: u64, marks: Vec<str>, mut out: std.bytes.Bytes) {
+    let wraps = 0u64
+    for i in 0..above.texts.len() {
+        let at = (above.first + i) % above.texts.len()
+        if i > 0 { join(wraps, columns, above.texts[at].len() == 0, mut out) }
+        out.push_bytes(above.texts[at].view_of())
+        wraps = above.wraps[at]
+    }
+    for line in 0..rows {
+        if above.texts.len() + line > 0 { join(wraps, columns, p.filled(line, columns) == 0, mut out) }
+        p.draw(line, columns, marks, mut out)
+        wraps = if p.letters[p.order[line] + columns - 1] & WRAPS != 0 { columns } else { 0 }
+    }
+}
+
+/// What goes between two rows, of which the first goes on in the second if `wraps` says how many columns it had.
+priv fn join(wraps: u64, columns: u64, empty: bool, mut out: std.bytes.Bytes) {
+    if wraps == 0 { out.push_str("\r\n") } else if empty && wraps == columns {
+        // Only a letter breaks a line that is too long, but here the rest of it was erased.
+        out.push_str(" \r\u{1b}[K")
+    }
+}
+
+/// The letters of a row. It begins and ends without any style.
+priv fn Page.draw(p: Page, line: u64, columns: u64, marks: Vec<str>, mut out: std.bytes.Bytes) {
+    let start = p.order[line]
+    let style = 0u64
+    let colors = 0u64
+    for i in start..start + p.filled(line, columns) {
+        let it = p.letters[i]
+        if it & (SPACER | LEADING) != 0 { continue }
+        if it & STYLE != style || p.colors[i] != colors {
+            style = it & STYLE
+            colors = p.colors[i]
+            set(style, colors, mut out)
+        }
+        letter(it, marks, mut out)
+    }
+    if style != 0 || colors != 0 { set(0, 0, mut out) }
+}
+
+priv fn letter(it: u64, marks: Vec<str>, mut out: std.bytes.Bytes) {
+    let sign = it & LETTER
+    // A tab would jump over the columns after it.
+    if sign == 9 { out.push_byte(0x20) } else if sign < 0x80 { out.push_byte(sign.to_u8()) } else { out.push_scalar(sign.to_u32()) }
+    if it & MARKS != 0 { out.push_str(marks[it / MARK - 1]) }
+}
+
+/// The cursor, and what the next letter is written with.
+priv fn Page.place(p: Page, at: Spot, first: u64, columns: u64, marks: Vec<str>, mut out: std.bytes.Bytes) {
+    // After the last column, the next letter goes to the next row. Only writing there leads to that.
+    let waits = at.waits && at.column == columns - 1
+    let column = at.column
+    if waits && p.letters[p.order[at.line] + column] & SPACER != 0 && column > 0 { column -= 1 }
+    let line = if at.line > first { at.line - first } else { 0 }
+    out.push_str("\u{1b}[${line + 1};${column + 1}H")
+    if waits {
+        let i = p.order[at.line] + column
+        if p.letters[i] & STYLE != 0 || p.colors[i] != 0 { set(p.letters[i] & STYLE, p.colors[i], mut out) }
+        letter(p.letters[i], marks, mut out)
+    }
+    set(at.style, at.colors, mut out)
+    out.push_str(if at.drawing & 1 == 1 { "\u{1b}(0" } else { "\u{1b}(B" })
+}
+
+/// Makes the next letters look like this.
+priv fn set(style: u64, colors: u64, mut out: std.bytes.Bytes) {
+    out.push_str("\u{1b}[0")
+    if style & BOLD != 0 { out.push_str(";1") }
+    if style & DIM != 0 { out.push_str(";2") }
+    if style & ITALIC != 0 { out.push_str(";3") }
+    if style & INVERSE != 0 { out.push_str(";7") }
+    if style & HIDDEN != 0 { out.push_str(";8") }
+    if style & STRUCK != 0 { out.push_str(";9") }
+    let line = (style & LINES) / LINE
+    if line == 1 { out.push_str(";4") } else if line > 1 {
+        out.push_str(";4:")
+        out.push_u64(line)
+    }
+    tint(colors & TEXT, 30, mut out)
+    tint(colors >> 32, 40, mut out)
+    out.push_byte(0x6D)
+}
+
+priv fn tint(color: u64, base: u64, mut out: std.bytes.Bytes) {
+    if color == 0 { return }
+    out.push_byte(0x3B)
+    if color & RGB != 0 {
+        out.push_u64(base + 8)
+        out.push_str(";2;")
+        out.push_u64(color >> 16 & 255)
+        out.push_byte(0x3B)
+        out.push_u64(color >> 8 & 255)
+        out.push_byte(0x3B)
+        out.push_u64(color & 255)
+        return
+    }
+    let it = color & 255
+    if it < 8 { out.push_u64(base + it) } else if it < 16 { out.push_u64(base + 52 + it) } else {
+        out.push_u64(base + 8)
+        out.push_str(";5;")
+        out.push_u64(it)
+    }
+}

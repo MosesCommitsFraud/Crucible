@@ -1,0 +1,147 @@
+/// Tests of how the programs are found out about.
+namespace crucibled.acp
+
+/// Asks and answers until there is nothing left to ask. `answers` begin with the arguments that they belong to, and
+/// `=NAME=value` for the last variable if there is one.
+priv fn chain(kind: crucibled.speech.Kind, mut found: crucibled.speech.Found, answers: Vec<(str, str)>) -> Vec<str> {
+    let start = crucibled.speech.Start.none()
+    let all: Vec<str> = []
+    for stage in 0..20u64 {
+        let .Some(it) = ask(kind, start, stage, found) else { break }
+        let key = std.text.join(it.arguments, " ")
+        for one in it.environment { if std.text.starts_with(one, "FX_PROVIDER=") { key = "$key ${one["FX_PROVIDER=".len()..one.len()]}" } }
+        all.push(key.clone())
+        let said = ""
+        // Each counts once, so that the same question can have another answer.
+        for i in 0..answers.len() { if answers[i].0 == key || answers[i].0 == "$key #${all.count { it => it == key }}" { said = answers[i].1.clone() } }
+        if it.talks {
+            let out = std.bytes.Bytes.new()
+            for line in std.text.lines(said) { if hear(kind, start, stage, line, mut found, mut out) { break } }
+        } else { told(kind, start, stage, said, mut found) }
+    }
+    all
+}
+
+priv fn found_in(kind: crucibled.speech.Kind, variables: Vec<(str, str)>) -> crucibled.speech.Found {
+    let found = undetected(kind)
+    provide { std.sys.MemFs } {
+        let _ = std.sys.Fs.make_dir_all("C:\\me\\.fx") catch { std.sys.IoError { .. } => () }
+        let _ = std.sys.Fs.write_atomic("C:\\me\\.fx\\settings.json", r#"{"providers":{"mine":{},"a:b":{},"google":{}}}"#) catch { std.sys.IoError { .. } => () }
+        look(kind, crucibled.speech.Start.none(), crucibled.speech.Place { folder: .None, home: "C:\\me", environment: variables.clone() }, mut found)
+    }
+    found
+}
+
+priv const GREETED: str = r#"{"jsonrpc":"2.0","method":"_more"}
+{"jsonrpc":"2.0","id":0,"result":{"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true}}}}"#
+
+test "versions are found among other words" {
+    assert number("kiro-cli 2.33.1\n") == Option.Some("2.33.1") && number("fx v0.0.18 (abc)") == Option.Some("0.0.18") && number("unknown") is .None
+}
+
+test "one that says nothing does not start" {
+    let found = found_in(.Grok, [])
+    assert chain(.Grok, mut found, []) == ["--version"]
+    assert found.problem == Option.Some("Grok Build does not start") && found.signs_in
+}
+
+test "Antigravity has to be new enough" {
+    let found = found_in(.Antigravity, [])
+    assert chain(.Antigravity, mut found, [("--version", "agy 1.5.0")]) == ["--version"]
+    assert found.problem == Option.Some("Antigravity 1.5.1 or newer is needed") && found.models == [antigravity_usual()]
+    let found = found_in(.Antigravity, [])
+    assert chain(.Antigravity, mut found, [("--version", "1.6.0"), ("acp", GREETED)]) == ["--version", "acp"]
+    assert found.problem is .None && found.version == Option.Some("1.6.0") && found.steer && found.resume && !found.models[0].blind
+    let found = found_in(.Antigravity, [])
+    let _ = chain(.Antigravity, mut found, [("--version", "1.6.0")])
+    assert found.problem == Option.Some("Antigravity does not answer")
+}
+
+test "fx is asked about every backend" {
+    let found = found_in(.Fx, [])
+    let asked = chain(.Fx, mut found, [
+        ("--version", "fx v0.0.18 (abc)"), ("status --json", "{\"modes\":[{\"id\":\"full-access\"}],\"model\":\"b\",\"model_source\":\"Codex subscription\"}\nRun fx login"),
+        ("status --json gateway", r#"{"auth":"missing"}"#), ("status --json codex", r#"{"auth":"oauth"}"#), ("models --json codex", r#"{"ids":["a","b"]}"#),
+        ("status --json mine", r#"{"auth":"key"}"#), ("models --json mine", r#"{"ids":["c"]}"#), ("acp", GREETED),
+    ])
+    assert asked == [
+        "--version", "status --json", "status --json gateway", "status --json google", "status --json codex", "models --json codex", "status --json grok",
+        "status --json mine", "models --json mine", "acp",
+    ]
+    assert found.models.map { it => it.id.clone() } == ["codex:b", "codex:a", "mine:c"] && found.problem is .None
+    assert found.modes == [.Supervised, .Automatic, .Full] && found.models[0].name == "b (Codex subscription)"
+    let found = found_in(.Fx, [])
+    let _ = chain(.Fx, mut found, [("--version", "fx v0.0.18")])
+    assert found.problem == Option.Some("fx is not signed in") && found.modes == [.Supervised, .Automatic]
+}
+
+test "Grok is asked again before it counts as signed out" {
+    let out = "You are not logged in."
+    let found = found_in(.Grok, [])
+    assert chain(.Grok, mut found, [("--version", "grok 1.0"), ("models #1", out.clone()), ("models #2", "* a (default)\n- b"), ("--permission-mode default agent stdio", GREETED)]).len() == 4
+    assert found.problem is .None && found.models.map { it => it.id.clone() } == ["a", "b"]
+    let found = found_in(.Grok, [])
+    assert chain(.Grok, mut found, [("--version", "grok 1.0"), ("models", out.clone())]) == ["--version", "models", "models"]
+    assert found.problem == Option.Some("Grok Build is not signed in")
+    // Whoever has a key needs no login.
+    let found = found_in(.Grok, [("XAI_API_KEY", "x")])
+    let _ = chain(.Grok, mut found, [("--version", "grok 1.0"), ("models", out.clone()), ("--permission-mode default agent stdio", GREETED)])
+    assert found.problem is .None && Acp.new(.Grok, crucibled.speech.Start.none(), found, spec_of(.Supervised)).agent.keyed
+}
+
+test "Kiro is only asked for its models once somebody is signed in" {
+    let models = ("chat --list-models --format json", r#"{"default_model":"b","models":[{"model_id":"a","model_name":"A"},{"model_id":"b","model_name":"B"}]}"#)
+    let hello = ("acp --agent-engine=v3 --auth-method=cli", GREETED)
+    let found = found_in(.Kiro, [])
+    assert chain(.Kiro, mut found, [("--version", "kiro-cli 2.33.1"), ("whoami --format json", r#"{"account":null}"#), models.clone(), hello.clone()]).len() == 2
+    assert found.problem == Option.Some("Kiro is not signed in")
+    let found = found_in(.Kiro, [])
+    let _ = chain(.Kiro, mut found, [("--version", "kiro-cli 2.33.1"), ("whoami --format json", r#"{"email":"Me@example.com"}"#), models, hello])
+    assert found.problem is .None && found.email == Option.Some("Me@example.com") && found.who == Option.Some("me@example.com")
+    assert found.models.map { it => it.id.clone() } == ["b", "a"]
+}
+
+priv fn added_one() -> crucibled.speech.Start { crucibled.speech.Start { name: "Mine", arguments: ["acp"], variables: [] } }
+
+/// One that was added, asked until it has answered all of these. An empty line stands for the time being up.
+priv fn met(lines: Vec<str>) -> (bool, crucibled.speech.Found, str) {
+    let found = undetected(.Acp)
+    provide { std.sys.MemFs } { look(.Acp, added_one(), crucibled.speech.Place { folder: .None, home: "C:\\me", environment: [("TEMP", "C:\\t")] }, mut found) }
+    let out = std.bytes.Bytes.new()
+    let done = false
+    for line in lines { if !done { done = hear(.Acp, added_one(), 0, line, mut found, mut out) } }
+    (done, found, std.text.from_utf8_lossy(out.view_of()))
+}
+
+test "one that was added is met by opening a session" {
+    let hello = r#"{"id":0,"result":{"agentInfo":{"version":"3.0"},"agentCapabilities":{"sessionCapabilities":{"list":{},"delete":{}},"auth":{"logout":{}}}}}"#
+    let opened = r#"{"id":1,"result":{"sessionId":"s"}}"#
+    let later = r#"{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"config_option_update","configOptions":[{"id":"m","category":"model","type":"select","currentValue":"a","options":[{"value":"a","name":"A"}]}]}}}"#
+    let (done, found, out) = met([hello.clone(), opened.clone(), later, r#"{"id":2,"result":null}"#])
+    assert done && found.problem is .None && found.version == Option.Some("3.0") && found.models.map { it => it.id.clone() } == ["a"]
+    assert found.lists && found.forgets && !found.signs_in && leave(.Acp, added_one(), found) is .Some(_) && sign_in(.Acp, added_one(), found) is .None
+    assert out.contains("\"method\":\"session/new\",\"params\":{\"cwd\":\"C:\\\\t\\\\\",\"mcpServers\":[]}") && out.contains("\"method\":\"session/delete\",\"params\":{\"sessionId\":\"s\"}")
+    // One that never names a model has one all the same.
+    let (done, found, _) = met([hello.clone(), opened.clone(), "", ""])
+    assert done && found.problem is .None && found.models == [crucibled.speech.Model { blind: true, ..crucibled.speech.Model.new("default", "Default") }]
+    let (done, found, _) = met([hello])
+    assert !done && found.problem == Option.Some("Mine does not answer") && found.signs_in
+}
+
+test "one that was added says what it needs to sign in" {
+    let locked = r#"{"id":1,"error":{"code":-32000,"message":"no"}}"#
+    let (done, found, _) = met([r#"{"id":0,"result":{"authMethods":[{"id":"key","type":"env_var","vars":[{"name":"MINE_KEY"}]}]}}"#, locked.clone()])
+    assert done && found.problem == Option.Some("Mine is not signed in: it needs the variable MINE_KEY") && !found.signs_in
+    let (_, found, _) = met([r#"{"id":0,"result":{"authMethods":[{"id":"shell","type":"terminal","args":["login"],"env":{"A":"b"}}]}}"#, locked.clone()])
+    assert found.problem == Option.Some("Mine is not signed in") && found.signs_in
+    assert sign_in(.Acp, added_one(), found) == Option.Some(["acp", "login"]) && sign_in_environment(added_one(), found) == ["A=b"]
+}
+
+test "one that was added forgets its login" {
+    let found = crucibled.speech.Found.new()
+    let out = std.bytes.Bytes.new()
+    assert !hear(.Acp, added_one(), crucibled.speech.LEAVING, r#"{"id":0,"result":{"authMethods":[{"id":"web"}]}}"#, mut found, mut out)
+    assert !hear(.Acp, added_one(), crucibled.speech.LEAVING, r#"{"id":1,"error":{"code":-32000}}"#, mut found, mut out)
+    assert std.text.from_utf8_lossy(out.view_of()).contains("\"methodId\":\"web\"")
+    assert hear(.Acp, added_one(), crucibled.speech.LEAVING, r#"{"id":1,"error":{"code":-32000}}"#, mut found, mut out) && found.problem == Option.Some("it gave no reason")
+}

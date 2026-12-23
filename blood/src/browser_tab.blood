@@ -1,0 +1,195 @@
+/// A tab that agents work in, or that the user takes something of. As in Rust (`apps/daemon/src/browser/agents.rs`).
+namespace crucibled.browser
+
+/// The way to a tab, which is the same each time.
+struct Way { id: str, reach: Reach }
+
+/// The way to `tab`. Crucible stays attached to it between two steps, so that a dialog waits for its answer, also where
+/// nobody watches.
+fn Flow.reach(mut f: Flow, b: Browsers, conn: u64, tab: str, all: Vec<Tab>) -> Way needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    b.staying.with_try { mut _ =>
+        let gone = b.kept.with { mut it => it.drop_stays(conn, all) }
+        for (_, reach) in gone { b.order(.Forget { conn: reach.conn, session: reach.session.clone(), to: 0 }) }
+        let known = b.kept.with { mut it => it.stay(tab) }
+        if known is .Some(reach) { return Way { id: tab.clone(), reach } }
+        let session = f.attach(b, conn, tab)?
+        b.order(.Listen { conn, session: session.clone(), route: .Stay { tab: tab.clone() } })
+        let _ = f.ask(b, Reach { conn, session: session.clone() }, "Page.enable", "{}", PATIENCE)?
+        let reach = Reach { conn, session, tab: tab.clone() }
+        b.kept.with { mut it => it.stays.push((tab.clone(), reach.clone())) }
+        Way { id: tab.clone(), reach }
+    }
+}
+
+/// The tab an agent named, else the one it used last, else the newest.
+fn Flow.tab(mut f: Flow, common: crucibled.common.Common, place: Place, named: Option<str>) -> Way needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let conn = f.of(common, place)?
+    let all = f.tabs(common.browser, conn)?
+    let id: Option<str> = if named is .Some(_) { named.clone() } else { common.browser.last(place) }
+    if id is .Some(it) && !(all.any { t => t.id == it }) { id = .None }
+    if id is .None && named is .None && all.len() > 0 { id = .Some(all[all.len() - 1].id.clone()) }
+    let id = id ?? fail crucibled.invalid("there is no such tab: open one with browser_open")
+    let way = f.reach(common.browser, conn, id, all)?
+    common.browser.kept.with { mut it =>
+        it.last.retain { l => l.0 != place }
+        it.last.push((place.clone(), id.clone()))
+    }
+    way
+}
+
+/// The tab the agents used last there.
+fn Browsers.last(b: Browsers, place: Place) -> Option<str> {
+    b.kept.with { mut it => it.last_tab(place) }
+}
+
+/// The value of a script; a thrown error is the failure.
+fn Flow.run(mut f: Flow, b: Browsers, t: Way, script: str) -> std.json.Value needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let ran = f.call(b, t.reach, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)},\"returnByValue\":true,\"awaitPromise\":true}")?
+    if crucibled.read.at(ran, "exceptionDetails") is .Some(thrown) {
+        fail crucibled.conflict(crucibled.read.some(thrown, "exception.description") ?? crucibled.read.some(thrown, "text") ?? "the script failed")
+    }
+    value_at(ran)
+}
+
+/// Waits until the page has loaded and, if given, shows `wanted`.
+fn Flow.loaded(mut f: Flow, b: Browsers, t: Way, wanted: str, longest: u64) -> bool needs { crucibled.win.Sys, std.sys.Clock } {
+    let check = "document.readyState === 'complete' && !($EMPTY) && (document.body ? document.body.innerText : '').includes(${std.json.encode(wanted)})"
+    let until = std.sys.Clock.now() + longest
+    loop {
+        if b.dialog(t.id) is .Some(_) { return false }
+        // A page that is just being replaced cannot answer.
+        let there = try { f.run(b, t, check)?.as_bool() == Option.Some(true) } catch { crucibled.Refusal { .. } => false }
+        if there { return true }
+        if std.sys.Clock.now() >= until { return false }
+        std.time.sleep(std.time.millis(250))
+    }
+}
+
+fn Flow.state(mut f: Flow, b: Browsers, t: Way) -> str needs { crucibled.win.Sys, std.sys.Clock } {
+    let said = f.run(b, t, "JSON.stringify([document.title, location.href])") catch { crucibled.Refusal { .. } => .Null }
+    let both = parsed(said.as_str() ?? "")
+    let (title, url) = ("", "")
+    if both.len() == 2 && both.at_view(0) is .Some(one) && both.at_view(1) is .Some(two) && one.is_str() && two.is_str() {
+        title = one.as_str() ?? ""
+        url = two.as_str() ?? ""
+    }
+    "Tab ${t.id}: \"$title\" at $url"
+}
+
+/// Shows whoever watches where the agent points.
+fn Way.point(t: Way, b: Browsers, at: (f64, f64), click: bool) needs { crucibled.win.Sys } {
+    b.order(.Tell { tab: t.id.clone(), kind: AGENT, value: "{\"x\":${plain(at.0.to_f32().to_f64())},\"y\":${plain(at.1.to_f32().to_f64())},\"click\":$click}" })
+}
+
+priv fn Flow.press(mut f: Flow, b: Browsers, t: Way, at: (f64, f64)) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    for kind in ["mouseMoved", "mousePressed", "mouseReleased"] {
+        if kind != "mouseReleased" { t.point(b, at, kind == "mousePressed") }
+        let _ = f.ask(b, t.reach, "Input.dispatchMouseEvent", "{\"type\":\"$kind\",\"x\":${at.0},\"y\":${at.1},\"button\":\"left\",\"clickCount\":1}", PATIENCE)?
+    }
+}
+
+priv const NONE_THERE: str = "there is no such element: read the page again"
+
+/// The element `number` from the last `browser_read`, as Chromium refers to it, as JSON.
+fn Flow.object(mut f: Flow, b: Browsers, t: Way, number: u64) -> str needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let find = "document.querySelector('[data-crucible=\"$number\"]')"
+    let found = f.call(b, t.reach, "Runtime.evaluate", "{\"expression\":${std.json.encode(find)}}")?
+    let object = crucibled.read.written(found, "result.objectId")
+    if object == "null" { fail crucibled.invalid(NONE_THERE) }
+    object
+}
+
+/// What `function` gives, run on that element.
+fn Flow.on(mut f: Flow, b: Browsers, t: Way, number: u64, function: str, arguments: str) -> std.json.Value needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let object = f.object(b, t, number)?
+    let ran = f.call(b, t.reach, "Runtime.callFunctionOn", "{\"objectId\":$object,\"functionDeclaration\":${std.json.encode(function)},\"arguments\":$arguments,\"returnByValue\":true,\"userGesture\":true}")?
+    value_at(ran)
+}
+
+/// Two numbers of a script, if they are there.
+fn pair(it: std.json.Value) -> (Option<f64>, Option<f64>) {
+    (number_at(it, 0), number_at(it, 1))
+}
+
+priv fn number_at(it: std.json.Value, i: u64) -> Option<f64> { if it.at_view(i) is .Some(n) { n.as_f64() } else { .None } }
+
+/// The middle of that element, where it is now.
+fn Flow.seen(mut f: Flow, b: Browsers, t: Way, number: u64) -> (f64, f64) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let place = f.on(b, t, number, MIDDLE, "[]")?
+    let (.Some(x), .Some(y)) = pair(place) else { fail crucibled.invalid(NONE_THERE) }
+    (x, y)
+}
+
+priv const MIDDLE: str = r"function () {
+            const place = this.getBoundingClientRect();
+            return [place.x + place.width / 2, place.y + place.height / 2];
+        }"
+priv const TO_MIDDLE: str = "function () { this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }) }"
+
+/// The same, once it is scrolled to where it can be seen.
+fn Flow.place(mut f: Flow, b: Browsers, t: Way, number: u64) -> (f64, f64) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let _ = f.on(b, t, number, TO_MIDDLE, "[]")?
+    f.seen(b, t, number)?
+}
+
+fn Flow.click(mut f: Flow, b: Browsers, t: Way, number: u64) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let at = f.place(b, t, number)?
+    f.press(b, t, at)?
+}
+
+/// Another way to the same tab, for one thing, whose events this flow gets.
+fn Flow.apart(mut f: Flow, b: Browsers, t: Way) -> Reach needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let reach = Reach { conn: t.reach.conn, session: f.attach(b, t.reach.conn, t.id)? }
+    f.listen(b, reach)
+    reach
+}
+
+fn Flow.leave(mut f: Flow, b: Browsers, apart: Reach) needs { crucibled.win.Sys, std.sys.Clock } {
+    f.tell(b, root(apart.conn), "Target.detachFromTarget", "{\"sessionId\":${std.json.encode(apart.session)}}")
+    f.forget(b, apart)
+}
+
+/// What the page wrote to its console so far, with its level. Chromium tells what it kept to whoever comes anew, so this
+/// does.
+fn Flow.console(mut f: Flow, b: Browsers, t: Way) -> Vec<(str, str)> needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let anew = f.apart(b, t)?
+    let lines: Vec<(str, str)> = []
+    for method in ["Runtime.enable", "Log.enable"] { let _ = f.ask(b, anew, method, "{}", PATIENCE)? }
+    // What was kept comes at once; then it is quiet.
+    while f.event(anew, 300_000_000) is .Some(event) { if said(event) is .Some(it) { lines.push(it) } }
+    f.leave(b, anew)
+    lines
+}
+
+/// What a script gave.
+fn value_at(ran: std.json.Value) -> std.json.Value {
+    if crucibled.read.at(ran, "result.value") is .Some(it) { return it.to_owned() }
+    .Null
+}
+
+/// What an agent hears of a dialog.
+fn Dialog.told(d: Dialog) -> str {
+    let (kind, written) = match d.what {
+        .Confirm => ("confirm", ""),
+        .Prompt { written } => ("prompt", written.clone()),
+        .Leave => ("leave this page?", ""),
+        _ => ("alert", ""),
+    }
+    "($kind) \"${d.text}\"${if written == "" { "" } else { ", filled in: \"$written\"" }}"
+}
+
+/// A PNG of what the page shows now.
+fn Flow.picture(mut f: Flow, b: Browsers, reach: Reach) -> Vec<u8> needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let taken = f.ask(b, reach, "Page.captureScreenshot", "{\"format\":\"png\"}", PATIENCE)?
+    let it = std.json.Cursor.new(taken)
+    try { std.enc.base64_decode_vec(it.field("data")?.as_str_raw()?, .Standard)? } catch {
+        std.json.Bad { .. } => fail internal("a picture without data"),
+        std.Malformed { at } => fail internal("Invalid symbol at $at"),
+    }
+}
+
+/// Where something that was made of `tab` goes.
+fn new_file(folder: str, tab: str, kind: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    make(folder)?
+    "$folder\\$tab-${crucibled.engine.now()}.$kind"
+}

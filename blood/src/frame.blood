@@ -1,0 +1,62 @@
+/// Frames: payload length, channel, payload. Lengths and channels are little-endian `u32`s.
+namespace crucibled.frame
+
+/// Bytes in front of every payload.
+pub const HEADER: u64 = 8
+/// The largest payload accepted before the handshake has agreed on a limit.
+pub const HANDSHAKE_LIMIT: u32 = 65536
+/// The largest payload this version offers in its handshake.
+pub const MAX_PAYLOAD: u32 = 16777216
+/// Control messages are JSON, all others are binary.
+pub const CONTROL: u32 = 0
+
+@derive(Copy, std.Eq, std.Show)
+pub struct TooLarge { pub length: u64, pub limit: u32 }
+
+/// Where a frame is in the decoder. It stays there until the next `push`.
+@derive(Copy, std.Eq, std.Show)
+pub struct Found { pub channel: u32, pub from: u64, pub to: u64 }
+
+/// Splits a byte stream into frames. The limit is checked on the header, before a payload is collected.
+pub struct Decoder { priv buffer: std.bytes.Bytes, priv read: u64, priv limit: u32 }
+
+pub fn Decoder.new(limit: u32) -> Decoder {
+    Decoder { buffer: std.bytes.Bytes.new(), read: 0, limit }
+}
+
+/// Applies the limit agreed in the handshake.
+pub fn Decoder.set_limit(mut d: Decoder, limit: u32) {
+    d.limit = limit
+}
+
+pub fn Decoder.push(mut d: Decoder, bytes: [u8]) {
+    let rest = d.buffer.len() - d.read
+    // Only once there is more behind than ahead, so that many small pieces do not move a large rest each time.
+    if d.read > 0 && d.read >= rest {
+        if rest > 0 { d.buffer.copy_within(0, d.read, rest) }
+        d.buffer.truncate(rest)
+        d.read = 0
+    }
+    d.buffer.push_bytes(bytes)
+}
+
+priv fn u32_at(bytes: [u8], at: u64) -> u32 {
+    bytes[at].to_u32() | (bytes[at + 1].to_u32() << 8) | (bytes[at + 2].to_u32() << 16) | (bytes[at + 3].to_u32() << 24)
+}
+
+/// The next complete frame, or `None` until more bytes arrive. After a failure the stream is unusable.
+pub fn Decoder.next(mut d: Decoder) -> Option<Found> fails { TooLarge } {
+    let have = d.buffer.len() - d.read
+    if have < 4 { return .None }
+    let length = u32_at(d.buffer, d.read)
+    if length > d.limit { fail TooLarge { length: length.to_u64(), limit: d.limit } }
+    if have < HEADER + length.to_u64() { return .None }
+    let from = d.read + HEADER
+    let found = Found { channel: u32_at(d.buffer, d.read + 4), from, to: from + length.to_u64() }
+    d.read = found.to
+    .Some(found)
+}
+
+pub fn Decoder.payload(d: Decoder, found: Found) -> [u8] {
+    d.buffer.view_range(found.from, found.to)
+}

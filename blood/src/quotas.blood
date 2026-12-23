@@ -1,0 +1,182 @@
+/// Servers that say what is left of quotas, which the user added. Their tokens stay here: a window only learns the
+/// address.
+namespace crucibled.quotas
+
+priv const FILE: str = "quotas.json"
+/// An answer that is longer is none.
+priv const MOST: u64 = 1_048_576
+
+@derive(std.Json)
+pub struct Window {
+    pub name: str,
+    /// The part of it used, 1 being all of it.
+    pub used: f64,
+    @std.Json(omit_empty: true) pub resets: Option<u64>,
+}
+
+@derive(std.Json)
+pub struct Account { pub name: str, pub windows: Vec<Window> }
+
+/// What it said last. Failed if it could not be read, or said something else.
+@derive(std.Json)
+pub struct Reading { pub at: u64, pub accounts: Vec<Account>, @std.Json(omit_empty: true) pub failed: Option<bool> }
+
+@derive(std.Json)
+pub struct Kept {
+    pub id: str,
+    pub label: str = "",
+    pub url: str,
+    /// Where its token is read from, if that is not kept here.
+    @std.Json(omit_empty: true) pub token_from: Option<crucibled.agents.SecretReference>,
+    @std.Json(omit_empty: true) pub read: Option<Reading>,
+    @std.Json(omit_empty: true) pub token: str = "",
+}
+
+pub fn open(folder: str) -> Vec<Kept> needs { crucibled.win.Sys, std.sys.Fs } {
+    let .Some(text) = crucibled.private.read("$folder\\$FILE") else { return [] }
+    try { std.json.decode<Vec<Kept>>(text)? } catch { std.json.Bad { .. } => [] }
+}
+
+/// Changes them all or none. What they said is asked again after a start.
+priv fn change(common: crucibled.common.Common, how: |mut Vec<Kept>| -> ()) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let refused: Option<crucibled.Refusal> = common.quotas.with { mut all =>
+        let next = all.clone()
+        how(mut next)
+        let bare = next.map { it => Kept { read: .None, ..it.clone() } }
+        try {
+            crucibled.private.write("${common.folder}\\$FILE", crucibled.bytes_of(std.json.encode_pretty(bare)).view_of())?
+            all = next
+            Option.None
+        } catch { crucibled.Refusal { kind, message, reason } => Option.Some(crucibled.Refusal { kind, message, reason }) }
+    }
+    if refused is .Some(it) { fail it }
+}
+
+/// Nobody's name and password belong into an address.
+fn is_address(url: str) -> bool {
+    if !std.text.starts_with(url, "https://") && !std.text.starts_with(url, "http://") { return false }
+    let host = host(url)
+    host != "" && !std.text.contains(host, "@") && crucibled.is_graphic(url)
+}
+
+priv fn host(url: str) -> str {
+    let .Some(origin) = crucibled.web.origin(url) else { return url.clone() }
+    (crucibled.git.cut(origin, "://") ?? ("", origin)).1
+}
+
+fn new_id(url: str, all: Vec<Kept>) -> str {
+    let id = std.bytes.Bytes.new()
+    let host = std.text.lower(host(url))
+    for i in 0..host.len() {
+        let it = host.byte(i)
+        // One dash for each letter, however many bytes it has.
+        if (it & 0xC0) == 0x80 { continue }
+        id.push_byte(if crucibled.is_plain(it) || it == '.' || it == '-' { it } else { '-' })
+    }
+    let id = id.into_str_lossy()
+    let found = id.clone()
+    let more = 2u64
+    while (all.find_index { it => it.id == found }) is .Some(_) {
+        found = "$id-$more"
+        more += 1
+    }
+    found
+}
+
+priv fn put(mut all: Vec<Kept>, new: Kept) {
+    if (all.find_index { it => it.url == new.url }) is .Some(at) { all[at] = Kept { id: all[at].id.clone(), ..new.clone() } }
+    else { all.push(Kept { id: new_id(new.url, all), ..new.clone() }) }
+}
+
+priv fn take(mut all: Vec<Kept>, id: str) { all.retain { it => it.id != id } }
+
+/// Takes the place of the one with the same address.
+pub fn add(common: crucibled.common.Common, asked: std.json.Cursor) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
+    let label = std.text.trim(asked.opt_str("label")? ?? "")
+    let url = std.text.trim(asked.field("url")?.as_str()?)
+    let from: Option<crucibled.agents.SecretReference> = if asked.opt_field("token_from")? is .Some(it) { .Some(it.decode<crucibled.agents.SecretReference>()?) } else { .None }
+    if !is_address(url) { fail crucibled.Refusal.because(.BadEndpoint) }
+    let token = std.text.trim(if from is .Some(of) { crucibled.secrets.check(common, of)? } else { asked.opt_str("token")? ?? "" })
+    // A line of its own would become another header.
+    if !crucibled.is_graphic(token) { fail crucibled.Refusal.because(.BadToken) }
+    // What is read from somewhere is not written down here.
+    if from is .Some(_) { token = "" }
+    change(common) { mut all =>
+        let new = Kept { id: "", label: label.clone(), url: url.clone(), token_from: from.clone(), read: .None, token: token.clone() }
+        put(mut all, new)
+    }?
+}
+
+pub fn remove(common: crucibled.common.Common, id: str) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    change(common) { mut all => take(mut all, id) }?
+}
+
+priv fn Kept.reads(it: Kept, store: str) -> bool { it.token_from is .Some(from) && from.store == store }
+
+/// Those whose token was read from there are asked without one, as if it was never set.
+pub fn forget_secrets(common: crucibled.common.Common, store: str) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let reads = common.quotas.with { mut all => (all.find_index { it => it.reads(store) }) is .Some(_) }
+    if !reads { return }
+    change(common) { mut all => for it in mut all { if it.reads(store) { it.token_from = .None } } }?
+}
+
+/// Asks all of them at once.
+pub fn read(common: crucibled.common.Common, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let all = common.quotas.with { mut it => it.clone() }
+    let asked: Vec<crucibled.web.Asked> = []
+    let of: Vec<u64> = []
+    let read: Vec<Option<Vec<Account>>> = all.map { _ => Option<Vec<Account>>.None }
+    for at in 0..all.len() {
+        let token = all[at].token.clone()
+        if all[at].token_from is .Some(from) { token = std.text.trim(crucibled.secrets.get(common, from) catch { crucibled.Refusal { .. } => continue }) }
+        let headers: Vec<str> = ["Accept: application/json"]
+        if token != "" { headers.push("Authorization: Bearer $token") }
+        of.push(at)
+        asked.push(crucibled.web.Asked { url: all[at].url.clone(), headers })
+    }
+    let answers = crucibled.web.send_all(common.places, asked)
+    for i in 0..of.len() { if answers[i].clone() is .Some(it) && it.went() && it.text.len() <= MOST { read[of[i]] = accounts(it.text) } }
+    common.quotas.with { mut now_all =>
+        for at in 0..all.len() {
+            // It may have been changed or removed in the meantime.
+            let was = all[at].clone()
+            let .Some(there) = now_all.find_index { it => it.id == was.id && it.url == was.url && it.token == was.token && it.token_from == was.token_from } else { continue }
+            now_all[there].read = .Some(Reading { at: now, accounts: read[at].clone() ?? [], failed: if read[at] is .None { .Some(true) } else { .None } })
+        }
+    }
+}
+
+/// None if it is something else than quotas.
+fn accounts(text: str) -> Option<Vec<Account>> {
+    try {
+        let said = std.json.Cursor.new(text)
+        if said.field("version")?.as_u64()? != 1 { return .None }
+        let all: Vec<Account> = []
+        let list = said.field("accounts")?
+        while list.next_elem()? is .Some(it) {
+            let _ = words(it, "id")?
+            let windows: Vec<Window> = []
+            let inside = it.field("windows")?
+            while inside.next_elem()? is .Some(one) {
+                let used = one.field("usedPercent")?.as_f64()?
+                let _ = words(one, "id")?
+                let resets = crucibled.records.time(std.text.replace(one.opt_str("resetsAt")? ?? "", "+00:00", "Z"))
+                windows.push(Window { name: words(one, "label")?, used: std.num.min(std.num.max(used / 100.0, 0.0), 1.0), resets })
+            }
+            all.push(Account { name: words(it, "label")?, windows })
+        }
+        .Some(all)
+    } catch { std.json.Bad { .. } => .None }
+}
+
+priv fn words(it: std.json.Cursor, name: str) -> str fails { std.json.Bad } {
+    let said = std.text.trim(it.field(name)?.as_str()?)
+    // As if it was no text at all.
+    if said == "" { it.field(name)?.as_null()? }
+    said
+}
+
+/// What a window hears of them.
+pub fn write(common: crucibled.common.Common) -> str {
+    std.json.encode(common.quotas.with { mut all => all.map { it => Kept { token: "", ..it.clone() } } })
+}

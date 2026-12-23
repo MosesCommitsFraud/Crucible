@@ -1,0 +1,44 @@
+/// Who can do something, and with which models. As in Rust (`apps/daemon/src/classes.rs`).
+namespace crucibled.classes
+
+/// An account or a service, as far as it matters for who can do something.
+pub struct Candidate {
+    pub id: str,
+    /// Its agent, or what kind of service it is.
+    pub kind: str,
+    /// The user added it.
+    pub own: bool = false,
+    /// It can only write, and costs money of its own.
+    pub service: bool = false,
+    /// It is installed, on and has no problem.
+    pub works: bool = false,
+    /// It works, can write short texts, and none of its limits is reached.
+    pub writes: bool = false,
+    /// It can look into a folder while it writes.
+    pub studies: bool = false,
+    pub models: Vec<crucibled.speech.Model>,
+    pub efforts: Vec<str>,
+}
+
+pub fn Candidate.model(c: Candidate, id: str) -> Option<crucibled.speech.Model> {
+    for it in c.models { if it.id == id { return .Some(it.clone()) } }
+    .None
+}
+
+/// How hard the model can be told to think in this account.
+pub fn Candidate.efforts_of(c: Candidate, model: crucibled.speech.Model) -> Vec<str> {
+    if model.steady { [] } else if model.efforts.len() > 0 { model.efforts.clone() } else { c.efforts.clone() }
+}
+
+/// What a model is good for, as the user chose it.
+pub struct Classes { pub chosen: Option<Vec<crucibled.own.ClassModel>> }
+
+/// As chosen or, until then, as suggested from the models that these have.
+pub fn Classes.of(c: Classes, all: Vec<Candidate>) -> Vec<crucibled.own.ClassModel> {
+    if c.chosen is .Some(it) { return it.clone() }
+    let found: Vec<crucibled.own.ClassModel> = []
+    for account in all {
+        for it in account.models { if crucibled.own.class_of(it.id) is .Some(class) { found.push(crucibled.own.ClassModel { account: account.id.clone(), model: it.id.clone(), class }) } }
+    }
+    found
+}

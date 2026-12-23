@@ -1,0 +1,69 @@
+/// Which letters stand beside each other in what was said, for some places at once. Where three of a word never do,
+/// the word is not there, and nobody has to read it. A search makes them for what it had to read, so they cost nothing
+/// while an agent works, and whoever changes something there removes them.
+namespace crucibled.marks
+
+/// So many places have their marks together.
+pub const SPAN: i64 = 256
+/// One bit for so many bytes of text times eight, which leaves most of them unset.
+priv const SHARE: u64 = 32
+priv const LEAST: u64 = 64
+priv const MOST: u64 = 65_536
+
+/// Marks that were made while the loop had sorted in so much.
+pub struct Made { pub sorted: u64, pub all: Vec<(i64, Vec<u8>)> }
+
+/// Which bit three bytes have among so many, which are a power of two.
+@inline(always)
+priv fn bit(three: u64, bits: u64) -> u64 { (three * 0x9E37_79B1 >> 20) & (bits - 1) }
+
+/// How many bytes the marks of so much text take.
+fn size(text: u64) -> u64 {
+    let size = LEAST
+    while size < MOST && size * SHARE < text { size *= 2 }
+    size
+}
+
+/// Of all of these texts, which are plain.
+pub fn of(texts: bsqlite.RowSet, column: u64) -> Vec<u8> {
+    let length = 0u64
+    for i in 0..texts.len() { if texts.cell(i, column) is .Some(cell) && cell is .Text(it) { length += it.len() } }
+    if length == 0 { return [] }
+    let marks: Vec<u8> = Vec.filled(size(length), 0u8)
+    for i in 0..texts.len() { if texts.cell(i, column) is .Some(cell) && cell is .Text(it) { add(mut marks, it) } }
+    marks
+}
+
+fn add(mut marks: Vec<u8>, text: [u8]) {
+    let bits = marks.len() * 8
+    let (three, before) = (0u64, 0u64)
+    for it in text {
+        three = three >> 8 | it.to_u64() << 16
+        before += 1
+        if before < 3 { continue }
+        let at = bit(three, bits)
+        marks[at / 8] |= 1u8 << (at % 8).to_u8()
+    }
+}
+
+/// Whether a word could be there. A short one always could.
+pub fn may_have(marks: [u8], word: str) -> bool {
+    if marks.len() == 0 { return false }
+    let word: [u8] = word
+    if word.len() < 3 { return true }
+    let bits = marks.len() * 8
+    for i in 2..word.len() {
+        let at = bit(word[i - 2].to_u64() | word[i - 1].to_u64() << 8 | word[i].to_u64() << 16, bits)
+        if marks[at / 8] & 1u8 << (at % 8).to_u8() == 0 { return false }
+    }
+    true
+}
+
+test "marks say where a word cannot be" {
+    let marks: Vec<u8> = Vec.filled(size(10_000), 0u8)
+    assert marks.len() == 512 && size(1) == LEAST && size(99_999_999) == MOST
+    add(mut marks, "the window was painted, größe and all")
+    add(mut marks, "ab")
+    assert may_have(marks, "window") && may_have(marks, "größe") && may_have(marks, "xy") && may_have(marks, "ndow was")
+    assert !may_have(marks, "windows") && !may_have(marks, "nothere") && !may_have([], "window") && !may_have([], "xy")
+}

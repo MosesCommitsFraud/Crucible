@@ -1,0 +1,235 @@
+/// What Windows says about the computer itself.
+namespace crucibled.win
+
+/// How busy the processors are over a short while, in percent.
+pub fn busy(milliseconds: i64) -> u64 needs { Sys, std.sys.Clock } {
+    let before = times()
+    std.time.sleep(std.time.millis(milliseconds))
+    let after = times()
+    let (idle, all) = (after.0.saturating_sub(before.0), after.1.saturating_sub(before.1))
+    if all == 0 { 0 } else { (all.saturating_sub(idle) * 100 + all / 2) / all }
+}
+
+/// So long they had nothing to do, of so long.
+priv fn times() -> (u64, u64) needs { Sys } {
+    let (idle, kernel, user): (u64, u64, u64) = (0, 0, 0)
+    let _ = Sys.system_times(mut idle, mut kernel, mut user)
+    // The time of the kernel has the idle one in it.
+    (idle, kernel + user)
+}
+
+/// How much memory is used, and how much there is.
+pub fn main_memory() -> (u64, u64) needs { Sys } {
+    let all: Vec<u64> = Vec.filled(8, 0u64)
+    all[0] = 64
+    if Sys.memory(mut all) == 0 { return (0, 0) }
+    (all[1].saturating_sub(all[2]), all[1])
+}
+
+/// For how many seconds it has been on.
+pub fn up() -> u64 needs { Sys } { Sys.ticks() / 1000 }
+
+pub fn processors() -> u64 needs { Sys } {
+    let all: Vec<u64> = Vec.filled(6, 0u64)
+    Sys.system_info(mut all)
+    all[4] & 0xFFFF_FFFF
+}
+
+/// What this Windows is called.
+pub fn system() -> str needs { Sys } {
+    let path = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"
+    let name = registered(path, "ProductName") ?? "Windows"
+    let build = std.text.parse_u64(registered(path, "CurrentBuildNumber") ?? "0") catch { std.Malformed { .. } | std.Overflow { .. } => 0 }
+    // Windows 11 still calls itself 10 there.
+    if build >= 22_000 { std.text.replace(name, "Windows 10 ", "Windows 11 ") } else { name }
+}
+
+/// A text from the registry of the computer.
+priv fn registered(path: str, wanted: str) -> Option<str> needs { Sys } {
+    let key: u64 = 0
+    if Sys.open_key(MACHINE, std.sys.utf8_to_utf16_nul(path), 0, 0x2_0019, mut key) != 0 { return .None }
+    defer { let _ = Sys.close_key(key) }
+    for index in 0..4096 {
+        let (name, data): (Vec<u16>, Vec<u16>) = (Vec.filled(256, 0u16), Vec.filled(4096, 0u16))
+        let (kind, name_length, length): (u32, u32, u32) = (0, 256, 8190)
+        let said = Sys.value(key, index.to_u32(), mut name, mut name_length, .None, mut kind, mut data, mut length)
+        // Others may be longer than what is wanted.
+        if said == 234 { continue }
+        if said != 0 { return .None }
+        if kind == 1 && text_of(name) == wanted { return .Some(text_of(data)) }
+    }
+    .None
+}
+
+/// A drive that stays in the computer.
+pub struct Volume { pub at: str, pub label: str, pub free: u64, pub total: u64 }
+
+pub fn volumes() -> Vec<Volume> needs { Sys } {
+    let all: Vec<Volume> = []
+    let name: Vec<u16> = Vec.filled(261, 0u16)
+    let find = Sys.first_volume(mut name, 261)
+    if find == NO_HANDLE { return all }
+    loop {
+        // One without a place is not to be seen anywhere, and one that can be taken out does not count.
+        let (places, needed): (Vec<u16>, u32) = (Vec.filled(4096, 0u16), 0)
+        if Sys.drive_kind(name) == 3 && Sys.volume_places(name, mut places, 4096, mut needed) != 0 {
+            let label: Vec<u16> = Vec.filled(261, 0u16)
+            if Sys.volume(name, mut label, 261, .None, .None, .None, .None, 0) != 0 {
+                let begin = 0u64
+                while places[begin] != 0 {
+                    let end = begin
+                    while places[end] != 0 { end += 1 }
+                    let place: Vec<u16> = places[begin..end + 1].to_vec()
+                    let (free, total, rest): (Vec<u64>, Vec<u64>, Vec<u64>) = ([0], [0], [0])
+                    let _ = Sys.free_space(place, mut free, mut total, mut rest)
+                    if total[0] > 0 { all.push(Volume { at: text_of(place), label: std.text.trim(text_of(label)).clone(), free: free[0], total: total[0] }) }
+                    begin = end + 1
+                }
+            }
+        }
+        let again: Vec<u16> = Vec.filled(261, 0u16)
+        if Sys.next_volume(find, mut again, 261) == 0 { break }
+        name = again
+    }
+    let _ = Sys.end_volumes(find)
+    all
+}
+
+/// How much is free for this user on the drive of a folder, and how much it has.
+pub fn room(folder: str) -> (u64, u64) needs { Sys } {
+    let (free, total, all): (Vec<u64>, Vec<u64>, Vec<u64>) = ([0], [0], [0])
+    if Sys.free_space(wide(folder), mut free, mut total, mut all) == 0 { (0, 0) } else { (free[0], total[0]) }
+}
+
+/// One card as Windows lists it, in bytes.
+priv const CARD: u64 = 1352
+
+/// The names and addresses of the network cards that are real and connected. Everything that Windows puts between a card
+/// and a program is listed with the same number, so what is there more than once does not count.
+pub fn cards() -> Vec<(str, str)> needs { Sys } {
+    let table: u64 = 0
+    if Sys.interfaces(mut table) != 0 || table == 0 { return [] }
+    let length = number(copied(table, 8), 0, 4) * CARD
+    let rows = copied(table + 8, length)
+    Sys.free_table(raw(table))
+    let (found, ids, used): (Vec<(str, str)>, Vec<str>, Vec<u64>) = ([], [], with_addresses())
+    for i in 0..length / CARD {
+        let at = i * CARD
+        let connected = number(rows, at + 1192, 8) + number(rows, at + 1200, 8) > 0 && number(rows, at + 1164, 4) != 2
+        if !connected || number(rows, at + 1056, 4) == 0 { continue }
+        ids.push(hex_of(rows, at + 16, 12))
+        let address: Vec<str> = []
+        for k in 0..6u64 { address.push(hex(rows.byte(at + 1060 + k))) }
+        let letters: Vec<u16> = []
+        for k in 0..257u64 { letters.push(number(rows, at + 28 + k * 2, 2).to_u16()) }
+        found.push((text_of(letters), if used.contains(number(rows, at + 8, 4)) { std.text.join(address, ":") } else { "" }))
+    }
+    let real: Vec<(str, str)> = []
+    for i in 0..found.len() { if found[i].1 != "" && ids.filter({ it => it == ids[i] }).len() == 1 { real.push(found[i].clone()) } }
+    real
+}
+
+/// The numbers of the cards that TCP/IP uses. A radio for game controllers is a card too.
+priv fn with_addresses() -> Vec<u64> needs { Sys } {
+    let all: Vec<u64> = []
+    let length: u32 = 262_144
+    let room = held_words(Vec.filled(32_768, 0u64)) catch { Refused { .. } => return all }
+    if Sys.addresses(0, 14, .None, raw(room), mut length) == 0 {
+        let at = room
+        while at != 0 {
+            let one = copied(at, 16)
+            all.push(number(one, 4, 4))
+            at = number(one, 8, 8)
+        }
+    }
+    let_go(room)
+    all
+}
+
+/// What lies there in the memory of Windows.
+priv fn copied(at: u64, length: u64) -> std.bytes.Bytes needs { Sys } {
+    let all = std.bytes.Bytes.zeroed(length)
+    if length > 0 { let _ = Sys.copy_out(mut all.slice_mut(0, length), raw(at), std.ffi.CSize.from_u64(length)) }
+    all
+}
+
+/// A number with its lowest byte first.
+priv fn number(from: std.bytes.Bytes, at: u64, bytes: u64) -> u64 {
+    let all = 0u64
+    for i in 0..bytes { all = all | from.byte(at + i).to_u64() << (i * 8) }
+    all
+}
+
+fn hex(it: u8) -> str {
+    let digits = "0123456789abcdef"
+    let (high, low) = (it.to_u64() >> 4, it.to_u64() & 15)
+    "${digits[high..high + 1]}${digits[low..low + 1]}"
+}
+
+priv fn hex_of(from: std.bytes.Bytes, at: u64, bytes: u64) -> str {
+    let all = ""
+    for i in 0..bytes { all.push(hex(from.byte(at + i))) }
+    all
+}
+
+/// Whether nothing on this computer listens on this port.
+pub fn is_free(port: u16) -> bool needs { Sys } {
+    let about: Vec<u64> = Vec.filled(64, 0u64)
+    if Sys.begin_network(0x0202, mut about) != 0 { return false }
+    let socket = Sys.socket(2, 1, 6, .None, 0, 0x81)
+    if socket == NO_HANDLE { return false }
+    let (high, low) = (port.to_u64() >> 8, port.to_u64() & 0xFF)
+    let free = Sys.take_port(socket, [2 | high << 16 | low << 24 | 0x0100_007F << 32, 0], 16) == 0
+    let _ = Sys.close_socket(socket)
+    free
+}
+
+/// What the computer runs on and whether somebody is there. What is not known counts as no.
+@derive(Copy)
+pub struct Power { pub battery: bool = false, pub saves: bool = false, pub locked: bool = false }
+
+pub fn power() -> Power needs { Sys } {
+    let said: Vec<u8> = Vec.filled(12, 0u8)
+    let known = Sys.power(mut said) != 0
+    Power { battery: known && said[0] == 0, saves: known && said[3] == 1, locked: is_screen_locked() }
+}
+
+priv fn is_screen_locked() -> bool needs { Sys } {
+    let (at, length): (u64, u32) = (0, 0)
+    if Sys.session(0, 0xFFFF_FFFF, 25, mut at, mut length) == 0 || at == 0 { return false }
+    defer Sys.free_session(raw(at))
+    if length < 20 { return false }
+    let said = copied(at, 20)
+    // The first form of the answer, a session that somebody sits at, and its lock. One without a screen, like that of a
+    // service, is never locked.
+    number(said, 0, 4) == 1 && number(said, 12, 4) == 0 && number(said, 16, 4) == 0
+}
+
+test "Windows says how the computer is" {
+    provide { crucibled.win.Sys, std.sys.Host } {
+        let (used, total) = main_memory()
+        assert total > 0 && used <= total && processors() > 0 && up() > 0 && busy(20) <= 100
+        assert std.text.starts_with(system(), "Windows")
+        let (free, all) = room("C:\\Windows")
+        assert all > 0 && free <= all && room("C:\\not there at all").1 == 0
+        for it in volumes() { assert it.free <= it.total && std.text.ends_with(it.at, "\\") }
+        for it in cards() { assert it.1.len() == 17 }
+        let _ = power()
+    }
+}
+
+test "a port that somebody listens on is not free" {
+    provide { crucibled.win.Sys } {
+        let port: u16 = 0
+        // Nobody has all of them.
+        for it in 49_200u64..49_300u64 { if port == 0 && is_free(it.to_u16()) { port = it.to_u16() } }
+        assert port > 0
+        let about: Vec<u64> = Vec.filled(64, 0u64)
+        let _ = Sys.begin_network(0x0202, mut about)
+        let socket = Sys.socket(2, 1, 6, .None, 0, 0x81)
+        let (high, low) = (port.to_u64() >> 8, port.to_u64() & 0xFF)
+        assert Sys.take_port(socket, [2 | high << 16 | low << 24 | 0x0100_007F << 32, 0], 16) == 0
+        assert !is_free(port)
+        let _ = Sys.close_socket(socket)
+    }
+}

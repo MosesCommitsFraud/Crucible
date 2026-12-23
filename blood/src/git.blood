@@ -1,0 +1,263 @@
+/// The installed Git. Everything goes through it, so the user's hooks, settings and sign-ins apply as in a terminal.
+namespace crucibled.git
+
+/// One call of Git in a folder.
+pub struct Ask {
+    pub folder: str,
+    pub arguments: Vec<str>,
+    /// Besides what every call gets.
+    pub environment: Vec<str> = [],
+    pub input: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+pub shareable service Git {
+    /// Answers all of them, at the same time. Those that say more than `most` bytes are ended.
+    fn answer(asks: Vec<Ask>, most: u64) -> Vec<crucibled.win.Ran> fails { crucibled.Refusal };
+    /// The same for one that may start hooks. Meanwhile, `underway` knows what they do and say.
+    fn follow(ask: Ask, thread: str) -> crucibled.win.Ran fails { crucibled.Refusal };
+    /// What a commit or a push of this thread is at, if there is one.
+    fn underway(thread: str) -> Option<crucibled.hooks.Underway>;
+    /// Says what one is at from now on, or that there is none any more.
+    fn mark(thread: str, now: Option<crucibled.hooks.Underway>);
+    /// How one is started by somebody who wants to hear what it says meanwhile.
+    fn order(ask: Ask) -> crucibled.win.Order;
+    /// Where files may be that are needed for a moment.
+    fn scratch() -> str;
+    /// What programs are told of the world here.
+    fn environment() -> Vec<str>;
+}
+
+/// Where it is and what it is told of the world.
+pub struct Installed { priv program: str, priv environment: Vec<str>, priv everything: Vec<str>, priv nowhere: str, priv scratch: str, priv ways: std.sync.Mutex<std.Map<str, crucibled.hooks.Underway>> }
+
+/// Most of these would point to another repository. They are set if the daemon was started from a hook.
+priv fn strange() -> Vec<str> { [
+    "git_dir", "git_work_tree", "git_index_file", "git_prefix", "git_common_dir", "git_object_directory",
+    "git_alternate_object_directories", "lc_all", "git_terminal_prompt", "git_optional_locks",
+    // Git Bash sets it, and Git then believes that it finds its own tools in PATH.
+    "msystem",
+] }
+
+/// Looks for it. `nowhere` is a folder that is in no way of anybody.
+pub fn Installed.find(nowhere: str) -> Installed needs { std.sys.Env, std.sys.Fs } {
+    let environment: Vec<str> = []
+    let everything: Vec<str> = []
+    let strange = strange()
+    let program = "git.exe"
+    for (name, value) in std.sys.Env.vars() {
+        let small = std.text.lower(name)
+        everything.push("$name=$value")
+        if strange.contains(small) { continue }
+        environment.push("$name=$value")
+        if small != "path" { continue }
+        for place in std.text.split(value, ";") {
+            let file = "${std.text.trim(place)}\\git.exe"
+            if !std.path.OsPath.from_str(file).is_absolute() || !(std.sys.Fs.exists(file) catch { std.sys.IoError { .. } => false }) { continue }
+            program = file.clone()
+            // The one that is found first often only starts another one, which takes a fifth of the time.
+            if std.text.ends_with(std.text.lower(file), "\\cmd\\git.exe") {
+                let itself = "${file[0..file.len() - 12]}\\mingw64\\bin\\git.exe"
+                if std.sys.Fs.exists(itself) catch { std.sys.IoError { .. } => false } { program = itself }
+            }
+            break
+        }
+    }
+    // Some of what it says is compared here, nobody could answer a question, and a look must not lock the index: a
+    // commit of the user or of an agent at the same moment would fail.
+    environment.append_move(["LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0"])
+    Installed { program, environment, everything, nowhere: nowhere.clone(), scratch: std.sys.Env.var("TEMP") ?? "C:\\Windows\\Temp", ways: std.sync.Mutex.new(std.Map.new()) }
+}
+
+/// Long enough for a large repository on a slow disk. A filter, a helper or a drive in the network that never answers
+/// must not hold up anything for good.
+priv const LONGEST: u64 = 600_000
+/// Getting many files takes as long as it takes, so this is only for what hangs.
+priv const LONGEST_FOR_FILES: u64 = 7_200_000
+priv fn for_files() -> Vec<str> { ["fetch", "worktree", "submodule", "switch", "bundle"] }
+
+/// All of it is in memory, so more than this is an error.
+pub const MOST: u64 = 1_073_741_824
+
+priv fn Installed.order(i: Installed, it: Ask) -> crucibled.win.Order {
+    // Unless it is told to, Git passes over files whose path is longer than Windows once allowed, without failing. They
+    // would count as saved then.
+    let arguments: Vec<str> = ["-C", it.folder.clone(), "-c", "core.longpaths=true"]
+    arguments.append_cloned(it.arguments)
+    let environment = i.environment.clone()
+    environment.append_cloned(it.environment)
+    crucibled.win.Order { line: std.sys.win_build_command_line(i.program, arguments), folder: i.nowhere.clone(), environment, input: it.input.clone() }
+}
+
+priv fn note(ways: std.sync.Mutex<std.Map<str, crucibled.hooks.Underway>>, thread: str, now: crucibled.hooks.Underway) {
+    ways.with { mut it => if it.contains(thread) { it.insert(thread.clone(), now.clone()) } }
+}
+
+priv fn Installed.close(move g: Installed) {
+    let Installed { ways, .. } = move g
+    let _ = std.sync.Mutex.into_inner(move ways)
+}
+
+pub layer Real(move installed: Installed): Git needs { crucibled.win.Sys, std.sys.Clock, std.sys.Fs } {
+    defer Installed.close(move installed)
+    fn scratch() -> str { installed.scratch.clone() }
+    fn environment() -> Vec<str> { installed.everything.clone() }
+    fn order(ask: Ask) -> crucibled.win.Order { installed.order(ask) }
+    fn answer(asks: Vec<Ask>, most: u64) -> Vec<crucibled.win.Ran> fails { crucibled.Refusal } {
+        let longest = LONGEST
+        let slow = for_files()
+        let orders: Vec<crucibled.win.Order> = []
+        for it in asks {
+            for argument in it.arguments { if slow.contains(argument) { longest = LONGEST_FOR_FILES } }
+            orders.push(installed.order(it))
+        }
+        try { crucibled.win.run(orders, crucibled.win.Limits { milliseconds: longest, bytes: most })? } catch {
+            crucibled.win.Refused { what, code } => fail trouble("could not run git: $what failed with $code"),
+        }
+    }
+    fn underway(thread: str) -> Option<crucibled.hooks.Underway> { installed.ways.with { mut it => it.get_cloned(thread) } }
+    fn mark(thread: str, now: Option<crucibled.hooks.Underway>) {
+        installed.ways.with { mut it => if now is .Some(now) { it.insert(thread.clone(), now.clone()) } else { let _ = it.remove(thread) } }
+    }
+    fn follow(ask: Ask, thread: str) -> crucibled.win.Ran fails { crucibled.Refusal } {
+        let trace = "${installed.scratch}\\crucible-${crucibled.win.Sys.own_id()}-$thread.trace"
+        defer { std.sys.Fs.remove(trace) catch { std.sys.IoError { .. } => () } }
+        let order = installed.order(ask)
+        order.environment.push("GIT_TRACE2_EVENT=$trace")
+        let listener = crucibled.hooks.Listener.new()
+        let complains = true
+        let all = try {
+            crucibled.win.listen([order], crucibled.win.Limits { milliseconds: LONGEST, bytes: MOST }, crucibled.hooks.LOOK) { said =>
+                // It gets both in turn.
+                complains = !complains
+                let written = std.sys.Fs.read(trace) catch { std.sys.IoError { .. } => [] }
+                listener.hear(said, complains, written, std.sys.Clock.wall().ns.to_u64() / 1_000_000)
+                note(installed.ways, thread, listener.now)
+                true
+            }?
+        } catch { crucibled.win.Refused { what, code } => fail trouble("could not run git: $what failed with $code") }
+        for it in move all {
+            it.fits()?
+            return it
+        }
+        fail trouble("could not run git")
+    }
+}
+
+/// Something went wrong that nobody has words of their own for.
+pub fn trouble(message: str) -> crucibled.Refusal { crucibled.Refusal { kind: "conflict", message: message.clone() } }
+
+pub fn all(folder: str, calls: Vec<Vec<str>>) -> Vec<crucibled.win.Ran> needs { Git } fails { crucibled.Refusal } {
+    let ran = Git.answer(calls.map { it => Ask { folder: folder.clone(), arguments: it.clone() } }, MOST)?
+    for it in ran { it.fits()? }
+    ran
+}
+
+pub fn run(folder: str, arguments: Vec<str>) -> crucibled.win.Ran needs { Git } fails { crucibled.Refusal } {
+    one(Ask { folder: folder.clone(), arguments: arguments.clone() })?
+}
+
+pub fn one(move ask: Ask) -> crucibled.win.Ran needs { Git } fails { crucibled.Refusal } {
+    for it in move Git.answer([ask], MOST)? {
+        it.fits()?
+        return it
+    }
+    fail trouble("could not run git")
+}
+
+/// What it says if it does what it is asked, without the space around it.
+pub fn said(folder: str, arguments: Vec<str>) -> str needs { Git } fails { crucibled.Refusal } { run(folder, arguments)?.text()? }
+
+/// The same for a question that has no answer sometimes.
+pub fn found(folder: str, arguments: Vec<str>) -> Option<str> needs { Git } fails { crucibled.Refusal } {
+    let ran = run(folder, arguments)?
+    if ran.went() { .Some(ran.text()?) } else { .None }
+}
+
+/// Whether it says yes.
+pub fn holds(folder: str, arguments: Vec<str>) -> bool needs { Git } fails { crucibled.Refusal } { run(folder, arguments)?.went() }
+
+priv fn crucibled.win.Ran.fits(r: crucibled.win.Ran) fails { crucibled.Refusal } {
+    if !r.whole { fail trouble("git gave more than fits into memory") }
+}
+
+pub fn crucibled.win.Ran.went(r: crucibled.win.Ran) -> bool { r.code == 0 }
+
+/// Fails if Git did.
+pub fn crucibled.win.Ran.done(r: crucibled.win.Ran) fails { crucibled.Refusal } {
+    if r.code == 0 { return }
+    let said = std.text.trim(std.text.from_utf8_lossy(r.errors.view_of()))
+    fail if said == "" { trouble("git failed: exit code: ${r.code}") } else { trouble("git: $said") }
+}
+
+/// All it said, as it said it.
+pub fn crucibled.win.Ran.whole_text(r: crucibled.win.Ran) -> str fails { crucibled.Refusal } {
+    r.done()?
+    std.text.from_utf8_lossy(r.out.view_of())
+}
+
+pub fn crucibled.win.Ran.text(r: crucibled.win.Ran) -> str fails { crucibled.Refusal } { std.text.trim(r.whole_text()?) }
+
+/// The names in a list that ends each with a zero.
+pub fn names(listed: str) -> Vec<str> { std.text.split(listed, "\0").filter { it => it != "" } }
+
+pub fn lines(text: str) -> Vec<str> {
+    if text == "" { return [] }
+    std.text.split(text, "\n").map { it => (std.text.strip_suffix(it, "\r") catch { std.NotFound { .. } => it.clone() }) }
+}
+
+/// What is before the first `mark` and what is behind it.
+pub fn cut(text: str, mark: str) -> Option<(str, str)> {
+    let at = std.text.find(text, mark) catch { std.NotFound { .. } => return .None }
+    .Some((text[0..at].clone(), text[at + mark.len()..text.len()].clone()))
+}
+
+pub fn is_id(text: str) -> bool {
+    text != "" && std.text.find_byte_from(text, 0, { it => !(it >= 48 && it <= 57 || it >= 97 && it <= 102 || it >= 65 && it <= 70) }) is .None
+}
+
+/// A number that Git writes, and nothing for what is none.
+pub fn number(text: str) -> u64 { std.text.parse_u64(text) catch { std.Malformed { .. } | std.Overflow { .. } => 0 } }
+
+/// One path from the top of the repository, whatever characters it has.
+pub fn at(path: str) -> str { ":(top,literal)$path" }
+
+/// Whether some folder above, or this one, has a repository. Asks nobody, so it costs nothing.
+pub fn in_repository(folder: str) -> bool needs { std.sys.Fs } { crucibled.git.top(folder) is .Some(_) }
+
+/// What the loop knows of the folders around those where agents work, and until when. It asks at the beginning and at the
+/// end of every turn, and Windows takes its time with each folder on the way up.
+pub struct Around { priv all: std.Map<str, (bool, u64)> }
+
+pub fn Around.new() -> Around { Around { all: std.Map.new() } }
+
+/// A repository around all of them hardly ever comes or goes, so that may be known for so many milliseconds.
+priv const KNOWN: u64 = 10_000
+
+/// The same as [[in_repository]]. The folder itself is always looked at.
+pub fn Around.has(mut a: Around, folder: str, now: u64) -> bool needs { crucibled.win.Sys } {
+    let at = crucibled.win.plain(folder)
+    if crucibled.win.is_there(std.path.join(at, ".git")) { return true }
+    if a.all.get_cloned(folder) is .Some((found, until)) && now < until && until <= now + KNOWN { return found }
+    let found = false
+    while !found {
+        let above = std.path.parent(at) catch { std.NotFound { .. } => break }
+        if above == at || above == "" { break }
+        at = above
+        found = crucibled.win.is_there(std.path.join(at, ".git"))
+    }
+    // Those of threads that are gone are not kept for ever.
+    a.all.retain { _, it => now < it.1 }
+    a.all.insert(folder.clone(), (found, now + KNOWN))
+    found
+}
+
+/// The innermost folder around this one with a repository.
+pub fn top(folder: str) -> Option<str> needs { std.sys.Fs } {
+    let at = crucibled.win.plain(folder)
+    loop {
+        if std.sys.Fs.exists(std.path.join(at, ".git")) catch { std.sys.IoError { .. } => false } { return .Some(at) }
+        let above = std.path.parent(at) catch { std.NotFound { .. } => return .None }
+        if above == at || above == "" { return .None }
+        at = above
+    }
+}

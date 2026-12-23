@@ -1,0 +1,352 @@
+/// Owns the state and the database, and answers for them.
+namespace crucibled.engine
+
+/// An account, and what the engine has to know of it.
+pub struct Member {
+    pub id: str,
+    /// The id of its program, such as `claude`.
+    pub kind: str,
+    pub steer: bool = false,
+    pub reads: bool = false,
+    pub fork: bool = false,
+    /// Whether nothing starts with it, and in which projects that is otherwise.
+    pub off: bool = false,
+    pub projects: std.Map<str, bool>,
+    /// Its program is being updated.
+    pub held: bool = false,
+}
+
+fn Member.goals(m: Member) -> crucibled.state.Goals {
+    match m.kind {
+        "codex" => .Always,
+        "claude" => .Resting,
+        _ => .Unknown,
+    }
+}
+
+pub linear struct Engine {
+    pub state: crucibled.state.State,
+    priv store: crucibled.store.Store,
+    folder: str,
+    /// The user's own folder.
+    pub home: str,
+    pub log: str,
+    /// What happened and was not told to the clients yet.
+    pub news: Vec<crucibled.store.Numbered>,
+    /// Something could not be stored, and nobody knows how much of it was. The daemon ends, and the next one reads
+    /// what there is.
+    pub broken: bool,
+    /// What is still to be done outside.
+    pub todo: Vec<crucibled.state.Effect>,
+    /// When the files of a thread are to be kept, now that a turn began or ended.
+    pub moments: Vec<Moment>,
+    /// What the terminals of threads and projects have to follow.
+    pub fates: Vec<Fate>,
+    /// The accounts a thread can be made with.
+    pub accounts: Vec<Member>,
+    /// What the user chose for models, texts and teams.
+    pub choices: crucibled.choices.Choices,
+    /// Messages that new threads begin with.
+    pub firsts: Vec<First>,
+    /// Folders that nobody needs any more.
+    pub trash: Vec<str>,
+    /// What tools showed and is not kept yet: the thread, the call and the pictures as base64.
+    pub shown: Vec<(str, str, Vec<str>)>,
+    /// What the tools of agents need.
+    pub own: crucibled.own.Own,
+    pub mcp: crucibled.mcp.Mcp,
+    /// The machines of the user as they are now.
+    pub machines: crucibled.machines.Described,
+    /// Worktrees that go with their threads.
+    pub dropped: Vec<crucibled.storage.Dropped>,
+    /// A turn has ended since builds were measured.
+    pub worked: bool,
+    ids: crucibled.model.Ids,
+}
+
+
+pub fn Engine.open(folder: str, log: str) -> Engine needs { std.sys.Fs, std.sys.Clock } fails { crucibled.store.Trouble } {
+    let store = crucibled.store.Store.open(folder, now())?
+    errdefer crucibled.store.Store.close(move store)
+    let state = store.load()?
+    Engine { state, store: move store, folder: folder.clone(), home: "", log: log.clone(), news: [], broken: false, todo: [], moments: [], fates: [], accounts: [], choices: crucibled.choices.Choices.open(folder), firsts: [], trash: [], shown: [], dropped: [], worked: false, own: crucibled.own.Own.open(folder), mcp: crucibled.mcp.Mcp.new(), machines: crucibled.machines.Described.none(), ids: crucibled.model.Ids.new() }
+}
+
+pub fn Engine.close(move e: Engine) needs { std.sys.Fs } {
+    let Engine { store, .. } = move e
+    crucibled.store.Store.close(move store)
+}
+
+/// Milliseconds since 1970.
+pub fn now() -> u64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.to_u64() / 1_000_000 }
+
+/// Reads something for those who run errands.
+pub fn Engine.rows(mut e: Engine, sql: str, given: Vec<bsqlite.OwnedVal>) -> std.Result<bsqlite.RowSet, str> needs { std.sys.Fs } { e.store.rows(sql, given) }
+
+/// Keeps marks of what was said, see [[crucibled.store.Store.mark]].
+pub fn Engine.mark(mut e: Engine, made: crucibled.marks.Made) -> u64 needs { std.sys.Fs } fails { crucibled.Refusal } {
+    try { e.store.mark(made)? } catch { crucibled.store.Trouble { why, .. } => fail internal(why) }
+}
+
+/// Uses a quiet moment, see [[crucibled.store.Store.write_back]].
+pub fn Engine.write_back(mut e: Engine) -> Option<u64> needs { std.sys.Fs, std.sys.Clock } {
+    if e.broken { return .None }
+    try { e.store.write_back(now())? } catch { crucibled.store.Trouble { why, .. } => {
+        crucibled.log.note(e.log, "could not bring the log into the database: $why")
+        .None
+    } }
+}
+
+/// Whether the file of the database stays as it is for now, so that it can be copied.
+pub fn Engine.hold_still(mut e: Engine, on: bool) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    try { e.store.hold_still(on)? } catch { crucibled.store.Trouble { why, .. } => fail internal(why) }
+}
+
+/// What is being said right now, for a search.
+pub fn Engine.unsorted(mut e: Engine) -> Vec<(i64, crucibled.model.Item)> needs { std.sys.Fs } fails { crucibled.Refusal } {
+    try { e.store.unsorted(e.state.working())? } catch { crucibled.store.Trouble { why, .. } => fail internal(why) }
+}
+
+pub fn Engine.seq(e: Engine) -> u64 { e.store.seq }
+
+priv fn internal(why: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: "database: $why" } }
+
+/// Carries out a command, once for each id. Returns the number of its last event.
+pub fn Engine.run(mut e: Engine, id: str, body: [u8]) -> u64
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    if e.broken { fail crucibled.Refusal.because(.Broken) }
+    let said = std.json.Cursor.new(body)
+    let name = said.field("command")?.as_str()?
+    let thread = said.opt_str(if name == "create_thread" { "id" } else { "thread" })?
+    if thread is .Some(it) { thread = .Some(crucibled.model.id(it)?) }
+    let given = crucibled.store.Given { id: crucibled.model.id(id)?, body: std.text.from_utf8_slice(body)?, thread }
+    match e.known(given)? {
+        .Same { seq } => return seq,
+        .Different => fail crucibled.conflict("this command id was already used for something else"),
+        .None => (),
+    }
+    if crucibled.state.orders(name) {
+        let order = std.json.decode<crucibled.state.Order>(given.body)?
+        let around = e.around(order)?
+        e.ids.renew()
+        let decision = e.state.follow(now(), mut e.ids, order, around)?
+        e.step(.Some(given), decision)?
+        return e.store.seq
+    }
+    if !crucibled.state.knows(name) { fail crucibled.unknown(name) }
+    let command = std.json.decode<crucibled.state.Command>(given.body)?
+    let looks: Option<str> = .None
+    let distrusts = ""
+    if command is .TrustProject { project, trusted } { if trusted { looks = .Some(project.clone()) } else { distrusts = crucibled.model.id(project)? } }
+    let command = e.placed(move command)?
+    let going: Option<crucibled.storage.Dropped> = if command is .DeleteThread { thread } { e.goes_with(crucibled.model.id(thread)?) } else { .None }
+    e.ids.renew()
+    let decision = e.state.decide(now(), mut e.ids, command)?
+    e.step(.Some(given), decision)?
+    if going is .Some(it) { e.dropped.push(it) }
+    let seq = e.store.seq
+    if looks is .Some(project) { e.look_at(crucibled.model.id(project)?)? }
+    // A resting agent would still use what it found there.
+    if distrusts != "" {
+        let theirs: Vec<str> = []
+        e.state.threads.for_each { id, kept => if kept.it.project == Option.Some(distrusts.clone()) { theirs.push(id.clone()) } }
+        for thread in move theirs { e.todo.push(crucibled.state.Effect.Close { thread }) }
+    }
+    seq
+}
+
+/// Carries out what nobody asked for.
+pub fn Engine.change(mut e: Engine, why: str, move command: crucibled.state.Command) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    e.ids.renew()
+    try {
+        let decision = e.state.decide(now(), mut e.ids, command)?
+        e.step(.None, decision)?
+    } catch {
+        crucibled.Refusal { message, .. } => crucibled.log.note(e.log, "$why: $message"),
+        std.Malformed { .. } => (),
+    }
+}
+
+pub fn Engine.order(mut e: Engine, why: str, move order: crucibled.state.Order) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    try { e.give(order)? } catch {
+        crucibled.Refusal { message, .. } => crucibled.log.note(e.log, "$why: $message"),
+        std.Malformed { .. } => (),
+        std.json.Bad { .. } => (),
+    }
+}
+
+fn Engine.member(e: Engine, thread: str) -> Option<Member> {
+    let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
+    for it in e.accounts { if it.id == kept.it.account { return .Some(it.clone()) } }
+    .None
+}
+
+/// What the rules need to know for an order besides the state. Says no where the thread's account cannot do it.
+priv fn Engine.around(mut e: Engine, order: crucibled.state.Order) -> crucibled.state.Around
+    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.Malformed } {
+    let around = crucibled.state.Around {}
+    match order {
+        .Send { thread, .. } | .Compact { thread } => {
+            let thread = crucibled.model.id(thread)?
+            let project: Option<str> = if e.state.threads.get_view(thread) is .Some(kept) { kept.it.project.clone() } else { .None }
+            if e.member(thread) is .Some(it) {
+                let off = it.off
+                if project is .Some(project) && it.projects.get_cloned(project) is .Some(on) { off = !on }
+                if off { fail crucibled.Refusal.because(.AccountOff) }
+                if it.held { fail crucibled.Refusal.because(.Updating) }
+                around.steer = it.steer
+                around.reads = it.reads
+                around.goals = it.goals()
+            }
+            if project is .Some(project) { e.look_at(project)? }
+        },
+        .GoBack { thread, turn } => if turn is .Some(_) { e.in_conversation(mut around, crucibled.model.id(thread)?)? },
+        .Fork { id, thread, branch, .. } => {
+            let thread = crucibled.model.id(thread)?
+            e.in_conversation(mut around, thread)?
+            if branch is .Some(_) {
+                let project = if e.state.threads.get_view(thread) is .Some(kept) { kept.it.project.clone() ?? "" } else { "" }
+                let .Some(of) = e.state.projects.get_view(project) else { fail crucibled.Refusal.because(.NoWorktree) }
+                around.workdir = .Some(e.place_of_tree(crucibled.model.id(id)?, of.it.root))
+            }
+        },
+        .MergeBack { thread } => {
+            let thread = crucibled.model.id(thread)?
+            let since = if e.state.threads.get_view(thread) is .Some(kept) { kept.it.created } else { 0 }
+            let (turns, items) = e.said(thread)
+            around.story = story_since(turns, items, since)
+        },
+        _ => (),
+    }
+    around
+}
+
+/// Gives an order that comes from nobody but the daemon.
+fn Engine.give(mut e: Engine, move order: crucibled.state.Order) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.Malformed, std.json.Bad } {
+    let around = e.around(order)?
+    e.ids.renew()
+    let decision = e.state.follow(now(), mut e.ids, order, around)?
+    e.step(.None, decision)?
+}
+
+/// With what was said in a thread whose agent can go on from any point of it.
+priv fn Engine.in_conversation(mut e: Engine, mut around: crucibled.state.Around, thread: str) needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if !e.state.threads.contains(thread) { fail crucibled.Refusal.because(.NoThread) }
+    if !(e.member(thread) is .Some(it) && it.fork) { fail crucibled.Refusal.because(.NoWayBack) }
+    let (turns, items) = e.said(thread)
+    around.turns = turns
+    around.items = items
+}
+
+priv fn Engine.known(mut e: Engine, given: crucibled.store.Given) -> crucibled.store.Receipt
+    needs { std.sys.Fs } fails { crucibled.Refusal } {
+    try { e.store.receipt(given.id, given.body)? } catch { crucibled.store.Trouble { why, .. } => fail internal(why) }
+}
+
+/// A thread without a project gets an empty folder.
+priv fn Engine.placed(e: Engine, move command: crucibled.state.Command) -> crucibled.state.Command
+    needs { std.sys.Fs } fails { crucibled.Refusal, std.Malformed } {
+    match move command {
+        .CreateThread { id, project, account, workdir, branch, base, origin, beside, remote, model, effort, mode } => {
+            if (e.accounts.find_index { it => it.id == account }) is .None { fail crucibled.Refusal.because(.NoAccount) }
+            if beside is .Some(it) {
+                let theirs = e.state.threads.get_view(crucibled.model.id(it)?)
+                if theirs is .Some(kept) && kept.it.branch is .Some(_) {
+                    workdir = kept.it.workdir.clone()
+                    branch = kept.it.branch.clone()
+                    base = kept.it.base.clone()
+                } else { fail crucibled.Refusal.because(.NoWorktree) }
+            } else if branch is .Some(_) {
+                let root: Option<str> = if project is .Some(it) && e.state.projects.get_view(crucibled.model.id(it)?) is .Some(kept) { .Some(kept.it.root.clone()) } else { .None }
+                let .Some(root) = root else { fail crucibled.invalid("a worktree needs a project") }
+                workdir = e.place_of_tree(crucibled.model.id(id)?, root)
+            } else if project is .None && workdir == "" {
+                workdir = e.free_folder(crucibled.model.id(id)?)?
+            }
+            .CreateThread { id, project, account, workdir, branch, base, origin, beside, remote, model, effort, mode }
+        },
+        other => other,
+    }
+}
+
+/// Trust was given to a folder, not to whatever may take its place later.
+fn Engine.look_at(mut e: Engine, project: str) needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Some(kept) = e.state.projects.get_view(project) else { return }
+    // A folder that is not there, such as one on a drive, may come back as it was.
+    let folder = try {
+        let found = std.sys.Fs.stat(kept.it.root)?
+        "${found.dev}-${found.inode_hi}-${found.inode}"
+    } catch { std.sys.IoError { .. } => return }
+    let decision = e.state.look_at(project, folder)
+    e.step(.None, decision)?
+}
+
+/// Stores what happened, and only then lets it count.
+fn Engine.step(mut e: Engine, given: Option<crucibled.store.Given>, move decision: crucibled.state.Decision)
+    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let crucibled.state.Decision { events, effects } = e.state.finished(now(), decision)
+    if given is .None && events.len() == 0 {
+        for it in move effects { e.todo.push(it) }
+        return
+    }
+    let written = events.map { it => it.write() }
+    let seq = e.store.seq
+    try { e.store.commit(now(), given, events, written)? } catch {
+        crucibled.store.Trouble { why, .. } => {
+            crucibled.log.note(e.log, "could not store: $why")
+            e.broken = true
+            fail internal(why)
+        },
+    }
+    let at = 0u64
+    for event in move events {
+        if event is .Turn(turn) {
+            // One that a user began is kept before its agent hears of it.
+            let begins = turn.on_its_own && !turn.compacts && !(e.state.turns.get_view(turn.thread) is .Some(last) && last.it.id == turn.id)
+            if begins { e.moments.push(Moment { thread: turn.thread.clone(), turn: turn.id.clone(), ends: false }) }
+            if turn.ended is .Some(_) { e.worked = true }
+            if turn.ended is .Some(_) { e.moments.push(Moment { thread: turn.thread.clone(), turn: turn.id.clone(), ends: true }) }
+        }
+        match event {
+            .Thread(it) => {
+                let was = if e.state.threads.get_view(it.id) is .Some(kept) { kept.it.state } else { crucibled.model.ThreadState.Active }
+                if it.state == .Archived { e.fates.push(.Left { thread: it.id.clone() }) }
+                if it.state == .Settled && was != .Settled { e.fates.push(.Settled { thread: it.id.clone() }) }
+            },
+            .ThreadRemoved { id } => e.fates.push(.Left { thread: id.clone() }),
+            .ProjectRemoved { id } => e.fates.push(.Gone { project: id.clone() }),
+            _ => (),
+        }
+        e.state.apply(move event, written[at].record.clone())
+        at += 1
+        e.news.push(crucibled.store.Numbered { seq: seq + at, event: written[at - 1].event.clone() })
+    }
+    for it in move effects { e.todo.push(it) }
+}
+
+/// Until [[Engine.store_all]], everything that happens is stored at once, which takes much less time. Nothing of it may
+/// leave this computer or be told to anybody meanwhile. Gives what that needs.
+pub fn Engine.gather_up(mut e: Engine) -> u64 {
+    e.store.gather_up()
+    e.news.len()
+}
+
+pub fn Engine.store_all(mut e: Engine, told: u64) needs { std.sys.Fs, std.sys.Clock } {
+    if !e.broken {
+        try { return e.store.store_all()? } catch { crucibled.store.Trouble { why, .. } => crucibled.log.note(e.log, "could not store: $why") }
+        e.broken = true
+    }
+    // It did not happen.
+    e.news.truncate(told)
+}
+
+/// How a client begins: with the events it missed, or with everything.
+pub enum Begun { Resumed { seq: u64, missed: Vec<crucibled.store.Numbered> }, Snapshot { seq: u64 } }
+
+pub fn Engine.begin(mut e: Engine, after: Option<u64>) -> Begun needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if after is .Some(known) {
+        let missed = try { e.store.after(known)? } catch { crucibled.store.Trouble { why, .. } => fail internal(why) }
+        if missed is .Some(missed) { return .Resumed { seq: e.store.seq, missed } }
+    }
+    .Snapshot { seq: e.store.seq }
+}

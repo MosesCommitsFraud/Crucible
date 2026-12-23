@@ -1,0 +1,215 @@
+/// The text of tables, one row a line, and of the files of LibreOffice, whose texts have the same signs as its tables.
+namespace crucibled.documents
+
+/// The columns of a row up to here are kept apart where they are empty.
+priv const COLUMNS: u64 = 256
+/// So often a cell or a row that repeats is written.
+priv const TIMES: u64 = 64
+
+fn excel(mut file: crucibled.markup.Archive) -> Option<str> {
+    let .Some(book) = file.read("xl/workbook.xml") else { return .None }
+    let known = links(mut file, "xl/", "workbook.xml")
+    let texts = shared(file.read("xl/sharedStrings.xml") ?? "")
+    let days = dates(file.read("xl/styles.xml") ?? "")
+    let (text, since_1904, all) = ("", false, crucibled.markup.parts(book))
+    while all.next() is .Some(part) {
+        let .Open(tag) = part else { continue }
+        if tag.name == "workbookPr" { since_1904 = tag.get("date1904") is .Some(it) && (it == "1" || it == "true") }
+        if tag.name != "sheet" { continue }
+        let .Some(id) = tag.prefixed("id") else { continue }
+        let .Some(path) = known.get_cloned(id) else { continue }
+        let .Some(sheet) = file.read(path) else { continue }
+        text.push("# ${tag.get("name") ?? ""}\n\n")
+        rows(sheet, texts, days, since_1904, mut text)
+        text.push("\n")
+    }
+    .Some(text)
+}
+
+/// The texts that cells name by their number.
+priv fn shared(move xml: str) -> Vec<str> {
+    let (texts, words, aloud, all) = (std.Vec.new<str>(), false, false, crucibled.markup.parts(move xml))
+    while all.next() is .Some(part) {
+        match part {
+            // How to say it stands beside the word itself.
+            .Open(tag) => if tag.name == "si" { texts.push("") } else if tag.name == "t" { words = true } else if tag.name == "rPh" { aloud = true },
+            .Close(name) => if name == "t" { words = false } else if name == "rPh" { aloud = false },
+            .Text(said) => if words && !aloud && texts.len() > 0 { texts[texts.len() - 1].push(said) },
+        }
+    }
+    texts
+}
+
+/// Whether each style shows its number as a date.
+priv fn dates(move xml: str) -> Vec<bool> {
+    let (own, styles, cells, all) = (std.Vec.new<str>(), std.Vec.new<bool>(), false, crucibled.markup.parts(move xml))
+    while all.next() is .Some(part) {
+        match part {
+            .Open(tag) => if tag.name == "numFmt" {
+                if is_date(std.text.lower(tag.get("formatCode") ?? "")) && tag.get("numFmtId") is .Some(id) { own.push(id) }
+            } else if tag.name == "cellXfs" { cells = true } else if tag.name == "xf" && cells {
+                let id = tag.get("numFmtId") ?? ""
+                styles.push(["14", "15", "16", "17", "22"].any({ it => it == id }) || own.contains(id))
+            },
+            .Close(name) => if name == "cellXfs" { cells = false },
+            .Text(_) => (),
+        }
+    }
+    styles
+}
+
+/// Whether a format shows a day. Words in quotes and brackets are no part of that.
+priv fn is_date(code: str) -> bool {
+    let end = 0u8
+    for i in 0..code.len() {
+        let it = code.byte(i)
+        if end != 0 { if it == end { end = 0 } } else if it == 0x22 { end = 0x22 } else if it == '[' { end = ']' } else if it == 'y' || it == 'd' { return true }
+    }
+    false
+}
+
+priv fn count_of(text: str) -> Option<u64> { try { .Some(std.text.parse_u64(text)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None } }
+
+priv fn rows(move xml: str, shared: Vec<str>, dates: Vec<bool>, since_1904: bool, mut text: str) {
+    let (row, at, kind, date, value, inside, all) = (std.Vec.new<str>(), 0u64, "", false, "", false, crucibled.markup.parts(move xml))
+    while all.next() is .Some(part) {
+        match part {
+            .Open(tag) => if tag.name == "row" {
+                row.clear()
+                at = 0
+            } else if tag.name == "c" {
+                if tag.get("r") is .Some(name) && column(name) is .Some(it) { at = it }
+                kind = tag.get("t") ?? ""
+                date = tag.get("s") is .Some(style) && count_of(style) is .Some(it) && it < dates.len() && dates[it]
+                value = ""
+            } else if tag.name == "v" || tag.name == "t" { inside = true },
+            .Close(name) => if name == "v" || name == "t" { inside = false } else if name == "c" {
+                let said: Option<str> = .None
+                if kind == "s" { if count_of(std.text.trim(value)) is .Some(it) && it < shared.len() { said = .Some(shared[it].clone()) } } else if kind == "b" { said = .Some(if std.text.trim(value) == "1" { "TRUE" } else { "FALSE" }) } else if date && (kind == "" || kind == "n") { said = day(std.text.trim(value), since_1904) }
+                if at < COLUMNS {
+                    while row.len() < at { row.push("") }
+                    row.push(one_line(said ?? value.clone()))
+                }
+                at += 1
+            } else if name == "row" { end_row(mut row, mut text) },
+            .Text(said) => if inside { value.push(said) },
+        }
+    }
+}
+
+priv fn end_row(mut row: Vec<str>, mut text: str) {
+    while row.len() > 0 && std.text.trim_view(row[row.len() - 1]) == "" { row.truncate(row.len() - 1) }
+    if row.len() > 0 {
+        text.push(std.text.join(row, "\t"))
+        text.push("\n")
+    }
+    row.clear()
+}
+
+priv fn one_line(cell: str) -> str {
+    if std.text.contains(cell, "\n") || std.text.contains(cell, "\t") || std.text.contains(cell, "\r") { std.text.join(std.text.split_whitespace(cell), " ") } else { cell.clone() }
+}
+
+/// `C7` is in the third column, which has the number 2.
+priv fn column(name: str) -> Option<u64> {
+    let (number, i) = (0u64, 0u64)
+    while i < 3 && i < name.len() && std.text.is_ascii_alpha(name.byte(i)) {
+        number = number * 26 + ((name.byte(i) | 0x20) - 'a').to_u64() + 1
+        i += 1
+    }
+    if number == 0 { .None } else { .Some(number - 1) }
+}
+
+/// A date is the number of days since the end of 1899, or since the beginning of 1904.
+priv fn day(value: str, since_1904: bool) -> Option<str> {
+    let days = std.num.parse_f64(value) catch { std.Malformed { .. } => return .None }
+    if !(days >= 1.0 && days < 2958466.0) { return .None }
+    let minutes = std.f64.round((days - std.f64.floor(days)) * 1440.0).to_u64()
+    let whole = std.f64.floor(days).to_u64() + minutes / 1440
+    if since_1904 { whole += 1462 } else if whole < 60 {
+        // It has a 29 February 1900, which there never was.
+        whole += 1
+    }
+    minutes = minutes % 1440
+    // From 1 March of the year 0, so that a leap day is the last one of its year.
+    let from = whole + 719_468 - 25_569
+    let (era, of_era) = (from / 146_097, from % 146_097)
+    let year = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365
+    let of_year = of_era - (365 * year + year / 4 - year / 100)
+    let month = (5 * of_year + 2) / 153
+    let day = of_year - (153 * month + 2) / 5 + 1
+    month = if month < 10 { month + 3 } else { month - 9 }
+    year = era * 400 + year + (if month <= 2 { 1 } else { 0 })
+    let two = "${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}"
+    .Some(if minutes == 0 { two } else { "$two ${pad(minutes / 60, 2)}:${pad(minutes % 60, 2)}" })
+}
+
+priv fn pad(it: u64, width: u64) -> str {
+    let text = ""
+    std.text.push_u64_pad_start(mut text, it, width, std.text.Char(0x30))
+    text
+}
+
+/// Texts, tables and slides of LibreOffice.
+fn open(mut file: crucibled.markup.Archive) -> Option<str> {
+    let .Some(xml) = file.read("content.xml") else { return .None }
+    let (text, hidden, words, slides) = ("", 0u64, 0u64, 0u64)
+    let (row, cell, cells, times, rows, all) = (std.Vec.new<str>(), "", 0u64, 1u64, 1u64, crucibled.markup.parts(xml))
+    while all.next() is .Some(part) {
+        match part {
+            .Open(tag) => match tag.name {
+                "tracked-changes" => { hidden += 1 },
+                "p" | "h" => { words += 1 },
+                "table" => text.push("\n# ${tag.get("name") ?? ""}\n\n"),
+                "page" => {
+                    slides += 1
+                    text.push("\n# Slide $slides\n\n")
+                },
+                "table-row" => { rows = count_of(tag.get("number-rows-repeated") ?? "") ?? 1 },
+                "table-cell" | "covered-table-cell" => {
+                    cells += 1
+                    times = count_of(tag.get("number-columns-repeated") ?? "") ?? 1
+                },
+                "s" | "tab" | "line-break" => if hidden == 0 {
+                    let said = if tag.name == "s" { std.text.repeat(" ", std.num.min(count_of(tag.get("c") ?? "") ?? 1, COLUMNS)) } else if tag.name == "tab" { "\t" } else { "\n" }
+                    if cells > 0 { cell.push(said) } else { text.push(said) }
+                },
+                _ => (),
+            },
+            .Close(name) => match name {
+                "tracked-changes" => { hidden = hidden.saturating_sub(1) },
+                "p" | "h" => {
+                    words = words.saturating_sub(1)
+                    if hidden == 0 { if cells > 0 { cell.push(" ") } else { text.push("\n") } }
+                },
+                "table-cell" | "covered-table-cell" => {
+                    cells = cells.saturating_sub(1)
+                    let said = one_line(std.text.trim_end(cell))
+                    // The empty rest of a row is one cell that repeats very often.
+                    let most = std.num.min(if said == "" { COLUMNS } else { TIMES }, COLUMNS.saturating_sub(row.len()))
+                    for _ in 0..std.num.min(times, most) { row.push(said.clone()) }
+                    cell = ""
+                },
+                "table-row" => {
+                    let line = ""
+                    end_row(mut row, mut line)
+                    text.push(std.text.repeat(line, std.num.min(rows, TIMES)))
+                },
+                _ => (),
+            },
+            .Text(said) => if hidden == 0 && words > 0 { if cells > 0 { cell.push(said) } else { text.push(said) } },
+        }
+    }
+    .Some(text)
+}
+
+test "a number is a day" {
+    assert day("1", false) == Option.Some("1900-01-01") && day("61", false) == Option.Some("1900-03-01")
+    assert day("45351", false) == Option.Some("2024-02-29") && day("46022.75", false) == Option.Some("2025-12-31 18:00")
+    assert day("0.5", false) is .None && day("43889", true) == Option.Some("2024-02-29")
+    assert is_date("dd.mm.yy") && !is_date("[red]0.00 \"days\"") && !is_date("#,##0")
+}
+
+test "a cell says its column" {
+    assert column("A1") == Option.Some(0u64) && column("Z9") == Option.Some(25u64) && column("AA10") == Option.Some(26u64) && column("1") is .None
+}

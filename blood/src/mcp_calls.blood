@@ -1,0 +1,70 @@
+/// What clients ask about MCP servers, skills and plugins.
+namespace crucibled.mcp
+
+/// Answers what the loop can say at once. Whether it was one of these.
+pub fn ask(asked: crucibled.messages.Asked, mut engine: crucibled.engine.Engine, mut out: std.bytes.Bytes) -> bool
+    needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal, std.json.Bad } {
+    match asked.call {
+        "mcp_setups" => (),
+        "set_up_mcp" => {
+            let server = asked.message.field("server")?.decode<Setup>()?
+            if server.project.clone() is .Some(it) { server.project = .Some(id(it)?) }
+            engine.mcp.change(server.name, .Some(server.clone()))?
+        },
+        "remove_mcp" => {
+            let (name, project) = named(asked.message)?
+            engine.mcp.remove(name, project)?
+            engine.mcp.change(name, .None)?
+        },
+        "mcp_troubles" | "bar_server" => {
+            if asked.call == "bar_server" { engine.mcp.bar(asked.message.field("name")?.as_str()?, asked.message.field("barred")?.as_bool()?)? }
+            crucibled.messages.said(mut out, asked.id, "mcp_troubles", engine.mcp.troubles(engine.accounts))?
+            return true
+        },
+        "switch_server" | "switch_plugin" | "switch_skill" => {
+            let name = match asked.call {
+                "switch_plugin" => "${crucibled.speech.PLUGIN}${asked.message.field("plugin")?.as_str()?}",
+                "switch_skill" => "${crucibled.speech.SKILL}${asked.message.field("name")?.as_str()?}",
+                _ => asked.message.field("name")?.as_str()?,
+            }
+            engine.mcp.switch(asked.message.field("account")?.as_str()?, name, asked.message.field("on")?.as_bool()?, engine.accounts.map { it => it.id.clone() })?
+            crucibled.messages.said(mut out, asked.id, "done", [])?
+            return true
+        },
+        _ => return false,
+    }
+    crucibled.messages.said(mut out, asked.id, "mcp_setups", [("servers", std.json.encode(engine.mcp.told()))])?
+    true
+}
+
+/// Sets one up if there is one to be set up, and forgets what was said of the one that had this name.
+pub fn Mcp.change(mut m: Mcp, name: str, server: Option<Setup>) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    if server is .Some(it) { m.set(it)? }
+    m.forget_server(name)
+    m.keep_known()?
+}
+
+priv fn id(it: str) -> str fails { crucibled.Refusal } { crucibled.model.id(it) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id is none") } }
+
+/// The server that is meant.
+priv fn named(asked: std.json.Cursor) -> (str, Option<str>) fails { crucibled.Refusal, std.json.Bad } {
+    let project = asked.opt_str("project")?
+    if project.clone() is .Some(it) { project = .Some(id(it)?) }
+    (asked.field("name")?.as_str()?, project)
+}
+
+/// Answers what takes longer. `all` are the servers that are set up.
+pub fn answer(common: crucibled.common.Common, all: Vec<Setup>, call: str, id: u64, asked: std.json.Cursor, mut out: std.bytes.Bytes)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
+    let fresh = false
+    if call == "mcp_states" { fresh = asked.field("fresh")?.as_bool()? } else {
+        let (name, project) = named(asked)?
+        let .Some(server) = all.find { it => it.name == name && it.project == project } else { fail crucibled.Refusal.because(.McpNoSignIn) }
+        match call {
+            "mcp_sign_in" => return crucibled.messages.said(mut out, id, "mcp_page", [("url", std.json.encode(begin(common, server)?))])?,
+            "mcp_signed_in" => finish(common, server, asked.field("address")?.as_str()?)?,
+            _ => forget(common, server)?,
+        }
+    }
+    crucibled.messages.said(mut out, id, "mcp_states", [("states", states(common, all, fresh)?)])?
+}

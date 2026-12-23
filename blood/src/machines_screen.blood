@@ -1,0 +1,71 @@
+/// Where the screen of a machine or of one of its virtual machines is, and how it is reached.
+namespace crucibled.machines
+
+/// The command line that connects to a screen, and its password.
+pub struct Line { pub text: str, pub password: Option<str> }
+
+/// Where a screen listens as the end of the way sees it.
+priv struct Place { way: Way, host: str, port: u16, password: Password }
+
+priv const HERE: str = "127.0.0.1"
+
+/// The daemon opens no port for it.
+pub fn line(common: crucibled.common.Common, spot: Spot) -> Line needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let machine = get(common, spot.machine)?
+    let vm: Option<MachineVm> = if spot.vm is .Some(id) { .Some(machine.vm(id) ?? fail crucibled.Refusal.because(.NoMachine)) } else { .None }
+    let (found, inside) = common.machines.with { mut it => it.found(spot) }
+    let place = if vm is .Some(vm) { place_of(common, machine, vm, inside)? } else {
+        let own = machine.screen.clone() ?? ScreenWay {}
+        let port = if own.port is .Some(_) { own.port } else { found }
+        Place { way: way_to(machine, 10), host: own.host.clone() ?? HERE.clone(), port: port ?? fail crucibled.Refusal.because(.NoMachineScreen), password: own.password.clone() }
+    }
+    let password = word(common, place.password)?
+    Line { text: through(ssh(common)?, place.way, place.host, place.port), password }
+}
+
+/// What a look found: the port of the machine's own screen, and the virtual machine.
+priv fn Machines.found(m: Machines, spot: Spot) -> (Option<u16>, Option<VmSeen>) {
+    let .Some(known) = m.known.get_view(spot.machine) else { return (.None, .None) }
+    let .Some(seen) = known.seen else { return (.None, .None) }
+    let port: Option<u16> = if seen.host is .Some(host) { host.screen } else { .None }
+    let vm: Option<VmSeen> = .None
+    if spot.vm is .Some(_) { for it in seen.vms { if it.id == spot.vm { vm = .Some(it.clone()) } } }
+    (port, vm)
+}
+
+priv fn place_of(common: crucibled.common.Common, machine: Machine, vm: MachineVm, seen: Option<VmSeen>) -> Place
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let found: FoundScreen = if seen is .Some(it) { it.screen } else { .None }
+    let (inside, host, port, password): (bool, Option<str>, Option<u16>, Password) = (found is .Inside(_), .None, .None, .None)
+    if vm.screen is .Some(own) {
+        inside = own.inside
+        host = own.way.host.clone()
+        port = own.way.port
+        password = own.way.password.clone()
+    }
+    if inside {
+        let port = port ?? (if found is .Inside(it) { it } else { VNC_PORT })
+        if host is .Some(host) { return Place { way: way_to(machine, 10), host: host.clone(), port, password } }
+        let .Some(guest) = vm.guest.clone() else { fail crucibled.Refusal.because(.NoMachineScreen) }
+        let address: Option<str> = if seen is .Some(it) { it.address.clone() } else { .None }
+        let way = way_inside(machine, guest, address, 10) ?? fail crucibled.Refusal.because(.NoMachineScreen)
+        return Place { way, host: HERE, port, password }
+    }
+    if port is .Some(port) { return Place { way: way_to(machine, 10), host: host ?? HERE, port, password } }
+    // It may have another place since the last start.
+    let said = tell(common, machine, display_line(machine, vm), SCREEN)?
+    let (at, port) = display(said) ?? fail crucibled.Refusal.because(.NoMachineScreen)
+    Place { way: way_to(machine, 10), host: host ?? at, port, password }
+}
+
+priv fn word(common: crucibled.common.Common, password: Password) -> Option<str> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    match password {
+        .Is(it) => .Some(it.clone()),
+        .From(it) => {
+            // It may only have been locked the last time.
+            if !(crucibled.secrets.known(common, it) is .Is(_)) { let _ = crucibled.secrets.check(common, it)? }
+            .Some(crucibled.secrets.get(common, it)?)
+        },
+        _ => .None,
+    }
+}

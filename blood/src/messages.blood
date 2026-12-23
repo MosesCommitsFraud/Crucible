@@ -1,0 +1,225 @@
+/// What clients ask, and what they are told. Control messages are JSON.
+namespace crucibled.messages
+
+/// What every client needs to know about this daemon.
+pub struct About {
+    pub version: str,
+    pub pid: u32,
+    pub started: u64,
+    /// The program that serves the daemon's tools to the agents, if it is there.
+    pub tools: Option<str>,
+}
+
+/// What was asked. What it was asked with is only looked at by whoever answers it.
+pub struct Asked { pub id: u64, pub call: str, pub message: std.json.Cursor }
+
+pub fn read(payload: [u8]) -> Asked from { payload } fails { std.json.Bad } {
+    let message = std.json.Cursor.new(payload)
+    Asked { id: message.field("id")?.as_u64()?, call: message.field("call")?.as_str()?, message }
+}
+
+/// One control frame at the end of what goes out. Its length is known once the JSON is written.
+pub struct Letter { priv start: u64, pub w: std.json.Writer }
+
+pub fn Letter.begin(mut out: std.bytes.Bytes) -> Letter {
+    let start = out.len()
+    out.push_u32_le(0)
+    out.push_u32_le(crucibled.frame.CONTROL)
+    Letter { start, w: std.json.Writer.from_bytes(std.mem.take(mut out)) }
+}
+
+pub fn Letter.end(move l: Letter, mut out: std.bytes.Bytes) {
+    let start = l.start
+    out = l.w.finish_bytes()
+    out.put_u32_le(start, (out.len() - start - crucibled.frame.HEADER).to_u32())
+}
+
+/// Begins the answer to request `id`: an object, and in it one named `outcome`.
+pub fn Letter.response(mut out: std.bytes.Bytes, id: u64, outcome: str) -> Letter {
+    let l = Letter.begin(mut out)
+    l.w.begin_object()
+    l.w.field_str("message", "response")
+    l.w.field_u64("id", id)
+    l.w.key(outcome)
+    l.w.begin_object()
+    l
+}
+
+pub fn Letter.reply(mut out: std.bytes.Bytes, id: u64, name: str) -> Letter {
+    let l = Letter.response(mut out, id, "ok")
+    l.w.field_str("reply", name)
+    l
+}
+
+pub fn Letter.respond(move l: Letter, mut out: std.bytes.Bytes) {
+    l.w.end_object()
+    l.w.end_object()
+    l.end(mut out)
+}
+
+pub fn greeting(hello: crucibled.hello.Hello, mut out: std.bytes.Bytes) {
+    let l = Letter.begin(mut out)
+    l.w.value(hello)
+    l.end(mut out)
+}
+
+/// Refuses request `id`.
+pub fn refuse(mut out: std.bytes.Bytes, id: u64, it: crucibled.Refusal) {
+    let l = Letter.response(mut out, id, "err")
+    l.w.field_str("kind", it.kind)
+    l.w.field_str("message", it.message)
+    if it.reason is .Some(reason) { l.w.field_str("reason", reason) }
+    l.respond(mut out)
+}
+
+/// The agents there are, as `known` says them.
+pub fn accounts(mut out: std.bytes.Bytes, id: u64, known: str) {
+    let start = out.len()
+    let l = Letter.reply(mut out, id, "accounts")
+    try {
+        l.w.field_raw("accounts", known)?
+        l.respond(mut out)
+    } catch {
+        std.json.Bad { .. } => {
+            out.truncate(start)
+            refuse(mut out, id, crucibled.invalid("the accounts cannot be written"))
+        },
+    }
+}
+
+/// An answer with fields that are written already.
+pub fn said(mut out: std.bytes.Bytes, id: u64, name: str, fields: Vec<(str, str)>) fails { std.json.Bad } {
+    let l = Letter.reply(mut out, id, name)
+    for (key, value) in fields { l.w.field_raw(key, value)? }
+    l.respond(mut out)
+}
+
+/// The same with all fields of this object.
+pub fn whole(mut out: std.bytes.Bytes, id: u64, name: str, object: str) {
+    let text = "{\"message\":\"response\",\"id\":$id,\"ok\":{\"reply\":\"$name\",${object[1..object.len()]}}"
+    out.push_u32_le(text.len().to_u32())
+    out.push_u32_le(crucibled.frame.CONTROL)
+    out.push_str(text)
+}
+
+/// Something that happened, to a client that subscribed.
+pub fn tell(mut out: std.bytes.Bytes, it: crucibled.store.Numbered) {
+    // It was written by us, so nothing in it has to be looked at again.
+    control(mut out, "{\"message\":\"event\",\"seq\":${it.seq},\"event\":${it.event}}")
+}
+
+/// All terminals there are, as `list` says them.
+pub fn terminals(mut out: std.bytes.Bytes, list: str) { control(mut out, "{\"message\":\"terminals\",\"terminals\":$list}") }
+
+/// One that is written already.
+priv fn control(mut out: std.bytes.Bytes, text: str) {
+    out.push_u32_le(text.len().to_u32())
+    out.push_u32_le(crucibled.frame.CONTROL)
+    out.push_bytes(text)
+}
+
+/// A client that did not read for too long has to subscribe again.
+pub fn lagged(mut out: std.bytes.Bytes) {
+    let l = Letter.begin(mut out)
+    l.w.begin_object()
+    l.w.field_str("message", "lagged")
+    l.w.end_object()
+    l.end(mut out)
+}
+
+priv fn snapshot(mut out: std.bytes.Bytes, id: u64, seq: u64, engine: crucibled.engine.Engine) fails { std.json.Bad } {
+    let l = Letter.reply(mut out, id, "snapshot")
+    l.w.field_u64("seq", seq)
+    l.w.key("overview")
+    l.w.begin_object()
+    l.w.key("projects")
+    l.w.begin_array()
+    engine.state.projects.for_each { _, kept => l.w.raw(kept.text)? }
+    l.w.end_array()
+    l.w.key("threads")
+    l.w.begin_array()
+    engine.state.threads.for_each { _, kept => l.w.raw(kept.text)? }
+    l.w.end_array()
+    l.w.key("turns")
+    l.w.begin_array()
+    engine.state.turns.for_each { _, kept => l.w.raw(kept.text)? }
+    l.w.end_array()
+    l.w.key("requests")
+    l.w.begin_array()
+    engine.state.requests.for_each { _, kept => l.w.raw(kept.text)? }
+    l.w.end_array()
+    l.w.field("terms", engine.state.terms)
+    l.w.field("defaults", engine.state.defaults)
+    l.w.field("trees", engine.state.trees)
+    l.w.field("repos", engine.state.repos)
+    l.w.end_object()
+    l.respond(mut out)
+}
+
+/// Answers `asked`. What a client that subscribes has to hear from then on begins after the number returned.
+pub fn answer(asked: Asked, about: About, terminals: u64, mut engine: crucibled.engine.Engine, mut out: std.bytes.Bytes) -> Option<u64>
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    let id = asked.id
+    if asked.call == "run" {
+        let seq = engine.obey(asked.message.field("command")?.as_str()?, asked.message.field("body")?.raw()?)?
+        let l = Letter.reply(mut out, id, "accepted")
+        l.w.field_u64("seq", seq)
+        l.respond(mut out)
+    } else if asked.call == "subscribe" {
+        let from = match engine.begin(asked.message.opt_u64("after")?)? {
+            .Resumed { seq, missed } => {
+                let l = Letter.reply(mut out, id, "resumed")
+                l.w.field_u64("seq", seq)
+                l.respond(mut out)
+                for it in missed { tell(mut out, it) }
+                seq
+            },
+            .Snapshot { seq } => {
+                snapshot(mut out, id, seq, engine)?
+                seq
+            },
+        }
+        return .Some(from)
+    } else if asked.call == "conversation" {
+        let thread = crucibled.model.id(asked.message.field("thread")?.as_str()?)?
+        if !engine.state.threads.contains(thread) { fail crucibled.Refusal.because(.NoThread) }
+        let crucibled.store.Conversation { turns, items } = engine.conversation(thread)?
+        let l = Letter.reply(mut out, id, "conversation")
+        l.w.field_u64("seq", engine.seq())
+        l.w.key("turns")
+        l.w.begin_array()
+        for it in turns { l.w.raw(it)? }
+        l.w.end_array()
+        l.w.key("items")
+        l.w.begin_array()
+        for it in items { l.w.raw(it)? }
+        l.w.end_array()
+        l.respond(mut out)
+    } else if asked.call == "status" {
+        let l = Letter.reply(mut out, id, "status")
+        l.w.field_str("version", about.version)
+        l.w.field_u64("pid", about.pid.to_u64())
+        l.w.field_u64("started", about.started)
+        l.w.field_u64("threads", engine.state.threads.len())
+        let active = 0u64
+        engine.state.turns.for_each { _, kept => if kept.it.state.is_active() { active += 1 } }
+        l.w.field_u64("active_turns", active)
+        l.w.field_u64("open_requests", engine.state.requests.len())
+        l.w.field_u64("terminals", terminals)
+        l.w.field_bool("agents_paused", engine.own.quiet.paused)
+        l.w.field_u64("tasks_at_once", engine.own.tasks.most)
+        l.w.field_u64("held", engine.own.quiet.held.len())
+        l.respond(mut out)
+    } else if engine.answer_move(asked)? {
+        said(mut out, id, "done", [])?
+    } else if asked.call == "logs" {
+        said(mut out, id, "logs", [("lines", std.json.encode(crucibled.log.tail(engine.log, asked.message.field("lines")?.as_u64()?)?))])?
+    } else if asked.call == "restore_database" {
+        fail crucibled.Refusal.because(.NotBroken)
+    } else if asked.call == "shutdown" {
+        Letter.reply(mut out, id, "shutting_down").respond(mut out)
+    } else {
+        fail crucibled.unknown(asked.call)
+    }
+    .None
+}

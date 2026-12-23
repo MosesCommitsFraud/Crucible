@@ -1,0 +1,520 @@
+/// What Codex says and is told, as in Rust (`crates/codex/src/translate/tests.rs`). What was heard is compared as text.
+namespace crucibled.codex
+
+struct Talk { codex: Codex, ids: crucibled.model.Ids }
+
+/// What came of one line.
+struct Said { heard: Vec<crucibled.state.Heard>, sent: Vec<str>, fatal: Option<str>, lost: bool }
+
+fn a_spec() -> crucibled.speech.Spec {
+    crucibled.speech.Spec {
+        thread: "t", workdir: "/work", native: .None, from: .None, model: .None, effort: .None, extras: [], mode: .Supervised, off: [], crucible: .None,
+        servers: [], asks_to_compact: false, goal: .None, unsigned: false, note: "",
+    }
+}
+
+fn a_talk(spec: crucibled.speech.Spec) -> Talk { Talk { codex: Codex.new(spec), ids: crucibled.model.Ids.new() } }
+
+/// The lines that were written.
+fn lines_of(out: std.bytes.Bytes) -> Vec<str> { std.text.lines(std.text.from_utf8_lossy(out.view_of())).filter { it => it != "" } }
+
+fn Talk.start(mut t: Talk) -> Vec<str> {
+    let out = std.bytes.Bytes.new()
+    t.codex.start(mut t.ids, mut out)
+    lines_of(out)
+}
+
+fn Talk.read(mut t: Talk, line: str) -> Said {
+    let out = std.bytes.Bytes.new()
+    let step = t.codex.read(line, 0, mut t.ids, mut out)
+    Said { heard: step.heard, sent: lines_of(out), fatal: step.fatal, lost: step.lost }
+}
+
+fn Talk.send(mut t: Talk, text: str) -> Vec<str> {
+    let out = std.bytes.Bytes.new()
+    t.codex.send(mut t.ids, mut out, crucibled.speech.Prompt.of(text))
+    lines_of(out)
+}
+
+fn Talk.steer(mut t: Talk, text: str) -> Vec<str> {
+    let out = std.bytes.Bytes.new()
+    t.codex.steer(mut t.ids, mut out, crucibled.speech.Prompt.of(text))
+    lines_of(out)
+}
+
+fn Talk.interrupt(mut t: Talk) -> Vec<str> {
+    let out = std.bytes.Bytes.new()
+    t.codex.interrupt(mut t.ids, mut out)
+    lines_of(out)
+}
+
+fn Talk.answer(mut t: Talk, native: str, answer: crucibled.model.Answer) -> Vec<str> {
+    let out = std.bytes.Bytes.new()
+    t.codex.answer(mut t.ids, mut out, native, answer)
+    lines_of(out)
+}
+
+/// A notification of the thread. `params` are its other fields.
+fn Talk.note(mut t: Talk, method: str, params: str) -> Said { t.read("{\"method\":\"$method\",\"params\":{\"threadId\":\"t\",$params}}") }
+
+fn Talk.open(mut t: Talk) -> Said { t.read("{\"id\":3,\"result\":{\"thread\":{\"id\":\"t\"}}}") }
+
+fn Talk.begins(mut t: Talk, turn: str) -> Said { t.note("turn/started", "\"turn\":{\"id\":\"$turn\"}") }
+
+fn Talk.ends(mut t: Talk, turn: str, status: str) -> Said { t.note("turn/completed", "\"turn\":{\"id\":\"$turn\",\"status\":\"$status\",\"error\":{\"message\":\"no luck\"}}") }
+
+/// The answer to the last of these requests.
+fn Talk.answered(mut t: Talk, lines: Vec<str>, result: str) -> Said { t.read("{\"id\":${field(lines[lines.len() - 1], ["id"])},\"result\":$result}") }
+
+/// A session with the running turn `u1`.
+fn working() -> Talk {
+    let talk = a_talk(a_spec())
+    let _ = talk.open()
+    let _ = talk.send("go")
+    let _ = talk.begins("u1")
+    talk
+}
+
+/// The field at a path in a line, as it is written there. `null` if there is none.
+fn field(line: str, path: Vec<str>) -> str {
+    let text = line.clone()
+    for key in path {
+        let doc = std.json.Doc.parse(text) catch { std.json.Bad { .. } => return "null" }
+        let at = std.num.parse_u64(key) catch { std.Malformed { .. } | std.Overflow { .. } => 1000 }
+        let next = if doc.root().is_array() && doc.root().at(at) is .Some(it) { crucibled.speech.written(it) } else { crucibled.speech.written_field(doc.root(), key) }
+        text = next
+    }
+    text
+}
+
+fn ended(how: crucibled.state.Ended) -> str { match how { .Finished => "finished", .Stopped => "stopped", .Failed { error } => "failed: $error" } }
+
+fn item(kind: crucibled.model.ItemKind) -> str {
+    match kind {
+        .Text { text } => "text $text",
+        .Thinking { text, done } => "thinking $text $done",
+        .Tool(it) => "${it.name} ${std.json.encode(it.class)} ${it.title} ${std.json.encode(it.state)}",
+        .Said { text, parent } => "said $text to $parent",
+        .Notice { text } => "notice $text",
+        .Retry(it) => "retry ${it.attempt} ${it.most ?? 0} ${it.limited} ${it.why} ${std.json.encode(it.state)}",
+        _ => "?",
+    }
+}
+
+fn goal(goal: Option<crucibled.model.Goal>) -> str { if goal is .Some(it) { "goal ${it.objective} ${std.json.encode(it.state)} ${it.tokens ?? 0} ${it.seconds ?? 0}" } else { "no goal" } }
+
+/// What was heard, without the names Crucible gave to it.
+fn Said.shown(s: Said) -> str {
+    let all: Vec<str> = []
+    for it in s.heard {
+        all.push(match it {
+            .Session { native } => "session $native",
+            .Working => "working",
+            .Item { kind, .. } => item(kind),
+            .Append { text, .. } => "append $text",
+            .RequestOpened { native, .. } => "asks $native",
+            .RequestClosed { .. } => "asks no longer",
+            .Context(it) => "context ${it.used} of ${it.size ?? 0}",
+            .Reached { at } => "reached $at",
+            .TurnEnded { how, .. } => ended(how),
+            .OwnTurn { .. } => "own turn",
+            .OwnTurnEnded { how, .. } => "own ${ended(how)}",
+            .Goal { goal: it } => goal(it),
+            .Pictures { call, all: shown } => "pictures $call ${std.text.join(shown, " ")}",
+            .Skills { all: skills } => "skills ${std.json.encode(skills)}",
+            .Servers { all: servers } => "servers ${std.json.encode(servers)}",
+            _ => "?",
+        })
+    }
+    std.text.join(all, "; ")
+}
+
+/// The item that is told of first.
+fn Said.id(s: Said) -> str {
+    for it in s.heard { match it { .Item { id, .. } | .Append { id, .. } => return id.clone(), _ => () } }
+    ""
+}
+
+fn Said.tool(s: Said, at: u64) -> crucibled.model.Tool {
+    let index = 0u64
+    for it in s.heard {
+        if it is .Item { kind: .Tool(tool), .. } {
+            if index == at { return tool.clone() }
+            index += 1
+        }
+    }
+    crucibled.model.Tool { call: "", name: "", class: .Other, title: "", input: "", output: "", diff: .None, state: .Done, parent: .None }
+}
+
+fn Said.usage(s: Said) -> crucibled.model.Usage {
+    for it in s.heard { if it is .TurnEnded { usage: .Some(usage), .. } { return usage.clone() } }
+    crucibled.model.Usage.new()
+}
+
+test "a message waits for the thread" {
+    let talk = a_talk(crucibled.speech.Spec { effort: .Some("high"), extras: [("speed", "priority")], ..a_spec() })
+    let start = talk.start()
+    assert start.map { it => field(it, ["method"]) } == [
+        "\"initialize\"", "\"initialized\"", "\"model/list\"", "\"skills/list\"", "\"account/rateLimits/read\"", "\"mcpServerStatus/list\"", "\"thread/start\"",
+    ]
+    assert field(start[6], ["params", "serviceTier"]) == "\"priority\""
+    assert talk.send("hello").len() == 0
+    let step = talk.open()
+    assert step.shown() == "session t"
+    assert step.sent == ["{\"id\":11,\"method\":\"turn/start\",\"params\":{\"threadId\":\"t\",\"input\":[{\"type\":\"text\",\"text\":\"hello\"}],\"summary\":\"auto\",\"effort\":\"high\",\"serviceTier\":\"priority\"}}"]
+}
+
+test "it is told where it runs beside the message" {
+    let talk = a_talk(crucibled.speech.Spec { note: "In Crucible.", ..a_spec() })
+    let start = talk.start()
+    // The user may have instructions of their own for Codex, which these would replace.
+    assert field(start[6], ["params", "developerInstructions"]) == "null"
+    let _ = talk.send("hello")
+    let step = talk.open()
+    assert field(step.sent[0], ["params", "additionalContext"]) == "{\"crucible\":{\"kind\":\"application\",\"value\":\"In Crucible.\"}}"
+}
+
+test "a thread continues with the rights of its mode" {
+    let full = opening(crucibled.speech.Spec { mode: .Full, native: .Some("before"), ..a_spec() })
+    assert field(full, ["method"]) == "\"thread/resume\"" && field(full, ["params", "threadId"]) == "\"before\"" && field(full, ["params", "excludeTurns"]) == "true"
+    assert field(full, ["params", "sandbox"]) == "\"danger-full-access\""
+    // A server may still ask the user something.
+    assert field(full, ["params", "approvalPolicy", "granular", "mcp_elicitations"]) == "true"
+    assert field(full, ["params", "approvalPolicy", "granular", "sandbox_approval"]) == "false"
+    // Nothing to ask for: it stays in the sandbox.
+    assert opening(crucibled.speech.Spec { mode: .ReadOnly, ..a_spec() }) == "{\"id\":3,\"method\":\"thread/start\",\"params\":{\"cwd\":\"/work\",\"approvalPolicy\":\"never\",\"sandbox\":\"read-only\",\"approvalsReviewer\":\"user\"}}\n"
+}
+
+test "a thread branches off after a turn" {
+    let from = Option.Some(crucibled.model.Point { native: "before", at: "u7" })
+    let line = opening(crucibled.speech.Spec { from: from.clone(), ..a_spec() })
+    assert field(line, ["method"]) == "\"thread/fork\"" && field(line, ["params", "threadId"]) == "\"before\"" && field(line, ["params", "lastTurnId"]) == "\"u7\""
+    // Once it has a thread of its own, that one goes on.
+    let line = opening(crucibled.speech.Spec { from, native: .Some("own"), ..a_spec() })
+    assert field(line, ["method"]) == "\"thread/resume\"" && field(line, ["params", "threadId"]) == "\"own\""
+}
+
+test "servers that are switched off or set up go along with the thread" {
+    let config: Vec<str> = ["params", "config"]
+    assert field(opening(a_spec()), config) == "null"
+    assert field(opening(crucibled.speech.Spec { off: ["docs", "skill:x"], ..a_spec() }), config) == "{\"mcp_servers.docs.enabled\":false}"
+    let own = opening(crucibled.speech.Spec { crucible: .Some(crucibled.speech.Crucible { program: "/bin/crucible", data: "/data", token: "t" }), ..a_spec() })
+    let server: Vec<str> = ["params", "config", "mcp_servers.crucible"]
+    assert field(own, server) == "{\"command\":\"/bin/crucible\",\"args\":[\"mcp\"],\"env\":{\"CRUCIBLE_DATA\":\"/data\",\"CRUCIBLE_TOKEN\":\"t\"},\"tool_timeout_sec\":660}"
+    let web = crucibled.speech.Server { name: "web", command: "", arguments: [], variables: [], url: .Some("https://example.com/mcp"), headers: [("Authorization", "Bearer t0")] }
+    let docs = crucibled.speech.Server { name: "docs", command: "docs-mcp", arguments: ["-v"], variables: [], url: .None, headers: [] }
+    let both = opening(crucibled.speech.Spec { servers: [web, docs], ..a_spec() })
+    assert field(both, ["params", "config", "mcp_servers.web"]) == "{\"url\":\"https://example.com/mcp\",\"http_headers\":{\"Authorization\":\"Bearer t0\"}}"
+    assert field(both, ["params", "config", "mcp_servers.docs"]) == "{\"command\":\"docs-mcp\",\"args\":[\"-v\"],\"env\":{}}"
+}
+
+test "images go by their path" {
+    let image = crucibled.speech.Image { path: "/i.png", media: "image/png", data: "AQ==" }
+    assert input(crucibled.speech.Prompt { images: [image.clone()], ..crucibled.speech.Prompt.of("look") }) == "[{\"type\":\"text\",\"text\":\"look\"},{\"type\":\"localImage\",\"path\":\"/i.png\"}]"
+    assert input(crucibled.speech.Prompt { images: [image], ..crucibled.speech.Prompt.of("") }) == "[{\"type\":\"localImage\",\"path\":\"/i.png\"}]"
+}
+
+test "a model says how hard and how fast it can work" {
+    let list = std.json.Doc.parse(r#"[
+        {"model":"a","isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}],
+         "serviceTiers":[{"id":"priority","name":"Fast","description":"2x speed, increased usage"}],"additionalSpeedTiers":["fast"]},
+        {"model":"b","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}],"inputModalities":["text"]},
+        {"model":"c","supportedReasoningEfforts":[{"reasoningEffort":"high"}],"additionalSpeedTiers":["fast"],"inputModalities":["text","image"]},
+        {"model":"d","supportedReasoningEfforts":[]},{"model":"e","hidden":true}]"#)?
+    let all = models(list.root())
+    assert all.len() == 4 && all[0].efforts.len() == 0 && efforts(list.root()) == ["low", "high"]
+    assert all[0].offers[0].choices.map { it => "${it.id} ${it.name} ${it.detail}" } == ["default Standard ", "priority Fast 2x speed, increased usage"]
+    assert all[1].offers.len() == 0 && !all[1].steady && all[2].efforts == ["high"]
+    assert all[2].offers[0].choices.map { it => it.id.clone() } == ["default", "fast"]
+    assert all[3].steady && all.map { it => it.blind } == [false, true, false, false]
+}
+
+test "text and thoughts stream into one item each" {
+    let talk = working()
+    assert talk.note("item/started", "\"item\":{\"id\":\"r\",\"type\":\"reasoning\",\"summary\":[]}").heard.len() == 0
+    let first = talk.note("item/reasoning/summaryTextDelta", "\"itemId\":\"r\",\"delta\":\"Look\"")
+    assert first.shown() == "thinking Look false"
+    let more = talk.note("item/reasoning/summaryTextDelta", "\"itemId\":\"r\",\"delta\":\" around\"")
+    assert more.shown() == "append  around" && more.id() == first.id()
+    let last = talk.note("item/completed", "\"item\":{\"id\":\"r\",\"type\":\"reasoning\",\"summary\":[\"Look around\"]}")
+    assert last.shown() == "thinking Look around true" && last.id() == first.id()
+
+    let started = talk.note("item/started", "\"item\":{\"id\":\"m\",\"type\":\"agentMessage\",\"text\":\"\"}")
+    let more = talk.note("item/agentMessage/delta", "\"itemId\":\"m\",\"delta\":\"Hi\"")
+    assert more.shown() == "append Hi" && more.id() == started.id()
+}
+
+fn ran(mut talk: Talk, command: str, actions: str, status: str) -> crucibled.model.Tool {
+    talk.note("item/completed", "\"item\":{\"id\":\"c\",\"type\":\"commandExecution\",\"command\":${quoted(command)},\"commandActions\":$actions,\"status\":\"$status\",\"aggregatedOutput\":\"out\\n\"}").tool(0)
+}
+
+test "commands say what they do" {
+    let talk = working()
+    let test_run = ran(mut talk, "/bin/zsh -lc 'cargo test'", "[{\"type\":\"unknown\"}]", "failed")
+    assert test_run.class == .Command && test_run.title == "cargo test" && test_run.state == .Failed && test_run.output == "out"
+    assert test_run.input == "{\"command\":\"cargo test\"}"
+    let look = ran(mut talk, "cat a.rs", "[{\"type\":\"read\",\"path\":\"/work/src/a.rs\"}]", "completed")
+    assert look.class == .Read && look.title == "src/a.rs"
+    let search = ran(mut talk, "rg 'fn main' src", "[{\"type\":\"search\",\"query\":\"fn main\",\"path\":\"src\"}]", "completed")
+    assert search.class == .Search && search.title == "fn main in src"
+    let refusal = ran(mut talk, "rm -r x", "[]", "declined")
+    assert refusal.state == .Cancelled && refusal.title == "rm -r x"
+}
+
+test "the shell around a command is left out" {
+    assert shell("/bin/bash -lc 'echo '\\''hi'\\'''") == "echo 'hi'"
+    assert shell("bash -lc ls") == "ls"
+    assert shell("python -m x -c y") == "python -m x -c y"
+}
+
+test "images of tools are known" {
+    let talk = working()
+    let said = talk.note("item/completed", r#""item":{"id":"m","type":"mcpToolCall","server":"page","tool":"picture","status":"completed","arguments":{"url":"https://x"},
+        "result":{"content":[{"type":"text","text":"Taken"},{"type":"image","data":"AQI=","mimeType":"image/png"},{"type":"image","data":"?"}]}}"#)
+    assert said.shown() == "pictures m AQI=; page: picture \"other\" https://x \"done\"" && said.tool(0).output == "Taken"
+    let said = talk.note("item/completed", r#""item":{"id":"v","type":"imageView","path":"/work/shots/a.png","status":"completed"}"#)
+    assert said.shown() == "Image \"read\" shots/a.png \"done\""
+}
+
+test "every changed file has its own diff" {
+    let talk = working()
+    let change = r#""item":{"id":"f","type":"fileChange","status":"inProgress","changes":[
+        {"path":"/work/a.rs","kind":{"type":"update"},"diff":"@@ -1 +1 @@\n-old\n+new\n"},{"path":"/work/b.rs","kind":{"type":"add"},"diff":"one\ntwo\n"},
+        {"path":"/work/c.rs","kind":{"type":"delete"},"diff":"gone"},{"path":"/work/d.rs","kind":{"type":"update","move_path":"/work/e.rs"},"diff":"@@ -1 +1 @@\n-a\n+b\n\nMoved to: e.rs"}]}"#
+    let started = talk.note("item/started", change)
+    assert started.tool(0).diff == Option.Some("--- a.rs\n+++ a.rs\n@@ -1 +1 @@\n-old\n+new\n")
+    assert started.tool(1).diff == Option.Some("--- /dev/null\n+++ b.rs\n@@ -0,0 +1,2 @@\n+one\n+two\n")
+    assert started.tool(2).diff == Option.Some("--- c.rs\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-gone\n")
+    assert started.tool(3).diff == Option.Some("--- d.rs\n+++ /work/e.rs\n@@ -1 +1 @@\n-a\n+b\n")
+    // The same entries when they are done.
+    let done = talk.note("item/completed", change)
+    assert done.shown() == started.shown() && done.id() == started.id()
+
+    let request = "{\"id\":5,\"method\":\"item/fileChange/requestApproval\",\"params\":{\"threadId\":\"t\",\"itemId\":\"f\"}}"
+    let asks = talk.read(request)
+    assert asks.heard[0] is .RequestOpened { native: "5", kind: .Permission { title: "a.rs, b.rs, c.rs, d.rs", .. }, .. }
+    assert talk.answer("5", .Allow) == ["{\"id\":5,\"result\":{\"decision\":\"accept\"}}"]
+    let _ = talk.read(request)
+    assert talk.answer("5", .AllowSession) == ["{\"id\":5,\"result\":{\"decision\":\"acceptForSession\"}}"]
+}
+
+test "rights are given for a turn or for the session" {
+    let talk = working()
+    let request = r#"{"id":6,"method":"item/permissions/requestApproval","params":{"threadId":"t","permissions":{"network":true, "fileSystem":{"write":["/x"]}}}}"#
+    let asks = talk.read(request)
+    assert asks.heard[0] is .RequestOpened { kind: .Permission { tool: "Permissions", title: "{\"fileSystem\":{\"write\":[\"/x\"]},\"network\":true}", .. }, .. }
+    assert field(talk.answer("6", .AllowSession)[0], ["result", "scope"]) == "\"session\""
+    let _ = talk.read(request)
+    let line = talk.answer("6", .Allow)[0]
+    assert field(line, ["result", "scope"]) == "\"turn\"" && field(line, ["result", "permissions", "network"]) == "true"
+    let _ = talk.read(request)
+    assert talk.answer("6", .Deny { reason: "" }) == ["{\"id\":6,\"result\":{\"permissions\":{}}}"]
+}
+
+test "questions are answered by their ids" {
+    let talk = working()
+    let asks = talk.read(r#"{"id":"x","method":"item/tool/requestUserInput","params":{"threadId":"t","questions":[{"id":"q1","header":"Colour","question":"Which?","options":[{"label":"Red","description":"warm"}]}]}}"#)
+    let .RequestOpened { native, kind: .Question { questions }, .. } = asks.heard[0] else { assert false; return }
+    assert native == "\"x\"" && questions[0].options[0].label == "Red"
+    assert talk.answer(native, .Choices { choices: [["Red"]] }) == ["{\"id\":\"x\",\"result\":{\"answers\":{\"q1\":{\"answers\":[\"Red\"]}}}}"]
+    assert talk.answer(native, .Allow).len() == 0
+    // Already answered, so there is nothing to withdraw.
+    assert talk.note("serverRequest/resolved", "\"requestId\":\"x\"").heard.len() == 0
+}
+
+priv const LEAVE: str = "{\"id\":4,\"method\":\"mcpServer/elicitation/request\",\"params\":{\"threadId\":\"t\",\"serverName\":\"computer\",\"mode\":\"form\",\"message\":\"Use Safari?\",\"_meta\":{\"app_name\":\"Safari\",\"persist\":[\"session\"]},\"requestedSchema\":{\"type\":\"object\",\"properties\":{}}}}"
+
+test "an MCP server asks through Codex" {
+    let talk = working()
+    let asks = talk.read(LEAVE)
+    assert asks.heard[0] is .RequestOpened { kind: .Permission { tool: "Safari", title: "Use Safari?", lasting: true, .. }, .. }
+    assert field(talk.answer("4", .AllowSession)[0], ["result"]) == "{\"action\":\"accept\",\"content\":{},\"_meta\":{\"persist\":\"session\"}}"
+    // Codex would remember a no.
+    let _ = talk.read(LEAVE)
+    let _ = talk.interrupt()
+    assert field(talk.answer("4", .Deny { reason: "" })[0], ["result"]) == "{\"action\":\"cancel\"}"
+
+    let talk = working()
+    let page = talk.read(std.text.replace(LEAVE, "\"form\"", "\"url\""))
+    assert page.heard.len() == 0 && field(page.sent[0], ["result", "action"]) == "\"cancel\""
+
+    // All rights include this one, but not the answers to a form.
+    let talk = working()
+    talk.codex.spec.mode = .Full
+    let leave = talk.read(LEAVE)
+    assert leave.heard.len() == 0 && field(leave.sent[0], ["result", "action"]) == "\"accept\""
+    let form = talk.read(std.text.replace(LEAVE, "\"properties\":{}", "\"properties\":{\"name\":{\"type\":\"string\"}}"))
+    assert form.heard[0] is .RequestOpened { kind: .Question { .. }, .. }
+}
+
+test "a refusal passes its reason on" {
+    let talk = working()
+    let _ = talk.read("{\"id\":7,\"method\":\"item/commandExecution/requestApproval\",\"params\":{\"threadId\":\"t\",\"command\":\"rm -r x\"}}")
+    let lines = talk.answer("7", .Deny { reason: "Keep it" })
+    assert field(lines[0], ["result", "decision"]) == "\"decline\""
+    assert field(lines[1], ["method"]) == "\"turn/steer\"" && field(lines[1], ["params", "input", "0", "text"]) == "\"Keep it\"" && field(lines[1], ["params", "expectedTurnId"]) == "\"u1\""
+}
+
+test "unknown requests get an error" {
+    let talk = working()
+    let said = talk.read("{\"id\":9,\"method\":\"new/thing\",\"params\":{}}")
+    assert said.heard.len() == 0 && said.sent == ["{\"id\":9,\"error\":{\"code\":-32601,\"message\":\"Crucible does not handle new/thing\"}}"]
+    assert talk.read("{\"id\":9,\"method\":\"new/thing\"}").sent.len() == 1
+}
+
+test "a turn ends as finished, failed or stopped" {
+    let talk = working()
+    let one = "\"tokenUsage\":{\"last\":{\"inputTokens\":100,\"cachedInputTokens\":80,\"outputTokens\":5,\"reasoningOutputTokens\":2,\"totalTokens\":105},\"total\":{\"totalTokens\":105},\"modelContextWindow\":1000}"
+    let _ = talk.note("thread/tokenUsage/updated", one)
+    assert talk.note("thread/tokenUsage/updated", one).heard.len() == 0
+    let two = "\"tokenUsage\":{\"last\":{\"inputTokens\":50,\"cachedInputTokens\":0,\"outputTokens\":1,\"reasoningOutputTokens\":0,\"totalTokens\":51},\"total\":{\"totalTokens\":156},\"modelContextWindow\":1000}"
+    assert talk.note("thread/tokenUsage/updated", two).shown() == "context 51 of 1000"
+    let end = talk.ends("u1", "completed")
+    let usage = end.usage()
+    assert end.shown() == "finished" && usage.input == 70 && usage.output == 6 && usage.thinking == 2 && usage.cache_read == 80
+    let talk = working()
+    assert talk.ends("u1", "failed").shown() == "failed: no luck"
+    let talk = working()
+    assert talk.ends("u1", "interrupted").shown() == "stopped"
+}
+
+test "a stop reaches a turn that has no name yet" {
+    let talk = a_talk(a_spec())
+    let _ = talk.open()
+    let start = talk.send("go")
+    assert talk.interrupt().len() == 0
+    let step = talk.answered(start, "{\"turn\":{\"id\":\"u1\"}}")
+    assert field(step.sent[0], ["method"]) == "\"turn/interrupt\"" && field(step.sent[0], ["params", "turnId"]) == "\"u1\""
+
+    let talk = a_talk(a_spec())
+    let _ = talk.send("go")
+    let _ = talk.interrupt()
+    let step = talk.open()
+    assert step.sent.len() == 0 && step.shown() == "session t; stopped"
+}
+
+test "a steering message that comes too late is not lost" {
+    let talk = working()
+    let steer = talk.steer("and this")
+    assert talk.ends("u1", "completed").heard.len() == 0
+    let step = talk.read("{\"id\":${field(steer[0], ["id"])},\"error\":{\"message\":\"no active turn\"}}")
+    assert step.heard.len() == 0 && field(step.sent[0], ["method"]) == "\"turn/start\"" && field(step.sent[0], ["params", "input", "0", "text"]) == "\"and this\""
+    let _ = talk.begins("u2")
+    assert talk.ends("u2", "completed").shown() == "finished"
+}
+
+test "what other threads do stays out of this one" {
+    let talk = working()
+    let said = talk.read("{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"other\",\"turn\":{\"id\":\"u1\",\"status\":\"completed\"}}}")
+    assert said.heard.len() == 0 && said.sent.len() == 0 && talk.read("not json").heard.len() == 0
+}
+
+test "a thread that does not open ends the session" {
+    let talk = a_talk(a_spec())
+    let step = talk.read("{\"id\":3,\"error\":{\"message\":\"no rollout found\"}}")
+    // There was none to continue.
+    assert step.fatal == Option.Some("no rollout found") && !step.lost
+    for (said, lost) in [("no rollout found for thread id t1", true), ("thread t1 already has an active writer", false), ("not signed in", false)] {
+        let talk = a_talk(crucibled.speech.Spec { native: .Some("t1"), ..a_spec() })
+        assert talk.read("{\"id\":3,\"error\":{\"message\":\"$said\"}}").lost == lost
+    }
+}
+
+test "commands and agents that outlive their turn are background work" {
+    let talk = working()
+    let command = "\"item\":{\"type\":\"commandExecution\",\"id\":\"c1\",\"command\":\"npm run dev\"}"
+    let _ = talk.note("item/started", command)
+    let _ = talk.ends("u1", "completed")
+    assert talk.codex.busy()
+    let _ = talk.note("item/completed", command)
+    assert !talk.codex.busy()
+    let _ = talk.read("{\"method\":\"turn/started\",\"params\":{\"threadId\":\"other\",\"turn\":{\"id\":\"o1\"}}}")
+    assert talk.codex.busy()
+    let _ = talk.read("{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"other\",\"turn\":{\"id\":\"o1\"}}}")
+    assert !talk.codex.busy()
+}
+
+test "what an agent of Codex does belongs to the call that began it" {
+    let talk = working()
+    let said = "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"other\",\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Nothing found.\"}}}"
+    // Nobody knows whose it is.
+    assert talk.read(said).heard.len() == 0
+    let spawn = talk.note("item/completed", "\"item\":{\"type\":\"collabAgentToolCall\",\"tool\":\"spawnAgent\",\"id\":\"s1\",\"status\":\"completed\",\"prompt\":\"Look for it.\\nNow.\",\"receiverThreadIds\":[\"other\"]}")
+    assert spawn.shown() == "Agent \"task\" Look for it. \"done\"" && spawn.tool(0).input == "{\"model\":null,\"prompt\":\"Look for it.\\nNow.\"}"
+    assert talk.read(said).shown() == "said Nothing found. to s1"
+    let command = talk.read("{\"method\":\"item/completed\",\"params\":{\"threadId\":\"other\",\"item\":{\"type\":\"commandExecution\",\"id\":\"c1\",\"command\":\"ls\",\"status\":\"completed\"}}}")
+    assert command.tool(0).parent == Option.Some("s1")
+}
+
+test "the conversation is summed up on request" {
+    let talk = a_talk(a_spec())
+    let _ = talk.open()
+    assert talk.send("/compact") == ["{\"id\":11,\"method\":\"thread/compact/start\",\"params\":{\"threadId\":\"t\"}}"]
+    // The answer does not name the turn yet.
+    assert talk.read("{\"id\":11,\"result\":{}}").heard.len() == 0
+    assert talk.begins("u1").shown() == "working; reached u1"
+    assert talk.ends("u1", "completed").shown() == "finished"
+}
+
+test "skills are reported unless they are switched off" {
+    let talk = a_talk(a_spec())
+    let step = talk.read(r#"{"id":4,"result":{"data":[{"cwd":"/work","errors":[],"skills":[
+        {"name":"pdf:pdf","description":"Long","enabled":true,"interface":{"shortDescription":"Short"},"scope":"user"},{"name":"off","description":"Long","enabled":false}]}]}}"#)
+    let .Skills { all } = step.heard[0] else { assert false; return }
+    assert all == [crucibled.model.Skill { name: "pdf:pdf", detail: "Short", text: "$$pdf:pdf", source: .Some(.Personal) }]
+    assert talk.read("{\"id\":4,\"error\":{\"message\":\"?\"}}").heard.len() == 0
+}
+
+test "the limits of the subscription come with the usage of a turn" {
+    let talk = working()
+    let method = "account/rateLimits/updated"
+    let _ = talk.read("{\"method\":\"$method\",\"params\":{\"rateLimits\":{\"limitId\":\"codex\",\"primary\":{\"usedPercent\":42,\"windowDurationMins\":300,\"resetsAt\":1800000000},\"secondary\":{\"usedPercent\":9,\"windowDurationMins\":10080,\"resetsAt\":1800500000}}}}")
+    // A later report leaves out what did not change, and a bucket of its own is named after it.
+    let _ = talk.read("{\"method\":\"$method\",\"params\":{\"rateLimits\":{\"primary\":{\"usedPercent\":100,\"windowDurationMins\":300}}}}")
+    let _ = talk.read("{\"method\":\"$method\",\"params\":{\"rateLimits\":{\"limitId\":\"gpt-6\",\"primary\":{\"usedPercent\":3,\"windowDurationMins\":1440,\"resetsAt\":null}}}}")
+    let all = talk.ends("u1", "completed").usage().limits
+    assert all.map { it => "${it.window} ${it.lasts ?? 0} ${it.resets ?? 0} ${it.reached}" } == [
+        "five_hour 18000000 1800000000000 true", "seven_day 604800000 1800500000000 false", "1440_minutes_gpt-6 86400000 0 false",
+    ]
+    assert all[1].used == Option.Some(0.09)
+}
+
+test "the limits are asked for at the start in every bucket" {
+    let talk = working()
+    let _ = talk.read(r#"{"id":5,"result":{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300}},"rateLimitsByLimitId":{
+        "spark":{"limitId":"spark","primary":{"usedPercent":30,"windowDurationMins":300}},
+        "codex":{"limitId":"codex","primary":{"usedPercent":10,"windowDurationMins":300},"secondary":{"usedPercent":20,"windowDurationMins":10080}}}}}"#)
+    assert talk.ends("u1", "completed").usage().limits.map { it => it.window.clone() } == ["five_hour", "seven_day", "five_hour_spark"]
+    // Older versions do not know the request; nothing is made up then.
+    let old = working()
+    let _ = old.read("{\"id\":5,\"error\":{\"code\":-32601,\"message\":\"unknown\"}}")
+    assert old.codex.limits.len() == 0
+}
+
+test "the MCP servers are asked for and follow their state" {
+    let talk = a_talk(a_spec())
+    let step = talk.read(r#"{"id":6,"result":{"data":[{"name":"docs","authStatus":"unsupported","tools":{"search":{},"read":{}}},{"name":"mail","authStatus":"notLoggedIn","tools":{}}]}}"#)
+    let .Servers { all } = step.heard[0] else { assert false; return }
+    assert all[0].tools == ["read", "search"] && all[0].state == .Ready && all[1].state == .SignIn
+    let step = talk.read("{\"method\":\"mcpServer/startupStatus/updated\",\"params\":{\"name\":\"docs\",\"status\":\"failed\",\"error\":\"no such program\"}}")
+    let .Servers { all } = step.heard[0] else { assert false; return }
+    assert all[0].state == .Failed && all[0].problem == Option.Some("no such program")
+    assert talk.read("{\"method\":\"mcpServer/startupStatus/updated\",\"params\":{\"name\":\"else\",\"status\":\"ready\"}}").heard.len() == 0
+}
+
+test "a turn that Codex begins by itself is one of its own" {
+    let talk = a_talk(a_spec())
+    let _ = talk.open()
+    assert talk.begins("u1").shown() == "own turn; working; reached u1"
+    assert talk.ends("u1", "completed").shown() == "own finished"
+}
+
+test "a provider that does not answer is asked again visibly" {
+    let talk = working()
+    let first = talk.note("error", r#""turnId":"u1","willRetry":true,"error":{"message":"Reconnecting... 2/5","codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":502}},"additionalDetails":"stream closed"}"#)
+    assert first.shown() == "retry 2 5 false stream closed \"running\""
+    let second = talk.note("error", r#""turnId":"u1","willRetry":true,"error":{"message":"Waiting for the network","codexErrorInfo":{"responseTooManyFailedAttempts":{"httpStatusCode":429}},"additionalDetails":"stream closed"}"#)
+    assert second.shown() == "retry 3 0 true stream closed \"running\"" && second.id() == first.id()
+    let answered = talk.note("item/reasoning/textDelta", "\"itemId\":\"r\",\"delta\":\"so\"")
+    assert answered.shown() == "retry 3 0 true stream closed \"done\"; thinking so false" && answered.id() == first.id()
+}

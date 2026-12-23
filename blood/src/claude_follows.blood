@@ -1,0 +1,393 @@
+/// What Claude Code does beside a turn: its workflows, the goal it works toward, long calls that make room for a message,
+/// and its question after a long rest.
+namespace crucibled.claude
+
+/// How Claude Code calls its workflows. They go on in the background, and it tells of them with each step.
+priv const WORKFLOW: str = "local_workflow"
+
+/// By the names Claude Code has for its tasks.
+priv struct Working { task: str, id: str, flow: crucibled.model.Flow }
+
+struct Flows { priv all: Vec<Working> }
+
+fn Flows.new() -> Flows { Flows { all: [] } }
+
+fn begins_flow(line: std.json.DocNode) -> bool { crucibled.speech.text(line, "task_type") == WORKFLOW }
+
+priv fn field(n: std.json.DocNode, key: str) -> str { std.text.trim(crucibled.speech.text(n, key)).clone() }
+
+/// `id` and `input` are those of the call that began it.
+fn Flows.begin(mut f: Flows, line: std.json.DocNode, id: str, input: str) -> crucibled.state.Heard {
+    let about = field(line, "description")
+    let (name, script) = (field(line, "workflow_name"), "")
+    let doc = try { std.json.Doc.parse(input)? } catch { std.json.Bad { .. } => std.json.Doc.new() }
+    if !doc.is_empty() {
+        if name == "" { name = field(doc.root(), "name") }
+        script = crucibled.speech.text(doc.root(), "script")
+    }
+    if name == "" { name = about.clone() }
+    let flow = crucibled.model.Flow {
+        call: crucibled.speech.text(line, "tool_use_id"), about: if about == name { "" } else { about }, name, script, phases: [], agents: [], state: .Running,
+    }
+    let task = crucibled.speech.text(line, "task_id")
+    f.all = f.all.filter { it => it.task != task }
+    f.all.push(Working { task, id: id.clone(), flow: flow.clone() })
+    crucibled.state.Heard.Item { id: id.clone(), kind: .Flow(flow) }
+}
+
+/// What `task_progress` says. Nothing if that is not new.
+fn Flows.goes_on(mut f: Flows, line: std.json.DocNode) -> Option<crucibled.state.Heard> {
+    let task = crucibled.speech.text(line, "task_id")
+    let .Some(at) = f.all.find_index { it => it.task == task } else { return .None }
+    let .Some(entries) = line.get("workflow_progress") else { return .None }
+    if !entries.is_array() { return .None }
+    let flow = f.all[at].flow.clone()
+    for i in 0..entries.len() {
+        let .Some(entry) = entries.at(i) else { continue }
+        match crucibled.speech.text(entry, "type") {
+            "workflow_phase" => phase(mut flow, entry),
+            "workflow_agent" => agent(mut flow, entry),
+            _ => (),
+        }
+    }
+    if flow == f.all[at].flow { return .None }
+    f.all[at].flow = flow.clone()
+    .Some(crucibled.state.Heard.Item { id: f.all[at].id.clone(), kind: .Flow(flow) })
+}
+
+/// Those that were stopped are told as failed, so what the last line says of the agents does not count then.
+fn Flows.ends(mut f: Flows, line: std.json.DocNode) -> Option<crucibled.state.Heard> {
+    let status = crucibled.speech.text(line, "status")
+    if status == "" { status = crucibled.speech.some(line.get("patch"), "status") }
+    let state: crucibled.model.ToolState = match status {
+        "completed" => .Done,
+        "failed" => .Failed,
+        "stopped" | "killed" => .Cancelled,
+        _ => return .None,
+    }
+    if state != .Cancelled { let _ = f.goes_on(line) }
+    let task = crucibled.speech.text(line, "task_id")
+    let .Some(at) = f.all.find_index { it => it.task == task } else { return .None }
+    let .Some(it) = f.all.try_remove(at) else { return .None }
+    let Working { id, flow, .. } = move it
+    flow.end(state, .None)
+    .Some(crucibled.state.Heard.Item { id, kind: .Flow(flow) })
+}
+
+priv fn phase(mut flow: crucibled.model.Flow, entry: std.json.DocNode) {
+    let (Option.Some(index), Option.Some(title)) = (crucibled.speech.count(entry, "index"), entry.get("title")) else { return }
+    if title.as_str() is .None { return }
+    let new = crucibled.model.FlowPhase { index, title: field(entry, "title") }
+    let at = flow.phases.find_index { it => it.index >= index } ?? flow.phases.len()
+    if at < flow.phases.len() && flow.phases[at].index == index { flow.phases[at] = new } else { flow.phases.insert(at, new) catch { std.NotFound { .. } => () } }
+}
+
+priv fn agent(mut flow: crucibled.model.Flow, entry: std.json.DocNode) {
+    let (Option.Some(index), Option.Some(label)) = (crucibled.speech.count(entry, "index"), entry.get("label")) else { return }
+    if label.as_str() is .None { return }
+    let started = crucibled.speech.count(entry, "startedAt")
+    let state: Option<crucibled.model.ToolState> = match crucibled.speech.text(entry, "state") {
+        "queued" => .None,
+        // So it is told when it is planned. It only works once it has a time.
+        "start" => if started is .None { .None } else { .Some(.Running) },
+        "done" => .Some(.Done),
+        "error" => .Some(.Failed),
+        _ => .Some(.Running),
+    }
+    let over = is_over(state)
+    let model: Option<str> = .None
+    if entry.get("model") is .Some(it) { model = it.as_str() }
+    let result = crucibled.speech.text(entry, "error")
+    if entry.get("resultPreview") is .Some(it) && it.as_str() is .Some(it) { result = it }
+    let new = crucibled.model.FlowAgent {
+        index, name: field(entry, "label"), phase: crucibled.speech.count(entry, "phaseIndex"), model, attempt: crucibled.speech.number(entry, "attempt"), state, started,
+        ended: if over { crucibled.speech.count(entry, "lastProgressAt") } else { .None }, task: crucibled.speech.text(entry, "promptPreview"), result,
+    }
+    let at = flow.agents.find_index { it => it.index >= index } ?? flow.agents.len()
+    if at == flow.agents.len() || flow.agents[at].index != index {
+        flow.agents.insert(at, new) catch { std.NotFound { .. } => () }
+        return
+    }
+    let old = flow.agents[at].clone()
+    let (attempt, before) = (std.num.max(new.attempt, 1), std.num.max(old.attempt, 1))
+    let again = attempt > before
+    // Lines can come late, and what is over does not begin again without a new attempt.
+    let back = is_over(old.state) && new.state != old.state || old.state is .Some(_) && new.state is .None
+    if attempt < before || back && !again { return }
+    // A line leaves out what it said before.
+    if new.phase is .None { new.phase = old.phase }
+    if new.model is .None { new.model = old.model.clone() }
+    if !again {
+        if new.started is .None { new.started = old.started }
+        if new.ended is .None { new.ended = old.ended }
+        if new.result == "" { new.result = old.result.clone() }
+    }
+    if new.task == "" { new.task = old.task.clone() }
+    flow.agents[at] = new
+}
+
+priv fn is_over(state: Option<crucibled.model.ToolState>) -> bool {
+    let .Some(state) = state else { return false }
+    state == .Done || state == .Failed || state == .Cancelled
+}
+
+/// What Claude Code works toward after `/goal`. It has no message for that: it is only seen in what the command answers
+/// and in what the check at the end of a turn tells the agent.
+struct Pursuit {
+    goal: Option<crucibled.model.Goal>,
+    /// The agent worked on it in this turn, so that its end means the goal is reached.
+    priv worked: bool = false,
+}
+
+fn Pursuit.new(goal: Option<crucibled.model.Goal>) -> Pursuit { Pursuit { goal: goal.clone() } }
+
+priv const SET: str = "Goal set: "
+priv const CLEARED: str = "Goal cleared: "
+priv const ACTIVE: str = "Goal active: "
+priv const FEEDBACK: str = "Stop hook feedback:\n"
+
+priv fn Pursuit.active(p: Pursuit) -> bool { p.goal is .Some(goal) && goal.state == .Active }
+
+/// Takes in a line, and says whether that changed the goal.
+fn Pursuit.hears(mut p: Pursuit, line: std.json.DocNode) -> bool {
+    let kind = crucibled.speech.text(line, "type")
+    // By far most lines are pieces of an answer.
+    if kind == "stream_event" { return false }
+    let inner = crucibled.speech.text(line, "parent_tool_use_id") != ""
+    if p.active() && kind == "assistant" && !inner && !by_itself(line) { p.worked = true }
+    // It ended the turn although the check said no, because that was said too often.
+    if crucibled.speech.text(line, "subtype") == "notification" && crucibled.speech.text(line, "key") == "stop-hook-block-cap" { p.worked = false }
+    let next: Option<crucibled.model.Goal> = .None
+    if kind == "system" {
+        let gone = crucibled.speech.text(line, "subtype") == "informational" && std.text.starts_with(crucibled.speech.text(line, "content"), "Goal cleared after an unrecoverable error (")
+        if !gone { return false }
+    } else if kind == "assistant" && !inner && by_itself(line) {
+        let said = words(line)
+        if std.text.starts_with(said, SET) {
+            let objective = std.text.trim(said[SET.len()..said.len()])
+            if objective == "" { return false }
+            next = .Some(toward(objective, 0))
+        } else if !std.text.starts_with(said, CLEARED) && !std.text.starts_with(said, "No goal set") {
+            // As in "Goal active: all tests pass (3 turns)".
+            let first = crucibled.speech.first_line(said)
+            if !std.text.starts_with(first, ACTIVE) { return false }
+            let end = std.text.rfind(first, " (") catch { std.NotFound { .. } => return false }
+            if end < ACTIVE.len() { return false }
+            let turns = first[end + 2..first.len()].clone()
+            next = .Some(toward(first[ACTIVE.len()..end], std.num.parse_u64(turns[0..std.text.find_byte_in(turns, 0, turns.len(), ' ')]) catch { std.Malformed { .. } | std.Overflow { .. } => 0 }))
+        }
+    } else if kind == "user" && !inner && crucibled.speech.is_true(line, "isSynthetic") {
+        // The check said that it is not reached yet, and Claude goes on.
+        let .Some(known) = p.goal else { return false }
+        if !std.text.starts_with(words(line), "$FEEDBACK[${known.objective}]: ") { return false }
+        next = .Some(toward(known.objective, (known.checks ?? 0) + 1))
+    } else { return false }
+    if next == p.goal { return false }
+    p.goal = next
+    true
+}
+
+/// The turn is over. Says whether the goal is reached with it.
+fn Pursuit.ends(mut p: Pursuit, finished: bool) -> bool {
+    let reached = p.worked && finished && p.active()
+    p.worked = false
+    if reached && p.goal is .Some(goal) { p.goal = .Some(crucibled.model.Goal { state: .Complete, ..goal.clone() }) }
+    reached
+}
+
+priv fn toward(objective: str, checks: u64) -> crucibled.model.Goal {
+    crucibled.model.Goal { objective: std.text.trim(objective).clone(), state: .Active, tokens: .None, budget: .None, seconds: .None, checks: .Some(checks) }
+}
+
+/// Whether Claude Code wrote this in the place of the model.
+fn by_itself(line: std.json.DocNode) -> bool { crucibled.speech.some(line.get("message"), "model") == NOBODY }
+
+/// Whether this only says that the goal has changed, which is shown anyway.
+fn confirms(line: std.json.DocNode) -> bool {
+    if !by_itself(line) { return false }
+    let said = words(line)
+    std.text.starts_with(said, SET) || std.text.starts_with(said, CLEARED)
+}
+
+priv fn words(line: std.json.DocNode) -> str {
+    let .Some(message) = line.get("message") else { return "" }
+    let .Some(content) = message.get("content") else { return "" }
+    if content.as_str() is .Some(text) { return std.text.trim(text).clone() }
+    let all = ""
+    if content.is_array() { for i in 0..content.len() { if content.at(i) is .Some(it) { all.push(crucibled.speech.text(it, "text")) } } }
+    std.text.trim(all).clone()
+}
+
+/// How long a call may run before it makes room for a message, in milliseconds. Claude Code takes about as long to know
+/// it as one it can move.
+priv const PATIENCE: u64 = 3000
+/// It may take longer to know it, so it is asked again.
+priv const PAUSE: u64 = 1000
+priv const TRIES: u64 = 15
+/// What the requests are called, before the id of their call.
+priv const ASIDE: str = "aside-"
+
+priv struct Going {
+    id: str,
+    /// The message it is part of. Claude Code runs some calls of one message one after the other.
+    message: str,
+    movable: bool,
+    next: u64,
+    tries: u64,
+}
+
+/// Moves a long command or subagent to the background when the user sent a message meanwhile. Claude only reads it
+/// between two calls. Holds the calls under way, in the order Claude made them.
+struct Aside { priv calls: Vec<Going> }
+
+fn Aside.new() -> Aside { Aside { calls: [] } }
+
+fn Aside.begins(mut a: Aside, id: str, message: str, class: crucibled.model.ToolClass, now: u64) {
+    a.calls.push(Going { id: id.clone(), message: message.clone(), movable: class == .Command || class == .Task, next: now + PATIENCE, tries: 0 })
+}
+
+fn Aside.ends(mut a: Aside, id: str) { a.calls.retain { it => it.id != id } }
+
+/// The user let a call through, which only starts to run now.
+fn Aside.starts(mut a: Aside, now: u64) {
+    for it in mut a.calls {
+        it.next = now + PATIENCE
+        it.tries = 0
+    }
+}
+
+/// Whether one is worth moving. Where another one of the same message waits, moving would only start that one.
+priv fn Aside.is_ready(a: Aside, at: u64) -> bool {
+    if !a.calls[at].movable || a.calls[at].tries >= TRIES { return false }
+    for later in at + 1..a.calls.len() { if a.calls[later].message == a.calls[at].message { return false } }
+    true
+}
+
+fn Aside.due(a: Aside) -> Option<u64> {
+    let next: Option<u64> = .None
+    for at in 0..a.calls.len() { if a.is_ready(at) { next = .Some(std.num.min(next ?? a.calls[at].next, a.calls[at].next)) } }
+    next
+}
+
+/// Asks Claude Code to let those that are due go on in the background, as Ctrl+B does in Claude Code itself.
+fn Aside.wake(mut a: Aside, now: u64, mut out: std.bytes.Bytes) {
+    let due: Vec<u64> = []
+    for at in 0..a.calls.len() { if a.is_ready(at) && a.calls[at].next <= now { due.push(at) } }
+    for at in due {
+        a.calls[at].next = now + PAUSE
+        a.calls[at].tries += 1
+        control(mut out, "$ASIDE${a.calls[at].id}", "{\"subtype\":\"background_tasks\",\"tool_use_id\":${std.json.encode(a.calls[at].id)}}")
+    }
+}
+
+/// The answer to one of those requests. It is a no while Claude Code does not know the call yet, and an error if it moves
+/// nothing in this session.
+fn Aside.hears(mut a: Aside, response: std.json.DocNode) {
+    let id = crucibled.speech.text(response, "request_id")
+    if !std.text.starts_with(id, ASIDE) { return }
+    if response.get("response") is .Some(said) && said.get("backgrounded") is .Some(it) && it.as_bool() == Option.Some(false) { return }
+    for it in mut a.calls { if it.id == id[ASIDE.len()..id.len()] { it.movable = false } }
+}
+
+/// After a long rest Claude has forgotten what was said, and reading a long conversation again costs a lot. Claude Code
+/// then asks before it goes on whether to sum it up first. This is what it calls that among the dialogs it can ask for.
+const RETURN: str = "resume_return"
+
+priv const COMPACT: str = "Compact and continue"
+priv const NEVER: str = "Don't ask again"
+
+/// So many minutes, such as `1h 5m`.
+fn rested(minutes: u64) -> str { if minutes < 60 { "${minutes}m" } else { "${minutes / 60}h ${minutes % 60}m" } }
+
+priv fn whole(n: std.json.DocNode, key: str) -> u64 {
+    if n.get(key) is .Some(it) && it.as_f64() is .Some(it) && it > 0.0 { it.to_u64() } else { 0 }
+}
+
+/// How long the conversation rested, in minutes, and what the user is asked.
+fn asked_to_return(payload: std.json.DocNode) -> (u64, crucibled.model.RequestKind) {
+    let minutes = whole(payload, "sessionAgeMinutes")
+    let question = crucibled.model.Question {
+        header: "Resume session",
+        text: "This session is ${rested(minutes)} old and uses ${grouped(whole(payload, "estimatedTokens"))} tokens. Compact it before continuing?",
+        multiple: false,
+        options: [
+            crucibled.model.Choice { label: COMPACT, description: "Resume with a summary and use fewer tokens." },
+            crucibled.model.Choice { label: "Keep full history", description: "Resume without changing the conversation." },
+            crucibled.model.Choice { label: NEVER, description: "Keep full history and skip future resume prompts." },
+        ],
+    }
+    (minutes, .Question { questions: [question] })
+}
+
+/// What Claude Code gets, and whether it sums up now.
+fn returned(answer: crucibled.model.Answer) -> (str, bool) {
+    let .Choices { choices } = answer else { return (NOT_SEEN, false) }
+    let chosen: Vec<str> = []
+    for some in choices { for it in some { chosen.push(it.clone()) } }
+    let compacts = chosen.contains(COMPACT)
+    ("{\"behavior\":\"completed\",\"result\":\"${if compacts { "compact" } else if chosen.contains(NEVER) { "never" } else { "continue" }}\"}", compacts)
+}
+
+/// Nobody answered, so Claude Code does what it does by itself.
+const NOT_SEEN: str = "{\"behavior\":\"cancelled\"}"
+
+priv fn grouped(number: u64) -> str {
+    let digits = "$number"
+    let text = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { text.push(",") }
+        text.push(digits[i..i + 1])
+    }
+    text
+}
+
+priv fn doc_of(text: str) -> std.json.Doc { std.json.Doc.parse(text) catch { std.json.Bad { .. } => std.json.Doc.new() } }
+
+test "a number is told in groups" {
+    assert grouped(7) == "7" && grouped(1234) == "1,234" && grouped(1234567) == "1,234,567" && grouped(100000) == "100,000"
+    assert rested(59) == "59m" && rested(65) == "1h 5m"
+}
+
+priv fn synthetic(text: str) -> str { "{\"type\":\"assistant\",\"message\":{\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(text)}}]}}" }
+
+test "a goal is set, checked and reached" {
+    let p = Pursuit.new(.None)
+    assert p.hears(doc_of(synthetic("Goal set: all tests pass")).root()) && p.goal == Option.Some(toward("all tests pass", 0))
+    assert confirms(doc_of(synthetic("Goal set: all tests pass")).root()) && !confirms(doc_of(synthetic("Goal active: x (1 turn)")).root())
+    assert !p.ends(true)
+    assert !p.hears(doc_of("{\"type\":\"assistant\",\"message\":{\"model\":\"m\",\"content\":[]}}").root())
+    assert p.hears(doc_of("{\"type\":\"user\",\"isSynthetic\":true,\"message\":{\"content\":\"Stop hook feedback:\\n[all tests pass]: one fails\"}}").root())
+    assert p.goal == Option.Some(toward("all tests pass", 1))
+    assert p.hears(doc_of(synthetic("Goal active: all tests (or most) pass (3 turns)")).root()) && p.goal == Option.Some(toward("all tests (or most) pass", 3))
+    assert p.ends(true) && p.goal is .Some(goal) && goal.state == .Complete
+    assert p.hears(doc_of(synthetic("Goal cleared: x")).root()) && p.goal is .None
+}
+
+test "a long call makes room for a message, the last one of its message first" {
+    let a = Aside.new()
+    let out = std.bytes.Bytes.new()
+    a.begins("read", "m", .Read, 0)
+    a.begins("one", "m", .Command, 0)
+    a.begins("two", "m", .Command, 10)
+    assert a.due() == Option.Some(3010)
+    a.wake(3010, mut out)
+    assert std.text.contains(std.text.from_utf8_lossy(out.view_of()), "\"request_id\":\"aside-two\"") && a.due() == Option.Some(4010)
+    a.hears(doc_of("{\"request_id\":\"aside-two\",\"response\":{\"backgrounded\":false}}").root())
+    assert a.due() is .Some(_)
+    a.hears(doc_of("{\"request_id\":\"aside-two\",\"response\":{\"backgrounded\":true}}").root())
+    assert a.due() is .None
+    a.ends("two")
+    a.starts(5000)
+    assert a.due() == Option.Some(8000)
+}
+
+test "a workflow tells of its agents" {
+    let f = Flows.new()
+    let _ = f.begin(doc_of("{\"task_id\":\"t\",\"tool_use_id\":\"c\",\"description\":\"Look\",\"workflow_name\":\"review\"}").root(), "i", "{\"script\":\"x\"}")
+    let said = f.goes_on(doc_of("{\"task_id\":\"t\",\"workflow_progress\":[{\"type\":\"workflow_phase\",\"index\":1,\"title\":\"Read\"},{\"type\":\"workflow_agent\",\"index\":2,\"label\":\"b\",\"state\":\"start\"},{\"type\":\"workflow_agent\",\"index\":1,\"label\":\"a\",\"state\":\"done\",\"startedAt\":5,\"lastProgressAt\":9}]}").root())
+    assert said is .Some(.Item { kind: .Flow(flow), .. }) && flow.name == "review" && flow.about == "Look" && flow.script == "x" && flow.agents.len() == 2 && flow.agents[0].ended == Option.Some(9) && flow.agents[1].state is .None
+    // What is over does not begin again by a late line.
+    assert f.goes_on(doc_of("{\"task_id\":\"t\",\"workflow_progress\":[{\"type\":\"workflow_agent\",\"index\":1,\"label\":\"a\",\"state\":\"progress\",\"startedAt\":5}]}").root()) is .None
+    let over = f.ends(doc_of("{\"task_id\":\"t\",\"patch\":{\"status\":\"killed\"}}").root())
+    assert over is .Some(.Item { kind: .Flow(flow), .. }) && flow.state == .Cancelled && flow.agents[0].state == Option.Some(crucibled.model.ToolState.Done) && flow.agents[1].state == Option.Some(crucibled.model.ToolState.Cancelled)
+}

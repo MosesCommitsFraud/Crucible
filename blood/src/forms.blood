@@ -1,0 +1,275 @@
+/// Forms that an MCP server wants filled in through its agent, as questions, and what it asks leave for. The schema only
+/// allows flat objects. As in Rust (`crates/agent/src/form.rs` and `elicit.rs`).
+namespace crucibled.forms
+
+/// What an option of a field is called, and what it stands for.
+@derive(std.Eq)
+priv struct Named { label: str, detail: str, value: str }
+
+@derive(std.Eq, Copy)
+priv enum Kind { Text, Choice, Several, Number, Whole, Decision }
+
+/// One field of a form, as far as its answer needs it.
+@derive(std.Eq)
+pub struct Field {
+    priv key: str,
+    priv kind: Kind,
+    priv needed: bool,
+    priv options: Vec<Named>,
+    /// Where the user's own words go, if this field only takes its options.
+    priv other: Option<str>,
+}
+
+pub struct Form { pub questions: Vec<crucibled.model.Question>, pub fields: Vec<Field> }
+
+priv const YES: str = "Yes"
+
+/// The names of the fields of an object, in the order Rust has them in.
+pub fn keys(n: std.json.DocNode) -> Vec<str> {
+    let all: Vec<str> = []
+    if !n.is_object() { return all }
+    let fields = n.fields()
+    while fields.next(n) is .Some(field) { all.push(field.key_str()) }
+    all.sort_by_key { it => it.clone() }
+    all
+}
+
+priv fn kind(field: std.json.DocNode) -> Option<Kind> {
+    match crucibled.speech.text(field, "type") {
+        "string" => if is_list(field, "enum") || is_list(field, "oneOf") { .Some(Kind.Choice) } else { .Some(Kind.Text) },
+        "array" => .Some(Kind.Several),
+        "number" => .Some(Kind.Number),
+        "integer" => .Some(Kind.Whole),
+        "boolean" => .Some(Kind.Decision),
+        _ => .None,
+    }
+}
+
+priv fn is_list(n: std.json.DocNode, key: str) -> bool {
+    let .Some(it) = n.get(key) else { return false }
+    it.is_array()
+}
+
+/// The place of a numbered question.
+priv fn place(key: str) -> Option<u64> {
+    if !std.text.starts_with(key, "q") { return .None }
+    let at = std.num.parse_u64(key[1..key.len()]) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    .Some(at)
+}
+
+/// The field for anything else than the options of `key`. Where an agent offers both, that is one question.
+priv fn other(properties: std.json.DocNode, needed: Vec<str>, key: str) -> Option<str> {
+    for name in ["${key}__other", "${key}_other"] {
+        if properties.get(name) is .Some(it) && crucibled.speech.text(it, "type") == "string" && !needed.contains(name) { return .Some(name.clone()) }
+    }
+    .None
+}
+
+/// The form as questions, or nothing if it has something that no question can stand for.
+pub fn questions(params: std.json.DocNode) -> Option<Form> {
+    let .Some(schema) = params.get("requestedSchema") else { return .None }
+    let .Some(properties) = schema.get("properties") else { return .None }
+    if !properties.is_object() { return .None }
+    let needed = crucibled.speech.strings(schema, "required")
+    let names = keys(properties)
+    let folded: Vec<str> = []
+    for key in names {
+        let .Some(field) = properties.get(key) else { continue }
+        let takes = kind(field)
+        if takes != Option.Some(Kind.Choice) && takes != Option.Some(Kind.Several) { continue }
+        if other(properties, needed, key) is .Some(it) { folded.push(it) }
+    }
+    let shown = names.filter { it => !folded.contains(it) }
+    let counted = !shown.any { it => place(it) is .None }
+    // The tenth would come before the second.
+    if counted { shown.sort_by_key { it => place(it) ?? 0 } }
+    let form = Form { questions: [], fields: [] }
+    for key in shown {
+        let .Some(field) = properties.get(key) else { continue }
+        let .Some(takes) = kind(field) else { return .None }
+        let options: Vec<Named> = []
+        if takes == .Decision {
+            for label in [YES, "No"] { options.push(Named { label: label.clone(), detail: "", value: "" }) }
+        } else if takes == .Choice {
+            let .Some(all) = choices(field.get(if is_list(field, "oneOf") { "oneOf" } else { "enum" })) else { return .None }
+            options = all
+        } else if takes == .Several {
+            let .Some(items) = field.get("items") else { return .None }
+            let .Some(all) = choices(items.get(if is_list(items, "anyOf") { "anyOf" } else { "enum" })) else { return .None }
+            options = all
+        }
+        let (title, detail) = (std.text.trim(crucibled.speech.text(field, "title")).clone(), std.text.trim(crucibled.speech.text(field, "description")).clone())
+        // Numbered ones have the question itself as their title.
+        let alone = counted && title != "" && detail == ""
+        form.questions.push(crucibled.model.Question {
+            header: if alone { "" } else if title != "" { title.clone() } else { key.clone() },
+            text: if alone { title.clone() } else if detail != "" { detail.clone() } else { crucibled.speech.text(params, "message") },
+            multiple: takes == .Several,
+            options: options.map { it => crucibled.model.Choice { label: it.label.clone(), description: it.detail.clone() } },
+        })
+        let own: Option<str> = if takes == .Choice || takes == .Several { other(properties, needed, key) } else { .None }
+        form.fields.push(Field { key: key.clone(), kind: takes, needed: needed.contains(key), options: if takes == .Decision { [] } else { options }, other: own })
+    }
+    if form.fields.len() == 0 { return .None }
+    .Some(form)
+}
+
+/// Plain values, or such with a title. Two that look the same are shown by their values.
+priv fn choices(entries: Option<std.json.DocNode>) -> Option<Vec<Named>> {
+    let .Some(entries) = entries else { return .None }
+    if !entries.is_array() || entries.len() == 0 { return .None }
+    let found: Vec<Named> = []
+    for i in 0..entries.len() {
+        let .Some(entry) = entries.at(i) else { return .None }
+        let value = if entry.as_str() is .Some(it) { it } else {
+            let .Some(constant) = entry.get("const") else { return .None }
+            let .Some(it) = constant.as_str() else { return .None }
+            it
+        }
+        let title = std.text.trim(crucibled.speech.text(entry, "title")).clone()
+        found.push(Named { label: if title != "" { title } else { std.text.trim(value).clone() }, detail: crucibled.speech.text(entry, "description"), value })
+    }
+    let labels = found.map { it => it.label.clone() }
+    for it in mut found {
+        let equal = 0u64
+        for label in labels { if label == it.label { equal += 1 } }
+        if equal > 1 || it.label == "" { it.label = std.json.encode(it.value) }
+    }
+    .Some(found)
+}
+
+/// What a field was filled in with, as JSON, and the text of it if it is one.
+priv struct Filled { key: str, json: str, text: Option<str> }
+
+priv fn worded(key: str, text: str) -> Filled { Filled { key: key.clone(), json: std.json.encode(text), text: .Some(text.clone()) } }
+
+priv fn valued(key: str, json: str) -> Filled { Filled { key: key.clone(), json: json.clone(), text: .None } }
+
+/// The answers as the form wants them, or nothing if one is missing that it needs.
+priv fn filled(fields: Vec<Field>, choices: Vec<Vec<str>>) -> Option<Vec<Filled>> {
+    let content: Vec<Filled> = []
+    for at in 0..fields.len() {
+        let field = fields[at]
+        let said: Vec<str> = []
+        if at < choices.len() {
+            for it in choices[at] { if std.text.trim(it) != "" { said.push(std.text.trim(it).clone()) } }
+        }
+        let known: Vec<str> = []
+        let own: Vec<str> = []
+        for it in said {
+            if (field.options.find_index { option => option.label == it }) is .Some(option) { known.push(field.options[option].value.clone()) } else { own.push(it.clone()) }
+        }
+        let answer: Option<Filled> = if said.len() == 0 { .None } else {
+            match field.kind {
+                .Text => .Some(worded(field.key, std.text.join(said, ", "))),
+                .Choice => match (field.options.find { option => option.label == said[0] }) {
+                    .Some(option) => .Some(worded(field.key, option.value)),
+                    .None => .None,
+                },
+                .Several => if known.len() > 0 { .Some(valued(field.key, std.json.encode(known))) } else { .None },
+                .Number => decimal(field.key, said[0]),
+                .Whole => whole(field.key, said[0]),
+                .Decision => .Some(valued(field.key, if said[0] == YES { "true" } else { "false" })),
+            }
+        }
+        if field.kind == .Several && own.len() > 0 && field.other is .Some(other) {
+            content.push(worded(other, std.text.join(own, "\n")))
+            if move answer is .Some(it) { content.push(it) }
+            continue
+        }
+        match move answer {
+            .Some(it) => content.push(it),
+            .None => {
+                if said.len() > 0 && field.other is .Some(other) { content.push(worded(other, std.text.join(said, ", "))) } else if field.needed { return .None }
+            },
+        }
+    }
+    content.sort_by_key { it => it.key.clone() }
+    .Some(content)
+}
+
+priv fn decimal(key: str, said: str) -> Option<Filled> {
+    let number = std.num.parse_f64(std.text.replace(said, ",", ".")) catch { std.Malformed { .. } => return .None }
+    .Some(valued(key, std.json.encode(number)))
+}
+
+priv fn whole(key: str, said: str) -> Option<Filled> {
+    let number = std.num.parse_i64(said) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    .Some(valued(key, std.json.encode(number)))
+}
+
+priv fn written(content: Vec<Filled>) -> str {
+    let all = content.map { it => "${std.json.encode(it.key)}:${it.json}" }
+    "{${std.text.join(all, ",")}}"
+}
+
+/// The filled form as JSON, or nothing if an answer is missing that it needs.
+priv fn reply(fields: Vec<Field>, choices: Vec<Vec<str>>) -> Option<str> {
+    let .Some(content) = filled(fields, choices) else { return .None }
+    .Some(written(content))
+}
+
+/// A request that waits for its answer.
+@derive(std.Eq)
+pub struct Elicited {
+    /// Empty if only a yes or no is wanted.
+    priv fields: Vec<Field>,
+    /// How long a yes may last, as the server offers it.
+    priv lasts: Vec<str>,
+}
+
+priv const SESSION: str = "session"
+
+/// `params` are the server's own, as MCP writes them. Nothing comes back if no request can stand for it, such as for a
+/// page that has to be opened.
+pub fn request(server: str, params: std.json.DocNode) -> Option<(crucibled.model.RequestKind, Elicited)> {
+    if params.get("mode") is .Some(mode) && mode.as_str() is .Some(mode) && !std.text.ends_with(std.text.lower(mode), "form") { return .None }
+    let lasts: Vec<str> = []
+    let input = "null"
+    if params.get("_meta") is .Some(meta) {
+        lasts = crucibled.speech.strings(meta, "persist")
+        if crucibled.speech.text(meta, "persist") != "" { lasts.push(crucibled.speech.text(meta, "persist")) }
+        input = crucibled.speech.written_field(meta, "tool_params")
+    }
+    let message = std.text.trim(crucibled.speech.text(params, "message")).clone()
+    if !has_fields(params) {
+        let kind = crucibled.model.RequestKind.Permission { tool: server.clone(), class: .Other, title: message, input, lasting: lasts.contains(SESSION) }
+        return .Some((kind, Elicited { fields: [], lasts }))
+    }
+    let .Some(form) = questions(params) else { return .None }
+    let Form { questions: all, fields } = move form
+    // A field with words of its own would hide what this is about.
+    if message != "" && all[0].text != message { all[0].text = "$message\n\n${all[0].text}" }
+    .Some((crucibled.model.RequestKind.Question { questions: all }, Elicited { fields, lasts }))
+}
+
+priv fn has_fields(params: std.json.DocNode) -> bool {
+    let .Some(schema) = params.get("requestedSchema") else { return false }
+    let .Some(properties) = schema.get("properties") else { return false }
+    properties.is_object() && keys(properties).len() > 0
+}
+
+/// Says that nobody saw the request, which is not the same as a no.
+pub fn unseen() -> str { "{\"action\":\"cancel\"}" }
+
+/// Whether it only asks for leave, which an agent with all rights has.
+pub fn Elicited.is_permission(e: Elicited) -> bool { e.fields.len() == 0 }
+
+/// The answer as JSON.
+pub fn Elicited.reply(e: Elicited, answer: crucibled.model.Answer) -> str {
+    match answer {
+        .Allow => if e.is_permission() { return "{\"action\":\"accept\",\"content\":{}}" },
+        .AllowSession => if e.is_permission() { return "{\"action\":\"accept\",\"content\":{},\"_meta\":{\"persist\":\"$SESSION\"}}" },
+        .Choices { choices } => {
+            if !e.is_permission() {
+                let .Some(content) = filled(e.fields, choices) else { return unseen() }
+                let chosen: Vec<str> = []
+                for it in content { if it.text is .Some(text) { chosen.push(text.clone()) } }
+                let lasts = if (e.lasts.find { it => chosen.contains(it) }) is .Some(it) { ",\"_meta\":{\"persist\":${std.json.encode(it)}}" } else { "" }
+                return "{\"action\":\"accept\",\"content\":${written(content)}$lasts}"
+            }
+        },
+        _ => (),
+    }
+    "{\"action\":\"decline\"}"
+}

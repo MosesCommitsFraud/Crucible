@@ -1,0 +1,229 @@
+/// What Claude Code's own records of its conversations say about use, and what was said in them. It also writes down there
+/// what it shows itself: commands, their output, and what it told the model on its own.
+namespace crucibled.claude
+
+/// US dollars for a million tokens: input, written to the cache for five minutes and for an hour, read from it, output.
+/// From <https://platform.claude.com/docs/en/about-claude/pricing>, 2026-12-23.
+priv struct Costs { model: str, input: f64, short: f64, long: f64, read: f64, output: f64 }
+
+priv const PRICES: [Costs; 23] = [
+    Costs { model: "claude-fable-5-2", input: 8.0, short: 10.0, long: 16.0, read: 0.2, output: 40.0 },
+    Costs { model: "claude-mythos-5-2", input: 8.0, short: 10.0, long: 16.0, read: 0.2, output: 40.0 },
+    Costs { model: "claude-fable-5-1", input: 10.0, short: 12.5, long: 20.0, read: 0.25, output: 50.0 },
+    Costs { model: "claude-mythos-5-1", input: 10.0, short: 12.5, long: 20.0, read: 0.25, output: 50.0 },
+    Costs { model: "claude-fable-5", input: 10.0, short: 12.5, long: 20.0, read: 1.0, output: 50.0 },
+    Costs { model: "claude-mythos-5", input: 10.0, short: 12.5, long: 20.0, read: 1.0, output: 50.0 },
+    Costs { model: "claude-opus-5-6", input: 4.0, short: 5.0, long: 8.0, read: 0.2, output: 20.0 },
+    Costs { model: "claude-opus-5-5", input: 4.0, short: 5.0, long: 8.0, read: 0.2, output: 20.0 },
+    Costs { model: "claude-opus-5", input: 5.0, short: 6.25, long: 10.0, read: 0.5, output: 25.0 },
+    Costs { model: "claude-opus-4-8", input: 5.0, short: 6.25, long: 10.0, read: 0.5, output: 25.0 },
+    Costs { model: "claude-opus-4-7", input: 5.0, short: 6.25, long: 10.0, read: 0.5, output: 25.0 },
+    Costs { model: "claude-opus-4-6", input: 5.0, short: 6.25, long: 10.0, read: 0.5, output: 25.0 },
+    Costs { model: "claude-opus-4-5", input: 5.0, short: 6.25, long: 10.0, read: 0.5, output: 25.0 },
+    Costs { model: "claude-opus-4-1", input: 15.0, short: 18.75, long: 30.0, read: 1.5, output: 75.0 },
+    Costs { model: "claude-opus-4", input: 15.0, short: 18.75, long: 30.0, read: 1.5, output: 75.0 },
+    Costs { model: "claude-sonnet-5-6", input: 2.0, short: 2.5, long: 4.0, read: 0.1, output: 10.0 },
+    Costs { model: "claude-sonnet-5-5", input: 2.0, short: 2.5, long: 4.0, read: 0.1, output: 10.0 },
+    Costs { model: "claude-sonnet-5", input: 2.0, short: 2.5, long: 4.0, read: 0.2, output: 10.0 },
+    Costs { model: "claude-sonnet-4-6", input: 3.0, short: 3.75, long: 6.0, read: 0.3, output: 15.0 },
+    Costs { model: "claude-sonnet-4-5", input: 3.0, short: 3.75, long: 6.0, read: 0.3, output: 15.0 },
+    Costs { model: "claude-sonnet-4", input: 3.0, short: 3.75, long: 6.0, read: 0.3, output: 15.0 },
+    Costs { model: "claude-haiku-5-5", input: 0.1, short: 0.125, long: 0.2, read: 0.01, output: 0.5 },
+    Costs { model: "claude-haiku-4-5", input: 1.0, short: 1.25, long: 2.0, read: 0.1, output: 5.0 },
+]
+/// These cost twice as much where they answer faster.
+priv const FASTER: [str; 5] = ["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5"]
+/// A longer prompt of this model costs five times as much.
+priv const LONG: str = "claude-haiku-5-5"
+
+priv fn is_date(text: str) -> bool {
+    if text.len() != 8 { return false }
+    for i in 0..8 { if text.byte(i) < '0' || text.byte(i) > '9' { return false } }
+    true
+}
+
+/// What an answer cost, if its price is known.
+pub fn price(answer: crucibled.records.Answer) -> Option<f64> {
+    if answer.cost is .Some(it) { return .Some(it) }
+    // Without the size of its context and its date, such as `claude-opus-4-5-20251101[1m]`.
+    let model = answer.model[0..std.text.find_byte_in(answer.model, 0, answer.model.len(), '[')].clone()
+    let last = std.text.rfind(model, "-") catch { std.NotFound { .. } => model.len() }
+    if last < model.len() && is_date(model[last + 1..model.len()]) { model = model[0..last].clone() }
+    let at = PRICES.find_index { it => it.model == model }
+    // `opus` alone is the newest one, which comes first.
+    if at is .None && !std.text.contains(model, "-") && model != "" { at = PRICES.find_index { it => std.text.starts_with(it.model, "claude-$model-") } }
+    let .Some(at) = at else { return .None }
+    let costs = PRICES[at]
+    let tokens = answer.tokens
+    let kept = std.num.min(tokens.cache_long, tokens.cache_write)
+    let sum = tokens.input.to_f64() * costs.input + (tokens.cache_write - kept).to_f64() * costs.short + kept.to_f64() * costs.long
+        + tokens.cache_read.to_f64() * costs.read + tokens.output.to_f64() * costs.output
+    if answer.speed != .Standard && (FASTER.find_index { it => it == costs.model }) is .Some(_) { sum *= 2.0 }
+    if costs.model == LONG && tokens.prompt() > 100_000 { sum *= 5.0 }
+    .Some(sum / 1_000_000.0)
+}
+
+priv fn tokens(n: std.json.DocNode) -> crucibled.records.Tokens {
+    let output = crucibled.speech.number(n, "output_tokens")
+    let (thinking, long) = (0u64, 0u64)
+    if n.get("output_tokens_details") is .Some(it) { thinking = crucibled.speech.number(it, "thinking_tokens") }
+    if n.get("cache_creation") is .Some(it) { long = crucibled.speech.number(it, "ephemeral_1h_input_tokens") }
+    crucibled.records.Tokens {
+        input: crucibled.speech.number(n, "input_tokens"), output, thinking: std.num.min(thinking, output),
+        cache_read: crucibled.speech.number(n, "cache_read_input_tokens"), cache_write: crucibled.speech.number(n, "cache_creation_input_tokens"), cache_long: long,
+    }
+}
+
+/// The folders with its records.
+pub fn records(place: crucibled.speech.Place) -> Vec<str> { ["${home(place)}\\projects"] }
+
+/// Reads what was used, one line after the other.
+@derive(std.Json)
+pub struct Reader {
+    /// Messages of the user that nothing answered yet.
+    priv asked: u64,
+}
+
+pub fn Reader.new() -> Reader { Reader { asked: 0 } }
+
+/// Whether a line may say something of that. Far most do not.
+pub fn Reader.wants(r: Reader, line: str) -> bool {
+    if std.text.contains(line, "\"usage\"") { return true }
+    // Results of tools are the user's as well, and by far the longest lines.
+    std.text.contains(line, "\"type\":\"user\"") && !std.text.contains(line, "\"tool_result\"")
+}
+
+pub fn Reader.read(mut r: Reader, line: str, mut found: crucibled.records.Answers) {
+    if !r.wants(line) { return }
+    let doc = std.json.Doc.parse(line) catch { std.json.Bad { .. } => return }
+    let it = doc.root()
+    let kind = crucibled.speech.text(it, "type")
+    let inner = crucibled.speech.is_true(it, "isSidechain")
+    if kind == "user" {
+        let own = inner || crucibled.speech.is_true(it, "isMeta") || crucibled.speech.is_true(it, "isCompactSummary")
+        // What a command of the program itself printed is nobody's message either.
+        if !own && !std.text.contains(line, "<local-command-") && !std.text.contains(line, "\"tool_result\"") { r.asked += 1 }
+        return
+    }
+    let .Some(at) = crucibled.records.time(crucibled.speech.text(it, "timestamp")) else { return }
+    let .Some(message) = it.get("message") else { return }
+    let .Some(usage) = message.get("usage") else { return }
+    let model = crucibled.speech.text(message, "model")
+    if kind != "assistant" || model == "" || model == NOBODY || !usage.is_object() { return }
+    let (id, request) = (crucibled.speech.text(message, "id"), crucibled.speech.text(it, "requestId"))
+    let key = if id == "" && request == "" { line.clone() } else { "$id $request" }
+    let folder = crucibled.speech.text(it, "cwd")
+    let cost: Option<f64> = .None
+    if it.get("costUSD") is .Some(cost_said) { cost = cost_said.as_f64() }
+    // An agent of its own answers the agent and not the user.
+    let answer = crucibled.records.Answer {
+        key, session: crucibled.speech.text(it, "sessionId"), at, model, effort: .None, folder: if folder == "" { .None } else { .Some(folder) }, tokens: tokens(usage),
+        speed: crucibled.records.Speed.of(crucibled.speech.text(usage, "speed")), cost, asked: if inner { 0 } else { r.asked },
+    }
+    if !inner { r.asked = 0 }
+    // A step that asked another model for advice is not part of the answer's own count.
+    if usage.get("iterations") is .Some(steps) && steps.is_array() {
+        for place in 0..steps.len() {
+            let .Some(step) = steps.at(place) else { continue }
+            let model = crucibled.speech.text(step, "model")
+            if crucibled.speech.text(step, "type") == "advisor_message" && model != "" {
+                found.add(crucibled.records.Answer { key: "${answer.key} $place", model, tokens: tokens(step), cost: .None, asked: 0, ..answer.clone() })
+            }
+        }
+    }
+    found.add(answer)
+}
+
+/// Reads what was said.
+pub struct Teller {
+    /// The name the user gave it. It counts more than the one a model gave it.
+    priv given: Option<str>,
+    priv made: Option<str>,
+    /// From the first message that says what is wanted, or from a command alone.
+    priv first: Option<str>,
+    priv command: Option<str>,
+}
+
+pub fn Teller.new() -> Teller { Teller { given: .None, made: .None, first: .None, command: .None } }
+
+/// What is between a pair of tags.
+priv fn between(text: str, tag: str) -> Option<str> {
+    let after = std.text.split_once(text, "<$tag>") catch { std.NotFound { .. } => return .None }
+    let inside = std.text.split_once(after.after, "</$tag>") catch { std.NotFound { .. } => return .None }
+    .Some(std.text.trim(inside.before))
+}
+
+/// What the user typed, and whether it may name the conversation. Nothing for what the program wrote.
+priv fn typed(text: str) -> Option<(str, bool)> {
+    if text == "" { return .None }
+    for it in ["[Request interrupted by user", "<local-command-stdout>", "<local-command-stderr>", "<local-command-caveat>", "<bash-stdout>", "<bash-stderr>", "<task-notification>"] {
+        if std.text.starts_with(text, it) { return .None }
+    }
+    if std.text.starts_with(text, "<bash-input>") {
+        let .Some(it) = between(text, "bash-input") else { return .None }
+        return .Some(("!$it", false))
+    }
+    if std.text.starts_with(text, "<command-name>") || std.text.starts_with(text, "<command-message>") {
+        let command = between(text, "command-name") ?? ""
+        if command == "" {
+            let .Some(it) = between(text, "command-message") else { return .None }
+            command = "/$it"
+        }
+        let with = between(text, "command-args") ?? ""
+        return .Some((std.text.trim_end("$command $with"), with != ""))
+    }
+    .Some((text.clone(), true))
+}
+
+priv fn naming(title: str) -> Option<str> {
+    let title = std.text.trim(title)
+    if typed(title) is .Some((text, _)) && text == title { .Some(text.clone()) } else { .None }
+}
+
+priv fn said_in(message: std.json.DocNode) -> str {
+    let .Some(content) = message.get("content") else { return "" }
+    if content.as_str() is .Some(text) { return std.text.trim(text) }
+    let parts: Vec<str> = []
+    if content.is_array() {
+        for i in 0..content.len() {
+            if content.at(i) is .Some(it) && crucibled.speech.text(it, "type") == "text" {
+                let text = std.text.trim(crucibled.speech.text(it, "text"))
+                if text != "" { parts.push(text) }
+            }
+        }
+    }
+    std.text.join(parts, "\n")
+}
+
+pub fn Teller.read(mut t: Teller, line: str, mut past: crucibled.records.Past) {
+    let doc = std.json.Doc.parse(line) catch { std.json.Bad { .. } => return }
+    let it = doc.root()
+    if !it.is_object() { return }
+    if crucibled.speech.is_true(it, "isSidechain") {
+        if past.said.len() == 0 { past.inner = true }
+        return
+    }
+    if crucibled.speech.is_true(it, "isMeta") || crucibled.speech.is_true(it, "isCompactSummary") { return }
+    let (native, folder) = (crucibled.speech.text(it, "sessionId"), crucibled.speech.text(it, "cwd"))
+    if native != "" { past.native = .Some(native) }
+    if past.folder is .None && folder != "" { past.folder = .Some(folder) }
+    // An empty one takes it back.
+    if it.get("customTitle") is .Some(title) && title.as_str() is .Some(title) { t.given = naming(title) }
+    if naming(crucibled.speech.text(it, "aiTitle")) is .Some(title) { t.made = .Some(title) }
+    if it.get("message") is .Some(message) && crucibled.records.time(crucibled.speech.text(it, "timestamp")) is .Some(at) {
+        let (model, text, kind) = (crucibled.speech.text(message, "model"), said_in(message), crucibled.speech.text(it, "type"))
+        if model == NOBODY { model = "" }
+        if kind == "user" && typed(text) is .Some((text, names)) {
+            if names {
+                if t.first is .None { t.first = crucibled.records.name(text) }
+            } else if t.command is .None { t.command = crucibled.records.name(text) }
+            past.say(true, text, at)
+        } else if kind == "assistant" {
+            // Errors of its own stand for an answer that no model gave.
+            if model != "" && text != "" { past.say(false, text, at) }
+            if model != "" { past.model = .Some(model) }
+        }
+    }
+    past.title = .None
+    for it in [t.given.clone(), t.made.clone(), t.first.clone(), t.command.clone()] { if past.title is .None { past.title = it.clone() } }
+}

@@ -1,0 +1,22 @@
+/// The settings that a new installation starts with.
+namespace crucibled.overview
+
+@derive(std.Json)
+pub struct Chores { pub way: str = "balanced", pub fetch: u32 = 30, pub locked: bool = true, pub saving: bool = true, pub battery: bool = false }
+
+@derive(std.Json)
+pub struct Terms {
+    pub settle: u32 = 7,
+    pub merged: bool = true,
+    pub keep_pulls: bool = false,
+    pub clean: u32 = 3,
+    pub forget: u32 = 30,
+    pub resume: bool = false,
+    pub put_off: bool = false,
+    pub carry_on: bool = true,
+    pub awake: bool = true,
+    pub chores: Chores = Chores {},
+    pub idle: str = "returning",
+}
+
+pub fn Terms.usual() -> Terms { Terms { chores: Chores {} } }

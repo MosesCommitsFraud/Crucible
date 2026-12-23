@@ -1,0 +1,82 @@
+/// The MCP servers, skills and plugins the user switched off, by account. The agents' own settings stay as they are: a
+/// session of that account starts with them left out. As in Rust (`apps/daemon/src/servers.rs`).
+namespace crucibled.mcp
+
+priv const OFF: str = "servers-off.json"
+/// Stands for every account. None has such an id.
+priv const ALL: str = ""
+
+fn switched_off(folder: str) -> std.Map<str, Vec<str>> needs { std.sys.Fs } {
+    let all: std.Map<str, Vec<str>> = std.Map.new()
+    let text = std.sys.Fs.read_text("$folder\\$OFF") catch { std.sys.IoError { .. } | std.Malformed { .. } => return all }
+    let read = std.json.decode<std.Map<str, Vec<str>>>(text) catch { std.json.Bad { .. } => return all }
+    read.for_each { account, names => all.insert(account.clone(), sorted(names)) }
+    all
+}
+
+priv fn sorted(names: Vec<str>) -> Vec<str> {
+    let all: Vec<str> = []
+    for it in names { if !all.contains(it) { all.push(it.clone()) } }
+    all.sort()
+    all
+}
+
+/// The names of the servers that are off for all accounts, sorted.
+pub fn Mcp.barred(m: Mcp) -> Vec<str> { m.off_of(ALL) }
+
+/// The names of what is off for the account, sorted.
+pub fn Mcp.off_of(m: Mcp, account: str) -> Vec<str> { m.off.get_cloned(account) ?? [] }
+
+pub fn Mcp.bar(mut m: Mcp, name: str, barred: bool) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    m.turn(ALL, name, !barred)
+    m.keep_off()?
+}
+
+/// One that is off for all and comes back for this account stays off for the `others`.
+pub fn Mcp.switch(mut m: Mcp, account: str, name: str, on: bool, others: Vec<str>) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if on && m.barred().contains(name) {
+        m.turn(ALL, name, true)
+        for it in others { if it != account { m.turn(it, name, false) } }
+    }
+    m.turn(account, name, on)
+    m.keep_off()?
+}
+
+priv fn Mcp.turn(mut m: Mcp, account: str, name: str, on: bool) {
+    let names = m.off_of(account).filter { it => it != name }
+    if !on { names.push(name.clone()) }
+    m.off.insert(account.clone(), sorted(names))
+    m.off.retain { _, it => it.len() > 0 }
+}
+
+priv fn Mcp.keep_off(m: Mcp) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let accounts = m.off.keys()
+    accounts.sort()
+    let all: Vec<(str, str)> = []
+    for it in accounts { all.push((it.clone(), std.json.encode(m.off_of(it)))) }
+    std.sys.Fs.write_atomic("${m.folder}\\$OFF", crucibled.bytes_of(crucibled.wire.object(all)).into_vec()) catch {
+        std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "could not write $OFF: $kind" },
+    }
+}
+
+/// Marks what is off, and adds those that the agent no longer names because they are off. `own` are the names of those
+/// set up in Crucible, which are never off for all accounts.
+fn Mcp.mark(m: Mcp, account: str, servers: Vec<crucibled.model.McpServer>, own: Vec<str>) -> Vec<crucibled.model.McpServer> {
+    let barred = m.barred().filter { it => !own.contains(it) }
+    let off = m.off_of(account).filter { it => crucibled.speech.is_server(it) }
+    let all: Vec<crucibled.model.McpServer> = servers.map { it => crucibled.model.McpServer { switched_off: barred.contains(it.name) || off.contains(it.name), ..it.clone() } }
+    for name in off {
+        if !all.any({ it => it.name == name }) { all.push(crucibled.model.McpServer { name: name.clone(), state: .Off, tools: [], problem: .None, switched_off: true }) }
+    }
+    all
+}
+
+fn Mcp.mark_skills(m: Mcp, account: str, skills: Vec<crucibled.model.Skill>) -> Vec<crucibled.model.Skill> {
+    let off = m.off_of(account)
+    skills.map { it => crucibled.model.Skill { switched_off: off.contains("${crucibled.speech.SKILL}${it.name}"), ..it.clone() } }
+}
+
+fn Mcp.mark_plugins(m: Mcp, account: str, plugins: Vec<crucibled.model.Plugin>) -> Vec<crucibled.model.Plugin> {
+    let off = m.off_of(account)
+    plugins.map { it => crucibled.model.Plugin { switched_off: off.contains("${crucibled.speech.PLUGIN}${it.id}"), ..it.clone() } }
+}

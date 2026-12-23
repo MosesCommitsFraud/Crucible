@@ -1,0 +1,247 @@
+/// What OpenCode 2 tells about calls, questions and models, as Crucible shows it.
+namespace crucibled.opencode
+
+fn class(name: str) -> crucibled.model.ToolClass {
+    match name {
+        "read" => .Read,
+        "codesearch" | "glob" | "grep" | "list" => .Search,
+        "edit" | "patch" | "write" => .Edit,
+        "shell" => .Command,
+        "webfetch" | "websearch" => .Web,
+        "subagent" => .Task,
+        "todowrite" => .Todo,
+        _ => .Other,
+    }
+}
+
+/// What came of a call so far.
+fn details(mut tool: crucibled.model.Tool, metadata: std.json.DocNode, workdir: str) {
+    if tool.class != .Edit { return }
+    let .Some(files) = metadata.get("files") else { return }
+    if !files.is_array() { return }
+    let diffs = ""
+    let names: Vec<str> = []
+    for i in 0..files.len() {
+        let .Some(it) = files.at(i) else { continue }
+        diffs.push(changed(it, workdir))
+        names.push(crucibled.speech.inside(text(it, "file"), workdir))
+    }
+    if diffs == "" { return }
+    if tool.title == "" { tool.title = std.text.join(names, ", ") }
+    tool.diff = .Some(diffs)
+    // The input repeats the change.
+    let input = crucibled.wire.parsed(tool.input.clone())
+    if input.root().is_object() {
+        let repeats: Vec<str> = ["content", "oldString", "newString", "patchText"]
+        tool.input = crucibled.wire.object(crucibled.wire.fields(input.root()).filter { it => !repeats.contains(it.0) })
+    }
+}
+
+/// One file's change, from the line that names it on.
+priv fn changed(file: std.json.DocNode, workdir: str) -> str {
+    let patch = text(file, "patch")
+    let from = std.text.find(patch, "@@ ") catch { std.NotFound { .. } => return "" }
+    let to = patch.len()
+    while to > from && patch.byte(to - 1) == 10 { to -= 1 }
+    let name = crucibled.speech.inside(text(file, "file"), workdir)
+    let status = text(file, "status")
+    "--- ${if status == "added" { "/dev/null" } else { name }}\n+++ ${if status == "deleted" { "/dev/null" } else { name }}\n${patch[from..to]}\n"
+}
+
+fn output(data: std.json.DocNode) -> str {
+    let parts: Vec<str> = []
+    if data.get("content") is .Some(all) && all.is_array() {
+        for i in 0..all.len() { if all.at(i) is .Some(it) && it.get("text") is .Some(it) && it.as_str() is .Some(it) { parts.push(it) } }
+    }
+    crucibled.speech.clip(std.text.trim_end(std.text.join(parts, "\n")))
+}
+
+@derive(Copy, std.Eq)
+enum Kind {
+    Text,
+    Several,
+    Number,
+    Decision,
+    /// A page to open. There is nothing to say about it.
+    Page,
+}
+
+/// One field of a form, as far as its answer needs it. The options are labels and what they stand for.
+struct Field { key: str, kind: Kind, options: Vec<(str, str)> }
+
+struct Questions { questions: Vec<crucibled.model.Question>, fields: Vec<Field> }
+
+/// The form as questions, or nothing if it has something that no question can stand for.
+fn questions(form: std.json.DocNode) -> Option<Questions> {
+    let .Some(all) = form.get("fields") else { return .None }
+    if !all.is_array() { return .None }
+    let found = Questions { questions: [], fields: [] }
+    for i in 0..all.len() {
+        let .Some(field) = all.at(i) else { continue }
+        if crucibled.speech.is_true(field, "hidden") { continue }
+        if field.get("when") is .Some(when) && when.is_array() && when.len() > 0 { return .None }
+        let kind: Kind = match text(field, "type") {
+            "string" => .Text,
+            "multiselect" => .Several,
+            "number" | "integer" => .Number,
+            "boolean" => .Decision,
+            "external" => .Page,
+            _ => return .None,
+        }
+        let offered: Vec<crucibled.model.Choice> = []
+        let options: Vec<(str, str)> = []
+        if field.get("options") is .Some(all) && all.is_array() {
+            for i in 0..all.len() {
+                let .Some(option) = all.at(i) else { continue }
+                let value = text(option, "value")
+                let label = text(option, "label")
+                if label == "" { label = value.clone() }
+                offered.push(crucibled.model.Choice { label: label.clone(), description: text(option, "description") })
+                options.push((label, value))
+            }
+        }
+        if kind == .Decision { offered = [crucibled.model.Choice { label: "Yes" }, crucibled.model.Choice { label: "No" }] }
+        if kind == .Page { offered = [crucibled.model.Choice { label: "Done" }] }
+        let header = text(field, "title")
+        if header == "" { header = text(form, "title") }
+        let said: Vec<str> = []
+        for key in ["description", "url"] { if text(field, key) != "" { said.push(text(field, key)) } }
+        found.questions.push(crucibled.model.Question { header: header.clone(), text: if said.len() == 0 { header.clone() } else { std.text.join(said, "\n") }, multiple: kind == .Several, options: offered })
+        found.fields.push(Field { key: text(field, "key"), kind, options })
+    }
+    if found.questions.len() == 0 { .None } else { .Some(found) }
+}
+
+/// The answers as the form wants them. What was left out stays out.
+fn reply(fields: Vec<Field>, choices: Vec<Vec<str>>) -> str {
+    let answer: Vec<(str, str)> = []
+    for i in 0..std.num.min(fields.len(), choices.len()) {
+        let field = fields[i]
+        let values: Vec<str> = []
+        for label in choices[i] {
+            if std.text.trim(label) == "" { continue }
+            let value = label.clone()
+            for (name, stands) in field.options { if name == label { value = stands.clone() } }
+            values.push(value)
+        }
+        if values.len() == 0 || field.kind == .Page { continue }
+        crucibled.wire.set(mut answer, field.key, match field.kind {
+            .Several => std.json.encode(values),
+            .Decision => if values[0] == "Yes" { "true" } else { "false" },
+            .Number => number(values[0]),
+            _ => std.json.encode(std.text.join(values, ", ")),
+        })
+    }
+    "{\"answer\":${crucibled.wire.object(answer)}}"
+}
+
+priv fn number(said: str) -> str {
+    let said = std.text.trim(said)
+    try {
+        let whole = std.text.parse_i64(said)?
+        return "$whole"
+    } catch { std.Malformed { .. } | std.Overflow { .. } => () }
+    // The server says what is wrong with anything else.
+    try {
+        let it = std.num.parse_f64(std.text.replace(said, ",", "."))?
+        std.json.encode(it)
+    } catch { std.Malformed { .. } => std.json.encode(said) }
+}
+
+struct Known { model: crucibled.speech.Model, size: Option<u64> }
+
+/// The models that can be used, and how much each can hold.
+fn models(answer: std.json.DocNode) -> Vec<Known> {
+    let found: Vec<Known> = []
+    let .Some(all) = answer.get("data") else { return found }
+    if !all.is_array() { return found }
+    for i in 0..all.len() {
+        let .Some(it) = all.at(i) else { continue }
+        if it.get("enabled") is .Some(enabled) && enabled.as_bool() == Option.Some(false) || text(it, "status") == "deprecated" { continue }
+        if !(it.get("providerID") is .Some(one) && one.is_str() && it.get("id") is .Some(other) && other.is_str()) { continue }
+        let id = "${text(it, "providerID")}/${text(it, "id")}"
+        let name = id.clone()
+        if it.get("name") is .Some(said) && said.as_str() is .Some(said) { name = said }
+        let model = crucibled.speech.Model.new(id, name)
+        if it.get("capabilities") is .Some(can) && can.get("input") is .Some(input) && input.is_array() { model.blind = !crucibled.speech.strings(can, "input").contains("image") }
+        if it.get("variants") is .Some(variants) && variants.is_array() {
+            for i in 0..variants.len() { if variants.at(i) is .Some(it) && it.get("id") is .Some(it) && it.as_str() is .Some(it) { model.efforts.push(it) } }
+        }
+        let size: Option<u64> = if it.get("limit") is .Some(limit) && crucibled.speech.count(limit, "context") is .Some(size) && size > 0 { .Some(size) } else { .None }
+        found.push(Known { model, size })
+    }
+    found
+}
+
+/// Puts the model first that a session takes unless told otherwise.
+fn default_first(mut models: Vec<crucibled.speech.Model>, answer: std.json.DocNode) {
+    let id = "${crucibled.speech.some(answer.get("data"), "providerID")}/${crucibled.speech.some(answer.get("data"), "id")}"
+    let .Some(at) = models.find_index { it => it.id == id } else { return }
+    let all: Vec<crucibled.speech.Model> = [models[at].clone()]
+    for i in 0..models.len() { if i != at { all.push(models[i].clone()) } }
+    models = all
+}
+
+/// A model by the name Crucible knows it, as version 2 wants it.
+fn model_named(id: str, effort: Option<str>) -> Option<str> {
+    let parts = std.text.splitn(id, "/", 2)
+    if parts.len() < 2 { return .None }
+    let variant = if effort is .Some(effort) { ",\"variant\":${std.json.encode(effort)}" } else { "" }
+    .Some("{\"providerID\":${std.json.encode(parts[0])},\"id\":${std.json.encode(parts[1])}$variant}")
+}
+
+fn servers(answer: std.json.DocNode, off: Vec<str>) -> Vec<crucibled.model.McpServer> {
+    let found: Vec<crucibled.model.McpServer> = []
+    let .Some(all) = answer.get("data") else { return found }
+    if !all.is_array() { return found }
+    for i in 0..all.len() {
+        let .Some(it) = all.at(i) else { continue }
+        let .Some(name) = it.get("name") else { continue }
+        let .Some(name) = name.as_str() else { continue }
+        let status = it.get("status")
+        let state: crucibled.model.ServerState = match crucibled.speech.some(status, "status") {
+            "connected" => .Ready,
+            "pending" => .Starting,
+            "needs_auth" => .SignIn,
+            "failed" => .Failed,
+            "disabled" => .Off,
+            _ => .Unknown,
+        }
+        let problem: Option<str> = if status is .Some(status) && status.get("error") is .Some(error) { error.as_str() } else { .None }
+        found.push(crucibled.model.McpServer { state, tools: [], problem, switched_off: off.contains(name), name })
+    }
+    found
+}
+
+test "a form becomes questions and the answers a form" {
+    let said = r#"{"title":"Release","fields":[{"key":"how","type":"string","title":"How","description":"Which way?","options":[{"value":"a","label":"The short way","description":"Fast"}],"custom":true},{"key":"what","type":"multiselect","options":[{"value":"x","label":"X"},{"value":"y"}]},{"key":"sure","type":"boolean","title":"Sure?"},{"key":"often","type":"integer"},{"key":"secret","type":"string","hidden":true},{"key":"page","type":"external","url":"https://example.com"}]}"#
+    let form = crucibled.wire.parsed(said)
+    assert questions(form.root()) is .Some(_)
+    let .Some(found) = questions(form.root()) else { return }
+    assert found.questions.map({ it => "${it.header}: ${it.text}" }) == ["How: Which way?", "Release: Release", "Sure?: Sure?", "Release: Release", "Release: https://example.com"]
+    assert found.questions[0].options[0].description == "Fast" && found.questions[1].multiple && found.questions[1].options[1].label == "y"
+    assert reply(found.fields, [["The short way"], ["X", "y"], ["No"], ["3"], ["Done"]]) == "{\"answer\":{\"how\":\"a\",\"what\":[\"x\",\"y\"],\"sure\":false,\"often\":3}}"
+    assert reply(found.fields, [["my own way"], [], ["Yes"], ["1,5"]]) == "{\"answer\":{\"how\":\"my own way\",\"sure\":true,\"often\":1.5}}"
+}
+
+test "a form that changes with its answers is no question" {
+    let form = crucibled.wire.parsed(r#"{"fields":[{"key":"a","type":"string","when":[{"key":"b","op":"eq","value":1}]}]}"#)
+    assert questions(form.root()) is .None
+    let form = crucibled.wire.parsed(r#"{"fields":[]}"#)
+    assert questions(form.root()) is .None
+}
+
+test "models say what they can" {
+    let said = crucibled.wire.parsed(r#"{"data":[{"providerID":"a","id":"b/c","name":"C","enabled":true,"status":"active","capabilities":{"input":["text"]},"variants":[{"id":"low"}],"limit":{"context":1000}},{"providerID":"a","id":"d","enabled":false}]}"#)
+    let found = models(said.root())
+    assert found.len() == 1 && found[0].size == Option.Some(1000)
+    assert found[0].model == crucibled.speech.Model { blind: true, efforts: ["low"], ..crucibled.speech.Model.new("a/b/c", "C") }
+    assert model_named("a/b/c", .Some("low")) == Option.Some("{\"providerID\":\"a\",\"id\":\"b/c\",\"variant\":\"low\"}") && model_named("odd", .None) is .None
+    let all: Vec<crucibled.speech.Model> = [crucibled.speech.Model.new("a/x", ""), crucibled.speech.Model.new("a/y", ""), crucibled.speech.Model.new("a/z", "")]
+    let first = crucibled.wire.parsed(r#"{"data":{"providerID":"a","id":"y"}}"#)
+    default_first(mut all, first.root())
+    assert all.map({ it => it.id.clone() }) == ["a/y", "a/x", "a/z"]
+    let none = crucibled.wire.parsed("null")
+    default_first(mut all, none.root())
+    assert all[0].id == "a/y"
+}

@@ -1,0 +1,234 @@
+/// What the user does to a watched page, one after the other, and apart from what the page tells: a press can open a dialog,
+/// and then Chromium only answers it once that is closed. As in Rust (`apps/daemon/src/browser/hands.rs`).
+namespace crucibled.browser
+
+/// The world of the script that notes what is copied.
+priv const APART: str = "crucible-copies"
+/// A larger menu is opened as Chromium does it.
+priv const MOST_OPTIONS: u64 = 2000
+priv const LONGEST_LABEL: u64 = 150
+
+priv const CTRL: u64 = 2
+priv const META: u64 = 4
+priv const SHIFT: u64 = 8
+
+struct Hands {
+    reach: Reach,
+    client: u64,
+    channel: u32,
+    /// Points wide and high, and pixels a point of the window.
+    size: (u64, u64, f64),
+    mobile: bool,
+    held: str,
+    /// The menu the pointer was pressed on.
+    pressed: Option<str>,
+    /// The menu whose options the window shows, by its number.
+    offered: Option<(u64, str)>,
+    last: u64,
+}
+
+fn Hands.new(reach: Reach, client: u64, watched: Watched) -> Hands {
+    Hands { reach: reach.clone(), client, channel: watched.channel, size: (watched.width, watched.height, watched.scale), mobile: false, held: "none", pressed: .None, offered: .None, last: 0 }
+}
+
+/// What a shortcut does to text, for a Chromium that does not know it by itself without a window.
+fn editing(key: str, modifiers: u64) -> Option<str> {
+    let meta = modifiers & 7 == META
+    if !meta && modifiers & 7 != CTRL { return .None }
+    match std.text.lower(key) {
+        "c" => .Some("copy"),
+        "x" => .Some("cut"),
+        "a" => if meta { .Some("selectAll") } else { .None },
+        "z" => if !meta { .None } else if modifiers & SHIFT == 0 { .Some("undo") } else { .Some("redo") },
+        _ => .None,
+    }
+}
+
+fn Hands.begin(h: Hands, mut f: Flow, b: Browsers) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let _ = f.ask(b, h.reach, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":${std.json.encode(COPIES)},\"worldName\":\"$APART\",\"runImmediately\":true}", PATIENCE)?
+    h.resize(mut f, b)?
+}
+
+/// Until the page is no longer watched.
+fn Hands.work(mut h: Hands, mut f: Flow, b: Browsers) needs { crucibled.win.Sys, std.sys.Clock } {
+    let next: Option<Mail> = .None
+    loop {
+        let mail = if next is .Some(_) { std.mem.replace(mut next, .None) } else if f.aside.len() > 0 { f.aside.try_remove(0) } else { f.next(EVER) }
+        if mail is .Some(.Left) || mail is .None && f.is_late() { return }
+        let .Some(.Hand(input)) = mail else { continue }
+        if input is .Move { .. } {
+            next = if f.aside.len() > 0 { f.aside.try_remove(0) } else { f.next(0) }
+            // Only the last of many places matters.
+            if next is .Some(.Hand(.Move { .. })) { continue }
+        }
+        h.take(mut f, b, input) catch { crucibled.Refusal { .. } => () }
+    }
+}
+
+priv fn Hands.ask(h: Hands, mut f: Flow, b: Browsers, method: str, params: str) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } { let _ = f.ask(b, h.reach, method, params, PATIENCE)? }
+
+priv fn Hands.show(h: Hands, b: Browsers, kind: u8, value: str) needs { crucibled.win.Sys } { b.show(h.client, h.channel, kind, value) }
+
+priv fn Hands.resize(h: Hands, mut f: Flow, b: Browsers) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let (width, height) = (std.num.clamp(h.size.0, 1, 8000), std.num.clamp(h.size.1, 1, 8000))
+    h.ask(mut f, b, "Emulation.setDeviceMetricsOverride", "{\"width\":$width,\"height\":$height,\"deviceScaleFactor\":$DRAWN,\"mobile\":${h.mobile}}")?
+    h.ask(mut f, b, "Emulation.setTouchEmulationEnabled", "{\"enabled\":${h.mobile},\"maxTouchPoints\":5}")?
+    h.ask(mut f, b, "Emulation.setEmitTouchEventsForMouse", "{\"enabled\":${h.mobile},\"configuration\":\"mobile\"}")?
+    f.tell(b, h.reach, "Page.stopScreencast", "{}")
+    // Without a size, Chromium makes the pictures one pixel a point.
+    let scale = if h.size.2 < 0.5 { 0.5 } else if h.size.2 > 2.0 { 2.0 } else { h.size.2 }
+    h.ask(mut f, b, "Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":80,\"everyNthFrame\":1,\"maxWidth\":${whole(width, scale)},\"maxHeight\":${whole(height, scale)}}")?
+}
+
+/// Chromium takes whole numbers only, and a screen at 125 % does not give any.
+priv fn whole(side: u64, scale: f64) -> u64 { (side.to_f64() * scale).round().to_u64() }
+
+/// Goes back or forward in the history, if there is something.
+fn Flow.go_by(mut f: Flow, b: Browsers, reach: Reach, by: i64) -> bool needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let history = f.call(b, reach, "Page.getNavigationHistory", "{}")?
+    let at = (crucibled.read.number(history, "currentIndex") ?? 0).to_i64() + by
+    if at < 0 { return false }
+    let entries = crucibled.read.at(history, "entries")
+    let id = if entries is .Some(all) && all.at_view(at.to_u64()) is .Some(it) { crucibled.read.written(it, "id") } else { return false }
+    let _ = f.ask(b, reach, "Page.navigateToHistoryEntry", "{\"entryId\":$id}", PATIENCE)?
+    true
+}
+
+priv fn Hands.point(h: Hands, mut f: Flow, b: Browsers, kind: str, x: f64, y: f64, button: str, clicks: u64, modifiers: u64) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    // Which buttons are down after it, as the web counts them.
+    let buttons: u64 = if kind == "mouseReleased" { 0 } else { match button { "left" => 1, "right" => 2, "middle" => 4, _ => 0 } }
+    h.ask(mut f, b, "Input.dispatchMouseEvent", "{\"type\":\"$kind\",\"x\":$x,\"y\":$y,\"button\":\"$button\",\"buttons\":$buttons,\"clickCount\":$clicks,\"modifiers\":$modifiers}")?
+}
+
+priv fn Hands.take(mut h: Hands, mut f: Flow, b: Browsers, input: Input) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    match input {
+        .Move { x, y } => h.point(mut f, b, "mouseMoved", x, y, h.held, 0, 0)?,
+        .Press { x, y, button, clicks, modifiers } => {
+            h.held = button.clone()
+            let menu: Option<str> = if button == "left" { h.guard(mut f, b, x, y) } else { .None }
+            h.pressed = menu.clone()
+            let failed: Option<crucibled.Refusal> = try {
+                h.point(mut f, b, "mousePressed", x, y, button, clicks, modifiers)?
+                .None
+            } catch { crucibled.Refusal { kind, message, reason } => .Some(crucibled.Refusal { kind, message, reason }) }
+            if menu is .Some(menu) { let _ = h.on(mut f, b, menu, "function () { this.stop() }", "[]") }
+            if failed is .Some(it) { fail it }
+        },
+        .Release { x, y, button, clicks, modifiers } => {
+            h.held = "none"
+            h.point(mut f, b, "mouseReleased", x, y, button, clicks, modifiers)?
+            if std.mem.replace(mut h.pressed, .None) is .Some(menu) { h.offer(mut f, b, menu) }
+        },
+        .Choose { id, at } => if h.offered.clone() is .Some((number, menu)) && number == id {
+            h.offered = .None
+            let _ = h.on(mut f, b, menu, CHOOSE, "[{\"value\":$at}]")
+        },
+        .Wheel { x, y, dx, dy } => h.ask(mut f, b, "Input.dispatchMouseEvent", "{\"type\":\"mouseWheel\",\"x\":$x,\"y\":$y,\"deltaX\":$dx,\"deltaY\":$dy}")?,
+        .Write { text } => h.ask(mut f, b, "Input.insertText", "{\"text\":${std.json.encode(text)}}")?,
+        .Key { key, code, number, modifiers } => h.key(mut f, b, key, code, number, modifiers)?,
+        .Size { width, height, scale, mobile } => {
+            h.size = (width, height, scale)
+            h.mobile = mobile
+            h.resize(mut f, b)?
+        },
+        .Scheme { dark } => f.scheme(b, h.reach, match dark { .Some(true) => "dark", .Some(false) => "light", .None => "" })?,
+        .Go { url } => h.ask(mut f, b, "Page.navigate", "{\"url\":${std.json.encode(address(url))}}")?,
+        .Plain("back") => { let _ = f.go_by(b, h.reach, -1)? },
+        .Plain("forward") => { let _ = f.go_by(b, h.reach, 1)? },
+        .Plain("reload") => h.ask(mut f, b, "Page.reload", "{}")?,
+        .Plain("reload_all") => h.ask(mut f, b, "Page.reload", "{\"ignoreCache\":true}")?,
+        .Plain(_) => h.ask(mut f, b, "Page.stopLoading", "{}")?,
+        .Forget { cookies } => h.ask(mut f, b, if cookies { "Network.clearBrowserCookies" } else { "Network.clearBrowserCache" }, "{}")?,
+        .Find { words, back, on } => {
+            let find = "($FIND)(${std.json.encode(words)}, $back, $on)"
+            let found = f.call(b, h.reach, "Runtime.evaluate", "{\"expression\":${std.json.encode(find)},\"returnByValue\":true}")?
+            h.show(b, FOUND, "${count_at(found, 0)}")
+            h.show(b, FOUND_AT, "${count_at(found, 1)}")
+        },
+        .Answer(_) | .Keep { .. } | .Shoot | .Film { .. } => (),
+    }
+}
+
+priv fn count_at(found: std.json.Value, at: u64) -> u64 {
+    let told = if crucibled.read.at(found, "result.value") is .Some(all) && all.at_view(at) is .Some(it) { it.as_u64() ?? 0 } else { 0 }
+    std.num.min(told, 4_294_967_295)
+}
+
+fn Flow.scheme(mut f: Flow, b: Browsers, reach: Reach, value: str) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let _ = f.ask(b, reach, "Emulation.setEmulatedMedia", "{\"features\":[{\"name\":\"prefers-color-scheme\",\"value\":\"$value\"}]}", PATIENCE)?
+}
+
+priv fn Hands.key(h: Hands, mut f: Flow, b: Browsers, key: str, code: str, number: u64, modifiers: u64) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    // Enter and Tab also write, unless a modifier makes them a shortcut.
+    let written = if key == "Enter" && modifiers == 0 { "\\r" } else if key == "Tab" && modifiers & 7 == 0 { "\\t" } else { "" }
+    let what = "\"key\":${std.json.encode(key)},\"code\":${std.json.encode(code)},\"windowsVirtualKeyCode\":$number,\"modifiers\":$modifiers"
+    let edits = editing(key, modifiers) ?? ""
+    let more = "${if written == "" { "" } else { ",\"text\":\"$written\"" }}${if edits == "" { "" } else { ",\"commands\":[\"$edits\"]" }}"
+    let since = crucibled.engine.now()
+    h.ask(mut f, b, "Input.dispatchKeyEvent", "{\"type\":\"${if written == "" { "rawKeyDown" } else { "keyDown" }}\",$what$more}")?
+    let until = crucibled.engine.now()
+    h.ask(mut f, b, "Input.dispatchKeyEvent", "{\"type\":\"keyUp\",$what}")?
+    if edits != "copy" && edits != "cut" { return }
+    if h.copied(mut f, b, since, until) is .Some(copied) { h.show(b, COPIED, std.json.encode(copied)) }
+}
+
+priv fn frames(tree: std.json.Value, mut found: Vec<str>) {
+    found.push(crucibled.read.written(tree, "frame.id"))
+    if crucibled.read.at(tree, "childFrames") is .Some(all) { for i in 0..all.len() { if all.at_view(i) is .Some(it) { frames(it, mut found) } } }
+}
+
+/// What was copied in the page between two moments. Not from a frame that runs in a process of its own.
+priv fn Hands.copied(h: Hands, mut f: Flow, b: Browsers, since: u64, until: u64) -> Option<str> needs { crucibled.win.Sys, std.sys.Clock } {
+    let tree = f.soon(b, h.reach, "Page.getFrameTree", "{}") ?? return .None
+    let all: Vec<str> = []
+    if crucibled.read.at(tree, "frameTree") is .Some(it) { frames(it, mut all) }
+    for frame in all {
+        let .Some(world) = f.soon(b, h.reach, "Page.createIsolatedWorld", "{\"frameId\":$frame,\"worldName\":\"$APART\"}") else { continue }
+        let context = crucibled.read.written(world, "executionContextId")
+        let .Some(taken) = f.soon(b, h.reach, "Runtime.evaluate", "{\"contextId\":$context,\"expression\":\"globalThis.takeCopy?.($since, $until) ?? ''\",\"returnByValue\":true}") else { continue }
+        let taken = crucibled.read.text(taken, "result.value")
+        if taken != "" { return .Some(taken) }
+    }
+    .None
+}
+
+priv fn Hands.on(h: Hands, mut f: Flow, b: Browsers, object: str, function: str, arguments: str) -> Option<std.json.Value> needs { crucibled.win.Sys, std.sys.Clock } {
+    f.soon(b, h.reach, "Runtime.callFunctionOn", "{\"objectId\":${std.json.encode(object)},\"functionDeclaration\":${std.json.encode(function)},\"arguments\":$arguments,\"returnByValue\":true,\"userGesture\":true}")
+}
+
+priv fn Hands.guard(h: Hands, mut f: Flow, b: Browsers, x: f64, y: f64) -> Option<str> needs { crucibled.win.Sys, std.sys.Clock } {
+    let guard = "($GUARD)(${plain(x)}, ${plain(y)}, $MOST_OPTIONS)"
+    let .Some(it) = f.soon(b, h.reach, "Runtime.evaluate", "{\"expression\":${std.json.encode(guard)}}") else { return .None }
+    crucibled.read.some(it, "result.objectId")
+}
+
+/// Shows the options of the menu in the window. Only after the press, since the page may change them with it.
+priv fn Hands.offer(mut h: Hands, mut f: Flow, b: Browsers, menu: str) needs { crucibled.win.Sys, std.sys.Clock } {
+    let .Some(said) = h.on(mut f, b, menu, OFFER, "[{\"value\":$LONGEST_LABEL},{\"value\":$MOST_OPTIONS}]") else { return }
+    let .Some(told) = crucibled.read.at(said, "result.value") else { return }
+    if told.is_null() { return }
+    let names: Vec<str> = ["x", "y", "width", "height"]
+    let place = names.map { it => if crucibled.read.at(told, it) is .Some(n) { plain((n.as_f64() ?? 0.0).to_f32().to_f64()) } else { "0" } }
+    let chosen = crucibled.read.number(told, "selectedIndex")
+    h.last += 1
+    h.offered = .Some((h.last, menu.clone()))
+    h.show(b, CHOICES, "{\"id\":${h.last},\"options\":${options(told)},\"chosen\":${if chosen is .Some(it) { "$it" } else { "null" }},\"place\":[${std.text.join(place, ",")}]}")
+}
+
+/// None if one of them is not as it should be.
+priv fn options(told: std.json.Value) -> str {
+    let all: Vec<str> = []
+    let .Some(listed) = crucibled.read.at(told, "options") else { return "[]" }
+    for i in 0..listed.len() {
+        let .Some(it) = listed.at_view(i) else { return "[]" }
+        let .Some(label) = crucibled.read.some(it, "label") else { return "[]" }
+        all.push("{\"label\":${std.json.encode(label)},\"disabled\":${crucibled.read.is_true(it, "disabled")}}")
+    }
+    crucibled.wire.list(all)
+}
+
+test "shortcuts that edit are named for Chromium" {
+    assert editing("c", CTRL) == Option.Some("copy") && editing("X", META) == Option.Some("cut")
+    assert editing("a", CTRL) == Option.None && editing("z", META | SHIFT) == Option.Some("redo")
+    assert editing("c", CTRL | META) == Option.None && editing("c", 0) == Option.None
+}

@@ -1,0 +1,543 @@
+/// What the agents used outside Crucible. It is read from their own records, and only from those the user allowed. Nothing
+/// of it leaves this computer, and what was said is not looked at.
+///
+/// The programs remove their old records after a while, so each answer that was read is kept here as well: its tokens,
+/// model, effort, folder and time.
+namespace crucibled.elsewhere
+
+priv const FILE: str = "elsewhere.json"
+/// The answers that were read, one a line. A later line of the same answer is its newer state. Named apart from the one of
+/// Rust, which tells answers apart by other numbers.
+priv const KEPT: str = "elsewhere-blood.jsonl"
+/// Up to where which files were read, so that nothing is read again after a new start. It only counts together with what
+/// is in [[KEPT]].
+priv const PLACES: str = "elsewhere-places.json"
+/// Goes up when the readers find more than before, or something else.
+priv const READERS: u64 = 1
+priv const HOUR: u64 = 3_600_000
+/// More than a year back is not shown anywhere.
+priv const KEEP: u64 = 34_560_000_000
+/// So much is read at once.
+priv const PART: u64 = 1_048_576
+/// More than that is read by several, but no more than that, for most computers have only one drive.
+priv const MUCH: u64 = 8_388_608
+priv const AT_ONCE: u64 = 4
+/// How much before the place where reading goes on has to be unchanged.
+priv const GUARD: u64 = 64
+
+/// Each text once, with a number for it.
+priv struct Names { all: Vec<str>, ids: std.Map<str, u32> }
+
+priv fn Names.id(mut n: Names, name: str) -> u32 {
+    if n.ids.get_cloned(name) is .Some(it) { return it }
+    let id = n.all.len().to_u32()
+    n.all.push(name.clone())
+    n.ids.insert(name.clone(), id)
+    id
+}
+
+/// None is the empty text, which nothing is called.
+priv fn Names.maybe(mut n: Names, name: Option<str>) -> u32 { n.id(name ?? "") }
+
+priv fn some(name: str) -> Option<str> { if name == "" { .None } else { .Some(name.clone()) } }
+
+/// An answer, small enough for hundreds of thousands of them.
+@derive(std.Eq, Copy)
+priv struct Kept {
+    account: u32,
+    session: u32,
+    model: u32,
+    effort: u32,
+    folder: u32,
+    asked: u32,
+    key: u64,
+    at: u64,
+    tokens: crucibled.records.Tokens,
+    speed: crucibled.records.Speed,
+    cost: Option<f64>,
+}
+
+priv fn Kept.place(k: Kept) -> u64 { std.hash.wymix(k.key ^ (k.account.to_u64() << 32), std.hash.mix64(k.session.to_u64() + 1)) }
+
+/// An answer as it is written down, without anything that was said.
+@derive(std.Json)
+priv struct Line {
+    account: str,
+    key: u64,
+    session: str,
+    at: u64,
+    model: str,
+    @std.Json(omit_empty: true) effort: Option<str>,
+    @std.Json(omit_empty: true) folder: Option<str>,
+    input: u64 = 0,
+    output: u64 = 0,
+    thinking: u64 = 0,
+    cache_read: u64 = 0,
+    cache_write: u64 = 0,
+    cache_long: u64 = 0,
+    speed: u64 = 0,
+    @std.Json(omit_empty: true) cost: Option<f64>,
+    asked: u64 = 0,
+}
+
+/// A conversation, how its file looked when it was read, and what is needed to read on when it grows.
+@derive(std.Json)
+priv struct Known {
+    account: str,
+    size: u64,
+    changed: u64,
+    reader: crucibled.history.Reader,
+    /// Behind the last whole line.
+    end: u64,
+    guard: Vec<u8>,
+}
+
+/// What is in [[PLACES]].
+@derive(std.Json)
+priv struct Places {
+    readers: u64,
+    /// How long [[KEPT]] was with all answers of these files in it.
+    kept: u64,
+    files: std.Map<str, Known>,
+}
+
+/// Which accounts the user decided about, and what was read so far.
+pub struct Reading {
+    allowed: std.Map<str, bool>,
+    names: Names,
+    known: std.Map<str, Known>,
+    /// Every answer that was read, also of records that are gone since.
+    kept: Vec<Kept>,
+    places: std.Map<u64, u64>,
+    /// What is on the drive was read.
+    opened: bool,
+    /// Something could not be written to [[KEPT]], so that the files have to be read again after a new start.
+    torn: bool,
+    /// [[PLACES]] is not as it is here.
+    moved: bool,
+}
+
+pub fn Reading.new() -> Reading {
+    Reading { allowed: std.Map.new(), names: Names { all: [], ids: std.Map.new() }, known: std.Map.new(), kept: [], places: std.Map.new(), opened: false, torn: false, moved: false }
+}
+
+/// The records of an account's own program.
+@derive(std.Json)
+pub struct Records {
+    pub account: str,
+    pub folders: Vec<str>,
+    /// Whether they may be read, if the user decided. Until then they are not.
+    pub allowed: Option<bool>,
+}
+
+/// What one model used in one folder within an hour.
+@derive(std.Json)
+pub struct Use {
+    pub account: str,
+    /// The time of the last answer.
+    pub at: u64,
+    pub model: str,
+    @std.Json(omit_empty: true) pub effort: Option<str>,
+    @std.Json(omit_empty: true) pub folder: Option<str>,
+    /// How many messages of the user were answered. None if an earlier hour counts them.
+    pub turns: u64,
+    pub input: u64,
+    pub output: u64,
+    pub thinking: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    pub cost: Option<f64>,
+    @std.Json(omit_empty: true) pub kinds: Option<crucibled.prices.Kinds>,
+    @std.Json(omit_empty: true) pub speeds: Option<crucibled.prices.Speeds>,
+    /// One number for each conversation it was in, only to count them.
+    @std.Json(omit_empty: true) pub sessions: Vec<u64>,
+}
+
+priv fn Reading.line(r: Reading, it: Kept) -> str {
+    let speed: u64 = match it.speed { .Standard => 0, .Fast => 1, .Ultrafast => 2 }
+    std.json.encode(Line {
+        account: r.names.all[it.account.to_u64()].clone(), key: it.key, session: r.names.all[it.session.to_u64()].clone(), at: it.at, model: r.names.all[it.model.to_u64()].clone(),
+        effort: some(r.names.all[it.effort.to_u64()]), folder: some(r.names.all[it.folder.to_u64()]), input: it.tokens.input, output: it.tokens.output, thinking: it.tokens.thinking,
+        cache_read: it.tokens.cache_read, cache_write: it.tokens.cache_write, cache_long: it.tokens.cache_long, speed, cost: it.cost, asked: it.asked.to_u64(),
+    })
+}
+
+/// Takes in an answer, instead of what was known of it or beside it. Says whether that is news.
+priv fn Reading.keep(mut r: Reading, new: Kept) -> bool {
+    let place = new.place()
+    if r.places.get_cloned(place) is .Some(at) {
+        if r.kept[at] == new { return false }
+        r.kept[at] = new
+        return true
+    }
+    r.places.insert(place, r.kept.len())
+    r.kept.push(new)
+    true
+}
+
+priv fn Reading.open(mut r: Reading, folder: str, now: u64) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if r.opened { return }
+    if std.sys.Fs.exists("$folder\\$FILE") catch { std.sys.IoError { .. } => false } {
+        try { r.allowed = std.json.decode<std.Map<str, bool>>(std.sys.Fs.read_text("$folder\\$FILE")?)? } catch { _ => fail internal("$FILE cannot be read") }
+    }
+    r.opened = true
+    let text = std.sys.Fs.read_text("$folder\\$KEPT") catch { std.sys.IoError { .. } | std.Malformed { .. } => return }
+    let (lines, cut) = (0u64, false)
+    for line in std.text.lines(text) {
+        // One that was cut off when the computer stopped says nothing.
+        let it = std.json.decode<Line>(line) catch { std.json.Bad { .. } => {
+            cut = true
+            continue
+        } }
+        lines += 1
+        if it.at + KEEP < now || r.allowed.get_cloned(it.account) != Option.Some(true) { continue }
+        let speed: crucibled.records.Speed = match it.speed { 0 => .Standard, 1 => .Fast, _ => .Ultrafast }
+        let tokens = crucibled.records.Tokens { input: it.input, output: it.output, thinking: it.thinking, cache_read: it.cache_read, cache_write: it.cache_write, cache_long: it.cache_long }
+        let _ = r.keep(Kept {
+            account: r.names.id(it.account), session: r.names.id(it.session), model: r.names.id(it.model), effort: r.names.maybe(it.effort), folder: r.names.maybe(it.folder),
+            asked: it.asked.to_u32(), key: it.key, at: it.at, tokens, speed, cost: it.cost,
+        })
+    }
+    let places = try { std.json.decode<Places>(std.sys.Fs.read_text("$folder\\$PLACES")?)? } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => Places { readers: 0, kept: 0, files: std.Map.new() }
+    }
+    if !cut && places.readers == READERS && places.kept <= text.len() {
+        r.known = places.files
+        r.known.retain { _, it => r.allowed.get_cloned(it.account) == Option.Some(true) }
+    }
+    // Without what is old, forbidden or repeated.
+    if cut || lines > r.kept.len() { r.write(folder) }
+}
+
+/// Keeps up to where the files were read.
+priv fn Reading.note(mut r: Reading, folder: str) needs { std.sys.Fs } {
+    if !r.moved || r.torn { return }
+    try {
+        let kept = if std.sys.Fs.exists("$folder\\$KEPT")? { std.sys.Fs.stat("$folder\\$KEPT")?.len } else { 0 }
+        std.sys.Fs.write_atomic("$folder\\$PLACES", std.json.encode(Places { readers: READERS, kept, files: r.known.clone() }))?
+        r.moved = false
+    } catch { std.sys.IoError { .. } => () }
+}
+
+/// Writes all that is kept anew. It is only kept for longer, so a failure loses nothing that is shown now.
+priv fn Reading.write(mut r: Reading, folder: str) needs { std.sys.Fs } {
+    // It says how long the other one was.
+    std.sys.Fs.remove("$folder\\$PLACES") catch { std.sys.IoError { .. } => () }
+    r.moved = true
+    let text = std.bytes.Bytes.new()
+    for it in r.kept {
+        text.push_str(r.line(it))
+        text.push_byte('\n')
+    }
+    std.sys.Fs.write_atomic("$folder\\$KEPT", text.view_of()) catch { std.sys.IoError { .. } => r.torn = true }
+}
+
+priv fn internal(message: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: message.clone(), reason: .None } }
+
+/// What was read of an account is forgotten with the permission.
+priv fn Reading.allow(mut r: Reading, folder: str, account: str, allowed: bool) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let next = r.allowed.clone()
+    next.insert(account.clone(), allowed)
+    std.sys.Fs.write_atomic("$folder\\$FILE", std.json.encode_pretty(next)) catch { std.sys.IoError { kind, .. } => fail internal("could not keep the choice: $kind") }
+    r.allowed = next
+    if allowed { return }
+    r.known.retain { _, it => it.account != account }
+    r.moved = true
+    let id = r.names.id(account)
+    let before = r.kept.len()
+    r.kept.retain { it => it.account != id }
+    if r.kept.len() == before { return }
+    r.places.clear()
+    for i in 0..r.kept.len() { r.places.insert(r.kept[i].place(), i) }
+    r.write(folder)
+}
+
+/// A file that is new or not as it was.
+priv struct Job { path: str, account: str, kind: crucibled.speech.Kind, size: u64, changed: u64, before: Option<Known> }
+
+/// What was found in it, or in what was added.
+priv struct Read { job: u64, known: Known, goes_on: bool, found: Vec<crucibled.records.Answer> }
+
+/// All files of lines below a folder, also packed ones. One that is not there has none. Links are not followed, so it
+/// comes to an end.
+pub fn conversations(folder: str, found: |crucibled.win.Entry, str| -> ()) needs { crucibled.win.Sys } {
+    let folders: Vec<str> = [folder.clone()]
+    while folders.try_pop() is .Some(inside) {
+        for it in crucibled.win.entries(inside) {
+            let path = "$inside\\${it.name}"
+            if it.kind == .Folder { folders.push(path) }
+            else if it.kind == .File && (std.text.ends_with(it.name, ".jsonl") || is_packed(it.name)) { found(it, path) }
+        }
+    }
+}
+
+/// Codex packs conversations that rest for long.
+pub fn is_packed(name: str) -> bool { std.text.ends_with(name, ".jsonl.zst") }
+
+/// Everything since then, without the conversations that Crucible had itself. `own` has their names, and since when they
+/// are Crucible's.
+pub fn spent(common: crucibled.common.Common, sources: Vec<crucibled.history.Source>, own: std.Map<str, u64>, prices: crucibled.agents.Prices, since: u64, now: u64, allow: Option<(str, bool)>) -> (Vec<Records>, crucibled.prices.Counted<Use>)
+    needs { std.tasks.Tasks, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let listed = crucibled.listed.now(common)
+    let (records, uses): (Vec<Records>, crucibled.prices.Counted<Use>) = ([], crucibled.prices.Counted { all: [], unpriced: [], listed: false })
+    let refused: Option<crucibled.Refusal> = common.reading.with { mut r =>
+        try {
+            r.open(common.folder, now)?
+            if allow is .Some((account, allowed)) {
+                if (sources.find_index { it => it.account == account }) is .None { fail crucibled.Refusal.because(.NoAccount) }
+                r.allow(common.folder, account, allowed)?
+            }
+            for it in sources { records.push(Records { account: it.account.clone(), folders: it.folders.clone(), allowed: r.allowed.get_cloned(it.account) }) }
+            let these = sources.filter { it => r.allowed.get_cloned(it.account) == Option.Some(true) }
+            r.read(common.folder, these, since)
+            uses = r.sum(these, own, prices, listed, since)
+            Option.None
+        } catch { crucibled.Refusal { kind, message, reason } => Option.Some(crucibled.Refusal { kind, message, reason }) }
+    }
+    if refused is .Some(it) { fail it }
+    (records, uses)
+}
+
+/// Looks for files that are new or have grown, and reads what was added.
+priv fn Reading.read(mut r: Reading, folder: str, sources: Vec<crucibled.history.Source>, since: u64) needs { std.tasks.Tasks, crucibled.win.Sys, std.sys.Fs } {
+    let (jobs, there, size): (Vec<Job>, std.Map<str, bool>, u64) = ([], std.Map.new(), 0)
+    for source in sources {
+        for place in source.folders {
+            conversations(place) { it, path =>
+                if it.changed >= since && !there.contains(path) {
+                    there.insert(path.clone(), true)
+                    let known = r.known.get_view(path)
+                    if !(known is .Some(was) && was.size == it.bytes && was.changed == it.changed) {
+                        size += it.bytes - (if known is .Some(was) && was.end < it.bytes { was.end } else { 0 })
+                        let before: Option<Known> = if known is .Some(was) { .Some(was.to_owned()) } else { .None }
+                        jobs.push(Job { path: path.clone(), account: source.account.clone(), kind: source.kind, size: it.bytes, changed: it.changed, before })
+                    }
+                }
+            }
+        }
+    }
+    let before = r.known.len()
+    r.known.retain { path, _ => there.contains(path) }
+    if r.known.len() < before || jobs.len() > 0 { r.moved = true }
+    let news = std.bytes.Bytes.new()
+    for it in all_read(jobs, size) {
+        let job = jobs[it.job]
+        r.take_in(job, it, mut news)
+        r.known.insert(job.path.clone(), it.known.clone())
+    }
+    if news.len() > 0 { r.append(folder, news) }
+    r.note(folder)
+}
+
+/// Reads all of them, several at once if it is much. They come in the order of the jobs, since an answer may be in two.
+priv fn all_read(jobs: Vec<Job>, size: u64) -> Vec<Read> needs { std.tasks.Tasks, std.sys.Fs } {
+    let all: Vec<Read> = []
+    let next = std.sync.Atomic.new(0u64)
+    if size < MUCH || jobs.len() < 2 { all = read_some(jobs, next) } else {
+        scope {
+            let readers: Vec<std.tasks.Task<Vec<Read>, std.tasks.NoError>> = []
+            for _ in 0..std.num.min(jobs.len(), AT_ONCE) { readers.push(fork { read_some(jobs, next) }) }
+            for it in move readers { all.append_move(std.tasks.Task.join_ok(move it)) }
+        }
+    }
+    let _ = std.sync.Atomic.into_inner(move next)
+    all.sort_by { one, other => std.Ord.cmp(one.job, other.job) }
+    all
+}
+
+/// Reads what nobody else has begun with.
+priv fn read_some(jobs: Vec<Job>, next: std.sync.Atomic<u64>) -> Vec<Read> needs { std.sys.Fs } {
+    let all: Vec<Read> = []
+    loop {
+        let job = next.fetch_add(1, .Relaxed)
+        if job >= jobs.len() { return all }
+        // Its program may have removed it meanwhile.
+        try { all.push(jobs[job].read(job)?) } catch { std.sys.IoError { .. } => () }
+    }
+}
+
+priv fn Reading.append(mut r: Reading, folder: str, news: std.bytes.Bytes) needs { std.sys.Fs } {
+    try {
+        let file = std.sys.Fs.open("$folder\\$KEPT", .Append)?
+        defer std.sys.Fs.close_quiet(move file)
+        std.sys.Fs.write_all(file, news.view_of())?
+    } catch { std.sys.IoError { .. } => {
+        r.torn = true
+        std.sys.Fs.remove("$folder\\$PLACES") catch { std.sys.IoError { .. } => () }
+    } }
+}
+
+priv fn Job.read(j: Job, number: u64) -> Read needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found = crucibled.records.Answers.new()
+    let known = Known { account: j.account.clone(), size: j.size, changed: j.changed, reader: crucibled.history.Reader.new(j.kind), end: 0, guard: [] }
+    let goes_on = false
+    if is_packed(j.path) { known.unpack(j, mut found)? } else {
+        if j.before is .Some(was) && was.fits(j.path)? {
+            known.reader = was.reader.clone()
+            known.end = was.end
+            known.guard = was.guard.clone()
+            goes_on = true
+        }
+        known.read_on(j, mut found)?
+    }
+    Read { job: number, known, goes_on, found: found.all }
+}
+
+priv fn Reading.take_in(mut r: Reading, it: Job, read: Read, mut news: std.bytes.Bytes) {
+    for one in read.found {
+        let new = Kept {
+            account: r.names.id(it.account), session: r.names.id(one.session), model: r.names.id(one.model), effort: r.names.maybe(one.effort), folder: r.names.maybe(one.folder),
+            asked: one.asked.to_u32(), key: std.hash.wyhash(one.key, 0), at: one.at, tokens: one.tokens, speed: one.speed, cost: one.cost,
+        }
+        // An answer may be written down several times while it grows.
+        if read.goes_on && r.places.get_cloned(new.place()) is .Some(at) {
+            let was = r.kept[at]
+            new = Kept { tokens: was.tokens.most(new.tokens), asked: was.asked + new.asked, ..was }
+        }
+        if r.keep(new) {
+            news.push_str(r.line(new))
+            news.push_byte('\n')
+        }
+    }
+}
+
+/// Whether the file is a longer version of what was read before.
+priv fn Known.fits(k: Known, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move file)
+    let there = std.bytes.Bytes.new()
+    while there.len() < k.guard.len() { if std.sys.Fs.read_at(file, k.end - k.guard.len() + there.len(), k.guard.len() - there.len(), mut there)? == 0 { return false } }
+    there.view_of() == k.guard[0..k.guard.len()]
+}
+
+priv fn Known.read_on(mut k: Known, it: Job, mut found: crucibled.records.Answers) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(it.path, .Read)?
+    defer std.sys.Fs.close_quiet(move file)
+    let part = std.bytes.Bytes.new()
+    let at = k.end
+    let seen = 0u64
+    loop {
+        let got = std.sys.Fs.read_at(file, at, PART, mut part)?
+        if got == 0 { break }
+        at += got
+        let begin = k.take(part.view_of(), seen, it.kind, mut found)
+        part.consume(begin)
+        // What is left has no end of a line in it.
+        seen = part.len()
+    }
+}
+
+/// Takes in all whole lines, and says where the rest begins. Up to `seen` there is no end of a line.
+priv fn Known.take(mut k: Known, part: [u8], seen: u64, kind: crucibled.speech.Kind, mut found: crucibled.records.Answers) -> u64 {
+    let begin = 0u64
+    let from = seen
+    loop {
+        let end = std.bytes.find_byte(part, from, part.len(), 10)
+        if end >= part.len() { break }
+        let line = part[begin..end + 1]
+        if crucibled.history.wants(kind, line) {
+            let text = std.text.from_utf8_slice(line) catch { std.Malformed { .. } => "" }
+            if text != "" { k.reader = std.mem.replace(mut k.reader, crucibled.history.Reader.new(kind)).read(text, mut found) }
+        }
+        begin = end + 1
+        from = begin
+    }
+    if begin > 0 {
+        k.end += begin
+        let guard: Vec<u8> = []
+        for i in begin - std.num.min(begin, GUARD)..begin { guard.push(part[i]) }
+        k.guard = guard
+    }
+    begin
+}
+
+/// Something added to a packed file is a frame of its own. It does not grow, so one that has changed is another one.
+priv fn Known.unpack(mut k: Known, it: Job, mut found: crucibled.records.Answers) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let packed = std.sys.Fs.read(it.path)?
+    let text = std.compress.zstd.decompress(packed, 4_294_967_296) catch { _ => return }
+    let _ = k.take(text, 0, it.kind, mut found)
+}
+
+priv struct Summed { hour: u64, use: Use }
+
+/// The oldest first, and then by what it is.
+priv fn Summed.order(s: Summed) -> Vec<str> { ["${s.hour + 1_000_000_000}", s.use.account.clone(), s.use.model.clone(), (s.use.effort ?? "").clone(), (s.use.folder ?? "").clone()] }
+
+priv fn Reading.sum(r: Reading, sources: Vec<crucibled.history.Source>, own: std.Map<str, u64>, prices: crucibled.agents.Prices, listed: crucibled.listed.Prices, since: u64) -> crucibled.prices.Counted<Use> {
+    let counted: crucibled.prices.Counted<Use> = crucibled.prices.Counted { all: [], unpriced: [], listed: false }
+    // By their numbers, since when a conversation is Crucible's.
+    let ours: std.Map<u32, u64> = std.Map.new()
+    for session in own.keys() { if r.names.ids.get_cloned(session) is .Some(id) { ours.insert(id, own.get_cloned(session) ?? 0) } }
+    let these: std.Map<u32, u64> = std.Map.new()
+    for i in 0..sources.len() { if r.names.ids.get_cloned(sources[i].account) is .Some(id) { these.insert(id, i) } }
+    // A conversation that goes on from another one repeats it. What Crucible had comes first, so that a copy of it does
+    // not count either. A copy says the same time, so the name decides, always in the same way. One that was brought in
+    // began elsewhere.
+    let order: Vec<(bool, u64, u64)> = []
+    for i in 0..r.kept.len() {
+        let it = r.kept[i]
+        if it.at < since || !these.contains(it.account) { continue }
+        order.push((!(ours.get_cloned(it.session) is .Some(from) && it.at >= from), it.at, i))
+    }
+    order.sort_by { one, other =>
+        let first = std.Ord.cmp((one.0, one.1), (other.0, other.1))
+        if first == .Equal { std.Ord.cmp(r.names.all[r.kept[one.2].session.to_u64()], r.names.all[r.kept[other.2].session.to_u64()]) } else { first }
+    }
+    let seen: std.Map<u64, bool> = std.Map.new()
+    let (rated, models): (Vec<crucibled.prices.Rated>, std.Map<u64, u64>) = ([], std.Map.new())
+    let (sums, places): (Vec<Summed>, std.Map<str, u64>) = ([], std.Map.new())
+    for (is_new, _, i) in order {
+        let it = r.kept[i]
+        let key = std.hash.wymix(it.key, it.account.to_u64() + 1)
+        if seen.contains(key) { continue }
+        seen.insert(key, true)
+        if !is_new { continue }
+        let source = sources[these.get_cloned(it.account) ?? 0].clone()
+        let which = it.account.to_u64() << 32 | it.model.to_u64()
+        let place = models.get_cloned(which) ?? rated.len()
+        if place == rated.len() {
+            rated.push(crucibled.prices.Rated.new(.Some(source.clone()), r.names.all[it.model.to_u64()], prices, listed))
+            models.insert(which, place)
+        }
+        let answer = crucibled.records.Answer {
+            key: "", session: "", at: it.at, model: r.names.all[it.model.to_u64()].clone(), effort: .None, folder: .None, tokens: it.tokens, speed: it.speed, cost: it.cost, asked: 0,
+        }
+        let cost = rated[place].answer(answer, listed)
+        if rated[place].rates is .Some(known) && known.listed { counted.listed = true }
+        let model = (rated[place].other ?? answer.model).clone()
+        let sum_key = "${it.at / HOUR} ${it.account} ${it.effort} ${it.folder} $model"
+        let at = places.get_cloned(sum_key) ?? sums.len()
+        if at == sums.len() {
+            places.insert(sum_key, at)
+            sums.push(Summed { hour: it.at / HOUR, use: Use {
+                account: source.account.clone(), at: it.at, model, effort: some(r.names.all[it.effort.to_u64()]), folder: some(r.names.all[it.folder.to_u64()]), turns: 0,
+                input: 0, output: 0, thinking: 0, cache_read: 0, cache_write: 0, cost: .Some(0.0), kinds: .Some(crucibled.prices.Kinds {}), speeds: .None, sessions: [],
+            } })
+        }
+        sums[at].use.add(it, cost)
+    }
+    sums.sort_by { one, other => std.Ord.cmp(one.order(), other.order()) }
+    for it in sums {
+        if it.use.cost is .None { counted.unpriced.push(it.use.model.clone()) }
+        counted.all.push(it.use.clone())
+    }
+    counted
+}
+
+priv fn Use.add(mut u: Use, it: Kept, cost: crucibled.prices.Cost) {
+    u.at = it.at
+    u.turns += it.asked.to_u64()
+    u.input += it.tokens.input
+    u.output += it.tokens.output
+    u.thinking += it.tokens.thinking
+    u.cache_read += it.tokens.cache_read
+    u.cache_write += it.tokens.cache_write
+    if cost.speeds is .Some(more) {
+        let was = u.speeds ?? crucibled.prices.Speeds {}
+        u.speeds = .Some(crucibled.prices.Speeds { fast: was.fast + more.fast, ultrafast: was.ultrafast + more.ultrafast, premium: was.premium + more.premium })
+    }
+    u.cost = if u.cost is .Some(one) && cost.all is .Some(other) { .Some(one + other) } else { .None }
+    u.kinds = if u.kinds is .Some(one) && cost.kinds is .Some(other) { .Some(one.with(other)) } else { .None }
+    let session = std.hash.mix64(it.session.to_u64() + 1)
+    if !u.sessions.contains(session) { u.sessions.push(session) }
+}

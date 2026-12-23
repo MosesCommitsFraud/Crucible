@@ -1,0 +1,201 @@
+/// What an agent does on a screen, as the pointer and the keys of VNC. As in Rust (`apps/daemon/src/machines/input.rs`).
+namespace crucibled.machines
+
+@derive(std.Eq, Copy)
+enum Button { Left, Middle, Right }
+
+/// Places are on the last picture.
+@derive(std.Eq)
+enum Action {
+    Move { x: f64, y: f64 },
+    Click { x: f64, y: f64, button: Button, double: bool },
+    Drag { x: f64, y: f64, to_x: f64, to_y: f64, button: Button },
+    Scroll { x: f64, y: f64, dx: i64, dy: i64 },
+    Type { text: str },
+    Key { keys: str },
+    Wait { ms: u64 },
+}
+
+@derive(std.Eq, std.Show, Copy)
+enum Step {
+    Pointer { x: u16, y: u16, buttons: u8 },
+    Key { symbol: u32, down: bool },
+    /// In milliseconds.
+    Wait(u64),
+}
+
+/// Guests miss a press and its release that come at once.
+priv const GAP: u64 = 30
+priv const DRAG: u64 = 10
+priv const SHIFT: u32 = 0xFFE1
+priv const MOST_WAIT: u64 = 10_000
+priv const MOST_TURNS: i64 = 50
+
+priv fn Button.bit(b: Button) -> u8 { match b { .Left => 1, .Middle => 2, .Right => 4 } }
+
+/// The key with this name, or the one that writes this character.
+priv fn key_called(name: str) -> Option<u32> {
+    let name = std.text.lower(name)
+    .Some(match name {
+        "enter" | "return" => 0xFF0D,
+        "tab" => 0xFF09,
+        "escape" | "esc" => 0xFF1B,
+        "backspace" => 0xFF08,
+        "delete" | "del" => 0xFFFF,
+        "insert" | "ins" => 0xFF63,
+        "home" => 0xFF50,
+        "end" => 0xFF57,
+        "pageup" | "pgup" => 0xFF55,
+        "pagedown" | "pgdn" => 0xFF56,
+        "left" => 0xFF51,
+        "up" => 0xFF52,
+        "right" => 0xFF53,
+        "down" => 0xFF54,
+        "space" => 0x20,
+        "plus" => 0x2B,
+        "print" | "printscreen" => 0xFF61,
+        "menu" => 0xFF67,
+        "capslock" => 0xFFE5,
+        "shift" => SHIFT,
+        "ctrl" | "control" => 0xFFE3,
+        "alt" => 0xFFE9,
+        "altgr" => 0xFFEA,
+        "win" | "super" | "cmd" | "meta" => 0xFFEB,
+        _ => {
+            let number: u32 = if name.len() > 1 && name.byte(0) == 'f' { std.num.parse_u32(name[1..name.len()]) catch { std.Malformed { .. } | std.Overflow { .. } => 0 } } else { 0 }
+            if number >= 1 && number <= 12 { 0xFFBD + number } else {
+                let signs: Vec<u32> = []
+                for it in std.text.chars(name) {
+                    let sign: u32 = it
+                    signs.push(sign)
+                }
+                if signs.len() != 1 || is_control(signs[0]) { return .None }
+                keysym(signs[0])
+            }
+        },
+    })
+}
+
+fn is_control(sign: u32) -> bool { sign < 32 || sign >= 127 && sign < 160 }
+
+/// The keys of `ctrl+shift+a`. All but the last are held.
+priv fn combined(keys: str) -> Vec<u32> fails { crucibled.Refusal } {
+    // In `ctrl++` the last one is the key itself.
+    let keys = std.text.trim(keys)
+    if std.text.ends_with(keys, "++") { keys = "${keys[0..keys.len() - 2]}+plus" }
+    let all: Vec<u32> = []
+    for it in std.text.split(keys, "+") {
+        let name = std.text.trim(it)
+        all.push(key_called(name) ?? fail crucibled.invalid("there is no key \"$name\""))
+    }
+    for i in 0..all.len() - 1 {
+        if all[i] < 0xFFE1 || all[i] > 0xFFEC { fail crucibled.invalid("only ctrl, alt, shift and win can come before the last key of \"$keys\"") }
+    }
+    all
+}
+
+/// What a keyboard writes with Shift. Servers that turn characters into keys want it held for these.
+priv fn is_shifted(sign: u32) -> bool { sign >= 'A' && sign <= 'Z' || sign < 128 && std.text.contains("~!@#$$%^&*()_+{}|:\"<>?", std.text.from_scalar(sign)) }
+
+/// The place on the screen itself, which is so many times larger than the picture. It is never beside the screen.
+priv fn on_screen(it: f64, scale: f64, size: u64) -> u16 {
+    let (at, last) = (it * scale + 0.5, size.saturating_sub(1))
+    if at <= 0.0 { 0 } else if at >= last.to_f64() { last.to_u16() } else { at.to_u64().to_u16() }
+}
+
+/// The steps for an action on a screen of this size, of which the agent saw a picture that is so many times smaller.
+fn Action.plan(a: Action, width: u64, height: u64, scale: f64) -> Vec<Step> fails { crucibled.Refusal } {
+    let steps: Vec<Step> = []
+    match a {
+        .Move { x, y } => steps.push(.Pointer { x: on_screen(x, scale, width), y: on_screen(y, scale, height), buttons: 0 }),
+        .Click { x, y, button, double } => {
+            let (x, y) = (on_screen(x, scale, width), on_screen(y, scale, height))
+            steps.push(.Pointer { x, y, buttons: 0 })
+            for _ in 0..if double { 2u64 } else { 1 } {
+                steps.push(.Wait(GAP))
+                steps.push(.Pointer { x, y, buttons: button.bit() })
+                steps.push(.Wait(GAP))
+                steps.push(.Pointer { x, y, buttons: 0 })
+            }
+        },
+        .Drag { x, y, to_x, to_y, button } => {
+            let (x, y) = (on_screen(x, scale, width), on_screen(y, scale, height))
+            let (to_x, to_y) = (on_screen(to_x, scale, width), on_screen(to_y, scale, height))
+            steps.push(.Pointer { x, y, buttons: 0 })
+            steps.push(.Wait(GAP))
+            steps.push(.Pointer { x, y, buttons: button.bit() })
+            // Many programs begin to drag only once the pointer moves.
+            for part in 1..=DRAG {
+                steps.push(.Wait(GAP / 2))
+                steps.push(.Pointer { x: between(x, to_x, part), y: between(y, to_y, part), buttons: button.bit() })
+            }
+            steps.push(.Wait(GAP))
+            steps.push(.Pointer { x: to_x, y: to_y, buttons: 0 })
+        },
+        .Scroll { x, y, dx, dy } => {
+            let (x, y) = (on_screen(x, scale, width), on_screen(y, scale, height))
+            steps.push(.Pointer { x, y, buttons: 0 })
+            for (turns, on, back) in [(dy, 16u8, 8u8), (dx, 64u8, 32u8)] {
+                for _ in 0..std.num.min(if turns < 0 { -turns } else { turns }, MOST_TURNS).to_u64() {
+                    steps.push(.Pointer { x, y, buttons: if turns > 0 { on } else { back } })
+                    steps.push(.Pointer { x, y, buttons: 0 })
+                }
+            }
+        },
+        .Type { text } => {
+            for sign in std.text.chars(std.text.replace(text, "\r\n", "\n")) {
+                let sign: u32 = sign
+                let symbol: u32 = if sign == 10 { 0xFF0D } else if sign == 9 { 0xFF09 } else if is_control(sign) { continue } else { keysym(sign) }
+                let shift = is_shifted(sign)
+                if shift { steps.push(.Key { symbol: SHIFT, down: true }) }
+                steps.push(.Key { symbol, down: true })
+                steps.push(.Key { symbol, down: false })
+                if shift { steps.push(.Key { symbol: SHIFT, down: false }) }
+            }
+        },
+        .Key { keys } => {
+            let all = combined(keys)?
+            for it in all { steps.push(.Key { symbol: it, down: true }) }
+            steps.push(.Wait(GAP))
+            for i in 0..all.len() { steps.push(.Key { symbol: all[all.len() - 1 - i], down: false }) }
+        },
+        .Wait { ms } => steps.push(.Wait(std.num.min(ms, MOST_WAIT))),
+    }
+    steps
+}
+
+priv fn between(from: u16, to: u16, part: u64) -> u16 { (from.to_f64() + (to.to_f64() - from.to_f64()) * (part.to_f64() / DRAG.to_f64())).to_u64().to_u16() }
+
+priv fn planned(it: Action) -> Vec<Step> { try { it.plan(3200, 1800, 2.0)? } catch { crucibled.Refusal { .. } => [] } }
+priv fn held(keys: str) -> Vec<u32> { try { combined(keys)? } catch { crucibled.Refusal { .. } => [] } }
+
+test "a click is where the picture showed it and never beside the screen" {
+    let (off, on) = (Step.Pointer { x: 200, y: 100, buttons: 0 }, Step.Pointer { x: 200, y: 100, buttons: 1 })
+    assert planned(.Click { x: 100.0, y: 50.0, button: .Left, double: false }) == [off, .Wait(GAP), on, .Wait(GAP), off]
+    assert planned(.Move { x: -5.0, y: 9999.0 }) == [Step.Pointer { x: 0, y: 1799, buttons: 0 }]
+    assert planned(.Click { x: 1.0, y: 1.0, button: .Right, double: true }).len() == 9
+}
+
+test "a drag ends with the button let go" {
+    let drag = planned(.Drag { x: 0.0, y: 0.0, to_x: 100.0, to_y: 10.0, button: .Left })
+    assert drag[drag.len() - 1] == Step.Pointer { x: 200, y: 20, buttons: 0 }
+    assert drag.contains(Step.Pointer { x: 100, y: 10, buttons: 1 })
+}
+
+test "keys are held in order" {
+    assert held("ctrl+alt+delete") == [0xFFE3, 0xFFE9, 0xFFFF]
+    assert held("F5") == [0xFFC2] && held("ctrl++") == [0xFFE3, 0x2B] && held("win") == [0xFFEB]
+    assert held("shift+A") == [SHIFT, 0x61]
+    assert held("a+b").len() == 0 && held("ctrl+nothing").len() == 0 && held("").len() == 0
+    let typed = planned(.Type { text: "A\n" })
+    assert typed == [
+        Step.Key { symbol: SHIFT, down: true }, .Key { symbol: 0x41, down: true }, .Key { symbol: 0x41, down: false }, .Key { symbol: SHIFT, down: false },
+        .Key { symbol: 0xFF0D, down: true }, .Key { symbol: 0xFF0D, down: false },
+    ]
+}
+
+test "a wheel turns down for more" {
+    let buttons: Vec<u8> = []
+    for it in planned(.Scroll { x: 0.0, y: 0.0, dx: -1, dy: 2 }) { if it is .Pointer { buttons: b, .. } && b > 0 { buttons.push(b) } }
+    assert buttons == [16, 16, 32]
+}

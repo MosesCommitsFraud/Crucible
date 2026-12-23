@@ -1,0 +1,354 @@
+/// The language of Codex: how it is started, what is written to it, and its lines as [[crucibled.state.Heard]]. Does no
+/// input or output, so what a session said can be told again. As in Rust (`crates/codex`).
+namespace crucibled.codex
+
+pub const NAME: str = "Codex"
+
+pub fn arguments(spec: crucibled.speech.Spec) -> Vec<str> { ["app-server"] }
+/// What it finds in its environment besides the usual, as `NAME=value`.
+pub fn environment(spec: crucibled.speech.Spec) -> Vec<str> { [] }
+
+/// A question to the user, and what Codex wants to hear.
+struct Ask {
+    /// The JSON its answer has to name.
+    native: str,
+    id: str,
+    wants: Wants,
+}
+
+enum Wants {
+    Decision,
+    /// The rights it asks for, as JSON.
+    Permissions { asked: str },
+    /// The ids of the questions.
+    Answers { ids: Vec<str> },
+    Elicited(crucibled.forms.Elicited),
+}
+
+/// What was asked of Codex about the goal, while the user waits for nothing else.
+enum Asked {
+    /// What the goal is, before this is done to it.
+    Goal { wish: crucibled.model.GoalWish },
+    /// To drop it.
+    Cleared,
+    /// To change it. The message is what a turn starts with then.
+    Changed { message: Option<crucibled.speech.Prompt> },
+    /// To go on with it in the turn that has just begun.
+    Goes,
+    /// To rest it, because the user stopped.
+    Rests,
+    /// What the goal is, before the first message of a session that had one.
+    Before,
+}
+
+struct Asking { id: u64, asked: Asked }
+
+pub struct Codex {
+    spec: crucibled.speech.Spec,
+    next: u64,
+    native: Option<str>,
+    /// Messages from before the thread was there.
+    early: Vec<crucibled.speech.Prompt>,
+    /// Whether the user waits for the end of a turn.
+    open: bool,
+    /// Codex began the running turn by itself.
+    own: Option<str>,
+    /// The running turn. Codex names it a moment after it was asked for.
+    turn: Option<str>,
+    starting: Option<u64>,
+    interrupted: bool,
+    /// Steering messages Codex has not taken yet, by their requests.
+    steers: Vec<(u64, crucibled.speech.Prompt)>,
+    /// Those it did not take, because the turn was over. They start the next one.
+    late: Vec<crucibled.speech.Prompt>,
+    /// The turn is over, but not all steering messages are settled.
+    ended: Option<crucibled.state.Ended>,
+    /// The provider did not answer, and Codex asks it again.
+    retry: Option<(str, crucibled.model.Retry)>,
+    /// The items of the turn, by Codex's names for them.
+    items: std.Map<str, str>,
+    /// Commands under way, which may outlive their turn, and the threads of agents that Codex started.
+    commands: Vec<str>,
+    agents: Vec<str>,
+    /// The calls that began those, by their threads.
+    spawned: std.Map<str, str>,
+    /// Paths of changes, to say what a request is about.
+    changes: std.Map<str, str>,
+    asks: Vec<Ask>,
+    usage: crucibled.model.Usage,
+    /// All tokens of the thread so far, to notice a repeated report.
+    total: u64,
+    /// The limits of the subscription, as reported last.
+    limits: Vec<crucibled.model.Limit>,
+    servers: Vec<crucibled.model.McpServer>,
+    goal: Option<crucibled.model.Goal>,
+    /// The goal as it was reported last. While it is being set, it goes through states nobody needs to see.
+    told: Option<crucibled.model.Goal>,
+    asked: Option<Asking>,
+    /// The goal is to go on as soon as a turn runs, so that Codex does not begin one of its own before.
+    starts: bool,
+    /// The turn is over, but Codex begins the next one for the goal right away. For the user it is the same.
+    holds: bool,
+}
+
+pub fn Codex.new(spec: crucibled.speech.Spec) -> Codex {
+    Codex {
+        spec: spec.clone(), next: FIRST_ID, native: .None, early: [], open: false, own: .None, turn: .None, starting: .None, interrupted: false,
+        steers: [], late: [], ended: .None, retry: .None, items: std.Map.new(), commands: [], agents: [], spawned: std.Map.new(),
+        changes: std.Map.new(), asks: [], usage: crucibled.model.Usage.new(), total: 0, limits: [], servers: [], goal: spec.goal.clone(),
+        told: spec.goal.clone(), asked: .None, starts: false, holds: false,
+    }
+}
+
+pub fn Codex.start(mut c: Codex, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    greet(mut out)
+    out.push_str(asking(SKILLS, "skills/list", "{\"cwds\":[${quoted(c.spec.workdir)}]}"))
+    ask_limits(mut out)
+    // Later changes of their state come as `mcpServer/startupStatus/updated`.
+    out.push_str(asking(SERVERS, "mcpServerStatus/list", "{\"detail\":\"toolsAndAuthOnly\"}"))
+    out.push_str(opening(c.spec))
+}
+
+pub fn Codex.send(mut c: Codex, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) {
+    c.open = true
+    c.interrupted = false
+    c.usage = crucibled.model.Usage.new()
+    if c.native is .None {
+        c.early.push(prompt.clone())
+        return
+    }
+    // Codex went on by itself a moment before. The message goes into what it does there.
+    let own = std.mem.take(mut c.own)
+    if own is .Some(_) && c.turn is .Some(_) {
+        c.push(mut out, prompt)
+        return
+    }
+    c.holds = false
+    if wish(prompt) is .Some(wish) { c.look(mut out, wish) } else { c.begin(mut out, prompt) }
+}
+
+pub fn Codex.steer(mut c: Codex, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) { c.push(mut out, prompt) }
+
+pub fn Codex.interrupt(mut c: Codex, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    c.interrupted = true
+    c.steers = []
+    c.late = []
+    // Before the turn ends, else Codex begins the next one.
+    if c.active() { c.ask(mut out, "thread/goal/set", c.change(.None, "paused"), .Rests) }
+    // Without one, as soon as it is known.
+    if c.turn is .Some(turn) { c.stop(mut out, turn.clone()) }
+}
+
+/// Codex has nothing that goes on without its turn and could be stopped on its own.
+pub fn Codex.stop_background(mut c: Codex, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, task: str) { }
+
+pub fn Codex.answer(mut c: Codex, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) {
+    // The daemon refuses what comes after a stop, without having shown it to anyone.
+    let .Some(at) = c.asks.find_index { it => it.native == native } else { return }
+    let .Some(ask) = c.asks.try_remove(at) else { return }
+    let result = match ask.wants {
+        .Decision => match answer {
+            .Allow => "{\"decision\":\"accept\"}",
+            .AllowSession => "{\"decision\":\"acceptForSession\"}",
+            _ => "{\"decision\":\"decline\"}",
+        },
+        .Permissions { asked } => match answer {
+            .Allow => "{\"permissions\":$asked,\"scope\":\"turn\"}",
+            .AllowSession => "{\"permissions\":$asked,\"scope\":\"session\"}",
+            _ => "{\"permissions\":{}}",
+        },
+        .Answers { ids: questions } => {
+            let answers: Vec<str> = []
+            if answer is .Choices { choices } {
+                for i in 0..std.num.min(questions.len(), choices.len()) { answers.push("${quoted(questions[i])}:{\"answers\":${std.json.encode(choices[i])}}") }
+            }
+            "{\"answers\":{${std.text.join(answers, ",")}}}"
+        },
+        // Codex remembers a no, which a stop is not.
+        .Elicited(asked) => if c.interrupted { crucibled.forms.unseen() } else { asked.reply(answer) },
+    }
+    out.push_str(replying(native, result))
+    // Codex has no place for a reason in its answer.
+    if answer is .Deny { reason } && std.text.trim(reason) != "" { c.push(mut out, crucibled.speech.Prompt.of(reason)) }
+}
+
+/// One line from Codex. What it has to be told at once goes to `out`.
+pub fn Codex.read(mut c: Codex, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step {
+    let step = crucibled.speech.Step.new()
+    // Anything that is not an object is output of something Codex started.
+    let doc = try { std.json.Doc.parse_bytes(line)? } catch { std.json.Bad { .. } => return step }
+    let said = doc.root()
+    if !said.is_object() { return step }
+    if word(said, "method") is .Some(method) {
+        let native: Option<str> = if said.get("id") is .Some(id) { .Some(crucibled.speech.written(id)) } else { .None }
+        let .Some(params) = said.get("params") else {
+            if native is .Some(native) { out.push_str(unsupported(native, method)) }
+            return step
+        }
+        if native is .Some(native) { c.request(method, native, params, mut ids, mut out, mut step) } else { c.notification(method, params, mut ids, mut out, mut step) }
+    } else if crucibled.speech.count(said, "id") is .Some(id) { c.response(id, said, mut ids, mut out, mut step) }
+    step
+}
+
+/// Whether something goes on besides a turn.
+pub fn Codex.busy(c: Codex) -> bool { c.commands.len() > 0 || c.agents.len() > 0 }
+pub fn Codex.due(c: Codex) -> Option<u64> { .None }
+pub fn Codex.wake(mut c: Codex, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step { crucibled.speech.Step.new() }
+
+/// It says so in its answer. What a program says at its end is about something else.
+pub fn is_lost(said: str) -> bool { false }
+
+fn Codex.id(mut c: Codex) -> u64 {
+    c.next += 1
+    c.next
+}
+
+/// Starts a turn with a message.
+fn Codex.begin(mut c: Codex, mut out: std.bytes.Bytes, message: crucibled.speech.Prompt) {
+    let id = c.id()
+    c.starting = .Some(id)
+    let thread = "\"threadId\":${quoted_or_null(c.native)}"
+    if message.compacts() {
+        out.push_str(asking(id, "thread/compact/start", "{$thread}"))
+        return
+    }
+    let params: Vec<str> = [thread, "\"input\":${input(message)}", "\"summary\":\"auto\""]
+    if c.spec.effort is .Some(effort) { params.push("\"effort\":${quoted(effort)}") }
+    if c.spec.chose("speed") is .Some(speed) { params.push("\"serviceTier\":${quoted(speed)}") }
+    // As instructions of the thread it would take the place of the user's own. Codex tells the model only when it is
+    // new, and older versions do not know it.
+    if c.spec.note != "" { params.push("\"additionalContext\":{\"crucible\":{\"kind\":\"application\",\"value\":${quoted(c.spec.note)}}}") }
+    out.push_str(asking(id, "turn/start", "{${std.text.join(params, ",")}}"))
+}
+
+/// Says something into the running turn.
+fn Codex.push(mut c: Codex, mut out: std.bytes.Bytes, message: crucibled.speech.Prompt) {
+    if c.native is .None {
+        c.early.push(message.clone())
+        return
+    }
+    if (c.turn is .Some(_) || c.holds) && wish(message) is .Some(wish) {
+        c.look(mut out, wish)
+        return
+    }
+    if c.holds {
+        // It need not wait for what Codex begins next.
+        c.holds = false
+        c.begin(mut out, message)
+        return
+    }
+    let .Some(turn) = c.turn.clone() else {
+        c.late.push(message.clone())
+        return
+    }
+    let id = c.id()
+    out.push_str(asking(id, "turn/steer", "{\"threadId\":${quoted_or_null(c.native)},\"expectedTurnId\":${quoted(turn)},\"input\":${input(message)}}"))
+    c.steers.push((id, message.clone()))
+}
+
+fn Codex.stop(mut c: Codex, mut out: std.bytes.Bytes, turn: str) {
+    out.push_str(asking(c.id(), "turn/interrupt", "{\"threadId\":${quoted_or_null(c.native)},\"turnId\":${quoted(turn)}}"))
+}
+
+priv fn Codex.response(
+    mut c: Codex, id: u64, line: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step,
+) {
+    let error = word_in(line.get("error"), "message")
+    let result = line.get("result")
+    if id == INITIALIZE {
+        step.fatal = error
+    } else if id == MODELS {
+        if result is .Some(it) && it.get("data") is .Some(data) {
+            let all = models(data)
+            if all.len() > 0 { step.models = .Some(all) }
+        }
+    } else if id == SKILLS {
+        // Older versions do not know the request.
+        if result is .Some(it) && it.get("data") is .Some(data) {
+            let all = skills_of(data)
+            if all.len() > 0 { step.heard.push(crucibled.state.Heard.Skills { all }) }
+        }
+    } else if id == SERVERS {
+        // Nor this one.
+        c.servers = if result is .Some(it) && it.get("data") is .Some(data) { servers(data) } else { [] }
+        step.heard.push(crucibled.state.Heard.Servers { all: c.servers.clone() })
+    } else if id == LIMITS {
+        // Older versions, and accounts with an API key, have none.
+        if result is .Some(it) { read_limits(it, mut c.limits) }
+    } else if id == THREAD {
+        let native: Option<str> = if error is .None && result is .Some(it) { word_in(it.get("thread"), "id") } else { .None }
+        c.opened(native, error, mut out, mut step)
+    } else if c.starting == Option.Some(id) {
+        c.starting = .None
+        if error is .Some(error) { c.finish(.Failed { error }, mut step) } else if result is .Some(it) {
+            c.started(crucibled.speech.some(it.get("turn"), "id"), true, mut ids, mut out, mut step)
+        }
+    } else if c.asked is .Some(asked) && asked.id == id {
+        if std.mem.take(mut c.asked) is .Some(asked) { c.heard(asked.asked, error, result, mut ids, mut out, mut step) }
+    } else if (c.steers.find_index { it => it.0 == id }) is .Some(at) {
+        if c.steers.try_remove(at) is .Some((_, message)) && error is .Some(_) { c.late.push(message) }
+        c.settle(mut out, mut step)
+    }
+}
+
+/// The thread is there, or it is not.
+priv fn Codex.opened(mut c: Codex, native: Option<str>, error: Option<str>, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let .Some(native) = native else {
+        let continues = c.spec.native is .Some(_) || c.spec.from is .Some(_)
+        step.lost = continues && error is .Some(error) && crucibled.speech.is_gone(error)
+        step.fatal = .Some(error.clone() ?? "Codex did not open a thread")
+        return
+    }
+    c.native = .Some(native.clone())
+    step.heard.push(crucibled.state.Heard.Session { native: native.clone() })
+    if c.interrupted && c.open {
+        c.early = []
+        c.finish(.Stopped, mut step)
+    } else if c.spec.native is .Some(_) && c.active() {
+        // Codex goes on with it by itself, and says so before it answers this.
+        c.ask(mut out, "thread/goal/get", "{\"threadId\":${quoted(native)}}", .Before)
+    } else { c.catch_up(mut out) }
+}
+
+/// The messages that waited for the thread.
+fn Codex.catch_up(mut c: Codex, mut out: std.bytes.Bytes) {
+    if c.early.len() == 0 { return }
+    let early = std.mem.take(mut c.early)
+    if early.len() == 1 && wish(early[0]) is .Some(wish) { c.look(mut out, wish) } else { c.begin(mut out, crucibled.speech.Prompt.join(early)) }
+}
+
+/// Said twice: in the `answer` to the request and as a notification. A message that Codex took into a turn of its own is
+/// only named in the answer, so the notification is what counts.
+fn Codex.started(
+    mut c: Codex, turn: str, answer: bool, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step,
+) {
+    if turn == "" || c.turn == Option.Some(turn.clone()) || answer && c.turn is .Some(_) { return }
+    if !c.open {
+        if answer { return }
+        if c.interrupted {
+            c.stop(mut out, turn)
+            return
+        }
+        let own = ids.next()
+        c.open = true
+        c.own = .Some(own.clone())
+        c.usage = crucibled.model.Usage.new()
+        step.heard.push(crucibled.state.Heard.OwnTurn { turn: own })
+    }
+    c.turn = .Some(turn.clone())
+    c.holds = false
+    step.heard.push(crucibled.state.Heard.Working)
+    step.heard.push(crucibled.state.Heard.Reached { at: turn.clone() })
+    if c.interrupted {
+        c.starts = false
+        c.stop(mut out, turn)
+        return
+    }
+    if c.starts {
+        c.starts = false
+        c.go(mut out)
+        if c.goal is .Some(goal) { c.goal = .Some(crucibled.model.Goal { state: .Active, ..goal.clone() }) }
+        c.tell(mut step)
+    }
+    if c.late.len() > 0 { c.push(mut out, crucibled.speech.Prompt.join(std.mem.take(mut c.late))) }
+}

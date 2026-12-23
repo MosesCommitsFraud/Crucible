@@ -1,0 +1,65 @@
+/// What an agent calls a tool with.
+namespace crucibled.own
+
+/// What a tool is called with.
+pub struct Given { priv doc: std.json.Doc }
+
+pub fn Given.of(text: str) -> Given { Given { doc: crucibled.wire.parsed(text) } }
+
+/// All of it as it was written.
+fn Given.written(g: Given) -> str { g.doc.root().encode() }
+
+/// A text without the space around it, if there is anything in it.
+fn Given.text(g: Given, key: str) -> Option<str> {
+    let .Some(it) = g.doc.root().get(key) else { return .None }
+    let said = std.text.trim(it.as_str() ?? "")
+    if said == "" { .None } else { .Some(said) }
+}
+
+fn Given.number(g: Given, key: str) -> Option<u64> { if g.doc.root().get(key) is .Some(it) { it.as_u64() } else { .None } }
+fn Given.yes(g: Given, key: str) -> bool { g.doc.root().get(key) is .Some(it) && it.as_bool() == Option.Some(true) }
+
+/// The texts in a list. `None` if it is no list, or if something else is in it.
+fn Given.texts(g: Given, key: str) -> Option<Vec<str>> {
+    let .Some(list) = g.doc.root().get(key) else { return .None }
+    if !list.is_array() { return .None }
+    let all: Vec<str> = []
+    for i in 0..list.len() {
+        let .Some(it) = list.at(i) else { return .None }
+        all.push(it.as_str() ?? return .None)
+    }
+    .Some(all)
+}
+
+/// The thread that the agent names.
+fn Given.thread(g: Given) -> str fails { crucibled.Refusal } {
+    let id = g.text("thread") ?? ""
+    crucibled.model.id(id) catch { std.Malformed { .. } => fail crucibled.invalid("name the thread by its id from list_threads") }
+}
+
+/// A text as it was given, also if nothing is in it.
+fn Given.said(g: Given, key: str) -> Option<str> { if g.doc.root().get(key) is .Some(it) { it.as_str() } else { .None } }
+
+fn Given.no(g: Given, key: str) -> bool { g.doc.root().get(key) is .Some(it) && it.as_bool() == Option.Some(false) }
+fn Given.real(g: Given, key: str) -> Option<f64> { if g.doc.root().get(key) is .Some(it) { it.as_f64() } else { .None } }
+fn Given.id(g: Given, key: str) -> Option<str> { try { .Some(crucibled.model.id(g.text(key) ?? return .None)?) } catch { std.Malformed { .. } => .None } }
+
+/// The texts in a list that say something. What is none is left out.
+fn Given.names(g: Given, key: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for it in crucibled.wire.parts(g.doc.root(), key) { if crucibled.wire.parsed(it).root().as_str() is .Some(it) && std.text.trim(it) != "" { all.push(std.text.trim(it)) } }
+    all
+}
+
+/// What is in a list, as it is written.
+fn Given.parts(g: Given, key: str) -> Vec<str> { crucibled.wire.parts(g.doc.root(), key) }
+
+/// The names and texts of an object, by name.
+fn Given.pairs(g: Given, key: str) -> Vec<Vec<str>> {
+    let all: Vec<Vec<str>> = []
+    let .Some(object) = g.doc.root().get(key) else { return all }
+    let fields = crucibled.wire.fields(object)
+    fields.sort_by { one, other => std.Ord.cmp(one.0, other.0) }
+    for (name, value) in fields { if crucibled.wire.parsed(value).root().as_str() is .Some(said) { all.push([name.clone(), said]) } }
+    all
+}

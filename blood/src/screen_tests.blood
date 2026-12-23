@@ -1,0 +1,71 @@
+namespace crucibled.screen
+
+priv fn fed(output: str, columns: u64, rows: u64) -> Screen {
+    let screen = Screen.new(columns, rows)
+    let _ = screen.feed(std.bytes.of_str(output).view_of())
+    screen
+}
+
+priv fn says(mut screen: Screen, output: str) -> str { screen.feed(std.bytes.of_str(output).view_of()).into_str_lossy() }
+
+test "another screen shows the same and goes on the same way" {
+    let outputs: Vec<str> = [
+        "",
+        "$$ ls\r\na\tb  c\r\n$$ ",
+        // More than fits, and lines that were broken.
+        "one\r\ntwo\r\nthree\r\na line that is longer than the screen\r\nfive\r\nsix",
+        // Right at the end of a row, where the next character goes to the next one.
+        "0123456789",
+        "01234567\u{65e5}",
+        "012345678\u{65e5}\u{672c}",
+        "e\u{301}a \u{1f980} b",
+        // Styles, also behind empty columns.
+        "\u{1b}[1;3;31mred\u{1b}[0m \u{1b}[7;4mback\u{1b}[0m\r\n\u{1b}[48;2;1;2;3m\u{1b}[K\u{1b}[38;5;200mpink\u{1b}[4:3m~",
+        "\u{1b}[44m\r\n\r\n\r\n\r\n\r\nblue",
+        // A broken line whose rest was erased.
+        "a line that is long\u{1b}[2K\r\nend",
+        // Another screen in front, with its own rows that scroll.
+        "shell\r\nvim\r\n\u{1b}[?1049h\u{1b}[H\u{1b}[2J~\r\n~\u{1b}[2;3r\u{1b}[3;2Hx\u{1b}7\u{1b}[2;1H\u{1b}[?1h\u{1b}[?25l",
+        "\u{1b}[2;3r\u{1b}[?6h\u{1b}[2;2Hx",
+        "\u{1b}[?1000h\u{1b}[?1006h\u{1b}[?2004h\u{1b}[?7l\u{1b}[5 q\u{1b}]2;a title\u{7}",
+        "\u{1b}(0qqq",
+    ]
+    // Reaches what cannot be seen: the rows that scroll, the saved place, the styles and the broken lines.
+    let next = "z\r\n\r\ny\u{1b}8x\u{1b}[0m\r\n\r\n\r\nw"
+    for output in outputs {
+        let first = fed(output, 10, 4)
+        let replay = first.replay().into_str_lossy()
+        let second = Screen.new(10, 4)
+        assert says(mut second, replay) == ""
+        for step in ["", next.clone(), "\u{1b}[?1049l", next.clone()] {
+            assert says(mut first, step) == says(mut second, step)
+            assert first.replay().into_str_lossy() == second.replay().into_str_lossy()
+            assert first.title == second.title
+        }
+        first.resize(6, 3)
+        second.resize(6, 3)
+        assert first.replay().into_str_lossy() == second.replay().into_str_lossy()
+    }
+}
+
+test "programs get their answers and cannot reach the clipboard" {
+    let screen = fed("ab", 10, 4)
+    assert says(mut screen, "\u{1b}[6n") == "\u{1b}[1;3R"
+    // Nobody knows yet.
+    assert says(mut screen, "\u{1b}]11;?\u{7}") == ""
+    screen.set_colors(0xFFFFFF, 0x101010)
+    assert says(mut screen, "\u{1b}]11;?\u{7}") == "\u{1b}]11;rgb:1010/1010/1010\u{7}"
+    assert says(mut screen, "\u{1b}]52;c;aGk=\u{7}\u{1b}]52;c;?\u{7}") == ""
+    let _ = says(mut screen, "\u{1b}]2;${std.text.repeat("t", 500)}\u{7}")
+    assert screen.title.len() == 200
+}
+
+test "letters may arrive in pieces" {
+    let whole = std.bytes.of_str("a\u{1f980}\u{65e5}\u{1b}[31mred\u{1b}]2;name\u{7}")
+    let first = Screen.new(20, 3)
+    let second = Screen.new(20, 3)
+    let _ = first.feed(whole.view_of())
+    for at in 0..whole.len() { let _ = second.feed(whole.view_range(at, at + 1)) }
+    assert first.replay().into_str_lossy() == second.replay().into_str_lossy()
+    assert second.title == "name"
+}

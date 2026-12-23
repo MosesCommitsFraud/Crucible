@@ -1,0 +1,2 @@
+/// The backend, and the program for the command line.
+Workspace { members: [".", "cli"] }

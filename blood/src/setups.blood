@@ -1,0 +1,272 @@
+/// Makes a new worktree ready to work in, the way the project says in [[FILE]], and tidies up before it goes. Commands
+/// only run as the user agreed to them, since anyone who works on the project can change the file.
+namespace crucibled.setups
+
+/// Within the project.
+priv const FILE: str = ".crucible/worktree.json"
+priv const LONGEST_FILE: u64 = 65_536
+/// How much of what the command says is shown. The end matters most.
+priv const LONGEST_OUTPUT: u64 = 65_536
+/// Nobody waits so long for an agent to begin.
+priv const LONGEST_SETUP: u64 = 7_200_000
+/// Nobody sees the command that tidies up, so it may not take forever.
+priv const LONGEST_CLEANUP: u64 = 120_000
+
+/// What the project has for other programs that make worktrees.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Found { pub file: str, pub setup: crucibled.model.Setup }
+
+/// What a small file in the project says. None without one.
+priv fn small(repository: str, file: str) -> Option<str> needs { std.sys.Fs } {
+    let path = std.path.join(repository, file)
+    try {
+        let about = std.sys.Fs.stat(path)?
+        if about.kind != .File || about.len > LONGEST_FILE { return .None }
+        .Some(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+}
+
+/// What the project's file says now, or none without one that says anything.
+pub fn read(repository: str) -> Option<crucibled.model.Setup> needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let path = std.path.join(repository, FILE)
+    if !crucibled.trees.exists(path) { return .None }
+    let .Some(text) = small(repository, FILE) else { fail crucibled.git.trouble("could not read $FILE") }
+    let setup = std.json.decode<crucibled.model.Setup>(text) catch { std.json.Bad { .. } => fail crucibled.git.trouble("$FILE cannot be read") }
+    if setup.is_empty() { .None } else { .Some(setup) }
+}
+
+pub fn write(repository: str, setup: crucibled.model.Setup) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let path = std.path.join(repository, FILE)
+    if setup.is_empty() && !crucibled.trees.exists(path) { return }
+    let folder = std.path.join(repository, ".crucible")
+    if is_link(folder) || is_link(path) { fail crucibled.git.trouble("$FILE leads somewhere else") }
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        let text = "${std.json.encode_pretty(setup)}\n"
+        let all = std.bytes.Bytes.new()
+        all.push_str(text)
+        std.sys.Fs.write(path, all.into_vec())?
+    } catch {
+        std.sys.IoError { .. } => fail crucibled.git.trouble("could not write $FILE"),
+    }
+}
+
+priv fn is_link(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.kind == .Symlink } catch { std.sys.IoError { .. } => false }
+}
+
+/// The command at one of these places, which may be written as several.
+priv fn command(said: std.json.Value, ways: Vec<Vec<str>>) -> str {
+    for way in ways {
+        let at = said.clone()
+        let there = true
+        for name in way {
+            let inside: Option<std.json.Value> = if at.get_view(name) is .Some(it) { .Some(it.to_owned()) } else { .None }
+            if move inside is .Some(it) { at = it } else {
+                there = false
+                break
+            }
+        }
+        if !there { continue }
+        let line: Option<str> = match at {
+            .Str { value } => .Some(value.clone()),
+            .List { items } => {
+                let all: Vec<str> = []
+                for i in 0..items.len() { if items.get(i) is .Str { value } { all.push(value.clone()) } }
+                .Some(std.text.join(all, " && "))
+            },
+            _ => .None,
+        }
+        if line is .Some(line) {
+            // They tell their commands under other names where the project is.
+            let own = line.clone()
+            for name in ["CONDUCTOR_ROOT_PATH", "SUPERSET_ROOT_PATH", "ROOT_WORKTREE_PATH"] { own = std.text.replace(own, name, "CRUCIBLE_PROJECT") }
+            return own
+        }
+    }
+    ""
+}
+
+priv fn is_pattern(line: str) -> bool {
+    for sign in std.text.chars(line) { if sign == '*' || sign == '?' || sign == '[' || sign == '!' || sign == '#' { return true } }
+    false
+}
+
+/// What the project has for other programs that make worktrees.
+pub fn find(repository: str) -> Option<Found> needs { std.sys.Fs } {
+    let include = ".worktreeinclude"
+    let copy: Vec<str> = []
+    for line in std.text.lines(small(repository, include) ?? "") {
+        let line = std.text.trim(line).clone()
+        // Patterns would need Git to say what they mean.
+        if line == "" || is_pattern(line) { continue }
+        while std.text.starts_with(line, "/") { line = line[1..].clone() }
+        if !std.text.ends_with(line, "/") { copy.push(line) }
+    }
+    let ways: Vec<(str, Vec<Vec<str>>, Vec<Vec<str>>)> = [
+        ("conductor.json", [["scripts", "setup"]], [["scripts", "archive"]]),
+        (".superset/config.json", [["setup"]], [["teardown"]]),
+        (".cursor/worktrees.json", [["setup-worktree-windows"], ["setup-worktree"]], []),
+    ]
+    for (file, begins, ends) in ways {
+        let .Some(text) = small(repository, file) else { continue }
+        let said = std.json.decode<std.json.Value>(text) catch { std.json.Bad { .. } => continue }
+        let setup = crucibled.model.Setup { setup: command(said, begins), copy: [], cleanup: command(said, ends) }
+        if !setup.is_empty() { return .Some(Found { file: file.clone(), setup: crucibled.model.Setup { copy, ..setup } }) }
+    }
+    if copy.len() == 0 { .None } else { .Some(Found { file: include, setup: crucibled.model.Setup { copy } }) }
+}
+
+/// Where a file named in the setup is, in the project and in the worktree. Neither may lead out of there.
+priv fn both(repository: str, folder: str, name: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    let name = std.text.replace(name, "\\", "/")
+    if std.text.trim(name) == "" || std.text.contains(name, ":") || std.text.starts_with(name, "/") { return .None }
+    let parts: Vec<str> = []
+    for part in std.text.split(name, "/") {
+        if part == ".." { return .None }
+        if part != "" && part != "." { parts.push(part.clone()) }
+    }
+    for root in [repository.clone(), folder.clone()] {
+        let at = root.clone()
+        for part in parts {
+            at = std.path.join(at, part)
+            if is_link(at) { return .None }
+        }
+    }
+    let path = std.text.join(parts, "/")
+    .Some((std.path.join(repository, path), std.path.join(folder, path)))
+}
+
+/// What is there already stays.
+priv fn copy(repository: str, folder: str, name: str) needs { crucibled.win.Sys, std.sys.Fs } {
+    let .Some((from, to)) = both(repository, folder, name) else { return }
+    try {
+        if !std.sys.Fs.exists(from)? || std.sys.Fs.exists(to)? || std.sys.Fs.stat(from)?.kind != .File { return }
+        std.sys.Fs.make_dir_all(std.path.parent(to)?)?
+        let _ = crucibled.win.copy(from, to)
+    } catch {
+        std.sys.IoError { .. } => (),
+        std.NotFound { .. } => (),
+    }
+}
+
+/// The files in the worktree that are still as they were copied, and where they are.
+priv fn copies(repository: str, folder: str, setup: crucibled.model.Setup) -> Vec<(str, str)> needs { std.sys.Fs } {
+    let same: Vec<(str, str)> = []
+    for name in setup.copy {
+        let .Some((from, to)) = both(repository, folder, name) else { continue }
+        if try { std.sys.Fs.read(from)? == std.sys.Fs.read(to)? } catch { std.sys.IoError { .. } => false } { same.push((std.text.replace(name, "\\", "/"), to)) }
+    }
+    same
+}
+
+/// Who hears of the steps, and may stop them.
+pub struct Step { pub number: u64, pub repository: str, pub folder: str }
+
+priv fn new_id() -> str needs { std.sys.Clock, std.sys.Random } {
+    let ids = crucibled.model.Ids.new()
+    ids.renew()
+    ids.next()
+}
+
+priv fn shown(id: str, name: str, line: str, state: crucibled.model.ToolState, output: str) -> crucibled.state.Heard {
+    .Item { id: id.clone(), kind: .Tool(crucibled.model.Tool {
+        call: id.clone(), name: name.clone(), class: .Command, title: line.clone(), input: "null", output: output.clone(), diff: .None, state, parent: .None,
+    }) }
+}
+
+/// The variables a command in there gets.
+fn variables(repository: str, folder: str) -> Vec<str> { ["CRUCIBLE_PROJECT=$repository", "CRUCIBLE_WORKTREE=$folder"] }
+
+priv fn order(folder: str, line: str, move more: Vec<str>) -> crucibled.win.Order needs { crucibled.git.Git } {
+    let environment = crucibled.git.Git.environment()
+    environment.append_move(more)
+    crucibled.win.Order { line: "cmd.exe /D /S /C \"$line\"", folder: folder.clone(), environment }
+}
+
+/// A command in a new worktree that the user sees as a step of the turn. False if it ended badly or was stopped.
+priv fn Step.run(s: Step, name: str, line: str, move more: Vec<str>, results: std.sync.Channel<crucibled.desk.Done>, bell: crucibled.win.Bell, stops: std.sync.Mutex<Vec<u64>>)
+    -> bool needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Clock, std.sys.Random } {
+    let id = new_id()
+    crucibled.desk.tell(results, bell, s.number, shown(id, name, line, .Running, ""))
+    let output = std.bytes.Bytes.new()
+    let told = 0u64
+    let ran = try {
+        let all = crucibled.win.listen([order(s.folder, line, more)], crucibled.win.Limits { milliseconds: LONGEST_SETUP, bytes: crucibled.git.MOST }, 100) { part =>
+            if part.len() > 0 {
+                output.push_bytes(part)
+                if told + part.len() <= LONGEST_OUTPUT {
+                    told += part.len()
+                    crucibled.desk.tell(results, bell, s.number, .Append { id: id.clone(), text: std.text.from_utf8_lossy(part) })
+                }
+                if output.len() > 2 * LONGEST_OUTPUT { output.consume(output.len() - LONGEST_OUTPUT) }
+            }
+            !crucibled.desk.is_stopped(stops, s.number)
+        }?
+        all[0].code == 0
+    } catch { crucibled.win.Refused { code, .. } => {
+        // Whoever stopped it sees that.
+        if code == crucibled.win.STOPPED { return false }
+        false
+    } }
+    if output.len() > LONGEST_OUTPUT { output.consume(output.len() - LONGEST_OUTPUT) }
+    crucibled.desk.tell(results, bell, s.number, shown(id, name, line, if ran { .Done } else { .Failed }, output.into_str_lossy()))
+    ran
+}
+
+/// Copies files and runs commands in a new worktree. False if one of them ended badly.
+pub fn begin(tree: crucibled.trees.Tree, number: u64, results: std.sync.Channel<crucibled.desk.Done>, bell: crucibled.win.Bell, stops: std.sync.Mutex<Vec<u64>>) -> bool
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let step = Step { number, repository: tree.repository.clone(), folder: tree.folder.clone() }
+    // Nobody could answer.
+    if tree.submodules != "none" && crucibled.trees.exists(std.path.join(tree.folder, ".gitmodules")) {
+        let line = if tree.submodules == "top" { "git submodule update --init" } else { "git submodule update --init --recursive" }
+        if !step.run("submodules", line, [], results, bell, stops) { return false }
+    }
+    if read(tree.repository)? is .Some(setup) {
+        if tree.setup != Option.Some(setup.clone()) {
+            let line = if setup.setup == "" { FILE } else { setup.setup.clone() }
+            crucibled.desk.tell(results, bell, number, shown(new_id(), "setup", line, .Cancelled, ""))
+        } else {
+            for name in setup.copy { copy(tree.repository, tree.folder, name) }
+            if setup.setup != "" && !step.run("setup", setup.setup, variables(tree.repository, tree.folder), results, bell, stops) { return false }
+        }
+    }
+    for line in tree.first { if !step.run("setup", line, variables(tree.repository, tree.folder), results, bell, stops) { return false } }
+    true
+}
+
+/// What may be lost with a worktree: all, or nothing of what matters to that.
+pub enum Lose { Anything, Unless(crucibled.unsaved.Keep) }
+
+/// Removes a worktree and keeps its branch. Says what is not saved, and then removes nothing if that matters to `lose`.
+pub fn remove(tree: crucibled.trees.Tree, lose: Lose) -> Vec<str>
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let agreed = tree.setup ?? crucibled.model.Setup { copy: [] }
+    if lose is .Unless(keep) {
+        let unsaved = kept_from(tree, agreed, keep)?
+        if unsaved.len() > 0 { return unsaved }
+    }
+    let cleans = agreed.cleanup != "" && (read(tree.repository) catch { crucibled.Refusal { .. } => .None }) == Option.Some(agreed.clone())
+    if cleans {
+        // It goes whatever comes of that.
+        let _ = try { crucibled.win.run([order(tree.folder, agreed.cleanup, variables(tree.repository, tree.folder))], crucibled.win.Limits { milliseconds: LONGEST_CLEANUP, bytes: crucibled.git.MOST })?.len() } catch { crucibled.win.Refused { .. } => 0 }
+        // The cleanup may leave something itself.
+        if lose is .Unless(keep) {
+            let unsaved = kept_from(tree, agreed, keep)?
+            if unsaved.len() > 0 { return unsaved }
+        }
+    }
+    // So that they do not keep it from being removed.
+    for (_, place) in copies(tree.repository, tree.folder, agreed) { try { std.sys.Fs.remove(place)? } catch { std.sys.IoError { .. } => () } }
+    crucibled.unsaved.remove(tree.repository, tree.folder, !(lose is .Unless(.All)))?
+}
+
+/// What would be lost, besides files that are still the same in the project.
+priv fn kept_from(tree: crucibled.trees.Tree, agreed: crucibled.model.Setup, keep: crucibled.unsaved.Keep) -> Vec<str> needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let same = copies(tree.repository, tree.folder, agreed).map { it => it.0.clone() }
+    crucibled.unsaved.unsaved(tree.folder, keep)?.filter { it => !same.contains(it) }
+}

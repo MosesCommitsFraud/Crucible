@@ -1,0 +1,424 @@
+/// The files in a folder, for someone who wants to look at them or change a little.
+namespace crucibled.files
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Files {
+    pub paths: Vec<str>,
+    /// There are more.
+    pub cut: bool,
+}
+
+/// Nobody looks through more.
+priv const MOST: u64 = 50_000
+
+pub fn Files.of(move paths: Vec<str>) -> Files {
+    let cut = paths.len() > MOST
+    if cut { paths.truncate(MOST) }
+    Files { paths, cut }
+}
+
+/// In a repository those that Git does not ignore, and elsewhere all of them.
+pub fn all(folder: str) -> Files needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    if !crucibled.git.in_repository(folder) && !crucibled.git.holds(folder, ["rev-parse", "--git-dir"])? { return Files.of(walk(folder)) }
+    let ran = crucibled.git.all(folder, [
+        ["ls-files", "-z", "--exclude-standard", "--cached", "--others"], ["ls-files", "-z", "--exclude-standard", "--deleted"],
+    ])?
+    let gone = crucibled.git.names(ran[1].whole_text()?)
+    let missing: std.Set<str> = std.Set.new()
+    for it in gone { missing.insert(it.clone()) }
+    let found = crucibled.git.names(ran[0].whole_text()?).filter { it => !missing.contains(it) }
+    found.sort_by_key { it => it.clone() }
+    found.dedup()
+    Files.of(found)
+}
+
+/// Those nearest first. Links are not followed, because they may lead in circles.
+priv fn walk(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let found: Vec<str> = []
+    let folders: Vec<str> = [""]
+    let next = 0u64
+    while next < folders.len() && found.len() <= MOST {
+        let inside = folders[next].clone()
+        next += 1
+        for it in std.sys.Fs.list("$folder\\$inside") catch { std.sys.IoError { .. } => continue } {
+            if it.kind == .Dir { folders.push("$inside${it.name}/") }
+            if it.kind == .File { found.push("$inside${it.name}") }
+        }
+    }
+    if found.len() <= MOST { found.sort_by_key { it => it.clone() } }
+    found
+}
+
+/// A line with what was looked for.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Line {
+    pub path: str,
+    /// Counted from 1.
+    pub line: u64,
+    pub text: str,
+    /// Where in the text the words are, in bytes.
+    pub marks: Vec<Mark>,
+}
+
+@derive(std.Json, std.Eq, std.Show, Copy)
+pub struct Mark { pub start: u64, pub end: u64 }
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Found {
+    pub lines: Vec<Line>,
+    pub cut: bool,
+    /// The words are no regular expression.
+    pub invalid: bool,
+}
+
+/// What counts as the same words.
+@derive(std.Json, std.Eq)
+pub struct Strictly {
+    /// Only where they are capitalized like this.
+    pub case: bool = false,
+    /// Not within a longer word.
+    pub whole: bool = false,
+    /// They are a regular expression.
+    pub pattern: bool = false,
+}
+
+/// Nobody looks through more lines with the same words, and not through more of the same file.
+priv const LINES: u64 = 500
+priv const EACH: u64 = 50
+/// Far more than those lines take, unless a file is one very long line.
+priv const SAID: u64 = 8_388_608
+
+/// How Git is told to paint what it found. Nobody has that in a file.
+priv const PAINT: str = "color.grep.match=bold dim italic ul blink reverse strike"
+priv const PAINTED: str = "\u{1b}[1;2;3;4;5;7;9m"
+priv const PLAIN: str = "\u{1b}[m"
+
+/// The first lines with these words. In a repository, files that Git ignores are left out.
+pub fn search(folder: str, words: str, how: Strictly) -> Found needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let ran = looked(folder, words, how, "--perl-regexp")?
+    // Not every Git was built with those.
+    if how.pattern && std.text.contains(std.text.from_utf8_lossy(ran.errors.view_of()), "USE_LIBPCRE") {
+        ran = looked(folder, words, how, "--extended-regexp")?
+    }
+    let found = Found { lines: [], cut: !ran.whole, invalid: false }
+    // One means that nothing was found.
+    if ran.whole && ran.code > 1 {
+        found.invalid = how.pattern && std.text.contains(std.text.from_utf8_lossy(ran.errors.view_of()), "-e option")
+        if !found.invalid { ran.done()? }
+        return found
+    }
+    let (at, length) = (0u64, ran.out.len())
+    let same = 0u64
+    while at < length {
+        let path_end = std.bytes.find_byte(ran.out, at, length, 0)
+        let number_end = std.bytes.find_byte(ran.out, std.num.min(path_end + 1, length), length, 0)
+        let end = std.bytes.find_byte(ran.out, std.num.min(number_end + 1, length), length, 10)
+        // Without its end, it was cut off.
+        if end >= length && !ran.whole || number_end >= length { break }
+        let path = std.text.from_utf8_lossy(ran.out.view_range(at, path_end))
+        let count = found.lines.len()
+        same = if count > 0 && found.lines[count - 1].path == path { same + 1 } else { 0 }
+        if same >= EACH { found.cut = true } else if count == LINES {
+            found.cut = true
+            break
+        } else {
+            let number = crucibled.git.number(std.text.from_utf8_lossy(ran.out.view_range(path_end + 1, number_end)))
+            let (text, marks) = unpainted(std.text.from_utf8_lossy(ran.out.view_range(number_end + 1, end)))
+            let (text, marks) = marked(text, marks)
+            found.lines.push(Line { path, line: number, text, marks })
+        }
+        at = end + 1
+    }
+    found
+}
+
+priv fn looked(folder: str, words: str, how: Strictly, kind: str) -> crucibled.win.Ran needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    // Git would take every line for something else to look for.
+    let words = crucibled.git.lines(words)
+    if words.len() == 0 || std.text.trim(words[0]) == "" {
+        return crucibled.win.Ran { code: 0, out: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new(), whole: true }
+    }
+    let arguments: Vec<str> = ["-c", PAINT]
+    for it in ["filename", "lineNumber", "separator", "context", "selected", "function", "column"] { arguments.append_move(["-c", "color.grep.$it="]) }
+    arguments.append_move(["grep", if crucibled.git.in_repository(folder) { "--untracked" } else { "--no-index" }, "--line-number", "--null", "-I", "--color=always"])
+    // One more, to know that there are more.
+    arguments.append_move(["--max-count=${EACH + 1}", if how.pattern { kind.clone() } else { "--fixed-strings" }])
+    if !how.case { arguments.push("--ignore-case") }
+    if how.whole { arguments.push("--word-regexp") }
+    arguments.append_move(["--no-full-name", "-e", words[0].clone(), "--", ".", ":(exclude,glob)**/.git/**"])
+    for ran in move crucibled.git.Git.answer([crucibled.git.Ask { folder: folder.clone(), arguments }], SAID)? { return ran }
+    fail crucibled.git.trouble("could not run git")
+}
+
+/// The text without the paint, and where the paint was.
+priv fn unpainted(line: str) -> (str, Vec<Mark>) {
+    let text = ""
+    let marks: Vec<Mark> = []
+    let first = true
+    for part in std.text.split(line, PAINTED) {
+        if first {
+            text.push(part)
+            first = false
+            continue
+        }
+        let (found, rest) = crucibled.git.cut(part, PLAIN) ?? (part.clone(), "")
+        marks.push(Mark { start: text.len(), end: text.len() + found.len() })
+        text.push(found)
+        text.push(rest)
+    }
+    (text, marks)
+}
+
+/// What is shown of a line, in characters. The words are at least `FRONT` in front, or the line begins `BEFORE` ahead of
+/// them.
+priv const SHOWN: u64 = 200
+priv const FRONT: u64 = 200
+priv const BEFORE: u64 = 40
+
+/// The part of a line with what was found first, and where what was found is in that part.
+priv fn marked(line: str, found: Vec<Mark>) -> (str, Vec<Mark>) {
+    let front = line.len() - std.text.trim_start(line).len()
+    let line = std.text.trim(line)
+    // Spaces at the edges may have been found as well.
+    let marks: Vec<Mark> = []
+    for it in found {
+        let start = std.num.min(it.start - std.num.min(it.start, front), line.len())
+        let end = std.num.min(it.end - std.num.min(it.end, front), line.len())
+        if start < end { marks.push(Mark { start, end }) }
+    }
+    let first = if marks.len() > 0 { marks[0] } else { Mark { start: 0, end: 0 } }
+    let at = characters(line[0..first.start])
+    let wide = characters(line[first.start..first.end])
+    let left = if at + wide <= FRONT { 0u64 } else { at - std.num.min(at, BEFORE) }
+    let from = place(line, 0, left)
+    let to = place(line, from, SHOWN)
+    let ahead = if left > 0 { "…" } else { "" }
+    let text = "$ahead${line[from..to]}${if to < line.len() { "…" } else { "" }}"
+    let shown: Vec<Mark> = []
+    for it in marks {
+        let start = std.num.min(std.num.max(it.start, from), to) - from + ahead.len()
+        let end = std.num.min(std.num.max(it.end, from), to) - from + ahead.len()
+        if start < end { shown.push(Mark { start, end }) }
+    }
+    (text, shown)
+}
+
+/// How many characters a text has.
+fn characters(text: str) -> u64 {
+    let count = 0u64
+    for i in 0..text.len() { if text.is_char_boundary(i) { count += 1 } }
+    count
+}
+
+/// Where the character is that comes `count` after the one at `from`.
+fn place(text: str, from: u64, count: u64) -> u64 {
+    let at = from
+    let left = count
+    while left > 0 && at < text.len() {
+        at += 1
+        while !text.is_char_boundary(at) { at += 1 }
+        left -= 1
+    }
+    at
+}
+
+/// What a file holds, with something to tell it from what it holds later. Only this daemon compares that.
+pub enum Content { Text { text: str, version: str }, Binary { bytes: u64, version: str }, Large { bytes: u64, version: str } }
+
+/// Into an object that has begun.
+pub fn Content.write(c: Content, mut w: std.json.Writer) {
+    match c {
+        .Text { text, version } => {
+            w.field_str("content", "text")
+            w.field_str("text", text)
+            w.field_str("version", version)
+        },
+        .Binary { bytes, version } => {
+            w.field_str("content", "binary")
+            w.field_u64("bytes", bytes)
+            w.field_str("version", version)
+        },
+        .Large { bytes, version } => {
+            w.field_str("content", "large")
+            w.field_u64("bytes", bytes)
+            w.field_str("version", version)
+        },
+    }
+}
+
+/// Nobody reads more than that, and the window has to draw it.
+pub const LARGEST: u64 = 2_097_152
+
+/// Whether bytes are a text that can be shown.
+pub fn is_text(bytes: [u8]) -> bool { std.bytes.is_valid_utf8(bytes) && std.bytes.find_byte(bytes, 0, bytes.len, 0) >= bytes.len }
+
+pub fn read(folder: str, path: str) -> Content needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let path = inside(folder, path)?
+    let about = std.sys.Fs.stat(path) catch { std.sys.IoError { kind, .. } => fail gone(kind) }
+    // Not worth reading it only to know that.
+    if about.len > LARGEST { return .Large { bytes: about.len, version: written(about) } }
+    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail gone(kind) }
+    let version = version(bytes.view_of())
+    if is_text(bytes.view_of()) { .Text { text: std.text.from_utf8_lossy(bytes.view_of()), version } } else { .Binary { bytes: bytes.len(), version } }
+}
+
+/// The version of a file without reading it.
+priv fn written(about: std.sys.Stat) -> str { "${about.len}-${about.modified.ns}" }
+
+priv fn version(bytes: [u8]) -> str {
+    let hash = std.hash.Xxh64.new(0)
+    hash.update(bytes)
+    "${bytes.len}-${hash.finish()}"
+}
+
+pub struct Part { pub data: std.bytes.Bytes, pub bytes: u64, pub version: str }
+
+/// What stands in a file from there on, as much of it as goes into one answer.
+pub fn part(folder: str, path: str, from: u64) -> Part needs { std.sys.Fs } fails { crucibled.Refusal } { taken(inside(folder, path)?, from, 524_288)? }
+
+/// The largest file that is copied to or from another computer.
+priv const COPIED: u64 = 1_048_576
+
+/// All of a small file, to copy it.
+pub fn take(folder: str, path: str) -> std.bytes.Bytes needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let Part { data, bytes, .. } = taken(inside(folder, path)?, 0, COPIED)?
+    if bytes > COPIED { fail crucibled.Refusal.because(.TooLargeToCopy) }
+    data
+}
+
+priv fn taken(path: str, from: u64, most: u64) -> Part needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let data = std.bytes.Bytes.new()
+    try {
+        let about = std.sys.Fs.stat(path)?
+        let file = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move file)
+        // It may come in pieces.
+        while data.len() < most { if std.sys.Fs.read_at(file, from + data.len(), most - data.len(), mut data)? == 0 { break } }
+        Part { data, bytes: about.len, version: written(about) }
+    } catch { std.sys.IoError { kind, .. } => fail gone(kind) }
+}
+
+@derive(std.Json, std.Eq)
+pub struct Ignored { pub path: str, pub bytes: u64 }
+
+/// The small ones that Git ignores, with their size, and whether there are more. What is in them is not read.
+pub fn ignored(folder: str, words: str) -> (Vec<Ignored>, bool) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    // Folders that it ignores as a whole can be made again, and it does not look into those that it knows nothing of.
+    let said = crucibled.git.run(folder, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory", "-z"])?
+    let paths = crucibled.git.names(said.whole_text()?).filter { it => !std.text.ends_with(it, "/") }
+    paths.sort_by_key { it => it.clone() }
+    let words = std.text.lower(std.text.trim(words))
+    let files: Vec<Ignored> = []
+    for path in paths {
+        if !std.text.contains(std.text.lower(path), words) { continue }
+        // A link may lead to what is no part of the project.
+        let about = std.sys.Fs.lstat("$folder\\$path") catch { std.sys.IoError { .. } => continue }
+        if about.kind != .File { continue }
+        if files.len() == 200 { return (files, true) }
+        files.push(Ignored { path: path.clone(), bytes: about.len })
+    }
+    (files, false)
+}
+
+/// A new file. It takes the place of nothing.
+pub fn put(folder: str, path: str, data: [u8]) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if data.len > COPIED { fail crucibled.Refusal.because(.TooLargeToCopy) }
+    let path = place_of(folder, path)?
+    make_room(path)?
+    try {
+        let file = std.sys.Fs.open(path, .ReadWriteCreateNew)?
+        defer std.sys.Fs.close_quiet(move file)
+        std.sys.Fs.write_all(file, data)?
+    } catch { std.sys.IoError { kind, .. } => fail blocked(kind) }
+}
+
+/// Only over the version that was read, so that nobody's work is lost. Returns the new one.
+pub fn save(folder: str, path: str, text: str, known: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let path = inside(folder, path)?
+    let there = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => fail gone(kind) }
+    if version(there.view_of()) != known { fail crucibled.Refusal.because(.Moved) }
+    let content = std.bytes.Bytes.new()
+    content.push_str(text)
+    // Windows does not replace a file while another program reads it: Git, a scanner, an editor. They are done in a
+    // moment.
+    let tries = 20u64
+    loop {
+        try {
+            std.sys.Fs.write_atomic(path, content.view_of())?
+            break
+        } catch {
+            std.sys.IoError { kind, .. } => {
+                if kind != .Denied || tries == 0 { fail internal(kind) }
+                tries -= 1
+                std.time.sleep(std.time.millis(25))
+            },
+        }
+    }
+    version(content.view_of())
+}
+
+pub fn rename(folder: str, from: str, to: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let (from, to) = (place_of(folder, from)?, place_of(folder, to)?)
+    // A link is moved itself and not what it leads to.
+    let was = std.sys.Fs.lstat(from) catch { std.sys.IoError { kind, .. } => fail gone(kind) }
+    let there: Option<std.sys.Stat> = try { .Some(std.sys.Fs.lstat(to)?) } catch { std.sys.IoError { .. } => .None }
+    // Names that only differ in case are the same.
+    if there is .Some(it) && !(it.dev == was.dev && it.inode == was.inode && it.inode_hi == was.inode_hi) { fail crucibled.Refusal.because(.FileExists) }
+    make_room(to)?
+    try { std.sys.Fs.rename(from, to)? } catch { std.sys.IoError { kind, .. } => fail blocked(kind) }
+}
+
+priv fn make_room(path: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let above = std.path.parent(path) catch { std.NotFound { .. } => return }
+    try { std.sys.Fs.make_dir_all(above)? } catch { std.sys.IoError { kind, .. } => fail blocked(kind) }
+}
+
+priv fn internal(kind: std.sys.IoKind) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: "the file cannot be used: $kind" } }
+
+priv fn blocked(kind: std.sys.IoKind) -> crucibled.Refusal {
+    // The latter if a file is where a folder would have to be.
+    if kind == .Exists || kind == .NotDir { crucibled.Refusal.because(.FileExists) } else { internal(kind) }
+}
+
+priv fn gone(kind: std.sys.IoKind) -> crucibled.Refusal {
+    if kind == .NotFound || kind == .NotDir { crucibled.Refusal.because(.NoFile) } else { internal(kind) }
+}
+
+/// Whether a path has only names that go further into a folder.
+priv fn goes_in(path: str) -> bool {
+    if path == "" || std.text.contains(path, ":") { return false }
+    for part in std.text.split(std.text.replace(path, "\\", "/"), "/") { if part == "" || part == "." || part == ".." { return false } }
+    true
+}
+
+pub fn real(folder: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
+    crucibled.win.plain(std.sys.Fs.resolve(folder) catch { std.sys.IoError { .. } => fail crucibled.Refusal.because(.NoFolder) })
+}
+
+/// Where a file really is. One that a link leads to outside of the folder does not belong to it.
+priv fn inside(folder: str, path: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if !goes_in(path) { fail crucibled.Refusal.because(.NoFile) }
+    let folder = real(folder)?
+    let found = crucibled.win.plain(std.sys.Fs.resolve(std.path.join(folder, path)) catch { std.sys.IoError { kind, .. } => fail gone(kind) })
+    let about = std.sys.Fs.stat(found) catch { std.sys.IoError { kind, .. } => fail gone(kind) }
+    if !is_below(folder, found) || about.kind != .File { fail crucibled.Refusal.because(.NoFile) }
+    found
+}
+
+/// Where a file would be, even if there is none. No link on the way there leads outside of the folder.
+priv fn place_of(folder: str, path: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if !goes_in(path) { fail crucibled.Refusal.because(.NoFile) }
+    let folder = real(folder)?
+    let wanted = crucibled.win.plain(std.path.join(folder, path))
+    let above = wanted.clone()
+    loop {
+        above = std.path.parent(above) catch { std.NotFound { .. } => fail crucibled.Refusal.because(.NoFile) }
+        if std.sys.Fs.exists(above) catch { std.sys.IoError { .. } => false } { break }
+    }
+    let real = crucibled.win.plain(std.sys.Fs.resolve(above) catch { std.sys.IoError { kind, .. } => fail gone(kind) })
+    if real == folder || is_below(folder, real) { wanted } else { fail crucibled.Refusal.because(.NoFile) }
+}
+
+pub fn is_below(folder: str, path: str) -> bool {
+    path.len() > folder.len() + 1 && std.text.lower(path[0..folder.len()]) == std.text.lower(folder) && (path[folder.len()..folder.len() + 1] == "/" || path[folder.len()..folder.len() + 1] == "\\")
+}

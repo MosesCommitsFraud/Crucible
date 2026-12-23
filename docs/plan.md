@@ -2,9 +2,9 @@
 
 > **Zuerst kommt die [Portierung von T3 Code und DevBench](portierung.md).** Bei Aussehen, Umfang und Reihenfolge gilt sie vor diesem Plan, vor allem vor den Abschnitten 1, 8 und 11.
 
-Stand 22.12.2026. Das Backend entsteht vollständig in Rust. Blood ist zurückgestellt ([Entscheidung](entscheidungen/0013-blood.md)).
+Stand 23.12.2026. Das Backend gibt es zweimal: in Rust für alles, was ausgeliefert wird, und in Blood zum Benutzen im eigenen Alltag ([Entscheidung](entscheidungen/0013-blood.md)).
 Direkt zu den [Meilensteinen](#meilensteine), den [Updates installierter Komponenten](#711-updates) und der [Pflege von Abhängigkeiten](#abhängigkeiten).
-Was für Blood vorgemerkt bleibt, steht gesammelt in [Abschnitt 5](#5-blood). Der Rest des Plans hängt nicht davon ab.
+Was für Blood gilt, steht gesammelt in [Abschnitt 5](#5-blood). Der Rest des Plans hängt nicht davon ab.
 
 **Inhalt**
 
@@ -31,7 +31,7 @@ Welcher vorhandene Code übernommen wird, steht getrennt in [uebernahme.md](uebe
 
 Crucible ist eine native Desktop-App, in der mehrere Coding-Agenten gleichzeitig arbeiten. Der ganze Weg einer Änderung liegt in einem Fenster: Issue, Agent, Diff, Pull Request, Checks, Merge. Dazu kommen die Rechner, auf denen gearbeitet wird.
 
-**Oberfläche:** Rune. **Backend:** Rust. Blood bleibt für spätere Versuche in Dev-Builds vorgemerkt ([Abschnitt 5](#5-blood)).
+**Oberfläche:** Rune. **Backend:** Rust, daneben eine zweite Fassung in Blood ([Abschnitt 5](#5-blood)).
 
 ### Muss in 1.0
 
@@ -257,40 +257,12 @@ Große Inhalte wie Werkzeugausgaben und Bilder liegen neben der Datenbank. Die A
 
 ## 5. Blood
 
-**Zurückgestellt seit 22.12.2026.** Das Backend entsteht vollständig in Rust. Kein Teil von Crucible wartet auf Blood. Vorgemerkt bleibt Blood für Versuche in Dev-Builds. Gründe, Befunde und die Bedingungen für einen neuen Blick stehen in [0013](entscheidungen/0013-blood.md).
+Das ganze Backend gibt es seit 23.12.2026 auch in Blood, in `blood/`. Warum und unter welchen Bedingungen, steht in [0013](entscheidungen/0013-blood.md), was es kann und wie man es baut, in [blood.md](blood.md).
 
-### Was jetzt gilt
-
-- Was in Blood gedacht war, wird in Rust gebaut: Nutzungs-Scan, Suchindex über Threads, Auswertung von CI-Logs und Diff-Statistik.
-- Ausgelieferte Versionen enthalten kein Blood. Bauen, Tests und CI brauchen keinen Blood-Compiler.
-- Für Blood wird nichts vorbereitet, auch keine Schnittstelle für Worker. Sie entsteht erst mit dem ersten Versuch.
-
-### Grenze für spätere Versuche: eigener Prozess
-
-Ein Blood-Teil ist ein eigenes Programm, das der Daemon startet, und nur in Dev-Builds dabei.
-
-```text
-crucibled ── Auftrag als JSON-Zeile ──► blood-worker
-          ◄─ Ergebnisse als JSON-Zeilen ─┘
-```
-
-- Erste Zeile ist immer `{"protocol":1,"tool":"usage-scan","version":"…"}`.
-- Zeitlimit, Speichergrenze, maximale Zeilengröße und Abbruch liegen beim Daemon. Der Daemon prüft die Protokollversion vor dem Auftrag.
-- Fehler sind eine eigene Zeile mit Code und Text, nicht nur ein Exit-Code.
-- Fehlt der Worker oder scheitert er, rechnet der Daemon mit der Rust-Version weiter.
-
-### Stufen
-
-| Stufe | Was in Blood läuft | Wo | Bedingung |
-|---|---|---|---|
-| **0** | nichts | | gilt jetzt |
-| **1** | Nutzungs-Scan als Versuch | nur Dev-Builds | Bedingungen für einen Versuch aus [0013](entscheidungen/0013-blood.md) |
-| **2** | weitere abgegrenzte Rechenarbeit | nur Dev-Builds | Stufe 1 läuft vier Wochen ohne Ausfall |
-| **3** | einzelne Worker | ausgelieferte Versionen | Bedingungen für ausgelieferte Versionen aus [0013](entscheidungen/0013-blood.md) und eine eigene Entscheidung |
-
-**Regel:** Für jeden Worker gibt es feste Testdaten mit erwartetem Ergebnis. Beide Versionen müssen dasselbe liefern. Bis Stufe 3 ist die Rust-Version die maßgebliche und bleibt.
-
-**Nicht in Blood:** Anbieter, Protokoll, Datenbank, Updates und Geheimnisse. Dort wären Fehler am teuersten.
+- Ausgelieferte Versionen enthalten kein Blood. Bauen, Tests und CI des Teils in Rust brauchen keinen Blood-Compiler.
+- Das Fenster ist für beide dasselbe und spricht mit dem `crucibled`, der neben ihm liegt.
+- Der Daemon in Blood läuft nur unter Windows und nur mit einem eigenen Datenordner.
+- Ändert sich das Protokoll, ändern sich beide. Die Skripte in `blood/tests/` geben beiden dieselben Aufgaben, und ihre Antworten müssen gleich sein.
 
 ---
 
@@ -931,7 +903,7 @@ Reihenfolge nach Nutzen: erst ein vollständiger kleiner Weg, dann Breite. Grö�
 | 11 | Browser | L | 5, für Serverbetrieb auch 8 |
 | 12 | Gestaltung und 1.0 | M | alle |
 
-Die Tabelle nennt Voraussetzungen für den Abschluss. 3 und 4 können parallel laufen, nach M1 auch 5, 6 und 7. Nach Phase 8 können VMs, Modelle und Browser parallel entwickelt werden. Blood ist zurückgestellt, keine Phase hängt davon ab.
+Die Tabelle nennt Voraussetzungen für den Abschluss. 3 und 4 können parallel laufen, nach M1 auch 5, 6 und 7. Nach Phase 8 können VMs, Modelle und Browser parallel entwickelt werden. Keine Phase hängt von Blood ab.
 
 ### Meilensteine
 
@@ -946,7 +918,7 @@ Jeder Meilenstein liefert eine installierbare und aktualisierbare Zwischenversio
 
 | Spike | Frage | Ergebnis |
 |---|---|---|
-| **S1 Blood** | Taugt Blood für einzelne Rechenarbeiten im Backend? | zurückgestellt, das Backend ist Rust ([0013](entscheidungen/0013-blood.md)) |
+| **S1 Blood** | Taugt Blood für einzelne Rechenarbeiten im Backend? | ein ganzes Backend in Blood steht neben dem in Rust ([0013](entscheidungen/0013-blood.md)) |
 | **S2 Rune** | Fenster mit Seitenleiste, 10.000 Elementen Verlauf, Eingabefeld, Terminal. Bauzeit, Scrollen, Umlaute, hohe DPI, Screenreader | weiter oder Grenzen notieren |
 | **S3 OpenCode** | Zwei ACP-Sitzungen im selben Ordner mit verschiedenen Rechten, Abbruch, MCP, Modellwahl, Warteschlange, Kinder und erneutes Laden testen | belegte Fähigkeiten vor Phase 3 |
 | **S4 Browser** | Verzögerung und Schärfe von CDP-Bildern in Rune | gestreamt oder eingebettet |
@@ -1177,7 +1149,7 @@ Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Wer
 
 **Entschieden am 22.12.2026**
 
-- **Backend:** vollständig in Rust. Blood ist zurückgestellt und bleibt für Versuche in Dev-Builds vorgemerkt. Siehe [0013](entscheidungen/0013-blood.md).
+- **Backend:** vollständig in Rust, daneben zum Benutzen im eigenen Alltag eine zweite Fassung in Blood. Siehe [0013](entscheidungen/0013-blood.md).
 
 **Später**
 

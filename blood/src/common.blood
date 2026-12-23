@@ -1,0 +1,271 @@
+/// What the loop shares with those who run errands. Each part has a lock of its own that is only held for a moment, so the
+/// loop never waits for a program or a server.
+namespace crucibled.common
+
+pub struct Common {
+    /// All data of the daemon.
+    pub folder: str,
+    pub log: str,
+    /// Where programs are.
+    pub places: crucibled.agents.Places,
+    pub secrets: std.sync.Mutex<crucibled.secrets.Secrets>,
+    /// Held as long as the password manager is asked: there must only be one thing to unlock at a time.
+    pub asking: std.sync.Mutex<bool>,
+    pub quotas: std.sync.Mutex<Vec<crucibled.quotas.Kept>>,
+    /// The user's own tokens for servers of GitHub.
+    pub services: std.sync.Mutex<Vec<crucibled.services.Kept>>,
+    pub forge: std.sync.Mutex<crucibled.forge.Memory>,
+    /// Those who ask a server for a list take turns.
+    pub lists: std.sync.Semaphore,
+    /// What models cost by the public list.
+    pub listed: std.sync.Mutex<crucibled.listed.Listed>,
+    pub registry: std.sync.Mutex<crucibled.registry.Registry>,
+    /// Held while an agent of the registry is brought here.
+    pub installing: std.sync.Mutex<bool>,
+    /// What the agents used outside Crucible. Held as long as that is read.
+    pub reading: std.sync.Mutex<crucibled.elsewhere.Reading>,
+    /// What was measured and tidied up.
+    pub stored: std.sync.Mutex<crucibled.storage.Stored>,
+    /// Held while Crucible tidies up on its own.
+    pub cleaning: std.sync.Mutex<bool>,
+    pub machines: std.sync.Mutex<crucibled.machines.Machines>,
+    /// Errands that a machine or a command on it may hold up for minutes.
+    pub afar: std.sync.Channel<crucibled.errands.Errand>,
+    /// Who does all that.
+    pub crew: crucibled.crew.Crew,
+    /// What Ollama downloads now.
+    pub pulling: std.sync.Mutex<Option<crucibled.local.Pulling>>,
+    pub llama: crucibled.llama.Llama,
+    /// What the computer was short of when somebody looked last, and when that was.
+    pub strain: std.sync.Mutex<Option<(crucibled.load.Strain, u64)>>,
+    /// The guides that are being written, and those that could not be, by the address of the pull request.
+    pub guides: std.sync.Mutex<std.Map<str, crucibled.guides.Run>>,
+    /// What those share who sign in to MCP servers.
+    pub signing: std.sync.Mutex<crucibled.mcp.Signing>,
+    /// Projects that are being cloned.
+    pub clones: std.sync.Mutex<Vec<crucibled.clones.Running>>,
+    /// Held while a project gets another folder: what it has is read before.
+    pub adding: std.sync.Mutex<bool>,
+    /// What is known of the programs of the agents.
+    pub installs: std.sync.Mutex<crucibled.installs.Installs>,
+    pub browser: crucibled.browser.Browsers,
+    /// What only the loop knows or can do, and its answers.
+    pub questions: std.sync.Channel<Question>,
+    pub answers: std.sync.Channel<Answer>,
+    /// Places that somebody has for themselves now, by the numbers they waited with.
+    priv granted: std.sync.Mutex<Vec<u64>>,
+    /// Nobody answers any more.
+    priv over: std.sync.Mutex<bool>,
+    /// Held from a question to its answer.
+    priv turn: std.sync.Mutex<bool>,
+    priv bell: crucibled.win.Bell,
+}
+
+/// So little that the loop does not notice.
+pub enum Question {
+    /// Something from the database. Only the loop has it open, for on Windows there cannot be a second connection.
+    Rows { sql: str, given: Vec<bsqlite.OwnedVal> },
+    /// Keeps where words cannot have been said, and says how often something was sorted in.
+    Marks(crucibled.marks.Made),
+    /// Whether the file of the database stays as it is. What is written meanwhile goes into another one.
+    Still(bool),
+    /// Where everybody works now.
+    Owners,
+    /// How long it is kept how files were.
+    Keeping,
+    /// The folder of a thread, once it is sure that it is still the one that is trusted.
+    Place { thread: str },
+    /// The worktree of a thread at rest, for whoever removes it.
+    Release { thread: str },
+    /// To have places for oneself, as soon as nobody else is in the way.
+    Hold(Vec<crucibled.desk.Use>),
+    /// Something about a thread or a project that goes somewhere else.
+    Step(crucibled.engine.Step),
+    Free(u64),
+    /// About the programs of the agents.
+    Programs(crucibled.installs.Need),
+    /// What it takes to write about the work of a thread.
+    Describing { thread: str },
+    /// Which server a project is on, and how it is asked.
+    About { project: str },
+    /// Who writes the guides through the pull requests of a project.
+    Guiding { project: str },
+    /// Has this guide written.
+    Write(crucibled.guides.Work),
+    /// Has a command carried out.
+    Run { body: str },
+    /// Shows a page in the conversation of a thread that works.
+    Show { thread: str, page: crucibled.model.Page },
+    /// What a request for a secret asks for.
+    Wish { request: str },
+    /// The threads that the agent of one may read, and what is being said right now.
+    Talk { thread: str },
+    /// Has the message of an agent sent, now that its files are kept.
+    Letter { thread: str, given: str, files: Vec<crucibled.model.Attachment> },
+    /// Those of them where something was found, as the agent hears of them.
+    Siblings { thread: str, given: str, found: Vec<str> },
+    /// What was given for the sign-ins to MCP servers, by server.
+    Grants,
+    /// Keeps what was given for one, or forgets it, see [[crucibled.mcp.Mcp.give]].
+    Grant { key: str, grant: Option<crucibled.mcp.Grant>, fresh: bool },
+    /// The skills of an account in a project, those among them that were just found, and what else its agent has there.
+    Brings { account: str, project: Option<str>, found: Vec<crucibled.model.Skill> },
+}
+
+pub enum Answer {
+    Rows(bsqlite.RowSet),
+    Owners(crucibled.storage.Owners),
+    Keeping(crucibled.expiry.Keeping),
+    Place(crucibled.desk.Place),
+    Stepped(crucibled.engine.Stepped),
+    Number(u64),
+    Programs(crucibled.installs.Known),
+    Describing(crucibled.writing.Describing),
+    About(crucibled.forge.About),
+    Guiding(crucibled.guides.Guiding),
+    Wish(crucibled.model.SecretWish),
+    Talk { among: Vec<str>, fresh: Vec<(i64, crucibled.model.Item)> },
+    Text(str),
+    Grants(std.Map<str, crucibled.mcp.Grant>),
+    Brings(Vec<(str, str)>),
+    Done,
+    Refused(crucibled.Refusal),
+}
+
+pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common needs { std.sys.Env, std.sys.Fs, crucibled.win.Sys } {
+    Common {
+        folder: folder.clone(), log: log.clone(), places: crucibled.agents.Places.new(),
+        secrets: std.sync.Mutex.new(crucibled.secrets.Secrets.open(folder)),
+        asking: std.sync.Mutex.new(false),
+        quotas: std.sync.Mutex.new(crucibled.quotas.open(folder)),
+        services: std.sync.Mutex.new(crucibled.services.open(folder)),
+        forge: std.sync.Mutex.new(crucibled.forge.Memory.new()),
+        lists: std.sync.Semaphore.new(crucibled.forge.AT_ONCE),
+        listed: std.sync.Mutex.new(crucibled.listed.open(folder)),
+        registry: std.sync.Mutex.new(crucibled.registry.Registry.new(folder)),
+        installing: std.sync.Mutex.new(false),
+        reading: std.sync.Mutex.new(crucibled.elsewhere.Reading.new()),
+        signing: std.sync.Mutex.new(crucibled.mcp.Signing.new()),
+        machines: std.sync.Mutex.new(crucibled.machines.open(folder)),
+        afar: std.sync.Channel.new<crucibled.errands.Errand>(0),
+        crew: crucibled.crew.Crew.new(),
+        questions: std.sync.Channel.new<Question>(0),
+        answers: std.sync.Channel.new<Answer>(0),
+        stored: std.sync.Mutex.new(crucibled.storage.Stored.new()),
+        cleaning: std.sync.Mutex.new(false),
+        pulling: std.sync.Mutex.new<Option<crucibled.local.Pulling>>(.None),
+        llama: crucibled.llama.Llama.new(),
+        strain: std.sync.Mutex.new<Option<(crucibled.load.Strain, u64)>>(.None),
+        guides: std.sync.Mutex.new(crucibled.guides.open(folder)),
+        clones: std.sync.Mutex.new<Vec<crucibled.clones.Running>>([]),
+        adding: std.sync.Mutex.new(false),
+        installs: std.sync.Mutex.new(crucibled.installs.Installs.new()),
+        browser: crucibled.browser.Browsers.open(folder, bell),
+        granted: std.sync.Mutex.new<Vec<u64>>([]),
+        over: std.sync.Mutex.new(false),
+        turn: std.sync.Mutex.new(false),
+        bell,
+    }
+}
+
+pub fn Common.close(move c: Common) {
+    let Common { machines, afar, crew, secrets, asking, quotas, services, forge, listed, registry, installing, reading, signing, stored, cleaning, pulling, llama, strain, guides, clones, adding, installs, browser, granted, over, questions, answers, turn, .. } = move c
+    let _ = std.sync.Mutex.into_inner(move machines)
+    std.sync.Channel.release(move afar)
+    crucibled.crew.Crew.close(move crew)
+    crucibled.browser.Browsers.close(move browser)
+    let _ = std.sync.Mutex.into_inner(move secrets)
+    let _ = std.sync.Mutex.into_inner(move asking)
+    let _ = std.sync.Mutex.into_inner(move quotas)
+    let _ = std.sync.Mutex.into_inner(move services)
+    let _ = std.sync.Mutex.into_inner(move forge)
+    let _ = std.sync.Mutex.into_inner(move listed)
+    let _ = std.sync.Mutex.into_inner(move registry)
+    let _ = std.sync.Mutex.into_inner(move installing)
+    let _ = std.sync.Mutex.into_inner(move reading)
+    let _ = std.sync.Mutex.into_inner(move turn)
+    let _ = std.sync.Mutex.into_inner(move signing)
+    let _ = std.sync.Mutex.into_inner(move stored)
+    let _ = std.sync.Mutex.into_inner(move cleaning)
+    let _ = std.sync.Mutex.into_inner(move pulling)
+    let _ = std.sync.Mutex.into_inner(move strain)
+    crucibled.llama.Llama.close(move llama)
+    let _ = std.sync.Mutex.into_inner(move guides)
+    let _ = std.sync.Mutex.into_inner(move clones)
+    let _ = std.sync.Mutex.into_inner(move adding)
+    let _ = std.sync.Mutex.into_inner(move installs)
+    let _ = std.sync.Mutex.into_inner(move granted)
+    let _ = std.sync.Mutex.into_inner(move over)
+    std.sync.Channel.release(move questions)
+    std.sync.Channel.release(move answers)
+}
+
+/// Asks the loop. Nobody may do that who holds a lock that the loop needs.
+pub fn Common.ask(c: Common, move question: Question) -> Answer needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let found = c.turn.with { mut _ =>
+        let _ = c.questions.send(move question)
+        c.bell.ring()
+        c.answers.recv() catch { std.sync.ChannelClosed { .. } => .Refused(ENDS) }
+    }
+    if found is .Refused(why) { fail why.clone() }
+    move found
+}
+
+priv const ENDS: crucibled.Refusal = crucibled.Refusal { kind: "internal", message: "Crucible ends" }
+
+/// Has the loop read something from the database. What may be long is to be asked for in parts, so that it never waits.
+pub fn Common.rows(c: Common, sql: str, move given: Vec<bsqlite.OwnedVal>) -> bsqlite.RowSet needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let .Rows(it) = move c.ask(.Rows { sql: sql.clone(), given })? else { fail ENDS.clone() }
+    it
+}
+
+/// Has the loop keep these marks, unless something was sorted in since. Says how often that happened.
+pub fn Common.mark(c: Common, move made: crucibled.marks.Made) -> u64 needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let .Number(it) = c.ask(.Marks(made))? else { fail ENDS.clone() }
+    it
+}
+
+pub fn Common.owners(c: Common) -> crucibled.storage.Owners needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let .Owners(it) = move c.ask(.Owners)? else { fail ENDS.clone() }
+    it
+}
+
+/// Has the loop take a step of moving something.
+pub fn Common.step(c: Common, move step: crucibled.engine.Step) -> crucibled.engine.Stepped needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let .Stepped(it) = move c.ask(.Step(step))? else { fail ENDS.clone() }
+    it
+}
+
+/// Waits until nobody else is in these folders, neither a worker nor a turn that begins, and keeps them out. The number
+/// is for [[Common.free]].
+pub fn Common.hold(c: Common, folders: Vec<str>) -> u64 needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Number(number) = c.ask(.Hold(folders.map { it => crucibled.desk.Use.whole(it) }))? else { fail ENDS.clone() }
+    loop {
+        let granted = c.granted.with { mut all =>
+            let at = all.find_index { it => it == number }
+            if at is .Some(at) { let _ = all.try_remove(at) }
+            at is .Some(_)
+        }
+        if granted { return number }
+        let over = c.over.with { mut it => it }
+        if over { fail ENDS.clone() }
+        std.time.sleep(std.time.millis(5))
+    }
+}
+
+pub fn Common.free(c: Common, number: u64) needs { crucibled.win.Sys } { let _ = c.ask(.Free(number)) catch { crucibled.Refusal { .. } => return } }
+
+/// The loop says that somebody can have the places now.
+pub fn Common.grant(c: Common, number: u64) { c.granted.with { mut all => all.push(number) } }
+
+/// Whether nobody waits for anything any more.
+pub fn Common.is_over(c: Common) -> bool { c.over.with { mut it => it } }
+
+/// Nobody answers any more.
+pub fn Common.ends(c: Common) needs { crucibled.win.Sys } {
+    c.over.with { mut it => it = true }
+    c.afar.close()
+    c.questions.close()
+    c.answers.close()
+    c.llama.ends()
+}

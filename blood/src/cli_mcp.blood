@@ -1,0 +1,106 @@
+/// `crucible mcp`: Crucible's own tools for one agent, over MCP on stdin and stdout, one message a line. The daemon gives
+/// every session its token in `CRUCIBLE_TOKEN` and decides what that token may do. As in Rust (`apps/cli/src/mcp.rs`).
+namespace crucibled.cli
+
+/// The version of MCP it speaks when the agent names none.
+priv const LATEST: str = "2025-06-18"
+
+/// Who asks, and what is told to an agent that hears in no other way where it runs.
+struct Bridge { caller: crucibled.caller.Caller, token: str, note: Option<str> }
+
+/// Until the agent says nothing more.
+fn serve(endpoint: str) needs { std.sys.Stdio, std.sys.Env, std.sys.Clock, crucibled.win.Sys } fails { Mistake, crucibled.win.Refused, std.sys.IoError } {
+    let .Some(token) = std.sys.Env.var("CRUCIBLE_TOKEN") else { fail Mistake { why: "CRUCIBLE_TOKEN is not set: only an agent that Crucible started has one: environment variable not found" } }
+    let bridge = Bridge { caller: crucibled.caller.Caller.new(endpoint, "crucible-mcp")?, token, note: std.sys.Env.var("CRUCIBLE_NOTE") }
+    defer { bridge.caller.close() }
+    let (heard, seen) = (std.bytes.Bytes.new(), 0u64)
+    loop {
+        let end = std.bytes.find_byte(heard.view_of(), seen, heard.len(), 10)
+        if end < heard.len() {
+            let line = std.text.from_utf8_lossy(heard.view_range(0, end))
+            heard.consume(end + 1)
+            seen = 0
+            answer(mut bridge, line)?
+            continue
+        }
+        seen = heard.len()
+        if std.sys.Stdio.read_in(mut heard)? == 0 { break }
+    }
+    // The last line may have no end.
+    if heard.len() > 0 { answer(mut bridge, std.text.from_utf8_lossy(heard.view_of()))? }
+}
+
+priv fn answer(mut b: Bridge, line: str) needs { std.sys.Stdio, std.sys.Clock, crucibled.win.Sys } fails { std.sys.IoError } {
+    let .Some((said, found)) = answered(mut b, line) else { return }
+    said.push("\n")
+    // Tools that were found are listed from now on, once the agent asks again.
+    if found { said.push("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n") }
+    std.sys.Stdio.write_out(said)?
+}
+
+/// The answer to one line, and whether it was one of `find_tools` that found any. Notifications and answers to nothing
+/// get none.
+fn answered(mut b: Bridge, line: str) -> Option<(str, bool)> needs { std.sys.Clock, crucibled.win.Sys } {
+    if std.text.trim(line) == "" { return .None }
+    let doc = std.json.Doc.parse(line) catch { std.json.Bad { .. } => {
+        return .Some(("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"not JSON\"}}", false))
+    } }
+    let message = doc.root()
+    let .Some(method) = message.get("method") else { return .None }
+    let .Some(method) = method.as_str() else { return .None }
+    let .Some(id) = message.get("id") else { return .None }
+    let (params, found) = (message.get("params"), false)
+    let (part, what): (str, str) = match method {
+        "initialize" => ("result", hello(crucibled.speech.some(params, "protocolVersion"), b.note)),
+        "ping" => ("result", "{}"),
+        "tools/list" => {
+            try { ("result", "{\"tools\":${tools(b.caller.call("own_tools", [("token", std.json.encode(b.token))], .None)?)?}}") } catch {
+                crucibled.caller.Failed { message, .. } => ("error", wrong(-32603, "Crucible: $message")),
+                std.json.Bad { .. } => ("error", wrong(-32603, "the daemon gave an unexpected answer")),
+            }
+        }
+        "tools/call" => {
+            let name = crucibled.speech.some(params, "name")
+            let (text, failed) = b.used(name, params)
+            found = name == "find_tools" && !failed && text.starts_with("These are listed now")
+            ("result", "{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(text)}}],\"isError\":$failed}")
+        }
+        _ => ("error", wrong(-32601, "unknown method: $method")),
+    }
+    .Some(("{\"jsonrpc\":\"2.0\",\"id\":${crucibled.speech.written(id)},\"$part\":$what}", found))
+}
+
+priv fn wrong(code: i64, message: str) -> str { "{\"code\":$code,\"message\":${std.json.encode(message)}}" }
+
+priv fn hello(version: str, note: Option<str>) -> str {
+    let told = if note is .Some(it) { ",\"instructions\":${std.json.encode(it)}" } else { "" }
+    let version = if version == "" { LATEST } else { version }
+    "{\"protocolVersion\":${std.json.encode(version)},\"capabilities\":{\"tools\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"crucible\",\"version\":\"${crucibled.VERSION}\"}$told}"
+}
+
+/// The daemon's tools as MCP names their parts.
+priv fn tools(said: str) -> str fails { std.json.Bad } {
+    let doc = std.json.Doc.parse(said)?
+    let all: Vec<str> = []
+    if doc.root().get("tools") is .Some(tools) {
+        for i in 0..tools.len() {
+            let .Some(it) = tools.at(i) else { continue }
+            let (name, description) = (crucibled.speech.written_field(it, "name"), crucibled.speech.written_field(it, "description"))
+            all.push("{\"name\":$name,\"description\":$description,\"inputSchema\":${crucibled.speech.written_field(it, "schema")}}")
+        }
+    }
+    crucibled.wire.list(all)
+}
+
+/// What the tool says, and whether it failed. One that fails says so to the agent, as MCP wants it.
+priv fn Bridge.used(mut b: Bridge, name: str, params: Option<std.json.DocNode>) -> (str, bool) needs { std.sys.Clock, crucibled.win.Sys } {
+    let arguments = "{}"
+    if params is .Some(it) && it.get("arguments") is .Some(it) { arguments = crucibled.speech.written(it) }
+    try {
+        let doc = std.json.Doc.parse(b.caller.call("use_tool", [("token", std.json.encode(b.token)), ("name", std.json.encode(name)), ("arguments", arguments)], .None)?)?
+        (crucibled.speech.text(doc.root(), "text"), crucibled.speech.is_true(doc.root(), "failed"))
+    } catch {
+        crucibled.caller.Failed { message, .. } => ("Crucible: $message", true),
+        std.json.Bad { .. } => ("the daemon gave an unexpected answer", true),
+    }
+}

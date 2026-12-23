@@ -1,0 +1,224 @@
+/// What an agent does in a tab besides clicking and typing. As in Rust (`apps/daemon/src/browser/acts.rs`).
+namespace crucibled.browser
+
+/// How a dragged pointer moves: many pages only see a drag in steps.
+priv const STEPS: u64 = 8
+/// How far a page scrolls if nothing is said.
+priv const SCROLLED: f64 = 600.0
+
+/// `code`, and the number Windows has for it.
+priv const KEYS: [(str, str, u64); 27] = [
+    ("Enter", "Enter", 13), ("Tab", "Tab", 9), ("Escape", "Escape", 27), ("Backspace", "Backspace", 8), ("Delete", "Delete", 46), ("Insert", "Insert", 45),
+    (" ", "Space", 32), ("ArrowLeft", "ArrowLeft", 37), ("ArrowUp", "ArrowUp", 38), ("ArrowRight", "ArrowRight", 39), ("ArrowDown", "ArrowDown", 40),
+    ("PageUp", "PageUp", 33), ("PageDown", "PageDown", 34), ("End", "End", 35), ("Home", "Home", 36), ("F1", "F1", 112), ("F2", "F2", 113), ("F3", "F3", 114),
+    ("F4", "F4", 115), ("F5", "F5", 116), ("F6", "F6", 117), ("F7", "F7", 118), ("F8", "F8", 119), ("F9", "F9", 120), ("F10", "F10", 121), ("F11", "F11", 122),
+    ("F12", "F12", 123),
+]
+
+/// What Chromium gets for a key, pressed and released: as the web names it, with the modifiers as the web counts them.
+@derive(std.Eq, std.Show)
+priv struct Stroke { down: str, up: str }
+
+priv fn stroke(named: str, modifiers: u64) -> Option<Stroke> {
+    let key = match named {
+        "Space" => " ",
+        "Esc" => "Escape",
+        "Return" => "Enter",
+        "Up" | "Down" | "Left" | "Right" => "Arrow$named",
+        _ => named.clone(),
+    }
+    let one = std.text.char_count(key) == 1
+    let known = KEYS.to_vec().find_index { it => it.0 == key }
+    let (code, number): (str, u64) = if known is .Some(at) { (KEYS[at].1.clone(), KEYS[at].2) } else {
+        if !one { return .None }
+        let it = std.text.upper(key).byte(0)
+        if key.len() == 1 && it >= 'A' && it <= 'Z' { ("Key${std.text.upper(key)}", it.to_u64()) } else if key.len() == 1 && it >= '0' && it <= '9' { ("Digit$key", it.to_u64()) } else { ("", 0) }
+    }
+    // With a modifier it is a shortcut and writes nothing.
+    let written = if modifiers & 7 != 0 { "" } else if key == "Enter" { "\r" } else if key == "Tab" { "\t" } else if one { key.clone() } else { "" }
+    let what = "\"key\":${std.json.encode(key)},\"code\":\"$code\",\"windowsVirtualKeyCode\":$number,\"modifiers\":$modifiers"
+    let more = "${if written == "" { "" } else { ",\"text\":${std.json.encode(written)}" }}${if editing(key, modifiers) is .Some(edits) { ",\"commands\":[\"$edits\"]" } else { "" }}"
+    .Some(Stroke { down: "{\"type\":\"${if written == "" { "rawKeyDown" } else { "keyDown" }}\",$what$more}", up: "{\"type\":\"keyUp\",$what}" })
+}
+
+/// The texts of a list, without what is none.
+priv fn strings(arguments: std.json.Value, key: str) -> Vec<str> { crucibled.read.all(arguments, key) { it => it.as_str() } }
+
+priv fn modifiers_of(arguments: std.json.Value) -> u64 {
+    let all = 0u64
+    for it in strings(arguments, "modifiers") { all = all | match it { "alt" => 1, "ctrl" => 2, "meta" => 4, "shift" => 8, _ => 0 } }
+    all
+}
+
+const NO_NUMBER: str = "give the element's number from browser_read"
+
+priv fn element(arguments: std.json.Value) -> u64 fails { crucibled.Refusal } { crucibled.read.number(arguments, "element") ?? fail crucibled.invalid(NO_NUMBER) }
+
+/// What an agent wants a tab to look like.
+fn wish(arguments: std.json.Value) -> Wish fails { crucibled.Refusal } {
+    let size: Option<(u64, u64)> = match (crucibled.read.number(arguments, "width"), crucibled.read.number(arguments, "height")) {
+        (.Some(width), .Some(height)) => .Some((std.num.clamp(width, 240, 3840), std.num.clamp(height, 240, 3840))),
+        (.None, .None) => .None,
+        _ => fail crucibled.invalid("give the width and the height"),
+    }
+    let colors = crucibled.read.some(arguments, "colors")
+    if colors is .Some(it) && it != "light" && it != "dark" && it != "system" { fail crucibled.invalid("colors are light, dark or system") }
+    let wish = Wish { size, fill: size is .None && crucibled.read.is_true(arguments, "fill"), colors }
+    if wish == (Wish {}) { fail crucibled.invalid("give a size or colors") }
+    wish
+}
+
+priv const NEAREST: str = "function () { this.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }) }"
+
+priv fn Flow.mouse(mut f: Flow, b: Browsers, hand: Reach, kind: str, at: (f64, f64), held: u64) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let _ = f.ask(b, hand, "Input.dispatchMouseEvent", "{\"type\":\"$kind\",\"x\":${at.0},\"y\":${at.1},\"button\":\"left\",\"buttons\":$held,\"clickCount\":1}", PATIENCE)?
+}
+
+/// Takes what is there onto an element. What the page lets the system drag is taken from Chromium and handed back to it, as
+/// there is no hand of the system here.
+priv fn Flow.drag(mut f: Flow, b: Browsers, t: Way, hand: Reach, from: (f64, f64), onto: u64) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let _ = f.ask(b, hand, "Input.setInterceptDrags", "{\"enabled\":true}", PATIENCE)?
+    f.mouse(b, hand, "mouseMoved", from, 0)?
+    f.mouse(b, hand, "mousePressed", from, 1)?
+    // Far enough that it counts as a drag.
+    f.mouse(b, hand, "mouseMoved", (from.0 + 6.0, from.1 + 6.0), 1)?
+    // The place may be out of sight as long as what is dragged is seen.
+    let _ = f.on(b, t, onto, NEAREST, "[]")?
+    let to = f.seen(b, t, onto)?
+    let carried: Option<str> = .None
+    for step in 1..STEPS + 1 {
+        let part = step.to_f64() / STEPS.to_f64()
+        f.mouse(b, hand, "mouseMoved", (from.0 + (to.0 - from.0) * part, from.1 + (to.1 - from.1) * part), 1)?
+        std.time.sleep(std.time.millis(20))
+        while f.event(hand, 0) is .Some(event) { if event.method == "Input.dragIntercepted" { carried = .Some(crucibled.read.written(parsed(event.params), "data")) } }
+        if carried is .Some(_) { break }
+    }
+    if carried is .Some(data) {
+        for kind in ["dragEnter", "dragOver", "drop"] {
+            let _ = f.ask(b, hand, "Input.dispatchDragEvent", "{\"type\":\"$kind\",\"x\":${to.0},\"y\":${to.1},\"data\":$data}", PATIENCE)?
+        }
+    }
+    f.mouse(b, hand, "mouseReleased", to, 0)?
+    t.point(b, to, false)
+}
+
+/// Makes the tab as wanted. Only where no window does.
+fn Flow.look(mut f: Flow, b: Browsers, t: Way, wish: Wish) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    if wish.size is .Some((width, height)) {
+        let _ = f.ask(b, t.reach, "Emulation.setDeviceMetricsOverride", sized(width, height), PATIENCE)?
+    } else if wish.fill { let _ = f.ask(b, t.reach, "Emulation.clearDeviceMetricsOverride", "{}", PATIENCE)? }
+    if wish.colors is .Some(colors) { f.scheme(b, t.reach, if colors == "system" { "" } else { colors })? }
+}
+
+fn sized(width: u64, height: u64) -> str { "{\"width\":$width,\"height\":$height,\"deviceScaleFactor\":$DRAWN,\"mobile\":false}" }
+
+fn Flow.go(mut f: Flow, b: Browsers, t: Way, arguments: std.json.Value) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let by: i64 = match (crucibled.read.some(arguments, "url"), crucibled.read.some(arguments, "to")) {
+        (.Some(url), .None) => {
+            let went = f.call(b, t.reach, "Page.navigate", "{\"url\":${std.json.encode(address(url))}}")?
+            let said = crucibled.read.text(went, "errorText")
+            // Then a file is loaded and the page stays.
+            if said == "" || said == "net::ERR_ABORTED" { return }
+            fail crucibled.invalid("the page did not load: $said")
+        },
+        (.None, .Some("reload")) => {
+            let _ = f.ask(b, t.reach, "Page.reload", "{}", PATIENCE)?
+            return
+        },
+        (.None, .Some("back")) => -1,
+        (.None, .Some("forward")) => 1,
+        _ => fail crucibled.invalid("give either url or to: back, forward or reload"),
+    }
+    if !f.go_by(b, t.reach, by)? { fail crucibled.invalid("there is no page that way") }
+}
+
+/// How long a page may take after something was done in it.
+const AFTER: u64 = 5 * SECOND
+
+/// Says in a few words what was done.
+fn Flow.do_in(mut f: Flow, b: Browsers, t: Way, arguments: std.json.Value) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    match crucibled.read.text(arguments, "do") {
+        "hover" => {
+            let at = f.place(b, t, element(arguments)?)?
+            t.point(b, at, false)
+            let _ = f.ask(b, t.reach, "Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":${at.0},\"y\":${at.1}}", PATIENCE)?
+            "The pointer is there"
+        },
+        "press" => {
+            let key = crucibled.read.some(arguments, "key") ?? fail crucibled.invalid("give the key")
+            let stroke = stroke(key, modifiers_of(arguments)) ?? fail crucibled.invalid("there is no such key: give it as the web names it")
+            let _ = f.ask(b, t.reach, "Input.dispatchKeyEvent", stroke.down, PATIENCE)?
+            let _ = f.ask(b, t.reach, "Input.dispatchKeyEvent", stroke.up, PATIENCE)?
+            let _ = f.loaded(b, t, "", AFTER)
+            "Pressed $key"
+        },
+        "scroll" => {
+            let at: (f64, f64) = if crucibled.read.number(arguments, "element") is .Some(number) { f.place(b, t, number)? } else {
+                let (x, y) = pair(f.run(b, t, "[innerWidth / 2, innerHeight / 2]")?)
+                (x ?? 0.0, y ?? 0.0)
+            }
+            let sides: Vec<str> = ["down", "right"]
+            let far = sides.map { it => if crucibled.read.at(arguments, it) is .Some(n) { n.as_f64() } else { Option<f64>.None } }
+            let down = far[0] ?? if far[1] is .None { SCROLLED } else { 0.0 }
+            let _ = f.ask(b, t.reach, "Input.dispatchMouseEvent", "{\"type\":\"mouseWheel\",\"x\":${at.0},\"y\":${at.1},\"deltaX\":${far[1] ?? 0.0},\"deltaY\":$down}", PATIENCE)?
+            // It moves smoothly.
+            std.time.sleep(std.time.millis(300))
+            let now = f.run(b, t, "[Math.round(scrollY), Math.round(document.documentElement.scrollHeight - innerHeight)]")?
+            "Scrolled. The page is at ${told_at(now, 0)} of ${told_at(now, 1)}"
+        },
+        "select" => {
+            let wanted = std.json.encode(strings(arguments, "values"))
+            let chosen = f.on(b, t, element(arguments)?, SELECT, "[{\"value\":$wanted}]")?
+            if !chosen.is_array() { fail crucibled.invalid("no such choice there, or it is no <select>: click a menu of another kind instead") }
+            let all: Vec<str> = []
+            for i in 0..chosen.len() { if chosen.at_view(i) is .Some(it) && it.as_str() is .Some(label) { all.push(label) } }
+            "Chosen: ${std.text.join(all, ", ")}"
+        },
+        "drag" => {
+            let onto = crucibled.read.number(arguments, "onto") ?? fail crucibled.invalid("give onto")
+            let from = f.place(b, t, element(arguments)?)?
+            t.point(b, from, true)
+            let hand = f.apart(b, t)?
+            // Gives up once a dialog opens, as everywhere in the tab.
+            let asks = Reach { tab: t.id.clone(), ..hand.clone() }
+            let failed: Option<crucibled.Refusal> = try {
+                f.drag(b, t, asks, from, onto)?
+                .None
+            } catch { crucibled.Refusal { kind, message, reason } => .Some(crucibled.Refusal { kind, message, reason }) }
+            f.leave(b, hand)
+            if failed is .Some(it) { fail it }
+            "Dragged"
+        },
+        "upload" => {
+            let paths = strings(arguments, "paths")
+            for it in paths { if !crucibled.agents.is_file(it) { fail crucibled.invalid("there is no file $it") } }
+            let field = f.object(b, t, element(arguments)?)?
+            let _ = f.ask(b, t.reach, "DOM.setFileInputFiles", "{\"files\":${std.json.encode(paths)},\"objectId\":$field}", PATIENCE)?
+            "The page has ${paths.len()} files"
+        },
+        _ => fail crucibled.invalid("do is hover, press, scroll, select, drag or upload"),
+    }
+}
+
+priv fn told_at(all: std.json.Value, i: u64) -> str { if all.at_view(i) is .Some(it) { compact(it) } else { "null" } }
+
+test "keys are told as the web names them" {
+    let enter = stroke("Return", 0) ?? Stroke { down: "", up: "" }
+    assert enter.down == r#"{"type":"keyDown","key":"Enter","code":"Enter","windowsVirtualKeyCode":13,"modifiers":0,"text":"\r"}"#
+    let all = stroke("a", 2) ?? Stroke { down: "", up: "" }
+    assert all.down == r#"{"type":"rawKeyDown","key":"a","code":"KeyA","windowsVirtualKeyCode":65,"modifiers":2}"#
+    assert std.text.contains((stroke("Down", 0) ?? enter).down, ":40,") && std.text.contains((stroke("ß", 0) ?? enter).down, "\"text\":\"ß\"")
+    assert stroke("Entr", 0) == Option.None
+}
+
+test "a wish needs both sides or colors" {
+    let refused = try { let _ = wish(parsed(r#"{"width":390}"#))?
+        false } catch { crucibled.Refusal { .. } => true }
+    let empty = try { let _ = wish(parsed("{}"))?
+        false } catch { crucibled.Refusal { .. } => true }
+    assert refused && empty
+    let both = wish(parsed(r#"{"width":390,"height":100}"#)) catch { crucibled.Refusal { .. } => Wish {} }
+    assert both.size == Option.Some((390, 240))
+    let filled = wish(parsed(r#"{"fill":true,"colors":"dark"}"#)) catch { crucibled.Refusal { .. } => Wish {} }
+    assert filled.fill && filled.colors == Option.Some("dark")
+}

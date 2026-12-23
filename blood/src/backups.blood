@@ -1,0 +1,102 @@
+/// Copies of the database, in case it is damaged one day. As in Rust (`apps/daemon/src/backups.rs`).
+namespace crucibled.backups
+
+/// So many of each kind stay.
+priv const DAYS: u64 = 3
+priv const UPGRADES: u64 = 1
+/// A daemon that starts often does not make one each time.
+priv const DAY: u64 = 72_000_000
+
+/// One copy, and when it was made.
+pub struct Backup { pub at: u64, kind: str, pub path: str }
+
+/// The latest first.
+pub fn all(folder: str) -> Vec<Backup> needs { crucibled.win.Sys } {
+    let found: Vec<Backup> = []
+    for it in crucibled.win.entries("$folder\\backups") {
+        if it.kind != .File || !std.text.ends_with(it.name, ".db") { continue }
+        for kind in ["daily", "upgrade"] {
+            if !std.text.starts_with(it.name, "$kind-") { continue }
+            let at = std.text.parse_u64(it.name[kind.len() + 1..it.name.len() - 3]) catch { std.Malformed { .. } | std.Overflow { .. } => continue }
+            found.push(Backup { at, kind: kind.clone(), path: "$folder\\backups\\${it.name}" })
+        }
+    }
+    found.sort_by_key { it => 0xFFFF_FFFF_FFFF_FFFFu64 - it.at }
+    found
+}
+
+/// When those were made that can take the place of the database.
+pub fn usable(folder: str) -> Vec<u64> needs { crucibled.win.Sys, std.sys.Fs } {
+    let found: Vec<u64> = []
+    for it in all(folder) { if crucibled.store.is_usable(it.path) { found.push(it.at) } }
+    found
+}
+
+/// Puts a copy in the place of the database, or nothing. Whatever happens on the way, either the damaged one or the copy is
+/// there, and the damaged one stays next to the backups in any case.
+pub fn restore(folder: str, backup: Option<u64>, log: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let (database, fresh) = ("$folder\\blood.db", "$folder\\blood.new")
+    if backup is .Some(at) {
+        let backups = all(folder)
+        let .Some(found) = backups.find_index { it => it.at == at } else { fail failed("there is no such backup") }
+        if !crucibled.store.is_usable(backups[found].path) { fail failed("this backup is damaged too") }
+        if !crucibled.win.copy(backups[found].path, fresh) { fail failed("the backup could not be copied") }
+    }
+    let kept = "$folder\\backups\\damaged-${crucibled.engine.now()}.db"
+    try {
+        std.sys.Fs.make_dir_all("$folder\\backups")?
+        // They belong to the damaged one and would be applied to the copy.
+        let logs: Vec<str> = []
+        for it in ["-wal", "-shm"] { if crucibled.agents.is_file("$database$it") { logs.push(it.clone()) } }
+        if !crucibled.win.copy(database, kept) || logs.any({ it => !crucibled.win.copy("$database$it", "$kept$it") }) { fail failed("could not keep $database") }
+        for it in logs { std.sys.Fs.remove("$database$it")? }
+        if backup is .Some(_) { std.sys.Fs.rename(fresh, database)? } else { std.sys.Fs.remove(database)? }
+    } catch {
+        std.sys.IoError { kind, .. } => fail failed("could not replace $database: $kind"),
+        crucibled.Refusal { kind, message, reason } => fail crucibled.Refusal { kind, message, reason },
+    }
+    crucibled.log.note(log, "the damaged database is kept as $kept")
+}
+
+priv fn failed(why: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: why.clone(), reason: .None } }
+
+/// A new version may change the database in a way that the old one does not understand. Without a copy, it does not.
+pub fn before_upgrade(folder: str, log: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.store.Trouble } {
+    let .Some(schema) = crucibled.store.outdated(folder)? else { return }
+    try {
+        make(folder, "upgrade", UPGRADES, crucibled.engine.now()) { crucibled.win.copy("$folder\\blood.db", "$folder\\backups\\new") }?
+    } catch { crucibled.Refusal { message, .. } => fail crucibled.store.Trouble { why: "could not back up the database before changing it: $message" } }
+    crucibled.log.note(log, "the database has schema $schema and was backed up before that changes")
+}
+
+pub fn daily(common: crucibled.common.Common, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let known = all(common.folder)
+    if (known.find_index { it => it.kind == "daily" && now.saturating_sub(it.at) < DAY }) is .Some(_) { return }
+    try { make(common.folder, "daily", DAYS, now) { copied(common) }? } catch { crucibled.Refusal { message, .. } => crucibled.log.note(common.log, "the database was not backed up: $message") }
+}
+
+/// Until it is copied, what is new stays in the log beside it.
+priv fn copied(common: crucibled.common.Common) -> bool needs { crucibled.win.Sys } {
+    let _ = common.ask(.Still(true)) catch { crucibled.Refusal { .. } => return false }
+    let copied = crucibled.win.copy("${common.folder}\\blood.db", "${common.folder}\\backups\\new")
+    let _ = common.ask(.Still(false)) catch { crucibled.Refusal { .. } => return copied }
+    copied
+}
+
+/// `copies` makes the copy `new`. One that is cut off never has the right name.
+priv fn make(folder: str, kind: str, most: u64, now: u64, copies: || -> bool) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let backups = "$folder\\backups"
+    let size = try {
+        std.sys.Fs.make_dir_all(backups)?
+        std.sys.Fs.stat("$folder\\blood.db")?.len
+    } catch { std.sys.IoError { kind, .. } => fail crucibled.git.trouble("$kind") }
+    // With some room left, so that the copy is not what fills the drive.
+    let free = crucibled.disk.free(backups) ?? 0xFFFF_FFFF_FFFF_FFFFu64
+    if free <= size * 2 { fail crucibled.git.trouble("only ${free / 1_000_000} MB are free") }
+    if !copies() { fail crucibled.git.trouble("it could not be copied") }
+    try {
+        std.sys.Fs.rename("$backups\\new", "$backups\\$kind-$now.db")?
+        let known = all(folder).filter { it => it.kind == kind }
+        for i in most..std.num.max(most, known.len()) { std.sys.Fs.remove(known[i].path)? }
+    } catch { std.sys.IoError { kind, .. } => fail crucibled.git.trouble("$kind") }
+}

@@ -1,0 +1,301 @@
+/// The current state, changed only by events, and what a command changes. Nothing here reads a clock, a file or a
+/// process. The rules are those in Rust (`crates/core/src/decide.rs`).
+namespace crucibled.state
+
+/// A record and how it is written, so that nothing is written twice for the database and every client.
+pub struct Kept<T> { pub it: T, pub text: str }
+
+pub struct State {
+    pub projects: std.BTreeMap<str, Kept<crucibled.model.Project>>,
+    pub threads: std.BTreeMap<str, Kept<crucibled.model.Thread>>,
+    pub terms: crucibled.overview.Terms,
+    pub defaults: crucibled.overview.Defaults,
+    pub trees: crucibled.overview.Trees,
+    pub repos: crucibled.overview.Repos,
+    /// The latest turn of each thread.
+    pub turns: std.BTreeMap<str, Kept<crucibled.model.Turn>>,
+    pub requests: std.BTreeMap<str, Kept<crucibled.model.Request>>,
+    /// What can still change on its own: calls that run, unfinished thoughts, and messages nobody has read yet.
+    pub open_items: std.BTreeMap<str, crucibled.model.Item>,
+}
+
+pub fn State.new() -> State {
+    State {
+        projects: std.BTreeMap.new(), threads: std.BTreeMap.new(), terms: crucibled.overview.Terms.usual(),
+        defaults: crucibled.overview.Defaults.usual(), trees: crucibled.overview.Trees.usual(), repos: crucibled.overview.Repos.usual(),
+        turns: std.BTreeMap.new(), requests: std.BTreeMap.new(), open_items: std.BTreeMap.new(),
+    }
+}
+
+pub fn State.apply(mut s: State, move event: crucibled.model.Event, move text: str) {
+    match move event {
+        .Project(it) => s.projects.insert(it.id.clone(), Kept { it, text }),
+        .ProjectRemoved { id } => { let _ = s.projects.remove(id) },
+        .Terms(it) => { s.terms = it },
+        .Defaults(it) => { s.defaults = it },
+        .Trees(it) => { s.trees = it },
+        .Repos(it) => { s.repos = it },
+        .Thread(it) => s.threads.insert(it.id.clone(), Kept { it, text }),
+        .ThreadRemoved { id } => {
+            let _ = s.threads.remove(id)
+            let _ = s.turns.remove(id)
+            for request in s.requests_of(id) { let _ = s.requests.remove(request) }
+            for (item, it) in s.open_items.entries_cloned() { if it.thread == id { let _ = s.open_items.remove(item) } }
+        },
+        .Turn(it) => s.turns.insert(it.thread.clone(), Kept { it, text }),
+        .Item(it) => {
+            if it.kind.is_open() || it.is_unread() { s.open_items.insert(it.id.clone(), it) } else { let _ = s.open_items.remove(it.id) }
+        },
+        .Append { item, text, .. } => {
+            if s.open_items.remove(item) is .Some(it) {
+                let crucibled.model.Item { id, thread, turn, started, ended, kind } = move it
+                s.open_items.insert(item, crucibled.model.Item { id, thread, turn, started, ended, kind: kind.with(text) })
+            }
+        },
+        .Unsaid { item, .. } => { let _ = s.open_items.remove(item) },
+        // The one before is only in the conversation. What cuts begins another one at once.
+        .Cut { thread, .. } => { let _ = s.turns.remove(thread) },
+        .RequestOpened(it) => s.requests.insert(it.id.clone(), Kept { it, text }),
+        .RequestClosed { request, .. } => { let _ = s.requests.remove(request) },
+    }
+}
+
+/// What a client may want to have changed, as far as this daemon can do it.
+@derive(std.Json)
+@std.Json(tag: "command", rename_all: "snake_case")
+pub enum Command {
+    AddProject { id: str, name: str, root: str },
+    TrustProject { project: str, trusted: bool },
+    RemoveProject { project: str },
+    RenameProject { project: str, name: str },
+    SetIcon { project: str, icon: Option<crucibled.model.Icon> },
+    PinProject { project: str, pinned: bool },
+    ArchiveProject { project: str, archived: bool },
+    KeepBuilds { project: str, keep: bool },
+    TrackFolders { project: str, folders: Vec<crucibled.model.Folder> },
+    SetActions { project: str, actions: Vec<crucibled.model.Action> },
+    ShareActions { project: str },
+    AgreeToSetup { project: str, setup: crucibled.model.Setup },
+    SetTerms { terms: crucibled.overview.Terms },
+    CreateThread {
+        id: str,
+        project: Option<str>,
+        account: str,
+        workdir: str,
+        branch: Option<str>,
+        base: Option<str>,
+        origin: Option<crucibled.model.Origin>,
+        beside: Option<str>,
+        remote: Option<bool>,
+        model: Option<str>,
+        effort: Option<str>,
+        mode: crucibled.model.Mode = crucibled.model.Mode.Supervised,
+    },
+    Rename { thread: str, title: str },
+    Configure { thread: str, model: Option<str>, effort: Option<str>, mode: crucibled.model.Mode },
+    SetExtras { thread: str, extras: std.Map<str, str> },
+    KeepFiles { thread: str, turn: str, keep: bool },
+    Pin { thread: str, pinned: bool },
+    Snooze { thread: str, until: Option<u64> },
+    SetState { thread: str, state: crucibled.model.ThreadState },
+    MarkRead { thread: str },
+    MarkUnread { thread: str },
+    SettleAlone { thread: str, on: bool },
+    DeleteThread { thread: str },
+}
+
+/// Whether this daemon can do it. For the others, the client is told that it comes later.
+pub fn knows(name: str) -> bool {
+    let known: Vec<str> = [
+        "add_project", "trust_project", "remove_project", "rename_project", "set_icon", "pin_project",
+        "archive_project", "keep_builds", "track_folders", "set_actions", "share_actions", "agree_to_setup", "set_terms",
+        "create_thread", "rename", "configure", "set_extras", "keep_files", "pin", "snooze", "set_state", "mark_read",
+        "mark_unread", "settle_alone", "delete_thread",
+    ]
+    known.contains(name)
+}
+
+fn State.project(s: State, id: str) -> crucibled.model.Project fails { crucibled.Refusal, std.Malformed } {
+    match s.projects.get_view(crucibled.model.id(id)?) {
+        .Some(kept) => kept.it.clone(),
+        .None => fail crucibled.Refusal.because(.NoProject),
+    }
+}
+
+fn State.thread(s: State, id: str) -> crucibled.model.Thread fails { crucibled.Refusal, std.Malformed } {
+    match s.threads.get_view(crucibled.model.id(id)?) {
+        .Some(kept) => kept.it.clone(),
+        .None => fail crucibled.Refusal.because(.NoThread),
+    }
+}
+
+fn State.has_root(s: State, root: str) -> bool {
+    let found = false
+    s.projects.for_each { _, kept => if kept.it.root == root { found = true } }
+    found
+}
+
+priv fn State.has_threads(s: State, project: str) -> bool {
+    let found = false
+    s.threads.for_each { _, kept =>
+        if kept.it.project == Option.Some(project.clone()) && kept.it.state != .Archived { found = true }
+    }
+    found
+}
+
+fn only(move it: crucibled.model.Event) -> Decision { Decision { events: [it], effects: [] } }
+priv fn project(move it: crucibled.model.Project) -> Decision { only(crucibled.model.Event.Project(it)) }
+fn thread(move it: crucibled.model.Thread) -> Decision { only(crucibled.model.Event.Thread(it)) }
+
+/// What the command changes. A refused one changes nothing.
+pub fn State.decide(s: State, now: u64, mut ids: crucibled.model.Ids, move command: Command) -> Decision
+    fails { crucibled.Refusal, std.Malformed } {
+    match move command {
+        .AddProject { id, name, root } => {
+            if std.text.trim(root) == "" || std.text.trim(name) == "" { fail crucibled.invalid("a project needs a name and a folder") }
+            let id = crucibled.model.id(id)?
+            if s.projects.contains(id) || s.has_root(root) { fail crucibled.Refusal.because(.KnownProject) }
+            project(crucibled.model.Project { id, name, root, folder: .None, actions: [], setup: .None, icon: .None, tracked: [] })
+        },
+        .TrustProject { project: id, trusted } => {
+            let it = s.project(id)?
+            let closes: Vec<Effect> = []
+            if !trusted {
+                for of in s.threads.keys_cloned() {
+                    if !(s.threads.get_view(of) is .Some(kept) && kept.it.project == Option.Some(it.id.clone())) { continue }
+                    if s.works(of) { fail crucibled.Refusal.because(.Running) }
+                    closes.push(Effect.Close { thread: of.clone() })
+                }
+            }
+            it.trusted = trusted
+            it.folder = .None
+            // Whoever gets trust again is asked again.
+            if !trusted { it.setup = .None }
+            let d = project(it)
+            d.effects = closes
+            d
+        },
+        .RemoveProject { project: id } => {
+            let it = s.project(id)?
+            if s.has_threads(it.id) { fail crucibled.Refusal.because(.ThreadsLeft) }
+            only(crucibled.model.Event.ProjectRemoved { id: it.id })
+        },
+        .RenameProject { project: id, name } => {
+            let name = std.text.trim(name)
+            if name == "" { fail crucibled.invalid("a project needs a name") }
+            project(crucibled.model.Project { name, ..s.project(id)? })
+        },
+        .SetIcon { project: id, icon } => {
+            if icon is .Some(it) && !it.is_usable() { fail crucibled.invalid("nothing can be drawn of this") }
+            project(crucibled.model.Project { icon, ..s.project(id)? })
+        },
+        .PinProject { project: id, pinned } => project(crucibled.model.Project { pinned, ..s.project(id)? }),
+        .ArchiveProject { project: id, archived } => project(crucibled.model.Project { archived, ..s.project(id)? }),
+        .KeepBuilds { project: id, keep } => project(crucibled.model.Project { keep_builds: keep, ..s.project(id)? }),
+        .TrackFolders { project: id, folders } => {
+            if !crucibled.model.Folder.are_usable(folders) { fail crucibled.invalid("a folder needs a path of its own and a name") }
+            project(crucibled.model.Project { tracked: folders, ..s.project(id)? })
+        },
+        .SetActions { project: id, actions } => {
+            if !crucibled.model.Action.are_usable(actions) { fail crucibled.invalid("an action needs a command and a name of its own") }
+            project(crucibled.model.Project { actions: crucibled.model.Action.known(actions), own_actions: true, ..s.project(id)? })
+        },
+        .ShareActions { project: id } => project(crucibled.model.Project { actions: [], own_actions: false, ..s.project(id)? }),
+        .AgreeToSetup { project: id, setup } => {
+            let it = s.project(id)?
+            if !it.trusted { fail crucibled.Refusal.because(.Untrusted) }
+            it.setup = if setup.is_empty() { .None } else { .Some(setup) }
+            project(it)
+        },
+        .SetTerms { terms } => only(crucibled.model.Event.Terms(terms)),
+        .CreateThread { id, project, account, workdir, branch, base, origin, beside, remote, model, effort, mode } => {
+            let id = crucibled.model.id(id)?
+            if s.threads.contains(id) { fail crucibled.conflict("this thread already exists") }
+            if account == "" || workdir == "" { fail crucibled.invalid("a thread needs an account and a folder") }
+            if branch is .None && base is .Some { fail crucibled.invalid("only a branch of its own can start somewhere") }
+            if project is .Some(it) { project = .Some(s.project(it)?.id) }
+            if beside is .Some(it) {
+                let theirs = s.thread(it)?
+                if theirs.project is .None || theirs.project != project || origin is .Some(_) { fail crucibled.invalid("only a worktree of the same project can be shared") }
+            }
+            if origin is .Some(it) {
+                let theirs = s.thread(it.thread)?
+                if branch is .None || base is .Some(_) || theirs.project is .None || theirs.project != project {
+                    fail crucibled.invalid("only a branch in the same project can start at another thread")
+                }
+            }
+            thread(crucibled.model.Thread {
+                id, project, title: "", account, model, effort, extras: std.Map.new(), mode, workdir, branch, base, origin, remote,
+                snoozed_until: .None, revived: .None, settled: .None, kept: [], queue: [], native: .None, background: [], goal: .None, from: .None, dropped: [], ran_on: .None,
+                created: now, updated: now,
+            })
+        },
+        .Rename { thread: id, title } => {
+            let title = std.text.trim(title)
+            if title == "" { fail crucibled.invalid("a title cannot be empty") }
+            thread(crucibled.model.Thread { title, ..s.thread(id)? })
+        },
+        .Configure { thread: id, model, effort, mode } => thread(crucibled.model.Thread { model, effort, mode, ..s.thread(id)? }),
+        .SetExtras { thread: id, extras } => thread(crucibled.model.Thread { extras, ..s.thread(id)? }),
+        .KeepFiles { thread: id, turn, keep } => {
+            let it = s.thread(id)?
+            let turn = crucibled.model.id(turn)?
+            it.kept = it.kept.filter { known => known != turn }
+            if keep { it.kept.push(turn) }
+            thread(it)
+        },
+        .Pin { thread: id, pinned } => thread(crucibled.model.Thread { pinned, ..s.thread(id)? }),
+        .Snooze { thread: id, until } => {
+            let it = s.thread(id)?
+            // Nobody touched it meanwhile, and it is not done with only because of that.
+            if until is .None && it.snoozed_until is .Some { it.revived = .Some(now) }
+            it.snoozed_until = until
+            thread(it)
+        },
+        .SetState { thread: id, state } => {
+            let it = s.thread(id)?
+            if state != .Active && s.works(it.id) { fail crucibled.Refusal.because(.Running) }
+            if state == .Active {
+                if it.state != state { it.revived = .Some(now) }
+                it.settled = .None
+            } else if it.settled is .None {
+                // Archiving a settled one does not start over.
+                it.settled = .Some(now)
+            }
+            it.state = state
+            let of = it.id.clone()
+            let d = thread(it)
+            if state != .Active { d.effects.push(Effect.Close { thread: of }) }
+            d
+        },
+        .MarkRead { thread: id } => thread(crucibled.model.Thread { unread: false, ..s.thread(id)? }),
+        .MarkUnread { thread: id } => thread(crucibled.model.Thread { unread: true, ..s.thread(id)? }),
+        .SettleAlone { thread: id, on } => thread(crucibled.model.Thread { stays: !on, ..s.thread(id)? }),
+        .DeleteThread { thread: id } => {
+            let was = s.thread(id)?
+            let id = was.id.clone()
+            if s.works(id) { fail crucibled.Refusal.because(.Running) }
+            let d = only(crucibled.model.Event.ThreadRemoved { id: id.clone() })
+            d.effects.push(Effect.Close { thread: id.clone() })
+            // Another one may still have to start with these files.
+            let needed = false
+            s.threads.for_each { _, kept => if kept.it.origin is .Some(from) && from.thread == was.id { needed = true } }
+            if !needed {
+                let root: Option<str> = if was.project is .Some(project) && s.projects.get_view(project) is .Some(kept) { .Some(kept.it.root.clone()) } else { .None }
+                d.effects.push(Effect.Forget { thread: id, folder: root ?? was.workdir.clone(), workdir: was.workdir.clone() })
+            }
+            d
+        },
+    }
+}
+
+/// The folder of a project is this one now. The first one seen is the one that was trusted.
+pub fn State.look_at(s: State, id: str, folder: str) -> Decision {
+    let .Some(kept) = s.projects.get_view(id) else { return Decision.new() }
+    if !kept.it.trusted { return Decision.new() }
+    if kept.it.folder is .Some(known) {
+        if known == folder { return Decision.new() }
+        return project(crucibled.model.Project { trusted: false, folder: .None, setup: .None, ..kept.it.clone() })
+    }
+    project(crucibled.model.Project { folder: .Some(folder.clone()), ..kept.it.clone() })
+}

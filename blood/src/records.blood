@@ -1,0 +1,166 @@
+/// What the conversations say that a provider's own program keeps, whoever started them: what they used, and what was
+/// said in them, so that a thread can go on with one. As in Rust (`crates/agent/src/history.rs` and `past.rs`). What is
+/// taken from them and what is left out follows DevBench, see THIRD_PARTY_NOTICES.md.
+namespace crucibled.records
+
+/// How fast a model answered. Faster costs more.
+@derive(std.Eq, Copy, std.Json)
+pub enum Speed { Standard, Fast, Ultrafast }
+
+/// By the name an agent gives it.
+pub fn Speed.of(name: str) -> Speed { match name { "fast" | "priority" => .Fast, "ultrafast" => .Ultrafast, _ => .Standard } }
+
+@derive(std.Eq, Copy)
+pub struct Tokens {
+    /// Without what was read from the cache or written to it.
+    pub input: u64 = 0,
+    pub output: u64 = 0,
+    /// The part of `output` that nobody reads.
+    pub thinking: u64 = 0,
+    pub cache_read: u64 = 0,
+    pub cache_write: u64 = 0,
+    /// The part of `cache_write` that is kept for longer, which costs more.
+    pub cache_long: u64 = 0,
+}
+
+/// Everything that was sent.
+pub fn Tokens.prompt(t: Tokens) -> u64 { t.input + t.cache_read + t.cache_write }
+
+pub fn Tokens.most(one: Tokens, other: Tokens) -> Tokens {
+    Tokens {
+        input: std.num.max(one.input, other.input), output: std.num.max(one.output, other.output), thinking: std.num.max(one.thinking, other.thinking),
+        cache_read: std.num.max(one.cache_read, other.cache_read), cache_write: std.num.max(one.cache_write, other.cache_write),
+        cache_long: std.num.max(one.cache_long, other.cache_long),
+    }
+}
+
+/// One answer of a model.
+pub struct Answer {
+    /// The same wherever the same answer is written down again.
+    pub key: str,
+    /// The provider's id of the conversation it belongs to.
+    pub session: str,
+    pub at: u64,
+    pub model: str,
+    pub effort: Option<str>,
+    /// Where the agent worked.
+    pub folder: Option<str>,
+    pub tokens: Tokens,
+    pub speed: Speed,
+    /// The price as the program wrote it down, if it did.
+    pub cost: Option<f64>,
+    /// How many messages of the user came right before it.
+    pub asked: u64,
+}
+
+/// The answers of one conversation, each once.
+pub struct Answers { pub all: Vec<Answer>, priv places: std.Map<str, u64> }
+
+pub fn Answers.new() -> Answers { Answers { all: [], places: std.Map.new() } }
+
+/// The same answer may be written down several times while it grows. Its last state counts.
+pub fn Answers.add(mut a: Answers, move it: Answer) {
+    if a.places.get_cloned(it.key) is .Some(at) {
+        a.all[at].tokens = a.all[at].tokens.most(it.tokens)
+        a.all[at].asked += it.asked
+        return
+    }
+    a.places.insert(it.key.clone(), a.all.len())
+    a.all.push(it)
+}
+
+pub struct Said { pub user: bool, pub text: str, pub at: u64 }
+
+/// A conversation as far as it was read.
+pub struct Past {
+    /// What the program resumes it by.
+    pub native: Option<str>,
+    /// Where the agent worked at first.
+    pub folder: Option<str>,
+    pub title: Option<str>,
+    pub model: Option<str>,
+    pub said: Vec<Said>,
+    /// How many messages are missing after the first one.
+    pub omitted: u64 = 0,
+    /// Another agent began it, not the user.
+    pub inner: bool = false,
+}
+
+pub fn Past.new() -> Past { Past { native: .None, folder: .None, title: .None, model: .None, said: [] } }
+
+/// The first message stays, and so many after it, the latest ones.
+priv const MOST: u64 = 199
+
+pub fn Past.say(mut p: Past, user: bool, text: str, at: u64) {
+    // An agent may have worked for days.
+    if p.said.len() > MOST && p.said.try_remove(1) is .Some(_) { p.omitted += 1 }
+    p.said.push(Said { user, text: text.clone(), at })
+}
+
+/// Whether there is something to go on with: both of them said something.
+pub fn Past.is_whole(p: Past) -> bool {
+    !p.inner && p.native is .Some(_) && (p.said.find_index { it => it.user }) is .Some(_) && (p.said.find_index { it => !it.user }) is .Some(_)
+}
+
+/// The first line of what the user asked, for a conversation without a name.
+pub fn name(text: str) -> Option<str> {
+    let line = crucibled.speech.first_line(std.text.trim(text))
+    let end = line.len()
+    let count = 0u64
+    for i in 0..line.len() {
+        if (line.byte(i) & 0xC0) == 0x80 { continue }
+        if count == 100 {
+            end = i
+            break
+        }
+        count += 1
+    }
+    let name = std.text.trim(line[0..end])
+    if name == "" { .None } else { .Some(name.clone()) }
+}
+
+/// Milliseconds since 1970 of a time like `2026-12-20T18:30:05.120Z`, which is how the programs write it.
+pub fn time(text: str) -> Option<u64> {
+    if text.len() < 20 || text.byte(text.len() - 1) != 'Z' || text.byte(4) != '-' || text.byte(7) != '-' || text.byte(10) != 'T' || text.byte(13) != ':' || text.byte(16) != ':' { return .None }
+    let parts: Vec<u64> = []
+    for (from, to) in [(0u64, 4u64), (5u64, 7u64), (8u64, 10u64), (11u64, 13u64), (14u64, 16u64), (17u64, 19u64)] {
+        parts.push(std.num.parse_u64(text[from..to]) catch { std.Malformed { .. } | std.Overflow { .. } => return .None })
+    }
+    let (year, month, day, hour, minute, second) = (parts[0], parts[1], parts[2], parts[3], parts[4], parts[5])
+    if year < 1970 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60 { return .None }
+    let fraction = 0u64
+    if text.byte(19) == '.' {
+        let scale = 100u64
+        for i in 20..text.len() - 1 {
+            let digit = text.byte(i)
+            if digit < '0' || digit > '9' { return .None }
+            fraction += (digit - '0').to_u64() * scale
+            scale /= 10
+        }
+    } else if text.len() != 20 { return .None }
+    // Years begin in March, so that the day that is there only sometimes is the last one.
+    if month > 2 { month -= 3 } else {
+        year -= 1
+        month += 9
+    }
+    let days = year * 365 + year / 4 - year / 100 + year / 400 + (month * 153 + 2) / 5 + day - 1 - 719_468
+    .Some((days * 86_400 + hour * 3600 + minute * 60 + second) * 1000 + fraction)
+}
+
+test "times are read as the programs write them" {
+    assert time("1970-01-01T00:00:00Z") == Option.Some(0)
+    assert time("2026-12-20T18:30:05.120Z") == Option.Some(1_797_791_405_120)
+    assert time("2000-02-29T00:00:00.5Z") == Option.Some(951_782_400_500)
+    assert time("2026-12-20 18:30:05Z") is .None && time("2026-13-20T18:30:05Z") is .None && time("") is .None
+}
+
+test "a conversation keeps its first message and the latest ones" {
+    let past = Past.new()
+    for i in 0..300u64 { past.say(i % 2 == 0, "$i", i) }
+    assert past.said.len() == 200 && past.omitted == 100 && past.said[0].text == "0" && past.said[1].text == "101"
+    assert !past.is_whole()
+    past.native = .Some("it")
+    assert past.is_whole()
+    assert name("\n  a title \nmore") == Option.Some("a title") && name(" ") is .None
+    assert (name(std.text.repeat("ä", 120)) ?? "").len() == 200
+}

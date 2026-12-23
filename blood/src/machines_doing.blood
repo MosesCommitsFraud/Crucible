@@ -1,0 +1,81 @@
+/// What was started on a machine and is not done yet, until a look at it says that it is. All times are milliseconds.
+namespace crucibled.machines
+
+/// It is not shown for longer, however it went.
+priv const MACHINE_TAKES: u64 = 300_000
+priv const VM_TAKES: u64 = 120_000
+
+/// With `down`, a guest that starts again has stopped answering.
+@derive(Copy)
+struct Begun { what: Doing, at: u64, until: u64, down: bool = false }
+
+fn Begun.machine(what: Doing, at: u64) -> Begun { Begun { what, at, until: at + MACHINE_TAKES } }
+
+fn Begun.vm(what: Doing, at: u64) -> Begun { Begun { what, at, until: at + VM_TAKES } }
+
+fn Begun.is_over(b: Begun, now: u64) -> bool { now >= b.until }
+
+/// Whether the machine still does it, after a look that began at `looked`.
+fn Begun.goes_on(b: Begun, seen: MachineSeen, looked: u64) -> bool {
+    // A look from before says nothing about it.
+    if looked < b.at { return true }
+    if b.is_over(looked) { return false }
+    match b.what {
+        .Starting => seen.answers != .Yes,
+        .Stopping => seen.answers != .No,
+        // It answers, but has run for longer than that: it has not gone down yet.
+        .Restarting => seen.answers != .Yes || !(seen.host is .Some(host) && host.up * 1000 < looked - b.at),
+    }
+}
+
+/// The same for one of its virtual machines. One that lets the daemon in is up once it does.
+fn Begun.vm_goes_on(mut b: Begun, vm: MachineVm, seen: MachineSeen, looked: u64) -> bool {
+    if b.is_over(looked) || looked >= b.at && seen.answers == .No { return false }
+    if looked < b.at || seen.answers != .Yes { return true }
+    let (runs, let_in): (VmRuns, Option<bool>) = (.Unknown, .None)
+    if (seen.vms.find_index { it => it.id == Option.Some(vm.id.clone()) }) is .Some(at) {
+        runs = seen.vms[at].runs
+        let_in = seen.vms[at].let_in
+    }
+    let up = runs == .Running && (vm.guest is .None || let_in == Option.Some(true))
+    match b.what {
+        .Starting => !up,
+        .Stopping => runs != .Off && runs != .Crashed,
+        .Restarting => {
+            b.down = b.down || !up
+            !(up && b.down)
+        },
+    }
+}
+
+priv fn saw(answers: Answers, up: u64) -> MachineSeen {
+    let host: Option<HostSeen> = if answers == .Yes { .Some(HostSeen { up }) } else { .None }
+    MachineSeen { answers, host }
+}
+
+test "a machine is done once a later look says so" {
+    let (start, later) = (1_000_000u64, 1_060_000u64)
+    assert Begun.machine(.Starting, start).goes_on(saw(.No, 0), later)
+    assert !Begun.machine(.Starting, start).goes_on(saw(.Yes, 9), later)
+    assert Begun.machine(.Stopping, start).goes_on(saw(.Yes, 9), later)
+    assert !Begun.machine(.Stopping, start).goes_on(saw(.No, 0), later)
+    assert Begun.machine(.Restarting, start).goes_on(saw(.Yes, 5000), later)
+    assert !Begun.machine(.Restarting, start).goes_on(saw(.Yes, 20), later)
+    assert !Begun.machine(.Restarting, start).goes_on(saw(.No, 0), start + MACHINE_TAKES)
+    assert Begun.machine(.Stopping, start).goes_on(saw(.No, 0), start - 1000)
+}
+
+test "a guest that lets the daemon in is up once it does" {
+    let (start, later) = (1_000_000u64, 1_010_000u64)
+    let vm = MachineVm { id: "a", name: "a", domain: "a", guest: .Some(Guest {}) }
+    let shut = MachineSeen { vms: [VmSeen { id: .Some("a"), runs: .Running, let_in: .Some(false) }], ..saw(.Yes, 1) }
+    let open = MachineSeen { vms: [VmSeen { id: .Some("a"), runs: .Running, let_in: .Some(true) }], ..saw(.Yes, 1) }
+    let off = MachineSeen { vms: [VmSeen { id: .Some("a"), runs: .Off, let_in: .Some(false) }], ..saw(.Yes, 1) }
+    let begun = Begun.vm(.Starting, start)
+    assert begun.vm_goes_on(vm, shut, later) && !begun.vm_goes_on(vm, open, later)
+    // Starting again is only done after it was away.
+    let begun = Begun.vm(.Restarting, start)
+    assert begun.vm_goes_on(vm, open, later) && begun.vm_goes_on(vm, shut, later) && !begun.vm_goes_on(vm, open, later)
+    let begun = Begun.vm(.Stopping, start)
+    assert !begun.vm_goes_on(vm, off, later) && !begun.vm_goes_on(vm, saw(.No, 0), later)
+}

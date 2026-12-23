@@ -1,0 +1,65 @@
+/// The form a project wants the description of a pull request to have. As in Rust (`crates/git/src/template.rs`).
+namespace crucibled.pull_forms
+
+/// Where the servers look for it, in the order that counts.
+priv const PLACES: [str; 5] = [".github/", ".azuredevops/", ".vsts/", "", "docs/"]
+priv const NAME: str = "pull_request_template"
+/// GitLab has a folder of them and takes this one by itself.
+priv const GITLAB: str = ".gitlab/merge_request_templates/"
+/// The longest one that is read, in bytes.
+priv const LONGEST: u64 = 8_000
+
+priv struct Entry { path: str, folder: bool }
+
+/// Its name in small letters, if it is right in this folder.
+priv fn Entry.within(e: Entry, place: str) -> str {
+    if !std.text.starts_with(e.path, place) { return "" }
+    let name = e.path[place.len()..e.path.len()].clone()
+    if std.text.contains(name, "/") { "" } else { std.text.lower(name) }
+}
+
+/// The template that `commit` has, if it has exactly one that counts without anybody choosing.
+pub fn pull(folder: str, commit: str) -> Option<str> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let named: Vec<str> = []
+    for it in PLACES { if it != "" { named.push(it.clone()) } }
+    named.push(GITLAB.clone())
+    let entries = list(folder, commit, [])?
+    entries.append_cloned(list(folder, commit, named)?)
+    for place in PLACES {
+        for end in [".md", ".txt"] {
+            for file in entries {
+                if file.folder || file.within(place) != "$NAME$end" { continue }
+                if read(folder, commit, file.path)? is .Some(found) { return .Some(found) }
+            }
+        }
+    }
+    if (entries.find_index { it => it.within(GITLAB) == "default.md" }) is .Some(at) && !entries[at].folder { return read(folder, commit, entries[at].path)? }
+    for place in PLACES {
+        let .Some(at) = entries.find_index { it => it.folder && it.within(place) == NAME } else { continue }
+        let forms = list(folder, commit, ["${entries[at].path}/"])?.filter { it => !it.folder && is_text(std.text.lower(it.path)) }
+        return if forms.len() == 1 { read(folder, commit, forms[0].path)? } else { .None }
+    }
+    .None
+}
+
+priv fn is_text(name: str) -> bool { std.text.ends_with(name, ".md") || std.text.ends_with(name, ".txt") }
+
+/// What is right at the top, or in these folders. Links are left out.
+priv fn list(folder: str, commit: str, places: Vec<str>) -> Vec<Entry> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let arguments: Vec<str> = ["ls-tree", "-z", "--full-tree", commit.clone(), "--"]
+    arguments.append_cloned(places)
+    let all: Vec<Entry> = []
+    for it in crucibled.git.names(crucibled.git.run(folder, arguments)?.whole_text()?) {
+        let .Some((kind, path)) = crucibled.git.cut(it, "\t") else { continue }
+        let is_folder = std.text.starts_with(kind, "040000 ")
+        if is_folder || std.text.starts_with(kind, "100") { all.push(Entry { path, folder: is_folder }) }
+    }
+    all
+}
+
+priv fn read(folder: str, commit: str, path: str) -> Option<str> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let .Some(bytes) = crucibled.past.file_at(folder, commit, path)? else { return .None }
+    let words = std.text.trim(std.text.from_utf8_lossy(bytes.view_range(0, std.num.min(bytes.len(), LONGEST))))
+    if bytes.len() > LONGEST { words = "$words\n\n[truncated]" }
+    if words == "" { .None } else { .Some(words) }
+}

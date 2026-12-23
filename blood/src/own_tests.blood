@@ -1,0 +1,108 @@
+namespace crucibled.own
+
+test "every tool is in a group" {
+    for it in listed() {
+        assert among(GROUPS, group(it.name))
+        assert std.json.Doc.parse(it.takes)?.root().get("type") is .Some(_)
+    }
+    assert group("agent_send") == "agents" && group("local_models") == "models" && group("merge_pull_request") == "forge-write"
+}
+
+test "an agent is told only what is so" {
+    let all = note([], true)
+    // Codex cuts it off after 4000 bytes, and Windows takes no other line in the arguments of a script.
+    assert std.text.contains(all, "Co-authored-by") && all.len() < 1500 && !std.text.contains(all, "\n")
+    assert !std.text.contains(note(["forge"], false), "link_issue") && !std.text.contains(note([], false), "Co-authored-by")
+}
+
+test "a project says itself whether agents browse" {
+    assert off_in(["vms", "browser"], .None) == ["vms", "browser"]
+    assert off_in(["vms", "browser"], .Some(true)) == ["vms"]
+    assert off_in(["vms"], .Some(false)) == ["vms", "browser"]
+    assert off_in(["browser"], .Some(false)) == ["browser"]
+}
+
+priv fn named(query: str) -> Vec<str> { find(listed(), query).map { it => it.name.clone() } }
+
+test "seldom tools are found by words" {
+    assert named("VM").contains("vm_control") && named("vm snapshot").contains("vm_control")
+    assert !named("shut down").contains("list_vms")
+    assert named("build folder") == ["find_tools", "storage_status", "clean_build_folder"]
+    assert named("").len() == 0
+}
+
+priv fn opened() -> Own needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all("/data") catch { std.sys.IoError { .. } => () }
+    Own.open("/data")
+}
+
+test "only known groups are switched, and one that changes the computer is off until then" {
+    provide { std.sys.MemFs } {
+        let own = opened()
+        let usual = ["browser", "browser-logins", "forge-write", "mcp-control", "model-control", "vm-control"]
+        assert own.groups_off() == usual
+        own.switch("models", false)?
+        own.switch("agents", false)?
+        assert own.groups_off() == ["agents", "browser", "browser-logins", "forge-write", "mcp-control", "model-control", "models", "vm-control"]
+        own.switch("agents", true)?
+        own.switch("models", true)?
+        for it in usual { own.switch(it, true)? }
+        assert opened().groups_off().len() == 0
+        own.switch("everything", false) catch { crucibled.Refusal { message, .. } => { assert message == "there is no group everything" } }
+    }
+}
+
+test "leave is for one tool of one project and account" {
+    provide { std.sys.MemFs } {
+        let own = opened()
+        let leave = Leave { project: "here", account: "codex", tool: "start_thread" }
+        let stop = Leave { tool: "stop_thread", ..leave.clone() }
+        own.give_leave(leave)?
+        own.give_leave(leave)?
+        own.give_leave(stop)?
+        assert opened().leaves == [leave.clone(), stop.clone()]
+        own.revoke([leave.clone()])?
+        assert opened().leaves == [stop.clone()] && own.leaves.contains(stop)
+    }
+}
+
+priv fn item(move kind: crucibled.model.ItemKind) -> crucibled.model.Item {
+    crucibled.model.Item { id: "", thread: "", turn: "", started: .None, ended: .None, kind }
+}
+
+priv fn read(items: Vec<crucibled.model.Item>, asked: str) -> str { try { page(items, View.of(Given.of(asked)))? } catch { crucibled.Refusal { message, .. } => "refused: $message" } }
+
+test "a conversation is read page by page" {
+    let tool = crucibled.model.Tool { call: "c", name: "Bash", class: .Command, title: "cargo test", input: "null", output: "ok", diff: .None, state: .Done, parent: .None }
+    let talk: Vec<crucibled.model.Item> = [
+        item(.User { text: "one", attachments: [] }), item(.Tool(tool)), item(.Text { text: "two" }), item(.User { text: "three", attachments: [] }),
+        item(.Text { text: "four" }),
+    ]
+    assert read(talk, "{\"limit\":2}") == "2 older ones: before 3.\n\n[3] User: three\n\n[4] Agent: four"
+    assert read(talk, "{\"before\":3}") == "[0] User: one\n\n[2] Agent: two"
+    assert read(talk, "{\"before\":2,\"activity\":true}") == "[0] User: one\n\n[1] Tool: Bash cargo test (done)\nok"
+    assert read(talk, "{\"before\":0}") == "No messages yet."
+    assert last_answer(talk) == Option.Some("four")
+}
+
+test "a long message is cut unless it is read alone" {
+    let long = std.text.repeat("ä", SHORT + 5)
+    let talk: Vec<crucibled.model.Item> = [item(.Text { text: long.clone() })]
+    assert std.text.ends_with(read(talk, "{}"), "… (2000 of 2005 characters, all of it with item 0)")
+    assert read(talk, "{\"item\":0}") == "Agent: $long"
+    assert read(talk, "{\"item\":1}") == "refused: there is nothing at this position"
+}
+
+priv fn waits_for(asked: str) -> Option<(Vec<str>, u64)> { try { .Some(awaited(Given.of(asked))?) } catch { crucibled.Refusal { .. } => .None } }
+
+test "one waits only for threads that are named" {
+    let id = "01900000-0000-7000-8000-000000000001"
+    assert waits_for("{\"threads\":[\"$id\"],\"minutes\":90}") == Option.Some(([id], MINUTES))
+    assert waits_for("{\"threads\":[]}") is .None && waits_for("{\"threads\":[\"me\"]}") is .None
+}
+
+test "a wider mode asks less" {
+    assert wider(.Full, .Automatic) && wider(.Supervised, .ReadOnly)
+    assert !wider(.Supervised, .Supervised) && !wider(.ReadOnly, .Full)
+    for it in MODES { assert mode_name(mode_called(it) ?? .Full) == it }
+}

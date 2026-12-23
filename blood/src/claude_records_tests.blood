@@ -1,0 +1,90 @@
+/// The records of Claude Code, with lines as it writes them.
+namespace crucibled.claude
+
+priv fn answered(id: str, model: str, output: u64, more: str, usage: str) -> str {
+    "{\"type\":\"assistant\",\"timestamp\":\"2026-12-20T10:00:00.000Z\",\"requestId\":\"r\",\"sessionId\":\"s\",\"cwd\":\"/code/idea\"$more,\"message\":{\"id\":\"$id\",\"model\":\"$model\",\"content\":[],\"usage\":{\"input_tokens\":10,\"output_tokens\":$output,\"cache_read_input_tokens\":100,\"cache_creation_input_tokens\":30,\"cache_creation\":{\"ephemeral_1h_input_tokens\":20},\"output_tokens_details\":{\"thinking_tokens\":2}$usage}}}"
+}
+
+priv fn line(kind: str, content: str) -> str {
+    let model = if kind == "assistant" { "\"claude-opus-5-5\"" } else { "null" }
+    "{\"type\":\"$kind\",\"timestamp\":\"2026-12-20T10:00:00.000Z\",\"sessionId\":\"s\",\"cwd\":\"/code/idea\",\"message\":{\"role\":\"$kind\",\"model\":$model,\"content\":$content}}"
+}
+
+priv fn used(lines: Vec<str>) -> crucibled.records.Answers {
+    let (reader, found) = (Reader.new(), crucibled.records.Answers.new())
+    for it in lines { reader.read(it, mut found) }
+    found
+}
+
+priv fn past(lines: Vec<str>) -> crucibled.records.Past {
+    let (teller, past) = (Teller.new(), crucibled.records.Past.new())
+    for it in lines { teller.read(it, mut past) }
+    past
+}
+
+test "an answer counts once with the messages before it" {
+    let found = used([
+        "{\"type\":\"user\",\"message\":{\"content\":\"do it\"}}", "{\"type\":\"user\",\"isMeta\":true,\"message\":{\"content\":\"by the program\"}}",
+        "{\"type\":\"user\",\"message\":{\"content\":\"<local-command-stdout>done</local-command-stdout>\"}}",
+        answered("a", "claude-opus-5-5", 1, "", ""), answered("a", "claude-opus-5-5", 9, "", ""),
+        "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"long\"}]}}", answered("x", NOBODY, 3, "", ""),
+        "{\"type\":\"user\",\"message\":{\"content\":\"and that\"}}", answered("c", "claude-haiku-5-5", 1, ",\"isSidechain\":true", ""),
+        answered("b", "claude-opus-5-5", 5, "", ",\"iterations\":[{\"type\":\"message\"},{\"type\":\"advisor_message\",\"model\":\"claude-fable-5-2\",\"output_tokens\":7}]"),
+        "{\"type\":\"assistant\",\"message\":{\"usage\":\"broken\"}}",
+    ])
+    let all = found.all
+    assert all.len() == 4 && all[0].asked == 1 && all[0].session == "s" && all[0].folder == Option.Some("/code/idea")
+    assert all[0].tokens == crucibled.records.Tokens { input: 10, output: 9, thinking: 2, cache_read: 100, cache_write: 30, cache_long: 20 }
+    assert all[1].model == "claude-haiku-5-5" && all[1].asked == 0 && all[2].model == "claude-fable-5-2" && all[2].tokens.output == 7
+    assert all[3].model == "claude-opus-5-5" && all[3].asked == 1
+}
+
+priv fn costs(model: str, speed: crucibled.records.Speed, tokens: crucibled.records.Tokens) -> u64 {
+    let answer = crucibled.records.Answer { key: "", session: "", at: 0, model: model.clone(), effort: .None, folder: .None, tokens, speed, cost: .None, asked: 0 }
+    let .Some(it) = price(answer) else { return 0 }
+    (it * 1_000_000.0 + 0.5).to_u64()
+}
+
+test "an answer costs what the list says" {
+    // 10 read anew, 10 kept briefly, 20 kept for an hour, 100 from the cache and 9 written.
+    let tokens = crucibled.records.Tokens { input: 10, output: 9, thinking: 2, cache_read: 100, cache_write: 30, cache_long: 20 }
+    let sum = 10 * 4 + 10 * 5 + 20 * 8 + 100 / 5 + 9 * 20
+    assert costs("claude-opus-5-5", .Standard, tokens) == sum && costs("claude-opus-5-5[1m]", .Fast, tokens) == sum * 2
+    let output = crucibled.records.Tokens { output: 1_000_000 }
+    assert costs("claude-opus-4-5-20251101", .Standard, output) == 25_000_000 && costs("claude-opus-4-20250514", .Fast, output) == 75_000_000
+    assert costs("claude-unheard-of-9", .Standard, output) == 0 && costs("claude", .Standard, output) == 0 && costs("sonnet", .Standard, output) == 10_000_000
+    assert costs("claude-haiku-5-5", .Standard, crucibled.records.Tokens { input: 200_000 }) == 100_000
+}
+
+test "only what was said is taken" {
+    let past = past([
+        line("user", "\"<local-command-caveat>Caveat</local-command-caveat>\""), line("user", "\"<command-name>/clear</command-name>\\n<command-args></command-args>\""),
+        line("user", "[{\"type\":\"text\",\"text\":\"Fix the test\\nIt fails.\"},{\"type\":\"image\"}]"),
+        line("assistant", "[{\"type\":\"thinking\",\"thinking\":\"Hm\"},{\"type\":\"text\",\"text\":\"Done.\"}]"), line("assistant", "[{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"Read\",\"input\":{}}]"),
+        line("user", "[{\"type\":\"tool_result\",\"tool_use_id\":\"t\",\"content\":\"long\"}]"), line("user", "\"<bash-input>ls</bash-input>\""), line("user", "\"[Request interrupted by user]\""),
+    ])
+    assert past.said.map { it => "${it.user} ${it.text}" } == ["true /clear", "true Fix the test\nIt fails.", "false Done.", "true !ls"]
+    assert past.title == Option.Some("Fix the test") && past.model == Option.Some("claude-opus-5-5") && past.native == Option.Some("s") && past.folder == Option.Some("/code/idea") && past.is_whole()
+}
+
+test "the name the user gave counts most" {
+    let lines: Vec<str> = [line("user", "\"Hi\""), "{\"sessionId\":\"s\",\"customTitle\":\"Mine\"}", "{\"sessionId\":\"s\",\"aiTitle\":\"Made\"}"]
+    assert past(lines).title == Option.Some("Mine")
+    lines.push("{\"sessionId\":\"s\",\"customTitle\":\"\"}")
+    assert past(lines).title == Option.Some("Made")
+    assert past(["{\"isSidechain\":true,\"type\":\"user\"}"]).inner
+}
+
+priv fn errand_for(purpose: crucibled.speech.Purpose) -> crucibled.speech.Errand {
+    crucibled.speech.Errand { purpose, prompt: crucibled.speech.Prompt.of("Name this"), shape: "{}", folder: "x", model: "haiku", effort: .None, version: .None }
+}
+
+test "one question gets no tools and keeps nothing" {
+    let way = Way { keeps_nothing: true, images: false, managed: false }
+    let told = errand(errand_for(.Title), way, NO_HOOKS, "id")
+    assert told.arguments == ["-p", "--output-format", "json", "--json-schema", "{}", "--model", "haiku", "--settings", NO_HOOKS, "--tools", "", "--disable-slash-commands",
+        "--no-session-persistence", "--strict-mcp-config", "--permission-mode", "dontAsk"] && told.input == "Name this"
+    assert way.again("error: unknown option '--no-session-persistence'") && !way.again("else")
+    let older = errand(errand_for(.Guide), way, "own.json", "id").arguments
+    assert !older.contains("--no-session-persistence") && older.contains("--setting-sources") && older.contains("own.json")
+}

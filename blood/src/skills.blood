@@ -1,0 +1,56 @@
+/// Reads which skills lie in a folder, for the time before an agent has said which ones it has.
+namespace crucibled.skills
+
+/// What a `SKILL.md` says about itself.
+@derive(std.Eq)
+pub struct Lies { pub folder: str, pub name: Option<str>, pub detail: str = "" }
+
+/// The skills in `folder`, each in a folder of its own, by name. Those that only the agent may use are left out.
+pub fn read(folder: str) -> Vec<Lies> needs { std.sys.Fs } {
+    let found: Vec<Lies> = []
+    let entries = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => return found }
+    for it in entries {
+        let about = try { std.sys.Fs.read_text("$folder\\${it.name}\\SKILL.md")? } catch { std.sys.IoError { .. } | std.Malformed { .. } => continue }
+        if about_it(it.name, about) is .Some(one) { found.push(one) }
+    }
+    found.sort_by_key { it => it.folder.clone() }
+    found
+}
+
+priv fn indented(line: str) -> bool { line.len() > 0 && (line.byte(0) == ' ' || line.byte(0) == '\t') }
+
+priv fn about_it(folder: str, about: str) -> Option<Lies> {
+    let found = Lies { folder: folder.clone(), name: .None }
+    let lines = std.text.lines(about).map { it => std.text.trim_end(it) }
+    let at = 1u64
+    while lines.len() > 0 && lines[0] == "---" && at < lines.len() && lines[at] != "---" {
+        let line = lines[at].clone()
+        at += 1
+        let colon = std.text.find(line, ":") catch { std.NotFound { .. } => continue }
+        if indented(line) { continue }
+        let value = std.text.trim(line[colon + 1..line.len()])
+        // A longer text stands below, further in.
+        if std.text.starts_with(value, ">") || std.text.starts_with(value, "|") { value = "" }
+        while at < lines.len() && indented(lines[at]) {
+            value = std.text.trim("$value ${std.text.trim(lines[at])}")
+            at += 1
+        }
+        for mark in ["\"", "'"] {
+            if value.len() > 1 && std.text.starts_with(value, mark) && std.text.ends_with(value, mark) { value = value[1..value.len() - 1].clone() }
+        }
+        match line[0..colon] {
+            "name" => if value != "" { found.name = .Some(value) },
+            "description" => { found.detail = value },
+            "user-invocable" => if value == "false" || value == "no" || value == "off" { return .None },
+            _ => (),
+        }
+    }
+    .Some(found)
+}
+
+test "a skill says what it is called and what it is for" {
+    assert about_it("bare", "# Bare") == Option.Some(Lies { folder: "bare", name: .None })
+    assert about_it("folded", "---\r\ndescription: >-\r\n  One\r\n  two\r\nlicense: MIT\r\n---\r\n") == Option.Some(Lies { folder: "folded", name: .None, detail: "One two" })
+    assert about_it("notes", "---\nname: release-notes\ndescription: \"Writes: notes\"\n---\n# Notes\nname: no") == Option.Some(Lies { folder: "notes", name: .Some("release-notes"), detail: "Writes: notes" })
+    assert about_it("hidden", "---\nuser-invocable: false\n---\n") is .None
+}

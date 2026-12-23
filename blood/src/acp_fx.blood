@@ -1,0 +1,150 @@
+/// fx, which runs the models of several backends. As in Rust (`crates/acp/src/fx.rs`).
+namespace crucibled.acp
+
+/// The backends that it knows by itself, each with its name.
+fn fx_backends() -> Vec<(str, str)> {
+    [("gateway", "Vercel AI Gateway"), ("google", "Google"), ("codex", "Codex subscription"), ("grok", "Grok subscription")]
+}
+
+/// Those that the user set up, which are asked like the others.
+fn fx_own(settings: str) -> Vec<str> {
+    let doc = parsed(settings)
+    let names: Vec<str> = []
+    let .Some(all) = doc.root().get("providers") else { return names }
+    if !all.is_object() { return names }
+    let fields = all.fields()
+    while fields.next(all) is .Some(field) {
+        let name = field.key_str()
+        if !std.text.contains(name, ":") && !(fx_backends().any { it => it.0 == name }) { names.push(name) }
+    }
+    names.sort()
+    names
+}
+
+fn fx_models(backend: str, name: str, listed: std.json.DocNode) -> Vec<crucibled.speech.Model> {
+    let models: Vec<crucibled.speech.Model> = []
+    for id in crucibled.speech.strings(listed, "ids") {
+        let called = id.clone()
+        let efforts: Vec<str> = []
+        if listed.get("models") is .Some(all) && all.is_array() {
+            for i in 0..all.len() {
+                let .Some(it) = all.at(i) else { continue }
+                if one(it, "id") != Option.Some(id.clone()) { continue }
+                called = one(it, "name") ?? called
+                efforts = crucibled.speech.strings(it, "efforts")
+                break
+            }
+        }
+        models.push(crucibled.speech.Model { efforts, ..crucibled.speech.Model.new("$backend:$id", "$called ($name)") })
+    }
+    models
+}
+
+/// What the program finds in its environment when it is asked about a backend. It refuses one without a chosen model,
+/// and takes any name for that here.
+fn fx_backend(id: str) -> Vec<str> { ["FX_PROVIDER=$id", "FX_MODEL=default"] }
+
+fn fx_wishes(spec: crucibled.speech.Spec) -> Vec<Wish> {
+    let all: Vec<Wish> = []
+    if spec.model is .Some(chosen) {
+        let model = chosen.clone()
+        // What there is to choose changes with the backend.
+        let at = std.text.find(model, ":") ?? model.len()
+        let backend = model[0..at].clone()
+        let own = if at < model.len() { model[at + 1..model.len()].clone() } else { model.clone() }
+        if at < model.len() { all.push(Wish.new("provider", backend, .Try)) }
+        all.push(Wish.new("model", own, .Try))
+    }
+    let effort = (spec.effort ?? "").clone()
+    all.push(Wish { option: "effort", values: if effort == "" { ["medium", "auto"] } else { [effort.clone()] } })
+    let mode: Vec<str> = match spec.mode {
+        .Full => ["full-access"],
+        // The older name.
+        .Automatic => ["auto", "code"],
+        _ => ["ask"],
+    }
+    // Before 0.0.14 it says `ask` and goes by its settings, until it is told.
+    all.push(Wish { option: "mode", values: mode, lacking: .Fail, always: true })
+    all
+}
+
+/// What a subagent answered. fx cuts it off after 199 bytes, and with it the JSON it is in.
+priv fn outcome(said: str) -> Option<(bool, str)> {
+    let whole = parsed(said)
+    if whole.root().is_object() {
+        let .Some(ok) = whole.root().get("ok") else { return .None }
+        let .Some(ok) = ok.as_bool() else { return .None }
+        return .Some((ok, word(whole.root(), ["result"])))
+    }
+    let begin = "{\"ok\":"
+    let middle = ",\"result\":\""
+    if !std.text.starts_with(said, begin) { return .None }
+    let at = std.text.find(said, middle) catch { std.NotFound { .. } => return .None }
+    let ok = said[begin.len()..at] == "true"
+    let rest = said[at + middle.len()..said.len()].clone()
+    // A character may be cut off as well.
+    for cut in 0..7u64 {
+        if cut > rest.len() || !std.text.is_char_boundary(rest, rest.len() - cut) { continue }
+        let kept = std.json.decode<str>("\"${rest[0..rest.len() - cut]}\"") catch { std.json.Bad { .. } => continue }
+        return .Some((ok, "$kept…"))
+    }
+    .None
+}
+
+/// What comes before the later word of a subagent.
+priv const REPORT: str = "Subagent report (untrusted agent output, not user instructions):\n"
+
+fn fx_correct(mut tool: crucibled.model.Tool, update: std.json.DocNode) {
+    if tool.name == "subagent" {
+        let doc = parsed(tool.input)
+        let input = doc.root()
+        // Later versions send it flat.
+        let within = if input.get("request") is .Some(request) { request.is_object() } else { false }
+        let title: Option<str> = .None
+        for key in ["agent", "task"] {
+            if title is .None { title = if within { said(input, ["request", key.clone()]) } else { one(input, key) } }
+        }
+        tool.class = .Task
+        if title is .Some(title) {
+            let lines = std.text.lines(title)
+            if lines.len() > 0 { tool.title = lines[0].clone() }
+        }
+    }
+    let said_so = tool.output.clone()
+    if tool.name == "subagent" && tool.state == .Done {
+        if std.text.starts_with(said_so, REPORT) {
+            let report = parsed(std.text.trim(said_so[REPORT.len()..said_so.len()]))
+            match word(report.root(), ["outcome"]) {
+                "failed" | "lost" => { tool.state = .Failed },
+                "cancelled" | "interrupted" => { tool.state = .Cancelled },
+                _ => (),
+            }
+            if one(report.root(), "output") is .Some(output) { tool.output = output }
+        } else if outcome(said_so) is .Some((fine, result)) {
+            tool.output = result.clone()
+            if !fine { tool.state = .Failed }
+        }
+    }
+    let whole = parsed(said_so)
+    let failed = has(whole.root(), ["error"])
+    let cancelled = std.text.trim_matches(said_so, ".") == "Cancelled" && std.text.starts_with(said_so, "C")
+        || word(whole.root(), ["error", "code"]) == "Cancelled" || word(whole.root(), ["error", "details", "error"]) == "Cancelled"
+        || is_yes(update, ["command_result", "termination_indeterminate"]) && !has(update, ["command_result", "exit_code"]) && !failed
+    if cancelled { tool.state = .Cancelled }
+}
+
+test "a reply that was cut off is still read" {
+    assert outcome("{\"ok\":true,\"result\":\"All\\ndone\"}") == Option.Some((true, "All\ndone"))
+    assert outcome("{\"ok\":false,\"result\":\"It \\\"fai") == Option.Some((false, "It \"fai…"))
+    assert outcome("{\"ok\":true,\"result\":\"caf\\u00e") == Option.Some((true, "caf…"))
+    assert outcome("something else") is .None
+}
+
+test "models carry their backend" {
+    let listed = std.json.Doc.parse("{\"ids\":[\"a/one\",\"two\"],\"models\":[{\"id\":\"a/one\",\"name\":\"One\",\"efforts\":[\"low\",\"high\"]}]}")?
+    let models = fx_models("gateway", "Gateway", listed.root())
+    assert models[0].id == "gateway:a/one" && models[0].name == "One (Gateway)" && models[0].efforts.len() == 2
+    assert models[1].id == "gateway:two" && models[1].name == "two (Gateway)" && models[1].efforts.len() == 0
+}
+
+test "the backends of the user are asked as well" { assert fx_own("{\"providers\":{\"mine\":{},\"google\":{},\"a:b\":{}}}") == ["mine"] && fx_own("").len() == 0 }

@@ -1,0 +1,31 @@
+/// What GitHub only tells through GraphQL.
+namespace crucibled.github
+
+/// The discussions on lines of a pull request, with all that is said in them.
+const DISCUSSIONS: str = r"query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine diffSide comments(first: 100) { nodes { author { __typename login } body createdAt id url viewerCanUpdate viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } } } } } } } }"
+
+/// How a pull request can be merged, and what the repository allows.
+const MERGE: str = r"query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed deleteBranchOnMerge viewerDefaultMergeMethod pullRequest(number: $number) { mergeStateStatus isCrossRepository isInMergeQueue autoMergeRequest { mergeMethod } viewerCanUpdateBranch viewerCanEnableAutoMerge timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT]) { nodes { ... on RemovedFromMergeQueueEvent { id createdAt reason } } } } } }"
+
+/// What GitHub would write below the title of the merge.
+const WORDS: str = r"query=query($owner: String!, $name: String!, $number: Int!, $way: PullRequestMergeMethod!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { isMergeQueueEnabled viewerMergeBodyText(mergeType: $way) } } }"
+
+/// How many commits of the base its branch lacks. It is asked by itself, as GitHub refuses the whole question where the
+/// commits of an old one are gone.
+const BEHIND: str = r"query=query($owner: String!, $name: String!, $number: Int!, $head: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { state baseRef { compare(headRef: $head) { behindBy } } } } }"
+
+/// The commits of a pull request, what the user may do with it, and which remark is which. Those on lines come with
+/// their discussions.
+const ABOUT: str = r"query=query($owner: String!, $name: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $name) { viewerPermission pullRequest(number: $number) { changedFiles locked viewerCanUpdate viewerCanClose viewerCanReopen viewerCanDeleteHeadRef headRef { name } viewerDidAuthor isCrossRepository maintainerCanModify headRepositoryOwner { __typename } commits(last: 100) { nodes { commit { oid messageHeadline committedDate additions deletions author { name user { login } } } } } comments(last: 100) { nodes { author { __typename login } id url viewerCanUpdate viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } } } reviews(last: 100) { nodes { author { __typename login } id url viewerCanUpdate viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } } } } } }"
+
+/// Which files the user marked as viewed, a hundred at a time.
+const VIEWED: str = r"query=query($owner: String!, $name: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { files(first: 100, after: $after) { nodes { path viewerViewedState } pageInfo { hasNextPage endCursor } } } } }"
+
+/// Who is signed in, and whether everybody may see the repository.
+const VIEWER: str = r"query=query($owner: String!, $name: String!) { viewer { login } repository(owner: $owner, name: $name) { isPrivate } }"
+
+/// What happened to an issue, which pull requests close it, and what the user may do.
+const ISSUE: str = r"query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { nameWithOwner viewerPermission issue(number: $number) { id url state locked viewerCanUpdate viewerCanReact viewerCanClose viewerCanReopen reactionGroups { content viewerHasReacted reactors { totalCount } } comments(last: 100) { nodes { author { __typename login } id url viewerCanUpdate viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } } } closedByPullRequestsReferences(first: 20, includeClosedPrs: true) { nodes { ...linked } } timelineItems(last: 100, itemTypes: [CLOSED_EVENT, REOPENED_EVENT, LABELED_EVENT, UNLABELED_EVENT, ASSIGNED_EVENT, UNASSIGNED_EVENT, RENAMED_TITLE_EVENT, CROSS_REFERENCED_EVENT]) { nodes { __typename ... on ClosedEvent { actor { login } createdAt } ... on ReopenedEvent { actor { login } createdAt } ... on LabeledEvent { actor { login } createdAt label { name } } ... on UnlabeledEvent { actor { login } createdAt label { name } } ... on AssignedEvent { actor { login } createdAt assignee { ... on Actor { login } } } ... on UnassignedEvent { actor { login } createdAt assignee { ... on Actor { login } } } ... on RenamedTitleEvent { actor { login } createdAt currentTitle } ... on CrossReferencedEvent { actor { login } createdAt source { __typename ...linked ... on Issue { number url repository { nameWithOwner } } } } } } } } } fragment linked on PullRequest { number title url state isDraft repository { nameWithOwner } }"
+
+/// Which issues are pinned.
+const PINNED: str = r"query=query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pinnedIssues(first:3){nodes{issue{number}}}}}"

@@ -1,0 +1,124 @@
+/// Pictures of pages that agents wrote. A browser of its own draws them, which keeps nothing. As in Rust
+/// (`apps/daemon/src/browser/drawn.rs`).
+namespace crucibled.browser
+
+/// A page is at least and at most so many points high.
+priv const LOWEST: u64 = 80
+priv const HIGHEST: u64 = 20_000
+/// So much of it is one picture. No graphics card takes one of any height.
+priv const PART_HIGH: u64 = 1_000
+/// For a page that never comes to rest.
+priv const REST: u64 = 10 * SECOND
+/// So many of its complaints are told.
+priv const MOST_COMPLAINTS: u64 = 20
+/// How high the window seems to be to a file of the user.
+priv const WINDOW: u64 = 800
+
+/// Where a page comes from: what it says, or the full path of a file.
+enum Source { Text(str), File(str) }
+
+struct Drawn {
+    /// PNGs from the top down as base64, with nothing where the page has no ground.
+    parts: Vec<str>,
+    height: u64,
+    /// What went wrong in it.
+    said: Vec<str>,
+}
+
+/// Draws a page as wide as `width`, whole.
+fn Flow.draw(mut f: Flow, common: crucibled.common.Common, source: Source, width: u64) -> Drawn needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    common.browser.drawing.with_permit(1) { f.drawn(common, source, width)? }
+}
+
+priv fn Flow.drawn(mut f: Flow, common: crucibled.common.Common, source: Source, width: u64) -> Drawn needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let conn = f.of(common, .Pages)?
+    let made = f.call(common.browser, root(conn), "Target.createTarget", "{\"url\":\"about:blank\"}")?
+    let page = Reach { conn, session: f.attach(common.browser, conn, crucibled.read.text(made, "targetId"))? }
+    let _ = f.ask(common.browser, page, "Emulation.setDeviceMetricsOverride", sized(width, if source is .Text(_) { LOWEST } else { WINDOW }), PATIENCE)?
+    let _ = f.ask(common.browser, page, "Page.enable", "{}", PATIENCE)?
+    f.listen(common.browser, page)
+    f.due = .Some(std.sys.Clock.now() + REST)
+    let failed: Option<crucibled.Refusal> = .None
+    let drawn = f.have_drawn(common.browser, page, source, width) catch { crucibled.Refusal { kind, message, reason } => {
+        failed = .Some(crucibled.Refusal { kind, message, reason })
+        Drawn { parts: [], height: 0, said: [] }
+    } }
+    let late = failed is .Some(_) && f.is_late()
+    f.due = .None
+    f.forget(common.browser, page)
+    if late {
+        // Its script may never end, and then it does not close by itself.
+        common.browser.kept.with { mut it => it.running.retain { r => r.0 != .Pages } }
+        f.close(common.browser, conn)
+        fail crucibled.invalid("the page did not come to rest in 10 seconds")
+    }
+    f.tell(common.browser, page, "Page.close", "{}")
+    if failed is .Some(it) { fail it }
+    drawn
+}
+
+priv fn Flow.have_drawn(mut f: Flow, b: Browsers, page: Reach, source: Source, width: u64) -> Drawn needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let _ = f.ask(b, page, "Runtime.enable", "{}", PATIENCE)?
+    let _ = f.ask(b, page, "Log.enable", "{}", PATIENCE)?
+    match source {
+        .Text(html) => {
+            let _ = f.ask(b, page, "Emulation.setDefaultBackgroundColorOverride", "{\"color\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0}}", PATIENCE)?
+            // Nobody is there to answer these, and the page would wait.
+            let _ = f.ask(b, page, "Runtime.evaluate", "{\"expression\":${std.json.encode(NOBODY)}}", PATIENCE)?
+            let frame = crucibled.read.written(f.call(b, page, "Page.getFrameTree", "{}")?, "frameTree.frame.id")
+            let _ = f.ask(b, page, "Page.setDocumentContent", "{\"frameId\":$frame,\"html\":${std.json.encode(html)}}", PATIENCE)?
+        },
+        .File(path) => {
+            let _ = f.ask(b, page, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":${std.json.encode(NOBODY)}}", PATIENCE)?
+            let _ = f.ask(b, page, "Page.navigate", "{\"url\":${std.json.encode(address(path))}}", PATIENCE)?
+        },
+    }
+    let found = f.call(b, page, "Runtime.evaluate", "{\"expression\":${std.json.encode(HEIGHT)},\"awaitPromise\":true,\"returnByValue\":true}")?
+    let high = if crucibled.read.at(found, "result.value") is .Some(it) { it.as_f64() ?? 0.0 } else { 0.0 }
+    let height: u64 = if high <= LOWEST.to_f64() { LOWEST } else if high >= HIGHEST.to_f64() { HIGHEST } else { high.to_u64() }
+    // One that goes by the height of the window would become another with another height.
+    if source is .Text(_) { let _ = f.ask(b, page, "Emulation.setDeviceMetricsOverride", sized(width, std.num.min(height, PART_HIGH)), PATIENCE)? }
+    let (parts, top): (Vec<str>, u64) = ([], 0)
+    while top < height {
+        let clip = "{\"x\":0,\"y\":$top,\"width\":$width,\"height\":${std.num.min(PART_HIGH, height - top)},\"scale\":1}"
+        let taken = f.ask(b, page, "Page.captureScreenshot", "{\"format\":\"png\",\"clip\":$clip,\"captureBeyondViewport\":true}", PATIENCE)?
+        let it = std.json.Cursor.new(taken)
+        parts.push(try { (it.opt_str("data")? ?? "") } catch { std.json.Bad { .. } => "" })
+        top += PART_HIGH
+    }
+    let said: Vec<str> = []
+    while said.len() < MOST_COMPLAINTS && f.event(page, 0) is .Some(event) { if complaint(event) is .Some(it) { said.push(it) } }
+    Drawn { parts, height, said }
+}
+
+/// What the page itself or Chromium says is wrong.
+fn complaint(event: Event) -> Option<str> {
+    if event.method != "Runtime.exceptionThrown" && event.method != "Runtime.consoleAPICalled" && event.method != "Log.entryAdded" { return .None }
+    let it = parsed(event.params)
+    match event.method {
+        "Runtime.exceptionThrown" => {
+            let said = crucibled.read.some(it, "exceptionDetails.exception.description") ?? crucibled.read.some(it, "exceptionDetails.text") ?? return .None
+            let lines = std.text.lines(said)
+            if lines.len() == 0 { .None } else { .Some(lines[0].clone()) }
+        },
+        "Runtime.consoleAPICalled" => {
+            let kind = crucibled.read.text(it, "type")
+            if kind != "error" && kind != "warning" || crucibled.read.at(it, "args") is .None { return .None }
+            .Some(std.text.join(crucibled.read.all(it, "args") { arg => if crucibled.read.some(arg, "value") is .Some(it) { Option.Some(it) } else { crucibled.read.some(arg, "description") } }, " "))
+        },
+        _ => {
+            if !crucibled.read.says(it, "entry.level", "error") { return .None }
+            let text = crucibled.read.some(it, "entry.text") ?? return .None
+            let url = crucibled.read.text(it, "entry.url")
+            .Some(if url == "" || std.text.starts_with(url, "data:") { text } else { "$text ($url)" })
+        },
+    }
+}
+
+test "a page complains in its own words" {
+    let of = Event { session: "", method: "Runtime.exceptionThrown", params: r#"{"exceptionDetails":{"text":"Uncaught","exception":{"description":"Error: no\n at x"}}}"# }
+    assert complaint(of) == Option.Some("Error: no")
+    assert complaint(Event { session: "", method: "Runtime.consoleAPICalled", params: r#"{"type":"error","args":[{"value":"Oh"},{"value":3,"description":"3"}]}"# }) == Option.Some("Oh 3")
+    assert complaint(Event { session: "", method: "Runtime.consoleAPICalled", params: r#"{"type":"log","args":[]}"# }) == Option.None
+    assert complaint(Event { session: "", method: "Log.entryAdded", params: r#"{"entry":{"level":"error","text":"404","url":"data:x"}}"# }) == Option.Some("404")
+}

@@ -1,0 +1,125 @@
+/// How many workers there are. Each keeps more than a megabyte for itself, and most days one or two are enough, so another
+/// one comes only when all others of its kind have something to do.
+namespace crucibled.crew
+
+/// What they work on.
+@derive(Copy, std.Eq)
+pub enum Kind {
+    /// What asks Git.
+    Desk,
+    Errands,
+    /// Other machines.
+    Afar,
+    /// The one that has all browsers.
+    Browsers,
+    /// The one that has llama-server.
+    Llama,
+}
+
+/// The kinds, how many there may be of each, and how many there are at first. For the others, see [[Crew.first]].
+priv const MOST: [(Kind, u64, u64); 5] = [(.Desk, 4, 1), (.Errands, crucibled.errands.MOST, 1), (.Afar, crucibled.machines.WORKERS, 0), (.Browsers, 1, 0), (.Llama, 1, 0)]
+
+@derive(Copy)
+priv struct Of { kind: Kind, most: u64, idle: u64, all: u64 }
+
+pub struct Crew {
+    /// Who is to be started.
+    pub wanted: std.sync.Channel<Kind>,
+    now: std.sync.Mutex<Vec<Of>>,
+}
+
+pub fn Crew.new() -> Crew {
+    let all: Vec<Of> = []
+    let wanted = std.sync.Channel.new<Kind>(0)
+    for (kind, most, first) in MOST {
+        all.push(Of { kind, most, idle: first, all: first })
+        for _ in 0..first { wanted.send(kind) }
+    }
+    Crew { wanted, now: std.sync.Mutex.new<Vec<Of>>(all) }
+}
+
+pub fn Crew.close(move c: Crew) {
+    let Crew { wanted, now } = move c
+    std.sync.Channel.release(move wanted)
+    let _ = std.sync.Mutex.into_inner(move now)
+}
+
+/// There is something to do for this kind, of which there may be none so far. Many days nobody needs them.
+pub fn Crew.first(c: Crew, kind: Kind) {
+    let none = c.now.with { mut all => {
+        let none = false
+        for it in mut all {
+            if it.kind != kind || it.all > 0 { continue }
+            it.idle = 1
+            it.all = 1
+            none = true
+        }
+        none
+    } }
+    if none { let _ = c.wanted.send(kind) }
+}
+
+/// One of them has something to do. If nobody waits for what comes next, another one is wanted.
+pub fn Crew.leave(c: Crew, kind: Kind) {
+    let more = c.now.with { mut all => {
+        let more = false
+        for it in mut all {
+            if it.kind != kind { continue }
+            it.idle -= 1
+            more = it.idle == 0 && it.all < it.most
+            if more {
+                it.idle = 1
+                it.all += 1
+            }
+        }
+        more
+    } }
+    if more { let _ = c.wanted.send(kind) }
+}
+
+/// It is done with that.
+pub fn Crew.back(c: Crew, kind: Kind) { c.now.with { mut all => { for it in mut all { if it.kind == kind { it.idle += 1 } } } } }
+
+/// Starts who is wanted, until nobody will be any more, and then waits for them all.
+pub fn lead(jobs: std.sync.Channel<crucibled.desk.Job>, errands: std.sync.Channel<crucibled.errands.Errand>, done: std.sync.Channel<crucibled.desk.Done>, bell: crucibled.win.Bell, stops: std.sync.Mutex<Vec<u64>>, common: crucibled.common.Common)
+    needs { std.tasks.Tasks, crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    scope {
+        let all: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
+        loop {
+            match common.crew.wanted.recv() catch { std.sync.ChannelClosed { .. } => break } {
+                .Desk => all.push(fork { crucibled.desk.work(jobs, done, bell, stops, common) }),
+                .Errands => all.push(fork { crucibled.errands.work(.Errands, errands, done, bell, common) }),
+                .Afar => all.push(fork { crucibled.errands.work(.Afar, common.afar, done, bell, common) }),
+                .Browsers => all.push(fork { crucibled.browser.tend(common, done) }),
+                .Llama => all.push(fork { crucibled.llama.work(common) }),
+            }
+        }
+        for it in move all { std.tasks.Task.join_ok(move it) }
+    }
+}
+
+test "another one comes only when nobody waits" {
+    let crew = Crew.new()
+    defer Crew.close(move crew)
+    for _ in 0..2 { let _ = crew.wanted.try_recv() catch { _ => assert false } }
+    crew.leave(.Desk)
+    assert crew.wanted.try_recv() is .Ok(.Desk)
+    crew.back(.Desk)
+    // Two wait now.
+    crew.leave(.Desk)
+    assert crew.wanted.try_recv() is .Err(_)
+    for _ in 0..2 {
+        crew.leave(.Desk)
+        assert crew.wanted.try_recv() is .Ok(.Desk)
+    }
+    // That was the last one there may be.
+    crew.leave(.Desk)
+    assert crew.wanted.try_recv() is .Err(_)
+    // Those that are seldom needed come with their first task.
+    crew.first(.Afar)
+    assert crew.wanted.try_recv() is .Ok(.Afar)
+    crew.first(.Afar)
+    assert crew.wanted.try_recv() is .Err(_)
+    crew.leave(.Afar)
+    assert crew.wanted.try_recv() is .Ok(.Afar)
+}

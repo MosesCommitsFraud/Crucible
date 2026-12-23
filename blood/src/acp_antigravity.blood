@@ -1,0 +1,153 @@
+/// Antigravity. It names what its tools take in its own way, and may go on after a turn by itself. As in Rust
+/// (`crates/acp/src/antigravity.rs`).
+namespace crucibled.acp
+
+fn antigravity_usual() -> crucibled.speech.Model { crucibled.speech.Model.new(USUAL, "Antigravity") }
+
+priv fn version(said: str) -> Option<Vec<u64>> {
+    let said = std.text.trim(said)
+    while std.text.starts_with(said, "agy_acp_server_") { said = said[15..said.len()].clone() }
+    while std.text.starts_with(said, "v") { said = said[1..said.len()].clone() }
+    let parts = std.text.splitn(said, ".", 3)
+    if parts.len() != 3 { return .None }
+    let all: Vec<u64> = []
+    for part in parts {
+        let end = 0u64
+        while end < part.len() && std.text.is_ascii_digit(part.byte(end)) { end += 1 }
+        all.push(std.num.parse_u64(part[0..end]) catch { std.Malformed { .. } | std.Overflow { .. } => return .None })
+    }
+    .Some(all)
+}
+
+priv fn is_before(one: Vec<u64>, other: [u64]) -> bool {
+    for i in 0..3u64 { if one[i] != other[i] { return one[i] < other[i] } }
+    false
+}
+
+/// Why this version cannot be used. From this one on it serves every client, and takes a message during a turn as a part
+/// of it.
+fn antigravity_too_old(said: str) -> Option<str> {
+    if version(said) is .Some(it) && is_before(it, [1, 5, 1]) { .Some("Antigravity 1.5.1 or newer is needed") } else { .None }
+}
+
+fn antigravity_session(hello: std.json.DocNode, note: str) -> str {
+    let own: Vec<str> = []
+    // From here on the model only finds servers right away that are named to it.
+    if version(word(hello, ["agentInfo", "version"])) is .Some(it) && !is_before(it, [1, 5, 26]) { own.push("\"eagerMcpServers\":[\"${crucibled.speech.CRUCIBLE}\"]") }
+    let appends = is_yes(hello, ["agentCapabilities", "_meta", "antigravity", "systemPrompt", "append"])
+    if appends && note != "" { own.push("\"systemPrompt\":{\"append\":${std.json.encode(note)}}") }
+    if own.len() == 0 { "" } else { "{\"antigravity\":{${std.text.join(own, ",")}}}" }
+}
+
+/// The tool a title such as "Running start_subagent" or "Run start_subagent?" is about.
+fn antigravity_named(title: str) -> str {
+    let name = std.text.strip_prefix(title, "Running ") ?? std.text.strip_prefix(title, "Run ") ?? ""
+    while std.text.ends_with(name, "?") { name = name[0..name.len() - 1].clone() }
+    name
+}
+
+/// Whether a call starts subagents. The tools of a server may have the same names.
+priv fn starts(call: std.json.DocNode) -> bool {
+    if is_yes(call, ["_meta", "is_mcp_tool_call"]) { return false }
+    let name = antigravity_named(word(call, ["title"]))
+    name == "start_subagent" || name == "invoke_subagent" || name == "swarm" && word(call, ["rawInput", "action"]) == "add"
+}
+
+/// The subagent a call belongs to. It is a part of the call's id.
+fn Agent.antigravity_child(a: Agent, call: str) -> Option<str> {
+    if call.len() < 38 || call.byte(36) != ':' || std.text.trim(call[37..call.len()]) == "" { return .None }
+    for i in 0..36u64 { if !std.text.is_ascii_hexdigit(call.byte(i)) && call.byte(i) != '-' { return .None } }
+    let child = call[0..36].clone()
+    if std.text.lower(child) == std.text.lower(a.session) { .None } else { .Some(child) }
+}
+
+/// Without this one.
+fn without_one(all: Vec<str>, gone: str) -> Vec<str> { all.filter { it => it != gone } }
+
+fn Agent.antigravity_see(mut a: Agent, update: std.json.DocNode) -> Seen {
+    let kind = word(update, ["sessionUpdate"])
+    if kind != "tool_call" && kind != "tool_call_update" { return Seen.of(.Own) }
+    let call = word(update, ["toolCallId"])
+    if a.antigravity_child(call) is .Some(child) {
+        // Without the call that started it there is no place for what it does.
+        return Seen.of(if a.children.contains(child) { .Child { child: child.clone() } } else { .Nobody })
+    }
+    let does = word(update, ["kind"])
+    if antigravity_named(word(update, ["title"])) == "update_steps" && (does == "" || does == "other") && !a.steps.contains(call) { a.steps.push(call.clone()) }
+    if a.steps.contains(call) {
+        let status = word(update, ["status"])
+        if status == "completed" || status == "failed" { a.steps = without_one(a.steps, call) }
+        let .Some(input) = update.get("rawInput") else { return Seen.of(.Nobody) }
+        let .Some(steps) = input.get("steps") else { return Seen.of(.Nobody) }
+        if !steps.is_array() { return Seen.of(.Nobody) }
+        let entries: Vec<str> = []
+        for i in 0..steps.len() {
+            let .Some(it) = steps.at(i) else { continue }
+            if one(it, "title") is .None { continue }
+            let status = if word(it, ["status"]) == "done" { "\"completed\"" } else { raw(it, ["status"]) }
+            entries.push("{\"content\":${raw(it, ["title"])},\"status\":$status}")
+        }
+        return Seen { whose: .Own, news: .None, instead: .Some("{\"sessionUpdate\":\"plan\",\"entries\":[${std.text.join(entries, ",")}]}") }
+    }
+    // One of a swarm says who it is, the others are only known by their call.
+    if said(update, ["rawOutput", "conversation_id"]) is .Some(child) {
+        if !a.children.contains(child) { a.children.push(child.clone()) }
+        return Seen.of(.Starts { child })
+    }
+    Seen.of(if starts(update) { .Starts { child: call } } else { .Own })
+}
+
+/// What its tools call something, and what the protocol's own examples call it.
+priv fn names(i: u64) -> (str, Vec<str>) {
+    match i {
+        0 => ("command", ["CommandLine", "command_line", "commandLine"]),
+        1 => ("cwd", ["Cwd", "WorkingDirectory", "working_dir", "workingDir"]),
+        _ => ("path", ["TargetFile", "target_file", "AbsolutePath", "absolute_path", "Path", "File", "DirectoryPath"]),
+    }
+}
+
+fn antigravity_tidy(update: std.json.DocNode) -> Option<str> {
+    let .Some(input) = update.get("rawInput") else { return .None }
+    if !input.is_object() { return .None }
+    let sets: Vec<(str, str)> = []
+    // The change is shown as such.
+    let gone: Vec<str> = ["CodeContent"]
+    for i in 0..3u64 {
+        let (name, others) = names(i)
+        for other in others {
+            // Its own name counts, even if the model added the other one.
+            let value = crucibled.speech.text(input, other)
+            if std.text.trim(value) == "" { continue }
+            sets.push((name.clone(), std.json.encode(value)))
+            gone.push(other.clone())
+            break
+        }
+    }
+    .Some(edited(update, [("rawInput", edited(input, sets, gone.view_of()))], []))
+}
+
+priv fn code(output: std.json.DocNode, key: str) -> Option<i64> {
+    let .Some(it) = output.get(key) else { return .None }
+    it.as_i64()
+}
+
+fn antigravity_correct(mut tool: crucibled.model.Tool, update: std.json.DocNode) {
+    let doc = parsed(tool.input)
+    let input = doc.root()
+    if has(input, ["command"]) && tool.class == .Other { tool.class = .Command }
+    if tool.class == .Task {
+        let roles: Vec<str> = []
+        if input.get("Subagents") is .Some(all) && all.is_array() {
+            for i in 0..all.len() { if all.at(i) is .Some(it) && one(it, "Role") is .Some(role) { roles.push(role) } }
+        } else if one(input, "Role") is .Some(role) { roles.push(role) }
+        if roles.len() > 0 { tool.title = std.text.join(roles, ", ") }
+    }
+    let .Some(output) = update.get("rawOutput") else { return }
+    let all = one(output, "combinedOutput")
+    if all is .None { all = one(output, "combined_output") }
+    if all is .Some(all) { tool.output = crucibled.speech.clip(std.text.trim_end(all)) }
+    // It calls a command done even if that failed.
+    let how = code(output, "exitCode")
+    if how is .None { how = code(output, "exit_code") }
+    if tool.state == .Done && tool.class == .Command && how is .Some(how) && how != 0 { tool.state = .Failed }
+}

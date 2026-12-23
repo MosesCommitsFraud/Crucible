@@ -1,0 +1,161 @@
+/// Which of the kept states of files are no longer needed. As in Rust (`apps/daemon/src/expiry.rs`).
+namespace crucibled.expiry
+
+/// How much of a thread has to stay: everything while a turn is running, and the first as long as the thread is not done,
+/// since its user may want to see how it all began.
+@derive(Copy, std.Eq)
+priv enum Rest { Everything, First, Nothing }
+
+/// What there is to tidy up, as of now.
+pub struct Keeping {
+    /// One folder for each repository that may have some, with all that are worked in.
+    priv folders: Vec<(str, Vec<str>)>,
+    priv threads: std.Map<str, Rest>,
+    /// Turns that the user wants to keep.
+    priv turns: std.Map<str, bool>,
+    /// For how many seconds one is kept. None is forever.
+    priv kept: Option<u64>,
+}
+
+/// How many there are, also those of threads that are gone.
+@derive(std.Json, Copy)
+pub struct States { pub count: u64 = 0, pub oldest: Option<u64> = Option.None, pub kept: u64 = 0, pub bytes: u64 = 0 }
+
+pub fn keeping(e: crucibled.engine.Engine) -> Keeping {
+    let folders: std.BTreeMap<str, Vec<str>> = std.BTreeMap.new()
+    let threads: std.Map<str, Rest> = std.Map.new()
+    let turns: std.Map<str, bool> = std.Map.new()
+    e.state.threads.for_each { id, kept =>
+        let it = kept.it
+        // Worktrees share them with the project they belong to.
+        let root = if it.project is .Some(project) && e.state.projects.get_view(project) is .Some(of) { of.it.root.clone() } else { it.workdir.clone() }
+        let used = folders.remove(root) ?? []
+        if !used.contains(it.workdir) { used.push(it.workdir.clone()) }
+        folders.insert(root, used)
+        let rest: Rest = if e.state.works(id) { .Everything } else if it.state == .Active { .First } else { .Nothing }
+        threads.insert(id.clone(), rest)
+        for turn in it.kept { turns.insert(turn.clone(), true) }
+    }
+    let days = e.state.terms.forget.to_u64()
+    let all: Vec<(str, Vec<str>)> = []
+    folders.for_each { root, used => all.push((root.clone(), used.clone())) }
+    Keeping { folders: all, threads, turns, kept: if days > 0 { .Some(days * 86_400) } else { .None } }
+}
+
+priv struct Point { name: str, commit: str, made: u64 }
+
+/// The oldest first.
+priv fn points(folder: str) -> Vec<Point> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let all: Vec<Point> = []
+    let listed = crucibled.git.said(folder, ["for-each-ref", "--sort=committerdate", "--format=%(committerdate:unix) %(objectname) %(refname)", crucibled.keep.PREFIX.clone()])?
+    for line in crucibled.git.lines(listed) {
+        let parts = std.text.split(line, " ")
+        if parts.len() == 3 { all.push(Point { made: crucibled.git.number(parts[0]), commit: parts[1].clone(), name: parts[2].clone() }) }
+    }
+    all
+}
+
+/// The thread and the turn that it was kept for.
+priv fn Point.of(p: Point) -> (str, str) {
+    let parts = std.text.split(p.name[crucibled.keep.PREFIX.len()..].clone(), "/")
+    (parts[0].clone(), if parts.len() > 1 { parts[1].clone() } else { "" })
+}
+
+/// What belongs to a thread that is not known here stays, since another Crucible may need it.
+priv fn Keeping.old(k: Keeping, found: Vec<Point>, now: u64) -> Vec<Point> {
+    let .Some(kept) = k.kept else { return [] }
+    let seen: std.Map<str, bool> = std.Map.new()
+    let old: Vec<Point> = []
+    for it in found {
+        let (thread, turn) = it.of()
+        let .Some(rest) = k.threads.get_cloned(thread) else { continue }
+        let first = !seen.contains(thread)
+        seen.insert(thread, true)
+        let needed = rest == .Everything || rest == .First && first || k.turns.contains(turn)
+        if !needed && now.saturating_sub(it.made) > kept { old.push(it.clone()) }
+    }
+    old
+}
+
+/// Removes the references, also in submodules, unless one means something else by now. Git gets rid of the files itself.
+priv fn forget(folder: str, all: Vec<Point>) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let orders = std.bytes.Bytes.new()
+    for it in all { orders.push_str("delete ${it.name} ${it.commit}\n") }
+    crucibled.git.one(crucibled.git.Ask { folder: folder.clone(), arguments: ["update-ref", "--stdin"], input: orders })?.done()?
+    crucibled.parts.forget(folder, all.map { it => it.name.clone() })?
+}
+
+/// Removes those that are too old. The folders are held meanwhile, so that nobody goes back to one that is just being removed.
+pub fn tidy(common: crucibled.common.Common) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Keeping(keeping) = common.ask(.Keeping)? else { return }
+    if keeping.kept is .None { return }
+    for (folder, used) in keeping.folders {
+        if !crucibled.trees.exists(folder) || !crucibled.git.in_repository(folder) { continue }
+        // Mostly there is nothing to do, and then nobody has to wait.
+        if keeping.old(points(folder) catch { crucibled.Refusal { .. } => continue }, crucibled.engine.now() / 1000).len() == 0 { continue }
+        let places = used.clone()
+        if !places.contains(folder) { places.push(folder.clone()) }
+        let held = common.hold(places)?
+        defer common.free(held)
+        try {
+            let old = keeping.old(points(folder)?, crucibled.engine.now() / 1000)
+            if old.len() > 0 { forget(folder, old)? }
+            crucibled.log.note(common.log, "removed ${old.len()} old checkpoints")
+        } catch { crucibled.Refusal { message, .. } => crucibled.log.note(common.log, "old checkpoints stay: $message") }
+    }
+}
+
+pub fn count(common: crucibled.common.Common) -> States needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let states = States {}
+    let .Keeping(keeping) = common.ask(.Keeping)? else { return states }
+    for (folder, _) in keeping.folders {
+        if !crucibled.trees.exists(folder) || !crucibled.git.in_repository(folder) { continue }
+        try {
+            let found = points(folder)?
+            if found.len() == 0 { continue }
+            states.count += found.len()
+            states.kept += (found.filter { it => keeping.turns.contains(it.of().1) }).len()
+            let made = found[0].made * 1000
+            states.oldest = .Some(std.num.min(states.oldest ?? made, made))
+            states.bytes += size(folder, found[0].made)?
+        } catch { crucibled.Refusal { message, .. } => crucibled.log.note(common.log, "cannot measure the checkpoints: $message") }
+    }
+    states
+}
+
+/// About how many bytes in the repository are only there for what was kept, the first of it at `oldest`.
+priv fn size(folder: str, oldest: u64) -> u64 needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let others: Vec<str> = ["--branches", "--remotes", "--tags", "HEAD"]
+    let kept: Vec<str> = ["rev-list", "--objects", "--no-object-names", "--glob=${crucibled.keep.PREFIX}*", "--not"]
+    kept.append_move(others.clone())
+    // Git leaves out what was committed before, but not what has been committed since.
+    let since: Vec<str> = ["rev-list", "--objects", "--no-object-names", "--max-age=$oldest"]
+    since.append_move(others)
+    let ran = crucibled.git.all(folder, [kept, since])?
+    let committed: std.Map<str, bool> = std.Map.new()
+    for it in crucibled.git.lines(ran[1].text()?) { committed.insert(it.clone(), true) }
+    let asked = std.bytes.Bytes.new()
+    for it in crucibled.git.lines(ran[0].text()?) { if !committed.contains(it) { asked.push_str("$it\n") } }
+    let ran = crucibled.git.one(crucibled.git.Ask { folder: folder.clone(), arguments: ["cat-file", "--batch-check=%(objectsize:disk)"], input: asked })?
+    let bytes = 0u64
+    for it in crucibled.git.lines(ran.text()?) { bytes += crucibled.git.number(it) }
+    bytes
+}
+
+test "old states go, but not what somebody may need" {
+    let threads: std.Map<str, Rest> = std.Map.new()
+    threads.insert("works", .Everything)
+    threads.insert("open", .First)
+    threads.insert("done", .Nothing)
+    let turns: std.Map<str, bool> = std.Map.new()
+    turns.insert("dear", true)
+    let keeping = Keeping { folders: [], threads, turns, kept: .Some(100) }
+    let found: Vec<Point> = []
+    for (name, made) in [("works/a/start", 1u64), ("open/a/start", 2), ("open/a/end", 3), ("done/a/start", 4), ("done/dear/start", 5), ("strange/a/start", 6), ("done/b/start", 950)] {
+        found.push(Point { name: "${crucibled.keep.PREFIX}$name", commit: "c", made })
+    }
+    let old = keeping.old(found, 1000).map { it => it.made }
+    assert old == [3, 4]
+    let forever = Keeping { folders: [], threads: std.Map.new(), turns: std.Map.new(), kept: .None }
+    assert forever.old(found, 1000).len() == 0
+}

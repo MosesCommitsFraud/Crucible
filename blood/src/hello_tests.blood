@@ -1,0 +1,26 @@
+namespace crucibled.hello
+
+priv fn speaks(oldest: u32, protocol: u32) -> Hello {
+    Hello { oldest, protocol, ..Hello.new("test", "0") }
+}
+
+test "neighbouring versions work together in both directions" {
+    assert speaks(4, 5).agree(speaks(3, 4))?.protocol == 4
+    assert speaks(3, 4).agree(speaks(4, 5))?.protocol == 4
+    assert try { speaks(4, 5).agree(speaks(2, 3))?; false } catch { Incompatible { .. } => true }
+    assert try { speaks(2, 3).agree(speaks(4, 5))?; false } catch { Incompatible { .. } => true }
+}
+
+test "limits and capabilities are what both sides have" {
+    let ours = Hello { max_payload: 10, capabilities: ["a", "b"], ..speaks(1, 1) }
+    let theirs = Hello { max_payload: 20, capabilities: ["b"], ..speaks(1, 1) }
+    let agreed = ours.agree(theirs)?
+    assert agreed.max_payload == 10
+    assert agreed.capabilities == ["b"]
+}
+
+test "fields of newer versions are ignored" {
+    let text = "{\"protocol\":1,\"oldest\":1,\"program\":\"p\",\"version\":\"9\",\"max_payload\":1,\"later\":true}"
+    let hello = std.json.decode<Hello>(text)?
+    assert hello.capabilities.is_empty() && hello.built is .None
+}

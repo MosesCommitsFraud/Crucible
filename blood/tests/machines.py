@@ -1,0 +1,359 @@
+"""Lets both daemons look after the same machines and virtual machines, and compares what they say, what they asked `ssh` and
+`virsh`, and which bytes of a screen arrive.
+
+    python machines.py <crucibled.exe in Rust> <crucibled.exe in Blood> <folder with stand_in.rs built as ssh.exe> <folder of its own>
+
+Windows only, takes about a minute, and ends with 1 if something differs. Both programs are stand-ins, and are the only
+ones to be found. The folder must be empty or not there.
+"""
+import ctypes
+import hashlib
+import json
+import msvcrt
+import os
+import shutil
+import socket
+import struct
+import sys
+import threading
+import time
+from ctypes import wintypes
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+base = {"__name__": "agent", "__file__": os.path.join(HERE, "agent.py")}
+exec(compile(open(base["__file__"], encoding="utf-8").read(), "agent.py", "exec"), base)
+base["TIMES"].add("at")
+ATLAS = {"id": "atlas", "name": "Atlas", "ssh": {"target": "anna@atlas", "port": 2222, "key": "C:/a key", "jump": "gate"}}
+
+
+class Daemon(base["Daemon"]):
+    def __init__(self, name, program):
+        self.programs = os.path.join(base["ROOT"], name + "-programs")
+        self.noted = os.path.join(base["ROOT"], name + "-noted")
+        os.makedirs(self.programs)
+        os.makedirs(self.noted)
+        for it in ("ssh.exe", "virsh.exe"):
+            shutil.copy(os.path.join(base["STAND_IN"], "ssh.exe"), os.path.join(self.programs, it))
+        # The one in Rust looks beside itself first, and nothing else is on the path.
+        super().__init__(name, shutil.copy(program, os.path.join(self.programs, "crucibled.exe")))
+        environment = self.space["ENVIRONMENT"]
+        side = os.path.join(HERE, "machines_side.py")
+        environment.update(STAND_IN_SSH=side, STAND_IN_VIRSH=side, STAND_IN_NOTED=self.noted, PATH=self.programs)
+        environment.pop("LIBVIRT_DEFAULT_URI", None)
+        for it in ("ssh.exe", "virsh.exe"):
+            assert not os.path.exists(os.path.join(os.environ["SYSTEMROOT"], "System32", it)) and not os.path.exists(os.path.join(os.environ["SYSTEMROOT"], it))
+        self.answers, self.shown, self.number, self.ear = {}, {}, 0, 0
+
+    def begin(self):
+        self.process, self.client, _ = self.space["start"]()
+
+    def wait(self, what, why, seconds=30):
+        """Reads until that is so. Nothing is written while a read waits, as Windows does one after the other."""
+        end, there, pipe = time.perf_counter() + seconds, wintypes.DWORD(), msvcrt.get_osfhandle(self.client.pipe.fileno())
+        while not what():
+            if not ctypes.windll.kernel32.PeekNamedPipe(wintypes.HANDLE(pipe), None, 0, None, ctypes.byref(there), None):
+                raise RuntimeError("%s hung up before %s" % (self.name, why))
+            if there.value == 0:
+                if time.perf_counter() > end:
+                    raise RuntimeError("%s: waited in vain until %s" % (self.name, why))
+                time.sleep(0.001)
+                continue
+            length, channel = struct.unpack("<II", self.client.read(8))
+            data = self.client.read(length) if length else b""
+            if channel:
+                self.shown.setdefault(channel, []).append(data)
+            else:
+                it = json.loads(data)
+                if "id" in it:
+                    self.answers[it["id"]] = {key: it[key] for key in ("ok", "err") if key in it}
+
+    def send(self, call, **more):
+        self.number += 1
+        self.client.send({"id": self.number, "call": call, **more})
+        return self.number
+
+    def quiet(self, call, **more):
+        id = self.send(call, **more)
+        self.wait(lambda: id in self.answers, "%s %s is answered" % (call, more), 40)
+        return self.answers[id]
+
+    def ask(self, call, what="", **more):
+        answer = self.quiet(call, **more)
+        self.said.append(("%s %s %s" % (call, what, json.dumps(more)), answer))
+        return answer
+
+    def plays(self, **what):
+        with open(os.path.join(self.noted, "plays~"), "w", encoding="utf-8") as file:
+            json.dump(what, file)
+        os.replace(os.path.join(self.noted, "plays~"), os.path.join(self.noted, "plays"))
+
+    def notes(self, what, sort=False, looks=True):
+        """What the stand-ins were asked since the last time. When a look is due differs from run to run."""
+        time.sleep(0.1)
+        found = []
+        for it in sorted(os.listdir(self.noted)):
+            if it.endswith(".json"):
+                found.append(json.load(open(os.path.join(self.noted, it), encoding="utf-8")))
+                os.remove(os.path.join(self.noted, it))
+        self.said.append((what, [it for it in (sorted(found, key=json.dumps) if sort else found) if looks or not is_look(it)]))
+
+    def looked(self, what):
+        """What is known once every machine was looked at."""
+        end = time.perf_counter() + 30
+        while True:
+            answer = self.quiet("machines", watched=False)
+            if all("seen" in it for it in answer["ok"]["machines"]):
+                break
+            assert time.perf_counter() < end, "all were looked at"
+            time.sleep(0.05)
+        self.said.append((what, answer))
+        return answer["ok"]["machines"]
+
+    def end(self):
+        self.send("shutdown")
+        try:
+            self.wait(lambda: False, "it ended", 20)
+        except (OSError, RuntimeError):
+            pass
+        self.process.wait(15)
+
+    def even(self, it, key=""):
+        if isinstance(it, str) and it.startswith("malformed control message"):
+            return "it was malformed"
+        return "a port" if key == "port" and it == self.ear else super().even(it, key)
+
+
+base["Daemon"] = Daemon
+
+
+def story(d):
+    d.begin()
+    described(d)
+    tried(d)
+    acts(d)
+    here(d)
+    screens(d)
+    forgotten(d)
+    kept = json.load(open(os.path.join(d.data, "machines.json"), encoding="utf-8"))
+    d.said.append(("what is kept", kept))
+    d.end()
+    for it in ("virsh.exe", "ssh.exe"):
+        for _ in range(300):
+            try:
+                os.remove(os.path.join(d.programs, it))
+                break
+            except PermissionError:
+                # One that was ended is not gone at once.
+                time.sleep(0.1)
+    d.begin()
+    d.looked("without ssh")
+    for call, more in (("vms", {}), ("vm_act", {"vm": "builder", "act": "start"}), ("watch_screen", {"vm": "builder", "channel": 7}), ("machine_act", {"machine": "atlas", "act": "restart"}),
+                       ("watch_machine_screen", {"machine": "atlas", "vm": None, "channel": 8})):
+        d.ask(call, "without programs", **more)
+    d.end()
+
+
+VMS = [
+    {"id": "win", "name": "Windows 11", "domain": "win11", "guest": {"windows": True, "user": "anna"}, "screen": {"password": {"is": "for win"}}},
+    {"id": "build", "name": "Builder", "domain": "builder", "guest": {"address": "10.0.0.7", "user": "me", "port": 23, "key": "/k"}, "screen": {"inside": True, "port": 5901, "password": "none"}},
+    {"id": "plain", "name": "Plain", "domain": "plain", "guest": {"user": "me"}},
+    {"id": "gone", "name": "Gone", "domain": "gone"},
+    {"id": "stuck", "name": "Stuck", "domain": "stuck"},
+]
+FULL = {**ATLAS, "wake": {"mac": "00:00:5e:00:53:01", "broadcast": "127.0.0.1", "port": 9}, "libvirt": "qemu+unix:///system", "screen": {"password": {"is": "a secret"}},
+        "vms": VMS, "agents": {"see": True}}
+
+
+def described(d):
+    d.ask("machines", watched=True)
+    d.plays(**{"far": [0, "", 255, "ssh: connect to host far port 22: Connection timed out\r\n"], "locked": [0, "", 255, "Warning: Permanently added 'locked'.\r\nanna@locked: Permission denied (publickey).\r\nbye\r\n"], "odd": [0, "hm", 3, ""]})
+    d.quiet("save_machine", machine=FULL)
+    d.looked("after a look")
+    d.notes("a look", sort=True)
+    for name in ("far", "locked", "odd"):
+        d.quiet("save_machine", machine={"id": name, "name": name, "ssh": {"target": name}, "vms": [{"id": "a", "name": "a", "domain": "a"}]})
+    d.looked("four machines")
+    d.notes("three looks", sort=True)
+    # What a window got may come back, and a password only counts for where it was.
+    veiled = d.quiet("machines", watched=False)["ok"]["machines"][0]["machine"]
+    changed = {**veiled, "name": "Atlas 2", "vms": veiled["vms"] + [{"id": "new", "name": "n", "domain": "n", "screen": {"password": "kept"}}]}
+    d.quiet("save_machine", machine=changed)
+    d.looked("with a new name")
+    d.notes("known ports are not asked for once it is new", sort=True)
+    d.said.append(("the file", json.load(open(os.path.join(d.data, "machines.json"), encoding="utf-8"))))
+    for more in ({"id": ""}, {"id": "a b"}, {"name": " "}, {"ssh": {"target": "-oProxyCommand=x"}}, {"ssh": {"target": "a", "port": 0}}, {"ssh": {"target": "a", "key": "a\"b"}}, {"ssh": {"target": "a", "jump": "a b"}},
+                 {"wake": {"mac": "00:11"}}, {"wake": {"mac": "001122334455", "broadcast": "all"}}, {"libvirt": "a b"}, {"libvirt": "'"}, {"screen": {"port": 0}}, {"screen": {"host": "a b"}},
+                 {"vms": [{"id": "a", "name": "a", "domain": "-a"}]}, {"vms": [{"id": "a", "name": "a", "domain": "a"}] * 2}, {"vms": [{"id": "a", "name": "a", "domain": "a", "guest": {"user": "a b"}}]},
+                 {"screen": {"password": {"from": {"store": "s", "path": "nothing"}}}}):
+        d.ask("save_machine", machine={**ATLAS, "id": "bad", **more})
+        d.ask("try_machine", machine={**ATLAS, "id": "bad", **more})
+    d.ask("save_machine", "without a name", machine={"id": "x"})
+    for name in ("odd", "locked", "nobody"):
+        d.quiet("remove_machine", machine=name)
+    d.looked("two are left")
+    d.notes("nothing new", sort=True)
+
+
+def tried(d):
+    for target in ("anna@atlas", "far", "locked", "odd"):
+        d.ask("try_machine", machine={**FULL, "id": "atlas", "ssh": {"target": target}, "screen": {"password": "kept"}})
+        d.notes("tried " + target, sort=True)
+
+
+def is_look(it):
+    return it.get("read", "").startswith(("export LC_ALL=C\necho", "export LC_ALL=C\nfor")) or it.get("ssh", [""])[-1].startswith("powershell")
+
+
+def without(machines, *keys):
+    return [{key: it[key] for key in it if key not in keys} for it in machines]
+
+
+def acts(d):
+    d.ask("machine_act", machine="nobody", act="look")
+    d.ask("machine_act", machine="atlas", act="look")
+    d.notes("looked", sort=True, looks=False)
+    d.ask("machine_act", machine="far", act="wake")
+    for vm, act in (("win", "start"), ("win", "shut_down"), ("win", "power_off"), ("win", "reboot"), ("gone", "reboot"), ("gone", "start"), ("stuck", "start"), ("nobody", "start")):
+        d.ask("machine_act", machine="atlas", act={"vm": {"vm": vm, "act": act}})
+        d.notes("%s %s" % (act, vm), sort=True, looks=False)
+    d.ask("machine_act", machine="far", act="restart")
+    d.ask("machine_act", machine="atlas", act="shut_down")
+    d.ask("machine_act", machine="atlas", act="restart")
+    d.notes("both", sort=True, looks=False)
+    # It is woken here, and nowhere else.
+    ear = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    ear.bind(("127.0.0.1", 0))
+    ear.settimeout(5)
+    d.ear = ear.getsockname()[1]
+    d.quiet("save_machine", machine={**FULL, "id": "near", "vms": [], "wake": {**FULL["wake"], "port": ear.getsockname()[1]}})
+    d.looked("one more")
+    d.notes("a look at it", sort=True, looks=False)
+    before = time.perf_counter()
+    answer = d.quiet("machine_act", machine="near", act="wake")
+    d.said.append(("woken", [[ear.recv(200).hex() for _ in range(3)], 4 < time.perf_counter() - before < 8, [without(answer["ok"]["machines"], "seen")]]))
+    d.quiet("remove_machine", machine="near")
+    d.notes("woken", looks=False)
+
+
+def here(d):
+    d.ask("vms")
+    d.notes("all of them", sort=True, looks=False)
+    for act in ("start", "shut_down", "reboot", "power_off", {"snapshot": {"name": "a b"}}, {"revert": {"snapshot": "clean"}}, {"delete_snapshot": {"snapshot": "clean"}}, {"revert": {"snapshot": "--force"}}, {"snapshot": {"name": ""}}):
+        d.ask("vm_act", vm="builder", act=act)
+        d.notes("done", sort=True, looks=False)
+    for name in ("", "-a", "a\nb\t\"\u001b\\", "ä b"):
+        d.ask("vm_act", vm=name, act="start")
+    d.plays(virsh=["start", "error: error: Domain is already active\n\n"])
+    d.ask("vm_act", "refused", vm="builder", act="start")
+    d.plays(virsh=["all", "error: failed to connect to the hypervisor\nerror: no\n"])
+    d.ask("vms", "refused")
+    d.ask("watch_screen", "refused", vm="builder", channel=40)
+    d.ask("watch_screen", "taken by one that failed", vm="builder", channel=40)
+    d.ask("unwatch_screen", channel=40)
+    d.plays()
+
+
+def served(listener, words):
+    """A screen on this computer, which only the window understands."""
+    def serve():
+        while True:
+            try:
+                it, _ = listener.accept()
+            except OSError:
+                return
+            it.sendall(b"RFB 003.008\n")
+            while data := it.recv(65536):
+                words.append(data)
+                if b"end" in data:
+                    break
+                it.sendall(data.upper())
+            it.close()
+    threading.Thread(target=serve, daemon=True).start()
+
+
+def screens(d):
+    listener, words = socket.create_server(("127.0.0.1", 0)), []
+    served(listener, words)
+    d.plays(port=listener.getsockname()[1])
+
+    def got(channel, length, what):
+        d.wait(lambda: sum(map(len, d.shown.get(channel, []))) >= length, "%s: %d bytes for %d" % (what, length, channel))
+        data = b"".join(d.shown[channel])
+        d.said.append((what, [len(data), data[:80].decode("latin-1"), hashlib.sha256(data).hexdigest(), d.shown[channel][-1] == b""]))
+
+    def ended(channel, what):
+        d.wait(lambda: d.shown.get(channel, [1])[-1] == b"", what)
+        got(channel, 0, what)
+
+    d.ask("watch_screen", vm="builder", channel=20)
+    got(20, 12, "a screen here")
+    d.client.send(b"abc", 20)
+    got(20, 15, "it answers")
+    d.ask("watch_screen", "twice", vm="builder", channel=20)
+    d.ask("hold_screen", channel=20, held=True)
+    d.client.send(b"end", 20)
+    ended(20, "the server hung up")
+    d.client.send(b"more", 20)
+    d.ask("watch_screen", "still taken", vm="builder", channel=20)
+    d.ask("unwatch_screen", channel=20)
+    d.ask("watch_screen", "again", vm="builder", channel=20)
+    got(20, 24, "a screen here again")
+    d.client.send(b"", 20)
+    d.ask("watch_screen", "after an empty frame", vm="builder", channel=20)
+    d.ask("watch_screen", "the control channel", vm="builder", channel=0)
+    for name in ("win11", "odd", "off", "-x"):
+        d.ask("watch_screen", vm=name, channel=21)
+        d.ask("unwatch_screen", channel=21)
+    d.ask("unwatch_screen", channel=99)
+    d.ask("hold_screen", channel=99, held=False)
+    d.said.append(("what the server heard", b"".join(words).decode()))
+    listener.close()
+    d.notes("virsh was asked", sort=True, looks=False)
+    answered = b"RFB 003.008\n\x01"
+    # The machine's own screen asks for a password, and so does that of a virtual machine.
+    for channel, vm in ((30, None), (31, "win"), (32, "build"), (33, "plain"), (34, "gone")):
+        d.ask("watch_machine_screen", machine="atlas", vm=vm, channel=channel)
+        got(channel, 29, "the first words")
+        d.notes("the way to it", sort=True, looks=False)
+        d.client.send(answered[:5], channel)
+        d.client.send(answered[5:] + b"hey", channel)
+        got(channel, 32, "it answers")
+    d.ask("hold_screen", channel=30, held=True)
+    d.ask("hold_screen", channel=31, held=True)
+    d.ask("hold_screen", channel=31, held=True)
+    # Much at once, while nobody reads.
+    d.client.send(b"B", 30)
+    got(30, 32 + (8 << 20), "a lot")
+    d.client.send(b"xE", 30)
+    ended(30, "it is over")
+    for channel in (30, 31, 32, 33, 34):
+        d.ask("unwatch_screen", channel=channel)
+    d.ask("watch_machine_screen", "of nobody", machine="nobody", vm=None, channel=35)
+    d.ask("watch_machine_screen", "of nobody there", machine="atlas", vm="nobody", channel=36)
+    d.ask("watch_machine_screen", "that was not found", machine="far", vm=None, channel=37)
+    d.ask("watch_machine_screen", "that cannot be reached", machine="far", vm="a", channel=38)
+    d.notes("nothing", sort=True, looks=False)
+    asked = {}
+    for port in (5902, 5903, 5904, 5906, 5907, 5908, 5909):
+        d.quiet("save_machine", machine={**ATLAS, "id": "p%d" % port, "ssh": {"target": "me@p"}, "screen": {"host": "10.0.0.9", "port": port, "password": {"is": "secret pass"} if port != 5908 else "none"}})
+        asked[port] = d.send("watch_machine_screen", machine="p%d" % port, vm=None, channel=port)
+    for port, id in asked.items():
+        d.wait(lambda: id in d.answers, "the screen at %d is answered" % port)
+        d.said.append(("a screen at %d" % port, d.answers[id]))
+        d.quiet("unwatch_screen", channel=port)
+        d.quiet("remove_machine", machine="p%d" % port)
+    d.notes("many", sort=True, looks=False)
+
+
+def forgotten(d):
+    """Who reads a password from an account that is gone has none."""
+    d.ask("secret_stores", change={"Keep": {"id": "", "name": "vault", "account": "acc"}})
+    way = {"password": {"from": {"store": "vault", "path": "op://a/b/c"}}}
+    d.quiet("save_machine", machine={**FULL, "screen": way, "vms": [{**VMS[0], "screen": way}, VMS[1]]})
+    d.said.append(("from a store", without(d.quiet("machines", watched=False)["ok"]["machines"], "seen", "vms_doing", "doing")))
+    d.ask("secret_stores", change={"Remove": "vault"})
+    d.said.append(("from none", without(d.quiet("machines", watched=False)["ok"]["machines"], "seen", "vms_doing", "doing")))
+
+
+if __name__ == "__main__":
+    base["main"](story)

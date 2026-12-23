@@ -1,0 +1,337 @@
+/// Grok Build, the agent of xAI. As in Rust (`crates/acp/src/grok.rs`).
+namespace crucibled.acp
+
+const GROK: str = "Grok Build"
+/// It counts dollars in these.
+const TICKS: f64 = 10_000_000_000.0
+
+/// How the prompts are called that it gives itself once something in the background is through.
+fn is_grok_own(prompt: str) -> bool { std.text.starts_with(prompt, "task-completed-") || std.text.starts_with(prompt, "subagent-completed-") }
+
+/// Whether it says that nobody is signed in.
+fn is_grok_out(said: str) -> bool {
+    let said = std.text.lower(said)
+    std.text.contains(said, "not authenticated") || std.text.contains(said, "not logged in")
+}
+
+/// The models by their names alone, from the list for people.
+fn grok_listed(said: str) -> Vec<crucibled.speech.Model> {
+    let (first, others): (Vec<crucibled.speech.Model>, Vec<crucibled.speech.Model>) = ([], [])
+    let known: Vec<str> = []
+    for line in std.text.lines(said) {
+        let line = std.text.trim_start(line)
+        if !std.text.starts_with(line, "* ") && !std.text.starts_with(line, "- ") { continue }
+        let entry = std.text.trim(line[2..line.len()])
+        let at = std.text.find(entry, " ") ?? entry.len()
+        let id = entry[0..at].clone()
+        if id == "" || known.contains(id) { continue }
+        known.push(id.clone())
+        let model = crucibled.speech.Model.new(id, id)
+        if std.text.contains(entry, " ") && std.text.contains(entry[at..entry.len()], "(default)") { first.push(model) } else { others.push(model) }
+    }
+    first.append_move(others)
+    first
+}
+
+priv fn length(effort: str) -> u64 {
+    match effort { "none" => 1, "minimal" => 2, "low" => 3, "medium" => 4, "high" => 5, "xhigh" => 6, "max" => 7, _ => 0 }
+}
+
+/// The models as it tells programs about them. The current one comes first.
+fn grok_models(state: std.json.DocNode) -> Vec<crucibled.speech.Model> {
+    let (first, others): (Vec<crucibled.speech.Model>, Vec<crucibled.speech.Model>) = ([], [])
+    let .Some(all) = state.get("availableModels") else { return first }
+    if !all.is_array() { return first }
+    for i in 0..all.len() {
+        let .Some(it) = all.at(i) else { continue }
+        let .Some(id) = one(it, "modelId") else { continue }
+        let id = std.text.trim(id)
+        let name = std.text.trim(word(it, ["name"]))
+        let efforts: Vec<str> = []
+        if it.get("_meta") is .Some(about) && raw(about, ["supportsReasoningEffort"]) != "false" && about.get("reasoningEfforts") is .Some(ways) && ways.is_array() {
+            for j in 0..ways.len() {
+                let .Some(way) = ways.at(j) else { continue }
+                let value = one(way, "value")
+                if value is .None { value = one(way, "id") }
+                if value is .None { value = way.as_str() }
+                if value is .Some(value) { efforts.push(value) }
+            }
+        }
+        // It names the longest first.
+        efforts.sort_by_key { it => length(it) }
+        let model = crucibled.speech.Model { efforts, ..crucibled.speech.Model.new(id, if name == "" { id.clone() } else { name }) }
+        if one(state, "currentModelId") == Option.Some(id.clone()) { first.push(model) } else { others.push(model) }
+    }
+    first.append_move(others)
+    first
+}
+
+/// The name of what a call left running in the background.
+priv fn began(out: std.json.DocNode) -> Option<str> {
+    let name: Option<str> = .None
+    match word(out, ["type"]) {
+        "BackgroundTaskStarted" => { name = one(out, "task_id") },
+        "Monitor" => {
+            name = one(out, "taskId")
+            if name is .None { name = one(out, "task_id") }
+        },
+        _ => {
+            let said = word(out, ["text"])
+            if !std.text.contains(said, "ubagent started in background") { return .None }
+            for line in std.text.lines(said) {
+                let line = std.text.trim(line)
+                if name is .None && std.text.starts_with(line, "subagent_id:") { name = .Some(line[12..line.len()].clone()) }
+            }
+        },
+    }
+    let name = std.text.trim(name ?? "")
+    if name == "" { .None } else { .Some(name) }
+}
+
+priv fn bytes(list: std.json.DocNode) -> Option<str> {
+    if !list.is_array() { return .None }
+    let all: Vec<u8> = []
+    for i in 0..list.len() {
+        let .Some(it) = list.at(i) else { return .None }
+        let .Some(it) = it.as_u64() else { return .None }
+        if it > 255 { return .None }
+        all.push(it.to_u8())
+    }
+    .Some(std.text.from_utf8_lossy(all.view_of()))
+}
+
+/// What a call came to, in words.
+priv fn outcome_of(out: std.json.DocNode) -> Option<str> {
+    let result = if out.get("Result") is .Some(it) && it.is_object() { "Result" } else { "result" }
+    for (first, second) in [("text", ""), ("output_for_prompt", ""), (result.clone(), "output"), (result.clone(), "text"), ("output", "Error"), ("output", "OkayOutput"), ("output", "")] {
+        let words = if second == "" { said(out, [first.clone()]) } else { said(out, [first.clone(), second.clone()]) }
+        if words is .Some(it) { return .Some(it) }
+    }
+    let .Some(server) = out.get("output") else { return .None }
+    bytes(server)
+}
+
+/// A subagent's answer without the line for the model, by which it could go on.
+fn grok_answer(said: str) -> str {
+    let lines = std.text.lines(said)
+    lines.retain { it => !std.text.starts_with(std.text.trim_start(it), "Agent ID:") }
+    std.text.trim(std.text.join(lines, "\n"))
+}
+
+/// The questions of a request, each as it wrote it. Requests of its own come wrapped at times.
+priv fn asked(params: std.json.DocNode) -> Vec<str> {
+    let all: Vec<str> = []
+    if params.get("params") is .Some(inner) && inner.is_object() { return asked(inner) }
+    if params.get("questions") is .Some(list) && list.is_array() { for i in 0..list.len() { if list.at(i) is .Some(it) { all.push(crucibled.speech.written(it)) } } }
+    all
+}
+
+priv fn question(it: std.json.DocNode) -> crucibled.model.Question {
+    let options: Vec<crucibled.model.Choice> = []
+    if it.get("options") is .Some(all) && all.is_array() {
+        for i in 0..all.len() { if all.at(i) is .Some(option) { options.push(crucibled.model.Choice { label: word(option, ["label"]), description: word(option, ["description"]) }) } }
+    }
+    crucibled.model.Question { header: "", text: word(it, ["question"]), multiple: is_yes(it, ["multiSelect"]), options }
+}
+
+fn grok_wants(method: str, params: std.json.DocNode) -> Option<crucibled.model.RequestKind> {
+    match bare(method) {
+        "x.ai/ask_user_question" => {
+            let questions: Vec<crucibled.model.Question> = []
+            for it in asked(params) {
+                let doc = parsed(it)
+                questions.push(question(doc.root()))
+            }
+            if questions.len() == 0 { .None } else { .Some(.Question { questions }) }
+        },
+        "x.ai/exit_plan_mode" => {
+            let wrapped = if params.get("params") is .Some(inner) { inner.is_object() } else { false }
+            let plan = std.text.trim(if wrapped { word(params, ["params", "planContent"]) } else { word(params, ["planContent"]) })
+            .Some(.Plan { plan: if plan == "" { "Grok Build wrote no plan" } else { plan } })
+        },
+        _ => .None,
+    }
+}
+
+/// A method without the sign that it is an addition.
+priv fn bare(method: str) -> str {
+    let method = method.clone()
+    while std.text.starts_with(method, "_") { method = method[1..method.len()].clone() }
+    method
+}
+
+/// The answer to a request of its own. None means that nobody is there to answer.
+fn grok_reply(params: std.json.DocNode, kind: crucibled.model.RequestKind, answer: Option<crucibled.model.Answer>) -> str {
+    if !(kind is .Question { .. }) {
+        if answer is .Some(.Allow) { return "{\"outcome\":\"approved\"}" }
+        if answer is .Some(.Deny { reason }) && std.text.trim(reason) != "" { return "{\"outcome\":\"request_changes\",\"feedback\":${std.json.encode(reason)}}" }
+        return "{\"outcome\":\"abandoned\"}"
+    }
+    let .Some(.Choices { choices }) = answer else { return "{\"outcome\":\"cancelled\"}" }
+    let answers: Vec<(str, str)> = []
+    let notes: Vec<(str, str)> = []
+    let asked = asked(params)
+    for i in 0..asked.len() {
+        if i >= choices.len() { break }
+        let doc = parsed(asked[i])
+        let question = question(doc.root())
+        let picked: Vec<str> = []
+        let own: Vec<str> = []
+        for it in choices[i] { if (question.options.any { known => known.label == it }) { picked.push(it.clone()) } else { own.push(it.clone()) } }
+        let own = std.text.join(own, "\n")
+        if std.text.trim(own) != "" {
+            if picked.len() == 0 { picked.push("Other") }
+            notes.push((question.text.clone(), "{\"notes\":${std.json.encode(own)}}"))
+        }
+        answers.push((question.text.clone(), std.json.encode(picked)))
+    }
+    let none = parsed("{}")
+    "{\"outcome\":\"accepted\",\"answers\":${edited(none.root(), answers, [])},\"annotations\":${edited(none.root(), notes, [])}}"
+}
+
+/// How a turn ended, as the answer to its prompt would say.
+priv fn over(prompt: Option<str>, reason: str, result: str, usage: std.json.DocNode) -> Told {
+    let .Some(prompt) = prompt else { return .None }
+    let answer = match std.json.decode<str>(reason) catch { std.json.Bad { .. } => "" } {
+        "rate_limit" => "{\"error\":{\"message\":\"The usage limit of Grok Build is reached\"}}",
+        "error" => "{\"error\":{\"message\":${std.json.encode(if result == "" { "Grok Build ended the turn with an error" } else { result.clone() })}}}",
+        _ => {
+            let (read, written) = (count_at(usage, ["cachedReadTokens"]) ?? 0, count_at(usage, ["cacheCreationTokens"]) ?? 0)
+            let input = count_at(usage, ["inputTokens"]) ?? 0
+            // It counts those as input too.
+            let input = if input > read + written { input - read - written } else { 0u64 }
+            let output = count_at(usage, ["outputTokens"]) ?? 0
+            "{\"result\":{\"stopReason\":$reason,\"usage\":{\"inputTokens\":$input,\"outputTokens\":$output,\"cachedReadTokens\":$read,\"cachedWriteTokens\":$written}}}"
+        },
+    }
+    let cost = if usage.get("costUsdTicks") is .Some(it) { it.as_f64() ?? 0.0 } else { 0.0 }
+    .Over { prompt: prompt.clone(), answer, cost: cost / TICKS }
+}
+
+fn Agent.grok_hears(mut a: Agent, it: std.json.DocNode) {
+    if it.get("models") is .Some(models) && models.get("availableModels") is .Some(all) && all.is_array() {
+        a.models = crucibled.speech.written(models)
+    } else if it.get("_meta") is .Some(meta) && meta.get("modelState") is .Some(models) && models.get("availableModels") is .Some(all) && all.is_array() {
+        a.models = crucibled.speech.written(models)
+    }
+}
+
+fn Agent.grok_context(a: Agent, meta: std.json.DocNode, model: Option<str>) -> Option<crucibled.model.Context> {
+    let .Some(used) = count_at(meta, ["totalTokens"]) else { return .None }
+    let state = parsed(a.models)
+    let model = model ?? word(state.root(), ["currentModelId"])
+    let size: Option<u64> = .None
+    if state.root().get("availableModels") is .Some(all) && all.is_array() {
+        for i in 0..all.len() {
+            let .Some(it) = all.at(i) else { continue }
+            if one(it, "modelId") != Option.Some(model.clone()) { continue }
+            size = count_at(it, ["_meta", "totalContextTokens"])
+            break
+        }
+    }
+    .Some(crucibled.model.Context { used, size, compacts: .None })
+}
+
+/// Takes the call that began this out of the list.
+priv fn Agent.through(mut a: Agent, name: str) -> Option<str> {
+    let .Some(at) = (a.tasks.find_index { it => it.0 == name }) else { return .None }
+    let (_, call) = a.tasks[at].clone()
+    a.tasks.retain { it => it.0 != name }
+    .Some(call)
+}
+
+fn Agent.grok_see(mut a: Agent, update: std.json.DocNode) -> Seen {
+    let call = word(update, ["toolCallId"])
+    if call == "" { return Seen.of(.Own) }
+    if update.get("rawOutput") is .Some(out) && began(out) is .Some(name) {
+        // The call is through, but not what it began.
+        a.tasks.retain { it => it.0 != name }
+        a.tasks.push((name, call))
+        return Seen { whose: .Own, news: .None, instead: .Some(edited(update, [("status", "\"in_progress\"")], [])) }
+    }
+    let variant = word(update, ["rawInput", "variant"])
+    if variant == "KillTask" || variant == "kill" {
+        let names: Vec<str> = []
+        if update.get("rawInput") is .Some(input) {
+            names = crucibled.speech.strings(input, "task_ids")
+            for key in ["task_id", "taskId"] { if one(input, key) is .Some(it) { names.push(it) } }
+        }
+        a.stops.retain { it => it.0 != call }
+        a.stops.push((call.clone(), names))
+    }
+    if word(update, ["status"]) == "completed" && (a.stops.find_index { it => it.0 == call }) is .Some(at) {
+        let (_, names) = a.stops[at].clone()
+        a.stops.retain { it => it.0 != call }
+        let how = said(update, ["rawOutput", "outcome"])
+        if how is .None { how = said(update, ["rawOutput", "Result", "outcome"]) }
+        let how = how ?? "killed"
+        if how == "killed" || how == "already_exited" {
+            let all: Vec<Done> = []
+            for name in names { if a.through(name) is .Some(call) { all.push(Done { call, failed: false, output: .None }) } }
+            return Seen { whose: .Own, news: .Done { all }, instead: .None }
+        }
+    }
+    Seen.of(.Own)
+}
+
+fn Agent.grok_told(mut a: Agent, method: str, params: std.json.DocNode) -> Told {
+    let none = parsed("{}")
+    let method = bare(method)
+    if method == "x.ai/session/prompt_complete" { return over(said(params, ["promptId"]), raw(params, ["stopReason"]), word(params, ["agentResult"]), none.root()) }
+    let .Some(update) = params.get("update") else { return .None }
+    if method == "x.ai/task_completed" {
+        let name = said(update, ["task_snapshot", "task_id"])
+        if name is .None { name = one(update, "task_id") }
+        let .Some(name) = name else { return .None }
+        let code = raw(update, ["task_snapshot", "exit_code"])
+        let failed = (std.num.parse_i64(code) catch { std.Malformed { .. } | std.Overflow { .. } => 0i64 }) != 0
+        let .Some(call) = a.through(name) else { return .None }
+        return .Done(Done { call, failed, output: said(update, ["task_snapshot", "output"]) })
+    }
+    match word(update, ["sessionUpdate"]) {
+        "turn_completed" => {
+            let prompt = if has(update, ["prompt_id"]) { one(update, "prompt_id") } else { one(update, "promptId") }
+            let reason = if has(update, ["stop_reason"]) { raw(update, ["stop_reason"]) } else { raw(update, ["stopReason"]) }
+            let result = word(update, ["agent_result"])
+            if update.get("usage") is .Some(usage) { over(prompt, reason, result, usage) } else { over(prompt, reason, result, none.root()) }
+        },
+        "subagent_finished" => {
+            let .Some(call) = a.through(word(update, ["child_session_id"])) else { return .None }
+            let fine = word(update, ["status"]) == "completed"
+            let output = one(update, if fine { "output" } else { "error" })
+            .Done(Done { call, failed: !fine, output: if output is .Some(it) { .Some(grok_answer(it)) } else { .None } })
+        },
+        _ => .None,
+    }
+}
+
+fn grok_tidy(update: std.json.DocNode) -> str {
+    let name = word(update, ["_meta", "x.ai/tool", "name"])
+    let sets: Vec<(str, str)> = [("rawOutput", "null")]
+    let input = raw(update, ["rawInput"])
+    let tool = said(update, ["rawInput", "tool_name"])
+    if name == "use_tool" && tool is .Some(tool) {
+        // A server's tool goes through one of its own.
+        input = raw(update, ["rawInput", "tool_input"])
+        sets.push(("name", std.json.encode("mcp__$tool")))
+        sets.push(("title", std.json.encode("mcp__$tool")))
+    } else if !has(update, ["name"]) && name != "" { sets.push(("name", std.json.encode(name))) }
+    let doc = parsed(input)
+    if doc.root().is_object() { input = edited(doc.root(), [], ["variant"]) }
+    if update.get("rawOutput") is .Some(out) {
+        let empty = if update.get("content") is .Some(all) && all.is_array() { all.len() == 0 } else { true }
+        if empty && outcome_of(out) is .Some(said) { sets.push(("content", content_of(said))) }
+        if word(out, ["type"]) == "Bash" {
+            if input == "null" && one(out, "command") is .Some(command) { input = "{\"command\":${std.json.encode(command)}}" }
+            let code: Option<f64> = .None
+            if out.get("exit_code") is .Some(it) { code = it.as_f64() }
+            let status = word(update, ["status"])
+            // Some come without saying how they went.
+            if !has(update, ["status"]) && code is .Some(_) { status = "completed" }
+            if status == "completed" && code is .Some(code) && code != 0.0 { status = "failed" }
+            if status != "" { sets.push(("status", std.json.encode(status))) }
+        }
+    }
+    if input != "null" { sets.push(("rawInput", input)) }
+    edited(update, sets, [])
+}

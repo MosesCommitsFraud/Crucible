@@ -1,0 +1,240 @@
+/// The issues of a project on GitHub.
+namespace crucibled.github
+
+priv const ISSUE_FIELDS: str = "number,title,state,stateReason,author,labels,assignees,comments,createdAt,updatedAt,closedAt,url"
+
+/// Those that fit, in the order that is asked for, and whether there are more.
+pub fn issues(common: crucibled.common.Common, repo: crucibled.forge.Repo, query: crucibled.forge.IssueQuery, most: u64) -> (Vec<crucibled.forge.Issue>, bool)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    // One more tells whether there are more. Pinned ones are worth knowing, but not worth failing the list for.
+    let ran = gh(common, repo, [
+        of(["issue", "list", "--state", "all", "--search", issue_search(query), "--limit", "${most + 1}", "--json", ISSUE_FIELDS.clone()]),
+        of(["api", "graphql", "-f", PINNED.clone(), "-F", "owner={owner}", "-F", "name={repo}"]),
+    ])
+    let issues = crucibled.read.all(json(ran[0])?, "") { it => issue(it) }
+    let more = issues.len() > most
+    issues.truncate(most)
+    let pinned = crucibled.read.all(maybe(ran[1]) ?? std.json.Value.Null, "data.repository.pinnedIssues.nodes") { it => crucibled.read.number(it, "issue.number") }
+    for it in mut issues { it.pinned = pinned.contains(it.number) }
+    issues.sort_by_key { it => if it.pinned { 0u64 } else { 1u64 } }
+    (issues, more)
+}
+
+/// What GitHub's own search takes.
+fn issue_search(query: crucibled.forge.IssueQuery) -> str {
+    let said: Vec<str> = []
+    if query.closed is .Some(it) { said.push(if it { "is:closed" } else { "is:open" }) }
+    if query.role is .Some(it) { said.push(match it { .Assigned => "assignee:@me", .Author => "author:@me", .Mentioned => "mentions:@me" }) }
+    if query.assignee is .Some(it) { said.push(by("assignee", it)) }
+    for it in query.labels { said.push("label:${quote(it)}") }
+    said.push(std.text.trim(query.words))
+    said.push(if query.newest { "sort:created-desc" } else { "sort:updated-desc" })
+    std.text.join(said.filter { it => it != "" }, " ")
+}
+
+fn issue(said: std.json.Value) -> Option<crucibled.forge.Issue> {
+    let .Some(number) = crucibled.read.number(said, "number") else { return .None }
+    let tags = labels(said, "labels").filter { it => it.name != "" }
+    // The list counts them, or holds them all.
+    let comments = crucibled.read.number(said, "comments") ?? crucibled.read.count(said, "comments")
+    .Some(crucibled.forge.Issue {
+        number, title: crucibled.read.text(said, "title"), closed: crucibled.read.says(said, "state", "CLOSED"), not_planned: crucibled.read.says(said, "stateReason", "NOT_PLANNED"),
+        duplicate: crucibled.read.says(said, "stateReason", "DUPLICATE"), author: author(said), labels: tags.map { it => it.name.clone() }, tags,
+        assignees: crucibled.read.names(said, "assignees", "login"), created: crucibled.read.at_time(said, "createdAt"), ended: crucibled.read.at_time(said, "closedAt"),
+        comments, updated: crucibled.read.at_time(said, "updatedAt"), url: crucibled.read.text(said, "url"),
+    })
+}
+
+pub fn issue_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.IssueDetail
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let path = "repos/{owner}/{repo}/issues/$number"
+    // What it is linked with is worth knowing, but not worth failing the issue for.
+    let ran = gh(common, repo, [of(["issue", "view", "$number", "--json", "$ISSUE_FIELDS,body"]), graph(ISSUE, number, []), of(["api", path.clone()])])
+    let said = json(ran[0])?
+    let detail = read_issue(said)
+    detail.issue = issue(said)
+    if maybe(ran[1]) is .Some(more) { add_about_issue(mut detail, more) }
+    let .Some(about) = maybe(ran[2]) else { return detail }
+    detail.kind = crucibled.read.some(about, "type.name")
+    // GitHub says that there is no parent by failing.
+    let ends: Vec<str> = ["parent"]
+    if any(about, "sub_issues_summary.total") { ends.push("sub_issues") }
+    if any(about, "issue_dependencies_summary.blocked_by") { ends.push("dependencies/blocked_by") }
+    if any(about, "issue_dependencies_summary.blocking") { ends.push("dependencies/blocking") }
+    let ran = gh(common, repo, ends.map { it => of(["api", "$path/$it"]) })
+    for i in 0..ends.len() {
+        let .Some(said) = maybe(ran[i]) else { continue }
+        match ends[i] {
+            "parent" => { detail.parent = issue_link(said) },
+            "sub_issues" => { detail.parts = crucibled.read.all(said, "") { it => issue_link(it) } },
+            "dependencies/blocked_by" => { detail.blocked_by = crucibled.read.all(said, "") { it => issue_link(it) } },
+            _ => { detail.blocking = crucibled.read.all(said, "") { it => issue_link(it) } },
+        }
+    }
+    detail
+}
+
+priv fn any(about: std.json.Value, field: str) -> bool { (crucibled.read.number(about, field) ?? 0) > 0 }
+
+fn issue_link(said: std.json.Value) -> Option<crucibled.forge.IssueLink> {
+    let .Some(number) = crucibled.read.number(said, "number") else { return .None }
+    // Without the repository, its address names it.
+    let parts = std.text.split(crucibled.read.text(said, "repository_url"), "/")
+    let named = if parts.len() < 2 { parts[0].clone() } else { "${parts[parts.len() - 2]}/${parts[parts.len() - 1]}" }
+    .Some(crucibled.forge.IssueLink { number, title: crucibled.read.text(said, "title"), closed: crucibled.read.says(said, "state", "closed"), repository: crucibled.read.some(said, "repository.full_name") ?? named })
+}
+
+fn read_issue(said: std.json.Value) -> crucibled.forge.IssueDetail {
+    let detail = crucibled.forge.IssueDetail.new()
+    detail.body = crucibled.read.long(said, "body")
+    crucibled.read.each(said, "comments") { it => {
+        let one = crucibled.forge.Remark { author: author(it), at: crucibled.read.at_time(it, "createdAt") ?? 0, body: crucibled.read.long(it, "body"), id: crucibled.read.text(it, "id"), reactions: [] }
+        if std.text.trim(one.body) != "" { detail.remarks.push(one) }
+    } }
+    detail.remarks.sort_by_key { it => it.at }
+    detail
+}
+
+/// What happened to it, which pull requests close it, and what the user may do.
+fn add_about_issue(mut detail: crucibled.forge.IssueDetail, said: std.json.Value) {
+    let .Some(repository) = crucibled.read.at(said, "data.repository") else { return }
+    let .Some(issue) = repository.get_view("issue") else { return }
+    if !issue.is_object() { return }
+    detail.remarks = known(detail.remarks, issue, ["comments.nodes"])
+    detail.about = .Some(remark(issue))
+    detail.pulls = crucibled.read.all(issue, "closedByPullRequestsReferences.nodes") { it => issue_pull(it, true) }
+    detail.events.clear()
+    let own = crucibled.read.text(repository, "nameWithOwner")
+    crucibled.read.each(issue, "timelineItems.nodes") { it => {
+        if event(it, own) is .Some(one) { detail.events.push(one) }
+        if crucibled.read.says(it, "source.__typename", "PullRequest") && it.get_view("source") is .Some(source) && issue_pull(source, false) is .Some(pull) {
+            if !holds(detail.pulls, pull.url) { detail.pulls.push(pull) }
+        }
+    } }
+    let writes = may(repository, ["ADMIN", "MAINTAIN", "WRITE"])
+    let updates = crucibled.read.is_true(issue, "viewerCanUpdate")
+    detail.can = crucibled.forge.IssueCan {
+        comment: !crucibled.read.is_true(issue, "locked") || writes, close: crucibled.read.is_true(issue, if crucibled.read.says(issue, "state", "CLOSED") { "viewerCanReopen" } else { "viewerCanClose" }),
+        reasons: true, duplicate: true, rename: updates, describe: updates, give: writes || may(repository, ["TRIAGE"]),
+    }
+}
+
+priv fn holds(all: Vec<crucibled.forge.IssuePull>, url: str) -> bool { (all.find_index { it => it.url == url }) is .Some(_) }
+
+priv fn issue_pull(said: std.json.Value, closes: bool) -> Option<crucibled.forge.IssuePull> {
+    let .Some(number) = crucibled.read.number(said, "number") else { return .None }
+    let .Some(url) = crucibled.read.link(said, "url") else { return .None }
+    let .Some(state) = state(said) else { return .None }
+    .Some(crucibled.forge.IssuePull { number, title: crucibled.read.text(said, "title"), url, repository: crucibled.read.text(said, "repository.nameWithOwner"), state, closes })
+}
+
+priv fn event(said: std.json.Value, own: str) -> Option<crucibled.forge.IssueEvent> {
+    let (what, url) = ("", Option<str>.None)
+    let kind: crucibled.forge.Happened = match crucibled.read.text(said, "__typename") {
+        "ClosedEvent" => .Closed,
+        "ReopenedEvent" => .Reopened,
+        "LabeledEvent" => .Labeled,
+        "UnlabeledEvent" => .Unlabeled,
+        "AssignedEvent" => .Assigned,
+        "UnassignedEvent" => .Unassigned,
+        "RenamedTitleEvent" => .Renamed,
+        "CrossReferencedEvent" => .Referenced,
+        _ => return .None,
+    }
+    match kind {
+        .Labeled | .Unlabeled => { what = crucibled.read.text(said, "label.name") },
+        .Assigned | .Unassigned => { what = crucibled.read.text(said, "assignee.login") },
+        .Renamed => { what = crucibled.read.text(said, "currentTitle") },
+        .Referenced => if crucibled.read.number(said, "source.number") is .Some(number) {
+            let place = crucibled.read.text(said, "source.repository.nameWithOwner")
+            what = if std.text.lower(place) == std.text.lower(own) { "#$number" } else { "$place#$number" }
+            url = crucibled.read.link(said, "source.url")
+        },
+        _ => (),
+    }
+    let .Some(at) = crucibled.read.at_time(said, "createdAt") else { return .None }
+    .Some(crucibled.forge.IssueEvent { kind, by: crucibled.read.text(said, "actor.login"), at, what, url })
+}
+
+/// Makes one, and says its number.
+pub fn create_issue(common: crucibled.common.Common, repo: crucibled.forge.Repo, it: crucibled.forge.IssueTemplate) -> u64 needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let title = std.text.trim(it.title)
+    if title == "" { fail crucibled.read.strange() }
+    // The API answers with the issue, and so with its number.
+    let asked: Vec<str> = ["api", "repos/{owner}/{repo}/issues", "--method", "POST", "-f", "title=$title", "-f", "body=${it.body}"]
+    for one in it.labels { asked.append_move(["-f", "labels[]=$one"]) }
+    for one in it.assignees { asked.append_move(["-f", "assignees[]=$one"]) }
+    crucibled.read.number(ask(common, repo, asked)?, "number") ?? fail crucibled.read.failed("gh: no number")
+}
+
+pub fn change_issue(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, what: crucibled.forge.IssueAct) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let input = ""
+    let arguments: Vec<str> = match what {
+        .Comment { body } => {
+            if std.text.trim(body) == "" { fail crucibled.read.strange() }
+            input = body.clone()
+            ["issue", "comment", "$number", "--body-file", "-"]
+        },
+        .Close { not_planned, duplicate } => {
+            if duplicate {
+                // Older versions of `gh` do not know the reason.
+                let _ = ask(common, repo, ["api", "repos/{owner}/{repo}/issues/$number", "--method", "PATCH", "-f", "state=closed", "-f", "state_reason=duplicate"])?
+                return
+            }
+            ["issue", "close", "$number", "--reason", if not_planned { "not planned" } else { "completed" }]
+        },
+        .Reopen => ["issue", "reopen", "$number"],
+        .Rename { title } => {
+            if std.text.trim(title) == "" { fail crucibled.read.strange() }
+            ["issue", "edit", "$number", "--title=${std.text.trim(title)}"]
+        },
+        .Describe { body } => {
+            input = body.clone()
+            ["issue", "edit", "$number", "--body-file", "-"]
+        },
+        .Give { change } => {
+            if change.facet != .Labels && change.facet != .Assignees { fail crucibled.Refusal.because(.NotOffered) }
+            ["issue", "edit", "$number", edit_flag(change)?]
+        },
+        // GitHub knows a remark by its own name, whatever it is about.
+        .React { remark, kind, on } => return act_on_pull(common, repo, 0, .React { remark: remark.clone(), kind, on })?,
+    }
+    act(common, repo, arguments, input)?
+}
+
+
+test "an issue is read as GitHub lists it" {
+    let said = json_of("{\"number\":7,\"title\":\"Crash\",\"state\":\"CLOSED\",\"stateReason\":\"NOT_PLANNED\",\"author\":{\"login\":\"anna\"},\"labels\":[{\"name\":\"bug\",\"color\":\"d73a4a\"},{\"name\":\"\"}],\"assignees\":[{\"login\":\"ben\"}],\"comments\":[{},{}],\"updatedAt\":\"2026-12-20T09:00:00Z\",\"url\":\"https://example.invalid/7\"}")
+    let .Some(it) = issue(said) else { assert false; return }
+    assert it.number == 7 && it.closed && it.not_planned && it.comments == 2 && it.author == "anna" && std.text.join(it.labels, " ") == "bug" && it.tags[0].color == Option.Some(0xd73a4a)
+    assert issue(json_of("{\"title\":\"no number\"}")) is .None
+}
+
+test "the search for issues is written for GitHub" {
+    let query = crucibled.forge.IssueQuery { closed: .Some(false), role: .Some(.Mentioned), words: " csv ", labels: ["good first issue", "bug"] }
+    assert issue_search(query) == r#"is:open mentions:@me label:"good first issue" label:"bug" csv sort:updated-desc"#
+    assert issue_search(crucibled.forge.IssueQuery { labels: [], assignee: .Some("me"), newest: true }) == "assignee:@me sort:created-desc"
+    assert issue_search(crucibled.forge.IssueQuery { closed: .Some(true), labels: [], assignee: .Some("ben"), words: "label:bug" }) == r#"is:closed assignee:"ben" label:bug sort:updated-desc"#
+}
+
+test "a link knows its repository" {
+    let link = issue_link(json_of("{\"number\":3,\"title\":\"Part\",\"state\":\"closed\",\"repository_url\":\"https://api.github.com/repos/a/b\"}"))
+    assert link == Option.Some(crucibled.forge.IssueLink { number: 3, title: "Part", closed: true, repository: "a/b" })
+}
+
+test "what happened to an issue and what one may do are added" {
+    let linked = "{\"__typename\":\"PullRequest\",\"number\":41,\"title\":\"Fix it\",\"state\":\"MERGED\",\"url\":\"https://github.com/a/b/pull/41\",\"isDraft\":false,\"repository\":{\"nameWithOwner\":\"a/b\"}}"
+    let other = "{\"__typename\":\"Issue\",\"number\":3,\"url\":\"https://github.com/c/d/issues/3\",\"repository\":{\"nameWithOwner\":\"c/d\"}}"
+    let at = "\"createdAt\":\"1970-01-01T00:00:09Z\",\"actor\":{\"login\":\"ana\"}"
+    let events = "{\"__typename\":\"LabeledEvent\",$at,\"label\":{\"name\":\"bug\"}},{\"__typename\":\"CrossReferencedEvent\",$at,\"source\":$linked},{\"__typename\":\"CrossReferencedEvent\",$at,\"source\":$other},{\"__typename\":\"LockedEvent\"}"
+    let said = "{\"data\":{\"repository\":{\"nameWithOwner\":\"a/b\",\"viewerPermission\":\"TRIAGE\",\"issue\":{\"id\":\"I_1\",\"state\":\"OPEN\",\"locked\":true,\"viewerCanReact\":true,\"viewerCanClose\":true,\"reactionGroups\":[{\"content\":\"EYES\",\"viewerHasReacted\":true,\"reactors\":{\"totalCount\":1}}],\"comments\":{\"nodes\":[{\"id\":\"IC_1\",\"viewerCanUpdate\":true}]},\"closedByPullRequestsReferences\":{\"nodes\":[$linked]},\"timelineItems\":{\"nodes\":[$events]}}}}}"
+    let detail = crucibled.forge.IssueDetail.new()
+    detail.remarks.push(crucibled.forge.Remark { id: "IC_1", body: "Hm", reactions: [] })
+    add_about_issue(mut detail, json_of(said))
+    assert detail.remarks[0].can_edit && detail.remarks[0].body == "Hm"
+    assert detail.about is .Some(about) && about.id == "I_1" && about.reactions[0].mine
+    // A pull request that closes it is not told twice.
+    assert detail.pulls.len() == 1 && detail.pulls[0].closes && detail.pulls[0].state == .Merged
+    assert std.text.join(detail.events.map { it => "${it.what} ${it.at}" }, ", ") == "bug 9000, #41 9000, c/d#3 9000"
+    assert detail.can.close && detail.can.give && !detail.can.comment && !detail.can.describe
+}

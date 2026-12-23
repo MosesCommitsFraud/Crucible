@@ -1,0 +1,236 @@
+/// The servers that hold repositories. Each has a program that asks it with the sign-in of the user, so Crucible keeps
+/// none itself.
+namespace crucibled.forge
+
+@derive(std.Eq, Copy)
+pub enum Kind { GitHub, GitLab, Azure }
+
+/// What the parts that ask servers remember for a while. Times are in milliseconds.
+pub struct Memory {
+    /// Tokens that `gh` handed out, by host and account.
+    pub handed: std.Map<str, (u64, str)>,
+    /// Who is signed in on GitHub and whether the repository is private, by folder.
+    pub viewers: std.Map<str, (u64, str, bool)>,
+    /// How branches are guarded, by folder and branch.
+    pub guards: std.Map<str, (u64, Option<Guard>)>,
+    /// Whether hosts whose names say nothing are of GitLab.
+    pub kinds: std.Map<str, (u64, bool)>,
+    /// Who is signed in, by host.
+    pub names: std.Map<str, (u64, str)>,
+    /// The token of Azure DevOps.
+    pub azure: Option<(u64, str)>,
+}
+
+pub fn Memory.new() -> Memory {
+    Memory { handed: std.Map.new(), viewers: std.Map.new(), guards: std.Map.new(), kinds: std.Map.new(), names: std.Map.new(), azure: .None }
+}
+
+/// A window may ask for all its projects in one go. Each answer costs a process and the patience of the server.
+pub const AT_ONCE: u64 = 4
+
+/// What the state says of whoever asks.
+pub struct About {
+    pub folder: str,
+    /// What the user chose for each server.
+    pub hosts: std.Map<str, crucibled.overview.Host>,
+    /// Lines that name an agent as an author are left out of what a merge writes.
+    pub strip: bool = false,
+}
+
+/// A folder with a repository, and the server that it is on.
+pub struct Repo {
+    pub about: About,
+    pub git_dir: Option<str>,
+    pub place: Option<crucibled.remote.Place>,
+    /// An address like `git@host:path` or `http://`. Pages are asked with `https` then or not.
+    pub address: str,
+    pub kind: Kind,
+    /// What `gh` has to know to ask the server as the user wants it, or why it is not asked at all.
+    pub environment: Vec<(str, str)>,
+    pub refused: Option<crucibled.Refusal>,
+    /// How long each answer may take, in milliseconds.
+    pub patience: u64 = PATIENCE,
+}
+
+/// Looks where the folder belongs to. Without a server that is known, GitHub's program is left to say what is wrong.
+pub fn Repo.open(common: crucibled.common.Common, about: About) -> Repo needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let (git_dir, address) = look(about.folder)
+    let place: Option<crucibled.remote.Place> = if address is .Some(it) { crucibled.remote.Place.read(it) } else { .None }
+    let kind = if place is .Some(it) { kind_of(common, it) } else { Kind.GitHub }
+    // It has pages of its own that belong to no repository.
+    if kind == .Azure && crucibled.azure.Azure.read(address ?? "", about.folder) is .None { kind = .GitHub }
+    let refused: Option<crucibled.Refusal> = .None
+    let environment = if kind == .GitHub { asked_as(common, about, place, mut refused) } else { [] }
+    Repo { about: about.clone(), git_dir, place, address: address ?? "", kind, environment, refused }
+}
+
+/// GitHub without any repository.
+pub fn Repo.nowhere(common: crucibled.common.Common, about: About) -> Repo needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let here = About { folder: crucibled.forge.nowhere(common), ..about.clone() }
+    let refused: Option<crucibled.Refusal> = .None
+    let environment = asked_as(common, here, .None, mut refused)
+    Repo { about: here, git_dir: .None, place: .None, address: "", kind: .GitHub, environment, refused }
+}
+
+/// As whom `gh` asks the server of a place, or why it does not.
+priv fn asked_as(common: crucibled.common.Common, about: About, place: Option<crucibled.remote.Place>, mut refused: Option<crucibled.Refusal>) -> Vec<(str, str)>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let (host, path) = if place is .Some(it) { (it.name(), it.path.clone()) } else { ("github.com", "") }
+    crucibled.hosts.known(common, about.hosts, host, path) catch {
+        crucibled.Refusal { kind, message, reason } => {
+            refused = .Some(crucibled.Refusal { kind, message, reason })
+            []
+        },
+    }
+}
+
+/// Git's own folder and the address of the server.
+priv fn look(folder: str) -> (Option<str>, Option<str>) needs { crucibled.git.Git } {
+    try {
+        let ran = crucibled.git.all(folder, [["rev-parse", "--absolute-git-dir"], crucibled.remote.asked()])?
+        let git_dir: Option<str> = if ran[0].went() { .Some(ran[0].text()?) } else { .None }
+        let address = try { crucibled.remote.Settings.read(ran[1])?.origin(folder)? } catch { crucibled.Refusal { .. } => .None }
+        (git_dir, address)
+    } catch { crucibled.Refusal { .. } => (.None, .None) }
+}
+
+/// The name of the server without a port.
+pub fn crucibled.remote.Place.name(p: crucibled.remote.Place) -> str { if crucibled.git.cut(p.host, ":") is .Some((name, _)) { name } else { p.host.clone() } }
+
+/// How long it holds that a program is signed in on a server or not. A sign-in that was just made should count soon.
+priv const HOLDS: u64 = 60_000
+
+/// By its name, or else by which program is signed in there.
+priv fn kind_of(common: crucibled.common.Common, place: crucibled.remote.Place) -> Kind needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if place.is_github() { return .GitHub }
+    if by_name(place.name()) is .Some(kind) { return kind }
+    let now = crucibled.engine.now()
+    let held = common.forge.with { mut it => it.kinds.get_cloned(place.host) }
+    if held is .Some((at, gitlab)) && now < at + HOLDS { return if gitlab { .GitLab } else { .GitHub } }
+    let gitlab = crucibled.gitlab.signed_in(common, place.host)
+    common.forge.with { mut it => it.kinds.insert(place.host.clone(), (now, gitlab)) }
+    if gitlab { .GitLab } else { .GitHub }
+}
+
+fn by_name(name: str) -> Option<Kind> {
+    if name == "dev.azure.com" || name == "ssh.dev.azure.com" || std.text.ends_with(name, ".visualstudio.com") { return .Some(.Azure) }
+    if std.text.split(name, ".").contains("gitlab") { .Some(.GitLab) } else { .None }
+}
+
+/// A folder that is in nobody's way: a worktree that a program works in could not be deleted.
+pub fn nowhere(common: crucibled.common.Common) -> str { common.places.variable("TMP") ?? (common.places.variable("TEMP") ?? common.places.home.clone()) }
+
+/// What the daemon found in its environment, unless it is empty.
+pub fn crucibled.agents.Places.variable(p: crucibled.agents.Places, name: str) -> Option<str> {
+    let start = "${std.text.lower(name)}="
+    for it in p.environment { if it.len() > start.len() && std.text.starts_with(std.text.lower(it), start) { return .Some(it[start.len()..it.len()].clone()) } }
+    .None
+}
+
+/// One start of a program.
+pub struct Start {
+    pub program: str,
+    pub arguments: Vec<str>,
+    pub input: str = "",
+    pub folder: str,
+    pub environment: Vec<(str, str)> = [],
+}
+
+/// What came of it. One that is not installed is `Missing`, and what kept it from being asked at all is `Refused`.
+pub enum Ran { Said(crucibled.programs.Said), Missing, Refused(crucibled.Refusal), Late, Failed(str) }
+
+/// It asks a server, which may be slow, but not this slow.
+pub const PATIENCE: u64 = 20_000
+priv const MOST: u64 = 268_435_456
+
+/// Runs all of them at the same time.
+pub fn start(common: crucibled.common.Common, all: Vec<Start>, patience: u64) -> Vec<Ran> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let orders: Vec<crucibled.win.Order> = []
+    let missing: Vec<bool> = []
+    for it in all {
+        let .Some(program) = find(common, it.program) else {
+            missing.push(true)
+            continue
+        }
+        missing.push(false)
+        orders.push(crucibled.win.Order {
+            line: crucibled.speech.line(program, it.arguments), folder: it.folder.clone(), environment: common.places.with(it.environment), input: crucibled.bytes_of(it.input),
+        })
+    }
+    let failed = ""
+    let ran = if orders.len() == 0 { Vec<crucibled.win.Ran>.new() } else {
+        crucibled.win.run(orders, crucibled.win.Limits { milliseconds: patience, bytes: MOST, each: true }) catch {
+            crucibled.win.Refused { what, code } => {
+                failed = "$what failed with $code"
+                Vec<crucibled.win.Ran>.new()
+            },
+        }
+    }
+    let answers: Vec<Ran> = []
+    let next = 0u64
+    for at in 0..all.len() {
+        if missing[at] {
+            answers.push(.Missing)
+            continue
+        }
+        if failed != "" {
+            answers.push(.Failed("${all[at].program}: $failed"))
+            continue
+        }
+        let it = ran.get_view(next)
+        next += 1
+        let .Some(it) = it else { continue }
+        answers.push(if it.whole { .Said(crucibled.programs.Said { fine: it.code == 0, out: std.text.from_utf8_lossy(it.out.view_of()), errors: std.text.from_utf8_lossy(it.errors.view_of()) }) }
+            else if it.code == crucibled.win.TIMED_OUT { .Late } else { .Failed("${all[at].program} said too much") })
+    }
+    answers
+}
+
+/// The only thing it printed, if it was content.
+pub fn printed(ran: Ran) -> Option<str> { if ran is .Said(it) && it.fine && std.text.trim(it.out) != "" { .Some(std.text.trim(it.out)) } else { .None } }
+
+pub fn one(common: crucibled.common.Common, it: Start) -> Ran needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    for ran in move start(common, [it.clone()], PATIENCE) { return ran }
+    .Missing
+}
+
+/// Only `az` is a script on Windows.
+priv fn find(common: crucibled.common.Common, name: str) -> Option<str> needs { std.sys.Fs } {
+    if !std.text.ends_with(name, ".cmd") { return crucibled.programs.find(common.places, name) }
+    for it in common.places.path {
+        let folder = std.text.trim(it)
+        if !std.path.OsPath.from_str(folder).is_absolute() { continue }
+        if crucibled.agents.is_file("$folder\\$name") { return .Some("$folder\\$name") }
+    }
+    .None
+}
+
+/// A very large patch ends after a whole file.
+pub const LARGEST_PATCH: u64 = 4_000_000
+
+pub fn bounded(patch: str, most: u64) -> crucibled.scratch.Changes {
+    if patch.len() <= most { return crucibled.scratch.Changes { patch: patch.clone(), cut: false, apart: [] } }
+    // Where the last file begins that starts within the bound.
+    let end = most
+    while end > 0 && !(patch.byte(end - 1) == '\n' && begins(patch, end, "diff --git ")) { end -= 1 }
+    crucibled.scratch.Changes { patch: patch[0..end].clone(), cut: true, apart: [] }
+}
+
+priv fn begins(all: str, at: u64, with: str) -> bool {
+    if all.len() < at + with.len() { return false }
+    for i in 0..with.len() { if all.byte(at + i) != with.byte(i) { return false } }
+    true
+}
+
+test "a server is known by its name" {
+    for host in ["gitlab.com", "gitlab.work.org", "code.gitlab.work.org"] { assert by_name(host) == Option.Some(Kind.GitLab) }
+    for host in ["dev.azure.com", "ssh.dev.azure.com", "vs-ssh.visualstudio.com", "work.visualstudio.com"] { assert by_name(host) == Option.Some(Kind.Azure) }
+    for host in ["notgitlab.org", "dev.azure.com.evil.org", "bitbucket.org", "codeberg.org"] { assert by_name(host) is .None }
+}
+
+test "a very large patch ends after a whole file" {
+    let file = "diff --git a/a b/a\n+x\n"
+    let cut = bounded(std.text.repeat(file, 3), file.len() * 2 + 1)
+    assert cut.cut && cut.patch == std.text.repeat(file, 2)
+    assert !bounded(file, file.len()).cut && bounded(std.text.repeat(file, 2), 3).patch == ""
+}

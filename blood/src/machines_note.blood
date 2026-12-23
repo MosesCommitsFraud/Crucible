@@ -1,0 +1,69 @@
+/// What the agent of a thread is told when the user wants its work done on a machine. As in Rust
+/// (`apps/daemon/src/machines/note.rs`).
+namespace crucibled.machines
+
+/// After the user brought the work back.
+priv const BACK: str = "(Note from the app: work on this computer again, not on a machine chosen earlier in this conversation.)"
+
+/// What goes along with each message, so that no summary and no change of the agent loses it. `was_away` says that the
+/// agent may still think of a machine.
+pub fn note(all: Vec<Machine>, on: Option<crucibled.model.WorkOn>, was_away: bool) -> Option<str> {
+    if on is .Some(on) { .Some(away(on, all)) } else if was_away { .Some(BACK) } else { .None }
+}
+
+priv fn stop(name: str, why: str) -> str {
+    "(Note from the app: the user chose to work on $name, but $why. Tell them and stop. Do not do the work on this computer instead.)"
+}
+
+priv const UNKNOWN_THERE: str = "it is not in Crucible's settings under Machines any more"
+
+priv fn away(on: crucibled.model.WorkOn, all: Vec<Machine>) -> str {
+    let .Some(at) = all.find_index { it => it.id == on.machine } else { return stop(on.machine, UNKNOWN_THERE) }
+    let machine = all[at].clone()
+    let vm: Option<MachineVm> = if on.vm is .Some(id) { machine.vm(id) } else { .None }
+    if on.vm is .Some(_) && vm is .None { return stop(machine.name, UNKNOWN_THERE) }
+    let name = if vm is .Some(it) { it.name.clone() } else { machine.name.clone() }
+    if !machine.agents.run { return stop(name, "agents may not run commands on ${machine.name}, which the settings under Machines allow") }
+    let guest: Option<Guest> = if vm is .Some(it) { it.guest.clone() } else { .None }
+    if vm is .Some(_) && guest is .None { return stop(name, "it has no guest access in the settings under Machines") }
+    let windows = guest is .Some(it) && it.windows
+    let (target, named) = if vm is .Some(it) {
+        ("$name, a virtual machine with ${if windows { "Windows" } else { "Linux" }} on ${machine.name}", "machine \"${machine.id}\" and vm \"${it.id}\"")
+    } else { ("the machine $name", "machine \"${machine.id}\"") }
+    let start = if !machine.agents.power { "If it is off, ask the user to start it." }
+    else if vm is .None { "If it is off, start it with $WAKE." } else { "If it is off, start it with $WAKE and $VM_POWER." }
+    let screen = if machine.agents.control { " Use $SHOT and $USE when the work needs its screen, for example to try a program." } else { "" }
+    let (shell, long) = if windows { ("Windows PowerShell", "Invoke-CimMethod Win32_Process Create") } else { ("its login shell", "nohup") }
+    "(Note from the app: the user wants the work of this conversation done on $target. Treat it as your computer: run every command with $RUN, which uses $shell, and read and edit files with $READ and $WRITE, always with $named. Use the folder on this computer only to read the remote and the branch of its repository, and change nothing in it. Clone or pull that repository there, and commit and push from there when the user wants that. If a program that the work needs is missing there, ask the user before you install it. $start A command may take 60 seconds, or up to 600 if you say so. Start longer ones with $long, writing to a file, so that they go on by themselves.$screen If you do not have these tools, tell the user and stop.)"
+}
+
+priv fn told(machine: str, vm: Option<str>, agents: AgentAccess) -> str {
+    let guest = Guest { windows: true, user: .Some("anna") }
+    let vms: Vec<MachineVm> = [MachineVm { id: "win", name: "WIN", domain: "win", guest: .Some(guest) }, MachineVm { id: "bare", name: "BARE", domain: "bare" }]
+    let atlas = Machine { id: "atlas", name: "Atlas", ssh: SshWay { target: "atlas" }, vms, agents }
+    note([atlas], .Some(crucibled.model.WorkOn { machine: machine.clone(), vm: vm.clone() }), false) ?? ""
+}
+
+test "the agent works where the user wants it" {
+    let said = told("atlas", .None, AgentAccess { run: true })
+    assert std.text.contains(said, "the machine Atlas") && std.text.contains(said, "ask the user to start it")
+    assert std.text.contains(said, "nohup") && !std.text.contains(said, USE)
+    let said = told("atlas", .Some("win"), AgentAccess { see: true, run: true, power: true, control: true })
+    assert std.text.contains(said, "WIN, a virtual machine with Windows on Atlas") && std.text.contains(said, "vm \"win\"")
+    assert std.text.contains(said, VM_POWER) && std.text.contains(said, USE)
+}
+
+test "it stops where it may not work" {
+    let run = AgentAccess { run: true }
+    for (said, why) in [
+        (told("gone", .None, run), "gone, but it is not in"),
+        (told("atlas", .Some("gone"), run), "not in Crucible's settings"),
+        (told("atlas", .Some("bare"), run), "BARE, but it has no guest access"),
+        (told("atlas", .None, AgentAccess {}), "may not run commands on Atlas"),
+    ] { assert std.text.contains(said, why) && std.text.contains(said, "Tell them and stop") }
+}
+
+test "it is told that it came back" {
+    assert note([], .None, false) is .None
+    assert note([], .None, true) == Option.Some(BACK)
+}

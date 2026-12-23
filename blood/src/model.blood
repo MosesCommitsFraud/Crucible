@@ -1,0 +1,310 @@
+/// The records that clients see and the database keeps. They are spelled as in Rust (`crates/proto/src/model.rs`), and
+/// what cannot be set here yet is left out, for a reader fills that in.
+namespace crucibled.model
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Mode { ReadOnly, Supervised, AcceptEdits, Automatic, Full }
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum ThreadState { Active, Settled, Archived }
+
+/// A command that the user keeps for a project.
+@derive(std.Json, std.Eq)
+pub struct Action {
+    pub name: str = "",
+    pub command: str = "",
+    pub sign: str = "play",
+    @std.Json(omit_empty: true) pub keys: str = "",
+    @std.Json(omit_empty: true) pub page: str = "",
+    pub opens_page: bool = false,
+    pub on_worktree: bool = false,
+    pub first: bool = false,
+    pub on_settle: bool = false,
+    pub ends: bool = false,
+}
+
+/// Those with a sign that only a newer version knows get the usual one: it only says how they look.
+pub fn Action.known(all: Vec<Action>) -> Vec<Action> {
+    all.map({ it => Action { sign: match it.sign { "test" | "lint" | "configure" | "build" | "debug" => it.sign.clone(), _ => "play" }, ..it.clone() } })
+}
+
+/// Whether each has a command and a name of its own.
+pub fn Action.are_usable(all: [Action]) -> bool {
+    for i in 0..all.len() {
+        if std.text.trim(all[i].name) == "" || std.text.trim(all[i].command) == "" { return false }
+        for j in 0..i { if all[j].name == all[i].name { return false } }
+    }
+    true
+}
+
+/// How a new worktree of a project is made ready.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Setup {
+    @std.Json(omit_empty: true) pub setup: str = "",
+    @std.Json(omit_empty: true, default: true) pub copy: Vec<str>,
+    @std.Json(omit_empty: true) pub cleanup: str = "",
+}
+
+pub fn Setup.is_empty(s: Setup) -> bool { s.setup == "" && s.copy.len() == 0 && s.cleanup == "" }
+
+/// What a project is recognised by.
+@derive(std.Json, std.Eq)
+@std.Json(tag: "kind", rename_all: "snake_case")
+pub enum Icon { Icon { name: str, color: str }, Letters { text: str, color: str }, Emoji { emoji: str }, File { path: str } }
+
+priv fn is_word(it: str) -> bool {
+    if it.len() == 0 || it.len() > 60 { return false }
+    let bytes: [u8] = it
+    for b in bytes { if !(b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '-') { return false } }
+    true
+}
+
+priv fn is_short(it: str, most: u64) -> bool { it.len() <= most && std.text.trim(it) != "" }
+
+/// Whether something can be drawn of it.
+pub fn Icon.is_usable(i: Icon) -> bool {
+    match i {
+        .Icon { name, color } => is_word(name) && is_word(color),
+        .Letters { text, color } => is_short(text, 16) && is_word(color),
+        .Emoji { emoji } => is_short(emoji, 64),
+        .File { path } => is_short(path, 4096),
+    }
+}
+
+/// A folder from elsewhere whose repository belongs to a project.
+@derive(std.Json, std.Eq)
+pub struct Folder { pub path: str, pub name: str }
+
+/// So many of them a project can have.
+priv const MOST_FOLDERS: u64 = 128
+
+pub fn Folder.are_usable(all: [Folder]) -> bool {
+    if all.len() > MOST_FOLDERS { return false }
+    for i in 0..all.len() {
+        let name = std.text.trim(all[i].name)
+        if std.text.trim(all[i].path) == "" || name == "" || std.text.char_count(name) > 128 { return false }
+        for j in 0..i { if all[j].path == all[i].path { return false } }
+    }
+    true
+}
+
+@derive(std.Json, std.Eq)
+pub struct Project {
+    pub id: str,
+    pub name: str,
+    pub root: str,
+    pub trusted: bool = false,
+    /// Tells the trusted folder from another one that takes its place.
+    @std.Json(omit_empty: true) pub folder: Option<str>,
+    pub keep_builds: bool = false,
+    @std.Json(omit_empty: true, default: true) pub actions: Vec<Action>,
+    pub own_actions: bool = false,
+    @std.Json(omit_empty: true) pub setup: Option<Setup>,
+    @std.Json(omit_empty: true) pub icon: Option<Icon>,
+    @std.Json(omit_empty: true, default: true) pub tracked: Vec<Folder>,
+    pub pinned: bool = false,
+    pub archived: bool = false,
+}
+
+/// A message that waits for the running turn to end.
+@derive(std.Json, std.Eq)
+pub struct Queued {
+    pub turn: str,
+    pub text: str,
+    @std.Json(omit_empty: true, default: true) pub attachments: Vec<Attachment>,
+    /// In a session that knows nothing of what was said before.
+    pub fresh: bool = false,
+}
+
+/// The files of a thread from before one of its turns.
+@derive(std.Json, std.Eq)
+pub struct Origin { pub thread: str, pub turn: str }
+
+/// What is known of a watched pull request.
+@derive(std.Json, std.Eq)
+pub struct Watching {
+    /// What its agent was told already, such as `check:<name>:<commit>`.
+    @std.Json(default: true) pub told: Vec<str>,
+    /// Remarks up to then were there when watching began, or were told.
+    pub since: u64 = 0,
+}
+
+/// A machine the user looks after, or a virtual one that runs on it, by their ids.
+@derive(std.Json, std.Eq)
+pub struct WorkOn { pub machine: str, @std.Json(omit_empty: true) pub vm: Option<str> }
+
+/// A pull request or an issue that has to do with a thread.
+@derive(std.Json, std.Eq)
+pub struct Linked {
+    /// The one it is shown in.
+    pub project: str,
+    /// As it was when somebody last looked: `{"pull":…}` or `{"issue":…}`.
+    @std.Json(raw: true) pub item: str,
+    pub at: u64 = 0,
+}
+
+/// What tells linked ones apart.
+@derive(std.Json, std.Eq)
+pub struct LinkKey { pub project: str, pub issue: bool, pub number: u64 }
+
+pub fn Linked.key(l: Linked) -> LinkKey fails { std.json.Bad } {
+    let it = std.json.Cursor.new(l.item)
+    if it.opt_field("issue")? is .Some(issue) { return LinkKey { project: l.project.clone(), issue: true, number: issue.field("number")?.as_u64()? } }
+    LinkKey { project: l.project.clone(), issue: false, number: it.field("pull")?.field("number")?.as_u64()? }
+}
+
+/// The user went back to before this turn. What is left ends at `to`, if anything is left.
+@derive(std.Json, std.Eq)
+pub struct Rewound { pub turn: str, @std.Json(omit_empty: true) pub to: Option<Point> }
+
+/// Where a thread went. Until the other computer confirmed it, it is locked here and there.
+@derive(std.Json, std.Eq)
+pub struct Gone { pub id: str, pub to: Option<str> }
+
+/// Where a thread came from.
+@derive(std.Json, std.Eq)
+pub struct Came {
+    pub id: str,
+    pub from: str,
+    /// Whether the computer it came from gave it up. Until then nothing happens in it.
+    pub open: bool = false,
+    /// What happened there, for the agent to be told with the next message.
+    @std.Json(omit_empty: true) pub story: Option<str>,
+}
+
+/// What happened in a thread since it branched off.
+@derive(std.Json, std.Eq)
+pub struct Merged { pub from: str, pub title: str, pub story: str }
+
+@derive(std.Json, std.Eq)
+pub struct Thread {
+    pub id: str,
+    pub project: Option<str>,
+    pub title: str,
+    /// The provider account it runs with.
+    pub account: str,
+    pub model: Option<str>,
+    pub effort: Option<str>,
+    @std.Json(omit_empty: true, default: true) pub extras: std.Map<str, str>,
+    pub mode: Mode = Mode.Supervised,
+    pub workdir: str,
+    /// The branch of its own worktree, and where that one starts.
+    pub branch: Option<str>,
+    pub base: Option<str>,
+    /// Whose files it started with, instead of those of a branch.
+    @std.Json(omit_empty: true) pub origin: Option<Origin>,
+    /// Whether it starts at what the server has, if that was said for this thread.
+    @std.Json(omit_empty: true) pub remote: Option<bool>,
+    pub state: ThreadState = ThreadState.Active,
+    pub pinned: bool = false,
+    /// Its pull request is watched, and what fails or is said there goes to its agent.
+    @std.Json(omit_empty: true) pub watching: Option<Watching> = Option.None,
+    pub snoozed_until: Option<u64>,
+    /// Whether it goes on once the limit starts over that stopped this turn, as `["<turn>",true]`.
+    @std.Json(omit_empty: true, raw: true) pub resumes: str = "",
+    /// It never settles on its own.
+    pub stays: bool = false,
+    /// When the user last brought it back from the settled or archived ones.
+    pub revived: Option<u64>,
+    /// When it was settled or archived, unless that was undone.
+    pub settled: Option<u64>,
+    pub restored: bool = false,
+    /// It works in another folder than before, and the agent does not know yet.
+    pub moved: bool = false,
+    /// What it has to do with, besides the pull request of its branch.
+    @std.Json(omit_empty: true) pub links: Vec<Linked> = [],
+    /// Where the user wants its work done, unless that is here.
+    @std.Json(omit_empty: true) pub work_on: Option<WorkOn> = Option.None,
+    /// It worked on a machine before, and its agent may still think of that.
+    pub was_away: bool = false,
+    /// Turns whose saved files the user wants to keep for good.
+    @std.Json(omit_empty: true, default: true) pub kept: Vec<str>,
+    /// Finished since the user last looked.
+    pub unread: bool = false,
+    @std.Json(default: true) pub queue: Vec<Queued>,
+    /// The provider's own session, to resume it.
+    pub native: Option<str>,
+    @std.Json(omit_empty: true, default: true) pub background: Vec<Background>,
+    @std.Json(omit_empty: true) pub goal: Option<Goal>,
+    /// Where its next session branches off, as long as it has none of its own.
+    @std.Json(omit_empty: true) pub from: Option<Point>,
+    @std.Json(omit_empty: true) pub rewound: Option<Rewound> = Option.None,
+    /// It began beside this thread, as a side chat that is shown there and not listed on its own.
+    @std.Json(omit_empty: true) pub side: Option<str> = Option.None,
+    /// Its files may hold work from messages it does not know, and the agent was not told yet.
+    pub ahead: bool = false,
+    /// Its session could not be continued, and the next one is told what was said.
+    pub lost: bool = false,
+    /// What went on in the background when a session ended by itself.
+    @std.Json(omit_empty: true, default: true) pub dropped: Vec<Background>,
+    @std.Json(omit_empty: true) pub gone: Option<Gone> = Option.None,
+    @std.Json(omit_empty: true) pub came: Option<Came> = Option.None,
+    /// The thread it branched off from, unless it is a side chat of that one.
+    @std.Json(omit_empty: true) pub forked: Option<str> = Option.None,
+    /// What was brought back from threads that branched off here, and the agent was not told yet.
+    @std.Json(omit_empty: true) pub merged: Vec<Merged> = [],
+    /// The branch its folder was on when it last worked there, if it has none of its own.
+    @std.Json(omit_empty: true) pub ran_on: Option<str>,
+    /// When it was brought in from the records of the agent's program, where it began.
+    @std.Json(omit_empty: true) pub brought: Option<u64> = Option.None,
+    pub generation: u64 = 0,
+    pub created: u64,
+    pub updated: u64,
+}
+
+/// What happened, in the order it is told to clients and kept.
+pub enum Event {
+    Project(Project),
+    ProjectRemoved { id: str },
+    Terms(crucibled.overview.Terms),
+    Defaults(crucibled.overview.Defaults),
+    Trees(crucibled.overview.Trees),
+    Repos(crucibled.overview.Repos),
+    Thread(Thread),
+    ThreadRemoved { id: str },
+    Turn(Turn),
+    Item(Item),
+    /// More text for a text, a thought or a tool's output.
+    Append { thread: str, item: str, text: str },
+    /// The agent never read this message. It waits in the queue again.
+    Unsaid { thread: str, item: str },
+    /// This turn and all after it no longer belong to the conversation.
+    Cut { thread: str, turn: str },
+    RequestOpened(Request),
+    RequestClosed { thread: str, request: str },
+}
+
+@derive(std.Json)
+priv struct More { thread: str, item: str, text: str }
+
+/// The event as JSON, and the record in it alone.
+pub struct Written { pub event: str, pub record: str }
+
+priv fn named(name: str, record: str) -> Written {
+    Written { event: "{\"event\":\"$name\",\"data\":$record}", record: record.clone() }
+}
+
+pub fn Event.write(e: Event) -> Written {
+    match e {
+        .Project(it) => named("project", std.json.encode(it)),
+        .ProjectRemoved { id } => named("project_removed", std.json.encode(id)),
+        .Terms(it) => named("terms", std.json.encode(it)),
+        .Defaults(it) => named("defaults", std.json.encode(it)),
+        .Trees(it) => named("trees", std.json.encode(it)),
+        .Repos(it) => named("repos", std.json.encode(it)),
+        .Thread(it) => named("thread", std.json.encode(it)),
+        .ThreadRemoved { id } => named("thread_removed", std.json.encode(id)),
+        .Turn(it) => named("turn", std.json.encode(it)),
+        .Item(it) => named("item", it.write()),
+        .Append { thread, item, text } => named("append", std.json.encode(More { thread: thread.clone(), item: item.clone(), text: text.clone() })),
+        .Unsaid { thread, item } => named("unsaid", "{\"thread\":\"$thread\",\"item\":\"$item\"}"),
+        .Cut { thread, turn } => named("cut", "{\"thread\":\"$thread\",\"turn\":\"$turn\"}"),
+        .RequestOpened(it) => named("request_opened", it.write()),
+        .RequestClosed { thread, request } => named("request_closed", "{\"thread\":\"$thread\",\"request\":\"$request\"}"),
+    }
+}
+
+/// An id as it is always written, whichever way it came.
+pub fn id(text: str) -> str fails { std.Malformed } { std.Uuid.parse(text)?.text() }

@@ -1,0 +1,190 @@
+/// `crucible`: asks the daemon from the command line. It speaks the same protocol as the app and never starts a daemon on
+/// its own. As in Rust (`apps/cli`).
+namespace crucibled.cli
+
+priv const HELP: str = "Usage: crucible <command>\n\n  status [--json]     Show whether the daemon runs and what it is doing\n  logs [--lines <n>]  Show the end of the daemon's log (default: 50)\n  storage [--json]    Show the build folders of all projects and worktrees\n  storage clean <path>\n                      Delete one of them; the next build takes longer\n  stop                Stop the daemon; running turns are interrupted\n  mcp                 Serve Crucible's own tools to an agent over MCP (stdio);\n                      only for agents that Crucible started\n\nThe daemon of another data folder is reached with CRUCIBLE_DATA."
+
+/// The exit code when the daemon does not run, so that scripts can tell it from an error.
+priv const NOT_RUNNING: u8 = 3
+/// In milliseconds.
+priv const PATIENCE: u64 = 10_000
+/// Hundreds of gigabytes in small files take their time.
+priv const MEASURING: u64 = 1_800_000
+
+@derive(std.Eq, std.Show)
+enum Action { Help, Version, Status { json: bool }, Logs { lines: u32 }, Storage { json: bool }, Clean { path: str }, Stop, Mcp }
+
+/// What is wrong, for the one who typed it.
+struct Mistake { why: str }
+
+/// `path` in [[Action.Clean]] is as it was typed.
+fn read(arguments: Vec<str>) -> Action fails { Mistake } {
+    let count = arguments.len()
+    if count == 0 { return .Help }
+    let first = arguments[0].clone()
+    if count == 1 {
+        match first {
+            "help" | "--help" | "-h" => return .Help,
+            "--version" | "-V" => return .Version,
+            "status" => return .Status { json: false },
+            "logs" => return .Logs { lines: 50 },
+            "storage" => return .Storage { json: false },
+            "stop" => return .Stop,
+            "mcp" => return .Mcp,
+            _ => (),
+        }
+    }
+    if count == 2 && arguments[1] == "--json" {
+        if first == "status" { return .Status { json: true } }
+        if first == "storage" { return .Storage { json: true } }
+    }
+    if count == 3 && first == "logs" && (arguments[1] == "--lines" || arguments[1] == "-n") { return .Logs { lines: number(arguments[2])? } }
+    if count == 3 && first == "storage" && arguments[1] == "clean" { return .Clean { path: arguments[2].clone() } }
+    fail Mistake { why: "unknown command: ${std.text.join(arguments, " ")}\n\n$HELP" }
+}
+
+priv fn number(text: str) -> u32 fails { Mistake } {
+    let digits: view str = if text.len() > 1 && text.starts_with("+") { text[1..] } else { text }
+    let wrong = "cannot parse integer from empty string"
+    if digits.len() > 0 {
+        let sum = 0u64
+        wrong = ""
+        for i in 0..digits.len() {
+            let byte = digits.byte(i)
+            if byte < '0' || byte > '9' {
+                wrong = "invalid digit found in string"
+                break
+            }
+            sum = std.num.min(sum * 10 + (byte - '0').to_u64(), 1 << 32)
+        }
+        if wrong == "" && sum < 1 << 32 { return sum.to_u32() }
+        if wrong == "" { wrong = "number too large to fit in target type" }
+    }
+    fail Mistake { why: "\"$text\" is not a number of lines: $wrong" }
+}
+
+/// The program, which ends with what this returns.
+pub fn start(arguments: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Clock, crucibled.win.Sys } {
+    try { run(arguments)? } catch {
+        Mistake { why } => complain(why),
+        crucibled.caller.Failed { message, .. } => complain(message),
+        crucibled.win.Refused { what, code } => complain("$what failed with $code"),
+        // Nobody listens any more, or what the daemon said is not what it says.
+        std.sys.IoError { .. } => 1,
+        std.json.Bad { .. } => complain("the daemon gave an unexpected answer"),
+    }
+}
+
+priv fn complain(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("crucible: $why")
+    1
+}
+
+/// The address of the daemon that is meant.
+priv fn endpoint() -> str needs { std.sys.Env, crucibled.win.Sys } fails { Mistake, crucibled.win.Refused } {
+    let named = std.sys.Env.var(crucibled.profile.DATA) ?? ""
+    let folder = if named != "" { crucibled.win.absolute(named)? } else {
+        // A relative path would depend on where the program was started.
+        let base = std.sys.Env.var("LOCALAPPDATA") ?? ""
+        if !std.path.OsPath.from_str(base).is_absolute() { base = "${std.sys.Env.var("USERPROFILE") ?? ""}\\AppData\\Local" }
+        if !std.path.OsPath.from_str(base).is_absolute() { fail Mistake { why: "this system has no folder for application data" } }
+        "$base\\Crucible"
+    }
+    crucibled.profile.endpoint(crucibled.profile.written(folder))
+}
+
+priv fn run(arguments: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Clock, crucibled.win.Sys } fails { Mistake, crucibled.caller.Failed, crucibled.win.Refused, std.sys.IoError, std.json.Bad } {
+    let action = read(arguments)?
+    let (call, fields, patience): (str, Vec<(str, str)>, u64) = match action {
+        .Help => {
+            std.sys.Stdio.write_out("$HELP\n")?
+            return 0
+        }
+        .Version => {
+            std.sys.Stdio.write_out("crucible ${crucibled.VERSION}\n")?
+            return 0
+        }
+        .Mcp => {
+            serve(endpoint()?)?
+            return 0
+        }
+        .Status { .. } => ("status", [], PATIENCE),
+        .Logs { lines } => ("logs", [("lines", "$lines")], PATIENCE),
+        .Storage { .. } => ("storage", [], MEASURING),
+        .Clean { path } if path == "" => fail Mistake { why: "cannot make an empty path absolute" },
+        .Clean { path } => ("clean_storage", [("path", std.json.encode(crucibled.win.absolute(path)?))], MEASURING),
+        .Stop => ("shutdown", [], PATIENCE),
+    }
+    let caller = crucibled.caller.Caller.new(endpoint()?, "crucible")?
+    defer { caller.close() }
+    let said = caller.call(call, fields, .Some(patience)) catch { crucibled.caller.Failed { how, message } => {
+        if how != .Lost { fail crucibled.caller.Failed { how, message } }
+        std.sys.Stdio.eprintln("The daemon is not running.")
+        return NOT_RUNNING
+    } }
+    std.sys.Stdio.write_out(told(action, said, std.sys.Clock.wall().ns.to_u64() / 1_000_000)?)?
+    0
+}
+
+@derive(std.Json)
+struct Status {
+    version: str, pid: u32, started: u64, threads: u32, active_turns: u32, open_requests: u32,
+    @std.Json(default) terminals: u32, @std.Json(default) agents_paused: bool, @std.Json(default) tasks_at_once: u32, @std.Json(default) held: u32,
+}
+
+/// What is printed for an answer.
+fn told(action: Action, said: str, now: u64) -> str fails { std.json.Bad } {
+    match action {
+        .Status { json } => {
+            let status = std.json.decode<Status>(said)?
+            if json { "${std.json.encode_pretty(status)}\n" } else { describe(status, now) }
+        }
+        .Logs { .. } => {
+            let doc = std.json.Doc.parse(said)?
+            let all = ""
+            for line in crucibled.speech.strings(doc.root(), "lines") { all.push("$line\n") }
+            all
+        }
+        .Storage { json } => {
+            let folders = std.json.decode<Folders>(said)?.folders
+            if json { "${std.json.encode_pretty(folders)}\n" } else { list(folders) }
+        }
+        .Clean { .. } => {
+            let doc = std.json.Doc.parse(said)?
+            "Deleted, ${size(crucibled.speech.number(doc.root(), "bytes"))} are free again.\n"
+        }
+        _ => "The daemon is stopping.\n",
+    }
+}
+
+fn describe(status: Status, now: u64) -> str {
+    let minutes = now.saturating_sub(status.started) / 60_000
+    let (days, hours) = (minutes / 1440, minutes / 60 % 24)
+    let uptime = if days > 0 { "$days d $hours h" } else if hours > 0 { "$hours h ${minutes % 60} min" } else { "$minutes min" }
+    "crucibled ${status.version} (pid ${status.pid}), running for $uptime\nThreads:        ${status.threads}\nActive turns:   ${status.active_turns}\nOpen requests:  ${status.open_requests}\nTerminals:      ${status.terminals}\n"
+}
+
+@derive(std.Json)
+priv struct Folders { folders: Vec<crucibled.storage.BuildFolder> }
+
+priv const SPACE: std.text.Char = std.text.Char(32)
+
+fn list(folders: Vec<crucibled.storage.BuildFolder>) -> str {
+    let (lines, total) = ("", 0u64)
+    for it in folders {
+        total += it.bytes
+        let kept = if it.kept is .Some(why) { "  (stays: ${why.message})" } else { "" }
+        std.text.push_pad_start(mut lines, size(it.bytes), 10, SPACE)
+        lines.push("  ${it.path}$kept\n")
+    }
+    std.text.push_pad_start(mut lines, size(total), 10, SPACE)
+    lines.push("  in ${folders.len()} build folders\n")
+    lines
+}
+
+/// With one digit behind the point.
+fn size(bytes: u64) -> str {
+    let (unit, name): (u64, str) = if bytes >= 1_000_000_000 { (1_000_000_000, "GB") } else { (1_000_000, "MB") }
+    let tenths = (bytes * 10 + unit / 2) / unit
+    "${tenths / 10}.${tenths % 10} $name"
+}

@@ -1,0 +1,212 @@
+/// What the updates of a session say: the answer, its thoughts, the calls and the plan. As in Rust
+/// (`crates/acp/src/translate.rs`).
+namespace crucibled.acp
+
+/// Ends the part that is being written.
+fn Acp.close(mut c: Acp) {
+    let it = std.mem.replace(mut c.writing, Writing { message: .None })
+    if it.id != "" && it.thinking { c.say(crucibled.state.Heard.Item { id: it.id, kind: .Thinking { text: it.thought, done: true } }) }
+}
+
+priv fn Acp.write(mut c: Acp, update: std.json.DocNode, thinking: bool, mut ids: crucibled.model.Ids) {
+    let more = word(update, ["content", "text"])
+    if more == "" { return }
+    let message = one(update, "messageId")
+    if c.writing.id != "" && c.writing.thinking == thinking && c.writing.message == message {
+        if thinking { c.writing.thought.push(more) }
+        c.say(crucibled.state.Heard.Append { id: c.writing.id.clone(), text: more })
+        return
+    }
+    c.close()
+    let id = ids.next()
+    c.writing = Writing { id: id.clone(), message, thinking, thought: if thinking { more.clone() } else { "" } }
+    c.say(crucibled.state.Heard.Item { id, kind: if thinking { .Thinking { text: more, done: false } } else { .Text { text: more } } })
+}
+
+fn Acp.update(mut c: Acp, update: std.json.DocNode, mut ids: crucibled.model.Ids) {
+    let seen = c.agent.see(update)
+    match seen.news {
+        .None => (),
+        .Started => { c.began = true },
+        .Prompt { name } => { c.point = .Some(name.clone()) },
+        .Read { name } => {
+            if (c.unread.find_index { it => it.name == Option.Some(name.clone()) }) is .Some(at) { let _ = c.unread.try_remove(at) } else { c.read.push(name.clone()) }
+        },
+        .Done { all } => { for it in all { c.done(it, mut ids) } },
+    }
+    if seen.whose == .Nobody { return }
+    if seen.instead is .Some(text) {
+        let doc = parsed(text)
+        c.take(doc.root(), seen.whose, mut ids)
+    } else { c.take(update, seen.whose, mut ids) }
+}
+
+priv fn Acp.take(mut c: Acp, update: std.json.DocNode, whose: Whose, mut ids: crucibled.model.Ids) {
+    let kind = word(update, ["sessionUpdate"])
+    match kind {
+        "usage_update" => {
+            c.spent(update)
+            if c.woken() { c.finish(if c.interrupted { .Stopped } else { .Finished }, mut ids) }
+            return
+        },
+        "available_commands_update" => {
+            let all = c.skills(update.get("availableCommands"))
+            c.say(crucibled.state.Heard.Skills { all })
+            return
+        },
+        "config_option_update" | "current_mode_update" => {
+            c.changed(update, mut ids)
+            return
+        },
+        _ => (),
+    }
+    let call = word(update, ["toolCallId"])
+    if kind == "tool_call_update" && (c.beyond.find_index { it => it.id == call }) is .Some(at) {
+        let status = word(update, ["status"])
+        if status == "completed" || status == "failed" {
+            let _ = c.beyond.try_remove(at)
+            c.say(crucibled.state.Heard.Background { tasks: c.beyond.clone() })
+        }
+        return
+    }
+    let begins = kind == "agent_message_chunk" || kind == "agent_thought_chunk" || kind == "tool_call"
+    if begins { c.rouse(mut ids) }
+    // Also what `session/load` repeats.
+    if c.idle() { return }
+    if begins || kind == "tool_call_update" || kind == "plan" { c.work() }
+    if kind == "tool_call" || kind == "tool_call_update" {
+        c.call(update, whose, mut ids)
+        return
+    }
+    // What a subagent says is for the agent, which gets its last word with the call.
+    if whose != .Own { return }
+    match kind {
+        "agent_message_chunk" => c.write(update, false, mut ids),
+        "agent_thought_chunk" => c.write(update, true, mut ids),
+        "plan" => {
+            c.close()
+            if c.plan == "" { c.plan = ids.next() }
+            c.say(crucibled.state.Heard.Item { id: c.plan.clone(), kind: .Tool(checklist(update.get("entries"))) })
+        },
+        _ => (),
+    }
+}
+
+/// What a call began is through, during its turn or after it.
+fn Acp.done(mut c: Acp, done: Done, mut ids: crucibled.model.Ids) {
+    if (c.beyond.find_index { it => it.id == done.call }) is .Some(at) {
+        let _ = c.beyond.try_remove(at)
+        c.say(crucibled.state.Heard.Background { tasks: c.beyond.clone() })
+        return
+    }
+    if (c.calls.find_index { it => it.name == done.call }) is .None { return }
+    let output = if done.output is .Some(it) { ",\"content\":${content_of(it)}" } else { "" }
+    let doc = parsed("{\"toolCallId\":${std.json.encode(done.call)},\"status\":\"${if done.failed { "failed" } else { "completed" }}\"$output}")
+    c.call(doc.root(), .Own, mut ids)
+}
+
+priv fn Acp.spent(mut c: Acp, update: std.json.DocNode) {
+    if count_at(update, ["used"]) is .Some(used) {
+        let size = count_at(update, ["size"]) ?? 0
+        let context = crucibled.model.Context { used, size: if size > 0 { .Some(size) } else { .None }, compacts: .None }
+        c.context = .Some(context)
+        c.say(crucibled.state.Heard.Context(context))
+    }
+    if word(update, ["cost", "currency"]) == "USD" && update.get("cost") is .Some(cost) && cost.get("amount") is .Some(amount) && amount.as_f64() is .Some(amount) {
+        // What an earlier process spent on this session is not this turn's.
+        if !c.open { c.before = amount }
+        c.cost = amount
+    }
+}
+
+/// The call of this name, once an update of it was read.
+fn Acp.call(mut c: Acp, update: std.json.DocNode, whose: Whose, mut ids: crucibled.model.Ids) {
+    if c.agent.tidy(update) is .Some(text) {
+        let doc = parsed(text)
+        c.called(doc.root(), whose, mut ids)
+    } else { c.called(update, whose, mut ids) }
+}
+
+priv fn Acp.called(mut c: Acp, update: std.json.DocNode, whose: Whose, mut ids: crucibled.model.Ids) {
+    let name = word(update, ["toolCallId"])
+    let known = c.calls.find_index { it => it.name == name }
+    // The plan says the same.
+    if update.get("rawInput") is .Some(input) && input.get("todos") is .Some(todos) && todos.is_array() {
+        if known is .Some(at) {
+            let tool = c.calls[at].tool.clone()
+            tool.class = .Todo
+            tool.state = .Done
+            c.say(crucibled.state.Heard.Item { id: c.calls[at].id.clone(), kind: .Tool(tool) })
+            let _ = c.calls.try_remove(at)
+        }
+        return
+    }
+    let parent: Option<str> = .None
+    if whose is .Child { child } {
+        for (of, call) in c.children { if of == child { parent = .Some(call.clone()) } }
+    } else {
+        // What follows belongs below the call.
+        c.close()
+    }
+    let at = known ?? c.calls.len()
+    if known is .None {
+        let tool = crucibled.model.Tool {
+            call: name.clone(), name: "", class: .Other, title: "", input: "null", output: "", diff: .None, state: .Running, parent,
+        }
+        c.calls.push(Call { name: name.clone(), id: ids.next(), tool, touched: Touched.new() })
+    }
+    c.calls[at].touched.add(update)
+    let tool = c.calls[at].tool.clone()
+    fill(mut tool, update, c.spec.workdir)
+    if whose is .Starts { child } {
+        c.children.retain { it => it.0 != child }
+        c.children.push((child.clone(), name.clone()))
+        tool.class = .Task
+    }
+    c.agent.correct(mut tool, update)
+    if c.interrupted && tool.state == .Failed { tool.state = .Cancelled }
+    let all = pictures(update)
+    let more = all.len() > 0
+    if more { c.say(crucibled.state.Heard.Pictures { call: name, all }) }
+    if !more && is_same(tool, c.calls[at].tool) && known is .Some(_) { return }
+    // A new one of which nothing is said yet is no news either.
+    if !more && known is .None && is_same(tool, blank(tool)) { return }
+    c.calls[at].tool = tool.clone()
+    c.say(crucibled.state.Heard.Item { id: c.calls[at].id.clone(), kind: .Tool(tool) })
+}
+
+priv fn blank(t: crucibled.model.Tool) -> crucibled.model.Tool {
+    crucibled.model.Tool { call: t.call.clone(), name: "", class: .Other, title: "", input: "null", output: "", diff: .None, state: .Running, parent: t.parent.clone() }
+}
+
+fn Acp.skills(c: Acp, commands: Option<std.json.DocNode>) -> Vec<crucibled.model.Skill> {
+    let all: Vec<crucibled.model.Skill> = []
+    let .Some(commands) = commands else { return all }
+    if !commands.is_array() { return all }
+    for i in 0..commands.len() {
+        let .Some(it) = commands.at(i) else { continue }
+        let .Some(name) = one(it, "name") else { continue }
+        // The user finds that one under its own name.
+        if "/$name" == crucibled.state.COMPACT || c.agent.hides(name) { continue }
+        all.push(crucibled.model.Skill { text: "/$name", name, detail: word(it, ["description"]), source: .None })
+    }
+    all
+}
+
+/// The steps the agent plans to take, as one entry that changes.
+fn checklist(entries: Option<std.json.DocNode>) -> crucibled.model.Tool {
+    let lines: Vec<str> = []
+    let title: Option<str> = .None
+    if entries is .Some(entries) && entries.is_array() {
+        for i in 0..entries.len() {
+            let .Some(it) = entries.at(i) else { continue }
+            let status = word(it, ["status"])
+            let content = word(it, ["content"])
+            if status == "in_progress" && title is .None { title = .Some(content.clone()) }
+            lines.push("- [${match status { "completed" => "x", "in_progress" => "~", _ => " " }}] $content")
+        }
+    }
+    crucibled.model.Tool {
+        call: "plan", name: "Plan", class: .Todo, title: title ?? "", input: "null", output: std.text.join(lines, "\n"), diff: .None, state: .Done, parent: .None,
+    }
+}

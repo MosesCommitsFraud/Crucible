@@ -1,0 +1,635 @@
+/// The language of OpenCode 2: each session has a server of its own, `opencode serve`, which is asked over HTTP and tells
+/// what happens as a stream of events (see [[crucibled.serving]]). As in Rust (`crates/opencode`). Version 1 speaks the
+/// Agent Client Protocol instead.
+namespace crucibled.opencode
+
+pub const NAME: str = "OpenCode"
+/// Who the daemon is for the server, and what the server reads the password from.
+pub const LOGIN: str = "opencode"
+pub const PASSWORD: str = "OPENCODE_PASSWORD"
+
+/// Whether this version still has the old server.
+pub fn is_first(version: str) -> bool {
+    let first = std.text.split(version, ".")[0].clone()
+    first == "0" || first == "1"
+}
+
+fn serves() -> Vec<str> { ["serve", "--hostname=127.0.0.1", "--port=0"] }
+
+pub fn arguments(spec: crucibled.speech.Spec) -> Vec<str> { if is_first(spec.around.version) { ["acp"] } else { serves() } }
+
+/// What it finds in its environment besides the usual, as `NAME=value`.
+pub fn environment(spec: crucibled.speech.Spec) -> Vec<str> {
+    if !is_first(spec.around.version) { return around(spec.around.local) }
+    let (name, value) = first_rules(spec.mode)
+    if name == CONTENT { return offered(spec.around.local, value) }
+    let all = offered(spec.around.local, "")
+    all.push("$name=$value")
+    all
+}
+
+/// The same for any server of version 2.
+fn around(local: crucibled.speech.Local) -> Vec<str> {
+    let all = offered(local, "")
+    // Another way to set the password.
+    all.push("-OPENCODE_SERVER_PASSWORD")
+    all
+}
+
+/// The most that is kept of sessions nobody knows yet.
+priv const STRANGERS: u64 = 1024
+
+/// What an answer is about.
+enum About {
+    /// The session is made, found or branched off.
+    Session,
+    /// The latest messages of the session to branch off from. The value is the user's message after them.
+    Before { next: str },
+    /// The session cannot go on without it.
+    Setting,
+    /// It can go on, if worse.
+    Extra,
+    Commands,
+    Skills,
+    Models,
+    /// Which of these models the server takes by itself.
+    Default { models: Vec<crucibled.speech.Model> },
+    Servers,
+    Prompt,
+    /// Runs until the turn it starts is over.
+    Command,
+    Interrupt,
+    /// A form took this answer, or not.
+    Form { path: str },
+    Nothing,
+}
+
+/// The turn the user waits for. `message` is the name its message goes by, which a command has not.
+struct Turn { message: str, taken: bool }
+
+/// Something the user is asked. `path` is where the answer goes.
+priv struct Asked { native: str, id: str, session: str, path: str, form: bool, fields: Vec<Field>, call: str }
+
+priv struct Writing { name: str, id: str, text: str, thinking: bool }
+
+priv struct Call { session: str, name: str, id: str, tool: crucibled.model.Tool }
+
+/// The session of a subagent, and the call that began it.
+priv struct Child { session: str, call: str }
+
+pub struct OpenCode {
+    spec: crucibled.speech.Spec,
+    priv now: u64,
+    priv last: u64,
+    priv asked: Vec<(u64, About)>,
+    /// It listens to the server and heard something, so nothing said from now on can be missed.
+    priv begun: bool,
+    native: Option<str>,
+    /// What has to be answered before the first message.
+    settings: Vec<u64>,
+    ready: bool,
+    early: Vec<crucibled.speech.Prompt>,
+    priv turn: Option<Turn>,
+    /// The turn the agent began by itself.
+    priv own: Option<str>,
+    /// The agent is at work.
+    running: bool,
+    interrupted: bool,
+    priv writing: Vec<Writing>,
+    priv calls: Vec<Call>,
+    priv children: Vec<Child>,
+    /// What came from sessions nobody knows yet: the session and the event.
+    priv strangers: Vec<(str, str)>,
+    priv plan: Option<str>,
+    priv trouble: Option<str>,
+    priv requests: Vec<Asked>,
+    /// Calls the user did not allow.
+    priv declined: Vec<str>,
+    priv background: Vec<crucibled.model.Background>,
+    priv used: crucibled.model.Usage,
+    priv context: Option<crucibled.model.Context>,
+    /// How much each model can hold.
+    windows: Vec<(str, u64)>,
+    priv model: str,
+    /// The last message of the agent.
+    priv said: Option<str>,
+    commands: Vec<crucibled.model.Skill>,
+    /// With the id each goes by.
+    skills: Vec<(str, crucibled.model.Skill)>,
+}
+
+pub fn OpenCode.new(spec: crucibled.speech.Spec) -> OpenCode {
+    OpenCode {
+        spec: spec.clone(), now: 0, last: 0, asked: [], begun: false, native: .None, settings: [], ready: false, early: [], turn: .None, own: .None, running: false,
+        interrupted: false, writing: [], calls: [], children: [], strangers: [], plan: .None, trouble: .None, requests: [], declined: [], background: [],
+        used: crucibled.model.Usage.new(), context: .None, windows: [], model: "", said: .None, commands: [], skills: [],
+    }
+}
+
+fn text(n: std.json.DocNode, key: str) -> str { crucibled.speech.text(n, key) }
+
+/// Asks the server, and gives back the number of the request.
+fn OpenCode.ask(mut c: OpenCode, move about: About, method: str, path: str, body: str, mut out: std.bytes.Bytes) -> u64 {
+    c.last += 1
+    let apart = about is .Command
+    c.asked.push((c.last, about))
+    crucibled.serving.ask(mut out, c.last, method, path, body, apart)
+    c.last
+}
+
+/// The path of something in this session.
+fn OpenCode.here(c: OpenCode, rest: str) -> str { "/api/session/${c.native ?? ""}$rest" }
+
+/// It says so by itself once it can be asked.
+pub fn OpenCode.start(mut c: OpenCode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) { }
+
+pub fn OpenCode.send(mut c: OpenCode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) {
+    c.interrupted = false
+    c.turn = .Some(Turn { message: "", taken: false })
+    if c.ready { c.submit(prompt, mut ids, mut out) } else { c.early.push(prompt.clone()) }
+}
+
+fn OpenCode.submit(mut c: OpenCode, prompt: crucibled.speech.Prompt, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    if prompt.compacts() && prompt.images.len() == 0 {
+        let _ = c.ask(.Prompt, "POST", c.here("/compact"), "{}", mut out)
+        return
+    }
+    let (name, rest) = command(prompt.text)
+    if name != "" && c.commands.any({ it => it.name == name }) {
+        let body = words(rest, prompt.images)
+        body.push(("name", std.json.encode(name)))
+        let _ = c.ask(.Command, "POST", c.here("/command"), crucibled.wire.object(body), mut out)
+        return
+    }
+    let skill: Option<str> = .None
+    for (id, it) in c.skills { if skill is .None && name != "" && it.name == name { skill = .Some(id.clone()) } }
+    let body = words(if skill is .Some(_) { rest.clone() } else { prompt.text.clone() }, prompt.images)
+    if skill is .Some(skill) { body.push(("skills", "[{\"id\":${std.json.encode(skill)}}]")) }
+    let id = "msg_crucible_${std.text.replace(ids.next(), "-", "")}"
+    body.push(("id", std.json.encode(id)))
+    body.push(("delivery", "\"queue\""))
+    if c.turn is .Some(turn) { c.turn = .Some(Turn { message: id, taken: turn.taken }) }
+    let _ = c.ask(.Prompt, "POST", c.here("/prompt"), crucibled.wire.object(body), mut out)
+}
+
+priv fn words(text: str, images: Vec<crucibled.speech.Image>) -> Vec<(str, str)> {
+    let body: Vec<(str, str)> = [("text", std.json.encode(text))]
+    if images.len() > 0 {
+        let files: Vec<str> = []
+        for it in images { files.push("{\"uri\":${std.json.encode(file(it.path))}}") }
+        body.push(("files", crucibled.wire.list(files)))
+    }
+    body
+}
+
+/// A file as an address.
+fn file(path: str) -> str {
+    let path = std.text.replace(path, "\\", "/")
+    "file://${if std.text.starts_with(path, "/") { "" } else { "/" }}${crucibled.http.escape(path, "/:")}"
+}
+
+/// The command a message begins with, and what follows.
+priv fn command(message: str) -> (str, str) {
+    let line = std.text.trim(message)
+    if !std.text.starts_with(line, "/") { return ("", "") }
+    let to = 1u64
+    while to < line.len() && line.byte(to) > ' ' { to += 1 }
+    (line[1..to].clone(), std.text.trim(line[to..line.len()]))
+}
+
+pub fn OpenCode.steer(mut c: OpenCode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) {
+    if !c.ready { return c.early.push(prompt.clone()) }
+    let body = words(prompt.text, prompt.images)
+    body.push(("delivery", "\"steer\""))
+    let _ = c.ask(.Nothing, "POST", c.here("/prompt"), crucibled.wire.object(body), mut out)
+}
+
+pub fn OpenCode.answer(mut c: OpenCode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) {
+    let .Some(at) = c.requests.find_index { it => it.native == native } else { return }
+    let .Some(asked) = c.requests.try_remove(at) else { return }
+    let why = if answer is .Deny { reason } { std.text.trim(reason).clone() } else { "" }
+    if asked.form {
+        if answer is .Choices { choices } {
+            let _ = c.ask(.Form { path: asked.path.clone() }, "POST", "${asked.path}/reply", reply(asked.fields, choices), mut out)
+            return
+        }
+        return c.withdraw(asked.path, if why == "" { "The user gave no answer. Continue without it." } else { why }, mut out)
+    }
+    if !(answer is .Deny { .. }) {
+        let _ = c.ask(.Nothing, "POST", "${asked.path}/reply", "{\"decision\":\"once\"}", mut out)
+        return
+    }
+    if asked.call != "" { c.declined.push(asked.call.clone()) }
+    if why == "" { why = "The user declined this. Do not try it again; go on without it or ask how to proceed." }
+    let reason = std.json.encode(why)
+    // The call only fails, so the reason has to come on its own. Without one here, the whole turn would stop.
+    let _ = c.ask(.Extra, "POST", "/api/session/${asked.session}/synthetic", "{\"text\":$reason,\"delivery\":\"steer\"}", mut out)
+    let _ = c.ask(.Nothing, "POST", "${asked.path}/reply", "{\"decision\":\"reject\",\"message\":$reason}", mut out)
+}
+
+/// Tells a form that it gets no answer, and why.
+fn OpenCode.withdraw(mut c: OpenCode, form: str, reason: str, mut out: std.bytes.Bytes) {
+    let _ = c.ask(.Nothing, "DELETE", "$form?message=${crucibled.http.escape(reason, "")}", "", mut out)
+}
+
+pub fn OpenCode.interrupt(mut c: OpenCode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    c.interrupted = true
+    if c.ready { let _ = c.ask(.Interrupt, "POST", c.here("/interrupt"), "", mut out) }
+}
+
+pub fn OpenCode.stop_background(mut c: OpenCode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, task: str) {
+    let _ = if c.children.any({ it => it.session == task }) { c.ask(.Nothing, "POST", "/api/session/$task/interrupt", "", mut out) } else {
+        c.ask(.Nothing, "DELETE", "/api/shell/${crucibled.http.escape(task, "")}", "", mut out)
+    }
+}
+
+/// Takes in what came of a request, or what the server tells by itself.
+pub fn OpenCode.read(mut c: OpenCode, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step {
+    let step = crucibled.speech.Step.new()
+    c.now = now
+    let doc = try { std.json.Doc.parse_bytes(line)? } catch { std.json.Bad { .. } => return step }
+    let it = doc.root()
+    if it.get("event") is .Some(event) {
+        // Nothing said before this could be missed, so now is the time to begin.
+        if c.begun { c.event(event, mut ids, mut out, mut step) } else {
+            c.begun = true
+            c.begin(mut out)
+        }
+    } else if crucibled.speech.count(it, "answered") is .Some(id) {
+        c.answered(id, it, mut ids, mut out, mut step)
+    } else if it.get("failed") is .Some(why) {
+        step.fatal = why.as_str()
+    } else if it.get("listening") is .Some(_) { crucibled.serving.listen(mut out, EVENTS) }
+    step
+}
+
+const EVENTS: str = "/api/event"
+
+/// Takes away what a request was about.
+fn OpenCode.about(mut c: OpenCode, id: u64) -> Option<About> {
+    if (c.settings.find_index { it => it == id }) is .Some(at) { let _ = c.settings.try_remove(at) }
+    let .Some(at) = c.asked.find_index { it => it.0 == id } else { return .None }
+    let .Some(it) = c.asked.try_remove(at) else { return .None }
+    let (_, about) = move it
+    .Some(about)
+}
+
+/// Whether something goes on without a turn. It would end with the process.
+pub fn OpenCode.busy(c: OpenCode) -> bool { c.own is .Some(_) || c.background.len() > 0 }
+pub fn OpenCode.due(c: OpenCode) -> Option<u64> { .None }
+pub fn OpenCode.wake(mut c: OpenCode, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step { crucibled.speech.Step.new() }
+
+priv fn OpenCode.event(mut c: OpenCode, event: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let kind = text(event, "type")
+    let nothing = crucibled.wire.parsed("null")
+    let data = event.get("data") ?? nothing.root()
+    match kind {
+        "mcp.status.changed" => { let _ = c.ask(.Servers, "GET", "/api/mcp", "", mut out) },
+        "command.updated" => { let _ = c.ask(.Commands, "GET", "/api/command", "", mut out) },
+        "skill.updated" => { let _ = c.ask(.Skills, "GET", "/api/skill", "", mut out) },
+        "model.updated" => { let _ = c.ask(.Models, "GET", "/api/model", "", mut out) },
+        "shell.exited" | "shell.deleted" => c.over(text(data, "id"), mut step),
+        "permission.asked" => c.permission(data, mut ids, mut step),
+        "permission.replied" => c.settled(text(data, "requestID"), mut step),
+        "form.created" => c.form(data.get("form") ?? nothing.root(), mut ids, mut out, mut step),
+        "form.replied" | "form.cancelled" => c.settled(text(data, "id"), mut step),
+        _ => {
+            let session = text(data, "sessionID")
+            if session == "" { return }
+            if c.native == Option.Some(session.clone()) { return c.ours(kind, data, mut ids, mut out, mut step) }
+            if c.children.any({ it => it.session == session }) { return c.childs(kind, session, data, mut ids, mut step) }
+            // It may turn out to be a subagent's.
+            if c.strangers.len() < STRANGERS && lasts(kind) { c.strangers.push((session, crucibled.speech.written(event))) }
+        },
+    }
+}
+
+/// Whether an event about a subagent matters, even when it is only known later.
+priv fn lasts(kind: str) -> bool {
+    for it in ["session.tool.", "session.step.", "session.execution.", "session.usage.recorded"] { if std.text.starts_with(kind, it) { return true } }
+    false
+}
+
+priv fn OpenCode.ours(mut c: OpenCode, kind: str, data: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    match kind {
+        "session.inbox.delivered" => c.delivered(text(data, "inboxID"), mut step),
+        "session.execution.started" => c.running = true,
+        "session.execution.succeeded" => c.ended(.Finished, mut out, mut step),
+        "session.execution.interrupted" => c.ended(.Stopped, mut out, mut step),
+        "session.execution.failed" => {
+            let said = crucibled.speech.some(data.get("error"), "message")
+            c.ended(.Failed { error: if said == "" { "OpenCode stopped for an unknown reason" } else { said } }, mut out, mut step)
+        },
+        "session.step.started" => {
+            c.work(mut ids, mut step)
+            c.said = if data.get("assistantMessageID") is .Some(it) { it.as_str() } else { .None }
+            c.model = "${crucibled.speech.some(data.get("model"), "providerID")}/${crucibled.speech.some(data.get("model"), "id")}"
+            if !c.windows.any({ it => it.0 == c.model }) { let _ = c.ask(.Models, "GET", "/api/model", "", mut out) }
+        },
+        "session.step.ended" | "session.step.failed" => {
+            let used = c.spend(data)
+            if used > 0 {
+                let size: Option<u64> = .None
+                for (model, window) in c.windows { if model == c.model { size = .Some(window) } }
+                let context = crucibled.model.Context { used, size, compacts: .None }
+                c.context = .Some(context)
+                step.heard.push(.Context(context))
+            }
+        },
+        "session.usage.recorded" => { let _ = c.spend(data) },
+        "session.text.delta" | "session.reasoning.delta" => c.write(kind, data, mut ids, mut step),
+        "session.text.ended" | "session.reasoning.ended" => c.written(kind, data, mut ids, mut step),
+        "session.compaction.started" => c.work(mut ids, mut step),
+        "session.compaction.ended" => {
+            c.work(mut ids, mut step)
+            step.heard.push(.Item { id: ids.next(), kind: .Notice { text: "The conversation was compacted." } })
+        },
+        "session.retry.scheduled" => {
+            c.work(mut ids, mut step)
+            let id = c.trouble.clone() ?? ids.next()
+            c.trouble = .Some(id.clone())
+            let text = "Trying again, attempt ${crucibled.speech.written_field(data, "attempt")}: ${crucibled.speech.some(data.get("error"), "message")}"
+            step.heard.push(.Item { id, kind: .Notice { text } })
+        },
+        _ => if std.text.starts_with(kind, "session.tool.") { c.tool(kind, data, .None, mut ids, mut step) },
+    }
+}
+
+/// What a subagent does and says, which is shown below the call that began it.
+priv fn OpenCode.childs(mut c: OpenCode, kind: str, session: str, data: std.json.DocNode, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let parent = ""
+    for it in c.children { if it.session == session { parent = it.call.clone() } }
+    match kind {
+        "session.execution.succeeded" | "session.execution.interrupted" | "session.execution.failed" => c.over(session, mut step),
+        "session.step.ended" | "session.step.failed" | "session.usage.recorded" => { let _ = c.spend(data) },
+        "session.text.ended" => {
+            let said = text(data, "text")
+            if std.text.trim(said) != "" { step.heard.push(.Item { id: ids.next(), kind: .Said { text: said, parent } }) }
+        },
+        _ => if std.text.starts_with(kind, "session.tool.") { c.tool(kind, data, .Some(parent), mut ids, mut step) },
+    }
+}
+
+/// The user's message has arrived.
+priv fn OpenCode.delivered(mut c: OpenCode, message: str, mut step: crucibled.speech.Step) {
+    let ours = c.turn is .Some(turn) && !turn.taken && turn.message != "" && turn.message == message
+    if !ours { return }
+    if c.own is .Some(_) { c.end_own(.Finished, mut step) }
+    c.take(mut step)
+}
+
+priv fn OpenCode.end_own(mut c: OpenCode, how: crucibled.state.Ended, mut step: crucibled.speech.Step) {
+    let .Some(turn) = std.mem.replace(mut c.own, Option.None) else { return }
+    c.close(mut step)
+    step.heard.push(.OwnTurnEnded { turn: turn.clone(), how: how.clone(), usage: .Some(c.usage()) })
+}
+
+priv fn OpenCode.take(mut c: OpenCode, mut step: crucibled.speech.Step) {
+    if c.turn is .Some(turn) && !turn.taken {
+        c.turn = .Some(Turn { message: turn.message.clone(), taken: true })
+        step.heard.push(.Working)
+    }
+}
+
+/// Whatever comes next belongs to a turn: the user's if it is about their message, else one of its own.
+priv fn OpenCode.work(mut c: OpenCode, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    if c.turn is .Some(turn) && turn.taken || c.own is .Some(_) { return }
+    if c.turn is .Some(turn) && turn.message == "" { return c.take(mut step) }
+    let turn = ids.next()
+    c.own = .Some(turn.clone())
+    step.heard.push(.OwnTurn { turn })
+}
+
+priv fn OpenCode.ended(mut c: OpenCode, how: crucibled.state.Ended, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    c.running = false
+    let waits = c.turn is .Some(turn) && !turn.taken && turn.message != ""
+    if c.own is .Some(_) { c.end_own(how, mut step) } else if !waits || how is .Failed { .. } {
+        // Otherwise the message is still to come.
+        c.finish(how, mut step)
+    }
+    if waits && how is .Stopped { c.never_mind(mut out, mut step) }
+}
+
+/// Takes back the message that the agent has not seen yet, and ends its turn.
+fn OpenCode.never_mind(mut c: OpenCode, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let message = if c.turn is .Some(turn) { turn.message.clone() } else { "" }
+    if message != "" { let _ = c.ask(.Nothing, "DELETE", c.here("/inbox/$message"), "", mut out) }
+    c.finish(.Stopped, mut step)
+}
+
+/// Ends the user's turn.
+fn OpenCode.finish(mut c: OpenCode, how: crucibled.state.Ended, mut step: crucibled.speech.Step) {
+    c.close(mut step)
+    if std.mem.replace(mut c.turn, Option.None) is .Some(_) { step.heard.push(.TurnEnded { how: how.clone(), usage: .Some(c.usage()) }) }
+}
+
+/// Ends what is open in a turn.
+priv fn OpenCode.close(mut c: OpenCode, mut step: crucibled.speech.Step) {
+    for it in move std.mem.take(mut c.writing) { if it.thinking { step.heard.push(.Item { id: it.id.clone(), kind: .Thinking { text: it.text.clone(), done: true } }) } }
+    let session = c.native ?? ""
+    c.calls = (move std.mem.take(mut c.calls)).filter { it => it.session != session }
+    c.plan = .None
+    c.trouble = .None
+    c.declined = []
+    if std.mem.replace(mut c.said, Option.None) is .Some(at) { step.heard.push(.Reached { at: at.clone() }) }
+}
+
+priv fn amount(n: Option<std.json.DocNode>, key: str) -> u64 {
+    let .Some(n) = n else { return 0 }
+    let .Some(it) = n.get(key) else { return 0 }
+    let count = it.as_f64() ?? 0.0
+    if count > 0.0 { count.to_u64() } else { 0 }
+}
+
+/// Counts what a step used and returns how much the model had in view.
+priv fn OpenCode.spend(mut c: OpenCode, data: std.json.DocNode) -> u64 {
+    let tokens = data.get("tokens")
+    let cache: Option<std.json.DocNode> = if tokens is .Some(it) { it.get("cache") } else { .None }
+    let thinking = amount(tokens, "reasoning")
+    let (input, output) = (amount(tokens, "input"), amount(tokens, "output") + thinking)
+    let (read, write) = (amount(cache, "read"), amount(cache, "write"))
+    c.used.input += input
+    c.used.output += output
+    c.used.thinking += thinking
+    c.used.cache_read += read
+    c.used.cache_write += write
+    if data.get("cost") is .Some(it) && it.as_f64() is .Some(cost) && cost > 0.0 { c.used.cost = .Some((c.used.cost ?? 0.0) + cost) }
+    input + output + read + write
+}
+
+priv fn OpenCode.usage(mut c: OpenCode) -> crucibled.model.Usage {
+    let usage = std.mem.replace(mut c.used, crucibled.model.Usage.new())
+    usage.context = c.context
+    usage
+}
+
+/// The name a part of a message goes by.
+priv fn part(kind: str, data: std.json.DocNode) -> str {
+    "${if is_thinking(kind) { "reasoning" } else { "text" }} ${text(data, "assistantMessageID")} ${crucibled.speech.written_field(data, "ordinal")}"
+}
+
+priv fn is_thinking(kind: str) -> bool { std.text.starts_with(kind, "session.reasoning") }
+
+priv fn OpenCode.write(mut c: OpenCode, kind: str, data: std.json.DocNode, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let more = text(data, "delta")
+    if more == "" { return }
+    c.work(mut ids, mut step)
+    let name = part(kind, data)
+    if (c.writing.find_index { it => it.name == name }) is .Some(at) {
+        c.writing[at].text.push(more)
+        step.heard.push(.Append { id: c.writing[at].id.clone(), text: more })
+        return
+    }
+    let id = ids.next()
+    let thinking = is_thinking(kind)
+    c.writing.push(Writing { name, id: id.clone(), text: more.clone(), thinking })
+    step.heard.push(.Item { id, kind: if thinking { .Thinking { text: more, done: false } } else { .Text { text: more } } })
+}
+
+/// The whole text counts, whatever came of it before.
+priv fn OpenCode.written(mut c: OpenCode, kind: str, data: std.json.DocNode, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let whole = text(data, "text")
+    let name = part(kind, data)
+    let begun: Option<Writing> = if (c.writing.find_index { it => it.name == name }) is .Some(at) { c.writing.try_remove(at) } else { .None }
+    if whole == "" && begun is .None { return }
+    c.work(mut ids, mut step)
+    let same = begun is .Some(it) && it.text == whole
+    let id = if begun is .Some(it) { it.id.clone() } else { ids.next() }
+    if is_thinking(kind) { step.heard.push(.Item { id, kind: .Thinking { text: whole, done: true } }) } else if !same { step.heard.push(.Item { id, kind: .Text { text: whole } }) }
+}
+
+priv fn OpenCode.tool(mut c: OpenCode, kind: str, data: std.json.DocNode, parent: Option<str>, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let (session, call) = (text(data, "sessionID"), text(data, "id"))
+    if parent is .None { c.work(mut ids, mut step) }
+    if kind == "session.tool.input.started" {
+        let name = text(data, "name")
+        // Its form says the same.
+        if name == "question" { return }
+        let tool = crucibled.model.Tool { call: call.clone(), class: class(name), parent: parent.clone(), ..crucibled.wire.blank(name) }
+        let id = ids.next()
+        step.heard.push(.Item { id: id.clone(), kind: .Tool(tool.clone()) })
+        c.calls = (move std.mem.take(mut c.calls)).filter { it => it.session != session || it.name != call }
+        c.calls.push(Call { session, name: call, id, tool })
+        return
+    }
+    let .Some(at) = c.calls.find_index { it => it.session == session && it.name == call } else { return }
+    let nothing = crucibled.wire.parsed("null")
+    let metadata = data.get("metadata") ?? nothing.root()
+    let id = c.calls[at].id.clone()
+    let tool = c.calls[at].tool.clone()
+    let before = std.json.encode(tool)
+    details(mut tool, metadata, c.spec.workdir)
+    let done = kind == "session.tool.success"
+    if kind == "session.tool.called" {
+        let input = data.get("input") ?? nothing.root()
+        tool.input = crucibled.speech.written(input)
+        tool.title = crucibled.wire.title(input, c.spec.workdir)
+    } else if done {
+        tool.state = .Done
+        // It only says that the edit worked.
+        if tool.diff is .None { tool.output = output(data) }
+    } else if kind == "session.tool.failed" {
+        let declined = c.declined.find_index { it => it == call }
+        let stopped = crucibled.speech.some(data.get("error"), "type") == "aborted"
+        if !stopped && declined is .Some(it) { let _ = c.declined.try_remove(it) }
+        tool.state = if stopped || declined is .Some(_) { .Cancelled } else { .Failed }
+        tool.output = crucibled.speech.clip(crucibled.speech.some(data.get("error"), "message"))
+    }
+    if done || kind == "session.tool.failed" { let _ = c.calls.try_remove(at) } else { c.calls[at].tool = tool.clone() }
+    if std.json.encode(tool) != before { step.heard.push(.Item { id, kind: .Tool(tool.clone()) }) }
+    if tool.class == .Todo && metadata.get("todos") is .Some(todos) && todos.is_array() {
+        let id = c.plan.clone() ?? ids.next()
+        c.plan = .Some(id.clone())
+        let entries: Vec<(str, str)> = []
+        for i in 0..todos.len() { if todos.at(i) is .Some(it) { entries.push((text(it, "status"), text(it, "content"))) } }
+        step.heard.push(.Item { id, kind: crucibled.wire.checklist(entries) })
+    }
+    let child = text(metadata, "sessionID")
+    if child != "" && tool.class == .Task {
+        if done && text(metadata, "status") == "running" { c.goes_on(child, tool.title, .Task, mut step) }
+        c.adopt(child, call, mut ids, mut step)
+    }
+    let shell = text(metadata, "shellID")
+    if shell != "" && done && !crucibled.wire.has(metadata, "exit") && !crucibled.wire.has(metadata, "signal") && !crucibled.speech.is_true(metadata, "timeout") {
+        c.goes_on(shell, tool.title, .Command, mut step)
+    }
+}
+
+/// From now on this session is known as the subagent of `call`.
+priv fn OpenCode.adopt(mut c: OpenCode, child: str, call: str, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    if (c.children.find_index { it => it.session == child }) is .Some(at) { c.children[at].call = call.clone() } else { c.children.push(Child { session: child.clone(), call: call.clone() }) }
+    let known: Vec<str> = []
+    let others: Vec<(str, str)> = []
+    for (session, event) in move std.mem.take(mut c.strangers) { if session == child { known.push(event) } else { others.push((session, event)) } }
+    c.strangers = others
+    for event in known {
+        let doc = crucibled.wire.parsed(event)
+        if doc.root().get("data") is .Some(data) { c.childs(text(doc.root(), "type"), child, data, mut ids, mut step) }
+    }
+}
+
+priv fn OpenCode.goes_on(mut c: OpenCode, id: str, title: str, class: crucibled.model.ToolClass, mut step: crucibled.speech.Step) {
+    if c.background.any({ it => it.id == id }) { return }
+    let call = id.clone()
+    for it in c.children { if it.session == id { call = it.call.clone() } }
+    c.background.push(crucibled.model.Background { id: id.clone(), call: .Some(call), file: .None, title: title.clone(), class, since: c.now })
+    step.heard.push(.Background { tasks: c.background.clone() })
+}
+
+/// Something in the background has ended.
+priv fn OpenCode.over(mut c: OpenCode, id: str, mut step: crucibled.speech.Step) {
+    let .Some(at) = c.background.find_index { it => it.id == id } else { return }
+    let _ = c.background.try_remove(at)
+    step.heard.push(.Background { tasks: c.background.clone() })
+}
+
+priv fn OpenCode.permission(mut c: OpenCode, data: std.json.DocNode, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let (native, session) = (text(data, "id"), text(data, "sessionID"))
+    let call = crucibled.speech.some(data.get("source"), "id")
+    let action = text(data, "action")
+    let title = std.text.join(crucibled.speech.strings(data, "resources"), ", ")
+    let class = class(action)
+    let input = "null"
+    if (c.calls.find_index { it => it.session == session && it.name == call }) is .Some(at) {
+        let tool = c.calls[at].tool.clone()
+        input = tool.input.clone()
+        // A call may need more than one permission, and only the resources tell them apart.
+        if tool.name == action || class == tool.class {
+            if tool.title != "" { title = tool.title.clone() }
+            class = tool.class
+        }
+    }
+    // What it calls always outlives the session, so nothing lasts.
+    let kind = crucibled.model.RequestKind.Permission { tool: action, class, title, input, lasting: false }
+    c.open(Asked { native: native.clone(), id: "", session: session.clone(), path: "/api/session/$session/permission/$native", form: false, fields: [], call }, kind, mut ids, mut step)
+}
+
+priv fn OpenCode.form(mut c: OpenCode, form: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let (native, session) = (text(form, "id"), text(form, "sessionID"))
+    let path = "/api/session/$session/form/$native"
+    let .Some(found) = questions(form) else { return c.withdraw(path, "Crucible cannot show this form. Ask in the chat instead.", mut out) }
+    let Questions { questions, fields } = move found
+    c.open(Asked { native, id: "", session, path, form: true, fields, call: "" }, .Question { questions }, mut ids, mut step)
+}
+
+priv fn OpenCode.open(mut c: OpenCode, move asked: Asked, kind: crucibled.model.RequestKind, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    c.work(mut ids, mut step)
+    let asked = asked
+    asked.id = ids.next()
+    step.heard.push(.RequestOpened { id: asked.id.clone(), native: asked.native.clone(), kind: kind.clone() })
+    c.requests = (move std.mem.take(mut c.requests)).filter { it => it.native != asked.native }
+    c.requests.push(asked)
+}
+
+/// The request needs no answer any more.
+priv fn OpenCode.settled(mut c: OpenCode, native: str, mut step: crucibled.speech.Step) {
+    let .Some(at) = c.requests.find_index { it => it.native == native } else { return }
+    if c.requests.try_remove(at) is .Some(it) { step.heard.push(.RequestClosed { id: it.id.clone() }) }
+}
+
+/// Whether the last words of a program that ended mean that it does not have the session to continue.
+pub fn is_lost(said: str) -> bool { crucibled.speech.is_gone(said) }
+
+test "only the first versions speak the old protocol" {
+    assert is_first("1.19.6") && is_first("0.9.0") && !is_first("2.6.6") && !is_first("10.0.0")
+}

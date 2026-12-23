@@ -1,0 +1,111 @@
+/// The icon of a page. Chromium loads it as the page would and draws it, so that nothing from the web is read here. As in
+/// Rust (`apps/daemon/src/browser/icon.rs`). After T3 Code, see THIRD_PARTY_NOTICES.md.
+namespace crucibled.browser
+
+/// Longer ones are no icons.
+priv const MOST: u64 = 100_000
+priv const LONGEST_ADDRESS: u64 = 2048
+
+/// What kind of file it is and what is in it, as base64.
+@derive(std.Eq)
+struct Loaded { kind: str, data: str }
+
+/// Finds the first icon that can be drawn, and shows it in the window. The tab is also the name of its frame.
+fn Flow.icon(mut f: Flow, b: Browsers, reach: Reach, tab: str, client: u64, channel: u32) needs { crucibled.win.Sys, std.sys.Clock } {
+    f.due = .Some(std.sys.Clock.now() + 5 * SECOND)
+    let found: Option<(str, str)> = try { f.look_for(b, reach, tab)? } catch { crucibled.Refusal { .. } => .None }
+    if found is .Some((page, picture)) { b.show(client, channel, ICON, "{\"page\":${std.json.encode(page)},\"picture\":\"$picture\"}") }
+}
+
+/// The address of the page, and the icon as base64.
+priv fn Flow.look_for(mut f: Flow, b: Browsers, reach: Reach, tab: str) -> Option<(str, str)> needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let world = f.call(b, reach, "Page.createIsolatedWorld", "{\"frameId\":${std.json.encode(tab)},\"worldName\":\"crucible-icon\"}")?
+    let context = crucibled.read.written(world, "executionContextId")
+    let page = f.run_in(b, reach, context, "location.href")?
+    let named = parsed(f.run_in(b, reach, context, NAMED)?)
+    for i in 0..named.len() {
+        let address = if named.at_view(i) is .Some(it) { it.as_str() ?? "" } else { "" }
+        let data = std.text.starts_with(address, "data:image/") && address.len() <= MOST * 4 / 3
+        let web = std.text.starts_with(address, "http://") || std.text.starts_with(address, "https://")
+        if !data && !(web && address.len() <= LONGEST_ADDRESS) { continue }
+        // The page may not have it, or there is none.
+        let (near, refused): (Option<Loaded>, bool) = if data { (.Some(Loaded { kind: "", data: "" }), false) } else {
+            try { (f.load(b, reach, tab, address)?, false) } catch { crucibled.Refusal { .. } => (.None, true) }
+        }
+        let drawn = ""
+        if near is .Some(loaded) { drawn = f.run_in(b, reach, context, draw(address, loaded)) catch { crucibled.Refusal { .. } => "" } } else if !refused { continue }
+        if drawn == "" {
+            // On its own, as its page has to go also where nobody waits any more.
+            let _ = b.begin(.Closet { conn: reach.conn, address, loaded: near, to: f.number })
+            drawn = f.wait(EVER) { it => if it is .Made { path, .. } { Option.Some(path.clone()) } else { .None } } ?? ""
+        }
+        let picture = std.enc.base64_decode_vec(drawn, .Standard) catch { std.Malformed { .. } => continue }
+        if picture.len() > 0 { return .Some((page, drawn)) }
+    }
+    .None
+}
+
+priv fn draw(address: str, it: Loaded) -> str { "$DRAW_ICON(${std.json.encode(address)}, ${std.json.encode(it.kind)}, ${std.json.encode(it.data)}).catch(() => '')" }
+
+/// What a script gives, in the world of `context` if it is not empty.
+priv fn Flow.run_in(mut f: Flow, b: Browsers, reach: Reach, context: str, script: str) -> str needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let of = if context == "" { "" } else { ",\"contextId\":$context" }
+    crucibled.read.text(f.call(b, reach, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)},\"returnByValue\":true,\"awaitPromise\":true$of}")?, "result.value")
+}
+
+/// Loads and draws an icon in an empty page, as many sites forbid theirs what they did not mean to be in it.
+fn Flow.closet(mut f: Flow, b: Browsers, conn: u64, address: str, loaded: Option<Loaded>, to: u64) needs { crucibled.win.Sys, std.sys.Clock } {
+    let drawn = ""
+    let _ = try {
+        let made = f.call(b, root(conn), "Target.createTarget", "{\"url\":\"${CLOSET}icon\",\"background\":true}")?
+        let target = crucibled.read.text(made, "targetId")
+        // The page goes even where drawing never ends.
+        f.due = .Some(std.sys.Clock.now() + 5 * SECOND / 2)
+        drawn = f.drawn_apart(b, conn, target, address, loaded) catch { crucibled.Refusal { .. } => "" }
+        f.due = .None
+        f.tell(b, root(conn), "Target.closeTarget", "{\"targetId\":${std.json.encode(target)}}")
+    } catch { crucibled.Refusal { .. } => () }
+    b.order(.Pass { to, mail: .Made { id: "", path: drawn } })
+}
+
+priv fn Flow.drawn_apart(mut f: Flow, b: Browsers, conn: u64, target: str, address: str, loaded: Option<Loaded>) -> str needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let closet = Reach { conn, session: f.attach(b, conn, target)? }
+    let it = if loaded is .Some(it) { it.clone() } else { f.load(b, closet, target, address)? ?? return "" }
+    f.run_in(b, closet, "", draw(address, it))?
+}
+
+/// Nothing if there is no such file or it is too long. Fails if the page may not have it.
+priv fn Flow.load(mut f: Flow, b: Browsers, reach: Reach, tab: str, address: str) -> Option<Loaded> needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let asked = "{\"frameId\":${std.json.encode(tab)},\"url\":${std.json.encode(address)},\"options\":{\"disableCache\":false,\"includeCredentials\":true}}"
+    let answer = f.call(b, reach, "Network.loadNetworkResource", asked)?
+    let .Some(handle) = crucibled.read.some(answer, "resource.stream") else { return .None }
+    let status: Option<f64> = if crucibled.read.at(answer, "resource.httpStatusCode") is .Some(it) { it.as_f64() } else { .None }
+    let good = crucibled.read.is_true(answer, "resource.success") && !(status is .Some(it) && it >= 400.0)
+    let (all, whole) = (std.bytes.Bytes.new(), false)
+    while good && !whole && all.len() <= MOST {
+        let part = f.call(b, reach, "IO.read", "{\"handle\":${std.json.encode(handle)},\"size\":${MOST + 1}}") catch { crucibled.Refusal { .. } => break }
+        let data = crucibled.read.text(part, "data")
+        if crucibled.read.is_true(part, "base64Encoded") { all.push_bytes((std.enc.base64_decode_vec(data, .Standard) catch { std.Malformed { .. } => Vec.new<u8>() }).view_of()) } else { all.push_str(data) }
+        whole = crucibled.read.is_true(part, "eof")
+    }
+    f.tell(b, reach, "IO.close", "{\"handle\":${std.json.encode(handle)}}")
+    if !whole || all.len() == 0 || all.len() > MOST { return .None }
+    .Some(Loaded { kind: kind_of(crucibled.read.at(answer, "resource.headers")), data: std.enc.base64_str(all.view_of(), .Standard) })
+}
+
+/// The kind of picture that the headers name, if so. Servers send others for files they do not know.
+priv fn kind_of(headers: Option<view std.json.Value>) -> str {
+    let .Some(.Object { keys, .. }) = headers else { return "" }
+    for i in 0..keys.len() {
+        let name = keys[i].clone()
+        if std.text.lower(name) != "content-type" { continue }
+        let said = if headers is .Some(all) { crucibled.read.text(all, name) } else { "" }
+        let kind = std.text.trim(std.text.split(said, ";")[0])
+        return if std.text.starts_with(kind, "image/") { kind } else { "" }
+    }
+    ""
+}
+
+test "only pictures count as the kind of an icon" {
+    assert kind_of(.Some(parsed(r#"{"Content-Type":"image/png; x=y"}"#))) == "image/png" && kind_of(.Some(parsed(r#"{"content-type":"text/html"}"#))) == ""
+}

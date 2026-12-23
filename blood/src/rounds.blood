@@ -1,0 +1,175 @@
+/// What is done every minute without being asked. As in Rust (`apps/daemon/src/engine.rs`).
+namespace crucibled.rounds
+
+priv const ROUND: u64 = 60_000
+/// Between two times that everything is tidied up.
+priv const TIDY: u64 = 86_400_000
+/// Between two times that old keys are removed.
+priv const KEYS: u64 = 3_600_000
+/// Between two times that what builds take is measured.
+priv const MEASURE: u64 = 3_600_000
+/// Servers are not asked for news more often than this.
+priv const NEWS: u64 = 300_000
+/// The programs of the agents are looked at first after this, and then this often.
+priv const PROGRAMS: (u64, u64) = (300_000, 1_800_000)
+/// Old images are gone after this if nobody needs them.
+priv const GRACE: u64 = 30 * 86_400_000
+/// The computer may go to sleep this long after the last turn, since another one often follows.
+priv const REST: u64 = 60_000
+
+pub struct Rounds {
+    due: u64,
+    tidied: Option<u64>,
+    /// When the server of a project was asked last.
+    news: std.Map<str, u64>,
+    /// The computer is kept awake, and until when at least.
+    awake: Option<u64>,
+    /// When newer programs are looked for next.
+    renews: u64,
+    /// When keys that were written down are looked through next.
+    keys: u64 = 0,
+}
+
+pub fn Rounds.new() -> Rounds needs { std.sys.Clock } { Rounds { due: crucibled.engine.now() + ROUND, tidied: .None, news: std.Map.new(), awake: .None, renews: crucibled.engine.now() + PROGRAMS.0 } }
+
+/// Does what is due by now, and says in how many milliseconds something is due again.
+pub fn Rounds.wake(mut r: Rounds, mut hands: crucibled.hands.Hands, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine, common: crucibled.common.Common) -> u64
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let now = crucibled.engine.now()
+    let next = r.stay_awake(engine, now)
+    if now < r.due { return std.num.min(next, r.due - now) }
+    r.due = now + ROUND
+    agents.end_stalled(mut engine, now)
+    engine.after_limits()
+    engine.compact(agents.accounts)
+    hands.renew(engine)
+    if common.browser.has_left() {
+        common.crew.first(.Browsers)
+        common.browser.tidy()
+    }
+    r.keep_up(mut hands, engine, now)
+    if now >= r.renews {
+        r.renews = now + PROGRAMS.1
+        hands.send(crucibled.errands.Errand.own("renew"))
+    }
+    if now >= r.keys {
+        r.keys = now + KEYS
+        crucibled.keys.tidy(engine.folder, now)
+    }
+    if r.tidied is .None || r.tidied is .Some(at) && now.saturating_sub(at) >= TIDY {
+        r.tidied = .Some(now)
+        hands.send(crucibled.errands.Errand.own("tidy"))
+    } else if engine.worked && !engine.works() && common.stored.with({ mut it => it.at is .Some(at) && now.saturating_sub(at) >= MEASURE }) {
+        // A drive that fills up is noticed the same day. Never while an agent works, whose builds would only be slower.
+        engine.worked = false
+        hands.send(crucibled.errands.Errand.own("measure"))
+    }
+    std.num.min(next, ROUND)
+}
+
+/// Keeps the computer from going to sleep while an agent works. The system lets go of it when the daemon ends.
+priv fn Rounds.stay_awake(mut r: Rounds, engine: crucibled.engine.Engine, now: u64) -> u64 needs { crucibled.win.Sys } {
+    if engine.state.terms.awake && engine.works() {
+        if r.awake is .None { crucibled.win.stay_awake(true) }
+        r.awake = .Some(now + REST)
+        return ROUND
+    }
+    let .Some(until) = r.awake else { return ROUND }
+    if now < until { return until - now }
+    crucibled.win.stay_awake(false)
+    r.awake = .None
+    ROUND
+}
+
+/// Asks the servers of projects that want to keep up with them, now and then, and takes what is new.
+priv fn Rounds.keep_up(mut r: Rounds, mut hands: crucibled.hands.Hands, engine: crucibled.engine.Engine, now: u64) {
+    let every = engine.state.terms.chores.fetch.to_u64() * 1000
+    if every == 0 { return }
+    let asked: Vec<str> = []
+    engine.state.projects.for_each { id, _ =>
+        if engine.state.repos.of(.Some(id.clone())).0 && (r.news.get_cloned(id) is .None || r.news.get_cloned(id) is .Some(at) && now.saturating_sub(at) >= std.num.max(every, NEWS)) { asked.push(id.clone()) }
+    }
+    r.news = std.Map.filter(move std.mem.take(mut r.news), { id, _ => engine.state.projects.contains(id) })
+    for id in asked {
+        r.news.insert(id.clone(), now)
+        hands.fetch(engine.project_place(id) catch { crucibled.Refusal { .. } => continue })
+    }
+}
+
+/// Everything that is done once a day.
+pub fn tidy(common: crucibled.common.Common) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    try { tidy_images(common)? } catch { crucibled.Refusal { message, .. } => crucibled.log.note(common.log, "old images stay: $message") }
+    crucibled.backups.daily(common, crucibled.engine.now())
+    crucibled.expiry.tidy(common)?
+    crucibled.storage.clean_unused(common)?
+    crucibled.storage.measure(common)?
+}
+
+/// So much of the database is read at once.
+priv const PART: i64 = 500
+
+/// Removes files that no message has.
+priv fn tidy_images(common: crucibled.common.Common) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let folder = "${common.folder}\\attachments"
+    let now = crucibled.engine.now()
+    let old: Vec<str> = []
+    for it in crucibled.win.entries(folder) { if it.kind == .File && now.saturating_sub(it.changed) > GRACE { old.push(it.name.clone()) } }
+    if old.len() == 0 { return }
+    let after = 0i64
+    let last = common.rows("SELECT rowid FROM items ORDER BY rowid DESC LIMIT 1", [])?
+    let last: i64 = if last.get(0) is .Some(row) { row.vals[0].as_i64() ?? 0 } else { 0 }
+    while after < last && old.len() > 0 {
+        let end = after + PART
+        let rows = common.rows(
+            "SELECT data FROM items WHERE rowid > ?1 AND rowid <= ?2 AND (instr(data, '\"attachments\":[{') > 0 OR instr(data, '\"images\":[{') > 0 OR instr(data, '\"kind\":\"page\"') > 0)",
+            [bsqlite.OwnedVal.Int(after), bsqlite.OwnedVal.Int(end)],
+        )?
+        strike(mut old, rows)
+        after = end
+    }
+    strike(mut old, common.rows("SELECT data FROM threads WHERE instr(data, '\"attachments\":[{') > 0", [])?)
+    for name in old { try { std.sys.Fs.remove("$folder\\$name")? } catch { std.sys.IoError { .. } => () } }
+    if old.len() > 0 { crucibled.log.note(common.log, "removed ${old.len()} old images") }
+}
+
+/// Those that are named in there stay.
+priv fn strike(mut old: Vec<str>, rows: bsqlite.RowSet) {
+    for i in 0..rows.len() {
+        let .Some(row) = rows.get(i) else { break }
+        let .Some(data) = row.vals[0].as_str() else { continue }
+        old.retain { name => !std.text.contains(data, name) }
+    }
+}
+
+/// Whether a turn runs that does not wait for the user.
+pub fn crucibled.engine.Engine.works(e: crucibled.engine.Engine) -> bool {
+    let works = false
+    e.state.turns.for_each { _, kept => if kept.it.state.is_active() && kept.it.state != .Waiting { works = true } }
+    works
+}
+
+/// Puts off the threads that a limit stopped, and goes on with them once it starts over.
+priv fn crucibled.engine.Engine.after_limits(mut e: crucibled.engine.Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    for it in e.state.after_limits(crucibled.engine.now()) {
+        match it {
+            .PutOff { thread, until } => e.change("after a limit", .Snooze { thread: thread.clone(), until: .Some(until) }),
+            .GoOn { thread } => e.order("after a limit", .Send { thread: thread.clone(), text: crucibled.state.GO_ON, attachments: [] }),
+        }
+    }
+}
+
+/// Sums up conversations before their providers forget them, if the user wants that.
+priv fn crucibled.engine.Engine.compact(mut e: crucibled.engine.Engine, accounts: crucibled.agents.Accounts) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    for thread in e.state.to_compact(crucibled.engine.now(), { it => own_idle(accounts, it) }) { e.order("before it is forgotten", .Compact { thread: thread.clone(), idle: true }) }
+}
+
+/// When its conversations are summed up, if that is set for the account alone.
+fn own_idle(accounts: crucibled.agents.Accounts, account: str) -> Option<str> {
+    let .Some(it) = accounts.get(account) else { return .None }
+    match it.setup.idle {
+        .Some(.Returning) => .Some("returning"),
+        .Some(.Expiring) => .Some("expiring"),
+        .Some(.Never) => .Some("never"),
+        .None => .None,
+    }
+}

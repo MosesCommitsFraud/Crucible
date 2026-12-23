@@ -1,0 +1,14 @@
+namespace crucibled.profile
+
+test "the address is the one the window looks for" {
+    assert endpoint("C:\\Data\\Crucible") == endpoint("c:\\data\\crucible")
+    assert fingerprint("") == 0xcbf2_9ce4_8422_2325
+    // As FNV-1a is published.
+    assert fingerprint("foobar") == 0x85944171f73967e8
+    assert endpoint("x").len() == "\\\\.\\pipe\\crucible-".len() + 16
+}
+
+test "a folder is written in one way" {
+    assert written("C:/Data/Crucible/") == "C:\\Data\\Crucible"
+    assert written("C:\\") == "C:\\"
+}

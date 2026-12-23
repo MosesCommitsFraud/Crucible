@@ -1,0 +1,406 @@
+namespace crucibled.muse
+
+priv fn spec(mode: crucibled.model.Mode) -> crucibled.speech.Spec {
+    crucibled.speech.Spec {
+        thread: "t", workdir: "/work", native: .None, from: .None, model: .Some("spark"), effort: .Some("high"), extras: [], mode, off: [], crucible: .None,
+        servers: [], asks_to_compact: false, goal: .None, unsigned: false, note: "",
+    }
+}
+
+/// Muse's side of a conversation, by hand.
+priv struct Talk { muse: Muse, ids: crucibled.model.Ids, out: std.bytes.Bytes, said: Vec<str>, heard: Vec<crucibled.state.Heard> }
+
+priv fn Talk.new(spec: crucibled.speech.Spec) -> Talk {
+    let t = Talk { muse: Muse.new(spec), ids: crucibled.model.Ids.new(), out: std.bytes.Bytes.new(), said: [], heard: [] }
+    t.muse.start(mut t.ids, mut t.out)
+    t.note()
+    t
+}
+
+priv const GREETING: str = "{\"schema\":{\"version\":1},\"grantedCapabilities\":[\"sessionMcp\"]}"
+
+/// One that is ready for messages.
+priv fn Talk.ready(mode: crucibled.model.Mode) -> Talk {
+    let t = Talk.new(spec(mode))
+    let _ = t.answers("initialize", GREETING)
+    let _ = t.answers("session/start", t.session("spark"))
+    let _ = t.answers("skill/list", "{\"skills\":[{\"selector\":\"tidy\",\"description\":\"Tidies up\"}]}")
+    t
+}
+
+priv fn Talk.session(t: Talk, model: str) -> str { "{\"session\":{\"sessionId\":\"${t.muse.native}\",\"modelId\":\"$model\"}}" }
+
+priv fn Talk.note(mut t: Talk) {
+    let all = std.mem.take(mut t.out).into_str_lossy()
+    for line in std.text.lines(all) { t.said.push(line.clone()) }
+}
+
+priv fn Talk.take(mut t: Talk, move step: crucibled.speech.Step) -> str {
+    t.note()
+    let crucibled.speech.Step { heard, fatal, .. } = move step
+    t.heard.append_move(heard)
+    fatal ?? ""
+}
+
+priv fn Talk.hears(mut t: Talk, line: str) -> str {
+    let step = t.muse.read(std.bytes.of_str(line), 0, mut t.ids, mut t.out)
+    t.take(step)
+}
+
+/// `params` without the session.
+priv fn Talk.tells(mut t: Talk, method: str, params: str) -> str {
+    let all = crucibled.wire.fields(crucibled.wire.parsed(params).root())
+    all.push(("sessionId", std.json.encode(t.muse.native)))
+    t.hears("{\"jsonrpc\":\"2.0\",\"method\":\"$method\",\"params\":${crucibled.wire.object(all)}}")
+}
+
+priv fn Talk.find(t: Talk, method: str) -> str {
+    for it in t.said { if crucibled.wire.deep(it, "method") == method { return it.clone() } }
+    ""
+}
+
+priv fn Talk.asked(mut t: Talk, method: str) -> str {
+    let line = t.find(method)
+    if (t.said.find_index { it => it == line }) is .Some(at) { let _ = t.said.try_remove(at) }
+    line
+}
+
+priv fn Talk.answers(mut t: Talk, method: str, result: str) -> str {
+    let id = crucibled.wire.deep(t.asked(method), "id")
+    t.hears("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}")
+}
+
+priv fn Talk.refuses(mut t: Talk, method: str, error: str) -> str {
+    let id = crucibled.wire.deep(t.asked(method), "id")
+    t.hears("{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":1,\"message\":\"$error\"}}")
+}
+
+priv fn Talk.sends(mut t: Talk, text: str) {
+    t.muse.send(mut t.ids, mut t.out, crucibled.speech.Prompt.of(text))
+    t.note()
+}
+
+priv fn Talk.stops(mut t: Talk) {
+    t.muse.interrupt(mut t.ids, mut t.out)
+    t.note()
+}
+
+priv fn Talk.decides(mut t: Talk, native: str, answer: crucibled.model.Answer) {
+    t.muse.answer(mut t.ids, mut t.out, native, answer)
+    t.note()
+}
+
+priv fn Talk.turn(t: Talk) -> str { if t.muse.turn is .Some(it) { it.native.clone() ?? "" } else { "" } }
+
+priv fn Talk.begins(mut t: Talk) -> str {
+    let turn = t.turn()
+    let _ = t.answers("turn/start", "{\"turnId\":\"$turn\",\"disposition\":\"started\"}")
+    let _ = t.tells("turn/started", "{\"turnId\":\"$turn\"}")
+    turn
+}
+
+priv fn Talk.ends(mut t: Talk, turn: str) { let _ = t.tells("turn/completed", "{\"turnId\":\"$turn\",\"terminal\":\"completed\"}") }
+
+priv fn recorded(name: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text("../crates/muse/fixtures/$name.ndjson") catch { std.sys.IoError { .. } | std.Malformed { .. } => "" }
+}
+
+/// Plays a recorded session. What was sent then is sent again.
+priv fn Talk.replay(recorded: str, mode: crucibled.model.Mode) -> Talk {
+    let t = Talk.ready(mode)
+    for line in std.text.lines(recorded) {
+        let doc = crucibled.wire.parsed(line)
+        let it = doc.root()
+        if text(it, "session") != "" {
+            t.muse.native = text(it, "session")
+        } else if text(it, "user") != "" {
+            t.sends(text(it, "user"))
+            if t.muse.turn.clone() is .Some(turn) { t.muse.turn = .Some(Turn { native: .Some(text(it, "turn")), ..turn }) }
+        } else if text(it, "interrupts") != "" {
+            t.stops()
+            assert crucibled.wire.deep(t.asked("turn/interrupt"), "params.turnId") == text(it, "interrupts")
+        } else if text(it, "decides") != "" {
+            let open = crucibled.wire.opened(t.heard)
+            t.decides(open[open.len() - 1].native, if text(it, "decides") == "abort" { crucibled.model.Answer.Deny { reason: "" } } else { crucibled.model.Answer.Allow })
+            assert crucibled.wire.deep(t.asked("approval/decide"), "params.choiceId") == text(it, "decides")
+        } else { assert t.hears(line) == "" }
+    }
+    t
+}
+
+priv fn states(t: Talk) -> str {
+    let all: Vec<str> = []
+    for it in crucibled.wire.tools(t.heard) { all.push(match it.state { .Running => "running", .Done => "done", .Failed => "failed", .Cancelled => "cancelled" }) }
+    std.text.join(all, " ")
+}
+
+test "it asks before it runs something" {
+    provide { std.sys.Host } {
+        let t = Talk.replay(recorded("permission"), .Supervised)
+        let opened = crucibled.wire.opened(t.heard)
+        // Each comes twice, as a question and as a message.
+        assert opened.len() == 2
+        assert opened[0].kind is .Permission { class, title, .. } && class == .Command && title == "touch muse-approved.txt"
+        assert crucibled.wire.said_in(t.heard) == ["DONE", "REJECTED"] && states(t) == "done"
+        let ended = crucibled.wire.ended(t.heard)
+        assert ended.len() == 2 && ended[0].how is .Finished && ended[1].how is .Finished
+        // The cost is told for the whole session, the tokens include those it had seen before.
+        assert ended[1].usage.input == 33401 - 33009 + 33631 - 33393
+        assert ended[1].usage.cost is .Some(cost) && cost > 0.000248 && cost < 0.00024801
+    }
+}
+
+test "a helper asks and its words are not the answer" {
+    provide { std.sys.Host } {
+        let t = Talk.replay(recorded("helper"), .Supervised)
+        assert crucibled.wire.opened(t.heard).len() == 1 && crucibled.wire.said_in(t.heard) == ["Written"]
+        let helpers = 0u64
+        for it in crucibled.wire.tools(t.heard) {
+            assert it.name != "subagent_spawn"
+            if it.class == .Task {
+                helpers += 1
+                assert it.title == "runner" && it.state == .Done && it.output != ""
+            }
+        }
+        assert helpers == 1 && crucibled.wire.background(t.heard) == 0 && !t.muse.busy()
+        let thoughts: Vec<u64> = []
+        for it in crucibled.wire.items(t.heard) {
+            if it is .Thinking { text, done } {
+                assert done
+                thoughts.push(std.text.split(text, "\n\n").len())
+            }
+        }
+        assert thoughts == [1, 2]
+    }
+}
+
+test "helpers are stopped with the turn" {
+    provide { std.sys.Host } {
+        let t = Talk.replay(recorded("stopped"), .Full)
+        assert crucibled.wire.ended(t.heard)[0].how is .Stopped && states(t) == "cancelled" && !t.muse.busy()
+    }
+}
+
+test "a workflow goes on after the turn" {
+    provide { std.sys.Host } {
+        let all = recorded("workflow")
+        let t = Talk.replay(all, .Full)
+        let order: Vec<u64> = []
+        for it in t.heard {
+            if it is .Background { tasks } { order.push(tasks.len()) }
+            if it is .OwnTurn { .. } { order.push(10) }
+            if it is .OwnTurnEnded { .. } { order.push(20) }
+        }
+        assert order == [1, 0, 10, 20]
+        assert crucibled.wire.said_in(t.heard) == ["The workflow with `ping` and `pong` agents is complete."]
+        assert crucibled.wire.tools(t.heard)[0].title == "ping-pong" && !t.muse.busy()
+
+        // Stopped by its own name.
+        let half: Vec<str> = []
+        for line in std.text.lines(all) {
+            half.push(line.clone())
+            if std.text.contains(line, "turn/completed") { break }
+        }
+        let t = Talk.replay(std.text.join(half, "\n"), .Full)
+        assert t.muse.busy()
+        let task = ""
+        for it in t.heard { if it is .Background { tasks } { task = tasks[0].id.clone() } }
+        t.muse.stop_background(mut t.ids, mut t.out, task)
+        t.note()
+        assert std.text.starts_with(crucibled.wire.deep(t.asked("workflow/cancel"), "params.workflowRunId"), "workflow-run")
+    }
+}
+
+priv fn far() -> Vec<crucibled.speech.Server> { [crucibled.speech.Server { name: "far", url: .Some("https://example.org/mcp"), command: "", arguments: [], variables: [], headers: [] }] }
+
+test "a session begins with its settings" {
+    let t = Talk.new(crucibled.speech.Spec { servers: far(), ..spec(.Automatic) })
+    t.sends("early")
+    assert t.answers("initialize", GREETING) == ""
+    let start = t.find("session/start")
+    assert crucibled.wire.deep(start, "params.permissionProfile") == ":auto-review" && crucibled.wire.deep(start, "params.approvalMode") == "promptUnmatched"
+    assert crucibled.wire.deep(start, "params.config.mcpServers.far.transport") == "streamableHttp" && crucibled.wire.deep(start, "params.modelId") == "spark"
+    let _ = t.answers("session/start", t.session("spark"))
+    let turn = t.asked("turn/start")
+    assert crucibled.wire.deep(turn, "params.input.0.text") == "early" && crucibled.wire.deep(turn, "params.reasoningEffort") == "high"
+
+    // An older one takes no servers, and nothing would say so.
+    let t = Talk.new(crucibled.speech.Spec { servers: far(), ..spec(.Supervised) })
+    assert std.text.contains(t.answers("initialize", "{\"schema\":{\"version\":1}}"), "too old")
+    let t = Talk.new(spec(.Supervised))
+    assert std.text.contains(t.answers("initialize", "{\"schema\":{\"version\":2}}"), "another version")
+    // One that only looks gets none.
+    let t = Talk.new(crucibled.speech.Spec { servers: far(), ..spec(.ReadOnly) })
+    assert t.answers("initialize", "{\"schema\":{\"version\":1}}") == "" && crucibled.wire.deep(t.asked("session/start"), "params.config") == ""
+}
+
+test "a session goes on with todays settings" {
+    let t = Talk.new(crucibled.speech.Spec { native: .Some("s"), ..spec(.Full) })
+    t.sends("on")
+    let _ = t.answers("initialize", GREETING)
+    let _ = t.answers("session/resume", t.session("old"))
+    assert t.find("turn/start") == ""
+    assert crucibled.wire.deep(t.asked("session/setModel"), "params.model.modelId") == "spark"
+    // The order of the answers does not matter.
+    let _ = t.hears("{\"id\":4,\"result\":{}}")
+    assert crucibled.wire.deep(t.asked("session/setApprovalMode"), "params.mode") == "allowAll"
+    let _ = t.hears("{\"id\":3,\"result\":{}}")
+    let turn = t.begins()
+    let _ = t.tells("session/tokenUsage", "{\"turnId\":\"$turn\",\"usage\":{},\"cumulative\":{\"cost\":{\"usd\":5.0}}}")
+    t.ends(turn)
+    // What it cost before is not known, so nothing is said.
+    assert crucibled.wire.ended(t.heard)[0].usage.cost is .None
+    t.sends("more")
+    let turn = t.begins()
+    let _ = t.tells("session/tokenUsage", "{\"turnId\":\"$turn\",\"usage\":{},\"cumulative\":{\"cost\":{\"usd\":6.0}}}")
+    t.ends(turn)
+    assert crucibled.wire.ended(t.heard)[1].usage.cost == Option.Some(1.0)
+
+    let t = Talk.new(crucibled.speech.Spec { native: .Some("s"), ..spec(.Full) })
+    let _ = t.answers("initialize", GREETING)
+    assert t.refuses("session/resume", "No such session") == "No such session"
+}
+
+priv fn choice_of(id: str, decision: str) -> str { "{\"choiceId\":\"$id\",\"decision\":\"$decision\",\"scope\":\"once\",\"acceptsFeedback\":true}" }
+
+priv fn parts_of(turn: str, part: u64) -> str {
+    "{\"approvalId\":\"a\",\"turnId\":\"$turn\",\"toolName\":\"bash\",\"rawArgs\":\"{}\",\"currentRequirementId\":{\"approvalId\":\"a\",\"sourceIndex\":$part},\"availableChoices\":[${choice_of("yes", "approved")},${choice_of("no", "denied")},${choice_of("stop", "abort")}],\"subject\":{\"kind\":\"shell\",\"command\":\"a && b\"}}"
+}
+
+test "a command of several parts asks for each" {
+    let t = Talk.ready(.Supervised)
+    t.sends("go")
+    let turn = t.begins()
+    let _ = t.tells("approval/requested", parts_of(turn, 0))
+    let _ = t.tells("approval/requested", parts_of(turn, 0))
+    t.decides("a", .Allow)
+    assert crucibled.wire.deep(t.asked("approval/decide"), "params.requirementId.sourceIndex") == "0"
+    // The same again changes nothing.
+    let _ = t.tells("approval/updated", parts_of(turn, 0))
+    assert crucibled.wire.opened(t.heard).len() == 1
+    let _ = t.tells("approval/updated", parts_of(turn, 1))
+    assert crucibled.wire.opened(t.heard).len() == 2
+    t.decides("a", .Deny { reason: "not that" })
+    let no = t.asked("approval/decide")
+    assert crucibled.wire.deep(no, "params.choiceId") == "no" && crucibled.wire.deep(no, "params.feedback") == "not that"
+    assert crucibled.wire.deep(no, "params.requirementId.sourceIndex") == "1"
+}
+
+priv const OF_HELPER: str = "{\"approvalId\":\"a\",\"turnId\":\"child\",\"toolName\":\"bash\",\"subagentOrigin\":{\"subagentId\":\"h\"},\"currentRequirementId\":{\"approvalId\":\"a\",\"sourceIndex\":0},\"availableChoices\":[{\"choiceId\":\"yes\",\"decision\":\"approved\",\"scope\":\"once\"},{\"choiceId\":\"no\",\"decision\":\"abort\",\"scope\":\"once\"}],\"subject\":{\"kind\":\"shell\",\"command\":\"ls\"}}"
+
+test "a helper is allowed what the session is" {
+    for (mode, choice) in [(crucibled.model.Mode.Full, "yes"), (crucibled.model.Mode.ReadOnly, "no")] {
+        let t = Talk.ready(mode)
+        let _ = t.tells("approval/requested", OF_HELPER)
+        assert crucibled.wire.deep(t.asked("approval/decide"), "params.choiceId") == choice
+        assert crucibled.wire.opened(t.heard).len() == 0 && t.muse.turn is .None
+    }
+    // Outside a turn it gets one, so that the user sees it.
+    let t = Talk.ready(.Supervised)
+    let _ = t.tells("approval/requested", OF_HELPER)
+    assert crucibled.wire.opened(t.heard).len() == 1
+    t.decides("a", .Allow)
+    assert crucibled.wire.ended(t.heard).len() == 0
+    let _ = t.tells("approval/resolved", "{\"approvalId\":\"a\"}")
+    assert crucibled.wire.ended(t.heard)[0].how is .Finished
+}
+
+priv fn question_of(id: str, mode: str) -> str {
+    "{\"id\":\"$id\",\"header\":\"$id\",\"question\":\"Which?\",\"options\":[{\"label\":\"A\",\"description\":\"\"},{\"label\":\"B\",\"description\":\"\"}],\"selection\":{\"mode\":\"$mode\"}}"
+}
+
+test "questions are answered in its words" {
+    let t = Talk.ready(.Full)
+    t.sends("go")
+    let turn = t.begins()
+    let all: Vec<str> = [question_of("1", "single"), question_of("2", "multiple"), question_of("3", "single"), question_of("4", "single")]
+    let _ = t.hears("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"userInput/request\",\"params\":{\"sessionId\":\"${t.muse.native}\",\"userInputId\":\"u\",\"turnId\":\"$turn\",\"questions\":[${std.text.join(all, ",")}]}}")
+    assert t.said[t.said.len() - 1] == "{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{}}"
+    assert crucibled.wire.opened(t.heard)[0].kind is .Question { questions } && questions.len() == 4 && questions[1].multiple && !questions[0].multiple
+    t.decides("u", .Choices { choices: [["A"], ["A", "B", "and C"], ["my own"], []] })
+    assert crucibled.wire.deep(t.asked("userInput/answer"), "params.answers") == "[{\"questionId\":\"1\",\"selectedLabel\":\"A\"},{\"questionId\":\"2\",\"selectedLabels\":[\"A\",\"B\"],\"note\":\"and C\"},{\"questionId\":\"3\",\"freeText\":\"my own\"},{\"questionId\":\"4\",\"freeText\":\"No answer\"}]"
+}
+
+test "a message joins the running turn" {
+    let t = Talk.ready(.Full)
+    t.sends("/tidy the attic")
+    assert crucibled.wire.deep(t.said[t.said.len() - 1], "params.input") == "[{\"type\":\"skill\",\"selector\":\"tidy\",\"arguments\":\"the attic\"}]"
+    let turn = t.begins()
+    let image = crucibled.speech.Image { path: "/i.png", media: "image/png", data: "AA==" }
+    t.muse.steer(mut t.ids, mut t.out, crucibled.speech.Prompt { images: [image], ..crucibled.speech.Prompt.of("look") })
+    t.note()
+    let steer = t.said[t.said.len() - 1].clone()
+    assert crucibled.wire.deep(steer, "params.expectedTurnId") == turn && crucibled.wire.deep(steer, "params.input.1.base64Data") == "AA=="
+    // It came too late, so it gets a turn of its own.
+    let _ = t.refuses("turn/steer", "no such turn")
+    let own = t.asked("turn/start")
+    assert crucibled.wire.deep(own, "params.input.0.text") == "look"
+    t.ends(turn)
+    let _ = t.tells("turn/started", "{\"turnId\":\"${crucibled.wire.deep(own, "params.commandId")}\"}")
+    assert t.heard.any({ it => it is .OwnTurn { .. } })
+}
+
+test "a turn of its own ends within the users" {
+    let t = Talk.ready(.Full)
+    let _ = t.tells("turn/started", "{\"turnId\":\"own\"}")
+    t.sends("go")
+    let _ = t.tells("item/completed", "{\"item\":{\"itemId\":\"1\",\"kind\":\"agentMessage\",\"turnId\":\"own\",\"revision\":1,\"status\":\"completed\",\"text\":\"first\"}}")
+    t.ends("own")
+    assert crucibled.wire.ended(t.heard).len() == 0
+    let turn = t.begins()
+    t.ends(turn)
+    assert crucibled.wire.said_in(t.heard) == ["first"] && crucibled.wire.ended(t.heard).len() == 1
+}
+
+test "compacting is a turn" {
+    let t = Talk.ready(.Full)
+    t.sends(crucibled.state.COMPACT)
+    let _ = t.answers("session/compact", "{\"status\":\"accepted\"}")
+    let _ = t.tells("item/started", "{\"item\":{\"itemId\":\"c\",\"kind\":\"compaction\",\"revision\":1,\"status\":\"inProgress\",\"outcome\":\"\",\"turnId\":null}}")
+    let _ = t.tells("item/completed", "{\"item\":{\"itemId\":\"c\",\"kind\":\"compaction\",\"revision\":2,\"status\":\"completed\",\"outcome\":\"compacted\",\"turnId\":null}}")
+    assert crucibled.wire.ended(t.heard)[0].how is .Finished
+    let items = crucibled.wire.items(t.heard)
+    assert items.len() == 1 && items[0] is .Notice { text } && text == COMPACTED
+    t.sends(crucibled.state.COMPACT)
+    let _ = t.answers("session/compact", "{\"status\":\"noop\",\"reason\":\"too short\"}")
+    assert crucibled.wire.ended(t.heard)[1].how is .Failed { error } && error == "too short"
+}
+
+test "a stop does not wait forever" {
+    let t = Talk.ready(.Full)
+    t.sends("go")
+    let _ = t.begins()
+    t.stops()
+    assert t.muse.due() == Option.Some(0)
+    let step = t.muse.wake(1000, mut t.ids, mut t.out)
+    assert step.heard.len() == 0 && t.muse.due() == Option.Some(21_000)
+    let step = t.muse.wake(21_000, mut t.ids, mut t.out)
+    let _ = t.take(step)
+    assert crucibled.wire.ended(t.heard)[0].how is .Stopped && t.muse.due() is .None
+
+    // Stopped before it was open.
+    let t = Talk.new(spec(.Full))
+    t.sends("go")
+    let said = t.said.len()
+    t.stops()
+    assert t.said.len() == said
+    let _ = t.answers("initialize", GREETING)
+    let _ = t.answers("session/start", t.session("spark"))
+    assert crucibled.wire.ended(t.heard)[0].how is .Stopped && t.find("turn/start") == ""
+}
+
+test "limits and todos are shown" {
+    let t = Talk.ready(.Full)
+    t.sends("go")
+    let turn = t.begins()
+    let _ = t.hears("{\"method\":\"usage/changed\",\"params\":{\"window\":{\"usedPercent\":25,\"windowDurationMins\":300,\"resetsAtMs\":7},\"weekly\":{\"usedPercent\":100,\"resetsAtMs\":8}}}")
+    let _ = t.tells("session/todoListChanged", "{\"items\":[{\"text\":\"One\",\"status\":\"completed\"},{\"text\":\"Two\",\"status\":\"inProgress\"},{\"text\":\"Three\",\"status\":\"cancelled\"}]}")
+    let _ = t.tells("session/contextUsage", "{\"usedTokens\":10,\"windowTokens\":100}")
+    t.ends(turn)
+    let todo = crucibled.wire.tools(t.heard)[0].clone()
+    assert todo.class == .Todo && todo.title == "Two" && todo.output == "- [x] One\n- [~] Two"
+    let usage = crucibled.wire.ended(t.heard)[0].usage.clone()
+    assert usage.limits.len() == 2 && usage.limits[0].window == "five_hour" && usage.limits[0].lasts == Option.Some(18_000_000) && usage.limits[0].used == Option.Some(0.25)
+    assert usage.limits[1].reached && !usage.limits[0].reached && usage.limits[1].lasts == Option.Some(DAY * 7)
+    assert usage.context is .Some(it) && it.used == 10 && it.size == Option.Some(100)
+}

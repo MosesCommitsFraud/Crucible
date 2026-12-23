@@ -1,0 +1,1287 @@
+/// What the daemon asks of Windows: a pipe that belongs to this user alone, and one place where everything that is
+/// done arrives (a completion port).
+namespace crucibled.win
+
+/// A pointer or handle as Windows takes it.
+@derive(Copy)
+@repr(transparent)
+pub struct Raw { priv addr: u64 }
+
+fn raw(addr: u64) -> Option<Raw> {
+    if addr == 0 { .None } else { .Some(Raw { addr }) }
+}
+
+priv fn addr(it: Option<Raw>) -> u64 {
+    match it { .Some(found) => found.addr, .None => 0 }
+}
+
+@derive(Copy)
+@repr(C)
+pub struct Count { priv value: u32 }
+
+@target(os: "windows")
+pub shareable extern service Sys {
+    fn create_named_pipe(@ptr name: [u16], open_mode: u32, pipe_mode: u32, instances: u32, out_size: u32, in_size: u32, timeout: u32, @ptr security: Option<[u64]>) -> u64 = "CreateNamedPipeW";
+    fn security(of: Option<Raw>, kind: i32, what: u32, mut owner: u64, group: Option<Raw>, allowed: Option<Raw>, watched: Option<Raw>, mut descriptor: u64) -> u32 = "GetSecurityInfo";
+    fn full_path(@ptr path: [u16], most: u32, @ptr mut into: [u16], name: Option<Raw>) -> u32 = "GetFullPathNameW";
+    fn connect_named_pipe(pipe: u64, overlapped: Option<Raw>) -> i32 = "ConnectNamedPipe";
+    fn create_port(file: u64, port: u64, key: u64, threads: u32) -> u64 = "CreateIoCompletionPort";
+    fn wait(port: u64, @ptr mut entries: [u64], most: u32, mut got: u32, timeout: u32, alertable: i32) -> i32 = "GetQueuedCompletionStatusEx";
+    fn read_file(file: Option<Raw>, buffer: Option<Raw>, length: u32, mut read: Option<Count>, overlapped: Option<Raw>) -> i32 = "ReadFile";
+    fn write_file(file: Option<Raw>, buffer: Option<Raw>, length: u32, mut written: Option<Count>, overlapped: Option<Raw>) -> i32 = "WriteFile";
+    fn cancel(file: u64, overlapped: Option<Raw>) -> i32 = "CancelIoEx";
+    fn close_handle(handle: u64) -> i32 = "CloseHandle";
+    fn last_error() -> u32 = "GetLastError";
+    fn heap() -> u64 = "GetProcessHeap";
+    fn allocate(heap: u64, flags: u32, bytes: u64) -> Option<Raw> = "HeapAlloc";
+    fn release(heap: u64, flags: u32, memory: Option<Raw>) -> i32 = "HeapFree";
+    fn own_process() -> Option<Raw> = "GetCurrentProcess";
+    fn own_id() -> u32 = "GetCurrentProcessId";
+    fn open_token(process: Option<Raw>, access: u32, mut token: u64) -> i32 = "OpenProcessToken";
+    fn token_information(token: u64, class: u32, @ptr mut into: [u64], length: u32, mut needed: u32) -> i32 = "GetTokenInformation";
+    fn identifier_text(identifier: Option<Raw>, mut text: u64) -> i32 = "ConvertSidToStringSidW";
+    fn descriptor(@ptr text: [u16], revision: u32, mut descriptor: u64, length: Option<Raw>) -> i32 = "ConvertStringSecurityDescriptorToSecurityDescriptorW";
+    fn local_free(memory: u64) -> u64 = "LocalFree";
+    fn wide_length(text: Option<Raw>) -> i32 = "lstrlenW";
+    fn copy_out(@ptr mut into: [u8], from: Option<Raw>, length: std.ffi.CSize) -> Option<Raw> = "memcpy";
+    fn copy_in(into: Option<Raw>, @ptr from: [u8], length: std.ffi.CSize) -> Option<Raw> = "memcpy";
+    fn copy_wide(into: Option<Raw>, @ptr from: [u16], length: std.ffi.CSize) -> Option<Raw> = "memcpy";
+    fn copy_words(into: Option<Raw>, @ptr from: [u64], length: std.ffi.CSize) -> Option<Raw> = "memcpy";
+    fn open_file(name: Option<Raw>, access: u32, share: u32, security: Option<Raw>, how: u32, flags: u32, like: u64) -> u64 = "CreateFileW";
+    fn create_file(@ptr name: [u16], access: u32, share: u32, @ptr security: Option<[u64]>, how: u32, flags: u32, like: u64) -> u64 = "CreateFileW";
+    fn file_attributes(@ptr name: [u16]) -> u32 = "GetFileAttributesW";
+    fn create_job(security: Option<Raw>, name: Option<Raw>) -> u64 = "CreateJobObjectW";
+    fn set_job(job: u64, class: u32, info: Option<Raw>, length: u32) -> i32 = "SetInformationJobObject";
+    fn end_job(job: u64, code: u32) -> i32 = "TerminateJobObject";
+    fn create_process(program: Option<Raw>, line: Option<Raw>, process_security: Option<Raw>, thread_security: Option<Raw>, inherits: i32, flags: u32, environment: Option<Raw>, folder: Option<Raw>, startup: Option<Raw>, mut started: Started) -> i32 = "CreateProcessW";
+    fn end_process(process: Option<Raw>, code: u32) -> i32 = "TerminateProcess";
+    fn exit_code(process: u64, mut code: u32) -> i32 = "GetExitCodeProcess";
+    fn attributes(list: Option<Raw>, count: u32, flags: u32, mut size: u64) -> i32 = "InitializeProcThreadAttributeList";
+    fn attribute(list: Option<Raw>, flags: u32, which: u64, value: Option<Raw>, size: u64, before: Option<Raw>, after: Option<Raw>) -> i32 = "UpdateProcThreadAttribute";
+    fn forget_attributes(list: Option<Raw>) = "DeleteProcThreadAttributeList";
+    fn real_name(file: u64, @ptr mut into: [u16], most: u32, how: u32) -> u32 = "GetFinalPathNameByHandleW";
+    fn message(how: u32, source: Option<Raw>, code: u32, language: u32, @ptr mut into: [u16], most: u32, words: Option<Raw>) -> u32 = "FormatMessageW";
+    fn connections(@ptr mut into: [u32], mut size: u32, sorted: i32, family: u32, which: u32, reserved: u32) -> u32 = "GetExtendedTcpTable";
+    fn open_process(access: u32, inherits: i32, pid: u32) -> u64 = "OpenProcess";
+    fn about_process(process: u64, what: i32, @ptr mut into: [u64], length: u32, wrote: Option<Raw>) -> i32 = "NtQueryInformationProcess";
+    fn read_memory(process: u64, at: u64, @ptr mut into: [u64], length: u64, mut read: u64) -> i32 = "ReadProcessMemory";
+    fn read_letters(process: u64, at: u64, @ptr mut into: [u16], length: u64, mut read: u64) -> i32 = "ReadProcessMemory";
+    fn about_memory(process: u64, at: u64, @ptr mut into: [u64], length: u64) -> u64 = "VirtualQueryEx";
+    fn process_times(process: u64, mut began: u64, mut ended: u64, mut inside: u64, mut outside: u64) -> i32 = "GetProcessTimes";
+    fn process_name(process: u64, how: u32, @ptr mut into: [u16], mut length: u32) -> i32 = "QueryFullProcessImageNameW";
+    fn copy_file(@ptr from: [u16], @ptr to: [u16], only_new: i32) -> i32 = "CopyFileW";
+    fn free_space(@ptr folder: [u16], @ptr mut free: [u64], @ptr mut total: [u64], @ptr mut all: [u64]) -> i32 = "GetDiskFreeSpaceExW";
+    fn execution_state(flags: u32) -> u32 = "SetThreadExecutionState";
+    fn lock_file(file: u64, flags: u32, reserved: u32, low: u32, high: u32, @ptr mut at: [u64]) -> i32 = "LockFileEx";
+    fn counter(mut count: i64) -> i32 = "QueryPerformanceCounter";
+    fn own_thread() -> u32 = "GetCurrentThreadId";
+    fn post(port: u64, bytes: u32, key: u64, overlapped: Option<Raw>) -> i32 = "PostQueuedCompletionStatus";
+    fn create_console(size: u32, input: u64, output: u64, flags: u32, mut console: u64) -> i32 = "CreatePseudoConsole";
+    fn resize_console(console: u64, size: u32) -> i32 = "ResizePseudoConsole";
+    fn close_console(console: u64) = "ClosePseudoConsole";
+    fn open_key(root: u64, @ptr path: [u16], options: u32, access: u32, mut key: u64) -> i32 = "RegOpenKeyExW";
+    fn value(key: u64, index: u32, @ptr mut name: [u16], mut name_length: u32, reserved: Option<Raw>, mut kind: u32, @ptr mut data: [u16], mut data_length: u32) -> i32 = "RegEnumValueW";
+    fn close_key(key: u64) -> i32 = "RegCloseKey";
+    fn create_link(@ptr link: [u16], @ptr target: [u16], flags: u32) -> u8 = "CreateSymbolicLinkW";
+    fn control(file: u64, what: u32, @ptr input: [u8], length: u32, output: Option<Raw>, room: u32, mut wrote: u32, overlapped: Option<Raw>) -> i32 = "DeviceIoControl";
+    fn find_first(@ptr name: [u16], class: u32, @ptr mut into: [u32], search: u32, filter: Option<Raw>, flags: u32) -> u64 = "FindFirstFileExW";
+    fn find_next(find: u64, @ptr mut into: [u32]) -> i32 = "FindNextFileW";
+    fn find_close(find: u64) -> i32 = "FindClose";
+    fn expand(@ptr from: [u16], @ptr mut into: [u16], most: u32) -> u32 = "ExpandEnvironmentStringsW";
+    fn begin_network(version: u16, @ptr mut about: [u64]) -> i32 = "WSAStartup";
+    fn socket(family: i32, kind: i32, protocol: i32, info: Option<Raw>, group: u32, flags: u32) -> u64 = "WSASocketW";
+    fn set_socket(socket: u64, what: u32, mut value: u32) -> i32 = "ioctlsocket";
+    fn join(socket: u64, @ptr address: [u64], length: i32) -> i32 = "connect";
+    fn allow(socket: u64, level: i32, what: i32, mut value: u32, length: i32) -> i32 = "setsockopt";
+    fn send_to(socket: u64, @ptr bytes: [u8], length: i32, flags: i32, @ptr address: [u64], address_length: i32) -> i32 = "sendto";
+    fn look_at_socket(@ptr mut all: [u64], count: u32, timeout: i32) -> i32 = "WSAPoll";
+    fn close_socket(socket: u64) -> i32 = "closesocket";
+    fn take_port(socket: u64, @ptr address: [u64], length: i32) -> i32 = "bind";
+    fn system_times(mut idle: u64, mut kernel: u64, mut user: u64) -> i32 = "GetSystemTimes";
+    fn memory(@ptr mut into: [u64]) -> i32 = "GlobalMemoryStatusEx";
+    fn ticks() -> u64 = "GetTickCount64";
+    fn system_info(@ptr mut into: [u64]) = "GetSystemInfo";
+    fn first_volume(@ptr mut name: [u16], length: u32) -> u64 = "FindFirstVolumeW";
+    fn next_volume(find: u64, @ptr mut name: [u16], length: u32) -> i32 = "FindNextVolumeW";
+    fn end_volumes(find: u64) -> i32 = "FindVolumeClose";
+    fn volume_places(@ptr name: [u16], @ptr mut into: [u16], length: u32, mut needed: u32) -> i32 = "GetVolumePathNamesForVolumeNameW";
+    fn drive_kind(@ptr name: [u16]) -> u32 = "GetDriveTypeW";
+    fn volume(@ptr name: [u16], @ptr mut label: [u16], length: u32, serial: Option<Raw>, longest: Option<Raw>, flags: Option<Raw>, system: Option<Raw>, system_length: u32) -> i32 = "GetVolumeInformationW";
+    fn power(@ptr mut into: [u8]) -> i32 = "GetSystemPowerStatus";
+    fn session(server: u64, session: u32, what: u32, mut into: u64, mut length: u32) -> i32 = "WTSQuerySessionInformationW";
+    fn free_session(at: Option<Raw>) = "WTSFreeMemory";
+    fn interfaces(mut table: u64) -> u32 = "GetIfTable2";
+    fn free_table(at: Option<Raw>) = "FreeMibTable";
+    fn addresses(family: u32, flags: u32, reserved: Option<Raw>, into: Option<Raw>, mut length: u32) -> u32 = "GetAdaptersAddresses";
+    // Objects that work on images. A number stands for each. What is negative was refused.
+    fn begin_objects(reserved: u64, how: u32) -> i32 = "CoInitializeEx";
+    fn end_objects() = "CoUninitialize";
+    fn set_object(mut object: u64, to: u64) = "IUnknown_Set";
+    fn memory_stream(@ptr bytes: [u8], length: u32) -> u64 = "SHCreateMemStream";
+    fn stream_size(stream: u64, mut length: u64) -> i32 = "IStream_Size";
+    fn stream_begin(stream: u64) -> i32 = "IStream_Reset";
+    fn stream_read(stream: u64, @ptr mut into: [u8], length: u32) -> i32 = "IStream_Read";
+    fn image_factory(version: u32, mut factory: u64) -> i32 = "WICCreateImagingFactory_Proxy";
+    fn image_decoder(factory: u64, stream: u64, vendor: u64, options: u32, mut decoder: u64) -> i32 = "IWICImagingFactory_CreateDecoderFromStream_Proxy";
+    fn image_frame(decoder: u64, which: u32, mut frame: u64) -> i32 = "IWICBitmapDecoder_GetFrame_Proxy";
+    fn image_size(image: u64, mut width: u32, mut height: u32) -> i32 = "IWICBitmapSource_GetSize_Proxy";
+    fn image_like(@ptr pixels: [u8], image: u64, mut other: u64) -> i32 = "WICConvertBitmapSource";
+    fn image_in_memory(factory: u64, image: u64, when: u32, mut other: u64) -> i32 = "IWICImagingFactory_CreateBitmapFromSource_Proxy";
+    fn image_notes(frame: u64, mut notes: u64) -> i32 = "IWICBitmapFrameDecode_GetMetadataQueryReader_Proxy";
+    fn image_note(notes: u64, @ptr name: [u16], @ptr mut said: [u64]) -> i32 = "IWICMetadataQueryReader_GetMetadataByName_Proxy";
+    fn image_turner(factory: u64, mut turner: u64) -> i32 = "IWICImagingFactory_CreateBitmapFlipRotator_Proxy";
+    fn turn_image(turner: u64, image: u64, how: u32) -> i32 = "IWICBitmapFlipRotator_Initialize_Proxy";
+    fn image_scaler(factory: u64, mut scaler: u64) -> i32 = "IWICImagingFactory_CreateBitmapScaler_Proxy";
+    fn scale_image(scaler: u64, image: u64, width: u32, height: u32, how: u32) -> i32 = "IWICBitmapScaler_Initialize_Proxy";
+    fn image_pixels(image: u64, part: u64, row: u32, length: u32, @ptr mut into: [u8]) -> i32 = "IWICBitmapSource_CopyPixels_Proxy";
+    fn image_of(factory: u64, width: u32, height: u32, @ptr pixels: [u8], row: u32, length: u32, @ptr bytes: [u8], mut image: u64) -> i32 = "IWICImagingFactory_CreateBitmapFromMemory_Proxy";
+    fn image_encoder(factory: u64, @ptr kind: [u8], vendor: u64, mut encoder: u64) -> i32 = "IWICImagingFactory_CreateEncoder_Proxy";
+    fn begin_image(encoder: u64, stream: u64, keeps: u32) -> i32 = "IWICBitmapEncoder_Initialize_Proxy";
+    fn new_frame(encoder: u64, mut frame: u64, mut options: u64) -> i32 = "IWICBitmapEncoder_CreateNewFrame_Proxy";
+    fn set_options(options: u64, count: u32, about: u64, values: u64) -> i32 = "IPropertyBag2_Write_Proxy";
+    fn begin_frame(frame: u64, options: u64) -> i32 = "IWICBitmapFrameEncode_Initialize_Proxy";
+    fn size_frame(frame: u64, width: u32, height: u32) -> i32 = "IWICBitmapFrameEncode_SetSize_Proxy";
+    fn write_frame(frame: u64, image: u64, part: u64) -> i32 = "IWICBitmapFrameEncode_WriteSource_Proxy";
+    fn end_frame(frame: u64) -> i32 = "IWICBitmapFrameEncode_Commit_Proxy";
+    fn end_image(encoder: u64) -> i32 = "IWICBitmapEncoder_Commit_Proxy";
+}
+
+/// What Windows says of a process it started.
+@repr(C)
+pub struct Started { priv process: u64, priv thread: u64, priv pid: u32, priv thread_id: u32 }
+
+/// What Windows refused, and with which number.
+@derive(std.Eq, std.Show)
+pub struct Refused { pub what: str, pub code: u32 }
+
+const NO_HANDLE: u64 = 0xFFFF_FFFF_FFFF_FFFF
+priv const PENDING: u32 = 997
+priv const ALREADY_CONNECTED: u32 = 535
+pub const TIMED_OUT: u32 = 258
+/// Somebody did not want to wait any longer.
+pub const STOPPED: u32 = 1223
+priv const FOREVER: u32 = 0xFFFF_FFFF
+
+fn refused(what: str) -> Refused needs { Sys } {
+    Refused { what: what.clone(), code: Sys.last_error() }
+}
+
+/// The user this process runs as, as Windows writes it: `S-1-5-21-…`.
+pub fn user() -> str needs { Sys } fails { Refused } {
+    let token: u64 = 0
+    if Sys.open_token(Sys.own_process(), 8, mut token) == 0 { fail refused("OpenProcessToken") }
+    defer { let _ = Sys.close_handle(token) }
+    // More than the longest identifier needs. It starts with a pointer to the identifier, which is behind it.
+    let found: Vec<u64> = Vec.filled(32, 0u64)
+    let needed: u32 = 0
+    if Sys.token_information(token, 1, mut found, 256, mut needed) == 0 { fail refused("GetTokenInformation") }
+    identifier(found[0])?
+}
+
+/// The user at `at`, as Windows writes it.
+priv fn identifier(at: u64) -> str needs { Sys } fails { Refused } {
+    let text: u64 = 0
+    if Sys.identifier_text(raw(at), mut text) == 0 { fail refused("ConvertSidToStringSidW") }
+    defer { let _ = Sys.local_free(text) }
+    let length = Sys.wide_length(raw(text)).to_u64()
+    let wide = std.bytes.Bytes.zeroed(length * 2)
+    let _ = Sys.copy_out(mut wide.slice_mut(0, length * 2), raw(text), std.ffi.CSize.from_u64(length * 2))
+    let said = std.bytes.Bytes.with_capacity(length)
+    // Only letters, digits and dashes.
+    for i in 0..length { said.push_byte(wide.byte(i * 2)) }
+    said.into_str_lossy()
+}
+
+/// The user that something open belongs to.
+priv fn owner(of: u64) -> str needs { Sys } fails { Refused } {
+    let (who, descriptor) = (0u64, 0u64)
+    let code = Sys.security(raw(of), 6, 1, mut who, .None, .None, .None, mut descriptor)
+    if code != 0 { fail Refused { what: "GetSecurityInfo", code } }
+    // The identifier is inside of it.
+    defer { let _ = Sys.local_free(descriptor) }
+    identifier(who)?
+}
+
+/// Where a path leads from here, whether or not something is there.
+pub fn absolute(path: str) -> str needs { Sys } fails { Refused } {
+    if path == "" { fail Refused { what: "an empty path", code: 87 } }
+    if std.text.starts_with(path, "\\\\?\\") { return path.clone() }
+    let into: Vec<u16> = Vec.filled(32768, 0u16)
+    let length = Sys.full_path(std.sys.utf8_to_utf16_nul(path), 32768, mut into, .None).to_u64()
+    if length == 0 || length >= into.len() { fail refused("GetFullPathNameW") }
+    into.truncate(length)
+    std.utf16.utf16_to_utf8_lossy(into)
+}
+
+/// Without `.` and `..`, and with `/` between the names, because `std.path` knows only that.
+pub fn plain(path: str) -> str {
+    let even = std.text.replace(path, "\\", "/")
+    let kept = std.path.normalize(even)
+    // The name of another computer begins with two of them.
+    if std.text.starts_with(even, "//") && !std.text.starts_with(kept, "//") { "/$kept" } else { kept }
+}
+
+/// A path as Windows takes it, however long it is.
+fn wide(path: str) -> Vec<u16> {
+    let path = std.text.replace(plain(path), "/", "\\")
+    std.sys.utf8_to_utf16_nul(if path.len() > 240 && !std.text.starts_with(path, "\\\\") { "\\\\?\\$path" } else { path })
+}
+
+/// Whether something is there. Opens nothing, so it takes a quarter of the time that [[std.sys.Fs.exists]] does.
+pub fn is_there(path: str) -> bool needs { Sys } { Sys.file_attributes(wide(path)) != 0xFFFF_FFFF }
+
+/// What lies in a folder.
+@derive(std.Eq, Copy)
+pub enum Lies { File, Folder, Link }
+
+/// `changed` is in milliseconds since 1970.
+pub struct Entry { pub name: str, pub kind: Lies, pub bytes: u64, pub changed: u64 }
+
+/// Whether a tag says that something leads elsewhere, which is so for links and mounted drives. Files that a cloud keeps
+/// have tags as well.
+priv fn is_link(tag: u32) -> bool { tag == 0xA000_000C || tag == 0xA000_0003 }
+
+/// All of a folder with their sizes and times, which Windows tells along with the names. Empty if it cannot be read.
+pub fn entries(folder: str) -> Vec<Entry> needs { Sys } {
+    let all: Vec<Entry> = []
+    // As much as Windows says about one. Its name begins after 44 bytes.
+    let data: Vec<u32> = std.Vec.filled(148, 0u32)
+    let find = Sys.find_first(wide("$folder\\*"), 1, mut data, 0, .None, 2)
+    if find == NO_HANDLE { return all }
+    loop {
+        let letters: Vec<u16> = []
+        for i in 0..260u64 {
+            let pair = data[11 + i / 2]
+            let letter = if i % 2 == 0 { pair & 0xFFFF } else { pair >> 16 }
+            if letter == 0 { break }
+            letters.push(letter.to_u16())
+        }
+        let name = std.utf16.utf16_to_utf8_lossy(letters)
+        if name != "." && name != ".." {
+            let kind: Lies = if data[0] & 0x400 != 0 && is_link(data[9]) { .Link } else if data[0] & 0x10 != 0 { .Folder } else { .File }
+            let ticks = (data[6].to_u64() << 32) | data[5].to_u64()
+            all.push(Entry { name, kind, bytes: (data[7].to_u64() << 32) | data[8].to_u64(), changed: (ticks / 10_000).saturating_sub(11_644_473_600_000) })
+        }
+        if Sys.find_next(find, mut data) == 0 { break }
+    }
+    let _ = Sys.find_close(find)
+    all
+}
+
+/// How many bytes are free for this user on the drive that a folder is on. None if it is not there.
+pub fn free(folder: str) -> Option<u64> needs { Sys } {
+    let (free, total, all): (Vec<u64>, Vec<u64>, Vec<u64>) = ([0], [0], [0])
+    if Sys.free_space(wide(folder), mut free, mut total, mut all) == 0 { .None } else { .Some(free[0]) }
+}
+
+/// Whether the computer has to stay awake from now on. Only the thread that says so can take it back.
+pub fn stay_awake(on: bool) needs { Sys } { let _ = Sys.execution_state(if on { 0x8000_0001 } else { 0x8000_0000 }) }
+
+/// Whether somebody holds the lock on a file. False if there is none.
+pub fn is_locked(path: str) -> bool needs { Sys } {
+    let file = Sys.create_file(wide(path), 0x8000_0000, 7, .None, 3, 0, 0)
+    if file == NO_HANDLE { return false }
+    // Alone and without waiting. Closing it lets go of that again.
+    let at: Vec<u64> = [0, 0, 0, 0]
+    let free = Sys.lock_file(file, 3, 0, 0xFFFF_FFFF, 0xFFFF_FFFF, mut at) != 0
+    let _ = Sys.close_handle(file)
+    !free
+}
+
+/// What Windows says to a number of its own, in the language of the user, as the daemon in Rust passes it on.
+pub fn told(code: u32) -> str needs { Sys } {
+    let into: Vec<u16> = Vec.filled(2048, 0u16)
+    let length = Sys.message(0x1200, .None, code, 0, mut into, 2048, .None).to_u64()
+    "${std.text.trim(std.utf16.utf16_to_utf8_lossy(into[0..std.num.min(length, 2048)]))} (os error $code)"
+}
+
+/// Where a file or folder really is, once all links are followed.
+pub fn real(path: str) -> Option<str> needs { Sys } {
+    let file = Sys.create_file(wide(path), 0, 7, .None, 3, 0x0200_0000, 0)
+    if file == NO_HANDLE { return .None }
+    defer { let _ = Sys.close_handle(file) }
+    let into: Vec<u16> = Vec.filled(32_768, 0u16)
+    let length = Sys.real_name(file, mut into, 32_768, 0).to_u64()
+    if length == 0 || length >= 32_768 { return .None }
+    let name = std.utf16.utf16_to_utf8_lossy(into[0..length])
+    .Some(if std.text.starts_with(name, "\\\\?\\") && !std.text.starts_with(name, "\\\\?\\UNC\\") { name[4..name.len()].clone() } else { name })
+}
+
+/// Each port that somebody listens at for connections, with the number of the process.
+pub fn ports() -> Vec<(u32, u16)> needs { Sys } {
+    let all: Vec<(u32, u16)> = []
+    // So many numbers for each, and where its port and its process are among them.
+    for (family, width, port, pid) in [(2u32, 6u64, 2u64, 5u64), (23u32, 14u64, 5u64, 13u64)] {
+        let into: Vec<u32> = Vec.filled(4096, 0u32)
+        let size = (into.len() * 4).to_u32()
+        let said = Sys.connections(mut into, mut size, 0, family, 3, 0)
+        while said == 122 {
+            // Others may have come since it said how much it needs.
+            into = Vec.filled(size.to_u64() / 4 + 1024, 0u32)
+            size = (into.len() * 4).to_u32()
+            said = Sys.connections(mut into, mut size, 0, family, 3, 0)
+        }
+        if said != 0 { continue }
+        for i in 0..into[0].to_u64() {
+            let (written, id) = (into[1 + i * width + port], into[1 + i * width + pid])
+            all.push((id, ((written & 0xFF) << 8 | written >> 8 & 0xFF).to_u16()))
+        }
+    }
+    all
+}
+
+/// A process of the same user, or one that may be looked at anyway.
+pub struct Seen {
+    pub name: str,
+    /// In seconds since 1970.
+    pub since: u64,
+    pub parent: u64,
+    /// What it was started with, each as `NAME=value`.
+    pub environment: Vec<str>,
+}
+
+pub fn look_at(pid: u32) -> Option<Seen> needs { Sys } {
+    let process = Sys.open_process(0x0410, 0, pid)
+    if process == 0 { return .None }
+    defer { let _ = Sys.close_handle(process) }
+    seen(process)
+}
+
+priv fn seen(process: u64) -> Option<Seen> needs { Sys } {
+    // One that is just ending still holds its ports for a moment.
+    let code: u32 = 0
+    if Sys.exit_code(process, mut code) != 0 && code != 259 { return .None }
+    let about: Vec<u64> = Vec.filled(6, 0u64)
+    if Sys.about_process(process, 0, mut about, 48, .None) < 0 || about[1] == 0 { return .None }
+    let (began, ended, inside, outside) = (0u64, 0u64, 0u64, 0u64)
+    if Sys.process_times(process, mut began, mut ended, mut inside, mut outside) == 0 { return .None }
+    // What it was started with lies in its own memory.
+    let given = memory(process, about[1] + 0x20) ?? return .None
+    let environment = memory(process, given + 0x80) ?? return .None
+    let part: Vec<u64> = Vec.filled(6, 0u64)
+    if Sys.about_memory(process, environment, mut part, 48) == 0 { return .None }
+    let length = (part[0] + part[3] - environment) / 2
+    // Windows allows far less.
+    if length > 0x80_0000 { return .None }
+    let (letters, read): (Vec<u16>, u64) = (Vec.filled(length, 0u16), 0)
+    if Sys.read_letters(process, environment, mut letters, length * 2, mut read) == 0 || read != length * 2 { return .None }
+    let (all, from): (Vec<str>, u64) = ([], 0)
+    for at in 0..letters.len() {
+        if letters[at] != 0 { continue }
+        if at == from { break }
+        all.push(std.utf16.utf16_to_utf8_lossy(letters[from..at]))
+        from = at + 1
+    }
+    let (name, size): (Vec<u16>, u32) = (Vec.filled(32_768, 0u16), 32_768)
+    if Sys.process_name(process, 0, mut name, mut size) == 0 { return .None }
+    .Some(Seen { name: std.utf16.utf16_to_utf8_lossy(name[0..size.to_u64()]), since: (began / 10_000_000).saturating_sub(11_644_473_600), parent: about[5], environment: all })
+}
+
+priv fn memory(process: u64, at: u64) -> Option<u64> needs { Sys } {
+    let (into, read): (Vec<u64>, u64) = ([0], 0)
+    if Sys.read_memory(process, at, mut into, 8, mut read) == 0 || read != 8 { .None } else { .Some(into[0]) }
+}
+
+/// Ends another process if `is_it` says so of what is seen of it. False if it is not there or may not be ended.
+pub fn end_other(pid: u32, is_it: |Seen| -> bool) -> bool needs { Sys } {
+    let process = Sys.open_process(0x0411, 0, pid)
+    if process == 0 { return false }
+    defer { let _ = Sys.close_handle(process) }
+    let .Some(seen) = seen(process) else { return false }
+    is_it(seen) && Sys.end_process(raw(process), 1) != 0
+}
+
+pub fn own_id() -> u64 needs { Sys } { Sys.own_id().to_u64() }
+
+/// Copies a file with the time it was changed. False if that does not work.
+pub fn copy(from: str, to: str) -> bool needs { Sys } { Sys.copy_file(wide(from), wide(to), 0) != 0 }
+
+/// Writes a new file that belongs to this user alone. Fails if there is one.
+pub fn write_own(path: str, bytes: [u8]) needs { Sys } fails { Refused } {
+    let user = user()?
+    let descriptor: u64 = 0
+    if Sys.descriptor(std.sys.utf8_to_utf16_nul("O:${user}D:P(A;;GA;;;${user})"), 1, mut descriptor, .None) == 0 { fail refused("the rights of a file") }
+    defer { let _ = Sys.local_free(descriptor) }
+    let file = Sys.create_file(wide(path), 0x4000_0000, 0, .Some([24, descriptor, 0]), 1, 0x80, 0)
+    if file == NO_HANDLE { fail refused("CreateFileW") }
+    defer { let _ = Sys.close_handle(file) }
+    let room = Room.new(0, PIECE)?
+    defer room.free()
+    let at = 0u64
+    while at < bytes.len() {
+        let length = std.num.min(bytes.len() - at, PIECE)
+        let _ = Sys.copy_in(raw(room.outgoing()), bytes[at..at + length], std.ffi.CSize.from_u64(length))
+        let count: Option<Count> = .Some(Count { value: 0 })
+        if Sys.write_file(raw(file), raw(room.outgoing()), length.to_u32(), mut count, .None) == 0 { fail refused("WriteFile") }
+        at += length
+    }
+}
+
+/// What Windows says if only somebody with more rights, or in its developer mode, may do that.
+pub const NOT_ALLOWED: u32 = 1314
+
+/// Makes `link` one to the file `target`. Not everybody may do that, see [[NOT_ALLOWED]].
+pub fn link_file(target: str, link: str) needs { Sys } fails { Refused } {
+    let (link, target) = (wide(link), wide(target))
+    // The developer mode only counts for whoever asks for it, which old versions do not know.
+    if Sys.create_link(link, target, 2) != 0 { return }
+    if Sys.last_error() == 87 && Sys.create_link(link, target, 0) != 0 { return }
+    fail refused("CreateSymbolicLinkW")
+}
+
+/// Turns the empty folder `link` into a junction, which leads to the folder `target`. Everybody may do that.
+pub fn link_folder(target: str, link: str) needs { Sys } fails { Refused } {
+    let name = std.text.replace(plain(target), "/", "\\")
+    // Both end with a zero, which their lengths leave out.
+    let (real, seen) = (std.sys.utf8_to_utf16_nul("\\??\\$name"), std.sys.utf8_to_utf16_nul(name))
+    let (first, second) = (real.len() * 2, seen.len() * 2)
+    let input = std.bytes.Bytes.new()
+    input.push_u32_le(0xA000_0003)
+    for it in [8 + first + second, 0, 0, first - 2, first, second - 2] { input.push_u16_le(it.to_u16()) }
+    for it in real { input.push_u16_le(it) }
+    for it in seen { input.push_u16_le(it) }
+    let path = wide(link)
+    let room = Room.new(path.len() * 2, 0)?
+    defer { room.free() }
+    let _ = Sys.copy_wide(raw(room.incoming()), path, std.ffi.CSize.from_u64(path.len() * 2))
+    // To write to it, even if it is a folder, and not to what it leads to.
+    let file = Sys.open_file(raw(room.incoming()), 0x4000_0000, 7, .None, 3, 0x0220_0000, 0)
+    if file == NO_HANDLE { fail refused("CreateFileW") }
+    defer { let _ = Sys.close_handle(file) }
+    let wrote: u32 = 0
+    if Sys.control(file, 0x0009_00A4, input.view_of(), input.len().to_u32(), .None, 0, mut wrote, .None) == 0 { fail refused("DeviceIoControl") }
+}
+
+/// A name that nothing else has now.
+pub fn unique() -> str needs { Sys } {
+    let count: i64 = 0
+    let _ = Sys.counter(mut count)
+    "${Sys.own_id()}-${Sys.own_thread()}-$count"
+}
+
+/// Room that stays where it is while Windows reads into it or writes from it: what it needs to know about each of the
+/// two (32 bytes), and the bytes of both.
+@derive(Copy)
+priv struct Room { at: u64, reads: u64, writes: u64 }
+
+/// How much is read or written at once.
+pub const PIECE: u64 = 65536
+priv const NOTE: u64 = 32
+
+priv fn Room.new(reads: u64, writes: u64) -> Room needs { Sys } fails { Refused } {
+    // Zeroed.
+    let at = addr(Sys.allocate(Sys.heap(), 8, NOTE * 2 + reads + writes))
+    if at == 0 { fail Refused { what: "HeapAlloc", code: 8 } }
+    Room { at, reads, writes }
+}
+
+priv fn Room.incoming(r: Room) -> u64 { r.at + NOTE * 2 }
+priv fn Room.outgoing(r: Room) -> u64 { r.at + NOTE * 2 + r.reads }
+priv fn Room.free(r: Room) needs { Sys } {
+    let _ = Sys.release(Sys.heap(), 0, raw(r.at))
+}
+
+/// One end of a pipe, or of a connection to a server on this computer. Its owner says when it is read and written; what comes of it arrives at the port.
+pub struct Pipe {
+    /// What its arrivals carry.
+    pub key: u64,
+    priv handle: u64,
+    priv room: Room,
+    priv reading: bool,
+    priv writing: bool,
+    priv open: bool,
+    priv is_socket: bool = false,
+}
+
+/// One that was never open.
+pub fn Pipe.none() -> Pipe { Pipe { key: 0, handle: NO_HANDLE, room: Room { at: 0, reads: 0, writes: 0 }, reading: false, writing: false, open: false } }
+
+/// Every instance is taken until the next one is offered.
+priv const BUSY: u32 = 231
+
+/// Takes a pipe that a [[Listener]] offers. Fails if it belongs to another user, who may have taken the name first.
+pub fn Pipe.open(mut port: Port, name: str) -> Pipe needs { Sys, std.sys.Clock } fails { Refused } {
+    let (wide, handle) = (std.sys.utf8_to_utf16_nul(name), NO_HANDLE)
+    for _ in 0..50u64 {
+        // To read and write, not waiting. Whoever offers it may know who this is, but not act in their name.
+        handle = Sys.create_file(wide, 0xC000_0000, 0, .None, 3, 0x4011_0000, 0)
+        if handle != NO_HANDLE || Sys.last_error() != BUSY { break }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    if handle == NO_HANDLE { fail refused("CreateFileW") }
+    errdefer { let _ = Sys.close_handle(handle) }
+    if owner(handle)? != user()? { fail Refused { what: "the owner of the pipe", code: 5 } }
+    let key = port.key()
+    if Sys.create_port(handle, port.handle, key, 0) == 0 { fail refused("CreateIoCompletionPort") }
+    Pipe { key, handle, room: Room.new(PIECE, PIECE)?, reading: false, writing: false, open: true }
+}
+
+/// Neither waits nor says at the port when it is through, so [[Pipe.joined]] has to be asked.
+priv const NOT_WAITING: u32 = 0x8004_667E
+
+/// Begins to connect to a server on this computer, and to none elsewhere.
+pub fn Pipe.connect(mut port: Port, to: u16) -> Pipe needs { Sys } fails { Refused } { Pipe.reach(mut port, [127, 0, 0, 1], to)? }
+
+/// An address as Windows takes it, of four bytes or of sixteen, and how long that is. The higher byte of a port is first.
+priv fn placed(address: Vec<u8>, to: u16) -> (Vec<u64>, i32) {
+    let port = (to.to_u64() >> 8 | (to.to_u64() & 0xFF) << 8) << 16
+    let words: Vec<u64> = []
+    for from in 0..address.len() / 4 {
+        let word = 0u64
+        for i in 0..4u64 { word |= address[from * 4 + i].to_u64() << (i * 8) }
+        words.push(word)
+    }
+    if words.len() == 1 { ([2 | port | words[0] << 32, 0], 16) } else { ([23 | port, words[0] | words[1] << 32, words[2] | words[3] << 32, 0], 28) }
+}
+
+/// The same for a server that may be elsewhere.
+pub fn Pipe.reach(mut port: Port, address: Vec<u8>, to: u16) -> Pipe needs { Sys } fails { Refused } {
+    if !port.has_network {
+        let about: Vec<u64> = Vec.filled(64, 0u64)
+        if Sys.begin_network(0x0202, mut about) != 0 { fail refused("WSAStartup") }
+        port.has_network = true
+    }
+    // Overlapped, and no process gets it.
+    let (place, length) = placed(address, to)
+    let socket = Sys.socket(if length == 16 { 2 } else { 23 }, 1, 6, .None, 0, 0x81)
+    if socket == NO_HANDLE { fail refused("WSASocketW") }
+    errdefer { let _ = Sys.close_socket(socket) }
+    let key = port.key()
+    if Sys.create_port(socket, port.handle, key, 0) == 0 { fail refused("CreateIoCompletionPort") }
+    let yes: u32 = 1
+    if Sys.set_socket(socket, NOT_WAITING, mut yes) != 0 { fail refused("ioctlsocket") }
+    let _ = Sys.join(socket, place, length)
+    Pipe { key, handle: socket, room: Room.new(PIECE, PIECE)?, reading: false, writing: false, open: true, is_socket: true }
+}
+
+/// Whether the server took the connection. Nothing as long as that is not known.
+pub fn Pipe.joined(p: Pipe) -> Option<bool> needs { Sys } {
+    let all: Vec<u64> = [p.handle, 0x10]
+    if Sys.look_at_socket(mut all, 1, 0) <= 0 { return .None }
+    // It failed, or it can be written to.
+    let said = all[1] >> 16 & 0xFFFF
+    if said & 0x10 == 0 || said & 0x7 != 0 { return .Some(false) }
+    let no: u32 = 0
+    .Some(Sys.set_socket(p.handle, NOT_WAITING, mut no) == 0)
+}
+
+pub fn Pipe.is_writing(p: Pipe) -> bool { p.writing }
+pub fn Pipe.is_open(p: Pipe) -> bool { p.open }
+
+/// Starts reading. False if the other side is gone.
+pub fn Pipe.read(mut p: Pipe) -> bool needs { Sys } {
+    let count: Option<Count> = .None
+    let done = Sys.read_file(raw(p.handle), raw(p.room.incoming()), p.room.reads.to_u32(), mut count, raw(p.room.at))
+    p.reading = done != 0 || Sys.last_error() == PENDING
+    p.reading
+}
+
+/// Appends what was read to `into`.
+pub fn Pipe.take(p: Pipe, length: u64, mut into: std.bytes.Bytes) needs { Sys } {
+    let at = into.len()
+    into.resize(at + length, 0)
+    let _ = Sys.copy_out(mut into.slice_mut(at, at + length), raw(p.room.incoming()), std.ffi.CSize.from_u64(length))
+}
+
+/// Starts writing `bytes`, or as many of them as there is room for. False if the other side is gone.
+pub fn Pipe.write(mut p: Pipe, bytes: [u8]) -> bool needs { Sys } {
+    let length = std.num.min(bytes.len(), p.room.writes)
+    let _ = Sys.copy_in(raw(p.room.outgoing()), bytes, std.ffi.CSize.from_u64(length))
+    let count: Option<Count> = .None
+    let done = Sys.write_file(raw(p.handle), raw(p.room.outgoing()), length.to_u32(), mut count, raw(p.room.at + NOTE))
+    p.writing = done != 0 || Sys.last_error() == PENDING
+    p.writing
+}
+
+/// Ends the connection. What was begun still arrives at the port, and the room is needed until then.
+pub fn Pipe.close(mut p: Pipe) needs { Sys } {
+    if p.open {
+        p.open = false
+        let _ = Sys.cancel(p.handle, .None)
+        let _ = if p.is_socket { Sys.close_socket(p.handle) } else { Sys.close_handle(p.handle) }
+        p.free_if_done()
+    }
+}
+
+/// Whether nothing of it is left.
+pub fn Pipe.is_gone(p: Pipe) -> bool { p.room.at == 0 }
+
+priv fn Pipe.free_if_done(mut p: Pipe) needs { Sys } {
+    if !p.open && !p.reading && !p.writing && p.room.at != 0 {
+        p.room.free()
+        p.room.at = 0
+    }
+}
+
+/// What was done.
+@derive(Copy, std.Eq, std.Show)
+pub enum Done { Read { bytes: u64 }, Written { bytes: u64 }, Ended }
+
+/// What an [[Arrival]] with its key means for this pipe.
+pub fn Pipe.done(mut p: Pipe, it: Arrival) -> Done needs { Sys } {
+    let is_read = it.note == p.room.at
+    if is_read { p.reading = false } else { p.writing = false }
+    p.free_if_done()
+    if !p.open || it.failed { return .Ended }
+    // An empty read says that nothing more comes.
+    if is_read && it.bytes == 0 { return .Ended }
+    if is_read { .Read { bytes: it.bytes } } else { .Written { bytes: it.bytes } }
+}
+
+/// Something that was begun is done.
+@derive(Copy)
+pub struct Arrival { pub key: u64, priv note: u64, priv failed: bool, priv bytes: u64 }
+
+pub struct Port { priv handle: u64, priv entries: Vec<u64>, priv keys: u64, priv has_network: bool = false }
+
+/// Arrivals taken at once.
+priv const MOST: u64 = 64
+
+pub fn Port.new() -> Port needs { Sys } fails { Refused } {
+    let handle = Sys.create_port(NO_HANDLE, 0, 0, 1)
+    if handle == 0 { fail refused("CreateIoCompletionPort") }
+    Port { handle, entries: Vec.filled(MOST * 4, 0u64), keys: 0 }
+}
+
+/// Nobody waits at it any more.
+pub fn Port.close(p: Port) needs { Sys } { let _ = Sys.close_handle(p.handle) }
+
+/// Lets another thread say that there is something to do.
+@derive(Copy)
+pub struct Bell { priv port: u64, pub key: u64 }
+
+pub fn Port.bell(mut p: Port) -> Bell { Bell { port: p.handle, key: p.key() } }
+
+/// An arrival with its key comes to the port.
+pub fn Bell.ring(b: Bell) needs { Sys } { let _ = Sys.post(b.port, 0, b.key, .None) }
+
+/// Waits until something is done, or `most` milliseconds have passed. How many things are done.
+pub fn Port.wait(mut p: Port, most: Option<u64>) -> u64 needs { Sys } fails { Refused } {
+    let got: u32 = 0
+    let time = match most { .Some(it) => std.num.min(it, 0x7FFF_FFFF).to_u32(), .None => FOREVER }
+    if Sys.wait(p.handle, mut p.entries, MOST.to_u32(), mut got, time, 0) == 0 {
+        if Sys.last_error() == TIMED_OUT { return 0 }
+        fail refused("GetQueuedCompletionStatusEx")
+    }
+    got.to_u64()
+}
+
+/// Keys are never used twice, so nothing that arrives late is taken for something new.
+priv fn Port.key(mut p: Port) -> u64 {
+    p.keys += 1
+    p.keys
+}
+
+pub fn Port.arrival(p: Port, i: u64) -> Arrival {
+    let at = i * 4
+    Arrival { key: p.entries[at], note: p.entries[at + 1], failed: (p.entries[at + 2] & 0xFFFF_FFFF) != 0, bytes: p.entries[at + 3] & 0xFFFF_FFFF }
+}
+
+/// Offers pipes under one name. There is always one that nobody has taken yet.
+pub struct Listener { priv name: Vec<u16>, priv rights: Vec<u16>, priv next: u64, priv key: u64, priv room: Room, priv ready: bool }
+
+/// The key of the arrival that says somebody took the pipe offered now.
+pub fn Listener.key(l: Listener) -> u64 { l.key }
+
+/// Fails if another process already offers this pipe.
+pub fn Listener.bind(name: str, mut port: Port) -> Listener needs { Sys } fails { Refused } {
+    let user = user()?
+    let listener = Listener {
+        name: std.sys.utf8_to_utf16_nul(name),
+        // Its owner is this user, also if the process runs as administrator, and only they can open it.
+        rights: std.sys.utf8_to_utf16_nul("O:${user}D:P(A;;GA;;;${user})"),
+        next: 0,
+        key: 0,
+        room: Room.new(0, 0)?,
+        ready: false,
+    }
+    listener.offer(mut port, true)?
+    listener
+}
+
+priv fn Listener.offer(mut l: Listener, mut port: Port, first: bool) needs { Sys } fails { Refused } {
+    let descriptor: u64 = 0
+    if Sys.descriptor(l.rights, 1, mut descriptor, .None) == 0 { fail refused("the rights of the pipe") }
+    defer { let _ = Sys.local_free(descriptor) }
+    // In both directions, not waiting, and the first one if it has to be.
+    let mode: u32 = if first { 0x4008_0003 } else { 0x4000_0003 }
+    // Bytes, not from other computers, as many as there are clients.
+    l.next = Sys.create_named_pipe(l.name, mode, 8, 255, PIECE.to_u32(), PIECE.to_u32(), 0, .Some([24, descriptor, 0]))
+    if l.next == NO_HANDLE { fail refused("CreateNamedPipeW") }
+    // Only once for each pipe, so it has its own key from the start.
+    l.key = port.key()
+    if Sys.create_port(l.next, port.handle, l.key, 0) == 0 { fail refused("CreateIoCompletionPort") }
+    l.ready = false
+    if Sys.connect_named_pipe(l.next, raw(l.room.at)) == 0 {
+        let code = Sys.last_error()
+        if code == ALREADY_CONNECTED { l.ready = true } else if code != PENDING { l.ready = true }
+    }
+}
+
+/// Whether a client was there already, so that nothing arrives for it.
+pub fn Listener.is_ready(l: Listener) -> bool { l.ready }
+
+/// A client has arrived that is let in later.
+pub fn Listener.put_off(mut l: Listener) { l.ready = true }
+
+/// The pipe a client has taken. The next one is offered under another key.
+pub fn Listener.accept(mut l: Listener, mut port: Port) -> Pipe needs { Sys } fails { Refused } {
+    let pipe = Pipe { key: l.key, handle: l.next, room: Room.new(PIECE, PIECE)?, reading: false, writing: false, open: true }
+    l.offer(mut port, false)?
+    pipe
+}
+
+/// So that a JPEG keeps its colors at the edges of letters, and gets no larger than it needs to be.
+pub fn set_jpeg(options: u64) needs { Sys } fails { Refused } {
+    let names = [held(std.sys.utf8_to_utf16_nul("ImageQuality"))?, held(std.sys.utf8_to_utf16_nul("JpegYCrCbSubsampling"))?]
+    // One is a number of four bytes with a point, 0.85, and one of a single byte, which means that nothing is left out.
+    let about = held_words([4 << 32, 0, names[0], 0, 0, 17 << 32, 0, names[1], 0, 0])?
+    let values = held_words([4, 0x3F59_999A, 0, 17, 3, 0])?
+    let _ = Sys.set_options(options, 2, about, values)
+    for it in [names[0], names[1], about, values] { let _ = Sys.release(Sys.heap(), 0, raw(it)) }
+}
+
+/// Something that Windows reads while it starts a process.
+priv fn held(wide: [u16]) -> u64 needs { Sys } fails { Refused } {
+    let bytes = wide.len() * 2
+    let at = addr(Sys.allocate(Sys.heap(), 0, bytes))
+    if at == 0 { fail Refused { what: "HeapAlloc", code: 8 } }
+    let _ = Sys.copy_wide(raw(at), wide, std.ffi.CSize.from_u64(bytes))
+    at
+}
+
+fn held_words(words: [u64]) -> u64 needs { Sys } fails { Refused } {
+    let bytes = words.len() * 8
+    let at = addr(Sys.allocate(Sys.heap(), 0, bytes))
+    if at == 0 { fail Refused { what: "HeapAlloc", code: 8 } }
+    let _ = Sys.copy_words(raw(at), words, std.ffi.CSize.from_u64(bytes))
+    at
+}
+
+fn let_go(at: u64) needs { Sys } {
+    if at != 0 { let _ = Sys.release(Sys.heap(), 0, raw(at)) }
+}
+
+/// Which way the bytes of a pipe to a process go.
+@derive(Copy, std.Eq)
+priv enum Way { In, Out }
+
+/// Two ends: the daemon's, whose arrivals come to the port, and one that a process inherits.
+priv struct Pair { pipe: Pipe, theirs: u64 }
+
+priv fn pair(mut port: Port, way: Way, room: u64) -> Pair needs { Sys } fails { Refused } {
+    let key = port.key()
+    // Every port counts its own keys.
+    let units = std.sys.utf8_to_utf16_nul("\\\\.\\pipe\\crucible-agent-${Sys.own_id()}-${port.handle}-$key")
+    let name = held(units)?
+    defer let_go(name)
+    // It is the first and only one, does not wait, and takes nobody from another computer.
+    let (mode, access): (u32, u32) = if way == .In { (0x4008_0002, 0x8000_0000) } else { (0x4008_0001, 0x4000_0000) }
+    let ours = Sys.create_named_pipe(units, mode, 8, 1, room.to_u32(), room.to_u32(), 0, .None)
+    if ours == NO_HANDLE { fail refused("CreateNamedPipeW") }
+    errdefer { let _ = Sys.close_handle(ours) }
+    let inherited = held_words([24, 0, 1])?
+    defer let_go(inherited)
+    let theirs = Sys.open_file(raw(name), access, 0, raw(inherited), 3, 0, 0)
+    if theirs == NO_HANDLE { fail refused("CreateFileW") }
+    errdefer { let _ = Sys.close_handle(theirs) }
+    if Sys.create_port(ours, port.handle, key, 0) == 0 { fail refused("CreateIoCompletionPort") }
+    let room = if way == .In { Room.new(0, room)? } else { Room.new(room, 0)? }
+    Pair { pipe: Pipe { key, handle: ours, room, reading: false, writing: false, open: true }, theirs }
+}
+
+/// What a process is started with besides the usual.
+@derive(Copy)
+priv struct Attributes { at: u64 }
+
+priv const HANDLES: u64 = 0x2_0002
+/// The jobs that it is in from its first moment. Put in there afterwards, it would have to wait for that, and for ever if
+/// the daemon ended in between.
+priv const JOBS: u64 = 0x2_000D
+
+/// Each has what it is, where its value is and how long that is.
+priv fn Attributes.new(all: [(u64, u64, u64)]) -> Attributes needs { Sys } fails { Refused } {
+    let length: u64 = 0
+    let count = all.len().to_u32()
+    // Fails, and says how much it needs.
+    let _ = Sys.attributes(.None, count, 0, mut length)
+    let at = addr(Sys.allocate(Sys.heap(), 8, length))
+    if at == 0 { fail Refused { what: "HeapAlloc", code: 8 } }
+    errdefer let_go(at)
+    if Sys.attributes(raw(at), count, 0, mut length) == 0 { fail refused("InitializeProcThreadAttributeList") }
+    for (which, value, size) in all { if Sys.attribute(raw(at), 0, which, raw(value), size, .None, .None) == 0 { fail refused("UpdateProcThreadAttribute") } }
+    Attributes { at }
+}
+
+priv fn Attributes.free(a: Attributes) needs { Sys } {
+    Sys.forget_attributes(raw(a.at))
+    let_go(a.at)
+}
+
+/// A process that the daemon talks to. Whatever it starts ends with it, and all of it ends with the daemon.
+pub struct Process {
+    /// What its end carries when it arrives.
+    pub key: u64,
+    pub pid: u32,
+    pub input: Pipe,
+    pub output: Pipe,
+    pub errors: Pipe,
+    priv handle: u64,
+    priv job: u64,
+}
+
+/// So much of what goes wrong is read at once.
+priv const ERRORS: u64 = 4096
+
+/// Starts `line`, which is quoted as Windows wants it, in `folder` with this environment alone.
+pub fn Process.start(mut port: Port, line: str, folder: str, environment: Vec<str>) -> Process needs { Sys } fails { Refused } {
+    let input = pair(mut port, .In, PIECE)?
+    defer { let _ = Sys.close_handle(input.theirs) }
+    errdefer input.pipe.close()
+    let output = pair(mut port, .Out, PIECE)?
+    defer { let _ = Sys.close_handle(output.theirs) }
+    errdefer output.pipe.close()
+    let errors = pair(mut port, .Out, ERRORS)?
+    defer { let _ = Sys.close_handle(errors.theirs) }
+    errdefer errors.pipe.close()
+    let job = Sys.create_job(.None, .None)
+    if job == 0 { fail refused("CreateJobObjectW") }
+    errdefer { let _ = Sys.close_handle(job) }
+    // Everything in it ends when nobody holds it any more, so also if the daemon is killed.
+    let limits: Vec<u64> = Vec.filled(18, 0u64)
+    limits[2] = 0x2000
+    let limits = held_words(limits)?
+    defer let_go(limits)
+    if Sys.set_job(job, 9, raw(limits), 144) == 0 { fail refused("SetInformationJobObject") }
+    let key = port.key()
+    let told = held_words([key, port.handle])?
+    defer let_go(told)
+    if Sys.set_job(job, 7, raw(told), 16) == 0 { fail refused("SetInformationJobObject") }
+    let line = held(std.sys.utf8_to_utf16_nul(line))?
+    defer let_go(line)
+    let folder = held(std.sys.utf8_to_utf16_nul(folder))?
+    defer let_go(folder)
+    let environment = held(std.sys.win_build_env_block(environment))?
+    defer let_go(environment)
+    // It gets these alone. Other threads may start something at the same moment, and what holds the end of a pipe that
+    // is not its own keeps it open.
+    let handles = held_words([input.theirs, output.theirs, errors.theirs])?
+    defer let_go(handles)
+    let jobs = held_words([job])?
+    defer let_go(jobs)
+    let list = Attributes.new([(HANDLES, handles, 24), (JOBS, jobs, 8)])?
+    defer list.free()
+    // Its size, that it has these three handles, and them.
+    let startup = held_words([112, 0, 0, 0, 0, 0, 0, 0x100_0000_0000, 0, 0, input.theirs, output.theirs, errors.theirs, list.at])?
+    defer let_go(startup)
+    let started = Started { process: 0, thread: 0, pid: 0, thread_id: 0 }
+    // No window, and an environment in UTF-16.
+    if Sys.create_process(.None, raw(line), .None, .None, 1, 0x0808_0400, raw(environment), raw(folder), raw(startup), mut started) == 0 {
+        fail refused("CreateProcessW")
+    }
+    let _ = Sys.close_handle(started.thread)
+    Process { key, pid: started.pid, input: input.pipe, output: output.pipe, errors: errors.pipe, handle: started.process, job }
+}
+
+/// Whether this says that the process itself has ended, and not one of those it started. Then this is its code.
+pub fn Process.ended(p: Process, it: Arrival) -> Option<u32> needs { Sys } {
+    if it.key != p.key || it.note != p.pid.to_u64() || !(it.bytes == 7 || it.bytes == 8) { return .None }
+    let code: u32 = 0
+    let _ = Sys.exit_code(p.handle, mut code)
+    .Some(code)
+}
+
+/// Ends it and all it started. Its end still arrives.
+pub fn Process.end(p: Process) needs { Sys } { let _ = Sys.end_job(p.job, 1) }
+
+/// Nobody waits for it any more.
+pub fn Process.close(mut p: Process) needs { Sys } {
+    p.end()
+    p.drop()
+}
+
+priv fn Process.drop(mut p: Process) needs { Sys } {
+    p.input.close()
+    p.output.close()
+    p.errors.close()
+    let _ = Sys.close_handle(p.handle)
+    let _ = Sys.close_handle(p.job)
+}
+
+/// Lets what it started live on, such as Git that tidies up behind everybody's back.
+priv fn Process.release(p: Process) needs { Sys } fails { Refused } {
+    let limits: Vec<u64> = Vec.filled(18, 0u64)
+    let limits = held_words(limits)?
+    defer let_go(limits)
+    let _ = Sys.set_job(p.job, 9, raw(limits), 144)
+}
+
+/// Whether nothing of it is left that Windows still writes to.
+pub fn Process.is_gone(p: Process) -> bool { p.input.is_gone() && p.output.is_gone() && p.errors.is_gone() }
+
+/// Whether this belongs to the process or one of its pipes.
+pub fn Process.has(p: Process, it: Arrival) -> bool { it.key == p.key || it.key == p.input.key || it.key == p.output.key || it.key == p.errors.key }
+
+/// Takes note of what was still begun when it was closed.
+pub fn Process.forget(mut p: Process, it: Arrival) needs { Sys } {
+    if it.key == p.input.key { let _ = p.input.done(it) }
+    if it.key == p.output.key { let _ = p.output.done(it) }
+    if it.key == p.errors.key { let _ = p.errors.done(it) }
+}
+
+/// A program in a console that nobody sees but the daemon.
+pub struct Console {
+    /// What its end carries when it arrives.
+    pub key: u64,
+    pub pid: u32,
+    pub input: Pipe,
+    pub output: Pipe,
+    priv handle: u64,
+    priv job: u64,
+    /// 0 once it was given to somebody who closes it.
+    priv console: u64,
+}
+
+/// So much of its output is read at once, and so much of its input written.
+priv const SHOWN: u64 = 16_384
+priv const TYPED: u64 = 4_096
+priv const CONSOLE: u64 = 0x2_0016
+
+priv fn size_of(columns: u64, rows: u64) -> u32 { (rows << 16 | columns).to_u32() }
+
+/// Starts `line` in a new console. What it starts in turn may live on without it, as from any other console.
+pub fn Console.start(mut port: Port, program: str, line: str, folder: str, environment: Vec<str>, columns: u64, rows: u64) -> Console needs { Sys } fails { Refused } {
+    let input = pair(mut port, .In, TYPED)?
+    defer { let _ = Sys.close_handle(input.theirs) }
+    errdefer input.pipe.close()
+    let output = pair(mut port, .Out, SHOWN)?
+    defer { let _ = Sys.close_handle(output.theirs) }
+    errdefer output.pipe.close()
+    let console: u64 = 0
+    // Goes on where the cursor is, does not draw everything again in another size, and hears of keys as they are.
+    let failed = Sys.create_console(size_of(columns, rows), input.theirs, output.theirs, 7, mut console)
+    if failed != 0 { fail refused("CreatePseudoConsole") }
+    errdefer Sys.close_console(console)
+    // Says when the program itself has ended.
+    let job = Sys.create_job(.None, .None)
+    if job == 0 { fail refused("CreateJobObjectW") }
+    errdefer { let _ = Sys.close_handle(job) }
+    let key = port.key()
+    let told = held_words([key, port.handle])?
+    defer let_go(told)
+    if Sys.set_job(job, 7, raw(told), 16) == 0 { fail refused("SetInformationJobObject") }
+    let program = held(std.sys.utf8_to_utf16_nul(program))?
+    defer let_go(program)
+    let line = held(std.sys.utf8_to_utf16_nul(line))?
+    defer let_go(line)
+    let folder = held(std.sys.utf8_to_utf16_nul(folder))?
+    defer let_go(folder)
+    let environment = held(std.sys.win_build_env_block(environment))?
+    defer let_go(environment)
+    let jobs = held_words([job])?
+    defer let_go(jobs)
+    let list = Attributes.new([(CONSOLE, console, 8), (JOBS, jobs, 8)])?
+    defer list.free()
+    // Without handles of ours, or it would write to them and not to its console.
+    let startup = held_words([112, 0, 0, 0, 0, 0, 0, 0x100_0000_0000, 0, 0, NO_HANDLE, NO_HANDLE, NO_HANDLE, list.at])?
+    defer let_go(startup)
+    let started = Started { process: 0, thread: 0, pid: 0, thread_id: 0 }
+    // An environment in UTF-16.
+    if Sys.create_process(raw(program), raw(line), .None, .None, 0, 0x0008_0400, raw(environment), raw(folder), raw(startup), mut started) == 0 {
+        fail refused("CreateProcessW")
+    }
+    let _ = Sys.close_handle(started.thread)
+    Console { key, pid: started.pid, input: input.pipe, output: output.pipe, handle: started.process, job, console }
+}
+
+/// The code of the program, if this says that it has ended.
+pub fn Console.ended(c: Console, it: Arrival) -> Option<u32> needs { Sys } {
+    if it.key != c.key || it.note != c.pid.to_u64() || !(it.bytes == 7 || it.bytes == 8) { return .None }
+    let code: u32 = 0
+    let _ = Sys.exit_code(c.handle, mut code)
+    .Some(code)
+}
+
+pub fn Console.resize(c: Console, columns: u64, rows: u64) needs { Sys } { if c.console != 0 { let _ = Sys.resize_console(c.console, size_of(columns, rows)) } }
+
+/// What [[close_console]] has to get, once. Its output still has to be read until it ends.
+pub fn Console.leave(mut c: Console) -> Option<u64> needs { Sys } {
+    // It begins with a question and waits for the answer. Without its input, it gives up.
+    c.input.close()
+    if c.console == 0 { return .None }
+    let console = c.console
+    c.console = 0
+    .Some(console)
+}
+
+/// Ends everything in it. Waits until the last of its output was read, so somebody else has to do that meanwhile.
+pub fn close_console(console: u64) needs { Sys } { Sys.close_console(console) }
+
+/// Its output is over, so nobody needs the rest of it.
+pub fn Console.drop(mut c: Console) needs { Sys } {
+    let _ = Sys.end_process(raw(c.handle), 1)
+    c.input.close()
+    c.output.close()
+    let _ = Sys.close_handle(c.handle)
+    let _ = Sys.close_handle(c.job)
+}
+
+pub fn Console.is_gone(c: Console) -> bool { c.input.is_gone() && c.output.is_gone() }
+
+pub fn Console.has(c: Console, it: Arrival) -> bool { it.key == c.key || it.key == c.input.key || it.key == c.output.key }
+
+const MACHINE: u64 = 0xFFFF_FFFF_8000_0002
+priv const USER: u64 = 0xFFFF_FFFF_8000_0001
+
+/// The variables that Windows keeps for everybody, or those of this user. A program that was installed since the daemon
+/// began can only be found with them.
+pub fn variables(of_user: bool) -> Vec<(str, str)> needs { Sys } {
+    let all: Vec<(str, str)> = []
+    let path = if of_user { "Environment" } else { "System\\CurrentControlSet\\Control\\Session Manager\\Environment" }
+    let key: u64 = 0
+    if Sys.open_key(if of_user { USER } else { MACHINE }, std.sys.utf8_to_utf16_nul(path), 0, 0x2_0019, mut key) != 0 { return all }
+    defer { let _ = Sys.close_key(key) }
+    let name: Vec<u16> = Vec.filled(16_384, 0u16)
+    let data: Vec<u16> = Vec.filled(32_768, 0u16)
+    for index in 0..4096 {
+        let kind: u32 = 0
+        let name_length: u32 = 16_384
+        let length: u32 = 65_534
+        if Sys.value(key, index.to_u32(), mut name, mut name_length, .None, mut kind, mut data, mut length) != 0 { break }
+        // Texts, and those with other variables in them.
+        if kind != 1 && kind != 2 { continue }
+        let count = length.to_u64() / 2
+        data[count] = 0
+        let value = if kind == 2 {
+            let whole: Vec<u16> = Vec.filled(32_768, 0u16)
+            let _ = Sys.expand(data, mut whole, 32_768)
+            text_of(whole)
+        } else { text_of(data) }
+        all.push((text_of(name), value))
+    }
+    all
+}
+
+/// Up to the first 0.
+fn text_of(units: Vec<u16>) -> str {
+    let end = (units.find_index { it => it == 0 }) ?? units.len()
+    std.sys.utf16_slice_to_utf8(units[0..end]) catch { std.sys.Utf16Invalid { .. } => "" }
+}
+
+/// How a program ran that was only started to hear what it says.
+pub struct Ran {
+    pub code: u32,
+    pub out: std.bytes.Bytes,
+    pub errors: std.bytes.Bytes,
+    /// It said no more than was asked for. Otherwise it was ended, and nobody knows how it would have.
+    pub whole: bool,
+}
+
+/// What a program may cost.
+@derive(Copy)
+pub struct Limits {
+    pub milliseconds: u64,
+    pub bytes: u64,
+    /// One that takes too long is ended by itself, with [[TIMED_OUT]] as its code. What the others said counts.
+    pub each: bool = false,
+    /// One that says more than it may goes on, but what is too much is dropped.
+    pub cuts: bool = false,
+}
+
+/// So much is kept of what a program complains about.
+priv const COMPLAINTS: u64 = 1_048_576
+
+/// What a program is started with. `input` is all that it can read.
+pub struct Order { pub line: str, pub folder: str, pub environment: Vec<str>, pub input: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+priv struct Running { of: u64, process: Process, ran: Ran, sent: u64, ended: bool }
+
+/// Runs these programs at the same time, each to its end, and gives back what they say in the same order. Only this
+/// thread waits for them. One that takes too long or cannot be started ends all of them.
+pub fn run(orders: Vec<Order>, limits: Limits) -> Vec<Ran> needs { Sys, std.sys.Clock } fails { Refused } {
+    listen(orders, limits, 60_000) { _ => true }?
+}
+
+/// The same for somebody who wants to know what they say while they do. `heard` gets it at least every `pace`
+/// milliseconds, also if it is nothing, and can end them all.
+pub fn listen(orders: Vec<Order>, limits: Limits, pace: u64, heard: |[u8]| -> bool) -> Vec<Ran> needs { Sys, std.sys.Clock } fails { Refused } {
+    let ran: Vec<Ran> = []
+    for it in move attend(orders, limits, pace, true, heard)? { if it is .Some(it) { ran.push(it) } }
+    ran
+}
+
+/// The same, but none ends the others. There is nothing from one that takes too long or cannot be started.
+pub fn run_apart(orders: Vec<Order>, limits: Limits) -> Vec<Option<Ran>> needs { Sys, std.sys.Clock } fails { Refused } {
+    attend(orders, limits, 60_000, false) { _ => true }?
+}
+
+priv fn attend(orders: Vec<Order>, limits: Limits, pace: u64, together: bool, heard: |[u8]| -> bool) -> Vec<Option<Ran>> needs { Sys, std.sys.Clock } fails { Refused } {
+    let port = Port.new()?
+    defer port.close()
+    let all: Vec<Running> = []
+    let failed: Option<Refused> = try {
+        let due = std.sys.Clock.now() + limits.milliseconds * 1_000_000
+        for of in 0..orders.len() {
+            let it = orders[of]
+            let process = Process.start(mut port, it.line, it.folder, it.environment) catch {
+                Refused { what, code } => {
+                    if !together { continue }
+                    fail Refused { what, code }
+                },
+            }
+            all.push(Running { of, process, ran: Ran { code: 0, out: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new(), whole: true }, sent: 0, ended: false })
+            let at = all.len() - 1
+            all[at].begin(it.input)
+        }
+        while (all.find_index { it => !it.is_over() }) is .Some(_) {
+            let now = std.sys.Clock.now()
+            if now >= due {
+                if !limits.each { fail Refused { what: "the time it may take", code: TIMED_OUT } }
+                for it in mut all {
+                    if it.is_over() { continue }
+                    it.ran.code = TIMED_OUT
+                    it.ran.whole = false
+                }
+                break
+            }
+            let before = all.map { it => (it.ran.out.len(), it.ran.errors.len()) }
+            for i in 0..port.wait(.Some(std.num.min((due - now) / 1_000_000 + 1, pace)))? {
+                let arrival = port.arrival(i)
+                let .Some(at) = all.find_index { it => it.process.has(arrival) } else { continue }
+                all[at].arrived(arrival, orders[all[at].of].input, limits)
+            }
+            for at in 0..all.len() {
+                let goes_on = heard(all[at].ran.out.view_range(before[at].0, all[at].ran.out.len()))
+                if !heard(all[at].ran.errors.view_range(before[at].1, all[at].ran.errors.len())) || !goes_on { fail Refused { what: "somebody who had enough", code: STOPPED } }
+            }
+        }
+        .None
+    } catch { Refused { what, code } => .Some(Refused { what, code }) }
+    let ran: Vec<Option<Ran>> = orders.map { _ => Option<Ran>.None }
+    for it in mut all {
+        if it.is_over() && !together { ran[it.of] = .Some(it.ran.clone()) }
+        if (failed is .None || !together && it.is_over()) && it.ran.whole { let _ = try { it.process.release()? } catch { Refused { .. } => () } } else { it.process.end() }
+        it.process.drop()
+    }
+    // Windows may still write to their memory.
+    while (all.find_index { it => !it.process.is_gone() }) is .Some(_) {
+        let got = port.wait(.Some(5000))?
+        if got == 0 { break }
+        for i in 0..got {
+            let arrival = port.arrival(i)
+            for it in mut all { it.process.forget(arrival) }
+        }
+    }
+    if !together { return ran }
+    if failed is .Some(why) { fail Refused { what: why.what.clone(), code: why.code } }
+    for it in move all { ran[it.of] = .Some(it.ran) }
+    ran
+}
+
+/// Starts a program and talks with it: `heard` gets each of its lines and writes what it is told, until it has had enough.
+/// False if the program ended before that. It is ended in any case.
+pub fn converse(order: Order, patience: u64, heard: |[u8], mut std.bytes.Bytes| -> bool) -> bool needs { Sys, std.sys.Clock } fails { Refused } {
+    let port = Port.new()?
+    defer port.close()
+    let process = Process.start(mut port, order.line, order.folder, order.environment)?
+    let (out, said, wrong) = (order.input.clone(), std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    let due = std.sys.Clock.now() + patience * 1_000_000
+    if !process.output.read() { process.output.close() }
+    if !process.errors.read() { process.errors.close() }
+    let (enough, late, seen) = (false, false, 0u64)
+    while !enough && !late && process.output.is_open() {
+        if out.len() > 0 && !process.input.is_writing() && process.input.is_open() && !process.input.write(out) { process.input.close() }
+        let now = std.sys.Clock.now()
+        if now >= due {
+            late = true
+            break
+        }
+        for i in 0..port.wait(.Some((due - now) / 1_000_000 + 1)) catch { Refused { .. } => 0 } {
+            let it = port.arrival(i)
+            if it.key == process.output.key {
+                if process.output.done(it) is .Read { bytes } {
+                    process.output.take(bytes, mut said)
+                    if !process.output.read() { process.output.close() }
+                } else { process.output.close() }
+            } else if it.key == process.errors.key {
+                if process.errors.done(it) is .Read { bytes } {
+                    wrong.clear()
+                    process.errors.take(bytes, mut wrong)
+                    if !process.errors.read() { process.errors.close() }
+                } else { process.errors.close() }
+            } else if it.key == process.input.key {
+                if process.input.done(it) is .Written { bytes } { out.consume(bytes) } else { process.input.close() }
+            } else { let _ = process.ended(it) }
+        }
+        loop {
+            let end = std.bytes.find_byte(said.view_of(), seen, said.len(), 10)
+            if enough || end >= said.len() {
+                seen = said.len()
+                break
+            }
+            if end > 0 && heard(said.view_range(0, end), mut out) { enough = true }
+            said.consume(end + 1)
+            seen = 0
+        }
+    }
+    process.end()
+    process.close()
+    // Windows may still write to its memory.
+    while !process.is_gone() {
+        let got = port.wait(.Some(5000)) catch { Refused { .. } => 0 }
+        if got == 0 { break }
+        for i in 0..got { process.forget(port.arrival(i)) }
+    }
+    if late { fail Refused { what: "the time it may take", code: TIMED_OUT } }
+    enough
+}
+
+priv fn Running.is_over(r: Running) -> bool { !r.ran.whole || r.ended && !r.process.output.is_open() && !r.process.errors.is_open() }
+
+priv fn Running.begin(mut r: Running, input: std.bytes.Bytes) needs { Sys } {
+    if !r.process.output.read() { r.process.output.close() }
+    if !r.process.errors.read() { r.process.errors.close() }
+    if input.len() == 0 || !r.process.input.write(input) { r.process.input.close() }
+}
+
+priv fn Running.arrived(mut r: Running, it: Arrival, input: std.bytes.Bytes, limits: Limits) needs { Sys } {
+    if it.key == r.process.output.key {
+        if r.process.output.done(it) is .Read { bytes } {
+            r.process.output.take(bytes, mut r.ran.out)
+            let too_much = r.ran.out.len() > limits.bytes
+            if too_much { r.ran.out.truncate(limits.bytes) }
+            if too_much && !limits.cuts {
+                r.ran.whole = false
+                r.process.output.close()
+            } else if !r.process.output.read() { r.process.output.close() }
+        } else { r.process.output.close() }
+    } else if it.key == r.process.errors.key {
+        if r.process.errors.done(it) is .Read { bytes } {
+            if r.ran.errors.len() < COMPLAINTS { r.process.errors.take(bytes, mut r.ran.errors) }
+            if !r.process.errors.read() { r.process.errors.close() }
+        } else { r.process.errors.close() }
+    } else if it.key == r.process.input.key {
+        if r.process.input.done(it) is .Written { bytes } {
+            r.sent += bytes
+            if r.sent == input.len() || !r.process.input.write(input.view_range(r.sent, input.len())) { r.process.input.close() }
+        } else { r.process.input.close() }
+    } else if r.process.ended(it) is .Some(code) {
+        r.ran.code = code
+        r.ended = true
+    }
+}
+
+/// Sends the same few bytes `times` times to everybody at an address of the older kind, and hears nothing back.
+pub fn call(address: Vec<u8>, to: u16, bytes: [u8], times: u64) needs { Sys } fails { Refused } {
+    let about: Vec<u64> = Vec.filled(64, 0u64)
+    // Windows counts how often it was asked for that.
+    if Sys.begin_network(0x0202, mut about) != 0 { fail refused("WSAStartup") }
+    let socket = Sys.socket(2, 2, 17, .None, 0, 0x81)
+    if socket == NO_HANDLE { fail refused("WSASocketW") }
+    defer { let _ = Sys.close_socket(socket) }
+    let yes: u32 = 1
+    // An address of everybody is refused without this.
+    if Sys.allow(socket, 0xFFFF, 0x20, mut yes, 4) != 0 { fail refused("setsockopt") }
+    let (place, length) = placed(address, to)
+    for _ in 0..times { if Sys.send_to(socket, bytes, bytes.len().to_i32(), 0, place, length) < 0 { fail refused("sendto") } }
+}

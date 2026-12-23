@@ -1,0 +1,90 @@
+/// Goals of Codex, as in Rust (`crates/codex/src/translate/tests.rs`).
+namespace crucibled.codex
+
+priv fn a_goal(state: str) -> str { "\"goal\":{\"objective\":\"all tests pass\",\"status\":\"$state\",\"tokensUsed\":1200,\"timeUsedSeconds\":90}" }
+
+/// A session that works toward a goal in the turn `u1`.
+priv fn pursuing() -> Talk {
+    let talk = a_talk(a_spec())
+    let _ = talk.open()
+    let lines = talk.send("/goal all tests pass")
+    assert field(lines[0], ["method"]) == "\"thread/goal/get\""
+    let step = talk.answered(lines, "{\"goal\":null}")
+    // It rests until our turn runs, or else Codex would begin one of its own.
+    assert field(step.sent[0], ["method"]) == "\"thread/goal/set\"" && field(step.sent[0], ["params", "status"]) == "\"paused\""
+    assert field(step.sent[0], ["params", "objective"]) == "\"all tests pass\""
+    assert talk.note("thread/goal/updated", a_goal("paused")).heard.len() == 0
+    let step = talk.answered(step.sent, "{${a_goal("paused")}}")
+    assert field(step.sent[0], ["method"]) == "\"turn/start\""
+    assert std.text.ends_with(field(step.sent[0], ["params", "input", "0", "text"]), "Start working on it now: all tests pass\"")
+    let step = talk.begins("u1")
+    assert step.shown() == "working; reached u1; goal all tests pass \"active\" 1200 90"
+    assert field(step.sent[0], ["params", "status"]) == "\"active\""
+    let step = talk.answered(step.sent, "{${a_goal("active")}}")
+    assert step.heard.len() == 0 && step.sent.len() == 0
+    talk
+}
+
+test "the turns toward a goal are one until it is reached" {
+    let talk = pursuing()
+    assert talk.ends("u1", "completed").heard.len() == 0
+    assert talk.begins("u2").shown() == "working; reached u2"
+    assert talk.note("thread/goal/updated", a_goal("complete")).shown() == "goal all tests pass \"complete\" 1200 90"
+    assert talk.ends("u2", "completed").shown() == "finished"
+    // It may also end between two turns.
+    let talk = pursuing()
+    let _ = talk.ends("u1", "completed")
+    assert talk.note("thread/goal/updated", a_goal("budgetLimited")).shown() == "goal all tests pass \"budget_limited\" 1200 90; finished"
+}
+
+test "a stop rests the goal and it can go on later" {
+    let talk = pursuing()
+    let lines = talk.interrupt()
+    assert field(lines[0], ["params", "status"]) == "\"paused\"" && field(lines[1], ["method"]) == "\"turn/interrupt\""
+    assert talk.answered([lines[0].clone()], "{${a_goal("paused")}}").shown() == "goal all tests pass \"paused\" 1200 90"
+    assert talk.ends("u1", "interrupted").shown() == "stopped"
+
+    let lines = talk.send("/goal resume")
+    let step = talk.answered(lines, "{${a_goal("paused")}}")
+    assert field(step.sent[0], ["method"]) == "\"turn/start\"" && field(step.sent[0], ["params"]) == "{\"threadId\":\"t\",\"input\":[],\"summary\":\"auto\"}"
+    assert field(talk.begins("u2").sent[0], ["params", "status"]) == "\"active\""
+
+    // Between two turns there is none to stop.
+    let _ = talk.ends("u2", "completed")
+    let lines = talk.interrupt()
+    assert lines.len() == 1
+    assert std.text.ends_with(talk.answered(lines, "{${a_goal("paused")}}").shown(), "stopped")
+}
+
+test "a goal is shown and dropped without the agent" {
+    let talk = pursuing()
+    let lines = talk.steer("/goal clear")
+    let step = talk.answered(lines, "{${a_goal("active")}}")
+    assert field(step.sent[0], ["method"]) == "\"thread/goal/clear\""
+    assert talk.answered(step.sent, "{\"cleared\":true}").shown() == "no goal"
+    assert talk.ends("u1", "completed").shown() == "finished"
+
+    let lines = talk.send("/goal")
+    assert talk.answered(lines, "{\"goal\":null}").shown() == "notice No goal is set.; finished"
+    let lines = talk.send("/goal ${std.text.repeat("x", 5000)}")
+    let step = talk.answered(lines, "{\"goal\":null}")
+    assert step.sent.len() == 0 && step.shown() == "failed: The goal has 5000 characters, Codex takes at most 4000. The goal was not changed."
+}
+
+test "a message joins the turn that Codex begins for the goal of a former session" {
+    let known = crucibled.model.Goal { objective: "all tests pass", state: .Active, tokens: .Some(1200), budget: .None, seconds: .Some(90), checks: .None }
+    let former = crucibled.speech.Spec { native: .Some("t"), goal: .Some(known), ..a_spec() }
+    let talk = a_talk(former)
+    let _ = talk.send("also the docs")
+    let step = talk.open()
+    assert field(step.sent[0], ["method"]) == "\"thread/goal/get\""
+    let _ = talk.begins("u5")
+    let step = talk.answered(step.sent, "{${a_goal("active")}}")
+    assert field(step.sent[0], ["method"]) == "\"turn/steer\"" && field(step.sent[0], ["params", "input", "0", "text"]) == "\"also the docs\""
+
+    // Without such a turn, the message begins one.
+    let talk = a_talk(former)
+    let _ = talk.send("also the docs")
+    let step = talk.open()
+    assert field(talk.answered(step.sent, "{${a_goal("active")}}").sent[0], ["method"]) == "\"turn/start\""
+}

@@ -1,0 +1,56 @@
+/// The templates for issues in a project's folder, which are for the server of the repository. Forms in YAML need fields of
+/// their own and are left out.
+namespace crucibled.templates
+
+pub fn read(folder: str) -> Vec<crucibled.forge.IssueTemplate> needs { std.sys.Fs } {
+    let found: Vec<crucibled.forge.IssueTemplate> = []
+    for place in ["$folder\\.github\\ISSUE_TEMPLATE", "$folder\\.gitlab\\issue_templates"] {
+        for it in std.sys.Fs.list(place) catch { std.sys.IoError { .. } => continue } {
+            if !std.text.ends_with(std.text.lower(it.name), ".md") { continue }
+            let text = try { std.sys.Fs.read_text("$place\\${it.name}")? } catch { std.sys.IoError { .. } | std.Malformed { .. } => continue }
+            found.push(template(text, it.name[0..it.name.len() - 3].clone()))
+        }
+    }
+    found.sort_by_key { it => it.name.clone() }
+    found
+}
+
+/// Front matter with `name`, `about` and `title`, and the body below it.
+fn template(text: str, name: str) -> crucibled.forge.IssueTemplate {
+    let it = crucibled.forge.IssueTemplate { name: name.clone(), labels: [], assignees: [] }
+    let text = if std.text.starts_with(text, "\u{feff}") { text[3..text.len()].clone() } else { text.clone() }
+    let front: Option<(str, str)> = if std.text.starts_with(text, "---") { crucibled.git.cut(text[3..text.len()], "\n---") } else { .None }
+    let .Some((front, rest)) = front else {
+        it.body = std.text.trim(text)
+        return it
+    }
+    for line in std.text.lines(front) {
+        let .Some((key, value)) = crucibled.git.cut(line, ":") else { continue }
+        let value = bare(std.text.trim(value))
+        match std.text.trim(key) {
+            "name" => if value != "" { it.name = value },
+            "about" => { it.about = value },
+            "title" => { it.title = value },
+            "labels" => { it.labels = names(value) },
+            "assignees" => { it.assignees = names(value) },
+            _ => (),
+        }
+    }
+    it.body = if crucibled.git.cut(rest, "\n") is .Some((_, body)) { std.text.trim(body) } else { "" }
+    it
+}
+
+priv fn bare(said: str) -> str { std.text.trim_bytes(said) { it => it == '"' || it == '\'' } }
+
+/// Names in one line, with commas between them, maybe as a list.
+fn names(said: str) -> Vec<str> {
+    let said = std.text.trim_bytes(said) { it => it == '[' || it == ']' }
+    std.text.split(said, ",").map { it => std.text.trim(bare(std.text.trim(it))) }.filter { it => it != "" }
+}
+
+test "a template is read from its front matter" {
+    let bug = template("---\nname: Bug report\nabout: Something is broken\ntitle: '[Bug] '\nlabels: bug, 'needs help'\nassignees: ''\n---\n\n## Steps\n", "bug")
+    assert bug.name == "Bug report" && bug.about == "Something is broken" && bug.title == "[Bug] " && bug.body == "## Steps"
+    assert std.text.join(bug.labels, "|") == "bug|needs help" && bug.assignees.len() == 0 && std.text.join(names("[a, \"b c\"]"), "|") == "a|b c"
+    assert template("Just text", "plain").body == "Just text"
+}

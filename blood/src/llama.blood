@@ -1,0 +1,288 @@
+/// The one llama-server that Crucible started on this computer, with the last lines it wrote. As in Rust
+/// (`apps/daemon/src/llama.rs`). A worker of its own runs it, the others only look at what is kept of it.
+namespace crucibled.llama
+
+/// How many lines of its log are kept.
+priv const LINES: u64 = 50
+/// How often it is looked at whether it rests too long.
+priv const LOOK: u64 = 30_000
+
+@derive(std.Json)
+pub struct Start {
+    pub model: str,
+    pub context: u32,
+    pub gpu_layers: u32,
+    pub port: u16,
+    pub free_gpu: bool = false,
+    /// Without a request, it stops after so many minutes.
+    pub idle_minutes: Option<u32> = Option.None,
+}
+
+/// What runs, or ran last and how it ended.
+@derive(std.Json)
+pub struct Running { pub start: Start, pub pid: Option<u32>, pub ended: Option<str>, pub log: Vec<str> }
+
+pub struct Llama {
+    priv running: std.sync.Mutex<Option<Running>>,
+    /// Held while one starts or stops.
+    priv turn: std.sync.Mutex<bool>,
+    /// Wakes the worker while it runs one, which is then to end.
+    priv bell: std.sync.Mutex<Option<crucibled.win.Bell>>,
+    priv starts: std.sync.Channel<(str, Start)>,
+    /// Why one did not start. Empty if it did.
+    priv outcomes: std.sync.Channel<str>,
+}
+
+pub fn Llama.new() -> Llama {
+    Llama {
+        running: std.sync.Mutex.new<Option<Running>>(.None), turn: std.sync.Mutex.new(false), bell: std.sync.Mutex.new<Option<crucibled.win.Bell>>(.None),
+        starts: std.sync.Channel.new<(str, Start)>(0), outcomes: std.sync.Channel.new<str>(0),
+    }
+}
+
+pub fn Llama.close(move l: Llama) {
+    let Llama { running, turn, bell, starts, outcomes } = move l
+    let _ = std.sync.Mutex.into_inner(move running)
+    let _ = std.sync.Mutex.into_inner(move turn)
+    let _ = std.sync.Mutex.into_inner(move bell)
+    std.sync.Channel.release(move starts)
+    std.sync.Channel.release(move outcomes)
+}
+
+/// Ends what runs, and starts no other.
+pub fn Llama.ends(l: Llama) needs { crucibled.win.Sys } {
+    l.starts.close()
+    l.outcomes.close()
+    l.wake()
+}
+
+priv fn Llama.wake(l: Llama) needs { crucibled.win.Sys } { l.bell.with { mut it => if it is .Some(bell) { bell.ring() } } }
+
+pub fn Llama.said(l: Llama) -> str { l.running.with { mut it => std.json.encode(it) } }
+
+/// How the one was started that runs or ran last, and how it ended.
+pub fn Llama.last(l: Llama) -> Option<(Start, Option<str>)> {
+    l.running.with { mut it => if it is .Some(it) { .Some((it.start.clone(), it.ended.clone())) } else { .None } }
+}
+
+/// Port and model file of the one that runs, for the agents that can use it.
+pub fn Llama.offers(l: Llama) -> Option<(u16, str)> {
+    l.running.with { mut it => if it is .Some(it) && it.ended is .None { .Some((it.start.port, it.start.model.clone())) } else { .None } }
+}
+
+/// Why it cannot start so.
+priv fn check(start: Start) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if !std.text.ends_with(std.text.lower(start.model), ".gguf") { fail crucibled.conflict("${start.model} is no GGUF file") }
+    if !crucibled.agents.is_file(start.model) { fail crucibled.conflict("there is no file ${start.model}") }
+    if start.context < 512 || start.context > 1_048_576 { fail crucibled.conflict("${start.context} tokens of context is no size llama-server takes") }
+    if start.port != 0 && start.port < 1024 { fail crucibled.conflict("port ${start.port} is reserved for the system") }
+}
+
+/// What llama-server is started with. It listens on this computer only.
+priv fn arguments(start: Start) -> Vec<str> {
+    ["-m", start.model.clone(), "-c", "${start.context}", "-ngl", "${start.gpu_layers}", "--host", "127.0.0.1", "--port", "${start.port}"]
+}
+
+/// The first port from `from` on that nothing on this computer listens on.
+priv fn free_port(from: u16) -> Option<u16> needs { crucibled.win.Sys } {
+    for it in from..from + 50 { if crucibled.win.is_free(it) { return .Some(it) } }
+    .None
+}
+
+/// Starts one, or ends the one that runs.
+pub fn turn(common: crucibled.common.Common, start: Option<Start>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Some(start) = start.clone() else { return stop(common.llama)? }
+    if start.free_gpu && start.gpu_layers > 0 {
+        crucibled.local.unload_all(common) catch { crucibled.Refusal { message, .. } => fail crucibled.conflict("Ollama did not free the graphics card: $message") }
+    }
+    begin(common, start)?
+}
+
+/// Starts one, whatever else is on the graphics card.
+pub fn begin(common: crucibled.common.Common, start: Start) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    check(start)?
+    let start = start.clone()
+    if start.port == 0 {
+        let .Some(port) = free_port(8080) else { fail crucibled.conflict("no port from 8080 to 8129 is free") }
+        start.port = port
+    }
+    let .Some(program) = crucibled.programs.find(common.places, "llama-server") else { fail crucibled.conflict("llama-server did not start: program not found") }
+    let why = common.llama.turn.with { mut _ =>
+        let other: Option<str> = common.llama.running.with { mut it => if it is .Some(it) && it.ended is .None { .Some(it.start.model.clone()) } else { .None } }
+        if other is .Some(other) { "llama-server already runs with $other" } else {
+            common.crew.first(.Llama)
+            let _ = common.llama.starts.send((program.clone(), start.clone()))
+            common.llama.outcomes.recv() catch { std.sync.ChannelClosed { .. } => "Crucible ends" }
+        }
+    }
+    if why != "" { fail crucibled.conflict(why) }
+}
+
+priv fn stop(l: Llama) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let was = l.turn.with { mut _ =>
+        let was = l.running.with { mut it =>
+            let was = it is .Some(_)
+            it = .None
+            was
+        }
+        l.wake()
+        // Its worker says that it is gone.
+        while l.bell.with({ mut it => it is .Some(_) }) { std.time.sleep(std.time.millis(5)) }
+        was
+    }
+    if !was { fail crucibled.conflict("llama-server does not run") }
+}
+
+/// Runs one after the other, for as long as the daemon does.
+pub fn work(common: crucibled.common.Common) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    loop {
+        let (program, start) = common.llama.starts.recv() catch { std.sync.ChannelClosed { .. } => return }
+        try { common.llama.run(common, program, start)? } catch {
+            crucibled.win.Refused { what, code } => { let _ = common.llama.outcomes.send("llama-server did not start: $what failed with $code") },
+        }
+        common.llama.bell.with { mut it => it = .None }
+    }
+}
+
+priv fn Llama.run(l: Llama, common: crucibled.common.Common, program: str, start: Start) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.win.Refused } {
+    let port = crucibled.win.Port.new()?
+    defer port.close()
+    let bell = port.bell()
+    let process = crucibled.win.Process.start(mut port, crucibled.speech.line(program, arguments(start)), common.folder, common.places.environment)?
+    process.input.close()
+    if !process.output.read() { process.output.close() }
+    if !process.errors.read() { process.errors.close() }
+    l.bell.with { mut it => it = .Some(bell) }
+    l.running.with { mut it => it = .Some(Running { start: start.clone(), pid: .Some(process.pid), ended: .None, log: [] }) }
+    let _ = l.outcomes.send("")
+    if l.starts.is_closed() { bell.ring() }
+    let rest = if start.idle_minutes is .Some(it) { it.to_u64() * 60_000 } else { 0 }
+    let (used, looked) = (crucibled.engine.now(), crucibled.engine.now())
+    let (out, errors, over) = (std.bytes.Bytes.new(), std.bytes.Bytes.new(), false)
+    // What it started may hold its pipes open for longer.
+    while !over {
+        let got = port.wait(if rest > 0 { .Some(LOOK) } else { .None })?
+        for i in 0..got {
+            let it = port.arrival(i)
+            if it.key == bell.key {
+                process.end()
+                over = true
+            } else if process.ended(it) is .Some(code) {
+                l.ended(if code > 0x7FFF_FFFF { code.to_i64() - 0x1_0000_0000 } else { code.to_i64() })
+                over = true
+            } else if it.key == process.output.key {
+                if read(mut process.output, it, mut out) && l.keep(mut out) { used = crucibled.engine.now() }
+            } else if it.key == process.errors.key {
+                if read(mut process.errors, it, mut errors) && l.keep(mut errors) { used = crucibled.engine.now() }
+            } else { process.forget(it) }
+        }
+        let now = crucibled.engine.now()
+        if over || rest == 0 || now.saturating_sub(looked) < LOOK { continue }
+        looked = now
+        if now.saturating_sub(used) < rest { continue }
+        crucibled.log.note(common.log, "llama-server rested for ${rest / 60_000} minutes and stops")
+        process.end()
+        l.note("Crucible stopped it after ${rest / 60_000} minutes without a request.")
+        // Windows does not say that it ended when it is ended together with all it started.
+        l.ended(1)
+        over = true
+    }
+    // The last lines come after its end.
+    while !process.is_gone() {
+        let got = port.wait(.Some(1000)) catch { crucibled.win.Refused { .. } => 0 }
+        if got == 0 {
+            process.output.close()
+            process.errors.close()
+        }
+        for i in 0..got {
+            let it = port.arrival(i)
+            if it.key == process.output.key && process.output.is_open() { if read(mut process.output, it, mut out) { let _ = l.keep(mut out) } }
+            else if it.key == process.errors.key && process.errors.is_open() { if read(mut process.errors, it, mut errors) { let _ = l.keep(mut errors) } }
+            else { process.forget(it) }
+        }
+    }
+    process.close()
+}
+
+priv fn Llama.ended(l: Llama, code: i64) {
+    l.running.with { mut now => if now is .Some(was) { now = .Some(Running { pid: .None, ended: .Some("ended with code $code"), ..was.clone() }) } }
+}
+
+/// Whether something came. Reads on.
+priv fn read(mut pipe: crucibled.win.Pipe, it: crucibled.win.Arrival, mut into: std.bytes.Bytes) -> bool needs { crucibled.win.Sys } {
+    if pipe.done(it) is .Read { bytes } {
+        pipe.take(bytes, mut into)
+        if !pipe.read() { pipe.close() }
+        return true
+    }
+    pipe.close()
+    false
+}
+
+/// Moves the whole lines into the log. Says whether one of them is about a request.
+priv fn Llama.keep(l: Llama, mut said: std.bytes.Bytes) -> bool {
+    let asked = false
+    loop {
+        let end = std.bytes.find_byte(said.view_of(), 0, said.len(), 10)
+        if end >= said.len() { return asked }
+        let line = std.text.trim_end(std.text.from_utf8_lossy(said.view_range(0, end))).clone()
+        said.consume(end + 1)
+        if is_asked(line) { asked = true }
+        l.note(line)
+    }
+}
+
+/// A line of llama-server's log that says it was asked something.
+priv fn is_asked(line: str) -> bool { std.text.contains(line, "request:") || std.text.contains(line, "slot launch") }
+
+priv fn Llama.note(l: Llama, line: str) {
+    l.running.with { mut now =>
+        if std.mem.take(mut now) is .Some(it) {
+            let it = it
+            remember(mut it.log, line)
+            now = .Some(it)
+        }
+    }
+}
+
+priv fn remember(mut log: Vec<str>, line: str) {
+    if log.len() == LINES { let _ = log.try_remove(0) }
+    log.push(line.clone())
+}
+
+priv fn refused(start: Start) -> str needs { std.sys.Fs } {
+    try {
+        check(start)?
+        ""
+    } catch { crucibled.Refusal { message, .. } => message }
+}
+
+test "it listens on this computer only" {
+    let start = Start { model: "m.gguf", context: 8192, gpu_layers: 999, port: 8080 }
+    assert std.text.join(arguments(start), " ") == "-m m.gguf -c 8192 -ngl 999 --host 127.0.0.1 --port 8080"
+}
+
+test "a request in its log counts as use" {
+    assert is_asked("srv  log_server_r: request: POST /v1/chat/completions 127.0.0.1 200")
+    assert is_asked("slot launch_slot_: id  0 | task 12 | processing task")
+    assert !is_asked("main: server is listening on http://127.0.0.1:8080")
+}
+
+test "its log keeps the last lines" {
+    let log: Vec<str> = []
+    for at in 0..LINES + 5 { remember(mut log, "$at") }
+    assert log.len() == LINES && log[0] == "5"
+}
+
+test "only a GGUF file that is there starts" {
+    let start = Start { model: "C:\\m\\model.GGUF", context: 8192, gpu_layers: 999, port: 8080 }
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("C:\\m")?
+        std.sys.Fs.write(start.model, [])?
+        assert refused(start) == ""
+        assert refused(Start { model: "model.bin", ..start.clone() }) == "model.bin is no GGUF file"
+        assert refused(Start { model: "C:\\m\\gone.gguf", ..start.clone() }) == "there is no file C:\\m\\gone.gguf"
+        assert refused(Start { port: 80, ..start.clone() }) == "port 80 is reserved for the system"
+        assert refused(Start { context: 10, ..start.clone() }) == "10 tokens of context is no size llama-server takes"
+    }
+}

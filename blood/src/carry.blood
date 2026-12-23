@@ -1,0 +1,64 @@
+/// Remembers which turns ended with the daemon, so that the next one goes on with them.
+namespace crucibled.engine
+
+@derive(std.Json)
+priv struct Went { thread: str, at: u64 }
+
+@derive(std.Json)
+priv struct Carry {
+    @std.Json(default: true) cut: Vec<crucibled.state.Cut>,
+    /// Which threads went on by themselves lately.
+    @std.Json(default: true) went_on: Vec<Went>,
+}
+
+/// A thread that goes on this often within so long may be what ends the daemon. Then it is left alone.
+priv const OFTEN: u64 = 3
+priv const LATELY: u64 = 300_000
+
+priv fn Engine.carry_file(e: Engine) -> str { std.path.join(e.folder, "cut-short.json") }
+
+/// What was kept. A file that cannot be read counts as empty.
+priv fn Engine.carried(e: Engine) -> Carry needs { std.sys.Fs } {
+    try { std.json.decode<Carry>(std.sys.Fs.read_text(e.carry_file())?)? } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => Carry { cut: [], went_on: [] }
+    }
+}
+
+priv fn Engine.carry(e: Engine, it: Carry) needs { std.sys.Fs, std.sys.Clock } {
+    try { std.sys.Fs.write_atomic(e.carry_file(), std.json.encode(it))? } catch {
+        std.sys.IoError { kind, .. } => crucibled.log.note(e.log, "could not keep what was cut short: $kind"),
+    }
+}
+
+/// The daemon ends. What works now is shown as interrupted, also if nobody starts it again.
+pub fn Engine.rest(mut e: Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    if e.broken { return }
+    let cut = e.state.cut_short()
+    let went_on = e.carried().went_on
+    if cut.len() > 0 { e.carry(Carry { cut, went_on }) }
+    e.recover()
+}
+
+/// The daemon begins. Turns that were cut short go on, also if the last one came to no proper end.
+pub fn Engine.wake(mut e: Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let at = now()
+    let Carry { cut, went_on } = e.carried()
+    let kept = cut.len() > 0
+    for it in e.state.cut_short() { if !cut.contains(it) { cut.push(it.clone()) } }
+    e.recover()
+    if cut.len() == 0 { return }
+    went_on = went_on.filter { it => at < it.at + LATELY }
+    let goes: Vec<crucibled.state.Decision> = []
+    for it in cut {
+        if (went_on.count { known => known.thread == it.thread }) >= OFTEN { continue }
+        e.ids.renew()
+        if e.state.go_on(at, mut e.ids, it) is .Some(decision) {
+            crucibled.log.note(e.log, "thread ${it.thread}: goes on after the daemon was away")
+            went_on.push(Went { thread: it.thread.clone(), at })
+            goes.push(decision)
+        }
+    }
+    // Before they begin, so that one of them cannot end every daemon.
+    if kept || goes.len() > 0 { e.carry(Carry { cut: [], went_on }) }
+    for decision in move goes { e.keep(decision) }
+}

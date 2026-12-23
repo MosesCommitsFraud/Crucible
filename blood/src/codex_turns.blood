@@ -1,0 +1,325 @@
+/// What Codex says while it works: its items, its questions and the end of a turn. As in Rust
+/// (`crates/codex/src/translate.rs`).
+namespace crucibled.codex
+
+fn Codex.notification(
+    mut c: Codex, method: str, params: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step,
+) {
+    // Agents that Codex starts have threads of their own.
+    if word(params, "threadId") is .Some(agent) && c.native != Option.Some(agent.clone()) {
+        match method {
+            "turn/started" => if !c.agents.contains(agent) { c.agents.push(agent) },
+            "turn/completed" | "thread/closed" => { c.agents = c.agents.filter { it => it != agent } },
+            "item/started" | "item/completed" => if params.get("item") is .Some(item) { c.done_by(agent, item, method == "item/completed", mut ids, mut step) },
+            _ => (),
+        }
+        return
+    }
+    let user = crucibled.speech.some(params.get("item"), "type") == "userMessage"
+    if std.text.ends_with(method, "elta") || std.text.starts_with(method, "item/") && !user { c.heard_again(mut step) }
+    match method {
+        "turn/started" => c.started(crucibled.speech.some(params.get("turn"), "id"), false, mut ids, mut out, mut step),
+        "thread/goal/updated" => c.know(read_goal(.Some(params)), mut step),
+        "thread/goal/cleared" => c.know(.None, mut step),
+        "turn/completed" => if params.get("turn") is .Some(turn) { c.completed(turn, mut out, mut step) },
+        "item/started" | "item/completed" => if params.get("item") is .Some(item) { c.item(item, method == "item/completed", mut ids, mut step) },
+        "item/agentMessage/delta" | "item/plan/delta" | "item/commandExecution/outputDelta" => {
+            let more = crucibled.speech.text(params, "delta")
+            if more != "" && c.items.get_cloned(crucibled.speech.text(params, "itemId")) is .Some(id) { step.heard.push(crucibled.state.Heard.Append { id, text: more }) }
+        },
+        "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
+            c.think(crucibled.speech.text(params, "itemId"), crucibled.speech.text(params, "delta"), mut ids, mut step)
+        },
+        "item/reasoning/summaryPartAdded" => {
+            let native = crucibled.speech.text(params, "itemId")
+            if c.items.contains(native) { c.think(native, "\n\n", mut ids, mut step) }
+        },
+        "turn/plan/updated" => step.heard.push(crucibled.state.Heard.Item { id: c.known("plan", mut ids), kind: plan(params) }),
+        "thread/tokenUsage/updated" => if params.get("tokenUsage") is .Some(report) { c.count(report, mut step) },
+        "account/rateLimits/updated" => if params.get("rateLimits") is .Some(it) { limits(it, mut c.limits) },
+        "mcpServer/startupStatus/updated" => if server_state(params, mut c.servers) { step.heard.push(crucibled.state.Heard.Servers { all: c.servers.clone() }) },
+        "serverRequest/resolved" => {
+            let native = crucibled.speech.written_field(params, "requestId")
+            if (c.asks.find_index { it => it.native == native }) is .Some(at) && c.asks.try_remove(at) is .Some(ask) {
+                step.heard.push(crucibled.state.Heard.RequestClosed { id: ask.id })
+            }
+        },
+        // The last one comes again with the end of the turn.
+        "error" => if crucibled.speech.is_true(params, "willRetry") && c.turn is .Some(_) && params.get("error") is .Some(error) { c.asks_again(error, mut ids, mut step) },
+        _ => (),
+    }
+}
+
+/// The item that stands for what Codex calls `native`.
+priv fn Codex.known(mut c: Codex, native: str, mut ids: crucibled.model.Ids) -> str {
+    if c.items.get_cloned(native) is .Some(id) { return id }
+    let id = ids.next()
+    c.items.insert(native.clone(), id.clone())
+    id
+}
+
+/// Such as "Reconnecting... 2/5". Once it waits for the network, it goes on without an end.
+priv fn counted(said: str) -> Option<(u64, u64)> {
+    let word = ""
+    for i in 0..said.len() + 1 {
+        let it: u8 = if i < said.len() { said.byte(i) } else { ' ' }
+        if it >= '0' && it <= '9' || it == '/' {
+            word.push(said[i..i + 1])
+            continue
+        }
+        let parts = std.text.split(word, "/")
+        word = ""
+        if parts.len() != 2 { continue }
+        let attempt = std.num.parse_u64(parts[0]) catch { std.Malformed { .. } | std.Overflow { .. } => continue }
+        let most = std.num.parse_u64(parts[1]) catch { std.Malformed { .. } | std.Overflow { .. } => continue }
+        return if attempt > 0 && most > 0 { .Some((attempt, most)) } else { .None }
+    }
+    .None
+}
+
+/// Whether the provider refused because of the limits.
+priv fn is_limited(error: std.json.DocNode) -> bool {
+    let .Some(info) = error.get("codexErrorInfo") else { return false }
+    if info.as_str() is .Some(it) { return it == "usageLimitExceeded" || it == "rateLimitExceeded" }
+    let names = crucibled.forms.keys(info)
+    if names.len() == 0 { return false }
+    let .Some(it) = info.get(names[0]) else { return false }
+    crucibled.speech.number(it, "httpStatusCode") == 429
+}
+
+priv fn Codex.asks_again(mut c: Codex, error: std.json.DocNode, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let said = crucibled.speech.text(error, "message")
+    let more = std.text.trim(crucibled.speech.text(error, "additionalDetails")).clone()
+    let (id, next) = if c.retry is .Some((id, retry)) { (id.clone(), retry.attempt + 1) } else { (ids.next(), 1u64) }
+    let counted = counted(said)
+    let retry = crucibled.model.Retry {
+        attempt: if counted is .Some((attempt, _)) { attempt } else { next },
+        most: if counted is .Some((_, most)) { .Some(most) } else { .None },
+        wait: .None,
+        why: if more == "" { said } else { more },
+        limited: is_limited(error),
+        state: .Running,
+    }
+    step.heard.push(crucibled.state.Heard.Item { id: id.clone(), kind: .Retry(retry.clone()) })
+    c.retry = .Some((id, retry))
+}
+
+/// The provider answers again.
+priv fn Codex.heard_again(mut c: Codex, mut step: crucibled.speech.Step) {
+    if std.mem.take(mut c.retry) is .Some((id, retry)) {
+        step.heard.push(crucibled.state.Heard.Item { id, kind: .Retry(crucibled.model.Retry { state: .Done, ..retry }) })
+    }
+}
+
+/// Has no item while it is empty: Codex may think without showing it.
+priv fn Codex.think(mut c: Codex, native: str, more: str, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    if more == "" { return }
+    if c.items.get_cloned(native) is .Some(id) {
+        step.heard.push(crucibled.state.Heard.Append { id, text: more.clone() })
+    } else { step.heard.push(crucibled.state.Heard.Item { id: c.known(native, mut ids), kind: .Thinking { text: more.clone(), done: false } }) }
+}
+
+/// What an agent did or said that Codex started.
+priv fn Codex.done_by(mut c: Codex, agent: str, item: std.json.DocNode, done: bool, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    c.remember_agents(item)
+    let .Some(call) = c.spawned.get_cloned(agent) else { return }
+    let index = 0u64
+    for it in move kinds(item, c.spec.workdir, done) {
+        let key = "$agent/${crucibled.speech.text(item, "id")}/$index"
+        index += 1
+        let kind: crucibled.model.ItemKind = match move it {
+            .Tool(tool) => .Tool(crucibled.model.Tool { parent: .Some(call.clone()), ..tool }),
+            .Text { text } => {
+                if !done || std.text.trim(text) == "" { continue }
+                .Said { text, parent: call.clone() }
+            },
+            _ => continue,
+        }
+        step.heard.push(crucibled.state.Heard.Item { id: c.known(key, mut ids), kind })
+    }
+}
+
+priv fn Codex.remember_agents(mut c: Codex, item: std.json.DocNode) {
+    if crucibled.speech.text(item, "type") != "collabAgentToolCall" || crucibled.speech.text(item, "tool") != "spawnAgent" { return }
+    for it in crucibled.speech.strings(item, "receiverThreadIds") { c.spawned.insert(it.clone(), crucibled.speech.text(item, "id")) }
+}
+
+priv fn Codex.item(mut c: Codex, item: std.json.DocNode, done: bool, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    c.remember_agents(item)
+    let native = crucibled.speech.text(item, "id")
+    let all = kinds(item, c.spec.workdir, done)
+    let kind = crucibled.speech.text(item, "type")
+    c.commands = c.commands.filter { it => it != native }
+    if !done && kind == "commandExecution" { c.commands.push(native.clone()) }
+    if kind == "fileChange" {
+        let titles: Vec<str> = []
+        for it in all { if it is .Tool(tool) { titles.push(tool.title.clone()) } }
+        c.changes.insert(native.clone(), std.text.join(titles, ", "))
+    }
+    if done && item.get("result") is .Some(result) && result.get("content") is .Some(content) {
+        let shown = pictures(content)
+        if shown.len() > 0 { step.heard.push(crucibled.state.Heard.Pictures { call: native.clone(), all: shown }) }
+    }
+    let index = 0u64
+    for kind in move all {
+        let key = "$native${if index == 0 { "" } else { "/$index" }}"
+        index += 1
+        step.heard.push(crucibled.state.Heard.Item { id: c.known(key, mut ids), kind })
+    }
+}
+
+priv fn Codex.completed(mut c: Codex, turn: std.json.DocNode, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    if c.turn != word(turn, "id") { return }
+    c.turn = .None
+    c.ended = .Some(match crucibled.speech.text(turn, "status") {
+        "interrupted" => crucibled.state.Ended.Stopped,
+        "failed" => crucibled.state.Ended.Failed { error: failure(turn.get("error")) },
+        _ => crucibled.state.Ended.Finished,
+    })
+    c.settle(mut out, mut step)
+}
+
+/// The turn goes on until Codex has taken every steering message.
+fn Codex.settle(mut c: Codex, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    if c.steers.len() > 0 { return }
+    let .Some(how) = std.mem.take(mut c.ended) else { return }
+    if how is .Finished && c.late.len() > 0 {
+        c.begin(mut out, crucibled.speech.Prompt.join(std.mem.take(mut c.late)))
+    } else if how is .Finished && c.active() {
+        // Codex goes on in a moment.
+        c.holds = true
+    } else { c.finish(how, mut step) }
+}
+
+fn Codex.finish(mut c: Codex, move how: crucibled.state.Ended, mut step: crucibled.speech.Step) {
+    c.open = false
+    c.turn = .None
+    c.ended = .None
+    // What a stop does to the goal is still to be heard.
+    let rests = c.asked is .Some(it) && it.asked is .Rests
+    if !rests { c.asked = .None }
+    c.starts = false
+    c.holds = false
+    c.tell(mut step)
+    c.late = []
+    // The daemon closes one that is still open.
+    c.retry = .None
+    c.items.clear()
+    c.changes.clear()
+    c.asks = []
+    c.usage.limits = c.limits.clone()
+    let usage = Option.Some(std.mem.replace(mut c.usage, crucibled.model.Usage.new()))
+    step.heard.push(match std.mem.take(mut c.own) {
+        .Some(turn) => crucibled.state.Heard.OwnTurnEnded { turn, how, usage },
+        .None => crucibled.state.Heard.TurnEnded { how, usage },
+    })
+}
+
+priv fn Codex.count(mut c: Codex, report: std.json.DocNode, mut step: crucibled.speech.Step) {
+    let total = if report.get("total") is .Some(it) { crucibled.speech.number(it, "totalTokens") } else { 0 }
+    if total == c.total { return }
+    c.total = total
+    let used = 0u64
+    if report.get("last") is .Some(last) {
+        let (read, written) = (crucibled.speech.number(last, "cachedInputTokens"), crucibled.speech.number(last, "cacheWriteInputTokens"))
+        let (input, output) = (crucibled.speech.number(last, "inputTokens"), crucibled.speech.number(last, "outputTokens"))
+        // Codex counts cached tokens as input too.
+        if input > read + written { c.usage.input += input - read - written }
+        c.usage.output += output
+        c.usage.thinking += std.num.min(crucibled.speech.number(last, "reasoningOutputTokens"), output)
+        c.usage.cache_read += read
+        c.usage.cache_write += written
+        used = crucibled.speech.number(last, "totalTokens")
+    }
+    let size = crucibled.speech.number(report, "modelContextWindow")
+    let context = crucibled.model.Context { used, size: if size > 0 { .Some(size) } else { .None }, compacts: .None }
+    c.usage.context = .Some(context)
+    step.heard.push(crucibled.state.Heard.Context(context))
+}
+
+/// Codex wants something from the user, or from this program. `native` is the JSON its answer has to name.
+fn Codex.request(
+    mut c: Codex, method: str, native: str, params: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step,
+) {
+    let reason = crucibled.speech.text(params, "reason")
+    let (kind, wants) = match method {
+        "item/commandExecution/requestApproval" => {
+            let command = crucibled.speech.text(params, "command")
+            let host = crucibled.speech.some(params.get("networkApprovalContext"), "host")
+            (permission("Shell", .Command, if command != "" { shell(command) } else if host != "" { host } else { reason }, params), Wants.Decision)
+        },
+        "item/fileChange/requestApproval" => {
+            let paths = c.changes.get_cloned(crucibled.speech.text(params, "itemId")) ?? ""
+            let folder = crucibled.speech.text(params, "grantRoot")
+            let title = if paths != "" { paths } else if folder == "" { reason } else { crucibled.speech.inside(folder, c.spec.workdir) }
+            (permission("Edit", .Edit, title, params), Wants.Decision)
+        },
+        "item/permissions/requestApproval" => {
+            let title = if reason != "" { reason } else if params.get("permissions") is .Some(it) { tidy(it) } else { "null" }
+            (permission("Permissions", .Other, title, params), Wants.Permissions { asked: crucibled.speech.written_field(params, "permissions") })
+        },
+        "item/tool/requestUserInput" => {
+            let names: Vec<str> = []
+            let questions: Vec<crucibled.model.Question> = []
+            if params.get("questions") is .Some(all) && all.is_array() {
+                for i in 0..all.len() {
+                    let .Some(it) = all.at(i) else { continue }
+                    names.push(crucibled.speech.text(it, "id"))
+                    questions.push(question(it))
+                }
+            }
+            (crucibled.model.RequestKind.Question { questions }, Wants.Answers { ids: names })
+        },
+        // Also how Codex asks whether a tool of a server may run. Outside a turn nobody would see it.
+        "mcpServer/elicitation/request" => {
+            let asked: Option<(crucibled.model.RequestKind, crucibled.forms.Elicited)> = if c.open { crucibled.forms.request(app(params), params) } else { .None }
+            let .Some((kind, asked)) = move asked else {
+                out.push_str(replying(native, crucibled.forms.unseen()))
+                return
+            }
+            if c.spec.mode == .Full && asked.is_permission() {
+                out.push_str(replying(native, asked.reply(.Allow)))
+                return
+            }
+            (kind, Wants.Elicited(asked))
+        },
+        _ => {
+            out.push_str(unsupported(native, method))
+            return
+        },
+    }
+    let id = ids.next()
+    c.asks = c.asks.filter { it => it.native != native }
+    c.asks.push(Ask { native: native.clone(), id: id.clone(), wants })
+    step.heard.push(crucibled.state.Heard.RequestOpened { id, native: native.clone(), kind })
+}
+
+priv fn permission(tool: str, class: crucibled.model.ToolClass, title: str, params: std.json.DocNode) -> crucibled.model.RequestKind {
+    .Permission { tool: tool.clone(), class, title: title.clone(), input: crucibled.speech.written(params), lasting: true }
+}
+
+/// Who asks: the app that is behind a server of Codex's own, else the server.
+priv fn app(params: std.json.DocNode) -> str {
+    let names: Vec<str> = []
+    if params.get("_meta") is .Some(meta) {
+        names.append_move([crucibled.speech.text(meta, "app_name"), crucibled.speech.some(meta.get("tool_params"), "app_name"), crucibled.speech.text(meta, "connector_name")])
+    }
+    names.push(crucibled.speech.text(params, "serverName"))
+    names.find { it => it != "" } ?? "MCP"
+}
+
+priv fn question(it: std.json.DocNode) -> crucibled.model.Question {
+    let options: Vec<crucibled.model.Choice> = []
+    if it.get("options") is .Some(all) && all.is_array() {
+        for i in 0..all.len() {
+            if all.at(i) is .Some(one) { options.push(crucibled.model.Choice { label: crucibled.speech.text(one, "label"), description: crucibled.speech.text(one, "description") }) }
+        }
+    }
+    crucibled.model.Question { header: crucibled.speech.text(it, "header"), text: crucibled.speech.text(it, "question"), options }
+}
+
+priv fn failure(error: Option<std.json.DocNode>) -> str {
+    let (message, details) = (crucibled.speech.some(error, "message"), crucibled.speech.some(error, "additionalDetails"))
+    if message == "" && details == "" { return "Codex stopped for an unknown reason" }
+    if details == "" { message } else { "$message\n$details" }
+}

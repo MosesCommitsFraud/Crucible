@@ -1,0 +1,228 @@
+/// Azure DevOps. `az` gives a pass for its server, which is then asked directly, since `az` starts Python anew for each
+/// question.
+namespace crucibled.azure
+
+/// A repository on a server.
+pub struct Azure {
+    pub folder: str,
+    /// The page of the organization, `https://dev.azure.com/work`.
+    pub base: str,
+    pub project: str,
+    pub repository: str,
+    pub patience: u64 = crucibled.forge.PATIENCE,
+}
+
+/// None if the address leads elsewhere on that server.
+pub fn Azure.read(address: str, folder: str) -> Option<Azure> {
+    let .Some(place) = crucibled.remote.Place.read(address) else { return .None }
+    let shell = if crucibled.git.cut(address, "://") is .Some((scheme, _)) { std.text.ends_with(scheme, "ssh") } else { true }
+    let parts: Vec<str> = []
+    for it in std.text.split(place.path, "/") { parts.push(decoded(it) ?? return .None) }
+    if shell {
+        // `v3/organization/project/repository`
+        if parts.len() != 4 || parts[0] != "v3" { return .None }
+        return .Some(Azure.new(parts[1], parts[2], parts[3], folder))
+    }
+    // `organization/project/_git/repository`, where the older name of the server has the organization.
+    let name = place.name()
+    if std.text.ends_with(name, ".visualstudio.com") {
+        let all: Vec<str> = [name[0..name.len() - 17].clone()]
+        for at in (if std.text.lower(parts[0]) == "defaultcollection" { 1u64 } else { 0u64 })..parts.len() { all.push(parts[at].clone()) }
+        parts = all
+    }
+    // The first repository of a project has its name.
+    if parts.len() == 3 && parts[1] == "_git" { return .Some(Azure.new(parts[0], parts[2], parts[2], folder)) }
+    if parts.len() == 4 && parts[2] == "_git" && parts[1] != "_git" { .Some(Azure.new(parts[0], parts[1], parts[3], folder)) } else { .None }
+}
+
+pub fn Azure.new(organization: str, project: str, repository: str, folder: str) -> Azure {
+    Azure { folder: folder.clone(), base: "https://dev.azure.com/${crucibled.read.part(organization)}", project: project.clone(), repository: repository.clone() }
+}
+
+pub fn Azure.of(repo: crucibled.forge.Repo) -> Azure { Azure { patience: repo.patience, ..Azure.read(repo.address, repo.about.folder) ?? Azure.new("", "", "", repo.about.folder) } }
+
+/// A part of an address as it is written, `My%20Project`.
+fn decoded(said: str) -> Option<str> {
+    if !std.text.contains(said, "%") { return .Some(said.clone()) }
+    let all = std.bytes.Bytes.new()
+    let at = 0u64
+    while at < said.len() {
+        if said.byte(at) == '%' {
+            if at + 3 > said.len() { return .None }
+            let it = std.num.parse_i64_radix(said[at + 1..at + 3].clone(), 16) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+            if it < 0 { return .None }
+            all.push_byte(it.to_u8())
+            at += 3
+        } else {
+            all.push_byte(said.byte(at))
+            at += 1
+        }
+    }
+    try { .Some(std.text.from_utf8(all.view_of().to_vec())?) } catch { std.Malformed { .. } => .None }
+}
+
+/// The address of something in the project.
+pub fn Azure.at(a: Azure, rest: str) -> str { "${crucibled.read.part(a.project)}/_apis/$rest" }
+
+/// The address of something in the repository.
+fn Azure.git(a: Azure, rest: str) -> str {
+    let all = a.at("git/repositories/${crucibled.read.part(a.repository)}")
+    if rest == "" { all } else { "$all/$rest" }
+}
+
+/// The page of something in the project.
+fn Azure.page(a: Azure, rest: str) -> str { "${a.base}/${crucibled.read.part(a.project)}/$rest" }
+
+/// One request.
+pub struct Request { pub method: str = "GET", pub path: str, pub body: Option<str> = Option.None, pub kind: str = "application/json" }
+
+fn get(path: str) -> Request { Request { path: path.clone() } }
+
+/// What came of a request.
+pub enum Heard { Said(str), Refused(crucibled.Refusal) }
+
+/// Asks all of them at the same time.
+pub fn Azure.say(a: Azure, common: crucibled.common.Common, all: Vec<Request>) -> Vec<Heard> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let header = header(common) catch {
+        crucibled.Refusal { kind, message, reason } => {
+            return all.map { _ => Heard.Refused(crucibled.Refusal { kind: kind.clone(), message: message.clone(), reason: reason.clone() }) }
+        },
+    }
+    crucibled.web.send_each(common.places, all.map { it => a.asked(it, header) }).map { it => heard(it) }
+}
+
+priv fn Azure.asked(a: Azure, it: Request, header: str) -> crucibled.web.Asked {
+    let url = "${a.base}/${it.path}"
+    if !std.text.contains(it.path, "api-version=") { url = "$url${if std.text.contains(it.path, "?") { "&" } else { "?" }}api-version=7.1" }
+    let headers: Vec<str> = [header.clone(), "Accept: ${it.kind}"]
+    // A list of changes to fields, instead of the fields themselves.
+    if it.body is .Some(body) && std.text.starts_with(body, "[") { headers.push("Content-Type: application/json-patch+json") }
+    crucibled.web.Asked { method: it.method.clone(), url, headers, body: it.body.clone(), patience: a.patience / 1000 }
+}
+
+priv fn heard(came: crucibled.web.Came) -> Heard {
+    match came {
+        .Failed(it) => .Refused(crucibled.read.failed(if it.missing { "curl is missing" } else { "Azure DevOps: ${it.why}" })),
+        .Answered(it) => {
+            // Without a sign-in it answers with a page to sign in on.
+            if it.status == 203 || it.status == 302 || it.status == 401 { return .Refused(crucibled.Refusal.because(.NoAzureLogin)) }
+            if it.went() { return .Said(it.text.clone()) }
+            let said = std.json.Value.parse(it.text) catch { std.json.Bad { .. } => std.json.Value.Null }
+            .Refused(crucibled.read.failed("Azure DevOps: ${crucibled.read.some(said, "message") ?? "HTTP ${it.status}"}"))
+        },
+    }
+}
+
+pub fn Heard.text(h: Heard) -> str fails { crucibled.Refusal } {
+    match h {
+        .Said(it) => it.clone(),
+        .Refused(it) => fail it.clone(),
+    }
+}
+
+pub fn Heard.json(h: Heard) -> std.json.Value fails { crucibled.Refusal } {
+    let said = h.text()?
+    if std.text.trim(said) == "" { return .Null }
+    crucibled.read.json(said, "Azure DevOps")?
+}
+
+/// The same where an answer that cannot be had only leaves something out.
+pub fn Heard.maybe(h: Heard) -> std.json.Value { try { h.json()? } catch { crucibled.Refusal { .. } => .Null } }
+
+pub fn Azure.ask(a: Azure, common: crucibled.common.Common, path: str) -> std.json.Value needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    a.say(common, [get(path)])[0].json()?
+}
+
+pub fn Azure.send(a: Azure, common: crucibled.common.Common, method: str, path: str, body: str) -> std.json.Value needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    a.say(common, [Request { method: method.clone(), path: path.clone(), body: .Some(body.clone()) }])[0].json()?
+}
+
+/// Changes something where nothing is read of the answer.
+pub fn Azure.change(a: Azure, common: crucibled.common.Common, method: str, path: str, body: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let _ = a.send(common, method, path, body)?
+}
+
+fn Azure.delete(a: Azure, common: crucibled.common.Common, path: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let _ = a.say(common, [Request { method: "DELETE", path: path.clone() }])[0].text()?
+}
+
+/// `az` gives passes that hold for at least five more minutes.
+priv const HOLDS: u64 = 240_000
+
+/// The user's own, in the variable that `az` reads it from too.
+pub fn token(common: crucibled.common.Common) -> Option<str> { common.places.variable("AZURE_DEVOPS_EXT_PAT") }
+
+/// Says who asks.
+priv fn header(common: crucibled.common.Common) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if token(common) is .Some(token) { return "Authorization: Basic ${std.enc.base64_str(crucibled.bytes_of(":$token").view_of(), .Standard)}" }
+    let now = crucibled.engine.now()
+    if (common.forge.with { mut it => it.azure.clone() }) is .Some((at, header)) && now < at + HOLDS { return header }
+    let header = "Authorization: Bearer ${pass(common)?}"
+    common.forge.with { mut it => { it.azure = .Some((now, header.clone())) } }
+    header
+}
+
+/// The pass is for Azure DevOps among all that `az` signs in to.
+priv fn pass(common: crucibled.common.Common) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    match crucibled.forge.one(common, az(common, ["account", "get-access-token", "--resource", "499b84ac-1321-427f-aa17-267ca6975798", "--query", "accessToken"])) {
+        .Said(it) => {
+            let pass = std.text.trim(it.out)
+            if it.fine && pass != "" && std.text.find_byte_from(pass, 0, { it => it <= ' ' }) is .None { return pass }
+            let error = std.text.trim(it.errors)
+            if std.text.contains(error, "az login") { fail crucibled.Refusal.because(.NoAzureLogin) }
+            fail crucibled.read.failed("az: $error")
+        },
+        .Missing => fail crucibled.Refusal.because(.NoAzureProgram),
+        .Refused(it) => fail it.clone(),
+        .Late => fail crucibled.read.failed("az.cmd did not answer"),
+        .Failed(why) => fail crucibled.read.failed(why),
+    }
+}
+
+/// On Windows it is a script.
+priv fn az(common: crucibled.common.Common, arguments: Vec<str>) -> crucibled.forge.Start {
+    let arguments = arguments.clone()
+    arguments.append_move(["--output", "tsv", "--only-show-errors"])
+    crucibled.forge.Start { program: "az.cmd", arguments, folder: crucibled.forge.nowhere(common) }
+}
+
+/// Asks who is signed in.
+pub fn who(common: crucibled.common.Common) -> crucibled.forge.Start { az(common, ["account", "show", "--query", "user.name"]) }
+
+/// Makes `organization/project/name`. The project says who sees it.
+pub fn make(common: crucibled.common.Common, name: str) -> crucibled.forge.Made needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let parts = std.text.split(name, "/").map { it => std.text.trim(it) }.filter { it => it != "" }
+    if parts.len() != 3 { fail crucibled.invalid("a repository is called like owner/name") }
+    let a = Azure.new(parts[0], parts[1], parts[2], "")
+    let said = a.send(common, "POST", a.at("git/repositories"), object([("name", word(a.repository))]))?
+    crucibled.forge.Made {
+        name: "${crucibled.read.text(said, "project.name")}/${crucibled.read.text(said, "name")}", page: crucibled.read.text(said, "webUrl"), ssh: crucibled.read.text(said, "sshUrl"),
+        https: crucibled.read.text(said, "remoteUrl"),
+    }
+}
+
+fn word(it: str) -> str { std.json.encode(it) }
+
+fn object(fields: Vec<(str, str)>) -> str { crucibled.read.object(fields) }
+
+/// Whether it says no, which is more than that it does not say yes.
+fn is_false(v: std.json.Value, path: str) -> bool { crucibled.read.at(v, path) is .Some(it) && it.as_bool() == Option.Some(false) }
+
+test "all addresses of a repository lead to it" {
+    for (address, project, repository) in [
+        ("https://work@dev.azure.com/work/My%20Project/_git/app", "My Project", "app"),
+        ("https://dev.azure.com/work/_git/app", "app", "app"),
+        ("git@ssh.dev.azure.com:v3/work/My%20Project/app", "My Project", "app"),
+        ("work@vs-ssh.visualstudio.com:v3/work/tools/app", "tools", "app"),
+        ("https://work.visualstudio.com/DefaultCollection/tools/_git/app", "tools", "app"),
+        ("https://work.visualstudio.com/tools/_git/app", "tools", "app"),
+        ("https://work.visualstudio.com/_git/app", "app", "app"),
+    ] {
+        let .Some(it) = Azure.read(address, "") else {
+            assert address == ""
+            continue
+        }
+        assert it.base == "https://dev.azure.com/work" && it.project == project && it.repository == repository
+    }
+    for it in ["https://dev.azure.com/work/tools/_wiki/app", "https://dev.azure.com/work/tools", "https://dev.azure.com/work/a%2/_git/app"] { assert Azure.read(it, "") is .None }
+}

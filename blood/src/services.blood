@@ -1,0 +1,133 @@
+/// The user's own tokens for servers of GitHub. They stay here: a window only learns whose they are.
+namespace crucibled.services
+
+priv const FILE: str = "services.json"
+
+@derive(std.Json, std.Eq)
+pub struct Kept {
+    /// Tells several apart.
+    pub host: str,
+    /// Empty where it is read from somewhere else.
+    pub token: str = "",
+    @std.Json(omit_empty: true) pub token_from: Option<crucibled.agents.SecretReference>,
+    /// What the server calls its owner.
+    pub name: str = "",
+}
+
+pub fn open(folder: str) -> Vec<Kept> needs { crucibled.win.Sys, std.sys.Fs } {
+    let .Some(text) = crucibled.private.read("$folder\\$FILE") else { return [] }
+    read(text)
+}
+
+/// Those of services that Crucible knew once are left out, and go with the next change.
+fn read(text: str) -> Vec<Kept> {
+    let said = std.json.Value.parse(text) catch { std.json.Bad { .. } => return [] }
+    crucibled.read.all(said, "") { it => kept(it) }
+}
+
+priv fn kept(said: std.json.Value) -> Option<Kept> {
+    if crucibled.read.some(said, "service") is .Some(service) && service != "github" { return .None }
+    // It was called a site once.
+    let host = crucibled.read.some(said, "host") ?? (crucibled.read.some(said, "site") ?? return .None)
+    let token_from: Option<crucibled.agents.SecretReference> = if crucibled.read.at(said, "token_from") is .Some(it) && it.is_object() {
+        try { .Some(std.json.decode<crucibled.agents.SecretReference>(it.encode())?) } catch { std.json.Bad { .. } => return .None }
+    } else { .None }
+    .Some(Kept { host, token: crucibled.read.text(said, "token"), token_from, name: crucibled.read.text(said, "name") })
+}
+
+/// What a window learns.
+pub fn write(common: crucibled.common.Common) -> str {
+    let all = common.services.with { mut it => it.clone() }
+    let written = all.map { it => shown(it) }
+    "[${std.text.join(written, ",")}]"
+}
+
+priv fn shown(it: Kept) -> str {
+    let from = if it.token_from is .Some(from) { ",\"token_from\":${std.json.encode(from)}" } else { "" }
+    let name = if it.name == "" { "" } else { ",\"name\":${std.json.encode(it.name)}" }
+    "{\"host\":${std.json.encode(it.host)}$name$from}"
+}
+
+/// Changes them all or none.
+priv fn change(common: crucibled.common.Common, how: |mut Vec<Kept>| -> ()) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let refused: Option<crucibled.Refusal> = common.services.with { mut all =>
+        let next = all.clone()
+        how(mut next)
+        try {
+            crucibled.private.write("${common.folder}\\$FILE", crucibled.bytes_of(std.json.encode_pretty(next)).view_of())?
+            all = next
+            Option.None
+        } catch { crucibled.Refusal { kind, message, reason } => Option.Some(crucibled.Refusal { kind, message, reason }) }
+    }
+    if refused is .Some(it) { fail it }
+}
+
+/// Keeps the token unless the server refuses it. It takes the place of the one from before.
+pub fn sign_in(common: crucibled.common.Common, asked: std.json.Cursor) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
+    let from: Option<crucibled.agents.SecretReference> = if asked.opt_field("token_from")? is .Some(it) { .Some(it.decode<crucibled.agents.SecretReference>()?) } else { .None }
+    let host = asked.opt_str("host")? ?? asked.field("site")?.as_str()?
+    // It was changed there if it was refused before, so what was read earlier does not count.
+    let token = if from is .Some(of) { crucibled.secrets.check(common, of)? } else { asked.opt_str("token")? ?? "" }
+    let (host, token) = checked(host, token)?
+    let name = crucibled.hosts.owner(common, host, token)?
+    // What is read from somewhere is not written down here.
+    let new = Kept { host, token: if from is .Some(_) { "" } else { token }, token_from: from, name }
+    change(common) { mut all => put(mut all, new) }?
+}
+
+priv fn put(mut all: Vec<Kept>, new: Kept) { if (all.find_index { it => it.host == new.host }) is .Some(at) { all[at] = new.clone() } else { all.push(new.clone()) } }
+
+pub fn sign_out(common: crucibled.common.Common, host: str) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    change(common) { mut all => take(mut all, host) }?
+}
+
+priv fn take(mut all: Vec<Kept>, host: str) { all.retain { it => it.host != host } }
+
+priv fn Kept.reads(it: Kept, store: str) -> bool { it.token_from is .Some(from) && from.store == store }
+
+/// Nobody is signed in with what was read from there any more.
+pub fn forget_secrets(common: crucibled.common.Common, store: str) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let reads = common.services.with { mut all => (all.find_index { it => it.reads(store) }) is .Some(_) }
+    if reads { change(common) { mut all => forget(mut all, store) }? }
+}
+
+priv fn forget(mut all: Vec<Kept>, store: str) { all.retain { it => !it.reads(store) } }
+
+/// The token for a server, if the user gave one. One that cannot be read from where it is does not count.
+pub fn token(common: crucibled.common.Common, host: str) -> Option<str> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let all = common.services.with { mut it => it.clone() }
+    let .Some(at) = all.find_index { it => it.host == host } else { return .None }
+    let .Some(from) = all[at].token_from.clone() else { return .Some(all[at].token.clone()) }
+    try { .Some(std.text.trim(crucibled.secrets.get(common, from)?)) } catch { crucibled.Refusal { .. } => .None }
+}
+
+/// The name of a server as `gh` has it, and a token as it was pasted, without what would end up as a line of its own in
+/// the request.
+fn checked(host: str, token: str) -> (str, str) fails { crucibled.Refusal } {
+    let host = std.text.lower(std.text.trim(host))
+    if crucibled.git.cut(host, "://") is .Some((_, rest)) { host = rest }
+    while std.text.ends_with(host, "/") { host = host[0..host.len() - 1].clone() }
+    if host == "" || !crucibled.is_plain(host.byte(0)) || !crucibled.has_only(host, ".-:") { fail crucibled.Refusal.because(.NoHost) }
+    let token = std.text.trim(token)
+    if token == "" || !crucibled.is_graphic(token) { fail crucibled.Refusal.because(.BadToken) }
+    (host, token)
+}
+
+priv fn why(host: str, token: str) -> str {
+    try {
+        let (host, token) = checked(host, token)?
+        "$host $token"
+    } catch { crucibled.Refusal { reason, .. } => reason ?? "" }
+}
+
+test "a token is taken as it was pasted but never with a line of its own" {
+    assert why(" https://Work.GHE.com/ ", " t0k\n") == "work.ghe.com t0k"
+    for token in ["", "a\r\nHost: x", "a b"] { assert why("github.com", token) == "bad_token" }
+    for host in ["", "a b", "--jq", "github.com/anna"] { assert why(host, "t") == "no_host" }
+}
+
+test "what was kept for a service of before does not harm the rest" {
+    let all = read("[{\"service\":\"bitbucket\",\"token\":\"a\",\"name\":\"Anna\"},{\"service\":\"jira\",\"site\":\"https://acme.atlassian.net\",\"user\":\"a@b.org\",\"token\":\"b\"},{\"service\":\"github\",\"id\":\"github.com\",\"site\":\"github.com\",\"user\":\"\",\"token\":\"c\",\"name\":\"Ben\"}]")
+    assert all.len() == 1 && all[0] == Kept { host: "github.com", token: "c", token_from: .None, name: "Ben" }
+    assert read("nothing").len() == 0
+}

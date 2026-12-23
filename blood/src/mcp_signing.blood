@@ -1,0 +1,301 @@
+/// The way through a sign-in, and new tokens. All of this asks servers, so it is done on errands. As in Rust
+/// (`apps/daemon/src/signing.rs`).
+namespace crucibled.mcp
+
+/// A sign-in that nobody finished by then is over.
+priv const OPEN: u64 = 600_000
+
+/// One that waits for the user to come back from the browser.
+priv struct Attempt { begun: u64, state: str, verifier: str, back: str, client: str, secret: Option<str>, own: bool, desk: Desk }
+
+/// What those share who sign in.
+pub struct Signing {
+    attempts: std.Map<str, Attempt>,
+    /// What servers said about their sign-in, and when.
+    known: std.Map<str, (u64, Option<Desk>)>,
+    /// One at a time for each server, since what makes a new token often works only once.
+    busy: Vec<str>,
+}
+
+pub fn Signing.new() -> Signing { Signing { attempts: std.Map.new(), known: std.Map.new(), busy: [] } }
+
+priv fn base64(bytes: [u8]) -> str { std.text.replace(std.text.replace(std.text.replace(std.enc.base64_str(bytes, .Standard), "=", ""), "+", "-"), "/", "_") }
+
+priv fn digest(text: str) -> [u8; 32] {
+    let hash = std.crypto.Sha256.new()
+    hash.update(crucibled.bytes_of(text).view_of())
+    hash.finish()
+}
+
+/// Nobody can guess it.
+priv fn random() -> str needs { std.sys.Random } {
+    let all = ""
+    // An id is random only in part.
+    for _ in 0..8 { all.push(crucibled.agents.password()) }
+    base64(digest(all))
+}
+
+/// As it stands in an address or a form.
+fn quoted(said: str) -> str {
+    let made = ""
+    for i in 0..said.len() {
+        let it = said.byte(i)
+        if std.text.is_ascii_alnum(it) || it == '-' || it == '.' || it == '_' || it == '~' { made.push(said[i..i + 1]) } else { made.push("%${std.text.upper(std.text.to_hex([it]))}") }
+    }
+    made
+}
+
+priv fn form(fields: Vec<(str, str)>) -> str { std.text.join(fields.map { it => "${it.0}=${quoted(it.1)}" }, "&") }
+
+/// The value of `name` behind the `?` of an address.
+fn part(address: str, name: str) -> Option<str> {
+    let .Some((_, query)) = crucibled.git.cut(address, "?") else { return .None }
+    for one in std.text.split(std.text.split(query, "#")[0], "&") {
+        let .Some((key, value)) = crucibled.git.cut(one, "=") else { continue }
+        if key != name { continue }
+        let (made, at) = (std.bytes.Bytes.new(), 0u64)
+        while at < value.len() {
+            let it = value.byte(at)
+            at += 1
+            if it != '%' {
+                made.push_byte(if it == '+' { ' ' } else { it })
+                continue
+            }
+            if at + 2 > value.len() || !std.text.is_char_boundary(value, at + 2) { return .None }
+            let _ = made.push_hex_decoded(value[at..at + 2]) catch { std.Malformed { .. } => return .None }
+            at += 2
+        }
+        return try { .Some(std.text.from_utf8_slice(made.view_of())?) } catch { std.Malformed { .. } => .None }
+    }
+    .None
+}
+
+/// What is asked for a token with.
+priv struct Wish { tokens: str, fields: Vec<(str, str)>, client: str, secret: Option<str>, basic: bool }
+
+/// What came of it. What was given before is worth nothing any more if it is `over`. Otherwise it may work again later.
+priv enum Given { Fine { token: str, again: Option<str>, until: Option<u64> }, Refused { why: crucibled.Reason, over: bool } }
+
+priv fn Wish.asked(w: Wish) -> crucibled.web.Asked {
+    let fields = w.fields.clone()
+    fields.push(("client_id", w.client.clone()))
+    let headers: Vec<str> = ["Content-Type: application/x-www-form-urlencoded"]
+    if w.secret is .Some(secret) {
+        if w.basic { headers.push("Authorization: Basic ${std.enc.base64_str(crucibled.bytes_of("${quoted(w.client)}:${quoted(secret)}").view_of(), .Standard)}") } else { fields.push(("client_secret", secret.clone())) }
+    }
+    asked("POST", w.tokens, headers, .Some(form(fields)))
+}
+
+priv fn given(said: Option<Reply>, now: u64) -> Given {
+    let .Some(it) = said else { return .Refused { why: .McpNoAnswer, over: false } }
+    if it.status == 200 && it.text("access_token") is .Some(token) {
+        // It goes into a header.
+        let plain = token != ""
+        for i in 0..token.len() { if token.byte(i) <= 0x20 || token.byte(i) >= 0x7F { plain = false } }
+        if !plain { return .Refused { why: .McpRefused, over: false } }
+        let lasts: Option<u64> = if crucibled.wire.parsed(it.body).root().get("expires_in") is .Some(it) { it.as_u64() } else { .None }
+        // Whoever says more than this means that it does not end.
+        let until: Option<u64> = if lasts is .Some(seconds) { .Some(now + std.num.min(seconds, 100_000_000_000) * 1000) } else { .None }
+        return .Fine { token, again: it.text("refresh_token"), until }
+    }
+    match it.text("error") ?? "" {
+        // The client has to be put right, which does not cost what was given.
+        "invalid_client" | "unauthorized_client" => .Refused { why: .McpBadClient, over: false },
+        "invalid_grant" => .Refused { why: .McpRefused, over: it.status == 400 || it.status == 401 },
+        _ => .Refused { why: .McpRefused, over: false },
+    }
+}
+
+/// Waits until nobody else is at one of these servers.
+priv fn take(common: crucibled.common.Common, keys: Vec<str>) needs { std.sys.Clock } {
+    loop {
+        let mine = common.signing.with { mut it =>
+            let free = !keys.any({ key => it.busy.contains(key) })
+            if free { for key in keys { it.busy.push(key.clone()) } }
+            free
+        }
+        if mine { return }
+        std.time.sleep(std.time.millis(5))
+    }
+}
+
+priv fn leave(common: crucibled.common.Common, keys: Vec<str>) { common.signing.with { mut it => it.busy = it.busy.filter({ key => !keys.contains(key) }) } }
+
+/// Crucible introduces itself to the server, which makes it a client there.
+priv fn register(common: crucibled.common.Common, place: str, back: str) -> (str, Option<str>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let who = crucibled.wire.object([
+        ("client_name", "\"Crucible\""), ("grant_types", "[\"authorization_code\",\"refresh_token\"]"), ("redirect_uris", crucibled.wire.texts([back.clone()])),
+        ("response_types", "[\"code\"]"), ("token_endpoint_auth_method", "\"none\""),
+    ])
+    for said in ask_all(common, [asked("POST", place, ["Content-Type: application/json"], .Some(who))]) {
+        let .Some(it) = said else { break }
+        let id = it.text("client_id") ?? ""
+        if id == "" { fail crucibled.Refusal.because(.McpNeedsClient) }
+        let secret = it.text("client_secret")
+        return (id, if secret == Option.Some("") { .None } else { secret })
+    }
+    fail crucibled.Refusal.because(.McpNoAnswer)
+}
+
+/// The page where the user says yes. It ends at an address of this computer where nobody listens: the user brings it
+/// here, since the browser may be on another computer than the daemon.
+pub fn begin(common: crucibled.common.Common, server: Setup) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let (.Some(key), .Some(url)) = (server.key(), server.url.clone()) else { fail crucibled.Refusal.because(.McpNoSignIn) }
+    let found: Option<Desk> = .None
+    for it in discover(common, [url.clone()]) { found = it.clone() }
+    let .Some(desk) = found else { fail crucibled.Refusal.because(.McpNoSignIn) }
+    if !server.tokens_fit(desk.issuer, desk.tokens) || !server.issuer_fits(desk.issuer) { fail crucibled.Refusal.because(.McpStrange) }
+    let port = 0u64
+    for it in digest(random()) { port = (port * 256 + it.to_u64()) % 40_000 }
+    let back = "http://127.0.0.1:${20_000 + port}/callback"
+    let own = server.own_client()
+    let (id, secret): (str, Option<str>) = if own is .Some(it) { (it.id.clone(), .None) } else if desk.registers is .Some(place) { register(common, place, back)? } else { fail crucibled.Refusal.because(.McpNeedsClient) }
+    let (state, verifier) = (random(), random())
+    let fields: Vec<(str, str)> = [
+        ("response_type", "code"), ("client_id", id.clone()), ("redirect_uri", back.clone()), ("state", state.clone()), ("code_challenge", base64(digest(verifier))),
+        ("code_challenge_method", "S256"), ("resource", url),
+    ]
+    let scopes = std.text.join(desk.scopes, " ")
+    if scopes != "" { fields.push(("scope", scopes)) }
+    // It only lets one stay signed in if it is asked for that.
+    if std.text.ends_with(crucibled.web.origin(desk.page) ?? "", "google.com") { fields.append_move([("access_type", "offline"), ("prompt", "consent")]) }
+    let page = "${desk.page}${if std.text.contains(desk.page, "?") { "&" } else { "?" }}${form(fields)}"
+    let attempt = Attempt { begun: crucibled.engine.now(), state, verifier, back, client: id, secret, own: own is .Some(_), desk }
+    common.signing.with { mut it => it.attempts.insert(key.clone(), attempt.clone()) }
+    page
+}
+
+/// Goes on with the address the browser ended at.
+pub fn finish(common: crucibled.common.Common, server: Setup, address: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let (.Some(key), .Some(url)) = (server.key(), server.url.clone()) else { fail crucibled.Refusal.because(.McpNoSignIn) }
+    let address = std.text.trim(address).clone()
+    // Browsers hide how it begins.
+    if !std.text.contains(address, "://") { address = "http://$address" }
+    take(common, [key.clone()])
+    defer leave(common, [key.clone()])
+    let known = common.signing.with { mut it => it.attempts.get_cloned(key) }
+    let .Some(attempt) = known else { fail crucibled.Refusal.because(.McpAgain) }
+    if crucibled.engine.now() >= attempt.begun + OPEN || !server.fits(attempt.own, attempt.client, attempt.desk.issuer, attempt.desk.tokens) {
+        forget_attempt(common, key)
+        fail crucibled.Refusal.because(.McpAgain)
+    }
+    let place = std.text.split(std.text.split(address, "?")[0], "#")[0].clone()
+    if place != attempt.back || part(address, "state") != Option.Some(attempt.state.clone()) { fail crucibled.Refusal.because(.McpOtherAddress) }
+    let .Some(code) = part(address, "code") else { fail crucibled.Refusal.because(if part(address, "error") == Option.Some("access_denied") { .McpDeclined } else { .McpAgain }) }
+    // It works only once.
+    forget_attempt(common, key)
+    let desk = attempt.desk.clone()
+    let secret: Option<str> = if attempt.secret is .Some(_) { attempt.secret.clone() } else if attempt.own { server.own_secret() } else { .None }
+    let wish = Wish {
+        tokens: desk.tokens.clone(), client: attempt.client.clone(), secret, basic: desk.basic,
+        fields: [("grant_type", "authorization_code"), ("code", code), ("redirect_uri", attempt.back.clone()), ("code_verifier", attempt.verifier.clone()), ("resource", url)],
+    }
+    for said in ask_all(common, [wish.asked()]) {
+        match given(said, crucibled.engine.now()) {
+            .Refused { why, .. } => fail crucibled.Refusal.because(why),
+            .Fine { token, again, until } => {
+                let grant = Grant { token: token.clone(), again: again.clone(), until, tokens: desk.tokens.clone(), issuer: desk.issuer.clone(), client: attempt.client.clone(), secret: attempt.secret.clone(), own: attempt.own, basic: desk.basic }
+                let _ = common.ask(.Grant { key: key.clone(), grant: .Some(grant), fresh: true })?
+            },
+        }
+    }
+}
+
+priv fn forget_attempt(common: crucibled.common.Common, key: str) { common.signing.with { mut it => it.drop(key) } }
+priv fn Signing.drop(mut s: Signing, key: str) { s.attempts.retain { it, _ => it != key } }
+
+/// Signs out.
+pub fn forget(common: crucibled.common.Common, server: Setup) needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let .Some(key) = server.key() else { return }
+    forget_attempt(common, key)
+    let _ = common.ask(.Grant { key, grant: .None, fresh: false })?
+}
+
+priv fn grants(common: crucibled.common.Common) -> std.Map<str, Grant> needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let .Grants(all) = common.ask(.Grants)? else { fail crucibled.Refusal.because(.Stopping) }
+    all
+}
+
+/// For each a token that works for a few minutes more, if the user is signed in there.
+pub fn tokens(common: crucibled.common.Common, servers: Vec<Setup>) -> Vec<Option<str>> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let (all, now) = (grants(common)?, crucibled.engine.now())
+    let keys: Vec<str> = []
+    for it in servers { if it.granted(all) is .Some(grant) && grant.ends_in(now, MARGIN) && it.key() is .Some(key) && !keys.contains(key) { keys.push(key) } }
+    if keys.len() > 0 {
+        take(common, keys)
+        defer leave(common, keys)
+        renew(common, servers.filter { it => keys.contains(it.key() ?? "") })?
+        all = grants(common)?
+    }
+    let now = crucibled.engine.now()
+    servers.map { it => if it.granted(all) is .Some(grant) && !grant.ends_in(now, 0) { Option.Some(grant.token.clone()) } else { Option<str>.None } }
+}
+
+/// Makes the tokens of these servers new that end soon.
+priv fn renew(common: crucibled.common.Common, servers: Vec<Setup>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let (all, now) = (grants(common)?, crucibled.engine.now())
+    let (who, asks, done): (Vec<(str, Grant)>, Vec<crucibled.web.Asked>, Vec<str>) = ([], [], [])
+    for it in servers {
+        let (.Some(key), .Some(grant)) = (it.key(), it.granted(all)) else { continue }
+        // Somebody else was faster.
+        if !grant.ends_in(now, MARGIN) || done.contains(key) { continue }
+        done.push(key.clone())
+        let .Some(again) = grant.again.clone() else {
+            if grant.ends_in(now, 0) { let _ = common.ask(.Grant { key, grant: .None, fresh: false })? }
+            continue
+        }
+        let secret: Option<str> = if grant.secret is .Some(_) { grant.secret.clone() } else if grant.own { it.own_secret() } else { .None }
+        let wish = Wish { tokens: grant.tokens.clone(), client: grant.client.clone(), secret, basic: grant.basic, fields: [("grant_type", "refresh_token"), ("refresh_token", again), ("resource", it.url.clone() ?? "")] }
+        asks.push(wish.asked())
+        who.push((key, grant))
+    }
+    let said = ask_all(common, asks)
+    let now = crucibled.engine.now()
+    for i in 0..who.len() {
+        let (key, grant) = who[i].clone()
+        match given(said[i], now) {
+            .Fine { token, again, until } => {
+                let new = Grant { token: token.clone(), again: if again is .Some(_) { again.clone() } else { grant.again.clone() }, until, ..grant }
+                let _ = common.ask(.Grant { key, grant: .Some(new), fresh: false }) catch {
+                    crucibled.Refusal { message, .. } => {
+                        crucibled.log.note(common.log, "the sign-in to an MCP server could not be kept: $message")
+                        continue
+                    },
+                }
+            },
+            // The old one still works for the rest of its time.
+            .Refused { over, .. } => if over && grant.ends_in(now, 0) { let _ = common.ask(.Grant { key, grant: .None, fresh: false })? },
+        }
+    }
+}
+
+@derive(std.Json)
+priv struct State { name: str, project: Option<str>, sign: str }
+
+/// How the user stands with those over HTTP that agents get.
+pub fn states(common: crucibled.common.Common, all: Vec<Setup>, fresh: bool) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if fresh { common.signing.with { mut it => it.known = std.Map.new() } }
+    let servers = all.filter { it => !it.is_off() && it.url is .Some(_) }
+    // Whoever has a token of their own needs nothing else.
+    let signs = servers.map { it => if it.has_token() { "fine" } else { "" } }
+    let left = open(signs)
+    let tokens = tokens(common, left.map { at => servers[at].clone() })?
+    for i in 0..left.len() { if tokens[i] is .Some(_) { signs[left[i]] = "in" } }
+    let left = open(signs)
+    let desks = discover(common, left.map { at => servers[at].url.clone() ?? "" })
+    for i in 0..left.len() { if desks[i] is .Some(_) { signs[left[i]] = "out" } }
+    let left = open(signs)
+    // A server may hold the line for long. Asked like this, it answers at once.
+    let answers = ask_all(common, left.map { at => asked("HEAD", servers[at].url.clone() ?? "", [], .None) })
+    for i in 0..left.len() { signs[left[i]] = if answers[i] is .Some(_) { "fine" } else { "unreachable" } }
+    let states: Vec<State> = []
+    for at in 0..servers.len() { states.push(State { name: servers[at].name.clone(), project: servers[at].project.clone(), sign: signs[at].clone() }) }
+    std.json.encode(states)
+}
+
+/// Those that nothing is known about yet.
+priv fn open(signs: Vec<str>) -> Vec<u64> {
+    let all: Vec<u64> = []
+    for at in 0..signs.len() { if signs[at] == "" { all.push(at) } }
+    all
+}

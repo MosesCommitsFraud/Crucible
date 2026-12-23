@@ -1,0 +1,263 @@
+/// Videos of a tab. A second page of the same Chromium, which nobody sees, turns the pictures into one, so nothing else is
+/// needed for it. As in Rust (`apps/daemon/src/browser/{record,taken}.rs`).
+namespace crucibled.browser
+
+/// Tells what is pressed in a page, from a world of its own that the page does not see.
+priv const WORLD: str = "crucible-input"
+priv const INPUT_TOLD: str = "crucibleInput"
+/// No larger, so that an agent can still give it to its model.
+priv const MOST_FILM: u64 = 52_428_800
+priv const QUALITY: u64 = 90
+/// A page that stands still or is gone gives no last picture.
+priv const LAST: u64 = 2 * SECOND
+
+/// A picture of the page as Chromium gave it, and how many points wide the page is.
+priv struct Shown { jpeg: str, points: f64 }
+
+/// The page that makes the video, and the way to the tab that gives the pictures.
+priv struct Studio { encoder: Reach, context: str, hand: Reach }
+
+/// What a script gives in the page that makes the video.
+priv fn Flow.run_there(mut f: Flow, b: Browsers, encoder: Reach, script: str) -> std.json.Value needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let ran = f.call(b, encoder, "Runtime.evaluate", in_studio(script))?
+    if crucibled.read.at(ran, "exceptionDetails") is .Some(thrown) { fail internal(crucibled.read.some(thrown, "exception.description") ?? "no video") }
+    value_at(ran)
+}
+
+priv fn in_studio(script: str) -> str { "{\"expression\":${std.json.encode(script)},\"returnByValue\":true,\"awaitPromise\":true}" }
+
+/// Chromium gives base64, which needs no escaping.
+priv fn frame_of(it: Shown) -> str { "crucible.frame('${it.jpeg}', ${it.points})" }
+
+priv fn Flow.shown(mut f: Flow, b: Browsers, t: Way) -> Shown needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let points = f.run(b, t, "innerWidth")?.as_f64() ?? 1280.0
+    let taken = f.call(b, t.reach, "Page.captureScreenshot", "{\"format\":\"jpeg\",\"quality\":$QUALITY}")?
+    Shown { jpeg: crucibled.read.text(taken, "data"), points }
+}
+
+priv fn Flow.dispose(mut f: Flow, b: Browsers, conn: u64, context: str) needs { crucibled.win.Sys, std.sys.Clock } {
+    f.tell(b, root(conn), "Target.disposeBrowserContext", "{\"browserContextId\":${std.json.encode(context)}}")
+}
+
+/// Makes a video until somebody wants to have it, or it is forgotten.
+fn Flow.make_film(mut f: Flow, b: Browsers, tab: Way, videos: crucibled.overview.Videos, to: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let conn = tab.reach.conn
+    let studio = try {
+        let made = f.call(b, root(conn), "Target.createBrowserContext", "{}")?
+        let context = crucibled.read.text(made, "browserContextId")
+        f.set_up(b, tab, context, videos) catch { crucibled.Refusal { kind, message, reason } => {
+            f.dispose(b, conn, context)
+            fail crucibled.Refusal { kind, message, reason }
+        } }
+    } catch { crucibled.Refusal { kind, message, reason } => return b.order(.Pass { to, mail: .Films { why: .Some(crucibled.Refusal { kind, message, reason }) } }) }
+    b.order(.Pass { to, mail: .Films { why: .None } })
+    // The encoder is slower than the page: it gets the newest picture once it is done with one.
+    let (newest, busy, full): (Option<Shown>, u64, bool) = (.None, 0, false)
+    let finish: Option<(Option<Reach>, u64)> = .None
+    while finish is .None {
+        let mail: Option<Mail> = if f.aside.len() > 0 { f.aside.try_remove(0) } else { f.next(EVER) }
+        match mail {
+            .Some(.Event(it)) => if it.session == studio.hand.session {
+                if it.method == "Page.screencastFrame" { if f.framed(b, studio, it.params) is .Some(shown) { newest = .Some(shown) } } else if it.method == "Runtime.bindingCalled" && !full {
+                    if pressed(it.params, videos) is .Some(told) { f.do_there(b, studio, "crucible.input($told)") }
+                }
+            },
+            .Some(.Told { kind, value }) => if kind == AGENT && !full {
+                let at = parsed(value)
+                let click = crucibled.read.is_true(at, "click") && !videos.presses
+                f.do_there(b, studio, "crucible.cursor(${crucibled.read.written(at, "x")}, ${crucibled.read.written(at, "y")}, $click)")
+            },
+            .Some(.Answer { id, text, failed }) => if id == busy {
+                busy = 0
+                full = !failed && crucibled.read.at(parsed(text), "result.value") is .Some(it) && it.as_bool() == Option.Some(false)
+            },
+            .Some(.Finish { reach, to }) => finish = .Some((reach, to)),
+            .Some(.Left) => {
+                f.forget(b, studio.hand)
+                return f.dispose(b, conn, studio.context)
+            },
+            .Some(_) => (),
+            .None => if f.is_late() { return },
+        }
+        if busy == 0 && !full && std.mem.replace(mut newest, .None) is .Some(it) { busy = f.do_there(b, studio, frame_of(it)) }
+    }
+    let .Some((reach, asked)) = finish else { return }
+    let way: Option<Way> = if reach is .Some(it) { .Some(Way { id: tab.id.clone(), reach: it }) } else { .None }
+    let done: Mail = try {
+        let (path, cut) = f.written(b, tab.id, way, studio, busy, if full { .None } else { newest })?
+        .Filmed { path, cut, why: .None }
+    } catch { crucibled.Refusal { kind, message, reason } => .Filmed { path: "", cut: false, why: .Some(crucibled.Refusal { kind, message, reason }) } }
+    f.dispose(b, conn, studio.context)
+    b.order(.Pass { to: asked, mail: done })
+}
+
+/// Has the page that makes the video do something. Its answer comes among everything else.
+priv fn Flow.do_there(f: Flow, b: Browsers, studio: Studio, script: str) -> u64 needs { crucibled.win.Sys } {
+    let id = b.number()
+    b.order(.Send { conn: studio.encoder.conn, to: f.number, id, text: question(id, studio.encoder.session, "Runtime.evaluate", in_studio(script)) })
+    id
+}
+
+/// Takes a picture and says at once that it came: Chromium would wait with the next one.
+priv fn Flow.framed(f: Flow, b: Browsers, studio: Studio, params: str) -> Option<Shown> needs { crucibled.win.Sys } {
+    try {
+        let it = std.json.Cursor.new(params)
+        b.order(.Ack(Ack { conn: studio.hand.conn, session: studio.hand.session.clone(), number: it.opt_i64("sessionId")? ?? 0 }))
+        let about = it.field("metadata")?
+        .Some(Shown { jpeg: std.text.from_utf8_lossy(it.field("data")?.as_str_raw()?), points: about.opt_f64("deviceWidth")? ?? 1280.0 })
+    } catch { std.json.Bad { .. } => .None }
+}
+
+/// What there is to show of it, as JSON, if the user wants to see that kind.
+priv fn pressed(params: str, videos: crucibled.overview.Videos) -> Option<str> {
+    let it = parsed(params)
+    if !crucibled.read.says(it, "name", INPUT_TOLD) { return .None }
+    let told = std.json.Value.parse(crucibled.read.text(it, "payload")) catch { std.json.Bad { .. } => return .None }
+    let is_key = crucibled.read.at(told, "key") is .Some(_) || crucibled.read.at(told, "up") is .Some(_)
+    if if is_key { videos.keys } else { videos.presses } { .Some(compact(told)) } else { .None }
+}
+
+priv fn Flow.set_up(mut f: Flow, b: Browsers, tab: Way, context: str, videos: crucibled.overview.Videos) -> Studio needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let conn = tab.reach.conn
+    let page = "{\"url\":\"${CLOSET}encoder\",\"browserContextId\":${std.json.encode(context)},\"background\":true}"
+    let made = f.call(b, root(conn), "Target.createTarget", page)?
+    let encoder = Reach { conn, session: f.attach(b, conn, crucibled.read.text(made, "targetId"))? }
+    let _ = f.run_there(b, encoder, "($RECORDER)(${if videos.smooth { "60" } else { "30" }}, $MOST_FILM)")?
+    // One that is stopped at once has a picture as well.
+    let first = f.shown(b, tab)?
+    let _ = f.run_there(b, encoder, frame_of(first))?
+    let hand = f.apart(b, tab)?
+    errdefer f.forget(b, hand)
+    // Has the page tell what is pressed, now and after it goes elsewhere.
+    if videos.keys || videos.presses {
+        let _ = f.ask(b, hand, "Page.enable", "{}", PATIENCE)?
+        let _ = f.ask(b, hand, "Runtime.enable", "{}", PATIENCE)?
+        let _ = f.ask(b, hand, "Runtime.addBinding", "{\"name\":\"$INPUT_TOLD\",\"executionContextName\":\"$WORLD\"}", PATIENCE)?
+        // Whether it is a Mac, whose keys have other names.
+        let _ = f.ask(b, hand, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":${std.json.encode("($INPUT)(false)")},\"worldName\":\"$WORLD\",\"runImmediately\":true}", PATIENCE)?
+    }
+    let _ = f.ask(b, hand, "Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":$QUALITY,\"everyNthFrame\":1}", PATIENCE)?
+    Studio { encoder, context: context.clone(), hand }
+}
+
+/// The video as a file, and whether it was cut off because it got too large. Without `tab` if that is closed. `busy` is the
+/// picture that is being taken in, and `newest` the one after it.
+priv fn Flow.written(mut f: Flow, b: Browsers, id: str, tab: Option<Way>, studio: Studio, busy: u64, newest: Option<Shown>) -> (str, bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if tab is .Some(_) { f.leave(b, studio.hand) } else { f.forget(b, studio.hand) }
+    if busy != 0 { let _ = f.wait(LAST) { it => if it is .Answer { id, .. } && id == busy { Option.Some(true) } else { .None } } }
+    if newest is .Some(it) { let _ = f.ask(b, studio.encoder, "Runtime.evaluate", in_studio(frame_of(it)), LAST) catch { crucibled.Refusal { .. } => "" } }
+    // Chromium does not always send what was painted last.
+    if tab is .Some(tab) {
+        let before = f.due
+        f.due = .Some(std.sys.Clock.now() + LAST)
+        let last: Option<Shown> = try { .Some(f.shown(b, tab)?) } catch { crucibled.Refusal { .. } => .None }
+        f.due = before
+        if last is .Some(it) { let _ = f.run_there(b, studio.encoder, frame_of(it)) catch { crucibled.Refusal { .. } => .Null } }
+    }
+    let done = f.run_there(b, studio.encoder, "crucible.stop()")?
+    let count = crucibled.read.number(done, "count") ?? 0
+    if count == 0 { fail crucibled.conflict("the recording has no pictures") }
+    let video = std.bytes.Bytes.new()
+    for at in 0..count {
+        let chunk = f.run_there(b, studio.encoder, "crucible.chunk($at)")?
+        let part = std.enc.base64_decode_vec(chunk.as_str() ?? "", .Standard) catch { std.Malformed { at } => fail internal("Invalid symbol at $at") }
+        video.push_bytes(part)
+    }
+    let path = new_file(b.shots, id, if std.text.starts_with(crucibled.read.text(done, "mime"), "video/mp4") { "mp4" } else { "webm" })?
+    write_file(path, video.view_of())?
+    (path, crucibled.read.is_true(done, "full"))
+}
+
+/// Begins to record a tab.
+fn Flow.film(mut f: Flow, b: Browsers, place: Place, tab: Way, by_user: bool) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    b.filming.with_try { mut _ =>
+        let (taken, videos) = b.kept.with { mut it =>
+            let alive = it.alive.clone()
+            it.films.retain { film => alive.contains(film.conn) }
+            (it.films.any { film => film.tab == tab.id }, it.videos)
+        }
+        if taken { fail crucibled.conflict("this tab is being recorded already") }
+        let flow = b.begin(.Film { tab: tab.clone(), videos, to: f.number })
+        let begun = f.wait(EVER) { it => if it is .Films { why } { Option.Some(why.clone()) } else { .None } }
+        let .Some(why) = begun else { fail internal(LATE) }
+        if why is .Some(it) { fail it }
+        b.kept.with { mut it => it.films.push(Film { place: place.clone(), tab: tab.id.clone(), by_user, conn: tab.reach.conn, flow }) }
+    }
+}
+
+/// Ends a recording. `tab` is the way there, if it is still open. Gives the file, and whether it ends early.
+fn Flow.end_film(mut f: Flow, b: Browsers, film: Film, tab: Option<Way>) -> (str, bool) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let reach: Option<Reach> = if tab is .Some(it) { .Some(it.reach.clone()) } else { .None }
+    b.order(.Pass { to: film.flow, mail: .Finish { reach, to: f.number } })
+    let done = f.wait(EVER) { it => if it is .Filmed { path, cut, why } { Option.Some((path.clone(), cut, why.clone())) } else { .None } }
+    let .Some((path, cut, why)) = done else { fail internal(LATE) }
+    if why is .Some(it) { fail it }
+    (path, cut)
+}
+
+fn Browsers.films_for_user(b: Browsers, tab: str) -> bool {
+    b.kept.with { mut it => it.films_for_user(tab) }
+}
+
+/// Ends recordings of the user whose tab in this browser is gone, as nobody can end them any more.
+fn Flow.forget_films(f: Flow, b: Browsers, place: Place, all: Vec<Tab>) needs { crucibled.win.Sys } {
+    let gone = b.kept.with { mut it => it.drop_films(place, all) }
+    for flow in gone { b.order(.Pass { to: flow, mail: .Left }) }
+}
+
+/// What the user presses beside a page.
+@derive(std.Eq, Copy)
+enum Take {
+    Picture,
+    Film,
+    /// Ends the recording.
+    Filmed,
+}
+
+/// The tab the user watches. It does not become the one that agents used last.
+priv fn Flow.watched(mut f: Flow, common: crucibled.common.Common, place: Place, tab: str) -> Way needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let conn = f.of(common, place)?
+    let all = f.tabs(common.browser, conn)?
+    f.reach(common.browser, conn, tab, all)?
+}
+
+/// Does it, and tells the window what became of it and where the file is.
+fn Flow.have_taken(mut f: Flow, common: crucibled.common.Common, place: Place, tab: str, what: Take, window: (u64, u32, u64)) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let said = try {
+        let (path, cut) = match what {
+            .Picture => {
+                let way = f.watched(common, place, tab)?
+                let png = f.picture(common.browser, way.reach)?
+                let path = new_file(common.browser.shots, tab, "png")?
+                write_file(path, png)?
+                (path, false)
+            },
+            .Film => {
+                let way = f.watched(common, place, tab)?
+                // Pressed twice, it still is one.
+                if !common.browser.films_for_user(tab) { f.film(common.browser, place, way, true)? }
+                ("", false)
+            },
+            .Filmed => {
+                let film = common.browser.kept.with { mut it => it.take_film(tab) }
+                let way: Option<Way> = try { .Some(f.watched(common, place, tab)?) } catch { crucibled.Refusal { .. } => .None }
+                f.end_film(common.browser, film ?? fail crucibled.conflict("nothing is being recorded there"), way)?
+            },
+        }
+        if what == .Film { "{\"taken\":\"films\"}" } else {
+            let id = crucibled.disk.name(path)
+            // Before the window hears of it, as it may ask for the file at once.
+            common.browser.order(.Pass { to: window.2, mail: .Made { id: id.clone(), path: path.clone() } })
+            let film = what == .Filmed
+            let name = "${if film { "recording" } else { "screenshot" }}${id[tab.len()..id.len()]}"
+            "{\"taken\":\"there\",\"file\":{\"id\":${std.json.encode(id)},\"name\":${std.json.encode(name)}},\"path\":${std.json.encode(path)},\"film\":$film,\"cut\":$cut}"
+        }
+    } catch { crucibled.Refusal { message, .. } => "{\"taken\":\"failed\",\"said\":${std.json.encode(message)}}" }
+    common.browser.show(window.0, window.1, TAKEN, said)
+}
+
+test "only what the user wants to see is told to a video" {
+    let videos = crucibled.overview.Videos { keys: true }
+    assert pressed(r#"{"name":"crucibleInput","payload":"{\"key\":\"K\",\"a\":1}"}"#, videos) == Option.Some(r#"{"a":1,"key":"K"}"#)
+    assert pressed(r#"{"name":"crucibleInput","payload":"{\"x\":1}"}"#, videos) == Option.None && pressed(r#"{"name":"other","payload":"{\"key\":1}"}"#, videos) == Option.None
+}

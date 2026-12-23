@@ -1,0 +1,189 @@
+/// Commands and files on a machine or in a guest, for agents that the user lets do that. As in Rust
+/// (`apps/daemon/src/machines/remote.rs`).
+namespace crucibled.machines
+
+/// How much of what a command prints is told, of either kind.
+priv const TOLD: u64 = 102_400
+priv const LARGEST: u64 = 2_097_152
+/// In seconds.
+priv const FILE_TIME: u64 = 60
+priv const EXIT: str = "crucible-exit:"
+
+/// Where the commands of an agent go.
+struct Desk { way: Way, windows: bool, name: str }
+
+/// In single quotes for PowerShell.
+priv fn single(it: str) -> str { "'${std.text.replace(it, "'", "''")}'" }
+
+/// A path for a shell on Linux. In quotes, `~` would not be the home folder.
+priv fn path_there(path: str) -> str {
+    if path == "~" { return "\"$$HOME\"" }
+    if std.text.starts_with(path, "~/") { "\"$$HOME\"${quoted(path[1..path.len()])}" } else { quoted(path) }
+}
+
+/// The same for Windows, where .NET has a current folder of its own.
+priv fn path_on_windows(path: str) -> str { "$$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(${single(path)})" }
+
+/// Runs the script it reads, so that neither its length nor its quotes meet a shell. The PowerShell around it makes 1 of
+/// every code but 0, so the real one is told among the errors.
+priv const RUNNER: str = r#"[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+$OutputEncoding=[Console]::OutputEncoding
+$env:PYTHONIOENCODING='utf-8'
+$crucibleScript=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.UTF8Encoding]::new($false)).ReadToEnd()
+$global:LASTEXITCODE=0
+try{. ([scriptblock]::Create($crucibleScript))}catch{[Console]::Error.WriteLine(($_|Out-String));$global:LASTEXITCODE=1}
+[Console]::Error.WriteLine("crucible-exit:$LASTEXITCODE")
+exit $LASTEXITCODE"#
+
+/// The errors without the code told among them, and that code.
+priv fn windows_exit(errors: str) -> (str, Option<i64>) {
+    let said = std.text.trim_end(errors)
+    let at = std.text.rfind(said, EXIT) catch { std.NotFound { .. } => return (errors.clone(), .None) }
+    let code = std.num.parse_i32(said[at + EXIT.len()..said.len()]) catch { std.Malformed { .. } | std.Overflow { .. } => return (errors.clone(), .None) }
+    (std.text.trim_end(said[0..at]), .Some(code.to_i64()))
+}
+
+priv fn shown(bytes: std.bytes.Bytes) -> str {
+    let text = std.text.trim_end(std.text.from_utf8_lossy(bytes.view_range(0, std.num.min(bytes.len(), TOLD))))
+    if bytes.len() > TOLD { "$text\n[cut after ${TOLD / 1024} KiB]" } else { text }
+}
+
+/// Runs a command and tells how it ended and what it printed.
+fn Desk.runs(d: Desk, common: crucibled.common.Common, command: str, folder: Option<str>, seconds: u64) -> str
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let said = if d.windows {
+        let before = if folder is .Some(it) { "Set-Location -LiteralPath ${single(it)} -ErrorAction Stop\n" } else { "" }
+        run(common, d.way, powershell(RUNNER), "$before$command", seconds, TOLD + 1)?
+    } else {
+        let before = if folder is .Some(it) { "cd -- ${path_there(it)} || exit 1\n" } else { "" }
+        run(common, d.way, "$before$command", "", seconds, TOLD + 1)?
+    }
+    if said.code == Option.Some(NO_WAY) && said.out.len() == 0 { fail unreachable(said.complaint()) }
+    let (errors, told): (str, Option<i64>) = if d.windows { windows_exit(shown(said.errors)) } else { (shown(said.errors), .None) }
+    let parts: Vec<str> = [if said.code is .Some(code) { "Exit code ${told ?? code}." } else { "Stopped after $seconds seconds. What it started there may go on." }]
+    let out = shown(said.out)
+    if out != "" { parts.push("Output:\n$out") }
+    if errors != "" { parts.push("Errors:\n$errors") }
+    std.text.join(parts, "\n\n")
+}
+
+priv fn Desk.file(d: Desk, common: crucibled.common.Common, path: str, line: str, input: str) -> std.bytes.Bytes
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let said = run(common, d.way, line, input, FILE_TIME, LARGEST + 1)?
+    let .Some(code) = said.code else { fail crucibled.Refusal.because(.NoAnswer) }
+    if code == NO_WAY { fail unreachable(said.complaint()) }
+    if code != 0 { fail crucibled.invalid("$path on ${d.name}: ${first_letters(std.text.trim(said.complaint()), 500)}") }
+    said.out
+}
+
+priv fn first_letters(it: str, most: u64) -> str {
+    let some = ""
+    let count = 0u64
+    for sign in std.text.chars(it) {
+        if count == most { break }
+        std.text.push_char(mut some, sign)
+        count += 1
+    }
+    some
+}
+
+priv fn Desk.text(d: Desk, common: crucibled.common.Common, path: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    // The shells of Windows write text anew, but leave Base64 alone.
+    let line = if d.windows { powershell("$$ErrorActionPreference='Stop'\n[Convert]::ToBase64String([IO.File]::ReadAllBytes(${path_on_windows(path)}))") } else { "cat -- ${path_there(path)}" }
+    let bytes = d.file(common, path, line, "")?
+    if bytes.len() > LARGEST { fail crucibled.invalid("$path on ${d.name} is too large") }
+    let not_text = "$path on ${d.name} is not text in UTF-8"
+    if d.windows {
+        let plain = std.text.join(std.text.split_whitespace(std.text.from_utf8_lossy(bytes.view_of())), "")
+        bytes = std.bytes.Bytes.from_vec(std.enc.base64_decode_vec(plain, .Standard) catch { std.Malformed { .. } => fail crucibled.invalid(not_text) })
+    }
+    bytes.to_str() catch { std.Malformed { .. } => fail crucibled.invalid(not_text) }
+}
+
+fn Desk.read(d: Desk, common: crucibled.common.Common, path: str, from: u64, count: Option<u64>) -> str
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } { some_lines(d.text(common, path)?, from, count) }
+
+fn Desk.write(d: Desk, common: crucibled.common.Common, path: str, text: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let line = if d.windows {
+        powershell("$$ErrorActionPreference='Stop'\n$$p=${path_on_windows(path)}\n[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($$p))\n$$f=[IO.File]::Create($$p)\ntry{[Console]::OpenStandardInput().CopyTo($$f)}finally{$$f.Close()}")
+    } else { "p=${path_there(path)}; mkdir -p -- \"$$(dirname -- \"$$p\")\" && cat > \"$$p\"" }
+    let _ = d.file(common, path, line, text)?
+    "Wrote ${text.len()} bytes to $path on ${d.name}."
+}
+
+fn Desk.edit(d: Desk, common: crucibled.common.Common, path: str, edits: Vec<Edit>) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let before = d.text(common, path)?
+    let text = edited(before, edits) catch { crucibled.Refusal { message, .. } => fail crucibled.invalid("$path: $message") }
+    d.write(common, path, text)?
+}
+
+/// The lines asked for, the first is 1, and which of how many they are.
+priv fn some_lines(text: str, from: u64, count: Option<u64>) -> str {
+    let all = std.text.lines(text[(if std.text.starts_with(text, "\u{feff}") { 3u64 } else { 0 })..text.len()])
+    let first = std.num.max(from, 1)
+    if first > all.len() || count == Option.Some(0u64) { return "[no lines from $first on, the file has ${all.len()}]" }
+    let wanted = std.num.min(all.len() - (first - 1), count ?? all.len())
+    let (told, room, said) = (0u64, TOLD, std.bytes.Bytes.new())
+    while told < wanted {
+        let line = all[first - 1 + told]
+        if line.len() + 1 > room { break }
+        if told > 0 { said.push_byte('\n') }
+        said.push_str(line)
+        room -= line.len() + 1
+        told += 1
+    }
+    if told == 0 { return "[line $first is longer than ${TOLD / 1024} KiB]" }
+    let said = std.text.from_utf8_lossy(said.view_of())
+    if first == 1 && told == all.len() { said } else { "$said\n[lines $first to ${first + told - 1} of ${all.len()}]" }
+}
+
+/// Each `old` must be there exactly once. The line ends stay those of the file.
+priv fn edited(text: str, edits: Vec<Edit>) -> str fails { crucibled.Refusal } {
+    let windows = std.text.contains(text, "\r\n")
+    let text = text.clone()
+    for at in 0..edits.len() {
+        let old = ends_of(edits[at].old, windows)
+        let nowhere = text.len()
+        let place = if old == "" { nowhere } else { std.text.find(text, old) ?? nowhere }
+        let again = place != nowhere && std.text.contains(text[place + old.len()..text.len()], old)
+        if place == nowhere || again { fail crucibled.invalid("the old text of edit ${at + 1} is there ${if again { "more than once" } else { "nowhere" }}, so nothing was written") }
+        text = "${text[0..place]}${ends_of(edits[at].new, windows)}${text[place + old.len()..text.len()]}"
+    }
+    text
+}
+
+priv fn ends_of(it: str, windows: bool) -> str {
+    let it = std.text.replace(it, "\r\n", "\n")
+    if windows { std.text.replace(it, "\n", "\r\n") } else { it }
+}
+
+test "a path means the same there" {
+    assert path_there("~") == "\"$$HOME\"" && path_there("~/a b") == "\"$$HOME\"'/a b'"
+    assert path_there("~anna") == "'~anna'" && path_there("it's; rm") == "'it'\\''s; rm'"
+    assert std.text.ends_with(path_on_windows("C:\\it's"), "('C:\\it''s')")
+}
+
+test "windows tells the real code" {
+    assert windows_exit("no such file\r\ncrucible-exit:3\r\n") == ("no such file", Option.Some(3i64))
+    assert windows_exit("crucible-exit:-1") == ("", Option.Some(-1i64))
+    assert windows_exit("crucible-exit:none").1 is .None
+    assert std.text.contains(RUNNER, EXIT)
+}
+
+test "a part of a file says which it is" {
+    let text = "\u{feff}a\r\nb\nc\n"
+    assert some_lines(text, 1, .None) == "a\nb\nc"
+    assert some_lines(text, 2, .Some(1)) == "b\n[lines 2 to 2 of 3]"
+    assert some_lines(text, 9, .None) == "[no lines from 9 on, the file has 3]"
+    assert std.text.ends_with(some_lines("${std.text.repeat("x", TOLD - 1)}\nmore", 1, .None), "[lines 1 to 1 of 2]")
+    assert std.text.starts_with(some_lines(std.text.repeat("x", TOLD), 1, .None), "[line 1 is longer")
+}
+
+priv fn done(text: str, edits: Vec<Edit>) -> str { try { edited(text, edits)? } catch { crucibled.Refusal { message, .. } => message.clone() } }
+
+test "an edit needs one clear place" {
+    assert done("a\r\nb\r\n", [Edit { old: "a\nb", new: "c\nd" }]) == "c\r\nd\r\n"
+    assert done("ab", [Edit { old: "a", new: "$$1" }, Edit { old: "b", new: "" }]) == "$$1"
+    assert std.text.contains(done("aa", [Edit { old: "a", new: "b" }]), "more than once")
+    assert std.text.contains(done("a", [Edit { old: "", new: "b" }]), "nowhere")
+}

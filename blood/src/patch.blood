@@ -1,0 +1,114 @@
+/// What a pull request changes, as Git writes it.
+namespace crucibled.patch
+
+/// One file of it, as a server lists it.
+pub struct File {
+    pub old: str,
+    pub new: str,
+    pub made: bool = false,
+    pub deleted: bool = false,
+    /// The mode of a file that was made or deleted.
+    pub mode: str = "",
+    /// Its sections, from the first `@@` on.
+    pub sections: str = "",
+}
+
+pub fn File.write(f: File, mut patch: std.bytes.Bytes) {
+    let mode = if f.mode == "" { "100644" } else { f.mode.clone() }
+    patch.push_str("diff --git a/${f.old} b/${f.new}\n")
+    if f.made { patch.push_str("new file mode $mode\n") }
+    else if f.deleted { patch.push_str("deleted file mode $mode\n") }
+    else if f.old != f.new { patch.push_str("rename from ${f.old}\nrename to ${f.new}\n") }
+    if f.sections == "" { return }
+    let old = if f.made { "/dev/null" } else { "a/${f.old}" }
+    let new = if f.deleted { "/dev/null" } else { "b/${f.new}" }
+    patch.push_str("--- $old\n+++ $new\n")
+    patch.push_str(f.sections)
+    if !std.text.ends_with(f.sections, "\n") { patch.push_str("\n") }
+}
+
+/// Where a line is on both sides, for a file as it is called now or was before.
+@derive(std.Eq)
+pub struct Line { pub old_path: str, pub new_path: str, pub old: Option<u64>, pub new: Option<u64> }
+
+/// Finds the line `number` of a file, counted as before the change if it was `removed`.
+pub fn line(patch: str, path: str, removed: bool, number: u64) -> Option<Line> {
+    let (old_path, new_path) = ("", "")
+    let (old, new) = (0u64, 0u64)
+    // How many lines of the section are left on each side, since a line may look like the head of a file.
+    let (left_old, left_new) = (0u64, 0u64)
+    for line in std.text.lines(patch) {
+        if left_old == 0 && left_new == 0 {
+            if std.text.starts_with(line, "--- ") { old_path = named(line, "a/") }
+            else if std.text.starts_with(line, "+++ ") { new_path = named(line, "b/") }
+            else if section(line) is .Some(it) {
+                old = it.0
+                left_old = it.1
+                new = it.2
+                left_new = it.3
+            }
+            continue
+        }
+        let sign = if line == "" { ' ' } else { line.byte(0) }
+        if sign == '\\' { continue }
+        let (of_old, of_new) = (sign != '+', sign != '-')
+        let found = if removed { of_old && old == number && old_path == path } else { of_new && new == number && new_path == path }
+        if found {
+            return .Some(Line {
+                old_path: if old_path == "/dev/null" { new_path.clone() } else { old_path.clone() }, new_path: if new_path == "/dev/null" { old_path.clone() } else { new_path.clone() },
+                old: if of_old { .Some(old) } else { .None }, new: if of_new { .Some(new) } else { .None },
+            })
+        }
+        if of_old {
+            old += 1
+            if left_old > 0 { left_old -= 1 }
+        }
+        if of_new {
+            new += 1
+            if left_new > 0 { left_new -= 1 }
+        }
+    }
+    .None
+}
+
+priv fn named(line: str, side: str) -> str {
+    let it = line[4..line.len()].clone()
+    if std.text.starts_with(it, side) { it[2..it.len()].clone() } else { it }
+}
+
+/// The first line and the length of both sides, from `@@ -1,2 +3,4 @@`.
+priv fn section(line: str) -> Option<(u64, u64, u64, u64)> {
+    if !std.text.starts_with(line, "@@ -") { return .None }
+    let (rest, _) = crucibled.git.cut(line[4..line.len()], " @@") ?? (line[4..line.len()].clone(), "")
+    let sides = std.text.split(rest, " +")
+    if sides.len() < 2 { return .None }
+    let .Some((old, before)) = side(sides[0]) else { return .None }
+    let .Some((new, after)) = side(sides[1]) else { return .None }
+    .Some((old, before, new, after))
+}
+
+priv fn side(it: str) -> Option<(u64, u64)> {
+    let (start, length) = crucibled.git.cut(it, ",") ?? (it.clone(), "1")
+    try { .Some((std.num.parse_u64(start)?, std.num.parse_u64(length)?)) } catch { std.Malformed { .. } | std.Overflow { .. } => .None }
+}
+
+priv const PATCH: str = "diff --git a/a.rs b/b.rs\nrename from a.rs\nrename to b.rs\n--- a/a.rs\n+++ b/b.rs\n@@ -3,3 +3,3 @@ fn main()\n same\n--- old\n+new\n last\ndiff --git a/c.rs b/c.rs\nnew file mode 100644\n--- /dev/null\n+++ b/c.rs\n@@ -0,0 +1 @@\n+one\n"
+
+test "a line is found on both sides" {
+    for (path, removed, number, old, new) in [("b.rs", false, 3u64, 3u64, 3u64), ("b.rs", false, 4, 0, 4), ("a.rs", true, 4, 4, 0), ("b.rs", false, 5, 5, 5), ("c.rs", false, 1, 0, 1)] {
+        let .Some(it) = line(PATCH, path, removed, number) else {
+            assert false
+            continue
+        }
+        assert (it.old ?? 0) == old && (it.new ?? 0) == new
+        if path == "c.rs" { assert it.old_path == "c.rs" && it.new_path == "c.rs" }
+    }
+    assert line(PATCH, "b.rs", false, 9) is .None
+}
+
+test "a file is written as Git writes it" {
+    let patch = std.bytes.Bytes.new()
+    File { old: "a.rs", new: "b.rs", sections: "@@ -1 +1 @@\n-a\n+b" }.write(mut patch)
+    File { old: "c.rs", new: "c.rs", made: true, sections: "@@ -0,0 +1 @@\n+one\n" }.write(mut patch)
+    assert patch.into_str_lossy() == "diff --git a/a.rs b/b.rs\nrename from a.rs\nrename to b.rs\n--- a/a.rs\n+++ b/b.rs\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/c.rs b/c.rs\nnew file mode 100644\n--- /dev/null\n+++ b/c.rs\n@@ -0,0 +1 @@\n+one\n"
+}

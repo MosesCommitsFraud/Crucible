@@ -1,0 +1,861 @@
+/// The language of Claude Code: how it is started, what is written to it, and its lines as [[crucibled.state.Heard]].
+/// Does no input or output. As in Rust (`crates/claude`), without goals, workflows and what a slash can start.
+namespace crucibled.claude
+
+/// What may look at things but change nothing.
+priv const READ_ONLY_TOOLS: str = "Read,Grep,Glob,WebFetch,WebSearch,AskUserQuestion,TodoWrite"
+
+pub const NAME: str = "Claude Code"
+
+pub fn arguments(s: crucibled.speech.Spec) -> Vec<str> {
+    let all: Vec<str> = [
+        "-p", "--output-format", "stream-json", "--input-format", "stream-json", "--verbose", "--include-partial-messages",
+        // Says when Claude has taken a message.
+        "--replay-user-messages",
+        // Permission requests arrive as control requests.
+        "--permission-prompt-tool", "stdio",
+    ]
+    let thinks = s.chose("thinking") != Option.Some("off")
+    if thinks { all.append_move(["--thinking-display", "summarized"]) }
+    let branches = s.native is .None && s.from is .Some(_)
+    if s.native is .Some(id) { all.append_move(["--resume", id.clone()]) } else if s.from is .Some(from) {
+        all.append_move(["--resume", from.native.clone(), "--resume-session-at", from.at.clone()])
+    }
+    if s.model is .Some(model) {
+        let large = s.chose("window") == Option.Some("1m") && !std.text.ends_with(model, "[1m]")
+        all.append_move(["--model", if large { "$model[1m]" } else { model.clone() }])
+    }
+    if s.effort is .Some(effort) { all.append_move(["--effort", effort.clone()]) }
+    match s.mode {
+        .ReadOnly => all.append_move(["--tools", READ_ONLY_TOOLS, "--strict-mcp-config"]),
+        .Supervised => all.append_move(["--permission-mode", "manual"]),
+        .AcceptEdits => all.append_move(["--permission-mode", "acceptEdits"]),
+        .Automatic => all.append_move(["--permission-mode", "auto"]),
+        .Full => all.append_move(["--permission-mode", "bypassPermissions"]),
+    }
+    if branches { all.push("--fork-session") }
+    // A rule with only the server's name stands for all of its tools. A skill is denied under any of its names.
+    let (denied, plugins): (Vec<str>, Vec<str>) = ([], [])
+    for it in s.off {
+        if std.text.starts_with(it, crucibled.speech.PLUGIN) {
+            plugins.push("${std.json.encode(it[crucibled.speech.PLUGIN.len()..it.len()])}:false")
+        } else if std.text.starts_with(it, crucibled.speech.SKILL) {
+            denied.push("Skill(skill:${it[crucibled.speech.SKILL.len()..it.len()]})")
+        } else { denied.push("mcp__$it") }
+    }
+    if denied.len() > 0 { all.append_move(["--disallowedTools", std.text.join(denied, ",")]) }
+    // Settings given here come before the user's own files, for this session alone.
+    let settings: Vec<str> = []
+    if !thinks { settings.push("\"alwaysThinkingEnabled\":false") }
+    // Neither the trailer of a commit nor the line and the link below a pull request.
+    if s.unsigned { settings.push("\"attribution\":{\"commit\":\"\",\"pr\":\"\",\"sessionUrl\":false}") }
+    if plugins.len() > 0 { settings.push("\"enabledPlugins\":{${std.text.join(plugins, ",")}}") }
+    if s.chose("speed") == Option.Some("fast") { settings.push("\"fastMode\":true") }
+    // Older versions only know this name for it.
+    if s.unsigned { settings.push("\"includeCoAuthoredBy\":false") }
+    if settings.len() > 0 { all.append_move(["--settings", "{${std.text.join(settings, ",")}}"]) }
+    if s.note != "" { all.append_move(["--append-system-prompt", s.note.clone()]) }
+    let servers: Vec<str> = []
+    for it in s.servers { servers.push("${std.json.encode(it.name)}:${it.server()}") }
+    if s.crucible is .Some(it) { servers.push("${std.json.encode(crucibled.speech.CRUCIBLE)}:${with_field(it.server(), "type", "\"stdio\"")}") }
+    if servers.len() > 0 { all.append_move(["--mcp-config", "{\"mcpServers\":{${std.text.join(servers, ",")}}}"]) }
+    all
+}
+
+/// What its own diagnosis begins with, which says nothing about the cause.
+const DIAGNOSIS: str = "[ede_diagnostic]"
+/// The id of the request every session starts with, and of the one for what fills the context.
+const INITIALIZE: str = "initialize"
+priv const CONTEXT: str = "context"
+const USAGE: str = "usage"
+
+pub fn environment(s: crucibled.speech.Spec) -> Vec<str> { [] }
+
+/// What is written to Claude Code: one line for each thing.
+fn control(mut out: std.bytes.Bytes, id: str, request: str) {
+    out.push_str("{\"type\":\"control_request\",\"request_id\":${std.json.encode(id)},\"request\":$request}\n")
+}
+
+priv fn reply(mut out: std.bytes.Bytes, id: str, response: str) {
+    out.push_str("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":${std.json.encode(id)},\"response\":$response}}\n")
+}
+
+priv fn deny(mut out: std.bytes.Bytes, id: str, why: str) { reply(mut out, id, "{\"behavior\":\"deny\",\"message\":${std.json.encode(why)}}") }
+
+/// `uuid` comes back when Claude takes the message. A steering one is taken at the next pause of the running turn.
+fn user(mut out: std.bytes.Bytes, uuid: str, prompt: crucibled.speech.Prompt, steer: bool) {
+    let parts: Vec<str> = []
+    for it in prompt.images { parts.push("{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"${it.media}\",\"data\":\"${it.data}\"}}") }
+    if prompt.text != "" { parts.push("{\"type\":\"text\",\"text\":${std.json.encode(prompt.text)}}") }
+    // Claude Code calls a skill only where a text begins with it, and only in the last one.
+    if prompt.calls is .Some(at) { parts.push("{\"type\":\"text\",\"text\":${std.json.encode(prompt.text[at..prompt.text.len()])}}") }
+    let priority = if steer { ",\"priority\":\"next\"" } else { "" }
+    out.push_str("{\"type\":\"user\",\"uuid\":\"$uuid\",\"session_id\":\"\",\"message\":{\"role\":\"user\",\"content\":[${std.text.join(parts, ",")}]},\"parent_tool_use_id\":null$priority}\n")
+}
+
+/// Begins a session that also tells what its subagents say, not only what they call. With `returns` it may ask after a
+/// long rest whether to sum up what was said.
+fn begin(mut out: std.bytes.Bytes, returns: bool) {
+    let more = if returns { ",\"supportedDialogKinds\":[\"$RETURN\"]" } else { "" }
+    control(mut out, INITIALIZE, "{\"subtype\":\"initialize\",\"forwardSubagentText\":true$more}")
+}
+
+/// What stands for an answer that no model gave.
+const NOBODY: str = "<synthetic>"
+
+/// Asks how much of the limits is used. Sends nothing to the model.
+fn ask_usage(mut out: std.bytes.Bytes) { control(mut out, USAGE, "{\"subtype\":\"get_usage\",\"skip_behaviors\":true}") }
+
+/// A part of the answer that is still being written.
+priv enum Block {
+    Text { id: str },
+    /// Has no item while it is empty: Claude may think without showing it.
+    Thinking { id: str, text: str },
+    Tool { call: str, json: str },
+}
+
+priv struct Written { index: u64, block: Block }
+
+priv struct Call { call: str, id: str, tool: crucibled.model.Tool }
+
+/// A question to the user.
+priv struct Ask {
+    native: str,
+    id: str,
+    input: str,
+    questions: Option<Vec<str>>,
+    /// What Claude would add to its rules to not ask for this again.
+    rules: str,
+    /// Set if an MCP server asks.
+    elicited: Option<crucibled.forms.Elicited>,
+    /// Set if Claude Code asks whether to sum up first: for how many minutes nothing happened.
+    rested: Option<u64>,
+}
+
+pub struct Claude {
+    priv workdir: str,
+    /// Whether the user wants to be asked after a long rest if the conversation is to be summed up.
+    priv asks_to_compact: bool,
+    /// Set while Claude does that because the user chose it: for how many minutes nothing had happened.
+    priv rested: Option<u64>,
+    priv native: Option<str>,
+    priv blocks: Vec<Written>,
+    priv calls: Vec<Call>,
+    priv asks: Vec<Ask>,
+    /// Messages that were streamed; their snapshots repeat what is known.
+    priv streamed: Vec<str>,
+    /// Whether a turn is under way.
+    priv turn: bool,
+    /// Claude began that turn by itself, for instance after a background command.
+    priv own: Option<str>,
+    /// The user sent a message while Claude worked by itself. The next end is not that message's.
+    priv ends_before: bool,
+    priv interrupted: bool,
+    /// Commands and subagents that go on without the turn that started them, and which calls began them.
+    priv tasks: Vec<crucibled.model.Background>,
+    priv begun: std.Map<str, str>,
+    /// Where those write to that are commands.
+    priv files: std.Map<str, str>,
+    /// Steering messages Claude has not taken yet. It goes on with them after the result.
+    priv steers: Vec<str>,
+    /// The calls such a message may wait for.
+    priv aside: Aside,
+    priv flows: Flows,
+    priv goal: Pursuit,
+    /// The message that is being streamed.
+    priv message: str,
+    /// The provider did not answer, and Claude Code asks it again.
+    priv retry: Option<(str, crucibled.model.Retry)>,
+    /// The last message of this turn, by the name Claude Code goes on from it with.
+    priv said: Option<str>,
+    priv usage: crucibled.model.Usage,
+    /// The model of the last answer, and how many tokens it read and wrote for it.
+    priv model: str,
+    priv context: u64,
+    /// For how long the provider keeps what it has read, as far as it said so, and until when that is.
+    priv keeps: Option<u64>,
+    priv kept: Option<u64>,
+    /// How much fits into which model, as the last result said.
+    priv size: Option<(str, u64)>,
+    priv compacts: Option<u64>,
+    priv todos: Todos,
+    /// Whether it was asked what fills the context.
+    priv asked: bool,
+    /// What the process has cost so far.
+    priv cost: f64,
+    priv limits: Vec<crucibled.model.Limit>,
+    /// The window for one model alone, as the account knows it, for what a turn only calls [[SCOPED]].
+    priv scope: Option<str>,
+    /// Everything that a slash can start. Which of them are skills is said with the first turn.
+    priv commands: Vec<crucibled.model.Skill>,
+    /// What was reported last.
+    priv skills: Vec<crucibled.model.Skill>,
+    priv servers: Vec<crucibled.model.McpServer>,
+    priv plugins: Vec<crucibled.model.Plugin>,
+}
+
+pub fn Claude.new(spec: crucibled.speech.Spec) -> Claude {
+    Claude {
+        workdir: spec.workdir.clone(), asks_to_compact: spec.asks_to_compact, rested: .None, native: .None, blocks: [], calls: [], asks: [], streamed: [], turn: false, own: .None, ends_before: false,
+        interrupted: false, tasks: [], begun: std.Map.new(), files: std.Map.new(), steers: [], aside: Aside.new(), flows: Flows.new(), goal: Pursuit.new(spec.goal), message: "", retry: .None, said: .None,
+        usage: crucibled.model.Usage.new(), model: "", context: 0, keeps: .None, kept: .None, size: .None, compacts: .None,
+        todos: Todos.new(), asked: false, cost: 0.0, limits: [], scope: .None,
+        commands: [], skills: [], servers: [], plugins: [],
+    }
+}
+
+pub fn Claude.start(mut c: Claude, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) { begin(mut out, c.asks_to_compact) }
+
+pub fn Claude.send(mut c: Claude, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) {
+    if c.own is .Some(_) { c.ends_before = true }
+    c.own = .None
+    c.turn = true
+    c.interrupted = false
+    c.usage = crucibled.model.Usage.new()
+    c.steers = []
+    user(mut out, ids.next(), prompt, false)
+}
+
+pub fn Claude.steer(mut c: Claude, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) {
+    let uuid = ids.next()
+    c.steers.push(uuid.clone())
+    user(mut out, uuid, prompt, true)
+}
+
+pub fn Claude.interrupt(mut c: Claude, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    c.interrupted = true
+    c.steers = []
+    control(mut out, ids.next(), "{\"subtype\":\"interrupt\"}")
+}
+
+pub fn Claude.stop_background(mut c: Claude, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, task: str) {
+    control(mut out, ids.next(), "{\"subtype\":\"stop_task\",\"task_id\":${std.json.encode(task)}}")
+}
+
+/// Answers a request, unless it was withdrawn.
+pub fn Claude.answer(mut c: Claude, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) {
+    c.aside.starts(now)
+    let asked = c.asks.find { it => it.native == native }
+    if asked is .Some(ask) && ask.elicited is .Some(wants) {
+        c.asks = c.asks.filter { it => it.native != native }
+        // A stop is not a no.
+        return reply(mut out, native, if c.interrupted { crucibled.forms.unseen() } else { wants.reply(answer) })
+    }
+    if asked is .Some(ask) && ask.rested is .Some(minutes) {
+        c.asks = c.asks.filter { it => it.native != native }
+        let (told, compacts) = if c.interrupted { (NOT_SEEN, false) } else { returned(answer) }
+        c.rested = if compacts { .Some(minutes) } else { .None }
+        return reply(mut out, native, told)
+    }
+    // Also when the request is unknown: the daemon refuses what comes after a stop.
+    if answer is .Deny { reason } {
+        c.asks = c.asks.filter { it => it.native != native }
+        deny(mut out, native, if std.text.trim(reason) == "" { "The user refused this." } else { reason })
+        return
+    }
+    let .Some(at) = c.asks.find_index { it => it.native == native } else { return }
+    let ask = c.asks[at].clone()
+    c.asks = c.asks.filter { it => it.native != native }
+    match answer {
+        .Allow | .AllowAlways => reply(mut out, native, "{\"behavior\":\"allow\",\"updatedInput\":${ask.input}}"),
+        .AllowSession => reply(mut out, native, "{\"behavior\":\"allow\",\"updatedInput\":${ask.input},\"updatedPermissions\":${ask.rules}}"),
+        .Choices { choices } => {
+            let .Some(questions) = ask.questions else {
+                deny(mut out, native, "The answer did not fit the question.")
+                return
+            }
+            let said: Vec<str> = []
+            for i in 0..std.num.min(questions.len(), choices.len()) {
+                said.push("${std.json.encode(questions[i])}:${std.json.encode(std.text.join(choices[i], ", "))}")
+            }
+            let rest = try { without(ask.input, ["answers"])? } catch { std.json.Bad { .. } => "{}" }
+            reply(mut out, native, "{\"behavior\":\"allow\",\"updatedInput\":${with_field(rest, "answers", "{${std.text.join(said, ",")}}")}}")
+        },
+        .Saved { .. } => deny(mut out, native, "The answer did not fit the question."),
+        .Deny { .. } => (),
+    }
+}
+
+/// One line from Claude. What it has to be told at once goes to `out`.
+pub fn Claude.read(mut c: Claude, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step {
+    let step = crucibled.speech.Step { heard: [], models: .None, fatal: .None }
+    // Anything that is not an object is output of something Claude started.
+    let doc = try { std.json.Doc.parse_bytes(line)? } catch { std.json.Bad { .. } => return step }
+    let line = doc.root()
+    if !line.is_object() { return step }
+    let parent = crucibled.speech.text(line, "parent_tool_use_id")
+    let kind = crucibled.speech.text(line, "type")
+    if c.goal.hears(line) { step.heard.push(crucibled.state.Heard.Goal { goal: c.goal.goal.clone() }) }
+    if kind == "stream_event" {
+        if parent == "" && line.get("event") is .Some(event) { c.stream(event, now, mut ids, mut step) }
+    } else if kind == "system" {
+        c.system(line, mut ids, mut out, mut step)
+    } else if kind == "assistant" && confirms(line) {
+        // The goal is shown anyway.
+    } else if kind == "assistant" {
+        let .Some(message) = line.get("message") else { return step }
+        // Claude Code writes messages of its own too, such as that it has given up.
+        if crucibled.speech.text(message, "model") != NOBODY { c.answered(mut step) }
+        if parent == "" { c.said = if crucibled.speech.text(line, "uuid") == "" { .None } else { .Some(crucibled.speech.text(line, "uuid")) } }
+        c.snapshot(message, parent, now, mut ids, mut step)
+    } else if kind == "user" {
+        c.user(line, mut step)
+    } else if kind == "result" {
+        if c.said is .Some(at) { step.heard.push(crucibled.state.Heard.Reached { at: at.clone() }) }
+        c.said = .None
+        c.result(line, mut step)
+    } else if kind == "control_request" {
+        c.request(line, mut ids, mut out, mut step)
+    } else if kind == "rate_limit_event" {
+        if line.get("rate_limit_info") is .Some(info) { reported(info, c.scope, mut c.limits) }
+    } else if kind == "control_cancel_request" {
+        let native = crucibled.speech.text(line, "request_id")
+        for ask in c.asks { if ask.native == native { step.heard.push(crucibled.state.Heard.RequestClosed { id: ask.id.clone() }) } }
+        c.asks = c.asks.filter { it => it.native != native }
+    } else if kind == "control_response" && line.get("response") is .Some(answer) {
+        let id = crucibled.speech.text(answer, "request_id")
+        c.aside.hears(answer)
+        let .Some(said) = answer.get("response") else { return step }
+        if id == INITIALIZE {
+            step.models = models(said)
+            c.commands = commands(said)
+        } else if id == CONTEXT {
+            let at = crucibled.speech.number(said, "autoCompactThreshold")
+            c.compacts = if crucibled.speech.is_true(said, "isAutoCompactEnabled") && at > 0 { .Some(at) } else { .None }
+            let shares = setup(said, c.workdir)
+            if shares.len() > 0 { step.heard.push(crucibled.state.Heard.Setup { shares }) }
+        }
+    }
+    step
+}
+
+priv fn notice(mut ids: crucibled.model.Ids, text: str) -> crucibled.state.Heard {
+    crucibled.state.Heard.Item { id: ids.next(), kind: .Notice { text: text.clone() } }
+}
+
+priv fn Claude.system(mut c: Claude, line: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let kind = crucibled.speech.text(line, "subtype")
+    // Comes with every turn.
+    if kind == "init" {
+        if !c.asked { control(mut out, CONTEXT, "{\"subtype\":\"get_context_usage\",\"detail\":\"full\"}") }
+        c.asked = true
+        let native = crucibled.speech.text(line, "session_id")
+        if native != "" && c.native != Option.Some(native.clone()) {
+            c.native = .Some(native.clone())
+            step.heard.push(crucibled.state.Heard.Session { native })
+        }
+        let skills = tell_apart(c.commands, crucibled.speech.strings(line, "skills"))
+        if skills.len() > 0 && skills != c.skills {
+            c.skills = skills.clone()
+            step.heard.push(crucibled.state.Heard.Skills { all: skills })
+        }
+        let servers = servers(line)
+        if servers != c.servers {
+            c.servers = servers.clone()
+            step.heard.push(crucibled.state.Heard.Servers { all: servers })
+        }
+        let plugins = plugins(line)
+        if plugins != c.plugins {
+            c.plugins = plugins.clone()
+            step.heard.push(crucibled.state.Heard.Plugins { all: plugins })
+        }
+    } else if kind == "task_started" {
+        // Mostly comes after the list that has the task in it.
+        let (id, call) = (crucibled.speech.text(line, "task_id"), crucibled.speech.text(line, "tool_use_id"))
+        if call == "" { return }
+        c.begun.insert(id.clone(), call.clone())
+        // It takes the place of the call, unless a subagent began it.
+        if begins_flow(line) && (c.calls.find_index { it => it.call == call && it.tool.parent is .None }) is .Some(at) && c.calls.try_remove(at) is .Some(it) {
+            c.aside.ends(call)
+            step.heard.push(c.flows.begin(line, it.id, it.tool.input))
+        }
+        let changed = false
+        for task in mut c.tasks {
+            if task.id == id && task.call is .None {
+                task.call = .Some(call.clone())
+                changed = true
+            }
+        }
+        if changed { step.heard.push(crucibled.state.Heard.Background { tasks: c.tasks.clone() }) }
+    } else if kind == "task_progress" {
+        if c.flows.goes_on(line) is .Some(it) { step.heard.push(it) }
+    } else if kind == "task_updated" || kind == "task_notification" {
+        if c.flows.ends(line) is .Some(it) { step.heard.push(it) }
+    } else if kind == "background_tasks_changed" {
+        // Always the whole list of what is under way.
+        c.tasks = []
+        if line.get("tasks") is .Some(tasks) {
+            for i in 0..tasks.len() {
+                let .Some(it) = tasks.at(i) else { continue }
+                // Ambient ones never end, and those on another computer do not need this process.
+                if crucibled.speech.is_true(it, "ambient") || crucibled.speech.is_true(it, "off_host") { continue }
+                let id = crucibled.speech.text(it, "task_id")
+                let class: crucibled.model.ToolClass = match crucibled.speech.text(it, "task_type") {
+                    "local_bash" => .Command,
+                    "local_agent" | "remote_agent" | "in_process_teammate" => .Task,
+                    _ => .Other,
+                }
+                let title = crucibled.speech.text(it, "description")
+                c.tasks.push(crucibled.model.Background {
+                    call: c.begun.get_cloned(id), file: c.files.get_cloned(id), title: title[0..std.text.find_byte_in(title, 0, title.len(), '\n')].clone(), class, id,
+                })
+            }
+        }
+        step.heard.push(crucibled.state.Heard.Background { tasks: c.tasks.clone() })
+    } else if kind == "api_retry" && c.turn {
+        let retry = crucibled.model.Retry {
+            attempt: std.num.max(crucibled.speech.number(line, "attempt"), 1),
+            most: crucibled.speech.count(line, "max_retries"),
+            wait: crucibled.speech.count(line, "retry_delay_ms"),
+            why: "Claude API ${std.text.replace(crucibled.speech.text(line, "error"), "_", " ")}.",
+            limited: crucibled.speech.number(line, "error_status") == 429,
+            state: .Running,
+        }
+        let id = if c.retry is .Some((id, _)) { id.clone() } else { ids.next() }
+        step.heard.push(crucibled.state.Heard.Item { id: id.clone(), kind: .Retry(retry.clone()) })
+        c.retry = .Some((id, retry))
+    } else if kind == "compact_boundary" {
+        // What was said before is no longer a place to go on from.
+        c.said = .None
+        step.heard.push(notice(mut ids, if c.rested is .Some(minutes) { "The conversation was compacted after a rest of ${rested(minutes)}." } else { "The conversation was compacted." }))
+        c.rested = .None
+    }
+}
+
+/// The provider answers again.
+priv fn Claude.answered(mut c: Claude, mut step: crucibled.speech.Step) {
+    if c.retry is .Some((id, retry)) {
+        step.heard.push(crucibled.state.Heard.Item { id: id.clone(), kind: .Retry(crucibled.model.Retry { state: .Done, ..retry.clone() }) })
+    }
+    c.retry = .None
+}
+
+priv fn Claude.stream(mut c: Claude, event: std.json.DocNode, now: u64, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let index = crucibled.speech.number(event, "index")
+    let kind = crucibled.speech.text(event, "type")
+    if kind == "content_block_delta" {
+        let .Some(delta) = event.get("delta") else { return }
+        let .Some(at) = c.blocks.find_index { it => it.index == index } else { return }
+        match c.blocks[at].block {
+            .Text { id } => {
+                let more = crucibled.speech.text(delta, "text")
+                if more != "" { step.heard.push(crucibled.state.Heard.Append { id: id.clone(), text: more }) }
+            },
+            .Thinking { id, text: thought } => {
+                let more = crucibled.speech.text(delta, "thinking")
+                if more == "" { return }
+                let id = if id == "" { ids.next() } else { id.clone() }
+                step.heard.push(if thought == "" {
+                    crucibled.state.Heard.Item { id: id.clone(), kind: .Thinking { text: more.clone(), done: false } }
+                } else { crucibled.state.Heard.Append { id: id.clone(), text: more.clone() } })
+                c.blocks[at].block = .Thinking { id, text: "$thought$more" }
+            },
+            .Tool { call, json } => { c.blocks[at].block = .Tool { call: call.clone(), json: "$json${crucibled.speech.text(delta, "partial_json")}" } },
+        }
+    } else if kind == "message_start" {
+        if !c.turn {
+            let turn = ids.next()
+            c.turn = true
+            c.own = .Some(turn.clone())
+            c.interrupted = false
+            c.usage = crucibled.model.Usage.new()
+            step.heard.push(crucibled.state.Heard.OwnTurn { turn })
+        }
+        c.answered(mut step)
+        c.blocks = []
+        c.context = 0
+        c.model = ""
+        if event.get("message") is .Some(message) {
+            c.message = crucibled.speech.text(message, "id")
+            c.streamed.push(c.message.clone())
+            c.model = crucibled.speech.text(message, "model")
+            if message.get("usage") is .Some(usage) {
+                c.context = crucibled.speech.number(usage, "input_tokens") + crucibled.speech.number(usage, "cache_read_input_tokens") + crucibled.speech.number(usage, "cache_creation_input_tokens")
+                if usage.get("cache_creation") is .Some(kept) {
+                    if crucibled.speech.number(kept, "ephemeral_1h_input_tokens") > 0 {
+                        c.keeps = .Some(3_600_000)
+                    } else if crucibled.speech.number(kept, "ephemeral_5m_input_tokens") > 0 { c.keeps = .Some(300_000) }
+                }
+            }
+        }
+        // One that only reads keeps it as long again.
+        c.kept = if c.keeps is .Some(it) { .Some(now + it) } else { .None }
+        step.heard.push(crucibled.state.Heard.Working)
+    } else if kind == "message_delta" {
+        if event.get("usage") is .Some(usage) { c.context += crucibled.speech.number(usage, "output_tokens") }
+        if c.full() is .Some(full) { step.heard.push(crucibled.state.Heard.Context(full)) }
+    } else if kind == "content_block_start" {
+        let .Some(content) = event.get("content_block") else { return }
+        let block: Block = match crucibled.speech.text(content, "type") {
+            "text" => {
+                let id = ids.next()
+                step.heard.push(crucibled.state.Heard.Item { id: id.clone(), kind: .Text { text: "" } })
+                .Text { id }
+            },
+            "thinking" => .Thinking { id: "", text: "" },
+            "tool_use" => {
+                let call = crucibled.speech.text(content, "id")
+                c.call(call, crucibled.speech.text(content, "name"), "{}", "", "", now, mut ids, mut step)
+                .Tool { call, json: "" }
+            },
+            _ => return,
+        }
+        c.blocks = c.blocks.filter { it => it.index != index }
+        c.blocks.push(Written { index, block })
+    } else if kind == "content_block_stop" {
+        let .Some(at) = c.blocks.find_index { it => it.index == index } else { return }
+        match c.blocks[at].block {
+            .Thinking { id, text: thought } => {
+                if id != "" { step.heard.push(crucibled.state.Heard.Item { id: id.clone(), kind: .Thinking { text: thought.clone(), done: true } }) }
+            },
+            .Tool { call, json } => {
+                let doc = try { std.json.Doc.parse(json)? } catch { std.json.Bad { .. } => std.json.Doc.new() }
+                if !doc.is_empty() && doc.root().is_object() { c.describe(call.clone(), doc.root(), mut step) }
+            },
+            _ => (),
+        }
+        c.blocks = c.blocks.filter { it => it.index != index }
+    }
+}
+
+/// A complete part of a message. Only news if it was not streamed: subagents and Claude Code's own messages are not.
+priv fn Claude.snapshot(mut c: Claude, message: std.json.DocNode, parent: str, now: u64, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let id = crucibled.speech.text(message, "id")
+    let streamed = c.streamed.contains(id)
+    let .Some(content) = message.get("content") else { return }
+    if !content.is_array() { return }
+    for i in 0..content.len() {
+        let .Some(block) = content.at(i) else { continue }
+        let kind = crucibled.speech.text(block, "type")
+        if kind == "tool_use" {
+            let call = crucibled.speech.text(block, "id")
+            let .Some(input) = block.get("input") else { continue }
+            if (c.calls.find_index { it => it.call == call }) is .Some(_) {
+                c.describe(call, input, mut step)
+            } else if !streamed {
+                c.message = id.clone()
+                c.call(call, crucibled.speech.text(block, "name"), crucibled.speech.written(input), title(input, c.workdir), parent, now, mut ids, mut step)
+            }
+        } else if kind == "text" && !streamed {
+            let said = crucibled.speech.text(block, "text")
+            if std.text.trim(said) == "" { continue }
+            step.heard.push(crucibled.state.Heard.Item {
+                id: ids.next(),
+                kind: if parent == "" { .Text { text: said } } else { .Said { text: said, parent: parent.clone() } },
+            })
+        }
+    }
+}
+
+priv fn Claude.call(mut c: Claude, call: str, name: str, input: str, title: str, parent: str, now: u64, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let tool = crucibled.model.Tool {
+        call: call.clone(), name: shown(name), class: class(name), title: title.clone(), input: input.clone(), output: "", diff: .None, state: .Running,
+        parent: if parent == "" { .None } else { .Some(parent.clone()) },
+    }
+    let id = ids.next()
+    step.heard.push(crucibled.state.Heard.Item { id: id.clone(), kind: .Tool(tool.clone()) })
+    // What a subagent calls goes on by itself.
+    if parent == "" { c.aside.begins(call, c.message, tool.class, now) }
+    c.calls.push(Call { call: call.clone(), id, tool })
+}
+
+/// Fills in a call's input once it is complete.
+priv fn Claude.describe(mut c: Claude, call: str, input: std.json.DocNode, mut step: crucibled.speech.Step) {
+    let .Some(at) = c.calls.find_index { it => it.call == call } else { return }
+    let text = crucibled.speech.written(input)
+    if crucibled.speech.same(c.calls[at].tool.input, text) { return }
+    c.calls[at].tool.title = title(input, c.workdir)
+    c.calls[at].tool.input = text
+    step.heard.push(crucibled.state.Heard.Item { id: c.calls[at].id.clone(), kind: .Tool(c.calls[at].tool.clone()) })
+}
+
+priv fn Claude.user(mut c: Claude, line: std.json.DocNode, mut step: crucibled.speech.Step) {
+    let uuid = crucibled.speech.text(line, "uuid")
+    if c.steers.contains(uuid) {
+        c.steers = c.steers.filter { it => it != uuid }
+        step.heard.push(crucibled.state.Heard.Read)
+    }
+    let .Some(message) = line.get("message") else { return }
+    let .Some(blocks) = message.get("content") else { return }
+    if !blocks.is_array() { return }
+    for i in 0..blocks.len() {
+        let .Some(block) = blocks.at(i) else { continue }
+        if crucibled.speech.text(block, "type") != "tool_result" { continue }
+        let call = crucibled.speech.text(block, "tool_use_id")
+        c.aside.ends(call)
+        let .Some(at) = c.calls.find_index { it => it.call == call } else { continue }
+        let Call { id, tool, .. } = c.calls[at].clone()
+        c.calls = c.calls.filter { it => it.call != call }
+        let failed = crucibled.speech.is_true(block, "is_error")
+        tool.state = if failed { .Failed } else { .Done }
+        tool.output = output(block.get("content"))
+        if !failed && tool.class == .Command { c.goes_to(tool, mut step) }
+        if !failed && tool.class == .Todo {
+            let doc = try { std.json.Doc.parse(tool.input)? } catch { std.json.Bad { .. } => std.json.Doc.new() }
+            if !doc.is_empty() && c.todos.after(tool.name, doc.root(), tool.output) is .Some(list) { tool.output = list }
+        }
+        // The structured result belongs to the line, so it is only clear whose it is if it is alone.
+        if !failed && tool.class == .Edit && blocks.len() == 1 {
+            tool.diff = diff(line.get("tool_use_result"), tool.title)
+            if tool.diff is .Some(_) {
+                tool.output = ""
+                tool.input = try { without(tool.input, ["content", "old_string", "new_string", "edits"])? } catch { std.json.Bad { .. } => "{}" }
+            }
+        }
+        let all = crucibled.speech.pictures(block.get("content"))
+        if all.len() > 0 { step.heard.push(crucibled.state.Heard.Pictures { call: call.clone(), all }) }
+        step.heard.push(crucibled.state.Heard.Item { id, kind: .Tool(tool) })
+    }
+}
+
+/// A command that goes on in the background writes to a file, and only the result of its call says to which.
+priv fn Claude.goes_to(mut c: Claude, tool: crucibled.model.Tool, mut step: crucibled.speech.Step) {
+    let .Some((id, file)) = file(tool.output) else { return }
+    // What any command writes can look like that.
+    if c.begun.get_cloned(id) != Option.Some(tool.call.clone()) { return }
+    c.files.insert(id.clone(), file.clone())
+    let changed = false
+    for task in mut c.tasks {
+        if task.id == id {
+            task.file = .Some(file.clone())
+            changed = true
+        }
+    }
+    if changed { step.heard.push(crucibled.state.Heard.Background { tasks: c.tasks.clone() }) }
+}
+
+/// Whether Claude Code says that it does not have the session it was to continue, or the place in it.
+pub fn is_lost(said: str) -> bool {
+    std.text.contains(said, "No conversation found with session ID") || std.text.contains(said, "No message found with message.uuid")
+}
+
+priv fn failure(line: std.json.DocNode) -> str {
+    let said = crucibled.speech.text(line, "result")
+    if said != "" { return said }
+    if line.get("errors") is .Some(errors) {
+        for i in 0..errors.len() {
+            // Some are meant for the developers of Claude Code.
+            if errors.at(i) is .Some(it) && it.as_str() is .Some(it) && it != "" && !std.text.starts_with(it, DIAGNOSIS) { return it }
+        }
+    }
+    let reason = crucibled.speech.text(line, "terminal_reason")
+    if reason == "" { reason = crucibled.speech.text(line, "subtype") }
+    "Claude Code stopped: ${if reason == "" { "unknown reason" } else { reason }}"
+}
+
+priv fn Claude.result(mut c: Claude, line: std.json.DocNode, mut step: crucibled.speech.Step) {
+    c.count(line)
+    c.blocks = []
+    c.streamed = []
+    if c.ends_before || !c.turn {
+        c.ends_before = false
+        c.usage = crucibled.model.Usage.new()
+        return
+    }
+    let failed = crucibled.speech.is_true(line, "is_error")
+    if failed && is_lost(failure(line)) {
+        step.fatal = .Some(failure(line))
+        step.lost = true
+        return
+    }
+    if c.steers.len() > 0 && !failed { return }
+    let aborted = std.text.starts_with(crucibled.speech.text(line, "terminal_reason"), "aborted")
+    let how: crucibled.state.Ended = if c.interrupted && (failed || aborted) { .Stopped } else if failed { .Failed { error: failure(line) } } else { .Finished }
+    // What still goes on in the background puts off the check.
+    if c.tasks.len() == 0 && c.goal.ends(!failed && !(c.interrupted && aborted)) { step.heard.push(crucibled.state.Heard.Goal { goal: c.goal.goal.clone() }) }
+    c.turn = false
+    // The daemon closes what is still open. Calls go on in the background or were cut off.
+    c.retry = .None
+    c.asks = []
+    c.rested = .None
+    c.calls = []
+    c.aside = Aside.new()
+    c.usage.limits = c.limits.clone()
+    let usage: Option<crucibled.model.Usage> = .Some(c.usage.clone())
+    c.usage = crucibled.model.Usage.new()
+    step.heard.push(if c.own is .Some(turn) {
+        crucibled.state.Heard.OwnTurnEnded { turn: turn.clone(), how, usage }
+    } else { crucibled.state.Heard.TurnEnded { how, usage } })
+    c.own = .None
+}
+
+priv fn Claude.full(c: Claude) -> Option<crucibled.model.Context> {
+    if c.context == 0 { return .None }
+    let size: Option<u64> = if c.size is .Some((model, size)) && model == c.model { .Some(size) } else { .None }
+    .Some(crucibled.model.Context { used: c.context, size, compacts: c.compacts })
+}
+
+priv fn Claude.count(mut c: Claude, line: std.json.DocNode) {
+    if line.get("usage") is .Some(usage) {
+        let output = crucibled.speech.number(usage, "output_tokens")
+        c.usage.input += crucibled.speech.number(usage, "input_tokens")
+        c.usage.output += output
+        if usage.get("output_tokens_details") is .Some(details) { c.usage.thinking += std.num.min(crucibled.speech.number(details, "thinking_tokens"), output) }
+        c.usage.cache_read += crucibled.speech.number(usage, "cache_read_input_tokens")
+        c.usage.cache_write += crucibled.speech.number(usage, "cache_creation_input_tokens")
+    }
+    if c.context > 0 {
+        c.size = .None
+        if line.get("modelUsage") is .Some(models) {
+            let fields = models.fields()
+            while fields.next(models) is .Some(field) {
+                // A name may carry a variant, such as `[1m]`.
+                let name = field.key_str()
+                if name[0..std.text.find_byte_in(name, 0, name.len(), '[')] == c.model {
+                    let size = crucibled.speech.number(field.value, "contextWindow")
+                    if size > 0 { c.size = .Some((c.model.clone(), size)) }
+                    break
+                }
+            }
+        }
+        c.usage.context = c.full()
+        c.usage.kept = c.kept
+    }
+    // The reported cost adds up over the life of the process.
+    if line.get("total_cost_usd") is .Some(total) && total.as_f64() is .Some(total) {
+        c.usage.cost = .Some((c.usage.cost ?? 0.0) + std.num.max(total - c.cost, 0.0))
+        c.cost = total
+    }
+}
+
+priv fn questions(input: std.json.DocNode) -> Vec<crucibled.model.Question> {
+    let all: Vec<crucibled.model.Question> = []
+    let .Some(asked) = input.get("questions") else { return all }
+    for i in 0..asked.len() {
+        let .Some(it) = asked.at(i) else { continue }
+        let options: Vec<crucibled.model.Choice> = []
+        if it.get("options") is .Some(choices) {
+            for j in 0..choices.len() {
+                if choices.at(j) is .Some(choice) { options.push(crucibled.model.Choice { label: crucibled.speech.text(choice, "label"), description: crucibled.speech.text(choice, "description") }) }
+            }
+        }
+        all.push(crucibled.model.Question { header: crucibled.speech.text(it, "header"), text: crucibled.speech.text(it, "question"), multiple: crucibled.speech.is_true(it, "multiSelect"), options })
+    }
+    all
+}
+
+priv fn Claude.request(mut c: Claude, line: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let native = crucibled.speech.text(line, "request_id")
+    let .Some(request) = line.get("request") else { return }
+    let kind = crucibled.speech.text(request, "subtype")
+    if kind == "elicitation" { return c.elicit(native, request, mut ids, mut out, mut step) }
+    if kind == "request_user_dialog" && crucibled.speech.text(request, "dialog_kind") == RETURN {
+        if !c.turn { return reply(mut out, native, NOT_SEEN) }
+        let .Some(payload) = request.get("payload") else { return reply(mut out, native, NOT_SEEN) }
+        let (minutes, wants) = asked_to_return(payload)
+        let id = ids.next()
+        c.asks.push(Ask { native: native.clone(), id: id.clone(), input: "null", questions: .None, rules: "null", elicited: .None, rested: .Some(minutes) })
+        step.heard.push(crucibled.state.Heard.RequestOpened { id, native, kind: wants })
+        return
+    }
+    if kind != "can_use_tool" {
+        // Claude waits for an answer to every request, also to those we do not know.
+        out.push_str("{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":${std.json.encode(native)},\"error\":${std.json.encode("Crucible does not handle $kind")}}}\n")
+        return
+    }
+    let name = crucibled.speech.text(request, "tool_name")
+    let .Some(input) = request.get("input") else { return deny(mut out, native, "The call has no input.") }
+    let asked: Option<Vec<str>> = .None
+    let wants: crucibled.model.RequestKind = if name == "AskUserQuestion" {
+        let all = questions(input)
+        let texts: Vec<str> = []
+        for it in all { texts.push(it.text.clone()) }
+        asked = .Some(texts)
+        .Question { questions: all }
+    } else if name == "ExitPlanMode" {
+        .Plan { plan: crucibled.speech.text(input, "plan") }
+    } else {
+        .Permission { tool: shown(name), class: class(name), title: title(input, c.workdir), input: crucibled.speech.written(input), lasting: true }
+    }
+    let id = ids.next()
+    c.asks.push(Ask { native: native.clone(), id: id.clone(), input: crucibled.speech.written(input), questions: asked, rules: rules(name, request.get("permission_suggestions")), elicited: .None, rested: .None })
+    step.heard.push(crucibled.state.Heard.RequestOpened { id, native, kind: wants })
+}
+
+/// An MCP server wants to know something. Outside a turn nobody would see it.
+priv fn Claude.elicit(mut c: Claude, native: str, request: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let server = crucibled.speech.text(request, "display_name")
+    if server == "" { server = crucibled.speech.text(request, "mcp_server_name") }
+    let (mode, message, schema) = (crucibled.speech.written_field(request, "mode"), crucibled.speech.written_field(request, "message"), crucibled.speech.written_field(request, "requested_schema"))
+    let doc = std.json.Doc.parse("{\"mode\":$mode,\"message\":$message,\"requestedSchema\":$schema}") catch {
+        std.json.Bad { .. } => return reply(mut out, native, crucibled.forms.unseen()),
+    }
+    let asked: Option<(crucibled.model.RequestKind, crucibled.forms.Elicited)> = if c.turn { crucibled.forms.request(server, doc.root()) } else { .None }
+    let .Some((kind, wants)) = asked else { return reply(mut out, native, crucibled.forms.unseen()) }
+    let id = ids.next()
+    c.asks.push(Ask { native: native.clone(), id: id.clone(), input: "null", questions: .None, rules: "null", elicited: .Some(wants), rested: .None })
+    step.heard.push(crucibled.state.Heard.RequestOpened { id, native: native.clone(), kind })
+}
+
+/// What Claude brings along, without the conversation. Old versions know neither the request nor the ids.
+priv fn setup(said: std.json.DocNode, workdir: str) -> Vec<crucibled.model.Share> {
+    let shares: Vec<crucibled.model.Share> = []
+    let .Some(categories) = said.get("categories") else { return shares }
+    // Tools that are only loaded once they are needed take no room yet.
+    let later = said.get("toolSearch") is .Some(search) && crucibled.speech.is_true(search, "enabled")
+    for i in 0..categories.len() {
+        let .Some(it) = categories.at(i) else { continue }
+        let id = crucibled.speech.text(it, "id")
+        let tokens = crucibled.speech.number(it, "tokens")
+        if crucibled.speech.text(it, "kind") != "used" || id == "messages" || tokens == 0 { continue }
+        let (kind, list, name): (crucibled.model.ShareKind, str, str) = match id {
+            "system_prompt" => (.System, "", ""),
+            "system_tools" => (.Tools, "", ""),
+            "mcp_instructions" => (.Mcp, "mcpInstructions", "serverName"),
+            "mcp_tools" => (.Mcp, "mcpTools", "name"),
+            "custom_agents" => (.Agents, "agents", "agentType"),
+            "memory_files" => (.Rules, "memoryFiles", "path"),
+            "skills" => (.Skills, "skills", "name"),
+            _ => (.Other, "", ""),
+        }
+        let pieces: Vec<crucibled.model.Piece> = []
+        let found = said.get(list)
+        if id == "skills" && found is .Some(skills) { found = skills.get("skillFrontmatter") }
+        if list != "" && found is .Some(all) {
+            for j in 0..all.len() {
+                let .Some(piece) = all.at(j) else { continue }
+                let takes = crucibled.speech.number(piece, "tokens")
+                if takes == 0 || later && piece.get("isLoaded") is .Some(loaded) && loaded.as_bool() == Option.Some(false) { continue }
+                let called = crucibled.speech.text(piece, name)
+                if id == "memory_files" { called = crucibled.speech.inside(called, workdir) }
+                if id == "mcp_tools" {
+                    let server = crucibled.speech.text(piece, "serverName")
+                    let shown = shown(called)
+                    let bare = std.text.find(shown, ": ") ?? shown.len()
+                    if std.text.starts_with(called, "mcp__") && bare < shown.len() { called = shown[bare + 2..shown.len()].clone() }
+                    if server != "" { called = "$server: $called" }
+                }
+                pieces.push(crucibled.model.Piece { name: called, tokens: takes })
+            }
+        }
+        // The largest first, and those of the same size as they came.
+        for a in 1..pieces.len() {
+            let b = a
+            while b > 0 && pieces[b - 1].tokens < pieces[b].tokens {
+                let one = pieces[b].clone()
+                pieces[b] = pieces[b - 1].clone()
+                pieces[b - 1] = one
+                b -= 1
+            }
+        }
+        shares.push(crucibled.model.Share { kind, tokens, pieces })
+    }
+    shares
+}
+
+/// Whether something the agent started goes on without a turn. It would end together with the session.
+pub fn Claude.busy(c: Claude) -> bool { c.tasks.len() > 0 }
+/// When it wants to be woken, in milliseconds since 1970.
+pub fn Claude.due(c: Claude) -> Option<u64> { if c.waits_for_call() { c.aside.due() } else { .None } }
+pub fn Claude.wake(mut c: Claude, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step {
+    if c.waits_for_call() { c.aside.wake(now, mut out) }
+    crucibled.speech.Step.new()
+}
+
+/// Whether a message of the user waits until Claude is done with a call, which nobody has to let through first.
+priv fn Claude.waits_for_call(c: Claude) -> bool { c.steers.len() > 0 && c.asks.len() == 0 }
+
+/// The limits that the account has told before.
+pub fn Claude.knows(mut c: Claude, limits: Vec<crucibled.model.Limit>) {
+    for it in limits { if std.text.starts_with(it.window, "seven_day_") && it.window != SCOPED { c.scope = .Some(it.window.clone()) } }
+}

@@ -1,0 +1,497 @@
+/// How sessions begin and turns go, for an agent without anything special and for one that adds to the protocol what
+/// some do. As in Rust (`crates/acp/src/translate/tests.rs`).
+namespace crucibled.acp
+
+const ABLE: str = r#"{"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}},"promptCapabilities":{"image":true}}}"#
+/// Kiro says so if it can do more.
+const MORE: str = r#"{"agentCapabilities":{"loadSession":true,"_meta":{"kiro":{"extensionMethods":["_kiro/session/compact"]}},"sessionCapabilities":{"resume":{},"fork":{"_meta":{"kiro":{"messageId":true}}}},"promptCapabilities":{"image":true}}}"#
+const OPENED: str = r#"{"sessionId":"s","configOptions":[{"id":"model","category":"model","currentValue":"a/one","options":[{"value":"a/one","name":"One"},{"value":"a/two","name":"Two"}]},{"id":"mode","category":"mode","currentValue":"build","options":[{"value":"build"},{"value":"crucible-read-only"}]}]}"#
+
+fn supervised() -> crucibled.speech.Spec { spec_of(.Supervised) }
+
+fn Stage.plain(spec: crucibled.speech.Spec) -> Stage {
+    let s = Stage.of(.Acp, spec)
+    s.c.wishes = []
+    if spec.model is .Some(model) { s.c.wishes.push(Wish.new("model", model, .TryKnown)) }
+    if spec.mode == .ReadOnly { s.c.wishes.push(Wish.new("mode", "crucible-read-only", .Fail)) }
+    s
+}
+
+fn Stage.hello(mut s: Stage) { s.answered("0", if s.c.agent.kind == .Kiro { MORE } else { ABLE }) }
+
+/// A session that answers a prompt. The prompt has the id that is given.
+fn Stage.working(mut s: Stage) -> str {
+    s.hello()
+    s.answered("1", OPENED)
+    while s.said.len() > 0 { s.answered(s.told(0, ["id"]), "{}") }
+    s.send("go")
+    s.told(0, ["id"])
+}
+
+fn Stage.updated(mut s: Stage, update: str) { s.tells("s", update) }
+
+fn Stage.done(mut s: Stage, prompt: str) { s.answered(prompt, r#"{"stopReason":"end_turn","usage":{"inputTokens":1}}"#) }
+
+test "a message waits for the session and its settings" {
+    let s = Stage.plain(crucibled.speech.Spec { model: .Some("a/two"), ..spec_of(.ReadOnly) })
+    s.start()
+    assert s.said.len() == 1
+    s.send("hello")
+    assert s.said.len() == 0
+    s.hello()
+    assert s.told(0, ["method"]) == "session/new"
+    s.answered("1", OPENED)
+    assert (s.step.models ?? []).len() == 2 && s.step.heard.len() == 0
+    // One after another, because the first may change what the second offers.
+    assert s.said.len() == 1 && s.told(0, ["params", "value"]) == "a/two"
+    s.answered(s.told(0, ["id"]), "{}")
+    assert s.step.heard.len() == 0 && s.told(0, ["params", "value"]) == "crucible-read-only"
+    s.answered(s.told(0, ["id"]), "{}")
+    assert s.heard() == ["session s"]
+    assert std.text.contains(s.said[0], "\"text\":\"hello\"")
+}
+
+test "nothing starts with more rights than chosen" {
+    let s = Stage.plain(spec_of(.ReadOnly))
+    s.send("hello")
+    s.hello()
+    s.answered("1", "{\"sessionId\":\"s\"}")
+    assert s.step.fatal is .Some(_) && s.said.len() == 0
+    let s = Stage.plain(spec_of(.ReadOnly))
+    s.send("hello")
+    s.hello()
+    s.answered("1", OPENED)
+    s.hears("{\"id\":${s.told(0, ["id"])},\"error\":{\"message\":\"unknown mode\"}}")
+    assert s.step.fatal == Option.Some("unknown mode") && s.said.len() == 0
+}
+
+test "a session continues the way the version offers" {
+    let before = crucibled.speech.Spec { native: .Some("old"), ..supervised() }
+    let s = Stage.plain(before)
+    s.hello()
+    assert s.told(0, ["method"]) == "session/resume" && s.told(0, ["params", "sessionId"]) == "old"
+    let s = Stage.plain(before)
+    s.answered("0", "{\"agentCapabilities\":{\"loadSession\":true}}")
+    assert s.told(0, ["method"]) == "session/load"
+    let s = Stage.plain(before)
+    s.answered("0", "{\"agentCapabilities\":{}}")
+    assert s.step.fatal is .Some(_) && s.step.lost
+    for (said, lost) in [("Session not found", true), ("Sign in first", false)] {
+        let s = Stage.plain(before)
+        s.hello()
+        s.hears("{\"id\":1,\"error\":{\"message\":\"$said\"}}")
+        assert s.step.lost == lost
+    }
+}
+
+test "text and thoughts become separate items" {
+    let s = Stage.plain(supervised())
+    let _ = s.working()
+    s.updated(chunk("agent_thought_chunk", "Look"))
+    assert s.heard() == ["working", "item"]
+    assert s.items[0].1 is .Thinking { done: false, .. }
+    s.updated(chunk("agent_thought_chunk", " here"))
+    assert s.heard() == ["append  here"]
+    s.updated(chunk("agent_message_chunk", "Hi"))
+    assert s.heard() == ["item", "item"] && s.items.len() == 2
+    assert s.items[0].1 is .Thinking { text: "Look here", done: true }
+    assert s.texts() == ["Hi"]
+}
+
+test "a call stays one entry until it is done" {
+    let s = Stage.plain(supervised())
+    let _ = s.working()
+    s.updated(r#"{"sessionUpdate":"tool_call","toolCallId":"c","title":"bash","kind":"execute","status":"pending","rawInput":{}}"#)
+    assert s.tools()[0].name == "bash" && s.tools()[0].class == .Command
+    let done = r#"{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","title":"Runs the tests","rawInput":{"command":"cargo test"},"content":[{"type":"content","content":{"type":"text","text":"ok\n"}}MORE]}"#
+    s.updated(std.text.replace(done, "MORE", ""))
+    let ended = s.tools()[0].clone()
+    assert ended.name == "bash" && ended.title == "cargo test" && ended.output == "ok" && ended.state == .Done
+    // Nothing new, nothing to say.
+    s.updated(std.text.replace(done, "MORE", ""))
+    assert s.step.heard.len() == 0
+    // An image is, even where no word changes.
+    s.updated(std.text.replace(done, "MORE", r#",{"type":"content","content":{"type":"image","data":"AQI=","mimeType":"image/png"}}"#))
+    assert s.heard() == ["pictures c AQI=", "item"]
+    assert s.tools().len() == 1 && s.tools()[0].output == "ok"
+}
+
+test "an edit shows what changed" {
+    let s = Stage.plain(supervised())
+    let _ = s.working()
+    s.updated(r#"{"sessionUpdate":"tool_call","toolCallId":"c","title":"edit","kind":"edit","status":"completed","rawInput":{"filePath":"/work/a.rs","newString":"2"},"content":[{"type":"diff","path":"/work/a.rs","oldText":"one\ntwo\nthree\n","newText":"one\n2\nthree\n"}]}"#)
+    let edit = s.tools()[0].clone()
+    assert edit.title == "a.rs" && edit.diff == Option.Some("--- a.rs\n+++ a.rs\n@@ -2,1 +2,1 @@\n-two\n+2\n")
+    assert edit.input == "{\"filePath\":\"/work/a.rs\"}"
+}
+
+priv const ASKS: str = r#"{"id":4,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c","title":"bash","kind":"execute","rawInput":{"command":"ls"}},"options":[{"optionId":"a","kind":"allow_always"},{"optionId":"o","kind":"allow_once"},{"optionId":"r","kind":"reject_once"}]}}"#
+
+test "a permission is answered with an option for this call" {
+    for allows in [true, false] {
+        let s = Stage.plain(supervised())
+        let _ = s.working()
+        s.hears(ASKS)
+        let .Some((native, kind)) = s.request() else {
+            assert false
+            return
+        }
+        assert kind is .Permission { title: "ls", .. }
+        s.answer(native, if allows { .Allow } else { .Deny { reason: "" } })
+        assert s.told(0, ["id"]) == "4" && s.told(0, ["result", "outcome", "optionId"]) == if allows { "o" } else { "r" }
+        s.answer(native, .Allow)
+        assert s.said.len() == 0
+    }
+    let s = Stage.plain(supervised())
+    let _ = s.working()
+    s.hears(ASKS)
+    s.interrupt()
+    assert s.told(0, ["method"]) == "session/cancel" && s.told(1, ["result", "outcome", "outcome"]) == "cancelled"
+}
+
+test "a turn ends as finished, failed or stopped" {
+    for (reason, how) in [("end_turn", "finished"), ("cancelled", "stopped"), ("refusal", "failed The model refused to go on")] {
+        let s = Stage.plain(supervised())
+        let prompt = s.working()
+        s.answered(prompt, "{\"stopReason\":\"$reason\"}")
+        assert s.heard() == ["ended $how"]
+    }
+    let s = Stage.plain(supervised())
+    let prompt = s.working()
+    s.hears("{\"id\":$prompt,\"error\":{\"message\":\"Internal error\",\"data\":{\"message\":\"no credit left\"}}}")
+    assert s.heard() == ["ended failed no credit left"]
+}
+
+test "a turn costs what was added to the session" {
+    let s = Stage.plain(supervised())
+    s.hello()
+    s.answered("1", OPENED)
+    let cost = r#"{"sessionUpdate":"usage_update","used":900,"size":1000,"cost":{"amount":COST,"currency":"USD"}}"#
+    let end = r#"{"stopReason":"end_turn","usage":{"inputTokens":3,"outputTokens":2,"thoughtTokens":1,"cachedReadTokens":9}}"#
+    s.updated(std.text.replace(cost, "COST", "1.0"))
+    s.send("go")
+    let prompt = s.told(0, ["id"])
+    s.updated(std.text.replace(cost, "COST", "1.5"))
+    s.answered(prompt, end)
+    let first = s.usage()
+    assert first.cost == Option.Some(0.5) && first.input == 3 && first.output == 3 && first.cache_read == 9 && first.thinking == 1
+    assert first.context == Option.Some(crucibled.model.Context { used: 900, size: .Some(1000), compacts: .None })
+    s.send("go")
+    let prompt = s.told(0, ["id"])
+    s.updated(std.text.replace(cost, "COST", "1.75"))
+    s.answered(prompt, end)
+    assert s.usage().cost == Option.Some(0.25)
+}
+
+test "a stop before the session is there counts" {
+    let s = Stage.plain(supervised())
+    s.send("go")
+    s.hello()
+    s.interrupt()
+    assert s.said.len() == 0
+    s.answered("1", OPENED)
+    assert s.said.len() == 0 && s.heard() == ["session s", "ended stopped"]
+}
+
+test "what is not about this turn is ignored" {
+    let s = Stage.plain(supervised())
+    let _ = s.working()
+    s.tells("child", chunk("agent_message_chunk", "hi"))
+    assert s.step.heard.len() == 0 && s.said.len() == 0
+    s.hears("not json")
+    assert s.step.heard.len() == 0 && s.said.len() == 0 && s.step.fatal is .None
+    s.hears(r#"{"id":8,"method":"fs/read_text_file","params":{}}"#)
+    assert s.told(0, ["error", "code"]) == "-32601" && s.told(0, ["id"]) == "8"
+}
+
+test "images are sent unless the agent is blind" {
+    let s = Stage.plain(supervised())
+    let _ = s.c.prompt(crucibled.speech.Prompt { images: [crucibled.speech.Image { path: "/i.png", media: "image/png", data: "AQID" }], ..crucibled.speech.Prompt.of("look") }, "")
+    let sent = parsed(s.c.lines[0].clone())
+    assert crucibled.speech.same(raw(sent.root(), ["params", "prompt"]), r#"[{"type":"text","text":"look"},{"type":"image","mimeType":"image/png","data":"AQID"}]"#)
+    s.hello()
+    assert !s.c.blind
+    s.answered("0", "{\"agentCapabilities\":{\"loadSession\":true}}")
+    assert s.c.blind
+}
+
+test "commands are known before the first message" {
+    let s = Stage.plain(supervised())
+    s.hello()
+    s.answered("1", OPENED)
+    s.updated(r#"{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact"},{"name":"notes","description":"Writes"}]}"#)
+    let .Skills { all } = s.step.heard[0] else {
+        assert false
+        return
+    }
+    assert all.len() == 1 && all[0].name == "notes" && all[0].detail == "Writes" && all[0].text == "/notes"
+}
+
+test "Crucible's own server comes with the session" {
+    let crucible = crucibled.speech.Crucible { program: "/opt/crucible", data: "/data", token: "t0k" }
+    let s = Stage.plain(crucibled.speech.Spec { crucible: .Some(crucible), note: "In Crucible.", ..supervised() })
+    s.hello()
+    assert s.told(0, ["method"]) == "session/new"
+    assert crucibled.speech.same(s.told(0, ["params", "mcpServers"]), r#"[{"name":"crucible","command":"/opt/crucible","args":["mcp"],"env":[{"name":"CRUCIBLE_DATA","value":"/data"},{"name":"CRUCIBLE_TOKEN","value":"t0k"},{"name":"CRUCIBLE_NOTE","value":"In Crucible."}]}]"#)
+    // Without it, the list is empty.
+    let s = Stage.plain(supervised())
+    s.hello()
+    assert s.told(0, ["params", "mcpServers"]) == "[]"
+}
+
+test "servers set up in Crucible come with the session" {
+    let docs = crucibled.speech.Server { name: "docs", command: "docs-mcp", arguments: [], variables: [("KEY", "v")], url: .None, headers: [] }
+    let web = crucibled.speech.Server { name: "web", command: "", arguments: [], variables: [], url: .Some("https://example.com/mcp"), headers: [] }
+    let with = crucibled.speech.Spec { servers: [docs, web], ..supervised() }
+    let one = r#"{"name":"docs","command":"docs-mcp","args":[],"env":[{"name":"KEY","value":"v"}]}"#
+    let s = Stage.plain(with)
+    s.hello()
+    // This agent did not say it reaches servers over HTTP.
+    assert crucibled.speech.same(s.told(0, ["params", "mcpServers"]), "[$one]")
+    let s = Stage.plain(with)
+    s.answered("0", r#"{"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":true}}}"#)
+    let other = r#"{"type":"http","name":"web","url":"https://example.com/mcp","headers":[]}"#
+    assert crucibled.speech.same(s.told(0, ["params", "mcpServers"]), "[$one,$other]")
+}
+
+test "an option that goes further is named" {
+    for (choice, outcome) in [("Always", "a"), ("No", "n"), ("Maybe", "null")] {
+        let s = Stage.plain(spec_of(.Full))
+        let _ = s.working()
+        s.hears(r#"{"id":4,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c","title":"bash","kind":"execute"},"options":[{"optionId":"a","kind":"allow_always","name":"Always"},{"optionId":"n","kind":"reject_once","name":"No"}]}}"#)
+        // Nobody agreed to that for good.
+        assert s.said.len() == 0
+        let .Some((native, .Question { questions })) = s.request() else {
+            assert false
+            return
+        }
+        assert questions[0].options.len() == 2
+        s.answer(native, .Choices { choices: [[choice.clone()]] })
+        assert s.told(0, ["result", "outcome", "optionId"]) == outcome
+    }
+}
+
+priv fn unasked(mode: crucibled.model.Mode, call: str) -> bool needs { std.sys.Fs } {
+    let s = Stage.of(.Kiro, spec_of(mode))
+    let _ = s.working()
+    s.hears_there("{\"id\":4,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"s\",\"toolCall\":$call,\"options\":[{\"optionId\":\"o\",\"kind\":\"allow_once\"}]}}")
+    let opened = s.request() is .Some(_)
+    opened != (s.said.len() == 1) && !opened
+}
+
+test "what the mode allows is not asked for" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/work")?
+        let command = r#"{"toolCallId":"c","title":"bash","kind":"execute"}"#
+        let edit = r#"{"toolCallId":"c","title":"write","kind":"edit","rawInput":{"path":"a"}}"#
+        let outside = r#"{"toolCallId":"c","title":"write","kind":"edit","rawInput":{"path":"../a"}}"#
+        assert unasked(.Full, command) && unasked(.AcceptEdits, edit)
+        assert !unasked(.AcceptEdits, command) && !unasked(.AcceptEdits, outside)
+        assert !unasked(.Supervised, edit)
+    }
+}
+
+priv fn edits(workdir: str, call: str) -> bool needs { std.sys.Fs } {
+    let touched = Touched.new()
+    let doc = parsed(call)
+    touched.add(doc.root())
+    allowed(.AcceptEdits, .Edit, touched, workdir)
+}
+
+/// The first path that is judged wrongly.
+priv fn misjudged(base: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let work = "$base/work"
+    let other = "$base/other"
+    std.sys.Fs.make_dir_all(work)?
+    std.sys.Fs.make_dir_all(other)?
+    for path in ["new/file.txt", "$work/a"] { if !edits(work, "{\"rawInput\":{\"path\":\"$path\"}}") { return path.clone() } }
+    for path in ["../other/a", "", "$other/a"] { if edits(work, "{\"rawInput\":{\"path\":\"$path\"}}") { return "outside: $path" } }
+    // It does not say what.
+    if edits(work, "{}") { return "nothing" }
+    if edits(work, "{\"content\":[{\"type\":\"diff\",\"changes\":[{\"operation\":\"move\",\"path\":\"a\",\"oldPath\":\"$other/b\"}]}]}") { return "moved" }
+    if allowed(.Supervised, .Edit, Touched.new(), work) || !allowed(.Full, .Command, Touched.new(), work) { return "mode" }
+    ""
+}
+
+test "only changes in the folder go unasked" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let temp = std.r#test.TempDir.new()?
+        let said = misjudged(std.text.replace(temp.path(), "\\", "/")) catch { std.sys.IoError { .. } | std.Malformed { .. } => "it failed" }
+        std.r#test.TempDir.close(move temp)?
+        assert said == ""
+    }
+}
+
+test "a form is asked as questions" {
+    let ask = r#"{"id":7,"method":"elicitation/create","params":{"sessionId":"s","mode":"form","message":"Who?","requestedSchema":{"type":"object","properties":{"name":{"type":"string","title":"Name"}}}}}"#
+    let s = Stage.plain(supervised())
+    let _ = s.working()
+    s.hears(ask)
+    let .Some((native, _)) = s.request() else {
+        assert false
+        return
+    }
+    s.answer(native, .Choices { choices: [["Ada"]] })
+    assert crucibled.speech.same(s.told(0, ["result"]), r#"{"action":"accept","content":{"name":"Ada"}}"#)
+    s.hears(ask)
+    s.interrupt()
+    assert s.told(1, ["result", "action"]) == "cancel"
+    s.hears(r#"{"id":8,"method":"elicitation/create","params":{"mode":"url","url":"https://a.b"}}"#)
+    assert s.told(0, ["result", "action"]) == "cancel"
+}
+
+test "a new message of the agent is a new entry" {
+    let s = Stage.plain(supervised())
+    let _ = s.working()
+    for (message, words) in [("a", "One"), ("a", " more"), ("b", "Two")] {
+        s.updated("{\"sessionUpdate\":\"agent_message_chunk\",\"messageId\":\"$message\",\"content\":{\"type\":\"text\",\"text\":\"$words\"}}")
+    }
+    assert s.texts() == ["One more", "Two"]
+}
+
+test "a message added as a prompt belongs to the turn" {
+    let s = Stage.plain(supervised())
+    let first = s.working()
+    s.c.steering = .Prompt { meta: "{\"steer\":true}" }
+    s.steer("also")
+    let added = s.told(0, ["id"])
+    assert s.told(0, ["params", "_meta", "steer"]) == "true"
+    s.done(first)
+    // The other one goes on.
+    assert s.step.heard.len() == 0
+    s.done(added)
+    assert s.heard() == ["ended finished"] && s.usage().input == 2
+
+    // The turn was over before it arrived.
+    let s = Stage.plain(supervised())
+    let first = s.working()
+    s.c.steering = .Prompt { meta: "{\"steer\":true}" }
+    s.steer("also")
+    let added = s.told(0, ["id"])
+    s.done(first)
+    s.hears("{\"id\":$added,\"error\":{\"code\":-32600,\"message\":\"no turn\"}}")
+    assert std.text.contains(s.said[0], "\"text\":\"also\"") && s.told(0, ["params", "_meta"]) == "null"
+    s.done(s.told(0, ["id"]))
+    assert s.heard() == ["ended finished"]
+}
+
+priv fn Stage.steered(mut s: Stage) {
+    s.steer("also")
+    assert s.told(0, ["method"]) == "_session/steer"
+    s.answered(s.told(0, ["id"]), "{\"queued\":true,\"messageId\":\"one\"}")
+}
+
+test "a message that nobody read begins the next prompt" {
+    let s = Stage.of(.Kiro, supervised())
+    let prompt = s.working()
+    s.steered()
+    s.updated(r#"{"sessionUpdate":"session_info_update","_meta":{"kiro":{"kind":"steering_injected","messageId":"one"}}}"#)
+    s.done(prompt)
+    assert s.heard() == ["ended finished"]
+
+    let s = Stage.of(.Kiro, supervised())
+    let prompt = s.working()
+    s.steered()
+    s.done(prompt)
+    assert s.step.heard.len() == 0 && s.said.len() == 1 && std.text.contains(s.said[0], "\"text\":\"also\"")
+    s.done(s.told(0, ["id"]))
+    assert s.heard() == ["ended finished"]
+
+    // Without any way to add it, it waits as well.
+    let s = Stage.plain(supervised())
+    let prompt = s.working()
+    s.steer("also")
+    assert s.said.len() == 0
+    s.done(prompt)
+    assert s.said.len() == 1
+}
+
+test "a message after the end begins a turn of its own" {
+    let s = Stage.plain(supervised())
+    let prompt = s.working()
+    s.done(prompt)
+    s.steer("also")
+    let late = s.told(0, ["id"])
+    s.updated(chunk("agent_message_chunk", "Fine"))
+    assert s.heard() == ["own turn", "working", "item"]
+    s.done(late)
+    assert s.heard() == ["own turn ended finished"]
+}
+
+test "a session branches off after a turn" {
+    let s = Stage.of(.Kiro, supervised())
+    let prompt = s.working()
+    s.updated(r#"{"sessionUpdate":"session_info_update","_meta":{"kiro":{"kind":"user_message_id_assigned","userMessageId":"p1"}}}"#)
+    s.done(prompt)
+    assert s.heard() == ["reached p1", "ended finished"]
+
+    let from = crucibled.speech.Spec { from: .Some(crucibled.model.Point { native: "s", at: "p1" }), ..supervised() }
+    let s = Stage.of(.Kiro, from)
+    s.hello()
+    assert s.told(0, ["method"]) == "session/fork" && s.told(0, ["params", "sessionId"]) == "s" && s.told(0, ["params", "_meta", "kiro", "messageId"]) == "p1"
+    let s = Stage.plain(from)
+    s.hello()
+    assert s.step.fatal is .Some(_)
+}
+
+test "compacting is a turn" {
+    let s = Stage.of(.Kiro, supervised())
+    let prompt = s.working()
+    s.done(prompt)
+    s.send(crucibled.state.COMPACT)
+    assert s.told(0, ["method"]) == "_kiro/session/compact"
+    s.answered(s.told(0, ["id"]), "{\"success\":true}")
+    assert s.heard() == ["item", "ended finished"] && s.items[0].1 is .Notice { text: "The conversation was compacted." }
+    s.send(crucibled.state.COMPACT)
+    s.answered(s.told(0, ["id"]), "{\"success\":false}")
+    assert s.heard() == ["ended failed Kiro could not compact the conversation"]
+}
+
+test "a stop waits until the agent began" {
+    let s = Stage.of(.Kiro, supervised())
+    let _ = s.working()
+    s.interrupt()
+    assert s.said.len() == 0 && s.c.due() is .Some(_)
+    s.updated(chunk("agent_message_chunk", "Hi"))
+    assert s.told(0, ["method"]) == "session/cancel" && s.c.due() is .None
+
+    let s = Stage.of(.Kiro, supervised())
+    let _ = s.working()
+    s.interrupt()
+    // From here on it has its time.
+    s.wake(0)
+    assert s.said.len() == 0 && s.c.due() == Option.Some(s.now + 2_000)
+    s.wake(2_000)
+    assert s.told(0, ["method"]) == "session/cancel"
+    s.wake(0)
+    assert s.said.len() == 0 && s.step.heard.len() == 0
+}
+
+priv fn Stage.chosen(mut s: Stage) {
+    s.c.wishes = [Wish.new("model", "a/two", .Try), Wish { option: "effort", values: ["high"], late: true }]
+    s.send("go")
+    s.hello()
+    s.answered("1", OPENED)
+}
+
+priv fn options(model: str) -> str {
+    "[{\"id\":\"model\",\"currentValue\":\"$model\",\"options\":[{\"value\":\"$model\"}]},{\"id\":\"effort\",\"currentValue\":\"low\",\"options\":[{\"value\":\"low\"},{\"value\":\"high\"}]}]"
+}
+
+test "a late setting waits for the model but not for ever" {
+    let s = Stage.plain(supervised())
+    s.chosen()
+    s.answered(s.told(0, ["id"]), "{\"configOptions\":${options("a/one")}}")
+    assert s.said.len() == 0 && s.c.due() is .Some(_)
+    s.updated("{\"sessionUpdate\":\"config_option_update\",\"configOptions\":${options("a/two")}}")
+    assert s.told(0, ["params", "value"]) == "high" && s.c.due() is .None
+    // Not worth failing for.
+    s.hears("{\"id\":${s.told(0, ["id"])},\"error\":{\"message\":\"no\"}}")
+    assert s.step.fatal is .None && s.told(0, ["method"]) == "session/prompt"
+
+    let s = Stage.plain(supervised())
+    s.chosen()
+    s.answered(s.told(0, ["id"]), "{\"configOptions\":${options("a/one")}}")
+    s.wake(2_000)
+    assert s.told(0, ["method"]) == "session/prompt"
+}

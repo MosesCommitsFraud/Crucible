@@ -1,0 +1,179 @@
+/// How a session of Pi begins: new, continued or branched off, and with its settings.
+namespace crucibled.pi
+
+fn Pi.greet(mut c: Pi, mut out: std.bytes.Bytes) {
+    c.ask(.State, "get_state", [], mut out)
+    c.ask(.Models, "get_available_models", [], mut out)
+    c.ask(.Commands, "get_commands", [], mut out)
+    c.ask(.Leaf, "get_entries", [], mut out)
+}
+
+/// Takes an answer that belongs to the beginning.
+fn Pi.opened(mut c: Pi, want: Want, data: std.json.DocNode, error: Option<str>, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    if error is .Some(error) {
+        if want is .Commands | .Leaf { return }
+        if want is .Models {
+            c.listed = true
+            return c.settle(mut ids, mut out, mut step)
+        }
+        step.lost = (want is .Places | .Branch) && crucibled.speech.is_gone(error)
+        step.fatal = .Some(error.clone())
+        return
+    }
+    match want {
+        .Places => {
+            let at = if c.spec.from is .Some(from) { from.at.clone() } else { "" }
+            match next_message(data, at) {
+                .End => c.greet(mut out),
+                // It goes back to right before that message.
+                .Before { entry } => c.ask(.Branch, "fork", [("entryId", std.json.encode(entry))], mut out),
+                .Unknown => {
+                    step.lost = true
+                    step.fatal = .Some("Pi does not know this place of the session any more")
+                },
+            }
+        },
+        .Branch => {
+            if !crucibled.speech.is_true(data, "cancelled") { return c.greet(mut out) }
+            step.lost = true
+            step.fatal = .Some("An extension of Pi refused to branch off")
+        },
+        .State => {
+            if data.get("model") is .Some(model) {
+                c.model = (text(model, "provider"), text(model, "id"))
+                c.window = crucibled.speech.count(model, "contextWindow")
+            }
+            if data.get("thinkingLevel") is .Some(it) { c.effort = it.as_str() }
+            if data.get("sessionFile") is .Some(it) { c.native = it.as_str() }
+            if c.native is .None { step.fatal = .Some("Pi does not keep this session") }
+            c.settle(mut ids, mut out, mut step)
+        },
+        .Models => {
+            c.listed = true
+            if data.get("models") is .Some(all) {
+                c.models = names(all)
+                let models = models(all)
+                if models.len() > 0 { step.models = .Some(models) }
+            }
+            c.settle(mut ids, mut out, mut step)
+        },
+        .Model => {
+            if crucibled.speech.count(data, "contextWindow") is .Some(it) { c.window = .Some(it) }
+            // The model brings its own.
+            c.effort = .None
+            c.settle(mut ids, mut out, mut step)
+        },
+        .Effort => c.settle(mut ids, mut out, mut step),
+        .Commands => if data.get("commands") is .Some(all) { step.heard.push(.Skills { all: skills(all) }) } else { step.heard.push(.Skills { all: [] }) },
+        .Leaf => c.leaf = if data.get("leafId") is .Some(it) { it.as_str() } else { Option.None },
+        _ => (),
+    }
+}
+
+/// Makes the next setting, or goes to work once all of them are made.
+priv fn Pi.settle(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let .Some(native) = c.native.clone() else { return }
+    if !c.listed || c.ready || step.fatal is .Some(_) { return }
+    if std.mem.replace(mut c.spec.model, Option.None) is .Some(wanted) {
+        // Either part may have a slash itself, so the list knows better.
+        let model: Option<(str, str)> = .None
+        for (name, provider, id) in c.models { if name == wanted && model is .None { model = .Some((provider.clone(), id.clone())) } }
+        if model is .None && std.text.contains(wanted, "/") {
+            let parts = std.text.splitn(wanted, "/", 2)
+            model = .Some((parts[0].clone(), parts[1].clone()))
+        }
+        let .Some(model) = model else {
+            step.fatal = .Some("Pi has no model $wanted")
+            return
+        }
+        if model.0 != c.model.0 || model.1 != c.model.1 {
+            c.model = model.clone()
+            return c.ask(.Model, "set_model", [("provider", std.json.encode(model.0)), ("modelId", std.json.encode(model.1))], mut out)
+        }
+    }
+    let wanted = std.mem.replace(mut c.spec.effort, Option.None)
+    if wanted is .Some(effort) {
+        if c.effort != Option.Some(effort.clone()) { return c.ask(.Effort, "set_thinking_level", [("level", std.json.encode(effort))], mut out) }
+    }
+    c.ready = true
+    step.heard.push(.Session { native })
+    let early = std.mem.take(mut c.early)
+    if c.interrupted && c.open {
+        c.finish(.None, mut ids, mut out, mut step)
+    } else if early.len() > 0 { c.submit(crucibled.speech.Prompt.join(early), false, mut out) }
+}
+
+/// An extension may have gone on in another session.
+fn Pi.moved(mut c: Pi, state: std.json.DocNode, mut step: crucibled.speech.Step) {
+    let .Some(it) = state.get("sessionFile") else { return }
+    let .Some(native) = it.as_str() else { return }
+    if c.native == Option.Some(native.clone()) { return }
+    c.native = .Some(native.clone())
+    c.leaf = .None
+    step.heard.push(.Session { native })
+}
+
+/// Where a branch has to end.
+priv enum Next { End, Before { entry: str }, Unknown }
+
+priv struct Entry { id: str, parent: str, asked: bool }
+
+/// From an entry back to a place: the user's first message on the way, which is empty without one. Nothing if it does
+/// not lead there.
+priv fn way(entries: Vec<Entry>, from: str, at: str) -> Option<str> {
+    let here = from.clone()
+    let first = ""
+    let count = 0u64
+    while here != at {
+        // As the last one with that name says.
+        let found: Option<u64> = .None
+        for i in 0..entries.len() { if entries[i].id == here { found = .Some(i) } }
+        count += 1
+        let .Some(found) = found else { return .None }
+        if count > entries.len() { return .None }
+        if entries[found].asked { first = here }
+        here = entries[found].parent.clone()
+    }
+    .Some(first)
+}
+
+/// The user's first message after a place, which is where a branch has to end. Nothing if that is the end.
+priv fn next_message(listed: std.json.DocNode, at: str) -> Next {
+    let entries: Vec<Entry> = []
+    if listed.get("entries") is .Some(all) && all.is_array() {
+        for i in 0..all.len() {
+            if all.at(i) is .Some(it) { entries.push(Entry { id: text(it, "id"), parent: text(it, "parentId"), asked: crucibled.speech.some(it.get("message"), "role") == "user" }) }
+        }
+    }
+    if !entries.any({ it => it.id == at }) { return .Unknown }
+    // What the session goes on from counts before what was left behind.
+    if way(entries, text(listed, "leafId"), at) is .Some(first) { return if first == "" { Next.End } else { Next.Before { entry: first } } }
+    for it in entries { if way(entries, it.id, at) is .Some(first) && first != "" { return .Before { entry: first } } }
+    .Unknown
+}
+
+priv fn skills(commands: std.json.DocNode) -> Vec<crucibled.model.Skill> {
+    let found: Vec<crucibled.model.Skill> = []
+    if !commands.is_array() { return found }
+    for i in 0..commands.len() {
+        let .Some(it) = commands.at(i) else { continue }
+        let .Some(name) = it.get("name") else { continue }
+        let .Some(command) = name.as_str() else { continue }
+        // The user finds that one under its own name.
+        if "/$command" == crucibled.state.COMPACT { continue }
+        let skill = std.text.starts_with(command, "skill:")
+        found.push(crucibled.model.Skill { name: if skill { command[6..command.len()].clone() } else { command.clone() }, detail: text(it, "description"), text: "/$command", source: if skill { .Some(.Other) } else { .None } })
+    }
+    found
+}
+
+test "a branch ends before the next message" {
+    let entry = "{\"id\":\"a\",\"parentId\":null,\"message\":{\"role\":\"user\"}},{\"id\":\"b\",\"parentId\":\"a\",\"message\":{\"role\":\"assistant\"}},{\"id\":\"c\",\"parentId\":\"b\",\"message\":{\"role\":\"user\"}},{\"id\":\"d\",\"parentId\":\"c\",\"message\":{\"role\":\"assistant\"}},{\"id\":\"e\",\"parentId\":\"b\",\"message\":{\"role\":\"user\"}},{\"id\":\"f\",\"parentId\":\"e\",\"message\":{\"role\":\"assistant\"}}"
+    let listed = crucibled.wire.parsed("{\"leafId\":\"f\",\"entries\":[$entry]}")
+    assert next_message(listed.root(), "b") is .Before { entry } && entry == "e"
+    assert next_message(listed.root(), "f") is .End
+    // It cannot go there, as no message follows.
+    assert next_message(listed.root(), "d") is .Unknown && next_message(listed.root(), "gone") is .Unknown
+    let listed = crucibled.wire.parsed("{\"leafId\":\"b\",\"entries\":[$entry]}")
+    assert next_message(listed.root(), "c") is .Unknown && next_message(listed.root(), "a") is .End
+}

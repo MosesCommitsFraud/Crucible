@@ -1,0 +1,722 @@
+/// Terminals that go on without a window. They are not part of the stored state, because what runs in them ends with the
+/// daemon. Their text comes back with the next one, and a new shell goes on below it once somebody looks.
+namespace crucibled.terminals
+
+/// More than anyone looks at, and few enough for the system.
+priv const MOST: u64 = 64
+/// So much may wait for a window that does not keep up. Then it starts again from the screen.
+priv const BEHIND: u64 = 1_048_576
+/// One that fell behind is ready again when only so much waits.
+priv const READY: u64 = 65_536
+/// A program that fails this soon never really ran. Its terminal stays, so that its message can be read.
+priv const SOON: u64 = 3_000
+/// How long output may still arrive after the program ended. Something it left running can keep the console open.
+priv const REST: u64 = 500
+/// So much of the text is lost at most if the daemon comes to no proper end.
+priv const OFTEN: u64 = 15_000
+/// The size of one that nobody looks at yet. The first window that does says how large it is.
+priv const ROOM: (u64, u64) = (120, 30)
+
+/// The folder a terminal starts in: that of a thread, of a project, or the user's own.
+pub enum Place { Thread { id: str }, Project { id: str }, Machine }
+
+pub fn Place.read(it: std.json.Cursor) -> Place fails { std.json.Bad, std.Malformed } {
+    let kind = it.field("in")?.as_str()?
+    match kind {
+        "thread" => .Thread { id: crucibled.model.id(it.field("thread")?.as_str()?)? },
+        "project" => .Project { id: crucibled.model.id(it.field("project")?.as_str()?)? },
+        "machine" => .Machine,
+        _ => fail std.Malformed { at: 0 },
+    }
+}
+
+fn Place.text(p: Place) -> str {
+    match p {
+        .Thread { id } => "{\"in\":\"thread\",\"thread\":\"$id\"}",
+        .Project { id } => "{\"in\":\"project\",\"project\":\"$id\"}",
+        .Machine => "{\"in\":\"machine\"}",
+    }
+}
+
+/// The folder, and what programs there find in their environment.
+pub struct Around { pub folder: str, pub environment: Vec<str> }
+
+/// `folder` belongs to `project`, and may be a worktree of it.
+pub fn Around.of(project: str, folder: str) -> Around {
+    let environment: Vec<str> = ["CRUCIBLE_PROJECT=$project"]
+    if project != folder { environment.push("CRUCIBLE_WORKTREE=$folder") }
+    Around { folder: folder.clone(), environment }
+}
+
+/// What a terminal begins with.
+pub enum Starts {
+    /// The user's own.
+    Shell,
+    Program(Found),
+    Action(crucibled.model.Action),
+    /// It ends with what it does.
+    Once(crucibled.model.Action),
+    /// The program of an account, which signs the user in and ends with that.
+    SignIn(crucibled.agents.Entrance),
+}
+
+/// Something that can run in a terminal instead of the user's own shell. Windows only name one of these, so that nobody
+/// can start anything else with it.
+pub struct Found { pub id: str, pub name: str, pub agent: bool, path: str, arguments: Vec<str> }
+
+/// One window's view of a terminal.
+priv struct View {
+    client: u64,
+    channel: u32,
+    number: u64,
+    /// The size it has room for.
+    room: Option<(u64, u64)>,
+    /// It gets the whole screen as soon as it has read what waits for it.
+    behind: bool,
+}
+
+priv struct Open {
+    id: str,
+    place: Place,
+    /// Of its program, or empty.
+    name: str,
+    started: u64,
+    /// It is over once its thread is done.
+    ends: bool,
+    /// Where a shell goes on with the next daemon. None for what only runs once.
+    returns: Option<Around>,
+    screen: crucibled.screen.Screen,
+    /// None once it has ended, and until somebody looks at one that has come back.
+    console: Option<crucibled.win.Console>,
+    /// It has come back, and a shell starts once somebody looks.
+    waits: bool,
+    /// Input that was not written yet, from `sent` on.
+    typed: std.bytes.Bytes,
+    sent: u64,
+    /// Its text has changed since it was kept.
+    changed: bool,
+    ended: bool,
+    code: Option<u32>,
+    /// The program has ended, and more of its output comes until then.
+    rests: Option<u64>,
+    views: Vec<View>,
+    /// The view whose size counts: the one that was typed in last.
+    holder: Option<u64>,
+}
+
+/// Something for a window.
+pub struct Post { pub client: u64, pub channel: u32, pub payload: std.bytes.Bytes }
+
+pub struct Terminals {
+    /// In the order of their ids.
+    priv open: Vec<Open>,
+    /// Closed ones whose output was not read to its end.
+    priv leaving: Vec<crucibled.win.Console>,
+    priv folder: str,
+    priv environment: Vec<(str, str)>,
+    priv home: str,
+    priv last: u64,
+    /// As the clients know it.
+    priv list: str,
+    pub posts: Vec<Post>,
+    /// Consoles that a worker has to close.
+    pub closing: Vec<u64>,
+    /// Texts that a worker has to write, with their files. None deletes one.
+    pub keeping: Vec<(str, Option<str>)>,
+    /// When the texts were kept last.
+    priv kept: u64,
+}
+
+pub fn Terminals.new(folder: str) -> Terminals needs { std.sys.Env } {
+    let environment = std.sys.Env.vars()
+    let home = value(environment, "userprofile") ?? folder.clone()
+    Terminals { open: [], leaving: [], folder: "$folder\\terminals", environment, home, last: 0, list: "[]", posts: [], closing: [], keeping: [], kept: 0 }
+}
+
+priv fn value(environment: Vec<(str, str)>, name: str) -> Option<str> {
+    for (known, value) in environment { if std.text.lower(known) == name { return .Some(value.clone()) } }
+    .None
+}
+
+/// The threads in whose terminals a program runs.
+pub fn Terminals.threads(t: Terminals) -> Vec<str> {
+    let all: Vec<str> = []
+    for it in t.open { if it.console is .Some(_) && it.place is .Thread { id } && !all.contains(id) { all.push(id.clone()) } }
+    all
+}
+
+pub fn Terminals.count(t: Terminals) -> u64 { t.open.len() }
+
+/// All of them, as clients read it.
+pub fn Terminals.said(t: Terminals) -> str { t.list.clone() }
+
+/// They tell of the terminal or program the daemon came from, and would mislead whatever runs in this one.
+priv fn is_of_others(name: str) -> bool {
+    match name {
+        "term_program" | "term_program_version" | "columns" | "lines" | "port" | "electron_renderer_port" | "electron_run_as_node" => true,
+        "tmux" | "tmux_pane" | "sty" | "window" | "zellij" | "zellij_session_name" | "zellij_pane_id" => true,
+        _ => false,
+    }
+}
+
+/// What a program in a terminal finds: what Windows has for new programs now, and what it is to know of its place.
+priv fn Terminals.environment(t: Terminals, more: Vec<str>) -> Vec<(str, str)> needs { crucibled.win.Sys } {
+    let all: std.BTreeMap<str, (str, str)> = std.BTreeMap.new()
+    for (name, value) in t.environment { all.insert(std.text.lower(name), (name.clone(), value.clone())) }
+    for (name, value) in crucibled.win.variables(false) { if std.text.lower(name) != "username" { all.insert(std.text.lower(name), (name.clone(), value.clone())) } }
+    for (name, value) in crucibled.win.variables(true) {
+        let low = std.text.lower(name)
+        // The user's own places come after those of everybody.
+        let value = if low == "path" && all.get_view(low) is .Some(before) { "${before.1};$value" } else { value.clone() }
+        all.insert(low, (name.clone(), value))
+    }
+    all.insert("term", ("TERM", "xterm-256color"))
+    all.insert("colorterm", ("COLORTERM", "truecolor"))
+    for it in more {
+        let at = std.text.find(it, "=") catch { std.NotFound { .. } => continue }
+        all.insert(std.text.lower(it[0..at]), (it[0..at].clone(), it[at + 1..].clone()))
+    }
+    let found: Vec<(str, str)> = []
+    for (low, it) in all.entries_cloned() { if !is_of_others(low) { found.push(it.clone()) } }
+    found
+}
+
+/// The shells first, then the agents' own interfaces.
+pub fn Terminals.programs(t: Terminals) -> Vec<Found> needs { std.sys.Fs } {
+    let all: Vec<Found> = []
+    for (id, name, agent) in [
+        ("pwsh", "PowerShell 7", false), ("powershell", "Windows PowerShell", false), ("cmd", "CMD", false), ("git-bash", "Git Bash", false), ("wsl", "WSL", false),
+        ("claude", "Claude Code", true), ("codex", "Codex", true), ("opencode", "OpenCode", true), ("fx", "fx", true), ("grok", "Grok Build", true), ("kiro-cli", "Kiro", true),
+        ("agy", "Antigravity", true), ("muse", "Muse Code", true), ("pi", "Pi", true),
+    ] {
+        let found = if id == "git-bash" { t.git_bash() } else { t.find(id) }
+        let .Some(path) = found else { continue }
+        let arguments: Vec<str> = match id { "pwsh" | "powershell" => ["-NoLogo"], "git-bash" => ["--login", "-i"], _ => [] }
+        all.push(Found { id: id.clone(), name: name.clone(), agent, path, arguments })
+    }
+    all
+}
+
+/// The one on the search path is the one of WSL.
+priv fn Terminals.git_bash(t: Terminals) -> Option<str> needs { std.sys.Fs } {
+    let places: Vec<str> = []
+    if value(t.environment, "programfiles") is .Some(it) { places.push(it) }
+    if value(t.environment, "localappdata") is .Some(it) { places.push("$it\\Programs") }
+    for it in places { if is_file("$it\\Git\\bin\\bash.exe") { return .Some("$it\\Git\\bin\\bash.exe") } }
+    .None
+}
+
+priv fn Terminals.find(t: Terminals, name: str) -> Option<str> needs { std.sys.Fs } {
+    let places = std.text.split(value(t.environment, "path") ?? "", ";").map { it => if std.text.ends_with(it, "\\") { it[0..it.len() - 1].clone() } else { it.clone() } }
+    places.append_move(["${t.home}\\.local\\bin", "${t.home}\\.$name\\bin"])
+    if value(t.environment, "localappdata") is .Some(it) { places.append_move(["$it\\Programs\\OpenAI\\Codex\\bin", "$it\\agy\\bin"]) }
+    for place in places {
+        if !std.path.OsPath.from_str(place).is_absolute() { continue }
+        for end in [".exe", ".cmd"] { if is_file("$place\\$name$end") { return .Some("$place\\$name$end") } }
+    }
+    .None
+}
+
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    // Those of the Store are links that only Windows itself follows.
+    try { std.sys.Fs.stat(path)?.kind != .Dir } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn Terminals.named(t: Terminals, id: str) -> Found needs { std.sys.Fs } fails { crucibled.Refusal } {
+    for it in move t.programs() { if it.id == id { return it } }
+    fail crucibled.Refusal.because(.NoProgram)
+}
+
+/// What is asked for a new terminal.
+pub struct Wish { pub id: str, pub place: Place, pub around: Around, pub size: (u64, u64), pub colors: Option<(u64, u64)> }
+
+/// Asking again with the same id changes nothing.
+pub fn Terminals.begin(mut t: Terminals, move wish: Wish, move starts: Starts, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let Wish { id, place, around, size, colors } = move wish
+    if (t.open.find_index { it => it.id == id }) is .Some(_) { return }
+    if t.open.len() >= MOST { fail crucibled.Refusal.because(.TooManyTerminals) }
+    let screen = crucibled.screen.Screen.new(size.0, size.1)
+    if colors is .Some((text, back)) { screen.set_colors(text, back) }
+    let once = starts is .Once(_)
+    let stays = !once && !(starts is .SignIn(_))
+    let ends = starts is .Action(it) && it.ends
+    let typed = std.bytes.Bytes.new()
+    let (name, console) = match starts {
+        .Shell => ("", t.shell(around, screen, mut port)?),
+        .Program(it) => (it.name.clone(), t.start(it.path, it.arguments, around, screen, mut port)?),
+        .SignIn(it) => (it.name.clone(), t.start(it.program, it.arguments, Around { folder: around.folder.clone(), environment: it.environment.clone() }, screen, mut port)?),
+        .Action(it) | .Once(it) => {
+            // As if the user had typed it, so it runs with all their settings, and the shell is still there after it.
+            typed.push_str("${it.command}\r")
+            // The shell reads the second line once the first is done.
+            if once { typed.push_str("exit\r") }
+            (it.name.clone(), t.shell(around, screen, mut port)?)
+        },
+    }
+    let it = Open {
+        id, place, name, started: now, ends, returns: if stays { .Some(around) } else { .None }, screen, console: .Some(console), waits: false, typed, sent: 0,
+        changed: true, ended: false, code: .None, rests: .None, views: [], holder: .None,
+    }
+    it.write()
+    t.insert(it)
+}
+
+priv fn Terminals.insert(mut t: Terminals, move it: Open) {
+    let at = t.open.count { other => other.id < it.id }
+    t.open.push(it)
+    for i in at..t.open.len() - 1 { t.open.swap(i, t.open.len() - 1) }
+}
+
+priv fn Terminals.shell(t: Terminals, around: Around, screen: crucibled.screen.Screen, mut port: crucibled.win.Port) -> crucibled.win.Console needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    t.start(value(t.environment, "comspec") ?? "cmd.exe", [], around, screen, mut port)?
+}
+
+priv fn Terminals.start(t: Terminals, program: str, arguments: Vec<str>, around: Around, screen: crucibled.screen.Screen, mut port: crucibled.win.Port) -> crucibled.win.Console
+    needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let environment = t.environment(around.environment).map { it => "${it.0}=${it.1}" }
+    try {
+        let console = crucibled.win.Console.start(mut port, program, std.sys.win_build_command_line(program, arguments), around.folder, environment, screen.columns, screen.rows)?
+        if !console.output.read() { console.output.close() }
+        console
+    } catch { crucibled.win.Refused { what, code } => fail crucibled.Refusal { kind: "internal", message: "could not start the program: $what failed with $code" } }
+}
+
+/// Writes on, if there is something and nothing is being written.
+priv fn Open.write(mut o: Open) needs { crucibled.win.Sys } {
+    let .Some(console) = std.mem.take(mut o.console) else { return }
+    if !console.input.is_writing() && console.input.is_open() {
+        if o.sent == o.typed.len() {
+            o.typed.truncate(0)
+            o.sent = 0
+        } else if !console.input.write(o.typed.view_range(o.sent, o.typed.len())) { console.input.close() }
+    }
+    o.console = .Some(console)
+}
+
+/// One in a view from here on. What it gets first is the screen.
+pub fn Terminals.watch(mut t: Terminals, id: str, client: u64, channel: u32, mut port: crucibled.win.Port) needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    if channel == crucibled.frame.CONTROL { fail crucibled.invalid("this channel is taken") }
+    let .Some(at) = t.open.find_index { it => it.id == id } else { fail crucibled.Refusal.because(.NoTerminal) }
+    if t.open[at].waits {
+        t.open[at].waits = false
+        let around = if t.open[at].returns is .Some(it) { Around { folder: it.folder.clone(), environment: it.environment.clone() } } else { return }
+        let console = t.shell(around, t.open[at].screen, mut port)?
+        t.open[at].console = .Some(console)
+    }
+    t.leave(client, .Some(channel))
+    t.last += 1
+    t.open[at].views.push(View { client, channel, number: t.last, room: .None, behind: true })
+}
+
+/// Whether a window shows one through this channel.
+pub fn Terminals.shows(t: Terminals, client: u64, channel: u32) -> bool { t.open.any({ it => it.views.any({ view => view.client == client && view.channel == channel }) }) }
+
+/// A window does not show this any more. Without a channel, none of them.
+pub fn Terminals.leave(mut t: Terminals, client: u64, channel: Option<u32>) needs { crucibled.win.Sys } {
+    t.posts.retain { it => !(it.client == client && (channel is .None || channel == Option.Some(it.channel))) }
+    for at in 0..t.open.len() {
+        while (t.open[at].views.find_index { it => it.client == client && (channel is .None || channel == Option.Some(it.channel)) }) is .Some(i) {
+            let gone = t.open[at].views.remove(i) catch { std.NotFound { .. } => return }
+            if t.open[at].holder != Option.Some(gone.number) { continue }
+            // Another window that still shows it goes back to its own size.
+            t.open[at].holder = .None
+            let next: Option<(u64, (u64, u64))> = .None
+            for it in t.open[at].views { if it.room is .Some(room) { next = .Some((it.number, room)) } }
+            if next is .Some((number, room)) {
+                t.open[at].holder = .Some(number)
+                t.resize(at, room)
+            }
+        }
+    }
+}
+
+priv fn Terminals.resize(mut t: Terminals, at: u64, size: (u64, u64)) needs { crucibled.win.Sys } {
+    let before = (t.open[at].screen.columns, t.open[at].screen.rows)
+    t.open[at].screen.resize(size.0, size.1)
+    let (columns, rows) = (t.open[at].screen.columns, t.open[at].screen.rows)
+    if (columns, rows) == before { return }
+    if t.open[at].console is .Some(console) { console.resize(columns, rows) }
+    let payload = std.bytes.Bytes.new()
+    payload.push_byte(2)
+    payload.push_u16_le(columns.to_u16())
+    payload.push_u16_le(rows.to_u16())
+    t.send(at, payload)
+}
+
+/// To every window that keeps up. The others start again with what this belongs to.
+priv fn Terminals.send(mut t: Terminals, at: u64, move payload: std.bytes.Bytes) {
+    let views = t.open[at].views
+    let last = views.len()
+    for i in 0..views.len() {
+        if views[i].behind { continue }
+        // Mostly there is only one.
+        if i + 1 == last { break }
+        t.posts.push(Post { client: views[i].client, channel: views[i].channel, payload: payload.clone() })
+    }
+    if last > 0 && !t.open[at].views[last - 1].behind { t.posts.push(Post { client: t.open[at].views[last - 1].client, channel: t.open[at].views[last - 1].channel, payload }) }
+}
+
+/// Something came from a window.
+pub fn Terminals.take(mut t: Terminals, client: u64, channel: u32, payload: [u8]) needs { crucibled.win.Sys } {
+    for at in 0..t.open.len() {
+        let .Some(i) = t.open[at].views.find_index { it => it.client == client && it.channel == channel } else { continue }
+        if payload.len() == 0 { return }
+        let number = t.open[at].views[i].number
+        match payload[0] {
+            0 => {
+                if t.open[at].console is .Some(_) {
+                    t.open[at].typed.push_bytes(payload[1..])
+                    t.open[at].write()
+                }
+                if t.open[at].holder == Option.Some(number) { return }
+                t.open[at].holder = .Some(number)
+                if t.open[at].views[i].room is .Some(room) { t.resize(at, room) }
+            },
+            2 => if payload.len() >= 5 {
+                let room = (payload[1].to_u64() | payload[2].to_u64() << 8, payload[3].to_u64() | payload[4].to_u64() << 8)
+                t.open[at].views[i].room = .Some(room)
+                if t.open[at].holder is .None { t.open[at].holder = .Some(number) }
+                if t.open[at].holder == Option.Some(number) { t.resize(at, room) }
+            },
+            3 => if payload.len() >= 7 { t.open[at].screen.set_colors(color(payload, 1), color(payload, 4)) },
+            _ => (),
+        }
+        return
+    }
+}
+
+priv fn color(all: [u8], at: u64) -> u64 { all[at].to_u64() << 16 | all[at + 1].to_u64() << 8 | all[at + 2].to_u64() }
+
+/// The whole screen for a window that begins or fell behind, if it is ready for it with so much still waiting.
+pub fn Terminals.show(mut t: Terminals, client: u64, waiting: u64) {
+    if waiting > READY { return }
+    for at in 0..t.open.len() {
+        for i in 0..t.open[at].views.len() {
+            if t.open[at].views[i].client != client || !t.open[at].views[i].behind { continue }
+            t.open[at].views[i].behind = false
+            let payload = std.bytes.Bytes.new()
+            payload.push_byte(1)
+            payload.push_u16_le(t.open[at].screen.columns.to_u16())
+            payload.push_u16_le(t.open[at].screen.rows.to_u16())
+            payload.push_bytes(t.open[at].screen.replay().view_of())
+            t.posts.push(Post { client, channel: t.open[at].views[i].channel, payload })
+        }
+    }
+}
+
+/// Whether so much may still wait for a window. If not, it misses what comes now and starts again later.
+pub fn Terminals.keeps_up(mut t: Terminals, client: u64, channel: u32, waiting: u64) -> bool {
+    if waiting <= BEHIND { return true }
+    for it in mut t.open { for view in mut it.views { if view.client == client && view.channel == channel { view.behind = true } } }
+    false
+}
+
+/// Goes on with whatever this is for. False if it is for none of them.
+pub fn Terminals.arrived(mut t: Terminals, it: crucibled.win.Arrival, now: u64) -> bool needs { crucibled.win.Sys } {
+    if (t.open.find_index { o => o.console is .Some(console) && console.has(it) }) is .Some(at) {
+        let .Some(console) = std.mem.take(mut t.open[at].console) else { return true }
+        t.heard(at, move console, it, now)
+        return true
+    }
+    let .Some(at) = t.leaving.find_index { c => c.has(it) } else { return false }
+    if it.key == t.leaving[at].input.key { let _ = t.leaving[at].input.done(it) } else if it.key == t.leaving[at].output.key {
+        let more = t.leaving[at].output.done(it) is .Read { .. } && t.leaving[at].output.read()
+        if !more && t.leaving[at].output.is_open() { t.leaving[at].drop() }
+    }
+    if t.leaving[at].is_gone() { let _ = t.leaving.swap_remove(at) catch { std.NotFound { .. } => return true } }
+    true
+}
+
+priv fn Terminals.heard(mut t: Terminals, at: u64, move console: crucibled.win.Console, it: crucibled.win.Arrival, now: u64) needs { crucibled.win.Sys } {
+    let over = false
+    if it.key == console.input.key {
+        if console.input.done(it) is .Written { bytes } { t.open[at].sent += bytes } else { console.input.close() }
+    } else if it.key == console.output.key {
+        if console.output.done(it) is .Read { bytes } {
+            // Its first byte says that it is output.
+            let payload = std.bytes.Bytes.with_capacity(bytes + 1)
+            payload.push_byte(0)
+            console.output.take(bytes, mut payload)
+            let answer = t.open[at].screen.feed(payload.view_range(1, payload.len()))
+            t.open[at].changed = true
+            if answer.len() > 0 { t.open[at].typed.push_bytes(answer.view_of()) }
+            t.send(at, payload)
+            if t.open[at].rests is .Some(_) { t.open[at].rests = .Some(now + REST) }
+            over = !console.output.read()
+        } else { over = true }
+    } else if console.ended(it) is .Some(code) {
+        t.open[at].code = .Some(code)
+        // The rest of the output only comes when the console is closed.
+        t.open[at].rests = .Some(now + REST)
+        over = !console.output.is_open()
+        if console.leave() is .Some(handle) { t.closing.push(handle) }
+    }
+    // Without a console, the end of the program arrives on its own.
+    if over { console.output.close() }
+    t.open[at].console = .Some(console)
+    t.open[at].write()
+    if over && t.open[at].rests is .Some(_) { t.over(at, now) }
+}
+
+/// Nothing more comes from it.
+priv fn Terminals.over(mut t: Terminals, at: u64, now: u64) needs { crucibled.win.Sys } {
+    t.part(at)
+    t.open[at].rests = .None
+    t.open[at].ended = true
+    if t.open[at].code != Option.Some(0) && now < t.open[at].started + SOON { return }
+    let _ = t.open.remove(at) catch { std.NotFound { .. } => return }
+}
+
+/// Ends what runs in it.
+priv fn Terminals.part(mut t: Terminals, at: u64) needs { crucibled.win.Sys } {
+    let .Some(console) = std.mem.take(mut t.open[at].console) else { return }
+    if console.leave() is .Some(handle) { t.closing.push(handle) }
+    if t.open[at].ended || !console.output.is_open() || t.open[at].rests is .Some(_) { console.drop() }
+    if !console.is_gone() { t.leaving.push(console) }
+}
+
+/// The program of this one has not said its last word when nobody hears it any more. Says when to ask again.
+pub fn Terminals.wake(mut t: Terminals, now: u64) -> Option<u64> needs { crucibled.win.Sys } {
+    let next: Option<u64> = .None
+    let at = 0u64
+    while at < t.open.len() {
+        let count = t.open.len()
+        if t.open[at].rests is .Some(due) {
+            if now >= due { t.over(at, now) } else { next = .Some(std.num.min(next ?? due - now, due - now)) }
+        }
+        if t.open.len() == count { at += 1 }
+    }
+    if (t.open.find_index { it => it.changed && it.returns is .Some(_) }) is .Some(_) {
+        if now >= t.kept + OFTEN { t.keep(now) } else { next = .Some(std.num.min(next ?? OFTEN, t.kept + OFTEN - now)) }
+    }
+    next
+}
+
+priv fn Terminals.remove(mut t: Terminals, at: u64) needs { crucibled.win.Sys } {
+    t.part(at)
+    let gone = t.open.remove(at) catch { std.NotFound { .. } => return }
+    if gone.returns is .Some(_) { t.keeping.push((t.file(gone.id), .None)) }
+}
+
+pub fn Terminals.close(mut t: Terminals, id: str) needs { crucibled.win.Sys } { if (t.open.find_index { it => it.id == id }) is .Some(at) { t.remove(at) } }
+
+/// Nobody can reach those of a thread or a project that is gone. With `settled`, only what was meant for as long as the
+/// thread was not done ends.
+pub fn Terminals.close_in(mut t: Terminals, place: Place, settled: bool) needs { crucibled.win.Sys } {
+    let text = place.text()
+    while (t.open.find_index { it => (!settled || it.ends) && it.place.text() == text }) is .Some(at) { t.remove(at) }
+}
+
+/// The new list for the clients, if there is one.
+pub fn Terminals.news(mut t: Terminals) -> Option<str> {
+    let all = t.open.map { it => it.describe() }
+    let list = "[${std.text.join(all, ",")}]"
+    if list == t.list { return .None }
+    t.list = list.clone()
+    .Some(list)
+}
+
+priv fn Open.describe(o: Open) -> str {
+    let title = if o.screen.title == "" { o.name.clone() } else { short(o.screen.title) }
+    let code = if o.ended { std.json.encode(o.code) } else { "null" }
+    "{\"id\":\"${o.id}\",\"place\":${o.place.text()},\"title\":${std.json.encode(title)},\"ended\":${o.ended},\"code\":$code}"
+}
+
+/// The console of Windows names a shell by where it lies, `C:\WINDOWS\system32\cmd.exe`, and puts what runs in it behind
+/// that. The folders say nothing and take the room of the tab, so the name of the program stands for them.
+priv fn short(title: str) -> str {
+    let end = std.text.find_fold_from(title, ".exe", 0) catch { std.NotFound { .. } => return title.clone() }
+    let path = title[0..end]
+    let rest = title[end + 4..]
+    if rest.len() > 0 && !std.text.starts_with(rest, " ") { return title.clone() }
+    if !(path.len() > 1 && path.byte(1) == 0x3A || std.text.starts_with(path, "\\\\")) { return title.clone() }
+    let at = path.len()
+    while at > 0 && path.byte(at - 1) != 0x5C && path.byte(at - 1) != 0x2F { at -= 1 }
+    if at == 0 || at == path.len() { return title.clone() }
+    "${path[at..]}$rest"
+}
+
+/// What is kept of one for the next daemon.
+@derive(std.Json)
+priv struct Kept {
+    id: str,
+    @std.Json(raw) place: str,
+    name: str,
+    ends: bool,
+    folder: str,
+    environment: Vec<str>,
+    columns: u64,
+    rows: u64,
+    /// What makes a screen of this size show the same.
+    text: str,
+}
+
+priv fn Terminals.file(t: Terminals, id: str) -> str { "${t.folder}\\$id.json" }
+
+/// Has everything written down that changed since the last time.
+pub fn Terminals.keep(mut t: Terminals, now: u64) {
+    t.kept = now
+    for at in 0..t.open.len() {
+        if !t.open[at].changed { continue }
+        t.open[at].changed = false
+        let it = t.open[at]
+        let .Some(around) = it.returns else { continue }
+        let kept = Kept {
+            id: it.id.clone(), place: it.place.text(), name: it.name.clone(), ends: it.ends, folder: around.folder.clone(), environment: around.environment.clone(),
+            columns: it.screen.columns, rows: it.screen.rows, text: it.screen.replay().into_str_lossy(),
+        }
+        t.keeping.push((t.file(kept.id), .Some(std.json.encode(kept))))
+    }
+}
+
+/// Writes or deletes one of them. What was shown and the environment are nobody else's business.
+pub fn put(file: str, text: Option<str>) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let .Some(text) = text else {
+        std.sys.Fs.remove(file) catch { std.sys.IoError { .. } => () }
+        return
+    }
+    let file = crucibled.win.plain(file)
+    let folder = std.path.parent(file) catch { std.NotFound { .. } => return }
+    std.sys.Fs.make_dir_all(folder) catch { std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "$kind" } }
+    crucibled.private.write(file, std.bytes.of_str(text).view_of())?
+}
+
+/// Back to the first screen, the usual margins, letters and keys, and no mouse or pasted text for a program. New margins
+/// take the cursor to the top, so it is put back to where the text ends.
+priv const PLAIN: str = "\u{1b}[?1049l\u{1b}[?6l\u{1b}7\u{1b}[r\u{1b}8\u{1b}[0m\u{1b}(B\u{1b}[4l\u{1b}[?1l\u{1b}>\u{1b}[?7h\u{1b}[?25h\u{1b}[?1000l\u{1b}[?1002l\u{1b}[?1003l\u{1b}[?1004l\u{1b}[?1005l\u{1b}[?1006l\u{1b}[?2004l\u{1b}[0 q\u{1b}]2;\u{7}"
+
+/// Shows again what the daemon before kept and still belongs somewhere. One that cannot be read is left out.
+pub fn Terminals.bring_back(mut t: Terminals, engine: crucibled.engine.Engine, now: u64) needs { std.sys.Fs } {
+    let files = std.sys.Fs.list(t.folder) catch { std.sys.IoError { .. } => return }
+    for it in files {
+        let file = "${t.folder}\\${it.name}"
+        let kept: Option<Open> = try { t.read(std.sys.Fs.read_text(file)?, engine)? } catch {
+            std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => .None
+        }
+        if t.open.len() < MOST && move kept is .Some(it) {
+            it.started = now
+            t.insert(it)
+        } else { t.keeping.push((file, .None)) }
+    }
+    let _ = t.news()
+}
+
+priv fn Terminals.read(t: Terminals, text: str, engine: crucibled.engine.Engine) -> Option<Open> needs { std.sys.Fs } fails { std.json.Bad, std.Malformed } {
+    let Kept { id, place, name, ends, folder, environment, columns, rows, text } = std.json.decode<Kept>(text)?
+    let id = crucibled.model.id(id)?
+    let place = Place.read(std.json.Cursor.new(place))?
+    let belongs = match place {
+        .Thread { id } => engine.state.threads.get_view(id) is .Some(of) && of.it.state != .Archived,
+        .Project { id } => engine.state.projects.contains(id),
+        .Machine => true,
+    }
+    if !belongs || !is_folder(folder) { return .None }
+    let screen = crucibled.screen.Screen.new(columns, rows)
+    // The console believes that the screen is empty and draws from its top.
+    let _ = screen.feed(std.bytes.of_str("$text$PLAIN\u{1b}[$rows;1H${std.text.repeat("\r\n", rows)}\u{1b}[H").view_of())
+    .Some(Open {
+        id, place, name, started: 0, ends, returns: .Some(Around { folder, environment }), screen, console: .None, waits: true, typed: std.bytes.Bytes.new(), sent: 0,
+        changed: false, ended: false, code: .None, rests: .None, views: [], holder: .None,
+    })
+}
+
+/// Goes on with what happened to threads and projects.
+pub fn Terminals.follow(mut t: Terminals, mut engine: crucibled.engine.Engine, mut port: crucibled.win.Port, now: u64)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    for it in move std.mem.take(mut engine.fates) {
+        match it {
+            .Left { thread } => t.close_in(.Thread { id: thread.clone() }, false),
+            .Gone { project } => t.close_in(.Project { id: project.clone() }, false),
+            .Settled { thread } => {
+                t.close_in(.Thread { id: thread.clone() }, true)
+                if engine.last(thread) is .Some((project, folder, actions)) {
+                    for it in actions { t.by_itself(thread, Around.of(project, folder), .Once(it.clone()), mut engine, mut port, now) }
+                }
+            },
+            .Made { thread } => {
+                let Option.Some(place) = engine.known_place(thread) else { continue }
+                let around = Around.of(place.repository ?? place.folder.clone(), place.folder)
+                for it in engine.beside(thread) { t.by_itself(thread, around, .Action(it.clone()), mut engine, mut port, now) }
+            },
+        }
+    }
+}
+
+/// Starts an action that nobody asked for just now.
+priv fn Terminals.by_itself(mut t: Terminals, thread: str, around: Around, move starts: Starts, mut engine: crucibled.engine.Engine, mut port: crucibled.win.Port, now: u64)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    engine.ids.renew()
+    let around = Around { folder: around.folder.clone(), environment: around.environment.clone() }
+    let wish = Wish { id: engine.ids.next(), place: .Thread { id: thread.clone() }, around, size: ROOM, colors: .None }
+    t.begin(wish, starts, mut port, now) catch {
+        crucibled.Refusal { message, .. } => crucibled.log.note(engine.log, "thread $thread: an action did not start by itself: $message"),
+    }
+}
+
+/// Answers what a client asks about terminals. False if it is about something else.
+pub fn Terminals.ask(mut t: Terminals, client: u64, asked: crucibled.messages.Asked, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine, mut port: crucibled.win.Port, now: u64, mut out: std.bytes.Bytes) -> bool
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    let said = asked.message
+    match asked.call {
+        "open_terminal" => {
+            let id = crucibled.model.id(said.field("terminal")?.as_str()?)?
+            let place = Place.read(said.field("place")?)?
+            let size = (said.field("columns")?.as_u64()?, said.field("rows")?.as_u64()?)
+            let colors: Option<(u64, u64)> = .None
+            if said.opt_field("colors")? is .Some(it) {
+                let all = it.decode<Vec<Vec<u8>>>()?
+                if all.len() != 2 || all[0].len() != 3 || all[1].len() != 3 { fail std.Malformed { at: 0 } }
+                colors = .Some((color(all[0], 0), color(all[1], 0)))
+            }
+            let around = t.around(place, mut engine)?
+            let starts: Starts = .Shell
+            if said.opt_str("login")? is .Some(account) {
+                starts = .SignIn(agents.entrance(account, said.opt_str("server")?)?)
+            } else if said.opt_str("action")? is .Some(name) {
+                starts = .Action(engine.action(match place { .Thread { id } => .Some(id.clone()), _ => .None }, match place { .Project { id } => .Some(id.clone()), _ => .None }, name)?)
+            } else if said.opt_str("program")? is .Some(name) { starts = .Program(t.named(name)?) }
+            t.begin(Wish { id, place, around, size, colors }, starts, mut port, now)?
+        },
+        "close_terminal" => t.close(crucibled.model.id(said.field("terminal")?.as_str()?)?),
+        "watch_terminal" => t.watch(crucibled.model.id(said.field("terminal")?.as_str()?)?, client, said.field("channel")?.as_u64()?.to_u32(), mut port)?,
+        "unwatch_terminal" => t.leave(client, .Some(said.field("channel")?.as_u64()?.to_u32())),
+        "programs" => {
+            let l = crucibled.messages.Letter.reply(mut out, asked.id, "programs")
+            l.w.key("programs")
+            l.w.begin_array()
+            for it in t.programs() {
+                l.w.begin_object()
+                l.w.field_str("id", it.id)
+                l.w.field_str("name", it.name)
+                l.w.field_bool("agent", it.agent)
+                l.w.end_object()
+            }
+            l.w.end_array()
+            l.respond(mut out)
+            return true
+        },
+        _ => return false,
+    }
+    crucibled.messages.Letter.reply(mut out, asked.id, "done").respond(mut out)
+    true
+}
+
+/// Where a terminal of this place starts.
+priv fn Terminals.around(t: Terminals, place: Place, mut engine: crucibled.engine.Engine) -> Around
+    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let around = match place {
+        .Thread { id } => {
+            let it = engine.place_of(id)?
+            Around.of(it.repository ?? it.folder.clone(), it.folder)
+        },
+        .Project { id } => {
+            let it = engine.project_place(id)?
+            Around.of(it.folder, it.folder)
+        },
+        .Machine => Around { folder: t.home.clone(), environment: [] },
+    }
+    if !is_folder(around.folder) { fail crucibled.Refusal.because(.NoFolder) }
+    around
+}
+
+pub fn is_folder(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.kind == .Dir } catch { std.sys.IoError { .. } => false } }

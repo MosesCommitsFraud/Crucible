@@ -1,6 +1,6 @@
 # Third-party notices
 
-Parts of Crucible are based on the following work. Libraries from crates.io are listed in `Cargo.lock`.
+Parts of Crucible are based on the following work. Libraries from crates.io are listed in `Cargo.lock`, those from Blood in `blood/package.lock`.
 
 ## RuneBench
 
@@ -329,3 +329,35 @@ What draws formulas comes with Rune as a module that runs in a sandbox. It holds
 ## Logos of the agents
 
 The logos of Claude, OpenAI, Anthropic, OpenRouter, Ollama, OpenCode, fx, Grok, Kiro, Antigravity, Pi and Meta in `ui/theme/src/icons.rs` are trademarks of their owners. Crucible shows them only to say which agent or service is meant. It belongs to none of them and is not endorsed by them. The outlines are those of [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0) for Claude, OpenAI, Anthropic, OpenRouter and Ollama, and of [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT, Copyright (c) 2023 LobeHub) for OpenCode and Antigravity. The sign of 1Password in `ui/theme/src/programs.rs` is a trademark of AgileBits, is only shown for its accounts, and comes from Simple Icons as DevBench has it. Those of fx, Grok, Kiro, Pi and Meta come from T3 Code, scaled to the size of the others. The penguin of Linux in the same file is that of Simple Icons too, and stands for a computer with Linux.
+
+## unicode-width
+
+The table in `blood/src/widths.blood` is made from [unicode-width](https://github.com/unicode-rs/unicode-width) 0.2.3, which is under the MIT License or Apache License 2.0.
+
+```text
+Copyright (c) 2015 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```

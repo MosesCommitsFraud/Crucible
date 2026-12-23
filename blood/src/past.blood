@@ -1,0 +1,262 @@
+/// What was committed, and what the work in a folder is compared to.
+namespace crucibled.past
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Logged {
+    pub id: str,
+    pub title: str,
+    pub author: str,
+    /// As the author dated it.
+    pub at: u64,
+    /// The branches and tags that point at it, as Git names them.
+    @std.Json(omit_empty: true, default: true) pub refs: Vec<str>,
+    /// The commits it follows on, the first one first. A merge has more than one.
+    @std.Json(omit_empty: true, default: true) pub parents: Vec<str>,
+}
+
+/// What [[logged]] reads.
+priv const FORMAT: str = "--format=%H%x1f%s%x1f%an%x1f%at%x1f%D%x1f%P%x1e"
+
+/// The parts of each entry in a log, `count` of them.
+priv fn entries(log: str, count: u64) -> Vec<Vec<str>> {
+    let found: Vec<Vec<str>> = []
+    for entry in std.text.split(log, "\x1e") {
+        let fields = std.text.splitn(std.text.trim_start(entry), "\x1f", count)
+        if fields.len() == count { found.push(fields) }
+    }
+    found
+}
+
+priv fn logged(log: str) -> Vec<Logged> {
+    let found: Vec<Logged> = []
+    for it in entries(log, 6) {
+        let refs: Vec<str> = []
+        for name in std.text.split(it[4], ", ") {
+            let name = std.text.trim(name)
+            let name = crucibled.repository.below(name, "HEAD -> ") ?? name
+            let name = crucibled.repository.below(name, "tag: ") ?? name
+            if name != "" && name != "HEAD" { refs.push(name.clone()) }
+        }
+        found.push(Logged {
+            id: it[0].clone(), title: it[1].clone(), author: it[2].clone(), at: crucibled.git.number(it[3]) * 1000, refs,
+            parents: std.text.split_whitespace(it[5]),
+        })
+    }
+    found
+}
+
+pub fn has_commit(folder: str) -> bool needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    crucibled.git.holds(folder, ["rev-parse", "--verify", "--quiet", "HEAD"])?
+}
+
+/// Nobody looks through more.
+priv const COMMITS: u64 = 200
+
+/// The commits of what is checked out, the newest first, or those that changed one file, under all of its names. A
+/// repository without commits has none.
+pub fn history(folder: str, file: Option<str>) -> Vec<Logged> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    if !has_commit(folder)? { return [] }
+    let arguments: Vec<str> = ["log", FORMAT, "--max-count=$COMMITS"]
+    if file is .Some(_) { arguments.push("--follow") }
+    arguments.append_move(["HEAD", "--"])
+    if file is .Some(it) { arguments.push(it.clone()) }
+    logged(crucibled.git.run(folder, arguments)?.whole_text()?)
+}
+
+/// A step of the branch: the commit it was at before, and what Git says it was.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Step { pub before: str, pub what: str, pub at: u64 }
+
+/// The newest steps of the branch that is checked out, those that can be undone.
+pub fn steps(folder: str) -> Vec<Step> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let .Some(branch) = branch(folder)? else { return [] }
+    // One more, for the state before the oldest.
+    let log = crucibled.git.run(folder, ["reflog", "show", "--format=%H%x1f%gs%x1f%ct%x1e", "--max-count=31", branch, "--"])?
+    // A branch without steps yet has no log.
+    if !log.went() { return [] }
+    let all = entries(log.whole_text()?, 3)
+    let steps: Vec<Step> = []
+    let i = 1u64
+    while i < all.len() {
+        steps.push(Step { before: all[i][0].clone(), what: all[i - 1][1].clone(), at: crucibled.git.number(std.text.trim(all[i - 1][2])) * 1000 })
+        i += 1
+    }
+    steps
+}
+
+/// The branch that is checked out, if one is.
+pub fn branch(folder: str) -> Option<str> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    crucibled.git.found(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"])?
+}
+
+/// Lines in a row that one commit last changed.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Blamed {
+    pub commit: str,
+    pub title: str,
+    pub author: str,
+    pub at: u64,
+    /// The number of its first line, from 1.
+    pub first: u64,
+    pub lines: Vec<str>,
+}
+
+pub struct Blame { pub chunks: Vec<Blamed>, pub cut: bool }
+
+/// Nobody reads more lines of a file.
+priv const LINES: u64 = 5000
+
+/// Which commit last changed each line of a file as it is in the last commit.
+pub fn blame(folder: str, file: str) -> Blame needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let said = crucibled.git.run(folder, ["blame", "--porcelain", "HEAD", "--", file.clone()])?.whole_text()?
+    let blame = Blame { chunks: [], cut: false }
+    // Git says what a commit is only the first time it comes.
+    let known: std.Map<str, (str, str, u64)> = std.Map.new()
+    let commit = ""
+    let (number, count) = (0u64, 0u64)
+    for line in crucibled.git.lines(said) {
+        if crucibled.repository.below(line, "\t") is .Some(content) {
+            if count == LINES {
+                blame.cut = true
+                break
+            }
+            count += 1
+            let last = blame.chunks.len()
+            if last > 0 && blame.chunks[last - 1].commit == commit && blame.chunks[last - 1].first + blame.chunks[last - 1].lines.len() == number {
+                blame.chunks[last - 1].lines.push(content)
+            } else {
+                let (title, author, at) = known.get_cloned(commit) ?? ("", "", 0u64)
+                blame.chunks.push(Blamed { commit: commit.clone(), title, author, at: at * 1000, first: number, lines: [content] })
+            }
+            continue
+        }
+        let (key, rest) = crucibled.git.cut(line, " ") ?? (line.clone(), "")
+        if key.len() == 40 && crucibled.git.is_id(key) {
+            commit = key
+            let words = std.text.split(rest, " ")
+            number = if words.len() > 1 { crucibled.git.number(words[1]) } else { number + 1 }
+            if !known.contains(commit) { known.insert(commit.clone(), ("", "", 0u64)) }
+            continue
+        }
+        if key != "summary" && key != "author" && key != "author-time" { continue }
+        let .Some((title, author, at)) = known.get_cloned(commit) else { continue }
+        if key == "summary" { title = rest } else if key == "author" { author = rest } else { at = crucibled.git.number(rest) }
+        known.insert(commit.clone(), (title, author, at))
+    }
+    blame
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Named { pub name: str, pub kind: str }
+
+/// The branches, the branches of servers and the tags, the newest first within each kind.
+pub fn names(folder: str) -> Vec<Named> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let places = [("refs/heads", "branch"), ("refs/remotes", "remote"), ("refs/tags", "tag")]
+    let calls: Vec<Vec<str>> = []
+    for (place, _) in places { calls.push(["for-each-ref", "--sort=-creatordate", "--format=%(refname:short)", place.clone()]) }
+    let listed = crucibled.git.all(folder, calls)?
+    let names: Vec<Named> = []
+    for i in 0..3u64 {
+        for name in crucibled.git.lines(listed[i].text()?) {
+            // What a server's HEAD points to is another of its branches.
+            if name != "" && !std.text.ends_with(name, "/HEAD") { names.push(Named { name: name.clone(), kind: places[i].1.clone() }) }
+        }
+    }
+    names
+}
+
+/// The commit a name or an id stands for. None if there is none, and for anything Git would take as an option.
+pub fn resolve(folder: str, name: str) -> Option<str> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    if name == "" || std.text.starts_with(name, "-") { return .None }
+    let found = crucibled.git.found(folder, ["rev-parse", "--verify", "--quiet", "--end-of-options", "$name^{commit}"])?
+    if found is .Some(id) && id != "" { .Some(id) } else { .None }
+}
+
+/// All files of a commit, from the top of the repository.
+pub fn files_at(folder: str, commit: str) -> crucibled.files.Files needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    crucibled.files.Files.of(crucibled.git.names(crucibled.git.run(folder, ["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit.clone()])?.whole_text()?))
+}
+
+/// What a file holds in a commit. None if it has no such file. A folder or a submodule holds no bytes of its own.
+pub fn file_at(folder: str, commit: str, path: str) -> Option<std.bytes.Bytes> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let .Some(entry) = crucibled.keep.Entry.of(folder, commit, path)? else { return .None }
+    if entry.is_file() { .Some(entry.content(folder)?) } else { .None }
+}
+
+/// Where the changes in a folder start.
+pub struct Base {
+    /// The branch, as it is known here. None if the changes are those since the last commit.
+    pub name: Option<str>,
+    /// The commit both have in common.
+    pub commit: str,
+}
+
+/// The commit of a branch here or on a server, if there still is such a branch.
+pub fn tip(repository: str, branch: str) -> Option<str> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let ran = crucibled.git.all(repository, [
+        ["rev-parse", "--verify", "--quiet", "refs/heads/$branch^{commit}"], ["rev-parse", "--verify", "--quiet", "refs/remotes/$branch^{commit}"],
+    ])?
+    for it in ran { if it.went() { return .Some(it.text()?) } }
+    .None
+}
+
+/// Compares to the branch `against`. Without one, a worktree is compared to the branch `start` that it began at, or to
+/// what its `repository` is on, and a folder of its own to the usual branch of its server.
+pub fn base(folder: str, repository: Option<str>, start: Option<str>, against: Option<str>) -> Base needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    if against is .Some(name) {
+        let .Some(commit) = tip(folder, name)? else { fail crucibled.Refusal.because(.NoBranch) }
+        let .Some(commit) = common(folder, commit)? else { fail crucibled.git.trouble("$name has no commit in common") }
+        return Base { name: .Some(name.clone()), commit }
+    }
+    if repository is .Some(repository) {
+        let known: Option<str> = if start is .Some(it) { tip(repository, it)? } else { .None }
+        let name = if known is .Some(_) { start.clone() } else { branch(repository)? }
+        let began = known ?? crucibled.git.said(repository, ["rev-parse", "HEAD"])?
+        return Base { name, commit: crucibled.git.said(folder, ["merge-base", "HEAD", began])? }
+    }
+    let since_commit = Base { name: .None, commit: "HEAD" }
+    let ran = crucibled.git.all(folder, [
+        ["symbolic-ref", "--quiet", "--short", "HEAD"], crucibled.remote.asked(), ["for-each-ref", "--format=%(refname)%09%(symref)", "refs/remotes"],
+    ])?
+    if !ran[0].went() { return since_commit }
+    let .Some(server) = crucibled.remote.Settings.read(ran[1])?.of(ran[0].text()?) else { return since_commit }
+    let .Some(name) = crucibled.repository.Known.read(ran[2].text()?).usual_of(server) else { return since_commit }
+    if common(folder, "refs/remotes/$server/$name")? is .Some(commit) { Base { name: .Some("$server/$name"), commit } } else { since_commit }
+}
+
+/// The commit that what is checked out and `other` both have, if they have one.
+priv fn common(folder: str, other: str) -> Option<str> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    crucibled.git.found(folder, ["merge-base", "HEAD", other.clone()])?
+}
+
+/// What the changes of a thread are compared to, and which of them can be looked at by themselves.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Compared {
+    pub head: Option<str>,
+    pub base: Option<str>,
+    pub commits: Vec<Logged>,
+    /// There are older ones.
+    pub more: bool,
+    /// The turns whose beginning and end were kept.
+    pub turns: Vec<str>,
+}
+
+/// Nobody looks through more commits than this in a menu.
+priv const MENU: u64 = 100
+
+pub fn compared(folder: str, thread: str, base: Base) -> Compared needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let of = "${crucibled.keep.PREFIX}$thread/"
+    let ran = crucibled.git.all(folder, [
+        ["symbolic-ref", "--quiet", "--short", "HEAD"], ["log", FORMAT, "--max-count=${MENU + 1}", "${base.commit}..HEAD", "--"],
+        ["for-each-ref", "--sort=committerdate", "--format=%(refname)", of.clone()],
+    ])?
+    let commits = logged(ran[1].whole_text()?)
+    let more = commits.len() > MENU
+    if more { commits.truncate(MENU) }
+    let turns: Vec<str> = []
+    for name in crucibled.git.lines(ran[2].text()?) {
+        // One that still runs has no end yet.
+        if std.text.ends_with(name, "/end") && crucibled.repository.below(name, of) is .Some(it) { turns.push(it[0..it.len() - 4].clone()) }
+    }
+    Compared { head: if ran[0].went() { .Some(ran[0].text()?) } else { .None }, base: base.name.clone(), commits, more, turns }
+}

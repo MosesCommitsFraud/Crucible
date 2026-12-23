@@ -1,0 +1,141 @@
+/// A connection to a VNC server: a program that passes everything on, or a socket. The daemon signs in to it where it
+/// has to.
+namespace crucibled.links
+
+@derive(Copy, std.Eq, std.Show)
+pub enum State { Joining, Signing, Open, Over }
+
+pub struct Link {
+    pub state: State,
+    /// Why it is over before it was open.
+    pub refused: Option<str>,
+    /// One of these two has the only one.
+    priv programs: Vec<crucibled.win.Process>,
+    priv sockets: Vec<crucibled.win.Pipe>,
+    priv sign: crucibled.vnc.SignIn,
+    /// What the server is still to be told, from `sent` on.
+    priv typed: std.bytes.Bytes,
+    priv sent: u64,
+    /// Nothing is being read.
+    pub rests: bool,
+}
+
+priv fn Link.new(state: State, password: Option<str>) -> Link {
+    Link { state, refused: .None, programs: [], sockets: [], sign: crucibled.vnc.SignIn.new(password), typed: std.bytes.Bytes.new(), sent: 0, rests: true }
+}
+
+/// Starts a program whose input and output are the connection, and signs in.
+pub fn Link.program(mut port: crucibled.win.Port, line: str, password: Option<str>, folder: str, environment: Vec<str>) -> Link needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
+    let l = Link.new(.Signing, password)
+    let program = crucibled.win.Process.start(mut port, line, folder, environment)?
+    // Nobody wants to know, but it may not wait for that.
+    if !program.errors.read() { program.errors.close() }
+    l.programs.push(program)
+    l.read()
+    l
+}
+
+/// Connects to a server, and leaves the signing in to whoever looks at it.
+pub fn Link.socket(mut port: crucibled.win.Port, address: Vec<u8>, to: u16) -> Link needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
+    let l = Link.new(.Joining, .None)
+    l.sockets.push(crucibled.win.Pipe.reach(mut port, address, to)?)
+    l
+}
+
+/// Looks whether the server took the connection, for nothing arrives then.
+pub fn Link.look(mut l: Link) needs { crucibled.win.Sys } {
+    if l.state != .Joining { return }
+    let .Some(joined) = l.sockets[0].joined() else { return }
+    if !joined { return l.end("No connection could be made because the target machine actively refused it. (os error 10061)") }
+    l.state = .Open
+}
+
+priv fn Link.end(mut l: Link, why: str) {
+    if l.state == .Over { return }
+    if l.state != .Open { l.refused = .Some(why.clone()) }
+    l.state = .Over
+}
+
+/// Reads on.
+pub fn Link.read(mut l: Link) needs { crucibled.win.Sys } {
+    if !l.rests || l.state == .Over { return }
+    l.rests = false
+    if !(if l.programs.len() > 0 { l.programs[0].output.read() } else { l.sockets[0].read() }) { l.hung_up() }
+}
+
+priv fn Link.hung_up(mut l: Link) {
+    l.sign.ended()
+    let why = if l.sign.refused is .Some(why) { why.clone() } else { "" }
+    l.end(why)
+}
+
+/// Tells the server something.
+pub fn Link.say(mut l: Link, bytes: [u8]) needs { crucibled.win.Sys } {
+    l.typed.push_bytes(bytes)
+    l.write()
+}
+
+priv fn Link.write(mut l: Link) needs { crucibled.win.Sys } {
+    if l.sent == l.typed.len() {
+        l.typed.clear()
+        l.sent = 0
+        return
+    }
+    // If that is no longer possible, its output says so.
+    if l.programs.len() > 0 {
+        if !l.programs[0].input.is_writing() && l.programs[0].input.is_open() { let _ = l.programs[0].input.write(l.typed.view_range(l.sent, l.typed.len())) }
+    } else if !l.sockets[0].is_writing() && l.sockets[0].is_open() { let _ = l.sockets[0].write(l.typed.view_range(l.sent, l.typed.len())) }
+}
+
+pub fn Link.has(l: Link, it: crucibled.win.Arrival) -> bool { if l.programs.len() > 0 { l.programs[0].has(it) } else { l.sockets.len() > 0 && l.sockets[0].key == it.key } }
+
+/// Takes in something that arrived. What the screen says is added to `into`, and nothing more is read before [[read]].
+pub fn Link.arrived(mut l: Link, it: crucibled.win.Arrival, mut into: std.bytes.Bytes) needs { crucibled.win.Sys } {
+    let is_program = l.programs.len() > 0
+    if is_program && it.key == l.programs[0].errors.key {
+        if !(l.programs[0].errors.done(it) is .Read { .. }) || !l.programs[0].errors.read() { l.programs[0].errors.close() }
+        return
+    }
+    // Its output says the same.
+    if is_program && it.key == l.programs[0].key { return }
+    let is_input = is_program && it.key == l.programs[0].input.key
+    let done = if is_input { l.programs[0].input.done(it) } else if is_program { l.programs[0].output.done(it) } else { l.sockets[0].done(it) }
+    match done {
+        .Written { bytes } => {
+            l.sent += bytes
+            l.write()
+        },
+        .Read { bytes } => {
+            l.rests = true
+            if l.state == .Signing { l.signs(bytes, mut into) } else if is_program { l.programs[0].output.take(bytes, mut into) } else { l.sockets[0].take(bytes, mut into) }
+        },
+        .Ended => if !is_input { l.hung_up() },
+    }
+}
+
+priv fn Link.signs(mut l: Link, bytes: u64, mut into: std.bytes.Bytes) needs { crucibled.win.Sys } {
+    l.programs[0].output.take(bytes, mut l.sign.said)
+    let out = std.bytes.Bytes.new()
+    l.sign.go_on(mut out)
+    if out.len() > 0 { l.say(out.view_of()) }
+    if l.sign.refused is .Some(why) { return l.end(why) }
+    if !l.sign.is_open { return l.read() }
+    l.state = .Open
+    into.push_bytes(l.sign.said.view_of())
+    l.sign.said.clear()
+}
+
+/// It took too long.
+pub fn Link.give_up(mut l: Link) { l.end("the screen did not answer") }
+
+/// Nobody looks at it any more. What was begun still arrives.
+pub fn Link.close(mut l: Link) needs { crucibled.win.Sys } {
+    l.state = .Over
+    if l.programs.len() > 0 { l.programs[0].close() } else { l.sockets[0].close() }
+}
+
+pub fn Link.forget(mut l: Link, it: crucibled.win.Arrival) needs { crucibled.win.Sys } {
+    if l.programs.len() > 0 { l.programs[0].forget(it) } else { let _ = l.sockets[0].done(it) }
+}
+
+pub fn Link.is_gone(l: Link) -> bool { if l.programs.len() > 0 { l.programs[0].is_gone() } else { l.sockets[0].is_gone() } }

@@ -1,0 +1,65 @@
+/// The language of agents that speak the Agent Client Protocol. As in Rust (`crates/acp`). This is what the rest of the
+/// daemon sees of it, beside [[Acp]], which translates in a session, and [[Asking]], which asks for one thing apart from
+/// any.
+namespace crucibled.acp
+
+pub fn arguments(kind: crucibled.speech.Kind, start: crucibled.speech.Start, spec: crucibled.speech.Spec) -> Vec<str> { speaks(kind, start, spec.mode) }
+
+/// What it finds in its environment besides the usual, as `NAME=value`.
+pub fn environment(kind: crucibled.speech.Kind, start: crucibled.speech.Start, spec: crucibled.speech.Spec) -> Vec<str> { usual_environment(kind) }
+
+pub fn Acp.new(kind: crucibled.speech.Kind, start: crucibled.speech.Start, found: crucibled.speech.Found, spec: crucibled.speech.Spec) -> Acp {
+    Acp.of(Agent.new(kind, start, note(found, "keyed") != ""), spec)
+}
+
+/// Whether the last words of a program that ended mean that it does not have the session to continue.
+pub fn is_lost(said: str) -> bool { crucibled.speech.is_gone(said) }
+
+pub fn undetected(kind: crucibled.speech.Kind) -> crucibled.speech.Found {
+    let it = crucibled.speech.Found.new()
+    it.modes = match kind {
+        .Fx => [.Supervised, .Automatic, .Full],
+        .Kiro => [.Supervised, .Full],
+        .Acp => [.Supervised, .AcceptEdits, .Full],
+        _ => [.Supervised, .AcceptEdits, .Automatic, .Full],
+    }
+    it
+}
+
+/// What it is asked about itself next, if anything.
+pub fn ask(kind: crucibled.speech.Kind, start: crucibled.speech.Start, stage: u64, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> { looked(kind, start, stage, found) }
+/// All that it said to a question.
+pub fn told(kind: crucibled.speech.Kind, start: crucibled.speech.Start, stage: u64, said: str, mut found: crucibled.speech.Found) { answered(kind, stage, said, mut found) }
+/// A line of what it says to one, or nothing when the time is up that was asked for. True once enough is known.
+pub fn hear(kind: crucibled.speech.Kind, start: crucibled.speech.Start, stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool {
+    if stage == crucibled.speech.LEAVING { leaving(kind, start, line, mut found, mut out) } else { hears_out(kind, start, stage, line, mut found, mut out) }
+}
+
+/// What it is started with in a terminal to sign the user in. One that was added says so itself, if it can.
+pub fn sign_in(kind: crucibled.speech.Kind, start: crucibled.speech.Start, found: crucibled.speech.Found) -> Option<Vec<str>> {
+    match kind {
+        .Antigravity => .Some(["acp", "--login"]),
+        .Acp => {
+            let hello = parsed(note(found, "hello"))
+            let .Some((arguments, _)) = terminal(start, hello.root()) else { return .None }
+            .Some(arguments)
+        },
+        _ => .Some(["login"]),
+    }
+}
+
+/// What it finds in its environment then besides the usual.
+pub fn sign_in_environment(start: crucibled.speech.Start, found: crucibled.speech.Found) -> Vec<str> {
+    let hello = parsed(note(found, "hello"))
+    let .Some((_, variables)) = terminal(start, hello.root()) else { return [] }
+    variables.map { it => "${it.0}=${it.1}" }
+}
+
+/// How it is asked to forget the login.
+pub fn leave(kind: crucibled.speech.Kind, start: crucibled.speech.Start, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> {
+    if kind == .Kiro { return .Some(crucibled.speech.Question.of(["logout"])) }
+    if kind == .Acp && note(found, "leaves") != "" { .Some(greeted(kind, start)) } else { .None }
+}
+
+/// What its files and its environment say before it is asked.
+pub fn look(kind: crucibled.speech.Kind, start: crucibled.speech.Start, place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } { look_around(kind, start, place, mut found) }

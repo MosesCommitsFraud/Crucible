@@ -1,0 +1,222 @@
+/// What windows send to a page they watch, and what they get of it. As in Rust (`crates/proto/src/pages.rs`).
+namespace crucibled.browser
+
+/// Which logins a browser has.
+@derive(std.Eq)
+pub enum Cookies {
+    /// Every project keeps its own ones.
+    Usual,
+    /// None, and nothing stays once the browser stops.
+    Incognito,
+    /// The same ones in all projects.
+    Named(str),
+}
+
+pub fn Cookies.read(it: std.json.Cursor) -> Cookies fails { std.json.Bad, std.Malformed } {
+    if it.kind()? == .Object { return .Named(crucibled.model.id(it.field("named")?.as_str()?)?) }
+    match it.as_str()? {
+        "usual" => .Usual,
+        "incognito" => .Incognito,
+        _ => fail std.Malformed { at: 0 },
+    }
+}
+
+/// What the user does to a watched page. Sizes and places are in points of the page.
+@derive(std.Eq)
+pub enum Input {
+    Move { x: f64, y: f64 },
+    Press { x: f64, y: f64, button: str, clicks: u64, modifiers: u64 },
+    Release { x: f64, y: f64, button: str, clicks: u64, modifiers: u64 },
+    Wheel { x: f64, y: f64, dx: f64, dy: f64 },
+    Write { text: str },
+    Key { key: str, code: str, number: u64, modifiers: u64 },
+    Size { width: u64, height: u64, scale: f64, mobile: bool },
+    Scheme { dark: Option<bool> },
+    Go { url: str },
+    /// Such as `back` and `reload_all`.
+    Plain(str),
+    Forget { cookies: bool },
+    Answer(Answer),
+    Choose { id: u64, at: u64 },
+    Keep { id: str },
+    Shoot,
+    Film { on: bool },
+    Find { words: str, back: bool, on: bool },
+}
+
+/// What the user says to something that a page waits for.
+@derive(std.Eq)
+pub struct Answer { pub id: u64 = 0, pub accept: bool = false, pub text: str = "", pub password: str = "", pub files: Vec<Given> = [] }
+
+/// A file for a page: one that is here, or one that comes with it.
+@derive(std.Eq)
+pub enum Given { Here(str), Sent { name: str, data: Vec<u8> } }
+
+/// As precise as the windows are.
+priv fn place(it: std.json.Cursor, name: str) -> f64 fails { std.json.Bad } { it.field(name)?.as_f64()?.to_f32().to_f64() }
+
+priv fn within(it: std.json.Cursor, name: str, most: u64) -> u64 fails { std.json.Bad, std.Malformed } {
+    let found = it.field(name)?.as_u64()?
+    if found > most { fail std.Malformed { at: 0 } }
+    found
+}
+
+priv fn modifiers(it: std.json.Cursor) -> u64 fails { std.json.Bad, std.Malformed } {
+    if it.opt_field("modifiers")? is .None { 0 } else { within(it, "modifiers", 255)? }
+}
+
+priv fn button(it: std.json.Cursor) -> str fails { std.json.Bad, std.Malformed } {
+    let named = it.field("button")?.as_str()?
+    if named != "none" && named != "left" && named != "middle" && named != "right" { fail std.Malformed { at: 0 } }
+    named
+}
+
+/// Nothing for what this version does not know.
+pub fn Input.read(bytes: [u8]) -> Option<Input> {
+    try {
+        let _ = std.json.Doc.parse_bytes(bytes)?
+        .Some(input_of(std.json.Cursor.new(bytes))?)
+    } catch { std.json.Bad { .. } | std.Malformed { .. } => .None }
+}
+
+priv fn input_of(it: std.json.Cursor) -> Input fails { std.json.Bad, std.Malformed } {
+    let kind = it.field("input")?.as_str()?
+    match kind {
+        "move" => .Move { x: place(it, "x")?, y: place(it, "y")? },
+        "press" => .Press { x: place(it, "x")?, y: place(it, "y")?, button: button(it)?, clicks: within(it, "clicks", 255)?, modifiers: modifiers(it)? },
+        "release" => .Release { x: place(it, "x")?, y: place(it, "y")?, button: button(it)?, clicks: within(it, "clicks", 255)?, modifiers: modifiers(it)? },
+        "wheel" => .Wheel { x: place(it, "x")?, y: place(it, "y")?, dx: place(it, "dx")?, dy: place(it, "dy")? },
+        "write" => .Write { text: it.field("text")?.as_str()? },
+        "key" => .Key { key: it.field("key")?.as_str()?, code: it.field("code")?.as_str()?, number: within(it, "number", 4_294_967_295)?, modifiers: within(it, "modifiers", 255)? },
+        "size" => .Size {
+            width: within(it, "width", 4_294_967_295)?, height: within(it, "height", 4_294_967_295)?, scale: place(it, "scale")?, mobile: it.opt_bool("mobile")? ?? false,
+        },
+        "scheme" => .Scheme { dark: it.opt_bool("dark")? },
+        "go" => .Go { url: it.field("url")?.as_str()? },
+        "back" | "forward" | "reload" | "reload_all" | "stop" => .Plain(kind),
+        "forget" => .Forget { cookies: it.field("cookies")?.as_bool()? },
+        "answer" => .Answer(answer(it)?),
+        "choose" => .Choose { id: it.field("id")?.as_u64()?, at: within(it, "at", 4_294_967_295)? },
+        "keep" => .Keep { id: it.field("id")?.as_str()? },
+        "shoot" => .Shoot,
+        "film" => .Film { on: it.field("on")?.as_bool()? },
+        "find" => .Find { words: it.field("words")?.as_str()?, back: it.opt_bool("back")? ?? false, on: it.opt_bool("on")? ?? false },
+        _ => fail std.Malformed { at: 0 },
+    }
+}
+
+priv fn answer(it: std.json.Cursor) -> Answer fails { std.json.Bad, std.Malformed } {
+    let files: Vec<Given> = []
+    if it.opt_field("files")? is .Some(all) {
+        while all.next_elem()? is .Some(one) {
+            match one.field("from")?.as_str()? {
+                "here" => files.push(.Here(one.field("path")?.as_str()?)),
+                "sent" => {
+                    let data = std.enc.base64_decode_vec(one.field("data")?.as_str()?, .Standard)?
+                    files.push(.Sent { name: one.field("name")?.as_str()?, data })
+                },
+                _ => fail std.Malformed { at: 0 },
+            }
+        }
+    }
+    Answer {
+        id: it.opt_u64("id")? ?? 0, accept: it.opt_bool("accept")? ?? false, text: it.opt_str("text")? ?? "", password: it.opt_str("password")? ?? "", files,
+    }
+}
+
+/// How an agent wants a tab to look. What is not said stays.
+@derive(std.Eq)
+pub struct Wish { pub size: Option<(u64, u64)> = Option.None, pub fill: bool = false, pub colors: Option<str> = Option.None }
+
+/// What `later` says replaces what was wished before.
+fn Wish.add(mut w: Wish, later: Wish) {
+    if later.size is .Some(_) || later.fill {
+        w.size = later.size
+        w.fill = later.fill
+    }
+    if later.colors is .Some(it) { w.colors = .Some(it.clone()) }
+}
+
+fn Wish.write(w: Wish) -> str {
+    let size = if w.size is .Some((wide, high)) { "[$wide,$high]" } else { "null" }
+    "{\"size\":$size,\"fill\":${w.fill},\"colors\":${std.json.encode(w.colors)}}"
+}
+
+/// What a page waits for.
+@derive(std.Eq)
+pub enum Asking { Alert, Confirm, Prompt { written: str }, Leave, Login { proxy: bool, realm: str }, Files { many: bool, accept: str } }
+
+fn Asking.write(a: Asking, id: u64, text: str) -> str {
+    let what = match a {
+        .Alert => "\"alert\"",
+        .Confirm => "\"confirm\"",
+        .Prompt { written } => "\"prompt\",\"written\":${std.json.encode(written)}",
+        .Leave => "\"leave\"",
+        .Login { proxy, realm } => "\"login\",\"proxy\":$proxy,\"realm\":${std.json.encode(realm)}",
+        .Files { many, accept } => "\"files\",\"many\":$many,\"accept\":${std.json.encode(accept)}",
+    }
+    "{\"id\":$id,\"text\":${std.json.encode(text)},\"asks\":$what}"
+}
+
+/// A tab as the clients know it.
+@derive(std.Eq, std.Json)
+pub struct Tab {
+    pub id: str,
+    pub url: str,
+    pub title: str,
+    @std.Json(omit_empty: true) pub opener: Option<str> = Option.None,
+}
+
+/// What a frame for a window begins with.
+const PICTURE: u8 = 0
+const PAGE: u8 = 1
+const TABS: u8 = 2
+const SAID: u8 = 3
+const LOADED: u8 = 4
+const ASKS: u8 = 5
+const CHOICES: u8 = 6
+const COPIED: u8 = 7
+const DOWNLOADED: u8 = 8
+const PIECE: u8 = 9
+const OPENED: u8 = 10
+const AGENT: u8 = 11
+const WISH: u8 = 12
+const FOUND: u8 = 13
+const ICON: u8 = 14
+const FOUND_AT: u8 = 15
+const TAKEN: u8 = 16
+
+fn framed(kind: u8, value: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(value.len() + 1)
+    out.push_byte(kind)
+    out.push_str(value)
+    out
+}
+
+/// A number as the shortest text that means it, without a fraction where there is none.
+fn plain(it: f64) -> str {
+    if it == it.floor() && it.abs() < 1.0e15 { "${it.to_i64()}" } else { "${it.to_f32()}" }
+}
+
+test "what a window sends is read, and what nobody knows is left out" {
+    assert Input.read(r#"{"input":"move","x":20,"y":7.5}"#) == Option.Some(Input.Move { x: 20.0, y: 7.5 })
+    assert Input.read(r#"{"input":"press","x":1,"y":2,"button":"left","clicks":1}"#) == Option.Some(Input.Press { x: 1.0, y: 2.0, button: "left", clicks: 1, modifiers: 0 })
+    assert Input.read(r#"{"input":"press","x":1,"y":2,"button":"left","clicks":300}"#) == Option.None
+    assert Input.read(r#"{"input":"scheme","dark":null}"#) == Option.Some(Input.Scheme { dark: .None })
+    assert Input.read(r#"{"input":"reload_all"}"#) == Option.Some(Input.Plain("reload_all"))
+    assert Input.read(r#"{"input":"answer","files":[{"from":"sent","name":"a","data":"aGk="}]}"#) == Option.Some(Input.Answer(Answer { files: [.Sent { name: "a", data: [104, 105] }] }))
+    assert Input.read(r#"{"input":"answer","files":[{"from":"sent","name":"a","data":"?"}]}"#) == Option.None
+    assert Input.read(r#"{"input":"dance"}"#) == Option.None && Input.read("no") == Option.None
+}
+
+test "a later wish replaces only what it says" {
+    let wish = Wish { size: .Some((390, 700)) }
+    wish.add(Wish { colors: .Some("dark") })
+    assert wish.write() == r#"{"size":[390,700],"fill":false,"colors":"dark"}"#
+    wish.add(Wish { fill: true })
+    assert wish.write() == r#"{"size":null,"fill":true,"colors":"dark"}"#
+}
+
+test "numbers are written as short as they are" {
+    assert plain(20.0) == "20" && plain(20.1f64.to_f32().to_f64()) == "20.1" && plain(-3.5) == "-3.5"
+}

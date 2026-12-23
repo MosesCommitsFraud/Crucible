@@ -1,0 +1,199 @@
+/// What is done with a pull request of Azure DevOps, and what is read of one alone.
+namespace crucibled.azure
+
+/// The server does not write it as Git does, so Git gets the two commits and compares them here.
+pub fn diff(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, commit: Option<str>) -> crucibled.scratch.Changes
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    // The server only tells which files a commit changes.
+    if commit is .Some(_) { fail crucibled.Refusal.because(.NotOffered) }
+    let a = Azure.of(repo)
+    let (last, base, head): (u64, Option<str>, Option<str>) = (0, .None, .None)
+    crucibled.read.each(a.ask(common, one(a, number, "/iterations"))?, "value") { it => if (crucibled.read.number(it, "id") ?? 0) >= last {
+        last = crucibled.read.number(it, "id") ?? 0
+        base = crucibled.read.some(it, "commonRefCommit.commitId")
+        head = crucibled.read.some(it, "sourceRefCommit.commitId")
+    } }
+    let .Some(base) = base else { fail crucibled.read.strange() }
+    let .Some(head) = head else { fail crucibled.read.strange() }
+    let changes = compared(a.folder, number, base, head) catch { crucibled.Refusal { message, .. } => fail crucibled.read.failed(message) }
+    crucibled.scratch.Changes { patch: changes.patch.clone(), cut: changes.cut, apart: [] }
+}
+
+priv fn compared(folder: str, number: u64, base: str, head: str) -> crucibled.scratch.Changes needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    for it in [base.clone(), head.clone()] { bring(folder, it, "refs/pull/$number/merge")? }
+    crucibled.scratch.changes_between(folder, base, head, false)?
+}
+
+/// Makes sure that a commit is here. No branch changes.
+priv fn bring(folder: str, commit: str, name: str) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    if !crucibled.git.is_id(commit) { fail crucibled.git.trouble("$commit is no commit") }
+    let here: Vec<str> = ["cat-file", "-e", "$commit^{commit}"]
+    if crucibled.git.run(folder, here)?.went() { return }
+    let server = crucibled.remote.Settings.read(crucibled.git.run(folder, crucibled.remote.asked())?)?.of("") ?? fail crucibled.git.trouble("no server to ask")
+    let failed: Option<crucibled.Refusal> = .None
+    // Once its branch is gone, the server still has it under the number.
+    for it in [commit.clone(), name.clone()] {
+        failed = .None
+        let ran = crucibled.git.run(folder, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", server.clone(), it.clone()])?
+        ran.done() catch { crucibled.Refusal { kind, message, reason } => { failed = .Some(crucibled.Refusal { kind, message, reason }) } }
+        if crucibled.git.run(folder, here)?.went() { return }
+    }
+    if failed is .Some(it) { fail it.clone() }
+    fail crucibled.git.trouble("the server does not have $commit")
+}
+
+pub fn act_on_pull(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, what: crucibled.forge.PullAct)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let (name, value) = match what {
+        .Close { .. } => ("status", word("abandoned")),
+        .Reopen { .. } => ("status", word("active")),
+        .Draft => ("isDraft", "true"),
+        .Rename { title } => ("title", word(std.text.trim(title))),
+        .Describe { body } => ("description", word(body)),
+        _ => fail crucibled.Refusal.because(.NotOffered),
+    }
+    let a = Azure.of(repo)
+    a.change(common, "PATCH", one(a, number, ""), object([(name, value)]))?
+}
+
+pub fn open(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str, onto: str, title: str, body: str, draft: bool)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    a.change(common, "POST", a.git("pullrequests"), object([
+        ("sourceRefName", word("refs/heads/$branch")), ("targetRefName", word("refs/heads/$onto")), ("title", word(title)), ("description", word(body)), ("isDraft", if draft { "true" } else { "false" }),
+    ]))?
+}
+
+pub fn ready(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    a.change(common, "PATCH", one(a, number, ""), "{\"isDraft\":false}")?
+}
+
+pub fn merge(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, what: crucibled.forge.MergeAct)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let path = one(a, number, "")
+    let (how, delete, later) = match what {
+        .StopAuto => return a.change(common, "PATCH", path, object([("autoCompleteSetBy", object([("id", word(NOBODY))]))]))?,
+        .Update | .UpdateByRebase => fail crucibled.Refusal.because(.NotOffered),
+        .Merge { how, delete } => (how, delete, false),
+        .Auto(how) => (how, false, true),
+    }
+    let said = a.ask(common, path)?
+    // What is merged later is whatever is there then, but it is allowed for what was seen.
+    if !crucibled.read.says(said, "lastMergeSourceCommit.commitId", head) { fail crucibled.Refusal.because(.PullMoved) }
+    let way = match how { .Squash => "squash", .Merge => "noFastForward", .Rebase => "rebase" }
+    let options: Vec<(str, str)> = [("mergeStrategy", word(way)), ("deleteSourceBranch", if delete { "true" } else { "false" })]
+    // Otherwise it has the whole description too.
+    if repo.about.strip && how == .Squash { options.push(("mergeCommitMessage", word("${crucibled.read.text(said, "title")} (#$number)"))) }
+    let asked: Vec<(str, str)> = [("completionOptions", object(options))]
+    // The server refuses it if there is a newer one.
+    if later { asked.push(("autoCompleteSetBy", object([("id", word(me(common, a)?))]))) } else { asked.append_move([("status", word("completed")), ("lastMergeSourceCommit", object([("commitId", word(head))]))]) }
+    a.change(common, "PATCH", path, object(asked))?
+}
+
+/// The members of the first team of the project, which everybody in it belongs to at first: name and number.
+priv fn people(common: crucibled.common.Common, a: Azure) -> Vec<(str, str)> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let path = "_apis/projects/${crucibled.read.part(a.project)}"
+    team(common, a, a.ask(common, path)?)?
+}
+
+priv fn team(common: crucibled.common.Common, a: Azure, project: std.json.Value) -> Vec<(str, str)> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let team = crucibled.read.some(project, "defaultTeam.id") ?? fail crucibled.read.strange()
+    crucibled.read.all(a.ask(common, "_apis/projects/${crucibled.read.part(a.project)}/teams/$team/members?$$top=100")?, "value") { it => person_of(it) }
+}
+
+priv fn person_of(it: std.json.Value) -> Option<(str, str)> {
+    let name = crucibled.read.some(it, "identity.displayName") ?? return .None
+    let id = crucibled.read.some(it, "identity.id") ?? return .None
+    .Some((name, id))
+}
+
+pub fn options(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> crucibled.forge.PullOptions needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let heard = a.say(common, [get("_apis/projects/${crucibled.read.part(a.project)}"), get(a.at("wit/tags"))])
+    let tags = crucibled.read.all(heard[1].maybe(), "value") { it => label(it) }
+    let people: Vec<str> = []
+    for (name, _) in team(common, a, heard[0].json()?)? { people.push(name.clone()) }
+    crucibled.forge.PullOptions { people, labels: tags.map { it => it.name.clone() }, milestones: [], tags }
+}
+
+/// Gives it a reviewer or a label, or takes it away.
+pub fn edit(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, change: crucibled.forge.PullEdit)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let name = std.text.trim(change.name)
+    if name == "" { fail crucibled.read.strange() }
+    match change.facet {
+        .Labels => if change.on { a.change(common, "POST", one(a, number, "/labels"), object([("name", word(name))]))? } else { a.delete(common, one(a, number, "/labels/${crucibled.read.part(name)}"))? },
+        .Reviewers => if change.on {
+            for (who, id) in people(common, a)? { if who == name { return a.change(common, "PUT", one(a, number, "/reviewers/$id"), object([("id", word(id)), ("vote", "0")]))? } }
+            fail crucibled.read.strange()
+        } else {
+            // Somebody who is not in the team may be one as well.
+            let there = crucibled.read.all(a.ask(common, one(a, number, "/reviewers"))?, "value") { it => if crucibled.read.says(it, "displayName", name) { crucibled.read.some(it, "id") } else { Option<str>.None } }
+            if there.len() == 0 { fail crucibled.read.strange() }
+            a.delete(common, one(a, number, "/reviewers/${there[0]}"))?
+        },
+        _ => fail crucibled.Refusal.because(.NotOffered),
+    }
+}
+
+/// Its name here is the number of the pull request and that of the talk.
+pub fn discuss(common: crucibled.common.Common, repo: crucibled.forge.Repo, discussion: str, what: crucibled.forge.Discussing)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    let .Some((number, talk)) = crucibled.git.cut(discussion, "/") else { fail crucibled.read.strange() }
+    let (number, talk) = try { (std.num.parse_u64(number)?, std.num.parse_u64(talk)?) } catch { std.Malformed { .. } | std.Overflow { .. } => fail crucibled.read.strange() }
+    let path = one(a, number, "/threads/$talk")
+    match what {
+        .Answer(body) => a.change(common, "POST", "$path/comments", object([("content", word(body)), ("parentCommentId", "1"), ("commentType", word("text"))]))?,
+        .Settle => a.change(common, "PATCH", path, "{\"status\":\"fixed\"}")?,
+        .Reopen => a.change(common, "PATCH", path, "{\"status\":\"active\"}")?,
+    }
+}
+
+/// A talk that begins with this.
+priv fn talk(body: str) -> Vec<(str, str)> {
+    [("comments", "[${object([("parentCommentId", "0"), ("content", word(body)), ("commentType", word("text"))])}]"), ("status", word("active"))]
+}
+
+pub fn comment(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, body: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    a.change(common, "POST", one(a, number, "/threads"), object(talk(body)))?
+}
+
+/// There is no review as a whole, so its parts are sent one after the other, the verdict last.
+pub fn review(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, verdict: crucibled.forge.Verdict, body: str, remarks: Vec<crucibled.forge.LineRemark>)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let a = Azure.of(repo)
+    if !crucibled.read.says(a.ask(common, one(a, number, ""))?, "lastMergeSourceCommit.commitId", head) { fail crucibled.Refusal.because(.PullMoved) }
+    for it in remarks {
+        let side = if it.removed { "left" } else { "right" }
+        let place = object([
+            ("filePath", word("/${it.path}")), ("${side}FileStart", object([("line", "${it.from}"), ("offset", "1")])), ("${side}FileEnd", object([("line", "${it.to}"), ("offset", "1")])),
+        ])
+        let asked = talk(it.text)
+        asked.push(("threadContext", place))
+        a.change(common, "POST", one(a, number, "/threads"), object(asked))?
+    }
+    if std.text.trim(body) != "" { comment(common, repo, number, body)? }
+    // It waits for the author. Ten less than nothing would refuse it for good.
+    let vote = match verdict { .Comment => return, .Approve => "10", .RequestChanges => "-5" }
+    let me = me(common, a)?
+    a.change(common, "PUT", one(a, number, "/reviewers/$me"), object([("id", word(me)), ("vote", vote)]))?
+}
+
+/// A rule that must be kept means that changes come only through pull requests.
+pub fn guard(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str) -> Option<crucibled.forge.Guard> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let a = Azure.of(repo)
+    try {
+        let id = crucibled.read.some(a.ask(common, a.git(""))?, "id") ?? return .None
+        let holds = false
+        let wanted = crucibled.read.query([("repositoryId", id), ("refName", "refs/heads/$branch")])
+        crucibled.read.each(a.ask(common, a.at("git/policy/configurations?$wanted"))?, "value") { it =>
+            if !is_false(it, "isEnabled") && crucibled.read.is_true(it, "isBlocking") && !crucibled.read.is_true(it, "isDeleted") { holds = true }
+        }
+        if holds { .Some(crucibled.forge.Guard { pulls_only: true }) } else { .None }
+    } catch { crucibled.Refusal { .. } => .None }
+}

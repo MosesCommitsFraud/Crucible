@@ -1,0 +1,131 @@
+/// The calls about the tools of agents, and about their tasks, teams and models.
+namespace crucibled.own
+
+/// What a tool says to the agent.
+fn answer(mut out: std.bytes.Bytes, id: u64, text: str, failed: bool) {
+    crucibled.messages.said(mut out, id, "used", [("text", std.json.encode(text)), ("failed", "$failed")]) catch { std.json.Bad { .. } => () }
+}
+
+/// Answers what is asked about the tools. False if it is about something else.
+pub fn ask(client: u64, asked: crucibled.messages.Asked, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine, mut out: std.bytes.Bytes) -> bool
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    let m = asked.message
+    match asked.call {
+        "run" => {
+            looks_on(m.field("body")?, mut engine)?
+            return false
+        },
+        "own_tools" => {
+            let thread = engine.own.holder(m.field("token")?.as_str()?)?
+            let tools = seen(engine, thread)
+            if crucibled.browser.is_there(agents.places, engine.folder) && !groups_off(engine, project_of(engine, thread)).contains("threads") { for it in move page_tools() { tools.push(it) } }
+            let all = tools.map { it => "{\"name\":${std.json.encode(it.name)},\"description\":${std.json.encode(it.about)},\"schema\":${it.takes}}" }
+            crucibled.messages.said(mut out, asked.id, "own_tools", [("tools", crucibled.wire.list(all))])?
+        },
+        "use_tool" => {
+            let thread = engine.own.holder(m.field("token")?.as_str()?)?
+            let name = m.field("name")?.as_str()?
+            let given = if m.opt_field("arguments")? is .Some(it) { std.text.from_utf8_slice(it.raw()?)? } else { "null" }
+            let group = group(name)
+            if groups_off(engine, project_of(engine, thread)).contains(group) {
+                answer(mut out, asked.id, "The user switched off the tools of the group \"$group\".", true)
+                return true
+            }
+            engine.accounts = agents.members()
+            let used = Use { client, id: asked.id, thread, name, given }
+            (move used).go(false, agents, mut engine, mut out)
+        },
+        "tool_groups" | "switch_tool_group" | "revoke_tools" => {
+            if asked.call == "switch_tool_group" { engine.own.switch(m.field("group")?.as_str()?, m.field("on")?.as_bool()?)? }
+            if asked.call == "revoke_tools" { engine.own.revoke(m.field("leaves")?.decode<Vec<Leave>>()?)? }
+            // Nothing can use what is left of a project that is gone.
+            let leaves = engine.own.leaves.filter { it => engine.state.projects.contains(it.project) }
+            crucibled.messages.said(mut out, asked.id, "tool_groups", [("off", std.json.encode(engine.own.groups_off())), ("leaves", std.json.encode(leaves))])?
+        },
+        "tasks" | "advised" | "team" => {
+            if asked.call != "tasks" {
+                let thread = crucibled.model.id(m.field("thread")?.as_str()?)?
+                if asked.call == "advised" { engine.own.tasks.advise(thread, m.field("on")?.as_bool()?)? } else {
+                    let team: Option<Team> = if m.opt_field("team")? is .Some(it) { .Some(it.decode<Team>()?) } else { .None }
+                    let project = project_of(engine, thread)
+                    engine.own.tasks.set_team(thread, project, team, m.opt_str("template")?)?
+                }
+            }
+            crucibled.messages.said(mut out, asked.id, "tasks", engine.own.tasks.said())?
+        },
+        "tasks_at_once" => {
+            engine.own.tasks.set_most(m.field("most")?.as_u64()?)?
+            crucibled.messages.said(mut out, asked.id, "done", [])?
+        },
+        "account_tasks" | "account_tasks_at_once" => {
+            if asked.call == "account_tasks_at_once" { engine.own.tasks.limit(m.field("account")?.as_str()?, m.opt_u64("most")?)? }
+            crucibled.messages.said(mut out, asked.id, "account_tasks", [("limits", engine.own.tasks.limits())])?
+        },
+        "model_classes" | "model_class" => {
+            let accounts = agents.accounts.seen(.None)
+            if asked.call == "model_class" {
+                let class: Option<ModelClass> = if m.opt_field("class")? is .Some(it) { .Some(it.decode<ModelClass>()?) } else { .None }
+                engine.own.tasks.set_class(accounts, m.field("account")?.as_str()?, m.field("model")?.as_str()?, class)?
+            }
+            crucibled.messages.said(mut out, asked.id, "model_classes", [("classes", std.json.encode(engine.own.tasks.classes_of(accounts)))])?
+        },
+        "team_templates" | "save_team_template" | "remove_team_template" => {
+            if asked.call == "save_team_template" {
+                let it = m.field("template")?.decode<TeamTemplate>()?
+                if it.workers.len() != 4 { fail crucibled.invalid("malformed control message: the classes of four workers are missing") }
+                engine.own.tasks.set_template(it)?
+            }
+            if asked.call == "remove_team_template" { engine.own.tasks.remove_template(m.field("name")?.as_str()?, m.opt_str("project")?)? }
+            crucibled.messages.said(mut out, asked.id, "team_templates", [("templates", std.json.encode(engine.own.tasks.templates))])?
+        },
+        "pause_agents" => {
+            engine.accounts = agents.members()
+            pause(mut engine, m.field("paused")?.as_bool()?)?
+            crucibled.messages.said(mut out, asked.id, "done", [])?
+        },
+        _ => return false,
+    }
+    true
+}
+
+/// What a command of the user means for the agents that work together.
+priv fn looks_on(body: std.json.Cursor, mut engine: crucibled.engine.Engine) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.json.Bad } {
+    let name = body.field("command")?.as_str()?
+    if name != "send" && name != "stop" { return }
+    let .Some(thread) = body.opt_str("thread")? else { return }
+    if name == "send" { engine.own.user_wrote(thread) } else { for it in engine.own.tasks.descendants(thread) { stop(mut engine, it) } }
+}
+
+/// Gives the agent of a thread the files that hold what it asked the user for. Nobody else learns the values.
+pub fn answer_secret(common: crucibled.common.Common, asked: std.json.Cursor) -> u64
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
+    let (thread, request) = (asked.field("thread")?.as_str()?, asked.field("request")?.as_str()?)
+    let .Wish(wish) = common.ask(.Wish { request: request.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
+    let values: Vec<(str, str)> = []
+    if asked.opt_field("values")? is .Some(it) { values = it.decode<std.Map<str, str>>()?.entries() }
+    if wish.fields.len() == 0 && asked.opt_field("from")? is .Some(from) { values = [("", crucibled.secrets.check(common, from.decode<crucibled.agents.SecretReference>()?)?)] }
+    if !takes(wish, values) { fail crucibled.invalid("the agent asked for other values") }
+    let files: std.Map<str, str> = std.Map.new()
+    try {
+        for (name, value) in values { files.put(name.clone(), crucibled.keys.keep(common.folder, std.text.trim(value))?) }
+        let body = crucibled.wire.object([
+            ("command", "\"answer\""), ("thread", std.json.encode(thread)), ("request", std.json.encode(request)),
+            ("answer", crucibled.wire.object([("answer", "\"saved\""), ("files", std.json.encode(files))])),
+        ])
+        let .Number(seq) = common.ask(.Run { body })? else { fail crucibled.Refusal.because(.Stopping) }
+        seq
+    } catch {
+        crucibled.Refusal { kind, message, reason } => {
+            // Nobody learns of them any more.
+            files.for_each { _, file => std.sys.Fs.remove(file) catch { std.sys.IoError { .. } => () } }
+            fail crucibled.Refusal { kind, message, reason }
+        },
+    }
+}
+
+/// What a thread asks for with this request.
+pub fn wish_of(state: crucibled.state.State, request: str) -> crucibled.model.SecretWish fails { crucibled.Refusal } {
+    let id = crucibled.model.id(request) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id is none") }
+    if state.requests.get_view(id) is .Some(kept) && kept.it.kind is .Secret(wish) { return wish.clone() }
+    fail crucibled.conflict("the agent no longer waits for this")
+}

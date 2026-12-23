@@ -1,0 +1,160 @@
+/// Kiro, whose newer engine speaks the protocol with many additions of its own under `_meta.kiro`. As in Rust
+/// (`crates/acp/src/kiro.rs`).
+namespace crucibled.acp
+
+/// The one that Kiro takes unless told otherwise comes first.
+fn kiro_models(listed: std.json.DocNode) -> Vec<crucibled.speech.Model> {
+    let usual = one(listed, "default_model") ?? "auto"
+    let (first, others): (Vec<crucibled.speech.Model>, Vec<crucibled.speech.Model>) = ([], [])
+    if listed.get("models") is .Some(all) && all.is_array() {
+        for i in 0..all.len() {
+            let .Some(it) = all.at(i) else { continue }
+            let .Some(id) = one(it, "model_id") else { continue }
+            let model = crucibled.speech.Model { efforts: efforts(id), ..crucibled.speech.Model.new(id, one(it, "model_name") ?? id) }
+            if id == usual { first.push(model) } else { others.push(model) }
+        }
+    }
+    first.append_move(others)
+    first
+}
+
+/// What Kiro 2.32 offered for its models. It only says so in a session.
+priv fn efforts(model: str) -> Vec<str> {
+    match model {
+        "claude-opus-4.6" | "claude-sonnet-4.6" => ["low", "medium", "high", "max"],
+        "kimi-k3" => ["low", "high", "max"],
+        "claude-fable-5.1" | "claude-opus-5.5" | "claude-opus-5" | "claude-opus-4.8" | "claude-opus-4.7" | "claude-sonnet-5.5" | "claude-sonnet-5" => ["low", "medium", "high", "xhigh", "max"],
+        "gpt-5.6-sol" | "gpt-5.6-terra" | "gpt-5.6-luna" => ["none", "low", "medium", "high", "xhigh", "max"],
+        _ => [],
+    }
+}
+
+/// How the model ends an answer to a message that was added to the turn. It is meant for Kiro's own window.
+priv const NOTE: str = "[STEERING steer-"
+
+/// Finds the note in text that arrives in pieces.
+struct Note {
+    /// A message was added, so there may be one.
+    expected: bool = false,
+    inside: bool = false,
+    /// The end of the last piece, which may be how one begins.
+    held: str = "",
+}
+
+fn Note.new() -> Note { Note {} }
+
+priv fn Note.strip(mut n: Note, piece: str) -> str {
+    if !n.expected { return piece.clone() }
+    let rest = "${std.mem.take(mut n.held)}$piece"
+    let shown = ""
+    loop {
+        if n.inside {
+            let end = std.text.find(rest, "]") catch { std.NotFound { .. } => return shown }
+            rest = rest[end + 1..rest.len()].clone()
+            n.inside = false
+        }
+        let start = std.text.find(rest, NOTE) ?? rest.len()
+        if start == rest.len() { break }
+        shown.push(std.text.trim_end(rest[0..start]))
+        rest = rest[start + NOTE.len()..rest.len()].clone()
+        n.inside = true
+    }
+    let begun = NOTE.len() - 1
+    while begun > 0 && !std.text.ends_with(rest, NOTE[0..begun]) { begun -= 1 }
+    n.held = rest[rest.len() - begun..rest.len()].clone()
+    shown.push(rest[0..rest.len() - begun])
+    shown
+}
+
+fn Agent.kiro_see(mut a: Agent, update: std.json.DocNode) -> Seen {
+    let kind = word(update, ["_meta", "kiro", "kind"])
+    let sets: Vec<(str, str)> = []
+    match word(update, ["sessionUpdate"]) {
+        "session_info_update" => {
+            let news: News = .None
+            if kind == "turn_start" {
+                news = .Started
+            } else if kind == "user_message_id_assigned" {
+                if said(update, ["_meta", "kiro", "userMessageId"]) is .Some(name) { news = .Prompt { name } }
+            } else if kind == "steering_injected" {
+                a.note = Note { expected: true }
+                if said(update, ["_meta", "kiro", "messageId"]) is .Some(name) { news = .Read { name } }
+            } else if kind == "steering_cleared" { a.note = Note.new() }
+            return Seen { whose: .Nobody, news, instead: .None }
+        },
+        "tool_call" | "tool_call_update" => {
+            let call = word(update, ["toolCallId"])
+            // What Kiro does for itself at the start of a session.
+            if word(update, ["_meta", "kiro", "toolId"]) == "fetch_cloud_config" && !a.own.contains(call) { a.own.push(call.clone()) }
+            if a.own.contains(call) {
+                let status = word(update, ["status"])
+                if status == "completed" || status == "failed" { a.own = without_one(a.own, call) }
+                return Seen.of(.Nobody)
+            }
+        },
+        "agent_message_chunk" => {
+            if !has(update, ["_meta", "kiro", "agentSubtaskId"]) && update.get("content") is .Some(content) {
+                let before = word(content, ["text"])
+                let after = a.note.strip(before)
+                if after != before { sets.push(("content", edited(content, [("text", std.json.encode(after))], []))) }
+            }
+        },
+        _ => (),
+    }
+    if said(update, ["_meta", "kiro", "replayId"]) is .Some(message) { sets.push(("messageId", std.json.encode(message))) }
+    let whose: Whose = if said(update, ["_meta", "kiro", "agentSubtaskId"]) is .Some(child) {
+        if kind == "agent-subtask" { .Starts { child } } else { .Child { child } }
+    } else { .Own }
+    Seen { whose, news: .None, instead: if sets.len() == 0 { .None } else { .Some(edited(update, sets, [])) } }
+}
+
+fn kiro_correct(mut tool: crucibled.model.Tool, update: std.json.DocNode) {
+    if word(update, ["_meta", "kiro", "kind"]) == "agent-subtask" {
+        let input = parsed(tool.input)
+        if one(input.root(), "name") is .Some(name) { tool.title = name }
+        if one(update, "rawOutput") is .Some(said) { tool.output = crucibled.speech.clip(said) }
+    }
+    // A request may come without having told about the call.
+    if tool.class == .Other {
+        match word(update, ["_meta", "kiro", "consent", "capability"]) {
+            "fs_write" => { tool.class = .Edit },
+            "fs_read" => { tool.class = .Read },
+            _ => (),
+        }
+    }
+    let resource = word(update, ["_meta", "kiro", "consent", "resource"])
+    if tool.title == tool.name && resource != "" { tool.title = resource }
+}
+
+/// At the end of a turn it wants its changes accepted.
+fn kiro_asks(params: std.json.DocNode) -> Option<(crucibled.model.ToolClass, str)> {
+    if word(params, ["_meta", "kiro", "type"]) != "turn_approval" { return .None }
+    let names: Vec<str> = []
+    if params.get("_meta") is .Some(meta) && meta.get("kiro") is .Some(kiro) && kiro.get("files") is .Some(files) && files.is_array() {
+        for i in 0..files.len() {
+            let .Some(it) = files.at(i) else { continue }
+            let path = one(it, "path")
+            if path is .None { path = it.as_str() }
+            let .Some(path) = path else { continue }
+            let path = local(path)
+            if !names.contains(path) { names.push(path) }
+        }
+    }
+    .Some((.Edit, std.text.join(names, ", ")))
+}
+
+test "the default model of Kiro comes first" {
+    let listed = std.json.Doc.parse("{\"default_model\":\"auto\",\"models\":[{\"model_id\":\"claude-opus-5.5\",\"model_name\":\"Claude Opus 5.5\"},{\"model_id\":\"auto\"}]}")?
+    let models = kiro_models(listed.root())
+    assert models[0].id == "auto" && models[0].efforts.len() == 0
+    assert models[1].id == "claude-opus-5.5" && models[1].name == "Claude Opus 5.5" && models[1].efforts.len() == 5
+}
+
+test "a note for another window is left out" {
+    let note = Note.new()
+    assert note.strip("[STEERING steer-1: a]") == "[STEERING steer-1: a]"
+    note.expected = true
+    let shown: Vec<str> = []
+    for it in ["Done [", "x] now.\n[STEER", "ING steer-1: the", " user]", " Bye ["] { shown.push(note.strip(it)) }
+    assert shown == ["Done ", "[x] now.\n", "", "", " Bye "]
+}

@@ -1,0 +1,147 @@
+/// What Pi says of itself and its models.
+namespace crucibled.pi
+
+/// What is known of it before it was asked.
+pub fn undetected() -> crucibled.speech.Found {
+    let found = crucibled.speech.Found.new()
+    found.steer = true
+    found.fork = true
+    found.modes = [.ReadOnly, .Supervised, .AcceptEdits, .Full]
+    found
+}
+
+/// What its files say before it is asked.
+pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) { found.signs_in = true }
+
+/// Whether this is a version from before 0.84.3. Earlier ones do not say how much of the context is used, and may not
+/// start at all. One that cannot be read is new.
+priv fn is_old(version: str) -> bool {
+    let oldest: Vec<u64> = [0, 84, 3]
+    let parts = std.text.splitn(version, ".", 3)
+    if parts.len() < 3 { return false }
+    let numbers: Vec<u64> = []
+    for part in parts {
+        let end = 0u64
+        while end < part.len() && part.byte(end) >= '0' && part.byte(end) <= '9' { end += 1 }
+        numbers.push(std.text.parse_u64(part[0..end].clone()) catch { std.Malformed { .. } | std.Overflow { .. } => return false })
+    }
+    for i in 0..3 { if numbers[i] != oldest[i] { return numbers[i] < oldest[i] } }
+    false
+}
+
+priv const SILENT: str = "Pi does not answer"
+
+/// First its version, then its models. Looking at it starts nothing of the user's, unless there is no model without it.
+pub fn ask(stage: u64, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> {
+    if stage == 0 { return .Some(crucibled.speech.Question.of(["--version"])) }
+    if stage > 2 || found.problem != Option.Some(SILENT) { return .None }
+    // Online it may renew a login, which must not be cut off.
+    let arguments: Vec<str> = ["--mode", "rpc", "--no-session", "--offline"]
+    if stage == 1 { arguments.push("--no-extensions") }
+    let input = std.bytes.Bytes.new()
+    for it in ["get_state", "get_available_models"] { input.push_str("{\"id\":\"$it\",\"type\":\"$it\"}\n") }
+    // It may ask the makers of the models.
+    .Some(crucibled.speech.Question { arguments, environment: [], input, talks: true, patience: 30_000 })
+}
+
+pub fn told(stage: u64, said: str, mut found: crucibled.speech.Found) {
+    if stage != 0 { return }
+    found.version = crucibled.wire.version(said)
+    found.problem = .Some(if found.version is .Some(version) { if is_old(version) { "Pi 0.84.3 or newer is needed" } else { SILENT } } else { "Pi does not start" })
+}
+
+priv fn noted(found: crucibled.speech.Found, name: str) -> Option<str> {
+    for (known, value) in found.notes { if known == name { return .Some(value.clone()) } }
+    .None
+}
+
+pub fn hear(stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool {
+    let doc = try { std.json.Doc.parse_bytes(line)? } catch { std.json.Bad { .. } => return false }
+    let answer = doc.root()
+    let nothing = crucibled.wire.parsed("null")
+    let data = answer.get("data") ?? nothing.root()
+    let (usual, listed) = ("usual $stage", "listed $stage")
+    match text(answer, "id") {
+        "get_state" => found.notes.push((usual.clone(), if data.get("model") is .Some(model) { id(model) ?? "" } else { "" })),
+        "get_available_models" => {
+            let all = models(data.get("models") ?? nothing.root())
+            found.notes.push((listed.clone(), ""))
+            if all.len() > 0 {
+                found.models = all
+                found.problem = .None
+            } else if stage == 2 {
+                found.models = []
+                found.problem = .Some("Pi is not signed in. Type /login there")
+            }
+        },
+        _ => return false,
+    }
+    let (.Some(first), .Some(_)) = (noted(found, usual), noted(found, listed)) else { return false }
+    // The one it takes by itself comes first.
+    if (found.models.find_index { it => it.id == first }) is .Some(at) && found.models.try_remove(at) is .Some(it) {
+        let models: Vec<crucibled.speech.Model> = [it.clone()]
+        models.append_move(std.mem.take(mut found.models))
+        found.models = models
+    }
+    true
+}
+
+/// The name Crucible knows a model by. Both parts may have a slash themselves.
+priv fn id(model: std.json.DocNode) -> Option<str> {
+    if model.get("provider") is .Some(provider) && provider.as_str() is .Some(provider) && model.get("id") is .Some(id) && id.as_str() is .Some(id) { return .Some("$provider/$id") }
+    .None
+}
+
+/// The names of the models with their makers and ids.
+fn names(listed: std.json.DocNode) -> Vec<(str, str, str)> {
+    let all: Vec<(str, str, str)> = []
+    if !listed.is_array() { return all }
+    for i in 0..listed.len() { if listed.at(i) is .Some(it) && id(it) is .Some(id) { all.push((id, text(it, "provider"), text(it, "id"))) } }
+    all
+}
+
+fn models(listed: std.json.DocNode) -> Vec<crucibled.speech.Model> {
+    let all: Vec<crucibled.speech.Model> = []
+    if !listed.is_array() { return all }
+    for i in 0..listed.len() {
+        let .Some(it) = listed.at(i) else { continue }
+        let .Some(id) = id(it) else { continue }
+        if all.any({ known => known.id == id }) { continue }
+        let name = if it.get("name") is .Some(name) && name.is_str() { text(it, "name") } else { id.clone() }
+        let model = crucibled.speech.Model.new(id, name)
+        model.blind = it.get("input") is .Some(takes) && takes.is_array() && !crucibled.speech.strings(it, "input").contains("image")
+        model.efforts = efforts(it)
+        all.push(model)
+    }
+    all
+}
+
+/// How far it can think, from little to much. The last two only where a model says so.
+priv fn efforts(model: std.json.DocNode) -> Vec<str> {
+    if !crucibled.speech.is_true(model, "reasoning") { return [] }
+    let named = model.get("thinkingLevelMap")
+    let able: Vec<str> = []
+    for level in ["off", "minimal", "low", "medium", "high", "xhigh", "max"] {
+        let said: Option<std.json.DocNode> = if named is .Some(named) { named.get(level) } else { .None }
+        let is_able = if said is .Some(it) { !it.is_null() } else { level != "xhigh" && level != "max" }
+        if is_able { able.push(level.clone()) }
+    }
+    able
+}
+
+/// What it is started with in a terminal to sign the user in: nothing, as that is a command there.
+pub fn sign_in(found: crucibled.speech.Found) -> Option<Vec<str>> { .Some([]) }
+/// It cannot be asked to forget a login.
+pub fn leave(found: crucibled.speech.Found) -> Option<crucibled.speech.Question> { .None }
+
+test "a model says how far it can think" {
+    let listed = crucibled.wire.parsed("[{\"provider\":\"openrouter\",\"id\":\"a/b\",\"name\":\"B\",\"reasoning\":true,\"input\":[\"text\"],\"thinkingLevelMap\":{\"off\":\"none\",\"minimal\":null,\"xhigh\":\"xhigh\"}},{\"provider\":\"openai\",\"id\":\"c\",\"input\":[\"text\",\"image\"]},{\"provider\":\"openai\",\"id\":\"c\"}]")
+    let models = models(listed.root())
+    assert models.len() == 2 && models[0].id == "openrouter/a/b" && models[0].blind
+    assert models[0].efforts == ["off", "low", "medium", "high", "xhigh"]
+    assert models[1].name == "openai/c" && !models[1].blind && models[1].efforts.len() == 0
+}
+
+test "versions of Pi are compared by their numbers" {
+    assert !is_old("0.84.10") && is_old("0.84.2-beta") && !is_old("next") && !is_old("1.0.0")
+}

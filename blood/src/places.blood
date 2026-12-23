@@ -1,0 +1,260 @@
+/// Where threads and projects have their files, and what changed there.
+namespace crucibled.engine
+
+/// The files are to be kept now, because a turn began or ended.
+pub struct Moment { pub thread: str, pub turn: str, pub ends: bool }
+
+/// What happened to a thread or a project, for the terminals in them.
+pub enum Fate {
+    /// Nobody works in the thread any more, or it is gone.
+    Left { thread: str },
+    /// It is done.
+    Settled { thread: str },
+    /// Its worktree is ready.
+    Made { thread: str },
+    Gone { project: str },
+}
+
+/// The folder of a thread, once it is sure that it is still the one that is trusted.
+pub fn Engine.place_of(mut e: Engine, thread: str) -> crucibled.desk.Place needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Some(kept) = e.state.threads.get_view(thread) else { fail crucibled.Refusal.because(.NoThread) }
+    if kept.it.project.clone() is .Some(project) { e.look_at(project)? }
+    e.known_place(thread) ?? fail crucibled.Refusal.because(.NoThread)
+}
+
+/// The same without looking.
+pub fn Engine.known_place(e: Engine, thread: str) -> Option<crucibled.desk.Place> {
+    let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
+    let it = kept.it
+    let repository: Option<str> = .None
+    let trusted = true
+    if it.project is .Some(project) {
+        trusted = false
+        if e.state.projects.get_view(project) is .Some(of) {
+            trusted = of.it.trusted
+            if it.branch is .Some(_) { repository = .Some(of.it.root.clone()) }
+        }
+    }
+    .Some(crucibled.desk.Place {
+        folder: it.workdir.clone(), thread: it.id.clone(), repository, base: it.base.clone(), trusted, busy: e.is_busy(it.workdir), chores: e.state.terms.chores.clone(),
+    })
+}
+
+/// Whether an agent works in there right now.
+priv fn Engine.is_busy(e: Engine, folder: str) -> bool {
+    let busy = false
+    e.state.turns.for_each { thread, kept => {
+        if kept.it.state.is_active() && e.state.threads.get_view(thread) is .Some(of) && of.it.workdir == folder { busy = true }
+    } }
+    busy
+}
+
+/// The folder of a project.
+pub fn Engine.project_place(e: Engine, project: str) -> crucibled.desk.Place fails { crucibled.Refusal } {
+    let .Some(kept) = e.state.projects.get_view(project) else { fail crucibled.Refusal.because(.NoProject) }
+    crucibled.desk.Place { folder: kept.it.root.clone(), trusted: kept.it.trusted, chores: e.state.terms.chores.clone() }
+}
+
+/// What there is to know for asking about a thread's pull request.
+pub fn Engine.look(e: Engine, thread: str) -> Option<crucibled.watch.Look> {
+    let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
+    let about = crucibled.forge.About { folder: kept.it.workdir.clone(), hosts: e.state.repos.hosts.clone() }
+    .Some(crucibled.watch.Look { thread: thread.clone(), about, watching: .None, merged: e.state.terms.merged })
+}
+
+/// Where a command in the background of a thread writes what it says, or nothing.
+pub fn Engine.written_to(e: Engine, thread: str, task: str) -> str {
+    if e.state.threads.get_view(thread) is .Some(kept) { for it in kept.it.background { if it.id == task { return it.file.clone() ?? "" } } }
+    ""
+}
+
+/// Puts a thread away that nobody asked to put away.
+pub fn Engine.settle(mut e: Engine, thread: str, why: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let failed = try {
+        e.ids.renew()
+        let decision = e.state.decide(now(), mut e.ids, .SetState { thread: thread.clone(), state: .Settled })?
+        e.step(.None, decision)?
+        "settled, $why"
+    } catch { crucibled.Refusal { message, .. } => message, std.Malformed { .. } => "is not known" }
+    crucibled.log.note(e.log, "thread $thread: $failed")
+}
+
+/// Tells the agent of a thread about its pull request. Notes that first, so that it is told once even if sending fails.
+pub fn Engine.tell_of_pull(mut e: Engine, thread: str, told: Vec<str>, since: u64, said: Vec<str>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let failed = try {
+        e.give(.Told { thread: thread.clone(), told: told.clone(), since })?
+        for text in said { e.give(.Send { thread: thread.clone(), text: text.clone(), attachments: [], delivery: .Queue })? }
+        return
+    } catch { crucibled.Refusal { message, .. } => message, std.Malformed { .. } => "it is not known", std.json.Bad { .. } => "it is not known" }
+    crucibled.log.note(e.log, "thread $thread: could not tell its agent about its pull request: $failed")
+}
+
+/// Means another repository of the thread's project instead. No state of the others is kept with a turn, and a worktree
+/// has only the files of its own repository.
+pub fn Engine.go_within(e: Engine, mut place: crucibled.desk.Place, repository: str) fails { crucibled.Refusal } {
+    if place.repository is .Some(_) { fail crucibled.Refusal.because(.NotOffered) }
+    let project: Option<str> = if e.state.threads.get_view(place.thread) is .Some(kept) { kept.it.project.clone() } else { .None }
+    place.belongs = .Some(crucibled.servers.Belongs { root: place.folder.clone(), tracked: e.tracked_by(project) })
+    place.folder = repository.clone()
+    place.base = .None
+}
+
+priv fn Engine.tracked_by(e: Engine, project: Option<str>) -> Vec<crucibled.model.Folder> {
+    if project is .Some(id) && e.state.projects.get_view(id) is .Some(of) { of.it.tracked.clone() } else { [] }
+}
+
+/// What those have to know who ask a server.
+pub fn Engine.wanted(mut e: Engine, asked: crucibled.messages.Asked, of: crucibled.servers.Of, within: Option<str>) -> crucibled.servers.Wanted
+    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    let project: Option<str> = .None
+    let place = match of {
+        .Project => {
+            let id = crucibled.model.id(asked.message.field("project")?.as_str()?)?
+            project = .Some(id.clone())
+            e.project_place(id)?
+        },
+        .Thread => {
+            let id = crucibled.model.id(asked.message.field("thread")?.as_str()?)?
+            let place = e.place_of(id)?
+            if e.state.threads.get_view(id) is .Some(kept) { project = kept.it.project.clone() }
+            if within is .Some(other) { e.go_within(mut place, other)? }
+            place
+        },
+        // `gh` asks the server of the user's account, wherever it runs.
+        .Nobody => crucibled.desk.Place { folder: e.home.clone() },
+    }
+    let projects: Vec<(str, str)> = []
+    if asked.call == "inbox" { e.state.projects.for_each { id, kept => projects.push((id.clone(), kept.it.root.clone())) } }
+    let strip = e.state.repos.of(project).1
+    crucibled.servers.Wanted {
+        about: crucibled.forge.About { folder: place.folder, hosts: e.state.repos.hosts.clone(), strip }, base: place.base, trusted: place.trusted, belongs: place.belongs, tracked: e.tracked_by(project), projects,
+    }
+}
+
+/// Which server a project is on, and how it is asked.
+pub fn Engine.about(e: Engine, project: str) -> crucibled.forge.About fails { crucibled.Refusal } {
+    crucibled.forge.About { folder: e.project_place(project)?.folder.clone(), hosts: e.state.repos.hosts.clone(), strip: e.state.repos.of(.Some(project.clone())).1 }
+}
+
+/// Everyone who works in the same folder has to know that its files went back.
+pub fn Engine.restored(mut e: Engine, folder: str) needs { std.sys.Fs, std.sys.Clock } { e.keep(e.state.restored(folder)) }
+
+/// What the folder of a thread is on, now that it worked there.
+pub fn Engine.ran_on(mut e: Engine, thread: str, branch: Option<str>) needs { std.sys.Fs, std.sys.Clock } {
+    e.keep(e.state.ran_on(thread, branch))
+}
+
+/// The branch `was` of a thread has another name now.
+pub fn Engine.branched(mut e: Engine, thread: str, was: str, branch: str) needs { std.sys.Fs, std.sys.Clock } {
+    e.keep(e.state.branched(thread, was, branch))
+}
+
+/// Shows something in the turn that works.
+pub fn Engine.note_in(mut e: Engine, thread: str, text: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    e.ids.renew()
+    let id = e.ids.next()
+    e.hear(thread, .Item { id, kind: .Notice { text: text.clone() } })
+}
+
+/// A worktree of a thread is made in here.
+priv fn Engine.trees(e: Engine) -> str { "${e.folder}\\worktrees" }
+
+/// The place that the user chose, or `None` for the daemon's own folder.
+priv fn Engine.place_written(e: Engine, written: str) -> Option<str> {
+    if written == "" { return .None }
+    if !std.text.starts_with(written, "~") { return .Some(written.clone()) }
+    if e.home == "" { return .None }
+    .Some(if written.len() <= 2 { e.home.clone() } else { "${e.home}\\${written[2..written.len()]}" })
+}
+
+/// Everywhere the threads' own worktrees are or were made, this daemon's own folder first.
+pub fn Engine.tree_places(e: Engine) -> Vec<str> {
+    let all: Vec<str> = [e.trees()]
+    if e.place_written(e.state.trees.folder) is .Some(it) { all.push(it) }
+    for it in e.state.trees.former { if e.place_written(it) is .Some(it) { all.push(it) } }
+    all
+}
+
+/// Where the worktree of a new thread goes. The end of an id is random, its start is the time.
+pub fn Engine.place_of_tree(e: Engine, thread: str, root: str) -> str {
+    let name = std.path.file_name(crucibled.win.plain(root)) catch { std.NotFound { .. } => "project" }
+    "${e.place_written(e.state.trees.folder) ?? e.trees()}\\$name-${thread[thread.len() - 8..]}"
+}
+
+/// The thread's own worktree, there or not.
+pub fn Engine.tree(e: Engine, thread: str) -> Option<crucibled.trees.Tree> {
+    let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
+    let it = kept.it
+    let .Some(branch) = it.branch.clone() else { return .None }
+    let .Some(project) = it.project.clone() else { return .None }
+    let .Some(of) = e.state.projects.get_view(project) else { return .None }
+    let origin: Option<str> = if it.origin is .Some(from) { .Some(crucibled.keep.of_turn(from.thread, from.turn, "start")) } else { .None }
+    let first: Vec<str> = []
+    for action in e.state.defaults.actions_of(of.it) { if action.on_worktree && action.first { first.push(action.command.clone()) } }
+    .Some(crucibled.trees.Tree {
+        repository: of.it.root.clone(), folder: it.workdir.clone(), branch, base: it.base.clone(), origin, remote: it.remote ?? e.state.trees.of(it.project).0,
+        submodules: e.state.trees.of(it.project).1, setup: of.it.setup.clone(), first,
+    })
+}
+
+/// What runs in terminals of the thread, once its worktree is ready.
+pub fn Engine.beside(e: Engine, thread: str) -> Vec<crucibled.model.Action> {
+    let .Some(kept) = e.state.threads.get_view(thread) else { return [] }
+    let .Some(of) = e.state.projects.get_view(kept.it.project ?? "") else { return [] }
+    e.state.defaults.actions_of(of.it).filter { it => it.on_worktree && !it.first }
+}
+
+/// What runs once the thread is done, with its repository and its worktree. None if whoever else works there would lose
+/// what is cleaned up.
+pub fn Engine.last(e: Engine, thread: str) -> Option<(str, str, Vec<crucibled.model.Action>)> needs { std.sys.Fs } {
+    let .Some(tree) = e.tree(thread) else { return .None }
+    if tree.is_missing() || tree.folder == tree.repository { return .None }
+    let shared = false
+    e.state.threads.for_each { id, kept => if id != thread && kept.it.workdir == tree.folder && kept.it.state == .Active { shared = true } }
+    let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
+    let .Some(of) = e.state.projects.get_view(kept.it.project ?? "") else { return .None }
+    if shared || !of.it.trusted { return .None }
+    .Some((tree.repository.clone(), tree.folder.clone(), e.state.defaults.actions_of(of.it).filter { it => it.on_settle }))
+}
+
+/// The action of this name in the project of a thread, or in a project.
+pub fn Engine.action(e: Engine, thread: Option<str>, project: Option<str>, name: str) -> crucibled.model.Action fails { crucibled.Refusal } {
+    let project: Option<str> = if thread is .Some(thread) && e.state.threads.get_view(thread) is .Some(kept) { kept.it.project.clone() } else { project.clone() }
+    if project is .Some(project) && e.state.projects.get_view(project) is .Some(of) {
+        for it in e.state.defaults.actions_of(of.it) { if it.name == name { return it.clone() } }
+    }
+    fail crucibled.Refusal.because(.NoAction)
+}
+
+/// Lets go of the worktree of a thread at rest, so that nobody changes anything in it.
+pub fn Engine.release(mut e: Engine, mut place: crucibled.desk.Place) fails { crucibled.Refusal } {
+    let tree = e.tree(place.thread)
+    let folder = std.text.lower(crucibled.win.plain(place.folder))
+    let ours = false
+    for it in e.tree_places() { if std.text.starts_with(folder, "${std.text.lower(crucibled.win.plain(it))}/") { ours = true } }
+    if !ours { tree = .None }
+    if tree is .None { fail crucibled.Refusal.because(.NoWorktree) }
+    if place.busy { fail crucibled.Refusal.because(.Running) }
+    place.tree = tree
+    let users: Vec<str> = []
+    e.state.threads.for_each { id, kept => if kept.it.workdir == place.folder { users.push(id.clone()) } }
+    for thread in move users { e.todo.push(crucibled.state.Effect.Close { thread }) }
+}
+
+/// The worktree that goes with a thread, if the user wants that.
+pub fn Engine.goes_with(e: Engine, thread: str) -> Option<crucibled.storage.Dropped> needs { std.sys.Fs } {
+    if !e.state.takes_worktree(thread) { return .None }
+    let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
+    let .Some(tree) = e.tree(thread) else { return .None }
+    let keep = crucibled.unsaved.Keep.of(e.state.trees.of(kept.it.project).2.keep)
+    if crucibled.terminals.is_folder(tree.folder) { .Some(crucibled.storage.Dropped { thread: thread.clone(), tree, keep }) } else { .None }
+}
+
+/// The user agrees to what a file in the project is about to say.
+pub fn Engine.agree_to(mut e: Engine, project: str, setup: crucibled.model.Setup)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    e.ids.renew()
+    let command = std.bytes.Bytes.new()
+    command.push_str("{\"command\":\"agree_to_setup\",\"project\":\"$project\",\"setup\":${std.json.encode(setup)}}")
+    let _ = e.run(e.ids.next(), command.view_range(0, command.len()))?
+}

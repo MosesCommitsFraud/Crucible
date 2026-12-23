@@ -1,0 +1,548 @@
+/// The programs of the agents: which versions there are, and their updates. As in Rust (`apps/daemon/src/installs.rs` and
+/// `renewing.rs`).
+namespace crucibled.installs
+
+/// Their makers are asked again after this.
+priv const KNOWN: u64 = 3_600_000
+/// The same if there was no answer.
+priv const UNKNOWN: u64 = 60_000
+/// npm needs a while on a slow line.
+priv const PATIENCE: u64 = 60_000
+/// Half an installation is worse than a slow one, so nothing stops one.
+priv const FOREVER: u64 = 7 * 86_400_000
+/// So much is kept of what a tool says.
+priv const MOST: u64 = 268_435_456
+
+/// So long a version has to be the newest one before it is installed without being asked for. One with a fault is often
+/// withdrawn by then.
+priv const DAY: u64 = 86_400_000
+/// An installation that failed is tried once more, a day later.
+priv const TRIES: u64 = 2
+
+/// The program of an agent, as clients get to know it.
+@derive(std.Json)
+pub struct Install {
+    pub provider: str,
+    pub name: str,
+    pub version: Option<str>,
+    pub newest: Option<str>,
+    pub outdated: bool,
+    pub place: Option<str>,
+    pub broken: bool,
+    pub way: str,
+    pub runs: bool,
+    pub line: Option<str>,
+    pub running: Option<str>,
+    pub problem: Option<str>,
+}
+
+/// What is known of one program besides what is on the disk.
+priv struct Note {
+    provider: str,
+    newest: Option<(u64, Option<str>)>,
+    /// The last line of what installs it right now.
+    running: Option<str>,
+    problem: Option<str>,
+}
+
+/// A version that waits for its day to be over.
+priv struct Waiting { provider: str, version: str, from: u64, tries: u64 }
+
+pub struct Installs {
+    priv notes: Vec<Note>,
+    priv waiting: Vec<Waiting>,
+    /// Tools such as npm must not work twice at the same time.
+    busy: bool,
+}
+
+pub fn Installs.new() -> Installs { Installs { notes: [], waiting: [], busy: false } }
+
+/// What only the loop knows of the agents, or can do for whoever installs one.
+pub enum Need {
+    Known,
+    /// Ends the resting sessions of this provider and starts no others. Refused while a thread works with it.
+    Hold(str),
+    LetGo(str),
+    /// Has all programs looked at again.
+    Look,
+}
+
+pub struct Known {
+    /// Each provider with the version of its program.
+    pub versions: Vec<(str, Option<str>)>,
+    /// Those whose program is the one that is found by itself, and used. One that the user named is their own business.
+    pub theirs: Vec<str>,
+    /// The user wants to know of newer versions, and wants them installed without asking.
+    pub updates: bool,
+    pub installs: bool,
+    /// Nobody works.
+    pub rests: bool,
+    /// Some programs are still being looked at.
+    pub looks: bool,
+}
+
+priv fn Known.version(k: Known, provider: str) -> Option<str> {
+    for (name, version) in k.versions { if name == provider { return version.clone() } }
+    .None
+}
+
+priv fn need(common: crucibled.common.Common, move what: Need) -> Known needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let .Programs(it) = move common.ask(.Programs(what))? else { fail crucibled.Refusal { kind: "internal", message: "Crucible ends" } }
+    it
+}
+
+/// How what a tool says is read.
+priv enum Reading { Plain, Field { field: str, before: str }, Outdated { package: str, installed: str } }
+
+priv struct Query { tool: str, arguments: Vec<str>, reading: Reading }
+
+priv fn page(url: str, move reading: Reading) -> Query {
+    Query { tool: "curl", arguments: ["--fail", "--silent", "--location", "--max-time", "8", url.clone()], reading }
+}
+
+priv fn registry(package: str) -> Query { page("https://registry.npmjs.org/$package/latest", .Field { field: "version", before: "" }) }
+
+/// Asks for the version that an update would bring: the tool that installed the program, or its maker.
+priv fn query(program: Program, found: Found, installed: Option<str>, places: crucibled.agents.Places) -> Option<Query> needs { std.sys.Fs } {
+    let package = package(program.provider, installed)
+    if package is .Some(package) {
+        // Unlike the registry, both mind what the user set about new versions.
+        if found.way == .Npm {
+            let .Some(installed) = installed else { return .None }
+            return .Some(Query { tool: "npm", arguments: ["outdated", "-g", "--prefix", found.folder.clone(), "--json", package.clone()], reading: .Outdated { package: package.clone(), installed: installed.clone() } })
+        }
+        if found.way == .Pnpm {
+            let .Some(installed) = installed else { return .None }
+            return .Some(Query { tool: "pnpm", arguments: ["outdated", "-g", "--reporter=silent", "--format", "json", package.clone()], reading: .Outdated { package: package.clone(), installed: installed.clone() } })
+        }
+        // Otherwise it is only there from its own maker, or nobody knows where from.
+        if found.way != .Own && found.way != .Unknown { return .Some(registry(package)) }
+    }
+    match program.source {
+        .Package => if package is .Some(package) { .Some(registry(package)) } else { .None },
+        .Text(url) => .Some(page(if program.provider == "claude" { "$url${channel(places)}" } else { url.clone() }, .Plain)),
+        .Field { page: url, field, before } => .Some(page(url, .Field { field: field.clone(), before: before.clone() })),
+        .Nowhere => .None,
+    }
+}
+
+/// The user may have chosen the slower one for Claude Code.
+priv fn channel(places: crucibled.agents.Places) -> str needs { std.sys.Fs } {
+    let folder = "${places.home}\\.claude"
+    for it in places.environment { if std.text.starts_with(std.text.lower(it), "claude_config_dir=") { folder = it[18..it.len()].clone() } }
+    let text = std.sys.Fs.read("$folder\\settings.json") catch { std.sys.IoError { .. } => return "latest" }
+    let chosen = word_in(text, "autoUpdatesChannel") ?? "latest"
+    if chosen == "stable" { "stable" } else { "latest" }
+}
+
+/// A text in an object.
+priv fn word_in(text: [u8], name: str) -> Option<str> {
+    let doc = std.json.Doc.parse_bytes(text) catch { std.json.Bad { .. } => return .None }
+    let .Some(it) = doc.root().get(name) else { return .None }
+    it.as_str()
+}
+
+priv fn Reading.read(r: Reading, fine: bool, said: [u8]) -> Option<str> {
+    let version: Option<str> = match r {
+        .Plain => {
+            if !fine { return .None }
+            let text = std.text.trim(std.text.from_utf8_lossy(said))
+            while std.text.starts_with(text, "v") { text = text[1..text.len()].clone() }
+            .Some(text)
+        },
+        .Field { field, before } => {
+            if !fine { return .None }
+            let word = word_in(said, field) ?? return .None
+            if !std.text.starts_with(word, before) { return .None }
+            .Some(word[before.len()..word.len()].clone())
+        },
+        // Both list only what is not the newest.
+        .Outdated { package, installed } => outdated(said, package, installed),
+    }
+    if version is .Some(it) && is_newer(it, "0.0.0") { version } else { .None }
+}
+
+priv fn outdated(list: [u8], package: str, installed: str) -> Option<str> {
+    let doc = std.json.Doc.parse_bytes(list) catch { std.json.Bad { .. } => return .None }
+    let list = doc.root()
+    if !list.is_object() || list.get("error") is .Some(_) { return .None }
+    let .Some(entry) = list.get(package) else { return .Some(installed.clone()) }
+    let entry = entry.at(0) ?? entry
+    let .Some(latest) = entry.get("latest") else { return .None }
+    latest.as_str()
+}
+
+priv fn temporary(places: crucibled.agents.Places) -> str {
+    for name in ["tmp=", "temp="] { for it in places.environment { if std.text.starts_with(std.text.lower(it), name) { return it[name.len()..it.len()].clone() } } }
+    places.home.clone()
+}
+
+/// What each of these programs prints. Nothing if it is not there or takes too long.
+priv fn run_all(common: crucibled.common.Common, all: Vec<(str, Vec<str>)>) -> Vec<Option<crucibled.win.Ran>> needs { crucibled.win.Sys, std.sys.Clock } {
+    let folder = temporary(common.places)
+    let environment = common.places.with([])
+    let orders = all.map { it => crucibled.win.Order { line: crucibled.speech.line(it.0, it.1), folder: folder.clone(), environment: environment.clone() } }
+    crucibled.win.run_apart(orders, crucibled.win.Limits { milliseconds: PATIENCE, bytes: MOST }) catch { crucibled.win.Refused { .. } => all.map { _ => Option<crucibled.win.Ran>.None } }
+}
+
+/// All programs. With `fresh`, their makers are asked for the newest versions even if they were a short while ago.
+pub fn list(common: crucibled.common.Common, fresh: bool) -> Vec<Install> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let known = need(common, .Known)?
+    let all = programs()
+    let installs: Vec<Install> = []
+    // What has to be asked, and for which of them. The first ones only have to say whether they start.
+    let (asked, starts, readings): (Vec<(str, Vec<str>)>, Vec<u64>, Vec<(u64, Reading)>) = ([], [], [])
+    let founds: Vec<Option<Found>> = []
+    for at in 0..all.len() {
+        let program = all[at]
+        let version = known.version(program.provider)
+        let place = common.places.find(program.command)
+        let found: Option<Found> = if place is .Some(it) { .Some(look(program, it, version, common.places)) } else { .None }
+        let install: Option<Run> = if place is .None { program.install(common.places) } else { .None }
+        let line: Option<str> = if install is .Some(it) { .Some(it.shown.clone()) } else if found is .Some(it) { it.line.clone() } else { .None }
+        let runs = install is .Some(_) || found is .Some(it) && it.update is .Some(_)
+        if place is .Some(it) && version is .None {
+            asked.push((it.clone(), ["--version"]))
+            starts.push(at)
+        }
+        installs.push(Install {
+            provider: program.provider.clone(), name: program.name.clone(), version, newest: .None, outdated: false, place, broken: false,
+            way: if found is .Some(it) { it.way.name() } else { "unknown" }, runs, line, running: .None, problem: .None,
+        })
+        founds.push(found)
+    }
+    let now = crucibled.engine.now()
+    for at in 0..all.len() {
+        let provider = all[at].provider
+        if founds[at] is .Some(found) && known.updates {
+            let before = common.installs.with { mut it => noted(it, provider) }
+            if !fresh && before is .Some((then, newest)) && now.saturating_sub(then) < (if newest is .Some(_) { KNOWN } else { UNKNOWN }) {
+                installs[at].newest = newest.clone()
+                continue
+            }
+            if query(all[at], found, installs[at].version, common.places) is .Some(it) && common.places.find(it.tool) is .Some(tool) {
+                asked.push((tool, it.arguments.clone()))
+                readings.push((at, it.reading.clone()))
+            } else { common.installs.with { mut it => remember(mut it, provider, now, .None) } }
+        }
+    }
+    if asked.len() > 0 {
+        let said = run_all(common, asked)
+        for i in 0..starts.len() {
+            // Its launcher says in these words that the part for this system is missing.
+            if said[i] is .Some(it) { installs[starts[i]].broken = std.text.contains(std.text.from_utf8_lossy(it.errors.view_of()), "Missing optional dependency") }
+        }
+        for i in 0..readings.len() {
+            let (at, reading) = readings[i].clone()
+            let newest: Option<str> = if said[starts.len() + i] is .Some(it) { reading.read(it.code == 0, it.out.view_of()) } else { .None }
+            let provider = all[at].provider
+            common.installs.with { mut it => remember(mut it, provider, now, newest) }
+            installs[at].newest = newest
+        }
+    }
+    for it in mut installs {
+        if it.newest is .Some(newest) && it.version is .Some(version) { it.outdated = is_newer(newest, version) }
+        let (running, problem) = common.installs.with { mut all => doing(all, it.provider) }
+        it.running = running
+        it.problem = problem
+    }
+    installs
+}
+
+priv fn Installs.at(mut all: Installs, provider: str) -> u64 {
+    if (all.notes.find_index { it => it.provider == provider }) is .Some(at) { return at }
+    all.notes.push(Note { provider: provider.clone(), newest: .None, running: .None, problem: .None })
+    all.notes.len() - 1
+}
+
+priv fn noted(all: Installs, provider: str) -> Option<(u64, Option<str>)> {
+    for it in all.notes { if it.provider == provider { return it.newest.clone() } }
+    .None
+}
+
+priv fn remember(mut all: Installs, provider: str, now: u64, newest: Option<str>) {
+    let at = all.at(provider)
+    all.notes[at].newest = .Some((now, newest.clone()))
+}
+
+priv fn doing(all: Installs, provider: str) -> (Option<str>, Option<str>) {
+    for it in all.notes { if it.provider == provider { return (it.running.clone(), it.problem.clone()) } }
+    (.None, .None)
+}
+
+priv fn run_on(mut all: Installs, provider: str, line: Option<str>) {
+    let at = all.at(provider)
+    all.notes[at].running = line.clone()
+}
+
+/// Its new version is not known yet.
+priv fn end_with(mut all: Installs, provider: str, problem: Option<str>) {
+    let at = all.at(provider)
+    all.notes[at].problem = problem.clone()
+    all.notes[at].newest = .None
+}
+
+/// From now on it counts as running, until [[install]] has ended.
+pub fn begin(common: crucibled.common.Common, provider: str) fails { crucibled.Refusal } {
+    if (programs().find_index { it => it.provider == provider }) is .None { fail crucibled.Refusal.because(.NoAccount) }
+    if common.installs.with({ mut it => !begins(mut it, provider) }) { fail crucibled.Refusal.because(.Updating) }
+}
+
+priv fn begins(mut all: Installs, provider: str) -> bool {
+    let at = all.at(provider)
+    if all.notes[at].running is .Some(_) { return false }
+    all.notes[at].running = .Some("")
+    all.notes[at].problem = .None
+    true
+}
+
+/// Whether nobody installs anything. From now on somebody does.
+pub fn take(common: crucibled.common.Common) -> bool { common.installs.with { mut it => takes(mut it) } }
+
+priv fn takes(mut all: Installs) -> bool {
+    if all.busy { return false }
+    all.busy = true
+    true
+}
+
+/// Updates the program, or installs it if it is not there. Ends once it was looked at again. Only for who has [[begin]]
+/// and [[take]] behind them.
+pub fn install(common: crucibled.common.Common, provider: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    defer { common.installs.with { mut it => run_on(mut it, provider, .None) } }
+    {
+        defer { common.installs.with { mut it => it.busy = false } }
+        // Windows cannot replace a program that runs.
+        let known = need(common, .Hold(provider.clone()))?
+        // Before the look, because that starts the program too.
+        defer { let_go(common, provider) }
+        for program in programs() {
+            if program.provider != provider { continue }
+            let run: Option<Run> = if common.places.find(program.command) is .Some(it) { look(program, it, known.version(provider), common.places).update } else { program.install(common.places) }
+            let problem = if run is .Some(run) {
+                crucibled.log.note(common.log, "running ${run.shown}")
+                carry_out(common, provider, run)
+            } else { Option<str>.Some(crucibled.Refusal.because(.NotUpdated).message) }
+            if problem is .Some(why) { crucibled.log.note(common.log, "${program.name}: $why") }
+            common.installs.with { mut it => end_with(mut it, provider, problem) }
+        }
+    }
+    let _ = need(common, .Look)?
+    while need(common, .Known)?.looks { std.time.sleep(std.time.millis(100)) }
+}
+
+priv fn let_go(common: crucibled.common.Common, provider: str) needs { crucibled.win.Sys } {
+    let _ = need(common, .LetGo(provider.clone())) catch { crucibled.Refusal { .. } => return }
+}
+
+/// Runs a tool to its end, and says why it failed.
+priv fn carry_out(common: crucibled.common.Common, provider: str, run: Run) -> Option<str> needs { crucibled.win.Sys, std.sys.Clock } {
+    let environment = common.places.with(run.variables)
+    let home = if common.places.home == "" { common.folder.clone() } else { common.places.home.clone() }
+    let order = crucibled.win.Order { line: crucibled.speech.line(run.program, run.arguments), folder: home, environment }
+    let (out, errors, turn) = (Lines.new(), Lines.new(), true)
+    let ran = crucibled.win.listen([order], crucibled.win.Limits { milliseconds: FOREVER, bytes: MOST }, 60_000, { piece =>
+        // Its output and its complaints take turns.
+        let line = if turn { out.hear(piece) } else { errors.hear(piece) }
+        turn = !turn
+        if line is .Some(line) { say(common, provider, line) }
+        true
+    }) catch { crucibled.win.Refused { what, code } => return .Some("$what failed with $code") }
+    out.end()
+    errors.end()
+    if ran[0].code == 0 { return .None }
+    .Some(reason(errors.all) ?? reason(out.all) ?? "exit code: ${ran[0].code}")
+}
+
+priv fn say(common: crucibled.common.Common, provider: str, line: str) { common.installs.with { mut it => run_on(mut it, provider, .Some(line.clone())) } }
+
+/// So many of the last lines are kept to say why it failed, and so much of each.
+priv const KEPT: u64 = 200
+priv const LONG: u64 = 200
+
+/// What a tool prints. One that draws its progress over the same line counts as many.
+priv struct Lines { all: Vec<str>, rest: std.bytes.Bytes }
+
+priv fn Lines.new() -> Lines { Lines { all: [], rest: std.bytes.Bytes.new() } }
+
+/// Gives back the last line that ended with this piece.
+priv fn Lines.hear(mut l: Lines, piece: [u8]) -> Option<str> {
+    let (last, from): (Option<str>, u64) = (.None, 0)
+    for at in 0..piece.len {
+        if piece[at] != '\r' && piece[at] != '\n' { continue }
+        l.rest.push_bytes(piece[from..at])
+        from = at + 1
+        if l.end() is .Some(line) { last = .Some(line) }
+    }
+    l.rest.push_bytes(piece[from..piece.len])
+    last
+}
+
+/// Whatever is there so far is a line.
+priv fn Lines.end(mut l: Lines) -> Option<str> {
+    let line = tidy(std.text.from_utf8_lossy(l.rest.view_of()))
+    l.rest = std.bytes.Bytes.new()
+    if line == "" { return .None }
+    if l.all.len() == KEPT { let _ = l.all.try_remove(0) }
+    l.all.push(line.clone())
+    .Some(line)
+}
+
+/// Without colours and other orders to a terminal.
+priv fn tidy(line: str) -> str {
+    let (plain, count, order) = ("", 0u64, 0u64)
+    for sign in line.chars() {
+        let it: u32 = sign
+        // 1 after the sign that begins an order, 2 within a longer one.
+        if order == 1 {
+            order = if it == 0x5B { 2 } else { 0 }
+        } else if order == 2 {
+            if it >= 0x40 && it <= 0x7E { order = 0 }
+        } else if it == 0x1B {
+            order = 1
+        } else if count < LONG {
+            if it < 0x20 || it >= 0x7F && it < 0xA0 { plain.push(" ") } else { plain.push_char(sign) }
+            count += 1
+        }
+    }
+    std.text.join(std.text.split_whitespace(plain), " ")
+}
+
+/// The line that says most about an error. npm says it after a code and before much else.
+priv fn reason(lines: Vec<str>) -> Option<str> {
+    let details: Vec<str> = ["code", "syscall", "path", "dest", "errno", "file", "A complete log"]
+    for line in lines {
+        for start in ["npm error ", "npm ERR! "] {
+            if !std.text.starts_with(line, start) { continue }
+            let said = line[start.len()..line.len()].clone()
+            if !(details.any { it => std.text.starts_with(said, it) }) { return .Some(said) }
+        }
+    }
+    for i in 0..lines.len() {
+        let line = lines[lines.len() - 1 - i]
+        let small = std.text.lower(line)
+        if std.text.contains(small, "error") || std.text.contains(small, "fail") { return .Some(line.clone()) }
+    }
+    if lines.len() > 0 { .Some(lines[lines.len() - 1].clone()) } else { .None }
+}
+
+/// Whether it may be installed now. A program that is missing, or whose update is up to the user, never is.
+priv fn ripe(mut all: Installs, it: Install, now: u64) -> bool {
+    let before = all.waiting.find_index { one => one.provider == it.provider }
+    if it.newest is .None || !it.outdated || !it.runs || it.place is .None {
+        if before is .Some(at) { let _ = all.waiting.try_remove(at) }
+        return false
+    }
+    let version = it.newest.clone() ?? ""
+    if before is .Some(at) && all.waiting[at].version != version {
+        let _ = all.waiting.try_remove(at)
+        before = .None
+    }
+    let .Some(at) = before else {
+        all.waiting.push(Waiting { provider: it.provider.clone(), version, from: now, tries: 0 })
+        return false
+    }
+    all.waiting[at].tries < TRIES && now.saturating_sub(all.waiting[at].from) >= DAY && it.running is .None
+}
+
+priv fn tried(mut all: Installs, provider: str, now: u64) {
+    let .Some(at) = all.waiting.find_index { it => it.provider == provider } else { return }
+    all.waiting[at].from = now
+    all.waiting[at].tries += 1
+}
+
+priv fn is_ripe(common: crucibled.common.Common, it: Install) -> bool needs { std.sys.Clock } {
+    let now = crucibled.engine.now()
+    common.installs.with { mut all => ripe(mut all, it, now) }
+}
+
+/// Installs newer programs. Only if the user switched that on, and while no agent works.
+pub fn renew(common: crucibled.common.Common) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if !may(common)? { return }
+    for it in list(common, false)? {
+        if !is_ripe(common, it) { continue }
+        // Its maker may have withdrawn it since, and only the version that waited is installed.
+        let still = false
+        for again in list(common, true)? { if again.provider == it.provider { still = is_ripe(common, again) } }
+        let known = need(common, .Known)?
+        if !still || !known.theirs.contains(it.provider) { continue }
+        if !may(common)? { return }
+        if !take(common) { return }
+        begin(common, it.provider) catch {
+            crucibled.Refusal { .. } => {
+                common.installs.with { mut all => all.busy = false }
+                continue
+            },
+        }
+        crucibled.log.note(common.log, "installing ${it.name} ${it.newest ?? ""} by itself")
+        install(common, it.provider) catch {
+            crucibled.Refusal { reason, .. } => {
+                // A thread began to work with it just now, so nothing was run.
+                if reason == Option.Some("agent_works") { continue }
+            },
+        }
+        let now = crucibled.engine.now()
+        common.installs.with { mut all => tried(mut all, it.provider, now) }
+    }
+}
+
+/// Whether the user wants it, and nobody works.
+priv fn may(common: crucibled.common.Common) -> bool needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let known = need(common, .Known)?
+    known.installs && known.updates && known.rests
+}
+
+test "package managers only name what is old" {
+    let codex = "@openai/codex"
+    let one: [u8] = "{\"@openai/codex\":{\"current\":\"0.1.0\",\"latest\":\"0.2.0\"}}"
+    let two: [u8] = "{\"@openai/codex\":[{\"latest\":\"0.3.0\"},{\"latest\":\"0.3.0\"}]}"
+    let none: [u8] = "{}"
+    let wrong: [u8] = "{\"error\":{\"code\":\"ENOTFOUND\"}}"
+    let empty: [u8] = ""
+    assert outdated(one, codex, "0.1.0") == .Some("0.2.0")
+    assert outdated(two, codex, "0.1.0") == .Some("0.3.0")
+    assert outdated(none, codex, "0.1.0") == .Some("0.1.0")
+    assert outdated(wrong, codex, "0.1.0") == .None
+    assert outdated(empty, codex, "0.1.0") == .None
+}
+
+test "the line that helps is found" {
+    assert reason(["npm error code EACCES", "npm error syscall mkdir", "npm error Error: EACCES: permission denied", "npm error A complete log of this run can be found in: a.log"]) == .Some("Error: EACCES: permission denied")
+    assert reason(["Download failed: 404", "Try the doctor"]) == .Some("Download failed: 404")
+    assert reason(["a", "b"]) == .Some("b")
+    assert reason([]) == .None
+}
+
+test "lines lose what is for a terminal" {
+    assert tidy("\u{1b}[32m  50 %\u{1b}[0m\tdone") == "50 % done"
+    let long = ""
+    for _ in 0..500u64 { long.push("a") }
+    assert tidy(long).len() == LONG
+}
+
+test "versions are compared by their numbers" {
+    for (one, other) in [("2.10.0", "2.9.9"), ("v1.0.1", "1.0.0"), ("1.0.0", "1.0.0-beta.3"), ("1.0.0-beta.10", "1.0.0-beta.9"), ("1.2.3-R12.1", "1.2.3-R9")] {
+        assert is_newer(one, other) && !is_newer(other, one)
+    }
+    for (one, other) in [("1.0.0", "1.0.0"), ("1.0.0+a", "1.0.0"), ("1.2.3-R2", "1.2.3"), ("latest", "1.0.0")] {
+        assert !is_newer(one, other) && !is_newer(other, one)
+    }
+}
+
+test "a new version waits for a day and is tried a few times" {
+    let all = Installs.new()
+    let it = Install { provider: "codex", name: "Codex", version: .Some("1.0.0"), newest: .Some("1.1.0"), outdated: true, place: .Some("C:\\codex.exe"), broken: false, way: "npm", runs: true, line: .None, running: .None, problem: .None }
+    assert !ripe(mut all, it, 1000) && !ripe(mut all, it, 999 + DAY) && ripe(mut all, it, 1000 + DAY)
+    // It gets as much time as the first after it went wrong.
+    for i in 1..=TRIES {
+        assert ripe(mut all, it, 1000 + DAY * i)
+        tried(mut all, "codex", 1000 + DAY * i)
+        assert !ripe(mut all, it, 1000 + DAY * i)
+    }
+    assert !ripe(mut all, it, 1000 + DAY * 100)
+    it.newest = .Some("1.2.0")
+    assert !ripe(mut all, it, 1000 + DAY * 100) && ripe(mut all, it, 1000 + DAY * 101)
+    it.outdated = false
+    assert !ripe(mut all, it, 1000 + DAY * 102)
+    it.outdated = true
+    assert !ripe(mut all, it, 1000 + DAY * 102)
+}

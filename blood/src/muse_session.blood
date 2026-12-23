@@ -1,0 +1,137 @@
+/// How a session with Muse begins: new or continued, and with its settings.
+namespace crucibled.muse
+
+/// The id of the first message.
+const HELLO: u64 = 1
+/// What follows the answer to it.
+const GREETED: str = "{\"jsonrpc\":\"2.0\",\"method\":\"initialized\"}\n"
+const UNSEEN: str = "Muse Code cannot say any more what happens in this session"
+/// That it takes MCP servers for one session.
+priv const SERVERS: str = "sessionMcp"
+
+fn hello(mut out: std.bytes.Bytes, servers: bool) {
+    let wanted: Vec<str> = if servers { [SERVERS] } else { [] }
+    let client = "{\"name\":\"crucible\",\"title\":\"Crucible\",\"version\":\"${crucibled.VERSION}\"}"
+    request(mut out, HELLO, "initialize", "{\"clientInfo\":$client,\"capabilities\":{\"requestedCapabilities\":${crucibled.wire.texts(wanted)}}}")
+}
+
+/// Whether it gets servers. One that may only look gets none, as nobody knows what their tools do.
+fn Muse.brings(c: Muse) -> bool { c.spec.mode != .ReadOnly && (c.spec.crucible is .Some(_) || c.spec.servers.len() > 0) }
+
+/// Takes an answer that belongs to the beginning.
+fn Muse.opened(mut c: Muse, want: Want, result: std.json.DocNode, error: Option<str>, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let continues = c.spec.native is .Some(_) || c.spec.from is .Some(_)
+    if want is .Skills {
+        let all = skills_in(result)
+        c.skills = []
+        for it in all { c.skills.push(it.text[1..it.text.len()].clone()) }
+        step.heard.push(.Skills { all })
+        return
+    }
+    if error is .Some(why) {
+        step.lost = want is .Open && continues && crucibled.speech.is_gone(why)
+        step.fatal = .Some(why.clone())
+        return
+    }
+    match want {
+        .Hello => return c.greeted(result, mut ids, mut out, mut step),
+        .Open => {
+            let nothing = crucibled.wire.parsed("null")
+            let session = result.get("session") ?? nothing.root()
+            if text(session, "sessionId") != c.native {
+                step.fatal = .Some("Muse Code opened another session")
+            } else if crucibled.speech.some(result.get("history"), "noneReason") == "projectionUnavailable" {
+                step.lost = continues
+                step.fatal = .Some(UNSEEN)
+            } else { c.settle(text(session, "modelId"), mut ids, mut out) }
+        },
+        .Setting => c.settings -= 1,
+        _ => return,
+    }
+    if c.settings == 0 && step.fatal is .None { c.go(mut ids, mut out, mut step) }
+}
+
+priv fn Muse.greeted(mut c: Muse, result: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    if !(result.get("schema") is .Some(it) && crucibled.speech.count(it, "version") == Option.Some(1)) {
+        step.fatal = .Some("Muse Code speaks another version of its protocol than Crucible")
+        return
+    }
+    if c.brings() && !crucibled.speech.strings(result, "grantedCapabilities").contains(SERVERS) {
+        step.fatal = .Some("This version of Muse Code is too old for Crucible")
+        return
+    }
+    let params: Vec<(str, str)> = [("permissionProfile", match c.spec.mode { .Full => "\":unrestricted\"", .Automatic => "\":auto-review\"", _ => "\":ask-me\"" })]
+    if c.brings() { params.push(("config", "{\"mcpServers\":${servers(c.spec)}}")) }
+    let method = "session/resume"
+    if c.spec.native is .Some(_) {
+        params.push(("excludeItems", "true"))
+    } else {
+        method = "session/start"
+        params.append_move([("workspaceRoot", std.json.encode(c.spec.workdir)), ("providerId", "\"meta\""), ("approvalMode", approvals(c.spec.mode))])
+        if c.spec.model is .Some(model) { params.push(("modelId", std.json.encode(model))) }
+    }
+    out.push_str(GREETED)
+    c.ask(.Open, method, params, mut ids, mut out)
+}
+
+priv fn approvals(mode: crucibled.model.Mode) -> str { if mode == .Full { "\"allowAll\"" } else { "\"promptUnmatched\"" } }
+
+/// A session that is continued has the settings from before.
+priv fn Muse.settle(mut c: Muse, model: str, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    if c.spec.native is .None { return }
+    c.ask(.Setting, "session/setApprovalMode", [("mode", approvals(c.spec.mode))], mut ids, mut out)
+    c.settings = 1
+    if c.spec.model is .Some(wanted) && wanted != model {
+        c.ask(.Setting, "session/setModel", [("model", "{\"modelId\":${std.json.encode(wanted)},\"providerId\":\"meta\"}")], mut ids, mut out)
+        c.settings += 1
+    }
+}
+
+priv fn Muse.go(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    c.ready = true
+    step.heard.push(.Session { native: c.native.clone() })
+    c.ask(.Skills, "skill/list", [("commandId", "\"\"")], mut ids, mut out)
+    let early = std.mem.take(mut c.early)
+    if early.len() == 0 { return }
+    // One that was stopped before it began is not sent.
+    let unsent = std.bytes.Bytes.new()
+    if c.interrupted {
+        c.submit(crucibled.speech.Prompt.join(early), mut ids, mut unsent)
+        c.finish(.Stopped, mut ids, mut out, mut step)
+    } else { c.submit(crucibled.speech.Prompt.join(early), mut ids, mut out) }
+}
+
+priv fn skills_in(result: std.json.DocNode) -> Vec<crucibled.model.Skill> {
+    let found: Vec<crucibled.model.Skill> = []
+    let .Some(all) = result.get("skills") else { return found }
+    if !all.is_array() { return found }
+    for i in 0..all.len() {
+        let .Some(it) = all.at(i) else { continue }
+        let selector = text(it, "selector")
+        if selector == "" { continue }
+        let name = text(it, "displayName")
+        found.push(crucibled.model.Skill { name: if name == "" { selector.clone() } else { name }, detail: text(it, "description"), text: "/$selector", source: .Some(.Other) })
+    }
+    found
+}
+
+/// The servers of a session. Without them it still works.
+priv fn servers(spec: crucibled.speech.Spec) -> str {
+    let all: Vec<(str, str)> = []
+    for it in spec.servers { all.push((it.name.clone(), it.server())) }
+    if spec.crucible is .Some(it) {
+        let own = crucibled.wire.fields(crucibled.wire.parsed(it.server()).root())
+        let variables = it.variables()
+        if spec.note != "" { variables.push((crucibled.speech.NOTE, spec.note.clone())) }
+        crucibled.wire.set(mut own, "env", crucibled.speech.object(variables))
+        all.push((crucibled.speech.CRUCIBLE, crucibled.wire.object(own)))
+    }
+    let named: Vec<(str, str)> = []
+    for (name, server) in all {
+        let it = crucibled.wire.fields(crucibled.wire.parsed(server).root()).filter { known => known.0 != "type" }
+        it.push(("transport", if crucibled.wire.value(it, "url") is .Some(_) { "\"streamableHttp\"" } else { "\"stdio\"" }))
+        it.push(("mode", "\"optional\""))
+        crucibled.wire.set(mut named, name, crucibled.wire.object(it))
+    }
+    crucibled.wire.object(named)
+}

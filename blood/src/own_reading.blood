@@ -1,0 +1,233 @@
+/// What an agent reads of its own thread and of the others of its project. As in Rust (`apps/daemon/src/own/reading.rs`).
+namespace crucibled.own
+
+/// How many entries `agent_read` gives unless it is told otherwise, and at most.
+priv const USUAL: u64 = 10
+priv const MOST: u64 = 100
+/// How much of one entry it gives among others, and alone.
+priv const SHORT: u64 = 2000
+priv const WHOLE: u64 = 30_000
+/// How many threads one waits for at once, and how many minutes. Some agents give up on a tool after eleven.
+priv const THREADS: u64 = 12
+priv const MINUTES: u64 = 10
+
+priv fn no_thread() -> crucibled.Refusal { crucibled.Refusal.because(.NoThread) }
+
+fn called(state: crucibled.model.ThreadState) -> str {
+    match state { .Active => "active", .Settled => "settled", .Archived => "archived" }
+}
+
+fn title_or(title: str, other: str) -> str { if title == "" { other.clone() } else { title.clone() } }
+
+/// What the thread itself is.
+fn about(state: crucibled.state.State, id: str) -> str fails { crucibled.Refusal } {
+    let .Some(kept) = state.threads.get_view(id) else { fail no_thread() }
+    let it = kept.it
+    let said: Vec<str> = ["Title: ${title_or(it.title, "(none yet)")}", "Id: $id"]
+    if it.project is .Some(project) && state.projects.get_view(project) is .Some(of) { said.push("Project: ${of.it.name}") }
+    if it.branch is .Some(branch) { said.push("Branch: $branch") }
+    said.push("Folder: ${it.workdir}")
+    said.push("State: ${called(it.state)}")
+    for link in it.links {
+        let doc = crucibled.wire.parsed(link.item)
+        for (kind, words) in [("pull", "pull request"), ("issue", "issue")] {
+            if doc.root().get(kind) is .Some(one) {
+                let number: u64 = if one.get("number") is .Some(n) { n.as_u64() ?? 0 } else { 0 }
+                said.push("Linked $words: #$number ${crucibled.speech.text(one, "title")}")
+            }
+        }
+    }
+    std.text.join(said, "\n")
+}
+
+/// What `agent_read` is asked for.
+@derive(std.Eq)
+struct View { activity: bool, before: Option<u64>, limit: u64, item: Option<u64> }
+
+fn View.of(given: Given) -> View {
+    View { activity: given.yes("activity"), before: given.number("before"), limit: std.num.clamp(given.number("limit") ?? USUAL, 1, MOST), item: given.number("item") }
+}
+
+/// The part of a conversation that `view` asks for, the oldest first.
+fn page(items: Vec<crucibled.model.Item>, view: View) -> str fails { crucibled.Refusal } {
+    if view.item is .Some(at) {
+        if at < items.len() && said_in(items[at], true) is .Some((who, text)) { return "$who: ${short(text, WHOLE, .None)}" }
+        fail crucibled.invalid("there is nothing at this position")
+    }
+    let all: Vec<(u64, str, str)> = []
+    for at in 0..std.num.min(view.before ?? items.len(), items.len()) {
+        if said_in(items[at], view.activity) is .Some((who, text)) { all.push((at, who.clone(), text.clone())) }
+    }
+    if all.len() == 0 { return "No messages yet." }
+    let older = if all.len() > view.limit { all.len() - view.limit } else { 0 }
+    let lines: Vec<str> = []
+    if older > 0 { lines.push("$older older ones: before ${all[older].0}.") }
+    for i in older..all.len() { lines.push("[${all[i].0}] ${all[i].1}: ${short(all[i].2, SHORT, .Some(all[i].0))}") }
+    std.text.join(lines, "\n\n")
+}
+
+priv fn stands(state: crucibled.model.ToolState) -> str {
+    match state { .Running => "running", .Done => "done", .Failed => "failed", .Cancelled => "cancelled" }
+}
+
+/// Who said it, or what it is, and its words. Without `activity` only what the user and the agent said.
+priv fn said_in(item: crucibled.model.Item, activity: bool) -> Option<(str, str)> {
+    if item.kind is .User { text, attachments } {
+        let files = if attachments.len() == 0 { "" } else { "\nFiles: ${std.text.join(attachments.map { it => it.path.clone() }, ", ")}" }
+        return .Some(("User", "${crucibled.quotes.without(text)}$files"))
+    }
+    if item.kind is .Text { text } { return .Some(("Agent", text.clone())) }
+    if !activity { return .None }
+    let told: (str, str) = match item.kind {
+        .Thinking { text, .. } => ("Thought", text.clone()),
+        .Said { text, .. } => ("Its subagent", text.clone()),
+        .Notice { text } => ("Notice", text.clone()),
+        .Page(page) => ("Page", page.title.clone()),
+        .Retry(retry) => ("Tried again", retry.why.clone()),
+        .Tool(tool) => ("Tool", "${tool.name} ${tool.title} (${stands(tool.state)})\n${tool.diff.clone() ?? tool.output.clone()}"),
+        .Flow(flow) => {
+            let all = "${flow.name} ${flow.about} (${stands(flow.state)})"
+            for it in flow.agents {
+                let state = if it.state is .Some(state) { stands(state) } else { "waiting" }
+                all.push("\n- ${it.name} ($state): ${std.text.trim(it.result)}")
+            }
+            ("Workflow", all)
+        },
+        _ => return .None,
+    }
+    if std.text.trim(told.1) == "" { .None } else { .Some(told) }
+}
+
+/// The beginning of a text, and how to get all of it.
+priv fn short(text: str, most: u64, at: Option<u64>) -> str {
+    let text = std.text.trim(text)
+    let count = std.text.char_count(text)
+    if count <= most { return text }
+    let cut = text.len()
+    let passed = 0u64
+    for (start, _) in std.text.char_indices(text) {
+        if passed == most {
+            cut = start
+            break
+        }
+        passed += 1
+    }
+    let more = if at is .Some(at) { ", all of it with item $at" } else { "" }
+    "${text[0..cut]} … ($most of $count characters$more)"
+}
+
+/// What the agent said after the last message to it.
+fn last_answer(items: Vec<crucibled.model.Item>) -> Option<str> {
+    let said: Vec<str> = []
+    for it in items {
+        if it.kind is .User { .. } { said.clear() }
+        if it.kind is .Text { text } { said.push(text.clone()) }
+    }
+    if said.len() == 0 { .None } else { .Some(std.text.join(said, "\n\n")) }
+}
+
+/// Whether the agent of `from` may read `to`: another thread of the same project.
+fn near(state: crucibled.state.State, from: str, to: str) fails { crucibled.Refusal } {
+    if from == to { fail crucibled.invalid("this is the thread itself") }
+    if !state.threads.contains(from) || !state.threads.contains(to) { fail no_thread() }
+    if project_in(state, from) != project_in(state, to) { fail crucibled.Refusal { kind: "not_allowed", message: "only threads of the same project" } }
+}
+
+/// The words `list_threads` looks for.
+fn words(given: Given) -> Vec<str> { std.text.split_whitespace(std.text.lower(given.text("search") ?? "")) }
+
+/// What a thread does right now.
+fn doing(state: crucibled.state.State, id: str) -> str {
+    if state.asks(id) { return "waits for the user" }
+    if state.works(id) { return "working" }
+    if state.threads.get_view(id) is .Some(kept) { called(kept.it.state) } else { "gone" }
+}
+
+/// The other threads of the project, a line each. `found` are those where somebody said what is searched for.
+fn siblings(state: crucibled.state.State, id: str, given: Given, found: Vec<str>) -> str {
+    let .Some(own) = state.threads.get_view(id) else { return "No other threads." }
+    let project = own.it.project.clone()
+    let (words, archived) = (words(given), given.yes("archived"))
+    let lines: Vec<str> = []
+    state.threads.for_each { other, kept =>
+        let it = kept.it
+        if other != id && it.project == project && (archived || it.state != .Archived) {
+            let named = std.text.lower("${it.title} ${it.branch.clone() ?? ""}")
+            if words.all({ word => std.text.contains(named, word) }) || found.contains(other) {
+                let branch = if it.branch is .Some(branch) { ", branch $branch" } else { "" }
+                lines.push("- ${title_or(it.title, "(no title)")} (${doing(state, other)}$branch), id $other")
+            }
+        }
+    }
+    if lines.len() == 0 { "No other threads." } else { std.text.join(lines, "\n") }
+}
+
+/// What `agent_wait` waits for, and how many minutes.
+fn awaited(given: Given) -> (Vec<str>, u64) fails { crucibled.Refusal } {
+    let wrong = crucibled.invalid("name 1 to $THREADS threads by their ids")
+    let .Some(named) = given.texts("threads") else { fail wrong }
+    if named.len() == 0 || named.len() > THREADS { fail wrong }
+    let all: Vec<str> = []
+    for it in named { all.push(crucibled.model.id(std.text.trim(it)) catch { std.Malformed { .. } => fail wrong }) }
+    (all, std.num.clamp(given.number("minutes") ?? MINUTES, 1, MINUTES))
+}
+
+/// Whether there is nothing to wait for any more: all are done, or one needs the user.
+fn is_over(state: crucibled.state.State, threads: Vec<str>) -> bool {
+    threads.any({ it => state.asks(it) }) || !threads.any({ it => state.works(it) })
+}
+
+/// How the threads stand, with the last answers of those that are done.
+fn standing(mut engine: crucibled.engine.Engine, threads: Vec<str>) -> str needs { std.sys.Fs, std.sys.Clock } {
+    let all: Vec<str> = []
+    for id in threads {
+        let title = if engine.state.threads.get_view(id) is .Some(kept) { kept.it.title.clone() } else { "" }
+        let how = if engine.state.asks(id) { "waits for the user, who has to answer there." } else if engine.state.works(id) { "still works." } else {
+            "done. Its last answer:\n${short(last_answer(engine.said(id).1) ?? "it said nothing.", WHOLE / threads.len(), .None)}"
+        }
+        all.push("${title_or(title, "(no title)")} (id $id): $how")
+    }
+    std.text.join(all, "\n\n")
+}
+
+/// The names of the modes, as tools take them, from the one that may do the least.
+priv const MODES: [str; 5] = ["read_only", "supervised", "accept_edits", "automatic", "full"]
+
+fn mode_name(mode: crucibled.model.Mode) -> str { MODES[rank(mode)].clone() }
+
+priv fn rank(mode: crucibled.model.Mode) -> u64 {
+    match mode { .ReadOnly => 0, .Supervised => 1, .AcceptEdits => 2, .Automatic => 3, .Full => 4 }
+}
+
+fn mode_called(name: str) -> Option<crucibled.model.Mode> {
+    match name {
+        "read_only" => .Some(.ReadOnly),
+        "supervised" => .Some(.Supervised),
+        "accept_edits" => .Some(.AcceptEdits),
+        "automatic" => .Some(.Automatic),
+        "full" => .Some(.Full),
+        _ => .None,
+    }
+}
+
+/// Whether `one` may do more without asking than `other`.
+fn wider(one: crucibled.model.Mode, other: crucibled.model.Mode) -> bool { rank(one) > rank(other) }
+
+/// What `list_accounts` says.
+fn usable_accounts(all: Vec<crucibled.agents.Seen>) -> str {
+    let lines: Vec<str> = []
+    for it in all { if it.is_usable() { lines.push("- ${it.id}: ${it.name}, agent ${it.provider}") } }
+    if lines.len() == 0 { "No account can be used now." } else { std.text.join(lines, "\n") }
+}
+
+/// What `list_accounts` says about one of them.
+fn choices(account: crucibled.agents.Seen) -> str {
+    let modes: Vec<crucibled.model.Mode> = [.ReadOnly, .Supervised, .AcceptEdits, .Automatic, .Full]
+    let said: Vec<str> = ["Modes: ${std.text.join(modes.filter({ it => account.modes.contains(it) }).map({ it => mode_name(it) }), ", ")}"]
+    if account.efforts.len() > 0 { said.push("Efforts: ${std.text.join(account.efforts, ", ")}") }
+    for it in account.models {
+        let efforts = if it.efforts.len() == 0 || it.steady { "" } else { ", efforts ${std.text.join(it.efforts, ", ")}" }
+        said.push("- ${it.id}: ${it.name}$efforts")
+    }
+    std.text.join(said, "\n")
+}

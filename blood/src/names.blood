@@ -1,0 +1,102 @@
+/// Names of branches.
+namespace crucibled.names
+
+/// Letters with a sign on them, and what they are without.
+priv fn folded() -> Vec<(str, str)> { [
+    ("àáâãåāăą", "a"),
+    ("çćĉċč", "c"),
+    ("ďđð", "d"),
+    ("èéêëēĕėęě", "e"),
+    ("ĝğġģ", "g"),
+    ("ìíîïĩīĭįı", "i"),
+    ("ĺļľŀł", "l"),
+    ("ñńņňŋ", "n"),
+    ("òóôõøōŏő", "o"),
+    ("ŕŗř", "r"),
+    ("śŝşšș", "s"),
+    ("ţťŧț", "t"),
+    ("ùúûũūŭůűų", "u"),
+    ("ýÿŷ", "y"),
+    ("źżž", "z"),
+    ("äæ", "ae"), ("öœ", "oe"), ("ü", "ue"), ("ß", "ss"), ("'\"`", ""),
+] }
+
+/// The longest name.
+priv const LENGTH: u64 = 64
+
+/// Turns words into something that can be the name of a branch, or a part of one.
+fn fragment(words: str) -> str {
+    let words = std.text.lower(std.text.trim(words))
+    let folded = folded()
+    let name = ""
+    let at = 0u64
+    while at < words.len() {
+        let end = at + 1
+        while !words.is_char_boundary(end) { end += 1 }
+        let letter = words[at..end].clone()
+        let byte = words.byte(at)
+        at = end
+        if byte >= 97 && byte <= 122 || byte >= 48 && byte <= 57 || byte == 95 {
+            name.push(letter)
+            continue
+        }
+        if letter == "/" {
+            name = "${trimmed(name)}/"
+            continue
+        }
+        if (folded.find_index { it => std.text.contains(it.0, letter) }) is .Some(found) {
+            name.push(folded[found].1)
+        } else if !std.text.ends_with(name, "-") && !std.text.ends_with(name, "/") { name.push("-") }
+    }
+    let from = 0u64
+    while from < name.len() && is_end(name.byte(from)) { from += 1 }
+    let whole = trimmed(name[from..name.len()])
+    // Only plain letters are left.
+    trimmed(whole[0..std.num.min(whole.len(), LENGTH)])
+}
+
+priv fn is_end(byte: u8) -> bool { byte == 45 || byte == 47 || byte == 95 }
+
+/// Without what no name ends with.
+priv fn trimmed(name: str) -> str {
+    let end = name.len()
+    while end > 0 && is_end(name.byte(end - 1)) { end -= 1 }
+    name[0..end].clone()
+}
+
+/// The branch for a commit that is called like this.
+pub fn feature(subject: str) -> str {
+    let name = fragment(subject)
+    if name == "" { "feature/update" } else if std.text.contains(name, "/") { name } else { "feature/$name" }
+}
+
+/// `wanted` if nobody has it, here or on a server, otherwise with a number behind it.
+pub fn free(folder: str, wanted: str) -> str needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let taken: Vec<str> = []
+    for name in crucibled.git.lines(std.text.lower(crucibled.git.said(folder, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"])?)) {
+        if crucibled.repository.below(name, "refs/heads/") is .Some(own) { taken.push(own) }
+        if crucibled.repository.below(name, "refs/remotes/") is .Some(there) && crucibled.git.cut(there, "/") is .Some((_, own)) { taken.push(own.clone()) }
+    }
+    free_of(taken, wanted)
+}
+
+/// Git takes no branch below another one, so a part of the name may get the number too. Not every system tells large
+/// letters from small ones in the names of its files, which is where Git keeps them.
+fn free_of(taken: Vec<str>, wanted: str) -> str {
+    let parts = std.text.split(wanted, "/")
+    let found = ""
+    for i in 0..parts.len() {
+        let base = if found == "" { parts[i].clone() } else { "$found/${parts[i]}" }
+        found = base.clone()
+        let number = 2u64
+        while is_used(taken, std.text.lower(found), i + 1 == parts.len()) {
+            found = "$base-$number"
+            number += 1
+        }
+    }
+    found
+}
+
+priv fn is_used(taken: Vec<str>, name: str, last: bool) -> bool {
+    taken.contains(name) || last && (taken.find_index { it => std.text.starts_with(it, "$name/") }) is .Some(_)
+}

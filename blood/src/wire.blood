@@ -1,0 +1,150 @@
+/// JSON that is written by hand, and calls of tools as several agents show them alike. As in Rust (`crates/acp/src/tools.rs`).
+namespace crucibled.wire
+
+/// An object of names and values that are JSON already.
+pub fn object(all: Vec<(str, str)>) -> str {
+    let fields: Vec<str> = []
+    for (name, value) in all { fields.push("${std.json.encode(name)}:$value") }
+    "{${std.text.join(fields, ",")}}"
+}
+
+pub fn list(all: Vec<str>) -> str { "[${std.text.join(all, ",")}]" }
+pub fn texts(all: Vec<str>) -> str { std.json.encode(all) }
+
+/// The names and values of an object, or none.
+pub fn fields(n: std.json.DocNode) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = []
+    if !n.is_object() { return all }
+    let left = n.fields()
+    while left.next(n) is .Some(field) { all.push((field.key_str(), crucibled.speech.written(field.value))) }
+    all
+}
+
+pub fn set(mut all: Vec<(str, str)>, name: str, value: str) {
+    if (all.find_index { it => it.0 == name }) is .Some(at) { all[at] = (name.clone(), value.clone()) } else { all.push((name.clone(), value.clone())) }
+}
+
+pub fn value(all: Vec<(str, str)>, name: str) -> Option<str> {
+    for (known, value) in all { if known == name { return .Some(value.clone()) } }
+    .None
+}
+
+/// The text a field holds, if it holds one.
+pub fn said(all: Vec<(str, str)>, name: str) -> Option<str> {
+    let .Some(it) = value(all, name) else { return .None }
+    parsed(it).root().as_str()
+}
+
+/// What a text says as JSON, which is nothing if it is none.
+pub fn parsed(text: str) -> std.json.Doc {
+    try { std.json.Doc.parse(text)? } catch { std.json.Bad { .. } => try { std.json.Doc.parse("null")? } catch { std.json.Bad { .. } => std.json.Doc.new() } }
+}
+
+/// What is known with what is new of it.
+pub fn merged(known: str, news: std.json.DocNode) -> str {
+    let all = fields(parsed(known).root())
+    for (name, value) in fields(news) { set(mut all, name, value) }
+    object(all)
+}
+
+/// Whether a field is there and not null.
+pub fn has(n: std.json.DocNode, key: str) -> bool { n.get(key) is .Some(it) && !it.is_null() }
+
+/// What is in a list, as it is written.
+pub fn parts(n: std.json.DocNode, key: str) -> Vec<str> {
+    let all: Vec<str> = []
+    if n.get(key) is .Some(list) && list.is_array() {
+        for i in 0..list.len() { if list.at(i) is .Some(it) { all.push(crucibled.speech.written(it)) } }
+    }
+    all
+}
+
+/// One line that says what a call is about.
+pub fn title(input: std.json.DocNode, workdir: str) -> str {
+    let path: Option<str> = .None
+    for key in ["filePath", "path"] {
+        if path is .None && input.get(key) is .Some(it) && it.as_str() is .Some(it) { path = .Some(crucibled.speech.inside(it, workdir)) }
+    }
+    let line: Option<str> = .None
+    for key in ["command", "pattern", "query", "url", "description"] {
+        if line is .None && input.get(key) is .Some(it) && it.as_str() is .Some(it) { line = .Some(crucibled.speech.first_line(it)) }
+    }
+    if path is .Some(path) {
+        if line is .Some(line) && line != "" && has(input, "pattern") { return "$line in $path" }
+        return path.clone()
+    }
+    line ?? ""
+}
+
+/// Some agents name files as addresses.
+pub fn local(path: str) -> str {
+    if !std.text.starts_with(path, "file://") { return path.clone() }
+    let rest = path[7..path.len()].clone()
+    if rest.len() > 2 && rest.byte(0) == '/' && rest.byte(2) == ':' { return rest[1..rest.len()].clone() }
+    rest
+}
+
+priv fn place(start: u64, lines: u64) -> str { "${if lines == 0 { start } else { start + 1 }},$lines" }
+
+/// A unified diff of an old and a new text, as one hunk between the lines both share at either end.
+pub fn diff(path: str, old: Option<str>, new: str, workdir: str) -> str {
+    let path = crucibled.speech.inside(local(path), workdir)
+    let before = std.text.lines(old.clone() ?? "")
+    let after = std.text.lines(new)
+    let start = 0u64
+    while start < before.len() && start < after.len() && before[start] == after[start] { start += 1 }
+    let end = 0u64
+    while end < before.len() - start && end < after.len() - start && before[before.len() - 1 - end] == after[after.len() - 1 - end] { end += 1 }
+    let diff = "--- ${if old is .Some(_) { path } else { "/dev/null" }}\n+++ $path\n@@ -${place(start, before.len() - end - start)} +${place(start, after.len() - end - start)} @@\n"
+    for i in start..before.len() - end { diff.push("-${before[i]}\n") }
+    for i in start..after.len() - end { diff.push("+${after[i]}\n") }
+    diff
+}
+
+/// The agent's list of things to do, each with its state and what it is.
+pub fn checklist(entries: Vec<(str, str)>) -> crucibled.model.ItemKind {
+    let lines: Vec<str> = []
+    let current: Option<str> = .None
+    for (state, what) in entries {
+        let mark = match state { "completed" => "x", "in_progress" => "~", _ => " " }
+        lines.push("- [$mark] $what")
+        if state == "in_progress" && current is .None { current = .Some(what.clone()) }
+    }
+    .Tool(crucibled.model.Tool {
+        call: "plan", name: "Plan", class: .Todo, title: current ?? "", input: "null", output: std.text.join(lines, "\n"), diff: .None, state: .Done, parent: .None,
+    })
+}
+
+/// A call of which only the name is known.
+pub fn blank(name: str) -> crucibled.model.Tool {
+    crucibled.model.Tool { call: "", name: name.clone(), class: .Other, title: "", input: "null", output: "", diff: .None, state: .Running, parent: .None }
+}
+
+/// What a program says its version is: the first word that begins like one.
+pub fn version(said: str) -> Option<str> {
+    for word in std.text.split_whitespace(said) {
+        let from = 0u64
+        while from < word.len() && word.byte(from) == 'v' { from += 1 }
+        let word = word[from..word.len()].clone()
+        if word != "" && word.byte(0) >= '0' && word.byte(0) <= '9' { return .Some(word) }
+    }
+    .None
+}
+
+test "a change is one hunk between what both have" {
+    assert diff("/work/a", .Some("1\n2\n3\n4"), "1\nx\n3\n4\n", "/work") == "--- a\n+++ a\n@@ -2,1 +2,1 @@\n-2\n+x\n"
+    assert diff("file:///C:/a", .None, "1\n2\n", "/work") == "--- /dev/null\n+++ C:/a\n@@ -0,0 +1,2 @@\n+1\n+2\n"
+    assert diff("a", .Some("1\n1"), "1\n1\n1", "") == "--- a\n+++ a\n@@ -2,0 +3,1 @@\n+1\n"
+}
+
+test "what a call is about fits in a line" {
+    assert title(parsed("{\"pattern\":\"x\",\"path\":\"/work/src\"}").root(), "/work") == "x in src"
+    assert title(parsed("{\"command\":\"\\n ls \\nmore\"}").root(), "/work") == "ls"
+    assert title(parsed("[]").root(), "/work") == "" && title(parsed("no").root(), "/work") == ""
+    assert version("muse v1.4.3\n") == Option.Some("1.4.3") && version("what") is .None
+}
+
+test "later fields replace the earlier ones" {
+    assert merged("{\"a\":1,\"b\":[2]}", parsed("{\"b\":null,\"c\":\"x\"}").root()) == "{\"a\":1,\"b\":null,\"c\":\"x\"}"
+    assert merged("", parsed("{\"c\":\"x\"}").root()) == "{\"c\":\"x\"}"
+}

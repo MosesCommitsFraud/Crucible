@@ -1,0 +1,91 @@
+/// What Muse Code says of itself and its login.
+namespace crucibled.muse
+
+/// What is known of it before it was asked.
+pub fn undetected() -> crucibled.speech.Found {
+    let found = crucibled.speech.Found.new()
+    found.steer = true
+    found.modes = [.ReadOnly, .Supervised, .Automatic, .Full]
+    found
+}
+
+/// What its files say before it is asked.
+pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) { found.signs_in = true }
+
+pub fn ask(stage: u64, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> {
+    let quiet: Vec<str> = ["MUSE_NO_AUTO_UPDATE=1"]
+    if stage == 0 { return .Some(crucibled.speech.Question { environment: quiet, ..crucibled.speech.Question.of(["--version"]) }) }
+    if stage != 1 || found.version is .None { return .None }
+    let input = std.bytes.Bytes.new()
+    hello(mut input, false)
+    let arguments: Vec<str> = ["serve", "--disable-shell", "--disable-write", "--no-session-log"]
+    quiet.push("-META_API_KEY")
+    // On Windows it starts through two other programs.
+    .Some(crucibled.speech.Question { arguments, environment: quiet, input, talks: true, patience: 25_000 })
+}
+
+pub fn told(stage: u64, said: str, mut found: crucibled.speech.Found) {
+    if stage != 0 { return }
+    found.version = crucibled.wire.version(said)
+    // Its launcher fetches the rest when it runs for the first time, which it must not do from here. The second is so
+    // until it answers.
+    found.problem = .Some(if found.version is .None { "Muse Code does not start. Run it once in a terminal" } else { "Muse Code does not say which models it has" })
+}
+
+pub fn hear(stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool {
+    let doc = try { std.json.Doc.parse_bytes(line)? } catch { std.json.Bad { .. } => return false }
+    let message = doc.root()
+    let id = crucibled.speech.count(message, "id")
+    if id == Option.Some(HELLO) {
+        out.push_str(GREETED)
+        request(mut out, 0, "model/list", "{}")
+        return message.get("error") is .Some(it) && it.is_object()
+    }
+    if id != Option.Some(0) { return false }
+    let .Some(result) = message.get("result") else { return true }
+    let .Some(listed) = result.get("models") else { return true }
+    if !listed.is_array() { return true }
+    let all = models(listed)
+    found.problem = if all.len() == 0 { .Some("Muse Code is not signed in") } else { .None }
+    if all.len() > 0 { found.models = all }
+    true
+}
+
+/// The one it takes by itself comes first.
+priv fn models(listed: std.json.DocNode) -> Vec<crucibled.speech.Model> {
+    let usual: Vec<crucibled.speech.Model> = []
+    let others: Vec<crucibled.speech.Model> = []
+    for i in 0..listed.len() {
+        let .Some(it) = listed.at(i) else { continue }
+        let id = text(it, "modelId")
+        if text(it, "providerId") != "meta" || id == "" { continue }
+        if usual.any({ known => known.id == id }) || others.any({ known => known.id == id }) { continue }
+        let label = std.text.trim(text(it, "displayLabel"))
+        let model = crucibled.speech.Model.new(id, if label == "" || label == id { named_well(id) } else { label })
+        model.efforts = if it.get("variants") is .Some(all) && all.is_array() { crucibled.speech.strings(it, "variants") } else { ["low", "medium", "high", "xhigh", "max"] }
+        if crucibled.speech.is_true(it, "isDefault") { usual.push(model) } else { others.push(model) }
+    }
+    usual.append_move(others)
+    usual
+}
+
+/// `muse-spark-1.3` as people write it.
+priv fn named_well(id: str) -> str {
+    let words: Vec<str> = []
+    for word in std.text.split(id, "-") {
+        let first = word.len() > 0 && word.byte(0) >= 'a' && word.byte(0) <= 'z'
+        words.push(if first { "${std.text.upper(word[0..1])}${word[1..word.len()]}" } else { word.clone() })
+    }
+    std.text.join(words, " ")
+}
+
+/// What it is started with in a terminal to sign the user in.
+pub fn sign_in(found: crucibled.speech.Found) -> Option<Vec<str>> { .Some(["login"]) }
+/// It cannot be asked to forget the login.
+pub fn leave(found: crucibled.speech.Found) -> Option<crucibled.speech.Question> { .None }
+
+test "the usual model comes first" {
+    let listed = crucibled.wire.parsed("[{\"modelId\":\"muse-spark-1.3\",\"displayLabel\":\"muse-spark-1.3\",\"providerId\":\"meta\",\"isDefault\":false,\"variants\":[\"low\",\"high\"]},{\"modelId\":\"b\",\"displayLabel\":\"The B\",\"providerId\":\"meta\",\"isDefault\":true,\"variants\":\"unknown\"},{\"modelId\":\"c\",\"displayLabel\":\"C\",\"providerId\":\"other\",\"isDefault\":false}]")
+    let all = models(listed.root())
+    assert all.len() == 2 && all[0].name == "The B" && all[0].efforts.len() == 5 && all[1].name == "Muse Spark 1.3" && all[1].efforts.len() == 2
+}

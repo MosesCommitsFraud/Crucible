@@ -1,0 +1,71 @@
+/// An agent the user added. All that is known of it is how it starts; the rest it says when it is greeted. As in Rust
+/// (`crates/acp/src/added.rs`).
+namespace crucibled.acp
+
+/// Stands for the model the agent takes by itself.
+const USUAL: str = "default"
+
+/// The way to sign in at `i`, if somebody like `who` has to see to it. Without a word about it that is the agent.
+priv fn is_way(way: std.json.DocNode, who: str) -> bool { (one(way, "type") ?? "agent") == who && one(way, "id") is .Some(_) }
+
+/// The names of the ways to sign in that somebody like `who` has to see to.
+fn ways(hello: std.json.DocNode, who: str) -> Vec<str> {
+    let names: Vec<str> = []
+    if hello.get("authMethods") is .Some(all) && all.is_array() {
+        for i in 0..all.len() { if all.at(i) is .Some(it) && is_way(it, who) { names.push(word(it, ["id"])) } }
+    }
+    names
+}
+
+/// What the program is started with to sign in, for one that does so in a terminal, and what it finds in its environment.
+fn terminal(start: crucibled.speech.Start, hello: std.json.DocNode) -> Option<(Vec<str>, Vec<(str, str)>)> {
+    let .Some(all) = hello.get("authMethods") else { return .None }
+    if !all.is_array() { return .None }
+    for i in 0..all.len() {
+        let .Some(way) = all.at(i) else { continue }
+        if !is_way(way, "terminal") || start.method != "" && word(way, ["id"]) != start.method { continue }
+        let arguments = start.arguments.clone()
+        arguments.append_move(crucibled.speech.strings(way, "args"))
+        let variables: Vec<(str, str)> = []
+        if way.get("env") is .Some(env) && env.is_object() {
+            let fields = env.fields()
+            while fields.next(env) is .Some(field) { if field.value.as_str() is .Some(value) { variables.push((field.key_str(), value)) } }
+        }
+        return .Some((arguments, variables))
+    }
+    .None
+}
+
+/// Why it cannot be used, for one that opens no session without a login and has no way to one by itself.
+fn lacks(a: Agent, hello: std.json.DocNode) -> Option<str> {
+    if a.unlocks(hello) is .Some(_) { return .None }
+    let needs: Vec<str> = []
+    if hello.get("authMethods") is .Some(all) && all.is_array() {
+        for i in 0..all.len() {
+            let .Some(way) = all.at(i) else { continue }
+            if !is_way(way, "env_var") { continue }
+            if way.get("vars") is .Some(vars) && vars.is_array() {
+                for j in 0..vars.len() { if vars.at(j) is .Some(it) && word(it, ["name"]) != "" { needs.push(word(it, ["name"])) } }
+            }
+            break
+        }
+    }
+    let needs = std.text.join(needs, ", ")
+    .Some("${a.name} is not signed in${if needs == "" { "" } else { ": it needs the variable $needs" }}")
+}
+
+priv fn mine(method: str) -> crucibled.speech.Start { crucibled.speech.Start { name: "Mine", arguments: ["acp"], variables: [], method: method.clone() } }
+
+test "one that was added signs in the way it offers" {
+    let hello = std.json.Doc.parse("{\"authMethods\":[{\"id\":\"key\",\"type\":\"env_var\",\"vars\":[{\"name\":\"MINE_KEY\"}]},{\"id\":\"shell\",\"type\":\"terminal\",\"args\":[\"login\"],\"env\":{\"A\":\"b\",\"C\":1}},{\"id\":\"browser\"}]}")?
+    assert Agent.new(.Acp, mine(""), false).unlocks(hello.root()) == Option.Some("browser")
+    assert Agent.new(.Acp, mine("key"), false).unlocks(hello.root()) == Option.Some("key")
+    assert terminal(mine(""), hello.root()) == Option.Some((["acp", "login"], [("A", "b")]))
+    assert terminal(mine("browser"), hello.root()) is .None
+}
+
+test "what one that was added lacks to begin is said" {
+    let hello = std.json.Doc.parse("{\"authMethods\":[{\"id\":\"key\",\"type\":\"env_var\",\"vars\":[{\"name\":\"MINE_KEY\"}]}]}")?
+    assert lacks(Agent.new(.Acp, mine(""), false), hello.root()) == Option.Some("Mine is not signed in: it needs the variable MINE_KEY")
+    assert lacks(Agent.new(.Acp, mine(""), false), parsed("{}").root()) == Option.Some("Mine is not signed in")
+}

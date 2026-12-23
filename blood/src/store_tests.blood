@@ -1,0 +1,72 @@
+namespace crucibled.store
+
+/// What a query counts.
+fn Store.count(mut s: Store, sql: str) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } { number(mut s.db, sql)? }
+
+/// Makes one as it was at first.
+priv fn first(path: str) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_rw(path)?
+    defer bsqlite.Database.close(move db)
+    let _ = db.exec("PRAGMA journal_mode = WAL; BEGIN; $FIRST COMMIT;")?
+}
+
+test "a database of the first version is taken over" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/old")?
+        first("/old/blood.db")?
+        for _ in 0..2 {
+            let store = Store.open("/old", 1)?
+            defer Store.close(move store)
+            assert store.count("SELECT version FROM schema")? == VERSION && store.count("SELECT count(*) FROM turns")? == 0
+        }
+    }
+}
+
+test "a copy is only used if it is whole" {
+    provide { std.sys.MemFs } {
+        Store.close(move Store.open("/one", 1)?)
+        assert is_usable("/one/blood.db") && !is_usable("/one/none.db")
+        let half = std.sys.Fs.read("/one/blood.db")?
+        for i in half.len() / 2..half.len() { half[i] = 90 }
+        std.sys.Fs.write("/one/other.db", half)?
+        assert !is_usable("/one/other.db")
+    }
+}
+
+test "what is stored at once is stored as a whole or not at all" {
+    provide { std.sys.MemFs } {
+        let events = [crucibled.model.Event.Append { thread: "t", item: "i", text: "a" }]
+        let written = [crucibled.model.Written { event: "{}", record: "" }]
+        {
+            let store = Store.open("/one", 1)?
+            defer Store.close(move store)
+            store.gather_up()
+            for _ in 0..2 { store.commit(1, .None, events, written)? }
+            store.store_all()?
+            // Nothing happened this time.
+            store.gather_up()
+            store.store_all()?
+            store.commit(1, .None, events, written)?
+            store.gather_up()
+            store.commit(1, .None, events, written)?
+        }
+        // The last one was never brought to its end.
+        let store = Store.open("/one", 1)?
+        defer Store.close(move store)
+        assert store.count("SELECT count(*) FROM pieces")? == 3 && store.count("SELECT count(*) FROM events")? == 3
+    }
+}
+
+test "the log is brought into the file once it is quiet" {
+    provide { std.sys.MemFs } {
+        let store = Store.open("/one", 1)?
+        defer Store.close(move store)
+        assert store.write_back(1)? is .None
+        store.commit(1000, .None, [.Append { thread: "t", item: "i", text: "a" }], [crucibled.model.Written { event: "{}", record: "" }])?
+        assert store.write_back(1500)? is .Some(1500)
+        store.hold_still(true)?
+        assert store.write_back(9000)? is .None
+        store.hold_still(false)?
+        assert store.write_back(9000)? is .None && store.write_back(9001)? is .None
+    }
+}

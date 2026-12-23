@@ -1,0 +1,83 @@
+/// What is told about a watched pull request, and how often. The same as in Rust (`apps/daemon/src/watch.rs`).
+namespace crucibled.watch
+
+priv fn pull(head: str, conflicts: bool) -> crucibled.forge.Pull { crucibled.forge.Pull { number: 7, base: "main", head: head.clone(), conflicts, labels: [] } }
+
+priv fn since(at: u64) -> crucibled.model.Watching { crucibled.model.Watching { told: [], since: at } }
+
+priv fn check(state: crucibled.forge.CheckState) -> Option<crucibled.forge.PullDetail> {
+    .Some(crucibled.forge.PullDetail { checks: [crucibled.forge.Check { name: "Tests", state, url: .Some("log-1") }], ..crucibled.forge.PullDetail.new() })
+}
+
+priv fn remark(at: u64, body: str, review: Option<crucibled.forge.Reviewed>) -> crucibled.forge.Remark {
+    crucibled.forge.Remark { author: "ana", at, body: body.clone(), review, reactions: [] }
+}
+
+priv fn with(remarks: Vec<crucibled.forge.Remark>, me: str) -> Option<crucibled.forge.PullDetail> {
+    .Some(crucibled.forge.PullDetail { remarks: remarks.clone(), me: me.clone(), ..crucibled.forge.PullDetail.new() })
+}
+
+/// Notes what was found, as the next look sees it, and gives back what was said.
+priv fn round(mut watching: crucibled.model.Watching, head: str, conflicts: bool, detail: Option<crucibled.forge.PullDetail>) -> Vec<str> {
+    let (found, tellings) = decide(watching, pull(head, conflicts), detail)
+    for it in found.told { watching.told.push(it.clone()) }
+    watching.since = found.since
+    tellings.map { it => match it { .Said(said) => said.clone(), .Check { name, url } => "$name ${url ?? ""}" } }
+}
+
+test "a failed check is told once for each commit" {
+    let watching = since(100)
+    assert std.text.join(round(mut watching, "a1", false, check(.Failed)), "|") == "Tests log-1"
+    assert round(mut watching, "a1", false, check(.Failed)).len() == 0
+    // A new commit that fails again is told again.
+    assert round(mut watching, "b2", false, check(.Failed)).len() == 1
+    let said = fix("Tests", 7, .Some("error: boom\n"))
+    assert std.text.contains(said, "\u{201c}Tests\u{201d}") && std.text.contains(said, "#7") && std.text.ends_with(said, "```text\nerror: boom\n```\n")
+}
+
+test "passed checks are told once if they were seen running" {
+    let watching = since(0)
+    // They had passed before.
+    assert round(mut watching, "a1", false, check(.Passed)).len() == 0
+    assert round(mut watching, "a1", false, check(.Pending)).len() == 0
+    assert std.text.contains(std.text.join(round(mut watching, "a1", false, check(.Passed)), "|"), "#7")
+    assert round(mut watching, "a1", false, check(.Passed)).len() == 0
+    // The next commit may be through before anybody looks.
+    assert round(mut watching, "b2", false, check(.Passed)).len() == 1
+}
+
+test "remarks since watching began are told together once" {
+    let watching = since(100)
+    let on = crucibled.forge.Remark { on: crucibled.forge.on("src/a.rs", 12), ..remark(155, "Not here", .None) }
+    let all = with([remark(50, "From before", .None), remark(150, "Please rename it", .None), on, remark(160, "", .Some(.Refused)), remark(170, "", .Some(.Approved))], "")
+    let said = std.text.join(round(mut watching, "a1", false, all), "|")
+    assert std.text.contains(said, "Please rename it") && std.text.contains(said, "Wants changes") && std.text.contains(said, "(`src/a.rs`:12)") && !std.text.contains(said, "From before")
+    assert watching.since == 160 && round(mut watching, "a1", false, all).len() == 0
+}
+
+test "a talk with a bot or with itself ends" {
+    let watching = since(0)
+    assert round(mut watching, "a1", false, with([remark(5, "Done", .None)], "Ana")).len() == 0
+    let count = 0u64
+    for at in 1..13 { count += round(mut watching, "a1", false, with([remark(at, "And now?", .None)], "")).len() }
+    assert count == ROUNDS && round(mut watching, "b2", false, with([remark(12, "And now?", .None)], "")).len() == 1
+}
+
+priv fn left(id: str, at: u64) -> Option<crucibled.forge.PullDetail> {
+    let merge = crucibled.forge.MergeBox { ways: [], dropped: .Some(crucibled.forge.Dropped { id: id.clone(), at, why: "failed_checks" }) }
+    .Some(crucibled.forge.PullDetail { merge: .Some(merge), ..crucibled.forge.PullDetail.new() })
+}
+
+test "leaving the merge queue is told once" {
+    let watching = since(100)
+    // That was before it was watched.
+    assert round(mut watching, "a1", false, left("a", 50)).len() == 0
+    assert std.text.contains(std.text.join(round(mut watching, "a1", false, left("b", 150)), "|"), "(failed checks)")
+    assert round(mut watching, "a1", false, left("b", 150)).len() == 0 && round(mut watching, "a1", false, left("c", 160)).len() == 1
+}
+
+test "conflicts are told once for each commit" {
+    let watching = since(0)
+    assert std.text.contains(std.text.join(round(mut watching, "a1", true, .None), "|"), "conflicts with main")
+    assert round(mut watching, "a1", true, .None).len() == 0
+}

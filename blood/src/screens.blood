@@ -1,0 +1,267 @@
+/// Screens that windows look at: of virtual machines here, and of machines the user looks after. The bytes of VNC go through
+/// as they are, and only the window reads them. As in Rust (`relay` in `apps/daemon/src/connection.rs`).
+namespace crucibled.screens
+
+/// How long a server may take to let the daemon in, in milliseconds.
+priv const PATIENCE: u64 = 20_000
+/// When to look again whether a server took a connection.
+priv const SOON: u64 = 5
+/// So much may wait for a window that does not keep up. Then nothing more is read, and the server waits too.
+priv const BEHIND: u64 = 1_048_576
+/// It is read on once only so much waits.
+priv const READY: u64 = 131_072
+
+/// Where a screen is. A worker finds that out.
+pub enum Way {
+    Here { address: Vec<u8>, port: u16, vm: str },
+    There(crucibled.machines.Line),
+}
+
+/// What the worker found, for the channel with this number.
+pub struct Found { pub number: u64, pub id: u64, pub way: Way }
+
+/// A channel that shows a screen, or did until its server ended. It stays taken until the window gives it back.
+priv struct Shown {
+    client: u64, channel: u32, number: u64,
+    spot: Option<crucibled.machines.Spot>,
+    held: bool,
+    /// What the window said before there was a connection.
+    early: std.bytes.Bytes,
+    /// It ended that before it began.
+    over: bool,
+}
+
+/// One connection. Its channel may be given back before it is there, and the answer still comes then.
+priv struct Going {
+    number: u64, client: u64, channel: u32, id: u64, vm: str,
+    link: crucibled.links.Link,
+    due: u64,
+    answered: bool,
+    /// How much of what the window says next is only an answer to the welcome.
+    hears: u64,
+    signs: bool,
+}
+
+pub struct Screens {
+    priv shown: Vec<Shown>,
+    priv going: Vec<Going>,
+    /// Closed ones that something may still arrive for.
+    priv leaving: Vec<crucibled.links.Link>,
+    priv last: u64,
+    /// Whole frames for windows.
+    pub posts: Vec<(u64, std.bytes.Bytes)>,
+}
+
+pub fn Screens.new() -> Screens { Screens { shown: [], going: [], leaving: [], last: 0, posts: [] } }
+
+priv fn Screens.at(s: Screens, client: u64, channel: u32) -> Option<u64> { s.shown.find_index { it => it.client == client && it.channel == channel } }
+
+priv fn frame(channel: u32, payload: [u8], mut out: std.bytes.Bytes) {
+    out.push_u32_le(payload.len().to_u32())
+    out.push_u32_le(channel)
+    out.push_bytes(payload)
+}
+
+/// Whether a screen is shown on this channel, or was until its server ended.
+pub fn Screens.shows(s: Screens, client: u64, channel: u32) -> bool { s.at(client, channel) is .Some(_) }
+
+/// Takes a channel for something that is shown there. None if it is in use.
+pub fn Screens.reserve(mut s: Screens, client: u64, channel: u32, spot: Option<crucibled.machines.Spot>, terminals: crucibled.terminals.Terminals) -> Option<u64> {
+    if channel == crucibled.frame.CONTROL || s.at(client, channel) is .Some(_) || terminals.shows(client, channel) { return .None }
+    s.last += 1
+    s.shown.push(Shown { client, channel, number: s.last, spot: spot.clone(), held: false, early: std.bytes.Bytes.new(), over: false })
+    .Some(s.last)
+}
+
+/// Answers what windows ask about screens and machines, as far as nobody has to be asked for that. False if it is something
+/// else.
+pub fn Screens.ask(mut s: Screens, client: u64, asked: crucibled.messages.Asked, payload: [u8], common: crucibled.common.Common, terminals: crucibled.terminals.Terminals, mut hands: crucibled.hands.Hands, mut out: std.bytes.Bytes) -> bool
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
+    match asked.call {
+        "watch_screen" | "watch_machine_screen" => {
+            let spot: Option<crucibled.machines.Spot> = if asked.call == "watch_screen" { .None } else {
+                .Some(crucibled.machines.Spot { machine: asked.message.field("machine")?.as_str()?, vm: asked.message.opt_str("vm")? })
+            }
+            let vm = if asked.call == "watch_screen" { asked.message.field("vm")?.as_str()? } else { "" }
+            let channel = asked.message.field("channel")?.as_u64()?.to_u32()
+            if hands.screens.shows(client, channel) { fail crucibled.invalid("this channel is taken") }
+            let number = s.reserve(client, channel, spot, terminals) ?? fail crucibled.invalid("this channel is taken")
+            hands.send(crucibled.errands.Errand { client, id: asked.id, call: asked.call.clone(), payload: std.bytes.Bytes.new(), known: .Screen { number, vm, spot } })
+        },
+        "unwatch_screen" => {
+            s.leave(client, .Some(asked.message.field("channel")?.as_u64()?.to_u32()), common)
+            crucibled.messages.said(mut out, asked.id, "done", [])?
+        },
+        "hold_screen" => {
+            s.hold(client, asked.message.field("channel")?.as_u64()?.to_u32(), asked.message.field("held")?.as_bool()?, common)
+            crucibled.messages.said(mut out, asked.id, "done", [])?
+        },
+        "machines" | "save_machine" | "remove_machine" => {
+            if asked.call == "save_machine" { crucibled.machines.save(common, asked.message.field("machine")?.decode<crucibled.machines.Machine>()?)? }
+            if asked.call == "remove_machine" { crucibled.machines.remove(common, asked.message.field("machine")?.as_str()?)? }
+            let watched = asked.call != "machines" || asked.message.field("watched")?.as_bool()?
+            crucibled.messages.said(mut out, asked.id, "machines", [("machines", crucibled.machines.list(common, watched))])?
+        },
+        _ => return false,
+    }
+    true
+}
+
+priv fn Screens.hold(mut s: Screens, client: u64, channel: u32, held: bool, common: crucibled.common.Common) {
+    let .Some(at) = s.at(client, channel) else { return }
+    let .Some(spot) = s.shown[at].spot.clone() else { return }
+    if s.shown[at].held == held { return }
+    s.shown[at].held = held
+    if held { crucibled.machines.hold(common, spot) } else { crucibled.machines.let_go(common, spot) }
+}
+
+/// A window gives back a channel, or all of them if it is gone.
+pub fn Screens.leave(mut s: Screens, client: u64, channel: Option<u32>, common: crucibled.common.Common) needs { crucibled.win.Sys } {
+    while (s.shown.find_index { it => it.client == client && (channel is .None || channel == Option.Some(it.channel)) }) is .Some(at) {
+        s.hold(client, s.shown[at].channel, false, common)
+        let number = s.shown[at].number
+        let _ = s.shown.try_remove(at)
+        if (s.going.find_index { it => it.number == number && it.answered }) is .Some(i) { s.drop(i) }
+    }
+    if channel is .None { while (s.going.find_index { it => it.client == client }) is .Some(i) { s.drop(i) } }
+}
+
+priv fn Screens.drop(mut s: Screens, at: u64) needs { crucibled.win.Sys } {
+    let .Some(it) = s.going.try_remove(at) else { return }
+    let Going { link, .. } = move it
+    link.close()
+    if !link.is_gone() { s.leaving.push(link) }
+}
+
+/// Input for a screen. False if this channel shows none.
+pub fn Screens.take(mut s: Screens, client: u64, channel: u32, payload: [u8]) -> bool needs { crucibled.win.Sys } {
+    let .Some(at) = s.at(client, channel) else { return false }
+    let number = s.shown[at].number
+    let .Some(i) = s.going.find_index { it => it.number == number && it.answered } else {
+        if payload.len() == 0 { s.shown[at].over = true } else if s.shown[at].early.len() < BEHIND { s.shown[at].early.push_bytes(payload) }
+        return true
+    }
+    if payload.len() == 0 { s.drop(i) } else { s.going[i].say(payload) }
+    true
+}
+
+priv fn Going.say(mut g: Going, bytes: [u8]) needs { crucibled.win.Sys } {
+    let answers = std.num.min(g.hears, bytes.len())
+    g.hears -= answers
+    if answers < bytes.len() { g.link.say(bytes[answers..bytes.len()]) }
+}
+
+/// Connects to a screen that a worker found.
+pub fn Screens.begin(mut s: Screens, client: u64, found: Found, common: crucibled.common.Common, mut port: crucibled.win.Port, mut out: std.bytes.Bytes) needs { crucibled.win.Sys, std.sys.Clock } {
+    // The channel only matters once it is open.
+    let channel = if (s.shown.find_index { it => it.number == found.number }) is .Some(at) { s.shown[at].channel } else { 0 }
+    let going = try {
+        let (link, vm, signs) = match found.way {
+            .Here { address, port: to, vm } => (crucibled.links.Link.socket(mut port, address, to)?, vm.clone(), false),
+            .There(line) => (crucibled.links.Link.program(mut port, line.text, line.password, common.folder, common.places.with([]))?, "", true),
+        }
+        Going { number: found.number, client, channel, id: found.id, vm, link: move link, due: moment() + PATIENCE, answered: false, hears: if signs { crucibled.vnc.ANSWERED } else { 0 }, signs }
+    } catch {
+        crucibled.win.Refused { what, code } => {
+            crucibled.messages.refuse(mut out, found.id, crucibled.vms.gone("ssh: $what failed with $code"))
+            return
+        },
+    }
+    s.going.push(going)
+}
+
+priv fn moment() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+/// Says that a connection is there or that it is not, and what follows from that.
+/// `rest` is what the server said right after it let the daemon in.
+priv fn Screens.settle(mut s: Screens, at: u64, rest: std.bytes.Bytes, mut out: std.bytes.Bytes) needs { crucibled.win.Sys } {
+    let state = s.going[at].link.state
+    if !s.going[at].answered && state == .Open {
+        s.going[at].answered = true
+        crucibled.messages.said(mut out, s.going[at].id, "done", []) catch { std.json.Bad { .. } => () }
+        let number = s.going[at].number
+        let shown = s.shown.find_index { it => it.number == number }
+        if s.going[at].signs {
+            let welcome = std.bytes.Bytes.new()
+            crucibled.vnc.welcome(mut welcome)
+            frame(s.going[at].channel, welcome.view_of(), mut out)
+        }
+        if rest.len() > 0 { frame(s.going[at].channel, rest.view_of(), mut out) }
+        // The window may have gone on to something else.
+        let .Some(shown) = shown else { return s.drop(at) }
+        let early = std.mem.take(mut s.shown[shown].early)
+        if early.len() > 0 { s.going[at].say(early.view_of()) }
+        if s.shown[shown].over { return s.drop(at) }
+        s.going[at].link.read()
+    }
+    if s.going[at].link.state != .Over { return }
+    if s.going[at].answered { frame(s.going[at].channel, [], mut out) } else {
+        let why = if s.going[at].link.refused is .Some(why) { why.clone() } else { "" }
+        let refused = if s.going[at].signs { crucibled.conflict(why) } else { crucibled.vms.gone("the screen of ${s.going[at].vm}: $why") }
+        crucibled.messages.refuse(mut out, s.going[at].id, refused)
+    }
+    s.drop(at)
+}
+
+/// Whose connection this belongs to. None if it is none of theirs.
+pub fn Screens.whose(s: Screens, it: crucibled.win.Arrival) -> Option<u64> {
+    if (s.going.find_index { one => one.link.has(it) }) is .Some(at) { return .Some(s.going[at].client) }
+    if s.leaving.any({ one => one.has(it) }) { .Some(0) } else { .None }
+}
+
+/// What came from a screen goes right into what its window gets next. `waits` is how much waits there already.
+pub fn Screens.arrived(mut s: Screens, it: crucibled.win.Arrival, waits: u64, mut out: std.bytes.Bytes) needs { crucibled.win.Sys } {
+    if (s.leaving.find_index { one => one.has(it) }) is .Some(at) {
+        s.leaving[at].forget(it)
+        if s.leaving[at].is_gone() { let _ = s.leaving.try_remove(at) }
+        return
+    }
+    let .Some(at) = s.going.find_index { one => one.link.has(it) } else { return }
+    if !s.going[at].answered {
+        let rest = std.bytes.Bytes.new()
+        s.going[at].link.arrived(it, mut rest)
+        return s.settle(at, rest, mut out)
+    }
+    let start = out.len()
+    out.push_u32_le(0)
+    out.push_u32_le(s.going[at].channel)
+    s.going[at].link.arrived(it, mut out)
+    let length = out.len() - start - 8
+    if length == 0 { out.truncate(start) } else { out.put_u32_le(start, length.to_u32()) }
+    if waits + length < BEHIND { s.going[at].link.read() }
+    s.settle(at, std.bytes.Bytes.new(), mut out)
+}
+
+/// A window has read something, and only so much waits for it now.
+pub fn Screens.read_on(mut s: Screens, client: u64, waits: u64) needs { crucibled.win.Sys } {
+    if waits > READY { return }
+    for it in mut s.going { if it.client == client && it.answered { it.link.read() } }
+}
+
+/// Looks after what is not there yet. Says when it wants to be asked again, in milliseconds.
+pub fn Screens.wake(mut s: Screens) -> Option<u64> needs { crucibled.win.Sys, std.sys.Clock } {
+    if s.going.len() == 0 { return .None }
+    let (now, next, at): (u64, Option<u64>, u64) = (moment(), .None, 0)
+    while at < s.going.len() {
+        if s.going[at].answered && s.going[at].link.state != .Over {
+            at += 1
+            continue
+        }
+        s.going[at].link.look()
+        if !s.going[at].answered && s.going[at].signs && now >= s.going[at].due { s.going[at].link.give_up() }
+        let state = s.going[at].link.state
+        if state == .Joining || state == .Signing {
+            next = .Some(std.num.min(next ?? PATIENCE, if state == .Joining { SOON } else { s.going[at].due - now }))
+            at += 1
+            continue
+        }
+        let (client, out, count) = (s.going[at].client, std.bytes.Bytes.new(), s.going.len())
+        s.settle(at, std.bytes.Bytes.new(), mut out)
+        s.posts.push((client, out))
+        if s.going.len() == count { at += 1 }
+    }
+    next
+}
+
+/// Ends all of them with the daemon.
+pub fn Screens.end(mut s: Screens) needs { crucibled.win.Sys } { while s.going.len() > 0 { s.drop(0) } }

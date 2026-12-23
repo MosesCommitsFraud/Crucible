@@ -1,0 +1,259 @@
+/// Answers what clients ask about the servers that hold repositories, whichever server a repository is on.
+namespace crucibled.servers
+
+/// What the loop knows that is needed for it.
+pub struct Wanted {
+    pub about: crucibled.forge.About,
+    /// The branch that the thread's own one began at.
+    pub base: Option<str>,
+    pub trusted: bool,
+    /// Another repository of the project is meant, and the project has to have it.
+    pub belongs: Option<Belongs>,
+    pub tracked: Vec<crucibled.model.Folder>,
+    /// Every project with its folder.
+    pub projects: Vec<(str, str)>,
+}
+
+/// A project with this folder, and with these from elsewhere.
+pub struct Belongs { pub root: str, pub tracked: Vec<crucibled.model.Folder> }
+
+pub fn Belongs.check(b: Belongs, folder: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if !crucibled.tracked.has(b.root, b.tracked, folder) { fail crucibled.Refusal.because(.NoFolder) }
+}
+
+/// What a call is about, if it is one of these.
+@derive(std.Eq, Copy)
+pub enum Of { Project, Thread, Nobody }
+
+pub fn is_about(call: str) -> Option<Of> {
+    match call {
+        "pulls" | "pull_detail" | "pull_diff" | "act_on_pull" | "take_pull" | "review_pull" | "pull_options" | "edit_pull" | "merge_on_page" | "discuss" | "check_log" | "pull_artifacts" => .Some(.Project),
+        "issues" | "issue_detail" | "issue_templates" | "create_issue" | "act_on_issue" | "releases" | "release_detail" | "save_release" | "delete_release" => .Some(.Project),
+        "runs" | "run_detail" | "act_on_run" | "project_folders" | "publish_project" | "suggest" | "release_notes" => .Some(.Project),
+        "pull" | "ready_pull" | "merge_pull" => .Some(.Thread),
+        // It is about a thread, but asked whether or not there is one.
+        "underway" => .Some(.Nobody),
+        "inbox" | "act_on_notice" | "forge_hosts" | "hosts" | "services" | "sign_in_to" | "sign_out_of" => .Some(.Nobody),
+        _ => .None,
+    }
+}
+
+/// How many are listed unless somebody asks for more, and the most there are to be had.
+priv const USUAL: u64 = 50
+priv const MOST: u64 = 500
+
+priv fn most(asked: std.json.Cursor) -> u64 fails { std.json.Bad } { std.num.clamp(asked.opt_u64("most")? ?? USUAL, 1, MOST) }
+
+/// Of a server that this cannot be asked of.
+fn not_offered() -> crucibled.Refusal { crucibled.Refusal.because(.NotOffered) }
+
+/// Writes the answer into `out`.
+pub fn answer(common: crucibled.common.Common, call: str, wanted: Wanted, asked: std.json.Cursor, id: u64, mut out: std.bytes.Bytes)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
+    if wanted.belongs is .Some(it) { it.check(wanted.about.folder)? }
+    match call {
+        "project_folders" => {
+            let found = crucibled.tracked.list(wanted.about.folder, wanted.tracked, asked.opt_bool("addresses")? ?? false)?
+            let fields: Vec<(str, str)> = [("folders", std.json.encode(found.folders))]
+            if found.file is .Some(it) { fields.push(("file", std.json.encode(it))) }
+            if found.offered.len() > 0 { fields.push(("offered", std.json.encode(found.offered))) }
+            return crucibled.messages.said(mut out, id, "project_folders", fields)?
+        },
+        "issue_templates" => return crucibled.messages.said(mut out, id, "issue_templates", [("templates", std.json.encode(crucibled.templates.read(wanted.about.folder)))])?,
+        "forge_hosts" => return crucibled.messages.said(mut out, id, "forge_hosts", [("hosts", std.json.encode(crucibled.publish.hosts(common, wanted.about)))])?,
+        "publish_project" => return published(mut out, id, crucibled.publish.put(common, wanted.about, asked.field("publish")?.decode<crucibled.forge.Publish>()?)?)?,
+        "hosts" => {
+            let tokens = common.services.with { mut it => it.map { it => it.host.clone() } }
+            let (git, hosts) = crucibled.hosts.all(common, wanted.about.hosts, tokens)
+            return crucibled.messages.said(mut out, id, "hosts", [("git", std.json.encode(git)), ("hosts", std.json.encode(hosts))])?
+        },
+        "services" | "sign_in_to" | "sign_out_of" => {
+            if call == "sign_in_to" { crucibled.services.sign_in(common, asked.field("key")?)? }
+            if call == "sign_out_of" { crucibled.services.sign_out(common, asked.field("host")?.as_str()?)? }
+            return crucibled.messages.said(mut out, id, "services", [("services", crucibled.services.write(common))])?
+        },
+        "underway" => {
+            let found = crucibled.git.Git.underway(asked.field("thread")?.as_str()?)
+            return crucibled.messages.said(mut out, id, "underway", [("underway", if found is .Some(it) { it.json() } else { "null" })])?
+        },
+        "ready_pull" | "merge_pull" => allowed(wanted)?,
+        "pull" => if !crucibled.terminals.is_folder(wanted.about.folder) { return seen(mut out, id, .Unknown)? },
+        _ => (),
+    }
+    let repo = crucibled.forge.Repo.open(common, wanted.about)
+    if is_done(common, repo, call, asked)? { return crucibled.messages.said(mut out, id, "done", [])? }
+    match call {
+        "pull" => seen(mut out, id, pull(common, repo))?,
+        "ready_pull" => {
+            ready(common, repo, asked.field("number")?.as_u64()?)?
+            seen(mut out, id, pull(common, repo))?
+        },
+        "merge_pull" => {
+            merge(common, repo, asked)?
+            seen(mut out, id, pull(common, repo))?
+        },
+        "pulls" => {
+            let query = if asked.opt_field("search")? is .Some(it) { it.decode<crucibled.forge.PullQuery>()? } else { crucibled.forge.PullQuery.new(if asked.opt_bool("ended")? ?? false { .Ended } else { .Open }) }
+            let most = most(asked)?
+            let (pulls, more) = common.lists.with_permit(1) { pulls(common, repo, query, most)? }
+            crucibled.messages.said(mut out, id, "pulls", [("pulls", std.json.encode(pulls)), ("more", "$more")])?
+        },
+        "issues" => {
+            let usual = crucibled.forge.IssueQuery { closed: .Some(asked.opt_bool("closed")? ?? false), words: asked.opt_str("search")? ?? "", labels: [] }
+            let query = if asked.opt_field("query")? is .Some(it) { it.decode<crucibled.forge.IssueQuery>()? } else { usual }
+            let most = most(asked)?
+            let (issues, more) = common.lists.with_permit(1) { issues(common, repo, query, most)? }
+            crucibled.messages.said(mut out, id, "issues", [("issues", std.json.encode(issues)), ("more", "$more")])?
+        },
+        "pull_detail" => crucibled.messages.whole(mut out, id, "pull_detail", std.json.encode(detail(common, repo, asked.field("number")?.as_u64()?)?)),
+        "pull_diff" => crucibled.messages.said(mut out, id, "changes", [("changes", std.json.encode(diff(common, repo, asked.field("number")?.as_u64()?, asked.opt_str("commit")?)?))])?,
+        "take_pull" => crucibled.messages.said(mut out, id, "pull_branch", [("branch", std.json.encode(take(common, repo, asked.field("number")?.as_u64()?, asked.opt_bool("switch")? ?? false)?))])?,
+        "pull_options" => crucibled.messages.whole(mut out, id, "pull_options", std.json.encode(options(common, repo)?)),
+        "check_log" => crucibled.messages.said(mut out, id, "check_log", [("log", std.json.encode(log(common, repo, asked.field("url")?.as_str()?)?))])?,
+        "pull_artifacts" => {
+            let found = artifacts(common, repo, asked.field("number")?.as_u64()?, asked.field("head")?.as_str()?, asked.field("page")?.as_u64()?)?
+            crucibled.messages.whole(mut out, id, "pull_artifacts", std.json.encode(found))
+        },
+        "issue_detail" => crucibled.messages.whole(mut out, id, "issue_detail", std.json.encode(issue_detail(common, repo, asked.field("number")?.as_u64()?)?)),
+        "create_issue" => {
+            let labels = if asked.opt_field("labels")? is .Some(it) { it.decode<Vec<str>>()? } else { [] }
+            let assignees = if asked.opt_field("assignees")? is .Some(it) { it.decode<Vec<str>>()? } else { [] }
+            let made = create_issue(common, repo, crucibled.forge.IssueTemplate { title: asked.field("title")?.as_str()?, body: asked.opt_str("body")? ?? "", labels, assignees })?
+            crucibled.messages.said(mut out, id, "issue", [("number", "$made")])?
+        },
+        "suggest" => crucibled.messages.whole(mut out, id, "suggested", std.json.encode(suggest(common, repo, asked)?)),
+        "release_notes" => {
+            if repo.kind != .GitHub { fail not_offered() }
+            let (name, body) = crucibled.github.release_notes(common, repo, asked.field("tag")?.as_str()?, asked.opt_str("target")? ?? "")?
+            crucibled.messages.said(mut out, id, "release_notes", [("name", std.json.encode(name)), ("body", std.json.encode(body))])?
+        },
+        "releases" => crucibled.messages.said(mut out, id, "releases", [("releases", std.json.encode(releases(common, repo)?))])?,
+        "release_detail" => crucibled.messages.whole(mut out, id, "release_detail", std.json.encode(release_detail(common, repo, crucibled.github.named(asked.field("tag")?.as_str()?)?)?)),
+        "runs" => crucibled.messages.said(mut out, id, "runs", [("runs", std.json.encode(runs(common, repo)?))])?,
+        "run_detail" => crucibled.messages.whole(mut out, id, "run_detail", std.json.encode(run_detail(common, repo, asked.field("run")?.as_u64()?)?)),
+        "inbox" => {
+            let notices = crucibled.inbox.list(common, repo, asked.opt_bool("all")? ?? false, asked.opt_bool("participating")? ?? false, wanted.projects)?
+            crucibled.messages.said(mut out, id, "inbox", [("notices", std.json.encode(notices))])?
+        },
+        _ => fail crucibled.unknown(call),
+    }
+}
+
+/// Does what only has to be done, if it is that.
+priv fn is_done(common: crucibled.common.Common, repo: crucibled.forge.Repo, call: str, asked: std.json.Cursor) -> bool
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
+    match call {
+        "act_on_pull" => act_on_pull(common, repo, asked.field("number")?.as_u64()?, asked.field("act")?.decode<crucibled.forge.PullAct>()?)?,
+        "review_pull" => {
+            let remarks = if asked.opt_field("remarks")? is .Some(it) { it.decode<Vec<crucibled.forge.LineRemark>>()? } else { [] }
+            review(common, repo, asked.field("number")?.as_u64()?, asked.field("head")?.as_str()?, asked.field("verdict")?.decode<crucibled.forge.Verdict>()?, asked.opt_str("body")? ?? "", remarks)?
+        },
+        "edit_pull" => edit(common, repo, asked.field("number")?.as_u64()?, asked.field("edit")?.decode<crucibled.forge.PullEdit>()?)?,
+        "merge_on_page" => merge_on_page(common, repo, asked.field("number")?.as_u64()?, asked.field("head")?.as_str()?, merge_act(asked.field("act")?)?)?,
+        "discuss" => discuss(common, repo, asked.field("discussion")?.as_str()?, discussing(asked.field("act")?)?)?,
+        "act_on_issue" => change_issue(common, repo, asked.field("number")?.as_u64()?, asked.field("act")?.decode<crucibled.forge.IssueAct>()?)?,
+        "save_release" => save_release(common, repo, asked.opt_str("was")?, asked.field("release")?.decode<crucibled.forge.ReleaseDraft>()?)?,
+        "delete_release" => delete_release(common, repo, crucibled.github.named(asked.field("tag")?.as_str()?)?)?,
+        "act_on_run" => act_on_run(common, repo, asked.field("run")?.as_u64()?, asked.field("act")?.decode<crucibled.forge.RunAct>()?)?,
+        "act_on_notice" => crucibled.inbox.change(common, repo, asked.field("notice")?.as_str()?, asked.field("act")?.as_str()?)?,
+        _ => return false,
+    }
+    true
+}
+
+/// The words of those that carry something without a name are `{"Auto":"Merge"}`, which cannot be derived.
+priv fn merge_act(asked: std.json.Cursor) -> crucibled.forge.MergeAct fails { std.json.Bad } {
+    let auto: Option<std.json.Cursor> = asked.opt_field("Auto") catch { std.json.Bad { .. } => .None }
+    if auto is .Some(how) { .Auto(how.decode<crucibled.forge.Merging>()?) } else { asked.decode<crucibled.forge.MergeAct>()? }
+}
+
+priv fn discussing(asked: std.json.Cursor) -> crucibled.forge.Discussing fails { std.json.Bad } {
+    let answer: Option<str> = asked.opt_str("Answer") catch { std.json.Bad { .. } => .None }
+    if answer is .Some(body) { .Answer(body) } else { asked.decode<crucibled.forge.Discussing>()? }
+}
+
+/// Fails unless Git may run what the project brings along in there.
+priv fn allowed(wanted: Wanted) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if !wanted.trusted { fail crucibled.Refusal.because(.Untrusted) }
+    if !crucibled.trees.exists(wanted.about.folder) { fail crucibled.Refusal.because(.NoFolder) }
+}
+
+pub fn published(mut out: std.bytes.Bytes, id: u64, it: crucibled.forge.Published) fails { std.json.Bad } {
+    crucibled.messages.said(mut out, id, "published", [("published", std.json.encode(it))])?
+}
+
+/// What is known about the pull request of a branch.
+pub fn seen(mut out: std.bytes.Bytes, id: u64, it: crucibled.github.Seen) fails { std.json.Bad } {
+    let pull = if it is .Pull(pull) { std.json.encode(pull) } else { "null" }
+    crucibled.messages.said(mut out, id, "pull", [("pull", pull), ("missing", if it is .Missing { "true" } else { "false" })])?
+}
+
+/// Opens a pull request for the branch that is on the server by now. With `write`, a model writes what is left empty.
+pub fn open_pull(common: crucibled.common.Common, wanted: Wanted, asked: std.json.Cursor, id: u64, mut out: std.bytes.Bytes)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
+    let (found, branch, onto) = way(wanted.about.folder, wanted.base)?
+    let (title, body) = (std.text.trim(asked.field("title")?.as_str()?), std.text.trim(asked.opt_str("body")? ?? ""))
+    if (asked.opt_bool("write")? ?? false) && (title == "" || body == "") {
+        let .Describing(of) = common.ask(.Describing { thread: asked.field("thread")?.as_str()? })? else { fail crucibled.Refusal.because(.Stopping) }
+        let written = of.words(common, wanted.about.folder, found)
+        if title == "" { title = written.0.clone() }
+        if body == "" { body = written.1.clone() }
+    }
+    let repo = crucibled.forge.Repo.open(common, wanted.about)
+    open(common, repo, branch, onto, title, body, asked.opt_bool("draft")? ?? false)?
+    seen(mut out, id, pull(common, repo))?
+}
+
+/// What has not left a folder yet, its branch and the one that a pull request goes into.
+priv fn way(folder: str, base: Option<str>) -> (crucibled.repository.Outgoing, str, str) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let .Some(found) = crucibled.repository.outgoing(folder, base)? else { fail crucibled.Refusal.because(.NoBranch) }
+    if found.branch.clone() is .Some(branch) && found.onto.clone() is .Some(onto) { return (found, branch, onto) }
+    fail crucibled.Refusal.because(.NoBranch)
+}
+
+/// The same with words that are there already.
+pub fn open_from(common: crucibled.common.Common, about: crucibled.forge.About, base: Option<str>, title: str, body: str, draft: bool)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let (_, branch, onto) = way(about.folder, base)?
+    open(common, crucibled.forge.Repo.open(common, about), branch, onto, title, body, draft)?
+}
+
+/// Whether it can be opened like this at all. Said before anything is pushed.
+pub fn is_fit_to_open(asked: std.json.Cursor) fails { crucibled.Refusal, std.json.Bad } {
+    let (title, body) = (std.text.trim(asked.field("title")?.as_str()?), std.text.trim(asked.opt_str("body")? ?? ""))
+    if title == "" && !(asked.opt_bool("write")? ?? false) { fail crucibled.invalid("a pull request needs a title") }
+    credits_nobody(title, body)?
+}
+
+/// No agent may be named as an author.
+pub fn credits_nobody(title: str, body: str) fails { crucibled.Refusal } {
+    if crucibled.credits.credits_agent(body) || crucibled.credits.credits_agent(title) { fail crucibled.Refusal.because(.CreditsAgent) }
+}
+
+/// How long it holds what the server said about guarding a branch. It is asked whenever a window looks at what is to be
+/// committed, which is often.
+priv const GUARD_HOLDS: u64 = 600_000
+
+/// Whether the server guards the branch, and how.
+pub fn guard(common: crucibled.common.Common, about: crucibled.forge.About, branch: str) -> Option<crucibled.forge.Guard> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let place = "${about.folder}\n$branch"
+    let now = crucibled.engine.now()
+    let held = common.forge.with { mut it => it.guards.get_cloned(place) }
+    if held is .Some((at, guard)) && now < at + GUARD_HOLDS { return guard }
+    let repo = crucibled.forge.Repo.open(common, about)
+    let guard = guard_of(common, repo, branch)
+    common.forge.with { mut it => it.guards.insert(place.clone(), (now, guard)) }
+    guard
+}
+
+/// The branch of a pull request, brought here to be worked on. Says what it is called here: one of another repository gets
+/// a name of its own, as it may be called like one that is here already.
+priv fn take(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, switch: bool) -> str
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let (branch, foreign) = branch_of(common, repo, number)?
+    if branch == "" { fail crucibled.read.strange() }
+    let own = if foreign { "pull/$number" } else { branch.clone() }
+    crucibled.commit.take_branch(repo.about.folder, if foreign { pull_ref(repo, number)? } else { "refs/heads/$branch" }, own)?
+    if switch { crucibled.commit.switch(repo.about.folder, own, false)? }
+    own
+}

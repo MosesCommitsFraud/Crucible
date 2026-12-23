@@ -1,0 +1,10 @@
+/// The command line of Crucible in Blood. All it does is in `src/cli.blood` of the backend, whose code it shares: a
+/// package has one program only.
+Package {
+    name: "crucible"
+    version: "0.0.1"
+    src: "src"
+    entry: "crucible.main"
+    ffi: Ffi {}
+    deps: [Dep { name: "crucibled", source: .Path { path: ".." }, allow_ffi: true, caps: [.Clock, .Fs, .Stdio, .Env, .Net, .Process, .Random] }]
+}

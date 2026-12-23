@@ -1,0 +1,88 @@
+/// What servers know that somebody needs who writes: a model that is asked for a title or a guide, or the user. As in Rust
+/// (`apps/daemon/src/forge/suggest.rs` and `writing/subjects.rs`).
+namespace crucibled.servers
+
+/// An issue or a pull request that a text can refer to.
+@derive(std.Json, std.Eq)
+pub struct Reference {
+    pub number: u64,
+    pub title: str,
+    pub pull: bool,
+    /// An issue is open or closed.
+    pub state: crucibled.forge.PullState,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Person { pub login: str, @std.Json(omit_empty: true) pub name: str = "" }
+
+/// What the server found for the words of the user, the best first.
+@derive(std.Json)
+pub struct Suggested { pub people: Vec<Person>, pub labels: Vec<crucibled.forge.Label>, pub references: Vec<Reference> }
+
+pub fn Suggested.new() -> Suggested { Suggested { people: [], labels: [], references: [] } }
+
+/// What is looked for. `References` has the sign before the number, which is `#` or the `!` of GitLab.
+pub enum Suggest { People, Labels, References(str) }
+
+priv fn Suggest.read(asked: std.json.Cursor) -> Suggest fails { crucibled.Refusal, std.json.Bad } {
+    let sign: Option<str> = asked.opt_str("References") catch { std.json.Bad { .. } => .None }
+    if sign is .Some(sign) { return .References(sign) }
+    match asked.as_str()? {
+        "People" => .People,
+        "Labels" => .Labels,
+        _ => fail crucibled.invalid("malformed control message: nobody can look for that"),
+    }
+}
+
+fn suggest(common: crucibled.common.Common, repo: crucibled.forge.Repo, asked: std.json.Cursor) -> Suggested needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
+    let (what, words) = (Suggest.read(asked.field("what")?)?, std.text.trim(asked.field("words")?.as_str()?))
+    match repo.kind {
+        .GitHub => crucibled.github.suggest(common, repo, what, words)?,
+        .GitLab => crucibled.gitlab.suggest(common, repo, what, words)?,
+        .Azure => fail not_offered(),
+    }
+}
+
+/// The pull request that a guide leads through.
+pub fn subject(common: crucibled.common.Common, about: crucibled.forge.About, number: u64) -> crucibled.guide.Subject
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let repo = crucibled.forge.Repo.open(common, about)
+    let detail = detail(common, repo, number)?
+    let .Some(pull) = detail.pull else { fail crucibled.read.strange() }
+    let kept: Option<str> = try { .Some(pull_ref(repo, pull.number)?) } catch { crucibled.Refusal { .. } => .None }
+    let settled: Vec<crucibled.guide.Settled> = []
+    for it in detail.discussions {
+        if !it.settled && !it.outdated || it.remarks.len() == 0 { continue }
+        settled.push(crucibled.guide.Settled { path: it.path.clone(), resolved: it.settled, author: it.remarks[0].author.clone(), said: it.remarks[0].body.clone() })
+    }
+    crucibled.guide.Subject {
+        number: pull.number, url: pull.url.clone(), title: pull.title.clone(), body: detail.body.clone(), branch: pull.branch.clone(), onto: pull.base.clone(), head: pull.head.clone(), kept, settled,
+    }
+}
+
+/// How long each answer may take when somebody waits for a title.
+priv const SOON: u64 = 3_000
+
+/// What the issues and pull requests are about that are named in `said`, for a model.
+pub fn linked(common: crucibled.common.Common, about: crucibled.forge.About, said: str) -> Option<str> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if !std.text.contains(said, "https://") { return .None }
+    let repo = crucibled.forge.Repo { patience: SOON, ..crucibled.forge.Repo.open(common, about) }
+    let found = crucibled.linked.Linked.all(said, repo.place.clone()?)
+    found.truncate(crucibled.linked.MOST)
+    let told = found.map { it => it.told(known(common, repo, it)) }
+    if told.len() == 0 { .None } else { .Some(std.text.join(told, "\n\n")) }
+}
+
+/// The title and the text of one.
+priv fn known(common: crucibled.common.Common, repo: crucibled.forge.Repo, it: crucibled.linked.Linked) -> Option<(str, str)> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    try {
+        if it.pull {
+            let detail = detail(common, repo, it.number)?
+            if detail.pull is .Some(pull) { return .Some((pull.title.clone(), detail.body.clone())) }
+        } else {
+            let detail = issue_detail(common, repo, it.number)?
+            if detail.issue is .Some(issue) { return .Some((issue.title.clone(), detail.body.clone())) }
+        }
+        .None
+    } catch { crucibled.Refusal { .. } => .None }
+}

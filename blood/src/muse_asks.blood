@@ -1,0 +1,179 @@
+/// What Muse asks the user: whether it may do something, and questions of the model.
+namespace crucibled.muse
+
+/// More than Muse takes of an answer in the user's own words.
+priv const LONGEST: u64 = 500
+
+struct Ask {
+    native: str,
+    id: str,
+    /// What Muse said about it last.
+    params: str,
+    /// The part of it that was answered. A command of several parts asks for each.
+    answered: Option<str>,
+}
+
+/// The method and what goes with it.
+priv struct Said { method: str, params: Vec<(str, str)> }
+
+/// The choice that Muse offers for one of these decisions, rather only once.
+priv fn choice(params: std.json.DocNode, decisions: Vec<str>) -> Option<(str, bool)> {
+    let .Some(all) = params.get("availableChoices") else { return .None }
+    if !all.is_array() { return .None }
+    for decision in decisions {
+        for once in [true, false] {
+            for i in 0..all.len() {
+                let .Some(it) = all.at(i) else { continue }
+                if text(it, "decision") == decision && (!once || text(it, "scope") == "once") { return .Some((crucibled.speech.written_field(it, "choiceId"), crucibled.speech.is_true(it, "acceptsFeedback"))) }
+            }
+        }
+    }
+    .None
+}
+
+/// Nothing if Muse offers no such answer.
+priv fn Ask.answer(mut a: Ask, answer: crucibled.model.Answer) -> Option<Said> {
+    let doc = crucibled.wire.parsed(a.params)
+    let params = doc.root()
+    if params.get("userInputId") is .Some(it) && it.is_str() { return .Some(reply(params, answer)) }
+    let yes = answer is .Allow | .AllowSession | .AllowAlways
+    let .Some((chosen, explains)) = choice(params, if yes { ["approved"] } else { ["denied", "abort"] }) else { return .None }
+    let part = crucibled.speech.written_field(params, "currentRequirementId")
+    let said: Vec<(str, str)> = [("approvalId", crucibled.speech.written_field(params, "approvalId")), ("requirementId", part.clone()), ("choiceId", chosen)]
+    if explains && answer is .Deny { reason } && std.text.trim(reason) != "" { said.push(("feedback", std.json.encode(reason))) }
+    a.answered = .Some(part)
+    .Some(Said { method: "approval/decide", params: said })
+}
+
+priv fn reply(params: std.json.DocNode, answer: crucibled.model.Answer) -> Said {
+    let input = crucibled.speech.written_field(params, "userInputId")
+    let .Choices { choices } = answer else { return Said { method: "userInput/cancel", params: [("userInputId", input)] } }
+    let answers: Vec<str> = []
+    if params.get("questions") is .Some(all) && all.is_array() {
+        for i in 0..all.len() {
+            let .Some(question) = all.at(i) else { continue }
+            let labels: Vec<str> = []
+            if question.get("options") is .Some(options) && options.is_array() {
+                for j in 0..options.len() { if options.at(j) is .Some(it) && it.get("label") is .Some(it) && it.as_str() is .Some(it) { labels.push(it) } }
+            }
+            let picked: Vec<str> = []
+            let own: Vec<str> = []
+            if i < choices.len() { for it in choices[i] { if labels.contains(it) { picked.push(it.clone()) } else { own.push(it.clone()) } } }
+            let own = clipped(std.text.trim(std.text.join(own, "\n")))
+            // It takes no empty answer.
+            if own == "" && picked.len() == 0 { own = "No answer" }
+            let said: Vec<(str, str)> = [("questionId", crucibled.speech.written_field(question, "id"))]
+            if picked.len() > 0 {
+                if is_multiple(question) { said.push(("selectedLabels", crucibled.wire.texts(picked))) } else { said.push(("selectedLabel", std.json.encode(picked[0]))) }
+            }
+            if own != "" { said.push((if picked.len() == 0 { "freeText" } else { "note" }, std.json.encode(own))) }
+            answers.push(crucibled.wire.object(said))
+        }
+    }
+    Said { method: "userInput/answer", params: [("userInputId", input), ("answers", crucibled.wire.list(answers))] }
+}
+
+priv fn is_multiple(question: std.json.DocNode) -> bool { crucibled.speech.some(question.get("selection"), "mode") == "multiple" }
+
+priv fn clipped(it: str) -> str {
+    let count = 0u64
+    for (at, _) in std.text.char_indices(it) {
+        if count == LONGEST { return it[0..at].clone() }
+        count += 1
+    }
+    it.clone()
+}
+
+/// Says no.
+fn Ask.refuse(mut a: Ask, session: str, reason: str, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    let .Some(said) = a.answer(.Deny { reason: reason.clone() }) else { return }
+    let params = said.params.clone()
+    params.append_move([("sessionId", std.json.encode(session)), ("commandId", std.json.encode(ids.next()))])
+    // Nobody waits for the answer to it.
+    request(mut out, 0, said.method, crucibled.wire.object(params))
+}
+
+pub fn Muse.answer(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) {
+    let .Some(at) = c.asks.find_index { it => it.native == native } else { return }
+    let .Some(said) = c.asks[at].answer(answer) else { return }
+    c.ask(.Nothing, said.method, said.params.clone(), mut ids, mut out)
+}
+
+fn Muse.requested(mut c: Muse, method: str, params: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let native = if params.get("userInputId") is .Some(it) && it.is_str() { text(params, "userInputId") } else { text(params, "approvalId") }
+    let said = crucibled.speech.written(params)
+    let known = c.asks.find_index { it => it.native == native }
+    if known is .Some(at) {
+        let next = crucibled.speech.written_field(params, "currentRequirementId")
+        let was = c.asks[at].answered.clone()
+        // What it leaves out stays as it was.
+        c.asks[at].params = crucibled.wire.merged(c.asks[at].params, params)
+        let .Some(was) = was else { return }
+        if crucibled.speech.same(was, next) { return }
+        // The next part of the same command.
+        said = c.asks[at].params.clone()
+    } else if method == "approval/updated" { return }
+    let doc = crucibled.wire.parsed(said)
+    let about = doc.root()
+    if !crucibled.wire.has(about, "subagentOrigin") && !c.is_mine(about) { return }
+    if known is .Some(at) && c.asks.try_remove(at) is .Some(before) { step.heard.push(.RequestClosed { id: before.id.clone() }) }
+    let ask = Ask { native: native.clone(), id: ids.next(), params: said.clone(), answered: .None }
+    let is_approval = about.get("approvalId") is .Some(it) && it.is_str()
+    // Helpers do not know what the user allowed. Without a shell and without writing, what is left to ask about when
+    // only looking is not looking.
+    if is_approval && (c.spec.mode == .Full || c.spec.mode == .ReadOnly) {
+        let by_itself: crucibled.model.Answer = if c.spec.mode == .Full { .Allow } else { .Deny { reason: "" } }
+        if ask.answer(by_itself) is .Some(said) {
+            c.asks.push(ask)
+            c.ask(.Nothing, said.method, said.params.clone(), mut ids, mut out)
+            return
+        }
+    }
+    // A helper asks after the turn that called it. Only a turn can show that.
+    if c.turn is .None { c.rouse(.None, mut ids) }
+    c.work(mut step)
+    let asks_user = about.get("userInputId") is .Some(it) && it.is_str()
+    step.heard.push(.RequestOpened { id: ask.id.clone(), native, kind: if asks_user { questions(about) } else { permission(about, c.spec.workdir) } })
+    c.asks.push(ask)
+}
+
+fn Muse.settled(mut c: Muse, native: str, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let .Some(at) = c.asks.find_index { it => it.native == native } else { return }
+    if c.asks[at].answered is .None { step.heard.push(.RequestClosed { id: c.asks[at].id.clone() }) }
+    let _ = c.asks.try_remove(at)
+    if c.asks.len() == 0 && c.turn is .Some(turn) && turn.native is .None { c.finish(.Finished, mut ids, mut out, mut step) }
+}
+
+priv fn permission(params: std.json.DocNode, workdir: str) -> crucibled.model.RequestKind {
+    let nothing = crucibled.wire.parsed("null")
+    let subject = params.get("subject") ?? nothing.root()
+    let tool = call(text(params, "toolName"), text(params, "rawArgs"), workdir)
+    let class = match text(subject, "kind") {
+        "shell" => crucibled.model.ToolClass.Command,
+        "fileAccess" => if text(subject, "access") == "read" { crucibled.model.ToolClass.Read } else { crucibled.model.ToolClass.Edit },
+        _ => tool.class,
+    }
+    // What it is about, in Muse's own words. The arguments are only what the model wanted.
+    let title: Option<str> = .None
+    for key in ["command", "path", "host", "target"] {
+        if title is .None && subject.get(key) is .Some(it) { title = it.as_str() }
+    }
+    .Permission { tool: tool.name.clone(), class, title: title ?? tool.title.clone(), input: tool.input.clone(), lasting: false }
+}
+
+priv fn questions(params: std.json.DocNode) -> crucibled.model.RequestKind {
+    let found: Vec<crucibled.model.Question> = []
+    if params.get("questions") is .Some(all) && all.is_array() {
+        for i in 0..all.len() {
+            let .Some(it) = all.at(i) else { continue }
+            let options: Vec<crucibled.model.Choice> = []
+            if it.get("options") is .Some(choices) && choices.is_array() {
+                for j in 0..choices.len() {
+                    if choices.at(j) is .Some(choice) { options.push(crucibled.model.Choice { label: text(choice, "label"), description: text(choice, "description") }) }
+                }
+            }
+            found.push(crucibled.model.Question { header: text(it, "header"), text: text(it, "question"), multiple: is_multiple(it), options })
+        }
+    }
+    .Question { questions: found }
+}

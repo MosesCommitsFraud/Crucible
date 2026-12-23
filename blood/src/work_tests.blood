@@ -49,6 +49,8 @@ test "what the agent never read is said again" {
         defer crucibled.engine.Engine.close(move engine)
         working(mut engine)?
         engine.hear(THREAD, .Working)
+        let Option.Some(kept) = engine.state.threads.get_view(THREAD) else { return }
+        engine.state.able = [crucibled.state.Able { account: kept.it.account.clone(), steer: true, reads: true }]
         for text in ["one", "two", "three"] {
             let _ = run(mut engine, ["{\"command\":\"send\",\"thread\":\"$THREAD\",\"text\":\"$text\",\"delivery\":\"steer\"}"])?
         }

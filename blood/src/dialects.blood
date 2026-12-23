@@ -60,6 +60,18 @@ fn environment(k: crucibled.speech.Kind, start: crucibled.speech.Start, spec: cr
     }
 }
 
+/// What has to be looked up in files or written there before a session starts, and what else the program is started
+/// with last. `folder` is the daemon's.
+fn prepare(k: crucibled.speech.Kind, mut spec: crucibled.speech.Spec, folder: str) -> Vec<str> needs { std.sys.Fs } fails { crucibled.speech.Unready } {
+    match k {
+        .Muse => {
+            crucibled.muse.prepare(mut spec)
+            []
+        },
+        _ => [],
+    }
+}
+
 fn is_lost(k: crucibled.speech.Kind, said: str) -> bool {
     match k {
         .Claude => crucibled.claude.is_lost(said),

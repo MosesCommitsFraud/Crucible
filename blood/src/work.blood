@@ -257,9 +257,11 @@ fn State.send(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, text: s
         return d
     }
     // A turn that starts has no agent yet who could be told something.
-    if delivery == .Steer && (works.state == .Running || works.state == .Waiting) && !works.compacts {
+    let able = s.able.find_index { it => it.account == thread.account }
+    if delivery == .Steer && able is .Some(able) && s.able[able].steer && (works.state == .Running || works.state == .Waiting) && !works.compacts {
         let told = said(mut ids, id, works.id, .User { text: text.clone() })
-        told.started = .Some(now)
+        // One that does not say so has read it.
+        if s.able[able].reads { told.started = .Some(now) }
         item(mut d, told)
         d.effects.push(Effect.Steer { thread: id, text: text.clone() })
         return d

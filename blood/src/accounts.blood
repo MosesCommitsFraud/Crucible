@@ -579,16 +579,17 @@ fn variable(it: str) -> (str, str) {
     (it[0..at].clone(), it[at + 1..it.len()].clone())
 }
 
-/// The usual environment, with `more` instead of what has the same name there.
+/// The usual environment, with `more` instead of what has the same name there. A name after `-` is left out, unless it is
+/// also in `more` itself.
 fn Places.with(p: Places, more: Vec<(str, str)>) -> Vec<str> {
     let all: Vec<str> = []
     for it in p.environment {
         let name = std.text.lower(std.text.split(it, "=")[0])
-        if (more.find_index { one => std.text.lower(one.0) == name }) is .None { all.push(it.clone()) }
+        if (more.find_index { one => std.text.lower(one.0) == name || std.text.lower(one.0) == "-$name" }) is .None { all.push(it.clone()) }
     }
     for at in 0..more.len() {
         let (name, value) = more[at].clone()
-        let again = false
+        let again = std.text.starts_with(name, "-")
         for later in at + 1..more.len() { if std.text.lower(more[later].0) == std.text.lower(name) { again = true } }
         if !again { all.push("$name=$value") }
     }

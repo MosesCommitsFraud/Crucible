@@ -31,6 +31,9 @@ pub struct Crucible {
     pub token: str,
 }
 
+/// Why a session cannot be started. `lost` if the agent does not have the one to continue any more.
+pub struct Unready { pub why: str, pub lost: bool }
+
 /// An MCP server that was set up in Crucible, with what it is sent. A server that is a program has no `url`.
 @derive(std.Eq)
 pub struct Server {

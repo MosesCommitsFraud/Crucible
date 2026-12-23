@@ -115,13 +115,15 @@ pub struct Agents {
     priv probes: Vec<Probe>,
     /// Agents that nothing starts with at the moment, because their program or its login changes.
     priv held: Vec<crucibled.speech.Kind>,
+    /// Whether the engine knows what the agents can do.
+    priv known: bool,
 }
 
 /// Finds the programs, but starts none yet. `folder` is the daemon's.
 pub fn Agents.new(folder: str, log: str) -> Agents needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
     let places = Places.new()
     let accounts = Accounts.open(folder, log, places)
-    Agents { sessions: [], leaving: [], accounts, places, ids: crucibled.model.Ids.new(), probes: [], held: [] }
+    Agents { sessions: [], leaving: [], accounts, places, ids: crucibled.model.Ids.new(), probes: [], held: [], known: false }
 }
 
 /// Whether it is still being found out what an account is, or any of them.
@@ -144,6 +146,7 @@ pub fn Agents.look_at_limits(mut a: Agents, mut port: crucibled.win.Port, now: u
 priv fn Agents.look_at(mut a: Agents, at: u64, stage: u64, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs } {
     let id = a.accounts.all[at].id.clone()
     if a.is_looking(.Some(id.clone())) { return }
+    a.known = false
     if stage == 0 { a.accounts.all[at].find(a.places) }
     let it = a.accounts.all[at]
     let known = it.found
@@ -168,6 +171,7 @@ priv fn Agents.ask(mut a: Agents, account: str, stage: u64, move found: crucible
     let it = a.accounts.all[at].clone()
     let asked = if stage == crucibled.speech.LEAVING { leave(it.kind, it.start(), found) } else { ask(it.kind, it.start(), stage, found) }
     let (.Some(program), .Some(question)) = (it.program.clone(), asked) else {
+        a.known = false
         found.limits_at = .Some(now)
         if found.limits.len() == 0 {
             found.limits = a.accounts.all[at].found.limits.clone()
@@ -430,7 +434,9 @@ pub fn Agents.end(mut a: Agents) needs { crucibled.win.Sys } {
 }
 
 /// What does not work with a session: it could not be started, or there is none.
-priv struct Failed { why: str }
+priv struct Failed { why: str, lost: bool }
+
+priv fn failed(why: str) -> Failed { Failed { why: why.clone(), lost: false } }
 
 /// Does what is to be done outside.
 pub fn Agents.carry_out(mut a: Agents, effect: crucibled.state.Effect, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
@@ -487,7 +493,7 @@ priv fn Agents.deliver(mut a: Agents, thread: str, text: str, mut port: crucible
     let text = engine.told(record, text)
     let now = crucibled.engine.now()
     try { a.open(record, mut port, now)? } catch {
-        Failed { why } => return engine.hear(thread, .Exited { error: .Some(why) }),
+        Failed { why, lost } => return engine.hear(thread, if lost { .Lost { error: .Some(why) } } else { .Exited { error: .Some(why) } }),
     }
     let .Some(at) = a.sessions.find_index { it => it.thread == thread } else { return }
     a.sessions[at].carry_out(.Deliver { thread: thread.clone(), turn: "", text }, mut a.ids, now)
@@ -510,23 +516,27 @@ priv fn Agents.open(mut a: Agents, record: crucibled.model.Thread, mut port: cru
     let spec = spec_of(record)
     for it in a.sessions { if it.thread == record.id && it.account == record.account && it.spec.serves(spec) { return } }
     a.close(record.id)
-    let .Some(account) = a.accounts.get(record.account) else { fail Failed { why: "this account is not available" } }
-    if account.setup.is_off_in(record.project) { fail Failed { why: "this account is switched off in the settings" } }
-    if a.held.contains(account.kind) { fail Failed { why: "this agent is being updated" } }
-    let .Some(program) = account.program else { fail Failed { why: "${name_of(account.kind)} is not installed" } }
-    if !(std.sys.Fs.exists(record.workdir) catch { std.sys.IoError { .. } => false }) { fail Failed { why: "the folder ${record.workdir} does not exist" } }
-    let arguments = arguments(account.kind, account.start(), spec)
+    let .Some(account) = a.accounts.get(record.account) else { fail failed("this account is not available") }
+    if account.setup.is_off_in(record.project) { fail failed("this account is switched off in the settings") }
+    if a.held.contains(account.kind) { fail failed("this agent is being updated") }
+    let .Some(program) = account.program else { fail failed("${name_of(account.kind)} is not installed") }
+    if !(std.sys.Fs.exists(record.workdir) catch { std.sys.IoError { .. } => false }) { fail failed("the folder ${record.workdir} does not exist") }
+    // The session is known by what was asked for, not by what comes of it here.
+    let real = spec.clone()
+    let last = try { prepare(account.kind, mut real, a.accounts.folder)? } catch { crucibled.speech.Unready { why, lost } => fail Failed { why, lost } }
+    let arguments = arguments(account.kind, account.start(), real)
     arguments.append_move(words(account.setup.arguments) ?? [])
+    arguments.append_move(last)
     let more = a.environment(account)
-    for one in environment(account.kind, account.start(), spec) { more.push(variable(one)) }
+    for one in environment(account.kind, account.start(), real) { more.push(variable(one)) }
     more.push(("CRUCIBLE_THREAD", record.id.clone()))
     let process = try { crucibled.win.Process.start(mut port, crucibled.speech.line(program, arguments), record.workdir, a.places.with(more))? } catch {
-        crucibled.win.Refused { what, code } => fail Failed { why: "${name_of(account.kind)} does not start ($what: $code)" },
+        crucibled.win.Refused { what, code } => fail failed("${name_of(account.kind)} does not start ($what: $code)"),
     }
     if !process.output.read() { process.output.close() }
     if !process.errors.read() { process.errors.close() }
     let talk = Talk.new()
-    let dialect = Dialect.new(account.kind, spec)
+    let dialect = Dialect.new(account.kind, real)
     dialect.start(mut a.ids, mut talk.out)
     a.sessions.push(Session {
         thread: record.id.clone(), account: account.id.clone(), kind: account.kind, dialect, spec, process, talk, errors: std.bytes.Bytes.new(), code: .None,
@@ -594,7 +604,7 @@ priv fn Session.heard(mut s: Session, it: crucibled.win.Arrival, now: u64, mut i
     let .Some(code) = s.code else { return .None }
     if s.process.output.is_open() || s.process.errors.is_open() { return .None }
     let said = std.text.trim(std.mem.take(mut s.errors).into_str_lossy())
-    if is_lost(s.kind, said) { return .Some(crucibled.state.Heard.Lost { error: .Some(said) }) }
+    if (s.spec.native is .Some(_) || s.spec.from is .Some(_)) && is_lost(s.kind, said) { return .Some(crucibled.state.Heard.Lost { error: .Some(said) }) }
     .Some(crucibled.state.Heard.Exited { error: .Some(if said == "" { "${name_of(s.kind)} ended unexpectedly (exit code: $code)" } else { said }) })
 }
 
@@ -677,6 +687,11 @@ priv fn Session.wake(mut s: Session, now: u64, mut engine: crucibled.engine.Engi
 pub fn Agents.wake(mut a: Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine) -> Option<u64>
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let now = crucibled.engine.now()
+    if !a.known {
+        engine.state.able = []
+        for it in a.accounts.all { engine.state.able.push(crucibled.state.Able { account: it.id.clone(), steer: it.found.steer, reads: it.found.reads }) }
+        a.known = true
+    }
     let next: Option<u64> = .None
     let over: Vec<str> = []
     for s in a.sessions { if now >= s.used + REST && s.rests(engine) { over.push(s.thread.clone()) } }

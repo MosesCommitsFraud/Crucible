@@ -14,12 +14,17 @@ pub struct State {
     pub requests: std.BTreeMap<str, Kept<crucibled.model.Request>>,
     /// What can still change on its own: calls that run, unfinished thoughts, and messages nobody has read yet.
     pub open_items: std.BTreeMap<str, crucibled.model.Item>,
+    /// What the agents of the accounts can do. One that is not in here can nothing of it.
+    pub able: Vec<Able>,
 }
+
+/// Whether an agent takes messages while it works, and says when it has read them.
+pub struct Able { pub account: str, pub steer: bool, pub reads: bool }
 
 pub fn State.new() -> State {
     State {
         projects: std.BTreeMap.new(), threads: std.BTreeMap.new(), terms: crucibled.overview.Terms.usual(),
-        turns: std.BTreeMap.new(), requests: std.BTreeMap.new(), open_items: std.BTreeMap.new(),
+        turns: std.BTreeMap.new(), requests: std.BTreeMap.new(), open_items: std.BTreeMap.new(), able: [],
     }
 }
 

@@ -29,7 +29,7 @@ Stand 23.12.2026. Anlass: Vor dem ersten Release soll Crucible an einigen Stelle
 **Abgeleitet:**
 
 - Oben steht das Zeichen von Crucible für alle Projekte, darunter jedes Projekt als Kachel von 40 px mit seinem Bild oder seinen zwei Buchstaben. Das gewählte hebt sich ab und hat einen Strich am Rand des Fensters.
-- An der Ecke einer Kachel steht, was in diesem Projekt am wichtigsten ist: etwas wartet, etwas ist fehlgeschlagen oder etwas ist fertig. Es ist dasselbe Zeichen in derselben Farbe wie am Thread in der Liste.
+- An der Ecke einer Kachel steht, was in diesem Projekt am wichtigsten ist: etwas wartet, etwas ist fehlgeschlagen oder etwas ist fertig. Es ist dasselbe Zeichen in derselben Farbe wie am Thread in der Liste. Rund um das Zeichen ist die Kachel ausgeschnitten, damit dort der Hintergrund zu sehen ist und kein Kreis in einer eigenen Farbe.
 - Arbeitet in einem Projekt ein Agent, läuft ein Licht um den Rand seiner Kachel, auch neben einem solchen Zeichen. Ein Punkt sagt das nicht deutlich genug.
 - Angeheftete Threads stehen in ihrem Projekt oben und nirgends sonst. Ihr Projekt steht deshalb nicht an ihnen.
 - Unten in der Leiste stehen die Wege, die vorher unter der Liste standen: Pull Requests, Issues, Nutzung, Umgebungen, Maschinen, Eingang und in der Ecke die Einstellungen.

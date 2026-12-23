@@ -18,6 +18,10 @@ use crate::sorting::{Row, drags, takes};
 /// The picture of a project on its tile, and its letters, which take all of it.
 const PICTURE: f32 = 26.0;
 const LETTERS: f32 = 34.0;
+/// The sign of a state, how far its middle lies within the corner of a tile, and how much room is cut out around it.
+const SIGN: f32 = 15.0;
+const INSIDE: f32 = 3.5;
+const CUT: f32 = 9.5;
 /// How strong the colour of letters is on a tile, at rest, under the pointer and when it is chosen.
 const TINT: [f32; 3] = [0.17, 0.27, 0.34];
 
@@ -36,7 +40,7 @@ pub fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Option<
     let sign = icon(&icons::CRUCIBLE, PICTURE).color(t.sidebar_foreground).a11y_hidden();
     let sign = if scoped.is_empty() { sign } else { sign.group_opacity(0.6, 1.0) };
     // The mark stands for itself, without a tile around it.
-    let home = tile(look, texts.all_projects, scoped.is_empty(), Face::Bare, sign, None)
+    let home = tile(look, texts.all_projects, scoped.is_empty(), Face::Bare, sign, None, None)
         .key("home")
         .on_press(|app: &mut App| app.go_in_rail(None));
     // The window's own buttons stand there on macOS.
@@ -47,7 +51,7 @@ pub fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Option<
         place(app, project, scoped.contains(&project.id), signs, look)
     });
     let add = icon(&icons::PLUS, 18.0).color(super::quiet(look)).group_color(t.sidebar_foreground);
-    let add = tile(look, texts.add_project, false, Face::Plain, add.a11y_hidden(), None)
+    let add = tile(look, texts.add_project, false, Face::Plain, add.a11y_hidden(), None, None)
         .key("add-project")
         .on_press(|app: &mut App, tx: &mut Tx| app.add_project_from(tx));
     let line = el().key("line").size(24.0, 1.0).fill(t.sidebar_border);
@@ -109,9 +113,10 @@ fn place(app: &App, project: &Project, chosen: bool, signs: Signs, look: &Look) 
         }
         None => (Face::Plain, emblem(app, project, look, PICTURE)),
     };
-    let tile = tile(look, &label, chosen, face, sign, signs.works.then(|| light(look)))
+    let badge = state.map(|(sign, _, color)| badge(sign, color));
+    let around = signs.works.then(|| light(badge.is_some(), look));
+    let tile = tile(look, &label, chosen, face, sign, around, badge)
         .key(id.to_string())
-        .children(state.map(|(sign, _, color)| badge(sign, color, look)))
         .on_press(move |app: &mut App| app.go_in_rail(Some(id)))
         .on_secondary_press(move |app: &mut App, at, _| app.list.project_menu = Some((id, at)));
     drags(Row::Project(id), takes(app, Row::Project(id), tile, look))
@@ -126,8 +131,16 @@ enum Face {
     Tinted(Color),
 }
 
-/// The chosen one stands out and has a bar at the edge of the window. `around` lies behind it.
-fn tile(look: &Look, label: &str, chosen: bool, below: Face, sign: El, around: Option<El>) -> El {
+/// The chosen one stands out and has a bar at the edge of the window. `around` lies behind it, `badge` at its corner.
+fn tile(
+    look: &Look,
+    label: &str,
+    chosen: bool,
+    below: Face,
+    sign: El,
+    around: Option<El>,
+    badge: Option<El>,
+) -> El {
     let t = &look.theme.t;
     let side = size::RAIL_TILE;
     let bar = el()
@@ -146,6 +159,12 @@ fn tile(look: &Look, label: &str, chosen: bool, below: Face, sign: El, around: O
         (false, Face::Plain) => face.fill(t.row_hover).group_fill(t.row_active),
         (false, Face::Tinted(tint)) => face.fill(tint.alpha(TINT[0])).group_fill(tint.alpha(TINT[1])),
     };
+    // What is behind the bar shows between the two, also a picture.
+    let face = if badge.is_some() {
+        face.cutout_circle([side - INSIDE, INSIDE], CUT - 0.5, CUT + 0.5)
+    } else {
+        face
+    };
     row()
         .w_full()
         .h(side)
@@ -161,6 +180,7 @@ fn tile(look: &Look, label: &str, chosen: bool, below: Face, sign: El, around: O
         .children(chosen.then_some(bar))
         .children(around)
         .child(face)
+        .children(badge)
 }
 
 fn lifted(face: El) -> El {
@@ -208,24 +228,18 @@ pub fn states(app: &App) -> HashMap<ProjectId, Signs> {
 }
 
 /// The state at the corner of a tile, with the sign that the threads in the list have for it.
-fn badge(sign: &'static Icon, color: Color, look: &Look) -> El {
-    const SIGN: f32 = 15.0;
-    // It is cut out of the tile and of the light around it.
-    const CUT: f32 = SIGN + 4.0;
+fn badge(sign: &'static Icon, color: Color) -> El {
     let end = (size::RAIL - 1.0 + size::RAIL_TILE) / 2.0;
     row()
         .key("badge")
-        .absolute(end - CUT + 6.0, -6.0)
-        .size(CUT, CUT)
-        .center()
-        .radius(CUT / 2.0)
-        .fill(look.theme.rail_edge)
+        .absolute(end - INSIDE - SIGN / 2.0, INSIDE - SIGN / 2.0)
+        .size(SIGN, SIGN)
         .child(icon(sign, SIGN).key("sign").color(color))
         .a11y_hidden()
 }
 
 /// A light that runs around the tile while an agent works there. It rests where it is under reduced motion.
-fn light(look: &Look) -> El {
+fn light(cut: bool, look: &Look) -> El {
     const WIDE: f32 = 2.0;
     const APART: f32 = 1.0;
     let color = look.theme.t.info_foreground;
@@ -240,12 +254,15 @@ fn light(look: &Look) -> El {
         .conic_gradient([0.5, 0.5], 0.0, [(0.0, way), (0.45, way), (0.97, color), (1.0, way)])
         .looping(LoopSpec::conic_angle(1.8));
     let ground = around(APART).key("ground").fill(look.theme.rail_edge);
-    el().key("works")
+    let light = el()
+        .key("works")
         .absolute(0.0, 0.0)
         .size(size::RAIL - 1.0, size::RAIL_TILE)
         .child(ring)
         .child(ground)
-        .a11y_hidden()
+        .a11y_hidden();
+    let corner = [(size::RAIL - 1.0 + size::RAIL_TILE) / 2.0 - INSIDE, INSIDE];
+    if cut { light.cutout_circle(corner, CUT - 0.5, CUT + 0.5) } else { light }
 }
 
 impl App {

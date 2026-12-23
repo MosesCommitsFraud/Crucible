@@ -35,6 +35,9 @@ const MIGRATIONS: &[&str] = &[
      CREATE TRIGGER unsaid AFTER DELETE ON items WHEN old.data ->> 'kind' IN ('user', 'text') BEGIN
          DELETE FROM said WHERE rowid = old.position;
      END;",
+    // Without them, every command reads all receipts, and every turn that ends reads its whole thread.
+    "CREATE INDEX receipts_by_time ON receipts (at);
+     CREATE INDEX items_by_turn ON items (thread, data ->> 'turn');",
 ];
 /// What `auto_vacuum` says if pages can be given back.
 const INCREMENTAL: u32 = 2;
@@ -191,8 +194,7 @@ impl Store {
         tx.prepare_cached("DELETE FROM events WHERE seq <= ?1")?
             .execute([seq.saturating_sub(EVENT_WINDOW)])?;
         if let Some((id, command)) = command {
-            tx.prepare_cached("DELETE FROM receipts WHERE at < ?1")?
-                .execute([now.saturating_sub(RECEIPT_TIME)])?;
+            tx.prepare_cached(OLD_RECEIPTS)?.execute([now.saturating_sub(RECEIPT_TIME)])?;
             tx.prepare_cached("INSERT INTO receipts (command, body, seq, at) VALUES (?1, ?2, ?3, ?4)")?
                 .execute(params![id.to_string(), json(command)?, seq, now])?;
         }
@@ -537,6 +539,13 @@ fn last_seq(db: &Connection) -> Result<u64> {
     Ok(seq.unwrap_or(0))
 }
 
+/// The receipts from before a moment.
+const OLD_RECEIPTS: &str = "DELETE FROM receipts WHERE at < ?1";
+/// What was said in a turn, unless it is in the index.
+const SORT_IN: &str = "INSERT INTO said (rowid, text) SELECT position, data ->> 'text' FROM items
+    WHERE thread = ?1 AND data ->> 'turn' = ?2 AND data ->> 'kind' IN ('user', 'text')
+    AND NOT EXISTS (SELECT 1 FROM said_docsize WHERE id = position)";
+
 /// Puts what was said in turns that are over into the index.
 fn sort_in(tx: &Transaction<'_>, events: &[Event]) -> Result<()> {
     let over = events.iter().filter_map(|it| match it {
@@ -544,12 +553,7 @@ fn sort_in(tx: &Transaction<'_>, events: &[Event]) -> Result<()> {
         _ => None,
     });
     for turn in over {
-        tx.prepare_cached(
-            "INSERT INTO said (rowid, text) SELECT position, data ->> 'text' FROM items
-             WHERE thread = ?1 AND data ->> 'turn' = ?2 AND data ->> 'kind' IN ('user', 'text')
-             AND NOT EXISTS (SELECT 1 FROM said_docsize WHERE id = position)",
-        )?
-        .execute([turn.thread.to_string(), turn.id.to_string()])?;
+        tx.prepare_cached(SORT_IN)?.execute([turn.thread.to_string(), turn.id.to_string()])?;
     }
     Ok(())
 }

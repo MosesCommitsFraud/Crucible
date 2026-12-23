@@ -207,7 +207,7 @@ pub fn look(written: &str, logos: &[Logo], look: &Look) -> PillStyle {
     }
     if let Some((_, model)) = models_in(written).pop() {
         let logo = logos.iter().find(|it| it.0 == model.account).map(|it| it.1);
-        let (glyph, ink) = logo.unwrap_or((&icons::BOT, None));
+        let (glyph, ink) = logo.unwrap_or((&icons::AGENT, None));
         return bare.fg(ink.unwrap_or(t.foreground)).icon(glyph);
     }
     if written.starts_with('[') {

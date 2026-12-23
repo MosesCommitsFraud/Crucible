@@ -15,7 +15,7 @@ impl<S: 'static> Rows<'_, S> {
         let readable = !children.is_empty() || !tool.output.trim().is_empty();
         let open = readable && self.chat.is_open(&key, false);
         let head = Step {
-            glyph: &icons::BOT,
+            glyph: &icons::AGENT,
             words: if tool.title.is_empty() { &tool.name } else { &tool.title },
             running: tool.state == ToolState::Running,
             failed: tool.state == ToolState::Failed,

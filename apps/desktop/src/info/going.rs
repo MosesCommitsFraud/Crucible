@@ -112,7 +112,7 @@ fn cable(app: &App, of: Arc<str>, port: u16, look: &Look) -> El {
         None => (texts.port_new, texts.port_to_here.to_owned()),
     };
     let ink = if here.is_some() { t.primary } else { t.muted_foreground };
-    let sign = if opening { working(look, ink) } else { icon(&icons::CABLE, 14.0).color(ink).a11y_hidden() };
+    let sign = if opening { working(look, ink) } else { icon(&icons::PORT, 14.0).color(ink).a11y_hidden() };
     let button = row()
         .key("cable")
         .size(size::TARGET, size::TARGET)

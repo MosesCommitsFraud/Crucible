@@ -114,9 +114,9 @@ impl Pace {
     fn sign(self, look: &Look) -> El {
         let texts = look.texts;
         let (glyph, said) = match self {
-            Self::Under => (&icons::TRENDING_DOWN, texts.pace_under),
+            Self::Under => (&icons::GAUGE_SLOW, texts.pace_under),
             Self::On => (&icons::GAUGE, texts.pace_on),
-            Self::Ahead => (&icons::TRENDING_UP, texts.pace_ahead),
+            Self::Ahead => (&icons::GAUGE_FAST, texts.pace_ahead),
         };
         let sign = icon(glyph, 14.0).color(look.theme.t.muted_foreground);
         row().key("pace").role("img").label(said).help(said).child(sign)

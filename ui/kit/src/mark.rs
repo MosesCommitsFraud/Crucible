@@ -26,7 +26,7 @@ pub fn keycaps(look: &Look, keys: &[String]) -> El {
 
 /// A ring that turns while something loads. It stands still under reduced motion.
 pub fn spinner(look: &Look, side: f32, color: Color) -> El {
-    icon(&icons::LOADER_CIRCLE, side)
+    icon(&icons::SPINNER, side)
         .key("spinner")
         .color(color)
         .looping(LoopSpec::rotation(1.0))

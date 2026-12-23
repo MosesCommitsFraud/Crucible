@@ -320,7 +320,7 @@ SOFTWARE.
 
 ## Pierre diffs
 
-The signs for what happened to a file and for lines left out in `ui/theme/src/pierre.rs` come from [`@pierre/diffs`](https://github.com/pierrecomputer/pierre) 1.7.0-beta.4, Copyright 2025 Pierre Computer Company, under the [Apache License 2.0](ui/theme/assets/licenses/Apache-2.0.txt). How the colours of changes are mixed in `ui/theme/src/shades.rs` and how their rows are laid out in `ui/features/diff` follow its stylesheet, with the changes T3 Code and DevBench made to it.
+The signs for lines left out in `ui/theme/src/pierre.rs` come from [`@pierre/diffs`](https://github.com/pierrecomputer/pierre) 1.7.0-beta.4, Copyright 2025 Pierre Computer Company, under the [Apache License 2.0](ui/theme/assets/licenses/Apache-2.0.txt). How the colours of changes are mixed in `ui/theme/src/shades.rs` and how their rows are laid out in `ui/features/diff` follow its stylesheet, with the changes T3 Code and DevBench made to it.
 
 ## Pierre trees
 

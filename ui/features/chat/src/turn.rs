@@ -201,7 +201,7 @@ impl<S: 'static> Rows<'_, S> {
 pub fn moved_from(look: &Look, from: &str) -> El {
     let t = &look.theme.t;
     let said = look.texts.thread_moved_from.replacen("{}", from, 1);
-    across(&icons::MONITOR_UP, said, t.muted_foreground, t.border.alpha(t.border.a * 0.7)).key("moved")
+    across(&icons::HAND_OVER, said, t.muted_foreground, t.border.alpha(t.border.a * 0.7)).key("moved")
 }
 
 /// Words in the middle of a line.

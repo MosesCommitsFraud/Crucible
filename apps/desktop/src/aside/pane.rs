@@ -263,7 +263,7 @@ fn from(app: &App, look: &Look, thread: &Thread) -> Option<El> {
     let of = app.state.threads.get(&of?)?;
     let (t, texts) = (&look.theme.t, look.texts);
     let (sign, says) =
-        if side { (&icons::MESSAGES_SQUARE, texts.context_from) } else { (&icons::BOT, texts.subagent_of) };
+        if side { (&icons::MESSAGES_SQUARE, texts.context_from) } else { (&icons::AGENT, texts.subagent_of) };
     let word = |it: &str, ink| text(it.to_owned()).font(font::CHAT).color(ink);
     let line = row().key("from").w_full().px(6.0).py(6.0).gap(10.0).center_y();
     let line = line.child(icon(sign, size::ICON).color(t.icon_muted).a11y_hidden());

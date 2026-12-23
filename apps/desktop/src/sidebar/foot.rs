@@ -48,7 +48,7 @@ impl Way {
         match self {
             Self::Pulls => &icons::GIT_PULL_REQUEST_ARROW,
             Self::Issues => &icons::CIRCLE_DOT,
-            Self::Usage => &icons::CHART_NO_AXES_COLUMN,
+            Self::Usage => &icons::USAGE,
         }
     }
 }

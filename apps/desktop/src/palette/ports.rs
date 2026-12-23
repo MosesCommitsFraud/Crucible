@@ -14,7 +14,7 @@ use crate::others::Reach;
 /// The command that opens them, as long as there is another computer.
 pub fn command(app: &App, texts: &Texts) -> Option<Item> {
     let any = !app.forwards.all.is_empty() || app.others.all.iter().any(|it| it.reach == Reach::Connected);
-    let item = Item::opens("ports", &icons::CABLE, texts.ports, View::Ports);
+    let item = Item::opens("ports", &icons::PORT, texts.ports, View::Ports);
     any.then(|| item.also(&["forward port", "port forwarding", "tunnel", texts.port_new]))
 }
 
@@ -22,7 +22,7 @@ pub fn groups(app: &App, texts: &Texts) -> Vec<Group> {
     let typed = app.palette.as_ref().map_or("", |it| it.search.text.trim());
     let mut begin = beginnings(app, typed, texts);
     if begin.is_empty() && typed.is_empty() {
-        begin.push(Item::act("port-hint", &icons::CABLE, texts.port_type, |_, _, _| {}).off(true));
+        begin.push(Item::act("port-hint", &icons::PORT, texts.port_type, |_, _, _| {}).off(true));
     }
     let known = forwarded(app, texts).into_iter().filter(|it| fits(it, typed)).collect();
     vec![
@@ -44,7 +44,7 @@ fn forwarded(app: &App, texts: &Texts) -> Vec<Item> {
         let name = app.name_of(&Some(it.of.clone()));
         let about = texts.port_of.replace("{port}", &it.far.to_string()).replace("{name}", &name);
         let key = format!("port-{}", it.here);
-        Item::opens(key, &icons::CABLE, format!("localhost:{}", it.here), View::Port(it.here)).about(about)
+        Item::opens(key, &icons::PORT, format!("localhost:{}", it.here), View::Port(it.here)).about(about)
     };
     app.forwards.all.iter().map(line).collect()
 }
@@ -54,7 +54,7 @@ fn beginnings(app: &App, typed: &str, texts: &Texts) -> Vec<Item> {
     let new = |of: &Arc<str>, port: u16| app.forwards.get(of, port).is_none();
     let begin = |of: &Arc<str>, port: u16, title: String| {
         let to = of.clone();
-        Item::act(format!("port-{port}-{of}"), &icons::CABLE, title, move |app, _, _| {
+        Item::act(format!("port-{port}-{of}"), &icons::PORT, title, move |app, _, _| {
             app.forward(&to, port, Then::Say);
         })
     };

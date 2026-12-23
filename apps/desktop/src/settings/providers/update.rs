@@ -64,7 +64,7 @@ pub fn sign(app: &App, account: &Account, list: bool, look: &Look, layer: &mut V
     let (glyph, name) = if lacks(found) {
         (&icons::ALERT_TRIANGLE, texts.reinstall_needed)
     } else {
-        (&icons::CIRCLE_ARROW_UP, texts.update_available)
+        (&icons::UPDATE, texts.update_available)
     };
     let said = format!("{name}: {}", account.name);
     let trigger = Button::sign(glyph, name).said(&said).kind(Kind::GhostMuted).size(Size::Xs).on(open);

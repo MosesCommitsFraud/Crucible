@@ -121,7 +121,7 @@ impl<S: 'static> Written<S> {
             self.names.clone().unwrap_or(Names { skills: Vec::new(), logos: Vec::new() });
         let logo = move |url: &str| {
             let account = url.strip_prefix(MODEL)?.split_once('/')?.0;
-            Some(logos.iter().find(|it| it.0 == account).map_or((&icons::BOT, None), |it| it.1))
+            Some(logos.iter().find(|it| it.0 == account).map_or((&icons::AGENT, None), |it| it.1))
         };
         let ink = {
             let logo = logo.clone();

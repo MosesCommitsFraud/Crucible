@@ -43,7 +43,7 @@ pub fn threads(app: &App, look: &Look) -> Option<El> {
     given.sort();
     let (busy, done): (Vec<_>, Vec<_>) = given.into_iter().partition(|it| works(*it));
     let task = |id: ThreadId| {
-        let line = thread(id, Some(open), &icons::BOT, format!("task-{id}"));
+        let line = thread(id, Some(open), &icons::AGENT, format!("task-{id}"));
         if works(id) { split(&format!("works-{id}"), line, stop(app, id, look), false, look) } else { line }
     };
     let agents = app.chat.agents(app.now);
@@ -59,7 +59,7 @@ pub fn threads(app: &App, look: &Look) -> Option<El> {
         let shown = app.details.previous;
         let count = text(previous.to_string()).key("count").font(font::SMALL);
         let chevron = if shown { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
-        let head = line(&icons::BOT, texts.previous_agents, look)
+        let head = line(&icons::AGENT, texts.previous_agents, look)
             .child(spacer())
             .child(count.color(look.theme.t.muted_foreground))
             .child(icon(chevron, 14.0).color(look.theme.t.muted_foreground).a11y_hidden());

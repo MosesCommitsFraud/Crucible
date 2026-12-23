@@ -12,6 +12,7 @@ pub mod icons;
 mod lucide;
 pub mod marks;
 mod oklch;
+mod own;
 mod palette;
 mod pierre;
 pub mod programs;

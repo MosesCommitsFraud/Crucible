@@ -101,7 +101,7 @@ fn name(task: &Background, look: &Look) -> El {
 fn glyph(task: &Background) -> &'static Icon {
     match task.class {
         ToolClass::Command => &icons::TERMINAL,
-        ToolClass::Task => &icons::BOT,
+        ToolClass::Task => &icons::AGENT,
         _ => &icons::CIRCLE_DASHED,
     }
 }

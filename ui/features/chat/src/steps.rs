@@ -195,7 +195,7 @@ pub(crate) fn sign(tool: &Tool) -> &'static Icon {
         ToolClass::Command => &icons::TERMINAL,
         ToolClass::Web => &icons::GLOBE,
         ToolClass::Todo => &icons::LIST_TODO,
-        ToolClass::Task => &icons::BOT,
+        ToolClass::Task => &icons::AGENT,
         ToolClass::Other => &icons::WRENCH,
     }
 }

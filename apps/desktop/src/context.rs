@@ -89,7 +89,7 @@ fn glyph(part: Part) -> &'static Icon {
         Part::System => &icons::SETTINGS,
         Part::Tools => &icons::CODE,
         Part::Mcp => &icons::SERVER,
-        Part::Agents => &icons::ROBOT,
+        Part::Agents => &icons::AGENT,
         Part::Rules => &icons::LIST_DETAILS,
         Part::Skills => &icons::BOLT,
         Part::Rest => &icons::DOTS,

@@ -118,7 +118,7 @@ fn changing(app: &App, thread: &Thread, look: &Look) -> Vec<MenuItem> {
         lines.push(does(move_to, id, App::ask_to_relocate));
     }
     if app.can_hand_over(id) {
-        let there = item(look, &icons::MONITOR_UP, texts.continue_elsewhere, "hand-over");
+        let there = item(look, &icons::HAND_OVER, texts.continue_elsewhere, "hand-over");
         lines.push(does(there, id, App::ask_to_hand_over));
     }
     if app.can_become_project(id) {

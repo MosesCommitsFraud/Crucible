@@ -79,7 +79,7 @@ fn beside(app: &App, texts: &Texts) -> [Item; 3] {
     [
         list("pulls-beside", &icons::GIT_PULL_REQUEST, texts.show_pulls_beside, Tab::Pulls),
         list("issues-beside", &icons::CIRCLE_DOT, texts.show_issues_beside, Tab::Issues),
-        list("subagents", &icons::BOT, texts.show_agents, Tab::Subagents)
+        list("subagents", &icons::AGENT, texts.show_agents, Tab::Subagents)
             .also(&["agents", "delegated"])
             .off(!app.has_subagents()),
     ]
@@ -143,7 +143,7 @@ fn pages(app: &App, texts: &Texts) -> Vec<Item> {
     if app.in_front().is_some() {
         items.push(list("runs", &icons::WORKFLOW, texts.open_runs, Listed::Runs));
     }
-    items.push(page("usage", &icons::GAUGE, texts.open_usage, Page::Usage).keys(Shortcut::Usage));
+    items.push(page("usage", &icons::USAGE, texts.open_usage, Page::Usage).keys(Shortcut::Usage));
     let settings =
         Item::act("settings", &icons::SETTINGS, texts.open_settings, |app, _, _| app.toggle_settings());
     items.push(settings.keys(Shortcut::Settings));
@@ -154,7 +154,7 @@ fn pages(app: &App, texts: &Texts) -> Vec<Item> {
 fn answering(app: &App, texts: &Texts) -> Vec<Item> {
     let mut items = Vec::new();
     if app.account().is_some_and(|it| !it.models.is_empty()) {
-        let model = Item::act("model", &icons::BOT, texts.change_model, |app, _, tx| app.pick(tx));
+        let model = Item::act("model", &icons::AGENT, texts.change_model, |app, _, tx| app.pick(tx));
         items.push(model.keys(Shortcut::Model));
     }
     if !efforts_of(app).is_empty() {
@@ -190,7 +190,7 @@ fn lists(app: &App, texts: &Texts) -> Vec<Item> {
         items.push(Item::act("sync", &icons::REFRESH_CW, name, |app, _, _| app.sync_project()));
     }
     let by = |key: &str, name, cause: Cause| {
-        Item::act(key, &icons::CHART_NO_AXES_COLUMN, name, move |app, _, _| {
+        Item::act(key, &icons::USAGE, name, move |app, _, _| {
             app.spending.cause = cause;
             if app.spending.shown.topic == Topic::Limits {
                 app.show_usage(Topic::Cost);
@@ -212,7 +212,7 @@ fn lists(app: &App, texts: &Texts) -> Vec<Item> {
         Item::act("access", &icons::SHIELD_CHECK, texts.remote_access, |app, _, _| {
             app.show_page(Page::Access);
         }),
-        Item::act("local-models", &icons::CPU, texts.local_models, |app, _, _| app.show_page(Page::Local)),
+        Item::act("local-models", &icons::CHIP, texts.local_models, |app, _, _| app.show_page(Page::Local)),
     ]);
     items
 }
@@ -287,14 +287,14 @@ fn going(app: &App, texts: &Texts) -> Vec<Item> {
     }
     let only = &app.list.only.account;
     if only.is_some() {
-        items.push(Item::act("all-agents", &icons::BOT, texts.all_agents, |app, _, _| {
+        items.push(Item::act("all-agents", &icons::AGENT, texts.all_agents, |app, _, _| {
             app.limit(Only { account: None, ..app.list.only.clone() });
         }));
     }
     let others = app.accounts.iter().filter(|it| app.accounts.len() > 1 && only.as_ref() != Some(&it.id));
     items.extend(others.map(|it| {
         let (id, name) = (it.id.clone(), texts.only_agent.replace("{}", &it.name));
-        Item::act(format!("only-{id}"), &icons::BOT, name, move |app, _, _| {
+        Item::act(format!("only-{id}"), &icons::AGENT, name, move |app, _, _| {
             app.sidebar = true;
             app.limit(Only { account: Some(id.clone()), ..app.list.only.clone() });
         })

@@ -88,7 +88,7 @@ fn empty(app: &App, look: &Look) -> El {
         .children(part("recent", &icons::HISTORY, texts.browser_recent, recent, None))
         .children(part(
             "servers",
-            &icons::RADIO_TOWER,
+            &icons::LOCAL_SERVERS,
             texts.browser_servers,
             servers,
             Some(texts.browser_servers_why),

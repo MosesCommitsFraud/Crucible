@@ -124,11 +124,8 @@ pub fn button(app: &App, address: &Arc<str>, look: &Look) -> Option<El> {
     let of = address.clone();
     let help = format!("{words}\n{}", available(old, texts));
     let said = format!("{words}: {}", app.name_of(&Some(address.clone())));
-    let button = Button::sign(&icons::CIRCLE_ARROW_UP, words)
-        .said(&said)
-        .help(&help)
-        .kind(Kind::GhostMuted)
-        .size(Size::Xs);
+    let button =
+        Button::sign(&icons::UPDATE, words).said(&said).help(&help).kind(Kind::GhostMuted).size(Size::Xs);
     Some(button.build(look, move |app: &mut App| app.ask_to_renew(vec![of.clone()])).key("renew"))
 }
 

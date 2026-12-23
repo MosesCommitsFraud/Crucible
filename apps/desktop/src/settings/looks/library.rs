@@ -241,7 +241,7 @@ pub fn acts(look: &Look, own: &Own, name: &str, whole: Option<&str>) -> Vec<El> 
             app.edit_theme(id, dark);
             tx.focus(NAME, false);
         });
-    let export = act(&icons::UPLOAD, named(texts.export_named), texts.export_theme, Kind::Ghost)
+    let export = act(&icons::THEME_EXPORT, named(texts.export_named), texts.export_theme, Kind::Ghost)
         .key("export")
         .on_press(move |_: &mut App, tx: &mut Tx| {
             let options = FileDialogOptions { file_name: file_name.clone(), ..json() };

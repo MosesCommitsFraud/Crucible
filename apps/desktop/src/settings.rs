@@ -76,7 +76,7 @@ pub use writing::{branches, commits};
 /// Every size on offer, in percent.
 const SIZES: [u16; 4] = [90, 100, 110, 125];
 /// The smallest window at the usual size of text. Every view is made to fit into it.
-pub const SMALLEST: (f32, f32) = (720.0, 480.0);
+pub const SMALLEST: (f32, f32) = (780.0, 480.0);
 
 /// The least and the most of them, in percent.
 const CONTRAST: (u16, u16) = (50, 200);
@@ -175,6 +175,8 @@ pub struct Settings {
     /// The panel at the right is as wide in every thread.
     pub same_panel: bool,
     pub ways: crate::sidebar::Ways,
+    /// Whether the projects stand in a bar of their own beside the threads.
+    pub rail: bool,
     /// The title of the window begins with where the thread stands.
     pub title_says: bool,
     /// Changes begin without lines that differ only in spaces.
@@ -288,6 +290,7 @@ impl Default for Settings {
             shows_used: false,
             same_panel: false,
             ways: Default::default(),
+            rail: true,
             title_says: false,
             hides_space: true,
             folds_files: true,

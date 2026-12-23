@@ -53,7 +53,8 @@ pub fn split(
         On::Pull | On::New => crate::pull_page::page(app, look, size, layer),
     };
     let alone = wide >= room;
-    let start = if alone && !crate::sidebar::shown(app) { crate::sidebar::signs(frame.lights) } else { 8.0 };
+    let start =
+        if alone && !crate::sidebar::shown(app) { crate::sidebar::signs(app, frame.lights) } else { 8.0 };
     let panel = col()
         .key("board-panel")
         .w_full()

@@ -40,6 +40,7 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::General, "wanted/rows/notices-needed", texts.notices_needed),
         (Page::General, "wanted/rows/notices-inside", texts.notices_inside),
         (Page::General, "wanted/rows/notices-forge", texts.notices_forge),
+        (Page::General, "list/rows/rail", texts.rail),
         (Page::General, "list/rows/ways", texts.ways_shown),
         (Page::General, "list/rows/folders/grouping", texts.boring_sidebar),
         (Page::General, "list/rows/folders/nested/inner/two-lines", texts.two_lines),

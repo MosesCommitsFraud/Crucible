@@ -167,6 +167,7 @@ fn a_thread_and_a_project_are_gone_to_from_what_they_used() {
 
     let mut window = Window::sized((1280.0, 620.0), |app| {
         *app = scene("usage");
+        app.settings.rail = false;
         // Many projects, and those that used something stand last, below what the list shows.
         let known: Vec<ProjectId> = overview::projects(app).iter().map(|it| it.id).collect();
         let one = app.state.projects[&known[0]].clone();

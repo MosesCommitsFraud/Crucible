@@ -66,7 +66,7 @@ fn question(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> El {
     let long = |said: &str, font| rune::text::measure(said, &[], font, None).0.ceil();
     let needs = long(before.trim_end(), QUESTION) + GAP + long(&title, PROJECT) + long(after, QUESTION);
     // Beside the card the page is only a part of the window.
-    let wide = app.roomy.get() || width + sidebar::width(app) >= INLINE;
+    let wide = app.roomy.get() || width + sidebar::taken(app) >= INLINE;
     let beside = wide && needs <= (width - 2.0 * info::side(app)).min(look.chat);
     let name = project_name(&title, if beside { PROJECT } else { PROJECT_BELOW }, look);
     let name = choice(app, Of::Projects, name, look, layer);

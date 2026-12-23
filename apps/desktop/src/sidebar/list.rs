@@ -1,4 +1,4 @@
-//! The list of the sidebar: what is pinned, the projects with their threads, and at the bottom what was put away.
+//! The list of the sidebar: the projects with their threads, and at the bottom what was put away.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
@@ -85,7 +85,7 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
         return known.then(|| no_projects(look)).into_iter().collect();
     }
     let mut list = Vec::new();
-    match app.list.grouping {
+    match overview::grouping(app) {
         Grouping::Flat => {
             list.extend(pinned(app, look));
             let (waiting, _) = overview::inbox(app);
@@ -94,15 +94,28 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
             }
         }
         Grouping::Project => {
-            list.extend(pinned(app, look));
+            if let Some(project) = app.railed() {
+                let threads = overview::folder(app, project).shown;
+                let here = pin_among(app, &threads, look);
+                let rows = folder::rows(app, threads, look);
+                list.extend(rows.map(|it| group("alone", here, Some(it))));
+                return finished(app, list, look);
+            }
             list.extend(overview::shown_projects(app).into_iter().map(|it| folder::folder(app, it, look)));
             let free = overview::without_project(app);
             if !free.is_empty() {
                 let heading = heading(texts.without_project, free.len(), look);
-                list.push(group("free", Some(heading), cards(app, free, look)));
+                let here = pin_among(app, &free, look);
+                let rows = col().key("those").w_full().children(here).children(cards(app, free, look));
+                list.push(group("free", Some(heading), Some(rows)));
             }
         }
     }
+    finished(app, list, look)
+}
+
+/// The list with what stands above and below the threads that are active.
+fn finished(app: &App, mut list: Vec<El>, look: &Look) -> Vec<El> {
     if list.is_empty() {
         list.push(nobody(app, look));
     }
@@ -114,13 +127,20 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
     list
 }
 
-/// What stands above everything else.
+/// What stands above everything else where the list has no projects.
 fn pinned(app: &App, look: &Look) -> Option<El> {
     let pinned = overview::pinned_active(app);
     if pinned.is_empty() {
         return app.drags_to(Row::Pins).then(|| pin_here(app, look));
     }
     Some(group("pinned", None, cards(app, pinned, look)))
+}
+
+/// The same above these threads, while one of them is dragged and none is pinned.
+pub fn pin_among(app: &App, threads: &[&Thread], look: &Look) -> Option<El> {
+    let Some(Row::Thread(dragged)) = app.list.dragged else { return None };
+    let own = threads.iter().any(|it| it.id == dragged) && !threads.iter().any(|it| it.pinned);
+    (own && app.drags_to(Row::Pins)).then(|| pin_here(app, look))
 }
 
 /// Takes the first thread that is pinned by dragging it.
@@ -182,7 +202,7 @@ fn nothing(look: &Look, said: &str) -> El {
 /// What works on its own where the list has no folders. The open thread is there either way, so that one sees where
 /// one is.
 fn working(app: &App, look: &Look) -> Option<El> {
-    if app.list.grouping != Grouping::Flat {
+    if overview::grouping(app) != Grouping::Flat {
         return None;
     }
     let (open, (_, mut threads)) = (app.list.working, overview::inbox(app));

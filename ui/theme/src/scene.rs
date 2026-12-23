@@ -74,6 +74,7 @@ pub struct Scene {
     pub picture: &'static Picture,
     /// Over all of the picture.
     pub over: Color,
+    pub rail: Ground,
     pub side: Ground,
     pub main: Ground,
     /// What is told apart from the main part by looking through frosted glass: a panel, the terminals.
@@ -104,6 +105,7 @@ impl Scene {
         Some(Self {
             picture: &CLOUDBREAKER,
             over: black(0.55),
+            rail: Ground::plain(black(0.62)),
             side,
             main,
             panel: Ground { blur: BLUR, ..Ground::plain(Color::srgb(GLASS).alpha(0.5)) },

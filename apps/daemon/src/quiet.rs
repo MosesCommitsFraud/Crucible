@@ -20,6 +20,8 @@ pub struct Held {
     pub from: ThreadId,
     pub to: ThreadId,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<crucible_proto::Attachment>,
 }
 
 #[derive(Default)]
@@ -76,8 +78,8 @@ mod tests {
         assert!(!quiet.paused());
         assert_eq!(quiet.pause(true).unwrap(), []);
         let (a, b) = (ThreadId::new(), ThreadId::new());
-        quiet.hold(Held { from: a, to: b, text: "one".into() }).unwrap();
-        quiet.hold(Held { from: b, to: a, text: "two".into() }).unwrap();
+        quiet.hold(Held { from: a, to: b, text: "one".into(), files: Vec::new() }).unwrap();
+        quiet.hold(Held { from: b, to: a, text: "two".into(), files: Vec::new() }).unwrap();
         assert_eq!(quiet.held(), 2);
         let free = quiet.pause(false).unwrap();
         assert_eq!(free.iter().map(|it| it.text.as_str()).collect::<Vec<_>>(), ["one", "two"]);

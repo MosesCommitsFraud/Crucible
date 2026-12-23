@@ -13,6 +13,12 @@ pub(super) enum Afterwards {
     State(ThreadState),
     /// Tells the thread that this fork came from.
     MergeBack(ThreadId),
+    /// Into a worktree of its own on this branch or out of it, and what it is sent there.
+    Move {
+        branch: Option<String>,
+        carry: bool,
+        then: Option<String>,
+    },
 }
 
 /// A thread a tool is about, for the question to the user.
@@ -210,6 +216,7 @@ impl Worker {
 
     /// Notes what is to happen once the turn that runs in the thread has ended.
     pub(super) fn note_afterwards(&mut self, thread: ThreadId, what: Afterwards) -> Result<(), Failure> {
+        self.only_reads(thread)?;
         if self.state.active_turn(thread).is_none() {
             return Err(Failure::new(FailureKind::Conflict, "this belongs to a running turn"));
         }
@@ -221,6 +228,10 @@ impl Worker {
         let command = match what {
             Afterwards::State(state) => Command::SetState { thread, state },
             Afterwards::MergeBack(fork) => Command::MergeBack { thread: fork },
+            Afterwards::Move { branch, carry, then } => {
+                tokio::spawn(self.engine().move_after(thread, branch, carry, then));
+                return;
+            }
         };
         if let Err(failure) = self.run(CommandId::new(), command) {
             log::warn!("thread {thread}: what waited for the end of its turn did not happen: {failure}");

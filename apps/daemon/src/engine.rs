@@ -177,6 +177,19 @@ enum Message {
         what: Afterwards,
         reply: oneshot::Sender<Result<(), Failure>>,
     },
+    /// The projects of the user, for an agent.
+    Projects {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<String, Failure>>,
+    },
+    NameOf {
+        project: ProjectId,
+        reply: oneshot::Sender<Result<String, Failure>>,
+    },
+    ModeOf {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<crucible_proto::Mode, Failure>>,
+    },
     /// The turn has ended that this waited for.
     AfterTurn {
         thread: ThreadId,
@@ -610,6 +623,7 @@ enum Message {
         to: ThreadId,
         text: String,
         urgent: bool,
+        files: Vec<Attachment>,
         reply: oneshot::Sender<Result<String, Failure>>,
     },
     /// A question of the agent of `from` to its advisor. Answered with where the advice will come.
@@ -729,6 +743,7 @@ pub struct Engine {
     /// Another repository of the project that this is about, by its path.
     within: Option<String>,
     registry: Arc<crate::registry::Registry>,
+    clones: crate::clones::Clones,
 }
 
 /// The seldom tools each thread found with `find_tools`, until the daemon stops.
@@ -1992,6 +2007,11 @@ impl Engine {
         self.browsers.clone()
     }
 
+    /// The repositories that are being cloned, for the user and for agents.
+    pub fn clones(&self) -> crate::clones::Clones {
+        self.clones.clone()
+    }
+
     /// The machines of the user, which the window and the agents share.
     pub fn machines(&self) -> crate::machines::Machines {
         self.machines.clone()
@@ -2184,7 +2204,7 @@ impl Engine {
                 .await
                 .map(|()| "llama-server stopped.".to_owned())
                 .map_err(|it| Failure::new(FailureKind::Conflict, it)),
-            crate::own::ISSUES
+            crate::own::issues::LIST
             | crate::own::ISSUE
             | crate::own::PULLS
             | crate::own::PULL
@@ -2194,12 +2214,15 @@ impl Engine {
             | crate::own::PULL_LINK
             | crate::own::PULL_UNLINK
             | crate::own::ISSUE_LINK
-            | crate::own::ISSUE_UNLINK
-            | crate::own::ISSUE_CREATE
-            | crate::own::COMMENT
-            | crate::own::ISSUE_CLOSE => self.forge_tool(thread, &name, &arguments).await,
+            | crate::own::ISSUE_UNLINK => self.forge_tool(thread, &name, &arguments).await,
             name if crate::machines::agents::ALL.contains(&name) => {
                 self.machine_tool(thread, name, &arguments).await
+            }
+            name if crate::own::issues::WRITES.contains(&name) || crate::own::pulls::ALL.contains(&name) => {
+                self.forging(thread, name, &arguments).await
+            }
+            name if crate::own::projects::ALL.contains(&name) => {
+                self.project_tool(thread, name, &arguments).await
             }
             name if crate::own::threads::ALL.contains(&name) => {
                 self.thread_tool(thread, name, &arguments).await
@@ -2235,7 +2258,8 @@ impl Engine {
                     Ok(to) => {
                         let urgent =
                             arguments.get("urgent").and_then(serde_json::Value::as_bool) == Some(true);
-                        self.send_letter(thread, Letter { to, text: text.to_owned(), urgent }).await
+                        let files = crate::own::pulls::names(&arguments, "files");
+                        self.send_letter(thread, Letter { to, text: text.to_owned(), urgent, files }).await
                     }
                     Err(failure) => Err(failure),
                 }
@@ -2357,18 +2381,22 @@ impl Engine {
                 .ok_or_else(|| Failure::new(FailureKind::Invalid, "give the number"))
         };
         match name {
-            crate::own::ISSUES => {
-                let search = arguments.get("search").and_then(serde_json::Value::as_str).unwrap_or_default();
-                let query = IssueQuery::plain(flag("closed"), search);
-                Ok(crate::own::issues(&crate::issues::list(&root, &query, None).await?.0))
+            crate::own::issues::LIST => {
+                let query = crate::own::issues::query(arguments)?;
+                let most = crate::own::issues::limit(arguments);
+                let (found, more) = crate::issues::list(&root, &query, Some(most)).await?;
+                Ok(crate::own::issues(&found) + &crate::own::issues::more(found.len(), more))
             }
             crate::own::ISSUE => {
                 let number = number()?;
                 Ok(crate::own::issue(number, &crate::issues::detail(&root, number).await?))
             }
             crate::own::PULLS => {
-                let which = if flag("ended") { PullQuery::ended() } else { PullQuery::open() };
-                Ok(crate::own::pulls(&crate::forge::pulls(&root, &which, None).await?.0))
+                let mut which = if flag("ended") { PullQuery::ended() } else { PullQuery::open() };
+                which.words = text("search").unwrap_or_default().to_owned();
+                let most = crate::own::issues::limit(arguments);
+                let (found, more) = crate::forge::pulls(&root, &which, Some(most)).await?;
+                Ok(crate::own::pulls(&found) + &crate::own::issues::more(found.len(), more))
             }
             crate::own::CHECK_LOG => {
                 let url = text("url").ok_or_else(|| Failure::new(FailureKind::Invalid, "give the url"))?;
@@ -2380,29 +2408,6 @@ impl Engine {
                 Ok(self.told_guide(&pull))
             }
             crate::own::GUIDES_WRITE => self.begin_guides(project, arguments).await,
-            crate::own::ISSUE_CREATE => {
-                let title =
-                    text("title").ok_or_else(|| Failure::new(FailureKind::Invalid, "give a title"))?;
-                let (title, body) = (title.to_owned(), text("body").unwrap_or_default().to_owned());
-                let issue = IssueTemplate { title, body, ..IssueTemplate::default() };
-                let number = crate::issues::create(&root, &issue).await?;
-                Ok(format!("Issue #{number} is open."))
-            }
-            crate::own::COMMENT => {
-                let (number, body) = (number()?, text("body").unwrap_or_default().to_owned());
-                if flag("pull_request") {
-                    crate::forge::comment(&root, number, &body).await?;
-                    return Ok(format!("The comment is on pull request #{number}."));
-                }
-                crate::issues::change(&root, number, &crucible_proto::IssueAct::Comment { body }).await?;
-                Ok(format!("The comment is on #{number}."))
-            }
-            crate::own::ISSUE_CLOSE => {
-                let number = number()?;
-                let act = IssueAct::Close { not_planned: flag("not_planned"), duplicate: false };
-                crate::issues::change(&root, number, &act).await?;
-                Ok(format!("Issue #{number} is closed."))
-            }
             crate::own::PULL_LINK => {
                 let number = number()?;
                 let pull = crate::forge::detail(&root, number).await?.pull.ok_or(Reason::Unknown)?;
@@ -2768,6 +2773,7 @@ struct Worker {
     services: crate::services::Services,
     templates: crate::templates::Templates,
     found: Found,
+    clones: crate::clones::Clones,
     ways: underway::Ways,
     guides: Arc<guides::Guides>,
     quotas: crate::quotas::Shared,
@@ -2854,12 +2860,14 @@ pub fn start(
     browsers.keep_tidy();
     let machines = crate::machines::Machines::open(profile, secrets.clone());
     let found = Found::default();
+    let clones = crate::clones::Clones::default();
     let ways = underway::Ways::default();
     let guides = Arc::new(guides::Guides::open(profile));
     let quotas = Arc::new(crate::quotas::Quotas::open(profile, &secrets));
     let listed = Arc::new(crate::listed::Listed::new(profile));
     let mut worker = Worker {
         found: found.clone(),
+        clones: clones.clone(),
         guides: guides.clone(),
         ways: ways.clone(),
         quotas: quotas.clone(),
@@ -2967,6 +2975,7 @@ pub fn start(
         browsers,
         machines,
         found,
+        clones,
         ways,
         guides,
         secrets,
@@ -3286,6 +3295,15 @@ impl Worker {
             Message::Afterwards { thread, what, reply } => {
                 let _ = reply.send(self.note_afterwards(thread, what));
             }
+            Message::Projects { thread, reply } => {
+                let _ = reply.send(Ok(crate::own::projects::list(&self.state, thread)));
+            }
+            Message::NameOf { project, reply } => {
+                let _ = reply.send(self.name_of(project));
+            }
+            Message::ModeOf { thread, reply } => {
+                let _ = reply.send(self.mode_of(thread));
+            }
             Message::AfterTurn { thread, what } => self.after_turn(thread, what),
             Message::MayStart { from, wish, reply } => {
                 let _ = reply.send(self.wished(from, &wish).map(drop));
@@ -3325,8 +3343,9 @@ impl Worker {
                 let refused = || Failure::new(FailureKind::NotAllowed, "this token belongs to no thread");
                 let _ = reply.send(holder.ok_or_else(refused));
             }
-            Message::Relay { from, to, text, urgent, reply } => {
-                let _ = reply.send(self.only_reads(from).and_then(|()| self.relay(from, to, &text, urgent)));
+            Message::Relay { from, to, text, urgent, files, reply } => {
+                let may = self.only_reads(from);
+                let _ = reply.send(may.and_then(|()| self.relay((from, to), &text, urgent, files)));
             }
             Message::StartTask { from, wish, reply } => {
                 let _ = reply.send(self.start_task(from, &wish));
@@ -3459,7 +3478,7 @@ impl Worker {
                 let answer = self.quiet.pause(paused).map(|free| {
                     for held in free {
                         if let Err(failure) =
-                            self.pass_on(held.to, held.text, crucible_proto::Delivery::Queue)
+                            self.pass_on(held.to, held.text, held.files, crucible_proto::Delivery::Queue)
                         {
                             log::warn!(
                                 "thread {}: a message from thread {} was lost: {failure}",
@@ -3476,7 +3495,8 @@ impl Worker {
                 let answer = match (report, cancel) {
                     (Some(result), _) => match self.tasks.parent_of(from) {
                         Some(parent) => {
-                            self.relay(from, parent, &format!("The result of the task:\n\n{result}"), false)
+                            let said = format!("The result of the task:\n\n{result}");
+                            self.relay((from, parent), &said, false, Vec::new())
                         }
                         None => Err(Failure::new(FailureKind::NotAllowed, "this thread was given no task")),
                     },
@@ -4820,19 +4840,25 @@ impl Worker {
     }
 
     /// An urgent message goes into the running turn, where the provider allows that.
-    fn relay(&mut self, from: ThreadId, to: ThreadId, text: &str, urgent: bool) -> Result<String, Failure> {
+    fn relay(
+        &mut self,
+        (from, to): (ThreadId, ThreadId),
+        text: &str,
+        urgent: bool,
+        files: Vec<Attachment>,
+    ) -> Result<String, Failure> {
         let title = crate::own::peer(&self.state, from, to)?;
         let hops = crate::own::hop(&mut self.hops, from, to)?;
         let text = crucible_proto::from_agent(&title, from, text);
         if self.quiet.paused() {
-            self.quiet.hold(crate::quiet::Held { from, to, text })?;
+            self.quiet.hold(crate::quiet::Held { from, to, text, files })?;
             return Ok(
                 "Held: the user paused the messages between agents. It goes out once they let them go on."
                     .to_owned(),
             );
         }
         let delivery = if urgent { crucible_proto::Delivery::Steer } else { crucible_proto::Delivery::Queue };
-        self.pass_on(to, text, delivery)?;
+        self.pass_on(to, text, files, delivery)?;
         Ok(format!("Sent. This chain was passed on {hops} of at most {} times.", crate::own::MOST_HOPS))
     }
 
@@ -4840,9 +4866,10 @@ impl Worker {
         &mut self,
         to: ThreadId,
         text: String,
+        attachments: Vec<Attachment>,
         delivery: crucible_proto::Delivery,
     ) -> Result<(), Failure> {
-        let send = Command::Send { thread: to, text, attachments: Vec::new(), delivery };
+        let send = Command::Send { thread: to, text, attachments, delivery };
         self.run(CommandId::new(), send).map(|_| ())
     }
 
@@ -5100,6 +5127,7 @@ impl Worker {
             guides: self.guides.clone(),
             within: None,
             registry: self.registry.clone(),
+            clones: self.clones.clone(),
         }
     }
 
@@ -5690,6 +5718,7 @@ fn tracked(it: crucible_git::Tracking) -> crucible_proto::Tracking {
 mod agents;
 mod commit;
 mod comparing;
+mod forging;
 mod publish;
 mod scripts;
 mod secrets;
@@ -5703,6 +5732,7 @@ mod guides;
 mod handover;
 mod keeping;
 mod past;
+mod projects;
 #[cfg(test)]
 mod tests;
 mod writing;

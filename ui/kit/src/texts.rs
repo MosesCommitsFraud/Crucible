@@ -1108,6 +1108,10 @@ texts! {
     tools_threads_detail: "Den eigenen Thread umbenennen und über ihn und die anderen Threads des Projekts Auskunft geben.", "Rename their own thread and tell about it and the other threads of the project.";
     tools_thread_control: "Threads ordnen und starten", "Organize and start threads";
     tools_thread_control_detail: "Threads des Projekts anheften, zurückstellen, erledigen, archivieren, abzweigen, ihre Warteschlange ändern und neue starten. Vor allem, was nicht den eigenen Thread oder die eigenen Aufgaben betrifft, wirst du gefragt.", "Pin, snooze, settle, archive and fork threads of the project, change their queues and start new ones. You are asked before anything that is not about their own thread or their own tasks.";
+    tools_projects: "Projekte verwalten", "Manage projects";
+    tools_projects_detail: "Projekte auflisten, hinzufügen, anlegen, klonen, umbenennen, archivieren und entfernen. Vor jeder Änderung wirst du gefragt.", "List, add, create, clone, rename, archive and remove projects. You are asked before each change.";
+    tools_mcp_control: "MCP-Server einrichten", "Set up MCP servers";
+    tools_mcp_control_detail: "MCP-Server für das eigene Projekt einrichten und entfernen. Nur aus Threads mit Vollzugriff, und vor jeder Änderung wirst du gefragt. Aus, bis du es einschaltest.", "Set up and remove MCP servers for their own project. Only from threads with full access, and you are asked before each change. Off until you switch it on.";
     tools_agents: "Agenten", "Agents";
     tools_agents_detail: "Einander schreiben und Aufgaben an Subagenten geben.", "Write to each other and give tasks to subagents.";
     tools_machine: "Rechner", "Computer";
@@ -1119,7 +1123,7 @@ texts! {
     tools_vm_control: "VMs steuern", "Control VMs";
     tools_storage_detail: "Freien Platz und die Build-Ordner des eigenen Ordners messen und einen davon löschen, wenn nur dieser Thread dort arbeitet.", "Measure free room and the build folders of the thread's own folder, and delete one where only this thread works.";
     tools_vm_control_detail: "Virtuelle Maschinen starten, herunterfahren, neu starten, ausschalten, Snapshots anlegen und zu einem zurückgehen. Aus, bis du es einschaltest.", "Start, shut down, restart and power off virtual machines, take snapshots and go back to one. Off until you switch it on.";
-    tools_forge_write_detail: "Issues anlegen und schließen, Issues und Pull Requests kommentieren, in deinem Namen. Aus, bis du es einschaltest.", "Open and close issues, comment on issues and pull requests, in your name. Off until you switch it on.";
+    tools_forge_write_detail: "Issues und Pull Requests anlegen, ändern, kommentieren, prüfen und mergen, in deinem Namen. Vor jeder Änderung wirst du gefragt. Aus, bis du es einschaltest.", "Open, change, comment on, review and merge issues and pull requests, in your name. You are asked before each change. Off until you switch it on.";
     tools_browser_logins: "Anmeldungen im Browser teilen", "Share logins in the browser";
     tools_browser_logins_detail: "Threads, die ein anderer Agent gestartet hat, bekommen sonst einen leeren Browser ohne deine Anmeldungen. Eingeschaltet benutzen sie den Browser des Projekts, also auch deine Anmeldungen dort.", "Threads that another agent started otherwise get an empty browser without your logins. Switched on, they use the project's browser, and so also your logins there.";
     browser_own_profile: "Eigener Browser dieses Threads, ohne deine Anmeldungen. Ein anderer Agent hat ihn gestartet.", "This thread's own browser, without your logins. Another agent started it.";

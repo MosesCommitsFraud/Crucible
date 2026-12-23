@@ -121,11 +121,11 @@ pub async fn create(engine: Engine, project: ProjectId, folder: PathBuf) -> Resu
     add(&engine, project, name(&folder), &folder).await
 }
 
-async fn add(engine: &Engine, id: ProjectId, name: String, root: &Path) -> Result<Reply, Failure> {
+pub async fn add(engine: &Engine, id: ProjectId, name: String, root: &Path) -> Result<Reply, Failure> {
     let root = root.to_string_lossy().into_owned();
     engine.run(CommandId::new(), Command::AddProject { id, name, root }).await
 }
 
-fn name(folder: &Path) -> String {
+pub fn name(folder: &Path) -> String {
     folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy().into_owned()
 }

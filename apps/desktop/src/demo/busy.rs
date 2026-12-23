@@ -4,7 +4,7 @@ use crucible_proto::*;
 
 use super::harbor::{HOUR, seed};
 use super::pulls::{answer, belongs};
-use super::{MINUTE, NOW, Scene};
+use super::{BUTTONS, MINUTE, NOW, Scene};
 use crate::app::App;
 use crate::link::{News, PullsFound};
 use crate::pulls::PullTab;
@@ -23,6 +23,15 @@ pub const SCENES: &[Scene] = &[
     ("harbor-pull-busy-large", |app| {
         busy(app);
         app.pulls.desk.large = true;
+    }),
+    ("windows-pull", |app| {
+        busy(app);
+        app.buttons = Some(BUTTONS);
+    }),
+    ("windows-pull-large", |app| {
+        busy(app);
+        app.pulls.desk.large = true;
+        app.buttons = Some(BUTTONS);
     }),
     ("harbor-pull-busy-failing", |app| {
         busy(app);

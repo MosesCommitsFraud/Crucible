@@ -177,8 +177,12 @@ impl Tokens {
         let grounds = [ground, popover, popover.under(ink, 0.04)];
         let said = |it: Rgb| it.legible(&grounds, p.get(Role::Text).rgb).color();
         // In the dark the edge of a field on the window is enough for the composer.
-        let edge = if dark {
-            of(Role::Canvas).mix(of(Role::Input).alpha(1.0), 0.3)
+        // One that is seen through stays so: solid, a veil of white would be a white line.
+        let input = of(Role::Input);
+        let edge = if dark && input.a < 1.0 {
+            input.alpha(input.a * 0.5)
+        } else if dark {
+            of(Role::Canvas).mix(input, 0.3)
         } else {
             of(Role::ToolbarBorder)
         };

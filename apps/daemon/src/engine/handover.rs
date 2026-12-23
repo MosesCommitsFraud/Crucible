@@ -161,6 +161,8 @@ impl Engine {
             moved: false,
             work_on: None,
             was_away: false,
+            lost: false,
+            dropped: Vec::new(),
             kept: Vec::new(),
             unread: false,
             queue: Vec::new(),
@@ -193,6 +195,11 @@ impl Engine {
 /// What the user asked and what the agent answered, without its tools and thoughts. The latest part, if it is long.
 pub fn story(conversation: &Conversation) -> String {
     told(conversation, &conversation.turns.iter().collect::<Vec<_>>())
+}
+
+/// The same without the turn that goes on now.
+pub fn story_before(conversation: &Conversation) -> String {
+    told(conversation, &conversation.turns.iter().filter(|it| !it.state.is_active()).collect::<Vec<_>>())
 }
 
 /// The same for the turns that began since then. Empty as long as none of them was finished.

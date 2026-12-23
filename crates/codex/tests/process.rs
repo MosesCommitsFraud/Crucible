@@ -75,6 +75,14 @@ impl Run {
             other => panic!("{other:?}"),
         }
     }
+
+    /// The same, if a new session can take its place.
+    async fn lost(&mut self) -> Option<String> {
+        match self.until(|event| matches!(event, ProviderEvent::Lost { .. })).await.1 {
+            ProviderEvent::Lost { error } => error,
+            other => panic!("{other:?}"),
+        }
+    }
 }
 
 fn fake() -> Codex {
@@ -203,7 +211,7 @@ async fn a_session_that_cannot_go_on_says_why() {
     assert_eq!(run.exit().await.unwrap(), "out of memory");
     let mut run = open(&fake(), &SessionSpec { native: Some("gone".into()), ..spec() });
     run.session.send("hello".into()).unwrap();
-    assert_eq!(run.exit().await.unwrap(), "no such thread");
+    assert_eq!(run.lost().await.unwrap(), "no such thread");
 }
 
 #[tokio::test]

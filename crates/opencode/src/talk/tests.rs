@@ -176,6 +176,13 @@ fn a_fork_of_the_latest_place_takes_everything() {
     let first = talk.start().remove(0);
     let step = talk.answered(first.id, Ok(json!({ "data": [], "cursor": { "next": "a" } })));
     assert_eq!(step.fatal.unwrap(), "OpenCode no longer has this place in the conversation");
+    assert!(step.lost);
+    let lost = |said: &str| {
+        let mut talk = Talk::new(SessionSpec { native: Some("ses_1".into()), ..self::spec() });
+        let first = talk.start().remove(0);
+        talk.answered(first.id, Err(said.into())).lost
+    };
+    assert!(lost("Session not found: ses_1") && !lost("connection refused"));
 }
 
 #[test]

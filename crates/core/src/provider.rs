@@ -71,6 +71,10 @@ pub enum ProviderEvent {
     Servers(Vec<Server>),
     /// The whole list of its plugins.
     Plugins(Vec<crucible_proto::Plugin>),
+    /// The provider cannot go on with the session it was asked for, and nothing happened yet. It ends with this.
+    Lost {
+        error: Option<String>,
+    },
     /// The session's process is gone.
     Exited {
         error: Option<String>,

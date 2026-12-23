@@ -270,7 +270,7 @@ impl Chat {
                 self.sought = None;
                 None
             }
-            Event::Cut { thread: of, .. } if of == thread => None,
+            Event::Cut { thread: of, .. } | Event::Unsaid { thread: of, .. } if of == thread => None,
             Event::Item(item) if item.thread == *thread => Some(item.id),
             Event::Append { thread: of, item, .. } if of == thread => Some(*item),
             _ => return false,

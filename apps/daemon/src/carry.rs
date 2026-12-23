@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use crucible_client::Profile;
-use crucible_proto::{ThreadId, Time, TurnId};
+use crucible_core::CutShort;
+use crucible_proto::{ThreadId, Time};
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "cut-short.json";
@@ -15,7 +16,7 @@ const WITHIN: Time = 5 * 60 * 1000;
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Kept {
-    cut: Vec<(ThreadId, TurnId)>,
+    cut: Vec<CutShort>,
     went_on: BTreeMap<ThreadId, Vec<Time>>,
 }
 
@@ -34,14 +35,14 @@ impl Carry {
     }
 
     /// At the end of the daemon.
-    pub fn keep(&mut self, cut: Vec<(ThreadId, TurnId)>) {
+    pub fn keep(&mut self, cut: Vec<CutShort>) {
         self.kept.cut = cut;
         self.save();
     }
 
     /// The turns that were kept, and those of a daemon that came to no proper end. Without the ones that went on too
     /// often lately.
-    pub fn take(&mut self, more: Vec<(ThreadId, TurnId)>, now: Time) -> Vec<(ThreadId, TurnId)> {
+    pub fn take(&mut self, more: Vec<CutShort>, now: Time) -> Vec<CutShort> {
         let mut cut = std::mem::take(&mut self.kept.cut);
         cut.extend(more);
         cut.sort_unstable();
@@ -70,13 +71,15 @@ impl Carry {
 
 #[cfg(test)]
 mod tests {
+    use crucible_proto::TurnId;
+
     use super::*;
 
     #[test]
     fn what_was_cut_short_is_told_once_and_not_for_ever() {
         let folder = tempfile::tempdir().unwrap();
         let profile = Profile::new(folder.path());
-        let [kept, crashed] = [(); 2].map(|()| (ThreadId::new(), TurnId::new()));
+        let [kept, crashed] = [(); 2].map(|()| CutShort(ThreadId::new(), TurnId::new(), false));
         let mut carry = Carry::open(&profile);
         carry.keep(vec![kept]);
 

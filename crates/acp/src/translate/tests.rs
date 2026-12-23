@@ -200,7 +200,14 @@ fn a_session_continues_the_way_the_version_offers() {
     let answer = |abilities: Value| json!({ "id": INITIALIZE, "result": { "agentCapabilities": abilities } });
     let step = read(&mut before(), answer(json!({ "loadSession": true })));
     assert_eq!(parsed(&step.replies[0])["method"], "session/load");
-    assert!(read(&mut before(), answer(json!({}))).fatal.is_some());
+    let step = read(&mut before(), answer(json!({})));
+    assert!(step.fatal.is_some() && step.lost);
+    let refused = |said: &str| {
+        let mut agent = before();
+        hello(&mut agent);
+        read(&mut agent, json!({ "id": SESSION, "error": { "message": said } })).lost
+    };
+    assert!(refused("Session not found") && !refused("Sign in first"));
 }
 
 #[test]

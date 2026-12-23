@@ -295,8 +295,12 @@ fn a_steering_message_is_unread_until_the_agent_says_so() {
     assert!(first.unread() && second.unread());
     let read = item(&world.report(ProviderEvent::Read));
     assert!(read.id == first.id && !read.unread());
-    // Nobody waits for that any more once the turn is over.
-    world.report(finished());
+    // What it never read is said once more, right after the turn.
+    world.send("later");
+    let end = world.report(finished());
+    assert!(end.events.contains(&Event::Unsaid { thread: world.thread, item: second.id }));
+    assert!(matches!(&end.effects[..], [Effect::Deliver { text, .. }] if text == "again"));
+    assert_eq!(world.record().queue.iter().map(|it| &it.text).collect::<Vec<_>>(), ["later"]);
     assert!(world.state.open_items.is_empty());
     assert!(world.report(ProviderEvent::Read).events.is_empty());
 }
@@ -1204,12 +1208,117 @@ fn a_turn_that_ended_with_the_daemon_goes_on_if_nothing_else_happened() {
     assert_eq!(left(&|it| drop(it.run(Command::Snooze { thread: it.thread, until: later }))), 0);
     let state = ThreadState::Settled;
     assert_eq!(left(&|it| drop(it.run(Command::SetState { thread: it.thread, state }))), 0);
+    // An agent that never began gets the message itself, the others only hear that they may go on.
+    for began in [false, true] {
+        let mut world = World::new();
+        world.send("work");
+        if began {
+            world.report(ProviderEvent::Working);
+        }
+        let cut = world.state.cut_short();
+        world.input(Input::Recover).unwrap();
+        let again = world.state.go_on(&cut, world.now).remove(0);
+        assert_eq!(matches!(again, Input::Again { .. }), !began);
+        let effects = world.input(again).unwrap().effects;
+        assert_eq!(matches!(&effects[..], [Effect::Again { .. }]), !began);
+        assert_eq!(world.turn(), TurnState::Starting);
+    }
     // One that was stopped or never ran has nothing to go on with.
     let mut world = World::new();
     assert_eq!(world.state.cut_short(), []);
     world.send("work");
     world.run(Command::Stop { thread: world.thread });
     assert_eq!(world.state.cut_short(), []);
+}
+
+#[test]
+fn a_session_that_is_lost_is_replaced_once() {
+    let mut world = World::new();
+    let lost = || ProviderEvent::Lost { error: Some("no such session".into()) };
+    world.send("one");
+    world.report(ProviderEvent::Session { native: "old".into() });
+    world.report(finished());
+    world.send("two");
+    let turn = world.state.turns[&world.thread].id;
+    let decision = world.report(lost());
+    assert_eq!(decision.effects, [Effect::Again { thread: world.thread, turn }]);
+    assert!(world.record().lost && world.turn() == TurnState::Starting);
+    // It counts as told once the new one works.
+    world.report(ProviderEvent::Session { native: "new".into() });
+    assert!(world.record().lost);
+    world.report(ProviderEvent::Working);
+    assert!(!world.record().lost);
+    assert_eq!(world.record().native.as_deref(), Some("new"));
+    world.report(finished());
+
+    // A new one that is lost as well only shows why.
+    world.send("three");
+    world.report(lost());
+    assert!(world.report(lost()).effects.is_empty());
+    assert_eq!(world.turn(), TurnState::Interrupted);
+}
+
+#[test]
+fn a_question_outlives_the_daemon_and_its_answer_becomes_a_message() {
+    let asked = || {
+        let mut world = World::new();
+        world.send("work");
+        let id = RequestId::new();
+        let question = Question {
+            header: "Color".into(),
+            text: "Which color?".into(),
+            multiple: true,
+            options: Vec::new(),
+        };
+        let kind = RequestKind::Question { questions: vec![question] };
+        world.report(ProviderEvent::RequestOpened { id, native: "q".into(), kind });
+        // A permission is for a call that is gone.
+        world.ask();
+        world.input(Input::Recover).unwrap();
+        assert_eq!(world.turn(), TurnState::Interrupted);
+        assert_eq!(world.state.requests.keys().collect::<Vec<_>>(), [&id]);
+        (world, id)
+    };
+    let (mut world, request) = asked();
+    let thread = world.thread;
+    let answer = |answer| Command::Answer { thread, request, answer };
+    assert_eq!(world.refused(answer(Answer::Allow)), FailureKind::Conflict);
+    let choices = vec![vec!["red".into(), "blue".into()]];
+    let sent = world.run(answer(Answer::Choices { choices }));
+    let [Effect::Deliver { text, .. }] = &sent.effects[..] else { panic!("{sent:?}") };
+    assert_eq!(text, "**Which color?**\nred, blue");
+    assert!(world.state.requests.is_empty());
+
+    let (mut world, request) = asked();
+    let deny = Answer::Deny { reason: String::new() };
+    let decision = world.run(Command::Answer { thread: world.thread, request, answer: deny });
+    assert!(decision.effects.is_empty() && world.state.requests.is_empty());
+    let (mut world, _) = asked();
+    world.send("something else");
+    assert!(world.state.requests.is_empty());
+}
+
+#[test]
+fn an_agent_hears_of_work_that_ended_with_its_session() {
+    let mut world = World::new();
+    world.send("work");
+    let server = Background {
+        id: "b".into(),
+        call: None,
+        title: "npm run dev".into(),
+        class: ToolClass::Command,
+        since: 0,
+        file: None,
+    };
+    world.report(ProviderEvent::Background(vec![server]));
+    world.report(finished());
+    world.input(Input::Recover).unwrap();
+    assert!(world.record().background.is_empty());
+    assert_eq!(world.record().dropped.iter().map(|it| &it.title).collect::<Vec<_>>(), ["npm run dev"]);
+    world.send("go on");
+    assert_eq!(world.record().dropped.len(), 1);
+    world.report(ProviderEvent::Working);
+    assert!(world.record().dropped.is_empty());
 }
 
 /// A thread with a finished turn for each of these messages, and its conversation.

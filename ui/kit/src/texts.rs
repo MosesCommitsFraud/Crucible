@@ -1713,6 +1713,7 @@ texts! {
     remove_from_queue: "Aus der Warteschlange entfernen", "Remove from queue";
     slash_clear: "Eine neue Sitzung starten; frühere Nachrichten bleiben sichtbar", "Start a fresh session; earlier messages stay visible";
     new_session: "Neue Sitzung", "New session";
+    session_lost: "Neue Sitzung mit einer Zusammenfassung, weil die alte nicht fortgesetzt werden konnte", "New session with a summary, because the old one could not be continued";
     clears: "Deine nächste Nachricht startet eine neue Sitzung", "Your next message starts a fresh session";
     clears_detail: "Der Agent sieht frühere Nachrichten in diesem Thread nicht.", "The agent won't see earlier messages in this thread.";
     keep_session: "Aktuelle Sitzung behalten", "Keep the current session";

@@ -101,9 +101,9 @@ async fn several_turns_share_one_process() {
 #[tokio::test]
 async fn it_says_why_it_ended() {
     let pi = fake();
-    let mut run = Run::open(&pi, &SessionSpec { native: Some("gone".into()), ..spec() });
-    run.session.send("hello".into()).unwrap();
-    assert!(run.exit().await.unwrap().contains("No session found"));
+    // Without its file, so that a new one can take its place.
+    let refused = pi.open(&SessionSpec { native: Some("gone".into()), ..spec() }, channel(1).0).err();
+    assert!(refused.unwrap().is::<crucible_agent::process::Lost>());
     let mut run = Run::open(&pi, &spec());
     run.session.send("die".into()).unwrap();
     assert!(run.exit().await.unwrap().contains("out of memory"));

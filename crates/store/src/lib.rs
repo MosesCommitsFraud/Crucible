@@ -580,6 +580,7 @@ fn write(tx: &Transaction<'_>, event: &Event) -> Result<()> {
             }
             Ok(())
         }
+        Event::Unsaid { item, .. } => delete(tx, "items", &item.to_string()),
         Event::Cut { thread, turn } => {
             let (thread, turn) = (thread.to_string(), turn.to_string());
             tx.prepare_cached(

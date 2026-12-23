@@ -197,7 +197,11 @@ impl Translator {
                         self.begin(step);
                     }
                 }
-                _ => step.fatal = Some(error.unwrap_or("Codex did not open a thread").into()),
+                _ => {
+                    let continues = self.spec.native.is_some() || self.spec.from.is_some();
+                    step.lost = continues && error.is_some_and(crucible_agent::is_gone);
+                    step.fatal = Some(error.unwrap_or("Codex did not open a thread").into());
+                }
             },
             _ if self.starting == Some(id) => {
                 self.starting = None;

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use crucible_acp::tools::text;
-use crucible_agent::process::{self, MARK, Program, SharedAccount};
+use crucible_agent::process::{self, Lost, MARK, Program, SharedAccount};
 use crucible_agent::{Environment, Events, Provider, Session, SessionSpec, Setup, SignIn, set_up};
 use crucible_proto::{Account, Capabilities, Mode, Model};
 use serde_json::{Value, json};
@@ -213,6 +213,11 @@ impl Provider for Pi {
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
         let program = self.program.path().context(MISSING)?;
+        // Pi would begin an empty one in its place and say nothing. Its names for them are paths.
+        let kept = spec.from.as_ref().map(|it| &it.native).or(spec.native.as_ref());
+        if kept.is_some_and(|it| !spec.workdir.join(it).is_file()) {
+            return Err(Lost.into());
+        }
         let mut command = Command::new(program);
         command.args(["--mode", "rpc"]).args(self.program.arguments());
         command.current_dir(&spec.workdir).envs(self.program.environment());

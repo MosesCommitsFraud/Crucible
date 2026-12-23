@@ -245,6 +245,31 @@ async fn a_turn_that_ended_with_the_daemon_goes_on_by_itself() {
 }
 
 #[tokio::test]
+async fn a_session_that_cannot_be_continued_is_replaced_by_one_that_hears_what_was_said() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    app.send("say The bridge is green.\nforget").await;
+    app.turn(TurnState::Finished).await;
+    daemon.stop().await;
+
+    let daemon = Daemon::start(&profile);
+    app.send("What did you say?").await;
+    app.turn(TurnState::Finished).await;
+    let conversation = app.conversation().await;
+    assert_eq!(conversation.turns.len(), 2);
+    let last = conversation.items.iter().filter(|it| it.turn == conversation.turns[1].id);
+    let last: Vec<_> = last.map(|it| &it.kind).collect();
+    assert_eq!(last.iter().filter(|it| matches!(it, ItemKind::User { .. })).count(), 1);
+    assert!(last.contains(&&ItemKind::Notice { text: LOST.into() }));
+    // It repeats what it hears.
+    let hears =
+        |what: &str| last.iter().any(|it| matches!(it, ItemKind::Text { text } if text.contains(what)));
+    assert!(hears("Agent: The bridge is green.") && hears("What did you say?"));
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn a_thread_that_a_limit_stopped_goes_on_once_it_is_over() {
     let (_dir, profile) = profile();
     let daemon = Daemon::start(&profile);

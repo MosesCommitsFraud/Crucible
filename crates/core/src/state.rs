@@ -7,6 +7,9 @@ use crucible_proto::{
     Repos, Request, RequestId, Terms, Thread, ThreadId, ThreadState, Time, ToolState, Trees, Turn, TurnId,
     TurnState,
 };
+use serde::{Deserialize, Serialize};
+
+use crate::Input;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
@@ -53,6 +56,10 @@ const CUT_SHORT: &str = "Continue where you left off. Your last turn was cut sho
 fn carry_on(thread: ThreadId, text: &str) -> Command {
     Command::Send { thread, text: text.into(), attachments: Vec::new(), delivery: Delivery::Queue }
 }
+
+/// A turn that ended with the daemon, and whether its agent had not even begun with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct CutShort(pub ThreadId, pub TurnId, #[serde(default)] pub bool);
 
 impl State {
     /// The threads' own worktrees that nobody has worked in for a while, because every thread in them is done.
@@ -227,18 +234,18 @@ impl State {
     }
 
     /// Threads whose turn just ends with the daemon, and that could go on without the user.
-    pub fn cut_short(&self) -> Vec<(ThreadId, TurnId)> {
+    pub fn cut_short(&self) -> Vec<CutShort> {
         let cut = self.turns.values().filter(|it| {
             matches!(it.state, TurnState::Starting | TurnState::Running)
                 && !it.compacts
                 && self.requests_of(it.thread).next().is_none()
         });
-        cut.map(|it| (it.thread, it.id)).collect()
+        cut.map(|it| CutShort(it.thread, it.id, it.state == TurnState::Starting)).collect()
     }
 
     /// What makes them go on, if nothing else happened in them since then.
-    pub fn go_on(&self, cut: &[(ThreadId, TurnId)], now: Time) -> Vec<Command> {
-        let same = |(thread, turn): &&(ThreadId, TurnId)| {
+    pub fn go_on(&self, cut: &[CutShort], now: Time) -> Vec<Input> {
+        let same = |CutShort(thread, turn, _): &&CutShort| {
             let left = self.turns.get(thread);
             self.terms.carry_on
                 && left.is_some_and(|it| it.id == *turn && it.state == TurnState::Interrupted)
@@ -248,7 +255,11 @@ impl State {
                         && it.snoozed_until.is_none_or(|it| it <= now)
                 })
         };
-        cut.iter().filter(same).map(|it| carry_on(it.0, CUT_SHORT)).collect()
+        let input = |&CutShort(thread, turn, unheard): &CutShort| match unheard {
+            true => Input::Again { thread, turn },
+            false => Input::Command(carry_on(thread, CUT_SHORT)),
+        };
+        cut.iter().filter(same).map(input).collect()
     }
 
     /// Nothing works or waits there, and the user neither pinned it nor keeps it from settling.
@@ -324,6 +335,9 @@ impl State {
             // The one before is only in the conversation. What cuts begins another one at once.
             Event::Cut { thread, .. } => {
                 self.turns.remove(thread);
+            }
+            Event::Unsaid { item, .. } => {
+                self.open_items.remove(item);
             }
             Event::Item(item) => {
                 if is_open(&item.kind) || item.unread() {

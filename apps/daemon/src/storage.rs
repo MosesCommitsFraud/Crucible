@@ -355,6 +355,8 @@ mod tests {
             moved: false,
             work_on: None,
             was_away: false,
+            lost: false,
+            dropped: Vec::new(),
             kept: Vec::new(),
             background: Vec::new(),
             goal: None,

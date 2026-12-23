@@ -41,11 +41,16 @@ impl Kept {
 
     /// The text, ready for a new shell: whatever program left the screen in some state is gone.
     pub fn above(&self) -> Vec<u8> {
+        self.above_one(cfg!(windows))
+    }
+
+    fn above_one(&self, draws_from_the_top: bool) -> Vec<u8> {
         // Back to the first screen, the usual margins, letters and keys, and no mouse or pasted text for a program.
-        let plain = "\x1b[?1049l\x1b[r\x1b[?6l\x1b[0m\x1b(B\x1b[4l\x1b[?1l\x1b>\x1b[?7h\x1b[?25h\x1b[?1000l\x1b[?1002l\
+        // New margins take the cursor to the top, so it is put back to where the text ends.
+        let plain = "\x1b[?1049l\x1b[?6l\x1b7\x1b[r\x1b8\x1b[0m\x1b(B\x1b[4l\x1b[?1l\x1b>\x1b[?7h\x1b[?25h\x1b[?1000l\x1b[?1002l\
             \x1b[?1003l\x1b[?1004l\x1b[?1005l\x1b[?1006l\x1b[?2004l\x1b[0 q\x1b]2;\x07";
         // The console of Windows believes that the screen is empty and draws from its top.
-        let below = if cfg!(windows) {
+        let below = if draws_from_the_top {
             format!("\x1b[{};1H{}\x1b[H", self.rows, "\r\n".repeat(self.rows.into()))
         } else {
             "\r\n".to_owned()
@@ -93,5 +98,41 @@ pub async fn keep_on(profile: Profile, terminals: Terminals) {
         tokio::time::sleep(OFTEN).await;
         let (profile, terminals) = (profile.clone(), terminals.clone());
         let _ = tokio::task::spawn_blocking(move || keep(&profile, &terminals)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crucible_proto::ProjectId;
+    use crucible_term::Screen;
+
+    use super::*;
+
+    #[test]
+    fn a_new_shell_goes_on_below_the_text() {
+        // Nothing on the way out of a program is left, its margins and its own screen neither.
+        for left in ["", "\x1b[2;4r\x1b[?6h\x1b[3;1H", "\x1b[?1049h\x1b[2Jeditor"] {
+            let kept = Kept {
+                id: TerminalId::new(),
+                place: TerminalPlace::Project { project: ProjectId::new() },
+                name: String::new(),
+                ends: false,
+                folder: PathBuf::new(),
+                environment: Vec::new(),
+                columns: 20,
+                rows: 6,
+                text: format!("$ one\r\nfirst\r\n$ {left}"),
+            };
+            for from_the_top in [false, true] {
+                let mut screen = Screen::new(20, 6);
+                screen.feed(&kept.above_one(from_the_top));
+                screen.feed(b"$ two\r\nsecond");
+                screen.select_all();
+                let shown = screen.selected().unwrap();
+                let at = |what: &str| shown.find(what).unwrap_or_else(|| panic!("no {what} in {shown:?}"));
+                assert!(at("$ one") < at("first") && at("first") < at("$ two") && at("$ two") < at("second"));
+                assert!(!shown.contains("editor"));
+            }
+        }
     }
 }

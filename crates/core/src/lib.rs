@@ -11,7 +11,7 @@ mod state;
 pub use conversation::{cut, fold};
 pub use decide::{Context, Decision, Effect, Goals, Input, can_go_on};
 pub use provider::{Ended, ProviderEvent};
-pub use state::{Resting, State, append};
+pub use state::{CutShort, Resting, State, append};
 
 #[cfg(test)]
 mod tests;

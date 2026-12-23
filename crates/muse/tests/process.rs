@@ -77,6 +77,14 @@ impl Run {
             other => panic!("{other:?}"),
         }
     }
+
+    /// The same, if a new session can take its place.
+    async fn lost(&mut self) -> Option<String> {
+        match self.until(|event| matches!(event, ProviderEvent::Lost { .. })).await.1 {
+            ProviderEvent::Lost { error } => error,
+            other => panic!("{other:?}"),
+        }
+    }
 }
 
 #[tokio::test]
@@ -103,7 +111,7 @@ async fn it_says_why_it_ended() {
     let muse = fake();
     let mut run = Run::open(&muse, &SessionSpec { native: Some("gone".into()), ..spec() });
     run.session.send("hello".into()).unwrap();
-    assert!(run.exit().await.unwrap().contains("Session not found"));
+    assert!(run.lost().await.unwrap().contains("Session not found"));
     let mut run = Run::open(&muse, &spec());
     run.session.send("die".into()).unwrap();
     assert!(run.exit().await.unwrap().contains("out of memory"));

@@ -57,6 +57,14 @@ pub fn end(mark: Mark, pid: u32, since: u64) -> Result<bool> {
     Ok(found.is_some_and(|it| it.kill_with(Signal::Term).unwrap_or_else(|| it.kill())))
 }
 
+/// Whether this process has the mark and began at about `since`, so that it is not another one with its old number.
+pub fn is_still(mark: Mark, pid: u32, since: u64) -> Result<bool> {
+    const ABOUT: u64 = 10;
+    let pid = Pid::from_u32(pid);
+    let system = look_at(&[pid])?;
+    Ok(system.process(pid).is_some_and(|it| it.start_time().abs_diff(since) <= ABOUT && carries(it, mark)))
+}
+
 fn look_at(pids: &[Pid]) -> Result<System> {
     let mut system = System::new()?;
     let what = ProcessRefreshKind::nothing().with_environ(UpdateKind::Always);
@@ -112,6 +120,9 @@ mod tests {
         assert!(found.iter().any(|it| it.process.pid == pid && it.socket.port() == port));
 
         let since = process.start_time();
+        assert!(is_still((NAME, &value), pid, since + 1).unwrap());
+        assert!(!is_still((NAME, "another"), pid, since).unwrap());
+        assert!(!is_still((NAME, &value), pid, since + 60).unwrap());
         let end = |value: &str, since| end((NAME, value), pid, since).unwrap();
         assert!(!end("another", since));
         assert!(!end(&value, since + 1));

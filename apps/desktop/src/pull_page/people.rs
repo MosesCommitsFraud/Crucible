@@ -14,11 +14,11 @@ use crate::pull_list::filters::face;
 use crate::pull_list::row::review_sign;
 
 /// Somebody who is asked for a review or gave one, and what they said last.
-struct Reviewer {
-    login: String,
-    said: Option<Outcome>,
+pub struct Reviewer {
+    pub login: String,
+    pub said: Option<Outcome>,
     /// It was before the newest commit.
-    stale: bool,
+    pub stale: bool,
 }
 
 /// When the newest commit was made.
@@ -26,7 +26,7 @@ pub fn newest_commit(detail: &PullDetail) -> Time {
     detail.commits.iter().map(|it| it.at).max().unwrap_or_default()
 }
 
-fn reviewers(detail: &PullDetail) -> Vec<Reviewer> {
+pub fn reviewers(detail: &PullDetail) -> Vec<Reviewer> {
     let newest = newest_commit(detail);
     let mut all: Vec<Reviewer> = Vec::new();
     for it in &detail.reviewers {
@@ -44,10 +44,37 @@ fn reviewers(detail: &PullDetail) -> Vec<Reviewer> {
     all
 }
 
+/// The button to change who or what of this kind it has.
+pub fn picker(app: &App, facet: PullFacet, look: &Look, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
+    let change = |name: &str| texts.facet_change.replacen("{}", name, 1);
+    let (glyph, said) = match facet {
+        PullFacet::Reviewers => (&icons::USER_PLUS, texts.request_review.to_owned()),
+        PullFacet::Labels => (&icons::TAG, texts.change_labels.to_owned()),
+        PullFacet::Assignees => (&icons::USER_PLUS, change(texts.facet_assignees)),
+        PullFacet::Milestone => (&icons::MILESTONE, change(texts.facet_milestone)),
+    };
+    choose(app, On::Pull, facet, glyph, &said, look, layer)
+}
+
+/// Whether somebody is assigned to it, or is about to be.
+pub fn has_assignees(app: &App, detail: &PullDetail) -> bool {
+    !detail.assignees.is_empty() || app.pulls.desk.choosing == Some(PullFacet::Assignees)
+}
+
+pub fn has_milestone(app: &App, detail: &PullDetail) -> bool {
+    detail.milestone.is_some() || app.pulls.desk.choosing == Some(PullFacet::Milestone)
+}
+
+pub fn milestone(detail: &PullDetail, look: &Look) -> El {
+    match &detail.milestone {
+        Some(it) => small(it.clone(), look.theme.t.foreground).key("milestone").truncate(),
+        None => none(look),
+    }
+}
+
 pub fn rows(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let texts = look.texts;
-    let open = app.pulls.desk.choosing;
-
     let reviewers = reviewers(detail);
     let faces = reviewers.iter().enumerate();
     // Each lies a little over the one before it.
@@ -56,42 +83,30 @@ pub fn rows(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, layer: &mu
     let nobody = (reviewers.is_empty() && pull.review.is_none()).then(|| none(look));
     let faces = (!reviewers.is_empty()).then_some(faces);
     let decided = pull.review.map(|it| decision(it, font::SMALL, look.theme.t.foreground, look));
-    let picker =
-        choose(app, On::Pull, PullFacet::Reviewers, &icons::USER_PLUS, texts.request_review, look, layer);
+    let asks = picker(app, PullFacet::Reviewers, look, layer);
     let mut rows = vec![
         line("reviewers", &icons::USERS, texts.facet_reviewers, look)
-            .child(values(6.0).children(nobody).children(faces).children(decided).child(picker)),
+            .child(values(6.0).children(nobody).children(faces).children(decided).child(asks)),
     ];
 
     let labels = labels(app, On::Pull, &pull.labels, &detail.labels);
     let chips = labels.iter().map(|it| chip_of(it, look));
-    let picker = choose(app, On::Pull, PullFacet::Labels, &icons::TAG, texts.change_labels, look, layer);
     let empty = labels.is_empty().then(|| none(look));
-    let labels = values(4.0).children(empty).children(chips).child(picker);
+    let labels = values(4.0).children(empty).children(chips);
+    let labels = labels.child(picker(app, PullFacet::Labels, look, layer));
     rows.push(line("labels", &icons::TAG, texts.facet_labels, look).child(labels));
 
-    if !detail.assignees.is_empty() || open == Some(PullFacet::Assignees) {
-        let said = texts.facet_change.replacen("{}", texts.facet_assignees, 1);
-        let picker = choose(app, On::Pull, PullFacet::Assignees, &icons::USER_PLUS, &said, look, layer);
+    if has_assignees(app, detail) {
         let faces = detail.assignees.iter().map(|it| named_face(it, look));
         let empty = detail.assignees.is_empty().then(|| none(look));
-        rows.push(
-            line("assignees", &icons::USER_CHECK, texts.facet_assignees, look)
-                .child(values(6.0).children(empty).children(faces).child(picker)),
-        );
+        let faces = values(6.0).children(empty).children(faces);
+        let faces = faces.child(picker(app, PullFacet::Assignees, look, layer));
+        rows.push(line("assignees", &icons::USER_CHECK, texts.facet_assignees, look).child(faces));
     }
-    if detail.milestone.is_some() || open == Some(PullFacet::Milestone) {
-        let said = texts.facet_change.replacen("{}", texts.facet_milestone, 1);
-        let chosen: Vec<String> = detail.milestone.clone().into_iter().collect();
-        let picker = choose(app, On::Pull, PullFacet::Milestone, &icons::MILESTONE, &said, look, layer);
-        let name = match chosen.first() {
-            Some(it) => small(it.clone(), look.theme.t.foreground).key("milestone").truncate(),
-            None => none(look),
-        };
-        rows.push(
-            line("milestone", &icons::MILESTONE, texts.facet_milestone, look)
-                .child(values(6.0).child(name).child(picker)),
-        );
+    if has_milestone(app, detail) {
+        let name = values(6.0).child(milestone(detail, look));
+        let name = name.child(picker(app, PullFacet::Milestone, look, layer));
+        rows.push(line("milestone", &icons::MILESTONE, texts.facet_milestone, look).child(name));
     }
     rows
 }

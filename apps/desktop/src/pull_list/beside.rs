@@ -4,9 +4,9 @@ use crucible_kit::{Look, Size};
 use crucible_proto::ProjectId;
 use rune::{El, TextEdit};
 
-use super::order::State;
-use super::page::{Search, apart, ghosts, is_narrow, unavailable_with};
-use super::{MOST, STEP, filters, row};
+use super::order::{Kind, State};
+use super::page::{Search, are_several, ghosts, lines, unavailable_with};
+use super::{MOST, STEP, filters};
 use crate::app::App;
 #[cfg(test)]
 use crate::link::PullsAsked;
@@ -84,9 +84,8 @@ pub fn beside(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
         };
         let none = entries.is_empty().then(|| note(none, false, look));
         let failed = failed.map(|it| note(&it, true, look));
-        let wide = (room - 12.0, is_narrow(room));
-        let lines = apart(entries.iter().map(|it| row::line(app, it, &words, wide, look)), look);
-        failed.into_iter().chain(none).chain(lines).collect()
+        let lines = lines(&entries, &words, (Kind::Only, are_several(&entries), room - 12.0), look);
+        failed.into_iter().chain(none).chain([lines]).collect()
     };
     let states = filters::states(list.wanted.state, look).into_iter().map(|(state, glyph, name, on)| {
         let choose: fn(&mut App) = match state {

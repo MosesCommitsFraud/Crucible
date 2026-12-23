@@ -19,22 +19,6 @@ pub const SCENES: &[Scene] = &[
         app.want_pulls(|page| page.words = "logger label:bug".into());
         answer(app, &[]);
     }),
-    ("harbor-pulls-many", |app| {
-        seed(app);
-        app.show_pulls();
-        let more = |at: u64| {
-            let another = move |it: Pull| {
-                let url = format!("{}{at}", it.url);
-                Pull { number: it.number * 10 + at, url, ..it }
-            };
-            all().into_iter().map(another)
-        };
-        let all: Vec<_> = (0..6).flat_map(more).collect();
-        for (project, asked) in app.asked_pulls() {
-            let own = all.iter().filter(|it| belongs(app, project, it)).cloned().collect();
-            app.hear(News::Pulls(project, asked, Ok(PullsFound { pulls: own, more: true })));
-        }
-    }),
     ("harbor-pulls-quick", |app| {
         listed(app);
         app.pull_list.quick.held = true;
@@ -109,7 +93,7 @@ pub fn answer(app: &mut App, all: &[Pull]) {
     }
 }
 
-fn belongs(app: &App, project: ProjectId, pull: &Pull) -> bool {
+pub fn belongs(app: &App, project: ProjectId, pull: &Pull) -> bool {
     let project = app.state.projects.get(&project).expect("it is asked for");
     pull.url.split('/').nth(4) == Some(&project.name)
 }

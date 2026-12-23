@@ -6,12 +6,12 @@ use crucible_theme::icons;
 use rune::El;
 
 use super::filters::STATES;
-use super::row::{self, Shows};
+use super::row;
 use super::{MOST, STEP, State};
 use crate::app::App;
 #[cfg(test)]
 use crate::link::IssuesAsked;
-use crate::pull_list::page::{Search, apart, ghosts, is_narrow};
+use crate::pull_list::page::{Search, ghosts};
 use crate::reason;
 use crate::tabs::lists::{self, Frame, note};
 
@@ -79,10 +79,8 @@ pub fn beside(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
         };
         let none = entries.is_empty().then(|| note(none, false, look));
         let stale = shown.stale.map(|it| note(&reason::said(it, texts), true, look));
-        let shows = Shows { scope: false, keeper: None };
-        let wide = (room - 12.0, is_narrow(room));
-        let lines = apart(entries.iter().map(|it| row::line(app, it, shows, wide, look)), look);
-        stale.into_iter().chain(none).chain(lines).collect()
+        let lines = row::lines(entries, (false, None), room - 12.0, look);
+        stale.into_iter().chain(none).chain([lines]).collect()
     };
     let states = STATES.map(|(state, glyph, name)| {
         let choose: fn(&mut App) = match state {

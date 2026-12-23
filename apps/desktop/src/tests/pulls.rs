@@ -57,7 +57,9 @@ fn filters_narrow_the_list_before_the_forge_answers() {
     window.settle();
     window.click_text(texts.filter_by_part);
     window.settle();
-    window.click_text(texts.pulls_reviewing);
+    // The tab above the list is called the same.
+    let part = |it: &ElementInfo| it.text.as_deref() == Some(texts.pulls_reviewing);
+    window.press_on("the part", |it| part(it) && !it.path.contains("/pulls-part"));
     window.settle();
     assert_eq!(titles(&window), [EXPORT]);
     window.rt.update(|app, _| app.want_pulls(|it| it.part = Default::default()));
@@ -147,7 +149,7 @@ fn a_search_shows_what_is_known_at_once_and_asks_when_the_user_stops_typing() {
     });
     window.settle();
     assert_eq!(titles(&window), [EXPORT, "Quotes"]);
-    assert!(window.shows(texts().in_description));
+    assert!(window.rt.elements().iter().any(|it| it.label.as_deref() == Some(texts().in_description)));
     window.press(Key::Escape);
     window.settle();
     assert_eq!(titles(&window).len(), 4);
@@ -238,7 +240,7 @@ fn what_the_page_shows_is_kept_under_a_name() {
     window.settle();
     window.click_text(texts().delete_view);
     window.settle();
-    assert!(window.rt.state.pull_list.views.kept.is_empty() && window.shows(texts().views));
+    assert!(window.rt.state.pull_list.views.kept.is_empty() && !window.shows("Bugs"));
 }
 
 #[test]
@@ -315,7 +317,7 @@ fn a_name_and_a_number_are_completed_in_a_comment() {
     let person = |login: &str| Person { login: login.into(), name: String::new() };
     let people = Suggested { people: vec![person("tomas"), person("mia")], ..Suggested::default() };
     window.rt.update(move |app, _| app.suggested(project, Suggest::People, "", Ok(people.clone())));
-    window.click("/pull-composer-field");
+    window.click("/pull-comment-field");
     window.settle();
     window.press(Key::Text("Thanks @mi".into()));
     window.settle();
@@ -401,4 +403,42 @@ fn the_checks_of_a_line_lead_to_their_page() {
     let app = &window.rt.state;
     assert!(app.pull_list.quick.peek.is_none() && app.pulls.viewing == Some(of));
     assert_eq!(app.pulls.check.as_deref(), Some("build / linux"));
+}
+
+#[test]
+fn a_group_folds_under_its_heading_and_stays_folded() {
+    let mut window = listed();
+    let top = |window: &Window, name: &str| {
+        let elements = window.rt.elements();
+        elements.iter().find(|it| it.text.as_deref() == Some(name)).map(|it| it.rect[1]).unwrap()
+    };
+    let texts = texts();
+    // The user's own come first, then those that wait for them.
+    assert!(top(&window, FLAKY) < top(&window, texts.review_requested));
+    assert!(top(&window, texts.review_requested) < top(&window, texts.other_pulls));
+    let heading = |it: &ElementInfo| {
+        it.path.ends_with("/heading") && it.label.as_deref() == Some(texts.review_requested)
+    };
+    window.press_on("the heading", heading);
+    window.settle();
+    assert_eq!(titles(&window), [FLAKY, DARK, NODE]);
+    window.rt.update(|app, _| app.refresh_pulls());
+    window.settle();
+    assert_eq!(titles(&window), [FLAKY, DARK, NODE]);
+    window.press_on("the heading", heading);
+    window.settle();
+    assert_eq!(titles(&window), [FLAKY, DARK, EXPORT, NODE]);
+}
+
+#[test]
+fn a_line_says_more_the_more_room_there_is() {
+    let shown = |wide: f32| {
+        let mut window = Window::sized((wide, 820.0), |app| *app = scene("harbor-pulls-page"));
+        window.settle();
+        let elements = window.rt.elements();
+        ["/first/number", "/about/changes", "/about/author", "/about/age"]
+            .map(|end| elements.iter().any(|it| it.path.ends_with(end)))
+    };
+    assert_eq!(shown(1280.0), [true; 4]);
+    assert_eq!(shown(640.0), [false, false, false, true]);
 }

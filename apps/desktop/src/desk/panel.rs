@@ -49,20 +49,14 @@ pub fn split(
     let wide = wide(app, on, room);
     let size = [wide - 1.0, frame.high - look.bar];
     let page = match on {
-        On::Issue => crate::issue_page::page(app, look, layer),
+        On::Issue => crate::issue_page::page(app, look, size[0], layer),
         On::Pull | On::New => crate::pull_page::page(app, look, size, layer),
     };
     let alone = wide >= room;
     let start =
         if alone && !crate::sidebar::shown(app) { crate::sidebar::signs(app, frame.lights) } else { 8.0 };
-    let panel = col()
-        .key("board-panel")
-        .w_full()
-        .h_full()
-        .min_w(0.0)
-        .fill(look.theme.card)
-        .child(strip(app, on, look, start, frame.buttons))
-        .child(page);
+    let panel = col().key("board-panel").w_full().h_full().min_w(0.0);
+    let panel = look.theme.beside.under(panel).child(strip(app, on, look, start, frame.buttons)).child(page);
     // The list, which says what went wrong otherwise, is out of sight then.
     if alone {
         return panel.children(crate::trouble::banner(app, look, wide, false));
@@ -132,8 +126,10 @@ fn strip(app: &App, on: On, look: &Look, start: f32, buttons: f32) -> El {
     } else {
         (&icons::MAXIMIZE_2, texts.maximize_panel)
     };
-    let size =
-        Button::sign(glyph, said).ink(ink).build(look, move |app: &mut App| app.desk_mut(on).large = !large);
+    let size = Button::sign(glyph, said).ink(ink).build(look, move |app: &mut App| {
+        app.desk_mut(on).large = !large;
+        app.look_at_kinds();
+    });
     let away = Button::sign(&icons::PANEL_RIGHT, texts.close_panel).ink(ink).on(true);
     row()
         .key("strip")
@@ -188,11 +184,11 @@ pub fn section(
         .pr(SIDE)
         .gap(4.0)
         .center_y()
-        .sticky_top(0.0)
-        .fill(look.theme.card)
         .hover_group()
         .child(turn)
         .children(acts);
+    // Over a picture nothing hides what scrolls below it, so it goes along there.
+    let head = if look.theme.scene.is_some() { head } else { head.sticky_top(0.0).fill(look.theme.card) };
     let body = open.then(|| col().key("body").w_full().px(SIDE).pb(SIDE).children(body()));
     col().key(part).w_full().child(head).children(body)
 }

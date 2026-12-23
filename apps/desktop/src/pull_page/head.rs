@@ -6,16 +6,18 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{Placement, Popover};
 
-use super::{SIDE, actions, named, small, who};
+use super::{SIDE, actions, named, small, summary, who};
 use crate::app::App;
 use crate::desk::{Field, On, words};
 use crate::overview;
 use crate::pull::signs;
 use crate::pull_list::filters::face;
 use crate::pull_list::quick::Place;
+use crate::pull_list::row::headline;
 use crate::pull_list::{hints, order};
 
-const NAME: TextStyle = TextStyle::new(16.0, 600.0).lh(22.0);
+/// What the parts of the line below the name are further apart than lines of it.
+const APART: f32 = 10.0;
 const CODE: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
 
 pub fn head(
@@ -45,15 +47,19 @@ pub fn head(
         } else {
             title(pull, detail, look)
         };
-        col()
-            .key("about")
+        // What stands at the right says it otherwise.
+        let warns = !summary::has_rail(app, wide);
+        let facts = row()
+            .key("facts")
             .w_full()
-            .pt(4.0)
-            .px(SIDE)
-            .pb(SIDE)
-            .child(title)
-            .child(meta(app, pull, look).mt(8.0))
-            .child(branches(app, pull, detail, look, layer).mt(SIDE))
+            .min_h(20.0)
+            .gap(6.0)
+            .center_y()
+            .flex_wrap()
+            .child(meta(app, pull, look).mr(APART))
+            .children(branches(app, pull, detail.filter(|_| warns), look, layer).map(|it| it.mr(APART)))
+            .child(size_of(app, pull, detail.filter(|_| warns), look));
+        col().key("about").w_full().pt(8.0).px(SIDE).pb(12.0).gap(10.0).child(title).child(facts)
     };
     col().key("head").w_full().child(above).child(body)
 }
@@ -99,9 +105,8 @@ fn crumbs(pull: &Pull, look: &Look) -> El {
 
 /// What stands there once the name is out of sight.
 fn short(pull: &Pull, look: &Look) -> El {
-    let t = &look.theme.t;
     let number = text(format!("#{}", pull.number)).key("number").font(font::SMALL_MEDIUM);
-    let title = text(pull.title.clone()).key("title").font(font::SMALL_MEDIUM).color(t.foreground);
+    let title = headline(&pull.title, font::SMALL_MEDIUM, look).key("title");
     row()
         .key("where")
         .min_w(0.0)
@@ -115,7 +120,7 @@ fn short(pull: &Pull, look: &Look) -> El {
 }
 
 fn title(pull: &Pull, detail: Option<&PullDetail>, look: &Look) -> El {
-    let name = text(pull.title.clone()).key("name").font(NAME).color(look.theme.t.foreground);
+    let name = headline(&pull.title, font::DIALOG, look).key("name").role("heading");
     let whole = pull.title.clone();
     let edit = detail.is_some_and(|it| it.can.edit).then(|| {
         words::pencil(look, look.texts.edit_title, move |app: &mut App, tx: &mut Tx| {
@@ -126,12 +131,11 @@ fn title(pull: &Pull, detail: Option<&PullDetail>, look: &Look) -> El {
     row()
         .key("title")
         .w_full()
-        .min_h(24.0)
         .gap(4.0)
-        .center_y()
+        .items_start()
         .hover_group()
-        .child(name.role("heading").truncate().shrink())
-        .children(edit)
+        .child(name.wrap().wrap_anywhere().selectable(true).shrink())
+        .children(edit.map(|it| it.mt(2.0)))
 }
 
 fn dot(look: &Look) -> El {
@@ -144,24 +148,18 @@ fn meta(app: &App, pull: &Pull, look: &Look) -> El {
     let author = who(&pull.author);
     let name = text(author.to_owned()).key("author").font(font::SMALL_MEDIUM).color(t.foreground);
     let when = look.texts.pull_updated.replacen("{}", &overview::ago(pull.updated, app.now, look.texts), 1);
-    let command = command(pull)
-        .map(|it| copied(app, look, "command", &it, look.texts.copy_checkout, t.muted_foreground).shrink());
     row()
         .key("meta")
-        .w_full()
-        .min_h(20.0)
         .gap(6.0)
         .center_y()
         .child(face(look, author, 16.0))
         .child(name.truncate().shrink())
         .child(dot(look))
         .child(small(when, t.muted_foreground).key("updated"))
-        .child(spacer())
-        .children(command)
 }
 
 /// The command that brings the branch of the pull request into a folder.
-fn command(pull: &Pull) -> Option<String> {
+pub fn command(pull: &Pull) -> Option<String> {
     let number = pull.number;
     let of = |part: &str| pull.url.contains(part);
     if of("/-/merge_requests/") {
@@ -199,25 +197,34 @@ pub fn copied(app: &App, look: &Look, key: &str, whole: &str, said: &str, color:
         .on_press(move |app: &mut App, tx: &mut Tx| app.copy_from_pull(copy.clone(), tx))
 }
 
-fn branches(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, layer: &mut Vec<El>) -> El {
-    let t = &look.theme.t;
-    let faint = |share: f32| t.muted_foreground.alpha(t.muted_foreground.a * share);
-    let known = !pull.branch.is_empty();
-    let base = text(pull.base.clone()).key("base").font(CODE).color(faint(0.7)).truncate().max_w(240.0);
-    let arrow = icon(&icons::ARROW_LEFT, 14.0).color(faint(0.42)).label(look.texts.receives_from);
-    let head = copied(app, look, "head", &pull.branch, look.texts.copy_branch, faint(0.7)).ml(-0.5).shrink();
-    row()
-        .key("branches")
-        .w_full()
-        .min_h(20.0)
-        .gap(6.0)
-        .center_y()
-        .children(known.then_some(base.help(pull.base.clone())))
-        .children(behind(app, pull, detail, look, layer))
-        .children(known.then_some(arrow.key("arrow")))
-        .children(known.then_some(head))
-        .child(spacer())
-        .child(size_of(app, pull, detail, look))
+/// Where it goes, and where it comes from.
+fn branches(
+    app: &App,
+    pull: &Pull,
+    detail: Option<&PullDetail>,
+    look: &Look,
+    layer: &mut Vec<El>,
+) -> Option<El> {
+    if pull.branch.is_empty() {
+        return None;
+    }
+    let muted = look.theme.t.muted_foreground;
+    let base = text(pull.base.clone()).key("base").font(CODE).color(muted).truncate().max_w(240.0);
+    let arrow = icon(&icons::ARROW_LEFT, 14.0).color(muted.alpha(muted.a * 0.6));
+    let head = copied(app, look, "head", &pull.branch, look.texts.copy_branch, muted).mx(-4.0).shrink();
+    let sign = icon(&icons::TRIANGLE_ALERT, 14.0).color(look.theme.t.warning).a11y_hidden();
+    let warning = row().size(size::TARGET, size::TARGET).my(-2.0).center().child(sign);
+    Some(
+        row()
+            .key("branches")
+            .min_w(0.0)
+            .gap(6.0)
+            .center_y()
+            .child(base.help(pull.base.clone()))
+            .children(detail.and_then(|it| behind(app, pull, it, look, warning, layer)))
+            .child(arrow.key("arrow").label(look.texts.receives_from))
+            .child(head),
+    )
 }
 
 /// How many files and lines it changes.
@@ -247,12 +254,13 @@ fn size_of(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look) -> 
     row().key("size").gap(8.0).center_y().children(files).child(lines)
 }
 
-/// Says that the base went on since, and brings the branch up to it.
-fn behind(
+/// Says that the base went on since, and brings the branch up to it once `trigger` is pressed.
+pub fn behind(
     app: &App,
     pull: &Pull,
-    detail: Option<&PullDetail>,
+    detail: &PullDetail,
     look: &Look,
+    trigger: El,
     layer: &mut Vec<El>,
 ) -> Option<El> {
     let lags = |it: &&MergeBox| match it.state {
@@ -261,7 +269,7 @@ fn behind(
         MergeState::Behind => true,
         _ => it.behind.is_some_and(|it| it > 0),
     };
-    let merge = detail?.merge.as_deref().filter(lags)?;
+    let merge = detail.merge.as_deref().filter(lags)?;
     if !matches!(pull.state, PullState::Open | PullState::Draft) {
         return None;
     }
@@ -271,18 +279,14 @@ fn behind(
         _ => texts.merge_behind.to_owned(),
     };
     let said = said.replacen("{base}", &pull.base, 1);
-    let trigger = row()
+    let trigger = trigger
         .key("behind")
-        .size(size::TARGET, size::TARGET)
-        .my(-2.0)
-        .center()
         .radius(size::SMALL_RADIUS)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(said.clone())
         .focusable(true)
         .focus_ring(2.0, 0.0, look.focus)
-        .child(icon(&icons::TRIANGLE_ALERT, 14.0).color(t.warning).a11y_hidden())
         .on_press(|app: &mut App| app.pulls.behind = !app.pulls.behind);
     let busy = app.pulls.merging.is_some();
     let way = |words, key: &'static str, act| {
@@ -299,8 +303,8 @@ fn behind(
     let rebase =
         merge.can_rebase.then(|| way(texts.update_by_rebase, "update-by-rebase", MergeAct::UpdateByRebase));
     let can = update.is_some() || rebase.is_some();
-    let ways =
-        can.then(|| row().key("ways").w_full().gap(6.0).wrap().mt(8.0).children(update).children(rebase));
+    let ways = can
+        .then(|| row().key("ways").w_full().gap(6.0).flex_wrap().mt(8.0).children(update).children(rebase));
     let clean = small(texts.merges_cleanly, t.muted_foreground).wrap();
     let body = col()
         .key("behind-body")

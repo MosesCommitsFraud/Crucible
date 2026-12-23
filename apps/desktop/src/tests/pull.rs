@@ -111,9 +111,12 @@ fn the_head_of_a_pull_request_copies_its_branch_and_what_checks_it_out() {
     let clipboard = rune::clipboard::memory();
     let mut window = shown("harbor-pull");
     window.rt.use_clipboard(&clipboard);
-    window.click("/about/branches/head");
+    window.click("/facts/branches/head");
     assert_eq!(clipboard.text().unwrap().as_str(), "chore/node-24");
-    window.click("/about/meta/command");
+    window.click("/pull-more-trigger");
+    window.settle();
+    window.click_text(texts().copy_checkout);
+    window.settle();
     assert_eq!(clipboard.text().unwrap().as_str(), "gh pr checkout 17");
     window.click("/pull-more-trigger");
     window.settle();
@@ -163,7 +166,7 @@ fn a_review_of_a_pull_request_is_written_beside_its_changes() {
 #[test]
 fn nobody_decides_about_their_own_pull_request() {
     let mut window = shown("harbor-pull-comment");
-    window.click("/composer-mode-1");
+    window.click("/pull-composer-trigger");
     window.settle();
     assert!(window.shows(texts().review_own) && count(&window, "/pull-verdict-trigger") == 0);
 }
@@ -172,7 +175,7 @@ fn nobody_decides_about_their_own_pull_request() {
 fn a_comment_is_written_and_may_close_the_pull_request() {
     let texts = texts();
     let mut window = shown("harbor-pull");
-    window.click("/pull-composer-trigger");
+    window.click("/pull-comment-field");
     window.settle();
     window.press(Key::Text("Not needed any more.".into()));
     window.settle();
@@ -563,4 +566,69 @@ fn what_was_put_beside_a_pull_request_is_read_a_page_at_a_time() {
 
     // Elsewhere there are none, and no tab for them.
     assert!(!shown("harbor-pull").shows(texts.pull_artifacts));
+}
+
+#[test]
+fn what_belongs_to_a_pull_request_stands_at_its_right_once_there_is_room() {
+    let texts = texts();
+    let mut window = shown("harbor-pull-busy");
+    // Beside the list there is no room for it, so it stands above what was said.
+    assert_eq!((count(&window, "/sides/rail"), count(&window, "/about/reviewers")), (0, 1));
+    window.click("/strip/size");
+    window.settle();
+    assert_eq!((count(&window, "/sides/rail"), count(&window, "/about/reviewers")), (1, 0));
+    assert!(window.shows(texts.ready_to_merge) && window.shows(texts.up_to_date));
+    assert!(window.shows(texts.kind_tests) && window.shows("area:payments"));
+    // It stays where it is while the talk beside it scrolls.
+    let top = |window: &Window| window.rect("the rail", |it| it.path.ends_with("/rail/reviewers"))[1];
+    let head = |window: &Window| window.rect("the tabs", |it| it.path.ends_with("/pull-page/tabs"))[1];
+    let before = top(&window) - head(&window);
+    window.rt.wheel(600.0, 500.0, -600.0);
+    window.settle();
+    assert!((top(&window) - head(&window) - before).abs() < 0.5);
+    window.press_on("the checks", |it| {
+        it.path.ends_with("/rail/changes/checks") || it.path.ends_with("/checks") && it.role == "button"
+    });
+    window.settle();
+    assert_eq!(window.rt.state.pulls.tab, PullTab::Checks);
+    assert_eq!(count(&window, "/sides/rail"), 0);
+}
+
+#[test]
+fn what_failed_is_named_at_the_right_and_the_branch_is_brought_up_to_date() {
+    let texts = texts();
+    let mut window = shown("harbor-pull-busy-failing");
+    assert!(!window.shows(texts.ready_to_merge));
+    let failed = |window: &Window| {
+        window
+            .rt
+            .elements()
+            .iter()
+            .filter(|it| it.path.contains("/failed-") && it.path.ends_with("/show"))
+            .count()
+    };
+    assert_eq!(failed(&window), 2);
+    window.click("/pull-behind-trigger");
+    window.settle();
+    assert!(window.shows(texts.update_branch));
+}
+
+#[test]
+fn what_happened_stands_between_the_comments() {
+    let texts = texts();
+    let mut window = shown("harbor-pull-busy-large");
+    assert!(window.shows(texts.opened_this) && window.shows(&(texts.commits_added)(2)));
+    let tops = |window: &Window| {
+        let elements = window.rt.elements();
+        let of = |part: &str| elements.iter().find(|it| it.path.ends_with(part)).map(|it| it.rect[1]);
+        (of("/list/opened"), of("/list/card-c1"))
+    };
+    let (opened, first) = tops(&window);
+    assert!(opened.unwrap() < first.unwrap(), "the oldest is first");
+    window.click("/comments/head/order");
+    window.settle();
+    window.rt.wheel(600.0, 500.0, -3_000.0);
+    window.settle();
+    let (opened, first) = tops(&window);
+    assert!(opened.unwrap() > first.unwrap());
 }

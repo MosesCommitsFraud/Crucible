@@ -1,28 +1,34 @@
 //! The page around the list: the search, the filters, and what stands there while there is nothing to list.
 
-use crucible_kit::{Button, EMPTY, Kind, Look, Size, centered, separator, spinner, well};
+use crucible_kit::{Button, EMPTY, Kind, Look, Segments, Size, centered, spinner};
+use crucible_proto::LinkKey;
 use crucible_theme::{font, icons, size};
 use rune::{
-    Color, El, Key, KeyEvent, LineCap, LoopSpec, Path, ScrollSpec, Shape, TextEdit, Tx, canvas_with, col, el,
-    icon, row, spacer, text,
+    Color, Cursor, El, Key, KeyEvent, LineCap, LoopSpec, Path, ScrollSpec, Shape, TextEdit, Tx, canvas_with,
+    col, el, icon, row, spacer, text,
 };
 use rune_kit::TextInput;
 
-use super::order::{Group, Kind as Why};
+use super::order::{Entry, Group, Kind as Why, Part, place};
 use super::{MOST, STEP, Shown, filters, row as rows};
 use crate::app::App;
 use crate::reason;
 use crate::views;
 use crate::way::Board;
 
-/// Between the page and the edges of its place, and how wide it gets.
-pub const SIDE: f32 = 30.0;
+/// Between the page and the edges of its place, also where there is little room.
+const SIDE: f32 = 30.0;
+const CLOSE: f32 = 16.0;
+/// How wide the page gets.
 pub const WIDEST: f32 = 1164.0;
-/// Below this width the search has a line of its own.
-pub const NARROW: f32 = 512.0;
+/// Below this width the search has a line of its own, and how wide it gets with the buttons beside it.
+const NARROW: f32 = 672.0;
+const SEARCHES: f32 = 384.0;
 /// The field of the search on the page, and the one in the bar above it.
 pub const SEARCH: &str = "pulls-search";
 const ABOVE: &str = "pulls-search-above";
+/// How high the search is.
+const HIGH: f32 = 28.0;
 /// How far the list is scrolled when the bar above it takes over.
 const TURN: f32 = 58.0;
 
@@ -55,6 +61,11 @@ impl App {
     }
 }
 
+/// The space beside the list on a page this wide.
+pub fn side(room: f32) -> f32 {
+    if room < 512.0 { CLOSE } else { SIDE }
+}
+
 /// `room` is how wide the page is.
 pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El> {
     if app.board != Some(Board::Pulls) {
@@ -78,9 +89,11 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El
     } else if nothing {
         none(app, look, &words, shown.more)
     } else {
-        let wide = room.min(WIDEST) - 2.0 * SIDE;
-        let groups = shown.groups.iter().map(|it| group(app, it, &words, wide, look));
-        col().key("groups").w_full().gap(12.0).children(groups)
+        let wide = room.min(WIDEST) - 2.0 * side(room);
+        let several = are_several(shown.groups.iter().flat_map(|it| &it.entries));
+        let alone = shown.groups.len() == 1;
+        let groups = shown.groups.iter().map(|it| group(app, it, alone, (&words, several, wide), look));
+        col().key("groups").w_full().gap(8.0).children(groups)
     };
     let old = failed
         .filter(|_| !nothing)
@@ -89,10 +102,10 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El
         .key("middle")
         .w_full()
         .max_w(WIDEST)
-        .px(SIDE)
-        .pt(24.0)
+        .px(side(room))
+        .pt(16.0)
         .pb(48.0)
-        .gap(16.0)
+        .gap(20.0)
         .child(bar)
         .child(list)
         .children(old)
@@ -130,7 +143,7 @@ impl Search<'_> {
             .plain()
             .label(self.label)
             .placeholder(self.example)
-            .text_style(font::UI)
+            .text_style(font::SMALL)
             .width(None)
             .on_edit(edit)
             .on_change(move |app: &mut App, _| typed(app))
@@ -149,17 +162,38 @@ impl Search<'_> {
             .build(&look.theme.kit)
             .key(self.key);
         let sign = if self.busy {
-            spinner(look, size::ICON, t.foreground.alpha(0.8))
+            spinner(look, size::ICON, t.muted_foreground)
         } else {
-            icon(&icons::SEARCH, size::ICON).color(t.foreground.alpha(0.8)).a11y_hidden()
+            icon(&icons::SEARCH, size::ICON).color(t.muted_foreground).a11y_hidden()
         };
-        well(look)
+        let veil = |share: f32| t.foreground.alpha(t.foreground.a * share);
+        row()
             .key("search")
-            .h(34.0)
-            .pl(10.0)
-            .focus_within_ring(3.0, 0.0, t.ring.alpha(t.ring.a * 0.24))
+            .h(HIGH)
+            .pl(8.0)
+            .center_y()
+            .radius(size::CONTROL_RADIUS)
+            .fill(veil(0.035))
+            .hover(veil(0.06))
+            .focus_within_ring(1.0, 0.0, t.input)
             .child(sign)
             .child(row().key("text").ml(-5.0).grow(1.0).min_w(0.0).child(field))
+    }
+}
+
+/// The row above a list: whose they are, the search, and the signs beside it. `room` is how wide the list is.
+pub fn bar(tabs: El, search: El, signs: Vec<El>, room: f32) -> El {
+    let ends = row()
+        .key("ends")
+        .gap(8.0)
+        .center_y()
+        .child(search.w(0.0).grow(1.0))
+        .child(row().key("signs").gap(2.0).center_y().children(signs));
+    let tools = row().key("tools").w_full().center_y().flex_wrap().gap(8.0);
+    if room < NARROW {
+        tools.child(row().w_full().child(tabs)).child(ends.w_full())
+    } else {
+        tools.child(tabs).child(spacer()).child(ends.w(SEARCHES))
     }
 }
 
@@ -178,29 +212,29 @@ fn field(app: &App, key: &'static str, busy: bool, look: &Look) -> El {
 }
 
 fn tools(app: &App, look: &Look, room: f32, shown: &Shown, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
     let busy = shown.asking && !app.pull_list.wanted.words.is_empty();
     let search =
-        if app.searches_above() { el().key("search").h(34.0) } else { field(app, SEARCH, busy, look) };
-    let search = if room < NARROW { search.w_full() } else { search.w(0.0).grow(1.0) };
-    let again = (!app.pull_list.scrolled).then(|| again(app, Kind::Outline, Size::Usual, look));
-    row()
-        .key("tools")
-        .w_full()
-        .pb(1.0)
-        .gap(8.0)
-        .center_y()
-        .flex_wrap()
-        .child(search)
-        .child(filters::sort(app, look, layer))
-        .child(filters::menu(app, look, layer))
-        .child(views::menu::<super::Wanted>(app, look, layer))
-        .child(filters::host(app, look, layer))
-        .children(again)
+        if app.searches_above() { el().key("search").h(HIGH) } else { field(app, SEARCH, busy, look) };
+    let names = [texts.filter_all, texts.pulls_reviewing, texts.pulls_authored];
+    let at = Part::ALL.iter().position(|it| *it == app.pull_list.wanted.part);
+    let tabs = Segments::new("pulls-part", texts.filter_part, &names, at).quiet();
+    let tabs = tabs.build(look, |app: &mut App, at, _: &mut Tx| {
+        app.want_pulls(|page| page.part = Part::ALL[at]);
+    });
+    let again = (!app.pull_list.scrolled).then(|| again(app, look));
+    let signs = [
+        filters::sort(app, look, layer),
+        filters::menu(app, look, layer),
+        views::menu::<super::Wanted>(app, look, layer),
+    ];
+    bar(tabs, search, signs.into_iter().chain(again).collect(), room.min(WIDEST) - 2.0 * side(room))
 }
 
-fn again(app: &App, kind: Kind, size: Size, look: &Look) -> El {
+fn again(app: &App, look: &Look) -> El {
     let busy = app.pull_list.refreshing;
-    let sign = Button::sign(&icons::REFRESH, look.texts.refresh_pulls).kind(kind).size(size).enabled(!busy);
+    let sign = Button::sign(&icons::REFRESH, look.texts.refresh_pulls).kind(Kind::GhostMuted).size(Size::Sm);
+    let sign = sign.enabled(!busy);
     let sign = sign.build(look, App::refresh_pulls).key("again");
     if busy { sign.looping(LoopSpec::rotation(1.0)) } else { sign }
 }
@@ -221,54 +255,95 @@ pub fn at_end(app: &App, look: &Look) -> Option<El> {
         return None;
     }
     let search = if app.searches_above() {
-        field(app, ABOVE, false, look).h(28.0).w(224.0)
+        field(app, ABOVE, false, look).w(224.0)
     } else {
-        let sign = Button::sign(&icons::SEARCH, look.texts.search_pulls).kind(Kind::Ghost).size(Size::Sm);
+        let sign =
+            Button::sign(&icons::SEARCH, look.texts.search_pulls).kind(Kind::GhostMuted).size(Size::Sm);
         sign.build(look, App::search_pulls).key("search-pulls")
     };
-    let again = again(app, Kind::Ghost, Size::Sm, look);
+    let again = again(app, look);
     Some(row().key("tools-above").gap(6.0).center_y().child(search).child(again))
 }
 
-fn group(app: &App, group: &Group, words: &str, wide: f32, look: &Look) -> El {
-    let (muted, texts) = (look.theme.t.muted_foreground, look.texts);
-    let heading = match group.kind {
-        Why::Authored => Some((&icons::PEN_LINE, texts.pulls_authored)),
-        Why::Asked => Some((&icons::EYE, texts.review_requested)),
-        Why::Others => Some((&icons::USERS, texts.other_pulls)),
-        Why::Only => None,
+impl App {
+    /// Whether the lines below a heading are out of sight.
+    fn folds_pulls(&self, kind: Why) -> bool {
+        self.pull_list.folded.contains(&kind)
+    }
+
+    pub fn fold_pulls(&mut self, kind: Why) {
+        let folded = &mut self.pull_list.folded;
+        if !folded.remove(&kind) {
+            folded.insert(kind);
+        }
+    }
+}
+
+/// Whether they are of more than one repository.
+pub fn are_several<'a>(entries: impl IntoIterator<Item = &'a Entry<'a>>) -> bool {
+    let mut places = entries.into_iter().map(|it| place(&it.pull.url));
+    let first = places.next();
+    places.any(|it| Some(it) != first)
+}
+
+/// `alone` says that there is no other group, so that nothing is won by folding it.
+fn group(
+    app: &App,
+    group: &Group,
+    alone: bool,
+    (words, several, room): (&str, bool, f32),
+    look: &Look,
+) -> El {
+    let texts = look.texts;
+    let kind = group.kind;
+    let name = match kind {
+        Why::Authored => Some(texts.pulls_authored),
+        Why::Asked => Some(texts.review_requested),
+        Why::Others if !alone => Some(texts.other_pulls),
+        Why::Others | Why::Only => None,
     };
-    let heading = heading.map(|(glyph, name)| {
-        let ink = |share: f32| muted.alpha(muted.a * share);
-        let count =
-            text(group.entries.len().to_string()).key("count").font(font::SMALL_MEDIUM).color(ink(0.5));
-        row()
-            .key("heading")
-            .w_full()
-            .px(12.0)
-            .pb(4.0)
-            .gap(8.0)
-            .center_y()
-            .child(icon(glyph, 14.0).color(ink(0.7)).a11y_hidden())
-            .child(text(name).key("name").font(font::SMALL_MEDIUM).color(ink(0.7)).role("heading"))
-            .child(count)
-            .child(row().grow(1.0).child(separator(look)))
+    let open = alone || !app.folds_pulls(kind);
+    let heading = name.map(|name| heading(name, group.entries.len(), (!alone).then_some(open), kind, look));
+    let lines = open.then(|| lines(&group.entries, words, (kind, several, room), look));
+    col().key(format!("{kind:?}")).w_full().children(heading).children(lines)
+}
+
+/// The lines of these pull requests, of which only those in sight are drawn.
+pub fn lines(entries: &[Entry], words: &str, (under, several, room): (Why, bool, f32), look: &Look) -> El {
+    let key = |it: &Entry| LinkKey { project: it.project, issue: false, number: it.pull.number };
+    let words = words.to_owned();
+    rows::lines(entries.iter().map(key).collect(), look, move |app: &App, key, look: &Look| {
+        let pull = app.pull_list.pull(key.project, key.number)?;
+        let shows = rows::Shows { words: &words, under, several, room };
+        Some(rows::line(app, &Entry { project: key.project, pull }, shows, look))
+    })
+}
+
+/// The name of a group with how many there are, which folds it if `open` says whether it is.
+fn heading(name: &str, count: usize, open: Option<bool>, kind: Why, look: &Look) -> El {
+    let t = &look.theme.t;
+    let faint = t.muted_foreground.alpha(t.muted_foreground.a * 0.6);
+    let title = text(name.to_owned()).key("name").font(font::SMALL_MEDIUM).color(t.muted_foreground);
+    let count = text(count.to_string()).key("count").font(font::even(font::SMALL)).color(faint);
+    let line = row().key("heading").h(32.0).px(12.0).gap(8.0).center_y().radius(6.0);
+    let line = line.child(title.group_color(t.foreground)).child(count);
+    let Some(open) = open else { return line.role("heading") };
+    let arrow = canvas_with(move |_, _| {
+        let corners =
+            if open { [[1.0, 2.5], [8.0, 2.5], [4.5, 7.0]] } else { [[2.5, 1.0], [7.0, 4.5], [2.5, 8.0]] };
+        let path = Path::new().move_to(corners[0]).line_to(corners[1]).line_to(corners[2]).close();
+        Shape::new().fill_path(&path, faint)
     });
-    let wide = (wide, is_narrow(wide + 2.0 * SIDE));
-    let lines = group.entries.iter().map(|it| rows::line(app, it, words, wide, look));
-    let lines = apart(lines, look);
-    col().key(format!("{:?}", group.kind)).w_full().children(heading).children(lines)
-}
-
-/// Whether the title of a line gets a line of its own in a list as wide as `room`.
-pub fn is_narrow(room: f32) -> bool {
-    room < 448.0
-}
-
-/// The lines of a list with a rule between two of them.
-pub fn apart(lines: impl Iterator<Item = El>, look: &Look) -> Vec<El> {
-    let rule = |at: usize| (at > 0).then(|| separator(look).key(format!("rule-{at}")));
-    lines.enumerate().flat_map(|(at, line)| rule(at).into_iter().chain([line])).collect()
+    let arrow = arrow.key("arrow").size(9.0, 9.0).a11y_hidden();
+    line.hover_group()
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(name.to_owned())
+        .expanded(open)
+        .focusable(true)
+        .focus_ring(1.0, -1.0, look.focus)
+        .child(arrow)
+        .on_press(move |app: &mut App| app.fold_pulls(kind))
 }
 
 /// What is looked for, cut where it is long.
@@ -281,30 +356,26 @@ fn short(words: &str) -> String {
 
 pub fn ghosts(look: &Look, lines: usize, said: &str) -> El {
     const TITLES: [f32; 7] = [0.6, 0.4, 0.5, 2.0 / 3.0, 0.4, 0.6, 0.5];
-    const ABOUT: [f32; 7] = [0.4, 1.0 / 3.0, 0.4, 0.25, 1.0 / 3.0, 0.4, 1.0 / 3.0];
     let muted = look.theme.t.muted_foreground;
     let bar = |high: f32| el().h(high).radius(size::SMALL_RADIUS).fill(muted.alpha(muted.a * 0.15));
-    let part = |high: f32, share: f32| {
-        // What is left of the line stays empty.
-        row().w_full().child(bar(high).w(0.0).grow(share)).child(el().w(0.0).grow(1.0 - share))
-    };
     let line = |at: usize| {
-        let words = col().grow(1.0).min_w(0.0).gap(6.0);
-        let words = words.child(part(16.0, TITLES[at % 7])).child(part(14.0, ABOUT[at % 7]));
+        // What is left of the line stays empty.
+        let title = row().w(0.0).grow(1.0).child(bar(12.0).w(0.0).grow(TITLES[at % 7]));
+        let title = title.child(el().w(0.0).grow(1.0 - TITLES[at % 7]));
         row()
             .key(format!("ghost-{at}"))
             .w_full()
+            .h(36.0)
             .px(12.0)
-            .py(10.0)
-            .gap(8.0)
+            .gap(12.0)
             .center_y()
             .child(bar(16.0).w(16.0).radius(8.0))
-            .child(words)
-            .child(col().items_end().gap(6.0).child(bar(12.0).w(48.0)).child(bar(12.0).w(64.0)))
+            .child(title)
+            .child(bar(12.0).w(48.0))
     };
-    let said = text(said.to_owned()).key("said").font(font::SMALL_MEDIUM).color(muted);
+    let said = text(said.to_owned()).key("said").font(font::SMALL).color(muted);
     let pulse = LoopSpec::opacity(2.0, 0.0, 0.5, 1.0);
-    let lines = col().key("lines").w_full().gap(2.0).looping(pulse).children((0..lines).map(line));
+    let lines = col().key("lines").w_full().looping(pulse).children((0..lines).map(line));
     col()
         .key("ghosts")
         .w_full()
@@ -402,7 +473,7 @@ fn none(app: &App, look: &Look, words: &str, more: bool) -> El {
         let buttons = vec![clear.key("clear"), check_again(app, look)];
         return empty(look, &title, texts.nothing_matches_why, buttons);
     }
-    let filtered = app.pull_list.wanted.filters() > 0 || !app.pull_list.wanted.words.trim().is_empty();
+    let filtered = app.pull_list.wanted.is_narrowed() || !app.pull_list.wanted.words.trim().is_empty();
     let (title, said) = if filtered {
         (texts.nothing_filtered, texts.nothing_filtered_why)
     } else {

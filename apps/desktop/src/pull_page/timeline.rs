@@ -7,7 +7,7 @@ use rune::{Color, Cursor, El, Icon, TextStyle, Tx, col, el, icon, row, spacer, t
 
 use super::people::{approvals, decision, decision_words, newest_commit};
 use super::remarks::{self, Outcome, Said};
-use super::{SIDE, line, scrolls, small, summary, who};
+use super::{SIDE, activity, line, scrolls, small, summary, who};
 use crate::app::App;
 use crate::desk::reactions::reactions;
 use crate::desk::{On, words};
@@ -119,7 +119,7 @@ fn event(key: String, mark: El, body: El) -> El {
 
 /// The sign on the line, so far down, or in the middle of its row.
 fn mark(top: Option<f32>, inner: El, look: &Look) -> El {
-    let ground = row().size(MARK, MARK).center().fill(look.theme.card).child(inner);
+    let ground = row().size(MARK, MARK).radius(MARK / 2.0).center().fill(look.theme.card).child(inner);
     match top {
         Some(top) => ground.key("mark").absolute(0.0, top),
         None => col().key("mark").absolute(0.0, 0.0).h_full().justify_center().child(ground),
@@ -217,7 +217,7 @@ fn to_host(it: &Remark, look: &Look) -> Option<El> {
 fn verdict(app: &App, it: &Remark, outcome: Outcome, stale: bool, look: &Look, layer: &mut Vec<El>) -> El {
     let muted = look.theme.t.muted_foreground;
     let color = if stale { muted.alpha(muted.a * 0.7) } else { outcome.color(look) };
-    let said = text(outcome.words(look).to_lowercase()).key("outcome").font(font::SMALL_MEDIUM).color(color);
+    let said = text(outcome.did(look)).key("outcome").font(font::SMALL_MEDIUM).color(color);
     let said = if stale { said.label(outcome.stale(look)).help(outcome.stale(look)) } else { said };
     let above = row().key("above").w_full().gap(6.0).center_y().child(name(&it.author, look)).child(said);
     let words = col().key("words").grow(1.0).w(0.0).gap(2.0).child(above).child(when(app, it.at, TINY, look));
@@ -438,7 +438,7 @@ pub fn counts(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, room: f3
         }
         None => None,
     };
-    let named = COUNTS + summary::order_wide(app.pulls.oldest_event, look);
+    let named = COUNTS + activity::order_wide(app.pulls.oldest_event, look);
     // What the reviews come to is left out first.
     let decided = decided.filter(|it| room >= named + DOT + it.1);
     let dot = || text("·").font(TINY).color(muted.alpha(muted.a * 0.5)).a11y_hidden();
@@ -460,7 +460,7 @@ pub fn counts(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, room: f3
             .children(decided.map(|it| row().key("decided").gap(6.0).center_y().child(dot()).child(it.0)))
     });
     let words = [texts.show_oldest_activity, texts.show_newest_activity];
-    let order = summary::order(app.pulls.oldest_event, room >= named, words, look, |app| {
+    let order = activity::order(app.pulls.oldest_event, room >= named, words, look, |app| {
         app.pulls.oldest_event = !app.pulls.oldest_event;
     });
     row().key("beside").gap(8.0).center_y().children(counts).child(order)

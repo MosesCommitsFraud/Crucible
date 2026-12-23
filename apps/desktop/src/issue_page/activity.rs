@@ -3,20 +3,18 @@
 use crucible_kit::Look;
 use crucible_proto::{Happened, Issue, IssueDetail, IssueEvent, Remark, Time};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, KeyEvent, Tx, col, row, text};
+use rune::{Cursor, El, KeyEvent, Tx, col, row, spacer, text};
 use rune_kit::TextArea;
 
-use super::head::{dotted, person};
+use super::head::person;
 use crate::app::App;
-use crate::desk::panel::{line, section, small};
+use crate::desk::panel::{section, small, who};
 use crate::desk::reactions::reactions;
-use crate::desk::{On, words};
+use crate::desk::{On, talk, words};
+use crate::issue_list::row::sign;
 use crate::overview;
 
 const FIELD: &str = "issue-comment-field";
-/// The space around the field, as below the chat.
-const AROUND: f32 = 12.0;
-const BELOW: f32 = 20.0;
 
 enum Item<'a> {
     Said(&'a Remark),
@@ -86,47 +84,47 @@ fn comment(app: &App, at: usize, it: &Remark, look: &Look, layer: &mut Vec<El>) 
     let key = if it.id.is_empty() { at.to_string() } else { it.id.clone() };
     // The words cannot be changed here, whoever wrote them.
     let said = Remark { id: key.clone(), can_edit: false, ..it.clone() };
-    let felt = reactions(app, On::Issue, it, look, layer);
-    let felt = felt.map(|it| row().key("felt").w_full().child(it));
-    col()
-        .key(format!("comment-{key}"))
-        .w_full()
-        .padding(13.0)
-        .gap(8.0)
-        .radius(size::CONTROL_RADIUS)
-        .border(1.0, line(look))
-        .role("article")
-        .child(dotted(vec![person(&it.author, look), when], look).key("who").min_h(16.0))
-        .children(words::words(app, On::Issue, &said, look))
-        .children(felt)
+    let who = row().key("who").min_w(0.0).shrink().h(24.0).gap(8.0).center_y();
+    let head = talk::card_head(look)
+        .center_y()
+        .child(who.child(person(&it.author, look)).child(when))
+        .child(spacer())
+        .children(reactions(app, On::Issue, it, look, layer));
+    let words = words::words(app, On::Issue, &said, look);
+    let words = words.map(|it| col().key("body").w_full().px(12.0).py(12.0).child(it));
+    talk::card(format!("comment-{key}"), look).child(head).children(words)
 }
 
 fn event(app: &App, at: usize, it: &IssueEvent, look: &Look) -> El {
     let (muted, texts) = (look.theme.t.muted_foreground, look.texts);
-    let words = match it.kind {
-        Happened::Closed if it.what.is_empty() => texts.event_closed,
-        Happened::Closed => texts.event_closed_as,
-        Happened::Reopened => texts.event_reopened,
-        Happened::Labeled => texts.event_labeled,
-        Happened::Unlabeled => texts.event_unlabeled,
-        Happened::Assigned => texts.event_assigned,
-        Happened::Unassigned => texts.event_unassigned,
-        Happened::Renamed => texts.event_renamed,
-        Happened::Referenced => texts.event_referenced,
+    let closed = |closed| {
+        let (glyph, color, _) = sign(&Issue { closed, ..Issue::default() }, look);
+        (glyph, color)
     };
-    let said = match (&it.url, words.split_once("{}")) {
+    let (words, (glyph, color)) = match it.kind {
+        Happened::Closed if it.what.is_empty() => (texts.event_closed, closed(true)),
+        Happened::Closed => (texts.event_closed_as, closed(true)),
+        Happened::Reopened => (texts.event_reopened, closed(false)),
+        Happened::Labeled => (texts.event_labeled, (&icons::TAG, muted)),
+        Happened::Unlabeled => (texts.event_unlabeled, (&icons::TAG, muted)),
+        Happened::Assigned => (texts.event_assigned, (&icons::USER_CHECK, muted)),
+        Happened::Unassigned => (texts.event_unassigned, (&icons::USER_CHECK, muted)),
+        Happened::Renamed => (texts.event_renamed, (&icons::PENCIL, muted)),
+        Happened::Referenced => (texts.event_referenced, (&icons::LINK_2, muted)),
+    };
+    let did = match (&it.url, words.split_once("{}")) {
         (Some(url), Some((before, after))) => row()
-            .key("said")
+            .min_w(0.0)
+            .shrink()
             .gap(4.0)
             .center_y()
             .children((!before.is_empty()).then(|| small(before.trim_end(), muted).key("before")))
             .child(link("source", it.what.clone(), url.clone(), look))
             .children((!after.is_empty()).then(|| small(after.trim_start(), muted).key("after"))),
-        _ => small(words.replacen("{}", &it.what, 1), muted).key("said").wrap().shrink(),
+        _ => talk::did(words.replacen("{}", &it.what, 1), look),
     };
-    let when = small(overview::ago(it.at, app.now, texts), muted).key("when");
-    let line = dotted(vec![person(&it.by, look), said, when], look);
-    line.key(format!("event-{at}")).min_h(16.0).px(4.0)
+    let sign = talk::sign(glyph, color);
+    talk::happened(app, format!("event-{at}"), sign, who(&it.by), did, it.at, look)
 }
 
 /// The field for a comment, below everything.
@@ -153,9 +151,6 @@ pub fn composer(app: &App, look: &Look) -> El {
         .key(FIELD);
     let said = if sending { texts.posting } else { texts.comment_send };
     let send = crate::composer::send(look, (said, &icons::ARROW_UP), can, App::send_issue_comment);
-    let face = crate::composer::face(look, false)
-        .key("face")
-        .child(row().w_full().min_h(39.0).px(5.0).pt(3.0).child(field.grow(1.0)))
-        .child(row().w_full().px(9.0).pb(9.0).justify_end().child(send));
-    col().key("issue-composer").w_full().px(AROUND).pb(BELOW).child(face)
+    let unfolded = app.issues.comment.focused || !app.issues.comment.text.trim().is_empty();
+    talk::dock("issue-composer", field, row().child(send), unfolded, look)
 }

@@ -198,7 +198,9 @@ priv fn Reading.open(mut r: Reading, folder: str, now: u64) needs { std.sys.Fs }
             asked: it.asked.to_u32(), key: it.key, at: it.at, tokens, speed, cost: it.cost,
         })
     }
-    let places = try { std.json.decode<Places>(std.sys.Fs.read_text("$folder\\$PLACES")?)? } catch { _ => Places { readers: 0, kept: 0, files: std.Map.new() } }
+    let places = try { std.json.decode<Places>(std.sys.Fs.read_text("$folder\\$PLACES")?)? } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => Places { readers: 0, kept: 0, files: std.Map.new() }
+    }
     if !cut && places.readers == READERS && places.kept <= text.len() {
         r.known = places.files
         r.known.retain { _, it => r.allowed.get_cloned(it.account) == Option.Some(true) }

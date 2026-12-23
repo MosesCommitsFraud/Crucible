@@ -31,6 +31,8 @@ pub struct Common {
     pub machines: std.sync.Mutex<crucibled.machines.Machines>,
     /// Errands that a machine or a command on it may hold up for minutes.
     pub afar: std.sync.Channel<crucibled.errands.Errand>,
+    /// Who does all that.
+    pub crew: crucibled.crew.Crew,
     /// What Ollama downloads now.
     pub pulling: std.sync.Mutex<Option<crucibled.local.Pulling>>,
     pub llama: crucibled.llama.Llama,
@@ -146,6 +148,7 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
         signing: std.sync.Mutex.new(crucibled.mcp.Signing.new()),
         machines: std.sync.Mutex.new(crucibled.machines.open(folder)),
         afar: std.sync.Channel.new<crucibled.errands.Errand>(0),
+        crew: crucibled.crew.Crew.new(),
         questions: std.sync.Channel.new<Question>(0),
         answers: std.sync.Channel.new<Answer>(0),
         stored: std.sync.Mutex.new(crucibled.storage.Stored.new()),
@@ -166,9 +169,10 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
 }
 
 pub fn Common.close(move c: Common) {
-    let Common { machines, afar, secrets, asking, quotas, services, forge, listed, registry, installing, reading, signing, stored, cleaning, pulling, llama, strain, guides, clones, adding, installs, browser, granted, over, questions, answers, turn, .. } = move c
+    let Common { machines, afar, crew, secrets, asking, quotas, services, forge, listed, registry, installing, reading, signing, stored, cleaning, pulling, llama, strain, guides, clones, adding, installs, browser, granted, over, questions, answers, turn, .. } = move c
     let _ = std.sync.Mutex.into_inner(move machines)
     std.sync.Channel.release(move afar)
+    crucibled.crew.Crew.close(move crew)
     crucibled.browser.Browsers.close(move browser)
     let _ = std.sync.Mutex.into_inner(move secrets)
     let _ = std.sync.Mutex.into_inner(move asking)

@@ -47,6 +47,10 @@ priv const FIFTH: str = """
     UPDATE schema SET version = 5;
     """
 priv const VERSION: i64 = 5
+/// So many pages may be in the log before they are brought into the file, even while agents work.
+priv const LONGEST: u64 = 4000
+/// It is done when nothing was written for so many milliseconds.
+priv const REST: u64 = 2000
 /// How many events a client that comes back can catch up on. A few more may be there.
 priv const EVENT_WINDOW: u64 = 20_000
 priv const SPARE_EVENTS: u64 = 1000
@@ -59,6 +63,13 @@ pub linear struct Store {
     pub seq: u64,
     /// Up to this one, events were removed.
     priv gone: u64,
+    /// What follows is stored at once, see [[Store.gather_up]], and whether that has begun.
+    priv together: bool,
+    priv begun: bool,
+    /// When something was last written that is only in the log so far.
+    priv written: Option<u64>,
+    /// The file has to stay as it is.
+    priv still: bool,
     /// How often what was said was changed since the start.
     priv sorted: u64,
     /// The place of the last thing that was sorted in, of the threads that were asked about since the start.
@@ -127,7 +138,7 @@ pub fn Store.open(folder: str, now: u64) -> Store needs { std.sys.Fs } fails { T
         let found = if is_new { 0 } else { number(mut db, "SELECT version FROM schema")? }
         if found > VERSION { fail Trouble { why: "the database was written by a newer version (schema $found, this version knows $VERSION)", cause: .Newer } }
         // A power cut can lose the last moments, but never leaves half a transaction.
-        let _ = db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -2048;")?
+        let _ = db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -2048; PRAGMA wal_autocheckpoint = $LONGEST;")?
         if found < 1 { let _ = db.exec("BEGIN; $FIRST COMMIT;")? }
         if found < 2 { let _ = db.exec("BEGIN; $SECOND COMMIT;")? }
         if found < 3 { let _ = db.exec("BEGIN; $THIRD COMMIT;")? }
@@ -139,7 +150,7 @@ pub fn Store.open(folder: str, now: u64) -> Store needs { std.sys.Fs } fails { T
         forget_receipts(mut db, now)?
         let seq = number(mut db, "SELECT seq FROM events ORDER BY seq DESC LIMIT 1")?.to_u64()
         let first = if seq == 0 { 1 } else { number(mut db, "SELECT seq FROM events ORDER BY seq LIMIT 1")?.to_u64() }
-        Store { db: move db, seq, gone: first - 1, sorted: 0, last: std.Map.new() }
+        Store { db: move db, seq, gone: first - 1, together: false, begun: false, written: .None, still: false, sorted: 0, last: std.Map.new() }
     } catch {
         std.sys.IoError { kind, .. } => fail Trouble { why: "${kind}" },
         Trouble { why, cause } => fail Trouble { why, cause },
@@ -246,8 +257,20 @@ pub fn Store.mark(mut s: Store, made: crucibled.marks.Made) -> u64 needs { std.s
 /// Brings everything into the file and leaves it as it is from then on, or no more. What is written meanwhile is in the log
 /// beside it.
 pub fn Store.hold_still(mut s: Store, on: bool) needs { std.sys.Fs } fails { Trouble } {
-    let order = if on { "PRAGMA wal_autocheckpoint = 0; PRAGMA wal_checkpoint(TRUNCATE);" } else { "PRAGMA wal_autocheckpoint = 1000;" }
+    let order = if on { "PRAGMA wal_autocheckpoint = 0; PRAGMA wal_checkpoint(TRUNCATE);" } else { "PRAGMA wal_autocheckpoint = $LONGEST;" }
+    s.still = on
     try { let _ = s.db.exec(order)? } catch { e => fail trouble(e) }
+}
+
+/// Brings what the log has into the file once nothing was written for a while, for the drive takes its time with that.
+/// Says in how many milliseconds that is to be done.
+pub fn Store.write_back(mut s: Store, now: u64) -> Option<u64> needs { std.sys.Fs } fails { Trouble } {
+    let .Some(at) = s.written else { return .None }
+    if s.still { return .None }
+    if now < at + REST { return .Some(at + REST - now) }
+    s.written = .None
+    try { let _ = s.db.exec("PRAGMA wal_checkpoint(PASSIVE);")? } catch { e => fail trouble(e) }
+    .None
 }
 
 pub fn Store.close(move s: Store) needs { std.sys.Fs } {
@@ -385,6 +408,17 @@ pub fn Store.receipt(mut s: Store, command: str, body: str) -> Receipt needs { s
     } catch { e => fail trouble(e) }
 }
 
+/// Until [[Store.store_all]], what is to be stored is stored at once. Nobody may hear of it before.
+pub fn Store.gather_up(mut s: Store) { s.together = true }
+
+/// If this fails, nothing of it is stored.
+pub fn Store.store_all(mut s: Store) needs { std.sys.Fs } fails { Trouble } {
+    s.together = false
+    if !s.begun { return }
+    s.begun = false
+    try { let _ = s.db.exec("COMMIT")? } catch { e => fail trouble(e) }
+}
+
 /// The id of a command, all of what it says, and the thread it is about.
 pub struct Given { pub id: str, pub body: str, pub thread: Option<str> }
 
@@ -396,7 +430,8 @@ pub fn Store.commit(mut s: Store, now: u64, given: Option<Given>, events: [cruci
     let seq = s.seq
     let gone = s.gone
     try {
-        let _ = s.db.exec("BEGIN")?
+        if !s.begun { let _ = s.db.exec("BEGIN")? }
+        s.begun = s.together
         for i in 0..events.len() {
             seq += 1
             s.record(events[i], written[i].record)?
@@ -418,7 +453,8 @@ pub fn Store.commit(mut s: Store, now: u64, given: Option<Given>, events: [cruci
             let thread = match it.thread { .Some(id) => text(id), .None => bsqlite.OwnedVal.Null }
             let _ = s.db.exec_params("INSERT INTO receipts (command, thread, body, seq, at) VALUES (?1, ?2, ?3, ?4, ?5)", [text(it.id), thread, text(it.body), int(seq), int(now)])?
         }
-        let _ = s.db.exec("COMMIT")?
+        if !s.together { let _ = s.db.exec("COMMIT")? }
+        s.written = .Some(now)
     } catch {
         std.json.Bad { expected, .. } => fail unreadable(expected),
         e => fail trouble(e),

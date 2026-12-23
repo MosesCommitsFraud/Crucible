@@ -1170,7 +1170,10 @@ priv fn Session.heard(mut s: Session, it: crucibled.win.Arrival, now: u64, mut i
         if s.process.output.done(it) is .Read { bytes } {
             s.process.output.take(bytes, mut s.talk.rest)
             if !s.process.output.read() { s.process.output.close() }
-            if s.read(now, mut ids, mut engine) is .Some(last) { return .Some(last.clone()) }
+            let told = engine.gather_up()
+            let last = s.read(now, mut ids, mut engine)
+            engine.store_all(told)
+            if last is .Some(_) { return last }
             s.write()
         } else { s.process.output.close() }
     } else if it.key == s.process.input.key {

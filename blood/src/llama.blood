@@ -110,6 +110,7 @@ pub fn begin(common: crucibled.common.Common, start: Start) needs { crucibled.wi
     let why = common.llama.turn.with { mut _ =>
         let other: Option<str> = common.llama.running.with { mut it => if it is .Some(it) && it.ended is .None { .Some(it.start.model.clone()) } else { .None } }
         if other is .Some(other) { "llama-server already runs with $other" } else {
+            common.crew.first(.Llama)
             let _ = common.llama.starts.send((program.clone(), start.clone()))
             common.llama.outcomes.recv() catch { std.sync.ChannelClosed { .. } => "Crucible ends" }
         }

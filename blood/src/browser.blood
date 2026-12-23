@@ -218,6 +218,9 @@ pub fn Browsers.set(b: Browsers, videos: crucibled.overview.Videos, shots: Optio
     }
 }
 
+/// Whether there is anything to tidy up.
+pub fn Browsers.has_left(b: Browsers) -> bool needs { crucibled.win.Sys } { crucibled.win.is_there(b.folder) || crucibled.win.is_there(b.shots) }
+
 pub fn Browsers.tidy(b: Browsers) needs { crucibled.win.Sys } { let _ = b.begin(.Tidy) }
 
 /// Has what a client or an agent asked done.

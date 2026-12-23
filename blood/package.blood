@@ -30,6 +30,7 @@ Package {
             "lstrlenW",
             "memcpy",
             "CreateFileW",
+            "GetFileAttributesW",
             "CreateJobObjectW",
             "SetInformationJobObject",
             "TerminateJobObject",

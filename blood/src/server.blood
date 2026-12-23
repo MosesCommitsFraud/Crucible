@@ -179,12 +179,8 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
     defer std.sync.Channel.release(move results)
     let stops = std.sync.Mutex.new<Vec<u64>>([])
     defer { let _ = std.sync.Mutex.into_inner(move stops) }
-    let crew = crucibled.crew.Crew.new()
-    defer crucibled.crew.Crew.close(move crew)
     scope {
-        let llama = fork { crucibled.llama.work(common) }
-        let browsers = fork { crucibled.browser.tend(common, results) }
-        let workers = fork { crucibled.crew.lead(crew, jobs, errands, results, bell, stops, common) }
+        let workers = fork { crucibled.crew.lead(jobs, errands, results, bell, stops, common) }
         let failed = try {
             let busy = listen(mut port, mut listener, bell, jobs, errands, common, results, stops, about, hello, folder, log)? || common.browser.is_busy()
             common.browser.end()
@@ -199,10 +195,8 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
         errands.close()
         common.browser.end()
         common.ends()
-        crew.wanted.close()
-        std.tasks.Task.join_ok(move llama)
+        common.crew.wanted.close()
         std.tasks.Task.join_ok(move workers)
-        std.tasks.Task.join_ok(move browsers)
         failed
     }
 }
@@ -246,6 +240,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         hands.work(mut agents, mut port, mut engine)
         let round = rounds.wake(mut hands, mut agents, mut port, mut engine, common)
         next = .Some(std.num.min(next ?? round, round))
+        if engine.write_back() is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if agents.soon(crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if terminals.wake(crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if screens.wake() is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }

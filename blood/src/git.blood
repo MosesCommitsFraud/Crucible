@@ -224,6 +224,33 @@ pub fn at(path: str) -> str { ":(top,literal)$path" }
 /// Whether some folder above, or this one, has a repository. Asks nobody, so it costs nothing.
 pub fn in_repository(folder: str) -> bool needs { std.sys.Fs } { crucibled.git.top(folder) is .Some(_) }
 
+/// What the loop knows of the folders around those where agents work, and until when. It asks at the beginning and at the
+/// end of every turn, and Windows takes its time with each folder on the way up.
+pub struct Around { priv all: std.Map<str, (bool, u64)> }
+
+pub fn Around.new() -> Around { Around { all: std.Map.new() } }
+
+/// A repository around all of them hardly ever comes or goes, so that may be known for so many milliseconds.
+priv const KNOWN: u64 = 10_000
+
+/// The same as [[in_repository]]. The folder itself is always looked at.
+pub fn Around.has(mut a: Around, folder: str, now: u64) -> bool needs { crucibled.win.Sys } {
+    let at = crucibled.win.plain(folder)
+    if crucibled.win.is_there(std.path.join(at, ".git")) { return true }
+    if a.all.get_cloned(folder) is .Some((found, until)) && now < until && until <= now + KNOWN { return found }
+    let found = false
+    while !found {
+        let above = std.path.parent(at) catch { std.NotFound { .. } => break }
+        if above == at || above == "" { break }
+        at = above
+        found = crucibled.win.is_there(std.path.join(at, ".git"))
+    }
+    // Those of threads that are gone are not kept for ever.
+    a.all.retain { _, it => now < it.1 }
+    a.all.insert(folder.clone(), (found, now + KNOWN))
+    found
+}
+
 /// The innermost folder around this one with a repository.
 pub fn top(folder: str) -> Option<str> needs { std.sys.Fs } {
     let at = crucibled.win.plain(folder)

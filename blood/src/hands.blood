@@ -24,6 +24,7 @@ pub struct Hands {
     priv unbegun: Vec<str>,
     /// What the workers need not go on with.
     priv stopped: Vec<u64>,
+    priv around: crucibled.git.Around,
     /// What waits to be given to those who run errands, and how many they still are at.
     priv errands: Vec<crucibled.errands.Errand>,
     priv away: u64,
@@ -40,7 +41,7 @@ pub struct Hands {
     pub screens: crucibled.browser.Screens,
 }
 
-pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [], errands: [], away: 0, guides: [], guiding: 0, news: [], asking: false, rounds: crucibled.watch.Rounds.new(), screens: crucibled.browser.Screens.new() } }
+pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [], around: crucibled.git.Around.new(), errands: [], away: 0, guides: [], guiding: 0, news: [], asking: false, rounds: crucibled.watch.Rounds.new(), screens: crucibled.browser.Screens.new() } }
 
 /// Keeping the files takes at most so long. After that, the agent begins without it.
 priv const PATIENCE: u64 = 10_000
@@ -111,19 +112,19 @@ pub fn Hands.work(mut h: Hands, mut agents: crucibled.agents.Agents, mut port: c
 }
 
 /// Keeps how the files are at this moment of a turn.
-priv fn Hands.keep(mut h: Hands, it: crucibled.engine.Moment, engine: crucibled.engine.Engine) needs { std.sys.Fs } {
+priv fn Hands.keep(mut h: Hands, it: crucibled.engine.Moment, engine: crucibled.engine.Engine) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     if it.ends && (h.unbegun.find_index { id => id == it.turn }) is .Some(at) {
         let _ = h.unbegun.swap_remove(at) catch { std.NotFound { .. } => return }
         return
     }
     let .Some(place) = engine.known_place(it.thread) else { return }
-    if !crucibled.git.in_repository(place.folder) { return }
+    if !h.around.has(place.folder, crucibled.engine.now()) { return }
     let _ = h.desk.add(place, .Keep, .Keep { turn: it.turn.clone(), moment: if it.ends { "end" } else { "start" } })
 }
 
 /// Whether an effect waits for the workers, or is done with.
 priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> bool
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     match effect {
         .Deliver { thread, turn, text, attachments } => h.prepare(thread, turn, text, attachments, agents, engine),
         .Again { thread, turn } => {
@@ -178,7 +179,7 @@ pub fn Hands.renew(mut h: Hands, engine: crucibled.engine.Engine) needs { std.sy
 }
 
 /// Makes the folder ready first, if there is something to do in it.
-priv fn Hands.prepare(mut h: Hands, thread: str, turn: str, text: str, attachments: Vec<crucibled.model.Attachment>, agents: crucibled.agents.Agents, engine: crucibled.engine.Engine) -> bool needs { std.sys.Fs, std.sys.Clock } {
+priv fn Hands.prepare(mut h: Hands, thread: str, turn: str, text: str, attachments: Vec<crucibled.model.Attachment>, agents: crucibled.agents.Agents, engine: crucibled.engine.Engine) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     let .Some(place) = engine.known_place(thread) else { return false }
     let making: Option<u64> = .None
     let naming: Option<crucibled.writing.Naming> = .None
@@ -191,7 +192,7 @@ priv fn Hands.prepare(mut h: Hands, thread: str, turn: str, text: str, attachmen
         if !crucibled.trees.exists(tree.folder) { naming = agents.naming(engine, thread, text, attachments) }
         if naming is .Some(it) { again.ways = .Some(it.writing.clone()) }
         making = .Some(h.desk.add(again, .Change, .Make))
-    } else if !crucibled.git.in_repository(place.folder) { return false }
+    } else if !h.around.has(place.folder, crucibled.engine.now()) { return false }
     let number = h.desk.add(place, if making is .Some(_) { .Change } else { .Keep }, .Prepare { turn: turn.clone() })
     let due: Option<u64> = if making is .None { .Some(crucibled.engine.now() + PATIENCE) } else { .None }
     let preparing = Preparing { thread: thread.clone(), turn: turn.clone(), text: text.clone(), attachments: attachments.clone(), number, making, due }
@@ -349,16 +350,21 @@ pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, erra
         }
         h.away += 1
         // Nobody else waits for a computer that may not answer.
-        let _ = if it.is_afar() { common.afar.send(move it) } else { errands.send(move it) }
+        let _ = if it.is_afar() {
+            common.crew.first(.Afar)
+            common.afar.send(move it)
+        } else { errands.send(move it) }
     }
     for it in crucibled.machines.due(common) {
         h.away += 1
+        common.crew.first(.Afar)
         let _ = common.afar.send(crucibled.errands.Errand { client: 0, id: 0, call: "look_at_machine", payload: std.bytes.Bytes.new(), known: .Machine(it.clone()) })
     }
 }
 
 priv fn Hands.browse(mut h: Hands, move errand: crucibled.errands.Errand, common: crucibled.common.Common) needs { crucibled.win.Sys } {
     h.away += 1
+    common.crew.first(.Browsers)
     common.browser.run(errand)
 }
 

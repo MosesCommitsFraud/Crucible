@@ -88,6 +88,15 @@ pub fn Engine.mark(mut e: Engine, made: crucibled.marks.Made) -> u64 needs { std
     try { e.store.mark(made)? } catch { crucibled.store.Trouble { why, .. } => fail internal(why) }
 }
 
+/// Uses a quiet moment, see [[crucibled.store.Store.write_back]].
+pub fn Engine.write_back(mut e: Engine) -> Option<u64> needs { std.sys.Fs, std.sys.Clock } {
+    if e.broken { return .None }
+    try { e.store.write_back(now())? } catch { crucibled.store.Trouble { why, .. } => {
+        crucibled.log.note(e.log, "could not bring the log into the database: $why")
+        .None
+    } }
+}
+
 /// Whether the file of the database stays as it is for now, so that it can be copied.
 pub fn Engine.hold_still(mut e: Engine, on: bool) needs { std.sys.Fs } fails { crucibled.Refusal } {
     try { e.store.hold_still(on)? } catch { crucibled.store.Trouble { why, .. } => fail internal(why) }
@@ -313,6 +322,22 @@ fn Engine.step(mut e: Engine, given: Option<crucibled.store.Given>, move decisio
         e.news.push(crucibled.store.Numbered { seq: seq + at, event: written[at - 1].event.clone() })
     }
     for it in move effects { e.todo.push(it) }
+}
+
+/// Until [[Engine.store_all]], everything that happens is stored at once, which takes much less time. Nothing of it may
+/// leave this computer or be told to anybody meanwhile. Gives what that needs.
+pub fn Engine.gather_up(mut e: Engine) -> u64 {
+    e.store.gather_up()
+    e.news.len()
+}
+
+pub fn Engine.store_all(mut e: Engine, told: u64) needs { std.sys.Fs, std.sys.Clock } {
+    if !e.broken {
+        try { return e.store.store_all()? } catch { crucibled.store.Trouble { why, .. } => crucibled.log.note(e.log, "could not store: $why") }
+        e.broken = true
+    }
+    // It did not happen.
+    e.news.truncate(told)
 }
 
 /// How a client begins: with the events it missed, or with everything.

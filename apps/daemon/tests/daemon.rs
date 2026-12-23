@@ -2425,6 +2425,7 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
             "list_threads",
             "agent_read",
             "agent_wait",
+            "tell_user",
             "list_issues"
         ]
     );
@@ -2492,6 +2493,7 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
                 "browser".into(),
                 "browser-logins".into(),
                 "forge-write".into(),
+                "mcp-control".into(),
                 "model-control".into(),
                 "threads".into(),
                 "vm-control".into(),
@@ -2517,6 +2519,7 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
                 "browser".into(),
                 "browser-logins".into(),
                 "forge-write".into(),
+                "mcp-control".into(),
                 "model-control".into(),
                 "vm-control".into(),
             ],
@@ -3699,6 +3702,11 @@ async fn an_agent_asks_before_it_touches_a_thread_that_is_not_its_own() {
         let used = soon(used).await.unwrap().unwrap();
         assert!(matches!(used, Reply::Used { failed, .. } if failed != archived), "{used:?}");
     }
+    // What it wants to be read is there word for word, before its turn ends.
+    let told = using("tell_user", serde_json::json!({ "text": "# A draft" }));
+    let Reply::Used { failed: false, .. } = soon(told).await.unwrap().unwrap() else { panic!() };
+    let items = app.conversation().await.items;
+    assert!(items.iter().any(|it| matches!(&it.kind, ItemKind::Text { text } if text == "# A draft")));
     // The user goes on with this one, so it is no task of the thread that started it.
     let start = using("thread_start", serde_json::json!({ "title": "Apart", "task": "hello" }));
     let request = app.asked().await;
@@ -3773,6 +3781,59 @@ async fn an_agent_shows_others_nothing_that_the_user_declines() {
         let Reply::Used { text, failed: true } = soon(used).await.unwrap().unwrap() else { panic!() };
         assert_eq!(text, "The user declined.");
     }
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_adds_a_project_and_servers_only_as_far_as_it_may() {
+    let (dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let (project, thread) = (ProjectId::new(), ThreadId::new());
+    let root = dir.path().to_string_lossy().into_owned();
+    let add = Command::AddProject { id: project, name: "p".into(), root: root.clone() };
+    soon(app.client.run(add)).await.unwrap();
+    soon(app.client.run(Command::TrustProject { project, trusted: true })).await.unwrap();
+    let mut create = create(thread);
+    if let Command::CreateThread { project: of, workdir, .. } = &mut create {
+        (*of, *workdir) = (Some(project), root);
+    }
+    soon(app.client.run(create)).await.unwrap();
+    app.thread = thread;
+    app.send("crucible").await;
+    app.turn(TurnState::Finished).await;
+    let token = app.token().await;
+    let on = Call::SwitchToolGroup { group: "mcp-control".into(), on: true };
+    soon(app.client.call(on)).await.unwrap();
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    let client = app.client.clone();
+    let using = move |name: &str, arguments: serde_json::Value| {
+        let call = Call::UseTool { token: token.clone(), name: name.into(), arguments };
+        let client = client.clone();
+        tokio::spawn(async move { client.call(call).await })
+    };
+    let other = dir.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    let add = using("change_project", serde_json::json!({ "act": "add", "folder": other }));
+    let request = app.asked().await;
+    soon(app.client.run(Command::Answer { thread, request: request.id, answer: Answer::Allow }))
+        .await
+        .unwrap();
+    let Reply::Used { text, failed: false } = soon(add).await.unwrap().unwrap() else { panic!() };
+    assert!(text.contains("has to trust it"), "{text}");
+    let listed = soon(using("list_projects", serde_json::Value::Null)).await.unwrap().unwrap();
+    let Reply::Used { text, failed: false } = listed else { panic!() };
+    assert!(text.contains("- other in") && text.contains("not trusted yet"), "{text}");
+    assert!(text.contains("this thread's own"), "{text}");
+    // It asks before commands, so it cannot set up a program that runs without asking.
+    let set = serde_json::json!({ "act": "set", "name": "docs", "command": "docs-mcp" });
+    let refused = soon(using("mcp_servers", set)).await.unwrap().unwrap();
+    let Reply::Used { text, failed: true } = refused else { panic!() };
+    assert!(text.contains("without asking"), "{text}");
+    let list = soon(using("mcp_servers", serde_json::json!({ "act": "list" }))).await.unwrap().unwrap();
+    let Reply::Used { text, failed: false } = list else { panic!() };
+    assert_eq!(text, "None is set up in Crucible.");
     daemon.stop().await;
 }
 

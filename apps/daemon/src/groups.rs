@@ -64,17 +64,37 @@ mod tests {
     #[test]
     fn only_known_groups_are_switched() {
         let mut groups = Groups::default();
-        assert_eq!(groups.off(), ["browser", "browser-logins", "forge-write", "model-control", "vm-control"]);
+        assert_eq!(
+            groups.off(),
+            ["browser", "browser-logins", "forge-write", "mcp-control", "model-control", "vm-control"]
+        );
         groups.switch("models", false).unwrap();
         groups.switch("agents", false).unwrap();
         assert_eq!(
             groups.off(),
-            ["agents", "browser", "browser-logins", "forge-write", "model-control", "models", "vm-control"]
+            [
+                "agents",
+                "browser",
+                "browser-logins",
+                "forge-write",
+                "mcp-control",
+                "model-control",
+                "models",
+                "vm-control"
+            ]
         );
         groups.switch("agents", true).unwrap();
         assert_eq!(
             groups.off(),
-            ["browser", "browser-logins", "forge-write", "model-control", "models", "vm-control"]
+            [
+                "browser",
+                "browser-logins",
+                "forge-write",
+                "mcp-control",
+                "model-control",
+                "models",
+                "vm-control"
+            ]
         );
         assert!(groups.switch("everything", false).is_err());
     }
@@ -90,6 +110,7 @@ mod tests {
         groups.switch("browser-logins", true).unwrap();
         groups.switch("forge-write", true).unwrap();
         groups.switch("vm-control", true).unwrap();
+        groups.switch("mcp-control", true).unwrap();
         assert!(Groups::open(&profile).off().is_empty());
     }
 }

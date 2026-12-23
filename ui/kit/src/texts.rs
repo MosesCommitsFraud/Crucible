@@ -1108,6 +1108,10 @@ texts! {
     tools_threads_detail: "Den eigenen Thread umbenennen und über ihn und die anderen Threads des Projekts Auskunft geben.", "Rename their own thread and tell about it and the other threads of the project.";
     tools_thread_control: "Threads ordnen und starten", "Organize and start threads";
     tools_thread_control_detail: "Threads des Projekts anheften, zurückstellen, erledigen, archivieren, abzweigen, ihre Warteschlange ändern und neue starten. Vor allem, was nicht den eigenen Thread oder die eigenen Aufgaben betrifft, wirst du gefragt.", "Pin, snooze, settle, archive and fork threads of the project, change their queues and start new ones. You are asked before anything that is not about their own thread or their own tasks.";
+    tools_projects: "Projekte verwalten", "Manage projects";
+    tools_projects_detail: "Projekte auflisten, hinzufügen, anlegen, klonen, umbenennen, archivieren und entfernen. Vor jeder Änderung wirst du gefragt.", "List, add, create, clone, rename, archive and remove projects. You are asked before each change.";
+    tools_mcp_control: "MCP-Server einrichten", "Set up MCP servers";
+    tools_mcp_control_detail: "MCP-Server für das eigene Projekt einrichten und entfernen. Nur aus Threads mit Vollzugriff, und vor jeder Änderung wirst du gefragt. Aus, bis du es einschaltest.", "Set up and remove MCP servers for their own project. Only from threads with full access, and you are asked before each change. Off until you switch it on.";
     tools_agents: "Agenten", "Agents";
     tools_agents_detail: "Einander schreiben und Aufgaben an Subagenten geben.", "Write to each other and give tasks to subagents.";
     tools_machine: "Rechner", "Computer";

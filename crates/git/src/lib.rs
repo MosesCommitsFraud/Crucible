@@ -923,6 +923,24 @@ async fn checked_out(repository: &Path, name: &str) -> Result<Option<String>> {
     Ok(None)
 }
 
+/// The worktrees of a repository with their branches, its own folder first.
+pub async fn worktrees(folder: &Path) -> Result<Vec<(String, Option<String>)>> {
+    let output = run(folder, ["worktree", "list", "--porcelain"]).await?;
+    let list = text(&output.stdout);
+    done(output)?;
+    let mut found: Vec<(String, Option<String>)> = Vec::new();
+    for line in list.lines() {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            found.push((path.to_owned(), None));
+        } else if let Some(branch) = line.strip_prefix("branch refs/heads/")
+            && let Some(last) = found.last_mut()
+        {
+            last.1 = Some(branch.to_owned());
+        }
+    }
+    Ok(found)
+}
+
 async fn run<A: AsRef<OsStr>>(folder: &Path, arguments: impl IntoIterator<Item = A>) -> Result<Output> {
     let mut command = git(folder);
     command.args(arguments);

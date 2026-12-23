@@ -87,7 +87,6 @@ use tokio::task::JoinSet;
 
 use crate::attachments::Attachments;
 use crate::broken::Next;
-use crate::clones::Clones;
 use crate::connection::Common;
 use crate::engine::Engine;
 use crate::installs::Installs;
@@ -199,13 +198,13 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
     )?;
     log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
     let closing = tokio::spawn(close_left(engine.clone(), terminals.clone()));
-    let (browsers, machines) = (engine.browsers(), engine.machines());
+    let (browsers, machines, clones) = (engine.browsers(), engine.machines(), engine.clones());
     let common = Common {
         engine,
         browsers,
         terminals,
         attachments,
-        clones: Clones::default(),
+        clones,
         installs: Installs::default(),
         machines,
         profile: home.profile.clone(),

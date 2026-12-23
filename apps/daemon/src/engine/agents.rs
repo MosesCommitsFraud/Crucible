@@ -32,6 +32,7 @@ pub(super) struct Letter {
     pub to: ThreadId,
     pub text: String,
     pub urgent: bool,
+    pub files: Vec<String>,
 }
 
 impl Engine {
@@ -108,12 +109,19 @@ impl Engine {
 
     /// `agent_send`. What may do more than the sender only hears from it if the user agrees.
     pub(super) async fn send_letter(&self, from: ThreadId, letter: Letter) -> Result<String, Failure> {
-        let Letter { to, text, urgent } = letter;
+        let Letter { to, text, urgent, files } = letter;
         if let Some(title) = self.ask(|reply| Message::Wider { from, to, reply }).await? {
             let asked = format!("Send a message to the thread \"{title}\", which may do more without asking");
-            self.confirmed(from, SEND, asked, json!({ "thread": to.to_string(), "text": text })).await?;
+            self.confirmed(
+                from,
+                SEND,
+                asked,
+                json!({ "thread": to.to_string(), "text": text, "files": files }),
+            )
+            .await?;
         }
-        self.ask(|reply| Message::Relay { from, to, text, urgent, reply }).await
+        let files = self.enclosed(from, &files).await?;
+        self.ask(|reply| Message::Relay { from, to, text, urgent, files, reply }).await
     }
 }
 

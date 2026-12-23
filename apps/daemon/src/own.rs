@@ -2,6 +2,7 @@
 //! daemon decides what a token may do.
 
 pub mod issues;
+pub mod projects;
 pub mod pulls;
 pub mod reading;
 pub mod threads;
@@ -114,9 +115,11 @@ pub const LLAMA_START: &str = "llama_server_start";
 pub const LLAMA_STOP: &str = "llama_server_stop";
 
 /// The groups of tools, which the user can switch off each.
-pub const GROUPS: [&str; 14] = [
+pub const GROUPS: [&str; 16] = [
     "threads",
     "thread-control",
+    "projects",
+    "mcp-control",
     "agents",
     "machine",
     "machines",
@@ -134,12 +137,22 @@ pub const GROUPS: [&str; 14] = [
 /// logins there, instead of an empty one of their own.
 pub const LOGINS: &str = "browser-logins";
 /// The groups that change something on the computer or for others to see: off until the user switches them on.
-pub const OPT_IN: [&str; 5] = ["model-control", "vm-control", "forge-write", "browser", LOGINS];
+pub const OPT_IN: [&str; 6] =
+    ["mcp-control", "model-control", "vm-control", "forge-write", "browser", LOGINS];
 
 /// The groups whose tools an agent needs seldom: not listed until it finds them with `find_tools`, to keep
 /// what it reads at the start short.
-pub const RARE: [&str; 7] =
-    ["thread-control", "storage", "vms", "vm-control", "model-control", "forge-write", "browser"];
+pub const RARE: [&str; 9] = [
+    "thread-control",
+    "projects",
+    "mcp-control",
+    "storage",
+    "vms",
+    "vm-control",
+    "model-control",
+    "forge-write",
+    "browser",
+];
 
 /// The group of the tools that use the browser.
 pub const BROWSER: &str = "browser";
@@ -160,6 +173,10 @@ pub fn group(tool: &str) -> &'static str {
     match tool {
         RENAME | ABOUT | SIBLINGS | FIND | SECRET => "threads",
         tool if crate::html::TOOLS.contains(&tool) => "threads",
+        projects::TELL => "threads",
+        projects::LIST | projects::CHANGE => "projects",
+        projects::MCP => "mcp-control",
+        projects::WORKTREE => "thread-control",
         tool if threads::ALL.contains(&tool) => "thread-control",
         MACHINE => "machine",
         MODELS => "models",
@@ -182,7 +199,10 @@ const WAITS: [&str; 8] =
 
 /// Whether the tool may wait for the user or for another thread.
 pub fn waits(tool: &str) -> bool {
-    WAITS.contains(&tool) || issues::WRITES.contains(&tool) || pulls::ALL.contains(&tool)
+    WAITS.contains(&tool)
+        || projects::ALL.contains(&tool)
+        || issues::WRITES.contains(&tool)
+        || pulls::ALL.contains(&tool)
 }
 
 /// How often a message may be passed on from agent to agent before the user has to write again.
@@ -465,6 +485,7 @@ pub fn tools() -> Vec<OwnTool> {
                     "thread": { "type": "string", "description": "The id of the thread, from list_threads" },
                     "text": { "type": "string" },
                     "urgent": { "type": "boolean", "description": "Into the other agent's running turn" },
+                    "files": { "type": "array", "items": { "type": "string" }, "description": "Up to 8 files from your folder, by their paths" },
                 },
                 "required": ["thread", "text"],
             }),
@@ -561,6 +582,7 @@ pub fn tools() -> Vec<OwnTool> {
     .into_iter()
     .chain(reading::tools())
     .chain(threads::tools())
+    .chain(projects::tools())
     .chain([issues::list()])
     .chain(issues::writing())
     .chain(pulls::tools())

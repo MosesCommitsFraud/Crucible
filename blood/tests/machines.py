@@ -95,7 +95,7 @@ class Daemon(base["Daemon"]):
             if it.endswith(".json"):
                 found.append(json.load(open(os.path.join(self.noted, it), encoding="utf-8")))
                 os.remove(os.path.join(self.noted, it))
-        self.said.append((what, [it for it in (sorted(found, key=json.dumps) if sort else found) if looks or "read" not in it]))
+        self.said.append((what, [it for it in (sorted(found, key=json.dumps) if sort else found) if looks or not is_look(it)]))
 
     def looked(self, what):
         """What is known once every machine was looked at."""
@@ -200,6 +200,10 @@ def tried(d):
         d.notes("tried " + target, sort=True)
 
 
+def is_look(it):
+    return it.get("read", "").startswith(("export LC_ALL=C\necho", "export LC_ALL=C\nfor")) or it.get("ssh", [""])[-1].startswith("powershell")
+
+
 def without(machines, *keys):
     return [{key: it[key] for key in it if key not in keys} for it in machines]
 
@@ -207,15 +211,15 @@ def without(machines, *keys):
 def acts(d):
     d.ask("machine_act", machine="nobody", act="look")
     d.ask("machine_act", machine="atlas", act="look")
-    d.notes("looked", sort=True)
+    d.notes("looked", sort=True, looks=False)
     d.ask("machine_act", machine="far", act="wake")
     for vm, act in (("win", "start"), ("win", "shut_down"), ("win", "power_off"), ("win", "reboot"), ("gone", "reboot"), ("gone", "start"), ("stuck", "start"), ("nobody", "start")):
         d.ask("machine_act", machine="atlas", act={"vm": {"vm": vm, "act": act}})
-        d.notes("%s %s" % (act, vm), sort=True)
+        d.notes("%s %s" % (act, vm), sort=True, looks=False)
     d.ask("machine_act", machine="far", act="restart")
     d.ask("machine_act", machine="atlas", act="shut_down")
     d.ask("machine_act", machine="atlas", act="restart")
-    d.notes("both", sort=True)
+    d.notes("both", sort=True, looks=False)
     # It is woken here, and nowhere else.
     ear = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     ear.bind(("127.0.0.1", 0))
@@ -223,20 +227,20 @@ def acts(d):
     d.ear = ear.getsockname()[1]
     d.quiet("save_machine", machine={**FULL, "id": "near", "vms": [], "wake": {**FULL["wake"], "port": ear.getsockname()[1]}})
     d.looked("one more")
-    d.notes("a look at it", sort=True)
+    d.notes("a look at it", sort=True, looks=False)
     before = time.perf_counter()
     answer = d.quiet("machine_act", machine="near", act="wake")
     d.said.append(("woken", [[ear.recv(200).hex() for _ in range(3)], 4 < time.perf_counter() - before < 8, [without(answer["ok"]["machines"], "seen")]]))
     d.quiet("remove_machine", machine="near")
-    d.notes("woken")
+    d.notes("woken", looks=False)
 
 
 def here(d):
     d.ask("vms")
-    d.notes("all of them", sort=True)
+    d.notes("all of them", sort=True, looks=False)
     for act in ("start", "shut_down", "reboot", "power_off", {"snapshot": {"name": "a b"}}, {"revert": {"snapshot": "clean"}}, {"delete_snapshot": {"snapshot": "clean"}}, {"revert": {"snapshot": "--force"}}, {"snapshot": {"name": ""}}):
         d.ask("vm_act", vm="builder", act=act)
-        d.notes("done", sort=True)
+        d.notes("done", sort=True, looks=False)
     for name in ("", "-a", "a\nb\t\"\u001b\\", "ä b"):
         d.ask("vm_act", vm=name, act="start")
     d.plays(virsh=["start", "error: error: Domain is already active\n\n"])
@@ -304,13 +308,13 @@ def screens(d):
     d.ask("hold_screen", channel=99, held=False)
     d.said.append(("what the server heard", b"".join(words).decode()))
     listener.close()
-    d.notes("virsh was asked", sort=True)
+    d.notes("virsh was asked", sort=True, looks=False)
     answered = b"RFB 003.008\n\x01"
     # The machine's own screen asks for a password, and so does that of a virtual machine.
     for channel, vm in ((30, None), (31, "win"), (32, "build"), (33, "plain"), (34, "gone")):
         d.ask("watch_machine_screen", machine="atlas", vm=vm, channel=channel)
         got(channel, 29, "the first words")
-        d.notes("the way to it", sort=True)
+        d.notes("the way to it", sort=True, looks=False)
         d.client.send(answered[:5], channel)
         d.client.send(answered[5:] + b"hey", channel)
         got(channel, 32, "it answers")
@@ -328,7 +332,7 @@ def screens(d):
     d.ask("watch_machine_screen", "of nobody there", machine="atlas", vm="nobody", channel=36)
     d.ask("watch_machine_screen", "that was not found", machine="far", vm=None, channel=37)
     d.ask("watch_machine_screen", "that cannot be reached", machine="far", vm="a", channel=38)
-    d.notes("nothing", sort=True)
+    d.notes("nothing", sort=True, looks=False)
     asked = {}
     for port in (5902, 5903, 5904, 5906, 5907, 5908, 5909):
         d.quiet("save_machine", machine={**ATLAS, "id": "p%d" % port, "ssh": {"target": "me@p"}, "screen": {"host": "10.0.0.9", "port": port, "password": {"is": "secret pass"} if port != 5908 else "none"}})

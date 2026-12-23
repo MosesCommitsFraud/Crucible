@@ -24,11 +24,12 @@ impl App {
         self.picture_menu = Some(PictureMenu { path: path.to_owned(), at, opened: false });
     }
 
-    /// The image of the file view.
-    pub fn offer_opened_picture(&mut self, path: &str, at: PointerPress) {
+    /// The image of the file view, or one that the open file names.
+    pub fn offer_file_picture(&mut self, path: &str, at: PointerPress) {
+        let opened = self.files.opened() == Some(path);
         if let Some(path) = self.full_path(path) {
             let path = path.to_string_lossy().into_owned();
-            self.picture_menu = Some(PictureMenu { path, at, opened: true });
+            self.picture_menu = Some(PictureMenu { path, at, opened });
         }
     }
 

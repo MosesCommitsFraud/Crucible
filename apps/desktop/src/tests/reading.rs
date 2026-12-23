@@ -1,9 +1,34 @@
 //! Files as they read: what they name, and what is said of those that cannot be read.
 
+use rune::ElementInfo;
+
 use super::{Window, scene, texts};
 
 fn labelled(window: &Window, name: &str) -> bool {
     window.rt.elements().iter().any(|it| !it.exiting && it.label.as_deref() == Some(name))
+}
+
+#[test]
+fn a_text_shows_its_pictures_and_its_boxes_are_checked_in_the_file() {
+    let mut window = Window::new(|app| *app = scene("file-markdown"));
+    window.settle();
+    assert!(window.shows("Still to do") && !window.shows("status: draft"));
+    assert!(labelled(&window, &texts().preview_named.replacen("{}", "How the parts fit together", 1)));
+    let named = |it: &ElementInfo| it.label.as_deref().is_some_and(|it| it.contains("Rotate by size"));
+    window.press_on("an empty box", |it| it.role == "checkbox" && named(it));
+    window.settle();
+    let files = &window.rt.state.files;
+    assert!(files.opened_text().unwrap().contains("- [x] Rotate by size\n- [ ] Say when"));
+    assert!(files.is_edited());
+}
+
+#[test]
+fn a_link_in_a_text_opens_the_file_it_names() {
+    let mut window = Window::new(|app| *app = scene("file-markdown"));
+    window.settle();
+    window.press_on("the link", |it| it.role == "link" && it.label.as_deref() == Some("client"));
+    window.settle();
+    assert_eq!(window.rt.state.files.opened(), Some("src/net/client.rs"));
 }
 
 #[test]

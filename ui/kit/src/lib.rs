@@ -9,6 +9,7 @@ mod file;
 mod link;
 mod mark;
 mod segments;
+mod sources;
 mod step;
 pub mod tex;
 mod texts;
@@ -34,6 +35,7 @@ pub use mark::{
     EMPTY, alert, alert_button, centered, empty, empty_page, keycaps, separator, skeleton, spinner,
 };
 pub use segments::Segments;
+pub use sources::image_sources;
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};
 pub use time::{clock, duration, on_the_clock};

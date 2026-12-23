@@ -12,7 +12,7 @@ use rune_kit::{GutterLineFill, Kit};
 
 use crate::habits::Reads;
 use crate::view::Access;
-use crate::{Browser, CODE, Marking, Other, Text, crumbs, find, image, notebook, table};
+use crate::{Browser, CODE, Marking, Other, Text, crumbs, find, image, notebook, prose, table};
 
 /// `room` is how wide it is.
 pub(crate) fn page<S: 'static>(state: &S, path: &str, room: f32, look: &Look, access: Access<S>) -> El {
@@ -37,7 +37,7 @@ pub(crate) fn page<S: 'static>(state: &S, path: &str, room: f32, look: &Look, ac
             // A picture that cannot be shown still has its text.
             Some(Reads::Picture) => image::picture(state, look, access, path, &page.version)
                 .unwrap_or_else(|| code(path, page, browser, look, access)),
-            _ => rendered(path, page, look),
+            _ => prose::rendered(state, path, page, look, access),
         },
         (Some(page), _) => code(path, page, browser, look, access),
         (None, Some(other @ (Other::Binary(version) | Other::Large(version)))) => {
@@ -225,19 +225,6 @@ fn code<S: 'static>(path: &str, page: &Text, browser: &Browser, look: &Look, acc
         .fill(theme.code)
         .scroll(ScrollSpec::default())
         .child(editor)
-}
-
-/// Markdown as it reads. Links lead nowhere, since they may point anywhere.
-fn rendered(path: &str, page: &Text, look: &Look) -> El {
-    let said = look.markdown(&page.edit.text).key("markdown").build(&look.theme.kit);
-    let said = col().key("said").w_full().max_w(look.chat).px(24.0).py(16.0).child(said);
-    col()
-        .key(format!("rendered-{path}"))
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec::default())
-        .child(row().key("middle").w_full().justify_center().child(said))
 }
 
 /// A diagram, smaller where it has less room than it needs. Without one, its text is still there.

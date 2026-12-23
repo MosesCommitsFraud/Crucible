@@ -16,6 +16,17 @@ pub fn open(app: &mut App, name: &str, bytes: &[u8]) {
     app.hear(News::File(app.open.expect("just opened"), path, 0, Ok(content)));
 }
 
+/// A text in Markdown that names other files.
+pub fn plan(image: &str) -> String {
+    let image = image.replace('\\', "/");
+    format!(
+        "---\ntitle: Structure\nstatus: draft\n---\n\n# Structure\n\nThe [writer](../src/log/writer.rs) collects \
+         lines, the [client](../src/net/client.rs#L12) sends them. More on [the web](https://example.com).\n\n\
+         ![How the parts fit together](<{image}>)\n\n## Still to do\n\n- [x] Flush at the end\n- [ ] Rotate by \
+         size\n- [ ] Say when the disk is full\n"
+    )
+}
+
 /// A drawing that is written as text.
 pub fn drawing(app: &mut App) {
     const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160" viewBox="0 0 320 160">

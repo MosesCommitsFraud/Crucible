@@ -10,6 +10,7 @@ mod image;
 mod manage;
 mod notebook;
 mod page;
+mod prose;
 mod saving;
 mod table;
 mod view;

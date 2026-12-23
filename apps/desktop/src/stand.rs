@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crucible_files::{Access, Browser, browser};
-use crucible_kit::{KeepsFocus, Look, placeholder};
+use crucible_kit::{KeepsFocus, Link, Look, placeholder};
 use crucible_proto::{Blob, Content, Failure, Files, NameKind, Named, ProjectId, Reason};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, text};
@@ -57,11 +57,19 @@ const FILES: Access<App> = Access {
             .then(|| app.pictures.held(&format!("{commit}:{path}"), bytes))
             .flatten()
     },
+    pictured: |_, _| None,
     offer_picture: None,
     inline: |_, _, _| None,
     enlarge: |_, _| {},
     preview: |_, _, _, _, _| None,
     browse: None,
+    follow: App::follow_link,
+    // The file it leads to is one of another time.
+    offer_link: |app, link, at| {
+        if matches!(link, Link::Web(_)) {
+            app.offer_link(link, at);
+        }
+    },
     enlarge_diagram: |app, source| app.enlarged_diagram = Some(source),
     said,
     writable: false,

@@ -100,7 +100,11 @@ fn place(app: &App, project: &Project, chosen: bool, state: Option<State>, look:
     }
     // Its own picture lies on the tile, its letters take the whole of it.
     let (face, sign) = match emblem::letters_of(app, project, look) {
-        Some((letters, color)) => (Face::Tinted(color), emblem::written(letters, color, LETTERS)),
+        Some((letters, color)) => {
+            // On its own colour as strong as that the letters would be hard to read.
+            let ink = if chosen { look.theme.t.sidebar_foreground } else { color };
+            (Face::Tinted(color), emblem::written(letters, ink, LETTERS))
+        }
         None => (Face::Plain, emblem(app, project, look, PICTURE)),
     };
     let tile = tile(look, &label, chosen, face, sign)
